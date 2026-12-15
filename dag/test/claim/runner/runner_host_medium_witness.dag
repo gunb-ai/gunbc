@@ -50,7 +50,6 @@ import gunbc.runner.runner_host_disk_capture { RunnerHostDiskNotCaptured }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A BAKED RELEASE AS THE PUBLISH RUN WOULD STAGE IT: supplied at the interface, its digest a fixture pin.
 fn fixture_baked_release() -> RunnerHostBakedRelease {
   RunnerHostBakedRelease {
     revision: "1111111111111111111111111111111111111111",
@@ -100,9 +99,6 @@ data pub_body: String = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIErU2itxhvGPRx1Uxiu
 data fingerprint_body: String = "256 SHA256:hIxG0YT2jIxXbxs4XGqwehgoA63kxD4xKP2j6YjG86w gunbc-runner-host-per-boot (ED25519)
 "
 
-// THE FLEET-KEY SECTION BLOCK for the fixtures. Positive captures pass exit "0"; the P1 regressions pass "1"
-// (failed), "" (absent -- no section block emitted), or a hand-built malformed block. Its name matches
-// gunbc.runner.runner_host_medium runner_host_section_fleet_authorized_keys ("fleet-authorized-keys").
 fn fleet_keys_section(exit_code: String) -> String {
   section(name: "fleet-authorized-keys", argv: "(the rendered fleet-key install)", body: "", exit_code: exit_code)
 }
@@ -144,10 +140,6 @@ fn readback(capture: String) -> RunnerHostUpReadback? {
   }
 }
 
-// THE DERIVATION INHABITS THE SEEDED-MEDIA BUILD INPUT WITH THE RUNNER PAYLOAD: the arm64 artifact of
-// the host-unit slot's release as a seed ARTIFACT under its cited arm64 digest (the boot fetches
-// nothing), the baked gunbc release as the second, under its supplied digest and extracted to its release locus, a seed program that verifies it off the medium and RETURNS
-// (no power-off, nothing written to a disk), and the medium's own volume id.
 test fn the_runner_image_derives_with_the_slot_runner_and_a_program_that_never_halts() -> Bool {
   match runner_host_medium_image(host: mtcollins1_runner_host, baked: fixture_baked_release()) {
     RunnerHostMediumImageDerived { input: input, runner: runner } => {
@@ -171,8 +163,6 @@ test fn the_runner_image_derives_with_the_slot_runner_and_a_program_that_never_h
   }
 }
 
-// THE MEDIUM IS ADMITTED BY THE REAL BOOT SUBJECT and carries the runner-host-up terminal, so the
-// boot run's pre-controller medium gate does not refuse it as a terminal-less medium.
 test fn the_runner_medium_is_admitted_and_names_the_runner_host_up_terminal() -> Bool {
   let medium = runner_host_boot_medium(output_digest: supplied_digest)
   (match medium.terminal {
@@ -184,7 +174,6 @@ test fn the_runner_medium_is_admitted_and_names_the_runner_host_up_terminal() ->
     && (match runner_subject() { Present { value: _ } => true Absent => false })
 }
 
-// A CLOSED ENVELOPE WITH EVERY SECTION HELD IS THE RUNNER HOST UP, carrying the idle readings.
 test fn a_closed_envelope_with_every_section_held_reads_the_runner_host_up() -> Bool {
   match readback(capture: closed(install_exit: "0", machine: "aarch64")) {
     Present { value: RunnerHostUpObserved { up: up } } =>
@@ -193,9 +182,6 @@ test fn a_closed_envelope_with_every_section_held_reads_the_runner_host_up() -> 
   }
 }
 
-// THE REDS: a runner install whose digest check failed, and a host that is not aarch64, each refuse
-// and BOTH are named on one boot; an open envelope whose install already failed refuses before END;
-// a closed envelope missing a section refuses rather than accepting on what it has.
 test fn a_failed_install_and_a_foreign_machine_both_refuse() -> Bool {
   match readback(capture: closed(install_exit: "1", machine: "x86_64")) {
     Present { value: RunnerHostUpRefused { refusals: rs } } =>
@@ -221,11 +207,6 @@ test fn a_closed_envelope_missing_the_meminfo_section_refuses() -> Bool {
   }
 }
 
-// THE ROUTE: the boot run's terminal verdict, given a subject admitted with the runner medium, reaches
-// runner_host_up_readback -- it accepts the held envelope and refuses the foreign machine with the
-// runner-host cause, which the census predicate (it reads no uname-machine section) could not produce.
-// And the accepted reading survives the delegation and the watch tick WHOLE: the consumer reads the
-// exact idle MemTotal, MemAvailable, thread count and machine from the one accepted boot reading.
 test fn the_boot_run_terminal_verdict_delegates_and_carries_the_whole_reading() -> Bool {
   match runner_subject() {
     Absent => false
@@ -247,9 +228,6 @@ test fn the_boot_run_terminal_verdict_delegates_and_carries_the_whole_reading() 
   }
 }
 
-// THE LABEL IS THE ADMITTED SUBJECT'S, NOT A MODULE CONSTANT: a subject admitted with the runner
-// terminal but label OTHER is refused by a capture of this image (whose host lists
-// GUNBC_RUNNER_HOST_2404_3), while the exact-label subject accepts the same capture.
 test fn a_subject_admitted_with_another_label_is_refused_by_this_images_capture() -> Bool {
   let base = runner_host_boot_medium(output_digest: supplied_digest)
   let other = BootMedium { image_name: base.image_name, digest: base.digest, export: base.export, terminal: BootMediumRunnerHostUp { label: "OTHER" } }
@@ -279,10 +257,6 @@ fn with_artifacts(input: UbuntuSeededInstallMediaBuildInput, artifacts: List<NoC
   }
 }
 
-// THE ARTIFACT'S DIGEST IS IN THE BUILD KEY AND ITS URL IS NOT: a different tarball is a different
-// image, the same bytes from another URL are the same image. (An input with no artifact keeps its
-// pre-artifact key: the census build key claim in test.claim.host.boot_medium_served_readback_witness
-// pins c001ac127d718e72.)
 test fn the_seed_artifact_digest_keys_the_build_and_its_url_does_not() -> Bool {
   match runner_host_medium_image(host: mtcollins1_runner_host, baked: fixture_baked_release()) {
     RunnerHostMediumImageDerived { input: input, runner: _ } => {
@@ -298,10 +272,6 @@ test fn the_seed_artifact_digest_keys_the_build_and_its_url_does_not() -> Bool {
   }
 }
 
-// THE ARTIFACT NAME IS ADMITTED BEFORE ANY FETCH (the remaster's fetch takes only an
-// AdmittedSeedArtifact; its real-execution control is test.claim.srv3.srv3_seeded_install_media_real_execution_witness).
-// The runner image's own tarball is admitted; an escaping path, the image's own program name, a
-// NoCloud datasource name and a duplicate each refuse with their own cause.
 fn admission_refuses_with(input: UbuntuSeededInstallMediaBuildInput, extra: NoCloudSeedArtifact, cause: String) -> Bool {
   match seeded_install_media_seed_artifact_admission(input: with_artifacts(input: input, artifacts: append(input.seed_artifacts, items: [extra]))) {
     SeedArtifactsAdmitted { artifacts: _ } => false
@@ -358,12 +328,6 @@ fn through(subject: AdmittedBootSubject, reading: RunnerHostUp?) -> RunnerHostUp
   }
 }
 
-// THE READING REACHES THE COMPLETED ATTEMPT, through every real post-watch projection the production
-// path calls -- actuation_watch_of, actuation_after_watch (mtcollins1_boot_actuate), actuation_with_outcome
-// (mtcollins1_boot_actuate_held) and mtcollins1_boot_attempt_of -- so dropping the reading in any of them
-// turns this red, and
-// GuestIdleMeminfoAndNproc reads all four values off MtCollins1BootAttempt. A watch that accepted no
-// runner host carries none all the way through.
 test fn the_accepted_reading_reaches_the_boot_attempt_result() -> Bool {
   match runner_subject() {
     Absent => false
@@ -378,9 +342,6 @@ test fn the_accepted_reading_reaches_the_boot_attempt_result() -> Bool {
   }
 }
 
-// THE TARBALL'S DIGEST IS EVIDENCE THE PREDICATE JUDGES, NOT A SHELL GATE: a capture whose
-// runner-tarball-digest section reads another sha256 (here the x86_64 tarball's) refuses with the typed
-// cause naming both digests, even though every install section exited 0.
 test fn a_tarball_that_reads_back_another_digest_refuses_the_terminal() -> Bool {
   let wrong = actions_runner_release_2_337_0.digest_x86_64.hex as String
   match readback(capture: concat(begin_line, sections_with_digest(install_exit: "0", machine: "aarch64", tarball_digest: wrong), end_line)) {
@@ -390,8 +351,6 @@ test fn a_tarball_that_reads_back_another_digest_refuses_the_terminal() -> Bool 
   }
 }
 
-// THE MACHINE IS PARSED AT THE uname BOUNDARY: a spelling the Linux projection does not cite refuses
-// as unrecognized rather than being compared as a string.
 test fn an_unrecognized_machine_spelling_refuses_as_unrecognized() -> Bool {
   match readback(capture: closed(install_exit: "0", machine: "arm64")) {
     Present { value: RunnerHostUpRefused { refusals: rs } } =>
@@ -400,8 +359,6 @@ test fn an_unrecognized_machine_spelling_refuses_as_unrecognized() -> Bool {
   }
 }
 
-// THE PIN CARRIES ITS ALGORITHM: the same hex under Sha512 is another artifact (another build key) and
-// can never satisfy the sha256sum readback, while a Sha256 pin holds only on its own hex.
 test fn a_seed_artifact_pin_is_judged_with_its_algorithm_not_by_hex_alone() -> Bool {
   match runner_host_medium_image(host: mtcollins1_runner_host, baked: fixture_baked_release()) {
     RunnerHostMediumImageDerived { input: input, runner: _ } => {
@@ -417,11 +374,6 @@ test fn a_seed_artifact_pin_is_judged_with_its_algorithm_not_by_hex_alone() -> B
   }
 }
 
-// THE IMAGE CREATES THE ACCOUNT ITS LISTENERS RUN AS, AND THE READBACK GATES ON IT (operator decision B,
-// 2026-10-27). The seed program runs useradd for exactly the declared account; a boot whose runner-account section
-// failed (useradd exits 1 when it cannot update the password file; the stage's AccountExistsCheck keeps an existing
-// name from reaching useradd's 9) is refused naming that section, never reported up with an account the slots would
-// then fail to find.
 test fn the_image_creates_its_runner_account_and_a_boot_without_it_is_refused() -> Bool {
   let created = match runner_host_medium_image(host: mtcollins1_runner_host, baked: fixture_baked_release()) {
     RunnerHostMediumImageDerived { input: input, runner: _ } =>
@@ -439,11 +391,6 @@ test fn the_image_creates_its_runner_account_and_a_boot_without_it_is_refused() 
   })
 }
 
-// THE SOL READER (S4(c)). The key is read from the CLOSED envelope bound to the machine, inside the runner-host-up
-// readback; its boot id is the envelope's own run identity, and every section the key depends on must have exited 0.
-// The capture below is SUPPLIED; the real-route inhabitance claim is
-// test.claim.runner.runner_host_key_stage_real_execution_witness, which runs the real stages through ssh-keygen and
-// reads their output back through observed_boot.
 fn observed_boot(capture: String) -> String {
   match host_capture_bind(capture: capture, machine: "mtcollins1" as NonEmptyStr) {
     HostCaptureBound { envelope: e } => match runner_host_checked_key_of(envelope: e) {
@@ -462,8 +409,6 @@ test fn the_sol_reader_takes_the_key_and_the_boot_id_from_the_bound_closed_envel
   observed_boot(capture: keyed_capture(key_exit: "0", pub: pub_body, fp: fingerprint_body)) == "aaaaaaaa-0000-4000-8000-000000000001"
 }
 
-// RED: a key whose generation failed is not a key; neither is an absent line, a malformed line, an open envelope, or
-// an envelope for another machine.
 test fn the_sol_reader_refuses_a_failed_section_a_missing_or_malformed_line_an_open_envelope_and_another_machine() -> Bool {
   observed_boot(capture: keyed_capture(key_exit: "1", pub: pub_body, fp: fingerprint_body)) == "not-observed"
   && observed_boot(capture: keyed_capture(key_exit: "0", pub: "", fp: fingerprint_body)) == "not-observed"
@@ -476,9 +421,6 @@ test fn the_sol_reader_refuses_a_failed_section_a_missing_or_malformed_line_an_o
   })
 }
 
-// THE KEY RIDES IN THE HOST-UP: an accepted runner-host-up carries the checked key of the boot it read, so the boot
-// run writes the running-OS reading and the pin's facts from ONE readback (gunbc.machine_intake.mtcollins1_boot_run
-// mtcollins1_boot_write_running_os_receipt).
 test fn an_accepted_runner_host_up_carries_the_boots_checked_host_key() -> Bool {
   match readback(capture: keyed_capture(key_exit: "0", pub: pub_body, fp: fingerprint_body)) {
     Present { value: rb } => match rb {
@@ -493,8 +435,6 @@ test fn an_accepted_runner_host_up_carries_the_boots_checked_host_key() -> Bool 
   }
 }
 
-// RED: a fingerprint that does not name the blob (one character changed) is no key, so the runner host is NOT up --
-// the boot run writes no receipt and no later job can authenticate it -- and the refusal names the key.
 test fn a_tampered_fingerprint_refuses_the_runner_host_up() -> Bool {
   match readback(capture: keyed_capture(key_exit: "0", pub: pub_body, fp: "256 SHA256:hIxG0YT2jIxXbxs4XGqwehgoA63kxD4xKP2j6YjG86x gunbc-runner-host-per-boot (ED25519)\n")) {
     Present { value: rb } => match rb {
@@ -508,8 +448,6 @@ test fn a_tampered_fingerprint_refuses_the_runner_host_up() -> Bool {
   }
 }
 
-// The stages' rendered commands: the key lives only on tmpfs under the declared path, the public half and its
-// fingerprint are read by single structured commands (no shell composition), and no sshd is started.
 test fn the_host_key_stages_render_single_commands_on_the_declared_path() -> Bool {
   let gen = runner_host_key_gen_command()
   let pubcmd = runner_host_key_pub_command()
@@ -521,11 +459,6 @@ test fn the_host_key_stages_render_single_commands_on_the_declared_path() -> Boo
   && !string_contains(s: gen, pattern: "&&") && !string_contains(s: pubcmd, pattern: "$(") && !string_contains(s: fp, pattern: "$(")
 }
 
-// THE ACCOUNT STAGE IS EnsureSystemAccount'S OWN OPERATION, NOT A SECOND useradd SPELLING (review 90833). An installer
-// stage already runs as root, so it takes the operation unelevated: the same argv the sudo route runs (the binary from
-// the fleet roster, the nologin shell from fleet_posix_nologin_shell_path) behind the same AccountExistsCheck, with
-// only the sudo prefix gone. The expected line is spelled out from useradd(8) and id(1) as a fixture, and the image
-// must carry exactly that line as a stage, so the route from the operation to the seed program is executed here.
 test fn the_runner_account_stage_is_ensure_system_account_without_sudo() -> Bool {
   let as_root = ensure_system_account_converge_command_as_root(login: runner_host_medium_runner_account, shell: fleet_posix_nologin_shell_path) as String
   let elevated = executor_privileged_operation_converge_command(op: EnsureSystemAccount { login: runner_host_medium_runner_account, shell: fleet_posix_nologin_shell_path })
@@ -541,9 +474,6 @@ test fn the_runner_account_stage_is_ensure_system_account_without_sudo() -> Bool
     })
 }
 
-// THE ROSTER CARRIES THE KEY STAGES (the roster half of the inhabitance claim, whose executing half is
-// test.claim.runner.runner_host_key_stage_real_execution_witness): the image's seed carries exactly the rendering of
-// the commands that witness runs, so deleting or rewiring a stage fails here while the real run fails there.
 fn image_carries_stage(command: String) -> Bool {
   match runner_host_medium_image(host: mtcollins1_runner_host, baked: fixture_baked_release()) {
     RunnerHostMediumImageDerived { input: input, runner: _ } =>
@@ -558,11 +488,6 @@ test fn the_image_carries_the_three_host_key_stages_as_rendered() -> Bool {
     && image_carries_stage(command: runner_host_key_fingerprint_command())
 }
 
-// P1 REGRESSIONS (side-chat REQUEST_CHANGES): the CLOSED reader (runner_host_up_over_closed) gates the
-// fleet-authorized-keys section from the ONE derived roster (runner_host_up_plain_gate_section_names), NOT a second
-// hand list. Before the fix its hand list omitted fleet-authorized-keys, so once the envelope sealed, a FAILED or
-// ABSENT fleet-key section was ACCEPTED. These drive an otherwise-valid closed capture and require the fleet-key
-// section to be enforced: FAILED, ABSENT and MALFORMED each refuse; a successful one is held.
 fn closed_with(fleet_keys_block: String) -> String {
   concat(
     begin_line,
@@ -587,9 +512,6 @@ test fn a_closed_capture_missing_the_fleet_key_section_refuses() -> Bool {
   }
 }
 
-// MALFORMED is proven the way the parser defines it: TWO ARGV boundaries (host_capture_section_line_scan's
-// duplicate_argv), not an integer exit code -- the exit being well-formed does not save a section that carries two
-// ARGV lines, so which output the exit belongs to is not a fact.
 test fn a_closed_capture_with_a_malformed_fleet_key_section_refuses() -> Bool {
   let malformed = concat("----SECTION fleet-authorized-keys----\n----ARGV fleet-authorized-keys: (argv one)\n----ARGV fleet-authorized-keys: (argv two)\n----EXIT fleet-authorized-keys: 0\n")
   match readback(capture: closed_with(fleet_keys_block: malformed)) {
@@ -599,9 +521,6 @@ test fn a_closed_capture_with_a_malformed_fleet_key_section_refuses() -> Bool {
   }
 }
 
-// The SUCCESS case: with every plain-gated section (fleet-authorized-keys now included in the roster) present,
-// well-formed and exited 0, the closed envelope reads the runner host up -- the fleet-key stage's success is what
-// STANDS, not merely that it is absent-but-tolerated (fail_closed: full success, or a located refusal).
 test fn a_closed_capture_with_a_successful_fleet_key_section_reads_the_runner_host_up() -> Bool {
   match readback(capture: closed_with(fleet_keys_block: fleet_keys_section(exit_code: "0"))) {
     Present { value: RunnerHostUpObserved { up: _ } } => true

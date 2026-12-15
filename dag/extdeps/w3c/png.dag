@@ -9,18 +9,6 @@ import extdeps.uri { Uri, Https }
 import extdeps.standards.rfc_1950 { rfc_1950_fixed_stream, rfc_1950_push_word32_be }
 import extdeps.standards.rfc_1951 { rfc_1951_fixed_stream_bound }
 
-// W3C Portable Network Graphics (PNG) Specification (Third Edition), Recommendation. Cited
-// sections: §5.2 (the eight-octet signature), §5.3 (chunk layout: length, type, data, CRC; the CRC
-// covers type and data, not length), §7.1 (four-byte integers at most 2^31 - 1), §11.2.1 IHDR, §11.3.2.5 sRGB and §11.3.3.5 gAMA, §11.2.3 PLTE, §11.3.1.1 tRNS for indexed colour,
-// §11.2.4 IDAT, §11.2.5 IEND, §7.3 and §9 (filter method 0; filter type 0 "None" prefixes each
-// scanline), §10 (compression method 0 is a zlib datastream, RFC 1950), Annex D (the CRC-32: the
-// reflected polynomial 0xEDB88320, register preset to all ones, result complemented).
-//
-// ONE ENCODING, CHOSEN FOR ITS CONSUMER: 8-bit indexed colour (colour type 3), sRGB-tagged, with a tRNS
-// alpha per palette entry, no interlace, every row unfiltered, the IDAT zlib stream one fixed-Huffman block of runs. A logo
-// rasterized with anti-aliasing has a handful of distinct colours, so one octet per pixel holds it
-// exactly with per-entry transparency, and its rows are runs of one index, which the run stream
-// compresses without a match search. Other colour types, filters and dynamic-Huffman IDAT are the specification's, unrealized here.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -29,8 +17,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
 }
 
 data png_signature: List<Int> = [137, 80, 78, 71, 13, 10, 26, 10]
-
-// ═══ ANNEX D: CRC-32 ═══
 
 data png_crc_polynomial: Int = 3988292384
 
@@ -42,14 +28,12 @@ fn png_crc_entry(n: Int) -> Int {
   png_crc_shift(c: png_crc_shift(c: png_crc_shift(c: png_crc_shift(c: png_crc_shift(c: png_crc_shift(c: png_crc_shift(c: png_crc_shift(c: n))))))))
 }
 
-// Entry n is the register after shifting n through eight bits. Derived, never transcribed.
 data png_crc_table: List<Int> = png_crc_entries(n: 256, acc: [])
 
 fn png_crc_entries(n: Int, acc: List<Int>) -> List<Int> {
   if n <= 0 { acc } else { png_crc_entries(n: n - 1, acc: acc |> list_push(png_crc_entry(n: 256 - n))) }
 }
 
-// The Absent arm is the definition itself and is unreachable for an index below 256.
 fn png_crc_lookup(i: Int) -> Int {
   match get(png_crc_table, i) {
     Present { value: v } => v
@@ -57,13 +41,10 @@ fn png_crc_lookup(i: Int) -> Int {
   }
 }
 
-// One octet into the register: the low octet of the register meets the input, the table entry it
-// selects meets the register's remaining three octets.
 fn png_crc_step(crc: Int, octet: Int) -> Int {
   word32_xor(a: png_crc_lookup(i: machine_word_apply(op: OperatorXor, width: Width8, a: crc % 256, b: octet)), b: crc / 256)
 }
 
-// The register continued over more octets, before the final complement.
 fn png_crc_register(register: Int, octets: List<Int>) -> Int {
   fold(octets, init: register, f: (c, o) => png_crc_step(crc: c, octet: o))
 }
@@ -72,9 +53,6 @@ fn png_crc32(octets: List<Int>) -> Int {
   word32_not(a: png_crc_register(register: 4294967295, octets: octets))
 }
 
-// ═══ §5.3: CHUNKS ═══
-
-// A chunk type is four ASCII letters, held as their octets.
 data png_chunk_ihdr: List<Int> = [73, 72, 68, 82]
 data png_chunk_plte: List<Int> = [80, 76, 84, 69]
 data png_chunk_trns: List<Int> = [116, 82, 78, 83]
@@ -83,16 +61,11 @@ data png_chunk_gama: List<Int> = [103, 65, 77, 65]
 data png_chunk_idat: List<Int> = [73, 68, 65, 84]
 data png_chunk_iend: List<Int> = [73, 69, 78, 68]
 
-// Appends one chunk to `out`. The CRC runs over the type then the data without joining them.
 fn png_push_chunk(out: List<Int>, chunk_type: List<Int>, data: List<Int>) -> List<Int> {
   let crc = word32_not(a: png_crc_register(register: png_crc_register(register: 4294967295, octets: chunk_type), octets: data))
   rfc_1950_push_word32_be(out: concat(concat(rfc_1950_push_word32_be(out: out, v: count(data)), chunk_type), data), v: crc)
 }
 
-// ═══ THE IMAGE ═══
-
-// §11.3.2.5 sRGB: the samples are sRGB, rendered with this intent. A logo's intent is
-// RelativeColorimetric (the specification names it for logos); the selection belongs to the caller.
 type PngSrgbRenderingIntent = PngPerceptual | PngRelativeColorimetric | PngSaturation | PngAbsoluteColorimetric
 
 fn png_srgb_intent_octet(intent: PngSrgbRenderingIntent) -> Int {
@@ -104,15 +77,11 @@ fn png_srgb_intent_octet(intent: PngSrgbRenderingIntent) -> Int {
   }
 }
 
-// Straight (unassociated) alpha: PNG stores colour unmultiplied by alpha (§4.4), so an entry's
-// colour is the colour itself whatever its alpha.
 type PngPaletteEntry {
   color: Srgb8
   alpha: Int
 }
 
-// Rows top to bottom; each row is `width` palette indices, left to right. The palette colours are
-// sRGB, so the file carries an sRGB chunk with `intent`.
 type PngIndexedImage {
   width: Int
   height: Int
@@ -123,8 +92,6 @@ type PngIndexedImage {
 
 type PngAxis = PngWidth | PngHeight
 
-// What the encoder refuses rather than writes: a PNG decoder would reject each of these, or worse,
-// read a different picture than the one described. Each carries where it is and what was found.
 type PngRefusal =
     PngDimensionOutOfRange { axis: PngAxis, observed: Int }
   | PngIdatUpperBoundExceedsLimit { upper_bound: Int }
@@ -137,16 +104,12 @@ type PngRefusal =
 
 type PngEncoding = PngEncoded { octets: List<Int> } | PngRefused { cause: PngRefusal }
 
-// §7.1: a PNG four-byte unsigned integer, and so a dimension and a chunk length, is at most 2^31 - 1.
 data png_four_byte_limit: Int = 2147483647
 
 fn png_dimension_refusal(axis: PngAxis, v: Int) -> PngRefusal? {
   if v < 1 || v > png_four_byte_limit { Present { value: PngDimensionOutOfRange { axis: axis, observed: v } } } else { none }
 }
 
-// An upper bound on the IDAT data length, known before any octet is produced: zlib header, the
-// fixed stream's bound over the scanlines, and the Adler-32. It is a bound, not the length: an image
-// refused on it may compress below the limit, which is why its refusal names the bound.
 fn png_idat_length(width: Int, height: Int) -> Int {
   2 + rfc_1951_fixed_stream_bound(raw: height * (width + 1)) + 4
 }
@@ -204,8 +167,6 @@ fn png_first_of(a: PngRefusal?, b: PngRefusal?) -> PngRefusal? {
   }
 }
 
-// The first refusal the image earns, in the order a reader meets the facts: the header's
-// dimensions and the size they imply before anything that would allocate them.
 fn png_first_refusal(image: PngIndexedImage) -> PngRefusal? {
   let entries = count(image.palette)
   let dimension = png_first_of(a: png_dimension_refusal(axis: PngWidth, v: image.width), b: png_dimension_refusal(axis: PngHeight, v: image.height))
@@ -231,13 +192,10 @@ fn png_first_refusal(image: PngIndexedImage) -> PngRefusal? {
   }
 }
 
-// Width and height, then bit depth 8, colour type 3, compression 0, filter 0, interlace 0.
 fn png_ihdr(image: PngIndexedImage) -> List<Int> {
   concat(rfc_1950_push_word32_be(out: rfc_1950_push_word32_be(out: [], v: image.width), v: image.height), [8, 3, 0, 0, 0])
 }
 
-// §11.3.3.5 gAMA: an encoder writing sRGB should also write gAMA 45455 for decoders that read
-// only gAMA (1/2.2 in units of 1/100000).
 data png_srgb_gama: Int = 45455
 
 fn png_plte(palette: List<PngPaletteEntry>) -> List<Int> {
@@ -248,12 +206,10 @@ fn png_trns(palette: List<PngPaletteEntry>) -> List<Int> {
   map(palette, e => e.alpha)
 }
 
-// §7.3: each scanline is its filter-type octet (0, None) followed by its pixels.
 fn png_scanlines(rows: List<List<Int>>) -> List<Int> {
   fold(rows, init: [], f: (out, row) => fold(row, init: out |> list_push(0), f: (acc, i) => acc |> list_push(i)))
 }
 
-// §5.6 ordering: sRGB and gAMA precede PLTE; tRNS follows PLTE and precedes IDAT.
 fn png_encode_admitted(image: PngIndexedImage) -> List<Int> {
   let header = png_push_chunk(out: png_signature, chunk_type: png_chunk_ihdr, data: png_ihdr(image: image))
   let space = png_push_chunk(out: header, chunk_type: png_chunk_srgb, data: [png_srgb_intent_octet(intent: image.intent)])

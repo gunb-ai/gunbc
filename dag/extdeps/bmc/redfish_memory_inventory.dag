@@ -12,25 +12,6 @@ import extdeps.languages.json.parse {
   json_field, json_field_string, json_field_int,
 }
 
-// THE PER-SLOT AND PER-SOCKET INVENTORY THAT A REDFISH SERVICE PUBLISHES UNDER A ComputerSystem,
-// modeled from DMTF's published schemas: Memory (the `Memory` resource and its `MemoryLocation`
-// object), Processor, and the Resource schema's `Status` object (`State`, `Health`). The property
-// names are DMTF's, kept verbatim. This module carries what the SCHEMA says a member is. What a
-// particular controller was OBSERVED to return is a receipt in the observing layer
-// (gunbc.machine_intake.megarac_boot_diagnostic_bundle), never a row here.
-//
-// WHAT THIS MODULE HAS NOT READ (gunbc.design_argument::epistemic_humility). No response from mtcollins1's MegaRAC
-// Memory or Processors collection exists in this corpus, so nothing here claims which optional
-// properties that firmware populates, what its member ids look like, or whether it lists an
-// unpopulated slot as a member with State Absent or leaves it out. Every optional property
-// therefore parses to an explicit "not reported" value, and a controller that omits unpopulated
-// slots produces a shorter member list, which the consumer reports as a count rather than
-// reading it as "all present".
-//
-// WHY THIS IS A MODULE OF ITS OWN AND NOT MORE FIELDS ON extdeps.bmc.types. That module's
-// RedfishMemorySummary and RedfishProcessorSummary are the ComputerSystem's AGGREGATE
-// properties (MemorySummary, ProcessorSummary). The member resources are different schemas with
-// their own citations, and a per-slot fact cannot be derived from a total.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -64,9 +45,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: [redfish_processor_schema_authority, redfish_resource_schema_authority]
 }
 
-// Resource.State, as the Resource schema enumerates it. A rendering outside the enumeration is
-// carried as StateUnrecognized rather than mapped onto the nearest known value, and an absent or
-// null `State` is StateNotReported. Neither is read as Enabled.
 type RedfishResourceState
   = StateEnabled
   | StateDisabled
@@ -84,7 +62,6 @@ type RedfishResourceState
   | StateUnrecognized { rendering: NonEmptyStr }
   | StateNotReported
 
-// Resource.Health: OK, Warning, Critical.
 type RedfishHealth
   = HealthOk
   | HealthWarning
@@ -97,7 +74,6 @@ type RedfishResourceStatus {
   health: RedfishHealth
 }
 
-// Memory.MemoryLocation: Socket, MemoryController, Channel, Slot (all integers in the schema).
 type RedfishMemoryLocation {
   socket: Int?
   memory_controller: Int?
@@ -105,10 +81,6 @@ type RedfishMemoryLocation {
   slot: Int?
 }
 
-// One Memory member. `Id` is required by the schema. `DeviceLocator` is the printed silkscreen
-// label and is deprecated in later schema versions in favour of `Location`; it is kept because it
-// is what a MegaRAC-era service most plausibly populates, and it is carried as a reading, not
-// inferred.
 type RedfishMemoryMember {
   id: NonEmptyStr
   device_locator: String?
@@ -117,8 +89,6 @@ type RedfishMemoryMember {
   status: RedfishResourceStatus
 }
 
-// One Processor member. Processor.Socket is a STRING in the schema ("the socket or location of
-// the processor"), so it is carried as the controller's rendering and never parsed into an index.
 type RedfishProcessorMember {
   id: NonEmptyStr
   socket: String?
@@ -227,12 +197,6 @@ fn redfish_document(body: String) -> ObservationAttempt<JsonValue, NonEmptyStr> 
   }
 }
 
-// A RESOURCE LINK, KEPT EXACTLY AS THE SERVICE PUBLISHED IT. DSP0266 makes `@odata.id` the
-// resource's URI and a collection's `Members@odata.nextLink` the URI of its next page; neither is
-// reconstructed from an Id or a last segment. It is admitted only when it is a same-origin
-// service path -- "/redfish/v1/..." with no scheme, no authority, no dot segment and no fragment --
-// because the request that follows it presents a credential, and a link that could name another
-// host would carry that credential there.
 type RedfishLinkReading
   = RedfishLinkSameOrigin { path: NonEmptyStr }
   | RedfishLinkRefused { cause: NonEmptyStr }
@@ -248,11 +212,6 @@ fn redfish_same_origin_link(link: String) -> RedfishLinkReading {
   }
 }
 
-// ONE PAGE OF A RESOURCE COLLECTION (DSP0266, "Resource collections"): its `Members` links,
-// `Members@odata.count` (the total across every page), and `Members@odata.nextLink` when more
-// pages follow. A page without a `Members` array is refused: an absent array is not an empty
-// collection. The links are carried as published; whether they are same-origin is decided by the
-// consumer that will follow them.
 type RedfishCollectionPage {
   member_links: List<String>
   member_count: Int?
@@ -305,9 +264,6 @@ fn redfish_collection_page_of(body: String) -> ObservationAttempt<RedfishCollect
   }
 }
 
-// A ComputerSystem's links to its Memory and Processors collections (ComputerSystem schema
-// properties `Memory` and `Processors`, each a link object carrying `@odata.id`). A system that
-// publishes neither link has published no per-slot inventory.
 type RedfishSystemInventoryLinks {
   memory: String?
   processors: String?
@@ -325,10 +281,6 @@ fn redfish_link_property(doc: JsonValue, key: String) -> ObservationAttempt<Stri
   }
 }
 
-// THE SERVICE ROOT'S LINK TO THE ComputerSystem COLLECTION (ServiceRoot schema property `Systems`, a
-// link object carrying `@odata.id`). DSP0266 fixes exactly one URI a client may author, the service
-// root `/redfish/v1/`; every other resource is reached by following a link the service published, so
-// the Systems collection's path is read here and never assumed. Absent when the root publishes none.
 fn redfish_service_root_systems_link_of(body: String) -> ObservationAttempt<String?, NonEmptyStr> {
   match redfish_document(body: body) {
     ObservationRefused { cause: c } => ObservationRefused { cause: c }
@@ -448,8 +400,6 @@ fn redfish_processor_member_of(body: String) -> ObservationAttempt<RedfishProces
   }
 }
 
-// A RESOURCE'S OWN `@odata.id`, as it returned it. DSP0266 makes this the resource's URI, so a
-// consumer that followed a link can check that the resource answering is the one the link named.
 fn redfish_resource_odata_id(body: String) -> ObservationAttempt<NonEmptyStr, NonEmptyStr> {
   match redfish_document(body: body) {
     ObservationRefused { cause: c } => ObservationRefused { cause: c }

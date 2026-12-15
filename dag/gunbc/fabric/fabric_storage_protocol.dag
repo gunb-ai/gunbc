@@ -46,17 +46,6 @@ fn malformed(detail: String) -> ServeWireResponse {
   text_response(status: 400, body: join(["fabric_storage/1 malformed request: ", detail, "\n"], ""))
 }
 
-// Request bodies:
-//   head      <name>
-//   closure   <name> <bound>
-//   append    <name> absent \n <canonical preimage>   |   <name> at <expected-ref> \n <canonical preimage>
-//             The head line ends at the first newline; the object is everything after it, whole.
-//   identity  (no body)
-// There is no put: an object reaches a store only inside the append that commits it, so a request that
-// would store an object on its own -- the retired put -- names no operation and is answered 404 with
-// nothing written.
-// The store is a sealed namespace store (gunbc.fabric.fabric_storage_placement FabricStorageNamespace),
-// never a root: which store it is is the caller's minted value, and this module reads no file itself.
 fn fabric_storage_respond(store: FabricStorageNamespace, operation: String, body: String, tailscale_identity: String) -> ServeWireResponse {
   let ws = words(text: body)
   match operation {
@@ -95,8 +84,6 @@ type AppendRequest {
   object: FabricObject
 }
 
-// The object is the body after the head line's newline, decoded whole: a body with no newline, or one
-// whose remainder is not exactly one fabric object, names no object.
 fn append_request(ws: List<String>, body: String) -> AppendRequest? {
   let line = trim_line(s: body)
   if length(line) == length(body) {

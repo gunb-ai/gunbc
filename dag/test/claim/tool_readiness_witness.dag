@@ -45,12 +45,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// The subject of the witness below is tool_readiness's UnpinnedFrontier ARM, not any
-// particular frontier row. It formerly borrowed v2.workflow.ci_regen_rustfmt_path_emit's
-// ci_regen_rustfmt_unpinned_frontier, and that module is deleted with the regen root cut
-// (its own note named regen_stage0's rustfmt spawn as its whole subject). The mechanism
-// survives the cut, so its evidence is re-enrolled here on a row this witness owns rather
-// than retired with the module — gunbc.design_argument::single_authority: keep the evidence for surviving claims.
 data witness_unpinned_frontier_row: UnpinnedToolFrontierRow = UnpinnedToolFrontierRow {
   tool: rustfmt_cli_tool,
   reason: "Synthetic frontier row owned by this witness: the handler cannot author a stable expected executable identity until a hermetic toolchain provisions the tool into the declared repo-local root.",
@@ -98,20 +92,6 @@ fn context(rows: List<ObservedToolIdentity>) -> ResolvedBuildContext {
   }
 }
 
-// The executing consumer for the first tool-readiness slice. Matching and mismatching pins both
-// pass through tool_pin_reconcile, the CliTool instantiation of the one gunbc.membership_reconcile
-// spine. A mismatch is one Modified -> upsert plan and ToolMembershipNotConverged gates readiness,
-// so the plan cannot become decorative evidence or a spawn/path effect. Trust remains a separate
-// conjunct: the tracked-channel witness has zero reconcile hunks but still refuses through
-// admit_pin_integrity. Removing an Ensured system tool exercises R5 and refuses. The unrelated-tool
-// test is the discriminating aggregate-grain control: changing cargo changes the derived toolchain
-// aggregate, but rustfmt readiness stays admitted because the decision reads only
-// observed_tool_identity(rustfmt).
-
-// WORKAROUND, not a modeling choice: reading `subj.program.invocation` directly through a binder of
-// a generic call's inferred result typechecks and then fails at evaluation ("error type cascade").
-// Reading through this CliTool-typed helper evaluates. Delete it when
-// gunbc.recurring_failure_mode nested_field_read_through_a_binder_of_an_inferred_generic_result climbs.
 fn tool_invocation(tool: CliTool) -> String {
   tool.program.invocation as String
 }
@@ -230,10 +210,6 @@ test fn ensured_system_tool_teardown_refuses_through_shared_spine() -> Bool {
   membership_refusal_count(plan: plan) == 1
 }
 
-// Missing and Duplicate are not collapsed into Option, match failure, or a widened resolver retry.
-// Each upstream observed_tool_identity arm maps to its own located readiness refusal and the
-// refusal list makes the occurrence count explicit.
-
 test fn missing_observed_tool_identity_refuses_located_and_counted() -> Bool {
   let readiness = tool_readiness(
     request: PinnedToolReadinessRequest { pin: rustfmt_pin },
@@ -280,12 +256,6 @@ test fn duplicate_observed_tool_identity_refuses_located_and_counted() -> Bool {
     _ => false
   }
 }
-
-// The current rustfmt handler is retained through one declared per-tool frontier row because its
-// PATH shell can establish presence but hermetic provisioning has not yet made an expected
-// executable identity stable across hosts. This is closed, counted migration state, not a fallback:
-// an unlisted unpinned tool refuses, duplicate declarations refuse, and providing a pin selects the
-// pinned path even when a frontier row exists (the mismatch witness above).
 
 test fn declared_unpinned_rustfmt_frontier_is_explicit() -> Bool {
   match tool_readiness(

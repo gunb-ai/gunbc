@@ -32,14 +32,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// A REPOSITORY'S PARTIAL-CLONE STANDING IS GIT'S OWN CONFIGURATION AND SHALLOW FILE, not a
-// nickname this repository invents for "has the objects we want". git-config(1) names
-// extensions.partialClone, remote.<name>.promisor and remote.<name>.partialclonefilter.
-// git-rev-parse(1) `--is-shallow-repository` answers the `.git/shallow` file. git-upload-pack(1)
-// ENVIRONMENT GIT_NO_LAZY_FETCH: upload-pack internally sets it to 1, so a source that still
-// lists those keys cannot serve pack-objects the blobs the transfer needs. Shallow without
-// promisor keys is an observed reading, not a refuse.
-
 type ShallowRepositoryReading
   = ShallowRepositoryYes
   | ShallowRepositoryNo
@@ -196,9 +188,6 @@ type ObjectSourceServeAdmission
   | ObjectSourceCannotServe { source: String, cause: String }
   | ObjectSourceServeDecideAtApplyPwd
 
-// THE CAUSE EXISTS ONLY WHERE THE SOURCE CANNOT SERVE (review 81028): each refusing standing builds its
-// own cause inside the admission, so a CannotServe with an empty cause has no constructor and the
-// admitting standings carry no cause at all.
 fn upload_pack_lazy_fetch_consequence() -> String {
   join([
     "; git-upload-pack(1) sets ",
@@ -222,8 +211,6 @@ fn object_source_serve_admission(source: String, standing: PartialCloneStanding)
   }
 }
 
-// ONE SENTENCE, TWO RENDERINGS (review 81028): the in-process refusal and the emitted $PWD probe's printf
-// format are both rendered from object_source_serve_refusal_sentence, so they cannot drift apart.
 fn object_source_serve_refusal_sentence(source: String, cause: String) -> String {
   join(["the object source `", source, "` cannot serve the objects this transfer needs: ", cause], "")
 }

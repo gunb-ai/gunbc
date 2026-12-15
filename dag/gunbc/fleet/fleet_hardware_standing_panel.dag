@@ -15,34 +15,6 @@ import product.installed_bom_reconcile {
 }
 import gunbc.fleet.fleet_physical_inventory { fleet_dimm_verdicts, fleet_processor_verdicts }
 
-// WHAT THE FLEET IS BELIEVED TO CONTAIN, BESIDE WHAT WAS ACTUALLY READ OFF IT.
-//
-// The inventory already reconciles expectation against observation per host and produces a typed
-// verdict; nothing rendered it, so the disagreement was reachable only by reading .dag source. That
-// is the gap this closes: the operator can see committed slot widths on the capacity panel, but the
-// hardware those widths are DERIVED FROM had no view at all.
-//
-// The concrete cost of that, already paid: srv2's 64 GiB DIMM upgrade was modeled while the install
-// failed training and was reverted, so the tree asserted a memory population the machine did not
-// have, and the slot widths computed from it were wrong on the one host that differed. The verdict
-// existed the whole time and said so. Nobody could see it.
-// Daily-workspace panel over gunbc.fleet.fleet_physical_inventory's per-host reconcile verdicts. Renders
-// expectation-versus-observation standing for memory and processor; reads the verdicts directly
-// rather than re-deriving them.
-
-// THREE STANDINGS, NOT TWO, AND THE THIRD IS THE ONE THE PANEL EXISTS FOR.
-//
-// Confirmed and Refused are the obvious pair. Unconfirmed is separate and is NOT a soft refusal: it
-// says no reading was taken, so there is nothing to disagree with. Collapsing it into Confirmed
-// asserts hardware nobody looked at. Collapsing it into Refused reports a contradiction that did
-// not happen and sends the operator to inspect a machine that is fine.
-//
-// Their REMEDIES are what makes the distinction load-bearing, and they share nothing: a refusal
-// means go look at that host's DIMMs, an unconfirmed means go RUN a reading, and a host mismatch
-// means the observation was filed against the wrong host and neither machine has been assessed.
-// This is DESIGN's not-applicable-versus-malformed conflation, on the axis where it costs the most:
-// every processor row in the fleet is Unconfirmed today, so a panel that collapsed the third state
-// would render four confirmations of a fact no instrument has ever measured.
 type HardwareStanding
   = HardwareConfirmed
   | HardwareRefused
@@ -103,12 +75,6 @@ fn processor_verdict_host(verdict: ProcessorReconcileVerdict) -> HostIdentity {
   }
 }
 
-// THE DETAIL LINE CARRIES WHAT THE VERDICT FOUND, BECAUSE A STANDING WORD IS UNACTIONABLE.
-//
-// "REFUSED" tells an operator that something is wrong and nothing about where to go. The count
-// mismatch and the discrepancy tally are the two independent axes the verdict already separates --
-// a population can hold the right count of the wrong part, or the wrong count of the right one --
-// so both are rendered rather than folded into one number.
 fn dimm_detail(verdict: DimmReconcileVerdict) -> String {
   match verdict {
     DimmPopulationConfirmed { host: _, stick_count: n } =>
@@ -182,12 +148,6 @@ fn standing_count(standings: List<HardwareStanding>, wanted: HardwareStanding) -
   filter(standings, s => s == wanted) |> count
 }
 
-// THE SUMMARY REPORTS CONFIRMED OVER TOTAL PER AXIS, NEVER A SINGLE FLEET FRACTION.
-//
-// One number across both axes would today read "4 of 8 confirmed", which is arithmetically true and
-// tells the operator nothing: the memory axis is fully read and the processor axis has never been
-// measured once. Those are not two halves of one shortfall, they are a solved problem beside an
-// unstarted one, and the remedies have nothing in common.
 fn hardware_axis_summary(axis: String, standings: List<HardwareStanding>) -> String {
   join([
     to_string(standing_count(standings: standings, wanted: HardwareConfirmed)),
@@ -203,12 +163,6 @@ fn fleet_hardware_summary_line() -> String {
   ], "")
 }
 
-// AN OUTSTANDING LINE APPEARS ONLY WHEN SOMETHING IS OUTSTANDING.
-//
-// A standing "0 refused" row is noise on every ordinary day and trains the reader to skip the line
-// on the day it finally carries a number. Refused and misfiled are counted together here because
-// both mean a host's declared hardware cannot be trusted right now; they stay separately labelled
-// in the rows, where the differing remedy is actionable.
 fn fleet_hardware_outstanding_line() -> String? {
   let all = concat(fleet_dimm_standings(), fleet_processor_standings())
   let bad = standing_count(standings: all, wanted: HardwareRefused)
@@ -236,14 +190,6 @@ fn hardware_longest_len(labels: List<String>) -> Int {
     if string_length(s: l) > acc { string_length(s: l) } else { acc })
 }
 
-// THE AXIS COLUMN RESERVES THE WIDEST AXIS WORD, NOT THE WIDEST HOSTNAME (review 55065).
-//
-// It was taking hardware_subject_reserved_width -- copied from the column beside it -- so the
-// column carrying "memory" and "processor" was reserved to the width of the longest HOST LABEL.
-// The two are unrelated populations that happen to be adjacent, and the derivation was reading the
-// wrong one; today that is merely wrong-looking, and it would silently truncate or over-reserve the
-// moment either population moved. The axis words now come from one list that both the rows and the
-// reservation read, so a third axis widens the column by derivation rather than by anyone noticing.
 data hardware_axis_memory_label: String = "memory"
 
 data hardware_axis_processor_label: String = "processor"

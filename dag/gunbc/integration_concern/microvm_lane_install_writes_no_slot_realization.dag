@@ -1,19 +1,5 @@
 module gunbc.integration_concern.microvm_lane_install_writes_no_slot_realization
 
-// THE srv1 MICROVM SLOTS' CHARGE IS RELEASED BY A READING THE LANE NEVER WRITES (filed by
-// still-otter-622, 2026-11-09, under the operator decision
-// gunbc.design_ruling srv1_microvm_slot_charge_waits_for_realization). The standing
-// gunbc.runner.runner_slot_allocation::MicrovmSlotRealization now decides whether an authored microVM
-// slot's memory is charged against its host's runner envelope. srv1-13 and srv1-14 carry
-// MicrovmSlotNotRealized rows read on 2026-11-09 (no controller, no slot instance, only the network
-// ruleset active), which frees ~60-68 GiB and takes srv1 from a committed width of 4 to 8. Every arm of
-// that standing is written BY HAND: the lane's install route
-// (gunbc.live_deploy.apply microvm_controller_install_wet) reads back the tree receipt, the VMM receipt
-// and whether systemd loads the slot template -- a positive read of realization, which is exactly what
-// MicrovmSlotRealized means -- and then throws it away. So the charge returns only if someone edits a
-// row, and the invalidation each row names is an event nothing performs on the row. That is the gap this
-// concern records; the rows' invalidated_by is the carrier that keeps it from being forgotten.
-
 import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
 import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementUnestablished, SuspectedCapabilityGap }

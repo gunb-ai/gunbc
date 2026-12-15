@@ -1,12 +1,5 @@
 module test.claim.serving.serving_relocation_witness
 
-// The nine tail scenarios for fabric-governed conversation relocation, as pure model witnesses
-// (run with: gunbc test //test/claim/serving/serving_relocation_witness:<test fn>, one operand per
-//  claim). Each pins the decision the
-// model must reach — stay, move, defer, evacuate, recover, reconcile — and names the rule whose
-// removal flips it. These are MODEL witnesses, not executed router relocation; the router-observable
-// cases are the R-S3 frontier's acceptance in //gunbc/instruments:router-proxy-falsifier (not yet written).
-
 import std.types { Bool, NonEmptyStr, List }
 import std.optional { Present, Absent }
 import std.decision {
@@ -38,10 +31,6 @@ import gunbc.serving.caller_backlog {
 data w_move_id: DeclarationRef = decl_ref(module_path: "test.claim.serving.serving_relocation_witness", decl_name: "w_move_id")
 data w_move_id_b: DeclarationRef = decl_ref(module_path: "test.claim.serving.serving_relocation_witness", decl_name: "w_move_id_b")
 
-// FIXTURE EVIDENCE, supplied at this witness boundary and nowhere else. These witnesses pin the
-// DECISION the model reaches GIVEN established evidence; they do not claim the evidence exists. The
-// production module asserts only rloc_unread_assessment (witness 12 pins that it moves nothing). The
-// fixture's authority and coupling receipt name this test module, not a fleet reading.
 data w_fixture_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri { scheme: Https, locator: "gunb.ai/test/serving-relocation-witness#fixture-evidence" },
 }
@@ -59,11 +48,6 @@ fn fixture_assessment() -> DecisionAssessment {
   }
 }
 
-// 1. A ready continuation behind a long turn with another engine free -> MOVE. The incumbent carries
-//    a long-context starvation cost (a ready turn is stuck behind a long turn on the source), so its
-//    net is low; the free engine's move has a high net at equal service-class, so it dominates on the
-//    single net-benefit axis. MUTATION: drop the move candidate (or its net dominance) -> only stay
-//    survives -> Stay -> red.
 test fn a_ready_continuation_behind_a_long_turn_with_a_free_engine_moves() -> Bool {
   let move = move_candidate(id: w_move_id, label: "free-engine" as NonEmptyStr, net: 90, service_class: 0)
   match decide_relocation(field: [stay_candidate(net: -50), move], assessment: fixture_assessment()) {
@@ -72,11 +56,6 @@ test fn a_ready_continuation_behind_a_long_turn_with_a_free_engine_moves() -> Bo
   }
 }
 
-// 2. A near-maximum warm context with a tiny continuation -> STAY, because the source's incremental
-//    work is less than the destination's missing state: staying pays almost nothing (small age cost),
-//    while the move must reconstruct the whole near-max context (transition ~900) for a tiny gain, so
-//    its net is far lower. MUTATION: zero the move's reconstruction cost (net -3) -> move wins -> red;
-//    the discriminating rule is counting repeated prefill as cost.
 test fn a_near_max_warm_context_with_a_tiny_continuation_stays() -> Bool {
   let move = move_candidate(id: w_move_id, label: "cold-destination" as NonEmptyStr, net: -903, service_class: 0)
   match decide_relocation(field: [stay_candidate(net: -5), move], assessment: fixture_assessment()) {
@@ -85,10 +64,6 @@ test fn a_near_max_warm_context_with_a_tiny_continuation_stays() -> Bool {
   }
 }
 
-// 3. Compaction or a prefix change voids the incumbent's advantage -> MOVE: staying now pays the
-//    reconstruction itself (its net collapses), so the prefix-aligned destination keeps the higher net.
-//    MUTATION: keep the incumbent's warm advantage (stay net -5, pretend the prefix survived) -> stay
-//    wins -> red.
 test fn a_compaction_or_prefix_change_voids_the_incumbent_advantage_moves() -> Bool {
   let move = move_candidate(id: w_move_id, label: "prefix-aligned" as NonEmptyStr, net: -25, service_class: 0)
   match decide_relocation(field: [stay_candidate(net: -800), move], assessment: fixture_assessment()) {
@@ -97,10 +72,6 @@ test fn a_compaction_or_prefix_change_voids_the_incumbent_advantage_moves() -> B
   }
 }
 
-// 4. Dormant state blocking runnable demand -> DEFER: a dormant conversation (awaiting a person) has
-//    no runnable demand at this boundary, so the move is deferred regardless of how attractive its
-//    economics look — re-evaluate at the next event. MUTATION: remove the demand-readiness guard (call
-//    decide_relocation directly) -> the economic decision runs and moves -> red.
 test fn dormant_state_blocking_runnable_demand_defers() -> Bool {
   let move = move_candidate(id: w_move_id, label: "cross" as NonEmptyStr, net: 90, service_class: 0)
   let person = match defer_when_demand_not_ready(demand: AwaitingPerson, field: [stay_candidate(net: -50), move], assessment: fixture_assessment()) {
@@ -113,10 +84,6 @@ test fn dormant_state_blocking_runnable_demand_defers() -> Bool {
   }
 }
 
-// 5. Many tool returns at once onto new capacity -> the SECOND decision sees the FIRST's reservation.
-//    After the first claim advances the record to the destination seat, a replay naming the old
-//    predecessor seat mismatches and is refused: the claim is taken once per predecessor.
-//    MUTATION: drop the predecessor check in rebind_reservation -> both claims succeed -> red.
 test fn many_tool_returns_at_once_the_second_decision_sees_the_first_reservation() -> Bool {
   let work = "conv/many-returns" as LogicalWorkId
   let seat_a = SeatRef { partition: "p" as PartitionId, reservation: "r-source" as ReservationRef }
@@ -138,11 +105,6 @@ test fn many_tool_returns_at_once_the_second_decision_sees_the_first_reservation
   }
 }
 
-// 6. Drain or failure right after a move -> EVACUATE despite the recent move. Stay is removed from the
-//    field and the destination is selected by the same std.decision selection: a destination WORSE than
-//    staying (net -40 vs stay's +20) is still selected, because evacuation follows feasibility, never an
-//    economic margin. The control: the same field under decide_relocation stays. MUTATION: leave stay in
-//    the evacuation field -> it dominates and the drain stays -> red.
 test fn drain_right_after_a_move_evacuates() -> Bool {
   let field = [stay_candidate(net: 20), move_candidate(id: w_move_id, label: "owned-fleet-b" as NonEmptyStr, net: -40, service_class: 0)]
   let economic_stays = match decide_relocation(field: field, assessment: fixture_assessment()) {
@@ -155,10 +117,6 @@ test fn drain_right_after_a_move_evacuates() -> Bool {
   }
 }
 
-// 7. A retry, tool return, or controller crash mid-handoff -> the recorded attempt is RECOVERED, never
-//    blindly re-sent elsewhere; a Prepared handoff with no recorded attempt sends exactly once; a
-//    committed handoff is never dispatched again. MUTATION: drop the phase guard (always SentOnce) ->
-//    the interrupted retry and the post-commit dispatch are counted as new sends -> red.
 fn w_handoff(phase: HandoffPhase) -> HandoffRecord {
   HandoffRecord {
     conversation: "conv-1" as ConversationId, revision: 3,
@@ -176,9 +134,6 @@ test fn a_retry_or_crash_mid_handoff_recovers_the_recorded_attempt() -> Bool {
   retried && interrupted && first && after_commit
 }
 
-// 8. Cold prefill beside active decoding -> the move candidate violates the service-class hard bound
-//    and is EXCLUDED before Pareto, never ranked; only stay remains feasible. MUTATION: raise the
-//    service-class bound above the violating reading -> it is ranked and wins on net -> Move -> red.
 test fn cold_prefill_beside_active_decoding_excludes_before_pareto() -> Bool {
   let move = move_candidate(id: w_move_id, label: "cold-prefill-violates-service-class" as NonEmptyStr, net: 100000, service_class: 2000000)
   match decide_relocation(field: [stay_candidate(net: 0), move], assessment: fixture_assessment()) {
@@ -187,9 +142,6 @@ test fn cold_prefill_beside_active_decoding_excludes_before_pareto() -> Bool {
   }
 }
 
-// 9. A source over its retained-capacity promise -> an OBLIGATION to reconcile, never "free", even when the
-//    field holds a dominating move; within its promise the same field moves (the control).
-//    MUTATION: drop the guard -> the dominating move is selected while over promise -> red.
 test fn a_source_over_its_retain_promise_is_an_obligation_not_free() -> Bool {
   let field = [stay_candidate(net: -50), move_candidate(id: w_move_id, label: "free-engine" as NonEmptyStr, net: 90, service_class: 0)]
   let over = match decide_with_retain_promise(source_over_promise: true, field: field, assessment: fixture_assessment()) {
@@ -202,8 +154,6 @@ test fn a_source_over_its_retain_promise_is_an_obligation_not_free() -> Bool {
   }
 }
 
-// A request that carries everything needed to continue, on a destination meeting the model and quality
-// contract (fixture, supplied at this boundary).
 fn complete_evidence() -> ReconstructionEvidence {
   ReconstructionEvidence {
     carries_history: true, carries_tool_definitions: true, carries_tool_results: true,
@@ -212,13 +162,8 @@ fn complete_evidence() -> ReconstructionEvidence {
   }
 }
 
-// The plan's first ResourceBudgetPolicy trial: one bounded reconstruction plus one handoff's overlap.
 fn trial_allowance() -> TransitionAllowance { TransitionAllowance { reconstructions: 1, overlapping_handoffs: 1 } }
 
-// 10. The model RENDERS the move-intent payload from a real decision: a dominating move yields an
-//     IntentPayload carrying conversation, revision, destination, method, allowance and the receipt
-//     identities, as JSON encoded from the MoveIntent it carries. MUTATION: render a literal instead of
-//     running decide_relocation -> the receipt identities are absent -> red.
 test fn render_move_intent_emits_the_router_payload_from_a_real_decision() -> Bool {
   let move = move_candidate(id: w_move_id, label: "free-engine" as NonEmptyStr, net: 90, service_class: 0)
   match render_move_intent(
@@ -248,8 +193,6 @@ test fn render_move_intent_emits_the_router_payload_from_a_real_decision() -> Bo
   }
 }
 
-// 11. A stay decision renders NO intent: the router is never told to move when the model stays.
-//     MUTATION: render an intent even on Stay -> a spurious move command -> red.
 test fn render_move_intent_emits_no_intent_when_the_model_stays() -> Bool {
   let move = move_candidate(id: w_move_id, label: "cold-destination" as NonEmptyStr, net: -903, service_class: 0)
   match render_move_intent(
@@ -270,10 +213,6 @@ test fn render_move_intent_emits_no_intent_when_the_model_stays() -> Bool {
   }
 }
 
-// 12. THE PRODUCTION ASSESSMENT MOVES NOTHING. With the only evidence this module asserts (nothing
-//     read), even a dominating move is NotEstablished and render_move_intent emits no intent.
-//     MUTATION: mint established evidence inside the module (a Bool promoted to a fleet-observed
-//     coupling) -> the move is selected without any reading -> red.
 test fn the_unread_production_assessment_establishes_no_move() -> Bool {
   let move = move_candidate(id: w_move_id, label: "free-engine" as NonEmptyStr, net: 90, service_class: 0)
   let decided = match decide_relocation(field: [stay_candidate(net: -50), move], assessment: rloc_unread_assessment()) {
@@ -298,10 +237,6 @@ test fn the_unread_production_assessment_establishes_no_move() -> Bool {
   }
 }
 
-// 13. THE INTENT CARRIES ONLY AN ADMITTED METHOD. Under a decision that DOES move (fixture evidence, a
-//     dominating destination), a restore (no admitted case) renders no intent, and neither does a
-//     reconstruct whose request is incomplete (tool results missing). MUTATION: copy the caller's
-//     method into the intent without admit_state_method -> a "restore" intent is emitted -> red.
 test fn an_unadmitted_state_establishment_method_renders_no_intent() -> Bool {
   let move = move_candidate(id: w_move_id, label: "free-engine" as NonEmptyStr, net: 90, service_class: 0)
   let incomplete = ReconstructionEvidence {
@@ -331,24 +266,6 @@ test fn an_unadmitted_state_establishment_method_renders_no_intent() -> Bool {
   }
 }
 
-// ── THE IMBALANCE PRECONDITION (the B5 repair) ───────────────────────────────────────────────────
-//
-// The economic field in each of these three witnesses is IDENTICAL — stay net -50 (a bound session
-// refused behind a long turn on the source), a dominating move candidate net 90 at a passing service
-// class. That is the field the 2026-11-23 host "tier-0 sideways" rule fired on, and the priced selector
-// would MOVE it (witness 1). The ONLY thing that varies is the load differential the guard is shown, so
-// the trio discriminates exactly the rule the host omitted: a move is a rebalancing move, not churn, only
-// when the destination is established to carry fewer occupants than the source. The observed churn — 126
-// sideways moves in 39 min with both srv1 cards full, 63 each way (ad-hoc attribution from router log
-// lines, an operator-observed receipt, never a deduced fleet fact:
-// gunbc.design_argument::epistemic_humility) — is the same dominating field with NO differential read.
-
-// 14. THE MISCONFIGURATION AS A REFUSED CASE. A session bound to a full srv1 card, refused, whose sibling
-//     "has a free slot": both cards at four occupants. The free slot is a release the destination reclaims
-//     the moment the move lands, not a load comparison, so the source is not established busier and the
-//     move is churn. It is refused BEFORE the price (NoImbalanceToRelieve), never ranked — this is the
-//     both-cards-full state that swapped sessions both ways. MUTATION: drop the imbalance guard (call
-//     decide_relocation directly, as the host effectively did) -> the dominating move is selected -> red.
 test fn a_sideways_move_onto_an_occupied_sibling_is_refused_as_churn() -> Bool {
   let move = move_candidate(id: w_move_id, label: "sibling-free-slot" as NonEmptyStr, net: 90, service_class: 0)
   match decide_with_imbalance_precondition(source: GroupOccupied { occupants: 4 }, destinations: [CandidateDestination { candidate: w_move_id, destination: GroupOccupied { occupants: 4 } }], field: [stay_candidate(net: -50), move], assessment: fixture_assessment()) {
@@ -357,11 +274,6 @@ test fn a_sideways_move_onto_an_occupied_sibling_is_refused_as_churn() -> Bool {
   }
 }
 
-// 15. UNREAD IS NOT BALANCE, AND NEVER A FREE MOVE. The host never read the sibling's load — it read a free
-//     slot — which is the unread standing dressed as underload. With the destination's occupancy unread,
-//     even a dominating move is ImbalanceUnread, not Move: unread is an obligation to measure, not a
-//     licence (gunbc.design_argument::fail_closed). MUTATION: collapse CoTenancyUnread to GroupIdle -> the
-//     move is established on an unread destination and selected -> red.
 test fn a_move_onto_an_unread_sibling_is_not_established() -> Bool {
   let move = move_candidate(id: w_move_id, label: "unread-sibling" as NonEmptyStr, net: 90, service_class: 0)
   match decide_with_imbalance_precondition(source: GroupOccupied { occupants: 4 }, destinations: [CandidateDestination { candidate: w_move_id, destination: CoTenancyUnread { obligation: "the sibling's occupancy was never read" as NonEmptyStr } }], field: [stay_candidate(net: -50), move], assessment: fixture_assessment()) {
@@ -370,12 +282,6 @@ test fn a_move_onto_an_unread_sibling_is_not_established() -> Bool {
   }
 }
 
-// 16. ACCEPTED POSITIVE CONTROL. The same dominating field, and the ONLY change is that the destination is
-//     read carrying FEWER occupants than the source: a genuine rebalancing direction. The guard admits it
-//     and the priced selector moves. Together with witness 14 this proves the guard discriminates rather
-//     than blanket-refusing — the difference between move and refuse is exactly the differential, never a
-//     fixed 30 s timer. MUTATION: require the destination to be strictly busier in compare_load (flip the
-//     comparison) -> the legitimate move is refused and the dominating field never moves -> red.
 test fn an_established_differential_toward_a_lighter_sibling_moves() -> Bool {
   let move = move_candidate(id: w_move_id, label: "lighter-sibling" as NonEmptyStr, net: 90, service_class: 0)
   match decide_with_imbalance_precondition(source: GroupOccupied { occupants: 4 }, destinations: [CandidateDestination { candidate: w_move_id, destination: GroupOccupied { occupants: 1 } }], field: [stay_candidate(net: -50), move], assessment: fixture_assessment()) {
@@ -384,13 +290,6 @@ test fn an_established_differential_toward_a_lighter_sibling_moves() -> Bool {
   }
 }
 
-// 17. THE CHURN IS UNRENDERABLE, not merely refused at a decision the caller could ignore. render_move_intent
-//     is the ONLY source the R-S3 realization posts (gunbc.plans.fabric_serving_router R-S3), so the guard
-//     runs inside it: the both-cards-full field that would dominate and move renders NO intent — the router
-//     cannot be handed a sideways move command it did not earn. MUTATION: drop the guard arm in
-//     render_admitted_move_intent (route decide_relocation directly, as the hand-written router did) -> a
-//     Move intent is emitted for the churn -> red. This is the accepted positive control's mirror: same
-//     field, differential present here and absent there.
 test fn the_both_cards_full_churn_renders_no_intent() -> Bool {
   let move = move_candidate(id: w_move_id, label: "sibling-free-slot" as NonEmptyStr, net: 90, service_class: 0)
   let churn = match render_move_intent(
@@ -403,8 +302,6 @@ test fn the_both_cards_full_churn_renders_no_intent() -> Bool {
     NoIntent { reason: r } => string_contains(s: r as String, pattern: "churn")
     IntentPayload { intent: _, payload: _ } => false
   }
-  // Same field with the established lighter destination DOES render the payload, so the refusal above is
-  // the differential and not some unrelated no-move.
   let relief = match render_move_intent(
     conversation: "conv-17" as ConversationId, from_launch: "srv1-a" as NonEmptyStr, current_revision: 3,
     authorization: "trial-allowance-1" as NonEmptyStr, allowance: trial_allowance(),
@@ -418,12 +315,6 @@ test fn the_both_cards_full_churn_renders_no_intent() -> Bool {
   churn && relief
 }
 
-// 18. A GAP OF ONE IS CHURN, NOT RELIEF. Source 4, destination 3: moving the one occupant only LEVELS the
-//     two cards (3 vs 4), so the very next evaluation sees the old destination as the busier side and the
-//     SAME rule admits moving the session straight back -- the 2026-11-23 ping-pong between near-balanced
-//     cards. Relief requires a gap of at least two, so the moved occupant cannot itself flip the balance.
-//     The dominating move (net 90 vs stay -50) is refused BEFORE the price. MUTATION: compare_load on plain
-//     destination < source (a gap of one admitted) -> this field moves, then ping-pongs -> red.
 test fn a_move_that_only_levels_the_two_cards_is_refused_as_churn() -> Bool {
   let move = move_candidate(id: w_move_id, label: "near-level-sibling" as NonEmptyStr, net: 90, service_class: 0)
   match decide_with_imbalance_precondition(
@@ -437,17 +328,6 @@ test fn a_move_that_only_levels_the_two_cards_is_refused_as_churn() -> Bool {
   }
 }
 
-// 19. THE COMPARED DESTINATION IS THE ONE THE SELECTOR PICKS, not a caller-chosen light read for the field.
-//     One field names TWO destinations. move_a lands on a genuinely lighter card but is the WEAKER candidate;
-//     move_b DOMINATES on net yet its OWN card is as full as the source. The old guard read one (light)
-//     destination for the whole field and handed it all to select_realization, which picked the dominating
-//     move_b -- a session onto a full card, the "reads one side" defect moved into the selector. Per-candidate
-//     exclusion drops move_b BEFORE Pareto (selection_precedes_convergence: a hard-constraint violator is
-//     never ranked); only move_a survives, it is net-negative against stay, so the priced choice stays.
-//     CONTROL: the same field with move_b's OWN destination read lighter makes move_b the selected move -- so
-//     the exclusion tracks each candidate's own load, not a label ban. MUTATION: hand the guard one light
-//     destination for the whole field -> the dominating move_b is selected and the session lands on the full
-//     card -> red.
 test fn a_dominating_move_to_a_card_that_is_not_lighter_is_excluded_before_pareto() -> Bool {
   let move_a = move_candidate(id: w_move_id, label: "lighter-card-a" as NonEmptyStr, net: -20, service_class: 0)
   let move_b = move_candidate(id: w_move_id_b, label: "full-card-b" as NonEmptyStr, net: 500, service_class: 0)
@@ -459,7 +339,6 @@ test fn a_dominating_move_to_a_card_that_is_not_lighter_is_excluded_before_paret
     ],
     field: [stay_candidate(net: 0), move_a, move_b], assessment: fixture_assessment(),
   ) {
-    // move_b dominates but its own card is not lighter, so it is excluded and never the selected destination.
     Stay => true
     Move { destination_label: dl, receipt: _ } => dl != "full-card-b"
     _ => false
@@ -472,22 +351,12 @@ test fn a_dominating_move_to_a_card_that_is_not_lighter_is_excluded_before_paret
     ],
     field: [stay_candidate(net: 0), move_a, move_b], assessment: fixture_assessment(),
   ) {
-    // move_b's own card is now genuinely lighter and it dominates: it is selected. Exclusion followed the
-    // per-candidate load, not the label.
     Move { destination_label: dl, receipt: _ } => dl == "full-card-b"
     _ => false
   }
   excluded && relief
 }
 
-// THE ORDER-DEPENDENCE FALSIFIER (operator review). The same move candidate given CONFLICTING destination
-// readings -- an idle reading and an occupied-4 reading -- must be refused whichever order the caller listed
-// them. Before the fix `destination_load_for` took the FIRST matching reading, so [idle, occupied] let the move
-// through (idle looked like relief) while [occupied, idle] refused it (balanced): the decision turned on list
-// POSITION, the very order-dependent churn this class removes (gunbc.design_argument::fail_closed -- a wrong
-// answer is a typed refusal; gunbc.design_argument::single_authority -- one authoritative reading per
-// destination). Now both orders yield the same typed ImbalanceUnread refusal. MUTATION: restore the first-match
-// fold -> [idle, occupied] returns Move -> red.
 test fn conflicting_destination_readings_are_refused_whichever_order() -> Bool {
   let move = move_candidate(id: w_move_id, label: "conflicting-reading" as NonEmptyStr, net: 90, service_class: 0)
   let idle_then_full = [

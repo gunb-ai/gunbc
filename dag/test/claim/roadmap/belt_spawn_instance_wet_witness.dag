@@ -1,23 +1,5 @@
 module test.claim.roadmap.belt_spawn_instance_wet_witness
 
-// THE TIMER ROUTE'S SPAWN ACTS ON THE INSTANCE IT WAS HANDED. belt_tick_for_instance resolves its
-// instance once and passes it down through belt_tick_spawn_decided and belt_actuate_spawn_member to
-// belt_actuate_spawn; until this control's change the last of those re-picked srv1-live, so a lab or
-// srv2 tick spawned against srv1-live's environment and state. The control drives that route with a
-// test-owned instance whose root is unprovisioned, so the spawn's first host effect refuses; the refusal
-// names the paths it probed, and those must be the test instance's own. Since the timer route spawns
-// through the one spawn preparation (belt_actuate_spawn_for_instance), that first effect is the
-// footprint admission, which probes the instance's dispatch worktree root before the environment
-// admission runs.
-//
-// THE MUTATION THIS GOES RED UNDER: in gunbc.roadmap.roadmap_belt_actuate belt_actuate_spawn_for_instance,
-// replace the received instance with `let instance = srv1_live_dashboard_instance()` (or re-pick it in
-// belt_actuate_spawn_member or belt_tick_spawn_decided). The admission then probes srv1-live's
-// roots, the detail names srv1-live's paths, and both clauses below fail.
-//
-// Wet: the admission probes host capabilities by execution. It needs no provisioned host and writes
-// nothing, because the refusal precedes every mutation of the spawn.
-
 import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import std.types { String, NonEmptyStr, FilePath }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
@@ -61,8 +43,6 @@ fn control_instance() -> HostDashboardInstance {
   )
 }
 
-// A contract that closes something, so admission reaches the per-instance probes instead of refusing
-// the contract itself first.
 fn control_node() -> RoadmapNode {
   RoadmapNode {
     identity: "rnfx_BELTSPAWNINSTCTRL001" as RoadmapNodeIdentity,
@@ -105,12 +85,6 @@ test fn the_timer_route_spawn_probes_the_instance_it_was_handed() -> Bool {
     && all(details, d => !string_contains(s: d, pattern: srv1_live_dashboard_instance().repo_root as String))
 }
 
-// THE TIMER ROUTE SPAWNS THROUGH THE ONE SPAWN PREPARATION. The same unprovisioned control drives the
-// tick's spawn, and its first refusal must be the footprint admission's -- a gate only the shared
-// preparation (belt_actuate_spawn_for_instance) runs. RED ON MAIN at 71509ab95f2: the timer route had its
-// own copy of the preparation, without that gate, so the first refusal was environment-admission. That
-// copy is the one that minted a fresh attempt key regardless of the continuation decision, which is why
-// the srv1 lab's 2026-11-30T05:37Z tick refused every Resume at resume-attempt.
 test fn the_timer_route_spawns_through_the_one_preparation() -> Bool {
   let instance = control_instance()
   let outcomes = belt_tick_spawn_decided(
@@ -137,12 +111,6 @@ fn preparation_step(p: BeltSpawnPreparation) -> String {
   }
 }
 
-// A RESUME PREPARES THE DECIDED ATTEMPT, AND ONLY A FRESH START MINTS. The control instance's attempt-state
-// root does not exist, so any route that MINTS a key refuses at attempt-identity. A Resume names the
-// attempt it continues (the lab's 85f8df45c11e11f2), so its preparation never reads the identity store: it
-// is never refused at attempt-identity, and when the harness selection serves, the sealed prepared launch
-// addresses exactly that key. A NextAttempt and a StartInitial still mint, so both refuse at
-// attempt-identity -- the decision decides which arm allocates, and no arm allocates and then compares.
 test fn a_resume_prepares_the_decided_attempt_and_only_a_fresh_start_mints() -> Bool {
   let instance = control_instance()
   let node = control_node()
@@ -169,10 +137,6 @@ test fn a_resume_prepares_the_decided_attempt_and_only_a_fresh_start_mints() -> 
     && preparation_step(p: fresh) == "attempt-identity"
 }
 
-// THE RESUME ARM REACHES THE PREPARED LAUNCH ON THIS HOST. The previous claim admits a selection refusal on
-// the Resume arm so that it stays a statement about which arm mints; this one requires the harness roster to
-// serve, so the sealed prepared launch is actually built and read back. On a host where no harness route
-// serves it fails, and that failure is the roster's, named by the detail.
 test fn a_resume_seals_a_launch_for_the_decided_attempt() -> Bool {
   match belt_spawn_prepared_for_decision(
     instance: control_instance(), node: control_node(), probed_at: "2026-11-30T05:37:35Z",

@@ -16,15 +16,6 @@ import test.claim.wire_admission_differential_witness { enrolment_shape, signing
 import test.claim.wire_strict_reader_witness { read_auth_shape }
 import test.claim.approval_device_wire_witness { fx_push, fx_enrolment, fx_redemption, fx_read_auth }
 
-// CONFORMANCE OF THE HAND-WRITTEN SERVER *_json ENCODERS, not a derived encoder. The server encoders
-// stay hand-written (validation where construction is not yet available: dag has no value reflection,
-// so a generic fold cannot take a typed value apart by derived field name -- typed frontier row in
-// wire_strict_reader, trigger feature:value-reflection). What is checked: an encoder's output has, at
-// every object level, the member ORDER of the shape (a sum's "kind" first); the shape's members were paired to their declarations by test.claim.wire_shape_declaration_pairing_witness (deleted 2026-12-04 with the host declaration-fact readers) and for ReadAuthentication by wire_schema_derivation_witness, while the sum arms (push_shape, evidence_shape) are supplied and unpaired (frontier row on WireShape) and every admitted
-// string member spelled as one of its row's admitted spellings. The shapes are the ones the reader's
-// differential witnesses already use, so one row set judges both directions.
-//
-// First deviation, located by dotted path; Absent means the value conforms.
 fn deviation(shape: WireShape, v: JsonValue, path: String) -> Optional<String> {
   match v {
     JsonObject { members: ms } =>
@@ -119,14 +110,12 @@ test fn the_encoders_emit_the_declared_member_order_and_admitted_spellings() -> 
     && conforms(deviation(shape: key_shape(), v: verifying_key_json(k: fx_enrolment().decision_key), path: ""))
 }
 
-// The same shapes judge the vectors.json envelope bodies the Swift app and the server share.
 test fn the_vectors_json_envelope_bodies_conform_to_the_same_shapes() -> Bool {
   conforms(deviation(shape: enrolment_shape(), v: parsed(text: vector_body(name: "enrolment_request")), path: ""))
     && conforms(deviation(shape: read_auth_shape(), v: parsed(text: vector_body(name: "read_authentication")), path: ""))
     && conforms(deviation(shape: push_shape(), v: parsed(text: vector_body(name: "push_update")), path: ""))
 }
 
-// RED: a fixture encoder emitting a record's keys in the wrong order is refused, naming the order.
 test fn a_fixture_encoder_with_swapped_keys_is_refused() -> Bool {
   match deviation(shape: read_auth_shape(), v: parsed(text: "{\"requested_at\":\"t\",\"enrollment_id\":\"e\",\"assertion_b64\":\"a\"}"), path: "") {
     Present { value: d } => d == "$: member order requested_at,enrollment_id,assertion_b64 is not declared enrollment_id,requested_at,assertion_b64"
@@ -134,7 +123,6 @@ test fn a_fixture_encoder_with_swapped_keys_is_refused() -> Bool {
   }
 }
 
-// RED: a wrong spelling at an admitted position, nested two levels down, is refused at its dotted path.
 test fn a_fixture_encoder_with_a_wrong_spelling_is_refused_at_its_path() -> Bool {
   let bad = replace(vector_body(name: "enrolment_request"), "\"environment\": \"production\"", "\"environment\": \"prod\"")
   match deviation(shape: enrolment_shape(), v: parsed(text: bad), path: "") {
@@ -143,7 +131,6 @@ test fn a_fixture_encoder_with_a_wrong_spelling_is_refused_at_its_path() -> Bool
   }
 }
 
-// RED: a sum whose kind is not first is refused.
 test fn a_sum_with_kind_not_first_is_refused() -> Bool {
   match deviation(shape: push_shape(), v: parsed(text: "{\"environment\":\"production\",\"kind\":\"apns\",\"topic\":\"t\",\"token\":\"k\"}"), path: "") {
     Present { value: d } => d == "$: member order: kind first"

@@ -36,26 +36,6 @@ import v2.std.diagnostic {
 import v2.std.node { Symbol, symbol_intern_lexeme }
 import v2.std.text { String }
 
-// THE FILESYSTEM READ-THROUGH, SEGREGATED FROM THE SOURCE VOCABULARY IT READS INTO.
-//
-// Every declaration here is downstream of one host effect, Filesystem.Read, which has no
-// realization on a target the compiler emits itself to. v2.compiler.source_authority owns the
-// ingest and round-trip LAWS over SourceRef / DagSourceReadWitness, and the v2 compiler's import
-// closure carries it for those; no compile path performs a read. But emission is decided at MODULE
-// grain, so the two read sites were emitted into the compiler's own Rust crate as unrealized-seam
-// refusals -- an effect the compiler cannot perform, standing in it because its vocabulary
-// neighbours were needed.
-//
-// The real consumers all sit outside that closure and are unchanged by the split: the self-host
-// closure-emit driver and frontier probe, the realization sweep, and the ingest witnesses. The
-// split makes the absence provable by identity rather than argued -- a compile-closure declaration
-// that starts reading the filesystem drags THIS module in and the seam reappears in the emitted
-// crate at the same census grep.
-//
-// The read stays a read: content identity is verified against the ref's ContentHash before the
-// witness is minted, a missing or unreadable path refuses as a read failure rather than a
-// misclassified parse error, and both refusals carry the observed digest. Nothing here widens on
-// failure.
 fn source_ref_for_observed_storage_path(path: String, source_root: SourceRootRef) -> SourceRef {
   let read = Filesystem.Read(path: path)
   SourceRef {
@@ -69,10 +49,6 @@ fn source_ref_for_observed_storage_path(path: String, source_root: SourceRootRef
   }
 }
 
-// Read-through for ingest-manifest SourceRef rows (ingest-manifest-source-ref-carrier-design
-// (deleted) stage 3): filesystem_read at consumption, content identity verified against the ref's
-// ContentHash before parse. Hash mismatch refuses with both digests; missing/unreadable paths
-// refuse as read failures rather than misclassified parse errors.
 data source_ref_read_refused: Symbol = ^source_ref_read_refused
 
 data source_ref_content_hash_mismatch: Symbol = ^source_ref_content_hash_mismatch
@@ -143,9 +119,22 @@ type SourceRefReadResult
       observed: ContentHash
     }
 
-// Single filesystem observation for a SourceRef read-through. Accepted carries the witness and the
-// observed hash from the SAME read. Refused and HashMismatch never perform a second read to
-// reconstruct failure detail.
+fn dag_source_witness_from_observed_text(
+  path: String,
+  source_root: SourceRootRef,
+  text: String
+) -> DagSourceReadWitness {
+  DagSourceReadWitness {
+    source: Medium { carried: text, fidelity: Lossless },
+    artifact: Artifact {
+      kind: SourceFile,
+      id: symbol_intern_lexeme(lexeme: path),
+      file_path: path
+    },
+    compilation_unit: symbol_intern_lexeme(lexeme: path),
+    source_root: source_root
+  }
+}
 
 fn dag_source_read_result_from_ref(ref: SourceRef) -> SourceRefReadResult {
   let read = Filesystem.Read(path: ref.path)
@@ -156,16 +145,11 @@ fn dag_source_read_result_from_ref(ref: SourceRef) -> SourceRefReadResult {
     match compare_content_hash(left: ref.content_hash, right: observed) {
       ContentHashEqual =>
         SourceRefReadAccepted {
-          witness: DagSourceReadWitness {
-            source: Medium { carried: read.content, fidelity: Lossless },
-            artifact: Artifact {
-              kind: SourceFile,
-              id: symbol_intern_lexeme(lexeme: ref.path),
-              file_path: ref.path
-            },
-            compilation_unit: symbol_intern_lexeme(lexeme: ref.path),
-            source_root: ref.source_root
-          },
+          witness: dag_source_witness_from_observed_text(
+            path: ref.path,
+            source_root: ref.source_root,
+            text: read.content
+          ),
           observed_hash: observed
         }
       ContentHashDifferent =>
@@ -200,6 +184,34 @@ fn dag_source_content_hash_for_text(text: String) -> ContentHash {
 
 fn dag_source_read_witness_from_source_ref(ref: SourceRef) -> Outcome<DagSourceReadWitness> {
   source_ref_read_result_to_outcome(result: dag_source_read_result_from_ref(ref: ref))
+}
+
+type ObservedSourceRead {
+  source_ref: SourceRef,
+  witness: DagSourceReadWitness
+}
+
+fn observe_source_file(path: String, source_root: SourceRootRef) -> Outcome<ObservedSourceRead> {
+  let read = Filesystem.Read(path: path)
+  if !read.success {
+    let failure = source_ref_read_failed_diagnostic(path: path, error: read.error)
+    Rejected { diagnostics: failure }
+  } else {
+    outcome_accepted(
+      value: ObservedSourceRead {
+        source_ref: SourceRef {
+          path: path,
+          source_root: source_root,
+          content_hash: dag_source_content_hash_for_text(text: read.content)
+        },
+        witness: dag_source_witness_from_observed_text(
+          path: path,
+          source_root: source_root,
+          text: read.content
+        )
+      }
+    )
+  }
 }
 
 type SourceRootIngestBuild

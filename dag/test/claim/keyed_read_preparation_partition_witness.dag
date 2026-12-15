@@ -1,0 +1,100 @@
+module test.claim.keyed_read_preparation_partition_witness
+
+import std.types { Bool, Int, List, String }
+import std.algebra { for_all }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import std.decl_ref { DeclarationRef, NamedField, WholeDeclaration, decl_ref }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_read }
+import v2.compiler.parse { PreparedGrammar }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.compiler.tokenize { PreparedLexRules }
+import v2.std.node_reflection { resolve_type_node_at }
+import v2.lens.module_graph { module_import_names }
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+data partition_home_a: String = "v2.compiler.normalized_tree"
+data partition_home_b: String = "v2.compiler.lexical_scope"
+
+data partition_type_ref_a: DeclarationRef = decl_ref(
+  module_path: "v2.std.dependency",
+  decl_name: "DependencyKind"
+)
+
+fn read_is_parsed(read: HomeModuleRead) -> Bool {
+  match read {
+    HomeModuleUnread { home: _, file: _, cause: _ } => false
+    HomeModuleParsed { home: home, file: _, root: _, imported: _, bindings: bindings, tree: _ } =>
+      (home == partition_home_a || home == partition_home_b)
+        && length(xs: bindings) > 0
+  }
+}
+
+test fn one_keyed_read_parses_the_cited_home() -> Bool {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      read_is_parsed(read: home_module_read(home: partition_home_a, prepared: prepared, lex: lex))
+    }
+  }
+}
+
+test fn four_keyed_reads_share_one_preparation() -> Bool {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      let reads = map(
+        xs: [partition_home_a, partition_home_b, partition_home_a, partition_home_b],
+        f: fn(home) { home_module_read(home: home, prepared: prepared, lex: lex) }
+      )
+      length(xs: reads) == 4 && for_all(xs: reads, predicate: read_is_parsed)
+    }
+  }
+}
+
+test fn resolve_type_node_once_with_carried_preparation() -> Bool {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      match resolve_type_node_at(ref: partition_type_ref_a, prepared: prepared, lex: lex) {
+        Rejected { diagnostics: _ } => false
+        Accepted { value: _, diagnostics: _ } => true
+      }
+    }
+  }
+}
+
+test fn resolve_type_node_four_times_share_one_preparation() -> Bool {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      let resolutions = map(
+        xs: [1, 2, 3, 4],
+        f: fn(_k) {
+          match resolve_type_node_at(ref: partition_type_ref_a, prepared: prepared, lex: lex) {
+            Rejected { diagnostics: _ } => false
+            Accepted { value: _, diagnostics: _ } => true
+          }
+        }
+      )
+      for_all(xs: resolutions, predicate: fn(r) { r })
+    }
+  }
+}
+
+test fn module_graph_import_query_once_is_established() -> Bool {
+  length(xs: module_import_names(module_name: partition_home_b)) > 0
+}
+
+test fn module_graph_import_queries_four_times_are_established() -> Bool {
+  let answers = map(
+    xs: [partition_home_b, partition_home_b, partition_home_b, partition_home_b],
+    f: fn(name) { module_import_names(module_name: name) }
+  )
+  for_all(xs: answers, predicate: fn(names) { length(xs: names) > 0 })
+}

@@ -32,23 +32,6 @@ import gunbc.machine_intake.dimm_row_orientation {
   chassis_end_landmark, trained_slot_text, figure_bet_agreement, slot_map_line_text, damage_standing_text, agreement_text, gap_text,
 }
 
-// THE PHYSICAL ORIENTATION OF A MANAGED HOST'S DIMM ROW. The board is read off the access observation
-// gunbc.host.bmc_control_binding BmcControlBoundRoute bound (never stored beside it), its figure is selected by
-// gunbc.host.baseboard_dimm_figure, and a board with no modeled figure refuses before any anchor is read.
-// The row logic is gunbc.machine_intake.dimm_row_orientation, over the figure this module hands it.
-// What a unit observed -- its boots, the frame its operator faced, its damage report, its connector
-// colours -- is supplied by the unit's own modules as parameters; nothing in this module names a unit.
-
-// THE ORIENTATION OF A BOUND HOST'S ROW, AND THE ONLY MINT OF ONE. The figure is the bound host's own
-// baseboard's: the board comes off the access observation the bound CONTROL ROUTE carries
-// (gunbc.host.bmc_control_binding BmcControlBoundRoute -- the reading the join checked the observed
-// endpoint against), so an orientation can only ever be computed against the figure of the board the
-// controller reported, beside the identity of the row that route was joined for. A host whose access is
-// unobserved has no bound route (bmc_control_binding refuses it as BmcControlAccessUnobserved), so it is
-// refused on that cause before this function is reachable, and never collapses into
-// BoardFigureUnmodeled. DimmOrientedHost is sole_constructor, so every reader downstream -- the slot map,
-// the population consequence -- takes its figure from here and cannot be handed one host's name beside
-// another board's figure.
 type DimmOrientedHost sole_constructor {
   host: HostIdentity
   board: BoardAuthorityRef
@@ -73,13 +56,11 @@ fn host_dimm_orientation(host: HostIdentity, observation: BmcAccessObservation, 
 }
 
 
-// The damaged candidates on an oriented host: the host's orientation and its own figure.
 fn host_damaged_candidates(oriented: DimmOrientedHost, report: DimmDamagedConnectorReport) -> DimmDamagedCandidates {
   damaged_connector_candidates(report: report, orientation: oriented.outcome, banks: figure_banks(figure: oriented.figure))
 }
 
 
-// Every population row of the bound host's own figure, each with its damage standing.
 fn host_population_damage_standings(oriented: DimmOrientedHost, report: DimmDamagedConnectorReport) -> List<DimmPopulationDamageStanding> {
   let candidates = host_damaged_candidates(oriented: oriented, report: report)
   map(figure_population_rows(figure: oriented.figure), row => population_damage_standing(population: row, candidates: candidates))
@@ -99,15 +80,6 @@ data dimm_population_selection_frontier: FrontierRow = FrontierRow {
 
 
 
-// No install plan is rendered unless the damaged connector is located and the population
-// avoids it: an unlocated damage or a population that uses it refuses the whole plan rather
-// than printing instructions beside a warning.
-// The plan's expected readback is what a correct install on this board reads back: every
-// socket the board has (board_sockets), never filtered by what the unit currently trains. A
-// socket that stays silent is then the finding, not an absence from the success criterion.
-// The figure, the orientation and the host label are all read off the sealed DimmOrientedHost; the
-// unit supplies only what it observed: its history lines, what is installed, its damage report and
-// the connectors its operator reported blue.
 fn host_dimm_slot_map(oriented: DimmOrientedHost, tech_end: ChassisEnd, history: List<String>, population: MtCollinsDimmPopulationRow, installed: List<Nat>, report: DimmDamagedConnectorReport, blue_connectors: List<Nat>) -> DimmSlotMap {
   let orientation = oriented.outcome
   let banks = figure_banks(figure: oriented.figure)

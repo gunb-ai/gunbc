@@ -58,11 +58,6 @@ fn reads(text: String) -> Bool {
   step_reads_fleet_identity(step: run_step(run: text, condition: compound_condition))
 }
 
-// FIXTURES OF THE DERIVATION ITSELF. A reader is found in any field of its emitted YAML, not by one
-// spelling: the token read in a `run:` script and in a `with:` input both count, under a compound
-// condition, and the mint is the disjunction of the readers' conditions as the grammar reads them.
-// RED: a derivation that scanned only `env` (the shape every reader happens to have today) finds
-// neither, and the mint would not cover them.
 test fn a_reader_in_run_or_with_under_a_compound_condition_widens_the_mint() -> Bool {
   let in_run = run_step(run: "curl -H \"Authorization: Bearer ${{ steps.wif_auth.outputs.access_token }}\" https://example.invalid", condition: compound_condition)
   let in_with = uses_step_with(value: "${{ steps['wif_auth'].outputs.access_token }}", condition: fleet_converge_mode_step_if(mode: OrgActionsObserve))
@@ -75,9 +70,6 @@ test fn a_reader_in_run_or_with_under_a_compound_condition_widens_the_mint() -> 
       == concat(concat(concat("(", reparsed(c: compound_condition)), ") || ("), concat(reparsed(c: fleet_converge_mode_step_if(mode: OrgActionsObserve)), ")"))
 }
 
-// EVERY SPELLING THE GRAMMAR ADMITS IS A READER (review 91535): bracket spacing, case, a star filter
-// over steps, a whole-context read, and an interpolation written without inner spaces. RED: the
-// substring scan this replaced found none of these and the mint shrank without a refusal.
 test fn every_spelling_of_a_read_of_the_identity_outputs_is_a_reader() -> Bool {
   reads(text: "echo ${{ steps[ 'wif_auth' ].outputs.access_token }}")
     && reads(text: "echo ${{ steps.WIF_AUTH['outputs'].access_token }}")
@@ -87,8 +79,6 @@ test fn every_spelling_of_a_read_of_the_identity_outputs_is_a_reader() -> Bool {
     && reads(text: "echo ${\{steps.wif_auth.outputs.access_token}}")
 }
 
-// AND NOTHING ELSE IS: another property of the identity step, another step's outputs, a star filter
-// over another property, and the reference spelled inside a string literal.
 test fn near_misses_are_not_readers() -> Bool {
   !reads(text: "echo ${{ steps.wif_auth.conclusion }}")
     && !reads(text: "echo ${{ steps.release_bins.outputs.sha }}")
@@ -97,8 +87,6 @@ test fn near_misses_are_not_readers() -> Bool {
     && !reads(text: "echo steps.wif_auth.outputs is plain text, not an expression")
 }
 
-// TEXT THE GRAMMAR CANNOT READ REFUSES: an unterminated interpolation is reported, never read as
-// literal text and never as a reader; the real job carries none, so it is emitted.
 test fn unreadable_step_text_refuses_and_the_real_job_has_none() -> Bool {
   let broken = run_step(run: "echo ${{ steps.wif_auth.outputs.access_token", condition: compound_condition)
   match fleet_identity_unreadable_text(candidates: [broken]) {
@@ -113,9 +101,6 @@ test fn unreadable_step_text_refuses_and_the_real_job_has_none() -> Bool {
   }
 }
 
-// A condition the mint cannot decide before the reader runs (another step's outcome, a status
-// function) or no condition at all contributes `true`: the mint over-approximates rather than strand
-// the reader. No reader at all never mints.
 test fn an_undecidable_conjunct_is_dropped_and_an_undecidable_whole_mints() -> Bool {
   let token = "echo ${{ steps.wif_auth.outputs.access_token }}"
   let plan = reparsed(c: "github.event.inputs.mode == 'plan'")
@@ -129,8 +114,6 @@ test fn an_undecidable_conjunct_is_dropped_and_an_undecidable_whole_mints() -> B
     && fleet_identity_mint_condition(readers: []) == "false"
 }
 
-// THE REAL JOB. The emitted mint is the derivation over the job's own post-mint steps, nothing beside
-// it, and every reader's condition is one of its disjuncts.
 test fn the_emitted_auth_step_is_the_reader_derivation() -> Bool {
   match outcome_accepted_value(fleet_converge_job()) {
     Absent => false
@@ -154,8 +137,6 @@ test fn the_emitted_auth_step_is_the_reader_derivation() -> Bool {
   }
 }
 
-// THE FLEET KEY READS THE IDENTITY, so every key-consuming mode keeps the mint (RED: dropping the key
-// step from the candidates would strand it). Own-step readers keep it too.
 test fn the_fleet_key_and_own_step_readers_keep_the_mint() -> Bool {
   match outcome_accepted_value(fleet_converge_fleet_identity_auth_condition()) {
     Absent => false
@@ -167,26 +148,17 @@ test fn the_fleet_key_and_own_step_readers_keep_the_mint() -> Bool {
 }
 
 data no_reader_modes: List<FleetConvergeWorkflowMode> = [
-  // host_memory_observe LEFT this list (2026-11-23, option (a)): its peer read dials a subject over the
-  // fleet ssh identity (ssh_key_demand FleetSshKeyConsumed), so -- exactly like remote_build_serving_observe
-  // in the install half -- it consumes the fleet identity and reaches the mint. It is no longer a no-reader.
   MicrovmSlotReserve, MicrovmSlotStart, MtCollins1CensusQemuHostObserve,
   MtCollins1CensusQemuToolchainConverge, WorkspaceTranscriptRateObserve, FabricWriterIdentityObserve,
   BootMediumReaderProbe, WorkspaceAllocationPlan, WorkspaceImageBuild, RevisionJobImageBuild,
 ]
 
-// MODES WITH NO READER DO NOT REACH THE MINT, read by evaluating the emitted condition for each mode.
-// host_memory_observe is the diagnostic that prompted this. A reader gated on one of these modes, in any
-// field, or a reader whose condition widens to `true`, makes the mint truthy there and turns this red;
-// the reader modes (including the fan-observe UI step's `!cancelled() && mode` gate) must still mint.
 fn mode_only_path(mode: String, path: List<String>) -> GithubPathResolution {
   if github_path_key(path: path) == "event.inputs.mode" { GithubPathValue { value: mode } } else { GithubPathUnmodeled }
 }
 
 type MintReading = Mints | DoesNotMint | MintUnreadable
 
-// The emitted mint condition, EVALUATED for one dispatch mode: a `true` disjunct mints for every mode
-// without naming any, so a text search for the mode's clause cannot see it (review 91761).
 fn auth_mints_for(mode: FleetConvergeWorkflowMode, auth: String) -> MintReading {
   match ingest_expression(src: auth) {
     Absent => MintUnreadable

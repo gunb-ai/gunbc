@@ -101,28 +101,6 @@ data nvidia_rtx_5090_board_facts: GpuBoardCatalogFacts = GpuBoardCatalogFacts {
 
 data nvidia_rtx_5090_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_rtx_5090_board_facts)
 
-// THE RTX PRO 6000 BLACKWELL FAMILY: THREE NVIDIA PRODUCTS, THREE ROWS, AND THE BANDWIDTH FIGURE IS
-// THE REASON THEY ARE NOT ONE. Read 2026-10-11 from NVIDIA's own pages: the Workstation Edition
-// (600 W) and Max-Q Workstation Edition (300 W) pages each state 1792 GB/s; the Server Edition
-// (passive, up to 600 W configurable) page states 1597 GB/s on a 512-bit interface. All three state
-// 96 GB GDDR7 with ECC. A session briefly held "1792 vs 1597" as a disagreement about one card; it
-// is two correct figures for two editions, so merging them into one row would have made one of them
-// a lie. The Max-Q is the card extdeps.pricing.hetzner_dedicated names in hetzner_gex131_listed's
-// gpu_description; the row's model below is that string without the leading vendor word, and
-// test.claim.rtx_pro_6000_catalog_witness joins the two.
-//
-// CUDA CORES. The Workstation Edition datasheet (document 3519208) and the Server Edition page both
-// state 24,064. The Max-Q product page still states no count, so that row keeps TranscribedUncited.
-// EACH EDITION IS A DEVICE ROW AND A BOARD ROW. The bandwidth, memory and lanes are the GPU's; the
-// power and the link are the board's. The Server Edition's "up to 600 W configurable" states no range,
-// so its board carries the 600 W as RatedBoardPower, as the H200 NVL's does.
-// THE LINK IS THE BOARD ENDPOINT, NOT A HOST OBSERVATION. The Workstation datasheet and the
-// family table both state PCIe 5.0 x16; that is the add-in board's endpoint capability, carried on
-// each edition's board row (its attachment), not on the GPU. Boost clock is
-// Absent (no page states one). Compute capability 12.0 is the GB202 value this module already cites
-// for the RTX 5090 (cuda_compute_capabilities_authority), listed by architecture, not by board.
-// CONSUMER: P4 home-serving feasibility (measured weight+KV fit per rank, engine-on-arch).
-
 data rtx_pro_6000_workstation_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -174,11 +152,6 @@ data rtx_pro_6000_server_cuda_core_standing: CitedFigureStanding = CitedToAuthor
   authority: rtx_pro_6000_server_authority
 }
 
-// EVERY STANDING THIS MODULE DECLARES. HAND-MAINTAINED: add a standing here when you declare one, and join
-// this list into gunbc.fleet.gpu_declared_figures_standing::declared_gpu_standing_rows -- see that function's
-// comment for the two hand-maintained levels and the trigger. The Max-Q CUDA-core standing sat
-// declared-but-unread here precisely because the consumer carried a hand list that had never been updated for
-// it; keeping this list and the consumer's binding current is what holds that failure closed.
 data nvidia_declared_figure_standings: List<CitedFigureStanding> = [
   rtx_pro_6000_workstation_cuda_core_standing,
   rtx_pro_6000_max_q_cuda_core_standing,
@@ -321,8 +294,6 @@ data nvidia_rtx_pro_6000_server_board_facts: GpuBoardCatalogFacts = GpuBoardCata
 
 data nvidia_rtx_pro_6000_server_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_rtx_pro_6000_server_board_facts)
 
-// The figures each page states, as FactCitations on the row fields they ground. The CUDA core count
-// is deliberately absent from the first two lists: see the standing rows above.
 data rtx_pro_6000_workstation_figure_citations: List<FactCitation> = [
   FactCitation {
     fact: decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_workstation_catalog", field_name: "memory_bandwidth"),
@@ -504,12 +475,6 @@ data hgx_b300_authority: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// B200/B300 are SXM modules on HGX trays with NVLink: their boards are SxmModule, with no PCIe
-// endpoint, because a rental listing's PCIe Gen5 label is the host link of that system.
-// CUDA-core counts are unpublished; execution_lane_count is none rather than a blog figure.
-// HGX pages state HBM bandwidth as "up to 8 TB/s" and B200 power as "configurable up to 1 kW";
-// those are ceilings, not exact TDP/rate, so memory_bandwidth and the board's power stay none.
-// CONSUMER: P4 treats these as references, not purchase candidates.
 data nvidia_b200_sxm_catalog: GpuDeviceCatalogRow = GpuDeviceCatalogRow {
   vendor: nvidia,
   model: "NVIDIA B200 SXM",
@@ -606,19 +571,6 @@ data nvidia_b300_sxm_figure_citations: List<FactCitation> = [
   },
 ]
 
-// ── DENSE TENSOR THROUGHPUT (Giga-ops per second), ONE STANDING PER FIGURE ────────────────────────
-//
-// NVIDIA PRINTS SPARSE HEADLINES AND DENSE IS HALF OF THEM, A CONVENTION THIS REPOSITORY HAS NOT READ.
-// Read 2026-10-21: the H200 page states FP8 3,341 / BF16 1,671 / INT8 3,341 TFLOPS and says every Tensor
-// Core figure is "with sparsity"; the RTX PRO 6000 Max-Q page states only "3511 TOPS, theoretical FP4
-// TOPS using sparsity" and no per-datatype breakdown. So no page states a dense figure, and a dense row
-// cited to a page would assert something the page does not say. Each dense figure below is therefore
-// TranscribedUncited, naming the page that states the sparse figure and the halving that was applied.
-// The H200 halves (1,670.5 / 835.5 TFLOPS) agree with the operator's ~0.84 PF BF16; the Max-Q's 1,755.5
-// agrees with the operator's ~1.75 PF FP4. The B200 and the Max-Q BF16 figures are operator readings
-// with no page read at all. An H200 has no FP4 entry because Hopper has no FP4 MMA: absence, not zero.
-// CONSUMER: gunbc.serving.flash_next_roofline (prefill compute bound).
-
 data h200_nvl_dense_obligation: NonEmptyStr = "Read the H200 NVL dense Tensor Core figures from an NVIDIA H200 datasheet that states them without sparsity. www.nvidia.com/en-us/data-center/h200/ states FP8/INT8 3,341 and BF16 1,671 TFLOPS 'with sparsity'; the dense value used here is exactly half, by the convention that sparsity doubles the rate, and no page read states the halving." as NonEmptyStr
 
 data max_q_fp4_dense_obligation: NonEmptyStr = "Read the RTX PRO 6000 Blackwell Max-Q dense FP4 throughput from NVIDIA's datasheet. The Max-Q product page states 3511 TOPS 'theoretical FP4 TOPS using sparsity'; the dense value used here is exactly half, by the sparsity-doubles-the-rate convention, and no page read states the halving." as NonEmptyStr
@@ -653,14 +605,6 @@ data nvidia_b200_sxm_dense_tensor_throughput: List<DenseTensorThroughput> = [
   },
 ]
 
-// ── H200 NVL ─────────────────────────────────────────────────────────────────────────────────────
-// Read 2026-10-21 from NVIDIA's H200 page: 141 GB HBM3e, 4.8 TB/s, max TDP 600 W (configurable),
-// PCIe dual-slot air-cooled. The page states no PCIe generation or width and no core count, so
-// the board's link and execution_lane_count are Absent. The 600 W is a stated maximum the page calls
-// configurable without stating the range, so the board carries it as RatedBoardPower. "141 GB" is stored at this module's convention for
-// every other row (a marketing GB read as GiB, as the 96 GB RTX PRO 6000 rows do); a consumer sizing
-// KV against it must take the allocatable figure from vLLM's own report, not from this field.
-// Compute capability 9.0 is the Hopper value in cuda_compute_capabilities_authority's table.
 data h200_nvl_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -745,11 +689,6 @@ data nvidia_h200_nvl_dense_tensor_throughput: List<DenseTensorThroughput> = [
   },
 ]
 
-// NVIDIA RTX 2000 Ada Generation product page, specifications table, read 2026-10-26: "16GB GDDR6
-// with error-correcting code (ECC)", "Max Power Consumption: 70 W", "Graphics Bus: PCIe Gen 4 x 8",
-// "2.7\" (H) x 6.6\" (L) dual slot", "Thermal: Active", and "Powered by the NVIDIA Ada Lovelace
-// Architecture". The page states no CUDA core count, memory bandwidth or boost clock, and the
-// datasheet link on it redirected away when read, so those fields stay absent rather than recalled.
 data rtx_2000_ada_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https

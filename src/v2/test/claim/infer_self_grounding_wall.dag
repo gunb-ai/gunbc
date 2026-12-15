@@ -247,13 +247,6 @@ test fn wall_construction_authority_accepts_derived_type() -> Bool {
   }
 }
 
-// The stated residue: a CanonicalGrounding written field-by-field, bypassing the construction
-// authority, is still admitted. This is asserted rather than left implicit so the wall's edge is
-// documented by a test and not by optimism — see canonical_grounding_admission_scope_note for why
-// the 'evidence != node' read-path proxy was withdrawn (it false-positives on v2_evaluator's bool
-// fixture, which uses one atom as both evaluand and primitive_type). Closing this residue needs
-// CanonicalGrounding to stop being structurally constructible, not a wider predicate.
-
 test fn wall_hand_built_self_grounding_is_the_stated_residue() -> Bool {
   canonical_grounding_admits_infer_facts(grounding: wall_self_grounding(node: wall_conj_node()))
 }
@@ -385,24 +378,6 @@ test fn wall_frontier_derived_green_receipt_joins_corpus_identity() -> Bool {
   }
 }
 
-// ---------------------------------------------------------------------------
-// THE FRONTIER FOLD (node://v2-self-grounding-frontier).
-//
-// WHAT THE FOLD DERIVES, AND FOR WHOM: the frontier node (wall_value_node) is the self-grounding
-// case the wall exists to catch -- its resolved-type is REFUSED at the real infer seam, yet it is
-// still COUNTED on the accepted infer->eval path. Neither observation is hand-built: the red
-// RefusedTyped is emitted by inferred_facts_resolved_type's Violates arm at the real seam, and the
-// green AcceptedCounted is emitted by probe_observation_from_accepted_infer_diagnostics over infer's
-// OWN diagnostics. Both carry the class infer_grounding_not_derived. path_evidence_from_receipts +
-// disposition_for_path then DERIVE the disposition (gunbc.design_argument::witness_one_interface: the
-// pair is one claim, the fold is its single deciding interface).
-//
-// The counterpart pins the fold's bite: replace the red with AcceptedClean -- the pre-#7485
-// self-certification, where the frontier's own resolved-type did not refuse -- and the SAME green,
-// and the fold answers BelowFloor. A class that proves itself (red silent, green counted) gets no
-// rung. That is the wall refusing to accept a self-grounding frontier, derived, not asserted.
-// ---------------------------------------------------------------------------
-
 fn wall_frontier_red_seam_observation(root: Node) -> gunbc.guarantee_measurement.ProbeObservation {
   match infer_and_discharge(tree: claim_resolved_tree_without_declarations(root: root)) {
     Rejected { diagnostics: _ } => gunbc.guarantee_measurement.AcceptedClean
@@ -438,8 +413,6 @@ fn wall_frontier_observation_class(o: gunbc.guarantee_measurement.ProbeObservati
   }
 }
 
-// One anchor, two directions: class/path/subject/harness/probe-set are IDENTICAL (a pair must
-// measure one thing), the probes differ (one probe cannot be both red and its own control).
 fn wall_frontier_fold_join(
   root: Node,
   red_obs: gunbc.guarantee_measurement.ProbeObservation,

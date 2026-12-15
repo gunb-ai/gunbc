@@ -8,23 +8,6 @@ import gunbc.native_serve_probe_plan {
   native_serve_probe_launch, native_serve_probe_unix_launch, native_serve_wire_parse, native_serve_first_status, native_serve_first_text,
 }
 
-// THE READER FOR `gunbc test //gunbc/instruments:native-serve-unix`. The service
-// (gunbc.instruments.native_serve_unix_fixture) declares peer_user. The host launches it on a unix socket at a path it
-// chooses (NativeServeUnixSocket), exchanges the requests below over that socket, and reports the account its own
-// effective uid resolves to; it also launches the same binary on loopback TCP (NativeServeRefusedLaunch). What the run
-// must show:
-// - over the socket, /whoami answers exactly the host's account as the peer, although the request's identity header
-//   names someone else, so the peer is the kernel's attestation of the connecting process and not the request's claim;
-// - the announcement names the unix listener;
-// - the TCP launch refuses before it binds, naming the peer the listener cannot attest;
-// - A CONTENDED PATH IS NEVER TAKEN (side-chat reviews 5785782995, 5786866091), in both ways another realization can be
-//   found at a path: launched where the host listens without the path's lock, the binary finds the listener live and
-//   refuses, and a connection by that path still reaches the host's listener; launched where a stale socket sits whose
-//   lock the host holds -- the moment at which another realization has judged the path stale and not yet bound it --
-//   the binary refuses on the lock and the stale socket is untouched (the race in which a second start unlinked the
-//   first's socket is this interleaving point). Meanwhile the subject's own path held a socket no process listened on,
-//   which it showed stale and replaced (it could not have announced otherwise).
-
 fn native_serve_probe_phases() -> List<NativeServePhase> {
   [NativeServeUnixSocket, NativeServeRefusedLaunch]
 }
@@ -47,14 +30,12 @@ fn native_serve_probe_unix_launch_argv(socket_path: String) -> List<String> {
   native_serve_probe_unix_launch(handler: native_serve_unix_probe_handler, socket_path: socket_path, release_revision: native_serve_probe_release_revision(), cpu_limit_ms: 5000, wall_limit_ms: 5000)
 }
 
-// The TCP launch of the same binary: its handler declares peer_user, which a TCP listener cannot attest.
 fn native_serve_probe_refused_launches() -> List<List<String>> {
   [native_serve_probe_launch_argv()]
 }
 
 data native_serve_unix_probe_refusal_marker: String = "handler declares `peer_user`, but only a unix-socket listener attests a peer"
 
-// What each contended launch must say, in the host's contention order (live listener, held lock).
 data native_serve_unix_probe_contended_markers: List<String> = [
   "has a live listener; refusing to displace it",
   "is held by another realization",

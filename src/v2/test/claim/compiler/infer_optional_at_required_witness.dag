@@ -54,32 +54,6 @@ data oar_optional_source: String = "module std.optional\n\ntype Optional<T>\n  =
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// AN OPTIONAL NEVER INHABITS A REQUIRED DECLARED TYPE.
-//
-// The subject is v2.std.inhabitance declared_type_inhabitance: a produced `T?` at a declared kernel
-// type is REFUSED (inhabitance_optional_produced_at_required_declared), where it used to answer
-// UndecidableOptionalCarrier and be admitted with an advisory. The class is
-// gunbc.recurring_failure_mode optional_admitted_where_a_required_value_is_declared, which the seed
-// closed for v1 and which this closes on the v2 route for the declared types the relation can know
-// to be required.
-//
-// TWO GRAINS, ONE RELATION. The relation-level claims hand declared_type_inhabitance an obligation
-// and read its verdict: the refusal, and beside it every case that must NOT refuse -- the lift
-// (`T` at `T?`), optional at optional, and an optional at a declared type the relation cannot know
-// to be required (a declaration reference, which may name an alias of an optional). The route
-// claims run source text through the production front end into infer and read the same verdict
-// where a program reaches it: a declared return and a record field.
-//
-// THE ROUTE CLAIMS NEED OPTIONAL TYPES TO REACH THEIR JUDGMENTS AT ALL. Before the descent fix that
-// landed with this witness (gunbc#12806, which carried gunbc#12777: v2.std.cardinality
-// connective_multiplicity answers Bounded for Occupancy) a program mentioning `T?` was refused for
-// descent before any declared-type judgment was asked (infer_descent_not_derived). The route claims
-// are therefore also that fix's real-route evidence.
-//
-// A DIRECT-CALL ARGUMENT IS NOT A ROUTE RED YET: a named call's callee is a declaration reference
-// infer does not type by its declaration (gunbc#12506), so its formals are unresolved whatever is
-// passed. The relation-level refusal covers the position; the route claim for it is owed when that
-// capability lands.
 data oar_return_bad_source: String = "module v2.test.oar_return_bad\n\nfn oar_f(x: Int?) -> Int { x }\n"
 
 data oar_lift_source: String = "module v2.test.oar_lift\n\nfn oar_f(x: Int) -> Int? { x }\n"
@@ -92,16 +66,10 @@ data oar_plain_bad_source: String = "module v2.test.oar_plain_bad\n\nimport std.
 
 data oar_field_bad_source: String = "module v2.test.oar_field_bad\n\ntype OarR {\n  n: Int\n}\n\nfn oar_mk(x: Int?) -> OarR { OarR { n: x } }\n"
 
-// A FN PARAMETER REFERENCED AS A RECORD FIELD VALUE, two refusing shapes and the accepted control
-// (the native route has judged no fn-body record construct's fields since gunbc#13641 until
-// v2.compiler.name_resolve marked the closure fold's record declarations).
 data oar_field_bool_source: String = "module v2.test.oar_field_bool\n\ntype OarR {\n  n: Int\n}\n\nfn oar_mk(x: Bool) -> OarR { OarR { n: x } }\n"
 
 data oar_field_ok_source: String = "module v2.test.oar_field_ok\n\ntype OarR {\n  n: Int\n}\n\nfn oar_mk(x: Int) -> OarR { OarR { n: x } }\n"
 
-// A FN-BODY RECORD CONSTRUCT WITH AN ARROW-TYPED FIELD: the one relation (v2.std.inhabitance
-// declared_type_inhabitance) compares an Arrow by domain types positionally and the return, never by
-// binder name or body.
 data oar_arrow_named_ok_source: String = "module v2.test.oar_arrow_named_ok\n\ntype OarA {\n  p: fn(Int) -> Bool\n}\n\nfn oar_pred(n: Int) -> Bool { true }\n\nfn oar_mk() -> OarA { OarA { p: oar_pred } }\n"
 
 data oar_arrow_named_x_source: String = "module v2.test.oar_arrow_named_x\n\ntype OarA {\n  p: fn(Int) -> Bool\n}\n\nfn oar_pred(x: Int) -> Bool { true }\n\nfn oar_mk() -> OarA { OarA { p: oar_pred } }\n"
@@ -199,14 +167,10 @@ fn oar_refused_optional_at_required(declared: Node, produced: Node, type_variabl
   }
 }
 
-// THE RELATION-LEVEL RED: `Int?` produced at a declared `Int` is refused, by its own reason.
 test fn oar_an_optional_at_a_required_kernel_type_is_refused_holds() -> Bool {
   oar_refused_optional_at_required(declared: integer_int_type_node(), produced: oar_optional_int(), type_variables: [])
 }
 
-// A BARE `Int` AT `Int?` REFUSES (ruling gunbc.design_ruling explicit_present_is_the_authoring_policy): `T?` is
-// the std.optional application, `Int` is not an instance of it, and the author writes `Present { .. }`. The
-// implicit lift this claim formerly counted is retired with the Occupancy connective.
 test fn oar_a_bare_lift_is_refused_holds() -> Bool {
   match declared_type_inhabitance(obligation: oar_obligation(declared: oar_optional_int(), produced: integer_int_type_node(), type_variables: [])) {
     InhabitanceRefused { find_witness_reason: _ } => true
@@ -215,10 +179,6 @@ test fn oar_a_bare_lift_is_refused_holds() -> Bool {
   }
 }
 
-// `Int?` at `Int?` is DECIDED, no longer counted: v2.compiler.infer infer_match_generic_formal peels
-// matching Occupancy layers (gunbc#13696, optional depth one std.nat Nat), so equal depth inhabits. The
-// claim formerly asserted the counted frontier here; it is flipped to the decided verdict and keeps a
-// discriminating half, the lift above, which must stay counted.
 test fn oar_optional_at_optional_is_decided_by_peeling_holds() -> Bool {
   match declared_type_inhabitance(obligation: oar_obligation(declared: oar_optional_int(), produced: oar_optional_int(), type_variables: [])) {
     Inhabits { homomorphism: _ } => true
@@ -227,9 +187,6 @@ test fn oar_optional_at_optional_is_decided_by_peeling_holds() -> Bool {
   }
 }
 
-// THE ALIAS ROUTE, from source: `type OarMaybe = Optional<Int>` names an Optional, so a declaration reference
-// to it is decided on the real route once the alias settles -- the Optional value inhabits it, and
-// `Present { value: "s" }` is refused at the payload (not merely refused somewhere).
 test fn oar_an_optional_value_at_an_optional_alias_is_accepted_holds() -> Bool {
   match rcf_verdict(resolved: oar_resolved_alias_ok()) {
     RcfInferAccepted { diagnostics: _ } => true
@@ -238,12 +195,6 @@ test fn oar_an_optional_value_at_an_optional_alias_is_accepted_holds() -> Bool {
   }
 }
 
-// A STRING PAYLOAD AT AN OPTIONAL INT IS REFUSED AT THE PAYLOAD, ALIASED OR NOT. Since gunbc#15006 (Rule A:
-// v2.compiler.infer infer_expected_return_seed seeds a construct's type variable from the alias-normalized
-// declared type) `Present { value: "s" }` at `OarMaybe = Optional<Int>` and at `Optional<Int>` both seed T=Int
-// and judge the payload as its own record-field position, so the refusal is record_field_value_does_not_inhabit
-// located at the `"s"` value -- no longer arrow_body_does_not_inhabit_declared_return at the body. The two
-// claims pin that the alias and the plain spelling refuse at the same reason and the same position.
 fn oar_refuses_at_the_payload(resolved: Outcome<ResolvedTree>) -> Bool {
   match rcf_refusal(resolved: resolved, reason: ^record_field_value_does_not_inhabit) {
     Absent => false
@@ -263,7 +214,6 @@ test fn oar_a_string_present_at_a_plain_optional_int_refuses_at_the_payload_hold
   oar_refuses_at_the_payload(resolved: oar_resolved_plain_bad())
 }
 
-// A type variable instantiable at an optional is not refused at the relation (the generic formal it is).
 test fn oar_an_optional_at_a_type_variable_is_not_refused_holds() -> Bool {
   !oar_refused_optional_at_required(
     declared: dag_type_atom_node(identity: ^oar_type_param_t),
@@ -272,17 +222,14 @@ test fn oar_an_optional_at_a_type_variable_is_not_refused_holds() -> Bool {
   )
 }
 
-// THE ROUTE RED, DECLARED RETURN: `fn oar_f(x: Int?) -> Int { x }` refuses.
 test fn oar_an_optional_returned_at_a_declared_int_refuses_holds() -> Bool {
   rcf_refuses_with(resolved: oar_resolved_return_bad(), reason: ^inhabitance_optional_produced_at_required_declared)
 }
 
-// THE ROUTE RED, RECORD FIELD: `OarR { n: x }` with `x: Int?` at a field declared `Int` refuses.
 test fn oar_an_optional_at_a_required_record_field_refuses_holds() -> Bool {
   rcf_refuses_with(resolved: oar_resolved_field_bad(), reason: ^inhabitance_optional_produced_at_required_declared)
 }
 
-// THE ROUTE RED, BARE LIFT: `fn oar_f(x: Int) -> Int? { x }` refuses (explicit_present_is_the_authoring_policy).
 test fn oar_a_bare_lift_is_refused_on_the_route_holds() -> Bool {
   match rcf_verdict(resolved: oar_resolved_lift()) {
     RcfInferAccepted { diagnostics: _ } => false
@@ -291,12 +238,10 @@ test fn oar_a_bare_lift_is_refused_on_the_route_holds() -> Bool {
   }
 }
 
-// SECOND SHAPE, a Bool parameter at an Int field refuses (not an optional: a plain kind mismatch).
 test fn oar_a_bool_parameter_at_an_int_record_field_refuses_holds() -> Bool {
   rcf_refuses_with(resolved: oar_resolved_field_bool(), reason: ^record_field_value_does_not_inhabit)
 }
 
-// THE POSITIVE CONTROL: an Int parameter at an Int field is accepted on the same route.
 test fn oar_an_int_parameter_at_an_int_record_field_is_accepted_holds() -> Bool {
   match rcf_verdict(resolved: oar_resolved_field_ok()) {
     RcfInferAccepted { diagnostics: _ } => true
@@ -305,47 +250,30 @@ test fn oar_an_int_parameter_at_an_int_record_field_is_accepted_holds() -> Bool 
   }
 }
 
-// ARROW AT AN ARROW-TYPED RECORD FIELD, through the production route: named fn with the matching Arrow inhabits, ACCEPTED AND DECIDED (no counted obligation).
 test fn oar_arrow_named_ok_is_accepted_holds() -> Bool {
   rcf_member_accepted_and_decided(resolved: oar_resolved_arrow_named_ok(), member: ^oar_mk)
 }
 
-// ARROW AT AN ARROW-TYPED RECORD FIELD, through the production route: named fn, other parameter name, inhabits, ACCEPTED AND DECIDED.
 test fn oar_arrow_named_x_is_accepted_holds() -> Bool {
   rcf_member_accepted_and_decided(resolved: oar_resolved_arrow_named_x(), member: ^oar_mk)
 }
 
-// A LAMBDA VALUE AT AN ARROW-TYPED RECORD FIELD IS DECIDED BY THE ARROW ARM, like the named fn above. Its own Arrow
-// type is derived where it settles (v2.compiler.infer infer_function_value_facts, closing
-// gunbc.recurring_failure_mode lambda_value_has_no_derived_type_in_v2_infer): the field's declared fn(Int) -> Bool
-// frames `n` at Int, and the unwritten return is the body's Bool. This control was the counted-frontier form
-// (accepted carrying inhabitance_undecidable_argument_type_not_derived) and flipped, as it said it would, when the
-// lambda's type was derived; it is never deleted. ITS BODY IS `true`, NOT `n > 0`, AND THAT IS A CORRECTION: the
-// earlier form attributed the member run's inhabitance_undecidable_formal_unresolved to the lambda's fresh
-// variables, but it is the `>` operator application's -- a NAMED fn with the body `n > 0` at the same field carries it
-// on main and with this change alike, while `fn(n) { true }` carries none (measured on gunbc#15038). The operator's
-// obligation is its own frontier, and this control's subject is the lambda at the field.
 test fn oar_arrow_lambda_ok_is_accepted_and_decided_holds() -> Bool {
   rcf_member_accepted_and_decided(resolved: oar_resolved_arrow_lambda_ok(), member: ^oar_mk)
 }
 
-// ARROW AT AN ARROW-TYPED RECORD FIELD, through the production route: nullary named fn inhabits, ACCEPTED AND DECIDED.
 test fn oar_arrow_nullary_is_accepted_holds() -> Bool {
   rcf_member_accepted_and_decided(resolved: oar_resolved_arrow_nullary(), member: ^oar_mk)
 }
 
-// ARROW AT AN ARROW-TYPED RECORD FIELD, through the production route: domain mismatch refuses.
 test fn oar_arrow_domain_bad_refuses_holds() -> Bool {
   rcf_refuses_with(resolved: oar_resolved_arrow_domain_bad(), reason: ^record_field_value_does_not_inhabit)
 }
 
-// ARROW AT AN ARROW-TYPED RECORD FIELD, through the production route: return mismatch refuses.
 test fn oar_arrow_return_bad_refuses_holds() -> Bool {
   rcf_refuses_with(resolved: oar_resolved_arrow_return_bad(), reason: ^record_field_value_does_not_inhabit)
 }
 
-// THE ARGUMENT ROUTE, from source: a named fn passed to an Arrow-typed formal is judged by the same
-// relation. Matching signature ACCEPTED AND DECIDED; a Bool parameter at an Int formal refuses at the argument.
 test fn oar_arrow_arg_ok_is_accepted_holds() -> Bool {
   rcf_member_accepted_and_decided(resolved: oar_resolved_arrow_arg_ok(), member: ^oar_call)
 }

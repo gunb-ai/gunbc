@@ -7,25 +7,6 @@ import std.measure { Nanosecond, nanosecond_count }
 import std.compiler_entry { NativeClaimTerminal, NativeClaimHeld, NativeClaimNotHeld, NativeClaimNoObservation }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 
-// THE INSTRUMENT THAT LOCATED THE SUPERLINEAR APPEND (gunbc.recurring_failure_mode
-// non_empty_append_on_a_persistent_vector_is_superlinear). Each arm builds one accumulator by n
-// left-nested steps of 8 elements, and is run as its own process with the process timed by the caller:
-//
-//   gunbc run --source-root dag --source-root src/v2 \
-//     --entry dag/gunbc/instruments/append_chain_ladder.dag --function <arm> --arg n=<N>
-//
-// That is the interpreter path, per arm. The label `gunbc test //gunbc/instruments:append-chain-ladder`
-// runs these same arms on the EMITTED path instead (gunbc.instruments.append_chain_ladder_native, built
-// release by NativeClaimProgramProducer), times each (arm, n) best-of-k across doublings, and judges the
-// curves with ladder_linearity below. It is not on the required path. EVERY ARM CHECKS ITS OWN VALUE: it exits 0 only when the
-// accumulator holds 8 * n elements, and otherwise exits with the length it saw. Only CURVES are
-// compared, the time ratio per doubling of n within one arm on one binary, never absolute seconds.
-// The arms isolate one link each. push_chain is list_snoc_item alone. concat_chain is list_append
-// alone, with a fixed 8-element right side. elementwise_chain appends the same right side one
-// element at a time, which is the shape of the fix. non_empty_append_chain is the production
-// operation. Recursion depth is n (one call per step), so the interpreter's call-depth limit bounds n
-// rather than 8 * n.
-
 fn ladder_piece() -> List<Int> { [1, 2, 3, 4, 5, 6, 7, 8] }
 
 fn ladder_verdict(n: Int, length: Int) -> ProcessExit {
@@ -59,20 +40,10 @@ fn non_empty_steps(i: Int, n: Int, acc: FreeSemigroup<Int>, piece: FreeSemigroup
   if i >= n { acc } else { non_empty_steps(i: i + 1, n: n, acc: non_empty_append(left: acc, right: piece), piece: piece) }
 }
 
-// The seed is one 8-element piece, so n steps leave 8 * (n + 1) elements; the verdict reads n + 1.
 fn non_empty_append_chain(n: Int) -> ProcessExit {
   ladder_verdict(n: n + 1, length: non_empty_to_list(xs: non_empty_steps(i: 0, n: n, acc: non_empty_piece(), piece: non_empty_piece())) |> count)
 }
 
-// THE THRESHOLD FOLD (read by gunbc.instruments.append_chain_ladder_native for the label). It reads
-// timing rows -- one per (arm, n), each the best of k runs of that arm at that n on one binary, in
-// increasing n per arm -- and judges each consecutive DOUBLING of n inside one arm. Only curves are
-// compared, never absolute times across arms or binaries. A doubling whose time grew by more than
-// ladder_linear_band_x100 / 100 is superlinear (1). A row set that does not make the curve readable --
-// an arm with fewer than two rows, a step that is not a doubling, a non-positive time -- is no
-// observation (2), never a pass. The band is a policy budget, not a copied measurement: a linear arm
-// reads about 2.0 per doubling and the superlinear append read 2.1 to 3.6 on the 2026-10-24 bench, so
-// 2.5 separates them with margin for timer noise at small n.
 type LadderTiming {
   arm: String
   n: Int
@@ -143,8 +114,6 @@ fn ladder_is_superlinear(v: LadderLinearity) -> Bool {
   }
 }
 
-// One verdict over the arms the label requires to be linear: the first unobserved arm wins over a
-// superlinear one, so a run that could not read every curve never reports a defect it did not see.
 fn ladder_linearity(rows: List<LadderTiming>, arms: List<String>) -> LadderLinearity {
   let verdicts = arms |> map(a => ladder_arm_linearity(rows: rows, arm: a))
   match list_head(xs: verdicts |> filter(v => ladder_is_unobserved(v: v))) {
@@ -157,9 +126,6 @@ fn ladder_linearity(rows: List<LadderTiming>, arms: List<String>) -> LadderLinea
   }
 }
 
-// THE LABEL'S TERMINAL, read from ladder_linearity and nothing else: the curve verdict decides first
-// (an unreadable curve is no observation, a superlinear one is not held), and only a linear run is
-// then refused by any size row that built the wrong element count.
 fn ladder_linearity_terminal(v: LadderLinearity, sizes_not_held: Int) -> NativeClaimTerminal {
   match v {
     LadderUnobserved { arm: a, cause: c } => NativeClaimNoObservation { reason: concat("no curve for ", a, ": ", c) }

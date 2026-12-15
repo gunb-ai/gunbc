@@ -28,13 +28,6 @@ import std.decl_ref { DeclarationRef, WholeDeclaration }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// HandAuthoredDocBind rows are keyed by hand_authored_bind_key (home + slug). std.keyed_roster
-// keyed_roster_build refuses a repeated key at construction — the wall that makes a colliding bind
-// identity unwritable rather than detectable only after merge. keyed_roster_union models the git
-// clean-merge failure mode: two branches each append disjoint binds admit; overlapping bind keys
-// refuse at per-PR admission instead of stalling main with duplicate slugs no per-branch uniqueness
-// check can see.
-
 test fn doc_graph_registered_plan_roots_nonempty() -> Bool {
   return doc_graph_roots_all().count() > 0
 }
@@ -52,18 +45,6 @@ test fn doc_graph_slug_wall_reds_on_registered_slug() -> Bool {
     dissolution: PlanRetiresWhen { condition: unbound_dissolution(description: "synthetic negative control: this slug IS registered, so the wall must refuse it") },
   }) == false
 }
-
-// The empty-works RED control and the binds-works-all-nonempty witness that stood here were DELETED
-// WITH the validation they backed (2026-07-31 verdict on gunbc#7489): primary_work is now a
-// required scalar on HandAuthoredDocBind, so the zero-anchor bind the RED constructed no longer
-// compiles — the wall moved from predicate to type, and asserting a predicate over an unwritable
-// state is dead evidence. The residual discriminating probe (a compile-refusal probe proving a
-// missing-primary_work row refuses) is named on the carrier note as ladder-probe-corpus
-// record-completeness work. refs-carry-symbols below survives as honest validation ONLY until
-// NonEmptyStr refinement is enforced at data positions (declared-conformance-general-wall's
-// dissolution trigger — the 2026-08-01 recut retired the floor-inhabitance-wall slug this note
-// formerly named; refinement enforcement sits on the general wall, not the accepted ground
-// fragment).
 
 test fn doc_graph_works_refs_carry_symbols() -> Bool {
   return hand_authored_works_refs_all_carry_symbols()
@@ -164,17 +145,6 @@ test fn guarantee_recovery_bind_pins_both_anchors() -> Bool {
   }
 }
 
-// EVERY hand-authored document bind retires, with no exempt sub-population.
-// The paired witnesses that stood here -- one asserting three slug-matched rows
-// carried PlanHasNoRetirement, one asserting the rest did not -- had a subject
-// that has dissolved: the three cited-symbol discriminating controls are machine
-// evidence rather than documents and moved to v2.lens.cited_symbol_resolution as
-// cited_symbol_planted_controls on 2026-08-25 (operator ruling), taking the
-// slug-matched exemption with them. The rule is now stated over the whole
-// population, which is strictly stronger than the two-sided form it replaces:
-// re-authoring a non-retiring bind here reds, and there is no filter it can hide
-// behind. PlanHasNoRetirement itself is untouched -- gunbc.plan still represents
-// a plan carrying no retirement metadata, and keeps its own control for that arm.
 test fn hand_authored_doc_binds_all_carry_a_retirement() -> Bool {
   match hand_authored_doc_binds_population() {
     HandAuthoredDocBindsDuplicateKey { key: _, first: _, duplicate: _ } => false

@@ -15,7 +15,8 @@ import gunbc.parse_verdict_schema {
   parse_verdict_stored_accepted_line,
   parse_verdict_pr2_restore_frontier,
 }
-import extdeps.filesystem.filesystem_io
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.output_policy { ExpectSuccess }
 
 data native_lane_runner_source_path: String = "src/v1/stage0/src/cli_run/native_lane_runner.rs"
 
@@ -23,8 +24,6 @@ fn rust_str_const_line(name: String, value: String) -> String {
   join(["const ", name, ": &str = \"", value, "\";"], "")
 }
 
-// THE SEED HASHER MUST NAME THE SCHEMA ROOTS. parse_compiler_identity_entries is the membership
-// authority; the host consts are the route. A rename on one side alone reds here.
 test fn the_seed_parse_compiler_entry_consts_match_the_schema() -> Bool {
   let runner = Filesystem.Read(path: native_lane_runner_source_path, expect: ExpectSuccess).content
   (parse_compiler_identity_entries()

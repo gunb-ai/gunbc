@@ -25,9 +25,6 @@ data npm_cli_tool: CliTool = CliTool {
   installable_via: [SourceApt { package: package_npm, bin_dir: apt_bin_dir }],
 }
 
-// min_version = none is NOT a materialization receipt. Observed npm --version is recorded on
-// CodexRuntimeBundleReceipt so the toolchain that performed offline ci is attributable.
-
 service npm.Cli {
   operation Version {
     requires none
@@ -57,15 +54,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   first_citation: extdeps.tools.npm.extdeps_external_authority_anchor,
   further_citations: []
 }
-
-// npm ci --ignore-scripts is the FIRST Codex materialization realization: exact lock install with
-// lifecycle scripts forbidden. workdir via env -C (cargo.BuildInheritEnv precedent).
-// gunbc.package_delivery owns product policy (when to call); this module owns the npm CLI shape.
-
-// Controlled cache realization: npm.Cache.Add seeds an isolated --cache from gunbc-admitted local
-// tarball bytes; npm.Ci.IgnoreScriptsOffline then runs with --offline so no network package
-// acquisition remains after admission. gunbc.package_delivery owns which archives populate the
-// cache.
 
 service npm.Cache {
   operation Add {

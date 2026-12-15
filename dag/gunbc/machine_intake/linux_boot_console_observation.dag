@@ -6,20 +6,6 @@ import std.optional { Present }
 import extdeps.linux.efi_stub { linux_efi_stub_line_prefix, linux_efi_stub_initrd_load_failed_prefix, linux_efi_load_error_rendering }
 import extdeps.linux.boot_console { linux_banner_prefix, linux_kernel_panic_prefix, linux_kernel_panic_end_marker }
 
-// WHAT THE LINUX EFI STUB AND THE KERNEL PRINTED ON THE SERIAL CONSOLE DURING ONE BOOT, as an
-// observation receipt of this repository. The lines are upstream's (extdeps.linux.efi_stub,
-// extdeps.linux.boot_console); which of them a capture holds is ours.
-//
-// A LINE IS MATCHED BY THE UPSTREAM TEXT ANYWHERE IN IT, not at its start: the kernel prefixes its
-// own lines with a "[ seconds ]" timestamp, and on mtcollins1 the stub's first line follows GRUB's
-// screen-drawing escape sequences on the same serial line (run 37069907299).
-//
-// WHAT IS NOT CLAIMED (gunbc.design_argument::epistemic_humility). A capture with no stub line says nothing about whether
-// the stub ran: the console may have been lost first. So every reading below that is not a stated
-// line is "not printed", never "did not happen".
-
-// The status the stub printed after "0x". EFI_LOAD_ERROR is the one upstream row this corpus has
-// observed (run 37069907299); any other status is kept as its digits.
 type EfiStubStatus
   = EfiLoadError
   | EfiStatusOther { digits: NonEmptyStr }
@@ -61,8 +47,6 @@ fn initrd_reading_of(line: String) -> EfiStubInitrdReading? {
   }
 }
 
-// The panic line, never its end marker: the marker repeats the prefix, and reading it as a second
-// panic would report the reason with "]---" appended.
 fn panic_reason_of(line: String) -> String? {
   if string_contains(s: line, pattern: linux_kernel_panic_end_marker as String) { none } else {
     match text_after_marker(line: line, marker: linux_kernel_panic_prefix as String) {
@@ -72,8 +56,6 @@ fn panic_reason_of(line: String) -> String? {
   }
 }
 
-// THE FIRST stated initrd failure and the FIRST panic: each is printed once per boot, and the first
-// is the one that led to what followed.
 fn linux_boot_console_observation(lines: List<String>) -> LinuxBootConsoleObservation {
   let initrd = match flat_map(lines, l => match initrd_reading_of(line: l) { Absent => [] Present { value: r } => [r] }).first() {
     Absent => InitrdFailureNotPrinted

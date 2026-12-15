@@ -5,36 +5,6 @@ import std.algebra { FreeSemigroup }
 import gunbc.rung_drop { RungDrop, Standing, TypedDeclaration, Enumerated, DeletedWithoutReplacement }
 import gunbc.guarantee_rung { MechanicallyPreventable, Mitigatable }
 
-// POPULATION EMPTY, DROP NOT RETIRED (2026-09-19, gunbc#11704). Transition admissions are now
-// carried in the commit messages of the change that needs them and TransitionAdmission no longer
-// has a deletion_follow_up field, so no row can be in this drop's population: the used rows whose
-// owner authored no deletion_follow_up. RECEIPT: v1_compiler.namespace_wave_admission
-// tree_carried_admission_refusal refuses any row file in the tree, and the type in
-// gunbc.namespace_cut.transition_admission carries only label, subject and disposition. The drop is
-// INERT, NOT RETIRED: gunbc.design_argument::guarantee_ladder (no silent regression) retires a drop by its trigger and by nothing else, and
-// this row's trigger -- resolving an authored follow-up number to the pull request it names -- has
-// not fired. The declaration below is kept verbatim as the record of what was true on 2026-09-16.
-//
-// DECLARED 2026-09-16 beside gunbc#11481, which removed BOTH merge_group follow-up arms of
-// wave_admission_refusal on an operator ruling that mandating a deletion follow-up pull request is
-// not worth its cost. The sibling row consumed_row_owner_charge_unenforced covers the removal of
-// ConsumedRowOwnerChargeBypassed. THIS ROW COVERS THE OTHER ONE, OwnerFollowUpAbsent, WHICH AN
-// EARLIER REVISION OF THAT CHANGE MISCLASSIFIED AS A DECORATION AND THEREFORE DID NOT DECLARE.
-//
-// WHY THAT CLASSIFICATION WAS WRONG (review 67014). gunbc.design_argument::guarantee_ladder defines a decoration as a
-// check whose forbidden state cannot be expressed anywhere the check could run -- permanently green
-// BY CONSTRUCTION. OwnerFollowUpAbsent was not that. Its forbidden state was expressible and was
-// refused, by a test in src/v1/stage0/tests/namespace_wave_admission.rs that is still enrolled on
-// this branch, inverted to assert the arm is gone. That its GREEN
-// established only the weaker property -- that digits were typed, never that they name an open or
-// deleting pull request -- LOWERS THE CLASS THE CHECK COVERED. It does not make the check
-// permanently green, and a weak wall is still a wall: removing it drops the narrow class -- an
-// owner lands a used row carrying no follow-up number at all -- from mechanically preventable.
-//
-// SO TWO CLASSES FELL, AND THEY GET TWO ROWS RATHER THAN ONE WIDENED POPULATION, BECAUSE THEIR
-// RESTORATION TRIGGERS DIFFER. The sibling's coverage returns when a required run can adjudicate a
-// consumed row at all; this one's returns only when the charge is worth making -- see the trigger.
-
 data owner_deletion_follow_up_charge_removed: RungDrop = RungDrop {
   identity: "owner_deletion_follow_up_charge_removed" as NonEmptyStr,
 

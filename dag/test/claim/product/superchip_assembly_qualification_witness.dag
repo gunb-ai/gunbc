@@ -56,11 +56,6 @@ fn mentions(lines: List<NonEmptyStr>, fragment: String) -> Bool {
   any(lines, l => (l as String).contains(fragment))
 }
 
-// THE REAL PATH: the first planned assembly, DV5 asset A on the measured E1. The E1's module receptacles
-// were not photographed face-on, so mating is unobserved and names that photograph; it is not refused,
-// and the rest of the bench plan is listed after it -- including the E1's measured 60 V input bound, and
-// that the boot to observe is of THESE assets. Its power path carries the E1/K1 population comparison
-// (product.p4261.comparison), the comparison's production reader.
 test fn the_first_assembly_stands_at_mating_with_the_bench_plan_after_it() -> Bool {
   match assembly_qualification(a: first_assembly) {
     AssemblyBlockedAt { stage: s, open_here: here, open_later: later } =>
@@ -82,10 +77,6 @@ test fn the_first_assembly_stands_at_mating_with_the_bench_plan_after_it() -> Bo
   }
 }
 
-// EACH TIER IS MATCHED ON ITS OWN CLAIM. The DV5 listing claims both, and both are consistent with
-// the 480GB row; the inventory obligation still stands, because a consistent claim is not a measured
-// unit. The CPU match DISCRIMINATES: a 240GB claim is named as outside the row, and a listing that
-// claims no LPDDR5X size gets no tier from its GPU claim.
 test fn each_memory_tier_is_matched_on_its_own_claim() -> Bool {
   let gpu = match unit_catalog_match(unit: gh200_dv5_unit, row: nvidia_gh200_480gb_catalog) {
     UnitGpuTierConsistentWithRow { row: _, as_listed: l } => l == "96GB HBM3"
@@ -128,9 +119,6 @@ fn unit_with_claims(gpu: ListedGpuMemoryClaim, cpu: ListedCpuMemoryClaim) -> Sup
   }
 }
 
-// THE CATALOG FINDINGS KEEP THEIR GRAIN. A 144GB HBM3e claim against the selected 480GB row is a
-// different published configuration -- a valid unit, the wrong row -- and an 80GB HBM3 claim
-// contradicts every published configuration. Neither is reported as the other.
 test fn a_claim_is_placed_against_the_row_and_the_family_separately() -> Bool {
   let other = match unit_catalog_match(unit: unit_with_claims(gpu: GpuMemoryClaimed { capacity: gibibyte_to_byte_size(g: gibibyte(count: 144)), memory_kind: Hbm, as_listed: "144GB HBM3e" }, cpu: CpuMemoryNotClaimed), row: nvidia_gh200_480gb_catalog) {
     UnitGpuTierOfOtherConfiguration { as_listed: l, configuration: c } => l == "144GB HBM3e" && (c as String).contains("144GB HBM3e")
@@ -143,8 +131,6 @@ test fn a_claim_is_placed_against_the_row_and_the_family_separately() -> Bool {
   other && outside
 }
 
-// As ruled: one assembly under qualification, the DV5 on the measured E1, and one held alternate -- the
-// DV9 (a different asset, read as a different part number) on the K1. No asset is in both pairs.
 test fn the_purchase_is_one_assembly_and_one_held_alternate() -> Bool {
   (first_assembly.carrier.asset as String) == (p4261_e1_carrier.asset as String)
     && (first_assembly.unit.asset as String) == (gh200_dv5_a as String)
@@ -156,8 +142,6 @@ test fn the_purchase_is_one_assembly_and_one_held_alternate() -> Bool {
       Absent => false
     }
 }
-
-// ── SUPPLIED BENCH VALUES ─────────────────────────────────────────────────────────────────────
 
 data supplied_configuration: AsBuiltConfiguration = AsBuiltConfiguration {
   firmware: Present { value: "supplied firmware set 1" },
@@ -215,8 +199,6 @@ fn measured_unit(gpu_gib: Nat, cpu_gib: Nat) -> SuperchipUnitObservation {
   }
 }
 
-// The E1 as a supplied scenario sees it: its module receptacles photographed (supplied), every other
-// field the real observation's.
 data supplied_e1_carrier: CarrierUnitObservation = CarrierUnitObservation {
   asset: p4261_e1_carrier.asset,
   layout: p4261_e1_carrier.layout,
@@ -240,8 +222,6 @@ fn assembly_of(unit: SuperchipUnitObservation, configuration: AsBuiltConfigurati
   }
 }
 
-// THE SUPPLIED QUALIFIED ASSEMBLY, at a measured inventory: every receipt is this module asset, this
-// carrier asset and this configuration's, and the workload met the incumbent's bar.
 fn booted_and_measured_at(gpu_gib: Nat, cpu_gib: Nat) -> SuperchipAssembly {
   assembly_of(unit: measured_unit(gpu_gib: gpu_gib, cpu_gib: cpu_gib), configuration: supplied_configuration, bench: fully_read_bench())
 }
@@ -250,8 +230,6 @@ fn booted_and_measured() -> SuperchipAssembly {
   booted_and_measured_at(gpu_gib: 96, cpu_gib: 480)
 }
 
-// The ladder's green is AUTHORABLE: every requirement read for this assembly's scope, the inventory
-// measured, and the workload accepted against the incumbent, and the assembly is workload-qualified.
 test fn a_fully_read_assembly_is_workload_qualified() -> Bool {
   match assembly_qualification(a: booted_and_measured()) {
     AssemblyWorkloadQualified { evidence: e } =>
@@ -260,11 +238,6 @@ test fn a_fully_read_assembly_is_workload_qualified() -> Bool {
   }
 }
 
-// THE SAME PART NUMBER IS NOT THE SAME UNIT. Every receipt was taken on module asset A; attached to an
-// assembly of module asset B given A's part number (supplied: the received B reads DV9, so the
-// same-part case is a hypothesis here) -- same carrier, same configuration -- not one of them
-// counts, and the assembly stops at the first stage that needs a receipt, naming the two assets. The
-// same receipts on asset A's assembly qualify it (a_fully_read_assembly_is_workload_qualified).
 test fn a_receipt_for_another_unit_of_the_same_part_does_not_transfer() -> Bool {
   let b_unit = SuperchipUnitObservation {
     asset: gh200_dv5_second_unit.asset,
@@ -290,10 +263,6 @@ test fn a_receipt_for_another_unit_of_the_same_part_does_not_transfer() -> Bool 
   }
 }
 
-// A CONFIGURATION CHANGE REOPENS WHAT IT AFFECTS, AND ONLY THAT. Swapping the cold plate after every
-// receipt was taken leaves the power-path and firmware-only receipts standing and reopens every
-// requirement that depends on the thermal assembly: the mounting stack first, then the thermal path,
-// the protective shutdown, the boot, the power limit and the workload.
 test fn a_configuration_change_reopens_the_affected_requirements() -> Bool {
   let swapped = AsBuiltConfiguration {
     firmware: supplied_configuration.firmware,
@@ -315,9 +284,6 @@ test fn a_configuration_change_reopens_the_affected_requirements() -> Bool {
   }
 }
 
-// A WORKLOAD THAT RAN IS NOT ONE THAT PASSED: a candidate accepting 60/100 against the incumbent's 95/100
-// on the same manifest is a contradiction the fleet's promotion rule names, and the assembly is refused
-// at workload qualification rather than left open.
 fn a_workload_below_the_incumbent_assembly() -> SuperchipAssembly {
   let full = fully_read_bench()
   let weak = BenchRecord {
@@ -345,9 +311,6 @@ test fn a_workload_below_the_incumbent_refuses() -> Bool {
   }
 }
 
-// A CONTRADICTION REFUSES AT ITS STAGE even while earlier stages are still open: thermal shown
-// impossible for this assembly refuses at safe-to-energize on the otherwise-unread first assembly once
-// its thermal assembly is recorded.
 test fn a_contradicted_requirement_refuses_at_its_stage() -> Bool {
   let thermal_only = AsBuiltConfiguration { firmware: Absent, power_path: Absent, thermal_assembly: supplied_configuration.thermal_assembly }
   let a = SuperchipAssembly {
@@ -380,8 +343,6 @@ test fn a_contradicted_requirement_refuses_at_its_stage() -> Bool {
   }
 }
 
-// The photographed faces DISCRIMINATE: a carrier face with a different connector count refutes
-// mating outright, at the first stage.
 test fn a_mismatched_connector_face_refuses_mating() -> Bool {
   let a = SuperchipAssembly {
     unit: first_assembly.unit,

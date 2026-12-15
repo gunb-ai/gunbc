@@ -13,20 +13,11 @@ data gunbc_repository: Repository = Repository {
   default_branch: "main",
 }
 
-// THE NUMERIC IDENTITY OF THIS REPOSITORY, READ FROM THE FORGE (repos/gunb-ai/gunbc, 2026-09-17:
-// id 1143718943, owner.id 244123794). It is a SECOND fact about the same repository, not a second
-// spelling of the first: a name can be released, re-registered by someone else, or transferred, and
-// an id cannot, which is why Google's workload-identity guidance for GitHub tells a trust condition
-// to pin `repository_id` and `repository_owner_id` rather than the names. The one consumer today is
-// gunbc.auth.heal_publisher_federation's attribute condition, where a name would make the trust
-// boundary cybersquattable.
 type RepositoryNumericIdentity {
   repository_id: Int
   owner_id: Int
 }
 
-// THE OWNER'S NUMERIC ID, ONCE. Both repositories belong to gunb-ai, so its id is one fact that each
-// repository's identity consumes; the repository ids stay per repository.
 data gunb_ai_owner_numeric_id: Int = 244123794
 
 data gunbc_repository_numeric_identity: RepositoryNumericIdentity = RepositoryNumericIdentity {
@@ -34,18 +25,6 @@ data gunbc_repository_numeric_identity: RepositoryNumericIdentity = RepositoryNu
   owner_id: gunb_ai_owner_numeric_id,
 }
 
-// THE SECOND REPOSITORY THIS PROJECT COMPOSES WITH, and it lives here for the reason the note above
-// gives for the first: WHICH repositories this project is are product facts, and one authority the
-// others consume beats a spelling per consumer. gunbc.workspace_repository_materialisation reads
-// this row to say which prefixes hold material that must never be tracked in the public tree, and
-// gunbc.gitignore_emit derives the ignore rows from its visibility -- so a flip at the forge is a
-// change to THIS row and the projection follows.
-//
-// Every field is OBSERVED from the GitHub repository object rather than assumed, read 2026-09-14
-// via the repos/gunb-ai/gunbc-private endpoint: full_name, private and default_branch came back
-// gunb-ai/gunbc-private, true and main. default_branch in particular is not inferred from the
-// public repository's -- a sibling repository is free to differ, and a guessed field is exactly the
-// kind of quietly-wrong fact that survives until something acts on it.
 data gunbc_private_repository: Repository = Repository {
   owner: "gunb-ai",
   name: "gunbc-private",
@@ -54,9 +33,6 @@ data gunbc_private_repository: Repository = Repository {
   default_branch: "main",
 }
 
-// gunbc-private's numeric identity, OBSERVED 2026-09-27 from the repos/gunb-ai/gunbc-private
-// endpoint (id 1318893922; owner.id matched gunb_ai_owner_numeric_id). The private heal publisher's federation pins these
-// for the reason the public row gives: a name can be re-registered, an id cannot.
 data gunbc_private_repository_numeric_identity: RepositoryNumericIdentity = RepositoryNumericIdentity {
   repository_id: 1318893922,
   owner_id: gunb_ai_owner_numeric_id,

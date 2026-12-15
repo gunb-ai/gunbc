@@ -1,13 +1,6 @@
 module test.claim.host.physical_machine_binding_witness
 
-// Witnesses for the SEALED PHYSICAL MACHINE JOIN (gunbc.host.physical_machine_binding). The sealed
-// join must admit the one machine the three axes agree on, and REFUSE to seal it whenever the axes
-// point at different machines. The required REDs:
-//   RED1  a receipt bound to a SUPERSEDED subject (changed firmware) refuses to apply.
-//   RED2  a HostIdentity whose allocation points at ANOTHER UnitKey refuses.
-//   RED3  an UNENROLLED unit is still a valid subject with an absent host (no fleet axis needed).
-// Positive control: mtcollins1 resolves to its unit and current subject.
-
+import test.claim.fleet.reach_admission_fixture { fixture_fleet_read_admission }
 import std.optional { Absent, Present }
 import gunbc.host.physical_machine_binding {
   PhysicalMachineAdmitted,
@@ -42,12 +35,10 @@ import gunbc.machine_intake.mtcollins1_access_observation { mtcollins1_access_st
 import gunbc.host.bmc_control_binding { bmc_control_binding, BmcControlBound }
 import gunbc.machine_intake.mtcollins1_managed_host_admission { mtcollins1_current_intake_subject }
 
-// ---- fixture unit keys (board serials; distinct from mtcollins1's real unit) ----
 data unit_a: UnitKey = UnitKey { kind: BoardUnitKey, value: "02030A800FIXTUREA" }
 data unit_b: UnitKey = UnitKey { kind: BoardUnitKey, value: "02030A800FIXTUREB" }
 data attempt: IntakeAttemptId = "attn-1" as IntakeAttemptId
 
-// The CURRENT subject for a unit, built from the real mtcollins1 assembly + firmware manifests.
 fn subject_for(unit: UnitKey) -> MachineIntakeSubject {
   MachineIntakeSubject {
     subject: qualification_subject_of(unit_key: unit, assembly: mtcollins1_assembly, firmware: mtcollins1_firmware_manifest),
@@ -55,8 +46,6 @@ fn subject_for(unit: UnitKey) -> MachineIntakeSubject {
   }
 }
 
-// A SUPERSEDED subject for the same unit: same assembly, but a different (older) firmware build.
-// A receipt taken against this must not apply to the repaired (current) assembly.
 fn stale_firmware() -> FirmwareManifest {
   FirmwareManifest { entries: [FirmwareEntry { component: "bmc", version: "0.31-stale" }], configuration_digests: [] }
 }
@@ -67,8 +56,6 @@ fn stale_subject_for(unit: UnitKey) -> MachineIntakeSubject {
   }
 }
 
-// An enrolled host whose OWNED-MACHINE allocation resolves to a DIFFERENT unit than the physical
-// observation. This is the RED2 machine-identity disagreement.
 data red2_enrollment: HostEnrollmentIntent = HostEnrollmentIntent {
   host: operator_host_mtcollins1,
   participation: [],
@@ -76,11 +63,9 @@ data red2_enrollment: HostEnrollmentIntent = HostEnrollmentIntent {
     provisioning: provisioning_over_bmc_via_virtual_media(),
     unit: Present { value: UnitKeyBound { key: unit_b } },
   },
-  apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted, run_scoped_federation: NoRunScopedFederation,
+  apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
 }
 
-// The SAME host enrolled with its allocation RESOLVED to the very unit being admitted: the RED2
-// check ran on real data and passed. The discriminating control for the frontier-carrier claims.
 data red2_enrollment_resolved_same: HostEnrollmentIntent = HostEnrollmentIntent {
   host: operator_host_mtcollins1,
   participation: [],
@@ -88,12 +73,9 @@ data red2_enrollment_resolved_same: HostEnrollmentIntent = HostEnrollmentIntent 
     provisioning: provisioning_over_bmc_via_virtual_media(),
     unit: Present { value: UnitKeyBound { key: unit_a } },
   },
-  apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted, run_scoped_federation: NoRunScopedFederation,
+  apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
 }
 
-// RED1: a receipt bound to a superseded subject (changed firmware) refuses to apply to the
-// repaired assembly. The sealed binding is obtained THROUGH admission (PhysicalMachineBinding is
-// sole_constructor: the only way to name a sealed subject is to pass admission).
 test fn red1_superseded_receipt_refuses() -> Bool {
   match physical_machine_admission(
     host: operator_host_mtcollins1,
@@ -108,7 +90,6 @@ test fn red1_superseded_receipt_refuses() -> Bool {
   }
 }
 
-// RED2: a HostIdentity whose allocation points at another UnitKey refuses.
 test fn red2_host_allocation_other_unit_refuses() -> Bool {
   match physical_machine_admission(
     host: operator_host_mtcollins1,
@@ -123,7 +104,6 @@ test fn red2_host_allocation_other_unit_refuses() -> Bool {
   }
 }
 
-// RED3: an unenrolled unit is still a valid subject with an absent host.
 test fn red3_unenrolled_unit_is_valid_subject() -> Bool {
   match physical_machine_admission(
     host: operator_host_mtcollins1,
@@ -141,7 +121,6 @@ test fn red3_unenrolled_unit_is_valid_subject() -> Bool {
   }
 }
 
-// Positive control: mtcollins1 resolves to its unit and current subject.
 test fn positive_mtcollins1_resolves_to_unit_and_current_subject() -> Bool {
   let current = mtcollins1_current_intake_subject()
   match current {
@@ -164,9 +143,6 @@ test fn positive_mtcollins1_resolves_to_unit_and_current_subject() -> Bool {
   }
 }
 
-// RED4 (axis 3): a BOUND control route that secured ANOTHER unit's credential refuses to seal. The
-// route is minted through snappy's bmc_control_binding join itself (sole_constructor upstream: the
-// unit comes from the secured standing's subject), then handed to admission for THIS unit.
 test fn red4_bound_control_route_other_unit_refuses() -> Bool {
   match mtcollins1_bmc_secure_standing() {
     Present { value: secured_b } =>
@@ -189,9 +165,6 @@ test fn red4_bound_control_route_other_unit_refuses() -> Bool {
   }
 }
 
-// CONTROL-BEARING POSITIVE: mtcollins1 seals WITH its own bound control route present -- an
-// unenrolled unit (no fleet axis) is still controllable, the route travels keyed by
-// (endpoint, unit) inside the standing, and admission does not require a HostIdentity to carry it.
 test fn positive_mtcollins1_seals_with_bound_control_route() -> Bool {
   match mtcollins1_bmc_secure_standing() {
     Present { value: secured } =>
@@ -222,12 +195,6 @@ test fn positive_mtcollins1_seals_with_bound_control_route() -> Bool {
   }
 }
 
-// ---- the allocation frontier carrier (gunbc.design_argument::guarantee_ladder: a class below ceiling names its
-// next-rung trigger, ON A CARRIER a consumer can read) ----
-
-// An enrolled host whose owned-machine allocation has NO board-serial observation yet -- the state
-// every srv row is actually in. The seal must still stand, and the owed read must be VISIBLE inside
-// the sealed subject, not dropped at the fold.
 data srv_style_enrollment: HostEnrollmentIntent = HostEnrollmentIntent {
   host: operator_host_mtcollins1,
   participation: [],
@@ -235,12 +202,9 @@ data srv_style_enrollment: HostEnrollmentIntent = HostEnrollmentIntent {
     provisioning: provisioning_over_bmc_via_virtual_media(),
     unit: Absent,
   },
-  apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted, run_scoped_federation: NoRunScopedFederation,
+  apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
 }
 
-// The frontier TRAVELS: admission on an unobserved allocation admits, and the sealed fleet axis
-// carries the Unobserved standing with THE trigger the backing's own fold minted (the route, not a
-// phrase), so no consumer can mistake this seal for a passed allocation check.
 test fn w_the_unobserved_allocation_frontier_travels_inside_the_sealed_subject() -> Bool {
   match resolve_host_unit(backing: srv_style_enrollment.backing) {
     HostUnitUnobserved { trigger: minted } =>
@@ -267,9 +231,6 @@ test fn w_the_unobserved_allocation_frontier_travels_inside_the_sealed_subject()
   }
 }
 
-// The discrimination is real: when the allocation RESOLVES to this unit, RED2 actually ran and
-// passed, and the sealed fleet axis says Verified -- not a stale trigger, and not the Absent that
-// RED3 reserves for an unenrolled machine.
 test fn w_a_resolved_allocation_seals_with_no_owed_frontier() -> Bool {
   match physical_machine_admission(
     host: operator_host_mtcollins1,

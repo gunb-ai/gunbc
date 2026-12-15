@@ -69,30 +69,10 @@ import product.p4261.e1_b {
   e1_w4_end,
 }
 
-// U1_P5'S ENABLE AND THE Q300 / Q301 PAIR AS A PARTIAL SCHEMATIC SHEET (sheet 2), drawn in one declared
-// state of the E1-b (enable_states): after the 2026-10-19 probe bridge, before the 2026-10-21 inductor
-// short and everything after it. The vocabulary and its rules are product.p4261.sheet's; every reading
-// here is selected by its exact pair from the E1-b's whole record (e1_measured) and admitted only when
-// bench_session places it in that state, so a reading between those points cannot be left out by hand
-// and a later one cannot slip into this state's view.
-//
-// WHAT THE SHEET DOES NOT SAY. Every zero in this region was reported with no shorted-probe baseline, so
-// no connection joins: each is drawn as proposed, and each path is series-unresolved. The kilohm readings
-// from Q300's lead b -- to U51, U55, the part above U500, VDD's point and the return -- are links: they
-// bound a path and identify no driver, and a value that moves with the meter's range holds a junction.
-// U51 reads as TI's SN74LV165A, a parallel-in shift register, so a pin there may sense Q300's gate node
-// rather than drive it. That P6 is pin 7's node is the operator's ruling, drawn as a ruling. Which
-// physical lead of each K38 part is which pin is a candidate from the marking, drawn as a candidate role.
-// The leading hypothesis -- Q301 held on, holding pin 7 low -- is product.p4261.investigation's, cited
-// here with candidates wider than the sheet.
-
 fn identical(t: ElectricalTerminalRef) -> Correspondence {
   Correspondence { sheet: t, counterpart: t, standing: CorrespondenceIdentical }
 }
 
-// The state the sheet is drawn in: the E1-b after the 2026-10-19 probe bridge and before every later
-// dividing event (the inductor short, the U10_P2 lift, photo part 2's removal), module removed. Absent
-// only if the record stops holding the bridge as a dividing event, which the witness refuses.
 data enable_states: List<BoardState> = match board_after(b: e1_measured, keys: [e1_bridge_incident.key], module: ModuleRemoved) {
   Present { value } => [value]
   Absent => []
@@ -100,13 +80,10 @@ data enable_states: List<BoardState> = match board_after(b: e1_measured, keys: [
 
 data e1_resistances: List<ResistanceObservation> = e1_measured.bench.resistances
 
-// The E1-b's readings between exactly two points, in the sheet's state. A reading of the same points in
-// another state stays in the record and is listed on the sheet as outside its state, never cited here.
 fn in_state_between(a: ElectricalTerminalRef, b: ElectricalTerminalRef) -> List<ResistanceObservation> {
   filter(observed_between(os: e1_resistances, a: a, b: b), o => reading_admitted(states: enable_states, o: o))
 }
 
-// A proposed connection on the E1-b itself.
 fn on_e1(key: NonEmptyStr, a: ElectricalTerminalRef, b: ElectricalTerminalRef, why: NonEmptyStr) -> ProposedConnection {
   ProposedConnection { key: key, first: identical(t: a), second: identical(t: b), path: SeriesUnresolved { why: why }, observed: in_state_between(a: a, b: b) }
 }
@@ -128,8 +105,6 @@ fn pad(name: NonEmptyStr) -> ElectricalTerminalRef {
 }
 
 data no_part_seen: NonEmptyStr = "no frame follows the copper between these points, so a low-resistance part between them is not excluded"
-
-// ── NODES ──────────────────────────────────────────────────────────────────────────────────────────
 
 data pin7_node: SheetNode = SheetNode {
   key: "pin7", anchor: pin7, connections: [], by_datasheet: [], candidates: [],
@@ -193,8 +168,6 @@ data q300_b_node: SheetNode = SheetNode {
 
 data enable_nodes: List<SheetNode> = [pin7_node, p6_node, q301_b_node, return_node, input_node, q300_b_node]
 
-// ── LINKS, ROLES AND VOLTAGES ──────────────────────────────────────────────────────────────────────
-
 data enable_links: List<MeasuredLink> = concat(concat([
   link(key: "pin7-to-return", a: pin7, b: e1_ground_ref),
   link(key: "w4-to-return", a: e1_w4_end, b: e1_ground_ref),
@@ -224,14 +197,10 @@ data enable_voltages: List<VoltageNote> = [
   volts_at(t: pin7), volts_at(t: e1_q301_b_via), volts_at(t: e1_q300_lead_b), volts_at(t: pad(name: "P6")), volts_at(t: e1_q301_resistor_far),
 ]
 
-// ── THE HYPOTHESIS, THE READS AND THE DRAWING ──────────────────────────────────────────────────────
-
 data enable_hypothesis_key: NonEmptyStr = "pin7-held-low"
 
 data enable_hypothesis: List<ClassifiedHypothesis> = filter(p4261_hypotheses, h => h.hypothesis.claim == p4261_enable_network_hypothesis.claim)
 
-// What holds pin 7 low, wider than the sheet: Q301 is the leading candidate, but the P6 ruling is not a
-// reading, whatever should drive Q300's gate is not drawn, and the controller's own input is not excluded.
 data enable_candidates: List<FaultCandidate> = [
   PartOnSheet { part: e1_q301, standing: CandidateOpen },
   PartOnSheet { part: e1_u1_p5, standing: CandidateOpen },
@@ -250,8 +219,6 @@ fn pair_settles(target: NonEmptyStr, between: NonEmptyStr) -> Settlement {
   Settlement { target: target, observable: join(["the display between ", between as String, " against the probes-shorted display on the same range"], "") as NonEmptyStr, outcomes: baseline_outcomes }
 }
 
-// The next unpowered reads, each naming what it settles. Physical lead names throughout: the roles are
-// candidates until the diode-mode read maps them.
 data enable_asks: List<BenchAsk> = [
   BenchAsk {
     key: "lot-e1-pin7-p6", asset: p4261_e1_c, on: lot_e1,
@@ -281,8 +248,6 @@ data enable_asks: List<BenchAsk> = [
   },
 ]
 
-// ── WHERE THINGS SIT ───────────────────────────────────────────────────────────────────────────────
-
 fn sym(part: ComponentInstanceIdentity, label: NonEmptyStr, x: Nat, y: Nat, w: Nat, h: Nat) -> PartSymbol {
   PartSymbol { part: part, label: label, x: x, y: y, w: w, h: h }
 }
@@ -299,9 +264,6 @@ fn u55_pin_place(n: NonEmptyStr, y: Nat) -> PinPlace {
   pin(t: e1_u55_pin(n: n), label: n as String, x: 1720, y: y)
 }
 
-// U1_P5 and the OVLO pad at the left, W4 and the back pads beside them, Q301 and Q300 in the middle with
-// the resistor and the via below Q301, the front trace below that, J20's return at the bottom, and the
-// parts Q300's lead b reads kilohms to in a column at the right.
 data enable_layout: SheetLayout = SheetLayout {
   width: 2000,
   height: 900,

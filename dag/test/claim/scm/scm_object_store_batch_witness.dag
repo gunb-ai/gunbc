@@ -1,12 +1,5 @@
 module test.claim.scm.scm_object_store_batch_witness
 
-// THE BATCH PRODUCER'S SEMANTICS, PROVEN AT SMALL n SO THE COST-SHAPE CLAIM NEVER HIDES A WRONG
-// ANSWER. The 2026-09-21 wedge was a cost defect, and the repair that deletes the copies must not
-// change what gets stored: every input receives its reference in input order, duplicate bytes
-// store once, content already in the store dedupes to the held object, and a removed path leaves
-// the manifest -- the same answers the per-insert path gives, or this is a second producer, not a
-// faster one.
-
 import std.types { Bool, String, Int, List }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.scm.worktree_inventory { worktree_changes_parse, WorktreeChange, WorktreeBind, WorktreeDelete }
@@ -113,9 +106,6 @@ test fn a_removal_drops_exactly_the_named_path() -> Bool {
 fn holds_path(paths: List<String>, path: String) -> Bool {
   fold(paths, init: false, f: fn(found, p) { found || p == path })
 }
-
-// THE DELTA PARSE: name-status -z interleaves letters and paths, a rename decomposes, and an
-// untracked row never appears in it (the untracked verb answers those separately).
 
 test fn the_changes_parse_binds_modifies_deletes_and_decomposes_renames() -> Bool {
   let changes = worktree_changes_parse(stdout_nul: "M\0dag/a.dag\0D\0dag/b.dag\0R100\0dag/old.dag\0dag/new.dag\0")

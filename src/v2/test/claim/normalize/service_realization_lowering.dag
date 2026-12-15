@@ -25,14 +25,6 @@ import v2.std.node { Ambiguous, Found, Node, Symbol, named_edge_target_lookup, s
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE REALIZATION LOWERS INTO ITS SIBLING (XL-2 PR3b-i; v2.compiler.body_lowering_fold
-// body_lower_service_node_image). Each source is parsed and census-normalized for real, once (WARM in
-// v2.workflow.floor_pure_producer_share), and the claims read the lowered tree: the operation's transport
-// kind, its exit arms (one carrying its doc), its mock arm and its `from "key"` row form its entry under
-// <realization>.s.F.Run, beside the service's config, and the entry passes the realization wall. A
-// transport's fields lower as Template<OperationInputName> (XL-2 3b-ii) and the full route admits
-// a service whose members have carriers (3c).
-
 data srl_accepted_source: String = "module m\n\nservice s.F {\n  config { endpoint: \"http://x\" }\n  operation Run {\n    output { out: String from \"stdout\" }\n    transport shell { argv: [\"true\"] }\n    exit { 0 => Unit  nonzero => String \"failed\" }\n    mock_response { 0 => { out: \"\" } }\n  }\n}\n"
 data srl_local_source: String = "module m\n\nservice S {\n  operation Run {\n    transport local {}\n  }\n}\n"
 data srl_repeated_exit_source: String = "module m\n\nservice S {\n  operation Run {\n    transport shell { argv: [\"true\"] }\n    exit { 0 => Unit }\n    exit { 1 => Unit }\n  }\n}\n"
@@ -101,7 +93,6 @@ fn srl_has(n: Optional<Node>, names: List<Symbol>) -> Bool {
   }
 }
 
-// An arms block is a list introduction (v2.std.list_introduction); its arms are the list's elements.
 fn srl_arm_count(n: Optional<Node>, names: List<Symbol>) -> Int {
   match srl_path(n: n, names: names) {
     Present { value: arms } =>
@@ -131,24 +122,18 @@ test fn the_realization_facts_lower_into_the_sibling_holds() -> Bool {
     && srl_has(n: body, names: [^s, ^F, ^Run])
 }
 
-// The siblings of two services under one prefix merge through the spine's marked-body merge: one
-// <realization>.s holding both F and E.
 test fn the_siblings_of_a_shared_prefix_merge_holds() -> Bool {
   let body = srl_body(o: srl_shared_prefix())
   srl_has(n: body, names: [realization_root_label(), ^s, ^F, ^Run])
     && srl_has(n: body, names: [realization_root_label(), ^s, ^E, ^Get])
 }
 
-// Each refusal located, on the census route: a transport kind with no declared binding, a second exit
-// block, and an HTTP class on a shell exit status.
 test fn an_unrealizable_realization_refuses_located_holds() -> Bool {
   srl_refused_as(o: srl_local(), reason: ^service_realization_transport_unmodeled)
     && srl_refused_as(o: srl_repeated_exit(), reason: ^body_lowering_reason_realization_block_repeated)
     && srl_refused_as(o: srl_class_on_shell(), reason: ^service_realization_status_pattern_not_of_transport)
 }
 
-// A CONFIG-ONLY REALIZATION LOWERS ON BOTH ROUTES (XL-2 3c). The config is a realization fact with a
-// carrier; the sibling is present and the full door no longer holds the service for having a leaf.
 data srl_config_only_source: String = "module m\n\nservice S {\n  config { endpoint: \"http://x\" }\n  operation Run {}\n}\n"
 
 fn srl_config_only_census() -> Outcome<CensusTree> { srl_census(text: srl_config_only_source) }
@@ -207,9 +192,6 @@ fn srl_uri_template_query_bound() -> Outcome<CensusTree> { srl_census(text: srl_
 fn srl_uri_template_query_unknown() -> Outcome<CensusTree> { srl_census(text: srl_uri_template_query_unknown_source) }
 fn srl_uri_template_query_unclosed() -> Outcome<CensusTree> { srl_census(text: srl_uri_template_query_unclosed_source) }
 
-// Hetzner-shaped REST path: the corpus writes the RFC 6570 string (`"/servers/{server_id}"`, braces
-// escaped so the string is a literal template, not a dag interpolation). Native lowering decomposes
-// it through extdeps.uri_path parse_path_template.
 test fn a_rest_uri_template_path_lowers_holds() -> Bool {
   srl_has(n: srl_body(o: srl_uri_template_bound()), names: [realization_root_label(), ^S, ^Run, realization_transport_label(), ^path])
     && srl_has(n: srl_body(o: srl_uri_template_duplicate()), names: [realization_root_label(), ^S, ^Run, realization_transport_label(), ^path])
@@ -226,24 +208,9 @@ test fn a_rest_uri_template_unclosed_brace_refuses_located_holds() -> Bool {
     && srl_refused_as(o: srl_uri_template_query_unclosed(), reason: ^service_realization_argv_refused)
 }
 
-// PER-OPERATION UNREALIZABLE (v2.compiler.service_realization service_realization_judgment). An operation
-// whose executable is not a literal does not reject the service: it lowers as a marker entry and its
-// sibling lowers as a transport entry.
 fn srl_mixed() -> Outcome<CensusTree> { srl_census(text: srl_mixed_source) }
 fn srl_mixed_fatal() -> Outcome<CensusTree> { srl_census(text: srl_mixed_fatal_source) }
 
-// POSITIVE: the service lowers; Bad is a marker (with its reason), Good keeps its transport.
-// The LAST CONJUNCT IS NEGATED ON MEASUREMENT, NOT ON READING. It used to assert [^S, ^Bad] at the body
-// root, and that shape has never existed: a one-segment (resource) service is carried entirely under the
-// realization root, so a lookup over the body root's OWN children finds no ^S -- NotFound, not an ambiguous
-// duplicate name behind a collapsed arm. The control that makes it a shape fact rather than a symptom is a
-// fully realizable one-segment service, whose emission is accepted and whose mirror side does hold its
-// realization-side path: it has no body-root ^S either, so the unrealizable marking is not what removes the
-// interface side and no lowering is broken. Resource services are the case -- a two-segment service keeps
-// its interface spine, which the row above reaches as [^s, ^F, ^Run] -- so what this conjunct holds is the
-// invariant the lowering really does guarantee: the marked service leaves nothing at the body root, and its
-// marker, its reason and its sibling's transport live only under the one realization root the four
-// conjuncts above read. The measurements, revisions and invocation receipts are in PR #16157's body.
 test fn an_operation_with_a_non_literal_executable_lowers_unrealizable_beside_its_sibling_holds() -> Bool {
   let body = srl_body(o: srl_mixed())
   srl_has(n: body, names: [realization_root_label(), ^S, ^Bad, realization_unrealizable_label()])
@@ -253,8 +220,6 @@ test fn an_operation_with_a_non_literal_executable_lowers_unrealizable_beside_it
     && !srl_has(n: body, names: [^S, ^Bad])
 }
 
-// CONTROL: an operation-grain cause does not mask a fatal one. A second operation with an undeclared
-// input hole still rejects the whole service, located, with the argv reason.
 test fn a_fatal_cause_beside_an_unrealizable_operation_still_rejects_the_service_holds() -> Bool {
   srl_refused_as(o: srl_mixed_fatal(), reason: ^service_realization_argv_refused)
 }

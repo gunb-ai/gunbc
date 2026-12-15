@@ -33,29 +33,6 @@ import gunbc.auth.github_apps {
 import gunbc.github_effect_perform { app_jwt_for, AppJwtSigned, AppJwtUnsigned }
 import std.optional { Absent, Present }
 
-// THE PRODUCER OF gunbc.auth.github_apps GitHubAppControlPlaneState, for a process that HOLDS the
-// App's key. Custody, registration and installation grant are read with ONE JWT signed in-process
-// by gunbc.github_effect_perform app_jwt_for -- the same signer the JIT mint uses, so the state
-// observes the key the mint will sign with rather than some other principal's view of the App. The
-// key reaches the host through the federated custody converge (gunbc.auth.privileged_effect_registry
-// rows host_credential_custody_converge_ci_wet and this module's own row); no token is taken from
-// the environment or from an operator.
-//
-// EVERY FAILURE IS THE STATE'S OWN ARM, never a default: an unsigned JWT or an unread clock is
-// SignerReadbackNotReached, a 401 at GET /app is SignerKeyRejected, a key GitHub accepts as another
-// App is SignerNamesDifferentApp (decided by sealed_control_plane_state, not here), and an
-// installation read that fails is InstallationUnobserved with its detail. The installation is read
-// only once custody is observed: a read under a rejected key would be a second 401 reported as a
-// missing installation.
-//
-// The decisions over RestResults are separated from the effects so each arm is reachable from a
-// supplied value (gunbc.design_argument::witness_one_interface: a witness discriminates at one interface).
-//
-// CONSUMER (gunbc.design_argument::consumption): gunbc.runner.runner_microvm_slot_controller observe_app_control_plane calls this
-// under the controller's own App key (gunbc.github_effect_perform lifecycle_controller_app and
-// lifecycle_controller_app_key) with gunbai_ci_declared_installation_id and
-// gunbai_ci_registration_goal's required_permissions, once per attempt, before the JIT mint.
-
 fn rest_read_failure_detail(what: String, refusal: RestRefusal) -> String {
   match classify_rest_refusal(standing: RestReadExchange { refusal: refusal }) {
     RestExchangeStatusRefused { status: s, body: b } =>
@@ -132,7 +109,6 @@ fn installation_of_read(outcome: RestResult<GitHubAppInstallationRecord>) -> Obs
   }
 }
 
-// Nothing was read: custody is unreached and the other two were never attempted.
 fn control_plane_unreached(
   app: DeclaredGitHubApp,
   detail: String,

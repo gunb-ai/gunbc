@@ -6,9 +6,6 @@ import extdeps.power.fsp_crps {ServerPowerReference,fsp800_50fs_reference,fsp120
 import product.node_power_envelope {PsuAdequacy,PsuAdequate,PsuUndersized,PsuUndecidable,psu_adequacy_for_load}
 import extdeps.languages.json.emit {JsonValue,json_object,json_kv,json_string,json_int,json_array,json_null}
 
-// Three distinct boundaries: module-to-matched-PDB, protected station-to-node,
-// and internal harness-to-board. A PSU's hot-swap capability does not make the
-// board connection live-mate capable. This module creates no fabrication/start grant.
 type InterfaceObligation = ExactPsuPdbPairAndPinout | PsuEnableAndSense | SharingAndOring
  | StandbyAndMinimumLoad | PmbusAddressAndOwnership | PerNodeFaultIsolation
  | KeyedRatedNodeConnector | NodeInrushAndDischarge | GroundingAndStrainRelief
@@ -17,16 +14,11 @@ type InterfaceObligation = ExactPsuPdbPairAndPinout | PsuEnableAndSense | Sharin
 data server_power_interface_obligations:List<InterfaceObligation> = [ExactPsuPdbPairAndPinout,PsuEnableAndSense,SharingAndOring,StandbyAndMinimumLoad,PmbusAddressAndOwnership,PerNodeFaultIsolation,KeyedRatedNodeConnector,NodeInrushAndDischarge,GroundingAndStrainRelief,CoolingAndInsertionEnvelope,BoardHeaderPopulation]
 type IntegrationStanding = ReferenceArchitectureOnly {open:List<InterfaceObligation>}
 fn integration_standing() -> IntegrationStanding {ReferenceArchitectureOnly {open:server_power_interface_obligations}}
-// Architecture requirements, not concrete interchangeable pinouts or mount geometry.
-// A mechanical insert and an electrical adapter travel together when PSU family changes.
 type CassettePowerBoundary = CommonColumnAttachment | ReplaceableMechanicalInsert
  | PsuSpecificElectricalAdapter | CommonProtectedNodeInterface
 data cassette_power_boundaries:List<CassettePowerBoundary> = [CommonColumnAttachment,ReplaceableMechanicalInsert,PsuSpecificElectricalAdapter,CommonProtectedNodeInterface]
 type AvailabilityCase = AllModulesPresent | LargestModuleUnavailable
 
-// Pure capacity arithmetic conditional on an already-engineered compatible parallel
-// system. Worst one-module loss removes the LARGEST module. A PDB/bus/harness limit
-// remains binding in either state. This function does not authorize paralleling PSUs.
 fn available_main_power(modules:List<Watt>,path_limit:Watt,state:AvailabilityCase) -> Watt {
  let total=fold(modules,init:0,f:(n,w)=>n+watt_count(w:w))
  let largest=fold(modules,init:0,f:(n,w)=>if watt_count(w:w)>n {watt_count(w:w) as Int} else {n})
@@ -37,9 +29,6 @@ fn reference_main_power(reference:ServerPowerReference,input:Volt) -> Watt? {
  let rows=filter(reference.main_ratings,r=>volt_count(v:input)>=volt_count(v:r.input_min) && volt_count(v:input)<=volt_count(v:r.input_max))
  if count(rows)!=1 {none} else {match rows.first() {Absent=>none Present {value:r}=>Present {value:watt(count:volt_count(v:reference.main_voltage)*milliampere_count(i:r.current)/1000)}}}
 }
-// Reserve is a caller-declared engineering allowance, not an electrical-code rule.
-// overhead covers declared DC distribution/controller losses; PSU AC conversion
-// loss affects the wall feed, not a second derating of its rated DC output.
 fn required_station_power(node_loads:List<Watt>,overhead:Watt,reserve:Percent) -> Watt {
  let sum=fold(node_loads,init:watt_count(w:overhead),f:(n,w)=>n+watt_count(w:w))
  watt(count:(sum*(100+percent_count(p:reserve))+99)/100)
@@ -57,9 +46,6 @@ fn server_power_review() -> JsonValue {
  json_object(members:[json_kv(key:"standing",value:json_string(s:"reference architecture; exact S15-550P1A / S550E004L mating interface is unverified")),json_kv(key:"heterogeneous_node_pairing_example",value:json_string(s:match pairing_example() {PairingCapacityOnly=>"300 W + 200 W + 100 W assigned to independent ports; capacity only" PairingRefused=>"refused"})),json_kv(key:"modular_interface_boundaries",value:json_int(n:count(cassette_power_boundaries))),json_kv(key:"open_interface_obligations",value:json_int(n:standing)),json_kv(key:"two_550w_modules_after_largest_loss_w",value:json_int(n:watt_count(w:available_main_power(modules:[watt(count:550),watt(count:550)],path_limit:watt(count:1100),state:LargestModuleUnavailable)))),json_kv(key:"examples",value:json_array(elements:[example(reference:fsp800_50fs_reference,input_v:volt(count:115),each_node_w:watt(count:300)),example(reference:fsp800_50fs_reference,input_v:volt(count:115),each_node_w:watt(count:400)),example(reference:fsp1200_50fs_reference,input_v:volt(count:115),each_node_w:watt(count:400)),example(reference:fsp1200_50fs_reference,input_v:volt(count:230),each_node_w:watt(count:400))]))])
 }
 
-// Named power cassettes and explicit branch assignments replace a fixed board:PSU ratio.
-// Budgets are usable main-rail output at the selected AC input. Interface identity
-// denotes a selected electrical connector/harness contract, not merely its shape.
 type PowerCassetteBudget {id:NonEmptyStr,interface_id:NonEmptyStr,usable_main:Watt,branch_limits:List<Watt>,overhead:Watt,reserve:Percent}
 type NodePowerAssignment {node:NonEmptyStr,power_cassette:NonEmptyStr,interface_id:NonEmptyStr,branch:Int,load:Watt}
 type PairingScreen = PairingCapacityOnly | PairingRefused

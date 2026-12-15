@@ -2,24 +2,6 @@ module v2.test.claim.provenance.parse_memo_frame_replay
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// EVERY NODE A PARSE RETURNS RESOLVES TO ITS OWN SURVIVING-PATH PROVENANCE. Backtracking restores
-// the whole ParseProvenanceState on a failed attempt, so occurrence ids are a counter along
-// whichever path survives: an id minted on an abandoned attempt is minted again by the next one
-// and recorded once. The packrat memo that served captures across paths -- and with them ids
-// minted on an abandoned path -- was deleted (operator ruling R2, 2026-10-08;
-// gunbc.recurring_failure_mode parse_memo_hit_serves_occurrences_minted_on_an_abandoned_path), and
-// this module keeps the grammars that exposed it as regression controls on the memo-free door.
-//
-// The expected results are stated without reference to any memo: every minted occurrence in the
-// accepted tree is distinct, every one has a span-index entry, the index holds nothing the
-// surviving path did not mint, and the tree's terminals, in token order, each carry their own class
-// and resolve through their own id to their own bytes. Every run goes through
-// the PRODUCTION DOOR -- prepare_grammar, then parse_production_prepared over the prepared
-// analysis, the route parse_module_prepared_seeded takes -- so a door that served a capture across
-// paths again reds here.
-//
-// The module name is kept because the failure-mode row above cites its colliding-grammar claim.
-
 type ParsePathRun {
   tree: Node
   index: SpanIndex
@@ -46,10 +28,6 @@ fn parse_path_run_through_door(root: GrammarRoot, tokens: List<Token>) -> Option
   }
 }
 
-// Absent when any minted node has no span-index entry -- the fact a dropped record breaks.
-// Otherwise each minted node's textual-locus resolution in pre-order. Resolution itself is not
-// total (a DerivedBy over children with no minted id exhausts its chain), so an unresolved node is
-// recorded as Absent, never treated as failure.
 fn parse_path_run_loci(run: ParsePathRun) -> Optional<List<Optional<Locus>>> {
   fold_list(
     xs: node_subtree_nodes(root: run.tree),
@@ -108,16 +86,10 @@ fn parse_path_minted_ids_distinct(run: ParsePathRun) -> Bool {
   length(xs: map_keys(distinct)) == length(xs: ids)
 }
 
-// The index holds exactly the surviving path's mints: one entry per minted node in the tree, none
-// left over from an abandoned attempt.
 fn parse_path_index_is_the_tree(run: ParsePathRun) -> Bool {
   length(xs: map_keys(run.index.entries)) == length(xs: parse_path_minted_ids(tree: run.tree))
 }
 
-// A terminal is a childless minted Atom, stamped by its token class. Each one is paired with the
-// locus ITS OWN id resolves to, in pre-order -- token order -- so the comparison below asks which
-// bytes each terminal owns, not merely whether some node owns a given range. Absent when a
-// terminal's id does not resolve to a textual locus.
 type TerminalAt {
   class: Symbol
   locus: Locus
@@ -160,9 +132,6 @@ type TerminalCursor {
   rest: List<TerminalAt>
 }
 
-// The accepted tree's terminals, in order, are exactly `want`: same count, and each one carries the
-// expected class and resolves to the expected bytes. Swapping two terminals' span records reds here
-// even though both ranges are still present in the index.
 fn parse_path_terminals_are(run: ParsePathRun, want: List<TerminalAt>) -> Bool {
   match parse_path_terminals(run: run) {
     Absent => false
@@ -218,14 +187,6 @@ fn abandoned_path_tokens() -> List<Token> {
   tail: std.algebra.Empty } } } }
 }
 
-// THE ABANDONED-PATH DIRECTION.
-//
-//   S = R X z | a a X y      R = a a      X = b      tokens: a a b y
-//
-// Alternative one mints four ids before X (a, a, their conjunction, R's wrap), parses X at position
-// 2, and fails at z. Alternative two mints three ids before X and parses X again. Nothing the first
-// alternative minted may survive into the accepted artifact: the index holds exactly the tree's
-// minted ids, they are distinct, and every terminal resolves to its own byte.
 fn abandoned_path_root() -> GrammarRoot {
   GrammarRoot {
     start: ^abandoned_path_s,
@@ -289,17 +250,6 @@ test fn abandoned_path_parse_carries_only_surviving_path_provenance() -> Bool {
   }
 }
 
-// THE COLLIDING DIRECTION, and the specimen behind gunbc.recurring_failure_mode
-// parse_memo_hit_serves_occurrences_minted_on_an_abandoned_path. The mirror of abandoned_path_root:
-//
-//   S = a a X z | R X y      R = a a      X = b      tokens: a a b y
-//
-// Alternative one mints three ids before X, then X's own, and fails at z. Alternative two mints FOUR
-// ids before X (a, a, their conjunction, R's wrap) -- one more than the first -- so an X served from
-// the first attempt would carry a b whose id the surviving path has already given to R's wrap. This
-// claim was red under the memo and is the permanent regression control for its deletion (
-// gunbc.design_argument::guarantee_ladder (dissolution on climb)): every minted occurrence in the accepted tree is distinct, the index is exactly
-// the tree's mints, and each terminal -- b among them, at 2..3 -- resolves to its own bytes.
 fn collision_path_root() -> GrammarRoot {
   GrammarRoot {
     start: ^collision_path_s,
@@ -363,14 +313,6 @@ test fn parse_memo_production_door_keeps_occurrences_distinct_on_a_colliding_gra
   }
 }
 
-// A NESTED NONTERMINAL PARSED TWICE AT ONE POSITION.
-//
-//   S = X z | (X y) z*      X = W b      W = a      tokens: a b y
-//
-// The first alternative parses X -- and W inside it -- then fails at z; the second parses both again
-// at the same position. The second alternative is nested so it does not share a sequence-left atom
-// with the first (SharedPrefix would parse X once). The accepted artifact must carry exactly the
-// surviving path's ids, distinct, each terminal at its own byte.
 fn nested_frame_root() -> GrammarRoot {
   GrammarRoot {
     start: ^nested_frame_s,

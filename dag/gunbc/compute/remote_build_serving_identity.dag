@@ -2,6 +2,7 @@ module gunbc.compute.remote_build_serving_identity
 
 import gunbc.roadmap.roadmap_deployment_stage {
   DeploymentStage, Prod, Stage, Test, Dev, DashboardStoreSelection, DeclaredStore,
+  InheritStageWorker, InheritStageAcceptanceSource,
 }
 import std.types { String, NonEmptyStr, FilePath }
 import std.optional { Present, Absent }
@@ -16,48 +17,17 @@ import gunbc.roadmap.roadmap_spawn_mode { roadmap_belt_production_spawn_mode }
 import gunbc.roadmap.roadmap_dashboard_instance {
   HostDashboardInstance, dashboard_instance_child, dashboard_execution_environment_for_toolchain,
   DashboardExistingProviderState, dashboard_named_tmux_server, DashboardObserveOnly, DashboardExistingRepo,
-  fleet_admitted_revision_source, DispatchStateInstanceOwned, WorkerIsServiceUser,
+  DispatchStateInstanceOwned,
   dispatch_worker_memory_ceiling, compute_build_memory_ceiling_default, belt_obligation_memory_max_default,
   belt_reviewer_memory_max_default, belt_max_concurrent_default,
   IsolatedJobToolchainHomes, fleet_compute_hermetic_toolchain,
 }
 import gunbc.compute.remote_build_wire { remote_build_restricted_serve_cli_function }
 
-// THE SERVING-INSTANCE MINT, AT A LEAF BOTH ENDS CAN READ. This block lived in
-// gunbc.compute.remote_build (the request module) until the front door's pre-hand-off admission
-// (gunbc.compute.remote_build_serve_front_door) needed the SAME mint the request path uses -- and
-// importing the request module for it re-widened the door's demand-acquired closure to the whole
-// request path (measured: 151 -> 913 modules, resolve 9.8s -> 130s; srv1's probe-door lesson,
-// gunbc.design_argument::demand_before_materialization). The mint is pure roster arithmetic: host
-// identity in, the account's own instance out, no effects, no request vocabulary. The request
-// module, the serving entry, the door and the provisioning route all import THIS module, so the
-// instance one host is served from has one mint (gunbc.design_argument::single_authority).
-
-// ── WHO SERVES ───────────────────────────────────────────────────────────────────────────────────────
-//
-// THE ROSTER IS ONE SERVING INSTANCE PER SERVING HOST, OWNED BY THE SERVING ACCOUNT
-// (gunbc.compute.remote_build_hosts remote_build_serving_account), never the operator (operator, 2026-11-15), so
-// the instance a request is served from is that account's: its own store and binary under its home. Which hosts
-// serve is gunbc.compute.remote_build_hosts, the row the host's capacity ledger reads too.
 type RemoteBuildHostRow {
   instance: HostDashboardInstance
 }
 
-// THE SERVING INSTANCE. It follows the fleet hermetic compute row (gunbc.roadmap.roadmap_dashboard_instance
-// fleet_compute_hermetic_dashboard_instance_at), the existing instance that serves the provider and no
-// dashboard, and DIVERGES from it only where this one is durable: the store is a persistent workspace,
-// not a frame. Like that row it is not a public built-in, so no host, repo-root or id lookup resolves it;
-// the serving entry finds it on this roster by host. CONFORMANCE, stated: HostDashboardInstance also
-// carries a dashboard's serving fields (listen port, serve function, tmux server, provider state), which
-// this instance never serves -- it is observe-only and nothing listens -- and they are filled as the
-// hermetic row fills them, inert, rather than by a second instance type the provider does not take.
-//
-// THE TOOLCHAIN is the account's own rustup homes, read through the hermetic row's constructor, which
-// derives every Rust shim from the two homes and names no PATH. The serve binary is the account's own
-// build, installed under its instance root.
-// THE SERVING ACCOUNT'S HOME AND INSTANCE SCOPE, from the host's own account row
-// (gunbc.compute.remote_build_hosts remote_build_serving_account): the restricted compile account and its own
-// persistent scope, the one serving route left.
 fn remote_build_account_home(host: HostIdentity) -> FilePath {
   remote_build_serving_account(host: host).home as FilePath
 }
@@ -87,7 +57,6 @@ fn remote_build_serving_instance(host: HostIdentity) -> HostDashboardInstance {
     deployment: remote_build_serving_deployment(host: host),
     instance_id: id,
     stage: Dev,
-  // THE STAGE OF THIS ROW was decided by gunbc.design_ruling::deployment_stage_unobserved_rows_classified_2026_12_13 (operator, 2026-12-13: Dev, behaviour unchanged; read from source, not observed live).
 
     host_identity: host as String as NonEmptyStr,
     provision_parent_root: dashboard_instance_child(root: remote_build_account_home(host: host), child: ".local/share"),
@@ -108,8 +77,6 @@ fn remote_build_serving_instance(host: HostIdentity) -> HostDashboardInstance {
       binding: admitted_single_session_binding(selection: CodexDefaultAccount, evidence: codex_roadmap_account_evidence),
     },
     serve_binary: serve_binary,
-    // The name the serving route runs, read from the wire module that renders the command which carries
-    // it -- the two spellings cannot now drift apart.
     serve_function: remote_build_restricted_serve_cli_function,
     listen_host: "127.0.0.1" as NonEmptyStr,
     listen_port: 18085,
@@ -117,7 +84,7 @@ fn remote_build_serving_instance(host: HostIdentity) -> HostDashboardInstance {
     actuation: DashboardObserveOnly,
     actuator_host: host as String as NonEmptyStr,
     source_seed: DashboardExistingRepo { anchor_ref: "origin/main" as NonEmptyStr },
-    admitted_revision: fleet_admitted_revision_source,
+    admitted_revision: InheritStageAcceptanceSource,
     toolchain: toolchain,
     dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
     compute_build_memory_ceiling: compute_build_memory_ceiling_default,
@@ -126,7 +93,7 @@ fn remote_build_serving_instance(host: HostIdentity) -> HostDashboardInstance {
     belt_max_concurrent: belt_max_concurrent_default,
     belt_spawn_mode_override: none,
     directory_owner: PosixOwnerNames { user: remote_build_serving_account(host: host).user.name, group: remote_build_serving_account(host: host).user.name },
-    worker: WorkerIsServiceUser,
+    worker: InheritStageWorker,
     materialization_store_root: DeclaredStore { root: Present { value: PersistentInstanceWorkspace { scope: remote_build_serving_scope(host: host) } } },
   }
 }

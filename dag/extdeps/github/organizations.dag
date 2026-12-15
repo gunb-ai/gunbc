@@ -9,8 +9,6 @@ import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, J
 import extdeps.github.cli_api_include { GhApiIncludedParsed, GhApiIncludedUnreadable, parse_gh_api_included }
 import std.resources { Network }
 
-// GET /orgs/{org}: the organization object, whose integer `id` is how GitHub's own id-addressed
-// URLs (`/organizations/{id}/...`) name the same organization the login names.
 data get_organization_citation: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -18,11 +16,6 @@ data get_organization_citation: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// THE CLI TRANSPORT, one of N realizations, in the same gh family as extdeps.github.ci_runner
-// github.CliOrgSelfHostedRunners; authenticated by the caller's GH_TOKEN environment. Readonly.
-// outcome is extdeps.transports.shell ShellOutcome, declared for the same reason that family
-// declares it: a gh that cannot be spawned answers ShellSpawnRefused as a value, with the other
-// fields absent, rather than aborting the caller's evaluation.
 service github.CliOrganizations {
   operation GetOrganization {
     requires Network
@@ -42,8 +35,6 @@ service github.CliOrganizations {
   }
 }
 
-// The id, when the response is a 200 carrying one; otherwise nothing is known and nothing is
-// guessed -- a caller that needed the id refuses whatever depended on it.
 fn organization_id_from_included(stdout: String) -> Int? {
   match parse_gh_api_included(stdout: stdout) {
     GhApiIncludedUnreadable { reason: _ } => none

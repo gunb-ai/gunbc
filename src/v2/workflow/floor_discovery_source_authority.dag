@@ -18,20 +18,6 @@ import v2.workflow.floor_discovery_row {
   floor_wire_contract_decl_allowed_in_entry
 }
 
-// THE PER-FILE DISCOVERY AUTHORITY: everything floor discovery decides about ONE source, and the
-// fold that finalizes a set of those per-source outcomes. Both of discovery's consumers compose
-// exactly this and nothing else per file — the required floor over its prepared inventory, and
-// the corpus walk (v2.workflow.floor_discovery_producer) over a Filesystem listing.
-//
-// WHY IT IS ITS OWN MODULE. The corpus walk carries the discovery-CORPUS mode's row-admission
-// POLICY (v2.workflow.witness_admission) and the Filesystem effect; the per-file authority needs
-// neither. Holding them in one module made the authority's import closure 365 modules — 359 of
-// them reachable only through the policy — and that closure is now COMPILED, because the
-// required-v2-native lane derives its universe with this authority inside the emitted native
-// compiler. Interface, realization and policy are three facts (gunbc.design_argument::interface_realization_policy); the split is
-// that rule applied where its cost became measurable, and the producer's own note already said
-// row admission is the corpus mode's policy over this authority rather than part of it.
-
 type FloorDiscoveryProducerResult
   = FloorDiscoveryAccepted { rows: List<FloorDiscoveryRow> }
   | FloorDiscoveryRefused { reason: String }
@@ -136,12 +122,6 @@ fn floor_discovery_after_first_colon(s: String) -> String {
   )
 }
 
-// THE DECLARED TYPE OF A `data name: Type = value` LINE: the text between the first `:` and the
-// first `=`. It is read as a token, never searched for as a substring, because the first floor
-// run that consumed this fold (gunbc#9685, run 33267373258) refused
-// src/v2/test/claim/long/cwc_resolution_probe.dag -- a `String` data row whose VALUE is
-// probe source text spelling `: CoproductWireContract`. A substring test cannot tell a
-// declaration from a quotation of one; the declared-type position can.
 fn floor_discovery_data_line_declared_type(trimmed: String) -> String {
   trim(
     floor_discovery_before_first_equals(
@@ -160,8 +140,6 @@ fn floor_discovery_line_has_wire_contract_decl(line: String) -> Bool {
   }
 }
 
-// A wire-contract declaration names one of its two types, so content naming neither has none;
-// the native substring test is implied by the per-line rule and skips the interpreted split.
 fn floor_discovery_content_has_wire_contract_decl(content: String) -> Bool {
   if !string_contains(s: content, pattern: "CoproductWireContract") && !string_contains(s: content, pattern: "VariantEncoding") {
     false
@@ -252,7 +230,6 @@ fn floor_discovery_initializer_rest_is_strict_single_token(rest: String, token: 
   }
 }
 
-// The first non-empty space-delimited token of a segment, "" when there is none.
 fn floor_discovery_first_token_before_space(seg: String) -> String {
   fold(
     split(s: seg, delimiter: " "),
@@ -365,9 +342,6 @@ type FloorDiscoveryEntryLiveTreeOutcome
   = EntryLiveTreeResolved { disposition: LiveTreeDisposition }
   | EntryLiveTreeDispositionRefused { reason: String }
 
-// A disposition row is a line starting `data live_tree_disposition`, so content without that name
-// carries no row and resolves to the undeclared default, exactly as the fold would; the native
-// substring test skips splitting every such file into lines.
 fn floor_discovery_resolve_entry_live_tree(
   entry_path: String,
   content: String
@@ -458,11 +432,6 @@ fn floor_discovery_collect_misplaced_wire_contract(
   }
 }
 
-// ENROLMENT IS THE MARKER, AND NOTHING ELSE. Every name in `marked` is a declaration that carries
-// the authored `test` marker in this source -- supplied, not scanned for -- and each becomes one
-// row. Where the file sits and what it is called decide nothing, so a source with no marked name
-// enrols nothing and that is not a violation: a file that declares no test is not a placement
-// error, it is a file.
 fn floor_discovery_enrol_marked_tests(
   state: FloorDiscoveryWalkState,
   repo_path: String,
@@ -505,23 +474,6 @@ fn floor_discovery_apply_wire_contract_sidecar_rules(
   }
 }
 
-// THE PER-FILE AUTHORITY. Everything discovery decides about ONE source -- which marked test decls it
-// enrolls, whether its wire-contract decls sit in `*_contracts.dag`, whether its
-// live_tree_disposition row is well-formed -- is decided here, from the path, the supplied marker
-// fact and the bytes, with no host effect. Its consumers compose exactly this function and nothing
-// else per file:
-//
-//   discover_floor_corpus_rows_from_host_facts   walks the roots with Filesystem.List/Read and
-//                                                 folds this over every non-excluded `.dag` file
-//                                                 (claim_batch, the discovery-corpus mode)
-//   discover_floor_rows_for_source                the required floor, which already holds every
-//                                                 prepared source's bytes and folds this over its
-//                                                 prepared inventory (cli_run required_floor_runner)
-//
-// The marker fact is a SUPPLIED value because this fold neither parses nor resolves the files it
-// enumerates: whoever holds the canonical parse supplies it -- the seed host from its parser, the
-// native lane from the normalized tree's test_markers -- and the inhabitance claim over the real
-// path is the one that runs both ends together.
 fn floor_discovery_fold_source(
   state: FloorDiscoveryWalkState,
   repo_path: String,
@@ -540,9 +492,6 @@ fn floor_discovery_fold_source(
   )
 }
 
-// ONE SOURCE, JUDGED ALONE: the per-file authority over the zero state. The required floor calls
-// this once per prepared source and hands the outcomes, untouched, to
-// floor_discovery_finalize_source_outcomes -- the host threads values and decides nothing.
 fn discover_floor_rows_for_source(
   repo_path: String,
   marked: List<String>,
@@ -556,13 +505,6 @@ fn discover_floor_rows_for_source(
   )
 }
 
-// THE FOLD IS A MONOID HOMOMORPHISM OVER FILES, which is what lets the floor evaluate it one
-// source at a time. Every field of the walk state combines associatively: rows and misplaced-path lists
-// concatenate, walk failures add, the first located failure path and the first disposition
-// refusal are kept. Folding the corpus in one pass and merging per-file outcomes therefore
-// produce the same state, with one exception stated rather than hidden: floor_discovery_append_row
-// dedupes rows by (entry, function), and that key contains the entry, so two distinct files can
-// never collide and the merge needs no second dedupe.
 fn floor_discovery_merge_walk_states(
   left: FloorDiscoveryWalkState,
   right: FloorDiscoveryWalkState
@@ -582,10 +524,6 @@ fn floor_discovery_merge_walk_states(
   }
 }
 
-// THE REQUIRED FLOOR'S ENTRY. Same finalize, same refusal reasons, same accepted row shape as
-// discover_floor_corpus_rows_from_host_facts; only the source of host facts differs (the prepared
-// inventory instead of a Filesystem walk) and the row-admission policy below is NOT applied --
-// see floor_discovery_row_admission_policy_note.
 fn floor_discovery_finalize_source_outcomes(
   outcomes: List<FloorDiscoveryWalkState>
 ) -> FloorDiscoveryProducerResult {
@@ -598,7 +536,6 @@ fn floor_discovery_finalize_source_outcomes(
   )
 }
 
-// ONE WIRE-CONTRACT REFUSAL, in the words every route shares.
 data floor_discovery_wire_contract_sidecar_reason_prefix: String = "wire-contract decls (`CoproductWireContract` and `VariantEncoding` data items) must live in `*_contracts.dag` files; found in: "
 
 fn floor_discovery_wire_contract_sidecar_refusal_reason(paths: List<String>) -> String {

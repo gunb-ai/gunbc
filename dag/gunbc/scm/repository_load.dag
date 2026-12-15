@@ -1,47 +1,5 @@
 module gunbc.scm.repository_load
 
-// LOADING A REPOSITORY FROM A PATH, AND THE THREE WAYS IT CAN FAIL THAT ARE NOT EACH OTHER.
-//
-// `gunbc.scm.repository_envelope` decodes a JsonValue and is PURE. This module is the effectful
-// seam above it: a path becomes bytes, bytes become a document, a document becomes an envelope.
-// The split follows gunbc.design_argument::single_authority -- the codec owns the interface shape, the host effect is one
-// realization bound to it -- so the decoder stays testable without a filesystem and this module
-// carries the only host effect in the read path.
-//
-// THE OUTCOME HAS FOUR ARMS BECAUSE THE FAILURES HAVE THREE DIFFERENT OWNERS.
-//
-//   file unreadable      the OPERATOR's fact. Wrong path, absent file, no permission. Nothing is
-//                        wrong with any document, because no document was obtained.
-//   document unparseable the SERIALIZATION's fact. Bytes exist and are not JSON. The repository
-//                        schema has not been consulted and has no opinion.
-//   document refused     the REPOSITORY SCHEMA's fact. Valid JSON that is not a valid repository:
-//                        a dangling parent, a duplicate identity, an unknown member.
-//
-// Collapsing any two of these is the not-applicable-rendered-as-malformed failure DESIGN lists
-// among its recurring modes: they have opposite remedies. "Check the path you typed" and "this
-// repository document is corrupt" must never be produced by one arm, because a user who is told
-// their repository is corrupt when they mistyped a path will go looking for damage that is not
-// there -- and may take a destructive step to repair it.
-//
-// A MISSING FILE IS NOT AN EMPTY REPOSITORY, AND THAT IS THE ARM THIS TYPE EXISTS TO FORBID.
-// The tempting fourth spelling is `Absent => empty_repository()`, which reads as helpful and is
-// the empty-observation narrow: it renders "I could not observe anything" as the verdict "there is
-// nothing here". A `log` built on it would print an empty history for a repository that exists at
-// a path the caller got slightly wrong, and a `commit` built on it would mint a first commit into
-// a repository that already has a hundred. There is no arm here that can produce an envelope
-// without having decoded one.
-//
-// EVERY ARM CARRIES THE PATH. A refusal that does not say which path it was reading is not located,
-// and a caller loading two repositories cannot tell which one refused.
-//
-// WHY THERE IS NO LoadStanding PROJECTION HERE. `gunbc.scm.load_standing` answers what a loader may
-// do next AT A PUBLICATION BOUNDARY -- whether a damaged generation may supersede a head slot. That
-// is a real question and it is not this one. Three of the four arms have no publication meaning at
-// all: a mistyped path is not a standing about a document. A consumer that IS at a publication
-// boundary calls `repository_envelope_load_standing` on the decode cause it holds, which is that
-// function's job. Manufacturing a standing for "file missing" would invent the entailment DESIGN
-// names as authority substitution.
-
 import std.types { List, String, Map }
 import std.algebra { map_lookup }
 import std.content_hash { Fnv1a64Structural }
@@ -91,64 +49,15 @@ import gunbc.scm.repository_envelope {
   repository_generation_of_content,
 }
 
-// THE REFUSALS ARE THEIR OWN TYPE SO A CONSUMER CAN CARRY ONE WITHOUT BEING ABLE TO HOLD A SUCCESS.
-// A layer above this -- a command surface, a serving handler -- needs to say "the repository was not
-// available, and here is which of the three owners is responsible". If that layer's arm carried a
-// whole `RepositoryLoad`, its unavailable case could be constructed holding `RepositoryLoaded`, and
-// nothing would refuse it. Splitting the refusals off makes that pair unwritable rather than merely
-// unwise, which is gunbc.design_argument::fail_closed's construction-over-validation at the seam where the value
-// travels.
-//
-// IT ALSO MAKES THIS MODULE MATCH ITS NEIGHBOURS. `RepositoryDecodeOutcome`,
-// `RepositoryEncodeOutcome` and `CheckoutOutcome` are all `X | XRefused { cause: XRefusal }`, and a
-// fourth spelling for the same shape in the module that composes with all three would be a second
-// idiom for one concept.
-//
-// EVERY REFUSAL STILL CARRIES ITS PATH, and now it carries it INTO whatever holds it: a refusal that
-// travels to a caller without saying what it was reading is not located, and locating it at the
-// outcome instead would strip the location off exactly when the refusal leaves this module.
 type RepositoryLoadRefusal
   = RepositoryFileUnreadable { path: String, error: String }
   | RepositoryDocumentUnparseable { path: String, gap: JsonDocumentGap }
   | RepositoryDocumentRefused { path: String, cause: RepositoryDecodeRefusal }
 
-// DERIVED, NEVER STORED. There is no `loaded: Bool` field anywhere in this module: the arm IS the
-// answer, so a value whose flag disagrees with its shape has no spelling. Same construction as
-// `gunbc.live_deploy.spec` `deployment_step_ownership`, whose authority note states the rule -- an
-// inconsistent ownership/payload pair is unwritable because ownership is projected, not recorded.
-//
-// AND NO PROJECTION OVER THE REFUSAL EITHER. Every refusal carries `path`, so a
-// `refusal -> String` accessor is authorable and was authored here and removed: with no consumer it
-// is gunbc.design_argument::how_to_work residue, and with one it is worse -- a fourth refusal arm would be absorbed by
-// the projection instead of failing to compile at each site that must decide about it. This exact
-// shape has now been removed three times (`checkout_succeeded`, `gunbc.scm.ancestry` under review
-// 56207, and here). Consumers match the arms.
 type RepositoryLoad
   = RepositoryLoaded { path: String, envelope: RepositoryEnvelope, generation: Fnv1a64Structural }
   | RepositoryLoadRefused { cause: RepositoryLoadRefusal }
 
-// THE ONLY HOST EFFECT IN THE READ PATH, AND IT IS FOLDED BEFORE IT IS READ. The scalar transport
-// observation -- content, success, error together -- is handed to `filesystem_read_outcome` rather
-// than projected field by field, so the arms below never see a content/success/error combination
-// that cannot occur. This module would otherwise be one more site against
-// `filesystem_read_outcome_adoption_standing`, whose next-rung trigger is that population reaching
-// zero; a new site is debt this module has no reason to add.
-//
-// IT IS ALSO WHAT THIS TYPE ARGUES FOR, ONE LEVEL DOWN. The distinction the fold preserves is
-// exactly the one the arms preserve: an EMPTY FILE and an ABSENT FILE both yield empty content, and
-// only the success channel separates them. Deciding on content alone would fuse a legitimate empty
-// document with a missing one -- so consuming the raw projections here while the header above
-// argues against conflating channels would have been incoherent, not merely untidy.
-// v7's index document is not a whole repository: it names its shards by content identity
-// and the loader reads them. Every older format is a whole document and takes the
-// unchanged decode path.
-// THE LOADED ARM CARRIES THE GENERATION OF THE BYTES IT DECODED, because that hash is the evidence
-// a later guarded save needs to refuse a stale write (gunbc.scm.repository_save
-// save_repository_sharded_guarded): the load observed the document at one generation, and the save
-// must compare against exactly that observation -- re-reading later could observe a NEWER
-// generation and admit a write derived from older bytes, which is the clobber the guard exists to
-// refuse. The generation travels beside the envelope so the pairing cannot drift: a caller holding
-// the envelope holds the generation it was decoded from, with no second lookup to mis-pair.
 fn load_repository(path: String) -> RepositoryLoad {
   let read = Filesystem.Read(path: path)
   match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
@@ -189,30 +98,6 @@ fn load_repository_whole(path: String, v: JsonValue, generation: Fnv1a64Structur
   }
 }
 
-// RENDERING THE REFUSAL, HOMED HERE BECAUSE THE CAUSE IS HOMED HERE.
-//
-// `gunbc.scm.load_standing` states the rule this obeys: a consumer that needs a cause rendered "asks
-// the format for a rendering, it does not pattern-match one". A renderer living in the presentation
-// module would have to match these three arms, which puts this type's vocabulary in a module that
-// should not know it -- and every new refusal arm would then silently inherit whichever line the
-// wildcard happened to name.
-//
-// THE THREE ARMS ARE KEPT SEPARATE BECAUSE THEY SEND THE READER TO THREE DIFFERENT PLACES, which is
-// the same distinction DESIGN records being collapsed once already in this module family:
-//
-//   RepositoryFileUnreadable      the path did not yield bytes        -> check the path
-//   RepositoryDocumentUnparseable the bytes are not JSON              -> the file is damaged
-//   RepositoryDocumentRefused     valid JSON, not a repository        -> schema mismatch
-//
-// Folding them into one "could not load" line would be exactly the not-applicable-rendered-as-
-// malformed conflation: one symbol over causes with opposite repairs.
-//
-// WHAT IS DELIBERATELY NOT RENDERED. The inner `gap` and `cause` payloads carry the detail a reader
-// would most want, and neither `extdeps.languages.json` nor `gunbc.scm.repository_envelope` offers a
-// rendering of its own refusal today. Inventing one HERE would place a second format's presentation
-// in this module -- the same violation this function exists to avoid, one level in -- and inventing
-// a plausible summary of a value we did not decode is the fabricated-plausible-output failure at a
-// user-facing boundary. So the arm is named and the detail is withheld until its owner renders it.
 fn repository_load_refusal_lines(cause: RepositoryLoadRefusal) -> List<String> {
   match cause {
     RepositoryFileUnreadable { path: path, error: error } =>
@@ -250,27 +135,11 @@ fn repository_load_refusal_lines(cause: RepositoryLoadRefusal) -> List<String> {
   }
 }
 
-// ------------------------------------------------------------------------------------------------
-// THE SHARDED READ (v7). The index document names its objects by content identity; each shard is
-// then read and decoded on its own (gunbc.scm.object_shard_json), and the store is assembled in
-// one pass (gunbc.scm.object_store store_assemble_decoded) rather than by an insert per object.
-// The downstream adjudication is the shared decode body, unchanged: v7 changes WHERE the objects
-// come from, never what a repository may mean.
-// ------------------------------------------------------------------------------------------------
 
-
-// The fold carries BLOCKS (one per shard) and prepends: concat-at-end would copy the accumulator
-// per shard, the quadratic shape the sharded read exists to remove at envelope scale. Prepending
-// flat object lists and reversing once at the end is NOT order-preserving -- it also reverses
-// inside each shard (measured 2026-09-23: a four-object store loaded back exactly backwards, and
-// every sealed shard identity moved at the next save). Each read therefore wraps its objects as
-// one block, and the flatten concatenates blocks in writer order.
 type ShardedObjectRead
   = ShardObjectsRead { blocks: List<List<ScmObject>> }
   | ShardObjectReadRefused { path: String, reason: String }
 
-// CONTRACT: blocks arrive in writer order (first shard first). Copy work is one accumulator pass
-// per block boundary -- bounded by the shard count, not the object count.
 fn shard_blocks_flatten(blocks: List<List<ScmObject>>) -> List<ScmObject> {
   fold(blocks, init: [] as List<ScmObject>, f: fn(acc, block) { concat(acc, block) })
 }
@@ -351,11 +220,6 @@ fn load_repository_sharded(path: String, v: JsonValue, generation: Fnv1a64Struct
 }
 
 
-// THE WHOLE v8 LOAD: every rostered shard, and the roster CHECKED against what the shards hold. The
-// roster is what an indexed load trusts for kind questions without reading a shard, so the whole load
-// -- the one route that does read every shard -- is where a roster that disagrees with its shards is
-// caught: an object the roster does not place in the shard that holds it, a kind it misstates, or a
-// roster row with no object behind it all refuse as a malformed roster, never re-derived silently.
 type ShardRosterCheck
   = ShardRosterAgrees { objects: List<ScmObject>, held: Int }
   | ShardRosterDisagrees { detail: String }
@@ -421,8 +285,6 @@ fn load_v8_shards_checked(envelope_path: String, index: RepositoryShardedIndex, 
   }
 }
 
-// v8 AND v9 SHARE THIS LOAD: their index layouts are one, and the commit member population the
-// index decoder recorded (index.commit_policy) is what the shared body reads commits under.
 fn load_repository_sharded_rostered(path: String, index_decode: RepositoryShardedIndexDecode, found: String, generation: Fnv1a64Structural) -> RepositoryLoad {
   match index_decode {
     ShardedIndexRefused { cause } => RepositoryLoadRefused { cause: RepositoryDocumentRefused { path: path, cause: cause } }
@@ -455,14 +317,6 @@ fn load_repository_sharded_rostered(path: String, index_decode: RepositorySharde
   }
 }
 
-// THE INDEXED LOAD (2026-10-03, the affected-set capture): the index document and NOTHING ELSE. Its
-// envelope's store is PARTIAL -- no object resident, every persisted object rostered
-// (gunbc.scm.object_store rostered_store) -- and the shared decode body adjudicates commit roots and
-// the staged reference against the roster at map cost. An operation that needs an object's CONTENT
-// asks materialize_objects for exactly those identities. A document with no object roster (v7 and
-// the monoliths) REFUSES, typed and located, rather than falling back to the whole load: the
-// fallback is the repository-sized decode this route exists to remove, and taking it silently would
-// hide the missing migration (gunbc.scm.repository_convert) until the belt timed out again.
 fn load_repository_indexed(path: String) -> RepositoryLoad {
   let read = Filesystem.Read(path: path)
   match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
@@ -498,11 +352,6 @@ fn repository_index_has_no_roster(path: String, found: String) -> RepositoryLoad
   RepositoryLoadRefused { cause: RepositoryDocumentRefused { path: path, cause: RepositoryIndexHasNoObjectRoster { found: found } } }
 }
 
-// THE CORRECTED-ROOT EQUALITY, ANSWERED FOR AN INDEXED LOAD (the NO-LAND ruling on gunbc#13402,
-// blocker 5). The index-grain decode ran every supersession law it can answer from the commit table
-// and named the manifests the root equality needs; this reads exactly those shards -- one corrective
-// commit's three merge sides, nothing else -- and asks the census again. Anything still outstanding
-// after the read refuses: no load hands a caller a corrective record whose tree was not checked.
 fn indexed_supersession_roots(path: String, envelope: RepositoryEnvelope, generation: Fnv1a64Structural) -> RepositoryLoad {
   match supersession_census(repository: envelope) {
     SupersessionsAdmitted => RepositoryLoaded { path: path, envelope: envelope, generation: generation }
@@ -546,12 +395,6 @@ fn load_repository_indexed_rostered(path: String, index_decode: RepositorySharde
   }
 }
 
-// THE DEMAND, DECIDED BEFORE ANY READ. Which shards an operation must read is a pure function of the
-// partial store and the identities whose content it needs: a resident identity needs nothing, a
-// rostered one needs exactly its shard, and an identity neither resident nor rostered is UNDERIVABLE
-// -- the store cannot say where it is -- and refuses, typed and located, instead of widening to a
-// read of every shard. The effectful reader below reads exactly `shards`, so the read population is
-// this plan by construction and a witness can count it without a filesystem.
 type ObjectDemand
   = ObjectDemandPlanned { shards: List<String>, wanted: List<ObjectId> }
   | ObjectDemandUnderivable { identity: ObjectId }
@@ -608,11 +451,6 @@ fn object_demand(store: ObjectStore, identities: List<ObjectId>) -> ObjectDemand
   }
 }
 
-// THE READ, EXACTLY THE PLAN. Each planned shard is read once and only its demanded members are
-// admitted -- through store_admit_materialized, which refuses an object the roster does not place,
-// a misstated kind, or a collision with a resident object. A demanded identity its rostered shard
-// does not hold refuses as roster damage. `read_shards` is the receipt: the shard population this
-// call actually read, which equals the plan's `shards` on every success.
 type ObjectMaterialization
   = ObjectsMaterialized { store: ObjectStore, read_shards: List<String> }
   | ObjectMaterializationRefused { detail: String }
@@ -648,9 +486,6 @@ fn admit_demanded_members(store: ObjectStore, want: Map<String, Bool>, objects: 
   })
 }
 
-// THE PURE HALF OF THE READ: given the plan and the contents of exactly the planned shards (in
-// plan order), admit the demanded members. Split from the effectful reader so a witness can hand it
-// a planted reader's answers and count, by construction, what was asked for.
 type ShardContent {
   digest: String
   objects: List<ScmObject>
@@ -717,10 +552,6 @@ fn materialize_objects(envelope_path: String, store: ObjectStore, identities: Li
   }
 }
 
-// BEFORE ANY INSERT UNDER AN IDENTITY THE REPOSITORY MAY ALREADY PERSIST: a resident or unrostered
-// identity needs no read; a rostered, non-resident one is materialized from exactly its shard so the
-// store's identity law compares it. Skipping this is not silent -- the append-only save refuses a
-// produced object shadowing a rostered identity -- but doing it keeps an identical insert idempotent.
 fn materialize_if_rostered(envelope_path: String, store: ObjectStore, identity: ObjectId) -> ObjectMaterialization {
   match find_object(store: store, identity: identity) {
     Present { value: _ } => ObjectsMaterialized { store: store, read_shards: [] }

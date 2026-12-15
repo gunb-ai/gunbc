@@ -17,18 +17,12 @@ import v2.std.node_reflection {
   coproduct_nullary_inhabitants
 }
 
-// READS THE LIVE TREE -- the arm-key reads cite each declaration and read its module's own file.
-// std.live_tree records that a SubstrateInputsOnly row over a live read
-// is re-checked by nothing, so a stale row here would be a lie no consumer would catch.
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// THE DECLARATIONS THE ARM-KEY READS CITE.
 data reflect_connective_ref: DeclarationRef = DeclarationRef { module_path: "v2.std.node", decl_name: "Connective", field: WholeDeclaration }
 data reflect_behavior_ref: DeclarationRef = DeclarationRef { module_path: "v2.std.node", decl_name: "Behavior", field: WholeDeclaration }
 data reflect_imported_derive_trait_ref: DeclarationRef = DeclarationRef { module_path: "extdeps.languages.rust.capabilities", decl_name: "RustCapability", field: WholeDeclaration }
 
-// UriScheme IS A FORKED SPELLING: a closed coproduct in extdeps.uri and a RECORD in v2.std.network.
-// A bare spelling cannot say which of the two is meant, so the claims below CITE the module.
 data reflect_uri_scheme_ref: DeclarationRef = DeclarationRef {
   module_path: "extdeps.uri",
   decl_name: "UriScheme",
@@ -74,14 +68,6 @@ fn imported_derive_trait_discriminants(
   )
 }
 
-// THE SAME T, ON THE ROUTE THAT EXISTS. The row this change lands answers a call whose T is a RESOLVED
-// declaration; the generic wrapper that used to carry this case forwards an unresolved type parameter and
-// is now a located compile refusal, observed in
-// dag/test/claim.nullary_row_realization_witness.witness_nullary_row_refuses_a_type_parameter_type_argument.
-// What stays here is the affirmative half, on the direct call: RustCapability is declared in
-// extdeps.languages.rust.capabilities and this module imports it, so the list the synthesized item hands
-// back must be the ARMS THE DECLARATION DECLARES -- read from T's resolved declaration, never from what
-// this module happens to have in scope.
 test fn witness_nullary_reflection_enumerates_an_imported_named_coproduct() -> Bool {
   match dag_prepared_grammar() {
     Accepted { value: prepared, diagnostics: _ } => {
@@ -163,21 +149,6 @@ test fn witness_behavior_nullary_inhabitant_set_matches_arm_keys() -> Bool {
   }
 }
 
-// THE DRIFT WALL FOR THE ONE DECLARED INHABITANT ROSTER THE COMPILE CLOSURE DEPENDS ON.
-//
-// extdeps.uri uri_scheme_inhabitants exists because v2.std.compilers.target_model must
-// decode a UriScheme from a node WITHOUT host type reflection -- the emitted compiler
-// carries no declaration index, so the reflective form was an unrealized seam there. The
-// price of that repair is a second statement of a fact the type declaration already makes,
-// and this row is what stops the two drifting: reflection over the SAME type, which is
-// available here because a witness runs under the interpreter, must agree arm-for-arm with
-// the roster's discriminants.
-//
-// It is bag equality in both directions on purpose. A roster missing an arm reds because
-// reflection carries a key the roster does not; a roster carrying a stale arm the type no
-// longer declares reds because the roster carries a key reflection does not. A subset check
-// in either direction would have admitted exactly one of those, and the missing-arm case is
-// the one that reaches production as a refusal on a scheme the model does declare.
 fn uri_scheme_discriminant(value: UriScheme) -> Symbol {
   discriminant(v: value)
 }
@@ -206,9 +177,6 @@ test fn witness_uri_scheme_declared_roster_matches_reflected_arm_keys() -> Bool 
   }
 }
 
-// THE NON-VACUITY CONTROL FOR THE ROW ABOVE. bag_eq over two empty lists is true, so a
-// reflection call that silently returned nothing -- the empty-observation narrow -- would
-// green the wall while checking nothing at all.
 test fn witness_uri_scheme_reflected_arm_keys_are_non_empty() -> Bool {
   match dag_prepared_grammar() {
     Accepted { value: prepared, diagnostics: _ } => {

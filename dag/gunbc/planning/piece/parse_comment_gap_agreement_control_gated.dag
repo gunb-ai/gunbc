@@ -1,0 +1,14 @@
+module gunbc.planning.piece.parse_comment_gap_agreement_control_gated
+
+import gunbc.planning.piece { Piece, pid, changes, native_tests }
+import gunbc.planning.piece.required_witness_floor_restored { required_witness_floor_restored }
+
+data parse_comment_gap_agreement_control_gated: Piece = Piece {
+  id: pid(s: "parse-comment-gap-agreement-control-gated"),
+  name: "The v1/v2 comment agreement control runs under a row the required gate judges",
+  produces: [changes(module_path: "v2.workflow.required_floor", decl_name: "required_gate_authored_modules")],
+  needs: [required_witness_floor_restored.id],
+  checks: [
+    native_tests(module_path: "v2.test.claim.manual.annotation_gap_v1_v2_agreement_probe_pair", anchor: "probe_pair_rung_agrees_with_the_floors_own_admission"),
+  ],
+}

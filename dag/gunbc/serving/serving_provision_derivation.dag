@@ -18,14 +18,6 @@ import product.fabric.serving_recipe {
   WeightsNamedUnpinned, WeightsPinnedAtHub, serving_start_source,
 }
 
-// THE RECIPE IS THE ONE AUTHORITY FOR WHAT A SERVING HOST INSTALLS AND STARTS. This derivation reads a
-// ServingRecipe and yields the inputs the S3c legs (gunbc.serving.serving_artifact_placement,
-// gunbc.serving.serving_launch) take, and keeps no copy of any of them: the engine pins are the recipe's
-// NinferEngineRelease, the artifact source is serving_start_source(recipe), the digest is the placed model
-// row's pin, the port is the recipe's published port and the served model id is the recipe's. The launch's
-// other flags have exactly one home, gunbc.harness.operator_pod_launch operator_pod_ninfer_launch, which the
-// recipe's own served_model_id already references; they are read from it field by field, with the model id
-// taken from the recipe, so a recipe naming another model id derives a launch for that id and not a stale copy.
 type ServingProvisionInputs {
   engine: NinferEngineRelease
   source: RentedArtifactSource
@@ -34,31 +26,15 @@ type ServingProvisionInputs {
   listen_port: Port
 }
 
-// The inputs a vLLM provision takes, derived from the recipe: the build is the recipe's, the image is
-// the DEPLOYMENT's (gunbc.serving.srv1_serving_launch srv1_serving_image: the LMCache delete-repaired
-// derivation of the build's image, not the build's image itself -- installing the build's pin is the
-// regression of 2026-10-29 10:58, when srv1 was relaunched on the unpatched base), the checkpoint is the
-// recipe's Hub pin, and the launch is the modeled srv1 lil-serve launch (gunbc.serving.srv1_serving_launch)
-// at the recipe's published port. As with ServingProvisionInputs, this keeps no copies: every field
-// reads its one authority.
 type VllmServingProvisionInputs {
   build: VllmEngineRelease
   image: Srv1ServingImageDerivation
   weights: HubCheckpointManifest
-  // Per-file digests the checkpoint is made of, read from the Hub-pinned revision (the
-  // extdeps.local_inference_lab.qwen3_8_flash_next roster, folded against the manifest in its own
-  // module). Carried here so a provision names the bytes it starts from shard by shard, not only the
-  // repository total.
   weights_digests: List<HubFileDigest>
   launch: LilServeLaunch
   listen_port: Port
 }
 
-// EVERY REFUSAL IS TYPED AND NONE FALLS BACK. A vllm engine whose start route is not the pinned-Hub one
-// is refused rather than defaulted to the ninfer arm (which would start the wrong engine); a start
-// source that names no route this phase has read is named and not guessed. The vllm refusal by engine
-// (ServingProvisionRefusedEngineVllm) is DISSOLVED (2026-10-25): the launch argv is modeled, so the
-// engine arm derives.
 type ServingProvisionDerivation
   = ServingProvisionDerived { inputs: ServingProvisionInputs }
   | ServingProvisionDerivedVllm { inputs: VllmServingProvisionInputs }
@@ -102,17 +78,9 @@ fn serving_provision_from_ninfer(recipe: ServingRecipe, build: NinferEngineRelea
           }
         WeightsNamedUnpinned { weights: _, quantization: _ } =>
           ServingProvisionRefusedStartSource { cause: "the recipe's weights are named and unpinned, so there is no digest to place" as NonEmptyStr }
-        // Per-variant standing, not a catch-all (gunbc.design_argument::root_generalization sibling of the arms above): a ninfer recipe pinned
-        // at the Hub has a checkpoint but no object-store placement, so there is no digest to place
-        // and no NinferArtifactSource to hand the launch. Refuse with the cause, same as the named-
-        // unpinned pair below refuses for a different reason.
         WeightsPinnedAtHub { checkpoint: _, quantization: _ } =>
           ServingProvisionRefusedStartSource { cause: "the recipe's weights are pinned at the Hub, not placed on the object store; the ninfer phase reads placed artifacts only" as NonEmptyStr }
       }
-    // A HUB-PINNED start is unreadable to the ninfer leg the same way an observed store is: the ninfer
-    // provision fetches a placed artifact, and a Hub revision at a pinned commit is not one. This arm
-    // was the second gap #15222 owed when it added StartSourceHubPinned — enumerated here by walking
-    // every match on that sum (gunbc.design_argument::earliest_unjustified_boundary), found before CI did.
     StartSourceHubPinned { hub_fallback: _, standing: _ } =>
       ServingProvisionRefusedStartSource { cause: "the start source is a pinned Hub revision, not a placed artifact; the ninfer fetch route reads placements only" as NonEmptyStr }
     StartSourceObserved { store: _, hub_fallback: _, standing: _ } =>
@@ -124,18 +92,6 @@ fn serving_provision_from_ninfer(recipe: ServingRecipe, build: NinferEngineRelea
   }
 }
 
-// The vLLM arm: the recipe must START from its Hub-pinned checkpoint (StartFromHubPinned) and carry that
-// pin as its weights (WeightsPinnedAtHub) — anything else names a route this phase has not read, and is
-// refused with its cause rather than defaulted. Nothing here re-pins an image, a digest or a flag.
-//
-// The LAUNCH binds to the recipe by IDENTITY, not by engine family. The srv1 wrapper models ONE
-// deployment — its host, its API-key file, its TLS material, its LMCache tier sizes — so this arm
-// derives only for the recipe that deployment belongs to
-// (product.fabric.serving_recipe.serving_recipe_flash_next_lab_vllm, named by
-// gunbc.serving.srv1_serving_launch.srv1_serving_launch_recipe) and REFUSES any other vLLM recipe with
-// a typed cause. Handing srv1's launch to a second vLLM recipe — different checkpoint, different host —
-// would produce a provision whose inputs contradict that recipe's own `weights` field, and would do so
-// with no refusal: a plausible output fabricated from a deployment that was never declared.
 fn serving_provision_from_vllm(recipe: ServingRecipe, build: VllmEngineRelease) -> ServingProvisionDerivation {
   if !(declaration_ref_eq(a: recipe.id, b: srv1_serving_launch_recipe)) {
     ServingProvisionRefusedVllmDeployment {
@@ -179,4 +135,3 @@ fn serving_provision_derive(recipe: ServingRecipe) -> ServingProvisionDerivation
     EngineVllm { build: b } => serving_provision_from_vllm(recipe: recipe, build: b)
   }
 }
-

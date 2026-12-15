@@ -1,0 +1,16 @@
+module gunbc.planning.piece.venue_contract
+
+import gunbc.planning.piece { Piece, pid, creates, changes, owed_tests }
+import gunbc.planning.piece.market_fix_product_mapping { market_fix_product_mapping }
+import gunbc.planning.piece.execution_attempt_one_record { execution_attempt_one_record }
+import gunbc.planning.piece.fabric_admission_and_delegation { fabric_admission_and_delegation }
+
+data venue_contract: Piece = Piece {
+  id: pid(s: "venue-contract"),
+  name: "Every executor accepts a committed fill once, never re-matching it",
+  produces: [changes(module_path: "product.fabric.execution", decl_name: "admit_receipt_for_grant"), creates(module_path: "test.claim.fabric.venue_contract_witness")],
+  needs: [market_fix_product_mapping.id, execution_attempt_one_record.id, fabric_admission_and_delegation.id],
+  checks: [
+    owed_tests(module_path: "test.claim.fabric.venue_contract_witness"),
+  ],
+}

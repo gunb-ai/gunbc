@@ -27,27 +27,6 @@ import gunbc.serving.router_proxy_config {
   RouterProxyConfig, RouterProxyConfigRendered, RouterProxyConfigRefused, router_proxy_config, router_proxy_vocabulary, router_proxy_directives,
 }
 
-// THE ROUTER PROXY FALSIFIER (plan gunbc.plans.fabric_serving_router, S1b). `gunbc test
-// //gunbc/instruments:router-proxy-falsifier` emits this closure, builds it and runs it: the pinned
-// OpenResty image (extdeps.proxy.openresty openresty_1_27_1_1_image) is given the configuration
-// gunbc.serving.router_proxy_config emits, and every case below is a request through that proxy. Nothing
-// is interpreted, and every process is started through extdeps.docker.cli_service DockerCli, the one
-// process-spawn effect the native claim route admits (ruling gunbc.design_ruling
-// native_claim_route_admits_the_docker_cli).
-//
-// THE WORLD. Three containers share one network namespace, so no host port and no bind mount is used and
-// the run is the same under a local or a remote daemon: the fixture (authz stub on 19001, stream-end sink
-// on 19002, a chunked SSE upstream on 19003), the router on 18443 with the emitted configuration, and a
-// second router on 18444 whose authz port (19009) has no listener. Requests are made by the pinned curl
-// image inside the same namespace. Configurations reach the containers by `docker cp`.
-//
-// THE FIXTURE IS TEST SOURCE, rendered from the same directive model as the router; its Lua is the stub's
-// behaviour, not router policy.
-//
-// NO DAEMON IS NO OBSERVATION. A runner whose docker daemon does not answer `docker version` exits 2,
-// never a skip or a green; the control case below runs the same classification against a daemon address
-// that cannot exist and requires it to read as unavailable. A docker program that cannot be spawned is a
-// transport error, which the claim main also reports as no observation.
 data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
 
 fn docker() -> NonEmptyStr { "docker" as NonEmptyStr }
@@ -98,27 +77,14 @@ fn fixture_location(path: String, exact: Bool, lines: List<String>) -> List<Ngin
   }
 }
 
-// THE DEV-POLICY UPSTREAMS: a plain HTTP upstream and two HTTPS upstreams, each echoing which upstream it
-// is, the Authorization it was sent and the body. The certificate of the first HTTPS one is the pinned
-// bundle the dev router trusts; the second presents a certificate outside the bundle.
 fn echo_lines(name: String) -> List<String> {
   ["ngx.req.read_body()", "ngx.say('upstream=" + name + " auth=', ngx.var.http_authorization or '', ' body=', ngx.req.get_body_data() or '')"]
 }
 
-// ?enter=1 WITH ?hold=1 PRINTS AND FLUSHES A FIRST LINE, 'entered', BEFORE SLEEPING: the fixture's own signal that the turn is
-// inside the upstream, which the router reaches only after begin_turn admitted it. A reader that waits for this
-// line establishes the hold independently of the router's active count, which it never polls.
-// THE SAME ECHO, ABLE TO HOLD A TURN: ?hold keeps the request inside the upstream for six seconds, which
-// is how a cap becomes observable from the outside -- the turn is active while it sleeps. Without this the
-// binding rules could only ever be tested against a cap of zero.
 fn echo_lines_holding_turn(name: String) -> List<String> {
   ["ngx.req.read_body()", "if ngx.var.arg_hold then if ngx.var.arg_enter then ngx.say('entered') ngx.flush(true) end ngx.sleep(6) end", "ngx.say('upstream=" + name + " auth=', ngx.var.http_authorization or '', ' body=', ngx.req.get_body_data() or '')"]
 }
 
-// THE SAME ECHO, ABLE TO ANSWER AS A STREAM: ?sse=1 answers text/event-stream with the frames below, the
-// usage frame split across two flushes so the router's body filter sees a frame that spans chunks. The
-// frames are declared once; the fixture prints them and the case compares the client's bytes to them. They are
-// printed inside level-1 long brackets because "data: [DONE]" ends in "]", which closes a level-0 one early.
 fn sse_content_frame() -> String { "data: \{\"choices\":[\{\"delta\":\{\"content\":\"hi\"}}]}" }
 fn sse_usage_head() -> String { "data: \{\"usage\":\{\"prompt_tokens\":7001,\"completion_tokens\":3003," }
 fn sse_usage_tail() -> String { "\"prompt_tokens_details\":\{\"cached_tokens\":5001}}}" }
@@ -155,26 +121,14 @@ fn fixture_server(port: Port, locations: List<NginxDirective>) -> List<NginxDire
   }
 }
 
-// The authz stub refuses a request carrying x-deny; otherwise it reads the forwarded body and answers an
-// upstream and a permit naming the request's x-case and the body's model, except that the noupstream,
-// nopermit and badupstream cases omit the upstream, omit the permit, or answer an upstream that is not an
-// address; the sink counts stream-end notices and keeps the last permit; the upstream
-// counts its hits, echoes the body and sends one SSE event, flushes, then either aborts its connection
-// (?reset) or optionally waits four seconds (?slow) before a second.
 fn dev_upstreams() -> List<NginxDirective> {
   concat(concat(concat(concat(concat(
       fixture_server(port: 19101, locations: fixture_location(path: "/", exact: false, lines: echo_lines_or_sse(name: "a"))),
       tls_fixture_server(port: 19443, cert: "/etc/fake/b.crt", key: "/etc/fake/b.key", name: "b")),
     tls_fixture_server(port: 19444, cert: "/etc/fake/o.crt", key: "/etc/fake/o.key", name: "d")),
-    // The two engines that answer m-e. e1's certificate is outside the pins, so every turn routed to it
-    // fails at the TLS handshake -- a 502 the health guard must eject -- and e2 is a healthy engine the
-    // session can only reach by MOVING, which is what the unavailable-binding case asserts.
     tls_fixture_server(port: 19445, cert: "/etc/fake/o.crt", key: "/etc/fake/o.key", name: "e1")),
     fixture_server(port: 19106, locations: fixture_location(path: "/", exact: false, lines: echo_lines(name: "e2"))),
     fixture_server(port: 19105, locations: fixture_location(path: "/", exact: false, lines: echo_lines_holding_turn(name: "f1"))),
-    // f2 answers m-f too, with the SAME cap: the two rows tie on free capacity, so the pick loop keeps
-    // the row it sees first and a new session binds to f1. f2 is the engine a LOST binding would
-    // silently escape to -- which is what the at-cap case forbids.
     fixture_server(port: 19107, locations: fixture_location(path: "/", exact: false, lines: echo_lines(name: "f2")))
   ))
 }
@@ -263,7 +217,6 @@ fn destination(name: NonEmptyStr) -> String {
   concat(concat(name as String, ":"), openresty_image_config_path as String)
 }
 
-// `openresty -t` over one configuration file, in a container with no network: its exit code and stderr.
 fn openresty_test(conf_path: String) -> String {
   let created = DockerCli.Create(docker: docker(), name: test_name(), network: "none" as NonEmptyStr, image: openresty_1_27_1_1_image, command: ["openresty", "-t"])
   let copied = DockerCli.CopyInto(docker: docker(), source: conf_path, destination: destination(name: test_name()))
@@ -272,7 +225,6 @@ fn openresty_test(conf_path: String) -> String {
   concat(concat(concat(concat(ran.stderr, " exit="), to_string(ran.exit_code)), " setup="), to_string(created.exit_code + copied.exit_code + cleaned.exit_code))
 }
 
-// No command: the image's default (the server in the foreground).
 fn image_default_command() -> List<String> { [] }
 
 fn start_with(name: NonEmptyStr, network: NonEmptyStr, conf_path: String) -> Int {
@@ -297,8 +249,6 @@ type CopyPair {
 
 fn no_copies() -> List<CopyPair> { [] }
 
-// Each copy in order, summing the exit codes into acc; tail recursion (the realization lowers it to a
-// loop) rather than a fold, because each step performs an effect that must finish before the next.
 fn copy_all(name: NonEmptyStr, extras: List<CopyPair>, acc: Int) -> Int {
   match first(extras) {
     Absent => acc
@@ -309,8 +259,6 @@ fn copy_all(name: NonEmptyStr, extras: List<CopyPair>, acc: Int) -> Int {
   }
 }
 
-// A self-signed certificate made inside the container before the server starts (the image carries the
-// openssl tool), so no key material is in the repository or on the host.
 fn self_signed(key: String, cert: String, cn: String) -> String {
   "openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=" + cn + " -addext subjectAltName=DNS:" + cn + " -keyout " + key + " -out " + cert + " 2>/dev/null"
 }
@@ -329,8 +277,6 @@ fn dev_site() -> RouterDevSite {
   RouterDevSite { listen_address: "127.0.0.1", listen_port: 18445, state_dir: dev_state_dir(), model_alias: "flash-next" }
 }
 
-// The dev config, or the token it refused: a refusal is reported by name in dev_world_starts, never
-// replaced by an empty configuration.
 fn dev_config() -> RouterDevConfig { router_dev_config(site: dev_site()) }
 
 fn dev_text() -> String {
@@ -341,56 +287,36 @@ fn dev_refusal() -> String {
   match dev_config() { RouterDevConfigRendered { text: _ } => "" RouterDevConfigRefused { token: k } => concat("dev config refused token ", k) }
 }
 
-// Four upstreams: a (HTTP), b (HTTPS, pinned), c (cap 0) and d (HTTPS, certificate outside the bundle).
-// a carries an effort dialect (xhigh becomes high, none drops thinking), so the in-place body rewrite runs.
 fn dev_upstreams_json() -> String { dev_upstreams_json_with(f1: dev_f1_row(cap: "1", extra: ""), r1: dev_r1_row(retain: "1"), h1: dev_h1_row(name: "h1", extra: "")) }
 
-// THE SAME FILE WITH f1 LOWERED TO CAP 0, loaded by a reload while f1 still holds a binding: the one way a
-// session can be bound to a row whose cap is 0. max_model_len 4321 is the reload's readback mark.
 fn dev_upstreams_json_f1_cap_0() -> String { dev_upstreams_json_with(f1: dev_f1_row(cap: "0", extra: ",\"max_model_len\":4321"), r1: dev_r1_row(retain: "1"), h1: dev_h1_row(name: "h1", extra: "")) }
 
-// R1 LOWERED TO retain 0 (mark 4322): every session bound there is past retain, so a trim unbinds it and a
-// new session is refused.
 fn dev_upstreams_json_r1_retain_0() -> String { dev_upstreams_json_with(f1: dev_f1_row(cap: "0", extra: ",\"max_model_len\":4322"), r1: dev_r1_row(retain: "0"), h1: dev_h1_row(name: "h1", extra: "")) }
 
-// H1 RENAMED h1b, RETIRING h1, retain 0 (mark 4323): a session bound to h1 is carried to h1b, which a new
-// session cannot enter, so only the carry lets it through.
 fn dev_upstreams_json_h1_renamed() -> String { dev_upstreams_json_with(f1: dev_f1_row(cap: "0", extra: ",\"max_model_len\":4323"), r1: dev_r1_row(retain: "1"), h1: dev_h1_row(name: "h1b", extra: ",\"retiring_names\":[\"h1\"],\"retain\":0")) }
 
-// h1 renamed AGAIN (h1b -> h1c, retain 1, mark 4324): h-1 is still stored against h1b, so it counts against
-// h1c's retain before it returns. o1 lowered to cap 0 beside the uncapped u1 (a mixed rented pool).
 fn dev_upstreams_json_h1_renamed_again() -> String {
   dev_upstreams_json_rented(f1: dev_f1_row(cap: "0", extra: ",\"max_model_len\":4324"), r1: dev_r1_row(retain: "1"), h1: dev_h1_row(name: "h1c", extra: ",\"retiring_names\":[\"h1b\"],\"retain\":1"), o1: dev_o1_row(cap: "0"), u1: dev_u1_row(in_service: "true"))
 }
 
-// The same rows at retain 0 (mark 4325), so h-1 -- still stored against the retired h1b -- is past retain, with u1
-// out of service: the rented pool is only the cap-0 o1, which admits no turns.
 fn dev_upstreams_json_h1_retain_0_pool_zero() -> String {
   dev_upstreams_json_rented(f1: dev_f1_row(cap: "0", extra: ",\"max_model_len\":4325"), r1: dev_r1_row(retain: "1"), h1: dev_h1_row(name: "h1c", extra: ",\"retiring_names\":[\"h1b\"],\"retain\":0"), o1: dev_o1_row(cap: "0"), u1: dev_u1_row(in_service: "false"))
 }
 
-// The renamed-again rows (mark 4326) WITH the predecessor still configured, drained: h1b stays in the file out of
-// service, h1c retiring it. Admission allows this (a drained row's name may be retired by another row), and the
-// binding h-1 stored against h1b must still be owned by h1c.
 fn dev_upstreams_json_h1_renamed_predecessor_drained() -> String {
   dev_upstreams_json_rented(f1: dev_f1_row(cap: "0", extra: ",\"max_model_len\":4326"), r1: dev_r1_row(retain: "1"), h1: dev_h1_row(name: "h1c", extra: ",\"retiring_names\":[\"h1b\"],\"retain\":1") + dev_h1_row(name: "h1b", extra: ",\"in_service\":false"), o1: dev_o1_row(cap: "0"), u1: dev_u1_row(in_service: "true"))
 }
 
-// RENTED ADMISSION AND A WITHDRAWN RENTED ROW (review of e50999ce). aq rows are rented m-q rows on the echo fixture,
-// told apart by their keys. Mark 4327: aq1 alone, four active slots and retain 1. Mark 4328: aq1 out of service (the
-// AWS loop's retired row) beside a surviving aq2. The other rows are the 4325 file's, so the trim after them holds.
 fn dev_aq_row(name: String, extra: String) -> String {
   "\{\"name\":\"" + name + "\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"k" + name + "\",\"model\":\"m-q\",\"overflow\":true,\"cap\":4" + extra + "},"
 }
 
-// An OWNED m-q row with one free active slot and room to retain a new conversation.
 fn dev_oq_row() -> String { dev_oq_row_cap(cap: "1") }
 
 fn dev_oq_row_cap(cap: String) -> String {
   "\{\"name\":\"oq\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"koq\",\"model\":\"m-q\",\"cap\":" + cap + ",\"retain\":4},"
 }
 
-// A RENTED m-q row with no active-turn cap that retains one conversation (review of 4a2bfbe4).
 fn dev_aqu_row() -> String {
   "\{\"name\":\"aqu\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kaqu\",\"model\":\"m-q\",\"overflow\":true,\"retain\":1},"
 }
@@ -419,7 +345,6 @@ fn dev_o1_row(cap: String) -> String {
   "\{\"name\":\"o1\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19105,\"key\":\"ko\",\"model\":\"m-o\",\"overflow\":true,\"cap\":" + cap + "},"
 }
 
-// u1 answers from the HOLDING fixture (19105), so a ?hold=1 turn on m-u stays in flight while stats are read.
 fn dev_u1_row(in_service: String) -> String {
   "\{\"name\":\"u1\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19105,\"key\":\"ku\",\"model\":\"m-u\",\"overflow\":true,\"in_service\":" + in_service + "},"
 }
@@ -453,14 +378,10 @@ fn dev_get(key: String, path: String) -> String {
 
 fn model_body(model: String) -> String { concat(concat("\{\"model\":\"", model), "\"\}") }
 
-// A body whose bytes an engine's prompt depends on: spaced, with objects whose key order is not sorted,
-// and the model between them. Any re-serialization changes these bytes; a splice changes one literal.
 fn order_body(model: String, kwargs: String) -> String {
   "\{\"tools\": [\{\"type\": \"function\", \"function\": \{\"name\": \"t\", \"parameters\": \{\"zeta\": 1, \"alpha\": 2, \"mid\": 3}}}], \"model\": \"" + model + "\", \"chat_template_kwargs\": \{" + kwargs + "}, \"stream\": false}"
 }
 
-// Reads /v1/models until it carries the mark, at most n more times: a reload is asynchronous to the
-// signal that asks for it, so the turn after it waits for the reloaded worker to answer.
 fn await_models(mark: String, n: Int) -> String {
   let r = dev_get(key: "ck-falsifier", path: "/v1/models")
   if contains(s: r, p: mark) || n <= 0 { r } else { await_models(mark: mark, n: n - 1) }
@@ -468,8 +389,6 @@ fn await_models(mark: String, n: Int) -> String {
 
 fn contains(s: String, p: String) -> Bool { string_contains(s: s, pattern: p) }
 
-// A ROW WITH NO OPTIONALITIES SET, so a falsifier case can state the one field it is about. The guard
-// under test reads name, in_service and retiring_names only; everything else is filler.
 fn dev_row(name: String, retiring: List<String>) -> RouterDevUpstream {
   dev_row_retaining(name: name, retiring: retiring, retention: NoRetention)
 }
@@ -478,9 +397,6 @@ fn dev_row_retaining(name: String, retiring: List<String>, retention: RouterDevR
   RouterDevUpstream { name: name, scheme: UpstreamHttp, host: "127.0.0.1", port: 19101, tls_name: Absent, model: "m", capacity: OwnedCap { turns: 1 }, max_model_len: 0, path_prefix: "", retiring_names: retiring, in_service: true, retention: retention, effort_effects: no_effort_rules(), capacity_rests_on: [] }
 }
 
-// A SHIPPED ROW'S RENDERED MEMBER, compared as the JSON value the proxy reads: the typed row and the wire row
-// are two facts, and only this reads the second.
-// THE SHIPPED ROWS, read through the sum: a refused projection is a case not held, never an empty roster.
 fn shipped_rows_hold(p: fn(List<RouterDevUpstream>) -> Bool) -> Bool {
   match router_dev_first_party() {
     RouterDevFirstPartyRows { rows: rs } => p(rs)
@@ -526,10 +442,6 @@ fn shipped_h11_05_rows_hold(rows: List<RouterDevUpstream>) -> Bool {
   })
 }
 
-// THE LAYOUT PROJECTION, SUPPLIED THE SAME NAMING POPULATION FOR EVERY CONTROL (gunbc.design_argument::single_authority: a witness discriminates
-// at one interface). The population holds the four granted engines AND two the layout no longer grants (c5, c7),
-// so a projection that ignores the grant includes them and a projection that drops a granted engine loses one.
-// The summary is name:retain for every projected row, in layout order, or REFUSED: and the reason.
 fn h11_population_with_ungranted() -> List<RouterDevReplicaNaming> {
   concat(router_dev_h11_namings(), [
     router_dev_h11_naming(name: "h11-85", port: 18085, bus: "c5", retiring: []),
@@ -570,28 +482,14 @@ fn h11_refused_layout_stops_the_write() -> Bool {
   }
 }
 
-// ---- SRV3: THE SAME PROJECTION, A LAYOUT THAT GRANTS ONE REPLICAC ACROSS BOTH CARDS
-//
-// srv3's row used to be typed here by hand — one row, "OwnedCap turns 4", a retention nobody derived, and no
-// layout behind any of it (the frontier the brief this case serves closes). These cases are what a hand-typed row
-// CANNOT survive: a srv3 layout that refuses must stop the write, a replica whose group no naming covers must stop
-// the write, and the one replica spanning two cards must yield ONE row and not two.
-
-// The same projection, the same summary, srv3's layout and srv3's naming: one row, named for the deployment, at
-// the port its engine listens on, its retention its anchor's at its replica's own admission.
 fn srv3_projection_summary() -> String {
   h11_projection_summary(layout: srv3_layout, engines: router_dev_srv3_namings())
 }
 
-// RED, and it discriminates: if srv3's row were still hand-written, a refused srv3 layout would leave it standing
-// and the write would go out with srv3 in the roster and no layout granting it.
 fn srv3_refused_layout_stops_the_write() -> Bool {
   h11_summary_is_refused(text: h11_projection_summary(layout: h11_refused_layout(), engines: router_dev_srv3_namings()))
 }
 
-// RED: a SECOND replica on srv3 — a second engine, the case the operator-route question was about — with no
-// naming of its own must REFUSE the write, not quietly share the first engine's endpoint. Two engines on one port
-// is exactly the silence this case forbids.
 fn srv3_second_replica_without_a_naming_refuses() -> Bool {
   h11_summary_is_refused(text: h11_projection_summary(layout: srv3_with_a_second_replica(), engines: router_dev_srv3_namings()))
 }
@@ -611,14 +509,10 @@ fn srv3_with_a_second_replica() -> ServingLayoutResult {
   }
 }
 
-// RED: a srv3 naming whose group is not the group the layout grants — a renamed unit, a stale table — refuses
-// rather than dropping the host from the router.
 fn srv3_naming_for_a_group_nothing_grants() -> Bool {
   h11_summary_is_refused(text: h11_projection_summary(layout: srv3_layout, engines: [RouterDevReplicaNaming { group: "strata-pool-old", name: "srv3-strata", scheme: UpstreamHttp, port: 18080, tls_name: Absent, anchor: AnchorStrataProfile { profile: srv3_strata_profile }, retiring: [] }]))
 }
 
-// ONE ROW, not one per card: the layout's single replica lists BOTH cards, and a projection that read devices as
-// replicas would emit two upstreams for one engine and route twice the traffic to one port.
 fn srv3_one_row_for_two_devices() -> Bool {
   match router_dev_replica_projection(host: operator_host_srv3, layout: srv3_layout, namings: router_dev_srv3_namings()) {
     RouterDevReplicaRefused { reason: _ } => false
@@ -626,9 +520,6 @@ fn srv3_one_row_for_two_devices() -> Bool {
   }
 }
 
-// SRV4 by the same rule: one replica across both cards, one TLS endpoint. This is the row the operator route fronts
-// (gunbc.harness.harness_operator_route), and it is one endpoint because the LAYOUT says so, not because a
-// hand-written row happened to list one.
 fn srv4_one_row_one_tls_endpoint() -> Bool {
   match router_dev_replica_projection(host: operator_host_srv4, layout: srv4_layout, namings: router_dev_srv4_namings()) {
     RouterDevReplicaRefused { reason: _ } => false
@@ -639,13 +530,6 @@ fn srv4_one_row_one_tls_endpoint() -> Bool {
   }
 }
 
-// HOW MANY TIMES A NEEDLE OCCURS. Some rows must count, not just spot: eleven rows carrying a field is a
-// different fact from one row carrying it, and a presence test cannot tell them apart.
-// ROW FIELDS ARE COUNTED BY PARSING, NOT BY GREPPING THE RENDER. Two emitters are in play here:
-// this repository's serialize_json writes '"key": value' and cjson (used by the running proxy) writes
-// '"key":value'. A string needle spells one of them and silently misses the other -- a count of zero
-// for a field present in every row is a test bug, not a product bug, and it is invisible unless the
-// expectation is written against the parsed value.
 fn row_array(json: String) -> List<JsonValue> {
   match parse_json_document(s: json) {
     JsonDocumentParsed { value: JsonArray { elements } } => elements
@@ -680,15 +564,12 @@ fn row_key_count(json: String, key: String) -> Int {
   }))
 }
 
-// N sequential turns of distinct sessions to one model, joined: the metering cases need a count no other row shares.
 fn turns(n: Int, model: String) -> String { turns_from(n: n, model: model, acc: "") }
 
 fn turns_from(n: Int, model: String, acc: String) -> String {
   if n <= 0 { acc } else { turns_from(n: n - 1, model: model, acc: concat(acc, dev_request(key: "ck-falsifier", session: concat("turn-", to_string(n)), body: model_body(model: model), path: "/v1/chat/completions"))) }
 }
 
-// The modeled vLLM rows carry the rule vLLM needs: it refuses "high" with a 400, so "high" must be rewritten to "xhigh".
-// The process case above feeds the proxy a fixture row, so it proves the mechanism; this one reads the SHIPPED rows.
 fn vllm_rows_rewrite_high_to_xhigh() -> Bool {
   shipped_rows_hold(p: all_rows => vllm_rows_hold(vllm: filter(all_rows, u => u.model == "Qwen3.8-Flash-Next")))
 }
@@ -700,8 +581,6 @@ fn vllm_rows_hold(vllm: List<RouterDevUpstream>) -> Bool {
   }))
 }
 
-// RESPONSE READERS: a curl result is headers, a JSON body line and a status line. A claim about a value reads the
-// parsed value and the whole line, never a substring ("0.47" is also a prefix of 0.470001).
 fn text_lines(text: String) -> List<String> { split(s: text, delimiter: "\n") }
 
 fn last_line(text: String) -> String {
@@ -712,7 +591,6 @@ fn has_line(text: String, want: String) -> Bool {
   any(text_lines(text: text), l => l == want || l == concat(want, "\r"))
 }
 
-// The /router/stats JSON line of a curl answer (the line carrying the usage meter), as the AWS loop reads it.
 fn stats_line(text: String) -> String {
   fold(filter(text_lines(text: text), l => contains(s: l, p: "\"usage_all\"")), init: "", f: (acc, l) => l)
 }
@@ -724,7 +602,6 @@ fn rented_unplaceable_for(text: String, model: String) -> Int {
   }
 }
 
-// The allocator's own purchase predicate over the router's real stats, for a card of `model`.
 fn rented_asks(text: String, model: String) -> Bool {
   match flex_aws_read_router_stats(body: stats_line(text: text), instance_ids: [], model: model as NonEmptyStr) {
     FlexAwsStatsReadOk { reading: r } => flex_aws_asks(demand: FlexAwsDemandRouter { router: r, max_cards: 3 })
@@ -774,16 +651,6 @@ fn member_is(v: JsonValue, key: String, literal: String) -> Bool {
   count(ms) == 1 && all(ms, m => m == literal_json(text: literal))
 }
 
-// THE STATS READ WHILE AN UNCAPPED RENTED TURN IS IN FLIGHT: rented.active must be the one turn, the capped
-// pool's cap only the capped row's, and the pool not full (an uncapped row has no ceiling to fill).
-// THE HELD TURN IS ESTABLISHED BY THE FIXTURE'S SIGNAL, THEN STATS ARE READ. The chat turn runs in the background
-// with -N (no client buffering); the script reads stats only after 'entered' arrives in its output, which the
-// holding fixture prints once it is inside the upstream (after the router admitted the turn). If the signal never
-// arrives the script prints NOT-ENTERED and reads nothing, so the case is red rather than lucky. Stats are read
-// while the turn is outstanding (the fixture holds six seconds); then the turn is waited out and its output printed.
-// TRANSIENT SHELL, declared by gunbc.serving.router_dev_scaffold router_dev_uncapped_inflight_shell_scaffold (like self_signed, router_dev_falsifier_shell_scaffold):
-// the ordering is the fact under test and DockerCli has no logs or exec operation to model it as steps, so this sh -c
-// program is the authority until bash emission (extdeps.languages.bash.grammar) replaces it.
 fn uncapped_inflight_script() -> String {
   "curl -k -sS -i -N --max-time 30 -H 'Authorization: Bearer ck-falsifier' -H 'x-session-id: un-1' --data-binary '\{\"model\":\"m-u\"}' -w '\n%\{http_code}\n' 'https://127.0.0.1:18445/v1/chat/completions?hold=1&enter=1' > /tmp/held.out 2>&1 & i=0; while ! grep -q '^entered' /tmp/held.out && [ $i -lt 150 ]; do sleep 0.1; i=$((i+1)); done; if ! grep -q '^entered' /tmp/held.out; then echo NOT-ENTERED; wait; exit 1; fi; curl -k -sS -i --max-time 10 -H 'Authorization: Bearer ck-falsifier' 'https://127.0.0.1:18445/router/stats'; echo; wait; cat /tmp/held.out"
 }
@@ -794,7 +661,6 @@ fn rented_reports_uncapped_in_flight(text: String) -> Bool {
   count(rs) == 1 && all(rs, r => member_is(v: r, key: "active", literal: "1") && member_is(v: r, key: "cap", literal: "1") && member_is(v: r, key: "full", literal: "false"))
 }
 
-// ONE MODEL'S PRICE, selected by id and compared as parsed values.
 fn model_entries(models: String, model: String) -> List<JsonValue> {
   let doc = body_doc(text: models, marker: "\"data\"")
   let all_entries = fold(doc_members(v: doc, key: "data"), init: row_none(), f: (acc, d) => match d {
@@ -824,9 +690,6 @@ fn occurrences(s: String, needle: String) -> Int {
   if needle == "" { 0 } else { count(split(s: s, delimiter: needle)) - 1 }
 }
 
-// THE ROW CASES: what the emitted configuration's rows say, read from router_proxy_directives before any
-// container runs. The process cases below establish what the proxy does with them.
-// An empty row list, typed by this signature (an untyped [] has no element type to emit).
 fn no_directives() -> List<NginxDirective> { [] }
 
 fn rows() -> List<NginxDirective> {
@@ -836,7 +699,6 @@ fn rows() -> List<NginxDirective> {
   }
 }
 
-// The body of the router location (the /v1/ prefix), reached by walking http -> server -> location.
 fn v1_body(ds: List<NginxDirective>) -> List<NginxDirective> {
   fold(ds, init: no_directives(), f: (acc, d) => concat(acc, match d {
     HttpBlock { body: b } => v1_body(ds: b)
@@ -864,8 +726,6 @@ fn unsafe_tokens_are_absent() -> Bool {
   let hash = token_absent(t: nginx_token(text: "x#"))
   let dash = variable_absent(t: nginx_variable(text: "a-b"))
   let safe = !token_absent(t: nginx_token(text: "x-seat-permit"))
-  // Refusals a blacklist lets through: the admitted class lists no punctuation but - . / : _, and a Lua
-  // variable must start at a letter. A value is admitted ONLY IF every character is in the class.
   let question = token_absent(t: nginx_token(text: "a?b"))
   let comma = token_absent(t: nginx_token(text: "a,b"))
   let equals = token_absent(t: nginx_token(text: "a=b"))
@@ -881,9 +741,6 @@ fn unsafe_tokens_are_absent() -> Bool {
     && digit_head && dot && underscore_ok
 }
 
-// The brand is not enforced: a forced cast reaches a row and renders unescaped. This case PINS the hole the
-// stall gunbc.guarantee_stall/nginx_token_validator_not_constructor carries, and is written to go RED when
-// the gap closes (constructor-only admission), not to certify the hole as fine.
 fn forced_cast_renders_unescaped() -> Bool {
   let injected = render_nginx_directives(rows: [ProxyPassToHost {
     host: "127.0.0.1'; os.exit(1)" as NginxToken,
@@ -897,21 +754,14 @@ fn emitted_text() -> String {
   text_of(r: router_proxy_config(listen_port: 18443, authz_port: 19001, stream_end_port: 19002))
 }
 
-// Fixed literals per fragment, each from the concrete ports, so a mis-rendered arm goes red.
 fn fragments_held(t: String) -> Bool {
   contains(s: t, p: "location = /_authz") && contains(s: t, p: "listen 127.0.0.1:18443;") && contains(s: t, p: "proxy_pass http://127.0.0.1:19001/authz;")
     && contains(s: t, p: "ngx.exit(503)") && contains(s: t, p: "s:connect('127.0.0.1', 19002)") && contains(s: t, p: "always_forward_body = true")
     && contains(s: t, p: "client_max_body_size 16777216;") && contains(s: t, p: "client_body_buffer_size 1048576;")
     && contains(s: t, p: "tonumber(string.match(v, ':(%d+)$')) <= 65535")
-    // The permit copied into the stream-end notice's raw request must be shaped like a token value, not
-    // merely non-empty: the notice interpolates it verbatim, so CR/LF would split the request.
     && contains(s: t, p: "string.match(v, '^[A-Za-z0-9._:/%-]+$')") && !contains(s: t, p: "v ~= ''")
 }
 
-// B4a helpers: the first-party router is now a HOST-KEYED LIST (`RouterDevHostRoster`), not a closed three-enum +
-// fixed-three-arg call. A fourth host joins the router purely as a DATA ROW, and a replica with no throughput
-// reading is NAMED but NOT IN SERVICE instead of refusing the whole router -- the old `ThroughputUnread` path
-// refused everything. These falsify the closed-router and refuse-everything behaviors without a live daemon.
 fn first_party_row(rs: List<RouterDevUpstream>, name: String) -> Optional<RouterDevUpstream> {
   filter(rs, r => (r.name as String) == name) |> first()
 }
@@ -924,12 +774,6 @@ fn row_is_present(rs: List<RouterDevUpstream>, name: String) -> Bool {
   match first_party_row(rs: rs, name: name) { Present { value: _ } => true Absent => false }
 }
 
-// Fixture host identities for the falsifier's extra hosts. A roster is keyed by HostIdentity AND its upstream
-// address is now DERIVED from that identity's tailnet name (the projection calls `tailnet_host_from`), so a GREEN
-// extra host must name a machine that is in the fleet machine registry (it has a canonical hostname, hence a tailnet
-// name). srv2 and srv9 are such registered machines and are stand-ins for "a fourth/third host joins the roster" the
-// way srv4_layout is a stand-in layout; their row NAMES (b4a-read-host, b4a-unread-host) are the naming's, independent
-// of the machine. A machine WITHOUT a tailnet name is exercised separately (no_tailnet_name_identity) and must REFUSE.
 data b4a_read_identity: HostIdentity = operator_host_srv2
 data b4a_unread_identity: HostIdentity = operator_host_srv9
 
@@ -958,13 +802,8 @@ fn unread_replica_named_not_in_service() -> Bool {
   }
 }
 
-// A MACHINE WITH NO TAILNET NAME (unregistered, so `tailnet_host_from` is Absent) — the RED of the "upstreams are
-// tailnet names, not LAN IPs" change. It is NOT one of the registered stand-ins above; it brands a handle the fleet
-// machine registry does not carry, so its address cannot be derived on the tailnet.
 data no_tailnet_name_identity: HostIdentity = "b4a-read"
 
-// POSITIVE (operator decision 2026-11-15): srv3-strata's upstream ADDRESS is its machine's tailnet name, not the
-// old LAN literal "192.168.1.221". It reads the projected row's `host`, so a regression to any IP literal goes red.
 fn srv3_strata_address_is_a_tailnet_name() -> Bool {
   match router_dev_replica_projection(host: operator_host_srv3, layout: srv3_layout, namings: router_dev_srv3_namings()) {
     RouterDevReplicaProjected { rows: rs } => match first(filter(rs, r => (r.name as String) == "srv3-strata")) {
@@ -975,9 +814,6 @@ fn srv3_strata_address_is_a_tailnet_name() -> Bool {
   }
 }
 
-// RED: a machine with NO tailnet name REFUSES the projection (typed, located) — it NEVER falls back to a LAN address.
-// Same naming, same layout, the only difference is the machine has no canonical hostname: the projection must refuse,
-// not emit a row with a made-up or LAN address.
 fn machine_without_a_tailnet_name_refuses_the_upstream() -> Bool {
   match router_dev_replica_projection(host: no_tailnet_name_identity, layout: srv3_layout, namings: router_dev_srv3_namings()) {
     RouterDevReplicaProjected { rows: _ } => false
@@ -997,10 +833,6 @@ fn row_cases() -> List<FalsifierCase> {
     case_of(identity: "rows_the_rendered_text_holds_the_expected_fragments", held: fragments_held(t: emitted_text()), observed: "fragments"),
     case_of(identity: "rows_red_unsafe_tokens_have_no_constructor_result", held: unsafe_tokens_are_absent(), observed: "tokens"),
     case_of(identity: "rows_pinned_a_forced_cast_bypasses_the_brand_and_renders_unescaped", held: forced_cast_renders_unescaped(), observed: "cast"),
-    // THE UPSTREAM ADDRESS IS THE MACHINE'S TAILNET NAME, NOT A LAN IP (operator decision 2026-11-15). These are
-    // pure-model row cases so they run on every host (no daemon needed): srv3-strata's derived host is its machine's
-    // tailnet name (positive), and a machine with no tailnet name REFUSES the projection rather than fall back to a
-    // LAN address (the RED). They go red the moment a code value returns to an IP literal or a LAN fallback.
     case_of(identity: "srv3_strata_upstream_address_is_its_machine_tailnet_name", held: srv3_strata_address_is_a_tailnet_name(), observed: "srv3-strata host"),
     case_of(identity: "a_machine_without_a_tailnet_name_refuses_its_router_upstream", held: machine_without_a_tailnet_name_refuses_the_upstream(), observed: "srv3 naming on an unregistered machine"),
   ]
@@ -1063,79 +895,38 @@ fn falsifier_cases(daemon_control: DaemonReading) -> List<FalsifierCase> {
   let alias3 = dev_request(key: "ck-falsifier", session: "z", body: model_body(model: "flash-next"), path: "/v1/chat/completions")
   let alias_other = dev_request(key: "ck-falsifier", session: "z", body: model_body(model: "m-b"), path: "/v1/chat/completions")
   let dev_large = curl(arguments: ["-k", "-sS", "--max-time", "30", "-H", "Authorization: Bearer ck-falsifier", "-H", "x-session-id: big", "--data-binary", "@/usr/lib/libcrypto.so.3", "-w", "\n%\{http_code\}", "https://127.0.0.1:18445/v1/chat/completions"])
-  // CACHE-LOCALITY BINDING (measured on srv1: soft binding cost the Strata engines ~77% of their
-  // prompt-cache reuse, because a session whose engine was at its cap migrated and re-read 50-115k
-  // tokens at ~215 tok/s). e1 is an engine-local row whose certificate is outside the pins, so it fails
-  // every turn; e2 is a healthy engine for the same model, reachable ONLY by moving.
   let local_bad = dev_request(key: "ck-falsifier", session: "loc-bad", body: model_body(model: "m-e"), path: "/v1/chat/completions")
   let local_after_eject = dev_request(key: "ck-falsifier", session: "loc-bad", body: model_body(model: "m-e"), path: "/v1/chat/completions")
-  // f1 is engine-local with cap 1. The first turn parks inside the upstream for four seconds, so the
-  // second arrives while that turn is still active and must be refused on the SAME engine -- never
-  // silently re-placed -- and the third waits behind it and is served once the first releases.
-  // ONE curl process, TWO transfers (-Z --parallel-immediate): the requests must overlap, and
-  // sequential bindings cannot overlap -- the holding turn would already have finished by the time
-  // its successor was issued. One transfer holds f1 (its engine sleeps six seconds) while the other
-  // arrives, and -i prints the status line and headers of each so the refusal is visible as a 429.
-  // TWO INVOCATION FACTS, both measured, because both made this case vacuously green:
-  // - The hold needs ?hold=1, not ?hold: nginx leaves arg_hold NIL for a query without '=', so a bare
-  //   ?hold never entered the sleep. Against the fixture on srv1: ?hold=1 sleeps 6.00s, ?hold 0.001s.
-  // - -Z ALONE DOES NOT OVERLAP TWO TRANSFERS TO THE SAME host:port over HTTP/1.1: curl opens one
-  //   connection, learns the peer cannot multiplex, and queues the second transfer behind the first.
-  //   Measured against a local server that sleeps 6s and stamps its own arrival: without
-  //   --parallel-immediate the arrivals are 6.001s apart (the second never contended anything); with
-  //   --parallel-immediate both arrive in the same millisecond. So the cap was never reached and the
-  //   429 this case exists to prove was never issued -- the client, not the router, serialized them.
-  // line and headers of each so the refusal is visible as a 429 carrying Retry-After.
   let cap_contended = curl(arguments: ["-k", "-sS", "-i", "-Z", "--parallel-immediate", "--max-time", "30", "-H", "Authorization: Bearer ck-falsifier", "-H", "x-session-id: cap-1", "--data-binary", "\{\"model\":\"m-f\",\"q\":\"contended\"\}", "-w", "\n%\{http_code\}\n", "https://127.0.0.1:18445/v1/chat/completions?hold=1", "https://127.0.0.1:18445/v1/chat/completions?hold=1"])
-  // After the contended turn releases, the SAME session still goes to f1: the binding survived a refusal.
   let cap_after_release = dev_request(key: "ck-falsifier", session: "cap-1", body: model_body(model: "m-f"), path: "/v1/chat/completions")
   let drained = dev_request(key: "ck-falsifier", session: "drained-1", body: model_body(model: "m-g"), path: "/v1/chat/completions")
   let dev_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
   let dev_stats_no_key = dev_get(key: "wrong", path: "/router/stats")
-  // BYTES IN, BYTES OUT (2026-10-30: a re-encode on the alias rewrite reordered every object, so no two
-  // turns of one h11 conversation shared a prompt prefix). Session z is bound to a, so each turn lands on
-  // a and the echo shows the bytes a received. The control sends a's own model id and nothing to rewrite.
   let bytes_control = dev_request(key: "ck-falsifier", session: "z", body: order_body(model: "m-a", kwargs: "\"zeta\": 1"), path: "/v1/chat/completions")
   let bytes_rewritten = dev_request(key: "ck-falsifier", session: "z", body: order_body(model: "flash-next", kwargs: "\"reasoning_effort\": \"xhigh\", \"zeta\": 1"), path: "/v1/chat/completions")
   let bytes_dropped = dev_request(key: "ck-falsifier", session: "z", body: order_body(model: "flash-next", kwargs: "\"reasoning_effort\": \"none\", \"zeta\": 1"), path: "/v1/chat/completions")
   let two_sites = dev_request(key: "ck-falsifier", session: "dup-1", body: "\{\"model\": \"flash-next\", \"metadata\": \{\"model\": \"flash-next\"}}", path: "/v1/chat/completions")
-  // A STREAMED TURN THROUGH THE DEV ROUTER (review of 94abf8b: the body filter's line loop restarted at
-  // the newline it had just found and never ended). The stream must arrive unchanged and complete, the
-  // usage frame split across chunks must be read, and the turn must be released.
   let sse = dev_request(key: "ck-falsifier", session: "sse-1", body: model_body(model: "m-a"), path: "/v1/chat/completions?sse=1")
   let sse_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
-  // A ROW LOWERED TO CAP 0 UNDER A LIVE BINDING. cap-1 is bound to f1; the reload keeps the state
-  // dictionary (bindings and counters) and loads f1 at cap 0. The bound turn must be refused at the cap
-  // like any full engine-local row, and nothing it did may move f1's active count.
   let w8 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-f1-cap-0.json", content: dev_upstreams_json_f1_cap_0())
   let lowered = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-f1-cap-0.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
   let reloaded = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
   let reloaded_models = await_models(mark: "4321", n: 20)
   let cap_0_bound = dev_request(key: "ck-falsifier", session: "cap-1", body: model_body(model: "m-f"), path: "/v1/chat/completions")
   let cap_0_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
-  // --- CUTOVER PARITY (plan gunbc.plans.fabric_serving_router; the live router lines are in the PR table) ---
-  // 1. NO MOVE ON CONGESTION FOR ANY OWNED ROW. s1 and s2 serve m-s with nothing but a cap, and s2 is idle:
-  // the second parallel turn of session own-1 must be refused ON s1, never moved to s2.
   let own_contended = curl(arguments: ["-k", "-sS", "-i", "-Z", "--parallel-immediate", "--max-time", "30", "-H", "Authorization: Bearer ck-falsifier", "-H", "x-session-id: own-1", "--data-binary", "\{\"model\":\"m-s\"\}", "-w", "\n%\{http_code\}\n", "https://127.0.0.1:18445/v1/chat/completions?hold=1", "https://127.0.0.1:18445/v1/chat/completions?hold=1"])
-  // 2. RETENTION. r1 retains 1: ret-1 binds, ret-2 (new) is refused, ret-1 (bound) returns.
   let ret_1 = dev_request(key: "ck-falsifier", session: "ret-1", body: model_body(model: "m-r"), path: "/v1/chat/completions")
   let ret_2 = dev_request(key: "ck-falsifier", session: "ret-2", body: model_body(model: "m-r"), path: "/v1/chat/completions")
   let ret_1_again = dev_request(key: "ck-falsifier", session: "ret-1", body: model_body(model: "m-r"), path: "/v1/chat/completions")
-  // 5. STRANDED DEMAND: both refusals are recorded; own-1's retry then succeeds and clears its record.
   let pending_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
   let own_after = dev_request(key: "ck-falsifier", session: "own-1", body: model_body(model: "m-s"), path: "/v1/chat/completions")
   let cleared_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
-  // 6. RENTED METERING: eleven turns on the uncapped rented row, a count no owned model reaches.
   let rented_turns = turns(n: 11, model: "m-u")
   let rented_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
-  // 6b. UNCAPPED OCCUPANCY OBSERVED NONZERO: a held turn on the uncapped row while the stats are read.
   let uncapped_inflight = curl(arguments: ["sh", "-c", uncapped_inflight_script()])
-  // 7. OVERFLOW CAP: o1 is rented with cap 1; the second parallel turn is refused.
   let overflow_contended = curl(arguments: ["-k", "-sS", "-i", "-Z", "--parallel-immediate", "--max-time", "30", "-H", "Authorization: Bearer ck-falsifier", "-H", "x-session-id: ov-1", "--data-binary", "\{\"model\":\"m-o\"\}", "-w", "\n%\{http_code\}\n", "https://127.0.0.1:18445/v1/chat/completions?hold=1", "https://127.0.0.1:18445/v1/chat/completions?hold=1"])
-  // 8. EFFORT: a vLLM row refuses "high"; any string effort, mapped or not, is reported in a header.
   let effort_high = dev_request(key: "ck-falsifier", session: "h-1", body: order_body(model: "m-h", kwargs: "\"reasoning_effort\": \"high\", \"zeta\": 1"), path: "/v1/chat/completions")
   let effort_unmapped = curl(arguments: ["-k", "-sS", "-i", "--max-time", "10", "-H", "Authorization: Bearer ck-falsifier", "-H", "x-session-id: h-2", "--data-binary", order_body(model: "m-h", kwargs: "\"reasoning_effort\": \"turbo\", \"zeta\": 1"), "-w", "\n%\{http_code\}", "https://127.0.0.1:18445/v1/chat/completions"])
-  // 4. TRIM: r1 reloaded at retain 0 holds ret-1 past retain; only a key-checked POST unbinds it.
   let w9 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-r1-retain-0.json", content: dev_upstreams_json_r1_retain_0())
   let lowered_r1 = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-r1-retain-0.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
   let reloaded_r1 = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
@@ -1144,16 +935,12 @@ fn falsifier_cases(daemon_control: DaemonReading) -> List<FalsifierCase> {
   let trim_get = dev_get(key: "ck-falsifier", path: "/router/trim-bindings")
   let trim_post = dev_request(key: "ck-falsifier", session: "t", body: "\{\}", path: "/router/trim-bindings")
   let ret_1_after_trim = dev_request(key: "ck-falsifier", session: "ret-1", body: model_body(model: "m-r"), path: "/v1/chat/completions")
-  // 9. RETIRED NAME: h1 is renamed h1b (retain 0, retiring h1); h-1, bound to h1, is carried to h1b.
   let w10 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-h1-renamed.json", content: dev_upstreams_json_h1_renamed())
   let renamed = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-h1-renamed.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
   let reloaded_h1 = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
   let reloaded_h1_models = await_models(mark: "4323", n: 20)
   let carried = dev_request(key: "ck-falsifier", session: "h-1", body: model_body(model: "m-h"), path: "/v1/chat/completions")
   let uncarried = dev_request(key: "ck-falsifier", session: "h-new", body: model_body(model: "m-h"), path: "/v1/chat/completions")
-  // 9b. ONE OWNER PER BINDING: h1b is renamed h1c (retain 1) with h-1 still stored against h1b.
-  // A request for another model through the retired name is the model-conflict refusal, a new session meets the
-  // retain h-1 already fills, and the rented pool of a cap-0 row beside an uncapped one is not full.
   let w11 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-h1-renamed-again.json", content: dev_upstreams_json_h1_renamed_again())
   let renamed_again = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-h1-renamed-again.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
   let reloaded_again = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
@@ -1161,21 +948,17 @@ fn falsifier_cases(daemon_control: DaemonReading) -> List<FalsifierCase> {
   let retired_other_model = dev_request(key: "ck-falsifier", session: "h-1", body: model_body(model: "m-a"), path: "/v1/chat/completions")
   let renamed_new_session = dev_request(key: "ck-falsifier", session: "h-new2", body: model_body(model: "m-h"), path: "/v1/chat/completions")
   let mixed_pool_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
-  // 9b'. THE PREDECESSOR STAYS CONFIGURED, DRAINED (mark 4326): h-1 is still stored against h1b, which h1c retires.
   let w13 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-h1-predecessor-drained.json", content: dev_upstreams_json_h1_renamed_predecessor_drained())
   let drained_copy = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-h1-predecessor-drained.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
   let reloaded_drained = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
   let reloaded_drained_models = await_models(mark: "4326", n: 20)
   let drained_other_model = dev_request(key: "ck-falsifier", session: "h-1", body: model_body(model: "m-a"), path: "/v1/chat/completions")
   let drained_new_session = dev_request(key: "ck-falsifier", session: "h-new3", body: model_body(model: "m-h"), path: "/v1/chat/completions")
-  // 9c. TRIM counts old-name bindings under their owner, and a pool of only a cap-0 row is full.
   let w12 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-h1-retain-0-pool-zero.json", content: dev_upstreams_json_h1_retain_0_pool_zero())
   let lowered_again = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-h1-retain-0-pool-zero.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
   let reloaded_zero = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
   let reloaded_zero_models = await_models(mark: "4325", n: 20)
   let zero_pool_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
-  // 10. RENTED ADMISSION (mark 4327): warm-1 takes aq1's one retained conversation; warm-2, new, is refused although
-  // aq1 has three free active slots, and the router must call it demand no rented row can place.
   let w14 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-rented-admission.json", content: dev_upstreams_json_rented_admission(mark: "4327", aq: dev_aq_row(name: "aq1", extra: ",\"retain\":1")))
   let admission_copy = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-rented-admission.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
   let admission_reloaded = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
@@ -1183,32 +966,21 @@ fn falsifier_cases(daemon_control: DaemonReading) -> List<FalsifierCase> {
   let warm_1 = dev_request(key: "ck-falsifier", session: "warm-1", body: model_body(model: "m-q"), path: "/v1/chat/completions")
   let warm_2 = dev_request(key: "ck-falsifier", session: "warm-2", body: model_body(model: "m-q"), path: "/v1/chat/completions")
   let warm_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
-  // 10a. OWNED ROOM FREED (mark 4329, review of 7edc31fb): the same rented row, still holding warm-1, beside an owned m-q
-  // row with one free slot. warm-2 is still stranded, and one free owned slot places it on its retry -- so it is not a
-  // card to rent.
   let w16 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-owned-room.json", content: dev_upstreams_json_rented_admission(mark: "4329", aq: dev_aq_row(name: "aq1", extra: ",\"retain\":1") + dev_oq_row()))
   let owned_room_copy = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-owned-room.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
   let owned_room_reloaded = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
   let owned_room_models = await_models(mark: "4329", n: 20)
   let owned_room_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
-  // 10b. THE CARD WITHDRAWN (mark 4328): aq1 stays in the file out of service, as the AWS loop leaves a withdrawn
-  // card's row; warm-1 comes back with its explicit model and must be re-placed on aq2, not refused 409.
   let w15 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-rented-withdrawn.json", content: dev_upstreams_json_rented_admission(mark: "4328", aq: dev_aq_row(name: "aq1", extra: ",\"retain\":1,\"in_service\":false") + dev_aq_row(name: "aq2", extra: "")))
   let withdrawn_copy = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-rented-withdrawn.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
   let withdrawn_reloaded = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
   let withdrawn_models = await_models(mark: "4328", n: 20)
   let resumed = dev_request(key: "ck-falsifier", session: "warm-1", body: model_body(model: "m-q"), path: "/v1/chat/completions")
-  // The pricing turns run AFTER every stats read: a quoted-model turn and an m-a turn would otherwise add to the
-  // owned tallies those cases pin.
   let priced_turn = curl(arguments: ["-k", "-sS", "-i", "--max-time", "10", "-H", "Authorization: Bearer ck-falsifier", "-H", "x-session-id: pq-1", "-d", model_body(model: "Qwen3.8-Flash-Next"), "-w", "\n%\{http_code\}", "https://127.0.0.1:18445/v1/chat/completions"])
   let unpriced_turn = curl(arguments: ["-k", "-sS", "-i", "--max-time", "10", "-H", "Authorization: Bearer ck-falsifier", "-H", "x-session-id: pq-2", "-d", model_body(model: "m-a"), "-w", "\n%\{http_code\}", "https://127.0.0.1:18445/v1/chat/completions"])
   let trim_old_names = dev_request(key: "ck-falsifier", session: "t", body: "\{\}", path: "/router/trim-bindings")
   let large = curl(arguments: ["-sS", "--max-time", "30", "-H", "x-case: large", "--data-binary", "@/usr/lib/libcrypto.so.3", "-w", "\n%\{http_code\}", "http://127.0.0.1:18443/v1/x"])
   let after_large = sink(n: "5")
-  // 11. DEMAND AGAINST ACTUAL ADMISSION (review of 4a2bfbe4), after every other read so no earlier case moves. warm-2 is
-  // still waiting, flexible. Mark 4330: oq alone, one free slot, and bound-1 binds there. Mark 4331: oq at cap 0, so
-  // bound-1's retry waits for its own engine. Mark 4332: oq's one slot back -- bound-1's retry takes it, so warm-2 is
-  // still one waiter no row can place.
   let w17 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-bound-binds.json", content: dev_upstreams_json_rented_admission(mark: "4330", aq: dev_oq_row()))
   let bound_binds_copy = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-bound-binds.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
   let bound_binds_reloaded = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
@@ -1224,8 +996,6 @@ fn falsifier_cases(daemon_control: DaemonReading) -> List<FalsifierCase> {
   let bound_slot_reloaded = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
   let bound_slot_models = await_models(mark: "4332", n: 20)
   let bound_slot_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
-  // 11b. Mark 4333: the uncapped rented aqu (retain 1) beside oq at cap 0. unc-1 binds to aqu; unc-2, new, is refused at
-  // aqu's full retention although aqu has no cap -- so warm-2 and unc-2 are two waiters no row can place.
   let w20 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-uncapped-retained.json", content: dev_upstreams_json_rented_admission(mark: "4333", aq: dev_oq_row_cap(cap: "0") + dev_aqu_row()))
   let uncapped_copy = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-uncapped-retained.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
   let uncapped_reloaded = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
@@ -1233,10 +1003,6 @@ fn falsifier_cases(daemon_control: DaemonReading) -> List<FalsifierCase> {
   let unc_1 = dev_request(key: "ck-falsifier", session: "unc-1", body: model_body(model: "m-q"), path: "/v1/chat/completions")
   let unc_2 = dev_request(key: "ck-falsifier", session: "unc-2", body: model_body(model: "m-q"), path: "/v1/chat/completions")
   let uncapped_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
-  // 11c. ONE CONVERSATION, ONE WAIT (review of d066ee41). Mark 4334: oq's one slot back, no aqu. bound-1 has waited on m-q
-  // since 4331; warm-2 and unc-2 are flexible m-q waiters. bound-1 retries on the ALIAS and is served on its own oq: its
-  // wait is over under every name, so the free slot is a flexible waiter's and one of the two is still demand -- and
-  // warm-2's retry is then served on oq. The stale m-q record held that slot for a turn already done.
   let w21 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-alias-retry.json", content: dev_upstreams_json_rented_admission(mark: "4334", aq: dev_oq_row()))
   let alias_retry_copy = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-alias-retry.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
   let alias_retry_reloaded = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
@@ -1269,31 +1035,11 @@ fn falsifier_cases(daemon_control: DaemonReading) -> List<FalsifierCase> {
     case_of(identity: "no_refusal_forwarded_or_fired_stream_end", held: contains(s: after_refusals, p: "ends=4 last=p-reset-alpha hits=4"), observed: after_refusals),
     case_of(identity: "dev_world_starts", held: dev_refusal() == "" && count(dev_upstreams()) == 7 && w5.success && w6.success && w7.success && dev_text() != "" && pinned.exit_code == 0 && started_dev == 0 && contains(s: dev_ready, p: "404"), observed: concat(dev_refusal(), dev_ready)),
     case_of(identity: "dev_red_wrong_client_key_answers_401", held: contains(s: dev_no_key, p: "\n401 exit=0"), observed: dev_no_key),
-    // The row fields the binding rules read are the ones in the emitted file: a drained row is present
-    // and false, an engine-local row is not silently shared, and every row carries the fields at all. The
-    // counts are DERIVED from the rows the render was built from, not copied from the roster -- a count read
-    // off the current tree is a change detector (gunbc.design_argument::fail_closed), while "the emitted file
-    // carries a cap for every row, a retain for every retaining row, in_service for every row, and an
-    // overflow true only where a row is rented" is a claim about the renderer. With the rented arms retired
-    // (2026-11-10) no row a model can write renders overflow true, so that count is zero by construction.
     case_of(identity: "rows_carry_retain_capacity_and_in_service", held: shipped_json_holds(p: j => shipped_rows_hold(rows => row_key_count(json: j, key: "retain") == count(filter(rows, u => match u.retention { RetentionAdmitted { conversations: _ } => true NoRetention => false })) && row_key_count(json: j, key: "cap") == count(rows) && row_bool_field_count(json: j, key: "overflow", want: true) == count(filter(rows, u => match u.capacity { OwnedCap { turns: _ } => false })) && row_bool_field_count(json: j, key: "in_service", want: true) == count(filter(rows, u => u.in_service)) && row_bool_field_count(json: j, key: "in_service", want: false) == count(filter(rows, u => !u.in_service)))) && contains(s: dev_text(), p: "retains(") && contains(s: dev_text(), p: "u.in_service ~= false"), observed: ""),
-    // A NAME CANNOT BE BOTH LIVE AND RETIRING. The guard is a function of the rows, so it is tested on
-    // rows: clean on the shipped set, and red on each defect it exists to refuse -- a live name in
-    // another row's retiring list, and one name retired by two rows at once.
     case_of(identity: "a_retiring_name_that_is_live_or_double_claimed_is_refused", held: shipped_rows_hold(p: rs => match router_dev_retiring_name_conflict(rows: rs) { Absent => true Present { value: why } => false }) && match router_dev_retiring_name_conflict(rows: [dev_row(name: "live-one", retiring: ["live-two"]), dev_row(name: "live-two", retiring: [])]) { Present { value: why } => string_contains(s: why, pattern: "live-two") Absent => false } && match router_dev_retiring_name_conflict(rows: [dev_row(name: "one", retiring: ["gone"]), dev_row(name: "two", retiring: ["gone"])]) { Present { value: why } => string_contains(s: why, pattern: "more than one row") Absent => false }, observed: ""),
-    // THE USAGE METER IS RENDERED AND ITS COUNTERS ARE THE STATS DOCUMENT'S SOURCE. No fixture engine
-    // reports usage, so every owned turn here must land as UNMEASURED rather than as zero tokens -- a
-    // missing count is never a zero -- and with no quote row for these models the comparison figures are
-    // absent, not invented. Owned spend is zero by construction.
     case_of(identity: "the_meter_tallies_owned_turns_and_never_invents_tokens", held: contains(s: dev_stats, p: "\"version\":2") && occurrences(s: dev_stats, needle: "\"billing\":\"owned\"") == 20 && occurrences(s: dev_stats, needle: "\"unmeasured_requests\":") == 22 && occurrences(s: dev_stats, needle: "\"comparison_pricing\"") == 2 && contains(s: dev_stats, p: "\"actual_spend_usd\":0"), observed: one_line(s: dev_stats)),
-    // Effort is translated by the ROW dialect, per upstream model, before the body leaves the router.
-    // A DRAINED ENGINE IS UNREACHABLE, NOT MERELY UNPOPULAR. g1 is in the file with in_service false and
-    // no server behind its port: if the flag were ignored the turn would be proxied there and read 502,
-    // so 404 is what makes this row discriminate.
     case_of(identity: "a_drained_upstream_answers_404_and_is_never_proxied", held: contains(s: drained, p: "\n404 exit=0") && contains(s: drained, p: "unknown model") && !contains(s: drained, p: "502"), observed: one_line(s: drained)),
     case_of(identity: "effort_translation_is_a_row_not_a_lua_literal", held: occurrences(s: dev_text(), needle: "ROUTER_EFFORT") >= 3 && contains(s: dev_text(), p: "chat_template_kwargs") && contains(s: dev_text(), p: "enable_thinking"), observed: to_string(occurrences(s: dev_text(), needle: "ROUTER_EFFORT"))),
-    // The comparison price is READ FROM A QUOTE ROW (figures, reference model, authority, reading date),
-    // never written as a literal in the proxy's Lua.
     case_of(identity: "comparison_pricing_arrives_as_cited_rows", held: occurrences(s: dev_text(), needle: "ROUTER_COMPARISON['") == 3 && contains(s: dev_text(), p: "reference_model") && contains(s: dev_text(), p: "read_on") && contains(s: dev_text(), p: "input_micro") && contains(s: dev_text(), p: "as_of") && contains(s: dev_text(), p: "X-Gunbc-Comparison-Estimated") && occurrences(s: dev_text(), needle: "0.15") == 0, observed: to_string(occurrences(s: dev_text(), needle: "ROUTER_COMPARISON["))),
     case_of(identity: "dev_models_lists_both_models_and_the_alias", held: contains(s: dev_models, p: "m-a") && contains(s: dev_models, p: "m-b") && contains(s: dev_models, p: "flash-next") && !contains(s: dev_models, p: "m-g") && contains(s: dev_models, p: "\n200 exit=0"), observed: dev_models),
     case_of(identity: "dev_routes_by_model_with_that_upstreams_key", held: contains(s: dev_a, p: "upstream=a auth=Bearer ka") && contains(s: dev_a, p: "\n200 exit=0"), observed: dev_a),
@@ -1305,59 +1051,28 @@ fn falsifier_cases(daemon_control: DaemonReading) -> List<FalsifierCase> {
     case_of(identity: "dev_red_bound_session_on_another_model_answers_409", held: contains(s: alias_other, p: "\n409 exit=0") && !contains(s: alias_other, p: "upstream="), observed: alias_other),
     case_of(identity: "a_body_over_1_mib_reaches_authz_and_the_upstream_byte_identically", held: contains(s: large, p: "same_body=true len=4139216") && contains(s: large, p: "\n200 exit=0"), observed: large),
     case_of(identity: "stream_end_fires_for_the_large_body", held: contains(s: after_large, p: "ends=5 last=p-large-nobody-4139216-") && contains(s: after_large, p: "hits=5"), observed: after_large),
-    // A bound session whose engine failed moves ONCE the health guard ejected it: still the same model,
-    // and now answered by the surviving engine instead of being stranded on the dead one.
     case_of(identity: "dev_bound_session_moves_only_when_its_upstream_is_unavailable", held: contains(s: local_bad, p: "\n502 exit=0") && !contains(s: local_bad, p: "upstream=") && contains(s: local_after_eject, p: "upstream=e2 auth=Bearer ke2") && contains(s: local_after_eject, p: "\n200 exit=0"), observed: concat(local_bad, local_after_eject)),
-    // An engine-local session at its cap is refused on the engine it is bound to: 429 with Retry-After,
-    // and no other engine is ever contacted. If binding fell through to the pick loop the refusal count
-    // would be 2 and this would go red.
     case_of(identity: "dev_bound_engine_local_session_at_cap_answers_429_and_never_re_routes", held: contains(s: cap_contended, p: "HTTP/1.1 429") && contains(s: cap_contended, p: "Retry-After") && contains(s: cap_contended, p: "at its active-turn cap") && contains(s: cap_contended, p: "upstream=f1") && !contains(s: cap_contended, p: "upstream=f2"), observed: one_line(s: cap_contended)),
-    // The refused turn is not lost: it retries the SAME engine and is served there once capacity frees.
-    // The refusal did not cost the session its engine: with the rival idle and roomier, the next turn
-    // The refusal did not cost the session its engine: it is served by the same one it was refused on.
     case_of(identity: "dev_bound_session_behind_the_refusal_is_served_by_the_same_engine", held: contains(s: cap_after_release, p: "upstream=f1 auth=Bearer kf") && contains(s: cap_after_release, p: "\n200 exit=0") && !contains(s: cap_after_release, p: "upstream=f2"), observed: cap_after_release),
     case_of(identity: "dev_a_body_above_the_buffer_is_read_from_its_file", held: contains(s: dev_large, p: "\n400 exit=0") && contains(s: dev_large, p: "model required"), observed: dev_large),
     case_of(identity: "dev_stats_tally_each_status_and_upstream", held: contains(s: dev_stats, p: "\"status:401\":1") && contains(s: dev_stats, p: "\"status:429\":2") && contains(s: dev_stats, p: "\"status:502\":2") && contains(s: dev_stats, p: "\"upstream:a:200\":4") && contains(s: dev_stats, p: "\"active:a\":0"), observed: dev_stats),
     case_of(identity: "dev_red_stats_need_a_client_key", held: contains(s: dev_stats_no_key, p: "\n401 exit=0"), observed: dev_stats_no_key),
     case_of(identity: "dev_forwarded_body_is_the_client_bytes_when_nothing_is_rewritten", held: contains(s: bytes_control, p: concat("upstream=a auth=Bearer ka body=", order_body(model: "m-a", kwargs: "\"zeta\": 1"))) && contains(s: bytes_control, p: "\n200 exit=0"), observed: one_line(s: bytes_control)),
-    // The alias and the effort are rewritten by splicing two literals: every other byte, spacing and key
-    // order included, is the client's. A re-encode drops the spacing and reorders the objects.
     case_of(identity: "dev_alias_and_effort_rewrites_splice_the_client_bytes", held: contains(s: bytes_rewritten, p: concat("upstream=a auth=Bearer ka body=", order_body(model: "m-a", kwargs: "\"reasoning_effort\": \"high\", \"zeta\": 1"))) && contains(s: bytes_rewritten, p: "\n200 exit=0"), observed: one_line(s: bytes_rewritten)),
     case_of(identity: "dev_effort_drop_splices_enable_thinking_in_place", held: contains(s: bytes_dropped, p: concat("upstream=a auth=Bearer ka body=", order_body(model: "m-a", kwargs: "\"enable_thinking\": false, \"zeta\": 1"))) && contains(s: bytes_dropped, p: "\n200 exit=0"), observed: one_line(s: bytes_dropped)),
-    // A body with two unescaped model literals has no single site to splice: it is refused before any
-    // reservation, never re-encoded and never proxied.
     case_of(identity: "dev_red_a_body_with_two_rewrite_sites_is_refused_not_re_encoded", held: contains(s: two_sites, p: "\n400 exit=0") && contains(s: two_sites, p: "single unescaped literal") && !contains(s: two_sites, p: "upstream="), observed: one_line(s: two_sites)),
     case_of(identity: "dev_reload_loads_f1_at_cap_0", held: w8.success && lowered.exit_code == 0 && reloaded.exit_code == 0 && contains(s: reloaded_models, p: "4321"), observed: one_line(s: reloaded_models)),
-    // A cap is the ceiling for every owned row, 0 included: the bound turn is refused at the cap
-    // and is not counted, so f1's active count stays 0. Read as an uncapped sentinel, the turn was served
-    // without a reservation and released one in the log phase, leaving active:f1 at -1.
     case_of(identity: "dev_sse_stream_is_relayed_unchanged_and_completes", held: contains(s: sse, p: sse_stream_text() + "\n200 exit=0"), observed: one_line(s: sse)),
     case_of(identity: "dev_sse_usage_split_across_chunks_is_observed_and_the_turn_released", held: contains(s: sse_stats, p: "\"prompt_tokens\":7001") && contains(s: sse_stats, p: "\"completion_tokens\":3003") && contains(s: sse_stats, p: "\"cached_prompt_tokens\":5001") && contains(s: sse_stats, p: "\"active:a\":0"), observed: one_line(s: sse_stats)),
     case_of(identity: "dev_bound_session_on_a_cap_0_engine_is_refused_and_never_counted", held: contains(s: cap_0_bound, p: "\n429 exit=0") && contains(s: cap_0_bound, p: "at its active-turn cap") && !contains(s: cap_0_bound, p: "upstream=") && contains(s: cap_0_stats, p: "\"active:f1\":0") && !contains(s: cap_0_stats, p: "\"upstream:f1:429\""), observed: concat(one_line(s: cap_0_bound), one_line(s: cap_0_stats))),
     case_of(identity: "dev_bound_session_on_any_owned_row_at_cap_answers_429_and_never_moves", held: contains(s: own_contended, p: "HTTP/1.1 429") && contains(s: own_contended, p: "Retry-After") && contains(s: own_contended, p: "upstream=f1 auth=Bearer ks1") && !contains(s: own_contended, p: "auth=Bearer ks2"), observed: one_line(s: own_contended)),
     case_of(identity: "dev_retention_refuses_a_new_session_and_a_bound_session_returns", held: contains(s: ret_1, p: "auth=Bearer kr") && contains(s: ret_1, p: "\n200 exit=0") && contains(s: ret_2, p: "\n429 exit=0") && !contains(s: ret_2, p: "upstream=") && contains(s: ret_1_again, p: "auth=Bearer kr") && contains(s: ret_1_again, p: "\n200 exit=0"), observed: concat(one_line(s: ret_2), one_line(s: ret_1_again))),
-    // RENDER TO DECISION (review of fb2594de: the reader was witnessed only against JSON modeled on the live host,
-    // and the checked-in router emitted none of the fields it required). The real stats answer of the rendered
-    // dev router, holding a waiter bound to its own full engine (own-1 on s1, model m-s) and an unbound one
-    // refused by retention (ret-2, model m-r), is read by the AWS allocator's own reader: the router counts the
-    // unbound waiter as demand a rented m-r card could serve, and the waiter held for its own engine as none.
-    // ...and through to the allocator's purchase predicate (product.fabric.flex_aws_apply flex_aws_asks): a card of
-    // m-r is asked for, a card of m-s is not.
     case_of(identity: "dev_rented_demand_reads_into_the_allocator", held: (rented_unplaceable_for(text: pending_stats, model: "m-r") >= 1) && (rented_unplaceable_for(text: pending_stats, model: "m-s") == 0) && contains(s: pending_stats, p: "\"m-s\":\{") && rented_asks(text: pending_stats, model: "m-r") && !rented_asks(text: pending_stats, model: "m-s"), observed: one_line(s: pending_stats)),
-    // RETENTION IS ADMISSION (review of e50999ce): aq1 has free active slots and its one retained conversation; the
-    // new warm-2 is refused, the router reports the pool not full by active turns, and still counts warm-2 as demand
-    // no rented row can place -- which the allocator reads as an ask for a second m-q card.
     case_of(identity: "dev_a_waiter_an_owned_slot_can_take_is_not_rented_demand", held: w16.success && owned_room_copy.exit_code == 0 && owned_room_reloaded.exit_code == 0 && contains(s: owned_room_models, p: "4329") && (rented_unplaceable_for(text: warm_stats, model: "m-q") == 1) && (rented_unplaceable_for(text: owned_room_stats, model: "m-q") == 0) && !rented_asks(text: owned_room_stats, model: "m-q"), observed: one_line(s: owned_room_stats)),
-    // 11 (review of 4a2bfbe4): a waiter held for its own engine takes that engine's free slot before a flexible waiter
-    // can, so one held and one flexible waiter beside one free slot leave the flexible one as demand.
     case_of(identity: "dev_a_waiter_held_for_its_engine_takes_that_slot_before_a_flexible_one", held: w17.success && w18.success && w19.success && bound_binds_copy.exit_code == 0 && bound_binds_reloaded.exit_code == 0 && bound_waits_copy.exit_code == 0 && bound_waits_reloaded.exit_code == 0 && bound_slot_copy.exit_code == 0 && bound_slot_reloaded.exit_code == 0 && contains(s: bound_binds_models, p: "4330") && contains(s: bound_waits_models, p: "4331") && contains(s: bound_slot_models, p: "4332") && contains(s: bound_first, p: "auth=Bearer koq") && contains(s: bound_first, p: "\n200 exit=0") && contains(s: bound_refused, p: "\n429 exit=0") && (rented_unplaceable_for(text: bound_slot_stats, model: "m-q") == 1) && rented_asks(text: bound_slot_stats, model: "m-q"), observed: concat(one_line(s: bound_refused), one_line(s: bound_slot_stats))),
-    // 11b: an uncapped rented row is bounded by its retention, so a new conversation it refused there is demand.
     case_of(identity: "dev_an_uncapped_rented_row_at_full_retention_is_demand", held: w20.success && uncapped_copy.exit_code == 0 && uncapped_reloaded.exit_code == 0 && contains(s: uncapped_models, p: "4333") && contains(s: unc_1, p: "auth=Bearer kaqu") && contains(s: unc_1, p: "\n200 exit=0") && contains(s: unc_2, p: "\n429 exit=0") && (rented_unplaceable_for(text: uncapped_stats, model: "m-q") == 2) && rented_asks(text: uncapped_stats, model: "m-q"), observed: concat(one_line(s: unc_2), one_line(s: uncapped_stats))),
-    // 11c: a conversation served under one name leaves no wait under another, so a turn already done holds no slot.
     case_of(identity: "dev_a_conversation_served_on_the_alias_no_longer_waits_on_its_model", held: w21.success && alias_retry_copy.exit_code == 0 && alias_retry_reloaded.exit_code == 0 && contains(s: alias_retry_models, p: "4334") && contains(s: alias_retry, p: "auth=Bearer koq") && contains(s: alias_retry, p: "\n200 exit=0") && (rented_unplaceable_for(text: alias_retry_stats, model: "m-q") == 1) && contains(s: flexible_retry, p: "auth=Bearer koq") && contains(s: flexible_retry, p: "\n200 exit=0"), observed: concat(one_line(s: alias_retry), one_line(s: alias_retry_stats))),
     case_of(identity: "dev_a_retention_full_rented_row_is_demand_the_allocator_buys_for", held: w14.success && admission_copy.exit_code == 0 && admission_reloaded.exit_code == 0 && contains(s: admission_models, p: "4327") && contains(s: warm_1, p: "auth=Bearer kaq1") && contains(s: warm_1, p: "\n200 exit=0") && contains(s: warm_2, p: "\n429 exit=0") && contains(s: warm_stats, p: "\"full\":false") && (rented_unplaceable_for(text: warm_stats, model: "m-q") == 1) && rented_asks(text: warm_stats, model: "m-q"), observed: concat(one_line(s: warm_2), one_line(s: warm_stats))),
-    // A WITHDRAWN RENTED ROW IS KNOWN, NOT A CONFLICT (review of e50999ce): warm-1's binding names aq1, now out of
-    // service; it resumes with its explicit model and is re-placed on aq2, where the unknown-row rule answered 409.
     case_of(identity: "dev_a_binding_to_an_out_of_service_rented_row_is_re_placed", held: w15.success && withdrawn_copy.exit_code == 0 && withdrawn_reloaded.exit_code == 0 && contains(s: withdrawn_models, p: "4328") && contains(s: resumed, p: "auth=Bearer kaq2") && contains(s: resumed, p: "\n200 exit=0"), observed: one_line(s: resumed)),
     case_of(identity: "dev_refused_turns_are_stranded_demand_cleared_on_success", held: contains(s: pending_stats, p: "\"m-r\":\{") && contains(s: pending_stats, p: "\"m-s\":\{") && contains(s: pending_stats, p: "\"oldest_s\"") && contains(s: own_after, p: "\n200 exit=0") && !contains(s: cleared_stats, p: "\"m-s\":\{") && contains(s: cleared_stats, p: "\"m-r\":\{"), observed: one_line(s: pending_stats)),
     case_of(identity: "dev_rented_turns_are_metered_and_the_rented_pool_reported", held: contains(s: rented_stats, p: "\"usage_all\"") && contains(s: rented_stats, p: "\"billing\":\"rented\"") && contains(s: rented_stats, p: "\"unmeasured_requests\":11") && contains(s: rented_stats, p: "\"rented\":\{") && contains(s: rented_stats, p: "\"full\":"), observed: one_line(s: rented_stats)),
@@ -1375,10 +1090,6 @@ fn falsifier_cases(daemon_control: DaemonReading) -> List<FalsifierCase> {
     case_of(identity: "bindings_keep_the_live_key_scheme_in_router_state", held: contains(s: dev_text(), p: "lua_shared_dict router_state ") && !contains(s: dev_text(), p: "router_bindings") && contains(s: dev_text(), p: "state:get('session:' .. session)") && contains(s: dev_text(), p: "state:set('session:' .. session, pick.name") && contains(s: dev_text(), p: "k:sub(1, 8) == 'session:'"), observed: ""),
     case_of(identity: "a_refused_layout_refuses_the_h11_projection_and_stops_the_write", held: h11_summary_is_refused(text: h11_projection_summary(layout: h11_refused_layout(), engines: h11_population_with_ungranted())) && h11_refused_layout_stops_the_write(), observed: h11_projection_summary(layout: h11_refused_layout(), engines: h11_population_with_ungranted())),
     case_of(identity: "a_granted_replica_without_or_with_two_namings_is_refused", held: h11_summary_is_refused(text: h11_projection_summary(layout: host_6ce85c_layout, engines: h11_without_one_granted_naming())) && h11_summary_is_refused(text: h11_projection_summary(layout: host_6ce85c_layout, engines: h11_with_a_duplicate_naming())), observed: concat(h11_projection_summary(layout: host_6ce85c_layout, engines: h11_without_one_granted_naming()), concat(" | ", h11_projection_summary(layout: host_6ce85c_layout, engines: h11_with_a_duplicate_naming())))),
-    // SRV3 AND SRV4 ARE PROJECTED BY THE SAME RULE (2026-11-09): one row per granted replica, from the layout that
-    // grants it. A refused srv3 layout, an unnamed replica and a stale naming each stop the write; the one
-    // layer-split replica yields one row for two devices; srv4's single endpoint is the one the operator route
-    // fronts. The first three are the REDs a hand-typed srv3 row would sail through.
     case_of(identity: "srv3_rows_come_from_srv3_layout: a refused srv3 layout stops the write", held: srv3_refused_layout_stops_the_write(), observed: h11_projection_summary(layout: h11_refused_layout(), engines: router_dev_srv3_namings())),
     case_of(identity: "a_second_srv3_replica_without_its_own_naming_refuses_the_write", held: srv3_second_replica_without_a_naming_refuses(), observed: h11_projection_summary(layout: srv3_with_a_second_replica(), engines: router_dev_srv3_namings())),
     case_of(identity: "a_srv3_naming_whose_group_nothing_grants_refuses_the_write", held: srv3_naming_for_a_group_nothing_grants(), observed: h11_projection_summary(layout: srv3_layout, engines: [RouterDevReplicaNaming { group: "strata-pool-old", name: "srv3-strata", scheme: UpstreamHttp, port: 18080, tls_name: Absent, anchor: AnchorStrataProfile { profile: srv3_strata_profile }, retiring: [] }])),
@@ -1489,8 +1200,6 @@ fn falsifier_expected_identities() -> List<String> {
   ]
 }
 
-// One row is one line: the reader joins rows by line, so an observed value that spans lines (nginx -t's
-// two lines, a 503 page) is written with its line breaks as the two characters \n.
 fn one_line(s: String) -> String {
   join(split(s: s, delimiter: "\n"), "\\n")
 }
@@ -1499,14 +1208,6 @@ fn case_row(c: FalsifierCase) -> String {
   join(["case ", c.identity, if c.held { " held" } else { " not_held" }, " observed=", one_line(s: c.observed), "\n"], "")
 }
 
-// THE ROW CASES RUN FIRST AND ON EVERY HOST: they read the emitted rows and text and need no effect, so a
-// host without a daemon still reports them, and a red row case is not held there either. Only the process
-// cases wait on the daemon.
-// Completeness is an identity join, not a count equality (gunbc.design_argument::fail_closed): the roster line is DERIVED from the cases
-// that ran (the precedent is gunbc.instruments.native_allocation_observation), so the harness's
-// one-for-one roster/rows join can never be fed a roster that drifted from the cases. The declared
-// expected list stays the denominator: it is joined against the ran identities by set equality, and a
-// case dropped, renamed or never run -- or an expectation no case carries -- refuses the terminal.
 fn strings_same_set(a: List<String>, b: List<String>) -> Bool {
   count(a) == count(b) && all(a, x => any(b, y => x == y)) && all(b, x => any(a, y => x == y))
 }

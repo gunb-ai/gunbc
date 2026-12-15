@@ -33,12 +33,6 @@ data workspace_executor_script_name: String = "workspace-commissioning-executor.
 
 data workspace_executor_helper_name: String = "workspace-commissioning-helper"
 
-// Installed in the SAME root-owned, tree-receipted controller release. The helper is a bounded
-// adapter into the existing DAG authorities; the waiting process is Bash. This is not enabled at
-// boot: reviewed fleet apply starts a particular slot transaction. RemainAfterExit preserves a
-// completed submitting identity so retrying `start` does not immediately create a second actor.
-// Restart=no keeps a failed submission outstanding for journal recovery, not an automatic retry.
-// The dispatcher must inspect the journal/unit before resetting a completed or failed unit.
 fn workspace_executor_unit_file(release_dir: String, fleet_lock: String, wait_bound: Second) -> SystemdUnitFile {
   ServiceUnitFile {
     unit: [Description { text: "gunbc guarded workspace commissioning executor" }],

@@ -1,0 +1,20 @@
+module test.claim.sk11_dotted_local3
+
+test fn w_dotted_call_ignores_local_closure() -> Bool {
+  let list_head: fn(List<Int>) -> Int = fn(xs) { 7 }
+  match std.algebra.list_head(xs: [3, 4]) {
+    std.optional.Present { value: v } => v == 3
+    std.optional.Absent => false
+  }
+}
+
+test fn w_dotted_call_ignores_param_shadow() -> Bool {
+  probe(list_head: fn(x) { 7 })
+}
+
+fn probe(list_head: fn(Int) -> Int) -> Bool {
+  match std.algebra.list_head(xs: [5]) {
+    std.optional.Present { value: v } => v == 5
+    std.optional.Absent => false
+  }
+}

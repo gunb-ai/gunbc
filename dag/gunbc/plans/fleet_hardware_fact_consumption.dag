@@ -7,10 +7,6 @@ import std.dissolution { unbound_dissolution }
 import std.markdown { MarkdownBlock, MarkdownTableRow, TableBlock, AlignNone }
 import gunbc.plan { Plan, PlanRetiresWhen, PlanIsAuthorityOnly }
 import gunbc.markdown_helpers { h2, p, li, ul, cell, row }
-// The two modules that carry srv1's interconnect and boot-time power-cap readings, imported because the table
-// below COMPUTES its evidence column from their joins. Review 92338 was right that naming a module inside a
-// text string is not consumption: nothing outside the tests executed these joins, so a whole-table retyping of
-// them would have rendered identically. The column is where a reading either reaches a consumer or does not.
 import gunbc.fleet.gpu_interconnect_observation {
   gpu_pair_peer_access_is_absent, gpu_pair_interconnect_readings_complete, srv1_acs_redirects_at_both_root_ports,
   srv1_iommu_translates_both_gpu_groups, srv1_gpu_peer_access_readings, srv1_collective_transport_readings,
@@ -21,61 +17,28 @@ import gunbc.fleet.gpu_power_cap_boot_state {
   srv1_power_cap_boot_units, srv1_cap_application_claims, srv1_gunbc_cap_unit_presence, unit_lines_can_fail,
   gunbc_cap_unit_is_installed, boot_cap_actually_reduces_the_device_default, board_rests_on_its_own_default,
   cap_application_claim_starts_from_the_device_default,
-  // The 2026-11-24 hand-applied caps, imported because the two srv3/srv4 rows below COMPUTE their evidence column
-  // from them: the roster, what each cap says it reaches, and the read each unread digest carries.
   hand_applied_cap_mechanisms, hand_applied_cap_mechanisms_on, cap_unit_digest_discharge_read,
   declared_path_host_hash_read, EveryCardOnTheHost, OneCardByUuid,
-  // The render/transcription folds and the row whose bytes were never quoted: imported because the evidence
-  // column below runs them, so a digest presented as read without bytes or a render behind it reddens the cell.
   srv4_cap_unit_render_is_the_host_file, ken_t10_script_transcription_is_the_host_file,
   cap_mechanisms_with_unread_lines,
 }
-// The CPU frequency ceiling the operator applied on the same day, for the same reason: the table below asks the
-// cap module what each host's ceiling is and what read it owes, and renders the answer.
 import gunbc.fleet.cpu_freq_cap_boot_state {
   cpu_freq_cap_mechanisms, cpu_freq_cap_mechanisms_on, cpu_freq_cap_standing_discharge_read,
   cpu_freq_ceiling_standing_read, ceiling_backed_by_a_reading,
   CeilingStands, CeilingSuperseded, CeilingStandingUnsaid,
 }
-// The confounded 2026-11-24 wattage pair, asked here whether either half has crept into a priced figure.
 import gunbc.fleet.fleet_host_power { confounded_host_power_readings, host_figure_is_still_inferred }
 import gunbc.fleet.fleet_host_identity {
   operator_host_e2d4b7, operator_host_srv1, operator_host_srv3, operator_host_srv4,
 }
 import gunbc.fleet.fleet_physical_inventory { gpu_board_01, gpu_board_04 }
 
-// FLEET HARDWARE FACTS, CONSUMED (operator, 2026-11-07). The operator's intent, in their words: changing
-// the installed hardware or an operating decision should change the generated configuration, admission
-// decision or capacity calculation it bears on, and the repository should retain that intent. srv1's
-// two-card configuration (an RTX PRO 6000 Max-Q beside an RTX PRO 6000 Workstation card, both capped at
-// 300 W by the operator, on an ASRock PG-1600G) is the first complete example.
-//
-// THIS CARRIER OWNS NO FACT. Each fact already has a home (the assembly, the inventory, the device
-// observation, the cap policy, the extdeps rows); each consumer already has an owner module. What this
-// carrier holds is the MIGRATION between them: one row per consumer that must come to read the hardware
-// authority instead of an independent authoring or a bypass, naming the owner, the inputs, what is
-// superseded, what the row waits on, and the evidence that closes it. Where another program already owns
-// a consumer (host_thermal_operating_point owns runner thermal restrictions and fan adoption), the row
-// points at that program and does not restate its design.
-//
-// Rows were read against gunbc main 613e59301a78 and the operator's design review of the same day.
-
-// Which first-hand readings a row's evidence column is computed from. A tag rather than a sentence, because
-// the renderer must not decide what a row is about by matching its prose, and a row that owes no readings says
-// so as a case instead of leaving the cell blank.
 type MigrationReadings
   = ReadingsNotOwed
   | Srv1InterconnectReadings
   | Srv1PowerCapReadings
-  // The caps the operator applied by hand on srv3, srv4 and ken on 2026-11-24: the GPU cap mechanisms and
-  // their digests, the CPU ceiling and its standing, and the wattage pair that moved with the load.
   | HandAppliedPowerCapReadings
 
-// The four completion states, kept separate per row: the fact is modeled; the decision is adopted; the host
-// matches (an independent readback); the setting survives the relevant lifecycle (reboot, device
-// reinitialization, a device appearing). A row closes only on the evidence its closure names, never on a
-// merged model alone -- gunbc.design_argument::separation_of_authority, four states that a single
-// "migrated" flag would flatten.
 type MigrationStanding
   = MigrationUnstarted
   | MigrationStartedHere { what: NonEmptyStr }
@@ -83,7 +46,6 @@ type MigrationStanding
 
 type ConsumerMigrationRow {
   consumer: NonEmptyStr
-  // Which readings the evidence column is computed from (see MigrationReadings).
   readings: MigrationReadings
   owner: DeclarationRef
   inputs: NonEmptyStr
@@ -228,21 +190,6 @@ data fleet_hardware_consumer_migrations: List<ConsumerMigrationRow> = [
     closes_on: "every consumer's population is derived from physical units with an explicit disposition per unit",
     standing: MigrationUnstarted,
   },
-  // THE FRONTIER THIS CHANGE DECLARES AND DOES NOT CROSS. The 2026-11-24 caps were applied by hand; the
-  // operator's final-state pass of 22:03-22:05 UTC then quoted what it could -- every digest in full, and the
-  // bytes of the CPU cap unit, its script, srv4's GPU cap unit and ken's T10 cap script, which this model now
-  // EMITS and compares digest against digest (gunbc.fleet.cpu_freq_cap_boot_state
-  // cpu_freq_cap_unit_render_matches_every_host_read, gunbc.fleet.gpu_power_cap_boot_state
-  // srv4_cap_unit_render_is_the_host_file) rather than restating. What that pass left unread stays declared
-  // unread (gunbc.design_argument::fail_closed -- an invented byte is worse than an empty cell): srv3's drop-in
-  // bytes, whose final digest came without its file because the file moved under the day, and ken's cap UNIT
-  // bytes, the script behind it having been transcribed (cap_mechanisms_with_unread_lines). The read that would
-  // close this is a fleet-converge OBSERVE leg. It is not writable today: mode
-  // runner_host_file_observe visits only files the model declares
-  // (gunbc.runner.runner_host_file_converge runner_host_file_desired_population_from_uid_reading) and reports
-  // standing against declared content, never a hash of an arbitrary path, and none of these paths is in any
-  // declared population -- which is why the digests are markings rather than values, and why no host was touched
-  // to obtain them.
   ConsumerMigrationRow {
     consumer: "CPU clock realization, and the cap files' own hashes",
     readings: HandAppliedPowerCapReadings,
@@ -258,12 +205,6 @@ data fleet_hardware_consumer_migrations: List<ConsumerMigrationRow> = [
   },
 ]
 
-// THE EVIDENCE COLUMN, COMPUTED FROM THE READING MODULES. Every phrase here is the output of a join in
-// gunbc.fleet.gpu_interconnect_observation or gunbc.fleet.gpu_power_cap_boot_state, so rendering this plan
-// EXECUTES the readings: if the pair's peer-access rows were retyped as possible, or the boot unit stopped
-// addressing the card the device row names, this column changes and so does the generated table. That is what
-// "the readings reach their consumer" has to mean for a plan whose whole body is text -- and review 92338 was
-// right that the earlier version, which named both modules only inside strings, executed neither.
 fn migration_evidence_text(r: ConsumerMigrationRow) -> String {
   match r.readings {
     ReadingsNotOwed => "no first-hand reading is owed by this row yet"
@@ -273,11 +214,6 @@ fn migration_evidence_text(r: ConsumerMigrationRow) -> String {
   }
 }
 
-// THE HAND-APPLIED CAPS, ASKED OF THE MODULES THAT HOLD THEM. Same rule as the srv1 columns above (review
-// 92338): a phrase here is the output of a join, so rendering the plan EXECUTES the record. What each phrase
-// refuses to let the table say: a cap mechanism that vanished, a cap that quietly stopped claiming the whole
-// host, a hash quoted with its middle elided being presented as read, a CPU ceiling whose standing was asserted
-// without the read it owes, and a wattage pair that left the load confound behind and reached a priced figure.
 fn cap_mechanisms_recorded_phrase() -> String {
   let on_srv3 = hand_applied_cap_mechanisms_on(host: operator_host_srv3)
   let on_srv4 = hand_applied_cap_mechanisms_on(host: operator_host_srv4)
@@ -292,11 +228,6 @@ fn cap_reaches_every_card_phrase() -> String {
   }) { "each cap reaches every card on its host" } else { "A CAP CLAIMS ONLY ONE CARD, WHICH THE 2026-11-24 READ DID NOT SHOW" }
 }
 
-// Each digest is in one of the honest states: a whole value the model can stand behind -- which here means the
-// render or transcription fold actually RAN (the model's emitted bytes equal what the host hashed), or srv3's, a
-// whole value with no bytes yet, which cap_mechanisms_with_unread_lines keeps visible rather than absorbed -- or
-// a head-and-tail marking carrying the one hash read it owes. A digest promoted without bytes or a fold behind
-// it, or a fold that drifted from the host, reddens the cell here rather than leaving it silently green.
 fn cap_digests_verifiable_phrase() -> String {
   let each_honest = hand_applied_cap_mechanisms.all(m => match cap_unit_digest_discharge_read(d: m.content_digest) {
     Present { value: owed } => (owed as String) == (declared_path_host_hash_read as String)
@@ -308,11 +239,6 @@ fn cap_digests_verifiable_phrase() -> String {
     } else { "A CAP FILE DIGEST CLAIMS MORE THAN ITS BYTES SUPPORT" }
 }
 
-// THE SAME RULE THE OTHER PHRASES RUN, applied to the ceiling's standing: a ceiling that stands must have been
-// READ holding (its read-back arm sits on the row), and a ceiling whose standing is not settled must carry the
-// read that would settle it. Today every host answers the first way; the second arm is what the row would look
-// like if a report ever conflicted again -- and a row claiming CeilingStands with no read behind it, or an
-// unsaid standing without its obligation, reddens the cell.
 fn cpu_ceiling_standing_phrase() -> String {
   let each_answers_with_its_read = cpu_freq_cap_mechanisms.all(m =>
     match m.standing {
@@ -338,8 +264,6 @@ fn hand_applied_power_cap_evidence() -> String {
   join([cap_mechanisms_recorded_phrase(), "; ", cap_reaches_every_card_phrase(), "; ", cap_digests_verifiable_phrase(), "; ", cpu_ceiling_standing_phrase(), "; ", confounded_wattage_phrase()])
 }
 
-// Each phrase is its own fn so each can be asked, and failed, on its own -- and so the table's cell is a
-// composition of answers rather than a sentence someone agreed with.
 fn peer_access_phrase() -> String {
   if gpu_pair_peer_access_is_absent(host: operator_host_srv1, left_board: gpu_board_04, right_board: gpu_board_01) { "peer access refused in both directions" } else { "PEER ACCESS NOT ESTABLISHED" }
 }
@@ -360,8 +284,6 @@ fn iommu_phrase() -> String {
   if srv1_iommu_translates_both_gpu_groups() { "SMMU translating" } else { "SMMU NOT TRANSLATING" }
 }
 
-// A reading whose warrant is an Unread carries the obligation to re-read it; that obligation showing up here
-// is the table admitting it is not done, which is the point of rendering it.
 fn reread_phrase() -> String {
   let owed_here = srv1_gpu_peer_access_readings.any(r => match srv1_reading_obligation(w: r.warrant) {
     Absent => false

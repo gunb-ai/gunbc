@@ -6,22 +6,9 @@ import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, Recurri
 import gunbc.guarantee_rung { StructurallyGuaranteed }
 import gunbc.rung_climb { ClimbableButUnbuilt }
 
-// A SUPPLIED-INSTANCE CONFINEMENT GUARD THAT CHECKS ONLY THE ROOTS ITS AUTHOR LISTED IS NOT A
-// CONFINEMENT GUARD: the two roots the supplied row still carries from the live host sit outside the
-// list, so a write through either is green. Found 2026-11-06 by READING the fixture while PR #15794
-// converted a sandbox witness onto it; no run of any existing claim goes red on it, and that absence
-// is the finding. Filed as its own row per the manager ruling of 2026-11-06: a newly discovered error
-// class needs a row under this module, not only a sentence inside the row it was found beside.
-
 data a_supplied_instance_guard_that_omits_writable_fields_the_row_still_carries: RecurringFailureMode = RecurringFailureMode {
   identity: "a_supplied_instance_guard_that_omits_writable_fields_the_row_still_carries" as NonEmptyStr,
 
-  // OUTSIDE THE LADDER, because nothing that exists exposes it: a claim writing at a live-host root
-  // through either unguarded field satisfies every arm of the guard, so the wrongness has no observable
-  // and therefore no rung (gunbc.design_argument::guarantee_ladder puts silent wrongness below the ladder rather than on it).
-  // The ceiling is structural because the population is derivable from ONE declared row type instead of
-  // observed, so the covered set can stop being authored. ClimbableButUnbuilt: the arm shape is writable
-  // now and nothing awaits a declaration.
   rung: RungRead {
     found_at: FoundBelowTheLadder,
     standing: BelowCeiling {

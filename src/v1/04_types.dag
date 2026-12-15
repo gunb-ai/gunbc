@@ -71,28 +71,10 @@ fn resolved_type(n: Node) -> Node {
   }
 }
 
-// AN ARROW'S inferred IS ITS RETURN TYPE, NOT ITS OWN TYPE: make_callable_type and
-// parse_callable_type_expr store the codomain there, so reading it as "the type this child
-// denotes" answered `Int` for the element of `List<fn() -> Int>` and every binding drawn from that
-// element -- a lambda parameter, a match arm -- lost its callability and its call refused as
-// `function 'r' not found in scope`. An Arrow child denotes itself.
-// gunbc.recurring_failure_mode arity_proxy_for_callability_misroutes_a_found_local.
 fn child_type_node(ch: Node) -> Node {
   if ch.inferred != none && (ch.connective != Arrow) { resolved_type(n: ch) } else { ch }
 }
 
-// THE JOIN'S ELEMENT READ -- the single reader both container-descend and container-alias-descend arms use
-// (one authority for the subject; gunbc.design_argument::earliest_unjustified_boundary). An element of a container is read by its SHAPE. A bare leaf slot
-// (no children) only NAMES a type: read it through child_type_node to what it resolves to. An unsolved one --
-// the empty list's element -- then arrives as its type variable, and node_type_compatible defers on a type
-// variable, so the empty list joins any List<X> (the corpus shapes std.materialization_ladder's
-// ladder_distinct_identities and v2.workflow.native_route_progress_guard's native_progress_report, which a blanket nominal read refused by handing back the bare slot,
-// whose inferred is a resolution, not a type variable, so nothing deferred). A resolved leaf arrives as the
-// use node it names. An APPLIED element (children) is compared by its head, so it is kept as its own nominal
-// node -- reading it through child_type_node handed back the declaration-body expansion (FreeMonoid<Symbol>
-// -> Disj Empty | Cons), and the join refused a pair both authors wrote as List<QualifiedName>
-// (recurring failure mode type_alias_identity_decided_by_spelling_at_each_check). This matches child_type_node on every leaf and generic on every
-// application: it changes behaviour only where each was individually wrong at the join.
 fn join_element_type(slot: Node) -> Node {
   if slot.children |> count == 0 { child_type_node(ch: slot) } else { slot }
 }
@@ -104,26 +86,6 @@ fn is_type_expr_annotation(n: Node) -> Bool {
   }
 }
 
-// THE CANONICAL SPELLING OF THE FINITE CARRIER IS THE SAME CARRIER AS ITS ALIAS. std.types declares
-// `type Set<element> = FinitePowerSet<element>`, and gunbc.design_argument::single_authority makes an alias and the carrier it
-// names ONE thing with ONE Rust type -- the declared shape and the realized shape are the same carrier
-// "not two, and the emitter never asks which to use". The host container used to be read off the ALIAS
-// roster alone, which answers for `Set` and misses the canonical name (the roster registers it with
-// canonical_spelling_sorts_ahead_of_alias_reason, std.algebra), so one carrier was emitted twice: the
-// OrdSet/BTreeSet realization wherever a position was spelled `Set`, and the std.algebra profile RECORD
-// wherever the same position was spelled `FinitePowerSet` -- including the alias's own right-hand side,
-// which is why std_types.rs carried `pub type Set<Element> = Rc<crate::std_algebra::FinitePowerSet<Element>>`
-// while every `Set` position lowered to `Rc<BTreeSet<Element>>`. A value built at one position could not
-// flow into the other (E0308), which is the element half of the keyed fork #14880 closed for
-// `Map`/`FinitelySupportedFunction` (32 E0308 in the regenerated std_algebra.rs). The algebra row
-// decides which spelling, never a literal here.
-// Only THIS algebra joins the roster read: the free-monoid spelling is a v2 inductive with constructors
-// of its own, and PointwisePower has no host inhabitant to lower to -- the retirement of its byte-identical
-// fossil row (extdeps.languages.rust types.dag) is what makes `coerce_container_template` a safe fact.
-// RESIDUE: keyed on the leaf spelling, not on the declaration identity std.algebra.FinitePowerSet; the
-// emitter reaches only the authored spelling here. gunbc.recurring_failure_mode
-// emitter_element_container_lowering_is_keyed_by_leaf_spelling (same class as
-// emitter_keyed_container_lowering_is_keyed_by_leaf_spelling).
 fn node_is_finite_power_set_algebra_spelling(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   n.connective == NoConnective && container_spelling_is_algebra(name: qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: n)), algebra: "FinitePowerSet")
 }
@@ -132,27 +94,10 @@ fn node_is_collection(n: Node, source_indices: Map<String, NewlineIndex>) -> Boo
   (n.children |> count) > 0 && n.connective == NoConnective && container_head_is_lowerable(n: n, source_indices: source_indices) && (is_declared_container_alias_spelling(name: authored_name_at(source_indices: source_indices, node: n)) || node_is_finite_power_set_algebra_spelling(n: n, source_indices: source_indices))
 }
 
-// The arity conjunct is tested FIRST because it is free and the collection
-// conjunct is not: node_is_collection ends in authored_name_at, which resolves a
-// span against the newline index and slices source text on every call. Testing
-// arity first is the SAME conjunction, so the answer cannot change, and it
-// spares that lookup for every node that could not have been a keyed collection
-// anyway (gunbc.design_argument::how_to_work bare-minimum cost — a conjunction that puts its expensive
-// term first is a cost-shape defect regardless of the realized n).
 fn node_is_keyed_collection(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   (n.children |> count) == 2 && container_head_is_lowerable(n: n, source_indices: source_indices) && (node_is_collection(n: n, source_indices: source_indices) || node_is_keyed_algebra_spelling(n: n, source_indices: source_indices))
 }
 
-// THE KEYED ALGEBRA'S OWN SPELLING IS THE SAME CARRIER AS ITS ALIASES. std.algebra now writes
-// `FinitelySupportedFunction<K, V>` where it wrote `Map<K, V>`; that spelling is deliberately not
-// an alias row (canonical_spelling_sorts_ahead_of_alias_reason), so node_is_collection missed it
-// and the Rust emitter rendered the algebra STRUCT beside HashMap callers (E0308). Only the keyed
-// algebra is admitted here: the element algebras' own spellings (FreeMonoid) are v2 declarations
-// with their own representation and must not lower to a host container by spelling.
-// RESIDUE: this keys on the leaf spelling, not the declaration identity std.algebra.FinitelySupportedFunction;
-// the emitter reaches only the authored spelling here. Tracked by gunbc.recurring_failure_mode
-// emitter_keyed_container_lowering_is_keyed_by_leaf_spelling (same class as
-// host_seam_realization_is_keyed_by_primitive_spelling).
 fn node_is_keyed_algebra_spelling(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   n.connective == NoConnective && container_spelling_is_algebra(name: qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: n)), algebra: "FinitelySupportedFunction")
 }
@@ -171,61 +116,16 @@ fn node_is_element_collection(n: Node, source_indices: Map<String, NewlineIndex>
   (c.children |> count) == 1 && node_is_collection(n: c, source_indices: source_indices)
 }
 
-// THE SAME ALGEBRA DECISION `node_is_element_collection` MAKES, READ ONCE MORE AND NOT TWICE. This
-// predicate and its neighbour must not answer from two different registries: `node_is_collection`
-// admits both registered spellings of the power-set carrier (the alias roster and the carrier's
-// algebra row), so a leaf-literal "Set" comparison HERE puts the two answers out of step -- the type
-// is an element collection and not a set at once, and every consumer that distinguishes the two
-// inherits the disagreement. Two of them execute, both measured (see the RFM row below):
-// `type_is_ordered_element_run` then calls a `FinitePowerSet<Int>` an ordered run, so std.algebra's
-// `ReceiverElementOrSelf` and the emitter's `rust_append_call_is_concat_form` CONCATENATE a set
-// appended to a list of sets instead of snocing it as one element; and
-// `v1.compiler.emit_rust`'s set branch reaches the element Ord validation
-// (`rust_btree_set_element_ord_eligible`) only through this predicate, so the canonical spelling
-// silently skips the refusal its alias gets. Both spellings are registered rows of ONE carrier
-// algebra (std.algebra's FinitePowerSet carrier carries the alias row `Set`), which is the fact
-// being unified here -- not a declaration identity, which is the later rung the RFM below names.
-// The element-collection shape test stays on the neighbour, so arity and the collection-carrier
-// requirement are unchanged: one argument, resolving to a collection carrier, whose algebra is
-// FinitePowerSet.
-// RESIDUE: the leaf-literal fallback in `expected_type_is_set_collection` (v1.compiler.infer
-// `last == "Set"`) still consults a spelling, and it gates the kernel `empty_set()` admission rather
-// than this renderer question; generalizing it belongs with the same roster rule as the other
-// spelling-check sites, not here. gunbc.recurring_failure_mode
-// emitter_element_container_lowering_is_keyed_by_leaf_spelling names the trigger that retires both:
-// the resolver recording a declaration reference on every type reference.
 fn node_is_set_collection(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   node_is_element_collection(n: n, source_indices: source_indices) && node_is_finite_power_set_algebra_spelling(n: n, source_indices: source_indices)
 }
 
-// IS THIS TYPE AN ORDERED RUN OF ELEMENTS -- the free monoid's own shape? ONE QUESTION, ONE
-// AUTHORITY, TWO READERS: the inference of a dual-form argument (std.algebra's
-// `ReceiverElementOrSelf`, the free-monoid `append` row) asks it of the argument's TYPE to decide
-// whether the call concatenates a run or snocs an item, and the Rust emitter asks it of the same
-// argument at the lowered call seam (v1.compiler.emit_rust `type_node_is_ordered_element_run`). The
-// model answers the same question of the VALUE at runtime -- v1_interpreter's `method_call.concat`
-// arm merges `value_to_list_carrier(arg)` and pushes anything else as one item. Three answers, one
-// fact read three ways; a reader that guessed by NAME is how `append(acc, [v])` came to type its
-// accumulator as a list OF lists, the E0308 this predicate closes. The string exclusion stays with
-// each reader, because it is a carrier fact and the carriers differ: the emitter consults its
-// target's table of string spellings (`is_rust_string_like`), inference has only the authored kernel
-// name (`type_is_kernel_string` below, with its residue recorded there).
 fn type_is_ordered_element_run(t: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   t.return_cardinality != CardOptional
     && node_is_element_collection(n: t, source_indices: source_indices)
     && !node_is_set_collection(n: t, source_indices: source_indices)
 }
 
-// THE MODEL'S STRING TEST, read at the type level: v1_interpreter's `method_call.concat` arm answers
-// `Value::Str` FIRST and pushes the argument as one item before it ever asks `value_to_list_carrier`,
-// so a string is an atom to the model and never a run. `String` is `FreeMonoid<Char>` in this
-// substrate, so a structurally spelled string would satisfy node_is_element_collection; the Rust
-// realization closes the same gap with its own carrier test (v1.compiler.emit_rust
-// `type_node_is_ordered_element_run`, which excludes `is_rust_string_like`) because that reader has a
-// target table of string spellings and inference has none -- inference has only the authored kernel
-// name. RESIDUE FOR THE ROSTER, NOT FOR THIS DEFECT: a `FreeMonoid<Char>`-spelled string reaching a
-// dual-form position of an OPEN accumulator would still read as a run here, exactly as it mis-reads
-// today; the corpus spells strings `String`, and a name-free string registry is the missing fact.
 fn type_is_kernel_string(t: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: t)) == "String"
 }
@@ -294,28 +194,6 @@ fn reground_alias_carrier_identity(n: Node, source_indices: Map<String, NewlineI
   }
 }
 
-// THE CONTAINER HEAD IS THE DECLARATION IT NAMES, NOT THE SPELLING WRITTEN. The emitter's container
-// rosters (node_is_collection and the keyed/set joins built on it, plus emit_container /
-// coerce_container_template) are keyed by the bare leaf spelling. For a head written as a full path
-// that leaf key is a liability: std.types.List, Map, Set at a field, parameter or return must lower to
-// the host carrier the DECLARATION names (Vec / HashMap / BTreeSet) exactly as the bare spelling does,
-// while a List / Map / Set declared in an UNRELATED module and referenced by its full path must be
-// refused the lowering and keep its own representation. The two share a leaf; only the resolved
-// declaration separates them (gunbc.recurring_failure_mode
-// ::emitter_element_container_lowering_is_keyed_by_leaf_spelling).
-//
-// AUTHORITY: std.kernel_spelling carries std.types::{List,Map,Set} as rows whose declaring identity is
-// (std.types, name) with ForeignDeclarationRefuses, so kernel_spelling_holds_home on the declaring
-// (module_path, decl_name) is the ONE home test -- the same predicate the kernel-name readers use; this
-// adds no second resolved-declaration reader. The declaring identity is read from the AUTHORED full
-// path the reference names (the path minus the leaf), NOT from n.declaration's pointer: resolve can
-// mis-stamp a foreign homonym onto a same-named std declaration (measured), so the authored path is the
-// identity request and the home membership test answers it. This does not repair that upstream declaration
-// mis-stamp; it simply does not trust it. There is NO fallback to the leaf spelling for a
-// dotted head -- an author who wrote a full path asked for identity, and a dotted head that names no
-// container home is not a container. BARE heads keep today's leaf path (that population is PR5/6's);
-// moving the bare-keyed alias/template rosters to identity keys is the node's deferred follow-up, out
-// of scope here.
 fn dotted_head_holds_std_types_container_home(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   let authored = authored_name_at(source_indices: source_indices, node: n)
   if !contains(authored, ".") {
@@ -325,38 +203,11 @@ fn dotted_head_holds_std_types_container_home(n: Node, source_indices: Map<Strin
     if !(leaf == "List" || leaf == "Map" || leaf == "Set") {
       false
     } else {
-      // The module is the one the AUTHOR named (path minus leaf), supplied to the home membership test.
-      // It is NOT read from n.declaration's pointer: resolve can stamp a homonym's declaration to a
-      // same-named std declaration (measured: a foreign `foo.mod.List` carried std.types as its
-      // declaration module), and trusting that pointer handed the foreign head the container lowering
-      // (Vec) instead of its own record. The authored path is the identity request; the home membership
-      // test answers it. Together the leaf test (the std.types trio) and the home test admit exactly
-      // std.types::{List,Map,Set}: a foreign foo.List fails the home test, and the broader
-      // container_type_arity family -- Witness (v2.std.witness) and the algebra carriers (FreeMonoid,
-      // FinitePowerSet, ...), all keyed on the BARE name -- is NOT admitted here. This node names the
-      // three; the family is its same-class follow-up, cited Witness in the PR body. No qualified-
-      // spelling arity row is added.
       std.kernel_spelling.kernel_spelling_holds_home(module_path: v1.compiler.infer_env.qualified_all_but_last(name: authored), decl_name: leaf)
     }
   }
 }
 
-// IS A DOTTED std.types TRIO HEAD FULLY SATURATED BY ITS ARGUMENTS? This predicate answers ONE narrow
-// question, read by the closure-unbound-generic walk (v1.compiler.infer 05_emit_rust
-// type_node_has_closure_unbound_generic_atom) so it can suppress a saturated container head's OWN
-// formals. It checks (a) the AUTHORED full path names a std.types {List,Map,Set} home
-// (dotted_head_holds_std_types_container_home) and (b) the children COUNT equals that home declaration's
-// arity (container_expected_arity on the resolved std.types leaf -- never off the authored text). It is
-// NOT a general proof that the node is a type application: it does not inspect the connective, does not
-// exclude a declaration or a structural node, and does not confirm the children really are type
-// arguments. The walk that reads n.params -- the head declaration's OWN formal parameters -- would
-// otherwise report a saturated trio head's formals as free atoms (measured on the fold accumulator:
-// `|acc: std.types.Set<String>|` rendered `|acc: _|` where the byte-identical bare `Set<String>` rendered
-// Rc<BTreeSet<String>>). When this returns true the caller suppresses only n.params and STILL RECURSES
-// INTO THE ACTUAL ARGUMENTS; the caller's early return also SKIPS this node's own `inferred` check, so a
-// saturated trio head's inference is not re-examined here. A foreign foo.List (home test fails, keeps its
-// own nominal formals genuinely free until its site binds them) and every non-trio or under/over-applied
-// dotted head are left for the downstream owners unchanged. No arity row is keyed on the qualified spelling.
 fn dotted_container_formals_are_argument_bound(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   if !dotted_head_holds_std_types_container_home(n: n, source_indices: source_indices) {
     false
@@ -369,13 +220,6 @@ fn dotted_container_formals_are_argument_bound(n: Node, source_indices: Map<Stri
   }
 }
 
-// Is this head authorised to be read by the container rosters at all? A BARE head keeps today's leaf
-// path. A DOTTED head whose leaf is NOT the std.types trio is admitted EXACTLY as it was before this
-// node: its lowering is decided downstream by the algebra/alias tables (std.algebra.FinitePowerSet,
-// std.algebra.FinitelySupportedFunction and the other carriers keep their host shape), so it must not
-// be refused here. Only a dotted head whose leaf IS List/Map/Set is gated on the std.types container
-// home above -- that is what keeps a full-path List in an unrelated module out of the lowering: it is
-// classified by its resolved home, never by the leaf spelling it merely sounds like.
 fn container_head_is_lowerable(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   let authored = authored_name_at(source_indices: source_indices, node: n)
   if !contains(authored, ".") {
@@ -390,23 +234,6 @@ fn container_head_is_lowerable(n: Node, source_indices: Map<String, NewlineIndex
   }
 }
 
-// REGROUND ONLY AFTER THE HOME CHECK HAS PASSED. A dotted head written as the full path of a
-// std.types container home is rewritten to carry that home declaration's BARE name (the <kernel:NAME>
-// ident_span the emitter's bare-keyed alias/template rosters read), so the field, parameter and return
-// positions reach the Vec/HashMap/BTreeSet template instead of leaking the Dag module path verbatim into
-// the Rust type position (the recorded return-shape: `-> std.types.List<String>` emitted verbatim at
-// 1af11a56059). The stamp is minted ONLY after dotted_head_holds_std_types_container_home has
-// established the home -- a stamp on a non-home declaration would be a fabricated identity that
-// downstream mint-identity readers would believe -- and ONLY for std.types::{List,Map,Set}. The foreign
-// homonym never reaches this function and so never receives the stamp and keeps its own representation.
-// After the home check the arity is read through the HOME declaration (container_expected_arity on the
-// resolved std.types leaf -- the pre-existing std.types authority, read ONLY here once the home has been
-// established), never off the authored text; a head whose child count disagrees with the home arity is
-// left un-stamped (the normalize wall has already refused it). The bare-keyed template lookup performed
-// AFTER the reground therefore reads the HOME declaration's name, not the authored text; moving those
-// templates to identity keys is out of scope (the node defers it). This is the same reground mechanism
-// reground_alias_carrier_identity above uses for declared carriers; it differs only in deciding the name
-// from the resolved std.types container home.
 fn reground_dotted_container_head(n: Node, source_indices: Map<String, NewlineIndex>) -> Node {
   if n.connective != NoConnective { n }
   else if !dotted_head_holds_std_types_container_home(n: n, source_indices: source_indices) { n }
@@ -453,28 +280,12 @@ fn is_coproduct_type(n: Node) -> Bool { n.connective == Disj }
 fn is_leaf_type(n: Node) -> Bool { n.connective == NoConnective }
 fn is_unit_like(n: Node) -> Bool { n.connective == Conj && n.children |> count == 0 }
 
-// The three answers this walk can give. Before this type existed the walk returned
-// Bool, which has nowhere to put "I cannot classify this name": an unrecognized
-// container spelling took the same Absent arm as String and every user record and
-// came back "not under-parameterized" -- a resolution claim about a name whose
-// arity is unknown. UnderResolved and ContainerSpellingUnresolvable are different
-// states with different remedies (supply the type argument / declare the row), and
-// the collapse to Bool below is now a NAMED collapse rather than a silent one.
 type TypeResolutionVerdict
   = FullyResolved
   | UnderResolved
   | ContainerSpellingUnresolvable { name: String }
   | DivergentExpression
 
-// Refusal dominates under-resolution dominates resolution: the strongest reason
-// the walk found is the one it reports, so a refused child is never averaged away
-// by resolved siblings. review 58547: the acc match is spelled over all four
-// variants rather than a wildcard. A catch-all here would hide DivergentExpression
-// at the verdict layer in exactly the way an absent name hid it at the node layer,
-// which is the conflation this whole change exists to remove -- and the next
-// variant added would be absorbed silently instead of refusing. The arms are
-// deliberately identical in behaviour to the wildcard they replace: this states the
-// existing dominance order, it does not change it.
 fn combine_resolution_verdicts(acc: TypeResolutionVerdict, next: TypeResolutionVerdict) -> TypeResolutionVerdict {
   let stronger_of_next = match next {
     ContainerSpellingUnresolvable { name: _ } => next
@@ -490,10 +301,6 @@ fn combine_resolution_verdicts(acc: TypeResolutionVerdict, next: TypeResolutionV
   }
 }
 
-// AN ARROW IS RESOLVED WHEN ITS SIGNATURE IS: its parameter types sit in params and its codomain in
-// inferred, and it has no children, so the child walk below read every Arrow as FullyResolved. It
-// is asked first because the two checks after it read inferred as the node's OWN type, which on an
-// Arrow is the codomain.
 fn callable_resolution_verdict(n: Node, source_indices: Map<String, NewlineIndex>) -> TypeResolutionVerdict {
   let params_verdict = fold(n.params, init: FullyResolved, f: (acc, p) =>
     combine_resolution_verdicts(acc: acc, next: type_resolution_verdict(n: child_type_node(ch: param_node_type_expr(n: p)), source_indices: source_indices))
@@ -537,13 +344,6 @@ fn type_resolution_verdict(n: Node, source_indices: Map<String, NewlineIndex>) -
   }
 }
 
-// The collapse the thirteen call sites consume. A refusal reads as NOT fully
-// resolved, which is the conservative arm -- it declines to claim a resolution the
-// walk could not establish, and it never widens to the resolved answer the old
-// Absent arm gave. The located, counted report of the same class is emitted once
-// per authored occurrence by v1.compiler.normalize check_bare_containers, which
-// already owns a diagnostics channel; reporting from here instead would emit one
-// diagnostic per query per node of every recursive walk that asks.
 fn is_fully_resolved(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   match type_resolution_verdict(n: n, source_indices: source_indices) {
     FullyResolved => true
@@ -553,9 +353,6 @@ fn is_fully_resolved(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool
   }
 }
 
-// The divergence fact, asked of a type node directly. A consumer that needs to tell
-// an expression producing NO value apart from a type it could not resolve asks this;
-// asking whether the name is empty answers both at once and therefore neither.
 fn type_is_divergent(n: Node) -> Bool {
   match n.inferred {
     Present { value: inf } =>
@@ -627,18 +424,6 @@ type KernelTypeBuild {
   ty: Node
   diagnostics: List<ErrorNode>
 }
-
-// A builtin whose return type is registered as a bare type_variable_node establishes NOTHING about
-// its result, so every field access on that result falls through lookup_field_type_node's Absent
-// arm and the caller fabricates a success-shaped Primitive() in its place. That is this lane's own
-// finding one level down — a missing judgment rendered as an accepted type — and it stayed
-// invisible because the fabricated type propagates silently until some later stage asks a question
-// it cannot answer. make_kernel_record_type lets a builtin declare the product type it actually
-// returns, so the field's type is READ from the declaration rather than invented. It is the same
-// Conj-with-named-children shape lookup_field_type_node already walks for authored records, not a
-// second representation of one (gunbc.design_argument::single_authority): the kernel path and the authored path resolve fields
-// through the identical traversal, so a kernel record cannot drift from what an authored record
-// means.
 
 fn make_kernel_record_field(field_name: String, field_type: Node) -> Node {
   Node {
@@ -737,23 +522,6 @@ fn nominal_type_ref(name: String) -> Node {
   leaf_node_with_span(occurrence_identity: OccurrenceSynthetic, name: name, span: kernel_span(name: name))
 }
 
-// Positions are argument evidence only on the nominal application retained by
-// the resolver and pattern binder. An expansion alone cannot recover them, so on an
-// expansion the positional read below is UNSOUND and the diagnostic says so at the
-// position it was asked for. It is carried at advisory severity rather than blocking
-// because the evidence needed to answer correctly does not exist anywhere the caller
-// can reach -- measured, not assumed: at the fold receiver in the emitted-call-target
-// probe, base is the FreeMonoid COPRODUCT with params [T] and no argument, the
-// receiver expression's own inferred type is that same un-applied node, and the record
-// literal's field-inits carry no inferred type at all. Refusing there is a refusal the
-// author cannot discharge. The positional value is returned unchanged from what the
-// seed already returned, so nothing downstream moves; only the count is new.
-// CORRECTED BY MEASUREMENT: "the evidence does not exist" holds at THIS seam, not upstream. At
-// every site the class has fired on, an annotated twin of the same code is clean, so the argument
-// was present in authored facts and an inference dropped it -- and the placeholder returned here
-// for a dropped argument is the base itself, so the element is read as the container
-// (gunbc.recurring_failure_mode unapplied_generic_accumulator_types_element_as_container). The
-// repair is upstream at the dropping link; this seam stays advisory.
 fn algebra_child_or_placeholder(base: Node, child_index: Int, placeholder: String) -> KernelTypeBuild {
   let evidence_diags = if base.connective != NoConnective {
     [make_error_node(
@@ -771,10 +539,6 @@ fn instantiate_algebra_type(template: AlgebraTypeTemplate, base: Node, source_in
   match template {
     ReceiverSelf => KernelTypeBuild { ty: base, diagnostics: [] }
     ReceiverElement => algebra_child_or_placeholder(base: base, child_index: 0, placeholder: "T")
-    // The DECLARED contract of a dual-form position is its snoc form: an element. That is the type
-    // the argument is expected against, and it is what every call at this position is judged against
-    // today -- the dual read is not a question about the ROW, it is a question about the VALUE, and
-    // it is answered below (`unify_template`) where the argument's own inferred type is the evidence.
     ReceiverElementOrSelf => algebra_child_or_placeholder(base: base, child_index: 0, placeholder: "T")
     ReceiverKey => algebra_child_or_placeholder(base: base, child_index: 0, placeholder: "K")
     ReceiverValue => algebra_child_or_placeholder(base: base, child_index: 1, placeholder: "V")
@@ -833,52 +597,21 @@ fn enrich_kernel_type(name: String, base: Node, source_indices: Map<String, Newl
   }
 }
 
-// A CallableOf return variable binds to what a CALL of the argument produces: a lambda argument is
-// typed as its body, a function value (named, or a let-bound lambda) as its arrow, so an arrow is
-// read at its return.
-fn unify_template(template: AlgebraTypeTemplate, concrete: Node, receiver: Node, receiver_element_is_bare_inference_hole: Bool, subst: Map<String, Node>, source_indices: Map<String, NewlineIndex>) -> Map<String, Node> {
+fn unify_template(template: AlgebraTypeTemplate, concrete: Node, receiver: Node, subst: Map<String, Node>, source_indices: Map<String, NewlineIndex>) -> Map<String, Node> {
   match template {
     AlgebraTypeVariable { id: var_id } =>
       if map_get(subst, var_id) != none { subst }
       else { map_insert(subst, var_id, concrete) }
     ReceiverSelf =>
-      // A ReceiverSelf ARGUMENT is a run whose shape is the receiver's own, so it binds the receiver's
-      // type parameters positionally. WHICH parameter children[0] answers is decided by the container's
-      // DECLARED ARITY (container_expected_arity), the same authority apply_type_substitution reads when
-      // it renders the result: an arity-1 collection (List, Set) carries its sole type parameter as the
-      // ELEMENT, so its first child is __element__, not __key__. Reading it as __key__/value unconditionally
-      // -- the previous behaviour -- mis-bound a resolved List<Port> argument for a receiver whose element
-      // was unresolved (concat(acc: List<?>, map(...): List<Port>)), so the receiver-self result, which is
-      // rebuilt from __element__, never saw the operand's element and stranded T. That stranding is the first
-      // loss behind generic-casts-in-host-effect-realize-closure-realize: the fold accumulator seeded from
-      // `init: []` never unified with the element-carrying operand, so the element reached the call unresolved.
-      let arity = container_expected_arity(name: container_kind_canonical(name: authored_name_at(source_indices: source_indices, node: concrete)))
-      if arity == Present { value: 1 } {
-        // Recovery is for a genuine INFERENCE HOLE only, and INVERTED: recover __element__ ONLY when the
-        // receiver's element is itself a BARE UNRESOLVED INFERENCE VARIABLE (exactly the init:[] accumulator
-        // hole), NOT by searching the element subtree for the absence of declared parameters. A bare variable
-        // whose name is in the enclosing declared roster is a DECLARED generic parameter, not a hole, so it is
-        // not recovered; a container or a callable element is not a bare variable (is_type_variable fails on its
-        // own type) and is not recovered either, without walking its children -- so List<T>, List<List<T>> and
-        // List<List<fn(Int) -> T>> all keep their declared structure and their cast still refuses.
-        if !receiver_element_is_bare_inference_hole { subst } else {
-          match concrete.children |> first {
-            Present { value: e } =>
-              if map_get(subst, "__element__") != none { subst } else { map_insert(subst, "__element__", child_type_node(ch: e)) }
-            Absent => subst
-          }
-        }
-      } else {
-        let s1 = match concrete.children |> first {
-          Present { value: k } =>
-            if map_get(subst, "__key__") != none { subst } else { map_insert(subst, "__key__", child_type_node(ch: k)) }
-          Absent => subst
-        }
-        match concrete.children |> skip(1) |> first {
-          Present { value: v } =>
-            if map_get(s1, "__value__") != none { s1 } else { map_insert(s1, "__value__", child_type_node(ch: v)) }
-          Absent => s1
-        }
+      let s1 = match concrete.children |> first {
+        Present { value: k } =>
+          if map_get(subst, "__key__") != none { subst } else { map_insert(subst, "__key__", child_type_node(ch: k)) }
+        Absent => subst
+      }
+      match concrete.children |> skip(1) |> first {
+        Present { value: v } =>
+          if map_get(s1, "__value__") != none { s1 } else { map_insert(s1, "__value__", child_type_node(ch: v)) }
+        Absent => s1
       }
     ReceiverKey =>
       if map_get(subst, "__key__") != none { subst }
@@ -886,24 +619,17 @@ fn unify_template(template: AlgebraTypeTemplate, concrete: Node, receiver: Node,
     ReceiverValue =>
       if map_get(subst, "__value__") != none { subst }
       else { map_insert(subst, "__value__", concrete) }
-    // THE DUAL-FORM ARGUMENT (std.algebra `ReceiverElementOrSelf`, the free-monoid `append` row).
-    // A run lands here, or one item does, and the argument's own type answers which -- the same
-    // question `type_is_ordered_element_run` records, and the same one the interpreter asks of the
-    // value and the Rust emitter of the lowered call. RUNNED, the argument IS the receiver's own
-    // type, so what it CARRIES is the element and the call answers the receiver; SNOCCED, the
-    // argument is itself the element. Both readings then go through the one `ReceiverElement` clause
-    // below, so the guard that keeps the first element evidence stands for both.
     ReceiverElementOrSelf =>
       if type_is_ordered_element_run(t: concrete, source_indices: source_indices)
         && !type_is_kernel_string(t: concrete, source_indices: source_indices) {
         let carrier = collection_carrier_node(n: concrete)
         match carrier.children |> first {
           Present { value: child } =>
-            unify_template(template: ReceiverElement, concrete: child_type_node(ch: child), receiver: receiver, receiver_element_is_bare_inference_hole: receiver_element_is_bare_inference_hole, subst: subst, source_indices: source_indices)
+            unify_template(template: ReceiverElement, concrete: child_type_node(ch: child), receiver: receiver, subst: subst, source_indices: source_indices)
           Absent => subst
         }
       } else {
-        unify_template(template: ReceiverElement, concrete: concrete, receiver: receiver, receiver_element_is_bare_inference_hole: receiver_element_is_bare_inference_hole, subst: subst, source_indices: source_indices)
+        unify_template(template: ReceiverElement, concrete: concrete, receiver: receiver, subst: subst, source_indices: source_indices)
       }
     ReceiverElement =>
       if map_get(subst, "__element__") != none { subst }
@@ -913,28 +639,28 @@ fn unify_template(template: AlgebraTypeTemplate, concrete: Node, receiver: Node,
         Arrow => match concrete.inferred { Present { value: Resolved { node: r } } => r  _ => concrete }
         _ => concrete
       }
-      unify_template(template: ret_template, concrete: produced, receiver: receiver, receiver_element_is_bare_inference_hole: receiver_element_is_bare_inference_hole, subst: subst, source_indices: source_indices)
+      unify_template(template: ret_template, concrete: produced, receiver: receiver, subst: subst, source_indices: source_indices)
     ContainerOf { source: src, element: elem_template } =>
       let expected_name = match src { SameAsReceiver => container_kind_canonical(name: authored_name_at(source_indices: source_indices, node: receiver))  Named { name: n } => n }
       if container_kind_canonical(name: authored_name_at(source_indices: source_indices, node: concrete)) != expected_name { subst }
       else {
         match concrete.children |> first {
-          Present { value: child } => unify_template(template: elem_template, concrete: child_type_node(ch: child), receiver: receiver, receiver_element_is_bare_inference_hole: receiver_element_is_bare_inference_hole, subst: subst, source_indices: source_indices)
+          Present { value: child } => unify_template(template: elem_template, concrete: child_type_node(ch: child), receiver: receiver, subst: subst, source_indices: source_indices)
           Absent => subst
         }
       }
     OptionalOf { inner: inner_template } =>
       match concrete.children |> first {
-        Present { value: child } => unify_template(template: inner_template, concrete: child_type_node(ch: child), receiver: receiver, receiver_element_is_bare_inference_hole: receiver_element_is_bare_inference_hole, subst: subst, source_indices: source_indices)
+        Present { value: child } => unify_template(template: inner_template, concrete: child_type_node(ch: child), receiver: receiver, subst: subst, source_indices: source_indices)
         Absent => subst
       }
     TupleOf { first: ft, second: st } =>
       let s2 = match concrete.children |> first {
-        Present { value: c } => unify_template(template: ft, concrete: child_type_node(ch: c), receiver: receiver, receiver_element_is_bare_inference_hole: receiver_element_is_bare_inference_hole, subst: subst, source_indices: source_indices)
+        Present { value: c } => unify_template(template: ft, concrete: child_type_node(ch: c), receiver: receiver, subst: subst, source_indices: source_indices)
         Absent => subst
       }
       match concrete.children |> skip(1) |> first {
-        Present { value: c } => unify_template(template: st, concrete: child_type_node(ch: c), receiver: receiver, receiver_element_is_bare_inference_hole: receiver_element_is_bare_inference_hole, subst: s2, source_indices: source_indices)
+        Present { value: c } => unify_template(template: st, concrete: child_type_node(ch: c), receiver: receiver, subst: s2, source_indices: source_indices)
         Absent => s2
       }
     _ => subst
@@ -948,37 +674,7 @@ fn is_receiver_self(t: AlgebraTypeTemplate) -> Bool {
   }
 }
 
-// THE BARE INFERENCE-HOLE TEST (round 4, inverted rule, review at 0dfa2598). Recovery may fire ONLY when
-// the receiver's element is itself a BARE UNRESOLVED INFERENCE VARIABLE -- the init:[] accumulator hole. We
-// test the element's OWN type with is_type_variable and never walk into its children: a container (List<T>,
-// List<List<T>>) or a callable (fn(Int) -> T) is not a bare variable, so is_type_variable fails on the element
-// directly and recovery is refused WITHOUT descending -- which is exactly why the previous structural scan
-// (it walked node.children but not a callable's .params/.inferred, so List<List<fn(Int) -> T>> still erased T)
-// is no longer needed. The enclosing declared roster is consulted ONLY on the bare element's name, to tell a
-// genuine inference hole from an enclosing DECLARED generic parameter (both are type variables); a name in the
-// roster is a parameter, not a hole. gunbc.design_argument::single_authority: the same roster the direct guard reads.
-fn receiver_element_is_bare_hole(receiver: Node, roster: List<String>, source_indices: Map<String, NewlineIndex>) -> Bool {
-  match receiver.children |> first {
-    Present { value: c } =>
-      // A genuine inference hole is a BARE LEAF SLOT: no children, exactly the `init: []` accumulator's element
-      // slot that only NAMES a type (join_element_type's leaf-slot case). An APPLIED element (children) -- List<T>,
-      // List<List<T>>, List<fn(Int) -> T> -- is a container/callable application read by its head, and it may still
-      // carry an unresolved TypeVariable `inferred` while wrapping a declared parameter under any layer; such an
-      // element is ESTABLISHED and never recovered, so we refuse WITHOUT descending into it.
-      if c.children |> count == 0 {
-        let elem = child_type_node(ch: c)
-        if elem.inferred != none {
-          if is_type_variable(inferred: elem.inferred.value) {
-            (roster |> filter(r => r == authored_name_at(source_indices: source_indices, node: elem)) |> count) == 0
-          } else { false }
-        } else { false }
-      } else { false }
-    Absent => false
-  }
-}
-
-fn build_type_substitution(param_templates: List<AlgebraTypeTemplate>, arg_types: List<Node>, receiver: Node, enclosing_declared_type_param_names: List<String>, base_subst: Map<String, Node>, source_indices: Map<String, NewlineIndex>) -> Map<String, Node> {
-  let receiver_element_is_bare_inference_hole = receiver_element_is_bare_hole(receiver: receiver, roster: enclosing_declared_type_param_names, source_indices: source_indices)
+fn build_type_substitution(param_templates: List<AlgebraTypeTemplate>, arg_types: List<Node>, receiver: Node, base_subst: Map<String, Node>, source_indices: Map<String, NewlineIndex>) -> Map<String, Node> {
   let first_is_self = match param_templates |> first {
     Present { value: t } => is_receiver_self(t: t)
     Absent => false
@@ -992,7 +688,7 @@ fn build_type_substitution(param_templates: List<AlgebraTypeTemplate>, arg_types
       Present { value: a } => a
       Absent => error_type
     }
-    unify_template(template: pair.second, concrete: arg_type, receiver: receiver, receiver_element_is_bare_inference_hole: receiver_element_is_bare_inference_hole, subst: subst, source_indices: source_indices)
+    unify_template(template: pair.second, concrete: arg_type, receiver: receiver, subst: subst, source_indices: source_indices)
   )
 }
 
@@ -1028,10 +724,6 @@ fn apply_type_substitution(template: AlgebraTypeTemplate, subst: Map<String, Nod
           }
         } else { KernelTypeBuild { ty: receiver, diagnostics: [] } }
       } else { KernelTypeBuild { ty: receiver, diagnostics: [] } }
-    // No row RETURNS a dual-form position -- the free-monoid `append` answers with its receiver, and
-    // the run a dual argument carried IS that receiver. Should a row ever return this template, the
-    // value it yields is the run itself, which is what ReceiverSelf answers; asking ReceiverElement
-    // instead would invent an element out of a position that may hold the whole run.
     ReceiverElementOrSelf =>
       apply_type_substitution(template: ReceiverSelf, subst: subst, receiver: receiver, source_indices: source_indices)
     ReceiverElement =>
@@ -1137,12 +829,11 @@ fn has_type_variable(t: AlgebraTypeTemplate) -> Bool {
   }
 }
 
-fn resolve_type_variables_from_template(template: AlgebraFieldTemplate, arg_types: List<Node>, receiver_type: Node, overrides: Map<String, Node>, enclosing_declared_type_param_names: List<String>, source_indices: Map<String, NewlineIndex>) -> KernelTypeBuild {
+fn resolve_type_variables_from_template(template: AlgebraFieldTemplate, arg_types: List<Node>, receiver_type: Node, overrides: Map<String, Node>, source_indices: Map<String, NewlineIndex>) -> KernelTypeBuild {
   let subst = build_type_substitution(
     param_templates: template.param_types,
     arg_types: arg_types,
     receiver: receiver_type,
-    enclosing_declared_type_param_names: enclosing_declared_type_param_names,
     base_subst: overrides,
     source_indices: source_indices
   )
@@ -1190,13 +881,6 @@ fn normalize_access_type_node(n: Node) -> Node {
   }
 }
 
-// AN APPLICATION RENDERS ITS ARGUMENTS in node_type_shape below, because without them the two
-// sides of a type-ARGUMENT refusal print identically. Wrapper<KindB> at a Wrapper<KindA>
-// position is a real refusal whose diagnostic read "declared 'Node(Wrapper)', produced
-// 'Node(Wrapper)'" -- typed and located but carrying nothing a reader could act on, which is
-// the located-but-uninformative half of gunbc.design_argument::fail_closed's typed-diagnostic duty. The container arm
-// already renders its element for the same reason; this is that rule applied to the general
-// application rather than a second idea.
 fn node_type_shape_argument_list(args: List<Node>, source_indices: Map<String, NewlineIndex>) -> String {
   match args |> first {
     Present { value: a } =>
@@ -1265,15 +949,6 @@ fn node_type_shape(n: Node, source_indices: Map<String, NewlineIndex>) -> String
   }
 }
 
-// The text judgment asks the corpus declaration index, which lives on the TypeEnv. The callers that do
-// not ask are: v1.compiler.emit_info's variant field-summary builder (no census, and it asks whether a
-// shared field has one type, not whether a value crosses a boundary); the callable-component ground
-// check (callable values are the declared residue of gunbc.rung_drop text_boundary_identity_wall);
-// and the witness binary's synthetic nodes.
-// WHETHER A COMPARISON ASKS THE TEXT JUDGMENT IS A CLOSED CHOICE, NOT AN OPTIONAL ENV (review 72427).
-// Every checker site passes TextJudgedIn with its env. A caller that does not ask must name WHY
-// through a declared TextNotAskedReason; adding a caller that skips the wall means adding a variant
-// here, where review sees it, never passing an absent value.
 type TextJudgment
   = TextJudgedIn { env: TypeEnv }
   | TextNotAsked { reason: TextNotAskedReason }
@@ -1289,26 +964,10 @@ fn text_crossing_in_judgment(left: Node, right: Node, text: TextJudgment) -> Boo
   }
 }
 
-// CALLABILITY IS THE ARROW CONNECTIVE; A NON-EMPTY PARAMETER LIST IS SUFFICIENT, NEVER NECESSARY.
-// Every callable value type is minted as an Arrow node (make_callable_type, parse_callable_type_expr),
-// and a nullary `fn() -> R` is an Arrow with an empty parameter list. This predicate used to be
-// `params |> count > 0` alone, which read "takes an argument" as "is a function type": every nullary
-// function type answered false, so the call seam discarded a found nullary local and retried its
-// name as a global ("function 'pick' not found in scope"), and the nominal brand checks below treated
-// a nullary arrow as a named type. The params disjunct is kept because a declaration-shaped node
-// carries its formals in params, and on such a node a non-empty list IS a callable fact.
-// gunbc.recurring_failure_mode arity_proxy_for_callability_misroutes_a_found_local.
 fn type_node_is_callable(n: Node) -> Bool {
   n.connective == Arrow || n.params |> count > 0
 }
 
-// THE TYPE AN APPLICATION OF A FIELD PRODUCES: a callable field type's codomain (an Arrow stores it
-// in `inferred`), and any other field type itself -- a kernel nullary template is minted as a value
-// field (`algebra_value_field`), so its type already is the application's. One read for every
-// field-as-operation site (method call, binary-operator algebra field), so arity cannot stand in for
-// callability at one of them while another asks the connective. Absent when the type is callable but
-// records no codomain; each site keeps its own answer for that case. No Arrow reaches it, since
-// `make_callable_type` and `parse_callable_type_expr` always record one.
 fn applied_field_type(field_type: Node) -> Node? {
   if type_node_is_callable(n: field_type) {
     match field_type.inferred {
@@ -1331,9 +990,6 @@ fn node_declaration_identity(n: Node, source_indices: Map<String, NewlineIndex>)
     declared_name: authored_name_at(source_indices: source_indices, node: n))
 }
 
-// THE IDENTITY A REFERENCE CARRIES: a type application's resolved node is stamped with the
-// declaration it applies (generic_declaration_application), and the reference reads it through
-// `inferred`. A use-site reference's own span declares nothing, so the span join cannot recover it.
 fn whole_declaration_carried(n: Node) -> DeclarationRef? {
   match n.declaration {
     Present { value: d } =>
@@ -1363,8 +1019,6 @@ fn std_optional_declaration_ref() -> DeclarationRef {
   decl_ref(module_path: "std.optional", decl_name: "Optional")
 }
 
-// CANONICAL DeclarationRef EQUALITY against the one reference the kernel mint is bound to; no
-// module-path or name part is compared on its own.
 fn declaration_is_std_optional(d: DeclarationRef) -> Bool {
   d == std_optional_declaration_ref()
 }
@@ -1373,8 +1027,6 @@ fn applied_arguments_identical(left_args: List<Node>, right_args: List<Node>, so
   arguments_agree_in_lockstep(left_args: left_args, right_args: right_args, agree: (l, r) => applied_argument_types_identical(left: l, right: r, source_indices: source_indices))
 }
 
-// ONE LOCKSTEP WALK for every pairwise relation over two argument lists (identity here, equality in
-// the two-applied branch of node_type_equals_core): each list is peeled once, so the cost is linear in the arity.
 fn arguments_agree_in_lockstep(left_args: List<Node>, right_args: List<Node>, agree: fn(Node, Node) -> Bool) -> Bool {
   match left_args |> first {
     Present { value: l } =>
@@ -1388,12 +1040,6 @@ fn arguments_agree_in_lockstep(left_args: List<Node>, right_args: List<Node>, ag
   }
 }
 
-// AN APPLIED ARGUMENT AGREES BY IDENTITY, NEVER BY COMPATIBILITY. node_type_compatible is wider
-// than identity on purpose: it admits a compiler-error side, an unresolved type variable, an
-// optional against a unit, and a non-container application by its head name alone. None of those
-// may stand as "the same instantiation" here, so this relation does not consult it. Two arguments
-// are identical when their cardinality is equal, their heads are identical, and every applied
-// argument is identical in turn.
 fn applied_argument_types_identical(left: Node, right: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   left.return_cardinality == right.return_cardinality
     && applied_argument_heads_identical(left: left, right: right, source_indices: source_indices)
@@ -1401,12 +1047,6 @@ fn applied_argument_types_identical(left: Node, right: Node, source_indices: Map
     && applied_arguments_identical(left_args: left.children, right_args: right.children, source_indices: source_indices)
 }
 
-// A HEAD IS IDENTICAL BY THE STRONGEST IDENTITY BOTH SIDES CARRY. A callable compares its whole
-// signature under this same relation. A compiler-error side is never identical to anything. A type
-// variable is identical only to the same owner's parameter (type_variables_identical_by_owner). Otherwise two carried whole-declaration refs must
-// be equal; with no carried ref on either side, the reference identities (type_reference_identity's
-// declaring file and declared name) must be equal and name something. One side carrying a ref and
-// the other not declines, so the join stays refused.
 fn applied_argument_heads_identical(left: Node, right: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   if type_node_is_callable(n: left) || type_node_is_callable(n: right) {
     type_node_is_callable(n: left) && type_node_is_callable(n: right)
@@ -1450,10 +1090,6 @@ fn applied_argument_heads_identical(left: Node, right: Node, source_indices: Map
   }
 }
 
-// A TYPE VARIABLE IS ITS OWNER'S PARAMETER, NOT ITS SPELLING. The resolver stamps a reference to a
-// declaration's own parameter with a TypeParameter declaration ref naming that owner, so two `T`s
-// from different declarations carry different refs. Both carrying a ref compares the refs; only two
-// unowned synthetic variables fall back to the bare id; one owned and one unowned declines.
 fn type_variables_identical_by_owner(left: Node, right: Node, left_id: String, right_id: String) -> Bool {
   match left.declaration {
     Present { value: l } =>
@@ -1469,8 +1105,6 @@ fn type_variables_identical_by_owner(left: Node, right: Node, left_id: String, r
   }
 }
 
-// type_reference_identity's key, refused when the reference names nothing: an empty declared name
-// would make every unnamed reference in one file identical to every other.
 fn type_reference_identity_key(n: Node, source_indices: Map<String, NewlineIndex>) -> String? {
   let target = match n.inferred {
     Present { value: Resolved { node: rt } } => rt
@@ -1483,12 +1117,6 @@ fn type_reference_identity_key(n: Node, source_indices: Map<String, NewlineIndex
   }
 }
 
-// ONE TYPE, TWO REPRESENTATIONS (gunbc.recurring_failure_mode optional_equality_answers_by_representation):
-// `T?` is the payload type carrying CardOptional, and `Optional<P>` is the std.optional coproduct
-// applied to P. They are the same type exactly when P is identical to T's required form. Identity,
-// never compatibility, for the payload: a compiler-error side, a type variable or a unit must not
-// stand as "the same payload". Every other pairing of an optional leaf with a required type stays
-// refused by the `left_opt || right_opt` arm below.
 fn optional_instance_at_payload_of(leaf: Node, instance: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   if instance.return_cardinality != Required { false }
   else {
@@ -1590,8 +1218,6 @@ fn alias_identity_in_judgment(left: Node, right: Node, source_indices: Map<Strin
   }
 }
 
-// The name-only entry of the same relation: a seam holding only two spellings reads each as the declaration it names and settles them
-// exactly as alias_identity_in_judgment settles two nodes, arguments judged by the same rule.
 fn alias_names_identity_in_judgment(left: String, right: String, source_indices: Map<String, NewlineIndex>, text: TextJudgment) -> Bool {
   match text {
     TextJudgedIn { env: e } =>
@@ -1601,14 +1227,6 @@ fn alias_names_identity_in_judgment(left: String, right: String, source_indices:
   }
 }
 
-// An applied argument of an alias-settled pair is judged by the declaration it settles to, under the same declared-arity rule as the
-// top level (alias_settled_agree): identical head, and for a parameterized head every argument agrees in turn, a side exposing none
-// refusing. Only an argument that names no declaration (a kernel scalar, a container, a type variable) falls to node_type_compatible,
-// which owns those kernel readings; node_type_compatible alone would pass `Inner<Int>` for `Inner<Bool>` by head name.
-// Identity the compatibility relation cannot give: a cardinality difference, a compiler-error side and a type variable are each
-// decided here and never reach node_type_compatible, which admits all three. A type variable is identical only to the same owner's
-// parameter (two carried declaration refs compare equal); two unowned synthetic variables compare their bare id; one owned and one
-// unowned decline. Answers none for every other pair.
 fn applied_argument_opaque_identity(left: Node, right: Node) -> Bool? {
   if left.return_cardinality != right.return_cardinality { return Present { value: false } }
   match left.inferred {
@@ -1717,28 +1335,6 @@ fn node_type_equals(left: Node, right: Node, source_indices: Map<String, Newline
   }
 }
 
-// TEXT REPRESENTATIONS ARE COMPARED BY THE DECLARATION THEY RESOLVE TO, NOT BY SPELLING (XL-0T
-// ruling B; gunbc.rung_drop text_boundary_identity_wall; review 72252). Kernel String is host text
-// and std.algebra FreeMonoid over std.types Char is a code-point sequence; v1.compiler.infer_env
-// text_crossing_by_identity reads each side's declaration by its declaring span or qualified name,
-// never by re-resolving the spelling in this comparison's scope, and refuses an IDENTIFIED host-text /
-// code-point pairing before any leaf-name arm can match `String` against `String`. A side with no
-// readable identity is NOT judged here: base compatibility decides it, v1.compiler.infer
-// text_unjudged_advisories counts it, and gunbc.rung_drop text_boundary_identity_wall bounds it.
-// That is why these relations carry the TypeEnv: the corpus-wide declaration index lives there. A kernel LITERAL never reaches this
-// point at a code-point-sequence boundary -- v1.compiler.infer literal_boundary_elaboration has
-// already replaced it with its unfold image, typed as the destination -- so what this refuses is
-// exactly the NON-literal crossing, which has no declared route. The wall was once landed in these
-// arms and withdrawn because dag/gunbc/roadmap/roadmap_page.dag script_src_attr joined a
-// std.string_type String field against a kernel "" and refused. That join was a real crossing
-// hidden by a nickname: std.markup meant host text and imported the structural declaration. The
-// import is deleted, the join is kernel against kernel, and nothing here exempts it.
-// A CALLABLE SIGNATURE IS ITS ARITY, ITS PARAMETER TYPES AND ITS CODOMAIN -- one relation over
-// them, parameterised by the component relation, so equality and compatibility cannot drift apart.
-// The signature lives in params and inferred, never in children, which is why an Arrow must be
-// asked here rather than through the childless-structural arm: that arm compared two Arrows by
-// the name "Callable" alone, so `List<fn() -> Int>` and `List<fn() -> String>` compared equal once
-// v1.compiler.infer_types child_type_node stopped erasing the arrow to its codomain.
 fn callable_signatures_agree(left: Node, right: Node, agree: fn(Node, Node) -> Bool) -> Bool {
   if left.params |> count != right.params |> count { false }
   else {
@@ -1764,20 +1360,6 @@ fn callable_signatures_agree(left: Node, right: Node, agree: fn(Node, Node) -> B
   }
 }
 
-// AN APPLICATION AGAINST A NON-APPLIED SPELLING IS NOT EQUALITY (gunbc.recurring_failure_mode optional_equality_answers_by_representation).
-// Box<Int> against Box<Bool>'s expansion, a leaf, a bare generic or a field list: head identity separates declarations, never the
-// arguments applied to one, and a non-applied side retains no arguments to compare (slots were replaced by name and the declared
-// parameter list cleared, so nothing records which parameter supplied which occurrence). The branch refuses whatever the application's
-// inferred state is: a stripped or absent expansion must not reopen a comparison against the other side's fields or variants.
-// Two APPLIED spellings still descend element-wise above, so FreeMonoid<Int> against FreeMonoid<Bool> keeps refusing. Admitting the
-// mixed case would be an instantiation relation, not equality; the rung that would (a retained-instantiation carrier on the expansion,
-// trigger: a consumer needs application-vs-expansion equality) is named on that row.
-// APPLIED-vs-APPLIED IDENTITY (lands as #14056; measured on the PR-2 vehicle): two applied nodes are the
-// same applied type when their HEADS are one declaration. With both sides stamped the stamps decide; when a
-// side carries no stamp it is resolved through the judging env to its alias-resolved head declaration and the
-// heads compare. A side that resolves to no declaration keeps the existing refusal - there is deliberately no
-// spelling fallback: identity comes from the declaration, never from printed text
-// (gunbc.rung_drop.text_boundary_identity_wall; gunbc.design_argument::fail_closed forbids the silent widen).
 fn applied_head_identity_agrees(left: Node, right: Node, source_indices: Map<String, NewlineIndex>, text: TextJudgment) -> Bool {
   let both_stamped = match left.declaration {
     Present { value: ld } =>
@@ -2042,10 +1624,6 @@ type BinOpInferred {
   algebra_field: AlgebraFieldKind?
 }
 
-// THE OPERATOR'S REQUIREMENT ON A CARRIER: the std.algebra field the operation needs, and the positive fields an
-// implicit injection into that carrier must commute with (a subtraction needs the ring's negate, and the
-// operands must still add after the embedding). Operators outside this roster keep the operand-algebra
-// reading in infer_arithmetic_binop_type_node.
 type ArithmeticRequirement {
   field: String
   preserved: List<String>
@@ -2060,8 +1638,6 @@ fn arithmetic_requirement(op: BinOp) -> ArithmeticRequirement? {
   }
 }
 
-// THE UNARY HALF OF THE SAME ROSTER: one home for every operator requirement carrier selection reads, so
-// `negate` is stated once (review 90087 found it inline at the v1.compiler.infer call site).
 fn unary_arithmetic_requirement(op: UnaryOpKind) -> ArithmeticRequirement? {
   match op {
     Neg => Present { value: ArithmeticRequirement { field: "negate", preserved: [] } }
@@ -2069,23 +1645,14 @@ fn unary_arithmetic_requirement(op: UnaryOpKind) -> ArithmeticRequirement? {
   }
 }
 
-// algebra_carriers is keyed by the carrier's leaf name (AlgebraCarrier carries no declaration identity), so
-// this lookup is the table's own contract: a homonym such as v2.std.nat.Nat is told apart from std.nat.Nat
-// only by the injection rows and operand declarations that feed the fold, which are compared by
-// declaration_ref_eq. Giving AlgebraCarrier a declaration identity is the climb gunbc.guarantee_stall algebra_carrier_table_keyed_by_leaf_name_stall declares.
 fn carrier_defines_field(carrier: DeclarationRef, field: String) -> Bool {
   algebra_carriers() |> any(c => c.name == carrier.decl_name && (algebra_templates_for_profile(profile: c.profile) |> any(t => t.name == field)))
 }
 
-// Whether the carrier has an algebra row at all, whatever fields it defines (keyed by leaf name, the same table contract as above).
 fn carrier_has_algebra(carrier: DeclarationRef) -> Bool {
   algebra_carriers() |> any(c => c.name == carrier.decl_name)
 }
 
-// THE CARRIER AN ARITHMETIC OPERAND DENOTES: its declaration, or -- for the kernel integer spelling, which
-// names no declaration -- the carrier gunbc.structural_realization_bindings kernel_grounding_rows grounds the
-// unbounded kernel integer in (std.integer Int). The same row the literal elaboration reads, so a kernel Int
-// operand meets the injection rows by identity rather than falling outside the fold.
 fn operand_carrier_ref(n: Node, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> DeclarationRef? {
   match operand_carrier_reading_settled(n: n, source_indices: source_indices, env: env, fuel: 16) {
     OperandCarrierNamed { carrier: d } => Present { value: d }
@@ -2102,16 +1669,6 @@ fn operand_carrier_chain_unbounded(n: Node, source_indices: Map<String, NewlineI
   }
 }
 
-// AN ALIAS IS THE CARRIER OF WHAT IT SETTLES TO. A declared alias (`type NonNegativeInt = Nat`,
-// `type StateDurabilityInstant = EpochMs`, `type List<element> = FreeMonoid<element>`) names no algebra of
-// its own; its carrier is its right-hand side's (a transparent alias, read through v1.compiler.infer_env
-// alias_rhs_of_declaration) or its declared right-hand side's head (a parameterized alias, v1.compiler.infer_env parameterized_alias_of_declaration),
-// never by spelling. A declared refinement (`type EpochMs = Int where range(min: 0)`) is the carrier of its base. Reading the alias's own declaration
-// made `instant + 1` and `nonneg * n` carrier-less and refused (gunbc#15610 heal: std.state_durability,
-// extdeps.git.object_store). Fuel bounds an alias chain; a cycle is refused where aliases are resolved. A chain
-// longer than the fuel is OperandCarrierChainUnbounded, never "names no declaration": the selection refuses it as
-// ArithmeticCarrierUndecided rather than abstaining (review 90183: exhaustion read as Absent let the operator fall
-// back to the left operand's typing, or refuse as carrier-less, reporting "we did not look" as an answer).
 type OperandCarrierReading
   = OperandCarrierNamed { carrier: DeclarationRef }
   | OperandCarrierUnnamed
@@ -2119,7 +1676,6 @@ type OperandCarrierReading
 
 fn operand_carrier_reading_settled(n: Node, source_indices: Map<String, NewlineIndex>, env: TypeEnv, fuel: Int) -> OperandCarrierReading {
   if fuel <= 0 { return OperandCarrierChainUnbounded }
-  // A `T where p` field is the carrier of T: the refinement narrows the value set, not the algebra.
   if is_where_refinement_node(n: n) {
     return match n.children |> first {
       Present { value: base } => operand_carrier_reading_settled(n: base, source_indices: source_indices, env: env, fuel: fuel - 1)
@@ -2127,27 +1683,13 @@ fn operand_carrier_reading_settled(n: Node, source_indices: Map<String, NewlineI
     }
   }
   match type_reference_declaration_ref(n: n, source_indices: source_indices, env: env) {
-    // A declaration the algebra table names IS a carrier; the walk stops there rather than read through it. v2.std.integer
-    // `type Int = GroupCompletion<Nat>` is the Int carrier, and walking on reached GroupCompletion, which has no row
-    // (srv2 kh-q1e-e4, gunbc 6803c3f0: 14 refusals in src/v2/std/integer.dag).
     Present { value: d } => if carrier_has_algebra(carrier: d) { OperandCarrierNamed { carrier: d } } else {
       match alias_rhs_of_declaration(item_ref: d, env: env) {
-        // A transparent alias recurses on its right-hand side NODE, so a kernel right-hand side (`type X = Int`,
-        // which names no declaration) still reaches the kernel grounding arm below.
         Present { value: rhs } => operand_carrier_reading_settled(n: rhs, source_indices: source_indices, env: env, fuel: fuel - 1)
         Absent =>
-          // A PARAMETERIZED alias (`type List<element> = FreeMonoid<element>`) has no transparent right-hand
-          // side; without this arm `done + [x]` (FreeMonoid beside List) read as two carriers and refused (gunbc#15610
-          // corpus gate: extdeps.debian.version, gunbc.runner.runner_host_file_converge).
-          // The carrier is the alias's declared right-hand side HEAD, which no argument changes, so it is read from the
-          // declaration (parameterized_alias_of_declaration), never by substituting the use site: settled_type cannot
-          // substitute at a kernel container node and answered the alias itself there, so `xs + [x]` read List beside
-          // FreeMonoid and refused (srv2 kh-lp2, gunbc 86235c39: authored List<T> operands passed, every list-literal
-          // operand refused; corpus gate kh-q1e-e3, 25 sites).
           match parameterized_alias_of_declaration(item_ref: d, source_indices: source_indices, env: env) {
             Present { value: pa } => operand_carrier_reading_settled(n: pa.rhs, source_indices: source_indices, env: env, fuel: fuel - 1)
             Absent =>
-              // A declared refinement is the carrier of its base, the same reading the field-level `T where p` arm gives.
               match refinement_rhs_of_declaration(item_ref: d, env: env) {
                 Present { value: refined } => operand_carrier_reading_settled(n: refined, source_indices: source_indices, env: env, fuel: fuel - 1)
                 Absent => OperandCarrierNamed { carrier: d }
@@ -2168,9 +1710,6 @@ fn operand_carrier_reading_settled(n: Node, source_indices: Map<String, NewlineI
   }
 }
 
-// A type variable is instantiation-blind at this rung: an operand that is one keeps the operand-algebra reading
-// (gunbc.guarantee_stall algebra_carrier_table_keyed_by_leaf_name_stall names the climb); any other operand with
-// no carrier beside one that has a carrier is refused, never typed from the operand that happens to be on the left.
 fn operand_is_type_variable(n: Node, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> Bool {
   match type_reference_declaration_reading(n: n, source_indices: source_indices, env: env) {
     TypeReferenceIsTypeVariable { id: _ } => true
@@ -2178,30 +1717,11 @@ fn operand_is_type_variable(n: Node, source_indices: Map<String, NewlineIndex>, 
   }
 }
 
-// AN OPERAND WHOSE IDENTITY IS UNKNOWN IS NOT A CARRIER-LESS OPERAND. A type variable, or a type whose
-// authored name reads empty (inference erased its identity: the v2 self-host emit met
-// `state.count + 1` typed 'Primitive()'), names no declaration because nothing is known about it,
-// not because it is known to lie outside every algebra. Refusing it as ArithmeticWithoutCarrier would
-// report "we did not look" as "it has no carrier"; the selection abstains instead, the same reading
-// declared_type_inhabitance gives an empty produced name (UndecidableProducedIdentityErased). A
-// declared operand outside the algebra table still refuses.
 fn operand_identity_unknown(n: Node, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> Bool {
   operand_is_type_variable(n: n, source_indices: source_indices, env: env)
     || authored_name_at(source_indices: source_indices, node: n) == ""
 }
 
-// The one reading of the carrier an arithmetic operator lands in, from the operands' DECLARATIONS: a
-// candidate is an operand's carrier or one an implicit-safe injection (conversion_plan_rows InjectionPhase)
-// reaches from it, kept when its algebra profile defines the field. Absent means an operand names no resolved
-// declaration, so the operand-algebra reading decides as before; two DIFFERENT resolved declarations of which one has no
-// algebra row are ArithmeticNoCarrier (refused), never the left operand's typing; the ambiguity arm is refused by the caller.
-// TEXT IS NOT CLAIMED BY CARRIER SELECTION. `+` on text is concatenation, outside the Nat->Int injection
-// domain this selection reads, and the seed cannot consult the one authority that says which declarations
-// spell one kernel text type (v2.extdeps.languages dag_kernel_value_type_roster lives in src/v2, and seed
-// imports resolve under dag/). So an operand v1.compiler.infer_env text_representation_by_identity reads
-// as text is not selected for: the operator keeps the typing it had before selection existed, and nothing
-// here judges it. Stated, not silent: gunbc.recurring_failure_mode
-// host_text_plus_is_not_judged_by_carrier_selection, whose trigger is the seed consuming that roster.
 fn operand_is_text(n: Node, env: TypeEnv) -> Bool {
   match text_representation_by_identity(n: n, env: env) {
     HostText => true
@@ -2211,13 +1731,6 @@ fn operand_is_text(n: Node, env: TypeEnv) -> Bool {
   }
 }
 
-// THE SELECTION JUDGES AN OPERATOR OVER CARRIERS THAT REACH IT (carrier_reaches_field): the carrier's own algebra
-// defines the operation, or a declared injection preserving the requirement carries it to one that does (Nat has no
-// `negate`, but `Nat - Nat` is judged through nat_to_int). Not every carrier the algebra table names: a free monoid is
-// in the table, but its `+` is concatenation and it injects nowhere, so two operands of ONE such carrier keep that
-// carrier, the typing they had. Table membership refused `xs + [x]` at 31 corpus sites (srv2 kh-q1e-c, gunbc
-// 9667dc1d); own-definition alone refused every Nat `-` at 96 (srv2 kh-q1e-d, gunbc 17ff6cf5). A pair whose carriers
-// DIFFER, one reaching nothing (`FreeMonoid<Int> + Int`), still refuses: there is no carrier both reach.
 fn carrier_reaches_field(carrier: DeclarationRef, requirement: ArithmeticRequirement, rows: List<ConversionPlan>) -> Bool {
   carrier_defines_field(carrier: carrier, field: requirement.field)
     || (injection_targets(rows: rows, from: carrier, preserved: requirement.preserved) |> any(t => carrier_defines_field(carrier: t, field: requirement.field)))
@@ -2253,10 +1766,6 @@ fn arithmetic_carrier_selection(requirement: ArithmeticRequirement, left_type: N
       let pair_differs = match right { Absent => false  Present { value: r } => !declaration_ref_eq(a: left, b: r) }
       let one_outside = match right { Absent => false  Present { value: r } => right_outside || !carrier_reaches_field(carrier: left, requirement: requirement, rows: conversion_plan_rows) }
       let right_blind = match right_type { Absent => false  Present { value: rt } => operand_identity_unknown(n: rt, source_indices: source_indices, env: env) }
-      // A same-carrier pair that reaches nothing keeps its typing only where `+` is the carrier's concatenation (its algebra
-      // defines `append`, std.algebra list_append: a free monoid). Any other carrier that reaches nothing refuses: a declared carrier with no algebra
-      // row, and a local Peano `Nat`, which the leaf-name table cannot tell from std.nat.Nat
-      // (test.claim.refinement_cast_wall_witness w_peano_nat_difference_is_not_the_refinement, red at srv2 kh-q1e-e4).
       let pair_concatenates = requirement.field == "add" && carrier_defines_field(carrier: left, field: "append")
       let same_without_algebra = match right { Absent => false  Present { value: _ } => !pair_differs && !carrier_reaches_field(carrier: left, requirement: requirement, rows: conversion_plan_rows) && !pair_concatenates }
       if (right_missing && carrier_reaches_field(carrier: left, requirement: requirement, rows: conversion_plan_rows) && !right_blind) || (pair_differs && one_outside) || same_without_algebra { Present { value: ArithmeticNoCarrier } } else if right_missing || right_outside || !carrier_reaches_field(carrier: left, requirement: requirement, rows: conversion_plan_rows) { none } else {
@@ -2268,8 +1777,6 @@ fn arithmetic_carrier_selection(requirement: ArithmeticRequirement, left_type: N
   }
 }
 
-// The type node of a selected carrier: an operand's own node when the carrier is its declaration (so a
-// same-carrier operation is exactly the pre-existing answer), else the carrier's nominal reference.
 fn arithmetic_carrier_type(selected: DeclarationRef, left_type: Node, right_type: Node?, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> Node {
   let left_is = match operand_carrier_ref(n: left_type, source_indices: source_indices, env: env) {
     Present { value: d } => declaration_ref_eq(a: d, b: selected)
@@ -2294,8 +1801,6 @@ fn infer_binop_type_node(op: BinOp, left_type: Node, right_type: Node?, source_i
     Present { value: req } =>
       match arithmetic_carrier_selection(requirement: req, left_type: left_type, right_type: right_type, source_indices: source_indices, env: env) {
         Present { value: ArithmeticCarrierSelected { carrier: c } } =>
-          // the algebra field is read from the SELECTED carrier's own type, exactly as the same-carrier
-          // operation always did, so emission still receives the field that chooses the realization
           infer_arithmetic_binop_type_node(op: op, left_type: arithmetic_carrier_type(selected: c, left_type: left_type, right_type: right_type, source_indices: source_indices, env: env), source_indices: source_indices)
         Present { value: ArithmeticCarrierAmbiguous { candidates: _ } } => BinOpInferred { result_type: error_type, algebra_field: none }
         Present { value: ArithmeticNoCarrier } => BinOpInferred { result_type: error_type, algebra_field: none }
@@ -2305,10 +1810,6 @@ fn infer_binop_type_node(op: BinOp, left_type: Node, right_type: Node?, source_i
   }
 }
 
-// Unary minus: the same fold with one operand. -n for a Nat is the Int the embedding reaches (Nat defines no
-// negate), never the operand's own type.
-// The requirement is read from unary_arithmetic_requirement, the one home of `negate` (review 90183 found the
-// literal still inline here after review 90087 moved it).
 fn infer_neg_type_node(operand_type: Node, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> Node {
   match unary_arithmetic_requirement(op: Neg) {
     Absent => operand_type

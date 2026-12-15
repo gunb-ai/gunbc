@@ -215,20 +215,38 @@ pub fn native_driver_exclusive_row_keys() -> Rc<Vec<NativeDriverExclusiveRowKey>
 
 pub fn native_driver_exclusive_row_name(key: NativeDriverExclusiveRowKey) -> String {
     match key.clone() {
-        NativeDriverExclusiveRowKey::ExclusiveLoad => "load".to_string(),
-        NativeDriverExclusiveRowKey::ExclusiveUniverseDerivation => {
+        crate::std_compiler_entry::NativeDriverExclusiveRowKey::ExclusiveLoad => "load".to_string(),
+        crate::std_compiler_entry::NativeDriverExclusiveRowKey::ExclusiveUniverseDerivation => {
             "universe_derivation".to_string()
         }
-        NativeDriverExclusiveRowKey::ExclusiveContext => "context".to_string(),
-        NativeDriverExclusiveRowKey::ExclusivePrepare => "prepare".to_string(),
-        NativeDriverExclusiveRowKey::ExclusiveEval => "eval".to_string(),
-        NativeDriverExclusiveRowKey::ExclusiveReceiptAdmission => "receipt_admission".to_string(),
-        NativeDriverExclusiveRowKey::ExclusiveRowSerialization => "row_serialization".to_string(),
-        NativeDriverExclusiveRowKey::ExclusiveModuleRelease => "module_release".to_string(),
-        NativeDriverExclusiveRowKey::ExclusiveRelayEmit => "relay_emit".to_string(),
-        NativeDriverExclusiveRowKey::ExclusiveDemandScheduling => "demand_scheduling".to_string(),
-        NativeDriverExclusiveRowKey::ExclusiveDriverCollection => "driver_collection".to_string(),
-        NativeDriverExclusiveRowKey::ExclusiveOccurrenceCensus => "occurrence_census".to_string(),
+        crate::std_compiler_entry::NativeDriverExclusiveRowKey::ExclusiveContext => {
+            "context".to_string()
+        }
+        crate::std_compiler_entry::NativeDriverExclusiveRowKey::ExclusivePrepare => {
+            "prepare".to_string()
+        }
+        crate::std_compiler_entry::NativeDriverExclusiveRowKey::ExclusiveEval => "eval".to_string(),
+        crate::std_compiler_entry::NativeDriverExclusiveRowKey::ExclusiveReceiptAdmission => {
+            "receipt_admission".to_string()
+        }
+        crate::std_compiler_entry::NativeDriverExclusiveRowKey::ExclusiveRowSerialization => {
+            "row_serialization".to_string()
+        }
+        crate::std_compiler_entry::NativeDriverExclusiveRowKey::ExclusiveModuleRelease => {
+            "module_release".to_string()
+        }
+        crate::std_compiler_entry::NativeDriverExclusiveRowKey::ExclusiveRelayEmit => {
+            "relay_emit".to_string()
+        }
+        crate::std_compiler_entry::NativeDriverExclusiveRowKey::ExclusiveDemandScheduling => {
+            "demand_scheduling".to_string()
+        }
+        crate::std_compiler_entry::NativeDriverExclusiveRowKey::ExclusiveDriverCollection => {
+            "driver_collection".to_string()
+        }
+        crate::std_compiler_entry::NativeDriverExclusiveRowKey::ExclusiveOccurrenceCensus => {
+            "occurrence_census".to_string()
+        }
     }
 }
 
@@ -368,10 +386,13 @@ pub fn native_driver_cost_row_standing(
     child: Rc<NativeDriverChildStanding>,
 ) -> NativeDriverCostRowStanding {
     match (*child.clone()).clone() {
-        NativeDriverChildStanding::NativeDriverChildStillRunning => {
+        crate::std_compiler_entry::NativeDriverChildStanding::NativeDriverChildStillRunning => {
             NativeDriverCostRowStanding::NativeDriverCostRowsPending
         }
-        NativeDriverChildStanding::NativeDriverChildExited { stderr: stderr, .. } => {
+        crate::std_compiler_entry::NativeDriverChildStanding::NativeDriverChildExited {
+            stderr: stderr,
+            ..
+        } => {
             if v1_rt::string_contains(&stderr, "[native-cost-partition] ".to_string()) {
                 NativeDriverCostRowStanding::NativeDriverCostRowsObserved
             } else {

@@ -24,11 +24,6 @@ import extdeps.languages.rust.primitives {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// KERNEL Float DENOTES binary64, AND RUST f64 IS CHECKED AGAINST THAT DENOTATION. The route claims
-// run the production rows (kernel_type_denotation_rows, rust_f64_binding); the REDs plant a row at
-// the one interface that takes rows as a parameter, so each refusal is discriminated by the plant
-// alone. The binary64 claims build encodings through the admitting constructor, never the record.
-
 fn bits(b: Bit, n: Int) -> List<Bit> {
   if n <= 0 { [] } else { concat([b], bits(b: b, n: n - 1)) }
 }
@@ -40,8 +35,6 @@ fn admitted(a: EncodingAdmission) -> Bool {
   }
 }
 
-// Fields are w = 11 and t = 52 for binary64. A test encoding that fails admission is a defect in
-// the claim, so the fallback is a signaling NaN, which no ordered claim below can accept.
 fn enc(s: Bit, e: List<Bit>, t: List<Bit>) -> BinaryInterchangeEncoding {
   match binary_interchange_encoding(format: binary64, s: s, e: e, t: t) {
     EncodingAdmitted { encoding: x } => x
@@ -49,7 +42,6 @@ fn enc(s: Bit, e: List<Bit>, t: List<Bit>) -> BinaryInterchangeEncoding {
   }
 }
 
-// 1.0 = E 01111111111, T 0; 2.0 = E 10000000000, T 0.
 fn one() -> BinaryInterchangeEncoding { enc(s: false, e: concat([false], bits(b: true, n: 10)), t: bits(b: false, n: 52)) }
 fn two() -> BinaryInterchangeEncoding { enc(s: false, e: concat([true], bits(b: false, n: 10)), t: bits(b: false, n: 52)) }
 fn minus_one() -> BinaryInterchangeEncoding { enc(s: true, e: concat([false], bits(b: true, n: 10)), t: bits(b: false, n: 52)) }
@@ -76,8 +68,6 @@ fn is_unordered(a: BinaryInterchangeEncoding, b: BinaryInterchangeEncoding) -> B
   }
 }
 
-// ---- the denotation and the Rust binding, production route ----
-
 test fn w_production_denotation_rows_are_all_kernel_names() -> Bool {
   kernel_type_denotation_rows_admitted(rows: kernel_type_denotation_rows)
 }
@@ -85,8 +75,6 @@ test fn w_production_denotation_rows_are_all_kernel_names() -> Bool {
 test fn w_rust_f64_holds_against_what_float_denotes() -> Bool {
   rust_float_binding_verdict(b: rust_f64_binding, denotations: kernel_type_denotation_rows) == RustFloatBindingHolds
 }
-
-// ---- REDs at the denotation interface ----
 
 test fn w_planted_float_denotes_binary32_refuses_f64() -> Bool {
   let planted = [kernel_type_denotation_row(kernel_name: "Float", declaration: decl_ref(module_path: "std.float", decl_name: "Float"), meaning: BinaryInterchangeFormatMeaning { format: binary32 })]
@@ -138,8 +126,6 @@ test fn w_binding_to_an_absent_primitive_refuses() -> Bool {
   }
 }
 
-// ---- binary64 encoding admission (§3.4 widths) ----
-
 test fn w_encoding_with_ten_bit_exponent_field_refuses() -> Bool {
   match binary_interchange_encoding(format: binary64, s: false, e: bits(b: false, n: 10), t: bits(b: false, n: 52)) {
     EncodingRefused { refusal: BiasedExponentFieldWidth { expected_w: w, observed: o } } => w == 11 && o == 10
@@ -159,8 +145,6 @@ test fn w_every_named_value_is_admitted() -> Bool {
     && admitted(a: binary_interchange_encoding(format: binary64, s: false, e: concat(bits(b: true, n: 10), [false]), t: bits(b: true, n: 52)))
 }
 
-// ---- §5.7.2 class ----
-
 test fn w_class_separates_quiet_and_signaling_nan() -> Bool {
   class(x: quiet_nan()) == QuietNaN && class(x: signaling_nan()) == SignalingNaN
 }
@@ -171,8 +155,6 @@ test fn w_class_names_subnormal_zero_normal_infinity() -> Bool {
     && class(x: one()) == PositiveNormal
     && class(x: plus_infinity()) == PositiveInfinity
 }
-
-// ---- §5.11 comparison: NaN is unordered, never ordered ----
 
 test fn w_nan_is_unordered_against_every_operand() -> Bool {
   is_unordered(a: quiet_nan(), b: one())

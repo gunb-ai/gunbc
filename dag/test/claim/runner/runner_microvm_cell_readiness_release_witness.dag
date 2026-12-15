@@ -10,7 +10,6 @@ import gunbc.runner.runner_microvm_cell_readiness {
   WriteRefusedAttemptAlreadyRecorded, WriteRefusedNotAdmitted, WriteRefusedStoreUnsound,
   WriteRefusedRecoveryOwed, WriteRefusedIncoherent,
 }
-// The records an accepted write leaves; every refusal is named so a new refusal arm must decide here.
 fn cell_readiness_write_accepted_records(result: CellReadinessWriteResult) -> List<CellReadinessRecord>? {
   match result {
     WriteAccepted { records: records } => Present { value: records }
@@ -42,7 +41,6 @@ test fn a_released_reservation_advances_readiness_without_inventing_an_attempt()
   }
 }
 
-// A release receipt cannot clear uncertainty or skip a CAS generation.
 test fn release_generation_advance_refuses_quarantine_and_skips() -> Bool {
   let cell = "workspace-release-test" as CellId
   let held = CellSettled { cell: cell, generation: 1, readiness: CellReady { cell: cell } }

@@ -95,13 +95,6 @@ import gunbc.fleet.mtcollins_firmware_converge {
   SelSnapshotNotTakenBeforeStep, scp_readback_of,
 }
 
-// SUPPLIED WORLDS, ONE INTERFACE. Every claim here hands converge_firmware a constructed world and step
-// history and reads one verdict: the fold is the subject, and no claim re-executes an observation.
-// INHABITANCE: the world's subject, endpoint and managed credential are mtcollins1's recorded intake
-// rows, the credential standings are minted by the real derive_bmc_secure from mtcollins1's recorded
-// observations, the SCP readback goes through the real scp_readback_of, and the baseline selection runs
-// select_realization over the real delivery rows.
-
 fn v(major: Int, minor: Int, patch: Int) -> FirmwareSemanticVersion {
   firmware_semantic_version(major: major, minor: minor, patch: patch)
 }
@@ -110,11 +103,6 @@ fn reading(t: FirmwareTarget, version: FirmwareSemanticVersion) -> InstalledVers
   InstalledVersionReading { target: t, reading: EnsureObserved { evidence: version } }
 }
 
-// ── The attempt's timeline (supplied) ───────────────────────────────────────────────────────────
-// The attempt opens, the SEL is read, the host is seen off, then the four steps run in order. The BMC
-// flash is before mtcollins1's recorded post-rotation probes (1789258777000 to 1789270962000), so a
-// standing derived from them is evidence AFTER that flash; its AC cycle and readback follow the probes,
-// and the three later steps start only after the BMC step has closed.
 data opened_at: EpochMs = 1789000000000
 data sel_read_at: EpochMs = 1789000100000
 
@@ -140,10 +128,6 @@ fn ac_done(t: FirmwareTarget) -> EpochMs {
 
 fn read_back_at(t: FirmwareTarget) -> EpochMs { ac_done(t: t) + 20000 }
 
-// The pre-update versions are mtcollins1's as observed on 2026-10-02 before the manual run (session
-// eager-gull-22): hpm check APP 0.32, console BIOS 0ACOC017 (projected 0.17.0, which ORDERS ABOVE the
-// baseline's 0.14.0 -- so a fold comparing by order instead of equality would skip the BIOS step), SCP FW
-// 1.08, MB CPLD V04 (hpm check `4.00`).
 data installed_before: List<InstalledVersionReading> = [
   reading(t: BmcController, version: v(major: 0, minor: 32, patch: 0)),
   reading(t: HostBios, version: v(major: 0, minor: 17, patch: 0)),
@@ -158,8 +142,6 @@ data installed_at_baseline: List<InstalledVersionReading> = [
   reading(t: MainboardCpld, version: v(major: 6, minor: 0, patch: 0)),
 ]
 
-// SUPPLIED pre-flight: two production parts and every pre-update image retained -- the world the
-// pre-flight ADMITS. mtcollins1 as it really stood (an ES part) is world_as_it_stood.
 fn production_cpus() -> List<MtCollins1SocketCpu> {
   [
     MtCollins1SocketCpu { socket: 0, issue: ProductionPart, provenance: "supplied", report: mtcollins1_cpu_report_2026_09_23 },
@@ -186,7 +168,6 @@ fn sel_read_capture(at: EpochMs) -> SelCapture {
   SelCapture { snapshot: SelSnapshotRead { raw: "1 | 10/02/2026 | 22:01:00 | System Event | Timestamp Clock Sync", at: "2026-10-02T22:01:00Z" }, read_at: at }
 }
 
-// The world, as one attempt on mtcollins1's controller with its managed credential in force at `epoch`.
 type WorldShape {
   power_off: Bool
   installed: List<InstalledVersionReading>
@@ -228,8 +209,6 @@ fn world_of(subject: MachineIntakeSubject, w: WorldShape) -> MtCollinsFirmwareWo
   }
 }
 
-// THE SUBJECT IS mtcollins1's RECORDED INTAKE SUBJECT. If it ever stops deriving, every claim must FAIL,
-// so the fallback is a refusal no claim accepts (observed -1 matches no CpuInventoryIncomplete claim).
 fn run_full(w: WorldShape, baseline: FirmwareBaseline, records: List<FlashStepRecord>, boot: FirmwareSetBootReadback?) -> FirmwareConvergenceVerdict {
   match mtcollins1_intake_subject() {
     Present { value: s } => converge_firmware(baseline: baseline, world: world_of(subject: s, w: w), records: records, boot: boot)
@@ -258,10 +237,6 @@ fn ac_cycle_at(at: EpochMs) -> AcPowerCycleWitness? {
 
 fn good_ac_cycle(t: FirmwareTarget) -> AcPowerCycleWitness? { ac_cycle_at(at: ac_done(t: t)) }
 
-// ── Re-established credentials, MINTED BY THE REAL PRODUCER ────────────────────────────────────────
-// The standing is sealed, so the only way to hand the fold one is derive_bmc_secure. The inputs are
-// mtcollins1's recorded intake observations with the rotation re-applied at `epoch` over `previous`;
-// they are supplied values standing for the post-flash re-provision, which has not been recorded yet.
 fn reestablished(epoch: Int, previous: Int, managed_accepted: Bool) -> BmcSecureStanding? {
   match mtcollins1_intake_subject() {
     Absent => Absent
@@ -294,8 +269,6 @@ fn reestablished(epoch: Int, previous: Int, managed_accepted: Bool) -> BmcSecure
   }
 }
 
-// A rights receipt reading every required right as granted, except `withheld` (if any), which reads
-// not granted -- and `drop` (if any), which is left out of the receipt entirely.
 fn rights_receipt(endpoint: BmcControllerEndpoint, account: NonEmptyStr, at: EpochMs, withheld: ManagedAccountRight?, drop: ManagedAccountRight?) -> ManagedRightsReceipt {
   ManagedRightsReceipt {
     endpoint: endpoint,
@@ -316,7 +289,6 @@ fn good_rights() -> ManagedRightsReceipt {
   rights_receipt(endpoint: mtcollins1_endpoint, account: mtcollins1_managed_credential.account, at: mtcollins1_managed_probe_at, withheld: Absent, drop: Absent)
 }
 
-// The 2026-10-03 restore: 15 images enumerated, cd_error_code 0.
 fn media(readback: RemoteMediaReadback) -> RemoteMediaReceipt {
   RemoteMediaReceipt { endpoint: mtcollins1_endpoint, observed_at: mtcollins1_managed_probe_at, readback: readback }
 }
@@ -338,7 +310,6 @@ fn good_credential() -> BmcCredentialReestablishment? {
   with_rights(ipmi: reestablished(epoch: 2, previous: 1, managed_accepted: true), rights: good_rights())
 }
 
-// ── Step records ───────────────────────────────────────────────────────────────────────────────
 fn pre_flash(t: FirmwareTarget, off: Bool, sel: PreFlashSel) -> PreFlashReceipt {
   PreFlashReceipt { host_power: if off { PowerOff } else { PowerOn }, power_observed_at: flash_start(t: t) - 10000, sel: sel }
 }
@@ -440,7 +411,6 @@ fn admission_of(verdict: FirmwareConvergenceVerdict) -> BaselineAdmissionRefusal
   }
 }
 
-// ── Selection (gunbc.design_argument::selection_precedes_convergence) and the shared admission authority ──────────────────────────────────────────
 test fn baseline_selects_the_delivery() -> Bool {
   match select_mtcollins1_baseline() {
     BaselineSelected { baseline: b, receipt: _ } => length(b.releases) == 4
@@ -461,7 +431,6 @@ fn baseline_of(label: NonEmptyStr, releases: List<FirmwareReleaseRow>) -> Firmwa
   FirmwareBaseline { identity: baseline_ampere_ticket_7426_delivery.identity, label: label, releases: releases }
 }
 
-// RED: the delivered BIOS beside an SCP it was not shipped with.
 data unpaired_baseline: FirmwareBaseline = baseline_of(
   label: "delivered BIOS 0ACOD014 beside the installed SCP 1.08",
   releases: [mt_collins_bmc_0_45_3_hpm, mt_collins_bios_0acod014_hpm, with_version(r: mt_collins_scp_2_10_hpm, version: v(major: 1, minor: 8, patch: 0)), mt_collins_mb_cpld_v06_hpm],
@@ -481,7 +450,6 @@ test fn convergence_refuses_an_unpaired_baseline_handed_in_directly() -> Bool {
   }
 }
 
-// RED (review on ff66edd): a direct baseline without the BMC or the CPLD is refused, not skipped.
 test fn convergence_refuses_a_baseline_without_the_bmc() -> Bool {
   match admission_of(verdict: run_full(w: shape(power_off: true), baseline: baseline_of(label: "no BMC", releases: [mt_collins_bios_0acod014_hpm, mt_collins_scp_2_10_hpm, mt_collins_mb_cpld_v06_hpm]), records: [], boot: Absent)) {
     Present { value: a } => match a { BaselineMissingTarget { target: t } => (t == BmcController)  _ => false }
@@ -503,7 +471,6 @@ test fn convergence_refuses_a_duplicated_target() -> Bool {
   }
 }
 
-// A BIOS row at 0.14.0 -- so it PAIRS with SCP 2.10 -- whose digest is not the Basic-Auth build's.
 fn bios_014_unknown_digest() -> FirmwareReleaseRow {
   let r = mt_collins_bios_0acod014_hpm
   FirmwareReleaseRow {
@@ -514,7 +481,6 @@ fn bios_014_unknown_digest() -> FirmwareReleaseRow {
   }
 }
 
-// RED (review on ff66edd): pairing passes, Basic-Auth interop fails, and convergence refuses it directly.
 test fn convergence_refuses_a_paired_but_interop_invalid_baseline() -> Bool {
   match admission_of(verdict: run_full(w: shape(power_off: true), baseline: baseline_of(label: "paired, not Basic-Auth", releases: [mt_collins_bmc_0_45_3_hpm, bios_014_unknown_digest(), mt_collins_scp_2_10_hpm, mt_collins_mb_cpld_v06_hpm]), records: [], boot: Absent)) {
     Present { value: a } => match a { BaselineInteropUnmet { when_target: w, requires_target: q } => (w == BmcController) && (q == HostBios)  _ => false }
@@ -522,8 +488,6 @@ test fn convergence_refuses_a_paired_but_interop_invalid_baseline() -> Bool {
   }
 }
 
-// RED (review 74383): 0ACOC017 beside BMC 0.45.3. Isolated on the interop predicate, because pairing would
-// also exclude this baseline and a selection-level RED could not tell which wall fired.
 data bios_0acoc017_row: FirmwareReleaseRow = FirmwareReleaseRow {
   board: mt_collins_bios_0acod014_hpm.board, target: HostBios, version: v(major: 0, minor: 17, patch: 0),
   released_on: mt_collins_bios_0acod014_hpm.released_on, image_kind: mt_collins_bios_0acod014_hpm.image_kind,
@@ -541,7 +505,6 @@ test fn bmc_0_45_3_beside_0acoc017_fails_basic_auth_interop() -> Bool {
   !interop_met(b: b) && interop_met(b: baseline_ampere_ticket_7426_delivery)
 }
 
-// ── Positive route ────────────────────────────────────────────────────────────────────────────
 test fn fresh_host_is_due_bmc_first() -> Bool {
   is_due(verdict: run(w: shape(power_off: true), records: []), t: BmcController)
 }
@@ -562,7 +525,6 @@ test fn flashed_bmc_without_ac_cycle_waits_for_the_human_step() -> Bool {
   }
 }
 
-// The ROUTE, not only the answer: a grounded BMC record is walked past and BIOS becomes due.
 test fn grounded_bmc_step_advances_to_bios() -> Bool {
   is_due(verdict: run(w: shape(power_off: true), records: [bmc_good()]), t: HostBios)
 }
@@ -574,7 +536,6 @@ test fn powered_on_host_refuses_before_any_step() -> Bool {
   }
 }
 
-// ── Discriminating REDs on an executed step ───────────────────────────────────────────────────
 fn bmc_variant(digest: Digest, ac: AcPowerCycleWitness?, readback: FirmwareSemanticVersion) -> FlashStepRecord {
   let b = bmc_shape()
   record(t: BmcController, r: RecordShape { pre: b.pre, completed_at: b.completed_at, digest: digest, credential: b.credential, ac: ac, readback: readback })
@@ -637,13 +598,11 @@ test fn short_ac_cycle_refuses() -> Bool {
   }
 }
 
-// ── Preconditions AS THEY STOOD AT EXECUTION (review on ff66edd) ──────────────────────────────────
 fn bmc_with_pre(pre: PreFlashReceipt) -> FlashStepRecord {
   let b = bmc_shape()
   record(t: BmcController, r: RecordShape { pre: pre, completed_at: b.completed_at, digest: b.digest, credential: b.credential, ac: b.ac, readback: b.readback })
 }
 
-// RED: four otherwise valid records, the BMC one flashed with the host ON, must not converge.
 test fn step_executed_with_the_host_on_refuses() -> Bool {
   match refusal_of(verdict: run(w: shape(power_off: true), records: [bmc_with_pre(pre: pre_flash(t: BmcController, off: false, sel: bmc_sel())), step_good(t: HostBios, r: mt_collins_bios_0acod014_hpm), step_good(t: ScpFirmware, r: mt_collins_scp_2_10_hpm), step_good(t: MainboardCpld, r: mt_collins_mb_cpld_v06_hpm)])) {
     Present { value: c } => match c { HostNotPoweredOffWhenFlashed { target: t } => (t == BmcController)  _ => false }
@@ -651,7 +610,6 @@ test fn step_executed_with_the_host_on_refuses() -> Bool {
   }
 }
 
-// RED: a SEL snapshot read before this attempt opened does not protect this attempt's BMC flash.
 test fn stale_sel_snapshot_on_an_executed_bmc_step_refuses() -> Bool {
   match refusal_of(verdict: run(w: shape(power_off: true), records: [bmc_with_pre(pre: pre_flash(t: BmcController, off: true, sel: SelCaptured { capture: sel_read_capture(at: opened_at - 86400000) }))])) {
     Present { value: c } => match c { SelSnapshotStale { target: _, read_at: _, bound: b } => b == opened_at  _ => false }
@@ -682,8 +640,6 @@ test fn step_started_before_its_predecessor_completed_refuses() -> Bool {
   }
 }
 
-// ── The credential swap a BMC reflash implies, bound to this controller and this flash ───────────
-// No re-establishment recorded: the window is open and the re-provision is due, naming the epoch in force.
 test fn bmc_flash_opens_the_factory_credential_window() -> Bool {
   match run(w: shape(power_off: true), records: [bmc_with_credential(c: Absent)]) {
     FirmwareCredentialReprovisionDue { after: t, invalidated: m, factory_use: u } =>
@@ -700,7 +656,6 @@ test fn step_inside_the_factory_credential_window_refuses() -> Bool {
   }
 }
 
-// A copy of `r` whose flash ran from `started` to `started + 100000`, with its AC cycle and readback after.
 fn restarted(r: FlashStepRecord, started: EpochMs) -> FlashStepRecord {
   FlashStepRecord {
     target: r.target,
@@ -711,9 +666,6 @@ fn restarted(r: FlashStepRecord, started: EpochMs) -> FlashStepRecord {
   }
 }
 
-// RED (review on 76e6f8c): the window cannot be backfilled. BIOS starts after the BMC flash completed
-// but BEFORE the re-establishment probes, and the re-establishment succeeds later. The BMC record is
-// fully grounded, and the BIOS flash still ran while only the factory credential worked.
 test fn step_before_a_later_successful_restoration_refuses_as_the_window() -> Bool {
   let bios = restarted(r: step_good(t: HostBios, r: mt_collins_bios_0acod014_hpm), started: flash_end(t: BmcController) + 50000)
   match refusal_of(verdict: run(w: shape(power_off: true), records: [bmc_good(), bios])) {
@@ -722,7 +674,6 @@ test fn step_before_a_later_successful_restoration_refuses_as_the_window() -> Bo
   }
 }
 
-// RED: after the credential is back but before the BMC step's AC cycle and readback, the step is still open.
 test fn step_before_the_predecessor_ac_cycle_and_readback_refuses() -> Bool {
   let bios = restarted(r: step_good(t: HostBios, r: mt_collins_bios_0acod014_hpm), started: ac_done(t: BmcController) - 5000000)
   match refusal_of(verdict: run(w: shape(power_off: true), records: [bmc_good(), bios])) {
@@ -731,13 +682,11 @@ test fn step_before_the_predecessor_ac_cycle_and_readback_refuses() -> Bool {
   }
 }
 
-// CONTROL for the two REDs above: the same rebuilt BIOS record, started after the BMC step closed, grounds.
 test fn step_after_the_predecessor_closed_advances() -> Bool {
   let bios = restarted(r: step_good(t: HostBios, r: mt_collins_bios_0acod014_hpm), started: read_back_at(t: BmcController) + 50000)
   is_due(verdict: run(w: shape(power_off: true), records: [bmc_good(), bios]), t: ScpFirmware)
 }
 
-// RED: an AC cycle witnessed before the flash completed is not the cycle after it.
 test fn ac_cycle_witnessed_before_the_flash_completed_refuses() -> Bool {
   match refusal_of(verdict: run(w: shape(power_off: true), records: [bmc_variant(digest: digest_of(r: mt_collins_bmc_0_45_3_hpm), ac: ac_cycle_at(at: flash_end(t: BmcController) - 1), readback: v(major: 0, minor: 45, patch: 3))])) {
     Present { value: c } => match c { AcCycleWitnessPrecedesFlash { target: t, flash_completed_at: _, completed_at: _ } => (t == BmcController)  _ => false }
@@ -745,7 +694,6 @@ test fn ac_cycle_witnessed_before_the_flash_completed_refuses() -> Bool {
   }
 }
 
-// RED: a readback taken before the AC cycle read the image the cycle had not yet activated.
 test fn readback_before_the_ac_cycle_refuses() -> Bool {
   match refusal_of(verdict: run(w: shape(power_off: true), records: [bmc_variant(digest: digest_of(r: mt_collins_bmc_0_45_3_hpm), ac: ac_cycle_at(at: read_back_at(t: BmcController) + 1), readback: v(major: 0, minor: 45, patch: 3))])) {
     Present { value: c } => match c { ReadbackPrecedesAcCycle { target: t, ac_completed_at: _, observed_at: at } => (t == BmcController) && at == read_back_at(t: BmcController)  _ => false }
@@ -760,7 +708,6 @@ test fn reprovision_with_managed_credential_rejected_refuses() -> Bool {
   }
 }
 
-// INHABITANCE: the real mtcollins1 standing from the 2026-09-13 intake, at epoch 1 -- the epoch in force.
 test fn pre_flash_standing_does_not_reestablish() -> Bool {
   match refusal_of(verdict: run(w: shape(power_off: true), records: [bmc_with_credential(c: with_rights(ipmi: mtcollins1_bmc_secure_standing(), rights: good_rights()))])) {
     Present { value: c } => match c { CredentialEpochNotAdvancedPastFlash { target: _, invalidated_epoch: i, observed_epoch: o } => i == 1 && o == 1  _ => false }
@@ -773,7 +720,6 @@ fn shape_with(endpoint: BmcControllerEndpoint, epoch: Int, foreign_attempt: Bool
   WorldShape { power_off: true, installed: s.installed, cpus: s.cpus, rollbacks: s.rollbacks, sel: s.sel, endpoint: endpoint, managed_epoch: epoch, foreign_attempt: foreign_attempt }
 }
 
-// RED: a standing derived for another intake attempt does not close this attempt's window.
 test fn standing_for_another_subject_refuses() -> Bool {
   match refusal_of(verdict: run(w: shape_with(endpoint: mtcollins1_endpoint, epoch: 1, foreign_attempt: true), records: [bmc_good()])) {
     Present { value: c } => match c { CredentialForAnotherSubject { target: _ } => true  _ => false }
@@ -783,7 +729,6 @@ test fn standing_for_another_subject_refuses() -> Bool {
 
 data other_controller: BmcControllerEndpoint = BmcControllerEndpoint { host: "192.168.1.229" }
 
-// RED: a standing secured at another controller's endpoint does not close this one's window.
 test fn standing_for_another_endpoint_refuses() -> Bool {
   match refusal_of(verdict: run(w: shape_with(endpoint: other_controller, epoch: 1, foreign_attempt: false), records: [bmc_good()])) {
     Present { value: c } => match c { CredentialForAnotherEndpoint { target: _, expected: _, found: _ } => true  _ => false }
@@ -791,8 +736,6 @@ test fn standing_for_another_endpoint_refuses() -> Bool {
   }
 }
 
-// RED: after a first flash minted epoch 2, a SECOND flash invalidates epoch 2, and the epoch-2 standing
-// replayed from before it does not re-establish; the epoch-3 standing does.
 test fn epoch_replay_after_a_second_flash_refuses() -> Bool {
   match refusal_of(verdict: run(w: shape_with(endpoint: mtcollins1_endpoint, epoch: 2, foreign_attempt: false), records: [bmc_good()])) {
     Present { value: c } => match c { CredentialEpochNotAdvancedPastFlash { target: _, invalidated_epoch: i, observed_epoch: o } => i == 2 && o == 2  _ => false }
@@ -804,7 +747,6 @@ test fn next_epoch_after_a_second_flash_reestablishes() -> Bool {
   is_due(verdict: run(w: shape_with(endpoint: mtcollins1_endpoint, epoch: 2, foreign_attempt: false), records: [bmc_with_credential(c: with_rights(ipmi: reestablished(epoch: 3, previous: 2, managed_accepted: true), rights: good_rights()))]), t: HostBios)
 }
 
-// RED: a standing whose probes all precede the flash is evidence about the credential BEFORE the reset.
 test fn standing_probed_before_the_flash_refuses() -> Bool {
   let b = bmc_shape()
   let late = 1789300000000
@@ -822,7 +764,6 @@ fn run_with_rights(rights: ManagedRightsReceipt) -> FirmwareConvergenceVerdict {
   run(w: shape(power_off: true), records: [bmc_with_credential(c: with_rights(ipmi: reestablished(epoch: 2, previous: 1, managed_accepted: true), rights: rights))])
 }
 
-// RED, the 2026-10-03 standing: Redfish still refused (401) after the IPMI and web restore.
 test fn redfish_still_refused_after_reprovision_refuses() -> Bool {
   match refusal_of(verdict: run_with_rights(rights: rights_receipt(endpoint: mtcollins1_endpoint, account: mtcollins1_managed_credential.account, at: mtcollins1_managed_probe_at, withheld: Present { value: RedfishSessionRight }, drop: Absent))) {
     Present { value: c } => match c { ManagedRightNotRestored { target: _, right: r, detail: _ } => (r == RedfishSessionRight)  _ => false }
@@ -830,7 +771,6 @@ test fn redfish_still_refused_after_reprovision_refuses() -> Bool {
   }
 }
 
-// RED, the 2026-10-03 reset: administrator left on LAN channel 1 only -- channel 7 not granted refuses.
 test fn admin_missing_on_lan_channel_7_refuses() -> Bool {
   match refusal_of(verdict: run_with_rights(rights: rights_receipt(endpoint: mtcollins1_endpoint, account: mtcollins1_managed_credential.account, at: mtcollins1_managed_probe_at, withheld: Present { value: IpmiAdministratorOnLanChannel { channel: 7 } }, drop: Absent))) {
     Present { value: c } => match c { ManagedRightNotRestored { target: _, right: r, detail: _ } => (r == IpmiAdministratorOnLanChannel { channel: 7 })  _ => false }
@@ -838,7 +778,6 @@ test fn admin_missing_on_lan_channel_7_refuses() -> Bool {
   }
 }
 
-// RED: a receipt that never read KVM is missing evidence, not a grant.
 test fn kvm_right_absent_from_the_receipt_refuses() -> Bool {
   match refusal_of(verdict: run_with_rights(rights: rights_receipt(endpoint: mtcollins1_endpoint, account: mtcollins1_managed_credential.account, at: mtcollins1_managed_probe_at, withheld: Absent, drop: Present { value: KvmRight }))) {
     Present { value: c } => match c { ManagedRightMissingFromReceipt { target: _, right: r } => (r == KvmRight)  _ => false }
@@ -846,7 +785,6 @@ test fn kvm_right_absent_from_the_receipt_refuses() -> Bool {
   }
 }
 
-// RED: a receipt for ANOTHER account (factory admin) says nothing about the managed one.
 test fn rights_receipt_for_another_account_refuses() -> Bool {
   match refusal_of(verdict: run_with_rights(rights: rights_receipt(endpoint: mtcollins1_endpoint, account: "admin", at: mtcollins1_managed_probe_at, withheld: Absent, drop: Absent))) {
     Present { value: c } => match c { RightsReceiptForAnotherEndpointOrAccount { target: _ } => true  _ => false }
@@ -854,7 +792,6 @@ test fn rights_receipt_for_another_account_refuses() -> Bool {
   }
 }
 
-// RED: a receipt read before this flash completed is historical.
 test fn rights_receipt_before_the_flash_refuses() -> Bool {
   match refusal_of(verdict: run_with_rights(rights: rights_receipt(endpoint: mtcollins1_endpoint, account: mtcollins1_managed_credential.account, at: flash_end(t: BmcController) - 1, withheld: Absent, drop: Absent))) {
     Present { value: c } => match c { RightsReceiptPrecedesFlash { target: _, flash_completed_at: _, observed_at: _ } => true  _ => false }
@@ -862,7 +799,6 @@ test fn rights_receipt_before_the_flash_refuses() -> Bool {
   }
 }
 
-// RED, the 2026-10-03 reset: remote media wiped (remote_media_support 0) refuses until images enumerate.
 test fn remote_media_not_restored_refuses() -> Bool {
   match refusal_of(verdict: run(w: shape(power_off: true), records: [bmc_with_credential(c: with_all(ipmi: reestablished(epoch: 2, previous: 1, managed_accepted: true), rights: good_rights(), m: media(readback: RemoteMediaNotConfigured { detail: "remote_media_support 0" })))])) {
     Present { value: c } => match c { RemoteMediaNotRestored { target: _, detail: _ } => true  _ => false }
@@ -870,7 +806,6 @@ test fn remote_media_not_restored_refuses() -> Bool {
   }
 }
 
-// RED: configured but enumerating nothing is not restored.
 test fn remote_media_with_no_images_refuses() -> Bool {
   match refusal_of(verdict: run(w: shape(power_off: true), records: [bmc_with_credential(c: with_all(ipmi: reestablished(epoch: 2, previous: 1, managed_accepted: true), rights: good_rights(), m: media(readback: RemoteMediaImagesEnumerated { image_count: 0, cd_error_code: 0 })))])) {
     Present { value: c } => match c { RemoteMediaNotRestored { target: _, detail: _ } => true  _ => false }
@@ -878,7 +813,6 @@ test fn remote_media_with_no_images_refuses() -> Bool {
   }
 }
 
-// ── The dry realization ───────────────────────────────────────────────────────────────────────
 fn render(cmds: List<List<String>>) -> List<String> {
   map(cmds, c => join(c, " "))
 }
@@ -901,8 +835,6 @@ test fn dry_bmc_step_renders_the_vendor_block_size() -> Bool {
     && !any(lines, l => contains(l, "raw 0x3c"))
 }
 
-// The SCP step is reached on the real route, by grounding BMC and BIOS first. It sends no bank select:
-// BMC 0.45.3 refuses the SOP's `raw 0x3c 0x0b` with 0xc9, so rendering it would script a known refusal.
 test fn dry_scp_step_renders_no_bank_select() -> Bool {
   let lines = dry(w: shape(power_off: true), records: [bmc_good(), step_good(t: HostBios, r: mt_collins_bios_0acod014_hpm)], image: "/srv/fw/altra_scp_signed_2.10.20230126.hpm")
   length(lines) == 2
@@ -911,7 +843,6 @@ test fn dry_scp_step_renders_no_bank_select() -> Bool {
     && !any(lines, l => contains(l, "raw 0x3c"))
 }
 
-// The MB CPLD step renders its observed (downstream) 30000-byte block.
 test fn dry_cpld_step_renders_the_observed_block_size() -> Bool {
   let lines = dry(w: shape(power_off: true), records: [bmc_good(), step_good(t: HostBios, r: mt_collins_bios_0acod014_hpm), step_good(t: ScpFirmware, r: mt_collins_scp_2_10_hpm)], image: "/srv/fw/cpld.hpm")
   any(lines, l => l == "ipmitool -I lanplus -R 1 -N 1 -H mtcollins1-bmc -U admin -f /run/bmc.pw -z 30000 hpm upgrade /srv/fw/cpld.hpm force")
@@ -921,7 +852,6 @@ test fn dry_realization_renders_nothing_when_refused() -> Bool {
   length(dry(w: shape(power_off: false), records: [], image: "/srv/fw/x.hpm")) == 0
 }
 
-// ── The boot readback after the whole set ─────────────────────────────────────────────────────
 test fn whole_set_grounded_asks_for_the_boot_readback() -> Bool {
   match run(w: shape(power_off: true), records: whole_set()) {
     FirmwareBootReadbackDue => true
@@ -929,18 +859,8 @@ test fn whole_set_grounded_asks_for_the_boot_readback() -> Bool {
   }
 }
 
-// ── THE POST-SET READBACK IS DERIVED FROM A POWER-ON ACCOUNT, never authored (ruling R1) ─────────
-// The accounts below run the real console readers over console text: the 2026-10-03 loop from its
-// committed capture excerpt, and the UEFI cases from the lines the firmware summary and the AMI setup
-// prompt print (gunbc.host.boot_console_observation, re-homed from gunbc.machine_intake.mtcollins1_console_milestone_observation in 4d-ii).
-// branch mtcollins1-captures-2026-10-03, mtcollins1/step1-j1j17-20261003T042447Z/sol.raw
-// (sha256 6f33812ce2af74aacf9deba90931aa9144b1ba974532ae9e890b90a57c5900c1), lines 138-205;
-// excerpt sha256 edbcaabead8194544201251f9a8a5eb26ba3dfbb8da1caec9627487f260d153d.
 data step1_last_two_cycles: String = "NOTICE:  DRAM FW version 220414\r\nCP: 0ff00900\r\nMEMC param:\r\n  mcu_enable_mask = 00000001 [default: 000000ff]\r\nMCU param:\r\n  ecc_en = 00000002 [default: 00000001]\r\nDRAM populated DIMMs:\r\n  SK0 MC0 S0: RDIMM[ad:80] 16GB 2666 ECC 1R x4 RCD[32:86] HMA82GR7AFR4N-VK    \r\nCP: 3ff00100\r\nCP: 3ff00200\r\nCP: 00f01902\r\nCP: 0ff00a00\r\nCP: 0ff00b01\r\nCP: 00f01901\r\nCP: 00f01904\r\nCP: 00f02901\r\nCP: 00f01905\r\nCP: 00f02902\r\nCP: 00f02903\r\nCP: 00f02904\r\nCP: 00f01907\r\nCP: 00f01906\r\nCP: 00f01908\r\nCP: 00f01909\r\nCP: 0ff00b02\r\nCP: 0ff00c00\r\nCP: 3ff00300\r\nCP: 00001a02\r\nCP: 00001a03\r\nCP: 00001a04\r\nCP: 00001a05\r\nCP: 00f01a07\r\nCP: 00001a09\r\nCP: 00001a0a\r\nNOTICE:  DRAM FW version 220414\r\nCP: 0ff00900\r\nMEMC param:\r\n  mcu_enable_mask = 00000001 [default: 000000ff]\r\nMCU param:\r\n  ecc_en = 00000002 [default: 00000001]\r\nDRAM populated DIMMs:\r\n  SK0 MC0 S0: RDIMM[ad:80] 16GB 2666 ECC 1R x4 RCD[32:86] HMA82GR7AFR4N-VK    \r\nCP: 3ff00100\r\nCP: 3ff00200\r\nCP: 00f01902\r\nCP: 0ff00a00\r\nCP: 0ff00b01\r\nCP: 00f01901\r\nCP: 00f01904\r\nCP: 00f02901\r\nCP: 00f01905\r\nCP: 00f02902\r\nCP: 00f02903\r\nCP: 00f02904\r\nCP: 00f01907\r\nCP: 00f01906\r\nCP: 00f01908\r\nCP: 00f01909\r\nCP: 0ff00b02\r\nCP: 0ff00c00\r\nCP: 3ff00300\r\nCP: 00001a02\r\nCP: 00001a03\r\nCP: 00001a04\r\nCP: 00001a05\r\nCP: 00f01a07\r\nCP: 00001a09\r\nCP: 00001a0a\r\n"
 
-// Real "System Restart" rows of the step-1 loop (sel-after.txt), as the SEL reader types them.
-// After a confirmed power-on with no power-up record, the first such row is ambiguous (it may be the
-// power-on's own boot) and opens no cycle; each later one is a distinct reset (rows 33, 37, 3b).
 data loop_restarts: List<SelWindowEvent> = [
   SelWindowEvent { record_id: 51, bmc_clock_rendering: "10/02/2026 07:32:01 PM UTC", kind: BootRestart { offset: SystemRestart } },
   SelWindowEvent { record_id: 55, bmc_clock_rendering: "10/02/2026 07:32:27 PM UTC", kind: BootRestart { offset: SystemRestart } },
@@ -974,9 +894,6 @@ fn readback_over(lines: List<String>, restarts: List<SelWindowEvent>) -> Firmwar
   Present { value: firmware_set_boot_readback(a: account_over(lines: lines, restarts: restarts)) }
 }
 
-// The set converges on UEFI, and the converged verdict NAMES every readback grounded through an
-// uncited decode -- the SMpro word for the SCP and the self-observed hpm check projections for the
-// BMC, BIOS and CPLD -- so none is promoted to an unqualified observation.
 test fn whole_set_reaching_uefi_converges_naming_every_uncited_decode() -> Bool {
   match run_booted(w: shape(power_off: true), records: whole_set(), boot: readback_over(lines: uefi_cycle, restarts: [])) {
     FirmwareBaselineConverged { uncited_readbacks: u } =>
@@ -985,8 +902,6 @@ test fn whole_set_reaching_uefi_converges_naming_every_uncited_decode() -> Bool 
   }
 }
 
-// RED, the 2026-10-03 loop, derived from its capture: the set did not reach UEFI and the host restarted
-// repeatedly, so convergence refuses with the account's own ending.
 test fn the_2026_10_03_loop_after_the_set_refuses_with_the_derived_ending() -> Bool {
   match refusal_of(verdict: run_booted(w: shape(power_off: true), records: whole_set(), boot: readback_over(lines: host_capture_lines(capture: HostCaptureLiveStream { text: step1_last_two_cycles }), restarts: loop_restarts.take(n: 2)))) {
     Present { value: c } => match c { BootProgressLostAfterFirmwareSet { ending: e, last_relation: _ } => (match e { RestartedRepeatedly { cycles: n, last_cycle_ended_after: _, cadence: _, console_errors: k, sel_restarts: _, watchdog: _, reset_cause: _ } => n == 2 && k == 0 _ => false }) _ => false }
@@ -994,8 +909,6 @@ test fn the_2026_10_03_loop_after_the_set_refuses_with_the_derived_ending() -> B
   }
 }
 
-// RED: reaching UEFI is a milestone, not an ending. UEFI in cycle 1 and then a loop that never got as far
-// again is not a converged boot.
 test fn uefi_then_a_restart_loop_refuses() -> Bool {
   match refusal_of(verdict: run_booted(w: shape(power_off: true), records: whole_set(), boot: readback_over(lines: concat(uefi_cycle, concat(dram_only_cycle, dram_only_cycle)), restarts: loop_restarts))) {
     Present { value: c } => match c { BootReachedUefiThenRestartedRepeatedly { cycle: k, ending: _ } => k == 1 _ => false }
@@ -1003,12 +916,10 @@ test fn uefi_then_a_restart_loop_refuses() -> Bool {
   }
 }
 
-// The set is atomic: three of four grounded is a step due, never a boot readback.
 test fn three_of_four_steps_is_not_a_boot_readback() -> Bool {
   is_due(verdict: run(w: shape(power_off: true), records: [bmc_good(), step_good(t: HostBios, r: mt_collins_bios_0acod014_hpm), step_good(t: ScpFirmware, r: mt_collins_scp_2_10_hpm)]), t: MainboardCpld)
 }
 
-// ── Facts 3 and 7: the SEL snapshot and the WHOLE-SET pre-flight ──────────────────────────────────
 fn shape_sel(sel: SelCapture?) -> WorldShape {
   let s = shape(power_off: true)
   WorldShape { power_off: true, installed: s.installed, cpus: s.cpus, rollbacks: s.rollbacks, sel: sel, endpoint: s.endpoint, managed_epoch: 1, foreign_attempt: false }
@@ -1028,7 +939,6 @@ test fn bmc_step_with_untaken_sel_snapshot_refuses() -> Bool {
   }
 }
 
-// RED: a SEL read before the attempt opened does not admit this attempt's BMC step.
 test fn pending_bmc_step_with_a_stale_sel_snapshot_refuses() -> Bool {
   match refusal_of(verdict: run(w: shape_sel(sel: Present { value: sel_read_capture(at: opened_at - 1) }), records: [])) {
     Present { value: c } => match c { SelSnapshotStale { target: _, read_at: _, bound: _ } => true  _ => false }
@@ -1036,7 +946,6 @@ test fn pending_bmc_step_with_a_stale_sel_snapshot_refuses() -> Bool {
   }
 }
 
-// The SEL gate is the BMC's alone: BIOS is due with no world snapshot once BMC has grounded.
 test fn bios_step_needs_no_sel_snapshot() -> Bool {
   is_due(verdict: run(w: shape_sel(sel: Absent), records: [bmc_good()]), t: HostBios)
 }
@@ -1046,7 +955,6 @@ fn shape_pre(cpus: List<MtCollins1SocketCpu>, rollbacks: List<RollbackImageReadi
   WorldShape { power_off: true, installed: installed, cpus: cpus, rollbacks: rollbacks, sel: s.sel, endpoint: s.endpoint, managed_epoch: 1, foreign_attempt: false }
 }
 
-// RED + INHABITANCE: mtcollins1's real socket table (socket 0 an engineering sample) refuses before any step.
 test fn engineering_sample_cpu_refuses_preflight() -> Bool {
   match refusal_of(verdict: run(w: shape_pre(cpus: mtcollins1_socket_cpus, rollbacks: all_rollbacks_kept(), installed: installed_before), records: [])) {
     Present { value: c } => match c { CpuSiliconSupportUnstated { socket: s, bios_family: _ } => s == 0  _ => false }
@@ -1054,7 +962,6 @@ test fn engineering_sample_cpu_refuses_preflight() -> Bool {
   }
 }
 
-// RED: an empty CPU inventory is missing evidence, never a pass.
 test fn empty_cpu_inventory_refuses_preflight() -> Bool {
   match refusal_of(verdict: run(w: shape_pre(cpus: [], rollbacks: all_rollbacks_kept(), installed: installed_before), records: [])) {
     Present { value: c } => match c { CpuInventoryIncomplete { observed: o, expected: e } => o == 0 && e == 2  _ => false }
@@ -1062,8 +969,6 @@ test fn empty_cpu_inventory_refuses_preflight() -> Bool {
   }
 }
 
-// RED (review on 76e6f8c): the pre-flight does not drop out once records exist. Four grounded records
-// over an empty CPU inventory, or over no retained image, refuse exactly as the fresh host does.
 test fn whole_set_recorded_over_an_empty_cpu_inventory_refuses() -> Bool {
   match refusal_of(verdict: run(w: shape_pre(cpus: [], rollbacks: all_rollbacks_kept(), installed: installed_before), records: whole_set())) {
     Present { value: c } => match c { CpuInventoryIncomplete { observed: o, expected: e } => o == 0 && e == 2  _ => false }
@@ -1086,8 +991,6 @@ fn socket_2_cpu() -> MtCollins1SocketCpu {
   MtCollins1SocketCpu { socket: 2, issue: ProductionPart, provenance: "supplied", report: mtcollins1_cpu_report_2026_09_23 }
 }
 
-// RED (review on 76e6f8c): completeness is one row per socket. Two supported rows both naming socket 0
-// have the right count and say nothing about socket 1.
 test fn two_cpu_rows_naming_socket_0_refuse() -> Bool {
   match refusal_of(verdict: run(w: shape_pre(cpus: [socket_0_cpu(), socket_0_cpu()], rollbacks: all_rollbacks_kept(), installed: installed_before), records: [])) {
     Present { value: c } => match c { CpuSocketReadTwice { socket: s } => s == 0  _ => false }
@@ -1109,7 +1012,6 @@ test fn cpu_inventory_missing_socket_1_refuses() -> Bool {
   }
 }
 
-// RED (fact 7, whole set): no 0ACOC017 image was kept, so the BMC step -- the FIRST one -- is not due.
 test fn no_bios_rollback_means_the_bmc_step_is_not_due() -> Bool {
   let rollbacks = [
     kept(t: BmcController, version: v(major: 0, minor: 32, patch: 0)),
@@ -1136,7 +1038,6 @@ test fn rollback_image_of_another_version_refuses() -> Bool {
   }
 }
 
-// RED: two installed readings for one target refuse rather than taking the first.
 test fn duplicated_installed_reading_refuses() -> Bool {
   let installed = concat(installed_before, [reading(t: HostBios, version: v(major: 0, minor: 14, patch: 0))])
   match refusal_of(verdict: run(w: shape_pre(cpus: production_cpus(), rollbacks: all_rollbacks_kept(), installed: installed), records: [])) {
@@ -1145,7 +1046,6 @@ test fn duplicated_installed_reading_refuses() -> Bool {
   }
 }
 
-// ── Fact 1: the SCP read from SMpro, carried with its uncited decode standing ───────────────────
 fn observed_is(rb: VersionReadback, major: Int, minor: Int) -> Bool {
   match rb.reading {
     EnsureObserved { evidence: x } => x.major == major && x.minor == minor

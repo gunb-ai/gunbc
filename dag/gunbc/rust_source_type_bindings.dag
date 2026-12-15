@@ -13,23 +13,6 @@ import extdeps.languages.rust.representation {
   rust_bool_true_value, rust_bool_false_value
 }
 
-// THE CORPUS'S HALF OF THE THREE-IDENTITY SPLIT (std.target_representation): which of THIS corpus's
-// declarations realize natively on the Rust target, keyed on the exact declaration. The target's half
-// -- what each representation spells -- lives in extdeps.languages.rust.representation and names no
-// source declaration. A declaration absent here renders its own structure; an opaque declaration
-// absent here has nothing to render and the renderer refuses, which is why every opaque provider
-// that used to ride a bare-name row (Symbol, Unit, Json, Bytes, Secret) has an exact row.
-//
-// WHY EVERY ROW HERE IS ONE THE BARE TABLE ALREADY ANSWERED, and no more: extdeps.languages.rust.types
-// rust_checkpoint_scalar_arity_note and v1.compiler.coercion numeric_realization_roster_extension_note
-// both hold the same rule -- a row may be added only for a declaration whose native realization is
-// ALREADY TRUE, never to make a failing site compile. These rows restate, at declaration grain, the
-// realizations the spelling-keyed table was answering by name; they add no new realization. The
-// declarations of the same spelling that are NOT here (v2.std.text String, std.string_type String)
-// are the ones the identity gate in v1.compiler.coercion (kernel_spelling_holds_home over
-// std.kernel_spelling's home rows) already refuses as structural,
-// and their absence here is the same fact stated once at the exact key. (Bool has one declaration
-// since the Bool de-fork, std.types Bool -- Bool's single home row -- bound below.)
 fn rust_source_binding(module_path: String, decl_name: String, representation: RustRepresentation) -> SourceTypeTargetBinding<RustRepresentation> {
   SourceTypeTargetBinding {
     source: decl_ref(module_path: module_path, decl_name: decl_name),
@@ -37,25 +20,6 @@ fn rust_source_binding(module_path: String, decl_name: String, representation: R
   }
 }
 
-// THIS ROSTER IS OPEN AND NOTHING OWNS ITS ABSENCE, measured 2026-09-02 (quick-crab-396). The header
-// above authorizes reading absence as a positive fact -- "their absence here is the same fact stated
-// once at the exact key" -- and that reading is sound for the declarations it names. It is not sound
-// in general, because a row can be absent for a second reason with the opposite meaning: NOBODY HAS
-// ADDED IT YET.
-//
-// THE STANDING SPECIMEN IS Nat. v1.compiler.coercion numeric_realization_declaring_modules asserts that
-// dag/std/nat.dag realizes natively on Rust; there is no std.nat Nat row here. So a consumer that read
-// absence-from-these-rows as "declares structurally" would answer wrongly for Nat today, and the only
-// thing preventing that is that no consumer asks the question that way yet.
-//
-// WHAT WOULD CLOSE IT, AND WHAT DOES NOT. Every invariant in dag.test.claim.self_host_symbol_identity_binding_witness_test
-// runs FROM a row TO something -- migrated names absent from the bare table, migrated bindings have
-// exact rows, every bare row carries a verdict, corpus bindings are unambiguous. NOT ONE runs from a
-// REALIZATION to a REQUIRED ROW, and sibling_declarations_without_bindings is a hand-authored list of
-// four standing where a discovered population would be. NEXT-RUNG TRIGGER, a capability and not an
-// artifact: a completeness join over a DISCOVERED population of natively-realizing declarations that
-// refuses when one has no row here -- sufficient that absence carries exactly one meaning, at which
-// point the header's reading becomes structural rather than authorized.
 data rust_source_type_binding_rows: List<SourceTypeTargetBinding<RustRepresentation>> = [
   rust_source_binding(module_path: "v2.std.node", decl_name: "Symbol", representation: RustStdString),
   rust_source_binding(module_path: "v2.std.node", decl_name: "String", representation: RustStdString),
@@ -70,15 +34,6 @@ data rust_source_type_binding_rows: List<SourceTypeTargetBinding<RustRepresentat
   rust_source_binding(module_path: "std.types", decl_name: "Json", representation: RustSerdeJsonValue)
 ]
 
-// WHICH TARGET VALUE EACH ARM OF A NATIVELY REALIZED COPRODUCT IS (std.target_representation
-// SourceVariantTargetValue). Bool = True | False realizes as RustBool, and its two arms are the two
-// values extdeps.languages.rust.representation lists for that representation. The arm-to-value
-// pairing is stated ONCE, below, and keyed twice, because Bool has two identities that reach the
-// emitter: the std.types declaration (bound above, and what a reference inside std.types resolves
-// to) and the kernel mint every other module's `Bool` resolves to (the kernel name, admitted by
-// std.kernel_type_name kernel_type_name -- the same two routes the type level carries as the exact row above and
-// the ProvenUniqueKernelBinding verdict below). Keyed on identity, so an unrelated coproduct whose
-// arms are spelled True/False has no row and renders its own enum.
 type BoolArmValue {
   variant: NonEmptyStr
   value: RepresentationValue<RustRepresentation>
@@ -109,27 +64,6 @@ fn rust_bound_declaration_refs() -> List<DeclarationRef> {
   rust_source_type_binding_rows |> map(r => r.source)
 }
 
-// THE VERDICT ON EVERY BARE-NAME ROW OF extdeps.languages.rust.types rust_type_checkpoints, one per
-// name that table carried when this authority landed. The witness test.claim.self_host_symbol_identity_binding
-// holds the roster and the table to each other: a Migrated name must be ABSENT from the bare table
-// (its deletion is the census), a Proven or Debt name must be PRESENT, and a table row with no
-// verdict is a refusal. So the spelling-keyed table can only shrink by a declared verdict.
-//
-// WHAT "KERNEL MINT" MEANS HERE, checkably: a reference the compiler creates with no declaration
-// behind it, reaching v1.compiler.coercion lookup_checkpoint with decl_file == "" -- a literal's type
-// (v1.compiler.infer_types: LitStr -> string_type, LitSymbol -> symbol_type; LitInt -> int_type; LitBool -> bool_type), a
-// synthesized unit, a builtin's signature. Those callers hold a spelling and nothing else, so the bare
-// row is their only authority and it survives for exactly them. A NAME'S DECLARATIONS never ride that
-// arm once threaded: they carry a DeclarationRef and answer from the exact rows above.
-//
-// Symbol is Migrated and DELETED rather than kept for a kernel mint, although a Symbol literal is
-// kernel-minted: v1.compiler.infer_types types `^x` as symbol_type, and v1.compiler.emit's LitSymbol arm
-// already reads its suffix from the String row when no Symbol row exists (its authored fallback).
-// The checker types the mint as Symbol; emit still realizes the lexeme through the kernel String
-// row. That is host representation, not a second checker type. Nothing else reached the Symbol row
-// with an empty decl_file: the seed's generated
-// modules carry no v2.std.node Symbol reference (measured at authorship: the only seed files spelling
-// a Symbol type are the hand-retained v2 pilot oracles, which the emitter does not produce).
 fn checkpoint_row_migration_rows() -> List<CheckpointRowMigration> {
   [
     CheckpointRowMigration {
@@ -191,14 +125,6 @@ fn checkpoint_row_migration_rows() -> List<CheckpointRowMigration> {
   ]
 }
 
-// ACCEPTANCE FOR THE SYMBOL CAPTURE IS BY FAILING-SITE IDENTITY, NOT BY COUNT. The instrument is the
-// XL-0 freeze's own typeck run -- gunbc#9664's emit of the 05_eval closure followed by cargo check --
-// classified by an error block being E0308 and pairing the text carrier (Rc<im::Vector<i64>>) with the
-// host string (std::string::String). Every block in that subset names one of the DECLARERS below as
-// the function whose parameter was declared Symbol in .dag and rendered as the captured bare token.
-// GO is that subset empty on the same instrument with no declarer below reappearing under any other
-// error class; NO-GO is the total falling while identities move. Counts are deliberately not
-// transcribed here (gunbc.design_argument::how_to_work: name the instrument, never copy its numbers).
 type SymbolCaptureDeclarer {
   declarer: DeclarationRef
   symbol_position: NonEmptyStr
@@ -239,38 +165,13 @@ fn symbol_capture_declarers() -> List<SymbolCaptureDeclarer> {
   ]
 }
 
-// WHICH DECLARED COPRODUCTS THE RUST TARGET REALIZES AS ITS HOST OPTION, at declaration grain, and
-// the ONE place that says so. A pattern arm that carries its owner's identity is judged against
-// these declarations (v1.compiler.emit_rust host_option_arm_reading). The emitter's name-keyed
-// readers -- is_host_diagnostics_carrier_alias and the sites that call it -- no longer hold their
-// own spelling: they project the declaration names off this row, so the fact has one authority
-// and a name-keyed site cannot disagree with an identity-keyed one. It adds no realization:
-// v2.std.diagnostic Diagnostics = None | Some is rendered as the host option today. The kernel
-// optional is NOT a row here: its declaration is bound by gunbc.structural_realization_bindings
-// kernel_mint_declaration_rows, and the consumer reads both.
 data rust_host_option_carrier_declarations: List<DeclarationRef> = [
   decl_ref(module_path: "v2.std.diagnostic", decl_name: "Diagnostics")
 ]
 
-// THE FORCED-COLLECTION SHARING POPULATION, KEYED BY DECLARATION IDENTITY -- the kernel_spelling_rows
-// precedent: membership is decided from (module_path, decl_name), never from an authored spelling.
-// The old leaf-keyed population shared, for each Rust container template key (free_monoid, list, map,
-// pointwise_power, set -- optional and boolean_algebra excluded), the Pascal leaf AND the algebra
-// carrier its std.types roster row names (List -> FreeMonoid, Set -> FinitePowerSet, Map ->
-// FinitelySupportedFunction). Read THROUGH THE DECLARATIONS, the set is exactly: the std.types
-// spellings List/Map/Set -- TRANSPARENT ALIASES, no summary, nothing keys them (their references
-// answer through the alias arm; their right-hand sides render the carriers with the sharing baked in)
-// -- and the four std.algebra carrier records: FreeMonoid (dag/std/algebra.dag:154),
-// FinitelySupportedFunction, FinitePowerSet, PointwisePower. A declaration that merely SHARES one of
-// these leaf names matches no row here and keeps its own marking -- the homonym control; the executed
-// leak this data replaces was a foreign `List { elems: Int }` entering identity_shared through a
-// name test at the population, its field rendering Rc over its own bare i64 record (the
-// msg_7cc7883552b shape). Enumerated from the old set per the FreeMonoid gate-break ruling: every
-// member the old forced-collection leaf set made shared, with its identity, listed in the commit.
 data forced_algebra_carrier_declarations: List<DeclarationRef> = [
   decl_ref(module_path: "std.algebra", decl_name: "FreeMonoid"),
   decl_ref(module_path: "std.algebra", decl_name: "FinitelySupportedFunction"),
   decl_ref(module_path: "std.algebra", decl_name: "FinitePowerSet"),
   decl_ref(module_path: "std.algebra", decl_name: "PointwisePower")
 ]
-

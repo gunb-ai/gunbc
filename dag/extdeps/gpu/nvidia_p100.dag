@@ -12,12 +12,6 @@ import extdeps.nvidia.linux_driver_supported_chips { nvidia_linux_driver_support
 import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, FactCitation }
 import extdeps.uri { Uri, Https }
 
-// NVIDIA Tesla P100 for PCIe datasheet (2016), read 2026-10-28: Pascal, 3,584 CUDA cores, "16GB CoWoS
-// HBM2 at 732 GB/s or 12GB CoWoS HBM2 at 549 GB/s", PCIe Gen3 (no width stated, so the link is Absent),
-// 250 W, passive, PCIe full height/length. Two memory configurations are two SKUs, so two device rows and
-// two boards; the driver lists them as "Tesla P100-PCIE-16GB" (15f8) and "Tesla P100-PCIE-12GB" (15f7).
-// Compute capability 6.0 is the Legacy CUDA GPUs page's ("Tesla P100").
-
 data p100_pcie_datasheet_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -119,6 +113,4 @@ data nvidia_tesla_p100_pcie_12gb_board_facts: GpuBoardCatalogFacts = GpuBoardCat
 
 data nvidia_tesla_p100_pcie_12gb_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_tesla_p100_pcie_12gb_board_facts)
 
-// Every board this module declares, in declaration order: the roster test.claim.gpu_board_catalog_witness
-// requires to be admitted, and this module's model-scope subject.
 data nvidia_p100_board_catalogs: List<GpuBoardAdmission> = [nvidia_tesla_p100_pcie_16gb_board_catalog, nvidia_tesla_p100_pcie_12gb_board_catalog]

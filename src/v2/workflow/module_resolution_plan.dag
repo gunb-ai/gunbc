@@ -13,24 +13,8 @@ import v2.workflow.realization_runner {
   runner_schedule_plan_from_dependencies
 }
 
-// S2a move 2 (resolver-graph-major-design.md 7): module resolution is dependency execution over the
-// same substrate as the CI floor - module nodes ride the SAME scheduler (antichain batches from
-// DependencyView rows) and the SAME layer-2 runner + node-keyed store. This file is the model
-// authority for the module-node schedule shape; the resolver stops being the system's one
-// scheduling special case here.
-
 data module_resolution_store_value_note: String = "Store-value grain: ordering-only for the schedule facts modeled here. The module handler's produced value is the module's interface (std.interface_summary is the modeled carrier) - Inc B LANDED (#6543): cross-module consumption reads ModuleInterface; the host typed_module_cache still holds full TypecheckModuleResult for cache-hit semantics. The cross-worker share (S2a increment C) that would have moved that cache to a process-scoped Arc was deleted as test-only (2026-10-04); the cache stays per index, and the modeled cross-boundary read remains interface grain only."
 
-// Host realization: module_schedule_batches + the dispatch/assembly split in
-// reconcile_with_typed_cache (src/v1/stage0/src/cli_run.rs) walk the same antichain-batch shape
-// this plan derives, at the resolver's name grain. Behavior receipts are the every-order
-// equivalence and once-per-node oracles (design 6.1/6.2). One asymmetry, named: a CYCLIC closure is
-// not a schedulable plan - the model refuses (RunnerScheduleBlocked, witnessed); the host
-// dispatches the cyclic residue after the schedulable prefix in original order so the resolver's
-// existing missing-parent diagnostics stay byte-identical to the serial fold - the refusal surface
-// for cycles remains the resolver's own diagnostics, never a new silent arm.
-
-// Edges are defined among DECLARED pool modules only: an import row whose target is not declared in the pool is not a schedule edge (the missing-parent diagnostic stays typecheck's own, unchanged - see the host module_schedule_batches doc), and an import row whose importer path carries no declared module is outside the node set by definition. These are structural definitions of the edge relation, not failure arms; the fail-closed arm here is the module->node binding lookup (ModuleNodeBindingMissing).
 type ModuleImportEdge {
   source_module: String
   dependent_module: String

@@ -22,11 +22,6 @@ import v2.std.node { Symbol }
 import std.optional { Absent, Present }
 import v2.std.text { String }
 
-// A REFUSAL CAUSE IS CARRIED, NOT SUMMED AWAY. The five Unclassifiable causes have five different
-// remedies -- an unregistered combiner is a MODEL gap, an unreadable call head is an INSTRUMENT
-// gap, a may-alias name is a RESOLUTION gap -- so a corpus total over them names no work. They are
-// counted per cause here for the same reason the compile gate types them per cause there.
-
 type RefusalCauseCount {
   cause: Symbol
   count: Int
@@ -41,13 +36,6 @@ type CorpusFileRow {
   standing: CorpusFileStanding
 }
 
-// THIS FOLD REBUILDS ITS ACCUMULATOR, WHICH IS THE SHAPE THIS VERY LENS CONVICTS, AND THE
-// JUSTIFICATION IS STRUCTURAL RATHER THAN "n IS SMALL HERE" -- gunbc.design_argument::how_to_work rejects that excuse
-// because reuse changes n. The bound here is not incidental: RefusalCauseCount is keyed on the
-// Unclassifiable cause, the causes are a CLOSED set fixed by the analyze module's arms, so this
-// list cannot exceed that set however large the corpus grows. The rebuild is over a constant, and
-// the alternative -- a per-cause field, or a map keyed on a symbol -- buys nothing and loses the
-// property that a new cause needs no edit here.
 fn add_cause(counts: List<RefusalCauseCount>, cause: Symbol, n: Int) -> List<RefusalCauseCount> {
   if any(xs: counts, predicate: fn(row) { row.cause == cause }) {
     list_reverse(xs: fold_list(xs: counts, empty: Empty, cons: fn(acc, row) {
@@ -107,10 +95,6 @@ fn corpus_rows_for_paths(paths: List<String>) -> List<CorpusFileRow> {
     cons: fn(acc, path) { Cons { head: corpus_file_row(path: path), tail: acc } }
   ))
 }
-
-// SUSPECTS AND UNREADABLE SUBJECTS ARE CARRIED AT IDENTITY GRAIN, NOT AS COUNTS. A count says how
-// many and never which, so it cannot be joined against anything and a removal cannot be given a
-// disposition (gunbc.design_argument::fail_closed, the monotone debt contract).
 
 fn corpus_suspect_paths(rows: List<CorpusFileRow>) -> List<String> {
   list_reverse(xs: fold_list(
@@ -190,61 +174,6 @@ fn corpus_report_from_rows(rows: List<CorpusFileRow>) -> CorpusReport {
   }
 }
 
-// AN EMPTY POPULATION IS ITS OWN ARM. Without it a walk that resolved no modules at all -- a wrong
-// pool root, a producer outage -- answers the no-suspect arm, which is the affirmative "nothing wrong
-// here" for a run that asked nothing.
-
-// THE NO-SUSPECT ARM CARRIES THE RESIDUE, AND IT IS NOT NAMED "CLEAN". Review 61280 read this arm
-// as discarding the refusal census and asked for a refusal disposition before the corpus may be
-// declared clean. Half of that is right and the half that is not is governed by a standing ruling,
-// so both halves are written down here rather than settled by preference.
-//
-// REFUSALS DO NOT GATE, and that is not this module's choice. The operator ruling of 2026-07-13,
-// carried in this lens's own compile_gate_law, splits the Finding coproduct on the suspect/refusal
-// axis: a Poly2Suspect rejects, while Unclassifiable causes are the undecidable residue that rides
-// the accepted channel -- "typed per-cause, located, counted, NEVER GATING AND NEVER SILENTLY
-// DROPPED". Gating here would also be wrong on the facts rather than merely out of order: refusals
-// are the EXPECTED state of a real subject, which is why the roster gate budgets them per file with
-// ceilings rather than forbidding them, so a corpus arm that refused on refusal_sites > 0 would
-// refuse essentially every real population and convey nothing by doing it.
-//
-// NEVER SILENTLY DROPPED IS THE CLAUSE THIS ARM BROKE. corpus_report_from_rows computes refusal_sites and
-// refusal_causes and the disposition threw both away, so a caller reading only the disposition could
-// not tell a population with no refusals from one with hundreds -- the collapse of a typed standing
-// onto a smaller one that this module exists to stop, committed at its own last step. The arm now
-// carries the census, and it is renamed: "clean" asserted more than was established, and the honest
-// name says exactly what was found -- no suspects, with this residue beside it.
-
-// A REPORT THAT COVERS LESS THAN THE POPULATION IT NAMES IS NOT A VERDICT ABOUT THAT POPULATION,
-// and this is the join that says so. It exists because of a filed class:
-// gunbc.recurring_failure_mode.sweep_terminated_by_process_death_rather_than_a_typed_refusal --
-// a single-process fold over a discovered population can be killed by the host partway through
-// (SIGSEGV out of the interpreter's unbounded native walk), and what survives is a report in the
-// same SHAPE as a complete one, one page shorter. That class sits BELOW the ladder, which
-// gunbc.design_argument::fail_closed forbids outright rather than admitting as a low rung, so it does not wait for its
-// trigger: this comparison ends a silence, which is the forbidden half.
-//
-// IT IS AN IDENTITY JOIN, NOT A COUNT EQUALITY, per gunbc.design_argument::fail_closed: rows are produced from the
-// discovered list in order, so the two are walked in lockstep and the first position where they
-// disagree -- or where the rows run out -- ends the covered prefix and everything from there is
-// reported as missing BY NAME. A count comparison would pass a report that analysed one subject
-// twice and skipped another, which is exactly the shape a batched sweep produces when a batch is
-// re-run after a death.
-//
-// THE LOCKSTEP WALK IS ALSO WHY THIS IS NOT QUADRATIC. A membership test per discovered path would
-// be a nested fold over the same collection -- the shape this very lens exists to catch -- and
-// "the corpus is only a few thousand" is the not-time-stable excuse gunbc.design_argument::how_to_work refuses.
-// Ordered comparison is linear and needs no set.
-
-// BOTH SEQUENCES MUST END TOGETHER, AND THE FIRST CUT OF THIS WALK ONLY CHECKED ONE OF THEM.
-// Review 61363 found it: running out of DISCOVERED paths returned "nothing missing" whatever rows
-// were left over, so a report carrying subjects the population does not contain was accepted, and
-// the degenerate case went all the way through -- an empty discovered population with one clean
-// reported row and a floor of 1 reached the no-suspect arm, because the floor was counting REPORTED
-// ROWS rather than the discovered population. That is the population-floor red control defeated by
-// the guard that was supposed to run before it. A surplus identity is not a lesser problem than a
-// missing one: it means the rows did not come from this population, so nothing about them is a
-// statement about it.
 fn row_path_list(rows: List<CorpusFileRow>) -> List<String> {
   list_reverse(xs: fold_list(
     xs: rows,
@@ -278,14 +207,6 @@ fn coverage_walk(discovered: List<String>, rows: List<CorpusFileRow>) -> Coverag
   }
 }
 
-// THE NEWLY-RED JOIN FOR THE ARROW-FORM REPAIR CENSUS. Two arms, same path list, same order:
-// origin/main vs the repaired tree. A process-exit count is not a number (it wraps). This join
-// is the receipt: identity lockstep, linear, no membership nest.
-//
-// NEWLY RED means the after arm is a scanned suspect AND the before arm is a scanned zero.
-// Unmeasured (not-established, timeout, OOM) is listed and is NOT red — a missing before-arm
-// must not mint a "the repair found this" claim. A file already red on main (fn-form the gate
-// always saw) is not newly red even if its suspect count rose.
 type NewlyRedWalk
   = NewlyRedComplete { newly_red: List<String>, unmeasured: List<String> }
   | NewlyRedPathMismatch { before_path: String, after_path: String }
@@ -416,9 +337,6 @@ fn corpus_gate_disposition(report: CorpusReport, population_floor: Int) -> Corpu
   }
 }
 
-// COVERAGE IS DECIDED BEFORE ANYTHING ELSE, because every other arm is a statement ABOUT a
-// population and none of them is true of a population that was not walked. A short report reaching
-// the no-suspect arm is the exact silent-wrongness this guard exists to end.
 fn corpus_gate_disposition_over(
   discovered: List<String>,
   rows: List<CorpusFileRow>,

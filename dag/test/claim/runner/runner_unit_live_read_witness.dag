@@ -77,14 +77,6 @@ fn matching_swap_max_row() -> RunnerUnitLiveReadRow {
 }
 
 fn drifted_swap_max_row() -> RunnerUnitLiveReadRow {
-  // One MiB of swap-backed memory (1048576, a systemd Show byte count), which is
-  // precisely what the envelope ruling forbids
-  // (#gunbc.runner.runner_slot_desired::gunbc_runner_slot_desired sets
-  // memory_swap_max to byte_size(0) -- operator 2026-11-04, "no thrashing allowed",
-  // class gunbc.recurring_failure_mode swap_zero_read_as_a_thrash_refusal). The raw is
-  // written the way the production fixture writes its own raws ("0", "infinity"), not
-  // as a byte_size literal: the drift lives in the READ, and the target stays whatever
-  // the authority says.
   RunnerUnitLiveReadRow {
     unit: fixture_unit(),
     memory_max_raw: to_string(byte_size_count(b: gunbc_ci_runner_cgroup_memory_cap)),
@@ -182,13 +174,6 @@ test fn witness_fixture_memory_max_drifts_against_model_cap() -> Bool {
 }
 
 test fn witness_fixture_swap_max_drifts_against_desired() -> Bool {
-  // Read from drifted_swap_max_row, not from fixture_live_read. This claim asserted
-  // Drifted on the PRODUCTION fixture, whose memory_swap_max_raw is "0"; when the
-  // envelope ruling set the desired memory_swap_max to byte_size(0) as well, read and
-  // target began to agree and the claim could no longer fail -- it had become a second
-  // copy of witness_matching_swap_read_converges_on_desired rather than its opposite.
-  // The assertion is unchanged (only Drifted discharges it); what moved is the read, so
-  // the pair again discriminates at the one interface the swap target governs.
   match converge_target_live_verdict(
     read: runner_unit_live_read_typed(row: drifted_swap_max_row()),
     target: fixture_swap_max_target()
@@ -271,4 +256,3 @@ test fn witness_cap_effectiveness_projection_matches_runner_slot_type() -> Bool 
       _ => false
     }
 }
-

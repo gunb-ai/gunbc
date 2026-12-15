@@ -19,47 +19,12 @@ import extdeps.bmc.types {
   ServiceRootRegistries, ServiceRootCertificateService, ServiceRootJsonSchemas,
 }
 
-// RECEIPTS, NOT UPSTREAM FACT (gunbc.design_argument::external_upstreams, external upstream decomposition). What Supermicro BMC
-// firmware releases did, as THIS repository saw them on its own H11SSL unit, keyed by the release the
-// unit reported. They are not in extdeps.bmc.supermicro because no Supermicro document states them: every
-// row is SupermicroSeenOnOneUnit. The vocabulary they use (the DMTF ServiceRoot members, the licence op)
-// is extdeps'. When a Supermicro document is cited for a row, the row becomes SupermicroStatedForRelease
-// and moves to extdeps.bmc.supermicro.
-//
-// ONE PLACE PER FACT (gunbc.design_argument::single_authority). The 01.52.00 rows are DERIVED from the first-contact receipt's ordered
-// activation transition, never restated: the release is the receipt's bmc_firmware, the unit its
-// bmc_mac, the figures and instants the transition's. The receipt does not read these rows back, so
-// the CHECK's meaning does not rest on a row resting on the same CHECK. The 01.52.25 row is transcribed
-// from a capture FILE (artifacts/bmc/h11ssl-unit1-redfish-2026-10-27/redfish_v1.json, recorded with its
-// sha256 in gunbc.machine_intake.supermicro_bmc_reading supermicro_h11ssl_unit1_captures_2026_10_27);
-// its bytes are not in-corpus rows and reading them is that module's effectful fold, which imports this
-// one's neighbours, so the row is a boundary transcription (gunbc.design_argument::guarantee_ladder). Trigger: a pure ServiceRoot
-// projection over that fold's established reading, from which this row is derived instead.
-
-// ── THE SERVICE ROOT, PER RELEASE. Which DMTF ServiceRoot members, Redfish version and ServiceRoot
-// schema each release served on our H11SSL unit 1 after licence activation. The two releases differ: a
-// consumer that expects a member reads the row for the release it observed, never a family-wide set.
-// No row is yet release-wide. Each was seen on ONE unit at ONE time and names the downstream receipt
-// that holds the reading. The basis is on the
-// row, and the readers return a reading whose arm names it, so a consumer cannot take a one-unit
-// observation as a firmware rule: the figures are reachable only through a match that names the scope.
-//
-// CONSUMPTION, declared frontier (gunbc.design_argument::consumption). In this change these rows and the CHECK rows below
-// are read only by test.claim.supermicro_h11ssl_witness.
-// The named later change is the H11SSL arrival-intake binding (a gunbc.board_authority_binding row for
-// the board), the same frontier the first-contact receipt declares: its Redfish first contact reads the
-// row for the release it observed, and its licence step issues supermicro_cgi_licence_activate_op and
-// reads its CHECK through these rows. Trigger: that binding's FRU Board Area read
-// (extdeps.board_authority BoardFruIdentity).
 type SupermicroObservationScope {
   unit_bmc_mac: Eui48Address
   observed: SupermicroObservedWhen
   receipt: DeclarationRef
 }
 
-// When the row's reading was made, at the precision the receipt actually holds: an RFC 3339 instant
-// when the observer's transcript timed the request, or only the receipt itself when the capture
-// recorded no instant (its directory names a day; no time of day is fabricated for it).
 type SupermicroObservedWhen
   = ObservedAtInstant { at: Rfc3339Timestamp }
   | ObservedUntimedInReceipt
@@ -95,7 +60,6 @@ fn first_contact_transition(r: H11sslFirstContactReceipt) -> H11sslActivationTra
   }
 }
 
-// The ServiceRoot the receipt's release answered once activated, at the instant it answered.
 fn supermicro_service_root_row_of_first_contact(r: H11sslFirstContactReceipt) -> SupermicroServiceRootRow? {
   match first_contact_transition(r: r) {
     Absent => none
@@ -146,18 +110,12 @@ fn supermicro_service_root_of_release(firmware: FirmwareSemanticVersion) -> Supe
   }
 }
 
-// A CHECK value this release answered to an activation that then admitted the gated resources. Only
-// a value observed so is a row. The reader returns the row's basis rather than a Bool, so a consumer
-// reads a one-unit CHECK meaning with its scope; any other CHECK, or any CHECK on a release with no
-// row, has no reading at all.
 type SupermicroLicenceActivationAcceptedRow {
   firmware: FirmwareSemanticVersion
   check: Nat
   basis: SupermicroRowBasis
 }
 
-// The CHECK the receipt's activation answered on its release, read as accepted because the gated
-// ServiceRoot answered after it (the transition), at the instant the activation was issued.
 fn supermicro_licence_activation_row_of_first_contact(r: H11sslFirstContactReceipt) -> SupermicroLicenceActivationAcceptedRow? {
   match first_contact_transition(r: r) {
     Absent => none
@@ -183,4 +141,3 @@ fn supermicro_licence_activation_accepted_basis(firmware: FirmwareSemanticVersio
     Present { value: r } => Present { value: r.basis }
   }
 }
-

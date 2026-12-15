@@ -51,13 +51,6 @@ import gunbc.machine_intake.bmc_secure {
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// THE PUBLISHED ACCOUNT IS THE MANAGED ACCOUNT (OpenBMC root, ASRock ALTRAD8UD at 3.22.00). Every reading
-// below is taken by dry_read_bmc_account_state from a gunbc.bmc_model BmcWorld, deriving the published
-// credential's retirement under the build's credential-policy row (gunbc.machine_intake.bmc_credential_policy
-// asrock_altrad8ud_openbmc_3_22_00_credential_policy) rather than probing it. The SUPPLIED boundaries are
-// the operator's go (test.fixture.machine_intake.bmc_write_approval) and the Secret Manager fetch result;
-// the route is a cited fixture standing, the grounded arm a witness may construct.
-
 data lab_unit: UnitKey = UnitKey { kind: BoardUnitKey, value: "LAB-ROOT-0001" }
 
 data lab_assembly: AssemblyManifest = AssemblyManifest {
@@ -83,7 +76,6 @@ fn lab_firmware() -> BmcFirmwareReleaseIdentity {
   bmc_firmware_release_identity_of_wire(family: OpenBmc, wire: "3.22.00" as NonEmptyStr)
 }
 
-// root is IPMI user 1 on this board (the in-band recovery capture's `user list 1`).
 data root_user: IpmiUserId = 1
 
 data published_password: String = "0penBmc"
@@ -99,7 +91,6 @@ fn root_ref(version: NonEmptyStr, epoch: Int) -> ManagedCredentialReference {
   }
 }
 
-// One password per account: the goal's published half IS the managed generation.
 fn goal_v1() -> BmcSecureGoal {
   BmcSecureGoal { managed: root_ref(version: "1", epoch: 1), published_break_glass: root_ref(version: "1", epoch: 1), policy: machine_qualification_policy(admits: TestRisk) }
 }
@@ -119,7 +110,6 @@ fn derive_over(served: List<CredentialSurface>) -> DryPublishedReading {
   DryDerivePublishedRetirement { published_account: "root" as NonEmptyStr, served: served }
 }
 
-// The lab controller's declared board: the board the 3.22.00 policy row was measured on.
 fn lab_board() -> BoardAuthorityRef? {
   Present { value: asrock_altrad8ud_openbmc_3_22_00_key().board }
 }
@@ -171,7 +161,6 @@ fn decision_label(d: UpsertDecision<BmcAccountActionDue>) -> String {
   }
 }
 
-// The decision on a root controller holding `world_password`, read under the goal's generation 1.
 fn decision_on(world_password: String, read_password: String, served: List<CredentialSurface>) -> String {
   match inspect_bmc_secure_state(subject: lab_subject(), goal: goal_v1(), reading: read_root(w: world_root(password: world_password), managed: root_ref(version: "1", epoch: 1), password: read_password, served: served, at: t_read)) {
     BmcSecureStateUnobserved { cause: _ } => "unobserved"
@@ -179,9 +168,6 @@ fn decision_on(world_password: String, read_password: String, served: List<Crede
   }
 }
 
-// POSITIVE CONTROL AND THE COST IT AVOIDS. root holding generation 1, read under generation 1 on a build whose
-// row grounds the Redfish surface as one store: the published credential's retirement is DERIVED (no probe
-// list at all), and the controller is already secured -- a Noop, with no write and no failed login.
 test fn a_secured_root_controller_is_read_without_a_published_probe() -> Bool {
   let reading = read_root(w: world_root(password: generation_1), managed: root_ref(version: "1", epoch: 1), password: generation_1, served: redfish_only, at: t_read)
   match reading.published_credential {
@@ -191,29 +177,16 @@ test fn a_secured_root_controller_is_read_without_a_published_probe() -> Bool {
     && decision_on(world_password: generation_1, read_password: generation_1, served: redfish_only) == "noop"
 }
 
-// THE RED: THE PUBLISHED CREDENTIAL STILL WORKS. A "generation" that is the published password retires
-// nothing: the derivation refuses, the published state is unestablished, and BmcSecure refuses rather than
-// reading the controller as secured -- even though the managed probe of that very password is accepted.
 test fn a_generation_that_is_the_published_password_is_not_secured() -> Bool {
   decision_on(world_password: published_password, read_password: published_password, served: redfish_only) == "refuse"
 }
 
-// A SURFACE THE ROW DOES NOT GROUND IS NOT ASSUMED. The same secured controller, now read as also serving
-// IPMI lanplus, which the 3.22.00 row does not (yet) ground as sharing root's password: no derivation, an
-// unestablished published state, a refusal -- never a Noop.
 test fn a_surface_the_policy_does_not_ground_refuses_the_derivation() -> Bool {
   decision_on(world_password: generation_1, read_password: generation_1, served: [RedfishBasicOrSession, IpmiLanplus]) == "refuse"
 }
 
-// ── the rotation ────────────────────────────────────────────────────────────────────────────────
-
 data lab_route_citation: ExternalAuthority = ExternalAuthority { uri: uri_https(locator: "example.invalid/root-route-witness-citation" as NonEmptyStr) }
 
-// THE ROUTE ROOT ROTATES OVER: an IPMI Set User Password citation. The shared-store premise (03.22.00:
-// one password per account, IPMI lanplus and Redfish sharing root's store) lands the managed write through
-// the IPMI user table, so the route names that transport -- the request receipt then carries the request the
-// dispatch actually issued. A Redfish route here would have named a transport the IPMI-only world does not
-// serve; before the dispatch read the request, that mismatch was hidden by a hard-coded IPMI call.
 fn cited_root_route() -> BmcRotationRouteStanding
   admit_callers: [
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness", decl_name: "plan_root"),
@@ -241,8 +214,6 @@ fn generation_v2(store_at: ObserverClockInstant, fetch_at: ObserverClockInstant)
   }
 }
 
-// root still holding the published password: the managed generation 1 is rejected, so the decision is an
-// Apply (the account action remedies it), and the plan is computed over the cited Redfish root route.
 fn plan_root(reading: BmcAccountStateObservation, separate: Bool, store_at: ObserverClockInstant, fetch_at: ObserverClockInstant, plan_at: ObserverClockInstant) -> BmcAccountPlanOutcome? {
   let route = cited_root_route()
   match generation_v2(store_at: store_at, fetch_at: fetch_at) {
@@ -262,10 +233,6 @@ fn plan_root(reading: BmcAccountStateObservation, separate: Bool, store_at: Obse
           published: published,
           channel_close: none,
           planned_at: plan_at,
-          // The budget gate (BMC 1b) needs the two things only the caller knows: what
-          // the plan declares it may present again (nothing here) and whether this
-          // build's forced first login was admitted (it was not, on these readings).
-          // Generous lockout thresholds above, so the gate never fires here.
           declared_retries: [],
           forced_change: none,
         ),
@@ -276,9 +243,6 @@ fn plan_root(reading: BmcAccountStateObservation, separate: Bool, store_at: Obse
 
 data schedule: NonEmptyStr = "test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness schedule" as NonEmptyStr
 
-// ONE ACCOUNT, ONE WRITE. The plan for root is one Redfish password write of root; its published half is
-// that same write, and the plan's goal carries generation 2 for both halves. Supplying a separate published
-// write for the same user refuses: it would repeat the managed write.
 test fn the_root_rotation_is_one_write_and_a_second_published_write_refuses() -> Bool {
   let store_at = observer_clock_modeled(millis: t_store, realization: schedule)
   let fetch_at = observer_clock_modeled(millis: t_fetch, realization: schedule)
@@ -305,9 +269,6 @@ test fn the_root_rotation_is_one_write_and_a_second_published_write_refuses() ->
   one && repeated
 }
 
-// THE ROUTE END TO END, DRY. Plan, apply over the dry world (the one write lands generation 2 on root), read
-// back independently under generation 2 with the retirement derived, and the phase converges. A readback
-// that still finds the published password refuses.
 test fn the_root_rotation_applies_reads_back_and_converges() -> Bool {
   let store_at = observer_clock_modeled(millis: t_store, realization: schedule)
   let fetch_at = observer_clock_modeled(millis: t_fetch, realization: schedule)
@@ -337,27 +298,16 @@ test fn the_root_rotation_applies_reads_back_and_converges() -> Bool {
   }
 }
 
-// The application's request receipt carries the transport the dispatch actually ISSUED, for THIS route:
-// the IPMI Set User Password command naming root's user id (the shared-store write). It never carries a
-// credential -- only the generation reference -- so neither the published nor the new secret bytes appear.
 fn receipt_names_the_issued_ipmi_write(label: String) -> Bool {
   string_contains(s: label, pattern: "IPMI Set User Password (App 47h) user 1")
     && !string_contains(s: label, pattern: generation_2)
     && !string_contains(s: label, pattern: published_password)
 }
 
-// ── the derivation is bound to the board and build it was read on (review of gunbc#15317) ───────────
-//
-// The policy key is not supplied beside the reading: the dry read derives it from the reading's own declared
-// board and observed build, so a derivation under another board's or build's row is not expressible through
-// it. retired_on_the_managed_account still joins the derivation's key to the observation's, for any other
-// producer of the observation.
-
 fn build(wire: NonEmptyStr) -> BmcFirmwareReleaseIdentity {
   bmc_firmware_release_identity_of_wire(family: OpenBmc, wire: wire)
 }
 
-// root holding generation 1, read under generation 1, on `board` at `firmware`.
 fn read_root_on(board: BoardAuthorityRef?, firmware: BmcFirmwareReleaseIdentity, served: List<CredentialSurface>) -> BmcAccountStateObservation
   admit_callers: [
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness", decl_name: "derived_on"),
@@ -400,9 +350,6 @@ fn decision_on_build(board: BoardAuthorityRef?, firmware: BmcFirmwareReleaseIden
   }
 }
 
-// NO SURFACES IS NOT EVERY SURFACE COVERED. A discovery that established no served surface derives nothing,
-// and BmcSecure refuses; the same read with the Redfish surface served is the Noop
-// (a_secured_root_controller_is_read_without_a_published_probe).
 test fn an_empty_served_set_derives_nothing() -> Bool {
   let f = asrock_altrad8ud_openbmc_3_22_00_key().firmware
   !derived_on(board: lab_board(), firmware: f, served: [])
@@ -410,16 +357,12 @@ test fn an_empty_served_set_derives_nothing() -> Bool {
     && derived_on(board: lab_board(), firmware: f, served: redfish_only)
 }
 
-// A BUILD NOBODY MEASURED DERIVES NOTHING, even read at that very build on the measured board.
 test fn a_build_with_no_policy_row_derives_nothing() -> Bool {
   let older = build(wire: "3.06.00" as NonEmptyStr)
   !derived_on(board: lab_board(), firmware: older, served: redfish_only)
     && decision_on_build(board: lab_board(), firmware: older, served: redfish_only) == "refuse"
 }
 
-// THE BOARD IS HALF THE KEY. The 3.22.00 row was measured on the ALTRAD8UD board: the same build read on
-// another board, or on a controller whose board no row declares, derives nothing and refuses; the reading on
-// the measured board and build is the Noop (paired control).
 test fn another_board_or_an_undeclared_board_derives_nothing() -> Bool {
   let f = asrock_altrad8ud_openbmc_3_22_00_key().firmware
   let other: BoardAuthorityRef? = Present { value: mt_collins_board_authority }

@@ -33,22 +33,6 @@ import v2.std.diagnostic {
   textual_whole_file_diagnostic
 }
 
-// WHY THIS EXISTS, and why it is not a second path beside the emitter.
-//
-// emit_compiler_import_closure_from_ingest is total over whatever ingest it is
-// handed, which is correct for an emitter and useless as an acceptance claim:
-// an EMPTY ingest emits an empty program and reports Accepted. The only
-// existing caller folded a failed read into Empty, so a read failure and a
-// clean corpus produced the same Accepted receipt -- the empty-observation
-// narrow, bottom-as-answer conflated with bottom-as-ignorance.
-//
-// So the acceptance criterion lives HERE, ahead of the emitter, and every arm
-// below refuses BEFORE the emitter is reached. There is exactly one producer
-// (source_root_ingest_build_from_source_refs), exactly one consumer
-// (emit_compiler_import_closure_from_ingest), and exactly one population hash
-// (discovered_source_refs_digest_for_refs), so no arm can answer from a
-// population a different arm did not see.
-
 fn closure_emit_driver_locus_file(refs: List<SourceRef>) -> Symbol {
   match refs {
     Empty => symbol_intern_lexeme(lexeme: "<empty-closure-ref-population>")
@@ -74,13 +58,6 @@ fn closure_emit_driver_population_agrees(
   receipt.discovered_source_refs_digest == discovered_source_refs_digest_for_refs(refs: refs)
 }
 
-// The admission decision is its own total function, separate from the drive,
-// for two reasons. It is the whole acceptance criterion, so it must be
-// assertable without paying for an emission -- a witness that had to emit the
-// compiler to check that an empty population is refused would be priced out of
-// the floor and the refusal would go unexercised. And the refusal REASON is
-// carried, not a Bool: a driver that answered "not admitted" would conflate
-// five distinguishable causes whose remedies differ.
 type ClosureEmitPopulationAdmission
   = ClosureEmitPopulationAdmitted { ingest: SourceRootIngest }
   | ClosureEmitPopulationRefused { reason: Symbol }
