@@ -642,12 +642,7 @@ fn attempt_slots_target_identity(store: SlotStore, reference: NonEmptyStr) -> At
   match attempt_slot_read(store: store, reference: reference) {
     AttemptSlotHeld { record: record, generation: _ } => TargetHeldIdentity { identity: attempt_record_carry_identity(r: record) }
     AttemptSlotAbsent => TargetAbsent
-    AttemptSlotUnreadable { detail: current_detail } =>
-      match legacy_attempt_record_at(store: store, reference: reference) {
-        LegacySlotHeld { legacy: legacy, generation: _ } => TargetHeldIdentity { identity: attempt_legacy_carry_identity(r: legacy) }
-        LegacySlotAbsent => TargetUnreadable { detail: current_detail }
-        LegacySlotNotLegacy { detail: legacy_detail } => TargetUnreadable { detail: join([current_detail, "; and as legacy bytes: ", legacy_detail], "") }
-      }
+    AttemptSlotUnreadable { detail: current_detail } => TargetUnreadable { detail: current_detail }
   }
 }
 
