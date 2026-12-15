@@ -1570,17 +1570,22 @@ fn live_deploy_deployment_execution_gate(
   )
 }
 
+// RETIRED 2026-12-15 (side-chat #17857 P1-2, manager go msg_f85482da): this zero-argument entry
+// reached retraction WITHOUT the deployment-execution gate — selection straight into
+// live_deploy_retract_wet_with_access — and it has no consumer: git grep on origin/main finds no
+// reference besides its own declaration. It is retired with a NAMED refusal, not deleted, so an
+// accidental or stale call fails by name and says where the gated door is, instead of a resolver
+// error that invites someone to re-point it. The ONLY retraction production entry is the fenced
+// live_deploy_retract_prod_role_transaction_wet below, which runs the shared gate naming that
+// entry before any effect (operator ruling 2026-12-12).
 fn live_deploy_retract_prod_role_wet() -> ProcessExit {
-  live_deploy_prod_role_retract_wet_with_access(access: ci_deploy_srv1_access)
+  exit_failure(reason: "RetractionEntryRetired: live_deploy_retract_prod_role_wet reached retraction without the deployment-execution gate and has no consumer; the admitted retraction entry is live_deploy_retract_prod_role_transaction_wet (fenced through the shared deployment-execution gate)")
 }
 
-fn live_deploy_prod_role_retract_wet_with_access(access: DeployAccess) -> ProcessExit {
-  match live_deploy_prod_role_apply_selection(access: access) {
-    DesiredApplyRefused { reason } => exit_failure(reason: reason)
-    DesiredApplySelected { deployment } =>
-      live_deploy_retract_wet_with_access(spec: selected_deployment_spec(row: deployment), access: access)
-  }
-}
+// live_deploy_prod_role_retract_wet_with_access was deleted with the retirement above: with the
+// zero-argument entry refused by name it had no caller left, and it was exactly the ungated
+// access -> retraction path the fence exists to close. The gated entries do their own selection.
+
 
 // ---------------------------------------------------------------- the receipted RETRACTION transaction entry
 // THE RETRACTION LEG OF THE DEPLOYMENT-EXECUTION LEASE, adopted per the operator ruling of 2026-12-12:
