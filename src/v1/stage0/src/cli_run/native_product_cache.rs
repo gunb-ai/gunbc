@@ -236,6 +236,13 @@ pub(super) struct Manifest {
     /// Committed only after the discriminating red held on this artifact; recorded so a reader of
     /// the entry can see which evidence admitted it.
     pub discriminating_red_held: bool,
+    /// THE TRAVELLING HIT EVIDENCE. The CLI producer commits the parse-compiler identity it derived from
+    /// emitted inputs; it is written into THIS manifest, so it travels with the product a later run
+    /// restores and is bound to the binary by the entry key (`lookup` requires `key == self.key` before
+    /// the executable is trusted). Only the CLI entry commits it; the self-host entry commits `None`
+    /// (its calibration evidence is the live suite it always runs against a freshly built workspace).
+    #[serde(default)]
+    pub hit_identity: Option<String>,
 }
 
 #[derive(Debug)]
@@ -506,6 +513,7 @@ mod tests {
             warning_count: 0,
             warning_headers: vec![],
             discriminating_red_held: true,
+            hit_identity: None,
         }
     }
 
@@ -622,6 +630,31 @@ mod tests {
         std::fs::write(store.join("bbbb").join(EXECUTABLE), b"tampered").unwrap();
         assert!(matches!(lookup(&store, &k), Lookup::Refused { .. }));
         // A read never deletes: the entry is still there and still refused.
+        assert!(matches!(lookup(&store, &k), Lookup::Refused { .. }));
+    }
+
+    // THE FIRST LINK OF THE INDEPENDENT-ROOT CHAIN. An entry whose manifest names a DIFFERENT key than the
+    // directory it is stored under is refused, before its carried `hit_identity` is ever admitted — so the
+    // manifest identity can only be evidence for THIS run's requested product key, and a manifest (with an
+    // identity for another product) swapped under another key is refused, not trusted.
+    #[test]
+    fn a_manifest_naming_another_key_is_refused_and_is_left() {
+        let root = scratch("keymismatch");
+        let store = root.join("store");
+        let bin = root.join("bin");
+        std::fs::write(&bin, b"emitted-compiler").unwrap();
+        let k = key("cccc");
+        commit(&store, &k, &bin, &manifest_for(&k, b"emitted-compiler")).unwrap();
+        // Swap in a manifest naming another key (carrying another product's identity) over the same bytes.
+        let mut foreign = manifest_for(&key("dddd"), b"emitted-compiler");
+        foreign.hit_identity = Some("identity-of-another-product".to_string());
+        std::fs::write(
+            store.join("cccc").join(MANIFEST),
+            serde_json::to_string(&foreign).unwrap(),
+        )
+        .unwrap();
+        assert!(matches!(lookup(&store, &k), Lookup::Refused { .. }));
+        // A read never deletes: still there, still refused.
         assert!(matches!(lookup(&store, &k), Lookup::Refused { .. }));
     }
 
