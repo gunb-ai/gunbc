@@ -47,7 +47,7 @@ fn tokenize(source: &str) -> Rc<im::Vector<Rc<Token>>> {
 }
 
 fn parse_source(source: &str) -> Rc<ParseResult> {
-    let tokens = v1_compiler::v1_compiler_tokenize::tokenize(
+    let tokens = v1_compiler::v1_compiler_tokenize::tokenize_module(
         source.to_string(),
         "test.dag".to_string(),
         v1_compiler::extdeps_languages_dag_syntax::dag_parse_environment(),
@@ -717,8 +717,15 @@ fn parser_scales_linearly_with_token_count() {
     let small_source = read_v2_file("src/v1/ownership.dag");
     let large_source = read_v2_file("src/v1/02_parse.dag");
 
-    let small_tokens = tokenize(&small_source);
-    let large_tokens = tokenize(&large_source);
+    let tokenize_for_parse = |source: String| {
+        v1_compiler::v1_compiler_tokenize::tokenize_module(
+            source,
+            "test.dag".to_string(),
+            v1_compiler::extdeps_languages_dag_syntax::dag_parse_environment(),
+        )
+    };
+    let small_tokens = tokenize_for_parse(small_source);
+    let large_tokens = tokenize_for_parse(large_source);
 
     let start = Instant::now();
     let _small_result =
@@ -730,13 +737,13 @@ fn parser_scales_linearly_with_token_count() {
         v1_compiler::v1_compiler_parse::parse(large_tokens.clone(), Rc::new(im::HashMap::new()));
     let large_time = start.elapsed();
 
-    let token_ratio = large_tokens.len() as f64 / small_tokens.len() as f64;
+    let token_ratio = large_tokens.tokens.len() as f64 / small_tokens.tokens.len() as f64;
     let time_ratio = large_time.as_secs_f64() / small_time.as_secs_f64().max(0.001);
 
     eprintln!(
         "parse: small: {} tokens, {:.3}s | large: {} tokens, {:.3}s | token ratio: {:.1}x, time ratio: {:.1}x",
-        small_tokens.len(), small_time.as_secs_f64(),
-        large_tokens.len(), large_time.as_secs_f64(),
+        small_tokens.tokens.len(), small_time.as_secs_f64(),
+        large_tokens.tokens.len(), large_time.as_secs_f64(),
         token_ratio, time_ratio,
     );
 

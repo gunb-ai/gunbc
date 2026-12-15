@@ -166,30 +166,42 @@ pub fn semver_compare_digits_lexical(
 
 pub fn semver_compare_identifier(a: Rc<SemVerIdentifier>, b: Rc<SemVerIdentifier>) -> Ordering {
     match (*a.clone()).clone() {
-        SemVerIdentifier::SemVerNumericIdentifier { digits: ad, .. } => {
-            match (*b.clone()).clone() {
-                SemVerIdentifier::SemVerNumericIdentifier { digits: bd, .. } => {
-                    semver_compare_numeric_digits(ad.clone(), bd.clone())
-                }
-                SemVerIdentifier::SemVerAlphanumericIdentifier { label: _, .. } => Ordering::Less,
-            }
-        }
-        SemVerIdentifier::SemVerAlphanumericIdentifier { label: al, .. } => {
-            match (*b.clone()).clone() {
-                SemVerIdentifier::SemVerNumericIdentifier { digits: _, .. } => Ordering::Greater,
-                SemVerIdentifier::SemVerAlphanumericIdentifier { label: bl, .. } => {
-                    if (al.clone() < bl.clone()) {
-                        Ordering::Less
+        crate::extdeps_version_semver::SemVerIdentifier::SemVerNumericIdentifier {
+            digits: ad,
+            ..
+        } => match (*b.clone()).clone() {
+            crate::extdeps_version_semver::SemVerIdentifier::SemVerNumericIdentifier {
+                digits: bd,
+                ..
+            } => semver_compare_numeric_digits(ad.clone(), bd.clone()),
+            crate::extdeps_version_semver::SemVerIdentifier::SemVerAlphanumericIdentifier {
+                label: _,
+                ..
+            } => Ordering::Less,
+        },
+        crate::extdeps_version_semver::SemVerIdentifier::SemVerAlphanumericIdentifier {
+            label: al,
+            ..
+        } => match (*b.clone()).clone() {
+            crate::extdeps_version_semver::SemVerIdentifier::SemVerNumericIdentifier {
+                digits: _,
+                ..
+            } => Ordering::Greater,
+            crate::extdeps_version_semver::SemVerIdentifier::SemVerAlphanumericIdentifier {
+                label: bl,
+                ..
+            } => {
+                if (al.clone() < bl.clone()) {
+                    Ordering::Less
+                } else {
+                    if (al.clone() > bl.clone()) {
+                        Ordering::Greater
                     } else {
-                        if (al.clone() > bl.clone()) {
-                            Ordering::Greater
-                        } else {
-                            Ordering::Equal
-                        }
+                        Ordering::Equal
                     }
                 }
             }
-        }
+        },
     }
 }
 
@@ -216,7 +228,7 @@ pub fn semver_compare_identifiers(
                             Some(ah) => match b.clone().first().cloned() {
                                 Some(bh) => {
                                     match semver_compare_identifier(ah.clone(), bh.clone()) {
-                                        Ordering::Equal => {
+                                        crate::std_algebra::Ordering::Equal => {
                                             let __tco_0 = Rc::new(v1_rt::list_skip(&a, 1));
                                             let __tco_1 = Rc::new(v1_rt::list_skip(&b, 1));
                                             __tco_loop_a = __tco_0;
@@ -264,17 +276,19 @@ pub fn semver_compare_pre_release(
 
 pub fn semver_compare(a: Rc<SemVerVersion>, b: Rc<SemVerVersion>) -> Ordering {
     match semver_compare_numeric_digits(a.major.clone(), b.major.clone()) {
-        Ordering::Equal => match semver_compare_numeric_digits(a.minor.clone(), b.minor.clone()) {
-            Ordering::Equal => {
-                match semver_compare_numeric_digits(a.patch.clone(), b.patch.clone()) {
-                    Ordering::Equal => {
-                        semver_compare_pre_release(a.pre_release.clone(), b.pre_release.clone())
+        crate::std_algebra::Ordering::Equal => {
+            match semver_compare_numeric_digits(a.minor.clone(), b.minor.clone()) {
+                crate::std_algebra::Ordering::Equal => {
+                    match semver_compare_numeric_digits(a.patch.clone(), b.patch.clone()) {
+                        crate::std_algebra::Ordering::Equal => {
+                            semver_compare_pre_release(a.pre_release.clone(), b.pre_release.clone())
+                        }
+                        other => other.clone(),
                     }
-                    other => other.clone(),
                 }
+                other => other.clone(),
             }
-            other => other.clone(),
-        },
+        }
         other => other.clone(),
     }
 }
@@ -345,10 +359,14 @@ pub fn semver_minimum_of_constraint(constraint: NonEmptyStr) -> Option<Rc<SemVer
 
 pub fn semver_identifier_label(id: Rc<SemVerIdentifier>) -> String {
     match (*id.clone()).clone() {
-        SemVerIdentifier::SemVerNumericIdentifier { digits: d, .. } => {
-            semver_label_from_code_points(d.digits())
-        }
-        SemVerIdentifier::SemVerAlphanumericIdentifier { label: s, .. } => s.clone(),
+        crate::extdeps_version_semver::SemVerIdentifier::SemVerNumericIdentifier {
+            digits: d,
+            ..
+        } => semver_label_from_code_points(d.digits()),
+        crate::extdeps_version_semver::SemVerIdentifier::SemVerAlphanumericIdentifier {
+            label: s,
+            ..
+        } => s.clone(),
     }
 }
 
