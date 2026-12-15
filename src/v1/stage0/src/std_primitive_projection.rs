@@ -684,6 +684,12 @@ pub fn primitive_projection_roster() -> Rc<Vec<Rc<PrimitiveProjection>>> {
             Rc::new(ProjectionFidelity::HostRealizedSeam),
         ),
         primitive_projection_row(
+            primitive_list_concat(),
+            "std.algebra".to_string(),
+            "concat".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
             primitive_dependency_resolution_facts_accounted(),
             "v2.lens.module_graph".to_string(),
             "dependency_resolution_facts_accounted".to_string(),
