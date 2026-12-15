@@ -458,11 +458,6 @@ fn empty_shared_types() -> SharedTypes {
   SharedTypes { leaf_shared: empty_set(), identity_shared: empty_set(), type_decl_items: empty_type_decl_index(), inconsistent_leaves: [], representation_keys: empty_set(), disagreeing_leaves: empty_set() }
 }
 
-// ONE (CALLEE FORMAL, ACTUAL) PAIR, IN FACTS THAT DO NOT DEPEND ON THE BOUND CLASS. `has_actual`
-// separates "the call passes nothing for this formal" from "it passes an actual whose type is
-// unreadable": the bare-and-compound join runs on every formal (an absent actual contributes "" and
-// no type arguments, exactly as the walk it replaces did), while the arrow join runs only where an
-// actual exists.
 type CallForwardingPairing {
   has_actual: Bool
   callee_param_type_name: String
@@ -473,18 +468,12 @@ type CallForwardingPairing {
   arg_arrow_names: List<String>
 }
 
-// ONE CALL SITE OF ONE BODY: the callee under the key the bound tables use, the callee's own generics
-// (which the join needs to tell a bounded callee generic apart from a concrete head), and one pairing
-// per value formal IN FORMAL ORDER. Order is load-bearing, not cosmetic: v1_union_bound_param_names
-// keeps first-seen order, and the emitted trait list is that list.
 type CallForwardingSite {
   callee_name: String
   callee_generic_param_names: List<String>
   pairings: List<CallForwardingPairing>
 }
 
-// ONE FN'S SITES, IN BODY ORDER: pre-order, so a call node contributes before its own argument
-// subtrees, which is where a nested call's contribution landed in the fold this replaces.
 type FnCallForwarding {
   sites: List<CallForwardingSite>
 }
@@ -495,34 +484,10 @@ type EmitGraphInfo {
   data_variant_wire_spellings: Map<String, DataVariantWireSpelling>
   fn_decl_items: Map<String, Node>
   fn_decl_identity_items: Map<String, Node>
-  // WHICH DECLARATION `fn_decl_items` HOLDS under each leaf name, named by the identity used above. The
-  // two indexes are written in the SAME step of the same fold (this file, add_emit_item_summary:
-  // `map_insert(state.fn_decl_items, decl_name, item)` beside `map_insert(state.fn_decl_identity_items,
-  // type_decl_identity(...), item)`), so this map cannot disagree with that index about who the incumbent
-  // is -- it is not a second selection, it is the first one named. A leaf name is not an identity (two
-  // modules may each declare `wrap<T>`), so anything that must know WHICH declaration a leaf-keyed row
-  // belongs to reads this: v1_fn_bound_fixpoint does, signature emission does not need to because it is
-  // handed the declaration it is emitting and selects by that declaration's identity outright.
   fn_decl_leaf_identity: Map<String, String>
   fn_map_key_bounds: Map<String, List<String>>
   fn_equality_bounds: Map<String, List<String>>
-  // THE CALL-FORWARDING RELATION, derived once per emission by v1_fn_call_forwarding_relation
-  // (v1.compiler.emit_rust) at the same place the two bound tables are seeded, and read by both solvers
-  // AND by fn signature emission. ONE KEY: the CALLER'S IDENTITY -- `type_decl_identity(owner_module,
-  // decl_name)`, the key `fn_decl_identity_items` above uses, because that is the domain the relation
-  // walks. It is NOT keyed by the leaf: `fn_decl_items` keeps one declaration per leaf name, so a
-  // leaf-keyed relation would hand whichever module won a shared slot its forwarded bound to every other
-  // module declaring that name -- an over-tight signature on one side (a real break: it tightens that
-  // fn's callers) and a missing bound on the other (rustc E0277). Control:
-  // test.claim.fn_equality_bound_witness same_leaf_name_in_two_modules_forwards_only_the_one_that_calls,
-  // asserted in both manifest orders.
   fn_call_forwarding: Map<String, FnCallForwarding>
-  // THE ROW THIS DECLARATION OWES, selected from the relation above where the fn's other per-declaration
-  // rows are selected (v1.compiler.emit_rust, the `fn_emit_info` literal, beside
-  // `fn_constructor_tag_params`, under the same `type_decl_identity(owner_module: module_name,
-  // decl_name: item_text)`). Signature emission reads THIS and walks no body: a signature that
-  // re-derived what the relation already holds is a second home, and a signature that read the relation
-  // by leaf name is the collision the paragraph above refuses (roadmap ci-emit-call-relations).
   fn_call_forwarding_sites: List<CallForwardingSite>
   recursive_type_set: Set<String>
   fielded_variants: Set<String>
@@ -570,8 +535,6 @@ type EmitInfoBuildState {
   type_decl_items: TypeDeclIndex
   fn_decl_items: Map<String, Node>
   fn_decl_identity_items: Map<String, Node>
-  // leaf name -> the identity of the declaration fn_decl_items holds for it, written in the same step as
-  // both indexes. See the EmitGraphInfo field of the same name.
   fn_decl_leaf_identity: Map<String, String>
   structural_alias_fn_surface_names: Map<String, List<String>>
   structural_alias_direct_fn_names: Set<String>
@@ -1169,10 +1132,6 @@ fn add_emit_item_summary(state: EmitInfoBuildState, module_name: String, item: N
       type_decl_items: state.type_decl_items,
       fn_decl_items: map_insert(state.fn_decl_items, decl_name, item),
       fn_decl_identity_items: map_insert(state.fn_decl_identity_items, type_decl_identity(owner_module: module_name, decl_name: decl_name), item),
-      // THE INCUMBENT, NAMED IN THE SAME STEP as the two indexes beside it: a later module declaring the
-      // same leaf overwrites fn_decl_items AND this row, so a reader of the leaf-keyed index and a reader
-      // of the relation land on the same declaration by construction, with no ordering rule of their own
-      // to get wrong.
       fn_decl_leaf_identity: map_insert(state.fn_decl_leaf_identity, decl_name, type_decl_identity(owner_module: module_name, decl_name: decl_name)),
       structural_alias_fn_surface_names: state.structural_alias_fn_surface_names,
       structural_alias_direct_fn_names: state.structural_alias_direct_fn_names

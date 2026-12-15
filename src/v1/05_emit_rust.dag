@@ -3220,10 +3220,6 @@ fn build_emit_rust_context(typed: ResolvedGraph) -> EmitRustContext {
   let module_index = build_module_index(modules: typed.modules, leaf_owner_modules: base_info.item_leaf_owner_modules)
   let ctor_tag_bounds = v1_fn_constructor_tag_bound_table(fn_decl_identity_items: base_info.fn_decl_identity_items, type_decl_items: base_info.type_decl_items, source_indices: closure_source_indices)
   let ctor_tag_operands = v1_fn_ctor_tag_operand_type_table(fn_decl_identity_items: base_info.fn_decl_identity_items, table: ctor_tag_bounds, type_decl_items: base_info.type_decl_items, source_indices: closure_source_indices)
-  // THE CALL RELATION BOTH BOUND CLASSES SOLVE AGAINST, captured ONCE over this graph's bodies. The
-  // map-key table and the equality table need different seeds and read different callee-bounds
-  // tables, but the (callee formal, actual) pairs their forwarding depends on are the SAME facts, so
-  // the walk that reads them runs here, once, and no fixpoint round re-walks a body.
   let call_forwarding = v1_fn_call_forwarding_relation(fn_decl_identity_items: base_info.fn_decl_identity_items, fn_decl_items: base_info.fn_decl_items, source_indices: closure_source_indices)
   let ctor_tag_impl_all = v1_constructor_tag_impl_type_names(fn_decl_identity_items: base_info.fn_decl_identity_items, table: ctor_tag_bounds, type_decl_items: base_info.type_decl_items, source_indices: closure_source_indices)
   let ctor_tag_impl_types = ctor_tag_impl_all
@@ -3735,8 +3731,6 @@ fn emit_module(typed_module: TypedModule, registry: Map<String, ItemInfo>) -> Te
   let module_index = build_module_index(modules: [typed_module], leaf_owner_modules: base_info.item_leaf_owner_modules)
   let ctor_tag_bounds = v1_fn_constructor_tag_bound_table(fn_decl_identity_items: base_info.fn_decl_identity_items, type_decl_items: base_info.type_decl_items, source_indices: merged_module_source_indices(modules: [typed_module]))
   let ctor_tag_operands = v1_fn_ctor_tag_operand_type_table(fn_decl_identity_items: base_info.fn_decl_identity_items, table: ctor_tag_bounds, type_decl_items: base_info.type_decl_items, source_indices: merged_module_source_indices(modules: [typed_module]))
-  // THE CALL RELATION BOTH BOUND CLASSES SOLVE AGAINST, captured ONCE over this graph's bodies, so
-  // neither fixpoint round re-walks a body (the same line in the whole-graph assembly above).
   let call_forwarding = v1_fn_call_forwarding_relation(fn_decl_identity_items: base_info.fn_decl_identity_items, fn_decl_items: base_info.fn_decl_items, source_indices: merged_module_source_indices(modules: [typed_module]))
   let ctor_tag_impl_all = v1_constructor_tag_impl_type_names(fn_decl_identity_items: base_info.fn_decl_identity_items, table: ctor_tag_bounds, type_decl_items: base_info.type_decl_items, source_indices: merged_module_source_indices(modules: [typed_module]))
   let ctor_tag_impl_types = ctor_tag_impl_all
@@ -6702,9 +6696,6 @@ fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemIn
             fn_map_key_bounds: emit_info.fn_map_key_bounds,
             fn_equality_bounds: emit_info.fn_equality_bounds,
             fn_call_forwarding: emit_info.fn_call_forwarding,
-            // THE SITES OF THIS DECLARATION, selected by its identity exactly as the two rows below it
-            // are. Not by the leaf: fn_decl_items keeps one declaration per leaf name, so two modules
-            // each declaring `wrap<T>` would read one another's forwarded bound.
             fn_call_forwarding_sites: match map_get(emit_info.fn_call_forwarding, type_decl_identity(owner_module: module_name, decl_name: item_text)) {
               Present { value: row_for_this_declaration } => row_for_this_declaration.sites
               Absent => []
@@ -8201,8 +8192,6 @@ fn v1_fn_call_forwarding_relation(
   )
 }
 
-// ONE PRE-ORDER WALK OF ONE BODY, SHARED BY BOTH HALVES OF THIS FAMILY. Descending every child can
-// only find more call sites; precision stays where it always was, in the per-pair join.
 fn v1_call_forwarding_sites_in_body(body: Node, fn_decl_items: Map<String, Node>, source_indices: Map<String, NewlineIndex>, seed: List<CallForwardingSite>) -> List<CallForwardingSite> {
   let here = match body.expr_data {
     ExprCall => v1_call_forwarding_site(call: body, fn_decl_items: fn_decl_items, source_indices: source_indices)
@@ -8213,9 +8202,6 @@ fn v1_call_forwarding_sites_in_body(body: Node, fn_decl_items: Map<String, Node>
   )
 }
 
-// THE CALL SITE AS DATA. The two filters are the ones the walk applied before it read any argument:
-// the callee must be in fn_decl_items and must have a body. Nothing here asks which bound is being
-// solved, so no bound table is reachable from this function.
 fn v1_call_forwarding_site(call: Node, fn_decl_items: Map<String, Node>, source_indices: Map<String, NewlineIndex>) -> List<CallForwardingSite> {
   let si = source_indices
   let callee_name = expr_call_func_at(texpr: call, source_indices: si)
@@ -8861,11 +8847,6 @@ fn v1_fn_bound_total(table: Map<String, List<String>>) -> Int {
   map_values(table) |> fold(init: 0, f: (acc, l) => acc + (l |> count))
 }
 
-// ONE ROUND OF A BOUND CLASS: join every fn's STORED call sites against the table as it stands,
-// merge, and repeat until the total stops growing (fuel-bounded at the fn count, exactly as before).
-// A round reads pairs; it cannot walk a body -- `forwarding` is the only call-graph input, and it is
-// the relation v1_fn_call_forwarding_relation captured once per emission, in a separate traversal
-// from this loop. Which class is being solved enters only through `table`.
 fn v1_fn_bound_fixpoint(
   names: List<String>,
   fn_decl_items: Map<String, Node>,
@@ -8885,11 +8866,6 @@ fn v1_fn_bound_fixpoint(
           Absent => acc
           Present { value: _ } =>
             let generics = function_type_params(params: item.params) |> map(p => generic_param_name_at(n: p, source_indices: source_indices))
-            // THE TABLE IS LEAF-KEYED, because that is the key the callee side resolves to, so a round
-            // must read the sites of the declaration fn_decl_items actually HOLDS for this leaf. That
-            // declaration is named by identity at v1.compiler.infer_emit_info beside the leaf insert
-            // itself, so this is the same selection, not a second one -- and the relation is keyed by
-            // that identity, so no module's forwarded bound can answer for another's.
             let sites = match map_get(fn_leaf_identity, n) {
               Present { value: incumbent_identity } =>
                 match map_get(forwarding, incumbent_identity) {
@@ -9065,13 +9041,6 @@ fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, reg
   } else {
     derived_clone_param_names_with_rc_match
   }
-  // THE SITES OF THIS DECLARATION, read from the relation the emitter derived once and selected into
-  // this fn's rows where its other per-declaration rows are selected (the `fn_emit_info` literal above,
-  // beside `fn_constructor_tag_params`), under this declaration's IDENTITY. A leaf name cannot select
-  // them: fn_decl_items keeps one declaration per leaf, so two modules each declaring `wrap<T>` would
-  // be answered by whichever one won that slot -- one over-tightened, the other missing a bound it owes.
-  // Control: test.claim.fn_equality_bound_witness
-  // same_leaf_name_in_two_modules_forwards_only_the_one_that_calls, in both manifest orders.
   let call_forwarding_sites = emit_info.fn_call_forwarding_sites
   let self_eq_param_names = v1_fn_body_equality_bound_param_names(
     body: body,
