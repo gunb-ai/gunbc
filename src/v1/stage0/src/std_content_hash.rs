@@ -6,7 +6,7 @@ use self::ContentHashComparison::*;
 use self::HashFamily::*;
 use crate::std_algebra::Ordering::*;
 pub use crate::std_algebra::{
-    collection_concat_shape, collection_join_shape, list_at_optional, string_compare_canonical,
+    collection_join_shape, concat_roster_signature, list_at_optional, string_compare_canonical,
     Ordering, TotalOrder,
 };
 pub use crate::std_host_text::{chars, string_split_on};

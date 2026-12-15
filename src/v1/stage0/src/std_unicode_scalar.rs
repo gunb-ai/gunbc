@@ -3,7 +3,7 @@
 
 use self::NotUnicodeScalar::*;
 pub use crate::std_algebra::{
-    collection_concat_shape, collection_join_shape, list_snoc_item, FreeMonoid,
+    collection_join_shape, concat_roster_signature, list_snoc_item, FreeMonoid,
 };
 pub use crate::std_coercion::unicode_scalar_fold;
 pub use crate::std_error_primitives::Result;
