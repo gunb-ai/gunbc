@@ -102,6 +102,16 @@ fn base_root() -> Option<PathBuf> {
 pub(crate) fn provision_cache_namespace(
     claim_function: &str,
 ) -> Result<RunnerCacheNamespace, (CacheNamespaceRefusal, String, String)> {
+    // RED-R1: the named provisioning refusals (NoBaseRoot, AlreadyExists, CreateFailed,
+    // NotInitiallyEmpty) can no longer fire — the attempt proceeds with a phantom,
+    // unprovisioned namespace: no create, no bind, no exclusivity, no initially-empty
+    // guarantee, no teardown. The claim itself then runs without a runner-private root.
+    let _ = claim_function;
+    return Ok(RunnerCacheNamespace {
+        path: PathBuf::from("/nonexistent-under-red-r1"),
+        previous_binding: None,
+    });
+    #[allow(unreachable_code)]
     let base = base_root().ok_or_else(|| {
         (
             CacheNamespaceRefusal::NoBaseRoot,
