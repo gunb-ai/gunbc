@@ -1,0 +1,118 @@
+module v2.test.claim.name_resolve.kernel_spellings_probe
+
+// SMALL PARSED FIXTURE (node native-seven-names-homed; fierce-dove-781 subquestion 2, msg_94fe73a4).
+// Four kernel-rostered member spellings -- Present, Absent (dag/std/kernel_spelling.dag:59-60) and True,
+// False -- each used in BOTH positions: a value position (a `data` initializer) and a pattern position
+// (a match arm head), with a field read off the pattern-bound record (the original sighting's shape).
+// Nothing imports std.optional or declares Bool; the modules rely on the kernel roster, exactly as
+// dag/std/primitive_projection.dag:294-317 does. The members assert each module's prepare is ACCEPTED:
+// today they are RED -- the native lane refuses the bare spellings resolve_reason_unbound_symbol (pattern
+// heads) while the seed's global-bare pool answers them at full population -- and they go GREEN with the
+// resolve repair, whoever owns it (fierce-dove-781 is deciding; this PR is the fixture, not the repair).
+
+import v2.compiler.source_root_eval {
+  native_test_context_from_ingest,
+  native_lane_file_refusal_index,
+  native_module_resolve_verdict,
+  NativeTestContext,
+  NativeModuleResolveVerdict,
+  NativeModuleResolveAccepted,
+  NativeModuleResolveRefused,
+  NativeModuleResolveFileRefused
+}
+import v2.compiler.source_authority { DagSourceReadWitness }
+import v2.std.artifact { Artifact, SourceFile }
+import v2.std.cross_tree.import_model { DagTree, SourceRootRef }
+import v2.std.diagnostic { Accepted, Outcome, Rejected }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import v2.std.node { Symbol }
+import std.types { List }
+import std.optional { Absent, Optional, Present, optional_absent }
+import v2.std.text { String }
+import extdeps.communication.medium { Lossless, Medium }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// Optional members used bare: `none` and a Present construction in value position; Present/Absent in
+// pattern position; a field read off the pattern-bound record. No std.optional import.
+data ksp_optional_source: String = "module v2.test.ksp.optional\n\nimport std.types { Int }\n\ntype Box { n: Int }\n\ndata none_box: Box? = none\n\ndata present_box: Box? = Present { value: Box { n: 1 } }\n\nfn on_optional(x: Box?) -> Int {\n  match x {\n    Present { value: b } => b.n\n    Absent => 0\n  }\n}\n"
+
+// Bool members used bare: True/False in value position and in pattern position. No declaration of Bool.
+data ksp_bool_source: String = "module v2.test.ksp.bool\n\nimport std.types { Bool, Int }\n\ndata t: Bool = True\n\ndata f: Bool = False\n\nfn when_true(b: Bool) -> Int {\n  match b {\n    True => 1\n    False => 0\n  }\n}\n"
+
+fn ksp_read(text: String, id: Symbol, path: String, root: SourceRootRef) -> DagSourceReadWitness {
+  DagSourceReadWitness {
+    source: Medium { carried: text, fidelity: Lossless },
+    artifact: Artifact { kind: SourceFile, id: id, file_path: path },
+    compilation_unit: id,
+    source_root: root
+  }
+}
+
+fn ksp_ingest() -> List<DagSourceReadWitness> {
+  [
+    ksp_read(text: ksp_optional_source, id: ^ksp_optional, path: "src/v2/test/fixture/ksp/optional.dag", root: DagTree),
+    ksp_read(text: ksp_bool_source, id: ^ksp_bool, path: "src/v2/test/fixture/ksp/bool.dag", root: DagTree),
+    ksp_read(text: ksp_control_source, id: ^ksp_control, path: "src/v2/test/fixture/ksp/control.dag", root: DagTree)
+  ]
+}
+
+fn ksp_context() -> Outcome<NativeTestContext> {
+  native_test_context_from_ingest(ingest: ksp_ingest())
+}
+
+fn ksp_verdict(module: String, path: Symbol) -> Optional<NativeModuleResolveVerdict> {
+  match ksp_context() {
+    Rejected { diagnostics: _ } => optional_absent()
+    Accepted { value: context, diagnostics: _ } =>
+      Present {
+        value: native_module_resolve_verdict(
+          context: context,
+          refusal_index: native_lane_file_refusal_index(refusals: context.file_refusals),
+          module: module,
+          path: path
+        ).verdict
+      }
+  }
+}
+
+fn ksp_accepted(v: NativeModuleResolveVerdict) -> Bool {
+  match v {
+    NativeModuleResolveAccepted { resolved: _ } => true
+    _ => false
+  }
+}
+
+fn ksp_refused(v: NativeModuleResolveVerdict) -> Bool {
+  match v {
+    NativeModuleResolveRefused { first: _, rest: _, observation: _ } => true
+    NativeModuleResolveFileRefused { refusal: _ } => true
+    _ => false
+  }
+}
+
+test fn ksp_optional_constructors_prepare_accepted() -> Bool {
+  match ksp_verdict(module: "v2.test.ksp.optional", path: ^ksp_optional) {
+    Present { value: v } => ksp_accepted(v: v)
+    Absent => false
+  }
+}
+
+test fn ksp_bool_constructors_prepare_accepted() -> Bool {
+  match ksp_verdict(module: "v2.test.ksp.bool", path: ^ksp_bool) {
+    Present { value: v } => ksp_accepted(v: v)
+    Absent => false
+  }
+}
+
+// POSITIVE CONTROL (fierce-dove-781's standing order: every red beside its control): a bare name
+// that is on NO kernel_spelling_rows entry must keep the typed refusal TODAY and after the repair.
+// If this row ever goes green, the repair over-admitted past the roster.
+data ksp_control_source: String = "module v2.test.ksp.control\n\nimport std.types { Int }\n\ntype Box { n: Int }\n\ndata w: Widget = Widget { n: 1 }\n\nfn on_widget(x: Widget) -> Int {\n  match x {\n    Widget { n: k } => k\n  }\n}\n"
+
+test fn ksp_non_kernel_bare_name_still_refused() -> Bool {
+  match ksp_verdict(module: "v2.test.ksp.control", path: ^ksp_control) {
+    Present { value: v } => ksp_refused(v: v)
+    Absent => false
+  }
+}
