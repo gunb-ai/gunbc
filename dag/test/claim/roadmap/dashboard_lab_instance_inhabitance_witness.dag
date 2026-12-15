@@ -9,9 +9,13 @@ import gunbc.managed_directory {
 import gunbc.fleet.fleet_posix_accounts {
   fleet_posix_worker_user, fleet_posix_worker_shared_group_name,
 }
+import gunbc.roadmap.roadmap_deployment_stage {
+  WorkerIsServiceUser, WorkerDedicatedAccount,
+}
 import gunbc.roadmap.roadmap_dashboard_instance {
-  DispatchStateInstanceOwned, DispatchStateHostShared,
-  WorkerDedicatedAccount, WorkerIsServiceUser,
+  dashboard_instance_worker_identity,
+  DispatchStateInstanceOwned,
+  DispatchStateHostShared,
   srv1_dashboard_lab_id,
   srv1_dashboard_lab_root,
   srv1_dashboard_lab_provision_parent,
@@ -117,7 +121,7 @@ test fn dashboard_lab_instance_inhabitance_shapes() -> Bool {
       && lab.directory_owner.group == srv1_dashboard_service_principal().name
       && owner.group == fleet_posix_worker_shared_group_name
       && owner.user == srv1_dashboard_service_principal().name
-      && match lab.worker {
+      && match dashboard_instance_worker_identity(instance: lab) {
         WorkerDedicatedAccount => true
         WorkerIsServiceUser => false
       }
@@ -179,7 +183,7 @@ test fn witness_supplied_row_is_the_lab_row_at_a_supplied_root() -> Bool {
       && supplied.listen_host == lab.listen_host
       && supplied.listen_port == lab.listen_port
       && supplied.tmux_server == lab.tmux_server
-      && supplied.worker == lab.worker
+      && dashboard_instance_worker_identity(instance: supplied) == dashboard_instance_worker_identity(instance: lab)
   // THE FOUR SUPPLIED INPUTS, each one a difference from the live row that the fixture states in its own header.
   let supplied_inputs_differ_from_the_live_row =
     (supplied.provision_parent_root as String) != (lab.provision_parent_root as String)
