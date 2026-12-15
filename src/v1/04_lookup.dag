@@ -395,11 +395,92 @@ fn census_data_item_decl(type_env: TypeEnv, func_name: String) -> BorrowedCensus
         ModuleItemUnrecognized => Absent
         NotAModuleItem => Absent
       }
-    BorrowedCensusDeclAmbiguous { candidates: _ } => Absent
+    // READING THROUGH THE SELF-AMBIGUITY (gunb-ai/gunbc#18071, until the index fix lands at
+    // the insert site): the corpus-census pass stores a body-stripped signature projection and
+    // the realized pass stores the realized node, and symbol_index_track_global_bare dedupes by
+    // NODE, not by declaration identity -- so the module's OWN data declaration arrives as an
+    // ambiguity of two index entries for ONE declaration. The application occurrence must still
+    // refuse (the #18021 motivating same-file shape), so this census reads through the ambiguity
+    // under ALL THREE conditions -- one (module_path, declared name); every candidate carries the
+    // ModuleItemDataValue stamp; no candidate declares a function type -- and answers Absent
+    // otherwise, including when a candidate is a genuinely different declaration (two providers
+    // of one spelling stay the strict-ambiguity seam's case; a same-spelling sibling from another
+    // module passes the one-declaration test and the data stamp, so the refusal survives it).
+    BorrowedCensusDeclAmbiguous { candidates: cands } =>
+      if (cands |> count) == 0 {
+        Absent
+      } else {
+        let first_owner = match cands |> first {
+          Present { value: c0 } => c0.module_path
+          Absent => ""
+        }
+        let one_owner = !(cands |> any(c => c.module_path != first_owner))
+        let all_data = !(cands |> any(c => match c.binding.resolved.module_item_kind {
+          ModuleItemDataValue => false
+          ModuleItemTypeDeclaration => true
+          ModuleItemFunction => true
+          ModuleItemService => true
+          ModuleItemResource => true
+          ModuleItemUnrecognized => true
+          NotAModuleItem => true
+        }))
+        let none_declares_fn = !(cands |> any(c => match c.binding.resolved.type_annotation {
+          Present { value: ann } => ann.connective == Arrow
+          Absent => false
+        }))
+        if one_owner && all_data && none_declares_fn {
+          match cands |> first {
+            Present { value: c0 } => Present { value: BorrowedCensusDecl {
+              owner_module_path: c0.module_path,
+              node: c0.binding.resolved
+            } }
+            Absent => Absent
+          }
+        } else {
+          Absent
+        }
+      }
     BorrowedCensusDeclNotFound => Absent
   }
   }
 }
+
+// CALLABILITY OF A DATA VALUE'S DECLARED TYPE, judged on the RESOLVED type via the positive
+// ModuleItemDataValue census stamp -- never on item_kind(), which misfiles the symbol-index
+// PROJECTION of a projected (imported) data declaration as OtherItem, and never on the authored
+// annotation's connective alone. `type_node_is_callable` folds `params |> count > 0` into its
+// answer, and that disjunct is true for ANY parameterized type name -- `List<String>` would read
+// as callable and the refusal would never fire -- so the answer here is: expand the annotation's
+// alias in the DECLARING module's environment (census_declaration_type_env, the legitimate
+// resolution boundary; a caller-local homonym of the alias name must not retype it), and demand
+// an Arrow connective. Present carries the EXPANDED callable type, which is what the application
+// types through; Absent means the value is not a callable and the occurrence refuses.
+// (gunbc.plans.interpreter_back_doors::applying-a-non-callable-data-value-refuses-at-its-own-occurrence)
+fn data_declared_callability(type_env: TypeEnv, dvd: BorrowedCensusDecl) -> Node? {
+  match dvd.node.type_annotation {
+    Absent => Absent
+    Present { value: ann } =>
+      // A direct Arrow annotation needs no expansion; an Ident names an alias (or an opaque type)
+      // and is expanded in the environment of the module that WROTE the declaration.
+      if ann.connective == Arrow {
+        Present { value: ann }
+      } else {
+        let declaration_env = census_declaration_type_env(
+          census: type_env.symbol_index,
+          module_path: dvd.owner_module_path,
+          tp_names: [],
+          source_indices: type_env.source_indices
+        )
+        let expanded = expand_nominal_alias_rhs(n: ann, env: declaration_env, module_name: dvd.owner_module_path)
+        if expanded.connective == Arrow {
+          Present { value: expanded }
+        } else {
+          Absent
+        }
+      }
+  }
+}
+
 
 
 // THE SAME MAPPING resolved_plain_call_target MAKES, READ OFF THE PARTITIONED OUTCOME.

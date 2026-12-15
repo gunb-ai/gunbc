@@ -33045,10 +33045,20 @@ pub fn call_target_for_direct_call(
                         sig: s,
                         declared: d,
                         ..
-                    } => Rc::new(CallTargetOutcome::DeclaredCallableResolved {
-                        sig: s.clone(),
-                        declared: d.clone(),
-                    }),
+                    } => match crate::v1_compiler_infer_lookup::census_data_item_decl(
+                        scope.type_env.clone(),
+                        func_name.clone(),
+                    ) {
+                        Some(_) => Rc::new(CallTargetOutcome::CallableUnresolved {
+                            name: func_name.clone(),
+                        }),
+                        std::option::Option::None => {
+                            Rc::new(CallTargetOutcome::DeclaredCallableResolved {
+                                sig: s.clone(),
+                                declared: d.clone(),
+                            })
+                        }
+                    },
                     FuncSigLookup::FuncSigAmbiguous { candidates: cs, .. } => {
                         Rc::new(CallTargetOutcome::CallableAmbiguous {
                             candidates: cs.clone(),
@@ -33113,10 +33123,15 @@ pub fn call_target_for_direct_call(
 },
     NonDeclarationBinding::DeclarationOnly => match crate::v1_compiler_infer_lookup::census_declaration_identity(scope.type_env.clone(), func_name.clone()) {
     Some(bd) => match (*crate::v1_compiler_infer_lookup::func_sig_from_global_bare(scope.type_env.clone(), func_name.clone())).clone() {
-    FuncSigLookup::FuncSigResolved { sig: s, declared: d, .. } => Rc::new(CallTargetOutcome::DeclaredCallableResolved {
+    FuncSigLookup::FuncSigResolved { sig: s, declared: d, .. } => match crate::v1_compiler_infer_lookup::census_data_item_decl(scope.type_env.clone(), func_name.clone()) {
+    Some(_) => Rc::new(CallTargetOutcome::CallableUnresolved {
+    name: func_name.clone(),
+}),
+    std::option::Option::None => Rc::new(CallTargetOutcome::DeclaredCallableResolved {
     sig: s.clone(),
     declared: d.clone(),
 }),
+},
     FuncSigLookup::FuncSigUnresolved => Rc::new(CallTargetOutcome::DeclaredCallableIdentityResolved {
     declared: Rc::new(DeclaredCallableIdentity {
     owner_module_path: bd.owner_module_path.clone(),

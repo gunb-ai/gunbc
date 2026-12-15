@@ -24,7 +24,7 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // shape of this family -- see kernel_method_free_call_census_skip_witness), so no real home is read and no
 // keyed read is spent: one home declares every subject, and each reader spells exactly one table form.
 
-data subject_home: String = "module ncfx_home\n\ndata data_name: List<String> = [\"row\"]\n\ndata data_list: List<Int> = [1, 2]\n\ndata data_fn: fn(Int) -> Bool = fn(i) { i > 0 }\n\nfn nullary_true() -> Bool {\n  true\n}\n"
+data subject_home: String = "module ncfx_home\n\ndata data_name: List<String> = [\"row\"]\n\ndata data_list: List<Int> = [1, 2]\n\ndata data_fn: fn(Int) -> Bool = fn(i) { i > 0 }\n\ndata local_data: String = \"hidden\"\n\ntype Handler = fn(Int) -> Int\n\ndata h: Handler = fn(x) { x }\n\nfn nullary_true() -> Bool {\n  true\n}\n"
 
 // FORM 1 (refuse at its own occurrence): the bare application of a non-callable data value. Before the
 // repair this compiled CLEAN -- global_bare_callable_node typed the data node as a nullary callable -- or,
@@ -66,7 +66,88 @@ data reader_stored_incompat: String = "module ncfx_incompat\n\nimport ncfx_home 
 
 data reader_shadow_local: String = "module ncfx_shadow\n\nimport ncfx_home { data_fn }\n\nfn shadowed_call() -> Bool {\n  let data_fn = \"nc\"\n  data_fn(1)\n}\n"
 
-data reader_local_closure: String = "module ncfx_localclosure\n\nimport std.types { Int, Bool }\n\nfn local_closure() -> Bool {\n  let f = fn(x: Int) -> Bool { x > 0 }\n  f(1)\n}\n"
+data reader_local_closure: String = "module ncfx_localclosure\n\nfn local_closure() -> Bool {\n  let f = fn(x: Int) -> Bool { x > 0 }\n  f(1)\n}\n"
+
+// HANDOVER FIXTURES (#18063 controls, transferred per manager msg_53c8db98):
+// (a) a name-clash pair -- module a declares `data pick`, module other declares the GENUINE nullary
+// `fn pick`; the entry imports only the marker from a and the fn from other. The veto must judge the
+// RESOLVED declaration, never a re-query by spelling.
+data home_a: String = "module ncfx_a\n\ndata pick: String = \"marker-data\"\n\ndata marker: String = \"m\"\n"
+
+data home_other: String = "module ncfx_other\n\nfn pick() -> Int {\n  41\n}\n"
+
+data reader_nameclash: String = "module ncfx_nameclash\n\nimport ncfx_a { marker }\n\nimport ncfx_other { pick }\n\nfn use_pick() -> Int {\n  pick()\n}\n"
+
+// (b) an UNIMPORTED sibling data declaration must not defeat the refusal: the occurrence population
+// is the one the reader listed, and the fallback over borrowed census candidates must still refuse.
+data reader_unimported: String = "module ncfx_unimported\n\nimport ncfx_home { data_name }\n\nfn hidden_call() -> String {\n  local_data()\n}\n"
+
+// (c) alias-typed data stays callable: callability is judged on the RESOLVED type via the positive
+// ModuleItemDataValue stamp (item_kind() misfiles projected data as OtherItem -- cross-checked: this
+// witness's census authority is the DECLARED module_item_kind, never item_kind).
+data reader_alias_direct: String = "module ncfx_aliasd\n\nimport ncfx_home { h }\n\nfn alias_direct() -> Int {\n  h(1)\n}\n"
+
+data reader_alias_local: String = "module ncfx_aliasl\n\nimport ncfx_home { h, Handler }\n\nfn alias_local() -> Int {\n  let g: Handler = h\n  g(1)\n}\n"
+
+fn run_reader_nameclash() -> RunnerFixtureManifest {
+  manifest_fixture(modules: [
+    inline_fixture_module_at(path: "ncfx_a.dag", content: home_a),
+    inline_fixture_module_at(path: "ncfx_other.dag", content: home_other),
+    inline_fixture_module_at(path: "ncfx_nameclash.dag", content: reader_nameclash)],
+    entry: "ncfx_nameclash.dag")
+}
+
+// P1-1 handover form: the entry also keeps a marker binding in scope (a let beside the call),
+// so a spelling-keyed second lookup has an on-chain data to answer with.
+data reader_nameclash_keep: String = "module ncfx_nameclash2\n\nimport ncfx_a { marker }\n\nimport ncfx_other { pick }\n\nfn use_pick() -> Int {\n  let keep = marker\n  pick()\n}\n"
+
+fn run_reader_nameclash_keep() -> RunnerFixtureManifest {
+  manifest_fixture(modules: [
+    inline_fixture_module_at(path: "ncfx_a.dag", content: home_a),
+    inline_fixture_module_at(path: "ncfx_other.dag", content: home_other),
+    inline_fixture_module_at(path: "ncfx_nameclash2.dag", content: reader_nameclash_keep)],
+    entry: "ncfx_nameclash2.dag")
+}
+
+// SAME-MODULE (solo) forms -- the motivating #18021 shape: declaration and application in ONE file.
+data solo_data_applied: String = "module ncfx_solo1\n\ndata local_data: List<String> = [\"alpha\", \"beta\"]\n\nfn probe_case() -> List<String> {\n  local_data()\n}\n"
+
+data solo_cb_applied: String = "module ncfx_solo2\n\ndata cb_local: fn(Int) -> Int = fn(x) { x + 1 }\n\nfn probe_case() -> Int {\n  cb_local(1)\n}\n"
+
+data solo_bad_alias: String = "module ncfx_solo3\n\ntype Handler = List<String>\n\ndata bad: Handler = [\"x\"]\n\nfn probe_case() -> List<String> {\n  bad()\n}\n"
+
+fn run_solo(content: String) -> RunnerFixtureManifest {
+  manifest_fixture(modules: [inline_fixture_module_at(path: "ncfx_solo.dag", content: content)],
+    entry: "ncfx_solo.dag")
+}
+
+// P1-2: an UNIMPORTED sibling same-spelling declaration sits in the bare-name population while
+// the entry compiles; the refusal must survive it.
+data sibling_mod: String = "module ncfx_sibling\n\ndata local_data: Int = 7\n\nfn use_sibling() -> Int {\n  local_data\n}\n"
+
+fn run_reader_sibling(reader: String) -> RunnerFixtureManifest {
+  manifest_fixture(modules: [
+    inline_fixture_module_at(path: "ncfx_home.dag", content: subject_home),
+    inline_fixture_module_at(path: "ncfx_sibling.dag", content: sibling_mod),
+    inline_fixture_module_at(path: "ncfx_unimported.dag", content: reader)],
+    entry: "ncfx_unimported.dag")
+}
+
+// P1-2 neighbour: TWO providers of one spelling is a real ambiguity (strict-ambiguity seam's case).
+data provider_b: String = "module ncfx_provider_b\n\ndata local_data: Int = 7\n\nfn use_b() -> Int {\n  local_data\n}\n"
+
+data reader_ambiguous_import: String = "module ncfx_ambig\n\nimport ncfx_home { local_data }\n\nimport ncfx_provider_b { local_data }\n\nfn probe_case() -> String {\n  local_data()\n}\n"
+
+fn run_reader_ambiguous() -> RunnerFixtureManifest {
+  manifest_fixture(modules: [
+    inline_fixture_module_at(path: "ncfx_home.dag", content: subject_home),
+    inline_fixture_module_at(path: "ncfx_provider_b.dag", content: provider_b),
+    inline_fixture_module_at(path: "ncfx_ambig.dag", content: reader_ambiguous_import)],
+    entry: "ncfx_ambig.dag")
+}
+
+// P1-1b: caller-local homonym of the imported annotation's alias name.
+data reader_homonym: String = "module ncfx_homonym\n\nimport ncfx_home { h }\n\ntype Handler = List<String>\n\nfn probe_case() -> Int {\n  h(1)\n}\n"
 
 fn run_reader(reader_path: String, reader: String) -> RunnerFixtureManifest {
   manifest_fixture(modules: [
@@ -180,4 +261,78 @@ test data a_local_closure_applied_is_admitted: CompileFixtureRow =
   row_count(
     fixture: run_reader(reader_path: "ncfx_localclosure.dag", reader: reader_local_closure),
     selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+// HANDOVER CONTROL H-A: the genuine nullary function sharing a spelling with another module's data
+// declaration is ADMITTED -- the veto judged the resolved declaration, not the name.
+test data a_genuine_nullary_imported_under_a_shadowing_data_spelling_is_admitted: CompileFixtureRow =
+  row_count(
+    fixture: run_reader_nameclash(),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+// HANDOVER CONTROL H-B (probe: assertion tuned after observation): the unimported sibling data value
+// applied at an occurrence still refuses -- no borrowed-census fallback admits it.
+test data an_unimported_sibling_data_value_still_refuses: CompileFixtureRow =
+  row_count(
+    fixture: run_reader_sibling(reader: reader_unimported),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 99, measure: measure_occurrences())
+
+// HANDOVER CONTROL H-C1: alias-typed data applied directly is admitted (callability on the resolved type).
+test data an_alias_typed_data_value_applied_is_admitted: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_aliasd.dag", reader: reader_alias_direct),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+// HANDOVER CONTROL H-C2: the caller-local alias binding stays callable.
+test data a_caller_local_alias_callable_applied_is_admitted: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_aliasl.dag", reader: reader_alias_local),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+// HANDOVER CONTROL H-A2 (P1-1 verbatim shape): the marker let beside the call gives a
+// spelling-keyed re-lookup an on-chain data to answer with; the genuine fn must still be admitted.
+test data a_genuine_nullary_under_a_shadowing_spelling_with_a_local_marker_is_admitted: CompileFixtureRow =
+  row_count(
+    fixture: run_reader_nameclash_keep(),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+// SOLO-1 (probe): same-module data application refuses at its own occurrence.
+test data a_same_module_data_application_refuses: CompileFixtureRow =
+  row_count(
+    fixture: run_solo(solo_data_applied),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 99, measure: measure_occurrences())
+
+// SOLO-2 (probe): same-module stored callable -- absence control; located class must hold zero.
+test data a_same_module_stored_callable_is_not_named_by_this_class: CompileFixtureRow =
+  row_count(
+    fixture: run_solo(solo_cb_applied),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "cb_local", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+// SOLO-3 (probe): caller-local alias read in the CALLER's environment still refuses.
+test data a_caller_env_alias_data_application_refuses: CompileFixtureRow =
+  row_count(
+    fixture: run_solo(solo_bad_alias),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 99, measure: measure_occurrences())
+
+// P1-2 NEIGHBOUR (probe): two providers, one spelling -- the strict-ambiguity seam owns this,
+// no row of THIS class.
+test data a_two_provider_ambiguity_produces_no_row_of_this_class: CompileFixtureRow =
+  row_count(
+    fixture: run_reader_ambiguous(),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "local_data", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+// P1-1b (probe): imported alias resolved in the DECLARING environment stays callable.
+test data a_caller_local_alias_homonym_does_not_defeat_callability: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_homonym.dag", reader: reader_homonym),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "h", severity: severity_blocking()),
     cmp: cmp_eq(), k: 0, measure: measure_occurrences())

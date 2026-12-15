@@ -12469,11 +12469,12 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
               let data_value_decl = census_data_item_decl(type_env: scope.type_env, func_name: func_name)
               match data_value_decl {
                 Present { value: dvd } =>
-                  let data_applied_type = match dvd.node.type_annotation {
-                    Present { value: ann } => ann
-                    Absent => error_type
-                  }
-                  if type_node_is_callable(n: data_applied_type) {
+                  // Callability is judged on the RESOLVED type (alias expanded in the DECLARING
+                  // environment, Arrow demanded) -- see data_declared_callability; the authored
+                  // connective and type_node_is_callable's params disjunct both misjudge aliases
+                  // and parameterized type names.
+                  match data_declared_callability(type_env: scope.type_env, dvd: dvd) {
+                    Present { value: data_applied_type } => {
                     // ADMIT, THE TABLE'S STORED-CALLABLE ROW: a data declaration whose declared type IS a
                     // callable is applied through that type's own signature -- the same typing the borrowed
                     // callable route gives, grounded on the annotation the author wrote. The call applies a
@@ -12494,7 +12495,8 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                       ),
                       emissions: arg_emissions
                     }
-                  } else {
+                    }
+                    Absent => {
                     // REFUSE, AT THIS OCCURRENCE: the declared type is not callable, so () is not a call
                     // here. The typed node is the seed's own semantic-error carrier, so the effect join adds
                     // no second edge for this call, and the enclosing call sees an argument whose typing was
@@ -12502,6 +12504,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                     InferResult {
                       typed: semantic_expr_error_node(message: concat("non-callable data value applied: '", func_name, "'"), span: span),
                       emissions: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: [make_error_node(diagnostic: NonCallableDataValueApplied { name: func_name, span: span }, module_name: scope.module_name)]))
+                    }
                     }
                   }
                 Absent =>
@@ -19052,8 +19055,20 @@ fn call_target_for_direct_call(scope: InferScope, func_name: String) -> CallTarg
       FuncSigResolved { sig: s, declared: d } => DeclaredCallableResolved { sig: s, declared: d }
       FuncSigAmbiguous { candidates: cs } => CallableAmbiguous { candidates: cs }
       FuncSigUnresolved =>
+        // THE CALL-TARGET VETO ON DATA. A data declaration is not a callee: no call target
+        // may be resolved from its signature, or the direct-call fold below would type the
+        // application through a zero-parameter callee built over the VALUE (the #18021
+        // admission). The census answer for the data fact is `census_data_item_decl`; when it
+        // speaks, the outcome stays unresolved and the ExprCall arm's data-name gate decides
+        // at the application occurrence. Bare references keep their route: this is the only
+        // consumer that admits CALLEES (gunbc.plans.interpreter_back_doors::
+        // applying-a-non-callable-data-value-refuses-at-its-own-occurrence).
         match func_sig_from_global_bare(type_env: scope.type_env, name: func_name) {
-          FuncSigResolved { sig: s, declared: d } => DeclaredCallableResolved { sig: s, declared: d }
+          FuncSigResolved { sig: s, declared: d } =>
+            match census_data_item_decl(type_env: scope.type_env, func_name: func_name) {
+              Present { value: _ } => CallableUnresolved { name: func_name }
+              Absent => DeclaredCallableResolved { sig: s, declared: d }
+            }
           FuncSigAmbiguous { candidates: cs } => CallableAmbiguous { candidates: cs }
           FuncSigUnresolved => CallableUnresolved { name: func_name }
         }
@@ -19102,7 +19117,13 @@ fn call_target_for_direct_call(scope: InferScope, func_name: String) -> CallTarg
               match census_declaration_identity(type_env: scope.type_env, func_name: func_name) {
                 Present { value: bd } =>
                   match func_sig_from_global_bare(type_env: scope.type_env, name: func_name) {
-                    FuncSigResolved { sig: s, declared: d } => DeclaredCallableResolved { sig: s, declared: d }
+                    FuncSigResolved { sig: s, declared: d } =>
+                      match census_data_item_decl(type_env: scope.type_env, func_name: func_name) {
+                        // CALL-TARGET VETO ON DATA (see the other site in this function): the
+                        // DeclarationOnly arm must not admit a data declaration as a callee.
+                        Present { value: _ } => CallableUnresolved { name: func_name }
+                        Absent => DeclaredCallableResolved { sig: s, declared: d }
+                      }
                     FuncSigUnresolved => DeclaredCallableIdentityResolved {
                       declared: DeclaredCallableIdentity { owner_module_path: bd.owner_module_path, decl_name: qualified_last_segment(name: func_name) },
                       borrowed_declaration: bd.node
