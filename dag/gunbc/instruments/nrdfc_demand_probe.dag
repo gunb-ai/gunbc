@@ -1,5 +1,4 @@
 module gunbc.instruments.nrdfc_demand_probe
-import std.optional { Absent, Present }
 
 
 data probe_subject_module: String = "test.fixture.reference_derived_demand_entry"
@@ -197,7 +196,7 @@ fn probe_resolve_of(population: List<String>) -> String {
   match probe_pool_of(population: population) {
     v2.std.diagnostic.Accepted { value: pool_pair, diagnostics: _ } =>
       match std.algebra.list_at_optional(xs: pool_pair.roots, index: 0) {
-        Present { value: subject_root } =>
+        std.optional.Present { value: subject_root } =>
           match v2.lens.reference_deps.admission_from_module_root(root: subject_root.root) {
             v2.std.diagnostic.Rejected { diagnostics: ds } =>
               v2.std.text.string_join(fields: ["ADMISSION REJECTED ", probe_reasons(ds: ds)], separator: "")
@@ -208,7 +207,7 @@ fn probe_resolve_of(population: List<String>) -> String {
                 v2.std.diagnostic.Accepted { value: _resolved, diagnostics: _ } => "RESOLVE OK"
               }
           }
-        Absent => "NO SUBJECT ROOT"
+        std.optional.Absent => "NO SUBJECT ROOT"
       }
     v2.std.diagnostic.Rejected { diagnostics: ds } =>
       v2.std.text.string_join(fields: ["LOCATE REJECTED ", probe_reasons(ds: ds)], separator: "")
