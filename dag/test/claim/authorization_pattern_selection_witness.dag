@@ -33,7 +33,7 @@ import gunbc.auth.privileged_effect_registry {
   RealizedUnderApprovedConvergence, RealizedUnderApprovedRule, PrivilegedEffectSite, convergence_lineage_defects, srv1_root_mutation_approval_root,
 }
 import gunbc.auth.approved_rule { restricted_compile_start_approved_rule }
-import gunbc.design_ruling { restricted_compile_hermetic_claims_operator_approved_2026_12_07, remote_build_ssh_dispatch_is_an_admitted_scaffold }
+import gunbc.design_ruling { restricted_compile_build_reuse_operator_approved_2026_12_09, remote_build_ssh_dispatch_is_an_admitted_scaffold }
 import gunbc.ci.deploy_route_requirement {
   srv1_deploy_route_requirement, SharesJobUidWithPullRequestJobs, deploy_route_switch_admitted, SoleTenantOfJobUid,
 }
@@ -900,7 +900,7 @@ fn under_rule(ruling: DeclarationRef) -> PrivilegedEffect {
 }
 
 fn approved_rule_effect() -> PrivilegedEffect {
-  under_rule(ruling: restricted_compile_hermetic_claims_operator_approved_2026_12_07.reference)
+  under_rule(ruling: restricted_compile_build_reuse_operator_approved_2026_12_09.reference)
 }
 
 fn selected_approved_rule(s: AuthorizationPatternSelection) -> Bool {
@@ -1004,12 +1004,14 @@ test fn an_approved_rule_does_not_displace_federation_or_the_approval_route() ->
   selected_federated(s: select_authorization_pattern(e: bindable)) && selected_approved(s: select_authorization_pattern(e: attendable))
 }
 
-// THE REGISTRY, THROUGH THE REAL FOLD: exactly one row selects the approved-rule grant -- the restricted
-// compile route's per-build start -- and it conforms; every other row's selection is untouched by the arm.
+// THE REGISTRY, THROUGH THE REAL FOLD: exactly two rows select the approved-rule grant -- the restricted
+// compile route's two per-request starts, the operation unit's and the build unit's -- and both conform; every other
+// row's selection is untouched by the arm.
 test fn only_the_restricted_compile_start_selects_the_approved_rule_grant_and_it_conforms() -> Bool {
   let rule_rows = filter(registry_verdicts(), v => selected_approved_rule(s: v.selection))
-  (rule_rows |> count) == 1
-    && all(rule_rows, v =>
-      declaration_ref_display_key(ref: v.site) == "gunbc.compute.restricted_compile_serve::restricted_compile_transfer"
-        && match v.conformance { Conforms => true _ => false })
+  let keys = map(rule_rows, v => declaration_ref_display_key(ref: v.site))
+  (rule_rows |> count) == 2
+    && any(keys, k => k == "gunbc.compute.restricted_compile_serve::restricted_compile_transfer")
+    && any(keys, k => k == "gunbc.compute.restricted_compile_serve::restricted_compile_make_build")
+    && all(rule_rows, v => match v.conformance { Conforms => true _ => false })
 }

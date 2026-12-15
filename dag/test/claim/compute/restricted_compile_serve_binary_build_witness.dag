@@ -14,7 +14,7 @@ import gunbc.compute.remote_build_wire { RemoteBuildRenderedTimes }
 import gunbc.live_deploy.emit { user_work_slice_unit_file_for_host_ceiling }
 import gunbc.compute.restricted_compile_units {
   RestrictedCompileBundle, RestrictedCompileApproved, RestrictedCompileUnapproved,
-  restricted_compile_bundle_cargo_build, restricted_compile_main_commands, restricted_compile_limit_maximums,
+  restricted_compile_bundle_cargo_build, restricted_compile_build_main_commands, restricted_compile_limit_maximums,
 }
 import gunbc.compute.restricted_compile_serve { restricted_compile_standing_for_host }
 import gunbc.compute.restricted_compile_time_rule { restricted_compile_times_for_host, RestrictedCompileTimesDerived, RestrictedCompileTimesMeasuring, RestrictedCompileTimesRefused }
@@ -71,8 +71,9 @@ data w_x86_bundle_root: String = "/opt/gunbc-compile/bundle/v1-416a20162f34-x86_
 
 // ken's build is the bundle's cargo and config from the x86_64 build row, locked and offline, run by root's manager
 // as the service account in his service checkout, with the x86_64 rustc and linker, bounded by the approved memory
-// with no swap and by the per-command time his units carry; its cargo words are the request build's own, and the
-// installed binary is the build's output. RED: an x86_64 host reading the aarch64 row, or the request build changing
+// with no swap and by the per-command time his units carry; its cargo words are the request build's own -- the build
+// unit's (restricted_compile_build_main_commands), the one unit that runs cargo -- and the installed binary is the
+// build's output. RED: an x86_64 host reading the aarch64 row, or the request build changing
 // without this one, or no build at all.
 test fn ken_builds_its_serve_binary_with_the_x86_64_build_row() -> Bool {
   let account = remote_build_serving_account(host: operator_host_e2d4b7)
@@ -100,7 +101,7 @@ test fn ken_builds_its_serve_binary_with_the_x86_64_build_row() -> Bool {
             && w_has(words: command, word: concat(w_x86_bundle_root, "/rust/bin/cargo"))
             && w_has(words: command, word: "--locked")
             && w_has(words: command, word: "--offline")
-            && any(restricted_compile_main_commands(bundle: bundle, limits: limits), line => w_ends_with(xs: line, tail: restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits)))
+            && any(restricted_compile_build_main_commands(bundle: bundle, limits: limits), line => w_ends_with(xs: line, tail: restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits)))
       }
   }
 }

@@ -152,6 +152,38 @@ fn sha256_hex_of_text(text: String) -> String {
   sha256_hex_of_text(text: text)
 }
 
+// THE NATIVE COMPILER'S IDENTITY, COMPUTED BY A READER THAT HOLDS ITS CAUSES. The identity a seed image carries
+// (closure_identity carried_compiler_identity, the compiler term every reuse key consumes) is a fold of two axes the
+// build stamps: the SHA-256 of the build slice's members, each a length-prefixed (path, bytes) pair in byte order of
+// the path (GUNBC_BUILD_SLICE_IDENTITY), and the build toolchain's `rustc --version --verbose` answer, its lines
+// trimmed and joined (GUNBC_BUILD_TOOLCHAIN_IDENTITY); the two are folded under the tag
+// gunbc.native-compiler.identity.v1 (src/v1/stage0/src/closure_identity.rs compiler_identity_from_sources). This
+// declaration is that same fold for members and an answer HANDED IN: PATHS[i] is the member whose content is
+// CONTENTS[i], in any order, and RUSTC_VERBOSE is the toolchain's answer as read. Handed an image's own build slice
+// and its toolchain's answer, it is the identity that image carries (the Rust control
+// target_invocation_host the_handed_in_fold_of_this_checkouts_slice_is_the_carried_compiler_identity). It is pure
+// over its arguments -- it reads no file and runs no toolchain -- and it is a host seam because the fold must be the
+// very code the build stamps with (one Rust implementation, closure_identity.rs compiler_identity_of_entries over
+// build_slice_identity.rs's slice hasher and toolchain normalisation), not a second spelling of it. A member's
+// content is text, so a member that is not UTF-8 cannot be handed in; the caller that reads it refuses at the read.
+// Refused, with the cause: path and content lists of different lengths, a path twice, no member, an answer with no
+// line. The answer is the 64 hex digits; the caller types it through sha256_hex_digest.
+//
+// CONSUMED BY EXECUTION: gunbc.compute.restricted_compile_serve keys its stored build of the compiler on it
+// (std.materialization_provider CompilerBuildRequest), over the build-slice members of the submitted tree and the
+// approved bundle's toolchain answer. The route's members are gunbc.seed_build_inputs seed_build_input_members as
+// declared, src/v1 whole; the slice the seed's build script stamps narrows src/v1 to the crates the executable
+// links. So today the route's key is this fold over a SUPERSET of the stamped slice: sound (it names every byte the
+// build unit is handed) but not yet equal to the identity the built binary carries. The two become one slice when
+// the build script reads its members from that declaration (gunbc#17690).
+type BuildSliceCompilerIdentityAnswer
+  = BuildSliceCompilerIdentity { hex: String }
+  | BuildSliceCompilerIdentityRefused { cause: String }
+
+fn compiler_identity_of_build_slice(paths: List<String>, contents: List<String>, rustc_verbose: String) -> BuildSliceCompilerIdentityAnswer {
+  compiler_identity_of_build_slice(paths: paths, contents: contents, rustc_verbose: rustc_verbose)
+}
+
 fn sha1_hex_digest(hex: String) -> Sha1Digest? {
   if content_hash_validate_lower_hex_length(text: hex, expected_hex_digits: 40) {
     Present { value: Sha1Digest { hex: hex as Sha1DigestHex } }

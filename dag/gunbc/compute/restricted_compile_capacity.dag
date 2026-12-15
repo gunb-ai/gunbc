@@ -32,7 +32,21 @@ type RestrictedCompileLimits {
   tasks: Int
   stop_seconds: Int
   output_bytes: Int
+  build_output_bytes: Int
   free_disk_floor: ByteSize
+}
+
+// THE BUILD UNIT'S RETURNED OUTPUT: the binary it built and its log, so its bound is the binary's size plus the
+// log's bound (output_bytes), plus a quarter for the binary's growth -- the same margin the memory and time
+// limits carry over their measurements (gunbc.design_ruling restricted_compile_build_reuse_operator_approved_2026_12_09,
+// item 3). The binary's size is a bet transcribed from one measurement, not a derived bound: a release build of
+// the build slice alone at 66b2d0916c3, cargo's own argv from the build unit, 8 jobs (run directory
+// rbp-design/work/w3-compile-reuse, instrument m0-build.sh, m0-build.log). A build whose binary outgrows the
+// margin reaches the bound and is no result, never a truncated binary; that is the revision trigger.
+data restricted_compile_measured_binary_bytes: Int = 39972608
+
+fn restricted_compile_build_output_bytes_for(binary: Int, log: Int) -> Int {
+  ((binary + log) * 5 + 3) / 4
 }
 
 // ONE BUILD'S MEMORY LIMIT IS A COUNT OF WHOLE 64 KiB GRANULES, NEVER A BYTE COUNT (gunbc.design_ruling
@@ -102,7 +116,7 @@ data restricted_compile_reserved_threads: Int = 8
 // THE PER-COMMAND TIME LEFT THIS ROW ON 2026-12-07 (gunbc.design_ruling
 // restricted_compile_time_limits_are_a_rule_2026_12_07): the 434 s above is replaced by the time rule's build unit
 // time (gunbc.compute.restricted_compile_time_rule restricted_compile_build_seconds), derived at setup.
-data restricted_compile_approved_limits: RestrictedCompileLimits? = Present { value: RestrictedCompileLimits { memory: restricted_compile_memory_limit_for_peak(peak: restricted_compile_measured_memory_peak), cpu: hardware_thread_count(count: 8), tasks: 126, stop_seconds: 90, output_bytes: 2670436, free_disk_floor: byte_size(count: 2600000000) } }
+data restricted_compile_approved_limits: RestrictedCompileLimits? = Present { value: RestrictedCompileLimits { memory: restricted_compile_memory_limit_for_peak(peak: restricted_compile_measured_memory_peak), cpu: hardware_thread_count(count: 8), tasks: 126, stop_seconds: 90, output_bytes: 2670436, build_output_bytes: restricted_compile_build_output_bytes_for(binary: restricted_compile_measured_binary_bytes, log: 2670436), free_disk_floor: byte_size(count: 2600000000) } }
 
 // ── HOW MANY BUILDS AT ONCE ─────────────────────────────────────────────────────────────────────────
 //

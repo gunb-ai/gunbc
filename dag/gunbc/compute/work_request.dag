@@ -94,6 +94,7 @@ fn work_toolchain_admitted(requirement: WorkToolchainRequirement, observed: Work
     decl_ref(module_path: "gunbc.compute.work_request", decl_name: "work_toolchain_admit"),
     decl_ref(module_path: "test.claim.compute.work_request_witness", decl_name: "tc"),
     decl_ref(module_path: "test.claim.compute.attempt_lifecycle_wet_witness", decl_name: "fixture_toolchain"),
+    decl_ref(module_path: "test.claim.compute.restricted_compile_build_reuse_wet_witness", decl_name: "fixture_toolchain"),
   ]
   = AdmittedToolchain { requirement: requirement, observed: observed }
 
@@ -375,6 +376,7 @@ fn work_toolchain_observed(
     decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_toolchain_decide"),
     decl_ref(module_path: "test.claim.compute.work_request_witness", decl_name: "tc"),
     decl_ref(module_path: "test.claim.compute.attempt_lifecycle_wet_witness", decl_name: "fixture_toolchain"),
+    decl_ref(module_path: "test.claim.compute.restricted_compile_build_reuse_wet_witness", decl_name: "fixture_toolchain"),
   ]
   = WorkToolchainIdentity {
     rustc_verbose: rustc_verbose,
@@ -691,7 +693,14 @@ fn work_output_json(o: WorkOutput) -> JsonValue {
 
 // The durable outcome document: what the store keeps beside the outputs and what the CLI prints.
 fn work_outcome_json(o: WorkOutcome, subject: WorkSubject, op: WorkOperation) -> JsonValue {
-  work_outcome_json_with(o: o, subject_members: work_outcome_subject_members(subject: subject), op: op)
+  work_outcome_json_beside(o: o, subject: subject, op: op, beside: [])
+}
+
+// THE DOCUMENT WITH MEMBERS A ROUTE STATES BESIDE THE SUBJECT: what the operation ran with that the subject does not
+// name -- the restricted compile route's supplied build (gunbc.compute.restricted_compile_serve
+// restricted_compile_build_members) -- placed after the subject's members, before the ending's own.
+fn work_outcome_json_beside(o: WorkOutcome, subject: WorkSubject, op: WorkOperation, beside: List<JsonKeyValue>) -> JsonValue {
+  work_outcome_json_with(o: o, subject_members: concat(work_outcome_subject_members(subject: subject), beside), op: op)
 }
 
 // THE SUBJECT MEMBERS, once. A refusal before any subject exists carries none of them (absence is
@@ -757,6 +766,10 @@ fn work_outcome_json_with_extra(
 
 fn work_outcome_wire(o: WorkOutcome, subject: WorkSubject, op: WorkOperation) -> String {
   serialize_json(v: work_outcome_json(o: o, subject: subject, op: op))
+}
+
+fn work_outcome_wire_beside(o: WorkOutcome, subject: WorkSubject, op: WorkOperation, beside: List<JsonKeyValue>) -> String {
+  serialize_json(v: work_outcome_json_beside(o: o, subject: subject, op: op, beside: beside))
 }
 
 fn work_outcome_wire_unresolved(o: WorkOutcome, op: WorkOperation) -> String {
