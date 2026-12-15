@@ -51,7 +51,7 @@ pub use crate::v1_compiler_dag_collect_support::{connective_name};
 pub use crate::v1_compiler_emit::{render_target_name, BlockEmitState, TcoFrame, TcoReassignInput, InterpPart, rust_literal_for_pattern, emit_literal, emit_bin_op_symbol, emit_keyword, emit_node_type, render_node_type, emit_container, emit_keyed_container_type, keyed_container_has_target_inhabitant, render_tuple_parts, emit_ident, emit_let_binding, emit_let_binding_annotated, emit_return, emit_unary_op, emit_lambda, emit_error_expr, emit_lambda_params, emit_null_coalesce, emit_list_lit_expr, emit_shared_expr, emit_typed_cast_shared, emit_string_literal, emit_simple_expr, escape_rust_interp_text, empty_emit_scope, module_emit_scope, scope_after_expr, lookup_item_by_identity, has_nested_records_node, emit_data_value_json, emit_declared_optional_row_json, EmitterOutcome, is_null_coalesce, has_service_items, order_typed_call_args_from_semantics, is_tco_eligible, is_self_recursive, emit_shared_tco_expr, tco_reassign_core, shared_tco_reassign, tco_loop_slot_name, tco_loop_iteration_lets, service_fallback_transport, effective_operation_transport, ServiceFieldSet, compute_service_fields, service_field_decls, service_field_ctors, extract_modifier_names, seed_bindings, emit_typed_if_shared, emit_typed_let_shared, child_from_key, BoundOperation, ShellResultField, ShellResultChannel, shell_emission_refusal_fact, shell_result_channel_key, shell_channel_is_capture_accounting, operation_declares_required_stderr_capture_policy, bind_operation_transport, transport_binding_refusal_fact, emit_unbound_operation_refusal, NativeEffectRealizationAdmission, NativeEffectDeclSite, native_effect_resolution, admit_native_service_effect, admit_native_resource_effect, native_effect_admission_refusal, FileVerb, FileResultField, FileResultChannel, ShellEmissionRefusal, NativeEffectContract, NativeEffectHandler};
 pub use crate::v1_compiler_emit_core_support::{EmitResult, TestProjection, escape_json_string, module_filename_collision_diagnostics, emitted_symbol_collision_diagnostics, make_indent, to_snake, to_screaming_snake, is_upper, sanitize_service_name, capitalize_first, service_var_name, to_pascal, escape_string_literal_body, unique_strings, to_string, to_string_helper, test_function_name, apply_type_template1, apply_type_template2, apply_type_template3, apply_named_template, language_spec, is_type_alias_return_node, is_type_def_item, is_type_alias_item, is_type_decl_item, is_leaf_type_item, has_mock_prefix, extract_test_projections};
 pub use crate::v1_compiler_infer::{is_lambda_expr, InferScope, build_params_scope, extend_scope, build_emit_graph_info, build_value_ref_graph_info, imported_owner_of_bare_ref, declared_return_type_node, match_unguarded_absent_arm_index, optional_match_arm_sees_present_value, expr_span, resolved_type_name, expand_type_for_field_access, is_where_refinement_type, call_args_by_name, caller_resource_requirements, established_resource_binding};
-pub use crate::v1_compiler_infer_emit_info::{CallForwardingPairing, CallForwardingSite, FnCallForwarding, declaring_span_key, type_decl_identity, type_decl_occurrence_binding, type_decl_resolution_at_identity, EmitGraphInfo, TypeSummary, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryQuestion, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf, type_summary_at_key, lookup_emit_type_summary, empty_emit_graph_info, TypeDeclIndex, type_decl_identities_of_leaf, resolve_type_decl_reference, emit_info_with_fn_type_context, emit_info_with_fn_return, emit_info_with_expected_type, is_enum_in_summaries, find_variant_parent, is_known_variant, variant_belongs_to_enum, variant_summary_key, collect_type_node_import_surface_names, collect_type_node_import_surface_occurrences, TypeSurfaceOccurrence, TypeRepr, DataVariantWireSpelling, TypeDeclResolution};
+pub use crate::v1_compiler_infer_emit_info::{CallForwardingPairing, CallForwardingSite, FnCallForwarding, declaring_span_key, type_decl_identity, type_decl_occurrence_binding, type_decl_resolution_at_identity, EmitGraphInfo, TypeSummary, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryQuestion, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf, type_summary_at_key, lookup_emit_type_summary, empty_emit_graph_info, TypeDeclIndex, type_decl_identities_of_leaf, resolve_type_decl_reference, emit_info_with_fn_type_context, emit_info_with_fn_return, emit_info_with_expected_type, is_enum_in_summaries, find_variant_parent, is_known_variant, variant_belongs_to_enum, variant_summary_key, collect_type_node_import_surface_names, collect_type_node_import_surface_occurrences, TypeSurfaceOccurrence, dedupe_nonempty_strings, TypeRepr, DataVariantWireSpelling, TypeDeclResolution};
 pub use crate::v1_compiler_infer_emit_info::{SharedTypes};
 pub use crate::v1_compiler_infer_env::{UnitVariantContribution};
 pub use crate::v1_compiler_infer_env::{is_static_width_index_arm, static_width_index_arm_name, static_width_index_declaring_module, lookup_unit_variant_phantom_type, type_reference_declaration_reading, TypeEnv, TypeBinding, authored_name, lookup_type_by_name, lookup_binding_by_name, lookup_type_for, GlobalBareLookupState, empty_symbol_index, empty_type_env, declaration_ref_of_declaration_node, bare_occurrence_binding, overlay_skips_kernel_name, BareOccurrenceBinding, binding_declares_span, type_reference_declaration_ref, symbol_index_lookup, UnitVariantPhantomLookup, TypeReferenceDeclarationReading};
@@ -8241,6 +8241,7 @@ pub fn module_reference_candidate_names(
                     (*collect_item_emit_surface_names(
                         item.clone(),
                         source_indices.clone(),
+                        collect_item_type_surface_names(item.clone(), source_indices.clone()),
                         emit_info.clone(),
                     ))
                     .iter()
@@ -9362,70 +9363,24 @@ pub fn collect_value_ref_names(
     })
 }
 
-pub fn collect_item_type_surface_names(
-    item: Rc<Node>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<Vec<String>> {
-    {
-        let from_ann = match item.type_annotation.clone() {
-            Some(t) => crate::v1_compiler_infer_emit_info::collect_type_node_import_surface_names(
-                t.clone(),
-                source_indices.clone(),
-            ),
-            std::option::Option::None => Rc::new(vec![]),
-        };
-        let from_params = Rc::new({
-            let mut __result = Vec::new();
-            for p in item.params.clone().iter().cloned() {
-                __result.extend(
-                    (*crate::v1_compiler_infer_emit_info::collect_type_node_import_surface_names(
-                        crate::v1_std_core::param_node_type_expr(p.clone()),
-                        source_indices.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
-            }
-            __result
-        });
-        let from_inferred = match item.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
-                crate::v1_compiler_infer_emit_info::collect_type_node_import_surface_names(
-                    rt.clone(),
-                    source_indices.clone(),
-                )
-            }
-            _ => Rc::new(vec![]),
-        };
-        let from_uses = Rc::new({
-            let mut __result = Vec::new();
-            for u in item.uses.clone().iter().cloned() {
-                __result.extend(
-                    (*crate::v1_compiler_infer_emit_info::collect_type_node_import_surface_names(
-                        crate::v1_std_core::resource_use_resource(u.clone()),
-                        source_indices.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
-            }
-            __result
-        });
-        v1_rt::concat(
-            from_ann.clone(),
-            v1_rt::concat(
-                from_params.clone(),
-                v1_rt::concat(from_inferred.clone(), from_uses.clone()),
-            ),
-        )
-    }
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ItemTypeSurface {
+    pub names: Rc<Vec<String>>,
+    pub occurrences: Rc<Vec<Rc<TypeSurfaceOccurrence>>>,
 }
 
-pub fn collect_item_type_surface_occurrences(
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ItemTypeSurfaceRow {
+    pub item: Rc<Node>,
+    pub names: Rc<Vec<String>>,
+    pub occurrences: Rc<Vec<Rc<TypeSurfaceOccurrence>>>,
+}
+
+pub fn collect_item_type_surface(
     item: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<Vec<Rc<TypeSurfaceOccurrence>>> {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+) -> Rc<ItemTypeSurface> {
+    {
         let from_ann = match item.type_annotation.clone() {
             Some(t) => {
                 crate::v1_compiler_infer_emit_info::collect_type_node_import_surface_occurrences(
@@ -9436,10 +9391,10 @@ pub fn collect_item_type_surface_occurrences(
             }
             std::option::Option::None => Rc::new(vec![]),
         };
-        let from_params = Rc::new({
+        let param_walks = Rc::new({
             let mut __result = Vec::new();
             for p in item.params.clone().iter().cloned() {
-                __result.extend((*crate::v1_compiler_infer_emit_info::collect_type_node_import_surface_occurrences(crate::v1_std_core::param_node_type_expr(p.clone()), false, source_indices.clone())).iter().cloned());
+                __result.push(crate::v1_compiler_infer_emit_info::collect_type_node_import_surface_occurrences(crate::v1_std_core::param_node_type_expr(p.clone()), false, source_indices.clone()));
             }
             __result
         });
@@ -9453,6 +9408,116 @@ pub fn collect_item_type_surface_occurrences(
             }
             _ => Rc::new(vec![]),
         };
+        let use_walks = Rc::new({
+            let mut __result = Vec::new();
+            for u in item.uses.clone().iter().cloned() {
+                __result.push(crate::v1_compiler_infer_emit_info::collect_type_node_import_surface_occurrences(crate::v1_std_core::resource_use_resource(u.clone()), false, source_indices.clone()));
+            }
+            __result
+        });
+        let names = v1_rt::concat(
+            crate::v1_compiler_infer_emit_info::dedupe_nonempty_strings(Rc::new({
+                let mut __result = Vec::new();
+                for o in from_ann.iter().cloned() {
+                    __result.push(o.name.clone());
+                }
+                __result
+            })),
+            v1_rt::concat(
+                Rc::new({
+                    let mut __result = Vec::new();
+                    for w in param_walks.iter().cloned() {
+                        __result.extend(
+                            (*crate::v1_compiler_infer_emit_info::dedupe_nonempty_strings(
+                                Rc::new({
+                                    let mut __result = Vec::new();
+                                    for o in w.iter().cloned() {
+                                        __result.push(o.name.clone());
+                                    }
+                                    __result
+                                }),
+                            ))
+                            .iter()
+                            .cloned(),
+                        );
+                    }
+                    __result
+                }),
+                v1_rt::concat(
+                    crate::v1_compiler_infer_emit_info::dedupe_nonempty_strings(Rc::new({
+                        let mut __result = Vec::new();
+                        for o in from_inferred.iter().cloned() {
+                            __result.push(o.name.clone());
+                        }
+                        __result
+                    })),
+                    Rc::new({
+                        let mut __result = Vec::new();
+                        for w in use_walks.iter().cloned() {
+                            __result.extend(
+                                (*crate::v1_compiler_infer_emit_info::dedupe_nonempty_strings(
+                                    Rc::new({
+                                        let mut __result = Vec::new();
+                                        for o in w.iter().cloned() {
+                                            __result.push(o.name.clone());
+                                        }
+                                        __result
+                                    }),
+                                ))
+                                .iter()
+                                .cloned(),
+                            );
+                        }
+                        __result
+                    }),
+                ),
+            ),
+        );
+        let shared_occurrences = v1_rt::concat(
+            from_ann.clone(),
+            v1_rt::concat(
+                Rc::new({
+                    let mut __result = Vec::new();
+                    for w in param_walks.iter().cloned() {
+                        __result.extend((*w.clone()).iter().cloned());
+                    }
+                    __result
+                }),
+                v1_rt::concat(
+                    from_inferred.clone(),
+                    Rc::new({
+                        let mut __result = Vec::new();
+                        for w in use_walks.iter().cloned() {
+                            __result.extend((*w.clone()).iter().cloned());
+                        }
+                        __result
+                    }),
+                ),
+            ),
+        );
+        Rc::new(ItemTypeSurface {
+            names: names.clone(),
+            occurrences: shared_occurrences.clone(),
+        })
+    }
+}
+
+pub fn collect_item_type_surface_names(
+    item: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<String>> {
+    {
+        let surface = collect_item_type_surface(item, source_indices);
+        surface.names.clone()
+    }
+}
+
+pub fn collect_item_type_surface_occurrences(
+    item: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<Rc<TypeSurfaceOccurrence>>> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        let surface = collect_item_type_surface(item.clone(), source_indices.clone());
         let from_decl_children =
             if crate::v1_compiler_emit_core_support::is_type_def_item(item.clone()) {
                 Rc::new({
@@ -9472,23 +9537,7 @@ pub fn collect_item_type_surface_occurrences(
             } else {
                 Rc::new(vec![])
             };
-        let from_uses = Rc::new({
-            let mut __result = Vec::new();
-            for u in item.uses.clone().iter().cloned() {
-                __result.extend((*crate::v1_compiler_infer_emit_info::collect_type_node_import_surface_occurrences(crate::v1_std_core::resource_use_resource(u.clone()), false, source_indices.clone())).iter().cloned());
-            }
-            __result
-        });
-        v1_rt::concat(
-            from_ann.clone(),
-            v1_rt::concat(
-                from_params.clone(),
-                v1_rt::concat(
-                    from_inferred.clone(),
-                    v1_rt::concat(from_uses.clone(), from_decl_children.clone()),
-                ),
-            ),
-        )
+        v1_rt::concat(surface.occurrences.clone(), from_decl_children.clone())
     })
 }
 
@@ -10002,18 +10051,16 @@ pub fn collect_value_emit_type_surface_names(
 pub fn collect_item_emit_surface_names(
     item: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    signature_names: Rc<Vec<String>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> Rc<Vec<String>> {
     {
-        let from_signature = collect_item_type_surface_names(item.clone(), source_indices.clone());
         let from_body = match item.body.clone() {
-            Some(b) => {
-                collect_value_emit_type_surface_names(b.clone(), source_indices.clone(), emit_info)
-            }
+            Some(b) => collect_value_emit_type_surface_names(b.clone(), source_indices, emit_info),
             std::option::Option::None => Rc::new(vec![]),
         };
         crate::v1_compiler_emit_core_support::unique_strings(v1_rt::concat(
-            from_signature.clone(),
+            signature_names.clone(),
             from_body.clone(),
         ))
     }
@@ -10668,6 +10715,7 @@ pub fn canonical_string_set(items: Rc<Vec<String>>) -> Rc<Vec<String>> {
 
 pub fn reference_derived_use_line_plan(
     items: Rc<Vec<Rc<Node>>>,
+    item_type_surface_rows: Rc<Vec<Rc<ItemTypeSurfaceRow>>>,
     unlisted_type_names: Rc<Vec<String>>,
     this_module_name: String,
     emit_info: Rc<EmitGraphInfo>,
@@ -10701,11 +10749,12 @@ pub fn reference_derived_use_line_plan(
         }));
         let item_emit_surface_names = Rc::new({
             let mut __result = Vec::new();
-            for item in items.iter().cloned() {
+            for row in item_type_surface_rows.iter().cloned() {
                 __result.extend(
                     (*collect_item_emit_surface_names(
-                        item.clone(),
+                        row.item.clone(),
                         source_indices.clone(),
+                        row.names.clone(),
                         emit_info.clone(),
                     ))
                     .iter()
@@ -11651,6 +11700,23 @@ pub fn emit_module_full(
         let module_import_items = crate::v1_std_core::module_imports(m.clone());
         let this_module_name =
             crate::v1_compiler_infer_env::authored_name(scope.type_env.clone(), m.clone());
+        let item_type_surface_rows = Rc::new({
+            let mut __result = Vec::new();
+            for item in typed_module.items.clone().iter().cloned() {
+                __result.push({
+                    let surface = collect_item_type_surface(
+                        item.clone(),
+                        scope.type_env.source_indices.clone(),
+                    );
+                    Rc::new(ItemTypeSurfaceRow {
+                        item: item.clone(),
+                        names: surface.names.clone(),
+                        occurrences: surface.occurrences.clone(),
+                    })
+                });
+            }
+            __result
+        });
         let applied_type_argument_names =
             crate::v1_compiler_emit_core_support::unique_strings(Rc::new({
                 let mut __result = Vec::new();
@@ -11658,12 +11724,37 @@ pub fn emit_module_full(
                     let mut __result = Vec::new();
                     for occurrence in Rc::new({
                         let mut __result = Vec::new();
-                        for item in typed_module.items.clone().iter().cloned() {
+                        for row in item_type_surface_rows.iter().cloned() {
                             __result.extend(
-                                (*collect_item_type_surface_occurrences(
-                                    item.clone(),
-                                    scope.type_env.source_indices.clone(),
-                                ))
+                                (*{
+                                    let from_decl_children =
+                                        if crate::v1_compiler_emit_core_support::is_type_def_item(
+                                            row.item.clone(),
+                                        ) {
+                                            Rc::new({
+                                                let mut __result = Vec::new();
+                                                for child in
+                                                    row.item.children.clone().iter().cloned()
+                                                {
+                                                    __result.extend(
+                                                        (*collect_item_type_surface_occurrences(
+                                                            child.clone(),
+                                                            scope.type_env.source_indices.clone(),
+                                                        ))
+                                                        .iter()
+                                                        .cloned(),
+                                                    );
+                                                }
+                                                __result
+                                            })
+                                        } else {
+                                            Rc::new(vec![])
+                                        };
+                                    v1_rt::concat(
+                                        row.occurrences.clone(),
+                                        from_decl_children.clone(),
+                                    )
+                                })
                                 .iter()
                                 .cloned(),
                             );
@@ -11787,6 +11878,7 @@ pub fn emit_module_full(
         );
         let reference_plan = reference_derived_use_line_plan(
             typed_module.items.clone(),
+            item_type_surface_rows.clone(),
             unlisted_type_names,
             crate::v1_compiler_infer_env::authored_name(scope.type_env.clone(), m.clone()),
             emit_info.clone(),
