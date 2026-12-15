@@ -384,7 +384,6 @@ type CompilerDiagnostic
   | VariantNotFound    { variant: String, type_name: String, span: SourceSpan }
   | FieldNotFound      { field: String, type_name: String, span: SourceSpan }
   | MethodNotFound     { method: String, receiver_type: String, span: SourceSpan }
-  | NonCallableDataValueApplied { name: String, span: SourceSpan }
   | MethodExistenceUndecided { method: String, receiver_type: String, span: SourceSpan }
   | MethodExistenceFrontierAdmitted { method: String, receiver_type: String, trigger: String, span: SourceSpan }
   | ReceiverTypeUnestablished { method: String, span: SourceSpan }
@@ -704,7 +703,6 @@ fn diagnostic_to_span(d: CompilerDiagnostic) -> SourceSpan {
     VariantNotFound    { variant: _, type_name: _, span: s }   => s
     FieldNotFound      { field: _, type_name: _, span: s }     => s
     MethodNotFound     { method: _, receiver_type: _, span: s } => s
-    NonCallableDataValueApplied { name: _, span: s } => s
     MethodExistenceUndecided { method: _, receiver_type: _, span: s } => s
     MethodExistenceFrontierAdmitted { method: _, receiver_type: _, trigger: _, span: s } => s
     ReceiverTypeUnestablished { method: _, span: s } => s
@@ -807,7 +805,6 @@ fn diagnostic_to_message(d: CompilerDiagnostic) -> String {
     VariantNotFound    { variant: v, type_name: t, span: _ }      => concat("variant '", v, "' not found in type '", t, "'")
     FieldNotFound      { field: f, type_name: t, span: _ }        => concat("field '", f, "' not found in type '", t, "'")
     MethodNotFound     { method: m, receiver_type: t, span: _ }   => concat("method '", m, "' not found on receiver type '", t, "'")
-    NonCallableDataValueApplied { name: n, span: _ } => concat("non-callable data value applied: '", n, "' is a data declaration, so applying it with () is not a call at this occurrence — pass the value itself, or select the method on it")
     MethodExistenceUndecided { method: m, receiver_type: t, span: _ } => concat("method '", m, "' cannot be resolved: receiver type '", t, "' establishes no method surface, so the method's existence is not established and no declared frontier row admits it")
     MethodExistenceFrontierAdmitted { method: m, receiver_type: t, trigger: tr, span: _ } => concat("method '", m, "' on receiver type '", t, "' is admitted by a declared unresolved-method frontier row; dissolves on: ", tr)
     AlgebraApplicationEvidenceUnavailable { receiver_type: t, argument_index: i, span: _ } => concat("algebra receiver application evidence unavailable for '", t, "' at argument ", to_string(value: i), ": structural members are not type arguments")
@@ -1000,7 +997,6 @@ fn diagnostic_disposition(d: CompilerDiagnostic) -> DiagnosticDisposition {
     VariantNotFound { variant: _, type_name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     FieldNotFound { field: _, type_name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     MethodNotFound { method: _, receiver_type: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    NonCallableDataValueApplied { name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     MethodExistenceUndecided { method: _, receiver_type: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     MethodExistenceFrontierAdmitted { method: _, receiver_type: _, trigger: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
     AlgebraApplicationEvidenceUnavailable { receiver_type: _, argument_index: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }

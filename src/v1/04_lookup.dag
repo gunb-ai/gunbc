@@ -364,43 +364,6 @@ fn census_declaration_identity(type_env: TypeEnv, func_name: String) -> Borrowed
   }
 }
 
-// THE SIBLING THAT NAMES THE DATA, FOR THE CALL SITE THAT MUST REFUSE IT WHERE `census_declaration_identity`
-// DECLINES TO SERVE IT. The kind gate above refuses a DataItem by silence: it answers Absent, and the ExprCall
-// arm's later routes cannot tell that silence from "no declaration exists" — so a bare application of a data
-// value fell through to `global_bare_callable_node`, which types ANY global entry as a nullary callable, and
-// the #18021 fleet crash read a data value as the callee's return. The application occurrence is where the
-// refusal belongs (gunbc.plans.interpreter_back_doors::applying-a-non-callable-data-value-refuses-at-its-own-occurrence),
-// and the refusal needs the kind fact the gate threw away. This reads the SAME borrowed_census_decl authority
-// — no new census, no new callable authority (gunbc.design_ruling::imports_are_the_terminal_name_mechanism):
-// it answers Present exactly when the gate's DataItem arm was the one that spoke. The method-template gate is
-// mirrored with the same import-visible carve-out, so a receiver-dispatched kernel name stays with the bridge.
-fn census_data_item_decl(type_env: TypeEnv, func_name: String) -> BorrowedCensusDecl? {
-  if algebra_method_template_name(name: func_name) && !import_visible_name(env: type_env, name: func_name) {
-    Absent
-  } else {
-  match borrowed_census_decl(type_env: type_env, name: func_name) {
-    BorrowedCensusDeclFound { declaration: bd } =>
-      // The authority is the DECLARED kind field, not `item_kind`: item_kind reads
-      // FnItem off the presence of a BODY, and a data declaration's value IS its
-      // body -- so the kind gate would read every data item as a function and this
-      // census answer would stay silent exactly where it must speak (the trap the
-      // comment above `census_declaration_identity` names). ModuleItemDataValue is
-      // what the parser wrote at the declaration; the arms name every kind.
-      match bd.node.module_item_kind {
-        ModuleItemDataValue => Present { value: bd }
-        ModuleItemTypeDeclaration => Absent
-        ModuleItemFunction => Absent
-        ModuleItemService => Absent
-        ModuleItemResource => Absent
-        ModuleItemUnrecognized => Absent
-        NotAModuleItem => Absent
-      }
-    BorrowedCensusDeclAmbiguous { candidates: _ } => Absent
-    BorrowedCensusDeclNotFound => Absent
-  }
-  }
-}
-
 
 // THE SAME MAPPING resolved_plain_call_target MAKES, READ OFF THE PARTITIONED OUTCOME.
 //
@@ -840,35 +803,6 @@ fn declaring_module_for_local_binding(type_env: TypeEnv, name: String) -> String
   }
 }
 
-// THE SIG VETO ON DATA. The signature authority must never read a signature off a DATA
-// declaration, however confident its annotation field. The kind gate of
-// `census_declaration_identity` declines a DataItem by silence (Absent), and this authority
-// compensated by admitting any census node with params > 0 || inferred || type_annotation --
-// which gave a data value a zero-parameter callee signature built from the VALUE node. That
-// single step is where the misapplication entered production: the zero-argument application of
-// a data name compiled clean (the callee was typed as the value), and a callable stored in data
-// was refused by arity read off the data node ("0 positional parameter(s) declared") instead of
-// its declared function type (gunbc.plans.interpreter_back_doors::
-// applying-a-non-callable-data-value-refuses-at-its-own-occurrence). With the veto, a data value
-// yields no sig, the call target stays unresolved, and the ExprCall arm's data-name gate decides
-// at the application occurrence -- refusing a non-callable value where it occurs, admitting a
-// stored callable through the author's own annotation. Arms named, not wildcards: the kind gate
-// doctrine above (a wildcard would admit future ItemKinds into the sig authority by default).
-fn func_sig_data_item_veto(node: Node) -> Bool {
-  // The DECLARED kind field, not `item_kind`: a data item's value sits in `body`,
-  // and item_kind would read that as FnItem. See the comment above
-  // `census_data_item_decl`.
-  match node.module_item_kind {
-    ModuleItemDataValue => true
-    ModuleItemTypeDeclaration => false
-    ModuleItemFunction => false
-    ModuleItemService => false
-    ModuleItemResource => false
-    ModuleItemUnrecognized => false
-    NotAModuleItem => false
-  }
-}
-
 fn func_sig_from_global_bare(type_env: TypeEnv, name: String) -> FuncSigLookup {
   // Mirror of the census_declaration_identity gate: a method-template name that the module has
   // listed-imported as a free function is a genuine declaration and must be answered here, not left
@@ -889,7 +823,7 @@ fn func_sig_from_global_bare(type_env: TypeEnv, name: String) -> FuncSigLookup {
   match borrowed {
     BorrowedCensusDeclFound { declaration: bd } =>
       let node = bd.node
-      match !func_sig_data_item_veto(node: node) && ((node.params |> count) > 0 || node.inferred != none || node.type_annotation != none) {
+      match (node.params |> count) > 0 || node.inferred != none || node.type_annotation != none {
         false => FuncSigUnresolved
         true =>
         let excluded = borrowed_generic_param_names(params: node.params, source_indices: type_env.source_indices)
