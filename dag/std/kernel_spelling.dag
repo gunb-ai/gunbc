@@ -7,6 +7,38 @@ type KernelSpellingForeignDeclaration
   = ForeignDeclarationRefuses
   | ForeignDeclarationBinds
 
+// RULE (b) -- the operator's precedence ruling for kernel-admitted names (2026-12-15, relayed by
+// fierce-dove-781). It is recorded HERE, before the code that enforces it, so the enforcement is
+// auditable against a written rule rather than inferred from behaviour:
+//   1. A kernel-admitted spelling ALWAYS means the kernel member. There is no nearest-declaration
+//      reading, no by-proximity read of the population, and no import that shadows it.
+//   2. A declaration spelled like an admitted kernel name is REFUSED AT THE DECLARATION.
+//   3. One rule for members, type names and callables. No separate answer per kind.
+// Existing collisions do not move: they sit on the closed exemption list below, which the rule
+// reads, and the list ENDS at roadmap node v2-namespace-cutover (no entries may be added).
+type KernelNamePrecedenceRuling {
+  law: String
+  exemption_ends_at: String
+}
+
+data kernel_name_precedence_ruling: KernelNamePrecedenceRuling = KernelNamePrecedenceRuling {
+  law: "A kernel-admitted spelling always means the kernel member; a declaration spelled like an admitted kernel name is refused at the declaration; one rule for members, type names and callables.",
+  exemption_ends_at: "v2-namespace-cutover"
+}
+
+// THE CLOSED EXEMPTION LIST. Each entry is a declaration that shares an admitted kernel spelling
+// but predates the ruling and is not the kernel: its (module_path, decl_name) is exempt from the
+// declaration-side refusal, and references inside its own declaring module keep their pre-ruling
+// binding. std.logic's Classical members are the first entries (dag/std/logic.dag:3
+// 'type Classical = True | False'): its classical_not/classical_and match bare True/False against
+// Classical, and the kernel rows name std.types::True/std.types::False instead -- the exempted
+// collision must never become the authority. The list is CLOSED: it ends at v2-namespace-cutover
+// (see kernel_name_precedence_ruling.exemption_ends_at) and no new name may join it.
+data kernel_name_declaration_exemptions: List<DeclarationRef> = [
+  decl_ref(module_path: "std.logic", decl_name: "True"),
+  decl_ref(module_path: "std.logic", decl_name: "False")
+]
+
 type KernelSpelling {
   spelling: String
   declarations: List<DeclarationRef>
