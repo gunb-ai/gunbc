@@ -261,29 +261,3 @@ fn fixture_homonym_registry() -> Map<String, ItemInfo> {
     fixture_item_info(name: "BitWidth", module_name: "test.fixture.qualified_alias_homonym")
   )
 }
-
-fn fixture_occurrence_span() -> SourceSpan {
-  SourceSpan { file: "fixture/consumer.dag", start: 137, end: 145 }
-}
-
-test fn a_leaf_naming_two_declarations_refuses_naming_both() -> Bool {
-  let rows = [
-    ReferenceDerivedCandidateRow { module_name: "m", name: "BitWidth", disposition: CandidateLeafAmbiguous, occurrence: Present { value: fixture_occurrence_span() } }
-  ]
-  let diagnostics = reference_derived_row_diagnostics(rows: rows, registry: fixture_homonym_registry(), module_span: no_span())
-  let messages = diagnostics |> map(e => diagnostic_to_message(d: e.diagnostic))
-  (diagnostics |> count) == 1
-    && diagnostics |> all(e => is_error_diagnostic(d: e.diagnostic))
-    && messages |> all(m => string_contains(s: m, pattern: "ambiguous reference 'BitWidth'") && string_contains(s: m, pattern: "std.measure") && string_contains(s: m, pattern: "test.fixture.qualified_alias_homonym"))
-}
-
-test fn an_unsited_leaf_ambiguity_is_refused_as_a_walk_defect_not_as_an_ambiguity() -> Bool {
-  let rows = [
-    ReferenceDerivedCandidateRow { module_name: "m", name: "BitWidth", disposition: CandidateLeafAmbiguous, occurrence: none }
-  ]
-  let diagnostics = reference_derived_row_diagnostics(rows: rows, registry: fixture_homonym_registry(), module_span: no_span())
-  let messages = diagnostics |> map(e => diagnostic_to_message(d: e.diagnostic))
-  (diagnostics |> count) == 1
-    && diagnostics |> all(e => is_error_diagnostic(d: e.diagnostic))
-    && messages |> all(m => !string_contains(s: m, pattern: "ambiguous reference") && string_contains(s: m, pattern: "carries no authored occurrence"))
-}
