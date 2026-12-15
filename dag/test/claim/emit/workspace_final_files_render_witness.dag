@@ -33,6 +33,9 @@ import gunbc.emitted_crate_workspace {
   EmittedWorkspaceRefused,
   emitted_workspace_plan_from_emission
 }
+import gunbc.planning.piece.ci_workspace_final_files { ci_workspace_final_files }
+import gunbc.planning.plan_as_roadmap { validations_of }
+import gunbc.roadmap.roadmap_execution_contract { GunbcClaimValidation }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -162,4 +165,14 @@ test fn an_unplaceable_emitted_path_is_refused() -> Bool {
     EmittedWorkspaceRealizationRefused { cause: EmittedWorkspaceFileUnplaced { path: _ } } => true
     _ => false
   }
+}
+
+test fn the_plan_projection_points_at_this_witness() -> Bool {
+  let ops = validations_of(p: ci_workspace_final_files)
+  count(ops) == 1 && all(ops, op => match op {
+    GunbcClaimValidation { entry, function } =>
+      (entry as String) == "dag/test/claim/emit/workspace_final_files_render_witness.dag"
+        && (function as String) == "all"
+    _ => false
+  })
 }
