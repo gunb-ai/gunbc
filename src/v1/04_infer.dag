@@ -73,6 +73,7 @@ import v1.std.core { leaf_node_with_span, make_pattern_binder_declaration_node, 
   FrontierOccurrenceKey, diagnostic_frontier_occurrence_key,
   InternalError, TypeMismatch, UnresolvedType, UnresolvedQualifiedReference, TypeParameterInValuePosition, TextRepresentationUnidentifiedAtBoundary, VariantCollision, SoleConstructorViolation, OptionalCastNotEliminated, BareNoneNotAdmittedByFieldType, ConstructorCallAdmissionRefused, UnresolvedType, FieldNotFound, MethodNotFound, MethodExistenceUndecided, MethodExistenceFrontierAdmitted, ReceiverTypeUnestablished, FrontierOccurrenceBudgetExceeded, MissingField, AmbiguousReference, ServiceConfigReferenceJudgmentDeferred, UnlistedVariantValueUse, TextCrossingHasNoImplicitRoute, KernelMintShapeMismatch, RefinementCastRefused,
   CallArgumentNameUnknown, CallPositionalSurplus, CallPositionalDeficit, CallNamedArgOnFunctionValue, CallArgumentDuplicate,
+  NonCallableDeclarationApplied,
   EqualityOnFunctionMember, EqualityMemberUnjudgeable, EqualityOnInadmissibleType, EqualityOptionalityMismatch, EqualityInstantiationBlindGenericSite, CollectionKeyReachesEqualityRoute,
   TypeArgumentArityMismatch,
   ArithmeticWithoutCarrier, ArithmeticAmbiguousCarrier, ArithmeticUndecidedCarrier,
@@ -260,6 +261,7 @@ import v1.compiler.infer_lookup {
   lookup_in_scope, lookup_func_sig, func_env_declared_func_sig, func_sig_from_global_bare,
   resolved_plain_call_target_for_outcome, resolved_declaration_call_target, census_declaration_identity,
   global_bare_callable_node, constructor_declaration_for_admission,
+  non_callable_declaration_applied,
   ConstructorDeclarationLookup, ExactConstructorDeclaration,
   NotAdmissionBearingReference, AdmissionBearingDeclarationUnavailable,
   ExactDeclarationIdentity, DeclarationLookupFailure, DeclarationNotIndexedAtQualifiedName
@@ -1370,6 +1372,20 @@ fn scope_map_disagreement_refusal(name: String, span: SourceSpan, scope: InferSc
   }
 }
 
+// THE APPLICATION REFUSAL, LOCATED AT THE APPLICATION.
+//
+// Same shape as the two refusals above it: a semantic error node at the call's own span plus one
+// blocking diagnostic carrying that span, so the row is attributed to the occurrence that earned it and
+// the enclosing call keeps whatever it independently earned. Under ruling 1 both rows stand — this one
+// does not silence the enclosing "function 'any' not found in scope", it makes the inner application
+// report for itself instead of leaving that row as the only thing said about the program.
+fn non_callable_declaration_applied_refusal(name: String, declaration_kind: String, span: SourceSpan, scope: InferScope) -> InferResult {
+  InferResult {
+    typed: semantic_expr_error_node(message: concat("cannot apply '", name, "'"), span: span),
+    emissions: infer_emissions_of_diagnostics(diagnostics: [make_error_node(diagnostic: NonCallableDeclarationApplied { name: name, declaration_kind: declaration_kind, span: span }, module_name: scope.module_name)])
+  }
+}
+
 // CARET DISPATCH IS ROUTE B (stern-ant-257 ruling msg_d0a1d1f3): 02_parse parse_caret_expr lowers `^(v)` to a call
 // on the canonical qualified callee `std.reflection.discriminant`, so this arm resolves it on its ordinary qualified
 // route (no caret-mint authority, no side witness -- one fact, the path, read the same by infer and runtime).
@@ -1538,6 +1554,9 @@ fn constructor_call_admission_diags_for_outcome(
       BuiltinCallableResolved { primitive_name: _, declared: _ } => []
       LocallyBoundCallee { name: _, binding: _ } => []
       CallableUnresolved { name: _ } => []
+      // THE ADMISSION QUESTION IS ABOUT A CONSTRUCTOR THE CALL MAY LEGALLY BE; this call names a value
+      // declaration and the application seam refuses it at its own span, so there is no admission to ask.
+      NonCallableDeclarationTarget { name: _, declaration_kind: _ } => []
       CallableAmbiguous { candidates: _ } => []
       LocallyBoundBindingMissing { name: _ } => []
     }
@@ -11847,6 +11866,8 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
         ambiguous_reference_refusal(name: func_name, candidates: callable_candidate_labels(candidates: ambiguous_fn_candidates), span: span, scope: scope)
       LocallyBoundBindingMissing { name: missing_local } =>
         scope_map_disagreement_refusal(name: missing_local, span: span, scope: scope)
+      NonCallableDeclarationTarget { name: refused_name, declaration_kind: refused_kind } =>
+        non_callable_declaration_applied_refusal(name: refused_name, declaration_kind: refused_kind, span: span, scope: scope)
       _ =>
       // CONSTRUCTOR-REFERENCE ADMISSION for the resolved outcome. Under route B the compiler-minted caret resolves
       // on its canonical qualified callee `std.reflection.discriminant` through THIS same call_target, so its
@@ -11880,6 +11901,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
         BuiltinCallableResolved { primitive_name: _, declared: _ } => true
         LocallyBoundCallee { name: _, binding: _ } => true
         CallableUnresolved { name: _ } => false
+        NonCallableDeclarationTarget { name: _, declaration_kind: _ } => false
         CallableAmbiguous { candidates: _ } => false
         LocallyBoundBindingMissing { name: _ } => false
       }
@@ -11893,6 +11915,11 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
         BuiltinCallableResolved { primitive_name: _, declared: _ } => ""
         LocallyBoundCallee { name: _, binding: _ } => ""
         CallableUnresolved { name: n } => concat("no declaration, builtin or local binding answers the call to ", n)
+        // UNREACHABLE BY CONSTRUCTION: the application seam refuses this call above, so no route reaches a
+        // formal-authority question about it. The wording is still the honest one — a declaration DID
+        // answer, and reading it is what proves the call illegal — so the arm cannot later be reused to
+        // say something false about a data application.
+        NonCallableDeclarationTarget { name: n, declaration_kind: k } => concat("the declaration ", n, " is a ", k, " value, which is not callable")
         CallableAmbiguous { candidates: _ } => "several declarations answer this call"
         LocallyBoundBindingMissing { name: n } => concat("scope construction defect: ", n, " is a body local with no binding in scope.locals")
       }
@@ -11918,6 +11945,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
         BuiltinCallableResolved { primitive_name: _, declared: _ } => false
         LocallyBoundCallee { name: _, binding: _ } => false
         CallableUnresolved { name: _ } => false
+        NonCallableDeclarationTarget { name: _, declaration_kind: _ } => false
         CallableAmbiguous { candidates: _ } => false
         LocallyBoundBindingMissing { name: _ } => false
       }
@@ -18952,14 +18980,55 @@ fn type_match_for_direct_call_target(type_env: TypeEnv, func_name: String, call_
 // THOSE TWO MAPS ARE SEPARATE AUTHORITIES THAT AGREE BY CONSTRUCTION TODAY, so a name present in
 // one and absent from the other is a scope-construction defect rather than a case to absorb --
 // it REFUSES, and if that refusal ever fires it has found something real.
+// THE ONE APPLICATION-SEAM QUESTION, ANSWERED FROM THE CENSUS. Delegates the judgment to
+// `non_callable_declaration_applied` (v1.compiler.infer_lookup) and injects the expansion the method
+// argument contract already injects (04_infer.dag:12524), so an annotation naming a `fn`-typed alias is
+// judged on what it resolves to. Called ONLY where a call is being decided: a bare reference to the same
+// name goes to `constructor_reference_admission_for_outcome`, which has no refusal to give it — a data
+// value is a perfectly good value.
+// THE RESOLUTION THE CALLABILITY QUESTION MUST BE ASKED ON. The predicate asks whether a data
+// value's DECLARED TYPE is an arrow, and a declared type is authored as a NAME: `type Handler =
+// fn(Int) -> Int; data h: Handler = ...` carries an Ident annotation, so the annotation's own
+// connective would call a callable value non-callable. Two existing resolutions answer the name,
+// and both are needed: the field-access expander (the one this method's argument contract already
+// injects at 04_infer.dag:12524) for a spelled-out or field-qualified type, and
+// `expand_nominal_alias_rhs` for a name that stands for an alias — the latter grounds the name on
+// the structural node its declaration gives it (v1.compiler.infer_resolve ~393, ~597), taking the
+// connective from the STRUCTURAL side (`with_authored_identity`, ~304), which is the half that
+// decides callability. Neither is a new walk: both are what every other type position in this
+// module asks. A name with no arrow behind it keeps a non-arrow connective and stays refused.
+fn declared_value_type_for_callability(n: Node, scope: InferScope) -> Node {
+  let field_expanded = expand_type_for_field_access(n: n, env: scope.type_env, module_name: scope.module_name).resolved
+  expand_nominal_alias_rhs(n: field_expanded, env: scope.type_env, module_name: scope.module_name)
+}
+
+fn non_callable_declaration_applied_at_call(scope: InferScope, func_name: String) -> CallTargetOutcome? {
+  match non_callable_declaration_applied(
+    type_env: scope.type_env,
+    func_name: func_name,
+    expand_field_type: annotation => declared_value_type_for_callability(n: annotation, scope: scope)
+  ) {
+    Present { value: kind } => Present { value: NonCallableDeclarationTarget { name: func_name, declaration_kind: kind } }
+    Absent => Absent
+  }
+}
+
 fn call_target_for_direct_call(scope: InferScope, func_name: String) -> CallTargetOutcome {
   if declared_module_owner(index: scope.type_env.symbol_index, name: func_name) != none {
     match func_env_declared_func_sig(func_env: scope.func_env, type_env: scope.type_env, name: func_name) {
-      FuncSigResolved { sig: s, declared: d } => DeclaredCallableResolved { sig: s, declared: d }
+      FuncSigResolved { sig: s, declared: d } =>
+        match non_callable_declaration_applied_at_call(scope: scope, func_name: func_name) {
+          Present { value: refused } => refused
+          Absent => DeclaredCallableResolved { sig: s, declared: d }
+        }
       FuncSigAmbiguous { candidates: cs } => CallableAmbiguous { candidates: cs }
       FuncSigUnresolved =>
         match func_sig_from_global_bare(type_env: scope.type_env, name: func_name) {
-          FuncSigResolved { sig: s, declared: d } => DeclaredCallableResolved { sig: s, declared: d }
+          FuncSigResolved { sig: s, declared: d } =>
+            match non_callable_declaration_applied_at_call(scope: scope, func_name: func_name) {
+              Present { value: refused } => refused
+              Absent => DeclaredCallableResolved { sig: s, declared: d }
+            }
           FuncSigAmbiguous { candidates: cs } => CallableAmbiguous { candidates: cs }
           FuncSigUnresolved => CallableUnresolved { name: func_name }
         }
@@ -18973,7 +19042,18 @@ fn call_target_for_direct_call(scope: InferScope, func_name: String) -> CallTarg
       }
     Absent =>
       match func_env_declared_func_sig(func_env: scope.func_env, type_env: scope.type_env, name: func_name) {
-        FuncSigResolved { sig: s, declared: d } => DeclaredCallableResolved { sig: s, declared: d }
+        FuncSigResolved { sig: s, declared: d } =>
+          // THE BARE-NAME ROUTE, AND THE ONE THE MEASUREMENT FOUND. A `data` row is admitted as a
+          // callee signature by the lookup above (`func_sig_from_global_bare` admits any census
+          // declaration carrying `params > 0 || inferred != none || type_annotation != none`, and a data
+          // row always carries a type annotation), which is why the zero-argument application was
+          // silently accepted rather than refused. The kind question is asked here — at the seam, where
+          // the call is being decided — and not inside that lookup, whose non-call readers include the
+          // bare-reference arm at 04_infer.dag:11618.
+          match non_callable_declaration_applied_at_call(scope: scope, func_name: func_name) {
+            Present { value: refused } => refused
+            Absent => DeclaredCallableResolved { sig: s, declared: d }
+          }
         FuncSigAmbiguous { candidates: cs } => CallableAmbiguous { candidates: cs }
         FuncSigUnresolved =>
           match bare_call_non_declaration_binding(name: func_name) {
@@ -19008,14 +19088,28 @@ fn call_target_for_direct_call(scope: InferScope, func_name: String) -> CallTarg
               match census_declaration_identity(type_env: scope.type_env, func_name: func_name) {
                 Present { value: bd } =>
                   match func_sig_from_global_bare(type_env: scope.type_env, name: func_name) {
-                    FuncSigResolved { sig: s, declared: d } => DeclaredCallableResolved { sig: s, declared: d }
+                    FuncSigResolved { sig: s, declared: d } =>
+                      match non_callable_declaration_applied_at_call(scope: scope, func_name: func_name) {
+                        Present { value: refused } => refused
+                        Absent => DeclaredCallableResolved { sig: s, declared: d }
+                      }
                     FuncSigUnresolved => DeclaredCallableIdentityResolved {
                       declared: DeclaredCallableIdentity { owner_module_path: bd.owner_module_path, decl_name: qualified_last_segment(name: func_name) },
                       borrowed_declaration: bd.node
                     }
                     FuncSigAmbiguous { candidates: _ } => CallableUnresolved { name: func_name }
                   }
-                Absent => CallableUnresolved { name: func_name }
+                // THE DATA ROW'S ROUTE. `census_declaration_identity` excludes DataItem from the callable
+                // side, so a data name lands here with no callee identity at all. Asking the same single
+                // predicate at the point where identity runs out is what makes the occurrence report: with
+                // `CallableUnresolved` the only carrier available said "no declaration ... answers the call",
+                // which is false of `data_name()`, and the enclosing free call's own missing-callee row ended
+                // up the only thing the program reported.
+                Absent =>
+                  match non_callable_declaration_applied_at_call(scope: scope, func_name: func_name) {
+                    Present { value: refused } => refused
+                    Absent => CallableUnresolved { name: func_name }
+                  }
               }
           }
       }

@@ -271,6 +271,10 @@ pub enum CallTargetOutcome {
     LocallyBoundBindingMissing {
         name: String,
     },
+    NonCallableDeclarationTarget {
+        name: String,
+        declaration_kind: String,
+    },
 }
 
 pub fn call_target_is_locally_bound(outcome: Rc<CallTargetOutcome>) -> bool {
@@ -281,6 +285,7 @@ pub fn call_target_is_locally_bound(outcome: Rc<CallTargetOutcome>) -> bool {
         CallTargetOutcome::BuiltinCallableResolved { .. } => false,
         CallTargetOutcome::CallableUnresolved { name: _, .. } => false,
         CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => false,
+        CallTargetOutcome::NonCallableDeclarationTarget { .. } => false,
         CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => false,
     }
 }
@@ -293,6 +298,7 @@ pub fn call_target_local_binding(outcome: Rc<CallTargetOutcome>) -> Option<Rc<Ty
         CallTargetOutcome::BuiltinCallableResolved { .. } => std::option::Option::None,
         CallTargetOutcome::CallableUnresolved { name: _, .. } => std::option::Option::None,
         CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => std::option::Option::None,
+        CallTargetOutcome::NonCallableDeclarationTarget { .. } => std::option::Option::None,
         CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => std::option::Option::None,
     }
 }
@@ -305,6 +311,7 @@ pub fn call_target_declared_sig(outcome: Rc<CallTargetOutcome>) -> Option<Rc<Res
         CallTargetOutcome::LocallyBoundCallee { .. } => std::option::Option::None,
         CallTargetOutcome::CallableUnresolved { name: _, .. } => std::option::Option::None,
         CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => std::option::Option::None,
+        CallTargetOutcome::NonCallableDeclarationTarget { .. } => std::option::Option::None,
         CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => std::option::Option::None,
     }
 }

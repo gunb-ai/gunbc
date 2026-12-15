@@ -1,0 +1,242 @@
+module test.claim.non_callable_data_application_witness
+
+import std.types { String, Int, Bool }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, RunnerFixtureManifest,
+  inline_fixture_module_at, manifest_fixture,
+  row_count, rows_all,
+  selector_all_blocking, selector_all_rows, selector_located,
+  cmp_eq, cmp_at_least, measure_occurrences,
+  Severity, SeverityBlocking,
+}
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+// node://applying-a-non-callable-data-value-refuses-at-its-own-occurrence
+// (gunbc.plans.interpreter_back_doors; filed by gunb-ai/gunbc#18030, review 6331532423).
+//
+// WHAT THE POPULATION LOOKS LIKE WITHOUT THE REPAIR. Since #17774 deleted the specific census call
+// surfaces, a DATA name written as a zero-argument application carried NO callee identity, and nothing
+// refused it at its own occurrence: the enclosing free call absorbed it and reported its OWN missing
+// callee ("function 'any' not found in scope"), blaming the head for a defect sitting in one of its
+// arguments. Measured on main at abb4720fb65 against these exact fixtures: the applied forms carried
+// ZERO blocking rows -- silently accepted, which is worse than a misplaced message -- and the inner
+// refusal this witness selects was absent (count 0) in every case below.
+//
+// ONE ENTRY MODULE PER FORM. Every case compiles its OWN entry over the SAME declaration module, so a
+// row selected in one fixture can only have been earned by the form that fixture writes. A refusal in a
+// shared entry would let one form's diagnostic satisfy another form's assertion -- the failure mode the
+// located selector exists to remove.
+//
+// WHY THE SELECTOR IS (class, subject) AND NOT A SPAN. A blocking census row is
+// {diagnostic_class, subject_name, blocking, count, rendered_pair}: the located key a claim may author
+// is the class/subject pair, and rows are drawn over the whole imported closure. The SPAN is quoted in
+// the PR body from the shipped compiler's own output at the head (every refusal row prints
+// `(<file>:<line>:<col>)`), which is where "at its own occurrence" is actually read.
+
+data ncda_decl_module: String = concat(
+  "module ncda.decls\n",
+  "data data_name: List<String> = [\"alpha\", \"beta\"]\n",
+  "data cb: fn(Int) -> Int = fn(x) { x + 1 }\n",
+  "type Handler = fn(Int) -> Int\n",
+  "data h: Handler = fn(x) { x + 1 }\n",
+  "type Boxed { run: fn(Int) -> Int }\n",
+  "data boxed: Boxed = Boxed { run: fn(x) { x + 1 } }\n",
+  "fn nullary_answer() -> Int { 40 + 2 }\n")
+
+fn ncda_entry(body: String) -> RunnerFixtureManifest {
+  manifest_fixture(modules: [
+    inline_fixture_module_at(path: "ncda/decls.dag", content: ncda_decl_module),
+    inline_fixture_module_at(path: "ncda/entry.dag", content: body)],
+    entry: "ncda/entry.dag")
+}
+
+// ==================================================================================================
+// REQUIRED JUDGMENT 1. `data_name()` is refused as application of a non-callable value, located at
+// that occurrence. The subject is the callee spelling the call already carries.
+// ==================================================================================================
+
+data entry_data_applied: String = concat(
+  "module ncda.entry\n",
+  "import ncda.decls { data_name }\n",
+  "fn probe_case() -> List<String> { data_name() }\n")
+
+test data applying_a_data_value_refuses_at_its_own_occurrence: CompileFixtureRow =
+  rows_all(rows: [
+    row_count(fixture: ncda_entry(entry_data_applied), selector: selector_located(diagnostic_class: "NonCallableDeclarationApplied", subject_name: "data_name", severity: SeverityBlocking), cmp: cmp_eq(), k: 1, measure: measure_occurrences()),
+    row_count(fixture: ncda_entry(entry_data_applied), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences()),
+  ])
+
+// ==================================================================================================
+// REQUIRED JUDGMENT 2. Nested: `any(data_name(), p)` refuses at the INNER application.
+// RULING 1 (both diagnostics stand, 04_infer.dag:12446 untouched): the inner refusal must EXIST as its
+// own blocking row, and the enclosing free call's row must never be the only blocking row said about the
+// program. Asserting one blocking row at (NonCallableDeclarationApplied, data_name) IS that assertion --
+// such a row is by construction not the enclosing `any` row, and on main its count was 0, which is why
+// this row is the discriminating one and not a control.
+// ==================================================================================================
+
+data entry_data_applied_nested: String = concat(
+  "module ncda.entry\n",
+  "import ncda.decls { data_name }\n",
+  "fn probe_case(p: fn(String) -> Bool) -> Bool { any(data_name(), p) }\n")
+
+test data nested_application_refuses_at_the_inner_application: CompileFixtureRow =
+  rows_all(rows: [
+    row_count(fixture: ncda_entry(entry_data_applied_nested), selector: selector_located(diagnostic_class: "NonCallableDeclarationApplied", subject_name: "data_name", severity: SeverityBlocking), cmp: cmp_eq(), k: 1, measure: measure_occurrences()),
+    row_count(fixture: ncda_entry(entry_data_applied_nested), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences()),
+  ])
+
+// ==================================================================================================
+// REQUIRED JUDGMENTS 3 AND 4. The two admitted spellings, both of which the repair must leave alone.
+// They are references to the data VALUE, not applications of it: `data_name.any(p)` dispatches the
+// method off the value, and `any(data_name, p)` carries the value through the existing known-method
+// bridge. A repair that refuses either has refused a value read, which is not this leaf's fact.
+// ==================================================================================================
+
+data entry_data_method_on_value: String = concat(
+  "module ncda.entry\n",
+  "import ncda.decls { data_name }\n",
+  "fn probe_case(p: fn(String) -> Bool) -> Bool { data_name.any(p) }\n")
+
+data entry_value_through_the_bridge: String = concat(
+  "module ncda.entry\n",
+  "import ncda.decls { data_name }\n",
+  "fn probe_case(p: fn(String) -> Bool) -> Bool { any(data_name, p) }\n")
+
+test data method_applied_to_the_data_value_is_admitted: CompileFixtureRow =
+  row_count(fixture: ncda_entry(entry_data_method_on_value), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+test data data_value_carried_through_the_known_method_bridge_is_admitted: CompileFixtureRow =
+  row_count(fixture: ncda_entry(entry_value_through_the_bridge), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+// ==================================================================================================
+// REQUIRED JUDGMENT 5. A CALLABLE VALUE STORED IN DATA IS STILL APPLIED, in both spellings that are
+// green on main: through a record member, and through a local alias. Zero blocking rows, so this is the
+// over-refusal trap for a repair that judged callability by declaration kind alone.
+// ==================================================================================================
+
+data entry_stored_callable_via_member: String = concat(
+  "module ncda.entry\n",
+  "import ncda.decls { boxed }\n",
+  "fn probe_case() -> Int { boxed.run(2) }\n")
+
+data entry_stored_callable_via_local: String = concat(
+  "module ncda.entry\n",
+  "import ncda.decls { cb }\n",
+  "fn probe_case() -> Int {\n",
+  "  let f = cb\n",
+  "  f(1)\n",
+  "}\n")
+
+test data callable_value_stored_in_data_still_applies_through_its_member: CompileFixtureRow =
+  row_count(fixture: ncda_entry(entry_stored_callable_via_member), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+test data callable_value_stored_in_data_still_applies_through_a_local_alias: CompileFixtureRow =
+  row_count(fixture: ncda_entry(entry_stored_callable_via_local), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+// ==================================================================================================
+// REQUIRED JUDGMENT 6. A GENUINE NULLARY fn IS STILL APPLIED. This is the arm a kind gate most easily
+// destroys: a nullary fn row and a data row are shaped identically to the signature lookup (measured at
+// abb4720fb65 -- both answered params [] with empty declaration-bound formals), so only the census KIND
+// separates them, and the kind gate must not demand proof of what is callable.
+// ==================================================================================================
+
+data entry_nullary_fn: String = concat(
+  "module ncda.entry\n",
+  "import ncda.decls { nullary_answer }\n",
+  "fn probe_case() -> Int { nullary_answer() }\n")
+
+test data genuine_nullary_fn_still_applies: CompileFixtureRow =
+  row_count(fixture: ncda_entry(entry_nullary_fn), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+// ==================================================================================================
+// CONTROL A, THE #7519 SHAPE WALL MUST KEEP ITS OWN. A data row whose declared type IS a function type
+// is a callable value, and applying it by bare name is the population the direct-call shape wall owns
+// (direct_call_shape_wall_note); it is NOT this leaf's fact. The rule that keeps it out of my arm is
+// callability, judged on the RESOLVED declared type: an Arrow answers callable and the application keeps
+// today's route untouched. What is asserted is the misclassification a naive kind gate commits -- that a
+// DATA-kind row is enough to refuse -- so the selector is the CLASS, at subject `cb`. The wall's own rows
+// are byte-identical to main; they are quoted in the PR body, and counting them here would re-enrol
+// #7519's claim into this leaf's evidence.
+// ==================================================================================================
+
+data entry_fn_typed_data_applied_by_name: String = concat(
+  "module ncda.entry\n",
+  "import ncda.decls { cb }\n",
+  "fn probe_case() -> Int { cb(1) }\n")
+
+test data fn_typed_data_applied_by_bare_name_takes_no_non_callable_refusal: CompileFixtureRow =
+  row_count(fixture: ncda_entry(entry_fn_typed_data_applied_by_name), selector: selector_located(diagnostic_class: "NonCallableDeclarationApplied", subject_name: "cb", severity: SeverityBlocking), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+// CONTROL B, RESOLVED TYPE, NOT AUTHORED SPELLING. `data h: Handler` carries a bare-Ident annotation
+// naming a `fn`-typed alias; judging the annotation's connective would call it non-callable and refuse a
+// callable value. Callability is asked of the expansion, so `h(1)` takes the SAME #7519 route as `cb(1)`
+// and never my arm.
+
+data entry_aliased_fn_data_applied_by_name: String = concat(
+  "module ncda.entry\n",
+  "import ncda.decls { h }\n",
+  "fn probe_case() -> Int { h(1) }\n")
+
+test data alias_typed_fn_data_applied_by_bare_name_takes_no_non_callable_refusal: CompileFixtureRow =
+  row_count(fixture: ncda_entry(entry_aliased_fn_data_applied_by_name), selector: selector_located(diagnostic_class: "NonCallableDeclarationApplied", subject_name: "h", severity: SeverityBlocking), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+// ==================================================================================================
+// REQUIRED JUDGMENT 1 IN THE MOTIVATING SHAPE: THE DATA ROW AND ITS APPLICATION IN ONE MODULE.
+// #18021's own site -- work_request.dag:1033 -- was a SAME-FILE data-as-call, and the row's judgment 1
+// is not limited to imported names. This is the case the census seam makes hardest: a name declared in
+// the module being compiled arrives at the callee-identity seam as an AMBIGUITY between two index
+// entries for the ONE declaration (the corpus census pass stores a body-stripped signature projection,
+// the realized pass stores the realized node; the tracker deduplicates by node, not by declaration).
+// So these two rows are what proves the refusal is not an imported-names-only repair.
+// ==================================================================================================
+
+fn ncda_single_module(body: String) -> RunnerFixtureManifest {
+  manifest_fixture(modules: [inline_fixture_module_at(path: "ncda/solo.dag", content: body)],
+    entry: "ncda/solo.dag")
+}
+
+data solo_data_applied: String = concat(
+  "module ncda.solo\n",
+  "data local_data: List<String> = [\"alpha\", \"beta\"]\n",
+  "fn probe_case() -> List<String> { local_data() }\n")
+
+test data a_data_value_declared_in_the_calling_module_refuses_at_its_own_occurrence: CompileFixtureRow =
+  rows_all(rows: [
+    row_count(fixture: ncda_single_module(solo_data_applied), selector: selector_located(diagnostic_class: "NonCallableDeclarationApplied", subject_name: "local_data", severity: SeverityBlocking), cmp: cmp_eq(), k: 1, measure: measure_occurrences()),
+    row_count(fixture: ncda_single_module(solo_data_applied), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences()),
+  ])
+
+// THE SAME-MODULE CONTROL: an fn-typed data value declared in the calling module is a CALLABLE value,
+// so this seam stays silent on it (its wall, if any, is #7519's shape route, and the located selector
+// proves no row of this class names it).
+data solo_fn_typed_data_applied: String = concat(
+  "module ncda.solo\n",
+  "data cb_local: fn(Int) -> Int = fn(x) { x + 1 }\n",
+  "fn probe_case() -> Int { cb_local(1) }\n")
+
+test data a_fn_typed_data_value_declared_in_the_calling_module_is_not_refused_at_this_seam: CompileFixtureRow =
+  row_count(fixture: ncda_single_module(solo_fn_typed_data_applied), selector: selector_located(diagnostic_class: "NonCallableDeclarationApplied", subject_name: "cb_local", severity: SeverityBlocking), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+// ==================================================================================================
+// THE CENSUS FORMED A SUBJECT FOR EVERY CASE, so a green above is never a compile that never ran (an
+// instrument that refused to form a subject is the typed CensusNotRunnable, and these rows would not be
+// satisfied). One identity over the admitted forms and the refused ones.
+// ==================================================================================================
+
+test data every_case_formed_a_real_subject: CompileFixtureRow =
+  rows_all(rows: [
+    row_count(fixture: ncda_entry(entry_data_applied), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0, measure: measure_occurrences()),
+    row_count(fixture: ncda_entry(entry_data_applied_nested), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0, measure: measure_occurrences()),
+    row_count(fixture: ncda_entry(entry_data_method_on_value), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0, measure: measure_occurrences()),
+    row_count(fixture: ncda_entry(entry_value_through_the_bridge), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0, measure: measure_occurrences()),
+    row_count(fixture: ncda_entry(entry_stored_callable_via_member), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0, measure: measure_occurrences()),
+    row_count(fixture: ncda_entry(entry_stored_callable_via_local), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0, measure: measure_occurrences()),
+    row_count(fixture: ncda_entry(entry_nullary_fn), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0, measure: measure_occurrences()),
+    row_count(fixture: ncda_entry(entry_fn_typed_data_applied_by_name), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0, measure: measure_occurrences()),
+    row_count(fixture: ncda_entry(entry_aliased_fn_data_applied_by_name), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0, measure: measure_occurrences()),
+    row_count(fixture: ncda_single_module(solo_data_applied), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0, measure: measure_occurrences()),
+    row_count(fixture: ncda_single_module(solo_fn_typed_data_applied), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0, measure: measure_occurrences()),
+  ])

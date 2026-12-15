@@ -12,6 +12,7 @@ import std.primitive_projection {
 
 import v1.std.core {
   DeclaredCallableIdentity,
+  ParsedModuleItemKind, ModuleItemTypeDeclaration, ModuleItemFunction, ModuleItemDataValue, ModuleItemService, ModuleItemResource, ModuleItemUnrecognized, NotAModuleItem,
   Node, param_node_name_at, param_node_type_expr,
   authored_name_at, NewlineIndex, find_child_named, has_child_named,
   qualified_last_segment,
@@ -379,6 +380,217 @@ fn census_declaration_identity(type_env: TypeEnv, func_name: String) -> Borrowed
 // type_annotation != none`, and a nullary census node carries none of the three. Identity does not
 // depend on the return type -- the census already names the owning module -- so this arm asks the
 // census directly instead.
+// THE EXCLUDED SIDE OF THE SAME KIND GATE, ANSWERED FOR THE APPLICATION SEAM.
+//
+// `census_declaration_identity` above excludes DataItem from the callable side, and the comment there
+// states the law this reads the other way round on: THE KIND GATE EXCLUDES WHAT IS NOT CALLABLE; IT
+// DOES NOT DEMAND PROOF OF WHAT IS. Exclusion is not a refusal — it leaves the caller with no fact to
+// refuse on, which is how a zero-argument `data_name()` ended its life with no diagnostic at its own
+// occurrence and an enclosing free call blamed for it (node://applying-a-non-
+// callable-data-value-refuses-at-its-own-occurrence, gunb-ai/gunbc#18030 review 6331532423).
+//
+// ONE JUDGMENT, ONE HOME. It reads the SAME `borrowed_census_decl` the gate above reads, and the
+// authored kind off the positive stamp that gate's `item_kind` call cannot see at this seam (see
+// `non_callable_data_value_declaration`), so no second callable authority is created: this answers
+// "what kind of declaration is this name", never "may this name be called". It is asked at APPLICATION SEAMS ONLY (v1.compiler.infer,
+// `call_target_for_direct_call`) and never inside `func_sig_from_global_bare`, which has non-call
+// readers: the bare-reference arm (04_infer.dag:11603) types a value read of a data row through that
+// lookup, so refusing a data row there would take the value spelling `any(data_name, p)` down with the
+// application spelling.
+//
+// CALLABILITY IS JUDGED ON THE RESOLVED TYPE, NOT THE AUTHORED SPELLING: an `fn` annotation is already
+// an arrow and answers on the spot, and a name is expanded through the SAME expansion the method
+// argument contract already injects (`expand_field_type`, passed in by the caller at 04_infer.dag:12552
+// for exactly this question). So `type Handler = fn(Int) -> Int; data h: Handler = ...` is a callable
+// value and is NOT refused — the expansion is asked, never the spelling. The shape asked is an arrow
+// (`declared_type_is_function_type`), not `type_node_is_callable`: see that comment for the measurement
+// that rules the latter out here.
+//
+// DATA ONLY, DELIBERATELY. TypeItem, ServiceItem and ResourceItem answer Absent: measured at
+// abb4720fb65, none of them reaches this seam silently — `Point()` (a type) and `ProbeCounter()` (a
+// resource) are ALREADY refused at their own occurrence by the effect-join seams (04_infer.dag), and a
+// service applied as `test.ProbeSvc()` is refused at the ExprMethodCall seam. Naming every arm keeps
+// the match total so a kind added later must be answered here rather than fall into the callable side.
+//
+// AN AMBIGUITY THAT IS NOT ONE, READ THROUGH A DEFECT THAT THIS PR DOES NOT FIX. A name declared in the
+// module being compiled reaches `borrowed_census_decl` as BorrowedCensusDeclAmbiguous, so the found arm
+// alone leaves the ORIGINAL bug's own shape -- a same-file `data_name()` -- silently accepted.
+// `non_callable_data_application_across_candidates` below states what that candidate list really is, why
+// reading it is not a new authority, and which shared pair is the root that this seam works around.
+// IS THIS DECLARED TYPE A FUNCTION TYPE? Asked of the node, and of its expansion for a name.
+//
+// `type_node_is_callable` (v1.compiler.types) is deliberately NOT the question asked here, and the
+// reason is a measurement rather than a style choice: its second arm, `n.params |> count > 0`, answers
+// "does this node carry a parameter roster" — a fn-declaration shape question that is ALSO true of a
+// PARAMETERIZED TYPE NAME. Measured at this head: `data data_name: List<String>` carries params
+// [String], so that predicate answered "callable", the gate below fell into the callable side, and
+// `data_name()` was accepted with no diagnostic at all. The question this seam must ask is the one the
+// reference arm already asks at 04_infer.dag:1274 (`expected_type_is_arrow`): is the type an arrow.
+fn declared_type_is_function_type(n: Node) -> Bool {
+  n.connective == Arrow
+}
+
+// THE ONE QUESTION, IN THREE PARTS, so the found arm and the candidate-list arm below cannot answer it
+// twice. Each part is asked of ONE declaration node and has exactly one home.
+//
+// IS THIS AN AUTHORED DATA ROW? THE KIND IS THE POSITIVE STAMP THE PARSE CONSTRUCTOR GAVE THE ITEM.
+//
+// `module_item_kind` (v1.std.core ~1324) is the authored kind of a module item, and its own row says
+// constructions that rebuild a node propagate it "across resolve, inference and emission" -- so it is
+// still the value the parser wrote at 02_parse.dag:4955 for a `data` item, on every node the census
+// hands back here.
+//
+// WHY NOT `item_kind(item: bd.node)`, which is what this predicate first asked and what the row's cited
+// authority (`census_declaration_identity`, directly above) asks. The node the census hands back is a
+// symbol-index PROJECTION: measured at abb4720fb65 on `data data_name: List<String> = ["a","b"]` it
+// carries `type_annotation = List` and NO BODY. `item_kind` (v1.compiler.infer_items ~306) answers
+// DataItem only for `body != none && type_annotation != none`, so the data row is filed OtherItem there
+// -- and OtherItem is the arm the callable side ADMITS. That is why `census_declaration_identity`'s
+// `DataItem => Absent` arm does not bite for this occurrence: the row never arrives as DataItem. Reading
+// the stamp asks the same question `item_kind` asks of an authored item, asked of the field that actually
+// carries it at this seam. No new walk, no new authority.
+//
+// NOT A DATA VALUE, EVERY OTHER AUTHORED KIND IS LEFT EXACTLY AS IT IS TODAY, including the kinds the
+// row's authority excludes from callable identity: measured at abb4720fb65 none of them reaches this seam
+// silently -- `Point()` (a type) and `ProbeCounter()` (a resource) are ALREADY refused at their own
+// occurrence by the effect-join seams in v1.compiler.infer, and a service applied as `test.ProbeSvc()` is
+// refused at the ExprMethodCall seam. Naming every arm keeps the match total, so a kind added later must
+// be answered here rather than fall into the callable side.
+fn data_row_declaration(node: Node) -> Bool {
+  match node.module_item_kind {
+    ModuleItemDataValue => true
+    ModuleItemFunction => false
+    ModuleItemTypeDeclaration => false
+    ModuleItemService => false
+    ModuleItemResource => false
+    // The parser's own item-error value, and the value every non-item node carries: no authored kind to
+    // read, so nothing to refuse.
+    ModuleItemUnrecognized => false
+    NotAModuleItem => false
+  }
+}
+
+// DOES THIS DATA ROW DECLARE A VALUE TYPE AT ALL? A data row with no annotation carries nothing this
+// seam can judge callability from. Silence there is main's behaviour, and a refusal this seam cannot
+// ground is not a refusal it may make.
+fn data_row_declares_a_value_type(node: Node) -> Bool {
+  match node.type_annotation {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+// DOES THIS DATA ROW DECLARE A FUNCTION-VALUED ONE? Asked on the RESOLVED type, never the authored
+// spelling: an `fn` annotation is already an arrow and answers on the spot, and a name is expanded
+// through the SAME expansion the method argument contract already injects (`expand_field_type`, passed in
+// by the caller at 04_infer.dag:12552 for exactly this question). So `data h: Handler` where
+// `type Handler = fn(Int) -> Int` is a CALLABLE value and is not refused. The shape asked is an arrow
+// (`declared_type_is_function_type`), not `type_node_is_callable`: see that comment for the measurement
+// that rules the latter out here.
+fn data_row_declares_a_function_value(node: Node, expand_field_type: fn(Node) -> Node) -> Bool {
+  match node.type_annotation {
+    Present { value: annotation } =>
+      declared_type_is_function_type(n: annotation)
+        || declared_type_is_function_type(n: expand_field_type(annotation))
+    Absent => false
+  }
+}
+
+// THE FOUND ARM'S COMPOSITION: a data row that declares a value type which is not a function type. A
+// data value whose declared type IS a function type falls through to the route it takes at main -- the
+// shape wall at `cb(1)` / `h(1)` is #7519's, and this seam must not answer it.
+fn non_callable_data_value_declaration(node: Node, expand_field_type: fn(Node) -> Node) -> Bool {
+  data_row_declaration(node: node)
+    && data_row_declares_a_value_type(node: node)
+    && !data_row_declares_a_function_value(node: node, expand_field_type: expand_field_type)
+}
+
+// ONE DECLARATION, INDEXED TWICE: THE CANDIDATE LIST THAT IS NOT AN AMBIGUITY.
+//
+// A `data` row DECLARED IN THE MODULE BEING COMPILED reaches this seam as
+// BorrowedCensusDeclAmbiguous, so a refusal that read only the found arm would leave the motivating
+// case -- #18021's `work_request.dag:1033`, a SAME-FILE `data_name()` -- silently accepted, and the
+// row's judgment 1 is not limited to imported names. Two passes index the SAME declaration into
+// `SymbolIndex.global_bare`, both under the declaring module's own path:
+//   - the corpus census pass: `build_symbol_index_census_raw_nodes` (04_infer.dag ~20496) folds
+//     `module_items` through `symbol_index_insert_item` (~20035), whose non-alias arm calls
+//     `local_binding_for_item` (~19947) -- a SIGNATURE-ONLY PROJECTION built with `body: none` AND
+//     `type_annotation: none` (~19979-19985), carrying `inferred` and the `module_item_kind` stamp; and
+//   - the realized pass: the `realized_index` fold (04_infer.dag ~24342) inserts the REALIZED item node
+//     itself, body and annotation included, under the same module path.
+// `symbol_index_track_global_bare` (04_env.dag ~402-429) deduplicates by NODE equality (~417), which a
+// projection and a realized node fail, so the name is promoted to a candidate list of two entries that
+// share ONE module_path and ONE declared name. `global_bare_unique_chain_candidate` (04_env.dag ~916)
+// then hands those candidates to `module_path_owner_binding_decide` (04_occurrence_binding.dag ~19-33),
+// whose `owner_count` is the candidate-list length WITHOUT deduplication (~22-31): two entries, so
+// "ambiguous", between two candidates that name the same declaration.
+//
+// THIS READS THROUGH THAT DEFECT; IT DOES NOT FIX IT. The root is the shared pair named above -- dedup
+// by declaration identity in `symbol_index_track_global_bare`, deduplicated owners in
+// `module_path_owner_binding_decide` -- and neither is touched here: both are shared authorities whose
+// Ambiguous answer other consumers act on (`global_bare_strict_ambiguity_candidates` feeds bare-name
+// ambiguity refusals; `module_path_owner_binding_decide` is shared with the fn parent-closure route at
+// 04_occurrence_binding.dag ~35-42). Fixing them is the named follow-up, and this rule retires with it.
+// Until then this is a BOUNDED DIVERGENCE AT ONE SEAM, conservative in both directions:
+//   - ONE declaration: no two candidates may disagree on who the declaration is (one module_path, one
+//     declared name). A second module or a genuinely homonymous name answers "not here".
+//   - ONE kind: EVERY candidate must carry the data stamp, which both copies do -- it survives the
+//     projection precisely because `local_binding_for_item` propagates it.
+//   - THE TYPE QUESTION IS ASKED OF THE COPY THAT CAN ANSWER IT. `type_annotation` is stripped by the
+//     projection by construction, so requiring each copy to carry it independently asks a fact the
+//     projection cannot state, and the same-module case would stay silent forever. Refusal therefore
+//     requires at least ONE candidate to declare a value type, and no candidate may declare a function
+//     type. If no candidate carries an annotation the answer is silence -- the same law the found arm
+//     obeys, never a guess.
+fn non_callable_data_application_across_candidates(
+    candidates: List<GlobalBareCandidate>,
+    expand_field_type: fn(Node) -> Node
+) -> Bool {
+  if (candidates |> count) == 0 {
+    false
+  } else {
+    let one_declaration = candidates |> all(a =>
+      candidates |> all(b => a.module_path == b.module_path && a.binding.name == b.binding.name)
+    )
+    let one_kind = candidates |> all(c => data_row_declaration(node: c.binding.resolved))
+    let declares_a_value_type = candidates |> any(c => data_row_declares_a_value_type(node: c.binding.resolved))
+    let declares_a_function_value = candidates |> any(c =>
+      data_row_declares_a_function_value(node: c.binding.resolved, expand_field_type: expand_field_type)
+    )
+    one_declaration && one_kind && declares_a_value_type && !declares_a_function_value
+  }
+}
+
+fn non_callable_declaration_applied(
+    type_env: TypeEnv,
+    func_name: String,
+    expand_field_type: fn(Node) -> Node
+) -> String? {
+  // THE SAME METHOD-TEMPLATE GATE THE CALLABLE SIDE APPLIES, for the same reason: a receiver-dispatched
+  // name (`map`, `join`) must reach the known-method bridge, not a census verdict.
+  if algebra_method_template_name(name: func_name) && !import_visible_name(env: type_env, name: func_name) {
+    Absent
+  } else {
+    match borrowed_census_decl(type_env: type_env, name: func_name) {
+      BorrowedCensusDeclFound { declaration: bd } =>
+        if non_callable_data_value_declaration(node: bd.node, expand_field_type: expand_field_type) {
+          Present { value: "data" }
+        } else {
+          Absent
+        }
+      BorrowedCensusDeclAmbiguous { candidates: cands } =>
+        if non_callable_data_application_across_candidates(candidates: cands, expand_field_type: expand_field_type) {
+          Present { value: "data" }
+        } else {
+          Absent
+        }
+      // NOTHING IN THE CENSUS ANSWERS THE NAME: this is where a genuinely missing callee stays, and the
+      // enclosing occurrence's own missing-callee row remains the report.
+      BorrowedCensusDeclNotFound => Absent
+    }
+  }
+}
+
 fn resolved_plain_call_target_for_outcome(outcome: CallTargetOutcome) -> CallTargetIdentity {
   match outcome {
     DeclaredCallableResolved { sig: _, declared: d } => resolved_declaration_call_target(declared: d)
@@ -390,6 +602,9 @@ fn resolved_plain_call_target_for_outcome(outcome: CallTargetOutcome) -> CallTar
     CallableUnresolved { name: _ } => CallableTargetUndetermined
     CallableAmbiguous { candidates: _ } => CallableTargetUndetermined
     LocallyBoundBindingMissing { name: _ } => CallableTargetUndetermined
+    // THE SEAM HAS ALREADY REFUSED THIS CALL AT ITS OWN OCCURRENCE; nothing downstream of that refusal
+    // re-decides it. Undetermined is the answer this carrier gives wherever it has no identity to give.
+    NonCallableDeclarationTarget { name: _, declaration_kind: _ } => CallableTargetUndetermined
   }
 }
 

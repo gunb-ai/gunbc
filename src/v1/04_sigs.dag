@@ -254,6 +254,24 @@ type CallTargetOutcome
   | CallableUnresolved { name: String }
   | CallableAmbiguous { candidates: List<CallableCandidate> }
   | LocallyBoundBindingMissing { name: String }
+  // A DECLARATION ANSWERS THE NAME AND IT IS NOT A CALLABLE. The census named the declaration behind
+  // this call — it is not missing, it is not ambiguous, and it is not a builtin — and the declaration
+  // is a DATA row whose declared type is not a function type. This arm exists because the two states
+  // are one fact apart and the carrier could say only one of them: with `CallableUnresolved` the only
+  // available wording was "no declaration, builtin or local binding answers the call to X", which is
+  // FALSE of a call to `data_name()` — a declaration answered, and reading it is exactly what proves
+  // the call illegal. Absorbing it there is what misplaced the diagnostic: the non-callable
+  // application itself reported nothing, and the enclosing free call reported "function 'any' not
+  // found in scope", blaming the head for a defect sitting in its argument (node://applying-a-non-
+  // callable-data-value-refuses-at-its-own-occurrence, gunb-ai/gunbc#18030 review 6331532423).
+  //
+  // THE KIND, NOT THE ARITY. `item_kind` (v1.compiler.items) answers DataItem only for a declaration
+  // with a BODY and a TYPE ANNOTATION and no parameters, and callability then reads
+  // `type_node_is_callable` on the declared type (v1.compiler.types): an Arrow or a non-empty
+  // parameter list. A DATA row whose declared type IS a function type is a callable value stored in
+  // data and does NOT take this arm — it keeps today's route untouched. `declaration_kind` carries
+  // what the census said, so the refusal can name it instead of guessing from the spelling.
+  | NonCallableDeclarationTarget { name: String, declaration_kind: String }
 // DeclaredCallableIdentityResolved IS "THE DECLARATION IS KNOWN, ITS SIGNATURE IS NOT".
 // `func_sig_from_global_bare` admits a borrowed census declaration only when it can also produce a
 // RETURN TYPE for it, evidenced by `params > 0 || inferred != none || type_annotation != none`. A
@@ -294,6 +312,7 @@ fn call_target_is_locally_bound(outcome: CallTargetOutcome) -> Bool {
     BuiltinCallableResolved { primitive_name: _, declared: _ } => false
     CallableUnresolved { name: _ } => false
     CallableAmbiguous { candidates: _ } => false
+    NonCallableDeclarationTarget { name: _, declaration_kind: _ } => false
     LocallyBoundBindingMissing { name: _ } => false
   }
 }
@@ -306,6 +325,7 @@ fn call_target_local_binding(outcome: CallTargetOutcome) -> TypeBinding? {
     BuiltinCallableResolved { primitive_name: _, declared: _ } => Absent
     CallableUnresolved { name: _ } => Absent
     CallableAmbiguous { candidates: _ } => Absent
+    NonCallableDeclarationTarget { name: _, declaration_kind: _ } => Absent
     LocallyBoundBindingMissing { name: _ } => Absent
   }
 }
@@ -318,6 +338,7 @@ fn call_target_declared_sig(outcome: CallTargetOutcome) -> ResolvedFuncSig? {
     LocallyBoundCallee { name: _, binding: _ } => Absent
     CallableUnresolved { name: _ } => Absent
     CallableAmbiguous { candidates: _ } => Absent
+    NonCallableDeclarationTarget { name: _, declaration_kind: _ } => Absent
     LocallyBoundBindingMissing { name: _ } => Absent
   }
 }

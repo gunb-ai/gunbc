@@ -92,6 +92,10 @@ use crate::v1_std_core::InferredNode::{Resolved, TypeVariable};
 use crate::v1_std_core::MethodSemantics::{
     AlgebraMethodSemantics, PlainMethodSemantics, ServiceMethodSemantics,
 };
+use crate::v1_std_core::ParsedModuleItemKind::{
+    ModuleItemDataValue, ModuleItemFunction, ModuleItemResource, ModuleItemService,
+    ModuleItemTypeDeclaration, ModuleItemUnrecognized, NotAModuleItem,
+};
 pub use crate::v1_std_core::ResolvedFormal;
 pub use crate::v1_std_core::{
     authored_name_at, error_type, find_child_named, has_child_named,
@@ -99,7 +103,7 @@ pub use crate::v1_std_core::{
     preserve_outer_optional_cardinality, qualified_last_segment, with_optional_cardinality,
     with_required_cardinality, CallTargetIdentity, Cardinality, Connective,
     DeclaredCallableIdentity, ErrorNode, FieldAccessStyle, FieldSummary, FieldValueShape,
-    InferredNode, MethodSemantics, NewlineIndex, Node,
+    InferredNode, MethodSemantics, NewlineIndex, Node, ParsedModuleItemKind,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -283,6 +287,155 @@ pub fn census_declaration_identity(
     }
 }
 
+pub fn declared_type_is_function_type(n: Rc<Node>) -> bool {
+    (n.connective.clone() == Connective::Arrow)
+}
+
+pub fn data_row_declaration(node: Rc<Node>) -> bool {
+    match node.module_item_kind.clone() {
+        ParsedModuleItemKind::ModuleItemDataValue => true,
+        ParsedModuleItemKind::ModuleItemFunction => false,
+        ParsedModuleItemKind::ModuleItemTypeDeclaration => false,
+        ParsedModuleItemKind::ModuleItemService => false,
+        ParsedModuleItemKind::ModuleItemResource => false,
+        ParsedModuleItemKind::ModuleItemUnrecognized => false,
+        ParsedModuleItemKind::NotAModuleItem => false,
+    }
+}
+
+pub fn data_row_declares_a_value_type(node: Rc<Node>) -> bool {
+    match node.type_annotation.clone() {
+        Some(_) => true,
+        std::option::Option::None => false,
+    }
+}
+
+pub fn data_row_declares_a_function_value(
+    node: Rc<Node>,
+    expand_field_type: impl Fn(Rc<Node>) -> Rc<Node> + Clone,
+) -> bool {
+    match node.type_annotation.clone() {
+        Some(annotation) => {
+            (declared_type_is_function_type(annotation.clone())
+                || declared_type_is_function_type(expand_field_type(annotation.clone())))
+        }
+        std::option::Option::None => false,
+    }
+}
+
+pub fn non_callable_data_value_declaration(
+    node: Rc<Node>,
+    expand_field_type: impl Fn(Rc<Node>) -> Rc<Node> + Clone,
+) -> bool {
+    ((data_row_declaration(node.clone()) && data_row_declares_a_value_type(node.clone()))
+        && !data_row_declares_a_function_value(node.clone(), expand_field_type))
+}
+
+pub fn non_callable_data_application_across_candidates(
+    candidates: Rc<Vec<Rc<GlobalBareCandidate>>>,
+    expand_field_type: impl Fn(Rc<Node>) -> Rc<Node> + Clone,
+) -> bool {
+    if ((candidates.clone().len() as i64) == 0) {
+        false
+    } else {
+        {
+            let one_declaration = {
+                let mut __all = true;
+                for a in candidates.clone().iter().cloned() {
+                    if !({
+                        let mut __all = true;
+                        for b in candidates.iter().cloned() {
+                            if !((a.module_path.clone() == b.module_path.clone())
+                                && (a.binding.name.clone() == b.binding.name.clone()))
+                            {
+                                __all = false;
+                                break;
+                            }
+                        }
+                        __all
+                    }) {
+                        __all = false;
+                        break;
+                    }
+                }
+                __all
+            };
+            let one_kind = {
+                let mut __all = true;
+                for c in candidates.iter().cloned() {
+                    if !(data_row_declaration(c.binding.resolved.clone())) {
+                        __all = false;
+                        break;
+                    }
+                }
+                __all
+            };
+            let declares_a_value_type = {
+                let mut __found = false;
+                for c in candidates.iter().cloned() {
+                    if data_row_declares_a_value_type(c.binding.resolved.clone()) {
+                        __found = true;
+                        break;
+                    }
+                }
+                __found
+            };
+            let declares_a_function_value = {
+                let mut __found = false;
+                for c in candidates.iter().cloned() {
+                    if data_row_declares_a_function_value(
+                        c.binding.resolved.clone(),
+                        expand_field_type.clone(),
+                    ) {
+                        __found = true;
+                        break;
+                    }
+                }
+                __found
+            };
+            (((one_declaration.clone() && one_kind.clone()) && declares_a_value_type.clone())
+                && !declares_a_function_value.clone())
+        }
+    }
+}
+
+pub fn non_callable_declaration_applied(
+    type_env: Rc<TypeEnv>,
+    func_name: String,
+    expand_field_type: impl Fn(Rc<Node>) -> Rc<Node> + Clone,
+) -> Option<String> {
+    if (crate::std_algebra::algebra_method_template_name(func_name.clone())
+        && !crate::v1_compiler_infer_env::import_visible_name(type_env.clone(), func_name.clone()))
+    {
+        std::option::Option::None
+    } else {
+        match (*borrowed_census_decl(type_env.clone(), func_name.clone())).clone() {
+            BorrowedCensusDeclLookup::BorrowedCensusDeclFound {
+                declaration: bd, ..
+            } => {
+                if non_callable_data_value_declaration(bd.node.clone(), expand_field_type.clone()) {
+                    Some("data".to_string())
+                } else {
+                    std::option::Option::None
+                }
+            }
+            BorrowedCensusDeclLookup::BorrowedCensusDeclAmbiguous {
+                candidates: cands, ..
+            } => {
+                if non_callable_data_application_across_candidates(
+                    cands.clone(),
+                    expand_field_type.clone(),
+                ) {
+                    Some("data".to_string())
+                } else {
+                    std::option::Option::None
+                }
+            }
+            BorrowedCensusDeclLookup::BorrowedCensusDeclNotFound => std::option::Option::None,
+        }
+    }
+}
+
 pub fn resolved_plain_call_target_for_outcome(
     outcome: Rc<CallTargetOutcome>,
 ) -> Rc<CallTargetIdentity> {
@@ -311,6 +464,9 @@ pub fn resolved_plain_call_target_for_outcome(
             Rc::new(CallTargetIdentity::CallableTargetUndetermined)
         }
         CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => {
+            Rc::new(CallTargetIdentity::CallableTargetUndetermined)
+        }
+        CallTargetOutcome::NonCallableDeclarationTarget { .. } => {
             Rc::new(CallTargetIdentity::CallableTargetUndetermined)
         }
     }

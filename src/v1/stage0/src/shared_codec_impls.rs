@@ -1310,12 +1310,22 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 summary.encode(enc);
                 span.encode(enc);
             }
+            Self::NonCallableDeclarationApplied {
+                name,
+                declaration_kind,
+                span,
+            } => {
+                enc.byte(86);
+                name.encode(enc);
+                declaration_kind.encode(enc);
+                span.encode(enc);
+            }
         }
     }
     fn decode(
         dec: &mut crate::shared_codec::Decoder<'_>,
     ) -> Result<Self, crate::shared_codec::DecodeError> {
-        match dec.tag(86, "crate::v1_std_core::CompilerDiagnostic")? {
+        match dec.tag(87, "crate::v1_std_core::CompilerDiagnostic")? {
             0 => Ok(Self::UnresolvedImport {
                 module_path: crate::shared_codec::SharedCodec::decode(dec)?,
                 importing_module: crate::shared_codec::SharedCodec::decode(dec)?,
@@ -1756,6 +1766,11 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 declarations_realized: crate::shared_codec::SharedCodec::decode(dec)?,
                 gaps: crate::shared_codec::SharedCodec::decode(dec)?,
                 summary: crate::shared_codec::SharedCodec::decode(dec)?,
+                span: crate::shared_codec::SharedCodec::decode(dec)?,
+            }),
+            86 => Ok(Self::NonCallableDeclarationApplied {
+                name: crate::shared_codec::SharedCodec::decode(dec)?,
+                declaration_kind: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
             t => Err(crate::shared_codec::DecodeError::UnknownTag {

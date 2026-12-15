@@ -548,6 +548,19 @@ type CompilerDiagnostic
       summary: String,
       span: SourceSpan
     }
+  // APPLICATION OF A NON-CALLABLE DECLARED VALUE, REFUSED WHERE IT IS WRITTEN.
+  // A DATA row carries a value, not a callable. Written as a zero-argument application — `data_name()`
+  // — the name resolves to a declaration (the census answers it) whose kind is not callable, and before
+  // this arm nothing refused that application at its own occurrence: the call carried no callee identity,
+  // so the enclosing free call absorbed it and reported its OWN missing callee ("function 'any' not found
+  // in scope"), blaming the head for a defect sitting in one of its arguments. The refusal is located at
+  // the application's span and names the declaration kind the census reported. No enclosing diagnostic is
+  // suppressed to make it appear, and no callable authority is widened to make the call legal.
+  // (node://applying-a-non-callable-data-value-refuses-at-its-own-occurrence, gunb-ai/gunbc#18030)
+  // PLACED LAST ON PURPOSE: the generated codec assigns a discriminator byte per variant in declaration
+  // order, so an insertion in the middle renumbers every later variant. Appending gives this row a tag of
+  // its own and moves no existing one.
+  | NonCallableDeclarationApplied { name: String, declaration_kind: String, span: SourceSpan }
 
 // SEVERITY AND GATE DISPOSITION ARE TWO FACTS ABOUT A DIAGNOSTIC, NOT ONE.
 // They were three hand-maintained allowlists -- is_error_diagnostic, is_interpreter_blocking_diagnostic
@@ -764,6 +777,7 @@ fn diagnostic_to_span(d: CompilerDiagnostic) -> SourceSpan {
     CallArgumentDuplicate { callee: _, argument: _, span: s } => s
     CallPositionalDeficit { callee: _, parameter: _, supplied: _, required: _, span: s } => s
     CallNamedArgOnFunctionValue { callee: _, argument: _, span: s } => s
+    NonCallableDeclarationApplied { name: _, declaration_kind: _, span: s } => s
     EqualityOnFunctionMember { type_name: _, member: _, span: s } => s
     EqualityMemberUnjudgeable { type_name: _, member: _, span: s } => s
     EqualityOnInadmissibleType { type_name: _, span: s } => s
@@ -897,6 +911,8 @@ fn diagnostic_to_message(d: CompilerDiagnostic) -> String {
       concat("call shape mismatch calling '", c, "': missing required argument '", p, "' (", to_string(value: s), " of ", to_string(value: r), " required argument(s) supplied)")
     CallNamedArgOnFunctionValue { callee: c, argument: a, span: _ } =>
       concat("call shape mismatch calling function value '", c, "': named argument '", a, "' is not supported — use positional arguments")
+    NonCallableDeclarationApplied { name: n, declaration_kind: k, span: _ } =>
+      concat("cannot apply '", n, "': it names a ", k, " declaration, which carries a value and is not callable — read it as a value, or call a declared function")
     EqualityOnFunctionMember { type_name: t, member: m, span: _ } =>
       concat("equality is not defined for '", t, "': member '", m, "' is function-valued, and function equality has no denotation — compare a declared identity for this type instead of '=='")
     EqualityOnInadmissibleType { type_name: t, span: _ } =>
@@ -1060,6 +1076,7 @@ fn diagnostic_disposition(d: CompilerDiagnostic) -> DiagnosticDisposition {
     CallArgumentDuplicate { callee: _, argument: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     CallPositionalDeficit { callee: _, parameter: _, supplied: _, required: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     CallNamedArgOnFunctionValue { callee: _, argument: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
+    NonCallableDeclarationApplied { name: _, declaration_kind: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     EqualityOnFunctionMember { type_name: _, member: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     EqualityMemberUnjudgeable { type_name: _, member: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     EqualityOnInadmissibleType { type_name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }

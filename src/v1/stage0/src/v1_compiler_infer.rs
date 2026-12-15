@@ -286,11 +286,11 @@ pub use crate::v1_compiler_infer_lookup::{
     declared_arg_types_for_method, field_summary_for_type, func_env_declared_func_sig,
     func_sig_from_global_bare, global_bare_callable_node, lookup_coproduct_common_field_node,
     lookup_field_type_node, lookup_func_sig, lookup_in_scope, lookup_structural_method,
-    map_key_type_in_env, map_value_type_in_env, product_field_result_type,
-    resolve_known_method_node, resolve_method_receiver_type, resolve_scrutinee_type_node,
-    resolved_declaration_call_target, resolved_plain_call_target_for_outcome,
-    set_element_type_in_env, ConstructorDeclarationLookup, DeclarationLookupFailure,
-    DeclaredArgContract, ExactDeclarationIdentity, KnownMethodResolution,
+    map_key_type_in_env, map_value_type_in_env, non_callable_declaration_applied,
+    product_field_result_type, resolve_known_method_node, resolve_method_receiver_type,
+    resolve_scrutinee_type_node, resolved_declaration_call_target,
+    resolved_plain_call_target_for_outcome, set_element_type_in_env, ConstructorDeclarationLookup,
+    DeclarationLookupFailure, DeclaredArgContract, ExactDeclarationIdentity, KnownMethodResolution,
 };
 use crate::v1_compiler_infer_method::NonDeclarationBinding::{
     BuiltinFunction, DeclarationOnly, EmptyCollectionConstructor, KernelMethodOnly,
@@ -410,8 +410,8 @@ use crate::v1_std_core::CompilerDiagnostic::{
     EqualityMemberUnjudgeable, EqualityOnFunctionMember, EqualityOnInadmissibleType,
     EqualityOptionalityMismatch, FieldNotFound, FrontierOccurrenceBudgetExceeded, InternalError,
     KernelMintShapeMismatch, MethodExistenceFrontierAdmitted, MethodExistenceUndecided,
-    MethodNotFound, MissingField, OptionalCastNotEliminated, ReceiverTypeUnestablished,
-    RefinementCastRefused, ServiceConfigReferenceJudgmentDeferred,
+    MethodNotFound, MissingField, NonCallableDeclarationApplied, OptionalCastNotEliminated,
+    ReceiverTypeUnestablished, RefinementCastRefused, ServiceConfigReferenceJudgmentDeferred,
     SiblingOperandEffectOrderUndetermined, SoleConstructorViolation,
     TextCrossingHasNoImplicitRoute, TextRepresentationUnidentifiedAtBoundary,
     TypeArgumentArityMismatch, TypeMismatch, TypeParameterInValuePosition, UnlistedVariantValueUse,
@@ -2103,6 +2103,33 @@ pub fn scope_map_disagreement_refusal(
 })
 }
 
+pub fn non_callable_declaration_applied_refusal(
+    name: String,
+    declaration_kind: String,
+    span: Rc<SourceSpan>,
+    scope: Rc<InferScope>,
+) -> Rc<InferResult> {
+    Rc::new(InferResult {
+        typed: semantic_expr_error_node(
+            v1_rt::concat(
+                v1_rt::concat("cannot apply '".to_string(), name.clone()),
+                "'".to_string(),
+            ),
+            span.clone(),
+        ),
+        emissions: infer_emissions_of_diagnostics(Rc::new(vec![
+            crate::v1_std_core::make_error_node(
+                Rc::new(CompilerDiagnostic::NonCallableDeclarationApplied {
+                    name: name.clone(),
+                    declaration_kind: declaration_kind.clone(),
+                    span: span.clone(),
+                }),
+                scope.module_name.clone(),
+            ),
+        ])),
+    })
+}
+
 pub fn constructor_reference_admission_enforced() -> bool {
     true
 }
@@ -2222,6 +2249,7 @@ pub fn constructor_call_admission_diags_for_outcome(
             CallTargetOutcome::BuiltinCallableResolved { .. } => Rc::new(vec![]),
             CallTargetOutcome::LocallyBoundCallee { .. } => Rc::new(vec![]),
             CallTargetOutcome::CallableUnresolved { name: _, .. } => Rc::new(vec![]),
+            CallTargetOutcome::NonCallableDeclarationTarget { .. } => Rc::new(vec![]),
             CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => Rc::new(vec![]),
             CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => Rc::new(vec![]),
         }
@@ -18684,6 +18712,16 @@ Rc::new(InferResult {
                     span.clone(),
                     scope.clone(),
                 ),
+                CallTargetOutcome::NonCallableDeclarationTarget {
+                    name: refused_name,
+                    declaration_kind: refused_kind,
+                    ..
+                } => non_callable_declaration_applied_refusal(
+                    refused_name.clone(),
+                    refused_kind.clone(),
+                    span.clone(),
+                    scope.clone(),
+                ),
                 _ => match constructor_reference_admission_for_outcome(
                     call_target.clone(),
                     span.clone(),
@@ -18741,6 +18779,7 @@ Rc::new(InferResult {
                             CallTargetOutcome::BuiltinCallableResolved { .. } => true,
                             CallTargetOutcome::LocallyBoundCallee { .. } => true,
                             CallTargetOutcome::CallableUnresolved { name: _, .. } => false,
+                            CallTargetOutcome::NonCallableDeclarationTarget { .. } => false,
                             CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => false,
                             CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => false,
                         };
@@ -18762,6 +18801,7 @@ Rc::new(InferResult {
     CallTargetOutcome::BuiltinCallableResolved { .. } => "".to_string(),
     CallTargetOutcome::LocallyBoundCallee { .. } => "".to_string(),
     CallTargetOutcome::CallableUnresolved { name: n, .. } => v1_rt::concat("no declaration, builtin or local binding answers the call to ".to_string(), n.clone()),
+    CallTargetOutcome::NonCallableDeclarationTarget { name: n, declaration_kind: k, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("the declaration ".to_string(), n.clone()), " is a ".to_string()), k.clone()), " value, which is not callable".to_string()),
     CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => "several declarations answer this call".to_string(),
     CallTargetOutcome::LocallyBoundBindingMissing { name: n, .. } => v1_rt::concat(v1_rt::concat("scope construction defect: ".to_string(), n.clone()), " is a body local with no binding in scope.locals".to_string()),
 };
@@ -18810,6 +18850,7 @@ Rc::new(InferResult {
                             CallTargetOutcome::BuiltinCallableResolved { .. } => false,
                             CallTargetOutcome::LocallyBoundCallee { .. } => false,
                             CallTargetOutcome::CallableUnresolved { name: _, .. } => false,
+                            CallTargetOutcome::NonCallableDeclarationTarget { .. } => false,
                             CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => false,
                             CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => false,
                         };
@@ -32927,6 +32968,37 @@ pub fn type_match_for_direct_call_target(
     }
 }
 
+pub fn declared_value_type_for_callability(n: Rc<Node>, scope: Rc<InferScope>) -> Rc<Node> {
+    {
+        let field_expanded =
+            expand_type_for_field_access(n, scope.type_env.clone(), scope.module_name.clone())
+                .resolved
+                .clone();
+        crate::v1_compiler_infer_resolve::expand_nominal_alias_rhs(
+            field_expanded,
+            scope.type_env.clone(),
+            scope.module_name.clone(),
+        )
+    }
+}
+
+pub fn non_callable_declaration_applied_at_call(
+    scope: Rc<InferScope>,
+    func_name: String,
+) -> Option<Rc<CallTargetOutcome>> {
+    match crate::v1_compiler_infer_lookup::non_callable_declaration_applied(
+        scope.type_env.clone(),
+        func_name.clone(),
+        |annotation| declared_value_type_for_callability(annotation, scope.clone()),
+    ) {
+        Some(kind) => Some(Rc::new(CallTargetOutcome::NonCallableDeclarationTarget {
+            name: func_name.clone(),
+            declaration_kind: kind.clone(),
+        })),
+        std::option::Option::None => std::option::Option::None,
+    }
+}
+
 pub fn call_target_for_direct_call(
     scope: Rc<InferScope>,
     func_name: String,
@@ -32947,10 +33019,13 @@ pub fn call_target_for_direct_call(
                 sig: s,
                 declared: d,
                 ..
-            } => Rc::new(CallTargetOutcome::DeclaredCallableResolved {
-                sig: s.clone(),
-                declared: d.clone(),
-            }),
+            } => match non_callable_declaration_applied_at_call(scope.clone(), func_name.clone()) {
+                Some(refused) => refused.clone(),
+                std::option::Option::None => Rc::new(CallTargetOutcome::DeclaredCallableResolved {
+                    sig: s.clone(),
+                    declared: d.clone(),
+                }),
+            },
             FuncSigLookup::FuncSigAmbiguous { candidates: cs, .. } => {
                 Rc::new(CallTargetOutcome::CallableAmbiguous {
                     candidates: cs.clone(),
@@ -32967,10 +33042,18 @@ pub fn call_target_for_direct_call(
                         sig: s,
                         declared: d,
                         ..
-                    } => Rc::new(CallTargetOutcome::DeclaredCallableResolved {
-                        sig: s.clone(),
-                        declared: d.clone(),
-                    }),
+                    } => match non_callable_declaration_applied_at_call(
+                        scope.clone(),
+                        func_name.clone(),
+                    ) {
+                        Some(refused) => refused.clone(),
+                        std::option::Option::None => {
+                            Rc::new(CallTargetOutcome::DeclaredCallableResolved {
+                                sig: s.clone(),
+                                declared: d.clone(),
+                            })
+                        }
+                    },
                     FuncSigLookup::FuncSigAmbiguous { candidates: cs, .. } => {
                         Rc::new(CallTargetOutcome::CallableAmbiguous {
                             candidates: cs.clone(),
@@ -32996,10 +33079,13 @@ pub fn call_target_for_direct_call(
 }),
 },
     std::option::Option::None => match (*crate::v1_compiler_infer_lookup::func_env_declared_func_sig(scope.func_env.clone(), scope.type_env.clone(), func_name.clone())).clone() {
-    FuncSigLookup::FuncSigResolved { sig: s, declared: d, .. } => Rc::new(CallTargetOutcome::DeclaredCallableResolved {
+    FuncSigLookup::FuncSigResolved { sig: s, declared: d, .. } => match non_callable_declaration_applied_at_call(scope.clone(), func_name.clone()) {
+    Some(refused) => refused.clone(),
+    std::option::Option::None => Rc::new(CallTargetOutcome::DeclaredCallableResolved {
     sig: s.clone(),
     declared: d.clone(),
 }),
+},
     FuncSigLookup::FuncSigAmbiguous { candidates: cs, .. } => Rc::new(CallTargetOutcome::CallableAmbiguous {
     candidates: cs.clone(),
 }),
@@ -33035,10 +33121,13 @@ pub fn call_target_for_direct_call(
 },
     NonDeclarationBinding::DeclarationOnly => match crate::v1_compiler_infer_lookup::census_declaration_identity(scope.type_env.clone(), func_name.clone()) {
     Some(bd) => match (*crate::v1_compiler_infer_lookup::func_sig_from_global_bare(scope.type_env.clone(), func_name.clone())).clone() {
-    FuncSigLookup::FuncSigResolved { sig: s, declared: d, .. } => Rc::new(CallTargetOutcome::DeclaredCallableResolved {
+    FuncSigLookup::FuncSigResolved { sig: s, declared: d, .. } => match non_callable_declaration_applied_at_call(scope.clone(), func_name.clone()) {
+    Some(refused) => refused.clone(),
+    std::option::Option::None => Rc::new(CallTargetOutcome::DeclaredCallableResolved {
     sig: s.clone(),
     declared: d.clone(),
 }),
+},
     FuncSigLookup::FuncSigUnresolved => Rc::new(CallTargetOutcome::DeclaredCallableIdentityResolved {
     declared: Rc::new(DeclaredCallableIdentity {
     owner_module_path: bd.owner_module_path.clone(),
@@ -33050,9 +33139,12 @@ pub fn call_target_for_direct_call(
     name: func_name.clone(),
 }),
 },
+    std::option::Option::None => match non_callable_declaration_applied_at_call(scope.clone(), func_name.clone()) {
+    Some(refused) => refused.clone(),
     std::option::Option::None => Rc::new(CallTargetOutcome::CallableUnresolved {
     name: func_name.clone(),
 }),
+},
 },
 },
 },
