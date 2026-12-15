@@ -833,6 +833,31 @@ fn declaring_module_for_local_binding(type_env: TypeEnv, name: String) -> String
   }
 }
 
+// THE SIG VETO ON DATA. The signature authority must never read a signature off a DATA
+// declaration, however confident its annotation field. The kind gate of
+// `census_declaration_identity` declines a DataItem by silence (Absent), and this authority
+// compensated by admitting any census node with params > 0 || inferred || type_annotation --
+// which gave a data value a zero-parameter callee signature built from the VALUE node. That
+// single step is where the misapplication entered production: the zero-argument application of
+// a data name compiled clean (the callee was typed as the value), and a callable stored in data
+// was refused by arity read off the data node ("0 positional parameter(s) declared") instead of
+// its declared function type (gunbc.plans.interpreter_back_doors::
+// applying-a-non-callable-data-value-refuses-at-its-own-occurrence). With the veto, a data value
+// yields no sig, the call target stays unresolved, and the ExprCall arm's data-name gate decides
+// at the application occurrence -- refusing a non-callable value where it occurs, admitting a
+// stored callable through the author's own annotation. Arms named, not wildcards: the kind gate
+// doctrine above (a wildcard would admit future ItemKinds into the sig authority by default).
+fn func_sig_data_item_veto(node: Node) -> Bool {
+  match item_kind(item: node) {
+    DataItem => true
+    FnItem => false
+    TypeItem => false
+    ServiceItem => false
+    ResourceItem => false
+    OtherItem => false
+  }
+}
+
 fn func_sig_from_global_bare(type_env: TypeEnv, name: String) -> FuncSigLookup {
   // Mirror of the census_declaration_identity gate: a method-template name that the module has
   // listed-imported as a free function is a genuine declaration and must be answered here, not left
@@ -853,7 +878,7 @@ fn func_sig_from_global_bare(type_env: TypeEnv, name: String) -> FuncSigLookup {
   match borrowed {
     BorrowedCensusDeclFound { declaration: bd } =>
       let node = bd.node
-      match (node.params |> count) > 0 || node.inferred != none || node.type_annotation != none {
+      match !func_sig_data_item_veto(node: node) && ((node.params |> count) > 0 || node.inferred != none || node.type_annotation != none) {
         false => FuncSigUnresolved
         true =>
         let excluded = borrowed_generic_param_names(params: node.params, source_indices: type_env.source_indices)
