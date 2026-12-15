@@ -5671,41 +5671,37 @@ pub fn shared_type_consistency_diagnostics(
     typed: Rc<ResolvedGraph>,
     shared_types: Rc<SharedTypes>,
     type_summaries: Rc<TypeSummaryIndex>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
-    {
-        let source_indices = merged_module_source_indices(typed.modules.clone());
-        Rc::new({
-            let mut __result = Vec::new();
-            for leaf in shared_types.inconsistent_leaves.clone().iter().cloned() {
-                __result.extend(
-                    (*{
-                        let declarers = ambiguous_leaf_owner_candidates(
-                            leaf.clone(),
-                            typed.item_registry.clone(),
-                        );
-                        match shared_type_first_declaring_site(
-                            typed.clone(),
-                            leaf.clone(),
-                            source_indices.clone(),
-                        ) {
-                            Some(site) => Rc::new(vec![crate::v1_std_core::make_error_node(
-                                Rc::new(CompilerDiagnostic::SharedTypeSharingDisagreement {
-                                    name: leaf.clone(),
-                                    declarers: declarers.clone(),
-                                    span: site.span.clone(),
-                                }),
-                                site.module_name.clone(),
-                            )]),
-                            std::option::Option::None => Rc::new(vec![]),
-                        }
-                    })
-                    .iter()
-                    .cloned(),
-                );
-            }
-            __result
-        })
-    }
+    Rc::new({
+        let mut __result = Vec::new();
+        for leaf in shared_types.inconsistent_leaves.clone().iter().cloned() {
+            __result.extend(
+                (*{
+                    let declarers =
+                        ambiguous_leaf_owner_candidates(leaf.clone(), typed.item_registry.clone());
+                    match shared_type_first_declaring_site(
+                        typed.clone(),
+                        leaf.clone(),
+                        source_indices.clone(),
+                    ) {
+                        Some(site) => Rc::new(vec![crate::v1_std_core::make_error_node(
+                            Rc::new(CompilerDiagnostic::SharedTypeSharingDisagreement {
+                                name: leaf.clone(),
+                                declarers: declarers.clone(),
+                                span: site.span.clone(),
+                            }),
+                            site.module_name.clone(),
+                        )]),
+                        std::option::Option::None => Rc::new(vec![]),
+                    }
+                })
+                .iter()
+                .cloned(),
+            );
+        }
+        __result
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -6498,17 +6494,10 @@ pub fn rust_phantom_zst_marker_item(marker: Rc<PhantomZstMarker>) -> String {
     }
 }
 
-pub fn emit_module_phantom_zst_markers(
-    items: Rc<Vec<Rc<Node>>>,
-    env: Rc<TypeEnv>,
-    emit_info: Rc<EmitGraphInfo>,
-) -> String {
+pub fn emit_module_phantom_zst_markers(markers: Rc<Vec<Rc<PhantomZstMarker>>>) -> String {
     Rc::new({
         let mut __result = Vec::new();
-        for m in collect_phantom_zst_markers(items, env, emit_info)
-            .iter()
-            .cloned()
-        {
+        for m in markers.iter().cloned() {
             __result.push(rust_phantom_zst_marker_item(m.clone()));
         }
         __result
@@ -7210,6 +7199,7 @@ pub struct EmitRustContext {
     pub export_sets: Rc<HashMap<String, Rc<HashMap<String, bool>>>>,
     pub module_index: Rc<ModuleIndex>,
     pub unlisted_type_names_by_module: Rc<HashMap<String, Rc<Vec<String>>>>,
+    pub closure_source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 }
 
 pub fn build_emit_rust_context(typed: Rc<ResolvedGraph>) -> Rc<EmitRustContext> {
@@ -7425,6 +7415,7 @@ pub fn build_emit_rust_context(typed: Rc<ResolvedGraph>) -> Rc<EmitRustContext> 
             export_sets: export_sets.clone(),
             module_index: module_index.clone(),
             unlisted_type_names_by_module: unlisted_type_names_by_module.clone(),
+            closure_source_indices: closure_source_indices.clone(),
         })
     }
 }
@@ -7527,6 +7518,7 @@ pub fn emit_rust_selected(
             typed.clone(),
             shared_types,
             emit_info.type_summaries.clone(),
+            ctx.closure_source_indices.clone(),
         );
         if ((shared_consistency_diags.clone().len() as i64) > 0) {
             return Rc::new(EmitResult {
@@ -7802,7 +7794,7 @@ pub fn emit_rust_selected(
         };
         let shared_codec_impls_file = Rc::new(vec![emit_shared_codec_impls_module(
             ctx.emit_info.type_decl_items.clone(),
-            merged_module_source_indices(typed.modules.clone()),
+            ctx.closure_source_indices.clone(),
         )]);
         let dry_run_file = if has_services.clone() {
             Rc::new(vec![emit_dry_run_module()])
@@ -11549,14 +11541,20 @@ pub fn emit_module_full(
             trmc_out: emit_info.trmc_out.clone(),
             dying_base_sites: emit_info.dying_base_sites.clone(),
         });
+        let module_contract_imports = contracts_imports_for_module(
+            crate::v1_compiler_infer_env::authored_name(scope.type_env.clone(), m.clone()),
+            typed_modules.clone(),
+            scope.type_env.source_indices.clone(),
+            module_index.clone(),
+        );
+        let phantom_zst_marker_list = collect_phantom_zst_markers(
+            typed_module.items.clone(),
+            scope.type_env.clone(),
+            emit_info.clone(),
+        );
         let scoped_data_items = augment_scoped_data_item_index_with_imports(
             build_scoped_data_item_index(typed_module.clone(), data_items.clone()),
-            contracts_imports_for_module(
-                crate::v1_compiler_infer_env::authored_name(scope.type_env.clone(), m.clone()),
-                typed_modules.clone(),
-                scope.type_env.source_indices.clone(),
-                module_index.clone(),
-            ),
+            module_contract_imports.clone(),
             scope.type_env.source_indices.clone(),
             data_items.clone(),
         );
@@ -11608,11 +11606,7 @@ pub fn emit_module_full(
                 }
                 __result
             }),
-            phantom_zst_marker_owed_names(collect_phantom_zst_markers(
-                typed_module.items.clone(),
-                scope.type_env.clone(),
-                emit_info.clone(),
-            )),
+            phantom_zst_marker_owed_names(phantom_zst_marker_list.clone()),
         );
         let module_import_items = crate::v1_std_core::module_imports(m.clone());
         let this_module_name =
@@ -11661,15 +11655,8 @@ pub fn emit_module_full(
                 module_index.clone(),
             ),
         );
-        let wire_context_imports = v1_rt::concat(
-            module_import_items.clone(),
-            contracts_imports_for_module(
-                this_module_name.clone(),
-                typed_modules.clone(),
-                scope.type_env.source_indices.clone(),
-                module_index.clone(),
-            ),
-        );
+        let wire_context_imports =
+            v1_rt::concat(module_import_items.clone(), module_contract_imports.clone());
         let wire_contract_item = Rc::new({
             let mut __result = Vec::new();
             for i in wire_context_items.iter().cloned() {
@@ -12012,11 +11999,7 @@ pub fn emit_module_full(
                 ctor_tag_refusal_lines.clone().join(&"\n".to_string()),
             )
         };
-        let phantom_zst_markers = emit_module_phantom_zst_markers(
-            typed_module.items.clone(),
-            scope.type_env.clone(),
-            emit_info.clone(),
-        );
+        let phantom_zst_markers = emit_module_phantom_zst_markers(phantom_zst_marker_list.clone());
         let phantom_section = if (phantom_zst_markers.clone() == "".to_string()) {
             "".to_string()
         } else {
