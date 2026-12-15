@@ -19761,11 +19761,7 @@ if ((call_ambiguity_cands.clone().len() as i64) > 0) {
 if ((method_blocking_diags.clone().len() as i64) > 0) {
                                                                     method_blocking_diags.clone()
                                                                 } else {
-                                                                    if (crate::std_algebra::algebra_method_template_name(func_name.clone()) && { let mut __found = false; for ta in typed_arg_nodes.iter().cloned() { if arg_is_semantic_expr_error(crate::v1_std_core::arg_value(ta.clone())) { __found = true; break; } } __found }) {
-                                                                        Rc::new(vec![])
-                                                                    } else {
-                                                                        Rc::new(vec![inference_error(v1_rt::concat(v1_rt::concat("function '".to_string(), func_name.clone()), "' not found in scope".to_string()), span.clone(), scope.module_name.clone())])
-                                                                    }
+                                                                    Rc::new(vec![inference_error(v1_rt::concat(v1_rt::concat("function '".to_string(), func_name.clone()), "' not found in scope".to_string()), span.clone(), scope.module_name.clone())])
                                                                 }
 }
                                                         }

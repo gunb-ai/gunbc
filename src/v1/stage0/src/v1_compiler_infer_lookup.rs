@@ -931,7 +931,6 @@ pub fn declaring_module_for_local_binding(type_env: Rc<TypeEnv>, name: String) -
     }
 }
 
-
 pub fn func_sig_from_global_bare(type_env: Rc<TypeEnv>, name: String) -> Rc<FuncSigLookup> {
     if (crate::std_algebra::algebra_method_template_name(name.clone())
         && !crate::v1_compiler_infer_env::import_visible_name(type_env.clone(), name.clone()))
@@ -965,7 +964,8 @@ pub fn func_sig_from_global_bare(type_env: Rc<TypeEnv>, name: String) -> Rc<Func
                         let node = bd.node.clone();
                         match ((((node.params.clone().len() as i64) > 0)
                             || (node.inferred.clone() != std::option::Option::None))
-                            || (node.type_annotation.clone() != std::option::Option::None)) {
+                            || (node.type_annotation.clone() != std::option::Option::None))
+                        {
                             false => Rc::new(FuncSigLookup::FuncSigUnresolved),
                             true => {
                                 let excluded =
