@@ -364,36 +364,6 @@ fn census_declaration_identity(type_env: TypeEnv, func_name: String) -> Borrowed
   }
 }
 
-// THE SIBLING THAT NAMES THE DATA, FOR THE CALL SITE THAT MUST REFUSE IT WHERE `census_declaration_identity`
-// DECLINES TO SERVE IT. The kind gate above refuses a DataItem by silence: it answers Absent, and the ExprCall
-// arm's later routes cannot tell that silence from "no declaration exists" — so a bare application of a data
-// value fell through to `global_bare_callable_node`, which types ANY global entry as a nullary callable, and
-// the #18021 fleet crash read a data value as the callee's return. The application occurrence is where the
-// refusal belongs (gunbc.plans.interpreter_back_doors::applying-a-non-callable-data-value-refuses-at-its-own-occurrence),
-// and the refusal needs the kind fact the gate threw away. This reads the SAME borrowed_census_decl authority
-// — no new census, no new callable authority (gunbc.design_ruling::imports_are_the_terminal_name_mechanism):
-// it answers Present exactly when the gate's DataItem arm was the one that spoke. The method-template gate is
-// mirrored with the same import-visible carve-out, so a receiver-dispatched kernel name stays with the bridge.
-fn census_data_item_decl(type_env: TypeEnv, func_name: String) -> BorrowedCensusDecl? {
-  if algebra_method_template_name(name: func_name) && !import_visible_name(env: type_env, name: func_name) {
-    Absent
-  } else {
-  match borrowed_census_decl(type_env: type_env, name: func_name) {
-    BorrowedCensusDeclFound { declaration: bd } =>
-      match item_kind(item: bd.node) {
-        TypeItem => Absent
-        ServiceItem => Absent
-        ResourceItem => Absent
-        DataItem => Present { value: bd }
-        FnItem => Absent
-        OtherItem => Absent
-      }
-    BorrowedCensusDeclAmbiguous { candidates: _ } => Absent
-    BorrowedCensusDeclNotFound => Absent
-  }
-  }
-}
-
 
 // THE SAME MAPPING resolved_plain_call_target MAKES, READ OFF THE PARTITIONED OUTCOME.
 //

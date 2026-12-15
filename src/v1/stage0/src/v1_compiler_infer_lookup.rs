@@ -283,34 +283,6 @@ pub fn census_declaration_identity(
     }
 }
 
-pub fn census_data_item_decl(
-    type_env: Rc<TypeEnv>,
-    func_name: String,
-) -> Option<Rc<BorrowedCensusDecl>> {
-    if (crate::std_algebra::algebra_method_template_name(func_name.clone())
-        && !crate::v1_compiler_infer_env::import_visible_name(type_env.clone(), func_name.clone()))
-    {
-        std::option::Option::None
-    } else {
-        match (*borrowed_census_decl(type_env.clone(), func_name.clone())).clone() {
-            BorrowedCensusDeclLookup::BorrowedCensusDeclFound {
-                declaration: bd, ..
-            } => match crate::v1_compiler_infer_items::item_kind(bd.node.clone()) {
-                ItemKind::TypeItem => std::option::Option::None,
-                ItemKind::ServiceItem => std::option::Option::None,
-                ItemKind::ResourceItem => std::option::Option::None,
-                ItemKind::DataItem => Some(bd.clone()),
-                ItemKind::FnItem => std::option::Option::None,
-                ItemKind::OtherItem => std::option::Option::None,
-            },
-            BorrowedCensusDeclLookup::BorrowedCensusDeclAmbiguous { candidates: _, .. } => {
-                std::option::Option::None
-            }
-            BorrowedCensusDeclLookup::BorrowedCensusDeclNotFound => std::option::Option::None,
-        }
-    }
-}
-
 pub fn resolved_plain_call_target_for_outcome(
     outcome: Rc<CallTargetOutcome>,
 ) -> Rc<CallTargetIdentity> {
