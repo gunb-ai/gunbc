@@ -51,8 +51,8 @@ pub use crate::v1_compiler_dag_collect_support::{connective_name};
 pub use crate::v1_compiler_emit::{render_target_name, BlockEmitState, TcoFrame, TcoReassignInput, InterpPart, rust_literal_for_pattern, emit_literal, emit_bin_op_symbol, emit_keyword, emit_node_type, render_node_type, emit_container, emit_keyed_container_type, keyed_container_has_target_inhabitant, render_tuple_parts, emit_ident, emit_let_binding, emit_let_binding_annotated, emit_return, emit_unary_op, emit_lambda, emit_error_expr, emit_lambda_params, emit_null_coalesce, emit_list_lit_expr, emit_shared_expr, emit_typed_cast_shared, emit_string_literal, emit_simple_expr, escape_rust_interp_text, empty_emit_scope, module_emit_scope, scope_after_expr, lookup_item_by_identity, has_nested_records_node, emit_data_value_json, emit_declared_optional_row_json, EmitterOutcome, is_null_coalesce, has_service_items, order_typed_call_args_from_semantics, is_tco_eligible, is_self_recursive, emit_shared_tco_expr, tco_reassign_core, shared_tco_reassign, tco_loop_slot_name, tco_loop_iteration_lets, service_fallback_transport, effective_operation_transport, ServiceFieldSet, compute_service_fields, service_field_decls, service_field_ctors, extract_modifier_names, seed_bindings, emit_typed_if_shared, emit_typed_let_shared, child_from_key, BoundOperation, ShellResultField, ShellResultChannel, shell_emission_refusal_fact, shell_result_channel_key, shell_channel_is_capture_accounting, operation_declares_required_stderr_capture_policy, bind_operation_transport, transport_binding_refusal_fact, emit_unbound_operation_refusal, NativeEffectRealizationAdmission, NativeEffectDeclSite, native_effect_resolution, admit_native_service_effect, admit_native_resource_effect, native_effect_admission_refusal, FileVerb, FileResultField, FileResultChannel, ShellEmissionRefusal, NativeEffectContract, NativeEffectHandler};
 pub use crate::v1_compiler_emit_core_support::{EmitResult, TestProjection, escape_json_string, module_filename_collision_diagnostics, emitted_symbol_collision_diagnostics, make_indent, to_snake, to_screaming_snake, is_upper, sanitize_service_name, capitalize_first, service_var_name, to_pascal, escape_string_literal_body, unique_strings, to_string, to_string_helper, test_function_name, apply_type_template1, apply_type_template2, apply_type_template3, apply_named_template, language_spec, is_type_alias_return_node, is_type_def_item, is_type_alias_item, is_type_decl_item, is_leaf_type_item, has_mock_prefix, extract_test_projections};
 pub use crate::v1_compiler_infer::{is_lambda_expr, InferScope, build_params_scope, extend_scope, build_emit_graph_info, build_value_ref_graph_info, imported_owner_of_bare_ref, declared_return_type_node, match_unguarded_absent_arm_index, optional_match_arm_sees_present_value, expr_span, resolved_type_name, expand_type_for_field_access, is_where_refinement_type, call_args_by_name, caller_resource_requirements, established_resource_binding};
+pub use crate::v1_compiler_infer_emit_info::{CallForwardingPairing, CallForwardingSite, FnCallForwarding, declaring_span_key, type_decl_identity, type_decl_occurrence_binding, type_decl_resolution_at_identity, EmitGraphInfo, TypeSummary, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryQuestion, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf, type_summary_at_key, lookup_emit_type_summary, empty_emit_graph_info, TypeDeclIndex, type_decl_identities_of_leaf, resolve_type_decl_reference, emit_info_with_fn_type_context, emit_info_with_fn_return, emit_info_with_expected_type, is_enum_in_summaries, find_variant_parent, is_known_variant, variant_belongs_to_enum, variant_summary_key, collect_type_node_import_surface_names, collect_type_node_import_surface_occurrences, TypeSurfaceOccurrence, TypeRepr, DataVariantWireSpelling, TypeDeclResolution};
 pub use crate::v1_compiler_infer_emit_info::{SharedTypes};
-pub use crate::v1_compiler_infer_emit_info::{declaring_span_key, type_decl_occurrence_binding, type_decl_resolution_at_identity, type_decl_identity, EmitGraphInfo, TypeSummary, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryQuestion, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf, type_summary_at_key, lookup_emit_type_summary, empty_emit_graph_info, TypeDeclIndex, type_decl_identities_of_leaf, resolve_type_decl_reference, emit_info_with_fn_type_context, emit_info_with_fn_return, emit_info_with_expected_type, is_enum_in_summaries, find_variant_parent, is_known_variant, variant_belongs_to_enum, variant_summary_key, collect_type_node_import_surface_names, collect_type_node_import_surface_occurrences, TypeSurfaceOccurrence, TypeRepr, DataVariantWireSpelling, TypeDeclResolution};
 pub use crate::v1_compiler_infer_env::{UnitVariantContribution};
 pub use crate::v1_compiler_infer_env::{is_static_width_index_arm, static_width_index_arm_name, static_width_index_declaring_module, lookup_unit_variant_phantom_type, type_reference_declaration_reading, TypeEnv, TypeBinding, authored_name, lookup_type_by_name, lookup_binding_by_name, lookup_type_for, GlobalBareLookupState, empty_symbol_index, empty_type_env, declaration_ref_of_declaration_node, bare_occurrence_binding, overlay_skips_kernel_name, BareOccurrenceBinding, binding_declares_span, type_reference_declaration_ref, symbol_index_lookup, UnitVariantPhantomLookup, TypeReferenceDeclarationReading};
 pub use crate::v1_compiler_infer_items::{ItemLookup, ResolvedGraph, TypedModule, ItemInfo, item_kind, item_is_effectful_callee, ItemKind};
@@ -7265,6 +7265,11 @@ pub fn build_emit_rust_context(typed: Rc<ResolvedGraph>) -> Rc<EmitRustContext> 
             base_info.type_decl_items.clone(),
             closure_source_indices.clone(),
         );
+        let call_forwarding = v1_fn_call_forwarding_relation(
+            base_info.fn_decl_identity_items.clone(),
+            base_info.fn_decl_items.clone(),
+            closure_source_indices.clone(),
+        );
         let ctor_tag_impl_all = v1_constructor_tag_impl_type_names(
             base_info.fn_decl_identity_items.clone(),
             ctor_tag_bounds.clone(),
@@ -7293,16 +7298,23 @@ pub fn build_emit_rust_context(typed: Rc<ResolvedGraph>) -> Rc<EmitRustContext> 
             ),
             fn_decl_items: base_info.fn_decl_items.clone(),
             fn_decl_identity_items: base_info.fn_decl_identity_items.clone(),
+            fn_decl_leaf_identity: base_info.fn_decl_leaf_identity.clone(),
             fn_map_key_bounds: v1_fn_map_key_bound_table(
                 base_info.fn_decl_items.clone(),
+                base_info.fn_decl_leaf_identity.clone(),
+                call_forwarding.clone(),
                 base_info.type_decl_items.clone(),
                 map_key_bounded.clone(),
                 closure_source_indices.clone(),
             ),
             fn_equality_bounds: v1_fn_equality_bound_table(
                 base_info.fn_decl_items.clone(),
+                base_info.fn_decl_leaf_identity.clone(),
+                call_forwarding.clone(),
                 closure_source_indices.clone(),
             ),
+            fn_call_forwarding: call_forwarding.clone(),
+            fn_call_forwarding_sites: Rc::new(vec![]),
             fn_constructor_tag_bounds: ctor_tag_bounds.clone(),
             fn_ctor_tag_operand_table: ctor_tag_operands.clone(),
             constructor_tag_impl_types: ctor_tag_impl_types.clone(),
@@ -8676,6 +8688,11 @@ pub fn emit_module(
             base_info.type_decl_items.clone(),
             merged_module_source_indices(Rc::new(vec![typed_module.clone()])),
         );
+        let call_forwarding = v1_fn_call_forwarding_relation(
+            base_info.fn_decl_identity_items.clone(),
+            base_info.fn_decl_items.clone(),
+            merged_module_source_indices(Rc::new(vec![typed_module.clone()])),
+        );
         let ctor_tag_impl_all = v1_constructor_tag_impl_type_names(
             base_info.fn_decl_identity_items.clone(),
             ctor_tag_bounds.clone(),
@@ -8704,16 +8721,23 @@ pub fn emit_module(
             ),
             fn_decl_items: base_info.fn_decl_items.clone(),
             fn_decl_identity_items: base_info.fn_decl_identity_items.clone(),
+            fn_decl_leaf_identity: base_info.fn_decl_leaf_identity.clone(),
             fn_map_key_bounds: v1_fn_map_key_bound_table(
                 base_info.fn_decl_items.clone(),
+                base_info.fn_decl_leaf_identity.clone(),
+                call_forwarding.clone(),
                 base_info.type_decl_items.clone(),
                 map_key_bounded.clone(),
                 merged_module_source_indices(Rc::new(vec![typed_module.clone()])),
             ),
             fn_equality_bounds: v1_fn_equality_bound_table(
                 base_info.fn_decl_items.clone(),
+                base_info.fn_decl_leaf_identity.clone(),
+                call_forwarding.clone(),
                 merged_module_source_indices(Rc::new(vec![typed_module.clone()])),
             ),
+            fn_call_forwarding: call_forwarding.clone(),
+            fn_call_forwarding_sites: Rc::new(vec![]),
             fn_constructor_tag_bounds: ctor_tag_bounds.clone(),
             fn_ctor_tag_operand_table: ctor_tag_operands.clone(),
             constructor_tag_impl_types: ctor_tag_impl_types.clone(),
@@ -11516,8 +11540,11 @@ pub fn emit_module_full(
             data_variant_wire_spellings: emit_info.data_variant_wire_spellings.clone(),
             fn_decl_items: emit_info.fn_decl_items.clone(),
             fn_decl_identity_items: emit_info.fn_decl_identity_items.clone(),
+            fn_decl_leaf_identity: emit_info.fn_decl_leaf_identity.clone(),
             fn_map_key_bounds: emit_info.fn_map_key_bounds.clone(),
             fn_equality_bounds: emit_info.fn_equality_bounds.clone(),
+            fn_call_forwarding: emit_info.fn_call_forwarding.clone(),
+            fn_call_forwarding_sites: emit_info.fn_call_forwarding_sites.clone(),
             recursive_type_set: emit_info.recursive_type_set.clone(),
             fielded_variants: emit_info.fielded_variants.clone(),
             positional_payload_variants: emit_info.positional_payload_variants.clone(),
@@ -17332,8 +17359,22 @@ pub fn emit_typed_item(
                         data_variant_wire_spellings: emit_info.data_variant_wire_spellings.clone(),
                         fn_decl_items: emit_info.fn_decl_items.clone(),
                         fn_decl_identity_items: emit_info.fn_decl_identity_items.clone(),
+                        fn_decl_leaf_identity: emit_info.fn_decl_leaf_identity.clone(),
                         fn_map_key_bounds: emit_info.fn_map_key_bounds.clone(),
                         fn_equality_bounds: emit_info.fn_equality_bounds.clone(),
+                        fn_call_forwarding: emit_info.fn_call_forwarding.clone(),
+                        fn_call_forwarding_sites: match v1_rt::map_get(
+                            &emit_info.fn_call_forwarding.clone(),
+                            crate::v1_compiler_infer_emit_info::type_decl_identity(
+                                module_name.clone(),
+                                item_text.clone(),
+                            ),
+                        ) {
+                            Some(row_for_this_declaration) => {
+                                row_for_this_declaration.sites.clone()
+                            }
+                            std::option::Option::None => Rc::new(vec![]),
+                        },
                         recursive_type_set: emit_info.recursive_type_set.clone(),
                         fielded_variants: emit_info.fielded_variants.clone(),
                         positional_payload_variants: emit_info.positional_payload_variants.clone(),
@@ -20926,52 +20967,94 @@ pub fn v1_call_site_static_forwarded_param_names(
     }
 }
 
-pub fn v1_call_forwarding_bound_param_names(
-    generic_param_names: Rc<Vec<String>>,
+pub fn v1_fn_call_forwarding_relation(
+    fn_decl_identity_items: Rc<HashMap<String, Rc<Node>>>,
+    fn_decl_items: Rc<HashMap<String, Rc<Node>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<HashMap<String, Rc<FnCallForwarding>>> {
+    Rc::new(v1_rt::sorted_map_keys(&fn_decl_identity_items))
+        .iter()
+        .cloned()
+        .fold(
+            v1_rt::rc_empty_map::<String, Rc<FnCallForwarding>>(),
+            |acc: Rc<HashMap<String, Rc<FnCallForwarding>>>, caller_identity: String| {
+                match v1_rt::map_get(&fn_decl_identity_items, caller_identity.clone()) {
+                    Some(item) => match item.body.clone() {
+                        std::option::Option::None => acc.clone(),
+                        Some(body) => {
+                            let generics = Rc::new({
+                                let mut __result = Vec::new();
+                                for p in function_type_params(item.params.clone()).iter().cloned() {
+                                    __result.push(crate::v1_std_core::generic_param_name_at(
+                                        p.clone(),
+                                        source_indices.clone(),
+                                    ));
+                                }
+                                __result
+                            });
+                            if ((generics.clone().len() as i64) == 0) {
+                                acc.clone()
+                            } else {
+                                {
+                                    let sites = v1_call_forwarding_sites_in_body(
+                                        body.clone(),
+                                        fn_decl_items.clone(),
+                                        source_indices.clone(),
+                                        Rc::new(vec![]),
+                                    );
+                                    if ((sites.clone().len() as i64) > 0) {
+                                        v1_rt::rc_map_insert(
+                                            acc.clone(),
+                                            caller_identity.clone(),
+                                            Rc::new(FnCallForwarding {
+                                                sites: sites.clone(),
+                                            }),
+                                        )
+                                    } else {
+                                        acc.clone()
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    std::option::Option::None => acc.clone(),
+                }
+            },
+        )
+}
+
+pub fn v1_call_forwarding_sites_in_body(
     body: Rc<Node>,
     fn_decl_items: Rc<HashMap<String, Rc<Node>>>,
-    callee_bounds: Rc<HashMap<String, Rc<Vec<String>>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<Vec<String>> {
+    seed: Rc<Vec<Rc<CallForwardingSite>>>,
+) -> Rc<Vec<Rc<CallForwardingSite>>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        if ((generic_param_names.clone().len() as i64) == 0) {
-            return Rc::new(vec![]);
-        }
         let here = match (*body.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprCall { .. } => v1_call_site_forwarded_param_names(
-                body.clone(),
-                generic_param_names.clone(),
-                fn_decl_items.clone(),
-                callee_bounds.clone(),
-                source_indices.clone(),
-            ),
+            crate::v1_std_core::ExprData::ExprCall { .. } => {
+                v1_call_forwarding_site(body.clone(), fn_decl_items.clone(), source_indices.clone())
+            }
             _ => Rc::new(vec![]),
         };
         body.children.clone().iter().cloned().fold(
-            here.clone(),
-            |acc: Rc<Vec<String>>, child: Rc<Node>| {
-                crate::v1_compiler_trait_bound_witness::v1_union_bound_param_names(
+            v1_rt::concat(seed.clone(), here.clone()),
+            |acc: Rc<Vec<Rc<CallForwardingSite>>>, child: Rc<Node>| {
+                v1_call_forwarding_sites_in_body(
+                    child.clone(),
+                    fn_decl_items.clone(),
+                    source_indices.clone(),
                     acc,
-                    v1_call_forwarding_bound_param_names(
-                        generic_param_names.clone(),
-                        child.clone(),
-                        fn_decl_items.clone(),
-                        callee_bounds.clone(),
-                        source_indices.clone(),
-                    ),
                 )
             },
         )
     })
 }
 
-pub fn v1_call_site_forwarded_param_names(
+pub fn v1_call_forwarding_site(
     call: Rc<Node>,
-    generic_param_names: Rc<Vec<String>>,
     fn_decl_items: Rc<HashMap<String, Rc<Node>>>,
-    callee_bounds: Rc<HashMap<String, Rc<Vec<String>>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<Vec<String>> {
+) -> Rc<Vec<Rc<CallForwardingSite>>> {
     {
         let si = source_indices.clone();
         let callee_name = crate::v1_std_core::expr_call_func_at(call.clone(), si.clone());
@@ -20991,27 +21074,197 @@ pub fn v1_call_site_forwarded_param_names(
                         }
                         __result
                     });
-                    let callee_bound_param_names =
-                        match v1_rt::map_get(&callee_bounds, callee_name.clone()) {
-                            Some(bound) => bound.clone(),
-                            std::option::Option::None => Rc::new(vec![]),
-                        };
-                    v1_call_forwarding_forwarded_param_names(
-                        call.clone(),
-                        function_value_params(callee_params.clone()),
-                        callee_generic_param_names,
-                        callee_bound_param_names,
-                        generic_param_names,
-                        si.clone(),
-                    )
+                    Rc::new(vec![Rc::new(CallForwardingSite {
+                        callee_name: callee_name.clone(),
+                        callee_generic_param_names: callee_generic_param_names.clone(),
+                        pairings: v1_call_forwarding_pairings(
+                            function_value_params(callee_params.clone()),
+                            si.clone(),
+                            call.clone(),
+                        ),
+                    })])
                 }
             },
         }
     }
 }
 
+pub fn v1_call_forwarding_pairing(
+    cp: Rc<Node>,
+    arg_by_name: Rc<HashMap<String, Rc<Node>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<CallForwardingPairing> {
+    {
+        let si = source_indices.clone();
+        let callee_param_type_name =
+            crate::v1_compiler_infer::resolved_type_name(cp.clone(), si.clone());
+        let callee_param_type_arg_names = Rc::new({
+            let mut __result = Vec::new();
+            for c in crate::v1_compiler_infer_types::resolved_type(cp.clone())
+                .children
+                .clone()
+                .iter()
+                .cloned()
+            {
+                __result.push(crate::v1_std_core::authored_name_at(si.clone(), c.clone()));
+            }
+            __result
+        });
+        let callee_arrow_names = v1_arrow_arg_type_names(
+            crate::v1_std_core::param_node_type_expr(cp.clone()),
+            si.clone(),
+        );
+        match v1_rt::map_get(&arg_by_name, cp.name.clone()) {
+            std::option::Option::None => Rc::new(CallForwardingPairing {
+                has_actual: false,
+                callee_param_type_name: callee_param_type_name.clone(),
+                callee_param_type_arg_names: callee_param_type_arg_names.clone(),
+                arg_type_name: "".to_string(),
+                arg_type_arg_names: Rc::new(vec![]),
+                callee_arrow_names: callee_arrow_names.clone(),
+                arg_arrow_names: Rc::new(vec![]),
+            }),
+            Some(arg_node) => Rc::new(CallForwardingPairing {
+                has_actual: true,
+                callee_param_type_name: callee_param_type_name.clone(),
+                callee_param_type_arg_names: callee_param_type_arg_names.clone(),
+                arg_type_name: crate::v1_compiler_infer::resolved_type_name(
+                    arg_node.clone(),
+                    si.clone(),
+                ),
+                arg_type_arg_names: Rc::new({
+                    let mut __result = Vec::new();
+                    for c in crate::v1_compiler_infer_types::resolved_type(arg_node.clone())
+                        .children
+                        .clone()
+                        .iter()
+                        .cloned()
+                    {
+                        __result.push(crate::v1_std_core::authored_name_at(si.clone(), c.clone()));
+                    }
+                    __result
+                }),
+                callee_arrow_names: callee_arrow_names.clone(),
+                arg_arrow_names: v1_arrow_arg_type_names(
+                    crate::v1_compiler_infer_types::resolved_type(arg_node.clone()),
+                    si.clone(),
+                ),
+            }),
+        }
+    }
+}
+
+pub fn v1_call_forwarding_pairings(
+    callee_value_params: Rc<Vec<Rc<Node>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    call: Rc<Node>,
+) -> Rc<Vec<Rc<CallForwardingPairing>>> {
+    {
+        let arg_by_name = crate::v1_compiler_infer::call_args_by_name(call, source_indices.clone());
+        Rc::new({
+            let mut __result = Vec::new();
+            for cp in callee_value_params.iter().cloned() {
+                __result.push(v1_call_forwarding_pairing(
+                    cp.clone(),
+                    arg_by_name.clone(),
+                    source_indices.clone(),
+                ));
+            }
+            __result
+        })
+    }
+}
+
+pub fn v1_call_site_forwarded_param_names_from_site(
+    site: Rc<CallForwardingSite>,
+    wrapper_generic_param_names: Rc<Vec<String>>,
+    callee_bounds: Rc<HashMap<String, Rc<Vec<String>>>>,
+) -> Rc<Vec<String>> {
+    {
+        let callee_bound_param_names =
+            match v1_rt::map_get(&callee_bounds, site.callee_name.clone()) {
+                Some(bound) => bound.clone(),
+                std::option::Option::None => Rc::new(vec![]),
+            };
+        if ((callee_bound_param_names.clone().len() as i64) == 0) {
+            Rc::new(vec![])
+        } else {
+            {
+                let forwarded = Rc::new({
+                    let mut __result = Vec::new();
+                    for p in site.pairings.clone().iter().cloned() {
+                        __result.extend((*crate::v1_compiler_trait_bound_witness::v1_call_forwarding_bound_wrapper_param_names(p.callee_param_type_name.clone(), p.callee_param_type_arg_names.clone(), site.callee_generic_param_names.clone(), callee_bound_param_names.clone(), p.arg_type_name.clone(), p.arg_type_arg_names.clone(), wrapper_generic_param_names.clone())).iter().cloned());
+                    }
+                    __result
+                });
+                let arrow_forwarded = Rc::new({
+                    let mut __result = Vec::new();
+                    for p in Rc::new({
+                        let mut __result = Vec::new();
+                        for p in site.pairings.clone().iter().cloned() {
+                            if p.has_actual.clone() {
+                                __result.push(p);
+                            }
+                        }
+                        __result
+                    })
+                    .iter()
+                    .cloned()
+                    {
+                        __result.extend(
+                            (*v1_positional_bound_forwarded_names(
+                                p.callee_arrow_names.clone(),
+                                p.arg_arrow_names.clone(),
+                                callee_bound_param_names.clone(),
+                                wrapper_generic_param_names.clone(),
+                            ))
+                            .iter()
+                            .cloned(),
+                        );
+                    }
+                    __result
+                });
+                crate::v1_compiler_trait_bound_witness::v1_union_bound_param_names(
+                    crate::v1_compiler_trait_bound_witness::v1_union_bound_param_names(
+                        Rc::new(vec![]),
+                        forwarded,
+                    ),
+                    arrow_forwarded,
+                )
+            }
+        }
+    }
+}
+
+pub fn v1_call_forwarding_bound_param_names_from_relation(
+    generic_param_names: Rc<Vec<String>>,
+    sites: Rc<Vec<Rc<CallForwardingSite>>>,
+    callee_bounds: Rc<HashMap<String, Rc<Vec<String>>>>,
+) -> Rc<Vec<String>> {
+    {
+        if ((generic_param_names.clone().len() as i64) == 0) {
+            return Rc::new(vec![]);
+        }
+        sites.iter().cloned().fold(
+            Rc::new(vec![]),
+            |acc: Rc<Vec<String>>, site: Rc<CallForwardingSite>| {
+                crate::v1_compiler_trait_bound_witness::v1_union_bound_param_names(
+                    acc,
+                    v1_call_site_forwarded_param_names_from_site(
+                        site.clone(),
+                        generic_param_names.clone(),
+                        callee_bounds.clone(),
+                    ),
+                )
+            },
+        )
+    }
+}
+
 pub fn v1_fn_map_key_bound_table(
     fn_decl_items: Rc<HashMap<String, Rc<Node>>>,
+    fn_leaf_identity: Rc<HashMap<String, String>>,
+    forwarding: Rc<HashMap<String, Rc<FnCallForwarding>>>,
     type_decl_items: Rc<TypeDeclIndex>,
     type_bounds: Rc<HashMap<String, Rc<BTreeSet<String>>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -21055,6 +21308,8 @@ pub fn v1_fn_map_key_bound_table(
         v1_fn_bound_fixpoint(
             names.clone(),
             fn_decl_items.clone(),
+            fn_leaf_identity,
+            forwarding,
             source_indices.clone(),
             seed,
             (names.clone().len() as i64),
@@ -21064,6 +21319,8 @@ pub fn v1_fn_map_key_bound_table(
 
 pub fn v1_fn_equality_bound_table(
     fn_decl_items: Rc<HashMap<String, Rc<Node>>>,
+    fn_leaf_identity: Rc<HashMap<String, String>>,
+    forwarding: Rc<HashMap<String, Rc<FnCallForwarding>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<HashMap<String, Rc<Vec<String>>>> {
     {
@@ -21105,6 +21362,8 @@ pub fn v1_fn_equality_bound_table(
         v1_fn_bound_fixpoint(
             names.clone(),
             fn_decl_items.clone(),
+            fn_leaf_identity,
+            forwarding,
             source_indices.clone(),
             seed,
             (names.clone().len() as i64),
@@ -22092,6 +22351,8 @@ pub fn v1_fn_bound_total(table: Rc<HashMap<String, Rc<Vec<String>>>>) -> i64 {
 pub fn v1_fn_bound_fixpoint(
     mut __tco_loop_names: Rc<Vec<String>>,
     mut __tco_loop_fn_decl_items: Rc<HashMap<String, Rc<Node>>>,
+    mut __tco_loop_fn_leaf_identity: Rc<HashMap<String, String>>,
+    mut __tco_loop_forwarding: Rc<HashMap<String, Rc<FnCallForwarding>>>,
     mut __tco_loop_source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     mut __tco_loop_table: Rc<HashMap<String, Rc<Vec<String>>>>,
     mut __tco_loop_fuel: i64,
@@ -22103,6 +22364,10 @@ pub fn v1_fn_bound_fixpoint(
             #[allow(unused_mut)]
             let mut fn_decl_items = __tco_loop_fn_decl_items;
             #[allow(unused_mut)]
+            let mut fn_leaf_identity = __tco_loop_fn_leaf_identity;
+            #[allow(unused_mut)]
+            let mut forwarding = __tco_loop_forwarding;
+            #[allow(unused_mut)]
             let mut source_indices = __tco_loop_source_indices;
             #[allow(unused_mut)]
             let mut table = __tco_loop_table;
@@ -22111,40 +22376,78 @@ pub fn v1_fn_bound_fixpoint(
             if (fuel.clone() <= 0) {
                 return table.clone();
             }
-            let next = names.iter().cloned().fold(table.clone(), |acc: Rc<HashMap<String, Rc<Vec<String>>>>, n: String| match v1_rt::map_get(&fn_decl_items, n.clone()) {
-    Some(item) => match item.body.clone() {
-    std::option::Option::None => acc.clone(),
-    Some(body) => {
-            let generics = Rc::new({ let mut __result = Vec::new(); for p in function_type_params(item.params.clone()).iter().cloned() { __result.push(crate::v1_std_core::generic_param_name_at(p.clone(), source_indices.clone())); } __result });
-let forwarded = v1_call_forwarding_bound_param_names(generics.clone(), body.clone(), fn_decl_items.clone(), acc.clone(), source_indices.clone());
-let existing = match v1_rt::map_get(&acc, n.clone()) {
-    Some(e) => e.clone(),
-    std::option::Option::None => Rc::new(vec![]),
-};
-let merged = crate::v1_compiler_trait_bound_witness::v1_union_bound_param_names(existing.clone(), forwarded.clone());
-if ((merged.clone().len() as i64) > 0) {
-                v1_rt::rc_map_insert(acc.clone(), n.clone(), merged.clone())
-            } else {
-                acc.clone()
-            }
-},
-},
-    std::option::Option::None => acc.clone(),
-});
+            let next = names.iter().cloned().fold(
+                table.clone(),
+                |acc: Rc<HashMap<String, Rc<Vec<String>>>>, n: String| match v1_rt::map_get(
+                    &fn_decl_items,
+                    n.clone(),
+                ) {
+                    Some(item) => match item.body.clone() {
+                        std::option::Option::None => acc.clone(),
+                        Some(_) => {
+                            let generics = Rc::new({
+                                let mut __result = Vec::new();
+                                for p in function_type_params(item.params.clone()).iter().cloned() {
+                                    __result.push(crate::v1_std_core::generic_param_name_at(
+                                        p.clone(),
+                                        source_indices.clone(),
+                                    ));
+                                }
+                                __result
+                            });
+                            let sites = match v1_rt::map_get(&fn_leaf_identity, n.clone()) {
+                                Some(incumbent_identity) => {
+                                    match v1_rt::map_get(&forwarding, incumbent_identity.clone()) {
+                                        Some(forwarding_for_incumbent) => {
+                                            forwarding_for_incumbent.sites.clone()
+                                        }
+                                        std::option::Option::None => Rc::new(vec![]),
+                                    }
+                                }
+                                std::option::Option::None => Rc::new(vec![]),
+                            };
+                            let forwarded = v1_call_forwarding_bound_param_names_from_relation(
+                                generics.clone(),
+                                sites.clone(),
+                                acc.clone(),
+                            );
+                            let existing = match v1_rt::map_get(&acc, n.clone()) {
+                                Some(e) => e.clone(),
+                                std::option::Option::None => Rc::new(vec![]),
+                            };
+                            let merged =
+                                crate::v1_compiler_trait_bound_witness::v1_union_bound_param_names(
+                                    existing.clone(),
+                                    forwarded.clone(),
+                                );
+                            if ((merged.clone().len() as i64) > 0) {
+                                v1_rt::rc_map_insert(acc.clone(), n.clone(), merged.clone())
+                            } else {
+                                acc.clone()
+                            }
+                        }
+                    },
+                    std::option::Option::None => acc.clone(),
+                },
+            );
             if (v1_fn_bound_total(next.clone()) == v1_fn_bound_total(table.clone())) {
                 break next.clone();
             } else {
                 {
                     let __tco_0 = names;
                     let __tco_1 = fn_decl_items;
-                    let __tco_2 = source_indices;
-                    let __tco_3 = next.clone();
-                    let __tco_4 = v1_rt::int_sub(fuel, 1);
+                    let __tco_2 = fn_leaf_identity;
+                    let __tco_3 = forwarding;
+                    let __tco_4 = source_indices;
+                    let __tco_5 = next.clone();
+                    let __tco_6 = v1_rt::int_sub(fuel, 1);
                     __tco_loop_names = __tco_0;
                     __tco_loop_fn_decl_items = __tco_1;
-                    __tco_loop_source_indices = __tco_2;
-                    __tco_loop_table = __tco_3;
-                    __tco_loop_fuel = __tco_4;
+                    __tco_loop_fn_leaf_identity = __tco_2;
+                    __tco_loop_forwarding = __tco_3;
+                    __tco_loop_source_indices = __tco_4;
+                    __tco_loop_table = __tco_5;
+                    __tco_loop_fuel = __tco_6;
                     continue;
                 }
             }
@@ -22429,17 +22732,16 @@ pub fn emit_fn_def(
         } else {
             derived_clone_param_names_with_rc_match.clone()
         };
+        let call_forwarding_sites = emit_info.fn_call_forwarding_sites.clone();
         let self_eq_param_names = v1_fn_body_equality_bound_param_names(
             body.clone(),
             generic_param_names.clone(),
             si.clone(),
         );
-        let call_forwarding_eq_param_names = v1_call_forwarding_bound_param_names(
+        let call_forwarding_eq_param_names = v1_call_forwarding_bound_param_names_from_relation(
             generic_param_names.clone(),
-            body.clone(),
-            emit_info.fn_decl_items.clone(),
+            call_forwarding_sites.clone(),
             emit_info.fn_equality_bounds.clone(),
-            si.clone(),
         );
         let eq_param_names = crate::v1_compiler_trait_bound_witness::v1_union_bound_param_names(
             self_eq_param_names,
@@ -22456,12 +22758,10 @@ pub fn emit_fn_def(
                     emit_info.map_key_bounded_type_params.clone(),
                     si.clone(),
                 ),
-                v1_call_forwarding_bound_param_names(
+                v1_call_forwarding_bound_param_names_from_relation(
                     generic_param_names.clone(),
-                    body.clone(),
-                    emit_info.fn_decl_items.clone(),
+                    call_forwarding_sites.clone(),
                     emit_info.fn_map_key_bounds.clone(),
-                    si.clone(),
                 ),
             );
         let set_element_param_names =
@@ -32831,8 +33131,11 @@ pub fn emit_rust_fold_method_call(
                                 .clone(),
                             fn_decl_items: emit_info.fn_decl_items.clone(),
                             fn_decl_identity_items: emit_info.fn_decl_identity_items.clone(),
+                            fn_decl_leaf_identity: emit_info.fn_decl_leaf_identity.clone(),
                             fn_map_key_bounds: emit_info.fn_map_key_bounds.clone(),
                             fn_equality_bounds: emit_info.fn_equality_bounds.clone(),
+                            fn_call_forwarding: emit_info.fn_call_forwarding.clone(),
+                            fn_call_forwarding_sites: emit_info.fn_call_forwarding_sites.clone(),
                             recursive_type_set: emit_info.recursive_type_set.clone(),
                             fielded_variants: emit_info.fielded_variants.clone(),
                             positional_payload_variants: emit_info
@@ -32905,8 +33208,13 @@ pub fn emit_rust_fold_method_call(
                                     .clone(),
                                 fn_decl_items: emit_info.fn_decl_items.clone(),
                                 fn_decl_identity_items: emit_info.fn_decl_identity_items.clone(),
+                                fn_decl_leaf_identity: emit_info.fn_decl_leaf_identity.clone(),
                                 fn_map_key_bounds: emit_info.fn_map_key_bounds.clone(),
                                 fn_equality_bounds: emit_info.fn_equality_bounds.clone(),
+                                fn_call_forwarding: emit_info.fn_call_forwarding.clone(),
+                                fn_call_forwarding_sites: emit_info
+                                    .fn_call_forwarding_sites
+                                    .clone(),
                                 recursive_type_set: emit_info.recursive_type_set.clone(),
                                 fielded_variants: emit_info.fielded_variants.clone(),
                                 positional_payload_variants: emit_info
@@ -48631,7 +48939,7 @@ pub fn emit_candidate_refusal_host_method(method: String, params: String, verb: 
 }
 
 pub fn emit_candidate_compile_host_method(params: String) -> String {
-    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    fn retained_host_kernel(&self, ".to_string(), params.clone()), ") -> ! {\n".to_string()), "        let render_targets = parse_render_targets(&target);\n".to_string()), "        let pool_index = parse_dependency_pool_index(&dependency_pool_index);\n".to_string()), "        let subject = match (&entry, &source_roots.is_empty()) {\n".to_string()), "            (Some(entry_path), _) => Some(cli_run::CompileSubject::Entry(entry_path.clone())),\n".to_string()), "            (None, false) => Some(cli_run::CompileSubject::PrimaryRoot(source_roots[0].clone())),\n".to_string()), "            (None, true) => None,\n".to_string()), "        };\n".to_string()), "        if subject.is_none() {\n".to_string()), "            eprintln!(\"REFUSED: emitted compiler requires --source-root\");\n".to_string()), "            std::process::exit(2);\n".to_string()), "        }\n".to_string()), "        let run = cli_run::compile_emission(&cli_run::CompileRequest {\n".to_string()), "            subject: subject.unwrap(),\n".to_string()), "            root_demand: cli_run::RootDemandDeclaration { repository: repository.clone(), measured_root_demands: measured_root_demands.clone() },\n".to_string()), "            source_roots: source_roots.iter().cloned().collect(),\n".to_string()), "            primary_precedence: matches!(pool_index, DependencyPoolIndex::PrimaryPrecedence),\n".to_string()), "            render_targets: render_targets.iter().map(|(_, target)| target.clone()).collect(),\n".to_string()), "        });\n".to_string()), "        match &run.disposition {\n".to_string()), "            cli_run::CompileDisposition::NotExecuted { earlier_phase, cause } => {\n".to_string()), "                eprintln!(\"gunbc compile: {}: {}\", earlier_phase, cause);\n".to_string()), "                cli_run::pre_entry_phase::print_invocation_receipt();\n".to_string()), "                end_process_without_teardown(1);\n".to_string()), "            }\n".to_string()), "            cli_run::CompileDisposition::Refused { phase, cause } => {\n".to_string()), "                eprintln!(\"resolved {} sources ({})\", run.closure_modules, run.subject.scope_receipt().render());\n".to_string()), "                eprintln!(\"gunbc compile: refused at {}: {}\", phase, cause);\n".to_string()), "                for emission in &run.emissions { render_diagnostics(&emission.result); }\n".to_string()), "                cli_run::pre_entry_phase::print_invocation_receipt();\n".to_string()), "                end_process_without_teardown(1);\n".to_string()), "            }\n".to_string()), "            cli_run::CompileDisposition::Completed { emitted_count } => {\n".to_string()), "                eprintln!(\"resolved {} sources ({})\", run.closure_modules, run.subject.scope_receipt().render());\n".to_string()), "                let multi_target = run.emissions.len() > 1;\n".to_string()), "                let mut total_diagnostics = 0usize;\n".to_string()), "                for emission in &run.emissions {\n".to_string()), "                    let target_dir = if multi_target { format!(\"{}/{}\", output_dir, emission.target_name) } else { output_dir.clone() };\n".to_string()), "                    if let Err(refusal) = write_output_files(&target_dir, &emission.result) { refusal.verdict().apply(); }\n".to_string()), "                    if multi_target { eprintln!(\"compiled[{}]: {} files emitted, {} diagnostics\", emission.target_name, emission.result.files.len(), emission.result.diagnostics.len()); }\n".to_string()), "                    render_diagnostics(&emission.result);\n".to_string()), "                    total_diagnostics += emission.result.diagnostics.len();\n".to_string()), "                }\n".to_string()), "                eprintln!(\"compiled: {} files emitted, {} diagnostics\", emitted_count, total_diagnostics);\n".to_string()), "                cli_run::pre_entry_phase::print_invocation_receipt();\n".to_string()), "                end_process_without_teardown(0);\n".to_string()), "            }\n".to_string()), "        }\n".to_string()), "    }\n".to_string())
+    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    fn retained_host_kernel(&self, ".to_string(), params.clone()), ") -> ! {\n".to_string()), "        let render_targets = parse_render_targets(&target);\n".to_string()), "        let pool_index = parse_dependency_pool_index(&dependency_pool_index);\n".to_string()), "        let subject = match (&entry, &source_roots.is_empty()) {\n".to_string()), "            (Some(entry_path), _) => Some(cli_run::CompileSubject::Entry(entry_path.clone())),\n".to_string()), "            (None, false) => Some(cli_run::CompileSubject::PrimaryRoot(source_roots[0].clone())),\n".to_string()), "            (None, true) => None,\n".to_string()), "        };\n".to_string()), "        if subject.is_none() {\n".to_string()), "            eprintln!(\"REFUSED: emitted compiler requires --source-root; --source-dir remains a seed-retained host boundary\");\n".to_string()), "            std::process::exit(2);\n".to_string()), "        }\n".to_string()), "        let run = cli_run::compile_emission(&cli_run::CompileRequest {\n".to_string()), "            subject: subject.unwrap(),\n".to_string()), "            root_demand: cli_run::RootDemandDeclaration { repository: repository.clone(), measured_root_demands: measured_root_demands.clone() },\n".to_string()), "            source_roots: source_roots.iter().cloned().collect(),\n".to_string()), "            primary_precedence: matches!(pool_index, DependencyPoolIndex::PrimaryPrecedence),\n".to_string()), "            render_targets: render_targets.iter().map(|(_, target)| target.clone()).collect(),\n".to_string()), "        });\n".to_string()), "        match &run.disposition {\n".to_string()), "            cli_run::CompileDisposition::NotExecuted { earlier_phase, cause } => {\n".to_string()), "                eprintln!(\"gunbc compile: {}: {}\", earlier_phase, cause);\n".to_string()), "                cli_run::pre_entry_phase::print_invocation_receipt();\n".to_string()), "                end_process_without_teardown(1);\n".to_string()), "            }\n".to_string()), "            cli_run::CompileDisposition::Refused { phase, cause } => {\n".to_string()), "                eprintln!(\"resolved {} sources ({})\", run.closure_modules, run.subject.scope_receipt().render());\n".to_string()), "                eprintln!(\"gunbc compile: refused at {}: {}\", phase, cause);\n".to_string()), "                for emission in &run.emissions { render_diagnostics(&emission.result); }\n".to_string()), "                cli_run::pre_entry_phase::print_invocation_receipt();\n".to_string()), "                end_process_without_teardown(1);\n".to_string()), "            }\n".to_string()), "            cli_run::CompileDisposition::Completed { emitted_count } => {\n".to_string()), "                eprintln!(\"resolved {} sources ({})\", run.closure_modules, run.subject.scope_receipt().render());\n".to_string()), "                let multi_target = run.emissions.len() > 1;\n".to_string()), "                let mut total_diagnostics = 0usize;\n".to_string()), "                for emission in &run.emissions {\n".to_string()), "                    let target_dir = if multi_target { format!(\"{}/{}\", output_dir, emission.target_name) } else { output_dir.clone() };\n".to_string()), "                    if let Err(refusal) = write_output_files(&target_dir, &emission.result) { refusal.verdict().apply(); }\n".to_string()), "                    if multi_target { eprintln!(\"compiled[{}]: {} files emitted, {} diagnostics\", emission.target_name, emission.result.files.len(), emission.result.diagnostics.len()); }\n".to_string()), "                    render_diagnostics(&emission.result);\n".to_string()), "                    total_diagnostics += emission.result.diagnostics.len();\n".to_string()), "                }\n".to_string()), "                eprintln!(\"compiled: {} files emitted, {} diagnostics\", emitted_count, total_diagnostics);\n".to_string()), "                cli_run::pre_entry_phase::print_invocation_receipt();\n".to_string()), "                end_process_without_teardown(0);\n".to_string()), "            }\n".to_string()), "        }\n".to_string()), "    }\n".to_string())
 }
 
 pub fn emit_candidate_cli_host(crate_name: String) -> String {
