@@ -23,17 +23,16 @@ import v1.std.core {
   OccurrenceTransportViolation,
   ExprData, MatchPattern, field_binding_name_at, field_binding_pattern, arg_name_at, arg_value,
   arm_pattern, arm_guard, arm_body, field_init_node_name_at, field_init_node_value,
-  UnaryOpKind, StringPart, Node, Token, NewlineIndex, newline_index_from_chars,
+  UnaryOpKind, StringPart, Node, ModuleTokens, NewlineIndex, newline_index_from_chars,
   field_access_field_at, expr_call_func_at, lambda_param_names_at, record_lit_type_name_at,
   foreach_variable_at, expr_method_name_at, InternTable, empty_intern_table, pre_intern_tokens,
   DeclarationMarker, Unmarked, TestMarked, TestCodeReferenced, FunctionValueBinding, LocalValueBinding, VariantValueBinding,
   MatchBoundBinding, ServiceValueBinding
 }
 
-import v1.compiler.tokenize { tokenize_artifact }
+import v1.compiler.tokenize { tokenize_artifact, module_tokens }
 
 import v1.compiler.parse {
-  parse_with_table,
   parse_with_table_in_occurrence_scope,
   ParseResult,
   census_heads_body_stand_in,
@@ -161,7 +160,7 @@ type FrontendAccum {
 // tokenize_artifact result and binds against that same parse, so the two halves cannot observe
 // different sources.
 type FrontendPrepared {
-  tokens: List<Token>
+  input: ModuleTokens
   newline_index: NewlineIndex
 }
 
@@ -1351,11 +1350,11 @@ fn parse_frontend_files(sources: List<SourceFile>, table: InternTable, allocator
     // converted, carried out on the artifact, rather than converting `s.content` a second time.
     let si = newline_index_from_chars(file: s.path, char_codes: artifact.source_chars)
     FrontendPrepared {
-      tokens: artifact.tokens,
+      input: module_tokens(artifact: artifact),
       newline_index: si,
     }
   )
-  let intern_table = prepared |> fold(init: table, f: (t, p) => pre_intern_tokens(tokens: p.tokens, table: t))
+  let intern_table = prepared |> fold(init: table, f: (t, p) => pre_intern_tokens(tokens: p.input.tokens, table: t))
   prepared |> fold(init: FrontendAccum {
     parse_results: [],
     module_inputs: [],
@@ -1364,7 +1363,7 @@ fn parse_frontend_files(sources: List<SourceFile>, table: InternTable, allocator
     occurrence_allocator: allocator,
   }, f: (acc, p) =>
     let parsed = parse_with_table_in_occurrence_scope(
-      tokens: p.tokens,
+      input: p.input,
       source_indices: map_insert(
         empty_map(),
         p.newline_index.file,
@@ -1516,18 +1515,18 @@ fn parse_revision_declarations_with_environment(
   }, f: (acc, s) =>
     let artifact = tokenize_artifact(source: s.content, file: s.path, env: environment)
     let p = FrontendPrepared {
-      tokens: artifact.tokens,
+      input: module_tokens(artifact: artifact),
       // The same one conversion per file as `parse_frontend_files` above.
       newline_index: newline_index_from_chars(file: s.path, char_codes: artifact.source_chars),
     }
     let parsed = parse_with_table_in_occurrence_scope(
-      tokens: p.tokens,
+      input: p.input,
       source_indices: map_insert(
         empty_map(),
         p.newline_index.file,
         p.newline_index
       ),
-      intern_table: pre_intern_tokens(tokens: p.tokens, table: acc.intern_table),
+      intern_table: pre_intern_tokens(tokens: p.input.tokens, table: acc.intern_table),
       occurrence_allocator: acc.occurrence_allocator,
       env: environment
     )

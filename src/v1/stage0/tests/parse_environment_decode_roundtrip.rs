@@ -28,6 +28,38 @@ use v1_compiler::extdeps_languages_dag_syntax::dag_parse_environment;
 
 const ENVIRONMENT_MODULE_PATH: &str = "dag/extdeps/languages/dag/syntax.dag";
 
+#[test]
+fn comment_policy_belongs_to_the_revision_being_parsed() {
+    use std::rc::Rc;
+    use v1_compiler::v1_compiler_compile::{
+        parse_revision_declarations_with_environment, SourceFile,
+    };
+    use v1_compiler::v1_std_core::diagnostic_to_message;
+
+    let live = dag_parse_environment();
+    let mut wire = serde_json::to_value(&*live).unwrap();
+    assert!(wire
+        .as_object_mut()
+        .unwrap()
+        .remove("source_comment_ban")
+        .is_some());
+    let old = decode_environment_wire(&wire, "pre-ban", OperatorRowAuthority::Declared).unwrap();
+    let files = Rc::new(im::vector![Rc::new(SourceFile {
+        path: "probe.dag".into(),
+        content: "module gunbc.roadmap.probe\n// legacy\ndata x: Int = 1".into(),
+    })]);
+    let before = parse_revision_declarations_with_environment(files.clone(), old);
+    assert!(before.diagnostics.is_empty());
+    assert_eq!(before.modules.len(), 1);
+    let after = parse_revision_declarations_with_environment(files, live);
+    assert!(after.modules.is_empty());
+    assert_eq!(after.diagnostics.len(), 1);
+    assert_eq!(
+        diagnostic_to_message(after.diagnostics[0].diagnostic.clone()),
+        "source_comment_forbidden"
+    );
+}
+
 /// The environment decoded from live-tree source equals the one compiled into this binary.
 ///
 /// Whole-value equality rather than a field probe: every item form, every operator row with its

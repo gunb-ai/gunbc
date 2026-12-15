@@ -12,7 +12,7 @@ import std.source_annotation {
   keyed_annotation_rows_agree,
   source_annotation_graph_rows
 }
-import v1.compiler.tokenize { tokenize_artifact }
+import v1.compiler.tokenize { tokenize_artifact, module_tokens }
 import v1.compiler.parse { parse_with_table, ParseWithTableResult }
 import v1.compiler.annotation_bind {
   KeyedAnnotationRegion,
@@ -53,7 +53,7 @@ type GapParse {
 fn gap_parse(source: String) -> GapParse {
   let artifact = tokenize_artifact(source: source, file: gap_fixture_file, env: dag_parse_environment)
   let parsed = parse_with_table(
-    tokens: artifact.tokens,
+    input: module_tokens(artifact: artifact),
     source_indices: map_insert(empty_map(), gap_fixture_file, build_newline_index(file: gap_fixture_file, source: source)),
     intern_table: empty_intern_table(),
   )

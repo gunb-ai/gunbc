@@ -36,7 +36,7 @@ import std.types { Bool, Int, String, List }
 import std.process { ProcessExit, exit_failure, ExitSuccess }
 import std.optional { Absent, Present }
 import extdeps.languages.dag.syntax { dag_parse_environment }
-import v1.compiler.tokenize { tokenize }
+import v1.compiler.tokenize { tokenize_module }
 import v1.compiler.parse { parse_with_table, ParseWithTableResult }
 import v1.std.core { build_newline_index, empty_intern_table }
 import v2.compiler.parse { parse_module_prepared }
@@ -69,7 +69,7 @@ fn v1_verdict(layout: String) -> String {
   let file = layout_file(layout: layout)
   let src = layout_source(layout: layout)
   let parsed = parse_with_table(
-    tokens: tokenize(source: src, file: file, env: dag_parse_environment),
+    input: tokenize_module(source: src, file: file, env: dag_parse_environment),
     source_indices: map_insert(empty_map(), file, build_newline_index(file: file, source: src)),
     intern_table: empty_intern_table(),
   )

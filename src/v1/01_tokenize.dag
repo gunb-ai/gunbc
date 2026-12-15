@@ -11,7 +11,7 @@ import std.unicode.types { unicode_scalar }
 import v1.std.core {
   make_file_span, render_span_location_of, render_span_location, file_has_no_lexemes,
   NewlineIndex,
-  Token, TokenShape,
+  Token, TokenShape, ModuleTokens,
   ShKeyword,
   ShLBrace, ShRBrace, ShLParen, ShRParen, ShLBracket, ShRBracket,
   ShLt, ShGt, ShLe, ShGe, ShFatArrow, ShArrow,
@@ -61,11 +61,6 @@ type TokenizerState {
 type ScanStep
   = ScannedToken { result: ScanResult }
   | ScannedAnnotation { pos: Int, capture: UnboundAnnotationCapture, interp_depth: List<Int> }
-
-// tokenize keeps returning List<Token> and is the SEMANTIC PROJECTION, so every existing caller
-// (compile.dag, the parser, the Rust seed tests) is untouched by construction. tokenize_artifact is
-// the authored result. The projection direction is one-way on purpose: a semantic consumer cannot
-// reach annotation text.
 
 type V1LexArtifact {
   tokens: List<Token>
@@ -249,6 +244,20 @@ fn tokenize_artifact(source: String, file: String, env: ParseEnvironment) -> V1L
     // conversion of `source`; there is no second one on the ingest route.
     source_chars: src.source_chars
   }
+}
+
+fn module_tokens(artifact: V1LexArtifact) -> ModuleTokens {
+  ModuleTokens {
+    tokens: artifact.tokens,
+    first_comment_at: match artifact.annotations |> first {
+      Present { value: capture } => Present { value: capture.origin }
+      Absent => none
+    }
+  }
+}
+
+fn tokenize_module(source: String, file: String, env: ParseEnvironment) -> ModuleTokens {
+  module_tokens(artifact: tokenize_artifact(source: source, file: file, env: env))
 }
 
 fn tokenize(source: String, file: String, env: ParseEnvironment) -> List<Token> {

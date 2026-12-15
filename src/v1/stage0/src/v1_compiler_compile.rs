@@ -62,13 +62,13 @@ pub use crate::v1_compiler_normalize::{normalize_graph, NormalizeResult};
 use crate::v1_compiler_ownership::OwnershipDecision::*;
 pub use crate::v1_compiler_ownership::{analyze_ownership, OwnershipDecision, OwnershipProof};
 pub use crate::v1_compiler_parse::{
-    census_heads_body_stand_in, parse_with_table, parse_with_table_in_occurrence_scope, ParseResult,
+    census_heads_body_stand_in, parse_with_table_in_occurrence_scope, ParseResult,
 };
 pub use crate::v1_compiler_resolve::{
     module_occurrence_input, module_occurrence_input_node, module_occurrence_input_transport,
     resolve_modules_with_occurrence_transport, ModuleGraph, ModuleOccurrenceInput,
 };
-pub use crate::v1_compiler_tokenize::tokenize_artifact;
+pub use crate::v1_compiler_tokenize::{module_tokens, tokenize_artifact};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::v1_std_core::CallSemantics::{
@@ -113,7 +113,7 @@ pub use crate::v1_std_core::{
     resource_use_resource, CallSemantics, CallTargetIdentity, Cardinality, CompileResult,
     CompilerDiagnostic, Connective, DeclarationMarker, ErrorNode, ExprData, ExprErrorKind,
     FieldAccessStyle, FieldSummary, FieldValueShape, InferredNode, InternTable, MatchPattern,
-    MethodSemantics, NewlineIndex, Node, ResolvedCallFormal, StringPart, TextFile, Token,
+    MethodSemantics, ModuleTokens, NewlineIndex, Node, ResolvedCallFormal, StringPart, TextFile,
     UnaryOpKind, VarBindingKind,
 };
 use crate::NonEmptyBTreeSet;
@@ -174,7 +174,7 @@ pub struct FrontendAccum {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FrontendPrepared {
-    pub tokens: Rc<Vec<Rc<Token>>>,
+    pub input: Rc<ModuleTokens>,
     pub newline_index: Rc<NewlineIndex>,
 }
 
@@ -3157,7 +3157,7 @@ pub fn parse_frontend_files(
                         artifact.source_chars.clone(),
                     );
                     Rc::new(FrontendPrepared {
-                        tokens: artifact.tokens.clone(),
+                        input: crate::v1_compiler_tokenize::module_tokens(artifact.clone()),
                         newline_index: si.clone(),
                     })
                 });
@@ -3167,7 +3167,7 @@ pub fn parse_frontend_files(
         let intern_table = prepared.iter().cloned().fold(
             table.clone(),
             |t: Rc<InternTable>, p: Rc<FrontendPrepared>| {
-                crate::v1_std_core::pre_intern_tokens(p.tokens.clone(), t)
+                crate::v1_std_core::pre_intern_tokens(p.input.tokens.clone(), t)
             },
         );
         prepared.iter().cloned().fold(
@@ -3180,7 +3180,7 @@ pub fn parse_frontend_files(
             }),
             |acc: Rc<FrontendAccum>, p: Rc<FrontendPrepared>| {
                 let parsed = crate::v1_compiler_parse::parse_with_table_in_occurrence_scope(
-                    p.tokens.clone(),
+                    p.input.clone(),
                     v1_rt::rc_map_insert(
                         v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
                         p.newline_index.file.clone(),
@@ -3356,21 +3356,21 @@ pub fn parse_revision_declarations_with_environment(
                     environment.clone(),
                 );
                 let p = Rc::new(FrontendPrepared {
-                    tokens: artifact.tokens.clone(),
+                    input: crate::v1_compiler_tokenize::module_tokens(artifact.clone()),
                     newline_index: crate::v1_std_core::newline_index_from_chars(
                         s.path.clone(),
                         artifact.source_chars.clone(),
                     ),
                 });
                 let parsed = crate::v1_compiler_parse::parse_with_table_in_occurrence_scope(
-                    p.tokens.clone(),
+                    p.input.clone(),
                     v1_rt::rc_map_insert(
                         v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
                         p.newline_index.file.clone(),
                         p.newline_index.clone(),
                     ),
                     crate::v1_std_core::pre_intern_tokens(
-                        p.tokens.clone(),
+                        p.input.tokens.clone(),
                         acc.intern_table.clone(),
                     ),
                     acc.occurrence_allocator.clone(),

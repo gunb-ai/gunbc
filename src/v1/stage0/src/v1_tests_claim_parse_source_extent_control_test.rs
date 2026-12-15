@@ -13,7 +13,7 @@ pub use crate::v1_compiler_parse::{
     parse_with_table, ErasedScopeRelation, ErasedSourceScope, ErasedSourceScopeKind,
     ParseWithTableResult, ParsedSourceExtent,
 };
-pub use crate::v1_compiler_tokenize::tokenize;
+pub use crate::v1_compiler_tokenize::tokenize_module;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 pub use crate::v1_std_core::NewlineIndex;
@@ -43,7 +43,7 @@ pub fn extent_fixture_source() -> String {
 
 pub fn parse_fixture(source: String) -> Rc<ParseWithTableResult> {
     crate::v1_compiler_parse::parse_with_table(
-        crate::v1_compiler_tokenize::tokenize(
+        crate::v1_compiler_tokenize::tokenize_module(
             source.clone(),
             extent_fixture_file(),
             dag_parse_environment(),

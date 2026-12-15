@@ -12,7 +12,7 @@ pub use crate::std_occurrence_identity::{
 };
 pub use crate::std_types::{Bool, List, NonEmptyStr};
 pub use crate::v1_compiler_parse::{parse_with_table, ParseWithTableResult};
-pub use crate::v1_compiler_tokenize::tokenize;
+pub use crate::v1_compiler_tokenize::tokenize_module;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 pub use crate::v1_std_core::NewlineIndex;
@@ -33,7 +33,7 @@ pub fn postcondition_fixture_file() -> String {
 
 pub fn parse_chain_source(source: String) -> Rc<ParseWithTableResult> {
     crate::v1_compiler_parse::parse_with_table(
-        crate::v1_compiler_tokenize::tokenize(
+        crate::v1_compiler_tokenize::tokenize_module(
             source.clone(),
             postcondition_fixture_file(),
             dag_parse_environment(),

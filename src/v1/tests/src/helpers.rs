@@ -45,7 +45,7 @@ pub fn parse_source(source: &str) -> Rc<ParseResult> {
 }
 
 pub fn parse_source_named(filename: &str, source: &str) -> Rc<ParseResult> {
-    let tokens = v1_compiler::v1_compiler_tokenize::tokenize(
+    let tokens = v1_compiler::v1_compiler_tokenize::tokenize_module(
         source.to_string(),
         filename.to_string(),
         v1_compiler::extdeps_languages_dag_syntax::dag_parse_environment(),

@@ -12,7 +12,7 @@ import std.source_annotation {
   source_annotation_graph_rows
 }
 import extdeps.languages.dag.syntax { dag_parse_environment, strip_line_comment_delimiter }
-import v1.compiler.tokenize { tokenize_artifact }
+import v1.compiler.tokenize { tokenize_artifact, module_tokens }
 import v1.compiler.parse { parse_with_table, ParsedSourceExtents }
 import v1.compiler.annotation_bind { bind_annotations, keyed_annotation_regions }
 import v1.std.core { build_newline_index, empty_intern_table }
@@ -129,7 +129,7 @@ fn v1_agree_products(source: String) -> AgreementProducts {
   let file = "zqx_agree.dag"
   let artifact = tokenize_artifact(source: source, file: file, env: dag_parse_environment)
   let parsed = parse_with_table(
-    tokens: artifact.tokens,
+    input: module_tokens(artifact: artifact),
     source_indices: map_insert(empty_map(), file, build_newline_index(file: file, source: source)),
     intern_table: empty_intern_table(),
   )

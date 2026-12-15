@@ -8,7 +8,7 @@ import std.host_text { string_split_on }
 import std.types { List, Map }
 
 import std.syntax {
-  ParseEnvironment,
+  ParseEnvironment, SourceCommentBan,
   ItemForm, ItemFormKind, FuncForm, StructForm, EnumForm, TypeAliasForm, ModuleForm, OtherForm,
   BodyKind,
   ExprBody, BlockBody, TypeBody, ValueBody, NoBody, AliasBody,
@@ -184,6 +184,19 @@ data dag_parse_environment: ParseEnvironment = ParseEnvironment {
   syntax_spec: dag_syntax_spec,
   non_name_keywords: dag_non_name_keywords,
   non_pattern_binder_keywords: dag_non_pattern_binder_keywords,
+  source_comment_ban: Present { value: SourceCommentBan {
+    namespaces: ["gunbc.roadmap.", "test.claim.roadmap.", "gunbc.planning.", "test.claim.planning."],
+    except_modules: ["gunbc.roadmap.roadmap_authority"],
+  } },
+}
+
+fn module_refuses_source_comments(env: ParseEnvironment, module_name: String) -> Bool {
+  match env.source_comment_ban {
+    Absent => false
+    Present { value: ban } =>
+      (ban.namespaces |> any(prefix => starts_with(s: module_name, prefix: prefix))) &&
+        !(ban.except_modules |> any(name => name == module_name))
+  }
 }
 
 // THE .dag ANNOTATION SPELLING: the `//` delimiter stripped and rendered, once, for every realization that captures .dag comments -- v1.compiler.annotation_bind and v2.compiler.parse attach through it. render_annotation_block's consumer is the round trip in v1.tests.claim.annotation_gap_round_trip_test, which renders a parsed graph back into source and re-parses it. No production .dag-source renderer exists yet; one that rewrites authored .dag from the semantic graph must write prose back through this spelling or it drops it.
