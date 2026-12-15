@@ -7,24 +7,6 @@ import extdeps.numeric.base16 { base16_word_value_upper, base16_text_is_uppercas
 import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
 
-// THE SHAPE OF /proc/net/tcp AND /proc/net/tcp6 (proc(5), "/proc/net/tcp"): one header line, then
-// one row per socket, whitespace-separated. The fields this module reads are the second
-// (local_address: the kernel's uppercase-hex IP (%08X), a colon, the kernel's uppercase 4-hex-digit
-// port (%04X) -- both read through base16_word_value_upper, which refuses the lowercase a-f), the
-// fourth (st: the socket state as two
-// hex digits, where 0A is TCP_LISTEN -- include/net/tcp_states.h), the eighth (uid: the socket's
-// owner's effective uid, decimal) and the tenth (inode: the socket's
-// inode, the number /proc/<pid>/fd/N names as `socket:[inode]`). Everything else on the row is
-// carried past. The port is the same 16-bit hex field in both files; only the address width
-// differs (8 hex digits for v4, 32 for v6), and this parser reads the port from the right of the
-// colon so the width is not its business.
-//
-// WHAT THIS ESTABLISHES: which local ports have a socket in LISTEN state on the host whose procfs
-// was read, whatever bound them. It does not say which process owns the socket (that is the inode
-// joined through /proc/<pid>/fd, a separate read) and it says nothing about a listener in another
-// network namespace -- a container with its own netns has its own /proc/net/tcp. A consumer that
-// needs "nothing listens on this port on this host" reads both files and, when containers may
-// hold the port, the host's namespace is the one the enrolled address reaches.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -34,15 +16,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
 
 data tcp_listen_state_hex: String = "0A"
 
-// THE LOCAL PORT IS std.types Port WHERE ONE IS BOUND, AND TWO SEPARATE CHECKS GUARD IT. The field
-// is the kernel's fixed-width %04X port column (net/ipv4/tcp_ipv4.c, get_tcp4_sock): exactly four
-// uppercase hex digits -- that WIDTH is upstream SYNTAX, this module's own fact (proc(5)), enforced in
-// tcp_socket_row by base16's ceiling plus a floor this module adds; it is NOT a stand-in for the port
-// range. The DOMAIN bound -- which decoded values are admissible Ports (RFC 793 / RFC 9293's 16-bit
-// field, reserved 0 excluded) -- is std.types checked_port (gunbc.design_ruling::
-// where_refinements_retire_for_checked_constructors); within four digits it is the only thing that
-// refuses, and 0000 stays the kernel's marker for a socket with no bound port (checked_port has no
-// constructor for 0, RFC 6335 §6), so the row answers TcpPortUnbound rather than carrying 0 as a port.
 type TcpLocalPort
   = TcpPortBound { port: Port }
   | TcpPortUnbound
@@ -77,12 +50,6 @@ fn tcp_socket_row(line: String) -> TcpSocketRow? {
         Present { value: uid } => {
           let parts = split(s: local, delimiter: ":")
           if length(parts) != 2 { none } else {
-            // THE ADDRESS COLUMN is the kernel's uppercase hex too (net/ipv4/tcp_ipv4.c, get_tcp4_sock:
-            // %08X for v4; the tcp6 address is eight such words = 32 uppercase hex digits). It is decoded
-            // as bytes by tcp_local_ipv4_dotted_little_endian (also upper-only), but the ROW PARSE fails
-            // closed on the whole column here, so a lowercase or non-hex address is refused naming the
-            // line rather than silently stored. Byte-aligned (even length) and nonempty, every digit in
-            // the UPPER alphabet via base16_text_is_uppercase.
             match get(xs: parts, index: 0) {
               Absent => none
               Present { value: addr } =>
@@ -92,15 +59,6 @@ fn tcp_socket_row(line: String) -> TcpSocketRow? {
                   match get(xs: parts, index: 1) {
                     Absent => none
                     Present { value: port_hex } =>
-                      // THE KERNEL PRINTS THIS COLUMN AS %04X (net/ipv4/tcp_ipv4.c, get_tcp4_sock): exactly
-                      // four UPPERCASE hex digits. That fixed width and case are the upstream's own SYNTAX and
-                      // this module's concern -- not a stand-in for the port range. base16 gives the hex-digit
-                      // syntax; its either-case base16_word_value would read '01bb' as 0x01BB = 443, so this
-                      // column reads through base16_word_value_upper (the rows' UPPER column is the alphabet
-                      // authority), which refuses the lowercase a-f as the non-canonical spelling. base16 gives
-                      // a length CEILING (max_digits: 4 refuses a 6-digit word like "0001BB") but no floor, so
-                      // this module supplies the missing one and refuses a short word like "1BB". The DOMAIN
-                      // bound is separate and stays std.types checked_port.
                       if string_length(s: port_hex) < 4 {
                         none
                       } else {
@@ -129,9 +87,6 @@ fn tcp_socket_row(line: String) -> TcpSocketRow? {
   }
 }
 
-// The table: the header line is skipped by its first field ("sl"), blank lines are skipped, and
-// a row that does not carry the two fields this module reads refuses the whole table naming the
-// line -- a socket table with an unreadable row is not a table with fewer sockets.
 fn proc_net_tcp_table(text: String) -> ProcNetTcpTable {
   let lines = filter(split(s: text, delimiter: "\n"), l => trim(s: l) != "")
   fold(lines, init: ProcNetTcpParsed { rows: [] as List<TcpSocketRow> }, f: (acc, line) =>
@@ -151,12 +106,6 @@ fn proc_net_tcp_table(text: String) -> ProcNetTcpTable {
     })
 }
 
-// THE IPv4 ADDRESS HALF OF local_address, dotted. The kernel prints the __be32 address with %08X --
-// exactly eight UPPERCASE hex digits, so this column reads through base16_word_value_upper (the rows'
-// UPPER column is the alphabet authority) and refuses the lowercase a-f as the non-canonical spelling,
-// exactly as the port column does. Read as a host-order word, on a little-endian host (x86_64,
-// aarch64 -- every machine this repository reads) the four octets appear REVERSED: 127.0.0.1 is
-// 0100007F. A 32-digit tcp6 address is not an IPv4 address and answers none.
 fn tcp_local_ipv4_dotted_little_endian(local_address: String) -> String? {
   match get(xs: split(s: local_address, delimiter: ":"), index: 0) {
     Absent => none

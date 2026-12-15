@@ -11,35 +11,15 @@ import gunbc.instruments.multi_module_compile_fixture {
   delta_cmp_at_least,
 }
 
-// Durable witness for the retired failure mode
-// gunbc.recurring_failure_mode.annotation_inside_a_declaration_body_is_invisible_to_the_authoring_gate.
-// That row recorded a `//` annotation inside a declaration body refusing as a blocking error on the
-// compile path. #13754 deleted that refusal: a comment attaches to its gap anywhere in a file
-// (gunbc.design_argument::source_annotations), so the class no longer has a writable invalid state. This witness keeps the
-// executed evidence enrolled (gunbc.design_argument::guarantee_ladder meta-obligation 4): a source carrying comments in a
-// function body, a match arm, trailing a statement and between list elements compiles with the
-// same diagnostics as the same source with every comment stripped.
-//
-// PRECISION (gunbc.compile_diagnostic_census): a census carries the whole compile's rows, imported
-// closure included, so the positive wall is the differential form -- two sources differing only in
-// their comments, where the shared closure cancels -- not a zero count.
-
 
 data commented_source: String = "module zqx_annot_body\nimport std.types { Int, List }\nimport std.optional { Optional, Absent, Present }\nfn zqx_pick(o: Optional<Int>) -> Int {\n  // inside the body, before the first statement\n  let base = 1 // trailing after a let\n  match o {\n    // inside the match, above an arm\n    Present { value: v } => v + base // trailing on an arm\n    Absent => base\n  }\n  // before the closing brace\n}\ndata zqx_rows: List<Int> = [\n  1, // trailing on a list element\n  // between list elements\n  2,\n]\n"
 
 data stripped_source: String = "module zqx_annot_body\nimport std.types { Int, List }\nimport std.optional { Optional, Absent, Present }\nfn zqx_pick(o: Optional<Int>) -> Int {\n  let base = 1\n  match o {\n    Present { value: v } => v + base\n    Absent => base\n  }\n}\ndata zqx_rows: List<Int> = [\n  1,\n  2,\n]\n"
 
-// RED CONTROL SOURCE: the stripped source with one unresolved name, so the census demonstrably
-// reports a blocking diagnostic that originates in this fixture.
 data broken_source: String = "module zqx_annot_body\nimport std.types { Int, List }\nimport std.optional { Optional, Absent, Present }\nfn zqx_pick(o: Optional<Int>) -> Int {\n  let base = zqx_not_declared\n  match o {\n    Present { value: v } => v + base\n    Absent => base\n  }\n}\ndata zqx_rows: List<Int> = [\n  1,\n  2,\n]\n"
 
 
-// THE WALL: comments in every in-body position change no diagnostic, blocking or advisory.
 test fn w_in_body_comments_leave_the_census_unchanged() -> CompileFixtureRow {
-  // PORT NOTE (L2-pre): the two-census whole-histogram equality becomes ONE CensusPairExpected
-  // row -- the runner compiles BOTH sources with the same census fold inside one panic boundary,
-  // and a side that cannot be taken is the runner's typed CensusPairNotRunnable naming which
-  // side, which is the fail-closed form of the seed's -1 sentinels.
   row_census_pair(
     fixture: single_module_fixture(source: inline_fixture_module(content: commented_source)),
     source_b: stripped_source,
@@ -47,13 +27,7 @@ test fn w_in_body_comments_leave_the_census_unchanged() -> CompileFixtureRow {
   )
 }
 
-// ADEQUACY CONTROL: the same census sees a blocking error introduced in this fixture, so the
-// agreement above is the compiler's judgment and not an instrument that reports nothing.
 test fn w_census_sees_a_blocking_error_in_the_fixture() -> CompileFixtureRow {
-  // PORT NOTE (L2-pre): green >= 0 && red > green over the SAME shared closure becomes a
-  // CountDelta on the total blocking projection -- the broken side exceeds the stripped side by
-  // at least one blocking row; both-ran is typed into the pair row (CensusPairNotRunnable names
-  // the side that cannot be taken), mirroring the seed's green >= 0 adequacy precondition.
   row_census_pair(
     fixture: single_module_fixture(source: inline_fixture_module(content: broken_source)),
     source_b: stripped_source,

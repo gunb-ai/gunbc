@@ -8,9 +8,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE ENROLLED CAX GUESTS HAVE NO MICROVM SUPPLY, AND THE FABRIC PATH SAYS WHY. Read off the
-// production enrollment rows, so removing the guests' backing or the provider fact makes this red: the
-// refusal names the cited offer whose nested-virtualization fact forbids the path.
 test fn provider_guests_refuse_microvm_supply_on_the_cited_offer() -> Bool {
   let damien = match workspace_host_supply_refusal(host: operator_host_183527) {
     Present { value: r } => string_contains(s: r as String, pattern: "extdeps.cloud.hetzner.cax41_catalog")
@@ -23,7 +20,6 @@ test fn provider_guests_refuse_microvm_supply_on_the_cited_offer() -> Bool {
   damien && gus
 }
 
-// The control: an owned host is not refused here; its supply is decided by observation as before.
 test fn owned_host_is_not_refused_by_provider_fact() -> Bool {
   match workspace_host_supply_refusal(host: operator_host_srv1) {
     Present { value: _ } => false
@@ -31,8 +27,6 @@ test fn owned_host_is_not_refused_by_provider_fact() -> Bool {
   }
 }
 
-// The local host is joined through the allocated hostname: srv1 answers to "srv1"; the CAX guest
-// answers to its drawn name, NOT to its identity's spelling or the provider's display name.
 test fn local_host_join_reads_the_allocated_hostname() -> Bool {
   workspace_local_host_is(host: operator_host_srv1, kernel_hostname: "srv1")
     && workspace_local_host_is(host: operator_host_183527, kernel_hostname: "damien")
@@ -41,10 +35,6 @@ test fn local_host_join_reads_the_allocated_hostname() -> Bool {
     && !workspace_local_host_is(host: operator_host_srv1, kernel_hostname: "")
 }
 
-// ENROLLED FOR CI, NOT A RUNNER EXECUTOR. The CAX guests are members of the CI enrollment -- so their
-// refusal is visible wherever that population is walked -- and are excluded from the executor set a
-// pinned runner, the converge workflow's host choice and the slot census read, while every owned CI
-// host stays in both.
 test fn provider_guests_are_ci_enrolled_but_not_runner_executors() -> Bool {
   let ci = hosts_enrolled_for(wanted: CiRunnerParticipation)
   let executors = runner_executor_hosts()

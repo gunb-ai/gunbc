@@ -36,34 +36,6 @@ import gunbc.roadmap.roadmap_launch_admission {
   launch_identity_node_id_text, launch_identity_instance_text, launch_identity_revision_hex,
 }
 
-// THE SERVICE EVIDENCE RECEIPT (roadmap node service-evidence-capture). One joined reading per
-// attempt over every field the node lists, bound to ONE attempt of ONE node on ONE dashboard
-// instance. It is a PURE JOIN COMPUTED ON READ, never a stored copy: each joined reader's own
-// record is already durable in attempt state, so persisting the join would give those facts a
-// second home (gunbc.design_argument::minimize_redundancy, gunbc.design_argument::single_authority), and a write on an early tick would freeze fields that mature later
-// (ruling relayed by bold-bee-114, 2026-10-03). The immutable artifact is the dogfood START receipt
-// (gunbc.roadmap.roadmap_dogfood_route, gunbc#13077), which pins this receipt's digest and per-field
-// standing once, when the start is recorded.
-//
-// THE SHAPE (side-chat NO-LAND ruling on c8b743d, relayed by bold-bee-114):
-//   1. the effectful boundary BINDS the attempt from its durable launch record (which names the
-//      node, the dashboard instance and the attempt) and GATHERS one typed input per reader, once
-//      per attempt;
-//   2. the receipt is that binding and that bundle, nothing else -- it carries no reading, so no
-//      reading can be written into it;
-//   3. every field's reading is DERIVED from the bundle into one closed product
-//      (ServiceEvidenceReadings, 21 named fields), which the wire and the closing contract both
-//      read. An Observed reading exists only as the projection of a landed reader's typed
-//      observation (today G5 gunbc.roadmap.roadmap_session_placement, G3 gunbc.roadmap.roadmap_attempt_metering and
-//      G4 gunbc.roadmap.roadmap_result_returned); every other reader is pending.
-//   The ordered view (service_evidence_entries) is WITNESSED against the node's list, not
-//   structurally guaranteed: the language has no record-member iteration (rung 2).
-
-// ── 1. THE ATTEMPT BINDING ──
-// Admitted only when the attempt's launch record (gunbc.roadmap.roadmap_launch_admission
-// AttemptLaunchRecordDecode) names the expected node, the expected dashboard instance AND the
-// expected attempt. A legacy record that carries no attempt key is unbound and refuses: it cannot
-// say which attempt it belongs to, and such attempts never qualify for the dogfood clock.
 type AttemptBinding {
   instance_id: NonEmptyStr
   node_id: NonEmptyStr
@@ -151,8 +123,6 @@ fn service_evidence_bind_attempt(
   }
 }
 
-// ── 2. THE READERS AND THEIR TYPED INPUTS ──
-// The closed reader vocabulary. Readers are compared by variant; the citation is wire output only.
 type ServiceEvidenceReader
   = MeteringReader
   | SessionPlacementReader
@@ -168,19 +138,10 @@ fn service_evidence_reader_wire(r: ServiceEvidenceReader) -> String {
   }
 }
 
-// ONE INPUT PER LANDED READER. A reader on main is a member of the bundle carrying that reader's
-// own typed observation, gathered once per attempt; its fields are derived from NAMED members of that
-// observation, re-checking the observation's (node, attempt) against the binding. A reader not yet on
-// main has NO member: its fields are derived as owed to it (pending_reader_owed), and its pull
-// request is derived from the reader (reader_pending_pr), so nothing a caller supplies can reach the
-// canonical wire for it. No member carries a bare value, so no field can be observed without its
-// reader's record. When a pending reader lands, its change adds its member exactly as G5's below.
 type SessionPlacementInput = SessionPlacementRead { observation: SessionPlacementObservation }
 
 type MeteringInput = MeteringRead { observation: AttemptMeteringObservation }
 
-// The result reader answers with its observation AND the standing of the event-log snapshot it
-// owned; both are carried, so a leaked snapshot is a refusal here, never dropped.
 type ResultReturnedInput = ResultReturnedRead { observation: ResultReturnedObservation, close: CarrierSnapshotClose }
 
 type ServiceEvidenceInputs {
@@ -189,9 +150,6 @@ type ServiceEvidenceInputs {
   result_returned: ResultReturnedInput
 }
 
-// THE READERS NOT YET ON MAIN, as their own coproduct: a landed reader (G5) has no arm here, so a
-// field cannot be recorded as pending a reader that has already landed (side-chat note on b422c05).
-// A reader's landing deletes its arm here and adds its member to ServiceEvidenceInputs.
 type PendingServiceReader
   = | PendingSharedComputation
 
@@ -207,11 +165,9 @@ fn reader_pending_pr(r: PendingServiceReader) -> Int {
   }
 }
 
-// The effectful gather, once per bound attempt: every landed reader is called exactly once.
 fn service_evidence_inputs_for_attempt(instance: HostDashboardInstance, binding: AttemptBinding) -> ServiceEvidenceInputs {
   ServiceEvidenceInputs {
     session_placement: SessionPlacementRead { observation: match session_current_worker_ordinal(instance: instance, node_id: binding.node_id as String, attempt_key: binding.attempt_key as String) {
-      // An unreadable census is reported unreadable, never observed under the base ordinal-0 unit.
       Absent => SessionPlacementUnreadable { unit: "unknown (the held worker census could not be read)", detail: "the attempt's held worker census could not be read; its placement is reported unreadable rather than under a guessed ordinal" }
       Present { value: ord } => session_placement_observe_for_attempt(instance: instance, node_id: binding.node_id as String, attempt_key: binding.attempt_key as String, ordinal: ord)
     } },
@@ -224,25 +180,11 @@ fn result_returned_input(read: CarrierClosed<ResultReturnedObservation>) -> Resu
   ResultReturnedRead { observation: read.result, close: read.close }
 }
 
-// ── THE RECEIPT: the binding and the bundle, and no reading ──
 type ServiceEvidenceReceipt {
   binding: AttemptBinding
   inputs: ServiceEvidenceInputs
 }
 
-// ── 3. THE CLOSED PER-FIELD READING, typed per field; there is no default and no zero ──
-// Two slot kinds (review 75015, gunbc.design_argument::minimize_redundancy: a String leaf hiding named parts is anemic modeling):
-//   a field whose reader has LANDED holds ServiceEvidenceReading<T>, where T is the typed carrier the
-//     reader's record establishes (a placement with named parts, the work-class grant, Kibibyte);
-//   a field with no landed source holds ServiceEvidenceOwed, which has NO observed arm, so nothing can
-//     be observed for it until its reader lands and that change gives the field its typed carrier.
-// Values become text only in the wire encoder (service_evidence_entries / service_evidence_entry_json).
-// EvidencePending: the reader's record EXISTS for this attempt and decodes, but is not final (G3: a
-// provisional meter, whose roster is open or whose launches are not all complete). It is not a record
-// not yet written, so it is never read as RecordAbsent, and not a value, so never as Observed.
-// EvidenceNotOwed: the reader establishes that THIS attempt owes no such record (G4: an attempt with
-// no requester owes no result). It is a fact about the attempt, not a record not yet written, so it
-// is never read as RecordAbsent and never as Observed.
 type ServiceEvidenceReading<T>
   = EvidenceObserved { value: T }
   | EvidenceRecordAbsent
@@ -258,8 +200,6 @@ fn pending_reader_owed(reader: PendingServiceReader) -> ServiceEvidenceOwed {
   OwedToPendingReader { reader: reader }
 }
 
-// A field with no producer anywhere yet is owed to the node that owns building it. Where no other
-// node owns it, that is this node, whose later slices build it.
 fn owed_to(owner_node: String) -> ServiceEvidenceOwed {
   OwedToUnbuiltProducer { owner_node: owner_node }
 }
@@ -268,15 +208,6 @@ fn refusal_reason(reason: String) -> NonEmptyStr {
   if reason == "" { "the reader refused without a reason" as NonEmptyStr } else { reason as NonEmptyStr }
 }
 
-// G5 (gunbc.roadmap.roadmap_session_placement). What its grant record ESTABLISHES, and nothing else:
-//   placement        -- host, capacity partition and unit of the granted session;
-//   workload_class   -- the work-class grant the session was admitted under;
-//   resource_request -- the amount the grant admitted (the request as granted), as Kibibyte.
-// It does not establish wait time (no request-enqueued instant is recorded) or seat utilization (no
-// usage against the grant is recorded); those stay owed to this node (service_evidence_readings).
-// Every arm is mapped: Absent and a slot with no grant record yet are a record not yet written;
-// Unreadable, Foreign, an unreadable or foreign grant, and a record naming another (node, attempt)
-// than the binding are refused. None of them can produce an observed reading.
 type PlacementObserved {
   host: String
   partition: String
@@ -287,7 +218,6 @@ type WorkloadClassObserved {
   class_grant: String
 }
 
-// The grant record of THIS attempt, or why there is none: one fold, read by all three G5 fields.
 type SessionGrantOfAttempt
   = GrantOfAttempt { record: SessionPlacementRecord }
   | GrantNotYetWritten
@@ -341,14 +271,6 @@ fn resource_request_reading(g: SessionGrantOfAttempt) -> ServiceEvidenceReading<
   }
 }
 
-// G3 (gunbc.roadmap.roadmap_attempt_metering). Only a FINAL record (MeteringObserved) is the attempt's meter.
-// A Provisional record exists but can still change: it is pending, never observed and never absent.
-// A record not yet written is record-absent; Refused is refused. What a final record ESTABLISHES, and nothing else:
-//   execution_time -- the seat time its launches held, summed (metering_seat_time_total), as Second;
-//   billable_usage -- the input and output tokens its launches consumed (metering_token_total).
-// The record's compute share is a typed absence in the record itself (ComputeNotAttributable), so it
-// is not part of billable_usage. A record naming another (node, attempt) than the binding is refused,
-// whether final or provisional.
 type MeteredTokenUsage {
   input_tokens: TokenCount
   output_tokens: TokenCount
@@ -412,13 +334,6 @@ fn billable_usage_reading(m: MeterOfAttempt) -> ServiceEvidenceReading<MeteredTo
   }
 }
 
-// G4 (gunbc.roadmap.roadmap_result_returned). What a returned result ESTABLISHES:
-//   completion_time     -- the instant the result event was recorded (recorded_at);
-//   failure_attribution -- the outcome arm the attempt came to (AttemptResultOutcome, the event log's
-//                          own carrier: published, verification failed with its cause, or handed back
-//                          with its reason).
-// NotReturned is a record not yet written; NotOwed (no requester) is its own standing; Unobserved, a
-// leaked event-log snapshot, and a result or absence naming another (node, attempt) are refused.
 type CompletionTimeObserved {
   recorded_at: NonEmptyStr
 }
@@ -477,8 +392,6 @@ fn failure_attribution_reading(g: ResultOfAttempt) -> ServiceEvidenceReading<Att
   }
 }
 
-// THE POPULATION: exactly the node's 21 fields, one named member each. A record literal must set
-// every member exactly once, so the population is checked by the compiler, not by a count.
 type ServiceEvidenceReadings {
   workload_class: ServiceEvidenceReading<WorkloadClassObserved>
   resource_request: ServiceEvidenceReading<Kibibyte>
@@ -503,7 +416,6 @@ type ServiceEvidenceReadings {
   workspace_recovery_time: ServiceEvidenceOwed
 }
 
-// THE ONE SOURCE AUTHORITY PER FIELD: which input (and so which reader) or which owning node.
 fn service_evidence_readings(r: ServiceEvidenceReceipt) -> ServiceEvidenceReadings {
   let g5 = session_grant_of_attempt(i: r.inputs.session_placement, binding: r.binding)
   let g3 = meter_of_attempt(i: r.inputs.metering, binding: r.binding)
@@ -533,14 +445,6 @@ fn service_evidence_readings(r: ServiceEvidenceReceipt) -> ServiceEvidenceReadin
   }
 }
 
-// THE ONE ORDERED VIEW of the product, read by the wire AND the closing contract (no second list).
-// This is the encoder's view: each typed reading becomes its wire standing here, and a typed value
-// becomes JSON here and nowhere earlier. The language has no record-member iteration, so this
-// enumeration is the one place a member could be repeated or dropped; the witness compares its
-// names, by identity and in order, against the node's list, and a count-preserving
-// duplicate-plus-omission is its discriminating red (rung 2).
-//
-// ReaderRecordAbsent: the reader is on main and has written nothing for this attempt yet.
 type ServiceEvidenceProducer
   = PendingReader { reader: PendingServiceReader }
   | ReaderRecordAbsent { reader: ServiceEvidenceReader }
@@ -565,8 +469,6 @@ fn owed_entry(field: String, o: ServiceEvidenceOwed) -> ServiceEvidenceEntry {
   } } }
 }
 
-// THE FIELDS WITH A TYPED OBSERVED CARRIER today, named once: the ordered view writes them and the
-// snapshot decoder reads their carriers back by the same names.
 data field_placement: String = "placement"
 data field_workload_class: String = "workload_class"
 data field_resource_request: String = "resource_request"
@@ -606,13 +508,10 @@ fn completion_time_json(v: CompletionTimeObserved) -> JsonValue {
   json_object([json_kv(key: "recorded_at", value: json_string(s: v.recorded_at as String))])
 }
 
-// The event log's own outcome members, under its own outcome word: the one encoding of this carrier.
 fn result_outcome_json(v: AttemptResultOutcome) -> JsonValue {
   json_object(concat([json_kv(key: "outcome", value: json_string(s: attempt_result_outcome_word(o: v)))], attempt_result_outcome_members(o: v)))
 }
 
-// THE ONE ENTRY RENDERER: a reading whose value is already its carrier's JSON, attributed to the reader
-// that produced it. Each typed field below only encodes its carrier and names its reader.
 fn reading_entry(field: String, source: ServiceEvidenceReader, r: ServiceEvidenceReading<JsonValue>) -> ServiceEvidenceEntry {
   ServiceEvidenceEntry { field: field, standing: match r {
     EvidenceObserved { value } => StandingObserved { value: value, source: source }
@@ -719,14 +618,11 @@ fn service_evidence_entries(r: ServiceEvidenceReadings) -> List<ServiceEvidenceE
   ]
 }
 
-// ── THE OBSERVATION the dogfood start receipt requires ──
 type ServiceEvidenceObservation
   = ServiceEvidenceJoined { receipt: ServiceEvidenceReceipt }
   | ServiceEvidenceAttemptUnlaunched
   | ServiceEvidenceRefused { reason: String }
 
-// THE ATTEMPT'S DURABLE BINDING, read from its launch record: the one source of the instance, node,
-// attempt and launch revision a service-evidence snapshot must name.
 fn service_evidence_binding_for_attempt(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> AttemptBindingOutcome {
   service_evidence_bind_attempt(
     instance_id: instance.instance_id as String,
@@ -736,7 +632,6 @@ fn service_evidence_binding_for_attempt(instance: HostDashboardInstance, node_id
   )
 }
 
-// A pinned snapshot's binding against the attempt's durable binding: all four members must be equal.
 fn service_evidence_binding_defect(instance_id: String, node_id: String, attempt_key: String, launch_revision: String, binding: AttemptBindingOutcome) -> String? {
   match binding {
     AttemptUnlaunched => Present { value: "the attempt the pinned evidence names has no launch record" }
@@ -762,9 +657,6 @@ fn service_evidence_observe_for_attempt(instance: HostDashboardInstance, node_id
   }
 }
 
-// ── THE CANONICAL WIRE AND ITS DIGEST, what the start receipt pins ──
-// The wire is a function of the receipt (binding + inputs) only: a reading built by hand is not an
-// input to it, so it cannot be serialized or pinned as service evidence.
 fn service_evidence_producer_json(p: ServiceEvidenceProducer) -> JsonValue {
   match p {
     PendingReader { reader } => json_object([
@@ -814,12 +706,10 @@ fn service_evidence_entry_json(x: ServiceEvidenceEntry) -> JsonValue {
 
 data service_evidence_receipt_schema: String = "service-evidence-receipt/v2"
 
-// THE ONE ENCODER of the wire's top level, used by the receipt and by the snapshot decoder's re-encode.
 fn service_evidence_wire_of(instance_id: String, node_id: String, attempt_key: String, revision_hex: String, entries: List<ServiceEvidenceEntry>) -> String {
   serialize_json(v: service_evidence_wire_json_of(instance_id: instance_id, node_id: node_id, attempt_key: attempt_key, revision_hex: revision_hex, entries: entries))
 }
 
-// The wire's JSON tree: the one structure the serializer renders and the snapshot decoder compares.
 fn service_evidence_wire_json_of(instance_id: String, node_id: String, attempt_key: String, revision_hex: String, entries: List<ServiceEvidenceEntry>) -> JsonValue {
   json_object([
     json_kv(key: "schema", value: json_string(s: service_evidence_receipt_schema)),
@@ -843,15 +733,6 @@ fn service_evidence_receipt_digest(r: ServiceEvidenceReceipt) -> String {
   wire_content_hash_to_hex(hash: content_hash_of_value(value: service_evidence_receipt_wire(r: r) as NonEmptyStr))
 }
 
-// ── THE NODE'S CLOSING CONTRACT (roadmap node service-evidence-capture) ──
-//
-// The node closes when EVERY FIELD HAS A LANDED SOURCE: no field is owed to a reader that is not on
-// main or to a producer that does not exist. Runtime standings of a landed reader (its record not yet
-// written, or refused for one attempt) are facts about one attempt, not about the node's capability,
-// so they do not hold the node open. The predicate is evaluated over a probe receipt whose landed
-// readers report no record (the weakest runtime standing), so it measures sources and nothing else.
-// Read from the same ordered view as the wire. RED today: 14 of 21 fields are unsourced (G5 sources 3,
-// G3 and G4 two each).
 fn service_evidence_unsourced_fields(r: ServiceEvidenceReadings) -> List<String> {
   map(filter(service_evidence_entries(r: r), x => match x.standing {
     StandingObserved { value: _, source: _ } => false
@@ -886,15 +767,6 @@ fn service_evidence_capture_acceptance_holds() -> Bool {
   count(service_evidence_unsourced_fields(r: service_evidence_readings(r: service_evidence_closing_probe()))) == 0
 }
 
-// ── THE PINNED SNAPSHOT: one immutable copy of the canonical wire, and what it establishes ──
-//
-// A consumer that pins this evidence (gunbc.roadmap.roadmap_dogfood_route's start receipt) persists the
-// canonical wire itself and reads it back only through this decoder, so the digest, the binding and
-// every field's standing are derived from one persisted snapshot and can never be authored apart.
-// The field population is the module's own ordered view, read from the closing probe -- the same
-// service_evidence_entries enumeration the wire is written from -- so there is no second list of names.
-// A snapshot is a qualifying copy only: a refused field, an unknown, missing, duplicated or reordered
-// field, or a wire this module would not write, does not decode.
 type ServiceEvidenceSnapshotStanding
   = SnapshotFieldObserved
   | SnapshotFieldPending
@@ -921,10 +793,6 @@ type ServiceEvidenceSnapshotDecode
   = SnapshotDecoded { snapshot: ServiceEvidenceSnapshot }
   | SnapshotInvalid { reason: String }
 
-// THE SOURCE AUTHORITY, AS ENTRIES: what service_evidence_readings writes for each field when no
-// landed reader has a record (the closing probe). Every field's owed producer is fixed by it, and a
-// field may stand observed only when this entry owes it to a reader's absent record -- and then only
-// from that reader. The snapshot decoder checks each decoded entry against this, field by field.
 data service_evidence_canonical_entries: List<ServiceEvidenceEntry> = service_evidence_entries(r: service_evidence_readings(r: service_evidence_closing_probe()))
 
 data service_evidence_canonical_fields: List<String> = map(service_evidence_canonical_entries, x => x.field)
@@ -941,17 +809,9 @@ fn snapshot_string(v: JsonValue, key: String) -> String {
   }
 }
 
-// THE STANDING PAYLOAD, decoded to the typed entry the encoder writes. An observed field must be one
-// of the fields with a typed carrier, carry that carrier's members, and name the reader that produces
-// it; an owed field must carry exactly one producer arm with all its members. The decoded entry is
-// re-encoded by the module's own encoder, and the parsed document must equal, structurally, the JSON
-// tree that encoder builds from the decoded entries, so an extra, missing, reordered or retyped member
-// anywhere refuses. The digest binds the exact persisted bytes.
 data service_evidence_readers: List<ServiceEvidenceReader> = [MeteringReader, SessionPlacementReader, SharedComputationReader, ResultReturnedReader]
 data pending_service_readers: List<PendingServiceReader> = [PendingSharedComputation]
 
-// Which readers' observations carry a not-owed arm: only G4 (ResultNotOwed, an attempt with no
-// requester). A not-owed standing attributed to any other reader is not one its reader can write.
 fn reader_can_establish_not_owed(r: ServiceEvidenceReader) -> Bool {
   match r {
     ResultReturnedReader => true
@@ -961,7 +821,6 @@ fn reader_can_establish_not_owed(r: ServiceEvidenceReader) -> Bool {
   }
 }
 
-// Which readers' observations carry a present-but-not-final arm: only G3 (MeteringProvisional).
 fn reader_can_establish_pending(r: ServiceEvidenceReader) -> Bool {
   match r {
     MeteringReader => true
@@ -1002,7 +861,6 @@ fn snapshot_producer_of(p: JsonValue) -> ServiceEvidenceProducer? {
   } else { none }
 }
 
-// The typed carrier of an observed value, re-encoded by that carrier's own encoder.
 fn snapshot_observed_value_of(field: String, v: JsonValue) -> JsonValue? {
   if field == field_placement {
     let host = snapshot_string(v: v, key: "host")
@@ -1110,12 +968,6 @@ fn snapshot_fields_of(v: JsonValue) -> List<SnapshotEntry>? {
   }
 }
 
-// Exactly the canonical names, once each and in canonical order: pairwise equal over equal lengths.
-// One decoded entry against its source-authority entry: the same field; if owed, exactly the producer
-// the authority names; if observed or not owed, only where the authority owes the field to a reader's
-// absent record and only from that reader (and pending or not owed only from a reader whose
-// observation has that arm) -- so a typed value the decoder accepts for one field can
-// stand only as that field's own reader wrote it.
 fn snapshot_entry_follows_its_source(decoded: ServiceEvidenceEntry, canonical: ServiceEvidenceEntry) -> Bool {
   decoded.field == canonical.field && (match canonical.standing {
     StandingOwed { producer: expected } =>
@@ -1165,9 +1017,6 @@ fn service_evidence_snapshot_decode(wire: String) -> ServiceEvidenceSnapshotDeco
   service_evidence_snapshot_decode_bound(wire: wire, node_id: none, attempt_key: none)
 }
 
-// THE BOUND DECODE: a consumer that knows which node and attempt the evidence must name passes them,
-// and a foreign binding refuses as soon as the document is parsed, before the field payloads are
-// decoded and re-encoded.
 fn service_evidence_snapshot_decode_bound(wire: String, node_id: String?, attempt_key: String?) -> ServiceEvidenceSnapshotDecode {
   match parse_json_document(s: wire) {
     JsonDocumentUnreadable { gap: _ } => SnapshotInvalid { reason: "the service evidence snapshot is not a JSON document" }
@@ -1212,16 +1061,10 @@ fn service_evidence_snapshot_decode_bound(wire: String, node_id: String?, attemp
   }
 }
 
-// The one mint from a live receipt: the canonical wire, read back through the same decoder.
 fn service_evidence_snapshot_of_receipt(r: ServiceEvidenceReceipt) -> ServiceEvidenceSnapshotDecode {
   service_evidence_snapshot_decode(wire: service_evidence_receipt_wire(r: r))
 }
 
-// ── TYPED PROJECTIONS OF A PINNED SNAPSHOT, for a consumer that requires a stage to be established ──
-//
-// A decoded snapshot's entries already passed the source authority, so an observed entry here is the
-// typed carrier its landed reader writes. These read it back as typed facts; anything not observed --
-// owed, pending, not_owed, record-absent -- yields none, so a consumer that requires the fact refuses.
 fn service_evidence_snapshot_observed(snapshot: ServiceEvidenceSnapshot, field: String) -> JsonValue? {
   fold(snapshot.entries, init: none, f: (acc, e) => match acc {
     Present { value: _ } => acc
@@ -1245,8 +1088,6 @@ type SnapshotPublishedResult {
   recorded_at: String
 }
 
-// The G4 fields as one published result: failure_attribution observed as the event log's published
-// outcome, and completion_time observed.
 fn service_evidence_snapshot_published_result(snapshot: ServiceEvidenceSnapshot) -> SnapshotPublishedResult? {
   match service_evidence_snapshot_observed(snapshot: snapshot, field: field_failure_attribution) {
     Absent => none
@@ -1270,8 +1111,6 @@ type SnapshotFinalMetering {
   output_tokens: TokenCount
 }
 
-// The G3 fields as one Final meter: execution_time and billable_usage both observed (a provisional
-// record is pending, never observed), with both token totals present.
 fn service_evidence_snapshot_final_metering(snapshot: ServiceEvidenceSnapshot) -> SnapshotFinalMetering? {
   match service_evidence_snapshot_observed(snapshot: snapshot, field: field_execution_time) {
     Absent => none
@@ -1300,4 +1139,3 @@ fn service_evidence_snapshot_final_metering(snapshot: ServiceEvidenceSnapshot) -
       }
   }
 }
-

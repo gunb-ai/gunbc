@@ -1,0 +1,13 @@
+module gunbc.planning.piece.lab_workers_validate_on_the_remote_compile_route
+
+import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece.remote_compile_reuses_the_compiler_build { remote_compile_reuses_the_compiler_build }
+import gunbc.planning.piece.claims_run_on_the_remote_compile_route { claims_run_on_the_remote_compile_route }
+
+data lab_workers_validate_on_the_remote_compile_route: Piece = Piece {
+  id: pid(s: "lab-workers-validate-on-the-remote-compile-route"),
+  name: "Lab workers validate their changes through the remote compile route",
+  produces: [creates(module_path: "test.claim.roadmap.worker_remote_validation_witness")],
+  needs: [remote_compile_reuses_the_compiler_build.id, claims_run_on_the_remote_compile_route.id],
+  checks: [owed_tests(module_path: "test.claim.roadmap.worker_remote_validation_witness")],
+}

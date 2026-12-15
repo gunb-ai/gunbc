@@ -36,7 +36,6 @@ fn acquisition_fixture_write(store: FabricStorageBinding, key: NonEmptyStr, valu
   }
 }
 
-// The fixture plan re-rooted at the temporary store, so the hold the takeover observes is real.
 fn acquisition_rooted_plan(root: NonEmptyStr) -> WorkspaceReservationPlan? {
   match launch_fixture_allocation() {
     Absent => none
@@ -57,12 +56,6 @@ fn acquisition_actor_wire(plan: WorkspaceReservationPlan, invocation: String) ->
   ])) as NonEmptyStr
 }
 
-// The fixture seeds an interrupted owner row, never an actual reservation or host effect. Without
-// the protocol marker legacy absence stays unknown; a marked unelected actor can cancel; an elected
-// actor is replaced only when the slot reading proves its invocation ended and no hold exists.
-// THE ALLOCATION STORE IS MINTED FROM A HOST-STATE TREE THE TEST OWNS by the production mint
-// (test.claim.fabric.fabric_allocation_witness_store allocation_witness_run), and the fixture plan is rooted at
-// that store's identity. A refused mint fails the claim with its detail; it never reads as a retained quota.
 data fixture_boot_id: String = "73c8153e-0e0e-4480-a36c-bc7560c50e8b"
 data fixture_proc_stat: String = "cpu 1 2 3\nbtime 1792000000\nprocesses 5\n"
 
@@ -108,8 +101,6 @@ fn acquisition_cancellation_fixture(store: FabricStorageBinding, cells: FabricAl
   }
 }
 
-// The fabric DB the fixture writes through lives beside the host-state tree's allocation namespace, under its
-// own directory, so the two stores share no entries.
 fn acquisition_cancellation_temporary_store(claim: String, marked: Bool, elected: Bool, slot_invocation: String?, expect_released: Bool) -> ProcessExit {
   allocation_witness_run(template: "/tmp/gunbc_acquisition.XXXXXX", claim: claim, body: fn(dir, cells) {
     match fabric_wet_store(members: fabric_storage_slots, instance: fabric_fixture_instance(root: dir as String)) {
@@ -130,18 +121,14 @@ test fn elected_actor_cannot_be_cancelled_from_absent_hold_assumption() -> Proce
   acquisition_cancellation_temporary_store(claim: "elected_actor_cannot_be_cancelled_from_absent_hold_assumption", marked: true, elected: true, slot_invocation: none, expect_released: false)
 }
 
-// The wedge: the elected actor's invocation ended before its hold CAS. With no hold and a slot
-// running another invocation, retirement cancels the actor by fenced CAS and releases the quota.
 test fn terminal_elected_actor_without_hold_settles_retirement() -> ProcessExit {
   acquisition_cancellation_temporary_store(claim: "terminal_elected_actor_without_hold_settles_retirement", marked: true, elected: true, slot_invocation: Present { value: "fedcba9876543210fedcba9876543210" }, expect_released: true)
 }
 
-// Its neighbour: the recorded invocation is still the slot's invocation, so it is retained.
 test fn running_elected_actor_retains_quota() -> ProcessExit {
   acquisition_cancellation_temporary_store(claim: "running_elected_actor_retains_quota", marked: true, elected: true, slot_invocation: Present { value: "0123456789abcdef0123456789abcdef" }, expect_released: false)
 }
 
-// No double hold: two replacements fenced on one recorded generation -- only the first commits.
 fn actor_rearm_race(store: FabricStorageBinding, root: NonEmptyStr) -> Bool {
   match acquisition_rooted_plan(root: root) {
     Absent => false

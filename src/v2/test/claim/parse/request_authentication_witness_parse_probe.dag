@@ -24,13 +24,6 @@ import v2.std.text { String }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// THE FILE THAT VOIDED THE DEPENDENCY-DEMAND CENSUS (stage=parse, reason=parse_g0_tokens_remain)
-// is authored language: a tagged-record field pun `SessionStandingInvalid { standing }` among
-// otherwise admitted forms. v2.extdeps.languages.dag dag_grammar_field_init_pun_expr is the
-// production that admits that pun (gunbc#13820). This module does not re-claim the pun in the
-// abstract — v2.test.claim.parse.record_field_pun already does — it claims the census subject
-// itself parses, so a regression of that one file is a red rather than an exit-2 void.
-
 data request_authentication_witness_path: String = "dag/test/claim/request_authentication_witness.dag"
 
 fn parse_reason(text: String, file: Symbol) -> String {
@@ -75,8 +68,6 @@ test fn request_authentication_witness_parses_on_the_native_parse_door_holds() -
   read.success && parse_reason(text: read.content, file: ^raw_witness) == "ACCEPTED"
 }
 
-// A leftover token after an otherwise admitted module still refuses as parse_g0_tokens_remain at
-// that token, not at the module header and not as an accept.
 test fn trailing_tokens_after_an_admitted_module_refuse_located_holds() -> Bool {
   let src = trailing_tokens_red_source
   let parsed = g_tokenize_parse(text: src, file: ^probe_trailing)

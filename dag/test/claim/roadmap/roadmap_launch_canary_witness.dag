@@ -47,20 +47,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// RLM-0 (docs/plans/roadmap-launch-mvp-plan.md (deleted 2026-11-08)): the two-node canary in a SYNTHETIC roadmap graph,
-// decided by the same predicates the live page and belt consume -- gunbc.roadmap.roadmap_spawner
-// spawn_frontier / next_spawnable / node_unmet_parent_ids and gunbc.roadmap.roadmap_presentation
-// work_scheduling -- never a readiness re-implemented here. Nothing in this file touches
-// gunbc.roadmap.roadmap_authority; the canary joins the live authority at RLM-3. Every falsifier is
-// enrolled as a permanent regression control, not a one-off: (a) deleting the edge changes the
-// child's decision, so the edge is shown load-bearing; (b) the blocker is the exact parent identity
-// and a different identity is refused; (c) the oracle predicate is red on the pending sentinel, red
-// on a wrong or missing nonce, green only on the exact expected value; (d) the admission finding,
-// recorded rather than patched because admission is RLM-1's gate: gunbc.roadmap.roadmap_spawner's Ready
-// frontier admits a node whose execution contract is ExecutionContractUnspecified, and only
-// gunbc.roadmap.roadmap_dispatch_environment refuses it later -- two answers to one question, which RLM-1's
-// single LaunchAdmission (ExecutionContractMissing) is scoped to collapse.
-
 fn canary_node(
   identity: RoadmapNodeIdentity,
   id: RoadmapNodeId,
@@ -86,9 +72,6 @@ fn canary_parent() -> RoadmapNode {
   )
 }
 
-// The child carries the same closing contract as the parent, so the only fact between it and
-// dispatch in the canary graph is its dependency on the parent; the unbound-contract case is its
-// own finding below (finding_unspecified_contract_is_on_the_frontier_but_not_ready).
 fn canary_child() -> RoadmapNode {
   canary_node(
     identity: roadmap_launch_canary_child_identity,
@@ -116,10 +99,6 @@ fn canary_graph_without_edge() -> RoadmapDocument {
   canary_doc(nodes: [canary_parent(), canary_child()], edges: [])
 }
 
-// The three helpers below ask the page's OWN scheduler (roadmap_presentation work_scheduling), not a
-// witness-side copy, and they hand it the event log's sets -- which is how this file can say that a node
-// whose parent the log closed is Ready while a node whose parent is open is not: the page and the spawner
-// have to answer from the same subtraction (roadmap_spawner readiness_graph).
 fn scheduling_of(
   doc: RoadmapDocument,
   id: RoadmapNodeId,
@@ -135,9 +114,6 @@ fn scheduling_of(
   }
 }
 
-// The blocked-side helper: every caller asks it about a child whose parent is still open in the log, so
-// the sets it hands the scheduler are the empty ones -- written out, because a blocked decision that
-// quietly consulted a different population than the frontier's would be a second authority.
 fn blockers_of(
   doc: RoadmapDocument,
   id: RoadmapNodeId,
@@ -196,14 +172,12 @@ fn blocked_exactly_by(doc: RoadmapDocument, id: RoadmapNodeId, blocker: String) 
     && any(unmet, u => (u as String) == blocker)
 }
 
-// Exit receipt: the parent is Ready in the synthetic graph.
 test fn witness_canary_parent_ready() -> Bool {
   is_ready(
     doc: canary_graph(), accepted: [], withheld: [], id: roadmap_launch_canary_parent_node_id(),
   )
 }
 
-// Exit receipt: the child is blocked, and its one blocker is the exact parent identity.
 test fn witness_canary_child_blocked_by_exact_parent() -> Bool {
   blocked_exactly_by(
     doc: canary_graph(),
@@ -212,11 +186,6 @@ test fn witness_canary_child_blocked_by_exact_parent() -> Bool {
   )
 }
 
-// THE ACCEPTANCE EVENT IS WHAT UNLOCKS THE CHILD. Two asks over ONE document — the parent in it, its
-// edge in it, nothing merged — differing only in what the event log says is accepted. Asked while the
-// parent is open the child waits and the parent is on the frontier; asked after the acceptance the
-// child is Ready and the parent is on the frontier neither way. A fixture with the parent already
-// missing could show the second half without the first, which is why both halves are here.
 test fn witness_canary_child_ready_after_parent_accepted() -> Bool {
   let doc = canary_graph()
   let parent = roadmap_launch_canary_parent_node_id()
@@ -230,13 +199,6 @@ test fn witness_canary_child_ready_after_parent_accepted() -> Bool {
     && !any(after_acceptance.upcoming, n => n.node == parent)
 }
 
-// Merge evidence, LOAD-BEARING (review 5059303095): gunbc.roadmap.roadmap_spawner never reads `merged`, so
-// the only consumer of a merged PR roster is gunbc.roadmap.roadmap_presentation work_lifecycle ->
-// gunbc.roadmap.roadmap_status item_is_done, which for a DerivableLine needs every named PR merged. The
-// merged-but-unaccepted parent is therefore built on a DerivableLine naming PR 1, and the three
-// lifecycle states are witnessed as three distinct decisions: open/unmerged,
-// review/merged-but-unaccepted, done/accepted (accepted read from the acceptance history, the only
-// carrier of acceptance, via omitted_node_lifecycle).
 fn canary_parent_derivable() -> RoadmapNode {
   RoadmapNode {
     identity: roadmap_launch_canary_parent_identity,
@@ -274,11 +236,6 @@ fn lifecycle_is_done(l: WorkLifecycle) -> Bool {
   }
 }
 
-// This fixture's event log holds no retirements. Retirement is a log fact and not a line a node
-// carries (gunbc.design_ruling::plans_reset_and_audit_recommendations_2026_11_08), so the population
-// the three lifecycle states above reason over has nothing retired — which is why those states do
-// not close the dependency. The reader that decides is named at its definition:
-// gunbc.roadmap.roadmap_authority::roadmap_retired_node_ids_load.
 fn canary_log_holds_none_retired() -> List<RoadmapNodeId> { [] }
 
 fn child_blocked_under(parent: RoadmapNode) -> Bool {
@@ -289,8 +246,6 @@ fn child_blocked_under(parent: RoadmapNode) -> Bool {
   )
 }
 
-// State 2 of 3 (RLM-6 falsifier at the model grain): merged-but-unaccepted parent is in Review,
-// does not close the dependency, and the child stays blocked by it.
 test fn witness_canary_merged_unaccepted_parent_keeps_child_blocked() -> Bool {
   let parent = canary_parent_derivable()
   lifecycle_is_review(l: work_lifecycle(rn: parent, merged: [1]))
@@ -298,8 +253,6 @@ test fn witness_canary_merged_unaccepted_parent_keeps_child_blocked() -> Bool {
     && child_blocked_under(parent: parent)
 }
 
-// Negative control for the merge evidence: the same fixture with an empty merged roster is Open,
-// so the review conjunct above is discriminating, not a restatement of "unsigned blocks".
 test fn control_unmerged_parent_is_open_not_review() -> Bool {
   let parent = canary_parent_derivable()
   lifecycle_is_open(l: work_lifecycle(rn: parent, merged: []))
@@ -308,10 +261,6 @@ test fn control_unmerged_parent_is_open_not_review() -> Bool {
     && child_blocked_under(parent: parent)
 }
 
-// State 3 of 3: the log's acceptance event is what closes the dependency -- Done, and the child
-// Ready with that node named accepted and not handed out -- while the merge roster alone (state 2)
-// never did, and the same document asked with nothing accepted holds the child back. Both asks are
-// here so the state cannot be shown by a fixture that removed the parent from the document.
 test fn witness_canary_three_lifecycle_states_are_distinct() -> Bool {
   let open = canary_parent_derivable()
   lifecycle_is_open(l: work_lifecycle(rn: open, merged: []))
@@ -331,18 +280,6 @@ test fn witness_canary_three_lifecycle_states_are_distinct() -> Bool {
     )
 }
 
-// ONE SUBTRACTION, TWO ASKERS. The spawner's frontier (`roadmap_spawner spawn_frontier`,
-// `next_spawnable`) and the page's scheduler (`roadmap_presentation work_scheduling`) are different code
-// paths over the same plan, and a launch decision is worth nothing unless they answer the same way about
-// the same node from the same population. So each of the three populations is asked of BOTH, in one
-// claim: a parent still open in the log blocks the child in both; a parent the log accepted clears it in
-// both; a parent the log RETIRED -- deliberately closed, before the document has caught up -- clears it in
-// both, which is the case that had two answers (the spawner said Ready, the scheduler named the closed
-// parent as missing) until `roadmap_spawner readiness_graph` began indexing `plan_edges`.
-//
-// The open population is the non-vacuity half: without it the claim would be satisfied by a world in
-// which nothing is ever blocked, and the blockers count pins that the blockage is the dependency, not an
-// unrelated gap.
 test fn witness_spawner_and_page_scheduler_answer_from_the_same_population() -> Bool {
   let parent = roadmap_launch_canary_parent_node_id()
   let child = roadmap_launch_canary_child_node_id()
@@ -355,18 +292,12 @@ test fn witness_spawner_and_page_scheduler_answer_from_the_same_population() -> 
     && count(blockers_of(doc: doc, id: child, accepted: [], withheld: [parent])) == 0
 }
 
-// The same law's other arm, at the spawner grain: the log's Retired event is what closes a
-// dependency edge. One fixture, two populations — the parent closes the edge exactly when the log
-// holds it retired — so the predicate cannot be a restatement of "the row says closed", and it
-// cannot be satisfied by a node that merely looks terminal.
 test fn witness_canary_a_retired_parent_closes_the_dependency_and_an_unretired_one_does_not() -> Bool {
   let parent = canary_parent_derivable()
   node_closes_dependency(retired: [parent.node], n: parent)
     && !node_closes_dependency(retired: canary_log_holds_none_retired(), n: parent)
 }
 
-// Falsifier (a): delete the dependency edge -> the child no longer produces the blocked decision.
-// Enrolled as the control that shows the edge is load-bearing in the derivation the page consumes.
 test fn falsifier_deleting_edge_changes_child_decision() -> Bool {
   let doc = canary_graph_without_edge()
   !blocked_exactly_by(doc: doc, id: roadmap_launch_canary_child_node_id(), blocker: roadmap_launch_canary_parent_id as String)
@@ -380,7 +311,6 @@ test fn falsifier_deleting_edge_changes_child_decision() -> Bool {
     ) == 0
 }
 
-// Falsifier (b): a different blocker identity is refused by the exact-identity join.
 test fn falsifier_wrong_blocker_identity_refused() -> Bool {
   !blocked_exactly_by(
     doc: canary_graph(),
@@ -394,11 +324,6 @@ test fn falsifier_wrong_blocker_identity_refused() -> Bool {
     )
 }
 
-// Falsifier (c) and the oracle's discrimination: red on base (the committed sentinel is pending),
-// green on exactly the authorized value, red on a wrong or missing nonce.
-// Over the PREDICATE with a literal input, never the live sentinel row: at RLM-5 the canary attempt
-// flips that row, and a floor witness reading it would red the very PR the MVP exists to publish.
-// "Red on base" as a fact about the committed row belongs only to the pinned oracle.
 test fn witness_oracle_red_on_pending_sentinel() -> Bool {
   !roadmap_launch_canary_sentinel_completed(value: join(["pending:", roadmap_launch_canary_nonce as String], ""))
 }
@@ -417,7 +342,6 @@ test fn falsifier_oracle_red_on_wrong_or_missing_nonce() -> Bool {
     && !roadmap_launch_canary_sentinel_completed(value: "")
 }
 
-// The contract closes and its oracle is pinnable at exactly the declared entry and function.
 test fn witness_canary_contract_closes_with_pinnable_oracle() -> Bool {
   let contract = roadmap_launch_canary_execution_contract()
   let scopes = validation_oracle_scopes(contract: contract)
@@ -434,12 +358,6 @@ test fn witness_canary_contract_closes_with_pinnable_oracle() -> Bool {
   }
 }
 
-// Falsifier (d), the RLM-0 FINDING, now a REGRESSION CONTROL: a node with an unspecified execution
-// contract and every dependency closed is still on gunbc.roadmap.roadmap_spawner's Ready frontier (the
-// frontier is a graph position, not a launch verdict) and gunbc.roadmap.roadmap_dispatch_environment still
-// refuses the contract -- but READINESS has one answer (gunbc.roadmap.roadmap_readiness): the page
-// renders it not ready with exactly the contract missing, and the launch admission refuses with the
-// same missing fact before any environment probe. Two producers, one verdict.
 test fn finding_unspecified_contract_is_on_the_frontier_but_not_ready() -> Bool {
   let unbound = canary_node(
     identity: roadmap_launch_canary_child_identity,

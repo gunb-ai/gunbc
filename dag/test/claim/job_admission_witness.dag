@@ -29,8 +29,6 @@ fn receipt() -> JobClassificationReceipt<NonEmptyStr>? {
   }
 }
 
-// A receipt is present in both classification controls, so neither can pass
-// collaterally through ClassificationReceiptMissing.
 test fn declared_ephi_refuses_for_absent_handling_authority() -> Bool {
   match admit_job(subject: subject, classification: DeclaredEphi, receipt: receipt()) {
     JobRefused { subject: s, reason: EphiHandlingAuthorityHasNoProducer } => fabric_identity_eq(left: s, right: subject)
@@ -73,10 +71,6 @@ test fn receipt_cannot_cross_customer_boundary() -> Bool {
   }
 }
 
-// Controlled USD fixture, not the billing model. billing-receipts replaces
-// this integration boundary with its metered gross/credit/net invoice carrier.
-// The fixture exercises no credit and a credit exactly equal to gross. Excess
-// credit has no constructor here; the real invoice policy belongs to billing.
 type FixturePromotionalCredit
   = NoFixtureCredit
   | FullFixtureCredit
@@ -112,9 +106,6 @@ fn submit_invoice_fixture(invoice: InvoiceFixture, classification: JobClassifica
   }
 }
 
-// This fourth red is independently discriminating: classification is decided,
-// handling is ordinary, and a receipt EXISTS. It belongs to another job. A pilot
-// bypass on net == 0 would turn this precise refusal into admission.
 test fn zero_dollar_net_invoice_cannot_admit_a_job_with_another_jobs_receipt() -> Bool {
   let invoice = InvoiceFixture { gross_charge: money_amount_micro(count: 12000000), promotional_credit: FullFixtureCredit }
   let other_job = FabricIdentity { principal: subject.principal, key: "job-b" as WorkKey }
@@ -150,8 +141,6 @@ test fn paid_invoice_does_not_supply_an_admission_receipt() -> Bool {
   }
 }
 
-// Changing only the invoice preserves all three dispositions, including the
-// missing-receipt and ePHI refusals. This prevents a zero-only pilot exception.
 fn credit_preserves_admission(classification: JobClassification, admission_receipt: JobClassificationReceipt<NonEmptyStr>?) -> Bool {
   let paid = submit_invoice_fixture(invoice: InvoiceFixture { gross_charge: money_amount_micro(count: 12000000), promotional_credit: NoFixtureCredit }, classification: classification, admission_receipt: admission_receipt)
   let credited = submit_invoice_fixture(invoice: InvoiceFixture { gross_charge: money_amount_micro(count: 12000000), promotional_credit: FullFixtureCredit }, classification: classification, admission_receipt: admission_receipt)

@@ -28,11 +28,6 @@ import v2.compiler.source_authority {
 }
 import v2.std.cross_tree.import_model { V2Tree }
 
-// THE source_authority ROW'S CONTRACT, STATED ONCE AND REALIZED TWICE. Read off the authority:
-// v2.compiler.source_authority source_root_coverage_is_complete admits only complete coverage, and
-// source_root_ref_transport_coverage_admits additionally admits an elided manifest and nothing
-// else. source_ref_content_hash_structural is a total ContentHash fold: Fnv1a64 inhabits the digest
-// combine; Sha256Hash and Sha1Hash refuse carrying distinct HashFamily payloads.
 fn sac_row(coverage: SourceRootCoverage, inline_expected: Bool, ref_expected: Bool) -> Bool {
   source_root_coverage_is_complete(coverage: coverage) == inline_expected
     && source_root_ref_transport_coverage_admits(coverage: coverage) == ref_expected
@@ -112,8 +107,6 @@ fn sac_content_hash_structural_contract_holds() -> Bool {
     && sac_sha1_refusal_carries_sha1_family()
 }
 
-// The planted fault expects the elided manifest to count as complete inline coverage, so the
-// injected reading does not hold exactly when that coverage is refused.
 fn source_authority_emitted_contract_holds(inject_fault: Bool) -> Bool {
   sac_row(coverage: SourceRootCoverageComplete, inline_expected: true, ref_expected: true)
     && sac_row(coverage: SourceRootManifestElided { read_count: 65, cap: 64 }, inline_expected: inject_fault, ref_expected: true)

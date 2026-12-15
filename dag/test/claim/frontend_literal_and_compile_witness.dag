@@ -9,21 +9,7 @@ import gunbc.instruments.multi_module_compile_fixture {
   row_with_emitted_text,
   single_module_fixture
 }
-// Migrated from src/v1/tests/claim/ordinary_frontend_observation_test.dag (dead witness tree
-// triage, dashboard node adhoc-9b80ec49-d63). That file mixed two unrelated subjects under one v1
-// import: two pure interpreter-literal-semantics tests that never actually called any v1 symbol
-// (moved here unchanged, needing no v1 import and no special source roots), and two black-box
-// compile-and-observe tests built on v1.compiler.frontend_observation's observe_ordinary_frontend,
-// which required a v1-scoped root to execute and never actually ran (its only historical consumer,
-// v1_claim_scoped_witness_batch, was deleted 2026-08-15). Those two convert directly to
-// fixture rows (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row): a tiny valid
-// subject must compile clean, a syntactically broken one
-// must not — the same 'runs, and reports a broken subject rather than fabricating success' claim,
-// proven through the production compile path instead of the v1-internal receipt shape.
 
-// The map-literal representation, on a CONTROLLED fixture: this module
-// authors both the input and the expected key population, so the assertion
-// is not a measurement of the current tree copied back onto itself.
 data probe_keyed_literal: Map<String, Bool> = {
   "alpha": true, "beta": false, "gamma": true
 }
@@ -42,8 +28,6 @@ test fn w_map_typed_literal_is_a_map_test() -> Bool {
     && (map_values(probe_keyed_literal) |> filter(v => v) |> count) == 2
 }
 
-// The control that keeps the fix from over-converting: a literal in a NAMED
-// record position stays a record, with ordinary field access.
 test fn w_record_literal_is_still_a_record_test() -> Bool {
   probe_record_literal.alpha && !probe_record_literal.beta
 }
@@ -51,8 +35,5 @@ test fn w_record_literal_is_still_a_record_test() -> Bool {
 test data w_tiny_valid_subject_compiles_clean_test: CompileFixtureRow =
   row_with_emitted_text(single_module_fixture(inline_fixture_module("module tiny_subject\nfn probe() -> Bool { true }\n")), "src/tiny_subject.rs", [], [])
 
-// The discriminating arm: a producer fabricating a clean observation, or one
-// that never fed the subject to the front end at all, stays green on the arm
-// above and reds here.
 test data w_broken_subject_fails_to_compile_test: CompileFixtureRow =
   row_refused_named(single_module_fixture(inline_fixture_module("module tiny_broken\nfn probe( -> Bool { true }\n")), "src/tiny_broken.rs", [expected_blocking_diagnostic(class: "ParseError", subject: "expected name, found Arrow")])

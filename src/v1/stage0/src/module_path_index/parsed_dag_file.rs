@@ -3,7 +3,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use crate::v1_compiler_parse::parse;
-use crate::v1_compiler_tokenize::tokenize_artifact;
+use crate::v1_compiler_tokenize::{module_tokens, tokenize_artifact};
 use crate::v1_std_core::{newline_index_from_chars, NewlineIndex, Node};
 
 type SourceIndices = Rc<HashMap<String, Rc<NewlineIndex>>>;
@@ -74,7 +74,7 @@ pub fn parse_dag_content_checked(
     );
     let source_index = newline_index_from_chars(filename.to_string(), lexed.source_chars.clone());
     let source_indices = Rc::new(im::hashmap! { filename.to_string() => source_index.clone() });
-    let result = parse(lexed.tokens.clone(), source_indices.clone());
+    let result = parse(module_tokens(lexed), source_indices.clone());
     if let Some(error) = result.error.as_ref() {
         // THE CAUSE IS KEPT, NOT DROPPED (RFM: parse_errors_are_swallowed_before_the_batch_names_the_file).
         // The ErrorNode holds the diagnostic and its span right here. `parse_dag_content` renders

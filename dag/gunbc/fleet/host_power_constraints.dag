@@ -19,71 +19,10 @@ import gunbc.design_ruling { breaker_circuit_members_and_john_power_facts_2026_1
 import gunbc.fleet.fleet_acquisition_census { psu_srv1_catalog_ref }
 import gunbc.fleet.machine_board { MachineBoardStanding, machine_board_rows }
 
-// EACH GPU HOST'S POWER CONSTRAINTS, RELATED IN ONE PLACE (operator ruling 2026-11-27:
-// gunbc.design_ruling::fleet_gpu_cap_default_sixty_percent_2026_11_27 -- "make sure each host has its
-// constraints factored out (like deployment details/circuit information, i.e. can't violate circuit density,
-// the actual PSU in the chassis, mobo constraints) ... pulled out and related properly").
-//
-// WHAT THIS MODULE IS: A JOIN, NOT A SECOND INVENTORY. Every fact that already has a home is READ from it and
-// never restated: which boards a host carries is gunbc.fleet.fleet_physical_inventory's containment, what each
-// device reports is gunbc.fleet.gpu_device_observation's, which supply a host was built with is
-// gunbc.fleet.fleet_host_assembly's (the supply's figures are extdeps.power.*'s), which board it carries is
-// gunbc.fleet.machine_board's, and which protective device feeds it -- with that device's rating and the other
-// hosts on it -- is gunbc.fleet.fleet_power_circuit's. What is authored HERE is only what had no home: the
-// two host-grain figures the per-host sum needs and nobody had stated (the supply's conversion floor and the
-// non-GPU draw ceiling), and the GPUs a host is reported to carry that no inventory row names yet. A row for a
-// host is the relation host -> supply -> board -> circuit -> installed GPUs, and the folds below are how a
-// consumer walks it.
-//
-// WHY THE BOARD BOUNDS NO CAP SUM. A GPU draws from its slot (at most 75 W per x16 slot, the PCIe CEM limit the
-// card is designed within) and the rest from supply cables; the boards this fleet runs (ASRock ALTRAD8UD,
-// Supermicro H11SSL) distribute no GPU auxiliary power, so no board fact constrains the SUM of caps. What a board
-// does constrain is which slots exist and which are populated, and that is carried by the row (machine_board)
-// for the installation question; no host's slot population has been read, so the report says so rather than
-// inventing one. Connector counts (12V-2x6, PCIe 8-pin, EPS) bound a card's RATED draw at installation, and
-// every derived cap sits at or below the card's rated limit or at its own floor, so they bound no cap either;
-// the one supply whose connectors are read (srv1's PG-1600G: two 12V-2x6 for two cards that each take one) is
-// recorded in extdeps.power.asrock_phantom_gaming's annotation, not re-checked here.
-//
-// WHY "UNREAD" EVERYWHERE, AND WHY THAT IS THE DELIVERABLE. Nearly every figure below is unread on 2026-11-27:
-// three of five supplies, every conversion floor, every non-GPU ceiling, both circuit ratings. (On 2026-11-28 the
-// operator stated john's supply rating, john's non-GPU budget and the 15 A breaker's rating and members --
-// gunbc.design_ruling::breaker_circuit_members_and_john_power_facts_2026_11_28 -- which land as operator-stated
-// arms below and in gunbc.fleet.fleet_power_circuit; everything else stays unread.) The operator
-// asked for the constraints to be related "now that we have a lot of hosts"; relating them honestly makes the
-// unread set enumerable, and gunbc.fleet.gpu_cap_policy_derivation turns it into the typed list of reads that
-// would let a cap be established on each host. A guessed figure would make that list shorter and the caps
-// wrong (gunbc.design_argument::epistemic_humility).
-//
-// COVERED SINCE 2026-11-28: john (host-ba61f9, H11SSL unit 4, identity from gunb-ai/gunbc#17180). Its three cards
-// -- a V100-SXM2-16GB, a P100 and a "Tesla PG500-216" -- were read on 2026-11-28 and carry asset identities
-// (gunbc.fleet.fleet_asset_identity gpu_board_14..16), containment and device rows, and john has a row below.
-// A HOST WITH NO GPU HAS A ROW HERE WHEN IT SHARES A CIRCUIT WITH ONE: srv2 carries no card, but it is on the
-// 15 A breaker with srv1, john and ken, and a circuit cannot be summed over a member whose draw is unknown -- its
-// row is what lets the derivation say what srv2 still owes instead of HostConstraintRowMissing. NOT COVERED, BY
-// NAME: butch (srv14) carries no GPU since 2026-11-17 (gunbc.fleet.fleet_physical_inventory
-// butch_a2s_removed_pending_sale) and the operator took it off the breaker on 2026-11-28, so it has no row. The
-// DGX Sparks are SoCs whose GPU power is not a discrete card's limit and is out of this rule's population.
-
-// THE SUPPLY'S CONVERSION FLOOR: the lowest efficiency the supply is stated to hold across its load range.
-// A circuit carries the supply's AC INPUT, while a GPU's power limit is a DC figure at the card; converting the
-// second into the first needs a floor, and an 80 PLUS level is not one until the program's load-point table is
-// cited (extdeps.power.eighty_plus says it does not carry that table). So the arm is unread, not "Gold = 90".
 type PsuEfficiencyFloor
   = EfficiencyFloorStated { floor: Percent, standing: CitedFigureStanding }
   | EfficiencyFloorUnread { read_obligation: NonEmptyStr }
 
-// THE SUPPLY THE HOST WAS BUILT WITH, as the assembly records it. `catalog_source` is the assembly's own
-// reference to the catalog row, carried so a witness can check this join names the same row the assembly does.
-//
-// THE OPERATOR-STATED ARM: a supply whose RATED OUTPUT the operator has stated and whose model nobody has read
-// (john's "1000w psu", 2026-11-28). It is not PsuCatalogued -- there is no catalog row to bind, and inventing one
-// from a wattage would mint a product nobody named -- and it is not PsuUnread, because the one figure the supply
-// bound needs is known. `stated_by` is the dated gunbc.design_ruling row holding the operator's words, and the
-// derivation counts the figure as grounded only while that row is rostered. The efficiency floor is carried
-// separately and is unread unless a model or an 80 PLUS level arrives; `model_read_obligation` names what would
-// replace this arm with PsuCatalogued. `component` is Absent when no asset identity exists for the supply: no
-// identity is minted for a supply nobody has looked at.
 type HostPsuConstraint
   = PsuCatalogued {
       component: PhysicalAssetIdentity
@@ -100,25 +39,11 @@ type HostPsuConstraint
     }
   | PsuUnread { component: Optional<PhysicalAssetIdentity>, read_obligation: NonEmptyStr }
 
-// THE MOST THE REST OF THE HOST DRAWS AT THE SUPPLY'S OUTPUT, as a CEILING. gunbc.fleet.fleet_host_power holds
-// samples ("a single loaded operating point ... bounds neither end"), and a sample is not a ceiling: a budget
-// built on 94 W would be exceeded the first time the CPUs ran flat out. So no sample is promoted here.
-//
-// THE OPERATOR-DECLARED BUDGET: a ceiling the operator DECLARES rather than one anybody measured or cited (john's
-// "i would estimate it at 200w max for now", 2026-11-28). gunbc.design_argument::fail_closed admits an explicit
-// policy budget as an oracle, and that is what this is: a decision about how much of the supply the rest of the
-// host may be assumed to take, standing until the operator revises it or a measured ceiling replaces it. It is
-// not NonGpuCeilingStated, whose standing claims an external authority or a receipt. `declared_by` is the dated
-// gunbc.design_ruling row, checked against the ruling roster by the derivation.
 type NonGpuDrawCeiling
   = NonGpuCeilingStated { dc_watts: Watt, standing: CitedFigureStanding }
   | NonGpuCeilingOperatorBudget { dc_watts: Watt, declared_by: DeclarationRef }
   | NonGpuCeilingUnread { read_obligation: NonEmptyStr }
 
-// A GPU THE HOST IS REPORTED TO CARRY THAT NO INVENTORY ROW NAMES. Typed rather than narrated, so the
-// derivation can refuse to sum a host it cannot see all of. It is an observation with its standing, never an
-// identity: minting a board identity from a serving pass is what
-// gunbc.integration_concern::srv3_serving_cards_have_no_identity_to_cap explains this repository does not do.
 type UnidentifiedInstalledGpu {
   host: HostIdentity
   reported: NonEmptyStr
@@ -160,7 +85,6 @@ data relayed_2026_11_27_standing: CitedFigureStanding = TranscribedUncited {
   read_obligation: "relayed from the operator's session's read-only pass of 2026-11-27, not captured as an artifact: commit the nvidia-smi / amdgpu sysfs output under artifacts/host-observations/ with a SHA256SUMS" as NonEmptyStr,
 }
 
-// srv1: the one supply this fleet has a catalog row for (ASRock PG-1600G, 1600 W DC, 80 PLUS Gold).
 data srv1_power_constraints: HostPowerConstraints = HostPowerConstraints {
   host: operator_host_srv1,
   psu: PsuCatalogued {
@@ -173,8 +97,6 @@ data srv1_power_constraints: HostPowerConstraints = HostPowerConstraints {
   unidentified_gpus: [],
 }
 
-// srv3: its two serving RTX 2000 Ada cards have no asset identity (the integration concern above), so they
-// are carried here as reported, with the reading the operator's session relayed on 2026-11-27.
 data srv3_power_constraints: HostPowerConstraints = HostPowerConstraints {
   host: operator_host_srv3,
   psu: psu_family_unread(component: psu_srv3),
@@ -198,8 +120,6 @@ data srv4_power_constraints: HostPowerConstraints = HostPowerConstraints {
   unidentified_gpus: [],
 }
 
-// host-6ce85c (h11 / dan): the inventory names two R9700s; the 2026-11-27 relay also finds a Tesla T10 capped by
-// a t10-power-cap.service, which the repository had attributed to ken alone. It is carried here as reported.
 data h11_6ce85c_power_constraints: HostPowerConstraints = HostPowerConstraints {
   host: operator_host_6ce85c,
   psu: no_psu_component(host_label: "host-6ce85c"),
@@ -223,9 +143,6 @@ data ken_e2d4b7_power_constraints: HostPowerConstraints = HostPowerConstraints {
   unidentified_gpus: [],
 }
 
-// john (host-ba61f9): the operator's 2026-11-28 figures. The supply's rated output is stated (1000 W) and its
-// model is not, so its efficiency floor is unread; the non-GPU ceiling is the operator's declared 200 W budget.
-// Every card john carries has an identity and a device row, so there is no unidentified GPU.
 data john_ba61f9_power_constraints: HostPowerConstraints = HostPowerConstraints {
   host: operator_host_ba61f9,
   psu: PsuRatedOutputOperatorStated {
@@ -242,8 +159,6 @@ data john_ba61f9_power_constraints: HostPowerConstraints = HostPowerConstraints 
   unidentified_gpus: [],
 }
 
-// srv2: no GPU, on the 15 A breaker with srv1, john and ken. Its supply is the assembly's family-only psu_srv2;
-// its non-GPU ceiling is the WHOLE host's draw ceiling, since it carries no card, and nobody has stated it.
 data srv2_power_constraints: HostPowerConstraints = HostPowerConstraints {
   host: operator_host_srv2,
   psu: psu_family_unread(component: psu_srv2),
@@ -261,11 +176,6 @@ data host_power_constraint_rows: List<HostPowerConstraints> = [
   srv2_power_constraints,
 ]
 
-// ── THE WALK THAT IS THIS MODULE'S OWN ───────────────────────────────────────────────────────────
-//
-// The other walks of the relation (installed boards, device rows, circuits) run inside
-// gunbc.fleet.gpu_cap_policy_derivation over a supplied input record, so a witness can hand the derivation a
-// fleet of its own; the board is read here because only the report reads it.
 fn host_board_of(host: HostIdentity) -> List<MachineBoardStanding> {
   map(filter(machine_board_rows, r => host_identity_eq(a: r.host, b: host)), r => r.board)
 }

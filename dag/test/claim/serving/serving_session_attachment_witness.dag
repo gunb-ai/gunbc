@@ -48,8 +48,6 @@ fn w_engine_with(field: String) -> HarnessEngineReading {
   }
 }
 
-// THE ONE INTERFACE THIS CLAIM DISCRIMINATES AT is harness_add_serving_candidate. Every observation it
-// consumes is supplied above; the fold reaches nothing outside its arguments.
 fn w_place_session(session: ServingSessionRecord) -> HarnessCandidates {
   let field = "1789300000.12"
   harness_add_serving_candidate(
@@ -95,11 +93,6 @@ fn w_own_key() -> String {
   replica_endpoint_launch_key(launch: w_launch(field: "1789300000.12")) as String
 }
 
-// CONDITION (1), WITNESSED. The owner launch is matched by the endpoint's process-start field alone,
-// which no replica incarnation check has verified, so its standing reads UNREAD naming that obligation:
-// never ReusedAtTurn (warm on an unverified launch) and never a replaced-launch judgement. Reading the
-// standing from the record's own last turn (the earlier arm) fails the first claim; a non-owner
-// contributing a standing fails the second.
 test fn an_owner_matched_only_by_an_unverified_launch_reads_unread_and_is_never_warm() -> Bool {
   (match w_place_session(session: w_record(owner: w_own_key(), intact: true)).owner_standing {
      Present { value: ResidencyUnread { obligation: o } } => (o as String) == (replica_incarnation_unverified_obligation as String)
@@ -115,8 +108,6 @@ test fn an_owner_matched_only_by_an_unverified_launch_reads_unread_and_is_never_
         })
 }
 
-// THE PLACEMENT DECISION harness_apply_session_attachment matches. Owner L1 unprobed (unread) plus
-// eligible L2 is OwnedByAnotherReplica. NoSessionRecord is the control that is PlacementFree.
 test fn an_unprobed_owner_does_not_admit_another_replica_and_no_record_does() -> Bool {
   let l2 = replica_endpoint_launch_key(launch: w_launch(field: "1789300000.12"))
   (match serving_session_placement(residency: serving_unread_when_owner_unprobed(), record: w_record(owner: "L1", intact: true), candidate_launch: l2) {

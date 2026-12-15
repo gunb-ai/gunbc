@@ -13,24 +13,6 @@ import extdeps.network.mac { Eui48Address, render_mac_address }
 import extdeps.storage.device_identification { admit_device_identification_token, DeviceIdentificationAdmitted, DeviceIdentificationRefused }
 import gunbc.os_install_emit { cloud_config_user_data, AutoinstallUserDataRendered, AutoinstallUserDataRefused }
 
-// A NOCLOUD SEED IS PUBLIC (merry-fox-82, hold at 24edcaa3, option (a)). The site PXE edge serves seeds from
-// CPython's http.server, which authenticates no client (extdeps.python.http_server), and any host on the onboarding
-// segment that names a seed's URL receives it. The MAC in that URL routes a booting client to the seed its grub
-// configuration names; it grants and withholds nothing. So no confidentiality is claimed for a seed, and the type
-// says so in its name: publication is safe because a PublicNoCloudSeed holds no free text at all.
-//
-// HOW (merry-fox-82, hold at 7dd8eb19, option (a)). The only mint is admit_public_nocloud_seed. It admits a user-data
-// DOCUMENT TREE (the YAML the seed renderer builds, gunbc.os_install_emit autoinstall_user_data_document) against a
-// CLOSED, PER-PATH schema (public_seed_user_data_schema): each path the amd64 key-only install needs, and at each
-// path a typed leaf -- a value from a closed list, an exact boolean, an exact integer, a canonical public key line
-// (extdeps.ssh.keys: keytype and a blob that decodes to it, no comment), or a POSIX name (extdeps.posix.shell_command_language admit_posix_shell_name, XBD
-// 3.235). A key at a path the schema does not list refuses, whatever its value, so every free-text field -- the
-// command lists (early-, late-, error-commands), uri, sudo rules, packages -- has no way in; a field the seed later
-// needs is added here as a typed leaf, never as a string. meta-data is not admitted from a caller at all: this module
-// builds it from the client's MAC, so it carries no caller text. The served user-data is the one #cloud-config
-// renderer's output of the audited tree. As a backstop, every string is also refused if it is crypt(3)-hash shaped
-// (extdeps.libxcrypt.crypt_scheme crypt_hash_shaped) or carries a PEM private-key block (extdeps.standards.rfc_7468).
-// What remains caller-chosen is an identifier (a POSIX user name) and enumerated values: names, not text.
 type PublicNoCloudSeed sole_constructor {
   client_mac: Eui48Address
   user_data: NonEmptyStr
@@ -41,7 +23,6 @@ fn public_nocloud_seed_client_mac(seed: PublicNoCloudSeed) -> Eui48Address { see
 fn public_nocloud_seed_user_data(seed: PublicNoCloudSeed) -> String { seed.user_data as String }
 fn public_nocloud_seed_meta_data(seed: PublicNoCloudSeed) -> String { seed.meta_data as String }
 
-// THE SCHEMA, as data: a mapping lists its keys and each key's schema; a sequence names its element's schema.
 type PublicSeedSchema
   = SeedMappingOf { fields: List<PublicSeedField> }
   | SeedSequenceOf { element: PublicSeedSchema }
@@ -59,11 +40,6 @@ type PublicSeedField {
   schema: PublicSeedSchema
 }
 
-// THE amd64 KEY-ONLY INSTALL, path by path (subiquity autoinstall reference and cloud-init cc_users_groups for the
-// user-data passthrough): version 1; the locale and keyboard layout this fleet installs; the SSH server with public
-// keys only and password authentication off; the direct storage layout; no interactive section; and one or more
-// users with a POSIX name, a locked password, public keys, a login shell from the list, and passwordless sudo
-// (the account has no password, so a sudo rule that asked for one would lock it out).
 data public_seed_public_keys: PublicSeedSchema = SeedSequenceOf { element: SeedPublicKeyLine }
 
 data public_seed_user_schema: PublicSeedSchema = SeedMappingOf { fields: [
@@ -86,14 +62,6 @@ data public_seed_user_data_schema: PublicSeedSchema = SeedMappingOf { fields: [
       PublicSeedField { key: "authorized-keys", schema: public_seed_public_keys },
       PublicSeedField { key: "allow-pw", schema: SeedBoolExactly { value: false } },
     ] } },
-    // THE DISK THE INSTALL IS AUTHORIZED AGAINST (PXE 2a). The direct layout names one disk by the identity a
-    // capture reported for it, and the schema admits exactly the reference's two identity keys and nothing else:
-    // a serial is what names one disk, a model is the second check on it, and the reference's class-shaped keys
-    // (`ssd`, `size`, `path`) have no field here at all — a seed that selects a CLASS of disks to wipe is not
-    // admitted, which is the whole point. They have no type to be held in either: what is admitted into a
-    // layout's `match` is an extdeps.os.ubuntu_autoinstall AutoinstallDiskPin, whose serial cannot be left out,
-    // so the schema gate and the type refuse the same state and cannot drift. `model` may be absent: a serial
-    // alone names one disk.
     PublicSeedField { key: "storage", schema: SeedMappingOf { fields: [
       PublicSeedField { key: "layout", schema: SeedMappingOf { fields: [
         PublicSeedField { key: "name", schema: SeedStringOneOf { values: ["direct"] } },
@@ -127,19 +95,12 @@ type PublicSeedAdmission
   = PublicSeedAdmitted { seed: PublicNoCloudSeed }
   | PublicSeedRefused { findings: FreeSemigroup<PublicSeedFinding> }
 
-// THE CREDENTIAL FIELDS, named so a refusal at them says why (the closed schema refuses them anyway). subiquity
-// autoinstall reference: identity.password is "the encrypted password"; cloud-init cc_users_groups: passwd and
-// hashed_passwd are password hashes, plain_text_passwd is a cleartext password; cc_set_passwords: chpasswd sets
-// passwords; cc_ssh: ssh_keys supplies host PRIVATE keys.
 data seed_credential_keys: List<String> = ["password", "passwd", "hashed_passwd", "plain_text_passwd", "chpasswd", "ssh_keys"]
 
 fn seed_key_path(path: String, key: String) -> String {
   if path == "" { key } else { join([path, ".", key], "") }
 }
 
-// An authorized key is a CANONICAL public key line (extdeps.ssh.keys ssh_canonical_public_key_line_admitted): keytype
-// and blob only, the blob decoding to the same keytype (RFC 4253 section 6.6), and no comment -- sshd(8)'s comment is
-// free text, so a seed carries none (merry-fox-82, hold at 0dd912cd). Renderers emit ssh_public_key_canonical_line.
 fn seed_public_key_line(line: String) -> Bool {
   ssh_canonical_public_key_line_admitted(line: line)
 }
@@ -150,18 +111,6 @@ fn seed_string_backstop(document: SeedDocument, path: String, text: String) -> L
   } else { [] }
 }
 
-// A DEVICE IDENTIFICATION TOKEN, admitted by the shape its source defines (extdeps.storage.
-// device_identification): printable device-reported text, no fnmatch metacharacter, no edge padding. The
-// credential backstop still runs over it — a device is free to report anything as its model name.
-//
-// IT ANSWERS YES/NO ON PURPOSE, which is the one place a reader should pause. Elsewhere in this repository an
-// admitted spelling is a Final the caller must destructurate, because the CALLER decides what a refusal means.
-// Here the schema gate is the last thing between bytes and a booting machine, and every reason the token
-// admitter can give (empty, nothing reported, a metacharacter, edge padding) means the same single thing to
-// this gate: this value is not a device identification, so the seed does not ship and the finding is
-// SeedValueNotAdmitted { document, path }, which names where. A four-way cause would be carried to a caller
-// that cannot act differently on any of the four — the cause lives with the admitter, and an operator who
-// wants it re-runs the reading through admit_device_identification_token, which reports it.
 fn seed_device_identity_token(text: String) -> Bool {
   match admit_device_identification_token(spelling: text) {
     DeviceIdentificationAdmitted { token: _ } => true
@@ -284,8 +233,6 @@ fn seed_entry_findings(document: SeedDocument, path: String, fields: List<Public
   }
 }
 
-// Beneath a key the schema refuses, name any credential field, so the refusal says what the section would have
-// published (the real renderer's identity section carries identity.password).
 fn seed_credential_keys_beneath(document: SeedDocument, path: String, value: YamlValue) -> List<PublicSeedFinding> {
   match value {
     YamlMapping { entries: kvs } => flat_map(kvs, kv => {
@@ -324,13 +271,10 @@ fn seed_schema_findings(document: SeedDocument, path: String, schema: PublicSeed
   }
 }
 
-// META-DATA FROM THE MAC: cloud-init's NoCloud datasource requires instance-id; it is derived here from the client's
-// MAC, so meta-data carries no caller-chosen text.
 fn public_seed_meta_data_document(client_mac: Eui48Address) -> YamlValue {
   yaml_mapping(entries: [kv(key: "instance-id", value: yaml_string(s: concat("iid-", join(split(s: render_mac_address(addr: client_mac) as String, delimiter: ":"), "-"))))])
 }
 
-// THE ONE MINT. Any finding refuses the whole seed, with every finding listed.
 fn admit_public_nocloud_seed(client_mac: Eui48Address, user_data: YamlValue) -> PublicSeedAdmission {
   let audit = seed_schema_findings(document: SeedUserData, path: "", schema: public_seed_user_data_schema, value: user_data)
   let rendered_user = cloud_config_user_data(document: user_data)
@@ -359,4 +303,3 @@ fn admit_public_nocloud_seed(client_mac: Eui48Address, user_data: YamlValue) -> 
       }
   }
 }
-

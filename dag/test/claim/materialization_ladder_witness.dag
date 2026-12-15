@@ -2,13 +2,6 @@ module test.claim.materialization_ladder_witness
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// Each test is one cell of the operator's state x decision table (2026-07-09): the decision is a
-// function of WHEN the redundancy is knowable and WHETHER what was knowable was prepared for.
-// Errors fire only on knowable-but-unprepared; genuine emergence and declared triviality are typed
-// acceptances, never silence. Fixtures mirror the live worked example: a workflow (isolated
-// children) over jobs (shared-state steps), a retry frame (declared replay), a fleet frame
-// (unbounded sibling runs over time).
-
 fn wf() -> std.materialization_ladder.Frame { std.materialization_ladder.Frame { name: "workflow", kind: IsolatedChildrenFrame } }
 fn job(name: String) -> std.materialization_ladder.Frame { std.materialization_ladder.Frame { name: name, kind: SharedStateFrame } }
 fn step(name: String) -> std.materialization_ladder.Frame { std.materialization_ladder.Frame { name: name, kind: SharedStateFrame } }
@@ -270,13 +263,6 @@ test fn zero_demand_effect_is_the_use_not_dead() -> Bool {
   deploy_ok && measure_ok
 }
 
-// Value-tier mirror witnesses: each asserts the refactored ladder verdict agrees cell-by-cell with
-// v1.compiler.ownership semantics — make_decision (take_count = semantic_consumer_count: Consumed
-// only), build_read_only_params (plurality = binding_fan_out: CarryAccess excluded; all access
-// readonly), build_movable_set (borrows = whole_value_borrow_count: Read + Carry, NOT Project). The
-// fold-accumulator case (carries + one take → demoted, v1 re-earns the move via FoldAccUnwrapProof)
-// is asserted at the conservative pre-unwrap semantics.
-
 fn rust_value_providers() -> List<CacheProvider> {
   [rust_reference_provider(), rust_clone_provider()]
 }
@@ -373,10 +359,6 @@ test fn below_cost_floor_duplication_is_typed_acceptance() -> Bool {
   accepted && red_without_roster
 }
 
-// Decision-order discriminators (2026-08-30): the cost-floor roster is consulted only after nature
-// and topology establish unavoidable recurrence. Each cell puts the identity ON the roster and
-// asserts the roster does not re-classify the demand.
-
 test fn cost_floor_row_does_not_excuse_shared_state_duplication() -> Bool {
   let vs = materialization_ladder(
     demands: two_steps_same_job(),
@@ -429,10 +411,6 @@ test fn conflicting_natures_on_one_identity_are_refused() -> Bool {
   refused && red
 }
 
-// ORDER-REVERSAL PAIR — the control that proves list position stopped deciding
-// eligibility. Before admission moved ahead of first(), the [ineligible,
-// eligible] ordering refused the group on the ineligible provider and never
-// reached the good one, so these two tests disagreed. They must now agree.
 fn unobserved_root_provider(id: String) -> CacheProvider {
   CacheProvider {
     id: id,

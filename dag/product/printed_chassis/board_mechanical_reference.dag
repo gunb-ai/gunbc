@@ -13,8 +13,6 @@ import extdeps.standards.motherboard_mounting_location {MountingLocationId,LocA,
 import gunbc.specification_citation_read_provenance {SpecificationCitationReadReceipt,mt_jade_mirror_citation_read_receipt}
 import extdeps.languages.json.emit {JsonValue,json_object,json_kv,json_array,json_string,json_int,json_null,json_bool}
 
-// A repository observation, not an OCP-authored coordinate map. Dimensions,
-// citation and read receipt are joined from their existing authorities.
 type CandidateMountPixel {id:String,x:Int,y:Int}
 type RasterDatum = FrontLeftBoundingBoxXRightDepthRear {}
 type ImageMountCoverage = VisibleCandidatesIncomplete {}
@@ -29,17 +27,11 @@ type ImageMountReading {
  source:ExternalAuthority,source_read:SpecificationCitationReadReceipt,
  standing:BoardLocationStanding,coverage:ImageMountCoverage,accuracy:ImageMountAccuracy
 }
-// A standard-location reference carries the board's checked roster (extdeps.boards.types
-// BoardStandardLocationRoster), which binds the correspondence to the grid its letters are read
-// against in the board's own module. A profile cannot re-pair them, and every row it emits resolves
-// to exactly one coordinate.
 type BoardMountingReference
  = StandardLocationReference {roster:BoardStandardLocationRoster}
  | ImageLocationReference {reading:ImageMountReading}
  | MountingReferencePending {read_obligation:NonEmptyStr}
 
-// A board whose roster refused (a letter that does not resolve once in its grid) is not a standard
-// reference; it is an open mounting obligation that names why, so no standoff is admitted from it.
 fn standard_location_reference(roster:BoardStandardLocationRoster?) -> BoardMountingReference {
  match roster {
  Present {value:r}=>StandardLocationReference {roster:r}
@@ -47,22 +39,11 @@ fn standard_location_reference(roster:BoardStandardLocationRoster?) -> BoardMoun
  }
 }
 
-// A HOLE THE BOARD IN HAND TOOK A FIT GAUGE AT. A row the vendor's figure implied
-// (HoleCorrespondenceInferred) becomes HolePhysicallyConfirmedPresent; every other row keeps its standing.
-// The two ways this can refuse are different faults with different repairs, so they are different arms:
-// the board's own roster refusing is an extdeps correspondence defect, while a gauge reported at a location
-// the roster admits no standoff at (absent, directed empty, or undrawn) is the fit record contradicting the
-// vendor's reading -- the observation or the roster is wrong, and neither is picked silently (review 91239).
 type FitConfirmedRoster
  = FitConfirmedRosterReady {roster:BoardStandardLocationRoster}
  | FitBaseRosterRefused
  | FitContradictsRoster {location:MountingLocationId}
  | FitRecordDrifted {gauge:NonEmptyStr}
-// THE RECORD AGAINST THE GAUGES AS DECLARED NOW. A recorded fit confirms holes only while the gauges it
-// names are exactly the gauges declared today: same set, same locations, same coordinates, same hole
-// diameter. Any difference -- a gauge moved, re-cut, added or dropped, or a coordinate behind it changed --
-// refuses naming the first gauge that does not match, so a later edit never inherits a dated observation
-// (review 5789345655). The gauged locations come from the RECORD, the experiment's own subject.
 fn same_gauge(x:FittedGauge,y:FittedGauge) -> Bool {
  x.name==y.name && x.a==y.a && x.b==y.b && x.a_along==y.a_along && x.a_depth==y.a_depth && x.b_along==y.b_along && x.b_depth==y.b_depth && x.hole_diameter==y.hole_diameter
 }
@@ -86,7 +67,6 @@ fn confirm_holes_present_by_fit(roster:BoardStandardLocationRoster?,gauged:List<
  }
  }
 }
-// The mounting reference a fit-confirmed roster yields, each refusal naming its own repair.
 fn fit_confirmed_location_reference(confirmation:FitConfirmedRoster) -> BoardMountingReference {
  match confirmation {
  FitConfirmedRosterReady {roster:r}=>StandardLocationReference {roster:r}
@@ -129,8 +109,6 @@ data jade_image_mount_reading:ImageMountReading = ImageMountReading {
  source:mt_jade_subject_authority_anchor,source_read:mt_jade_mirror_citation_read_receipt,
  standing:HolePositionEstimatedFromImage,coverage:VisibleCandidatesIncomplete {},accuracy:AccuracyUnestablished {}
 }
-// Scaling is a display estimate only. Calibration is fixed by the observation;
-// passing this coordinate never discharges standoff_placement's standing check.
 fn image_from_left_um(c:RasterCalibration,p:CandidateMountPixel) -> Int {(p.x-c.left_px)*micrometer_count(m:c.width)/(c.right_px-c.left_px)}
 fn image_from_front_um(c:RasterCalibration,p:CandidateMountPixel) -> Int {(p.y-c.front_px)*micrometer_count(m:c.depth)/(c.rear_px-c.front_px)}
 fn jade_from_left_um(p:CandidateMountPixel) -> Int {image_from_left_um(c:jade_raster_calibration,p:p)}
@@ -179,8 +157,6 @@ fn mounting_reference_json(reference:BoardMountingReference) -> JsonValue {
  ])
  }
 }
-// The documentation table is a projection of this function, not a second set of
-// coordinates. The review emitter publishes the same values as JSON above.
 fn image_candidate_table_markdown(reading:ImageMountReading) -> String {
  concat("| Candidate | From left, um | From front, um |\n| --- | ---: | ---: |\n",join(map(reading.candidates,p=>join(["| ",p.id," | ",to_string(image_from_left_um(c:reading.calibration,p:p))," | ",to_string(image_from_front_um(c:reading.calibration,p:p))," |\n"],"")),""))
 }

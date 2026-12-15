@@ -8,9 +8,6 @@ import extdeps.cpu.ampere_altra_package {
   altra_declared_contact_count,
   altra_pcie_gen4_lane_count,
 }
-// The admitted channel populations and the production/bring-up qualifier are CITED VENDOR FACTS,
-// consumed from the datasheet authority rather than re-modelled here. They were authored in this
-// module first; re-homing them upstream is what keeps one contract from having two homes.
 import extdeps.cpu.ampere_altra_memory_controller {
   ActiveDdrChannelCount,
   OneChannel,
@@ -22,19 +19,6 @@ import extdeps.cpu.ampere_altra_memory_controller {
   channel_count_is_production_qualified,
 }
 
-// THE SMALLEST ALTRA MOTHERBOARD THAT IS A SERVER RATHER THAN A BRING-UP FIXTURE, and the
-// distinction is the vendor's own rather than ours. The datasheet admits 1, 2, 4, 6 or 8 active
-// DDR4 channels and describes the one- and two-channel configurations as engineering debug and
-// bring-up. So a memory configuration is not merely a number to minimise: below four channels the
-// part is documented as being outside its production envelope, and a design that quietly selected
-// two to save routing effort would be shipping a debug fixture wearing a product's name. That is
-// why the channel count is selected against a declared INTENT here rather than chosen as a scalar
-// — the same count is admissible for one purpose and refused for another, which a bare Int cannot
-// express.
-// WHAT THE BOARD IS FOR, and it is a modelled fact because the vendor's admissibility depends on
-// it. An engineering bring-up board is a legitimate thing to build and the one- and two-channel
-// configurations exist precisely to serve it; what is not legitimate is building one and calling
-// it production.
 type DesignIntent
   = EngineeringBringUp
   | Production
@@ -53,16 +37,6 @@ type DesignRefusal
   | NoProductionQualifiedPopulationIsReachable { routed_channels: Int }
   | NoProductionQualifiedChannelCountExists
 
-// A CHANNEL HAS AN IDENTITY, AND IT IS NOT ITS ORDINAL POSITION IN A COUNT. An earlier revision
-// derived the populated set from the count by generating [0..n), which is cardinality standing
-// where identity was required: it silently asserts that a four-channel board populates channels
-// zero through three. The processor's own controllers are named DDR0 through DDR7 in the
-// datasheet's signal grouping, and which four a board populates is a DESIGN DECISION under vendor
-// guidance, not an arithmetic consequence — Ampere's own reference board documents several
-// distinct valid populations at the same count, pairing controllers across the two halves of the
-// package rather than taking the first n. A generated range cannot express that, and worse, it
-// cannot express getting it wrong: every count produces exactly one answer and it always looks
-// correct.
 type DdrChannelIdentity
   = DdrChannel0
   | DdrChannel1
@@ -86,11 +60,6 @@ fn ddr_channel_ordinal(c: DdrChannelIdentity) -> Int {
   }
 }
 
-// DIMMS PER CHANNEL IS A POSITION, NOT A QUANTITY. Two DIMMs on one channel are not
-// interchangeable: the near and far positions differ in stub length and loading, which is why the
-// vendor's population order fills one before the other. A bare count of two cannot say which slot
-// a board is placing, so it cannot give the two slots distinct identities, and two connectors that
-// cannot be told apart are two connectors that can silently become one.
 type DimmSlotPosition
   = FirstDimmOnChannel
   | SecondDimmOnChannel
@@ -107,9 +76,6 @@ type DdrSlotIdentity {
   position: DimmSlotPosition
 }
 
-// THE TOPOLOGY IS THE AUTHORITY AND THE COUNT IS DERIVED FROM IT, which is the direction that was
-// inverted. Ask the topology how many channels are populated and the answer follows from the
-// named set; ask a count which channels are populated and it must invent them.
 type ActiveDdrTopology {
   populated_channels: List<DdrChannelIdentity>
   positions_per_channel: List<DimmSlotPosition>
@@ -132,15 +98,6 @@ fn ddr_slot_identity_eq(a: DdrSlotIdentity, b: DdrSlotIdentity) -> Bool {
     && dimm_slot_position_ordinal(p: a.position) == dimm_slot_position_ordinal(p: b.position)
 }
 
-// THE POPULATION IS NAMED CONTROLLERS, and the admitted COUNT is recovered from it rather than
-// declared beside it. Carrying both a count field and a channel list would be two statements of
-// one fact, and the copy that disagrees is the one nobody edits.
-
-// THE COUNT IS RECOVERED, AND A POPULATION THE VENDOR DOES NOT ADMIT HAS NO ANSWER. Three named
-// channels do not round down to two: Absent here means the population is outside the enumerated
-// set, which becomes a refusal below rather than a nearest admitted value. This is the direction
-// the old shape could not fail in — a count could only ever be admissible, because it was chosen
-// from the admissible type in the first place.
 fn admitted_channel_count(n: Int) -> ActiveDdrChannelCount? {
   fold([OneChannel, TwoChannels, FourChannels, SixChannels, EightChannels], init: none, f: fn(acc, c) {
     match acc {
@@ -156,12 +113,6 @@ fn channel_occurrences(cs: List<DdrChannelIdentity>, c: DdrChannelIdentity) -> I
   })
 }
 
-// AND THE SAME CLASS EXISTS ON THE OTHER AXIS, which the channel half alone did not close. The
-// slot identities are the cross product of populated channels and positions per channel, so a
-// repeated POSITION duplicates every slot on every channel just as surely as a repeated channel
-// duplicates every slot on one — [FirstDimmOnChannel, FirstDimmOnChannel] against four channels
-// yields eight identities naming four slots. Refusing only the channel axis left that writable,
-// and a duplicated DdrSlotIdentity is exactly the fact everything downstream keys on.
 fn position_occurrences(ps: List<DimmSlotPosition>, p: DimmSlotPosition) -> Int {
   fold(ps, init: 0, f: fn(acc, q) {
     if dimm_slot_position_ordinal(p: q) == dimm_slot_position_ordinal(p: p) { acc + 1 } else { acc }
@@ -193,10 +144,6 @@ fn duplicate_position_causes(ps: List<DimmSlotPosition>) -> List<DesignRefusal> 
   })
 }
 
-// A CONTROLLER POPULATED TWICE IS A FAILURE THE COUNT FORM COULD NOT EXPRESS, which is the
-// clearest evidence that identity was the missing fact rather than a nicety. A generated range
-// is duplicate-free by construction, so this class did not exist to be caught; naming the
-// channels makes it writable, and this makes it refused.
 fn duplicate_channel_causes(cs: List<DdrChannelIdentity>) -> List<DesignRefusal> {
   fold(cs, init: [], f: fn(acc, c) {
     if channel_occurrences(cs: cs, c: c) > 1
@@ -222,28 +169,11 @@ fn duplicate_channel_causes(cs: List<DdrChannelIdentity>) -> List<DesignRefusal>
   })
 }
 
-// THE BOARD CARRIES THE ROUTED DESIGN, NOT A POPULATION, and this is the correction that makes
-// the routed-versus-populated distinction reach the things that are actually fabricated. An
-// earlier revision carried `memory: MemoryConfiguration`, a single ActiveDdrTopology, and the
-// geometry consumers derived PHYSICAL DIMM CONNECTOR obligations from it. So a board routing
-// eight channels and populating four projected FOUR physical slots and compared EQUAL to a board
-// that routed only four -- the exact conflation this module's own annotation calls invisible when
-// it is decided and expensive afterwards, still live one layer downstream. Splitting routed from
-// populated in the judgment while the geometry still read the populated axis left the new
-// distinction unable to change any physical answer.
-//
-// `intent` is gone from this record because it now lives where it is decided: each population in
-// the MemoryPopulationLifecycle is judged under its own intent. A board-level intent field could
-// disagree with the lifecycle it contains, which is one fact with two homes.
 type AltraMinimalMotherboard {
   design: RevARoutedMemoryDesign
   pcie_lanes_broken_out: Int
 }
 
-// PHYSICAL CONNECTORS ARE OWED BY COPPER. A routed slot exists on the board whether or not a
-// module is seated in it, so the connector obligation is the cross product of ROUTED channels and
-// ROUTED positions. The populated topology answers a different question -- which of those
-// connectors ship filled -- and no physical obligation follows from it.
 fn routed_slot_identities(r: RoutedDdrTopology) -> List<DdrSlotIdentity> {
   fold(r.routed_channels, init: [], f: fn(acc, ch) {
     concat(acc, fold(r.routed_positions_per_channel, init: [], f: fn(inner, pos) {
@@ -279,41 +209,7 @@ fn design_refusal_count(s: DesignRefusalSet) -> Int {
 }
 
 
-// EVERY BOUND IS READ FROM THE PACKAGE AUTHORITY, never retyped. The controller population and
-// the lane count come from the cited datasheet rows, so a correction there moves this admission
-// rather than leaving it agreeing with a number that has changed.
 
-
-// THE SELECTED MINIMUM. Four channels because that is the smallest production-qualified
-// population, one DIMM per channel because a second is a capacity decision rather than a
-// bring-up requirement, and four PCIe lanes because the increment routes one x4 path. Every one
-// of those is a floor rather than a preference, and each is checked above against the package's
-// own numbers rather than asserted here.
-// WHICH FOUR CONTROLLERS IS OUR DECISION AND IS RECORDED AS ONE. The board outline in placement
-// is authored the same way and for the same reason: how we build our own board is not a claim
-// about anyone's document. What would be a claim -- and is NOT made here -- is that this
-// particular set is the vendor's recommended four. Whether Ampere's interleaving guidance
-// constrains the choice is an open question against a document nobody has read on that point,
-// carried on the source-document roster rather than settled by picking a set that looks
-// symmetric and calling it advice.
-// ROUTING IS NOT POPULATION, AND CONFLATING THEM MAKES ONE OF THEM UNRECOVERABLE. A PCB routes a
-// set of channels and positions in copper; which of those ship with a module in them is a build
-// decision taken later and changed often. ActiveDdrTopology alone answers only the second
-// question, so a design that says "four channels" cannot distinguish a board that ROUTED four --
-// permanently, in fabrication -- from a board that routed eight and populated four. Those are
-// different products with different escape problems, different layer counts and different upgrade
-// stories, and the difference is invisible at the moment it is decided and expensive afterwards.
-//
-// THE SUBSET LAW IS THE WHOLE POINT. Copper is the ceiling: a board can leave a routed slot empty,
-// and can never fill a slot it did not route. Stating the population as a topology in its own
-// right rather than as a flag on the routed one is what makes the violating case WRITABLE and
-// therefore refusable -- exactly the move the named-channel comment above describes, applied one
-// level up.
-// ROUTING AND POPULATION ARE TWO FACTS AND THEY NOW HAVE TWO CARRIERS. An earlier revision gave
-// both fields the type ActiveDdrTopology, so the SAME type -- and a field literally spelled
-// populated_channels -- meant copper under `routed` and shipped memory under `initially_populated`.
-// Meaning that depends on which field a value was stored in is a meaning fork wearing one name: it
-// cannot be read locally, and nothing refuses the two being swapped at a call site.
 type RoutedDdrTopology {
   routed_channels: List<DdrChannelIdentity>
   routed_positions_per_channel: List<DimmSlotPosition>
@@ -323,27 +219,11 @@ fn routed_channel_count(r: RoutedDdrTopology) -> Int {
   length(xs: r.routed_channels)
 }
 
-// A BOARD IS NOT ONE POPULATION, IT IS A POPULATION OVER TIME. One production board may route
-// eight channels, come up on two under bring-up intent, and ship on four. A single topology under
-// a single intent cannot say that: judging it once as EngineeringBringUp establishes nothing about
-// the shipped product, and judging it separately as Production produces a second verdict with no
-// structural relation to the first. The lifecycle makes the relation a modelled fact, so both
-// populations are judged under their own intent against ONE routed ceiling.
-// THE THIRD ARM EXISTS BECAUSE THE OLD ROOT COULD EXPRESS SOMETHING THE FIRST TWO CANNOT. Both
-// arms below carry a production population, so with only those two, EVERY board is a production
-// board and a genuine engineering fixture -- a board that runs two channels and never ships --
-// becomes unwritable. The previous carrier said that with `intent: EngineeringBringUp`, and a
-// replacement that quietly drops a state the thing it replaces could express has erased a
-// distinction rather than migrated it.
 type MemoryPopulationLifecycle
   = EngineeringFixturePopulation { bringup: ActiveDdrTopology }
   | ShipsWithProductionPopulation { production: ActiveDdrTopology }
   | BringUpThenFill { bringup: ActiveDdrTopology, production: ActiveDdrTopology }
 
-// THE BOARD'S GOVERNING INTENT IS DERIVED FROM ITS LIFECYCLE, never carried beside it. A board
-// that brings up on two channels and then ships on four IS A PRODUCTION BOARD and owes production
-// non-memory roles: it must not project as an engineering fixture merely because one phase of its
-// life uses a debug-qualified active count.
 fn lifecycle_governing_intent(l: MemoryPopulationLifecycle) -> DesignIntent {
   match l {
     EngineeringFixturePopulation { bringup: _ } => EngineeringBringUp
@@ -374,10 +254,6 @@ fn position_is_in(ps: List<DimmSlotPosition>, p: DimmSlotPosition) -> Bool {
   fold(ps, init: false, f: fn(acc, x) { acc || dimm_slot_position_ordinal(p: x) == dimm_slot_position_ordinal(p: p) })
 }
 
-// EVERY POPULATED IDENTITY MUST BE A ROUTED ONE, reported per offending identity rather than as a
-// single "not a subset" boolean, so the refusal names which channel or position is unroutable
-// instead of only that something is. Applied to EACH population in the lifecycle: copper is the
-// ceiling for the bring-up population exactly as it is for the shipped one.
 fn population_subset_causes(routed: RoutedDdrTopology, populated: ActiveDdrTopology) -> List<DesignRefusal> {
   let channel_causes = fold(populated.populated_channels, init: [], f: fn(acc, c) {
     if channel_is_in(cs: routed.routed_channels, c: c) {
@@ -396,16 +272,6 @@ fn population_subset_causes(routed: RoutedDdrTopology, populated: ActiveDdrTopol
   concat(channel_causes, position_causes)
 }
 
-// ONE STRUCTURAL LAW, STATED OVER THE IDENTITY LISTS THEMSELVES so that both carriers are judged
-// by it rather than only the one it was first written for. The earlier revision applied duplicate
-// and empty-position refusal to the ROUTED topology alone, which left two states writable and
-// admitted, both proven by execution before this law landed:
-//   [DDR0, DDR0, DDR1, DDR2] -- list length four, so it reached the production-qualified arm, and
-//     every identity in it IS routed, so the subset law above could not see the repeat.
-//   four channels with NO dimm positions -- the empty-position refusal was routed-only, and the
-//     position subset fold succeeds vacuously on an empty list.
-// Neither is a near-miss: the first names four channels while populating three, and the second
-// describes a board that populates no slot at all.
 fn identity_structural_causes(channels: List<DdrChannelIdentity>, positions: List<DimmSlotPosition>) -> List<DesignRefusal> {
   let count_cause = if length(xs: channels) > altra_ddr4_channel_count {
     [ChannelCountExceedsControllerPopulation { selected: length(xs: channels), available: altra_ddr4_channel_count }]
@@ -420,21 +286,6 @@ fn identity_structural_causes(channels: List<DdrChannelIdentity>, positions: Lis
   concat(count_cause, dimm_cause)
 }
 
-// TWO AXES, TWO DIFFERENT LAWS. An earlier revision applied the ACTIVE-channel authority to
-// copper. The datasheet qualifies "active channels", and says nothing of the form "a production
-// motherboard may route exactly four, six or eight channel interfaces". Judging copper by that
-// sentence produced a fail-open -- eight routed with two active under Production was ADMITTED --
-// and an over-refusal of a five-routed/four-active board that nothing in the source refuses.
-//
-// SO THE ROUTED SIDE RECEIVES A REACHABILITY LAW INSTEAD: every subset of a two-channel routed set
-// has at most two active channels, and one and two are both non-production, so no
-// production-qualified population is reachable from it. That refuses the two-route board while
-// leaving the five-route/four-active board admitted.
-//
-// THE MINIMUM IS OPTIONAL BECAUSE ITS ABSENCE IS A REAL STATE. The previous fold seeded init: 0 and
-// returned an Int, so a vendor roster in which NO count was production-qualified yielded 0, and
-// `routed_count >= 0` admitted every routed topology at exactly the moment no production population
-// existed at all. Absence must refuse, not return the identity of the comparison.
 fn smallest_production_channel_count() -> Int? {
   fold([OneChannel, TwoChannels, FourChannels, SixChannels, EightChannels], init: none, f: fn(acc, c) {
     if channel_count_is_production_qualified(c: c) {
@@ -470,8 +321,6 @@ fn routed_structural_causes(routed: RoutedDdrTopology, pcie_lanes: Int) -> List<
   concat(identity_structural_causes(channels: routed.routed_channels, positions: routed.routed_positions_per_channel), pcie_cause)
 }
 
-// THE ACTIVE POPULATION CARRIES THE VENDOR PREDICATE, under its own declared intent, AND the same
-// structural law as copper.
 fn active_population_causes(populated: ActiveDdrTopology, intent: DesignIntent) -> List<DesignRefusal> {
   let selected = topology_channel_count(t: populated)
   let vendor_causes = match admitted_channel_count(n: selected) {
@@ -490,7 +339,6 @@ fn active_population_causes(populated: ActiveDdrTopology, intent: DesignIntent) 
   concat(identity_structural_causes(channels: populated.populated_channels, positions: populated.positions_per_channel), vendor_causes)
 }
 
-// EACH POPULATION IN THE LIFECYCLE IS JUDGED UNDER ITS OWN INTENT, and both against one ceiling.
 fn lifecycle_causes(routed: RoutedDdrTopology, l: MemoryPopulationLifecycle) -> List<DesignRefusal> {
   match l {
     EngineeringFixturePopulation { bringup: b } =>
@@ -505,28 +353,14 @@ fn lifecycle_causes(routed: RoutedDdrTopology, l: MemoryPopulationLifecycle) -> 
   }
 }
 
-// THE ADMITTED VALUE RETAINS THE ROUTING IT WAS JUDGED AGAINST. The earlier success constructor
-// built a motherboard carrying only the initial active population, discarding the exact routed
-// copper the admission had just checked. A downstream selector could then not consume the accepted
-// design at all: it would have to keep the original input beside the result and assert the two
-// belong together, which is the adjacent-but-unbound shape this module exists to remove.
 type RoutedDesignAdmission
   = RoutedDesignAdmitted { admitted: RevARoutedMemoryDesign, pcie_lanes_broken_out: Int }
   | RoutedDesignRefused { causes: DesignRefusalSet }
 
-// THE BOARD JUDGE IS A PROJECTION, NOT A SECOND AUTHORITY. It supplies the two fields the routed
-// judge already takes and forwards; it decides nothing of its own, so there is no second place a
-// board could be judged differently from the design it contains.
 fn admit_board(b: AltraMinimalMotherboard) -> RoutedDesignAdmission {
   admit_routed_design(d: b.design, pcie_lanes: b.pcie_lanes_broken_out)
 }
 
-// REACHABILITY IS A PRODUCTION QUESTION AND ONLY A PRODUCTION BOARD OWES IT. Asking whether a
-// production-qualified population is reachable from this copper is the right refusal for a board
-// that ships, and the WRONG one for an engineering fixture: a two-channel fixture routes two
-// channels on purpose and never reaches a production population by design. Applying the law
-// unconditionally would refuse exactly the board the third lifecycle arm exists to express, which
-// would have re-lost the capability that arm was added to preserve.
 fn reachability_causes_under(d: RevARoutedMemoryDesign) -> List<DesignRefusal> {
   match lifecycle_governing_intent(l: d.lifecycle) {
     EngineeringBringUp => []
@@ -561,13 +395,6 @@ data altra_1p_minimum: AltraMinimalMotherboard = AltraMinimalMotherboard {
   pcie_lanes_broken_out: 4,
 }
 
-// COMPLETE-DESIGN EQUALITY IS ONE AUTHORITY, AND IT LIVES AT THE DESIGN LAYER. This block was
-// declared in pcb_world, which made the PCB world the place that decided whether two boards are
-// the same product. Review 5095578768 required the plan constructor to consume the same answer,
-// and two separately maintained equalities over one question is the fork gunbc.design_argument::single_authority forbids -- the
-// copy that stops seeing routed copper is the one nobody edits. It is here because the question is
-// about designs, not about worlds.
-
 fn slot_list_covers(xs: List<DdrSlotIdentity>, ys: List<DdrSlotIdentity>) -> Bool {
   fold(ys, init: true, f: fn(acc, p) {
     acc && fold(xs, init: false, f: fn(seen, q) { seen || ddr_slot_identity_eq(a: p, b: q) })
@@ -581,14 +408,6 @@ fn topologies_eq(a: ActiveDdrTopology, b: ActiveDdrTopology) -> Bool {
     && slot_list_covers(xs: aslots, ys: bslots)
 }
 
-// DESIGN EQUALITY MUST SEE THE COPPER. This compared intent, the POPULATED topology and the lane
-// count, and not the routed set -- so a board routing eight and populating four compared EQUAL to
-// a board that routed four and populated the same four. Those are different products with
-// different layer counts and different upgrade stories, and this is the boundary at which the
-// difference stops being recoverable, so the routed topology is part of the identity.
-//
-// Intent is no longer a board field: it lives in the lifecycle, and comparing the lifecycles
-// compares both populations under the intents that actually judged them.
 fn routed_topologies_eq(a: RoutedDdrTopology, b: RoutedDdrTopology) -> Bool {
   let aslots = routed_slot_identities(r: a)
   let bslots = routed_slot_identities(r: b)
@@ -625,4 +444,3 @@ fn complete_design_eq(a: AltraMinimalMotherboard, b: AltraMinimalMotherboard) ->
     && lifecycles_eq(a: a.design.lifecycle, b: b.design.lifecycle)
     && a.pcie_lanes_broken_out == b.pcie_lanes_broken_out
 }
-

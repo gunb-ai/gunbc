@@ -2,7 +2,7 @@ module v1.tests.claim.staged_stdin_binding_test
 
 import extdeps.languages.dag.syntax { dag_parse_environment }
 import std.types { Bool, String }
-import v1.compiler.tokenize { tokenize }
+import v1.compiler.tokenize { tokenize_module }
 import v1.compiler.parse { parse_with_table }
 import v1.std.core { build_newline_index, empty_intern_table, ParseError }
 
@@ -10,7 +10,7 @@ fn staged_stdin_binding_refusal(fields: String) -> String? {
   let file = "stdin_source.dag"
   let source = join(["module stdin_source\nservice test.Shell { operation Read { input { path: String } output { text: String } transport shell { argv: [\"cat\"] ", fields, " } } }\n"], "")
   let parsed = parse_with_table(
-    tokens: tokenize(source: source, file: file, env: dag_parse_environment),
+    input: tokenize_module(source: source, file: file, env: dag_parse_environment),
     source_indices: map_insert(empty_map(), file, build_newline_index(file: file, source: source)),
     intern_table: empty_intern_table(),
   )

@@ -20,13 +20,6 @@ import test.claim.runner.runner_qualification_revision_admission_witness { admit
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE RUNNER INITIALIZATION (gunbc.runner.runner_initialization) at its one interface: an initialized-host standing
-// and a revision admission go in, a sealed record or a typed refusal comes out. The host standing is built from
-// mtcollins1's real producers (test.claim.host.initialized_host_witness), and in the positive control its running-OS
-// reading is the one the boot run's real producer emits, CARRIED THROUGH THE RUNNING-OS RECEIPT (written as the boot
-// run writes it, read back given the run it came from), so the cross-job carrier is on the route this asserts. The
-// revision admissions are the admission witness's own (test.claim.runner.runner_qualification_revision_admission_witness).
-
 fn accepted() -> QualificationRevisionAdmission {
   admit(runs: answered(rs: [mg(id: 11, conclusion: Success)]), epoch: epoch_match(), standing: landed())
 }
@@ -35,8 +28,6 @@ fn unaccepted() -> QualificationRevisionAdmission {
   QualificationRevisionRefused { refusal: QualificationRevisionUndecodable { observed: "not-a-revision" } }
 }
 
-// mtcollins1's real running-OS reading, through the receipt the boot run writes and the qualification job reads,
-// written with the host key the same readback checked (the per-boot pin's facts): the receipt only exists with it.
 fn carried_reading() -> RunningOsReading {
   let producer = running_os_receipt_producer_of_run(run: github_workflow_run_id_of_wire(n: 41000000001), attempt: 1)
   match mtcollins1_host_key() {
@@ -56,9 +47,6 @@ fn initialized_mtcollins1() -> InitializedHostStanding {
   initialized_host_over(binding: mtcollins1_binding(presented_matches: true), running: carried_reading(), read: boot_read(stdout: concat(captured_boot, "\n")))
 }
 
-// POSITIVE CONTROL, AND THE INHABITANCE OF THE CROSS-JOB ROUTE: mtcollins1's boot-run reading, carried by the receipt,
-// initializes the host over its binding, and the record names mtcollins1, the account its image declares and the
-// accepted revision.
 test fn mtcollins1_s_carried_reading_and_an_accepted_revision_yield_a_runner_initialization() -> Bool {
   match runner_initialization_over(host: initialized_mtcollins1(), revision: accepted()) {
     RunnerInitialized { init: i } =>
@@ -69,7 +57,6 @@ test fn mtcollins1_s_carried_reading_and_an_accepted_revision_yield_a_runner_ini
   }
 }
 
-// RED: the same initialized host with a revision that is not an accepted fleet revision has no record.
 test fn an_unaccepted_revision_is_not_initialized() -> Bool {
   match runner_initialization_over(host: initialized_mtcollins1(), revision: unaccepted()) {
     RunnerNotInitialized { refusal: RunnerRevisionUnaccepted { refusal: _ } } => true
@@ -77,8 +64,6 @@ test fn an_unaccepted_revision_is_not_initialized() -> Bool {
   }
 }
 
-// RED, ON THE PRODUCTION ROUTE: an unaccepted revision refuses before anything is read or contacted. The token is
-// a placeholder no read could use; reaching the receipt read or the host would refuse with another cause.
 test fn the_live_route_refuses_an_unaccepted_revision_before_any_effect() -> Bool {
   match runner_initialization_live(host: operator_host_mtcollins1, attempt_raw: "witness", revision: unaccepted(), token: "unused" as Secret) {
     RunnerNotInitialized { refusal: RunnerRevisionUnaccepted { refusal: _ } } => true
@@ -86,8 +71,6 @@ test fn the_live_route_refuses_an_unaccepted_revision_before_any_effect() -> Boo
   }
 }
 
-// RED: a host that is not initialized (a presented key that is not the pin) has no runner record, whatever the
-// revision.
 test fn an_uninitialized_host_is_not_a_runner() -> Bool {
   let untrusted = initialized_host_over(binding: mtcollins1_binding(presented_matches: false), running: carried_reading(), read: boot_read(stdout: captured_boot))
   match runner_initialization_over(host: untrusted, revision: accepted()) {

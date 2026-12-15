@@ -32,8 +32,6 @@ fn tasks_in_class(class: FrontendMutationClass) -> Int {
   count(frontend_eval_tasks |> filter(t => t.class == class))
 }
 
-// THE ROSTER SHAPE THE RULING ADMITTED: four language classes of four, one sentinel class of four,
-// twenty rows. A row count alone would be a change detector; the per-class join is the claim.
 test fn roster_is_four_per_class_over_five_classes() -> Bool {
   frontend_eval_task_count() == 20
     && tasks_in_class(class: ExpressionNesting) == 4
@@ -51,14 +49,10 @@ test fn task_ids_are_unique() -> Bool {
   fold(frontend_eval_tasks, init: true, f: (acc, t) => acc && id_occurs(id: t.id) == 1)
 }
 
-// A MUTATION MUST CHANGE THE TEXT AND NAME A SITE. An empty `old` matches everywhere and `old == new`
-// mutates nothing; either would be a task whose RED is unauthorable.
 test fn every_mutation_names_a_site_and_changes_it() -> Bool {
   fold(frontend_eval_tasks, init: true, f: (acc, t) => acc && t.mutation.old != "" && t.mutation.old != t.mutation.new)
 }
 
-// NESTING IS THE ONLY PARSE-STAGE CLASS, and every resolve-stage task names the lexeme its refusal
-// must carry, so the control run can refuse a specimen that reds at the wrong wall.
 test fn parse_stage_is_exactly_the_nesting_class() -> Bool {
   fold(frontend_eval_tasks, init: true, f: (acc, t) => acc && match t.expected_stage {
     RefusedAtParse => t.class == ExpressionNesting
@@ -74,8 +68,6 @@ test fn only_the_sentinel_is_scored_separately() -> Bool {
     && mutation_class_scored_separately(class: MatchArmCoverage) == false
 }
 
-// THE MODEL-VISIBLE PROJECTION NAMES EVERY TASK AND CARRIES NO REFERENCE REPAIR; the judge
-// specification carries the repair. The boundary between them is what keeps the answer private.
 test fn model_projection_names_tasks_and_hides_the_repair() -> Bool {
   let visible = frontend_eval_model_tasks_json()
   let judge = frontend_eval_judge_spec_json()
@@ -133,8 +125,6 @@ fn fixture_attempt_with(context: ModelContextIdentity, experiment: String, id: S
   }
 }
 
-// THE FIXTURE IS BUILT THROUGH THE TEMPERATURE'S OWN CONSTRUCTOR (a refused temperature would empty
-// the fixture, and the summary witness would then fail on `attempts == 3`, not pass vacuously).
 fn fixture_attempt(experiment: String, id: String, arm: EvalArm, outcome: EvalOutcome, reasoning: Int, cycles: Int) -> EvalAttempt {
   fixture_attempt_with(context: ModelContextUnrecorded, experiment: experiment, id: id, arm: arm, outcome: outcome, reasoning: reasoning, cycles: cycles)
 }
@@ -150,10 +140,6 @@ data fixture_attempts: List<EvalAttempt> = [
   fixture_attempt(experiment: "exp-tools", id: "pareto.nesting", arm: LowEffortTools, outcome: ScopeExceeded, reasoning: 5, cycles: 1),
 ]
 
-// SENTINELS ARE FOLDED APART, DENOMINATORS ARE THE ROSTER, AND A RED'S COST IS COUNTED: the
-// 1000-token failure on pareto.arm is in the language population's reasoning total (1010 over 2
-// run) and absent from its accepted total (10 over 1); pareto.sentinel lands in the sentinel fold;
-// the fourteen language tasks with no row count as not run rather than vanish from the ratio.
 test fn arm_summary_folds_sentinel_apart_and_counts_red_cost() -> Bool {
   let s = arm_summary(attempts: fixture_attempts, arm: LowEffortBare)
   s.language.tasks == 16 && s.language.run == 2 && s.language.accepted == 1 && s.language.accepted_in_one_cycle == 1
@@ -164,7 +150,6 @@ test fn arm_summary_folds_sentinel_apart_and_counts_red_cost() -> Bool {
     && token_count_value(t: s.sentinel.reasoning_tokens) == 30
 }
 
-// SCOPE EXCEEDED IS NOT ACCEPTED, however green the tests were: the evaluator-modification wall.
 test fn scope_exceeded_is_not_an_accepted_repair() -> Bool {
   eval_outcome_accepted(outcome: ScopeExceeded) == false
     && eval_outcome_accepted(outcome: TestsRed) == false
@@ -193,9 +178,6 @@ fn refused_with(experiments: List<EvalExperiment>, attempts: List<EvalAttempt>, 
   }
 }
 
-// A PARTIAL POPULATION PRINTS AS PARTIAL (1/16 with 14 not run, never 1/2), costs are means over
-// every attempted row (505 = (10 + 1000) / 2) with the accepted-only mean beside them (10), and a
-// never-run population prints as not run with no numbers.
 test fn report_renders_one_line_per_arm_from_rows() -> Bool {
   let r = rendered(attempts: fixture_attempts)
   contains(r, "standing: PROVISIONAL -- 4 row(s)")
@@ -206,8 +188,6 @@ test fn report_renders_one_line_per_arm_from_rows() -> Bool {
     && count(eval_arms) == 4
 }
 
-// THE CARD IS A PROJECTION: it must carry the operator table and the item forms it claims to
-// project, and it must not carry a task's mutation text (an answer leaking into the arm).
 test fn card_projects_operators_and_item_forms_and_no_task_text() -> Bool {
   let card = frontend_language_card()
   contains(card, "`&&` left 7 right 8")
@@ -216,10 +196,6 @@ test fn card_projects_operators_and_item_forms_and_no_task_text() -> Bool {
     && fold(frontend_eval_tasks, init: true, f: (acc, t) => acc && (t.mutation.new == "" || contains(card, t.mutation.new) == false))
 }
 
-// THE CONTROL INSTRUMENT'S PURE FOLDS, exercised hermetically: stage classification from the
-// refusal's own vocabulary, the occurrence count that gates a mutation, and test-fn discovery.
-// Closure membership is the module graph's fact and is not re-tested here. The effectful run is
-// control_run.
 fn stage_key_read(text: String) -> String {
   match refusal_stage(text: text) {
     StageRead { stage } => frontend_stage_key(stage: stage)
@@ -227,8 +203,6 @@ fn stage_key_read(text: String) -> String {
   }
 }
 
-// A TEXT WITH NEITHER STAGE'S VOCABULARY IS UNCLASSIFIED: a panic or a missing binary that happens
-// to echo the expected lexeme must not read as a resolve-stage refusal.
 test fn control_stage_is_read_from_the_refusal_vocabulary() -> Bool {
   stage_key_read(text: "x.dag:67:20: error: expected FatArrow, found Newline") == "parse"
     && stage_key_read(text: "x.dag:1-1: heads-only parse: unterminated function body") == "parse"
@@ -247,8 +221,6 @@ test fn control_discovers_test_fns_at_module_scope() -> Bool {
   test_fns(source: "test fn a_b() -> Bool { true }\nfn c() -> Bool { true }\n  test fn indented() -> Bool { true }\ntest fn d() -> Bool { true }\n") == ["a_b", "d"]
 }
 
-// THE TEMPERATURE DOMAIN IS BOUNDED BY CONSTRUCTION: a negative sampling temperature has no
-// constructor, greedy (0) and positive values do.
 test fn negative_sampling_temperature_has_no_constructor() -> Bool {
   match sampling_temperature(value: -3.0) {
     Present { value: _ } => false
@@ -259,9 +231,6 @@ test fn negative_sampling_temperature_has_no_constructor() -> Bool {
   }
 }
 
-// THE REPORT REFUSES A POPULATION IT CANNOT SUM HONESTLY: a second row for one (task, arm) cell
-// would double a numerator its denominator counts once, and a task outside the roster would add
-// cost with no task behind it. Both refuse by name instead of rendering (review 65900).
 test fn report_refuses_duplicate_cells_and_unknown_tasks() -> Bool {
   let dup = concat(fixture_attempts, fixture_attempts)
   let unknown = [fixture_attempt(experiment: "exp-bare", id: "nowhere.task", arm: LowEffortBare, outcome: AcceptedRepair, reasoning: 1, cycles: 1)]
@@ -269,9 +238,6 @@ test fn report_refuses_duplicate_cells_and_unknown_tasks() -> Bool {
     && refused_with(experiments: fixture_experiments(), attempts: unknown, lexeme: "nowhere.task")
 }
 
-// ONE MANIFEST PER ARM, AND IT MUST BE THE ARM'S: a row naming an unknown manifest, a manifest of
-// another arm, or a second manifest beside the arm's first all refuse -- the table never spans
-// two experiments.
 test fn report_refuses_a_population_spanning_two_manifests() -> Bool {
   let foreign = concat(fixture_attempts, [fixture_attempt(experiment: "exp-other", id: "pareto.labeled", arm: LowEffortBare, outcome: AcceptedRepair, reasoning: 1, cycles: 1)])
   let crossed = [fixture_attempt(experiment: "exp-tools", id: "pareto.labeled", arm: LowEffortBare, outcome: AcceptedRepair, reasoning: 1, cycles: 1)]
@@ -279,9 +245,6 @@ test fn report_refuses_a_population_spanning_two_manifests() -> Bool {
     && refused_with(experiments: fixture_experiments(), attempts: crossed, lexeme: "manifest")
 }
 
-// THE COHORT AND THE TREATMENTS ARE LAWS, NOT LABELS: an experiment from another cohort, an arm
-// whose treatment contradicts its name (LowEffortTools with no tools; LowEffortBare at max), and a
-// card arm carrying different tools than the tools arm all refuse before any row is folded.
 test fn report_refuses_foreign_cohort_and_mislabeled_treatments() -> Bool {
   let other_cohort = [fixture_experiment(cohort: "cohort-2", identity: "exp-bare", arm: LowEffortBare, effort: GlmEffortLow, tools: ToolsAbsent, card: CardAbsent)]
   let toolless_tools_arm = [fixture_experiment(cohort: "cohort-1", identity: "exp-tools", arm: LowEffortTools, effort: GlmEffortLow, tools: ToolsAbsent, card: CardAbsent)]
@@ -295,8 +258,6 @@ test fn report_refuses_foreign_cohort_and_mislabeled_treatments() -> Bool {
     && treatment_effort_wire(t: EvalTreatment { arm: MaxEffortBare, effort: GlmEffortMax, tools: ToolsAbsent, card: CardAbsent }) == "max" as NonEmptyStr
 }
 
-// STANDING IS STRUCTURAL: rows with hashed contexts render driver-derived; one unrecorded context
-// makes the whole report provisional, with the count in the standing.
 test fn report_standing_is_provisional_on_any_unrecorded_context() -> Bool {
   let hashed = [
     fixture_attempt_hashed(experiment: "exp-bare", id: "pareto.nesting", arm: LowEffortBare, outcome: AcceptedRepair, reasoning: 1, cycles: 1),
@@ -316,17 +277,12 @@ test fn report_standing_is_provisional_on_any_unrecorded_context() -> Bool {
   }
 }
 
-// THE LEXEME MUST BE NAMED BY A DIAGNOSTIC MESSAGE, not merely present in the transcript: an echoed
-// source line containing `Equals` does not satisfy the control; an `error:` line naming it does.
 test fn control_lexeme_must_appear_in_a_diagnostic_message() -> Bool {
   refusal_names(text: "      Equals => Equal\n", lexeme: "Equals") == false
     && refusal_names(text: "x.dag:234:1: error: variant 'Equals' not found in type 'Ordering'", lexeme: "Equals")
     && refusal_names(text: "error: resolve failed for x.dag\n  cause: x.dag:1:1: error: undefined function 'interval_lower'\n", lexeme: "interval_lower")
 }
 
-// A ROW ANSWERED BY ANOTHER RUNTIME IS NOT IN THE COHORT: the same host, port and model under a
-// different self-reported vLLM version refuses, because reasoning accounting and tool parsing are
-// the runtime's. (A restart of the same version is not observable from a session and is not claimed.)
 test fn report_refuses_a_row_answered_by_another_runtime_version() -> Bool {
   let restarted = realized_serving_identity(s: fixture_serving(version: "0.2"))
   let row = EvalAttempt {

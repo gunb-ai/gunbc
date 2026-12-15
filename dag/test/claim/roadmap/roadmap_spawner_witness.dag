@@ -30,10 +30,6 @@ fn sized_derivable(id: String, prs: List<Int>, title: String) -> RoadmapNode {
   }
 }
 
-// A node the document still shows. Nothing a ROW states closes a dependency: an accepted node and a
-// retired node leave the document WITH THEIR EDGES through the event log's standing
-// (gunbc.roadmap.roadmap_authority frontier_sets_projection) before the spawner reads it, and the
-// only shape left to a definition is what its work IS.
 fn undispatchable_derivable(id: String, prs: List<Int>, title: String) -> RoadmapNode {
   RoadmapNode {
     identity: "rnfx_NHF9FERTMRDJHGNW226Y" as RoadmapNodeIdentity,
@@ -67,9 +63,6 @@ test fn witness_satisfied_dep_is_spawnable() -> Bool {
   let node_b = sized_derivable(id: "test-b", prs: [200], title: "Node B")
   let edges = [RoadmapEdge { child: roadmap_spawner_nid(s: "test-b"), parent: roadmap_spawner_nid(s: "test-a") }]
   let doc = fixture_doc(nodes: [node_a, node_b], edges: edges)
-  // The dependency is closed by the ROADMAP EVENT LOG: its id is in the set the projection holds
-  // off the plan, so its edge left with it and test-b has nothing to wait for. Never as a shape on
-  // test-a's own row — a row cannot end itself, which is the carrier the ruling deleted.
   let spawnable = next_spawnable(
     doc: doc, merged: [100], accepted: [], withheld: [roadmap_spawner_nid(s: "test-a")], receipt_mismatched: [],
   )
@@ -95,9 +88,6 @@ test fn witness_unsized_node_excluded() -> Bool {
 test fn witness_closed_node_excluded() -> Bool {
   let node = sized_derivable(id: "test-done", prs: [999], title: "Done Node")
   let doc = fixture_doc(nodes: [node], edges: [])
-  // One difference between the two asks: the log has taken this node off the plan. Asked without
-  // that set it IS handed out, so the refusal below cannot be won by a fixture that was never
-  // dispatchable to begin with.
   let spawnable = next_spawnable(
     doc: doc, merged: [999], accepted: [], withheld: [roadmap_spawner_nid(s: "test-done")], receipt_mismatched: [],
   )
@@ -179,8 +169,6 @@ test fn witness_all_parents_gate_spawnability() -> Bool {
     RoadmapEdge { child: roadmap_spawner_nid(s: "mp-c"), parent: roadmap_spawner_nid(s: "mp-b") },
   ]
   let one_parent_done = next_spawnable(
-    // Both documents are identical; only what the log has taken off the plan differs. One parent
-    // gone leaves the other gating; both gone leaves the child with nothing to wait for.
     doc: fixture_doc(nodes: [node_a, node_b_open, node_c], edges: edges),
     merged: [100, 200], accepted: [], withheld: [roadmap_spawner_nid(s: "mp-a")], receipt_mismatched: [],
   )
@@ -207,9 +195,6 @@ test fn witness_dispatch_json_partitions_ready_and_upcoming() -> Bool {
   string_contains(s: json, pattern: "roadmap-dispatch/v3")
     && string_contains(s: json, pattern: "\"node_id\": \"dj-ready\"")
     && string_contains(s: json, pattern: "\"node_id\": \"dj-gated\", \"title\": \"Gated Node\", \"unmet_parents\": [\"dj-ready\"]")
-    // NO ROW BRINGS ITS OWN ENDING TO THE DISPATCH: the spawner's document carries no superseded
-    // bucket and no row-named successor, because a row cannot end itself — the log's standing does,
-    // and the node is gone (with its edges) before this document is ever built.
     && !string_contains(s: json, pattern: "\"superseded\": ")
     && !string_contains(s: json, pattern: "superseded_by")
     && !string_contains(s: json, pattern: "\"done\": ")
@@ -228,18 +213,11 @@ fn superseded_node(id: String, by: String, content: String) -> RoadmapNode {
   }
 }
 
-// WHAT THE DISPATCH DOCUMENT NEVER CARRIES. A lane row that the log has ended is not in this
-// document at all — the projection took it and its edges out — so the spawner cannot be told a row
-// is over by anything it reads here: no superseded bucket, no `superseded_by`, no done key. A child
-// of an ACTIVE parent still waits, which is the only gating a row can cause.
 test fn witness_no_row_states_its_own_ending_to_the_spawner() -> Bool {
   let node_old = superseded_node(id: "sp-old", by: "", content: "Old Lane Row")
   let node_child = sized_derivable(id: "sp-child", prs: [200], title: "Child Node")
   let edges = [RoadmapEdge { child: roadmap_spawner_nid(s: "sp-child"), parent: roadmap_spawner_nid(s: "sp-old") }]
   let doc = fixture_doc(nodes: [node_old, node_child], edges: edges)
-  // Asked while the log says nothing, the child waits; asked with the log holding node_old off the
-  // plan, the child spawns. Same document, same merged set, opposite answers: the ending came from
-  // the log and could not have come from the row.
   let gated = next_spawnable(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
   let after_the_log = next_spawnable(
     doc: doc, merged: [], accepted: [], withheld: [roadmap_spawner_nid(s: "sp-old")], receipt_mismatched: [],

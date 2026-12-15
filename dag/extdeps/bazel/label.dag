@@ -18,28 +18,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// A SUBSET OF BAZEL'S LABEL GRAMMAR, AND THE WORD SUBSET IS THE CONTRACT.
-//
-// The cited authority admits four families this module does NOT: the canonical repository form
-// `@@repo//pkg:t`, the apparent form `@repo//pkg:t`, the package-relative forms `:t` and `t`, and
-// the target PATTERNS (`...`, `:all`, `:*`) that denote a set rather than a target. Every one of
-// them refuses here with its own named cause. That is the gunbc.design_argument::fail_closed shape rather than a limitation
-// apologised for in prose: a form outside the subset produces a typed, located refusal, never a
-// best-effort reading, so widening the subset later is adding a constructor to `Label` and an arm
-// to `parse_label` — it is not repairing values that silently parsed wrong in the meantime.
-//
-// WHY THE REPOSITORY AXIS IS ABSENT FROM THE CARRIER AND NOT MERELY REFUSED AT THE PARSER: a
-// `Label` here denotes a target in the MAIN repository, and there is no field in which a
-// different repository could be written. An `@repo//` string cannot become a `Label` that later
-// readers must remember to check the repository of, because the state has no representation
-// (gunbc.design_argument::guarantee_ladder, structural impossibility) rather than a validator standing over a writable one.
-
-// THE PACKAGE, WITH THE ROOT PACKAGE AS ITS OWN ARM.
-//
-// `//:required` names a target in the root package, and the root package is NOT "the package
-// whose segment list happens to be empty" — an empty `PackagePath` would be a second spelling of
-// the same value, so `render_package` would have two inputs for one output and `package_eq` would
-// have to normalise before comparing. The arm removes the duplicate spelling instead.
 type PackageName
   = RootPackage
   | PackagePath { segments: List<NonEmptyStr> }
@@ -51,13 +29,6 @@ type Label {
   target: TargetName
 }
 
-// WHY EACH REFUSAL IS ITS OWN ARM RATHER THAN ONE `MalformedLabel { text }`.
-//
-// The four families above have four different remedies — write the label against the main repo,
-// make the relative label absolute, name a target instead of a pattern, fix the path — and a
-// collapsed arm makes them read alike (DESIGN, state-space conflation). `EmptyPackageSegment`
-// and `DotSegment` are separated for the same reason: `//a//b:c` is a typo and `//a/../b:c` is an
-// escape attempt.
 type LabelRefusal
   = RepositoryQualifiedLabel { repository_text: String }
   | MissingRepositoryRootPrefix { text: String }
@@ -74,9 +45,6 @@ type LabelParse
 
 fn label_root_prefix() -> String { "//" }
 
-// THE PATTERN VOCABULARY, HELD ONCE. `...` is refused wherever it appears — as a package segment
-// and as a target name — because in both positions it denotes a set of targets, and a `Label`
-// denotes exactly one.
 fn label_pattern_target_names() -> List<String> { ["all", "*", "...", "all-targets"] }
 
 fn label_dot_segments() -> List<String> { [".", ".."] }
@@ -89,10 +57,6 @@ fn target_name_is_pattern(s: String) -> Bool {
   fold(label_pattern_target_names(), init: false, f: fn(acc, p) { acc || (s == p) })
 }
 
-// THE PACKAGE SEGMENTS, DECIDED AS A LIST AND NOT AS A STRING TEST. Splitting on `/` makes the
-// three malformed package shapes the cited authority names — a leading `/`, a trailing `/`, and an
-// embedded `//` — all produce the SAME observable: an empty segment. So one arm covers all three
-// by construction rather than three string predicates covering them by enumeration.
 type PackageSegmentsParse
   = PackageSegmentsOk { segments: List<NonEmptyStr> }
   | PackageSegmentsRefused { cause: LabelRefusal }
@@ -121,10 +85,6 @@ fn parse_package_segments(package_text: String) -> PackageSegmentsParse {
   }
 }
 
-// THE SLASH IS ADMITTED UPSTREAM AND REFUSED HERE, WITH ITS OWN CAUSE. The cited authority allows
-// `/` in a target name — a source file in a package subdirectory — and this subset does not,
-// because admitting it makes `//a/b` ambiguous between the shorthand for `//a/b:b` and a package
-// `//a` holding a file `b`, and the shorthand is what `//:required` and its dependencies use.
 fn parse_target_name(text: String) -> LabelParse {
   if text.length() == 0 {
     LabelRefused { cause: EmptyTargetName { text: text } }
@@ -147,11 +107,6 @@ fn label_with_package(parsed: LabelParse, package: PackageName) -> LabelParse {
   }
 }
 
-// THE SHORTHAND IS EXPANSION, NOT A SECOND LABEL SHAPE. `//my/app/lib` IS `//my/app/lib:lib` per
-// the cited authority, so it is folded into the same `Label` at parse time and no consumer ever
-// has to ask which spelling it was handed. `//` alone has no final segment to expand from, which
-// is why the root package with no colon is an empty target name rather than a fourth arm.
-// The empty package head is the ROOT PACKAGE branch: `//:target`, or `//` with nothing after it.
 fn parse_label_body(body: String, original: String) -> LabelParse {
   let parts = split(s: body, delimiter: ":")
   let part_count = parts |> count
@@ -205,11 +160,6 @@ fn parse_label(text: String) -> LabelParse {
   }
 }
 
-// EACH REFUSAL RENDERS ITS OWN LOCATED CAUSE AND ITS REMEDY'S CLASS. The arms above are separate
-// because their remedies differ; a renderer that collapsed them into one sentence would give that
-// distinction back at the moment a person reads it. Consumers render through this rather than
-// paraphrasing a cause they cannot see (`extdeps.bazel.target_pattern` `target_pattern_refusal_text`
-// carries it inside the pattern refusal).
 fn label_refusal_text(r: LabelRefusal) -> String {
   match r {
     RepositoryQualifiedLabel { repository_text } =>
@@ -236,10 +186,6 @@ fn render_package(p: PackageName) -> String {
   }
 }
 
-// RENDER IS THE STRUCTURAL INVERSE OF PARSE, AND IT ALWAYS WRITES THE EXPLICIT COLON FORM.
-// Rendering the shorthand back would make `render_label` non-total on the question "what did the
-// author write", which is not a fact a `Label` carries; the round-trip witness therefore asserts
-// `parse(render(l)) == l`, not `render(parse(t)) == t`.
 fn render_label(l: Label) -> String {
   concat(
     concat(concat(label_root_prefix(), render_package(p: l.package)), ":"),
@@ -247,9 +193,6 @@ fn render_label(l: Label) -> String {
   )
 }
 
-// Label is presently a freely constructible record, so an authored value can sit outside the
-// cited grammar. Structural equality and canonicality live here with that grammar: consumers
-// using render_label as a key need its documented parse(render(label)) round trip to hold.
 fn label_structural_eq(a: Label, b: Label) -> Bool {
   let packages_equal = match a.package {
     RootPackage => match b.package {
@@ -264,11 +207,6 @@ fn label_structural_eq(a: Label, b: Label) -> Bool {
   packages_equal && (a.target.name == b.target.name)
 }
 
-// label_eq is deliberately NOT used here: package_eq renders both packages, so
-// PackagePath(["a", "b"]) and PackagePath(["a/b"]) compare equal. Canonicality instead
-// compares the segment structure that parse_label constructs. The result retains whether the
-// rendered spelling was outside the grammar or reparsed to different structure; those causes
-// have different remedies and must not collapse into one false bit.
 type LabelCanonicalityCause
   = RenderedLabelRefused { cause: LabelRefusal }
   | RenderedLabelStructureMismatch { reparsed: Label }

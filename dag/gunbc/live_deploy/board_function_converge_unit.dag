@@ -23,17 +23,6 @@ import gunbc.fleet.board_function_admission_marker { board_function_converge_adm
 import gunbc.fleet.fleet_posix_accounts { fleet_rm_binary_path }
 import extdeps.tools.gnu_coreutils { coreutils_rm_force_flag }
 
-// HOW THE BOARD-FUNCTION CONVERGE ROUTE REACHES A HOST (operator decision 2026-11-02, escalation
-// msg_a7082369: join live_deploy's unit set and run from its per-revision release). The route
-// (gunbc.fleet.board_function_converge) has to run on every boot, because a reset re-enumerates every function
-// the host removed. So it is a boot oneshot, ordered before the container runtime starts work on the host,
-// that runs the seed interpreter over a root-owned snapshot of the deployed release -- the same root-helper
-// form the attempt-unit drain runs from, because this entry runs as root and must not execute a tree a
-// non-root principal can write. Only the deployment that holds the host's role singletons installs it
-// (gunbc.live_deploy.spec deployment_owns_the_host_approval_broker), so two instances on one host never
-// write the same host-level unit. Hosts with no live deployment have no delivery route yet: their plans
-// stand, refusing or unrealized, until a fleet-wide host-converge release exists.
-
 data board_function_converge_unit_name: NonEmptyStr = "gunbc-board-function-converge.service"
 
 fn board_function_converge_unit_path() -> NonEmptyStr {
@@ -42,7 +31,6 @@ fn board_function_converge_unit_path() -> NonEmptyStr {
 
 data board_function_converge_helpers_root: String = "/opt/gunbc/board-function-converge-helpers"
 
-// One locus per host, not per instance: the unit is a host singleton.
 fn board_function_converge_locus() -> HelperLocus {
   HelperLocus {
     base: board_function_converge_helpers_root,
@@ -54,38 +42,11 @@ fn board_function_converge_locus() -> HelperLocus {
 data board_function_converge_entry: String = "dag/gunbc/fleet/board_function_converge.dag"
 data board_function_converge_function: String = "board_function_converge_cli"
 
-// THE SOURCE ROOTS THE SEED INTERPRETER LOADS MODULES FROM, as the argv itself names them: the release
-// tree's own layout (gunbc.live_deploy.release_locus release_locus_tree_subdirs) hung off this host's
-// snapshot directory by the ONE member mint (helper_locus_member_path). board_function_converge_argv
-// renders its --source_roots through this fold and the read of record below declares through it, so the
-// argv and the declaration cannot disagree about where the sources sit.
 fn board_function_converge_source_roots(revision: ReleaseRevisionBinding) -> List<String> {
   let locus = gunbc.live_deploy.board_function_converge_unit.board_function_converge_locus()
   std.algebra.list_map(xs: gunbc.live_deploy.release_locus.release_locus_tree_subdirs, f: sub => gunbc.live_deploy.release_locus.helper_locus_member_path(locus: locus, revision: revision, name: sub))
 }
 
-// THE CONVERGE UNIT'S READ OF RECORD, declared in the unit's OWN module in the closure's own vocabulary
-// (the way gunbc.live_deploy.deploy_artifact_read_sets deployment_artifact_read_set declares reads for
-// deploy kinds -- the node's instruction), so the fleet closure consumes it and never re-spells a path
-// (single_authority). Every path is composed by the same folds board_function_converge_argv renders its
-// ExecStart from, so this is the argv's own obligation, read back as an obligation.
-//
-// THE RUNG IS CONTENT, NEVER EXISTENCE -- and this is where this unit stands ABOVE the attempt-unit drain
-// whose snapshot read the sibling closure reused. The drain starts a script by path; THIS unit execs a
-// binary out of the snapshot and runs the seed interpreter over sources inside it, so its argv names a
-// BINARY and SOURCE ROOTS, and a directory standing where they stand is not the artifact. Hence:
-//   * FileContent at <snapshot>/<gunbc_release_bin_name> -- the file ExecStart runs (board_function_converge_argv).
-//   * TreeContent at each source root -- the CONTENTS the interpreter loads, which is the shared model's
-//     own kind for exactly that (gunbc.live_deploy.deploy_artifact_closure ReadKind), chosen over
-//     DirectoryExists because mkdir proves existence, not content: a plan that installs an empty directory
-//     at the snapshot path satisfies neither of these reads, which is this node's red control.
-// The entry file the argv names sits under one of those source roots, so the TreeContent read of its root
-// is what carries it: naming it as its own FileContent read would force the INSTALL to enumerate a
-// unit-specific file, and an install that owns whatever its unit claims to read is a second inventory that
-// can never disagree -- the vacuity this node's review named. What the install owns comes instead from the
-// install's OWN authorities (helper_snapshot_executables, release_locus_tree_subdirs) in
-// gunbc.live_deploy.apply_legs helper_snapshot_owned_artifacts; agreement between the two sides is the
-// property the closure checks, and the controls keep it from being vacuous in either direction.
 fn board_function_converge_unit_read_set(revision: ReleaseRevisionBinding) -> gunbc.live_deploy.deploy_artifact_closure.ArtifactReadSet {
   let locus = gunbc.live_deploy.board_function_converge_unit.board_function_converge_locus()
   gunbc.live_deploy.deploy_artifact_closure.Declared {
@@ -96,16 +57,9 @@ fn board_function_converge_unit_read_set(revision: ReleaseRevisionBinding) -> gu
   }
 }
 
-// THE MEMORY BOUND IS THE UNIT'S OWN, sized from a measured run of this entry. On srv1, 2026-11-02, the entry
-// ran as a system service at 1,161,436 KiB maximum resident set and 80 s of wall time (GNU time -v over the
-// seed interpreter, closure at this change's revision). The bound leaves about 2.5 times that for the
-// closure to grow before the kernel refuses it; a refusal shows as the unit failing, never as a hang, and
-// swap is denied so an overrun is refused rather than paged (gunbc.design_document::ci_contract_blocks, the memory envelope).
 data board_function_converge_memory_max: ByteSize = byte_size(3221225472)
 data board_function_converge_memory_swap_max: ByteSize = byte_size(0)
 
-// TEN MINUTES IS ABOUT SEVEN TIMES THE MEASURED RUN. A stuck interpreter fails the unit rather than holding
-// the container runtime behind it forever.
 fn board_function_converge_start_timeout_seconds() -> String {
   to_string(second_count(s: second(count: 600)))
 }
@@ -146,34 +100,6 @@ type BoardFunctionConvergeUnitFile
   = BoardFunctionConvergeUnitReady { file: SystemdUnitFile }
   | BoardFunctionConvergeUnitRefused { cause: NamedArgumentAdmission }
 
-// THE UNIT. ExecReload runs the same converge as ExecStart, and that is what a deploy uses to re-run it
-// (systemctl reload-or-restart, extdeps.systemd.systemctl): the gated workloads Require= this unit, and
-// systemd propagates a restart of a required unit to every unit that requires it, so restarting it would
-// restart docker, containerd and every runner on each deploy. A refusing start leaves the unit failed; a
-// refusing RELOAD does not -- systemd returns a RemainAfterExit oneshot to active whatever ExecReload exits
-// with -- so the unit's state is not what the gate reads. The gate reads the admission latch the converge
-// writes and removes (gunbc.fleet.board_function_admission_marker).
-//
-// ADMISSION IS CLOSED BEFORE THE FALLIBLE RUN, NOT ONLY ON ITS REFUSAL. ExecStartPre and the first ExecReload
-// remove the latch before the interpreter starts; only a converged run writes it again. So a run that times
-// out, is killed, or fails before the entry function returns leaves admission closed, which a cleanup on
-// the refusal path alone could not (systemd 255 kills a timed-out reload and returns the unit to active, with
-// the latch whatever the last completed run left). Measured on srv1, 2026-11-02, throwaway units with a 3 s
-// timeout: a reload that exceeded it, and one whose control process was killed with SIGKILL, each left the
-// unit active and the latch absent, a previously inactive workload's start failed its assertion without its
-// command running, and the running workload kept its PID; a successful reload then re-admitted it. The cost
-// is that new workload starts are refused for the length of each re-run (about 80 s on srv1, once per
-// deploy); running workloads are untouched, and a runner whose restart lands in that window is brought
-// back by runner-liveness-reconcile.
-//
-// THE UNIT HAS NO WorkingDirectory, so closing admission depends on nothing the deploy can remove. systemd
-// changes into a unit's WorkingDirectory before running ANY of its commands, so with the snapshot as working
-// directory a missing snapshot (a refused or interrupted reinstall of the referenced revision) would fail the
-// rm before it ran and leave the previous latch in place. The interpreter needs no working directory: its
-// workspace root (GUNBC_WORKSPACE_ROOT), binary, source roots and entry are all absolute paths into the
-// snapshot (board_function_converge_argv). Measured on srv1, 2026-11-02: the real entry ran from / over a
-// locus-shaped directory and read back converged; and with throwaway units, renaming the snapshot away before
-// a reload left the latch absent and a new dependent's command unrun, and restoring it re-admitted.
 fn board_function_converge_unit_file(host: HostIdentity, revision: ReleaseRevisionBinding) -> BoardFunctionConvergeUnitFile {
   match board_function_converge_argv(host: host, revision: revision) {
     BoardFunctionConvergeArgvRefused { cause } => BoardFunctionConvergeUnitRefused { cause: cause }
@@ -199,24 +125,6 @@ fn board_function_converge_unit_file(host: HostIdentity, revision: ReleaseRevisi
   }
 }
 
-// THE WORKLOADS A FAILED CONVERGE KEEPS FROM STARTING. Successful convergence is a prerequisite at the
-// workload-admission boundary, declared on the workload's side, in two parts. Requires= and After= this unit
-// order every start after the converge and refuse it when the converge's start fails, times out or the unit
-// is missing. AssertPathExists= on the admission latch refuses it when the LATEST converge refused, including
-// a refusing reload that left this unit active. Measured on systemd 255 (srv1, 2026-11-02, throwaway units
-// under /run/systemd/system): a cold start ran the converge first and then admitted the workload; after a
-// failed reload the converge stayed active, the marker was gone, the running workload was untouched, and a
-// start of a previously inactive workload failed with "Assertion failed"; after a fixed converge reloaded,
-// that workload started. The gated set is where workloads are admitted on a fleet host: the container runtimes and the
-// GitHub Actions runner template, whose drop-in directory applies to every runner instance.
-//
-// DELIBERATELY NOT GATED: sshd, tailscaled, the serial console and the gunbc management surface (the
-// dashboard and approval broker). Those are how an operator reaches a host whose converge failed, and the
-// requirement is to block workload admission, not to make the machine unmanageable. Recovery is to fix
-// the cause and start this unit (or the workload, which pulls it in); to admit workloads without the
-// removal, the operator removes the drop-in, a deliberate act outside this route. Workloads already
-// running when a re-run refuses keep running: the latch governs admission, and stopping running work is a
-// separate decision this route does not take.
 type BoardFunctionGatedWorkload {
   unit: NonEmptyStr
   drop_in_path: NonEmptyStr
@@ -244,10 +152,6 @@ fn board_function_converge_gate_drop_in() -> SystemdDropIn {
   ] }] }
 }
 
-// THE HAND-INSTALLED UNIT THIS REPLACES, retired on the host that carries it in the same apply that installs
-// the converge unit, so the host never runs two removals of one function (gunbc.design_argument::single_authority, the old authority ends in
-// one motion). It was installed on srv1 on 2026-11-01, enabled under sysinit.target, with its script in
-// /usr/local/sbin; it also masked the root port's AER reporting, which the new route does not carry.
 type RetiredHandInstalledRemoval {
   host: HostIdentity
   unit: NonEmptyStr

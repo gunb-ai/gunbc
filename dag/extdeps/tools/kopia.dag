@@ -11,17 +11,6 @@ import extdeps.crypto.hash { Digest, sha256_digest }
 import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 import extdeps.exec.command { ArgvCommand, argv_command }
 
-// KOPIA, AS ITS UPSTREAM RELEASES AND DOCUMENTS IT: a content-addressed backup tool that walks a
-// directory, splits and hashes every file's content, and writes the deduplicated result into a
-// repository. It is pinned here at one release by the SHA-256 its own checksums.txt publishes per
-// asset, and this module carries only what kopia IS -- the release coordinates, those digests, the
-// argv of the two operations a scanning caller needs, and the shape of the summary it prints -- never
-// where a caller installs it or which directory it scans (gunbc.design_argument::single_authority).
-//
-// THE FLAGS WERE READ FROM THE PINNED BINARY'S OWN --help AND ONE EXECUTED RUN (0.23.1, linux-arm64):
-// `repository create filesystem --path --config-file --password --cache-directory --log-dir
-// --no-check-for-updates --no-progress` and `snapshot create <source> --config-file --password
-// --log-dir --no-progress --json`, both exiting 0, the second printing one JSON snapshot manifest.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -48,8 +37,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: [kopia_cli_reference]
 }
 
-// ONE RELEASE, ONE ROW: the tag, each architecture's asset name, and the digest checksums.txt of that
-// release publishes for it. A version bump is a new row, never an edit to one field of this one.
 type KopiaRelease {
   tag: NonEmptyStr
   version: NonEmptyStr
@@ -72,17 +59,10 @@ fn kopia_release_download_url(kopia: KopiaRelease, asset: NonEmptyStr) -> String
   join(["https://github.com/kopia/kopia/releases/download/", kopia.tag as String, "/", asset as String], "")
 }
 
-// The release tarball wraps the binary in one directory (kopia-<version>-linux-<arch>/kopia), so an
-// extract strips one component to land the binary directly in the destination.
 data kopia_release_strip_components: Int = 1
 
-// THE BINARY IS ADDRESSED BY THE PATH IT WAS EXTRACTED TO: the caller owns where that is, so the
-// program identity is minted from the caller's path rather than a PATH lookup that could resolve
-// some other kopia.
 fn kopia_program_at(path: NonEmptyStr) -> ProgramIdentity = uncataloged_program(invocation: path)
 
-// A FILESYSTEM REPOSITORY, created with its config, cache and logs all under paths the caller names,
-// so a run writes nothing into the job user's home.
 fn kopia_repository_create_filesystem_command(program: ProgramIdentity, repository: String, config_file: String, password: String, cache_directory: String, log_directory: String) -> ArgvCommand {
   argv_command(
     program: program,
@@ -98,8 +78,6 @@ fn kopia_repository_create_filesystem_command(program: ProgramIdentity, reposito
   )
 }
 
-// ONE SNAPSHOT OF ONE SOURCE DIRECTORY: every file read, chunked, hashed and the new content written
-// into the repository; --json prints the snapshot manifest on stdout.
 fn kopia_snapshot_create_command(program: ProgramIdentity, source: String, config_file: String, password: String, log_directory: String) -> ArgvCommand {
   argv_command(
     program: program,
@@ -113,8 +91,6 @@ fn kopia_snapshot_create_command(program: ProgramIdentity, source: String, confi
   )
 }
 
-// WHAT THE MANIFEST SAYS IT SCANNED: rootEntry.summ's file count and byte size. Read as two integers
-// following their keys in the printed JSON; a manifest that does not carry both is unread, never zero.
 type KopiaSnapshotSummary {
   files: Int
   bytes: ByteSize

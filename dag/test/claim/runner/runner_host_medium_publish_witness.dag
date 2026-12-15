@@ -19,7 +19,6 @@ import gunbc.runner.runner_host_medium_publish {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A BAKED RELEASE AS THE PUBLISH RUN WOULD STAGE IT: supplied at the interface, its digest a fixture pin.
 fn fixture_baked_release() -> RunnerHostBakedRelease {
   RunnerHostBakedRelease {
     revision: "1111111111111111111111111111111111111111",
@@ -34,7 +33,6 @@ fn built_of(input: UbuntuSeededInstallMediaBuildInput) -> UbuntuSeededInstallMed
   ubuntu_seeded_install_media_built(input: input, output_digest: digest)
 }
 
-// The route's host derives an image (not a fixture): the publish caller is handed this value.
 test fn the_mtcollins1_runner_host_derives_an_image() -> Bool {
   match runner_host_medium_image(host: mtcollins1_runner_host, baked: fixture_baked_release()) {
     RunnerHostMediumImageDerived { input: _, runner: _ } => true
@@ -42,14 +40,6 @@ test fn the_mtcollins1_runner_host_derives_an_image() -> Bool {
   }
 }
 
-// THE IMAGE THE PUBLISH ROUTE DERIVES CARRIES THE DISK READING (gunbc.runner.runner_host_disk_capture, route S1): its
-// seed program prints the seven disk sections, AFTER the host-up roster's last section, with sfdisk listing and both
-// reports redirected into tmpfs (the redirect and the path are asserted apart: the program single-quotes each
-// command for sh -c, which re-escapes the quotes around the path). Between the host-up roster's last section and the
-// first disk section the program ENDS the host-up envelope and BEGINS the disk envelope, so no disk command runs
-// while host-up is open (side-chat review of #16465, F1). This is the inhabitance claim pairing the disk witness's
-// supplied envelopes with the real producer. RED: runner_host_medium_image built from runner_host_up_stages alone, the
-// disk stages first, or the disk stages inside the host-up envelope.
 test fn the_derived_image_prints_the_disk_sections_after_the_host_up_roster() -> Bool {
   match runner_host_medium_image(host: mtcollins1_runner_host, baked: fixture_baked_release()) {
     RunnerHostMediumImageDerived { input: input, runner: _ } => {
@@ -110,10 +100,6 @@ fn link_word(l: ServedLinkReading) -> String {
   }
 }
 
-// SET AND VERIFY ARE SEPARATE FACTS. When the `ln` COMPLETED but the readlink verification was lost, the link
-// IS set -- it must read "set-unverified", never "unset" (which would fabricate an absent link we created).
-// When the `ln`'s own reply was lost, whether the link moved is UNKNOWN -- "set-unknown", never "unset".
-// Neither holds. RED against pre-fix served_link_after (both were ServedLinkNotSet / "unset").
 test fn a_lost_set_or_readback_keeps_the_set_fact_separate_from_its_verification() -> Bool {
   match runner_host_medium_image(host: mtcollins1_runner_host, baked: fixture_baked_release()) {
     RunnerHostMediumImageDerived { input: i, runner: _ } => {
@@ -133,10 +119,6 @@ test fn a_lost_set_or_readback_keeps_the_set_fact_separate_from_its_verification
   }
 }
 
-// THE SERVED LINK FOLLOWS ONLY A HOLDING PUBLICATION, AND ITS READBACK MUST NAME THE PUBLISHED PATH. RED: a
-// readlink naming any other target disagrees, and the attempt over it does not hold; a link that could not
-// be set does not hold; a refused publication leaves the link unset. CONTROL: readlink naming the published
-// path points the link at it.
 test fn the_served_link_is_set_after_a_holding_publication_and_read_back_exactly() -> Bool {
   match runner_host_medium_image(host: mtcollins1_runner_host, baked: fixture_baked_release()) {
     RunnerHostMediumImageDerived { input: i, runner: _ } => {
@@ -157,13 +139,6 @@ test fn the_served_link_is_set_after_a_holding_publication_and_read_back_exactly
   }
 }
 
-// THE CLEANUP IS NOT THE PUBLICATION (fox round 3 at 649e7857 Blocker 1; driven through the production decision per
-// fox round 4 at 5b5829eb, Blocker 3). THE SAME holding publication and verified link are passed through
-// `runner_image_attempt_after_scratch` -- the ONE function `mtcollins1_runner_image_publish_at` calls -- TWICE, so
-// the control fails if the old decision ever comes back: with the final `rm` UNANSWERED the attempt must keep both
-// facts and still fail, and with the `rm` REMOVED it must keep both facts and succeed. A control that built
-// `RunnerImageCleanupUnverified` by hand would stay green while `publish_at` still replaced a completed publication
-// with "not attempted", which is exactly the regression this head had.
 test fn a_lost_final_cleanup_reply_keeps_the_publication_and_still_fails() -> Bool {
   match runner_host_medium_image(host: mtcollins1_runner_host, baked: fixture_baked_release()) {
     RunnerHostMediumImageDerived { input: i, runner: _ } => {
@@ -171,7 +146,6 @@ test fn a_lost_final_cleanup_reply_keeps_the_publication_and_still_fails() -> Bo
       let link_ok = ServedLinkPointsAt { link_path: boot_medium_served_link_path(), target: "/srv/bmc/x.iso" as NonEmptyStr }
       let ran = RunnerImagePublishRan { publication: held, link: link_ok }
       let cleanup_path = "/var/tmp/gunbc-mtcollins1-baked-release.AAAAAAAA" as NonEmptyStr
-      // THE SAME two facts, twice, through the production decision.
       let lost = runner_image_attempt_after_scratch(published: ran, removed: RemovalUnanswered { dir: cleanup_path, cause: "rm overran its deadline" })
       let clean = runner_image_attempt_after_scratch(published: ran, removed: Removed { dir: cleanup_path })
       let lost_receipt = mtcollins1_runner_image_receipt_of(a: lost)
@@ -181,8 +155,6 @@ test fn a_lost_final_cleanup_reply_keeps_the_publication_and_still_fails() -> Bo
         ExitSuccess => false
       }
       let clean_succeeded = match mtcollins1_runner_image_exit_of(a: clean) { ExitSuccess => true  ExitFailure { code: _, reason: _ } => false }
-      // THE LOST CLEANUP: the publication and the link SURVIVE in the receipt, the cleanup names its path and its
-      // lost reply, nothing says the publication was not attempted, and the run still exits failure.
       !runner_image_attempt_holds(a: lost)
         && lost_failed
         && string_contains(s: lost_receipt, pattern: "already_published=true")
@@ -191,7 +163,6 @@ test fn a_lost_final_cleanup_reply_keeps_the_publication_and_still_fails() -> Bo
         && string_contains(s: lost_receipt, pattern: "rm overran its deadline")
         && !string_contains(s: lost_receipt, pattern: "publication=not attempted")
         && !string_contains(s: lost_receipt, pattern: "was not removed after the publication")
-        // THE COMPLETED CLEANUP, same two facts: it holds, the receipt keeps them, and says nothing of a lost reply.
         && runner_image_attempt_holds(a: clean)
         && clean_succeeded
         && string_contains(s: clean_receipt, pattern: "already_published=true")

@@ -6,11 +6,6 @@ import gunbc.spark.snapshot_rail_replica { snapshot_entry_of, is_sha256_name, fi
 import gunbc.spark.serving_arm { ServingCheckpoint, Glm53NativeFp8, serving_checkpoint_row, serving_checkpoint_wire }
 import gunbc.spark.model_snapshot_acquisition { ModelSnapshotDesired, ModelSnapshotPinned }
 
-// ── THE SNAPSHOT MAP, AT ITS INTERFACE ───────────────────────────────────────────────────────────────
-//
-// One `find -printf '%P\t%l\n'` line per snapshot entry. An LFS shard links into blobs/<sha256>, and that
-// name IS its fabric blob identity; a small non-LFS file links into blobs/<git sha1>, whose sha256 the
-// source reads instead. A line that is not a link into blobs/ is no entry, and the whole map refuses.
 data w_lfs_hex: String = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 test fn an_lfs_shard_is_keyed_by_the_sha256_the_cache_names_it_by() -> Bool {
@@ -31,8 +26,6 @@ test fn the_first_failure_is_the_first_nonempty_cause() -> Bool {
     && (match first_failure(causes: ["", "b", "c"]) { Present { value: x } => x == "b"  Absent => false })
 }
 
-// THE SNAPSHOT A CHECKPOINT ROW PINS, SUPPLIED AT THIS INTERFACE (the group materialization that derived it
-// was decommissioned with Group A on 2026-10-07).
 fn w_checkpoint_snapshot(c: ServingCheckpoint) -> ModelSnapshotDesired? {
   match serving_checkpoint_row(c: c) {
     Absent => none
@@ -46,7 +39,6 @@ fn w_checkpoint_snapshot(c: ServingCheckpoint) -> ModelSnapshotDesired? {
   }
 }
 
-// THE GLM FP8 CHECKPOINT IS A HUB-CACHE SNAPSHOT, SO IT HAS THE TWO PATHS THE REPLICA WORKS IN.
 test fn the_glm_fp8_checkpoint_resolves_its_hub_cache_paths() -> Bool {
   match w_checkpoint_snapshot(c: Glm53NativeFp8) {
     Absent => false

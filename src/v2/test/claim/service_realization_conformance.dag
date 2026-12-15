@@ -31,14 +31,6 @@ import v2.std.node { Atom, Authored, Conj, Disj, Edge, Node, Symbol, TypeNode, n
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE REALIZATION SIBLING'S CONFORMANCE WALL (XL-2 PR3a; v2.compiler.service_realization). The inputs
-// are SUPPLIED nodes in the shape 3b's lowering will emit (gunbc.design_argument::single_authority, a witness discriminates at
-// one interface): one service leaf `Run` whose output is `out: Int`, and its mirror leaf. The accepted
-// control is a shell entry with an exit-code arm, a `nonzero` arm and a `stdout` projection, and a rest
-// entry with a `5xx` class arm and an open body key. Each red differs from an accepted shape in exactly
-// the property its name states. The pairing obligation's inhabitance claim -- that the real lowering
-// emits this shape -- is 3b's, with the lowering.
-
 fn sr_atom(id: Symbol) -> Node {
   node_synthetic(kind: TypeNode { connective: Atom { identity: id } }, children: Empty)
 }
@@ -66,19 +58,16 @@ fn sr_string(value: String) -> Node {
   dag_string_literal_node(value: value, occurrence_id: OccurrenceSynthetic)
 }
 
-// The interface leaf: Run, an Arrow from { x: String } to { out: Int }.
 fn sr_interface() -> Node {
   sr_conj(children: [
     sr_named(name: ^Run, target: declared_signature_arrow(params: [binder_edge(name: ^x, type_node: sr_atom(id: ^String))], codomain: sr_conj(children: [binder_edge(name: ^out, type_node: sr_atom(id: ^Int))]), source: sr_atom(id: ^Run)))
   ])
 }
 
-// An argv list literal in the lowered form (v2.std.list_introduction lower_list_introduction).
 fn sr_list(elements: List<Node>) -> Node {
   lower_list_introduction(elements: elements, source: sr_atom(id: ^argv))
 }
 
-// `["git", x]`: a literal executable and a reference to the declared input x.
 fn sr_argv_ok() -> Node {
   sr_list(elements: [sr_string(value: "git"), sr_atom(id: ^x)])
 }
@@ -95,7 +84,6 @@ fn sr_code(lexeme: String) -> Node {
   sr_conj(children: [sr_named(name: realization_status_code_label(), target: sr_int(lexeme: lexeme))])
 }
 
-// An arms block is a LIST of arm nodes (v2.std.list_introduction), as the lowering builds it.
 fn sr_arms(arms: List<Node>) -> Edge {
   sr_named(name: realization_status_arms_label(), target: sr_list(elements: arms))
 }
@@ -127,7 +115,6 @@ fn sr_rest_entry(pat: Node, key: String) -> Node {
 fn sr_reading_arm() -> Node {
   sr_conj(children: [sr_named(name: realization_arm_payload_label(), target: sr_atom(id: ^Unit))])
 }
-// A file entry: the transport observes no status, so its mock carries bare readings and no pattern.
 fn sr_file_entry(mocks: List<Node>) -> Node {
   sr_conj(children: [
     sr_transport(kind: "file", fields: [sr_named(name: ^path, target: sr_string(value: "/x"))]),
@@ -162,18 +149,15 @@ test fn a_shell_entry_and_a_rest_entry_conform_holds() -> Bool {
     && sr_admitted(realization: sr_leaf(op: ^Run, entry: sr_rest_entry(pat: sr_atom(id: sr_lex(s: "5xx")), key: "entityName")))
 }
 
-// An entry keyed by a name the interface does not declare realizes nothing.
 test fn an_entry_without_its_operation_refuses_holds() -> Bool {
   sr_refused_as(realization: sr_leaf(op: ^Missing, entry: sr_shell_ok()), reason: ^service_realization_entry_without_operation)
 }
 
-// An entry with no transport, and an entry whose kind has no declared binding (`local`).
 test fn an_entry_without_a_modeled_transport_refuses_holds() -> Bool {
   sr_refused_as(realization: sr_leaf(op: ^Run, entry: sr_conj(children: [sr_projection(field: ^out, key: "stdout")])), reason: ^service_realization_entry_without_transport)
     && sr_refused_as(realization: sr_leaf(op: ^Run, entry: sr_conj(children: [sr_transport(kind: "local", fields: Empty)])), reason: ^service_realization_transport_unmodeled)
 }
 
-// A field of another kind's binding: `method` is rest's, not shell's.
 test fn a_binding_field_of_another_kind_refuses_holds() -> Bool {
   sr_refused_as(
     realization: sr_leaf(op: ^Run, entry: sr_conj(children: [sr_transport(kind: "shell", fields: [sr_named(name: ^method, target: sr_atom(id: ^GET))])])),
@@ -181,16 +165,11 @@ test fn a_binding_field_of_another_kind_refuses_holds() -> Bool {
   )
 }
 
-// An exit status is never an HTTP status and the reverse: a `5xx` class on shell and `nonzero` on rest
-// each refuse at the pattern.
 test fn a_status_pattern_of_the_other_transport_refuses_holds() -> Bool {
   sr_refused_as(realization: sr_leaf(op: ^Run, entry: sr_shell_entry(arms: [sr_arm(pat: sr_atom(id: sr_lex(s: "5xx")))], field: ^out, key: "stdout")), reason: ^service_realization_status_pattern_not_of_transport)
     && sr_refused_as(realization: sr_leaf(op: ^Run, entry: sr_rest_entry(pat: sr_atom(id: sr_lex(s: "nonzero")), key: "x")), reason: ^service_realization_status_pattern_not_of_transport)
 }
 
-// A mock is keyed by its transport's own discriminator: the file transport has none, so its mock is one
-// bare reading; a status-keyed arm on file stays refused (the RED), a second reading is malformed, and a
-// pattern-less arm on shell or rest is malformed.
 test fn a_file_mock_is_one_bare_reading_holds() -> Bool {
   sr_admitted(realization: sr_leaf(op: ^Run, entry: sr_file_entry(mocks: [sr_reading_arm()])))
     && sr_refused_as(realization: sr_leaf(op: ^Run, entry: sr_file_entry(mocks: [sr_arm(pat: sr_code(lexeme: "0"))])), reason: ^service_realization_status_pattern_not_of_transport)
@@ -205,8 +184,6 @@ test fn a_repeated_status_pattern_refuses_holds() -> Bool {
   )
 }
 
-// A wire key the shell does not observe refuses; the same misspelling on rest is an open body member
-// and is admitted (the accepted control above reads `entityName`).
 test fn a_wire_key_the_transport_does_not_observe_refuses_holds() -> Bool {
   sr_refused_as(realization: sr_leaf(op: ^Run, entry: sr_shell_entry(arms: [sr_arm(pat: sr_code(lexeme: "0"))], field: ^out, key: "stdoutt")), reason: ^service_realization_wire_key_not_of_transport)
     && sr_admitted(realization: sr_leaf(op: ^Run, entry: sr_rest_entry(pat: sr_code(lexeme: "404"), key: "stdoutt")))
@@ -216,11 +193,6 @@ test fn a_projection_onto_an_undeclared_output_refuses_holds() -> Bool {
   sr_refused_as(realization: sr_leaf(op: ^Run, entry: sr_shell_entry(arms: [sr_arm(pat: sr_code(lexeme: "0"))], field: ^other, key: "stdout")), reason: ^service_realization_projection_field_not_an_output)
 }
 
-// AN ENTRY IS NOT A DECLARATION (ruling 2026-10-02, condition 1). A module carrying the service and its
-// realization indexes the operation at m.S.Run and nothing under the realization root -- not at the
-// mirrored path, and not at the root itself -- so no source can reference an entry and no entry can
-// shadow the operation. The control: the same module with the realization under an ordinary name is
-// indexed there, so the absence is the root's arm and not a walk that never descends.
 fn sr_module(realization_label: Symbol) -> Node {
   sr_conj(children: [
     sr_named(name: ^S, target: sr_interface()),
@@ -254,15 +226,10 @@ test fn a_realization_entry_is_never_indexed_holds() -> Bool {
     && sr_indexed(index: control, path: [^R, ^S, ^Run])
 }
 
-// ---- XL-2 side-chat hold on 3a (P1a, P1b, P1c, P2) ----
-
 fn sr_rest_code(lexeme: String) -> Node {
   sr_leaf(op: ^Run, entry: sr_rest_entry(pat: sr_code(lexeme: lexeme), key: "x"))
 }
 
-// P1a. A rest exact code is admitted only through std.types http_status_of: the range's ends conform and
-// one past either end refuses at the pattern. A shell exit code stays on its own integer route: 600 is an
-// admitted exit-status spelling there, never read as an HTTP status.
 test fn a_rest_code_is_admitted_only_as_an_http_status_holds() -> Bool {
   sr_admitted(realization: sr_rest_code(lexeme: "100"))
     && sr_admitted(realization: sr_rest_code(lexeme: "599"))
@@ -279,9 +246,6 @@ fn sr_arms_of(label: Symbol, arms: List<Node>) -> Edge {
   sr_named(name: label, target: sr_list(elements: arms))
 }
 
-// P1b. THE DOCUMENTED SHAPE. An entry is a Conj; each optional member at most once; a projection
-// projects an output once; the transport block is a Conj whose kind is a CHILDLESS Atom; arms and
-// projection are Conjs.
 test fn the_entry_shape_is_enforced_holds() -> Bool {
   sr_refused_as(realization: sr_leaf(op: ^Run, entry: sr_atom(id: ^Unit)), reason: ^service_realization_entry_malformed)
     && sr_refused_as(
@@ -336,9 +300,6 @@ fn sr_argv_cause_tag(c: ArgvRefusalCause) -> String {
   }
 }
 
-// P1c. A SHELL ARGV IS READ IN THE SHARED ARGV VOCABULARY (std.operation_argv ArgvRefusalCause). The
-// accepted control references the declared input x; each red differs in the one property its cause
-// names.
 test fn a_shell_argv_is_checked_in_the_shared_argv_vocabulary_holds() -> Bool {
   sr_admitted(realization: sr_argv_entry(argv: sr_argv_ok()))
     && sr_argv_cause_is(argv: sr_string(value: "git status"), expected: "BindingMalformed")
@@ -366,8 +327,6 @@ fn sr_rest_path_cause_is(path: Node, expected: String) -> Bool {
   }
 }
 
-// A REST path written as the upstream URI template (RFC 6570; extdeps.uri_path parse_path_template)
-// binds each `{param}` to a declared operation input by identity. The interface declares `x`.
 test fn a_rest_uri_template_path_binds_declared_holes_holds() -> Bool {
   sr_admitted(realization: sr_rest_path_entry(path: sr_string(value: "/servers/\{x\}")))
     && sr_admitted(realization: sr_rest_path_entry(path: sr_string(value: "/x")))
@@ -385,7 +344,6 @@ test fn a_rest_uri_template_unclosed_brace_refuses_holds() -> Bool {
     && sr_rest_path_cause_is(path: sr_string(value: "/identity?audience=\{x"), expected: "BindingMalformed")
 }
 
-// P2. One red for each remaining refusal reason, each differing from an accepted shape in that property.
 test fn each_remaining_refusal_has_its_red_holds() -> Bool {
   sr_refused_as(realization: sr_conj(children: [sr_named(name: ^Run, target: sr_shell_ok()), sr_named(name: ^Run, target: sr_shell_ok())]), reason: ^service_realization_entry_repeated)
     && sr_refused_as(realization: sr_leaf(op: ^Run, entry: sr_conj(children: [sr_shell_transport(), sr_named(name: ^bogus, target: sr_atom(id: ^Unit))])), reason: ^service_realization_member_unknown)
@@ -397,8 +355,6 @@ test fn each_remaining_refusal_has_its_red_holds() -> Bool {
     && sr_refused_as(realization: sr_leaf(op: ^Run, entry: sr_conj(children: [sr_shell_transport(), sr_named(name: realization_projection_label(), target: sr_conj(children: [sr_named(name: ^out, target: sr_int(lexeme: "1"))]))])), reason: ^service_realization_wire_key_not_a_string)
 }
 
-// An arm is a Conj: the same pattern and payload under a Disj refuse as a malformed arm, while the
-// equivalent Conj arm is admitted.
 fn sr_arm_under(connective_conj: Bool) -> Node {
   let members = [sr_named(name: realization_arm_pattern_label(), target: sr_code(lexeme: "0")), sr_named(name: realization_arm_payload_label(), target: sr_atom(id: ^Unit))]
   if connective_conj {

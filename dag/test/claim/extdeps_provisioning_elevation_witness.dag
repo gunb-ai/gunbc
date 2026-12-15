@@ -9,18 +9,6 @@ import extdeps.container.docker_ce {
   docker_ce_packages,
 }
 
-// These witnesses read the production scripts. Each privileged command must carry both the
-// absolute sudo path and -n: a missing NOPASSWD grant must refuse instead of prompting.
-// Reverting any one call site to its old bare-sudo form makes its own witness false,
-// even while the other elevated commands in the same script remain correct.
-// THE SCCACHE INSTALL IS NOW THE GENERIC VERIFIED DOWNLOAD-PLUS-INSTALL EFFECT
-// (gunbc.host.verified_binary_install) run with sccache's boundary values. The two claims below are
-// UNCHANGED and they are the point: the elevation refusals -- absolute sudo path plus -n on the
-// move and on the mode -- survived the migration word for word, so a swap that silently lost the
-// non-interactive elevation would fail here rather than in production. The renderer's own module
-// (extdeps.cache.sccache) no longer contains a script builder; the values come from
-// gunbc.host.sccache_verified_install, which composes them from the release row this file already
-// imports.
 fn rendered_sccache_install() -> String {
   sccache_verified_install_script(
     rel: sccache_release_0_15_0,
@@ -49,11 +37,6 @@ test fn witness_sccache_mv_is_non_interactive() -> Bool {
   )
 }
 
-// '-T' on the move and the absolute `/bin/chmod` are the fingerprints that the privileged legs are the
-// extdeps authority's argv with `sudo -n` prefixed, rather than a second argv hand-written beside it
-// (stern-bat-401 (4)): `chmod_set_mode_command` renders `chmod_binary_path` as the program, and a
-// hand-written `["chmod", …]` rendered a bare word. Written as two conjuncts because the pattern must
-// be a literal, not a composed expression.
 test fn witness_sccache_chmod_is_non_interactive() -> Bool {
   string_contains(
     s: rendered_sccache_install(),
@@ -106,4 +89,3 @@ test fn witness_docker_apt_install_is_non_interactive() -> Bool {
     pattern: "\n'/usr/bin/sudo' '-n' 'apt-get' 'install' '-y' '-q' 'docker-ce' 'docker-ce-cli' 'containerd.io' 'docker-buildx-plugin' 'docker-compose-plugin' 'docker-ce-rootless-extras'\n",
   )
 }
-

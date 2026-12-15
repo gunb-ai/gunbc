@@ -29,16 +29,6 @@ import extdeps.boards.types { BoardExpansionSlot, BoardExpansionSlots, BoardStan
 import extdeps.standards.motherboard_mounting_grid { Atx22MountingGrid }
 import extdeps.standards.motherboard_mounting_location { LocA, LocC, LocF, LocG, LocH, LocJ, LocK, LocL, LocM }
 
-// AUTHORITY. "H11SSL-I/C/NC USER'S MANUAL", Revision 1.1, released November 18, 2019, copyright
-// Super Micro Computer, Inc. (title page), 130 PDF pages. Held copy: sha256
-// 9400160cdaa057a0dfc875988f3006ebec7645dc54b4d2c8390386360c091c6b, shared from the operator's
-// Google Drive file 1Mq0TCwDVYG-iGxjIxcsr_7jAg9cZvZ9X. The PDF is NOT committed: the manual's
-// notice forbids copying any part without written permission, so it is cited by hash and URL.
-// CITATION SCHEME: every 'p.N' in this module is the 1-based PDF page index (130 pages). From page
-// 12 on it equals the printed page number (footer); every page cited here is 3 or 13+.
-// VARIANT: the manual covers H11SSL-i, -C and -NC. Rows named *_i_variant are the manual's -i
-// column. Which variant or board revision a held unit is, is an observation of ours and lives in
-// the receipt, not here.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -58,10 +48,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: [supermicro_h11ssl_manual_rev_1_1a_authority, supermicro_h11ssl_i_product_page_authority, supermicro_h11ssl_nc_top_render_authority]
 }
 
-// THE PUBLIC MANUAL, REVISION 1.1a: "H11SSL-I/C/NC USER'S MANUAL", Revision 1.1a, release date
-// December 18, 2019, 130 pages, sha256 ec9a6b57cba938f74f555a731a0642df76ba83cdb350e51b855f6d0f9ad2dd1a
-// (fetched 2026-11-04). A later revision than the held 1.1 above. Its page 23 is Figure 2-1
-// "Motherboard Mounting Holes", which the mounting correspondence below is read from.
 data supermicro_h11ssl_manual_rev_1_1a_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -69,12 +55,6 @@ data supermicro_h11ssl_manual_rev_1_1a_authority: ExternalAuthority = ExternalAu
   }
 }
 
-// A SUPERMICRO TOP-VIEW PRODUCT RENDER of the -NC variant (silkscreen "H11SSL-NC"), 1280 x 1048 px,
-// sha256 45b8582ea3acf9a64652c42688ceebc6e3e4890c802dc7b03a77c59601a37f54, shared from the operator's
-// Drive 2026-11-04. Rear I/O runs
-// along the top edge (VGA, two LAN, USB, COM). It carries no dimensions, so it does not change the
-// extents or the hole standing; it is cited so the image is findable from the board's module, and it
-// is the image a scaled hole read would start from.
 data supermicro_h11ssl_nc_top_render_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -82,8 +62,6 @@ data supermicro_h11ssl_nc_top_render_authority: ExternalAuthority = ExternalAuth
   }
 }
 
-// THE -i PRODUCT PAGE, read 2026-11-04: "Form Factor ATX", "Dimensions 12" x 9.6" (30.5cm x 24.4cm)",
-// and "AMD EPYC 7002 series drop-in support requires board revision 2.x".
 data supermicro_h11ssl_i_product_page_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -91,22 +69,6 @@ data supermicro_h11ssl_i_product_page_authority: ExternalAuthority = ExternalAut
   }
 }
 
-// WHICH STANDARD LOCATIONS THE BOARD POPULATES, read from rev 1.1a Figure 2-1 ("Motherboard Mounting
-// Holes", supermicro_h11ssl_manual_rev_1_1a_authority). The figure is a raster board image with nine
-// circles drawn over it as vector paths; their centres, read first-party from page 23's content
-// stream (2026-11-04), fall in three columns 180.0 and 227.5 points apart. That is ATX 2.2's 4.90 in
-// and 6.20 in column spacing at 36.7 pt/in, with the rear I/O edge at the top of the page and the
-// F/J/M column on the right. Against ATX 2.2's grid (extdeps.standards.atx_2_2):
-//
-//   A C F G H K L M  each within about 0.03 in of its ATX location -- HoleCorrespondenceInferred,
-//                    the same grade as the ALTRAD8UD's read of its own layout figure;
-//   J                NO circle at J. The F/J/M column's middle circle sits about 7.54 in deep, about
-//                    1.04 in behind J's 6.50 in -- below the right-hand DIMM bank, which reaches across
-//                    J's position. J is HoleNotObservedInDrawing, so no standoff is admitted there.
-//
-// So this board populates eight of ATX's nine locations plus one location ATX does not name, recorded
-// as supermicro_h11ssl_off_grid_mounting_hole below. A photograph or the fit of the operator's own
-// unit discharges these into HolePhysicallyConfirmedPresent or HolePhysicallyConfirmedAbsent.
 data supermicro_h11ssl_standard_location_correspondence: List<BoardStandardLocationCorrespondence> = [
   board_location_correspondence(location: LocF, standing: HoleCorrespondenceInferred),
   board_location_correspondence(location: LocJ, standing: HoleNotObservedInDrawing),
@@ -119,17 +81,11 @@ data supermicro_h11ssl_standard_location_correspondence: List<BoardStandardLocat
   board_location_correspondence(location: LocK, standing: HoleCorrespondenceInferred),
 ]
 
-// The roster binds this correspondence to ATX 2.2's grid, the only one where A, G and K exist.
 data supermicro_h11ssl_standard_location_roster: BoardStandardLocationRoster? = board_standard_location_roster(
   grid: Atx22MountingGrid,
   locations: supermicro_h11ssl_standard_location_correspondence,
 )
 
-// THE HOLE ATX DOES NOT NAME, at the figure's precision: in the F/J/M column (0.25 in along the rear
-// edge) and about 7.54 in deep, read from the same Figure 2-1 circle and scale. An estimate from a
-// manual figure, not a coordinate: a printed chassis may leave clearance for it but must not place a
-// standoff on it until the operator's unit is measured. No cassette consumer reads off-grid holes
-// yet; the trigger is a printed tray that places supports beyond a standard grid.
 type H11sslOffGridMountingHole {
   along_rear_edge_estimate: Micrometer
   depth_from_rear_edge_estimate: Micrometer
@@ -142,10 +98,8 @@ data supermicro_h11ssl_off_grid_mounting_hole: H11sslOffGridMountingHole = H11ss
   accuracy_note: "Figure 2-1 circle centre scaled at 36.7 pt/in from the A/C row; the other eight circles land within about 0.03 in of ATX 2.2 locations, so this estimate is good to roughly 0.05 in. Not a standoff position until measured.",
 }
 
-// What a CPU-support row is conditioned on; p.15 conditions 7002 on revision 2.x.
 type H11sslRevisionCondition = NoRevisionConditionStated | BoardMajorRevisionAtLeast { major: Nat }
 
-// Consumer: supermicro_h11ssl_board_authority readers (arrival intake receipt cites the sha256).
 data supermicro_h11ssl_manual_held: HeldManualRevision = HeldManualRevision {
   title: Present { value: "H11SSL-I/C/NC USER'S MANUAL" },
   version_label: "1.1",
@@ -163,19 +117,10 @@ data supermicro_h11ssl_board_authority: BoardAuthorityRef = BoardAuthorityRef {
   }
 }
 
-// THE BMC FIRMWARE FAMILY. The manual (p.15) says only "ATEN IPMI from ASPEED AST 2500 BMC"; the
-// family is Supermicro's own X11/H11-generation BMC firmware, which Supermicro states is built on the
-// AST2500 for X11/H11/H12 boards (extdeps.bmc.supermicro's anchor, its bmc-resources page). The on-wire
-// identification on both H11SSL units (Manager Oem key "Supermicro", Get Device ID manufacturer 10876)
-// is the observing layer's receipt, gunbc.machine_intake.supermicro_bmc_reading.
 data supermicro_h11ssl_bmc_firmware_family_standing: CitedFigureStanding = CitedToAuthority {
   authority: supermicro_bmc_resources_authority,
 }
 
-// The two rear LAN ports (pp.15,17: two Intel i210 gigabit RJ45), each with its own disable jumper
-// (p.13 jumper table: "JPL1, JPL2 LAN1, LAN2 Enable/Disable, Pins 1-2 (Enabled)"; layout legend
-// "JPL1:LAN1 2-3 DISABLE", "JPL2:LAN2 2-3 DISABLE"). The manual lists an NC-SI header (JNCSI1) but
-// states no port the BMC shares, beside its dedicated IPMI_LAN.
 data supermicro_h11ssl_lan1: OnboardEthernetPortRow = OnboardEthernetPortRow { designator: "LAN1", controller: "Intel i210", bmc_sharing: BmcSharingNotStated, switch: JumperSwitch { designator: "JPL1", off_position: "pins 2-3 (pins 1-2, enabled, is the default)", citation: "manual p.13 jumper table and layout legend (JPL1:LAN1 2-3 DISABLE)" }, citation: "manual pp.15,17" }
 data supermicro_h11ssl_lan2: OnboardEthernetPortRow = OnboardEthernetPortRow { designator: "LAN2", controller: "Intel i210", bmc_sharing: BmcSharingNotStated, switch: JumperSwitch { designator: "JPL2", off_position: "pins 2-3 (pins 1-2, enabled, is the default)", citation: "manual p.13 jumper table and layout legend (JPL2:LAN2 2-3 DISABLE)" }, citation: "manual pp.15,17" }
 
@@ -187,7 +132,6 @@ data supermicro_h11ssl_catalog: BaseboardCatalogRow = BaseboardCatalogRow {
   onboard_ethernet_ports: PortRowsStated { rows: [supermicro_h11ssl_lan1, supermicro_h11ssl_lan2] },
 }
 
-// ---- Processor (Preface p.3, p.15, p.18). The manual does not name the EPYC 7702P.
 type H11sslCpuFamily = Epyc7001 | Epyc7002
 
 type H11sslCpuSupport {
@@ -197,18 +141,11 @@ type H11sslCpuSupport {
   revision_condition: H11sslRevisionCondition
 }
 
-// p.15: '*AMD EPYC 7002 series drop-in support requires board revision 2.x'.
 data supermicro_h11ssl_cpu_support: List<H11sslCpuSupport> = [
   H11sslCpuSupport { family: Epyc7001, socket_label: "SP3", sockets: 1, revision_condition: NoRevisionConditionStated },
   H11sslCpuSupport { family: Epyc7002, socket_label: "SP3", sockets: 1, revision_condition: BoardMajorRevisionAtLeast { major: 2 } },
 ]
 
-// THE BOARD -> SoC EDGE. The manual's CPU-support rows (p.15, supermicro_h11ssl_cpu_support) name
-// EPYC 7001 and EPYC 7002 on socket 'SP3', the latter conditioned on board revision 2.x. The edge
-// is a COMPATIBILITY roster, as BoardSocEdge says: it bounds what may be installed. The revision
-// condition is stated by supermicro_h11ssl_cpu_support and is not re-encoded here; an unrevised
-// board admitting a 7002 is the roster's upper bound, which is why smpro_facility_of_families
-// reads the families and not the installed part.
 data supermicro_h11ssl_board_soc_edge: BoardSocEdge = BoardSocEdge {
   board: supermicro_h11ssl_board_authority,
   soc_families: FreeSemigroup {
@@ -231,7 +168,6 @@ data supermicro_h11ssl_epyc_7702p_standing: CitedFigureStanding = TranscribedUnc
   read_obligation: "Manual pp.3,15 say only 'EPYC 7001/7002 Series'; the 7702P part, its TDP and core count are in no page. Ground against AMD's EPYC 7702P product page before an extdeps.cpu row or any power budget.",
 }
 
-// ---- Memory (p.15, pp.32-34).
 data supermicro_h11ssl_dimm_slots: List<NonEmptyStr> = ["A1", "B1", "C1", "D1", "E1", "F1", "G1", "H1"]
 
 type H11sslDimmModule = Rdimm1R | Rdimm2R | Rdimm2Dr | Lrdimm3ds4R | Lrdimm3ds8R | Rdimm3ds2R2H | Lrdimm3ds2S2R | Lrdimm3ds2S4R | Rdimm3ds2S2R | Rdimm3ds2S4R
@@ -243,9 +179,6 @@ type H11sslDimmCapacityRow {
   eight_channel_max: Gigabyte
 }
 
-// P.32 tables. The 7001 table lists 4R under LRDIMM 3DS beside 8R; the 7002 RDIMM row reads '2R or 2DR',
-// so 2DR is its own module kind with the row's capacities. The unit is the manual's 'GB', recorded as Gigabyte and not reinterpreted.
-// The 7001 '3DS RDIMM 2R2H' appears twice in the manual (64GB and 128GB); both rows are kept.
 data supermicro_h11ssl_dimm_capacity: List<H11sslDimmCapacityRow> = [
   H11sslDimmCapacityRow { family: Epyc7001, module_kind: Rdimm1R, per_dimm_max: gigabyte(count: 16), eight_channel_max: gigabyte(count: 128) },
   H11sslDimmCapacityRow { family: Epyc7001, module_kind: Rdimm2R, per_dimm_max: gigabyte(count: 64), eight_channel_max: gigabyte(count: 512) },
@@ -262,13 +195,10 @@ data supermicro_h11ssl_dimm_capacity: List<H11sslDimmCapacityRow> = [
   H11sslDimmCapacityRow { family: Epyc7002, module_kind: Rdimm3ds2S4R, per_dimm_max: gigabyte(count: 256), eight_channel_max: gigabyte(count: 2048) },
 ]
 
-// Whether the manual states this per-DIMM maximum for this family and module kind (the 7001
-// 3DS RDIMM 2R2H kind has two stated maxima, so a kind can answer true for more than one).
 fn supermicro_h11ssl_dimm_capacity_stated(family: H11sslCpuFamily, module_kind: H11sslDimmModule, per_dimm_max: Gigabyte) -> Bool {
   any(supermicro_h11ssl_dimm_capacity, r => r.family == family && r.module_kind == module_kind && r.per_dimm_max == per_dimm_max)
 }
 
-// The manual labels these 'MHz' (p.15, p.32); DDR4 rates are transfers, recorded as such.
 fn supermicro_h11ssl_max_data_rate(family: H11sslCpuFamily) -> MegatransfersPerSecond {
   match family {
     Epyc7001 => megatransfers_per_second(count: 2666)
@@ -276,13 +206,10 @@ fn supermicro_h11ssl_max_data_rate(family: H11sslCpuFamily) -> MegatransfersPerS
   }
 }
 
-// Internal inconsistency kept, not resolved: p.54 (FAQ) says 'ECC DDR4 2400/2666'; pp.15,32 give
-// the per-family maxima above.
 data supermicro_h11ssl_memory_faq_conflict_standing: CitedFigureStanding = TranscribedUncited {
   read_obligation: "Manual p.54 FAQ states 1 TB at DDR4 2400/2666, older than pp.15,32. The tables are used; confirm against the current Supermicro H11SSL memory compatibility list.",
 }
 
-// Pp.33-34 population guide. Columns were recovered from text-layer alignment, not the page image.
 data supermicro_h11ssl_dimm_population_read_standing: CitedFigureStanding = TranscribedUncited {
   read_obligation: "Verify the pp.34 population-guide slot columns against the rendered page image; the text layer lost table borders.",
 }
@@ -291,10 +218,6 @@ fn h11ssl_pop(slots: List<NonEmptyStr>) -> DimmPopulation {
   DimmPopulation { board: supermicro_h11ssl_board_authority, slots: slots, authority: extdeps_external_authority_anchor }
 }
 
-// 7001 guide: 1 -> C1; 2 -> C1,A1; 4 -> C1,A1,E1,H1; 8 -> all. The manual's six-DIMM row reads
-// 'unbalanced and not recommended' and states no slots; it also says most configurations under
-// eight channels are 'supported but not recommended'. Only the pictured rows are matched; every
-// other set is PLACEMENT UNESTABLISHED, which is not a statement that the hardware refuses it.
 data supermicro_h11ssl_documented_dimm_populations_epyc7001: List<DimmPopulation> = [
   h11ssl_pop(slots: ["C1"]),
   h11ssl_pop(slots: ["C1", "A1"]),
@@ -302,7 +225,6 @@ data supermicro_h11ssl_documented_dimm_populations_epyc7001: List<DimmPopulation
   h11ssl_pop(slots: ["A1", "B1", "C1", "D1", "E1", "F1", "G1", "H1"]),
 ]
 
-// 7002 guide: 1 -> C1; 2 -> D1,C1; 4 -> D1,C1,G1,H1; 8 -> all.
 data supermicro_h11ssl_documented_dimm_populations_epyc7002: List<DimmPopulation> = [
   h11ssl_pop(slots: ["C1"]),
   h11ssl_pop(slots: ["D1", "C1"]),
@@ -310,9 +232,6 @@ data supermicro_h11ssl_documented_dimm_populations_epyc7002: List<DimmPopulation
   h11ssl_pop(slots: ["A1", "B1", "C1", "D1", "E1", "F1", "G1", "H1"]),
 ]
 
-// The manual's standing for a candidate DIMM set. There is no 'unsupported' arm: the manual never
-// forbids a placement, so a set it does not picture is unestablished, and a later operational
-// policy (not this authority) may refuse an unestablished standing.
 type H11sslPopulationStanding
   = PicturedInPopulationGuide
   | UnbalancedNotRecommended { exact_slots: H11sslSlotsStanding }
@@ -327,8 +246,6 @@ fn h11ssl_documented_for(family: H11sslCpuFamily) -> List<DimmPopulation> {
   }
 }
 
-// A set of exactly six distinct slots of the board: the manual's six-DIMM row, whose slots it
-// does not state.
 fn h11ssl_is_six_distinct_board_slots(candidate: List<NonEmptyStr>) -> Bool {
   count(candidate) == 6
     && all(candidate, s => any(h11ssl_documented_for(family: Epyc7001), p => count(p.slots) == 8 && any(p.slots, t => t == s)))
@@ -346,7 +263,6 @@ fn supermicro_h11ssl_population_standing(family: H11sslCpuFamily, candidate: Lis
   }
 }
 
-// ---- Expansion (p.15, p.42): six PCI-E 3.0 slots, then M.2.
 type PcieSlot { designator: NonEmptyStr, lanes: Nat }
 
 data supermicro_h11ssl_pcie_slots: List<PcieSlot> = [
@@ -358,21 +274,10 @@ data supermicro_h11ssl_pcie_slots: List<PcieSlot> = [
   PcieSlot { designator: "SLOT6", lanes: 16 },
 ]
 
-// PHYSICAL ORDER AND PITCH ARE NOT IN THE TEXT. The manual's text gives each slot's name and
-// width (p.42) and nothing about where it sits; the layout figure (pp.12-13) is an image. Whether a
-// dual-slot card in one slot covers or starves its neighbour depends on exactly that, so it stays an
-// obligation here rather than being assumed from the numbering.
 data supermicro_h11ssl_slot_geometry_standing: CitedFigureStanding = TranscribedUncited {
   read_obligation: "Read the physical order of SLOT1-SLOT6 and their pitch from the rendered layout figure (pp.12-13) or a measured unit; the text layer carries names and widths only.",
 }
 
-// SLOT4 TO SLOT6 AS POSITIONS ALONG THE REAR EDGE, read on a unit rather than the drawing (operator,
-// 2026-11-16, the new H11SSL-i carrying two T10s): SLOT6 is the x16 nearest the CPU, then the x8 SLOT5, then
-// the x16 SLOT4, and the cards in SLOT4 and SLOT6 sit 40.64 mm apart, which is two CEM slot pitches
-// (extdeps.standards.pcie_cem cem_slot_width, 20.32 mm). So the three are consecutive positions; the numbers are
-// the designators' own so the order reads directly. SLOT1-SLOT3 are not placed: their order and pitch are
-// still supermicro_h11ssl_slot_geometry_standing's obligation. No lane obstacle past a card's end has been
-// read on this board, so the list is empty because nothing was looked for, not because nothing is there.
 data supermicro_h11ssl_expansion_slots: BoardExpansionSlots = BoardExpansionSlots {
   lane_obstacles: [],
   slots: [
@@ -385,22 +290,14 @@ data supermicro_h11ssl_expansion_slots: BoardExpansionSlots = BoardExpansionSlot
   },
 }
 
-// The BIOS bifurcation menu (p.75) labels the slots 'CPU2 SLOT1' and 'CPU1 SLOT2' through 'CPU1 SLOT6',
-// verbatim. Which root complex or die each slot hangs off is not stated, so these labels are recorded
-// as the manual's spelling and not read as a topology.
 data supermicro_h11ssl_bios_slot_labels: List<NonEmptyStr> = [
   "CPU2 SLOT1", "CPU1 SLOT2", "CPU1 SLOT3", "CPU1 SLOT4", "CPU1 SLOT5", "CPU1 SLOT6",
 ]
 
-// J23, PCI-E 3.0 x4 M-key, 2280 and 22110 (pp.15,41).
 data supermicro_h11ssl_m2_lanes: Nat = 4
 
-// ---- Storage (pp.15,39-40). SATA0-7 are standard on every variant; the rest differs by variant.
 data supermicro_h11ssl_sata_ports_standard: Nat = 8
 
-// Drive support by manual variant (p.40, 'Number of Supported Drives on Different Models'). The
-// -i SATA8-15 ports share the JNVME0/1 connectors with the -NC NVMe ports (p.15), so no count is
-// family-wide: a unit projection must name an observed variant.
 type H11sslVariant = VariantI | VariantC | VariantNc
 type H11sslStorageSupport {
   sata_ports: Nat
@@ -416,20 +313,16 @@ fn supermicro_h11ssl_storage_support(variant: H11sslVariant) -> H11sslStorageSup
 }
 data supermicro_h11ssl_sata_dom_power_headers: List<NonEmptyStr> = ["JSD1", "JSD2"]
 
-// ---- Network (pp.15,17,37,49). Two Intel i210 gigabit RJ45 plus one dedicated IPMI RJ45 and
-// the JNCSI1 NC-SI header.
 type H11sslRearPort = RearCom1 | RearIpmiLan | RearUsb2Pair | RearUsb3Pair | RearLan1 | RearLan2 | RearVga | RearUidSwitch
 data supermicro_h11ssl_rear_io_ports: List<H11sslRearPort> = [RearCom1, RearIpmiLan, RearUsb2Pair, RearUsb3Pair, RearLan1, RearLan2, RearVga, RearUidSwitch]
 type H11sslLanPort = Lan1 | Lan2
 data supermicro_h11ssl_lan_ports: List<H11sslLanPort> = [Lan1, Lan2]
-// Intel i210, gigabit RJ45 (p.15); link LEDs distinguish 10M/100M/1G (p.49).
 data supermicro_h11ssl_lan_max_speed: Bandwidth = bandwidth(count: 1000000000)
 data supermicro_h11ssl_dedicated_management_ports: Nat = 1
 
 type H11sslLanLinkSpeedLed = LinkLedOff10M | LinkLedGreen100M | LinkLedAmber1G
 data supermicro_h11ssl_lan_link_leds: List<H11sslLanLinkSpeedLed> = [LinkLedOff10M, LinkLedGreen100M, LinkLedAmber1G]
 
-// ---- Fans (p.39): seven 4-pin headers; pin 1 GND, 2 +12V, 3 tach, 4 PWM.
 data supermicro_h11ssl_fan_headers: List<NonEmptyStr> = ["FAN1", "FAN2", "FAN3", "FAN4", "FAN5", "FANA", "FANB"]
 type H11sslFanPin = FanGnd | Fan12V | FanTach | FanPwm
 fn supermicro_h11ssl_fan_pin(pin: Nat) -> H11sslFanPin? {
@@ -444,23 +337,15 @@ fn supermicro_h11ssl_fan_pin(pin: Nat) -> H11sslFanPin? {
 data supermicro_h11ssl_fan_current_standing: CitedFigureStanding = TranscribedUncited {
   read_obligation: "Manual p.39 states no per-header current limit; ground against the Supermicro H11SSL datasheet or the board's fan-header silkscreen rating before any fan-load budget.",
 }
-// Fan speed is set by BMC Thermal Management; with it enabled 'use all 4-pin fans' (p.39).
 
-// ---- Cooling zones (p.16, p.39). The feature list states 'Dual cooling zones' (p.16), and p.39
-// lists the seven headers. NEITHER PAGE SAYS WHICH HEADER BELONGS TO WHICH ZONE, so the assignment
-// is not a fact of this manual and is not authored here: a consumer that needs it reads the standing
-// below and refuses until it is grounded. A mapping observed on a unit (which header's duty moves when
-// one zone's duty is written) is that unit's receipt, in the observing layer.
 data supermicro_h11ssl_cooling_zone_count: Nat = 2
 
 data supermicro_h11ssl_header_zone_standing: CitedFigureStanding = TranscribedUncited {
   read_obligation: "The manual states two cooling zones (p.16) and seven headers (p.39) but not which header is in which zone. Ground it in Supermicro documentation for this board's BMC, or record a per-unit observation as a receipt; do not infer it from the header names.",
 }
 
-// ---- Power (pp.44-45).
 type H11sslAtxSignal = Atx3v3 | AtxNeg12V | AtxGround | AtxPsOn | Atx5V | AtxPwrOk | Atx5Vsb | Atx12V | AtxReservedNc
 
-// JPWR2 24-pin pin table (p.44).
 fn supermicro_h11ssl_jpwr2_pin(pin: Nat) -> H11sslAtxSignal? {
   match pin {
     1 => Present { value: Atx3v3 }
@@ -491,8 +376,6 @@ fn supermicro_h11ssl_jpwr2_pin(pin: Nat) -> H11sslAtxSignal? {
   }
 }
 
-// JPWR1 8-pin 12V CPU power: pins 1-4 GND, 5-8 +12V. JPW1 4-pin 12V: pins 1-2 GND, 3-4 +12V,
-// 'auxiliary power to peripheral devices'.
 fn supermicro_h11ssl_jpwr1_pin(pin: Nat) -> H11sslAtxSignal? {
   match pin {
     1 => Present { value: AtxGround }
@@ -520,13 +403,9 @@ data supermicro_h11ssl_power_rating_standing: CitedFigureStanding = TranscribedU
   read_obligation: "The manual states no current, wattage or socket TDP for JPWR1, JPWR2, JPW1 or the SP3 socket; ground against the board datasheet and the AMD 7702P TDP before a PSU budget.",
 }
 
-// ---- Jumpers (pp.13,46-48).
 type H11sslJumper = Jbt1ClearCmos | Jpb1BmcEnable | Jpg1VgaEnable | Jwd1WatchDog | Jpl1Lan1Enable | Jpl2Lan2Enable | Jbr1BiosRecovery
 data supermicro_h11ssl_jumpers_i_variant: List<H11sslJumper> = [Jbt1ClearCmos, Jpb1BmcEnable, Jpg1VgaEnable, Jwd1WatchDog, Jpl1Lan1Enable, Jpl2Lan2Enable, Jbr1BiosRecovery]
 
-// Whether the MANUAL states a jumper reaches the BMC accounts. Silence is BmcAccountResetNotStated, not a claim about the board (see supermicro_h11ssl_bmc_reset_procedure_standing). The only BMC jumper, JPB1,
-// enables/disables the BMC (pins 1-2 enabled, default; 2-3 disabled). JBT1 clears CMOS and, per
-// p.46's note, the BIOS passwords. Neither is a BMC credential or factory reset.
 type H11sslJumperResetsBmcAccounts = BmcAccountResetNotStated | ManualStatesBmcAccountReset
 
 fn supermicro_h11ssl_jumper_resets_bmc_accounts(j: H11sslJumper) -> H11sslJumperResetsBmcAccounts {
@@ -545,12 +424,6 @@ data supermicro_h11ssl_bmc_reset_procedure_standing: CitedFigureStanding = Trans
   read_obligation: "The manual documents NO BMC password reset, factory reset or default BMC credential (its only default login, SuperDoctor 5 admin/admin on p.124, is not the BMC). It names IPMICFG and SMCIPMITOOL (p.16) without documenting them. Ground against Supermicro's IPMICFG user guide or BMC firmware notes for this board.",
 }
 
-// Switching a board function off. Jpg1VgaEnable above is the AST2500's graphics function alone:
-// p.13's jumper table reads "JPG1 VGA Enable/Disable, Pins 1-2 (Enabled)" and the layout legend
-// "JPG1:VGA 2-3 DISABLE", separate from JPB1, which removes the whole BMC. For PCIe error handling the
-// manual as read (rev 1.1 and 1.1a, 2026-11-01) names PCI PERR/SERR Support and no firmware-first or
-// AER item; that reading decoded the manual's literal text and not its hex-encoded strings, so the
-// silence is a fact of that reading, recorded as SwitchNotStated and nothing stronger.
 fn supermicro_h11ssl_function_switch(f: BoardFunction) -> BoardFunctionSwitch {
   match f {
     BmcManagementFunction => JumperSwitch { designator: "JPB1", off_position: "pins 2-3 (pins 1-2, enabled, is the default)", citation: "manual pp.13,46-48" }
@@ -561,35 +434,25 @@ fn supermicro_h11ssl_function_switch(f: BoardFunction) -> BoardFunctionSwitch {
 }
 
 
-// ---- LEDs (pp.13,49-50).
 type H11sslLed = UidLed | Ledm1BmcHeartbeat | Le1PowerOk | Le3M2Active | Joh1OverheatFan
 data supermicro_h11ssl_leds_i_variant: List<H11sslLed> = [UidLed, Ledm1BmcHeartbeat, Le1PowerOk, Le3M2Active, Joh1OverheatFan]
 
-// ---- BMC (pp.15-17,19,111-113). Interfaces the manual NAMES; absence of a name is not-stated.
 type H11sslBmcInterface = IpmiV2 | IpmiWebInterface | Ipmb | NcSi
 data supermicro_h11ssl_bmc_named_interfaces: List<H11sslBmcInterface> = [IpmiV2, IpmiWebInterface, Ipmb, NcSi]
 
-// p.15: the BMC is an ASPEED AST2500.
 data supermicro_h11ssl_bmc_chip: AspeedAst2500CatalogRow = aspeed_ast2500_catalog
 
 data supermicro_h11ssl_redfish_kvm_virtual_media_standing: CitedFigureStanding = TranscribedUncited {
   read_obligation: "The manual never mentions Redfish, remote console/KVM or virtual media. Absence from the manual is not absence from the firmware; ground against Supermicro's BMC firmware documentation.",
 }
 
-// The only licensing statement (p.130: 'If you have purchased an OOB license, you can do a BIOS flash again through BMC WebGUI or SUM'): an OOB license is needed to flash BIOS through the BMC
-// WebGUI or SUM. Which BMC features the licence gates is not stated.
 type H11sslOobLicenceGatedOperation
   = BiosFlashViaBmcWebGuiOrSum | BmcFeatureGateUnstated
 data supermicro_h11ssl_oob_licence_gated_operations: List<H11sslOobLicenceGatedOperation> = [BiosFlashViaBmcWebGuiOrSum]
 
-// ---- Boot (pp.75,86-87,104-105,119-120): boot mode LEGACY/UEFI/DUAL (default DUAL); LAN option ROM
-// choices are a BIOS surface that differs by CPU family (p.75 EPYC 7001, pp.104-105 EPYC 7002);
-// IPv4/IPv6 PXE and HTTP network stack.
 type H11sslBootMode = BootLegacy | BootUefi | BootDual
 data supermicro_h11ssl_boot_mode_default: H11sslBootMode = BootDual
 type H11sslLanOptionRom = OptionRomDisabled | OptionRomPxe | OptionRomIscsi | OptionRomLegacy | OptionRomEfi
-// EPYC 7001 (p.75): LAN1 Disabled/PXE/iSCSI/Legacy/EFI, LAN2 Disabled/PXE/iSCSI.
-// EPYC 7002 (LAN1 p.104, LAN2 p.105): LAN1 Disabled/PXE/EFI, LAN2 Disabled/PXE.
 fn supermicro_h11ssl_lan_option_rom_choices(family: H11sslCpuFamily, lan: H11sslLanPort) -> List<H11sslLanOptionRom> {
   match family {
     Epyc7001 => match lan {
@@ -603,11 +466,6 @@ fn supermicro_h11ssl_lan_option_rom_choices(family: H11sslCpuFamily, lan: H11ssl
   }
 }
 
-// ---- Mechanical (p.16): 12.0" (L) x 9.6" (W). The -i product page agrees ("Form Factor ATX",
-// "12" x 9.6" (30.5cm x 24.4cm)", supermicro_h11ssl_i_product_page_authority). Neither names the
-// edges; 12 in along the rear I/O edge is ATX 2.2 section 3.1's assignment ("12" wide by 9.6" deep"),
-// applied because both state the board is ATX. The extents are carried as exact micrometres
-// (1 in = 25,400 um), so the manual's inch figures are converted without rounding.
 type SupermicroH11sslMechanical {
   board_label: NonEmptyStr
   vendor: Vendor<Hardware>
@@ -632,8 +490,6 @@ data supermicro_h11ssl_family_mechanical: SupermicroH11sslMechanical = Supermicr
   extents_standing: CitedToAuthority { authority: extdeps_external_authority_anchor },
 }
 
-// gunbc.design_argument::consumption declared frontier, for the cooling-zone count, the zone and slot-geometry
-// standings and the BIOS slot labels.
 data supermicro_h11ssl_zone_and_slot_consumer_frontier: DissolutionCondition = unbound_dissolution(
   description: "TRIGGER: a fleet placement model reads supermicro_h11ssl_header_zone_standing and supermicro_h11ssl_slot_geometry_standing and refuses to derive zone reach or slot adjacency on an H11SSL host while either is uncited. SUFFICIENT FOR: the standings have a consumer that acts on them; until then they are recorded obligations." as NonEmptyStr
 )

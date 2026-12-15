@@ -8,19 +8,6 @@ import extdeps.filesystem.filesystem_io { Filesystem, filesystem_listing_observa
 import gunbc.host_state_root { HostStateTree, host_state_tree_path }
 import product.printing.cad_runtime_spec { CadRuntimeSpec, cad_runtime_spec_text, cad_runtime_spec_digest }
 
-// THE PRINT RUNTIME'S STATE, SEALED. One member of the host-state tree (gunbc.host_state_root), declared once
-// here: print_runtime_path(tree) is the root every print-runtime reader derives from (the CAD environments, the
-// pinned micromamba and the pinned Orca archive), so no second literal of /var/lib/gunbc/print-runtime exists.
-//
-// THE CAD RUNTIME STORE owns two things under that root, both keyed by the runtime spec's digest:
-//   cad/<digest>/                  the conda prefix, built in place and published by a ready marker
-//                                  (cad/<digest>/.gunbc-cad-runtime-ready, holding the exact spec text)
-//   cad-locks/<digest>.<n>         the convergence lock, a slot of the hold library (gunbc.durable_exclusive_hold_file_store)
-// The prefix layout and the marker bytes are unchanged (sealed in place). The lock used to be a sibling directory
-// cad/<digest>.converging taken with Mkdir NewOwnerOnly; it is a hold now. No lock can be live across the deploy
-// boundary (a convergence is one manual provisioning verb, never running while a deploy installs this code), and a
-// legacy lock directory that is left behind makes the mint refuse permanently (Unready), so no build ever proceeds
-// beside a possible old holder; removing it is the operator's act after confirming no convergence runs.
 type PrintRuntimeDeclaration { member: NonEmptyStr }
 
 data print_runtime_slots: PrintRuntimeDeclaration = PrintRuntimeDeclaration { member: "print-runtime" as NonEmptyStr }
@@ -42,8 +29,6 @@ type CadRuntimeStore sole_constructor {
 
 type CadRuntimeStoreReading = CadRuntimeStoreReady { store: CadRuntimeStore } | CadRuntimeStoreUnready { detail: String }
 
-// THE MINT TAKES THE TREE AND NOTHING ELSE. It ensures both directories (as converge always did) and lists the
-// environments directory: a legacy <digest>.converging entry refuses permanently.
 fn cad_runtime_store(tree: HostStateTree) -> CadRuntimeStoreReading {
   let root = join([print_runtime_path(tree: tree), "/", cad_environments_member], "")
   let locks = join([print_runtime_path(tree: tree), "/", cad_locks_member], "")
@@ -72,8 +57,6 @@ fn cad_environment_interpreter(store: CadRuntimeStore, spec: CadRuntimeSpec) -> 
   concat(cad_environment_prefix(store: store, spec: spec), "/bin/python")
 }
 
-// WHAT THE STORE HOLDS FOR A SPEC: nothing, an unpublished build, a published environment, or a marker naming
-// another spec. The marker is compared here, against the spec text, and no reading leaves this module.
 type CadEnvironmentPublication
   = CadEnvironmentNotBuilt
   | CadEnvironmentUnpublished { prefix: String }
@@ -103,7 +86,6 @@ fn cad_environment_publication(store: CadRuntimeStore, spec: CadRuntimeSpec) -> 
 
 type CadPublishResult = CadPublished | CadPublishRefused { cause: String }
 
-// PUBLICATION: the marker is created once, then read back byte-equal to the spec text.
 fn cad_environment_publish(store: CadRuntimeStore, spec: CadRuntimeSpec) -> CadPublishResult {
   let path = join([cad_environment_prefix(store: store, spec: spec), "/", cad_environment_ready_marker], "")
   if !Filesystem.WriteCreateNew(path: path, content: cad_runtime_spec_text(spec: spec)).success { return CadPublishRefused { cause: "Cannot write the CAD environment ready marker" } }
@@ -113,8 +95,6 @@ fn cad_environment_publish(store: CadRuntimeStore, spec: CadRuntimeSpec) -> CadP
 
 type CadBuildResult = CadBuilt | CadBuildFailed { reason: String }
 
-// THE BUILD RUNS ONLY UNDER THE HOLD on the spec's digest: acquired through the hold library, released after,
-// every refusal typed. A holder, live or dead, refuses (remove-after-confirming stays the operator's act).
 fn cad_build_under_lock(store: CadRuntimeStore, spec: CadRuntimeSpec, build: fn(String) -> CadBuildResult) -> CadBuildResult {
   let key = cad_runtime_spec_digest(spec: spec) as NonEmptyStr
   match file_hold_acquire(root: store.locks, slot_key: key, requested_owner: cad_lock_owner as DurableHoldOwnerRef) {

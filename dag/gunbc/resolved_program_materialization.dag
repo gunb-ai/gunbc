@@ -5,33 +5,8 @@ import std.materialization_ladder { Frame, UnboundedSiblingsFrame, LadderVerdict
 import std.materialization_provider { ArtifactRequest }
 import extdeps.realization.materialization_store_local { LocalStoreFamilyBudget, local_store_ladder_verdict }
 
-// THE RESOLVED PROGRAM OF A `gunbc run` IS REUSED ONLY THROUGH THE MATERIALIZATION LADDER (gunbc.design_ruling
-// resolved_program_reuse_operator_ruled_2026_12_05). Every `gunbc run` -- the restricted compile front door,
-// its serving child, every host step -- is one invocation among unbounded siblings over time on the same
-// host, and each one resolves its entry closure before it evaluates anything. When the scope, the read set
-// and the compiler are unchanged, that resolve is the same pure computation repeated, so the obligation
-// sits at the frame the invocations share: the host's materialization store. The provider is that store's
-// own family row (extdeps.realization.materialization_store_local local_store_ladder_verdict), so there is no
-// second store and no second budget authority; the budget is gunbc.materialization_store_budgets
-// materialization_store_resolved_program_family_budget.
 data gunbc_run_invocations_frame: Frame = Frame { name: "gunbc-run-invocations", kind: UnboundedSiblingsFrame }
 
 fn resolved_program_ladder_verdict(budgets: List<LocalStoreFamilyBudget>, req: ArtifactRequest) -> LadderVerdict {
   local_store_ladder_verdict(budgets: budgets, req: req, requests_frame: gunbc_run_invocations_frame)
 }
-
-// THE CONSUMER FRONTIER THIS ROW CARRIED IS DISCHARGED (node demand-serve-program-image, hold lifted
-// by gunbc.design_ruling resolved_program_store_host_wiring_hold_lifted_2026_12_09):
-// v1_compiler.cli_run load_entry_for_functions now looks up and commits the resolved program under
-// this family row, so the dissolution trigger it declared has landed and the row retires with this
-// change rather than standing beside its own fulfillment (gunbc.design_argument::replacement_migration).
-
-// THE DERIVE ROOTS of the stored program -- the declaration whose SharedCodec type closure the
-// EMITTER derives -- are declared in v1.compiler.trait_derive_emit
-// (v1_shared_codec_derive_root, v1_shared_codec_derive_roots), NOT here: this module's closure
-// reaches std.materialization_provider, whose imports include the successor's modules, and the seed
-// boundary is closed (RegenSourceRoot admits only `src/v1` and the corpus; gunbc.design_argument
-// guarantee_ladder -- a root reaching into `src/v2` is structurally impossible). A roots row read
-// by the seed therefore lives inside the seed, beside the derive that reads it, cited to
-// gunbc.design_ruling resolved_program_reuse_operator_ruled_2026_12_05 and
-// resolved_program_store_host_wiring_hold_lifted_2026_12_09.

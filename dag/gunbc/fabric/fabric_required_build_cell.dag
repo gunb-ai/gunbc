@@ -34,9 +34,6 @@ import gunbc.fabric.fabric_cell_converge {
 import std.optional { Present, Absent }
 import extdeps.posix.identity { PosixOwnerSpec }
 
-// Mode is intentionally a separate coordinate from owner/group. FCI-1 has a production owner/group
-// observer, but no mode observer; carrying this arm makes that absence part of the accepted value
-// rather than a prose omission or an inflated directory-metadata claim.
 type DirectoryModeStanding
   = DirectoryModeUnobserved { path: NonEmptyStr, desired_mode: NonEmptyStr, trigger: NonEmptyStr }
 
@@ -49,65 +46,31 @@ type DirectoryMetadataStanding {
   mode: DirectoryModeStanding
 }
 
-// This is the pre-reservation standing of the persistent cell, not a claim about the allocation
-// slot. Clean means the production observer admitted the exact three-member substrate and found no
-// foreign member; absent is retained as a distinct observation for the privileged creation path.
-// FCI-1 requires Clean because its subject is an already-converged cell and never creates one.
 type FabricCellPreReservationStanding
   = FabricCellPreReservationClean { cell: CellId, members_content: ContentHash }
   | FabricCellPreReservationAbsent { cell: CellId }
   | FabricCellPreReservationRefused { cell: CellId }
-  // The cell substrate was never probed because no fabric execution slot was selected. No CellId is
-  // invented for the absence: the arm carries the cause and nothing else.
   | FabricCellPreReservationRefusedNoSubject { why: NonEmptyStr }
 
-// Directory-substrate standing and slot state are deliberately different coordinates. An empty,
-// converged allocation directory legitimately contains no slot version yet; that is SlotAbsent,
-// not evidence that the directory substrate is absent.
 type AllocationSlotPrestate
   = AllocationSlotAbsent { path: NonEmptyStr }
   | AllocationSlotFree { path: NonEmptyStr, generation: Int }
   | AllocationSlotHeld { path: NonEmptyStr, generation: Int }
   | AllocationSlotUnreadable { path: NonEmptyStr }
   | AllocationSlotUndecodable { path: NonEmptyStr, generation: Int }
-  // NO SUBJECT WAS EVER SELECTED, so no allocation directory was ever addressed. This is NOT a state of
-  // the cell and must never be read as one: AllocationSlotAbsent above is a true observation of an empty
-  // allocation directory, which downstream code reads as "the slot is free" and reserves over. Handing
-  // that arm back when the fabric roster commits no execution slot would turn a refusal into a plausible
-  // answer (gunbc.design_argument::fail_closed: "no plausible output is fabricated"; PR #16137 review).
   | AllocationSlotNoSubject { why: NonEmptyStr }
 
 type AllocationStoreRestoration
   = AllocationSlotAbsentReturnedFree { path: NonEmptyStr, held_generation: Int, post_generation: Int }
   | AllocationSlotFreeReturnedFree { path: NonEmptyStr, pre_generation: Int, held_generation: Int, post_generation: Int }
   | AllocationStoreRestorationRefused { path: NonEmptyStr }
-  // Refused because there was no subject to read: a restoration is two observations of one directory,
-  // and with no subject there was no first observation. Carries the cause, NOT a path -- a path here
-  // would be a placeholder standing in for a directory that was never addressed, which is a sentinel
-  // in a model field (gunbc.design_argument::continuous_generalization: forcing a fact into a shape
-  // that cannot express it is a fork; gunbc.design_argument::fail_closed: no plausible output is
-  // fabricated). PR #16137 review round three.
   | AllocationStoreRestorationRefusedNoSubject { why: NonEmptyStr }
 
-// WHETHER A SLOT IS ADMISSIBLE AND WHY IT IS NOT ARE ONE FACT, so this folds the prestate once into
-// a typed disposition rather than collapsing it to a Bool. A Bool discards the cause at the only
-// point it is known, and every caller that must report a refusal then has to re-derive it by
-// matching the prestate a second time -- which is exactly what the previous shape forced, and that
-// second match carried two arms that could never fire, because the predicate had already answered
-// true for Absent and Free. Two representations of one decision, the dead arms being the proof
-// (gunbc.design_argument::fail_closed: a check that re-states a constraint the model already carries is a second
-// representation of it, and construction is preferred to validation).
-//
-// The refusal arms carry the generation where the prestate has one, so a caller reporting a held or
-// undecodable slot cites the observed generation rather than re-reading the store.
 type AllocationSlotAdmission
   = AllocationSlotAdmitted { path: NonEmptyStr }
   | AllocationSlotRefusedHeld { path: NonEmptyStr, generation: Int }
   | AllocationSlotRefusedUnreadable { path: NonEmptyStr }
   | AllocationSlotRefusedUndecodable { path: NonEmptyStr, generation: Int }
-  // Refused because there is NO SUBJECT, not because the slot was held, unreadable or undecodable.
-  // It carries a cause instead of a path: no directory was addressed, and a path here would be a
-  // claim about a cell that was never looked at.
   | AllocationSlotRefusedNoSubject { why: NonEmptyStr }
 
 fn fci1_allocation_slot_admission(prestate: AllocationSlotPrestate) -> AllocationSlotAdmission {
@@ -121,18 +84,12 @@ fn fci1_allocation_slot_admission(prestate: AllocationSlotPrestate) -> Allocatio
   }
 }
 
-// The canonical lifecycle advances exactly twice: reserve commits Held, then release commits Free.
-// An append-only store may not return byte-empty, and a merely monotone comparison would admit an
-// unrelated writer's extra generation.
 fn fci1_exact_allocation_restoration(
   prestate: AllocationSlotPrestate,
   held_generation: Int,
   poststate: AllocationSlotPrestate,
 ) -> AllocationStoreRestoration {
   match prestate {
-    // A restoration is a claim about two reads of the SAME directory. With no subject there was no
-    // first read, so it cannot be granted -- the marker root names the absence rather than inventing
-    // a path the caller can act on.
     AllocationSlotNoSubject { why: why } => AllocationStoreRestorationRefusedNoSubject { why: why }
     AllocationSlotAbsent { path: p } => match poststate {
       AllocationSlotFree { path: q, generation: post } =>
@@ -143,8 +100,6 @@ fn fci1_exact_allocation_restoration(
       AllocationSlotHeld { path: _, generation: _ } => AllocationStoreRestorationRefused { path: p }
       AllocationSlotUnreadable { path: _ } => AllocationStoreRestorationRefused { path: p }
       AllocationSlotUndecodable { path: _, generation: _ } => AllocationStoreRestorationRefused { path: p }
-      // The FIRST read had a subject and the second did not: there is no pair of reads of one
-      // directory to call a restoration, and the cause belongs to the read that refused.
       AllocationSlotNoSubject { why: why } => AllocationStoreRestorationRefusedNoSubject { why: why }
     }
     AllocationSlotFree { path: p, generation: pre } => match poststate {
@@ -161,8 +116,6 @@ fn fci1_exact_allocation_restoration(
       AllocationSlotHeld { path: _, generation: _ } => AllocationStoreRestorationRefused { path: p }
       AllocationSlotUnreadable { path: _ } => AllocationStoreRestorationRefused { path: p }
       AllocationSlotUndecodable { path: _, generation: _ } => AllocationStoreRestorationRefused { path: p }
-      // The FIRST read had a subject and the second did not: there is no pair of reads of one
-      // directory to call a restoration, and the cause belongs to the read that refused.
       AllocationSlotNoSubject { why: why } => AllocationStoreRestorationRefusedNoSubject { why: why }
     }
     AllocationSlotHeld { path: p, generation: _ } => AllocationStoreRestorationRefused { path: p }
@@ -171,7 +124,6 @@ fn fci1_exact_allocation_restoration(
   }
 }
 
-// Mode remains outside the observed guarantee until the same exact-path producer reports it.
 fn fci1_directory_mode_unobserved(path: NonEmptyStr, desired_mode: NonEmptyStr) -> DirectoryModeStanding {
   DirectoryModeUnobserved {
     path: path,
@@ -179,14 +131,6 @@ fn fci1_directory_mode_unobserved(path: NonEmptyStr, desired_mode: NonEmptyStr) 
     trigger: "exact-path production mode observation and comparison lands",
   }
 }
-
-// FCI-1 joins two existing authorities. The CAS slot is the sole Work-to-cell holding; the
-// converged-cell observation is the sole account of the persistent bounded substrate. There is no
-// supervisor, passive unit, waiting process, Grant, Attempt, or execution Receipt in this module.
-// The production constructor reads the allocation slot and admitted cell probe itself. Generation,
-// payload, content digest, substrate members and modeled teardown ownership enter from their
-// existing producers; none is a request field. Release changes only the CAS holding and must leave
-// the persistent substrate byte-identical.
 
 type RequiredBuildCellSnapshot sole_constructor {
   work: FabricIdentity<NonEmptyStr, WorkKey>
@@ -202,11 +146,6 @@ type RequiredBuildCellSnapshot sole_constructor {
   holder: RequiredBuildCellHolder
 }
 
-// WHO THE HOLD IS FOR, AS THE SNAPSHOT'S PRODUCER JUDGED IT. A reservation-held cell (FCI-1, and
-// the workspace path) is owned by the money reservation reference; a grant-held cell (FCI-2,
-// gunbc.fabric.fabric_cell_grant) is owned by the grant key, re-derived here at the generation read.
-// The planner's grant arm reads HeldByGrant off the sealed snapshot, so it cannot be told a cell is
-// granted that this producer did not find granted.
 type RequiredBuildCellHolder
   = HeldByReservation
   | HeldByGrant { attempt: FabricIdentity<NonEmptyStr, ExecutionAttemptKey>, grant: GrantKey }
@@ -221,9 +160,6 @@ type RequiredBuildCellObservation
   | ReservationUnreadable { slot_key: NonEmptyStr, cause: CasUnreadableSlot }
   | ReservationPayloadUndecodable { slot_key: NonEmptyStr, detail: NonEmptyStr }
   | ReservationPayloadWorkMismatch { slot_key: NonEmptyStr }
-  // A grant was expected and the cell is held under the reservation-reference owner written before
-  // the grant cutover. That reservation may still be running, so this is neither free nor foreign:
-  // nothing is planned over the cell until it is released or proven ended.
   | ReservationHeldPreCutover { slot_key: NonEmptyStr, generation: Int }
   | SelectedOfferCellMismatch { slot_key: NonEmptyStr, executor: NonEmptyStr }
   | CellSubstrateNotConverged { cell: CellId }
@@ -233,19 +169,6 @@ fn members_for_slot(members: List<FabricCellMember>, slot: RunnerSlotIdentity) -
   filter(members, m => runner_slot_identity_equal(a: m.slot, b: slot))
 }
 
-// A CONVERGED CELL IS THREE NAMED MEMBERS, NOT A LIST THAT HAPPENS TO HAVE LENGTH THREE. The
-// previous shape was a Bool asserting three cardinalities, and its consumer then indexed
-// `boundary[0]` on the strength of that Bool -- a partial read guarded by a validator, which is the
-// pair gunbc.design_argument::fail_closed names: the check re-states a constraint the model should carry, and it can
-// be satisfied while the realization still lies, because nothing connects the predicate to the
-// index. Constructing FabricCellShape instead makes the malformed population unrepresentable at the
-// point of use: the boundary member is a field, so there is no index to be out of range.
-//
-// NO LENGTH TEST SURVIVES, and that is a consequence rather than an omission.
-// FabricCellResourceAddress has exactly three variants, so exactly-one at each of the three
-// addresses ALREADY entails a population of three -- a fourth member would have to duplicate an
-// address, which FabricCellMemberDuplicated refuses. The old `list_length == 3` conjunct was
-// therefore redundant with the three that followed it.
 type FabricCellShape sole_constructor {
   root: FabricCellMember
   attempt_root: FabricCellMember
@@ -256,8 +179,6 @@ type FabricCellShapeBuild
   = FabricCellShaped { shape: FabricCellShape }
   | FabricCellShapeIncomplete
 
-// Zero, one, or more is the real answer to "which member sits at this address", so the fold carries
-// all three rather than collapsing to a Bool that cannot distinguish missing from duplicated.
 type FabricCellMemberAt
   = FabricCellMemberMissing
   | FabricCellMemberExactly { member: FabricCellMember }
@@ -318,8 +239,6 @@ fn required_build_cell_members_hash(members: List<FabricCellMember>) -> ContentH
   )
 }
 
-// Production join: callers select a Work/Demand/Offer/slot, but cannot state the reservation or
-// host facts. Both are acquired here from the canonical CAS and converged-cell producers.
 fn observe_required_build_cell_wet(
   store: FabricAllocationStore,
   host: HostIdentity,
@@ -331,8 +250,6 @@ fn observe_required_build_cell_wet(
     work: demand.work, demand: demand.id, offer: offer.id, executor: offer.executor)
 }
 
-// The grant-held cell: the same hold and substrate reads, with the owner judged as the grant key
-// for this attempt at the generation the slot reports.
 fn observe_granted_cell_wet(
   store: FabricAllocationStore,
   host: HostIdentity,
@@ -374,7 +291,6 @@ fn judge_cell_holder(
   }
 }
 
-// Both CI and workspace consumers observe the same actual hold and owned substrate.
 fn observe_required_build_cell_for_identity(
   store: FabricAllocationStore, host: HostIdentity, slot: RunnerSlotIdentity,
   work: FabricIdentity<NonEmptyStr, WorkKey>,
@@ -451,10 +367,6 @@ type RequiredBuildCellLifetimeVerdict
   | CellSubstrateChanged { cell: CellId }
   | RequiredBuildCellObservationRefused
 
-// Run-boundary projection. The interpreter cannot transport a coproduct directly: it reports the
-// type name, erasing both variant and payload. This total fold is therefore the sole wire authority.
-// Each tag is delimiter-terminated and no tag prefixes another, so a consumer cannot accept one
-// verdict through another verdict's prefix pattern.
 fn required_build_cell_lifetime_verdict_wire(verdict: RequiredBuildCellLifetimeVerdict) -> String {
   match verdict {
     RequiredBuildCellLifetimeHeld { snapshot: s } => join([
@@ -512,9 +424,6 @@ fn required_build_cell_lifetime_sample(observation: RequiredBuildCellObservation
   }
 }
 
-// Seven newline-delimited fields, with exact arity on decode. Every field is produced from the
-// first live observation. The wire crosses the process-lifetime boundary; it is not evidence by
-// itself and becomes usable only after this module validates and reconstructs the sealed sample.
 fn required_build_cell_lifetime_sample_wire(sample: RequiredBuildCellLifetimeSample) -> String {
   join([
     sample.slot_key as String,
@@ -527,8 +436,6 @@ fn required_build_cell_lifetime_sample_wire(sample: RequiredBuildCellLifetimeSam
   ], "\n")
 }
 
-// A lifetime-sample field is read through the same Optional that `first()` answers for every other
-// field of the wire: an absent field decodes to nothing, never to an empty digest.
 fn lifetime_sample_field_content_hash(fields: List<String>, n: Int) -> ContentHash? {
   match fields.skip(n: n).first() {
     Absent => Absent

@@ -38,13 +38,11 @@ fn is_unrecorded(s: H11sslSlotTrainingStanding) -> Bool {
   match s { SlotTrainingUnrecorded => true  _ => false }
 }
 
-// THE SLOT IS FLAKY BY DERIVATION: 7 of the 12 recorded boots trained it and 5 disabled it.
 test fn witness_dimmh1_is_intermittent_on_the_recorded_boots() -> Bool {
   supermicro_h11ssl_unit1_dimmh1_boots.length() == 12
     && is_intermittent(s: supermicro_h11ssl_unit1_dimmh1_standing(), trained: 7, disabled: 5)
 }
 
-// EVERY ARM IS REACHABLE: boots that all trained, boots that all disabled, and a slot with no boots.
 test fn witness_slot_standing_arms_discriminate() -> Bool {
   let good = [h11_dimmh1_trained(boot_id: "a", at: "2026-10-25T01:48:36Z"), h11_dimmh1_trained(boot_id: "b", at: "2026-10-25T06:16:59Z")]
   let bad = [h11_dimmh1_disabled(boot_id: "c", at: "2026-10-26T00:21:16Z", sel_record: "5d")]
@@ -53,8 +51,6 @@ test fn witness_slot_standing_arms_discriminate() -> Bool {
     && is_unrecorded(s: supermicro_h11ssl_slot_training_standing(boots: supermicro_h11ssl_unit1_dimmh1_boots, slot: "DIMMA1"))
 }
 
-// THE CHASSIS FANS ARE A DECLARED PART: good enough to pick a catalog row (a curve, a spare), refused as
-// physical inventory because nobody has read the label. The CPU fan's model is unobserved and selects nothing.
 fn header_selects(h: FanHeaderWiring?, catalog: String) -> Bool {
   match h {
     Absent => false
@@ -85,7 +81,6 @@ test fn witness_fan_headers_bind_the_declared_part_and_no_more() -> Bool {
     && header_selects_nothing(h: fan3)
 }
 
-// EVERY DECLARED FAN PLACEMENT NAMES A HEADER THAT IS WIRED, and the chassis fans blow front to rear.
 test fn witness_fan_placements_join_wired_headers() -> Bool {
   supermicro_h11ssl_unit1_fan_placements.length() == 1
     && supermicro_h11ssl_unit1_fan_placements.all(p => supermicro_h11ssl_unit1_fan_headers.any(w => w.header == p.header))

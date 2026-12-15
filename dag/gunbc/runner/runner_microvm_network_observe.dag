@@ -39,29 +39,6 @@ import gunbc.runner.runner_microvm_network_converge {
 }
 import gunbc.runner.runner_microvm_network_apply { runner_microvm_administrator_target }
 
-// THE OBSERVE READS AS TWO PRINCIPALS, AND WHICH ONE READS WHAT IS THE POINT.
-//
-// ConvergedSlotNetwork says what a host IS at a generation, so every fact it carries must be a live
-// reading. Five of them -- the installed table's listing (whose digest is the converged digest), the
-// whole ruleset, the legacy xtables rules, the userspace conntrack helpers and the conntrack
-// expectations -- are readable only by root. The job user this step runs as is granted none of
-// them, and must not be. The 2026-09-22 decision that kept gunbc-ghrunner.sudoers modeled and
-// uninstalled is REVERSED (ruling gunbc.design_ruling runner_host_sudoers_is_installed, from msg_b6241e41): the rendered
-// file is now installed by gunbc.runner.runner_host_file_converge, validated by visudo and read
-// back. The reversal installs the rendered rule only, and does not move these reads: the principal
-// every CI step runs as holding even readbacks is still a grant with no need behind it once the
-// administrator can read. So those five are read by the host's
-// ADMINISTRATOR, gunbc.fleet.fleet_bootstrap_principal executor_bootstrap_principal, over the fleet SSH
-// edge -- the same principal and the same target gunbc.runner.runner_microvm_network_apply installs through
-// -- and everything an unprivileged principal CAN read (procfs, ip, uname) is still read locally.
-//
-// The first observe run after the apply landed (fleet-converge run 35853748081) refused with
-// `the installed ruleset could not be listed`: the listing was attempted as the job user with no
-// grant. That refusal was correct and is the reading this module answers, not one it relaxes.
-
-// A READING THAT DID NOT RUN IS NOT AN EMPTY READING. A refused edge or a non-zero exit is
-// ProcessRefused, so the fold refuses by name; only an exit-zero leg with no output is
-// ProcessOutputAbsent, which for conntrack's expectation table is a real, empty reading.
 fn admin_read_outcome(
   target: SshTarget,
   context: FleetSshExecutionContext,
@@ -132,9 +109,6 @@ fn observe_bound_host_wet(bound: HostIdentity) -> ProcessExit
   }
 }
 
-// THE READER OF THE ROOT-ONLY SURFACES MAY NOT BE THE JOB USER, for the reason the apply refuses on:
-// reading "as the administrator" when the administrator IS the job user would mean the job user
-// holds the reads, which is the grant this module exists not to need.
 fn observe_admitted_host_wet(job_user: NonEmptyStr, slots: List<RunnerSlotIdentity>, host: HostIdentity, generation: NonEmptyStr) -> ProcessExit
 {
   if !bootstrap_principal_is_not_the_job_user(bootstrap: executor_bootstrap_principal, job_user: job_user) {
@@ -191,9 +165,6 @@ fn network_read_outcome(transport: HostEffectTransport, op: ExecutorPrivilegedOp
   }
 }
 
-// An explicit administrator action publishes the missing controller-consumed receipt. The CI
-// observer above remains read-only apart from its job artifact. No workflow-supplied text can be
-// installed as an authoritative network generation, and this entry never overwrites one.
 fn runner_microvm_network_initialize_local_wet(host: String, expected_revision: String) -> ProcessExit {
   match microvm_network_local_subject(host: host, expected_revision: expected_revision) {
     MicrovmNetworkApplyRefused { cause } => exit_failure(reason: cause)

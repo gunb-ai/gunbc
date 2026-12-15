@@ -26,54 +26,10 @@ import std.decl_ref { DeclarationRef, WholeDeclaration }
 import std.disposition { Disposition, Scaffold, SingleAuthority }
 import std.witness_admission { WitnessConsumerCadence }
 
-// EPISTEMIC BASIS IS PER AXIS, NOT PER ACCOUNT. One CostBasis over the whole account could not
-// say which of time, space and power the basis was about, so a constructor supplying only a time
-// filled space and power with zero and stamped the account Measured. That renders an absence as a
-// value: nothing downstream could distinguish "space measured at 0" from "space never measured",
-// and the deficit signal that would make the missing measurement rank for fixing was destroyed
-// (gunbc.design_argument::fail_closed, fabricated plausible output). Pairing a value field with a separate basis
-// field is what made that writable, so the repair fuses them: the value lives INSIDE the
-// constructor that says how it was come by, and CostAxisUnestablished carries no value at all, so
-// the fabricated zero has no constructor rather than being caught by a check.
-//
-// PER-AXIS IS ALREADY RULED. gunbc.v1.v1_complexity_capability_census and
-// gunbc.plans.v2_complexity_capability_parity both record the 2026-08-05 operator ruling on
-// CostBasis: approved three-valued, "applied PER RESOURCE AXIS rather than once per account -- one
-// account may legitimately carry time PredictedFromCalibration, space Derived and power Measured,
-// which a record-level basis cannot represent honestly." This lands that carrier. It deliberately
-// does NOT rename the two arms the tree has today into the ruled Derived /
-// PredictedFromCalibration split, because which of those two today's Predicted denotes is a
-// question about the cost model rather than about the carrier; the constructors are named so that
-// split is one added arm each rather than a rewrite.
 type CostAxis<M>
   = CostAxisMeasured { value: M }
   | CostAxisPredicted { value: M }
   | CostAxisUnestablished
-
-// WHY THE TIME AXIS IS ITS OWN CARRIER RATHER THAN CostAxis<Measure<Time, S, Nat>>, AND WHAT
-// RETIRES THE FORK. This is one concept carried twice -- a section 2 horizontal-redundancy
-// violation -- admitted deliberately by operator verdict on 2026-09-07 after the alternatives were
-// priced. Erasing the scale from the stored value reintroduces the untagged-figure defect this
-// same file's clock note exists to forbid; blocking on the seed fix is a separate lane with no
-// diagnosis yet. The duplication is real debt and is declared as a Scaffold below rather than left
-// as prose, so it is enumerable by whatever reads dispositions instead of surviving as a comment
-// nobody joins.
-//
-// THE CAPABILITY THAT RETIRES IT, stated as a capability rather than as an artifact, because a
-// trigger naming less than the capability is satisfied while the capability stays dead: a .dag
-// type declaration may carry a field whose type is a GENERIC APPLICATION WHOSE ARGUMENT MENTIONS
-// THE DECLARING TYPE'S OWN PARAMETER, and a match on that field inside a function generic in that
-// parameter must resolve the variants ON THE FLOOR PATH, not merely on the interpreter path. Both
-// halves are load-bearing. The interpreter already accepts this shape, which is exactly why the
-// fork was not caught locally: gunbc run typechecks an entry closure where S is bound concretely,
-// while the floor resolves each function generically and reports every arm as "variant not found
-// in type 'CostAxis'", located at the field declaration.
-//
-// RETIREMENT IS PROVEN BY EXECUTION, not by inspection of the resolver: delete CostTimeAxis, point
-// CostAccount.time back at CostAxis<Measure<Time, S, Nat>>, and the required-witnesses-floor lane
-// goes green. If that deletion is not green, the capability has not landed however the resolver
-// reads. The seed function the work touches is v1.compiler.infer_patterns
-// expand_scrut_type_for_variant_lookup, named as a starting point and NOT as the trigger.
 
 type CostTimeAxis<S>
   = CostTimeMeasured { value: Measure<Time, S, Nat> }
@@ -95,8 +51,6 @@ type CostAccount<S> {
   power: CostAxis<Watt>
 }
 
-// A DECLARED PREDICTION OF ZERO, which is a different fact from an unmeasured axis: this is the
-// identity element folds start from, and it asserts zero rather than confessing ignorance.
 fn cost_account_predicted_zero<S>() -> CostAccount<S> {
   CostAccount {
     time: CostTimePredicted { value: time_measure(count: 0) }
@@ -113,10 +67,6 @@ fn cost_account_measured<S>(time: Measure<Time, S, Nat>) -> CostAccount<S> {
   }
 }
 
-// THE ONE ELIMINATOR FOR THE TIME AXIS. review 61736 is right that two modules matching this
-// coproduct to answer "the established value, or nothing" is two authorities for one projection of
-// a carrier this change introduces, and that the second author would have re-minted it. It lives
-// beside the type; cost_account_time_count and std.cache_interface both consume it.
 fn cost_time_axis_established<S>(axis: CostTimeAxis<S>) -> Measure<Time, S, Nat>? {
   match axis {
     CostTimeMeasured { value: t } => Present { value: t }
@@ -132,12 +82,6 @@ fn cost_account_time_count<S>(account: CostAccount<S>) -> Nat? {
   }
 }
 
-// RealizationObjective { goals: List<AxisGoal> } DELETED 2026-09-06.
-// It was constructed empty at every corpus site; width_fold_objective_goals ignored the field and
-// hard-coded [LowerIsBetter, LowerIsBetter]. std.decision is the home for decision completeness
-// and does not subsume width-fold axis goals — those remain std.pareto AxisGoal values owned by
-// the width fold. Leaving an empty objective carrier beside std.decision would be two objectives.
-
 type WitnessKind
   = CorpusWitnessKind
   | ExecutionWitnessKind
@@ -147,27 +91,6 @@ type WitnessSeam {
   producer: String
   consumer: String
 }
-
-// Which clock the duration carrier names (operator msg_e24f4cab, 2026-08-04): run_claim_timed
-// builds performance receipts from wall_nanos (performance_receipt_from_witness) while the
-// per-witness eval budget gate consumes thread CPU nanos (budget_completion_outcome). Both cross as
-// std.measure Millisecond — without the clock tag a stored figure is not comparable to a threshold.
-// claim_batch receipt logs cited on MeasuredAtExactSubject rows are WallClock unless re-measured on
-// thread CPU. THE CARRIER IS std.measure ClockBasis, and this note records why it is not a second
-// one. A local WitnessCostClock = WitnessCostWallEval | WitnessCostThreadCpuEval stood here until
-// 2026-08-05, minted one day before std.measure ClockBasis = CpuClock | WallClock and for the SAME
-// stated reason — the sentence above, that an untagged figure is not comparable to a threshold,
-// appears in both notes. Two carriers, one concept, one argument, two names is the section 3
-// nicknaming violation exactly, and it duplicates at the meaning layer where everything derived
-// duplicates again. It was also not merely redundant, which is what made it urgent rather than
-// tidy: the declared side of a cost comparison was tagged in this vocabulary while the observed
-// side (gunbc.witness.witness_row_cost, ObservationEvent durations) was tagged in ClockBasis, so
-// witness_row_cost_verdict's BasisClockMismatch — the wall built to refuse a thread-CPU figure
-// compared against a wall baseline — could not see across the two spellings. A fork that defeats
-// the mechanism written to catch that mistake reports clean while comparing the two quantities it
-// exists to keep apart. Dissolved by IMPORT rather than by re-declaration, so the arms below are
-// the same values the observation side already carries and a cross-clock pair refuses on one
-// comparator.
 
 type WitnessCostBasis
   = MeasuredAtExactSubject {
@@ -180,27 +103,6 @@ type WitnessCostBasis
       source_witness: String,
       basis: String
     }
-
-// path_classification: WitnessConsumerCadence, not a cadence String (C-b, operator brief
-// 2026-08-07, corrected 2026-08-07): the string fused three separate facts — path-policy
-// classification, schedule period, and maximum tolerated staleness — into one field, so a value
-// like "4h" answered both which lane classifies this row and how often it runs, and the wire
-// decoder that tried to recover the identity half from the string only ever knew five of
-// WitnessConsumerCadence's nine arms (witness_consumer_cadence_wire_round_trip_witness_test.dag,
-// RED on the archived draft gunbc#7893 / origin/session/swift-wren-710). WitnessConsumerCadence
-// (std.witness_admission) already is the closed, grounded vocabulary for path-policy classification
-// — importing it here is the gunbc.design_argument::single_authority single-authority move, not a second declaration. The field is named
-// path_classification, not consumer: per src/v2/workflow/witness_admission.dag's
-// commit_roster_enrollment_is_a_consumer_note, WitnessConsumerCadence answers which path policy
-// classifies a row, NOT whether anything executes it — those are two different questions, and
-// naming this field consumer would silently answer the second with the first (the state-space
-// conflation this slice exists to remove). Whether a row has an executing consumer is answered by
-// the separate fold in src/v2/workflow/witness_admission.dag; this envelope does not carry that
-// fact and must not be read as carrying it. max_staleness is Millisecond, the SAME measure
-// wall_budget already uses (std.measure) — reaching for the existing measure is the point; minting
-// a fresh Duration carrier for a concept that already exists would itself be a failed decomposition
-// (gunbc.design_argument::minimize_redundancy net-concepts test). This envelope represents ACTUAL path-policy classification, never DESIRED
-// placement — that is a distinct, later slice with its own types.
 
 type ScheduledWitnessEnvelope {
   path_classification: WitnessConsumerCadence
@@ -237,43 +139,15 @@ fn witness_kind_eq(a: WitnessKind, b: WitnessKind) -> Bool {
   }
 }
 
-// function is OPTIONAL at file grain (umbrella dissolution U3, 2026-07-26): the empty string means
-// Absent — the executor enumerates the entry's test fns from the marked names it is supplied for that
-// entry (gunbc.test_module_hygiene ExplicitExpandInput `marked`), the same fact discovery enrols by.
-// Non-empty keeps fn grain (per-row
-// wet budgets, QuarantineProbeExpectRed probes, roster_registry rows that legitimately stay
-// fn-scoped). CommitWitnessClaim.check_fns: [] projects one ScheduleWitnessEntry with function: "".
-// Dissolve-on: Optional<String> when enrollment is derived from discovery.
-
 type ScheduleWitnessEntry {
   entry: String
   function: String
   kind: WitnessKind
 }
 
-// Memory class is a structural marker, not a quantity (operator ruling 2026-07-12): the former
-// RunnableMemoryPeak predicted_peak bytes were hand-edited calibration constants — pins freezing
-// derivations, the July OOM regime's root — and the width folds that consumed them are retired.
-// Realization concurrency is now governed adaptively at run time (v1_compiler::memory_governor:
-// AIMD admission against the slot's own cgroup budget, graceful back-off on creep, counted
-// receipts), so the model keeps only the honest structural fact: Negligible vs Substantial
-// residency, which co-residence structure keys on. Quantified per-runnable demand returns when it
-// is derivable from the graph (CostAccount.space measured/derived), not as authored literals.
-
 type RunnableMemoryClass
   = RunnableMemoryNegligible
   | RunnableMemorySubstantial
-
-// execution_mode is the runnable's declared effect envelope (operator posture 2026-07-11): the
-// runner binds the injector the profile declares — Hermetic replays published mocks/recorded
-// fixtures and refuses unmocked effects with typed diagnostics, Wet dispatches live transports,
-// Record dispatches and captures fixtures. The declaration lives on the profile so every runnable
-// kind (gate claim, discovery batch, execution batch) carries it uniformly, beside its resource
-// siblings (spawns_host_compiler is already an effect-class fact). Fail-closed default:
-// runnable_resource_profile_negligible declares Hermetic, so an undeclared-envelope runnable cannot
-// silently reach live effects — it refuses, loudly, at the effect boundary. Future hardening (named
-// trigger, not built here): an OS-level harness that fail-closes on sensed bypasses (shell spawn /
-// network / out-of-root disk IO) beneath the interpreter seam.
 
 type RunnableResourceProfile {
   heavy_whole_tree_resolve: Bool
@@ -282,32 +156,12 @@ type RunnableResourceProfile {
   execution_mode: ExecutionMode
 }
 
-// A clamp carries WHO DECLARED IT, and it is a required field rather than a lookup, because the
-// numbers alone cannot say. Two independently owned populations once fed one aligned clamp list —
-// the positional gunbc.ci.ci_floor_batch rows for ordinary batches, and a scoped witness batch's own row in
-// gunbc.ci.ci_layer_roots (that batch is deleted; the field it forced is not) — and the executor
-// reconstructed the origin from the LIST POSITION. That is
-// how a refusal came to report clamp_ms=360000 while citing gunbc_ci_floor_batch_clamp_params[0],
-// a row whose overhead is 240 seconds: two facts that cannot both be true, printed in one located
-// diagnostic, costing two lanes their time reconciling a number against a row that never produced
-// it (gunbc#7869, 2026-08-08).
-//
-// Carrying the authority HERE rather than beside the reader is the construction move: a clamp
-// without a declared source has no constructor, so the misattribution is unwritable instead of
-// being a rendering to keep correct. The positional index stays a positional convenience supplied
-// by the reader — it names an offset into a list, which no symbol can name — while the module and
-// declaration travel with the value (gunbc.design_argument::single_authority: cite the symbol, not the position).
 type RunnableBatchClamp {
   overhead: Second
   per_unit: Millisecond
   authority: DeclarationRef
 }
 
-// The clamp arithmetic, once. `units` is present in the expression and contributes exactly
-// `units * per_unit` — which is ZERO on every row whose rate is zero, including the scoped witness
-// batch's. Stating it as one fn is what lets a witness assert "27 units and 1 unit clamp
-// identically" against the same expression the executor evaluates, rather than against a second
-// spelling of it.
 fn runnable_batch_clamp_ms(clamp: RunnableBatchClamp, units: Int) -> Int {
   (second_count(s: clamp.overhead) * 1000) + (units * millisecond_count(m: clamp.per_unit))
 }
@@ -316,10 +170,6 @@ type RunnableBatchClampSource
   = RunnableUsesFloorPositionalClamp
   | RunnableOwnsBatchClamp { clamp: RunnableBatchClamp }
 
-// A single-variant carrier, and deliberately still a coproduct rather than a collapse to a
-// bare product: it once had a ScopedWitnessFloorWorker arm carrying a batch id, deleted with
-// the scoped witness batch (2026-08-15). The remaining arm keeps its own name so a second
-// worker kind is one row rather than a type change at every reader.
 type FloorWorkerIdentity
   = OrdinaryFloorWorker {}
 
@@ -380,18 +230,6 @@ fn floor_worker_observation_outcome(observation: FloorWorkerObservation) -> Floo
 type FloorWorkerObservationReceiptPath = NonEmptyStr where brand("FloorWorkerObservationReceiptPath")
 
 data floor_worker_observation_receipt_path: FloorWorkerObservationReceiptPath = "target/floor-worker-observation-receipt.tsv"
-
-// The floor coordinator is structurally closure-free: only worker processes resolve or execute a
-// plan. Every worker writes a terminal receipt only after its result artifacts are complete; the
-// coordinator crosses that report with the OS exit status and persists a located counted
-// FloorWorkerObservation at floor_worker_observation_receipt_path. Missing terminal receipt is an
-// observed state, never absence-as-success. Outcome is deliberately NOT a field:
-// floor_worker_observation_outcome derives it totally from termination crossed with
-// terminal_receipt, so Completed beside signal death or DiedWithoutTerminalReceipt beside an
-// observed report is unrepresentable rather than lens-caught. The TSV outcome column is a boundary
-// rendering of that derivation. 🟡 feature:floor-worker-observation-typed-tabular-codec dissolve-on:
-// a std tabular-codec carrier derives the observation storage projection from
-// FloorWorkerObservation, deleting the seed wire labels while preserving the branded path.
 
 fn runnable_memory_negligible() -> RunnableMemoryClass {
   RunnableMemoryNegligible
@@ -499,15 +337,6 @@ type OnSuccessRunnableDisposition
   | OnSuccessHostCompilerRefused
   | OnSuccessSubstantialRefused
 
-// The single modeled admission authority for a Runnable authored into WalkPlan.on_success_stages.
-// Discovery and kernel workloads have no defined green-only meaning. A whole-tree resolve takes the
-// unadmitted memo lane and leaves its context resident across later stages; host-compiler spawn and
-// substantial residency refuse because success stages declare no resource clamp. A modeled
-// RunnableSingleClaim always carries its full profile — absence or malformation is the strict
-// executor parser's boundary, not a second disposition arm here. The seed executor mirrors this
-// decision until it consumes the v2 model directly; when stage capabilities grow, this function is
-// the one authority that changes.
-
 fn on_success_runnable_disposition(runnable: Runnable) -> OnSuccessRunnableDisposition {
   match runnable {
     RunnableDiscoveryBatch { source_roots: _, scan_dirs: _, explicit_entries: _, exclude_substrings: _, discovery_scope_dirs: _, profile: _ } =>
@@ -574,15 +403,6 @@ type PreWalkExecution
       claim_function: String
     }
 
-// A WalkPlan may carry one typed execution before its ordinary population. NoPreWalkExecution is
-// explicit absence. TypedClaimSubprocess is a modeled argv-host-effect transport: the executor
-// resolves transport_entry, calls transport_function with the authored source_roots/claim identity,
-// and requires a true result before arming the ordinary floor. The transport function must realize
-// the child through gunbc.WitnessBin.Run (the existing typed bin-invocation service), never through
-// a shell program or an executor-minted command. This placement exists for small identity captures
-// whose result must precede the floor but whose evaluator arena must die with a child address
-// space; a refusal is located to both transport and claim and blocks batch 1.
-
 type WalkPlan<F> {
   pre_walk_execution: PreWalkExecution
   batches: List<List<Runnable>>
@@ -600,18 +420,6 @@ type WalkPopulationBudgetRefusal {
   elapsed: Millisecond
   budget: Millisecond
 }
-
-// WalkPlan carries an explicit Optional<Millisecond> budget for each population — the unit lives in
-// the std.measure carrier, never in a field name (the RunnableBatchClamp precedent). Absent is
-// authored unboundedness, never a parser fallback; Present must be positive. The ordinary watchdog
-// owns the entire ordinary interval through receipt finalization and is disarmed only before
-// green-only stages arm, so ordinary work cannot consume a reserved postcondition allowance. The
-// postcondition watchdog separately bounds stages plus their receipts. A breach constructs
-// WalkPopulationBudgetRefusal and durably writes floor-population-budget-refusal.txt with the
-// population, plan site, one-based active stage/batch index, active unit, measured elapsed wall,
-// and the budget that fired BEFORE claim_executor flushes stderr and exits nonzero. Index zero
-// means the population had not entered its first unit. The outer workflow timeout remains only a
-// larger wrapper backstop.
 
 type Schedule = List<List<Runnable>>
 
@@ -643,14 +451,6 @@ fn schedule_generates_same_batch_count<S>(left: RealizationPlan<S>, right: Reali
 fn schedule_witness_entry_eq(a: ScheduleWitnessEntry, b: ScheduleWitnessEntry) -> Bool {
   (a.entry == b.entry) && (a.function == b.function) && witness_kind_eq(a: a.kind, b: b.kind)
 }
-
-// Roster membership at the ONE identity grain (entry, function, kind), beside the equality it
-// folds, so every consumer joining two witness rosters — the eval-ceiling union, the budget
-// partition of a known-red lane — asks the same question of the same authority. It exists because
-// the first shape of the ceiling union carried its own private membership fold in
-// gunbc.ci.ci_layer_roots and the budget partition was about to author a second one; two folds over
-// one relation is the fork gunbc.design_argument::single_authority names, and a roster join by bare name rather than by identity
-// is the weaker check the schedule-multiplicity wall already refuses.
 
 fn schedule_witness_entry_roster_contains(
   xs: List<ScheduleWitnessEntry>,

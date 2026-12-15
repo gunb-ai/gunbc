@@ -66,10 +66,6 @@ fn allocation_tailnet_security(session: AuthenticatedSession, route_observed: Bo
   }
 }
 
-// Under the policy the allocation writes actually require (tailnet_path_required: true): a
-// logged-in, enrolled, CSRF-matching write admits only on an observed tailnet serve route. Without
-// the route the same request is refused rather than admitted on a weaker path. This claim is over
-// the access-path fold alone; the claims below it run the mounted routes over the serve seam.
 test fn allocation_write_requires_an_observed_tailnet_route() -> Bool {
   match witness_mint_session(expires_at: "2026-09-25T01:00:00Z") {
     SessionRefused { cause: _ } => false
@@ -90,14 +86,6 @@ test fn allocation_write_requires_an_observed_tailnet_route() -> Bool {
   }
 }
 
-// ── The mounted writes over the serve seam ───────────────────────────────────────────────────────
-// Every claim below builds its access path through the serve seam's fold (gunbc.roadmap.roadmap_serve
-// roadmap_serve_access_path_over, or roadmap_serve_access_path on the production instance), with
-// the ingress, the declared route and the serve-status reading SUPPLIED: the status text is the
-// shape `tailscale serve status --json` prints (extdeps.tailscale.serve
-// tailscale_serve_status_route_proxy_targets), and the command itself is not run here. The
-// refusing claims hand the route an unplaced store, which a refused write never reaches.
-
 data seam_decided_at: String = "2026-09-25T00:10:00Z"
 data seam_observed_at: String = "2026-09-25T00:09:58Z"
 data seam_tailnet_login: String = "operator@example.invalid"
@@ -106,9 +94,6 @@ fn seam_status_json(host_port: String, proxy: String) -> String {
   join(["\{\"TCP\":\{\"443\":\{\"HTTPS\":true\}\},\"Web\":\{\"", host_port, "\":\{\"Handlers\":\{\"/\":\{\"Proxy\":\"", proxy, "\"\}\}\}\}\}"], "")
 }
 
-// The declared route of a socket-backed deployment, and the ingress tailscale serve produces on
-// it, supplied to the seam's own fold (roadmap_serve_access_path_over). The same fold over the
-// real roster row is seam_production_instance_mints_the_tailnet_path_only_through_its_door.
 data seam_socket_backend: String = "unix:/run/gunbc-fixture/roadmap.sock"
 
 fn seam_declared() -> TailscaleServeEndpoint? {
@@ -167,7 +152,6 @@ fn seam_create_response(header: String, readback: TailnetServeReadback, decided_
   }
 }
 
-// The typed unavailable answer: 503, the availability word, and the cause label.
 fn seam_unavailable_with(header: String, readback: TailnetServeReadback, decided_at: String, cause: String) -> Bool {
   let r = seam_create_response(header: header, readback: readback, decided_at: decided_at)
   r.status == 503
@@ -175,12 +159,6 @@ fn seam_unavailable_with(header: String, readback: TailnetServeReadback, decided
     && string_contains(s: r.body, pattern: join(["\"cause\": \"", cause, "\""], ""))
 }
 
-// POSITIVE CONTROL for every refusal below, and the route assertion the pairing owes: a fresh
-// reading showing the declared route yields AccessPathTailnetProxy carrying that route key and the
-// header's login, and the create passes admission -- it is answered by the unplaced store this
-// claim hands it ("allocation store could not be read", no availability member), which only a
-// write that got past the write law reaches. The landed write is
-// test.claim.roadmap.workspace_allocation_write_seam_wet_witness.
 test fn seam_fresh_matching_route_mints_the_tailnet_path_and_passes_admission() -> Bool {
   let path = seam_path(header: seam_tailnet_login, ingress: seam_proxy_ingress(), readback: seam_matching_readback(observed_at: seam_observed_at), decided_at: seam_decided_at)
   let minted = match path {
@@ -198,13 +176,10 @@ test fn seam_fresh_matching_route_mints_the_tailnet_path_and_passes_admission() 
     && !string_contains(s: r.body, pattern: "availability")
 }
 
-// MISSING ROUTE: the status document is readable and carries no handler at the declared route.
 test fn seam_missing_route_refuses_the_write() -> Bool {
   seam_unavailable_with(header: seam_tailnet_login, readback: TailnetServeReadbackTaken { status_json: "\{\"TCP\":\{\}\}", observed_at: seam_observed_at }, decided_at: seam_decided_at, cause: "route-not-proxied")
 }
 
-// MISMATCHED ROUTE: the declared listener and mount proxy another backend, and this backend is
-// proxied on another listener only.
 test fn seam_mismatched_route_refuses_the_write() -> Bool {
   let other_backend = TailnetServeReadbackTaken { status_json: seam_status_json(host_port: "srv1.example.ts.net:443", proxy: "http://127.0.0.1:9999"), observed_at: seam_observed_at }
   let other_listener = TailnetServeReadbackTaken { status_json: seam_status_json(host_port: "srv1.example.ts.net:8443", proxy: seam_socket_backend), observed_at: seam_observed_at }
@@ -212,11 +187,6 @@ test fn seam_mismatched_route_refuses_the_write() -> Bool {
     && seam_unavailable_with(header: seam_tailnet_login, readback: other_listener, decided_at: seam_decided_at, cause: "route-not-proxied")
 }
 
-// DIRECT LOCAL INGRESS WITH A FORGED HEADER. A fresh reading showing the declared route is a fact
-// about the node; it does not say who dialed this connection. The same header and the same
-// reading on a listener that attests no peer, or from an ordinary local account, mint no tailnet
-// path and the write is answered unavailable naming that cause -- while the proxy's connection,
-// with nothing else changed, mints it. RED if a reading and a header alone ever suffice.
 test fn seam_forged_header_on_direct_local_ingress_mints_no_tailnet_path() -> Bool {
   let reading = seam_matching_readback(observed_at: seam_observed_at)
   let unattested = seam_path(header: seam_tailnet_login, ingress: IngressUnattested, readback: reading, decided_at: seam_decided_at)
@@ -240,12 +210,6 @@ test fn seam_forged_header_on_direct_local_ingress_mints_no_tailnet_path() -> Bo
     }
 }
 
-// THE REAL ROSTER ROW, THROUGH THE SEAM. roadmap_serve_access_path reads the production instance's
-// declared route from the desired-deployment roster, which targets the instance's door socket. A
-// fresh reading showing that socket at the declared route, on the proxy's attested connection,
-// mints the tailnet path with the declared route key. The loopback entry's own ingress attests no
-// peer and mints nothing, and neither does the proxy's ingress against a reading that still shows
-// the loopback port -- the node's state before the route is retargeted.
 test fn seam_production_instance_mints_the_tailnet_path_only_through_its_door() -> Bool {
   let door = dashboard_instance_tailnet_door_socket(instance: srv1_live_dashboard_instance()) as String
   let door_reading = TailnetServeReadbackTaken { status_json: seam_status_json(host_port: "srv1.example.ts.net:443", proxy: concat("unix:", door)), observed_at: seam_observed_at }
@@ -266,18 +230,11 @@ test fn seam_production_instance_mints_the_tailnet_path_only_through_its_door() 
     }
 }
 
-// NO READABLE READING: the status command failed, or printed an unreadable document. The header
-// alone mints nothing.
 test fn seam_header_without_a_readable_reading_refuses_the_write() -> Bool {
   seam_unavailable_with(header: seam_tailnet_login, readback: seam_permission_denied_readback(), decided_at: seam_decided_at, cause: "readback-command-failed")
     && seam_unavailable_with(header: seam_tailnet_login, readback: TailnetServeReadbackTaken { status_json: "not-json", observed_at: seam_observed_at }, decided_at: seam_decided_at, cause: "status-unreadable")
 }
 
-// A HOST MISCONFIGURATION IS DIAGNOSABLE. Each cause a header goes unvouched for is its own arm
-// on the access path, and the refusal the owner is sent names it: a serving principal that may
-// not read the serve config reads as the command's own exit status and text, distinct from a
-// route that is not installed, a route proxying elsewhere, an unreadable document, a stale
-// reading and a missing binary. RED if any two of these collapse into one cause or one sentence.
 fn seam_permission_denied_readback() -> TailnetServeReadback {
   TailnetServeReadbackUntaken { gap: TailnetReadbackCommandFailed { exit_code: 1, stderr: "Access denied: serve config access denied" } }
 }
@@ -324,9 +281,6 @@ test fn seam_permission_denied_refusal_names_the_command_failure() -> Bool {
     && string_contains(s: not_proxied, pattern: "no proxy at this instance's declared route")
 }
 
-// MALFORMED IDENTITY, on both identity axes: a matching fresh route with no tailnet login is not a
-// tailnet path, and a matching fresh route with a malformed session cookie is not an authenticated
-// owner -- nor is that caller told why the host could not vouch for a header.
 test fn seam_malformed_identity_refuses_the_write() -> Bool {
   match witness_empty_policy() {
     Absent => false
@@ -358,16 +312,12 @@ test fn seam_malformed_identity_refuses_the_write() -> Bool {
   }
 }
 
-// STALE READBACK: a matching reading older than the freshness bound, one dated after the decision,
-// and one decided against an unreadable clock all refuse.
 test fn seam_stale_readback_refuses_the_write() -> Bool {
   seam_unavailable_with(header: seam_tailnet_login, readback: seam_matching_readback(observed_at: "2026-09-25T00:09:00Z"), decided_at: seam_decided_at, cause: "readback-stale")
     && seam_unavailable_with(header: seam_tailnet_login, readback: seam_matching_readback(observed_at: "2026-09-25T00:10:30Z"), decided_at: seam_decided_at, cause: "readback-stale")
     && seam_unavailable_with(header: seam_tailnet_login, readback: seam_matching_readback(observed_at: seam_observed_at), decided_at: "", cause: "readback-stale")
 }
 
-// CSRF and release ride the same law on the tailnet path: a wrong token refuses a create, and a
-// release without the route refuses while one with it passes admission.
 test fn seam_csrf_and_release_are_held_to_the_same_law() -> Bool {
   match witness_mint_session(expires_at: "2026-09-25T01:00:00Z") {
     SessionRefused { cause: _ } => false
@@ -389,8 +339,6 @@ test fn seam_csrf_and_release_are_held_to_the_same_law() -> Bool {
   }
 }
 
-// THE BROWSER NAMES NO TERMS: a create body carrying an image, key or expiry member is refused as
-// malformed before any admission, on the admitted path.
 test fn seam_browser_supplied_terms_are_refused() -> Bool {
   match witness_mint_session(expires_at: "2026-09-25T01:00:00Z") {
     SessionRefused { cause: _ } => false
@@ -413,8 +361,6 @@ fn seam_selects_an_allocation_write(sel: RouteSelection<RoadmapServeHandler>) ->
   }
 }
 
-// BOTH WRITES ARE MOUNTED: the route table selects a handler for POST /allocations and for POST
-// /allocations/{id}/release rather than answering 405 or 404.
 test fn seam_both_allocation_writes_are_mounted() -> Bool {
   match roadmap_serve_route_table_build() {
     ServedRouteTableBuildRefused { raw: _, segment: _, reason: _ } => false

@@ -448,9 +448,6 @@ test fn census_diff_passed_to_refused_on_a_common_member_is_newly_refusing() -> 
   findings_contain(findings: findings_of(result: census_run_diff(before: before, after: after)), predicate: is_newly_refusing)
 }
 
-// A module refused at resolve before and after, for a different fatal. The comparable row holds only
-// the selected fatal, so this is a changed refusal: not cleared-and-exposed (the earlier fatal may
-// survive in a later chain) and not newly refusing (it never passed).
 test fn census_diff_same_stage_different_fatal_is_a_changed_refusal() -> Bool {
   let before_rows = census_three_stage_rows(
     module: "a",
@@ -472,9 +469,6 @@ test fn census_diff_same_stage_different_fatal_is_a_changed_refusal() -> Bool {
     && !findings_contain(findings: findings, predicate: is_newly_refusing)
 }
 
-// TWO INDEPENDENT CHAINS THAT ONLY REORDERED: [A, B] before, [B, A] after. Both refusals are still
-// there; only which one the row selects as its fatal changed. Reporting A cleared here is the false
-// claim a same-stage cleared-and-exposed rule would make.
 fn planted_two_chains(fatal: Symbol, other: Symbol, line: Int) -> CensusObligationOutcome {
   CensusObligationRefused {
     reason: fatal,

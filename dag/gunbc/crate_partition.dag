@@ -20,20 +20,6 @@ import gunbc.rust_emitted_edge {
 }
 import std.algebra { collection_concat_shape, collection_count_shape, collection_map_shape, list_push, map_lookup }
 
-// THE PARTITION OF A MODULE GRAPH INTO COMPILATION UNITS, OVER ITS MODULES AND EDGES ALONE.
-//
-// This is the one home of the assignment rules: the emitted-edge merge and its reverse-edge refusal,
-// the balanced policy, the admissibility verdict (no divided SCC, no unit cycle) and the unit
-// dependency edges an assignment induces. It reads a module graph as names and edges, because that
-// is all any of these rules reads. v2.std.compilers.compilation_unit's ModuleDag adds the modules'
-// interface Nodes for the partition FOLD, and v2.workflow.rust_crate_partition adapts a ModuleDag to
-// these functions; both import the ids and edges declared here, so there is one ModuleId and one
-// partition, not a v2 one and a seed one.
-//
-// It lives under dag/ because the seed calls it compiled: v1.compiler.emitted_workspace lays out
-// every emitted Rust workspace through gunbc.emitted_crate_workspace, which builds on this, and the
-// seed's compile roots are src/v1 and dag/ only (operator ruling 2026-10-08, gunbc#13597).
-
 type ModuleId = NonEmptyStr where brand("ModuleId")
 type CompilationUnitId = NonEmptyStr where brand("CompilationUnitId")
 
@@ -84,9 +70,6 @@ type PartitionPolicy {
   target_crate_count: Int
 }
 
-// The declared core target the balanced policy partitions a closure into: the stage0 seed's
-// module-bearing units plus its runtime, and the default for every emitted Rust workspace. A closure
-// with fewer modules packs into fewer crates; one module is one crate.
 data crate_partition_declared_core_target: Int = 7
 
 type ExplicitPartition {
@@ -97,22 +80,10 @@ type PartitionParameter
   = ExplicitPartitionParam { partition: ExplicitPartition }
   | PolicyPartitionParam { policy: PartitionPolicy }
 
-// AN EMITTED EDGE IS A REALIZATION EDGE WITH ITS PROVENANCE, AND THE PARTITION ADMITS IT OR REFUSES
-// IT BY NAME. A source-acyclic closure can be emitted into a crate graph that does not compile when
-// the emitter writes a path the source never declared, so the partition must decide over every
-// module edge the emitted code carries. An emitted edge whose target already reaches its source
-// through the source edges would close a cycle the source does not have: that is an emitter
-// defect, refused as EmitterReverseEdge with the provenance that produced it, never merged into a
-// graph whose R4 verdict would then report an anonymous UnitGraphCycle. An endpoint the graph does
-// not declare is refused rather than dropped, because dropping it answers for a smaller graph.
 type EmittedEdgeRefusal
   = EmitterReverseEdge { from: ModuleId, to: ModuleId, provenance: EmittedEdgeProvenance }
   | EmittedEdgeEndpointOutsideDag { from: String, to: String }
 
-// Every refusal names the module or the Rust rule it is about. An assignment is admitted only when
-// every module of the graph has exactly one owner (the Map gives uniqueness; coverage and the
-// absence of strangers are checked here) and the R4 verdict is valid -- on BOTH arms, because a
-// partition an author supplied is no more trusted than one the policy derived.
 type ResolvePartitionRefusalCause
   = PolicyTargetCountNotPositive { policy: PartitionPolicy }
   | AssignmentOmitsModule { module_id: ModuleId }
@@ -146,8 +117,6 @@ fn stage0_module_id(basename: String) -> ModuleId {
   basename as NonEmptyStr
 }
 
-// ── THE EMITTED-EDGE MERGE ─────────────────────────────────────────────────────────────────────
-
 type EmittedEdgesMerge
   = EmittedEdgesMerged { edges: List<ModuleDagEdge> }
   | EmittedEdgesRefused { cause: EmittedEdgeRefusal }
@@ -174,15 +143,6 @@ fn reached_set(views: CallGraphAdjacencyViews, start: String) -> Map<String, Boo
     |> fold(init: empty_map(), f: (reached, member) => map_insert(reached, member, true))
 }
 
-// What each distinct emitted target reaches along the SOURCE edges, one walk per target rather
-// than one per edge: every emitted module shares the runtime target.
-//
-// THE TRANSPOSE IS BUILT ONCE FOR THIS GRAPH AND SHARED BY EVERY TARGET'S WALK. The transpose is a
-// property of `edges`, not of a target, and until now it was rebuilt inside each per-target query --
-// the same value, once per distinct emitted target, which is the emitted-target fan-out of the
-// post-emit phase. The walk per target, its start-node exclusion, and the set it returns are the
-// ones `std.graph` has always taken over a reverse adjacency; what changes is only how many times
-// that adjacency is constructed.
 fn emitted_target_reach(modules: List<ModuleId>, edges: List<ModuleDagEdge>, emitted: List<EmittedEdge>) -> Map<String, Map<String, Bool>> {
   let names = modules |> map(module_id => module_id as String)
   let forward_as_reverse = CallGraph {
@@ -266,11 +226,6 @@ fn merge_emitted_edges(modules: List<ModuleId>, edges: List<ModuleDagEdge>, emit
   }
 }
 
-// ── THE RESOLVE ────────────────────────────────────────────────────────────────────────────────
-
-// ONE COMPONENTS PASS PER RESOLVE: the policy lays out the graph's components and the R4 verdict
-// reads SCC membership from the same list, so both are handed the value rather than each
-// re-deriving it.
 fn resolve_partition_over(
   parameter: PartitionParameter,
   modules: List<ModuleId>,
@@ -315,8 +270,6 @@ fn partition_call_graph(edges: List<ModuleDagEdge>) -> CallGraph {
   }
 }
 
-// The strongly connected components of the module graph, dependencies first. Kosaraju yields them
-// importers first (std.graph graph_strongly_connected_components), so this reverses once.
 fn partition_components_dependencies_first(modules: List<ModuleId>, edges: List<ModuleDagEdge>) -> List<List<String>> {
   graph_strongly_connected_components(
     names: modules |> map(module_id => module_id as String),
@@ -334,12 +287,6 @@ fn policy_partition_unit_id(unit_index: Int) -> CompilationUnitId {
   concat("policy-unit-", to_string(value: unit_index)) as CompilationUnitId
 }
 
-// THE BALANCED POLICY, AND WHY IT CANNOT PRODUCE AN INADMISSIBLE PARTITION. Components are laid out
-// dependencies first and cut into contiguous runs of about ceil(modules / target) members, so:
-// a component is never divided (no SccSplit), and every module edge runs from a later run to an
-// earlier or the same one, so the unit graph points strictly backwards (no UnitGraphCycle). The R4
-// verdict is still asked of the result in admit_partition_assignment -- the argument above is why
-// the policy should pass, and the verdict is what establishes that it did.
 fn policy_partition_assignment_over(
   modules: List<ModuleId>,
   components: List<List<String>>,
@@ -426,9 +373,6 @@ fn admit_partition_assignment(
   }
 }
 
-// SCC membership is read from the components, not re-derived per pair: the pairwise reachability
-// walk this replaces had no visited set, so on a cyclic graph it did not terminate, and it paid a
-// walk per ordered pair besides.
 fn assignment_has_scc_split(
   components: List<List<String>>,
   assignment: Map<ModuleId, CompilationUnitId>
@@ -445,9 +389,6 @@ fn assignment_has_scc_split(
     })
 }
 
-// The unit graph is the module edges projected through the assignment -- the same fact
-// partition_fold_outcome derives as CompilationUnit.deps, read here without asking for interfaces.
-// The projection is assignment_unit_dep_edges_over and is not repeated here.
 fn assignment_unit_graph_has_cycle(
   edges: List<ModuleDagEdge>,
   assignment: Map<ModuleId, CompilationUnitId>
@@ -478,8 +419,6 @@ fn validate_partition_r4_over(
     PartitionR4Valid
   }
 }
-
-// ── THE UNIT DEPENDENCIES AN ASSIGNMENT INDUCES ───────────────────────────────────────────────
 
 type UnitDepEdge {
   from: CompilationUnitId
@@ -519,8 +458,6 @@ fn unit_dep_closure_step(
       if inner |> any(seen => seen == dep) { inner } else { inner |> list_push(dep) }))
 }
 
-// Fuel bounds the rounds: each round adds at least one unit or the closure is complete, so the
-// edge count is an upper bound rather than a guess (gunbc.design_argument::closed_grounded_substrate: bounded and forward).
 fn unit_dep_closure(
   edges: List<UnitDepEdge>,
   acc: List<CompilationUnitId>,
@@ -545,12 +482,6 @@ fn unit_package_name(rows: List<Stage0PartitionCrateRow>, unit_id: CompilationUn
   )
 }
 
-// A DEP EDGE WHOSE DESTINATION HAS NO PACKAGE ROW IS NOT A DEP THAT CONTRIBUTES NOTHING. Answering
-// Absent => acc would drop the edge, and for a FOUNDATION row whose authored reexport_packages is
-// itself [] a dropped edge leaves derived [] against authored [], so a detector over this would
-// CERTIFY AGREEMENT FROM AN INCOMPLETE PROJECTION. This is exposed over supplied inputs and
-// survives as a permanent control, so what matters is what its signature PERMITS, not what the
-// current rows reach.
 type DerivedDepPackages
   = DerivedDepPackagesOk { packages: List<String> }
   | DerivedDepPackagesUnitHasNoRow { unit_id: CompilationUnitId }

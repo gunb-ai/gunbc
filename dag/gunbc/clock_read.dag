@@ -14,17 +14,6 @@ fn clock_now_probed_at() -> NonEmptyStr? {
   }
 }
 
-// The ONE rendering authority for a clock reading that is going into receipt text. It exists
-// because fourteen sites across eight modules had each written `now as String` over the Optional
-// instead, which does not fail and does not warn: it renders the OPTIONAL, so live receipts carried
-// `probed_at=Present { value: 2026-08-20T21:11:38Z }` -- a wrapper spelled into a field that is
-// supposed to hold an instant. Two receipts from srv5 and srv6 on 2026-08-20 show it. The absent
-// arm is a loud word rather than a plausible-looking one, because a receipt reader scanning a
-// timestamp column must not read the failure as data; `unknown` was the previous spelling and is
-// exactly the kind of value that reads as a legitimate field.
-//
-// This takes the reading it is given rather than probing, so a caller that already holds `now`
-// renders the SAME instant it observed instead of a second, later one.
 fn probed_at_word(reading: NonEmptyStr?) -> NonEmptyStr {
   match reading {
     Present { value: ts } => ts
@@ -36,22 +25,6 @@ fn clock_now_probed_at_or_unknown() -> NonEmptyStr {
   probed_at_word(reading: clock_now_probed_at())
 }
 
-// THE OBSERVER CLOCK AS AN ORDERING CARRIER (docs/plans/managed-host-untangle.md, cut O1b, "Receipts
-// and clock"). A bare EpochMs on an ordering field admits any instant from any clock, so a reading a
-// controller reported about itself -- mtjade1's BMC clock reads the year 2000 -- can be spelled into a
-// field that orders a rotation against its readback, and no comment can stop it. This record is
-// sealed and its producers live here, so an ordering field typed ObserverClockInstant can only hold an
-// instant this repository's own observer produced. A controller's clock stays representable as an
-// observation of the controller (gunbc.machine_intake.bmc_secure ControllerClockReading); it has no
-// route into this type.
-//
-// Two producers and their sources, neither a default. ObserverClockReadAtRun is the live read through
-// extdeps.clock clock_unix_millis_read, which already refuses a non-integer or negative reading.
-// ObserverClockModeled is the clock of a dry realization: its instants are the realization's own
-// schedule, admitted only to the realization and its witness, and the source travels with every
-// instant so a modeled instant is never read as a measured one. Transcribing an instant recorded in a
-// committed artifact is NOT a producer yet: its first consumer is the held mtcollins1 transition
-// (gunbc.machine_intake.bmc_secure bmc_secure_state_cutover_frontier), and it lands with it.
 type ObserverInstantSource
   = ObserverClockReadAtRun
   | ObserverClockModeled { realization: NonEmptyStr }
@@ -76,18 +49,8 @@ fn observer_clock_read() -> ObserverClockRead {
 fn observer_clock_modeled(millis: EpochMs, realization: NonEmptyStr) -> ObserverClockInstant
   admit_callers: [
     decl_ref(module_path: "gunbc.machine_intake.bmc_secure", decl_name: "dry_bmc_account_instant"),
-    // PXE 1c (sharp-crane-14): the LIVE account-state read mints its instant through the same
-    // observer-clock authority, under the SUPPLIED-TRANSPORT realization name (never the word "live", which
-    // is reserved for the wet transport), so a sealed instant here is never mistaken for a live-read one.
     decl_ref(module_path: "gunbc.machine_intake.bmc_secure", decl_name: "supplied_account_state_instant"),
-    // The served-lockout fixture of test.fixture.machine_intake.bmc_lockout forges a
-    // dry pass's lockout READING for the witnesses of the failed-login budget in
-    // gunbc.machine_intake.bmc_secure; its instants are that fixture's schedule, and
-    // it names itself in every realization string so a modeled lockout read can never
-    // be mistaken for a measured one.
     decl_ref(module_path: "test.fixture.machine_intake.bmc_lockout", decl_name: "lockout_fixture_instant"),
-    // The served-lockout witness's own dry passes: each test below mints the instants its
-    // plan is made at, so a budget refusal is timed like the plan it refuses.
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_served_lockout_witness", decl_name: "threshold_three_refuses_three_failing_logins_and_admits_two"),
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_served_lockout_witness", decl_name: "an_unread_threshold_refuses_the_failing_logins_a_served_one_admits"),
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_served_lockout_witness", decl_name: "declared_retries_are_charged_as_logins"),
@@ -97,8 +60,6 @@ fn observer_clock_modeled(millis: EpochMs, realization: NonEmptyStr) -> Observer
     decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_prior_life_instant"),
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness", decl_name: "the_root_rotation_is_one_write_and_a_second_published_write_refuses"),
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness", decl_name: "the_root_rotation_applies_reads_back_and_converges"),
-    // The supplied-boundary witness for the Redfish arm of apply_planned_account_write mints the stored/fetched
-    // generation its PlannedAccountWrite carries, exactly as the shared-store dry-apply witnesses do.
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_redfish_witness", decl_name: "the_dispatcher_routes_a_redfish_write_to_the_patch_and_redacts_the_secret"),
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_state_witness", decl_name: "an_already_secured_controller_is_a_noop"),
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_state_witness", decl_name: "managed_and_factory_both_accepted_is_not_a_noop_and_converges_through_apply"),
@@ -128,24 +89,10 @@ fn observer_instant_millis(instant: ObserverClockInstant) -> EpochMs {
   instant.millis
 }
 
-// The bare-millis comparison, kept ONLY for consumers that build both sides from one realization by
-// construction (gunbc.machine_intake.bmc_secure's plan / apply sequence). It is NOT how to order two instants
-// that may come from different observer sources: order_observer_instants below refuses that case instead of
-// answering it. This signature is deliberately not widened -- doing so rewrites that other module, which this
-// change does not own -- and the reason is stated here and in the PR rather than left implicit (gunbc.design_argument::earliest_unjustified_boundary: a
-// pattern kept local owes its reason; no answer is a reject).
 fn observer_instant_precedes(earlier: ObserverClockInstant, later: ObserverClockInstant) -> Bool {
   earlier.millis < later.millis
 }
 
-// WHICH CLOCK AN INSTANT CAME FROM, as one canonical key. Two instants can be put in order only when their
-// keys are equal: the millis of one dry realization's schedule and the millis of another realization's, or of
-// a measured run read, are numbers on one scale but not facts on one clock, and ordering across them is not a
-// wrong answer, it is no answer. The key lives HERE because ObserverInstantSource is declared here (gunbc.design_argument::single_authority: each
-// fact lives in exactly one place); a consumer that patched agreement locally would leave this module free to
-// order two clocks for the next consumer that mixes them (gunbc.design_argument::earliest_unjustified_boundary: patching c when the fault is upstream).
-//
-// Consumers: order_observer_instants below.
 fn observer_instant_source_key(source: ObserverInstantSource) -> String {
   match source {
     ObserverClockReadAtRun => "observer-clock-read-at-run"
@@ -153,13 +100,6 @@ fn observer_instant_source_key(source: ObserverInstantSource) -> String {
   }
 }
 
-// ORDERING TWO OBSERVER INSTANTS, as a typed outcome. Two instants from different observer sources have no
-// order at all -- their millis are numbers on one scale but facts on two clocks -- so the refusal lives INSIDE
-// the ordering operation, where the clock is known, and not in a guard every consumer must remember to ask
-// first (gunbc.design_argument::fail_closed: stronger than catching a wrong state is making it unwritable; gunbc.design_argument::earliest_unjustified_boundary: patching a call site leaves
-// the upstream fault in place for the next consumer of the same fact). Consumers:
-// gunbc.machine_intake.prior_life_boundary forced_first_rotation_write_transition (the write landing inside
-// its admitted leg) and forced_write_pre_capture_ordering (this run's two archive reads around that write).
 type ObserverInstantOrder
   = InstantBefore
   | InstantAfter

@@ -1,17 +1,3 @@
-// WITNESS: the C2 typed host-removal leaf (gunbc.host.host_effect_realize
-// host_remove_on_host / host_remove_verdict) — the leaf the live_deploy retract (W1) and the
-// W8 apply cutover consume to remove the gunbc source tree and its unit files, replacing the
-// bash `rm -d` / `rm -f` / `rm -rf` leaves under `set -euo pipefail` with an ordered typed
-// sequence whose every refusal is typed and names the arm, the step and the path.
-//
-// gunbc.design_argument::single_authority WITNESS RULE: every boundary value is SUPPLIED here at the pure verdict interface
-// (host_remove_verdict) — no operation, no sudo, no filesystem. The discriminating RED is the
-// non-empty RemoveEmptyDirectory refusal: under the OLD bash, `rm -d` under `set -e` aborted the
-// whole pipeline with an opaque `exit 1` (no arm, no path, no step); under the leaf it is a typed
-// NotConverged that names arm=RemoveEmptyDirectory, step=remove-empty-dir, path=<p>, and carries
-// the loud-refusal "never widened to -rf" phrase. The last claim is one inhabitance claim on the
-// REAL route: it pins that the GunbcSourceTree teardown argvs (the two dispatch roots, the three
-// unit files, and the source tree) each carry the shape they name.
 module test.claim.host.host_remove_on_host_witness
 
 import std.types { String, NonEmptyStr, Int, Bool, List }
@@ -48,57 +34,20 @@ import gunbc.instruments.multi_module_compile_fixture {
   row_with_emitted_text,
   single_module_fixture
 }
-// -- boundary: an EMPTY RemoveForce is a TYPE ERROR, not a runtime refusal. The leaf and the pure
-// verdict used to carry an `empty path list (rm -f needs an operand)` branch each; both are deleted
-// (review 81100 on #14144) because `RemoveForce.paths` is a FreeSemigroup, so there is no value to
-// dispatch and no branch to reach. The RED moved from a runtime check to a CONSTRUCTION FIXTURE: the
-// source below asks for the empty roster and the checker must refuse it, while the control (one
-// path) must still compile. Together they pin that the nonemptiness is carried by the type rather
-// than by a guard someone could delete (gunbc.design_argument::fail_closed, ruling nonemptiness_is_constructed_or_proved).
 fn host_remove_empty_roster_fixture_source() -> String {
   "module host_remove_empty_probe\n\nimport gunbc.host.host_effect_realize { HostRemoveTarget, RemoveForce }\n\nfn host_remove_probe_empty_target() -> HostRemoveTarget {\n  RemoveForce { paths: [] }\n}\n"
 }
 
-// THE POSITIVE CONTROL. The correct spelling must still compile, or the refusal above would be
-// satisfied by a checker that refuses everything and measures nothing. It does NOT compile today, and
-// the runner says whose refusal it is: see the note on the pair below -- the refusal is in an imported
-// module, not in this fixture.
-// The element carries `as NonEmptyStr` because `RemoveForce.paths` is `FreeSemigroup<NonEmptyStr>`
-// (#gunbc.host.host_effect_realize::HostRemoveTarget): `String -> NonEmptyStr` is not an implicit-safe
-// coercion (it carries a proof), and every other `RemoveForce` in the corpus writes the cast
-// (`host_remove_on_host_witness.dag:283`, `live_deploy/retract_run_witness.dag:360`). The cast is the
-// corpus spelling of that field. It is NOT what makes this fixture compile: the refusal this fixture
-// draws comes from the import closure and no cast inside the fixture can reach it.
 fn host_remove_one_roster_fixture_source() -> String {
   "module host_remove_one_probe\n\nimport std.algebra { non_empty_singleton }\nimport gunbc.host.host_effect_realize { HostRemoveTarget, RemoveForce }\n\nfn host_remove_probe_one_target() -> HostRemoveTarget {\n  RemoveForce { paths: non_empty_singleton(item: \"/etc/systemd/system/gunbc-oomd-sessions.slice.service\" as NonEmptyStr) }\n}\n"
 }
 
-// The fixture's `module` name IS its emitted read path (module foo_bar -> src/foo_bar.rs), so both
-// fixtures are named to match the path handed to the checker.
-//
-// THE PAIR BELOW DOES NOT DISCRIMINATE, on either tree, and the runner is what says so. Both fixtures
-// import `gunbc.host.host_effect_realize`, and that import closure carries a hard diagnostic in a module
-// neither fixture mentions: `gunbc.github_effect_perform`, whose `fn publisher_jwt_from_signed`
-// (dag/gunbc/github_effect_perform.dag:647, `PublisherJwtReady { jwt: secret_of_text(jwt as String) }`)
-// refuses with TypeMismatch -- Secret expected, String got. The compile therefore refuses in the imported
-// closure before the empty roster is ever judged, and `row_refused` accepts a refusal of ANY class -- so
-// the negative claim is green without proving nonemptiness, and the positive cannot go green while the
-// imported refusal stands. What the runner reports for the negative row is BOTH refusals: the imported
-// one, and this fixture's own InternalError "empty list literal: expected type is not a collection"
-// located in `host_remove_empty_probe` at the `paths: []` literal. When the imported defect is fixed
-// (a follow-up, not this PR), the negative row must name that class and subject -- `row_refused_named` --
-// to become the discriminating control this pair was written to be.
 test data an_empty_remove_force_roster_must_not_compile: CompileFixtureRow =
   row_refused(single_module_fixture(inline_fixture_module(host_remove_empty_roster_fixture_source())), "src/host_remove_empty_probe.rs")
 
 test data a_one_path_remove_force_roster_still_compiles: CompileFixtureRow =
   row_with_emitted_text(single_module_fixture(inline_fixture_module(host_remove_one_roster_fixture_source())), "src/host_remove_one_probe.rs", ["pub fn host_remove_probe_one_target("], [])
 
-// -- the RED (discriminating): RemoveEmptyDirectory on a NON-EMPTY dir is the loud refusal, never
-// widened to -rf. Under the old bash this was an opaque `exit 1` under `set -e`; under the leaf it
-// is a typed NotConverged that names the arm, the step and the path, and carries the
-// loud-refusal phrase. This is the one the W8 apply cutover and the non-empty witness pin from
-// both directions (gunbc.design_argument::single_authority witness rule).
 test fn witness_retract_attempt_state_root_refuses_when_nonempty() -> Bool {
   let target = RemoveEmptyDirectory {
     path: "/var/lib/gunbc/deploy-stages/dispatch-root-a" as NonEmptyStr,
@@ -128,8 +77,6 @@ test fn witness_retract_attempt_state_root_refuses_when_nonempty() -> Bool {
   }
 }
 
-// -- boundary: RemoveEmptyDirectory on an ABSENT dir is a refusal (rm -d on an absent dir exits 1),
-// NOT idempotent-success. The pre-observation carries the distinction from the non-empty case.
 test fn witness_remove_empty_directory_absent_is_a_refusal_not_a_noop() -> Bool {
   let target = RemoveEmptyDirectory {
     path: "/var/lib/gunbc/deploy-stages/dispatch-root-b" as NonEmptyStr,
@@ -157,8 +104,6 @@ test fn witness_remove_empty_directory_absent_is_a_refusal_not_a_noop() -> Bool 
   }
 }
 
-// -- boundary: RemoveForceRecursive on an ABSENT dir with an exit-0 rm is Converged RemovedNoOp
-// (rm -rf on an absent path is idempotent), NOT a refusal and NOT a RemovedConfirmed.
 test fn witness_remove_force_recursive_absent_is_a_noop() -> Bool {
   let target = RemoveForceRecursive {
     path: "/opt/gunbc/source-tree" as NonEmptyStr,
@@ -186,9 +131,6 @@ test fn witness_remove_force_recursive_absent_is_a_noop() -> Bool {
   }
 }
 
-// -- boundary: a read-back that still shows the path present after an exit-0 rm is a
-// did-not-converge refusal that names the arm, the step and the path — the verdict is carried by
-// the read-back, not the exit status.
 test fn witness_remove_force_readback_still_present_is_not_converged() -> Bool {
   let target = RemoveForce {
     paths: non_empty_singleton(item: "/etc/systemd/system/gunbc-deploy.service" as NonEmptyStr),
@@ -216,9 +158,6 @@ test fn witness_remove_force_readback_still_present_is_not_converged() -> Bool {
   }
 }
 
-// -- boundary: a sudo -n denial (stderr carries "a password is required") is a typed
-// sudo-elevation-unavailable refusal that names the arm, the step and the path — it is checked
-// before the generic non-zero exit so the elevation failure names itself.
 test fn witness_remove_empty_directory_sudo_denial_names_elevation_unavailable() -> Bool {
   let target = RemoveEmptyDirectory {
     path: "/var/lib/gunbc/deploy-stages/dispatch-root-a" as NonEmptyStr,
@@ -244,18 +183,11 @@ test fn witness_remove_empty_directory_sudo_denial_names_elevation_unavailable()
   }
 }
 
-// -- inhabitance on the REAL route: the GunbcSourceTree teardown argvs. The leaf's
-// host_remove_target_argv pins the exact `sudo -n rm <shape> <paths>` argv for each arm, so the
-// two dispatch roots (rm -d), the three unit files (rm -f) and the source tree (rm -rf) each
-// carry the shape they name. This is the one inhabitance claim the gunbc.design_argument::witness_one_interface witness rule requires:
-// the leaf is not just well-typed at the boundary — it is inhabited by the real retract route.
 test fn witness_gunbc_source_tree_teardown_argv_shapes_are_inhabited() -> Bool {
   let root_a = RemoveEmptyDirectory {
     path: "/var/lib/gunbc/deploy-stages/dispatch-root-a" as NonEmptyStr,
   }
   let root_a_argv = host_remove_target_argv(target: root_a)
-  // THREE UNIT FILES, BUILT ON THE NON-EMPTY CARRIER: head + tail, so the arity the argv must carry
-  // is fixed by the expression rather than by a count someone has to keep in their head.
   let unit_files = RemoveForce {
     paths: non_empty_append(
       left: non_empty_append(
@@ -270,15 +202,11 @@ test fn witness_gunbc_source_tree_teardown_argv_shapes_are_inhabited() -> Bool {
     path: "/opt/gunbc/source-tree" as NonEmptyStr,
   }
   let tree_argv = host_remove_target_argv(target: tree)
-  // The dispatch root is `sudo -n rm -d <path>`.
   let root_shape =
     string_contains(s: join(root_a_argv, " "), pattern: "rm -d /var/lib/gunbc/deploy-stages/dispatch-root-a")
-  // The unit files are `sudo -n rm -f <p1> <p2> <p3>`.
   let unit_shape =
     string_contains(s: join(unit_argv, " "), pattern: "rm -f /etc/systemd/system/gunbc-deploy.service /etc/systemd/system/gunbc-deploy.timer /etc/systemd/system/gunbc-deploy.path")
-  // The source tree is `sudo -n rm -rf <path>`.
   let tree_shape = string_contains(s: join(tree_argv, " "), pattern: "rm -rf /opt/gunbc/source-tree")
-  // Every argv is elevated with `sudo -n` (the same shell_privileged_command_text_of_argv the bash used).
   let all_elevated =
     string_contains(s: join(root_a_argv, " "), pattern: "sudo -n")
       && string_contains(s: join(unit_argv, " "), pattern: "sudo -n")
@@ -286,10 +214,6 @@ test fn witness_gunbc_source_tree_teardown_argv_shapes_are_inhabited() -> Bool {
   root_shape && unit_shape && tree_shape && all_elevated
 }
 
-// -- THE FAIL-OPEN, CLOSED. `test -e` exits 1 for an absent path AND for a path it cannot stat, and
-// above 1 on an error, so a false is not absence. These controls supply the probe states the pure
-// verdict folds: an unreadable pre-state refuses before any removal verdict, an unreadable post-state
-// never converges, and the genuinely-absent and removed positives still converge.
 fn remove_ok() -> RunArgvTransportOutcome {
   RunArgvTransportObserved { observed: ShellExecObserved { exit_code: 0, success: true, stdout: "", stderr: "" } }
 }
@@ -350,10 +274,6 @@ fn state_is_absent(st: HostRemovePathState) -> Bool {
   }
 }
 
-// `test` exit 1 is absence ONLY under a searchable parent; exit 1 under an unsearchable parent (the
-// existing-path-behind-0000-dir case) and any exit above 1 are unreadable. Driven through the ONE fold
-// the production path uses -- the one-level `host_remove_state_of` this used to call is deleted, the
-// ancestor walk subsumes it, and a proof no production path runs is a second thing to keep true.
 test fn test_status_is_absent_only_under_a_searchable_parent() -> Bool {
   state_is_absent(
     st: host_remove_state_of_contained(
@@ -387,12 +307,6 @@ test fn test_status_is_absent_only_under_a_searchable_parent() -> Bool {
     )
 }
 
-// -- THE ENTRY, NOT ITS REFERENT. `test -e` follows symlinks (POSIX stat), so a link whose referent is
-// missing, unreachable or itself reads false under it while the entry exists and rm removes it. The
-// production fold host_remove_entry_state is driven here over a SUPPLIED runner keyed on the test
-// operand (-L lstat, -e stat, -x parent search), so the probe vector is the interface and no
-// filesystem is touched. The inhabitance pairing is that the same fold is what
-// host_remove_probe_state hands the real transport.
 fn probe_by_operand(c: ArgvCommand, link: Int, follow: Int, parent: Int) -> RunArgvTransportOutcome {
   let words = join(argv_words(command: c), " ")
   if string_contains(s: words, pattern: "test -L ") {
@@ -412,22 +326,15 @@ test fn the_link_operand_is_posix_test_dash_l() -> Bool {
   join(argv_words(command: test_symbolic_link_command(path: "/p/c")), " ") == "test -L /p/c"
 }
 
-// A GENUINELY ABSENT path (both lookups false, searchable parent) stays absent, so the no-follow fix is
-// not satisfied by calling everything present.
 test fn a_genuinely_absent_entry_is_absent() -> Bool {
   state_is_absent(st: entry_state(link: 1, follow: 1, parent: 0))
 }
 
-// A DANGLING LINK, A LINK TO A REFERENT BEHIND AN UNSEARCHABLE DIRECTORY AND A SELF-LOOP all give
-// lstat success and stat failure: -L 0, -e 1, parent searchable. That vector is a PRESENT entry; the
-// follow-only reading classified it Absent.
 test fn a_symlink_whose_referent_does_not_resolve_is_present() -> Bool {
   host_remove_state_present(state: entry_state(link: 0, follow: 1, parent: 0))
     && host_remove_state_present(state: entry_state(link: 0, follow: 2, parent: 0))
 }
 
-// An entry that resolves is present however the link probe answered, and an unreadable lookup stays
-// distinct from absence in each position.
 test fn a_resolving_entry_is_present_and_unreadable_lookups_stay_unreadable() -> Bool {
   host_remove_state_present(state: entry_state(link: 1, follow: 0, parent: 0))
     && state_is_unreadable(st: entry_state(link: 2, follow: 1, parent: 0))
@@ -435,9 +342,6 @@ test fn a_resolving_entry_is_present_and_unreadable_lookups_stay_unreadable() ->
     && state_is_unreadable(st: entry_state(link: 1, follow: 1, parent: 1))
 }
 
-// REMOVAL OF A DANGLING LINK IS CONFIRMED, NOT A NO-OP: pre (link present) then rm then post (genuinely
-// absent) is RemovedConfirmed. Under follow-only probes this read pre 1 / post 1 and was RemovedNoOp
-// though an entry was removed.
 test fn removing_a_dangling_link_is_confirmed_not_a_noop() -> Bool {
   match host_remove_verdict(
     target: RemoveForceRecursive { path: "/p/c" as NonEmptyStr },
@@ -454,36 +358,6 @@ test fn removing_a_dangling_link_is_confirmed_not_a_noop() -> Bool {
   }
 }
 
-// ---------------------------------------------------------------------------
-// THE ABSENCE PROOF, WALKED TO THE NEAREST PRESENT ANCESTOR.
-//
-// THE OUTAGE THESE ARE FOR: srv1 production gunbc-roadmap, down from 2026-11-21 06:32Z. The
-// dashboard_deploy at 3b1ba654f7e (run 44895373286, job 136822617862) got past tree-sync and refused at
-// leg 40, 'attempt-unit-sudo-route-retire': RemoveForce refused /etc/sudoers.d/gunbc-attempt-system-unit-srv1-live,
-// /opt/gunbc/attempt-system-unit-helpers/srv1-live/installed-revision and
-// /opt/gunbc/attempt-unit-spool/drain.lock because each read false, its parent
-// /opt/gunbc/attempt-system-unit-helpers/srv1-live read false, and the fold STOPPED there -- "nothing
-// under that parent could be read and the path's absence is not established". `sudo stat` on the host
-// says all three paths are absent, srv1-live is absent, and the grandparent
-// /opt/gunbc/attempt-system-unit-helpers is present as root:root 0755. The refusal was the EARLIEST
-// UNJUSTIFIED BOUNDARY of the proof, not a conservative one
-// (gunbc.design_argument::earliest_unjustified_boundary): a grandparent that is present and searchable
-// was SEARCHED for srv1-live and did not find it, so srv1-live is absent, and an absent directory has
-// no subtree for a tenant's files to sit in.
-//
-// WHAT STAYS REFUSED, which is what makes the repair safe: a level that is present with its search bit
-// off. `test -x` false is ambiguous exactly the way `test -e` false is, so the walk asks the ENTRY of
-// every ancestor it passes -- and an ancestor that exists without +x ends the walk without an answer,
-// leaving the subtree Unreadable as it always was. A refusal nearer the path is never overwritten by
-// readable ground farther above it.
-//
-// These controls key the probe vector on the WHOLE COMMAND, which the single-level helper above cannot:
-// keyed on the operand alone, every ancestor answers the same, so "the parent is absent AND the
-// grandparent is searchable" -- the shape srv1 actually met -- cannot be expressed at all.
-
-// The probe vector a control declares: `present` answers 0, `refused` answers 2 (the host not answering
-// at all), and every command neither table names answers 1 -- the plain POSIX false that started the
-// question, since `test` exits 1 both for a path that is not there and for one it cannot stat.
 fn probe_by_command(present: List<String>, refused: List<String>, command: ArgvCommand) -> RunArgvTransportOutcome {
   let words = join(argv_words(command: command), " ")
   if command_in(xs: present, words: words) {
@@ -495,9 +369,6 @@ fn probe_by_command(present: List<String>, refused: List<String>, command: ArgvC
   }
 }
 
-// Membership over the command strings, folded. It is written out because the shapes a control names are
-// whole commands ("test -x /opt/gunbc"), not operands: the level AND the question have to match for the
-// control to say anything about a level.
 fn command_in(xs: List<String>, words: String) -> Bool {
   fold_list(xs: xs, empty: false, cons: fn(acc, candidate) { if acc { true } else { candidate == words } })
 }
@@ -510,15 +381,10 @@ fn state_is_unreadable_with(st: HostRemovePathState, pattern: String) -> Bool {
   }
 }
 
-// The path the srv1 retract was refused over, and the two directories the proof walks through to answer it.
 fn srv1_retract_path() -> String {
   "/opt/gunbc/attempt-system-unit-helpers/srv1-live/installed-revision"
 }
 
-// CONTROL 1 -- THE SRV1 SHAPE RESOLVES TO ABSENT: the path is absent, its parent is absent, its
-// grandparent is present and searchable. Nothing above the grandparent is consulted -- `/opt/gunbc` is
-// rigged to REFUSE (exit 2) and the verdict is still Absent, which is what "the walk stops at the first
-// ancestor that answers" has to mean: a farther refusal cannot undo a nearer establishment.
 test fn the_srv1_shape_is_an_established_absence_and_the_walk_stops_at_the_searchable_grandparent() -> Bool {
   state_is_absent(
     st: host_remove_entry_state(
@@ -534,10 +400,6 @@ test fn the_srv1_shape_is_an_established_absence_and_the_walk_stops_at_the_searc
   )
 }
 
-// CONTROL 2 -- AN UNSEARCHABLE PRESENT ANCESTOR STILL REFUSES (the mode-000 shape the sanitation
-// guarantee exists for): the same path, the same absent parent, but the grandparent is there and
-// `test -x` says false. The walk stops at it WITHOUT an answer, and the reason names the ancestor and
-// why it refused -- the subtree may still be holding exactly what a retirement is supposed to have removed.
 test fn a_present_unsearchable_ancestor_still_refuses_the_absence() -> Bool {
   state_is_unreadable_with(
     st: host_remove_entry_state(
@@ -566,9 +428,6 @@ test fn a_present_unsearchable_ancestor_still_refuses_the_absence() -> Bool {
   )
 }
 
-// CONTROL 2b -- THE SAME REFUSAL ONE LEVEL DOWN: the IMMEDIATE parent is present with its search bit off
-// while the grandparent above it is searchable. Readable ground farther up does not rescue a directory
-// that cannot be searched from underneath, because the nearest ancestor that answers is the one that decides.
 test fn a_searchable_ancestor_above_an_unsearchable_one_does_not_rescue_it() -> Bool {
   state_is_unreadable_with(
     st: host_remove_entry_state(
@@ -589,10 +448,6 @@ test fn a_searchable_ancestor_above_an_unsearchable_one_does_not_rescue_it() -> 
   )
 }
 
-// CONTROL 3 -- THE SINGLE-LEVEL CASES ARE UNCHANGED, asserted through the probe vector the walk now
-// uses: a parent that IS present and searchable still settles the path at the first ancestor (the walk
-// never climbs, and the rigged refusal above it is never asked), and a parent whose `test -x` the host
-// will not answer for still refuses. "Unchanged" here is a claim something runs, not a claim about old code.
 test fn a_searchable_parent_still_settles_the_path_in_one_level_and_an_unanswerable_one_still_refuses() -> Bool {
   state_is_absent(
     st: host_remove_entry_state(
@@ -619,9 +474,6 @@ test fn a_searchable_parent_still_settles_the_path_in_one_level_and_an_unanswera
   )
 }
 
-// CONTROL 3b -- AND WITH NO SEARCHABLE ANCESTOR ANYWHERE the absence is still not established: every
-// level from the parent to the root reads false, which is the case the fold used to reach by stopping at
-// the parent. It stays Unreadable, with a reason that says nothing ever searched for the path.
 test fn an_absence_no_ancestor_ever_searched_for_stays_unreadable() -> Bool {
   state_is_unreadable_with(
     st: host_remove_entry_state(
@@ -632,32 +484,13 @@ test fn an_absence_no_ancestor_ever_searched_for_stays_unreadable() -> Bool {
   )
 }
 
-// THE CHAIN THE WALK CLIMBS is the parent, then its parent, up to the root, NEAREST FIRST -- the order
-// that makes "the first ancestor that answers decides" mean the NEAREST one, and short enough that a deep
-// path is walked in depth steps rather than probed everywhere.
 test fn the_ancestor_chain_is_nearest_first_up_to_the_root() -> Bool {
   join(host_remove_ancestors(path: srv1_retract_path()), "|")
     == "/opt/gunbc/attempt-system-unit-helpers/srv1-live|/opt/gunbc/attempt-system-unit-helpers|/opt/gunbc|/opt|/"
     && join(host_remove_ancestors(path: "/srv1-live"), "|") == "/"
-    // A RELATIVE path has no chain: the level above a bare relative name is the probe's working
-    // directory, not the file-system root, and `host_remove_parent_of` answering "/" there used to hand
-    // the walk a "/" that was never the path's parent.
     && join(host_remove_ancestors(path: "attempt-unit-spool/drain.lock"), "|") == ""
 }
 
-// CONTROL 4 -- A LEVEL WHOSE `test -x` ANSWERS PRESENT IS NOT YET A SEARCHABLE DIRECTORY. Two shapes
-// where a bare `test -x` used to hand the walk an establishment it had not earned, both now refused:
-//
-//  - A REGULAR FILE, mode 0755: `test -x` follows the file's own execute bit and answers 0, but the level
-//    has no entries to search -- `stat` under it is ENOTDIR, which is not "searched and not found". The
-//    non-executable file already refused (its `test -x` is 1), so admitting the executable one made the
-//    verdict an accident of the file's mode bits.
-//  - A SYMLINK, to a searchable directory: `test -x` and `test -d` both follow it, so the level was
-//    vouching for its REFERENT's search bit while the walk was removing entries at the link's own name --
-//    against this module's standing rule that an entry is read as the entry it is, not as what it points at.
-//
-// Both shapes are rigged below exactly as the host answers them, and in both the nearer levels are absent
-// so the walk REACHES the lying level: the verdict must be a refusal, not the absence it used to conclude.
 test fn an_executable_regular_file_ancestor_is_not_a_searchable_directory() -> Bool {
   state_is_unreadable_with(
     st: host_remove_entry_state(
@@ -690,15 +523,6 @@ test fn a_symlinked_ancestor_does_not_borrow_its_referents_search_bit() -> Bool 
   )
 }
 
-// CONTROL 4c -- THE THIRD SHAPE: `test -x` present, `test -d` present, and `test -L` NOT ANSWERED. The level
-// is still not admitted -- a directory that MIGHT be a link answering for its referent cannot vouch for the
-// entries under its own name -- so the verdict is a refusal either way, and that is exactly why the wrong
-// cause here went unseen: no verdict changed. What changed is what the operator is told. The reason used to
-// read "`test -x /p/dir` could not be read", about a level whose `test -x` had answered cleanly two probes
-// earlier, sending whoever follows it to a probe that is working.
-// #extdeps.posix.test_utility::AncestorLinkReadingUnreadable is the cause that carries this shape, and this
-// control is what fails if a driver folds it back into the `-x` one or the law re-words it: the refusal must
-// name the operand that actually failed, and must not name one that answered.
 test fn an_unreadable_link_probe_refuses_naming_the_operand_that_failed() -> Bool {
   let st = host_remove_entry_state(
     path: "/p/dir/missing/leaf",
@@ -719,11 +543,6 @@ test fn an_unreadable_link_probe_refuses_naming_the_operand_that_failed() -> Boo
   }
 }
 
-// CONTROL 5 -- A RELATIVE PATH'S ABSENCE IS NEVER ESTABLISHED BY A WALK. `HostRemoveTarget` carries
-// NonEmptyStr, not an absolute path, so a relative name is an admitted input. With the probe's working
-// directory at mode 000, `a/b` reads false and `a` reads false because the directory they live in cannot
-// be searched -- and the old chain handed the walk a fabricated "/" whose `test -x` answers present, which
-// concluded ABSENCE for a path that EXISTS. The walk is refused before it starts, and the reason says why.
 test fn a_relative_path_is_never_established_absent_by_the_walk() -> Bool {
   state_is_unreadable_with(
     st: host_remove_entry_state(

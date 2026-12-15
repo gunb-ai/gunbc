@@ -7,15 +7,6 @@ import std.decl_ref { DeclarationRef, WholeDeclaration }
 import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
 import extdeps.uri { Uri, Https }
 
-// THE HETZNER CLOUD API, v1: the operation surface for servers and the actions they run. It is its
-// own module rather than rows in extdeps.cloud.hetzner, which carries the product's catalog and
-// published pages: the API is an independently versioned interface over that product (gunbc.design_argument::external_upstreams,
-// external upstream decomposition), and a `service` declaration binds its first name segment in every
-// importer, so it stays out of the module the pricing consumers import.
-//
-// Only what the fleet's per-job reset reads is modeled: one server read, the rebuild action, and the
-// action read that says whether it finished. Every field below is one the reference documents for
-// that response; nothing here is inferred from an observed response.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri { scheme: Https, locator: "docs.hetzner.cloud/reference/cloud" }
 }
@@ -34,8 +25,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 
 data hetzner_cloud_api_base: NonEmptyStr = "https://api.hetzner.cloud/v1"
 
-// EVERY REFUSED RESPONSE CARRIES `{"error": {"code", "message"}}`, whose code is a documented token
-// (not_found, unauthorized, forbidden, locked, conflict, rate_limit_exceeded, ...).
 type HetznerCloudApiError {
   code: String
   message: String
@@ -54,19 +43,10 @@ type HetznerActionResponse {
   progress: Int
 }
 
-// A PROJECT TOKEN CARRIES ONE OF TWO PERMISSIONS, chosen when it is created in the console and never
-// changed after: Read admits only GET requests; Read & Write admits every request the API offers. A
-// holder of a Read & Write token can therefore rebuild or delete any server of the project.
 type HetznerTokenPermission
   = HetznerTokenRead
   | HetznerTokenReadWrite
 
-// A PROJECT TOKEN IS THE BEARER CREDENTIAL: Hetzner scopes every API token to exactly one project, so
-// a token reads and acts only on that project's servers.
-//
-// REBUILD REPLACES THE SERVER'S DISK WITH THE IMAGE AND KEEPS THE SERVER: its id, addresses and the
-// project's SSH keys stay. Its response is the action that performs it; the rebuild is done only when
-// that action reads back as success (hcloud.Actions Get).
 service hcloud.Servers {
   config {
     endpoint: hetzner_cloud_api_base
@@ -167,8 +147,6 @@ service hcloud.Actions {
   }
 }
 
-// ── the documented status vocabularies, parsed rather than compared as strings ──────────────────
-
 type HetznerActionStatus = HetznerActionRunning | HetznerActionSuccess | HetznerActionError
 
 type HetznerActionStatusReading
@@ -182,9 +160,6 @@ fn parse_hetzner_action_status(wire: String) -> HetznerActionStatusReading {
   else { HetznerActionStatusUnknown { wire: wire } }
 }
 
-// ── classified outcomes ─────────────────────────────────────────────────────────────────────────
-
-// A REFUSED EXCHANGE IS THE TRANSPORT'S OWN extdeps.transports.rest RestRefusal, carried unchanged.
 type HetznerServerRead
   = HetznerServerObserved { server: HetznerServerResponse }
   | HetznerServerReadRefused { refusal: RestRefusal }
@@ -201,7 +176,6 @@ fn classify_hetzner_server_get(outcome: RestResult<HetznerServerResponse>) -> He
   }
 }
 
-// THE ACTION, FROM REBUILD'S ANSWER OR FROM A LATER READ: both return the same action object.
 fn classify_hetzner_action(outcome: RestResult<HetznerActionResponse>) -> HetznerActionRead {
   match outcome {
     RestAnswered { answer: a } => match parse_hetzner_action_status(wire: a.status) {

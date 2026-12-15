@@ -8,12 +8,6 @@ import extdeps.bmc.ipmi_sel { InitiatedByPowerUp, SystemRestart, OemSelPayload }
 import gunbc.machine_intake.pre_os_bringup_verdict { SelWindowEvent, BootRestart, OtherStandardEvent, OemTimestamped }
 import std.host_text { chars }
 
-// Keep the rendered prefix to detect clear, rollover and replacement when they
-// change it. Prefix equality alone DOES NOT prove source-generation continuity:
-// a cleared log can reuse the same ids and bytes. The envelope consumer must
-// supply generation evidence independently. Rendering changes also refuse the
-// delta; they are not evidence of a new boot. Retain the snapshot across that
-// gap. OEM rows stay opaque and clocks never order events here.
 type SelWatermark sole_constructor { records: List<String>, events: List<SelWindowEvent> }
 type SelDelta { watermark: SelWatermark, events: List<SelWindowEvent> }
 
@@ -37,13 +31,6 @@ fn sel_field(fields: List<String>, index: Int) -> String {
   match fields.skip(n: index).first() { Absent => "" Present { value: field } => field }
 }
 
-// A THRESHOLD EVENT CARRIES A SEVENTH FIELD. ipmitool renders a threshold-sensor record with its
-// reading appended ("... | Asserted | Reading 0 < Threshold 0.68 Volts"), and mtcollins1's
-// controller emits exactly those rows -- gunbc.machine_intake.mtcollins1_32dimm_bringup_observation
-// transcribes records 1084..1099 in that shape. A reader that admitted only six fields refused the
-// real log from the first threshold row, so a before/after snapshot of this BMC could never be
-// taken. The seventh field is admitted only when it is a rendered reading; any other seven-field
-// row stays refused.
 fn sel_rendered_record(line: String) -> ObservationAttempt<SelWindowEvent, NonEmptyStr> {
   let fields = map(split(s: line, delimiter: "|"), field => trim(field))
   let id = sel_record_id(text: sel_field(fields: fields, index: 0))
@@ -73,8 +60,6 @@ fn sel_rendered_record(line: String) -> ObservationAttempt<SelWindowEvent, NonEm
   }
 }
 
-// A snapshot's actual rows are its scope. This rendering has no duration input,
-// and its absence statement cannot establish training, boot or cursor continuity.
 fn sel_snapshot_summary(text: String) -> ObservationAttempt<NonEmptyStr, NonEmptyStr> {
   match sel_read(text: text) {
     ObservationRefused { cause } => ObservationRefused { cause: cause }

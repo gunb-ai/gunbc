@@ -24,12 +24,6 @@ fn write_docs_projection(path: String, content: String) -> ProcessExit {
   }
 }
 
-// THE FIRST FAILURE IS CARRIED, NOT THE LAST, AND NOTHING IS DISCARDED.
-//
-// A fold over ProcessExit has two wrong shapes and this is neither: taking the last outcome would
-// let a later success erase an earlier refusal, and short-circuiting would report one drifted path
-// when three had drifted. This keeps the earliest refusal so the diagnostic is stable across runs,
-// and every path is still visited.
 fn first_failure(acc: ProcessExit, next: ProcessExit) -> ProcessExit {
   match acc {
     ExitFailure { code, reason } => ExitFailure { code: code, reason: reason }
@@ -37,11 +31,6 @@ fn first_failure(acc: ProcessExit, next: ProcessExit) -> ProcessExit {
   }
 }
 
-// THE BYTES AND THEIR PATH, OR THE GENERATOR'S NAMED REFUSAL. Both callers below need the same
-// resolution and must refuse identically when it fails, so the resolution is one function and the
-// two consumers differ only in what they do with bytes they have. A coproduct rather than an
-// Optional because the refusing arm has to carry the path: a diagnostic that cannot say WHICH
-// projection refused sends its reader to look at all of them.
 type DocsProjectionResolution
   = DocsProjectionResolved { path: String, expected: String }
   | DocsProjectionGenerationRefused { path: String, reason: String }
@@ -73,17 +62,6 @@ fn write_one_resolution(r: DocsProjectionResolution) -> ProcessExit {
   }
 }
 
-// THE CLEANLY-EXITING ACTUATOR FOR docs/*.md PROJECTIONS.
-//
-// gunbc.instruments.generated_artifact_gate main_wet folds the WHOLE committed registry, and resolving
-// gunbc.generated_artifact_emit pulls every generator (workflows, CAD, stage0 mirrors). This entry
-// reaches gunbc.generated_artifact for the docs family and gunbc.docs_production for its productions,
-// never generated_artifact_emit. claim_executor --required-regen never owns these files:
-// is_compared_generated_basename is ends_with .rs. That ownership gap is the motive.
-//
-// REGEN WRITES EVERY DOCS PROJECTION, COMMITTED OR NOT, so a NotCommitted projection is still
-// written locally -- which is the existing behaviour for the failure-mode ledger and the reason
-// regen's population is wider than main's.
 fn regen() -> ProcessExit {
   fold(
     docs_projection_resolutions(projections: docs_projections),
@@ -111,14 +89,6 @@ fn agree_one_resolution(r: DocsProjectionResolution) -> ProcessExit {
   }
 }
 
-// MAIN AGREES EVERY COMMITTED DOCS PROJECTION.
-//
-// The population is the docs family filtered by the commit policy, so a
-// NotCommitted projection is excluded by construction rather than by a hand-written exception.
-// That is what the previous revision achieved with a comment: it did not call agree for the
-// failure-mode ledger because there are no committed bytes to agree, and agreeing them would have
-// been permanently green. The commit policy now answers that, and adding a committed docs
-// projection enrolls it here with no edit to this function.
 fn main() -> ProcessExit {
   fold(
     docs_projection_resolutions(projections: committed_docs_projections()),

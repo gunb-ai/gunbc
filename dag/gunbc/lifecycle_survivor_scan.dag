@@ -3,45 +3,14 @@ module gunbc.lifecycle_survivor_scan
 import v2.std.decl_index { DataDeclTypeFact }
 import v2.lens.lifecycle_carrier { decl_name_is_lifecycle_carrier }
 
-// The live lifecycle-carrier population, derived from the corpus rather than remembered.
-//
-// This exists because a hand-authored census cannot ground its own completeness. A roster
-// answers "here are the survivors someone wrote down" -- a measurement copied from the same
-// tree, which gunbc.design_argument::fail_closed rejects as an oracle. The subject universe has to be
-// discovered INDEPENDENTLY of any roster and then compared at declaration identity.
-//
-// It is host-derived because no substrate-reachable producer answers the question.
-// `decl_facts` marshals a DataItem's node through the initializer projection and drops
-// `type_annotation`, so it cannot see a declared type at all; `export_signature_facts`
-// refuses corpus-wide; `data_init_decl_facts_live` is scoped to the import closure, a
-// different and smaller population than the corpus. `data_decl_type_facts` is the missing
-// projection, not a new mechanism -- it walks the same parse-only, fail-closed corpus walk
-// `concept_decl_facts` already uses, so a file that fails to parse refuses rather than
-// silently shrinking the denominator.
-//
-// Dissolve-on: this scan and its host producer retire together when v2 self-host gains
-// compile-graph access (gunbc#5364, the trigger `concept_index` already carries), at which
-// point the declared type is reachable from the substrate and this derives without a host
-// bridge.
-
-// Raw prose is exactly the two bare string carriers, matching `type_is_bare_string` in the
-// field-grain wall. A refined or wrapped carrier is not raw; a `DissolutionCondition` is the
-// migrated form.
 fn type_is_raw_prose(type_name: String) -> Bool {
   (type_name == "String") || (type_name == "NonEmptyStr")
 }
 
-// The three conditions conjoined: the declaration's name belongs to the lifecycle class
-// (decided by the SAME roster the field wall consults, never a second spelling list), its
-// declared type is still bare string, and the result is projected at exact declaration
-// identity rather than by name alone.
 fn fact_is_raw_lifecycle_survivor(f: DataDeclTypeFact) -> Bool {
   decl_name_is_lifecycle_carrier(name: f.decl_name) && type_is_raw_prose(type_name: f.type_name)
 }
 
-// Synthetic rows exercising the selection predicate directly. The corpus count above is zero
-// today, so on its own it cannot distinguish a predicate that selects correctly from one
-// that selects nothing at all. These run the SAME predicate production uses.
 data planted_raw_survivor: DataDeclTypeFact = DataDeclTypeFact {
   module_path: "planted.specimen",
   decl_name: "planted_carrier_dissolve_on",
@@ -63,9 +32,6 @@ data planted_nonempty_str_survivor: DataDeclTypeFact = DataDeclTypeFact {
   rel_path: "planted/specimen.dag"
 }
 
-// Discriminating in the other direction: a predicate that rejected every String declaration
-// would satisfy the migrated control and still be wrong, so an ordinary String declaration
-// outside the name class must also be rejected -- for the right reason.
 data planted_ordinary_string_note: DataDeclTypeFact = DataDeclTypeFact {
   module_path: "planted.specimen",
   decl_name: "planted_carrier_note",

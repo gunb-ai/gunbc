@@ -19,24 +19,6 @@ import gunbc.fabric.fabric_event_log {
   SeatAcquisition, SeatGranted, SeatFull, SeatContended, SeatAcquireRefused, SeatStoreRefused, fabric_seat_acquire,
 }
 
-// THE LIVE RECEIPT FOR THE CARRIER, against a fabric DB. Two entries, one sequence of steps:
-//
-//   fabric_event_log_probe --arg root=<an existing EMPTY directory>
-//     creates a fabric DB under the directory and runs the steps in process (the file binding);
-//
-//   fabric_event_log_probe_served --arg endpoint=<the fabric DB endpoint> --arg partition=<unused name>
-//     runs the same steps over the served binding against a live store, on a partition the caller
-//     names so a live store is never written under a name it already holds.
-//
-//   gunbc run --source-root dag --source-root src/v2 \
-//     --entry dag/gunbc/instruments/fabric_event_log_probe.dag --function <entry> --arg ...
-//
-// It returns 0 when every step held and the number of the first step that did not, so a red names
-// its step. Steps: 1 store ready, 2 empty partition reads absent, 3 first append admitted against
-// absent, 4 second append against absent is STALE with the first as observed head, 5 append against
-// the first is admitted, 6 the partition reads two events oldest first, 7 a one-seat pool grants
-// the first seat, 8 the second request is full, 9 a release then a third request is granted.
-
 fn probe_actor() -> NonEmptyStr { "probe" as NonEmptyStr }
 fn probe_policy() -> LeasePolicy { LeasePolicy { maximum_duration_seconds: 300, release_law: FencedResource } }
 fn probe_root_pool() -> Pool<Count, One> { pool_of(identity: "probe-seats" as NonEmptyStr, ceiling: Measure { count: 1 }, replenishment: NoReplenishment, release_law: FencedResource) }
@@ -51,11 +33,6 @@ fn probe_event(partition: PartitionId, parent: HeadExpectation, at: EpochSecs, p
   }
 }
 
-// THE STORE IS OBTAINED, NOT NAMED. This entry used to take the store's directory from whoever ran it --
-// a caller-chosen root, the route this lane deletes -- so it runs against the declared store of the
-// instance the placement declares for the host it runs on, through the ONE mint (the declared member chain
-// and that instance, never a path). An unstanding store exits with the mint's area and cause; the probe
-// never invents a directory to probe instead.
 fn fabric_event_log_probe() -> ProcessExit {
   match fabric_store_open(members: fabric_storage_slots, instance: srv1_live_dashboard_instance(), entry_mode: none) {
     FabricStoreUnready { area: a, detail: d } => exit_failure(reason: join(["the fabric store is not standing at ", a, ": ", d], ""))

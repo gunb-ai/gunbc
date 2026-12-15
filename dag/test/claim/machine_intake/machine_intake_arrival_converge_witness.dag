@@ -141,13 +141,6 @@ import test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness 
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// CUT O1c-1, THE ARRIVAL PREFIX OVER THE CONVERGENCE FOLD. The real-path claim is the ONE execution of
-// the real path (gunbc.design_argument::witness_one_interface pairing obligation): mtjade1's committed Manager, FRU and SMBIOS captures go
-// through both protocol steps, the census-joined and rank-checked plan, and the fold, and the claim
-// asserts the ROUTE -- which instance converged with which receipt fields -- not only the verdict.
-// The controls after it reuse the real Manager read; where one supplies a value
-// (a board serial, an approval, a census with a doubled row) the comment beside it says which.
-
 data run_a: ConvergenceRunId = "o1c1-witness-run-a" as ConvergenceRunId
 
 data run_b: ConvergenceRunId = "o1c1-witness-run-b" as ConvergenceRunId
@@ -211,9 +204,6 @@ fn identity_bound_from_committed_captures(s: StepInstanceStanding<ArrivalStepRec
                 FruFromSessionBoundCapture { capture_path: _, capture_sha256: _, attribution: _, attribution_basis: _ } => false
                 FruIdentityWitnessSupplied { realization: _ } => false
               }
-              // The baseboard capture arm carries its SOL attribution as a required field, so there is no
-              // "capture with no session" arm to write here: the session host is checked whenever a capture
-              // stands behind the serial.
               && match i.agreement.second {
                 InbandHostBoardReading { observation: _ } => false
                 HostSmbiosReading { observation: s } => match s.source {
@@ -234,8 +224,6 @@ fn identity_bound_from_committed_captures(s: StepInstanceStanding<ArrivalStepRec
   }
 }
 
-// What the provisional manifests must contain, from which capture: the assembly from the FRU capture
-// (chassis part number, chassis serial), the firmware manifest from the Manager read (bmc build only).
 data expected_mtjade1_assembly: AssemblyManifest = AssemblyManifest {
   chassis_part_number: "B60.0300E.0001",
   components: [ComponentIdentity { kind: ChassisComponent, slot: "chassis", identity: "21000012N0A1" }],
@@ -246,10 +234,6 @@ data expected_mtjade1_firmware: FirmwareManifest = FirmwareManifest {
   configuration_digests: [],
 }
 
-// THE PRIOR-LIFE ARCHIVE AS THE ROUTE REACHED IT: written by this run within its leg's deadline, read
-// back independently, its boundary the uncleared baseline-cursor arm with the cursor naming this
-// archive and the one SEL record the world holds, consuming exactly this run's IdentityBindProvisional instance for this unit, from the DRY
-// realization and no other.
 fn prior_life_archived_from_the_bound_subject(s: StepInstanceStanding<ArrivalStepReceipt, ArrivalStepRefusal, ArrivalStepIncomplete>) -> Bool {
   match s {
     InstanceConverged { key: k, receipt: r } =>
@@ -272,13 +256,6 @@ fn prior_life_archived_from_the_bound_subject(s: StepInstanceStanding<ArrivalSte
   }
 }
 
-// THE REAL PATH. mtjade1 passes both read-only phases from its committed captures: AccessDiscover from
-// the 2026-10-06 J1 Manager GET at 192.168.1.246 (MegaRAC, 2.11.104000, the controller's year-2000 clock
-// kept as a reading, a CANDIDATE Redfish account-write route), and IdentityBindProvisional binding the
-// unit key from the FRU and SMBIOS board serials, which agree, and minting the MachineIntakeSubject
-// over the FRU's provisional assembly and the read's live firmware manifest, with this run as its one
-// intake attempt. Then PriorLifeBoundary archives the dry world under the Mt. Jade policy row through
-// the real route -- the IdentityBindProvisional receipt this run minted, not a supplied subject.
 test fn w_mtjade1_converges_the_prefix_through_its_dry_prior_life_archive() -> Bool {
   match converge_mtjade1_arrival_prefix(run: run_a, prior_life: prior_life_minimal_dry_world()) {
     ArrivalRunFolded { verdict: v } =>
@@ -294,8 +271,6 @@ test fn w_mtjade1_converges_the_prefix_through_its_dry_prior_life_archive() -> B
       }
     ArrivalPlanRefused { cause: _ } => false
     ArrivalPrefixUnstepped { phase: _ } => false
-    // The forced-change divergence row is not reachable on this non-forced prefix driver; a claim of
-    // convergence must not be credited if it ever appeared here.
     ArrivalForcedRowNotAdmitted { key: _ } => false
   }
 }
@@ -524,10 +499,6 @@ fn mtjade1_dry_applied_bmc(subject: MachineIntakeSubject) -> BmcSecureApplyInput
             published: published,
             channel_close: none,
             planned_at: dry_bmc_account_instant(millis: mtjade1_bmc_plan_at),
-            // The budget gate (BMC 1b): this plan declares no re-presentation and no
-            // forced first login was admitted on these readings; the lockout reading
-            // above is generous, so the gate is inert here and the arrival phase order
-            // merry-fox-82 owns is untouched by it.
             declared_retries: [],
             forced_change: none,
           ) {
@@ -568,10 +539,6 @@ fn mtjade1_dry_applied_bmc(subject: MachineIntakeSubject) -> BmcSecureApplyInput
   }
 }
 
-// mtjade1's BMC writes are held until mtcollins1 serves CI (gunbc.machine_intake.bmc_write_controller
-// mtjade1_bmc_write_controller). The release is the sealed throughput assessment for mtcollins1, built by
-// the qualification witness's own fixture (test.claim.runner.runner_throughput_qualification_witness):
-// one that holds, and one that refuses for an unobserved cohort.
 fn mtcollins1_qualified() -> RunnerThroughputAssessment<HostIdentity> {
   assess_at_width(selection: selection(), runs: [good_run(id: GitHubWorkflowRunId { value: 35447067113 })])
 }
@@ -591,8 +558,6 @@ fn mtjade1_bmc_inputs_released_by(reading: BmcAccountStateObservation, grant: St
   }
 }
 
-// Every claim but the hold's own reads mtjade1 with its hold released, so it refuses (or converges) for
-// its own cause and not for the hold.
 fn mtjade1_bmc_inputs(reading: BmcAccountStateObservation, grant: StandingOperatorGrant?, apply: BmcSecureApplyInputs?, capability: ScopedAuthorization<BmcAccountWriteApproval>?) -> BmcSecureInputs {
   mtjade1_bmc_inputs_released_by(reading: reading, grant: grant, apply: apply, capability: capability, qualification: Present { value: mtcollins1_qualified() })
 }
@@ -720,9 +685,6 @@ test fn w_mtjade1_bmc_secure_apply_inputs_missing_refuses_on_the_real_path() -> 
   }
 }
 
-// AN ARCHIVE WRITE THE STORE LOSES LEAVES THE RUN INCOMPLETE, NOT STOPPED AND NOT CONVERGED, at the
-// PriorLifeBoundary instance, which records the write as written-but-not-read-back. Same real route,
-// the store the only difference.
 test fn w_a_lost_archive_write_leaves_the_run_incomplete_at_prior_life_boundary() -> Bool {
   let full = prior_life_minimal_dry_world()
   let losing = DryPriorLifeWorld { bmc: full.bmc, store: DryArchiveStore { objects: [], behaviour: DryArchiveStoreLosesWrites }, read_at_millis: full.read_at_millis, write_returned_at_millis: full.write_returned_at_millis }
@@ -745,9 +707,6 @@ test fn w_a_lost_archive_write_leaves_the_run_incomplete_at_prior_life_boundary(
   }
 }
 
-// BOTH SOURCES ARE READ, each sealed by its own fail-closed file read: the FRU observation with the
-// fields the capture carries, and the SMBIOS observation with its serial read inside the Base Board
-// structure and its SOL session attested to the controller at 192.168.1.246.
 test fn w_mtjade1_fru_and_smbios_reads_are_sealed_observations_of_the_unit() -> Bool {
   (match read_mtjade1_fru() {
     FruObserved { observation: o } =>
@@ -769,10 +728,6 @@ test fn w_mtjade1_fru_and_smbios_reads_are_sealed_observations_of_the_unit() -> 
     }
 }
 
-// SUPPLIED VALUES, at the pure agreement classifier (it returns no carrier). Equal serials agree; a
-// disagreeing pair refuses as BoardSerialsDisagree; a transcript whose SOL session is attested to
-// another controller refuses even with mtjade1's own serial, so it yields no HostSmbios observation
-// for this unit.
 fn agreement_of(smbios_controller: NonEmptyStr, smbios_serial: NonEmptyStr) -> BoardSerialAgreementRefusal? {
   classify_board_serial_agreement(
     unit: mtjade1_key,
@@ -806,9 +761,6 @@ test fn w_an_smbios_session_attested_to_another_controller_refuses_with_an_equal
   }
 }
 
-// THE SMBIOS PARSER IS SCOPED TO THE BASE BOARD STRUCTURE (supplied bytes, self-digested): a Base
-// Board structure with no SerialNumber and a SerialNumber in another structure refuses; the same
-// serial inside the structure is read.
 data sep: String = "========================================================="
 
 fn decode_self_digested_smbios(text: String) -> SmbiosBaseBoardDecode {
@@ -828,22 +780,16 @@ test fn w_a_serial_outside_the_base_board_structure_is_not_read() -> Bool {
     }
 }
 
-// The roster is the authority's own prefix through PriorLifeBoundary: exactly three phases, in
-// arrival_phases_all's order, not the twelve-phase list and not a second shorter list.
 test fn w_the_roster_is_the_three_phase_prefix_of_the_authority() -> Bool {
   arrival_prefix_through(last: arrival_prefix_last) == [Arrival { phase: AccessDiscover }, Arrival { phase: IdentityBindProvisional }, Arrival { phase: PriorLifeBoundary }]
 }
 
-// A phase of the prefix with no step refuses rather than being skipped: through BmcSecure the prefix
-// reaches BmcSecure itself, which has no step in this cut (O1c-3 brings it with its gate).
 test fn w_a_prefix_phase_with_no_step_refuses() -> Bool {
   match arrival_prefix_steps(phases: arrival_prefix_through(last: BootDeliveryEstablish)) {
     ArrivalPrefixPhaseUnstepped { phase: p } => p == Arrival { phase: BootDeliveryEstablish }
     ArrivalPrefixStepped { steps: _ } => false
   }
 }
-
-// ── plan controls, over the real step identities and the production census ───────────────────
 
 fn real_steps() -> List<ConvergenceStep<IntakePhase>> {
   match arrival_prefix_steps(phases: arrival_prefix_through(last: arrival_prefix_last)) {
@@ -874,8 +820,6 @@ test fn w_the_real_three_step_plan_is_admitted() -> Bool {
   }
 }
 
-// AccessDiscover bound to BmcSecure ranks after IdentityBindProvisional in the authority, so the
-// roster's order disagrees with intake_phase_rank and the plan refuses naming both steps and ranks.
 test fn w_a_step_whose_phase_rank_disagrees_with_the_authority_refuses() -> Bool {
   match plan_refusal(admission: admit_convergence_plan(planning: arrival_planning_authority(), steps: [access_step_bound_to(phase: Arrival { phase: BmcSecure }), identity_step_with(preconditions: [SameSubject { step: access_discover_step_ref }])])) {
     Present { value: c } => match c {
@@ -887,8 +831,6 @@ test fn w_a_step_whose_phase_rank_disagrees_with_the_authority_refuses() -> Bool
   }
 }
 
-// A real declaration that is not a step of the plan, so the precondition names nothing the plan
-// carries.
 test fn w_an_unknown_precondition_refuses() -> Bool {
   let unknown = decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "converge_arrival_prefix")
   match plan_refusal(admission: admit_convergence_plan(planning: arrival_planning_authority(), steps: [access_step_bound_to(phase: Arrival { phase: AccessDiscover }), identity_step_with(preconditions: [SameSubject { step: access_discover_step_ref }, SameSubject { step: unknown }])])) {
@@ -900,7 +842,6 @@ test fn w_an_unknown_precondition_refuses() -> Bool {
   }
 }
 
-// converge_arrival_prefix is a real declaration with no census row: as a step it refuses.
 test fn w_a_step_with_no_census_row_refuses() -> Bool {
   let uncensused = decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "converge_arrival_prefix")
   match plan_refusal(admission: admit_convergence_plan(planning: arrival_planning_authority(), steps: [ungated_readonly_step(identity: uncensused, order_member: Arrival { phase: AccessDiscover }, preconditions: [])])) {
@@ -909,10 +850,6 @@ test fn w_a_step_with_no_census_row_refuses() -> Bool {
   }
 }
 
-// SUPPLIED: the production census rows with AccessDiscover's row appearing twice. The production
-// census admission refuses such a list itself, and the production plan mint reads only the canonical
-// census, so this goes to the pure classifier, which cannot return a plan: its identity join refuses
-// a step with two rows rather than picking one.
 test fn w_a_step_with_two_census_rows_refuses() -> Bool {
   let access_rows = host_convergence_census_rows |> filter(r => declaration_ref_eq(a: r.identity, b: access_discover_step_ref))
   let doubled: HostConvergenceCensus = CensusWellFormed { rows: concat(host_convergence_census_rows, access_rows) }
@@ -922,8 +859,6 @@ test fn w_a_step_with_two_census_rows_refuses() -> Bool {
       PlanClassifiedAdmissible { steps: _ } => false
     }
 }
-
-// ── run controls, over real step outcomes from mtjade1's real read ─────────────────────────────
 
 fn real_access(run: ConvergenceRunId, subject: StepSubjectKey, read: CurrentManagerRead) -> StepOutcome<ArrivalStepReceipt, ArrivalStepRefusal, ArrivalStepIncomplete> {
   access_discover(key: step_instance_key(run: run, step: access_discover_step_ref, subject: subject), read: read, locked: none)
@@ -943,8 +878,6 @@ fn fold_real(run: ConvergenceRunId, subject: StepSubjectKey, outcomes: List<Step
   }
 }
 
-// The instance the line stopped at is IdentityBindProvisional, refused for an unmet AccessDiscover
-// precondition; PriorLifeBoundary after it is not reached.
 fn refused_instance<R, C, I>(s: StepInstanceStanding<R, C, I>) -> Bool {
   match s {
     InstanceRefused { key: _, cause: _ } => true
@@ -972,14 +905,6 @@ fn stopped_on_unmet_access_precondition<R, C, I>(v: ConvergenceRunVerdict<R, C, 
   }
 }
 
-// A PRECONDITION IS NOT SATISFIED BY A RECEIPT FOR ANOTHER SUBJECT. SUPPLIED at the fold's
-// interface: the Manager read is sealed and binds to mtjade1 alone, so no real AccessDiscover receipt
-// for another unit exists to hand it. The probe receipt below carries its key and consumed set as
-// plain fields, read through a projection minted inside the test function itself: the fold admits
-// these two Bool-returning claims as callers, and no function here returns a sealed carrier. Over the real admitted
-// plan, an IdentityBindProvisional instance for mtjade1 that consumed mtjade2's AccessDiscover
-// instance stops the line naming mtjade1's own AccessDiscover instance as the unmet precondition,
-// although mtjade1's AccessDiscover converged.
 type ProbeReceipt {
   key: StepInstanceKey
   consumed: List<StepInstanceKey>
@@ -1164,7 +1089,6 @@ fn rotation_capability_for(
   approved_bmc_write(standing: standing, request: request, purpose: purpose, attempt: attempt_text as NonEmptyStr)
 }
 
-// Whether the capability discharged the write (it names the approver when it does).
 fn discharged(by: NonEmptyStr?) -> Bool {
   match by {
     Present { value: _ } => true
@@ -1234,9 +1158,6 @@ test fn w_bmc_secure_apply_discharge_for_another_unit_refuses() -> Bool {
   apply_fold_undischarged(discharges: [instance_authorization(key: foreign, principal: mtjade1_live_standing_grant.principal)])
 }
 
-// PAIRING: the census first_consumer mints the Apply discharge list. Hard-coding discharges: []
-// there must redden this claim. Prefix captures are the production readers; this claim supplies
-// Apply+grant and runs converge_arrival_through_bmc_secure, not a probe fold beside it.
 test fn w_bmc_secure_apply_with_the_mtjade1_standing_grant_converges_over_the_dry_world() -> Bool {
   match mtjade1_dry_applied_bmc(subject: mtjade1_intake_subject()) {
     Absent => false
@@ -1586,7 +1507,6 @@ test fn w_a_precondition_is_not_satisfied_by_a_receipt_for_another_subject() -> 
   }
 }
 
-// Nor by a receipt for the same subject read back in ANOTHER run (the fold's check, supplied).
 test fn w_a_precondition_is_not_satisfied_by_a_receipt_from_another_run() -> Bool {
   let own_access = step_instance_key(run: run_a, step: access_discover_step_ref, subject: mtjade1_key)
   let earlier_access = step_instance_key(run: run_b, step: access_discover_step_ref, subject: mtjade1_key)
@@ -1602,11 +1522,6 @@ test fn w_a_precondition_is_not_satisfied_by_a_receipt_from_another_run() -> Boo
   }
 }
 
-// AN INCOMPLETE INSTANCE STOPS ITS DEPENDENTS AND IS NEITHER CONVERGED NOR REFUSED (the fold's rule,
-// SUPPLIED like the two controls above). Over the real admitted plan, AccessDiscover converges,
-// IdentityBindProvisional is INCOMPLETE, and PriorLifeBoundary -- whose receipt here even claims to
-// have consumed the incomplete instance -- is NotReached blocked by it: the verdict is RunIncomplete at
-// IdentityBindProvisional, never RunConverged and never RunStopped.
 test fn w_an_incomplete_instance_satisfies_no_dependent_and_the_run_is_incomplete() -> Bool {
   let own_access = step_instance_key(run: run_a, step: access_discover_step_ref, subject: mtjade1_key)
   let identity = step_instance_key(run: run_a, step: identity_bind_provisional_step_ref, subject: mtjade1_key)
@@ -1634,9 +1549,6 @@ test fn w_an_incomplete_instance_satisfies_no_dependent_and_the_run_is_incomplet
   }
 }
 
-// THE DOMAIN'S OWN WALL, on the real path: IdentityBindProvisional refuses an AccessDiscover receipt
-// that is not its own instance's -- here mtjade1's real receipt from another run -- before binding
-// anything, so no IdentityBoundProvisional exists for a key its access receipt does not match.
 test fn w_identity_bind_refuses_an_access_receipt_from_another_run() -> Bool {
   match established_access(o: real_access(run: run_b, subject: mtjade1_key, read: read_mtjade1_current_manager_read())) {
     Absent => false
@@ -1651,10 +1563,6 @@ test fn w_identity_bind_refuses_an_access_receipt_from_another_run() -> Bool {
   }
 }
 
-// AND PRIORLIFEBOUNDARY'S, on the real path: an IdentityBindProvisional receipt mtjade1 really minted
-// in ANOTHER run cannot be archived under this run's instance. The step refuses naming that receipt's
-// instance before the phase reads or writes anything, so no prior-life receipt exists for an identity
-// instance its key does not match.
 test fn w_prior_life_boundary_refuses_an_identity_receipt_from_another_run() -> Bool {
   match established_access(o: real_access(run: run_b, subject: mtjade1_key, read: read_mtjade1_current_manager_read())) {
     Absent => false
@@ -1677,7 +1585,6 @@ test fn w_prior_life_boundary_refuses_an_identity_receipt_from_another_run() -> 
   }
 }
 
-// A DUPLICATE (run, step, subject) REFUSES the run before any ledger is written.
 test fn w_a_duplicate_run_step_subject_refuses() -> Bool {
   let access = real_access(run: run_a, subject: mtjade1_key, read: read_mtjade1_current_manager_read())
   match fold_real(run: run_a, subject: mtjade1_key, outcomes: [access, access]) {
@@ -1689,8 +1596,6 @@ test fn w_a_duplicate_run_step_subject_refuses() -> Bool {
   }
 }
 
-// A read bound to another unit does not establish this unit's access: the goal diverges and the
-// read-only phase, having no remedy, refuses.
 test fn w_access_discover_refuses_a_read_bound_to_another_unit() -> Bool {
   match step_outcome_refusal(outcome: real_access(run: run_a, subject: "mtjade2" as StepSubjectKey, read: read_mtjade1_current_manager_read())) {
     Present { value: c } => match c { ReadOnlyPhaseRefused { phase: p, reason: _ } => p == AccessDiscover  _ => false }
@@ -1698,9 +1603,6 @@ test fn w_access_discover_refuses_a_read_bound_to_another_unit() -> Bool {
   }
 }
 
-// A REFUSAL STOPS THE LINE OVER ITS DEPENDENTS, AND EACH NAMES ITS BLOCKER. The real read, run for a
-// unit it is not bound to, refuses AccessDiscover; IdentityBindProvisional and PriorLifeBoundary are
-// then never executed and are NotReached, each blocked by that AccessDiscover instance.
 test fn w_a_refused_access_leaves_identity_bind_not_reached_blocked_by_it() -> Bool {
   match converge_arrival_prefix(run: run_a, subject: "mtjade2" as StepSubjectKey, read: read_mtjade1_current_manager_read(), inputs: mtjade1_identity_bind_inputs(), prior_life: DryWorld { platform: mt_jade_platform_ref, world: prior_life_minimal_dry_world() }, locked: none) {
     ArrivalRunFolded { verdict: v } => match v {
@@ -1721,11 +1623,6 @@ test fn w_a_refused_access_leaves_identity_bind_not_reached_blocked_by_it() -> B
   }
 }
 
-// ── O1a's control at the current endpoint ──────────────────────────────────────────────────────
-
-// SUPPLIED: an operator approval of the rotation that names this exact controller, build and request,
-// so the only thing left to refuse is the route. A Manager GET alone yields a candidate, and the
-// ordinary rotation Apply refuses it as not grounded.
 fn route_request_of(s: BmcRotationRouteStanding) -> BmcAccountWriteRequest {
   match s.grounding {
     RouteQualificationCandidate { request: r, evidence: _ } => r
@@ -1757,8 +1654,6 @@ test fn w_a_manager_get_alone_cannot_construct_an_account_write_route_at_the_cur
   }
 }
 
-// ── the hold on mtjade1 (merry-fox-82, 2026-10-28) ────────────────────────────────────────────────────
-
 fn mtjade1_discharge_released_by(qualification: RunnerThroughputAssessment<HostIdentity>?, grant: StandingOperatorGrant?, with_capability: Bool) -> Bool {
   match mtjade1_dry_applied_bmc(subject: mtjade1_intake_subject()) {
     Absent => false
@@ -1784,9 +1679,6 @@ fn mtjade1_discharge_released_by(qualification: RunnerThroughputAssessment<HostI
   }
 }
 
-// THE RED AND ITS PAIR ON THE REAL DISCHARGE. Without mtcollins1's qualification, mtjade1's standing grant
-// discharges nothing and neither does an exact per-write approval; the same two inputs with the
-// qualification supplied discharge.
 test fn w_mtjade1_is_held_for_both_routes_until_mtcollins1_qualifies() -> Bool {
   let no_release: RunnerThroughputAssessment<HostIdentity>? = none
   !mtjade1_discharge_released_by(qualification: no_release, grant: Present { value: mtjade1_live_standing_grant }, with_capability: false)
@@ -1795,14 +1687,10 @@ test fn w_mtjade1_is_held_for_both_routes_until_mtcollins1_qualifies() -> Bool {
     && mtjade1_discharge_released_by(qualification: Present { value: mtcollins1_qualified() }, grant: none, with_capability: true)
 }
 
-// An assessment of mtcollins1 that refused (here: no concurrent cohort observed) releases nothing.
 test fn w_an_assessment_that_does_not_hold_releases_nothing() -> Bool {
   !mtjade1_discharge_released_by(qualification: Present { value: mtcollins1_not_qualified() }, grant: Present { value: mtjade1_live_standing_grant }, with_capability: true)
 }
 
-// THE HOLD ON THE CONVERGE PATH. The run that converges with the release supplied
-// (w_bmc_secure_apply_with_the_mtjade1_standing_grant_converges_over_the_dry_world) does not converge
-// without it: it stops at BmcSecure.
 test fn w_a_held_mtjade1_does_not_converge_through_bmc_secure_apply() -> Bool {
   let no_release: RunnerThroughputAssessment<HostIdentity>? = none
   match mtjade1_dry_applied_bmc(subject: mtjade1_intake_subject()) {
@@ -1834,64 +1722,16 @@ test fn w_a_held_mtjade1_does_not_converge_through_bmc_secure_apply() -> Bool {
   }
 }
 
-// ──────────────────────────────────────────────────────────────────────────────────────────────
-// FORCED-CHANGE ARRIVAL: the gunbc.design_argument::conformance divergence row ForcedFirstRotationPrecedesPriorLife, and the typed
-// third outcome PriorLifeIndeterminateAcrossForcedWrite. Design approved by merry-fox-82 on 2026-10-29;
-// arrival_phases_all is UNTOUCHED -- the row places one EFFECT before a standing, it does not reorder the
-// order of standings. NO live effect: the whole sequence runs over the dry model.
-//
-// ONE UNIT, ONE RUN (the P1-a fix). Every record the row joins is srv13's, and every one comes from ONE run
-// of the real producers:
-//   the 403                          -- srv13's committed factory-login capture of the 03.22.00 push, read
-//                                       through the credential-policy row's own verdict (forced_state_at);
-//   the authenticated Manager read   -- read_srv13_current_manager_read: srv13's post-rotation Redfish Manager
-//                                       read, digest-checked against that directory's SHA256SUMS;
-//   the account read before the write, -- dry_read_bmc_account_state / plan_bmc_account_action /
-//   the plan, the dry apply, and the    dry_apply_bmc_account_plan over ONE BmcWorld, inside
-//   authenticated read after it         forced_write_sequence_at (machine_intake_bmc_forced_first_rotation_witness);
-//   the pre-write archive            -- dry_archive_prior_life for srv13's subject, read before the write begins.
-// The pending is minted under THIS run's AccessDiscover step instance, and the write's attempt IS this run's
-// intake attempt (intake_attempt_of_run), so the classifier joins the ACTIVE instance rather than a supporting
-// record that merely agrees with another one -- the class filed as a recurring_failure_mode row by this PR.
-//
-// WHAT IS NOT CAPTURE-GROUNDED HERE, and says so in its type: srv13's FRU and SMBIOS observations. srv13 has a
-// Redfish capture set, no ipmitool FRU print, no UEFI smbiosview type-2 transcript, and its Redfish System
-// serial is the unprovisioned factory placeholder "$PRODUCT_SERIAL_NUMBER". The identity leg comes from the
-// witness mints (mtjade1_access_observation witness_recorded_fru_identity / witness_recorded_smbios_serial,
-// admitted only here) and carries FruIdentityWitnessSupplied / SmbiosIdentityWitnessSupplied, so nothing in
-// this control can be read as a measured
-// identity. The producers of those record types are grounded by the inhabitance claim above (read_mtjade1_fru /
-// read_mtjade1_smbios_type2 over mtjade1's committed capture set), and the ALTRAD8UD readers are declared as
-// the ALTRAD8UD identity readers frontier: it dissolved when those readers landed, and srv13 is retired --
-// its captures replay here as a control on the forced-change path, not as an admission.
-//
-// THE ORDERING IS OBSERVER ORDERING, NOT A LABEL (the P1-b fix). Nothing below passes a write instant or calls
-// an archive "pre-write": the boundary derives the order from the sealed read_at of the archives and the write
-// leg's own begin/completion, produced by forced_first_rotation_write_leg. AdmittedForcedFirstRotation is an
-// ADMISSION, not a completion, so it anchors nothing.
-
 data srv13_key: StepSubjectKey = "srv13" as StepSubjectKey
 
-// The observer-clock order the boundary reads: srv13's archive is read, the write leg begins, the leg is read
-// as complete, the archive is read again after it. Millis on the modeled archive clock -- the same clock the
-// archives and the leg deadline are sealed on (see the PR body: cross-realization comparability of
-// ObserverClockInstant is a declared follow-up, not this change).
 data t_srv13_pre_capture: EpochMs = 1791158300000
 data t_srv13_pre_capture_returned: EpochMs = 1791158302000
 data t_srv13_write_began: EpochMs = 1791158360000
 data t_srv13_write_finished: EpochMs = 1791158365000
-// THE WRITE LANDS INSIDE ITS LEG: the application's stamped instant, between the leg's start and completion.
 data t_srv13_apply: EpochMs = 1791158362000
 data t_srv13_post_read: EpochMs = 1791158460000
 data t_srv13_post_read_returned: EpochMs = 1791158462000
 
-// srv13's prior-life world at an observer instant of the run's choosing. The shared dry carrier model; the
-// archive arm is what the boundary reads. The platform row is mtjade1's because no ALTRAD8UD product brief is
-// committed yet -- the row selects which carriers matter, it is not a claim about srv13's firmware.
-// The world read at a chosen observer instant, with its archive write RETURNED on the same leg two seconds
-// later: the return belongs to the read's leg, so moving the read moves the return. A world whose return
-// predates its read, or lands outside the write leg's budget, is an archive write that never completed --
-// the producer refuses it, and no claim may read an archive out of it.
 fn srv13_prior_life_world(read_at: EpochMs, returned_at: EpochMs) -> DryPriorLifeWorld {
   let full = prior_life_full_dry_world()
   dry_world_at(bmc: full.bmc, store: full.store, read_at: read_at, returned_at: returned_at)
@@ -1902,8 +1742,6 @@ fn srv13_empty_prior_life_world(read_at: EpochMs, returned_at: EpochMs) -> DryPr
   dry_world_at(bmc: z.bmc, store: z.store, read_at: read_at, returned_at: returned_at)
 }
 
-// THE POST-WRITE ARCHIVE WORLD, read a minute after the write finished (so its sealed read_at is after the
-// leg's completion) -- with entries, and with none at all for the indeterminate RED.
 fn srv13_post_world() -> DryPriorLifeWorld {
   srv13_prior_life_world(read_at: t_srv13_post_read, returned_at: t_srv13_post_read_returned)
 }
@@ -1912,8 +1750,6 @@ fn srv13_empty_post_world() -> DryPriorLifeWorld {
   srv13_empty_prior_life_world(read_at: t_srv13_post_read, returned_at: t_srv13_post_read_returned)
 }
 
-// THE RUN'S OWN PRE-WRITE CAPTURE: the real archive producer, for srv13's subject, read at `read_at` -- before
-// the write leg begins. Minted, never labelled.
 fn srv13_pre_capture(run: ConvergenceRunId, intake: MachineIntakeSubject, read_at: EpochMs, returned_at: EpochMs) -> PriorLifeArchive? {
   match dry_archive_prior_life(
     key: step_instance_key(run: run, step: prior_life_boundary_step_ref, subject: srv13_key),
@@ -1928,11 +1764,6 @@ fn srv13_pre_capture(run: ConvergenceRunId, intake: MachineIntakeSubject, read_a
   }
 }
 
-// srv13's identity inputs, WITNESS-SUPPLIED and typed as such (see the banner above): the board product its
-// first contact recorded (ALTRAD8UD-1L2T) and a board serial MODELED FOR THIS WITNESS -- srv13's real board
-// serial has no committed capture, so no value here may read as a measured one, and borrowing another unit's
-// real serial (srv14's in-band BR80S6102300077) would put a captured fact under srv13's name. The values carry
-// FruIdentityWitnessSupplied / SmbiosIdentityWitnessSupplied; no capture path, digest or SOL session is implied.
 data srv13_witness_board_serial: NonEmptyStr = "SRV13-WITNESS-BOARD-01" as NonEmptyStr
 
 fn srv13_witness_realization() -> NonEmptyStr {
@@ -1949,13 +1780,6 @@ fn srv13_witness_fru_fields() -> FruIdentityFields {
   }
 }
 
-// WHO MAY HOLD THE CARRIER. The two mints inside this helper are admitted only to it, so closing THIS helper
-// is what closes the chain: an unrestricted function that returns a sealed IdentityBindInputs would let any
-// module write `fn borrowed() -> IdentityBindInputs { srv13_identity_bind_inputs() }` and receive witness-
-// provenanced identity through a mint that saw its admitted caller (the escape the side chat named). Only the
-// witness's own observation wrapper and the six claims that run the forced-change path may call it; the
-// forged-probe claim the_witness_identity_carrier_helpers_refuse_an_outside_caller calls it from an outside
-// module and asserts the refusal, paired with the positive control that calls it legitimately.
 fn srv13_identity_bind_inputs() -> IdentityBindInputs
   admit_callers: [
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "srv13_witness_fru_observation"),
@@ -1988,15 +1812,6 @@ fn srv13_identity_bind_inputs() -> IdentityBindInputs
   )
 }
 
-// THE SAME SUBJECT THE FOLD BINDS, NOT A WITNESS GUESS OF IT. IdentityBindProvisional binds the unit key from
-// the agreed board serial (gunbc.machine_intake.subject bind_unit_key) and derives the assembly from the FRU
-// read and the firmware manifest from THIS run's Manager read; the prior-life boundary and BmcSecure then join
-// their records to THAT subject. So the witness derives it through the same three functions the step uses,
-// from the same inputs -- otherwise the pre-write capture and the write sequence would be joined to a subject
-// the fold never binds, which is the failure class this change is about.
-// THE OBSERVATION WRAPPER IS CLOSED TOO: returning the sealed observation from an unrestricted helper would
-// be the same escape one level down. Its only consumer is the subject fixture below, which the two leg
-// fixtures call, and they are closed to the claims.
 fn srv13_witness_fru_observation() -> RecordedFruObservation?
   admit_callers: [
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "srv13_intake_for_run"),
@@ -2009,9 +1824,6 @@ fn srv13_witness_fru_observation() -> RecordedFruObservation?
   }
 }
 
-// The authenticated AccessDiscover of the run: the post-write Manager read of the captured controller, through
-// the real step. Its receipt is what the identity step binds from, so the firmware manifest below is the one
-// the fold's IdentityBindProvisional would carry.
 fn srv13_access_of_run(run: ConvergenceRunId) -> AccessDiscoverEstablished? {
   match access_discover_from_read(
     key: step_instance_key(run: run, step: access_discover_step_ref, subject: srv13_key),
@@ -2048,11 +1860,6 @@ fn srv13_intake_for_run(run: ConvergenceRunId) -> MachineIntakeSubject?
   }
 }
 
-// ONE RUN'S WHOLE FORCED LEG: the subject that run's IdentityBindProvisional binds, that run's own pre-write
-// archive (read before the write leg begins), and that run's write transition, plan and authenticated
-// readback -- all produced by the real producers under ONE subject and ONE attempt. `captured_unit` picks the
-// controller the producers read at: srv13's own address, or another controller's address for the
-// matching-foreign-controller RED.
 type ForcedRunLeg sole_constructor {
   subject: MachineIntakeSubject
   pre_capture: PriorLifeArchive
@@ -2111,25 +1918,14 @@ fn foreign_leg_for_run(run: ConvergenceRunId, began: EpochMs, finished: EpochMs)
   }
 }
 
-// THE SEQUENCE FOR THE CAPTURED UNIT: srv13's own -- the controller the committed 403 and the committed
-// post-rotation Manager read are of.
 fn forced_sequence_for_the_captured_unit(subject: MachineIntakeSubject, pre_capture: PriorLifeArchive?, began_millis: EpochMs, finished_millis: EpochMs, applied_at_millis: EpochMs) -> ForcedWriteSequence? {
   srv13_forced_write_sequence(subject: subject, pre_capture: pre_capture, began_millis: began_millis, finished_millis: finished_millis, applied_at_millis: applied_at_millis)
 }
 
-// THE SEQUENCE FOR ANOTHER CONTROLLER: the same producers at srv4's address. Internally consistent -- forced
-// state, route standing, approval, plan, application and readback all name that controller -- which is what
-// makes the matching-foreign-controller RED a join test rather than a mismatch test.
 fn forced_sequence_for_the_foreign_unit(subject: MachineIntakeSubject, pre_capture: PriorLifeArchive?, began_millis: EpochMs, finished_millis: EpochMs, applied_at_millis: EpochMs) -> ForcedWriteSequence? {
   srv4_forced_write_sequence(subject: subject, pre_capture: pre_capture, began_millis: began_millis, finished_millis: finished_millis, applied_at_millis: applied_at_millis)
 }
 
-// BmcSecure's inputs for the forced path: the run's goal, and the AUTHENTICATED read the sequence produced
-// after the write -- not a hand-built "secured" reading.
-// The goal the forced write realizes is the goal the run converges BmcSecure under: the readback was taken
-// under it (plan_bmc_account_action's goal, generation 2 of the managed reference), and the assessment
-// refuses any other. Passing the pre-write goal here would be a second, disagreeing source for which
-// generation this controller is managed at.
 fn forced_bmc_inputs(goal: BmcSecureGoal, readback: BmcAccountStateObservation) -> BmcSecureInputs {
   BmcSecureInputs {
     goal: goal,
@@ -2141,15 +1937,6 @@ fn forced_bmc_inputs(goal: BmcSecureGoal, readback: BmcAccountStateObservation) 
   }
 }
 
-// AN AUTHENTICATED READ OF THE SAME CONTROLLER, SUBJECT AND ATTEMPT AT ANOTHER BUILD: the read a post-write
-// controller answers when its firmware is not the build the 403 inferred. Same producers, same world, a
-// different build identity -- the disagreement RED (iv) consumes it.
-//
-// WHAT THIS READ IS NOT: 03.22.00 shares ONE password per account between Redfish and the managed account, and
-// its faithful dry surface is the Redfish account read (crisp-gull-572's item 3, PR #15370 --
-// gunbc.bmc_model's Redfish world), not this IPMI-modeled read. The Redfish read replaces this call and the
-// sequence's reads when it lands; that is a follow-up, not a blocker, and nothing here claims the IPMI shape is
-// what 03.22.00 serves (the build row already records IPMI lanplus as NOT grounded for this build).
 fn srv13_read_at_build(subject: MachineIntakeSubject, firmware: BmcFirmwareReleaseIdentity) -> BmcAccountStateObservation {
   let attempt = (subject.attempt_id as NonEmptyStr) as AttemptIdentity
   dry_read_bmc_account_state(
@@ -2199,8 +1986,6 @@ fn forced_fold(
   )
 }
 
-// The prior-life standing SAYS WHAT IT RESTED ON: the row's typed inference rides the established receipt, so a
-// reader of the standing sees the premise (an inference, not a fact) instead of having to find the row.
 fn prior_life_established_carries_the_rows_inference(s: StepInstanceStanding<ArrivalStepReceipt, ArrivalStepRefusal, ArrivalStepIncomplete>) -> Bool {
   match s {
     InstanceConverged { key: k, receipt: r } =>
@@ -2216,9 +2001,6 @@ fn prior_life_established_carries_the_rows_inference(s: StepInstanceStanding<Arr
   }
 }
 
-// THE PENDING STATE OF A RUN'S AccessDiscover STEP, minted once here: the claims name the run and subject they
-// fold under, and this builds the key the row admission compares its pending against. The mint admits exactly
-// this helper (gunbc.machine_intake.arrival_converge access_forced_change_pending), so no claim mints it itself.
 fn forced_pending_for(run: ConvergenceRunId, subject: StepSubjectKey, forced: PublishedCredentialChangeForced) -> AccessForcedChangePending {
   access_forced_change_pending(
     key: step_instance_key(run: run, step: access_discover_step_ref, subject: subject),
@@ -2226,14 +2008,6 @@ fn forced_pending_for(run: ConvergenceRunId, subject: StepSubjectKey, forced: Pu
   )
 }
 
-// POSITIVE CONTROL, on the real arrival path. The forced state, the approval, the write, the application, the
-// readback, the archive and the run all describe ONE unit (srv13) and ONE run (run_a, whose intake attempt is
-// the attempt the write was admitted under): the subject is the one that run's IdentityBindProvisional binds,
-// the pre-write archive is that run's own read, and the transition, plan and authenticated readback are that
-// run's producers' output. The row is taken, the four instances establish in the normal phase order, and
-// BmcSecure's Noop establishes in its normal place -- carrying the row's typed inference on the prior-life
-// standing, so a reader of the standing sees what it rested on.
-// Rung: the real fold driver over the real producers.
 test fn w_forced_change_unit_sequence_converges_under_the_row() -> Bool uses fs: std.resources.Filesystem {
   match captured_leg_for_run(
     run: run_a,
@@ -2272,13 +2046,6 @@ test fn w_forced_change_unit_sequence_converges_under_the_row() -> Bool uses fs:
   }
 }
 
-// (i) RED. A NON-FORCING build cannot take the row. mtjade1's build row answers no forced-change verdict, so
-// admit_published_credential_change_forced mints no forced state at all -- condition (a) is carried by the
-// sealed PublishedCredentialChangeForced, and re-testing the policy row here would be a validation where
-// construction holds (gunbc.design_argument::fail_closed). The control's second half then shows the row cannot be borrowed either: hand
-// srv13's own admitted write to a fold running under mtjade1's subject, authenticated read and identity inputs,
-// and the row admission refuses. Paired positive: the srv13 control above, identical but for the unit.
-// Rung: the real credential-policy verdict, then the real fold driver over the real producers.
 test fn w_a_non_forcing_build_cannot_take_the_forced_first_rotation_row() -> Bool uses fs: std.resources.Filesystem {
   match admit_published_credential_change_forced(
     reading: controller_reading(
@@ -2312,8 +2079,6 @@ test fn w_a_non_forcing_build_cannot_take_the_forced_first_rotation_row() -> Boo
             write: leg.sequence.transition.leg.write,
             bmc: forced_bmc_inputs(goal: leg.sequence.goal, readback: leg.sequence.post_read),
           ) {
-            // srv13's write folded under mtjade1's run: the controller join refuses. A non-forcing build never
-            // reaches the row at all -- there is no forced state to carry it.
             ArrivalForcedRowNotAdmitted { key: _ } => true
             _ => false
           }
@@ -2321,12 +2086,6 @@ test fn w_a_non_forcing_build_cannot_take_the_forced_first_rotation_row() -> Boo
   }
 }
 
-// (ii) RED. A forced state from ANOTHER controller cannot take the row: the pending carries srv13's forced
-// state, while the write handed the ladder was admitted from ANOTHER controller's own 403, route standing and
-// approval (srv4's producers, run under the same attempt). Both are real admissions of real readings; what
-// refuses is that they are not the same controller's. Paired positive: the srv13 control above, where every
-// record is srv13's.
-// Rung: the real fold driver over the real producers of both controllers.
 test fn w_a_forced_state_from_another_run_or_controller_cannot_take_the_row() -> Bool uses fs: std.resources.Filesystem {
   match captured_leg_for_run(
     run: run_a,
@@ -2341,7 +2100,6 @@ test fn w_a_forced_state_from_another_run_or_controller_cannot_take_the_row() ->
         finished: t_srv13_write_finished,
       ) {
         Absent => false
-        // The pending names srv13's forced state; the write was admitted for another controller.
         Present { value: foreign } =>
           match forced_fold(
             run: run_a,
@@ -2361,12 +2119,6 @@ test fn w_a_forced_state_from_another_run_or_controller_cannot_take_the_row() ->
   }
 }
 
-// (ii-a) RED, the MATCHING foreign-RUN pair. The forced state, the admitted write, the transition, the plan and
-// the readback all agree with EACH OTHER and describe srv13 -- but they were produced under another run's
-// intake attempt, while the fold runs under run_a. Both sides agreeing with each other is exactly what the old
-// cross-check let through; what refuses is that the attempt is not THIS run's.
-// Paired positive: w_forced_change_unit_sequence_converges_under_the_row, identical but for the attempt.
-// Rung: the real fold driver.
 test fn w_a_matching_forced_pair_from_another_run_cannot_take_the_row() -> Bool uses fs: std.resources.Filesystem {
   match captured_leg_for_run(
     run: run_b,
@@ -2392,11 +2144,6 @@ test fn w_a_matching_forced_pair_from_another_run_cannot_take_the_row() -> Bool 
   }
 }
 
-// (ii-b) RED, the MATCHING foreign-CONTROLLER pair: the same shape at another controller's address. Every
-// supporting record agrees with every other; the fold's own access read, identity inputs and prior-life world
-// are srv13's. What refuses is that the whole leg belongs to another controller.
-// Paired positive: the srv13 control, identical but for the address the producers read at.
-// Rung: the real fold driver.
 test fn w_a_matching_forced_pair_for_another_controller_cannot_take_the_row() -> Bool uses fs: std.resources.Filesystem {
   match foreign_leg_for_run(
     run: run_a,
@@ -2422,14 +2169,6 @@ test fn w_a_matching_forced_pair_for_another_controller_cannot_take_the_row() ->
   }
 }
 
-// (iii) RED, THE GAP CLOSED. The post-write archive shows NO entry from before the write instant. The verdict
-// is RunIncomplete (NOT RunStopped -- a plain refusal would brick every factory-fresh unit) with the incomplete
-// cause carrying the PriorLifeIndeterminateAcrossForcedWrite, whose options name the operator decision
-// (confirm factory-fresh vs quarantine). The pre-write capture IS this run's and IS ordered before the write;
-// what is missing is an entry from before it, and fresh-and-erased read alike.
-// Paired positive: w_forced_change_unit_sequence_converges_under_the_row (an entry before the write establishes
-// normally and the run converges).
-// Rung: the real fold driver -- the prior_life instance is Incomplete with that cause, and bmc_secure is not reached.
 test fn w_zero_pre_write_entries_take_the_indeterminate_third_outcome_on_the_real_path() -> Bool uses fs: std.resources.Filesystem {
   match captured_leg_for_run(
     run: run_a,
@@ -2473,10 +2212,6 @@ test fn w_zero_pre_write_entries_take_the_indeterminate_third_outcome_on_the_rea
   }
 }
 
-// (iv) RED. The authenticated read after the write answers a build that is NOT the build inferred from the 403:
-// BmcSecure refuses with its own arm, naming both builds, and the run stops before BmcSecure establishes.
-// Paired positive: w_forced_change_unit_sequence_converges_under_the_row, where the read answers 3.22.00.
-// Rung: the real fold driver -- the bmc_secure instance is refused, with the disagreement as its cause.
 test fn w_a_post_write_build_that_disagrees_with_the_forced_response_makes_bmc_secure_refuse() -> Bool uses fs: std.resources.Filesystem {
   match captured_leg_for_run(
     run: run_a,

@@ -6,44 +6,6 @@ import gunbc.recurring_failure_mode { FoundOnRung, RecurringFailureMode, RungRea
 import gunbc.guarantee_rung { MechanicallyPreventable, Mitigatable }
 import gunbc.rung_climb { ClimbableButUnbuilt }
 
-// A PARAMETER IS BOUNDED ONLY BY WHAT THE ELEMENT TYPE'S OWN IMPL REQUIRES, NOT BY WHERE IT APPEARS;
-// A WALK THAT ASKS THE WRONG QUESTION OVER-BOUNDS THE ITEM AND EVERY GENERIC USE OF IT.
-//
-// The emitter decides, per generic item, which of its parameters a capability impl actually needs,
-// and puts exactly those in the impl headers and in the serde bound. That decision is a walk over the
-// item's field types, and the walk had one model for every type former: a container bounds its
-// argument whenever the parameter occurs inside it. Two type formers do not work that way, and the
-// class covers both. A DECLARED type bounds its argument only if its own declaration says so; that is
-// the shape that broke the fleet lane, and it is the cause of the red build -- see POPULATION below.
-// A HEAP REFERENCE bounds its argument never: `impl<T: ?Sized> Clone for Rc<T>` and
-// `impl<T: ?Sized> Clone for Arc<T>` are unconditional -- cloning the handle clones no pointee -- so
-// an `Rc<...>` asks nothing of what it points at, and nothing behind it either. The walk treated both
-// as bounding containers and demanded the parameter's Clone anyway.
-//
-// WHY THIS IS A CLASS AND NOT ONE BAD LINE. The over-bound is not wrong in isolation: it is a bound
-// that is merely unnecessary, and it stays invisible until a use site cannot satisfy it. So the
-// emitted item looks well-formed, reviews clean, and refuses later, somewhere else, with a message
-// that names the parameter and not the walk. The demand also propagates through the fixpoint: once a
-// type is (wrongly) recorded as bounding its parameter, every item that names that type inherits the
-// demand. One wrong model at one type former therefore reaches serde bounds, hand-written Debug and
-// PartialEq impl headers, accessor impls and fn headers at once.
-//
-// THE SHAPE WAS DORMANT FOR A REASON, AND THE FIX IS NOT THE ONLY THING THAT MOVED IT. The walk was
-// reached for this shape only after the FreeMonoid carrier test was widened from the authored
-// spelling to the algebra roster, which made List a carrier. Before that, a generic type holding a
-// List of a generic element never entered the walk at all, so the wrong model had no specimen. A
-// repair to a predicate can activate a dormant predicate beside it; the class here is the second
-// predicate's bug, found only because the first was fixed.
-//
-// ONE POPULATION NOTE WORTH STATING, BECAUSE IT CHANGES WHAT A CONTROL CAN ASK FOR. This emitter wraps
-// every occurrence of a generic declared type in Rc, including a container's element: a field written
-// List<Route<H>> emits as Rc<Vec<Rc<Route<H>>>>. So a demand through a List is owed in exactly two
-// shapes -- a bare parameter as the element (Rc<Vec<H>>, whose Clone is conditional on H's own), and a
-// declared element whose OWN declaration carries the bound (List<OwedLeaf<H>> where OwedLeaf<P> has a
-// bare P field, so naming OwedLeaf<H> is ill-formed unless H: Clone) -- and it is never owed through a
-// declared element that carries no bound of its own, because the handle is already there. A control that
-// asks for a demand through the second shape is asking for the repair's own red, and a control that asks
-// for one through the third shape is asking for something rustc does not require.
 data a_parameter_bounded_because_it_only_appears_under_a_container: RecurringFailureMode = RecurringFailureMode {
   identity: "a_parameter_bounded_because_it_only_appears_under_a_container" as NonEmptyStr,
 

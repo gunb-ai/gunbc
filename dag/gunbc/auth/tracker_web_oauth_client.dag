@@ -44,13 +44,6 @@ import extdeps.units.iso8601_calendar {
   Iso8601CivilDate, iso8601_unix_seconds_at,
 }
 
-// REDIRECT URIS BELONG TO AN ENVIRONMENT, NOT A HOST (operator 2026-10-11). The binding is
-// tracker-web × {test, stage, prod}. An instance is assigned an environment; that environment
-// owns the OAuth client and the redirect URI set Google admits. Today's srv1/srv2 ts.net URIs
-// are the current REALIZATION of the test environment, not the identity of the binding.
-// The stable target is the owned domain (oidc_deployment_config already names tracker[-dev].gunb.ai).
-// DNS + a TLS path (Tailscale serve certs cover only *.ts.net) is a declared frontier, not this change.
-
 data tracker_web_test_oauth_client_id: NonEmptyStr = "433089409875-2c1u5obhaeafee9ve7igpopt5oiqoa8k.apps.googleusercontent.com" as NonEmptyStr
 
 data tracker_web_stage_oauth_client_id: NonEmptyStr = "433089409875-q072i67ddv7fghlpf978cbi8bv6r5pql.apps.googleusercontent.com" as NonEmptyStr
@@ -65,12 +58,6 @@ data tracker_web_test_oauth_desired_revision: NonEmptyStr = "tracker-web-test-20
 
 data tracker_web_oauth_callback_path: String = "/auth/google/callback"
 
-// ── THE APPROVE-IOS CLIENT, IN THE SAME AUTH PLATFORM PROJECT ──────────────────────────────────
-// The native approval app signs in with its own iOS-type client (ruling gunbc.design_ruling
-// approval_enrolment_is_google_sign_in). It lives beside the tracker web client because both are
-// registrations in one project, and the project facts above are the ones it shares. The client id is
-// the audience gunbc.auth.approval_google_enrolment admits. An iOS client has no secret: there is no
-// custody row for it, and none may be added.
 data gunbc_tracker_oauth_console_project_id: NonEmptyStr = "gunbc-tracker" as NonEmptyStr
 
 type NativeOauthClientRegistration {
@@ -95,8 +82,6 @@ data approve_ios_oauth_client: NativeOauthClientRegistration = NativeOauthClient
   registration: RegisteredIosClient { bundle_id: approve_ios_bundle_id },
 }
 
-// CREATED BY HAND IN THE CLOUD CONSOLE (operator, 2026-10-23): Auth Platform has no client write
-// API, so registration is a console act, recorded in gunbc.auth.privileged_effect_registry.
 data approve_ios_oauth_client_intervention_identity: String = "approve-ios-oauth-client-registration"
 
 fn approve_ios_oauth_client_intervention() -> HumanIntervention {
@@ -109,8 +94,6 @@ fn approve_ios_oauth_client_intervention() -> HumanIntervention {
   }
 }
 
-// DNS name the TEST environment will use once owned-domain TLS exists. "dev" here is the
-// product hostname (tracker-dev.gunb.ai), not a GoogleLoginEnvironment Dev arm.
 data tracker_web_test_target_owned_domain: NonEmptyStr = "tracker-dev.gunb.ai" as NonEmptyStr
 
 data tracker_web_test_srv2_public_port: Port = 18082
@@ -220,8 +203,6 @@ fn tracker_web_environment_client_binding(client: TrackerWebEnvironmentClient) -
 
 data tracker_web_environment_unbound_reason: NonEmptyStr = "no tracker-web OAuth client row is declared for this environment; its serve stays unconfigured until one exists" as NonEmptyStr
 
-// An environment has a client exactly when it has a row in tracker_web_environment_clients; adding
-// an environment's client is adding that row, not a branch here.
 fn tracker_web_oauth_standing_for_environment(environment: GoogleLoginEnvironment) -> TrackerWebOauthClientStanding {
   match tracker_web_environment_client(environment: environment) {
     Present { value: c } => TrackerWebOauthClientBound { binding: tracker_web_environment_client_binding(client: c) }
@@ -252,9 +233,6 @@ fn tracker_web_workspace_identity_binding(client: TrackerWebEnvironmentClient) -
   }
 }
 
-// Transcribed from the operator's 2026-11-04 console readback (client tracker-web-test). These strings are the
-// observation, not a second name for the desired URIs: aliasing the desired symbols here
-// made workspace_admin_assess compare a value with itself (gunbc.design_argument::selection_precedes_convergence, gunbc.design_argument::fail_closed).
 data tracker_web_test_console_observed_redirect_uris: List<NonEmptyStr> = [
   "https://srv1.tailecbe08.ts.net:8444/auth/google/callback" as NonEmptyStr,
   "https://srv2.tailecbe08.ts.net:18082/auth/google/callback" as NonEmptyStr,
@@ -275,9 +253,6 @@ data tracker_web_test_console_readback_valid_until: TrackerWebConsoleUtcInstant 
   since_midnight: second(count: 7 * 60 * 60 + 45 * 60),
 }
 
-// Unix seconds at a UTC civil date plus a duration since midnight, delegated to the ISO-8601
-// calendar's own combination (gunbc.design_argument::earliest_unjustified_boundary: the rule is owned there, not re-spelled here).
-// Inverse: iso8601_utc_text.
 fn tracker_web_console_instant_unix_int(at: TrackerWebConsoleUtcInstant) -> Int {
   iso8601_unix_seconds_at(date: at.date, since_midnight: (second_count(s: at.since_midnight) as Int))
 }
@@ -332,27 +307,15 @@ fn tracker_web_registered_web_client_console_readback(client: TrackerWebEnvironm
   }
 }
 
-// Secret Manager id as already provisioned. The "dev" token is that upstream resource's
-// spelling, kept for compatibility; the client this pin admits is GoogleLoginEnvironmentTest.
 data tracker_web_test_oauth_client_secret_ref: SecretRef = secret_ref_pin_version(
   ref: fleet_secret_ref(secret_id: "tracker-web-dev-oauth-client-secret"),
   version: "1",
 )
 
-// Host path as already placed. Same as the Secret Manager id: an upstream spelling, not a Dev arm.
 data tracker_web_test_oauth_client_secret_host_path: NonEmptyStr = "/etc/gunbc-oidc/tracker-web-dev-client-secret" as NonEmptyStr
 
-// THE COMPOSED OIDC SERVE CONFIG DOCUMENT IS A MEMBER OF THE INSTANCE IT CONFIGURES, so it lives under that
-// instance's own root (tracker_web_oidc_config_path below), never in a host-shared directory. It is a
-// world-readable NON-credential: the composed text names the client id, the instance's redirect URI, the
-// admitted audiences, the hosted domain, the lifetimes and the PATH of its client secret -- never the
-// secret bytes, which stay custody's in the operator-only directory named by the secret host paths. The
-// client row names only the document's FILE NAME; where it is placed is the instance's fact.
-// gunbc.design_ruling labs_derive_no_approval_from_risk_class_and_confined_reach_2026_12_03: a lab's
-// document written under a host-shared root was a host-wide leg of every lab deploy.
 data tracker_web_test_oidc_config_file_name: NonEmptyStr = "tracker-web-dev.json" as NonEmptyStr
 
-// Project 582015116396 (gunbai-secrets), version 1 enabled 2026-11-04T07:45:56Z (operator-confirmed).
 data tracker_web_stage_oauth_client_secret_ref: SecretRef = secret_ref_pin_version(
   ref: fleet_secret_ref(secret_id: "tracker-web-stage-oauth-client-secret"),
   version: "1",
@@ -362,10 +325,6 @@ data tracker_web_stage_oauth_client_secret_host_path: NonEmptyStr = "/etc/gunbc-
 
 data tracker_web_stage_oidc_config_file_name: NonEmptyStr = "tracker-web-stage.json" as NonEmptyStr
 
-// THE ONE PLACEMENT RULE: the instance root, its OIDC child directory, the environment's file name. The
-// directory is the instance's own (install -d shared, so the deploy's host-arm observation can read the
-// member as the runner principal), and with the production instance rooted at /opt/gunbc its path is
-// the one the production deploy already writes.
 data tracker_web_oidc_config_child_name: NonEmptyStr = "oidc" as NonEmptyStr
 
 fn tracker_web_oidc_config_path(instance_root: String, file_name: NonEmptyStr) -> NonEmptyStr {
@@ -379,12 +338,6 @@ type TrackerWebConsoleReadbackRow {
   evidence: NonEmptyStr
 }
 
-// ONE ROW PER ENVIRONMENT carries everything that is per-client: the Google client, its Secret
-// Manager pin, where its secret and oidc config live on the host, and the operator's console
-// readback of its registered redirect URIs. placement, standing and assessment read the row for the
-// instance's environment, so no environment can resolve another's path, secret or readback. An
-// environment without a readback has none: serving it refuses ('readback absent'), it never
-// borrows another environment's.
 type TrackerWebEnvironmentClient {
   environment: GoogleLoginEnvironment
   client_id: NonEmptyStr
@@ -412,9 +365,6 @@ data tracker_web_test_environment_client: TrackerWebEnvironmentClient = TrackerW
   readback: Present { value: tracker_web_test_console_readback_row },
 }
 
-// Operator console readback of client tracker-web-stage (created 2026-11-04T07:44:23Z, secret ****cQes
-// enabled, no JS origins). The URI is a literal, independent of the emitter: the witness compares the
-// emitted redirect URI to it byte for byte.
 data tracker_web_stage_console_observed_redirect_uris: List<NonEmptyStr> = [
   "https://srv1.tailecbe08.ts.net/auth/google/callback" as NonEmptyStr,
 ]

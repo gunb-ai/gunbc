@@ -1,22 +1,5 @@
 module gunbc.fleet.fleet_workflow_steps
 
-// THE GITHUB ACTIONS STEP VOCABULARY THE FLEET WORKFLOW RUNS ON.
-//
-// Re-homed here on 2026-08-15 from gunbc.ci_workflow, which was deleted with the CI wipe. These
-// steps were never CI facts: checking out a tree, installing a toolchain, building the release
-// bins, handing them between jobs, and authenticating to the fleet are things the fleet-converge
-// workflow does, and they lived in the CI module only because CI happened to be authored first.
-//
-// The wipe made that placement visible rather than debatable: with every CI job deleted, the
-// only consumer left was fleet_converge_workflow, so the module was already fleet-owned in
-// everything except its name. The alternative -- keeping ci_workflow alive as the home for its
-// own last consumer -- is how a deleted structure grows back around whatever survived it.
-//
-// The new witness-floor workflow (gunbc.witness.witness_floor_workflow) deliberately shares NOTHING with
-// this module. It authors its own checkout, toolchain, build and run steps in four short
-// constructors, because its build is one cargo invocation with no artifact handoff, and reusing
-// a cross-job artifact-transfer vocabulary to express that would be borrowing an architecture it
-// does not have.
 import gunbc.ci.workflow_artifact_upload { workflow_artifact_upload_with, AbsenceRefused }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 import std.measure { minute_count, second_count, minute }
@@ -72,7 +55,6 @@ import v2.extdeps.languages.bash_build {
   bash_build_if_from_stmts, bash_build_test_bracket, bash_build_command_with_words,
 }
 
-// THE SEED-BUILD ENVIRONMENT, consumed where this file's build steps compose their `run:` text.
 import gunbc.repo.repo_self_build { repo_self_seed_build_step_run }
 
 import gunbc.roadmap.roadmap_execution_contract {
@@ -107,17 +89,6 @@ fn ci_checkout_step() -> Step {
   }
 }
 
-// THE PRELUDE'S ORDERING CONSTRAINTS, WRITTEN DOWN INSTEAD OF ASSERTED IN AN ERROR STRING.
-//
-// Two of these steps consume a capability an earlier one installs, and until now that fact lived
-// only inside a diagnostic: the native-cache step's own script says "rustc -V failed AFTER
-// setup-rust-toolchain". The dependency was real, load-bearing, and invisible to everything except
-// a human reading the error text it would print if it broke.
-//
-// One list, two projections. ci_prelude_steps_with_checkout returns the Steps GitHub sees;
-// ci_prelude_annotations_with_checkout returns the capability roles the closure reads. Both derive
-// from these rows, so they cannot drift -- a second hand-maintained roles list beside the step list
-// would be the fork the closure exists to close, reintroduced as its own fix.
 type FleetPreludeBoundStep {
   step: Outcome<Step>
   role: StepCapabilityRole
@@ -192,12 +163,6 @@ fn ci_prelude_annotations() -> List<CapabilityAnnotatedStep> {
   ci_prelude_annotations_with_checkout(checkout: ci_checkout_step(), exact_head_preflight: [])
 }
 
-// AN EMPTY `rustflags` IS NOT ABSENCE, IT IS THE OPPOSITE POLICY: passing "" to
-// setup-rust-toolchain SETS RUSTFLAGS to empty, overriding the action's deny-warnings default,
-// so every cargo this lane spawned compiled with warnings ALLOWED while the required lanes
-// denied them. No row stated that as an intent and none of the lane's builds needs it. The
-// value is now the repository's policy row, which is what the required lanes already use
-// (gunbc.repo.repo_self_warning_policy).
 fn ci_setup_rust_step() -> Step {
   UsesStep {
     name: Present { value: "Setup Rust" },
@@ -223,11 +188,6 @@ fn ci_cache_cargo_step() -> Step {
   ci_cache_cargo_step_under(condition: Present { value: release_bins_build_condition() })
 }
 
-// THE SAME CACHE STEP UNDER A CALLER-SUPPLIED CONDITION. The keyed-miss condition above belongs to
-// the compiler-pair product; a job that builds the seed on every run (gunbc.witness.compiler_gate_workflow's
-// required `witnesses` job, which may reuse Cargo dependencies and ordinary compilation
-// intermediates but never a restored final product -- operator ruling 2026-10-09) restores and saves
-// the cache unconditionally. One step, two conditions, rather than two spellings of the paths and key.
 fn ci_cache_cargo_step_under(condition: String?) -> Step {
   UsesStep {
     name: Present { value: "Cache Cargo" },
@@ -313,26 +273,6 @@ fn ci_cargo_build_jobs_count() -> Int {
   ))
 }
 
-// STEP IDS ARE INLINE HERE, AND THE CONDITION THAT MAKES THAT SAFE IS A FACT ABOUT THE CURRENT
-// POPULATION -- NOT A PROPERTY OF THIS CONSTRUCTION. Both ids ("release_build" below,
-// "release_bins" in ci_release_bins_unpack_verify_step) were named constants in the deleted
-// gunbc.ci_workflow: falsifier_release_build_step_id and ci_release_bins_step_id. Those
-// constants existed to BIND a step's id to the if-condition gating on it, and their only
-// consumer was gunbc.falsifier_run_control falsifier_control_prerequisite_if, which built
-// "steps.<id>.outcome == 'success'" by concat over the constant. That file went in this cut, so
-// measured at this head there is no reference to steps.release_build or steps.release_bins
-// anywhere in the tree, and inlining is safe TODAY.
-//
-// WHY IT IS RECORDED RATHER THAN SCORED SMALL: GitHub Actions resolves steps.<id> job-scoped and
-// a mismatch does not fail -- it resolves to null and the comparison is unconditionally false,
-// silently. That exact defect ran at least sixteen days across three repair attempts, one of
-// which (#7812) introduced a strictly worse version while fixing the prior one, and nineteen
-// corpus diagnostics went uncaught in the window; the history is in the deleted module's
-// falsifier_control_prerequisite_execution_proof_note (git history). The binding's only consumer
-// went with the cut. THE NEXT PERSON TO ADD AN if: GATING ON steps.release_bins.outcome WILL
-// HAND-WRITE THE STRING, AND NOTHING HERE BINDS IT TO THE ID -- that re-opens the class. If a
-// condition ever consumes either id, restore the constant first and derive both sides from it.
-// (Class and history: tidy-pike-117, 2026-08-15; consumer census verified at this head.)
 fn ci_release_build_step() -> Step {
   RunStep {
     name: Present { value: "Build release bins (gunbc)" },
@@ -347,7 +287,6 @@ fn ci_release_build_step() -> Step {
   }
 }
 
-// Step names bound once: the step and its capability annotation read the same row.
 data release_bins_key_step_name: String = "Derive release-bins key (pre-materialization axes; sha256 at cross-run scope)"
 data release_bins_lookup_step_name: String = "Look up release-bins by exact key under the admitted producer refs (cache API; a failed lookup is not absence)"
 data release_bins_cache_step_name: String = "Restore release-bins into isolated staging (transport only; publishes on a verified build)"
@@ -357,9 +296,6 @@ fn release_bins_mode_env_kv() -> YamlKeyValue {
   kv(key: release_bins_mode_env, value: yaml_string(s: join(["$", "{{ github.event.inputs.mode }}"], "")))
 }
 
-// THE BUILD JOB'S AND THE SHARED JOB'S RELEASE-BINS STEPS, PER DISPATCHED MODE: the pair modes (the
-// workflow's roster, passed in) build, pack and verify the compiler pair, every other mode the
-// sixteen-binary pack. Same step ids, so every condition reading them is unchanged.
 fn ci_release_bins_key_step_for(pair_modes: List<String>) -> Step {
   RunStep {
     name: Present { value: release_bins_key_step_name },
@@ -386,7 +322,6 @@ fn ci_release_bins_outcome_step_for(pair_modes: List<String>) -> Step {
         kv(key: "LOOKUP_STANDING", value: yaml_string(s: release_bins_lookup_standing_expression())),
         kv(key: "LOOKUP_ENTRY", value: yaml_string(s: release_bins_lookup_entry_expression())),
         kv(key: "CACHE_HIT", value: yaml_string(s: release_bins_cache_hit_expression())),
-        // THE RETENTION PART of the emitted script authenticates against the repository cache API.
         kv(key: "GH_TOKEN", value: yaml_string(s: join(["$", "{{ github.token }}"], ""))),
 
         release_bins_mode_env_kv(),
@@ -484,10 +419,6 @@ fn ci_release_bins_lookup_step() -> Step {
   }
 }
 
-// THE TRANSPORT, NOT THE LOOKUP: actions/cache can restore a prefix match even with no restore-keys,
-// so it restores into staging only, and the outcome step discards anything but an exact hit that the
-// lookup also found. Its post step publishes staging when this probe was not an exact hit and the job
-// succeeded; the cache service's reservation makes a concurrent second publisher's save refuse.
 fn ci_release_bins_cache_step() -> Step {
   UsesStep {
     name: Present { value: release_bins_cache_step_name },
@@ -518,7 +449,6 @@ fn ci_release_bins_outcome_step() -> Step {
         kv(key: "LOOKUP_STANDING", value: yaml_string(s: release_bins_lookup_standing_expression())),
         kv(key: "LOOKUP_ENTRY", value: yaml_string(s: release_bins_lookup_entry_expression())),
         kv(key: "CACHE_HIT", value: yaml_string(s: release_bins_cache_hit_expression())),
-        // THE RETENTION PART of the emitted script authenticates against the repository cache API.
         kv(key: "GH_TOKEN", value: yaml_string(s: join(["$", "{{ github.token }}"], ""))),
 
       ]
@@ -530,10 +460,6 @@ fn ci_release_bins_outcome_step() -> Step {
   }
 }
 
-// The cache budget guardian (option A, escalation msg_66b5d26e; derivation in
-// gunbc.fleet.fleet_release_bins_key above release_bins_retention_statements). It LEADS the
-// release-bins outcome step of the build job, so both the build and the reuse path pay it before
-// the outcome decides; the current run's own key is excluded from deletion by the filter itself.
 fn ci_release_bins_pack_step() -> Step {
   RunStep {
     name: Present { value: "Pack release bins with member manifest into staging (build outcomes only; tar keeps exec bits)" },
@@ -589,13 +515,6 @@ fn ci_release_bins_download_step() -> Step {
   }
 }
 
-// THE CHECK IS ONE COMMITTED FILE, NOT TWELVE INLINE COPIES. Twelve fleet-converge jobs run the same
-// consumer check; inlined, it was about 9 KB per job and brought the workflow file to the size GitHub will
-// start (extdeps.github.actions workflow_file_size_max). The body is the generated artifact
-// gunbc.generated_artifact ReleaseBinsConsumerCheckScriptArtifact, produced from the same
-// release_bins_consumer_key_check_script; the step runs it from the job's checkout with the default run-step
-// shell flags (bash -e), so its semantics are the inline step's. Every consuming job checks the repository out
-// at the workspace root before this step.
 fn ci_release_bins_unpack_verify_step() -> Step {
   RunStep {
     name: Present { value: "Verify the handed-off release bins against the build key, then promote and run --verify-build-artifacts (fail-closed)" },
@@ -622,15 +541,10 @@ fn ci_fleet_wif_auth_step_when(if_condition: String?) -> Step {
   )
 }
 
-// ONE AUTH STEP SHAPE, THE IDENTITY A PARAMETER. A job federating through its own dedicated pool
-// (gunbc.auth.managed_host_boot_federation) binds its own provider and account; the step id stays
-// wif_auth so every consumer's ${{ steps.wif_auth.outputs.access_token }} reads the job's identity.
 fn ci_wif_auth_step_for(name: String, provider_resource: String, service_account: String) -> Step {
   ci_wif_auth_step_with_id(name: name, id: "wif_auth", provider_resource: provider_resource, service_account: service_account)
 }
 
-// The same step under a caller-chosen id, for a job that federates to more than one identity under
-// disjoint conditions (step ids are unique per job even when their conditions are exclusive).
 fn ci_wif_auth_step_with_id(name: String, id: String, provider_resource: String, service_account: String) -> Step {
   ci_wif_auth_step_with_condition(name: name, id: id, provider_resource: provider_resource, service_account: service_account, if_condition: none)
 }
@@ -659,8 +573,6 @@ fn ci_fleet_key_agent_step() -> Outcome<Step> {
   ci_fleet_key_agent_step_when(if_condition: none)
 }
 
-// A job whose dispatches do not all consume host SSH authority passes the condition under which
-// they do, so a run that never opens a fleet session never holds the key (least access).
 fn ci_fleet_key_agent_step_when(if_condition: String?) -> Outcome<Step> {
   bind_outcome(
     o: gunbc_ci_fleet_key_agent_script(),
@@ -684,25 +596,9 @@ fn ci_fleet_key_agent_step_when(if_condition: String?) -> Outcome<Step> {
   )
 }
 
-// THE MASTERS END BEFORE THE KEY DOES. Fleet key legs multiplex over control masters whose
-// sockets live in the job's owner-only multiplex directory (gunbc.fleet.fleet_known_hosts_anchor
-// FleetSshMultiplexDirectory). A master stays authenticated after the agent dies, so the teardown
-// asks every master to exit (ssh -O exit, modeled in extdeps.ssh.client_options) and removes the
-// directory FIRST, and only then kills the agent -- one always() script, so the order is fixed by
-// construction rather than by step adjacency. A master that does not acknowledge is named in the
-// log; its socket is removed regardless, so no later job can reach it, and ControlPersist ends it.
 data fleet_ssh_multiplex_teardown_destination: NonEmptyStr = "fleet-ssh-mux-teardown" as NonEmptyStr
 data fleet_ssh_multiplex_directory_var: String = "MUX_DIR"
 
-// THE TEARDOWN AS bash_build NODES, emitted by v2.workflow.bash_emit (typed, grammar-quoted words):
-//   MUX_DIR=$RUNNER_TEMP/fleet-ssh-mux
-//   if [ -d "$MUX_DIR" ]; then
-//     find "$MUX_DIR" -mindepth 1 -maxdepth 1 -type s -exec ssh -F none -S {} -O exit <dest> ;
-//     rm -rf -- "$MUX_DIR"
-//   fi
-// find substitutes the whole {} argument with each socket's path, so no glob or loop is spelled; a
-// master that does not answer prints its own ssh error, and its socket is removed with the
-// directory either way, so no later job can reach it.
 fn fleet_ssh_multiplex_teardown_statements() -> List<Node> {
   let dir = bash_build_word_var(name: fleet_ssh_multiplex_directory_var)
   let exit_words = map(
@@ -742,8 +638,6 @@ fn fleet_ssh_multiplex_teardown_emitted() -> Outcome<String> {
   bash_emit_stmts(statements: fleet_ssh_multiplex_teardown_statements(), set_e: false)
 }
 
-// The generation gate gunbc.fleet.fleet_converge_workflow refuses the workflow when bash_emit refuses
-// the teardown, so the empty text below is never emitted into a step.
 fn fleet_ssh_multiplex_teardown_admitted() -> Bool {
   match fleet_ssh_multiplex_teardown_emitted() {
     Accepted { value: _, diagnostics: _ } => true
@@ -775,51 +669,16 @@ fn ci_fleet_key_agent_cleanup_step() -> Step {
 
 data ci_native_cache_derive_step_name: String = "Derive native-cache root (rustc-version segment; after setup-rust-toolchain)"
 
-// Adjacency-as-proxy ordering witness (not a structural Step-order predicate):
-// ci_native_cache_prelude_order_bridge builds the setup-rust HOME env line immediately followed by
-// the native-cache step name at the emitter's six-space yaml indent.
-// witness_prelude_native_cache_root_step_follows_setup_rust asserts expected_ci_yml/falsifier_yml
-// contain that substring. The real invariant is only that segment derivation runs after
-// setup-rust-toolchain installs rustc; this check over-constrains to textual adjacency and can
-// false-RED on a legitimate step inserted between setup-rust and native-cache, emitter yaml
-// reformatting, or setup-rust gaining fields after HOME — but not false-green if ordering
-// regresses. A hand-rolled match on Step would be the structural alternative; non-fold-residue
-// forbids the wildcard arms that predicate would need (receipt: nfr floor on 14bc815db4). Dissolves
-// when prelude ordering is witnessed without coproduct-residue match arms.
 data ci_release_bins_artifact_name: String = "release-bins"
-// THE JOB THAT PUBLISHES IT: fleet-converge's `build` job id, declared beside the artifact so a reader of the
-// artifact (gunbc.live_deploy.release_pair_deliver_cli, which asks whether that job succeeded) does not load the
-// whole workflow module to learn one id. gunbc.fleet.fleet_converge_workflow imports it for its job edges.
 data fleet_converge_release_bins_job_id: NonEmptyStr = "build" as NonEmptyStr
 
 data gunbc_ci_aux_step_timeout_minutes: Duration = 5
 
-// Fleet-converge PLAN is not an aux no-op: it typechecks the closure then observes every required
-// retiree (srv1's 50-wide prior is 38 identities, each a UnitFileState + ActiveState + cgroup
-// occupancy). Run 35230228049 wrote plan.txt and apply.sh and then the shared 5m aux budget killed
-// the step before artifact upload. This budget is an envelope for that observe, not a measurement
-// of typecheck. Raising gunbc_ci_aux_step_timeout_minutes would multiply across every aux step
-// and the job backstop; this constant is every fleet-converge PLAN step. The launch-environment and
-// allocation-store plans were given the aux budget when they were added, and run 38090815687 (srv1,
-// 2026-10-10) was killed at 5m while still typechecking the launch-environment closure -- the same
-// class as 35230228049, one step over.
 data gunbc_ci_fleet_converge_plan_step_timeout_minutes: Duration = 15
 
-// THE PLAN'S SERVE-ENTRY VERDICT STEP PAYS THE FOLD THE PLAN OWNS: the cold serve-entry compile
-// measured, in the transaction it replaces, typecheck_files ms=452671 plus
-// resolve_entry_graph_inclusive ms=614964 -- about 18 minutes of work (job 117824998335) -- and
-// the pair build, document write, and process start sit around it. Half an hour was that work
-// with room until plan run 43593733352 (2026-11-14) was killed at 30m in this step: on srv1 the
-// child compile alone measured 1607 s and the step 1798 s wall, 13.6 GB peak. Raised to 45 on the
-// operator's explicit sign-off, ruling gunbc.design_ruling serve_entry_verdict_step_raised_to_45_minutes.
-// The job backstop does not add this term, so the job's timeout is unchanged.
 data gunbc_ci_plan_serve_entry_verdict_step_timeout_minutes: Duration = 45
 
 data gunbc_ci_spark_serving_step_timeout_minutes: Duration = 60
-
-// The Spark vLLM runtime-image-build step is gone with that module (#13779). Its 180-minute
-// host-effect term is not transcribed here: there is no remaining step to budget, so the
-// fleet job backstop does not add it.
 
 data gunbc_ci_spark_serving_step_timeout_note: String = "Spark serving converge/observe step budget, raised from the shared aux 5m (operator authorization 2026-08-19). STATED AS AN ENVELOPE, NOT A MEASUREMENT, because the neighbouring gates in this module earn their numbers and this one cannot yet. What IS modeled: the ollama runtime archive at 1542416321 bytes, cited on extdeps.ollama.binary_release. What is NOT: the model blob closure has no modeled byte size at all — the desired model is identified by its manifest digest rather than a size — and throughput from the executor to a spark target has never been measured. So a cold install downloads a ~1.5GB runtime plus a model of unmodeled size over a link of unmeasured bandwidth, and no honest derivation produces a minute count from that. 5m was not a considered budget for this step, it was the shared aux default, and it cannot cover a cold install under any plausible bandwidth.
 
@@ -833,13 +692,6 @@ DISSOLVE-ON: the first successful srv6 canary produces the measurement this enve
 
 data gunbc_ci_runner_guest_image_step_timeout_minutes: Duration = 30
 
-// THE CENSUS IMAGE BUILD IS A FULL LIVE-SERVER ISO REMASTER, NOT AN AUX STEP: sha256sum over the pinned
-// ~3 GB stock ISO, xorriso tree extraction, the pinned-dates replay, then sha256sum over the staged
-// output, all inside the served /srv/bmc export. Cancelled mid-xorriso it would leave the staging
-// directory in the export with no publication and no receipt (review 69382), so it carries the same
-// class of envelope the guest-image build does rather than the shared aux 5m.
-// STATED AS AN ENVELOPE, NOT A MEASUREMENT. DISSOLVE-ON: the first mtcollins1_census_image_publish
-// run produces the measurement this stands in for -- replace it with that receipt, dated and cited.
 data gunbc_ci_mtcollins1_census_image_step_timeout_minutes: Duration = 30
 
 data gunbc_ci_runner_guest_image_step_timeout_note: String = "Runner micro-VM guest image observe/converge step budget, raised from the shared aux 5m. It is its own constant rather than a bump to gunbc_ci_aux_step_timeout_minutes for the reason the Spark serving envelope one section up already records: that value is multiplied by the step count in the fleet job backstop, so raising it inflates every unrelated aux step and the job cap together.
@@ -852,170 +704,36 @@ STEADY STATE IS SECONDS, NOT MINUTES. A host that already holds the base artifac
 
 DISSOLVE-ON: the first successful guest_image_converge on a cold host produces the measurement this envelope stands in for -- replace the number with that receipt, dated and cited to its run id, per the rule stated one constant down that raising a budget needs a measurement rather than a round number."
 
-// The step budget of a `gunbc run` over the witness layer roots whose closure resolve dominates,
-// raised from the shared aux 5m for a measured reason: the fleet plan step -- the nearest resolve of
-// comparable size -- took 3m55s to 4m18s on runs of 2026-09-04 against that same 5m, and the
-// pair-serving D0 admission's resolve alone took ~3.5m on srv1 (run 36339338129: started 18:13:51,
-// first typecheck 18:17:29, killed by the aux 5m at 18:19:04), so the aux budget makes a slow
-// resolve read as a step failure. Its consumers are the runner host file observe/converge steps
-// (whose remote legs are a dozen short ssh execs), the credential-free D0 admission (a pure fold),
-// and the (since retired) approval device enrolment-code issue. That step paid TWO resolves: the job's own `gunbc run`
-// of the step entry, then the remote verb's `gunbc run` of the broker routes closure on srv1, whose
-// boot resolve and typecheck read 3m03s (gunbc.live_deploy.service_ready approval_broker_expected_startup).
-// Together those do not fit the aux 5m. Its first run (36415852659) refused on the workspace root before
-// paying the remote resolve, so this is the budget the verb needs once it actually runs, not a timeout
-// it has already hit.
-// Its own constant for the reason the Spark envelope records: the aux value is multiplied by the
-// step count in the fleet job backstop. The flex pass (gunbc.fleet.flex_pass_run, mode flex_pass) is a
-// consumer for the same reason: its first srv1 run (39197581454) was still typechecking its closure when
-// the aux 5m killed it (workspace discovered 04:11:19, killed 04:16:31), before any Vast call.
 data gunbc_ci_gunbc_run_resolve_step_timeout_minutes: Duration = 15
 
-// THE SITE PXE EDGE CONVERGE STEP PLACES MEDIA, which the runner-host-file budget above was never sized for: in apply
-// mode gunbc.fleet.site_pxe_edge_converge fetches each pinned Ubuntu ISO onto srv4, checks it against Canonical's
-// SHA256SUMS and extracts the chain members. Its first apply (run 40750438900, 2026-10-28) spent the step's 15 minutes
-// resolving and observing (step start to pre-entry about 14 minutes) and was killed 11 seconds into the first ISO
-// fetch. It stays below the Spark serving step, the mode gunbc_ci_fleet_job_backstop_timeout_minutes already
-// budgets as the job's worst case, so the backstop holds unchanged.
-// STATED AS AN ENVELOPE, NOT A MEASUREMENT. DISSOLVE-ON: the first site_pxe_edge_converge run that places both
-// media chains produces the measurement this stands in for -- replace it with that receipt, dated and cited.
 data gunbc_ci_site_pxe_edge_converge_step_timeout_minutes: Duration = 45
 
 data gunbc_ci_v1_compiler_tests_compile_gate_timeout_minutes: Duration = 15
 
-// v1-compiler-tests retained-kernel execution gate step budget. Originally a compile-contract gate
-// (operator ruling 2026-08-05, PR A / fierce-heron-177): reordered after the release build and
-// switched to cargo test --release --no-run so v1-compiler compiles once per job. --no-run removed
-// 2026-08-11 with the suite cutover; the crate shrank from 98 modules / 740 tests to the 9 declared
-// retained modules / 30 tests, which execute rather than only compile. Warm runs should complete in
-// seconds once the release artifact is warm; 15m retains the prior cold-host envelope without
-// raising the cap.
 data gunbc_ci_stage0_partition_compile_gate_timeout_minutes: Duration = 15
 
-// stage0 partition compile gate step budget (sharp-fox-403 C1): seven sequential cargo check -p
-// v1-stage0-* partition crates enrolled as the build-job compile backstop over
-// stage0_partition_crate_rows. Cold-host envelope matches v1-compiler-tests compile gate until a
-// dedicated receipt exists; warm partition crates are smaller than the monolith test crate.
 data gunbc_ci_v1_compiler_test_targets_compile_gate_timeout_minutes: Duration = 10
 
-// v1-compiler test-targets compile gate step budget. 10 minutes against 67s MEASURED for this
-// step's exact argv (cargo check -p v1-compiler --all-targets, cold, remote runner, on the repaired
-// tree after gunbc#8167 / gunbc#8173 landed the lib-test compile fix). The earlier figure recorded
-// here was 99s from cargo check --workspace --all-targets, which was an upper BOUND rather than
-// this step's cost — it was all that could be measured while main's lib test target did not
-// compile, and it is superseded rather than kept beside the real number. Deliberately BELOW the 15m
-// carried by the v1-compiler-tests and partition gates rather than copied from them: those two
-// inherited a cold-host envelope with no dedicated receipt, and repeating a number nobody measured
-// is how an unmeasured envelope becomes precedent. The gate runs AFTER the release build for the
-// same reason the retained-kernel gate does — v1-compiler is already compiled in release with the
-// shared feature set, so the check reuses that artifact instead of forcing a second compile.
-// Raising this needs a measurement, not a round number.
 data gunbc_ci_artifact_transfer_step_timeout_minutes: Duration = 10
 
-// Cross-job handoff of the release bins (operator job-split ruling 2026-07-11): the build job packs
-// ci_floor_required_artifact_names into one tgz (tar preserves the executable bits a raw artifact
-// zip would drop) and uploads it; the ci floor job downloads, unpacks into target/release, and
-// re-verifies via gunbc stage0 verify-build-artifacts before any step consumes a bin
-// (fail-closed: a missing or truncated artifact reds the job at the verify, never as a mid-floor
-// bin fallback). 10m is the transfer envelope for a ~200MB archive under fleet pressure; upload
-// uses if-no-files-found: error so an empty pack is loud.
 data gunbc_ci_prelude_allowance_minutes: Duration = 5
 
 data gunbc_ci_release_build_step_timeout_minutes: Duration = 45
 
-// Its own tier rather than a borrowed one. The aux tier (5m) is sized for a small command and this
-// step rsyncs a tree, writes a unit, restarts and waits on readiness; the spark tier (60m) is the
-// right magnitude but wrong name, and spending a `spark_serving` constant on a dashboard deploy
-// would be the second-name-for-one-concept violation gunbc.design_argument::single_authority forbids. 30m is a ceiling on a
-// hung deploy, not a budget: the observe-then-cutover path either converges or refuses well inside
-// it, and exceeding it means the host mutation is stuck rather than slow.
 data gunbc_ci_live_deploy_step_timeout_minutes: Duration = 30
 
-// The dashboard deploy step's OWN step budget -- the one live-deploy-tier fold that needs 60, not the
-// shared 30. WHY IT IS SEPARATE: run 44947639071 (job 136980921499) on srv1 was killed by the shared
-// 30-minute ceiling on this fold, after its compile.reconcile alone ran 18 min (resolve_entry_graph_inclusive
-// 1279122 ms over a 1909-file closure) and the fold then spent ~9 min installing the source trees one
-// RunArgv per file. That is a property of THIS fold's work (the dashboard's full-repo reconcile and
-// per-file source install), not of every live-deploy fold: the microVM
-// controller install, its tenancy admission and the approval-ntfy retire all still fit 30 and stay on
-// gunbc_ci_live_deploy_step_timeout_minutes. So this is the dashboard-deploy fold's tier and nothing
-// else reads it. The raise is a CI time-budget growth, admitted by an explicit operator answer (not a
-// timeout default) and recorded at gunbc.design_ruling::srv1_dashboard_deploy_step_timeout_raised;
-// the two root causes behind it -- the 18-min compile reconcile and the per-file source installs -- are
-// NOT fixed here, they are named as open follow-ups in that ruling.
 data gunbc_ci_dashboard_deploy_step_timeout_minutes: Duration = 60
 
-// WHY THIS GROUP EXISTS, STATED AGAINST THE DEPLOYMENT THAT ACTUALLY RUNS TODAY. An earlier
-// revision of this reason said blue/green selection is observe-then-mutate, so two jobs could both
-// observe blue active and the second would restart what had become the active green slot. THAT
-// MECHANISM DOES NOT EXIST: blue/green was deleted at the root on 2026-08-19 by operator directive
-// (annotated on gunbc.live_deploy.apply live_deploy_fold), and apply now converges deployment_spec_srv1 IN
-// PLACE. The conclusion survived the deletion and its stated reason did not, which is the gunbc.design_argument::single_authority
-// stale-citation failure -- and it is the load-bearing kind, because a reader who checks the cited
-// mechanism finds it gone and can correctly conclude the group is obsolete.
-//
-// THE CURRENT REASON IS INTERLEAVING ON ONE TARGET, and in-place convergence makes it stronger
-// rather than weaker. Two candidate transactions write the same source tree, the same binary path,
-// the same unit, the same process and the same readiness subject, so each transaction's readback can
-// observe artifacts the other installed:
-//
-//   A observes candidate A -> B observes candidate B -> A installs tree A -> B installs tree B
-//   -> A installs binary A -> B restarts on a mixed pair -> A's readiness gate observes B's process
-//
-// The gate then reports a healthy service that is not the one A published. Job-grain concurrency
-// with cancel_in_progress=false serializes the whole window; QueueNotMax may replace an older
-// PENDING deployment, but never interrupts the one holding the host.
-//
-// WHAT THIS GROUP DOES NOT ESTABLISH, named so it is not mistaken for a wall it is not:
-// serialization is not ORDERING -- a slow build of an older revision can acquire the lease after a
-// fast build of a newer one and install backwards -- and it is not COMPLETE INGRESS, because
-// `gunbc.apply` DashboardSrv1 reaches live_deploy_apply_prod_role_wet directly and never traverses a
-// GitHub concurrency group at all. The first is open. The second's closing construction NOW EXISTS:
-// `gunbc.deploy_transition` `acquire_transition_lease` is the host-local lease, a hold on
-// gunbc.durable_exclusive_hold_file_store in the deployment's own instance root, so both ingresses
-// contend for one slot and the loser takes a typed refusal naming the holder. GitHub owns only one transport into the critical
-// section, which is why the wall could never live in a concurrency group. WHAT IS NOT CLAIMED: the
-// lease exists and is witnessed, and this workflow does not yet acquire it -- binding it into the
-// mutating ingresses is a separate change, so the bypass is closable rather than closed. That binding is
-// also a LINE-STOP until the lease has a non-holder release: a converge that dies leaves the lease held
-// and nothing in the model frees it (gunbc.recurring_failure_mode
-// a_generic_release_assess_accepts_evidence_its_caller_authored). Recorded here rather than left implicit because a concurrency group is exactly the kind
-// of artifact a later reader cites as the serialization authority.
-// ONE MUTATION DOMAIN PER HOST, SHARED BY EVERY JOB THAT CONVERGES OR READS BACK THAT HOST (RLM-2
-// ruling section 9). The group used to be the literal "srv1-dashboard-deploy" and applied to the
-// dashboard job alone, so a fleet apply and a dashboard deploy could interleave on srv1, and a
-// final readback could observe a host mid-mutation. The group is now derived from the `host`
-// input, so plan/apply, dashboard deploy and the launch-deployment receipt of ONE host queue behind
-// each other while different hosts stay independent. Expression-valued because the host is a
-// dispatch input, not a constant of the workflow.
-// THE PREFIX AND THE INPUT REFERENCE ARE EACH ONE DATUM, because a second mode composes its own
-// ternary around this same domain (gunbc.fleet.fleet_converge_workflow): spelling either half twice
-// would let one job move domain while the others stayed, which is exactly the interleaving the
-// ruling above forbids.
 data fleet_host_mutation_group_prefix: String = "gunbc-host-mutation-"
 
 data fleet_host_input_expression: String = "github.event.inputs.host"
 
 data fleet_host_mutation_concurrency_group_expression: String = join([fleet_host_mutation_group_prefix, "${{ ", fleet_host_input_expression, " }}"], "")
 
-// ── THE HOST DOMAIN IS NOT THE ONLY MUTATION DOMAIN, AND THE EXCEPTION IS NAMED ELSEWHERE ─────
-//
-// The row above keys the domain to the `host` INPUT, which names the EXECUTOR a dispatch runs on. For
-// every mode whose subject is that executor the two coincide and this is right. One mode's subject is
-// not its executor -- gunbc.fleet.fleet_converge_workflow's native serving apply reaches out and
-// mutates Group B's four cage-2 hosts from whichever executor was selected -- so its group is
-// composed there, where the mode's own wire value lives and a second spelling of the mode name is not
-// needed. This row stays the host-domain authority and is unchanged by that.
 data fleet_arm_mutation_group_glm_group_b_native: String = "gunbc-arm-mutation-glm-group-b-native"
 
-// THE srv1 CONTROL-PLANE KEY: srv1's host key, named for what it serialises. The pair-serving apply is
-// keyed here so it queues behind every srv1 mutation whichever executor it names. (It was Group A's arm
-// key while Group A and D0 existed; both were deleted on 2026-10-07.)
 data fleet_srv1_control_plane_mutation_group: String = join([fleet_host_mutation_group_prefix, operator_host_srv1 as String], "")
 
-// The Int->Nat crossing is admitted at a function RETURN position (std.checked_arithmetic's own
-// note), so the sum of the positive per-step allowances crosses here and the public fn carries the
-// std.measure Minute duration rather than a bare scalar (review 57760 finding 1).
 fn gunbc_ci_rlm_launch_deployment_receipt_job_backstop_minute_count() -> Nat {
   gunbc_ci_prelude_allowance_minutes
     + (4 * gunbc_ci_artifact_transfer_step_timeout_minutes)
@@ -1039,68 +757,10 @@ data gunbc_ci_fleet_job_worst_case_mode_aux_step_count: Int = 1
 
 data gunbc_ci_fleet_job_worst_case_mode_spark_step_count: Int = 1
 
-// SUPERSEDES the 2026-08-21 first correction (prelude + 7*aux + 3*transfer + 5*spark = 370m), which
-// fixed the tier miscount in the prior 11*aux+2*spark formula but kept its structural error:
-// summing every tier-step COUNT as though every step in fleet_converge_job() executes in one run.
-// It does not. The job's steps are gated by the single-select `mode` DispatchInput (InputChoice,
-// exactly one value per dispatch — fleet_converge_workflow.dag DispatchInput "mode"), so
-// plan/apply/spark_linger/spark_grants/spark_observe/spark_reboot/spark_durability are MUTUALLY
-// EXCLUSIVE per run, not concurrent tiers to sum. Recounted from fleet_converge_job()'s actual step
-// list (gunbc.fleet.fleet_converge_workflow fleet_converge_job) by what a single dispatch can actually execute:
-// ALWAYS-RUN, no if_condition or if_condition: always() — ci_release_bins_download_step (transfer),
-// ci_release_bins_unpack_verify_step, ci_fleet_wif_auth_step, ci_fleet_key_agent_step,
-// ci_spark_admin_credential_cleanup_step, ci_fleet_key_agent_cleanup_step (5 aux + 1 transfer,
-// always). MODE-GATED, at most one bundle applies per dispatch: mode=plan adds
-// fleet_converge_plan_step(aux)+fleet_converge_plan_upload_step(transfer)=15m; mode=apply adds
-// fleet_converge_plan_download_step(transfer)+fleet_converge_apply_step(aux)+fleet_converge_apply_receipt_upload_step(transfer)=25m
-// (the typed apply receipt upload, RLM-2a);
-// mode=spark_linger/spark_observe/spark_reboot/spark_durability each add exactly one spark
-// step=60m; mode=spark_grants adds
-// ci_spark_admin_credential_step(aux)+fleet_converge_spark_grants_step(spark)=65m, the WORST CASE
-// because it is the only mode combining an aux-tier step with a spark-tier step. Worst-case
-// single-run total: 5 + (5+1)*5 + 1*10 + 1*60 = 105m, comfortably inside extdeps.github.actions
-// max_job_timeout_minutes (360m) — the >360 conflict raised on review of the first correction
-// (bright-ferret-335, gunbc#8782) dissolves under the corrected model rather than needing a
-// rounded-down number or a job split; checked_job_timeout_minutes below still guards the class for
-// any future per-tier raise. The mode roster shrank on 2026-08-27 when the session-container lane
-// was deleted; session_demand_observe was one aux-tier-shaped step under a spark-tier budget,
-// strictly below the spark_grants worst case, so removing it does not move this figure either --
-// the value derives from the always-run counts plus that worst case and never from the roster size.
-// These counts remain hand-authored cardinals against fleet_converge_job()'s step list
-// (fleet_workflow_steps cannot import fleet_converge_workflow without a cycle), so this note is the
-// single authority to update alongside any change to that job's step composition, if_condition
-// gating, or mode set. UPDATED for the dashboard_deploy mode, which was added after that deletion:
-// THIS job's bound is unchanged, and the reason is the load-bearing part rather than the
-// arithmetic. dashboard_deploy does not add a step to fleet_converge_job() at all -- it is a
-// separate job (fleet_converge_workflow fleet_converge_dashboard_deploy_job), because
-// fleet_host_mutation_concurrency_group_expression requires JOB-GRAIN concurrency that a step
-// inside this job could not carry. So the mode is gated by that job's own if_condition and budgeted
-// by its own backstop (gunbc_ci_dashboard_deploy_job_backstop_timeout_minutes, a straight sum
-// because every step in it runs on every dispatch of it), and the 105m worst case here still
-// belongs to spark_grants. A future reader checking whether a new mode moved this bound should ask
-// FIRST whether the mode added a step to this job: adding a mode and adding a step to this job are
-// different events, and only the second one moves this number. The rlm_launch_deployment_receipt
-// mode (RLM-2a) is, like dashboard_deploy, its OWN job (fleet_converge_workflow
-// fleet_converge_rlm_launch_deployment_receipt_job) with its own backstop
-// (gunbc_ci_rlm_launch_deployment_receipt_job_backstop_timeout_minutes), so it does not move this
-// figure either. The runner_host_file_observe and runner_host_file_converge modes DO add steps to
-// this job -- one gated run step each plus one shared receipt upload -- and still do not move the
-// bound: a dispatch of either runs one step at gunbc_ci_gunbc_run_resolve_step_timeout_minutes and one
-// transfer-tier upload, which is below the spark_grants branch that sets the worst case. The
-// site_pxe_edge_observe and site_pxe_edge_converge modes (gunbc.fleet.site_pxe_edge_converge) have the same
-// shape -- one gated run step each at that timeout plus one shared upload -- and do not move it either.
 type JobTimeoutBudget
   = JobTimeoutWithinCeiling { minutes: Int }
   | JobTimeoutExceedsCeiling { minutes: Int, ceiling: Int }
 
-// Consumes extdeps.github.actions max_job_timeout_minutes by construction (operator review,
-// bright-ferret-335, gunbc#8782): a computed backstop that would exceed GitHub Actions' platform
-// ceiling must refuse rather than emit a timeout-minutes value the platform will reject or silently
-// clamp — clamping is the fabricated-plausible-output failure one layer up, since the job would
-// then die at the clamped cap while the model believed it had the computed value. This is a wall on
-// any future per-tier raise, not evidence the current backstop is at risk: see
-// gunbc_ci_fleet_job_backstop_timeout_note for why the honest worst-case-single-run total sits well
-// under the ceiling today.
 fn checked_job_timeout_minutes(computed: Int) -> JobTimeoutBudget {
   if computed <= max_job_timeout_minutes {
     JobTimeoutWithinCeiling { minutes: computed }
@@ -1109,24 +769,6 @@ fn checked_job_timeout_minutes(computed: Int) -> JobTimeoutBudget {
   }
 }
 
-// The deploy job's own backstop, derived the same way and kept SEPARATE from the converge job's.
-// The two are different jobs with different step lists, so one number cannot answer for both, and
-// folding the deploy into the converge backstop would inflate a bound that already documents itself
-// as a hand-authored cardinal count over one specific step list.
-//
-// Composition of the srv1 root-mutation jobs that share the dashboard-deploy job's SHAPE: the consumer
-// prelude (allowance), the release-bins download (transfer tier), the unpack-and-verify (aux tier), and
-// the srv1 root-mutation approval (gunbc.fleet.srv1_root_mutation_approval_run) -- its WIF auth (aux
-// tier), its file-and-wait step (its own bound, which covers the operator's whole decision window) and
-// its receipt upload (transfer tier). Every step here runs on every dispatch of such a job -- there is
-// no mode gating WITHIN the job, because the mode gate is the job's own if_condition -- so unlike the
-// converge job's bound this really is a straight sum rather than a worst-case-branch selection.
-// The frame deliberately EXCLUDES the job's single live-deploy-tier fold (its deploy / install /
-// retire step). Each such job adds that fold back from the budget constant the step itself uses, so
-// raising one fold's budget cannot silently move another job's backstop: this used to be a single
-// shared bound carrying the live-deploy tier inline, and giving the dashboard deploy fold its own
-// 60-minute tier there would have raised approval-ntfy-retire and the microVM
-// controller install too, none of which is approved to grow.
 fn gunbc_ci_root_mutation_job_frame_timeout_minutes() -> Int {
   gunbc_ci_prelude_allowance_minutes
     + gunbc_ci_artifact_transfer_step_timeout_minutes
@@ -1136,72 +778,24 @@ fn gunbc_ci_root_mutation_job_frame_timeout_minutes() -> Int {
     + gunbc_ci_artifact_transfer_step_timeout_minutes
 }
 
-// ONE rule, ONE implementation. A srv1 root-mutation job's backstop is the shared frame plus the
-// budget constant the job's single live-deploy-tier fold actually uses. Generalized per
-// gunbc.design_argument::root_generalization (the trigger is the second local implementation of one
-// rule): the dashboard-deploy and shaped live-deploy backstops below are this
-// one expression applied at different step budgets, not hand-copied sums. A fold that
-// needs its own budget adds a named application here, never a new copy of the sum.
 fn gunbc_ci_job_backstop_for(step_timeout: Duration) -> Int {
   gunbc_ci_root_mutation_job_frame_timeout_minutes() + step_timeout
 }
 
-// The dashboard-deploy job's backstop: the shared frame plus its own deploy fold at
-// gunbc_ci_dashboard_deploy_step_timeout_minutes (60) -- NOT the shared 30-minute live-deploy tier.
-// The fold's raise, and this job's bound rising to cover it, are the operator-approved change recorded
-// at gunbc.design_ruling::srv1_dashboard_deploy_step_timeout_raised.
 fn gunbc_ci_dashboard_deploy_job_backstop_timeout_minutes() -> Int {
   gunbc_ci_job_backstop_for(step_timeout: gunbc_ci_dashboard_deploy_step_timeout_minutes)
 }
 
-// The backstop for the jobs that share the dashboard-deploy job's shape but whose single live-deploy-tier
-// fold is still the shared gunbc_ci_live_deploy_step_timeout_minutes (30): approval-ntfy-retire (and the
-// microVM controller install, which composes this fn plus its own tenancy-admission step). Their value is
-// UNCHANGED by the dashboard-deploy fold raise.
 fn gunbc_ci_live_deploy_shaped_job_backstop_timeout_minutes() -> Int {
   gunbc_ci_job_backstop_for(step_timeout: gunbc_ci_live_deploy_step_timeout_minutes)
 }
 
-// The microVM controller install's backstop: the shared live-deploy-shaped frame, which it shares, plus
-// its tenancy admission step (live-deploy tier), which runs before its approval and its key. Its value
-// is UNCHANGED by the dashboard-deploy fold's raise -- it never ran that fold.
 fn gunbc_ci_microvm_controller_install_job_backstop_timeout_minutes() -> Int {
   gunbc_ci_live_deploy_shaped_job_backstop_timeout_minutes() + gunbc_ci_live_deploy_step_timeout_minutes
 }
 
-// The dark-install step's measured RENDER FOLD, reserved as its own budget term. On run 40630763823
-// the entry rendered the install script/legs through the generic emit path for a silent 696.6 s
-// (job log 04:39:56 -> 04:51:33, zero output between the two shell.Exec.RunArgv calls) -- the step's
-// single largest spend, ahead of the ~200 s broker startup. A step budget that omits it is falsified by
-// the very run it cites: the old inherited 30-minute tier was consumed by boot + this render + the
-// install legs, so the step died at 04:58:17 before the broker finished starting. This term reserves the
-// measured cost so the step can finish; it is NOT the fix for the cost itself -- reducing the generic
-// bash emit path is owned by gunbc.rung_drop live_deploy_dark_install_render_new_witness_eval_step_cost,
-// its own task. The figure is the ceiling of the measured 696.6 s, rounded to whole minutes.
 data gunbc_ci_approval_broker_dark_install_render_allowance: Minute = minute(count: 12)
 
-// THE BROKER DARK-INSTALL STEP'S OWN BUDGET. It is ONE `gunbc run` of the dark-install wet
-// (gunbc.live_deploy.apply approval_broker_dark_install_wet): it boots (resolve + typecheck) the wet's
-// entry closure, runs the access preflight, renders the install script/legs, executes the additive
-// install legs, restarts the broker's OWN unit, and waits on the broker's startup by polling /livez to
-// the readback bound. It must NOT borrow gunbc_ci_live_deploy_step_timeout_minutes -- that 30-minute
-// tier is the roadmap observe-then-cutover deploy's budget, a different shape of work; the measured sum
-// of what THIS step spends already exceeds it (boot 654 s + render 696.6 s + install legs ~283 s +
-// broker startup 200 s > 30 min), which is exactly how run 40630763823 timed out. Each term is a
-// declared authority or a measured, cited figure -- composed, never a bare bump:
-//   - the `gunbc run` boot tier (closure resolve dominates),
-//     gunbc_ci_gunbc_run_resolve_step_timeout_minutes;
-//   - the access preflight (git head + sudo NOPASSWD probes), one run-step allowance;
-//   - the measured render fold above, gunbc_ci_approval_broker_dark_install_render_allowance;
-//   - one aux tier for the additive install legs, gunbc_ci_aux_step_timeout_minutes;
-//   - the BROKER'S OWN STARTUP, given its own declared budget rather than inheriting the step's: the
-//     same figure the readback poll uses, approval_broker_readback_poll_bound, converted to minutes.
-//     Reserving it as its own term is the fix: the broker restarted at 04:56:17 and the step died at
-//     the borrowed 30-minute cap at 04:58:17, ~160 s into its ~200 s boot (journalctl showed it still
-//     typechecking), so it never bound 8085 -- the broker never failed to start, the borrowed budget ran
-//     out before its startup finished.
-// budget (review 57760 finding 1 precedent): the internal sum is the per-step Int allowances, and the
-// public fn carries the std.measure Minute duration rather than a bare scalar.
 fn gunbc_ci_approval_broker_dark_install_step_timeout_minute_count() -> Nat {
   gunbc_ci_gunbc_run_resolve_step_timeout_minutes
     + gunbc_ci_aux_step_timeout_minutes
@@ -1214,12 +808,6 @@ fn gunbc_ci_approval_broker_dark_install_step_timeout() -> Minute {
   minute(count: gunbc_ci_approval_broker_dark_install_step_timeout_minute_count())
 }
 
-// The dark-install JOB's own backstop, derived the same way as the dashboard deploy's and kept
-// SEPARATE from both the converge job's (which would wait on the fleet-converge wait-for-reconciliation
-// and reconciliation jobs' budget) and the dashboard deploy's (which would wait on the roadmap
-// live-deploy step, a step this job never runs). It composes the job's REAL steps: the consumer prelude,
-// the release-bins download and unpack-verify, the srv1 root-mutation secret auth + file-and-wait +
-// receipt upload, and the dark-install step's own tier (replacing the dashboard's live-deploy step).
 fn gunbc_ci_approval_broker_dark_install_job_backstop_timeout_minute_count() -> Nat {
   gunbc_ci_prelude_allowance_minutes
     + gunbc_ci_artifact_transfer_step_timeout_minutes
@@ -1234,9 +822,6 @@ fn gunbc_ci_approval_broker_dark_install_job_backstop_timeout() -> Minute {
   minute(count: gunbc_ci_approval_broker_dark_install_job_backstop_timeout_minute_count())
 }
 
-// The Mt. Collins boot job: checkout prelude, release download (transfer) and unpack (aux), the host
-// admission (aux), WIF auth (aux), fleet key agent (aux) and its cleanup (aux), the boot step, and the
-// receipt upload (transfer).
 fn gunbc_ci_mtcollins1_boot_job_backstop_timeout_minutes(boot_step_minutes: Int) -> Int {
   gunbc_ci_prelude_allowance_minutes
     + (2 * gunbc_ci_artifact_transfer_step_timeout_minutes)
@@ -1251,14 +836,6 @@ fn gunbc_ci_fleet_job_backstop_timeout_minutes() -> Int {
     + (gunbc_ci_fleet_job_always_run_artifact_transfer_step_count * gunbc_ci_artifact_transfer_step_timeout_minutes)
     + (gunbc_ci_fleet_job_worst_case_mode_spark_step_count * gunbc_ci_spark_serving_step_timeout_minutes)
 }
-
-// FLEET BUILD TUNING IS THE FLEET'S FACT. MAKEFLAGS, CARGO_BUILD_JOBS (derived from the selected
-// runner target's RAM-speed budget) and the sccache binding are decisions about how the fleet
-// builds, composed after toolchain-home isolation into the fleet prelude. They lived in
-// v2.workflow.ci_workflow_run_emit, whose own subject is run-step emission, and the sccache binding
-// made every importer of that emitter pay for the whole materialization closure: a witness needing
-// only the toolchain scripts reached ~1,250 modules through it. Moved here, where they are
-// composed; the emitter keeps the run-step core.
 
 data ci_isolate_echo_makeflags_command: String = "echo \"MAKEFLAGS=\" >> \"$GITHUB_ENV\""
 

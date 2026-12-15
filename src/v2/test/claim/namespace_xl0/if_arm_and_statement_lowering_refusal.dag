@@ -27,30 +27,6 @@ import v2.compiler.native_test_vocabulary { native_test_file_refusal_fatal_reaso
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A CALL ARGUMENT INSIDE AN IF-ARM, AND A STATEMENT FOLLOWED BY ANOTHER, REACH A VERDICT; NEITHER IS
-// DROPPED.
-//
-// THE SUBJECT IS THE NATIVE LANE'S FRONT END AND RESOLVE, as in
-// v2.test.claim.namespace_xl0.call_argument_value_resolve_refusal. Two links in
-// v2.compiler.body_lowering_fold dropped source silently on main:
-//
-// AN IF-ARM WAS READ BY THE OPERAND READER ALONE. body_lower_try_if_from_captured lowered the
-// condition with body_lower_value_lowered but each arm with body_lower_if_arm_operand_optional,
-// which reads a call `g(p: x)` as `g`, so an undeclared `x` in either arm resolved. An arm is a brace
-// statement sequence, and v2.compiler.body_lowering_fold body_lower_if_arm_lowered now lowers it
-// through body_lower_stmt_spine; an `else if` arm keeps the if reader, and the operand reader is
-// only the fallback for a lowered statement that leaves no lowered node.
-//
-// A STATEMENT SPINE WAS TAKEN OVER BY body_lower_stmt_spine ONLY WHEN LET-HEADED. Any other
-// multi-statement body fell to the expression walkers, which lowered the first statement and dropped
-// the rest, so `{ c \n x }` resolved with `x` undeclared. body_lower_stmt_spine already refuses a
-// non-binding statement that precedes another as statement_precedes_without_binding; the guard now
-// hands it every spine with a following statement.
-//
-// Each red module varies one thing; the controls are the same shapes with declared names, a let
-// block, a match, and a let followed by its body, and must resolve. Two neighbours already held on
-// main and hold on both sides: a bare name in an arm, and a let-headed spine whose later statement
-// does not bind.
 data iasl_ifarm_und_source: String = "module v2.test.iasl_ifarm_und\n\nimport std.types { Bool }\n\nfn iasl_t(p: Bool) -> Bool { p }\n\nfn iasl_g(a: Bool, b: Bool) -> Bool { a }\n\nfn iasl_probe(c: Bool) -> Bool { if c { iasl_t(p: iasl_undeclared_ifarm) } else { c } }\n"
 
 data iasl_ifarm_else_und_source: String = "module v2.test.iasl_ifarm_else_und\n\nimport std.types { Bool }\n\nfn iasl_t(p: Bool) -> Bool { p }\n\nfn iasl_g(a: Bool, b: Bool) -> Bool { a }\n\nfn iasl_probe(c: Bool) -> Bool { if c { c } else { iasl_t(p: iasl_undeclared_else) } }\n"
@@ -77,9 +53,6 @@ data iasl_ifarm_bare_und_source: String = "module v2.test.iasl_ifarm_bare_und\n\
 
 data iasl_ifarm_match_ctl_source: String = "module v2.test.iasl_ifarm_match_ctl\n\nimport std.types { Bool }\n\ntype IaslS = IaslA | IaslB { r: Bool } | IaslC\n\nfn iasl_probe(c: Bool, s: IaslS) -> Bool { if c {\n    match s {\n      IaslA => c\n      IaslB { r: x } => x\n      IaslC => c\n    }\n  } else {\n    c\n  }\n}\n"
 
-// A MATCH BINDER USED IN A NESTED IF, INSIDE A MATCH, INSIDE AN IF-ARM, RESOLVES. Written to pin a
-// reported resolve-scope refusal (zesty-dove-429); on CI this shape resolves, so it is kept as the
-// positive control for binder scope across a nested if, beside iasl_ifarm_match_ctl.
 data iasl_ifarm_match_if_binder_source: String = "module v2.test.iasl_ifarm_match_if_binder\n\nimport std.types { Bool }\n\ntype IaslS = IaslA | IaslB { r: Bool } | IaslC\n\nfn iasl_probe(c: Bool, s: IaslS) -> Bool { if c {\n    match s {\n      IaslA => c\n      IaslB { r: iasl_bound } => if iasl_bound { iasl_bound } else { c }\n      IaslC => c\n    }\n  } else {\n    c\n  }\n}\n"
 
 fn iasl_read(source: String, id: Symbol, unit: Symbol, path: String) -> DagSourceReadWitness {
@@ -135,9 +108,6 @@ data iasl_ingest: SourceRootIngest = Cons {
   }
   }
 
-// ONE FRONT END FOR EVERY CLAIM, enrolled WARM in v2.workflow.floor_pure_producer_share for the
-// reason call_argument_value_resolve_refusal cav_outcomes is: the stored value is a verdict per
-// module with no resolution context, Node or closure in it.
 type IaslVerdict
   = IaslResolved
   | IaslRefused { reason: Symbol, at_atom: Optional<Symbol> }
@@ -241,7 +211,6 @@ fn iasl_is_resolved(v: IaslVerdict) -> Bool {
   }
 }
 
-// Refused at normalize, and the fatal cause is a non-binding statement preceding another.
 fn iasl_is_statement_refused(v: IaslVerdict) -> Bool {
   match v {
     IaslFileRefused { fatal_reason: Present { value: r } } =>
@@ -250,7 +219,6 @@ fn iasl_is_statement_refused(v: IaslVerdict) -> Bool {
   }
 }
 
-// Refused at resolve, the first refusal is unbound, and its locus is the name's own atom.
 fn iasl_is_unbound_at(v: IaslVerdict, spelling: Symbol) -> Bool {
   match v {
     IaslRefused { reason: r, at_atom: Present { value: id } } =>

@@ -9,29 +9,6 @@ import gunbc.actions_run_binding { actions_variable_read, ActionsVariablePresent
 import gunbc.ci.ci_deploy_target_host { runner_name_proves_host_identity }
 import product.host_identity { HostIdentity }
 
-// THE EXECUTOR/SUBJECT SPLIT (operator ruling 2026-10-24, after refused run 40085967610).
-//
-// The host-file modes (converge, withdraw, restore) pin their job to a fleet host -- the EXECUTOR --
-// and act on a DIFFERENT host, the SUBJECT, over the FleetSsh edge. The reason is the drain: the cap
-// bracket drains every slot of its subject, and when the executor slot lives on the subject, that
-// drain waits for the job's own executor slot to finish, which never happens -- srv3's converge died
-// waiting on actions-runner@srv3-13, the slot running the converge itself. So the split is not a
-// convention: a mode whose executor equals its subject is REFUSED, as a typed refusal, before any
-// drain or mask actuation.
-//
-// Three walls, each independently checked:
-//   1. the WORKFLOW PRECONDITION STEP (fleet_converge_executor_subject_split_gate_step) is the first
-//      mode step and runs on every dispatch of an act mode; its script refuses (exit 1) when either
-//      name is empty or the two are equal -- no drain, no mask leg can have run when it fires;
-//   2. the PRODUCTION ENTRIES re-check the runner identity (the SAME proving relation the deploy gate
-//      uses, runner_name_proves_host_identity from gunbc.ci.ci_deploy_target_host) before any subject
-//      resolution or edge call, so a hand-run of the entry refuses with the same typed value;
-//   3. READBACK STAYS AN EDGE READ: every observation of the subject's state goes through the FleetSsh
-//      transport, so a subject that lies about itself cannot certify its own withdrawal.
-
-// The executor's own identity, as GitHub reports it to the runner process. Absent means the entry is
-// not running on a registered self-hosted runner at all, which is its own refusal -- an unregistered
-// process cannot prove it is NOT the subject.
 data fleet_converge_executor_runner_name_env_name: String = "RUNNER_NAME"
 
 data fleet_converge_split_refusal_marker: String = "REFUSED: fleet-converge self-subject"
@@ -44,20 +21,8 @@ type SplitPrecheck = SplitOk { executor_runner_name: String, subject_host: Strin
 
 type SplitRefusalReason = SelfSubject { executor_runner_name: String, subject_host: String } | SubjectAbsent | ExecutorIdentityAbsent
 
-// The install rule's OWN refusal vocabulary. Kept apart from SplitRefusalReason on purpose: the drain
-// precheck never answers these, and the install decision never answers SelfSubject -- so neither wall
-// can be read as carrying the other's rule.
-// The four names carry the Install prefix because variant names are ONE namespace in this language, not
-// per-sum: shipping them bare failed with "variant 'SubjectAbsent' appears in both 'SplitRefusalReason' and
-// 'InstallRefusalReason'" (measured, run of this witness at head 02340ea925f1). Sharing the names would also
-// have made the two walls unreadable -- a reader could not tell which rule answered.
 type InstallRefusalReason = InstallModeDeclaresNoSubject | InstallDrainRuleDecidedInPrecheck | InstallExecutorIdentityAbsent | InstallSubjectAbsent
 
-// THE PREDICATE, as one function both walls call. The executor side uses the SAME proving relation
-// the deploy gate uses (a slot named actions-runner@srv3-13 proves it lives on srv3), so "executor
-// equals subject" covers the exact-host case and the slot-name case. Anything the prover can prove
-// about the executor's belonging is acted on; an identity that names nothing is refused outright,
-// because fail-open there is exactly the srv3 deadlock.
 fn fleet_converge_split_precheck(executor_runner_name: String?, subject_host: String?) -> SplitPrecheck {
   match subject_host {
     Absent => SplitRefused { reason: SubjectAbsent }
@@ -78,8 +43,6 @@ fn fleet_converge_split_precheck(executor_runner_name: String?, subject_host: St
   }
 }
 
-// Read the two halves from the process environment. The subject arrives as its OWN name -- it is not
-// the expected host, and conflating the two is exactly the confusion that deadlocked the bracket.
 fn fleet_converge_split_read() -> SplitPrecheck {
   let subject = match actions_variable_read(name: fleet_converge_subject_host_env_name) {
     ActionsVariablePresent { value: v } => Present { value: v }
@@ -103,43 +66,11 @@ fn fleet_converge_split_refusal_line(reason: SplitRefusalReason) -> String {
   }
 }
 
-// THE RULE, PER MODE, AND ITS CARRIER IS THE FACTS TABLE: FleetConvergeModeFacts.subject_rule, one row per
-// mode, in gunbc.fleet.fleet_converge_workflow fleet_converge_mode_facts; the serving pair's row states
-// SubjectMayBeTheExecutorsOwnMachine. No operator ruling is claimed for that row, because there is none --
-// review 96977 asked for one and the manager's answer (2026-11-20) was that a design_ruling row records the
-// operator's words and there are none on this. So the rule rests on the row, the reason below, and claims.
-// The reason: the two split refusals were written for the DRAIN trio, where acting on the machine the job
-// stands on drains the bracket that holds the job itself. A mode that only INSTALLS files has no such
-// deadlock -- remote_build_serving_observe / converge write an account, a ledger home, a checkout, a toolchain
-// and a serve binary, and drain nothing. And the receipts are recorded fleet history, not argument:
-// remote_build_serving_converge dispatched with host = the machine served, run 44656574939 (srv3), run
-// 44660458690 (srv4), run 44658646391 (srv1). Refusing that pair by the drain rule would strand any host with
-// no second lane. Pinned by test.claim.fleet.fleet_converge_serving_subject_split_witness's
-// the_install_rule_admits_the_pair_the_drain_rule_refuses and the_roster_splits_into_the_two_rule_halves.
-// So ONE gate and ONE precheck carry a rule, and the mode picks it:
-//   SubjectRequiredAndDistinct            -- the drain trio: a named subject, never the executor.
-//   SubjectMayBeTheExecutorsOwnMachine    -- the install modes (host_memory_observe; the old route's serving
-//                                            pair until 2026-12-06): a named subject, or the machine the
-//                                            job stands on, which is what an unnamed subject has
-//                                            always meant for these modes.
-// There is NO default. Every mode in the facts table declares one of the three, and a mode that
-// declares none -- or a rule spelling this module does not know -- is refused at BOTH ends: the entry
-// read below answers ModeDeclaresNoSubject, and the workflow gate's own first statement refuses the
-// dispatch before any step runs. It does not fall back to the drain rule either: the two rules answer
-// different questions about the executor input (see fleet_converge_install_subject_decision), so
-// lending one to an undeclared mode would be a second authority deciding it (review 96966).
 type SplitSubjectRule
   = SubjectRuleNotApplicable
   | SubjectRequiredAndDistinct
   | SubjectMayBeTheExecutorsOwnMachine
 
-// How a rule is SPOKEN in the environment. The facts table (gunbc.fleet.fleet_converge_workflow
-// fleet_converge_mode_facts, field subject_rule) is the only place a mode's rule is DECIDED; the
-// workflow emitter renders that decision into FLEET_CONVERGE_SUBJECT_RULE, and this module reads the
-// spelling back. The value travels through the environment rather than an import because the workflow
-// module already imports the compute module that hosts the serving entries (fleet_converge_workflow.dag:161),
-// so an import in the other direction would be a cycle -- the same reason the executor and subject
-// identities arrive as env names.
 data split_rule_wire_not_applicable: String = "not_applicable"
 data split_rule_wire_required_and_distinct: String = "required_and_distinct"
 data split_rule_wire_may_be_executors_own: String = "may_be_executors_own"
@@ -152,9 +83,6 @@ fn fleet_converge_split_rule_wire(rule: SplitSubjectRule) -> String {
   }
 }
 
-// Reading the rule back. An unknown or empty spelling is NOT_APPLICABLE, which the entries and the gate
-// both REFUSE: an unrecognized spelling means the emitter and the facts table disagree, and a dispatch
-// that cannot say which rule governs it does not get to mutate a host (gunbc.design_argument::fail_closed).
 fn fleet_converge_split_rule_of_wire(wire: String) -> SplitSubjectRule {
   if wire == split_rule_wire_required_and_distinct {
     SubjectRequiredAndDistinct
@@ -170,16 +98,6 @@ type InstallSubjectOutcome =
   | InstallSubjectOnExecutorsOwnMachine { executor_runner_name: String, host: String }
   | InstallSubjectRefused { reason: InstallRefusalReason }
 
-// THE DECISION FOR THE INSTALL RULE, pure, so the rule is a fact a witness can drive: an executor name,
-// a subject the dispatch named ("" when it named none), and the executor's own machine from the
-// expected-host input. THE DRAIN RULE IS NOT DECIDED HERE. Under the drain rule the executor input is a
-// SLOT name, and "is this the machine the job stands on" is answered by the proving relation
-// runner_name_proves_host_identity inside fleet_converge_split_precheck above -- a plain string equality
-// here would have admitted exactly the actions-runner@srv3-13-on-srv3 self-drain of refused run
-// 40085967610 -- which is why fleet_converge_split_precheck's own comment insists on "the SAME proving
-// relation the deploy gate uses". So a dispatch under the drain rule that reaches this
-// install reader is refused with the route named, rather than re-judged here by weaker logic
-// (gunbc.design_argument::single_authority, review 96966 finding 1).
 fn fleet_converge_install_subject_decision(rule: SplitSubjectRule, executor_runner_name: String, named_subject: String, own_host: String) -> InstallSubjectOutcome {
   let executor = executor_runner_name
   let named = named_subject
@@ -199,10 +117,6 @@ fn fleet_converge_install_subject_decision(rule: SplitSubjectRule, executor_runn
   }
 }
 
-// THE REFUSAL LINE for the install rule. Same markers as the drain rule -- one vocabulary for "this
-// dispatch did not name the machine it means" -- but the sentence is the one true for a mode that may
-// serve the machine it stands on: it names BOTH env names, because under this rule either of them
-// satisfies the subject and neither was given.
 fn fleet_converge_install_refusal_line(reason: InstallRefusalReason) -> String {
   match reason {
     InstallSubjectAbsent =>
@@ -216,23 +130,6 @@ fn fleet_converge_install_refusal_line(reason: InstallRefusalReason) -> String {
   }
 }
 
-// THE WORKFLOW PRECONDITION STEP's script, TYPED. It is built from bash_build statement nodes and
-// rendered by v2.workflow.bash_emit -- never assembled as a string. (A join([...]) of hand-written
-// shell here shipped three syntax errors past the controls: a missing space before `]`, a stray `]`,
-// and an echo whose quote never closed, so bash died on a parse error before the refusal marker ever
-// printed -- review 38602 and review 386096 both caught it. String-built shell has no type to get
-// wrong; a syntax error is neither success nor a typed diagnostic, so gunbc.design_argument::fail_closed forbids it; the
-// fold admits only statements its grammar parses, and the generation gate refuses emission when the
-// fold refuses (fleet_converge_split_gate_script_admitted).)
-//
-// It reads ONLY its two bound env names and decides both refusals; it contains no entry invocation,
-// so a refusing run performed zero actuation. The step's `if:` is only the act-mode disjunction, so
-// every act dispatch executes it and the decision is never made by an expression that can skip it
-// (review 86194). The control asserts its ORDERING before every actuation step, its refusal text, the
-// absence of any entry invoke in it, and the evaluated `if:` across the input cases.
-// THE RULE, read from the environment the emitter fills from the facts table. One bracket test, in place
-// of the chain of mode-name comparisons this used to build by hand: the mode names never appear here, so
-// there is no second list that can disagree with gunbc.fleet.fleet_converge_workflow::fleet_converge_mode_facts.
 fn fleet_converge_gate_rule_is_drain_test(rule_env_name: String) -> Node {
   bash_build_test_bracket(words: [
     bash_build_word_var(name: rule_env_name),
@@ -241,9 +138,6 @@ fn fleet_converge_gate_rule_is_drain_test(rule_env_name: String) -> Node {
   ], spelling: BracketQuoted)
 }
 
-// A rule spelling the facts table never emits is a drift between the emitter and that table, and a
-// dispatch that cannot say which rule governs it does not get to actuate anything. Both arms in one test:
-// unset, or set to something outside the three spellings.
 fn fleet_converge_gate_rule_unknown_test(rule_env_name: String) -> Node {
   bash_build_or_else(
     left: bash_build_test_bracket(words: [bash_build_word_lit(text: "-z"), bash_build_word_var(name: rule_env_name)], spelling: BracketQuoted),
@@ -259,12 +153,6 @@ fn fleet_converge_gate_rule_unknown_test(rule_env_name: String) -> Node {
 
 fn fleet_converge_split_gate_statements(executor_env_name: String, subject_env_name: String, rule_env_name: String) -> List<Node> {
   [
-    // (0) A DRAIN-mode dispatch with either name empty: an unnamed process cannot prove it is not the
-    // subject, and an unnamed subject is actuation on an inferred host. Fail closed, both arms in ONE
-    // test. Tested FIRST, as fleet_converge_split_precheck does, so two empty names report absence,
-    // not self-subject. The mode test in front is the rule, read from the mode the dispatch named --
-    // for a serving mode an unnamed subject is legal (it means the machine the job stands on), and the
-    // executor half is checked in (0b) for every mode.
     bash_build_if_from_stmts(
       cond: bash_build_and_then(
         left: fleet_converge_gate_rule_is_drain_test(rule_env_name: rule_env_name),
@@ -284,9 +172,6 @@ fn fleet_converge_split_gate_statements(executor_env_name: String, subject_env_n
         bash_build_exit(code: "1"),
       ]
     ),
-    // (0a) The rule itself: unset, or a spelling the facts table never emits. This is the arm that makes
-    // the emitted map and the facts table one fact rather than two -- if the emitter stops rendering a
-    // mode the table declares, the dispatch refuses instead of defaulting to whichever rule is cheaper.
     bash_build_if_from_stmts(
       cond: fleet_converge_gate_rule_unknown_test(rule_env_name: rule_env_name),
       then_stmts: [
@@ -300,9 +185,6 @@ fn fleet_converge_split_gate_statements(executor_env_name: String, subject_env_n
         bash_build_exit(code: "1"),
       ]
     ),
-    // (0b) NO mode runs without an executor: the job must know which lane it is standing on, both to
-    // decide the drain rule and to attribute the act. Checked on its own so the serving pair -- whose
-    // subject may be unnamed -- still refuses a run with no identity at all.
     bash_build_if_from_stmts(
       cond: bash_build_test_bracket(words: [bash_build_word_lit(text: "-z"), bash_build_word_var(name: executor_env_name)], spelling: BracketQuoted),
       then_stmts: [
@@ -316,10 +198,6 @@ fn fleet_converge_split_gate_statements(executor_env_name: String, subject_env_n
         bash_build_exit(code: "1"),
       ]
     ),
-    // (1) Equal names, for a mode under the DRAIN rule: the executor is a slot on its own subject, so
-    // the drain would wait for this very job's executor forever (refused run 40085967610,
-    // actions-runner@srv3-13). For a mode under the INSTALL rule the same pair is ADMITTED -- a file
-    // install drains nothing -- which is what the mode test in front of this condition says.
     bash_build_if_from_stmts(
       cond: bash_build_and_then(
         left: fleet_converge_gate_rule_is_drain_test(rule_env_name: rule_env_name),
@@ -340,7 +218,6 @@ fn fleet_converge_split_gate_statements(executor_env_name: String, subject_env_n
         bash_build_exit(code: "1"),
       ]
     ),
-    // The holding line: reached only when both names are present and distinct.
     bash_build_command_with_words(words: [
       bash_build_word_lit(text: "echo"),
       bash_build_word_lit(text: "split precondition holds for the dispatched mode's rule"),
@@ -352,9 +229,6 @@ fn fleet_converge_split_gate_script(executor_env_name: String, subject_env_name:
   bash_emit_stmts(statements: fleet_converge_split_gate_statements(executor_env_name: executor_env_name, subject_env_name: subject_env_name, rule_env_name: rule_env_name), set_e: true)
 }
 
-// THE WORKFLOW PRECONDITION STEP's script text. bash_emit refusing means NO workflow is emitted --
-// the generation gate (fleet_converge_split_gate_script_admitted) fails closed rather than shipping
-// a step with a broken script.
 fn fleet_converge_split_gate_step_run(executor_env_name: String, subject_env_name: String, rule_env_name: String) -> String {
   match fleet_converge_split_gate_script(executor_env_name: executor_env_name, subject_env_name: subject_env_name, rule_env_name: rule_env_name) {
     Accepted { value: script, diagnostics: _ } => script
@@ -362,8 +236,6 @@ fn fleet_converge_split_gate_step_run(executor_env_name: String, subject_env_nam
   }
 }
 
-// GENERATION GATE: the gate step's script must be a program bash_emit accepts. A refusal here stops
-// fleet-converge.yml from being emitted at all, instead of shipping the review-found syntax error.
 fn fleet_converge_split_gate_script_admitted() -> Bool {
   match fleet_converge_split_gate_script(executor_env_name: "FLEET_CONVERGE_EXPECTED_HOST", subject_env_name: "FLEET_CONVERGE_SUBJECT_HOST", rule_env_name: "FLEET_CONVERGE_SUBJECT_RULE") {
     Accepted { value: script, diagnostics: _ } =>

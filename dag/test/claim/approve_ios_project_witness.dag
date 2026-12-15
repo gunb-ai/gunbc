@@ -18,13 +18,6 @@ import gunbc.roadmap.roadmap_dashboard_instance { prod_role_realization }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// WHAT THE OPERATOR'S MAC NEEDS FROM apps/approve-ios/project.yml, READ BACK FROM THE BYTES. XcodeGen
-// writes Info.plist from targets.Approve.info.properties and ignores INFOPLIST_KEY_* build settings,
-// so each required key is asserted at THAT path of the document the generated-artifact gate commits
-// -- the real route (gunbc.approve_ios_project expected_approve_ios_project_yml, emitted, then read
-// back by the YAML reader), not the .dag record it was projected from. The predicate is shown to
-// discriminate over supplied documents below, one red per failure the Mac actually hit.
-
 fn at(v: YamlValue, path: List<String>) -> YamlKeyLookup {
   fold(path, init: YamlKeyPresent { value: v }, f: (acc, k) => match acc {
     YamlKeyPresent { value: YamlMapping { entries: es } } => yaml_lookup(entries: es, key: k)
@@ -36,8 +29,6 @@ fn is_string(v: YamlValue, path: List<String>, expected: String) -> Bool {
   at(v: v, path: path) == YamlKeyPresent { value: YamlString { value: expected } }
 }
 
-// The server host is a VALUE in the spec, never an xcconfig substitution: a `$(...)` there is the
-// operator-typed second authority this projection replaced.
 fn server_host_path() -> List<String> { ["targets", "Approve", "info", "properties", "ApproveServerHost"] }
 
 fn carries_a_literal_server_host(v: YamlValue) -> Bool {
@@ -81,9 +72,6 @@ fn project_carries_required_content(v: YamlValue) -> Bool {
     && is_string(v: v, path: ["targets", "ApproveTests", "settings", "base", "GENERATE_INFOPLIST_FILE"], expected: "YES")
 }
 
-// Xcode 26.6 identifies itself as 2660 (observed on the operator's Mac, Xcode > About, 2026-09-24).
-// The spec writes the RELEASE; XcodeGen derives LastUpgradeCheck from it. The prompt stops only when
-// that derivation lands on the building Xcode's own number, and 26.0 (2600) did not.
 test fn the_declared_release_stamps_the_building_xcodes_upgrade_check() -> Bool {
   (xcodegen_last_upgrade_check(r: xcode_26_6) == "2660")
     && (xcodegen_last_upgrade_check(r: XcodeRelease { major: 26, minor: 0, release_notes: xcode_26_6.release_notes }) == "2600")
@@ -99,8 +87,6 @@ test fn the_committed_projection_carries_every_required_info_plist_key_and_setti
     }
   }
 }
-
-// ── Discrimination, over supplied documents ────────────────────────────────────────────────
 
 
 fn supplied_with(properties: List<YamlKeyValue>, approve_settings: List<YamlKeyValue>, xcode_version: String, tests_settings: List<YamlKeyValue>) -> YamlValue {
@@ -155,12 +141,10 @@ test fn witness_a_complete_supplied_document_is_admitted() -> Bool {
   project_carries_required_content(v: supplied(properties: [launch, face_id, display, orientations, modes, host, apns], approve_settings: [bundle_id], xcode_version: "26.6"))
 }
 
-// The Mac's letterboxing: UILaunchScreen missing from the written Info.plist.
 test fn red_a_document_without_a_launch_screen_is_refused() -> Bool {
   !project_carries_required_content(v: supplied(properties: [face_id, display, orientations, modes, host, apns], approve_settings: [bundle_id], xcode_version: "26.6"))
 }
 
-// The Mac's crash on first Face ID use: no purpose string.
 test fn red_a_document_without_a_face_id_purpose_is_refused() -> Bool {
   !project_carries_required_content(v: supplied(properties: [launch, display, orientations, modes, host, apns], approve_settings: [bundle_id], xcode_version: "26.6"))
 }
@@ -169,7 +153,6 @@ test fn red_a_document_without_a_display_name_is_refused() -> Bool {
   !project_carries_required_content(v: supplied(properties: [launch, face_id, orientations, modes, host, apns], approve_settings: [bundle_id], xcode_version: "26.6"))
 }
 
-// The shape that hid all three: the keys spelled as INFOPLIST_KEY_* settings XcodeGen's own plist ignores.
 test fn red_a_dead_infoplist_key_setting_is_refused() -> Bool {
   !project_carries_required_content(v: supplied(
     properties: [launch, face_id, display, orientations, modes, host, apns],
@@ -178,30 +161,25 @@ test fn red_a_dead_infoplist_key_setting_is_refused() -> Bool {
   ))
 }
 
-// The upgrade prompt: a project stamped with an Xcode older than the one building it.
 test fn red_a_stale_xcode_version_is_refused() -> Bool {
   !project_carries_required_content(v: supplied(properties: [launch, face_id, display, orientations, modes, host, apns], approve_settings: [bundle_id], xcode_version: "16.0"))
     && !project_carries_required_content(v: supplied(properties: [launch, face_id, display, orientations, modes, host, apns], approve_settings: [bundle_id], xcode_version: "26.0"))
 }
 
-// The test bundle with no Info.plist source: ApproveTests did not build.
 test fn red_a_test_target_without_an_info_plist_is_refused() -> Bool {
   !project_carries_required_content(v: supplied_with(properties: [launch, face_id, display, orientations, modes, host, apns], approve_settings: [bundle_id], xcode_version: "26.6", tests_settings: []))
 }
 
-// Xcode's "All interface orientations must be supported" warning, fatal under warnings-as-errors.
 test fn red_a_document_without_supported_orientations_is_refused() -> Bool {
   !project_carries_required_content(v: supplied(properties: [launch, face_id, display, modes, host, apns], approve_settings: [bundle_id], xcode_version: "26.6"))
 }
 
-// The standing never claims an executing lane, and names the trigger that would retire that.
 test fn the_ios_build_standing_names_its_missing_lane() -> Bool {
   match approve_ios_build_standing() {
     NotExecutedByAnyRequiredLane { latest_receipt: _, trigger: t } => t == approve_ios_build_unexecuted_frontier
   }
 }
 
-// The three rows the app's identity and runtime read: omitted or substituted, each is refused.
 data all_properties: List<YamlKeyValue> = [launch, face_id, display, orientations, modes, host, apns]
 
 test fn red_an_omitted_or_substituted_apns_environment_is_refused() -> Bool {
@@ -224,7 +202,6 @@ test fn red_an_omitted_or_xcconfig_substituted_server_host_is_refused() -> Bool 
     && !project_carries_required_content(v: supplied(properties: [launch, face_id, display, orientations, modes, kv(key: "ApproveServerHost", value: yaml_string(s: "$(APPROVE_SERVER_HOST)")), apns], approve_settings: [bundle_id], xcode_version: "26.6"))
 }
 
-// ── The server host is the broker's, read back from the generated bytes ───────────────────────
 fn generated_server_host(g: ApproveIosProjectGeneration) -> String? {
   match g {
     ApproveIosProjectRefused { reason: _ } => none
@@ -238,9 +215,6 @@ fn generated_server_host(g: ApproveIosProjectGeneration) -> String? {
   }
 }
 
-// The host the app dials and the base the approval links are issued against are one address:
-// https:// plus the projected host IS the broker's base URL on the host it is placed on
-// (gunbc.auth.approval_broker_placement), i.e. what the serving broker issues its links against.
 test fn the_committed_projection_names_the_brokers_public_host() -> Bool {
   match generated_server_host(g: expected_approve_ios_project_yml()) {
     Present { value: h } => concat("https://", h) == approval_broker_base_url_text()
@@ -248,17 +222,6 @@ test fn the_committed_projection_names_the_brokers_public_host() -> Bool {
   }
 }
 
-// THE TAILNET HOST IS NO LONGER A CALLER INPUT, so there is no "supply a different domain / supply no
-// domain" claim to make here: the generated host comes from the single tailnet_host_labels composition over
-// the declared zone (review 94196 F2). The committed host-equality above (`the_committed_projection_names_
-// the_brokers_public_host`) is the byte claim; the fail_closed guarantee -- an unresolvable machine yields
-// NO host, never a fabricated RFC 2606 one -- is asserted at the producer in
-// test.claim.fleet.fleet_tailnet_name_witness::an_unregistered_machine_has_no_tailnet_host.
-
-// ServerConfig carries no port, so a broker published off the default TLS listener refuses the
-// projection rather than emitting a host the app would dial on 443. The fixture is a port the
-// corpus no longer publishes anywhere: the broker's front door is 443, and the one non-443
-// approval front door srv1 had (the push transport's) was uninstalled with the transport.
 data fx_non_default_public_port: Port = 8443
 
 test fn red_a_non_default_public_port_refuses_the_projection() -> Bool {
@@ -268,8 +231,6 @@ test fn red_a_non_default_public_port_refuses_the_projection() -> Bool {
   }
 }
 
-// The link base on the placed broker's host under today's selection; a refused placement is "" and
-// fails every equality.
 fn approval_broker_base_url_text() -> String {
   match approval_broker_host_under(realization: prod_role_realization()) {
     ApprovalBrokerHostResolved { host } =>

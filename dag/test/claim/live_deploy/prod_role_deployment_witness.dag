@@ -55,8 +55,6 @@ import gunbc.ci.ci_deploy_access { ci_deploy_srv1_access }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// The projection takes its selection from the ACTUATED join over the real desired roster, so each
-// selection below goes through prod_role_actuated_realization_in, never the raw resolver.
 fn projected(selection: ProdRoleSelection) -> ProdRoleDeployment {
   prod_role_desired_deployment_over(realization: prod_role_actuated_realization_in(selection: selection), rows: desired_deployment_roster())
 }
@@ -70,7 +68,6 @@ fn host_of(p: ProdRoleDeployment) -> String {
   }
 }
 
-// ── REDs: every refusal arm is the actuated realization's own ───────────────────────────────────
 test fn an_unheld_role_refuses_as_unheld_and_selects_no_row() -> Bool {
   match projected(selection: NoProdRole) {
     ProdRoleDeploymentRefused { cause: ProdRoleUnheld } => true
@@ -85,7 +82,6 @@ test fn an_unactuatable_holder_refuses_the_projection() -> Bool {
   }
 }
 
-// ── an unactuatable holder (srv2-preview: public roster, no desired row) refuses EVERY reader ────
 test fn an_unactuatable_holder_refuses_the_apply_selection_for_every_production_entry() -> Bool {
   match live_deploy_prod_role_apply_selection_under(
     selected: projected(selection: ProdRoleHeldBy { deployment: srv2_preview_codex_feedback_deployment }),
@@ -113,7 +109,6 @@ test fn a_holder_with_no_desired_row_at_all_refuses_the_apply_selection() -> Boo
   }
 }
 
-// ── the holder moved to srv2: the row follows, and the srv1 access refuses before any mutation ──
 test fn the_projection_follows_the_selection_to_another_host() -> Bool {
   host_of(projected(selection: ProdRoleHeldBy { deployment: srv2_deploy_deployment })) == "srv2"
     && host_of(projected(selection: ProdRoleHeldBy { deployment: srv1_daily_workspace_deployment })) == "srv1"
@@ -141,8 +136,6 @@ test fn a_holder_on_srv1_is_admitted_by_the_srv1_access_and_the_launch_vantage()
   })
 }
 
-// The projection reads the ONE admitted roster: a duplicate instance id ANYWHERE in it refuses every
-// production selection even though the holder's own row is valid, and the refusal is the roster's.
 test fn a_duplicate_elsewhere_in_the_roster_refuses_the_projection_and_the_apply_selection() -> Bool {
   let polluted = list_append(desired_deployment_roster(), [srv1_lab_desired_deployment()])
   let projection = prod_role_desired_deployment_over(realization: prod_role_actuated_realization_in(selection: ProdRoleHeldBy { deployment: srv1_daily_workspace_deployment }), rows: polluted)
@@ -156,7 +149,6 @@ test fn a_duplicate_elsewhere_in_the_roster_refuses_the_projection_and_the_apply
   }
 }
 
-// A row found by the holder's instance id that names ANOTHER deployment is a mismatch, never selected.
 test fn a_row_naming_another_deployment_is_a_holder_mismatch_never_selected() -> Bool {
   let projection = prod_role_holder_row_checked(holder: srv1_daily_workspace_deployment, lookup: DesiredDeploymentFound { row: srv2_deploy_desired_deployment() })
   match projection {
@@ -170,9 +162,6 @@ test fn a_row_naming_another_deployment_is_a_holder_mismatch_never_selected() ->
   }
 }
 
-// The runner's directory-observation grants follow the SAME selection as the apply entries: a holder
-// on srv1 grants srv1's directories, a holder on srv2 grants srv1 nothing, and every refusal arm
-// (unheld, unactuatable, a roster polluted elsewhere) grants nothing.
 fn srv1_grant_count(selected: ProdRoleDeployment) -> Int {
   match admitted_deploy_for(host: operator_host_srv1) {
     Present { value: d } => count(dashboard_directory_observation_operations_for(host_spec: runner_host_spec_of(deploy: d), selected: selected))
@@ -189,9 +178,6 @@ test fn the_runner_directory_grants_follow_the_holder_and_every_refusal_grants_n
     && srv1_grant_count(selected: prod_role_desired_deployment_over(realization: prod_role_actuated_realization_in(selection: ProdRoleHeldBy { deployment: srv1_daily_workspace_deployment }), rows: polluted)) == 0
 }
 
-// ── THE INHABITANCE CLAIM: the real switch, the real desired_deployment_roster() ────────────────
-// The route is asserted: the real projection selects the row of the same holder the actuated join
-// names, and its spec is the one the production readers get.
 test fn the_real_route_selects_the_row_of_the_actuated_holder() -> Bool {
   match prod_role_desired_deployment() {
     ProdRoleDeploymentSelected { deployment } =>

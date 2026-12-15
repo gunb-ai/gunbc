@@ -39,11 +39,6 @@ import extdeps.sudo.elevation { sudo_program }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE DEPLOY SLOT'S ACCOUNT (gunbc.runner.runner_host_file_converge converge_deploy_slot_account),
-// witnessed at its pure decisions with SUPPLIED getent answers. The converge creates the account only
-// when getent says the key is absent, the run applies and the administrator holds privilege; anything
-// else reports the account missing, and a missing account withholds the role drop-in by name.
-
 fn fixture_passwd_line() -> String { "ghdeploy:x:996:996::/home/ghdeploy:/usr/sbin/nologin\n" }
 
 fn is_absent(r: DeploySlotAccountRead) -> Bool {
@@ -60,9 +55,6 @@ fn is_unreadable(r: DeploySlotAccountRead) -> Bool {
   }
 }
 
-// ABSENCE IS getent's KEY-NOT-FOUND STATUS ONLY: exit 2 is absent, an entry is present, and any other
-// failure is unreadable -- the RED for reading every non-zero exit as absence (which would create an
-// account over an unreadable passwd database).
 test fn only_key_not_found_reads_as_absent() -> Bool {
   is_absent(r: classify_deploy_slot_account_read(exit_code: 2, stdout: "", stderr: ""))
     && is_unreadable(r: classify_deploy_slot_account_read(exit_code: 1, stdout: "", stderr: "getent: bad"))
@@ -80,8 +72,6 @@ fn creates(s: DeploySlotAccountStep) -> Bool {
   }
 }
 
-// ONLY AN ABSENT ACCOUNT IN AN APPLY RUN WITH PRIVILEGE IS CREATED (positive control), and observe mode,
-// a refused privilege or an unreadable read never create (the reds).
 test fn only_an_absent_account_in_a_privileged_apply_is_created() -> Bool {
   creates(s: deploy_slot_account_step(read: DeploySlotAccountReadAbsent, mode: FleetHostFilesApply, privilege: AdministratorPrivilegeAvailable))
     && !creates(s: deploy_slot_account_step(read: DeploySlotAccountReadAbsent, mode: FleetHostFilesObserveOnly, privilege: AdministratorPrivilegeAvailable))
@@ -101,8 +91,6 @@ fn fixture_file(subject: String) -> FleetHostFileDesired {
   }
 }
 
-// THE ROLE DROP-IN IS WITHHELD, AND ONLY IT, while the account is missing or a deploy slot's tree is
-// not yet its account's; a held account over held trees admits every file.
 test fn the_role_dropin_waits_for_the_account_and_the_tree() -> Bool {
   let files = [fixture_file(subject: "runner-slot-role-dropin"), fixture_file(subject: "runner-depriv-dropin")]
   let held = DeploySlotAccountPresent { uid: 996, passwd_line: "fixture" as NonEmptyStr }
@@ -151,9 +139,6 @@ fn current() -> Bool? {
   Present { value: true }
 }
 
-// A TREE OWNED BY THE ACCOUNT AND ON THE PINNED RELEASE IS HELD (control); one owned by anyone else is
-// drained and rebuilt only in a privileged apply, and an unread owner or a missing account never rebuilds
-// (the reds).
 test fn only_a_tree_owned_by_another_user_in_a_privileged_apply_is_rebuilt() -> Bool {
   let t = deploy_target()
   tree_settles_held(s: runner_slot_tree_step(target: t, runner_release: pinned(), account_held: true, instantiation: instantiated_slot(target: t), owned: Present { value: true }, release_current: current(), mode: FleetHostFilesApply, privilege: AdministratorPrivilegeAvailable))
@@ -164,11 +149,6 @@ test fn only_a_tree_owned_by_another_user_in_a_privileged_apply_is_rebuilt() -> 
     && !tree_rebuilds(s: runner_slot_tree_step(target: t, runner_release: pinned(), account_held: true, instantiation: instantiated_slot(target: t), owned: Present { value: false }, release_current: current(), mode: FleetHostFilesApply, privilege: AdministratorPrivilegeRefused { reason: "fixture" }))
 }
 
-// A TREE ITS ACCOUNT OWNS BUT WHOSE LISTENER IS ANOTHER RELEASE IS REBUILT, for a CI slot exactly as for
-// the deploy slot. This is the upgrade path: before it, a pin change reached only slots the provisioner was
-// adding, and 2.336.0 stayed on every existing slot up to its 2026-11-05 retirement. RED: drop the release
-// read from runner_slot_tree_step and the first two conjuncts settle held. An unread release refuses rather
-// than rebuilding (a tree this run could not see), and observe-only never rebuilds.
 test fn a_tree_on_another_runner_release_is_rebuilt() -> Bool {
   let stale = Present { value: false }
   tree_rebuilds(s: runner_slot_tree_step(target: ci_target(), runner_release: pinned(), account_held: true, instantiation: instantiated_slot(target: ci_target()), owned: Present { value: true }, release_current: stale, mode: FleetHostFilesApply, privilege: AdministratorPrivilegeAvailable))
@@ -178,10 +158,6 @@ test fn a_tree_on_another_runner_release_is_rebuilt() -> Bool {
     && !tree_rebuilds(s: runner_slot_tree_step(target: ci_target(), runner_release: pinned(), account_held: true, instantiation: instantiated_slot(target: ci_target()), owned: Present { value: true }, release_current: stale, mode: FleetHostFilesObserveOnly, privilege: AdministratorPrivilegeAvailable))
 }
 
-// THE RELEASE IS READ BY grep's EXIT ALONE, NEVER BY RUNNING THE LISTENER: the argv names grep and the
-// manifest, the marker is the pinned version as a whole word, and exit 0 / 1 / anything else are current /
-// another release / unread. RED: classify exit 2 (an absent manifest) as not current, and a slot whose
-// tree is missing would be removed and re-extracted on a read that established nothing.
 test fn the_tree_release_read_is_three_valued_and_executes_nothing_in_the_tree() -> Bool {
   let argv = runner_slot_tree_release_argv(target: ci_target(), runner_release: pinned())
   argv == ["grep", "-q", "-F", "-w", "-e", "Runner.Listener/2.338.2", "--", "/opt/actions-runner/srv3-11/bin/Runner.Listener.deps.json"]
@@ -191,8 +167,6 @@ test fn the_tree_release_read_is_three_valued_and_executes_nothing_in_the_tree()
     && classify_runner_slot_tree_release(exit_code: 2) == none
 }
 
-// THE FLEET PINS 2.338.2, the release whose tree the read above discriminates. A pin left on 2.336.0 would
-// have the converge rebuild every slot back onto a release GitHub stops serving on 2026-11-05.
 test fn the_fleet_pins_the_release_the_tree_read_expects() -> Bool {
   match fleet_runner_slot_artifact() {
     Absent => false
@@ -200,10 +174,6 @@ test fn the_fleet_pins_the_release_the_tree_read_expects() -> Bool {
   }
 }
 
-// THE TARGETS ARE THE HOST'S DESIRED SLOTS WITH THEIR ROLES, built from the real srv1 deploy row: srv1-02
-// is the deploy slot, owned by ghdeploy, and every other desired slot is a CI slot owned by the host's job
-// user. RED: build the targets from deploy_slot_identities (the fold's former population) and no CI slot is
-// judged at all.
 test fn the_tree_targets_are_every_desired_slot_with_its_role() -> Bool {
   match runner_host_deploy_for(host: "srv1" as HostIdentity) {
     RunnerHostDeployFound { deploy: d } => {
@@ -219,9 +189,6 @@ test fn the_tree_targets_are_every_desired_slot_with_its_role() -> Bool {
   }
 }
 
-// THE FAR-SIDE find ANSWERS OWNED ONLY BY PRINTING THE DIRECTORY ITSELF: printed is owned, exit 0 and
-// silent is not owned, and a failure or any other output is no reading (never "not owned", which would
-// rebuild a tree on a read that established nothing).
 test fn the_tree_owner_read_is_three_valued() -> Bool {
   let d = "/opt/actions-runner/srv1-02"
   classify_runner_slot_tree_owned(slot_dir: d, exit_code: 0, stdout: "/opt/actions-runner/srv1-02\n") == Present { value: true }
@@ -230,18 +197,12 @@ test fn the_tree_owner_read_is_three_valued() -> Bool {
     && classify_runner_slot_tree_owned(slot_dir: d, exit_code: 0, stdout: "/somewhere/else\n") == none
 }
 
-// THE TREE IS HELD ONLY OWNER-ONLY: the far-side find that answers "held" asks for the account AND the
-// deploy role's 0700, so a tree the account owns at 0755 -- srv1-02 as read on 2026-10-30, its listener's
-// RSA key 0644 inside -- answers not held and is rebuilt (gunbc.recurring_failure_mode
-// a_slot_isolated_by_uid_leaves_its_runner_credentials_readable_by_other_uids). RED: drop the -perm word.
 test fn the_tree_is_held_only_at_the_owner_only_mode() -> Bool {
   let argv = runner_slot_tree_owned_find_argv(target: deploy_target())
   argv == ["find", "/opt/actions-runner/srv1-02", "-maxdepth", "0", "-type", "d", "-user", "ghdeploy", "-perm", "0700"]
     && runner_slot_tree_owned_find_argv(target: ci_target()) != ["find", "/opt/actions-runner/srv3-11", "-maxdepth", "0", "-type", "d", "-user", "ghrunner", "-perm", "0700"]
 }
 
-// THE REBUILD REMOVES THE WHOLE TREE, RECREATES IT OWNED BY THE ACCOUNT AND EXTRACTS AS THE ACCOUNT, in
-// that order, then removes the stage as root: no file of the old tree survives and no new file is root's.
 test fn the_rebuild_removes_the_tree_and_extracts_as_the_account() -> Bool {
   let lines = map(runner_slot_tree_rebuild_commands(target: deploy_target(), stage: "/var/lib/gunbc/stage", tarball: "/var/lib/gunbc/stage/runner.tar.gz"), c => join(argv_words(command: c), " "))
   length(lines) == 4
@@ -255,8 +216,6 @@ test fn the_rebuild_removes_the_tree_and_extracts_as_the_account() -> Bool {
     && string_contains(s: nth(xs: lines, i: 3), pattern: "-rf /var/lib/gunbc/stage")
 }
 
-// A CI SLOT'S REBUILD IS THE SAME SEQUENCE UNDER ITS OWN ROLE: recreated owned by the host's job user at the
-// CI mode and extracted as that user, never as the deploy account and never owner-only.
 test fn a_ci_slot_rebuild_extracts_as_its_job_user() -> Bool {
   let lines = map(runner_slot_tree_rebuild_commands(target: ci_target(), stage: "/var/lib/gunbc/stage", tarball: "/var/lib/gunbc/stage/runner.tar.gz"), c => join(argv_words(command: c), " "))
   length(lines) == 4
@@ -267,10 +226,6 @@ test fn a_ci_slot_rebuild_extracts_as_its_job_user() -> Bool {
     && !string_contains(s: nth(xs: lines, i: 2), pattern: "ghdeploy")
 }
 
-// THE EXTRACT LEAVES THE TREE AT THE MODE THE REBUILD MADE IT. The runner archive's leading `./` entry is
-// drwxr-xr-x, and GNU tar re-applies an existing directory's archived metadata to it, so L2 run 41154097819
-// (2026-10-31) extracted into a 0700 tree and left it 0755; the owner-only readback refused it. RED: the
-// default extract argv, without --no-overwrite-dir.
 test fn the_rebuild_extract_preserves_the_owner_only_tree_mode() -> Bool {
   let lines = map(runner_slot_tree_rebuild_commands(target: deploy_target(), stage: "/var/lib/gunbc/stage", tarball: "/var/lib/gunbc/stage/runner.tar.gz"), c => join(argv_words(command: c), " "))
   string_contains(s: nth(xs: lines, i: 2), pattern: "-C /opt/actions-runner/srv1-02")
@@ -278,10 +233,6 @@ test fn the_rebuild_extract_preserves_the_owner_only_tree_mode() -> Bool {
     && length(filter(lines, l => string_contains(s: l, pattern: "--no-overwrite-dir"))) == 1
 }
 
-// THE ARCHIVE IS WRITABLE BY ROOT ALONE BETWEEN ITS DIGEST CHECK AND ITS EXTRACTION (review 87894): the
-// stage is a member of the root-owned host-state tree, never the /tmp the CI slots' jobs share; it is
-// removed and recreated root-owned before the fetch, and the fetch runs as root. An unelevated fetch or
-// a /tmp stage would let a pull-request job swap the verified archive before the deploy account extracts it.
 test fn the_runner_archive_stage_is_written_by_root_alone() -> Bool {
   let stage = runner_slot_stage_dir()
   let lines = map(deploy_slot_runner_stage_fetch_commands(stage: stage, url: "https://example.invalid/runner.tar.gz", tarball: join([stage, "/runner.tar.gz"], "")), c => join(argv_words(command: c), " "))
@@ -296,8 +247,6 @@ test fn the_runner_archive_stage_is_written_by_root_alone() -> Bool {
     && string_contains(s: nth(xs: lines, i: 2), pattern: join([stage, "/runner.tar.gz"], ""))
 }
 
-// AN ELEVATED LEG BEGINS WITH SUDO AS extdeps.sudo.elevation INVOKES IT, read from that authority
-// rather than spelled here.
 fn elevated_prefix() -> String {
   join([sudo_program().invocation as String, " "], "")
 }
@@ -309,21 +258,10 @@ fn nth(xs: List<String>, i: Int) -> String {
   }
 }
 
-// THE ACCOUNT IS A SYSTEM ACCOUNT WITH A HOME AND NO LOGIN SHELL, the argv the administrator runs.
 test fn the_deploy_account_is_created_with_a_home_and_no_login() -> Bool {
   map(executor_privileged_operation_argv(op: deploy_slot_account_operation()), w => w as String)
     == ["/usr/sbin/useradd", "--system", "--create-home", "--home-dir", "/home/ghdeploy", "--shell", "/usr/sbin/nologin", "ghdeploy"]
 }
-
-// ---------------------------------------------------------------------------
-// A NEVER-INSTANTIATED SLOT: ABSENCE IS A FACT, NOT A FAILURE (the parent's ruling on converge run
-// 43448221797, butch's first apply). A fresh host's slot has no loaded unit AND -- proven by an
-// elevated existence read -- no install tree. It has nothing to drain and nothing to bracket; its
-// build belongs to the post-write actuation step, ordered after the unit template, the cap drop-ins
-// and the manager reload, so the first enable+start names a unit file that exists and the first load
-// takes its caps from drop-ins that exist. The REDs below are the run's three failures re-said as
-// claims that go red when the behavior is wrong.
-// ---------------------------------------------------------------------------
 
 fn step_queued_first_install(s: RunnerSlotTreeStep) -> Bool {
   match s {
@@ -346,12 +284,6 @@ fn step_refused(s: RunnerSlotTreeStep) -> Bool {
   }
 }
 
-// THE EXISTENCE READ ANSWERS FROM LISTING CONTENT, and a refusal is never an absence (parent
-// msg_f4e58911 item 2): presence is decided by the STDOUT of the elevated PARENT LISTING the #16449
-// arm already carries -- not by exit codes, because `sudo -n` exits 1 when it REFUSES, exactly the way
-// an absent entry exits for a bare test. RED CONTROL: a sudo refusal (exit 1, "sudo:" stderr) must land
-// in Unreadable; if someone maps it to TreeAbsent, that arm goes red and butch's tree gets fabricated
-// away. The listing itself is the one #16449 route: the argv equals parent_listing_argv exactly.
 test fn the_existence_read_answers_from_listing_content_and_refusals_are_never_absence() -> Bool {
   (match classify_runner_slot_tree_presence(exit_code: 0, stdout: "srv3-10\nsrv3-11\n", stderr: "", entry: "srv3-11") {
     TreePresent => true
@@ -381,13 +313,6 @@ test fn the_existence_read_answers_from_listing_content_and_refusals_are_never_a
     && runner_slot_tree_presence_entry(slot_dir: "/opt/actions-runner/srv3-11") == "srv3-11"
 }
 
-// BUTCH'S EXACT STATE, DECIDED (the parent's fixture requirement, msg_f4e58911): the template that run
-// 43448221797 itself wrote makes the INSTANCE report LoadState=loaded whether or not it ever STARTED --
-// LOAD is not the discriminator. ACTIVESTATE is: a loaded, INACTIVE (or failed), treeless slot has no
-// process, so it has nothing to drain and nothing to bracket whatever the manager says about loading --
-// NOT INSTANTIATED, first-install route. A treeless slot WITH a process is a real anomaly: REFUSED,
-// typed -- no build under a live unit. A read that did not complete is unreadable, never a guessed
-// absence; a tree that EXISTS is instantiated whatever the unit read says.
 fn reading_with(active: SystemdUnitActiveState) -> SlotReadOutcome {
   SlotRead { reading: SlotActuationReading { unit: "actions-runner@srv3-11.service" as NonEmptyStr, load: UnitLoaded, file: Absent, active: active, result: ServiceResultSuccess, main_pid: NoMainProcess } }
 }
@@ -417,12 +342,6 @@ test fn butch_s_exact_state_takes_the_first_install_route_and_an_active_treeless
     }
 }
 
-// THE FRESH HOST QUEUES IN ONE PASS AND NEVER DRAINS. The role account standing is NOT a gate for the
-// first build: the account gate exists so a rebuild cannot remove a tree someone owns, and a PROVEN
-// absent tree is owned by no one -- so butch, whose accounts this very fleet created before the tree
-// question was ever asked, can still get its first install. RED: making the queue arm drain
-// (tree_rebuilds true) or re-applying the account gate turns this red. Observe-only PENDINGs rather
-// than queues (a plan never actuates); refused elevation REFUSES rather than pretending a build.
 test fn a_never_instantiated_slot_queues_its_first_install_without_draining() -> Bool {
   let t = ci_target()
   step_queued_first_install(s: runner_slot_tree_step(target: t, runner_release: pinned(), account_held: true, instantiation: SlotNotInstantiated, owned: none, release_current: none, mode: FleetHostFilesApply, privilege: AdministratorPrivilegeAvailable))
@@ -435,10 +354,6 @@ test fn a_never_instantiated_slot_queues_its_first_install_without_draining() ->
     && step_refused(s: runner_slot_tree_step(target: t, runner_release: pinned(), account_held: true, instantiation: SlotInstantiationAnomalous { unit: t.unit, detail: "the tree is absent while the unit is active" }, owned: none, release_current: none, mode: FleetHostFilesApply, privilege: AdministratorPrivilegeAvailable))
 }
 
-// A QUEUED SLOT IS NEVER BRACKETED, MASKED OR DRAINED: the one bracket-set function excludes it, while
-// instantiated desired units are still bracketed beside it and the holder exclusion still applies.
-// RED: drop the exclusion and the queued unit re-enters the bracket set -- its name would be masked and
-// its first load stranded behind the mask symlink, run 43448221797's ordering defect reborn.
 test fn a_queued_slot_leaves_the_cap_bracket_set() -> Bool {
   let units = ["actions-runner@srv3-11.service" as NonEmptyStr, "actions-runner@srv3-12.service" as NonEmptyStr]
   let one_queued_one_not = [RunnerSlotTreeQueuedForFirstInstall { unit: "actions-runner@srv3-11.service" as NonEmptyStr }, RunnerSlotTreeRebuilt { unit: "actions-runner@srv3-12.service" as NonEmptyStr }]
@@ -447,8 +362,6 @@ test fn a_queued_slot_leaves_the_cap_bracket_set() -> Bool {
     && map(cap_bracket_units(units: units, holder: HolderNotOnSubject { why: "fixture" }, trees: []), u => u as String) == ["actions-runner@srv3-11.service", "actions-runner@srv3-12.service"]
 }
 
-// THE QUEUE HOLDS NOTHING BACK FROM ACTUATION: the actuation step is where its build runs, immediately
-// before the enable+start. A REFUSED standing still holds activation back with the slot-tree step name.
 test fn a_queued_slot_is_not_held_back_from_actuation() -> Bool {
   match runner_slot_tree_actuation(standing: RunnerSlotTreeQueuedForFirstInstall { unit: "actions-runner@srv3-11.service" as NonEmptyStr }) {
     Absent => true

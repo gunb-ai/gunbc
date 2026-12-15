@@ -14,17 +14,6 @@ import extdeps.tools.gnu_coreutils { readlink_program, ls_program, cat_program, 
 import gunbc.cloudflare.r2_origin { OriginCredentialStanding, OriginCredentialPinned, OriginCredentialUnminted, OriginCredentialMintEntryUnbuilt }
 import gunbc.serving.rented_ninfer_source { RentedArtifactSource, NinferEngineRelease, NinferInstalledFile }
 
-// WHERE A RENTED CARD KEEPS WHAT IT FETCHED, AND THE ONLY COMMANDS THIS PROGRAM MAY ISSUE AGAINST IT. The
-// card's own run.sh ran `rm -f $MD/model.ninfer` before it fetched, and on 2026-10-13 that destroyed a
-// verified model. This module is the RED against that shape: every path a verified artifact can live at is a
-// path this program never removes or overwrites, and the predicate below judges any command sequence against
-// that rule so a run.sh-shaped sequence is refused by the same code that admits this program's own.
-//
-// THE LAYOUT. Each artifact lives at <root>/sha256/<digest>. A fetch writes <root>/partial/<digest>.<attempt>,
-// a verified rename moves it into place on the same filesystem, and the path the engine reads is a symlink
-// switched by rename only (a sibling `.next` link renamed over it), never removed and recreated. The kernel
-// fact that decides why the model path is not on tmpfs (O_DIRECT is rejected there) is owned by
-// gunbc.host.host_software_surface; this module cites it and restates nothing of it.
 type ServingStoreRoots {
   root: NonEmptyStr
   model_link: NonEmptyStr
@@ -47,8 +36,6 @@ fn serving_link_next_path(roots: ServingStoreRoots) -> String {
   join([roots.model_link as String, ".next"], "")
 }
 
-// WHAT THE LAB READ BACK FROM THE CARD before this program acts, as supplied values: the program decides over
-// readings and never over its own earlier commands.
 type ServingCopyReading
   = ServingCopyVerified
   | ServingCopyAbsent
@@ -64,10 +51,6 @@ type ServingFetchResult
   = ServingFetchSucceeded
   | ServingFetchFailed { cause: NonEmptyStr }
 
-// THE FETCH LEG REFUSES ON ITS CREDENTIAL BEFORE IT BUILDS A COMMAND. A read token for the models bucket is
-// not minted into custody (OriginCredentialMintEntryUnbuilt), so there is nothing to sign a request with;
-// the leg refuses typed on the arm rather than reaching for a key. No R2 key or API key from the card's
-// run.sh is copied or used here: the operator owes rotating them.
 type ServingFetchLeg
   = ServingFetchRefusedMintEntryUnbuilt { secret_id: NonEmptyStr }
   | ServingFetchRefusedCredentialUnminted { secret_id: NonEmptyStr }
@@ -89,18 +72,11 @@ fn serving_fetch_leg_text(leg: ServingFetchLeg) -> String {
   }
 }
 
-// THE COMMANDS AFTER A FETCH ATTEMPT, over the readback of the digest path taken before it. Only an observed
-// ABSENCE promotes (a rename into place); a copy already verified there is never the destination of a rename,
-// so a late-arriving fetch result is dropped with its own partial. A failed fetch removes ONLY its own
-// partial. Stale partials from a crashed attempt are not removed here: they are S5 release's population.
 type ServingArtifactSequence
   = ServingArtifactCommands { commands: List<ArgvCommand> }
   | ServingArtifactRefusedCopyDiffers { observed: Sha256Digest, own_partial_cleanup: List<ArgvCommand> }
   | ServingArtifactRefusedCopyUnreadable { cause: NonEmptyStr, own_partial_cleanup: List<ArgvCommand> }
 
-// A copy at the content-addressed path that differs from its digest, or cannot be read, is a deficit this
-// program does not repair: it refuses typed with what it observed, and carries only the removal of its OWN
-// partial. The path itself is never a removal or overwrite target (S5 release owns deletion).
 fn serving_artifact_sequence(
   roots: ServingStoreRoots,
   digest: Sha256Digest,
@@ -131,8 +107,6 @@ fn serving_artifact_commands(sequence: ServingArtifactSequence) -> List<ArgvComm
   }
 }
 
-// THE MODEL LINK SWITCH, to a digest path the caller has verified: a sibling link is created and renamed over
-// the live one, so the engine never sees the path absent. Already pointing at the verified path is a no-op.
 type ServingLinkSwitch
   = ServingLinkSwitchNoop
   | ServingLinkSwitchCommands { commands: List<ArgvCommand> }
@@ -153,11 +127,6 @@ fn serving_link_switch(roots: ServingStoreRoots, digest: Sha256Digest, link: Ser
   }
 }
 
-// THE ENGINE: EXTRACT INTO STAGING, VERIFY THE INSTALLED FILES, THEN RENAME INTO PLACE. The shipped tarball's
-// own digest is unpinned (gunbc.serving.rented_ninfer_source RentedTarballUnobserved), so the install is
-// judged on the INSTALLED binary and rev file against the release's NinferInstalledFile pins. That dissolves
-// the tarball obligation only partially: it shows the installed bytes are the pinned bytes, never that the
-// tarball is the one a store holds.
 type ServingInstalledFileReading
   = ServingInstalledFileRead { bytes: ByteSize, sha256: Sha256Digest }
   | ServingInstalledFileUnreadable { cause: NonEmptyStr }
@@ -199,7 +168,6 @@ fn serving_engine_staging_directory(roots: ServingStoreRoots, engine: NinferEngi
   join([roots.root as String, "/partial/engine.", engine.release_name as String, ".", attempt as String], "")
 }
 
-// THE RENAME INTO PLACE EXISTS ONLY FOR A VERIFIED ENGINE, and a refusal names the file and the figure.
 type ServingEnginePromotion
   = ServingEnginePromoted { commands: List<ArgvCommand> }
   | ServingEngineRefused { verdict: ServingEngineVerdict }
@@ -216,12 +184,6 @@ fn serving_engine_promotion(roots: ServingStoreRoots, engine: NinferEngineReleas
   }
 }
 
-// THE PREDICATE: A SEQUENCE THAT REMOVES OR OVERWRITES A PROTECTED PATH IS REFUSED. The protected set is the
-// verified digest paths, the live link's target and the live link itself. Read-only programs may name them;
-// rm may not name one or any directory containing one; mv and ln may not take one as a destination or a
-// source, except the single legal switch: renaming this program's own `.next` link onto the model link.
-// A path that merely contains a protected path as a directory prefix is covered, so `rm -f <root>/sha256`
-// cannot slip through as a parent.
 type ServingProtectedPaths {
   paths: List<String>
   model_link: String
@@ -237,8 +199,6 @@ fn serving_names_protected(argument: String, protected: ServingProtectedPaths) -
     || serving_covers(argument: argument, protected: protected.model_link)
 }
 
-// Read-only is a fact of the modeled program identity, not of a spelling: each row is the identity its own
-// extdeps module declares. curl is absent (its -o writes a file).
 fn serving_read_only_program(program: ProgramIdentity) -> Bool {
   program == sha256sum_program() || program == readlink_program() || program == stat_program() || program == ls_program() || program == cat_program() || program == test_program()
 }
@@ -247,8 +207,6 @@ fn serving_operand_words(command: ArgvCommand) -> List<String> {
   filter(command.arguments, a => !starts_with(s: a, prefix: "-"))
 }
 
-// A relative operand cannot be judged against absolute protected paths without the working directory, so
-// it is treated as endangering (fail closed) rather than skipped.
 fn serving_relative_operand(argument: String) -> Bool {
   !starts_with(s: argument, prefix: "/")
 }
@@ -261,8 +219,6 @@ fn serving_destination_forbidden(destination: String, protected: ServingProtecte
   serving_names_protected(argument: destination, protected: protected) || destination == protected.model_link
 }
 
-// A command with no absolute operand where one is required has no destination to judge: it is endangering
-// (fail closed), never a fabricated empty path.
 fn serving_mutating_endangers(invocation: String, command: ArgvCommand, protected: ServingProtectedPaths) -> Bool {
   let operands = serving_operands(command: command)
   match last(operands) {
@@ -288,11 +244,6 @@ fn serving_mutating_endangers(invocation: String, command: ArgvCommand, protecte
   }
 }
 
-// An operand with a `.` or `..` segment or a doubled slash names a path by a spelling the string comparison
-// cannot place (`<root>/partial/../sha256/<digest>` is neither equal to nor inside the protected path), so it
-// refuses with the relative operands. Symlinked directories are not followed: the layout creates none.
-// A flag that carries a path or a value (`--target-directory=DIR`) names a destination inside the flag itself,
-// where the operand filter would drop it, so it refuses with the unplaceable spellings.
 fn serving_flag_carries_path(argument: String) -> Bool {
   starts_with(s: argument, prefix: "-") && (string_contains(s: argument, pattern: "/") || string_contains(s: argument, pattern: "="))
 }
@@ -302,8 +253,6 @@ fn serving_unplaceable_spelling(argument: String) -> Bool {
     || ends_with(s: argument, suffix: "/..") || ends_with(s: argument, suffix: "/.")
 }
 
-// A relative operand cannot be placed against the absolute protected set, so every program off the read-only
-// list that carries one is refused BEFORE the per-program branches (mv and ln included).
 fn serving_command_endangers(command: ArgvCommand, protected: ServingProtectedPaths) -> Bool {
   let invocation = command.program.invocation as String
   if serving_read_only_program(program: command.program) {
@@ -317,4 +266,3 @@ fn serving_command_endangers(command: ArgvCommand, protected: ServingProtectedPa
 fn serving_sequence_endangers(commands: List<ArgvCommand>, protected: ServingProtectedPaths) -> Bool {
   any(xs: commands, predicate: fn(c) { serving_command_endangers(command: c, protected: protected) })
 }
-

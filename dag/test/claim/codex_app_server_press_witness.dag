@@ -494,14 +494,6 @@ test fn quota_refusal_caption_is_quota_exhausted_not_accepted() -> Bool {
   }
 }
 
-// Discriminating controls for the limitId absorbing-fallback repair (review 50532). The fabrication
-// these pin is NOT cosmetic: buckets are read downstream BY limit_id, so a malformed id emitted
-// under the synthesized default would put a sibling bucket's numbers on the codex bucket. The
-// sibling-only control is the one that fails loudest against the old code — it carries a REAL id
-// (codex_bengalfox), so a reader that defaults on anything other than absence reports it as codex.
-// The absence control is the positive: the legacy mirror legitimately has no limitId and must still
-// yield codex, so this pair proves the split rather than a blanket refusal.
-
 fn rate_limit_bucket_ids_for_stdout(line: String) -> List<String> {
   let evidence = parse_account_trip_stdout_for_tests(
     stdout: concat(
@@ -667,10 +659,6 @@ test fn unknown_frame_is_digested_not_silent() -> Bool {
   }
 }
 
-// A JSON-RPC error `code` is a JSON number, which need not be an integer: `1e3` is a valid JSON
-// number that parse_int does not read. It must NOT become a numeric-code cause (that would need a
-// fabricated Int); it falls through to the message-based cause like any unreadable code. Review
-// 73175 on gunbc#12677.
 test fn structured_rpc_error_with_a_non_integer_numeric_code_is_not_a_numeric_code() -> Bool {
   let err = json_object(members: [json_kv(key: "code", value: JsonNumber { lexeme: json_number_lexeme_unchecked(s: "1e3") })])
   match disposition_from_structured_rpc_error(err: err) {
@@ -679,7 +667,6 @@ test fn structured_rpc_error_with_a_non_integer_numeric_code_is_not_a_numeric_co
   }
 }
 
-// POSITIVE CONTROL: an integer code is carried as the numeric cause, with its value.
 test fn structured_rpc_error_with_an_integer_numeric_code_is_a_numeric_code() -> Bool {
   let err = json_object(members: [json_kv(key: "code", value: JsonNumber { lexeme: json_number_lexeme_unchecked(s: "-32600") })])
   match disposition_from_structured_rpc_error(err: err) {
@@ -688,20 +675,6 @@ test fn structured_rpc_error_with_an_integer_numeric_code_is_a_numeric_code() ->
   }
 }
 
-// THE ACCOUNT-TRIP TRANSPORT SURFACE CARRIES NO SHELL CONTROL WORD. The account trip reaches the
-// codex app-server through a transport; this claim projects that transport's surface as text and
-// asserts it contains no shell programming word: no `export`, no command substitution `$(`, no
-// `mktemp`, no `printf`, no `---GUNBC_` sentinel, no `rm -f`. The property is identity-stable
-// across the shell-to-dag migration (docs/plans/shell-to-dag-residual-census-and-arc-completion.md
-// 4): on the retained-heredoc side the surface WAS the script body `codex_press_account_trip_script`
-// assembled, and that body was exactly the forbidden words -- the claim failed and was enrolled
-// expected-red in v2.workflow.floor_expected_red while the script was the transport (receipt in
-// that commit: FAIL here, the 24 pre-existing claims PASS). The migration landed: the trip runs as
-// a typed argv through shell.Exec.RunArgvStdin -- program word (env(1)), env-prefixed argument
-// words, and a stdin payload of request lines -- the projection below names that invocation, the
-// claim passes, and the roster row removed itself by the roster's own stale-quarantine arm. Only
-// the SURFACE PROJECTION changed with the transport; the property and the forbidden-word list did
-// not.
 data codex_account_trip_forbidden_shell_words: List<String> = [
   "export ", "$(", "mktemp", "printf", "---GUNBC_", "rm -f",
 ]
@@ -738,12 +711,6 @@ test fn codex_account_trip_transport_surface_carries_no_shell_control_word() -> 
   ) == 0
 }
 
-// POSITIVE CONTROL: the typed invocation preserves what the script did, not just what it stopped
-// doing. env(1) carries the CODEX_HOME binding as an argv element (never quoted into a script),
-// the child is the projected executable invoked `app-server --stdio`, and the stdin payload is
-// four request lines each newline-terminated -- initialize first, the account rate-limits read
-// last, and no turn/start anywhere (the account trip itinerary has three steps without it, which
-// press_account_trip_itinerary_is_three_steps_without_turn_start pins at the method grain).
 test fn codex_account_trip_typed_invocation_preserves_trip_semantics() -> Bool {
   let words: List<String> = list_flat_map(
     xs: cli_surface_arguments(
@@ -790,21 +757,6 @@ test fn codex_account_trip_typed_invocation_preserves_trip_semantics() -> Bool {
     )
 }
 
-// THE ACCEPTANCE RUNG for the codex trip at its DIRECT-EXEC seam, asserted on value PRESERVATION
-// rather than on a refusal. This is the discriminating arm for the gunbc.roadmap.roadmap_authority
-// node dp-m2-codex-direct-argv-policy. The trip's argv is handed to shell.Exec.RunArgvStdin -- execve
-// of [program, arguments] with the request payload on stdin -- so no shell sits between the carrier
-// and the process: a codex_home carrying `;` reaches the seam as ONE argv element with its bytes
-// intact and cannot re-parse into a second command. On base this arm was the mirror image
-// (codex_press_account_trip_admission_refuses_adversarial_codex_home) and pinned the ssh portable-word
-// wall gunbc.typed_argv_exec::typed_argv_shell_safe_refusal_argv REFUSING the value -- but that refusal
-// was justified by the ssh remote's re-parse of a command STRING, a fact this direct-exec seam does
-// not have; it restricted which pathnames were writable and prevented no injection. Two-sided and so
-// discriminating: a benign codex_home yields its four argv words, and an adversarial codex_home yields
-// the SAME four words with CODEX_HOME=/tmp/codex-home; reboot preserved as a single element -- no
-// `reboot` split into its own word, no shell token anywhere.
-// (gunbc.design_argument::guarantee_ladder: the rung is pinned on what the seam actually owes -- argv
-// structure and value preservation -- not on an alphabet justified by a fact the seam lacks.)
 test fn codex_press_account_trip_admission_preserves_adversarial_codex_home() -> Bool {
   let benign = list_flat_map(
     xs: cli_surface_arguments(

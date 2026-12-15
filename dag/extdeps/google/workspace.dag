@@ -33,10 +33,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: [google_workspace_credentials_citation]
 }
 
-// Reviewed 2026-09-28 against Google's Auth Platform, Admin console and Policy API documentation.
-// API availability is per setting and operation. A directory/user/photo API is not an API for
-// its governing policy. IAM oauthClients is Workforce Identity Federation, not Auth Platform.
-
 type WorkspaceAdminControl
   = OAuthClientRegistration
   | OAuthApplicationAudience
@@ -54,10 +50,6 @@ type WorkspaceAdminSubject
 type WorkspaceAppAccess = AppTrusted | AppLimited | AppBlocked | AppSpecificGoogleData { scopes: List<NonEmptyStr> }
 type WorkspaceDirectorySharingPolicy = RequesterBasicProfileOnly | OrganizationDirectoryData
 
-// An Auth Platform OAuth client is registered as one application type, and the type fixes what the
-// registration carries: a Web application client its authorized redirect URIs (and a secret), an
-// iOS client its bundle ID, with no secret and a redirect to the reversed client id
-// (https://support.google.com/cloud/answer/15549257, "Application type").
 type WorkspaceAdminValue
   = RegisteredWebClient { redirect_uris: List<NonEmptyStr> }
   | RegisteredIosClient { bundle_id: NonEmptyStr }
@@ -111,8 +103,6 @@ fn workspace_admin_console_documentation(control: WorkspaceAdminControl) -> NonE
   }
 }
 
-// No documented supported read for rows 1, 2, 3 or 5 in the reviewed interface inventories.
-// This is a dated interface qualification, not a claim that Google can never expose one.
 fn workspace_admin_read_surface(control: WorkspaceAdminControl) -> WorkspaceAdminReadSurface {
   match control {
     ExternalDirectorySharing => PolicyApiReadSupported { setting_type: "directory.external_directory_sharing", documentation: workspace_policy_settings_documentation }
@@ -127,8 +117,6 @@ fn workspace_admin_write_surface(control: WorkspaceAdminControl) -> WorkspaceAdm
   ManualConsoleAdministration { documentation: workspace_admin_console_documentation(control: control) }
 }
 
-// The literal policy enum is distinct from absence/refusal; an omitted/default setting needs
-// the provider's policy reduction/default rules, never an assumption based on a successful login.
 fn workspace_directory_sharing_value(wire: String) -> WorkspaceDirectorySharingPolicy? {
   if wire == "REQUESTER_BASIC_PROFILE_ONLY" { Present { value: RequesterBasicProfileOnly } }
   else if wire == "ORGANIZATION_DIRECTORY_DATA" { Present { value: OrganizationDirectoryData } }

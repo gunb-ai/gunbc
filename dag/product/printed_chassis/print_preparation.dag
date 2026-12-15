@@ -28,15 +28,9 @@ import product.printed_chassis.print_preparation_kernel {source}
 import product.printed_chassis.slice_run {slice_profile_in}
 import extdeps.shell
 
-// Product decisions stay in modeled inputs; the kernel applies rigid transforms,
-// checks the realized solids, and preserves instance names through the archive.
 type PlatePlacement {id:String,rx:Int,ry:Int,rz:Int,x_um:Micrometer,y_um:Micrometer}
 type PlatePreparation {placements:List<PlatePlacement>,support_free:List<String>}
 data deposited_path_edge_allowance_um:Micrometer=micrometer(count: 250)
-// How far a vertex of a sliced part's mesh may sit from the surface of its CAD solid in the declared print pose.
-// The packer tessellates at the export's 1 um linear tolerance and the slicer stores vertices as single-precision
-// floats (about 10 um at the A1 mini's 180 mm), so a conforming plate reads a few um; a wrong tilt, a dropped pose
-// or a mirrored chiral part moves vertices by millimetres. It bounds pose conformance, not print accuracy.
 data print_pose_conformance_tolerance_um:Micrometer=micrometer(count: 50)
 fn placement_admitted(p:PlatePlacement) -> Bool {
  preserves_print_plane(rx:p.rx,ry:p.ry) && p.id!="" && micrometer_count(m: p.x_um)>=0 && micrometer_count(m: p.y_um)>=0 && all([p.rx,p.ry,p.rz],n=>n==0||n==90||n==180||n==0-90||n==0-180)
@@ -53,15 +47,9 @@ fn run_kernel(cad_runtime:CadRuntimeReady,script:String,call:String) -> ProcessE
  match run_shell_command_capture(command:cad_program_command(c:cad_runtime,script_path:script),transport:LocalExec) {ProcessRefused {exit_code:_,stderr:e}=>exit_failure(reason:e) ProcessOutputAbsent=>ExitSuccess ProcessOutputPresent {text:_}=>ExitSuccess}
 }
 
-// THE SLICER PROFILES ARE MATERIALIZED ONCE PER INVOCATION, from the recipe and the verified Orca
-// archive, and every plate of one request slices against those bytes. The readback requirements
-// are the same profiles' values for the keys this product admits on, so the sliced archive is
-// checked against what was fed rather than against a second hand-written table.
 type StagedProfiles sole_constructor {machine:String,filament:String,process:String,required:JsonValue}
 type RecipeStaging = RecipeStaged {profiles:StagedProfiles} | RecipeStagingRefused {cause:NonEmptyStr}
 
-// The start and end G-code are read back too: they are what a plate-cycler recipe changes, and the
-// readback is what shows the sliced project carries the swap rather than the profile's stock end.
 data required_machine_keys: List<String> = ["printer_model","nozzle_diameter","machine_start_gcode","machine_end_gcode"]
 data required_filament_keys: List<String> = ["filament_type","nozzle_temperature","textured_plate_temp"]
 data required_process_keys: List<String> = ["print_sequence","wall_loops","sparse_infill_density","enable_support","support_type","support_threshold_angle","support_on_build_plate_only","support_top_z_distance","support_bottom_z_distance","support_object_xy_distance","brim_type","brim_width"]
@@ -125,18 +113,12 @@ fn prepare(runtime:PrintRuntimeReady,cad:String,plan:PlatePreparation,output:Str
  }
 }
 
-// Read an existing immutable archive through the same process observer as admission.
-// Retrospective evidence never authorizes a start or rewrites an original receipt.
 fn observe_process_batch(projects_json:String,output:String) -> ProcessExit {
  if !starts_with(s:output,prefix:"/") || !shell.Mkdir.Parents(path:output as FilePath).success {return exit_failure(reason:"Observation output must be an absolute writable directory")}
  let cad_runtime=match observe_cad_runtime(tree:host_state_tree()) {CadRuntimeObserved {runtime:c}=>c CadRuntimeRefused {reason:why}=>return exit_failure(reason:why)}
  run_kernel(cad_runtime:cad_runtime,script:concat(output,"/process-reader.py"),call:join(["\nprojects=json.loads(",literal(s:projects_json),")\nassert isinstance(projects,list) and projects and all(isinstance(p,str) and p for p in projects)\nfor project in projects:\n    report=observe_archived_process(project)\n    (pathlib.Path(",literal(s:output),")/(report['project_sha256']+'.process.json')).open('x').write(json.dumps(report,indent=2)+'\\n')\n"],""))
 }
 
-// SEVERAL PREPARED PLATES, ONE JOB (print_preparation_kernel join_plates). Each part is an archive that
-// prepare sliced and read back on its own, named by the digest its readback reported; the join re-hashes
-// each, refuses parts sliced with different settings, and writes the joined archive create-new with a
-// receipt beside it (<output>.join.json) whose project_sha256 is the job's digest.
 type JoinedPart {path:String,digest:Sha256Digest}
 fn join_prepared(runtime:PrintRuntimeReady,parts:List<JoinedPart>,output:String) -> ProcessExit {
  let listed=serialize_json(v:json_array(elements:map(parts,p=>json_object(members:[json_kv(key:"path",value:json_string(s:p.path)),json_kv(key:"project_sha256",value:json_string(s:p.digest.hex as String))]))))

@@ -47,22 +47,6 @@ type ResolveFuncSigsResult {
   diagnostics: List<ErrorNode>
 }
 
-// Cost shape (gunbc.design_argument::how_to_work bare-minimum cost): ResolvedFuncEnv.parents is the module's transitive import
-// closure held FLAT — precedence-ordered (first = highest precedence: the last direct import's
-// closure first, then earlier imports'; own local always wins before any parent), merged by env
-// name: the first occurrence keeps its position and every occurrence's admitted names are unioned.
-// The prior shape nested each parent env recursively and lookup walked the shared import DAG as a
-// TREE with no visited state, so a shared ancestor was probed once per PATH, not per module
-// (measured: identical 541 signature requests cost 53.3M env probes, and 902.8M after one merge
-// widened the host-effect closure by 54 modules — 16.95x from visibility alone), with a quadratic
-// parents-prefix copy per recursion step. Flattening at the two assembly points (resolve_func_sigs
-// at typecheck time; rewire_func_env_parent_links post-fold) makes lookup one ordered scan over
-// closure members' own local maps: probes are bounded by distinct closure modules, never paths. The
-// name merge is load-bearing: without it flat lists compose additively along every import path and
-// the list length re-becomes the path count. Shadowing is preserved exactly — the old deep-first,
-// last-import-first walk linearizes to closure-of-last-import before closure-of-earlier-imports,
-// and a member's own local precedes its parents' contributions.
-
 fn flatten_parent_envs(direct_parents: List<ResolvedFuncEnv>) -> List<ResolvedFuncEnv> {
   merge_func_env_views_by_owner(views: flat_map(direct_parents |> reverse, p => concat([p], p.parents)))
 }
@@ -81,14 +65,6 @@ fn merge_func_sig_maps(base: Map<String, ResolvedFuncSig>, incoming: Map<String,
   )
 }
 
-// UNION BEFORE DEDUPLICATION, AND THE ORDER IS THE WHOLE POINT.
-//
-// Two separate direct imports can reach the SAME real owner through different flattened
-// closures, so one selective view of that owner can be empty while another carries the name the
-// author listed. Deduplicating by owner first would keep whichever view came first and discard
-// the other, silently suppressing an EXPLICITLY imported name -- a narrowing defect, not a
-// widening one. Union the admitted locals per real owner, then deduplicate; the result is a
-// function of the view SET rather than of import order.
 fn merge_func_env_views_by_owner(views: List<ResolvedFuncEnv>) -> List<ResolvedFuncEnv> {
   let merged = fold(views, init: FuncEnvViewMerge { by_owner: empty_map(), owner_order: [] }, f: (acc, view) =>
     match map_get(acc.by_owner, view.name) {
@@ -122,65 +98,15 @@ type ParentSigScan {
   first_parent: String?
 }
 
-// namespace-resolution-design.md 13 / 8 step 1, fn path. `ResolvedFuncSig?` overloaded Absent as
-// "keep looking" -- the census fallback fires on it -- so a refusal had nowhere to go, and the
-// first-hit over func_env.parents was the fn silent-pick class (fn_parent_first_hit) with NO
-// refusal arm at all. FuncSigLookup is the 3-state outcome: FuncSigResolved binds,
-// FuncSigUnresolved means no admissible callable answered (the census fallback may still run),
-// FuncSigAmbiguous carries every candidate and REFUSES -- it never falls through to a fallback.
-// Under ImportScoped (host bracket false) the first-hit behaviour remains until the downstream
-// production flip; under NamespaceOnlyY the candidates are COLLECTED and then decided.
-// Own-module local hit stays first on both arms.
-//
-// WHAT THE 2026-08-22 CUT CHANGED, because the paragraph above was true when written and
-// described a wall that could not describe the collision it was built for (gap-analysis row 30).
-// Two independent mechanisms kept FuncSigAmbiguous unreachable for a cross-authority collision,
-// and either one alone leaves the class open:
-//
-//   (a) THE CANDIDATE SET WAS NEVER ASSEMBLED. `lookup_func_sig` asked this environment first
-//       and consulted the global/builtin path ONLY on the Unresolved arm, so a declared
-//       `map_get` and the registered builtin `map_get` were never co-candidates -- the declared
-//       one won by SHORT-CIRCUIT, and the arm was reachable only among declarations. The fix is
-//       here and in `v1.compiler.infer_lookup` `callable_lookup_over_candidates`: one admissible
-//       level is collected whole, then decided.
-//   (b) WHERE AMBIGUITY WAS CONSTRUCTED, ONE PROJECTION ERASED IT. `func_sig_if_resolved` mapped
-//       FuncSigAmbiguous to the same Absent that means "no such signature", and ten call sites
-//       read the seed's inference through it. That projection is deleted; see its replacement's
-//       note in `v1.compiler.infer_lookup`.
-//
-// The lesson this file keeps: a variant that exists, is named, and is documented as refusing
-// still establishes nothing while nothing can construct it for the class it was built for. A
-// grep for `FuncSigAmbiguous` reported this wall as built for as long as that was true.
-
-// WHAT A CALLABLE NAME CAN RESOLVE TO, AS AN IDENTITY RATHER THAN A SPELLING.
-//
-// FuncSigAmbiguous carried List<String> and the strings were built at the point of refusal by
-// pasting an owner path onto the referenced name. That is enough to print and not enough to
-// decide with: it cannot represent a REGISTERED BUILTIN at all, and a builtin is one half of
-// the collision this vocabulary exists to describe (gap-analysis row 30 -- `map_get` is both
-// `v2.std.collection.map_get` returning Outcome<Optional<V>> and a builtin returning
-// Optional<V>). So the candidate is the identity, and the label is a projection of it.
-// DeclaredCallableIdentity IS NOT DECLARED HERE ANY MORE. It moved to v1.std.core because
-// CallTargetIdentity -- which lives there, below this module -- now carries one, and a second
-// spelling of the pair in this file to break the import direction would be the nicknaming defect
-// gunbc.design_argument::single_authority names. The reasoning for the record itself travels with the declaration.
-
 type CallableIdentity
   = DeclaredCallable { identity: DeclaredCallableIdentity }
   | BuiltinCallable { primitive_name: String }
 
-// `is_builtin` used to sit beside `identity` here. It was a second representation of the fact
-// the identity variant already carries, and the decision below now reads the variant, so the
-// two could no longer disagree only because nothing consulted the Bool. Deleted rather than
-// kept in sync (gunbc.design_argument::minimize_redundancy, gunbc.design_argument::single_authority).
 type CallableCandidate {
   identity: CallableIdentity
   sig: ResolvedFuncSig
 }
 
-// The one rendering of a candidate for human-facing diagnostics. `<builtin:map_get>` is spelled
-// with the brackets deliberately: it is not a qualified name and must not read as one, because
-// the repair for it is not "qualify it" -- there is nothing to qualify.
 fn callable_identity_label(identity: CallableIdentity) -> String {
   match identity {
     DeclaredCallable { identity: identity } => concat(identity.owner_module_path, ".", identity.decl_name)
@@ -192,90 +118,20 @@ fn callable_candidate_labels(candidates: List<CallableCandidate>) -> List<String
   candidates |> map(c => callable_identity_label(identity: c.identity))
 }
 
-// THE OWNER IS PART OF THE RESOLUTION, NOT RECONSTRUCTIBLE AFTER IT.
-//
-// FuncSigResolved binds a signature AND the exact declaration it came from. A consumer that
-// needs the target's identity -- emission target selection is the first -- must take it from
-// here rather than re-running a lookup at a grain where the lexical scope that decided it has
-// already been discarded. That re-lookup is the authority-substitution class: the leaf spelling
-// survives into emission and a same-named unrelated declaration answers for the one inference
-// actually chose.
 type FuncSigLookup
   = FuncSigResolved { sig: ResolvedFuncSig, declared: DeclaredCallableIdentity }
   | FuncSigUnresolved
   | FuncSigAmbiguous { candidates: List<CallableCandidate> }
 
-// THE DIRECT-CALL SITE'S OUTCOME, PARTITIONED SO ABSENCE CANNOT BE READ AS AUTHORITY.
-//
-// FuncSigLookup answers three constructors, but at the ExprCall seam FuncSigUnresolved carries
-// FOUR distinct states: a legitimate BUILTIN callable (v1.compiler.lookup
-// resolved_plain_call_target_for_outcome answers it from BuiltinCallableResolved), a
-// BODY-LOCAL or PARAMETER callee that a scope-shadow pre-step answered for, and a GENUINELY
-// MISSING declaration. The consumer then narrowed all of it to `ResolvedFuncSig?` and answered
-// `Absent => true` for "formal authority available" with an empty refusal reason, so a call whose
-// signature could not be found was typed against an EMPTY formal list and accepted -- absence of
-// all authority read as affirmative authority.
-//
-// THE COLLAPSE IS NOT A SLIP; IT IS WHAT A CONSUMER MUST DO WHEN ITS CARRIER CANNOT SAY
-// "BUILTIN". Flipping the arm alone is provably inert (both consumers independently conjoin
-// `sig != none`), and flipping it AND removing those guards refuses every builtin call in the
-// corpus -- a fail-open traded for an over-refusal. The repair is therefore the partition, so
-// that AVAILABILITY IS WHICH CONSTRUCTOR IS HELD rather than a Bool needing an interpretation for
-// "there is no formal authority because there is no declaration".
-//
-// This file has already made this exact decision once: the note above records that
-// `func_sig_if_resolved` mapped FuncSigAmbiguous onto the same Absent that means "no such
-// signature", and that projection was DELETED for being an erasure. The direct-call site
-// re-committed the identical collapse INLINE rather than through the shared projection, which is
-// why deleting the shared one did not reach it.
 type CallTargetOutcome
   = DeclaredCallableResolved { sig: ResolvedFuncSig, declared: DeclaredCallableIdentity }
   | DeclaredCallableIdentityResolved { declared: DeclaredCallableIdentity, borrowed_declaration: Node }
-  // THE PRIMITIVE IS THE ANSWER; `declared` is not a second answer, it is what the resolution had in
-  // hand. A bare builtin with no declaration anywhere (an empty-collection constructor) carries none,
-  // and the interpreter realizes it or refuses with its located refusal. Where the head IS a
-  // declaration in scope -- imported or the site's own module -- the producer names it, so the record
-  // built from this outcome can carry `projected_from` the way `resolved_declaration_call_target` does
-  // for a declaration-resolved call. Without it the interpreter holds a primitive it cannot realize and
-  // no declaration to realize it through, which is the deficit that made the wet regen route refuse on
-  // `chars` imported from std.host_text at dag/extdeps/tailscale/serve.dag:400.
   | BuiltinCallableResolved { primitive_name: String, declared: DeclaredCallableIdentity? }
   | LocallyBoundCallee { name: String, binding: TypeBinding }
   | CallableUnresolved { name: String }
   | CallableAmbiguous { candidates: List<CallableCandidate> }
   | LocallyBoundBindingMissing { name: String }
-// DeclaredCallableIdentityResolved IS "THE DECLARATION IS KNOWN, ITS SIGNATURE IS NOT".
-// `func_sig_from_global_bare` admits a borrowed census declaration only when it can also produce a
-// RETURN TYPE for it, evidenced by `params > 0 || inferred != none || type_annotation != none`. A
-// nullary census node carries none of the three, so the signature lookup answers FuncSigUnresolved
-// for a call whose callee the census can name perfectly well. Identity does not depend on the
-// return type. Folding that state into CallableUnresolved would say "no declaration answered" about
-// a declaration this compiler located, and every consumer keyed on the constructor -- effect
-// propagation first among them -- would then carry the erasure. It is the same collapse the note
-// above refuses for LocallyBoundBindingMissing, so it gets the same treatment: its own constructor.
-//
-// IT CARRIES THE OBSERVATION, NOT JUST THE ANSWER. The producer had the census node in hand when it
-// established the identity, and the call-typing seam downstream needs that same node. Discarding it
-// and reacquiring it BY SPELLING is how a target authority and a type authority drift apart -- the
-// identical move this type exists to stop -- so the node rides on the constructor.
-// LocallyBoundBindingMissing is the REFUSAL arm for a disagreement between two scope maps that
-// agree by construction today: `body_locals` (a presence set) and `locals` (the bindings). Every
-// writer that reaches an InferScope populates both over the same names, so this state is
-// currently unreachable -- and it is represented rather than absorbed precisely because that
-// agreement is a property of today's writers, not of the type. Folding it into CallableUnresolved
-// would report a scope-construction defect as an ordinary missing declaration, which is the
-// absorbing fallback gunbc.design_argument::fail_closed refuses: a failure arm must refuse, never widen.
 
-// The declaration-bound signature, and ONLY when one exists. Every other constructor answers
-// Absent HERE ON PURPOSE -- consumers that need to distinguish builtin from local from missing
-// must match the outcome itself, which is the distinction this type exists to preserve.
-// BODY-BINDING STATUS AND THE BINDING ITSELF, READ OFF THE CONSTRUCTOR THAT ESTABLISHED THEM.
-//
-// The consumer used to re-derive both below the seam -- `map_has(scope.body_locals, name)` for the
-// status and a separate `map_get(scope.locals, name)` for the binding -- which left the TWO-MAP
-// DECISION SURFACE standing downstream of the very constructor minted to eliminate it. Carrying
-// evidence is insufficient if the decision re-searches for it: the producer's adjudication is the
-// authority, and a second lookup is a second authority that can disagree with it.
 fn call_target_is_locally_bound(outcome: CallTargetOutcome) -> Bool {
   match outcome {
     LocallyBoundCallee { name: _, binding: _ } => true
@@ -312,26 +168,6 @@ fn call_target_declared_sig(outcome: CallTargetOutcome) -> ResolvedFuncSig? {
   }
 }
 
-// THE PROJECTION THAT USED TO ERASE THE AMBIGUITY ARM, SPLIT SO IT CANNOT.
-//
-// `func_sig_if_resolved` returned `ResolvedFuncSig?` and mapped BOTH FuncSigUnresolved and
-// FuncSigAmbiguous onto Absent. Ten call sites read the seed's inference through it -- nine
-// provenance/descent derivations in `v1.compiler.infer` and one argument-ordering projection in
-// `v1.compiler.emit` -- so every one of them read "two authorities answered" as "no authority
-// answered". Those are different states with OPPOSITE repairs (qualify the reference / declare
-// the function), which is DESIGN's not-applicable-versus-malformed conflation in its third
-// recorded form.
-//
-// WHAT THE SITES ACTUALLY DO WITH IT, because the split must not be mistaken for a behaviour
-// change at a seam that has no way to refuse: every one of them derives an OPTIONAL FACT off a
-// signature -- output provenance, variant provenance, a receiver's parameter name, a named-arg
-// ordering -- and contributes nothing when there is no single signature to read. Contributing
-// nothing remains correct for an ambiguous callee: there is no one signature whose facts could
-// be read, and the reference itself is refused at the decision seams (the ExprVar and ExprCall
-// arms of `v1.compiler.infer`), so no `Accepted` program reaches emit carrying one. What the
-// split changes is that the carrier can no longer SPELL the collapse: a site must name the arm
-// it is handling, and a future site that wants to treat ambiguity differently has the candidate
-// list in hand rather than an Absent that has already forgotten it.
 type NoDerivableSigReason
   = DerivationSigUnresolved
   | DerivationSigAmbiguous { candidates: List<CallableCandidate> }
@@ -353,12 +189,6 @@ fn lookup_resolved_sig_unique_across_parents(env: ResolvedFuncEnv, name: String)
   decide_callable_candidates(candidates: parent_closure_callable_candidates(env: env, name: name))
 }
 
-// COLLECT, THEN DECIDE -- the whole point of this lane.
-//
-// EVERY member of the flat parent closure that declares the name becomes a candidate. The old
-// shape stopped at the FIRST hit and kept a separate owner list only to count with; the sig it
-// answered with therefore came from a position in a list rather than from a decision, and a
-// second authority that was not a `fn` at all could never appear beside it.
 fn parent_closure_callable_candidates(env: ResolvedFuncEnv, name: String) -> List<CallableCandidate> {
   fold(env.parents, init: [], f: (acc, p) =>
     match map_get(p.local, name) {
@@ -372,31 +202,7 @@ fn parent_closure_callable_candidates(env: ResolvedFuncEnv, name: String) -> Lis
   )
 }
 
-// owner_module_leaf_callable_candidates was DELETED at the full-path direct-read cut-over
-// (v1.compiler.infer_lookup qualified_owner_callable_candidates): a qualified callable is now
-// collected from func_env.local, the imported owner's parent sig, and the full-path symbol
-// index, and decided together. The gcp_iam_converge_run lesson stands and is carried by the
-// new authority -- a qualified call is matched on its OWNER prefix, never on the bare leaf in
-// some other parent -- and the bare-self-module repair (empty owner = current module) needs no
-// port because the only remaining caller passes a real owner: a bare name never reaches the
-// qualified arm (declared_module_owner answers none for an empty prefix).
 
-
-// THE DECISION, AND IT IS ORDER-INDEPENDENT BY CONSTRUCTION.
-//
-// Cardinality routes through module_path_owner_binding_decide exactly as the two existing
-// candidate sites do -- 0/1/many is one authority in this compiler, not a count comparison
-// re-spelled per call site. Position in the list is read ONLY after the count has proven the
-// population is a singleton, which is extraction rather than selection (the rule
-// gunbc.roadmap.roadmap_publish states for the same move).
-//
-// A LONE BUILTIN ANSWERS UNRESOLVED, DELIBERATELY. The builtin has no declared parameter list
-// in this compiler -- `builtin_function_registry` maps a name to a RETURN TYPE -- so a
-// FuncSigResolved built over it would carry `params: []` and lie about the call's shape to
-// every consumer of a sig. Unresolved is what the ExprCall arm already needs in order to route
-// the call to the known-builtin bridge, which is the path that types builtins correctly. So the
-// builtin is a CANDIDATE in the decision and never an answer: it can make a population
-// ambiguous, and on its own it hands the call back to the bridge exactly as before.
 fn decide_callable_candidates(candidates: List<CallableCandidate>) -> FuncSigLookup {
   match module_path_owner_binding_decide(
     owners: candidates |> map(c => callable_identity_label(identity: c.identity))
@@ -416,9 +222,6 @@ fn decide_callable_candidates(candidates: List<CallableCandidate>) -> FuncSigLoo
   }
 }
 
-// The legacy first-hit arms answered with a bare sig, so the parent that supplied it was known
-// at the scan and discarded on return. FuncSigResolved now binds the declaration, so the scan
-// keeps the owner it already computed instead of the caller re-deriving one it cannot see.
 type ResolvedSigWithOwner {
   sig: ResolvedFuncSig
   owner_module_path: String
@@ -496,8 +299,6 @@ fn none_resolved_sig_with_owner() -> ResolvedSigWithOwner? {
   Absent
 }
 
-// Both clients supply their own set of local functions. Keep repeated calls
-// and self calls in source order. Only the complexity graph drops self edges.
 fn local_callees_in_expr(body: Node, local_func_set: Map<String, Bool>, source_indices: Map<String, NewlineIndex>) -> List<String> {
   let here = match body.expr_data {
     ExprCall { call_semantics: _, descent_evidence: _ } =>
@@ -515,7 +316,6 @@ fn collect_func_call_edges(functions: List<Node>, local_func_set: Map<String, Bo
   fold(functions, init: initial, f: (acc, item) =>
     let caller = authored_name_at(source_indices: source_indices, node: item)
     let calls = local_callees_in_expr(body: item.body.value, local_func_set: local_func_set, source_indices: source_indices)
-    // Duplicate declarations still contribute all their calls during recovery.
     match map_get(acc, caller) {
       Present { value: previous } => map_insert(acc, caller, concat(previous, calls))
       Absent => map_insert(acc, caller, calls)
@@ -531,9 +331,6 @@ fn declared_to_resolved(dsig: DeclaredFuncSig) -> ResolvedFuncSig {
   ResolvedFuncSig { name: dsig.name, params: dsig.params, resolved_formals: LocalFormalsAwaitingModuleContext {}, inferred: dsig.inferred.value, output_provenance: dsig.output_provenance, variant_provenance: dsig.variant_provenance }
 }
 
-// Dependencies only determine the order and wording of missing annotations.
-// A callee leaves the pending set even if it lacked an annotation. Such a
-// callee still blocks its callers because it has no resolved signature.
 fn topo_resolve_loop(
     remaining: List<String>,
     signatures: Map<String, ResolvedFuncSig>,
@@ -583,8 +380,6 @@ fn resolve_func_sigs(
     module_name: String,
     source_indices: Map<String, NewlineIndex>
 ) -> ResolveFuncSigsResult {
-  // The declaration already supplies every result type we can publish.
-  // Include nullary functions here even though they do not enter the walk.
   let initial: Map<String, ResolvedFuncSig> = empty_map()
   let declarations = map_values(declared_sigs)
   let signatures = fold(declarations, init: initial, f: (acc, sig) =>

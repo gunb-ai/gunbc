@@ -26,8 +26,6 @@ import gunbc.compute.vm_guest_artifacts {
   ArtifactUnpinnedFirstContact, ArtifactBuildReceipt, ArtifactContradictsPin, ArtifactNotMeasured,
 }
 
-// Workspace images reuse the pinned vendor kernel/base, never the Actions runner image.
-// The built ext4 digest must be installed as an administrator-owned image pin before admission.
 type VerifiedWorkspaceImage sole_constructor {
   identity: NonEmptyStr
   kernel: String
@@ -93,15 +91,6 @@ fn workspace_guest_bootstrap_script() -> String {
   ], "\n")
 }
 
-// THE FLEET SSH AUTHORIZATION RULE, spelled once. Password authentication off, keyboard-interactive off,
-// public-key on for the named login ALONE, keys read from ~/.ssh/authorized_keys, PAM and StrictModes on,
-// agent-forwarding and X11 off. Both the leased workspace's own sshd (workspace_guest_sshd_config below) and
-// the diskless runner's live-session drop-in (gunbc.runner.runner_host_medium
-// runner_host_fleet_authorized_keys_command) draw this ONE block. Only the allowed login and the host key
-// differ per caller, and those are per-deployment lines (Port, PermitRootLogin, Subsystem, HostKey) that are
-// NOT this rule. The second caller is exactly why this is a function and not inline text: a second local
-// implementation of one rule is the trigger for generalization, and a repeated pattern beside surviving
-// leaves is a second path (gunbc.design_argument::root_generalization).
 fn sshd_fleet_auth_hardening(allow_users: NonEmptyStr) -> List<String> {
   [
     "PasswordAuthentication no",
@@ -151,7 +140,6 @@ fn workspace_guest_unit() -> SystemdUnitFile {
 fn workspace_tree_path(root: String) -> String { concat(root, "/workspace-tree") }
 fn workspace_image_path(root: String) -> String { concat(root, "/workspace.ext4") }
 
-// The kernel ip= argument owns slot networking. Disable the vendor MAC-derived test network service.
 fn workspace_image_tree_commands(root: String) -> List<ArgvCommand> {
   let tree = workspace_tree_path(root: root)
   [
@@ -176,8 +164,6 @@ fn workspace_image_run_commands(commands: List<ArgvCommand>) -> Bool {
   } else { false })
 }
 
-// Called by the image convergence slice. No VM, mount, loop device or privileged host mutation.
-// A base without SSH refuses; it is never silently replaced with an unpinned apt transaction.
 fn workspace_image_build(root: String) -> Bool {
   let base = runner_guest_base_artifact_path(root: root, artifact: runner_guest_base_rootfs_artifact)
   match guest_artifact_verdict(artifact: runner_guest_base_rootfs_artifact, observed: sha256sum_file_digest_via_shell(path: base as NonEmptyStr)) {
@@ -191,8 +177,6 @@ fn workspace_image_build(root: String) -> Bool {
   }
 }
 
-// Image assembly must retain the base archive's ownership. An unprivileged build runs
-// this same entry under fakeroot; otherwise mke2fs would copy the caller's UID into the guest.
 fn workspace_image_tree_ownership(root: String) -> Bool {
   let tree = workspace_tree_path(root: root)
   all([tree, concat(tree, "/root"), concat(tree, "/usr/sbin/sshd")], path =>
@@ -216,7 +200,6 @@ fn workspace_image_write_tree(root: String) -> Bool {
   } else { false }
 }
 
-// Installed images remain under the controller release's existing administrator custody.
 fn workspace_installed_image(release_dir: String, identity: NonEmptyStr) -> WorkspaceImageAdmission {
   let digest = identity as String
   if digest.length() != 64 || !all(digest.chars(), cp => base16_is_lower_digit_code_point(cp: cp)) {
