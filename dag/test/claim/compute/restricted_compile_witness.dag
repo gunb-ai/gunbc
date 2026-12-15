@@ -88,7 +88,9 @@ import gunbc.compute.restricted_compile_setup {
   restricted_compile_host_admitted, serving_forced_command_line,
   restricted_compile_resolved_program_runs, restricted_compile_run_stored_a_program,
   SetupDirectory, SetupFile, SetupServeBinary, SetupApprovedFile, SetupResolvedPrograms, ServeBinaryNotBuiltHere,
+  SetupUserManager, restricted_compile_slice_memory_finding,
 }
+import extdeps.systemd { MemoryLimitBytes, MemoryLimitUnbounded, MemoryLimitAbsent }
 import gunbc.compute.remote_build_hosts { RemoteBuildServingAccount }
 import gunbc.owned_directory { OwnedDirectoryDeclared, ForeignOwnershipRefuses }
 import gunbc.managed_directory { DirectoryOwnerOnly, DirectoryOwnerAllEveryoneTraverse }
@@ -1460,4 +1462,46 @@ test fn the_check_reads_pending_reloads_and_the_systemd_version() -> Bool {
     // The template is asked about through one instance; a unit the manager holds is asked about by name.
     && restricted_compile_reload_subject(name: restricted_compile_service_template_name) as String == "gunbc-compile@setup-check.service"
     && restricted_compile_reload_subject(name: restricted_compile_socket_unit_name) == restricted_compile_socket_unit_name
+}
+
+// THE SLICE READBACK HOLDS ONLY THE RENDERED CEILING. GREEN: the rendered byte count read back. RED: `infinity` (the
+// readback fleet-converge host_memory_observe gave on ken before any setup), an empty or unparsed value, no read at
+// all, and a byte count one past the rendered one.
+test fn the_slice_readback_holds_only_the_rendered_ceiling() -> Bool {
+  let want = byte_size(count: 14133262736)
+  restricted_compile_slice_memory_finding(expected: want, read: Present { value: MemoryLimitBytes { bytes: want } }).holds
+    && !restricted_compile_slice_memory_finding(expected: want, read: Present { value: MemoryLimitUnbounded }).holds
+    && !restricted_compile_slice_memory_finding(expected: want, read: Present { value: MemoryLimitAbsent }).holds
+    && !restricted_compile_slice_memory_finding(expected: want, read: Absent).holds
+    && !restricted_compile_slice_memory_finding(expected: want, read: Present { value: MemoryLimitBytes { bytes: byte_size(count: 14133262737) } }).holds
+}
+
+// KEN'S REAL SETUP, IN HIS MEASURING STANDING: his approved x86_64 standing, his measuring times and his two slots
+// render the units, the plan is planned, and its user-manager step reads back the slice ceiling his ruled pool
+// gives -- two serving sides plus the census headroom -- which is the ceiling the slice file is rendered from.
+test fn kens_measuring_setup_reads_back_the_slice_his_pool_renders() -> Bool {
+  let slots = restricted_compile_slots_for_host(host: operator_host_e2d4b7)
+  let ceiling = user_work_slice_memory_max_for_host(host: operator_host_e2d4b7)
+  slots == 2
+    && byte_size_count(b: ceiling) == byte_size_count(b: restricted_compile_user_slice_memory(serving_residency: serving_child_residency(host: operator_host_e2d4b7), slots: 2))
+    && match restricted_compile_standing_for_host(host: operator_host_e2d4b7) {
+      RestrictedCompileUnapproved { reason: _ } => false
+      RestrictedCompileApproved { bundle, limits } =>
+        match restricted_compile_times_for_host(host: operator_host_e2d4b7) {
+          RestrictedCompileTimesMeasuring { times, host: _, architecture: _, read_obligation: _ } =>
+            match restricted_compile_unit_texts(bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int, slots: slots) {
+              RestrictedCompileUnitsRefused { reason: _ } => false
+              RestrictedCompileUnitsRendered { units } =>
+                match restricted_compile_setup_plan(host: operator_host_e2d4b7, bundle: bundle, limits: limits, units: units, times: times) {
+                  RestrictedCompileSetupUnplannable { reason: _ } => false
+                  RestrictedCompileSetupPlanned { steps } =>
+                    any(steps, st => match st {
+                      SetupUserManager { uid: _, slice_memory_max } => byte_size_count(b: slice_memory_max) == byte_size_count(b: ceiling)
+                      _ => false
+                    })
+                }
+            }
+          _ => false
+        }
+    }
 }
