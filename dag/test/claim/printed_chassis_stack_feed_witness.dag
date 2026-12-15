@@ -127,7 +127,7 @@ test fn header_load_follows_selected_fan_current() -> Bool {
 
 test fn residential_review_consumes_selected_fan_in_harness_fold() -> Bool {
  match residential_assembly() {
- ResidentialAssemblyReady {parts:_,joints:_,pitch:_,cooling:c}=>match c {
+ ResidentialAssemblyReady {parts:_,joints:_,connections:_,pitch:_,cooling:c}=>match c {
  RearFanGeometry {bank:b}=>match selected_fan_harness(bank:b,service_allowance:millimeter(count:100)) {
  SelectedFanHarnessReady {plan:p,load:FanHeaderLoadAgainstUnreadLimit {header_current:i,fans:n}}=>n==1 && milliampere_count(i:i)==120 && millimeter_count(m:p.cable_length)==400 && count(fan_cables(plan:p,node:0))==1 && fan_plan_needs_extension(plan:p)
  _=>false
@@ -139,7 +139,7 @@ test fn residential_review_consumes_selected_fan_in_harness_fold() -> Bool {
 }
 test fn missing_selected_fan_facts_do_not_borrow_p8() -> Bool {
  match residential_assembly() {
- ResidentialAssemblyReady {parts:_,joints:_,pitch:_,cooling:RearFanGeometry {bank:b}}=>{
+ ResidentialAssemblyReady {parts:_,joints:_,connections:_,pitch:_,cooling:RearFanGeometry {bank:b}}=>{
  let f=b.fan
  let unknown=RearFanBank {fan:RearFanCandidate {id:f.id,pattern:f.pattern,depth_um:f.depth_um,cable_length:none,rated_current:f.rated_current,sharing:f.sharing},count:b.count,plate_edge_um:b.plate_edge_um,centres_x_um:b.centres_x_um}
  match selected_fan_harness(bank:unknown,service_allowance:millimeter(count:100)) {SelectedFanHarnessOpen {reason:_}=>true _=>false}

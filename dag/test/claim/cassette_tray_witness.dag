@@ -16,7 +16,7 @@ fn fixture_process(edge_mm:Int) -> TrayPrintProcess {
  TrayPrintProcess {printer:"fixture printer",envelope:build_envelope(x:millimeter(count:edge_mm),y:millimeter(count:edge_mm),z:millimeter(count:edge_mm)),recipe:a1_mini_petg_functional_v2,edge_clearance_each_side_um:micrometer(count: 500)}
 }
 fn realize(process:TrayPrintProcess) -> TrayRealization {tray_realization_for(process:process,layout:current_layout(),size:tray_join_size,trial:tray_lock_trial)}
-fn ids(r:TrayRealization) -> List<String> {match r {TrayRealized {parts:p,connections:_,interfaces:_,dock_holders:_,report:_}=>map(p,q=>q.id) TrayRefused {reason:_}=>[]}}
+fn ids(r:TrayRealization) -> List<String> {match r {TrayRealized {parts:p,connections:_,interfaces:_,dock_holders:_,report:_}=>map(filter(p,q=>match q.kind {Printed=>true _=>false}),q=>q.id) TrayRefused {reason:_}=>[]}}
 fn report_of(r:TrayRealization) -> List<TrayReport> {match r {TrayRealized {parts:_,connections:_,interfaces:_,dock_holders:_,report:x}=>[x] TrayRefused {reason:_}=>[]}}
 fn connections_of(r:TrayRealization) -> List<Connection> {match r {TrayRealized {parts:_,connections:c,interfaces:_,dock_holders:_,report:_}=>c TrayRefused {reason:_}=>[]}}
 fn refused_with(r:TrayRealization,pattern:String) -> Bool {match r {TrayRefused {reason:x}=>string_contains(s:x,pattern:pattern) TrayRealized {parts:_,connections:_,interfaces:_,dock_holders:_,report:_}=>false}}
@@ -89,25 +89,26 @@ test fn the_rack_review_composes_the_supplied_tray() -> Bool {
  }
  whole && four
 }
-test fn the_assembly_steps_follow_each_connections_insertion_motion() -> Bool {
+fn step_at(steps:List<String>,pattern:String) -> Int {fold(enumerate(steps),init:0-1,f:fn(acc,e){if acc<0 && string_contains(s:e.second,pattern:pattern) {e.first} else {acc}})}
+test fn the_assembly_steps_place_each_moving_piece_once() -> Bool {
  match tray_realization() {
   TrayRealized {parts:_,connections:cs,interfaces:i,dock_holders:_,report:_}=>{
-   let steps=assembly_steps(joints:i)
-   all(cs,c=>match c.lock {
-    SteppedUndercut=>any(steps,x=>string_contains(s:x,pattern:concat("then lower ",c.receiver)))
-    PlainSeat=>any(steps,x=>string_contains(s:x,pattern:concat("straight down into the sockets in ",c.receiver)))
-    SplitSnap=>any(steps,x=>string_contains(s:x,pattern:concat("straight down into the sockets in ",c.receiver)))
-   }) && !any(steps,x=>string_contains(s:x,pattern:"M3")) && count(steps)==count(cs)+4
-    && count(assembly_steps(joints:[]))==4
+   let steps=assembly_steps(connections:cs,joints:i)
+   let p4=step_at(steps:steps,pattern:"Place P4:")
+   all(["P2","P3","P4"],m=>count(filter(steps,x=>string_contains(s:x,pattern:concat("Place ",m))))==1)
+    && step_at(steps:steps,pattern:"Lay P1 flat")==0
+    && all(cs,c=>count(filter(steps,x=>string_contains(s:x,pattern:concat("(",c.id,", "))))==1)
+    && p4>step_at(steps:steps,pattern:"Place P2:") && p4>step_at(steps:steps,pattern:"Place P3:")
+    && any(steps,x=>string_contains(s:x,pattern:"Place P4: in one motion, lower it over the ") && string_contains(s:x,pattern:" tabs on P2 (") && string_contains(s:x,pattern:" tabs on P3 ("))
+    && !any(steps,x=>string_contains(s:x,pattern:"M3")) && count(steps)==8
+    && count(assembly_steps(connections:[],joints:[]))==4
   }
   TrayRefused {reason:_}=>false
  }
 }
-test fn the_tray_carries_one_of_each_lock_trial() -> Bool {
+test fn every_seam_is_locked_with_the_stepped_undercut() -> Bool {
  let cs=connections_of(r:tray_realization())
- any(cs,c=>match c.lock {PlainSeat=>true SplitSnap=>false SteppedUndercut=>false})
-  && any(cs,c=>match c.lock {SplitSnap=>true PlainSeat=>false SteppedUndercut=>false})
-  && any(cs,c=>match c.lock {SteppedUndercut=>true PlainSeat=>false SplitSnap=>false})
+ count(cs)==4 && all(cs,c=>match c.lock {SteppedUndercut=>true PlainSeat=>false SplitSnap=>false})
 }
 test fn a_brimless_recipe_and_an_unplaceable_join_refuse() -> Bool {
  let brimless=PrintRecipe {name:"brimless-fixture",material:Petg,machine:"fixture",filament:"fixture",process:"fixture",process_name:"fixture",process_overrides:[],machine_gcode:MachineGcodeOfProfile}
@@ -117,8 +118,8 @@ test fn a_brimless_recipe_and_an_unplaceable_join_refuse() -> Bool {
 }
 test fn a_refused_tray_refuses_both_cassette_roots() -> Bool {
  let red=TrayRefused {reason:"tray-red-control"}
- let residential=match residential_assembly_with(seat:altra_seat(),tray:red) {ResidentialAssemblyRefused {reason:r}=>string_contains(s:r,pattern:"tray-red-control") ResidentialAssemblyReady {parts:_,joints:_,pitch:_,cooling:_}=>false}
+ let residential=match residential_assembly_with(seat:altra_seat(),tray:red) {ResidentialAssemblyRefused {reason:r}=>string_contains(s:r,pattern:"tray-red-control") ResidentialAssemblyReady {parts:_,joints:_,connections:_,pitch:_,cooling:_}=>false}
  let rack=match rack_review_selection_with(seat:altra_seat(),tray:red) {PrintableAssemblyRefused {reason:r}=>string_contains(s:r,pattern:"tray-red-control") PrintableAssemblyReady {assembly:_}=>false}
- let real=match residential_assembly_with(seat:altra_seat(),tray:tray_realization()) {ResidentialAssemblyReady {parts:_,joints:j,pitch:_,cooling:_}=>any(j,x=>x.id=="tray-join-P1-P2") && any(j,x=>x.id=="rear-arm-sockets" && any(x.members,m=>m=="P2")) ResidentialAssemblyRefused {reason:_}=>false}
+ let real=match residential_assembly_with(seat:altra_seat(),tray:tray_realization()) {ResidentialAssemblyReady {parts:_,joints:j,connections:_,pitch:_,cooling:_}=>any(j,x=>x.id=="tray-join-P1-P2") && any(j,x=>x.id=="rear-arm-sockets" && any(x.members,m=>m=="P2")) ResidentialAssemblyRefused {reason:_}=>false}
  residential && rack && real
 }
