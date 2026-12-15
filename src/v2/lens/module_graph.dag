@@ -64,7 +64,11 @@ import v2.compiler.source_authority {
   module_name_for_file
 }
 import v2.cli.repository_layout { repository_tree_of_root_argument, repository_module_file_of_path, repository_storage_layout }
-import v2.compiler.source_authority_read { source_root_ingest_from_source_refs }
+import v2.compiler.source_authority_read {
+  source_root_ingest_from_source_refs,
+  ObservedSourceRead,
+  observe_source_file
+}
 import v2.extdeps.languages.dag {
   dag_language_model,
   qualified_name_from_module_node,
@@ -526,6 +530,37 @@ fn discovering_pool_root(path: String, pool_roots: List<String>) -> Optional<Str
 // the OBSERVED hash, which is the only mint a content-verifying ingest can accept. Two bodies would be
 // two authorities for the same question - the same reasoning that made the closure walker take a
 // neighbour function instead of forking (ruling stern-ant-257 msg_98c21e0e).
+// The SOURCE ROOT a declared path lives under, by the pool-root authorities (the longest-matching
+// governed root argument, resolved to a tree). One authority for the minted refs below, the
+// observed paths further down, and anything else that must name a located file's root.
+fn source_root_of_declared_path(
+  path: String,
+  pool_roots: List<String>
+) -> Outcome<v2.std.cross_tree.import_model.SourceRootRef> {
+  match discovering_pool_root(path: path, pool_roots: pool_roots) {
+    Absent =>
+      outcome_rejected(
+        d: Diagnostic {
+          reason: ^declared_module_pool_root_unknown,
+          at: Textual { file: ^declared_module_pool_root_unknown, extent: WholeFile },
+          correction: Unavailable { reason: ExternalContractUnknown }
+        }
+      )
+    Present { value: origin } =>
+      match repository_tree_of_root_argument(argument: origin) {
+        Present { value: tree } => outcome_accepted(value: tree)
+        Absent =>
+          outcome_rejected(
+            d: Diagnostic {
+              reason: ^declared_module_source_root_undetermined,
+              at: Textual { file: ^declared_module_source_root_undetermined, extent: WholeFile },
+              correction: Unavailable { reason: ExternalContractUnknown }
+            }
+          )
+      }
+  }
+}
+
 fn source_refs_from_declared_minted(
   declared: List<ModuleDeclarationFact>,
   pool_roots: List<String>,
@@ -538,36 +573,82 @@ fn source_refs_from_declared_minted(
       bind_outcome(
         o: acc,
         f: fn(refs) {
-          match discovering_pool_root(path: fact.path, pool_roots: pool_roots) {
-            Absent =>
-              outcome_rejected(
-                d: Diagnostic {
-                  reason: ^declared_module_pool_root_unknown,
-                  at: Textual { file: ^declared_module_pool_root_unknown, extent: WholeFile },
-                  correction: Unavailable { reason: ExternalContractUnknown }
-                }
-              )
-            Present { value: origin } =>
-              match repository_tree_of_root_argument(argument: origin) {
-                Present { value: tree } =>
-                  outcome_accepted(
-                    value: list_snoc_item(
-                      xs: refs,
-                      item: mint(fact.path, tree)
-                    )
-                  )
-                Absent =>
-                  outcome_rejected(
-                    d: Diagnostic {
-                      reason: ^declared_module_source_root_undetermined,
-                      at: Textual { file: ^declared_module_source_root_undetermined, extent: WholeFile },
-                      correction: Unavailable { reason: ExternalContractUnknown }
-                    }
-                  )
-              }
-          }
+          bind_outcome(
+            o: source_root_of_declared_path(path: fact.path, pool_roots: pool_roots),
+            f: fn(tree) {
+              outcome_accepted(value: list_snoc_item(xs: refs, item: mint(fact.path, tree)))
+            }
+          )
         }
       )
+    }
+  )
+}
+
+// THE OBSERVED LOAD PATH (manager msg_d62ba0c0): one v2.compiler.source_authority_read::
+// observe_source_file per DISTINCT located path -- one Filesystem.Read per file serving mint,
+// digest and ingest. Refuses with the read authority's own typed cause at the first file that
+// cannot be read (fail-closed, same policy as the ingest build).
+fn observe_declared_paths(
+  declared: List<ModuleDeclarationFact>,
+  pool_roots: List<String>
+) -> Outcome<List<ObservedSourceRead>> {
+  fold_list(
+    xs: declared,
+    empty: outcome_accepted(value: no_observed_reads),
+    cons: fn(acc, fact) {
+      bind_outcome(
+        o: acc,
+        f: fn(observed) {
+          bind_outcome(
+            o: source_root_of_declared_path(path: fact.path, pool_roots: pool_roots),
+            f: fn(tree) {
+              bind_outcome(
+                o: v2.compiler.source_authority_read.observe_source_file(
+                  path: fact.path,
+                  source_root: tree
+                ),
+                f: fn(observation) {
+                  if observation_path_already_present(xs: observed, path: fact.path) {
+                    outcome_accepted(value: observed)
+                  } else {
+                    outcome_accepted(
+                      value: list_snoc_item(xs: observed, item: observation)
+                    )
+                  }
+                }
+              )
+            }
+          )
+        }
+      )
+    }
+  )
+}
+
+fn observation_path_already_present(xs: List<ObservedSourceRead>, path: String) -> Bool {
+  fold_list(
+    xs: xs,
+    empty: false,
+    cons: fn(acc, observation) {
+      acc || observation.source_ref.path == path
+    }
+  )
+}
+
+fn snoc_observations_unseen(
+  acc: List<ObservedSourceRead>,
+  more: List<ObservedSourceRead>
+) -> List<ObservedSourceRead> {
+  fold_list(
+    xs: more,
+    empty: acc,
+    cons: fn(inner, observation) {
+      if observation_path_already_present(xs: inner, path: observation.source_ref.path) {
+        inner
+      } else {
+        list_snoc_item(xs: inner, item: observation)
+      }
     }
   )
 }
@@ -750,24 +831,41 @@ fn edges_from_resolved_owners(
   )
 }
 
+// THE POOL BODY, single implementation (manager msg_d62ba0c0: one implementation, no second read
+// path): builds the pool from ALREADY-OBSERVED files. It performs no Filesystem.Read of its own;
+// the bytes arrive through v2.compiler.source_authority_read::observe_source_file observations
+// made once per file, by the closure walk (reference_derived_resolution_facts) or by the
+// delegating wrapper below for callers that arrive with facts alone.
+fn load_reference_derived_pool_from_observations(
+  observations: List<ObservedSourceRead>
+) -> Outcome<ReferenceDerivedPool> {
+  let ingest = fold_list(
+    xs: observations,
+    empty: Empty,
+    cons: fn(acc, observation) { list_snoc_item(xs: acc, item: observation.witness) }
+  )
+  bind_outcome(
+    o: located_roots_from_source_root_ingest(ingest: ingest),
+    f: fn(items) {
+      outcome_accepted(value: reference_derived_pool_from_located_roots(items: items))
+    }
+  )
+}
+
+// The delegating wrapper for the facts-only callers (v2.lens.module_graph::load_reference_derived_pool,
+// named by v2.test.claim.namespace_reference_derived_residency_qualification_witness and the
+// dfiattr attribution probe; nothing else on a production load path calls it). Observing the
+// declared paths and handing the observations to the one body -- same read authority, same
+// one-observation-per-file discipline; the route that also walks consumes the walk's observations
+// instead of reaching this wrapper.
 fn load_reference_derived_pool(
   declared: List<ModuleDeclarationFact>,
   pool_roots: List<String>
 ) -> Outcome<ReferenceDerivedPool> {
   bind_outcome(
-    o: source_refs_from_declared(declared: declared, pool_roots: pool_roots),
-    f: fn(refs) {
-      bind_outcome(
-        o: source_root_ingest_from_source_refs(refs: refs),
-        f: fn(ingest) {
-          bind_outcome(
-            o: located_roots_from_source_root_ingest(ingest: ingest),
-            f: fn(items) {
-              outcome_accepted(value: reference_derived_pool_from_located_roots(items: items))
-            }
-          )
-        }
-      )
+    o: observe_declared_paths(declared: declared, pool_roots: pool_roots),
+    f: fn(observations) {
+      load_reference_derived_pool_from_observations(observations: observations)
     }
   )
 }
@@ -1067,6 +1165,10 @@ data no_closure_refusal_diagnostics: List<Diagnostic> = []
 
 data no_declaration_facts: List<ModuleDeclarationFact> = []
 
+// The carried single observations (manager msg_d62ba0c0): one Filesystem.Read per located file,
+// shared by the walk's readability check, the demands fold, and the pool.
+data no_observed_reads: List<ObservedSourceRead> = []
+
 fn module_names_of(facts: List<ModuleDeclarationFact>) -> FreeMonoid<String> {
   fold_list(
     xs: facts,
@@ -1202,6 +1304,43 @@ fn reference_site_module_demands(tree: v2.compiler.normalized_tree.NormalizedTre
   )
 }
 
+// THE DEMAND SET of already-located roots: imports the normalizer records AND qualified-reference
+// owners, one fold, shared by the minted route (via the ingest) and the observed route (via the
+// carried witnesses) -- one implementation of "what these located files demand".
+fn located_import_demands_from_located(
+  located: List<v2.compiler.program_assembly.LocatedNormalizedTree>
+) -> List<String> {
+  fold_list(
+    xs: located,
+    empty: no_module_names,
+    cons: fn(acc, item) {
+      let from_imports = fold_list(
+        xs: v2.compiler.normalized_tree.normalized_tree_imported_modules(tree: item.tree),
+        empty: acc,
+        cons: fn(inner, target) {
+          list_snoc_item(
+            xs: inner,
+            item: qualified_name_to_dotted_string(qn: target.target)
+          )
+        }
+      )
+      // Imports AND qualified-reference owners: one demand set, two sources, both
+      // read from authorities that already exist (see reference_site_module_demands).
+      fold_list(
+        xs: reference_site_module_demands(tree: item.tree),
+        empty: from_imports,
+        cons: fn(inner, owner) {
+          if contains(xs: inner, item: owner, eq: string_eq) {
+            inner
+          } else {
+            list_snoc_item(xs: inner, item: owner)
+          }
+        }
+      )
+    }
+  )
+}
+
 fn located_import_demands_minted(
   facts: List<ModuleDeclarationFact>,
   pool_roots: List<String>,
@@ -1216,41 +1355,29 @@ fn located_import_demands_minted(
           bind_outcome(
             o: located_module_roots_from_source_root_ingest(ingest: ingest, lm: dag_language_model()),
             f: fn(located) {
-              outcome_accepted(
-                value: fold_list(
-                  xs: located,
-                  empty: no_module_names,
-                  cons: fn(acc, item) {
-                    let from_imports = fold_list(
-                      xs: v2.compiler.normalized_tree.normalized_tree_imported_modules(tree: item.tree),
-                      empty: acc,
-                      cons: fn(inner, target) {
-                        list_snoc_item(
-                          xs: inner,
-                          item: qualified_name_to_dotted_string(qn: target.target)
-                        )
-                      }
-                    )
-                    // Imports AND qualified-reference owners: one demand set, two sources, both
-                    // read from authorities that already exist (see reference_site_module_demands).
-                    fold_list(
-                      xs: reference_site_module_demands(tree: item.tree),
-                      empty: from_imports,
-                      cons: fn(inner, owner) {
-                        if contains(xs: inner, item: owner, eq: string_eq) {
-                          inner
-                        } else {
-                          list_snoc_item(xs: inner, item: owner)
-                        }
-                      }
-                    )
-                  }
-                )
-              )
+              outcome_accepted(value: located_import_demands_from_located(located: located))
             }
           )
         }
       )
+    }
+  )
+}
+
+// The observed route's demands: the SAME located fold, fed from the carried witnesses instead of a
+// fresh ingest -- no second read of a file the walk already observed.
+fn located_import_demands_from_observations(
+  observations: List<ObservedSourceRead>
+) -> Outcome<List<String>> {
+  let ingest = fold_list(
+    xs: observations,
+    empty: Empty,
+    cons: fn(acc, observation) { list_snoc_item(xs: acc, item: observation.witness) }
+  )
+  bind_outcome(
+    o: located_module_roots_from_source_root_ingest(ingest: ingest, lm: dag_language_model()),
+    f: fn(located) {
+      outcome_accepted(value: located_import_demands_from_located(located: located))
     }
   )
 }
@@ -1309,7 +1436,8 @@ fn closure_step_for_module_minted(
       reached: no_module_names,
       unresolved: list_snoc_item(xs: no_module_names, item: module_name),
       unreadable: no_module_names,
-      facts: no_declaration_facts
+      facts: no_declaration_facts,
+      observations: no_observed_reads
     }
   } else {
     if !contains(xs: importer_names, item: module_name, eq: string_eq) {
@@ -1333,14 +1461,16 @@ fn closure_step_for_module_minted(
               reached: no_module_names,
               unresolved: no_module_names,
               unreadable: list_snoc_item(xs: no_module_names, item: module_name),
-              facts: no_declaration_facts
+              facts: no_declaration_facts,
+              observations: no_observed_reads
             }
           } else {
             ClosureStep {
               reached: no_module_names,
               unresolved: no_module_names,
               unreadable: no_module_names,
-              facts: facts
+              facts: facts,
+              observations: no_observed_reads
             }
           }
         Rejected { diagnostics: _ } =>
@@ -1348,7 +1478,8 @@ fn closure_step_for_module_minted(
             reached: no_module_names,
             unresolved: no_module_names,
             unreadable: list_snoc_item(xs: no_module_names, item: module_name),
-            facts: no_declaration_facts
+            facts: no_declaration_facts,
+            observations: no_observed_reads
           }
       }
     } else {
@@ -1358,7 +1489,8 @@ fn closure_step_for_module_minted(
           reached: demands,
           unresolved: no_module_names,
           unreadable: no_module_names,
-          facts: facts
+          facts: facts,
+          observations: no_observed_reads
         }
         Rejected { diagnostics: _ } =>
           // The importer key is a seed: it WAS pre-seeded into `reached`, and the old pass read
@@ -1367,9 +1499,80 @@ fn closure_step_for_module_minted(
             reached: no_module_names,
             unresolved: no_module_names,
             unreadable: list_snoc_item(xs: no_module_names, item: module_name),
-            facts: facts
+            facts: facts,
+            observations: no_observed_reads
           }
       }
+    }
+  }
+}
+
+// THE OBSERVED STEP (manager msg_d62ba0c0): the frontier rule and the fail-closed refusals are
+// exactly the minted step's, but every located file is loaded through ONE observation
+// (v2.compiler.source_authority_read::observe_source_file, one Filesystem.Read carrying bytes and
+// hash together) instead of mint-read + digest-read, and the accepted observations are CARRIED on
+// the step so the pool consumes them instead of re-reading. The importer arm reads its own files
+// once here (the demands fold needs their trees) and carries those observations too -- previously
+// the pool re-minted and re-ingested them. Refusal semantics are preserved: a file the read
+// authority refuses is collected as `unreadable`, named, and fails the leg.
+fn closure_step_for_module_observed(
+  module_name: String,
+  importer_names: FreeMonoid<String>,
+  pool_roots: List<String>
+) -> ClosureStep {
+  let facts = module_declaration_facts_via_read(module_name: module_name)
+  if is_empty(xs: facts) {
+    ClosureStep {
+      reached: no_module_names,
+      unresolved: list_snoc_item(xs: no_module_names, item: module_name),
+      unreadable: no_module_names,
+      facts: no_declaration_facts,
+      observations: no_observed_reads
+    }
+  } else {
+    match observe_declared_paths(declared: facts, pool_roots: pool_roots) {
+      Rejected { diagnostics: _ } =>
+        ClosureStep {
+          reached: no_module_names,
+          unresolved: no_module_names,
+          unreadable: list_snoc_item(xs: no_module_names, item: module_name),
+          // The importer key is a seed: it WAS pre-seeded into `reached`, and the old pass read
+          // its rows through the door that had just answered -- keep carrying them.
+          facts: facts,
+          observations: no_observed_reads
+        }
+      Accepted { value: observations, diagnostics: _ } =>
+        if contains(xs: importer_names, item: module_name, eq: string_eq) {
+          match located_import_demands_from_observations(observations: observations) {
+            Accepted { value: demands, diagnostics: _ } =>
+              ClosureStep {
+                reached: demands,
+                unresolved: no_module_names,
+                unreadable: no_module_names,
+                facts: facts,
+                observations: observations
+              }
+            Rejected { diagnostics: _ } =>
+              ClosureStep {
+                reached: no_module_names,
+                unresolved: no_module_names,
+                unreadable: list_snoc_item(xs: no_module_names, item: module_name),
+                facts: facts,
+                observations: no_observed_reads
+              }
+          }
+        } else {
+          // REACHED BY DEMAND, AND NOT AN IMPORTER: frontier rule as in the minted step -- the
+          // body is not read as syntax here; the observation proves the file is loadable and its
+          // bytes travel to the pool. An unreadable demand refuses by name, not downstream.
+          ClosureStep {
+            reached: no_module_names,
+            unresolved: no_module_names,
+            unreadable: no_module_names,
+            facts: facts,
+            observations: observations
+          }
+        }
     }
   }
 }
@@ -1416,10 +1619,14 @@ fn closure_demand_unanswerable(names: FreeMonoid<String>) -> Outcome<List<Module
 
 // Both failure kinds in one refusal, each with its own reason and its own demanded module, so a
 // reader sees which authority to go and fix. Empty on one side contributes nothing.
-fn closure_refusal(
+// The refusal diagnostics, ONE assembly: one unanswerable-demand diagnostic per unanswered name
+// plus one load-refused diagnostic per unreadable name, or the empty-name cause when the caller
+// somehow refused with nothing named. Both refusal entries below differ only in the result type
+// their Outcome carries -- the reason text is one authority.
+fn closure_refusal_diagnostics(
   unanswered: FreeMonoid<String>,
   unreadable: FreeMonoid<String>
-) -> Outcome<List<ModuleDeclarationFact>> {
+) -> v2.std.diagnostic.NonEmptyDiagnostics {
   let unanswered_all = fold_list(
     xs: unanswered,
     empty: no_closure_refusal_diagnostics,
@@ -1435,11 +1642,36 @@ fn closure_refusal(
     }
   )
   match all {
-    Empty => outcome_rejected(d: unanswerable_demand_diagnostic(name: ""))
+    Empty => v2.std.diagnostic.NonEmptyDiagnostics {
+      head: unanswerable_demand_diagnostic(name: ""),
+      tail: no_closure_refusal_diagnostics
+    }
     Cons { head: first_diagnostic, tail: rest } =>
-      Rejected {
-        diagnostics: v2.std.diagnostic.NonEmptyDiagnostics { head: first_diagnostic, tail: rest }
-      }
+      v2.std.diagnostic.NonEmptyDiagnostics { head: first_diagnostic, tail: rest }
+  }
+}
+
+fn closure_refusal(
+  unanswered: FreeMonoid<String>,
+  unreadable: FreeMonoid<String>
+) -> Outcome<List<ModuleDeclarationFact>> {
+  Rejected {
+    diagnostics: closure_refusal_diagnostics(
+      unanswered: unanswered,
+      unreadable: unreadable
+    )
+  }
+}
+
+fn closure_observations_refusal(
+  unanswered: FreeMonoid<String>,
+  unreadable: FreeMonoid<String>
+) -> Outcome<ClosureFactsAndObservations> {
+  Rejected {
+    diagnostics: closure_refusal_diagnostics(
+      unanswered: unanswered,
+      unreadable: unreadable
+    )
   }
 }
 
@@ -1468,7 +1700,8 @@ fn declared_facts_closing_import_modules_minted(
       queue: seeds,
       unresolved: no_paths,
       unreadable: no_paths,
-      facts: no_declaration_facts
+      facts: no_declaration_facts,
+      observations: no_observed_reads
     },
     neighbours: fn(name) {
       closure_step_for_module_minted(
@@ -1503,6 +1736,52 @@ fn declared_facts_closing_import_modules(
   )
 }
 
+// THE OBSERVED CLOSURE (manager msg_d62ba0c0): the same walk, the same refusals, the same
+// carried-rows contract as declared_facts_closing_import_modules -- and additionally the ONE
+// observation per located file, made once by the steps and carried out. The pool entry below
+// consumes these; no consumer of this route may re-read a carried file.
+type ClosureFactsAndObservations {
+  facts: List<ModuleDeclarationFact>,
+  observations: List<ObservedSourceRead>
+}
+
+fn declared_facts_and_observations_closing_import_modules(
+  importers: List<ModuleDeclarationFact>,
+  pool_roots: List<String>
+) -> Outcome<ClosureFactsAndObservations> {
+  let seeds = module_names_of(facts: importers)
+  let walked = import_closure_bfs_walk(
+    state: ImportClosureBfsState {
+      reached: seeds,
+      queue: seeds,
+      unresolved: no_paths,
+      unreadable: no_paths,
+      facts: no_declaration_facts,
+      observations: no_observed_reads
+    },
+    neighbours: fn(name) {
+      closure_step_for_module_observed(
+        module_name: name,
+        importer_names: seeds,
+        pool_roots: pool_roots
+      )
+    }
+  )
+  if is_empty(xs: walked.unresolved) && is_empty(xs: walked.unreadable) {
+    outcome_accepted(
+      value: ClosureFactsAndObservations {
+        facts: walked.facts,
+        observations: walked.observations
+      }
+    )
+  } else {
+    closure_observations_refusal(
+      unanswered: walked.unresolved,
+      unreadable: walked.unreadable
+    )
+  }
+}
+
 fn reference_derived_resolution_facts(
   pool_roots: List<String>,
   importers: List<ModuleDeclarationFact>,
@@ -1524,12 +1803,40 @@ fn reference_derived_resolution_facts(
     predicate: fn(fact) { !reference_derived_path_excluded(path: fact.path, exclude_substrings: exclude_substrings) }
   )
   bind_outcome(
-    o: declared_facts_closing_import_modules(importers: importers, pool_roots: pool_roots),
+    o: declared_facts_and_observations_closing_import_modules(
+      importers: importers,
+      pool_roots: pool_roots
+    ),
     f: fn(closure) {
-      let declared = closure
+      let declared = closure.facts
         |> filter(fact => !reference_derived_path_excluded(path: fact.path, exclude_substrings: exclude_substrings))
+      // The carried observations arrive path-unique from the same walk as the carried rows (one
+      // step, one observation per located path), so after the same exclusion predicate the two
+      // populations agree by construction. A disagreement is a broken invariant, not a tolerated
+      // gap: refuse with the census' own missing-observation cause (gunbc.design_argument::fail_closed).
+      let observations = closure.observations
+        |> filter(observation => !reference_derived_path_excluded(path: observation.source_ref.path, exclude_substrings: exclude_substrings))
+      let declared_count = fold_list(
+        xs: declared,
+        empty: 0,
+        cons: fn(acc, fact) { acc + 1 }
+      )
+      let observation_count = fold_list(
+        xs: observations,
+        empty: 0,
+        cons: fn(acc, observation) { acc + 1 }
+      )
+      if declared_count != observation_count {
+        outcome_rejected(
+          d: Diagnostic {
+            reason: ^reference_derived_observation_missing,
+            at: Textual { file: ^reference_derived_observation_missing, extent: WholeFile },
+            correction: Unavailable { reason: ExternalContractUnknown }
+          }
+        )
+      } else {
       bind_outcome(
-        o: load_reference_derived_pool(declared: declared, pool_roots: pool_roots),
+        o: load_reference_derived_pool_from_observations(observations: observations),
         f: fn(pool) {
           bind_outcome(
             o: fold_list(
@@ -1548,6 +1855,7 @@ fn reference_derived_resolution_facts(
           )
         }
       )
+      }
     }
   )
 }
@@ -1578,6 +1886,10 @@ type ImportClosureBfsState {
   // every reached key exactly once (bfs_absorb_neighbor admits a key only when unreached), so
   // these rows ARE the census of reached modules -- a caller must not read them again by name.
   facts: List<ModuleDeclarationFact>
+  // The single observations (one Filesystem.Read per located file) made by the walk's observed
+  // route (closure_step_for_module_observed). A caller that needs the bytes or the trees must
+  // consume these, not re-read: the pool does (manager msg_d62ba0c0).
+  observations: List<ObservedSourceRead>
 }
 
 // ONE STEP of the closure walk: the keys the walked key demands, and the demands no authority
@@ -1602,6 +1914,9 @@ type ClosureStep {
   // declared-rows pass projects these instead of re-reading every reached name (demand
   // minimization, manager msg_d538302f): one keyed read per demanded module per walk.
   facts: List<ModuleDeclarationFact>
+  // The accepted single observations for THIS step's located files (observed route only; the
+  // mint-parameterized control route carries none and keeps its injectable read chain).
+  observations: List<ObservedSourceRead>
 }
 
 type ClosureResult {
@@ -1609,6 +1924,7 @@ type ClosureResult {
   unresolved: FreeMonoid<String>
   unreadable: FreeMonoid<String>
   facts: List<ModuleDeclarationFact>
+  observations: List<ObservedSourceRead>
 }
 
 fn map_lookup_where_rejected_unreachable<K, V>(m: Map<K, V>, key: K) -> Optional<V> {
@@ -1725,7 +2041,8 @@ fn bfs_absorb_neighbor(state: ImportClosureBfsState, path: String) -> ImportClos
       queue: list_snoc_item(xs: state.queue, item: path),
       unresolved: state.unresolved,
       unreadable: state.unreadable,
-      facts: state.facts
+      facts: state.facts,
+      observations: state.observations
     }
   }
 }
@@ -1763,7 +2080,8 @@ fn import_closure_bfs_walk(
           queue: rest,
           unresolved: state.unresolved,
           unreadable: state.unreadable,
-          facts: state.facts
+          facts: state.facts,
+          observations: state.observations
         },
         neighbors: step.reached
       )
@@ -1773,7 +2091,8 @@ fn import_closure_bfs_walk(
           queue: absorbed.queue,
           unresolved: union_unseen(acc: absorbed.unresolved, more: step.unresolved),
           unreadable: union_unseen(acc: absorbed.unreadable, more: step.unreadable),
-          facts: snoc_facts_unseen(acc: absorbed.facts, more: step.facts)
+          facts: snoc_facts_unseen(acc: absorbed.facts, more: step.facts),
+          observations: snoc_observations_unseen(acc: absorbed.observations, more: step.observations)
         },
         neighbours: neighbours
       )
@@ -1781,7 +2100,8 @@ fn import_closure_bfs_walk(
       reached: state.reached,
       unresolved: state.unresolved,
       unreadable: state.unreadable,
-      facts: state.facts
+      facts: state.facts,
+      observations: state.observations
     }
   }
 }
@@ -1799,7 +2119,8 @@ fn dependency_closure_over_adjacency(
       queue: list_snoc_item(xs: no_paths, item: entry_path),
       unresolved: no_paths,
       unreadable: no_paths,
-      facts: no_declaration_facts
+      facts: no_declaration_facts,
+      observations: no_observed_reads
     },
     neighbours: fn(key) {
       ClosureStep {
@@ -1811,7 +2132,8 @@ fn dependency_closure_over_adjacency(
         unreadable: no_paths,
         // The adjacency-fed route answers from the caller's already-collected map; it reads
         // nothing, so it carries no rows.
-        facts: no_declaration_facts
+        facts: no_declaration_facts,
+        observations: no_observed_reads
       }
     }
   )
