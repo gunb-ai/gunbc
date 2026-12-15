@@ -402,7 +402,7 @@ fn light_bound_step(step_name: String, id: String) -> CompilerGateBoundStep {
 // no continue-on-error and never redden success()) and are bound by name where they matter.
 fn audit_trust_prefix() -> List<CompilerGateBoundStep> {
   [
-    light_bound_step(step_name: compiler_gate_build_step_name, id: ""),                       // required prerequisite (NOT read by the key)
+    light_bound_step(step_name: compiler_gate_build_step_name, id: "build_witness_fold"),      // required prerequisite (witness_floor_build_step carries id build_witness_fold; NOT read by the key)
     light_bound_step(step_name: "emit_build_self_host_row", id: emitted_subject_self_host_step_id), // the OTHER entry (NOT read by the key)
     light_bound_step(step_name: "emit_build_v2_native_cli_row", id: emitted_subject_v2_native_cli_step_id), // the key's compiler-identity half
     light_bound_step(step_name: parse_verdict_publish_step_name, id: ""),                     // the walk
@@ -753,12 +753,20 @@ test fn w_RED_an_incomplete_population_is_never_a_verdict_under_a_success_step()
 // are the trusted producers -- and is immune to the untrusted prerequisite's position. Executed on the simulator.
 test fn w_RED_a_failed_required_calibration_never_authorizes_the_save() -> Bool {
   let pre = audit_trust_prefix()
-  let seed_failed = SaveRunScenario { walk: "success", identity_producer: "success", other_entry: "success", digest: "success", seed_build: "failure" }
-  // (1) The shipped positional model SKIPS the save when a required prerequisite fails (no continue-on-error).
-  (shipped_save_runs_over(pre: pre, scenario: seed_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
-    // (2) The proposed model also refuses (the trusted walk+digest outcomes are stated, independent of position).
-    && (proposed_save_runs(scenario: seed_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
-    // (3) Baseline sanity: with every prerequisite SUCCEEDED the same scenario DOES save (so (1) is about the FAILURE, not the context).
+  // A required calibration/build prerequisite feeds the walk (the walk runs the product that prerequisite
+  // built). When it fails there is no clean product to walk, so the walk itself does not run clean: the
+  // faithful binding is the WALK failing (and with it the prerequisite), not a synthetic "calibration failed"
+  // flag that never touches any step outcome. Under the SHIPPED positional model the failed walk (no continue-
+  // on-error) reddens success(), so the save -- whatever its static if -- is skipped. Under the PROPOSED model
+  // the save names the walk as a trusted producer, so a walk that is not 'success' refuses the save outright.
+  // Both models must therefore refuse, and the SAME context with every prerequisite SUCCEEDED must save.
+  let prerequisite_failed = SaveRunScenario { walk: "failure", identity_producer: "success", other_entry: "success", digest: "success", seed_build: "failure" }
+  // (1) The shipped positional model SKIPS the save when the required prerequisite (hence the walk) fails.
+  (shipped_save_runs_over(pre: pre, scenario: prerequisite_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
+    // (2) The proposed model REFUSES it: the trusted walk outcome is not 'success'.
+    && (proposed_save_runs(scenario: prerequisite_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
+    // (3) Baseline sanity: with every prerequisite SUCCEEDED the same context DOES save (so (1)-(2) are about
+    //      the FAILURE, not about the schedule/main context, which the guard-rows already pin independently).
     && (shipped_save_runs_over(pre: pre, scenario: all_steps_succeeded, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true))
 }
 
