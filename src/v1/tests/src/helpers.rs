@@ -1,8 +1,8 @@
 use std::rc::Rc;
 use v1_compiler::v1_compiler_artifact::RenderTarget;
 use v1_compiler::v1_compiler_compile::{
-    compile_sources_with_options, compile_to_resolved, CompilePipelineOptions, PipelineResult,
-    ResolvedPipelineResult, SourceFile,
+    compile_sources_with_options, compile_to_resolved, default_compile_pipeline_options,
+    CompilePipelineOptions, PipelineResult, ResolvedPipelineResult, SourceFile,
 };
 use v1_compiler::v1_compiler_parse::ParseResult;
 use v1_compiler::v1_std_core::Token;
@@ -239,15 +239,9 @@ fn resolve_imports_transitively_with_index(
 }
 
 fn analyze_complexity_options() -> Rc<CompilePipelineOptions> {
-    Rc::new(CompilePipelineOptions {
-        analyze_complexity: true,
-        analyze_ownership: true,
-        analyze_test_references: true,
-        analyze_equality_key_census: true,
-        declaration_scope: Rc::new(
-            v1_compiler::v1_compiler_infer::DeclarationScope::EveryDeclaration,
-        ),
-    })
+    let mut options = default_compile_pipeline_options();
+    Rc::make_mut(&mut options).analyze_complexity = true;
+    options
 }
 
 pub fn compile_dag_analyze_complexity(source: &str) -> Rc<PipelineResult> {
