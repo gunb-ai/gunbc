@@ -451,12 +451,12 @@ fn attempt_record_decode(text: String) -> AttemptRecord? {
                               match attempt_member(doc: doc, key: "created_at") {
                                 Absent => none
                                 Present { value: created_at } =>
-                                  match attempt_lineage_decode(kind: lineage_kind, prior: lineage_prior, cause: lineage_cause, lineage_principal: lineage_principal as NonEmptyStr) {
+                                  match attempt_lineage_decode(kind: lineage_kind, prior: lineage_prior, cause: lineage_cause, lineage_principal: principal as NonEmptyStr) {
                                     Absent => none
                                     Present { value: lineage } => {
                                       let attempt = Attempt {
                                         id: FabricIdentity { principal: principal as NonEmptyStr, key: reference as ExecutionAttemptKey },
-                                        work: FabricIdentity { principal: work_principal as NonEmptyStr, key: identity as WorkKey },
+                                        work: FabricIdentity { principal: principal as NonEmptyStr, key: identity as WorkKey },
                                         lineage: lineage,
                                         created_at: created_at,
                                       }
