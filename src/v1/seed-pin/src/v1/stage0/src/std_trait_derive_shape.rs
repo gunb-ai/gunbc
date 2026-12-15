@@ -358,9 +358,12 @@ pub fn pair_completion_arm_uses_rhs(arm: Rc<PairCompletionArm>) -> bool {
                 let mut __found = false;
                 for f in term.factors.clone().iter().cloned() {
                     if match f.operand.clone() {
-    crate::std_trait_derive_shape::PairCompletionOperand::PairCompletionRhs => true,
-    crate::std_trait_derive_shape::PairCompletionOperand::PairCompletionSelf => false,
-} { __found = true; break; }
+                        PairCompletionOperand::PairCompletionRhs => true,
+                        PairCompletionOperand::PairCompletionSelf => false,
+                    } {
+                        __found = true;
+                        break;
+                    }
                 }
                 __found
             } {
@@ -374,15 +377,11 @@ pub fn pair_completion_arm_uses_rhs(arm: Rc<PairCompletionArm>) -> bool {
 
 pub fn pair_completion_body_uses_rhs(body: Rc<PairCompletionBody>) -> bool {
     match (*body.clone()).clone() {
-        crate::std_trait_derive_shape::PairCompletionBody::PairCompletionSumOfProducts {
-            pos,
-            neg,
-            ..
-        } => {
+        PairCompletionBody::PairCompletionSumOfProducts { pos, neg, .. } => {
             (pair_completion_arm_uses_rhs(pos.clone()) || pair_completion_arm_uses_rhs(neg.clone()))
         }
-        crate::std_trait_derive_shape::PairCompletionBody::PairCompletionNegatedAddend => true,
-        crate::std_trait_derive_shape::PairCompletionBody::PairCompletionCanonicalQuotient => true,
+        PairCompletionBody::PairCompletionNegatedAddend => true,
+        PairCompletionBody::PairCompletionCanonicalQuotient => true,
     }
 }
 

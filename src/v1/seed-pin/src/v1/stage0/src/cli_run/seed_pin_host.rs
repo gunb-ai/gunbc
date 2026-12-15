@@ -33,15 +33,24 @@ pub fn seed_pinned_bin_name() -> &'static str {
 }
 
 pub enum SeedOutcome {
-    Done(String),
+    Done {
+        stdout_line: String,
+        summary: String,
+    },
     Refused(String),
 }
 
 impl SeedOutcome {
     pub fn report(self) -> Result<std::process::ExitCode, std::process::ExitCode> {
         match self {
-            SeedOutcome::Done(message) => {
-                println!("{message}");
+            SeedOutcome::Done {
+                stdout_line,
+                summary,
+            } => {
+                if !stdout_line.is_empty() {
+                    println!("{stdout_line}");
+                }
+                eprintln!("{summary}");
                 Ok(std::process::ExitCode::SUCCESS)
             }
             SeedOutcome::Refused(reason) => {
@@ -132,12 +141,15 @@ fn build_pinned_stage(pin: &Path) -> Result<PathBuf, String> {
     // stage that silently built (or failed to build) wherever the ambient env pointed is the
     // exact stale-binary accident quiet-bear-113 warned about. One declared input: the pin dir.
     let pin_target = pin.join("target");
+    // --locked: the lock must be honoured. NO --offline: the pinned stage is built on fresh
+    // clones with empty registries; correctness must not depend on a cache (runners may have
+    // one, and then cargo simply uses it). The entry file scripts/seed-bootstrap.sh is the
+    // single caller that owns these flags; nothing else spells the pinned build.
     run_inherited(
         "cargo",
         &[
             "build",
             "--release",
-            "--offline",
             "--locked",
             "--manifest-path",
             &pin.join("Cargo.toml").display().to_string(),
@@ -350,10 +362,10 @@ pub fn seed_build(checkout: &Path, target_dir: &Path) -> SeedOutcome {
         Ok(bin) => bin,
         Err(reason) => return refused(reason),
     };
-    SeedOutcome::Done(format!(
-        "seed build: materialized {written} mirrors, head binary {}",
-        bin.display()
-    ))
+    SeedOutcome::Done {
+        stdout_line: bin.display().to_string(),
+        summary: format!("seed build: materialized {written} mirrors"),
+    }
 }
 
 /// `seed verify`: re-emit the head population with the pinned compiler and compare every
@@ -422,9 +434,10 @@ pub fn seed_verify(checkout: &Path, target_dir: &Path) -> SeedOutcome {
             differences.join(", ")
         ));
     }
-    SeedOutcome::Done(format!(
-        "seed verify: {compared} mirrors agree byte-for-byte"
-    ))
+    SeedOutcome::Done {
+        stdout_line: String::new(),
+        summary: format!("seed verify: {compared} mirrors agree byte-for-byte"),
+    }
 }
 
 /// `seed advance` with the operand `revision <gitrev>`: the ONLY change that writes the pin directory. Refuses
@@ -621,12 +634,13 @@ pub fn seed_advance(checkout: &Path, revision: &str, target_dir: &Path) -> SeedO
             differences.join(", ")
         ));
     }
-    SeedOutcome::Done(format!(
-        "seed advance: pinned {head}; {copied} tracked file(s), {installed} mirrors, fixed point confirmed"
-    ))
+    SeedOutcome::Done {
+        stdout_line: String::new(),
+        summary: format!("seed advance: pinned {head}; {copied} tracked file(s), {installed} mirrors, fixed point confirmed"),
+    }
 }
 
-/// Minimal flag parsing shared by the three verbs: `--checkout <dir>`, `--target-dir <dir>`,
+/// Minimal operand parsing shared by the three verbs: `checkout <dir>`, `target-dir <dir>`,
 /// `--revision <rev>`. Unknown flags refuse before any work.
 pub struct SeedFlags {
     pub checkout: PathBuf,
