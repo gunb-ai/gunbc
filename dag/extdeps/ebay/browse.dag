@@ -23,19 +23,6 @@ import extdeps.ebay.inventory {
 }
 import extdeps.transports.rest { RestResult }
 
-// THE BUY-SIDE SCOPE OF THE SAME UPSTREAM. The eBay module family already models the Sell
-// Inventory scope; Browse is an additional scope of that one subject, so it lands here beside
-// inventory.dag rather than in a second eBay module tree (gunbc.design_argument::external_upstreams, external upstream
-// decomposition). Types carry a `Browse` prefix because bare names resolve corpus-wide and the
-// upstream schema names (`Item`, `Image`, `Product`, `Seller`) are generic enough to fork against
-// existing declarations; each type names its upstream schema in its own annotation.
-//
-// PROVENANCE OF THE READ. developer.ebay.com answers HTTP 403 to this repository's fetches, so
-// the response shape below was read from eBay's published OpenAPI contract
-// buy_browse_v1_oas3.json at info.version 1.20.4 (mirrored in github.com/hendt/ebay-api
-// specs/), and the prose facts (call limits, production access, condition IDs, filter grammar)
-// from web.archive.org captures of the cited eBay pages taken 2026-05 and 2026-06.
-
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -66,8 +53,6 @@ data browse_field_filters_citation: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// The subject is the versioned Browse contract; the call limits it is metered by are cited in
-// extdeps.ebay.rate_limits beside the other eBay scopes.
 data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   subject: ExternalSubjectRef {
     declaration: DeclarationRef {
@@ -80,14 +65,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: [browse_buy_requirements_citation, browse_condition_id_citation, browse_field_filters_citation]
 }
 
-// PRODUCTION ACCESS IS NOT A PROPERTY OF HOLDING A KEYSET. eBay's Buy APIs Requirements page:
-// "Many of the Buy APIs are a (Limited Release). The use of eBay's Buy APIs in production is
-// intended for eBay partners only. You must apply for production access through the eBay
-// Partner Network ... There is no guarantee that your application for production use of the APIs
-// will be approved." The sandbox is open to any developer account and carries no real listings.
-// A consumer that reads production listings therefore owes an application whose outcome may be a
-// refusal, not only a credential. Its consumer is the buyer pipeline's access standing, which
-// derives "awaiting the application" from this row and names its application route.
 type BrowseProductionAccess {
   application_route: NonEmptyStr
   approval_guaranteed: Bool
@@ -102,9 +79,6 @@ data browse_production_access: BrowseProductionAccess = BrowseProductionAccess {
   authority: browse_buy_requirements_citation
 }
 
-// WHAT THIS CHANGE DOES NOT YET EXECUTE, declared rather than implied. The folds (condition IDs,
-// filter grammar, page admission, contextual header) are executed by test.claim.ebay_browse_witness;
-// the rows below have no executing reader in this closure.
 data ebay_browse_frontier_rows: List<FrontierRow> = [
   frontier_row_decl(
     ref: decl_ref(module_path: "extdeps.ebay.browse", decl_name: "browse_production_access"),
@@ -129,10 +103,6 @@ data ebay_browse_frontier_rows: List<FrontierRow> = [
   ),
 ]
 
-// search: "Max: 200, Default: 50", and "This method can return a maximum of 10,000 items in one
-// results set"; offset must be zero or a multiple of limit ("An error is returned for invalid offset
-// values"). The page a caller asks for is admitted against all three before a request is formed,
-// so an upstream 400 is never the first place a bad page is noticed.
 data browse_search_limit_max: Int = 200
 
 data browse_search_limit_default: Int = 50
@@ -157,9 +127,6 @@ fn browse_search_page_admission(limit: Int, offset: Int) -> BrowseSearchPageAdmi
   }
 }
 
-// upstream schema ConvertedAmount: the Sell scope's Amount (extdeps.ebay.inventory EbayAmount,
-// the same decimal-string value and CurrencyCode currency) plus the pre-conversion pair Buy adds
-// when it converts a listing's price into the marketplace currency.
 type BrowseConvertedAmount {
   value: String
   currency: CurrencyCode
@@ -167,21 +134,18 @@ type BrowseConvertedAmount {
   convertedFromCurrency: CurrencyCode?
 }
 
-// upstream schema Image.
 type BrowseImage {
   imageUrl: String
   height: Int?
   width: Int?
 }
 
-// upstream schema TypedNameValue: one item-specific aspect (e.g. name "Capacity", value "64GB").
 type BrowseTypedNameValue {
   name: String
   value: String
   type: String?
 }
 
-// upstream schema Product: the catalog product the listing is matched to, when there is one.
 type BrowseProduct {
   title: String?
   brand: String?
@@ -189,7 +153,6 @@ type BrowseProduct {
   gtins: List<String>?
 }
 
-// upstream schema Seller (search) and SellerDetail (getItem) share these fields.
 type BrowseSeller {
   username: String?
   feedbackPercentage: String?
@@ -197,9 +160,6 @@ type BrowseSeller {
   sellerAccountType: String?
 }
 
-// upstream schema ShippingOptionSummary (search) / ShippingOption (getItem). shippingOptions is
-// "only returned if the X-EBAY-C-ENDUSERCTX header is supplied" for calculated shipping, so a
-// delivered price needs browse_contextual_location_header on the request.
 type BrowseShippingOption {
   shippingCost: BrowseConvertedAmount?
   shippingCostType: String?
@@ -210,7 +170,6 @@ type BrowseShippingOption {
   guaranteedDelivery: Bool?
 }
 
-// upstream schema EstimatedAvailability.
 type BrowseEstimatedAvailability {
   estimatedAvailabilityStatus: String?
   estimatedAvailableQuantity: Int?
@@ -218,29 +177,23 @@ type BrowseEstimatedAvailability {
   availabilityThresholdType: String?
 }
 
-// upstream schema TimeDuration.
 type BrowseTimeDuration {
   unit: String
   value: Int
 }
 
-// upstream schema ItemReturnTerms.
 type BrowseReturnTerms {
   returnsAccepted: Bool?
   returnPeriod: BrowseTimeDuration?
   returnShippingCostPayer: String?
 }
 
-// upstream schema ItemLocationImpl (search) / Address (getItem); `country` is ISO 3166 alpha-2.
 type BrowseItemLocation {
   country: String?
   stateOrProvince: String?
   postalCode: String?
 }
 
-// upstream schema ItemSummary: one search hit. It carries NO item aspects -- no localizedAspects,
-// no mpn, no product -- so a compatibility attribute cannot be read from a search page at all; it
-// costs one getItem per candidate.
 type BrowseItemSummary {
   itemId: NonEmptyStr
   legacyItemId: String?
@@ -297,7 +250,6 @@ data structural_coverage_gap_item_summary_residual: List<CoverageClosureEntry> =
   }
 ]
 
-// upstream schema SearchPagedCollection.
 type BrowseSearchPagedCollection {
   itemSummaries: List<BrowseItemSummary>?
   total: Int?
@@ -320,8 +272,6 @@ data structural_coverage_gap_search_collection_residual: List<CoverageClosureEnt
   }
 ]
 
-// upstream schema Item: the full listing. The compatibility attributes a buyer adjudicates live
-// in `localizedAspects`, `mpn` and `product`; the photographs in `image` and `additionalImages`.
 type BrowseItem {
   itemId: NonEmptyStr
   legacyItemId: String?
@@ -417,11 +367,6 @@ data structural_coverage_gap_item_residual: List<CoverageClosureEntry> = [
   }
 ]
 
-// NUMERIC CONDITION IDS ARE THE SAME CONCEPT AS THE INVENTORY API'S ConditionEnum, on a different
-// wire. eBay's "Item condition ID and name values" table (browse_condition_id_citation) pairs every numeric ID with its ConditionEnum value;
-// these rows are that table. MANUFACTURER_REFURBISHED has no numeric ID there, so encoding it
-// refuses. Browse returns `conditionId` as a string and says to "gracefully handle any future
-// changes to this list", so an unlisted ID decodes to Absent rather than to a guessed condition.
 type BrowseConditionIdRow {
   condition_id: Int
   condition: ConditionEnum
@@ -460,14 +405,6 @@ fn browse_condition_id(c: ConditionEnum) -> Int? {
   }
 }
 
-// THE SEARCH FILTER GRAMMAR, from eBay's "Buy API Field Filters" reference
-// (browse_field_filters_citation). Fields are joined by ",";
-// a multi-valued field is "{a|b}". The price field "must be used with the priceCurrency filter",
-// so the one variant renders both and a price without a currency cannot be written. buyingOptions
-// shares its FIXED_PRICE and AUCTION tokens with FormatTypeEnum's wire; BEST_OFFER and
-// CLASSIFIED_AD have no variant until a consumer filters on them. The upstream notes buyingOptions
-// "is defined at the leaf category level and should be used with a leaf category ID"; search takes
-// no category_ids input here until a consumer carries a cited leaf category.
 type BrowseSearchFilter
   = BrowsePriceAtMost { max: MoneyAmountMicro, currency: CurrencyCode }
   | BrowseBuyingOptionsAnyOf { formats: List<FormatTypeEnum> }
@@ -525,8 +462,6 @@ fn browse_wrap_condition_ids(r: BrowseFilterRender) -> BrowseFilterRender {
   }
 }
 
-// THE WHOLE `filter` QUERY VALUE: the first refusal wins and no partial filter is ever returned,
-// because a dropped field widens the result set silently.
 fn browse_render_filters(filters: List<BrowseSearchFilter>) -> BrowseFilterRender {
   fold_list(
     xs: filters,
@@ -546,18 +481,10 @@ fn browse_render_filters(filters: List<BrowseSearchFilter>) -> BrowseFilterRende
   )
 }
 
-// X-EBAY-C-ENDUSERCTX: "contextualLocation=country%3DUS%2Czip%3D19406" -- the value is the
-// URL-encoded "country=<ISO 3166 alpha-2>,zip=<postal code>". Without it calculated shipping is
-// not returned, and a delivered price cannot be formed.
 fn browse_contextual_location_header(country: NonEmptyStr, postal_code: NonEmptyStr) -> String {
   join(["contextualLocation=country%3D", country as String, "%2Czip%3D", postal_code as String], "")
 }
 
-// Both methods authorize with an application token minted by client_credentials against
-// extdeps.ebay.oauth api_scope_root. X-EBAY-C-MARKETPLACE-ID is a required MarketplaceEnum,
-// encoded by extdeps.ebay.ebay_contracts marketplace_wire_contract: upstream "If the marketplace
-// ID value is invalid or missing, the default value of EBAY_US is used", so neither a missing nor
-// a misspelled marketplace is writable here.
 service ebay.Browse {
   config {
     endpoint: production_api_base

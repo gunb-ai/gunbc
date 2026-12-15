@@ -36,18 +36,6 @@ import gunbc.review_sheet_drive_converge {
   ensure_drive_membership,
 }
 
-// THE CALLER. review_sheet_drive_converge decides; this module is the only place that performs.
-// The split is not ceremony: every decision above is a pure fold over a response shape, which is
-// why fifteen witnesses could establish it without a network, and this module is what those
-// witnesses deliberately do not execute.
-//
-// WHY A GRANT IS FOLLOWED BY A READ. permissions.create is a mutation, so a lost answer leaves the
-// write in an unknown state -- classify_rest_refusal says so by name, RestExchangeCommitAmbiguous.
-// Retrying would be wrong (a second grant against an existing principal is not a correction) and
-// reporting success would be worse. The recovery is the same ListPermissions the converge already
-// performs: membership is a readable fact, so an ambiguous write is resolved by looking, never by
-// assuming. That is why the ambiguous arm re-reads instead of refusing outright.
-
 type MembershipConvergeOutcome
   = MembershipAlreadyHeld { role: DrivePermissionRole }
   | MembershipGrantedAndVerified { role: DrivePermissionRole }
@@ -81,9 +69,6 @@ fn read_membership(
   }
 }
 
-// The verification arm is deliberately the SAME read, not a trusted echo of the create's response.
-// A create that answers 200 has told us what it did, not what is now true; only a read establishes
-// the second, and it is the read this converge would perform on its next pass anyway.
 fn verify_granted_membership(
   drive_id: NonEmptyStr,
   writer: ServiceAccountEmail,
@@ -150,9 +135,6 @@ fn perform_membership_grant(
   }
 }
 
-// THE WHOLE MEMBERSHIP CONVERGE, and the only entry point an operator runs for this step. Read,
-// decide, perform only on Apply, then read again. Re-running it after success observes the member
-// and answers MembershipAlreadyHeld without writing.
 fn converge_drive_membership(
   drive_id: NonEmptyStr,
   writer: ServiceAccountEmail,
@@ -171,9 +153,6 @@ fn converge_drive_membership(
   }
 }
 
-// Noop is only reachable from an observed member, but the type does not know that, and inventing a
-// role to report here would be a fabricated answer about a principal we did read. The unreachable
-// arms refuse instead.
 fn membership_noop_outcome(observed: DriveMembershipObservation) -> MembershipConvergeOutcome {
   match observed {
     MembershipObserved { role: r } => MembershipAlreadyHeld { role: r }

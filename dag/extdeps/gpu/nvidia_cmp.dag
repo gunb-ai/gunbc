@@ -12,23 +12,6 @@ import extdeps.nvidia.linux_driver_supported_chips { nvidia_linux_driver_support
 import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, FactCitation }
 import extdeps.uri { Uri, Https }
 
-// NVIDIA CMP (Cryptocurrency Mining Processor) boards. NVIDIA's CMP page, specifications table, read
-// 2026-10-28, states for the 30HX / 40HX / 50HX / 90HX: rated power 125 / 185 / 250 / 320 W, power connectors
-// 1x / 1x / 2x / 2x 8-pin, and memory 6 / 8 / 10 / 10 GB. Its footnote says the rated power and connectors
-// are "specified for the reference design. Partner board designs may choose a different configuration",
-// and the page says the boards are "available from authorized partners". So each board below is NVIDIA's
-// REFERENCE design; a partner board is its own board row when one is read. The page states no bandwidth,
-// core count, memory type or PCIe link, so those are Absent (memory_kind is Dram, the class of every CMP
-// part, not a cited GDDR generation). The die is the PCI ID Repository's (pci.ids at commit 6bf2473:
-// 2189 TU116, 1f0b TU106, 1e09 TU102, 220d GA102); the architecture is the die prefix's (TU Turing, GA
-// Ampere), which no page read states. Power connectors are not modelled on the board yet, so the page's
-// connector column is read here and not carried.
-//
-// NOT HERE: the CMP 70HX (driver device 248a, GA104) and the CMP 170HX (pci.ids 20c2, GA100) are on no NVIDIA
-// page read, so they have no catalog row; the 170HX's factory memory is not stated anywhere read. A
-// community firmware modification that exposes more of its memory is a receipt about a modified board,
-// never a property of NVIDIA's product, and is not a row here either.
-
 data cmp_product_page_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -203,6 +186,4 @@ data nvidia_cmp_90hx_board_facts: GpuBoardCatalogFacts = GpuBoardCatalogFacts {
 
 data nvidia_cmp_90hx_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_cmp_90hx_board_facts)
 
-// Every board this module declares, in declaration order: the roster test.claim.gpu_board_catalog_witness
-// requires to be admitted, and this module's model-scope subject.
 data nvidia_cmp_board_catalogs: List<GpuBoardAdmission> = [nvidia_cmp_30hx_board_catalog, nvidia_cmp_40hx_board_catalog, nvidia_cmp_50hx_board_catalog, nvidia_cmp_90hx_board_catalog]

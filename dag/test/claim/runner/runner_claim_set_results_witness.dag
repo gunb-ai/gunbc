@@ -23,12 +23,6 @@ import gunbc.runner.runner_claim_set_results {
   claim_set_results_frame, decode_claim_set_results, admit_claim_set_results, claim_set_outputs_digest,
 }
 
-// THE RESULTS DRIVE AT ITS INTERFACE: supplied bytes, framed by the one renderer the guest program
-// will use, decoded by the host's reader. The positive control round-trips a two-claim frame into an
-// admitted result set whose outputs digest is the host's own fold; every red changes one fact of
-// the frame or the job and must refuse by name. The frame writer's join to this reader is executed in
-// test.claim.runner.runner_claim_set_guest_wet_witness; the full guest run is S4b-3's stand-in.
-
 data commit_hex: String = "e9eaa579ed0b6585a48965842b43ee09af5671a1"
 data tree_hex: String = "c8983a3d8412a5e37a309b2d90ceafc698856619"
 data other_tree_hex: String = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -119,7 +113,6 @@ test fn every_framing_fault_refuses_by_name() -> Bool {
     && cause(d: drive(text: concat(tampered, padding))) == "digest-mismatch"
     && cause(d: drive(text: concat(concat(frame, padding), "x"))) == "trailing"
     && cause(d: drive(text: concat(frame.replace("v2-native-cli 1 ", "v2-native-cli one "), padding))) == "record"
-    // A record cannot hold exit 99, so only the guest-written text can carry it.
     && cause(d: drive(text: concat(frame.replace("v2-native-cli 1 ", "v2-native-cli 99 "), padding))) == "exit-not-a-standing"
 }
 

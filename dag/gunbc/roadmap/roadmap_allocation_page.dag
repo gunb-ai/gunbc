@@ -11,12 +11,8 @@ import gunbc.site.markup { txt, el, el_class, el_attrs }
 import gunbc.roadmap.roadmap_allocation_location { allocation_page_path }
 import gunbc.workspace_allocation { WorkspaceProfile, workspace_profiles, workspace_profile_wire, workspace_profile_vcpus, workspace_profile_memory, workspace_disk_bytes, workspace_lease_bound }
 
-// These are navigation identities, shared by the route and its rendered links.
-
 data allocation_client_path: String = "/allocation-client.js"
 
-// WHO IS LOOKING decides what the page may carry: a signed-in viewer's synchronizer token rides the
-// page at render, the same seam the issue composer uses, so the client never reads it from elsewhere.
 type AllocationPageViewer
   = AllocationViewerSignedOut
   | AllocationViewerSignedIn { csrf: String }
@@ -25,8 +21,6 @@ fn allocation_gib_text(size: ByteSize) -> String {
   concat(to_string(measure_count(size) / gibibyte_scale_factor_bytes()), " GiB")
 }
 
-// Every offered size is a row of gunbc.workspace_allocation workspace_profiles; the radio value is
-// the wire spelling the create route parses, and the label is read from the same profile's grants.
 fn allocation_profile_label(profile: WorkspaceProfile) -> String {
   join([to_string(workspace_profile_vcpus(profile: profile)), " vCPU · ", allocation_gib_text(size: workspace_profile_memory(profile: profile)), " memory"], "")
 }
@@ -55,8 +49,6 @@ fn allocation_viewer_signed_in(viewer: AllocationPageViewer) -> Bool {
   match viewer { AllocationViewerSignedOut => false AllocationViewerSignedIn { csrf: _ } => true }
 }
 
-// THE PAGE OVER ITS ROADMAP STYLESHEET, supplied by the caller as roadmap_page_launch_with_stylesheet
-// takes it for the roadmap page: claims about the form supply styles at this interface.
 fn allocation_page_with_stylesheet(viewer: AllocationPageViewer, roadmap_stylesheet: SiteStyles) -> Fragment {
   let signed_in = allocation_viewer_signed_in(viewer: viewer)
   site_document(title: "gunbc — allocations", heading: "allocations", styles: site_extend_styles(base: roadmap_stylesheet, rules: allocation_rules()), content: [

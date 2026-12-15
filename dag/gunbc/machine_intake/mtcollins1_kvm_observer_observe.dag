@@ -19,16 +19,6 @@ import gunbc.machine_intake.megarac_kvm_observer_observe {
   megarac_kvm_observer_probe_artifact_glob, megarac_kvm_observer_probe_bound,
 }
 
-// MT. COLLINS UNIT 1'S BINDING OF THE KVM OBSERVER PROBE (managed-host cut 5). The probe itself is
-// gunbc.machine_intake.megarac_kvm_observer_observe over an admitted MegaRAC host; what stays here is
-// only what the fleet-converge workflow names (ruling (a): the workflow surface moves in cut 7) -- the
-// two entry functions, the artifact glob and the step bound -- and the mtcollins1 row it binds: the host
-// label, the boot's observer-directory authority this unit's probes share a prefix with, the executor
-// host the unit hold store lives on, the workflow run id that owns the hold, and the credential file the
-// workflow prelude materializes.
-
-// The probe's directories share the boot's observer prefix (mtcollins1_kvm_observer_dir, this row's
-// own artifact convention in gunbc.machine_intake.mtcollins1_boot_row), derived rather than re-spelled.
 data mtcollins1_kvm_observer_probe_paths: KvmObserverProbePaths = KvmObserverProbePaths { dir_prefix: mtcollins1_kvm_observer_dir(attempt: "") }
 
 data mtcollins1_kvm_observer_probe_artifact_glob: String = megarac_kvm_observer_probe_artifact_glob(paths: mtcollins1_kvm_observer_probe_paths)
@@ -37,7 +27,6 @@ fn mtcollins1_kvm_observer_probe_bound() -> Second {
   megarac_kvm_observer_probe_bound()
 }
 
-// THE RUN ID THAT OWNS THE UNIT HOLD, read from the workflow run; empty when unset.
 fn mtcollins1_kvm_observer_run_id() -> String {
   match actions_variable_read(name: github_run_id_variable_name) {
     ActionsVariablePresent { value: v } => trim(s: v)
@@ -45,8 +34,6 @@ fn mtcollins1_kvm_observer_run_id() -> String {
   }
 }
 
-// REFUSALS BEFORE THE FIRST REQUEST, EACH NAMING WHAT IS MISSING: off srv1 (the hold store's host),
-// no run id, the host not admitted for the KVM canvas still, or no credential file.
 fn mtcollins1_kvm_observer_observe_wet() -> ProcessExit
 {
   match mtcollins1_boot_host_admission() {

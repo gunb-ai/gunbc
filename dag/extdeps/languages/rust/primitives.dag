@@ -132,12 +132,6 @@ data rust_grounding_primitives: List<RustPrimitive> = [
     is_copy: true }
 ]
 
-// Rust f64 IS NOT THE DEFINITION OF KERNEL Float; it is a checked binding to what Float denotes
-// (std.kernel_type_denotation, IEEE 754-2019 binary64). The constants below are Rust's own, as the
-// standard library documents them at the anchor, under Rust's conventions: MANTISSA_DIGITS counts
-// the implicit bit (= p); MAX_EXP and MIN_EXP are one above IEEE's emax and emin (so MAX_EXP =
-// emax + 1 and MIN_EXP = emin + 1 = 2 - emax). The Rust reference describes f64 as the IEEE 754-2008
-// binary64 format; the binary64 interchange parameters are unchanged in the 2019 revision.
 data rust_std_f64_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -145,9 +139,6 @@ data rust_std_f64_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// kernel_name is the ADMISSION, not a String: the row is built through std.kernel_type_name
-// kernel_type_name, so a binding keyed on a name the kernel does not roster is refused by the
-// verdict rather than silently undenoted.
 type RustFloatBinding {
   kernel_name: KernelTypeNameAdmission
   target_name: String
@@ -186,8 +177,6 @@ fn rust_primitive_is_float_named(p: RustPrimitive, target_name: String) -> Bool 
   }
 }
 
-// The denotation rows are a parameter so a claim can plant a mismatched table at this interface;
-// the production reading is rust_float_binding_verdict(b, denotations: kernel_type_denotation_rows).
 fn rust_float_binding_verdict(b: RustFloatBinding, denotations: List<KernelTypeDenotationAdmission>) -> RustFloatBindingVerdict {
   if rust_grounding_primitive_named(target_name: b.target_name) == false {
     RustFloatBindingNoPrimitive { target_name: b.target_name }
@@ -211,9 +200,6 @@ fn rust_float_binding_against_denotation(b: RustFloatBinding, kernel_name: Kerne
   }
 }
 
-// WHETHER A RUST FLOAT PRIMITIVE REALIZES A BINARY INTERCHANGE FORMAT: the one comparison every reader asks,
-// the kernel-name verdict above and the declaration-keyed join (gunbc.rust_declaration_realization
-// rust_declaration_float_verdict). The format's parameters are read, never restated.
 fn rust_float_binding_matches_format(b: RustFloatBinding, f: BinaryInterchangeFormat) -> Bool {
   b.radix == 2
     && b.mantissa_digits == f.p
@@ -221,9 +207,6 @@ fn rust_float_binding_matches_format(b: RustFloatBinding, f: BinaryInterchangeFo
     && b.min_exp == 2 - f.emax
 }
 
-// THE FLOAT PRIMITIVE A RUST REPRESENTATION IS, or Absent for a representation that is not one: RustF64 is
-// f64. A target fact, naming no source declaration; which declaration is bound to which representation is
-// the corpus's join (gunbc.rust_source_type_bindings).
 fn rust_float_binding_for_representation(representation: RustRepresentation) -> RustFloatBinding? {
   match representation {
     RustF64 => Present { value: rust_f64_binding }
@@ -231,7 +214,6 @@ fn rust_float_binding_for_representation(representation: RustRepresentation) -> 
   }
 }
 
-// Width of the existing target carrier; source bindings consume this target-owned fact.
 fn rust_integer_carrier_width(carrier: TargetCarrier) -> BitWidth? {
   match carrier {
     BitCarrier => Present { value: bit_width(count: 1) }

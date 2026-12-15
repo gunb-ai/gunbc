@@ -32,15 +32,6 @@ fn live_derived() -> List<RunnerHostDeployment> {
   plan_derived_deployments(p: live_plan())
 }
 
-// THE CONSERVATION PROPERTIES ARE ASSERTED OVER THE HOSTS THAT DERIVED, and the roster is no longer
-// required to be the whole fleet. That is the substantive change: a host whose premise is missing
-// refuses on its own, and the hosts that did derive must still each be internally sound. Asserting
-// hosts.length() == fleet_intent_offers.length() would re-impose the fleet-wide atomicity this
-// carrier exists to remove.
-// A DERIVED DEPLOY ROW MUST NAME A DERIVED WIDTH, and the unresolved arm FAILS rather than
-// supplying a number that cannot match. A sentinel would be the same substitution the production
-// code stopped making, one layer out: the claim is "this row's count is the host's derived width",
-// which has no meaning on a host that derives none.
 fn runner_count_is_the_derived_width(host: HostIdentity, count: Int) -> Bool {
   match gunbc_runner_committed_width(host: host) {
     RunnerWidthUnresolved { cause: _ } => false
@@ -48,13 +39,6 @@ fn runner_count_is_the_derived_width(host: HostIdentity, count: Int) -> Bool {
   }
 }
 
-// THE MEMORY-SOUNDNESS ARM USED TO READ `runner_count <= host_memory_admitted_width`, which is a
-// PROJECTION (fleet-row slots only) and one short on a host with a transitional CI slot -- it was
-// red on srv1 for a spurious reason. The live plan is sound when its committed runner width actually
-// CONSERVES against the physical charges, so the arm now calls the conservation verdict (the shared
-// conserves_at_width oracle: host_allocation_verdict over host_runner_pool_charge and the per-host
-// residents). That is an independent referent -- the verdict, not the width formula -- and it fails
-// if a plan ever ships a runner_count the host's RAM cannot hold.
 test fn witness_live_plan_is_conservation_sound() -> Bool {
   let hosts = live_derived()
   hosts.length() > 0
@@ -92,10 +76,6 @@ test fn witness_live_session_plan_fail_closed() -> Bool {
   }
 }
 
-// THE SUBJECT IS srv3'S DECLARED WIDTH, so the witness selects srv3 rather than reading a fleet
-// aggregate. effective_runners_per_host requires a COMPLETE fleet by design -- a maximum over three
-// hosts is not a maximum over four -- so while srv2 refuses it is unsound, and rewriting this row
-// to accept that unsoundness would have made it green without exercising srv3 at all.
 test fn witness_live_effective_runners_derives_declared_count() -> Bool {
   match runner_host_deployment_for(p: live_plan(), host: operator_host_srv3) {
     HostRunnerDeploymentDerived { deployment: d } =>
@@ -164,9 +144,6 @@ test fn witness_runner_and_session_cpu_weights_are_distinct() -> Bool {
   workload_class_cpu_weight(wc: BatchLatencyTolerant) != workload_class_cpu_weight(wc: InteractiveLatencySensitive)
 }
 
-// oom_pressure_kill is asserted as DERIVED output, not pinned to a literal.
-// This previously froze `=true` into the manifest, which is what kept the
-// retired pressure-kill posture flowing to manifest consumers.
 test fn witness_session_slice_line_emits_cpu_weight() -> Bool {
   let rendered = expected_runner_deploy_manifest()
   string_contains(s: rendered, pattern: "session-slice host=")
@@ -199,11 +176,6 @@ test fn witness_real_manifest_fields_drive_both_formats() -> Bool {
       })
 }
 
-// THE JSON FORMAT CLAIM MOVES TO A COMPLETE PLAN, because the live fleet no longer produces one.
-// srv2 refuses, so the live entry point renders the INCOMPLETE line and cannot exercise the record
-// shape at all. The fixture is built from the LIVE derived deployments rather than authored fields,
-// so it still fails if the real record shape changes -- it narrows the subject to the hosts that
-// derived, it does not substitute invented data for measured data.
 fn derived_only_plan() -> RunnerDeploymentPlan {
   RunnerDeploymentPlan {
     hosts: map(live_derived(), d => HostRunnerDeploymentDerived { deployment: d })
@@ -217,9 +189,6 @@ test fn witness_manifest_json_entry_point_produces_json_format() -> Bool {
     string_contains(s: full, pattern: "\"cpu_weight\": \"")
 }
 
-// AND THE LIVE ENTRY POINT REPORTS THE INCOMPLETENESS RATHER THAN A PARTIAL MANIFEST. This is the
-// arm that would have been lost by simply re-pointing the witness above at a fixture: a consumer
-// reading the live JSON must get a refusal naming the host, never a manifest that silently omits it.
 test fn the_live_manifest_json_reports_incompleteness_and_names_the_refused_host() -> Bool {
   let live = expected_runner_deploy_manifest_json()
   string_contains(s: live, pattern: "INCOMPLETE")
@@ -228,17 +197,6 @@ test fn the_live_manifest_json_reports_incompleteness_and_names_the_refused_host
 }
 
 
-// THE DISCRIMINATING PAIR FOR THE CONTROL-PLANE CHARGE'S TWO REFUSALS, AND WHY A SINGLE WITNESS
-// WOULD NOT HAVE CAUGHT WHAT THIS ONE CATCHES. host_allocation_verdict distinguishes an
-// OVERSUBSCRIBED host from an UNCHARGEABLE one, and gunbc.ci.ci_runner_placement previously projected
-// both to false through host_allocation_conserves and rendered one string for the pair: "host
-// allocation over-committed ... exceeds host RAM". Both paths refuse, so the collapse read as
-// cautious -- but the two have OPPOSITE remedies: over-committed means take capacity away;
-// unchargeable means go and measure the resident. Reporting the first when the second is true
-// sends the reader to shrink a pool that was never the problem.
-// A witness asserting only that an unmeasured claim refuses would have passed against the defect,
-// because the defective code also refused. The pair discriminates: each arm must produce its OWN
-// cause and NOT the other's.
 fn control_plane_unmeasured_placement() -> FabricControlPlanePlacement {
   ControlPlaneStaticPinned {
     host: operator_host_srv1,
@@ -258,9 +216,6 @@ fn control_plane_oversized_placement() -> FabricControlPlanePlacement {
   }
 }
 
-// THE CAUSES OF EVERY REFUSED HOST ARE JOINED, not just the first. The carrier this replaces held a
-// single String, so with two hosts refusing for different reasons only one could ever be read --
-// which is exactly the collapse that made a discriminating pair unwritable at fleet grain.
 fn plan_reason_under(p: FabricControlPlanePlacement) -> String {
   fold(
     plan_refused_hosts(p: runner_deployment_plan_under_placement(control_plane_placement: p)),
@@ -279,14 +234,6 @@ test fn an_oversized_control_plane_reports_over_commitment_and_not_unmeasured() 
   r.contains("over-committed") && !r.contains("unchargeable")
 }
 
-// AN UNPLACED CONTROL PLANE ADDS NO REFUSAL OF ITS OWN. The subject is the allocation verdict's
-// control-plane arm, so the budget is SUPPLIED at that interface rather than read off the live
-// fleet: the previous form asserted the whole fleet's reason carried neither cause, which made it a
-// statement about srv1's live memory budget and it went red (srv1 over-committed) on a fact the
-// control plane has no part in. The budget below conserves by construction, so the only input that
-// varies between the two arms is the placement, and the verdict must follow it: unplaced conserves,
-// the same host with an unmeasured envelope is unchargeable. The real placement fold stays executed
-// by the unmeasured/oversized pair above, which run runner_deployment_plan_under_placement.
 fn verdict_under_supplied_budget(p: FabricControlPlanePlacement) -> HostAllocationVerdict {
   host_allocation_verdict(
     host: byte_size(100000000000),
@@ -316,29 +263,11 @@ test fn the_unplaced_control_plane_adds_no_refusal_of_its_own() -> Bool {
   unplaced && unmeasured
 }
 
-// THIS IS THE CONTROL, AND IT IS WRITTEN AS AN INEQUALITY ON PURPOSE. The two witnesses above each
-// assert a substring, which can pass for the wrong reason -- if an unrelated edit made every
-// refusal recite both words, both would still be green. The collapsed code emitted ONE string for
-// two causes, so the property that falsifies it directly is that the two causes are
-// DISTINGUISHABLE AT ALL. Under host_allocation_conserves these two reasons were byte-identical
-// and this witness returns false; it is the red the pair above cannot be green without, and it
-// stays enrolled now that the arm is split (gunbc.design_argument::guarantee_ladder: a climb dissolves the production machinery
-// it obsoletes, never the evidence that the rung is real).
 test fn the_two_control_plane_refusals_do_not_share_one_reason() -> Bool {
   plan_reason_under(p: control_plane_unmeasured_placement())
     != plan_reason_under(p: control_plane_oversized_placement())
 }
 
-// THE DIRECT RED FOR THE DEFECT THIS CARRIER REPLACES. On the preceding shape, one host's
-// unestablished session reservation set a fleet-level unsound_reason and runner_deployment_plan
-// discarded EVERY host that had derived correctly. The subject is the plan's per-host lookup, so the
-// refusal is SUPPLIED as a value beside the hosts that really derive: the previous form read which
-// hosts refuse off the live fleet (srv2 refusing, srv1 and srv3 deriving), and went red when srv1's
-// live budget moved -- a fact about srv1, not about erasure. Asserted: the supplied refusal is found
-// under its own host with its own cause, and every derived host is still found derived. On the old
-// carrier the second half was unwritable. The real route -- a live refusal beside a live derivation
-// -- stays executed by a_refused_host_makes_the_fleet_incomplete and
-// witness_live_effective_runners_derives_declared_count.
 fn derived_is_found(p: RunnerDeploymentPlan, d: RunnerHostDeployment) -> Bool {
   match runner_host_deployment_for(p: p, host: d.identity) {
     HostRunnerDeploymentDerived { deployment: found } => found.runner_count == d.runner_count
@@ -378,8 +307,6 @@ test fn a_refused_host_does_not_erase_a_derived_one() -> Bool {
     && all(derived, d => derived_is_found(p: p, d: d))
 }
 
-// A REFUSED HOST MAKES THE FLEET INCOMPLETE, NOT COMPLETE-MINUS-ONE. The incomplete arm must also
-// name the host, so a reader is never left to infer which one was dropped.
 test fn a_refused_host_makes_the_fleet_incomplete() -> Bool {
   match require_complete_fleet_plan(p: live_plan()) {
     FleetDeploymentIncomplete { derived_hosts: derived, refused_hosts: refused, known_derived_runs: known } =>
@@ -399,10 +326,6 @@ fn refused_fixture(host: HostIdentity, cause: HostRunnerDeploymentRefusal) -> Ho
   HostRunnerDeploymentRefused { refusal: RefusedHostDeployment { host: host, cause: cause } }
 }
 
-// TWO INDEPENDENTLY REFUSED HOSTS MUST BOTH BE REPORTED. The String this replaces kept only the
-// FIRST refusal, so this control could not have been written at all: the second cause had nowhere
-// to live. Both causes must be distinct AND both present, so a carrier that merely concatenated one
-// reason twice would fail it.
 test fn two_refused_hosts_are_both_retained() -> Bool {
   let p = RunnerDeploymentPlan {
     hosts: [
@@ -423,9 +346,6 @@ test fn two_refused_hosts_are_both_retained() -> Bool {
     }
 }
 
-// CHANGING ONE HOST'S REFUSAL CAUSE MUST NOT PERTURB ANOTHER HOST'S DEPLOYMENT. This is the
-// independence property stated directly: the derived roster is computed per host, so it cannot be a
-// function of why some other host refused.
 test fn a_refusal_cause_does_not_reach_a_derived_deployment() -> Bool {
   let derived = live_derived()
   let a = RunnerDeploymentPlan {
@@ -447,8 +367,6 @@ test fn a_refusal_cause_does_not_reach_a_derived_deployment() -> Bool {
     && rendered_roster(ds: da) == rendered_roster(ds: db)
 }
 
-// A HOST-TARGETED CONVERGE ADMITS srv3 WHILE srv2 IS REFUSED. Convergence is a host-targeted
-// transaction, so the fleet's incompleteness is not a fact about srv3.
 test fn converge_admits_a_derived_host_while_another_is_refused() -> Bool {
   match fleet_converge_policy_from(plan: live_plan(), image_baked: runner_image_baked_deployment_plan()) {
     ConvergePolicyDerived { hosts: hs } =>
@@ -458,10 +376,6 @@ test fn converge_admits_a_derived_host_while_another_is_refused() -> Bool {
   }
 }
 
-// srv1 DERIVES ON THE REAL PATH WITH ITS SHAKEDOWN SLOT CHARGED AT ITS REAL SIZE. This is the
-// inhabitance claim for host_runner_pool_charge: the live plan, through host_allocation_verdict,
-// admits srv1. By the cited rows that is about 498 of 502.24 GiB, so a further served-slice or
-// session raise makes this row the first to go red, which is the intended alarm.
 test fn srv1_derives_with_the_shakedown_slot_charged_at_its_real_size() -> Bool {
   match runner_host_deployment_for(p: live_plan(), host: operator_host_srv1) {
     HostRunnerDeploymentDerived { deployment: d } =>
@@ -470,11 +384,6 @@ test fn srv1_derives_with_the_shakedown_slot_charged_at_its_real_size() -> Bool 
   }
 }
 
-// THE CPU ALLOCATION FOLD AT SUPPLIED VALUES (gunbc.design_argument::witness_one_interface, a witness discriminates at one interface).
-// The figures are the shapes the overseer reported placing by hand on 2026-10-14 -- srv1 128
-// threads, 512GiB, sessions 128GiB, 11 slots; srv3 128 threads, no sessions slice, 16 slots; srv4
-// 17 slots -- and the fold must reproduce 32 / 8, 0 / 7 and 0 / 7 with the 8-thread host reserve:
-// (128 - 8 - 32) / 11 = 8, (128 - 8) / 16 = 7, (128 - 8) / 17 = 7.
 fn gib(n: Nat) -> ByteSize {
   byte_size(count: nat_mul(a: n, b: 1073741824))
 }
@@ -501,18 +410,11 @@ test fn host_cpu_allocation_charges_sessions_by_memory_share_and_the_reserve() -
     && allocation_is(r: host_cpu_allocation(threads: hardware_thread_count(count: 128), reserve: host_cpu_reserve_threads, host_ram: gib(n: 502), session_pool: byte_size(0), slots: 17), sessions: 0, per_slot: 7)
 }
 
-// The RED arm: a width the runner threads cannot give one whole thread each refuses, rather than
-// rendering a zero-percent quota; a zero width refuses as well.
 test fn host_cpu_allocation_refuses_a_width_it_cannot_feed() -> Bool {
   allocation_refused(r: host_cpu_allocation(threads: hardware_thread_count(count: 16), reserve: host_cpu_reserve_threads, host_ram: gib(n: 64), session_pool: byte_size(0), slots: 9))
     && allocation_refused(r: host_cpu_allocation(threads: hardware_thread_count(count: 128), reserve: host_cpu_reserve_threads, host_ram: gib(n: 512), session_pool: byte_size(0), slots: 0))
 }
 
-// THE INHABITANCE CLAIM, AT THE JOIN (review 80174, gunbc.design_argument::witness_one_interface pairing obligation). For every fleet
-// host whose deployment derives, re-run host_cpu_allocation on THAT host's own inputs -- its primary
-// CPU threads, usable RAM, session reservation and committed width, read from the same producers the
-// real route reads -- and require the deployment the real host_standing_at_width route emitted to
-// carry exactly that answer. A join that hardcoded a quota, or skipped the fold, fails here.
 fn deployment_carries_allocation(d: RunnerHostDeployment, expected: HostCpuAllocationResolution) -> Bool {
   match expected {
     HostCpuAllocationRefused { reason: _ } => false
@@ -561,8 +463,6 @@ test fn every_derived_host_carries_the_fold_as_its_cpu_quota() -> Bool {
   every_derived_host_carries(supplied: d => d)
 }
 
-// RED: the same claim over a deployment whose join was bypassed with a supplied constant quota (one
-// thread, which no real host derives) must fail -- the claim reads the value, not the shape.
 test fn a_bypassed_join_with_a_constant_quota_fails_the_claim() -> Bool {
   !every_derived_host_carries(supplied: d => RunnerHostDeployment {
     identity: d.identity,

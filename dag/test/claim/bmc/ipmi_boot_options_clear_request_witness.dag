@@ -1,21 +1,5 @@
 module test.claim.bmc.ipmi_boot_options_clear_request_witness
 
-// THE CLEAR'S REQUEST IS JUDGED BY ITS BYTES, AND THE OLD SIX-BYTE FORM GOES RED.
-//
-// extdeps.bmc.ipmi ChassisBootOptionsClear once sent `raw 0x00 0x08 0x05 0x01 d1..d5`: a stray 0x01
-// "revision" byte between the parameter selector and the five boot-flag data bytes, which Set System Boot
-// Options does not have (ipmitool lib/ipmi_chassis.c ipmi_chassis_set_bootparam and go-ipmi
-// SetSystemBootOptionsParamRequest.Pack both build selector-then-data). The dry world read only the five data
-// INPUTS, so it accepted that request as a clear and the boot lane's witnesses stayed green over it while the
-// live controller left parameter 5 unchanged (boot run 42663208460). These claims hold the dry world to the
-// request the argv actually carries:
-//   - the RED: the old operation, kept below as a fixture declaration with its original argv, run through the
-//     PRODUCTION reply (gunbc.bmc_dry_realization bmc_boot_options_clear_reply) is answered as a controller
-//     answers a request of the wrong length -- exit nonzero, "rsp=0xc7" on stderr, the world unchanged -- and
-//     that answer reads back, through the production parse and verdict, as a write the controller REFUSED;
-//   - the positive control: the same reply over the real declaration's argv clears the override.
-// Deleting the length check in the reply turns the RED green-by-accident and this claim red.
-
 import std.types { Bool, Int, List, NonEmptyStr, String, Unit }
 import std.optional { Absent, Present }
 import std.algebra { string_contains }
@@ -38,7 +22,6 @@ import gunbc.machine_intake.megarac_boot_diagnostic_bundle {
   BootParamRead, boot_param5_clear_write_of, stale_clear_verdict,
 }
 
-// THE OLD OPERATION, VERBATIM BUT FOR ITS SERVICE NAME: the argv the lane dispatched before this change.
 service fixture.ipmi.SixByteClear {
   operation ChassisBootOptionsClear {
     requires Network
@@ -58,13 +41,6 @@ data six_byte_clear_operation: OperationRef = OperationRef {
   operation: "ChassisBootOptionsClear",
 }
 
-// THE BINDINGS THE CLEAR CARRIES, with the retry bound riding only the row that declares it.
-// extdeps.bmc.ipmi's production ChassisBootOptionsClear splices -R {retry_bound_retries} and
-// -N {retry_bound_timeout} into its argv (gunbc.machine_intake.bmc_read_policy owns the values), so a
-// call at that ref must bind them or bind_argv_expr refuses and the reply is a fault, not an answer.
-// The fixture row above is the operation as it was dispatched BEFORE that change and declares neither,
-// so binding them there would be the mirrored error: a bind for an input no one declared. The Bool
-// keeps both truths in one place instead of two lists that can drift.
 fn clear_call_with(at: OperationRef, retry_bound: Bool) -> OperationCall {
   let bound = bmc_ipmi_retry_bound()
   let retry_binds = if retry_bound {
@@ -94,22 +70,18 @@ fn clear_call_with(at: OperationRef, retry_bound: Bool) -> OperationCall {
   }
 }
 
-// The fixture's call: the operation as it was dispatched before the retry bound existed.
 fn clear_call(at: OperationRef) -> OperationCall {
   clear_call_with(at: at, retry_bound: false)
 }
 
-// The production call: the real declaration, which carries the retry bound in its argv.
 fn production_clear_call() -> OperationCall {
   clear_call_with(at: bmc_ipmi_operation(operation: "ChassisBootOptionsClear"), retry_bound: true)
 }
 
-// A controller holding an override the clear is meant to remove.
 fn seeded() -> BmcWorld {
   bmc_with_override(world: bmc_world(power: BmcPowerOff), over: BootOverrideCdromEfiNextBoot)
 }
 
-// RED: the six-byte request is refused 0xC7 and the override stays.
 test fn the_six_byte_clear_is_refused_as_the_wrong_length_and_changes_nothing() -> Bool {
   match bmc_boot_options_clear_reply(world: seeded(), call: clear_call(at: six_byte_clear_operation)) {
     BmcRefused { exit_code: code, stderr: err, world: after } =>
@@ -123,9 +95,6 @@ test fn the_six_byte_clear_is_refused_as_the_wrong_length_and_changes_nothing() 
   }
 }
 
-// AND THE REFUSAL READS BACK AS ONE: the production classification of the write's answer, and the production
-// verdict over a readback that still shows the flag (boot 7's own `bootdev none` bytes), name a write the
-// controller REFUSED -- not one it took.
 test fn the_refusal_reads_back_as_a_refused_write_not_an_accepted_one() -> Bool {
   match bmc_boot_options_clear_reply(world: seeded(), call: clear_call(at: six_byte_clear_operation)) {
     BmcRefused { exit_code: code, stderr: err, world: _ } => {
@@ -139,7 +108,6 @@ test fn the_refusal_reads_back_as_a_refused_write_not_an_accepted_one() -> Bool 
         write: write,
         readback: ipmitool_bootparam5_valid_after_bootdev_none,
       ) {
-        // THE CODE ARRIVES AS A VALUE, so a 0xC7 (wrong length) is told from a 0xCC (policy) without parsing words.
         StaleOverrideWouldNotClear { write: ClearWriteRefused { code: c, detail: _ } } => c == 199
         _ => false
       }
@@ -148,8 +116,6 @@ test fn the_refusal_reads_back_as_a_refused_write_not_an_accepted_one() -> Bool 
   }
 }
 
-// POSITIVE CONTROL: the real declaration's argv -- selector then five data bytes -- clears the override, and an
-// accepted write is classified as accepted.
 test fn the_real_clear_is_the_parameters_length_and_clears_the_override() -> Bool {
   match bmc_boot_options_clear_reply(world: seeded(), call: production_clear_call()) {
     BmcReplied { stdout: out, world: after } => out == "" && after.boot_override == BootOverrideNone
@@ -158,10 +124,6 @@ test fn the_real_clear_is_the_parameters_length_and_clears_the_override() -> Boo
   && boot_param5_clear_write_of(success: true, exit_code: 0, stderr: "") == ClearWriteAccepted
 }
 
-// THE PARSE READS WHAT THE RENDERING WRITES, AT BOTH WIDTHS. ipmitool prints the code with "%x", unpadded, so a
-// code under 0x10 is one digit. Round trip through the one rendering and the one parse, at a two-digit code
-// (0xC7) and a one-digit one (0x8), and the bare one-digit line as ipmitool would print it. RED for the
-// two-character read this replaced: it answers Absent for the one-digit lines.
 test fn the_refusal_code_round_trips_at_one_and_two_digits() -> Bool {
   completion_is(read: ipmitool_raw_stderr_completion(stderr: ipmitool_raw_refusal_stderr(netfn: 0, cmd: 8, completion: 199, completion_name: "Request data length invalid")), expected: 199)
     && completion_is(read: ipmitool_raw_stderr_completion(stderr: ipmitool_raw_refusal_stderr(netfn: 0, cmd: 8, completion: 8, completion_name: "x")), expected: 8)
@@ -172,8 +134,6 @@ test fn the_refusal_code_round_trips_at_one_and_two_digits() -> Bool {
     }
 }
 
-// A READ CODE IS THE EXPECTED ONE: unwrapped by match and compared as a number, never an optional against a
-// literal Present.
 fn completion_is(read: Int?, expected: Int) -> Bool {
   match read {
     Present { value: c } => c == expected

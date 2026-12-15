@@ -9,31 +9,6 @@ import gunbc.serving.replica_endpoint_launch {
   replica_endpoint_launch_is, replica_endpoint_launch_key,
 }
 
-// ── WHETHER A SERVING ROUTE CAN TAKE NEW WORK, AS ONE READING ────────────────────────────────
-//
-// This is the authority every consumer projects from: the seat fence
-// (gunbc.harness.harness_seat harness_fence_grant) and, when it lands, the rented offer's readiness
-// (declared frontier of the warm-trace vertical) both answer from it, so there is one statement of
-// whether a route can serve rather than one per consumer.
-//
-// THREE ARMS, BECAUSE THE REMEDIES ARE THREE. Available is a reading that succeeded. Unavailable is a
-// reading that succeeded and said no, with the typed reason. Unread is a reading that could not be
-// taken at all -- the answer is not "no", it is "not established" -- and it must never be folded
-// into either of the others, which would be the ⊤/⊥-as-ignorance conflation gunbc.design_argument::fail_closed forbids.
-//
-// EVERY ARM CARRIES WHEN AND FROM WHERE, AND AVAILABLE CARRIES WHICH PROCESS ANSWERED. A bare Available
-// with no time can outlive the observation that produced it, and one with no launch can be attached to
-// an offer on a DIFFERENT exporter process: the models probe and the metrics probe are two reads, and a
-// restart between them would otherwise pair process A's answer with process B's identity.
-//
-// MODEL ADMISSION IS NOT AVAILABILITY. A route serving a model this harness is not admitted to ask can
-// still take work from a consumer that is; whether this demand may use what the route advertises is
-// gunbc.serving.admitted_model's question, decided beside this one, never folded into it.
-//
-// THE GRAIN IS THE ENDPOINT PROCESS, NOT THE ENGINE. The launch identity here is the process that
-// exports /metrics (gunbc.rung_drop serving_offer_identity_is_the_exporter_process). An unchanged
-// exporter does not establish the same engine core, rank population or loaded model, and a live
-// exporter over a stalled engine core reads Available. Detecting that is not this cut's to claim.
 type ServingAvailability
   = ServingAvailable {
       endpoint: ServingRouteEndpoint
@@ -53,22 +28,10 @@ type ServingAvailability
       cause: NonEmptyStr
     }
 
-// THE EVALUATED FRONT-DOOR VERDICT, SEALED. ServingAvailability is a coproduct a caller can write, and a
-// sole_constructor wall on coproduct variants is not enforced on the .dag path (gunbc.design_argument::guarantee_ladder), so the
-// verdict an offer consumer accepts is this record around it, and only serving_availability_bracketing_read
-// mints one -- so holding it means a bounded front-door read happened between two launch reads. A caller
-// that wants an offer cannot substitute the cheaper launch-only read, which mints a different verdict.
-// Raw evidence -- FrontDoorRead, a launch observation -- stays freely constructible; it is input, not
-// a conclusion.
 type ServingFrontDoorAvailabilityVerdict sole_constructor {
   reading: ServingAvailability
 }
 
-// THE OTHER EVALUATED RESULT, AND IT IS A DIFFERENT PROPOSITION. "the exporter process that answered
-// earlier is still the one answering" is not "the front door answered under one stable process": a seat
-// fence needs the first, an offer needs the second, and one sealed type carrying both would let the
-// cheaper read mint the verdict the expensive one is supposed to establish. So continuity has its own
-// carrier, its own verdict, and no path from it to the offer binder.
 type EndpointProcessContinuity
   = EndpointProcessUnchanged { endpoint: ServingRouteEndpoint, launch: ReplicaEndpointLaunch, observed_at: Timestamp, receipt: ObservationReceiptRef }
   | EndpointProcessWasReplaced { endpoint: ServingRouteEndpoint, expected: ReplicaEndpointLaunch, observed: ReplicaEndpointLaunch, observed_at: Timestamp, receipt: ObservationReceiptRef }
@@ -89,15 +52,10 @@ fn endpoint_process_continuity_text(c: EndpointProcessContinuity) -> String {
   }
 }
 
-// WHAT THE TRANSPORT ESTABLISHES, AND NOTHING STRONGER. A bounded GET reports one Bool, which cannot
-// tell a silent socket from a refused connection or an HTTP 500, so the front-door arm says exactly
-// what was seen -- no successful answer inside the bound -- and does not claim the engine is hung.
 type ServingUnavailableCause
   = FrontDoorDidNotAnswerSuccessfullyWithinBound { url: NonEmptyStr, bound: Second }
   | EndpointProcessReplaced { expected: ReplicaEndpointLaunch, observed: ReplicaEndpointLaunch }
 
-// WHAT THE FRONT-DOOR READ ITSELF ESTABLISHED, before any launch is joined to it. An answer that parsed
-// is an answer whatever model it names; an answer nobody could read establishes nothing.
 type FrontDoorRead
   = FrontDoorAnswered
   | FrontDoorDidNotAnswer { url: NonEmptyStr, bound: Second }
@@ -126,10 +84,6 @@ fn serving_availability_text(a: ServingAvailability) -> String {
   }
 }
 
-// THE LAUNCH READING AGAINST THE LAUNCH A SEAT OR OFFER WAS BOUND TO. Same process: available. A
-// different process: unavailable, naming both, because work bound to the first must not land on the
-// second. No reading: unread, never available -- an exporter that could not be identified is not
-// evidence that the bound one is still there.
 fn serving_availability_after_launch_read(
   endpoint: ServingRouteEndpoint,
   expected: ReplicaEndpointLaunch,
@@ -148,10 +102,6 @@ fn serving_availability_after_launch_read(
   } }
 }
 
-// A FRONT-DOOR READ BRACKETED BY TWO LAUNCH READS. The launch is read before and after the front door;
-// only when both name the same exporter process is the answer attributed to it. A different process
-// after than before is a restart inside the bracket, so the answer belongs to neither with certainty and
-// the route is unavailable naming both. Either launch unread, or an unreadable answer, is unread.
 fn serving_availability_bracketing_read(
   endpoint: ServingRouteEndpoint,
   before: ReplicaLaunchObservation,

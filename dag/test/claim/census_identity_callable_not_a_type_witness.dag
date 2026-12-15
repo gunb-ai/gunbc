@@ -10,15 +10,6 @@ import gunbc.instruments.multi_module_compile_fixture {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// ON THE RUNNER ROUTE (layer 2, family B). The seed instrument path (compile_fixture over
-// compile_dag_multi_module_fixture) and the hand fold (fixture_blocking_rows) are replaced by runner
-// rows on the SAME hermetic host fold (manifest_fixture, every module rendered, the caller's OWNED entry
-// path) -- not single_module_fixture. The oracle read only the BLOCKING diagnostic rows, so the port keeps
-// exactly that: the accept arm is a zero AllBlocking census (completed => zero blocking; a refusal carries
-// a blocking row, so a zero-blocking census is exactly the completed-and-clean state), and the refuse arm
-// is a positive AllBlocking census (a completed compile carries zero blocking rows, so a positive blocking
-// count is the refused state, never a completed one; a broken manifest is the typed CensusNotRunnable).
-
 data decoy_identity_callable: String = "module kmfx.ident_decoy\n\ntype ProcessExit = ExitSuccess | ExitFailure { reason: String }\n\ntype ProbeBox = { n: Int }\n\nfn census_exit(reason: String) -> ProcessExit {\n  ExitFailure { reason: reason }\n}\n"
 
 data probe_identity_and_ctor: String = "module kmfx.ident_probe\n\nimport kmfx.ident_decoy { ProcessExit, ExitSuccess, ProbeBox }\n\nfn pick(flag: Bool) -> ProcessExit {\n  if flag { ExitSuccess } else { census_exit(\"x\") }\n}\n\nfn boxed() -> ProbeBox { ProbeBox { n: 1 } }\n"

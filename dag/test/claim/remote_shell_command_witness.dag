@@ -16,17 +16,6 @@ import gunbc.remote_shell_command {
   emit_remote_shell_in_directory,
 }
 
-// Hermetic proof that emit_remote_shell matches the cited IEEE 1003.1-2017 section 2.2.2
-// single-quote encoding exactly on fixtures, per gunbc.remote_shell_command
-// remote_shell_command_single_quote_encoding_law_note -- an exact-string structural check against
-// each fixture's known-correct encoding, not a round trip through a hand-rolled parser (that design
-// was replaced: it was a self-consistent oracle over this module's own two halves). Fixtures cover
-// a word containing a single quote (exercises the quote-backslash-quote-quote escape), a word
-// containing a space, and a word containing shell metacharacters (both trivial under single-quote
-// wrapping -- the point of the restricted encoding is that these stop being distinct hazards). No
-// live SSH target is touched here -- see remote_exec_command_live_confirmation for the declared,
-// unexecuted remote-side receipt.
-
 fn emitted(argv: List<NonEmptyStr>) -> String {
   match simple_command(argv: argv) {
     SimpleCommandRefused { cause: _ } => "REFUSED"
@@ -88,11 +77,6 @@ test fn witness_remote_exec_command_string_builds_under_posix_shell_interpretati
   }
 }
 
-// ── a simple command run from a named directory ─────────────────────────────────────────────────────
-// Exact strings, as above: the directory is quoted by the same rule as every word, so a space or a
-// metacharacter in it stays inside one single-quoted operand, and the only unquoted bytes are the
-// fixed `cd -- `, ` && exec `.
-
 fn in_directory(directory: NonEmptyStr, words: List<NonEmptyStr>) -> String {
   emit_remote_shell_in_directory(c: ShellCommandInDirectory { directory: directory, command: ShellSimpleCommand { words: words, redirections: [] } }) as String
 }
@@ -105,7 +89,6 @@ test fn witness_in_directory_metacharacters_stay_quoted_holds() -> Bool {
   in_directory(directory: "/srv/a b;$(rm -rf x)&&*", words: ["t"]) == "cd -- '/srv/a b;$(rm -rf x)&&*' && exec 't'"
 }
 
-// `--` ends cd's options, so a directory spelled with a leading '-' is an operand, not an option.
 test fn witness_in_directory_leading_dash_is_an_operand_holds() -> Bool {
   in_directory(directory: "-P", words: ["t"]) == "cd -- '-P' && exec 't'"
 }
@@ -113,4 +96,3 @@ test fn witness_in_directory_leading_dash_is_an_operand_holds() -> Bool {
 test fn witness_in_directory_single_quote_escapes_holds() -> Bool {
   in_directory(directory: "/it's", words: ["t"]) == "cd -- '/it'\\''s' && exec 't'"
 }
-

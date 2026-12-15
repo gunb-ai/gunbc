@@ -20,36 +20,6 @@ import v2.workflow.required_floor {
 }
 import v2.workflow.floor_cost_debt { floor_cost_debt_holds }
 
-// THE CANONICAL TEST PROCESS, PURE HALF: which claims a pattern selects and which of them the floor's own
-// home policy would run. Shared by the worker's route (gunbc.compute.test_run test_pattern_cli) and the
-// remote route (gunbc.compute.remote_build_client remote_test_cli). Nothing here touches a host: the caller
-// hands in the subject tree's file list and each candidate file's text.
-//
-// THE LABEL SPACE IS `gunbc test`'s, AND IT IS THE ONLY ONE. A claim's label is its DECLARED module path and
-// its function -- `test.claim.cassette_partition_witness` + `f` is `//test/claim/cassette_partition_witness:f`
-// (gunbc.discovery_census claim_label) -- so `:all` names one module's claims, `:<fn>` one claim, and `/...` a
-// module subtree. This module used to derive a SECOND label space from the storage path (directory = package,
-// file stem = target, `//dag/test/claim:cassette_partition_witness`), and `gunbc remote test` documented its
-// operand "as for gunbc test" while refusing every `gunbc test` label with "the pattern selected no planned
-// claim" (roadmap N4, remote-test-reports-why-it-ran-nothing). The path form was a nickname for the module
-// identity: the storage path is DERIVED from the module name by the layout policy (gunbc.source_layout
-// layout_module_storage_path), never the other way round, and the path form named files where the claim
-// route names functions. It is deleted, not kept beside the module form; a pattern in its spelling refuses
-// as outside the claim universe and is handed the module-form spelling as a located hint, never rewritten.
-// The set forms mean what gunbc.design_ruling claim_selection_follows_bazel_target_patterns_2026_11_27 rules they
-// mean on the claim route: `:all` every claim of one module, `/...` that module and every module beneath it, and a
-// bare `//pkg` the one claim `pkg:pkg`.
-//
-// THE OPERAND IS ADMITTED BY `gunbc test`'s OWN ADMISSION (gunbc.target_invocation admit_test_operand) over the
-// same two universes, and only its claim-route arm is served here: the native route (`//v2/...`) and the
-// instrument registry are other executors, and a set form outside both universes names nothing.
-//
-// WHY THE FLOOR'S HOME POLICY IS REUSED RATHER THAN A SECOND ONE: a worker running a pattern must get the same
-// admission the required run gives the same identity. A module under a LONG home prefix or a FIXTURE home
-// prefix is declined, an identity on the cost-debt roster is declined, and everything else is routed and
-// executed hermetically. `required_gate_prefixes` is NOT consulted: that is the strict compile gate's
-// roster, a different question.
-
 fn text_has_prefix(text: String, prefix: String) -> Bool {
   text.length() >= prefix.length() && text.substring(start: 0, end: prefix.length()) == prefix
 }
@@ -60,12 +30,6 @@ fn text_has_suffix(text: String, suffix: String) -> Bool {
 
 data dag_source_suffix: String = ".dag"
 
-// ── ADMISSION ────────────────────────────────────────────────────────────────────────────────────────
-
-// WHY AN OPERAND IS NOT A CLAIM PATTERN. Three causes with three remedies: a malformed operand is the pattern
-// grammar's own refusal, carried; a native-route operand is a `gunbc test` target this route does not
-// execute; anything else lies outside the claim universe, and when it is the storage-path spelling of a
-// claim pattern the module-form spelling is carried as a hint.
 type ClaimPatternRefusal
   = ClaimPatternMalformed { cause: TargetPatternRefusal }
   | ClaimPatternOnNativeRoute { pattern: TargetPattern }
@@ -87,12 +51,6 @@ fn admit_claim_pattern(operand: String) -> ClaimPatternAdmission {
   }
 }
 
-// THE HINT FOR THE STORAGE-PATH SPELLING: a pattern whose package starts with the default tree's directory
-// (gunbc.source_layout, `dag`) is the deleted path form, and its module-form spelling is the same package
-// without that directory -- `//dag/a/b:t` named the file `dag/a/b/t.dag`, which is the module `a.b.t`, so
-// `//a/b/t:all`; `//dag/a/b:all` and `//dag/a/b/...` named files under `dag/a/b`, which are the modules under
-// `a.b`, so `//a/b/...`. Offered only when that spelling is itself a claim pattern; it is a hint, and the
-// operand that was given is still refused.
 fn storage_spelling_module_form(pattern: TargetPattern) -> String? {
   let tree = layout_tree_directory(tree: layout_default_tree())
   let segments = match target_pattern_package(pattern: pattern) { RootPackage => [] as List<String>  PackagePath { segments } => map(segments, s => s as String) }
@@ -128,15 +86,10 @@ fn claim_pattern_refusal_text(operand: String, cause: ClaimPatternRefusal) -> St
   }
 }
 
-// THE `:all` PATTERN OF ONE MODULE, as `gunbc test` spells it: how a report names a selected module.
 fn module_pattern(module_path: String) -> TargetPattern {
   PackageTargets { package: PackagePath { segments: map(module_path.split(sep: "."), s => s as NonEmptyStr) } }
 }
 
-// ── CANDIDATES ───────────────────────────────────────────────────────────────────────────────────────
-
-// THE MODULE NAME A PATTERN'S PACKAGE DENOTES, and where the layout stores it. A pattern admitted to the claim
-// route has at least the `test.claim` package, so the name is never a bare top-level name.
 fn package_module_name(package: PackageName) -> String {
   match package { RootPackage => ""  PackagePath { segments } => join(map(segments, s => s as String), ".") }
 }
@@ -148,11 +101,6 @@ fn pattern_storage_path(pattern: TargetPattern) -> String {
   }
 }
 
-// WHICH FILES OF THE SUBJECT TREE CAN HOLD A CLAIM THE PATTERN NAMES, by the layout's name-to-path rule rather
-// than by reading every file: a single target or a package names one module, stored at one path; a subtree
-// names that module and every module under its name, stored at that path and under the directory beside it.
-// Which module a candidate IS stays its own declaration (classify_claim_candidate), so the layout only bounds
-// what is read.
 fn claim_candidate_paths(pattern: TargetPattern, paths: List<String>) -> List<String> {
   let at = pattern_storage_path(pattern: pattern)
   if at == "" {
@@ -167,11 +115,6 @@ fn claim_candidate_paths(pattern: TargetPattern, paths: List<String>) -> List<St
   }
 }
 
-// THE CLAIMS A MODULE DECLARES: every declaration carrying the authored `test` marker, `test fn NAME(` and
-// `test data NAME:` alike, because the claim route enrolls both (the marker fact v2.workflow
-// floor_discovery_source_authority discover_floor_rows_for_source is handed), and a `:all` that ran only the
-// `test fn` half would select less than `gunbc test` selects for the same label. Read from the text by the
-// grammar's own prefixes: a test is declared at module scope with one of them and nothing else is.
 fn test_declaration_names(content: String) -> List<String> {
   flat_map(content.split(sep: "\n"), line => {
     let t = trim(s: line)
@@ -190,7 +133,6 @@ fn first_token_name(rest: String, stop: String) -> List<String> {
   if name == "" { [] } else { [name] }
 }
 
-// The module path is the first `module ` line; a file without one is not a module.
 fn module_path_of(content: String) -> String? {
   fold(content.split(sep: "\n"), init: none, f: (acc, line) =>
     match acc {
@@ -202,10 +144,6 @@ fn module_path_of(content: String) -> String? {
     })
 }
 
-// ONE CANDIDATE FILE, READ. A module stored where the layout says it is carries its identity and its test
-// functions. A module stored ELSEWHERE is its own arm, because the serving side names a claim from the entry
-// path it is sent (gunbc.instruments.claim_operand claim_module_package): sending it would run a label the
-// pattern did not select. A file with no module line is not a module and holds no claim.
 type ClaimCandidate
   = CandidateModule { path: String, module_path: String, functions: List<String> }
   | CandidateOffStoragePath { path: String, module_path: String, storage_path: String }
@@ -223,10 +161,6 @@ fn classify_claim_candidate(path: String, content: String) -> ClaimCandidate {
   }
 }
 
-// ── STANDING ─────────────────────────────────────────────────────────────────────────────────────────
-
-// WHICH ARM OF THE FLOOR'S HOME POLICY DECLINED A CLAIM, typed so a selection that declines everything can
-// say which policy, and how many under each.
 type HomePolicyDecline
   = DeclinedLongHome { prefix: String }
   | DeclinedFixtureHome { prefix: String }
@@ -240,7 +174,6 @@ fn home_policy_decline_text(d: HomePolicyDecline) -> String {
   }
 }
 
-// One claim's standing under the floor's home policy: planned (run it) or declined (report why).
 type WitnessStanding
   = WitnessPlanned { function: String }
   | WitnessDeclined { function: String, policy: HomePolicyDecline }
@@ -261,10 +194,6 @@ fn witness_standing(module_path: String, function: String) -> WitnessStanding {
   }
 }
 
-// ── SELECTION ────────────────────────────────────────────────────────────────────────────────────────
-
-// A MODULE THE PATTERN SELECTED: at least one of its claims is named by the pattern. `planned` are the claims
-// the run executes, `declined` the ones the home policy reports instead.
 type ClaimModuleMatch {
   path: String
   module_path: String
@@ -272,12 +201,6 @@ type ClaimModuleMatch {
   declined: List<WitnessStanding>
 }
 
-// WHY A PATTERN SELECTED NOTHING TO RUN -- N4's three arms, and the layout refusal the wire forces:
-//   * no module is stored where the pattern's package is (named, with the nearest namespace that does hold
-//     modules);
-//   * modules are there, but none declares a test fn the pattern names (named);
-//   * claims are named, but the home policy declined every one (named by policy, with counts);
-//   * a module the pattern names is stored off its layout path, so the serving side would name it wrongly.
 type TestSelectionRefusal
   = SelectionNoModule { pattern: String, storage_path: String, nearest_namespace: String? }
   | SelectionNoTestFunction { pattern: String, modules: List<String>, paths: List<String> }
@@ -295,9 +218,6 @@ fn claim_label_matches(pattern: TargetPattern, module_path: String, function: St
   }
 }
 
-// A candidate module is IN the pattern's scope when its own package lies where the pattern is rooted: the
-// module itself for a single target or a package, the module or one under it for a subtree. Scope is what
-// separates "no module there" from "modules there, no claim named".
 fn module_in_scope(pattern: TargetPattern, module_path: String) -> Bool {
   let root = package_module_name(package: target_pattern_package(pattern: pattern))
   match pattern {
@@ -315,9 +235,6 @@ fn count_declined(declined: List<WitnessStanding>, f: fn(HomePolicyDecline) -> B
   count(filter(declined, s => match s { WitnessDeclined { function: _, policy } => f(policy)  WitnessPlanned { function: _ } => false }))
 }
 
-// THE NEAREST NAMESPACE THAT HOLDS A MODULE, walking the pattern's package upward: the first ancestor whose
-// storage directory has a .dag file in the listing. Decidable from the listing alone, and a located hint for a
-// misspelled module rather than a guess at which module was meant.
 fn nearest_namespace(pattern: TargetPattern, paths: List<String>) -> String? {
   let segments = match target_pattern_package(pattern: pattern) { RootPackage => [] as List<String>  PackagePath { segments } => map(segments, s => s as String) }
   fold(segments, init: NamespaceWalk { prefix: [], nearest: none }, f: (acc, seg) => {
@@ -339,8 +256,6 @@ type NamespaceWalk {
   nearest: String?
 }
 
-// THE SELECTION, over the subject tree's listing and the candidates read from it. Total: every arm names what it
-// found, and a selection is MADE only when at least one claim is planned.
 fn select_test_claims(pattern: TargetPattern, paths: List<String>, candidates: List<ClaimCandidate>) -> TestSelection {
   let rendered = render_target_pattern(pattern: pattern)
   let off = flat_map(candidates, c => match c {
@@ -402,8 +317,6 @@ fn select_test_claims(pattern: TargetPattern, paths: List<String>, candidates: L
   }
 }
 
-// THE REFUSAL, RENDERED. The leading word names the arm so a receipt reader can tell them apart without parsing
-// prose; the rest names what was found.
 fn test_selection_refusal_text(cause: TestSelectionRefusal) -> String {
   match cause {
     SelectionNoModule { pattern, storage_path, nearest_namespace } =>

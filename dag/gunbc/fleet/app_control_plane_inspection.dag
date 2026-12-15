@@ -79,48 +79,14 @@ import gunbc.auth.github_apps {
 import gunbc.clock_read { clock_now_probed_at_or_unknown }
 import gunbc.auth.github_credential { app_installation_metadata_baseline }
 
-// THE GITHUB APP'S CONTROL PLANE, INSPECTED -- NOT CONVERGED. This module replaced
-// gunbc.fleet.app_control_plane_converge, which called itself convergence while every GitHub call
-// it made was a GET, and carried its own Converged/Diverged/Unobserved vocabulary.
-// gunbc.host_convergence_census classified it RenameOutOfConvergence onto std.goal_assessment;
-// this is that rename carried out as a REBIND. Two inspections, each composed only through
-// inspect_goal: the App's REGISTRATION, then its WEBHOOK (configuration and delivery log).
-//
-// History of the subject (operator direction 2026-09-05: "get our github
-// app into convergence, as well as to get it on webhooks"). gunbc.auth.github_apps has
-// carried a full GitHubAppControlPlaneState machine since it landed, but every one of its
-// observation producers was ObservationProducerAbsent, so control_plane_next_action could
-// only ever answer BindObservationProducer. This module is that binding for gunbai-ci:
-// the App's own registration and webhook configuration, read with an App JWT.
-//
-// WHAT THIS MODULE MAY NOT DECIDE YET. The webhook URL our App SHOULD point at is not
-// declarable until a receiver exists to point it at. Declaring one now would be a desired
-// state no observation could ever agree with, so the URL is OBSERVED AND REPORTED and its
-// convergence is the typed dissolution row at the bottom of this file - never a fabricated
-// literal standing in for a service that has not been built.
-
 data app_control_plane_receipt_path: String = "target/app-control-plane-observation-receipt.txt"
 data app_jwt_header_file_env_name: NonEmptyStr = "GUNBC_APP_JWT_HEADER_FILE"
 
-// ---------------------------------------------------------------------------------------------
-// Desired state - the parts decidable WITHOUT a receiver.
-// ---------------------------------------------------------------------------------------------
-
-// TLS verification off would let anything that can answer our DNS name deliver signed-looking
-// traffic; it is never correct for a control plane and is not a per-environment preference.
 data desired_hook_tls: GitHubAppHookTlsVerification = HookTlsVerified
 
-// Our decoder reads JSON. `form` would arrive urlencoded and silently fail to decode.
 data desired_hook_content_type: GitHubAppHookContentType = HookContentTypeJson
 
-// An unset secret means unsigned deliveries: intake could not authenticate anything. Note
-// this is a PRESENCE requirement and structurally cannot be a value comparison - GitHub
-// masks the secret on readback (extdeps.github.app GitHubAppHookSecretReadback).
 data desired_hook_secret: GitHubAppHookSecretReadback = HookSecretConfigured
-
-// ---------------------------------------------------------------------------------------------
-// Observation - typed by how it was seen.
-// ---------------------------------------------------------------------------------------------
 
 type HookConfigDecode
   = HookConfigDecoded { config: GitHubAppHookConfig }
@@ -143,26 +109,10 @@ fn json_member_string(v: JsonValue, key: String) -> NonEmptyStr? {
   }
 }
 
-// THE OBSERVED URL IS PARSED, NEVER CONSTRUCTED. `uri_https(locator: url)` is a CONSTRUCTOR: it
-// stamps scheme Https and keeps the locator verbatim, and `uri_wire` renders scheme ++ locator. So
-// handing it GitHub's absolute URL produced a Uri that renders as `https://https://host/...`, and
-// stamped Https onto an `http://` observation that was never https. The receipt hid the first by
-// printing `.locator` directly; the typed value was wrong either way. A scheme-free locator is the
-// Uri contract every other construction site in this repository honours.
 type HookUrlDecode
   = HookUrlDecoded { url: Uri }
   | HookUrlRefused { reason: NonEmptyStr }
 
-// THE OBSERVED URL IS PARSED BY extdeps.uri, NEVER BY A SECOND PARSER HERE. An earlier cut of this
-// module split the scheme prefix itself, which is what `uri_from_wire` exists to stop being written
-// again -- and the two did not agree: GitHub's `HTTPS://host/x` parses a scheme there and the local
-// split, which cut by the LENGTH of the lowercase prefix, minted a Uri whose locator still carried
-// part of the scheme. One observed URL, two answers, on exactly the axis whose wrong Uri was this
-// module's earlier defect.
-//
-// The http(s) narrowing stays, because it is a fact about WEBHOOK DELIVERY rather than about URLs: a
-// mailto or data scheme is a well-formed Uri that no delivery can use. It is now a match on the
-// scheme of a Uri that extdeps.uri already decoded, not a second decode.
 fn decode_hook_url(raw: NonEmptyStr) -> HookUrlDecode {
   match uri_from_wire(url: raw as String) {
     Absent => HookUrlRefused {
@@ -179,18 +129,6 @@ fn decode_hook_url(raw: NonEmptyStr) -> HookUrlDecode {
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// R2: PRESENCE MUST ITSELF BE ESTABLISHED, NOT INFERRED FROM A KEY EXISTING.
-//
-// The first cut answered HookSecretConfigured for ANY member value, so `"secret": null`, `""`,
-// `false`, an array or an object all read as configured -- and a DUPLICATED member collapsed to
-// HookSecretAbsent, converting an ambiguous response into a confident negative. Presence being the
-// only honest fact does not excuse failing to establish presence: this field is the one that
-// decides whether deliveries are signed at all.
-//
-// GitHub returns the secret MASKED (a fixed asterisk run) when one is set and omits the member
-// when none is. So a non-empty string is the configured representation, an absent member is
-// established absence, and everything else -- null, empty, wrong type, duplicated -- refuses.
 type HookSecretDecode
   = HookSecretDecoded { secret: GitHubAppHookSecretReadback }
   | HookSecretRefused { reason: NonEmptyStr }
@@ -260,19 +198,6 @@ fn decode_hook_config_json(body: String) -> HookConfigDecode {
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// R1: THE REGISTRATION READBACK, WHICH MUST ACTUALLY BE READ -- AND READ GOAL-BLIND.
-//
-// The first cut called GetAppRegistrationJson, checked only `.success`, and threw the body away,
-// so a 200 from a JWT signed by ANY App produced a receipt labelled gunbai-ci.
-//
-// The repair of that took `expected: DeclaredGitHubApp` INTO THE DECODER and compared identities
-// there, which filed a perfectly readable 200 describing ANOTHER App as a decode refusal. That is
-// laundered non-observation: a KNOWN mismatch routed through the arm that means "nothing was
-// learned". std.goal_assessment exists to make that route unwritable, and this module now takes it:
-// the decoder has no goal-typed parameter, so it can only report which App answered, and the
-// comparison with the App we MEANT happens in assess_registration, where a mismatch is GoalDiverged.
-// A decode refusal now means only what it says -- the body could not be read.
 type RegistrationReadRefusal
   = RegistrationReadRefused { stderr: String }
   | RegistrationUndecodable { reason: NonEmptyStr }
@@ -315,9 +240,6 @@ fn decode_permission_access(v: JsonValue) -> GitHubAppPermissionAccess? {
   }
 }
 
-// The permissions object is decoded per MEMBER rather than by enumerating the axes we care about:
-// an axis this repository does not model must not silently vanish from the observation, because
-// the assessment reads absence as "not requested".
 fn decode_registration_permissions(doc: JsonValue) -> List<ObservedGitHubPermission>? {
   match json_object_unique_member(v: doc, key: "permissions") {
     JsonMemberAbsent => Present { value: [] }
@@ -352,9 +274,6 @@ fn decode_registration_permissions(doc: JsonValue) -> List<ObservedGitHubPermiss
   }
 }
 
-// A permission named twice is an ambiguous response, not a readable one: which access the App
-// holds on that axis is undetermined, and picking the first would let the assessment answer over
-// a value nobody established.
 fn decode_registration_json(body: String) -> ObservationAttempt<ObservedAppRegistration, RegistrationReadRefusal> {
   match parse_json_document(s: body) {
     JsonDocumentUnreadable { gap } => ObservationRefused { cause: RegistrationUndecodable {
@@ -382,9 +301,6 @@ fn decode_registration_json(body: String) -> ObservationAttempt<ObservedAppRegis
 
 type AppJwtReadRequest { jwt_header_file: String }
 
-// The response-to-attempt step, apart from the effect so its refusal arm is reachable by a
-// supplied value: a refused request (network, auth, a JWT GitHub rejects) never reaches the
-// decoder, and an answered one never reaches the refusal arm on the transport's account.
 fn registration_attempt_of_response(
   success: Bool,
   stdout: String,
@@ -405,12 +321,6 @@ fn observe_app_registration(
   registration_attempt_of_response(success: response.success, stdout: response.stdout, stderr: response.stderr)
 }
 
-// THE REGISTRATION GOAL: which App we meant, and what it must be able to do. The permissions are
-// DERIVED, not listed here: gunbai-ci's job is minting just-in-time runner configurations
-// (gunbc.runner.runner_jit_mint performs GenerateOrganizationJitConfig), so its registration must
-// request what extdeps.github.effect says that effect requires, plus the metadata baseline every
-// installation credential carries (gunbc.auth.github_credential). A new gunbai-ci effect widens
-// this goal by being added here as an effect, never as a hand-typed permission row.
 type AppRegistrationGoal {
   app: DeclaredGitHubApp
   required_permissions: List<GitHubAppPermission>
@@ -443,9 +353,6 @@ fn permission_deviations(required: List<GitHubAppPermission>, held: List<Observe
   })
 }
 
-// Identity is compared FIRST and, on mismatch, is the only deviation reported: the permissions
-// observed belong to another App, so comparing them with this App's requirement would be a
-// statement about nothing we asked.
 fn assess_registration(
   goal: AppRegistrationGoal,
   observed: ObservedAppRegistration,
@@ -511,22 +418,6 @@ fn registration_observed_app_id(r: ObservedAppRegistration) -> Int? {
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// THE WEBHOOK: configuration, and whether the endpoint it names takes deliveries.
-// ---------------------------------------------------------------------------------------------
-
-// REACHABILITY, AND THE DEFECT THAT MADE IT NECESSARY.
-//
-// An earlier cut answered converged for a webhook whose endpoint DID NOT EXIST. Measured
-// 2026-09-05 against the live App: the configured URL named a Cloud Run service
-// (github-runner-autoscaler) that returns a Google frontend 404 byte-identical to a control URL
-// for a service that never existed. TLS verification, content type and secret presence are
-// CONFIGURATION properties, and configuration remains perfectly well-formed after the thing it
-// points at is deleted.
-//
-// The repair is not a liveness probe of our own -- a probe must assume a path and a method the
-// receiver never promised. GitHub already records the status code IT received for every delivery
-// it made, so reachability is answered by the delivering party from its own log.
 type HookDelivery {
   guid: NonEmptyStr
   event: NonEmptyStr
@@ -576,11 +467,6 @@ fn decode_deliveries_json(body: String) -> ObservationAttempt<List<HookDelivery>
   }
 }
 
-// ONE SNAPSHOT, TWO READS. The configuration read is the snapshot's anchor: without it there is no
-// webhook to speak of, so its failure refuses the whole observation. The delivery log is read after
-// it and carried as its OWN attempt, because a configuration that was read is established whether
-// or not its log could be -- and the assessment must then report the log as an UNKNOWN fact beside
-// whatever configuration drift it proved, not suppress the one with the other.
 type HookObserved {
   config: GitHubAppHookConfig
   deliveries: ObservationAttempt<List<HookDelivery>, DeliveryReadRefusal>
@@ -597,17 +483,6 @@ fn render_hook_config_read_refusal(cause: HookConfigReadRefusal) -> String {
   }
 }
 
-// The response-to-attempt step for the CONFIG read, apart from the effect so its refusal arm is
-// reachable by a supplied value -- the same split as registration_attempt_of_response.
-//
-// WHY A 404 IS NOT HookAbsent (fleet-converge run 37215976003). GitHub's reference for
-// GET /app/hook/config (extdeps.github.app app_webhook_config_citation) documents exactly one
-// status, 200, and no "this App has no webhook" response; and the transport
-// (extdeps.github.app GetAppHookConfigJson, curl --fail-with-body) exposes no status code, only
-// that the exchange failed. Minting HookAbsent from a non-success would read an undocumented answer
-// as established absence -- a refusal widened into a confident negative. So every non-success stays
-// HookConfigReadRefused. What the run actually lost was not the hook verdict but the RECEIPT: see
-// HookStanding.
 fn hook_config_attempt_of_response(
   success: Bool,
   stdout: String,
@@ -641,8 +516,6 @@ fn observe_app_hook(app: NonEmptyStr, request: AppJwtReadRequest) -> Observation
   }
 }
 
-// The decidable parts of the desired hook, WITHOUT a receiver. The URL is not among them: see
-// app_hook_url_converge_trigger.
 type AppHookGoal {
   tls: GitHubAppHookTlsVerification
   content_type: GitHubAppHookContentType
@@ -661,12 +534,6 @@ type HookDeviation
   | HookSecretDiverges { observed: GitHubAppHookSecretReadback, desired: GitHubAppHookSecretReadback }
   | HookDeliveriesRejected { failing: Int, sampled: Int }
 
-// THE TWO WAYS REACHABILITY GOES UNESTABLISHED, KEPT APART. The shape this replaced filed both
-// under one DeliveriesUnobserved string, merging "the log could not be read" with "the log was read
-// and holds nothing". They have different owners: the first is an access or contract fault here,
-// the second is a true observation that nobody has exercised the webhook inside GitHub's retention
-// window -- and an empty window must never read as healthy, because that is exactly the state of a
-// webhook pointing at nothing that nobody triggers.
 type HookUnknown
   = DeliveryLogUnread { cause: DeliveryReadRefusal }
   | DeliveryWindowEmpty
@@ -715,8 +582,6 @@ fn delivery_unknowns(deliveries: ObservationAttempt<List<HookDelivery>, Delivery
   }
 }
 
-// Evidence of a satisfied hook is the number of deliveries the endpoint accepted: satisfaction is
-// unreachable with zero, because an empty window is an unknown.
 fn assess_app_hook(goal: AppHookGoal, observed: HookObserved) -> GoalAssessment<Int, HookDeviation, HookUnknown, Never> {
   assess_by_deviations_and_unknowns(
     evidence: match observed.deliveries {
@@ -752,14 +617,6 @@ fn hook_unknown_text(u: HookUnknown) -> String {
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// R4: THE RECEIPT CARRIES THE OBSERVATIONS THE VERDICT IS COMPUTED FROM.
-//
-// An earlier cut recorded app, app_id, endpoint, hook_url and observed_at -- none of which are the
-// axes the verdict consults, so a satisfied run and one refused for disabled TLS verification
-// produced IDENTICAL receipt bytes. Every axis that decides the verdict is serialized here, both
-// sides of it, and so is the verdict itself.
-// ---------------------------------------------------------------------------------------------
 fn hook_secret_wire(s: GitHubAppHookSecretReadback) -> String {
   match s {
     HookSecretConfigured => "configured"
@@ -812,13 +669,6 @@ fn optional_int_wire(v: Int?) -> String {
   }
 }
 
-// THE HOOK'S STANDING IN THE RECEIPT, as one value with three arms. The receipt used to be
-// constructible only from a HookObserved, so a hook read that refused -- or a registration that
-// diverged, which never attempts the hook -- exited with NO receipt, discarding a registration and
-// permission map that had already been read (run 37215976003: GetAppRegistrationJson succeeded,
-// GetAppHookConfigJson answered 404, nothing was written). A refused or unattempted hook read is
-// carried here as what it is; it is never a satisfied hook, and the exit still fails on it
-// (app_control_plane_failure).
 type HookStanding
   = HookInspectedStanding { observed: HookObserved, assessment: GoalAssessment<Int, HookDeviation, HookUnknown, Never> }
   | HookConfigUnread { cause: HookConfigReadRefusal }
@@ -870,9 +720,6 @@ fn app_control_plane_receipt_text(
   ].join("")
 }
 
-// The verdict, after the receipt is written: Absent only when the registration AND the hook are
-// both satisfied. Every other standing is a failure reason -- the receipt records it, it does not
-// excuse it.
 fn app_control_plane_failure(
   registration_assessment: GoalAssessment<GitHubAppId, RegistrationDeviation, RegistrationUnknown, Never>,
   hook: HookStanding
@@ -931,12 +778,6 @@ fn registration_assessment_wire(a: GoalAssessment<GitHubAppId, RegistrationDevia
   }
 }
 
-// The JWT's absence is refused before either join: without it no request can be formed, which is
-// not an observation of the App. The registration is inspected first and the webhook is read ONLY
-// when it is satisfied: a JWT that authenticates as another App would attribute that App's webhook
-// to gunbai-ci, and a registration short of its permissions is already a refusal whose remedy is
-// on the App's settings page, not its webhook. Every verdict below is inspect_goal's; ProcessExit
-// is only its projection onto a process status, as in gunbc.ensure.
 fn app_control_plane_inspect_wet() -> ProcessExit {
   let header_file = shell.Env.Get(name: app_jwt_header_file_env_name)
   match header_file.value {
@@ -987,11 +828,6 @@ fn app_control_plane_inspect_wet() -> ProcessExit {
   }
 }
 
-// The webhook URL is observed and reported, never assessed, because no receiver exists to point it
-// at. THE LOCK THIS PHASE DOES NOT YET NEED, recorded against the trigger that will need it: the
-// fleet-converge job serializes on fleet_host_mutation_concurrency_group_expression, which keys the
-// EXECUTOR HOST, not the resource. That is harmless while every operation here is a GET and stops
-// being harmless the instant a PATCH exists.
 data app_hook_url_converge_trigger: DissolutionCondition = unbound_dissolution(
   description: "dissolve-on: a webhook receiver exists as a converged fleet service with a declared address, at which point AppHookGoal gains a URL axis and a separate write authority may apply it and read it back through assess_app_hook. Until then the URL is carried in the receipt for a human to read and this module assesses only the axes it can decide without a receiver: TLS verification, content type, secret presence and delivery acceptance. Write authority additionally requires a concurrency group keyed by App identity rather than by executor host, because a PATCH from two concurrently dispatched runs would interleave where the current GETs cannot."
 )

@@ -9,42 +9,6 @@ import extdeps.huggingface.hub { HubRepoId }
 import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
 import gunbc.serving.flash_next_topology { ServingTopology, topology_tp, topology_dp, width_one, width_two }
 
-// ── srv1: ONE TP=2 ENGINE OR TWO TP=1 REPLICAS, MEASURED ON srv1's OWN TWO CARDS (2026-11-08) ─────────────────
-//
-// A receipt of this repository's own observation, so it lives in the observing layer, not in extdeps. The run was
-// done on srv1 with both RTX PRO 6000 boards installed (one Max-Q Workstation Edition, one Workstation Edition, both
-// held at a 300 W cap), Qwen3.8-Flash-Next from srv1's production checkpoint, FP8 KV, warm 150k-token contexts, the
-// LMCache RAM tier off (the comparison needs only GPU prefix caching; lil's LMCache connector crashed when two
-// replicas shared one LMCache server), and each replica addressed directly. TP=2 ran with
-// VLLM_ENABLE_PCIE_ALLREDUCE=0, so its all-reduce fell back to NCCL. Both cards ran clean: no PCIe replay or AER.
-//
-// THE RESULT the serving shape consumes: at 8 sessions two TP=1 replicas produced 679 tok/s of aggregate output
-// against TP=2's 298 (about 2.3x), and TP=2 at 16 sessions reached only 214, so adding sessions does not close the
-// gap. TP=2's one advantage on srv1 is KV capacity (4,887,258 tokens against 2 x 744,477). SCOPE: this is the tested
-// 150k workload with replicas addressed directly and GPU prefix caching only; it does not establish the best
-// configuration at the ~200k target workload (four 200k contexts need 800,000 tokens, more than one TP=1 pool holds,
-// so all-GPU-warm no longer holds there), nor behaviour through the router under the disk-first cache. Whether TP=2's
-// capacity buys throughput at ~200k is unmeasured. The operator chose the two TP=1 replicas on this evidence
-// (2026-11-08). 679 tok/s is the PAIR's aggregate over two different boards; half of it is an average, not a reading
-// of either board.
-//
-// srv1 REVERSES THE FORK'S RESULT (gunbc.serving.flash_next_maxq_fork_measurements: TP=2 975 > 2xTP=1 812 at 128k).
-// OBSERVED: srv1 has no GPU peer-to-peer (nvidia-smi topo -p2p reports CNS; cudaDeviceCanAccessPeer is 0 both ways; the
-// Altra root ports run ACS redirect with the SMMU translating), so b12x's PCIe all-reduce cannot run and TP=2 falls
-// back to NCCL over SHM, ~13 GB/s at 64 MiB. HYPOTHESIS, not established: that missing P2P explains the whole
-// difference from the fork rows, and that TP=2 wins only where P2P exists. What does hold: the fork rows were taken
-// on a different host and stack, so they are not srv1 rows. PCIe during decode: TP=2 1.5-5 GB/s per card, 2xTP=1 ~0.02 GB/s; 0 PCIe replays throughout.
-//
-// OPEN ANOMALY: TP=2's warm TTFT reached 8.76 s p50 and 34.9 s max at 16 sessions with every request a 100% cache hit.
-// Unexplained.
-//
-// Results: srv1:~/lil/results/arm-*.json and *.dmon.txt (warm ~150k, 512 forced output tokens).
-//
-// DISRUPTION DURING THE CHANGE: the router counted 12 x 502 on srv1-vllm, all inside the 2026-11-08 relaunch windows
-// of this test and the move to two replicas (srv1_relaunch_disruptions). Maintenance-correlated, not evidence of a
-// steady-state engine defect, but they are failed requests and count as disruption.
-
-// WHAT THE RUN WAS: one identity for every reading below.
 type Srv1TopologyRunIdentity {
   host: NonEmptyStr
   image_digest: NonEmptyStr
@@ -71,10 +35,6 @@ data srv1_topology_run: Srv1TopologyRunIdentity = Srv1TopologyRunIdentity {
   date: "2026-11-08" as NonEmptyStr,
 }
 
-// One measured operating point: the topology, the sessions in flight across the whole deployment, the context they
-// were warm at, the aggregate output (output tokens over wall time, every replica together) and, where read, the
-// per-request decode median.
-// Rates are whole tok/s rounded down from the relayed figures (679.3, 297.7, 213.7), so none is overstated.
 type Srv1TopologyReading {
   run: Srv1TopologyRunIdentity
   topology: ServingTopology
@@ -88,7 +48,6 @@ type Srv1TopologyReading {
   standing: CitedFigureStanding
 }
 
-// KV capacity the engine printed per replica for each topology.
 type Srv1TopologyKvCapacity {
   topology: ServingTopology
   kv_tokens_per_replica: TokenCount
@@ -114,9 +73,6 @@ data srv1_topology_kv_capacities: List<Srv1TopologyKvCapacity> = [
   Srv1TopologyKvCapacity { topology: srv1_layout(tp: 2, dp: 1), kv_tokens_per_replica: token_count(count: 4887258), standing: srv1_relayed(what: "TP=2 KV pool 4,887,258 tokens") },
 ]
 
-// THE srv1 vLLM per-replica KV pool, taken from the topology measurement that OWNS the figure (the TP=1 row:
-// 744,477 tokens per replica, relayed 2026-11-08). A caller that needs the card's KV pool DERIVES it from this
-// row and its standing rather than copying the count -- one authority (single_authority / minimize_redundancy).
 fn srv1_tp1_kv_capacity() -> Optional<Srv1TopologyKvCapacity> {
   fold(srv1_topology_kv_capacities, init: Absent, f: (acc, r) =>
     match acc {
@@ -129,14 +85,11 @@ fn srv1_same_topology(a: ServingTopology, b: ServingTopology) -> Bool {
   topology_tp(t: a) == topology_tp(t: b) && topology_dp(t: a) == topology_dp(t: b) && a.expert_parallel == b.expert_parallel
 }
 
-// The ONE reading at a topology and session count. Absent when none was taken there, and also when two rows claim the
-// same point: an ambiguous pair is never resolved by list order.
 fn srv1_topology_reading(topology: ServingTopology, sessions: Nat) -> Srv1TopologyReading? {
   let matching = filter(srv1_topology_readings, r => srv1_same_topology(a: r.topology, b: topology) && r.sessions == sessions)
   if count(matching) == 1 { fold(matching, init: Absent, f: (acc, r) => Present { value: r }) } else { Absent }
 }
 
-// Requests the router failed during a deliberate maintenance window, with the window they fell in.
 type Srv1RelaunchDisruption {
   upstream: NonEmptyStr
   http_status: HttpStatus

@@ -1,18 +1,5 @@
 module gunbc.integration_concern.converge_retires_before_replacement_has_run
 
-// CONVERGE RETIRES A WORKING SLOT BEFORE ITS REPLACEMENT HAS RUN A JOB. Surfaced by
-// gunbc.design_ruling::srv3_srv4_fabric_slots_serve_ci (2026-11-09), which moved srv3-06/07 and
-// srv4-06/07 from fabric execution to GitHub Actions: the live hosts then carry CI slots 01-05 and
-// 08-20 (19 and 20 started by hand to deliver the promised 18) while the model commits 01-18. One pass
-// of the converge entry therefore asks for 06 and 07 to be provisioned AND for 19 and 20 to be retired,
-// in the same plan -- so the two runners that are serving today stop before the two that are meant to
-// replace them have registered, let alone completed a job. Nothing in the ordering is wrong in the
-// model; what is missing is the ORDER ITSELF: converge has no phase that reads back a completed job on
-// a newly provisioned slot before it lets the retirement side of the same transition fire.
-//
-// This row is where that invariant is owned, not a caller's discipline. The operator is not running
-// converge on srv3/srv4 while it stands.
-
 import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
 import std.optional { Absent }

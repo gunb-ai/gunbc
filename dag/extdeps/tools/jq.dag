@@ -46,25 +46,6 @@ data jq_cli_tool: CliTool = CliTool {
   installable_via: [SourceApt { package: package_jq, bin_dir: apt_bin_dir }],
 }
 
-// THE EXECUTION HANDLER, and the argv here is NOT a second authority on jq's flags.
-//
-// jq.Json.ExtractRaw stood here: input { filter, path }, argv ["jq","-r","{filter}","{path}"].
-// That was a SEMANTIC argv -- it decided that raw output is what a caller wants and spelled the
-// flag itself -- and it had zero consumers tree-wide. Deleted rather than migrated: the semantic
-// layer above answers the question it was answering.
-//
-// What replaces it spells nothing. `arguments` arrives already lowered from a sealed plan, and
-// the only literal is the executable -- the same shape as gunbc.WitnessBin.Run's
-// ["env","-C","{workdir}","{bin_path}", args]: a process-spawn form at the REALIZATION layer.
-//
-// THE ARGUMENTS ARRIVE AS ProcessArgvExpansion, NOT List<String>, and that is load-bearing rather
-// than decorative. A computed List<String> does NOT reach the process as separate words: a folded
-// list is concatenated into one argv word while an identical literal splices (receipt: literal
-// ["--raw-output","."] -> exit 0; the same two elements folded -> exit 2, `jq: Unknown option
-// --raw-output.`). The transport was guessing the expansion role from runtime encoding. The
-// carrier states it nominally, and the seed realizes it fail-closed. The raw-list signature is
-// REPLACED rather than kept beside the carrier: two accepted forms would leave the unsafe one
-// reachable by every future caller.
 service jq.Process {
   operation RunWithStdin {
     requires none
@@ -104,21 +85,6 @@ service jq.Process {
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// WAVE 1A: the semantic invocation, and the two-level derivation from it to argv.
-// docs/plans/cli-invocation-emission-design.md
-//
-// The caller describes WHAT IT WANTS OF JQ. It never names a flag. A domain module reaches this
-// module through jq_invocation_process_plan -- the complete result, carrying argv and process input
-// -- and those functions emit the spellings rather than accepting them. jq_invocation_cli_arguments
-// remains beside it as the argv-only projection the boundary witness asserts over; it is NOT the
-// handler's entry point, because a handler that took it would have to reopen the JqInvocation to
-// recover stdin, giving the process projection two authorities.
-
-// A jq program is opaque HERE on purpose. Modeling jq's expression language is a separate
-// vertical from modeling its invocation structure, and conflating them would make this wave
-// unbounded. It is a distinct type rather than a bare String so a program cannot be passed where
-// a path or a binding value is expected.
 type JqProgram { source: NonEmptyStr }
 
 type JqBindingName { name: NonEmptyStr }
@@ -127,23 +93,14 @@ type JqBinding
   = JqJsonBinding { name: JqBindingName, value: JsonValue }
   | JqTextBinding { name: JqBindingName, value: String }
 
-// Input is an AXIS, not an operand, because the two arms differ in WHERE the bytes go: a file is
-// an argv operand, stdin is a process channel. An argv-only model cannot state that difference,
-// which is the same gap extdeps.llm.cursor_cli hit when an environment credential had no field.
 type JqInput
   = JqInputFile { path: FilePath }
   | JqInputStdin { content: String }
 
-// -r writes STRING results raw; non-string results stay JSON-formatted. Hence JqRawOutput rather
-// than a "RawText" that would overclaim what the flag does.
 type JqOutputEncoding
   = JqJsonOutput
   | JqRawOutput
 
-// The exit CONTRACT the caller is asking for, not a flag. Under JqProgramExit jq exits 0 when the
-// program ran, INCLUDING when it emitted nothing -- so "produced no result" is not observable on
-// this arm, and a domain that needs absence reads empty stdout instead. Under JqLastResultExit jq
-// reports 1 for a false-or-null last output and 4 for no valid result.
 type JqExitPolicy
   = JqProgramExit
   | JqLastResultExit
@@ -156,22 +113,11 @@ type JqInvocation {
   exit_policy: JqExitPolicy
 }
 
-// LEVEL ONE of the derivation: a semantic property SELECTS an option identity. This is the level
-// that makes omission impossible -- a JqInvocation carrying JqRawOutput cannot reach argv without
-// the raw-output option, because the selection is a total function over the coproduct rather than
-// an "if policy is X, append Y" a fold could forget.
 type JqCliOption
   = JqCliOptionRawOutput
   | JqCliOptionExitStatus
   | JqCliOptionArgJson
 
-// ABSENCE IS A DECLARED ROW, NOT A MISSING ONE. An earlier revision returned Optional<JqCliOption>
-// and answered Absent for JqProgramExit -- which makes "this policy deliberately requires no
-// option" and "nobody wrote a row for this policy" the SAME VALUE. That is the state-space
-// conflation DESIGN names, built here while writing about it: the two states have different
-// remedies (one is correct, one is a missing row that should refuse) and the Optional collapsed
-// them. JqCliNoOptionRequired is the deliberate case stated out loud, so a genuinely absent row
-// has somewhere else to go.
 type JqCliSelection
   = JqCliOptionSelected { option: JqCliOption }
   | JqCliNoOptionRequired
@@ -190,9 +136,6 @@ fn jq_selection_for_exit_policy(policy: JqExitPolicy) -> JqCliSelection {
   }
 }
 
-// LEVEL TWO: an option identity selects its CITED SPELLING. jqlang.org/manual/ is the authority
-// for every string below; the long form is canonical because it is self-describing at a call
-// site, and the short alias is recorded as a fact about jq rather than used.
 fn jq_option_token_class(option: JqCliOption) -> Symbol {
   match option {
     JqCliOptionRawOutput => ^jq_opt_raw_output
@@ -201,11 +144,6 @@ fn jq_option_token_class(option: JqCliOption) -> Symbol {
   }
 }
 
-// THE ROW STORES THE BARE LONG NAME. An earlier revision stored "--raw-output", which bakes a
-// SHARED GRAMMAR RULE (a long option renders as two hyphens followed by its name) into a
-// per-tool row -- so every tool would re-spell the same rule and a tool could silently disagree
-// with it. The tool owns which names exist and which form is canonical; the grammar owns how a
-// chosen form is constructed.
 fn jq_option_long_name(option: JqCliOption) -> NonEmptyStr {
   match option {
     JqCliOptionRawOutput => "raw-output"
@@ -218,9 +156,6 @@ fn jq_option_canonical_spelling(option: JqCliOption) -> NonEmptyStr {
   cli_long_option_spelling(name: jq_option_long_name(option: option))
 }
 
-// The lex table jq itself authors: one row per option identity, spelling from the cited rows
-// above. A caller cannot supply this -- which is half of closing the Wave 0 mint hole, because
-// arbitrary content can no longer be spelled through a caller-authored table on the jq path.
 fn jq_cli_lex_rules() -> ModeledLexRules {
   ModeledLexRules {
     root: LexRuleSet {
@@ -243,25 +178,14 @@ fn jq_cli_lex_rules() -> ModeledLexRules {
   }
 }
 
-// The executable identity that jq owns. Every consumer of a JqProcessPlan reads the executable
-// from this row; no external module spells "jq" as a literal. The local handler (jq.Process) and
-// the remote realization both derive from it.
 data jq_executable: NonEmptyStr = "jq"
 
-// WHAT THE PROCESS NEEDS, which is more than an argv: an argv is not a process. The stdin arm is
-// carried here rather than smuggled into the arguments, so a consumer physically cannot route the
-// JSON payload through argv by mistake.
 type JqProcessPlan {
   arguments: List<CliArgumentSyntax>
   binding_spellings: Map<Symbol, String>
   process_input: JqProcessInput
 }
 
-// THE CAUSE IS TYPED, NOT PROSE. An earlier revision carried a NonEmptyStr reason that
-// jq_lowering_refused_diagnostic never read, so both unlowered axes collapsed to one
-// ^jq_lowering_refused identity and the two witnesses could only assert a generic Rejected --
-// authored payload, carried briefly, then erased. Each cause now projects a distinct diagnostic
-// identity the witnesses assert, so the two refusals are distinguishable by a consumer.
 type JqLoweringRefusal
   = JqBindingNameDuplicate
   | JqTextBindingUnwired
@@ -270,13 +194,6 @@ type JqLowering
   = JqLowered { plan: JqProcessPlan }
   | JqLoweringRefused { cause: JqLoweringRefusal }
 
-// A binding's NAME and VALUE each need their own spelling-map key, and the keys must be
-// INJECTIVE over (name, role) or one binding's value can be silently substituted for another's --
-// the state-space collapse this lane exists to remove. Names are arbitrary NonEmptyStr, so no
-// fixed separator is safe; instead each key carries a role prefix that cannot collide with any
-// name (the prefixes are disjoint and no name can equal a prefixed key, because every prefixed
-// key begins with a reserved dot-suffixed stem). Duplicate NAMES refuse separately, so two
-// bindings never share a name-key either.
 data jq_binding_name_key_prefix: String = "gunbc.jq.binding.name."
 data jq_binding_value_key_prefix: String = "gunbc.jq.binding.value."
 
@@ -292,8 +209,6 @@ type JqBindingsResult
   = JqBindingsLowered { arguments: List<CliArgumentSyntax>, spellings: Map<Symbol, String> }
   | JqBindingsRefused { cause: JqLoweringRefusal }
 
-// A JSON binding lowers to THREE consecutive argv words -- the option, the binding name, and the
-// JSON value -- held as one group to enforce arity and order until final argv flattening.
 type JqBindingArgumentGroup {
   option_word: CliArgumentSyntax
   name_word: CliArgumentSyntax
@@ -304,20 +219,6 @@ fn jq_binding_group_argv(group: JqBindingArgumentGroup) -> List<CliArgumentSynta
   [group.option_word, group.name_word, group.value_word]
 }
 
-// THE BINDING FOLD. Each JqJsonBinding renders as THREE arguments -- the --argjson option, the
-// binding name, the JSON value -- each its own argv word, inserted BEFORE the program operand
-// (POSIX guideline 9: options precede operands). The three words are held as ONE JqBindingArgumentGroup
-// to enforce arity and order until final argv flattening. A repeated name is refused, never handed
-// to jq's last-wins behaviour. JqTextBinding has no live consumer this wave and refuses rather than
-// emitting a plausible guess. gunbc.design_argument::fail_closed: a failure arm must refuse, never widen.
-//
-// The `seen` map records every binding name already folded, keyed by the interned name; the VALUE
-// is the name itself (a fabricated sentinel would be a second representation of presence -- the
-// map is used as a presence set, but the value carries the real name, never a fake string).
-//
-// THE OPTION TOKEN IS SELECTED THROUGH THE AUTHORITY. The FixedToken carries
-// jq_option_token_class(JqCliOptionArgJson), NOT a bare ^jq_opt_argjson literal -- the two-level
-// derivation from semantic property to cited spelling owns the token, not a hand-spelled constant.
 fn jq_bindings_lower(
   bindings: List<JqBinding>,
   seen: Map<Symbol, String>,
@@ -373,9 +274,6 @@ fn jq_bindings_lower(
   }
 }
 
-// The lowering REFUSES the one axis this wave has no live consumer for (a text binding), rather
-// than emitting a plausible guess. A JSON binding and a file input now lower. gunbc.design_argument::fail_closed: a
-// failure arm must refuse, never widen -- and never fabricate.
 fn jq_invocation_lower(invocation: JqInvocation) -> JqLowering {
   match jq_bindings_lower(bindings: invocation.bindings, seen: empty_map(), groups: Empty, spellings: empty_map()) {
     JqBindingsRefused { cause: cause } =>
@@ -417,10 +315,6 @@ fn jq_invocation_lower(invocation: JqInvocation) -> JqLowering {
   }
 }
 
-// THE FILE OPERAND. A file input is an ARGV OPERAND, not a process channel -- jq reads the named
-// file itself, so the bytes travel on the filesystem, and the path lands AFTER the program
-// operand (POSIX guideline 9: options precede operands; jq's program precedes its input file).
-// The path is a bound word like the program, never an option and never caller-authored spelling.
 fn jq_file_input_arguments(invocation: JqInvocation, binding_arguments: List<CliArgumentSyntax>, path: NonEmptyStr) -> List<CliArgumentSyntax> {
   list_snoc_item(
     xs: jq_option_arguments(invocation: invocation, binding_arguments: binding_arguments),
@@ -430,9 +324,6 @@ fn jq_file_input_arguments(invocation: JqInvocation, binding_arguments: List<Cli
   )
 }
 
-// Options first, then the program operand. Order is jq's, not the caller's: POSIX guideline 9
-// puts options before operands, and jq does not deviate. Bindings are options (each is an
-// --argjson triplet), so they sit with the options, ahead of the program operand.
 fn jq_option_arguments(invocation: JqInvocation, binding_arguments: List<CliArgumentSyntax>) -> List<CliArgumentSyntax> {
   list_snoc_item(
     xs: list_append(
@@ -458,67 +349,21 @@ fn jq_selected_option_argument(selection: JqCliSelection) -> List<CliArgumentSyn
   }
 }
 
-// THE COMPLETE RESULT, because argv alone cannot carry a jq invocation. An earlier revision made
-// jq_invocation_cli_arguments the public entry: it projected plan.arguments into a CliSurface and
-// DISCARDED plan.stdin, so the program's input silently vanished at the module boundary. The
-// witness did not catch it, and could not have: "stdin does not appear in argv" is satisfied just
-// as well by stdin being lost entirely. A negative control that coexists with total loss is not
-// evidence of correct routing.
-//
-// This carrier also gives tool identity its first real consumer, so which binary runs stops being
-// ambient. A handler consumes THIS, never a bare CliSurface it must reopen the JqInvocation to
-// complete -- that would give the process projection two authorities.
-// A PROCESS WITH NO STDIN CHANNEL AND A PROCESS GIVEN EMPTY STDIN ARE DIFFERENT EXECUTIONS.
-// An earlier revision carried Optional<String>, which conflates them -- the same state-space
-// collapse JqCliSelection exists to prevent one layer up, reintroduced at the process boundary.
 type JqProcessInput
   = JqProcessStdin { content: String }
   | JqProcessNoStdin
 
-// The raw triple a process hands back is NOT a jq fact, so this module does not declare one.
-// extdeps.shell.exec.ProcessObservation already is that triple, and a jq-named copy of it was a
-// second name for one concept (gunbc.design_argument::single_authority) -- with nothing jq-specific to justify the fork,
-// since exit_code, stdout and stderr are what any process returns. What IS jq's own is how those
-// codes READ, and that stays here: JqExitPolicy and jq_classify_observation below are unchanged,
-// because jq's four-code contract is a genuine property of the tool rather than of processes.
-
-// No `tool` field. A jq-owned handler already fixes the executable, so carrying CliTool here
-// would restate the carrier's own type. It returns when a genuinely generic executor consumes it
-// to RESOLVE an executable -- that consumer does not exist yet.
-// THE PLAN CARRIES ITS OWN OBSERVATION CONTRACT, and it must, because how jq's exit code is to be
-// READ is decided by the exit policy that produced the argv. A plan carrying only a surface and an
-// input is decodable only by a consumer that separately remembers which policy it asked for -- and
-// a consumer that remembers is a consumer that can forget. The live specimen: the sensor decoder
-// mapped every nonzero exit to a refusal, which is correct under JqProgramExit and WRONG under
-// JqLastResultExit, where exit 1 means the last output was false-or-null (a legitimate value) and
-// exit 4 means no valid result (absence). Editing the policy in the invocation would have left the
-// decoder silently answering the old contract -- gunbc.design_argument::fail_closed's tell exactly: the declaration
-// changes while the realization goes on lying.
 type JqAdmittedProcessPlan sole_constructor {
   surface: CliSurface
   process_input: JqProcessInput
   exit_policy: JqExitPolicy
 }
 
-// The three states a jq run can be in, as the DOMAIN needs them. Presence, absence and refusal are
-// separate arms because they are separate facts with different remedies -- collapsing absence into
-// refusal is the state-space conflation that would report a non-numeric sensor reading as a broken
-// BMC.
 type JqOutcome
   = JqOutputPresent { text: String }
   | JqOutputAbsent
   | JqExecutionRefused { exit_code: Int, stderr: String }
 
-// The one authority that reads an exit code, and it reads it AGAINST the policy that asked for it.
-//
-// Under JqProgramExit jq exits 0 whenever the program ran, including when it emitted nothing, so
-// absence is observable only as empty output and any nonzero exit is a genuine failure.
-//
-// Under JqLastResultExit the same codes mean different things, per jq's documented contract: 1 is a
-// false-or-null LAST OUTPUT -- a real value, carried in stdout, and NOT a failure -- and 4 is "no
-// valid result was ever produced", which is absence. 2 (usage or system error) and 3 (program
-// compile error) remain refusals under both policies. A single "nonzero means broken" rule would
-// mis-decode three of those four codes.
 fn jq_classify_observation(plan: JqAdmittedProcessPlan, observation: ProcessObservation) -> JqOutcome {
   match plan.exit_policy {
     JqProgramExit =>
@@ -570,7 +415,6 @@ fn jq_invocation_process_plan(invocation: JqInvocation) -> Outcome<JqAdmittedPro
   }
 }
 
-// The argv-only projection, retained because the boundary witness asserts over it directly.
 fn jq_invocation_cli_arguments(invocation: JqInvocation) -> Outcome<CliSurface> {
   match jq_invocation_lower(invocation: invocation) {
     JqLoweringRefused { cause: cause } =>
@@ -603,16 +447,6 @@ fn jq_lowering_refused_diagnostic(cause: JqLoweringRefusal) -> Diagnostic {
   }
 }
 
-// EXECUTION. The one function a domain module calls to actually run jq.
-//
-// It takes the SEALED plan, so the arguments reaching the process are the ones the row-driven
-// lowering produced -- a caller cannot hand it an argv it authored. The handler operation is
-// selected by matching the process-input arm rather than by an if, so a third input form would be
-// a non-exhaustive match here rather than a silently wrong execution.
-//
-// Nonzero exit is DATA, not failure: a consumer's decoder maps nonzero to its own refusal state,
-// exit-zero with empty stdout to absence, and exit-zero with content to an observation. A handler
-// that treated nonzero as an error would collapse that three-state decode into two.
 fn jq_execute_admitted_plan(plan: JqAdmittedProcessPlan) -> ProcessObservation {
   let arguments = process_argv_expansion(surface: plan.surface)
   match plan.process_input {
@@ -627,9 +461,6 @@ fn jq_execute_admitted_plan(plan: JqAdmittedProcessPlan) -> ProcessObservation {
   }
 }
 
-// The four-case receipt's entry point (test/manual/process_argv_expansion_receipt.dag). It
-// exists so the receipt asserts through the SAME handler production uses, rather than a
-// look-alike declared in the witness -- a witness-local service would prove nothing about this one.
 fn jq_argv_expansion_probe(expansion: ProcessArgvExpansion, payload: String) -> Int {
   jq.Process.RunWithStdin(arguments: expansion, stdin_payload: payload).exit_code
 }

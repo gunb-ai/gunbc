@@ -11,26 +11,10 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE EXECUTED EVIDENCE THAT A ROSTER BUILTIN'S RESULT IS ITS DECLARATION AT THE CALL, on the
-// source -> .dag-acceptance path (v1.compiler.infer builtin_result_at_call). While the registry typed
-// shell_materialize_operation_argv's result as an unsolved type variable, a match over it bound
-// `argv` as an error type with no diagnostic, so returning that binder where an Int is declared
-// compiled clean (gunbc.recurring_failure_mode
-// a_compiler_error_type_reaches_emission_without_a_blocking_diagnostic). The RED returns the binder
-// at the wrong type and must refuse; the GREEN returns it at its declared field type, List<String>
-// (std.operation_argv ArgvMaterialized), and must compile clean, so the refusal is the binder's
-// type and not the call.
-//
-// PATH SCOPE (gunbc.design_argument::guarantee_ladder): this measures compile acceptance only.
-
 data binder_at_wrong_type_source: String = "module probe_roster_result_binder_wrong_type\nimport std.types { Int, String }\nimport std.operation_argv { shell_materialize_operation_argv, ArgvMaterialized, ArgvMaterializationRefused }\nfn argv_of(op: String) -> Int {\n  match shell_materialize_operation_argv(op, \"w\", \"op\", []) {\n    ArgvMaterialized { argv: a } => a\n    ArgvMaterializationRefused { at: _, cause: _ } => 0\n  }\n}\n"
 
 data binder_at_declared_type_source: String = "module probe_roster_result_binder_declared_type\nimport std.types { String, List }\nimport std.operation_argv { shell_materialize_operation_argv, ArgvMaterialized, ArgvMaterializationRefused }\nfn argv_of(op: String) -> List<String> {\n  match shell_materialize_operation_argv(op, \"w\", \"op\", []) {\n    ArgvMaterialized { argv: a } => a\n    ArgvMaterializationRefused { at: _, cause: _ } => []\n  }\n}\n"
 
-// Seed contract, conserved: the wrong-type binder must produce AT LEAST ONE blocking
-// OCCURRENCE (the original was `census_total_count(census_blocking_rows(rows)) >= 1`, a sum of
-// per-row counts over ALL blocking classes at blocking severity -- occurrence-measured, not
-// row-cardinality); the declared-type binder must produce NONE.
 test fn w_a_builtin_result_binder_at_the_wrong_type_is_refused() -> CompileFixtureRow {
   row_count(
     fixture: single_module_fixture(inline_fixture_module(binder_at_wrong_type_source)),
@@ -49,14 +33,6 @@ test fn w_a_builtin_result_binder_at_its_declared_field_type_is_accepted() -> Co
   measure: measure_occurrences())
 }
 
-// THE REFUSAL IS TERMINAL. A closure that does not declare a builtin's result refuses at the call,
-// and the call is typed CompilerError rather than left the roster's bare type variable, so no use of
-// the result can bind it and report a second, derived error. The fixture compiles a caller-authored
-// manifest with no corpus roots (gunbc.instruments.multi_module_compile_fixture), so
-// gunbc.compile_diagnostic_census is genuinely absent from the closure. The probe reads the result
-// four ways -- an annotation, a field, arithmetic and a second annotation at another type -- and the
-// claim is that the ONE blocking row is this refusal, at its census subject (77 bytes and an
-// ellipsis, compile_clean_internal_error_histogram_name).
 data absent_declaration_probe_source: String = "module rbr.absent\nfn rows_of(s: String) -> Int {\n  let c = compile_dag_diagnostic_census(s)\n  let n: Int = c\n  let r = c.rows\n  let m = c + 1\n  let t: String = c\n  n\n}\n"
 
 data absent_declaration_refusal_subject: String = "builtin 'compile_dag_diagnostic_census' returns gunbc.compile_diagnostic_cens…"
@@ -68,12 +44,6 @@ fn absent_declaration_fixture() -> RunnerFixtureManifest {
   )
 }
 
-// The seed reader's contract was census_total_count(blocking rows) == 1 AND some blocking row
-// at `absent_declaration_refusal_subject` — ONE blocking OCCURRENCE, ANY class (the original
-// never pinned a class; the earlier port's InternalError pin was an addition, removed per
-// keen-otter-775 #17897 P2). On the runner route each rendered row is one occurrence, so the
-// conjunction below is exactly the original: total blocking cardinality == 1, and the
-// any-class blocking row at the refusal subject is >= 1.
 test fn w_an_absent_result_declaration_refuses_once_with_no_cascade() -> CompileFixtureRow {
   let fx = absent_declaration_fixture()
   rows_all([

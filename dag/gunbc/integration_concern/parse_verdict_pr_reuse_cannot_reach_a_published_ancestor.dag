@@ -1,8 +1,5 @@
 module gunbc.integration_concern.parse_verdict_pr_reuse_cannot_reach_a_published_ancestor
 
-// One row of the integration-concern register. The roster derives the row from this file (module gunbc.integration_concern.roster);
-// there is no list to append to.
-
 import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
 import std.optional { Absent }
@@ -13,55 +10,6 @@ import gunbc.integration_concern {
   RequirementEstablished, SuspectedCapabilityGap, Triaged,
 }
 
-// THE PULL-REQUEST PARSE-VERDICT WALK FOUND NO REUSABLE UNIT, AND NOBODY HAS CHANGED HOW THE RECEIPTS
-// ARE PUBLISHED TO TRY. The step "Walk parse-population reusing the nearest published ancestor's receipts"
-// (gunbc.witness.compiler_gate_workflow, restore logic gunbc.parse_verdict_restore) restores the parse-verdict
-// unit main published for the nearest published ancestor and walks with --reuse-from, so only the modules those
-// receipts do not cover should re-parse. In the one pull-request run examined here (49093689097) it restored
-// nothing and re-parsed the whole population (~10,825 modules), and a pull request whose own diff lands on a
-// ~1.5x runner (srv3-08) can then reach the job's 90-minute cap with no contribution from its diff (#17945
-// cancelled at 90m). The operator decision (escalation msg_0c1decad, then the Hold of msg_965b8461) was Hold --
-// no change to the publisher -- so no .dag change to the walk or its publisher was made and this row records
-// the gap without concluding it.
-//
-// WHAT THE MODEL CANNOT SAY TODAY, STATED WITHOUT OVERREACH. The restore key (parse_verdict_restore_receipts_key)
-// and the publisher key (parse_verdict_publish_cache_key) must agree exactly for a restore to happen, and they
-// embed the parse-compiler identity that the run carries. The model CAN express a hit -- an audit tip inside the
-// lookback window whose published identity equals the identity the run carries gives matching keys and a restore,
-// so nothing here claims reuse is impossible. What the model has no expression for is a pull request reliably
-// REACHING such a unit: the identity in the key is the whole-compiler digest (the tokenize/parse/schema import
-// closure, their self-hosted emitted rust, the whole src/v1/stage0_runtime crate, and rustc), and the fast-lane
-// (push) publisher reaches commits the schedule-only parse-verdict publisher (parse_verdict_publish
-// materialization_audit_publish_if, event_name == 'schedule', the ruling
-// gunbc.design_ruling::parse_verdict_walk_moves_to_scheduled_audit_2026_11_24) never published a unit for. The
-// two things that keep a run from a hit -- window reachability and identity compatibility -- are separate and are
-// kept separate below.
-//
-// DECISION OF 2026-12-13, RECORDED HERE (operator, via fierce-dove-781, msg_4f8098a1). THE HOLD ABOVE NEVER BARED
-// THIS CUT. The Hold of msg_965b8461 -- "no change to the publisher" -- was scoped to the PUSH-LANE PROPOSAL (a
-// parse-verdict publish on the fast lane, the one named proposal this row's question mentions), not to the
-// publication KEY: the operator's answer to "does the Hold cover keying the parse-verdict publication by content?"
-// was that it does not ("2 is ifne, thanks"). So "no change to the publisher" no longer reads as barring a
-// content-keyed parse-verdict publication, and this row's obstacle is being closed by the key, NOT by a push-lane
-// publish. The closure is gunbc.parse_verdict_publish::parse_verdict_publish_cache_key and
-// gunbc.parse_verdict_restore::parse_verdict_restore_receipts_key keyed by the population CONTENT DIGEST (authorised
-// by gunbc.design_ruling::reuse_is_keyed_by_content_never_by_commit_2026_12_01 and by the standing authority
-// gunbc.roadmap_authority::module-verdicts-served-by-content, rn_01M8RCHMWCDGFNFPC70C78DRVA, which this change is
-// the first to integrate for its module-verdict family), with the ancestor lookback deleted for this family only.
-// What left the key is the COMMIT SHA: the key is <compiler identity>-<population digest>, and the compiler
-// identity stays IN it -- a parse verdict is a product of a specific parse compiler, so an entry another compiler
-// published is a typed miss, not a verdict -- while the per-module compiler identity also stays INSIDE every
-// receipt, where the standing it certifies actually lives (gunbc.parse_verdict_schema::parse_verdict_standing
-// demands the recording's compiler identity AND the module's sealed source digest). No build PROVENANCE enters the
-// key beyond that identity: rustc's build-time provenance is not a discriminator for a module's parse verdict,
-// which is a function of the module's bytes and the parse compiler.
-// What still belongs to this row: the fail-closed miss behaviour (a restore with no compatible unit is a typed miss,
-// never a pass, never an error) must survive the key change, and the row's disposition moves to Integrated in a
-// small follow-up after merge, with the merge sha, the superseded declarations and the executed controls of this
-// change as its retained executions. Its sighting stays as history. The `requirement` and `question` texts below
-// still speak in the ancestor-lookback vocabulary they were written in and are rewritten in that same follow-up;
-// only the climb trigger is brought to the content contract now, because the trigger is what tells the next
-// operator what would close the row.
 data parse_verdict_pr_reuse_cannot_reach_a_published_ancestor: IntegrationConcern = IntegrationConcern {
   identity: "parse_verdict_pr_reuse_cannot_reach_a_published_ancestor",
   kind: SuspectedCapabilityGap {

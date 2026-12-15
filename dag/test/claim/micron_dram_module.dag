@@ -63,10 +63,6 @@ test fn w_ads_row_axes_match_the_numbering_decode_and_spd() -> Bool {
     && dram_generation_eq(a: mta36ads2g72pz_2g1a1_catalog.generation, b: dram_generation_ddr4)
 }
 
-// THE TWO SIBLINGS AGREE ON EVERY FIELD BUT ONE, which is the finding the module exists to
-// carry: the axis Micron's own data separates them on is package construction, and nothing
-// else on the row. A control that let them differ elsewhere would let a wrong transcription of
-// either row masquerade as the finding.
 test fn w_siblings_differ_only_in_die_stacking() -> Bool {
   mta36asf2g72pz_2g1a2_catalog.die_stacking == MonolithicDie
     && mta36asf2g72pz_2g1a2_catalog.manufacturer == mta36ads2g72pz_2g1a1_catalog.manufacturer
@@ -83,8 +79,6 @@ test fn w_siblings_differ_only_in_die_stacking() -> Bool {
     )
 }
 
-// SPD byte 4 says 4 Gb per die; the row's capacity, width and rank count must divide back out
-// to it, for BOTH siblings, so the density corroboration does not depend on the stacking value.
 test fn w_both_rows_derive_eighteen_dies_per_rank_and_four_gigabit() -> Bool {
   dram_chips_per_rank(module: mta36ads2g72pz_2g1a1_catalog) == 18
     && dram_chips_per_rank(module: mta36asf2g72pz_2g1a2_catalog) == 18
@@ -98,20 +92,12 @@ test fn w_both_rows_are_realizable_on_ddr4_and_not_ddr5() -> Bool {
     && !dram_module_is_realizable(module: mta36ads2g72pz_2g1a1_catalog, jedec: ddr5_generation_catalog)
 }
 
-// THE ALTRA ADMISSION FOLD NOW ANSWERS DIFFERENTLY FOR THE TWO SIBLINGS, and the answer for the
-// DDP part is "not among the classes the Rev A1 datasheet names" -- RDIMM, LRDIMM, 3DS RDIMM --
-// which is the absence of a listing and not a withdrawal (extdeps.cpu.ampere_altra_memory_controller
-// keeps those two apart). Before DualDiePackage existed the ADS row could only be written as
-// monolithic and this fold would have admitted it as a class it does not belong to.
 test fn w_altra_fold_separates_the_siblings_on_the_stacking_axis() -> Bool {
   altra_admits_module_class(c: DramModuleClass { buffering: Registered, stacking: mta36asf2g72pz_2g1a2_catalog.die_stacking })
     && !altra_admits_module_class(c: DramModuleClass { buffering: Registered, stacking: mta36ads2g72pz_2g1a1_catalog.die_stacking })
     && altra_admits_module_class(c: DramModuleClass { buffering: Registered, stacking: ThreeDimensionalStacked })
 }
 
-// THE PURCHASING/INTAKE CONSUMER: an observed Micron part on Mt. Collins unit 1 now resolves to
-// a cited catalog row instead of refusing as ObservedDimmUncataloged. One slot, one expectation,
-// and the reconciliation CONFIRMS -- which it could not do for any Micron part before this module.
 test fn w_observed_micron_part_on_mtcollins1_reconciles_against_a_cited_row() -> Bool {
   match dimm_reconcile_verdict(
     expectation: HostDimmExpectation {
@@ -137,9 +123,6 @@ test fn w_observed_micron_part_on_mtcollins1_reconciles_against_a_cited_row() ->
   }
 }
 
-// AND THE DISCRIMINATING CONTROL ON THAT CONSUMER: expecting the monolithic sibling and observing
-// the dual-die one is a part difference the reconciliation must name, not absorb. If the two rows
-// ever collapsed into one identity this would pass Confirmed and the finding would be gone.
 test fn w_expecting_the_asf_sibling_and_observing_the_ads_part_refuses() -> Bool {
   match dimm_reconcile_verdict(
     expectation: HostDimmExpectation {

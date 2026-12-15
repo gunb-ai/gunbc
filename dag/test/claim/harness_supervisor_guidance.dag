@@ -9,9 +9,6 @@ import gunbc.harness.harness_supervisor_guidance {
   supervisor_brief_for, supervisor_system_prompt_at, supervisor_verdict_skeleton,
 }
 
-// THE BRIEF IS A PROJECTION, and this is the control that proves it: the chain, the check's verdict
-// and the observation arrive in the text BECAUSE they were supplied, so changing them changes the
-// brief -- a hand-copied brief satisfies nothing here.
 test fn the_brief_projects_the_chain_the_check_and_the_observation_verbatim() -> Bool {
   let brief = supervisor_brief_for(
     chain: "L2 task contract: Cron remains the executor; a crontab line remains shell-shaped output",
@@ -25,9 +22,6 @@ test fn the_brief_projects_the_chain_the_check_and_the_observation_verbatim() ->
     && brief.contains("AFTER TURN 80")
 }
 
-// THE FOUR ROUTES ARE THE ONLY VERDICTS, each an action the paused session carries out, and the
-// shape the supervisor copies decodes through the verdict's own codec -- bound to THIS boundary's
-// turn, so the example it writes from is already the receipt the session will read.
 test fn the_brief_carries_the_four_routes_and_a_skeleton_that_decodes_for_this_turn() -> Bool {
   let brief = supervisor_brief_for(chain: "c", check_verdict: "v", observation: "o", adjudicated_turn: 40)
   brief.contains(supervisor_verdict_schema as String)
@@ -44,8 +38,6 @@ test fn the_brief_carries_the_four_routes_and_a_skeleton_that_decodes_for_this_t
     })
 }
 
-// EVERY ROUTE ROUND-TRIPS WITH ITS STATEMENT, and the schema wall refuses the stretch-restart shape
-// (v1, whose routes the session cannot carry out) rather than reading it as this one.
 test fn every_route_round_trips_and_the_v1_shape_refuses() -> Bool {
   let round_trips = [
     VerdictContinue { basis: "the check misread a staged refactor" },
@@ -61,8 +53,6 @@ test fn every_route_round_trips_and_the_v1_shape_refuses() -> Bool {
     })
 }
 
-// THE ROLE CONTRACT NAMES THE WORKTREE AND THE VERDICT PATH as the session's only completion, and
-// keeps the supervisor's hands off the worker's tree.
 test fn the_system_prompt_binds_completion_to_the_verdict_file() -> Bool {
   let prompt = supervisor_system_prompt_at(worktree: "/x/attempts/n-a1", verdict_path: "/x/state/n-a1/supervision-supervisor-verdict-after-turn-80.json")
   prompt.contains("/x/attempts/n-a1")

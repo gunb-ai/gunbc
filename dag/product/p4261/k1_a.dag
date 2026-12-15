@@ -153,12 +153,6 @@ import product.p4261.bench {
 }
 import extdeps.nvidia.p4261 { p4261_k1 }
 
-// THE K1 BOARD WE HOLD (asset p4261-k1-a; NVIDIA assembly revision K1, extdeps.nvidia.p4261 p4261_k1):
-// its listing photographs, bench records and phases. A reading here is of this board, not of the
-// revision.
-
-// ── THE K1 UNIT (listing photographs; design p4261-k1-a) ────────────────────────────────────
-
 data k1_design: ElectricalDesignIdentity = "p4261-k1-a" as ElectricalDesignIdentity
 
 data k1_listing: EvidenceRef = SellerListingPhotograph { listing: "eBay item 168742238639", read_on: "2026-10-04" }
@@ -169,8 +163,6 @@ fn k1_component(local: NonEmptyStr) -> ComponentInstanceIdentity {
   component_instance_identity(design: k1_design, local_identity: local)
 }
 
-// One recorded line of seller-listing text, as a rev-6 reading. The listing carries no pixels, so the glyph
-// span is unboxed -- recorded evidence debt, which the mint will not let anything rely on.
 fn k1_marking(text: NonEmptyStr) -> MarkingReading {
   MarkingReading {
     content: Transcribed { leading: [], first: GlyphSpan { preceded_by: "", span: text, sighting: Absent }, rest: [], followed_by: "" },
@@ -178,29 +170,10 @@ fn k1_marking(text: NonEmptyStr) -> MarkingReading {
   }
 }
 
-// THE K1 HAS NO ROSTER, and that is the point. The roster is generated from an atlas receipt that attributes
-// frames to specimens; the K1 has no atlas yet (its photographs are the operator's to supply), and its
-// readings cite bench uploads whose bytes were never stored and a seller's listing. With no rows, no K1
-// reading is attributed to any specimen, so every K1 marking resolves to a candidate: the model fails
-// closed instead of the rows asserting what no one checked.
 data k1_board_sightings: BoardSightings = BoardSightings { rows: [] }
 
-// THE K1 ON THE BENCH (2026-10-19, unpowered, with nothing wired to it). Read with the probe held on the
-// leads, for comparison with the E1 at U1_P5. The K1 is an earlier revision (694-24261-0000-100, PCB
-// 180-14261-DAAF-A01; the E1 is -201 on -DAAF-B00), so a K1 reading is a lead for the E1 and never one
-// of its readings: each names the K1 asset and the K1's own parts. Whether a module sat on the K1 was
-// not said. No range was named for any of these, and which probe touched which point was not said.
-//
-// The K1's pin 7 is reported at 0 ohm to one end of a '200' resistor and not to the ringed via, hedged on
-// the operator's "seem": the comparison was with E1 readings taken from the taped wire, whose attachment
-// to pin 7 is disputed (e1_pin7_attachment), and those are not recorded yet. Pin 22 is reported connected to the point directly across from
-// it, and pin 21 at 0 ohm to the top end of a beige two-terminal part across from it, with a visible
-// trace. No baseline was recorded for any of these, so none joins its points.
 data k1_bench: BenchConditions = BenchConditions { power: Unpowered, module: ModuleUnrecorded }
 
-// The K1's frames are not in a photograph store at all yet: the operator's K1 shots have not arrived, so
-// every citation of one is a gap with the obligation that closes it. Naming the gap in the helper's own name
-// keeps a reader from mistaking a K1 receipt for a checkable one.
 data k1_unstored_bytes_obligation: NonEmptyStr = "the operator supplies the K1 frames; they are hashed into a k1 photograph store and this citation repoints at the stored row"
 
 fn k1_unstored_photo(taken_on: NonEmptyStr, locator: NonEmptyStr) -> EvidenceRef {
@@ -229,14 +202,6 @@ data k1_pin21_photo: EvidenceRef = k1_unstored_photo(taken_on: "2026-10-19", loc
 
 data k1_u1_p5: ComponentInstanceIdentity = k1_component(local: "U1_P5")
 
-// WHAT THE BENCH TOUCHED ON THE K1'S U1_P5. Two positions, each with the record that establishes it:
-// pin 21 in its own frame (e1_u43-photo's counterpart on this board, k1_pin21_photo), pin 7 by the
-// bench's hedged words, which are quoted verbatim rather than tidied -- the hedge is part of the record
-// (gunbc.design_argument::epistemic_humility). Nothing else on this body was probed, so the specimen has two terminals and not the LM5066I's
-// twenty-eight numbered leads plus exposed pad; those names come from the part, through
-// identified_row(c), and reach a reading only when the identification allows them.
-// No lead count was ever recorded for this body, so it has no ObservedLeadCount row: absence here is
-// the coverage gap, and the guard will not let the datasheet fill it.
 data k1_observed_probed_positions: List<ObservedProbedPosition> = [
   ObservedProbedPosition {
     component: k1_u1_p5,
@@ -246,23 +211,17 @@ data k1_observed_probed_positions: List<ObservedProbedPosition> = [
   ObservedProbedPosition { component: k1_u1_p5, position: "pin 21", evidence: k1_pin21_photo },
 ]
 
-// No lead count has ever been recorded for any K1 body: this list is empty on purpose, and the emptiness
-// is the coverage gap. An empty list, not an absence of the carrier -- the guard reads it as "nothing was
-// counted", which is why no K1 body may be sized from a datasheet until a row lands here with its frame.
 data k1_observed_lead_counts: List<ObservedLeadCount> = []
 
 fn k1_lead_count_rows(c: ComponentInstanceIdentity) -> List<ObservedLeadCount> {
   filter(k1_observed_lead_counts, r => component_identity_eq(a: r.component, b: c))
 }
 
-// Selected by component identity, design included, so an E1 designator can never reach a K1 row.
 fn k1_probed_positions(c: ComponentInstanceIdentity) -> List<NonEmptyStr> {
   map(filter(k1_observed_probed_positions, p => component_identity_eq(a: p.component, b: c)), p => p.position)
 }
 
 
-// The input connector the seller's listing photograph shows, counted there. Its designator was not read
-// on the received board, so it is bound to no design position.
 data k1_listed_input_connector: ComponentInstanceIdentity = k1_component(local: "input connector counted on the seller's listing photograph (designator not read on the received board)")
 
 data k1_200: ComponentInstanceIdentity = k1_component(local: "'200' resistor below U1_P5, under the '95C' resistor")
@@ -307,14 +266,6 @@ data k1_resistances: List<ResistanceObservation> = [
     evidence: [k1_said(verbatim: "sorry, the 8th pin is wired to this component directly across - you can see the trace on the board"), k1_said(verbatim: "yes, it read 0 there"), k1_pin21_photo]),
 ]
 
-// THE K1'S TWO RECORDED STATES (2026-10-21, energized at 48 V; the source's setting, the module's
-// presence and the order the poles were moved are unrecorded). It starts at 13 mA 'like the other
-// board' and, with every pole toward ON, reaches 40 mA with no lamp lit and goes no further: the E1's
-// auxiliary-domain draw, reached and never left. In that state J68's positions read no voltage under
-// the labelled map, R2 included: the FPGA's programming reference that the E1 holds at 1.8 V in its
-// settled state is absent on the K1, so the K1 stops before U4's domain powers; the E1 reached a more
-// advanced powered state, and whether U4 configured there is unread. The six positions recorded are the six
-// the operator was asked for; the statement names the header.
 data k1_j68: ComponentInstanceIdentity = k1_component(local: "J68")
 
 data k1_s1: ComponentInstanceIdentity = k1_component(local: "S1")
@@ -343,9 +294,6 @@ fn k1_j68_volt(point: NonEmptyStr, millivolts: Nat) -> PhaseNodeVoltage {
 
 data k1_j68_volts_at_40ma: List<PhaseNodeVoltage> = map(["R1", "R5", "R2", "L1", "L3", "L5"], n => k1_j68_volt(point: n, millivolts: 0))
 
-// J30 on the K1 in the same state, under the labelled positions A, B, C: A 0 V, B and C 0.26 V. Where the
-// E1 settled holds one of J30's points at 3.1 V, 0.26 V is a pulled-up line whose pull-up's rail is not
-// up, the same reading of the K1 as J68's.
 data k1_j30: ComponentInstanceIdentity = k1_component(local: "J30")
 
 data k1_j30_said: EvidenceRef = OperatorStatement { stated_on: "2026-10-21", verbatim: "j30 on k1 - two pins, B and C are .26v, and A is 0v" }
@@ -356,15 +304,6 @@ fn k1_j30_volt(point: NonEmptyStr, millivolts: Nat) -> PhaseNodeVoltage {
 
 data k1_j30_volts_at_40ma: List<PhaseNodeVoltage> = [k1_j30_volt(point: "A", millivolts: 0), k1_j30_volt(point: "B", millivolts: 260), k1_j30_volt(point: "C", millivolts: 260)]
 
-// THE THREE INDUCTORS BESIDE U4 ON THE K1 AT 40 mA (2026-10-21), at their pads against J20's black
-// lead: the 2R2 0 V, the 4R7 nearest U4 0 V, the farther 4R7 3.2 V at its pad closer to U4 and 3.0 V
-// at its other pad. Read as the outputs of U4's '_P2' converters, one of the three runs on the K1 and
-// two do not, where the E1 settled reads about 3.2 V at the nearest 4R7 and 0.94 V at the 2R2
-// (e1_inductor_volts): the K1's U4 domain is partly up, its 1.8 V programming reference absent at J68
-// R2 with it; whether each absent output is a missing input, an inactive enable, a converter fault or an
-// overloaded load is unread until the converters are identified and read at their pins. Which
-// pad of the 2R2 and of the nearest 4R7 was read is unrecorded; the 0.2 V between the farther 4R7's
-// pads is recorded, not explained (a meter averaging a switching node reads below the output).
 data k1_l_4r7_near: ComponentInstanceIdentity = k1_component(local: "4R7 inductor nearest U4")
 
 data k1_l_4r7_far: ComponentInstanceIdentity = k1_component(local: "the farther 4R7 inductor beside U4")
@@ -384,14 +323,6 @@ data k1_inductor_volts_at_40ma: List<PhaseNodeVoltage> = [
   k1_l_volt(c: k1_l_4r7_far, pad: inductor_pad_far_u4, millivolts: 3000),
 ]
 
-// TWO STIMULI THAT MOVE THE E1 AND NOT THE K1 (2026-10-21). Asked for 'K1 at 40 mA, J30 A to B tapped:
-// any change in current or lamps', the operator answered '1. no change as far as i can see'; asked for
-// 'K1, S1's pole 2 cycled alone with S2 set as on the E1's P1 (pole 1 toward ON, pole 2 away), watching
-// the current', '5. nothing seems to happen to the current'. On the E1 the J30 tap lights DS3 and DS4 and
-// S1's pole 2 starts the sequence; on the K1 neither does anything, consistent with the logic that
-// answers them sitting in the domain the inductor pads read as unpowered. The draw in the S2-as-P1
-// states was not read as a number, so those phases carry no current and classify as unread; S1's pole 1
-// is recorded toward ON from the all-poles state because the pole was cycled 'alone'.
 data k1_j30_tap_said: EvidenceRef = OperatorStatement { stated_on: "2026-10-21", verbatim: "1. no change as far as i can see" }
 
 data k1_s1_cycle_said: EvidenceRef = OperatorStatement { stated_on: "2026-10-21", verbatim: "5. nothing seems to happen to the current" }
@@ -444,12 +375,6 @@ data k1_measured: MeasuredBoard = MeasuredBoard {
   transitions: k1_transitions, pole_closures: [],
 }
 
-// "Rework" beside the PCB code is a printed marking; whether any rework was performed, and what, is
-// unknown. The labels read "0000-100" where the listing title says "000-100"; the label is the reading.
-// THE DESIGNATORS READ ON THE K1. F1 to C12_P5 were read off the seller's listing photographs of this
-// unit. S1 and S2 are named only on a board-corner photograph whose carrier was not stated, so they
-// carry no reading and stay uncovered. J68 and J30 were read on the K1 but have no component
-// observation recorded, so they carry no reading either.
 data k1_designator_readings: List<DesignatorReading> = [
   DesignatorReading { specimen: k1_component(local: "F1"), designator: "F1", evidence: k1_listing },
   DesignatorReading { specimen: k1_component(local: "F300"), designator: "F300", evidence: k1_listing },
@@ -511,9 +436,6 @@ data p4261_k1_layout: CarrierLayoutObservation = CarrierLayoutObservation { ambi
     InstalledComponent { seen: seen_unordered(), component: k1_component(local: "C12_P5"), terminals: names(ns: ["positive", "negative"]), identification: MarkingUnresolved { marking: Present { value: k1_marking(text: "150 / J ZU / 29AH") }, discriminator: polymer_cap_discriminator } },
     InstalledComponent { seen: seen_unordered(), component: k1_component(local: "capacitor below J20 by U522"), terminals: [], identification: MarkingUnresolved { marking: Present { value: k1_marking(text: "150 / J ZU / 29AH") }, discriminator: polymer_cap_discriminator } },
     InstalledComponent { seen: seen_unordered(), component: k1_u1_p5,
-              // pin 7 (against k1_200 and against the ringed via) and pin 21 (against the beige cap) are the
-              // only positions the bench probed on this body; TI's LM5066I names come from the part, through
-              // identified_row(c), never onto the specimen.
               terminals: names(ns: ["pin 7", "pin 21"]), identification: identify_by_marking(roster: k1_board_sightings, row: lm5066i_pwp, readings: MarkingReadingSet { subject: k1_u1_p5, relied_on: MarkingReading { content: Transcribed { leading: [], first: GlyphSpan { preceded_by: "", span: "LM5066I / 28A025UG3", sighting: Absent }, rest: [Annotation { annotation: ReadingCircumstance { preceded_by: " ", span: "after a maker logo glyph", noted: "the order the two marks appear in on the body; the logo's maker is not identified", sighting: Absent } }], followed_by: "" }, evidence: k1_arrow_photo }, others: [] }, discriminator: "the bytes of the bench upload that carries this reading: they were never stored, so nothing can be checked against pixels") },
     InstalledComponent { seen: seen_unordered(), component: k1_200, terminals: [], identification: MarkingUnresolved { marking: Present { value: MarkingReading { content: Transcribed { leading: [], first: GlyphSpan { preceded_by: "", span: "200", sighting: Absent }, rest: [], followed_by: "" }, evidence: k1_arrow_photo } }, discriminator: "'200' is 20 ohm in the three-digit code (a nominal-value candidate, as the E1's '01B' is); its maker and its place in pin 7's network are unread" } },
     InstalledComponent { seen: seen_unordered(), component: k1_beige, terminals: names(ns: ["top end", "bottom end"]), identification: MarkingUnresolved { marking: Absent, discriminator: beige_part_discriminator } },
@@ -540,8 +462,6 @@ data p4261_k1_layout: CarrierLayoutObservation = CarrierLayoutObservation { ambi
   designator_readings: k1_designator_readings,
 }
 
-// The K1's same pad, read unpowered the same evening as the comparison: about 4 kohm on the 2k
-// range (a 2k range reading 4 kohm is over range or a misreported range; the figure is kept as said).
 data k1_l_4r7_near_resistance: ResistanceObservation = ResistanceObservation {
   asset: p4261_k1_a, first: terminal_ref(component: k1_l_4r7_near, terminal: inductor_pad_unrecorded as TerminalIdentity), second: k1_return, record: both_points_recorded,
   conditions: k1_bench, polarity: PolarityUnrecorded, range: RangeFullScale { ohms: 2000 }, display: DisplayValue { ohms: 4000, approximate: true }, stability: StabilityUnrecorded,
@@ -618,7 +538,6 @@ data k1_converter_lead_resistances: List<ResistanceObservation> = [
   converter_lead_read_k1(number: 8, name: "FB", basis: b4_basis, display: DisplayValue { ohms: 50000, approximate: false }),
 ]
 
-// The near-U4 converter on the K1 (U10_P2), eight leads to the return, later on 2026-10-31.
 data k1_near_converter_lead_resistances: List<ResistanceObservation> = [
   near_converter_lead_read_k1(number: 4, name: "GND", display: DisplayZeroWithoutBaseline { reported: "0" }, certainty: StatedPlainly),
   near_converter_lead_read_k1(number: 3, name: "SW", display: DisplayValue { ohms: 8000, approximate: false }, certainty: StatedPlainly),
@@ -632,13 +551,6 @@ data k1_near_converter_lead_resistances: List<ResistanceObservation> = [
 
 data k1_converter_lead_row_photo_1031: EvidenceRef = k1_unstored_photo(taken_on: "2026-10-19", locator: "Andonstar frame at the same magnification, upload e59be0a7 (taken 2026-10-31, 'the k1, a bit cleaner'): the near-U4 converter's body with its marking legible, 'BDFP' over '528', the four inductor-side leads clean with distinct gaps between them, a small yellow ceramic above them, and the same white ring around the via and white line beside the chip as on the E1, so those are silkscreen")
 
-// THE K1'S NEAR-U4 CONVERTER WAS LIFTED (2026-11-01), by a slip of the plan rather than of the probe:
-// the operator, practising the lift with the iron, took U10_P2 off the K1 instead of the E1. The part is
-// kept and not refitted; the operator reports the site clean. The K1 is a comparison specimen whose
-// health is not established: 13 kohm VIN to SW read in circuit before the lift is a reading, not a
-// qualification of the part, and the rail reading 0 V at the K1's 40 mA state does not show the
-// converter unneeded. What the lift gives the E1's separation is a comparison: the K1's bare footprint
-// and the lifted part, each read on its own.
 data k1_u10p2_lift_said: EvidenceRef = OperatorStatement { stated_on: "2026-11-01", verbatim: "i actually took that U100 piece off of the K1 board, not the E1 board - though, i think it would be pretty easy to put it back / its the BFD **** part (whatever it is - i didn't refit it but the site is fine/clean, i think thats the same part i have 5 of coming anyway, but i can replace this part if i need to / I tried to do it with a soldering iron" }
 
 data k1_u10p2_lift: AssetAlteration = AssetAlteration {
@@ -652,16 +564,6 @@ data k1_u10p2_lift: AssetAlteration = AssetAlteration {
 
 data k1_converter_near_footprint: ComponentInstanceIdentity = k1_component(local: "U10_P2 footprint below the 4R7 nearest U4, part lifted 2026-11-01")
 
-// THE K1'S BARE FOOTPRINT (2026-11-01, unpowered, J20 disconnected, the Fluke auto-ranging). VIN 5.5 kohm
-// and SW 8.4 kohm to the return, the same figures as at the leads with the part fitted (5 and 8 kohm),
-// so those paths are the board's; VIN to SW 13.3 kohm both ways, about the two paths to the return in
-// series, consistent with the 13 kohm read with the part fitted being the board's path through the
-// return, though in-circuit figures include every parallel path and do not reconstruct a schematic. EN
-// 136 kohm to the return and 140 kohm to VIN, about EN's path to the return plus VIN's in series: if those
-// paths are resistive, the datasheet's 604 kohm auto-start resistor from EN to VIN would bring EN to VIN
-// near 115 kohm, which these figures do not show, but a higher-value pull-up, or an EN driven by another
-// part, is not distinguished by resistance, so why the K1 stops is not established by them. The EN
-// figures came without a unit and are taken as kohm from the readings around them.
 data k1_footprint_said: EvidenceRef = OperatorStatement { stated_on: "2026-11-01", verbatim: "K1: VIN pad to J20 black - 5.5kohms / SW pad: 8.4kohm / VIN pad to SW pad: 13.3kohm (both ways) / EN PAD to VIN: 140 EN PAD to Ground: 136" }
 
 fn k1_pad(number: Nat, name: NonEmptyStr) -> ElectricalTerminalRef {
@@ -693,7 +595,6 @@ data k1_converter_pair_resistances: List<ResistanceObservation> = [
     conditions: k1_bench, polarity: RedOnFirst, range: AutoRanging, display: DisplayZeroWithoutBaseline { reported: "0ohm" }, stability: StabilityUnrecorded, certainty: StatedPlainly,
     order: BeforeIncidents { keys: [k1_u10p2_lift.key] }, evidence: [converter_said_1031_pairs, k1_two_4r7_photo_1031],
   },
-  // The K1's in-circuit figure for VIN to SW before the lift (2026-11-01): 13 kohm on U10_P2, red on VIN.
   ResistanceObservation {
     asset: p4261_k1_a, first: terminal_ref(component: k1_converter_near, terminal: pin_terminal_name(number: 2, name: "VIN") as TerminalIdentity), second: terminal_ref(component: k1_converter_near, terminal: pin_terminal_name(number: 3, name: "SW") as TerminalIdentity),
     record: ProbeRecord { first: PointInferred { basis: pair_list_basis }, second: PointInferred { basis: pair_list_basis } },
@@ -702,8 +603,6 @@ data k1_converter_pair_resistances: List<ResistanceObservation> = [
   },
 ]
 
-// U100 on the K1 (2026-10-23, the dot side to the right-hand pad re-read 2026-10-24 answering a question
-// about the first figure): both readings of each of those four pairs are kept, two links each.
 data k1_u100_lead_resistances: List<ResistanceObservation> = [
   u100_lead_read_k1(lead: "dot-side lead, bottom", second: k1_return, record: both_points_recorded, display: DisplayZeroWithoutBaseline { reported: "ground" }, evidence: [converter_said_1023_k1]),
   u100_lead_read_k1(lead: "dot-side lead, second from bottom", second: k1_return, record: both_points_recorded, display: DisplayZeroWithoutBaseline { reported: "ground" }, evidence: [converter_said_1023_k1]),
@@ -727,9 +626,6 @@ data k1_u100_lead_resistances: List<ResistanceObservation> = [
   u100_lead_read_k1(lead: "dot-side lead, top", second: k1_pad_1023(name: pad_on_the_right_1023), record: second_point_inferred(basis: k1_u100_inductor_basis), display: DisplayValue { ohms: 12000, approximate: false }, evidence: [converter_said_1024]),
 ]
 
-// The K1's inductor beside U100, both pads to the return with the Fluke auto-ranging (2026-10-24):
-// 8.3 kohm each, the figure the 2k-range '~4k' reading above was hedged toward; its identity as the
-// 4R7 nearest U4 is the same inference as its U100 readings'.
 data k1_l_4r7_near_pad_resistances: List<ResistanceObservation> = [
   ResistanceObservation {
     asset: p4261_k1_a, first: k1_pad_1023(name: inductor_pad_near_u4), second: k1_return, record: ProbeRecord { first: PointInferred { basis: k1_u100_inductor_basis }, second: PointRecorded },

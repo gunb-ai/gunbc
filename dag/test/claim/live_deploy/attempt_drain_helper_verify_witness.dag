@@ -1,10 +1,3 @@
-// Witness for the ATTEMPT-UNIT DRAIN HELPER CLOSURE (prod gap 1, S1): the drain plan verifies the
-// helper snapshot its own unit NAMES before it enables anything, the verify asks for the three
-// members the launcher copy declares, and the LAB instance -- where the missing locus cost five
-// hours of exit-127 workers on the hand deploys -- is a first-class consumer of DeploymentIntent.
-// Red control throughout: an act that skipped the verify could not put the verify step between the
-// reload and the enable, and an act that verified the WRONG revision or the WRONG instance could
-// not name the locus these claims read.
 module test.claim.live_deploy.attempt_drain_helper_verify_witness
 
 import std.types { Bool, String, Int, List }
@@ -58,9 +51,6 @@ fn step_index(legs: List<DeployApplyLeg>, step: String) -> Int {
   step_index_from(legs: legs, step: step, i: 0)
 }
 
-// THE LAB IS A CONSUMER: the lab row's drain plan carries the verify step, and it sits between the
-// daemon reload and the enable+restart -- the ordering that turns the 127 hours into a refusal. If
-// the verify were after the enable, or absent, or renamed, this claim goes red.
 test fn the_lab_drain_plan_verifies_the_helper_snapshot_before_enabling_anything() -> Bool {
   let legs = drain_legs(spec: lab_spec())
   let reload = step_index(legs: legs, step: "attempt-unit-drain-reload")
@@ -70,7 +60,6 @@ test fn the_lab_drain_plan_verifies_the_helper_snapshot_before_enabling_anything
   reload >= 0 && verify > reload && enable > verify && restart > enable
 }
 
-// THE STAGE ROW IS THE OTHER CONSUMER (the instance the CI transaction deploys).
 test fn the_stage_drain_plan_verifies_the_helper_snapshot_before_enabling_anything() -> Bool {
   let legs = drain_legs(spec: deployment_spec_srv1())
   let reload = step_index(legs: legs, step: "attempt-unit-drain-reload")
@@ -79,9 +68,6 @@ test fn the_stage_drain_plan_verifies_the_helper_snapshot_before_enabling_anythi
   reload >= 0 && verify > reload && enable > verify
 }
 
-// THE VERIFY LEG VERIFIES, IT DOES NOT INSTALL OR RETIRE: the third arm of the sum, on the LAB
-// instance's OWN locus -- helpers root under srv1-lab -- carrying the act's revision. An act that
-// reused the install arm (which creates what is missing) or retired instead would not match.
 test fn the_lab_verify_leg_is_the_verify_arm_on_the_lab_locus_at_the_acts_revision() -> Bool {
   any_leg(legs: drain_legs(spec: lab_spec()), check: leg => match leg {
     ApplyLegRootHelperSnapshot { locus: locus, spine: _, revision: rev, action: action } =>
@@ -106,9 +92,6 @@ fn any_leg(legs: List<DeployApplyLeg>, check: fn(DeployApplyLeg) -> Bool) -> Boo
   }
 }
 
-// THE INTENT IS THE HANDLE: the roster row resolves with its verify leg; an id with no row resolves
-// to nothing, and the drain plan turns that into a refusal naming the instance (never an
-// enable-without-verify -- the ordering claims above prove enable only exists on the verified arm).
 test fn an_unknown_instance_resolves_to_no_closure() -> Bool {
   match attempt_helper_snapshot_closure(
     intent: DeploymentIntent { instance_id: "no-such-instance", revision: revision() },
@@ -118,14 +101,6 @@ test fn an_unknown_instance_resolves_to_no_closure() -> Bool {
   }
 }
 
-// THE ACTUAL QUESTION THE LEG ASKS, AT THE BOTTOM OF THE CHAIN: the binary EXECUTABLE and the two
-// payload trees PRESENT as directories, under the very path the drain unit's ExecStart names --
-// the three members {gunbc, dag, src/v2} the launcher copy declares. POSIX test as the standalone
-// utility, never a shell. The ownership readback follows the member tests, so verify and install
-// cannot disagree about what "installed" means.
-// The expectations read the CARRIER the install reads (release_locus_tree_subdirs + the declared
-// executable), never witness-side literals: renaming or adding a payload root moves install,
-// verify and this claim together (review 90757).
 test fn the_verify_legs_test_the_declared_members_at_the_named_path() -> Bool {
   match dashboard_instance_for_id(instance_id: srv1_dashboard_lab_id as String) {
     DashboardInstanceForId { instance: instance } =>
@@ -165,12 +140,7 @@ fn matches_words(words: List<String>, expected: List<String>) -> Bool {
   }
 }
 
-// RED CONTROL AGAINST THE INSTALL ARM: the verify step is NOT the install step's name, and no
-// member test carries the install's --parents mkdir or the retire's rm -- three distinct arms, each
-// with its own argv shape, so a match here cannot be an install leg wearing a new badge.
 test fn the_verify_step_name_is_distinct_from_install_and_retire() -> Bool {
-  // Read every name from the PLAN the implementation built, so a rename in the implementation
-  // turns this red instead of leaving three witness-side literals agreeing with each other.
   let legs = drain_legs(spec: lab_spec())
   let install_name = join(["attempt-unit", "-helper-snapshot"], "")
   let retire_name = join(["attempt-unit", "-helper-snapshot-retire"], "")

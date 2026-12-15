@@ -32,12 +32,6 @@ import std.measure {
 }
 import std.realization_width { bounded_host_spawn_width, memory_aware_spawn_width }
 
-// THE REQUIREMENT VOCABULARY MOVED TO product.fabric.envelope AND IS CONSUMED HERE.
-//
-// These are machine questions, not container questions -- a bare-metal host and a rented VM answer
-// them identically -- so owning them inside a model of our fleet's containers put a general fact in
-// a specific home. Consumed, not redeclared (gunbc.design_argument::single_authority).
-
 type ContainerBaseline
   = ContainerBaselineMeasured { idle: ResourceEnvelope }
   | ContainerBaselineUnmeasured
@@ -188,31 +182,8 @@ fn witness_unreadable_budget_uses_conservative_demand() -> Bool {
 }
 
 
-// WHAT AN IMAGE HAS TO MATCH TO RUN HERE, PROJECTED FROM THE FLEET RATHER THAN RESTATED.
-//
-// product.fabric.customer_image asks its questions against an ExecutionTarget and never imports
-// this fleet, so the agnostic core stays usable by a supplier who is not us. This is the projection
-// in the other direction: our hardware, read rather than asserted.
-//
-// THE ARCHITECTURE IS DERIVED FROM THE HOST'S CPU AND THE FUNCTION REFUSES WITHOUT ONE. Writing
-// `Aarch64` here would be a second place the fleet's architecture is stated, and the two would
-// diverge the first time a machine with a different CPU joined -- at which point every customer
-// image would be checked against an architecture no host has. A host declaring no processor cannot
-// answer the question, so it returns no target and every image is refused, rather than being
-// checked against a guess.
-//
-// THE OPERATING SYSTEM IS A PARAMETER AND NOT DERIVED, AND THE REASON IS A MEASURED COMPILER
-// REFUSAL RATHER THAN A PREFERENCE. An image configuration's `os` is extdeps.toolchain.types `Os`;
-// a ComputeHost's surface carries std.os.types `KernelFamily`. Those are two authorities for one
-// concept -- the section 3 fork -- and the substrate says so: a module importing both is refused
-// with `variant 'Linux' appears in both 'Os' and 'KernelFamily'`, so the bridging match cannot be
-// written anywhere. Dissolving that fork is a real change and it is NOT this one; what is done here
-// is to refuse to hide it. The caller states the target OS in the vocabulary the image speaks, the
-// mismatch still refuses loudly, and no silent widening is introduced by the gap.
 fn fleet_execution_target(host: ComputeHost, surface: ExecutionSurface, os: Os) -> ExecutionTarget? {
   match compute_host_primary_cpu(host: host) {
-    // No execution target for a host whose survey holds no CPU, and none for a host nobody has surveyed: an
-    // architecture no one read would be the fabricated default this module already refuses elsewhere.
     PrimaryCpuAbsentFromSurvey { host: _ } => none
     PrimaryCpuCensusUnread { host: _ } => none
     PrimaryCpuMeasured { cpu: cpu } =>

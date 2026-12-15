@@ -7,16 +7,6 @@ import gunbc.frontend_eval.attempt_arm { EvalArm, eval_arm_key, eval_arms }
 import gunbc.frontend_eval.experiment { EvalCohort, EvalExperiment, ExperimentsAdmitted, ExperimentsRefused, admit_experiments, experiment_for }
 import gunbc.frontend_eval.serving_identity { realized_serving_identity }
 
-// AN ATTEMPT IS AN INDEPENDENT RECORD OF ONE RUN OF ONE TASK UNDER ONE ARM. It names the experiment
-// manifest it ran under (every identity a re-run must match lives there, once), the content hash
-// of the per-attempt carrier the driver wrote (request context as the model saw it, raw response
-// usage, tool events, applied patch, check results) from which these fields were derived, and the
-// hash of the exact model-visible context. It does NOT carry the task's class: that is the roster's
-// fact and is joined by task identity, so a row cannot disagree with the roster about it.
-//
-// CORRECTNESS IS LEXICOGRAPHIC. Only AcceptedRepair counts; the other arms say WHICH gate refused,
-// so a red is attributable rather than a bare failure. ScopeExceeded is the evaluator-modification
-// wall: any byte changed outside the subject module refuses the attempt regardless of tests.
 type EvalOutcome
   = AcceptedRepair
   | FrontendStillRed
@@ -36,29 +26,16 @@ fn eval_outcome_accepted(outcome: EvalOutcome) -> Bool {
   }
 }
 
-// USAGE IS WIRE-OBSERVED, NOT MODEL-REPORTED: the counts come from the serving engine's usage
-// block on each response, summed over the attempt's cycles, carried as std.measure token counts.
-// The reasoning count is the engine's own `usage.completion_tokens_details.reasoning_tokens`
-// (extdeps.llm.openai OpenAiChatCompletion200CompletionTokenDetails), which vLLM counts
-// server-side for this model; a driver over a server that does not report it must refuse the
-// row, never tokenize the returned reasoning text itself.
 type EvalUsage {
   prompt_tokens: TokenCount
   completion_tokens: TokenCount
   reasoning_tokens: TokenCount
 }
 
-// THE MODEL-VISIBLE CONTEXT IS HASHED OR DECLARED UNRECORDED, never invented: a driver that predates
-// the split projection cannot say what the model saw, and a row from it says so (gunbc.design_argument::epistemic_humility,
-// a typed bet consumed as a bet).
 type ModelContextIdentity
   = ModelContextHashed { sha256: NonEmptyStr }
   | ModelContextUnrecorded
 
-// `answered_by` is the realized serving identity observed at the attempt's first request (host,
-// port, version, served model), so a row answered at another endpoint or by another runtime
-// version cannot sit in this cohort. A restart of the same version at the same endpoint is not
-// observable from a session (see serving_identity) and is not claimed to be excluded.
 type EvalAttempt {
   task_id: NonEmptyStr
   arm: EvalArm
@@ -74,12 +51,6 @@ type EvalAttempt {
   wall: Millisecond
 }
 
-// THE POPULATION IS ADMITTED BEFORE ANYTHING IS SUMMED: every row's task in the roster, exactly one
-// row per (task, arm), and for each arm exactly one experiment manifest named by all of its rows
-// and present in the manifests handed in. Without the first two, a duplicated task doubles a
-// numerator its denominator counts once and an unknown id adds cost with no task behind it; without
-// the third, one table would compare rows that ran under different models, programs, cards or
-// wire settings as if they were one experiment.
 type ReportAdmission
   = ReportAdmitted { attempts: List<EvalAttempt> }
   | ReportRefused { detail: String }
@@ -139,17 +110,6 @@ fn admit_rows(experiments: List<EvalExperiment>, attempts: List<EvalAttempt>) ->
   }
 }
 
-// `accepted_in_one_cycle` COUNTS ACCEPTANCE AFTER ONE MODEL TURN AND IS NOT FIRST-ATTEMPT REPAIR
-// QUALITY: a tools arm always spends its first turn on a check, so the column is comparable within
-// a protocol shape and not across bare and tools arms. First-repair-check-green needs the ordered
-// edit/check events of the per-attempt carrier, which no in-tree fold reads yet.
-//
-// THE PER-ARM FOLD, JOINED AGAINST THE ROSTER BY TASK IDENTITY (gunbc.design_argument::fail_closed: completeness is an
-// identity join, not a count equality). Denominators are the roster's tasks, never the rows
-// present. COSTS ARE OVER EVERY ATTEMPTED ROW, not the accepted ones: an attempt that spent 40k
-// reasoning tokens and stayed red is exactly the waste this experiment exists to measure, and a
-// mean over accepted rows alone deletes it. Language tasks and sentinels are folded apart on every
-// axis, because the ruling that admitted this demo scores them apart.
 type PopulationSummary {
   tasks: Int
   run: Int
@@ -246,11 +206,6 @@ fn arm_summary_line(s: ArmSummary) -> String {
 data report_header: String = "| arm | language accepted | lang accepted in one cycle | lang mean reasoning tok (all) | lang mean reasoning tok (accepted) | lang mean cycles (all) | lang mean tool calls (all) | sentinel accepted | sent accepted in one cycle | sent mean reasoning tok (all) | sent mean reasoning tok (accepted) | sent mean cycles (all) | sent mean tool calls (all) |"
 data report_rule: String = "|---|---|---|---|---|---|---|---|---|---|---|---|---|"
 
-// THE REPORT'S STANDING IS STRUCTURAL. Every row is derived by the driver from its own carrier
-// (no in-tree fold reads the carrier yet), so a rendered report is at most DRIVER-DERIVED; and a
-// row whose model context is unrecorded cannot establish that judge-only data stayed outside the
-// model's context. A report over any such row is PROVISIONAL and says so in its first line: it may
-// show the numbers, and it may not carry the decisive card-versus-no-card conclusion.
 type ReportStanding
   = ReportDriverDerived
   | ReportProvisional { unrecorded_contexts: Int }
@@ -273,8 +228,6 @@ fn report_standing_line(standing: ReportStanding) -> String {
   }
 }
 
-// THE REPORT IS GENERATED FROM ATTEMPT ROWS, never transcribed (gunbc.design_argument::how_to_work: name the
-// instrument), over a population admitted first.
 fn frontend_eval_report(cohort: EvalCohort, experiments: List<EvalExperiment>, attempts: List<EvalAttempt>) -> ReportRead {
   match admit_report_population(cohort: cohort, experiments: experiments, attempts: attempts) {
     ReportRefused { detail } => ReportNotRendered { detail: detail }

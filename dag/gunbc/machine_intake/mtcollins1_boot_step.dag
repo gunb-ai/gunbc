@@ -62,32 +62,21 @@ import gunbc.machine_intake.sol_hold { mtcollins1_sol_hold_owned_check_script, m
 import gunbc.secret_provision { mtcollins1_bmc_gunbc_secret_ref }
 import v2.std.diagnostic { Outcome, bind_outcome, outcome_accepted}
 
-// The mtcollins1 boot step: its targets, the bash_build boot runner with the SOL notice watcher, and
-// the boot admission. Moved out of gunbc.ci.ci_spec (gunbc.plans.closure_consolidation P1) with the
-// pure bash_build aliases spelled as the constructors they named; the three compositions only this
-// step uses (bsol, bappend, bhold) moved with it.
-
 data gunbc_ci_mtcollins1_boot_target: GunbcRunStepTarget = gunbc_run_step_target(
   module: "gunbc.machine_intake.mtcollins1_boot_run",
   function: "mtcollins1_boot_wet"
 )
 
-// THE MAC-DISCOVERY CYCLE (gunbc.machine_intake.mtcollins1_pxe_mac_discovery), run in the boot job under
-// the same federated credential seam and unit hold as the boot.
 data gunbc_ci_mtcollins1_pxe_mac_discovery_target: GunbcRunStepTarget = gunbc_run_step_target(
   module: "gunbc.machine_intake.mtcollins1_pxe_mac_discovery",
   function: "mtcollins1_pxe_mac_discovery_wet"
 )
 
-// THE CONTROLLER COLD RESET (gunbc.machine_intake.mtcollins1_bmc_cold_reset), run in the boot job under the same
-// federated credential seam and unit hold.
 data gunbc_ci_mtcollins1_bmc_cold_reset_target: GunbcRunStepTarget = gunbc_run_step_target(
   module: "gunbc.machine_intake.mtcollins1_bmc_cold_reset",
   function: "mtcollins1_bmc_cold_reset_wet"
 )
 
-// THE SOL NOTICE WATCHER, started in the boot step's prelude as a second process beside the boot
-// (gunbc.machine_intake.mtcollins1_sol_notice).
 data gunbc_ci_mtcollins1_sol_notice_target: GunbcRunStepTarget = gunbc_run_step_target(
   module: "gunbc.machine_intake.mtcollins1_sol_notice",
   function: "mtcollins1_sol_notice_wet"
@@ -98,8 +87,6 @@ data gunbc_ci_mtcollins1_boot_admit_target: GunbcRunStepTarget = gunbc_run_step_
   function: "mtcollins1_boot_admit_executor"
 )
 
-// THE EDGE RECEIPT STEPS (gunbc.fleet.site_pxe_edge_receipt_download): admit the edge run pointer and hand on its artifact id, then, after the by-id
-// download, mint the downloaded identity and cite the bytes.
 data gunbc_ci_site_pxe_edge_receipt_admit_target: GunbcRunStepTarget = gunbc_run_step_target(
   module: "gunbc.fleet.site_pxe_edge_receipt_download",
   function: "site_pxe_edge_receipt_admit_step"
@@ -118,7 +105,6 @@ fn gunbc_ci_site_pxe_edge_receipt_admit_invoke() -> Outcome<String> {
   )
 }
 
-// The cite step writes its receipt under artifacts/ before the boot step's prelude has created it, so it creates the directory first.
 fn gunbc_ci_site_pxe_edge_receipt_cite_invoke() -> Outcome<String> {
   bind_outcome(
     o: gunbc_run_command_for_target(source_roots: witness_layer_roots, target: gunbc_ci_site_pxe_edge_receipt_cite_target),
@@ -138,32 +124,6 @@ fn gunbc_ci_site_pxe_edge_receipt_cite_invoke() -> Outcome<String> {
   )
 }
 
-// THE BOOT STEP IS A BASH NODE TREE RENDERED BY v2.workflow.bash_emit, NOT SHELL JOINED AS STRINGS,
-// except for the ONE line the grammar cannot express: starting the SOL notice watcher in the background
-// and capturing its pid ($!), which is [C5 background-hold] and stays under the SOL hold's scaffold
-// (gunbc.machine_intake.sol_hold mtcollins1_sol_hold_shell_emit_dissolution_trigger). Everything else
-// -- the credential fetch, the capture wiring, the watcher record and the EXIT trap -- is built from
-// v2.extdeps.languages.bash_build nodes, so every word is grammar-quoted by the serializer. The trap
-// body is its own statement list, serialized and handed to `trap` as one quoted word.
-//
-// WHAT MOVED OUT OF THE SHELL, because the grammar has no loop: the readiness wait is the boot's own
-// first act (gunbc.machine_intake.mtcollins1_boot_run mtcollins1_sol_await_observer), and the trap's
-// bounded wait for the watcher is `timeout <final allowance> tail --pid`. Appends use `dd oflag=append`
-// (the grammar's only file redirect truncates, and a redirected command cannot end a pipe); the watcher's start time is read with `sed | cut`.
-//
-// THE SOL NOTICES ARE THIS STEP'S OWN LOG (operator ruling 2026-09-27: not ntfy, no new credential).
-// gunbc.machine_intake.mtcollins1_sol_notice owns what is published, its encoding and its delivery; the
-// step starts it with a fresh token, records the child as "<pid> <starttime>" (the boot refuses each
-// further BMC effect unless that record still names a live process), and in the trap releases the
-// collector first, then asks the watcher to stop, waits mtcollins1_sol_notice_final_allowance and
-// COLLECTS ITS EXIT STATUS. The boot's status and the watcher's are kept apart: a failed, killed or
-// unfinished watcher is reported with both and fails the step even when the boot succeeded. The
-// collector is stopped through the hold's own identity-checked release script, never a bare kill. The
-// EXIT trap fires on normal exit and on the runner's SIGINT/SIGTERM; only its final SIGKILL escapes it.
-//
-// THE CREDENTIAL FETCH READS THE SAME ROWS THE STRING-BUILT SIBLINGS DO (gunbc_ci_auth_header_format,
-// gunbc_ci_sm_decode_payload_program, the curl timeouts, the pinned secret reference); those siblings'
-// own migration onto this route is their marker's obligation, not this step's.
 fn bsol(suffix: String) -> Node { bash_build_word_concat_from_nodes(parts: [bash_build_word_var(name: "SOL_OUT"), bash_build_word_lit(text: suffix)]) }
 
 fn bappend(line: Node, path: Node) -> Node {
@@ -174,27 +134,6 @@ fn bhold(script_var: String, label: String, record: Node) -> Node {
   bash_build_command_with_words(words: [bash_build_word_lit(text: "bash"), bash_build_word_lit(text: "-c"), bash_build_word_var(name: script_var), bash_build_word_lit(text: label), record])
 }
 
-// THE COLLECTOR IS RELEASED ONLY WHEN THE ACTIVATION RECEIPT NAMES IT (the same ownership decision as
-// gunbc.machine_intake.mtcollins1_boot_run mtcollins1_sol_release_owned): a record the receipt does
-// not name is kept and nothing is signalled; ours is released by identity and its record and receipt
-// are removed only once the owned check CONFIRMS it ended (exit 1), never on an unobservable identity
-// (exit 2). The watcher is waited on only once it is no longer a running job of this shell, so `wait`
-// returns at once; a running watcher whose identity cannot be confirmed is reported unresolved and is
-// not signalled.
-// THE TRAP KEEPS FOUR RESULTS APART and reports every one before the step's final exit: the boot
-// command's status (rc), the watcher's (obs), whether a still-running watcher had to be stopped and
-// whether that stop resolved (wclean), and whether the collector release and the credential cleanup
-// succeeded (col, clean). The watcher is judged by its RECORDED IDENTITY, never a bare pid: the hold's
-// owned check (mtcollins1_sol_hold_owned_check_script) decides whether the recorded "<pid> <starttime>"
-// is still that process, and a still-running watcher is stopped through the hold's identity-checked
-// release (mtcollins1_sol_hold_release_script), which signals nothing that is not that instance. Cleanup
-// runs as a checked condition, so a failed removal is reported beside the others instead of aborting
-// the trap under errexit before they are reported.
-//
-// The trap also releases the KVM observer this attempt started (gunbc.machine_intake.megarac_kvm_still)
-// through the same identity-checked release, as its own checked result (kvm): released on exit 0 (gone,
-// not ours, or no record in this run's attempt directory), otherwise the release's exit code is kept --
-// 1 survived KILL, 2 unobservable -- and reported, never read as released.
 fn gunbc_ci_mtcollins1_boot_trap_body() -> List<Node> {
   let watcher_record = bsol(suffix: concat(mtcollins1_sol_notice_file_infix, "watcher"))
   let failed = [bash_build_word_lit(text: "(boot command exited "), bash_build_word_var(name: "rc"), bash_build_word_lit(text: "; watcher result "), bash_build_word_var(name: "obs"), bash_build_word_lit(text: "; watcher cleanup "), bash_build_word_var(name: "wclean"), bash_build_word_lit(text: "; collector release "), bash_build_word_var(name: "col"), bash_build_word_lit(text: "; KVM observer release "), bash_build_word_var(name: "kvm"), bash_build_word_lit(text: "; credential cleanup "), bash_build_word_var(name: "clean"), bash_build_word_lit(text: "; delivery ledger "), bash_build_word_var(name: "SOL_DELIVERY"), bash_build_word_lit(text: ")")]
@@ -253,8 +192,6 @@ fn gunbc_ci_mtcollins1_boot_trap_body() -> List<Node> {
   ]
 }
 
-// THE BMC CREDENTIAL FETCH, shared by every mtcollins1 step that holds the host-reset credential (the boot and
-// the MAC-discovery cycle): one producer, so the fetch and its file names are never copied.
 fn gunbc_ci_mtcollins1_bash_head() -> List<Node> {
   [
     bash_build_command_from_lits(lits: ["set", "-uo", "pipefail"]),
@@ -325,9 +262,6 @@ fn gunbc_ci_mtcollins1_boot_prelude_statements(trap_body: String) -> List<Node> 
     ])
 }
 
-// THE WATCHER'S RECORD, taken right after its background start: "<pid> <starttime>" from its own
-// /proc stat (field 22 is word 20 after the parenthesised comm), written whole by rename. A watcher
-// that could not be recorded refuses the step before the boot starts.
 fn gunbc_ci_mtcollins1_boot_watcher_record_statements() -> List<Node> {
   let record = bsol(suffix: concat(mtcollins1_sol_notice_file_infix, "watcher"))
   let staged = bsol(suffix: concat(mtcollins1_sol_notice_file_infix, "watcher.tmp"))
@@ -356,9 +290,6 @@ fn gunbc_ci_mtcollins1_boot_watcher_record_statements() -> List<Node> {
   ]
 }
 
-// THE [C5 background-hold] LINE, the step's only hand-spelled shell: the watcher's `gunbc run`
-// (rendered by v2.workflow.gunbc_invoke_step_emit gunbc_run_command) started with `&` and its pid
-// captured from $!.
 fn gunbc_ci_mtcollins1_boot_watcher_background_line() -> Outcome<String> {
   bind_outcome(
     o: gunbc_run_command_for_target(source_roots: witness_layer_roots, target: gunbc_ci_mtcollins1_sol_notice_target),
@@ -366,8 +297,6 @@ fn gunbc_ci_mtcollins1_boot_watcher_background_line() -> Outcome<String> {
   )
 }
 
-// The mtcollins1 boot's credential-free host admission: no prelude, no secret, the same fold the
-// boot's wet entry re-runs.
 fn gunbc_ci_mtcollins1_boot_admit_invoke() -> Outcome<String> {
   gunbc_run_step_script_for_target(
     source_roots: witness_layer_roots,
@@ -411,7 +340,6 @@ fn gunbc_ci_mtcollins1_boot_invoke() -> Outcome<String> {
   )
 }
 
-// The discovery step's credential prelude: ROOT (each GHA run step is a fresh shell and gunbc_run_command reads $ROOT), the shared fetch, with the three credential files removed on exit.
 fn gunbc_ci_mtcollins1_pxe_mac_discovery_prelude_statements() -> Outcome<List<Node>> {
   bind_outcome(
     o: gunbc_ci_bash_rendered(stmts: [bash_build_command_with_words(words: [bash_build_word_lit(text: "rm"), bash_build_word_lit(text: "-f"), bash_build_word_var(name: "HDR_FILE"), bash_build_word_var(name: "RESP_FILE"), bash_build_word_var(name: "DEST_FILE")])], set_e: false),
@@ -427,17 +355,12 @@ fn gunbc_ci_mtcollins1_pxe_mac_discovery_prelude_statements() -> Outcome<List<No
 
 data mtcollins1_receipted_run_line_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: v2.workflow.gunbc_invoke_step_emit gunbc_run_command returning bash_build Nodes instead of rendered text — the run line below is a string only because that renderer returns text, so the deferred exit capture (` || <step>_RC=$?`) cannot join the Node statements around it; every other statement of this step is a Node")
 
-// A RECEIPTED RUN STEP: the credential prelude, then the entry run with its exit status deferred so the typed
-// receipt it wrote is printed whatever it returned, then that status. One shape for every boot-job entry that
-// writes a receipt (the MAC-discovery cycle and the controller cold reset); each passes its own target, receipt
-// path, absence line and status variable.
 type ReceiptedRun { target: GunbcRunStepTarget, receipt_path: String, absent_line: String, rc_name: String }
 
 fn receipted_run_receipt_file(run: ReceiptedRun) -> Node {
   bash_build_word_concat_from_nodes(parts: [bash_build_word_var(name: "ROOT"), bash_build_word_lit(text: concat("/", run.receipt_path))])
 }
 
-// BEFORE THE RUN: the receipt is invalidated, so whatever the tail prints was written by this invocation, and the exit status starts at success.
 fn receipted_run_pre_statements(run: ReceiptedRun) -> List<Node> {
   [
     bash_build_command_with_words(words: [bash_build_word_lit(text: "mkdir"), bash_build_word_lit(text: "-p"), bash_build_word_concat_from_nodes(parts: [bash_build_word_var(name: "ROOT"), bash_build_word_lit(text: "/target")])]),
@@ -446,7 +369,6 @@ fn receipted_run_pre_statements(run: ReceiptedRun) -> List<Node> {
   ]
 }
 
-// AFTER THE RUN: the receipt the entry wrote, or an explicit absence line (a read that fails is never silent and never another run's file), then the entry's own status.
 fn receipted_run_tail_statements(run: ReceiptedRun) -> List<Node> {
   [
     bash_build_or_else(left: bash_build_command_with_words(words: [bash_build_word_lit(text: "cat"), receipted_run_receipt_file(run: run)]), right: bash_build_command_with_words(words: [bash_build_word_lit(text: "echo"), bash_build_word_lit(text: run.absent_line)])),

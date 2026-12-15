@@ -63,11 +63,6 @@ type PlaywrightBrowserBinaryProvenance
 
 data playwright_identity_boundary_note: NonEmptyStr = "PlaywrightBuild names the automation dependency. PlaywrightManagedChromiumDownload says only that Playwright provisioned and launched the tested Chromium binary; it does not reclassify that binary as Google Chrome or establish behavior for any browser distribution." as NonEmptyStr
 
-// THE DISTRIBUTED PACKAGES, AS THE npm REGISTRY PUBLISHES THEM. playwright@1.62.1 declares exactly
-// one runtime dependency, playwright-core@1.62.1 (fsevents is an optional macOS-only dependency), and
-// both declare engines.node ">=20". The registry publishes each tarball's integrity as an SRI sha512
-// (dist.integrity at registry.npmjs.org/<name>/1.62.1), which is the digest a consumer verifies --
-// it is upstream's published figure, so it lives here, cited, rather than as a receipt downstream.
 data playwright_npm_registry_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -84,8 +79,6 @@ data playwright_core_npm_registry_authority: ExternalAuthority = ExternalAuthori
 
 type PlaywrightNpmPackageName = NonEmptyStr where brand("PlaywrightNpmPackageName")
 
-// integrity IS THE SRI WIRE EXACTLY AS THE REGISTRY PUBLISHES IT ("sha512-<base64>"); extdeps.npm
-// npm_decode_integrity is the one decoder of that wire, so it is not re-rendered as hex here.
 type PlaywrightNpmTarball {
   package: PlaywrightNpmPackageName
   build: PlaywrightBuild
@@ -113,15 +106,8 @@ data playwright_core_1_62_1_npm_tarball: PlaywrightNpmTarball = PlaywrightNpmTar
   published_by: extdeps.automation.playwright.playwright_core_npm_registry_authority,
 }
 
-// An npm tarball wraps its tree in one `package/` directory; installing it as node_modules/<name>
-// strips exactly that one component.
 data playwright_npm_tarball_strip_components: Int = 1
 
-// THE BROWSER BUILDS THIS PLAYWRIGHT PINS, from packages/playwright-core/browsers.json at the
-// pinned source revision: `chromium` and `chromium-headless-shell` both at revision 1234, both
-// browserVersion 151.0.7922.34 (the ChromiumBuild row), both installByDefault. Headless launches
-// use the headless shell; the full build is what `headless: false` or `channel: "chromium"`
-// launches. Both are provisioned because the pair is what `playwright install chromium` installs.
 data playwright_browsers_json_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -135,14 +121,9 @@ type PlaywrightBrowserName
 
 type PlaywrightBrowserRevision = NonEmptyStr where brand("PlaywrightBrowserRevision")
 
-// A HOST PLATFORM IN PLAYWRIGHT'S OWN VOCABULARY (hostPlatform.ts). Only the one the fleet runs is
-// modeled; another is a new arm, never a string.
 type PlaywrightHostPlatform
   = | PlaywrightUbuntu2404Arm64
 
-// install_directory is where Playwright's registry resolves the build under PLAYWRIGHT_BROWSERS_PATH
-// (the browser name with '-' replaced by '_', a dash, the revision; registry/index.ts), and
-// executable_relative is EXECUTABLE_PATHS["<name>"]["linux-arm64"] within it.
 type PlaywrightBrowserDownload {
   browser_name: PlaywrightBrowserName
   build: ChromiumBuild
@@ -153,11 +134,6 @@ type PlaywrightBrowserDownload {
   executable_relative: NonEmptyStr
 }
 
-// THE DOWNLOAD HOST IS PLAYWRIGHT'S CDN (registry/index.ts DOWNLOAD_PATHS, "builds/chromium/%s/
-// chromium-linux-arm64.zip" and "builds/chromium/%s/chromium-headless-shell-linux-arm64.zip" for
-// ubuntu24.04-arm64). Upstream publishes NO digest beside these archives: the sha256 a converge
-// verifies against is this repository's observation and lives downstream as a receipt
-// (gunbc.runner.runner_browser_toolchain), not here.
 data playwright_chromium_1234_linux_arm64: PlaywrightBrowserDownload = PlaywrightBrowserDownload {
   browser_name: PlaywrightChromium,
   build: chromium_151_0_7922_34,
@@ -178,16 +154,8 @@ data playwright_chromium_headless_shell_1234_linux_arm64: PlaywrightBrowserDownl
   executable_relative: "chrome-linux/headless_shell",
 }
 
-// Playwright resolves its browser cache from this variable when set (registry/index.ts).
 data playwright_browsers_path_env: NonEmptyStr = "PLAYWRIGHT_BROWSERS_PATH"
 
-// THE HOST LIBRARY PREREQUISITES `playwright install-deps chromium` WOULD PULL, transcribed from
-// packages/playwright-core/src/server/registry/nativeDeps.ts at the pinned revision:
-// deps["ubuntu24.04-arm64"].chromium, which that file defines as the ubuntu24.04-x64 list. The
-// soname rows are that file's lib2package entries for exactly the sonames the two Chromium
-// executables leave unresolved on a host without them (measured with ldd against both binaries of
-// revision 1234 on a bare Debian arm64 container, 2026-09-28), so a missing library is named by the
-// package that provides it rather than by guess.
 data playwright_native_deps_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https

@@ -5,60 +5,6 @@ import std.algebra { FreeSemigroup }
 import gunbc.rung_drop { RungDrop, Standing, TypedDeclaration, Enumerated, DeletedWithoutReplacement }
 import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
 
-// ============================================================================================
-// THE DECLARED RUNG DROP for the harness seat ceiling (gunbc.design_argument::guarantee_ladder (no silent regression)).
-// ============================================================================================
-//
-// WHY THIS IS A SEPARATE ROW FROM spark_serving_fleet_global_configuration. That row's subject is
-// the ENGINE's admission count -- one measurement of max-num-seqs applied to every realization --
-// and its restoration is a per-realization runner-memory observation plus the removal of automatic
-// inheritance. This row's subject is the FABRIC's seat capacity, which is a different quantity with
-// a different restoration: a resolved-layout receipt bound to a live engine incarnation. The two
-// rows would not retire together, and the earlier row's own reasoning for staying single -- that a
-// shared restoration discharges both -- is precisely what does not hold across them.
-//
-// WHAT THE DROP IS. gunbc.harness.harness_seat sized its seat pool from the desired engine's
-// `max_num_seqs`, so the fabric claimed thirty-two seats per serving group. That is the engine's
-// scheduler count limit and says nothing about KV residency, and the same corpus already stated at
-// retired gunbc.spark.pair_serving_desired (deleted #13779) spark_pair_serving_seq_capacity that NO LAW FROM POOL TOKENS TO
-// ADMITTED SEQUENCES IS MODELLED. The wall was therefore fail-open by roughly an order of magnitude
-// in the direction that reads as capacity.
-//
-// WHY THE REPLACEMENT IS A POLICY CONSTANT AND NOT A DERIVATION. The two arithmetics available are
-// both refused. `num_gpu_blocks * block_size` is refused by construction at
-// extdeps.vllm.kv_cache vllm_pool_reconstruction_is_authoritative, because under MLA with the
-// DeepSeek fp8 layout it reports a small fraction of the logged pool -- it has now been computed
-// wrong three times in this repository. And the engine's own "Nx concurrency" line is a
-// full-context-equivalent projection, not a seat count for requests shorter than full context by an
-// unmodelled margin. kv_cache_usage_perc is not available either: it counts retained prefix-cache
-// blocks, reading 96.5% at zero requests running (retired gunbc.spark.pair_serving_observed (deleted #13779)) and reproduced
-// live at 53% with zero running on the group B head on 2026-09-06.
-//
-// So the interim ceiling is a number the operator chose against observed concurrency, and it says
-// so in its own constructor name -- SeatCapacityByOperatorPolicy -- so that no consumer, witness or
-// receipt can read it as derived. The honest alternative arm, AdmissionCapacityUnestablished, is
-// reachable and is what a non-vLLM or refused group produces.
-//
-// THE TRIGGER NAMES THE CAPABILITY, NOT AN ARTIFACT. A layout observation alone is insufficient: a
-// receipt not bound to the CURRENTLY ACTIVE engine incarnation would let a binding taken against one
-// launch authorize a request against another, and the 2026-09-05 history on the group A head shows
-// one rendered unit producing launches with 23.6, 21.29 and 54.01 GiB of KV. The capability is that
-// a seat lease is granted only against a resolved layout read back from the incarnation that will
-// serve it, with the request's block cost computed from the whole group layout.
-//
-// AMENDED 2026-09-11 (manager ruling, bright-boar-435). The seat pool split into two pools, one per
-// co-tenancy class: a quality-sensitive pool whose ceiling is unchanged at one, and a quality-tolerant
-// pool whose ceiling is a declared per-route allocation. The population below grows by the tolerant
-// ceiling rather than the row being re-declared, because the subject is the same one -- a chosen count
-// standing where a derivation from the engine's resolved KV layout belongs -- and the SAME trigger
-// retires both. What the amendment deliberately does NOT do is lower the rung again: the tolerant
-// ceiling is never the only thing between an arrival and the engine, since admission takes the minimum
-// of it and the route's own present-tense capacity signal, and the quality ceiling it sits beside is
-// untouched.
-//
-// DECLARED 2026-09-06 under the operator's M5 ruling: remove max_num_seqs as the denominator now,
-// and do not replace it with a derived figure until that receipt exists.
-
 data harness_seat_ceiling_by_operator_policy: RungDrop = RungDrop {
   identity: "harness_seat_ceiling_by_operator_policy" as NonEmptyStr,
 

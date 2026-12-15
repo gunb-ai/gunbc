@@ -3,55 +3,11 @@ module v2.workflow.floor_cost_debt_admission
 import std.algebra { list_reverse }
 import std.types { NonEmptyStr, List }
 
-// TYPED ROSTER ADMISSION FOR THE ENROLMENT MARGIN: AN IDENTITY AND A REASON, NEVER A READING.
-//
-// WHAT THIS REPLACED, AND WHY AT THE ROOT (gunbc.design_argument::replacement_migration, replacement migration; gunbc#11622 review
-// 68363). A typed admission used to carry an authored `ClaimCostReading` that a constructor
-// compared against the per-subject CPU line. Once the enrolment gate decides the Roster ground
-// from THIS run's live reading (`v2.workflow.floor_enrolment_margin`
-// `enrolment_declared_measured_standing`), a stored reading answers the same question a second
-// time -- is this identity expensive enough to admit -- and the two can disagree: a stored 681
-// says admit while a live 200 says stale. Nothing would say which wins. The stored figure also
-// decided nothing any more while still being a number transcribed into source. So it is gone,
-// with the constructor that judged it: the only cost that can justify an admission is the one the
-// floor measures on the run it is judging, and an admission whose identity has become cheap goes
-// stale and refuses, which forces its deletion.
-//
-// WHAT A ROW STILL CARRIES. The identity, and a reason that is the whole surviving justification:
-// the diagnosis of why the witness is honestly expensive, and who owns it. The measurement that
-// established it is cited by naming the run that produced it in the change that authors the row,
-// never by copying its figures here.
-//
-// NAMED CONSUMER: `v2.workflow.floor_enrolment_margin` `enrolment_typed_cost_debt_identities`,
-// decoded by the host `required_floor_runner` `floor_enrolment_typed_cost_debt_identities`.
-
 type FloorCostDebtTypedAdmission {
   identity: String
   reason: NonEmptyStr
 }
 
-// THE APP ATTEST INTERPRETED-CRYPTO ROWS (gunbc#11981, 2026-09-22), and only those ten. Each identity
-// in `app_attest_interpreted_crypto_typed_admissions` evaluates
-// real P-384 field arithmetic or a real SHA-384 over a published vector, and the seed interpreter
-// realizes those primitives as 16-limb bignat folds and Word64 pairs because it reifies no machine
-// width. That realization, not the claim's shape, is what the CPU pays: there is no repeated
-// demand and no nested scan to remove -- measured, not asserted: one nested scan DID exist when this was written (octet_split recomputing count per octet, called twice per point by curve_admit_point_octets), it is removed, and removing it moved eval_steps by roughly six hundred out of eight hundred thousand, which is the receipt that the overrun is the primitive's realization and not the fold's shape (review 70100) -- and supplying the curve check's
-// answer or the digest as a fixture would delete the only execution of these primitives on the
-// acceptance path (gunbc.design_argument::witness_one_interface, the pairing obligation). The terminal shape is the natively
-// emitted crypto closure that gunbc.auth.approval_device_redemption
-// ecdsa_verification_realization_frontier names; when it lands these rows go stale on their own
-// live reading and must be deleted, which is the whole point of carrying no figure here. The
-// measurement that established each row is the merge-queue required floor run 35678328407 of
-// gunbc#11981 and the PR floor run that follows it, artifact required-ci-measurement-receipt,
-// enrolment-margin lines. The three published SHA-384 vectors are THREE identities here, one per
-// vector, each PAIRED WITH THE MUTATION THAT DISCRIMINATES IT. An earlier cut folded them into one
-// claim so the summed bill cleared the per-subject line; that was enrolment-gate avoidance by
-// aggregation, and the counterfactual shows it: removing one vector changed no semantic fact about
-// the others yet could make the admission stale, and adding an unrelated fourth would have
-// strengthened nothing yet stabilised the admission. A cost ground that moves with its neighbours
-// does not ground the subject it admits. Paired instead, each claim's cost is caused by its own
-// subject -- the second evaluation is the RED that gunbc.design_argument::guarantee_ladder requires of the rung anyway,
-// not ballast bought to clear a budget -- and each measured decisively above the line.
 data app_attest_interpreted_crypto_typed_admissions: List<FloorCostDebtTypedAdmission> = [
   FloorCostDebtTypedAdmission {
     identity: "test.claim.p384_dag_ecdsa_witness.the_p384_base_point_is_on_the_curve",
@@ -103,14 +59,6 @@ data app_attest_interpreted_crypto_typed_admissions: List<FloorCostDebtTypedAdmi
   },
 ]
 
-// THE mtcollins1 BOOT MATRIX'S CASES ABOVE THE PER-SUBJECT LINE (gunbc#12800; the three full-boot
-// cd_error cases joined in gunbc#12874), which straddle it between runners (the third form
-// gunbc#12853 repaired). The interrupted-attempt case runs the real boot entry TWICE -- the killed run
-// up to StartMedia, then the next run over the world it left -- because recovering the dead run's hold
-// is what it asserts; the cd_error cases run it once through a full boot. Each run pays the dry KVM
-// observer and gunbc#12434's SOL polling route faithfully. Each left the dead band when it crossed the
-// line, as that band's self-staling rule requires. Discharged by the capability
-// gunbc.rung_drop.mtcollins1_boot_matrix_new_witness_eval_step_cost names.
 data mtcollins1_boot_matrix_typed_admissions: List<FloorCostDebtTypedAdmission> = [
   FloorCostDebtTypedAdmission {
     identity: "test.claim.machine_intake.mtcollins1_boot_acceptance_matrix.an_interrupted_attempts_dead_hold_is_recovered_by_the_next_one",
@@ -130,11 +78,6 @@ data mtcollins1_boot_matrix_typed_admissions: List<FloorCostDebtTypedAdmission> 
   },
 ]
 
-// THE REAL-CORPUS IMPORT-CLOSURE ROW (gunbc#12910, 2026-10-01), granted by deep-ferret-305 with
-// jolly-boar-500's retirement condition. test.claim.module_graph.import_closure_live is the real-corpus
-// inhabitance claim for v2.lens.module_graph import_closure_live: the gunbc.design_argument::witness_one_interface pairing obligation
-// for test.claim.module_graph.demand_closure_agreement_witness, which supplies its pool as a fixture. It
-// replaces reference_closure_equivalence, an operator-ruled B2 wall that measured 14s on the floor.
 data import_closure_real_corpus_typed_admissions: List<FloorCostDebtTypedAdmission> = [
   FloorCostDebtTypedAdmission {
     identity: "test.claim.module_graph.import_closure_live.dag_import_closure_live_witness_bundle_holds",
@@ -142,17 +85,6 @@ data import_closure_real_corpus_typed_admissions: List<FloorCostDebtTypedAdmissi
   },
 ]
 
-// THE APPROVAL-INTENT DIGEST ROWS (gunbc#13004, 2026-10-02), granted by the allocation landing lane
-// (snappy-gull-889 msg_75d78dfe), declared down at gunbc.rung_drop
-// approval_intent_digest_new_witness_eval_step_cost. Each is the ONE real-path inhabitance claim of an approval-request
-// constructor: the request digests its intent with an interpreted SHA-256 and the gate admits
-// exactly that revision. Every sibling claim reads the intent instead (the binding of target, role,
-// member and attempt; the material/policy separation; the run-attempt binding) and stays under the
-// line by construction, so these rows are the real path those siblings lean on (gunbc.design_argument::single_authority
-// pairing obligation). The cost is the primitive's realization, not the claim's shape: the same
-// constructors measured 1.4M-2.6M eval steps when each sibling paid them, in the enrolment-margin
-// lines of PR required floor run 37062802746, and one digest per claim is what remains. Retired by that
-// drop's restoration trigger: SHA-256 executing as natively emitted code on the merge path.
 data approval_intent_digest_typed_admissions: List<FloorCostDebtTypedAdmission> = [
   FloorCostDebtTypedAdmission {
     identity: "test.claim.auth.fabric_state_provision_witness.the_real_material_request_admits_only_its_own_revision",

@@ -1,22 +1,5 @@
 module gunbc.integration_concern.operator_route_unit_chosen_by_hand
 
-// RAISED BY WORK ITEM adhoc-9058fcaa-636 (the srv4 strata operator route), 2026-11-07, on PR #16043.
-// The operator route's serving unit became a POLICY FACT (harness_operator_unit_policy) rather than a
-// second hard-wired route (DESIGN 3: a policy, not a type and not a mechanism). Reading it from
-// product.fabric.selection's priced supply fold was ruled out at authoring: a route is not priced supply
-// structure (CandidateOffer carries structure only), and the serving -> select_supply path is itself a
-// declared frontier. So the hand-chosen constant forks std.decision select_realization: both answer
-// "which realization serves this demand", and while the unit is a constant the fold's chosen supply and
-// the operator route's unit can disagree with nothing checking it. WHY IT IS NOT BLOCKING TODAY, stated
-// against the state THIS diff leaves (my first version claimed exactly one operator candidate existed,
-// which this very diff falsifies by adding the srv4 strata row -- review 91848): TWO route rows now exist,
-// so the disagreement is expressible in principle. What keeps it from mattering today is contingent, not
-// structural -- the policy names the fabric router, the strata figures are all TranscribedUncited so a
-// strata round refuses at the wire before any request leaves (gunbc.harness.harness_reasoning_wire
-// harness_strata_reasoning_kwargs), and nothing else can select a second route. The obligation is carried,
-// not deferred silently: the lookup refuses with a typed cause when the policy names a unit no row
-// carries, on bind, placement AND observation, and those refusals are witnessed.
-
 import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
 import std.optional { Present }

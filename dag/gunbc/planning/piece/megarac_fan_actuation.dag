@@ -1,0 +1,13 @@
+module gunbc.planning.piece.megarac_fan_actuation
+
+import gunbc.planning.piece { Piece, pid, creates, changes, owed_tests }
+
+data megarac_fan_actuation: Piece = Piece {
+  id: pid(s: "megarac-fan-actuation"),
+  name: "MegaRAC fan manager state is written to Mt. Collins with a read back",
+  produces: [changes(module_path: "extdeps.bmc.megarac", decl_name: "megarac_op_fan_set_fan_speed"), changes(module_path: "gunbc.machine_intake.megarac_fan_thermal_guard", decl_name: "megarac_fan_phase_write_plan"), creates(module_path: "test.claim.machine_intake.megarac_fan_actuation_witness")],
+  needs: [],
+  checks: [
+    owed_tests(module_path: "test.claim.machine_intake.megarac_fan_actuation_witness"),
+  ],
+}

@@ -21,19 +21,6 @@ type SemVerIdentity = VersionIdentity
 
 type SemVerConstraint = VersionConstraint
 
-// A numeric component carries its code points, not a machine integer: SemVer 2.0.0 puts no
-// size limit on X.Y.Z (§2) or on numeric identifiers (§9), so an Int conversion on the
-// comparison path would invent a grammar failure the spec does not have.
-//
-// CONSTRUCTOR-SEALED: `sole_constructor` makes this record constructible ONLY inside this
-// module, so the one admission is `semver_numeric_field` (refuses an empty sequence, anything
-// outside ASCII digits 48..57, and a leading zero unless the sequence is the single digit 0).
-// An outside module writing `SemVerNumericField { .. }` meets the SoleConstructorViolation
-// refusal at compile time — the witness file holds that probe as an executing negative control
-// plus the via-constructor positive control. Native v2 refuses a foreign literal through
-// v2.compiler.infer infer_sole_constructor_diags. Comparison and rendering project `.digits`. The emitter lowers this
-// one-field record to a plain alias, so the confinement's rung is BY-SOURCE plus the executing
-// controls — the witness file states the rung honestly.
 type SemVerNumericField sole_constructor {
   digits: List<Int>
 }
@@ -66,11 +53,6 @@ type SemVerVersion {
   build: List<SemVerIdentifier>
 }
 
-// §11 decides major, then minor, then patch "as numbers". With admission refusing leading
-// zeroes, a digit run's LENGTH is its magnitude and equal lengths compare digit-wise in ASCII
-// order — section 11's numeric comparison at any width. The comparator takes CONFINED fields
-// and projects .digits itself, so no raw code-point list can reach it (side chat review
-// 5435818773); the run-length helper below stays internal over plain lists.
 fn semver_compare_numeric_digits(a: SemVerNumericField, b: SemVerNumericField) -> Ordering {
   semver_compare_digit_runs(a: a.digits, b: b.digits)
 }
@@ -162,12 +144,6 @@ fn semver_compare(a: SemVerVersion, b: SemVerVersion) -> Ordering {
 }
 
 
-// A NUMERIC RELEASE "M.m" OR "M.m.p" AS A SemVerVersion CORE, the form tools that are not themselves
-// semver-governed (curl, among them) print and pin. A missing patch reads as 0, which is what "M.m"
-// means as a release floor; any other shape -- a fourth part, a non-digit, a leading zero, a negative --
-// is absent, never coerced (the confined constructor is the admission, so an out-of-grammar part
-// refuses exactly as the gunbc.design_argument::minimize_redundancy grammar refuses it). PORTED to the confined field representation
-// when main's dotted-floor functions merged against this module's retype.
 fn semver_core_of_dotted(text: String) -> SemVerVersion? {
   let parts = split(s: trim(s: text), delimiter: ".")
   if length(parts) < 2 || length(parts) > 3 {
@@ -203,8 +179,6 @@ fn semver_dotted_part(parts: List<String>, index: Int) -> SemVerNumericField? {
   }
 }
 
-// THE FLOOR A ">= M.m[.p]" CONSTRAINT NAMES. Only the lower-bound form is admitted: every other
-// constraint shape is absent, so a caller gating on it refuses rather than reading a range as a floor.
 fn semver_minimum_of_constraint(constraint: VersionConstraint) -> SemVerVersion? {
   let c = trim(s: constraint as String)
   if starts_with(s: c, prefix: ">=") {
@@ -246,18 +220,6 @@ fn semver_to_version_identity(v: SemVerVersion) -> VersionIdentity {
   semver_version_label(v: v)
 }
 
-// CITED RULE (SemVer 2.0.0 §11, https://semver.org/#spec-item-11 — the authority this module's
-// extdeps_external_authority_anchor attests): precedence is decided by comparing major, then
-// minor, then patch as NUMBERS; a pre-release version has LOWER precedence than the normal
-// version; pre-release identifiers compare numeric < alphanumeric, numerics numerically,
-// alphanumerics lexically in ASCII sort order, and a larger set of pre-release identifiers ranks
-// higher when all preceding identifiers are equal; build metadata is ignored entirely.
-//
-// The label is a VersionScheme's only handle, so the comparison parses the label back into the
-// typed form and routes through `semver_compare` — the ONE implementation of the cited rule.
-// §11 defines precedence over VALID versions, so a label outside the §2 grammar is a located
-// refusal: the carrier names the failing side, the label, and the cause (pinned by
-// w_semver_scheme_out_of_grammar_label_refuses_precedence), never a fabricated order.
 fn semver_identity_compare(a: VersionIdentity, b: VersionIdentity) -> VersionComparison {
   match semver_identity_parse(label: a) {
     Present { value: av } =>
@@ -268,8 +230,6 @@ fn semver_identity_compare(a: VersionIdentity, b: VersionIdentity) -> VersionCom
     Absent => VersionComparisonRefused { side: LeftOperand, identity: a as String, cause: "label does not satisfy the SemVer 2.0.0 version grammar, so section 11 precedence is undefined for it" }
   }
 }
-
-// ---- label parse (SemVer 2.0.0 §2 grammar) --------------------------------
 
 fn semver_identity_code_points(label: VersionIdentity) -> List<Int> {
   chars(text: label as String)
@@ -318,7 +278,6 @@ fn semver_all_digits(cps: List<Int>) -> Bool {
   cps.count() > 0 && all(cps, cp => semver_is_ascii_digit(cp: cp))
 }
 
-// gunbc.design_argument::minimize_redundancy: a numeric identifier MUST NOT include leading zeroes; "0" alone is fine.
 fn semver_numeric_run_without_leading_zero(cps: List<Int>) -> Bool {
   if !semver_all_digits(cps: cps) {
     false
@@ -336,11 +295,6 @@ fn semver_label_from_code_points(cps: List<Int>) -> NonEmptyStr {
   unicode_scalar_fold(xs: cps) as NonEmptyStr
 }
 
-// ---- core MAJOR.MINOR.PATCH -----------------------------------------------
-
-// THE LAST FIELD CONSUMES THE WHOLE REMAINDER, never a dot-split: a leftover delimiter
-// then fails the numeric run here instead of being split off and silently accepted.
-// SemVer 2.0.0 §2 is X.Y.Z with no trailing delimiter, so "1.2.3." must refuse, not rank.
 fn semver_core_fields_parse(cps: List<Int>, remaining: Int) -> List<SemVerNumericField>? {
   if remaining == 0 {
     if cps.count() == 0 { Present { value: [] } } else { none }
@@ -389,17 +343,6 @@ fn semver_core_parse(cps: List<Int>) -> SemVerVersion? {
   }
 }
 
-// ---- pre-release and build identifiers ------------------------------------
-
-// One identifier parse for both §9 pre-release and §10 build identifiers; the only real
-// difference between the two grammars is carried by strict_numeric. A no-leading-zero digit run
-// is numeric (§9, §10). In strict mode — pre-release — an all-digit run WITH a leading zero is
-// neither numeric ("Numeric identifiers MUST NOT include leading zeroes", §9) nor alphanumeric
-// (the gunbc.design_argument::minimize_redundancy grammar requires an alphanumeric identifier to contain a non-digit), so it refuses.
-// §10 permits leading zeroes in build metadata ("1.0.0+0130"), so permissive mode keeps such a
-// run as an alphanumeric identifier. An admitted numeric identifier carries its digits as code
-// points: section 9 numerics have no size limit, so no machine-integer conversion happens on
-// the comparison path.
 fn semver_identifier_parse(cps: List<Int>, strict_numeric: Bool) -> SemVerIdentifier? {
   if cps.count() == 0 {
     none
@@ -443,8 +386,6 @@ fn semver_build_parse(cps: List<Int>) -> List<SemVerIdentifier>? {
   semver_identifier_list_parse(segments: semver_split_on(cp: 46, cps: cps, acc: []), strict_numeric: false)
 }
 
-// ---- label assembly --------------------------------------------------------
-
 fn semver_identity_head_parse(cps: List<Int>, build: List<SemVerIdentifier>) -> SemVerVersion? {
   match semver_index_of(cp: 45, cps: cps) {
     Present { value: pi } =>
@@ -470,9 +411,6 @@ fn semver_identity_parse(label: VersionIdentity) -> SemVerVersion? {
   semver_version_parse(cps: semver_identity_code_points(label: label))
 }
 
-// Code-point entry for sibling schemes whose labels carry a scheme-specific prefix (go's "v"):
-// the grammar and the precedence stay HERE — the one implementation — and the sibling keeps only
-// its own prefix and acceptance rules.
 fn semver_version_parse(cps: List<Int>) -> SemVerVersion? {
   match semver_index_of(cp: 43, cps: cps) {
     Present { value: bi } =>

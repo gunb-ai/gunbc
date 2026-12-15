@@ -25,40 +25,11 @@ import gunbc.bmc.supermicro_bmc_read {
   supermicro_bmc_identity, supermicro_resource_standing, supermicro_dimm_reading_disagreements, supermicro_virtual_media_offer,
   supermicro_identity_agrees_with_catalog,
 }
-// THE SHARED ACQUISITION ROOT, IMPORTED BY NAME. This module used to own its capture type and its fold;
-// both now live in the battery, and naming them here is what makes the dependency real rather than a fact
-// about which other module the entry closure happened to admit.
 import gunbc.machine_intake.bmc_first_contact_reading {
   BmcAcquisitionRefused, BmcCaptureManifestRow, BmcReadRecord, BmcRecordsRead,
   RedfishGet, IpmiToolCommand, VendorHttpRequest, HttpStatusRecorded, OutcomeNotRecorded,
   bmc_read_manifest, bmc_records_matching, bmc_record_request, bmc_record_http_status, bmc_body_by_suffix,
 }
-
-// RECEIPTS, NOT UPSTREAM FACT (gunbc.design_argument::single_authority). What the two H11SSL units' BMCs answered to read-only
-// requests, keyed by BMC MAC like gunbc.machine_intake.supermicro_h11ssl_unit_observation, and the readings
-// gunbc.bmc.supermicro_bmc_read folds out of them. Nothing here was written to a BMC.
-//
-// UNIT 1 (BMC 192.168.1.252, MAC ac:1f:6b:e3:f5:7b), 2026-10-27, taken by merry-fox-82 with an
-// operator-supplied credential that is in no file. Redfish: curl GETs from the session host; IPMI:
-// ipmitool -I lanplus -C 3 from h11-a16 (192.168.1.202). Each capture's body is committed verbatim as
-// relayed; the HTTP status of each Redfish GET is the relay's status line, carried on its row below. The
-// manifest is the authority for which file answered which request; each read checks the file's sha256.
-//
-// TWO READINGS ON THIS CAPTURE THAT ARE THE FIRMWARE'S, NOT THE HOST'S: every Memory member reports
-// RankCount equal to its member index (1..8) and MaxTDPMilliWatts values from 0 to 20480000 on identical
-// RDIMMs. Neither is decoded by the Memory reader, and neither is read as a fact about the modules.
-//
-// UNIT 2 (BMC 192.168.1.254, MAC ac:1f:6b:e3:f6:22): the first-contact CGI pages already committed
-// (artifacts/bmc/h11ssl-unit2-first-contact-*), and its Redfish root, refused unlicensed. Its HTTP status
-// was not recorded. Unit 2 was unreachable on 2026-10-27, so it has no IPMI reading.
-// THE ACQUISITION ROOT IS NOT HERE. A capture used to be this module's own record, folded by this module's own
-// digest check, addressed by this module's own file lookups. All three are generalized in
-// gunbc.machine_intake.bmc_first_contact_reading — BmcCaptureManifestRow names a committed response,
-// BmcReadRecord is that row after its file was read and its sha256 verified, and bmc_read_manifest is the fold —
-// so the repository has ONE decision about what it means to hold a committed BMC capture: the file exists, its
-// digest equals the manifest's, and the body is the bytes that digest covers. A capture whose file is unreadable
-// or whose digest differs refuses the WHOLE unit reading, naming the path and the cause: a reading assembled from
-// only the captures that happened to verify would be a different reading, and that behaviour is unchanged.
 
 data supermicro_h11ssl_unit1_captures_2026_10_27: List<BmcCaptureManifestRow> = [
   BmcCaptureManifestRow {
@@ -481,8 +452,6 @@ fn reading_of_records(bmc_mac: Eui48Address, records: List<BmcReadRecord>) -> Su
     identity_agrees_with_catalog: supermicro_identity_agrees_with_catalog(reading: identity, catalog: supermicro_h11ssl_catalog),
     resources: flat_map(records, record => match bmc_record_http_status(record: record) {
       Present { value: code } => [SupermicroResourceRead { request: bmc_record_request(record: record), standing: supermicro_resource_standing(http_status: Present { value: code }, body: record.body) }]
-      // A row with no recorded status still counts as a served resource when the request was a Redfish GET --
-      // the same rule this module always had, now read off the operation instead of re-spelling the request.
       Absent => match record.operation {
         RedfishGet { uri: _ } => [SupermicroResourceRead { request: bmc_record_request(record: record), standing: supermicro_resource_standing(http_status: none, body: record.body) }]
         _ => []
@@ -505,10 +474,6 @@ fn reading_of_records(bmc_mac: Eui48Address, records: List<BmcReadRecord>) -> Su
   }
 }
 
-// ONE FOLD FOR EVERY CAPTURE SET. The shared root reads the files, checks every digest and refuses the whole set
-// on the first bad row; what comes back is the unit's reading or the refusal naming the row that failed. The
-// refusal arms keep the path and the cause they always carried, so a consumer that distinguishes "the capture is
-// gone" from "the capture lies" still can.
 fn supermicro_h11ssl_reading(bmc_mac: Eui48Address, captures: List<BmcCaptureManifestRow>) -> SupermicroH11sslReadingOutcome uses fs: std.resources.Filesystem {
   match bmc_read_manifest(manifest: captures) {
     BmcAcquisitionRefused { path: path, cause: cause } => SupermicroH11sslReadRefused { path: path, cause: cause }

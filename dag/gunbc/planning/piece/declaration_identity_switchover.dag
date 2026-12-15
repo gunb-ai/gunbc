@@ -1,0 +1,15 @@
+module gunbc.planning.piece.declaration_identity_switchover
+
+import gunbc.planning.piece { Piece, pid, creates, native_tests, owed_tests }
+
+data declaration_identity_switchover: Piece = Piece {
+  id: pid(s: "declaration-identity-switchover"),
+  name: "Every name reference carries the identity of its declaration",
+  produces: [creates(module_path: "v2.test.claim.binding.local_variable_declaration_identity")],
+  needs: [],
+  checks: [
+    native_tests(module_path: "v2.test.claim.binding.lexical_candidate_declaration_identity", anchor: "two_distinct_declarations_under_one_name_still_refuse_naming_both"),
+    native_tests(module_path: "v2.test.claim.namespace_xl0.cross_module_reference_resolution", anchor: "two_same_leaf_targets_in_different_modules_resolve_to_distinct_declaring_paths_holds"),
+    owed_tests(module_path: "v2.test.claim.binding.local_variable_declaration_identity"),
+  ],
+}

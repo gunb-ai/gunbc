@@ -1,49 +1,5 @@
 module test.claim.occurrence_transport_clause_d_acceptance
 
-// OCCURRENCE-TRANSPORT PRODUCER, SLICE 1 -- the clause-d arm of
-// gunbc.plans.names_without_imports (namespace-reference-derived-closure blocker, work item
-// [adhoc->occurrence-transport-producer]). WHAT THIS PROVES: the ordinary v2 compile route
-// (tokenize_prepared -> parse_module_prepared_seeded -> normalize_scoped) plus the v2-side
-// assembly v2.compiler.occurrence_transport_assembly yields an OccurrenceTransport that ENTERS the
-// existing canonical validator (std.occurrence_identity.occurrence_transport_validate) and feeds
-// the EXISTING admission rule
-// (gunbc.namespace_cut.namespace_reference_derived_closure_admission.assess_reference_binding_observation)
-// to ESTABLISHED on a real distinct-homonym pair -- with NO v1 walker, no second builder, no
-// second classifier. The v1 walker is a shape reference only and stays where it is.
-//
-// EVERY PROJECTION FACT COMES FROM AN AUTHORITY (the manager's five fixes):
-//   paths/categories/containment -- v2.compiler.symbol_index_fill's own walk shape and
-//     v2.std.symbol_index.symbol_index_candidate_category; the witness fills the REAL production
-//     index (symbol_index_fill_module_root), never an empty one;
-//   reference category -- the site's ReferencePosition (the collector's marker-table rule),
-//     cross-checked against the parse role table where that table answers the bearer;
-//   one-row-per-ID -- an OUTPUT invariant of the existing validator; the assembly coalesces only
-//     on full agreement and hands disagreements to the validator, and this witness checks
-//     rows_walked / rows_projected and the validator's own refusals;
-//   bearers -- the bearer's OWN authored occurrence and ACTUAL containment, every path inspected,
-//     disagreeing chains refused (the public bearer door below is what the controls call);
-//   authored identity through lowering -- parser-side anchors (the DeclaresAt tokens of the PARSE
-//     tree, before normalize rebuilt the fn bodies) compared to the projected rows by exact id,
-//     span and containment, with an id-swap MUTATION as the RED's bite.
-//
-// THE FIXTURE is category-correct: the homonym is TWO ORDINARY VALUE BINDERS (`let helper = ...`,
-// `let helper = ...`) IN THE SAME fn BODY of `picks`, with the single mention `helper` after them.
-// Two facts fix this shape. (1) A top-level fn pair is IMPOSSIBLE: the compiler's own resolve
-// refuses a duplicate module-level declaration (PR 4's wall), and the first cut's record-field
-// homonyms (Box1.helper / Box2.helper) were FieldOccurrences -- an ambiguity result there would
-// have depended on relabelling fields as values. Ordinary value binders are the honest homonym.
-// (2) The exposure law decides placement: a nested declaration is LexicalExposure whose exposing
-// scope must be a PREFIX of the mention's containment, so both binders must NEST the mention --
-// the same fn body, the let-in chain putting the mention under both binders -- and this is also
-// the shape LOWERING touches, which is what makes the authored-identity legs meaningful: the fn
-// body is rebuilt by body_lower_fn_decl_to_arrow (the fn arrives as an Arrow) and the lets are
-// re-formed by the let-in lowering, each keeping its authored occurrence per
-// rebuilt-reference-identity-preservation. `type Box1` is the TypeOccurrence declaration and the
-// value binders are its discriminator; the record's `field` is a FieldOccurrence, `boxy`'s return
-// annotation is the real type mention, and `boxy`'s body is the same spelling at a VALUE position
-// -- the two Box1 mentions must come back with DIFFERENT categories, answered by position, and
-// the binding verdict must agree with each.
-
 data clause_d_source: String = "module test.fixture.occurrence_transport.clause_d\n\ntype Box1 {\n  field: Int\n}\n\nfn boxy() -> Box1 {\n  Box1\n}\n\nfn picks() -> Int {\n  let helper = 1\n  let helper = 2\n  helper\n}\n"
 
 data clause_d_module_dotted: String = "test.fixture.occurrence_transport.clause_d"
@@ -55,8 +11,6 @@ data clause_d_helper_spelling: String = "helper"
 data clause_d_type_spelling: String = "Box1"
 data clause_d_entry_spelling: String = "picks"
 
-// --- the route ------------------------------------------------------------------------------------
-
 type ClauseDReady {
   transport: std.occurrence_identity.OccurrenceTransport,
   validated: std.occurrence_identity.ValidatedOccurrenceTransport,
@@ -67,8 +21,6 @@ type ClauseDReady {
   rows_walked: Int,
   rows_projected: Int,
   coalesced_away: List<v2.compiler.occurrence_transport_assembly.AssemblyRow>,
-  // the KEPT projections, straight off the production Assembled carrier -- the two classifiers
-  // (role table, production index) travel per row for the cross-classifier comparison.
   rows: List<v2.compiler.occurrence_transport_assembly.AssemblyRow>,
   roles: Map<std.occurrence_identity.OccurrenceId, v2.compiler.occurrence_role.AtomOccurrenceRole>,
   index: v2.std.symbol_index.SymbolIndex,
@@ -80,23 +32,16 @@ type ClauseDRoute
   = RouteReady { ready: ClauseDReady }
   | RouteRefused { why: String }
 
-// the same-route carriers for the identity-swap control's two arms
 type MutationRoute
   = MutationReady { transport: std.occurrence_identity.OccurrenceTransport }
   | MutationFailed { why: String }
 
 data clause_d_init_source: String = "module test.fixture.occurrence_transport.clause_d\n\ntype Box1 {\n  field: Int\n}\n\nfn boxy() -> Box1 {\n  Box1\n}\n\nfn picks() -> Int {\n  let x = 1\n  let x = x\n  x\n}\n"
 
-// THE ORDINARY COMPILE ROUTE, nothing exotic: the same doors a module compile walks, then the
-// assembly over the NORMALIZED tree, the parse SpanIndex, the REAL production index and the parse
-// role table. Refusals are reported by their case (never collapsed).
 fn clause_d_route() -> v2.std.diagnostic.Outcome<ClauseDRoute> {
   test.claim.occurrence_transport_clause_d_acceptance.clause_d_route_over(text: clause_d_source())
 }
 
-// THE SAME ROUTE OVER ANY SOURCE TEXT -- no second route, no shortcut doors: the initializer-vs-
-// body control and every future shape enters through here, so its observations are production
-// observations by construction.
 fn clause_d_route_over(text: String) -> v2.std.diagnostic.Outcome<ClauseDRoute> {
   v2.std.diagnostic.bind_outcome(
     o: v2.compiler.tokenize.tokenize_prepared(
@@ -128,12 +73,7 @@ fn clause_d_route_over(text: String) -> v2.std.diagnostic.Outcome<ClauseDRoute> 
                 f: fn(scoped) {
                   match v2.compiler.occurrence_role.dag_occurrence_roles(artifact: artifact) {
                     v2.compiler.occurrence_role.OccurrenceRolesRead { roles: roles } => {
-                      // THE REAL PRODUCTION INDEX -- the same fill the compile route runs on
-                      // this normalized root (fix 4: never an empty one).
                       let role_map = v2.compiler.occurrence_role.occurrence_role_index(roles: roles)
-                      // THE REAL PRODUCTION INDEX: same fill the reference-derived pool runs,
-                      // fed by the SAME carriers production feeds it (module_graph:418 --
-                      // normalized_tree_record_declarations / normalized_tree_resource_declarations).
                       let filled = v2.compiler.symbol_index_fill.symbol_index_fill_module_root(
                         index: v2.std.symbol_index.empty_symbol_index(),
                         root: scoped.tree.root,
@@ -255,10 +195,6 @@ fn refusal_role(
             concat("role-read-binder-missing:", spelling)
           v2.compiler.occurrence_transport_assembly.RoleReadBinderChainDisagrees { occurrence_value: _, spelling: spelling } =>
             concat("role-read-chains-disagree:", spelling)
-          // A covering declared row whose slot fact differs from the admitted binder fact. Not
-          // produced by any claim fixture (disagreement is impossible by construction since the
-          // slot stamping moved to the ONE admitted population); arm exists for exhaustiveness,
-          // the authority-level pair (mint/scan fake rows) owns this class.
           v2.compiler.occurrence_transport_assembly.RoleReadSlotDisagrees { occurrence_value: _, spelling: spelling } =>
             concat("role-read-slot-disagrees:", spelling)
         }
@@ -293,8 +229,6 @@ fn transport_refusal_text(
   }
 }
 
-// --- scans (List is an opaque kernel carrier: fold, never destructure) ---------------------------
-
 type DeclScan {
   n: Int,
   first: std.optional.Optional<std.occurrence_identity.DeclarationOccurrence>,
@@ -306,8 +240,6 @@ type RefScan {
   only: std.optional.Optional<std.occurrence_identity.ReferenceOccurrence>
 }
 
-// The authored name lives on the index entry (OccurrenceProjection), not on the row: each scan
-// joins a row to its own entry, the same join the candidate authority performs.
 fn entry_authored_name(
   transport: std.occurrence_identity.OccurrenceTransport,
   occurrence: std.occurrence_identity.OccurrenceId
@@ -368,8 +300,6 @@ fn scan_declarations(
   )
 }
 
-// Every matching row, in transport order -- the scans the multiplicity and category legs need
-// (DeclScan caps at 3 to keep the homonym leg exact; this collects all).
 fn rows_named(
   rows: List<v2.compiler.occurrence_transport_assembly.AssemblyRow>,
   want: String
@@ -468,17 +398,12 @@ fn picks_declaration_of(
   }
 }
 
-// --- the shared production resolution and assessment ----------------------------------------------
-
 type HomonymParts {
   first_decl: std.occurrence_identity.DeclarationOccurrence,
   second_decl: std.occurrence_identity.DeclarationOccurrence,
   mention: std.occurrence_identity.ReferenceOccurrence
 }
 
-// Exactly two distinct same-spelled VALUE binder declarations, and exactly one mention AT PICKES'
-// VALUE POSITION (the sibling bodies mention the same spelling too; those are other rows, this leg
-// is about one reference), as the production transport reports them.
 fn homonym_parts(
   ready: ClauseDReady
 ) -> std.optional.Optional<HomonymParts> {
@@ -539,8 +464,6 @@ fn keep_rows_under(
   )
 }
 
-// One shared production resolution: the candidate index authority derives the homonym's two
-// candidates from the transport -- nothing here supplies them.
 fn homonym_resolution_of(
   transport: std.occurrence_identity.OccurrenceTransport,
   mention: std.occurrence_identity.ReferenceOccurrence,
@@ -554,15 +477,6 @@ fn homonym_resolution_of(
   )
 }
 
-// Inputs mirror the accepted v1 projection (occurrence_binding_inputs_from_transport in
-// v1.gunbc.occurrence_binding_parser_walk): a module-path row for EVERY index entry, an exposure row
-// for EVERY declaration (exposure derived by the single authority
-// std.occurrence_binding_candidates.declaration_exposure_from_containment under the
-// ModuleLocalMemberExposure grounding, from the SAME inputs the production projection passes --
-// containment and the declaration's own category, unmodified -- so the binder-body-scope rule
-// reaches this witness through the authority exactly as it reaches production; this file derives
-// none), and an authored-order row for EVERY entry keyed by the parse-recorded span start (the
-// parser's own text order).
 fn inputs_from_transport(
   transport: std.occurrence_identity.OccurrenceTransport
 ) -> std.occurrence_binding_candidates.OccurrenceBindingCandidateInputs {
@@ -634,19 +548,6 @@ fn exp_row(
   )
 }
 
-// (review msg_56ef4320, finding 1 redo) THE BINDER RULE LIVES IN THE AUTHORITY, not here. This
-// projection is now the SAME CALL with the SAME INPUTS as the accepted v1 projection
-// occurrence_binding_inputs_from_transport (src/v1/gunbc/occurrence_binding_parser_walk.dag:83-112):
-// containment passed unchanged, the declaration's OWN bind-slot fact passed unchanged, one
-// grounding. The binder-body-scope answer comes from std.occurrence_binding_candidates
-// declaration_exposure_from_containment -- the single authority, consuming the row's bind_slot
-// fact in exactly one arm (its declaration_exposure_from_containment_note names it; the fact is
-// the same std.occurrence_identity.BindSlot vocabulary the reference side reads, stamped by the
-// assembly from its own slot table). The two legs below (binder_rule_removed / binder_rule_present)
-// prove the rule is load-bearing THERE: they re-run the same candidate query with the SAME
-// authority, answering the subject binder row with a CHOSEN fact -- Absent (the pre-rule answer)
-// ADMITS the initializer mention; Present(BindBinderSlot) (the real assembly stamp) EXCLUDES it.
-// Nothing in this file decides binder visibility.
 fn inputs_with_binder_slot(
   transport: std.occurrence_identity.OccurrenceTransport,
   binder_occurrence_value: Int,
@@ -720,16 +621,6 @@ fn assess_homonym(
   )
 }
 
-// ==================================================================================================
-// THE LEGS. Each is EXECUTED by gunbc run at the committed head; every RED names its accepted twin.
-// ==================================================================================================
-
-// LEG 1 (the accepted arm of everything below): the production transport, straight from the
-// ordinary compile route, carries two distinct VALUE declaration identities answering one authored
-// spelling, one value mention, and the existing candidate authority answers BOTH for that reference;
-// the EXISTING admission rule assesses Established. Also pins the assembly's multiplicity honesty on
-// a clean input: rows_walked == rows_projected (no coalescing happened that the report hides) and
-// every projected row entered the transport.
 fn occurrence_transport_clause_d_established() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_clause_d_established_verdict())
 }
@@ -766,10 +657,6 @@ fn occurrence_transport_clause_d_established_verdict() -> Bool {
   }
 }
 
-// LEG 2 (RED, accepted twin: LEG 1 over the same real parse): the SAME assessment authority with the
-// two candidates hand-collapsed to one declaration identity must REFUSE with
-// DistinctDeclarationCollapsed. Nothing here reads the pool or the tree: an injected collapsed
-// projection, and the existing rule is what refuses it.
 fn occurrence_transport_collapse_control_refuses() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_collapse_control_refuses_verdict())
 }
@@ -832,20 +719,6 @@ fn occurrence_transport_collapse_control_refuses_verdict() -> Bool {
   }
 }
 
-// LEG 3 (fix 4, executed against the REAL production index, never an empty one): the categories the
-// symbol_index classifier answers through the production walk shape -- the record is TypeOccurrence,
-// its member is FieldOccurrence, and the value binders are LexicalValueOccurrence: the value
-// declarations are the discriminator, and no relabelling of fields as values stands between the
-// fixture and the ambiguity claim.
-// PER-ROW classifier responsibility, the single place this leg states what agreement means:
-//  - role-answered row (category_from_index false): the ROLE PROVENANCE IS CHECKED, NOT ASSUMED
-//    (review msg_249ffb79 P2 -- the old else-branch was !category_from_index, a tautology under
-//    that same condition): the production role map (ready.roles, the map declaration_category
-//    consulted) must ANSWER this occurrence, and the SELECTED category must equal the role
-//    table's answer. The index's own answer (recorded, total) is still NOT constrained to agree
-//    -- the classifiers answer by different rules.
-//  - index-sourced row (category_from_index true): the index answered (Present) and its answer IS
-//    the selected category; that is the fallback arm's own claim.
 fn category_answers_role(
   roles: Map<std.occurrence_identity.OccurrenceId, v2.compiler.occurrence_role.AtomOccurrenceRole>,
   row: v2.compiler.occurrence_transport_assembly.AssemblyRow
@@ -856,21 +729,12 @@ fn category_answers_role(
       Absent => false
     }
   } else if row.is_declaration {
-    // A DECLARATION row whose provenance says the role table answered: the map declaration_category
-    // consulted (ready.roles -- v2.compiler.occurrence_role occurrence_role_index over the parse
-    // artifact's recorded atoms) MUST answer this occurrence, and the selected category must EQUAL
-    // its answer. Absent here means provenance claimed an answer nobody gave: refused.
     match std.algebra.map_lookup(m: roles, key: row.occurrence) {
       Present { value: role_row } =>
         role_row.category == row.category
       Absent => false
     }
   } else {
-    // A REFERENCE row answers the bearer-chain authority (resolve_bearer_occurrence /
-    // scan_bearers), not the declaration role map: reference atoms carry no recorded atom role
-    // (v2.compiler.occurrence_role record_name runs only for the table's NameRoleRead answers).
-    // Its category travels from the bearer chain; per-site reference facts are witnessed by the
-    // anchor correspondence pair (legs 34/35), not here.
     true
   }
 }
@@ -903,32 +767,12 @@ fn occurrence_transport_production_index_categories_verdict() -> Bool {
               Absent => false
             }
             && all_rows(xs: helpers, f: h => h.category == std.occurrence_identity.LexicalValueOccurrence)
-            // BOTH classifiers recorded PER ROW (review msg_3840f7eb finding 4): the kept
-            // projections come off the production Assembled carrier (ready.rows); EACH row carries
-            // the role table's answer (category, when the role table answered) beside the
-            // production index's OWN answer (index_category -- v2.std.symbol_index
-            // symbol_index_candidate_category is TOTAL: it answers for every declared child) plus
-            // provenance (category_from_index), all computed together in
-            // occurrence_transport_assembly.declaration_category, role table first. ASSERT THE
-            // RELATIONSHIP EACH CLASSIFIER IS RESPONSIBLE FOR, NOT BLANKET EQUALITY: where the
-            // role table answers, selected IS its answer, category_from_index is false, and the
-            // index's answer is RECORDED but not forced to agree -- the two classifiers classify by
-            // different rules (the index's field/candidate shape does not carry the role table's
-            // FieldOccurrence, src/v2/std/symbol_index.dag:879-891 vs
-            // src/v2/compiler/occurrence_role.dag:321), and a DISAGREEMENT on a role-answered row
-            // is data, printed by the classifier's own claim being checked, never a reason to
-            // paper one over; where the role table does NOT answer, selected IS the index's answer
-            // and provenance must say so.
             && all_rows(
               xs: rows_named(rows: ready.rows, want: clause_d_type_spelling()),
               f: r => category_answers_role(roles: ready.roles, row: r)
             )
             && all_rows(
               xs: rows_named(rows: ready.rows, want: "field"),
-              // the field row's index answer is RECORDED (index_category carries the total
-              // classifier's answer for it); whether it agrees with the role table's
-              // FieldOccurrence is the classifier's own business -- the field population is
-              // exactly where the two rules may differ, and the leg does not force equality.
               f: r => category_answers_role(roles: ready.roles, row: r)
             )
             && all_rows(
@@ -939,32 +783,11 @@ fn occurrence_transport_production_index_categories_verdict() -> Bool {
               xs: rows_named(rows: ready.rows, want: clause_d_entry_spelling()),
               f: r => category_answers_role(roles: ready.roles, row: r)
             )
-            // (review msg_3840f7eb finding 4, manager retraction of the earlier non-vacuity
-            // ruling) THIS FIXTURE DOES NOT EXERCISE THE INDEX FALLBACK, stated plainly rather
-            // than asserted away: the parse role table answers EVERY declaration here -- the item
-            // rows and the field row (dag_production_field_decl_block NameRoleRead gives
-            // FieldOccurrence, src/v2/compiler/occurrence_role.dag:321) -- and the index
-            // classifier's outcome domain CONTAINS NO FieldOccurrence
-            // (v2.std.symbol_index.symbol_index_candidate_category, src/v2/std/symbol_index.dag:879-891:
-            // Constructor/Type/NamespaceSegment/LexicalValue/Callable), so "field classified FROM
-            // the index" can never hold and is not claimed. What the leg DOES check is the
-            // relationship each classifier is responsible for: the SELECTED category is the role
-            // table's answer wherever the role table answers, the index's actual answer is
-            // RECORDED per row (index_category) beside its provenance (category_from_index), and
-            // wherever the index answers it must AGREE with the selection -- a disagreement fails
-            // even when the role table wins. A fallback population -- declarations the role table
-            // does not answer -- lands with the legs that reach such trees, and there the
-            // from_index arm above becomes the live check.
         }
       }
   }
 }
 
-// LEG 4 (fix 3): the SAME spelling Box1 appears twice -- at the arrow's RETURN slot and at a VALUE
-// position in boxy's body. The position authority answers DIFFERENT categories for them, and the
-// binding verdict agrees with each: the type mention keeps the category that ADMITS the TypeOccurrence
-// declaration, while the value mention against the same declaration is Inadmissible (that is the
-// discriminator showing the category actually decides, not decoration).
 fn occurrence_transport_type_mention_admits_declaration() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_type_mention_admits_declaration_verdict())
 }
@@ -1008,14 +831,6 @@ fn occurrence_transport_type_mention_admits_declaration_verdict() -> Bool {
   }
 }
 
-// LEG 5 (fix 5): THE AUTHORING IDENTITY SURVIVES LOWERING, witnessed from the parser's own
-// facts. (a) each helper declaration row's occurrence is one the PARSER MINTED -- it appears in
-// the parse artifact's occurrence facts, before normalize rebuilt the fn bodies; (b) the row's
-// authored name is the spelled declaration name; (c) the homonym mention sits under the picks
-// declaration; (d) MUTATION twin: swapping the two helpers' authored ids (identity and DeclaresAt
-// edge) in the tree the assembly consumed, then running the ORDINARY route again (real
-// normalize_scoped + assembly), must MOVE the projected rows -- a witness that re-derived spans by
-// the projected id would sit through that swap and stays RED here.
 fn occurrence_transport_authored_identity_survives_lowering() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_authored_identity_survives_lowering_verdict())
 }
@@ -1115,7 +930,6 @@ fn all_rows<T>(xs: List<T>, f: fn(T) -> Bool) -> Bool {
   fold(xs, init: true, f: fn(acc, x) { acc && f(x) })
 }
 
-// Exact comparison, position by position (text order): id, span, containment chain.
 fn chain_carries(
   ancestors: List<std.occurrence_identity.OccurrenceId>,
   wanted: std.occurrence_identity.OccurrenceId
@@ -1123,10 +937,6 @@ fn chain_carries(
   any(ancestors, a => a.value == wanted.value)
 }
 
-// THE MUTATION: swap the two helpers' authored ids -- node identities AND DeclaresAt edges -- in the
-// tree the assembly actually consumed, reassemble, and compare against the UNCHANGED parser
-// anchors. Detected means the projected rows no longer answer the anchors: either the assembly
-// refused or some projected id moved.
 fn chain_text(ids: List<std.occurrence_identity.OccurrenceId>) -> String {
   fold(
     ids,
@@ -1157,16 +967,6 @@ fn rows_text(rows: List<std.occurrence_identity.DeclarationOccurrence>) -> Strin
   )
 }
 
-// THE IDENTITY-SWAP CONTROL (P2 #4). (a) The positive arm anchors EACH helper site to ITS parser
-// facts -- authored id in the parse identity set, span extent as the spans table recorded it, and
-// containment terminal equal to the row's authored identity -- before any comparison, so a
-// CONSISTENT swap (ids moved everywhere together) cannot pass. (b) The swap runs on the PARSE root
-// and BOTH arms -- the unchanged twin and the mutant -- go through the SAME valid route:
-// normalize_scoped, then the assembly, over the swapped/unswapped parse root with the same spans,
-// index and roles. Not a swap on the already-normalized root with stale index/roles/spans. (c) An
-// arbitrary normalization or assembly refusal FAILS the control: the mutant must be ACCEPTED and
-// keep the full population, and the detection is the SPECIFIC per-site correspondence violation --
-// the helper rows no longer answer the anchors the twin established. Population loss fails.
 fn mutation_detected(
   ready: ClauseDReady,
   rows: List<std.occurrence_identity.DeclarationOccurrence>
@@ -1199,26 +999,14 @@ fn mutation_detected(
             test.claim.occurrence_transport_clause_d_acceptance.MutationFailed { why: _ } => false
             test.claim.occurrence_transport_clause_d_acceptance.MutationReady { transport: t1 } =>
               match mutant {
-                // (c) an arbitrary refusal is NOT detection
                 test.claim.occurrence_transport_clause_d_acceptance.MutationFailed { why: _ } => false
                 test.claim.occurrence_transport_clause_d_acceptance.MutationReady { transport: t2 } =>
-                  // population kept: no row may vanish on either arm
-                  // POPULATION KEPT, compared through the transports themselves (review
-                  // msg_3840f7eb finding 2 -- all_rows is the Bool list predicate, never a row
-                  // extractor): same declaration count, same reference count, and the helper
-                  // population the mutation must preserve present on BOTH arms.
                   count(t1.declarations) == count(t2.declarations)
                     && count(t1.references) == count(t2.references)
                     && count(scan_ref_rows(transport: t1, want: clause_d_helper_spelling())) ==
                        count(scan_ref_rows(transport: t2, want: clause_d_helper_spelling()))
                     && count(scan_ref_rows(transport: t1, want: clause_d_helper_spelling())) > 0
-                    // (a) the positive arm, anchored per site against the parser facts
                     && helpers_anchored(t: t1, ready: ready)
-                    // the specific violation: the per-site correspondence (containment, AUTHORED
-                    // id) moved. The two helpers share a spelling, so a set of ids alone is
-                    // swap-invariant; what a consistent swap CANNOT preserve is WHICH containment
-                    // answers WHICH authored identity. A consistent swap keeps the population and
-                    // every single-id membership test -- this pair is what betrays it.
                     && helper_sigs_moved(t1: t1, t2: t2)
               }
           }
@@ -1227,7 +1015,6 @@ fn mutation_detected(
   }
 }
 
-// THE SAME ROUTE for both arms: normalize, then assemble -- nothing else.
 fn mutation_route_over(
   parse_root: v2.std.node.Node,
   spans: v2.std.provenance.SpanIndex,
@@ -1269,20 +1056,6 @@ fn mutation_route_over(
   }
 }
 
-// The positive arm: both helpers have rows; every row's authored id is a parse identity; every
-// row carries the span the table recorded (100..106); every row's containment terminal IS its
-// authored identity. A consistent swap breaks the name-to-id correspondence checked next; a
-// row minted against a foreign id breaks the terminal check here.
-// (review msg_3840f7eb finding 3) THE PARSER-SITE ANCHORS, from BEFORE normalization, taken from
-// the parser's own records -- never a re-typed literal. For THIS fixture (clause_d_source) the
-// parser records: helper DECLARATIONS at 135..141 and 152..158, helper REFERENCE at 165..171 --
-// quoted for the reader, but the assertion below compares each projected row to its OWN id's
-// extent in the parse SpanIndex (v2.std.provenance.SpanIndex.extents), so swapping the literals
-// could not hide a moved row, and a moved row cannot pass. Shape is exact: two declarations, one
-// reference, distinct authored ids, every id one the parse recorded. Containment is per site:
-// terminal IS the row's own authored identity, the picks declaration is an ancestor of every
-// helper row, and the reference descends under the binder it names. The swapped arm is NEVER
-// anchored against these -- it is only population-checked and signature-compared.
 fn helpers_anchored(
   t: std.occurrence_identity.OccurrenceTransport,
   ready: ClauseDReady
@@ -1338,9 +1111,6 @@ fn distinct_ids(
   all_rows(xs: a, f: x => !any(b, y => y.value == x.value))
 }
 
-// Each projected row answers ITS OWN parser facts: id recorded by the parse, extent recorded by
-// the parse for THAT id, containment terminal == authored, picks declaration in the chain, and
-// (value mentions) descending under the binder named.
 fn anchored_row(
   occurrence: std.occurrence_identity.OccurrenceId,
   category: std.occurrence_identity.OccurrenceCategory,
@@ -1484,10 +1254,6 @@ fn swap_tree(node: v2.std.node.Node, a: Int, b: Int) -> v2.std.node.Node {
   }
 }
 
-// LEG 6 (RED, accepted twin: LEG 1): with the references' recorded extents removed -- the SAME
-// file, the SAME tree, only the extent carrier broken -- the assembly must REFUSE with a typed
-// MissingSourceExtent naming a reference occurrence, never quietly drop the row (manager
-// condition 3: an assembly refuses rather than skips).
 fn occurrence_transport_missing_reference_extent_refuses() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_missing_reference_extent_refuses_verdict())
 }
@@ -1537,8 +1303,6 @@ fn occurrence_transport_missing_reference_extent_refuses_verdict() -> Bool {
   }
 }
 
-// Rebuild the SpanIndex without the references' keys (both tables), keeping everything else -- no
-// map-removal primitive exists, so the index is folded through its support.
 fn drop_reference_extents(
   spans: v2.std.provenance.SpanIndex,
   refs: List<std.occurrence_identity.ReferenceOccurrence>
@@ -1584,11 +1348,6 @@ fn drop_reference_extents(
     scope: spans.scope
   }
 }
-
-// --- synthetic trees for the bearer and authored controls ----------------------------------------
-// These are CONTROLS, not production observations: a real tree the route produced cannot be made to
-// carry a synthetic DeclaresAt or two chains to one node without being rebuilt, so the controls
-// build exactly the shape under test and call the SAME assembly code paths.
 
 fn synth_atom(name: String, id: std.optional.Optional<Int>) -> v2.std.node.Node {
   v2.std.node.Node {
@@ -1703,12 +1462,6 @@ fn spans_for(
   }
 }
 
-// LEG 7 (RED, accepted twin: LEG 8): a DeclaresAt edge whose identity is SYNTHETIC cannot key a
-// declaration row -- the assembly must refuse with MissingAuthoredOccurrence { role: "declaration" },
-// not project a row for a name that answers for nothing (one-occurrence keying rule).
-
-// --- bearer controls: the public door called directly ---------------------------------------------
-
 fn bearer_id() -> std.occurrence_identity.OccurrenceId {
   std.occurrence_identity.OccurrenceId { value: 7777 }
 }
@@ -1748,9 +1501,6 @@ fn role_for(
   )
 }
 
-// LEG 9 (RED, accepted twin: LEG 10): one bearer node reached under TWO different declaration
-// chains -- the door must refuse (InconsistentBearerChains), never pick the first chain it found.
-// This is the exact shape of the first cut's defect (locate_bearer returned the first bearer).
 fn occurrence_transport_bearer_inconsistent_chains_refuse() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_bearer_inconsistent_chains_refuse_verdict())
 }
@@ -1787,10 +1537,6 @@ fn occurrence_transport_bearer_inconsistent_chains_refuse_verdict() -> Bool {
   }
 }
 
-// LEG 10 (accepted twin of LEG 9; also the twin of LEG 11): one bearer, ONE declaration chain --
-// the row keys to the BEARER'S OWN authored occurrence, carries the bearer's ACTUAL containment
-// (the holder's id as ancestor, the bearer as terminal), the category the position answers, and
-// is not a declaration.
 fn occurrence_transport_bearer_single_chain_projects() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_bearer_single_chain_projects_verdict())
 }
@@ -1826,10 +1572,6 @@ fn occurrence_transport_bearer_single_chain_projects_verdict() -> Bool {
   }
 }
 
-// LEG 11 (RED pair, accepted twin: LEG 10): the typed refusals of the door's other cases -- where
-// the parse role table ANSWERS the bearer as a DECLARATION it refuses (never projects), and where
-// it answers a category that DISAGREES with the position it refuses. Each refusal is its own case;
-// none is a skipped row.
 fn occurrence_transport_bearer_role_refusals() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_bearer_role_refusals_verdict())
 }
@@ -1891,8 +1633,6 @@ fn occurrence_transport_bearer_role_refusals_verdict() -> Bool {
   wrong_role && disagree && unsupported
 }
 
-// --- coalescing: an OUTPUT invariant, never a pick -------------------------------------------------
-
 fn control_row(category: std.occurrence_identity.OccurrenceCategory) -> v2.compiler.occurrence_transport_assembly.AssemblyRow {
   control_row_full(
     occ_value: 9001,
@@ -1903,9 +1643,6 @@ fn control_row(category: std.occurrence_identity.OccurrenceCategory) -> v2.compi
   )
 }
 
-// A row built to ORDER on containment: ancestors arrive exactly as given, so a leg can hand the
-// coalescing rule [outer, inner] against [inner, outer] and see whether agreement is decided by
-// the ordered path authority (it must be) or by membership (the defect this retires).
 fn control_row_full(
   occ_value: Int,
   category: std.occurrence_identity.OccurrenceCategory,
@@ -1929,18 +1666,12 @@ fn control_row_full(
     authored_name: "x",
     is_declaration: true,
     role_read: true,
-    // Synthetic control rows carry no index answer -- the comparison legs exercise the
-    // CONTAINMENT-agreement rule, and the production per-row classifier comparison lives in
-    // occurrence_transport_production_index_categories_report, over route-built rows.
     index_category: std.optional.optional_absent(),
     category_from_index: false,
-    // a hand-built control row is not a Bind slot
     bind_slot: std.optional.optional_absent()
   }
 }
 
-// LEG 12 (accepted twin of LEG 13): an AGREEING clone coalesces to one row -- and the transport
-// carrying that one row passes the existing validator.
 fn claim_verdict_exit(verdict: Bool) -> std.process.ProcessExit {
   if verdict {
     std.process.ExitSuccess
@@ -1959,10 +1690,6 @@ fn occurrence_transport_agreeing_clone_coalesces_verdict() -> Bool {
   count(c.kept) == 1 && count(c.dropped) == 1
 }
 
-// LEG 13 (RED, accepted twin: LEG 12): rows that DISAGREE on a projected fact keep BOTH rows --
-// coalescing never picks -- and they reach the EXISTING validator, which refuses the duplicate
-// identity. This is the first cut's defect (first_wins erased the evidence before the validator
-// could see it): the refusal names the occurrence.
 fn occurrence_transport_disagreeing_clones_refuse_validator() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_disagreeing_clones_refuse_validator_verdict())
 }
@@ -2017,12 +1744,6 @@ fn occurrence_transport_disagreeing_clones_refuse_validator_verdict() -> Bool {
     }
 }
 
-// LEG 14 (review P2 #5, rewritten): the order-reversal control must not reverse a palindrome.
-// Three distinct occurrences, TWO disagreeing pairs, walked in a forward order and its genuine
-// reverse -- a list whose entries are distinct, so reversal is a different walk, not the same
-// sequence read again. The invariant is what survives, not the counts: in BOTH orders every
-// disagreement keeps BOTH rows (coalescing never picks) and the transport reaches the EXISTING
-// validator's DuplicateAuthoredOccurrenceIdentity refusal.
 fn occurrence_transport_order_reversal_changes_nothing() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_order_reversal_changes_nothing_verdict())
 }
@@ -2068,9 +1789,6 @@ fn occurrence_transport_order_reversal_changes_nothing_verdict() -> Bool {
   order_keeps_disagreement(rows: fwd) && order_keeps_disagreement(rows: rev)
 }
 
-// One walk's invariant: both disagreeing occurrences keep two rows each in the coalesced output,
-// and the transport built from the kept rows is REFUSED by the existing validator with a duplicate
-// naming one of the two disagreeing occurrences. Counts across orders may differ; this verdict may not.
 fn order_keeps_disagreement(rows: List<v2.compiler.occurrence_transport_assembly.AssemblyRow>) -> Bool {
   let kept = v2.compiler.occurrence_transport_assembly.coalesce_rows(rows: rows).kept
   count(keep_occurrence(rows: kept, want: 9001)) == 2
@@ -2137,13 +1855,6 @@ fn keep_occurrence(
   )
 }
 
-// --- ordered containment: the P1 #1 pair ----------------------------------------------------------
-
-// LEG 16 (RED, accepted twin: LEG 17): the bearer is reached under the SAME declaration members in
-// a DIFFERENT ORDER -- [4241, 4242] down one path, [4242, 4241] down the other. Agreement is the
-// ordered path authority's verdict, so the two chains DISAGREE and the door refuses
-// BearerInconsistentChains. The first cut's membership test called these equal and projected the
-// first chain it found.
 fn occurrence_transport_bearer_chain_order_refuses() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_bearer_chain_order_refuses_verdict())
 }
@@ -2181,8 +1892,6 @@ fn occurrence_transport_bearer_chain_order_refuses_verdict() -> Bool {
   }
 }
 
-// LEG 17 (accepted twin of LEG 16): the same members in the SAME order on both paths -- one chain,
-// projected, terminal at the bearer, both holders as ORDERED ancestors.
 fn occurrence_transport_bearer_chain_order_twin_projects() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_bearer_chain_order_twin_projects_verdict())
 }
@@ -2229,10 +1938,6 @@ fn occurrence_transport_bearer_chain_order_twin_projects_verdict() -> Bool {
   }
 }
 
-// LEG 18 (RED, accepted twin: LEG 19): coalescing two rows for ONE occurrence whose containment
-// carries the same members in a different ORDER must NOT agree -- both rows survive and reach the
-// existing validator's DuplicateAuthoredOccurrenceIdentity refusal. The membership test called
-// them equal and dropped the evidence before the validator saw it.
 fn occurrence_transport_coalesce_containment_order_refuses() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_coalesce_containment_order_refuses_verdict())
 }
@@ -2261,8 +1966,6 @@ fn occurrence_transport_coalesce_containment_order_refuses_verdict() -> Bool {
   coalesce_pair_reaches_duplicate(rows: [a_row, b_row], want_value: 9501)
 }
 
-// LEG 19 (accepted twin of LEG 18): identical ORDER agrees -- one kept row, one dropped receipt,
-// and the single-row transport passes the validator.
 fn occurrence_transport_coalesce_containment_order_twin() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_coalesce_containment_order_twin_verdict())
 }
@@ -2379,14 +2082,6 @@ fn coalesce_pair_reaches_duplicate(
     }
 }
 
-// --- the zero-id class (P2 #3): absent authored identity is NOT value 0 --------------------------
-
-// LEG 20 (RED control; its accepted twin is LEG 21 with the SAME shape and a positive id):
-// the assertion is the REFUSAL -- the door must NOT project a row for a bearer with no authored identity.
-// minted with id 0 -- 0 is a legal allocator id. The synthetic ROOT of the same shape carries no
-// authored identity at all -- under the first cut it answered 0 and matched the bearer AT THE ROOT,
-// projecting a root-level chain. The bearer's only home is the holder: the projected containment
-// must carry the holder's id as ancestor.
 fn occurrence_transport_bearer_zero_id_refuses() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_bearer_zero_id_refuses_verdict())
 }
@@ -2412,8 +2107,6 @@ fn occurrence_transport_bearer_zero_id_refuses_verdict() -> Bool {
   }
 }
 
-// LEG 21 (accepted twin of LEG 20): the SAME holder shape with a positive id -- green before and
-// after the repair; it is the pair-mate that shows LEG 20's verdict comes from the zero id.
 fn occurrence_transport_bearer_positive_id_twin() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_bearer_positive_id_twin_verdict())
 }
@@ -2446,27 +2139,6 @@ fn occurrence_transport_bearer_positive_id_twin_verdict() -> Bool {
   }
 }
 
-// --- the initializer-vs-body control (P2 #2): per-child visibility from the slot authority -------
-
-// LEG 22: `let x = 1` then `let x = x` then `x`, over the ORDINARY route (clause_d_route_over --
-// the same tokenize/parse/normalize/index/role doors, no second route) OVER THE V2 ASSEMBLY
-// TRANSPORT -- the named gap (manager msg_4ff83eda ruling): the v1-parsed production transport
-// carries bind_slot Absent on every row (the v1 parser has no slot table to stamp), so this leg
-// witnesses the v2 assembly producer, not the v1-parsed rows. The second bind's
-// INITIALIZER is a positional child of its bind container too, and std.occurrence_identity
-// bind_positional_slot_in_arity + bind_slot_sees_binder (one table, both consumers) say the binder
-// is visible in the BODY and nowhere else. So the initializer's x must descend WITHOUT the new
-// binder (chain carries only the FIRST x), while the trailing x carries both -- and the BINDING
-// ANSWER, produced by the single candidate authority over the exposure the transport itself builds
-// (declaration_exposure_from_containment, this file derives none), must agree: the initializer's
-// candidates ADMIT the first x and do NOT carry the second; the body's candidates ADMIT the
-// second. ADMITS is exactly what this leg checks -- binding_visible reads a unique Bind OR an
-// Ambiguous set carrying the declaration -- and it does NOT claim a unique binding of either
-// mention: the binding DECISION belongs to the bearer/binding legs, and over-claiming it here
-// would make a red leg a lie about its own assertion. Both containment AND the candidate answer
-// are checked: the exposure construction and the chain answer come from one containment fact, and
-// this leg refuses to let either quietly disagree. The fixture's literal initializers could not
-// show any of this -- the initializer has to MENTION the binder's spelling.
 fn occurrence_transport_initializer_does_not_see_own_binder() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_initializer_does_not_see_own_binder_verdict())
 }
@@ -2550,11 +2222,6 @@ fn occurrence_transport_initializer_does_not_see_own_binder_verdict() -> Bool {
   }
 }
 
-// THE BINDING ANSWER, through the one authority -- no witness-side rule: structural_binding_
-// resolution_from_candidates over inputs_from_transport (the exposure rows the transport's own
-// containments build). VISIBLE means the declaration's terminal is what the mention answers --
-// through the Bound arm or ANY candidate of the Ambiguous arm; the candidate authority alone
-// decides which arm a shape lands in, and this file only reads the answer.
 fn binding_visible(
   transport: std.occurrence_identity.OccurrenceTransport,
   mention: std.occurrence_identity.ReferenceOccurrence,
@@ -2610,7 +2277,6 @@ fn candidate_in(
   )
 }
 
-// Text order comes from the parser's own recorded spans -- never from list position.
 fn pick_by_span<T>(
   xs: List<T>,
   key: fn(T) -> std.types.SourceSpan,
@@ -2642,20 +2308,6 @@ fn pick_by_span<T>(
   )
 }
 
-// LEG 15: the transport the route produced IS validated -- the Assembled carrier came through
-// occurrence_transport_validate (the validated carrier lists the same rows), and the homonym
-// mention answers the existing candidate authority as OccurrenceAmbiguous with exactly the two
-// declaration terminals and an empty rest -- the admission rule's Established input, reached
-// through no witness-side rule of its own.
-// LEG 23 (RED control; accepted twin is LEG 24): THE BINDER RULE IS LOAD-BEARING IN THE AUTHORITY.
-// Same fixture, same transport, same candidate query, SAME authority -- but the subject binder row
-// (the second `x`) is answered through the authority with the CHOSEN bind-slot fact Absent: the
-// pre-rule answer, the one every row carried before std.occurrence_binding_candidates consulted
-// the slot fact at all (and the fact v1-parsed rows still carry). If the rule lives where it is
-// claimed, removing it (by denying the authority the fact that triggers it) must bring the
-// initializer's ADMISSION of the binder back. Guard-fired:
-// the leg returns true exactly when that admission is observed. It also refuses (false) if any of
-// the fixture population disappears -- a lost population is not a passing RED.
 fn occurrence_transport_binder_rule_removed_admits() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_binder_rule_removed_admits_verdict())
 }
@@ -2685,13 +2337,6 @@ fn occurrence_transport_binder_rule_removed_admits_verdict() -> Bool {
   }
 }
 
-// LEG 24 (accepted twin of LEG 23): the SAME query, SAME authority, answering the same binder row
-// with its REAL bind-slot fact -- Present(BindBinderSlot), what the assembly's own slot table
-// stamps the row with (leg 22 reads that stamped transport directly; this twin states the fact
-// explicitly so the pair moves exactly one input): the initializer does NOT carry the binder among
-// candidates, while the body STILL admits it. The pair 23/24 is what makes the rule's home an
-// observation, not an assertion: one input (the bind-slot fact) moved, the verdict moved,
-// everything else identical.
 fn occurrence_transport_binder_rule_present_excludes() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_binder_rule_present_excludes_verdict())
 }
@@ -2731,10 +2376,6 @@ fn occurrence_transport_binder_rule_present_excludes_verdict() -> Bool {
   }
 }
 
-// Shared selection for legs 23/24: the two x DECLARATIONS ordered by span (first binder, second
-// binder) and the two x MENTIONS ordered by span (the initializer mention, then the trailing body
-// mention), fail-closed on the 2/2 population. Absent means the fixture shape moved -- callers
-// refuse, they do not silently pass.
 fn init_fixture_parts(
   ready: ClauseDReady
 ) -> std.optional.Optional<InitFixtureParts> {
@@ -2781,15 +2422,6 @@ type InitFixtureParts {
   mention_body: std.occurrence_identity.ReferenceOccurrence,
 }
 
-// LEG 31 (accepted control, FULL ROUTE; review msg_89a8f82a condition 2): a let binder taken
-// through the ordinary compile route reaches its row BY THE ROLE-READ PATH. Three facts, all read
-// off the production carriers: exactly ONE row exists for the binder's identity; that row's
-// role_read flag is true (the normalized tree declared nothing for this occurrence -- today no
-// .dag let binder arrives via DeclaresAt; the row was minted by mint_role_read_rows from the ONE
-// admitted binder population); and the row carries Present(BindBinderSlot), with which the row
-// passes the single exposure authority under the same grounding production uses. The route
-// refused nothing (RouteReady). This is the live-route proof the authority-level pair (legs
-// 23/24) stands in for: they move one fake input, THIS leg moves nothing.
 fn full_route_binder_row(
   rows: List<v2.compiler.occurrence_transport_assembly.AssemblyRow>,
   value: Int
@@ -2814,12 +2446,6 @@ fn full_route_binder_row(
 
 data clause_d_entry_subject: String = "x"
 
-// P1 (manager msg_9fa6481e): the exposure authority returns DeclarationExposure, NOT Bool.
-// Match it explicitly: exactly LexicalExposure survives, and its ordered exposing_scope must
-// equal the binder's own body scope derived from the row's containment (ancestors ++ [terminal]
-// with terminal as terminal). ModuleExposure and RootExposure fail; there is no wildcard. The
-// && operand is now Bool at every position (the previous shape handed a DeclarationExposure to
-// && and the seed ACCEPTED it -- type-checker hole reported separately, repro in flight).
 fn full_route_binder_lexical_exposure_holds(row: v2.compiler.occurrence_transport_assembly.AssemblyRow) -> Bool {
   match std.occurrence_binding_candidates.declaration_exposure_from_containment(
     module_path: clause_d_module_dotted() as std.types.NonEmptyStr,
@@ -2838,10 +2464,6 @@ fn full_route_binder_lexical_exposure_holds(row: v2.compiler.occurrence_transpor
   }
 }
 
-// THE POPULATION BEHIND THE BODY READING (manager msg_89a8f82a condition 2): BOTH x binder
-// declaration rows on the production route arrive via the ROLE-READ path -- not one of them
-// arrives by DeclaresAt (a tree-declared row would carry role_read false). Executed as part of
-// the leg below; the command and population are recorded in the PR body beside the verdict.
 fn all_x_declarations_role_read(rows: List<v2.compiler.occurrence_transport_assembly.AssemblyRow>) -> Bool {
   let no_x: List<v2.compiler.occurrence_transport_assembly.AssemblyRow> = []
   let x_decl_rows = fold(
@@ -2893,9 +2515,6 @@ fn occurrence_transport_full_route_let_binder_role_read_verdict() -> Bool {
   }
 }
 
-// Slot-fact control rows: control_row_full's shape with the two mint-path discriminators
-// (role_read, is_declaration) and the slot fact as given. Everything else matches the accepted
-// coalescing twins exactly, so each pair below moves one input.
 fn slot_control_row(
   occ_value: Int,
   role_read: Bool,
@@ -2924,11 +2543,6 @@ fn slot_control_row(
   }
 }
 
-// LEG 32 (accepted twin of LEG 33): AGREEING SLOT FACTS COALESCE IN BOTH EMISSION ORDERS. A tree
-// declared row and a role-read minted row for the same occurrence, both answering
-// Present(BindBinderSlot) -- the state the assembly reaches by construction now that BOTH
-// producers ask role_read_binder_slot / the admitted population -- coalesce to one kept row and
-// one dropped row, and arrival order changes nothing.
 fn occurrence_transport_agreeing_slot_twin() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_agreeing_slot_twin_verdict())
 }
@@ -2945,16 +2559,6 @@ fn occurrence_transport_agreeing_slot_twin_verdict() -> Bool {
     && count(reverse.dropped) == 1
 }
 
-// LEG 33 (RED control, accepted twin LEG 32; manager msg_89a8f82a): DISAGREEING SLOT FACTS ARE
-// NEVER HID BY A SKIP OR A COALESCE, IN BOTH EMISSION ORDERS. A declared row answering Absent
-// (a v1-parsed-shape row, or any pre-stamp row) against a minted row answering
-// Present(BindBinderSlot) for the SAME occurrence: agrees_with now compares the slot fact, so
-// neither row may be dropped -- both are kept and the existing duplicate-identity refusal
-// downstream decides. Before this change the pair coalesced and arrival order decided the
-// exposure. This is the coalescing half; mint_role_read_rows' covering skip refuses the same
-// disagreement with RoleReadSlotDisagrees (authority pair: the skip runs covering_slots_agree
-// over the covering rows -- reachable at authority level only, the full route cannot mint a
-// disagreeing pair any more, which is the named gap in the PR body).
 fn occurrence_transport_disagreeing_slot_control() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_disagreeing_slot_control_verdict())
 }
@@ -2972,30 +2576,6 @@ fn occurrence_transport_disagreeing_slot_control_verdict() -> Bool {
     && count(reverse.dropped) == 0
 }
 
-// LEG 34 (accepted twin of LEG 35; review msg_249ffb79 P2): ANCHOR CORRESPONDENCE, PER SITE.
-// The old anchored_row asked four WHOLE-POPULATION questions (id occurs SOMEWHERE in the parse
-// population, terminal == own id, picks is SOMEWHERE in the chain, span equals SOME id's own
-// extent) -- a consistently misassigned id carried all four. This leg derives the HELPER SITES
-// INDEPENDENTLY on the parser side and demands a per-site BIJECTION with the projected rows:
-//  - the two helper BINDERS come from the grammar's own binder walk (v2.compiler
-//    occurrence_transport_assembly collect_role_read_binders over the route's PARSE root with the
-//    admitted name-production table -- the one admitted binder population), each with its extent
-//    read from the parse SpanIndex for THAT id (v2.std.provenance.span_index_extent) and its
-//    ORDERED containment from the bearer-chain authority (scan_bearers over the route's tree,
-//    binders = the same admitted population);
-//  - the helper MENTION comes from the reference-site collector's own site record
-//    (v2.compiler.reference_site_collector collect_scoped_module_reference_sites -- the same door
-//    the route's site walk consumes, taken here as an INPUT, not as a projection), with its
-//    extent from the SpanIndex for THAT site's id and its ORDERED chain from the bearer authority
-//    (resolve_bearer_occurrence) replayed over the site's own position.
-// Then: equal populations (fail-closed at the accepted shape 2 + 1), and for each expected site
-// EXACTLY ONE projected row with that id whose span equals THAT site's recorded extent and whose
-// ORDERED ancestor chain (chain_text, order-preserving) equals THAT site's chain; no projected row
-// without an expected site. No literal offsets: every expected number is read back off the
-// parser side. The mutant (LEG 35) relabels the two binder sites' identities consistently -- the
-// id moves WITH its extent and its category -- while the population (counts, and the parse
-// population, which the post-route mutation never touches) is kept; the chains stay put, as a
-// misassignment must, and the correspondence breaks.
 type ExpectedHelperSite {
   id: Int,
   span_start: Int,
@@ -3003,7 +2583,6 @@ type ExpectedHelperSite {
   ancestors: List<std.occurrence_identity.OccurrenceId>,
 }
 
-// Extent of one parser-recorded id, fail-closed.
 fn site_extent(
   ready: ClauseDReady,
   id: std.occurrence_identity.OccurrenceId
@@ -3033,10 +2612,6 @@ fn site_extent(
   }
 }
 
-// The binder side of the parser-side expectation: every binder the GRAMMAR read with the helper
-// spelling, with its recorded extent and its bearer chain. Any failure -- refused scan, missing
-// extent, missing bearer -- fails the WHOLE derivation closed: a lost population never passes as
-// correspondence.
 fn helper_binder_sites(
   ready: ClauseDReady,
   binders: List<v2.compiler.occurrence_transport_assembly.RoleBinder>
@@ -3089,9 +2664,6 @@ fn helper_binder_sites(
   )
 }
 
-// The mention side of the parser-side expectation: the collector's own site for the helper
-// spelling, identity from the site record, extent from the SpanIndex for THAT id, ORDERED chain
-// from the bearer authority replayed over the site's own position.
 fn helper_mention_site(
   ready: ClauseDReady,
   binders: List<v2.compiler.occurrence_transport_assembly.RoleBinder>
@@ -3157,8 +2729,6 @@ fn helper_mention_site(
   }
 }
 
-// Per-class bijection: equal counts, every expected site answered by EXACTLY ONE projected row
-// with that id -- same span, same ORDERED chain -- and no projected row without a site.
 fn sites_match<T>(
   expected: List<ExpectedHelperSite>,
   projected: List<T>,
@@ -3198,12 +2768,6 @@ fn sites_match<T>(
     )
 }
 
-// P2 (manager msg_9fa6481e): POSITIONAL correspondence. sites_match is a set-level id-keyed
-// bijection -- a consistently misassigned pair (ids, extents, terminals all moving together as
-// the rows swap sites) survives it. The parser derives EXPECTED SITES IN ORDER (the binder walk
-// visits the lets in source order); the projected rows likewise arrive in parse order. Pairing
-// position-to-position is what says WHICH site each id belongs to, not merely that some id is
-// somewhere. Fail-closed: lengths must agree, every step must pair, both sides must exhaust.
 type SiteZipAcc {
   ok: Bool,
   rest: List<ExpectedHelperSite>
@@ -3262,7 +2826,6 @@ fn sites_match_in_order<T>(
     }
 }
 
-// The admitted name-production table, once: the same admission the assembly's drivers run.
 fn admitted_production_table() -> std.optional.Optional<Map<v2.std.node.Symbol, v2.compiler.occurrence_role.NameProductionDisposition>> {
   match v2.compiler.occurrence_role.name_production_table_admission(
     root: v2.extdeps.languages.dag.dag_grammar_root(),
@@ -3275,8 +2838,6 @@ fn admitted_production_table() -> std.optional.Optional<Map<v2.std.node.Symbol, 
   }
 }
 
-// THE ONE ADMITTED BINDER POPULATION, collected once for the anchor legs (the same door the
-// assembly's drivers use, over the route's PARSE root and the admitted table).
 fn anchor_binders(
   ready: ClauseDReady
 ) -> std.optional.Optional<List<v2.compiler.occurrence_transport_assembly.RoleBinder>> {
@@ -3325,10 +2886,6 @@ fn occurrence_transport_anchor_correspondence_twin_verdict() -> Bool {
                           span_of: fn(r) { r.diagnostic_span },
                           chain_of: fn(r) { r.containment }
                         )
-                        // P2 (manager msg_9fa6481e): the twin keeps the POSITIONAL correspondence
-                        // too -- this is the accepted control for the control: the positional
-                        // predicate accepts the unmutated rows, so the mutant's rejection below
-                        // isolates the mutant, not the predicate.
                         && sites_match_in_order(
                           expected: binder_sites,
                           projected: scan_decl_rows(
@@ -3356,14 +2913,6 @@ fn occurrence_transport_anchor_correspondence_twin_verdict() -> Bool {
   }
 }
 
-// LEG 35 (RED control, accepted twin LEG 34): A CONSISTENTLY MISASSIGNED ID -- WITH ITS EXTENT --
-// IS CAUGHT, WHILE THE POPULATION IS KEPT. The two projected helper DECLARATION rows exchange
-// their identities AND their recorded extents AND their slot facts (both rows keep everything the
-// parser issued for one of them; only the CONTAINMENTS stay put, as a misassignment must: the row
-// now answering id_B carries site_A's chain). Counts unchanged, the parse population untouched
-// (post-route mutation of the projected rows only -- no re-parse, no re-assembly), yet the
-// per-site bijection must REFUSE. The four whole-population anchors of the old anchored_row all
-// passed this mutant; that is the defect class this pair retires.
 fn occurrence_transport_anchor_misassignment_control() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_anchor_misassignment_control_verdict())
 }
@@ -3407,14 +2956,6 @@ fn occurrence_transport_anchor_misassignment_control_verdict() -> Bool {
                         ) {
                           Absent => false
                           Present { value: r2 } => {
-                            // P2 (manager msg_9fa6481e): the terminal MOVES WITH THE ID and the
-                            // ancestor chain is kept; the consistent pair (id + its extent + its
-                            // terminal) swaps sites. The OLD anchored_row then accepts the mutant
-                            // (id in parser population, terminal == own id, picks among the kept
-                            // ancestors, span == that id's OWN recorded extent); only the
-                            // POSITIONAL correspondence predicate -- expected sites from
-                            // the parser walk, projected rows in parse order, paired step to step
-                            // -- rejects, because site 1's id no longer arrives at position 1.
                             let m1 = std.occurrence_identity.DeclarationOccurrence {
                               occurrence: r2.occurrence,
                               containment: std.occurrence_identity.OccurrenceContainmentPath {
@@ -3436,11 +2977,6 @@ fn occurrence_transport_anchor_misassignment_control_verdict() -> Bool {
                               bind_slot: r1.bind_slot
                             }
                             let mutated = [m1, m2]
-                            // population kept (same two genuine ids), OLD anchored_row accepts
-                            // both mutants, positional correspondence REJECTS. (The set-level
-                            // id-keyed bijection also rejects this mutant -- each row's chain
-                            // stayed with its site -- so it is NOT asserted here; the load-bearing
-                            // pair of assertions is: old accepts, positional rejects.)
                             count(mutated) == count(projected)
                               && has_id(ids: ready.parse_ids, wanted: m1.occurrence)
                               && has_id(ids: ready.parse_ids, wanted: m2.occurrence)
@@ -3522,8 +3058,6 @@ fn occurrence_transport_validates_through_existing_authorities_verdict() -> Bool
       }
   }
 }
-
-// TEMP DEBUG (deleted before commit): dump transport rows.
 
 
 
@@ -3625,13 +3159,6 @@ fn digit_text(d: Int) -> String {
   }}}}}}}}
 }
 
-// LEG 7 (RED, accepted twin: LEG 8): the declaration-extent gate on the ORDINARY route. The tree is
-// the one normalize produced (never hand-built -- hand-built roots are refused by normalize itself,
-// executed 2026-12-08: a synthetic DeclaresAt cannot enter through the parse stage, normalize mints
-// declaration occurrences itself, so MissingAuthoredOccurrence{declaration} is a safety net, not a
-// production path; the production-reachable declaration gate is the EXTENT check, fed by the parser
-// stage's SpanIndex). Dropping the picks declaration's extent from the spans -- a parser-stage fact
-// -- must make the existing walk refuse with MissingSourceExtent for exactly that occurrence.
 fn occurrence_transport_missing_authored_declaration_refuses() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_missing_authored_declaration_refuses_verdict())
 }
@@ -3678,9 +3205,6 @@ fn occurrence_transport_missing_authored_declaration_refuses_verdict() -> Bool {
   }
 }
 
-// LEG 8 (accepted twin of LEG 7): the SAME call with the spans the parser stage actually produced
-// -- the extent gate does NOT fire, the route assembles. The refusal in LEG 7 is caused by the
-// dropped extent and nothing else.
 fn occurrence_transport_authored_declaration_twin_accepts() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_authored_declaration_twin_accepts_verdict())
 }
@@ -3712,8 +3236,6 @@ fn occurrence_transport_authored_declaration_twin_accepts_verdict() -> Bool {
   }
 }
 
-// Rebuild the SpanIndex without the declarations' keys (both tables), keeping everything else --
-// the same fold-through-support mechanism the reference-extent control uses.
 fn drop_declaration_extents(
   spans: v2.std.provenance.SpanIndex,
   decls: List<std.occurrence_identity.DeclarationOccurrence>
@@ -3760,30 +3282,6 @@ fn drop_declaration_extents(
   }
 }
 
-// ---------------------------------------------------------------------------
-// BINDER-KIND CONTROLS (manager msg_66e15c48 item 2; restructured per msg_d94dd4cd condition 1
-// after EXECUTED probes). The role table (src/v2/compiler/occurrence_role.dag:320-325) names
-// three LexicalValue binder heads: ReadLetBinder, ReadParamListBinders, ReadFunctionValueBinders.
-// Probes at c0491fb81ab (tmp_scat_probe_* legs, since removed, rows in tmp_scat_probe_*.txt)
-// measured which kinds exist as declaration rows on the v2-assembly transport at all:
-//   let      -- row present; its production bind_slot fact is the arm's input (leg 22 above);
-//   param    -- rows present (fn and param), the body read BINDS, and the row's REAL production
-//               fact is Absent (a fn/param is not a positional child of a Bind): the binding is
-//               witnessed with the arm inert, and swapping the fact to a non-binder slot shape
-//               (kind_control's Present(BindValueSlot) swap) must not move the answer;
-//   lambda   -- an expression-position lambda param mints NO declaration row (measured): its
-//               binding is not exposure-row mediated on this transport (lowering does it; the
-//               OccurrenceSynthetic flips land with still-crab-611's PR-2). The leg below pins
-//               that measured absence so a future mint is caught, rather than asserting a
-//               binding the exposure route cannot answer;
-//   fn_lit   -- a nested fn STATEMENT does not parse through the ordinary route at all
-//               (measured refused; the expression-position fn_literal mints no rows the legs
-//               read). Named route gap: this node's transport never sees the kind; recorded in
-//               the PR body's open items. The leg pins the measured refusal shape.
-// The let kind's discriminating pair (rule-off admits vs rule-on excludes) is the binder_rule
-// leg pair above, now expressed in the slot vocabulary (Absent vs Present(BindBinderSlot)).
-// ---------------------------------------------------------------------------
-
 data kind_param_source: String = "module test.fixture.occurrence_transport.clause_d\n\ntype Box1 {\n  field: Int\n}\n\nfn boxy() -> Box1 {\n  Box1\n}\n\nfn picks() -> Int {\n  let x = 1\n  x\n}\n\nfn uses_param(p: Int) -> Int {\n  p\n}\n"
 
 data kind_two_param_source: String = "module test.fixture.occurrence_transport.clause_d\n\ntype Box1 {\n  field: Int\n}\n\nfn boxy() -> Box1 {\n  Box1\n}\n\nfn picks() -> Int {\n  let x = 1\n  x\n}\n\nfn two_params(a: Int, b: Int) -> Int {\n  a(b)\n}\n"
@@ -3792,11 +3290,6 @@ data kind_lambda_param_source: String = "module test.fixture.occurrence_transpor
 
 data kind_fn_literal_source: String = "module test.fixture.occurrence_transport.clause_d\n\ntype Box1 {\n  field: Int\n}\n\nfn boxy() -> Box1 {\n  Box1\n}\n\nfn picks() -> Int {\n  let x = 1\n  x\n}\n\nfn outer3() -> Int {\n  fn go(n: Int) -> Int {\n    go(n)\n  }\n  1\n}\n"
 
-// Answers the single (binder, body-mention) pair through the production candidate route twice:
-// once with the binder row's REAL production bind-slot fact, once with that fact answered
-// Present(BindValueSlot) -- a non-binder slot shape the narrowed arm must ignore exactly as it
-// ignores Absent, so a kind whose binding holds must not MOVE. Both must agree, and agree with
-// `expect`. A missing row, a refused route, or a moved verdict all return false.
 fn kind_control(
   text: String,
   binder: String,
@@ -3858,8 +3351,6 @@ fn occurrence_transport_kind_param_two_params_bind_verdict() -> Bool {
     && kind_control(text: kind_two_param_source(), binder: "b", expect: true)
 }
 
-// The param row's REAL production bind-slot fact is Absent, read from the transport itself:
-// non-vacuity for the param kind -- a true param binding exists while the arm is asked nothing.
 fn occurrence_transport_kind_param_row_fact_absent() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_kind_param_row_fact_absent_verdict())
 }
@@ -3879,14 +3370,6 @@ fn occurrence_transport_kind_param_row_fact_absent_verdict() -> Bool {
   }
 }
 
-// lambda kind, MEASURED at this head: the fixture (a bare call head `any([1], p => p == 1)`)
-// does not reach RouteReady at all -- the assembly REFUSES with a reference bearer gap
-// (assembly-refused:missing-authored:reference-ancestor, the class the new
-// occurrence_transport_kind_call_head_ref_route_gap leg pins). So the lambda param question is
-// not answerable from this transport today: no rows, exposure-mediated or not. The leg pins the
-// refusal, and if the route ever accepts it demands the measured p-row absence with the boxy
-// rows present -- a future mint moves this leg (a finding, not noise).
-
 fn occurrence_transport_kind_lambda_param_not_exposure_mediated() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_kind_lambda_param_not_exposure_mediated_verdict())
 }
@@ -3896,9 +3379,6 @@ fn occurrence_transport_kind_lambda_param_not_exposure_mediated_verdict() -> Boo
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
       match route {
-        // P2 (manager msg_9fa6481e): the lambda's OWN recorded refusal, pinned (measured via a
-        // temporary probe entry, since removed): the lambda param binder p is read by a head the
-        // admitted population carries as a binder role, and the tree mints no bearer for it.
         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: why } =>
           why == "assembly-refused:role-read-binder-missing:p"
         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
@@ -3908,8 +3388,6 @@ fn occurrence_transport_kind_lambda_param_not_exposure_mediated_verdict() -> Boo
   }
 }
 
-// fn_literal kind, measured: the nested-fn-statement fixture does not parse through the
-// ordinary route; the transport mints no rows at all (not even boxy). Pins the refusal shape.
 fn occurrence_transport_kind_fn_literal_route_gap() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_kind_fn_literal_route_gap_verdict())
 }
@@ -3927,20 +3405,12 @@ fn occurrence_transport_kind_fn_literal_route_gap_verdict() -> Bool {
 }
 
 
-// CALL/OPERATOR-HEAD REFERENCE GAP (measured, named gap of this node -- occurrence loss class,
-// kept DISTINCT from generated-provider demand): a bare call head read in a body
-// (`a + b` with the infix operator, or `any([...], f)`) mints a reference the bearer scan cannot
-// project: the assembly refuses the WHOLE route with assembly-refused:missing-authored:reference-
-// ancestor. Pinned so the day the bearer chains cover call/operator heads, this leg moves --
-// a finding, not noise, and the two_params leg keeps the healthy a(b) shape meanwhile.
 fn occurrence_transport_kind_call_head_ref_route_gap() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_kind_call_head_ref_route_gap_verdict())
 }
 
 fn occurrence_transport_kind_call_head_ref_route_gap_verdict() -> Bool {
   match clause_d_route_over(text: kind_operator_ref_source()) {
-    // P2 (manager msg_9fa6481e): the SPECIFIC recorded refusal is pinned; a frontend rejection
-    // or a different assembly refusal fails this leg instead of silently satisfying it.
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
       match route {
@@ -3953,12 +3423,6 @@ fn occurrence_transport_kind_call_head_ref_route_gap_verdict() -> Bool {
 
 data kind_operator_ref_source: String = "module test.fixture.occurrence_transport.clause_d\n\ntype Box1 {\n  field: Int\n}\n\nfn boxy() -> Box1 {\n  Box1\n}\n\nfn picks() -> Int {\n  let x = 1\n  x\n}\n\nfn two_params(a: Int, b: Int) -> Int {\n  a + b\n}\n"
 
-// P1 (manager msg_9fa6481e): the covering-row refusal is driven DIRECTLY at authority level
-// with supplied inputs, not only through coalesce_rows. mint_role_read_rows is invoked with a
-// hand-supplied declared list and binders list; the covering path (declared_covers) is reached,
-// so root/spans are never consulted -- they come from the route for honesty and their
-// non-consumption is itself pinned by the exact expected outcome (skip: WalkRows with no rows
-// added; disagreement: exactly one RoleReadSlotDisagrees naming the binder's occurrence).
 fn mint_covering_row(
   value: Int,
   slot: std.optional.Optional<std.occurrence_identity.BindSlot>
@@ -3994,8 +3458,6 @@ fn mint_admitted_binder(value: Int) -> v2.compiler.occurrence_transport_assembly
   }
 }
 
-// Pair A: covering Present(BindBinderSlot) with admitted Present(BindBinderSlot) -- the skip
-// SUCCEEDS: WalkRows with no row minted (the tree's word wins the collision) and no refusal.
 fn occurrence_transport_mint_skip_agrees_twin() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_mint_skip_agrees_twin_verdict())
 }
@@ -4024,8 +3486,6 @@ fn occurrence_transport_mint_skip_agrees_twin_verdict() -> Bool {
   }
 }
 
-// Pair B: covering Absent with admitted Present(BindBinderSlot) -- the disagreement REFUSES,
-// exactly one RoleReadSlotDisagrees, and its occurrence identity is the binder's own id.
 fn occurrence_transport_mint_disagrees_refuses() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_mint_disagrees_refuses_verdict())
 }

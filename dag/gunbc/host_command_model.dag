@@ -10,17 +10,6 @@ import v2.std.operation_realization {
 import extdeps.transports.shell { ShellExchangeObservation }
 import extdeps.exec.command { ArgvCommand, argv_words }
 
-// AN OPERATION THAT CARRIES A WHOLE COMMAND AS ITS INPUT, AND WHAT THE FAR SIDE ANSWERS. Some
-// operations are one identity for every command they run: extdeps.shell.exec shell.Exec.RunArgv
-// starts any local program, and extdeps.ssh.session ssh.Session.ExecPortableWords runs any remote
-// command. Binding such an operation by identity alone would answer every command the same way, and
-// answering by the program's NAME would be the executable-name binding the #12423 design decision
-// refuses. So the binding is an EXACT-INVOCATION table, the keying REST replay already uses for its
-// fixtures: a scenario lists the complete word sequences it models -- OBTAINED FROM THE PRODUCTION
-// BUILDERS the code under test calls, never hand-spelled -- and a dispatched invocation is answered
-// only when the concatenation of its named inputs equals one listed sequence. An unlisted invocation,
-// or one matching two entries, is a harness fault, never a guessed answer. The answer is a function
-// of the scenario state, so the far side's reply can depend on the world.
 type ModeledInvocation<S> {
   words: List<String>
   answer: fn(S) -> ShellExchangeObservation
@@ -38,8 +27,6 @@ data ssh_session_exec_portable_words_operation: OperationRef = OperationRef {
   operation: "ExecPortableWords",
 }
 
-// The words a LOCAL ArgvCommand dispatches as: its program then its arguments, exactly what
-// command_over_transport builds for LocalExec and RunArgv receives.
 fn local_command_words(command: ArgvCommand) -> List<String> {
   argv_words(command: command)
 }

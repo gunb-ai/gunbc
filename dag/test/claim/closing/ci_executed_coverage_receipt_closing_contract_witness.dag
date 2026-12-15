@@ -24,36 +24,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE RUNNABLE VERDICT FOR ROADMAP NODE ci-executed-coverage-receipt, one test fn per clause of
-// its red_control bar, each firing on a PLANTED input — a fixture constructed here, never a count
-// read from the live tree, because the point of a closing contract is that it discriminates. The
-// subject is gunbc.merge_admission's check-coverage classifier, the repository's admission
-// authority over a required check's executed population: a run reports the gates it executed
-// against an exact head and roster, and admission is decided from that report alone.
-//
-// CLAUSE 1 — a run whose executed population is zero refuses rather than reporting either pass or
-// fail: planted as a run that calls itself Complete against the exact subject but executed nothing
-// (empty conclusions over a nonempty required population), which must land in the cardinality
-// refusal carrying observed_count 0 — neither CheckCoverageAdmitted nor a gate-failure verdict —
-// and as a required population that is itself empty, which must land in
-// CheckCoverageDeniedEmptyRequiredPopulation.
-//
-// CLAUSE 2 — a failure ahead of the corpus is a different outcome from a corpus disagreement:
-// planted as a Stopped run whose completed slice contains a failed gate and whose corpus never
-// executed, which must stay in the stopped arm carrying the unexecuted population and its cause,
-// and as a Complete run whose corpus gate genuinely disagreed, which must land in the gate-failure
-// arm naming that gate. The two fixtures differ only in whether the corpus executed, and the
-// classifier must put them in different arms — the ahead-of-corpus failure must not borrow the
-// corpus's verdict.
-//
-// CLAUSE 3 — a check that cannot say what it executed does not count as having executed: planted
-// as Absent coverage (no statement of what executed at all) and as Running coverage (executing, so
-// nothing executed yet), both of which must refuse rather than read as green.
-//
-// The positive control beside them plants the one fixture every refusing classifier would also
-// refuse: a run that executed the whole population against the exact subject and found no
-// disagreement, which must admit.
-
 data required_head: CommitSha = "1111111111111111111111111111111111111111"
 data required_roster: ContentHash = content_hash_of_value(value: "ci-executed-coverage-required-roster")
 data gate_witnesses: ContentHash = content_hash_of_value(value: "ci-executed-coverage-gate-witnesses")

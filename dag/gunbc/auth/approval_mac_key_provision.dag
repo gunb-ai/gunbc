@@ -29,41 +29,6 @@ import extdeps.crypto.mac { mac_suite_key_size }
 import std.measure { byte_size_count }
 import gunbc.auth.approval_request_submission { approval_submission_mac_key_secret_ref }
 
-// PROVISION THE THREE APPROVAL-LOOP MAC KEYS THROUGH THE MODELED ACTUATOR, IDEMPOTENTLY (the store
-// receipt key, gunbc.auth.approval_store_receipt, is the third; the first two ran 2026-09-17). The
-// operator's objection to the first mint was right: it was three curl calls from a session, with
-// the receipt typed afterwards from memory. This entry is the same act as a run of the corpus --
-// gunbc.secret_provision_actuator observes the container, creates it only if absent, adds the
-// initial version from a snapshot it digested itself and reads it back, and
-// gunbc.auth.gcp_secret_access reconciles the accessor binding for the WIF convergence principal --
-// so the version the receipt pins is the one the store answered, not the one a shell printed.
-//
-// RE-RUNNABLE WHILE EVERY PRIOR RUN ANSWERED: a container that exists is observed, not recreated;
-// a container with an ENABLED version at its pin is reported with that version and nothing is
-// added, so a repeated run cannot rotate a key out from under the links in flight
-// (approval_capability: key_id pins what is checked). Only a container with NO enabled version
-// receives a new one. The one run that must NOT be repeated is a run that ended
-// KeyContainerStep or KeyVersionStep whose held delivery is open (std.delivery's Uncertain): a
-// create or add-version was sent and no answer came back, and
-// gunbc.secret_provision_actuator rules that a later GetSecret 404 does not establish absence
-// after that. Such a run exits non-zero naming the key, and the operator resolves the container
-// by inspection before any further run; nothing here reads a 404 past an unknown outcome because
-// nothing here runs past one.
-//
-// THE MATERIAL IS 32 OCTETS FROM /dev/urandom RENDERED AS 64 LOWER HEX -- the spelling
-// extdeps.crypto.mac hmac_sha256_hex takes as key material -- and it never reaches argv or a log:
-// the actuator's snapshot writes it 0600 into a run-owned directory, digests the FILE, and the
-// version is verified by reading back the store. What this run prints is the version and the
-// digest prefix, which is what the SecretRef rows pin.
-//
-// THE TOKEN IS THE OPERATOR'S, READ FROM A 0600 FILE NAMED BY GUNBC_GCP_ACCESS_TOKEN_FILE
-// (gunbc.auth.access_token_source read_supplied_access_token): the operator's gcloud session is the
-// only principal with secret-admin on the fleet project, and the standing says that first binding
-// is never self-granted. Run it as
-//
-//   GUNBC_GCP_ACCESS_TOKEN_FILE=<0600 file> gunbc run --source-root dag --source-root src/v2 \
-//     --entry dag/gunbc/auth/approval_mac_key_provision.dag --function provision_approval_mac_keys
-
 
 data approval_mac_key_provision_attempt: SecretProvisionAttemptIdentity = "approval-mac-keys-2026-09-16" as SecretProvisionAttemptIdentity
 
@@ -71,9 +36,6 @@ type MintedKeyMaterial
   = KeyMaterialMinted { hex: Secret }
   | KeyMaterialRefused { cause: NonEmptyStr }
 
-// A SHORT OR EMPTY READ IS A REFUSAL, NOT A SHORTER KEY: the shell transport exits nonzero when
-// /dev/urandom or base64 fails, and the octet count is checked again here after decoding, so a
-// key of the wrong length has no constructor.
 fn mint_key_material() -> MintedKeyMaterial {
   match base64_decode(s: trim(Urandom.ReadBytes(count: byte_size_count(b: mac_suite_key_size(s: approval_mac_key_suite))).octets_b64), variant: Standard) {
     Absent => KeyMaterialRefused { cause: "the entropy read did not decode as base64" }
@@ -91,13 +53,6 @@ fn mint_key_material() -> MintedKeyMaterial {
   }
 }
 
-// ONE KEY'S STANDING AFTER THE RUN: which version is enabled and whether this run added it.
-// The standing says WHICH STEP of the provision process it reached. Only the create and
-// add-version steps are non-idempotent effects, and each of those holds std.delivery's carrier
-// directly: a delivery is never re-spelled here as a local REFUSED or OUTCOME-UNKNOWN arm. Steps
-// decided without sending -- mint (a local entropy read), the snapshot (a local file digest), the
-// container observation, and the pin check -- are local preconditions, so their refusals ride
-// KeyPreconditionRefused: nothing was sent, so they are not delivery facts. Success is a receipt.
 type KeyProvisionStanding
   = KeyAlreadyEnabled { secret_id: NonEmptyStr, version: NonEmptyStr }
   | KeyPreconditionRefused { secret_id: NonEmptyStr, cause: NonEmptyStr }
@@ -105,12 +60,6 @@ type KeyProvisionStanding
   | KeyVersionStep { secret_id: NonEmptyStr, delivery: VersionAdditionOutcome }
   | KeyProvisioned { secret_id: NonEmptyStr, version: NonEmptyStr, digest_prefix: String }
 
-// REFUSED AND UNKNOWN ARE DIFFERENT FACTS ON A MINT PATH: refused means the store answered and
-// nothing changed; unknown means a create or add-version mutation may have landed without an
-// answer, so a container or version may now exist under this attempt's custody. The next run's
-// observation is the only thing that settles it, and the operator reads which of the two they are in.
-// Readings over the held carrier, not a re-spelling of it: never-sent / not-yet-settled come from
-// may_resend_non_idempotent and is_open, and only the answered arm names the domain's own reason.
 fn create_delivery_fragment(delivery: SecretCreationOutcome) -> String {
   if may_resend_non_idempotent(delivery) {
     "outcome=create-never-sent may-rerun=true"
@@ -151,17 +100,6 @@ fn standing_ok(s: KeyProvisionStanding) -> Bool {
   }
 }
 
-// "ALREADY PROVISIONED" IS OBSERVED THROUGH THE PIN THE CORPUS HOLDS, not through a version
-// inventory: the SecretRef row names the version every consumer reads, and AccessVersion at that
-// pin answering 200 establishes it is enabled and readable -- the same read-back the actuator
-// performs after an add. Nothing is ever added over a container the run can observe: a pinned
-// version that does not answer, or a container that exists while the ref is unpinned, is a
-// refusal naming what to reconcile, because a second version minted beside the pin would be
-// exactly the sprawl secret_rotation's inventory wall exists to prevent. (A version inventory was
-// the first design; its state decode was then un-runnable -- the transport asked the lifecycle sum to
-// spell itself off the wire, which Google never sends -- since fixed in extdeps.cloud.gcp.secret_manager
-// (state decodes as the wire string, projected via sm_version_state_of), and the pin is the more
-// honest oracle anyway: it is what the links in flight were issued under.)
 type PinnedVersionStanding
   = PinnedVersionAccessible { version: NonEmptyStr }
   | PinnedVersionNotAccessible { version: NonEmptyStr, detail: String }
@@ -193,8 +131,6 @@ fn standing_of_addition(secret_id: NonEmptyStr, added: VersionAdditionOutcome) -
   }
 }
 
-// MINT, SNAPSHOT, ADD, VERIFY -- for a container that exists and holds no enabled version, or one
-// this run just created.
 fn add_first_version(secret_id: NonEmptyStr, container: ObservedSecretContainer?, token: Secret, attempt: SecretProvisionAttemptIdentity = approval_mac_key_provision_attempt) -> KeyProvisionStanding
 {
   match mint_key_material() {
@@ -266,9 +202,6 @@ fn grant_ok(g: GrantStanding) -> Bool {
   }
 }
 
-// THE VERDICT IS FOLDED FROM THE TYPED STANDINGS, and the report is one rendering of them; the
-// exit code never re-reads the report (review 67090).
-// THE CELLS THIS CEREMONY BINDS, read by the trust-root binder join.
 data approval_mac_key_ceremony_rows: List<FleetAccessorGrantRow> = [approval_capability_mac_key_accessor_row, approval_submission_mac_key_accessor_row, approval_store_receipt_mac_key_accessor_row]
 
 fn provision_approval_mac_keys() -> CliWireResponse

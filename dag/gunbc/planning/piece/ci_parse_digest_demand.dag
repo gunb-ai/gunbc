@@ -1,0 +1,14 @@
+module gunbc.planning.piece.ci_parse_digest_demand
+
+import gunbc.planning.piece { Piece, pid, changes, seed_tests, native_tests }
+
+data ci_parse_digest_demand: Piece = Piece {
+  id: pid(s: "ci-parse-digest-demand"),
+  name: "Parse reuse hashes a source only when a receipt comparison needs it",
+  produces: [changes(module_path: "v2.cli.population_verbs", decl_name: "population_parse_standing")],
+  needs: [],
+  checks: [
+    native_tests(module_path: "v2.test.claim.cli.population_verbs", anchor: "parse_verdict_unseen_digest_is_a_typed_miss_holds"),
+    seed_tests(module_path: "test.claim.parse_verdict_content_reuse_witness", anchor: "a_module_whose_content_changed_is_never_reused_though_its_sibling_is"),
+  ],
+}

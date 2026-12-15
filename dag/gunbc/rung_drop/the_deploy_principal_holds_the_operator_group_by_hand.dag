@@ -5,20 +5,6 @@ import std.algebra { FreeSemigroup }
 import gunbc.rung_drop { RungDrop, Standing, TypedDeclaration, Enumerated, DeletedWithoutReplacement }
 import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
 
-// THE HAND STEP THIS RECORDS, AND WHY THE CONVERGE DOES NOT UNDO IT. Before gunbc-fabric-state-key,
-// the fabric state writer key was root:<operator> 0640, so the dashboard deploy's readback could open
-// it only as a member of the operator's group. The operator made the job user (ghrunner) one by hand:
-// `sudo usermod -aG <operator> ghrunner` and a runner restart. The custody converge now declares a
-// reader group for the key (host_credential_custody_converge custody_reader_set) and reads its members
-// back, so the key no longer NEEDS that membership. The converge does not remove it, deliberately:
-// the membership was never declared, so the converge has no authority row naming the operator group's
-// member set and no readback of it, and a `gpasswd -d` against an account's primary group, on the
-// strength of "nothing declared needs it", would be a mutation of state the model does not describe.
-//
-// WHAT IS LOST. At the grain of the PRINCIPAL: ghrunner can read every file the operator group can
-// (every 0640 root:<operator> custody file, e.g. the Claude Code OAuth harness token), not only the
-// fabric state key. The reader set the converge reads back is the set for ONE file; it does not
-// bound what the job user holds elsewhere.
 data the_deploy_principal_holds_the_operator_group_by_hand: RungDrop = RungDrop {
   identity: "the_deploy_principal_holds_the_operator_group_by_hand" as NonEmptyStr,
 

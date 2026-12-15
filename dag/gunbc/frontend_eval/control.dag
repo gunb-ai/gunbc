@@ -25,42 +25,10 @@ import gunbc.frontend_eval.task {
   frontend_eval_tasks, frontend_stage_key, pareto_path, pareto_entry,
 }
 
-// THE CONTROL RUN IS THE INSTRUMENT THE ROSTER'S DESIGN CITES (gunbc.design_argument::how_to_work: name the producer,
-// never transcribe its output). For every task it establishes, by executing the real frontend
-// through gunbc.WitnessBin.Run on an isolated closure workspace, that (1) the mutation's `old` text
-// occurs exactly once in the subject, (2) the mutated workspace is REFUSED at the expected stage
-// and the refusal names the expected lexeme, and (3) restoring `old` is ACCEPTED and every test fn
-// of the entry passes. A task failing any of the three is a task whose RED is not authorable or
-// whose oracle is not green -- a decoration -- and the run refuses with that task named. The
-// four dropped-import sentinels that this instrument refused on 2026-09-14 (ACCEPTED where a
-// refusal was expected) are why the sentinel class is a misnamed callee; re-run this to re-derive it.
-//
-// THE WORKSPACE IS AN ISOLATED CLOSURE, NOT THE CORPUS, because preparing the whole corpus as source
-// roots costs ~95 s per invocation regardless of the entry, while an entry's transitive closure
-// runs in about a second. WHICH FILES FORM THE CLOSURE IS THE COMPILER'S PARSE OF EACH FILE NAMED,
-// NOT A POOL SCAN AND NOT THIS MODULE'S GUESS: the entry's own file is read through
-// v2.compiler.module_file_read file_source_read -- Filesystem.Read plus the compiler's own
-// tokenize/parse/normalize -- and each imported module name is followed by the name-keyed
-// module_source_read, whose path follows from the name by the layout law (the compiler refuses a
-// file whose module line disagrees with its path). No import line is scanned from text here: the
-// imports are the parsed tree's captured import targets (gunbc.design_argument::single_authority).
-// THE TIER IS THE ONE THIS INSTRUMENT FOLDED BEFORE -- the file's declared imports, the same
-// relation import_resolution_facts carried -- never the strict-tier reference edges, and the walk
-// re-derives nothing beside it. The four entries this roster carries close over 14, 56, 28 and 8
-// modules (executed: gunbc run --entry dag/gunbc/probe/source_closure_three_sets.dag --function
-// probe_frontend_sizes at commit 6c7405c6ef8, /tmp/closure_frontend_sizes.txt), so one control run
-// pays about one hundred and six reads and parses -- seconds -- where the whole-corpus fact build
-// it replaces cost minutes, and the isolated-workspace prepare it protects against costs ~95 s.
-// A module whose file is absent, unread, or parsed without a module header REFUSES the task with
-// the host's own cause; none of them continues the fold as a module that imports nothing, which is
-// what a missing fact row did silently.
 type ControlReading
   = ReadingPrepared { grammar: PreparedGrammar, lex: PreparedLexRules }
   | ReadingRefused { cause: String }
 
-// THE PREPARED TABLES, BUILT ONCE PER CONTROL RUN -- the same once-per-run economy the deleted fact
-// build bought, without the corpus. A refusal here is the compiler's own front end refusing its
-// prepared grammar; every task then refuses with that cause.
 fn control_reading() -> ControlReading {
   match dag_prepared_grammar() {
     Rejected { diagnostics: ds } =>
@@ -75,8 +43,6 @@ type ClosureWalk
 
 type RestOfFirst { dropped: Bool, out: List<String> }
 
-// The list after its first item, written as a fold because this sits where effects live and the
-// prelude's carriers carry no effect declaration.
 fn rest_after_first(xs: List<String>) -> List<String> {
   let r = fold_list(
     xs: xs,
@@ -92,10 +58,6 @@ fn rest_after_first(xs: List<String>) -> List<String> {
   r.out
 }
 
-// FOLLOW THE IMPORT EDGES ONE FILE AT A TIME. `seen` keys on the module name each file DECLARES --
-// the parse's own answer -- so a cycle cannot re-read a file. A read that is not a parse (absent,
-// unread, no module header) refuses the whole walk with the host's cause; none of them may
-// continue as "imports nothing".
 fn walk_imports(grammar: PreparedGrammar, lex: PreparedLexRules, step: ClosureWalk) -> ClosureWalk {
   match step {
     WalkRefused { detail: _ } => step
@@ -137,10 +99,6 @@ fn walk_imports(grammar: PreparedGrammar, lex: PreparedLexRules, step: ClosureWa
               ModuleFileUnread { path, cause } => WalkRefused {
                 detail: join(["import ", name, " at ", path, " did not read: ", cause], "")
               }
-              // Refused at the ONE READER (v2.compiler.module_file_read admission via
-              // v2.compiler.source_authority reference_present): a file whose module line
-              // disagrees with the requested name never enters the walk, never marks seen
-              // and never follows its imports.
               ModuleFileDisagrees { path, requested, declared } => WalkRefused {
                 detail: join(["import ", name, " at ", path, " declares ", declared, ", not ", requested], "")
               }
@@ -172,9 +130,6 @@ fn copy_one(workspace: String, rel: String) -> String {
   }
 }
 
-// COPY THE ENTRY'S IMPORT CLOSURE INTO `workspace`. The entry's own file is always the first
-// member: it is read first, and its path heads the copy list, so an entry that does not parse
-// refuses the task with the compiler's cause instead of copying a workspace without it.
 fn copy_closure(workspace: String, entry_path: String, reading: ControlReading) -> ClosureCopy {
   match reading {
     ReadingRefused { cause } =>
@@ -215,8 +170,6 @@ fn copy_closure(workspace: String, entry_path: String, reading: ControlReading) 
         ModuleFileUnread { path, cause } => ClosureRefused {
           detail: join(["entry ", path, " did not read: ", cause], "")
         }
-        // The entry is asked by PATH, so the reader admits whatever header it carries; this
-        // arm keeps the typing honest and refuses too if a mis-headed file ever arrives.
         ModuleFileDisagrees { path, requested, declared } => ClosureRefused {
           detail: join(["entry ", path, " declares ", declared, ", not ", requested], "")
         }
@@ -236,12 +189,6 @@ fn parent_dir(path: String) -> String {
   join(parts |> take(n: count(parts) - 1), "/")
 }
 
-// TEST-FN DISCOVERY DIVERGES FROM THE FACT PRODUCERS, WITH THE REASON STATED (gunbc.design_argument::conformance):
-// v2.std.decl_index DeclFact carries ItemKind FnItem but not the `test` marker (that flag lives only
-// in the seed's cli_run is_test), so no in-tree fact distinguishes a test fn from a fn. Until a
-// declaration fact carries it, the roster is read from the entry's own `test fn ` lines, at
-// module scope, where the parser also requires them. TRIGGER: DeclFact or ItemKind carrying the
-// test marker; this fn is then deleted, not adapted.
 fn test_fns(source: String) -> List<String> {
   split(s: source, delimiter: "\n")
     |> filter(line => starts_with(s: line, prefix: "test fn "))
@@ -254,11 +201,6 @@ type FrontendRun {
 }
 
 fn run_entry(gunbc_program: String, workspace: String, entry: String, function: String) -> FrontendRun {
-  // THE ROUTE, NOT THE DELETED ENTRYPOINTS. The specimen is named as a claim identity
-  // (`claim_identity_operand` is the one spelling the route admits), and the mutated workspace
-  // travels as a corpus root ALONGSIDE the default pair: the route's own floor-discovery
-  // authority resolves through `import_closure_live`, so a lone scratch root is a refusal, not a
-  // corpus. An identity the admission cannot name is a refusal with its reason, not a spawn.
   match claim_identity_operand(entry: entry, function: function) {
     ClaimOperandUnnameable { entry: e, function: f, reason } =>
       FrontendRun {
@@ -276,17 +218,6 @@ fn run_entry(gunbc_program: String, workspace: String, entry: String, function: 
   }
 }
 
-// THE STAGE IS READ FROM THE REFUSAL'S OWN VOCABULARY, AND A TEXT THAT CARRIES NEITHER STAGE'S
-// VOCABULARY IS UNCLASSIFIED, NOT RESOLUTION. RUNG AND TRIGGER (gunbc.design_argument::guarantee_ladder): this is rung 1
-// -- the stage is a fact the compiler has and this fold re-derives it from rendered text, so the
-// literals below are a contract with the renderer. It can climb after one grounding: a typed
-// diagnostic carried out of gunbc.WitnessBin.Run (the run's refusal as a value naming its phase,
-// not as stdout) -- the same capability the control's lexeme match waits on. When that lands this
-// fn reads the phase and deletes the literals. Parse-stage refusals carry the parser's lexemes;
-// resolution refusals are wrapped by the interpreter's `resolve failed for` line. A transport
-// failure, a missing binary, a panic -- none carries either, and an absorbing else would have
-// filed them as a resolve-stage refusal that could then match the expected lexeme (the mutated
-// source is echoed in diagnostics). gunbc.design_argument::fail_closed: a failure arm must refuse, never widen.
 type RefusalStageRead
   = StageRead { stage: EvalFrontendStage }
   | StageUnclassified
@@ -303,17 +234,7 @@ fn refusal_stage(text: String) -> RefusalStageRead {
   }
 }
 
-// THE LEXEME IS LOOKED FOR IN THE DIAGNOSTIC MESSAGES, NOT THE WHOLE TRANSCRIPT. A refusal line is
-// `<path>:<line>:<col>: error: <message>`; only the text after `error:` is the frontend naming
-// something. Matching the concatenated stdout/stderr instead would let an echoed source excerpt
-// that happens to contain the lexeme satisfy the control (side-chat review, 2026-09-14).
 fn diagnostic_messages(text: String) -> List<String> {
-  // THE RENDERERS ARE TWO NOW, AND EACH NAMES THE FRONTEND'S OWN WORD. A compile diagnostic line
-  // is `<path>:<line>:<col>: error: <message>`; the claim route renders a parse refusal as
-  // `claim source refused: <path>: the file does not parse: <path>:<line>:<col>: <message>` and an
-  // unresolved subject as a located line whose `detail=` carries the diagnostic. Only the text
-  // AFTER the renderer's own word is the frontend naming something — matching the whole transcript
-  // would let an echoed source excerpt satisfy the control (side-chat review, 2026-09-14).
   split(s: text, delimiter: "\n")
     |> filter(line => contains(line, " error: ") || contains(line, "does not parse: ") || contains(line, "detail="))
     |> map(line =>
@@ -356,9 +277,6 @@ fn all_tests_pass(gunbc_program: String, workspace: String, entry: String, fns: 
   count(fns |> filter(f => run_entry(gunbc_program: gunbc_program, workspace: workspace, entry: entry, function: f).accepted == false))
 }
 
-// THE WORKSPACE IS FRESH FOR EVERY SPECIMEN. A directory reused from an earlier run keeps files a
-// later closure no longer contains, and on this frontend pool membership can decide a binding, so
-// a stale neighbour could turn a specimen's verdict. Removal is explicit and its failure refuses.
 fn control_task(gunbc_program: String, workspace_root: String, reading: ControlReading, task: EvalTask) -> TaskControl {
   let workspace = join([workspace_root, "/", task.id as String], "")
   let cleared = shell.Remove.RecursiveForce(path: workspace as FilePath)
@@ -437,9 +355,6 @@ fn control_refused(c: TaskControl) -> Bool {
   }
 }
 
-// `gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/frontend_eval/control.dag
-//   --function control_run --arg gunbc_program=target/release/gunbc --arg workspace_root=target/frontend-eval/control
-//   --arg receipt_path=target/frontend-eval/control_receipt.txt`
 fn control_run(gunbc_program: String, workspace_root: String, receipt_path: String) -> ProcessExit {
   let reading = control_reading()
   let controls = frontend_eval_tasks |> map(t => control_task(gunbc_program: gunbc_program, workspace_root: workspace_root, reading: reading, task: t))
@@ -457,13 +372,6 @@ fn control_run(gunbc_program: String, workspace_root: String, receipt_path: Stri
   }
 }
 
-// THE PRODUCER BEHIND THE DROPPED-IMPORT RECEIPT. This is the sentinel as first authored: delete
-// the import member the module then uses. The row on gunbc.recurring_failure_mode
-// binding_chosen_by_pool_membership_rather_than_by_the_declared_rule cites this probe; re-run it to
-// re-derive the claim. The probe SUCCEEDS only when the control REFUSES the specimen for being
-// ACCEPTED -- i.e. when the frontend still resolves `Ordering` with its import deleted. The day the
-// frontend refuses a dropped import, this probe goes red, which is the signal to retire the receipt
-// and re-admit the dropped-import sentinel.
 data dropped_import_specimen: EvalTask = EvalTask {
   id: "pareto.dropped_import" as NonEmptyStr, class: CrossModuleNameSentinel,
   subject: decl_ref(module_path: "std.pareto", decl_name: "oriented_ordering"),

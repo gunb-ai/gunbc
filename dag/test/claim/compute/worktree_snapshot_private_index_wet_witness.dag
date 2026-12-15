@@ -11,17 +11,6 @@ import gunbc.compute.work_provider_local { ComputeExecOk, ComputeExecFailed, com
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// THE SNAPSHOT IS AN OBSERVATION OF THE WORKTREE, SO THE WORKTREE'S INDEX IS EXACTLY AS IT WAS AFTER IT
-// (gunbc.compute.test_run snapshot_worktree). A throwaway repository holds one committed file, a
-// staged change to it, a further unstaged change on top, and an untracked file. After the snapshot:
-//   - the index still holds the staged change and nothing else -- `git diff --cached --name-status` and
-//     `git status --porcelain` read the same before and after, and the untracked file is still untracked;
-//   - the snapshot's tree is the worktree as it stands: the committed file at its unstaged bytes and the
-//     untracked file present;
-//   - no private index directory is left under the git directory.
-// RED CONTROL, run: staging with `git add -A` against the worktree's own index (the code before this
-// claim) leaves the untracked file staged and the status changed, and this claim does not hold.
-
 fn wet_git(repo: String, args: List<String>) -> String? {
   match test_exec(git: "git", workdir: repo, args: args) {
     ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none

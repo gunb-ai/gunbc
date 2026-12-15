@@ -5,26 +5,6 @@ import std.decl_ref { DeclarationRef, WholeDeclaration }
 import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
 import extdeps.uri { Uri, Https }
 
-// A COMMUNITY START AND END G-CODE PAIR FOR THE PLATECYCLER C1M ON THE A1 MINI. It is its own upstream,
-// not Chitu's: Chitu ships its plate-change sequence only inside its converter app and publishes no
-// text of it. The operator chose this pair on 2026-12-13 ("the maerc thing you found should be fine
-// for now").
-//
-// WHAT THE PAIR DOES (read at the pinned commit). The end file is Orca's stock A1 mini end sequence
-// followed by the plate swap: bed and hotend off, filament back to the AMS, Z raised, steppers released,
-// then G0 moves that pull the cycler's cable and slide the bed so the finished plate is pushed off the
-// front and the next is seated. It does not wait for the bed to cool; the part leaves on its plate. The
-// start file is the stock start with build-plate detection and nozzle brushing commented out and some
-// moves relocated "to prevent the printer from unhooking the bed on startup" (README). It also clears
-// the soft endstops, because the swap travels outside the print area (X to -15, Y from -5 to 186.5).
-// The swap's three "GF P500" lines are not a G-code the A1 firmware documents; they read as an intended
-// G4 dwell and are kept as the author wrote them, so what runs is exactly the pinned bytes.
-//
-// THE REPOSITORY HAS NO LICENSE, AND gunbc IS PUBLIC, so the text is never committed here. The route
-// fetches each file at the pinned commit and installs it only if its bytes match the digest below
-// (product.printing.plate_cycler_gcode_acquisition), the way the pinned Orca archive is acquired.
-// A new commit upstream changes nothing here until these pins are moved.
-
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -44,13 +24,10 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// main at 2026-12-13, committed 2026-02-24T09:54:31Z.
 data plateswap_gcode_commit: NonEmptyStr = "b8330f6b1d2683e3d542d357f0997b2bff0078ed"
 
-// Orca's machine_start_gcode for the cycler.
 data plateswap_start_gcode_url: NonEmptyStr = "https://raw.githubusercontent.com/Maerc-art/Chitu-Plateswap-Gcode/b8330f6b1d2683e3d542d357f0997b2bff0078ed/Start_ChituPlateSwapA1m.txt"
 data plateswap_start_gcode_sha256: NonEmptyStr = "06fc454a3c191a4e8ea8938a44033f39c766fe094dd565206d99455e4d3900e9"
 
-// Orca's machine_end_gcode for the cycler: the stock end, then the plate swap.
 data plateswap_end_gcode_url: NonEmptyStr = "https://raw.githubusercontent.com/Maerc-art/Chitu-Plateswap-Gcode/b8330f6b1d2683e3d542d357f0997b2bff0078ed/END_ChituPlateswapA1M.txt"
 data plateswap_end_gcode_sha256: NonEmptyStr = "acc058187ae5fb9446eeb1b6f6659ed00c8a0877c873f0ba83b81ca813cabb02"

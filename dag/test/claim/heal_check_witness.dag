@@ -19,12 +19,6 @@ import gunbc.heal_check {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// ── WHAT THESE CLAIMS ARE ABOUT ──────────────────────────────────────────────────────────────
-// gunbc.heal_check's decisions over supplied findings, test answers and boundary reports: the repair plan,
-// the destination check before a mirror write, and the reading of the partition boundary run. The real
-// path (emit, compare, write, rebuild, re-check) is executed by running heal_check and heal_repair on a
-// tree; these claims do not re-execute it.
-
 fn action_name(a: HealRepairAction) -> String {
   match a {
     WriteSeedBuildArtifacts => "artifacts"
@@ -42,9 +36,6 @@ fn plan_of(step: HealRepairStep) -> List<String> {
   }
 }
 
-// AN ARTIFACT-ONLY REPAIR NEVER ENDS AT ITS OWN GENERATION. Generation one writes the artifacts, rebuilds the
-// compiler and hands the verdict to a fresh process at generation two; it does not report a fixed point
-// from the compiler that existed before the write (the defect: main_wet, then an old-compiler re-check).
 test fn an_artifact_only_repair_rebuilds_and_rechecks_in_a_fresh_process() -> Bool {
   plan_of(step: heal_repair_step(findings: [ArtifactDrifted { path: "src/v1/stage0/src/instrument_registry_generated.rs" }], generation: 1))
     == ["artifacts", "rebuild", "recheck:2"]
@@ -56,8 +47,6 @@ test fn every_repair_plan_ends_with_rebuild_then_a_fresh_recheck() -> Bool {
     == ["artifacts", "drifted:a.rs", "admitted:b.rs", "partitions", "rebuild", "recheck:4"]
 }
 
-// Only an empty finding list is a fixed point; an author's finding stops the repair whatever else is
-// repairable; the generation bound refuses rather than writing again.
 test fn the_step_is_fixed_point_only_with_no_findings() -> Bool {
   let fixed = match heal_repair_step(findings: [], generation: 2) { RepairAtFixedPoint => true  _ => false }
   let author = match heal_repair_step(findings: [MirrorDrifted { basename: "a.rs" }, CommittedNotEmitted { basename: "c.rs" }], generation: 1) {
@@ -69,8 +58,6 @@ test fn the_step_is_fixed_point_only_with_no_findings() -> Bool {
   fixed && author && bound && unverifiable
 }
 
-// THE DESTINATION CHECK. A symbolic link is refused whatever it points at; a drifted mirror must be a regular
-// file; an admitted mirror must be absent; a test with no answer refuses. "" is admission.
 test fn a_mirror_destination_is_checked_before_it_is_written() -> Bool {
   let link = heal_destination_verdict(link: HealTestTrue, exists: HealTestTrue, regular: HealTestTrue, expect_present: true)
   let not_regular = heal_destination_verdict(link: HealTestFalse, exists: HealTestTrue, regular: HealTestFalse, expect_present: true)
@@ -94,8 +81,6 @@ fn finding_paths(fs: List<HealFinding>) -> List<String> {
   })
 }
 
-// THE BOUNDARY RUN'S READING. Agreement is exit 0 with an empty list; drift is exit 1 with the paths; every
-// other combination, and an unparseable or wrongly-schemed report, is unverifiable and never agreement.
 test fn the_partition_boundary_run_is_read_by_exit_and_report_together() -> Bool {
   let agree = heal_partition_boundary_findings_of(run: HealRan { exit_code: 0, stdout: boundary_stdout(divergent: ""), stderr: "" })
   let drift = heal_partition_boundary_findings_of(run: HealRan { exit_code: 1, stdout: boundary_stdout(divergent: "\"src/v1/stage0_v1_infer/src/lib.rs\""), stderr: "" })
@@ -120,8 +105,6 @@ test fn a_non_string_divergent_entry_is_unreadable() -> Bool {
   }
 }
 
-// THE FRESH PROCESS IS THE BINARY THE REBUILD WROTE. The re-check runs the release gunbc at its relative path
-// with the next generation, and the rebuild names that target directory itself rather than inheriting one.
 test fn the_recheck_runs_the_rebuilt_binary_at_the_next_generation() -> Bool {
   let recheck = match heal_recheck_command(generation: 2) {
     Present { value: c } => argv_words(command: c)
@@ -132,7 +115,6 @@ test fn the_recheck_runs_the_rebuilt_binary_at_the_next_generation() -> Bool {
     && take(xs: skip(xs: build, n: count(build) - 2), n: 2) == ["--target-dir", "target"]
 }
 
-// A rostered hand-maintained output has bytes to verify even when it has no declared divergence.
 test fn an_unreadable_emitted_hand_file_cannot_be_skipped() -> Bool {
   let name = "hand.rs"
   let seen = heal_hand_read_failure(basename: name, emitted: [name], declared_divergent: false, cause: "read refused")

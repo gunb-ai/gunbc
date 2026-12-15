@@ -61,16 +61,8 @@ import v2.std.witness {
   Witness
 }
 
-// Self-host fixture for v2-emitter-direct-rust-door: rust add inferred tree lives in compiler
-// self_host (not v2.test) so closing-contract admission can execute without layer inversion.
-
 data direct_rust_door_module_path: String = "src/v2/compiler/self_host/direct_rust_door_fixture.dag"
 
-// The door emits a MODULE, so the expected source is the declaration text followed by the module
-// authority's declared declaration separator — the same convention emit_produced_module and
-// emit_module apply to every declaration including the last. It is composed from the two
-// authorities rather than transcribed, so a change to either is a located red here, not a silent
-// drift between a literal and the emitter that produces it.
 data direct_rust_door_expected_source: String = concat(rust_source_text, emit_module_decl_separator)
 
 data direct_rust_door_dag_module_source: String = "module add_probe\n\nfn add(x: Int, y: Int) -> Int { x + y }\n"
@@ -101,15 +93,6 @@ fn direct_rust_door_admission() -> Admission {
   }
 }
 
-// THE ASSEMBLED DAG SPECIMEN, ONE PIPELINE WITH ONE HOME. The grounding-frontier control files
-// (v2.test.claim.execution.infer_atom_grounding_rules, v2.test.claim.execution.infer_product_introduction,
-// v2.test.claim.execution.dag_binding_denotation) each begin every specimen claim with the same
-// ingest→assemble→infer walk over the add_probe module above; the resolved stage is the deepest
-// stage whose value is closure-free and therefore portable (the InferredTree one stage up carries
-// the facts PartialFunction and is deliberately not the share point), so the resolved tree is the
-// cross-claim share point and infer stays per claim. `direct_rust_door_specimen_resolved` is
-// nullary, so the derived cross-claim share (`v2.workflow.floor_pure_producer_share`
-// derive_cross_claim_share) admits it when several planned claims reach it; the required floor forces it during strict preparation, outside every per-claim budget.
 fn direct_rust_door_specimen_resolved() -> Outcome<ResolvedTree> {
   assemble_program_from_ingest(
     ingest: direct_rust_door_ingest(),
@@ -313,4 +296,3 @@ data direct_rust_door_inferred_tree: InferredTree = InferredTree {
 fn direct_rust_door_target_model() -> TargetModel {
   rust_target_model()
 }
-

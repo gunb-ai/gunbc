@@ -1,0 +1,17 @@
+module gunbc.planning.piece.automatic_dispatch_admitted_by_a_lab_rehearsal
+
+import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece.dispatched_claims_close_with_one_terminal_entry { dispatched_claims_close_with_one_terminal_entry }
+import gunbc.planning.piece.acceptance_is_a_stage_of_every_dispatched_node { acceptance_is_a_stage_of_every_dispatched_node }
+import gunbc.planning.piece.owed_replan_refuses_dispatch { owed_replan_refuses_dispatch }
+import gunbc.planning.piece.escalations_route_to_the_replan { escalations_route_to_the_replan }
+import gunbc.planning.piece.dispatch_brief_asks_for_the_finding { dispatch_brief_asks_for_the_finding }
+import gunbc.planning.piece.merged_unaccepted_work_bounds_new_starts { merged_unaccepted_work_bounds_new_starts }
+
+data automatic_dispatch_admitted_by_a_lab_rehearsal: Piece = Piece {
+  id: pid(s: "automatic-dispatch-admitted-by-a-lab-rehearsal"),
+  name: "Each node the lab dispatches automatically ends in its predeclared outcome",
+  produces: [creates(module_path: "test.claim.roadmap.roadmap_automatic_dispatch_rehearsal_witness")],
+  needs: [dispatched_claims_close_with_one_terminal_entry.id, acceptance_is_a_stage_of_every_dispatched_node.id, owed_replan_refuses_dispatch.id, escalations_route_to_the_replan.id, dispatch_brief_asks_for_the_finding.id, merged_unaccepted_work_bounds_new_starts.id],
+  checks: [owed_tests(module_path: "test.claim.roadmap.roadmap_automatic_dispatch_rehearsal_witness")],
+}
