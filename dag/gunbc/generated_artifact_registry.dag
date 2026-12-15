@@ -11,11 +11,6 @@ import gunbc.generated_artifact {
   artifact_is_project_documentation
 }
 
-// THE POPULATION, APART FROM THE VOCABULARY (gunbc.design_argument::single_authority: a fact's home is its layer).
-// gunbc.generated_artifact says what an artifact IS -- its variant, location, commit policy and
-// producer. Which artifacts EXIST is this module's fact. Plan and roadmap markdown are not generated
-// artifacts: they are never committed and render on demand from the plan itself
-// (gunbc.plan_documentation), so no generated-artifact consumer reads plan data.
 
 data generated_artifact_registry: List<GeneratedArtifact> = concat(
     concat(
@@ -41,11 +36,6 @@ fn committed_generated_artifact_paths() -> List<String> {
   map(committed_generated_artifacts(), a => artifact_path(a: a))
 }
 
-// ON-DEMAND DOCUMENTATION, DERIVED FROM THE REGISTRY AND THE COMMIT POLICY. main_wet writes
-// only committed_generated_artifacts(), so a NotCommitted ProjectDocumentation row has no
-// completing actuator there. This list is that remainder: every documentation-family artifact
-// the checkout must not carry. documentation_wet folds it; it must not be restored to the
-// committed roster to make main_wet write it.
 fn uncommitted_project_documentation_artifacts() -> List<GeneratedArtifact> {
   filter(generated_artifact_registry, a => artifact_is_project_documentation(a: a) && !artifact_is_committed(a: a))
 }
