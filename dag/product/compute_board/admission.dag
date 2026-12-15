@@ -44,26 +44,6 @@ import product.compute_board.article {
   SignalReferenceConnection,
 }
 
-// WHOLE-ARTICLE ADMISSION, BEFORE ANY PROJECTION READS A FIELD. Every projection in this product
-// was checking the facts it personally needed and no more, which meant the ARTICLE's own coherence
-// was nobody's: duplicate component identities, a net member naming a terminal no component owns, a
-// bond attached to a nonexistent node, an output nothing drives, two equations driving one output —
-// each is well-formed to every individual projection and each makes the article describe a board
-// that cannot exist. THE SPLIT IS DELIBERATE AND IS NOT A DUPLICATED CHECK: what lives here is
-// article-level structure — identity uniqueness and referential integrity across the analog,
-// bonding and digital halves. What stays in a projection is target-specific: which terminals need a
-// node (SPICE), which spellings a target's lexer admits (Verilog). A digital-only target has no
-// opinion about whether a capacitor terminal sits on a net, so that fact is not an article-level
-// admission. THE LINE WAS DRAWN WRONG ONCE AND THE CORRECTION IS INSTRUCTIVE: the Verilog
-// projection also checked that every driven signal is a declared output and that no equation
-// references an undeclared one. Those are article-level, they are refused here, and keeping them
-// there was one concept under two names in two modules — plus, once the projection took the sealed
-// wrapper, arms that no production call could reach. They were deleted rather than left as a second
-// opinion. REFUSALS ARE COLLECTED, NOT FIRST-WINS. A first-refusal fold reports one cause per edit
-// cycle, which turns a coherent set of related defects into a queue discovered one at a time; and
-// it makes the reported cause depend on authoring order, which is the same list-order accident this
-// article has now closed three times.
-
 type BoardArticleRefusal
   = DuplicateComponentIdentity { component: NonEmptyStr }
   | DuplicateNetIdentity { net: NonEmptyStr }
@@ -81,17 +61,11 @@ type BoardArticleRefusal
   | PreconditionSignalUndeclared { signal: NonEmptyStr }
   | PreconditionSignalIsNotAnOutput { signal: NonEmptyStr }
 
-// Nonempty by construction — a refusal arm carrying an empty cause list is the shape that lets a
-// refusal report nothing, so head-and-tail rather than a List anyone can hand [] to.
 type BoardArticleRefusalSet {
   first: BoardArticleRefusal
   rest: List<BoardArticleRefusal>
 }
 
-// The admitted article is a SEALED wrapper, not a Bool beside the article. A predicate answering
-// "is this coherent" leaves the incoherent value in every caller's hand and relies on each of them
-// to have asked; a projection taking this type cannot be reached with an unchecked article at all,
-// because admit_board_article is the only declaration that constructs one.
 type AdmittedBoardPowerInterfaceArticle sole_constructor {
   article: BoardPowerInterfaceArticle
 }
@@ -130,8 +104,6 @@ fn net_declared(intent: AnalogCircuitIntent, n: NetIdentity) -> Bool {
   fold(intent.nets, init: false, f: fn(acc, net) { acc || net_identity_eq(a: net.identity, b: n) })
 }
 
-// ----- analog structure -----
-
 fn duplicate_component_refusals(intent: AnalogCircuitIntent) -> List<BoardArticleRefusal> {
   let names = fold(intent.components, init: [], f: fn(acc, c) { concat(acc, [component_local_label(c: component_identity(c: c))]) })
   fold(duplicated_names(names: names), init: [], f: fn(acc, n) {
@@ -146,23 +118,6 @@ fn duplicate_net_refusals(intent: AnalogCircuitIntent) -> List<BoardArticleRefus
   })
 }
 
-// A net member naming a terminal no component owns is the defect the identity brands were
-// introduced to make DECIDABLE rather than to make impossible: the brand stops a chassis feature
-// being compared to a circuit node, and it does not stop a typo. This is where the typo is caught.
-// A NET MEMBER FROM ANOTHER BOARD IS A QUIETER DEFECT THAN A TYPO, and the design axis on the
-// identity does not catch it on its own. Scoped identities make the two boards' terminals UNEQUAL,
-// which is what stops a foreign terminal from being FOUND on this net -- but nothing stops such a
-// net being authored. The result is a member that is silently never on its own net: every
-// membership question about it answers no, and no question answers WHY. That is the state-space
-// conflation gunbc.design_argument::fail_closed forbids, one level up from the equality -- absent and wrong-board are
-// different states with different remedies, and only the refusal distinguishes them.
-//
-// It is a separate cause from the dangling member below, not a widening of it, because the remedies
-// differ: a dangling member is a typo in a terminal name, a foreign member means two designs were
-// spliced and the author has to decide which board this net belongs to. And it REPLACES the dangling
-// cause rather than accompanying it -- a foreign member never resolves to a terminal on this board,
-// so reporting both would name one problem twice and send the author hunting a typo that is not
-// there. One cause per problem, which is the same rule the net-grain causes already follow.
 fn foreign_design_net_member_refusals(intent: AnalogCircuitIntent) -> List<BoardArticleRefusal> {
   fold(intent.nets, init: [], f: fn(acc, net) {
     fold(net.members, init: acc, f: fn(inner, m) {
@@ -232,8 +187,6 @@ fn reference_net_refusals(intent: AnalogCircuitIntent, reference: NetIdentity) -
   }
 }
 
-// ----- digital structure -----
-
 fn duplicate_signal_refusals(control: DigitalControlIntent) -> List<BoardArticleRefusal> {
   let names = fold(control.signals, init: [], f: fn(acc, s) { concat(acc, [s.name as NonEmptyStr]) })
   fold(duplicated_names(names: names), init: [], f: fn(acc, n) {
@@ -274,10 +227,6 @@ fn equation_refusals(control: DigitalControlIntent) -> List<BoardArticleRefusal>
   })
 }
 
-// EVERY OUTPUT NEEDS EXACTLY ONE DRIVER, and the two failures are separate causes because their
-// remedies are opposite: an undriven output means an equation is missing, a doubly-driven one
-// means one is surplus. A single "wrong driver count" cause would report both as the same defect
-// and leave the reader to work out which direction to edit in.
 fn output_driver_refusals(control: DigitalControlIntent) -> List<BoardArticleRefusal> {
   fold(control.signals, init: [], f: fn(acc, s) {
     if signal_direction_is_output(s: s) {
@@ -293,11 +242,6 @@ fn output_driver_refusals(control: DigitalControlIntent) -> List<BoardArticleRef
   })
 }
 
-// THE PRECONDITION JOIN. A firmware contract naming a signal the control logic never declares is
-// a promise about a wire that does not exist, and naming one declared as an INPUT is worse: the
-// board would be claiming to establish a condition it only observes. Both were unrepresentable
-// before the establishment was typed and are refused now that it is — which is the whole reason
-// the prose fields were replaced rather than merely rewritten.
 fn precondition_refusal(
   control: DigitalControlIntent,
   p: HostFirmwareStartPrecondition
@@ -352,10 +296,6 @@ fn refusal_set_count(s: BoardArticleRefusalSet) -> Nat {
   1 + fold(s.rest, init: 0, f: fn(acc, _r) { acc + 1 })
 }
 
-// Match on BoardArticleRefusal in the module that owns the coproduct — imported variant
-// patterns in witness modules do not reconcile at runtime (non-exhaustive on every arm).
-// dissolve-on: ingest/reconcile reconciles imported VariantPattern arms at the witness
-// module boundary; then witness modules match BoardArticleRefusal directly and this helper deletes.
 fn refusal_matches_name(r: BoardArticleRefusal, wanted: String) -> Bool {
   match r {
     DuplicateComponentIdentity { component: _ } => wanted == "DuplicateComponentIdentity"

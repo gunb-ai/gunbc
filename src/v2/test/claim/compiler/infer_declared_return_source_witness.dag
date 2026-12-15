@@ -11,29 +11,6 @@ import v2.std.node { Symbol }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// SUBJECT: a fn body judged at its declared return, from SOURCE TEXT through the production assembly
-// route (v2.test.claim.body_let_annotation bla_assemble_with_peers) and v2.compiler.infer infer.
-// v2.test.claim.compiler.infer_declared_return_inhabitance_witness establishes the same judgment on
-// supplied Arrow trees; this file is its source-text twin, the trigger that file names.
-//
-// WHAT IS ASSERTED IS THE ROUTE, NOT ONLY THE ANSWER (gunbc.design_argument::witness_one_interface, the pairing obligation). A red
-// asserts the refusal carries ^arrow_body_does_not_inhabit_declared_return, the reason
-// v2.std.inhabitance declared_type_inhabitance gives a PositionDeclaredReturn obligation whose
-// find_witness found no candidate -- so a refusal raised by anything else (resolution, a shape
-// diagnostic) does not satisfy it. A green asserts Accepted AND that no obligation in the fn was
-// counted undecidable (drs_only_admitted_advisories, below): v2.compiler.infer
-// infer_judge_declared_position admits an InhabitanceUndecidable verdict with an advisory, so
-// Accepted alone could be an unjudged return. Decided, every declared position was judged Inhabits, which only find_witness's exact
-// structural equality witness (or a literal elaboration) produces. There is no detector set to fall
-// through: a pair no rule witnesses is refused.
-//
-// THE SEED IS THE CONTRAST, not the specification (gunbc.design_argument::self_hosting). v1.compiler.infer
-// declared_type_conformance_diags_core judges a declared return by a chain of refusal detectors that
-// ends in `if !both_ground { [] }`, and declared_type_inhabitance ends its chain in `Absent =>
-// Inhabits`: a pair no detector recognizes is admitted. That fall-through is the class
-// gunbc.recurring_failure_mode declared_type_wall_keyed_on_the_value_being_a_kernel, whose receipt
-// records what these probes measured on the seed.
-
 fn drs_infer(src: String) -> Outcome<Bool> {
   match bla_assemble_with_peers(p_src: src, peers: fmi_list_peers()) {
     Rejected { diagnostics: d } => Rejected { diagnostics: d }
@@ -52,20 +29,6 @@ fn drs_refused_at_return(src: String) -> Bool {
   }
 }
 
-// "DECIDED" IS ESTABLISHED BY WHAT AN ACCEPTED RUN MAY CARRY, NOT BY A LIST OF WHAT IT MAY NOT.
-// infer_judge_declared_position admits an InhabitanceUndecidable verdict on the Accepted path with
-// one advisory per undecided obligation, so a control must refuse any advisory it does not
-// recognize. Enumerating the undecidable reasons to look for would fail OPEN: a reason added to
-// v2.std.inhabitance InhabitanceUndecidableReason later would read as decided until someone
-// edited the list, and the corpus has no way to enumerate a coproduct's arms that could close it.
-// The allow-list below fails CLOSED instead: an Accepted run counts as decided only when every
-// diagnostic it carries is infer_grounding_not_derived. Measured on these probes, that is the only
-// advisory a decided fn carries (the empty module `p` carries none, so each such row comes from
-// the probe module itself, not from its peers), and it is not an inhabitance verdict. Any other
-// reason -- each undecidable arm today, or one added later -- makes the control fail.
-// drs_an_undecided_return_is_not_read_as_decided_holds and
-// drs_a_generic_return_is_not_read_as_decided_holds keep that red authorable: two returns v2
-// counts as undecidable are refused by this predicate.
 fn drs_admitted_advisory_reasons() -> List<Symbol> {
   [^infer_grounding_not_derived]
 }
@@ -110,10 +73,6 @@ data drs_list_of_bool_at_free_monoid_of_string: String = "module p\n\nimport v2.
 
 data drs_list_of_bool_at_free_monoid_of_bool: String = "module p\n\nimport v2.std.collection { List }\nimport std.algebra { FreeMonoid }\n\nfn f(xs: List<Bool>) -> FreeMonoid<Bool> {\n  xs\n}\n"
 
-// THE SHAPE OF THE REPORTED PROBE (`Map<String, Int>` at `FinitelySupportedFunction<String, Int>`):
-// std.types declares `type Map<key, value> = FinitelySupportedFunction<key, value>`, a transparent
-// generic alias, so the return is admitted -- by the alias unfolding and then the witness, not by
-// silence. Its red twin changes one type argument.
 data drs_generic_alias_at_its_aliased_application: String = "module p\n\ntype Fsf<K, V> {\n  size: Int\n}\n\ntype M<K, V> = Fsf<K, V>\n\nfn f(m: M<Int, Bool>) -> Fsf<Int, Bool> {\n  m\n}\n"
 
 data drs_generic_alias_at_a_different_application: String = "module p\n\ntype Fsf<K, V> {\n  size: Int\n}\n\ntype M<K, V> = Fsf<K, V>\n\nfn f(m: M<Int, Bool>) -> Fsf<Int, Int> {\n  m\n}\n"
@@ -158,10 +117,6 @@ test fn a_generic_alias_body_at_a_different_application_return_is_refused_holds(
   drs_refused_at_return(src: drs_generic_alias_at_a_different_application)
 }
 
-// THE "DECIDED" PREDICATE HAS AN AUTHORABLE RED. A fold callback's body type is not derived, so
-// v2 counts that return InhabitanceUndecidable (argument type not derived) on the Accepted path;
-// a return spelled as the fn's own type variable is counted generic formal. Both are Accepted,
-// and both must NOT read as judged.
 data drs_return_through_a_fold_callback: String = "module p\n\nfn f(x: Int) -> Int {\n  fold([x], init: 0, f: fn(a, e) { a })\n}\n"
 
 data drs_return_spelled_as_a_type_variable: String = "module p\n\nfn f<T>(x: T) -> T {\n  x\n}\n"

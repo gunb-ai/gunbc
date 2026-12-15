@@ -4,24 +4,6 @@ import std.types { NonEmptyStr }
 import gunbc.rung_drop { population_from_list, RungDrop, Standing, TypedDeclaration, DeletedWithoutReplacement }
 import gunbc.guarantee_rung { StructurallyGuaranteed, MechanicallyPreventable }
 
-// THE DECLARED DROP FOR NAMING A PAYLOAD ARM'S TAG AS A HOLLOW VALUE (gunbc.design_argument::guarantee_ladder (no silent regression)). Naming a payload
-// arm to obtain its tag is spelled `discriminant(v: X {})`, which builds a value of X with none of its
-// owed fields. Operator Ruling 1a (2026-07-15) sanctioned that idiom with a corpus-wide seam; the seam
-// was measured dead for the zero-field arms (the field wall never fires on them) and live only for the
-// payload arms below, where the value it admits is HOLLOW: it reaches `discriminant` and nothing else
-// reads it, but nothing in the model says so. The seam is replaced by an enumerated waiver
-// (v1.compiler.infer payload_arm_tag_reference_waiver_pairs), keyed on the arm's OWNING declaration and never on the
-// calling module: a listed arm is waived wherever it is named, and an arm whose owning declaration is not listed
-// refuses with one MissingField per owed field. The waiver is the one place this drop's dissolution condition and
-// its citation live; a data row restating them was deleted (gunbc.design_argument::source_annotations). The nine listed arms store the arm name as data, or compare it against a
-// wire Atom identity String; neither has a value of the owner type in hand, so same_arm cannot replace
-// them and Atom.identity is not retyped here. The general seam is deleted and its replacement does not
-// exist yet: v1.compiler.infer elaborate_arm_reference (a ConstructorTag minted from a resolved arm) is
-// deferred to the first source route that reaches it, Charter 3 R1's resolved-arm surface.
-// RECEIPT (R1 PR2, session merry-hawk-432): `x is V` landed as parse-level sugar for `match x { V => true  _ => false }`
-// (v1.parse parse_is_arm_test; v2.compiler.body_lowering_fold body_lower_is_node). It tests a value's arm; it mints no
-// ConstructorTag and gives the nine target_model payload arms no resolved-arm source, since they hold no value of the
-// owner type. The drop STANDS: its trigger is unmet and this PR discharges nothing of it.
 data payload_arm_tag_reference_hollow_value: RungDrop = RungDrop {
   identity: "payload_arm_tag_reference_hollow_value" as NonEmptyStr,
   subject: "a payload coproduct arm named by a hollow literal at discriminant to obtain its tag",

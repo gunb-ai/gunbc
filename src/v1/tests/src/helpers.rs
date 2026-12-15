@@ -1,8 +1,8 @@
 use std::rc::Rc;
 use v1_compiler::v1_compiler_artifact::RenderTarget;
 use v1_compiler::v1_compiler_compile::{
-    compile_sources_with_options, compile_to_resolved, CompilePipelineOptions, PipelineResult,
-    ResolvedPipelineResult, SourceFile,
+    compile_sources_with_options, compile_to_resolved, default_compile_pipeline_options,
+    CompilePipelineOptions, PipelineResult, ResolvedPipelineResult, SourceFile,
 };
 use v1_compiler::v1_compiler_parse::ParseResult;
 use v1_compiler::v1_std_core::Token;
@@ -45,7 +45,7 @@ pub fn parse_source(source: &str) -> Rc<ParseResult> {
 }
 
 pub fn parse_source_named(filename: &str, source: &str) -> Rc<ParseResult> {
-    let tokens = v1_compiler::v1_compiler_tokenize::tokenize(
+    let tokens = v1_compiler::v1_compiler_tokenize::tokenize_module(
         source.to_string(),
         filename.to_string(),
         v1_compiler::extdeps_languages_dag_syntax::dag_parse_environment(),
@@ -239,21 +239,9 @@ fn resolve_imports_transitively_with_index(
 }
 
 fn analyze_complexity_options() -> Rc<CompilePipelineOptions> {
-    Rc::new(CompilePipelineOptions {
-        analyze_complexity: true,
-        analyze_ownership: true,
-        analyze_test_references: true,
-        analyze_equality_key_census: true,
-        declaration_scope: Rc::new(
-            v1_compiler::v1_compiler_infer::DeclarationScope::EveryDeclaration,
-        ),
-        // The complexity lane compiles in-memory sources it resolves itself; no compiler-supplied
-        // closure or import facts apply here. These two arms mirror the single authority
-        // default_compile_pipeline_options (v1_compiler_compile.rs:913), added there by #17774 --
-        // this initializer had not caught up, which refused the whole v1-compiler-tests target.
-        program_source_closure: Rc::new(vec![].into()),
-        program_import_facts: Rc::new(vec![].into()),
-    })
+    let mut options = default_compile_pipeline_options();
+    Rc::make_mut(&mut options).analyze_complexity = true;
+    options
 }
 
 pub fn compile_dag_analyze_complexity(source: &str) -> Rc<PipelineResult> {

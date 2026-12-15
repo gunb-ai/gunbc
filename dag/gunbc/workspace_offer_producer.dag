@@ -28,9 +28,6 @@ import gunbc.auth.approval_capability { utc_instant_is_canonical, utc_instant_se
 import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, json_int, serialize_json }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_field_string, json_field_nat, json_field_value }
 
-// Commercial observations remain supplied evidence; no zero-cost quote or regulatory permit is
-// invented here. Commissioning, installed image, host observation and access each retain their
-// authority. The resulting offer still passes the ordinary candidate-field route admission.
 type WorkspaceOfferTerms {
   supplier: NonEmptyStr
   route: ProviderRoute
@@ -42,9 +39,6 @@ type WorkspaceOfferProduction
   = WorkspaceOfferProduced { request: FieldRequest<NonEmptyStr> }
   | WorkspaceOfferUnmet { reason: NonEmptyStr }
 
-// THE HOST-LOCAL HALF. Commissioning, image, tools and host supply are sole-constructor readings
-// that exist only on the host that took them, so the coordinator never receives them: it receives
-// this admission, minted here only after every host-local refusal has passed, and nothing else.
 type WorkspaceHostOfferAdmission sole_constructor {
   host: HostIdentity
   slot: RunnerSlotIdentity
@@ -116,10 +110,6 @@ fn workspace_host_offer_field(doc: JsonValue, field: String) -> String {
   match json_field_value(r: json_field_string(obj: doc, key: field)) { Present { value: v } => v Absent => "" }
 }
 
-// THE DECODE IS EXACT AND REFUSES BY TYPE. The coordinator learns the host from the transport it
-// chose, never from the payload: a payload naming any other host, an unknown or duplicated field,
-// any non-canonical spelling (detected by re-rendering), or a slot outside the workspace roster
-// is a located refusal for that host -- it is never dropped and never read as "no supply".
 type WorkspaceHostOfferDecode
   = WorkspaceHostOfferDecoded { read: WorkspaceHostOfferRead }
   | WorkspaceHostOfferUndecodable { host: HostIdentity, reason: NonEmptyStr }
@@ -158,9 +148,6 @@ fn workspace_host_offer_decode(text: String, expected_host: HostIdentity) -> Wor
   }
 }
 
-// THE CENTRAL HALF. The offer is a function of the host admission, the request it was taken for,
-// and the commercial terms; freshness is judged again here against the coordinator's own clock,
-// because an admission that was fresh on its host can arrive stale.
 fn workspace_offer_from_admission(admission: WorkspaceHostOfferAdmission, request: WorkspaceRequest,
   terms: WorkspaceOfferTerms, now: Timestamp) -> WorkspaceOfferProduction {
   let required = workspace_execution_requirements(profile: request.profile)
@@ -185,7 +172,6 @@ fn workspace_offer_from_admission(admission: WorkspaceHostOfferAdmission, reques
   }
 }
 
-// The same bound the host observer applies (workspace_slot_observation_refusal), named once.
 data workspace_offer_freshness_seconds: Int = 60
 
 fn workspace_observed_offer_identity(admission: WorkspaceHostOfferAdmission, request: WorkspaceRequest,

@@ -1,13 +1,5 @@
 module test.claim.runner.runner_service_slot_pass_witness
 
-// THE PASS'S ORDER, EXECUTED: service_slot_pass_over is the one fold that decides mint -> launch -> deregister, and
-// every exit arm must reach the deregistration. The effects are stand-ins that return values CARRYING what they were
-// handed, so the VALUE the pass returns shows which calls ran and what each saw: the stand-in deregistration answers
-// TokenRefused, so the pass reports RegistrationRemains{exit} with the exit the deregistration was handed, and the
-// launch's answer shows in that exit. Deleting the launch call or the deregistration call changes that value.
-// Pairing frontier: the stand-ins cannot build a JitRunnerDeregistered (its receipt is sealed behind
-// conclude_from_readback), so the Deregistered arm is witnessed only through the real producer, which runs on the host.
-
 import std.types { Bool, Int, String, NonEmptyStr }
 import std.optional { Present, Absent }
 import std.decl_ref { decl_ref }
@@ -46,7 +38,6 @@ fn observe_stub(signer: JwsSigningKeyRef, reason: NonEmptyStr) -> GitHubAppContr
   observed_grant(perms: runner_grant)
 }
 
-// The delivered mint, as the microVM witness builds one: a dispatch for this binding's own subject, then upstream's 201 fold.
 fn delivering_mint(binding: JitMintBinding, state: GitHubAppControlPlaneState) -> JitBoundMint admit_callers: [
   decl_ref(module_path: "test.claim.runner.runner_service_slot_pass_witness", decl_name: "pass_with"),
   decl_ref(module_path: "test.claim.runner.runner_service_slot_pass_witness", decl_name: "clean_exit_deregisters_with_the_clean_exit"),
@@ -97,9 +88,6 @@ fn refusing_mint(binding: JitMintBinding, state: GitHubAppControlPlaneState) -> 
   JitBoundMint { performance: JitMintClockUnread { detail: "no dispatch" }, registration: none }
 }
 
-// THE LAUNCH STAND-IN ANSWERS FROM ITS ARGUMENTS: status 0 only when the slot, the principal, the pass and the
-// credential it was handed are the expected ones, otherwise a distinct nonzero status per mismatch. A stand-in that
-// ignored them would let the pass hand the launch anything.
 fn launch_expecting(
   unit: String, user: String, pass_text: String, credential_text: String, status: Int,
   slot: HostUnitSlot, isolated: ServiceSlotListenerIsolated, pass: ServiceSlotPassId, credential: EncodedJitConfig,
@@ -143,8 +131,6 @@ fn launch_never(slot: HostUnitSlot, isolated: ServiceSlotListenerIsolated, pass:
   ListenerNotLaunched { cause: "the unit did not start" as NonEmptyStr }
 }
 
-// THE DEREGISTRATION STAND-IN ECHOES WHAT IT WAS HANDED as a refused deregistration carrying the registration it
-// was asked about and the exit it was given, so the pass value shows exactly what the pass passed.
 fn dereg_stub(binding: JitMintBinding, state: GitHubAppControlPlaneState, registration: JitRegistration, exit: JitSlotExit) -> JitBindingDeregistration {
   JitBindingDeregistrationRan { deregistration: JitDeregistrationRefused {
     subject: AuthorizedDispatchRegistration { registration: registration },
@@ -166,7 +152,6 @@ fn pass_with(
   service_slot_pass_over(admission: admission, key: key, isolated: isolated, pass: pass, observe: observe_stub, mint: mint, launch: launch, deregister: dereg_stub)
 }
 
-// The carriers come from the real admit folds over the real host row; only the three effects are stand-ins.
 fn fixture_pass(
   mint: fn(JitMintBinding, GitHubAppControlPlaneState) -> JitBoundMint,
   launch: fn(HostUnitSlot, ServiceSlotListenerIsolated, ServiceSlotPassId, EncodedJitConfig) -> ListenerRun,

@@ -122,10 +122,6 @@ fn healthy_observed() -> SiteEdgeObservation {
   observed_with(offer: boot_offer(mode: proxy_dhcp, filename: chainloader_filename), reachability: reach(dns: ok(), route: ok(), https: ok()))
 }
 
-// SUPPLIED CHAINS. The arm64 chain has the shape the converge derives from the landed iPXE pin (one
-// unsigned member, snponly.efi); the amd64 chain is the Ubuntu chain row with fixture digests. A served
-// chain has a checked constructor, so every fixture is Optional and a claim over one that did not
-// construct is false, never vacuously true.
 fn arm64_chain() -> SiteEdgeServedChain? {
   site_edge_served_chain(
     architecture: Aarch64,
@@ -271,8 +267,6 @@ test fn unknown_machine_gets_no_boot() -> Bool {
   })
 }
 
-// WRONG-ARCHITECTURE RED: code 7 is the IANA x64 UEFI class, recognized, and an arm64-only edge serves no
-// chain for it, so it is refused BY NAME at the measured class, never served the arm64 loader.
 test fn an_x86_client_on_an_arm64_only_edge_is_refused_by_class() -> Bool {
   admit(roster: arm64_roster(macs: [known_mac]), observed: healthy_observed(), request: x86_request(mac: known_mac), expect: a => match class_not_served(admission: a) {
     Present { value: SiteEdgeClientClassNotServed { client: c } } => c == UefiX86_64
@@ -281,7 +275,6 @@ test fn an_x86_client_on_an_arm64_only_edge_is_refused_by_class() -> Bool {
   })
 }
 
-// THE OTHER DIRECTION: an edge serving only the amd64 chain refuses an arm64 client by its class.
 test fn an_edge_serving_only_amd64_refuses_the_arm64_class() -> Bool {
   admit(roster: amd64_roster(macs: [known_mac]), observed: healthy_observed(), request: arm64_request(mac: known_mac), expect: a => match class_not_served(admission: a) {
     Present { value: SiteEdgeClientClassNotServed { client: c } } => c == UefiArm64
@@ -290,8 +283,6 @@ test fn an_edge_serving_only_amd64_refuses_the_arm64_class() -> Bool {
   })
 }
 
-// CODE 9 IS EBC (IANA), NOT x86-64: RFC 4578's table printed 9 as EFI x86-64, and dnsmasq's names follow it.
-// The registry's inverse has no member for 9, so it is carried as read and refused, never guessed.
 test fn code_nine_is_not_guessed_onto_x86_64() -> Bool {
   admit(roster: both_roster(macs: [known_mac]), observed: healthy_observed(), request: EdgeClientRequest { mac: known_mac, arch_code: 9 }, expect: a => match a {
     SiteEdgeUnknownArchitectureRefused { arch_code: c } => c == 9
@@ -304,8 +295,6 @@ test fn code_nine_is_not_guessed_onto_x86_64() -> Bool {
   })
 }
 
-// X86 ADMITTED AS DATA: the edge with the Ubuntu amd64 chain row added admits a known x86 client whose
-// offer named shim, and the established edge's x86 transport is the shim at the rendered server.
 test fn an_edge_with_the_amd64_row_admits_a_known_x86_client() -> Bool {
   admit(
     roster: both_roster(macs: [known_mac]),
@@ -329,7 +318,6 @@ test fn an_edge_with_the_amd64_row_admits_a_known_x86_client() -> Bool {
   )
 }
 
-// AN x86 CLIENT OFFERED THE ARM FILENAME IS REFUSED ON DISCOVERY: the hint is its own chain's first stage.
 test fn an_x86_client_offered_the_arm64_loader_is_refused() -> Bool {
   admit(roster: both_roster(macs: [known_mac]), observed: healthy_observed(), request: x86_request(mac: known_mac), expect: a => match a {
     SiteEdgeDiscoveryRefused { refusal: OfferedFilenameMismatch { offered: f, observation: _, observed_at: _ } } => (f as String) == (chainloader_filename as String)
@@ -355,7 +343,6 @@ test fn failed_https_fetch_alone_unestablishes_the_edge() -> Bool {
   admit(roster: arm64_roster(macs: [known_mac]), observed: observed_with(offer: boot_offer(mode: proxy_dhcp, filename: chainloader_filename), reachability: reach(dns: ok(), route: ok(), https: failed())), request: arm64_request(mac: known_mac), expect: a => not_established_with(admission: a, expected: [BootNetworkAxisProbeFailed { axis: BootNetworkGlobalHttps, observation: obs, observed_at: 1788000000000 }]))
 }
 
-// A PROBE THAT FAILED AND A PROBE NOBODY RAN ARE DIFFERENT DEFICITS on the same axis.
 test fn an_unprobed_dns_axis_is_unobserved_not_failed() -> Bool {
   admit(roster: arm64_roster(macs: [known_mac]), observed: observed_with(offer: boot_offer(mode: proxy_dhcp, filename: chainloader_filename), reachability: reach(dns: BootNetworkProbeUnobserved, route: ok(), https: ok())), request: arm64_request(mac: known_mac), expect: a => not_established_with(admission: a, expected: [BootNetworkAxisUnobserved { axis: BootNetworkDns }]))
 }
@@ -373,10 +360,6 @@ test fn offer_with_other_filename_is_refused_with_the_offered_name() -> Bool {
   })
 }
 
-// THE REAL ROUTE, on the measured facts: mtcollins1's own MAC and option-93 code against the first
-// segment's roster. The segment's router answered with an address and no boot filename, so the known
-// ARM64 client is refused as an ADDRESS-ONLY OFFER carrying that observation -- on discovery, not on
-// identity or architecture.
 test fn mtcollins1_on_its_measured_segment_is_not_yet_admitted() -> Bool {
   match first_onboarding_known_client_mac {
     MacParseFailed { error: _ } => false
@@ -399,7 +382,6 @@ test fn mtcollins1_on_its_measured_segment_is_not_yet_admitted() -> Bool {
   }
 }
 
-// THE ROSTER IS THE MEASURED HOST NIC, PARSED: 28:c1:3c:8a:d6:4a, not re-authored octets.
 test fn the_landed_roster_parses_to_the_measured_host_nic() -> Bool {
   match first_onboarding_known_client_mac {
     MacParseFailed { error: _ } => false
@@ -407,9 +389,6 @@ test fn the_landed_roster_parses_to_the_measured_host_nic() -> Bool {
   }
 }
 
-// THE ARM LINE IS A pxe-service: in proxy mode dnsmasq offers a boot file only through pxe-service (man
-// page), and the client system type is the integer 11, never dnsmasq's name. The rendering passes the
-// same readback judgment a host's bytes are put through.
 test fn proxy_dhcp_config_boots_only_known_arm64() -> Bool {
   holds(roster: arm64_roster(macs: [known_mac]), claim: r => {
     let cfg = site_edge_proxy_dhcp_config(network_address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 0), roster: r, tftp_directory: "/srv/edge-tftp")
@@ -427,7 +406,6 @@ test fn proxy_dhcp_config_boots_only_known_arm64() -> Bool {
   })
 }
 
-// BOTH ROWS RENDER, each on its own integer client type, and nothing else offers a boot file.
 test fn an_edge_with_both_rows_renders_one_pxe_service_per_class() -> Bool {
   holds(roster: both_roster(macs: [known_mac]), claim: r => {
     let cfg = site_edge_proxy_dhcp_config(network_address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 0), roster: r, tftp_directory: "/srv/edge-tftp")
@@ -439,9 +417,6 @@ test fn an_edge_with_both_rows_renders_one_pxe_service_per_class() -> Bool {
   })
 }
 
-// READBACK RED: bytes read off a host -- not this renderer, which cannot spell dhcp-boot -- that put a
-// dhcp-boot line under a proxy dhcp-range are refused with the line located; the same line outside proxy
-// mode is a different standing.
 test fn a_proxy_config_carrying_dhcp_boot_is_refused_at_readback() -> Bool {
   let bad = "port=0\ndhcp-range=192.168.1.0,proxy\ndhcp-match=set:efi-arm64,option:client-arch,11\ndhcp-boot=tag:efi-arm64,snponly.efi,srv4,192.168.1.196\nenable-tftp\n"
   let not_proxy = "dhcp-range=192.168.1.100,192.168.1.200\ndhcp-boot=pxelinux.0\n"
@@ -452,8 +427,6 @@ test fn a_proxy_config_carrying_dhcp_boot_is_refused_at_readback() -> Bool {
   }) && dnsmasq_proxy_boot_standing(config: not_proxy) == DnsmasqNotProxyMode
 }
 
-// TWO CHAINS MAY NOT CLAIM ONE TFTP PATH: an amd64 chain reusing snponly.efi beside the arm64 chain is a
-// located collision; the arm64 plus Ubuntu amd64 roster has none.
 test fn served_path_collisions_are_located() -> Bool {
   let clashing = site_edge_served_chain(
     architecture: X86_64,
@@ -476,8 +449,6 @@ test fn served_path_collisions_are_located() -> Bool {
     })
 }
 
-// THE UBUNTU amd64 CHAIN'S TRUST IS TYPED PER MEMBER: shim by the firmware db, GRUB by shim's vendor
-// certificate, the kernel by shim-lock; grub.cfg and the initrd by nobody.
 test fn the_amd64_chain_states_each_members_verifier() -> Bool {
   let c = ubuntu_network_boot_loader_chain(chain: noble_numbat_2404_3_amd64_uefi_network_boot_chain)
   map(c.members.tail, m => m.served_path as String) == ["grubx64.efi", "grub/grub.cfg", "vmlinuz", "initrd"]
@@ -486,8 +457,6 @@ test fn the_amd64_chain_states_each_members_verifier() -> Bool {
     && map(filter(c.members.tail, m => network_boot_loader_member_is_authenticated(member: m) == false), m => m.served_path as String) == ["grub/grub.cfg", "initrd"]
 }
 
-// THE ROUTE THE JOIN CHECKS IS THE SERVER THE CONFIG NAMES: an admitted edge's transport carries a
-// tftp_root built from the roster's tftp_server_address, the same address the pxe-service line renders.
 test fn admitted_edge_tftp_route_is_the_rendered_server() -> Bool {
   admit(roster: arm64_roster(macs: [known_mac]), observed: healthy_observed(), request: arm64_request(mac: known_mac), expect: a => match a {
     SiteEdgeClientAdmitted { standing: SitePxeEdgeEstablished { receipt: r } } =>
@@ -505,11 +474,6 @@ test fn admitted_edge_tftp_route_is_the_rendered_server() -> Bool {
   })
 }
 
-// ── The arm64 install chain beside the arm64 default chain ─────────────────────────────────────
-// merry-fox-82's conditions for the arm64 Ubuntu chain: the iPXE row stays the class's default, the install
-// chain is offered only to a client an install binding names, and an unbound MAC gets no install path. The
-// fixture digests are content hashes of the served path, so the two Ubuntu chains' grub/grub.cfg carry equal
-// digests, as the converge's one fallback rendering does.
 fn arm64_install_chain(grub_cfg_digest_seed: String) -> SiteEdgeServedChain? {
   let c = ubuntu_network_boot_loader_chain(chain: noble_numbat_2404_3_arm64_uefi_network_boot_chain)
   site_edge_served_chain(
@@ -552,9 +516,6 @@ fn offered_first_stage(roster: SiteEdgeRoster, mac: Eui48Address) -> String {
   }
 }
 
-// THE BOUND CLIENT GETS THE INSTALL CHAIN, every other known arm64 client the iPXE default; the rendering says
-// the same with exclusive tags: the default line requires the install tag UNSET, the install line requires it SET,
-// and only the bound MAC carries it. One dhcp-match for the arm64 class however many chains it has.
 test fn an_install_bound_arm64_client_alone_reaches_the_install_chain() -> Bool {
   holds(roster: three_chain_roster(install_macs: [install_mac], grub_cfg_digest_seed: "grub/grub.cfg"), claim: r => {
     let cfg = site_edge_proxy_dhcp_config(network_address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 0), roster: r, tftp_directory: "/srv/edge-tftp")
@@ -571,8 +532,6 @@ test fn an_install_bound_arm64_client_alone_reaches_the_install_chain() -> Bool 
   })
 }
 
-// RED: WITH NO INSTALL BINDING, NO MAC CARRIES THE INSTALL TAG, so the install line reaches nobody and every
-// arm64 client, the would-be install client included, is offered the iPXE default.
 test fn an_unbound_mac_gets_no_install_path() -> Bool {
   holds(roster: three_chain_roster(install_macs: [], grub_cfg_digest_seed: "grub/grub.cfg"), claim: r => {
     let cfg = site_edge_proxy_dhcp_config(network_address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 0), roster: r, tftp_directory: "/srv/edge-tftp")
@@ -582,9 +541,7 @@ test fn an_unbound_mac_gets_no_install_path() -> Bool {
   })
 }
 
-// SHARING ONE FALLBACK FILE IS NOT A COLLISION WHEN THE BYTES ARE ONE; the same path with other bytes is.
 test fn a_shared_grub_cfg_collides_only_when_its_bytes_differ() -> Bool {
   holds(roster: three_chain_roster(install_macs: [install_mac], grub_cfg_digest_seed: "grub/grub.cfg"), claim: r => length(site_edge_served_path_collisions(roster: r)) == 0)
     && holds(roster: three_chain_roster(install_macs: [install_mac], grub_cfg_digest_seed: "a different rendering"), claim: r => map(site_edge_served_path_collisions(roster: r), q => q as String) == ["grub/grub.cfg"])
 }
-

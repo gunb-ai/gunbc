@@ -11,10 +11,8 @@ import gunbc.workspace_allocation { WorkspaceReservation, workspace_reservation_
 import gunbc.auth.approval_capability { utc_instant_is_canonical, utc_instant_before, utc_instant_seconds_after }
 import extdeps.languages.json.emit { JsonValue, json_null, json_int, serialize_json }
 
-// THE ONE DECLARATION OF THE FIRST-READY SLOT FAMILY (see FabricStorageSlotMember for the shape).
 data workspace_milestone_slots: FabricStorageSlotMember = FabricStorageSlotMember { member: "workspace-first-ready" as NonEmptyStr }
 
-// THE MILESTONE STORE, SEALED: workspace_milestone_store is the one mint (binding in, member from the declaration, no path).
 type WorkspaceMilestoneStore sole_constructor { binding: FabricStorageBinding, member: NonEmptyStr }
 
 fn workspace_milestone_store(binding: FabricStorageBinding) -> WorkspaceMilestoneStore {
@@ -25,7 +23,6 @@ fn workspace_first_ready_key(store: WorkspaceMilestoneStore, reservation: Worksp
   concat(concat(store.member as String, "-"), serialize_content_hash(hash: content_hash_of_value(value: serialize_json(v: workspace_reservation_json(reservation: reservation)) as NonEmptyStr)) as String) as NonEmptyStr
 }
 
-// The immutable incarnation key makes subsequent ready observations retain the first clock.
 fn workspace_record_first_ready(store: WorkspaceMilestoneStore, reservation: WorkspaceReservation, observed_at: Timestamp) -> Bool {
   if !utc_instant_is_canonical(t: observed_at) { false }
   else { match admit_cas_attempt_for_derived_payload(key: workspace_first_ready_key(store: store, reservation: reservation), expected: ExpectSlotAbsent, proposed: observed_at as NonEmptyStr) {
@@ -45,13 +42,11 @@ fn workspace_first_ready_at(store: WorkspaceMilestoneStore, reservation: Workspa
   }
 }
 
-// Unknown clocks and backwards readings are absent, never a synthetic zero duration.
 fn workspace_observed_duration(later: Timestamp, earlier: Timestamp) -> JsonValue {
   if !utc_instant_is_canonical(t: later) || !utc_instant_is_canonical(t: earlier) || utc_instant_before(a: later, b: earlier) { json_null() }
   else { json_int(n: utc_instant_seconds_after(later: later, earlier: earlier)) }
 }
 
-// Released.observed_at is the actual successful cleanup publication, never lease expiry.
 fn workspace_release_to_clean_seconds(allocation: WorkspaceAllocation) -> JsonValue {
   if allocation.phase != WorkspaceReleased { json_null() }
   else { workspace_observed_duration(later: allocation.observed_at, earlier: allocation.retired_at) }

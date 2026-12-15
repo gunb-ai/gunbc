@@ -25,8 +25,6 @@ import gunbc.runner.runner_microvm_cell_readiness { StoreRootOwned, StoreNotRoot
 import gunbc.runner.runner_microvm_cell_readiness_store { OwnershipRead, OwnershipUnread }
 import gunbc.fleet.fleet_host_budget { HostAllocationConserves }
 
-// The installed controller calls this under its slot incarnation and the fleet apply's host
-// mutation exclusion. Intent fields never stand in for host observations. No operation writes.
 fn workspace_observe_commissioning_admission(provenance: WorkspaceCommissioningProvenance,
   release_dir: NonEmptyStr, login: NonEmptyStr, network: SlotNetworkSanitationSubject) -> WorkspaceCommissioningAdmission {
   if !workspace_commissioning_mutation_held(slot_key: runner_slot_instance_name(slot: provenance.slot), plan_hash: provenance.plan_hash) {
@@ -64,9 +62,6 @@ fn workspace_observe_commissioning_admission(provenance: WorkspaceCommissioningP
 
 }
 
-// Repeated before every phase, including recovery after initial readiness was written. A free
-// nonzero generation is history, not a never-acquired slot. Unknown queued effects must be
-// drained by the enclosing host mutation transition; this read does not claim to cancel them.
 fn workspace_commissioning_no_hold_refusal(provenance: WorkspaceCommissioningProvenance) -> String? {
   match fabric_allocation_store(tree: host_state_tree()) {
   FabricAllocationStoreUnready { detail: _ } => Present { value: "allocation history root is missing, unreadable or outside root custody" }

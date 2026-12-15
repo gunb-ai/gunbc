@@ -12,11 +12,6 @@ import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
   cmp_at_least,
 }
 
-// ONE alias/expansion pair (`IntBox = Boxed<Int>` against `Boxed<Int>`) pushed through every check that
-// compares types. Each arm must accept: the alias IS its expansion (gunbc.design_argument::closed_grounded_substrate: identity by resolved
-// declaration). A refusing arm names a site that still decides alias identity by spelling.
-// gunbc.recurring_failure_mode a_rule_is_applied_at_the_site_that_prompted_it_and_not_its_sibling.
-
 data if_source: String = "module probe_alias_if\nimport std.types { Int, Bool }\ntype Boxed<T> { v: T }\ntype IntBox = Boxed<Int>\nfn p(c: Bool, a: IntBox, b: Boxed<Int>) -> Boxed<Int> { if c { a } else { b } }\n"
 
 test fn w_alias_and_expansion_agree_at_if() -> CompileFixtureRow {
@@ -105,9 +100,6 @@ test fn w_alias_and_expansion_agree_at_function_type() -> CompileFixtureRow {
   )
 }
 
-// CONTROLS. A zero is only readable beside a nonzero: the first must accept (the probe preamble itself
-// compiles clean) and the second must refuse (a genuine mismatch is counted), or the arms above measure
-// the probe and not the alias.
 data control_clean_source: String = "module probe_alias_ctl_ok\nimport std.types { Int, Bool }\ntype Boxed<T> { v: T }\ntype IntBox = Boxed<Int>\nfn p(b: Boxed<Int>) -> Boxed<Int> { b }\n"
 
 test fn w_control_without_alias_crossing_is_clean() -> CompileFixtureRow {
@@ -295,10 +287,6 @@ test fn w_primitive_alias_and_kernel_agree_at_function_type() -> CompileFixtureR
   )
 }
 
-// ONE RELATION, SETTLED ARGUMENTS. alias_settled_agree decides alias identity by resolved declaration AND settles
-// applied arguments; the name-level seam that stopped at the head is deleted. Each RED is the refusal of an
-// alias-keyed mismatch (same head, differing argument) on the real acceptance path; each POSITIVE beside it is the
-// accepted pair. Executed revert arm (main mirrors): these REDs are refused on main too, by an independent check, so they are regression controls for the one relation, not discriminators of the name-relation fold.
 data alias_arg_mismatch_if_source: String = "module probe_alias_arg_bad_if\nimport std.types { Int, Bool }\ntype Inner<T> { v: T }\ntype IntInner = Inner<Int>\nfn p(c: Bool, a: IntInner, b: Inner<Bool>) -> Inner<Int> { if c { a } else { b } }\n"
 
 test fn w_alias_keyed_argument_mismatch_is_refused_at_if() -> CompileFixtureRow {
@@ -310,7 +298,6 @@ test fn w_alias_keyed_argument_mismatch_is_refused_at_if() -> CompileFixtureRow 
   )
 }
 
-// NAME-LEVEL SITE: a record literal names its type by a bare name; its field mismatch is refused (on main as well).
 data alias_arg_mismatch_lit_source: String = "module probe_alias_arg_bad_lit\nimport std.types { Int, Bool }\ntype Inner<T> { v: T }\ntype IntInner = Inner<Int>\nfn take(x: IntInner) -> Int { 0 }\nfn p() -> Int { take(x: Inner { v: true }) }\n"
 
 test fn w_alias_keyed_argument_mismatch_is_refused_at_literal() -> CompileFixtureRow {

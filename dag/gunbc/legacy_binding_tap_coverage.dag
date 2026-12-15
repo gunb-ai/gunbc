@@ -7,57 +7,15 @@ import gunbc.rust_item_identity {
   rust_item_declaration_ref_key,
 }
 
-// SLICE 0B.1a OF THE ROUTER-AUTHORITY MIGRATION: THE DECISION-SITE RETENTION CENSUS. IT MEASURES
-// WHERE A TAP COULD BE PLACED AND TAPS NOTHING.
-//
-// WHY THIS EXISTS BEFORE ANY BOUNDARY JOIN. The exact consumer relation -- consuming declaration x
-// consumed authority -- is what makes a replacement cut's population exact and what decides whether
-// a residue occurrence goes loud or silent when X is deleted. The ruled construction is to observe
-// the decisions the compiler ALREADY makes, keyed by the parser-minted occurrence identity, rather
-// than to build a second source scanner or to reconstruct resolution from outside. Reconstructing
-// it would be authority substitution: the answer would be what a reimplementation believes, not
-// what the compiler selected.
-//
-// BUT A TAP CANNOT BE PLACED WHERE THE INFORMATION IS ALREADY GONE, and which sites have already
-// lost it is not knowable by reading a type name. So the first output is not the relation. It is
-// this: for every decision surface that answers an authored reference, does exact OCCURRENCE
-// identity and exact TARGET identity coexist there? Where they do, tap. Where one has been erased,
-// the seam must be threaded before any tap is sound, and until then the family refuses.
-//
-// TWO INDEPENDENT AXES, AND THE CENSUS EXISTS BECAUSE THEY MEASURED DIFFERENTLY. Reading the seed
-// found sites that erase the target identity they computed AND sites that carry it through both
-// their success and failure arms -- so the axis discriminates rather than reporting one uniform
-// answer, which is the difference between a measurement and a decoration.
-//
-// WHAT THIS CENSUS IS NOT: it is not a tap, not a relation, and not a claim that any site is
-// currently observable. Its standing counts what is tappable now and what needs threading first,
-// and those counts are DERIVED from the two axes rather than stored -- a transcribed verdict beside
-// the facts that produce it is a second authority for one fact, and it is the shape that lets a
-// site read as tappable after an edit made it not.
-
-// DOES THE SITE RECEIVE THE PARSER-MINTED OCCURRENCE IDENTITY? The occurrence-identity law is that
-// identity comes from the shared graph-scoped allocator -- never a filename, span, authored
-// spelling, structural node equality, or content hash. So a site keyed by anything else has not
-// merely a weaker identity but NO usable one: recovering it later by matching a name or a span is
-// exactly what that law forbids, which is why the absent arm names what the site IS keyed by rather
-// than treating the key as a near-miss.
 type OccurrenceIdentityAtSite
   = OccurrenceIdentityExact
   | OccurrenceIdentityAbsent { keyed_by: NonEmptyStr }
 
-// DOES THE SITE'S OUTCOME CARRY THE EXACT TARGET IT SELECTED? Three states, and the middle one is
-// the finding: a site can COMPUTE the exact identity, use it to make its decision, and then project
-// a less informative carrier downstream. That is not a missing capability, it is a discarded one,
-// and it is repaired by widening an outcome rather than by threading a new input -- a different
-// remedy, which is why it is not folded into either neighbour.
 type TargetIdentityInOutcome
   = TargetIdentityExactInOutcome { carrier: NonEmptyStr }
   | TargetIdentityComputedThenErased { computed_as: NonEmptyStr, erased_into: NonEmptyStr }
   | TargetIdentityNotComputed { reason: NonEmptyStr }
 
-// WHICH AUTHORED REFERENCES THE SITE ANSWERS. A site that answers none is not a gap -- it is out of
-// this producer's denominator entirely, and it is carried so that "surveyed and irrelevant" cannot
-// be confused with "unsurveyed". There is deliberately no arm for a family this producer ignores.
 type AnsweredReferenceFamily
   = BareCallableReference
   | QualifiedCallableReference
@@ -73,9 +31,6 @@ type DecisionSiteObservation {
   target_identity: TargetIdentityInOutcome
 }
 
-// A SURFACE THE CENSUS COULD NOT READ IS A COUNTED REFUSAL, NEVER AN ABSENT ROW. A decision surface
-// left out of the roster and a decision surface with nothing to report render identically once the
-// roster is the only output, and they have opposite meanings for anyone pricing the tap.
 type TapCoverageRefusal
   = DecisionSurfaceUnsurveyed { surface: NonEmptyStr, cause: NonEmptyStr }
   | DecisionSurfaceUncitable { surface: NonEmptyStr, cause: NonEmptyStr }
@@ -93,8 +48,6 @@ type TapCoverageRefusalCause
   | SiteAnswersNothingAndIsCounted { site_key: NonEmptyStr }
   | CensusSurveysNoSite
 
-// THE STANDING'S COUNTS ARE DERIVED, and the two triage classes the slice asked for are computed
-// from the axes rather than authored beside them.
 type TapCoverageStanding
   = LegacyBindingTapCoverageObserved {
       surveyed_sites: Int
@@ -140,28 +93,12 @@ fn site_answers_an_authored_reference(o: DecisionSiteObservation) -> Bool {
   fold(o.families, init: false, f: fn(acc, x) { acc || family_answers_an_authored_reference(f: x) })
 }
 
-// TAPPABLE MEANS BOTH HALVES ARE PRESENT AT THE SAME PLACE. Either half alone is worthless: an
-// exact target with no occurrence identity cannot be attributed to the reference that asked for it,
-// and an exact occurrence with an erased target records that something was selected without
-// recording what.
 fn site_is_tappable_now(o: DecisionSiteObservation) -> Bool {
   site_answers_an_authored_reference(o: o)
     && occurrence_identity_is_exact(a: o.occurrence_identity)
     && target_identity_is_exact(t: o.target_identity)
 }
 
-// THE TWO REMEDY COUNTS ARE SEPARATE AND THEY OVERLAP, and this is a correction rather than an
-// elaboration. A single not-tappable count was authored here first, defined as answers-a-reference
-// AND NOT tappable -- which, because tappable is a conjunction over two axes, reported the same
-// number for a site missing its occurrence identity and a site whose target was erased. Those need
-// OPPOSITE repairs: one threads an INPUT into the decision site, the other widens an OUTCOME to
-// retain what the site already selected. This module's own note says exactly that, and then the
-// derived count collapsed it -- the census contradicting itself in the one place a reader takes the
-// number from rather than the prose.
-//
-// THE AXES ARE INDEPENDENT, SO THE COUNTS DO NOT PARTITION THE POPULATION. A site deficient on both
-// inhabits both counts, and that is correct rather than double-counting: it owes both repairs. A
-// partition would force it into one, which is the collapse again in a tidier shape.
 fn site_requires_occurrence_identity_threading(o: DecisionSiteObservation) -> Bool {
   site_answers_an_authored_reference(o: o) && !occurrence_identity_is_exact(a: o.occurrence_identity)
 }
@@ -183,7 +120,6 @@ type SiteDupState {
   causes: List<TapCoverageRefusalCause>
 }
 
-// ONE CAUSE PER EXCESS ROW, not one per roster row: N rows under one key produce N-1 causes.
 fn site_duplicate_causes(sites: List<DecisionSiteObservation>) -> List<TapCoverageRefusalCause> {
   let final = fold(
     sites,

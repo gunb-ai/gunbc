@@ -32,89 +32,16 @@ import std.roster_frontier { FrontierRow, PathSubject }
 import gunbc.non_fold_residue { nfr_dissolve_owning_fold, nfr_reason_typed_census_ca5ed1724b }
 import std.integer { int_to_decimal_string }
 
-// A RUNNER-THROUGHPUT ASSESSMENT SAYS WHETHER A SELECTED OFFER DELIVERS, AND NOTHING ELSE.
-//
-// Mt. Collins unit 1 booted under the modeled approval gate (the census lane's boot 22). Booting
-// is not qualifying: a host that reaches userspace with 160 threads and 250 GiB has established
-// nothing about how much fleet work it can carry, and the fleet's capacity vocabulary must not be
-// allowed to read a hardware census as a capacity class.
-//
-// SELECTION PRECEDES THE ASSESSMENT (gunbc.design_argument::selection_precedes_convergence; operator hold on gunbc#11722, 2026-09-19).
-// The selected offer, the requirements the offer is claimed to deliver, the selected conserving
-// host allocation, the selected slot, the sampling policy and the baseline wall allowance are INPUTS --
-// `SelectedRunnerQualification` -- chosen by the fleet before any run and projected from the
-// fleet's own authorities by `gunbc.runner.runner_throughput_selection`, which also carries the
-// independently selected `ExecutorSanction` the fabric admits on. This module mints none of them:
-// an earlier draft derived the sanction and the supply row FROM the assessment, which reversed
-// `gunbc.fabric.fabric_executor_class`'s meaning (a sanction is permission decided before fungibility,
-// not a performance conclusion) and let the same fast run be labelled either class. What this
-// module produces is an assessment bound to that exact selection, and the fabric's existing
-// admission -- `product.fabric.capacity_admission admit_delivered_offer` through
-// `product.fabric.node_qualification OfferClaimsRunnerDelivery` -- joins policy and qualification.
-//
-// WHY THIS MODULE IS A LEAF AND THE SELECTION MODULE IS NOT. product.fabric.node_qualification
-// imports this module for the assessment type, so this module's import closure joins the fabric's.
-// Measured on the seed at gunbc#11722 (2026-09-20): adding an import edge from that closure to
-// gunbc.build_cache.build_cache_instance -- through gunbc.runner.runner_slot_allocation, gunbc.fleet.fleet_host_budget or
-// gunbc.fabric.fabric_executor_class, each already reachable in the closure by other paths -- makes
-// gunbc.harness.harness_backend's bare `split` and `last` fail to resolve, with the module set
-// unchanged. That is a seed resolution defect reported to the parent lane, not a modeling fact, and
-// this module routes around it: the fleet authorities are consumed one module up and projected
-// into the carriers below, so the sealed record and the fold stay reachable from the fabric.
-// DECLARED DEPARTURE (gunbc.design_argument::conformance), not silence: the split exists for that defect and for
-// nothing else, and it is owned by dashboard work item adhoc-3bd6c9ef-59c ("seed: import-edge
-// shape changes bare algebra-template receiver inference in an unrelated module", eager-owl-205);
-// when that lane names the mechanism and lands its red, this annotation retires and the split is
-// reconsidered.
-//
-// THE OBSERVED RUN IS PRODUCER-OWNED AND SEALED. `ObservedRunnerQualificationRun` carries every
-// identity the assessment joins on -- host, program, revision, image and runtime, slot unit and
-// incarnation, the EFFECTIVE unit properties read back, every subject step's wall and memory receipt
-// (whose limit is the bound), the workspace locus as READ -- and nothing in it is copied from the selection.
-// It is `sole_constructor`: only `observed_run` mints one, and the producer that will call it is a
-// declared frontier below. The assessment is `sole_constructor` too, minted only by
-// `assess_runner_throughput`, whose first act is the SUBJECT JOIN: a run from another host,
-// another program with the same step count, another cgroup, an NVMe-backed workspace, or a unit
-// whose effective bound is not the selected bound is refused by name on the axis that differs.
-// An admitted disposition cannot be authored: there is no constructor for it outside this module.
-//
-// NOTHING HERE IS A NEW BENCHMARK, AND THE BASELINE IS NOT A LITERAL (operator decision A, 2026-10-27). Every
-// instrument is one today's required floor already emits: each subject step's wall from the job record and its
-// gunbc test memory receipt. Walls are judged against the SAME steps of the same revision run on an existing fleet host
-// (FleetBaselineRun), under an allowance the selection supplies as policy. The conclusion is NARROWED to what is
-// assessed (`assessed_facts`): the slot memory envelope over every step and every step's wall against the baseline.
-//
-// EACH AXIS IS THREE-VALUED, AS product.fabric.node_qualification RULES: holds with the numbers,
-// falls short with the numbers, or unread. Unread is never agreement and there is no Bool that
-// answers false for it. Sampling is a supplied policy and aggregation is conservative per axis --
-// minimum width, maximum peak and wall, unread dominating -- so no single internally
-// chosen run speaks for axes it did not measure.
-
-// ── THE WORKLOAD: TODAY'S FLOOR AT A PINNED REVISION ─────────────────────────────────────────
-//
-// `program` names the producer (gunbc.fabric.fabric_witness_run floor_work_contract names the same one) and
-// `revision` pins the corpus it walked. Two runs differing in either measured different work. The floor is the
-// required job's own work (gunbc.runner.runner_qualification_floor_job): a seed build, then one gunbc test step per
-// gunbc.emitted_subject_build_gate emitted_subject_build_rows row. The withdrawn floor's calibration specimen is gone
-// with it (gunbc.plans.mtcollins1_ci_service_legs (deleted 2026-11-08) G3, operator decision A).
 type FloorWorkloadPin {
   program: NonEmptyStr
   revision: CommitSha
 }
 
-// THE RUNTIME THE WORKLOAD RAN IN IS SELECTED, NOT MERELY OBSERVED. The pin says what work ran; this
-// says what it ran IN -- the runner image by its measured digest and the toolchain closure inside it.
-// Two runs of one pinned workload in different images measured different subjects, so both are join
-// axes; before this carrier existed the observed run carried both and nothing compared them.
 type SelectedRunnerRuntime {
   image_digest: NonEmptyStr
   runtime_closure: NonEmptyStr
 }
 
-// WHERE THE WORKSPACE BYTES LAND IS ONE FACT WITH THREE ANSWERS. The selection DECLARES a backing;
-// the observed run carries the locus as READ; the join compares them. On a diskless live host a
-// tmpfs workspace is charged to the cgroup that faults its pages in, so the peak is
-// workspace-inclusive, and a peak taken over NVMe is a different number for the same work.
 type WorkspaceBacking
   = RamBackedTmpfs
   | HostLocalDisk
@@ -141,19 +68,6 @@ fn workspace_locus_eq(a: WorkspaceBytesLocus, b: WorkspaceBytesLocus) -> Bool {
   }
 }
 
-// ── THE INSTRUMENT READINGS, ONE PER RUN ──────────────────────────────────────────────────────
-
-// EACH SUBJECT STEP'S WALL AND MEMORY RECEIPT, read from the run by gunbc.runner.runner_qualification_subject_readings
-// (SubjectStepReading): the step's own start and completion times from the job record, and the receipt gunbc test
-// printed at the step's bounding cgroup. The withdrawn floor's per-phase walls over required_ci_phases, its eval-step
-// count and its calibration rate are deleted, not carried unread (operator decision A, 2026-10-27).
-
-// THE UNIT'S PROPERTIES AS systemd REPORTS THEM AFTER THE RUN STARTED -- what bound the run, as
-// opposed to what was asked for. The join compares them to the selected slot. THE CPU QUOTA IS
-// CARRIED AS A PROJECTION of gunbc.runner.runner_slot_desired RunnerSlotCpuQuota: a thread count when
-// a ceiling is declared, absent when the fleet declares none (SlotCpuQuotaUnbounded), the same
-// projection on both sides of the join; gunbc.runner.runner_throughput_selection performs it for the
-// selected side, and the producer reads CPUQuotaPerSecUSec=infinity as absent for the observed.
 type SlotQuotaThreads = HardwareThreadCount?
 
 type EffectiveSlotProperties {
@@ -174,13 +88,6 @@ fn cpu_quota_eq(a: SlotQuotaThreads, b: SlotQuotaThreads) -> Bool {
   }
 }
 
-// ── THE OBSERVED RUN: SEALED, PRODUCER-OWNED ──────────────────────────────────────────────────
-//
-// sole_constructor: no module but this one can write the record, and this module writes it in
-// exactly one place, `observed_run`, from readings. The producer that will call it -- the
-// collect stage of the route parsing the run's own rows -- is the frontier
-// `qualification_run_producer_frontier`; when it lands, `admit_callers` on `observed_run` names
-// it and the witness's fixture route closes.
 type ObservedRunnerQualificationRun sole_constructor {
   run: GitHubWorkflowRunId
   attempt_label: NonEmptyStr
@@ -226,22 +133,10 @@ fn observed_run(
   }
 }
 
-// ── THE SELECTION: EVERYTHING THE ASSESSMENT CONSUMES AND NEVER MINTS ─────────────────────────
-
-// THE HOST ALLOCATION IS A RECEIPT, NOT FACTS TO RE-PLAN FROM. `gunbc.fleet.fleet_host_budget
-// fleet_host_plan_for` derives the plan (refusing on unverified oomd,
-// an unset headroom) and `host_allocation_verdict` says whether it conserves with the control plane
-// charged; `gunbc.runner.runner_throughput_selection selected_host_allocation` projects the two into this
-// carrier, admitting the slice and the effective runner CPU cap only when the plan derived AND the
-// allocation conserves, and carrying the fleet's own reason otherwise. The assessment reads the
-// slice and the cap off it and chooses no sibling claim of its own (hold item 4).
 type SelectedHostAllocation
   = HostAllocationAdmitted { runner_slice_cap: ByteSize, effective_runner_cpu_cap: HardwareThreadCount }
   | HostAllocationRefused { cause: NonEmptyStr }
 
-// THE SELECTED SLOT IS THE FLEET'S RunnerSlotDesired PROJECTED to the properties the join reads,
-// plus the unit it will run as, and the floor's minimum viable armed budget the high line must
-// clear (`gunbc_floor_minimum_viable_armed_budget`, carried by the selection module).
 type SelectedSlot {
   unit: NonEmptyStr
   memory_max: ByteSize
@@ -251,18 +146,9 @@ type SelectedSlot {
   floor_minimum_armed_budget: ByteSize
 }
 
-// HOW MANY RUNS SPEAK, DECIDED BEFORE THE FOLD. ExactlyOneReconciledRun admits one run and refuses
-// a sample of any other size; ConservativePerAxis aggregates every run per axis and refuses a
-// sample below its minimum.
 type SamplingPolicy
   = ExactlyOneReconciledRun
   | ConservativePerAxis { minimum_runs: Int }
-
-// THE WALL ALLOWANCE AGAINST THE FLEET BASELINE IS POLICY THE SELECTION SUPPLIES (operator decision A): each subject
-// step's wall on the subject may be at most numerator/denominator of the same step's wall on the baseline run. The
-// allowance is a declared policy ratio, never a wall literal; the walls it multiplies are both observed. It is
-// std.rational's fraction, whose denominator cannot be zero; a zero numerator is the strictest allowance, not a
-// malformed one, so no ratio this field holds needs a refusal.
 
 type SelectedRunnerQualification<P> {
   offer: SupplierOffer<P>
@@ -278,10 +164,6 @@ type SelectedRunnerQualification<P> {
   wall_allowance: NonzeroNatFraction
 }
 
-// ── THE SUBJECT JOIN ──────────────────────────────────────────────────────────────────────────
-//
-// One axis per identity the run must share with the selection. The first axis that differs is
-// the refusal; nothing downstream is computed over a run that is not the subject's.
 type SubjectJoinAxis
   = HostAxis
   | ProgramAxis
@@ -349,11 +231,6 @@ fn locus_wire(l: WorkspaceBytesLocus) -> String {
   }
 }
 
-// THE BOUND AXIS: every subject step's receipt must report the selected slot's high as the limit that bound it (the
-// receipt's limit_high, read at the step's bounding cgroup). A run with no subject readings, or a step bounded by any
-// other high, ran outside the subject's envelope, so nothing it measured is about the subject: a join refusal, not a
-// memory standing. The comparison is of decoded limits (review 86991): `max` is CgroupMemoryUnlimited and never equals a
-// byte count, whatever its spelling.
 fn receipt_bound_by(limit: CgroupMemoryLimitValue, high: ByteSize) -> Bool {
   match limit {
     CgroupMemoryLimited { bytes: b } => byte_size_count(b: b) == byte_size_count(b: high)
@@ -374,9 +251,6 @@ fn bound_join<P>(selection: SelectedRunnerQualification<P>, run: ObservedRunnerQ
   }
 }
 
-// THE HOST AXES JOIN AGAINST THE SELECTED OFFER'S OWN SHAPE: its hard thread count, and the
-// architecture its CPU envelope states. An offer whose envelope states no architecture made no claim
-// the run could be about, so the join refuses rather than admitting any architecture (section 5).
 fn offer_architecture<P>(selection: SelectedRunnerQualification<P>) -> Architecture? {
   match selection.offer.shape.envelope.cpu {
     Absent => none
@@ -384,8 +258,6 @@ fn offer_architecture<P>(selection: SelectedRunnerQualification<P>) -> Architect
   }
 }
 
-// THE JOIN DECIDES ON THE OPTIONAL, NOT ON ITS SPELLING: an unstated architecture holds for no run,
-// whatever the observed architecture's diagnostic name happens to be.
 fn architecture_joins<P>(selection: SelectedRunnerQualification<P>, observed: Architecture) -> Bool {
   match offer_architecture(selection: selection) {
     Absent => false
@@ -424,14 +296,6 @@ fn first_join_refusal<P>(selection: SelectedRunnerQualification<P>, runs: List<O
   first_refused(joins: map(runs, r => subject_join(selection: selection, run: r)))
 }
 
-// ── THREE-VALUED STANDINGS, ONE PER AXIS ──────────────────────────────────────────────────────
-
-// THE SLOT ENVELOPE MUST HOLD THE FLOOR TWICE OVER: its high line must sit at or above
-// `gunbc_floor_minimum_viable_armed_budget` (or the executor refuses to arm at all), and the
-// MAXIMUM peak over every subject step of every run must sit within that line, or a step was held by the throttle
-// rather than measured -- the censored-lower-bound lesson `gunbc.runner.runner_slot_allocation` records. AND EVERY STEP'S
-// ENVELOPE MUST HAVE HELD (operator decision A, the RED): a receipt that reports the envelope violated, an OOM kill the
-// step added or any swap refuses the qualification whatever its peak, naming the subject.
 type MemoryEnvelopeStanding
   = PeakWithinSlotHigh { peak: ByteSize, high: ByteSize }
   | PeakExceedsSlotHigh { peak: ByteSize, high: ByteSize }
@@ -440,11 +304,6 @@ type MemoryEnvelopeStanding
   | MemoryReceiptDisagreesAt { subject: NonEmptyStr, printed_violated: Bool, verdict: MemoryEnvelopeVerdict }
   | MemoryUnread { reason: NonEmptyStr }
 
-// THE SUBJECT ROSTER IS AN IDENTITY JOIN, NOT A COUNT, IN BOTH DIRECTIONS: every emitted subject row read exactly once,
-// and every reading a declared row (merry-fox side chat on e07e4205). A reading of a subject the roster does not declare
-// is not extra evidence to ignore; it means the run did other work than the roster says, and it refuses by name. The
-// same join holds every assessed run and the baseline (readings_roster_standing), so neither can pass on a roster the
-// other would refuse.
 type SubjectRosterStanding
   = SubjectRosterComplete
   | SubjectMissing { subject: NonEmptyStr }
@@ -452,9 +311,6 @@ type SubjectRosterStanding
   | SubjectUndeclared { subject: NonEmptyStr }
   | SubjectRosterNotAssessed { because: NonEmptyStr }
 
-// THE BASELINE IS OBSERVED, NEVER A LITERAL (operator decision A): a run of the same subject rows at the same revision
-// on an existing fleet host, read through the same decoder (gunbc.runner.runner_qualification_subject_readings) and
-// sealed here. sole_constructor: only observed_baseline mints one, from readings.
 type FleetBaselineRun sole_constructor {
   run: GitHubWorkflowRunId
   host: HostIdentity
@@ -467,9 +323,6 @@ fn observed_baseline(run: GitHubWorkflowRunId, host: HostIdentity, revision: Com
   FleetBaselineRun { run: run, host: host, revision: revision, slot_unit: slot_unit, subjects: subjects }
 }
 
-// EACH SUBJECT STEP'S WALL ON THE SUBJECT, AGAINST THE SAME STEP ON THE BASELINE UNDER THE SELECTED ALLOWANCE. The
-// subject's wall is the maximum over the sample (conservative per axis). A baseline that is not about the same work --
-// taken on the subject host itself, at another revision, or missing a subject -- is not a baseline, and refuses.
 type SubjectWallStanding
   = SubjectWallsWithinBaseline
   | SubjectWallExceedsBaseline { subject: NonEmptyStr, wall: Second, baseline: Second, allowance: NonzeroNatFraction }
@@ -478,9 +331,6 @@ type SubjectWallStanding
   | BaselineRosterDidNotHold { standing: SubjectRosterStanding }
   | SubjectWallsNotAssessed { because: NonEmptyStr }
 
-// THE SLOT COUNT IS READ OFF THE SELECTED ALLOCATION: its runner slice over the selected slot's
-// MemoryMax, and its effective runner CPU cap over the fleet's cores-per-slot policy; the minimum
-// commits. A refused allocation (unsound plan, unchargeable or oversubscribed) derives no width.
 type SlotWidthStanding
   = SlotWidthDerived { by_memory: Int, by_cpu: Int, slots: Int }
   | SlotWidthUnderivable { cause: NonEmptyStr }
@@ -535,8 +385,6 @@ fn max_subject_peak(runs: List<ObservedRunnerQualificationRun>) -> Nat {
   }))
 }
 
-// THE FIRST SUBJECT WHOSE RECEIPT DID NOT HOLD, CARRYING WHY (review 86993): a violated envelope and a receipt whose
-// printed sentence disagrees with its own numbers are different findings, so each keeps its own standing and verdict.
 fn subject_receipt_refusal(s: SubjectStepReading) -> MemoryEnvelopeStanding? {
   match memory_receipt_standing(r: s.receipt) {
     MemoryReceiptHeld => none
@@ -575,11 +423,6 @@ fn max_subject_wall(runs: List<ObservedRunnerQualificationRun>, row: EmittedSubj
     if w > inner { w } else { inner }
   }))
 }
-
-// THE BASELINE'S ROSTER IS JOINED BEFORE ANY WALL IS COMPARED (merry-fox side chat on e07e4205): with two baseline
-// readings of one subject, choosing the first would let the order of the decoder's output pick the comparison. Once
-// the join holds in both directions, the baseline's readings ARE the declared rows, each exactly once, so the comparison
-// walks those readings and never looks a row's wall up (a lookup would need an answer for a row it cannot miss).
 
 fn subject_wall_standing<P>(selection: SelectedRunnerQualification<P>, runs: List<ObservedRunnerQualificationRun>, baseline: FleetBaselineRun, rows: List<EmittedSubjectBuildRow>) -> SubjectWallStanding {
   let allowance = selection.wall_allowance
@@ -624,15 +467,6 @@ fn qualify_slot_width<P>(selection: SelectedRunnerQualification<P>) -> SlotWidth
   }
 }
 
-// ── CONCURRENCY: THE WIDTH IS OBSERVED, NOT ONLY DIVIDED ──────────────────────────────────────
-//
-// qualify_slot_width DIVIDES the admitted slice and CPU cap by the slot shape; that says how many
-// slots the host's budget admits, and nothing about whether that many ran at once and each did its
-// work. Delivering at a width therefore needs a sealed concurrent cohort AT that width
-// (product.capacity.cohort_observation): exactly `slots` seats, all active at one instant, each seat
-// one of the assessed runs -- so every seat is the subject and was measured -- and each seat's work
-// settled as a success. Repeatability sampling (SamplingPolicy) is a different question and stays
-// separate: N runs one after another establish a rate, not a width.
 type RunnerCohortEvidence
   = NoCohortObserved
   | CohortObserved { seal: CohortSeal<GitHubWorkflowRunId> }
@@ -712,8 +546,6 @@ fn concurrency_standing_wire(s: ConcurrencyStanding) -> String {
   }
 }
 
-// ── THE REFUSALS ──────────────────────────────────────────────────────────────────────────────
-
 type ThroughputRefusal
   = SubjectJoinDidNotHold { join: SubjectJoin }
   | SamplingDidNotHold { policy: SamplingPolicy, observed_runs: Int }
@@ -763,8 +595,6 @@ fn subject_wall_refusal(s: SubjectWallStanding) -> List<ThroughputRefusal> {
   }
 }
 
-// A WIDTH OF ZERO IS A REFUSAL, NOT A SMALL FLEET, exactly as gunbc.ci.ci_runner_placement refuses a
-// zero-width host by name rather than deploying nothing to it.
 fn slot_width_refusal(s: SlotWidthStanding) -> List<ThroughputRefusal> {
   match s {
     SlotWidthDerived { by_memory: _, by_cpu: _, slots: n } => if n >= 1 { [] } else { [SlotWidthDidNotHold { standing: s }] }
@@ -772,12 +602,6 @@ fn slot_width_refusal(s: SlotWidthStanding) -> List<ThroughputRefusal> {
   }
 }
 
-// ── THE ASSESSMENT: SEALED, MINTED ONLY HERE ─────────────────────────────────────────────────
-//
-// `assessed_facts` is the whole of what the claim covers: the slot memory envelope over every subject step's receipt,
-// and every subject step's wall against the fleet baseline under the selected allowance, plus the concurrent cohort
-// when one was observed at the width. An assessment whose subject join or sampling refused covers NOTHING and says so
-// with an empty list, rather than naming facts it never computed (review 68940).
 type AssessedFact
   = SlotMemoryEnvelope
   | SubjectWallsAgainstFleetBaseline
@@ -806,8 +630,6 @@ fn join_holds(j: SubjectJoin) -> Bool {
   }
 }
 
-// THE SUBJECT ROWS ARE THE GATE'S OWN (gunbc.emitted_subject_build_gate emitted_subject_build_rows), the rows today's
-// floor runs; the assessment is parameterized on them so a claim can supply a roster and read the join.
 fn assess_runner_throughput<P>(
   selection: SelectedRunnerQualification<P>,
   runs: List<ObservedRunnerQualificationRun>,
@@ -863,19 +685,6 @@ fn assessment_holds<P>(a: RunnerThroughputAssessment<P>) -> Bool {
   a.refusals.length() == 0
 }
 
-// ── WHAT PRODUCES A RUN: DECLARED, NOT CLAIMED ────────────────────────────────────────────────
-//
-// On this branch `observed_run` is called by fixtures and `assess_runner_throughput` is read by
-// its witness and by product.fabric.node_qualification's delivery claim. The producer -- the
-// route's collect stage parsing a real run's rows into `observed_run` -- is a frontier carried as
-// one (gunbc.design_argument::consumption). A DeclarationRef to its landing would stop the parse phase today, so the
-// leg names the capability the landing must be SUFFICIENT FOR (gunbc.design_argument::guarantee_ladder (no silent regression)).
-//
-// AN AUTHORITY EXISTING IS NOT A LEG BEING WIRED. A leg whose authority is implemented but has no
-// production caller on the route performs nothing when the route runs, so it is its own arm:
-// LegAuthorityImplemented names the authority AND the wiring still owed, at capability grain. Only
-// LegWired counts toward route_is_executable; reading an implemented authority as a wired leg is
-// the specification-without-execution gunbc.design_argument::fail_closed forbids, one layer up.
 type RouteLegStanding
   = LegWired { authority: DeclarationRef }
   | LegAuthorityImplemented { authority: DeclarationRef, wiring_owed: NonEmptyStr }
@@ -901,8 +710,6 @@ data qualification_run_producer_frontier: RouteLegStanding = LegAwaitingAuthorit
   lands_with: "a collect stage on the qualification route that reads the floor job's step times and its log into gunbc.runner.runner_qualification_subject_readings subject_readings_of at the attempt unit, the unit's effective properties and the guest's idle meminfo, and mints observed_run from them; and the same reading of a named fleet host's required run of the same rows into observed_baseline" as NonEmptyStr,
   sufficient_for: "minting ObservedRunnerQualificationRuns, a FleetBaselineRun and a sealed concurrent cohort from real runs of the floor, so assess_runner_throughput is fed by execution rather than fixtures; each run's and the baseline's revision is the revision that EXECUTED, established by the collector, never read off the run's head_sha (a pull request run's head_sha need not be the commit its job checked out)" as NonEmptyStr,
 }
-
-// ── WIRE ──────────────────────────────────────────────────────────────────────────────────────
 
 fn nat_wire(n: Nat) -> String {
   nat_to_decimal_string(value: n)

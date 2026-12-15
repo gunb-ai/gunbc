@@ -9,19 +9,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A LINE COMMENT ADVANCES THE LEXER BY ITS OWN LENGTH, AND ITS CAPTURED TEXT IS ITSELF.
-//
-// The `.dag` line-comment rule is Sequence(Literal "//", Repeat(LineCommentTextChar)), and the
-// sequence arm of v2.compiler.tokenize lex_match_pattern joins the two lexemes with list_append. The
-// literal matcher answered the pattern's own text -- a native String on the seed -- beside the
-// repeat's codepoint list, and the seed's concat renders a list it cannot tell from data: `// ab`
-// became the text `//[32, 97, 98]` and a bare `//` became `//Empty`. lex_walk_step advances every
-// extent by the lexeme's length, so every token after any line comment carried a ByteRange past its
-// true offset. The route here is the production one: the `.dag` language's own rule set through
-// lex_walk_artifact. Rostered as gunbc.recurring_failure_mode
-// lexer_literal_lexeme_straddles_its_sequence_partner.
-//
-// The sources are ASCII so byte and scalar offsets agree; the unit question is gunbc#12285's.
 fn token_starts(source: String) -> String {
   match lex_walk_artifact(source: source, file: ^probe, rules: dag_lex_rules()) {
     v2.std.diagnostic.Accepted { value: a, diagnostics: _ } =>
@@ -46,7 +33,6 @@ fn annotation_texts(source: String) -> String {
   }
 }
 
-// The control: no comment, so no join, and the extents were always right.
 test fn tokens_without_a_comment_start_at_their_offsets() -> Bool {
   token_starts(source: "a\n\nb\n") == "|a@0|b@3"
 }

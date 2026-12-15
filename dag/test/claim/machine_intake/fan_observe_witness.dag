@@ -50,9 +50,6 @@ import gunbc.machine_intake.fan_observe {
   fan_observe_admission, fan_observe_authority, fan_observe_refusal_text, boot_observation_content,
 }
 
-// The claims that execute the fan step's emitted bash or touch real files live in
-// test.claim.machine_intake.fan_observe_local_wet, on the local-repo wet lane; every claim here
-// evaluates under Hermetic.
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 fn authority_names(a: FanObserveAdmission, module_path: String, decl_name: String) -> Bool {
@@ -64,10 +61,6 @@ fn authority_names(a: FanObserveAdmission, module_path: String, decl_name: Strin
   }
 }
 
-// THE INHABITANCE CLAIM, AND IT ASSERTS THE ROUTE: the one managed row, mtcollins1, reaches the fan read
-// through its real binding (gunbc.host.managed_host managed_host_binding_for, the lookup the wet entry
-// makes), and its observed family -- AMI MegaRAC -- selects the MegaRAC policy authority. Its observed
-// family changing, its binding refusing, or the dispatch defaulting turns this red.
 test fn the_megarac_row_is_read_against_the_megarac_policy() -> Bool {
   let a = fan_observe_admission(lookup: managed_host_binding_for(host: operator_host_mtcollins1 as NonEmptyStr))
   authority_names(a: a, module_path: "extdeps.bmc.megarac_fan_policy", decl_name: "megarac_fan_policy_standing")
@@ -97,9 +90,6 @@ fn observation_as_openbmc(o: BmcAccessObservation) -> BmcAccessObservation {
   }
 }
 
-// A SUPPLIED CONTROL, NOT A BINDING: no managed host is OpenBMC-bound. The real row with ONLY its observed
-// family changed selects the phosphor zone contract, so the authority follows the observed family and is
-// not a constant of the module.
 test fn an_openbmc_bound_row_is_read_against_the_phosphor_policy() -> Bool {
   match managed_hosts().first() {
     Absent => false
@@ -114,9 +104,6 @@ test fn an_openbmc_bound_row_is_read_against_the_phosphor_policy() -> Bool {
   }
 }
 
-// RED: THE SAME ROW WITH ITS CONTROLLER UNOBSERVED (Mt. Jade's standing). There is no family to select a
-// policy from, so the read refuses with a cause naming the controller whose observation is missing -- it
-// is never read against either policy by default.
 test fn a_row_whose_family_is_unobserved_refuses_naming_the_missing_observation() -> Bool {
   match managed_hosts().first() {
     Absent => false
@@ -136,7 +123,6 @@ test fn a_row_whose_family_is_unobserved_refuses_naming_the_missing_observation(
   }
 }
 
-// RED: A HOST THE FLEET DOES NOT MANAGE. mtjade1 has no managed row, so its fan read refuses by name.
 test fn a_host_that_is_not_managed_refuses() -> Bool {
   match fan_observe_admission(lookup: managed_host_binding_for(host: "mtjade1" as NonEmptyStr)) {
     FanObserveRefused { cause: FanHostNotManaged { host: n } } => (n as String) == "mtjade1"
@@ -166,8 +152,6 @@ fn fan_policy_phase_step_run_text(s: Step) -> String {
   }
 }
 
-// boot_steps_around yields List<Outcome<Step>> (the invoke retype); unwrap an element to its run text,
-// "" on refusal so a filter/== over it fails closed rather than comparing an unjudged Outcome.
 fn fan_policy_phase_step_run_text_of(s: Outcome<Step>) -> String {
   match s {
     Accepted { value: v, diagnostics: _ } => fan_policy_phase_step_run_text(s: v)
@@ -181,8 +165,6 @@ fn fan_policy_phase_marker_step(marker: String) -> Step {  RunStep { name: none,
 data fan_policy_phase_supplied_fleet_key: String = "SUPPLIED-FLEET-KEY-STEP"
 data fan_policy_phase_supplied_boot: String = "SUPPLIED-BOOT-STEP"
 
-// THE PHASE NAME IS THE IPMI SERIES, BECAUSE THAT IS THE INVOKE. A Cooling Manager / PWM REST
-// label on this run would report a MegaRAC GET that never ran.
 test fn fan_policy_phase_names_the_ipmi_sdr_series_it_runs() -> Bool {
   match fleet_converge_fan_policy_phase_step() {
     Rejected { diagnostics: _ } => false
@@ -211,8 +193,6 @@ test fn fan_policy_phase_names_the_ipmi_sdr_series_it_runs() -> Bool {
   }
 }
 
-// THE PHASE IS A PRIOR JOB STEP, NOT A CHILD OF THE BOOT INVOKE. GitHub Actions runs job steps
-// sequentially, so this gunbc run exits before the boot step starts its concurrent pair.
 test fn fan_policy_phase_runs_before_the_power_cycle_and_not_inside_it() -> Bool {
   let runs = map(
     fleet_converge_mtcollins1_boot_steps_around(
@@ -251,10 +231,6 @@ fn fan_policy_phase_timeout_present(s: Step) -> Bool {
   }
 }
 
-// CONTROL (review 81077): an UNMODELED failure in the phase fails the job AT this step. The step
-// carries no continue-on-error - non-gating is the entry's typed receipt path, not an absorbed exit
-// code - and it keeps its timeout, so a hang dies here, before the boot, located. The standalone
-// observe step was and stays strict the same way.
 test fn fan_policy_phase_unmodeled_failure_fails_loud_at_the_step() -> Bool {
   match fleet_converge_fan_policy_phase_step() {
     Rejected { diagnostics: _ } => false
@@ -268,10 +244,6 @@ test fn fan_policy_phase_unmodeled_failure_fails_loud_at_the_step() -> Bool {
   }
 }
 
-// CONTROL (review 81090 finding B): the credential carrier carries ONLY a credential. The boot-phase
-// prelude reports a refused Secret Manager fetch through a sibling STATUS file named by the reader's
-// own constant, removes the credential file on refusal, and the strict KVM lane keeps the old shape
-// (fetch failure dies under set -e, and no status file logic rides along in its script).
 test fn fan_policy_phase_credential_fetch_is_typed_and_kvm_stays_strict() -> Bool {
   match gunbc_ci_mtcollins1_fan_observe_boot_phase_invoke() {
     Rejected { diagnostics: _ } => false
@@ -288,17 +260,6 @@ test fn fan_policy_phase_credential_fetch_is_typed_and_kvm_stays_strict() -> Boo
   }
 }
 
-// CONTROL (review round, blocker 1): the cleanup trap must never meet an unset variable. set -u is
-// on from the first line, so an EXIT trap naming $STATUS_FILE while it is still unset aborts the trap
-// BEFORE its rm runs - and the window between trap-install and the bearer-token header write is
-// exactly where token-bearing temp files exist. The emitted typed script must therefore read, in
-// this order: STATUS_FILE assignment, trap, stale-status rm, header write. Order is asserted on
-// CONTIGUOUS pairs rendered by the very builders the prelude uses (the real rm list, the real header
-// format), and the reverse of the first pair must be absent - a script that moved the assignment
-// after the trap fails this claim. The strict lane stays free of STATUS_FILE entirely.
-// Unwrap a rendered-bash Outcome to its String for byte-comparison in the claims below; a refused
-// render yields "" so a POSITIVE string_contains over it cannot pass vacuously against real content
-// (the boot/kvm Accepted guards above already fail the test closed if a producer refuses).
 fn fan_policy_phase_render(stmts: List<Node>) -> String {
   match gunbc_ci_bash_rendered(stmts: stmts, set_e: false) {
     Accepted { value: t } => t
@@ -333,14 +294,6 @@ test fn fan_policy_phase_trap_names_no_unsettled_variable() -> Bool {
   }
 }
 
-// CONTROL: the receipt upload still fails the job when the phase wrote NOTHING (review 81077's
-// wrong-place-failure finding is closed at the other end: every modeled path writes a receipt, so a
-// missing file now means the step itself died - and it already failed at the fan step). Its condition
-// is a COMPOSITION, not a bare literal: always() so an early-failing job still reports it, AND the fan
-// step's own condition, because the series exists only where that step ran (it is skipped in the
-// controller cold-reset mode). So the shipped string must start with "always() && " and the remainder
-// must be exactly fleet_converge_fan_policy_phase_step_if - the same data the fan step itself is given.
-// fail-closed on no-files-found.
 test fn fan_policy_phase_receipt_upload_fails_closed_under_always() -> Bool {
   match fleet_converge_fan_policy_phase_receipt_upload_step() {
     UsesStep { name: _, id: _, uses: _, with: w, env: _, if_condition: i, continue_on_error: c, timeout_minutes: _ } =>
@@ -361,8 +314,6 @@ test fn fan_policy_phase_receipt_upload_fails_closed_under_always() -> Bool {
   }
 }
 
-// CONTROL: no step after boot can turn a refused observation into a job failure; the phase's
-// refusal is a typed receipt whose tail fails the fan step itself, so the receipt upload is the last fan step.
 test fn fan_policy_phase_has_no_post_boot_gate() -> Bool {
   let ids = map(
     fleet_converge_mtcollins1_boot_steps_around(
@@ -374,28 +325,6 @@ test fn fan_policy_phase_has_no_post_boot_gate() -> Bool {
   filter(ids, r => string_contains(s: r, pattern: "boot_phase_verdict")) == []
 }
 
-// ============================ M2a: THE RUN-SCOPE VERBOSE CAPTURE ============================
-// (manager msg_cdf72bcc / msg_abffa482, operator acceptance via bold-heron-131.)
-//
-// THE BUG THIS PINS: run 41389794851 came back with verbose_sdr=not_required in all six rounds and the
-// four boot-5 rows unadmitted, because the ONLY verbose read was #15562's per-round conditional -- and a
-// host-off run has zero undecoded rows, so the conditional correctly never fired. SDR records are
-// BMC-side and static: the repository is readable with the host OFF. The standalone observe mode now
-// reads it ONCE per run unconditionally; the boot phase keeps the conditional and must not gain the read.
-//
-// The claims are HOST-FREE on purpose: they render the run-scope segment directly, so a supplied capture
-// drives them and no BMC is contacted. The executed half (the boot lane really passing not_taken through
-// the REAL writer) is the wet claim in fan_observe_local_wet, not here.
-//
-// THE VERBOSE BYTES ARE THE COMMITTED CAPTURE, NOT A SHAPE WE INVENTED.
-//
-// This file used to carry a hand-written sample whose detail lines read 'Sensor Type : Power Supply
-// (08h)' and 'Event/Reading Type Code   : 6Fh', copied from mtcollins1_boot_fan_gate_witness. Neither
-// is what ipmitool prints, and the claim asserted those very strings -- self-consistent, so no sweep
-// could catch it, and its name implied bytes from a run it did not have. It now renders the committed
-// verbose read of srv1 (run 41406891344) through the receipt module: the marker with its record count,
-// the raw block, the exit status, all from real bytes.
-
 fn run_verbose_captured() -> RunVerboseCapture {
   RunVerboseAttempted {
     readout: mtcollins1_fan_capture_readout(),
@@ -405,10 +334,6 @@ fn run_verbose_captured() -> RunVerboseCapture {
   }
 }
 
-// (1) THE READ IS UNCONDITIONAL AND IT KEEPS ITS BYTES: with the host OFF and zero undecoded rows -- the
-// exact shape of run 41389794851 -- the standalone capture renders the verbose records, AND the raw
-// stdout block, AND the transport's exit status. The raw half is the operator's ask: PR-B grounds on
-// bytes, so the receipt must hold what the controller said, not only what our parser made of it.
 test fn the_standalone_run_keeps_verbose_records_raw_bytes_and_exit_status() -> Bool {
   let block = render_run_verbose_block(capture: run_verbose_captured())
   string_contains(s: block, pattern: "run=0 verbose_record=[PSU2_Status (0xeb)]")
@@ -420,22 +345,14 @@ test fn the_standalone_run_keeps_verbose_records_raw_bytes_and_exit_status() -> 
     && string_contains(s: block, pattern: "run=0 verbose_raw=[Sensor ID              : PSU2_Status (0xeb)")
     && string_contains(s: block, pattern: "run=0 verbose_exit=0")
     && string_contains(s: block, pattern: "run=0 verbose_sdr=captured(5)")
-    // A repository that parsed to nothing is its OWN state; nothing here may print it as captured.
     && !string_contains(s: block, pattern: "verbose_sdr=empty")
-    // The marker is single-valued in BOTH directions (review 89921): a read whose records arrived must
-    // not answer the reader with a failure marker it can grep for.
     && !string_contains(s: block, pattern: "verbose_sdr=unread")
     && !string_contains(s: block, pattern: "verbose_sdr=not_taken")
 }
 
-// (2) THE DISCRIMINATING HOST-OFF CONTROL: the lane that never issued the read renders not_taken and
-// carries NO record, NO raw block and NO exit status. Host-off is not what suppresses the records --
-// the lane is. Same input shape as claim (1), opposite lane, opposite output.
 test fn the_lane_that_never_read_the_repository_says_so_and_fakes_nothing() -> Bool {
   let block = render_run_verbose_block(capture: RunVerboseNotTaken)
   string_contains(s: block, pattern: "run=0 verbose_sdr=not_taken")
-    // The three markers are MUTUALLY EXCLUSIVE, each state asserting its own and denying the other two
-    // (review 89921: one receipt carried `captured` and `unread` together).
     && !string_contains(s: block, pattern: "verbose_sdr=captured")
     && !string_contains(s: block, pattern: "verbose_sdr=unread")
     && !string_contains(s: block, pattern: "verbose_record=")
@@ -443,12 +360,6 @@ test fn the_lane_that_never_read_the_repository_says_so_and_fakes_nothing() -> B
     && !string_contains(s: block, pattern: "verbose_exit=")
 }
 
-// (2b) THE LANE, NOT THE RENDERER. Claim (2) pins what render_run_verbose_block prints for
-// RunVerboseNotTaken -- a claim about a pure renderer, which would stay green while the boot lane handed
-// a capture to it. This one runs the boot lane's OWN function, which takes no verbose parameter and
-// fixes the state inside itself, over the host the real admission path mints from the managed row
-// (managed_host_binding_for -> fan_observe_admission). Swap the literal for a capture, or let the lane
-// grow an inferred read, and the written text carries a record and this goes red.
 test fn the_boot_lane_cannot_claim_a_repository_read_it_never_issued() -> Bool {
   match fan_observe_admission(lookup: managed_host_binding_for(host: operator_host_mtcollins1 as NonEmptyStr)) {
     FanObserveAdmitted { host: h } => {
@@ -470,10 +381,6 @@ test fn the_boot_lane_cannot_claim_a_repository_read_it_never_issued() -> Bool {
   }
 }
 
-// (3) AN UNREADABLE REPOSITORY IS NOT AN EMPTY ONE: the read was issued and the transport failed, so the
-// receipt says unread AND still keeps the raw bytes and the exit status -- the read that was attempted
-// but failed must not collapse into the silence of a repository with no records, and must not collapse
-// into not_taken either. #15562's lesson, and the reason the three states are spelled apart by type.
 test fn an_attempted_but_unreadable_capture_is_never_silence_and_never_not_taken() -> Bool {
   let block = render_run_verbose_block(
     capture: RunVerboseAttempted {
@@ -484,8 +391,6 @@ test fn an_attempted_but_unreadable_capture_is_never_silence_and_never_not_taken
     },
   )
   string_contains(s: block, pattern: "run=0 verbose_sdr=unread")
-    // THE MARKER THE REVIEW FOUND DOUBLED (review 89921): an attempted-and-failed read must NOT also
-    // claim `captured`, or PR-B's grep for a successful capture lands on a read that timed out.
     && !string_contains(s: block, pattern: "verbose_sdr=captured")
     && string_contains(s: block, pattern: "run=0 verbose_exit=2")
     && string_contains(s: block, pattern: "run=0 verbose_stderr=[Unable to open SDR repository]")
@@ -515,9 +420,6 @@ fn witness_step_timeout(s: Step) -> Int {
   }
 }
 
-// The UI probe reads HTTPS and the fan step reads RMCP+: the UI step must not be skipped because the fan
-// step failed (run 42184429821), and must still not run on a cancelled run. The fan step keeps the plain
-// mode gate it is first behind.
 test fn the_ui_status_step_runs_after_a_failed_fan_step_but_not_a_cancelled_run() -> Bool {
   match fleet_converge_mtcollins1_ui_status_asset_observe_step() {
     Rejected { diagnostics: _ } => false
@@ -531,8 +433,6 @@ test fn the_ui_status_step_runs_after_a_failed_fan_step_but_not_a_cancelled_run(
   }
 }
 
-// The fan step pays gunbc run's resolve of its closure before its series: its budget is the fold, and the
-// flat figure that the resolve alone exceeded is not it.
 test fn the_fan_step_budget_is_the_resolve_plus_the_series_fold() -> Bool {
   match fleet_converge_mtcollins1_fan_observe_step() {
     Rejected { diagnostics: _ } => false
@@ -540,9 +440,6 @@ test fn the_fan_step_budget_is_the_resolve_plus_the_series_fold() -> Bool {
   }
 }
 
-// THE BOOT JOB'S FAN STEP PAYS THE SAME PHASES (run 42639090978: the flat 5 minutes went to resolve and the
-// step died before the boot it gates). Both fan steps carry the one budget, and that budget is the fold. RED on
-// the pre-fix tree: the boot step read the flat aux figure (5) while the fan_observe step read the fold.
 test fn both_fan_steps_carry_the_one_fan_series_budget() -> Bool {
   match fleet_converge_fan_policy_phase_step() {
     Rejected { diagnostics: _ } => false

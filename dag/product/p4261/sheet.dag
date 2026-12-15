@@ -100,33 +100,6 @@ import product.p4261.evidence {
   RowContactNotReached,
 }
 
-// A PARTIAL SCHEMATIC SHEET OF THE P4261, BUILT FROM READINGS. One vocabulary for every sheet: a sheet
-// names one carrier's own component and terminal identities -- including parts with no designator read,
-// which keep a stable photo-anchored identity -- and keeps apart what the copper is proposed to join and
-// on what evidence, what a measurement between two points bounds without joining them, what the
-// datasheet alone predicts, which role a physical lead is a candidate for, what forced-current millivolts
-// and energized voltages suggest, and what has been done to the specimen and what is suspected of it.
-// export_sheet draws it -- a circuit view over the report it comes from -- or refuses it with reasons.
-//
-// A SHEET IS OF DECLARED BOARD STATES. Each carrier whose readings a sheet uses is named with the one
-// state it is drawn in (product.p4261.readings BoardState: the board after named dividing events, in one
-// module configuration). A reading is admitted only when product.electrical.bench_session places it in
-// that state; a reading of the same points in another state, in another configuration, or of an order
-// the record does not cover is kept on the sheet as exactly that, never joined into this state's view.
-//
-// NOTHING JOINS ON AN OHMMETER ALONE. A connection's terminals join the node reachable from its anchor
-// only when its evidence joins them at the shorted-probe baseline (bench_session: "a zero the operator
-// reports with no such baseline recorded ... joins nothing"), each sheet terminal's correspondence to
-// the observed one is established, AND the path between them is claimed to be copper on evidence other
-// than the ohmmeter: a baseline reading cannot tell copper from an inductor, a fuse, a shunt or a
-// zero-ohm link in series. A measurement of some value between two points bounds what lies between them
-// and joins nothing at any value.
-
-// ── PROPOSED CONNECTIONS, AND WHAT THEIR EVIDENCE IS WORTH ─────────────────────────────────────────
-
-// How a sheet terminal is said to be the terminal a reading was taken at: the same terminal of the same
-// carrier (CorrespondenceIdentical, admissible only when the two are equal), or a counterpart on another
-// carrier, by placement or on cited evidence.
 type CorrespondenceStanding
   = CorrespondenceIdentical
   | CorrespondenceProposed { basis: NonEmptyStr }
@@ -138,12 +111,6 @@ type Correspondence {
   standing: CorrespondenceStanding
 }
 
-// What the path between a connection's two terminals is claimed to be. An ohmmeter at its baseline shows a
-// low-impedance path; whether it runs on external copper, through a part in series, or through the very
-// part whose terminals these are is a separate fact, read from a frame that shows the copper or a document
-// that names it, never from the reading. Two terminals of one footprint, connector or IC can be tied by
-// external copper; that is claimed like any other copper. A path through a winding, fuse or shunt is
-// ThroughPart, which never joins.
 type PathClaim
   = CopperClaimed { basis: NonEmptyStr, evidence: List<EvidenceRef> }
   | SeriesUnresolved { why: NonEmptyStr }
@@ -157,7 +124,6 @@ type ProposedConnection {
   observed: List<ResistanceObservation>
 }
 
-// What one reading can say about a connection, from its display alone.
 type SupportGrade
   = JoinsAtBaseline
   | ReportedZeroNoBaseline
@@ -198,8 +164,6 @@ fn is_join_evidence(g: SupportGrade) -> Bool {
   }
 }
 
-// ── THE DECLARED STATES ────────────────────────────────────────────────────────────────────────────
-
 fn is_in_selection(d: ReadingDisposition) -> Bool {
   match d {
     InSelection => true
@@ -220,8 +184,6 @@ fn disposition_text(d: ReadingDisposition) -> String {
   }
 }
 
-// How a reading of this asset, this order and these conditions stands against the sheet's declared
-// states: in one of them, or why not. A carrier the sheet declares no state for is not admitted at all.
 fn dispositions(states: List<BoardState>, asset: PhysicalAssetIdentity, order: ReadingOrder, conditions: BenchConditions) -> List<ReadingDisposition> {
   map(filter(states, s => physical_asset_identity_eq(a: s.board.asset, b: asset)), s => reading_disposition(r: s.board.bench, s: s.state, o: order, c: conditions))
 }
@@ -243,7 +205,6 @@ fn voltage_admitted(states: List<BoardState>, v: NodeVoltageObservation) -> Bool
   in_states(states: states, asset: v.asset, order: v.order, conditions: v.conditions)
 }
 
-// Every resistance and voltage reading the declared boards' records hold, whatever state it is of.
 fn record_resistances(states: List<BoardState>) -> List<ResistanceObservation> {
   flat_map(states, s => s.board.bench.resistances)
 }
@@ -252,7 +213,6 @@ fn record_voltages(states: List<BoardState>) -> List<NodeVoltageObservation> {
   flat_map(states, s => s.board.bench.voltages)
 }
 
-// The readings of one pair outside the sheet's states: kept and shown as such, never dropped.
 fn outside_between(states: List<BoardState>, a: ElectricalTerminalRef, b: ElectricalTerminalRef) -> List<ResistanceObservation> {
   filter(observed_between(os: record_resistances(states: states), a: a, b: b), o => !reading_admitted(states: states, o: o))
 }
@@ -273,14 +233,10 @@ fn keys_text(ks: List<NonEmptyStr>) -> String {
   join(map(ks, k => k as String), ", ")
 }
 
-// The declared state as the bench reader needs it: the carrier, the dividing events it is after, those
-// it is before, and the module configuration.
 fn state_text(s: BoardState) -> String {
   let later = filter(state_boundaries(r: s.board.bench, asset: s.board.asset), k => !key_listed(keys: s.state.after, k: k))
   join([s.board.asset as String, ": ", if count(s.state.after) == 0 { "intact (as received)" } else { join(["after ", keys_text(ks: s.state.after)], "") }, if count(later) == 0 { "" } else { join([", before ", keys_text(ks: later)], "") }, "; ", module_text(m: s.state.module)], "")
 }
-
-// ── ADMISSION ──────────────────────────────────────────────────────────────────────────────────────
 
 fn correspondence_consistent(c: Correspondence) -> Bool {
   match c.standing {
@@ -290,7 +246,6 @@ fn correspondence_consistent(c: Correspondence) -> Bool {
   }
 }
 
-// A path through a part names a part whose terminals both ends are.
 fn path_consistent(c: ProposedConnection) -> Bool {
   match c.path {
     CopperClaimed { basis: _, evidence: _ } => true
@@ -299,12 +254,6 @@ fn path_consistent(c: ProposedConnection) -> Bool {
   }
 }
 
-// Why a connection is refused, each reason once; empty when it is admissible. A connection is admissible
-// when its correspondences and path claim are consistent and it has evidence, every reading of which is
-// (a) between exactly the two counterpart terminals, (b) unpowered, (c) in one of the sheet's declared
-// states, and (d) a display that could join: at the baseline, or a reported zero. A kilohm reading, an
-// over-range or a reading between other points is refused, so an unrelated or nonzero reading cannot
-// stand as support; such a reading is a measurement.
 fn connection_refusals(states: List<BoardState>, c: ProposedConnection) -> List<String> {
   concat(concat(concat(concat(concat(concat(concat(
     if correspondence_consistent(c: c.first) && correspondence_consistent(c: c.second) { [] } else { ["an identical correspondence names two different terminals"] },
@@ -321,7 +270,6 @@ fn connection_admissible(states: List<BoardState>, c: ProposedConnection) -> Boo
   count(connection_refusals(states: states, c: c)) == 0
 }
 
-// An established correspondence must cite its evidence; an empty list establishes nothing.
 fn established(s: CorrespondenceStanding) -> Bool {
   match s {
     CorrespondenceIdentical => true
@@ -342,9 +290,6 @@ fn at_baseline_somewhere(c: ProposedConnection) -> Bool {
   count(filter(c.observed, o => match support_grade(o: o) { JoinsAtBaseline => true, ReportedZeroNoBaseline => false, NotJoinEvidence => false })) > 0
 }
 
-// A connection is a copper edge only when it is admissible, some reading joins at baseline, both
-// correspondences are established, and the path is claimed to be copper on cited evidence. Reported zeros,
-// proposed correspondences, an unresolved series path and a path through a part never promote.
 fn connection_joins(states: List<BoardState>, c: ProposedConnection) -> Bool {
   connection_admissible(states: states, c: c) && at_baseline_somewhere(c: c)
     && established(s: c.first.standing) && established(s: c.second.standing)
@@ -385,13 +330,6 @@ fn connection_grade_text(states: List<BoardState>, c: ProposedConnection) -> Str
   }
 }
 
-// ── MEASUREMENTS, ROLES AND VOLTAGES ───────────────────────────────────────────────────────────────
-
-// A measurement: readings of any value between exactly two points of a declared carrier. It bounds what
-// lies between them -- 26 kohm across a resistor, 8 kohm from a gate to the return, a value that moves
-// with the meter's range -- and joins nothing; it may span one part, since a reading across a part is what
-// says what the part is. The circuit view marks its two points with its number; the readings are listed in
-// the measurement table, not drawn as a trace.
 type MeasuredLink {
   key: NonEmptyStr
   first: ElectricalTerminalRef
@@ -400,8 +338,6 @@ type MeasuredLink {
   beeps: List<ContinuityObservation>
 }
 
-// A beep or a silence is reachability at the meter's threshold between two points, under that reading's
-// conditions: it is a measurement, never copper, and joins nothing here.
 fn same_beep_pair(o: ContinuityObservation, a: ElectricalTerminalRef, b: ElectricalTerminalRef) -> Bool {
   (terminal_ref_equal(a: o.first, b: a) && terminal_ref_equal(a: o.second, b: b)) || (terminal_ref_equal(a: o.first, b: b) && terminal_ref_equal(a: o.second, b: a))
 }
@@ -435,16 +371,12 @@ fn link_admissible(states: List<BoardState>, l: MeasuredLink) -> Bool {
   count(link_refusals(states: states, l: l)) == 0
 }
 
-// The role a physical lead is a candidate for, and the identification it rests on. A role is never a
-// terminal's name: the lead keeps its physical name until a reading maps it.
 type RoleCandidate {
   terminal: ElectricalTerminalRef
   role: NonEmptyStr
   basis: NonEmptyStr
 }
 
-// Energized readings at one point in the sheet's states, each with the source setting it was read at.
-// A voltage note places nothing; it is drawn beside the point it was read at.
 type VoltageNote {
   at: ElectricalTerminalRef
   readings: List<NodeVoltageObservation>
@@ -461,22 +393,6 @@ fn voltage_note_consistent(states: List<BoardState>, v: VoltageNote) -> Bool {
   count(voltage_note_refusals(states: states, v: v)) == 0
 }
 
-// ── PROPOSITIONS ───────────────────────────────────────────────────────────────────────────────────
-
-// A reconstructed wiring proposition of the design (extdeps.nvidia.p4261.netlist) shown with the standing
-// this board's own records give it (product.p4261.evidence NetPropositionAssessment). Listing a
-// proposition asks a question; the sheet draws its assessed answer -- supported reachability,
-// counterevidence, conflict, unresolved with its gap, or not attributable -- on the part it is about,
-// never its presence in the roster as a wire.
-//
-// THE PART IS A SPECIMEN IDENTITY, NOT A NAME. A proposition names a design position; the part on this
-// board at that position is whatever the board's own position-to-specimen attribution
-// (product.p4261.carrier admit_correspondence) admits there. A bound view carries the layout it was bound
-// through, so the export re-derives that attribution and checks the assessment, the layout and the
-// sheet's states are of one asset: another specimen's same-named component, or another board's
-// assessment, is refused rather than given this board's standing. The drawing outlines the part by
-// component identity. A proposition that cannot be bound stays on the sheet as an unavailable entry with
-// its reason; a key with no assessment at all refuses the export.
 type PropositionView
   = PropositionBound { layout: CarrierLayoutObservation, assessment: NetPropositionAssessment, part: ComponentInstanceIdentity }
   | PropositionUnavailable { key: NonEmptyStr, asset: PhysicalAssetIdentity, why: PropositionUnavailability }
@@ -493,7 +409,6 @@ fn proposition_key(v: PropositionView) -> NonEmptyStr {
   }
 }
 
-// The position a proposition is about: the target a connector row reaches, or the part asked to span the input.
 fn proposition_subject(r: NetRelation) -> P4261Position {
   match r {
     RowReachesPosition { connector: _, row: _, target } => target
@@ -505,7 +420,6 @@ fn distinct_parts(cs: List<ComponentInstanceIdentity>) -> List<ComponentInstance
   fold(cs, init: no_parts(), f: (acc, c) => if any(acc, x => component_identity_eq(a: x, b: c)) { acc } else { concat(acc, [c]) })
 }
 
-// The specimen parts the layout's own attribution admits at a position.
 fn admitted_parts(layout: CarrierLayoutObservation, p: P4261Position) -> List<ComponentInstanceIdentity> {
   distinct_parts(cs: map(bindings_at(admitted: admit_correspondence(layout: layout).admitted, p: p), b => b.specimen))
 }
@@ -514,8 +428,6 @@ fn part_text(c: ComponentInstanceIdentity) -> String {
   join([c.design as String, " ", component_local_label(c: c) as String], "")
 }
 
-// The one way a sheet lists a proposition: the board's assessment of the key, bound to the one specimen
-// part the board admits at the position the proposition is about.
 fn proposition_on(layout: CarrierLayoutObservation, key: NonEmptyStr) -> PropositionView {
   match net_assessment(layout: layout, key: key) {
     Absent => PropositionUnavailable { key: key, asset: layout.asset, why: NoAssessmentOfKey }
@@ -540,7 +452,6 @@ fn unavailability_text(u: PropositionUnavailability) -> String {
   }
 }
 
-// Why a listed proposition may not be exported as drawn; empty when it may.
 fn proposition_refusals(s: PartialSheet, v: PropositionView) -> List<String> {
   match v {
     PropositionUnavailable { key: _, asset, why } => concat(
@@ -622,7 +533,6 @@ fn revision_outcome_colour(o: NetRevisionOutcome) -> String {
   }
 }
 
-// The received state's reason when the proposition is unresolved as received.
 fn received_gap_text(a: NetPropositionAssessment) -> String {
   join(map(filter(a.states, a => received(s: a.state)), a => match a.outcome {
     NetUnresolved { gap } => gap_text(g: gap)
@@ -632,18 +542,12 @@ fn received_gap_text(a: NetPropositionAssessment) -> String {
   }), "")
 }
 
-// ── NODES ──────────────────────────────────────────────────────────────────────────────────────────
-
-// A datasheet-only relation: the member the datasheet's circuit puts on the node, and the elements it puts
-// between them (a capacitor, a resistor), each drawn as a hypothetical element rather than erased.
 type DatasheetMember {
   terminal: ElectricalTerminalRef
   elements: List<NonEmptyStr>
   basis: NonEmptyStr
 }
 
-// An end that read in a node's voltage class with current forced through the rail. A candidate is never a
-// member: its readings are ForcedCurrentReading, which no join accepts.
 type CandidateEnd {
   terminal: ElectricalTerminalRef
   readings: List<ForcedCurrentReading>
@@ -664,7 +568,6 @@ type SheetNode {
   continuations: List<UnknownContinuation>
 }
 
-// A record the sheet relies on whose attribution is disputed; it is cited where it stands, not moved.
 type AttributionDispute {
   key: NonEmptyStr
   held: List<PhaseNodeVoltage>
@@ -677,8 +580,6 @@ type CandidateStanding
   | CandidateWeakened { why: NonEmptyStr }
   | CandidateExcludedAsPresentPath { why: NonEmptyStr }
 
-// Where a suspected cause could be. A hypothesis's candidates may be wider than the sheet on purpose: a
-// part not on the sheet, whatever a node feeds, and the copper itself are candidates in their own right.
 type FaultCandidate
   = PartOnSheet { part: ComponentInstanceIdentity, standing: CandidateStanding }
   | NodeSideAsPath { node: NonEmptyStr, standing: CandidateStanding }
@@ -687,24 +588,18 @@ type FaultCandidate
   | CopperOrVia { evidence: List<EvidenceRef> }
   | ResidueOrBridge
 
-// A hypothesis the sheet bears on, by key, with the candidates it is weighed over.
 type SheetHypothesis {
   key: NonEmptyStr
   hypothesis: ClassifiedHypothesis
   candidates: List<FaultCandidate>
 }
 
-// What one read would settle: the target it bears on (a node, a connection, a measurement, a continuation
-// or a hypothesis), the precise observable, and the outcomes it can have. A beep or a baseline reading is
-// reachability at the meter's threshold, so outcomes are written as what the display shows, not as copper.
 type Settlement {
   target: NonEmptyStr
   observable: NonEmptyStr
   outcomes: List<NonEmptyStr>
 }
 
-// A read the next session can make, on the physical asset named: the board a sheet is drawn from, or a
-// comparison specimen, whose readings bind to that asset and to no other board's records.
 type BenchAsk {
   key: NonEmptyStr
   asset: PhysicalAssetIdentity
@@ -720,10 +615,6 @@ type SheetAlias {
   pointed_at: NonEmptyStr
 }
 
-// ── WHERE THINGS SIT ON THE DRAWING ────────────────────────────────────────────────────────────────
-// Placement is authored, but what is drawn between the points is derived from the rows: a connection,
-// measurement, candidate or continuation reaches the drawing only through its row, and a row whose
-// terminal has no place refuses the drawing instead of being left off it (layout_complete).
 type PartSymbol {
   part: ComponentInstanceIdentity
   label: NonEmptyStr
@@ -777,8 +668,6 @@ type PartialSheet {
   asks: List<BenchAsk>
 }
 
-// ── WHAT A SHEET MUST HOLD ─────────────────────────────────────────────────────────────────────────
-
 fn member_of(ts: List<ElectricalTerminalRef>, t: ElectricalTerminalRef) -> Bool {
   count(filter(ts, m => terminal_ref_equal(a: m, b: t))) > 0
 }
@@ -787,7 +676,6 @@ fn joined_edges(states: List<BoardState>, n: SheetNode) -> List<ProposedConnecti
   filter(n.connections, c => connection_joins(states: states, c: c))
 }
 
-// One pass over the copper edges: every edge with exactly one end already reached adds its other end.
 fn grow(es: List<ProposedConnection>, ts: List<ElectricalTerminalRef>) -> List<ElectricalTerminalRef> {
   fold(es, init: ts, f: (acc, c) =>
     if member_of(ts: acc, t: c.first.sheet) && !member_of(ts: acc, t: c.second.sheet) { concat(acc, [c.second.sheet]) } else {
@@ -795,15 +683,11 @@ fn grow(es: List<ProposedConnection>, ts: List<ElectricalTerminalRef>) -> List<E
     })
 }
 
-// A node's members: the terminals reachable from its anchor over copper edges only. As many passes as
-// there are edges reach every terminal a chain of them can, so a joined pair with no copper path back to
-// the anchor -- isolated, or behind a proposed bridge -- is never a member.
 fn node_members(states: List<BoardState>, n: SheetNode) -> List<ElectricalTerminalRef> {
   let es = joined_edges(states: states, n: n)
   fold(es, init: [n.anchor], f: (acc, _) => grow(es: es, ts: acc))
 }
 
-// Every terminal a node reaches by any route the sheet draws, joined or proposed.
 fn node_reach(n: SheetNode) -> List<ElectricalTerminalRef> {
   concat([n.anchor], flat_map(n.connections, c => [c.first.sheet, c.second.sheet]))
 }
@@ -812,8 +696,6 @@ fn share_a_terminal(a: List<ElectricalTerminalRef>, b: List<ElectricalTerminalRe
   count(filter(a, t => member_of(ts: b, t: t))) > 0
 }
 
-// No two nodes reach a common terminal, joined or proposed: if they did, they would be one node, or one of
-// the proposals is wrong.
 fn nodes_disjoint(ns: List<SheetNode>) -> Bool {
   count(filter(ns, a => count(filter(ns, b => a.key != b.key && share_a_terminal(a: node_reach(n: a), b: node_reach(n: b)))) > 0)) == 0
 }
@@ -859,8 +741,6 @@ fn ask_refusals(s: PartialSheet) -> List<String> {
       map(filter(a.settles, t => count(t.outcomes) < 2), t => join(["read ", a.key as String, " on ", t.target as String, " has fewer than two outcomes"], "")))))
 }
 
-// Every ask settles something, each settlement names a target the sheet carries, says what is observed,
-// and lists at least two outcomes -- a read with one possible outcome decides nothing.
 fn asks_settle_named_targets(s: PartialSheet) -> Bool {
   count(ask_refusals(s: s)) == 0
 }
@@ -898,13 +778,10 @@ fn is_copper(c: FaultCandidate) -> Bool {
   }
 }
 
-// A short's candidate set reaches beyond the photograph: a part off the sheet, whatever the node powers,
-// and the copper itself.
 fn fault_reaches_beyond_the_sheet(cs: List<FaultCandidate>) -> Bool {
   count(filter(cs, c => is_off_sheet(c: c))) > 0 && count(filter(cs, c => is_load(c: c))) > 0 && count(filter(cs, c => is_copper(c: c))) > 0
 }
 
-// Any hypothesis's candidate set holds at least one candidate the sheet does not draw.
 fn candidates_reach_off_the_sheet(cs: List<FaultCandidate>) -> Bool {
   count(filter(cs, c => is_off_sheet(c: c))) > 0
 }
@@ -943,15 +820,10 @@ fn unresolved_aliases(s: PartialSheet) -> List<SheetAlias> {
   filter(s.aliases, a => count(filter(parts, p => component_identity_eq(a: p, b: a.part))) == 0)
 }
 
-// Every alias names a part the sheet places somewhere.
 fn aliases_resolve(s: PartialSheet) -> Bool {
   count(unresolved_aliases(s: s)) == 0
 }
 
-// ── THE REPORT ─────────────────────────────────────────────────────────────────────────────────────
-
-// Text drawn into the SVG is never escaped here, so a text holding '&' or '<' is refused rather than drawn
-// broken.
 fn drawable(t: String) -> Bool {
   !string_contains(s: t, pattern: "&") && !string_contains(s: t, pattern: "<")
 }
@@ -973,8 +845,6 @@ fn candidate_text(c: CandidateEnd) -> String {
   join([tt(t: c.terminal), "  ", join(map(c.readings, r => join([nat_text(n: r.millivolts), " mV at ", nat_text(n: r.injected_milliamps), " mA on ", r.asset as String, order_text(o: r.order)], "")), "; ")], "")
 }
 
-// Each reading with its range and which point the red probe was on: a pair read both ways round, or on
-// more than one range, is evidence by its direction and range, not only its value.
 fn reading_line(o: ResistanceObservation) -> String {
   join(["      ", resistance_display_text(d: o.display), range_text(r: o.range), polarity_text(o: o)], "")
 }
@@ -1073,8 +943,6 @@ fn candidate_line(c: FaultCandidate) -> String {
   }
 }
 
-// The specimen's state and hypotheses, the disputes, then each read with the carrier it is asked of and
-// its procedure -- where a hold on removals is stated -- before what it settles.
 fn side_lines(s: PartialSheet) -> List<DrawnLine> {
   concat(concat(concat(concat(concat(
     [DrawnLine { kind: "head", text: "SPECIMEN STATE AND HYPOTHESES (not design)" }],
@@ -1128,11 +996,6 @@ type Placed {
   out: List<String>
 }
 
-// THE TABLE STAYS INSIDE THE CANVAS. The SVG viewport clips a text that runs past its width, so a long
-// line would lose its tail with nothing to show it had one. Each line is broken at spaces into rows of
-// at most text_budget characters -- 7 px a character at 12 px, above DejaVu Sans's average and with the
-// margin the canvas keeps for a bold run -- each continuation row indented under its line. A single word longer than the budget stays one
-// row, never cut. Rows keep their leading spaces when drawn (xml:space), so an indent shows.
 fn text_budget(width: Nat) -> Nat {
   nat_div_rem_by_succ(a: nat_saturating_sub(a: width, b: 40), divisor_prev: 6).quotient
 }
@@ -1149,7 +1012,6 @@ fn no_rows() -> List<String> {
   []
 }
 
-// A continuation row starts four spaces deeper than the line it continues.
 fn wrapped_text(t: String, budget: Nat) -> List<String> {
   let st = fold(split(s: t, delimiter: " "), init: WrapState { done: no_rows(), line: "", lead: "", has_word: false, started: false }, f: (acc, w) =>
     if !acc.started { WrapState { done: acc.done, line: w, lead: "", has_word: !(w == ""), started: true } }
@@ -1184,8 +1046,6 @@ fn distinct_terminals(ts: List<ElectricalTerminalRef>) -> List<ElectricalTermina
   fold(ts, init: [], f: (acc, t) => if member_of(ts: acc, t: t) { acc } else { concat(acc, [t]) })
 }
 
-// What the bench reader needs before the drawing: the state each carrier is drawn in, the points the
-// energized readings were taken against, and where the connections' evidence comes from.
 fn header_lines(s: PartialSheet) -> List<String> {
   let cs = connections_of(ns: s.nodes)
   let refs = flat_map(s.voltages, v => map(v.readings, r => r.reference))
@@ -1197,11 +1057,6 @@ fn header_lines(s: PartialSheet) -> List<String> {
     [join(["Connections: ", nat_text(n: count(filter(cs, c => same_carrier(c: c)))), " read on this carrier, ", nat_text(n: count(filter(cs, c => !same_carrier(c: c)))), " cross-specimen (correspondence shown per connection)"], "")])
 }
 
-// ── THE CIRCUIT VIEW ───────────────────────────────────────────────────────────────────────────────
-
-// Every terminal the circuit view draws: node anchors, both ends of every connection and measurement,
-// datasheet members, forced-current candidates, the starts of unknown continuations, candidate roles and
-// the points energized readings were taken at.
 fn drawn_terminals(s: PartialSheet) -> List<ElectricalTerminalRef> {
   concat(concat(concat(concat(concat(concat(concat(
     map(s.nodes, n => n.anchor),
@@ -1237,8 +1092,6 @@ fn layout_refusals(s: PartialSheet) -> List<String> {
     map(filter(continuation_keys(ns: s.nodes), k => !(count(stubs_for(l: s.layout, k: k)) == 1)), k => join(["no single stub for ", k as String], "")))
 }
 
-// The drawing is complete when every drawn terminal has exactly one place, every placed pin sits on
-// exactly one drawn part, and every unknown continuation has exactly one stub.
 fn layout_complete(s: PartialSheet) -> Bool {
   count(layout_refusals(s: s)) == 0
 }
@@ -1251,7 +1104,6 @@ fn lifted(n: Nat, by: Nat) -> Nat {
   nat_saturating_sub(a: n, b: by)
 }
 
-// The point i+1 of k+1 equal steps from a to b, in naturals: (a(k-i) + b(i+1)) / (k+1).
 fn step_point(a: Nat, b: Nat, i: Nat, k: Nat) -> Nat {
   nat_div_rem_by_succ(a: a * nat_saturating_sub(a: k, b: i) + b * (i + 1), divisor_prev: k).quotient
 }
@@ -1298,9 +1150,6 @@ fn pin_svg(p: PinPlace) -> String {
   ], "")
 }
 
-// A connection drawn by what it is: a copper edge, a proposal on this carrier, a cross-specimen proposal,
-// a path through a part, or a refused claim -- never a refused or cross-specimen claim in the style of an
-// ordinary proposal.
 fn connection_style(states: List<BoardState>, c: ProposedConnection) -> String {
   if connection_joins(states: states, c: c) { joined_style } else {
     if !connection_admissible(states: states, c: c) { refused_style } else {
@@ -1335,7 +1184,6 @@ fn last_of(ns: List<Nat>) -> List<Nat> {
   fold(ns, init: [], f: (acc, n) => [n])
 }
 
-// The measurement numbers that touch a point: listed when few, a span when many.
 fn tags_at(ms: List<NumberedLink>, t: ElectricalTerminalRef) -> List<Nat> {
   map(filter(ms, m => terminal_ref_equal(a: m.link.first, b: t) || terminal_ref_equal(a: m.link.second, b: t)), m => m.number)
 }
@@ -1362,8 +1210,6 @@ fn numbered_elements(es: List<NonEmptyStr>) -> List<NumberedElement> {
   fold(es, init: [], f: (acc, e) => concat(acc, [NumberedElement { index: count(acc), element: e }]))
 }
 
-// A datasheet-only relation is drawn with the elements the datasheet puts in it, each as a dashed,
-// question-marked box along the dotted line: hypothetical, and never erased into a bare connection.
 fn datasheet_svg(l: SheetLayout, n: SheetNode, d: DatasheetMember) -> List<String> {
   let k = count(d.elements)
   concat(between(l: l, a: n.anchor, b: d.terminal, style: datasheet_style, label: "", label_style: ""),
@@ -1372,8 +1218,6 @@ fn datasheet_svg(l: SheetLayout, n: SheetNode, d: DatasheetMember) -> List<Strin
        text_at(x: step_point(a: pa.x, b: pb.x, i: e.index, k: k), y: step_point(a: pa.y, b: pb.y, i: e.index, k: k) + 4, anchor: "middle", size: 9, style: "fill=\"#b86e00\" font-style=\"italic\"", t: join([e.element as String, "?"], ""))]))))
 }
 
-// A proposition is drawn on the part it names: an outline in its standing's colour and its standing above
-// the part, the same for every proposition, whatever the roster lists.
 fn proposition_svg(s: PartialSheet, v: PropositionView) -> List<String> {
   match v {
     PropositionUnavailable { key: _, asset: _, why: _ } => []
@@ -1422,9 +1266,6 @@ fn node_label_svg(l: SheetLayout, n: SheetNode) -> List<String> {
   map(pins_at(l: l, t: n.anchor), p => text_at(x: p.x + 6, y: lifted(n: p.y, by: 8), anchor: "start", size: 13, style: "fill=\"#1d4ed8\" font-weight=\"bold\"", t: n.key as String))
 }
 
-// The circuit view: parts as boxes with their terminals, every connection component-preserving and drawn
-// by what it is, measurements as numbers at their points, datasheet-only relations with their
-// hypothetical elements, and every unknown continuation as a stub ending in its key.
 fn circuit_svg(s: PartialSheet) -> List<String> {
   let l = s.layout
   concat(concat(concat(concat(concat(concat(concat(concat(concat(
@@ -1453,9 +1294,6 @@ fn sheet_drawable(s: PartialSheet) -> Bool {
   layout_complete(s: s) && count(filter(every_drawn_text(s: s), t => !drawable(t: t))) == 0
 }
 
-// ── ONE VALIDATION RESULT, AT THE EXPORT BOUNDARY ──────────────────────────────────────────────────
-
-// Every reason the sheet is not fit to export, named; empty when it is.
 fn sheet_findings(s: PartialSheet) -> List<String> {
   concat(concat(concat(concat(concat(concat(concat(concat(
     if count(s.states) > 0 { [] } else { ["the sheet declares no board state, so no reading can be admitted"] },
@@ -1474,12 +1312,6 @@ fn sheet_valid(s: PartialSheet) -> Bool {
   count(sheet_findings(s: s)) == 0
 }
 
-// The sheet as SVG: a header with the declared states, the readings' reference and the evidence's
-// standing; the circuit view; then the report it is drawn from. Colours: green joined; amber dashed a
-// proposal read on this carrier; brown dash-dot a cross-specimen proposal; purple dotted a path through a
-// part; red dotted a refused claim; amber dotted with boxes a datasheet-only relation; grey dotted a
-// forced-current class (never a member); grey M-numbers a measurement's points; purple a candidate lead
-// role; teal an energized reading; ? an unknown continuation; red dashed a removed part.
 fn sheet_svg(s: PartialSheet) -> String {
   let headers = header_lines(s: s)
   let shift = 30 + 16 * count(headers)
@@ -1510,9 +1342,6 @@ fn numbered_lines(ls: List<String>) -> List<NumberedLine> {
   fold(ls, init: [], f: (acc, t) => concat(acc, [NumberedLine { index: count(acc), text: t }]))
 }
 
-// What leaves the sheet: its drawing, or the reasons it was refused. The render entry writes only the
-// former, so a sheet with a refused claim, a reading outside its states, an unplaced terminal or an
-// unsettled read never reaches the bench as a drawing.
 type SheetExport
   = SheetExported { svg: String }
   | SheetRefused { reasons: List<String> }

@@ -28,13 +28,6 @@ import product.fabric.node_qualification {
   OfferDeliveryClaim, OfferClaimsNodeDelivery, nccl_tests_busbw_from_printed_gbs,
 }
 
-// GROUP B AS TWO SUBJECTS, READ 2026-09-18.
-//
-// A Spark host is one GB10, one rail, one ConnectX-7 per-port attachment. Four of those hosts
-// are the serving group that ran the 4-rank collective. Those are not one HostIdentity.
-// GPUDirect is a measured platform fact (succeeding query 0 → DeviceUnsupported), not an
-// advertised service floor. The advertised PCIe is the Spark platform per-port attachment.
-
 data group_b_fabric_node: HostIdentity = operator_host_srv9
 
 data advertised_spark_connectx7_per_port: AdvertisedPcie = AdvertisedSparkConnectX7PerPort
@@ -61,21 +54,6 @@ data group_b_host_registered_ib_fallback: HostRegisteredIbFallbackStanding = Hos
   measured_with: group_b_nccl_tests,
   serving_revisions_not_censused: group_b_serving_nccl,
 }
-
-// 4-RANK all_reduce_perf ON THE LIVE GLM TP=4 ARM, 2026-09-18T03:48Z UTC.
-// Shared window with serving (vLLM glm-native-tp4, gpu_memory_utilization 0.84); latencies are an
-// UPPER BOUND, not an idle floor. dtype=half, -c 0, 10 warmup + 40 iters. BOTH in-place and
-// out-of-place columns are carried: vLLM's tensor-parallel all-reduce buffer mode is unestablished,
-// so the receipt does not pick a column. Per-layer all-reduce count is likewise unestablished
-// (dense-TP 45x2 vs MoE replacing the second with expert-parallel all-to-all). Do not collapse
-// those into a single millisecond figure. Transport env copied from the serving container:
-// NCCL_SOCKET_IFNAME=enp1s0f1np1, NCCL_IB_HCA=rocep1s0f1, RoCEv2. nccl-tests is NCCL 2.31.2;
-// that is a fabric characterization under a different library than the engine (torch built
-// 2.29.7, loaded runtime 2.30.7). First sample is 8192 B. nccl-tests size for all_reduce is what EACH RANK CONTRIBUTES, not a
-// total-buffer figure comparable to alltoall_perf's size column (that one is the total buffer,
-// split per peer as size/nRanks). The 8KB->16KB step then 16-32KB plateau is recorded as a
-// protocol-boundary candidate (LL/LL128/Simple), not smoothed as bandwidth. Engine-side message
-// sizes and operation counts are not derived here.
 
 fn group_b_all_reduce_sample(
   message_bytes: ByteSize,

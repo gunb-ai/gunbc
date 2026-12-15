@@ -16,32 +16,8 @@ import gunbc.design.brand_mark {
   brand_mark, brand_mark_box_path, brand_mark_frame,
 }
 
-// gunb.ai's assets/mark.svg, derived from gunbc.design.brand_mark (the page's favicon link target).
-//
-// THE FILE IS THE MODEL IN ANOTHER COORDINATE SPACE. brand_mark resolves every part into a frame of
-// tenths of a unit; the served file draws the same parts in a 120-unit frame under
-// translate(-12 -12) scale(1.2) (brand_mark.dag: "a body coordinate v is 12v - 120"). So a part's
-// position p in tenths is (p + 120) / 12 in the file and a length l is l / 12. Both divisions must
-// be exact: a part that does not land on an integer is REFUSED, not rounded, because a rounded seal
-// is a different drawing under the same name (gunbc.design_argument::fail_closed). The path text itself is brand_mark_box_path's,
-// so the arc spelling exists once.
-//
-// WHAT THIS MODULE DOES NOT OWN: element/attribute/comment syntax (std.markup through
-// extdeps.w3c.svg's medium; path joins its void tags here because SVG's <path> has no content), the
-// geometry (gunbc.design.brand_mark), the two paints (gunbc.design.gunb_ai_hues).
-//
-// SELF-CLOSE SPELLING. std.markup writes a void element as ' />'. XML 1.0 [44] EmptyElemTag is
-// '<' Name (S Attribute)* S? '/>', so the space is optional and ' />' and '/>' are one element.
-//
-// Consumers (gunbc.design_argument::consumption): gunbc.site.gunb_ai_site serves render_mark at the page's icon path;
-// mark_write_arg / v2_cli_main write it alone;
-// test.claim.site_gunb_ai_mark_witness executes render_mark. Run outside the claim runner:
-//   gunbc run --source-root dag --entry dag/gunbc/site/gunb_ai_mark.dag \
-//     --function mark_write_arg --arg dir=/tmp/gunbai/assets
-
 type MarkRender = MarkRendered { bytes: String } | MarkRefused { reason: String }
 
-// The unit change as data: file = (frame + file_offset_tenths) / file_scale_tenths.
 data file_offset_tenths: Int = 120
 data file_scale_tenths: Int = 12
 
@@ -65,7 +41,6 @@ fn len(v: Int) -> Int {
 
 fn pos_exact(v: Int) -> Bool { exact(v: v + file_offset_tenths) }
 
-// translate(-12 -12) scale(1.2): the inverse of the model's own transform, spelled from its rows.
 fn tenths_wire(t: Int) -> String {
   if t % 10 == 0 { to_string(t / 10) } else { join([to_string(t / 10), ".", to_string(t % 10)], "") }
 }
@@ -126,8 +101,6 @@ fn repeat_spaces(n: Int) -> String {
   if n <= 0 { "" } else { concat(" ", repeat_spaces(n: n - 1)) }
 }
 
-// The medium: the SVG medium plus <path>, which SVG defines with no content. Built from
-// svg_markup_medium so the comment and document grammar stay extdeps.w3c.svg's.
 fn mark_medium() -> MarkupMedium {
   let base = svg_markup_medium()
   MarkupMedium {
@@ -182,7 +155,6 @@ fn render_mark() -> MarkRender {
 
 type MarkWrite = MarkWritten { path: String } | MarkWriteRefused { reason: String }
 
-// Bytes are produced in full before the first Filesystem call: a refused render writes nothing.
 fn mark_write(dir: String) -> MarkWrite {
   match render_mark() {
     MarkRefused { reason: r } => MarkWriteRefused { reason: r }

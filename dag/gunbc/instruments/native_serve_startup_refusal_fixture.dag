@@ -9,14 +9,6 @@ import gunbc.native_serve { native_serve_application_json, native_serve_startup_
 import gunbc.auth.approval_device_crypto_realization { DeviceCryptoObligation, DeviceCryptoHandlerReceipt, device_crypto_obligations, device_crypto_handler_identity }
 import gunbc.auth.approval_device_crypto_receipt { device_crypto_receipt_startup }
 
-// THE CONTROL SERVICE FOR THE STARTUP FOLD (std.compiler_entry NativeIngressStartup): a native ingress program
-// whose startup mints, for EACH obligation of device_crypto_obligations, a receipt that covers every OTHER
-// obligation and asks the one receipt judge (gunbc.auth.approval_device_crypto_receipt device_crypto_receipt_startup)
-// about it. When every one of those receipts refuses, the startup refuses, and the door must exit without binding; when
-// any dropped obligation were admitted, the startup passes, the service binds and announces, and the reader
-// (gunbc.instruments.native_serve_startup_refusal_probe) is red. So the control is discriminating twice: it establishes
-// that dropping any one obligation makes the receipt refuse, and that a refusing startup fold blocks the bind.
-// Its handler answers nothing the reader looks at.
 data native_serve_startup_refusal_fixture_program: NativeIngressProgram = NativeIngressProgram {
   binding: DeclarationRef { module_path: "gunbc.instruments.native_serve_startup_refusal_fixture", decl_name: "native_serve_startup_refusal_fixture_ingress", field: WholeDeclaration },
   handler: DeclarationRef { module_path: "gunbc.instruments.native_serve_startup_refusal_fixture", decl_name: "native_serve_startup_refusal_fixture_handle", field: WholeDeclaration },

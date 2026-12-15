@@ -28,16 +28,6 @@ import gunbc.live_deploy.spec {
   deployment_tree_remote_unit_name, tree_sync_unit_path, deployment_slice_unit_path,
 }
 
-// THE RETRACT FOLD'S LEGS AS DATA, replacing the retract bash script. A
-// leg is one typed operation on the host; the runner (gunbc.host.host_effect_realize
-// realize_live_deploy_retract_on_host) turns each into a typed argv and folds the first failure into a
-// NotConverged naming that leg's step. There is no PipelineStep interpreter here: the legs are a closed
-// sum the runner matches totally, as W6's DarkLeg is.
-//
-// THE PLAN DECIDES EVERY REFUSAL BEFORE ANY LEG RUNS. The script's refusals were Decide fragments, and
-// compose_host_script dropped every Mutate when one was Refused, so a refused retract mutated nothing.
-// DeployRetractPlan keeps that: RetractPlanRefused carries the step and reason and no leg is returned
-// for the runner to start.
 type DeployRetractLeg
   = RetractServeOff { endpoint: TailscaleServeEndpoint }
   | RetractDisableIfLoaded { unit: NonEmptyStr }
@@ -120,15 +110,8 @@ fn deploy_retract_artifact_plan(art: DeploymentArtifactStep, spec: DeploymentSpe
       RetractPlanReady { legs: retract_unit_teardown(units: [deployment_tailnet_door_unit_name(names: spec.names)], head: art.path, rest: []) }
     ComposeOwned { kind: AgentDoorServeUnit } =>
       RetractPlanReady { legs: retract_unit_teardown(units: [deployment_agent_door_unit_name(names: spec.names)], head: art.path, rest: []) }
-    // The endpoint's unit is deployment state AGAIN (gunbc.design_ruling::
-    // fabric_storage_returned_to_live_deploy_supersedes_t6_exclusion_2026_11_21, reversing
-    // t6_fabric_storage_excluded_from_live_deploy_2026_11_10): the deploy stages and restarts it, so a retract
-    // tears it down exactly as it does the tailnet and agent door units.
     ComposeOwned { kind: FabricStorageServeUnit } =>
       RetractPlanReady { legs: retract_unit_teardown(units: [deployment_fabric_storage_unit_name(names: spec.names)], head: art.path, rest: []) }
-    // The AWS spot demand filler rides this deployment's release (gunbc.live_deploy.flex_aws_loop_unit), so it
-    // is torn down with the serve unit: a retracted deployment must not leave a spending loop enabled with
-    // Restart=always (review of fb2594de).
     ComposeOwned { kind: SystemdUnit } =>
       RetractPlanReady { legs: retract_unit_teardown(
         units: concat([spec.service.unit_name], if flex_aws_loop_hosted_by(spec: spec) { [flex_aws_loop_unit_name] } else { [] }),
@@ -252,7 +235,6 @@ fn deploy_retract_effects_plan(effects: List<MemberEffect<DeploymentStep>>, spec
   }
 }
 
-// The membership fold's verdict as a plan: any member teardown-refusal refuses the WHOLE retract.
 fn deploy_retract_membership_plan(membership: EffectsOrRefusal<DeploymentStep>, spec: DeploymentSpec) -> DeployRetractPlan {
   match membership {
     ApplyRefused { refusals: rs } =>
@@ -264,9 +246,6 @@ fn deploy_retract_membership_plan(membership: EffectsOrRefusal<DeploymentStep>, 
   }
 }
 
-// THE RETRACT PLAN: lab plan, then the tailscale client capability, then the wholesale membership
-// refusal, then each effect's legs in retract order. Every refusal answers a RetractPlanRefused naming
-// its step.
 fn deploy_retract_plan_legs(spec: DeploymentSpec) -> DeployRetractPlan {
   match spec.target.lab_plan {
     LabPlanRefused { cause: c } =>

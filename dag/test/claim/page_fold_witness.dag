@@ -70,11 +70,6 @@ fn three_page_listing() -> List<PageObservation<String>> {
   ]
 }
 
-// THE POSITIVE CONTROL AND ITS DISCRIMINATING RED IN ONE WITNESS, because the defect this module
-// exists to close is precisely a read that stops at page one and reports success. The first arm
-// consumes all three pages and gets every item in order; the second arm hands the SAME fold only
-// the first page -- which is exactly what every listing read in this repository does today -- and
-// the fold must refuse with ContinuationNotObserved rather than answer with the two items it holds.
 test fn page_fold_closes_a_multi_page_listing_witness() -> Bool {
   let bound = PageBound { max_pages: 10 }
   let closed = page_fold_run(
@@ -92,9 +87,6 @@ test fn page_fold_closes_a_multi_page_listing_witness() -> Bool {
     && outcome_items(o: first_page_only) == ""
 }
 
-// THE BOUND REFUSES RATHER THAN TRUNCATING, and the second arm is the boundary control that keeps
-// the first from being satisfied by an off-by-one: a listing of exactly three pages under a budget
-// of exactly three CLOSES, because the bound is a limit on requests owed, not on pages delivered.
 test fn page_fold_budget_exhaustion_refuses_witness() -> Bool {
   let over = page_fold_run(
     subject: subject(), bound: PageBound { max_pages: 2 },
@@ -111,10 +103,6 @@ test fn page_fold_budget_exhaustion_refuses_witness() -> Bool {
     && outcome_items(o: exact) == "a,b,c,d,e"
 }
 
-// A CURSOR THAT DOES NOT ADVANCE IS ITS OWN REFUSAL, NOT A BUDGET OVERRUN. Reported as a budget
-// overrun it would send an operator to raise the bound on a fold that can never terminate at any
-// bound, so the two arms are separated and this witness is what holds them apart: the same page
-// sequence under a budget large enough that the budget arm cannot fire.
 test fn page_fold_non_advancing_cursor_refuses_witness() -> Bool {
   let stuck = page_fold_run(
     subject: subject(), bound: PageBound { max_pages: 50 },
@@ -127,17 +115,6 @@ test fn page_fold_non_advancing_cursor_refuses_witness() -> Bool {
   outcome_refusal_key(o: stuck) == "cursor_did_not_advance" && outcome_items(o: stuck) == ""
 }
 
-// A CURSOR CYCLE THAT NEVER REPEATS ITSELF IMMEDIATELY IS STILL A CYCLE, AND THIS IS THE WITNESS
-// FOR A DEFECT THIS MODULE SHIPPED WITH. page 1 -> page 2 -> page 1: every individual step
-// advances, so a check comparing only the current cursor with the next one admits every step and
-// the fold spins until the budget stops it. It then reports `page_budget_exhausted` -- a refusal
-// naming a budget that was in fact adequate, for an authority whose cursor sequence never
-// converges. The remedies differ (raise the bound versus fix the serving side), so collapsing them
-// is the gunbc.design_argument::fail_closed widen the fold exists to refuse.
-//
-// THE BOUND HERE IS DELIBERATELY GENEROUS. max_pages 50 against a 3-page cycle means budget
-// exhaustion is not even close, so this witness cannot pass by accident of a tight budget: the
-// only way to reach `cursor_did_not_advance` is to have actually recognised the revisit.
 test fn page_fold_cursor_cycle_refuses_as_non_advance_witness() -> Bool {
   let cycled = page_fold_run(
     subject: subject(), bound: PageBound { max_pages: 50 },
@@ -150,9 +127,6 @@ test fn page_fold_cursor_cycle_refuses_as_non_advance_witness() -> Bool {
   outcome_refusal_key(o: cycled) == "cursor_did_not_advance" && outcome_items(o: cycled) == ""
 }
 
-// A LONGER CYCLE THAT RETURNS TO A NON-FIRST CURSOR, so the check cannot be satisfied by comparing
-// against the FIRST cursor alone -- which is the other cheap approximation of membership, and it
-// would pass the witness above while missing 1 -> 2 -> 3 -> 2.
 test fn page_fold_cursor_cycle_to_a_middle_cursor_refuses_witness() -> Bool {
   let cycled = page_fold_run(
     subject: subject(), bound: PageBound { max_pages: 50 },
@@ -166,8 +140,6 @@ test fn page_fold_cursor_cycle_to_a_middle_cursor_refuses_witness() -> Bool {
   outcome_refusal_key(o: cycled) == "cursor_did_not_advance" && outcome_items(o: cycled) == ""
 }
 
-// THE POSITIVE CONTROL FOR BOTH: a fold whose cursors are all distinct must still CLOSE. Without
-// this, a membership check that refused everything would pass both witnesses above.
 test fn page_fold_distinct_cursors_still_close_witness() -> Bool {
   let closed = page_fold_run(
     subject: subject(), bound: PageBound { max_pages: 50 },
@@ -181,9 +153,6 @@ test fn page_fold_distinct_cursors_still_close_witness() -> Bool {
   outcome_items(o: closed) == "a,b,c"
 }
 
-// TWO PROTOCOLS ANSWERING ONE LISTING REFUSE. An offset fold that is suddenly handed an opaque
-// token has not continued -- it has been answered by something other than what it asked, and
-// following it would page a different listing while reporting the first one complete.
 test fn page_fold_continuation_shape_change_refuses_witness() -> Bool {
   let shifted = page_fold_run(
     subject: subject(), bound: PageBound { max_pages: 50 },
@@ -196,9 +165,6 @@ test fn page_fold_continuation_shape_change_refuses_witness() -> Bool {
   outcome_refusal_key(o: shifted) == "continuation_shape_changed" && outcome_items(o: shifted) == ""
 }
 
-// A PAGE DELIVERED AFTER THE AUTHORITY SAID THE LISTING ENDED IS A TRANSPORT DEFECT, not extra
-// data: the fold has closed, and silently appending would make the result depend on how many pages
-// a broken transport happened to send.
 test fn page_fold_page_after_close_refuses_witness() -> Bool {
   let extra = page_fold_run(
     subject: subject(), bound: PageBound { max_pages: 50 },
@@ -227,11 +193,6 @@ fn github_next_from_header(raw: String) -> String {
   }
 }
 
-// THE LINK HEADER IS READ AS GITHUB ACTUALLY SENDS IT, and the three arms are the three claims a
-// header can make. A header carrying rel="next" yields that exact target; a header carrying only
-// rel="prev" and rel="last" -- which is what GitHub sends on the LAST page -- closes the fold; a
-// malformed field value refuses, because reading it as closed would report a truncated listing as
-// a complete one.
 test fn github_link_header_continuation_witness() -> Bool {
   let page_one = "<https://api.github.com/repositories/1/issues?page=2>; rel=\"next\", <https://api.github.com/repositories/1/issues?page=9>; rel=\"last\""
   let last_page = "<https://api.github.com/repositories/1/issues?page=8>; rel=\"prev\", <https://api.github.com/repositories/1/issues?page=1>; rel=\"first\""
@@ -256,11 +217,6 @@ fn link_header_driven_page(items: List<String>, header: GitHubLinkHeader) -> Pag
   }
 }
 
-// THE END-TO-END TRANSITION: continuations read from real GitHub Link header values drive the
-// bounded fold across three pages to closure. This is the arm that a per_page declaration cannot
-// satisfy and that no lexical reading of the extdeps modules could have established -- the fold
-// consumes a continuation, advances to a strictly different cursor, and stops because the
-// AUTHORITY said the listing ended.
 test fn github_link_header_drives_a_bounded_fold_to_closure_witness() -> Bool {
   let pages = [
     link_header_driven_page(
@@ -290,9 +246,6 @@ test fn github_link_header_drives_a_bounded_fold_to_closure_witness() -> Bool {
     && outcome_refusal_key(o: starved) == "page_budget_exhausted"
 }
 
-// PAGE SIZE IS CLAIM ONE AND IT IS ADMITTED AGAINST THIS AUTHORITY'S CITED MAXIMUM. GitHub is
-// documented to clamp an over-large per_page silently, which answers a request nobody made; the
-// admission refuses instead, so the disagreement is visible before the read.
 test fn github_page_size_admission_witness() -> Bool {
   let admitted = admit_page_size(requested: github_default_page_size, maximum: github_max_page_size)
   let refused = admit_page_size(requested: PageSize { count: 101 }, maximum: github_max_page_size)
@@ -303,7 +256,6 @@ test fn github_page_size_admission_witness() -> Bool {
     && match refused { PageSizeAdmitted { size: s } => false PageSizeAboveAuthorityMaximum { requested: r, maximum: m } => true }
 }
 
-// THE CLIENT-COMPOSED ADVANCE ADVANCES, AND REFUSES ON A CURSOR IT DOES NOT SPEAK.
 test fn github_offset_advance_witness() -> Bool {
   let advanced = match github_next_offset_cursor(current: github_first_page_cursor) {
     OffsetAdvanced { cursor: c } => page_cursor_eq(a: c, b: OffsetPage { page: 2 })
@@ -329,10 +281,6 @@ fn demand_key(d: PageFoldDemand) -> String {
   }
 }
 
-// THE INCREMENTAL API IS THE ONE A LIVE TRANSPORT DRIVES, so it is executed here rather than left
-// as a projection nothing calls -- the failure this whole item exists to repair. A transport asks
-// page_fold_demand what request is owed, performs it, and hands the page back; the demand must
-// follow the AUTHORITY's continuation and must fall silent the moment the fold ends.
 test fn page_fold_demand_tracks_the_open_cursor_witness() -> Bool {
   let s0 = page_fold_begin(subject: subject(), bound: PageBound { max_pages: 10 }, first: OffsetPage { page: 1 })
   let s1 = page_fold_observe(state: s0, page: page(items: ["a"], next: to_page(n: 7)))
@@ -349,12 +297,6 @@ test fn page_fold_demand_tracks_the_open_cursor_witness() -> Bool {
     && demand_key(d: page_fold_demand(state: s2)) == "none"
 }
 
-// REVIEW 60022, FINDING 1 -- A SPACE-SEPARATED rel IS ORDINARY VALID INPUT AND USED TO CLOSE THE
-// FOLD. RFC 8288 section 3.3 makes the rel value a list of relation types, so `rel="next prev"`
-// names a next link. Read as one relation it matched nothing, the header reported no next link,
-// and the listing was declared complete at that page -- a false end-of-listing produced by the
-// parser, which is the one outcome this module exists to prevent. The second arm is the ordering
-// control: the tokens must be found wherever the relation sits in the list, not only first.
 test fn link_header_space_separated_relations_witness() -> Bool {
   let next_first = "<https://api.github.com/r/1/i?page=2>; rel=\"next prev\""
   let next_last = "<https://api.github.com/r/1/i?page=2>; rel=\"prev next\""
@@ -365,13 +307,6 @@ test fn link_header_space_separated_relations_witness() -> Bool {
     && github_next_from_header(raw: neither) == "closed"
 }
 
-// REVIEW 60022, FINDING 2 -- A TARGET THIS MODULE CANNOT DEREFERENCE MUST REFUSE, NOT BE INVENTED.
-// RFC 8288 targets are URI-References, so a relative one is valid input; resolving it needs the
-// response's base URI, which this module is never given. The previous form assigned it HTTPS and
-// kept the whole string as the locator, producing a confident absolute cursor pointing somewhere
-// nobody named. The third arm pins the locator SHAPE, which is the half a wire-level assertion
-// alone would miss: extdeps.uri renders a Uri as scheme_wire ++ locator, so a locator that still
-// carried its own scheme would render twice.
 test fn link_header_target_resolution_witness() -> Bool {
   let relative = "</repos/o/r/issues?page=2>; rel=\"next\""
   let schemeless = "<api.github.com/r/1/i?page=2>; rel=\"next\""
@@ -395,12 +330,6 @@ test fn link_header_target_resolution_witness() -> Bool {
        }
 }
 
-// THE CALLER'S FIRST CURSOR AND THE AUTHORITY'S CONTINUATIONS ARE ALLOWED TO DIFFER IN SHAPE, and
-// this is the witness for the ContinuationShapeSeen repair. GitHub's ListForRef is ADDRESSED by
-// query parameters and CONTINUES by a Link header, so an offset opens the fold and every
-// continuation after it is a link target. Comparing each continuation against the CURRENT cursor
-// made that ordinary listing refuse on page one. What must still refuse is the SERVING side
-// switching protocols mid-stream, which the second arm holds.
 test fn page_fold_admits_offset_open_with_link_continuations_witness() -> Bool {
   let mixed = page_fold_run(
     subject: subject(), bound: PageBound { max_pages: 10 },
@@ -434,12 +363,6 @@ test fn page_fold_admits_offset_open_with_link_continuations_witness() -> Bool {
     && outcome_refusal_key(o: server_switched) == "continuation_shape_changed"
 }
 
-// THE LIVE DRIVER EXECUTES, AND IT IS THE ARM THAT REPLACES A DELETED CAPABILITY TRIGGER.
-// An earlier revision declared this driver unwritable and filed the missing construct as a
-// next-rung trigger. The claim was false -- recursion over an effect-returning call is the
-// construct -- so the trigger is gone and this witness is what stands in its place. `fetch` here is
-// a pure function so the witness stays hermetic; the driver cannot tell the difference, which is
-// precisely why the same driver serves a live transport.
 fn served_page(c: PageCursor) -> PageObservation<String> {
   match c {
     OffsetPage { page: n } =>

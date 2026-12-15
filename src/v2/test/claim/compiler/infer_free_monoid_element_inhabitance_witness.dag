@@ -26,41 +26,6 @@ import v2.test.claim.compiler.infer_record_construct_field_inhabitance_witness {
   rcf_read_in
 }
 
-// AN ELEMENT AT A FreeMonoid<String> FORMAL INHABITS String, OR THE APPLICATION REFUSES.
-//
-// The specimen is `fn f(xs: List<T>) -> String { string_concat_join(fields: xs, separator: ",") }`
-// with `string_concat_join(fields: FreeMonoid<String>, ..)` (std.algebra): the seed admits it for any T
-// because v1.compiler.infer direct_call_generic_type_argument_inhabitance_diags judges type arguments
-// only when the two applications share an AUTHORED head name, and `List` is not spelled `FreeMonoid`.
-// The class and its correction receipt are gunbc.recurring_failure_mode
-// list_typed_value_element_mismatch_admitted. v2 does not carry the defect forward (gunbc.design_argument::self_hosting):
-// v2.compiler.infer infer_declared_type_obligation normalizes BOTH sides through the one alias rule
-// (infer_type_alias_normalized_at, which unfolds inside every Instantiation argument), so
-// `List<Bool>` reaches v2.std.inhabitance declared_type_inhabitance as `FreeMonoid<Bool>` and the exact
-// structural comparison decides it against `FreeMonoid<String>`.
-//
-// THE TWO REFINEMENT CLAIMS ARE NOT SEED CORRECTIONS; THEY PIN v2's CURRENT FAIL-CLOSED READING. A
-// refinement of String does inhabit String, so admitting `List<NonEmptyStr>` at `FreeMonoid<String>`
-// could be a sound covariant widening, and the seed's acceptance of it is not shown wrong here (the
-// seed reached it without judging anything, which is the defect; the verdict itself is open). v2
-// refuses because no declared route admits a refinement under an application: the relation's
-// subsumption (declared_type_inhabitance_declared_carrier) widens a produced refinement to its stated
-// carrier ONE step at the TOP of the produced type, and `List<NonEmptyStr>` is not itself a refinement.
-// THE TWO PINS HAVE DIFFERENT TRIGGERS, because the refinement-carrier chains differ in length and the
-// relation widens ONE step. `NonEmptyStr -> String` is one step: its pin retires on a declared covariance
-// route for refinements under List/FreeMonoid (a conversion, gunbc.design_argument::closed_grounded_substrate coercion). `PathSegment ->
-// NonEmptyStr -> String` is two: a covariance route that widens one step would admit `List<NonEmptyStr>`
-// and still refuse `List<PathSegment>`, so its pin retires only when covariance widens along the FULL
-// refinement-carrier chain (transitive refinement widening, which declared_type_inhabitance_declared_carrier
-// does not do even at the top level today). Each pin turns red on purpose when its own trigger lands and is
-// rewritten as an accepted control then. Bool, Int and the Bool literal are the seed corrections.
-//
-// THE ROUTE IS REAL: every claim reaches infer from inline source text through the production fold
-// (module_roots_from_source_root_ingest, resolve_in_context), and infer is handed resolve's own tree.
-// EVERY RED HAS A CONTROL ONE TERM AWAY: the String module differs from each red only in the element
-// type, and a transparent alias of String (`Email`) is accepted, so the refinement refusals are about
-// refinement, not about aliasing.
-
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data fmj_algebra_source: String = "module std.algebra\n\ntype FreeMonoid<T>\n  = Empty\n  | Cons { head: T, tail: FreeMonoid<T> }\n\nfn string_concat_join(fields: FreeMonoid<String>, separator: String) -> String {\n  separator\n}\n"
@@ -117,9 +82,6 @@ fn fmj_resolve_subject(subject: String) -> Outcome<ResolvedTree> {
   }
 }
 
-// Refused at THIS argument: an application_argument_does_not_inhabit refusal whose correction names the
-// `fields` parameter (v2.std.inhabitance application_argument_does_not_inhabit_diagnostic). A refusal at
-// `separator`, or any other infer refusal, does not satisfy it.
 fn fmj_refused_at_the_argument(subject: String) -> Bool {
   match rcf_refusal(resolved: fmj_resolve_subject(subject: subject), reason: ^application_argument_does_not_inhabit) {
     Absent => false
@@ -131,15 +93,6 @@ fn fmj_refused_at_the_argument(subject: String) -> Bool {
   }
 }
 
-// "DECIDED" IS ESTABLISHED BY WHAT AN ACCEPTED RUN MAY CARRY, NOT BY A LIST OF WHAT IT MAY NOT
-// (the same predicate as v2.test.claim.compiler.infer_declared_return_source_witness
-// drs_only_admitted_advisories). infer admits an InhabitanceUndecidable verdict on the Accepted path
-// with one advisory per undecided obligation; searching for the undecidable reasons by name would read
-// a reason added to v2.std.inhabitance InhabitanceUndecidableReason later as decided, and the corpus
-// cannot enumerate a coproduct's arms to close that. So an Accepted run counts as decided only when
-// EVERY diagnostic it carries is admitted below, and any other reason -- each undecidable arm today,
-// or one added later -- fails the control. fmj_an_undecided_return_is_not_read_as_decided_holds and
-// fmj_a_generic_return_is_not_read_as_decided_holds keep that red authorable.
 fn fmj_admitted_advisory_reasons() -> List<Symbol> {
   [^infer_grounding_not_derived]
 }
@@ -154,7 +107,6 @@ fn fmj_only_admitted_advisories(d: Diagnostics) -> Bool {
   }
 }
 
-// Accepted AND decided: an accepted module carrying any advisory outside the admitted set is not the control.
 fn fmj_accepted_and_decided(subject: String) -> Bool {
   match rcf_verdict(resolved: fmj_resolve_subject(subject: subject)) {
     RcfInferAccepted { diagnostics: ds } => fmj_only_admitted_advisories(d: ds)
@@ -171,7 +123,6 @@ fn fmj_accepted_but_undecided(subject: String) -> Bool {
   }
 }
 
-// THE REDS, one per element type the seed admits.
 test fn fmj_a_list_of_bool_at_a_free_monoid_of_string_refuses_holds() -> Bool {
   fmj_refused_at_the_argument(subject: "gunbc.fmj_bool")
 }
@@ -192,7 +143,6 @@ test fn fmj_a_bool_list_literal_at_a_free_monoid_of_string_refuses_holds() -> Bo
   fmj_refused_at_the_argument(subject: "gunbc.fmj_bool_literal")
 }
 
-// THE CONTROLS, one term away.
 test fn fmj_a_list_of_string_at_a_free_monoid_of_string_is_accepted_and_decided_holds() -> Bool {
   fmj_accepted_and_decided(subject: "gunbc.fmj_string")
 }
@@ -205,8 +155,6 @@ test fn fmj_a_string_list_literal_at_a_free_monoid_of_string_is_accepted_and_dec
   fmj_accepted_and_decided(subject: "gunbc.fmj_string_literal")
 }
 
-// THE PREDICATE'S OWN REDS: two modules v2 accepts while counting an obligation undecided must not read
-// as decided (the shapes infer_declared_return_source_witness measured).
 test fn fmj_an_undecided_return_is_not_read_as_decided_holds() -> Bool {
   fmj_accepted_but_undecided(subject: "gunbc.fmj_undecided_fold")
 }

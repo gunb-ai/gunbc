@@ -1,31 +1,5 @@
 module std.durable_exclusive_hold
 
-// THE DURABLE EXCLUSIVE HOLD: held-or-free over one keyed slot, as PURE
-// TRANSITION SEMANTICS with no store, no codec and no subject in it.
-//
-// This protocol was first written inside gunbc.fabric.fabric_control_plane, where it
-// decided whether a compute cell was held and by which reservation. A second
-// consumer needs exactly the same decisions over a slot that is not a cell and
-// carries no money. Copying the fold would have been a second authority for one
-// concept (gunbc.design_argument::single_authority, and the leasing row of 3b), so the protocol is extracted
-// here and both consumers inhabit it.
-//
-// WHY THIS IS NOT INSIDE std.durable_compare_and_set. Compare-and-set judges
-// GENERATION: has the slot moved since it was observed. A hold judges
-// OCCUPANCY: is there a holder, and is it the one presenting. Those are two
-// questions, and the ruling that separates them is the first amendment below --
-// a caller presenting the correct generation for a slot that is HELD at that
-// generation must still be refused, which no CAS expectation can express. So
-// CAS stays the conditional-write primitive underneath, unchanged, and this
-// module is the layer that derives a CAS expectation FROM an occupancy
-// observation rather than accepting one from a caller.
-//
-// PARAMETERIZED BY THE HOLDER VALUE, NEVER BY A CALLER-SUPPLIED RENDERER,
-// PARSER OR EQUALITY. There is one holder type, one holder equality and (in the
-// realization) one durable codec. Letting each consumer bring its own "generic"
-// codec or comparison would return the fork one layer below a generic-looking
-// API, which is the same second authority wearing a type parameter.
-
 import std.types { NonEmptyStr, String, Bool, brand }
 import std.optional { Present, Absent }
 import std.durable_compare_and_set {
@@ -41,40 +15,14 @@ import std.scoped_authorization {
   AuthorizationRefusalCause, OperatorGrant,
 }
 
-// Who holds the slot. A branded string rather than a structured identity
-// because the consumers' identities differ in shape (a fabric reservation is a
-// demand and an offer; a sheet lock is a process) and the protocol needs only
-// one thing of them: that two holders can be compared. Each consumer derives
-// its owner from its OWN identity authority and never authors one here.
 type DurableHoldOwnerRef = NonEmptyStr where brand("DurableHoldOwnerRef")
 
-// Why a hold was released. Carried in the free state so a freed slot is
-// attributable, exactly as a held one is.
 type DurableHoldReleaseRef = NonEmptyStr where brand("DurableHoldReleaseRef")
 
-// THE ONE HOLDER EQUALITY. Every comparison of two owners in the protocol routes
-// here, so a consumer cannot substitute a looser or stricter notion of "the same
-// holder" and have the release wall silently mean something else.
 fn durable_hold_owner_equal(left: DurableHoldOwnerRef, right: DurableHoldOwnerRef) -> Bool {
   (left as String) == (right as String)
 }
 
-// THE HOLD IS ONE FENCE AMONG THE S4b FORMS. Its counter is the hold's durable CAS
-// generation; it keeps its OWN scope so a hold generation never compares equal to a money
-// epoch, a seat generation or a capacity lease (gunbc.plans.factory_dogfood section 9: a shared
-// generation TYPE does not make distinct counters one counter); and its resource is the FULL hold
-// reference the realization mints (DurableHoldRef = file_hold_ref root + slot_key, NOT a bare
-// slot_key -- two stores may hold the same slot key at the same generation, so the store must be
-// in the identity). The CURRENT side is the slot actually being operated on at its OBSERVED
-// generation; the PRESENTED side is the identity the presenter RECORDED at acquisition (holder
-// release) / when recovery evidence was obtained (recovery) / the non-holder subject's own
-// recorded hold+generation -- it is NEVER rebuilt from the slot being checked. Rebuilding both
-// sides from one argument would make the resource true by construction and leave the fence
-// decorating a generation comparison. Holder equality is NOT a fence facet (a holder is who, not
-// which version) and stays durable_hold_owner_equal, BESIDE the fence -- the same split as
-// product.fabric.execution. The identity (scope+resource) and the generation are read through the
-// one shared std steps fence_identity_verdict / fence_generation_verdict, reused rather than
-// restated; the inline generation comparison the three sites used to spell is deleted.
 fn hold_fence_scope() -> FenceScope { "std.durable_exclusive_hold" as FenceScope }
 
 fn hold_fence_of(hold: DurableHoldRef, generation: CasGeneration) -> Fence {
@@ -85,20 +33,10 @@ fn hold_fence_of(hold: DurableHoldRef, generation: CasGeneration) -> Fence {
   }
 }
 
-// What a slot says about itself once its payload has been read. Held carries
-// the owner; free carries who released it. There is deliberately no third arm
-// for "unknown": an unreadable payload is an OBSERVATION outcome below, not a
-// state, because answering either state for a payload nobody can interpret is
-// the fabricated plausible output gunbc.design_argument::fail_closed forbids.
 type DurableHoldState
   = DurableHoldHeld { owner: DurableHoldOwnerRef }
   | DurableHoldFree { released_by: DurableHoldReleaseRef }
 
-// The typed observation the protocol decides over. Five arms, each with a
-// different remedy, and the two that are NOT states are the reason the type
-// exists: an undecodable slot at N is neither free nor held, and an observation
-// that could not be made says nothing about the slot at all. A caller that
-// read either as "free" would acquire over a hold it merely failed to read.
 type DurableHoldObservation
   = HoldSlotAbsent
   | HoldSlotFree { generation: CasGeneration, released_by: DurableHoldReleaseRef }
@@ -106,22 +44,6 @@ type DurableHoldObservation
   | HoldSlotUndecodable { generation: CasGeneration, detail: NonEmptyStr }
   | HoldObservationUnavailable { cause: CasUnreadableSlot }
 
-// ACQUIRE DERIVES ITS EXPECTATION FROM THE OBSERVATION -- THE FIRST AMENDMENT.
-//
-// The fabric broker used to accept a CasExpectation from its caller, so a
-// caller presenting ExpectSlotGeneration(N) against a slot HELD at N would
-// overwrite the hold: the CAS precondition was satisfied and nothing asked
-// about occupancy. Here only an absent or a free slot is eligible, and the
-// expectation a successful acquire will present is DERIVED from that
-// observation, so there is no parameter through which a caller can name a
-// generation the store never showed it.
-//
-// A HOLD ALREADY OWNED BY THE REQUESTING OWNER STILL REFUSES AS OCCUPIED. The
-// same spelling does not prove the old process is gone; it proves only that two
-// processes derived the same name. Treating it as re-entrant would let a
-// crashed holder's successor silently take over a slot the crashed holder's
-// settlement never ran for. That is why this assessment does not take the
-// requesting owner at all: no arm depends on it.
 type DurableHoldAcquireRefusal
   = HoldAcquireOccupied { generation: CasGeneration, holder: DurableHoldOwnerRef }
   | HoldAcquireSlotUndecodable { generation: CasGeneration, detail: NonEmptyStr }
@@ -145,23 +67,6 @@ fn durable_hold_acquire_assess(observed: DurableHoldObservation) -> DurableHoldA
   }
 }
 
-// RELEASE VERIFIES OWNER AND ACQUISITION GENERATION -- THE SECOND AMENDMENT.
-//
-// The fabric release checked the holder and then presented the OBSERVED
-// generation to CAS; it was fenced against a stale release only by the money
-// ledger's lease generation beside it. A consumer with no money ledger has no
-// such second fence, and without one the ABA release is live: A acquires at
-// generation 1 and releases; a later A acquires at generation 3; the old
-// generation-1 process resumes, observes "held by A", and frees the NEW hold.
-// So eligibility requires BOTH that the slot is held by the presenting owner
-// AND that it is held at the generation this holder acquired. A hold at any
-// other generation is a different hold, whoever owns it.
-//
-// The refusals are kept apart because their remedies differ: an absent or
-// already-free slot means the caller's idea of what it holds is stale; another
-// owner's hold means it never held this slot; another generation means it once
-// did and no longer does; undecodable and unavailable send the caller to the
-// store rather than to its own bookkeeping.
 type DurableHoldReleaseRefusal
   = HoldReleaseSlotAbsent
   | HoldReleaseAlreadyFree { generation: CasGeneration, released_by: DurableHoldReleaseRef }
@@ -171,9 +76,6 @@ type DurableHoldReleaseRefusal
   | HoldReleaseSlotUndecodable { generation: CasGeneration, detail: NonEmptyStr }
   | HoldReleaseObservationUnavailable { cause: CasUnreadableSlot }
 
-// The eligible arm carries the generation the release will present, taken from
-// the OBSERVATION and not from the caller's acquisition record -- the two are
-// equal by the time this arm is reached, and the observed one is the store's.
 type DurableHoldReleaseAssessment
   = HoldReleaseEligible { generation: CasGeneration }
   | HoldReleaseRefused { refusal: DurableHoldReleaseRefusal }
@@ -199,9 +101,6 @@ fn durable_hold_release_assess(
         Present { value: _ } => true
         Absent => false
       } {
-        // The presented acquisition names a different hold (or a non-hold scope) than the slot being
-        // released: refuse, and do NOT free B. The resource is the full DurableHoldRef, so a same
-        // slot_key in a different store is a different resource and refuses here too.
         HoldReleaseRefused {
           refusal: HoldReleasePresentedForAnotherHold { presented: presented.resource, current: (hold as NonEmptyStr) as FenceResource },
         }
@@ -218,30 +117,11 @@ fn durable_hold_release_assess(
   }
 }
 
-// RECOVERY OF A HOLD WHOSE HOLDER WAS OBSERVED DEAD -- THE THIRD AMENDMENT (gunbc#12533 finding 2).
-//
-// Without it a holder that dies holding the slot holds it forever: acquire refuses while held, and
-// only the holder may release. That is not a safe default but a lockout the protocol manufactured,
-// because the holder's death is an observable fact about the world and nothing here could consume it.
-//
-// RECOVERY IS DECIDED BY AN OBSERVATION OF THE HOLDER, NEVER BY AGE. There is deliberately no clock,
-// timestamp or duration anywhere in this assessment: a hold is never broken because it is old, only
-// because its holder was OBSERVED gone. How a holder is observed is the consumer's (a process by boot,
-// pid and start time; a systemd unit by InvocationID), so the protocol takes the verdict, not the
-// method -- and takes it BOUND to the holder and generation it is about, so a verdict taken of one
-// hold cannot recover another. A declared lease deadline is NOT an observation of death: age is
-// not liveness. Three verdicts, and the third is the reason there are three: a holder that could
-// not be observed is not dead, and a recovery over it would be ⊤-as-ignorance.
 type DurableHoldHolderLiveness
   = HolderObservedLive { evidence: NonEmptyStr }
   | HolderObservedDead { evidence: NonEmptyStr }
   | HolderLivenessUnobservable { cause: NonEmptyStr }
 
-// THE RECOVERY EVIDENCE IS BOUND TO THE HOLD IT WAS TAKEN ABOUT. `hold` is the identity of the slot
-// the liveness observation was obtained of, recorded WHEN THE EVIDENCE IS TAKEN, not the slot someone
-// later wants to free. `durable_hold_recovery_assess` builds the presented fence from (hold, generation)
-// here, so a caller cannot attach liveness evidence taken of one hold to a freshly constructed current
-// fence for another: the report either is about the slot being recovered or it says nothing about it.
 type DurableHoldHolderReport {
   hold: DurableHoldRef
   holder: DurableHoldOwnerRef
@@ -249,9 +129,6 @@ type DurableHoldHolderReport {
   liveness: DurableHoldHolderLiveness
 }
 
-// Each refusal names its own remedy: nothing held means acquire directly; a live holder means wait;
-// an unobservable holder sends the caller to whatever prevented the look; a slot that moved since the
-// report means the report is about a hold that no longer stands, whoever holds the slot now.
 type DurableHoldRecoveryRefusal
   = HoldRecoveryNothingHeld
   | HoldRecoveryHolderLive { generation: CasGeneration, holder: DurableHoldOwnerRef, evidence: NonEmptyStr }
@@ -262,9 +139,6 @@ type DurableHoldRecoveryRefusal
   | HoldRecoverySlotUndecodable { generation: CasGeneration, detail: NonEmptyStr }
   | HoldRecoveryObservationUnavailable { cause: CasUnreadableSlot }
 
-// The eligible arm frees the slot at the generation both the live read and the report name; it does
-// not hand the slot to anyone. The successor then acquires through durable_hold_acquire_assess like
-// every other acquirer, so there is still exactly one way a slot becomes held.
 type DurableHoldRecoveryAssessment
   = HoldRecoveryEligible { generation: CasGeneration, dead_holder: DurableHoldOwnerRef, evidence: NonEmptyStr }
   | HoldRecoveryRefused { refusal: DurableHoldRecoveryRefusal }
@@ -274,10 +148,6 @@ fn durable_hold_recovery_assess(
   hold: DurableHoldRef,
   report: DurableHoldHolderReport,
 ) -> DurableHoldRecoveryAssessment {
-  // The presented identity is the report's OWN recorded material (the hold the liveness evidence was
-  // taken about, at the generation the report names), never the slot being recovered. The current side
-  // is the observed authoritative head. A caller therefore cannot present liveness evidence gathered
-  // about one hold to recover a different one.
   let presented = hold_fence_of(hold: report.hold, generation: report.generation)
   match observed {
     HoldSlotAbsent => HoldRecoveryRefused { refusal: HoldRecoveryNothingHeld }
@@ -293,9 +163,6 @@ fn durable_hold_recovery_assess(
         Present { value: _ } => true
         Absent => false
       } {
-        // The liveness report was obtained about a DIFFERENT hold than the slot being recovered (or a
-        // non-hold scope): the report says nothing about this hold, so recovery refuses and B is left
-        // held. The reported hold identity is carried in, so a same slot_key in another store differs.
         HoldRecoveryRefused {
           refusal: HoldRecoveryReportAboutAnotherHold { presented: presented.resource, current: (hold as NonEmptyStr) as FenceResource },
         }
@@ -318,28 +185,6 @@ fn durable_hold_recovery_assess(
 }
 
 
-// A NON-HOLDER RELEASE TYPED BY ITS EVIDENCE -- THE FOURTH AMENDMENT, BESIDE RECOVERY AND NOT INSIDE IT.
-//
-// Recovery frees a hold because its holder was OBSERVED DEAD. Two other lawful reasons to free a hold
-// that its holder never released say nothing about liveness, and routing either through
-// HolderObservedDead would fabricate a liveness verdict nobody took: the PROTECTED SECTION WAS OBSERVED
-// COMPLETE (what the hold protected has already happened, so the hold protects nothing whoever holds
-// it), and an OPERATOR AUTHORIZED the release (the operator's consent is the load-bearing input, and
-// nothing observes the holder at all). gunbc.deploy_transition clears its transition lease on exactly
-// these two bases, and without a home here its lease forks this protocol.
-//
-// The subject of either is ONE HOLD: WHICH hold (its identity in the store that realizes it), the
-// holder, and the generation it holds at. A release taken of a hold at N cannot free a hold at any other
-// generation, nor another holder's hold at N, for the same reason recovery's report is bound to both --
-// and it cannot free ANOTHER SLOT that happens to stand at the same holder and generation. Holder and
-// generation alone do not identify a hold: one converge identity can hold two slots at generation 1,
-// and a release for one would free both (side-chat merge review of gunbc#15061 at 868875d).
-//
-// THE IDENTITY IS OPAQUE HERE AND MINTED BY THE REALIZATION. This protocol has no store and no key, so it
-// cannot say what a hold's identity is made of; the realization that owns the slot derives it from the
-// exact store and slot (gunbc.durable_exclusive_hold_file_store file_hold_ref) and hands the SAME
-// derivation to the assessment, so a subject names a hold only by the address the realization reads.
-// One equality, exact, for the reason durable_hold_owner_equal is the only owner equality.
 type DurableHoldRef = NonEmptyStr where brand("DurableHoldRef")
 
 fn durable_hold_ref_equal(left: DurableHoldRef, right: DurableHoldRef) -> Bool {
@@ -352,12 +197,6 @@ type DurableHoldSubject {
   generation: CasGeneration
 }
 
-// WHAT WAS OBSERVED IS THE CONSUMER'S TYPE, AND THE VERDICT IS TAKEN OF IT. What it means for a
-// protected section to be complete is the consumer's question (a repository observed at the candidate a
-// transition record names), so this protocol takes the verdict, not the method, exactly as it does for
-// liveness -- but the verdict CARRIES THE OBSERVATION it was read from, in the consumer's own type,
-// rather than a sentence or a flag. Three verdicts, and the third is why there are three: a completion
-// that could not be observed is not a completion, and a release over it would be ⊤-as-ignorance.
 type DurableHoldSectionCompletion<Observation>
   = SectionObservedComplete { observation: Observation }
   | SectionObservedIncomplete { observation: Observation }
@@ -368,19 +207,10 @@ type DurableHoldCompletionReport<Observation> {
   completion: DurableHoldSectionCompletion<Observation>
 }
 
-// THE OPERATOR ARM CONSUMES std.scoped_authorization's DECISION, IT DOES NOT MINT A SECOND ONE. Who
-// may authorize, for which escalation and attempt, under which scope and until when is decided there by
-// `authorize`; this protocol adds only what that module never reads -- that the grant's Subject names
-// THIS hold. A refused decision is carried in, not filtered out by the caller, so "no authorization"
-// refuses here with the cause the operator needs rather than being a release that was never attempted.
 type DurableHoldNonHolderRelease<Observation>
   = ReleasedOnEvidence { evidence: DurableHoldCompletionReport<Observation> }
   | ReleasedByOperator { authorization: AuthorizationDecision<DurableHoldSubject> }
 
-// Each refusal names its own remedy: nothing held means there is nothing to release; a report for
-// another holder or a moved slot means the evidence is about a hold that no longer stands; an
-// incomplete section means wait for it (or ask an operator); an unobservable completion sends the
-// caller to whatever prevented the look; an unauthorized operator release sends it to the grant.
 type DurableHoldNonHolderReleaseRefusal<Observation>
   = NonHolderReleaseNothingHeld
   | NonHolderReleaseForAnotherHold { hold: DurableHoldRef, subject: DurableHoldRef }
@@ -392,31 +222,20 @@ type DurableHoldNonHolderReleaseRefusal<Observation>
   | NonHolderReleaseSlotUndecodable { generation: CasGeneration, detail: NonEmptyStr }
   | NonHolderReleaseObservationUnavailable { cause: CasUnreadableSlot }
 
-// The eligible arm hands the basis it was admitted on back to the caller, so the caller can tell
-// evidence from consent and derive its release reference from it. The free state itself stores only
-// that reference (DurableHoldFree released_by), exactly as for a release or a recovery.
 type DurableHoldNonHolderReleaseBasis<Observation>
   = NonHolderReleasedOnEvidence { observation: Observation }
   | NonHolderReleasedByOperator { grant: OperatorGrant<DurableHoldSubject> }
 
-// Like recovery, the eligible arm frees the slot at the generation both the live read and the subject
-// name and hands it to no one: the next holder acquires through durable_hold_acquire_assess.
 type DurableHoldNonHolderReleaseAssessment<Observation>
   = NonHolderReleaseEligible { generation: CasGeneration, released_holder: DurableHoldOwnerRef, basis: DurableHoldNonHolderReleaseBasis<Observation> }
   | NonHolderReleaseRefused { refusal: DurableHoldNonHolderReleaseRefusal<Observation> }
 
-// THE SUBJECT CHECK DOMINATES THE BASIS CHECK: a sound basis taken of another hold describes a hold
-// that is not the one on the slot, so the binding is decided first and the basis only after it.
 fn durable_hold_nonholder_subject_refusal<Observation>(
   hold: DurableHoldRef,
   generation: CasGeneration,
   holder: DurableHoldOwnerRef,
   subject: DurableHoldSubject,
 ) -> DurableHoldNonHolderReleaseRefusal<Observation>? {
-  // THE SEPARATE RESOURCE COMPARISON IS GONE: which hold is decided by the shared fence identity step
-  // (scope+resource), with the CURRENT side the slot being operated on at its observed generation and
-  // the PRESENTED side the subject's OWN recorded hold+generation -- never rebuilt from the slot. Then
-  // holder (separate, it is who), then generation (the shared generation step). Typed refusals kept.
   if match fence_identity_verdict(
     current: hold_fence_of(hold: hold, generation: generation),
     presented: hold_fence_of(hold: subject.hold, generation: subject.generation),
@@ -478,7 +297,6 @@ fn durable_hold_release_by_operator_assess<Observation>(
   }
 }
 
-// `hold` is the identity of the slot `observed` was read from, supplied by the realization that read it.
 fn durable_hold_nonholder_release_assess<Observation>(
   hold: DurableHoldRef,
   observed: DurableHoldObservation,

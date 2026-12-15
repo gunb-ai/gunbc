@@ -4,7 +4,7 @@
 pub use crate::extdeps_languages_dag_syntax::dag_parse_environment;
 pub use crate::std_types::Bool;
 pub use crate::v1_compiler_parse::parse_with_table;
-pub use crate::v1_compiler_tokenize::tokenize;
+pub use crate::v1_compiler_tokenize::tokenize_module;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::v1_std_core::CompilerDiagnostic::ParseError;
@@ -20,7 +20,7 @@ pub fn staged_stdin_binding_refusal(fields: String) -> Option<String> {
         let file = "stdin_source.dag".to_string();
         let source = Rc::new(vec!["module stdin_source\nservice test.Shell { operation Read { input { path: String } output { text: String } transport shell { argv: [\"cat\"] ".to_string(), fields.clone(), " } } }\n".to_string()]).join(&"".to_string());
         let parsed = crate::v1_compiler_parse::parse_with_table(
-            crate::v1_compiler_tokenize::tokenize(
+            crate::v1_compiler_tokenize::tokenize_module(
                 source.clone(),
                 file.clone(),
                 dag_parse_environment(),

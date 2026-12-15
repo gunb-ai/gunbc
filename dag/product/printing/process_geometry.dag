@@ -5,9 +5,6 @@ import extdeps.languages.json.emit {JsonValue,JsonKeyValue,json_object,json_kv,j
 
 import std.decimal {ExactDecimal,exact_decimal_wire}
 
-// Manufacturing geometry is separate from functional geometry. The pinned slicer
-// is the first generic support realizer; no part name selects handcrafted supports.
-// These are process-policy inputs, not claims of material or stability qualification.
 type AutomaticSupportPolicy {threshold_degrees:Degree,top_gap_um:Micrometer,bottom_gap_um:Micrometer,xy_gap_um:Micrometer,bed_only:Bool}
 data prototype_support_policy:AutomaticSupportPolicy=AutomaticSupportPolicy {
  threshold_degrees:degree(count: 30),top_gap_um:micrometer(count: 200),bottom_gap_um:micrometer(count: 200),xy_gap_um:micrometer(count: 350),bed_only:true,
@@ -23,8 +20,6 @@ fn support_policy_json(p:AutomaticSupportPolicy) -> JsonValue {
  ])
 }
 
-// Settings admission and the support artifact share this policy. A sidecar cannot
-// claim one gap/algorithm while the sliced archive actually uses another.
 fn support_settings(p:AutomaticSupportPolicy) -> List<JsonKeyValue> {
  [
   json_kv(key:"enable_support",value:json_string(s:"1")),
@@ -37,10 +32,6 @@ fn support_settings(p:AutomaticSupportPolicy) -> List<JsonKeyValue> {
  ]
 }
 
-// The packer applies the part's declared pose (product.printed_chassis.assembly_geometry print_pose)
-// before this placement, and the readback checks the sliced archive against it. Packing may rotate in
-// that plane, but tipping it needs a build-stage stability assessment we do not yet possess. This guard
-// covers only the rotation a plan adds; it is not a stability proof and it never checked the pose itself.
 type OrientationStanding = ModeledPrintPlanePreserved | BuildStabilityReviewRequired
 fn orientation_standing(rx:Int,ry:Int) -> OrientationStanding {
  if rx==0 && ry==0 {ModeledPrintPlanePreserved} else {BuildStabilityReviewRequired}

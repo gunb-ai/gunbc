@@ -23,17 +23,6 @@ import v2.std.model_core { AlgebraInhabitanceDecl }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// SUBJECT: the collection roster's concat binds a carrier M BOUNDED BY THE FREE-MONOID STRUCTURE
-// (v2.std.algebra_structure_signature free_monoid_structure_type_node, its own binder ^free_monoid_field_concat),
-// carried on the binder's one BinderStructureEdge and read as a StructureBound (v2.std.type_binder type_param_bound).
-// v2.compiler.infer infer_application_structure_bounds admits M's instance only through a declared
-// AlgebraInhabitanceDecl row: std.algebra FreeMonoid<T> (witness list_append) and the kernel host text
-// (witness v2.std.node host_text_concatenation). BOUNDARY: source text in, through the production assembly
-// route, then infer, in ONE claim (fmb_kernel_text_concat_is_accepted_through_its_row). Every RED supplies its input
-// at one interface -- the roster's binder set and a carrier instance, judged by infer's own bound check or matcher --
-// per gunbc.design_argument::single_authority's witness rule; so does the resolve-kind control (a supplied binder set, the shape the roster
-// synthesizes and resolve never sees).
-
 data fmb_kernel: String = "module p\n\nimport std.algebra { collection_concat_shape }\n\nfn f(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
 
 fn fmb_binds_row(tree: ResolvedTree) -> Bool {
@@ -57,23 +46,15 @@ fn fmb_kernel_reading() -> FmbReading {
   }
 }
 
-// THE ONE REAL-PATH CLAIM (gunbc.design_argument::single_authority witness rule): kernel String concat kernel String, assembled from source,
-// binds the roster row and inhabits the bound through its declared row. Deleting the kernel host-text inhabitance row
-// reds it at the bound; deleting the roster row reds it unbound.
 test fn fmb_kernel_text_concat_is_accepted_through_its_row() -> Bool {
   let r = fmb_kernel_reading()
   r.binds_row && r.reason == ^accepted
 }
 
-// EXECUTES: the kernel arm's witness is host string concatenation.
 test fn fmb_kernel_text_concatenation_executes() -> Bool {
   host_text_concatenation(left: "ab", right: "c") == "abc"
 }
 
-// SUPPLIED INPUTS from here down: each claim asks ONE interface -- the roster's own binder set, read through the
-// production projection (v2.compiler.fold_lowering collection_roster_signature_arrow), judged by infer's production bound
-// check (v2.compiler.infer infer_binder_set_structure_bounds) or matcher (infer_match_generic_formal) at a supplied
-// instance -- never by re-assembling a module.
 fn fmb_kernel_type(spelling: String) -> Node {
   match dag_kernel_value_type_first(select: fn(row, _binding) {
     match row.kernel {
@@ -103,8 +84,6 @@ fn fmb_roster_binders() -> Optional<Node> {
   }
 }
 
-// The bound's verdict for one supplied carrier instance: ^accepted, the refusal's own reason, or ^fmb_no_binders when
-// the projection supplies no binder set (so a vanished bound is red, never vacuously accepted).
 fn fmb_bound_reason(instance: Node) -> Symbol {
   fmb_bound_reason_with(instances: [TypeVariableInstance { binder: ^collection_roster_carrier, instance: instance }])
 }
@@ -120,26 +99,18 @@ fn fmb_bound_reason_with(instances: List<TypeVariableInstance>) -> Symbol {
   }
 }
 
-// SUPPLIED, POSITIVE: the same bound admits kernel String -- so the REDs below are the bound discriminating, not
-// the bound refusing everything.
 test fn fmb_bound_admits_kernel_text() -> Bool {
   fmb_bound_reason(instance: fmb_kernel_type(spelling: "String")) == ^accepted
 }
 
-// SUPPLIED, RED, THE BINDER TRAP: Int inhabits a monoid (its ring's additive one) but not the FREE monoid, so it
-// refuses AT THE BOUND, with the bound's own cause.
 test fn fmb_int_refuses_at_the_free_monoid_bound() -> Bool {
   fmb_bound_reason(instance: fmb_kernel_type(spelling: "Int")) == ^infer_reason_type_argument_does_not_inhabit_bound
 }
 
-// SUPPLIED, RED: a type inhabiting another structure (Bool, a boolean algebra) does not inhabit the free monoid.
 test fn fmb_bool_refuses_at_the_free_monoid_bound() -> Bool {
   fmb_bound_reason(instance: fmb_kernel_type(spelling: "Bool")) == ^infer_reason_type_argument_does_not_inhabit_bound
 }
 
-// SUPPLIED, RED: an inhabitance row whose inhabitant IS the instance but whose algebra node is malformed refuses with
-// THE ROW'S OWN cause -- a defect in the authority -- never as the user's type argument failing the bound
-// (review 76678). The row table is supplied; the judge is infer's own.
 fn fmb_malformed_row() -> AlgebraInhabitanceDecl {
   AlgebraInhabitanceDecl {
     algebra: node_synthetic(kind: TypeNode { connective: Atom { identity: ^fmb_malformed_algebra } }, children: []),
@@ -166,8 +137,6 @@ fn fmb_list_of(element: Node) -> Node {
   )
 }
 
-// SUPPLIED, RED, RULING 3: once the first operand fixes the ONE carrier M to kernel String, M instantiates to kernel
-// String and not to a List<Int> -- the crossing the judge then refuses (one M cannot take both).
 test fn fmb_mixed_carriers_refuse() -> Bool {
   let carrier = collection_roster_carrier_type()
   match infer_match_generic_formal(formal: carrier, produced: fmb_kernel_type(spelling: "String"), type_params: [^collection_roster_carrier], instances: Empty, declarations: empty_symbol_index()) {
@@ -178,8 +147,6 @@ test fn fmb_mixed_carriers_refuse() -> Bool {
   }
 }
 
-// RESOLVE JUDGES KINDS ONLY: a structure-bound binder applied in type position is not judged as a kind, so
-// an inhabits() that would answer KindUnresolved for it is never asked; a kind-bound binder still is.
 fn fmb_carrier() -> Node {
   node_synthetic(kind: TypeNode { connective: Atom { identity: ^fmb_carrier } }, children: [])
 }
@@ -200,8 +167,6 @@ fn fmb_conforms(c: TypeApplicationConformance) -> Bool {
     TypeApplicationArityMismatch { declared: _, supplied: _ } => false
     TypeApplicationKindNotInhabited { argument: _, kind: _ } => false
     TypeApplicationKindUnresolved { argument: _, kind: _ } => false
-    // A forwarded parameter refused for any of these three reasons is equally a non-conformance; the
-    // distinction lives in the reason, not in whether the caller accepts.
     TypeApplicationForwardedParameterUnkinded { argument: _, kind: _ } => false
     TypeApplicationForwardedParameterKindDiffers { argument: _, kind: _ } => false
     TypeApplicationForwardedParameterUnresolved { argument: _, kind: _ } => false
@@ -215,18 +180,11 @@ test fn fmb_structure_bound_is_not_judged_as_a_kind_at_resolve() -> Bool {
   fmb_conforms(c: structure_bound) && !fmb_conforms(c: kind_bound)
 }
 
-// SUPPLIED, RED, THE SHAPE TRAP (review 76687): a KIND whose annotation has EXACTLY the structure's shape -- a Conj of
-// ^algebra_edge and ^inhabitant_edge, as an authored record kind with those field names lowers -- carried on the kind's
-// BinderTypeEdge is still judged as a kind, and refuses when its argument is outside it. Whether a bound is a structure
-// is the marker the binder was built with (v2.std.type_binder type_param_bound), never the annotation's shape.
 test fn fmb_structure_shaped_kind_is_still_kind_checked() -> Bool {
   let shaped_kind = type_application_conformance(binders: fmb_binders(marker: BinderTypeEdge, annotation: free_monoid_structure_node(inhabitant: fmb_carrier(), generator: fmb_carrier())), arguments: [fmb_carrier()], inhabits: fn(a, k) { ArgumentOutsideKind })
   !fmb_conforms(c: shaped_kind)
 }
 
-// RULING B: THE BOUND IS FREE OVER ITS GENERATOR, AND THE ADMITTING ROW SAYS WHAT IT IS. SUPPLIED inputs at infer's
-// own judge (infer_instance_structure_inhabitance_in over the one row table, at the roster's own bound structure):
-// List<Edge> is admitted with generator Edge, kernel String with generator std.types Char, Int not at all.
 fn fmb_declared(dotted: String) -> Node {
   declaration_reference_node(qn: qualified_name_from_dotted_string(dotted: dotted), occurrence_id: OccurrenceSynthetic)
 }
@@ -264,9 +222,6 @@ test fn fmb_int_has_no_free_monoid_generator() -> Bool {
   }
 }
 
-// THE DERIVED GENERATOR'S CONSUMER: a call that has fixed E from an argument must agree with the generator the row
-// derives for M, judged by infer's production bound check over the roster's own binder set. RED: M = List<Edge> with
-// E fixed to Int refuses at the bound with its own cause; the positive control fixes E = Edge and is admitted.
 test fn fmb_fixed_element_disagreeing_with_the_generator_refuses() -> Bool {
   let edges = fmb_list_of(element: fmb_declared(dotted: "v2.std.node.Edge"))
   fmb_bound_reason_with(instances: [
@@ -331,9 +286,6 @@ fn fmb_bound_reason_at(structure: Node, instance: Node) -> Symbol {
   }
 }
 
-// SUPPLIED, RED, REVIEW 78494: two generator binders are NamedChildAmbiguous, not "no generator". The row
-// that matches kernel String must refuse with that cause -- never StructureInhabited, never
-// infer_reason_inhabitance_row_declares_no_generator.
 test fn fmb_ambiguous_generator_binder_refuses_with_its_own_cause() -> Bool {
   match infer_instance_structure_inhabitance_in(rows: [fmb_ambiguous_generator_row()], instance: fmb_kernel_type(spelling: "String"), structure: free_monoid_structure_node(inhabitant: fmb_carrier(), generator: fmb_carrier()), declarations: empty_symbol_index(), bindings: empty_symbol_index()) {
     StructureRowMalformed { cause: c } => c == ^algebra_free_monoid_generator_ambiguous
@@ -342,8 +294,6 @@ test fn fmb_ambiguous_generator_binder_refuses_with_its_own_cause() -> Bool {
   }
 }
 
-// SUPPLIED, RED, REVIEW 78494: a generator edge whose target is not a binder is unreadable. The bound
-// walk must refuse with algebra_structure_field_not_a_binder -- not skip agreement and admit.
 test fn fmb_unreadable_generator_binder_refuses_with_its_own_cause() -> Bool {
   fmb_bound_reason_at(
     structure: fmb_unreadable_generator_structure(inhabitant: collection_roster_carrier_type()),

@@ -45,64 +45,6 @@ import gunbc.serving.gpu_power_state_policy {
   FleetGpuCapDefault, fleet_gpu_cap_default, InstalledGpuCapIntent, OperatorDeclaredCap, installed_gpu_cap_intents,
 }
 
-// THE FLEET'S DEFAULT GPU CAP, DERIVED PER DEVICE AND BOUNDED PER HOST AND PER CIRCUIT.
-//
-// THE RULE (gunbc.design_ruling::fleet_gpu_cap_default_sixty_percent_2026_11_27; the value is
-// gunbc.serving.gpu_power_state_policy fleet_gpu_cap_default, read here and nowhere restated). Two grains:
-//   1. DEVICE: the card's rule target is floor(rated x 600/1000), rated being the card's own reported
-//      default limit, then clamped into the device's settable [min, max]. A T10's 90 W becomes its 100 W floor,
-//      an R9700's 180 W its 210 W floor, a Max-Q's 180 W its 250 W floor -- the clamp is part of the rule.
-//   2. HOST AND CIRCUIT: the sum of a host's caps plus the rest of the host must fit what feeds it. Three bounds
-//      exist and each is a linear budget on the host's GPU sum, in DC watts at the cards:
-//        - the supply:      rated DC output - the host's non-GPU ceiling;
-//        - a stated per-member bound on the circuit (gunbc.fleet.fleet_power_circuit MemberDrawBound), converted
-//          to DC through the supply's efficiency floor, less the non-GPU ceiling;
-//        - the circuit itself, CIRCUIT DENSITY: the rating x the continuous-load fraction
-//          (extdeps.standards.nfpa_70) is the AC the members may hold continuously; through the LOWEST member
-//          floor it becomes a DC budget for every GPU on the circuit, less every member's non-GPU ceiling.
-//
-// WHEN THE DEFAULT DOES NOT FIT BUT THE FLOORS DO, NOTHING IS CHOSEN: NO ALLOCATION POLICY IS RULED. Which cards
-// give up how much when a supply or a circuit cannot carry every card at its rule target is a policy, and the
-// operator deferred it on 2026-11-28 ("i wouldn't worry about over budget yet, i would focus on documenting
-// facts" -- gunbc.design_ruling::operator_holds_live_gpu_caps_accepting_circuit_overcommit_2026_11_28). An earlier
-// revision of this module minted caps by one common fraction of the room above each card's floor; that rule was
-// never adopted, so the host is HostSelectionNeedsPolicy -- std.decision's needs-policy shape at host grain -- and
-// carries the binding constraint, its budget, the targets and the floors as reported figures (OverBudget), never
-// as caps. A circuit enters a host's bounds only as a policy-free upper bound: the most the host could take with
-// every other member at its floor.
-//
-// WHEN EVEN EVERY CARD AT ITS MINIMUM DOES NOT FIT, the host REFUSES with the violated constraint named. It is
-// never handed its minima "as the best we can do": a sum that cannot be carried is an electrical fact, and
-// putting the cards at their floor would hide it behind a number that still trips the breaker.
-//
-// WHEN A NEEDED FACT IS UNREAD, THE DEFAULT IS WITHHELD -- fail-closed, and the operator confirmed it on
-// 2026-11-28: "i would consider unknown fine for now until we hav ea real model/policy" (gunbc.design_ruling::
-// operator_holds_live_gpu_caps_accepting_circuit_overcommit_2026_11_28). Nothing is applied under an unread
-// headroom, a lowering move included. The tempting arm is "apply 60 percent anyway: it is lower than the vendor default, so it
-// cannot make anything worse". That is false here: srv3 and srv4 sit BELOW their rule target today (40 and
-// 30 W against 42 W) on the strip that opened twice on 2026-11-24, so applying the default there RAISES draw on
-// a circuit whose rating nobody has read. A rule that admitted only lowering moves under an unread headroom
-// would be a second rule; HostHeadroomUnestablished carries every read that would close the headroom instead.
-//
-// WHERE std.decision ENTERS (gunbc.design_argument::selection_precedes_convergence). The rule generates the
-// candidate field -- the default vector, and the all-minimum vector when even the floors may not fit -- and
-// std.decision selects among them: the bounds are HardConstraints that exclude a candidate BEFORE dominance,
-// the field is ranked on two funded axes (the host's GPU cap sum, and its shortfall from the rule) under a policy
-// that prefers the rule's default among survivors, and a field the constraints empty is NoFeasibleRealization
-// with the violated constraint located. No second decision vocabulary exists here; this
-// module's own arms wrap std.decision's, as gunbc.auth.authorization_pattern_selection's do. The decision is per
-// HOST, because the host is what the supply bounds and what an applier converges; the circuit enters as each
-// member's share.
-//
-// WHAT THIS MODULE DOES NOT DO. It writes nothing to any device: gunbc.fleet.gpu_power_cap_converge is the
-// applier, and the price gate on a tripped circuit is gunbc.fleet.gpu_cap_priced_actuation. It does not replace
-// the operator's per-host decisions in gunbc.serving.gpu_power_state_policy: it classifies each as conforming to
-// the rule or departing from it, and a departure keeps the operator's own words. What an applier consumes is
-// `DerivedCapRow`: per device, its identity and control, the derived watts or the refusal/withholding cause, and
-// the binding constraint.
-
-// ── INPUTS, AS ONE RECORD A WITNESS CAN SUPPLY ────────────────────────────────────────────────────────
-
 type CapDerivationInputs {
   policy: FleetGpuCapDefault
   continuous_fraction: ContinuousLoadFraction
@@ -124,8 +66,6 @@ fn fleet_cap_derivation_inputs() -> CapDerivationInputs {
     decisions: installed_gpu_cap_intents,
   }
 }
-
-// ── THE DEVICE GRAIN ──────────────────────────────────────────────────────────────────────────────────
 
 type RangeClamp
   = WithinDeviceRange
@@ -185,7 +125,6 @@ fn installed_boards_of(inputs: CapDerivationInputs, host: HostIdentity) -> List<
   })
 }
 
-// One target per device the board shows; a board the device rows do not cover at all is unread, not absent.
 fn rule_targets_on(inputs: CapDerivationInputs, host: HostIdentity) -> List<DeviceRuleTarget> {
   flat_map(installed_boards_of(inputs: inputs, host: host), b => {
     let seen = filter(inputs.devices, o => physical_asset_identity_eq(a: gpu_device_observation_board(o: o), b: b))
@@ -218,14 +157,11 @@ fn minimum_watts(t: DeviceRuleTarget) -> Nat {
   }
 }
 
-// Nat seeds for the folds below: a bare literal is an Int, and a fold's accumulator keeps its seed's type.
 fn no_watts() -> Nat { 0 }
 fn whole_percent() -> Nat { 100 }
 
 fn sum_targets(ts: List<DeviceRuleTarget>) -> Nat { fold(ts, init: no_watts(), f: (acc, t) => acc + target_watts(t: t)) }
 fn sum_minima(ts: List<DeviceRuleTarget>) -> Nat { fold(ts, init: no_watts(), f: (acc, t) => acc + minimum_watts(t: t)) }
-
-// ── WHAT IS STILL UNREAD ──────────────────────────────────────────────────────────────────────────────
 
 type HeadroomNeed
   = HostConstraintRowMissing { host: HostIdentity }
@@ -248,12 +184,6 @@ fn standing_is_grounded(s: CitedFigureStanding) -> Bool {
   }
 }
 
-// AN OPERATOR STATEMENT GROUNDS A FIGURE ONLY WHILE IT IS A ROSTERED RULING. The operator-stated and
-// operator-declared arms (a supply's stated rating, a declared non-GPU budget, a circuit's stated rating) carry
-// the DeclarationRef of the gunbc.design_ruling row holding the operator's words. A reference anyone can type is
-// not evidence, so the derivation accepts the figure only when that reference is one of design_rulings() -- the
-// roster gunbc.documentary_refs and the design-ruling witnesses already hold to one row per declaration. A
-// reference to anything else is answered with the read the figure still owes, never with the figure.
 fn statement_is_rostered(r: DeclarationRef) -> Bool {
   any(design_rulings(), x => declaration_ref_eq(a: x.reference, b: r))
 }
@@ -270,7 +200,6 @@ fn standing_obligation(s: CitedFigureStanding, fallback: NonEmptyStr) -> NonEmpt
   }
 }
 
-// What one host's own facts resolve to, before any circuit is consulted.
 type HostFacts {
   host: HostIdentity
   targets: List<DeviceRuleTarget>
@@ -305,8 +234,6 @@ fn psu_needs(host: HostIdentity, psu: HostPsuConstraint) -> List<HeadroomNeed> {
   }
 }
 
-// The supply's figures, once its needs are empty: the component (when one has an identity), the rated DC output
-// and the efficiency-floor arm. Absent only for an unread supply.
 type PsuFigures { component: PhysicalAssetIdentity?, rated: Watt, floor: PsuEfficiencyFloor }
 
 fn psu_figures(psu: HostPsuConstraint) -> PsuFigures? {
@@ -362,8 +289,6 @@ fn resolve_host_facts(inputs: CapDerivationInputs, host: HostIdentity) -> HostFa
       if needs.length() > 0 {
         HostFactsUnresolved { targets: targets, needs: needs }
       } else {
-        // The needs above are empty only when every figure below is present; the Absent arms restate the need
-        // rather than reach for a default, so a drift between the two folds withholds instead of inventing.
         match psu_figures(psu: row.psu) {
           Absent => HostFactsUnresolved { targets: targets, needs: [PsuUnreadNeed { host: host, read_obligation: "the supply's figures are unread" as NonEmptyStr }] }
           Present { value: p } => match floor_percent(f: p.floor) {
@@ -388,15 +313,11 @@ fn host_needs_of(r: HostFactResolution) -> List<HeadroomNeed> {
   }
 }
 
-// ── THE BOUNDS ────────────────────────────────────────────────────────────────────────────────────────
-
 type BindingConstraint
   = PsuSustainedOutput { psu: PhysicalAssetIdentity?, rated_output: Watt, non_gpu: Watt }
   | CircuitMemberDrawBound { circuit: DeclarationRef, draw_limit: Watt, efficiency_floor: Percent, non_gpu: Watt }
   | CircuitContinuousAllowance { circuit: DeclarationRef, carry_limit: Watt, continuous_fraction: Percent, lowest_efficiency_floor: Percent, members_non_gpu: Watt }
 
-// A budget, in DC watts at the cards, on ONE host's GPU sum. The circuit's budget arrives here as this host's
-// share of it.
 type HostBound {
   identity: DeclarationRef
   binding: BindingConstraint
@@ -407,8 +328,6 @@ fn bound_identity(kind: String, host: HostIdentity, subject: String) -> Declarat
   decl_ref(module_path: "gunbc.fleet.gpu_cap_policy_derivation", decl_name: join([kind, "-", host as String, "-", subject], ""))
 }
 
-// The supply as a bound's subject: its asset identity, or -- for an operator-stated supply with none -- the host's
-// one supply, which is all the bound is about.
 fn psu_subject(c: PhysicalAssetIdentity?) -> String {
   match c {
     Present { value: x } => x as String
@@ -435,8 +354,6 @@ fn member_bounds(c: SharedPowerCircuit, f: HostFacts) -> List<HostBound> {
   }
 }
 
-// THE CIRCUIT, SUMMED OVER EVERY MEMBER. Resolvable only when the rating is cited, the continuous fraction is
-// grounded, and every member's own facts resolve: a circuit whose members are partly unknown has no sum.
 type CircuitResolution
   = CircuitResolved { circuit: SharedPowerCircuit, members: List<HostFacts>, binding: BindingConstraint, budget: Nat, minima: Nat, targets: Nat }
   | CircuitUnresolved { needs: List<HeadroomNeed> }
@@ -489,9 +406,6 @@ fn resolve_circuit(inputs: CapDerivationInputs, c: SharedPowerCircuit) -> Circui
   }
 }
 
-// THE REDUCTION FRACTION a budget leaves over a set of cards: 1 when the targets fit, (budget - minima) /
-// (targets - minima) when only part of the room above the floors fits, and infeasible when the floors alone do
-// not fit. Carried as a rational so the arithmetic stays exact.
 type ReductionFraction
   = FitsWhole
   | ReducedBy { numerator: Nat, denominator: Nat }
@@ -503,18 +417,8 @@ fn reduction_for(budget: Nat, targets: Nat, minima: Nat) -> ReductionFraction {
   else { ReducedBy { numerator: nat_saturating_sub(a: budget, b: minima), denominator: nat_saturating_sub(a: targets, b: minima) } }
 }
 
-// A BUDGET THE RULE'S TARGETS EXCEED WHILE THE FLOORS STILL FIT: the figures, and nothing chosen. Which cards
-// give up how much is an ALLOCATION POLICY, and none is ruled -- the operator deferred it on 2026-11-28
-// (gunbc.design_ruling::operator_holds_live_gpu_caps_accepting_circuit_overcommit_2026_11_28: "i wouldn't worry
-// about over budget yet, i would focus on documenting facts"). So the derivation reports the binding constraint,
-// its budget, the targets and the floors, and the overcommit is targets - budget; it mints no reduced cap.
 type OverBudget { binding: BindingConstraint, budget: Nat, targets: Nat, minima: Nat }
 
-// This host's share of a resolved circuit. When every member's targets fit, the share is this host's targets.
-// Otherwise it is the most this host could take with every OTHER member at its floor -- a policy-free upper bound,
-// not an allocation. When the circuit's floors do not fit, that is below this host's own floors, so the
-// all-minimum candidate is excluded and the refusal names the circuit; when only the targets do not fit, the
-// circuit is reported over budget by circuit_over_budget below and no cap is selected.
 fn circuit_share_bound(cr: CircuitResolution, host: HostIdentity, own: List<DeviceRuleTarget>) -> List<HostBound> {
   match cr {
     CircuitUnresolved { needs: _ } => [] as List<HostBound>
@@ -533,7 +437,6 @@ fn circuit_share_bound(cr: CircuitResolution, host: HostIdentity, own: List<Devi
   }
 }
 
-// A resolved circuit whose members' rule targets exceed its continuous allowance while their floors fit.
 fn circuit_over_budget(cr: CircuitResolution) -> List<OverBudget> {
   match cr {
     CircuitUnresolved { needs: _ } => [] as List<OverBudget>
@@ -549,8 +452,6 @@ fn circuits_of(inputs: CapDerivationInputs, host: HostIdentity) -> List<SharedPo
   filter(inputs.circuits, c => circuit_carries(c: c, host: host))
 }
 
-// ── THE SELECTION ─────────────────────────────────────────────────────────────────────────────────────
-
 data ax_host_gpu_cap_sum: DeclarationRef = decl_ref(module_path: "gunbc.fleet.gpu_cap_policy_derivation", decl_name: "ax_host_gpu_cap_sum")
 data ax_rule_shortfall: DeclarationRef = decl_ref(module_path: "gunbc.fleet.gpu_cap_policy_derivation", decl_name: "ax_rule_shortfall")
 data id_term: DeclarationRef = decl_ref(module_path: "gunbc.fleet.gpu_cap_policy_derivation", decl_name: "term_host_sustained_gpu_draw")
@@ -562,12 +463,6 @@ data id_policy: DeclarationRef = decl_ref(module_path: "gunbc.fleet.gpu_cap_poli
 data id_param_rule: DeclarationRef = decl_ref(module_path: "gunbc.fleet.gpu_cap_policy_derivation", decl_name: "param_fleet_default_fraction")
 data id_param_devices: DeclarationRef = decl_ref(module_path: "gunbc.fleet.gpu_cap_policy_derivation", decl_name: "param_device_ranges")
 
-// TWO AXES, AND WHY. The host's cap sum is what the bounds constrain (a HardConstraint caps a LowerIsBetter
-// axis from above), and the shortfall from the rule -- the watts the vector sits below every card's rule
-// target -- is what the rule asks to minimise. On those two the default and the all-minimum vector are
-// incomparable (less draw, more shortfall), so the choice between them is the policy's, and the policy prefers
-// the default. The all-minimum vector is in the field only when the floors may not fit, so its exclusion is what
-// locates a refusal; it is never selected as an allocation.
 fn selection_axes() -> List<SelectionAxis> {
   [SelectionAxis { identity: ax_host_gpu_cap_sum, goal: LowerIsBetter }, SelectionAxis { identity: ax_rule_shortfall, goal: LowerIsBetter }]
 }
@@ -606,13 +501,6 @@ fn host_has_amdgpu(ts: List<DeviceRuleTarget>) -> Bool {
   })
 }
 
-// THE COUPLING THAT LETS A CAP STAND FOR DRAW. A circuit and a supply carry draw, not limits; the rule bounds
-// draw by the limits because the driver enforces the limit on sustained draw. nvidia-smi documents its power
-// limit as the board's maximum power management limit (extdeps.nvidia.system_management_interface's anchor).
-// amdgpu documents power1_cap only as the "selected power cap" with its averaging window unstated
-// (extdeps.linux.amdgpu_hwmon PowerCapSettingWindowUnstated), and host-6ce85c read 43 of 224 two-second samples
-// above a 210 W cap -- so a host with an amdgpu card has NO documented coupling, and its selection defers with
-// that read named rather than treating its cap sum as its draw.
 fn assessment_for(host: HostIdentity, ts: List<DeviceRuleTarget>, bounds: List<HostBound>, policy: FleetGpuCapDefault) -> DecisionAssessment {
   let subject = subject_for(host: host, bounds: bounds)
   DecisionAssessment {
@@ -664,7 +552,6 @@ fn hard_constraint_of(b: HostBound) -> HardConstraint {
   HardConstraint { identity: b.identity, axis: ax_host_gpu_cap_sum, bound_micro: nat_to_int(n: b.budget) * 1000000, denomination: NonMoneyConstraint }
 }
 
-// The fraction a host's own bounds leave, and the bound that leaves it: the smallest wins, ties to the first.
 fn fraction_lt(a: ReductionFraction, b: ReductionFraction) -> Bool {
   match a {
     FloorsDoNotFit => match b { FloorsDoNotFit => false  FitsWhole => true  ReducedBy { numerator: _, denominator: _ } => true }
@@ -689,8 +576,6 @@ fn tightest(bounds: List<HostBound>, targets: Nat, minima: Nat) -> TightestBound
   })
 }
 
-// ── THE RESULT ────────────────────────────────────────────────────────────────────────────────────────
-
 type DerivedDeviceCap {
   board: PhysicalAssetIdentity
   gpu_uuid: NonEmptyStr?
@@ -707,8 +592,6 @@ type HostCapDerivation
   | HostHeadroomUnestablished { host: HostIdentity, targets: List<DeviceRuleTarget>, needs: List<HeadroomNeed> }
   | HostSelectionNeedsEvidence { host: HostIdentity, targets: List<DeviceRuleTarget>, needs: List<SelectionEvidenceNeed> }
   | HostSelectionRefused { host: HostIdentity, targets: List<DeviceRuleTarget>, defects: List<NonEmptyStr> }
-  // std.decision's needs-policy shape at host grain: the default does not fit, the floors do, and no allocation
-  // policy is ruled -- so nothing is selected and the figures are reported (OverBudget above).
   | HostSelectionNeedsPolicy { host: HostIdentity, targets: List<DeviceRuleTarget>, over: OverBudget }
 
 fn caps_at(ts: List<DeviceRuleTarget>) -> List<DerivedDeviceCap> {
@@ -746,11 +629,6 @@ fn derive_host_caps_with(inputs: CapDerivationInputs, host: HostIdentity) -> Hos
   }
 }
 
-// THE SELECTION, IN THREE CASES. When even the floors do not fit a bound, the field is the default and the
-// all-minimum vector, std.decision excludes both, and the host REFUSES naming the violated bound. When the
-// default fits every bound of its own but not jointly with its circuit's other members, or the floors fit a bound
-// and the default does not, the host is OVER BUDGET with no allocation policy ruled: HostSelectionNeedsPolicy
-// reports the figures and selects nothing. Only when the default fits everything does std.decision select it.
 fn select_host_caps(inputs: CapDerivationInputs, host: HostIdentity, ts: List<DeviceRuleTarget>, bounds: List<HostBound>, circuit_over: List<OverBudget>) -> HostCapDerivation {
   let targets = sum_targets(ts: ts)
   let minima = sum_minima(ts: ts)
@@ -758,7 +636,6 @@ fn select_host_caps(inputs: CapDerivationInputs, host: HostIdentity, ts: List<De
   match tb.fraction {
     FloorsDoNotFit => select_through_decision(inputs: inputs, host: host, ts: ts, bounds: bounds, tb: tb, targets: targets, minima: minima)
     _ => match circuit_over.first() {
-      // A circuit over budget is reported at the circuit's own figures, the same for every member.
       Present { value: o } => HostSelectionNeedsPolicy { host: host, targets: ts, over: o }
       Absent => match tb.fraction {
         ReducedBy { numerator: _, denominator: _ } => match tb.bound {
@@ -811,9 +688,6 @@ fn select_through_decision(inputs: CapDerivationInputs, host: HostIdentity, ts: 
   }
 }
 
-// Every host the inputs know to carry a GPU -- an installed board, or a reported card on a constraint row --
-// deduplicated by identity in first-seen order. This is the population the report covers, derived rather than
-// listed, so a host that gains a card joins the report without an edit here.
 fn gpu_hosts_of(inputs: CapDerivationInputs) -> List<HostIdentity> {
   let contained = flat_map(inputs.installed, c => match c {
     HostContainsComponent { host: h, component: _ } => [h]
@@ -824,10 +698,6 @@ fn gpu_hosts_of(inputs: CapDerivationInputs) -> List<HostIdentity> {
     if any(acc, x => host_identity_eq(a: x, b: h)) { acc } else { concat(acc, [h]) })
 }
 
-// The hosts whose facts the derivation READS: every GPU host, and every other member of a circuit that carries one
-// (srv2 on the 15 A breaker carries no card, and the breaker cannot be summed without it). This is the population a
-// constraint row is owed to, and the one the report's relation table covers, so a GPU-less circuit member shows
-// what it still owes rather than being absent from the page.
 fn related_hosts_of(inputs: CapDerivationInputs) -> List<HostIdentity> {
   let gpu_hosts = gpu_hosts_of(inputs: inputs)
   let partners = flat_map(filter(inputs.circuits, c => any(gpu_hosts, h => circuit_carries(c: c, host: h))), c => c.members)
@@ -842,8 +712,6 @@ fn derive_fleet_caps_with(inputs: CapDerivationInputs) -> List<HostCapDerivation
 fn derive_fleet_caps() -> List<HostCapDerivation> {
   derive_fleet_caps_with(inputs: fleet_cap_derivation_inputs())
 }
-
-// ── THE OPERATOR'S STANDING DECISIONS, CLASSIFIED AGAINST THE RULE ───────────────────────────────────
 
 type DecisionConformance
   = NoOperatorDecision
@@ -867,8 +735,6 @@ fn decision_conformance(inputs: CapDerivationInputs, t: DeviceRuleTarget) -> Dec
     }
   }
 }
-
-// ── THE APPLIER-FACING ROW, AND THE TABLE ─────────────────────────────────────────────────────────────
 
 type DerivedCapOutcome
   = CapDerived { cap: Watt, allocation: HostAllocation }
@@ -1163,8 +1029,6 @@ fn host_relation_line(inputs: CapDerivationInputs, h: HostIdentity) -> String {
   ], "")
 }
 
-// THE FACT-COLLECTION CHECKLIST: every distinct read the fleet's hosts are waiting on, in the derivation's own
-// words, deduplicated. It is what the operator supplies to turn a withheld host into a selected one.
 fn fact_checklist_with(inputs: CapDerivationInputs) -> List<String> {
   let every_line = flat_map(derive_fleet_caps_with(inputs: inputs), d => match d {
     HostHeadroomUnestablished { host: _, targets: _, needs: ns } => map(ns, n => need_text(n: n))
@@ -1172,8 +1036,6 @@ fn fact_checklist_with(inputs: CapDerivationInputs) -> List<String> {
     HostSelectionNeedsPolicy { host: h, targets: _, over: o } => [join([h as String, ": ", over_budget_text(o: o)], "")]
     _ => [] as List<String>
   })
-  // A circuit member that carries no GPU has no derivation of its own, but its unread facts are what keep its
-  // circuit from being summed, so its own reads are listed too (srv2 on the 15 A breaker).
   let partner_lines = flat_map(filter(related_hosts_of(inputs: inputs), h => !any(gpu_hosts_of(inputs: inputs), g => host_identity_eq(a: g, b: h))), h =>
     map(host_needs_of(r: resolve_host_facts(inputs: inputs, host: h)), n => need_text(n: n)))
   fold(concat(every_line, partner_lines), init: [] as List<String>, f: (acc, x) => if any(acc, y => y == x) { acc } else { concat(acc, [x]) })

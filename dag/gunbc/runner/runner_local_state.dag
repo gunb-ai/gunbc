@@ -21,24 +21,6 @@ import gunbc.runner.runner_slot_allocation {
 
 data gunbc_runner_local_state_scope_disposition: ConstructionMechanism = SingleAuthority
 
-// ONE PHYSICAL READ TRANSACTION, PROJECTED INTO SEPARATE AUTHORITIES.
-//
-// A runner slot is four different subjects that happen to be observed together: what is INSTALLED
-// on disk, what the MANAGER believes, what is actually RUNNING, and what the PROVIDER thinks of the
-// session. They are read in one pass because reading them apart would let a consumer join facts
-// from different moments -- but they are typed apart because they fail independently and their
-// remedies differ. A slot can be perfectly materialized with a dead unit, correctly active with no
-// listener, and hold a listener whose provider session is invalid.
-//
-// THE FIELDS DO NOT GO ON RunnerSlotMember, AND THAT IS THE POINT OF THE SPLIT. That record is a
-// filesystem materialization fact. Hanging a pid on it would refuse the same conflation this lane
-// exists to undo -- installed-ness and running-ness would share one carrier again, so a consumer
-// could not ask about one without the other having an answer.
-
-// ---------------------------------------------------------------------------
-// 1. MATERIALIZATION -- what is installed
-// ---------------------------------------------------------------------------
-
 type RunnerMaterializationObservation
   = MaterializationUnobserved { cause: NonEmptyStr }
   | SlotDirectoryAbsent { slot_directory: NonEmptyStr }
@@ -48,54 +30,10 @@ type RunnerMaterializationObservation
       wrapper_path: NonEmptyStr,
     }
 
-// ---------------------------------------------------------------------------
-// 2. THE MANAGER'S VIEW
-// ---------------------------------------------------------------------------
-
-// MainPID IS AN OBSERVATION AND NOT A Nat, because systemd answers `0` for a unit it supervises no
-// process for, and `0` is not a pid. Carrying it as a bare number would make "supervises nothing"
-// arithmetically indistinguishable from a real pid at every consumer, and the two have opposite
-// meanings when joined against a cgroup that holds processes: no main process plus a populated
-// cgroup is exactly the orphan state this lane is chasing.
-//
-// THE RESOLVED ARM CARRIES A ProcessIdentity, NOT A pid, AND AN EARLIER REVISION CARRIED A pid.
-// That was this module forking its own doctrine: the block below states that a pid is an identity
-// only relative to a boot and a start time, and gunbc.build_cache.build_cache_instance already owns that rule.
-// Holding the manager's pid at a WEAKER grain than the listeners it is compared against defeats
-// the comparison this module exists to make -- deciding whether a listener descends from the main
-// process is exactly where a reused pid reads as a survivor. Caught in review on this PR, and it is
-// worth naming as a class: the doctrine was stated correctly one screen away and violated anyway,
-// because the field came from a wire read that hands back a number.
-//
-// UNGROUNDED IS ITS OWN ARM RATHER THAN A FAILURE OR A SILENT DOWNGRADE. The manager can answer
-// with a pid the observer then cannot ground -- the process exited between the two reads, or
-// /proc was unreadable for it. That is not "the property did not answer" (MainProcessUnread) and it
-// is emphatically not a resolved identity. It keeps the raw pid because the number is real and
-// diagnostically useful, and it is typed so that nothing can compare it as though it were an
-// identity: there is no arm in which a bare pid reaches a consumer expecting one.
-//
-// THE ABSOLUTE START IS OBSERVED HERE, NOT COMPUTED IN A DECISION. A pid is reused across a reboot,
-// and a JIT registration name carries only the wrapper's MINT EPOCH (a wall clock). To tell a live
-// registration from a recycled pid the join needs the process's own wall-clock start — and a wall
-// clock belongs at the observation boundary, never inside the pure decision. So the same FleetSsh
-// probe that reads /proc/PID/stat also reads /proc/stat's btime and the clock tick rate, and supplies
-// the main process's absolute start. An unread btime or tick rate is StartUnread, never a zero — a
-// zero would make every pid-matched row look either fresh or ancient depending on the sign of the
-// comparison.
 type ProcessAbsoluteStart
   = StartObserved { started_at: EpochSecs }
   | StartUnread { cause: NonEmptyStr }
 
-// Does this reading name a main process at all -- grounded or not? The question a liveness or
-// activation check asks; answered at the type's home so consumers never re-match the variants
-// into their own booleans (review 95508). A NoMainProcess or an unread answer says no. The
-// match is EXHAUSTIVE -- a new variant of the coproduct stops this compiling until classified.
-//
-// Disposition (review 95518, green): one question, one predicate, at the coproduct's home;
-// consumers today are the activation readback and (next) the local-settle checks. Not
-// generalized into a wider process-state fold: no second question needs one yet; the trigger
-// is a consumer that must distinguish grounded from ungrounded pids in a DECISION (replacement
-// readback is the lane), at which point the classification gets its own type.
 fn runner_unit_main_process_has_main(m: RunnerUnitMainProcess) -> Bool {
   match m {
     MainProcess { process: _, absolute_start: _ } => true
@@ -122,66 +60,6 @@ type RunnerUnitObservation
       main_process: RunnerUnitMainProcess,
     }
 
-// ---------------------------------------------------------------------------
-// 3. THE LIVE PROCESS POPULATION -- identities, never a count
-// ---------------------------------------------------------------------------
-
-// THE POPULATION KEEPS EVERY PROCESS IDENTITY AND DOES NOT REDUCE TO "OCCUPIED".
-//
-// gunbc.host.host_hygiene_reaper_observe already folds a slot's pids down to a CgroupOccupant -- empty,
-// a build-cache server, or something else. That is the right answer to ITS question, which is
-// whether an inactive slot still holds anything worth reaping. It is the wrong answer to this one:
-// a reader that learns a slot is "occupied" cannot tell one listener from three, cannot say WHICH
-// process outlived a restart, and cannot compare a population before and after a convergence. Those
-// are the only questions this lane has.
-//
-// A ProcessIdentity rather than a pid, for the reason gunbc.build_cache.build_cache_instance already fixes: a
-// pid is an identity only relative to a boot and a start time. Comparing bare pids across a
-// restart is how a reused pid reads as a survivor.
-
-// LINEAGE IS THE DISCRIMINATOR, AND A TIMING WINDOW IS NOT. THIS IS A MEASURED CORRECTION.
-//
-// The first shape of this model separated a legitimate JIT succession from a stacked slot by asking
-// whether the unit had SETTLED -- if the population is odd but the unit is young, re-observe. That
-// is wrong, and it was proven wrong by execution rather than argued: on 2026-08-25 the surplus was
-// cleared on srv3 and srv4 (32 idle orphans, leaving both hosts exactly one-to-one) and had FULLY
-// REGENERATED about forty minutes later, back to the same 13 and 22. A surplus that returns at
-// roughly one per slot per forty minutes is not distinguishable from a succession window by any
-// delay a converger could wait: the two overlap.
-//
-// What DOES distinguish them is shape. A legitimate successor is inside the unit's own process
-// tree, descending from the process systemd supervises. An orphan is a run-helper chain reparented
-// to pid 1 -- still in the cgroup, because nothing moved it out, but outside the main process's
-// tree entirely. That is a structural fact available in the same read, it does not depend on when
-// the read happened, and it is what makes "this slot is mid-succession" and "this slot has
-// accumulated a survivor" different observations rather than the same observation at two ages.
-//
-// AND THE DETACHED SHAPE IS PRODUCIBLE OUT OF A LIVE CHAIN, not only left behind by a dead one. On
-// srv4-04 an explicit restart of an idle slot killed the main process and nothing else: the
-// outgoing incarnation's OWN run-helper and listener survived, were reparented, and the slot's
-// population grew from five processes to seven. The restart did not fail to clean up a leftover, it
-// created one out of the chain it was replacing.
-//
-// WHY THE MECHANISM BEING UNKNOWN STRENGTHENS THIS MODEL RATHER THAN WEAKENING IT. An earlier
-// revision of this block went further and said that Restart=always makes every succession a
-// restart, so the shape is what EVERY outgoing incarnation takes, once per job. That inference is
-// RETRACTED: srv4-03 carried four detached generations at NRestarts=0, which a restart-driven
-// account cannot produce. An explicit restart is a SUFFICIENT mechanism for detachment; what
-// detaches lineages during ordinary succession is not known.
-//
-// A structural test does not need to know. Lineage asks what the process tree IS, so it holds
-// whatever produces the detachment -- restart, wrapper exit, a signal path nobody has found yet.
-// A timing window would have had to model the producing mechanism in order to size itself, which
-// is precisely why the settling approach was fragile: it needed an answer this lane does not have.
-// Being agnostic to the cause is the property that makes the discriminator survive learning it.
-//
-// LineageUnread REFUSES RATHER THAN ASSUMING EITHER. Guessing "in tree" hides a surplus; guessing
-// "orphan" would justify killing a live successor.
-// THE PARENT IS TYPED FOR THE SAME REASON, and the common case needs no pid at all. A chain
-// reparented to init has ONE possible parent and naming it as a number invites the comparison the
-// paragraph above forbids; ReparentedToInit says the fact exactly. A parent that is some other
-// process is grounded like any other, and one that cannot be grounded keeps its raw pid in an arm
-// that cannot be mistaken for an identity.
 type ReparentedParent
   = ReparentedToInit
   | ReparentedToProcess { process: ProcessIdentity }
@@ -205,17 +83,6 @@ fn listener_is_orphaned(listener: ObservedListener) -> Bool {
   }
 }
 
-// MultipleListeners IS STRUCTURALLY MULTIPLE. It carries two listeners and a remainder rather than
-// a list, so an arm named for a plurality cannot hold one element or none. The alternative -- a
-// list plus a comment saying it must have at least two -- puts the invariant somewhere no
-// constructor enforces it, and the arm whose whole meaning is "more than one" is exactly the wrong
-// place to make that a matter of care.
-//
-// ZERO IS A STATE AND NOT A FAILURE, which is the distinction the whole coproduct exists to hold. A
-// JIT runner exits cleanly after one job and its successor has not started yet; during that window
-// the correct listener count is zero. A blanket `count != 1 => broken` rule reports that succession
-// as a defect, and a rule that then tolerates zero everywhere stops being able to see an active
-// unit that is serving nothing.
 type RunnerListenerPopulation
   = ListenerPopulationUnobserved { cause: NonEmptyStr }
   | NoListener
@@ -253,10 +120,6 @@ fn listener_population_size(population: RunnerListenerPopulation) -> Nat? {
   }
 }
 
-// A SLOT WITH A LIVE WORKER IS DOING PAID WORK, and every mutating operation in this lane is
-// required to consult this before it touches anything. It is deliberately three-armed: not knowing
-// whether a job is running must refuse exactly as a running job does, because "I could not tell"
-// and "it is busy" carry the same obligation and only differ in what to report.
 type RunnerSlotBusyStanding
   = BusyStandingUnavailable { cause: NonEmptyStr }
   | SlotRunningJob { worker: ProcessIdentity }
@@ -281,73 +144,17 @@ fn busy_standing_of_workers(workers: List<ProcessIdentity>) -> RunnerSlotBusySta
   }
 }
 
-// ---------------------------------------------------------------------------
-// 4. THE PROVIDER'S VIEW OF THE SESSION
-// ---------------------------------------------------------------------------
-
-// WHAT THIS AUTHORITY MAY AND MAY NOT CLAIM.
-//
-// A listener whose credentials were overwritten by a later incarnation reports a missing RSA key
-// file and an invalid signature in its own log, and that IS locally observable -- it is this host's
-// process saying its own session is dead. So SessionSignatureInvalid is a real, grounded arm.
-//
-// WHAT IS NOT OBSERVED, and must not be encoded here as though it were: that any particular stale
-// registration was ASSIGNED a job by the provider. The runners API answers 403 for this
-// repository's token, so the hop from "a stale session exists" to "it received work" has never been
-// joined by any read this repository can perform. There is deliberately no arm for it. An earlier
-// account of this incident asserted that join and was wrong to; modeling it as a state would make
-// the assertion constructible again, and a consumer would then be able to report an unobserved
-// provider fact as an observation.
-//
-// SO THE ARMS ARE LOCAL EVIDENCE ONLY. ProviderStandingUnobserved is what a reader gets when the
-// provider's own view is wanted and unavailable, which is the honest answer today for every
-// question about assignment.
-// THE OBSERVATION TIME IS A Timestamp AND NOT A RAW STRING, which is a smaller point than it looks.
-// std.types names this concept, gunbc.runner.runner_connectivity_recovery already carries its observations
-// on it, and that module's scaffold row records the corpus-wide state honestly: Timestamp is String
-// today and comparisons are equality-only until a parsed observation clock lands. Spelling this
-// field NonEmptyStr would have put it OUTSIDE that scaffold -- a second raw carrier for a concept
-// the corpus names -- so it would not migrate when the parser arrives, and a reviewer reading the
-// scaffold row would reasonably believe it covered a field it does not reach.
 type RunnerProviderStanding
   = ProviderStandingUnobserved { cause: NonEmptyStr }
   | SessionValid { session_observed_at: Timestamp }
   | SessionSignatureInvalid { evidence: NonEmptyStr }
   | SessionCredentialsMissing { evidence: NonEmptyStr }
 
-// ---------------------------------------------------------------------------
-// THE JOIN
-// ---------------------------------------------------------------------------
-
-// SETTLING IS A SEPARATE FACT FROM ACTIVENESS, and without it the join cannot tell a transient from
-// a defect. `Activating` covers the manager's own start-up window, but a unit reaches `Active` the
-// moment its main process is up -- the JIT succession window sits INSIDE the active state, not
-// before it. So a consumer needs to know whether the unit has been active long enough for its
-// population to have converged, and that is a comparison against an observed timestamp rather than
-// a property of the active state.
-//
-// UNKNOWN REFUSES RATHER THAN ASSUMING SETTLED, because assuming settled is what turns a legitimate
-// succession window into a reported hard drift, and this lane's mutating arm is a restart.
 type RunnerUnitSettling
   = SettlingUnknown { cause: NonEmptyStr }
   | WithinTransientWindow
   | Settled
 
-// THE STANDING IS THE JOIN OF THE MANAGER'S VIEW AND THE CGROUP'S, AND ITS WHOLE VALUE IS THAT
-// NEITHER ALONE DECIDES.
-//
-// Every arm below is a pair the two views produce together. An active, settled unit holding two
-// listeners is HARD drift and always invalid -- there is no window in which one slot legitimately
-// runs two listeners, because they share one slot directory and the later one overwrites the
-// earlier one's credentials. An active, settled unit holding none is a unit the manager reports as
-// serving and which serves nothing, which is a different defect with a different repair. An
-// inactive unit holding anything is residual occupancy, which is the reaper's subject and not this
-// module's to act on.
-//
-// THE FABRIC ARM IS FIRST AND IT REFUSES RATHER THAN REPORTING HEALTH. A compute-fabric slot has no
-// GitHub listener to have a population of, so every arm below is a category error for it. Answering
-// "healthy" because it happens to hold zero listeners would enrol it in a population it is
-// reserved OUT of, which is exactly what the reserved slot exists to prevent.
 type RunnerLocalStanding
   = StandingUndecidable { cause: NonEmptyStr }
   | NoGitHubListenerDesired { slot: RunnerSlotIdentity }
@@ -372,23 +179,6 @@ type RunnerLocalStanding
       occupants: RunnerListenerPopulation,
     }
 
-// A UNIT THE MANAGER HAS NEVER HEARD OF IS NOT A STOPPED UNIT, AND AN EARLIER REVISION OF THIS
-// FOLD SAID IT WAS. `UnitNotLoaded` routed into the stopped-slot projection, so a slot whose unit
-// does not exist answered `StoppedAndEmpty` -- byte-identical to a correctly installed slot that is
-// correctly not running. The match over `RunnerUnitObservation` was exhaustive the whole time,
-// which is exactly why nothing caught it: there was no missing arm to report, only an arm
-// inheriting a remedy that belongs to a different cause.
-//
-// THE REMEDIES ARE OPPOSITE, WHICH IS WHAT MAKES IT A DEFECT RATHER THAN A NUANCE. `StoppedAndEmpty`
-// asks for nothing. `UnitNotLoadedForSlot` says systemd has no such unit -- it was never installed,
-// or the name it is being asked for is not the name that exists. That second reading is this PR's
-// own subject: a unit-name fork is precisely how a caller ends up asking the manager for a name
-// nothing installs, and the arm that would have reported it was answering "nothing to do".
-//
-// IT CARRIES THE UNIT NAME BECAUSE THE NAME IS THE EVIDENCE. A reader must be able to see WHICH
-// name the manager did not recognise in order to tell an uninstalled slot from a misnamed lookup,
-// and the occupants are carried too rather than dropped, because a cgroup can still hold processes
-// from an incarnation that ran before the unit definition went away.
 fn join_runner_local_standing(
   slot: RunnerSlotIdentity,
   purpose: RunnerSlotPurpose,
@@ -428,16 +218,6 @@ fn standing_for_active_state(
   }
 }
 
-// MULTIPLE LISTENERS IS DECIDED BEFORE SETTLING IS CONSULTED, AND THAT ORDER IS THE SAFETY
-// PROPERTY. It is also what keeps the settling axis honest now that lineage carries the real
-// discrimination: settling separates a young empty slot from a stalled one, and it is deliberately
-// NOT asked to separate a successor from an orphan, because the measured regeneration rate proved
-// no delay can. Two listeners in one slot is invalid in every window -- there is no moment at which two
-// processes may share one slot directory, because the second one's registration overwrites the
-// first one's credentials the instant it starts. Consulting settling first would let an unknown or
-// transient window absorb a hard drift into "re-observe later", which is the absorbing fallback:
-// the defect's frequency would drop to whatever fraction of reads happen to land outside the
-// window, and its remedy would never be reached.
 fn standing_for_settling_slot(
   slot: RunnerSlotIdentity,
   settling: RunnerUnitSettling,
@@ -497,11 +277,6 @@ fn standing_for_stopped_slot(
   }
 }
 
-// THE ACCEPTANCE PREDICATE, STATED ONCE SO EVERY CONSUMER ASKS THE SAME QUESTION.
-//
-// It is written as "no slot may hold two listeners" rather than as "every slot is healthy" because
-// those are different bars and only the first is this lane's. A slot mid-succession, a stopped slot
-// and a reserved fabric slot are all acceptable; two listeners never is.
 fn standing_is_hard_drift(standing: RunnerLocalStanding) -> Bool {
   match standing {
     MultipleListenersInOneSlot { slot: _, first: _, second: _, rest: _, orphans: _ } => true
@@ -516,38 +291,6 @@ fn standing_is_hard_drift(standing: RunnerLocalStanding) -> Bool {
   }
 }
 
-// ---------------------------------------------------------------------------
-// THE REFUSAL IS COUNTED, BECAUSE ON TWO OF FOUR HOSTS THE INVALID STATE REGENERATES
-// ---------------------------------------------------------------------------
-
-// A REFUSAL THAT FIRES CONTINUOUSLY AND IS NOT COUNTED BECOMES NOISE NOBODY READS, WHICH IS THE
-// ABSORBING FALLBACK ARRIVING FROM THE OTHER SIDE.
-//
-// DESIGN's rule is that a failure arm must refuse rather than widen, and that every degradation be
-// a typed, located, COUNTABLE diagnostic so its frequency stays observable. The countability half
-// is usually the easy one because the arm is rare. Here it is not: the surplus was cleared on srv3
-// and srv4 and had fully regenerated within about forty minutes, so MultipleListenersInOneSlot is
-// what two hosts keep returning to rather than an event. A per-slot refusal alone would emit thirteen
-// and twenty-two identical diagnostics per pass, forever, and the honest reading of that is not
-// "thirteen problems" but "one problem with a rate". The population is a REGENERATIVE INVALID
-// ATTRACTOR of the current construction rather than a steady state -- the second phrasing is
-// avoided because it invites a reader to accept the state as a resting point rather than as
-// something the construction keeps re-creating.
-//
-// THE RATE IS NOT PART OF THE ADMISSION DECISION, AND THAT SEPARATION IS DELIBERATE. One
-// structurally detached lineage is invalid on the spot: `standing_is_hard_drift` answers per slot,
-// consults no counter, and is decided before settling is even read. The tally exists for RANKING
-// and for measuring capacity loss across repeated receipts -- a rate-gated admission would mean a
-// single stacked slot went unreported until it had company, which is the defect waiting for a
-// quorum.
-//
-// So the fold reports a population and not a verdict, and it keeps the orphan count separate from
-// the drifted-slot count. Those measure different things: how many slots are affected, and how many
-// survivors they hold between them. The second is what moves between passes when nothing structural
-// has changed, and it is the number that shows whether a remediation held.
-//
-// IT IS DELIBERATELY NOT A PASS/FAIL. A boolean over a fleet in this state answers "no" every time,
-// which carries no information at all -- the same reason a permanently-green check carries none.
 type RunnerLocalStandingTally {
   slots_observed: Nat
   slots_locally_healthy: Nat

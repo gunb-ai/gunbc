@@ -69,27 +69,6 @@ data gunbc_oomd_sessions_slice: NonEmptyStr = "sessions.slice"
 data gunbc_oomd_sessions_pressure_limit: Percent = percent(60)
 
 
-// PSI-pressure eviction is OFF for the sessions slice.
-//
-// systemd-oomd's pressure action does not evict a process, it "select[s] a
-// descendant cgroup and send[s] SIGKILL to all of the processes under it"
-// (systemd.resource-control(5)). Every session container is a descendant of
-// sessions.slice, so on a host under aggregate pressure that is a fleet-wide
-// kill, not a targeted eviction. Measured on srv2 2026-09-20: six culls in
-// one hour taking 25-40 sessions each, every one landing within one second
-// of an oomd pressure decision.
-//
-// PSI is a STALL signal, not an occupancy signal, so the threshold cannot be
-// tuned out of the failure: pressure reached 92% with 33 GiB of the slice's
-// 88 GiB still free, because anon memory could not be reclaimed and the
-// kernel was churning file cache. Raising the limit 60% -> 90% moved the bar
-// and the culls continued.
-//
-// Eviction is still guaranteed, by the mechanism that bounds occupancy
-// rather than stall: MemoryMax on the slice, enforced by the kernel OOM
-// killer, which kills ONE process instead of a whole descendant cgroup. The
-// per-session and parent-slice cap checks below are what make that binding,
-// and they remain mandatory.
 data gunbc_oomd_sessions_policy: UnitManagedOomPolicy = UnitManagedOomPolicy {
   scope_unit: gunbc_oomd_sessions_slice,
   managed_oom_swap: ManagedOomKill,
@@ -132,17 +111,6 @@ type SliceMembershipSignal {
   sessions_legacy_flat: Nat
 }
 
-// ONE PARENTED CONTAINER USED TO LAUNDER EVERY UNPARENTED ONE. membership_grounding_check asked
-// sessions_in_slice > 0, so one managed session beside fifty flat docker-*.scope sessions under
-// system.slice reported OomdEnforced -- and the fifty are exactly what oomd cannot evict. The
-// predicate was total over the signal and blind to the deciding distinction: DESIGN's total at the
-// level examined.
-//
-// THE FOUR STANDINGS ARE NOT COLLAPSIBLE TO A BOOL; Mixed and AllLegacy stay apart because their
-// remedies differ: Mixed is a PARTIAL placement or convergence defect on an otherwise working host,
-// AllLegacy a completely hollow managed slice. NoSessionsObserved is neither -- nothing runs, so
-// nothing is wrong and nothing is proven. Only AllSessionsManaged grounds the backstop, because
-// only then is every running session inside the cgroup oomd evicts within.
 type SessionMembershipStanding
   = AllSessionsManaged { managed_count: Nat }
   | MixedSessionMembership { managed_count: Nat, legacy_count: Nat }
@@ -221,17 +189,6 @@ fn unit_is_enabled(s: UnitFileState) -> Bool {
   }
 }
 
-// Does the effective ManagedOOMMemoryPressure equal what the policy asked
-// for? This replaces a pressure_is_kill/1 that hardcoded ManagedOomKill as
-// the only grounded value, which made the intended policy unrepresentable:
-// a host correctly converged to ManagedOomAuto reported as drift forever.
-// Every other property here is checked effective-vs-intended; this one now
-// matches.
-// Is this action the destructive one? A PROJECTION predicate: it renders an
-// action for consumers that must state the posture as a boolean (the runner
-// deploy manifest). It is deliberately NOT a grounding assertion -- asserting
-// pressure_is_kill(effective) is what made ManagedOomAuto unrepresentable as
-// an intended state; see pressure_action_matches below.
 fn pressure_is_kill(a: ManagedOomAction) -> Bool {
   match a {
     ManagedOomKill => true
@@ -252,10 +209,6 @@ fn pressure_action_matches(eff: ManagedOomAction, intended: ManagedOomAction) ->
   }
 }
 
-// ManagedOOMMemoryPressureLimit "is ignored unless
-// ManagedOOMMemoryPressure=kill" (systemd.resource-control(5)), so under
-// ManagedOomAuto the effective percent is inert and comparing it asserts
-// nothing about the host. Only bind it when the action makes it load-bearing.
 fn pressure_limit_grounded(eff: Percent, req: Percent, action: ManagedOomAction) -> Bool {
   match action {
     ManagedOomAuto => true

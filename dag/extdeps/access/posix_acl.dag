@@ -12,19 +12,6 @@ import std.optional { Present, Absent }
 import std.algebra { trim, list_at_optional }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-// POSIX ACCESS CONTROL LISTS, as Linux implements them (acl(5), the acl package's setfacl(1) and getfacl(1);
-// read 2026-12-03 against acl 2.3.2, the version the fleet's Ubuntu 24.04 hosts ship). acl(5), "ACL TYPES" and
-// "ACL ENTRIES": an access ACL is a set of entries, each a tag type, an optional qualifier and a permission set.
-// The tag types are ACL_USER_OBJ, ACL_USER, ACL_GROUP_OBJ, ACL_GROUP, ACL_MASK and ACL_OTHER; an ACL_USER entry
-// carries "the user ID of the user" as its qualifier. acl(5), "ACCESS CHECK ALGORITHM": a process whose effective
-// user ID matches the qualifier of an ACL_USER entry is granted the permissions of that entry only "if the
-// matching entry and the ACL_MASK entry contain the requested permissions" -- so a named entry is effective only
-// to the extent the mask admits it, and both are part of what a readback must confirm.
-//
-// ONLY THE NAMED-USER ENTRY IS MODELED, because it is the only one this repository grants: the file-mode classes
-// stay the authority for owner, group and other (extdeps.access.posix FileMode, gunbc.managed_directory), and an
-// ACL here adds one principal's access to one inode without widening any class. Default ACLs (acl(5), "DEFAULT
-// ACLs") and named-group entries are not modeled; a caller that needs one adds it here.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -58,8 +45,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: [setfacl_authority, getfacl_authority]
 }
 
-// The acl package's two utilities. The minimum version is the one read: every option used below is documented
-// in that release's manual pages.
 data posix_acl_min_version: VersionConstraint = ">= 2.3.2"
 
 fn setfacl_program() -> ProgramIdentity = cataloged_program(invocation: "setfacl")
@@ -78,9 +63,6 @@ data getfacl_cli_tool: CliTool = CliTool {
   installable_via: [SourceApt { package: "acl", bin_dir: "/usr/bin" as FilePath }],
 }
 
-// ONE ACL_USER ENTRY: the user it names and the permissions it grants. The user is the declared account row, so
-// the grant is rendered with the account's NAME and read back by its numeric ID -- a host whose account carries
-// a different ID than the row declares reads back as a mismatch rather than a grant.
 type PosixAclUserGrant {
   user: PosixUser
   perms: PermissionBits
@@ -94,17 +76,10 @@ fn posix_acl_perms_text(perms: PermissionBits) -> String {
   ], "")
 }
 
-// setfacl(1), "ACL ENTRIES": "u[ser]:uid:perms  Permissions of a named user. Permissions of the file owner if uid
-// is empty"; the uid may be "a user name or a user ID number".
 fn posix_acl_user_grant_entry_text(grant: PosixAclUserGrant) -> String {
   join(["u:", grant.user.name as String, ":", posix_acl_perms_text(perms: grant.perms)], "")
 }
 
-// setfacl(1): "-m, --modify" adds or modifies entries; "-P, --physical  Physical walk, do not follow symbolic
-// links to directories. This also skips symbolic link arguments." The readback passes the same option, so what is
-// set and what is read back are the same inode.
-// "--  End of command line options." The mask is recalculated by default ("-n, --no-mask  Do not recalculate the
-// effective rights mask" is NOT passed), so the mask grows to admit the named entry.
 fn setfacl_modify_user_grant_command(path: NonEmptyStr, grant: PosixAclUserGrant) -> ArgvCommand {
   argv_command(
     program: setfacl_program(),
@@ -112,10 +87,6 @@ fn setfacl_modify_user_grant_command(path: NonEmptyStr, grant: PosixAclUserGrant
   )
 }
 
-// getfacl(1): "-n, --numeric  List numeric user and group IDs"; "-c, --omit-header  Do not display the comment
-// header"; "-E, --no-effective  Do not print effective rights comments"; "-P, --physical  Physical walk, do not
-// follow symbolic links to directories. This also skips symbolic link arguments." The output is one entry per
-// line, `tag:qualifier:perms`, which posix_acl_reading_of_text parses.
 fn getfacl_numeric_command(path: NonEmptyStr) -> ArgvCommand {
   argv_command(
     program: getfacl_program(),
@@ -123,9 +94,6 @@ fn getfacl_numeric_command(path: NonEmptyStr) -> ArgvCommand {
   )
 }
 
-// WHAT getfacl PRINTED, kept to the two entry kinds a named-user grant depends on: every ACL_USER entry (its
-// numeric qualifier as printed, and its permissions) and the ACL_MASK entry, which getfacl prints only when the
-// ACL has one (acl(5): an ACL with named entries "must" contain one).
 type PosixAclNamedUserReading {
   qualifier: String
   perms: PermissionBits
@@ -156,9 +124,6 @@ fn posix_acl_perms_of_text(text: String) -> PermissionBits? {
   }
 }
 
-// A LINE THAT IS NOT `tag:qualifier:perms` WITH A KNOWN TAG REFUSES THE WHOLE READING: an entry this parser
-// cannot place is not an entry that grants nothing. Blank lines (getfacl ends each file's listing with one) are
-// skipped.
 fn posix_acl_reading_of_text(text: String) -> PosixAclRead {
   fold(
     filter(xs: split(s: text, delimiter: "\n"), f: l => trim(s: l) != ""),
@@ -203,10 +168,6 @@ fn posix_acl_perms_cover(outer: PermissionBits, inner: PermissionBits) -> Bool {
   (outer.read || !inner.read) && (outer.write || !inner.write) && (outer.execute || !inner.execute)
 }
 
-// THE GRANT HOLDS when the reading carries exactly one ACL_USER entry whose qualifier is the declared user's ID,
-// its permissions equal the grant's (not merely cover them: a wider named entry is drift, not a grant), and a
-// mask is present that admits them (acl(5), access check: the named entry is effective only through the mask).
-// An empty reading holds nothing.
 fn posix_acl_user_grant_holds(reading: PosixAclReading, grant: PosixAclUserGrant) -> Bool {
   let named = filter(xs: reading.named_users, f: n => n.qualifier == to_string(value: grant.user.uid))
   count(named) == 1

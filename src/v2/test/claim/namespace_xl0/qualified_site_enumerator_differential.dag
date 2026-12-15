@@ -17,18 +17,6 @@ import extdeps.communication.medium { Lossless, Medium }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE COLLECTOR'S SITES OVER ONE FIXTURE, CELL BY REFERENCE POSITION.
-//
-// This file stood as a DIFFERENTIAL between two site enumerators: v2.lens.reference_deps
-// reference_sites_from_parsed_module over the PARSE tree, and v2.compiler.reference_site_collector
-// over the NORMALIZED tree the resolver consumes. The comparison found the collector a superset:
-// both saw a qualified parameter type and a qualified field type, and only the collector saw a
-// dotted callee and a qualified call argument, because the parse walker had no postfix handling
-// (gunbc.recurring_failure_mode reference_reader_without_postfix_handling_drops_call_sites). The
-// parse walker was deleted on that evidence (replacement migration, gunbc.design_argument::replacement_migration), and these
-// cells remain as the collector's regression controls (gunbc.design_argument::guarantee_ladder (dissolution on climb)): each reds if the
-// collector loses its site, and the call cells red if the collector mislocates a site or emits an
-// extra one inside the call.
 data qsd_source: String = "module v2.test.qsd_subject\n\nimport std.types { Bool }\n\ntype QsdWrapper { fld: v2.test.qsd_provider.QsdFieldType }\n\nfn qsd_param(p: v2.test.qsd_provider.QsdParamType) -> Bool { true }\n\nfn qsd_call() -> Bool { v2.test.qsd_provider.qsd_callee(x: v2.test.qsd_provider.qsd_argument) }\n"
 
 data qsd_field_spelling: String = "v2.test.qsd_provider.QsdFieldType"
@@ -46,8 +34,6 @@ fn qsd_read() -> DagSourceReadWitness {
 
 data qsd_ingest: SourceRootIngest = Cons { head: qsd_read(), tail: Empty }
 
-// Both producers are nullary, pure, inline-sourced and portable (Nodes), and both are enrolled
-// warm in v2.workflow.floor_pure_producer_share: the stage every row here names is the WALK.
 fn qsd_normalized() -> Outcome<FreeMonoid<NormalizedTree>> {
   module_roots_from_source_root_ingest(ingest: qsd_ingest, lm: dag_language_model())
 }
@@ -81,8 +67,6 @@ fn qsd_sites() -> FreeMonoid<String> {
   }
 }
 
-// The containment chain of qsd_call's body as the collector records it: the module, the
-// declaration graft's projection edge, the declaration, then the arrow's body edge.
 data qsd_call_body_position: String = "v2.test.qsd_subject.grammar_production_captured_node_projection.v2.test.qsd_subject.qsd_call.arrow_body_edge"
 
 data qsd_callee_row: String = "v2.test.qsd_subject.grammar_production_captured_node_projection.v2.test.qsd_subject.qsd_call.arrow_body_edge @ v2.test.qsd_provider.qsd_callee"
@@ -105,25 +89,18 @@ fn qsd_call_body_has_exactly(row: String) -> Bool {
     && fold_list(xs: rows, empty: false, cons: fn(acc, r) { acc || r == row })
 }
 
-// A qualified parameter type reaches the collector.
 test fn collector_sees_a_qualified_parameter_type_holds() -> Bool {
   collector_sees(spelling: qsd_param_spelling)
 }
 
-// A qualified field type reaches the collector. It stood as a measured disagreement until
-// declaration grafting (gunbc#11574) carried the record declaration into the normalized tree.
 test fn collector_sees_a_qualified_field_type_holds() -> Bool {
   collector_sees(spelling: qsd_field_spelling)
 }
 
-// EXACT SITE SET, CALLEE: qsd_call's body carries exactly two sites, and the dotted callee is one,
-// whole, at the body edge itself.
 test fn collector_sees_exactly_the_dotted_callee_site_holds() -> Bool {
   qsd_call_body_has_exactly(row: qsd_callee_row)
 }
 
-// EXACT SITE SET, ARGUMENT: qsd_call's body carries exactly two sites, and the qualified argument is
-// one, whole, under its argument label x.
 test fn collector_sees_exactly_the_call_argument_site_holds() -> Bool {
   qsd_call_body_has_exactly(row: qsd_argument_row)
 }

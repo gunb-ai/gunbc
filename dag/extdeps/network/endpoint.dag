@@ -16,13 +16,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// A reachable host reference is a NAME or a literal ADDRESS — the two ways ssh/connect targets are
-// actually written (an ssh_host is exactly this, today a bare NonEmptyStr). Reuses the
-// already-grounded authorities: extdeps.dns.domain_name.HostName (RFC 1123, with its real label
-// constraints) for the name arm, extdeps.network.address.IpAddress for the address arm — no fresh
-// nickname. This is the leaf the transport model's `ssh_host: NonEmptyStr` grounds onto, and the
-// payload of a network Reach (extdeps.network.reach).
-
 type NetworkHost =
     HostByName { name: HostName }
   | HostByAddress { address: IpAddress }
@@ -42,10 +35,6 @@ fn render_network_host(host: NetworkHost) -> NonEmptyStr {
   }
 }
 
-// THE HOST AS A URI WRITES IT, RFC 3986 §3.2.2: `host = IP-literal / IPv4address / reg-name`, with
-// `IP-literal = "[" ( IPv6address / IPvFuture ) "]"`. A v6 address goes in brackets because the
-// authority's `:port` would otherwise be read as one more group. Any URL or `host:port` authority
-// built from a NetworkHost uses this, not render_network_host, which is the bare address text.
 fn render_uri_host(host: NetworkHost) -> NonEmptyStr {
   match host {
     HostByName { name: _ } => render_network_host(host: host)
@@ -56,7 +45,6 @@ fn render_uri_host(host: NetworkHost) -> NonEmptyStr {
   }
 }
 
-// A transport endpoint: a host reference paired with a port. Reuses std.types.Port (the Int-where-range(1,65535) authority) verbatim — the port bound is not re-declared here. A SocketAddress is what a connect() targets; a bare NetworkHost (no port) is the ssh-config-style reference where the port is defaulted by the protocol.
 type SocketAddress {
   host: NetworkHost
   port: Port
@@ -66,16 +54,6 @@ fn socket_address(host: NetworkHost, port: Port) -> SocketAddress {
   SocketAddress { host: host, port: port }
 }
 
-// HOST TEXT TO A HOST, for a source that is genuinely text (an operator's input, a provider's API
-// field). A source that already holds a typed address or name builds NetworkHost directly; rendering
-// it and parsing it back would be a lossy round trip. Three readings, and the choice between them is
-// decided by the text, not tried in order:
-// - containing `:` is an IPv6 literal. v6 text parsing is unbuilt (extdeps.network.ipv6's frontier
-//   row), so it refuses with its own arm rather than being read as a name it cannot be;
-// - only ASCII digits and dots is IPv4 dotted decimal and is refused on an IPv4 error, never handed
-//   to the name parser, because RFC 1123 labels may be all-digit and `10.0.0.256` would otherwise
-//   come back as a host NAME;
-// - anything else is an RFC 1123 host name through extdeps.dns.domain_name parse_host_name.
 type NetworkHostParseRefusal
   = NetworkHostIpv6LiteralUnparsed { raw: String }
   | NetworkHostIpv4Malformed { raw: String, error: Ipv4ParseError }
@@ -105,7 +83,6 @@ fn parse_network_host(raw: String) -> NetworkHostParse {
   }
 }
 
-// THE REFUSAL AS ONE WORD for a receipt: the arm and the text it refused.
 fn network_host_parse_refusal_wire(refusal: NetworkHostParseRefusal) -> String {
   match refusal {
     NetworkHostIpv6LiteralUnparsed { raw: r } => join(["ipv6-literal-unparsed `", r, "`"], "")

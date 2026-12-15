@@ -1,9 +1,5 @@
 module test.claim.authorization_pattern_selection_witness
 
-// THE SELECTION IS THE FACT THAT WAS MISSING, so the selection is what has to execute. Each probe
-// supplies one privileged effect at the interface (gunbc.design_argument::witness_one_interface: a witness discriminates at one interface)
-// and asserts which pattern the fold selects; the census probes at the end run the real roster
-// through the real fold, which is the inhabitance claim the fixtures owe.
 import gunbc.auth.authorization_pattern_selection {
   PrivilegedEffect, ApiSurface, HumanSurfaceOnly,
   WorkloadIdentityBindable, WorkloadIdentityUnbindable,
@@ -141,26 +137,19 @@ fn selected_approved(s: AuthorizationPatternSelection) -> Bool {
   }
 }
 
-// (a) A recurring, reversible, bindable read is federated -- zero human actions, and the approval
-// pattern is dominated rather than excluded.
 test fn a_recurring_reversible_bindable_read_is_federated() -> Bool {
   selected_federated(s: select_authorization_pattern(e: recurring_read()))
 }
 
-// (b) An irreversible one-off is approved per effect, and the federated pattern is NOT selected
-// even though the identity is bindable: no human witnessed it.
 test fn an_irreversible_one_off_is_operator_approved_not_federated() -> Bool {
   let s = select_authorization_pattern(e: one_off_irreversible_mint())
   selected_approved(s: s) && !selected_federated(s: s)
 }
 
-// (b) A one-off grant the workload may not perform is approved -- the accessor-cell converges
-// select this over the operator's own token.
 test fn an_unbindable_one_off_grant_is_operator_approved() -> Bool {
   selected_approved(s: select_authorization_pattern(e: one_off_grant_unbindable()))
 }
 
-// (c) A dashboard-only effect is a typed refusal naming the modeled step.
 test fn a_dashboard_only_effect_names_its_manual_step() -> Bool {
   match select_authorization_pattern(e: dashboard_only()) {
     ManualStepRequired { step: st, receipt: _ } => (st.identity as String) == "fixture-dashboard-step"
@@ -168,8 +157,6 @@ test fn a_dashboard_only_effect_names_its_manual_step() -> Bool {
   }
 }
 
-// THE OPERATOR'S OWN SESSION IS NEVER SELECTED: it is always dominated, so across every fixture
-// the selected pattern is one of the three others.
 fn selection_is_admissible(s: AuthorizationPatternSelection) -> Bool {
   match s {
     PatternSelected { pattern: p, receipt: _ } =>
@@ -195,8 +182,6 @@ test fn no_fixture_selects_an_operator_session() -> Bool {
     e => selection_is_admissible(s: select_authorization_pattern(e: e)))
 }
 
-// A RECURRING EFFECT THAT OWES A WITNESS IS A DESIGN CONTRADICTION, and the fold refuses it rather
-// than picking the least bad pattern: the author makes it reversible or makes it one-off.
 test fn a_recurring_effect_that_owes_a_witness_has_no_admissible_pattern() -> Bool {
   match select_authorization_pattern(e: recurring_but_witnessed()) {
     NoAdmissiblePattern { causes: cs, scope: _ } => (cs |> count) > 0
@@ -204,7 +189,6 @@ test fn a_recurring_effect_that_owes_a_witness_has_no_admissible_pattern() -> Bo
   }
 }
 
-// THE WITNESS OBLIGATION IS DERIVED, and each of its four grounds fires on its own.
 test fn each_witness_ground_fires_alone() -> Bool {
   let base = recurring_read()
   let wide = PrivilegedEffect {
@@ -222,15 +206,6 @@ test fn each_witness_ground_fires_alone() -> Bool {
     && witness_required(e: break_glass)
 }
 
-// THE FABRIC STORE'S PROTECTED-HEAD WRITERS (operator ruling A, 2026-09-27). Each writer's
-// selection is the credential the store door will verify for it; asserting it here is what makes
-// the tap count the operator was told a derived fact. D0's door gates on the approval it selects,
-// but the store does not verify it, so its store write diverges like every other writer's. The recurring host-effect lanes select the workload's own identity -- no human per run -- and the
-// operator's recovery and establishment entries select one approval each; all diverge today under
-// the one stated reason, because the store verifies nothing for any of them.
-// THE ROW'S OWN VERDICT through the real per-row fold (site_verdict), not the whole census folded
-// and then filtered: each claim is about one site, and the census fold is already run by the
-// roster claims above (gunbc.design_argument::witness_one_interface: a witness discriminates at one interface).
 fn fabric_writer_verdict(key: String, want_approval: Bool) -> Bool {
   any(map(filter(privileged_effect_registry, row => declaration_ref_display_key(ref: row.site) == key), row => site_verdict(row: row)), v =>
     (if want_approval { selected_approved(s: v.selection) } else { selected_federated(s: v.selection) })
@@ -254,19 +229,14 @@ test fn the_fabric_operator_entries_select_one_approval_each_and_state_the_unver
     && fabric_writer_verdict(key: "gunbc.spark.pair_serving_authority_log::host_placement_abort_wet", want_approval: true)
 }
 
-// ── The census, run through the real fold ────────────────────────────────────────────────────
 test fn every_census_site_is_decidable() -> Bool {
   (undecidable_sites() |> count) == 0
 }
 
-// THE FOLLOW-UP ROSTER IS AN IDENTITY JOIN IN BOTH DIRECTIONS: an unrostered unreasoned divergence
-// is undeclared debt; a rostered site that now conforms is a paid debt whose row must be retired.
 test fn unreasoned_divergences_join_the_follow_up_roster_exactly() -> Bool {
   (unrostered_unreasoned_divergences() |> count) == 0 && (rostered_but_not_diverging() |> count) == 0
 }
 
-// THE TRIGGER'S ANSWER: the R2 mint selects per-effect operator approval, and its row states why it
-// diverges today.
 test fn the_r2_mint_selects_operator_approval_and_states_its_divergence() -> Bool {
   any(registry_verdicts(), v =>
     declaration_ref_display_key(ref: v.site) == "gunbc.cloudflare.r2_token_mint_run::r2_mint_bootstrap"
@@ -279,8 +249,6 @@ test fn the_r2_mint_selects_operator_approval_and_states_its_divergence() -> Boo
       })
 }
 
-// THE CONFORMING POPULATION IS NON-EMPTY: at least one federated exemplar and the dashboard-only
-// exemplar conform, so the fold is not refusing everything and calling it rigor.
 test fn the_census_has_conforming_exemplars_of_two_patterns() -> Bool {
   let federated = any(registry_verdicts(), v =>
     selected_federated(s: v.selection) && match v.conformance { Conforms => true _ => false })
@@ -289,16 +257,10 @@ test fn the_census_has_conforming_exemplars_of_two_patterns() -> Bool {
   federated && manual
 }
 
-// EVERY STATED REASON CARRIES A DISSOLUTION, AND NONE HAS FIRED. A fired trigger means the site
-// belongs in follow_up_sites rather than behind a statement (review 68720).
 test fn no_reasoned_divergence_has_a_fired_trigger() -> Bool {
   (reasoned_divergences() |> count) > 0 && (reasoned_divergences_with_fired_triggers() |> count) == 0
 }
 
-// THE FIRST SITE REALIZED THROUGH THE APPROVAL CAPABILITY CONFORMS. The runner-group create's row is
-// run through the real fold: its characteristics select per-effect operator approval, and it
-// realizes exactly that, so its verdict is Conforms with no stated reason -- the census's first
-// conforming exemplar of the approval pattern.
 test fn the_publication_helper_selects_federation_and_states_the_host_key_divergence() -> Bool {
   any(registry_verdicts(), v =>
     declaration_ref_display_key(ref: v.site) == "gunbc.roadmap.roadmap_publication_helper::publication_helper_publish_if_unpublished"
@@ -318,9 +280,6 @@ test fn the_runner_group_create_selects_and_realizes_operator_approval() -> Bool
       && match v.conformance { Conforms => true _ => false })
 }
 
-// THE MT. COLLINS BOOT (operator ruling 2026-09-23): the census row runs through the real fold and
-// DERIVES the federated pattern, and the site's realization conforms -- the boot is no longer an
-// unrostered per-run approval.
 test fn the_mtcollins1_boot_selects_federation_and_conforms() -> Bool {
   any(registry_verdicts(), v =>
     declaration_ref_display_key(ref: v.site) == "gunbc.machine_intake.mtcollins1_boot_run::mtcollins1_boot_wet"
@@ -333,11 +292,6 @@ test fn the_mtcollins1_boot_selects_federation_and_conforms() -> Bool {
       })
 }
 
-// THE STANDING RULING IS WHAT THE DERIVATION RESTS ON, so the mutation is that one field. The boot is
-// declared IrreversibleEffect (a power cycle destroys RAM and session state). Under the operator's
-// standing authorization, conditional on the unit hold, it selects federation; strip the ruling and
-// the same effect owes a witness AND must run unattended, so no pattern is admissible -- the fold
-// refuses rather than quietly picking one. The label is not what decides; the ruling is.
 test fn the_mtcollins1_boot_is_irreversible_and_federated_only_under_its_standing_ruling() -> Bool {
   let e = mtcollins1_boot_effect()
   let without_ruling = PrivilegedEffect {
@@ -362,8 +316,6 @@ test fn the_mtcollins1_boot_is_irreversible_and_federated_only_under_its_standin
     }
 }
 
-// THE RULING DISCHARGES IRREVERSIBILITY AND NOTHING ELSE: an irreversible effect that also mints an
-// account-wide credential still owes a per-instance witness under the same ruling.
 test fn a_standing_ruling_does_not_discharge_a_wide_credential() -> Bool {
   let e = mtcollins1_boot_effect()
   let wide = PrivilegedEffect {
@@ -374,7 +326,6 @@ test fn a_standing_ruling_does_not_discharge_a_wide_credential() -> Bool {
   !witness_required(e: e) && witness_required(e: wide)
 }
 
-// EVERY STANDING RULING IN THE CENSUS NAMES AN INTERLOCK ROSTERED AGAINST ITS OWN SITE.
 test fn every_standing_ruling_has_its_interlock_rostered() -> Bool {
   (rulings_without_a_rostered_interlock() |> count) == 1
     && match rulings_without_a_rostered_interlock().first() {
@@ -395,8 +346,6 @@ test fn pending_rulings_do_not_invent_a_rostered_hold() -> Bool {
     }
 }
 
-// THE CENSUS SHOWS THE INTERLOCK: every interlocked site is a census row, and the boot's names the
-// unit hold and the refusal fold that honors it.
 test fn the_mtcollins1_boot_interlock_is_rostered_against_a_census_row() -> Bool {
   (interlocked_sites_missing_from_registry() |> count) == 0
     && any(privileged_effect_interlocks, i =>
@@ -406,9 +355,6 @@ test fn the_mtcollins1_boot_interlock_is_rostered_against_a_census_row() -> Bool
         && any(i.hold_owning_roots, r => declaration_ref_display_key(ref: r.root) == "gunbc.host.host_reset_return_run::host_reset_return_wet"))
 }
 
-// ONE RULING, EVERY ROOT A CENSUS ROW AT THE SAME GRAIN (side-chat review 5288466573): the ruling's
-// roots and the census sites carrying its discharge are the same set, both roots select the federated
-// pattern and conform, and both carry an interlock row.
 test fn every_root_of_the_standing_ruling_is_a_conforming_census_row() -> Bool {
   (ruling_roots_missing_from_registry() |> count) == 0
     && (registry_sites_outside_ruling_roots() |> count) == 0
@@ -419,12 +365,6 @@ test fn every_root_of_the_standing_ruling_is_a_conforming_census_row() -> Bool {
     && any(privileged_effect_interlocks, i => declaration_ref_display_key(ref: i.site) == "gunbc.host.host_reset_return_run::host_reset_return_wet")
 }
 
-// THE 2026-10-03 PRE-APPROVAL IS A SELECTION, NOT A NEW VOCABULARY. JIT registration,
-// deregistration, the qualification dispatch and its per-attempt branch pin are each a
-// recurring automated effect under the dispatching run's federated identity (the pin and its removal
-// on their own parameters, with no ruling discharge), so the selection must
-// answer the federated scoped grant and the row must conform; rowing it as an approval capability or
-// a per-registration ntfy approval turns this red.
 test fn the_jit_registration_deregistration_and_dispatch_sites_select_the_federated_grant_and_conform() -> Bool {
   ["dispatch_jit_mint", "ensure_jit_runner_deregistered", "dispatch_qualification_floor", "ensure_qualification_ref_pin", "remove_qualification_ref_pin"] |> all(name =>
     any(registry_verdicts(), v =>
@@ -433,11 +373,6 @@ test fn the_jit_registration_deregistration_and_dispatch_sites_select_the_federa
         && match v.conformance { Conforms => true _ => false }))
 }
 
-// THE OPERATOR'S SCOPE RULING IS THE ONE SOURCE OF WHERE THE RUNNER-LIFECYCLE DISCHARGE MAY APPLY: a
-// census row takes it only when covers names its site, and every covered site is a census row. The
-// red is a row claiming the ruling outside the operator's scope, or a covers entry naming no site. A
-// covered row that does not consume the discharge is admitted: the selection federates it on its own
-// parameters, so it owes no interlock (the converse direction is not a wall, by design).
 fn discharged_by_runner_lifecycle_ruling(d: WitnessDischarge) -> Bool {
   match d {
     NoWitnessDischarge => false
@@ -454,11 +389,6 @@ test fn a_row_takes_the_runner_lifecycle_ruling_only_where_the_operator_scope_ru
     && runner_lifecycle_scope_ruling.covers |> all(c => any(privileged_effect_registry, r => declaration_ref_eq(a: c, b: r.site)))
 }
 
-// THE DISPATCH'S COVERAGE IS THE OPERATOR'S 2026-10-05 SCOPE RULING, NOT THE 10-03 TEXT. The census
-// row's discharge reads runner_lifecycle_scope_ruling; narrowed to registration and deregistration --
-// the 10-03 ruling's own words -- the same irreversible dispatch effect is no longer discharged and
-// the selection stops answering the federated grant. The 10-03 text is unchanged either way, and its
-// interlock is the host-generic unit hold.
 test fn the_dispatch_is_federated_only_while_the_scope_ruling_names_it() -> Bool {
   let row = first(filter(privileged_effect_registry, r => (r.site.decl_name as String) == "dispatch_qualification_floor"))
   let narrowed = OperatorScopeRuling {
@@ -495,10 +425,6 @@ test fn the_dispatch_is_federated_only_while_the_scope_ruling_names_it() -> Bool
     }
 }
 
-// THE R2 MINT CUSTODY CELLS ARE REALIZED BY THE FEDERATED GCP IAM ROUTE, NOT AN OPERATOR SESSION:
-// no census site remains in gunbc.cloudflare.r2_mint_secret_access (its gcloud converges were
-// deleted), and the gcp-iam-converge apply site that now grants them is a federated grant naming the
-// R2 custody cells. The RED is the operator-session row restored.
 test fn the_r2_custody_cells_are_realized_by_the_federated_iam_route() -> Bool {
   !any(privileged_effect_registry, row => starts_with(s: declaration_ref_display_key(ref: row.site), prefix: "gunbc.cloudflare.r2_mint_secret_access::"))
     && any(privileged_effect_registry, row =>
@@ -517,9 +443,6 @@ test fn the_r2_custody_cells_are_realized_by_the_federated_iam_route() -> Bool {
         })
 }
 
-// THE RUNNER-RETIREMENT MASK IS A SELECTION: reversible, recurring, bindable and resource-scoped, so the
-// fold selects the federated scoped grant and the row conforms. The discriminating
-// control for the irreversible variant is a_recurring_effect_that_owes_a_witness_has_no_admissible_pattern.
 test fn the_runner_retirement_mask_selects_the_federated_grant_and_conforms() -> Bool {
   any(registry_verdicts(), v =>
     (v.site.decl_name as String) == "retirement_mask_line"
@@ -527,10 +450,6 @@ test fn the_runner_retirement_mask_selects_the_federated_grant_and_conforms() ->
       && match v.conformance { Conforms => true _ => false })
 }
 
-// ── THE srv1 DEPLOY EFFECTS, CLASSIFIED BY EXECUTION (gunbc.plans.srv1_deploy_principal_split (deleted 2026-11-08)) ─────────
-// A recurring root write on a fleet host owes a witness and must run unattended. The federated pattern
-// is unwitnessed and unbindable, the approval pattern is attended, the operator's session is both, so
-// before the arm existed the only honest filing was a cloud reach the effect does not have.
 fn recurring_host_root_write() -> PrivilegedEffect {
   PrivilegedEffect {
     subject: "a recurring root write on a fleet host" as NonEmptyStr,
@@ -551,14 +470,10 @@ fn selected_administrator_edge(s: AuthorizationPatternSelection) -> Bool {
   }
 }
 
-// THE POSITIVE CONTROL: with the arm, the selection names the administrator edge.
 test fn a_recurring_host_root_write_selects_the_administrator_edge() -> Bool {
   selected_administrator_edge(s: select_authorization_pattern(e: recurring_host_root_write()))
 }
 
-// THE RED: the same effect filed at the widest reach the model had before the arm is refused, which
-// is the silent refusal the arm removes. Deleting MintsHostRootReach or the candidate flips the
-// control above and leaves this one standing, so the pair discriminates.
 test fn the_same_effect_without_the_host_root_arm_has_no_admissible_pattern() -> Bool {
   let before_the_arm = PrivilegedEffect {
     subject: recurring_host_root_write().subject, frequency: EveryProvision, reversibility: ReversibleByReapply,
@@ -571,7 +486,6 @@ test fn the_same_effect_without_the_host_root_arm_has_no_admissible_pattern() ->
   }
 }
 
-// THE EDGE IS A CANDIDATE ONLY FOR HOST-ROOT REACH: no other fixture may select it.
 test fn no_other_reach_selects_the_administrator_edge() -> Bool {
   !selected_administrator_edge(s: select_authorization_pattern(e: recurring_read()))
     && !selected_administrator_edge(s: select_authorization_pattern(e: one_off_irreversible_mint()))
@@ -598,11 +512,6 @@ fn site_inherits_the_root_mutation_approval_and_conforms(decl: String) -> Bool {
       && match v.conformance { Conforms => true _ => false })
 }
 
-// THE INHABITANCE CLAIM: the real roster through the real fold. Operator ruling 2026-10-25
-// (the_initial_convergence_is_the_only_approval): the four srv1 host-root writes inherit the approval of
-// the root-mutation job that entails them, so each selects ApprovedConvergenceGrant, never the edge. The
-// three deploy writes diverge under their stated reason; the microVM controller install realizes the
-// inherited approval and conforms. The per-unit systemctl effect still selects the federated scoped grant.
 test fn the_srv1_host_root_deploy_effects_inherit_the_root_mutation_approval() -> Bool {
   site_inherits_the_root_mutation_approval_and_diverges_with_reason(decl: "deploy_stage_install_command")
     && site_inherits_the_root_mutation_approval_and_diverges_with_reason(decl: "deploy_stage_visudo_check_command")
@@ -610,17 +519,10 @@ test fn the_srv1_host_root_deploy_effects_inherit_the_root_mutation_approval() -
     && site_inherits_the_root_mutation_approval_and_conforms(decl: "microvm_controller_staged_write_steps")
 }
 
-// ── THE INITIAL CONVERGENCE IS THE ONLY APPROVAL (operator ruling 2026-10-25) ─────────────────
-// The same host-root write, with and without a lineage root. Without one it keeps the edge (the control
-// a_recurring_host_root_write_selects_the_administrator_edge); with one it selects the inherited
-// approval, at every frequency a human could otherwise be asked at, except break-glass, which is
-// witnessed per instance by declaration.
 fn fixture_write_scope(path: List<String>) -> AuthorizationScope {
   AuthorizationScope { verb: Write, resource: filesystem_position(path: path), action: "install" as AuthorizedAction }
 }
 
-// Every fixture root approves writes under /etc; an inheriting fixture exercises /etc/fixture unless a
-// claim says otherwise.
 fn root_at(decl: String, e: PrivilegedEffect) -> ConvergenceRoot {
   ConvergenceRoot { site: decl_ref(module_path: "fixture.convergence", decl_name: decl), effect: e, approved_scopes: [fixture_write_scope(path: ["etc"])] }
 }
@@ -637,7 +539,6 @@ fn inheriting_under(e: PrivilegedEffect, root: ConvergenceRoot) -> PrivilegedEff
   inheriting_requiring(e: e, root: root, required: [fixture_write_scope(path: ["etc", "fixture"])])
 }
 
-// The approved root is an effect the selection sends to the approval capability on its own.
 fn inheriting(e: PrivilegedEffect) -> PrivilegedEffect {
   inheriting_under(e: e, root: root_at(decl: "approved_root", e: one_off_grant_unbindable()))
 }
@@ -664,19 +565,11 @@ test fn a_break_glass_effect_may_not_inherit_and_says_so() -> Bool {
     && refused_naming(s: select_authorization_pattern(e: inheriting(e: host_root_effect_at(f: BreakGlassOnly))), fragment: "break-glass")
 }
 
-// AN IRREVERSIBLE RECURRING EFFECT, which has no admissible pattern on its own, is admitted once the
-// operator approved the convergence that entails it: the witness is per instance, not per class.
 test fn an_irreversible_recurring_effect_is_admitted_only_under_a_lineage_root() -> Bool {
   match select_authorization_pattern(e: recurring_but_witnessed()) { NoAdmissiblePattern { causes: _, scope: _ } => true _ => false }
     && selected_approved_convergence_grant(s: select_authorization_pattern(e: inheriting(e: recurring_but_witnessed())))
 }
 
-// THE LINEAGE ROOT MUST BE SOMETHING THE OPERATOR APPROVES, decided by the selection itself (review
-// 85926): a root the selection federates, or a root that inherits in turn, refuses the inheriting effect
-// with a located defect instead of falling back to another pattern, and the same effect under an approved
-// root is the green control. The census adds only the roster join: the real census has no defect and its
-// srv1 root is a row that selects the approval capability; the red is a fixture roster whose root names
-// no rostered site.
 test fn a_root_the_selection_does_not_send_to_approval_refuses_the_inheriting_effect() -> Bool {
   let approved = root_at(decl: "approved_root", e: one_off_grant_unbindable())
   let federated = root_at(decl: "federated_root", e: recurring_read())
@@ -686,9 +579,6 @@ test fn a_root_the_selection_does_not_send_to_approval_refuses_the_inheriting_ef
     && refused_naming(s: select_authorization_pattern(e: inheriting_under(e: recurring_host_root_write(), root: chained)), fragment: "declares a lineage of its own")
 }
 
-// ENTAILMENT IS SCOPE COVERAGE (review 85948): the same effect under the same approved root is admitted
-// only while the root's approval covers every scope it exercises. A scope outside the approved tree, and
-// an effect that states no scope at all, each refuse with a located defect.
 test fn an_effect_inherits_only_the_scopes_the_approval_grants() -> Bool {
   let approved = root_at(decl: "approved_root", e: one_off_grant_unbindable())
   selected_approved_convergence_grant(s: select_authorization_pattern(e: inheriting_requiring(e: recurring_host_root_write(), root: approved, required: [fixture_write_scope(path: ["etc", "fixture"])])))
@@ -727,25 +617,17 @@ test fn the_belt_exit_stall_rearm_selects_the_federated_grant_and_diverges_with_
       && match v.conformance { DivergesWithReason { reason: _ } => true _ => false })
 }
 
-// ONE site serves both stalled spools: attempt_unit_stall_release_cli re-arms through the same
-// belt_exit_stall_rearm_at, so the selection run for it is this row's (federated scoped grant, diverging under the
-// interim reason), and the row's subject names both path units.
 test fn the_attempt_unit_stall_release_shares_the_rearm_site_and_its_selection() -> Bool {
   any(registry_verdicts(), v =>
     (v.site.decl_name as String) == "belt_exit_stall_rearm_at"
       && selected_federated(s: v.selection))
 }
 
-// D3: the deploy route's root may not switch while the job uid is shared with pull request jobs.
 test fn the_deploy_route_switch_is_refused_while_the_job_uid_is_shared() -> Bool {
   !deploy_route_switch_admitted(r: srv1_deploy_route_requirement, observed: SharesJobUidWithPullRequestJobs)
     && deploy_route_switch_admitted(r: srv1_deploy_route_requirement, observed: SoleTenantOfJobUid)
 }
 
-// ── THE MANUAL-STEP ROWS (node adhoc-28759c44-922), run through the real fold ────────────────
-// Each claim reads the row's OWN verdict (site_verdict) and pins the exact reason authority, so
-// swapping a row's divergence_reason for another turns the claim red, as does deleting the row or
-// editing its characteristics until the selection moves.
 fn row_verdicts(key: String) -> List<SiteVerdict> {
   map(filter(privileged_effect_registry, row => declaration_ref_display_key(ref: row.site) == key), row => site_verdict(row: row))
 }
@@ -770,17 +652,11 @@ test fn manual_operator_api_effects_select_the_approval_route_for_the_unlanded_a
     && row_diverges_for_exactly(key: "gunbc.review_sheet_operator::spreadsheet_create_intervention", expected: manual_api_effect_beside_unlanded_approval_adapter, selects_approved: true)
 }
 
-// THE ENVIRONMENT IS ONLY ITS BRANCH RULE NOW (operator, 2026-10-28): the GitHub-gate reason dissolved
-// when the required reviewer was removed after the device approval was witnessed approving and denying.
-// What remains is a repository-admin setting applied by hand, the manual-API reason.
 test fn the_srv1_production_protection_row_selects_the_approval_route_for_the_by_hand_setting_reason() -> Bool {
   row_diverges_for_exactly(key: "gunbc.auth.github_deployment_environment::srv1_production_protection_standing", expected: manual_api_effect_beside_unlanded_approval_adapter, selects_approved: true)
 }
 
 
-// OPERATOR RULING 2026-10-26 (srv1_root_mutation_approval_is_filed_by_the_job): the per-dispatch gate is
-// the job's own broker filing, so the row selects the approval capability and CONFORMS -- no reason --
-// and the old GitHub-environment site is no longer a census row at all.
 test fn the_per_dispatch_srv1_root_mutation_gate_conforms_through_the_broker() -> Bool {
   let vs = row_verdicts(key: "gunbc.fleet.srv1_root_mutation_approval_run::srv1_root_mutation_after_gate")
   (vs |> count) == 1
@@ -808,15 +684,10 @@ fn selected_approved_capability(s: AuthorizationPatternSelection) -> Bool {
   }
 }
 
-// THE RULING ITSELF, over every frequency a human can attend; EveryProvision keeps the edge (control above).
 test fn an_attendable_host_root_effect_selects_the_approval_capability_never_the_edge() -> Bool {
   all([FleetOnce, DeviceOnce, EveryOperatorRequest, BreakGlassOnly], f => selected_approved_capability(s: select_authorization_pattern(e: host_root_effect_at(f: f))))
 }
 
-// THE FLEET HOST FILE CONVERGE, run through the real fold. Both of its entries realize the administrator
-// edge; because the operator names the host on every dispatch the selection names the approval capability,
-// so each row diverges under the stated reason. Filing the effect as EveryProvision would select the edge
-// and make the row conform, which this claim refuses, as it refuses a changed realization or a dropped row.
 fn row_realizes_the_edge(key: String) -> Bool {
   let rows = filter(privileged_effect_registry, row => declaration_ref_display_key(ref: row.site) == key)
   (rows |> count) == 1 && all(rows, row => match row.realized { RealizedAdministratorEdge => true _ => false })
@@ -846,9 +717,6 @@ fn billing_name(b: BillingConsequence) -> String {
   }
 }
 
-// A human-only row conforms ONLY as the exact named step: the selection carries this intervention's
-// identity, the effect's surface names the same intervention, and the effect's frequency and billing
-// are the stated values (the frequency is read from the intervention, never fixed by the helper).
 fn human_row_is(key: String, step: HumanIntervention, frequency: String, billing: String) -> Bool {
   let rows = filter(privileged_effect_registry, row => declaration_ref_display_key(ref: row.site) == key)
   (rows |> count) == 1
@@ -882,10 +750,6 @@ test fn the_mtcollins_power_cycle_step_conforms_as_a_named_step() -> Bool {
       && match v.conformance { Conforms => true _ => false })
 }
 
-// ── AN APPROVED RULE COUNTS (operator ruling 2026-12-03) ─────────────────────────────────────────
-// The fixture is the shape the rule admits -- recurring, reversible, confined (mints nothing), unbilled,
-// unbindable -- naming the ruling the restricted compile start names, with the subject that ruling's
-// approval row covers. Each red below changes ONE fact of it.
 fn under_rule(ruling: DeclarationRef) -> PrivilegedEffect {
   PrivilegedEffect {
     subject: restricted_compile_start_approved_rule.effect_subject,
@@ -924,12 +788,10 @@ fn refused_saying(s: AuthorizationPatternSelection, fragment: String) -> Bool {
   }
 }
 
-// THE POSITIVE CONTROL: the effect the rule admits selects the approved-rule grant.
 test fn a_confined_recurring_reversible_effect_under_an_approved_rule_selects_the_approved_rule_grant() -> Bool {
   selected_approved_rule(s: select_authorization_pattern(e: approved_rule_effect()))
 }
 
-// THE SAME EFFECT NAMING NO RULE has no admissible pattern: the rule is the only thing that admits it.
 test fn the_same_effect_naming_no_rule_has_no_admissible_pattern() -> Bool {
   let e = approved_rule_effect()
   no_admissible(s: select_authorization_pattern(e: PrivilegedEffect {
@@ -938,10 +800,6 @@ test fn the_same_effect_naming_no_rule_has_no_admissible_pattern() -> Bool {
   }))
 }
 
-// A NAMED RULE THAT IS NOT A RULING, A RULING THAT IS NOT AN APPROVAL, AND AN APPROVAL OF ANOTHER EFFECT
-// each refuse, naming which. The first names a real declaration of gunbc.design_ruling that is not a ruling
-// row (the roster function itself); the second names a rostered ruling the approved-rule ledger does not
-// transcribe; the third keeps the approved ruling and changes only the subject.
 test fn a_named_rule_that_does_not_resolve_to_a_ruling_refuses() -> Bool {
   refused_saying(s: select_authorization_pattern(e: under_rule(ruling: decl_ref(module_path: "gunbc.design_ruling", decl_name: "design_rulings"))), fragment: "is not a rostered gunbc.design_ruling row")
 }
@@ -958,8 +816,6 @@ test fn an_approved_rule_for_another_effect_refuses() -> Bool {
   }), fragment: "approves another effect")
 }
 
-// MINTED REACH, A BILL AND IRREVERSIBILITY each leave the rule's effect with no admissible pattern: a mint is
-// outside the class a rule admits, and a bill or a loss makes the effect owe a witness the rule does not give.
 test fn an_approved_rule_does_not_admit_an_effect_that_mints_reach() -> Bool {
   let e = approved_rule_effect()
   let scoped = PrivilegedEffect {
@@ -989,8 +845,6 @@ test fn an_approved_rule_does_not_admit_an_irreversible_effect() -> Bool {
   }))
 }
 
-// IT DISPLACES NEITHER (a) NOR (b): with a bindable workload identity the same effect federates, and asked
-// once per operator request it goes through the broker route.
 test fn an_approved_rule_does_not_displace_federation_or_the_approval_route() -> Bool {
   let e = approved_rule_effect()
   let bindable = PrivilegedEffect {
@@ -1004,8 +858,6 @@ test fn an_approved_rule_does_not_displace_federation_or_the_approval_route() ->
   selected_federated(s: select_authorization_pattern(e: bindable)) && selected_approved(s: select_authorization_pattern(e: attendable))
 }
 
-// THE REGISTRY, THROUGH THE REAL FOLD: exactly one row selects the approved-rule grant -- the restricted
-// compile route's per-build start -- and it conforms; every other row's selection is untouched by the arm.
 test fn only_the_restricted_compile_start_selects_the_approved_rule_grant_and_it_conforms() -> Bool {
   let rule_rows = filter(registry_verdicts(), v => selected_approved_rule(s: v.selection))
   (rule_rows |> count) == 1

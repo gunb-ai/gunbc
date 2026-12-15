@@ -1,67 +1,5 @@
 module test.claim.roadmap.roadmap_claim_balance_witness
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  THE BALANCE PROJECTION and THE APPEND LAW — node://dispatched-claims-close-with-one-terminal-entry,
-//  stage 2 leaf 1. HERMETIC: every row here is a pure call over in-memory envelopes and over a SUPPLIED
-//  carrier read — no filesystem, no git, no network, host-limited. The durable half of the evidence — the
-//  real append/publish path refusing a re-claim with the log read back byte-identical afterwards, and the
-//  projection over the REAL bytes of refs/heads/roadmap-events at the pinned commit
-//  4aca93df61af7bb3fa78ccf15ad7279baf3d1670 — is in test.claim.roadmap.roadmap_claim_balance_wet_witness,
-//  which execs git against a scratch carrier under a /tmp scratch it sweeps.
-//
-//  WHAT THIS FILE PINS.
-//    1 THE BALANCE PROJECTION (gunbc.roadmap.roadmap_event_log claim_balance_projection): open claims,
-//      re-claims over an open claim, and unestablished histories, KEPT DISTINCT — never folded into one
-//      count and never one read as another. The boundary's two recorded figures (37 re-claims over an open
-//      claim, 9 open with nothing after them) are the law's 46 open claims split by whether a later Claimed
-//      took the node up again; all three are reported, and claim_balance_balances says every claim sits in
-//      exactly one bucket. The wet witness measures these same functions against the pinned log.
-//    2 THE APPEND LAW (claim_reclaim_append_admission, consumed by the real append/publish path in
-//      gunbc.roadmap.roadmap_event_carrier roadmap_event_append_after_no_operation_receipt): a Claimed over
-//      the LATEST claim the ledger law reads OPEN is refused; a history the law cannot establish is refused
-//      WITH ITS TYPED CAUSE; a Claimed after a release, retirement, acceptance or settled result is
-//      admitted EVEN WHEN older superseded claims are still open (the shell-dag-live-deploy-restart-tailscale
-//      shape — manager ruling 2026-12-13, which is also what keeps the refusal from locking the 10 nodes
-//      that hold the historical 37).
-//    3 A REFUSED LOG READ REFUSES THE VIEW (claim_balance_projection_of_read, and the served surface):
-//      never a totals object of zeroes.
-//
-//  EVERY SETTLEMENT ANSWER HERE IS THE LAW'S OWN. No row counts terminal kinds and no row restates what
-//  settles or closes a claim — this leaf is that law's first production consumer. Rows assert the EXACT
-//  variant and the EXACT event id, never a helper that admits several arms.
-//
-//  RUN:
-//    gunbc test --source-root dag --source-root src/v1 --source-root src/v2 \
-//      //test/claim/roadmap/roadmap_claim_balance_witness:all
-//
-//  THE RED CONTROLS — the SAME committed rows below, DID-NOT-HOLD, on probe trees that break only
-//  production code (same binary, byte-identical witness), pushed and never deleted:
-//    red-control/claim-balance-append-refusal
-//      deletes the claim_reclaim_append_admission branch from roadmap_event_append_after_no_operation_
-//      receipt, so a Claimed publishes through the path that existed before this leaf. DID-NOT-HOLD: the wet
-//      rows a_reclaim_over_an_open_claim_refuses_at_append_and_the_log_is_unchanged and
-//      a_forked_history_refuses_the_append_with_the_ledgers_cause_and_the_log_is_unchanged.
-//    red-control/claim-balance-refused-read-shows-zero
-//      makes claim_balance_projection_of_read answer the OBSERVED arm for a refused read — a fold over an
-//      empty envelope list, which is all a refusal carries — so the view publishes a balanced-looking zero
-//      instead of refusing. DID-NOT-HOLD: a_refused_log_read_refuses_the_view_never_shows_zero,
-//      the_served_balance_refuses_rather_than_publishing_zeroes,
-//      one_unreadable_node_refuses_the_whole_view_rather_than_a_partial_ledger.
-//    red-control/claim-balance-clusters-the-buckets
-//      empties the debt bucket (re_claimed_over_open answered false on every row), so every open claim is
-//      reported as open-with-nothing-after-it — one figure wearing the two names the leaf keeps apart, and
-//      the 37 historical re-claims over an open claim vanish. DID-NOT-HOLD: hermetic
-//      a_reclaim_over_an_open_claim_is_reported_as_debt_and_not_as_an_open_claim,
-//      the_served_balance_publishes_the_three_buckets_kept_distinct,
-//      the_served_balance_publishes_each_per_claim_answer; wet the_pinned_log_projects_the_recorded_37_and_9.
-//    red-control/claim-balance-blocks-any-open-claim
-//      makes the append law ask the law's question of the node's FIRST claim instead of its latest, which is
-//      how a refusal keyed on "any open claim on the node" behaves. DID-NOT-HOLD: hermetic
-//      a_reclaim_is_admitted_over_older_open_claims_when_the_latest_claim_is_closed and
-//      a_reclaim_after_a_release_retirement_acceptance_or_settled_result_is_admitted; wet
-//      a_reclaim_after_the_pinned_acceptance_is_admitted_and_lands.
-// ─────────────────────────────────────────────────────────────────────────────
-
 import std.types { Bool, String, List, NonEmptyStr }
 import std.optional { Present, Absent }
 import std.algebra { string_contains }
@@ -108,10 +46,7 @@ import extdeps.languages.json.parse {
   JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
 }
 
-// The witness voice: a named assertion, checked by its own line.
 fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
-
-// ─── FIXTURES ────────────────────────────────────────────────────────────────
 
 fn cb_principal(subject: String) -> EventPrincipal {
   EventPrincipalAuthenticated { ref: PrincipalRef {
@@ -160,9 +95,6 @@ fn cb_acceptance(node: RoadmapNodeId, parent: RoadmapEventId?, at: String) -> Ro
 
 fn cb_node(name: String) -> RoadmapNodeId { name as NonEmptyStr as RoadmapNodeId }
 
-// A RUN OF N CLAIMS ON ONE NODE, each parented on the last, with nothing after any of them: the shape the
-// pinned log holds 37 of, and (with an acceptance after the newest) the shape
-// shell-dag-live-deploy-restart-tailscale holds 11 of.
 fn claim_run(node: RoadmapNodeId, wanted: Int) -> List<RoadmapEventEnvelope> {
   claim_run_from(node: node, built: [], parent: none, left: wanted)
 }
@@ -178,10 +110,6 @@ fn claim_run_from(node: RoadmapNodeId, built: List<RoadmapEventEnvelope>, parent
 fn last_env(envs: List<RoadmapEventEnvelope>) -> RoadmapEventEnvelope? { envs.skip(n: count(envs) - 1).first() }
 
 fn row_at(b: ClaimNodeBalance, i: Int) -> ClaimLedgerRow? { b.rows.skip(n: i).take(n: 1).last() }
-
-// ─── CONTROL 1: A LOG IN WHICH EVERY CLAIM HAS ONE TERMINAL ENTRY BALANCES TO ZERO OPEN ──
-// In-memory (a pure fold over constructed envelopes); the same two functions over the real pinned log are
-// the wet witness's rows. The four closers are one per node so no closer can be confused with another.
 
 fn closed_by_result_log() -> List<RoadmapEventEnvelope> {
   let n = cb_node("balance-closed-by-result")
@@ -229,9 +157,6 @@ test fn every_claim_with_one_terminal_entry_balances_to_zero_open() -> Bool {
         && claim("the balance adds up", claim_balance_balances(t: totals))
   }
 }
-
-// THE LAW'S VARIANT AND THE CLOSING EVENT'S ID, per closer. A projection that counted a kind and named a
-// different entry fails here; so does one that answered the wrong variant.
 
 test fn a_result_naming_the_claim_is_reported_as_settled_by_that_event() -> Bool {
   let log = closed_by_result_log()
@@ -307,11 +232,6 @@ test fn an_acceptance_is_reported_as_closing_by_that_event() -> Bool {
   }
 }
 
-// ─── CONTROL 2: THE THREE BUCKETS STAY DISTINCT ──────────────────────────────
-// A claim re-claimed while open is DEBT (the append law would have refused that re-claim) and is still,
-// by the law, OPEN. Both facts are reported; the two counts are disjoint and total the open set. Goes
-// DID-NOT-HOLD on a projection that clusters the buckets.
-
 test fn a_reclaim_over_an_open_claim_is_reported_as_debt_and_not_as_an_open_claim() -> Bool {
   let n = cb_node("balance-reclaim-node")
   match claim_balance_projection(envelopes: claim_run(node: n, wanted: 2)) {
@@ -344,9 +264,6 @@ test fn a_reclaim_over_an_open_claim_is_reported_as_debt_and_not_as_an_open_clai
     }
   }
 }
-
-// ─── CONTROL 3: AN UNESTABLISHED HISTORY IS REPORTED AS UNESTABLISHED ────────
-// Never counted open, never counted closed, never dropped. The cause is the standing's own, in typed form.
 
 fn forked_log(node: RoadmapNodeId) -> List<RoadmapEventEnvelope> {
   let first = cb_claim(node: node, parent: none, at: "2026-12-10T09:00:00Z")
@@ -387,11 +304,6 @@ test fn a_forked_history_is_reported_unestablished_with_the_standing_cause() -> 
   }
 }
 
-// ─── CONTROL 4: THE APPEND LAW ───────────────────────────────────────────────
-// The answer the real append path is handed. The DURABLE refusal — appended through
-// roadmap_event_append and read back from the carrier with the log unchanged — is the wet witness's row;
-// this row pins the typed answer, its arm and the id it names.
-
 test fn a_reclaim_over_an_open_latest_claim_is_refused_naming_that_claim() -> Bool {
   let n = cb_node("balance-append-refused")
   let log = claim_run(node: n, wanted: 2)
@@ -422,11 +334,6 @@ fn is_admitted(envs: List<RoadmapEventEnvelope>) -> Bool {
     ReClaimRefusedUnestablished { latest: _, reason: _ } => false
   }
 }
-
-// THE TAILSCALE SHAPE (manager ruling 2026-12-13). Eleven claims; the newest closed by the node's
-// acceptance; the ten before it open, superseded, and closable by nothing that exists. A refusal that
-// fired on ANY open claim would lock this node for ever, so the law refuses only over the LATEST claim —
-// and the ten stay reported as debt rather than as a block.
 
 test fn a_reclaim_is_admitted_over_older_open_claims_when_the_latest_claim_is_closed() -> Bool {
   let n = cb_node("balance-tailscale-shape")
@@ -490,12 +397,6 @@ test fn a_history_with_a_missing_ancestor_refuses_the_append_with_its_cause() ->
   }
 }
 
-// ─── CONTROL 5: A REFUSED LOG READ REFUSES THE VIEW, NEVER SHOWING ZERO ──────
-// claim_balance_projection_of_read is the only entry the served surface and the carrier reader use. The
-// all-events fold (roadmap_envelopes_of_reads) DROPS the events of a node it could not read and hands back
-// what it did get, so a caller that reached for envelopes on a refusal would publish the surviving nodes
-// as a whole ledger — a log that never finished reading would "balance" at zero open.
-
 test fn a_refused_log_read_refuses_the_view_never_shows_zero() -> Bool {
   let refused: RoadmapAllEventsRead = AllEventsReadRefused { step: "node balance-read-node decode", reason: "the event file is not valid roadmap-event/v3" }
   match claim_balance_projection_of_read(read: refused) {
@@ -518,12 +419,6 @@ test fn one_unreadable_node_refuses_the_whole_view_rather_than_a_partial_ledger(
   }
 }
 
-// ─── CONTROL 6: THE SURFACE BESIDE THE STANDINGS ─────────────────────────────
-// The tick's own surface function (gunbc.roadmap.roadmap_served_observation
-// served_observation_claim_balance_surface), driven with a SUPPLIED account — the same one the standings
-// row and the work-item projection render from. Host-limited: no carrier, no clock, no HTTP. The route's
-// own selection is pinned by roadmap_serve_witness; the rendered-bytes route by the wet witness.
-
 fn cb_account(events: RoadmapAllEventsRead, log_head: String) -> ServedObservationAccount {
   ServedObservationAccount {
     source: ServedObservationSource {
@@ -535,9 +430,6 @@ fn cb_account(events: RoadmapAllEventsRead, log_head: String) -> ServedObservati
   }
 }
 
-// The release identity the surface is asked to stamp. `revision` is a GitObjectId, so it is minted by
-// extdeps.git's own reader and the row runs INSIDE the arm that got one: a surface stamped with an
-// identity nobody read is the fact this leaf refuses to publish.
 fn with_identity(body: fn(ServedReleaseIdentity) -> Bool) -> Bool {
   match git_object_id_from_untagged_hex(hex: "3333333333333333333333333333333333333333") {
     Present { value: oid } => body(ServedReleaseIdentity {
@@ -547,8 +439,6 @@ fn with_identity(body: fn(ServedReleaseIdentity) -> Bool) -> Bool {
   }
 }
 
-// THE DOCUMENT, READ BACK AS JSON rather than grepped: a number asserted out of a body's text is a number
-// guessed at. A body that does not parse fails the row outright.
 fn body_root(body: String) -> JsonValue? {
   match parse_json_document(s: body) {
     JsonDocumentParsed { value: v } => Present { value: v }
@@ -643,19 +533,12 @@ test fn an_unobserved_log_head_refuses_the_surface_rather_than_naming_a_head_it_
 }
 
 
-// ─── CONTROL 4: THE PUBLISHED DOCUMENT, READ BACK AS JSON ───────────────────
-// THREE CLAIMS ON ONE NODE (each re-claimed over the open one before it) and one claim on another node
-// that an acceptance closed: 4 claims, of which 3 stand open — 2 of them re-claimed over an open claim
-// and 1 open with nothing after it — and 1 closed by acceptance. These are the three figures the document
-// exists to keep apart; the wet witness measures the same functions against the real pinned log.
 fn served_balance_owed_node() -> RoadmapNodeId { cb_node("balance-served-owed") }
 
 fn served_balance_log() -> List<RoadmapEventEnvelope> {
   concat(claim_run(node: served_balance_owed_node(), wanted: 3), closed_by_acceptance_log())
 }
 
-// The newest claim of the owed node, taken from the FIXTURE and not from the projection, so the document
-// is checked against an id this file can name independently.
 fn served_balance_newest_claim() -> String {
   match last_env(envs: claim_run(node: served_balance_owed_node(), wanted: 3)) {
     Absent => "no fixture claim"
@@ -725,34 +608,22 @@ fn served_balance_per_claim_row(identity: ServedReleaseIdentity) -> Bool {
     && string_contains(s: surface.body, pattern: "\"superseded_by\"")
 }
 
-// THE PUBLISHED DOCUMENT SEPARATES THE THREE FIGURES: three claims stand open, two of them because a
-// later Claimed was appended over them while they were open, and one with nothing after it. They are
-// published apart, and the totals balance — every claim sits in exactly one bucket.
 test fn the_served_balance_publishes_the_three_buckets_kept_distinct() -> Bool {
   with_identity(body: fn(identity) { served_balance_totals_row(identity: identity) })
 }
 
-// THE DOCUMENT NAMES THE RELEASE IT SERVES, the log head the tick read, and the balance as its own
-// member — a document that silently balanced nothing is as refused as one that counted wrong.
 test fn the_served_balance_publishes_the_release_it_serves_and_the_nodes_it_names() -> Bool {
   with_identity(body: fn(identity) { served_balance_identity_row(identity: identity) })
 }
 
-// THE DOCUMENT SAYS WHERE THE APPEND LAW STANDS, per node: the still-open node is the one a new claim is
-// refused over, and the claim it is refused over is the newest claim of that fixture, named by id.
 test fn the_served_balance_names_which_claim_a_new_claim_is_refused_over() -> Bool {
   with_identity(body: fn(identity) { served_balance_refusal_row(identity: identity) })
 }
 
-// EVERY PER-CLAIM ANSWER REACHES THE DOCUMENT BY NAME, with the re-claim debt stated apart from the open
-// list and the superseding claim named.
 test fn the_served_balance_publishes_each_per_claim_answer() -> Bool {
   with_identity(body: fn(identity) { served_balance_per_claim_row(identity: identity) })
 }
 
-// THE ROUTE IS SELECTED BESIDE THE STANDINGS by the live router: GET /claim-balance.json reaches the
-// balance handler and nothing else, and the standings and daily page still answer. In-memory route-table
-// selection; the body it serves is the surface the four rows above read back.
 fn balance_route_selects(method: HttpMethod, path: String, want: RoadmapServeHandler) -> Bool {
   match serve_select_route(table: balance_route_table(), method: method, path: path) {
     SelectedDynamic { handler: h, params: _ } => h == want
@@ -775,16 +646,6 @@ test fn the_balance_document_is_a_served_route_beside_the_standings() -> Bool {
     && balance_route_selects(method: GET, path: "/", want: RoadmapDailyPageHandler)
 }
 
-// ─── CONTROL 9: AN UNESTABLISHED HISTORY ADVERTISES NO TIP AND NO SUPERSEDER ───
-// review 6325320094, P2A. roadmap_event_causal_chain admits a one-tip walk whose count equals the supplied
-// population, and that walk alone does NOT establish that every ancestor exists: a contiguous surviving
-// suffix whose parent is absent from the log has one tip and the right count. So claim_node_balance asks
-// the standing's OWN admission first — claim_history_admission, the authority the settlement law already
-// asks, never a second graph check — and a history it refuses has no tip and no superseder to advertise.
-// The rows keep their raw claim rows and the law's typed refusal, because what the law answered IS the
-// report. The red is a projection that orders on the chain alone:
-// red-control/claim-balance-unestablished-tip-v3.
-
 data missing_parent_id: String = "ffffffffffffffff"
 
 fn missing_parent_suffix(node: RoadmapNodeId) -> List<RoadmapEventEnvelope> {
@@ -793,8 +654,6 @@ fn missing_parent_suffix(node: RoadmapNodeId) -> List<RoadmapEventEnvelope> {
   [c1, c2]
 }
 
-// THE ROW KEEPS THE LAW'S OWN CAUSE, named exactly: the missing parent, not a fork and not an unorderable
-// history. An arm that answers several causes is not this control.
 fn missing_parent_row_is_refused_by_the_missing_parent(row: ClaimLedgerRow) -> Bool {
   match row.settlement {
     ClaimHistoryUnestablished { reason } => match reason {
@@ -816,9 +675,6 @@ fn missing_parent_row_is_refused_by_the_missing_parent(row: ClaimLedgerRow) -> B
   }
 }
 
-// TWO CLAIMED, the older one parented outside the log, the newer parented on the older: a contiguous
-// surviving suffix with one tip. The projection must report it as unestablished, keep both rows with the
-// missing-parent cause, and advertise NO tip and NO superseder.
 test fn a_contiguous_suffix_with_a_missing_parent_advertises_no_tip_and_no_superseder() -> Bool {
   let n = cb_node("balance-missing-parent-suffix")
   match claim_balance_projection(envelopes: missing_parent_suffix(node: n)) {
@@ -860,8 +716,6 @@ test fn a_contiguous_suffix_with_a_missing_parent_advertises_no_tip_and_no_super
   }
 }
 
-// The single-entry version: one Claimed whose parent is nowhere in the log. A one-event walk matches the
-// population exactly, so this is where a chain-only projection most easily advertises a tip.
 test fn a_single_claim_with_a_missing_parent_advertises_no_tip() -> Bool {
   let n = cb_node("balance-missing-parent-single")
   let orphan = cb_claim(node: n, parent: Present { value: missing_parent_id as RoadmapEventId }, at: "2026-12-10T09:00:00Z")
@@ -889,10 +743,6 @@ test fn a_single_claim_with_a_missing_parent_advertises_no_tip() -> Bool {
   }
 }
 
-// THE FORK, counted where it belongs. The fork specimen already refuses the append with the standing's own
-// heads; before this control the totals answered "no nodes refuse a new claim" over it, because the
-// unestablished refusal added zero. The red is a total that counts only the open-latest variant:
-// red-control/claim-balance-unestablished-refusal-uncounted-v3.
 test fn the_forked_node_is_counted_as_refused_for_an_unestablished_history() -> Bool {
   let n = cb_node("balance-fork-refusal-total")
   match claim_balance_projection(envelopes: forked_log(node: n)) {
@@ -906,8 +756,6 @@ test fn the_forked_node_is_counted_as_refused_for_an_unestablished_history() -> 
   }
 }
 
-// THE SAME FACT ON THE SERVED DOCUMENT: the unestablished node is published with no tip, with the law's
-// cause, and with the refusal total under the unestablished head.
 fn missing_parent_served_row(identity: ServedReleaseIdentity) -> Bool {
   let surface = served_observation_claim_balance_surface(
     observed_at: "2026-12-10T09:00:00Z",
@@ -929,18 +777,6 @@ fn missing_parent_served_row(identity: ServedReleaseIdentity) -> Bool {
 test fn the_served_document_reports_no_tip_and_the_missing_ancestor_cause() -> Bool {
   with_identity(body: fn(identity) { missing_parent_served_row(identity: identity) })
 }
-
-// ─── CONTROL 10: THE PARENT/NODE ADMISSION STILL HOLDS THE CLAIMED DOOR ────────
-// review 6325320094, P1. roadmap_event_admitted_after answers TRUE for Claimed and the publication lease
-// only stops a CONCURRENT publication, so between a stale caller's Claimed and the log there is exactly one
-// guard: roadmap_event_parent_admitted — expected issue revision, and no foreign-node envelope in the node's
-// directory. The re-claim law is additive to it (both must pass before roadmap_event_publish_private), and
-// this row discriminates the shapes at that boundary: behind-the-tip parent, absent parent, a parent the
-// log does not hold, and another node's envelope in the directory — all refused; the tip itself and the
-// first claim of an empty history admitted. The durable face of the same fact is in
-// test.claim.roadmap.roadmap_claim_balance_wet_witness (a stale-parent Claimed and a parentless Claimed
-// refused with the log read back byte-identical), and the red is the bypass:
-// red-control/claim-balance-parent-admission-bypass-v3.
 
 fn parent_admission_claim(node: RoadmapNodeId, parent: RoadmapEventId?) -> RoadmapEvent {
   RoadmapEvent {

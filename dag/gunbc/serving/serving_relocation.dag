@@ -1,30 +1,5 @@
 module gunbc.serving.serving_relocation
 
-// FABRIC-GOVERNED CONVERSATION RELOCATION AT TURN BOUNDARIES — the model.
-//
-// Operator ruling 2026-10-31: "never move a session" is the wrong invariant. The invariant is:
-// never LOSE or DUPLICATE a session's obligations while moving it. This module models one operation
-// that re-places a conversation's continuation, through fabric, when an admissible transition
-// improves useful fleet throughput, while preserving its execution and retention obligations. The
-// between-turn handoff is the first supported boundary; it is not a preference for inactive
-// conversations. This is the MODEL only: no router realizes relocation yet and nothing moves a
-// conversation. The realization, its requirements and its executable falsifier acceptance are the R-S3
-// frontier row of gunbc.plans.fabric_serving_router; witness coverage here is not executed relocation.
-//
-// REUSE, DO NOT RE-MINT. Placement/residency live in gunbc.serving.turn_admission; the durable move
-// fence lives in gunbc.serving.caller_backlog's rebinding spine. The CHOICE goes through std.decision
-// select_realization with "stay" as a candidate — never a Lua-local or model-local migration score. A
-// conversation's long-lived retention reservation (ServingSessionRecord) is kept distinct from a turn's
-// execution grant (ServingGroupAdmission). A binding is not warmth: the incumbent enters on its
-// serving_session_residency, and an unprobed owner PINS the session rather than relocating it
-// (serving_unread_when_owner_unprobed).
-//
-// Declared reuse GAP (frontier row in gunbc.plans.fabric_serving_router): there is no production route
-// from an owned-fleet serving replica to an admitted product.fabric.selection CandidateOffer
-// (CandidateOffer/FabricCellCandidate are sole_constructor; bind_candidate has no non-test caller), so
-// the choice runs through std.decision today; when S3's native serving_router admits owned replicas
-// through capacity_admission this rewires to select_supply, keeping the same funded axes and receipt.
-
 import std.types { Int, Bool, NonEmptyStr, List, String, brand }
 import std.nat { Nat }
 import std.integer { nat_to_int }
@@ -53,21 +28,11 @@ import gunbc.serving.caller_backlog {
   ReservationRef, LogicalWorkId, rebind_reservation, logical_work_eq,
 }
 
-// ── LOGICAL IDENTITY ────────────────────────────────────────────────────────────────────────────
 type ConversationId = NonEmptyStr where brand("ConversationId")
 type PlacementRevision = Int
 
-// ── DEMAND STANDING (amendment 2) — never collapsed into one "idle" flag ───────────────────────
-// A tool return and a person typing are different readiness events, and a finished conversation has
-// no next turn at all. Consumed by defer_when_demand_not_ready, which carries the standing into its
-// deferral so the cause is never lost. (Execution standing -- executing, queued, completed, unresolved
-// after timeout -- is NOT declared here: no decision reads it yet; R-S3 declares it with its reader.)
 type DemandStanding = NextTurnReady | AwaitingTool | AwaitingPerson | Finished
 
-// RETAINED STATE is carried by ServingSessionResidency from turn_admission (what usable state exists,
-// where, for which prefix and launch). It is reused verbatim; this module never re-declares it.
-
-// ── STATE-ESTABLISHMENT METHODS ─────────────────────────────────────────────────────────────────
 type StateEstablishmentMethod = RestoreCompatibleSavedState | ReconstructFromCompleteRequest
 
 type ReconstructionEvidence {
@@ -86,10 +51,6 @@ fn reconstruction_is_complete(e: ReconstructionEvidence) -> Bool {
     && e.destination_meets_model_contract && e.destination_meets_quality_contract
 }
 
-// RETENTION MOVEMENT (freeing memory) is a DIFFERENT capability from EXECUTION MOVEMENT. Reconstruct
-// re-establishes the continuation on the destination; it does NOT evacuate the retained KV still on
-// the source, and must never claim memory was freed. Only a fully established restore could move
-// retained state, and it has no admitted case.
 type MethodAdmission = MethodAdmitted { method: StateEstablishmentMethod } | MethodNotAdmitted { reason: NonEmptyStr }
 
 fn admit_state_method(method: StateEstablishmentMethod, evidence: ReconstructionEvidence) -> MethodAdmission {
@@ -105,23 +66,6 @@ fn admit_state_method(method: StateEstablishmentMethod, evidence: Reconstruction
   }
 }
 
-// ── THE DECISION (std.decision select_realization; never a local comparison) ─────────────────────
-// Stay versus move is a select_realization over a candidate field that ALWAYS includes "stay". The
-// funded axes encode the objective (amendment 3): useful completed work within the fixed grant over
-// the affected source-AND-destination schedule. The economic comparison is ONE net-benefit axis
-// (ax_net): throughput gain minus reconstruction transition, minus harm to the destination's other
-// work, minus long-context starvation cost — repeated prefill counts as cost. A move is selected
-// exactly when its net benefit exceeds the incumbent's; a tie falls to the stay policy. The second
-// axis (ax_service_class) carries the hard feasibility bound so a service-class violation (cold
-// prefill beside active decoding) is EXCLUDED before Pareto, never ranked. Missing performance
-// evidence is never zero: an unread net axis is a gap, so the economic move is NOT ESTABLISHED
-// (SelectionNeedsEvidence), never free.
-// THE EVIDENCE IS AN INPUT, NEVER MINTED HERE (gunbc.design_argument::epistemic_humility, gunbc.design_argument::fail_closed). No relocation performance has been read
-// on the fleet, so this module owns only the honest arm, rloc_unread_assessment: the objective term is
-// TranscribedUncited and the physical and causal models are Unestablished, so select_realization
-// answers SelectionNeedsEvidence and nothing moves. A caller that HAS readings supplies its own
-// DecisionAssessment (built over rloc_subject with the ground it actually holds); the witnesses supply
-// a fixture one at their boundary. No Bool is ever promoted to established evidence.
 data ax_net: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "ax_net")
 data ax_service_class: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "ax_service_class")
 data id_subject: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "rloc_subject")
@@ -143,7 +87,6 @@ data rloc_parameter: ContextParameter = ContextParameter { identity: id_paramete
 data rloc_decision_region: DecisionRegion = DecisionRegion { identity: id_region }
 data rloc_domain: ChoiceDomain = ChoiceDomain { identity: id_domain, variables: [rloc_variable] }
 
-// The relocation decision subject, over the ground its one objective term actually holds.
 fn rloc_subject(term_ground: CitedFigureStanding) -> DecisionSubject {
   DecisionSubject {
     identity: id_subject,
@@ -154,7 +97,6 @@ fn rloc_subject(term_ground: CitedFigureStanding) -> DecisionSubject {
   }
 }
 
-// The only assessment this module asserts: nothing about relocation performance has been read.
 fn rloc_unread_assessment() -> DecisionAssessment {
   DecisionAssessment {
     subject: rloc_subject(term_ground: TranscribedUncited { read_obligation: "relocation net benefit (throughput gain minus transition, destination harm and starvation cost) is unread on the fleet" as NonEmptyStr }),
@@ -174,8 +116,6 @@ fn rloc_axes() -> List<SelectionAxis> {
   ]
 }
 
-// The incumbent's net benefit. A warm, unstarved stay has a high (least-negative) net; a long turn
-// behind runnable demand carries a starvation cost that lowers it.
 fn stay_candidate(net: Int) -> ParetoEntry {
   ParetoEntry {
     identity: id_stay, display_label: "stay" as NonEmptyStr,
@@ -184,10 +124,6 @@ fn stay_candidate(net: Int) -> ParetoEntry {
   }
 }
 
-// A move's net benefit already nets out reconstruction transition, destination harm and long-context
-// cost (the caller folds them in, and only admits the competitor past the declared margin). The
-// service-class reading is the candidate's cold-prefill-vs-active-decoding cost, bounded by the hard
-// constraint below.
 fn move_candidate(id: DeclarationRef, label: NonEmptyStr, net: Int, service_class: Int) -> ParetoEntry {
   ParetoEntry {
     identity: id, display_label: label,
@@ -196,7 +132,6 @@ fn move_candidate(id: DeclarationRef, label: NonEmptyStr, net: Int, service_clas
   }
 }
 
-// A candidate whose expected improvement is NOT measured carries a gap on the net axis — never a zero.
 fn move_candidate_unknown_gain(id: DeclarationRef, label: NonEmptyStr, service_class: Int) -> ParetoEntry {
   ParetoEntry {
     identity: id, display_label: label,
@@ -205,8 +140,6 @@ fn move_candidate_unknown_gain(id: DeclarationRef, label: NonEmptyStr, service_c
   }
 }
 
-// The hard service-class bound: a candidate whose service-class reading exceeds it (cold prefill beside
-// active decoding) is EXCLUDED before Pareto, never ranked.
 fn capacity_bound() -> HardConstraint {
   HardConstraint { identity: id_constraints, axis: ax_service_class, bound_micro: 1000, denomination: NonMoneyConstraint }
 }
@@ -220,8 +153,6 @@ type RelocationDecision
   | NoAdmissibleTransition
   | Evacuate { destination_label: NonEmptyStr, receipt: SelectionReceipt }
   | ReconciliationRequired { obligation: NonEmptyStr }
-  // IMBALANCE PRECONDITION refusals (see decide_with_imbalance_precondition): an economic move is
-  // reached only when the source is established to carry more load than the destination.
   | NoImbalanceToRelieve { source_load: Nat, destination_load: Nat }
   | ImbalanceUnread { obligation: NonEmptyStr }
 
@@ -233,21 +164,12 @@ fn decide_relocation(field: List<ParetoEntry>, assessment: DecisionAssessment) -
     axes: rloc_axes(),
     constraints: [capacity_bound()],
     constraint_authority: id_constraints,
-    // A move is selected only when it STRICTLY DOMINATES stay on the funded axes (the caller folds the
-    // required margin into the net reading, so a marginal benefit ties and does not dominate). The
-    // UniqueSurvivorElsePrefer arm selects the sole survivor on its own merit (a dominating move wins),
-    // and falls to the preferred stay identity only when several nondominated alternatives survive.
-    // This keeps the whole choice inside std.decision (gunbc.design_argument::selection_precedes_convergence): there is no caller-side second
-    // decision, and the SelectionReceipt records the arm and its preferred parameter.
     policy: UniqueSurvivorElsePrefer { identity: id_policy_stay, preferred: id_stay },
     evidence_snapshot: id_evidence,
   ) {
     SelectedWithin { candidate: c, receipt: r } =>
       if declaration_ref_eq(a: c.identity, b: id_stay) { Stay } else { Move { destination_label: c.display_label, receipt: r } }
     SelectionNeedsEvidence { needs: _ } => NotEstablished { reason: "economic move not established: a funded axis has no reading" as NonEmptyStr }
-    // The arm already resolved stay-vs-move (it prefers stay among survivors). SelectionNeedsPolicy is
-    // reached only when several survivors EXCLUDE stay — competing moves with no stay survivor — which
-    // needs a policy rather than picking one arbitrarily. It is NOT a dormancy deferral.
     SelectionNeedsPolicy { survivors: _ } => CompetingMovesNeedPolicy
     RealizationSelectionRefused { defects: _ } => NoAdmissibleTransition
     NoFeasibleRealization { causes: _, scope: _ } => NoAdmissibleTransition
@@ -255,10 +177,6 @@ fn decide_relocation(field: List<ParetoEntry>, assessment: DecisionAssessment) -
   }
 }
 
-// Drain / failure removes "stay" as a feasible candidate: the question becomes which admissible
-// transition satisfies the drain, and it is answered by the same std.decision selection over the same
-// funded axes and hard bound, with the stay candidate removed from the field. Mandatory evacuation follows
-// feasibility, never an economic margin: a destination worse than staying is still selected.
 fn decide_evacuation(field: List<ParetoEntry>, assessment: DecisionAssessment) -> RelocationDecision {
   match decide_relocation(field: filter(field, e => !declaration_ref_eq(a: e.identity, b: id_stay)), assessment: assessment) {
     Move { destination_label: d, receipt: r } => Evacuate { destination_label: d, receipt: r }
@@ -269,18 +187,11 @@ fn decide_evacuation(field: List<ParetoEntry>, assessment: DecisionAssessment) -
     NoAdmissibleTransition => NoAdmissibleTransition
     Evacuate { destination_label: d, receipt: r } => Evacuate { destination_label: d, receipt: r }
     ReconciliationRequired { obligation: o } => ReconciliationRequired { obligation: o }
-    // Evacuation is a mandatory drain: it removes "stay" and never runs the imbalance precondition,
-    // so these arms are unreachable on this path; they pass through rather than being given a
-    // drain meaning a drain cannot have (a drain moves regardless of load balance).
     NoImbalanceToRelieve { source_load: s, destination_load: d } => NoImbalanceToRelieve { source_load: s, destination_load: d }
     ImbalanceUnread { obligation: o } => ImbalanceUnread { obligation: o }
   }
 }
 
-// A dormant conversation (awaiting a person or tool) has no runnable demand at this boundary, so the
-// move is DEFERRED regardless of how attractive its economics look — re-evaluate at the next
-// re-evaluation event. This is a boundary guard, not a Pareto outcome: the stay-preference policy
-// would otherwise resolve the field to a move. Removing this guard is the discriminating mutation.
 fn defer_when_demand_not_ready(demand: DemandStanding, field: List<ParetoEntry>, assessment: DecisionAssessment) -> RelocationDecision {
   match demand {
     NextTurnReady => decide_relocation(field: field, assessment: assessment)
@@ -297,8 +208,6 @@ fn demand_not_ready_reason(demand: DemandStanding) -> NonEmptyStr {
   }
 }
 
-// A source over its retained-capacity promise is an obligation to reconcile, never "moving is free": the
-// guard runs before the economic decision, which is reached only when the source is within its promise.
 fn decide_with_retain_promise(source_over_promise: Bool, field: List<ParetoEntry>, assessment: DecisionAssessment) -> RelocationDecision {
   if source_over_promise {
     ReconciliationRequired { obligation: "the source is over its retained-capacity promise; reconcile the obligation, do not treat relocation as free" as NonEmptyStr }
@@ -306,36 +215,6 @@ fn decide_with_retain_promise(source_over_promise: Bool, field: List<ParetoEntry
     decide_relocation(field: field, assessment: assessment)
   }
 }
-
-// ── IMBALANCE IS THE PRECONDITION THAT MAKES A MOVE A REBALANCING MOVE, NOT CHURN ───────────────
-//
-// WHY THIS IS A PRECONDITION AND NOT A TERM IN THE PRICE. The economic decision nets a move against
-// staying (ax_net folds the re-prefill/reconstruction the moved conversation pays, the harm to the
-// destination's other work and the long-context starvation the move relieves). A PRICE is the right
-// mechanism for a preference and the wrong one for a direction that must not run at all — the same
-// reversal gunbc.serving.turn_admission records for co-tenancy ("a soft price lets the damaging group WIN
-// whenever the alternatives look worse"). Folded into ax_net, "the destination has a free slot" becomes a
-// positive term, and when BOTH cards are full every candidate has a bad net with one numerically least
-// bad — the bidirectional churn the 2026-11-23 host rule produced, arriving as a ranking outcome that
-// carries no refusal. So the load differential is a seat belt, not a number: the economic selection is
-// reached only when the source is established to carry more load than the destination.
-//
-// WHAT THE RULE REPLACED, AND ITS STANDING. The host's 2026-11-23 "tier-0 sideways" rule fired a move when
-// a session bound to a full srv1 card had been refused for 30 s and the sibling showed a free slot; it
-// assumed a sibling with free slots is underloaded. With both srv1 cards full it swapped sessions both
-// ways — an operator-observed reading from router log lines (ad-hoc attribution, standing
-// gunbc.serving.serving_relocation::rloc_host_observation_standing, never a deduced fleet fact). A free
-// slot is a release the destination may reclaim the instant the move lands; it is not a comparison with
-// the source. Equal load is churn, not relief; an unread load is not a licence to move. The host narrowed
-// this on 2026-11-24 to a pending-key condition on the sibling — a hand-approximation of exactly this
-// differential, not a re-derivation of it.
-//
-// THE UNIT IS THE OCCUPANCY READING, NOT A FREE-SLOT COUNT. Load is carried by ServingCoTenancy, the same
-// running+waiting occupancy the admission law reads (its Unread arm already refuses to read an unread
-// engine as idle). The comparison is a NEW fact about two placements together, which turn_admission does
-// not own and never states; nothing here re-declares occupancy. A free-slot or headroom count has no
-// constructor that reaches LoadImbalance, so the host's error — reading spare capacity as underload — has
-// no home in the type.
 
 type LoadImbalance
   = RebalancingMove { source_load: Nat, destination_load: Nat }
@@ -360,14 +239,6 @@ fn load_imbalance(source: ServingCoTenancy, destination: ServingCoTenancy) -> Lo
   }
 }
 
-// A rebalancing move exists only when the move LEAVES THE DESTINATION NO BUSIER THAN THE SOURCE WAS, so
-// the single occupant it carries cannot itself create the reverse differential. A move from source S to a
-// destination with D occupants makes them S-1 and D+1; if that only evens them out (a gap of one), the
-// other card is now the busier side and the SAME rule admits moving the session straight back -- the same
-// ping-pong the 2026-11-23 rule produced, only between near-balanced cards instead of full ones. Relief
-// therefore requires a gap of AT LEAST TWO: D + 1 < S. Equal load (the both-cards-full churn), a gap of
-// one, a busier destination, and an idle source (no pressure to relieve) are all refused, never handed to
-// the price. (gunbc.design_argument::fail_closed -- a move that is churn reports refusal, not RebalancingMove.)
 fn compare_load(source: Nat, destination: Nat) -> LoadImbalance {
   if nat_to_int(destination) + 1 < nat_to_int(source) {
     RebalancingMove { source_load: source, destination_load: destination }
@@ -376,15 +247,8 @@ fn compare_load(source: Nat, destination: Nat) -> LoadImbalance {
   }
 }
 
-// Which move candidate lands on WHICH card. The imbalance is a property of a SPECIFIC destination, so it
-// is keyed to the candidate whose destination it is, not handed to the whole field. A move candidate's own
-// destination is the only placement its load differential may speak for; a field may name several
-// destinations and each is read for itself.
 type CandidateDestination { candidate: DeclarationRef, destination: ServingCoTenancy }
 
-// A candidate's destination load, read from the caller's per-candidate loadings. Absent a reading, the
-// candidate's destination is UNREAD -- never a free slot: a move candidate the guard has not been shown a
-// load for cannot be established as relief (gunbc.design_argument::fail_closed).
 fn destination_load_for(loadings: List<CandidateDestination>, candidate: DeclarationRef) -> ServingCoTenancy {
   let observed = fold(loadings, init: [], f: fn(acc, cd) {
     if declaration_ref_eq(a: cd.candidate, b: candidate) { concat(acc, [cd.destination]) } else { acc }
@@ -399,16 +263,8 @@ fn destination_load_for(loadings: List<CandidateDestination>, candidate: Declara
   }
 }
 
-// THE SCAN STATE for whether every reading of one destination agrees -- a real sum (gunbc.design_argument::fail_closed:
-// a degradation is typed, not a Bool flag that could disagree with the values it summarizes). `Conflict` is
-// absorbing, so the verdict does not depend on the order the caller listed the readings.
 type AgreementScan = SeenNothing | Agreed { value: ServingCoTenancy } | Conflict
 
-// THE AGREED READING across one candidate's destination readings: the single value when they all name the same
-// co-tenancy, or Absent when two disagree. It compares every reading against the first, so the verdict cannot
-// depend on list order -- the order-dependence that let an idle reading and an occupied reading for the SAME
-// destination flip a move on nothing but fold position. `all_agree` is called only on a non-empty list; the
-// caller handles the no-reading case with its own obligation.
 fn all_agree(xs: List<ServingCoTenancy>) -> Optional<ServingCoTenancy> {
   match fold(xs, init: SeenNothing, f: fn(acc, x) {
     match acc {
@@ -422,8 +278,6 @@ fn all_agree(xs: List<ServingCoTenancy>) -> Optional<ServingCoTenancy> {
   }
 }
 
-// Do two co-tenancy readings say the SAME thing: same arm, and the same occupant count for the occupied arm.
-// An unread reading equals only the identical obligation. The sum carries the arms; no tag-and-validator here.
 fn co_tenancy_eq(a: ServingCoTenancy, b: ServingCoTenancy) -> Bool {
   match a {
     GroupIdle => match b { GroupIdle => true _ => false }
@@ -432,19 +286,8 @@ fn co_tenancy_eq(a: ServingCoTenancy, b: ServingCoTenancy) -> Bool {
   }
 }
 
-// One pass over the field: the stay candidate always survives; a move candidate survives ONLY when ITS OWN
-// destination carries an established gap-to-relieve against the source. The screen also records whether any
-// move was unread (an obligation to measure) and a representative balanced pair (for the churn refusal).
-// A balanced (or destination-busier) pair, kept only when one is actually seen. A dedicated record so the
-// balanced pair cannot be confused with the RebalancingMove/Unread arms of LoadImbalance.
 type BalancedLoad { source: Nat, destination: Nat }
 
-// One pass over the field. `survivors` holds the stay incumbent plus every move candidate whose OWN
-// destination carries the gap. `balanced` is the first destination seen as balanced/busier, and `unread_obligation`
-// the first unread destination -- both Absent until one is actually seen, so the carrier holds NO placeholder
-// it would have to invent (a fabricated default is a hard reject, gunbc.design_argument::fail_closed; presence
-// and absence live in std.optional::Optional, the absence conformance domain). "is any move relieving" is
-// DERIVED from survivors (a survivor that is not stay), never stored as a flag that could disagree with the list.
 type ImbalanceScreen {
   survivors: List<ParetoEntry>
   balanced: Optional<BalancedLoad>
@@ -456,7 +299,6 @@ fn screen_relocation(source: ServingCoTenancy, destinations: List<CandidateDesti
     init: ImbalanceScreen { survivors: [], balanced: Absent, unread_obligation: Absent },
     f: fn(acc, e) {
       if declaration_ref_eq(a: e.identity, b: id_stay) {
-        // the incumbent stay is always a candidate (the priced choice needs it to compare against)
         ImbalanceScreen { survivors: concat(acc.survivors, [e]), balanced: acc.balanced, unread_obligation: acc.unread_obligation }
       } else {
         match load_imbalance(source: source, destination: destination_load_for(loadings: destinations, candidate: e.identity)) {
@@ -471,17 +313,6 @@ fn screen_relocation(source: ServingCoTenancy, destinations: List<CandidateDesti
     })
 }
 
-// THE GUARD, run before the economic decision like the demand-readiness and retained-capacity guards.
-// EXCLUSION IS BEFORE PARETO, NEVER A RANK (gunbc.design_argument::selection_precedes_convergence): a move
-// candidate is handed to select_realization only if ITS OWN destination -- not some caller-supplied
-// destination for the field -- is established to carry at least two more occupants than the source. A
-// candidate whose destination is balanced, busier, a gap of one, or unread is EXCLUDED from the field
-// before the priced selection, so a field naming a light host A and a full host B can never select B on
-// the strength of A's light reading (the "reads one side" defect moved into the selector). If no move
-// candidate survives, the field is refused as churn (NoImbalanceToRelieve) when a balanced destination was
-// seen, or ImbalanceUnread when a destination was unread -- never handed to the price, never a free move.
-// The stay-preference policy would otherwise resolve a dominating move, which is the discriminating arm:
-// removing this guard lets the host's ping-pong move through.
 fn decide_with_imbalance_precondition(
   source: ServingCoTenancy,
   destinations: List<CandidateDestination>,
@@ -490,19 +321,13 @@ fn decide_with_imbalance_precondition(
 ) -> RelocationDecision {
   match screen_relocation(source: source, destinations: destinations, field: field) {
     ImbalanceScreen { survivors: surv, balanced: bal, unread_obligation: unread } =>
-      // a relieving candidate exists iff some survivor is not the stay incumbent -- derived from the list,
-      // never a stored flag that could disagree with it
       if any(surv, e => !declaration_ref_eq(a: e.identity, b: id_stay)) {
-        // a genuine relieving candidate exists; the non-relieving ones were already excluded
         decide_relocation(field: surv, assessment: assessment)
       } else {
         match unread {
-          // an unread destination is an obligation to measure, and blocks a free move even when it is not
-          // the candidate that would have won -- fail closed rather than fabricate a differential
           Present { value: o } => ImbalanceUnread { obligation: o }
           Absent => match bal {
             Present { value: b } => NoImbalanceToRelieve { source_load: b.source, destination_load: b.destination }
-            // nothing but stay in the field: the priced choice returns Stay
             Absent => decide_relocation(field: surv, assessment: assessment)
           }
         }
@@ -510,25 +335,11 @@ fn decide_with_imbalance_precondition(
   }
 }
 
-// ── THE RENDERED MOVE INTENT (the model's output; the router verifies it, never re-decides) ──────
-// The move intent a relocation realization (the R-S3 frontier) will accept is THIS module's output,
-// never a hand-written command.
-// render_move_intent runs the real decision (decide_relocation -> select_realization) and renders the
-// intent that is posted to the router: conversation, current placement revision, destination, method,
-// authorization, bounded transition allowance, and the SelectionReceipt identities that tie the intent
-// to a real selection. The realization is to verify the intent's SHAPE and its PLACEMENT REVISION and
-// never re-decide (gunbc.design_argument::selection_precedes_convergence: one decision authority). Its falsifier is to obtain this payload by calling
-// render_move_intent, so supplying inputs never removes the last execution of the real path.
-// The transition allowance is what the plan's first ResourceBudgetPolicy trial declares: one bounded
-// reconstruction plus one handoff's temporary overlap -- a count of operations the trial may spend, not a
-// duration and not a price (the plan fabricates no pricing). The replay/measurement study retires it.
 type TransitionAllowance {
   reconstructions: Nat
   overlapping_handoffs: Nat
 }
 
-// The rendered intent carries the MoveIntent it was rendered from; the payload is that record's JSON
-// encoding (move_intent_json), the one wire form the router parses.
 type RenderedIntent = IntentPayload { intent: MoveIntent, payload: String } | NoIntent { reason: NonEmptyStr }
 
 fn method_name(method: StateEstablishmentMethod) -> NonEmptyStr {
@@ -555,8 +366,6 @@ fn render_move_intent(
   field: List<ParetoEntry>,
   assessment: DecisionAssessment,
 ) -> RenderedIntent {
-  // FAIL CLOSED ON THE METHOD: the intent carries only a method admit_state_method admitted on the
-  // evidence supplied. A restore (no admitted case) or an incomplete request renders NO intent.
   match admit_state_method(method: method, evidence: evidence) {
     MethodNotAdmitted { reason: why } => NoIntent { reason: why }
     MethodAdmitted { method: admitted } => render_admitted_move_intent(
@@ -579,14 +388,6 @@ fn render_admitted_move_intent(
   field: List<ParetoEntry>,
   assessment: DecisionAssessment,
 ) -> RenderedIntent {
-  // THE IMBALANCE PRECONDITION IS ENFORCED HERE, not left to the caller. The move intent this module
-  // renders is the ONLY source the R-S3 realization posts (gunbc.plans.fabric_serving_router R-S3), so
-  // routing it through the guard makes a churn move UNRENDERABLE rather than a value a caller could forget
-  // to filter (gunbc.design_argument::fail_closed, ::guarantee_ladder). What is unrenderable is exactly
-  // what the guard refuses: a move whose OWN destination is not established (by a gap of at least two, so
-  // the single moved occupant cannot flip the balance back) to be lighter than the source -- equal load, a
-  // gap of one, a busier or unread destination, and a full card reached on another candidate's light
-  // reading all render NO intent. The priced selection is reached only on surviving relieving candidates.
   match decide_with_imbalance_precondition(source: source, destinations: destinations, field: field, assessment: assessment) {
     Move { destination_label: dest, receipt: r } =>
       intent_payload(i: MoveIntent {
@@ -606,16 +407,12 @@ fn render_admitted_move_intent(
     NoAdmissibleTransition => NoIntent { reason: "no admissible transition" as NonEmptyStr }
     Evacuate { destination_label: _, receipt: _ } => NoIntent { reason: "evacuation is a separate mandatory-drain path, not an economic move intent" as NonEmptyStr }
     ReconciliationRequired { obligation: o } => NoIntent { reason: o }
-    // THE CHURN CASE: no established source-busier differential, so no move intent is rendered even
-    // though the priced field would have moved. This is the 2026-11-23 both-cards-full ping-pong, now
-    // unrenderable. Removing this arm (or the guard above) is the discriminating mutation.
     NoImbalanceToRelieve { source_load: _, destination_load: _ } =>
       NoIntent { reason: "no imbalance to relieve: the destination is not established lighter than the source; a sideways move here is churn, not relief" as NonEmptyStr }
     ImbalanceUnread { obligation: o } => NoIntent { reason: o }
   }
 }
 
-// ── THE DURABLE HANDOFF, fenced on caller_backlog's rebinding spine ─────────────────────────────
 type HandoffPhase = Selecting | Prepared | Dispatched | Committed | Retired | Interrupted | Refused
 
 type MoveIntent {
@@ -629,8 +426,6 @@ type MoveIntent {
   receipt: SelectionReceipt
 }
 
-// The move intent's wire form: MoveIntent's JSON encoding. The R-S3 realization is to decode it and check
-// its shape and placement revision; the receipt is carried by identity, never re-decided by the router.
 fn move_intent_json(i: MoveIntent) -> JsonValue {
   json_object(members: [
     json_kv(key: "conversation", value: json_string(s: i.conversation)),
@@ -657,9 +452,6 @@ type HandoffRecord {
   method: StateEstablishmentMethod
 }
 
-// The move is claimed on the durable spine so a retried command cannot move a session twice: a stale
-// predecessor seat is refused (the one authoritative record already advanced). The snapshot is to be built
-// by the R-S3 realization; this module reuses the claim, it does not build the ledger.
 type MoveClaim
   = MoveClaimed
   | MoveAlreadyClaimed { held: SeatRef? }
@@ -677,9 +469,6 @@ fn claim_move(snapshot: CallerBacklogSnapshot, work: LogicalWorkId, from_seat: S
   }
 }
 
-// Prepare at the turn boundary: the incumbent is read on its SERVING STANDING, not its binding. An
-// unprobed owner (ResidencyUnread) PINS the session; it is not relocated. A destination already owned
-// by another replica cannot be taken.
 type PrepareOutcome = HandoffPrepared { residency: ServingSessionResidency } | PinnedNotRelocated { reason: NonEmptyStr } | DestinationHeld { owner: NonEmptyStr }
 
 fn prepare_handoff(record: ServingSessionRecord, current_launch: NonEmptyStr, host: ServingHostTierStanding, gpu: ServingGpuPrefixStanding, destination_launch: NonEmptyStr) -> PrepareOutcome {
@@ -694,12 +483,6 @@ fn prepare_handoff(record: ServingSessionRecord, current_launch: NonEmptyStr, ho
   }
 }
 
-// Execute: send the next real request ONCE, and only from a Prepared handoff. A recorded attempt
-// (already dispatched, or interrupted mid-dispatch) is RECOVERED rather than blindly sent elsewhere; a
-// committed or retired handoff is never dispatched again; an unprepared or refused one never dispatches.
-// The phase alone says whether a dispatch is on record (Dispatched/Interrupted and after), so there is
-// no separate count that could disagree with it (correctness by construction, gunbc.design_argument::fail_closed).
-// There is no speculative warm-up.
 type DispatchOutcome = SentOnce | RecoveredRecordedAttempt | DispatchNotPrepared | DispatchAfterCommitRefused
 
 fn attempt_dispatch(record: HandoffRecord) -> DispatchOutcome {
@@ -714,8 +497,6 @@ fn attempt_dispatch(record: HandoffRecord) -> DispatchOutcome {
   }
 }
 
-// A missing in-memory binding on restart is neither a new conversation nor free capacity: the durable
-// handoff record reconciles it. With no durable evidence the conversation is refused, not treated new.
 type ReconcileOutcome = Reconciled { record: HandoffRecord } | RefusedUnreconcilable | NewConversationDenied
 
 fn reconcile_after_restart(durable: HandoffRecord?, in_memory_binding_present: Bool, work: LogicalWorkId, durable_work: LogicalWorkId) -> ReconcileOutcome {

@@ -40,17 +40,6 @@ fn non_empty_symbol_chain_from_non_empty_diagnostics(
   }
 }
 
-// diagnostic_module_root_missing_qn_optional always returns Absent: no diagnostic carries the
-// module root it failed to find, so resolve_module_not_found assemble causes classify as
-// MissingModuleIdentityUnavailable rather than AssembleMissingModule { requested }.
-// FrontierProbeDetail.MissingModule (#7762) carries the structural QualifiedName on receipt.detail
-// when frontier_probe_detail_from_diagnostic binds it. TRIGGER MET (PR #15343 review 87842):
-// v2.std.diagnostic's `NoCorrectionReason::RequestedModuleMissing { requested }` is that diagnostic
-// evidence carrier -- it is a FreeMonoid<Symbol>, so it adds no diagnostic.dag <-> qualified_name import
-// cycle, and it is the slot a located caller cannot overwrite, so the name survives
-// `admit_imported_module_existence`'s re-stamp of `at`. This reads it and maps Present ->
-// AssembleMissingModule { requested }; Absent stays MissingModuleIdentityUnavailable, which is still
-// reachable for a not_found that arrives without the carrier.
 fn diagnostic_module_root_missing_qn_optional(d: Diagnostic) -> Optional<QualifiedName> {
   match d.correction {
     Unavailable { reason: RequestedModuleMissing { requested: requested } } =>
@@ -59,9 +48,6 @@ fn diagnostic_module_root_missing_qn_optional(d: Diagnostic) -> Optional<Qualifi
   }
 }
 
-// THE CAUSE IS THE FATAL DIAGNOSTIC, THE CHAIN'S LAST (advisories step 2, gunbc#13103). An advisory
-// rejected_with_pending prepended is not the cause, so the cause, its location and the receipt's
-// located reason are all read from the fatal element; the chain keeps the whole ordered list.
 fn assemble_rejection_cause_from_diagnostics(
   d: NonEmptyDiagnostics
 ) -> AssembleRejectionCause {

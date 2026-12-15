@@ -15,9 +15,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri { scheme: Https, locator: "cloud.google.com/iam/docs/reference/rest/v2/policies" }
 }
 
-// IAM v2 policies: attachment_point is one URL-encoded resource-name segment.
-// https://docs.cloud.google.com/iam/docs/reference/rest/v2/policies/createPolicy
-// https://docs.cloud.google.com/iam/docs/reference/rest/v2/policies
 type GcpDenyRule {
   denied_principals: List<String> from "deniedPrincipals"
   denied_permissions: List<String> from "deniedPermissions"
@@ -65,10 +62,6 @@ service gcp.IamDeny {
     }
   }
 
-  // google.longrunning.Operations.GetOperation (google.aip.dev/151) for the operation a CreatePolicy
-  // returns: the create is accepted asynchronously and the policy is only read back once `done` is true.
-  // IAM v2 serves it at /v2/{name=policies/*/*/*/operations/*}, and the create's operation name is the
-  // path under /v2/ (policies/{attachment_point}/denypolicies/{policy_id}/operations/{operation_id}).
   operation GetPolicyOperation {
     requires Network
     input { access_token: Secret, attachment_point: NonEmptyStr, policy_id: NonEmptyStr, operation_id: NonEmptyStr }

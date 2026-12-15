@@ -4,50 +4,6 @@ import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 import gunbc.seed_growth { SeedGrowthJustification }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-// FORWARD-FREEZE RECEIPT for the scope rank-view carriers, step 2 of
-// docs/plans/scope-rank-view-design.md section 8. Authored because
-// gunbc.seed_growth_admission seed_growth_forward_freeze_policy_note makes unenumerated hand
-// growth in src/v1 a stop-line, and this change adds a new 458-line hand module to the seed.
-// Requested by review 68031 on gunbc#11665, which read the module doc-comment as carrying the
-// deletion trigger and correctly refused that: gunbc.design_argument::self_hosting requires a seed-retained module
-// to be a DECLARED ROW with a reason and a migration trigger, "countable, prioritizable -- never
-// a silent escape hatch", and a comment is none of those things.
-//
-// THIS IS THE STRONGEST CASE FOR A ROW, NOT THE WEAKEST, and the reviewer said so. The module is
-// explicitly a SHADOW of a fold that still stands -- its own header says "These land BESIDE the
-// fold" -- so it is admitted debt by construction, with a known owning lane and a known deletion
-// motion. A shadow representation whose dissolution lives only in prose is exactly the silent
-// escape hatch the policy names.
-//
-// WHY IT IS RUST AND NOT .dag. The subject is a seed function. `claim_scope_for` builds the scope,
-// `PreparedClaimScope` and `ItemInfo` are host structures with no substrate representation, and
-// the equivalence law's whole content is that the view answers as THAT fold answers. A .dag-side
-// re-derivation could not observe the fold at all, so it would be a second resolver free to drift
-// from the one the floor runs -- the fork gunbc.design_argument::single_authority refuses, and the one this migration
-// exists to remove rather than add. The carriers therefore read the same `module.item_registry`
-// the fold iterates and are compared against it by pointer identity.
-//
-// WHAT IS NOT NETTED, named rather than counted because seed_growth_deletions_offset_nothing
-// executes that rule. `PreparedClaimScope` gains `scope_order` and `authored_region`:
-// ExistingSeedItemModified under gunbc.seed_growth_admission SeedGrowthChangeDisposition. Both
-// values were already computed in `claim_scope_for` -- `scope_identity` folds over `order` and the
-// registry fold reads `authored_region` -- and were dropped once the maps they decided were built.
-// They are MOVED, not recomputed, so no second authority for the scope's order can exist. No
-// production caller observes a behaviour change; the struct retains two values it already held.
-//
-// THE `#[cfg(test)] mod equivalence` IS ALSO HAND RUST and its eight items are ENUMERATED above,
-// not merely claimed to be in scope. The first version of this receipt said they were "inside this
-// receipt's scope" and then listed only the six production declarations -- a sentence doing the
-// work the enumeration is supposed to do, which review 68064 caught. gunbc.rust_item_host_observation
-// projects them as citable refs whatever this prose says, so an unenumerated test module is
-// unenumerated hand growth with a paragraph in front of it. It is the module's only consumer today, which is
-// what makes the carriers consumed rather than dangling (gunbc.design_argument::consumption), and it dissolves on
-// the SAME trigger: when step 3 deletes the materialized maps there is no legacy side left to
-// compare against, and an equivalence law with one arm is a decoration.
-//
-// HAND-ITEM DELTA is derived from the diff by gunbc.rust_item_host_observation and is not restated
-// here -- an authored copy of a fact the diff owns is the second representation
-// seed_growth_forward_freeze_policy_note measured going wrong on gunbc#9095.
 data scope_rank_view_seed_growth_justification: SeedGrowthJustification = SeedGrowthJustification {
   hand_authored_declarations: [
     DeclarationRef { module_path: "v1_compiler.cli_run.scope_rank_view", decl_name: "ItemDeclarer", field: WholeDeclaration },

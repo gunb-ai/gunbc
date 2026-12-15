@@ -22,18 +22,6 @@ import gunbc.fleet.print_request {
 }
 import std.algebra { non_empty_to_list, FreeSemigroup }
 
-// THE PRINT REQUEST RECORDS AND THE COMPLETION RECORDS, two plain-file record stores sealed in place
-// (operator ruling 2026-10-24: no format change). Each is a member of the printer-starts parent
-// (gunbc.fleet.printer_workflow_artifact printer_starts), declared once here; the mint derives its root
-// from the host-state tree and that member, the provisioning row derives from the same declaration, and
-// no function takes a path. A request record is `requests/<sha256(request_id)>.request.json`, byte for
-// byte what the flat layout wrote (the requests/ child already existed). A completion record is
-// `completions/<attempt-claim-key>.completed.json`; the flat layout wrote the same bytes as
-// `<claim-key>.claimed.completed.json` in the parent; that layout was retired on 2026-11-09.
-//
-// The seal is on CONSTRUCTION only (gunbc.recurring_failure_mode a_slot_store_is_built_over_a_literal_path_by_any_module):
-// a holder can read the field, so the rung claimed is that no forged store or store over the wrong root
-// can be handed to a consumer. Records are DATA only, non-generic, never a variant arm.
 type PrintRecordStoreDeclaration { member: NonEmptyStr, mode: DeclaredDirectoryMode }
 
 data print_request_slots: PrintRecordStoreDeclaration = PrintRecordStoreDeclaration {
@@ -73,15 +61,10 @@ type PrintCompletionStoreReading
   = PrintCompletionStoreReady { store: PrintCompletionStore }
   | PrintCompletionStoreUnready { detail: String }
 
-// THE MINTS TAKE THE TREE AND NOTHING ELSE. The completion mint refuses while the parent still holds a completion
-// record of the flat layout (never dual-read: it would read as absent here); the request records never moved
-// (the member is the directory they always lived in), so that mint has no legacy entries to refuse on. Each lists
-// its own member directory and refuses a directory it cannot list rather than reading it as empty.
 fn print_request_store(tree: HostStateTree) -> PrintRequestStoreReading {
   print_request_store_admitted(admission: listed_slot_store(member: print_request_slots.member as String, root: print_request_path(tree: tree)))
 }
 
-// Each store's admission fold takes the listing's answer, so a witness can supply each arm hermetically.
 fn print_request_store_admitted(admission: SlotStoreAdmission) -> PrintRequestStoreReading {
   match admission {
     SlotStoreAbsent { member: m, root: r } => PrintRequestStoreUnready { detail: slot_store_absent_detail(member: m, root: r) }
@@ -90,7 +73,6 @@ fn print_request_store_admitted(admission: SlotStoreAdmission) -> PrintRequestSt
   }
 }
 
-// A completion record of the flat layout: <claim key>.claimed.completed.json in the parent.
 data legacy_completed_suffix: String = ".claimed.completed.json"
 
 fn print_completion_legacy_entry(name: String) -> Bool { ends_with(s: name, suffix: legacy_completed_suffix) }
@@ -103,7 +85,6 @@ fn print_completion_store(tree: HostStateTree) -> PrintCompletionStoreReading {
   }
 }
 
-// Reached only once the parent holds no flat-layout completion record (PrinterStartsClean above).
 fn print_completion_store_admitted(admission: SlotStoreAdmission) -> PrintCompletionStoreReading {
   match admission {
     SlotStoreAbsent { member: m, root: r } => PrintCompletionStoreUnready { detail: slot_store_absent_detail(member: m, root: r) }
@@ -112,7 +93,6 @@ fn print_completion_store_admitted(admission: SlotStoreAdmission) -> PrintComple
   }
 }
 
-// ── REQUEST RECORDS ──────────────────────────────────────────────────────────────────────────────
 type RecordRead = RecordAbsent | RecordPresent { record: PrintRequestRecord } | RecordRefused { cause: String }
 
 fn missing(name: String) -> RecordRead { RecordRefused { cause: join(["Request record field ", name, " is absent or malformed"], "") } }
@@ -153,15 +133,11 @@ fn print_request_read(store: PrintRequestStore, request: PrintRequest) -> Record
   }
 }
 
-// v4 names its plates in print order. A v3 record, written before a request could name several, named one
-// "plate" and reads as that one plate: its request id, artifact and attempt are unchanged, so a request
-// started under v3 still converges (completion, observation) with no second print.
 fn recorded_plates(v: JsonValue, v4: Bool) -> FreeSemigroup<NonEmptyStr>? {
   if v4 { match json_field_string_list(obj: v, key: "plates") { FieldRead { value: names } => plates_from_names(names: names) _ => none } }
   else { match field(v: v, key: "plate") { Present { value: x } => plates_from_names(names: [x as String]) Absent => none } }
 }
 
-// WHAT A STORED REQUEST RECORD SAYS, read from its bytes alone, so old and new shapes are judged without a store.
 fn decode_request_record(text: String, request: PrintRequest) -> RecordRead {
   match parse_json_document(s: text) {
     JsonDocumentUnreadable { gap: _ } => RecordRefused { cause: "Request record is not JSON" }
@@ -188,9 +164,6 @@ fn decode_request_record(text: String, request: PrintRequest) -> RecordRead {
   }
 }
 
-// THE ONE WRITE, create-new then read back through the same read the next pass takes: a record counts as
-// recorded only when the store's own read returns this record. Another pass that wrote first, or a
-// record that does not read back as this one, refuses (the caller re-runs).
 fn print_request_record(store: PrintRequestStore, record: PrintRequestRecord) -> RecordRead {
   match create_once_record(path: request_record_path(store: store, request: record.request), content: record_json(r: record)) {
     CreateOnceAlreadyRecorded { path: _ } => return RecordRefused { cause: "Another pass wrote the request record first; re-run" }
@@ -204,7 +177,6 @@ fn print_request_record(store: PrintRequestStore, record: PrintRequestRecord) ->
   }
 }
 
-// ── COMPLETION RECORDS ───────────────────────────────────────────────────────────────────────────
 fn completion_record_name(claim_key: NonEmptyStr) -> String { concat(claim_key as String, ".completed.json") }
 fn completion_record_path(store: PrintCompletionStore, claim_key: NonEmptyStr) -> String {
   join([store.root as String, "/", completion_record_name(claim_key: claim_key)], "")
@@ -223,8 +195,6 @@ fn print_completion_presence(store: PrintCompletionStore, claim_key: NonEmptyStr
 
 type CompletionStanding = CompletionMatchesRequest | CompletionDoesNotMatchRequest | CompletionUnreadable { cause: String }
 
-// THE READ AND THE MATCH ARE ONE STORE OPERATION: a read that fails is CompletionUnreadable, never
-// projected to empty text that then fails to match.
 fn print_completion_standing(store: PrintCompletionStore, claim_key: NonEmptyStr, record: PrintRequestRecord, remote: NonEmptyStr) -> CompletionStanding {
   let read = Filesystem.Read(path: completion_record_path(store: store, claim_key: claim_key))
   if !read.success { return CompletionUnreadable { cause: "Completion record unreadable" } }
@@ -233,8 +203,6 @@ fn print_completion_standing(store: PrintCompletionStore, claim_key: NonEmptyStr
 
 type CompletionWrite = CompletionWritten | CompletionWriteRefused { cause: String }
 
-// Create-new then read back the exact bytes; another pass that wrote first, or bytes that read back
-// differently, refuse.
 fn print_completion_record(store: PrintCompletionStore, claim_key: NonEmptyStr, text: String) -> CompletionWrite {
   let path = completion_record_path(store: store, claim_key: claim_key)
   match create_once_record(path: path, content: text) {

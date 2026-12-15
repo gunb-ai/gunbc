@@ -10,8 +10,6 @@ import extdeps.firmware.tianocore_edk2.sdram_spd_ddr4 { SPD4_PRIMARY_SDRAM_PACKA
 import product.host_identity { HostIdentity }
 import product.installed_bom_reconcile { DimmSlotLocator }
 
-// Coordinates are part of the proposal, not derivations from a part number.
-// Connector-to-controller mapping is separately cited to the board authority.
 type MemoryPosition {
   connector: DimmSlotLocator
   socket: Nat
@@ -25,9 +23,6 @@ type MemoryPackageEvidence {
   source: DeclarationRef
 }
 
-// A variant is an allowed delivery, not a sample asserted representative of an
-// unknown family. Empty alternatives and absent package evidence stay unknown.
-// RCD identity is orthogonal: it is not read by the package requirement.
 type MemoryDeliveryVariant {
   identity: NonEmptyStr
   package: MemoryPackageEvidence?
@@ -38,9 +33,6 @@ type MemoryUnitOrigin
   = RetainedMemoryUnit { serial: NonEmptyStr? }
   | AcquireMemoryUnit
 
-// A printed identifier is usable observing evidence without pretending that
-// an absent catalog suffix was established. Receiving can replace this arm
-// only with the SPD/label or manufacturer-decoder evidence it names.
 type MemoryModuleIdentity
   = CatalogMemoryModule { catalog: DramModuleCatalogRow }
   | ObservedMemoryModule { printed_part: NonEmptyStr, capacity: ByteSize?, source: DeclarationRef, missing_catalog_binding: NonEmptyStr }
@@ -107,15 +99,12 @@ type MemoryOperatingObligation
   | MemoryTrainingFailureScreen
   | AdditionalMemoryRequirement { authority: DeclarationRef }
 
-// Runtime requirements have a fixed minimum; caller additions cannot erase it.
 data memory_operating_obligations: List<MemoryOperatingObligation> = [
   MemoryPlacement, MemoryCatalogBinding, MemorySocketCapacity, MemoryFirmwareScopeCoverage, MemoryPackageMixture, MemoryClassSupport,
   MemorySpecificPartQualification, MemoryTraining, MemoryBoot,
   MemoryTrainingFailureScreen,
 ]
 
-// This is a simulation input. It does not inhabit an observed receipt. Applying
-// a population while powered off is distinct from initializing that population.
 type MemoryPlanAction
   = MemoryPowerOff
   | MemoryReplacePopulation { population: List<PositionedMemoryModule> }

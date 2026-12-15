@@ -34,21 +34,6 @@ import product.p4261.j68_scan {
   U4DesignStanding, design_standing_text, u4_design_standing,
 }
 
-// THE READ-ONLY SCAN OF J68, HELD TO WHAT WAS RUN. Two things here are supplied values and not derived
-// (gunbc.design_argument::single_authority, a witness discriminates at one interface): the script
-// below is, line for line, the one OpenOCD 0.12.0 ran on 2026-11-13 against a simulated TAP built from
-// Intel's description, and the designed capture's fields are what that run printed for a boundary
-// register holding a known pattern. What that run showed, and no more: against the described device the
-// simulated chain latched BYPASS at start-up and then IDCODE, USERCODE and SAMPLE; against a device with
-// another word, against one with a fourteen-bit instruction register, and against the described device
-// with its TDO held at either level, it latched the all-ones code at start-up and nothing else, and the
-// script printed NOT THE EXPECTED DEVICE. The simulator is not in the repository, so that is a scoped
-// observation of one version; what this file holds to is the emitted lines and the policy that the
-// start-up's own instruction is named and admitted. The inhabitance claim these owe, that the real
-// carrier's FPGA answers the same script, is the operator's scan of J68. Its first rung was taken on
-// 2026-11-13 on the lot E1 and is recorded against that carrier in product.p4261.readings
-// p4261_j68_chain_scans; the second rung, the steps and the capture, is still owed.
-
 data description: BoundaryScanDescription = cyclone_10_gx_10cx085_f672_boundary_scan
 
 data script_that_ran: List<String> = [
@@ -66,7 +51,6 @@ data script_that_ran: List<String> = [
   "shutdown",
 ]
 
-// THE DESIGNED CAPTURE: cell n is high exactly when n mod 7 is 3, or n is 0, or n is 1338.
 fn designed_level(n: Nat) -> Bool {
   n % 7 == 3 || n == 0 || n == 1338
 }
@@ -80,7 +64,6 @@ data designed_fields: List<String> = [
   "81020408", "08102040", "40810204", "04081020", "20408102", "02040810", "04204081",
 ]
 
-// The designed capture with cell 39, nIO_PULLUP's, the other way.
 data flipped_fields: List<String> = [
   "81020409", "081020c0", "40810204", "04081020", "20408102", "02040810", "10204081",
   "81020408", "08102040", "40810204", "04081020", "20408102", "02040810", "10204081",
@@ -90,7 +73,6 @@ data flipped_fields: List<String> = [
   "81020408", "08102040", "40810204", "04081020", "20408102", "02040810", "04204081",
 ]
 
-// The designed capture with cell 45, MSEL1's, low: the straps read 000.
 data passive_mode_fields: List<String> = [
   "81020409", "08100040", "40810204", "04081020", "20408102", "02040810", "10204081",
   "81020408", "08102040", "40810204", "04081020", "20408102", "02040810", "10204081",
@@ -100,7 +82,6 @@ data passive_mode_fields: List<String> = [
   "81020408", "08102040", "40810204", "04081020", "20408102", "02040810", "04204081",
 ]
 
-// The designed capture with cell 42, MSEL2's, high: the straps read 110, which the table does not list.
 data unlisted_mode_fields: List<String> = [
   "81020409", "08102440", "40810204", "04081020", "20408102", "02040810", "10204081",
   "81020408", "08102040", "40810204", "04081020", "20408102", "02040810", "10204081",
@@ -110,7 +91,6 @@ data unlisted_mode_fields: List<String> = [
   "81020408", "08102040", "40810204", "04081020", "20408102", "02040810", "04204081",
 ]
 
-// The designed capture with cell 22, nCSO0's control, high: that driver off, and nCSO0 has no input cell.
 data switched_driver_fields: List<String> = [
   "81420409", "08102040", "40810204", "04081020", "20408102", "02040810", "10204081",
   "81020408", "08102040", "40810204", "04081020", "20408102", "02040810", "10204081",
@@ -210,8 +190,6 @@ test fn the_read_only_script_is_the_script_that_ran() -> Bool {
   }
 }
 
-// THE FIRST RUNG SELECTS NO INSTRUCTION OF ITS OWN. That is all it claims: the tool's start-up leaves one
-// loaded regardless, which the next two tests name and bound.
 test fn the_identify_script_selects_no_instruction_of_its_own() -> Bool {
   match scan_script(d: description, steps: j68_identify_steps) {
     ScriptLines { lines } => same_lines(a: lines, b: concat(take_prefix(xs: script_that_ran, n: 5), ["shutdown"]))
@@ -220,9 +198,6 @@ test fn the_identify_script_selects_no_instruction_of_its_own() -> Bool {
   }
 }
 
-// THE INSTRUCTION START-UP LEAVES LOADED IS THIS DESCRIPTION'S BYPASS, AND IT IS ADMITTED BY THE SAME RULE
-// AS A STEP. A description that gives the all-ones code to an instruction that takes the pins, or to
-// none, gets no script, not even the one that selects nothing.
 test fn the_tools_own_instruction_is_named_and_admitted_or_no_script_is_written() -> Bool {
   let extest_at_ones = with_instructions(d: description, instructions: map(description.instructions, i =>
     if (i.name as String) == "BYPASS" { TapInstruction { name: i.name, patterns: ["1111111110"] } }
@@ -241,8 +216,6 @@ test fn the_tools_own_instruction_is_named_and_admitted_or_no_script_is_written(
   }
 }
 
-// THE REGISTER IS DECLARED AT THE TOOL'S LONGEST, SO START-UP FILLS ANY CHAIN UP TO THAT LENGTH WITH ONES,
-// and an instruction for the ten-bit register rides fifty bits up: 6, 7 and 5 times two to the fiftieth.
 test fn the_register_is_declared_at_the_tools_longest_and_instructions_ride_in_its_top_bits() -> Bool {
   match scan_script(d: description, steps: j68_read_only_steps) {
     ScriptLines { lines } => any(lines, l => l == "jtag newtap c10gx tap -irlen 60 -expected-id 49225949")
@@ -374,10 +347,6 @@ fn powered_corroborated(s: JtagHeaderStanding?) -> Bool {
   }
 }
 
-// A SCAN BELONGS TO THE CARRIER IT WAS TAKEN ON. The E1-b's header has its resistances and its voltages
-// and no scan: a scan on the lot E1 leaves it corroborated and not identified, and only a scan on the
-// E1-b itself identifies it. The K1's standing is what it was whatever is scanned elsewhere. The same
-// holds for what a scan says about U4: another carrier's scan leaves a board at no scan taken.
 test fn a_scan_on_one_carrier_does_not_identify_another() -> Bool {
   let on_the_lot_e1 = [supplied_scan(carrier: p4261_e1_c, idcode: "0x02ef20dd")]
   let on_the_e1_b = [supplied_scan(carrier: p4261_e1_b, idcode: "0x02ef20dd")]
@@ -391,9 +360,6 @@ test fn a_scan_on_one_carrier_does_not_identify_another() -> Bool {
     && match board_chain_device_standing(carrier: p4261_e1_c, revision: p4261_e1, scans: on_the_lot_e1) { ChainNamesTheFittedPart => true, _ => false }
 }
 
-// THE SAME, ON THE RECORD AS IT STANDS. The one scan on record was taken on the lot E1 on 2026-11-13 and
-// names the part the design puts at U4. It identifies that board's chain and no other's: the E1-b is
-// still corroborated and not identified, and neither the E1-b nor the K1 has a scan at all.
 test fn the_recorded_scan_identifies_the_lot_e1_and_nothing_else() -> Bool {
   match board_chain_device_standing(carrier: p4261_e1_c, revision: p4261_e1, scans: p4261_j68_chain_scans) { ChainNamesTheFittedPart => true, _ => false }
     && match board_chain_device_standing(carrier: p4261_e1_b, revision: p4261_e1, scans: p4261_j68_chain_scans) { NoChainScanTaken => true, _ => false }
@@ -402,10 +368,6 @@ test fn the_recorded_scan_identifies_the_lot_e1_and_nothing_else() -> Bool {
     && all(p4261_j68_chain_scans, s => (s.carrier as String) == (p4261_e1_c as String) && (s.idcode as String) == "0x02ef20dd")
 }
 
-// THE SECOND RUNG IS WRITTEN ONLY FOR A BOARD WHOSE FIRST RUNG IS ON RECORD. With nothing recorded there is
-// no script; a scan on another carrier does not unlock it; a scan naming another device does not; a scan
-// on the board naming the fitted part does, and the script is the one that ran. On the record as it
-// stands that is the lot E1 and not the E1-b.
 test fn the_read_only_script_waits_for_that_boards_own_identification() -> Bool {
   let on_the_lot_e1 = [supplied_scan(carrier: p4261_e1_c, idcode: "0x02ef20dd")]
   let another_word = [supplied_scan(carrier: p4261_e1_c, idcode: "0x02e660dd")]
@@ -429,7 +391,6 @@ test fn a_chain_scan_names_u4_only_by_its_own_word() -> Bool {
     && match chain_device_standing(description: Absent, scans: right) { FittedPartHasNoDescription => true, _ => false }
 }
 
-// THE PART AT U4 ON REVISION E1, with what its maker says about reading it; a report on supplied fields.
 fn u4_report(fields: List<String>) -> List<String> {
   match u4_part(revision: p4261_e1) {
     Absent => []
@@ -460,9 +421,6 @@ fn starts_with_any(line: String, prefixes: List<String>) -> Bool {
   any(prefixes, p => starts_with(s: line, prefix: p))
 }
 
-// A REPORT SAYS WHEN IT IS A READING, WHAT THE STRAPS HOLD, AND LEAVES OUT WHAT SAMPLE DOES NOT READ. The
-// designed capture's twelve transmitter drivers no longer count among the drivers on (189, not 201), no
-// line names a transceiver port, and the left-out line counts their 28 cells.
 test fn a_pasted_sample_line_reads_as_its_fields_and_reports_ports_with_their_balls() -> Bool {
   let pasted = join(concat(["SAMPLE"], designed_fields), " ")
   let report = u4_report(fields: sample_fields(pasted: pasted))
@@ -479,10 +437,6 @@ test fn a_pasted_sample_line_reads_as_its_fields_and_reports_ports_with_their_ba
     && !any(report, l => starts_with_any(line: l, prefixes: ["GXBL1C_", "REFCLK_GXBL1C_"]))
 }
 
-// THE STRAPS ARE READ BY THE MAKER'S TABLE AND BY NOTHING ELSE. 010 and 011 are active serial, 000 and 001
-// passive serial and fast passive parallel, fast and standard; a pattern the table does not list names no
-// scheme, and the report says so rather than naming the nearest. Read from captures: the designed one
-// (010), one with MSEL1 low (000) and one with MSEL2 high (110).
 test fn the_mode_select_straps_are_read_by_the_makers_table() -> Bool {
   match mode_select_setting(table: cyclone_10_gx_mode_select, pattern: "011") {
     Present { value: s } => count(s.schemes) == 2 && match s.power_on_reset { StandardPowerOnReset => true, _ => false }
@@ -499,10 +453,6 @@ test fn the_mode_select_straps_are_read_by_the_makers_table() -> Bool {
     && any(u4_report(fields: unlisted_mode_fields), l => l == "mode select MSEL2 MSEL1 MSEL0 = 110: NOT A SETTING IN THE MAKER'S TABLE")
 }
 
-// THE IEEE 1149.6 PORTS ARE THE DESCRIPTION'S, AND THEY ARE LEFT OUT ONLY ON THE MAKER'S WORD. A port the
-// pin-behaviour attribute names is one, and so is the other leg of its differential pair; a user pin,
-// a strap and a flash select are not. Under a coverage that reads every port nothing is left out, so
-// the omission follows Intel's statement and not the port names.
 test fn the_ieee_1149_6_ports_are_left_out_only_on_the_makers_word() -> Bool {
   let captured = designed_observations()
   advanced_io_port(d: description, port: "GXBL1C_RX_CH0p")
@@ -516,9 +466,6 @@ test fn the_ieee_1149_6_ports_are_left_out_only_on_the_makers_word() -> Bool {
     && count(captured) - count(sampled_observations(d: description, coverage: SampleSkipsAdvancedIo, observations: captured)) == 28
 }
 
-// A DRIVER THAT SWITCHES IS A CHANGE EVEN WHERE NO PIN LEVEL MOVES. nCSO0 is an output with no input cell,
-// so a capture with its driver switched off moves no pin level and changes one driver; the strap that
-// moved in the flipped capture is a pin and changes no driver.
 test fn a_driver_that_switches_is_a_change_where_no_pin_moved() -> Bool {
   let switched = u4_difference(first: designed_fields, second: switched_driver_fields)
   let flipped = u4_difference(first: designed_fields, second: flipped_fields)
@@ -533,14 +480,6 @@ test fn a_driver_that_switches_is_a_change_where_no_pin_moved() -> Bool {
     && any(same, l => l == "left out: 28 cells at the IEEE 1149.6 ports, which the maker says SAMPLE does not read")
 }
 
-// ── THE SECOND RUNG, ON THE LOT E1 (2026-11-13) ────────────────────────────────────────────────────
-//
-// The record's three settled captures are the inhabitance claim for everything above: the real carrier's
-// FPGA, through the real script, read through the same path as the designed capture. Supplied variants
-// of the first one are the controls: a cell flipped at a transmitter (which SAMPLE does not read) or at
-// an internal cell is not activity, and a capture with every user driver off is not a design driving.
-
-// The first settled capture with cell 1319 (GXBL1C_TX_CH3n, a transmitter: SAMPLE does not read it) the other way.
 data settled_one_transceiver_cell_flipped: List<NonEmptyStr> = [
   "08b6db6d", "249020b6", "51249249", "92722692", "24924924", "49249249", "92492492",
   "24924924", "49249249", "92492492", "24924924", "49249249", "92492492", "24924924",
@@ -550,7 +489,6 @@ data settled_one_transceiver_cell_flipped: List<NonEmptyStr> = [
   "6c3ac3a6", "edb55a10", "1c0a76d0", "00040846", "21140004", "00c21484", "0043c463",
 ]
 
-// The first settled capture with cell 1234 (internal, no port) the other way.
 data settled_one_internal_cell_flipped: List<NonEmptyStr> = [
   "08b6db6d", "249020b6", "51249249", "92722692", "24924924", "49249249", "92492492",
   "24924924", "49249249", "92492492", "24924924", "49249249", "92492492", "24924924",
@@ -560,7 +498,6 @@ data settled_one_internal_cell_flipped: List<NonEmptyStr> = [
   "6c3ac3a6", "edb55a10", "1c0a76d0", "00000846", "21140004", "00c21484", "0043c4e3",
 ]
 
-// The first settled capture with every user pin's control cell at its disabling value (216 drivers off).
 data settled_one_no_user_driver: List<NonEmptyStr> = [
   "08b6db6d", "249020b6", "59249249", "927b2692", "24924924", "49249249", "92492492",
   "24924924", "49249249", "92492492", "24924924", "49249249", "92492492", "24924924",
@@ -629,9 +566,6 @@ fn not_read(s: U4DesignStanding) -> Bool {
   }
 }
 
-// U4 IS RUNNING A DESIGN ON THE LOT E1. In all three settled captures 141 user pins are driven, and eight
-// user pins changed between them with nothing changed on the board, first seen first. Read on the
-// record as it stands, that is the lot E1's and no other carrier's: the E1-b has no capture series.
 test fn the_settled_captures_on_the_lot_e1_show_a_design_running() -> Bool {
   match u4_design_standing(carrier: p4261_e1_c, revision: p4261_e1, series: p4261_j68_capture_series) {
     UserDesignActivityObserved { user_drivers_on, moved, holds_if_high } => user_drivers_on == 141
@@ -647,11 +581,6 @@ test fn the_settled_captures_on_the_lot_e1_show_a_design_running() -> Bool {
   }
 }
 
-// WHAT THE THREE CAPTURES HOLD, PORT BY PORT. The same word and user code each time; the straps read 010
-// (active serial from an EPCQ-L flash, fast power-on reset) and nIO_PULLUP 1 (pull-ups off) in every
-// capture; the three flash selects driven high, deselected, in every capture. Three driven user pins
-// changed: IOR5 0, 1, 1; IOP3 1, 0, 0; IOC18 1, 0, 1, each with its driver on throughout; and IOY14, an
-// input whose driver is off, read 0, 1, 0.
 test fn what_the_three_settled_captures_hold() -> Bool {
   let captures = settled_captures()
   let observations = capture_observations(captures: captures)
@@ -669,9 +598,6 @@ test fn what_the_three_settled_captures_hold() -> Bool {
     && values_read(series: observations, read: o => pin_driving(observations: o, port: "nCSO2")) == "111"
 }
 
-// THE STANDING CARRIES ITS CONDITION, AND SO DOES ITS TEXT. A boundary scan reads the pins only while
-// nCONFIG and nSTATUS are high, and neither has a cell; the standing names them and the printed line
-// says the conclusion holds only if they were high.
 test fn the_design_standing_says_when_it_holds() -> Bool {
   let text = design_standing_text(s: u4_design_standing(carrier: p4261_e1_c, revision: p4261_e1, series: p4261_j68_capture_series))
   starts_with(s: text, prefix: "U4 is running a design: 141 user pins driven, and 8 user pins changed between captures with nothing changed on the board")
@@ -679,11 +605,6 @@ test fn the_design_standing_says_when_it_holds() -> Bool {
     && design_standing_text(s: NoCaptureSeries) == "no capture series is recorded for this carrier"
 }
 
-// ONLY A USER PIN THAT CHANGES WITH NOTHING CHANGED IS ACTIVITY. Three copies of one capture show the
-// drivers and nothing moving; a flipped transmitter cell, which SAMPLE does not read, and a flipped
-// internal cell are not a pin moving; a capture with every user driver off is not a design driving. A
-// series with a control changed shows a response, not activity, and a series that does not read, has
-// one capture, or disagrees on the user code or the word says nothing.
 test fn only_a_user_pin_changing_with_nothing_changed_is_activity() -> Bool {
   let one = settled(n: 0)
   let all_three = settled_captures()

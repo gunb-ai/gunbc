@@ -2,31 +2,6 @@ module test.fixture.same_module_data_entry
 
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 
-// THE STANDING CONTROL FOR THE BARE SAME-MODULE DATA-VALUE CALL ON THE
-// DEMAND-ACQUIRED RUN ROUTE (regression from the merge of #17774 at e7f99214feb).
-//
-// WHY THIS FILE EXISTS AND WHAT ROUTE IT RUNS. The bug it guards reached main unnoticed because
-// no control exercised the route that broke: `gunbc run` with an IN-TREE entry goes through the
-// loader's demand acquisition (`DemandAcquisition::settle_with` -> the compile rounds of the
-// entry's program), and it is THAT compile which runs the realization driver whose symbol-index
-// fold corrupted the census. The claim route was green for sibling shapes while this route
-// refused, so a claim alone was not the control. This file is run for real, as an entry, by:
-//
-//   gunbc run --source-root . --entry dag/test/fixture/same_module_data_entry.dag --function entry
-//
-// executed from the workspace root. It must exit on the ProcessExit the entry returns; it used
-// to die earlier, at resolve, with the effect pass' "effect summary incomplete: call to
-// 'zz_bare_data_rows' ... has no established callee identity, so its effects cannot be joined"
-// -- a refusal of a program whose callee the module itself declares.
-//
-// THE SHAPE THAT BROKE, MINIMIZED. `entry` calls `zz_bare_data_sum` over the BARE same-module
-// call `zz_bare_data_rows()`. A data member is not a function signature, so the call's target
-// cannot be answered by the func-sig arm and falls to the declaration census, which reads
-// `global_bare` -- the map the realization driver's fold was corrupting by re-inserting every
-// kept authored item under a second, non-equal node (two same-module candidates -> census
-// AMBIGUOUS -> CallableTargetUndetermined -> refusal). fn-to-fn calls escaped (the sig arm
-// answers first) and imported data calls escaped (the qualified arm reads the entries map, where
-// last-insert wins), so only this bare same-module data call discriminates the defect.
 
 data zz_bare_data_rows: List<Int> = [1, 2]
 

@@ -30,16 +30,6 @@ import gunbc.roadmap.roadmap_attempt_request_record {
   attempt_request_binding_read_for_instance, attempt_request_binding_create_for_instance,
 }
 
-// WHETHER THIS DISPATCH'S OWN OPERATION ALREADY OPENED A CLAIM -- ASKED, NEVER BY APPENDING. A dispatch that
-// finds an attempt already carrying a binding must know whether that binding is the claim its own launch wrote
-// (a replay, a crash recovery, a timer's resume) or someone else's (a human assignment's claim, another launch).
-// The carrier's operation identity is the only thing that knows, and the append is not a probe: asking it by
-// calling dispatch_claim_open_for_instance would CREATE the second claim a validation was supposed to catch
-// (merge review of 377d61e9f10, P1). So this asks the prior authority, which reads the receipt and its committed
-// event and writes nothing. Ran is the same command already committed; OtherCommand is the key used by another
-// payload, and it hands back what is committed so the caller can see who authored it; NotRan is established
-// absence -- this dispatch's operation never ran, so any binding in the record came from elsewhere; Refused is
-// the authority declining to guess.
 type DispatchClaimPrior
   = DispatchClaimPriorRan { claim: RoadmapEventId }
   | DispatchClaimPriorOtherCommand { claim: RoadmapEventId }
@@ -83,57 +73,10 @@ fn dispatch_claim_prior_for_instance(
   }
 }
 
-// THE REQUEST A LAUNCH WAS DECIDED FOR, CARRIED FROM THE DECISION. An attempt exists because a
-// dispatch decision admitted it. When that decision was caused by someone assigning the issue, the
-// assignment is one Claimed event on the issue's log, and its id is the request's identity: the
-// assign route holds that id the moment the claim is appended and hands it to the dispatch it
-// triggers. This type is that hand-off. It is NOT read back from the issue later -- by the time an
-// attempt initializes, another claim may be the current one, and binding whichever claim is current
-// would address this attempt's result to a request that did not cause it.
-//
-// A DISPATCH NOBODY'S CLAIM CAUSED (the timer's, an operator pressing dispatch, an operator order) is
-// LaunchAutonomous: it carries no requester, because none exists. What it DOES carry is the LEAF IT
-// DISPATCHES -- the grain, in the same closed form the assign route accepts (gunbc.roadmap.roadmap_event_log
-// roadmap_claim_grain_parse) and the same one the grain guard judges (gunbc.roadmap.roadmap_decomposition
-// roadmap_claimed_grain_admissible). A dispatch of a decomposed item that declares no leaf is not a
-// dispatch of a smaller thing: the leaf is a fact the dispatcher knows and must say, and a leaf nobody
-// declared is a fabricated fact, so the launch FAILS CLOSED on the guard's own typed reason rather than
-// inventing a grain (operator-escalated ruling msg_950950e2, approved by default 2026-12-11; recorded in
-// gunbc.design_ruling::automatic_dispatch_declares_the_leaf_it_dispatches_2026_12_11). Consequence stated where it is felt: while
-// no caller declares a leaf, an automatic dispatch of any decomposed item refuses -- the timer's fresh
-// dispatch is paused for those items until the brief's producer renders the leaf it selected into this
-// declaration. That pause is the point, not a regression: work that cannot say which leaf it works on is
-// work that cannot say which claim its result answers.
-//
-// THE AUTONOMOUS LAUNCH IS NOT UNCLAIMED WORK. It opens its own Claimed on the issue's log before the
-// worker starts (dispatch_claim_open_for_instance, reached only from attempt_request_binding_commit_for_instance)
-// and binds its attempt to that claim, so its result answers a named request on the ledger instead of
-// settling as the log's silence (gunbc.roadmap.roadmap_result_returned result_request_join). A retry or a
-// replay opens no SECOND claim: the attempt's own durable binding answers the replay before any append is
-// asked, and the append itself is keyed by an operation identity derived from the attempt key.
-//
-// THIS TYPE NAMES THE REQUESTER, NOT THE PRINCIPAL. Whom the attempt's result answers is this value;
-// who decided the launch -- the operator, the timer, or an operator order -- is the launch's cause
-// (gunbc.roadmap.roadmap_spawn_mode LaunchCause), decided by the shared launch admission and carried on
-// the LaunchIdentity. "Autonomous" here means "no claim asked for it" and must never be read as "the
-// timer decided": an operator's dispatch is LaunchAutonomous with cause Operator. A decision that turns
-// on who asked (the continuation gate, gunbc.roadmap.roadmap_belt_actuate belt_spawn_route_for_decision)
-// reads the cause; reading it off this type routed the operator's own CONTINUE to the timer's refusal.
 type AttemptLaunchRequest
   = LaunchForClaim { node: RoadmapNodeId, claim: RoadmapEventId }
   | LaunchAutonomous { grain: ClaimGrain }
 
-// WHETHER THE CARRIED REQUEST CAN BE BOUND TO THIS ATTEMPT, pure over the issue's log. A launch for a
-// claim binds only when the request names THIS attempt's node and the claim is a Claimed event on that
-// node's readable, ordered history. Everything else refuses and says which: a request for another node,
-// a log that could not be read, a history that forks or is incomplete, a claim id the history does not
-// carry as a claim. The log is read to ESTABLISH the claim the decision carried, never to choose one, so
-// a newer claim on the same issue changes nothing here.
-//
-// AN AUTONOMOUS LAUNCH HAS NO BINDING TO ADMIT, because there is nothing here to admit it FROM: its
-// binding is the claim the launch opens (dispatch_claim_open_for_instance), which no caller can hand in.
-// The arm is not unreachable bookkeeping -- a caller that reaches for it is asking for the old shape,
-// where an unclaimed attempt launched and later had nowhere to answer, and it is refused by name.
 type AttemptRequestBindingAdmission
   = RequestBindingAdmitted { binding: AttemptRequestBinding }
   | RequestBindingNotAdmitted { step: String, detail: String }
@@ -166,13 +109,6 @@ fn attempt_request_binding_admission(request: AttemptLaunchRequest, node_id: Roa
   }
 }
 
-// THE LAUNCH-TIME COMMIT HAS NO SURFACE FOR A LEAKED HISTORY SNAPSHOT. Its answer is committed or
-// refused, and a refusal fails the launch; a worktree the history read could not remove is not a
-// reason to refuse a launch whose claim was read and established. So the snapshot's standing is
-// matched here by name and the history passes through unchanged. This failure itself is
-// recorded nowhere. What it leaves is a directory under /tmp at the instance's snapshot namespace
-// (gunbc.roadmap.roadmap_event_carrier roadmap_event_snapshot_namespace), registered in no repository,
-// so no other operation reads it.
 fn request_binding_history_after_snapshot_close(read: CarrierClosed<RoadmapEventsRead>) -> RoadmapEventsRead {
   match read.close {
     SnapshotNotOpened => read.result
@@ -181,21 +117,6 @@ fn request_binding_history_after_snapshot_close(read: CarrierClosed<RoadmapEvent
   }
 }
 
-// ── THE PRINCIPALS AN AUTOMATIC DISPATCH DECLARES ON THE CLAIM IT OPENS ─────────────────────────
-//
-// AN AUTOMATIC DISPATCH WRITES AS THE WORKFLOW, AND ANSWERS ITS OWN CAUSE. There is no human behind an
-// automatic dispatch to name as the claim's author: the hand that actuates it is the workflow principal
-// (gunbc.principal_projection::fabric_workflow_principal, the ONE internal workflow principal), and that
-// is what the ledger records as its author and assignee. Who the result ANSWERS comes from the launch's
-// cause -- the same fact the work gate and the continuation route read -- projected into the workflows
-// namespace: principal:gunbc/workflows/operator, .../timer, .../operator_order. The cause is the one
-// authority for "who asked for this launch" (gunbc.roadmap.roadmap_spawn_mode LaunchCause), so naming the
-// return_to from it opens no second route to that fact; a second reader that minted a principal off the
-// session would be exactly such a fork, and is refused here rather than added later.
-// The subject is the cause's KIND (launch_cause_kind_label), never launch_cause_label: an order id would
-// put a ':' in a principal subject, and the label parser (gunbc.principal_projection
-// principal_ref_parse_label) reads exactly three '/'-separated segments and refuses anything it cannot
-// spell back -- a return_to that cannot survive its own wire round-trip would make the claim unreadable.
 type DispatchClaimPrincipals {
   actor: EventPrincipal
   assignee: EventPrincipal
@@ -212,17 +133,6 @@ fn dispatch_claim_return_to(cause: LaunchCause) -> EventPrincipal {
   }
 }
 
-// WHAT THE CARRIER LICENSES THE RECORD TO BIND -- one rule, read two ways by whether the dispatch DECLARES
-// a leaf. A dispatch that declares one is FRESH, and only the carrier's own answer that its EXACT command
-// already ran licenses a binding: same node, same author, same payload, which is every field of the claim
-// -- its leaf and its return_to among them (roadmap_event_same_command). Anything else the same operation
-// identity carries is another command and is refused: a replay declaring a different leaf, a replay under
-// another author, and a replay answering a different cause (whose return_to the record must not adopt) are
-// all the carrier's conflict, never the record's say-so. A dispatch that declares NOTHING is a RESUMPTION
-// -- the timer or the operator continuing an attempt it already bound. It brings no payload to contradict,
-// so it is admitted on the one fact a continuation can honour: the record binds the very claim this attempt
-// key's own operation committed. It adopts nothing, and it never appends -- the prior was asked
-// (roadmap_event_operation_status), not written.
 fn request_claim_bound_answer(
   binding: AttemptRequestBinding,
   recorded: RoadmapEventId,
@@ -269,48 +179,14 @@ fn request_claim_bound_answer(
   }
 }
 
-// A dispatch DECLARES a leaf exactly when its grain carries a path; a resumption carries none.
 fn grain_declares_a_leaf(grain: ClaimGrain) -> Bool {
   match grain { Pathless => false AtPath { path: _ } => true }
 }
 
-// WHETHER THIS AUTOMATIC LAUNCH MAY STAGE, judged by WHAT IT DECLARES against WHAT ITS ATTEMPT ALREADY
-// OWES -- asked before a single attempt resource is written (gunbc.roadmap.roadmap_belt_actuate
-// belt_grain_admission_before_staging is its caller, on the add path AND on the RESUME path).
-//
-// THE CASES ARE DIFFERENT QUESTIONS, and the merge review of eac0e6863eb (P1) is the reason they are not
-// one: a readable record used to exempt the launch from every check here, which let a RESUME that declared
-// a leaf -- a leaf this attempt never owned, perhaps not a leaf the item has at all -- walk past BOTH the
-// grain guard (the record exempted it) and the binding commit (the resumed-worker branch skips
-// initialization, and with it the same-command comparison). A readable record is a fact about an earlier
-// launch; it is never, by itself, an admission of this one.
-//
-//  * NO RECORD, or one that cannot be read: a FRESH dispatch. The grain guard judges what it declares --
-//    a decomposed item whose dispatch declares no leaf fails closed on the guard's own typed reason -- and
-//    the binding commit stays the authority that admits its claim.
-//  * A RECORD THAT BINDS A CLAIM and a launch that declares NOTHING: the CONTINUATION the ruling released
-//    (msg_950950e2, gunbc.design_ruling::automatic_dispatch_declares_the_leaf_it_dispatches_2026_12_11). It
-//    brings no payload to contradict, so it proceeds under the binding it already carries; that is the
-//    pause's only exception, and it is read from the record, never from the shape of the request.
-//  * A RECORD THAT BINDS A CLAIM and a launch that DECLARES a leaf: the declaration names a claim, so the
-//    carrier's same-command authority judges it -- the very rule the launch commit applies to a fresh
-//    dispatch's claim (request_claim_bound_answer over roadmap_event_operation_status, asked and never
-//    appended). A declaration this attempt's own operation committed at the claim the record holds
-//    proceeds; a different leaf, a different cause's return_to, someone else's claim all refuse.
-//  * A RECORD THAT BINDS NO CLAIM (the pre-leaf RequestAutonomous) is not a binding and exempts nothing: a
-//    dispatch declaring a leaf declares a claim this attempt's operation never opened, and a pathless
-//    launch is asked the guard like the fresh dispatch its record never made it.
 type DispatchDeclarationAdmission
   = DispatchDeclarationAdmitted { grain: ClaimGrain }
   | DispatchDeclarationRefused { step: String, reason: String }
 
-// WHICH END OF THE BINDING A LAUNCH IS ON, said by the route that asks (merge review of eb2c116eed9, P1-A).
-// A FRESH dispatch ESTABLISHES a binding: its initializer appends the claim and commits the record, so a
-// missing record is the state a fresh launch is supposed to start from. A RESUMED worker CONSUMES one: it runs
-// no initializer and commits nothing, so its declaration has to be answered by the record its own launch
-// wrote -- and a record that is missing or unreadable is not a pass, it is the loss of the only thing that
-// could answer. Before this, both fell to the grain guard, so losing the evidence made admission MORE
-// permissive: an explicit leaf with nothing behind it walked toward placement.
 type DispatchDeclarationRoute
   = DispatchEstablishesBinding
   | DispatchConsumesBinding
@@ -350,12 +226,7 @@ fn dispatch_declaration_admission_before_staging(
       }
     RequestBindingAbsent =>
       match route {
-        // The fresh launch's own initializer is what writes this record; nothing is lost by its absence yet.
         DispatchEstablishesBinding => grain_admission_answer(node_id: node_id, grain: grain)
-        // A launch that declares a leaf on a record-less attempt declares a claim no operation of this
-        // attempt ever opened: the guard would pass a WELL-FORMED leaf, and nothing downstream would catch
-        // it -- the resumed branch runs no commit and no carrier check. Refused HERE, located, before
-        // placement, and with nothing written.
         DispatchConsumesBinding =>
           if !grain_declares_a_leaf(grain: grain) {
             grain_admission_answer(node_id: node_id, grain: grain)
@@ -371,19 +242,7 @@ fn dispatch_declaration_admission_before_staging(
       }
     RequestBindingUnreadable { reason } =>
       match route {
-        // WHAT THIS ARM ANSWERS, and what the control beside it demonstrates, are different windows -- said
-        // plainly so the row is never read as proving more than it does. THE WINDOW THE WITNESS RECOVERS is:
-        // the claim already APPENDED stands on the ledger, the attempt's WORKER EVENT LOG is present, and the
-        // REQUEST RECORD is absent (test fn a_dispatch_replayed_before_it_recorded_its_request_record_reuses_its_own_claim,
-        // crash_window) -- the state a dispatch interrupted between the append and the commit leaves, and the
-        // only window this head is claimed to recover. A record that EXISTS AND CANNOT BE DECODED is this arm:
-        // it asks the grain law what the launch declares and hands the standing of the already-appended claim
-        // to the commit's read-back -- which REFUSES such a record (step "request-binding": "the attempt's
-        // request record exists and cannot be read") rather than repairing it. No control here claims a
-        // corrupt record is repaired, because it is not.
         DispatchEstablishesBinding => grain_admission_answer(node_id: node_id, grain: grain)
-        // The same argument as the absent record, with the read's OWN cause carried into the refusal: a
-        // declaration that cannot be checked against the binding is not a declaration that passed.
         DispatchConsumesBinding =>
           if !grain_declares_a_leaf(grain: grain) {
             grain_admission_answer(node_id: node_id, grain: grain)
@@ -401,7 +260,6 @@ fn dispatch_declaration_admission_before_staging(
   }
 }
 
-// The guard's answer, re-spelled for a caller outside this module; the ONE grain law, one caller more.
 fn grain_admission_answer(node_id: RoadmapNodeId, grain: ClaimGrain) -> DispatchDeclarationAdmission {
   match dispatch_grain_admission(node_id: node_id, grain: grain) {
     DispatchGrainAdmitted { grain: admitted } => DispatchDeclarationAdmitted { grain: admitted }
@@ -409,9 +267,6 @@ fn grain_admission_answer(node_id: RoadmapNodeId, grain: ClaimGrain) -> Dispatch
   }
 }
 
-// A DECLARATION MEASURED AGAINST THE BINDING THE ATTEMPT CARRIES, by the carrier and not by the record's
-// say-so: the prior is ASKED (roadmap_event_operation_status writes nothing), and the answer is the same
-// rule the launch commit applies, so a resume cannot be admitted by a check the fresh dispatch would fail.
 fn declaration_against_binding(
   instance: HostDashboardInstance,
   node_id: RoadmapNodeId,
@@ -480,30 +335,10 @@ fn dispatch_claim_principals(cause: LaunchCause) -> DispatchClaimPrincipals {
   }
 }
 
-// THE OPERATION IDENTITY THE CLAIM IS APPENDED UNDER: one launch decision, one claim, forever. It is
-// derived from the attempt key alone -- and the attempt key is itself a digest over (node, ordinal)
-// (gunbc.roadmap.roadmap_attempt_key dispatch_attempt_key), so it is unique within the node's own
-// operation namespace, which is where the carrier keys receipts (operations/<node>/<operation>.json,
-// gunbc.roadmap.roadmap_event_carrier roadmap_event_operation_path). A retry of the same attempt re-derives
-// the same identity and is answered with the FIRST claim's id (EventAlreadyPresent); a second attempt of
-// the same node mints a different key and therefore a different claim, which is correct: a new attempt is
-// a new launch decision and gets its own ledger entry. URL-safe and short by construction (16 hex digest
-// chars under a fixed stem), so it cannot trip the carrier's 1–128 URL-safe wall; it is still checked
-// with the carrier's own predicate rather than a second copy of the rule.
 fn dispatch_claim_operation_identity(attempt_key: String) -> String {
   join(["dispatch-claim-", attempt_key], "")
 }
 
-// WHAT OPENING THE DISPATCH'S CLAIM ANSWERS. Held names the claim this launch binds to -- whether the
-// append committed it now or found the same command already on the log; refused names the step and the
-// guard's own words, and the launch fails closed on it.
-// GRAIN ADMITTED, OR THE REFUSAL IN THE GUARD'S OWN WORDS. This is the ONE place this leaf asks the grain
-// law (gunbc.roadmap.roadmap_decomposition roadmap_claimed_grain_admissible -- the same guard the human
-// assignment routes ask, gunbc.roadmap.roadmap_serve's assign route and gunbc.roadmap.roadmap_event_cli);
-// the spawn route asks IT before it stages an attempt (roadmap_belt_actuate belt_spawn_stage) and the claim
-// open asks it before it appends, so one law has two callers and no second grain law exists. The verdict is
-// re-spelled into this module's own type so a caller outside it can judge the answer without importing the
-// guard's vocabulary.
 type DispatchGrainAdmission
   = DispatchGrainAdmitted { grain: ClaimGrain }
   | DispatchGrainRefused { step: String, reason: String }
@@ -519,18 +354,6 @@ type DispatchClaimOpen
   = DispatchClaimHeld { claim: RoadmapEventId, opened: Bool }
   | DispatchClaimRefused { step: String, reason: String }
 
-// THE CLAIM A DISPATCH OPENS, AT THE REAL CONSUMER: through the guard the other two Claimed producers
-// ask (gunbc.roadmap.roadmap_serve's assign route and gunbc.roadmap.roadmap_event_cli), and then through
-// the one writer, gunbc.roadmap.roadmap_issue_command issue_command_apply. This function re-spells
-// NOTHING of the leaf law (it imports the guard) and NOTHING of the append law (it imports the writer):
-// what it owns is the decision to claim at all, the principals it declares, the operation identity, and
-// the revision it pinned -- the head its own read saw, so a log that moved under the dispatch is a
-// revision-conflict refusal and a retry, never a silent fork.
-//
-// THE ORDER OF THE CHECKS IS THE ORDER OF CHEAPNESS AND OF BLAME: the grain first (the declared leaf
-// either is the item's or the launch dies naming the guard's reason), then the history (a forked or
-// incomplete log cannot be appended to), then the operation identity (the carrier's own wall), then the
-// write. Each refusal names its step so a failed launch says where it died.
 fn dispatch_claim_open_for_instance(
   instance: HostDashboardInstance,
   node_id: RoadmapNodeId,
@@ -545,8 +368,6 @@ fn dispatch_claim_open_for_instance(
       let operation = dispatch_claim_operation_identity(attempt_key: attempt_key)
       let layout = roadmap_event_carrier_layout_for_instance(instance: instance)
       match roadmap_events_read(layout: layout, node: node_id) {
-        // The snapshot's standing is not a reason to refuse (request_binding_history_after_snapshot_close
-        // states why); its result is.
         read => match request_binding_history_after_snapshot_close(read: read) {
           EventsReadRefused { node: _, step, reason } =>
             DispatchClaimRefused { step: join(["dispatch-claim-", step], ""), reason: join(["the issue's event log could not be read (", step, "), so the claim this dispatch opens cannot be established: ", reason], "") }
@@ -558,9 +379,6 @@ fn dispatch_claim_open_for_instance(
                 if !roadmap_operation_identity_valid(operation: operation) {
                   DispatchClaimRefused { step: "dispatch-claim-operation", reason: join(["the operation identity ", operation, " is not the carrier's (1-128 URL-safe characters), so the claim could never be answered by a replay"], "") }
                 } else {
-                  // THE PIN IS THE HEAD THIS READ SAW: none when the log is empty (the append's expectation
-                  // is then slot-absent), the single head otherwise. More than one head is a fork, refused
-                  // above, so this never has to choose among candidates.
                   match roadmap_event_heads(envs: envelopes).first() {
                     Absent => dispatch_claim_append(
                       layout: layout, node_id: node_id, operation: operation, principals: principals,
@@ -579,10 +397,6 @@ fn dispatch_claim_open_for_instance(
   }
 }
 
-// THE ONE WRITE, and the two answers that mean the claim is held: the append that committed it, and the
-// replay the operation key answered with the first attempt's id. Any other answer refuses the launch: an
-// append that could not be made is not a launch whose claim is established, and the attempt must not run
-// without one it could later answer to.
 fn dispatch_claim_append(
   layout: RoadmapEventCarrierLayout,
   node_id: RoadmapNodeId,
@@ -608,23 +422,6 @@ fn dispatch_claim_append(
   }
 }
 
-// THE LAUNCH-TIME COMMIT (gunbc.roadmap.roadmap_belt_actuate belt_attempt_state_initialize_for_instance,
-// before the worker starts). The request arrives from the dispatch decision; the issue's log is
-// read only when the request names a claim, to establish it; the binding is written create-only.
-// A refusal here fails the launch.
-//
-// THE AUTOMATIC DISPATCH'S ARM OPENS ITS CLAIM FIRST, AND THE DURABLE RECORD ANSWERS A REPLAY BEFORE
-// ANY APPEND IS ASKED. The read of the attempt's own request record is the idempotence: a retry or a
-// replay of a dispatch that already committed finds its binding and returns it, opening nothing a second
-// time. Only an ABSENT record -- an attempt that has never been dispatched -- reaches the append, and the
-// append is itself keyed by an operation identity derived from the attempt key, so even a crash between
-// the append and the record's create cannot leave two claims: the replay's append is answered with the
-// first claim's own id (EventAlreadyPresent) and the record is then written under it.
-//
-// THE STAMP IS THE CALLER'S OBSERVED CLOCK. `recorded_at` is the moment the dispatch was decided, read by
-// the spawn (gunbc.roadmap.roadmap_belt_actuate belt_actuate_spawn_member clock_now_probed_at) and passed
-// down: a claim stamped by a guess is a claim whose ordering against the rest of the log is a guess too.
-// `cause` is the admitted launch's own cause, from the LaunchIdentity the admission minted.
 fn attempt_request_binding_commit_for_instance(
   instance: HostDashboardInstance,
   node_id: RoadmapNodeId,
@@ -636,15 +433,6 @@ fn attempt_request_binding_commit_for_instance(
   match request {
     LaunchAutonomous { grain } =>
       match attempt_request_binding_read_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key) {
-        // A READABLE RECORD IS NOT AN ADMISSION (merge review of 415ab108e2d, P1). The record says what an
-        // EARLIER launch decided for this attempt key; whether this dispatch's command is the same command the
-        // record rests on is the carrier's fact, never the record's. So the binding is first asked the question
-        // no write answers -- does it bind a claim at all -- and then the ONE authority that separates a replay
-        // of the same command (EventAlreadyPresent) from reuse of an operation identity under a different payload
-        // (operation-conflict) decides. An identical replay is answered with the original claim and appends
-        // nothing; a replay declaring a different leaf or answering a different cause is refused by the carrier;
-        // a historical autonomous binding is refused by this module, because keeping what it already authorized
-        // is not the same as letting it authorize a dispatch that owes a claim of its own.
         RequestBindingRead { binding } =>
           match binding {
             RequestAutonomous =>
@@ -661,14 +449,6 @@ fn attempt_request_binding_commit_for_instance(
                 principals: dispatch_claim_principals(cause: cause),
                 recorded_at: recorded_at,
               ) {
-                // THE SAME COMMAND ALREADY COMMITTED, and the OTHER COMMAND case, are judged by ONE rule (merge
-                // review of 377d61e9f10, P1): what the record may bind is exactly what the carrier says this
-                // attempt key's own dispatch operation committed. A dispatch that DECLARES a leaf is bound only
-                // to that claim, at that leaf, under its own author -- the carrier's same-command/conflict check
-                // decides, never the record alone. A dispatch that declares NOTHING is the timer or the operator
-                // RESUMING an attempt it already bound: it names no payload to contradict, so it consumes the
-                // claim its record already holds, whichever cause's head opened it. Either way the commit writes
-                // no ledger event: the prior was ASKED, not appended.
                 DispatchClaimPriorRan { claim: committed_id } =>
                   request_claim_bound_answer(
                     binding: binding,
@@ -685,8 +465,6 @@ fn attempt_request_binding_commit_for_instance(
                     committed_id: committed_id,
                     same_command: false,
                   )
-                // NOTHING RAN UNDER THIS DISPATCH'S OPERATION: whatever the record binds was opened elsewhere --
-                // a human assignment's claim, or another launch's. It is not this dispatch's to take.
                 DispatchClaimPriorNotRan { operation } =>
                   RequestBindingCommitRefused {
                     step: "request-binding-authority",

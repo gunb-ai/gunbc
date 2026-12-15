@@ -7,20 +7,12 @@ import v2.std.text { String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A RECORD FIELD MAY CARRY v1 parse_field's `[from "key"] [= default]` TAIL
-// (v2.extdeps.languages.dag dag_grammar_field_decl_list_helper). It PARSES, as v1 reads it; it does
-// NOT lower yet: the record refuses at the tail with body_lowering_reason_interface_member_unmodeled
-// (gunbc.recurring_failure_mode service_interface_member_has_no_carrier), so the tail is never
-// dropped while the type lowers. A record without a tail lowers as before.
 data default_source: String = "module probe.record_default\n\ntype Config {\n  headless: Bool = false\n  width: Int\n}\n"
 
 data from_key_source: String = "module probe.record_from_key\n\ntype Account {\n  unique_id: String from \"uniqueId\"\n}\n"
 
 data plain_source: String = "module probe.record_plain\n\ntype Plain {\n  width: Int\n}\n"
 
-// Each outcome is computed ONCE as a nullary value, enrolled WARM in
-// v2.workflow.floor_pure_producer_share, and each claim reads it (a claim that parsed its own source
-// is over the new-witness eval-step budget).
 fn default_parsed() -> Bool {
   match conservation_subject_of_text(path: "probe_record_default.dag", text: default_source).parsed {
     Accepted { value: _, diagnostics: _ } => true

@@ -4,64 +4,20 @@ import std.types { Bool, Int, String }
 import gunbc.compile_census_probe { blocking_class_census, census_verdict, census_verdict_all, total_blocking_census, census_exit}
 import std.process { ProcessExit }
 
-// WHAT A GENERIC CALL MUST ACCEPT, AND WHAT IT MUST REFUSE, ACROSS ARGUMENT ORDER.
-// Five rows about a generic call whose lambda argument comes before or after the argument
-// that binds its parameter: a left-bound lambda, a right-bound lambda, a left-bound chain
-// nested three deep, and an inner generic call that the outer call settles only through a
-// later argument, refused when inconsistent and accepted when consistent. Every row reads
-// only the blocking-diagnostic census of a compiled specimen, so nothing here depends on how
-// many rounds of argument typing a compiler runs or what decides them.
-// The inner-generic refusal is paired with a twin of the same shape typed consistently,
-// which must refuse nothing; without it, a compiler that refuses every lambda-bearing generic
-// call would pass the refusal. The direct lambda-return refusal over a fixed parameter is
-// owned by test.claim.lambda_return_solves_generic_witness and is not restated here.
-// The nested left-bound chain is here because it is the accepted case with the most
-// argument-typing work per line: nested generic calls whose inner generics each come from
-// the lambda's own return. Any diagnostic a compiler would emit twice, or emit for only one
-// nesting level, is visible here as a non-zero census on a program that type-checks.
-
 data left_bound_lambda_source: String = "module test.claim.gar_left_bound\nimport std.types { Int }\nfn gar_bind<T, R>(o: T, f: fn(T) -> R) -> R { f(o) }\nfn probe() -> Int { gar_bind(o: 1, f: fn(v) { v }) }\n"
 
 data right_bound_lambda_source: String = "module test.claim.gar_right_bound\nimport std.types { Int }\nfn gar_app<T, R>(f: fn(T) -> R, x: T) -> R { f(x) }\nfn probe() -> Int { gar_app(f: fn(v) { v }, x: 1) }\n"
 
 data nested_left_bound_chain_source: String = "module test.claim.gar_nested_left\nimport std.types { Int }\nfn gar_bind<T, R>(o: T, f: fn(T) -> R) -> R { f(o) }\nfn probe() -> Int {\n  gar_bind(o: 1, f: fn(a) {\n    gar_bind(o: a, f: fn(b) {\n      gar_bind(o: b, f: fn(c) { c })\n    })\n  })\n}\n"
 
-// THE SAME CHAIN, TWENTY DEEP. Each level's lambda body holds the next generic call, which is the shape of
-// the v2.std.compilers decode chains (`bind_outcome(o: .., f: fn(x) { bind_outcome(..) })`). A compiler
-// that re-infers a lambda body once per extra round of argument typing does work exponential in this
-// depth -- the seed's old two-round fold doubled per level, and did not finish this row in practical time --
-// while typing each argument once is linear in it. The census answer is the same either way (zero); what
-// this row adds is that the accepted answer arrives at all, which a bounded step makes observable.
 data deep_left_bound_chain_source: String = "module test.claim.gar_deep_left\nimport std.types { Int }\nfn gar_bind<T, R>(o: T, f: fn(T) -> R) -> R { f(o) }\nfn probe() -> Int {\n  gar_bind(o: 1, f: fn(a0) {\n    gar_bind(o: a0, f: fn(a1) {\n      gar_bind(o: a1, f: fn(a2) {\n        gar_bind(o: a2, f: fn(a3) {\n          gar_bind(o: a3, f: fn(a4) {\n            gar_bind(o: a4, f: fn(a5) {\n              gar_bind(o: a5, f: fn(a6) {\n                gar_bind(o: a6, f: fn(a7) {\n                  gar_bind(o: a7, f: fn(a8) {\n                    gar_bind(o: a8, f: fn(a9) {\n                      gar_bind(o: a9, f: fn(a10) {\n                        gar_bind(o: a10, f: fn(a11) {\n                          gar_bind(o: a11, f: fn(a12) {\n                            gar_bind(o: a12, f: fn(a13) {\n                              gar_bind(o: a13, f: fn(a14) {\n                                gar_bind(o: a14, f: fn(a15) {\n                                  gar_bind(o: a15, f: fn(a16) {\n                                    gar_bind(o: a16, f: fn(a17) {\n                                      gar_bind(o: a17, f: fn(a18) {\n                                        gar_bind(o: a18, f: fn(a19) {\n                                          a19\n                                        })\n                                      })\n                                    })\n                                  })\n                                })\n                              })\n                            })\n                          })\n                        })\n                      })\n                    })\n                  })\n                })\n              })\n            })\n          })\n        })\n      })\n    })\n  })\n}\n"
 
-// AN INNER GENERIC THE OUTER CALL SETTLES ONLY LATER. gar_ap binds R from its THIRD
-// argument (r: true), so at the moment the lambda argument is first read, R is still unset
-// and the body's inner gar_id(x: v) is typed against a context that the settlement later
-// changes. This is the row that distinguishes a compiler that re-reads the body against the
-// settled context from one that keeps its first reading: with the stale reading retained, the
-// body's inner call still says Int where the outer call has settled R := Bool, and the
-// declared Bool below would go unrefused. It is NOT compatible typing -- Int vs Bool -- so the
-// census must report exactly one blocking TypeMismatch.
 data inner_generic_settled_by_later_argument_source: String = "module test.claim.gar_inner_later\nimport std.types { Bool, Int }\nfn gar_id<U>(x: U) -> U { x }\nfn gar_ap<T, R>(f: fn(T) -> R, x: T, r: R) -> R { r }\nfn probe() -> Bool { gar_ap(f: fn(v) { gar_id(x: v) }, x: 1, r: true) }\n"
 
-// THE SAME SHAPE, TYPED CONSISTENTLY. Only x changes (true, so U := Bool throughout). This
-// is what stops the claim above from being greened by an over-eager refusal: a compiler
-// that simply reports a TypeMismatch on every lambda argument would pass the case above and
-// FAIL this one. Zero blocking diagnostics is the only acceptable answer here.
 data inner_generic_compatible_control_source: String = "module test.claim.gar_inner_later_ok\nimport std.types { Bool, Int }\nfn gar_id<U>(x: U) -> U { x }\nfn gar_ap<T, R>(f: fn(T) -> R, x: T, r: R) -> R { r }\nfn probe() -> Bool { gar_ap(f: fn(v) { gar_id(x: v) }, x: true, r: true) }\n"
 
-// An EMPTY LIST AT A PARAMETER ONLY A LATER LAMBDA BINDS (the fold_list shape: `empty: A`, A otherwise fixed only
-// by `cons`). Each argument is typed once, so the literal is typed while A is still unbound; it is typed without
-// an expected type, binds A to a list, and the lambda is typed against that. Typed against the bare A it would be
-// refused as not a collection, which the seed's old second round hid by retyping it. A lambda returning a scalar
-// there is accepted by the seed before and after this schedule: #gunbc.recurring_failure_mode.a_lambda_return_is_unjudged_against_a_generic_bound_to_a_list_of_an_unresolved_element::a_lambda_return_is_unjudged_against_a_generic_bound_to_a_list_of_an_unresolved_element
 data empty_list_before_its_binding_lambda_source: String = "module test.claim.gar_empty_before\nimport std.types { Int, List }\nfn gar_snoc<T>(xs: List<T>, item: T) -> List<T> { xs }\nfn gar_fold<T, A>(xs: List<T>, empty: A, cons: fn(A, T) -> A) -> A { empty }\nfn probe() -> List<Int> { gar_fold(xs: [1, 2], empty: [], cons: fn(acc, x) { gar_snoc(xs: acc, item: x) }) }\n"
 
-// A LAMBDA WHOSE RETURN ALONE BINDS THE CALL'S RESULT, RETURNING `Present { .. }` OR `Absent`. Typed once, the
-// lambda body has no expected return (U is bound by nothing else), so its `if` joins the two arms with no
-// expected type -- the shape of gunbc.spool_queue spool_chain_successor's zip_map lambda, refused by the
-// seed after gunbc#17412 until the branch join identified an imported Absent as Optional
-// (test.claim.optional_branch_join_witness owns the join itself).
 data lambda_return_joins_present_and_absent_source: String = "module test.claim.gar_present_absent\nimport std.types { Int, Bool }\nimport std.optional { Optional, Absent, Present }\nfn gar_apply<T, U>(x: T, f: fn(T) -> U) -> U { f(x) }\nfn probe(c: Bool) -> Int? {\n  let r = gar_apply(x: 1, f: fn(v) { if c { Present { value: v } } else { Absent } })\n  r\n}\n"
 
 test fn a_lambda_whose_return_alone_binds_the_result_may_join_present_and_absent() -> ProcessExit {
@@ -99,21 +55,14 @@ test fn an_inner_generic_settled_by_a_later_argument_stays_accepted_when_consist
   census_exit(census_verdict(census: total_blocking_census(source: inner_generic_compatible_control_source), holds: fn(n) { n == 0 }))
 }
 
-// A FOLD'S INIT IS TYPED ONCE. A fold nested in another fold's init is typed once per level: the call
-// typed a declared `fold`'s init twice (its fold-specific typing, then its argument), and a builtin fold
-// whose step is a named function the same way, so twenty levels cost 2^20 inits.
 data deep_declared_fold_in_init_source: String = "module test.claim.gar_deep_declared_fold\nimport std.types { Int, List }\nfn fold<T, A>(xs: List<T>, init: A, f: fn(A, T) -> A) -> A { init }\nfn gar_step(acc: Int, x: Int) -> Int { acc }\nfn probe() -> Int { fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: 0, f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step) }\n"
 
 data deep_named_step_fold_in_init_source: String = "module test.claim.gar_deep_named_step_fold\nimport std.types { Int, List }\nfn gar_step(acc: Int, x: Int) -> Int { acc }\nfn probe() -> Int { fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: 0, f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step) }\n"
 
-// The builtin fold's init keeps its typing under the call's expected type: `[]` is a list of Int here.
 data named_step_fold_empty_init_source: String = "module test.claim.gar_named_step_fold_empty_init\nimport std.types { Int, List }\nfn gar_snoc_step(acc: List<Int>, x: Int) -> List<Int> { acc }\nfn probe() -> List<Int> { fold([1], init: [], f: gar_snoc_step) }\n"
 
-// A declared fold still judges its init against its step.
 data declared_fold_wrong_init_source: String = "module test.claim.gar_declared_fold_wrong_init\nimport std.types { Bool, Int, List }\nfn fold<T, A>(xs: List<T>, init: A, f: fn(A, T) -> A) -> A { init }\nfn gar_step(acc: Int, x: Int) -> Int { acc }\nfn probe() -> Int { fold(xs: [1], init: true, f: gar_step) }\n"
 
-// A LOCAL FUNCTION VALUE NAMED `fold` IS NOT THE BUILTIN. Its arguments carry no accumulator relation to the
-// call's result, so its `[]` is typed as any local callee's would be: the same call through `apply` is the control.
 data local_fold_value_empty_list_source: String = "module test.claim.gar_local_fold_value\nimport std.types { Int, List }\nfn probe(fold: fn(Int, List<Int>, Int) -> Int) -> Int { fold(1, [], 0) }\n"
 
 data local_apply_value_empty_list_source: String = "module test.claim.gar_local_apply_value\nimport std.types { Int, List }\nfn probe(apply: fn(Int, List<Int>, Int) -> Int) -> Int { apply(1, [], 0) }\n"

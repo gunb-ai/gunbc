@@ -23,47 +23,6 @@ import gunbc.roadmap.roadmap_session_placement {
 import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, json_int, serialize_json }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable }
 
-// ONE OWNERSHIP RECORD FOR AN ATTEMPT'S WORKTREE (gunbc.recurring_failure_mode
-// an_attempt_worktree_has_no_owner_until_the_attempt_state_exists).
-//
-// THE INVARIANT: the worktree is recorded under the attempt BEFORE `git worktree add` runs, so a kill
-// at any later instant leaves a record that names the tree, and every release is derived from that
-// record. The record is a create-only CAS slot written through the sealed attempt writer
-// (attempt_open_payload, the route gunbc.dispatch_credential_acquisition already inhabits with its
-// own codec); this module adds a payload and a codec, not a store, a CAS or an identity. The
-// attempt's identity is slice 1's (DispatchOwned: node and attempt key), the worktree PATH stays
-// derived from it (dispatch_worktree_path_for_instance) and is recorded only so that a mismatch can
-// refuse: a release is never derived from the recorded path alone.
-//
-// The worker process needs no second record. Its unit name is session_unit of the same node and
-// attempt, recorded by the placement record BEFORE the unit is started (session_placement_record_write)
-// and collected from that record by gunbc.roadmap.roadmap_session_activation_ensure; this module only
-// READS that standing to know whether the tree may be released.
-//
-// THE DECISION TABLE (record R, tree T, worker W; every row that is not Apply keeps the tree):
-//
-//   R absent,  T present                         -> Refuse, KEPT (legacy or debris: the slice-4 sweep owns it)
-//   R absent,  T absent                          -> Noop
-//   R unreadable, foreign or path mismatch       -> Refuse, KEPT
-//   R open,    T absent, W in flight             -> Noop (the add may be in flight)
-//   R open,    T absent, W never started/ended   -> Apply: close the record (nothing was acquired or it is gone)
-//   R closed,  T absent                          -> Noop
-//   R closed,  T present                         -> Refuse, KEPT (someone else made it; the record no longer names it)
-//   R open,    T present, W live or in flight    -> Noop
-//   R open,    T present, W unknown              -> Refuse, KEPT
-//   R open,    T present, W ended, capture owed  -> Noop (release waits on the capture commit)
-//   R open,    T present, W ended, capture unknown -> Refuse, KEPT
-//   R open,    T present, W ended/never started, dirty / unpushed commits / unobserved -> Refuse, KEPT
-//   R open,    T present, W ended/never started, clean branch or pushed, capture settled -> Apply: remove
-//                                                  exactly the derived path WITHOUT force, read back absent, close the record
-//
-// REMOVAL ORDER: the tree is removed first and the record closed after the readback finds the tree
-// absent, so a kill between the two leaves an open record over an absent tree, which the next pass
-// closes. The reverse order would leave a tree no record names.
-//
-// SCAFFOLD: the observation seams (tree_of, content_of, remove, capture_of) are supplied by the belt
-// so this module imports no host; retirement condition: the belt's host adapters become one typed
-// worktree observation surface in extdeps, at which point the seams are that surface's operations.
 type WorktreeClaim {
   identity: String
   node_id: String
@@ -75,7 +34,6 @@ type WorktreeClaim {
   state: AttemptState
 }
 
-// The reference is the worktree's own directory name, so the record and the tree it owns share one name.
 fn worktree_claim_reference(node_id: String, attempt_key: String) -> String {
   join([node_id, "-a", attempt_key], "")
 }
@@ -189,8 +147,6 @@ fn worktree_claim_read(claims: WorktreeClaimStore, reference: NonEmptyStr) -> Wo
   }
 }
 
-// THE CLAIM IS WRITTEN FIRST, create-only, and read back by the caller's next step. A duplicate
-// reference is a lost race, never an overwrite of another attempt's claim.
 fn worktree_claim_open(claims: WorktreeClaimStore, claim: WorktreeClaim) -> AttemptTransition {
   attempt_open_payload(store: claims.slots, record: claim, codec: worktree_claim_codec())
 }
@@ -199,16 +155,6 @@ fn worktree_claim_close(claims: WorktreeClaimStore, reference: NonEmptyStr, expe
   attempt_terminate_payload(store: claims.slots, reference: reference, expected: expected, verdict: AttemptRecovered, detail: detail, codec: worktree_claim_codec())
 }
 
-// A CLAIM REOPENS WHEN THE SAME ATTEMPT IS RESUMED AFTER ITS WORKTREE WAS REAPED BY THE OLD, WRONG
-// SETTLEMENT (which read 'capture committed' as 'the attempt ended'). The caller supplies the same
-// fresh-timed claim it would open -- the fold commits it back to reserved at generation n+1 under a CAS
-// on the observed generation, keeping the whole generation line (§3b), admitting only a terminal claim
-// at that exact generation and refusing a live (reserved/launching) one. It is the codec-generic
-// attempt_reopen_settled_payload specialised to WorktreeClaim (§2); the session-placement slot reopen is a
-// second codec of the same payload and does not exist yet -- it lands with the settle-before-acquire work
-// (adhoc-128c25f2, M4), which must call the payload, not redefine it. CONSUMER: the belt's same-key worktree
-// restore (PR 15943, the Restore plan arm) reopens a wrongly-released claim through this; until that lands the
-// only caller is attempt_worktree_claim_wet_witness.
 fn worktree_claim_reopen_settled(claims: WorktreeClaimStore, reference: NonEmptyStr, expected: CasGeneration, claim: WorktreeClaim) -> AttemptTransition {
   attempt_reopen_settled_payload(
     store: claims.slots,
@@ -228,8 +174,6 @@ fn worktree_claim_new(node_id: String, attempt_key: String, worktree_path: Strin
   }
 }
 
-// THE BELT'S WRITE-BEFORE-ACQUIRE: the claim is written and read back as THIS attempt's open record
-// before the caller may run `git worktree add`; anything else refuses the spawn step.
 type WorktreeClaimWritten
   = WorktreeClaimRecorded
   | WorktreeClaimNotRecorded { detail: String }
@@ -251,8 +195,6 @@ fn worktree_claim_record_before_add(claims: WorktreeClaimStore, claim: WorktreeC
     AttemptTransitionRefused { detail } => WorktreeClaimNotRecorded { detail: detail }
   }
 }
-
-// ── OBSERVATIONS THE DECISION READS, each a closed standing ─────────────────────────────────────
 
 type ClaimRemoval
   = ClaimRemoved
@@ -282,15 +224,6 @@ type ClaimCapture
   | ClaimCaptureOwed { detail: String }
   | ClaimCaptureUnknown { detail: String }
 
-// THE SINGLE LINEAGE-ENDED DERIVATION, AS SEEN BY THE CLAIM RELEASE. The claim pass may release/close a
-// record ONLY for a lineage that has genuinely ENDED. A worker's UNIT merely finishing (or its session
-// release settling, or the unit lifecycle reading ended) is NOT lineage-end: a resumable worker whose unit
-// ended keeps its claim, so its tree is never reclaimed out from under a session that will resume or be
-// restored (operator ruling M3: losing a resumable worker's tree is a defect). This coproduct is deliberately
-// THREE-VALUED so an unreadable ledger or a missing attempt row reads as UNKNOWN -- which the release treats
-// as KEPT with a typed reason, never as 'ended' (DESIGN §5: fail closed, never fabricate an ending). It is
-// derived in exactly one place (belt_lineage_standing over the single ContinuationPlan), and the release reads
-// ONLY this -- no second 'is it ended' rule lives in the claim classifier.
 type LineageStanding
   = LineageStandingEnded
   | LineageStandingOpen
@@ -304,10 +237,6 @@ fn worktree_claim_worker_standing(
   deadline: EpochSecs,
   standing: LineageStanding,
 ) -> ClaimWorker {
-  // THE SINGLE GATE: a unit's end only ENDS the claim when the ONE lineage-ended derivation agrees. When the
-  // lineage is open (resumable, awaiting resume/restore) the unit having finished is NOT an ended claim -- it
-  // is in flight (kept); when the lineage is UNKNOWN (unreadable ledger / missing row) the claim is kept with
-  // a typed reason, never released on a guess (operator ruling M3).
   let ended_gate = match standing {
     LineageStandingEnded => ClaimWorkerEnded
     LineageStandingOpen => ClaimWorkerInFlight
@@ -342,8 +271,6 @@ fn worktree_claim_worker_standing(
       }
   }
 }
-
-// ── THE PURE DECISION ───────────────────────────────────────────────────────────────────────────
 
 type WorktreeClaimPlan
   = ClaimRemoveTree { path: String, reason: String }
@@ -449,8 +376,6 @@ fn worktree_claim_classify_release(path: String, content: ClaimContent, reason: 
   }
 }
 
-// ── APPLY, READBACK, THE PASS ───────────────────────────────────────────────────────────────────
-
 type WorktreeClaimOutcome
   = WorktreeClaimNoop { subject: String, why: String }
   | WorktreeClaimRemoved { subject: String, detail: String }
@@ -466,8 +391,6 @@ fn worktree_claim_close_recorded(claims: WorktreeClaimStore, reference: String, 
   worktree_claim_close(claims: claims, reference: reference as NonEmptyStr, expected: generation, detail: detail)
 }
 
-// ONE ATTEMPT: observe, decide, apply, read back. The readback of a removal is the tree observed
-// absent AFTER the remove, independent of the remove's own report.
 fn worktree_claim_ensure_one(
   claims: WorktreeClaimStore,
   node_id: String,
@@ -527,11 +450,6 @@ fn worktree_claim_ensure_one(
   }
 }
 
-// THE PASS enumerates the claim store -- the attempts' own records -- never the worktree population, so
-// a tree no claim names is not even a subject. node and attempt are READ FROM the record; ensure_one
-// re-derives the reference from them and the classification keeps any record that does not match.
-// The worker's standing is the slice-1 placement record plus the unit manager, read through the same
-// seams the activation ensure uses; this pass owns no unit.
 fn worktree_claim_ensure_pass_at(
   stores: SessionPlacementStores,
   claims: WorktreeClaimStore,
@@ -553,9 +471,6 @@ fn worktree_claim_ensure_pass_at(
           match worktree_claim_read(claims: claims, reference: k) {
             WorktreeClaimHeld { claim: c, generation: _ } =>
               match session_reference_ordinal(reference: c.reference, node_id: c.node_id, attempt_key: c.attempt_key) {
-                // A claim binds the unit it covers; PROVE its reference is one of this attempt's own names
-                // and take the ordinal it names, so a resumed worker's claim is checked on its resumed unit
-                // name. A reference this attempt's naming cannot produce is foreign -- the claim is kept.
                 Absent => WorktreeClaimKept { subject: k as String, reason: "the claim's reference is not a unit this attempt's naming can produce; it is kept" }
                 Present { value: ordinal } =>
                   match session_unit_wire(node_id: c.node_id, attempt_key: c.attempt_key, ordinal: ordinal) {

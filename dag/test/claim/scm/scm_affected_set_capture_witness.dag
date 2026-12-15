@@ -1,17 +1,5 @@
 module test.claim.scm.scm_affected_set_capture_witness
 
-// THE AFFECTED-SET CAPTURE (2026-10-03), proven over a PLANTED LARGE REPOSITORY with a READER THAT
-// RECORDS WHAT IT WAS ASKED FOR. The srv2 belt's candidate capture decoded every object shard of the
-// project repository to record one candidate, and every tick died at its 90-minute TimeoutStart once
-// the repository outgrew a tick. The capture's demand is now: the v8 index (commits, allocator,
-// selections, object roster), the base commit's manifest from its own singleton shard, and the shard
-// of any re-bound content the repository already holds. These claims establish that shape at the
-// interface where it is decided -- gunbc.scm.repository_load object_demand and materialize_planned,
-// fed by a planted reader instead of the filesystem -- and that every underivable demand refuses
-// rather than widening. The effectful reader (materialize_objects) reads exactly the plan's shards;
-// its real-path inhabitance is the measurement over a copy of srv2's projects store, which the PR
-// names by its instrument.
-
 import std.types { Bool, String, Int, List, NonEmptyStr, Map }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.minted_identity { MintedIdAllocator }
@@ -62,18 +50,9 @@ import extdeps.filesystem.filesystem_io { Filesystem }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE REAL REPOSITORY IS SMALL AND THE MASS IS SUPPLIED (gunbc.design_argument::single_authority, a witness discriminates at
-// one interface). The claims are about the READ PLAN, whose inputs are the roster and the commit
-// table; building a thousand-file repository through the production verbs per claim measured ~1.8M
-// eval steps and taught nothing the plan does not already see. So a small repository is built for
-// real (its manifest, sources and commits are what the reader returns), and the repository's mass is
-// supplied as roster rows -- persisted objects in shards the plan must NEVER ask for. The real-path
-// inhabitance of the reader is the measurement over a copy of srv2's projects store
-// (gunbc.scm.repository_convert scm_capture_demand_cli), named in the PR.
 data planted_files: Int = 6
 data planted_mass: Int = 300
 data planted_mass_batch: Int = 100
-// The append claim needs only that old rows and shards are carried forward, so one mass shard suffices.
 data planted_mass_for_append: Int = 30
 
 fn planted_mass_hex(i: Int) -> String {
@@ -83,7 +62,6 @@ fn planted_mass_hex(i: Int) -> String {
 
 type PlantedMassAcc { rows: Map<String, RosteredObject>, shards: List<String>, shard_seen: Map<String, Bool> }
 
-// k persisted sources the real repository never names, in shards of planted_mass_batch rows each.
 fn with_planted_mass(indexed: RepositoryEnvelope, k: Int) -> RepositoryEnvelope {
   let acc = fold(planted_indices(n: k, i: 0, acc: []), init: PlantedMassAcc { rows: rows_by_digest(rows: store_rostered_rows(store: indexed.store)), shards: [], shard_seen: empty_map() }, f: fn(acc, i) {
     match fnv1a64_structural_hex_digest(hex: planted_mass_hex(i: i)) {
@@ -130,8 +108,6 @@ fn planted_entries(sources: List<AuthoredSourceObjectRef>) -> List<CorpusManifes
   }).entries)
 }
 
-// THE PLANTED BASE: n authored sources and one root commit freezing them, built by the production
-// verbs (batch store, manifest store, commit_staged) -- the same population a belt seed writes.
 fn planted_base(n: Int) -> RepositoryEnvelope? {
   match store_authored_sources_batch(store: empty_store(), texts: map(planted_indices(n: n, i: 0, acc: []), i => planted_text(i: i))) {
     SourceBatchCollision { identity: _ } => none
@@ -160,8 +136,6 @@ fn planted_base(n: Int) -> RepositoryEnvelope? {
   }
 }
 
-// THE INDEXED LOAD, PURE: the v8 index as the writer emits it, parsed back, decoded over a store
-// holding NO object -- exactly what load_repository_indexed builds from the index file alone.
 fn indexed_of(whole: RepositoryEnvelope) -> RepositoryEnvelope? {
   match parse_json_document(s: serialize_json(v: encode_repository_v8(repo: whole))) {
     JsonDocumentUnreadable { gap: _ } => none
@@ -181,8 +155,6 @@ fn indexed_of(whole: RepositoryEnvelope) -> RepositoryEnvelope? {
   }
 }
 
-// THE RECORDING READER: answers a shard digest with the planted shard's members, from the same
-// partition the writer persisted. The list of digests handed to it IS the read population.
 fn planted_read(whole: RepositoryEnvelope, digests: List<String>) -> List<ShardContent> {
   let partition = shard_partition(objects: whole.store.objects)
   map(digests, d => ShardContent {
@@ -210,8 +182,6 @@ fn demand_shard_count(repo: RepositoryEnvelope, identities: List<ObjectId>) -> I
   }
 }
 
-// HOW MANY OBJECTS THE READER DECODES to answer a demand: the sum over the shards it is asked for.
-// A manifest batched beside its sources would answer 1 shard and hundreds of objects.
 fn demanded_objects_read(whole: RepositoryEnvelope, repo: RepositoryEnvelope, identities: List<ObjectId>) -> Int {
   match object_demand(store: repo.store, identities: identities) {
     ObjectDemandUnderivable { identity: _ } => -1
@@ -234,9 +204,6 @@ test fn an_indexed_load_holds_no_object_and_rosters_every_one() -> Bool {
   }
 }
 
-// THE COST SHAPE: the capture's demand on history is ONE shard holding ONE object -- the base
-// manifest's singleton -- for the real repository alone and for the same repository carrying 300 more
-// persisted objects in three more shards. The demand does not move with the repository.
 test fn the_capture_demand_is_one_manifest_shard_at_any_repository_size() -> Bool {
   match planted_base(n: planted_files) {
     Absent => false
@@ -258,12 +225,6 @@ test fn the_capture_demand_is_one_manifest_shard_at_any_repository_size() -> Boo
   }
 }
 
-// THE CAPTURE, END TO END OVER THE PARTIAL STORE, COUNTED BY THE READER. One path re-bound to new
-// bytes (never held: no read) and one re-bound to bytes another path already holds (held: its batch
-// shard is read, once, so the identity law can compare). The reader is asked for exactly two of the
-// repository's five shards and never for a mass shard; the commit is minted with completeness
-// answered from the roster for the untouched entries; and the append-only re-index rosters exactly
-// the two new objects in two new shards while carrying every old row and shard forward.
 test fn a_capture_over_a_planted_repository_reads_only_the_affected_shards() -> Bool {
   match planted_base(n: planted_files) {
     Absent => false
@@ -293,11 +254,6 @@ test fn a_capture_over_a_planted_repository_reads_only_the_affected_shards() -> 
   }
 }
 
-// THE MINT AND THE APPEND OVER THE PARTIAL STORE, split from the read claim above so each stays one
-// interface: given the materialized base manifest and the re-bound source (the same two shards the
-// read plan named), the commit mints with completeness answered from the roster for the untouched
-// entries, and the append-only re-index rosters exactly the two new objects in two new shards while
-// carrying every old row and shard forward.
 test fn a_capture_over_a_partial_store_mints_and_appends_only_the_new_objects() -> Bool {
   match planted_base(n: planted_files) {
     Absent => false
@@ -389,8 +345,6 @@ fn appended_index_rosters_exactly_the_new_objects(minted: RepositoryEnvelope, ol
   }
 }
 
-// AN UNDERIVABLE DEMAND REFUSES; IT NEVER WIDENS. An identity the store neither holds nor rosters
-// names no shard, and the plan refuses with that identity rather than reading every shard to look.
 test fn an_identity_neither_resident_nor_rostered_refuses_the_demand() -> Bool {
   match planted_base(n: planted_files) {
     Absent => false
@@ -408,8 +362,6 @@ test fn an_identity_neither_resident_nor_rostered_refuses_the_demand() -> Bool {
   }
 }
 
-// A PARTIAL STORE CANNOT BE WRITTEN WHOLE: the whole-store encoder would roster away every object the
-// store does not hold, so it refuses, typed; the append-only encoder is the only route.
 test fn the_whole_store_encoder_refuses_a_partial_store() -> Bool {
   match planted_base(n: planted_files) {
     Absent => false
@@ -426,8 +378,6 @@ test fn the_whole_store_encoder_refuses_a_partial_store() -> Bool {
   }
 }
 
-// A v7 INDEX CARRIES NO OBJECT ROSTER, AND THE INDEXED LOAD REFUSES IT BY NAME rather than falling
-// back to decoding every shard: the committed v7 fixture refuses as RepositoryIndexHasNoObjectRoster.
 test fn a_v7_index_refuses_the_indexed_load_as_rosterless() -> Bool {
   let decoded_absent = match planted_base(n: planted_files) {
     Absent => false
@@ -450,9 +400,6 @@ test fn a_v7_index_refuses_the_indexed_load_as_rosterless() -> Bool {
     }
 }
 
-// COMPLETENESS FROM THE ROSTER IS THE SAME THREE-ARM ANSWER: a rostered source resolves, a rostered
-// manifest at a source's locator is the wrong kind, and an identity the roster does not name is
-// missing -- located by path in both refusals.
 test fn completeness_answers_from_the_roster_by_kind() -> Bool {
   let source = scm_object_identity(object: authored_source_object(text: "a rostered source"))
   let entry = CorpusManifestEntry {
@@ -475,8 +422,6 @@ test fn completeness_answers_from_the_roster_by_kind() -> Bool {
   resolved && wrong_kind && missing
 }
 
-// THE WHOLE LOAD CHECKS THE ROSTER AGAINST THE SHARDS: a roster placing an object in a different
-// shard than the one holding it is caught there, the one route that reads every shard.
 test fn a_roster_disagreeing_with_its_shard_is_caught_by_the_whole_load() -> Bool {
   match planted_base(n: planted_files) {
     Absent => false
@@ -498,25 +443,14 @@ test fn a_roster_disagreeing_with_its_shard_is_caught_by_the_whole_load() -> Boo
   }
 }
 
-// THE COMMITTED v8 FIXTURE IS THE WRITER'S OWN BYTES for an empty repository, so the guarded save's
-// idempotent rewrite over it (test.claim.scm_repository_save_real_execution_witness) writes what is
-// already there.
 test fn the_committed_v8_fixture_is_the_writers_bytes() -> Bool {
   Filesystem.Read(path: scm_sv_v8_fixture_path).content == serialize_json(v: encode_repository_v8(repo: empty_repository()))
 }
 
-// THE WRITER NOW EMITS v9 (the typed intake record), so the committed v9 fixture is the one the
-// guarded save rewrites idempotently; the v8 file above stays the frozen v8 encoder's bytes.
 test fn the_committed_v9_fixture_is_the_writers_bytes() -> Bool {
   Filesystem.Read(path: scm_sv_v9_fixture_path).content == serialize_json(v: encode_repository_v9(repo: empty_repository()))
 }
 
-// THE COLLISION WALL OVER A PARTIAL STORE (ruling on #13111). A producer that inserts under an
-// identity the roster already holds, WITHOUT reading the persisted object back, cannot have its object
-// compared -- so the append-only save refuses it rather than keeping the roster's row (Old) while the
-// in-memory state was built from New. Planted two ways at the test boundary: the same bytes (the
-// store cannot know they are the same without reading them), and a roster row recording a different
-// KIND under the identity the new object derives.
 test fn an_unmaterialized_insert_under_a_rostered_identity_cannot_be_saved() -> Bool {
   match planted_base(n: planted_files) {
     Absent => false
@@ -553,8 +487,6 @@ test fn an_unmaterialized_insert_under_a_rostered_identity_cannot_be_saved() -> 
   }
 }
 
-// THE POSITIVE CONTROL: the same insert AFTER materializing the persisted object is compared, dedups,
-// and saves -- rostering nothing new for it.
 test fn a_materialized_insert_under_a_rostered_identity_is_idempotent() -> Bool {
   match planted_base(n: planted_files) {
     Absent => false
@@ -610,11 +542,6 @@ fn rebound_texts(from: Int, to: Int) -> Map<String, String> {
   fold(planted_indices(n: to, i: from, acc: []), init: empty_map(), f: fn(m, i) { map_insert(m, join(["src/planted/file_", to_string(i), ".dag"], ""), planted_text(i: i)) })
 }
 
-// THE REBIND'S SHARD DEMAND IS DERIVED FROM THE WHOLE CHANGE POPULATION, so a shard holding k of its
-// re-bound members is planned once. The srv2 recapture demanded each re-bound identity separately
-// and read the one shard k times (30x for the largest). The control is the receipt shape: the
-// population demanded together names exactly one shard, while the same identities demanded one at a
-// time name k -- the count the per-path route paid.
 test fn a_rebound_population_plans_each_shard_once() -> Bool {
   match planted_base(n: planted_files) {
     Absent => false

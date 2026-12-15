@@ -4,32 +4,6 @@ import std.types { List }
 import std.dissolution { unbound_dissolution }
 import std.roster_frontier { FrontierRow, frontier_rows_for_decls }
 
-// THE MODEL LANDS BEFORE THE RUN, AND THIS IS WHAT SAYS SO RATHER THAN LEAVING IT IMPLIED.
-//
-// Every declaration below has exactly one consumer and it is the same one: the read-only
-// first-contact converge against Mt. Jade's factory BMC. That run is NOT in this change, by
-// operator instruction - the window it was built for closed, and shipping the run without a
-// window would mean landing an effectful entry point nobody is positioned to execute.
-//
-// So these are a declared frontier with ONE shared trigger rather than eleven guesses, and the
-// trigger is a capability and not an artifact (gunbc.design_argument::guarantee_ladder (no silent regression)): the converge existing is not
-// enough, it must READ these on the path that actually probes the controller. A converge that
-// imports the discriminator and then decides a family some other way would satisfy an
-// artifact-shaped trigger while the capability stayed dead.
-//
-// THE THREE EXTDEPS OPERATIONS ARE NOT ROSTERED HERE and that is deliberate: service operations
-// are not data or fn declarations, and the census that produced this roster reads those two
-// forms. Their consumer is the same run, and their absence from this list is a gap in the census
-// rather than a claim that they are consumed - stated so the next reader does not take the
-// roster's silence as coverage.
-
-// RETIRED 2026-10-03: discriminate_family and family_standing_from_discrimination. Their trigger was
-// a decoded Manager response folded through the discriminator, and the receipt that fired it is the
-// HISTORICAL capture gunbc.machine_intake.mtjade1_access_observation
-// read_mtjade1_recorded_manager_identity: artifacts/bmc/mtjade1-redfish-manager-self-2026-10-03.json,
-// digest-checked, decoded and bound to mtjade1's observed BMC link before
-// mtjade1_firmware_family_standing calls them. A live converge is no longer this row's trigger.
-
 data jade_first_contact_frontier_rows: List<FrontierRow> = concat(
   frontier_rows_for_decls(
     module_path: "gunbc.machine_intake.bmc_firmware_family_discriminator",
