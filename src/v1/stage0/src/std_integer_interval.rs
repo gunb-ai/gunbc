@@ -340,7 +340,10 @@ pub fn decimal_nonzero_double(m: Rc<DecimalNonZeroMagnitude>) -> Rc<DecimalNonZe
             ..
         } => match (*nonzero_decimal_digit_double_lead(m.lead.clone(), tail_carry.clone())).clone()
         {
-            NonZeroDoubleLead::NonZeroDoubleStays { lead: lead, .. } => {
+            crate::std_integer_interval::NonZeroDoubleLead::NonZeroDoubleStays {
+                lead: lead,
+                ..
+            } => {
                 let __rb_0_0 = lead.clone();
                 let __rb_1_0 = doubled_tail.clone();
                 let mut __rb_h = m;
@@ -358,7 +361,10 @@ pub fn decimal_nonzero_double(m: Rc<DecimalNonZeroMagnitude>) -> Rc<DecimalNonZe
                 }
                 __rb_h
             }
-            NonZeroDoubleLead::NonZeroDoubleOverflows { pushed: pushed, .. } => {
+            crate::std_integer_interval::NonZeroDoubleLead::NonZeroDoubleOverflows {
+                pushed: pushed,
+                ..
+            } => {
                 let __rb_0_0 = NonZeroDecimalDigit::NonZeroD1;
                 let __rb_1_0 = Rc::new({
                     let mut __cons_v = (*doubled_tail.clone()).clone();
@@ -595,17 +601,17 @@ pub fn decimal_digit_list_compare(
                                 let right_head =
                                     __tco_focus_right.index(__tco_cursor_right + 0).clone();
                                 match decimal_digit_compare(left_head.clone(), right_head.clone()) {
-                                    Ordering::Equal => {
+                                    crate::std_algebra::Ordering::Equal => {
                                         let __tco_0 = __tco_cursor_left + 1;
                                         let __tco_1 = __tco_cursor_right + 1;
                                         __tco_cursor_left = __tco_0;
                                         __tco_cursor_right = __tco_1;
                                         continue;
                                     }
-                                    Ordering::Less => {
+                                    crate::std_algebra::Ordering::Less => {
                                         break Ordering::Less;
                                     }
-                                    Ordering::Greater => {
+                                    crate::std_algebra::Ordering::Greater => {
                                         break Ordering::Greater;
                                     }
                                 }
@@ -636,11 +642,11 @@ pub fn decimal_nonzero_magnitude_compare(
                     integer_nonzero_decimal_digit_widen(left.lead.clone()),
                     integer_nonzero_decimal_digit_widen(right.lead.clone()),
                 ) {
-                    Ordering::Equal => {
+                    crate::std_algebra::Ordering::Equal => {
                         decimal_digit_list_compare(left.tail.clone(), right.tail.clone())
                     }
-                    Ordering::Less => Ordering::Less,
-                    Ordering::Greater => Ordering::Greater,
+                    crate::std_algebra::Ordering::Less => Ordering::Less,
+                    crate::std_algebra::Ordering::Greater => Ordering::Greater,
                 }
             }
         }
@@ -649,9 +655,9 @@ pub fn decimal_nonzero_magnitude_compare(
 
 pub fn ordering_invert(ordering: Ordering) -> Ordering {
     match ordering.clone() {
-        Ordering::Less => Ordering::Greater,
-        Ordering::Equal => Ordering::Equal,
-        Ordering::Greater => Ordering::Less,
+        crate::std_algebra::Ordering::Less => Ordering::Greater,
+        crate::std_algebra::Ordering::Equal => Ordering::Equal,
+        crate::std_algebra::Ordering::Greater => Ordering::Less,
     }
 }
 
@@ -676,16 +682,16 @@ pub fn integer_standard_integer_type_signedness(
     standard_integer_type: StandardIntegerType,
 ) -> Signedness {
     match standard_integer_type.clone() {
-        StandardIntegerType::Int128 => Signedness::Signed,
-        StandardIntegerType::Int64 => Signedness::Signed,
-        StandardIntegerType::Int32 => Signedness::Signed,
-        StandardIntegerType::Int16 => Signedness::Signed,
-        StandardIntegerType::Int8 => Signedness::Signed,
-        StandardIntegerType::UInt128 => Signedness::Unsigned,
-        StandardIntegerType::UInt64 => Signedness::Unsigned,
-        StandardIntegerType::UInt32 => Signedness::Unsigned,
-        StandardIntegerType::UInt16 => Signedness::Unsigned,
-        StandardIntegerType::UInt8 => Signedness::Unsigned,
+        crate::std_integer_interval::StandardIntegerType::Int128 => Signedness::Signed,
+        crate::std_integer_interval::StandardIntegerType::Int64 => Signedness::Signed,
+        crate::std_integer_interval::StandardIntegerType::Int32 => Signedness::Signed,
+        crate::std_integer_interval::StandardIntegerType::Int16 => Signedness::Signed,
+        crate::std_integer_interval::StandardIntegerType::Int8 => Signedness::Signed,
+        crate::std_integer_interval::StandardIntegerType::UInt128 => Signedness::Unsigned,
+        crate::std_integer_interval::StandardIntegerType::UInt64 => Signedness::Unsigned,
+        crate::std_integer_interval::StandardIntegerType::UInt32 => Signedness::Unsigned,
+        crate::std_integer_interval::StandardIntegerType::UInt16 => Signedness::Unsigned,
+        crate::std_integer_interval::StandardIntegerType::UInt8 => Signedness::Unsigned,
     }
 }
 
@@ -693,24 +699,43 @@ pub fn integer_standard_integer_type_width_bits(
     standard_integer_type: StandardIntegerType,
 ) -> BitWidth {
     match standard_integer_type.clone() {
-        StandardIntegerType::Int128 => crate::std_measure::bit_width(128),
-        StandardIntegerType::Int64 => crate::std_measure::bit_width(64),
-        StandardIntegerType::Int32 => crate::std_measure::bit_width(32),
-        StandardIntegerType::Int16 => crate::std_measure::bit_width(16),
-        StandardIntegerType::Int8 => crate::std_measure::bit_width(8),
-        StandardIntegerType::UInt128 => crate::std_measure::bit_width(128),
-        StandardIntegerType::UInt64 => crate::std_measure::bit_width(64),
-        StandardIntegerType::UInt32 => crate::std_measure::bit_width(32),
-        StandardIntegerType::UInt16 => crate::std_measure::bit_width(16),
-        StandardIntegerType::UInt8 => crate::std_measure::bit_width(8),
+        crate::std_integer_interval::StandardIntegerType::Int128 => {
+            crate::std_measure::bit_width(128)
+        }
+        crate::std_integer_interval::StandardIntegerType::Int64 => {
+            crate::std_measure::bit_width(64)
+        }
+        crate::std_integer_interval::StandardIntegerType::Int32 => {
+            crate::std_measure::bit_width(32)
+        }
+        crate::std_integer_interval::StandardIntegerType::Int16 => {
+            crate::std_measure::bit_width(16)
+        }
+        crate::std_integer_interval::StandardIntegerType::Int8 => crate::std_measure::bit_width(8),
+        crate::std_integer_interval::StandardIntegerType::UInt128 => {
+            crate::std_measure::bit_width(128)
+        }
+        crate::std_integer_interval::StandardIntegerType::UInt64 => {
+            crate::std_measure::bit_width(64)
+        }
+        crate::std_integer_interval::StandardIntegerType::UInt32 => {
+            crate::std_measure::bit_width(32)
+        }
+        crate::std_integer_interval::StandardIntegerType::UInt16 => {
+            crate::std_measure::bit_width(16)
+        }
+        crate::std_integer_interval::StandardIntegerType::UInt8 => crate::std_measure::bit_width(8),
     }
 }
 
 pub fn integer_magnitude_upper_bound(magnitude: Rc<DecimalMagnitude>) -> Rc<IntegerIntervalBound> {
     match (*magnitude.clone()).clone() {
-        DecimalMagnitude::DecimalZero => Rc::new(IntegerIntervalBound::IntegerConcreteZero),
-        DecimalMagnitude::DecimalNonZero {
-            magnitude: nonzero, ..
+        crate::std_integer_interval::DecimalMagnitude::DecimalZero => {
+            Rc::new(IntegerIntervalBound::IntegerConcreteZero)
+        }
+        crate::std_integer_interval::DecimalMagnitude::DecimalNonZero {
+            magnitude: nonzero,
+            ..
         } => Rc::new(IntegerIntervalBound::IntegerConcreteBound {
             sign: IntegerBoundSign::IntegerBoundNonNegative,
             magnitude: nonzero.clone(),
@@ -727,7 +752,7 @@ pub fn integer_machine_interval_spec(signedness: Signedness, width: BitWidth) ->
             Rc::new(IntegerExtent::EmptyIntegerExtent)
         } else {
             match signedness.clone() {
-                Signedness::Signed => {
+                crate::std_integer::Signedness::Signed => {
                     let signed_pow2 = integer_pow2_magnitude(v1_rt::int_sub(width_bits.clone(), 1));
                     integer_interval(
                         integer_concrete_bound(
@@ -737,7 +762,7 @@ pub fn integer_machine_interval_spec(signedness: Signedness, width: BitWidth) ->
                         integer_magnitude_upper_bound(decimal_nonzero_sub_one(signed_pow2.clone())),
                     )
                 }
-                Signedness::Unsigned => integer_interval(
+                crate::std_integer::Signedness::Unsigned => integer_interval(
                     integer_concrete_zero(),
                     integer_magnitude_upper_bound(decimal_nonzero_sub_one(integer_pow2_magnitude(
                         width_bits.clone(),
@@ -752,16 +777,16 @@ pub fn integer_standard_integer_type_interval_spec(
     standard_integer_type: StandardIntegerType,
 ) -> Rc<IntegerExtent> {
     match standard_integer_type.clone() {
-        StandardIntegerType::Int128 => int128_interval_spec(),
-        StandardIntegerType::Int64 => int64_interval_spec(),
-        StandardIntegerType::Int32 => int32_interval_spec(),
-        StandardIntegerType::Int16 => int16_interval_spec(),
-        StandardIntegerType::Int8 => int8_interval_spec(),
-        StandardIntegerType::UInt128 => uint128_interval_spec(),
-        StandardIntegerType::UInt64 => uint64_interval_spec(),
-        StandardIntegerType::UInt32 => uint32_interval_spec(),
-        StandardIntegerType::UInt16 => uint16_interval_spec(),
-        StandardIntegerType::UInt8 => uint8_interval_spec(),
+        crate::std_integer_interval::StandardIntegerType::Int128 => int128_interval_spec(),
+        crate::std_integer_interval::StandardIntegerType::Int64 => int64_interval_spec(),
+        crate::std_integer_interval::StandardIntegerType::Int32 => int32_interval_spec(),
+        crate::std_integer_interval::StandardIntegerType::Int16 => int16_interval_spec(),
+        crate::std_integer_interval::StandardIntegerType::Int8 => int8_interval_spec(),
+        crate::std_integer_interval::StandardIntegerType::UInt128 => uint128_interval_spec(),
+        crate::std_integer_interval::StandardIntegerType::UInt64 => uint64_interval_spec(),
+        crate::std_integer_interval::StandardIntegerType::UInt32 => uint32_interval_spec(),
+        crate::std_integer_interval::StandardIntegerType::UInt16 => uint16_interval_spec(),
+        crate::std_integer_interval::StandardIntegerType::UInt8 => uint8_interval_spec(),
     }
 }
 
@@ -781,33 +806,33 @@ pub fn integer_pointer_width_bound_compare(
     right_endpoint: IntegerRangeEndpoint,
 ) -> Ordering {
     match left_signedness.clone() {
-        Signedness::Signed => match right_signedness.clone() {
-            Signedness::Signed => match left_endpoint.clone() {
-                IntegerRangeEndpoint::IntegerRangeInclusiveMin => match right_endpoint.clone() {
-                    IntegerRangeEndpoint::IntegerRangeInclusiveMin => Ordering::Equal,
-                    IntegerRangeEndpoint::IntegerRangeInclusiveMax => Ordering::Less,
-                },
-                IntegerRangeEndpoint::IntegerRangeInclusiveMax => match right_endpoint.clone() {
-                    IntegerRangeEndpoint::IntegerRangeInclusiveMin => Ordering::Greater,
-                    IntegerRangeEndpoint::IntegerRangeInclusiveMax => Ordering::Equal,
-                },
-            },
-            Signedness::Unsigned => Ordering::Less,
-        },
-        Signedness::Unsigned => match right_signedness.clone() {
-            Signedness::Signed => Ordering::Greater,
-            Signedness::Unsigned => match left_endpoint.clone() {
-                IntegerRangeEndpoint::IntegerRangeInclusiveMin => match right_endpoint.clone() {
-                    IntegerRangeEndpoint::IntegerRangeInclusiveMin => Ordering::Equal,
-                    IntegerRangeEndpoint::IntegerRangeInclusiveMax => Ordering::Less,
-                },
-                IntegerRangeEndpoint::IntegerRangeInclusiveMax => match right_endpoint.clone() {
-                    IntegerRangeEndpoint::IntegerRangeInclusiveMin => Ordering::Greater,
-                    IntegerRangeEndpoint::IntegerRangeInclusiveMax => Ordering::Equal,
-                },
-            },
-        },
-    }
+    crate::std_integer::Signedness::Signed => match right_signedness.clone() {
+    crate::std_integer::Signedness::Signed => match left_endpoint.clone() {
+    crate::std_integer_interval::IntegerRangeEndpoint::IntegerRangeInclusiveMin => match right_endpoint.clone() {
+    crate::std_integer_interval::IntegerRangeEndpoint::IntegerRangeInclusiveMin => Ordering::Equal,
+    crate::std_integer_interval::IntegerRangeEndpoint::IntegerRangeInclusiveMax => Ordering::Less,
+},
+    crate::std_integer_interval::IntegerRangeEndpoint::IntegerRangeInclusiveMax => match right_endpoint.clone() {
+    crate::std_integer_interval::IntegerRangeEndpoint::IntegerRangeInclusiveMin => Ordering::Greater,
+    crate::std_integer_interval::IntegerRangeEndpoint::IntegerRangeInclusiveMax => Ordering::Equal,
+},
+},
+    crate::std_integer::Signedness::Unsigned => Ordering::Less,
+},
+    crate::std_integer::Signedness::Unsigned => match right_signedness.clone() {
+    crate::std_integer::Signedness::Signed => Ordering::Greater,
+    crate::std_integer::Signedness::Unsigned => match left_endpoint.clone() {
+    crate::std_integer_interval::IntegerRangeEndpoint::IntegerRangeInclusiveMin => match right_endpoint.clone() {
+    crate::std_integer_interval::IntegerRangeEndpoint::IntegerRangeInclusiveMin => Ordering::Equal,
+    crate::std_integer_interval::IntegerRangeEndpoint::IntegerRangeInclusiveMax => Ordering::Less,
+},
+    crate::std_integer_interval::IntegerRangeEndpoint::IntegerRangeInclusiveMax => match right_endpoint.clone() {
+    crate::std_integer_interval::IntegerRangeEndpoint::IntegerRangeInclusiveMin => Ordering::Greater,
+    crate::std_integer_interval::IntegerRangeEndpoint::IntegerRangeInclusiveMax => Ordering::Equal,
+},
+},
+},
+}
 }
 
 pub fn integer_concrete_zero_compare_to_pointer_width(
@@ -815,13 +840,21 @@ pub fn integer_concrete_zero_compare_to_pointer_width(
     right_endpoint: IntegerRangeEndpoint,
 ) -> Ordering {
     match right_signedness.clone() {
-        Signedness::Signed => match right_endpoint.clone() {
-            IntegerRangeEndpoint::IntegerRangeInclusiveMin => Ordering::Greater,
-            IntegerRangeEndpoint::IntegerRangeInclusiveMax => Ordering::Less,
+        crate::std_integer::Signedness::Signed => match right_endpoint.clone() {
+            crate::std_integer_interval::IntegerRangeEndpoint::IntegerRangeInclusiveMin => {
+                Ordering::Greater
+            }
+            crate::std_integer_interval::IntegerRangeEndpoint::IntegerRangeInclusiveMax => {
+                Ordering::Less
+            }
         },
-        Signedness::Unsigned => match right_endpoint.clone() {
-            IntegerRangeEndpoint::IntegerRangeInclusiveMin => Ordering::Equal,
-            IntegerRangeEndpoint::IntegerRangeInclusiveMax => Ordering::Less,
+        crate::std_integer::Signedness::Unsigned => match right_endpoint.clone() {
+            crate::std_integer_interval::IntegerRangeEndpoint::IntegerRangeInclusiveMin => {
+                Ordering::Equal
+            }
+            crate::std_integer_interval::IntegerRangeEndpoint::IntegerRangeInclusiveMax => {
+                Ordering::Less
+            }
         },
     }
 }
@@ -832,16 +865,28 @@ pub fn integer_concrete_bound_compare_to_pointer_width(
     right_endpoint: IntegerRangeEndpoint,
 ) -> Ordering {
     match right_signedness.clone() {
-        Signedness::Signed => match right_endpoint.clone() {
-            IntegerRangeEndpoint::IntegerRangeInclusiveMin => Ordering::Greater,
-            IntegerRangeEndpoint::IntegerRangeInclusiveMax => Ordering::Less,
+        crate::std_integer::Signedness::Signed => match right_endpoint.clone() {
+            crate::std_integer_interval::IntegerRangeEndpoint::IntegerRangeInclusiveMin => {
+                Ordering::Greater
+            }
+            crate::std_integer_interval::IntegerRangeEndpoint::IntegerRangeInclusiveMax => {
+                Ordering::Less
+            }
         },
-        Signedness::Unsigned => match right_endpoint.clone() {
-            IntegerRangeEndpoint::IntegerRangeInclusiveMin => match left_sign.clone() {
-                IntegerBoundSign::IntegerBoundNegative => Ordering::Less,
-                IntegerBoundSign::IntegerBoundNonNegative => Ordering::Greater,
-            },
-            IntegerRangeEndpoint::IntegerRangeInclusiveMax => Ordering::Less,
+        crate::std_integer::Signedness::Unsigned => match right_endpoint.clone() {
+            crate::std_integer_interval::IntegerRangeEndpoint::IntegerRangeInclusiveMin => {
+                match left_sign.clone() {
+                    crate::std_integer_interval::IntegerBoundSign::IntegerBoundNegative => {
+                        Ordering::Less
+                    }
+                    crate::std_integer_interval::IntegerBoundSign::IntegerBoundNonNegative => {
+                        Ordering::Greater
+                    }
+                }
+            }
+            crate::std_integer_interval::IntegerRangeEndpoint::IntegerRangeInclusiveMax => {
+                Ordering::Less
+            }
         },
     }
 }
@@ -851,56 +896,84 @@ pub fn integer_interval_bound_compare(
     right: Rc<IntegerIntervalBound>,
 ) -> Ordering {
     match (*left.clone()).clone() {
-        IntegerIntervalBound::IntegerConcreteZero => match (*right.clone()).clone() {
-            IntegerIntervalBound::IntegerConcreteZero => Ordering::Equal,
-            IntegerIntervalBound::IntegerConcreteBound { sign, .. } => match sign.clone() {
-                IntegerBoundSign::IntegerBoundNegative => Ordering::Greater,
-                IntegerBoundSign::IntegerBoundNonNegative => Ordering::Less,
-            },
-            IntegerIntervalBound::IntegerPointerWidthBound {
-                signedness,
-                endpoint,
-                ..
-            } => {
-                integer_concrete_zero_compare_to_pointer_width(signedness.clone(), endpoint.clone())
+        crate::std_integer_interval::IntegerIntervalBound::IntegerConcreteZero => {
+            match (*right.clone()).clone() {
+                crate::std_integer_interval::IntegerIntervalBound::IntegerConcreteZero => {
+                    Ordering::Equal
+                }
+                crate::std_integer_interval::IntegerIntervalBound::IntegerConcreteBound {
+                    sign,
+                    ..
+                } => match sign.clone() {
+                    crate::std_integer_interval::IntegerBoundSign::IntegerBoundNegative => {
+                        Ordering::Greater
+                    }
+                    crate::std_integer_interval::IntegerBoundSign::IntegerBoundNonNegative => {
+                        Ordering::Less
+                    }
+                },
+                crate::std_integer_interval::IntegerIntervalBound::IntegerPointerWidthBound {
+                    signedness,
+                    endpoint,
+                    ..
+                } => integer_concrete_zero_compare_to_pointer_width(
+                    signedness.clone(),
+                    endpoint.clone(),
+                ),
             }
-        },
-        IntegerIntervalBound::IntegerConcreteBound {
+        }
+        crate::std_integer_interval::IntegerIntervalBound::IntegerConcreteBound {
             sign: left_sign,
             magnitude: left_magnitude,
             ..
         } => match (*right.clone()).clone() {
-            IntegerIntervalBound::IntegerConcreteZero => match left_sign.clone() {
-                IntegerBoundSign::IntegerBoundNegative => Ordering::Less,
-                IntegerBoundSign::IntegerBoundNonNegative => Ordering::Greater,
-            },
-            IntegerIntervalBound::IntegerConcreteBound {
+            crate::std_integer_interval::IntegerIntervalBound::IntegerConcreteZero => {
+                match left_sign.clone() {
+                    crate::std_integer_interval::IntegerBoundSign::IntegerBoundNegative => {
+                        Ordering::Less
+                    }
+                    crate::std_integer_interval::IntegerBoundSign::IntegerBoundNonNegative => {
+                        Ordering::Greater
+                    }
+                }
+            }
+            crate::std_integer_interval::IntegerIntervalBound::IntegerConcreteBound {
                 sign: right_sign,
                 magnitude: right_magnitude,
                 ..
             } => match left_sign.clone() {
-                IntegerBoundSign::IntegerBoundNegative => match right_sign.clone() {
-                    IntegerBoundSign::IntegerBoundNegative => {
-                        match decimal_nonzero_magnitude_compare(
-                            left_magnitude.clone(),
-                            right_magnitude.clone(),
-                        ) {
-                            Ordering::Equal => Ordering::Equal,
-                            Ordering::Less => Ordering::Greater,
-                            Ordering::Greater => Ordering::Less,
+                crate::std_integer_interval::IntegerBoundSign::IntegerBoundNegative => {
+                    match right_sign.clone() {
+                        crate::std_integer_interval::IntegerBoundSign::IntegerBoundNegative => {
+                            match decimal_nonzero_magnitude_compare(
+                                left_magnitude.clone(),
+                                right_magnitude.clone(),
+                            ) {
+                                crate::std_algebra::Ordering::Equal => Ordering::Equal,
+                                crate::std_algebra::Ordering::Less => Ordering::Greater,
+                                crate::std_algebra::Ordering::Greater => Ordering::Less,
+                            }
+                        }
+                        crate::std_integer_interval::IntegerBoundSign::IntegerBoundNonNegative => {
+                            Ordering::Less
                         }
                     }
-                    IntegerBoundSign::IntegerBoundNonNegative => Ordering::Less,
-                },
-                IntegerBoundSign::IntegerBoundNonNegative => match right_sign.clone() {
-                    IntegerBoundSign::IntegerBoundNegative => Ordering::Greater,
-                    IntegerBoundSign::IntegerBoundNonNegative => decimal_nonzero_magnitude_compare(
-                        left_magnitude.clone(),
-                        right_magnitude.clone(),
-                    ),
-                },
+                }
+                crate::std_integer_interval::IntegerBoundSign::IntegerBoundNonNegative => {
+                    match right_sign.clone() {
+                        crate::std_integer_interval::IntegerBoundSign::IntegerBoundNegative => {
+                            Ordering::Greater
+                        }
+                        crate::std_integer_interval::IntegerBoundSign::IntegerBoundNonNegative => {
+                            decimal_nonzero_magnitude_compare(
+                                left_magnitude.clone(),
+                                right_magnitude.clone(),
+                            )
+                        }
+                    }
+                }
             },
-            IntegerIntervalBound::IntegerPointerWidthBound {
+            crate::std_integer_interval::IntegerIntervalBound::IntegerPointerWidthBound {
                 signedness,
                 endpoint,
                 ..
@@ -910,18 +983,18 @@ pub fn integer_interval_bound_compare(
                 endpoint.clone(),
             ),
         },
-        IntegerIntervalBound::IntegerPointerWidthBound {
+        crate::std_integer_interval::IntegerIntervalBound::IntegerPointerWidthBound {
             signedness: left_signedness,
             endpoint: left_endpoint,
             ..
         } => match (*right.clone()).clone() {
-            IntegerIntervalBound::IntegerConcreteZero => {
+            crate::std_integer_interval::IntegerIntervalBound::IntegerConcreteZero => {
                 ordering_invert(integer_concrete_zero_compare_to_pointer_width(
                     left_signedness.clone(),
                     left_endpoint.clone(),
                 ))
             }
-            IntegerIntervalBound::IntegerConcreteBound {
+            crate::std_integer_interval::IntegerIntervalBound::IntegerConcreteBound {
                 sign: right_sign,
                 magnitude: right_magnitude,
                 ..
@@ -930,7 +1003,7 @@ pub fn integer_interval_bound_compare(
                 left_signedness.clone(),
                 left_endpoint.clone(),
             )),
-            IntegerIntervalBound::IntegerPointerWidthBound {
+            crate::std_integer_interval::IntegerIntervalBound::IntegerPointerWidthBound {
                 signedness: right_signedness,
                 endpoint: right_endpoint,
                 ..
@@ -949,23 +1022,23 @@ pub fn integer_interval_bound_less_or_equal(
     right: Rc<IntegerIntervalBound>,
 ) -> bool {
     match integer_interval_bound_compare(left, right) {
-        Ordering::Less => true,
-        Ordering::Equal => true,
-        Ordering::Greater => false,
+        crate::std_algebra::Ordering::Less => true,
+        crate::std_algebra::Ordering::Equal => true,
+        crate::std_algebra::Ordering::Greater => false,
     }
 }
 
 pub fn integer_interval_bound_is_pointer_width(bound: Rc<IntegerIntervalBound>) -> bool {
     match (*bound.clone()).clone() {
-        IntegerIntervalBound::IntegerPointerWidthBound { .. } => true,
-        IntegerIntervalBound::IntegerConcreteZero => false,
-        IntegerIntervalBound::IntegerConcreteBound { .. } => false,
+        crate::std_integer_interval::IntegerIntervalBound::IntegerPointerWidthBound { .. } => true,
+        crate::std_integer_interval::IntegerIntervalBound::IntegerConcreteZero => false,
+        crate::std_integer_interval::IntegerIntervalBound::IntegerConcreteBound { .. } => false,
     }
 }
 
 pub fn integer_interval_spec_is_pointer_width(spec: Rc<IntegerExtent>) -> bool {
     match (*spec.clone()).clone() {
-        IntegerExtent::BoundedIntegerInterval {
+        crate::std_integer_interval::IntegerExtent::BoundedIntegerInterval {
             inclusive_min: lo,
             inclusive_max: hi,
             ..
@@ -979,7 +1052,7 @@ pub fn integer_interval_spec_is_pointer_width(spec: Rc<IntegerExtent>) -> bool {
 
 pub fn integer_interval_spec_is_concrete(spec: Rc<IntegerExtent>) -> bool {
     match (*spec.clone()).clone() {
-        IntegerExtent::BoundedIntegerInterval {
+        crate::std_integer_interval::IntegerExtent::BoundedIntegerInterval {
             inclusive_min: lo,
             inclusive_max: hi,
             ..
@@ -996,30 +1069,33 @@ pub fn integer_interval_spec_contains(
     contained: Rc<IntegerExtent>,
 ) -> bool {
     match (*contained.clone()).clone() {
-        IntegerExtent::EmptyIntegerExtent => true,
+        crate::std_integer_interval::IntegerExtent::EmptyIntegerExtent => true,
         _ => match (*container.clone()).clone() {
-            IntegerExtent::EmptyIntegerExtent => false,
-            IntegerExtent::UnboundedIntegers => true,
-            IntegerExtent::UnboundedNaturals => match (*contained.clone()).clone() {
-                IntegerExtent::EmptyIntegerExtent => true,
-                IntegerExtent::UnboundedIntegers => false,
-                IntegerExtent::UnboundedNaturals => true,
-                IntegerExtent::BoundedIntegerInterval {
-                    inclusive_min: lo, ..
-                } => integer_interval_bound_less_or_equal(
-                    Rc::new(IntegerIntervalBound::IntegerConcreteZero),
-                    lo.clone(),
-                ),
-            },
-            IntegerExtent::BoundedIntegerInterval {
+            crate::std_integer_interval::IntegerExtent::EmptyIntegerExtent => false,
+            crate::std_integer_interval::IntegerExtent::UnboundedIntegers => true,
+            crate::std_integer_interval::IntegerExtent::UnboundedNaturals => {
+                match (*contained.clone()).clone() {
+                    crate::std_integer_interval::IntegerExtent::EmptyIntegerExtent => true,
+                    crate::std_integer_interval::IntegerExtent::UnboundedIntegers => false,
+                    crate::std_integer_interval::IntegerExtent::UnboundedNaturals => true,
+                    crate::std_integer_interval::IntegerExtent::BoundedIntegerInterval {
+                        inclusive_min: lo,
+                        ..
+                    } => integer_interval_bound_less_or_equal(
+                        Rc::new(IntegerIntervalBound::IntegerConcreteZero),
+                        lo.clone(),
+                    ),
+                }
+            }
+            crate::std_integer_interval::IntegerExtent::BoundedIntegerInterval {
                 inclusive_min: outer_lo,
                 inclusive_max: outer_hi,
                 ..
             } => match (*contained.clone()).clone() {
-                IntegerExtent::EmptyIntegerExtent => true,
-                IntegerExtent::UnboundedIntegers => false,
-                IntegerExtent::UnboundedNaturals => false,
-                IntegerExtent::BoundedIntegerInterval {
+                crate::std_integer_interval::IntegerExtent::EmptyIntegerExtent => true,
+                crate::std_integer_interval::IntegerExtent::UnboundedIntegers => false,
+                crate::std_integer_interval::IntegerExtent::UnboundedNaturals => false,
+                crate::std_integer_interval::IntegerExtent::BoundedIntegerInterval {
                     inclusive_min: inner_lo,
                     inclusive_max: inner_hi,
                     ..
@@ -1059,8 +1135,10 @@ pub fn integer_host_value_digits(value: i64) -> Rc<FreeMonoid<DecimalDigit>> {
 
 pub fn integer_host_value_bound(value: i64) -> Rc<IntegerIntervalBound> {
     match (*decimal_digits_to_magnitude(integer_host_value_digits(value.clone()))).clone() {
-        DecimalMagnitude::DecimalZero => Rc::new(IntegerIntervalBound::IntegerConcreteZero),
-        DecimalMagnitude::DecimalNonZero { magnitude: m, .. } => {
+        crate::std_integer_interval::DecimalMagnitude::DecimalZero => {
+            Rc::new(IntegerIntervalBound::IntegerConcreteZero)
+        }
+        crate::std_integer_interval::DecimalMagnitude::DecimalNonZero { magnitude: m, .. } => {
             Rc::new(IntegerIntervalBound::IntegerConcreteBound {
                 sign: if (value.clone() < 0) {
                     IntegerBoundSign::IntegerBoundNegative
@@ -1075,10 +1153,10 @@ pub fn integer_host_value_bound(value: i64) -> Rc<IntegerIntervalBound> {
 
 pub fn integer_extent_admits(extent: Rc<IntegerExtent>, value: i64) -> bool {
     match (*extent.clone()).clone() {
-        IntegerExtent::EmptyIntegerExtent => false,
-        IntegerExtent::UnboundedIntegers => true,
-        IntegerExtent::UnboundedNaturals => (value.clone() >= 0),
-        IntegerExtent::BoundedIntegerInterval {
+        crate::std_integer_interval::IntegerExtent::EmptyIntegerExtent => false,
+        crate::std_integer_interval::IntegerExtent::UnboundedIntegers => true,
+        crate::std_integer_interval::IntegerExtent::UnboundedNaturals => (value.clone() >= 0),
+        crate::std_integer_interval::IntegerExtent::BoundedIntegerInterval {
             inclusive_min: lo,
             inclusive_max: hi,
             ..
@@ -1247,15 +1325,15 @@ pub fn uint_platform_interval_spec() -> Rc<IntegerExtent> {
 
 pub fn integer_nonzero_decimal_digit_widen(digit: NonZeroDecimalDigit) -> DecimalDigit {
     match digit.clone() {
-        NonZeroDecimalDigit::NonZeroD1 => DecimalDigit::D1,
-        NonZeroDecimalDigit::NonZeroD2 => DecimalDigit::D2,
-        NonZeroDecimalDigit::NonZeroD3 => DecimalDigit::D3,
-        NonZeroDecimalDigit::NonZeroD4 => DecimalDigit::D4,
-        NonZeroDecimalDigit::NonZeroD5 => DecimalDigit::D5,
-        NonZeroDecimalDigit::NonZeroD6 => DecimalDigit::D6,
-        NonZeroDecimalDigit::NonZeroD7 => DecimalDigit::D7,
-        NonZeroDecimalDigit::NonZeroD8 => DecimalDigit::D8,
-        NonZeroDecimalDigit::NonZeroD9 => DecimalDigit::D9,
+        crate::std_integer_interval::NonZeroDecimalDigit::NonZeroD1 => DecimalDigit::D1,
+        crate::std_integer_interval::NonZeroDecimalDigit::NonZeroD2 => DecimalDigit::D2,
+        crate::std_integer_interval::NonZeroDecimalDigit::NonZeroD3 => DecimalDigit::D3,
+        crate::std_integer_interval::NonZeroDecimalDigit::NonZeroD4 => DecimalDigit::D4,
+        crate::std_integer_interval::NonZeroDecimalDigit::NonZeroD5 => DecimalDigit::D5,
+        crate::std_integer_interval::NonZeroDecimalDigit::NonZeroD6 => DecimalDigit::D6,
+        crate::std_integer_interval::NonZeroDecimalDigit::NonZeroD7 => DecimalDigit::D7,
+        crate::std_integer_interval::NonZeroDecimalDigit::NonZeroD8 => DecimalDigit::D8,
+        crate::std_integer_interval::NonZeroDecimalDigit::NonZeroD9 => DecimalDigit::D9,
     }
 }
 
@@ -1287,10 +1365,16 @@ pub fn integer_standard_type_from_width(
 
 pub fn integer_bound_decimal_spelling(bound: Rc<IntegerIntervalBound>) -> Option<String> {
     match (*bound.clone()).clone() {
-        IntegerIntervalBound::IntegerConcreteZero => Some("0".to_string()),
-        IntegerIntervalBound::IntegerPointerWidthBound { .. } => std::option::Option::None,
-        IntegerIntervalBound::IntegerConcreteBound {
-            sign, magnitude: m, ..
+        crate::std_integer_interval::IntegerIntervalBound::IntegerConcreteZero => {
+            Some("0".to_string())
+        }
+        crate::std_integer_interval::IntegerIntervalBound::IntegerPointerWidthBound { .. } => {
+            std::option::Option::None
+        }
+        crate::std_integer_interval::IntegerIntervalBound::IntegerConcreteBound {
+            sign,
+            magnitude: m,
+            ..
         } => {
             let digits = Rc::new({
                 let mut __cons_v = (*m.tail.clone()).clone();
@@ -1306,10 +1390,12 @@ pub fn integer_bound_decimal_spelling(bound: Rc<IntegerIntervalBound>) -> Option
             })
             .join(&"".to_string());
             Some(match sign.clone() {
-                IntegerBoundSign::IntegerBoundNegative => {
+                crate::std_integer_interval::IntegerBoundSign::IntegerBoundNegative => {
                     v1_rt::concat("-".to_string(), magnitude.clone())
                 }
-                IntegerBoundSign::IntegerBoundNonNegative => magnitude.clone(),
+                crate::std_integer_interval::IntegerBoundSign::IntegerBoundNonNegative => {
+                    magnitude.clone()
+                }
             })
         }
     }
@@ -1328,7 +1414,7 @@ pub fn integer_width_host_realization(
     value: Rc<IntegerIntervalBound>,
 ) -> IntegerWidthHostRealization {
     match (*int64_interval_spec()).clone() {
-        IntegerExtent::BoundedIntegerInterval {
+        crate::std_integer_interval::IntegerExtent::BoundedIntegerInterval {
             inclusive_min: lo,
             inclusive_max: hi,
             ..

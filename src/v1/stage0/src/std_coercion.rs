@@ -98,11 +98,11 @@ pub enum RealizationRefusalCause {
 
 pub fn realization_refusal_label(cause: Rc<RealizationRefusalCause>) -> String {
     match (*cause.clone()).clone() {
-    RealizationRefusalCause::DeclarationIdentityUnavailable => "no declaration identity was supplied".to_string(),
-    RealizationRefusalCause::ExactSourceIdentityAbsent { detail: d, .. } => d.clone(),
-    RealizationRefusalCause::BareRowMigratedToExactBinding { dag_name: n, .. } => v1_rt::concat(v1_rt::concat("declaration-keyed name `".to_string(), n.clone()), "` reached the spelling-keyed arm without a declaration: its bare row is migrated, answer from the exact binding".to_string()),
-    RealizationRefusalCause::BoundRepresentationHasNoRealizationRow { decl_name: n, .. } => v1_rt::concat(v1_rt::concat("declaration `".to_string(), n.clone()), "` is bound to a target representation with no realization row".to_string()),
-    RealizationRefusalCause::ExactBindingAmbiguousForOneDeclaration => "ambiguous exact binding: more than one row for one declaration".to_string(),
+    crate::std_coercion::RealizationRefusalCause::DeclarationIdentityUnavailable => "no declaration identity was supplied".to_string(),
+    crate::std_coercion::RealizationRefusalCause::ExactSourceIdentityAbsent { detail: d, .. } => d.clone(),
+    crate::std_coercion::RealizationRefusalCause::BareRowMigratedToExactBinding { dag_name: n, .. } => v1_rt::concat(v1_rt::concat("declaration-keyed name `".to_string(), n.clone()), "` reached the spelling-keyed arm without a declaration: its bare row is migrated, answer from the exact binding".to_string()),
+    crate::std_coercion::RealizationRefusalCause::BoundRepresentationHasNoRealizationRow { decl_name: n, .. } => v1_rt::concat(v1_rt::concat("declaration `".to_string(), n.clone()), "` is bound to a target representation with no realization row".to_string()),
+    crate::std_coercion::RealizationRefusalCause::ExactBindingAmbiguousForOneDeclaration => "ambiguous exact binding: more than one row for one declaration".to_string(),
 }
 }
 
@@ -236,7 +236,7 @@ pub struct InjectionFields {
 
 pub fn injection_of(plan: Rc<ConversionPlan>) -> Option<Rc<InjectionFields>> {
     match (*plan.phase.clone()).clone() {
-        ConversionPhase::InjectionPhase {
+        crate::std_coercion::ConversionPhase::InjectionPhase {
             source: sc,
             target: t,
             safety: sf,
@@ -246,8 +246,12 @@ pub fn injection_of(plan: Rc<ConversionPlan>) -> Option<Rc<InjectionFields>> {
             target: t.clone(),
             safety: sf.clone(),
         })),
-        ConversionPhase::UnfoldPhase { row: _, .. } => std::option::Option::None,
-        ConversionPhase::InverseUnfoldPhase { row: _, .. } => std::option::Option::None,
+        crate::std_coercion::ConversionPhase::UnfoldPhase { row: _, .. } => {
+            std::option::Option::None
+        }
+        crate::std_coercion::ConversionPhase::InverseUnfoldPhase { row: _, .. } => {
+            std::option::Option::None
+        }
     }
 }
 
@@ -470,28 +474,36 @@ pub fn conversion_plan_identity(plan: Rc<ConversionPlan>) -> String {
 
 pub fn kernel_carrier_of_literal_source(kind: LiteralSourceKind) -> Rc<ConversionEndpoint> {
     match kind.clone() {
-        LiteralSourceKind::KernelIntLiteral => Rc::new(ConversionEndpoint::KernelMintedCarrier {
-            minted_name: "Int".to_string(),
-        }),
-        LiteralSourceKind::KernelStringLiteral => {
+        crate::std_literal_elaboration::LiteralSourceKind::KernelIntLiteral => {
+            Rc::new(ConversionEndpoint::KernelMintedCarrier {
+                minted_name: "Int".to_string(),
+            })
+        }
+        crate::std_literal_elaboration::LiteralSourceKind::KernelStringLiteral => {
             Rc::new(ConversionEndpoint::KernelMintedCarrier {
                 minted_name: "String".to_string(),
             })
         }
-        LiteralSourceKind::KernelFloatLiteral => Rc::new(ConversionEndpoint::KernelMintedCarrier {
-            minted_name: "Float".to_string(),
-        }),
-        LiteralSourceKind::KernelBoolLiteral => Rc::new(ConversionEndpoint::KernelMintedCarrier {
-            minted_name: "Bool".to_string(),
-        }),
-        LiteralSourceKind::KernelSymbolLiteral => {
+        crate::std_literal_elaboration::LiteralSourceKind::KernelFloatLiteral => {
+            Rc::new(ConversionEndpoint::KernelMintedCarrier {
+                minted_name: "Float".to_string(),
+            })
+        }
+        crate::std_literal_elaboration::LiteralSourceKind::KernelBoolLiteral => {
+            Rc::new(ConversionEndpoint::KernelMintedCarrier {
+                minted_name: "Bool".to_string(),
+            })
+        }
+        crate::std_literal_elaboration::LiteralSourceKind::KernelSymbolLiteral => {
             Rc::new(ConversionEndpoint::KernelMintedCarrier {
                 minted_name: "Symbol".to_string(),
             })
         }
-        LiteralSourceKind::KernelNullLiteral => Rc::new(ConversionEndpoint::KernelMintedCarrier {
-            minted_name: "Null".to_string(),
-        }),
+        crate::std_literal_elaboration::LiteralSourceKind::KernelNullLiteral => {
+            Rc::new(ConversionEndpoint::KernelMintedCarrier {
+                minted_name: "Null".to_string(),
+            })
+        }
     }
 }
 
@@ -504,13 +516,13 @@ pub fn literal_homomorphism_destination(row: Rc<LiteralHomomorphism>) -> Rc<Conv
 
 pub fn conversion_plan_source(plan: Rc<ConversionPlan>) -> Rc<ConversionEndpoint> {
     match (*plan.phase.clone()).clone() {
-        ConversionPhase::UnfoldPhase { row: r, .. } => {
+        crate::std_coercion::ConversionPhase::UnfoldPhase { row: r, .. } => {
             kernel_carrier_of_literal_source(r.source_kind.clone())
         }
-        ConversionPhase::InverseUnfoldPhase { row: r, .. } => {
+        crate::std_coercion::ConversionPhase::InverseUnfoldPhase { row: r, .. } => {
             literal_homomorphism_destination(r.clone())
         }
-        ConversionPhase::InjectionPhase { source: sc, .. } => {
+        crate::std_coercion::ConversionPhase::InjectionPhase { source: sc, .. } => {
             Rc::new(ConversionEndpoint::DeclaredCarrier {
                 declaration: sc.clone(),
                 element: std::option::Option::None,
@@ -521,11 +533,13 @@ pub fn conversion_plan_source(plan: Rc<ConversionPlan>) -> Rc<ConversionEndpoint
 
 pub fn conversion_plan_target(plan: Rc<ConversionPlan>) -> Rc<ConversionEndpoint> {
     match (*plan.phase.clone()).clone() {
-        ConversionPhase::UnfoldPhase { row: r, .. } => literal_homomorphism_destination(r.clone()),
-        ConversionPhase::InverseUnfoldPhase { row: r, .. } => {
+        crate::std_coercion::ConversionPhase::UnfoldPhase { row: r, .. } => {
+            literal_homomorphism_destination(r.clone())
+        }
+        crate::std_coercion::ConversionPhase::InverseUnfoldPhase { row: r, .. } => {
             kernel_carrier_of_literal_source(r.source_kind.clone())
         }
-        ConversionPhase::InjectionPhase { target: t, .. } => {
+        crate::std_coercion::ConversionPhase::InjectionPhase { target: t, .. } => {
             Rc::new(ConversionEndpoint::DeclaredCarrier {
                 declaration: t.clone(),
                 element: std::option::Option::None,
@@ -574,21 +588,24 @@ pub fn conversion_plan_element_eq(
 
 pub fn conversion_endpoint_eq(a: Rc<ConversionEndpoint>, b: Rc<ConversionEndpoint>) -> bool {
     match (*a.clone()).clone() {
-        ConversionEndpoint::KernelMintedCarrier {
+        crate::std_coercion::ConversionEndpoint::KernelMintedCarrier {
             minted_name: an, ..
         } => match (*b.clone()).clone() {
-            ConversionEndpoint::KernelMintedCarrier {
-                minted_name: bn, ..
+            crate::std_coercion::ConversionEndpoint::KernelMintedCarrier {
+                minted_name: bn,
+                ..
             } => (an.clone() == bn.clone()),
-            ConversionEndpoint::DeclaredCarrier { .. } => false,
+            crate::std_coercion::ConversionEndpoint::DeclaredCarrier { .. } => false,
         },
-        ConversionEndpoint::DeclaredCarrier {
+        crate::std_coercion::ConversionEndpoint::DeclaredCarrier {
             declaration: ad,
             element: ae,
             ..
         } => match (*b.clone()).clone() {
-            ConversionEndpoint::KernelMintedCarrier { minted_name: _, .. } => false,
-            ConversionEndpoint::DeclaredCarrier {
+            crate::std_coercion::ConversionEndpoint::KernelMintedCarrier {
+                minted_name: _, ..
+            } => false,
+            crate::std_coercion::ConversionEndpoint::DeclaredCarrier {
                 declaration: bd,
                 element: be,
                 ..
@@ -691,14 +708,20 @@ impl TextPlanEndpoint {
 
 pub fn text_plan_endpoint(rep: TextRepresentation) -> Rc<TextPlanEndpoint> {
     match rep.clone() {
-        TextRepresentation::HostText => Rc::new(TextPlanEndpoint::TextPlanEndpointKeyed {
-            endpoint: host_text_endpoint(),
-        }),
-        TextRepresentation::CodePointSequence => Rc::new(TextPlanEndpoint::TextPlanEndpointKeyed {
-            endpoint: code_point_sequence_endpoint(),
-        }),
-        TextRepresentation::NotText => Rc::new(TextPlanEndpoint::TextPlanEndpointUnkeyed),
-        TextRepresentation::TextRepresentationUnidentified => {
+        crate::std_coercion::TextRepresentation::HostText => {
+            Rc::new(TextPlanEndpoint::TextPlanEndpointKeyed {
+                endpoint: host_text_endpoint(),
+            })
+        }
+        crate::std_coercion::TextRepresentation::CodePointSequence => {
+            Rc::new(TextPlanEndpoint::TextPlanEndpointKeyed {
+                endpoint: code_point_sequence_endpoint(),
+            })
+        }
+        crate::std_coercion::TextRepresentation::NotText => {
+            Rc::new(TextPlanEndpoint::TextPlanEndpointUnkeyed)
+        }
+        crate::std_coercion::TextRepresentation::TextRepresentationUnidentified => {
             Rc::new(TextPlanEndpoint::TextPlanEndpointUnkeyed)
         }
     }
@@ -711,23 +734,24 @@ pub fn judge_text_conversion_plan(
     target: TextRepresentation,
 ) -> Rc<ConversionPlanJudgment> {
     match (*text_plan_endpoint(source.clone())).clone() {
-        TextPlanEndpoint::TextPlanEndpointUnkeyed => {
+        crate::std_coercion::TextPlanEndpoint::TextPlanEndpointUnkeyed => {
             Rc::new(ConversionPlanJudgment::ConversionPlanEndpointNotText {
                 source: source.clone(),
                 target: target.clone(),
             })
         }
-        TextPlanEndpoint::TextPlanEndpointKeyed { endpoint: se, .. } => {
+        crate::std_coercion::TextPlanEndpoint::TextPlanEndpointKeyed { endpoint: se, .. } => {
             match (*text_plan_endpoint(target.clone())).clone() {
-                TextPlanEndpoint::TextPlanEndpointUnkeyed => {
+                crate::std_coercion::TextPlanEndpoint::TextPlanEndpointUnkeyed => {
                     Rc::new(ConversionPlanJudgment::ConversionPlanEndpointNotText {
                         source: source.clone(),
                         target: target.clone(),
                     })
                 }
-                TextPlanEndpoint::TextPlanEndpointKeyed { endpoint: te, .. } => {
-                    judge_conversion_plan(rows, route, se.clone(), te.clone())
-                }
+                crate::std_coercion::TextPlanEndpoint::TextPlanEndpointKeyed {
+                    endpoint: te,
+                    ..
+                } => judge_conversion_plan(rows, route, se.clone(), te.clone()),
             }
         }
     }
@@ -751,7 +775,7 @@ pub fn select_text_crossing_plan(
     target: TextRepresentation,
 ) -> Rc<CrossingPlanSelection> {
     match (*text_plan_endpoint(source.clone())).clone() {
-        TextPlanEndpoint::TextPlanEndpointUnkeyed => {
+        crate::std_coercion::TextPlanEndpoint::TextPlanEndpointUnkeyed => {
             Rc::new(CrossingPlanSelection::CrossingPlanJudged {
                 judgment: Rc::new(ConversionPlanJudgment::ConversionPlanEndpointNotText {
                     source: source.clone(),
@@ -759,9 +783,9 @@ pub fn select_text_crossing_plan(
                 }),
             })
         }
-        TextPlanEndpoint::TextPlanEndpointKeyed { endpoint: se, .. } => {
+        crate::std_coercion::TextPlanEndpoint::TextPlanEndpointKeyed { endpoint: se, .. } => {
             match (*text_plan_endpoint(target.clone())).clone() {
-                TextPlanEndpoint::TextPlanEndpointUnkeyed => {
+                crate::std_coercion::TextPlanEndpoint::TextPlanEndpointUnkeyed => {
                     Rc::new(CrossingPlanSelection::CrossingPlanJudged {
                         judgment: Rc::new(ConversionPlanJudgment::ConversionPlanEndpointNotText {
                             source: source.clone(),
@@ -769,7 +793,10 @@ pub fn select_text_crossing_plan(
                         }),
                     })
                 }
-                TextPlanEndpoint::TextPlanEndpointKeyed { endpoint: te, .. } => {
+                crate::std_coercion::TextPlanEndpoint::TextPlanEndpointKeyed {
+                    endpoint: te,
+                    ..
+                } => {
                     let between = Rc::new({
                         let mut __result = Vec::new();
                         for r in rows.iter().cloned() {
