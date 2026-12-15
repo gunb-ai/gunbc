@@ -51,8 +51,9 @@ pub fn is_module_shell_node(n: Rc<Node>) -> bool {
 
 pub fn dag_node_is_resolved_identity_shell(node: Rc<Node>) -> bool {
     match (*node.expr_data.clone()).clone() {
-        ExprData::NoExprData => match node.inferred.clone().as_deref().cloned() {
-            Some(InferredNode::Resolved { node: _, .. }) => {
+        crate::v1_std_core::ExprData::NoExprData => match node.inferred.clone().as_deref().cloned()
+        {
+            Some(crate::v1_std_core::InferredNode::Resolved { node: _, .. }) => {
                 ((((node.body.clone() == std::option::Option::None)
                     && (node.transport.clone() == std::option::Option::None))
                     && ((node.children.clone().len() as i64) == 0))
@@ -71,7 +72,7 @@ pub fn dag_node_collection_anchor(mut __tco_loop_node: Rc<Node>) -> Rc<Node> {
             let mut node = __tco_loop_node;
             if dag_node_is_resolved_identity_shell(node.clone()) {
                 match node.inferred.clone().as_deref().cloned() {
-                    Some(InferredNode::Resolved { node: target, .. }) => {
+                    Some(crate::v1_std_core::InferredNode::Resolved { node: target, .. }) => {
                         let __tco_0 = target.clone();
                         __tco_loop_node = __tco_0;
                         continue;
@@ -154,7 +155,7 @@ pub fn dag_collect_inferred(
     collision_errors: Rc<Vec<Rc<ErrorNode>>>,
 ) -> Rc<HashMap<String, Rc<DagCollectSlot>>> {
     match value.clone().as_deref().cloned() {
-        Some(InferredNode::Resolved { node: n, .. }) => {
+        Some(crate::v1_std_core::InferredNode::Resolved { node: n, .. }) => {
             dag_collect_insert_slots(n.clone(), slots, collision_errors)
         }
         _ => slots.clone(),
@@ -167,15 +168,15 @@ pub fn dag_collect_match_pattern(
     collision_errors: Rc<Vec<Rc<ErrorNode>>>,
 ) -> Rc<HashMap<String, Rc<DagCollectSlot>>> {
     match pattern.clone().as_deref().cloned() {
-        Some(MatchPattern::Bind { declaration: d, .. }) => {
+        Some(crate::v1_std_core::MatchPattern::Bind { declaration: d, .. }) => {
             dag_collect_insert_slots(d.clone(), slots.clone(), collision_errors.clone())
         }
-        Some(MatchPattern::VariantPattern {
+        Some(crate::v1_std_core::MatchPattern::VariantPattern {
             field_bindings: fbs,
             ..
         }) => dag_collect_nodes_list(fbs.clone(), slots.clone(), collision_errors.clone()),
-        Some(MatchPattern::LitPattern { value: _, .. }) => slots.clone(),
-        Some(MatchPattern::Wildcard) => slots.clone(),
+        Some(crate::v1_std_core::MatchPattern::LitPattern { value: _, .. }) => slots.clone(),
+        Some(crate::v1_std_core::MatchPattern::Wildcard) => slots.clone(),
         std::option::Option::None => slots.clone(),
     }
 }
@@ -186,36 +187,38 @@ pub fn dag_collect_call_formals(
     collision_errors: Rc<Vec<Rc<ErrorNode>>>,
 ) -> Rc<HashMap<String, Rc<DagCollectSlot>>> {
     match (*expr_data.clone()).clone() {
-        ExprData::ExprCall { call_semantics, .. } => match call_semantics.clone() {
-            Some(semantics) => match (*semantics.clone()).clone() {
-                CallSemantics::ResolvedDirectCallSemantics {
-                    application_plan: plan,
-                    ..
-                } => plan.iter().cloned().fold(
-                    slots.clone(),
-                    |acc: Rc<HashMap<String, Rc<DagCollectSlot>>>,
-                     application: Rc<ResolvedCallFormal>| {
-                        let acc = dag_collect_insert_slots(
-                            application.formal.declared_type.clone(),
-                            acc.clone(),
-                            collision_errors.clone(),
-                        );
-                        let acc = dag_collect_insert_slots(
-                            application.formal.declaration_bound_conformance.clone(),
-                            acc.clone(),
-                            collision_errors.clone(),
-                        );
-                        dag_collect_insert_slots(
-                            application.formal.substitution_basis.clone(),
-                            acc.clone(),
-                            collision_errors.clone(),
-                        )
-                    },
-                ),
-                _ => slots.clone(),
-            },
-            std::option::Option::None => slots.clone(),
-        },
+        crate::v1_std_core::ExprData::ExprCall { call_semantics, .. } => {
+            match call_semantics.clone() {
+                Some(semantics) => match (*semantics.clone()).clone() {
+                    crate::v1_std_core::CallSemantics::ResolvedDirectCallSemantics {
+                        application_plan: plan,
+                        ..
+                    } => plan.iter().cloned().fold(
+                        slots.clone(),
+                        |acc: Rc<HashMap<String, Rc<DagCollectSlot>>>,
+                         application: Rc<ResolvedCallFormal>| {
+                            let acc = dag_collect_insert_slots(
+                                application.formal.declared_type.clone(),
+                                acc.clone(),
+                                collision_errors.clone(),
+                            );
+                            let acc = dag_collect_insert_slots(
+                                application.formal.declaration_bound_conformance.clone(),
+                                acc.clone(),
+                                collision_errors.clone(),
+                            );
+                            dag_collect_insert_slots(
+                                application.formal.substitution_basis.clone(),
+                                acc.clone(),
+                                collision_errors.clone(),
+                            )
+                        },
+                    ),
+                    _ => slots.clone(),
+                },
+                std::option::Option::None => slots.clone(),
+            }
+        }
         _ => slots.clone(),
     }
 }
