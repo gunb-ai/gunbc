@@ -1,0 +1,241 @@
+module test.claim.parse_verdict_reuse_output_witness
+
+import std.types { Bool, List, String }
+import std.algebra { length, string_contains }
+import std.optional { Absent, Optional, Present, optional_present }
+import gunbc.parse_population_refusals { RefusalClass }
+import gunbc.parse_verdict_schema {
+  ParseVerdictStanding,
+  Reused,
+  parse_verdict_stored_accepted_line,
+  parse_verdict_receipts_empty_detail,
+}
+import v2.cli.parse_verdict_reuse {
+  ParseVerdictBase,
+  parse_verdict_receipt_lines,
+  parse_verdict_reuse_counts_text,
+}
+import v2.cli.population_verbs {
+  PopulationBegun,
+  PopulationDeclarationDuplicated,
+  PopulationParse,
+  ParseReceipts,
+  ParseVerdictReuse,
+  PublishReceipts,
+  ReportCounts,
+  ReportReuseCounts,
+  parse_verdict_reuse_off,
+  parse_verdict_reuse_requested,
+  population_parse_accepted,
+  population_parse_begin,
+  population_parse_counted,
+  population_parse_refused,
+  population_parse_report,
+  population_parse_standing,
+}
+
+data fixture_compiler: String = "reuse-output-fixture-compiler"
+
+data fixture_source_key: String = "reuse-output-fixture-compiler-population-digest"
+
+data fixture_declared_key: String = "dag:r/declared.dag"
+
+data fixture_declared_cause: String = "parse_g0_tokens_remain"
+
+data fixture_classes: List<RefusalClass> = [
+  RefusalClass { drop: "fixture_reuse_output_drop", cause: "parse_g0_tokens_remain", keys: ["dag:r/declared.dag"] }
+]
+
+data fixture_hit_key: String = "dag:r/hit.dag"
+
+data fixture_hit_digest: String = "d-hit"
+
+data fixture_plain_key: String = "dag:r/plain.dag"
+
+data fixture_plain_digest: String = "d-plain"
+
+data fixture_unseen_digest: String = "d-nothing-sealed-this"
+
+fn recording() -> String {
+  parse_verdict_stored_accepted_line(module_path: fixture_hit_key, source_digest: fixture_hit_digest, compiler: fixture_compiler)
+}
+
+fn restored_reuse() -> ParseVerdictReuse {
+  parse_verdict_reuse_requested(base: ParseVerdictBase {
+    source: optional_present(value: fixture_source_key),
+    i_base: optional_present(value: fixture_compiler),
+    receipt_lines: parse_verdict_receipt_lines(text: recording(), current_compiler: fixture_compiler)
+  })
+}
+
+fn begun_with(classes: List<RefusalClass>, receipts: ParseReceipts, reuse: ParseVerdictReuse) -> PopulationParse {
+  match population_parse_begin(classes: classes, receipts: receipts, reuse: reuse) {
+    PopulationBegun { tally: tally } => tally
+    PopulationDeclarationDuplicated { keys: _ } => begun_with(classes: [], receipts: receipts, reuse: reuse)
+  }
+}
+
+fn published_walk() -> PopulationParse {
+  begun_with(classes: fixture_classes, receipts: PublishReceipts { compiler: fixture_compiler }, reuse: parse_verdict_reuse_off())
+}
+
+fn reuse_walk() -> PopulationParse {
+  begun_with(classes: fixture_classes, receipts: ReportReuseCounts { compiler: fixture_compiler }, reuse: restored_reuse())
+}
+
+fn reuse_walk_over_nothing_declared() -> PopulationParse {
+  begun_with(classes: [], receipts: ReportReuseCounts { compiler: fixture_compiler }, reuse: restored_reuse())
+}
+
+fn plain_walk() -> PopulationParse {
+  begun_with(classes: fixture_classes, receipts: ReportCounts, reuse: parse_verdict_reuse_off())
+}
+
+fn judge_accepts(tally: PopulationParse, key: String, source_digest: String) -> PopulationParse {
+  let standing = population_parse_standing(tally: tally, key: key, source_digest: source_digest)
+  population_parse_accepted(tally: population_parse_counted(tally: tally, standing: standing), key: key, source_digest: source_digest)
+}
+
+fn judge_refused_as_declared(tally: PopulationParse, key: String) -> PopulationParse {
+  let standing = population_parse_standing(tally: tally, key: key, source_digest: fixture_unseen_digest)
+  population_parse_refused(tally: population_parse_counted(tally: tally, standing: standing), key: key, cause: fixture_declared_cause, at: Absent)
+}
+
+fn mixed(tally: PopulationParse) -> PopulationParse {
+  let after_hit = judge_accepts(tally: tally, key: fixture_hit_key, source_digest: fixture_hit_digest)
+  let after_plain = judge_accepts(tally: after_hit, key: fixture_plain_key, source_digest: fixture_plain_digest)
+  judge_refused_as_declared(tally: after_plain, key: fixture_declared_key)
+}
+
+fn only_declared_refusals(tally: PopulationParse) -> PopulationParse {
+  judge_refused_as_declared(tally: tally, key: fixture_declared_key)
+}
+
+fn contradicted(tally: PopulationParse) -> PopulationParse {
+  let after_hit = judge_accepts(tally: tally, key: fixture_hit_key, source_digest: fixture_hit_digest)
+  judge_accepts(tally: after_hit, key: fixture_declared_key, source_digest: fixture_unseen_digest)
+}
+
+fn standing_is(standing: Optional<ParseVerdictStanding>, expected: ParseVerdictStanding) -> Bool {
+  match standing {
+    Present { value: got } => got == expected
+    Absent => false
+  }
+}
+
+fn no_standing(standing: Optional<ParseVerdictStanding>) -> Bool {
+  match standing {
+    Absent => true
+    Present { value: _ } => false
+  }
+}
+
+
+test fn only_the_publication_route_builds_a_stored_line_and_both_routes_still_count_acceptances() -> Bool {
+  let published = mixed(tally: published_walk())
+  let reuse = mixed(tally: reuse_walk())
+  let plain = mixed(tally: plain_walk())
+  published.parsed == 2
+    && reuse.parsed == 2
+    && plain.parsed == 2
+    && length(xs: published.accepted_receipts) == 2
+    && length(xs: reuse.accepted_receipts) == 0
+    && length(xs: plain.accepted_receipts) == 0
+}
+
+test fn a_walk_whose_only_acceptance_is_a_reuse_hit_holds_without_building_a_line() -> Bool {
+  let tally = reuse_walk_over_nothing_declared()
+  let standing = population_parse_standing(tally: tally, key: fixture_hit_key, source_digest: fixture_hit_digest)
+  if standing_is(standing: standing, expected: Reused) {
+    let walked = judge_accepts(tally: tally, key: fixture_hit_key, source_digest: fixture_hit_digest)
+    let report = population_parse_report(tally: walked)
+    walked.parsed == 1
+      && length(xs: walked.accepted_receipts) == 0
+      && report.held
+      && report.text == parse_verdict_reuse_counts_text(counts: walked.reuse.counts)
+      && string_contains(s: report.text, pattern: "reused=1")
+  } else {
+    false
+  }
+}
+
+test fn an_empty_walk_refuses_in_every_receipt_mode_with_the_same_failure() -> Bool {
+  let published = population_parse_report(tally: begun_with(classes: [], receipts: PublishReceipts { compiler: fixture_compiler }, reuse: parse_verdict_reuse_off()))
+  let reuse = population_parse_report(tally: begun_with(classes: [], receipts: ReportReuseCounts { compiler: fixture_compiler }, reuse: restored_reuse()))
+  !published.held
+    && !reuse.held
+    && published.text == ""
+    && reuse.text == ""
+    && published.detail == parse_verdict_receipts_empty_detail
+    && reuse.detail == published.detail
+}
+
+test fn a_population_of_only_declared_refusals_refuses_in_every_mode() -> Bool {
+  let published = population_parse_report(tally: only_declared_refusals(tally: published_walk()))
+  let reuse = population_parse_report(tally: only_declared_refusals(tally: reuse_walk()))
+  let plain = population_parse_report(tally: only_declared_refusals(tally: plain_walk()))
+  !published.held
+    && !reuse.held
+    && !plain.held
+    && published.detail == parse_verdict_receipts_empty_detail
+    && reuse.detail == parse_verdict_receipts_empty_detail
+    && plain.detail == "the bound trees store no module under the declared namespaces; a parse over nothing is not a parse of zero"
+}
+
+test fn the_publication_route_publishes_one_stored_line_per_acceptance_in_walk_order() -> Bool {
+  let report = population_parse_report(tally: mixed(tally: published_walk()))
+  let expected = join(
+    [
+      parse_verdict_stored_accepted_line(module_path: fixture_hit_key, source_digest: fixture_hit_digest, compiler: fixture_compiler),
+      parse_verdict_stored_accepted_line(module_path: fixture_plain_key, source_digest: fixture_plain_digest, compiler: fixture_compiler)
+    ],
+    "\n"
+  )
+  report.held && report.text == expected
+}
+
+test fn each_route_prints_its_own_report_over_the_same_population() -> Bool {
+  let published = population_parse_report(tally: mixed(tally: published_walk()))
+  let reuse = population_parse_report(tally: mixed(tally: reuse_walk()))
+  let plain = population_parse_report(tally: mixed(tally: plain_walk()))
+  published.held
+    && reuse.held
+    && plain.held
+    && plain.text == "population parses: 2 module(s); 1 refusal(s) declared by gunbc.parse_population_refusals, each met"
+    && reuse.text
+      == "parse-verdict reuse: source=reuse-output-fixture-compiler-population-digest reused=1 miss_identity_absent=0 miss_identity_mismatch=0 miss_entry_absent=0 miss_digest_unseen=2 miss_declared_refused=0"
+    && published.text != reuse.text
+    && plain.text != reuse.text
+    && published.detail == reuse.detail
+    && reuse.detail == plain.detail
+    && reuse.detail == "every enumerated module parsed or is refused exactly as declared, and every declared refusal was met"
+}
+
+test fn a_declared_refusal_that_now_parses_fails_every_mode_with_one_text_and_one_detail() -> Bool {
+  let published = population_parse_report(tally: contradicted(tally: published_walk()))
+  let reuse = population_parse_report(tally: contradicted(tally: reuse_walk()))
+  let plain = population_parse_report(tally: contradicted(tally: plain_walk()))
+  !published.held
+    && published.held == reuse.held
+    && reuse.held == plain.held
+    && published.text == reuse.text
+    && reuse.text == plain.text
+    && published.detail == reuse.detail
+    && reuse.detail == plain.detail
+    && string_contains(s: published.text, pattern: "parses, but gunbc.parse_population_refusals declares it refused for ")
+}
+
+test fn a_compiler_identity_alone_answers_no_standing_while_the_request_answers_one() -> Bool {
+  let published_standing = population_parse_standing(
+    tally: begun_with(classes: fixture_classes, receipts: PublishReceipts { compiler: fixture_compiler }, reuse: restored_reuse()),
+    key: fixture_hit_key,
+    source_digest: fixture_hit_digest
+  )
+  let plain_standing = population_parse_standing(
+    tally: begun_with(classes: fixture_classes, receipts: ReportCounts, reuse: restored_reuse()),
+    key: fixture_hit_key,
+    source_digest: fixture_hit_digest
+  )
+  let reuse_standing = population_parse_standing(tally: reuse_walk(), key: fixture_hit_key, source_digest: fixture_hit_digest)
+  no_standing(standing: published_standing) && no_standing(standing: plain_standing) && standing_is(standing: reuse_standing, expected: Reused)
+}

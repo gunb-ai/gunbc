@@ -1,8 +1,9 @@
 module std.checkpointed_workspace
 
-import std.types { String, NonEmptyStr, Int, Bool, List }
+import std.types { String, NonEmptyStr, Int, Bool, List, path_segment_is_safe }
 import std.optional { Present, Absent }
-import std.algebra { Cons, Empty }
+import std.algebra { Cons, Empty, list_reverse, fold_list }
+import std.host_text { string_split_on }
 import std.measure { ByteSize, byte_size, measure_count, Nanosecond, nanosecond, nanosecond_count, ObservationInstant, InstantOrder, InstantBefore, InstantSame, InstantAfter, InstantIncomparable, compare_instants }
 import std.durable_compare_and_set { CasGeneration }
 import std.durable_fence {
@@ -30,6 +31,9 @@ import std.fabric_storage {
   FabricStorageFault, fabric_object_ref_of, fabric_object_ref_wire, fabric_object_ref_of_wire,
   fabric_object_verified, FabricObjectVerified, FabricObjectVerificationFailed, FabricObjectCorrupt,
 }
+
+
+
 
 type WorkspaceEntry {
   path: NonEmptyStr
@@ -322,12 +326,14 @@ fn workspace_stored_entry_of(asked: FabricObjectRef, content: FabricObject, deco
 fn workspace_stored_entry_ref(stored: WorkspaceStoredEntry) -> FabricObjectRef { stored.ref }
 fn workspace_stored_entry_entry(stored: WorkspaceStoredEntry) -> WorkspaceHeadEntry { stored.entry }
 
+
 type WorkspaceStoreReading
   = ReadingHeadAbsent
   | ReadingHeadFault { fault: FabricStorageFault }
   | ReadingBodyAbsent { target: FabricObjectRef, fault: FabricStorageFault }
   | ReadingBodyFault { target: FabricObjectRef, fault: FabricStorageFault }
   | ReadingBodyHere { target: FabricObjectRef, content: FabricObject }
+
 
 type WorkspaceRecovery
   = WorkspaceRecovered { stored: WorkspaceStoredEntry }
@@ -364,6 +370,7 @@ fn workspace_recovery_of(reading: WorkspaceStoreReading) -> WorkspaceRecovery {
       }
   }
 }
+
 
 fn workspace_finalize_receipt_name(invocation: WorkspaceInvocation) -> NonEmptyStr {
   join([workspace_invocation_name(invocation: invocation) as String, ".finalized"], "") as NonEmptyStr
@@ -615,6 +622,7 @@ fn workspace_commit_classify(plan: WorkspaceAdvancePlan, advance: FabricHeadAdva
   }
 }
 
+
 type WorkspaceRestorePoint
   = WorkspaceRestoreRevision { revision: FabricObjectRef, entries: List<WorkspaceEntry> }
   | WorkspaceRestoreEmpty
@@ -804,6 +812,7 @@ fn workspace_loss_classify(policy: WorkspaceDurabilityPolicy, state: WorkspaceDu
   }
 }
 
+
 type WorkspaceFinalizePlan sole_constructor {
   invocation: WorkspaceInvocation
   candidate: WorkspaceCandidate
@@ -876,6 +885,7 @@ fn workspace_finalize_plan(
       }
   }
 }
+
 
 fn workspace_finalize_receipt_wire(candidate: WorkspaceCandidate) -> FabricObject {
   let key = workspace_key_spelling(key: workspace_candidate_key(candidate: candidate)) as String
@@ -1016,5 +1026,382 @@ fn workspace_finalize_receipt_decode(object: FabricObject) -> WorkspaceCandidate
           }
       }
     Cons { head: _, tail: _ } => none
+  }
+}
+
+
+type WorkspaceDeclaredRoot sole_constructor { path: NonEmptyStr }
+type WorkspaceDeclaredMount sole_constructor { text: NonEmptyStr }
+type WorkspaceDeclaredCredential sole_constructor { name: NonEmptyStr }
+
+type MountTextCause
+  = MountTextEmpty
+  | MountTextNotAbsolute
+  | MountTextEmptySegment
+  | MountTextUnsafeSegment
+
+type WorkspaceDeclaredMountDerivation
+  = WorkspaceMountAdmitted { mount: WorkspaceDeclaredMount }
+  | WorkspaceMountRefused { text: String, cause: MountTextCause }
+
+type WorkspaceDeclaredRootDerivation
+  = WorkspaceRootAdmitted { root: WorkspaceDeclaredRoot }
+  | WorkspaceRootRefused { text: String, cause: MountTextCause }
+
+type WorkspaceDeclaredCredentialDerivation
+  = WorkspaceCredentialAdmitted { credential: WorkspaceDeclaredCredential }
+  | WorkspaceCredentialRefused { text: String, cause: MountTextCause }
+
+fn first_scalar_is_slash(text: String) -> Bool {
+  match unicode_scalar_unfold(s: text) {
+    Empty => false
+    Cons { head: c, tail: _ } => c == code_point(c: "/")
+  }
+}
+
+fn mount_text_cause(text: String) -> MountTextCause? {
+  if text == "" {
+    Present { value: MountTextEmpty }
+  } else if !first_scalar_is_slash(text: text) {
+    Present { value: MountTextNotAbsolute }
+  } else {
+    match unicode_scalar_unfold(s: text) {
+      Empty => none
+      Cons { head: _, tail: rest } =>
+        match mount_segment_scan(cps: rest, segment: [], after_slash: false) {
+          Present { value: c } => Present { value: c }
+          Absent => none
+        }
+    }
+  }
+}
+
+fn mount_segment_scan(cps: List<Int>, segment: List<Int>, after_slash: Bool) -> MountTextCause? {
+  match cps {
+    Empty =>
+      if after_slash {
+        Present { value: MountTextEmptySegment }
+      } else {
+        mount_segment_close(segment: segment)
+      }
+    Cons { head: c, tail: t } =>
+      if c == code_point(c: "/") {
+        if after_slash {
+          Present { value: MountTextEmptySegment }
+        } else {
+          match mount_segment_close(segment: segment) {
+            Present { value: bad } => Present { value: bad }
+            Absent => mount_segment_scan(cps: t, segment: [], after_slash: true)
+          }
+        }
+      } else {
+        mount_segment_scan(cps: t, segment: Cons { head: c, tail: segment }, after_slash: false)
+      }
+  }
+}
+
+fn mount_segment_close(segment: List<Int>) -> MountTextCause? {
+  let text = unicode_scalar_fold(xs: list_reverse(xs: segment))
+  if path_segment_is_safe(raw: text) {
+    none
+  } else {
+    Present { value: MountTextUnsafeSegment }
+  }
+}
+
+fn workspace_declared_root_of(path: String) -> WorkspaceDeclaredRootDerivation {
+  match mount_text_cause(text: path) {
+    Present { value: c } => WorkspaceRootRefused { text: path, cause: c }
+    Absent => WorkspaceRootAdmitted { root: WorkspaceDeclaredRoot { path: path as NonEmptyStr } }
+  }
+}
+
+fn workspace_declared_mount_of(text: String) -> WorkspaceDeclaredMountDerivation {
+  match mount_text_cause(text: text) {
+    Present { value: c } => WorkspaceMountRefused { text: text, cause: c }
+    Absent => WorkspaceMountAdmitted { mount: WorkspaceDeclaredMount { text: text as NonEmptyStr } }
+  }
+}
+
+fn workspace_declared_credential_of(name: String) -> WorkspaceDeclaredCredentialDerivation {
+  if path_segment_is_safe(raw: name) {
+    WorkspaceCredentialAdmitted { credential: WorkspaceDeclaredCredential { name: name as NonEmptyStr } }
+  } else {
+    WorkspaceCredentialRefused { text: name, cause: MountTextUnsafeSegment }
+  }
+}
+
+fn path_component_texts(text: NonEmptyStr) -> List<NonEmptyStr> {
+  drop_leading_empty(pieces: string_split_on(s: text as String, delimiter: "/"))
+}
+
+fn drop_leading_empty(pieces: List<String>) -> List<NonEmptyStr> {
+  match pieces {
+    Empty => map([], p => p as NonEmptyStr)
+    Cons { head: _, tail: rest } => map(rest, p => p as NonEmptyStr)
+  }
+}
+
+fn component_lists_are_prefix(a: List<NonEmptyStr>, b: List<NonEmptyStr>) -> Bool {
+  match a {
+    Empty => true
+    Cons { head: x, tail: xs } =>
+      match b {
+        Empty => false
+        Cons { head: y, tail: ys } => x == y && component_lists_are_prefix(a: xs, b: ys)
+      }
+  }
+}
+
+fn components_overlap(a: List<NonEmptyStr>, b: List<NonEmptyStr>) -> Bool {
+  component_lists_are_prefix(a: a, b: b) || component_lists_are_prefix(a: b, b: a)
+}
+
+fn reaches_protected_home(text: NonEmptyStr, homes: List<NonEmptyStr>) -> Bool? {
+  let parts = path_component_texts(text: text)
+  match homes {
+    Empty => none
+    Cons { head: h, tail: t } =>
+      if components_overlap(a: parts, b: path_component_texts(text: h)) {
+        Present { value: true }
+      } else {
+        reaches_protected_home(text: text, homes: t)
+      }
+  }
+}
+
+fn text_in_list(name: NonEmptyStr, items: List<NonEmptyStr>) -> Bool {
+  match items {
+    Empty => false
+    Cons { head: i, tail: t } => i == name || text_in_list(name: name, items: t)
+  }
+}
+
+fn mount_names_resource(text: NonEmptyStr, resources: List<NonEmptyStr>) -> NonEmptyStr? {
+  let parts = path_component_texts(text: text)
+  match resources {
+    Empty => none
+    Cons { head: r, tail: t } =>
+      if text_in_list(name: r, items: parts) { Present { value: r } } else { mount_names_resource(text: text, resources: t) }
+  }
+}
+
+fn mount_under_root(mount: NonEmptyStr, root: NonEmptyStr) -> Bool {
+  component_lists_are_prefix(a: path_component_texts(text: root), b: path_component_texts(text: mount))
+}
+
+type WorkspaceHomeAuthority
+  = WorkspaceHomesEstablished { first: WorkspaceDeclaredRoot, rest: List<WorkspaceDeclaredRoot> }
+  | WorkspaceHomesUnavailable
+
+type WorkspaceHomeAuthorityEstablishment
+  = WorkspaceHomeAuthorityEstablished { authority: WorkspaceHomeAuthority }
+  | WorkspaceHomeAuthorityHomeMalformed { text: String }
+
+type WorkspaceHomeRestResult
+  = HomeRestEstablished { roots: List<WorkspaceDeclaredRoot> }
+  | HomeRestMalformed { text: String }
+
+fn establish_home_rest(rest: List<NonEmptyStr>) -> WorkspaceHomeRestResult {
+  match rest {
+    Empty => HomeRestEstablished { roots: [] }
+    Cons { head: h, tail: rs } =>
+      match workspace_declared_root_of(path: h as String) {
+        WorkspaceRootAdmitted { root: r } =>
+          match establish_home_rest(rest: rs) {
+            HomeRestEstablished { roots: rr } => HomeRestEstablished { roots: Cons { head: r, tail: rr } }
+            HomeRestMalformed { text: t } => HomeRestMalformed { text: t }
+          }
+        WorkspaceRootRefused { text: t, cause: _ } => HomeRestMalformed { text: t }
+      }
+  }
+}
+
+fn workspace_home_authority_establish(first: NonEmptyStr, rest: List<NonEmptyStr>) -> WorkspaceHomeAuthorityEstablishment {
+  match workspace_declared_root_of(path: first as String) {
+    WorkspaceRootAdmitted { root: r0 } =>
+      match establish_home_rest(rest: rest) {
+        HomeRestEstablished { roots: rr } =>
+          WorkspaceHomeAuthorityEstablished { authority: WorkspaceHomesEstablished { first: r0, rest: rr } }
+        HomeRestMalformed { text: t } => WorkspaceHomeAuthorityHomeMalformed { text: t }
+      }
+    WorkspaceRootRefused { text: t, cause: _ } => WorkspaceHomeAuthorityHomeMalformed { text: t }
+  }
+}
+
+type CredentialAccess = CredentialRead | CredentialWrite
+
+type WorkspaceCredentialBinding sole_constructor {
+  credential: NonEmptyStr
+  resource: NonEmptyStr
+  access: CredentialAccess
+}
+
+fn workspace_credential_binding_of(credential: NonEmptyStr, resource: NonEmptyStr, access: CredentialAccess) -> WorkspaceCredentialBinding {
+  WorkspaceCredentialBinding { credential: credential, resource: resource, access: access }
+}
+
+fn workspace_credential_binding_credential(binding: WorkspaceCredentialBinding) -> NonEmptyStr { binding.credential }
+fn workspace_credential_binding_resource(binding: WorkspaceCredentialBinding) -> NonEmptyStr { binding.resource }
+fn workspace_credential_binding_access(binding: WorkspaceCredentialBinding) -> CredentialAccess { binding.access }
+
+type WorkspaceControlPlaneRoster
+  = WorkspaceRosterEstablished {
+      protected_resources: List<NonEmptyStr>
+      bindings: List<WorkspaceCredentialBinding>
+    }
+  | WorkspaceRosterUnavailable
+
+fn roster_protected_resources(roster: WorkspaceControlPlaneRoster) -> List<NonEmptyStr> {
+  match roster {
+    WorkspaceRosterEstablished { protected_resources: r, bindings: _ } => r
+    WorkspaceRosterUnavailable => []
+  }
+}
+
+type WorkspaceStartDecision
+  = WorkspaceStartAdmitted { containment: WorkspaceContainment }
+  | WorkspaceStartRefusedHome { reaching: NonEmptyStr }
+  | WorkspaceStartRefusedHomeAuthorityUnavailable
+  | WorkspaceStartRefusedControlPlane { reaching: NonEmptyStr, named: NonEmptyStr }
+  | WorkspaceStartRefusedOutsideRoot { mount: NonEmptyStr, root: NonEmptyStr }
+  | WorkspaceStartRefusedCredentialUnbound { credential: NonEmptyStr }
+  | WorkspaceStartRefusedCredentialAuthorityUnavailable
+
+fn workspace_start_admitted_containment(decision: WorkspaceStartDecision) -> WorkspaceContainment? {
+  match decision {
+    WorkspaceStartAdmitted { containment: c } => Present { value: c }
+    WorkspaceStartRefusedHome { reaching: _ } => none
+    WorkspaceStartRefusedHomeAuthorityUnavailable => none
+    WorkspaceStartRefusedControlPlane { reaching: _, named: _ } => none
+    WorkspaceStartRefusedOutsideRoot { mount: _, root: _ } => none
+    WorkspaceStartRefusedCredentialUnbound { credential: _ } => none
+    WorkspaceStartRefusedCredentialAuthorityUnavailable => none
+  }
+}
+
+type WorkspaceContainment sole_constructor {
+  root: WorkspaceDeclaredRoot
+  mounts: List<WorkspaceDeclaredMount>
+  credentials: List<WorkspaceDeclaredCredential>
+}
+
+fn workspace_containment_root(containment: WorkspaceContainment) -> WorkspaceDeclaredRoot { containment.root }
+fn workspace_containment_mounts(containment: WorkspaceContainment) -> List<WorkspaceDeclaredMount> { containment.mounts }
+fn workspace_containment_credentials(containment: WorkspaceContainment) -> List<WorkspaceDeclaredCredential> { containment.credentials }
+fn workspace_declared_root_path(root: WorkspaceDeclaredRoot) -> NonEmptyStr { root.path }
+
+fn home_root_texts(roots: List<WorkspaceDeclaredRoot>) -> List<NonEmptyStr> {
+  match roots {
+    Empty => []
+    Cons { head: r, tail: t } => Cons { head: workspace_declared_root_path(root: r), tail: home_root_texts(roots: t) }
+  }
+}
+fn workspace_declared_mount_text(mount: WorkspaceDeclaredMount) -> NonEmptyStr { mount.text }
+fn workspace_declared_credential_name(credential: WorkspaceDeclaredCredential) -> NonEmptyStr { credential.name }
+
+fn credential_has_binding(credential: NonEmptyStr, bindings: List<WorkspaceCredentialBinding>) -> Bool {
+  match bindings {
+    Empty => false
+    Cons { head: b, tail: t } =>
+      if workspace_credential_binding_credential(binding: b) == credential {
+        true
+      } else {
+        credential_has_binding(credential: credential, bindings: t)
+      }
+  }
+}
+
+fn first_unsafe_binding_resource(
+  credential: NonEmptyStr,
+  bindings: List<WorkspaceCredentialBinding>,
+  resources: List<NonEmptyStr>
+) -> NonEmptyStr? {
+  match bindings {
+    Empty => none
+    Cons { head: b, tail: t } =>
+      if workspace_credential_binding_credential(binding: b) == credential && text_in_list(name: workspace_credential_binding_resource(binding: b), items: resources) {
+        Present { value: workspace_credential_binding_resource(binding: b) }
+      } else {
+        first_unsafe_binding_resource(credential: credential, bindings: t, resources: resources)
+      }
+  }
+}
+
+fn first_mount_reach(
+  mounts: List<WorkspaceDeclaredMount>,
+  root: NonEmptyStr,
+  homes: List<NonEmptyStr>,
+  resources: List<NonEmptyStr>
+) -> WorkspaceStartDecision? {
+  match mounts {
+    Empty => none
+    Cons { head: m, tail: t } =>
+      let text = workspace_declared_mount_text(mount: m)
+      match reaches_protected_home(text: text, homes: homes) {
+        Present { value: _ } => Present { value: WorkspaceStartRefusedHome { reaching: text } }
+        Absent =>
+          match mount_names_resource(text: text, resources: resources) {
+            Present { value: r } => Present { value: WorkspaceStartRefusedControlPlane { reaching: text, named: r } }
+            Absent =>
+              if mount_under_root(mount: text, root: root) {
+                first_mount_reach(mounts: t, root: root, homes: homes, resources: resources)
+              } else {
+                Present { value: WorkspaceStartRefusedOutsideRoot { mount: text, root: root } }
+              }
+          }
+      }
+  }
+}
+
+fn first_credential_reach(
+  credentials: List<WorkspaceDeclaredCredential>,
+  roster: WorkspaceControlPlaneRoster
+) -> WorkspaceStartDecision? {
+  match roster {
+    WorkspaceRosterUnavailable => Present { value: WorkspaceStartRefusedCredentialAuthorityUnavailable }
+    WorkspaceRosterEstablished { protected_resources: resources, bindings: bindings } =>
+      match credentials {
+        Empty => none
+        Cons { head: cr, tail: t } =>
+          let name = workspace_declared_credential_name(credential: cr)
+          if ! credential_has_binding(credential: name, bindings: bindings) {
+            Present { value: WorkspaceStartRefusedCredentialUnbound { credential: name } }
+          } else {
+            match first_unsafe_binding_resource(credential: name, bindings: bindings, resources: resources) {
+              Present { value: r } => Present { value: WorkspaceStartRefusedControlPlane { reaching: name, named: r } }
+              Absent => first_credential_reach(credentials: t, roster: roster)
+            }
+          }
+      }
+  }
+}
+
+fn workspace_start_contains(
+  root: WorkspaceDeclaredRoot,
+  mounts: List<WorkspaceDeclaredMount>,
+  credentials: List<WorkspaceDeclaredCredential>,
+  homes: WorkspaceHomeAuthority,
+  roster: WorkspaceControlPlaneRoster
+) -> WorkspaceStartDecision {
+  let root_text = workspace_declared_root_path(root: root)
+  match homes {
+    WorkspaceHomesUnavailable => WorkspaceStartRefusedHomeAuthorityUnavailable
+    WorkspaceHomesEstablished { first: h1, rest: hr } =>
+      let home_list = Cons { head: workspace_declared_root_path(root: h1), tail: home_root_texts(roots: hr) }
+      match reaches_protected_home(text: root_text, homes: home_list) {
+        Present { value: _ } => WorkspaceStartRefusedHome { reaching: root_text }
+        Absent =>
+          match first_mount_reach(mounts: mounts, root: root_text, homes: home_list, resources: roster_protected_resources(roster: roster)) {
+            Present { value: reached } => reached
+            Absent =>
+              match first_credential_reach(credentials: credentials, roster: roster) {
+                Present { value: refused } => refused
+                Absent => WorkspaceStartAdmitted {
+                  containment: WorkspaceContainment { root: root, mounts: mounts, credentials: credentials },
+                }
+              }
+          }
+      }
   }
 }

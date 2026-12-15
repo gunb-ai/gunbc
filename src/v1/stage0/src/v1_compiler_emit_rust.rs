@@ -50,9 +50,9 @@ pub use crate::v1_compiler_compiler_tests_rust::{compiler_tests_source};
 pub use crate::v1_compiler_dag_collect_support::{connective_name};
 pub use crate::v1_compiler_emit::{render_target_name, BlockEmitState, TcoFrame, TcoReassignInput, InterpPart, rust_literal_for_pattern, emit_literal, emit_bin_op_symbol, emit_keyword, emit_node_type, render_node_type, emit_container, emit_keyed_container_type, keyed_container_has_target_inhabitant, render_tuple_parts, emit_ident, emit_let_binding, emit_let_binding_annotated, emit_return, emit_unary_op, emit_lambda, emit_error_expr, emit_lambda_params, emit_null_coalesce, emit_list_lit_expr, emit_shared_expr, emit_typed_cast_shared, emit_string_literal, emit_simple_expr, escape_rust_interp_text, empty_emit_scope, module_emit_scope, scope_after_expr, lookup_item_by_identity, has_nested_records_node, emit_data_value_json, emit_declared_optional_row_json, EmitterOutcome, is_null_coalesce, has_service_items, order_typed_call_args_from_semantics, is_tco_eligible, is_self_recursive, emit_shared_tco_expr, tco_reassign_core, shared_tco_reassign, tco_loop_slot_name, tco_loop_iteration_lets, service_fallback_transport, effective_operation_transport, ServiceFieldSet, compute_service_fields, service_field_decls, service_field_ctors, extract_modifier_names, seed_bindings, emit_typed_if_shared, emit_typed_let_shared, child_from_key, BoundOperation, ShellResultField, ShellResultChannel, shell_emission_refusal_fact, shell_result_channel_key, shell_channel_is_capture_accounting, operation_declares_required_stderr_capture_policy, bind_operation_transport, transport_binding_refusal_fact, emit_unbound_operation_refusal, NativeEffectRealizationAdmission, NativeEffectDeclSite, native_effect_resolution, admit_native_service_effect, admit_native_resource_effect, native_effect_admission_refusal, FileVerb, FileResultField, FileResultChannel, ShellEmissionRefusal, NativeEffectContract, NativeEffectHandler};
 pub use crate::v1_compiler_emit_core_support::{EmitResult, TestProjection, escape_json_string, module_filename_collision_diagnostics, emitted_symbol_collision_diagnostics, make_indent, to_snake, to_screaming_snake, is_upper, sanitize_service_name, capitalize_first, service_var_name, to_pascal, escape_string_literal_body, unique_strings, to_string, to_string_helper, test_function_name, apply_type_template1, apply_type_template2, apply_type_template3, apply_named_template, language_spec, is_type_alias_return_node, is_type_def_item, is_type_alias_item, is_type_decl_item, is_leaf_type_item, has_mock_prefix, extract_test_projections};
-pub use crate::v1_compiler_infer::{is_lambda_expr, InferScope, build_params_scope, extend_scope, build_emit_graph_info, build_value_ref_graph_info, imported_owner_of_bare_ref, declared_return_type_node, match_unguarded_absent_arm_index, optional_match_arm_sees_present_value, expr_span, resolved_type_name, expand_type_for_field_access, is_where_refinement_type, call_args_by_name, caller_resource_requirements, established_resource_binding, key_realization_judgment, KeyRealizationJudgment, map_key_realization_evidence, MapKeyRealizationEvidence, MapKeyStructuralBasis, is_map_key_write_operation_spelling, map_key_retention_binder, map_key_retention_keyed_chain_binder, v1_key_retention_demand_for_fn, map_key_type_node_mentions_binder, map_key_retention_binder_from_param_name, map_key_retention_collect_let_inits, unify_generics, unify_binding_is_concrete, map_key_evidence_from_key_type, is_type_variable_name};
+pub use crate::v1_compiler_infer::{is_lambda_expr, InferScope, build_params_scope, extend_scope, build_emit_graph_info, build_value_ref_graph_info, imported_owner_of_bare_ref, declared_return_type_node, match_unguarded_absent_arm_index, optional_match_arm_sees_present_value, expr_span, resolved_type_name, expand_type_for_field_access, is_where_refinement_type, call_args_by_name, caller_resource_requirements, established_resource_binding};
+pub use crate::v1_compiler_infer_emit_info::{CallForwardingPairing, CallForwardingSite, FnCallForwarding, declaring_span_key, type_decl_identity, type_decl_occurrence_binding, type_decl_resolution_at_identity, EmitGraphInfo, TypeSummary, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryQuestion, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf, type_summary_at_key, lookup_emit_type_summary, empty_emit_graph_info, TypeDeclIndex, type_decl_identities_of_leaf, resolve_type_decl_reference, emit_info_with_fn_type_context, emit_info_with_fn_return, emit_info_with_expected_type, is_enum_in_summaries, find_variant_parent, is_known_variant, variant_belongs_to_enum, variant_summary_key, collect_type_node_import_surface_names, collect_type_node_import_surface_occurrences, TypeSurfaceOccurrence, TypeRepr, DataVariantWireSpelling, TypeDeclResolution};
 pub use crate::v1_compiler_infer_emit_info::{SharedTypes};
-pub use crate::v1_compiler_infer_emit_info::{declaring_span_key, type_decl_occurrence_binding, type_decl_resolution_at_identity, type_decl_identity, EmitGraphInfo, TypeSummary, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryQuestion, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf, type_summary_at_key, lookup_emit_type_summary, empty_emit_graph_info, TypeDeclIndex, type_decl_identities_of_leaf, resolve_type_decl_reference, emit_info_with_fn_type_context, emit_info_with_fn_return, emit_info_with_expected_type, is_enum_in_summaries, find_variant_parent, is_known_variant, variant_belongs_to_enum, variant_summary_key, collect_type_node_import_surface_names, collect_type_node_import_surface_occurrences, TypeSurfaceOccurrence, TypeRepr, DataVariantWireSpelling, TypeDeclResolution};
 pub use crate::v1_compiler_infer_env::{UnitVariantContribution};
 pub use crate::v1_compiler_infer_env::{is_static_width_index_arm, static_width_index_arm_name, static_width_index_declaring_module, lookup_unit_variant_phantom_type, type_reference_declaration_reading, TypeEnv, TypeBinding, authored_name, lookup_type_by_name, lookup_binding_by_name, lookup_type_for, GlobalBareLookupState, empty_symbol_index, empty_type_env, declaration_ref_of_declaration_node, bare_occurrence_binding, overlay_skips_kernel_name, BareOccurrenceBinding, binding_declares_span, type_reference_declaration_ref, symbol_index_lookup, UnitVariantPhantomLookup, TypeReferenceDeclarationReading};
 pub use crate::v1_compiler_infer_items::{ItemLookup, ResolvedGraph, TypedModule, ItemInfo, item_kind, item_is_effectful_callee, ItemKind};
@@ -60,7 +60,7 @@ pub use crate::v1_compiler_infer_method::{infer_builtin_call_type};
 pub use crate::v1_compiler_infer_resolve::{resolve_node, is_width_nat_type_literal, applied_arg_is_width_resolution_position};
 pub use crate::v1_compiler_infer_service::{is_typed_service_call_receiver, extract_typed_service_name, service_endpoint_supply, service_endpoint_answer, service_operation_items, service_data_values, ServiceEndpointSupply};
 pub use crate::v1_compiler_infer_sigs::{ResolvedFuncEnv};
-pub use crate::v1_compiler_infer_types::{is_leaf_type, resolved_type, normalize_access_type_node, for_each_element_type_node, child_type_node, emit_map_has, node_is_keyed_collection, node_is_element_collection, node_is_set_collection, node_is_collection, declaration_carried_through_resolution, type_is_ordered_element_run, is_product_type, is_coproduct_type, is_unit_like};
+pub use crate::v1_compiler_infer_types::{is_leaf_type, resolved_type, normalize_access_type_node, for_each_element_type_node, child_type_node, emit_map_has, node_is_keyed_collection, node_is_element_collection, node_is_set_collection, node_is_collection, type_is_ordered_element_run, is_product_type, is_coproduct_type, is_unit_like};
 pub use crate::v1_compiler_languages::{scaffold_for_target, serialization_for_target, TestConventions, ItemKeywords, test_conventions_for_target, visibility_for_target, sharing_for_target, is_string_like, ServiceFieldTemplates, wrap_shared_type, sharing_wrap_ctor_for_target, sharing_wrap_ctor_open_for_target, sharing_wrap_ctor_close_for_target, sharing_type_is_wrapped_for_target, VisibilitySpec};
 pub use crate::v1_compiler_ownership::{OwnershipProof, analyze_ownership, analyze_ownership_of_names, analyze_single_fold, build_movable_set, build_moved_argument_occurrences, build_read_only_params, collect_callable_refs, analyze_dying_base_sites};
 pub use crate::v1_compiler_resolve::{get_exported_names};
@@ -68,7 +68,6 @@ pub use crate::v1_compiler_rest_cause_text::{rest_body_read_refused_cause_text, 
 pub use crate::v1_compiler_runtime_rust::{rust_runtime_source, rust_runtime_cargo_features};
 pub use crate::v1_compiler_trait_bound_witness::{v1_rc_match_scrutinee_clone_bound_param_names, v1_union_bound_param_names, v1_call_forwarding_bound_wrapper_param_names, v1_equality_bound_param_name};
 pub use crate::v1_compiler_trait_derive_emit::{v1_emit_enum_derives, v1_shared_codec_impls_source, v1_trait_derive_refuse, v1_emit_struct_from_capability_table, v1_emit_enum_supplemental_impls, v1_fn_signature_set_element_param_names, v1_set_element_bound_spellings, v1_generic_params_needing_clone_bound, v1_emit_type_params_with_clone_bounds, v1_emit_type_params_with_bounds, v1_clone_bounded_type_params, v1_item_clone_bounded_param_names, v1_item_clone_undecided_head, v1_item_wf_propagated_clone_bounded_param_names, v1_map_key_required_type_names, v1_item_field_type_exprs, v1_with_map_key_requirement, v1_map_key_head_names_in_type_expr, v1_wf_child_type_node, v1_type_expr_wf_needs_clone_param, v1_map_key_nested_names_in_type_expr, v1_map_key_bounded_type_params, v1_item_map_key_bounded_param_names, v1_emit_type_params_with_map_key_bounds, v1_clone_impl_required_type_params, v1_type_exprs_ambiguous_declared_head, v1_ambiguous_declared_head_refusal, trait_derive_emit_fn_clone_bound_keyed_carrier_module, rust_nominal_identity_carrier_shape_eligible, rust_symbol_wrapped_ord_carrier_shape_eligible};
-pub use crate::v1_compiler_type_head_exposure::{type_declaration_identity_key};
 pub use crate::v1_std_core::{expr_literal_string_optional, item_generic_param_names, expr_literal_int_optional, call_semantics_target, ParsedModuleItemKind, resolved_node_is_kernel_identity_for_name, match_pattern_is_irrefutable, declaration_provenance_of, type_reference_provenance, Node, InferredNode, is_compiler_error, import_is_all, import_specific_names_at, module_imports, module_items, param_node_type_expr, param_node_default_value, authored_name_at, NewlineIndex, find_child_named, tuple_type_name, render_span_location, qualified_last_segment, expr_var_name_at, expr_call_func_at, field_access_field_at, param_node_name_at, resource_use_name_at, field_binding_name_at, field_node_name_at, field_node_type_expr, generic_param_name_at, ExprData, make_expr_node, FieldSummary, VarBindingKind, CallTargetIdentity, DeclaredCallableIdentity, CallSemantics, ResolvedCallFormal, MethodSemantics, MatchPattern, field_binding_pattern, TextFile, ErrorNode, make_error_node, is_error_diagnostic, resource_use_resource, UnaryOpKind, unaryop_operand, StringPart, transport_base_url, transport_has_auth, transport_auth_token, transport_auth_header_name, transport_headers, transport_env, transport_method, transport_path_template, transport_query, transport_request_body, transport_stdin, transport_stdin_file, transport_wall_deadline, transport_response_format, transport_auth_basic, transport_tls_posture, service_config_auth, service_config_auth_input, service_config_auth_source, service_config_endpoint, expr_has_self_call, expr_has_non_tail_self_call, field_access_base, foreach_variable_at, expr_method_name_at, let_binding_name_at, record_lit_type_name_at, arg_name_at, arg_value, arm_body, arm_pattern, arm_guard, field_init_node_name_at, field_init_node_value, record_lit_named_field_value_optional, find_property, make_arg_node, make_named_expr_node, let_value, let_body, lambda_body, field_from_key_property_name, lambda_param_names_at, foreach_collection, foreach_body, method_receiver, method_arg_nodes, match_scrutinee, match_arm_nodes, if_condition, if_then_branch, if_else_branch, index_base, index_expr, slice_base, slice_start, slice_end, cast_target, cast_expr, return_value, binop_left, binop_right, no_span, with_required_cardinality, Connective, Cardinality, is_rest_transport, transport_base_path, empty_intern_table, LeafOwner, DeclarationMarker, FieldAccessStyle, FieldValueShape, CompilerDiagnostic};
 use crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::{SeamRealized, NotAHostSeam, AmbiguousHostSeam, HostSeamRealizationAbsent};
 use crate::extdeps_languages_rust_emit::RustHostSeamCallShape::{CarriesDeclaration, CarriesNoDeclaration};
@@ -113,9 +112,6 @@ use crate::v1_compiler_emit::NativeEffectHandler::{NativeTransportHandler, Nativ
 use crate::v1_compiler_emit::NativeEffectRealizationAdmission::{NativeEffectHandlerBound, NativeEffectOutsideProductionDenominator, NativeEffectRealizationUnavailable};
 use crate::v1_compiler_emit::ShellEmissionRefusal::{ShellChannelNotRealizedByTarget, ShellCapturePolicyInputAbsent};
 use crate::v1_compiler_emit::ShellResultChannel::{ShellChanStdout, ShellChanStderr, ShellChanExitSuccess, ShellChanExitCode, ShellChanStdoutLines, ShellChanStderrTruncated, ShellChanStderrTotalBytes, ShellChanStderrRetainedBytes, ShellChanOverran, ShellChanWallDeadlineSeconds};
-use crate::v1_compiler_infer::KeyRealizationJudgment::{KeyRealizationAdmitted, KeyRealizationNotAdmitted, KeyRealizationAmbiguous, KeyRealizationInconsistent};
-use crate::v1_compiler_infer::MapKeyRealizationEvidence::{MapKeyEvidenceAdmitted, MapKeyEvidenceNoOpinion, MapKeyEvidenceStructural, MapKeyEvidenceGenericBinder, MapKeyEvidenceRefused};
-use crate::v1_compiler_infer::MapKeyStructuralBasis::{MapKeyStructuralKernel, MapKeyStructuralDeclaredNotAdmitted};
 use crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::{DataVariantSpellingRefused};
 use crate::v1_compiler_infer_emit_info::TypeDeclResolution::{TypeDeclResolved, TypeDeclLeafAmbiguous, TypeDeclKernelSpellingUndecided, TypeDeclNotDeclared};
 use crate::v1_compiler_infer_emit_info::TypeRepr::{StructRepr, EnumRepr};
@@ -155,7 +151,6 @@ use self::PhantomMarkerDecision::*;
 use self::PhantomZstMarker::*;
 use self::RecordLiteralPhantom::*;
 use self::SealReading::*;
-use self::MapWriteBridgeVerdict::*;
 use self::HostOptionArmReading::*;
 use self::ValueRefRouting::*;
 use self::IterOwnedReceiverCloneDisposition::*;
@@ -7217,66 +7212,6 @@ pub struct EmitRustContext {
     pub unlisted_type_names_by_module: Rc<HashMap<String, Rc<Vec<String>>>>,
 }
 
-pub fn v1_corpus_fn_key_retention_record(
-    modules: Rc<Vec<Rc<TypedModule>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<HashMap<String, Rc<HashMap<String, String>>>> {
-    {
-        let corpus_fn_decls = modules.iter().cloned().fold(
-            v1_rt::rc_empty_map::<String, Rc<Node>>(),
-            |acc: Rc<HashMap<String, Rc<Node>>>, tm: Rc<TypedModule>| {
-                let mod_name = crate::v1_compiler_infer_env::authored_name(
-                    tm.type_env.clone(),
-                    tm.module.clone(),
-                );
-                tm.items.clone().iter().cloned().fold(
-                    acc,
-                    |inner: Rc<HashMap<String, Rc<Node>>>, item: Rc<Node>| {
-                        if (item.module_item_kind.clone()
-                            == ParsedModuleItemKind::ModuleItemFunction)
-                        {
-                            v1_rt::rc_map_insert(
-                                inner,
-                                v1_rt::concat(
-                                    v1_rt::concat(mod_name.clone(), "::".to_string()),
-                                    crate::v1_std_core::authored_name_at(
-                                        source_indices.clone(),
-                                        item.clone(),
-                                    ),
-                                ),
-                                item.clone(),
-                            )
-                        } else {
-                            inner
-                        }
-                    },
-                )
-            },
-        );
-        modules.iter().cloned().fold(v1_rt::rc_empty_map::<String, Rc<HashMap<String, String>>>(), |acc: Rc<HashMap<String, Rc<HashMap<String, String>>>>, tm: Rc<TypedModule>| {
-            let mod_name = crate::v1_compiler_infer_env::authored_name(tm.type_env.clone(), tm.module.clone());
-tm.items.clone().iter().cloned().fold(acc, |inner: Rc<HashMap<String, Rc<HashMap<String, String>>>>, item: Rc<Node>| if (item.module_item_kind.clone() != ParsedModuleItemKind::ModuleItemFunction) {
-                inner.clone()
-            } else {
-                match item.body.clone() {
-    std::option::Option::None => inner.clone(),
-    Some(fn_body) => {
-                    let gnames = Rc::new({ let mut __result = Vec::new(); for p in function_type_params(item.params.clone()).iter().cloned() { __result.push(crate::v1_std_core::generic_param_name_at(p.clone(), source_indices.clone())); } __result });
-if ((gnames.clone().len() as i64) == 0) {
-                        inner.clone()
-                    } else {
-                        {
-                            let demand = crate::v1_compiler_infer::v1_key_retention_demand_for_fn(fn_body.clone(), gnames.clone(), source_indices.clone(), function_value_params(item.params.clone()), corpus_fn_decls.clone(), mod_name.clone(), 0, crate::v1_compiler_infer::map_key_retention_collect_let_inits(fn_body.clone(), v1_rt::rc_empty_map::<String, Rc<Node>>()));
-v1_rt::rc_map_insert(inner.clone(), v1_rt::concat(v1_rt::concat(mod_name.clone(), "::".to_string()), crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone())), Rc::new({ let mut __keyed: Vec<_> = demand.iter().cloned().map(|__e: String| { let __k = (|b: String| b.clone())(__e.clone()); (__k, __e) }).collect(); __keyed.sort_by(|__x, __y| v1_rt::canonical_key_cmp(&__x.0, &__y.0)); __keyed.into_iter().map(|(_, __e)| __e).collect::<Vec<_>>() }).iter().cloned().fold(v1_rt::rc_empty_map::<String, String>(), |m: Rc<HashMap<String, String>>, b: String| v1_rt::rc_map_insert(m, b.clone(), map_key_retention_param_name(b.clone()))))
-}
-                    }
-},
-}
-            })
-})
-    }
-}
-
 pub fn build_emit_rust_context(typed: Rc<ResolvedGraph>) -> Rc<EmitRustContext> {
     {
         let base_info = crate::v1_compiler_infer::build_emit_graph_info(
@@ -7330,6 +7265,11 @@ pub fn build_emit_rust_context(typed: Rc<ResolvedGraph>) -> Rc<EmitRustContext> 
             base_info.type_decl_items.clone(),
             closure_source_indices.clone(),
         );
+        let call_forwarding = v1_fn_call_forwarding_relation(
+            base_info.fn_decl_identity_items.clone(),
+            base_info.fn_decl_items.clone(),
+            closure_source_indices.clone(),
+        );
         let ctor_tag_impl_all = v1_constructor_tag_impl_type_names(
             base_info.fn_decl_identity_items.clone(),
             ctor_tag_bounds.clone(),
@@ -7358,23 +7298,23 @@ pub fn build_emit_rust_context(typed: Rc<ResolvedGraph>) -> Rc<EmitRustContext> 
             ),
             fn_decl_items: base_info.fn_decl_items.clone(),
             fn_decl_identity_items: base_info.fn_decl_identity_items.clone(),
+            fn_decl_leaf_identity: base_info.fn_decl_leaf_identity.clone(),
             fn_map_key_bounds: v1_fn_map_key_bound_table(
                 base_info.fn_decl_items.clone(),
+                base_info.fn_decl_leaf_identity.clone(),
+                call_forwarding.clone(),
                 base_info.type_decl_items.clone(),
                 map_key_bounded.clone(),
                 closure_source_indices.clone(),
             ),
-            fn_key_retention_binders: v1_corpus_fn_key_retention_record(
-                typed.modules.clone(),
-                closure_source_indices.clone(),
-            ),
-            frame_key_retention_binders: Rc::new(vec![]),
-            frame_value_params: Rc::new(vec![]),
-            frame_let_inits: v1_rt::rc_empty_map::<String, Rc<Node>>(),
             fn_equality_bounds: v1_fn_equality_bound_table(
                 base_info.fn_decl_items.clone(),
+                base_info.fn_decl_leaf_identity.clone(),
+                call_forwarding.clone(),
                 closure_source_indices.clone(),
             ),
+            fn_call_forwarding: call_forwarding.clone(),
+            fn_call_forwarding_sites: Rc::new(vec![]),
             fn_constructor_tag_bounds: ctor_tag_bounds.clone(),
             fn_ctor_tag_operand_table: ctor_tag_operands.clone(),
             constructor_tag_impl_types: ctor_tag_impl_types.clone(),
@@ -8748,6 +8688,11 @@ pub fn emit_module(
             base_info.type_decl_items.clone(),
             merged_module_source_indices(Rc::new(vec![typed_module.clone()])),
         );
+        let call_forwarding = v1_fn_call_forwarding_relation(
+            base_info.fn_decl_identity_items.clone(),
+            base_info.fn_decl_items.clone(),
+            merged_module_source_indices(Rc::new(vec![typed_module.clone()])),
+        );
         let ctor_tag_impl_all = v1_constructor_tag_impl_type_names(
             base_info.fn_decl_identity_items.clone(),
             ctor_tag_bounds.clone(),
@@ -8776,20 +8721,23 @@ pub fn emit_module(
             ),
             fn_decl_items: base_info.fn_decl_items.clone(),
             fn_decl_identity_items: base_info.fn_decl_identity_items.clone(),
+            fn_decl_leaf_identity: base_info.fn_decl_leaf_identity.clone(),
             fn_map_key_bounds: v1_fn_map_key_bound_table(
                 base_info.fn_decl_items.clone(),
+                base_info.fn_decl_leaf_identity.clone(),
+                call_forwarding.clone(),
                 base_info.type_decl_items.clone(),
                 map_key_bounded.clone(),
                 merged_module_source_indices(Rc::new(vec![typed_module.clone()])),
             ),
-            fn_key_retention_binders: v1_rt::rc_empty_map::<String, Rc<HashMap<String, String>>>(),
-            frame_key_retention_binders: Rc::new(vec![]),
-            frame_value_params: Rc::new(vec![]),
-            frame_let_inits: v1_rt::rc_empty_map::<String, Rc<Node>>(),
             fn_equality_bounds: v1_fn_equality_bound_table(
                 base_info.fn_decl_items.clone(),
+                base_info.fn_decl_leaf_identity.clone(),
+                call_forwarding.clone(),
                 merged_module_source_indices(Rc::new(vec![typed_module.clone()])),
             ),
+            fn_call_forwarding: call_forwarding.clone(),
+            fn_call_forwarding_sites: Rc::new(vec![]),
             fn_constructor_tag_bounds: ctor_tag_bounds.clone(),
             fn_ctor_tag_operand_table: ctor_tag_operands.clone(),
             constructor_tag_impl_types: ctor_tag_impl_types.clone(),
@@ -11592,12 +11540,11 @@ pub fn emit_module_full(
             data_variant_wire_spellings: emit_info.data_variant_wire_spellings.clone(),
             fn_decl_items: emit_info.fn_decl_items.clone(),
             fn_decl_identity_items: emit_info.fn_decl_identity_items.clone(),
+            fn_decl_leaf_identity: emit_info.fn_decl_leaf_identity.clone(),
             fn_map_key_bounds: emit_info.fn_map_key_bounds.clone(),
-            fn_key_retention_binders: emit_info.fn_key_retention_binders.clone(),
-            frame_key_retention_binders: emit_info.frame_key_retention_binders.clone(),
-            frame_value_params: emit_info.frame_value_params.clone(),
-            frame_let_inits: emit_info.frame_let_inits.clone(),
             fn_equality_bounds: emit_info.fn_equality_bounds.clone(),
+            fn_call_forwarding: emit_info.fn_call_forwarding.clone(),
+            fn_call_forwarding_sites: emit_info.fn_call_forwarding_sites.clone(),
             recursive_type_set: emit_info.recursive_type_set.clone(),
             fielded_variants: emit_info.fielded_variants.clone(),
             positional_payload_variants: emit_info.positional_payload_variants.clone(),
@@ -17412,12 +17359,22 @@ pub fn emit_typed_item(
                         data_variant_wire_spellings: emit_info.data_variant_wire_spellings.clone(),
                         fn_decl_items: emit_info.fn_decl_items.clone(),
                         fn_decl_identity_items: emit_info.fn_decl_identity_items.clone(),
+                        fn_decl_leaf_identity: emit_info.fn_decl_leaf_identity.clone(),
                         fn_map_key_bounds: emit_info.fn_map_key_bounds.clone(),
-                        fn_key_retention_binders: emit_info.fn_key_retention_binders.clone(),
-                        frame_key_retention_binders: emit_info.frame_key_retention_binders.clone(),
-                        frame_value_params: emit_info.frame_value_params.clone(),
-                        frame_let_inits: emit_info.frame_let_inits.clone(),
                         fn_equality_bounds: emit_info.fn_equality_bounds.clone(),
+                        fn_call_forwarding: emit_info.fn_call_forwarding.clone(),
+                        fn_call_forwarding_sites: match v1_rt::map_get(
+                            &emit_info.fn_call_forwarding.clone(),
+                            crate::v1_compiler_infer_emit_info::type_decl_identity(
+                                module_name.clone(),
+                                item_text.clone(),
+                            ),
+                        ) {
+                            Some(row_for_this_declaration) => {
+                                row_for_this_declaration.sites.clone()
+                            }
+                            std::option::Option::None => Rc::new(vec![]),
+                        },
                         recursive_type_set: emit_info.recursive_type_set.clone(),
                         fielded_variants: emit_info.fielded_variants.clone(),
                         positional_payload_variants: emit_info.positional_payload_variants.clone(),
@@ -18553,953 +18510,6 @@ pub fn emit_sealed_struct_accessors(
     }
 }
 
-pub fn key_realization_delegating_impls(
-    name: String,
-    map_key_required: bool,
-    generic_param_names: Rc<Vec<String>>,
-    owner_module: String,
-) -> String {
-    if (!map_key_required.clone() || ((generic_param_names.clone().len() as i64) != 0)) {
-        "".to_string()
-    } else {
-        match (*crate::v1_compiler_infer::key_realization_judgment(owner_module, name.clone())).clone() {
-    crate::v1_compiler_infer::KeyRealizationJudgment::KeyRealizationAdmitted { comparison: r, hash: a, .. } => {
-            let eq_target = v1_rt::concat(v1_rt::concat(v1_rt::concat("crate::".to_string(), crate::gunbc_rust_emitted_edge::module_to_filename(r.module_path.clone())), "::".to_string()), r.decl_name.clone());
-let hash_target = v1_rt::concat(v1_rt::concat(v1_rt::concat("crate::".to_string(), crate::gunbc_rust_emitted_edge::module_to_filename(a.module_path.clone())), "::".to_string()), a.decl_name.clone());
-v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("\nimpl PartialEq for ".to_string(), name.clone()), " { fn eq(&self, other: &Self) -> bool { ".to_string()), eq_target.clone()), "(Rc::new(self.clone()), Rc::new(other.clone())) } }".to_string()), "\nimpl Eq for ".to_string()), name.clone()), " { }".to_string()), "\nimpl std::hash::Hash for ".to_string()), name.clone()), " { fn hash<__H: std::hash::Hasher>(&self, state: &mut __H) { std::hash::Hash::hash(&(".to_string()), hash_target.clone()), "(Rc::new(self.clone())).digest), state) } }".to_string())
-},
-    crate::v1_compiler_infer::KeyRealizationJudgment::KeyRealizationNotAdmitted => "".to_string(),
-    crate::v1_compiler_infer::KeyRealizationJudgment::KeyRealizationAmbiguous { carrier: carrier, .. } => v1_rt::concat(v1_rt::concat("\n".to_string(), emit_rust_compile_error_expr(v1_rt::concat(v1_rt::concat("key-realization admission for map-key carrier ".to_string(), carrier.clone()), " is ambiguous (more than one admission or route row names it); the key demand refuses rather than silently choosing one".to_string()))), ";".to_string()),
-    crate::v1_compiler_infer::KeyRealizationJudgment::KeyRealizationInconsistent { carrier, reason, .. } => v1_rt::concat(v1_rt::concat("\n".to_string(), emit_rust_compile_error_expr(v1_rt::concat(v1_rt::concat(v1_rt::concat("key-realization admission for map-key carrier ".to_string(), carrier.clone()), " is inconsistent: ".to_string()), reason.clone()))), ";".to_string()),
-}
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(tag = "_variant")]
-pub enum MapWriteBridgeVerdict {
-    KeepSelectedBridge,
-    AdoptAdmittedBridge,
-    RefuseMapWriteAt { carrier: String, reason: String },
-    BranchOnGenericKeyRetention { binder: String },
-}
-
-pub fn map_key_retention_branch_from_frame(
-    operand: Rc<Node>,
-    frame_value_params: Rc<Vec<Rc<Node>>>,
-    frame_let_inits: Rc<HashMap<String, Rc<Node>>>,
-    generic_retention: Rc<Vec<String>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<MapWriteBridgeVerdict> {
-    {
-        let supplied = crate::v1_compiler_infer::map_key_retention_binder_from_param_name(
-            operand.clone(),
-            frame_value_params,
-            generic_retention.clone(),
-            source_indices,
-            frame_let_inits,
-            0,
-        );
-        match supplied.clone().first().cloned() {
-    Some(binder) => Rc::new(MapWriteBridgeVerdict::BranchOnGenericKeyRetention {
-    binder: binder.clone(),
-}),
-    std::option::Option::None => match (generic_retention.clone().len() as i64) {
-    0 => Rc::new(MapWriteBridgeVerdict::KeepSelectedBridge),
-    1 => match generic_retention.clone().first().cloned() {
-    Some(binder) => Rc::new(MapWriteBridgeVerdict::BranchOnGenericKeyRetention {
-    binder: binder.clone(),
-}),
-    std::option::Option::None => Rc::new(MapWriteBridgeVerdict::KeepSelectedBridge),
-},
-    _ => Rc::new(MapWriteBridgeVerdict::RefuseMapWriteAt {
-    carrier: operand.name.clone(),
-    reason: "keyed write on an operand the site cannot bind: the frame's recorded demand names more than one binder, and no operand reading resolves this one".to_string(),
-}),
-},
-}
-    }
-}
-
-pub fn admitted_map_write_bridge_verdict(
-    selected_bridge: String,
-    map_arg: Option<Rc<Node>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    generic_retention: Rc<Vec<String>>,
-    frame_value_params: Rc<Vec<Rc<Node>>>,
-    frame_let_inits: Rc<HashMap<String, Rc<Node>>>,
-) -> Rc<MapWriteBridgeVerdict> {
-    {
-        if (selected_bridge.clone() != "rc_map_insert".to_string()) {
-            return Rc::new(MapWriteBridgeVerdict::KeepSelectedBridge);
-        }
-        match map_arg.clone() {
-    Some(arg) => match arg.inferred.clone().as_deref().cloned() {
-    Some(crate::v1_std_core::InferredNode::Resolved { node: ty, .. }) => match (*crate::v1_compiler_infer::map_key_realization_evidence(ty.clone(), source_indices.clone())).clone() {
-    crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceAdmitted { .. } => Rc::new(MapWriteBridgeVerdict::AdoptAdmittedBridge),
-    crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceNoOpinion => map_key_retention_branch_from_frame(arg.clone(), frame_value_params.clone(), frame_let_inits.clone(), generic_retention.clone(), source_indices.clone()),
-    crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceStructural { basis: _, .. } => Rc::new(MapWriteBridgeVerdict::KeepSelectedBridge),
-    crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceGenericBinder => match crate::v1_compiler_infer::map_key_retention_binder(ty.clone(), generic_retention.clone()) {
-    Some(binder) => Rc::new(MapWriteBridgeVerdict::BranchOnGenericKeyRetention {
-    binder: binder.clone(),
-}),
-    std::option::Option::None => Rc::new(MapWriteBridgeVerdict::KeepSelectedBridge),
-},
-    crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceRefused { carrier, reason, .. } => Rc::new(MapWriteBridgeVerdict::RefuseMapWriteAt {
-    carrier: carrier.clone(),
-    reason: reason.clone(),
-}),
-},
-    _ => map_key_retention_branch_from_frame(arg.clone(), frame_value_params.clone(), frame_let_inits.clone(), generic_retention.clone(), source_indices.clone()),
-},
-    std::option::Option::None => Rc::new(MapWriteBridgeVerdict::KeepSelectedBridge),
-}
-    }
-}
-
-pub fn map_key_retention_param_name(binder: String) -> String {
-    v1_rt::concat(
-        "__kc_ret_".to_string(),
-        crate::std_unicode_scalar::ascii_lowercase(binder),
-    )
-}
-
-pub fn map_key_retention_unsupplied_refusal(binder: String, cause: String) -> String {
-    emit_rust_compile_error_expr(v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                "EMIT REFUSED: the key-retention disposition for generic map-key binder "
-                    .to_string(),
-                binder.clone(),
-            ),
-            " could not be decided at the call site: ".to_string(),
-        ),
-        cause.clone(),
-    ))
-}
-
-pub fn map_key_retention_args_join(args_str: String, hidden: Rc<Vec<String>>) -> String {
-    if ((hidden.clone().len() as i64) == 0) {
-        args_str.clone()
-    } else {
-        if (args_str.clone() == "".to_string()) {
-            hidden.clone().join(&", ".to_string())
-        } else {
-            v1_rt::concat(
-                v1_rt::concat(args_str.clone(), ", ".to_string()),
-                hidden.clone().join(&", ".to_string()),
-            )
-        }
-    }
-}
-
-pub fn map_key_retention_hidden_params(binders: Rc<Vec<String>>) -> String {
-    Rc::new({
-        let mut __result = Vec::new();
-        for b in binders.iter().cloned() {
-            __result.push(v1_rt::concat(
-                map_key_retention_param_name(b.clone()),
-                ": v1_rt::KeyRetention".to_string(),
-            ));
-        }
-        __result
-    })
-    .join(&", ".to_string())
-}
-
-pub fn map_key_retention_bridge_expr(binder: String, args_csv: String) -> String {
-    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("(match ".to_string(), map_key_retention_param_name(binder)), " { v1_rt::KeyRetention::AdmittedRetention => v1_rt::rc_map_insert_admitted(".to_string()), args_csv.clone()), "), v1_rt::KeyRetention::OrdinaryInsert => v1_rt::rc_map_insert(".to_string()), args_csv.clone()), ") })".to_string())
-}
-
-pub fn map_key_retention_candidate_type(
-    arg: Rc<Node>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    type_env: Option<Rc<TypeEnv>>,
-) -> Option<Rc<Node>> {
-    {
-        let value = crate::v1_std_core::arg_value(arg);
-        match value.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: ty, .. }) => Some(ty.clone()),
-            _ => match (*value.expr_data.clone()).clone() {
-                crate::v1_std_core::ExprData::ExprVar {
-                    binding_kind: _, ..
-                } => match type_env.clone() {
-                    std::option::Option::None => std::option::Option::None,
-                    Some(env) => match crate::v1_compiler_infer_env::lookup_binding_by_name(
-                        env.clone(),
-                        crate::v1_std_core::expr_var_name_at(value.clone(), source_indices),
-                    ) {
-                        Some(binding) => Some(binding.resolved.clone()),
-                        std::option::Option::None => std::option::Option::None,
-                    },
-                },
-                _ => std::option::Option::None,
-            },
-        }
-    }
-}
-
-pub fn map_key_retention_nth(xs: Rc<Vec<Rc<Node>>>, idx: i64) -> Option<Rc<Node>> {
-    match Rc::new({
-        let mut __result = Vec::new();
-        for pair in Rc::new(
-            xs.clone()
-                .iter()
-                .cloned()
-                .enumerate()
-                .map(|(i, v)| (i as i64, v))
-                .collect::<Vec<_>>(),
-        )
-        .iter()
-        .cloned()
-        {
-            if (pair.0.clone() == idx.clone()) {
-                __result.push(pair);
-            }
-        }
-        __result
-    })
-    .first()
-    .cloned()
-    {
-        std::option::Option::None => std::option::Option::None,
-        Some(pair) => Some(pair.1.clone()),
-    }
-}
-
-pub fn map_key_retention_value_param_position(
-    value_params: Rc<Vec<Rc<Node>>>,
-    pname: String,
-    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> i64 {
-    match Rc::new({
-        let mut __result = Vec::new();
-        for pair in Rc::new({
-            let mut __result = Vec::new();
-            for pair in Rc::new(
-                value_params
-                    .clone()
-                    .iter()
-                    .cloned()
-                    .enumerate()
-                    .map(|(i, v)| (i as i64, v))
-                    .collect::<Vec<_>>(),
-            )
-            .iter()
-            .cloned()
-            {
-                if (crate::v1_std_core::param_node_name_at(pair.1.clone(), si.clone())
-                    == pname.clone())
-                {
-                    __result.push(pair);
-                }
-            }
-            __result
-        })
-        .iter()
-        .cloned()
-        {
-            __result.push(pair.0.clone());
-        }
-        __result
-    })
-    .first()
-    .cloned()
-    {
-        std::option::Option::None => v1_rt::int_neg(1),
-        Some(i) => i.clone(),
-    }
-}
-
-pub fn map_key_retention_disposition_for_type(
-    ty: Rc<Node>,
-    frame_binders: Rc<Vec<String>>,
-    binder: String,
-    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    owner_module: String,
-) -> String {
-    {
-        let ty_shown =
-            if (crate::v1_std_core::authored_name_at(si.clone(), ty.clone()) != "".to_string()) {
-                crate::v1_std_core::authored_name_at(si.clone(), ty.clone())
-            } else {
-                ty.name.clone()
-            };
-        let chain_forward = match crate::v1_compiler_infer::map_key_retention_keyed_chain_binder(
-            ty.clone(),
-            frame_binders.clone(),
-            si.clone(),
-            2,
-        ) {
-            Some(b) => Some(map_key_retention_param_name(b.clone())),
-            std::option::Option::None => std::option::Option::None,
-        };
-        match crate::v1_compiler_infer::map_key_retention_binder(ty.clone(), frame_binders.clone())
-        {
-            Some(forwarded) => map_key_retention_param_name(forwarded.clone()),
-            std::option::Option::None => {
-                if (((ty.children.clone().len() as i64) == 0) && {
-                    let mut __found = false;
-                    for nm in frame_binders.iter().cloned() {
-                        if (nm.clone()
-                            == if (crate::v1_std_core::authored_name_at(si.clone(), ty.clone())
-                                != "".to_string())
-                            {
-                                crate::v1_std_core::authored_name_at(si.clone(), ty.clone())
-                            } else {
-                                ty.name.clone()
-                            })
-                        {
-                            __found = true;
-                            break;
-                        }
-                    }
-                    __found
-                }) {
-                    map_key_retention_param_name(
-                        if (crate::v1_std_core::authored_name_at(si.clone(), ty.clone())
-                            != "".to_string())
-                        {
-                            crate::v1_std_core::authored_name_at(si.clone(), ty.clone())
-                        } else {
-                            ty.name.clone()
-                        },
-                    )
-                } else {
-                    if match chain_forward.clone() {
-                        Some(_) => true,
-                        std::option::Option::None => false,
-                    } {
-                        match chain_forward.clone() {
-                            Some(d) => d.clone(),
-                            std::option::Option::None => map_key_retention_unsupplied_refusal(
-                                binder.clone(),
-                                "the key-position chain vanished mid-decision".to_string(),
-                            ),
-                        }
-                    } else {
-                        if crate::v1_compiler_infer::is_type_variable_name(ty_shown.clone()) {
-                            map_key_retention_unsupplied_refusal(
-                                binder.clone(),
-                                "the argument's key binder was not supplied by the enclosing frame"
-                                    .to_string(),
-                            )
-                        } else {
-                            {
-                                let evidence =
-                                    if crate::v1_compiler_infer_types::node_is_keyed_collection(
-                                        ty.clone(),
-                                        si.clone(),
-                                    ) {
-                                        crate::v1_compiler_infer::map_key_realization_evidence(
-                                            ty.clone(),
-                                            si.clone(),
-                                        )
-                                    } else {
-                                        match (*crate::v1_compiler_infer::key_realization_judgment(owner_module.clone(), ty_shown.clone())).clone() {
-    crate::v1_compiler_infer::KeyRealizationJudgment::KeyRealizationAdmitted { comparison: c, hash: h, .. } => Rc::new(MapKeyRealizationEvidence::MapKeyEvidenceAdmitted {
-    comparison: c.clone(),
-    hash: h.clone(),
-    carrier_identity: crate::v1_compiler_type_head_exposure::type_declaration_identity_key(owner_module.clone(), ty_shown.clone()),
-}),
-    crate::v1_compiler_infer::KeyRealizationJudgment::KeyRealizationNotAdmitted => match crate::v1_compiler_infer_types::declaration_carried_through_resolution(ty.clone(), 8) {
-    Some(_) => crate::v1_compiler_infer::map_key_evidence_from_key_type(ty.clone()),
-    std::option::Option::None => Rc::new(MapKeyRealizationEvidence::MapKeyEvidenceStructural {
-    basis: MapKeyStructuralBasis::MapKeyStructuralDeclaredNotAdmitted,
-}),
-},
-    crate::v1_compiler_infer::KeyRealizationJudgment::KeyRealizationAmbiguous { carrier: carrier, .. } => Rc::new(MapKeyRealizationEvidence::MapKeyEvidenceRefused {
-    at: ty.clone(),
-    carrier: carrier.clone(),
-    reason: "the carrier matches more than one key realization admission, so the source does not name one relation".to_string(),
-}),
-    crate::v1_compiler_infer::KeyRealizationJudgment::KeyRealizationInconsistent { carrier, reason: why, .. } => Rc::new(MapKeyRealizationEvidence::MapKeyEvidenceRefused {
-    at: ty.clone(),
-    carrier: carrier.clone(),
-    reason: why.clone(),
-}),
-}
-                                    };
-                                match (*evidence.clone()).clone() {
-    crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceAdmitted { .. } => "v1_rt::KeyRetention::AdmittedRetention".to_string(),
-    crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceStructural { basis: _, .. } => "v1_rt::KeyRetention::OrdinaryInsert".to_string(),
-    crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceNoOpinion => map_key_retention_unsupplied_refusal(binder.clone(), "the argument carries no readable key type to decide the disposition from".to_string()),
-    crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceGenericBinder => map_key_retention_unsupplied_refusal(binder.clone(), "the argument's key binder was not supplied by the enclosing frame".to_string()),
-    crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceRefused { carrier, reason, .. } => map_key_retention_unsupplied_refusal(binder.clone(), v1_rt::concat(v1_rt::concat(v1_rt::concat("carrier ".to_string(), carrier.clone()), " is refused by the key judgment: ".to_string()), reason.clone())),
-}
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-pub fn map_key_retention_call_args(
-    callee_key: String,
-    owner_module: String,
-    callee: Option<Rc<ItemInfo>>,
-    call_semantics: Option<Rc<CallSemantics>>,
-    call_inferred: Option<Rc<InferredNode>>,
-    filled_args: Rc<Vec<Rc<Node>>>,
-    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    type_env: Option<Rc<TypeEnv>>,
-    emit_info: Rc<EmitGraphInfo>,
-) -> Rc<Vec<String>> {
-    {
-        let frame_key_retention = emit_info.frame_key_retention_binders.clone();
-        match v1_rt::map_get(
-            &emit_info.fn_key_retention_binders.clone(),
-            callee_key.clone(),
-        ) {
-            std::option::Option::None => Rc::new(vec![]),
-            Some(binder_map) => {
-                let frame_binders = Rc::new({
-                    let mut __keyed: Vec<_> = Rc::new(v1_rt::map_keys(&binder_map))
-                        .iter()
-                        .cloned()
-                        .map(|__e: String| {
-                            let __k = (|b: String| b.clone())(__e.clone());
-                            (__k, __e)
-                        })
-                        .collect();
-                    __keyed.sort_by(|__x, __y| v1_rt::canonical_key_cmp(&__x.0, &__y.0));
-                    __keyed.into_iter().map(|(_, __e)| __e).collect::<Vec<_>>()
-                });
-                let plan = match call_semantics.clone().as_deref().cloned() {
-                    Some(crate::v1_std_core::CallSemantics::ResolvedDirectCallSemantics {
-                        application_plan: plan,
-                        ..
-                    }) => plan.clone(),
-                    _ => Rc::new(vec![]),
-                };
-                let typed_params = match callee.clone() {
-                    Some(info) => callee_typed_params(info.clone(), emit_info.clone()),
-                    std::option::Option::None => Rc::new(vec![]),
-                };
-                let key_retention_value_params = Rc::new({
-                    let mut __result = Vec::new();
-                    for p in typed_params.iter().cloned() {
-                        if match p.children.clone().first().cloned() {
-                            std::option::Option::None => false,
-                            Some(te) => {
-                                (crate::v1_std_core::authored_name_at(si.clone(), te.clone())
-                                    != crate::v1_std_core::authored_name_at(si.clone(), p.clone()))
-                            }
-                        } {
-                            __result.push(p);
-                        }
-                    }
-                    __result
-                });
-                let key_retention_positional_actuals = Rc::new({
-                    let mut __result = Vec::new();
-                    for a in filled_args.iter().cloned() {
-                        if match crate::v1_std_core::arg_name_at(a.clone(), si.clone()) {
-                            std::option::Option::None => true,
-                            Some(_) => false,
-                        } {
-                            __result.push(a);
-                        }
-                    }
-                    __result
-                });
-                let key_retention_subst_plan = plan.iter().cloned().fold(
-                    v1_rt::rc_empty_map::<String, Rc<Node>>(),
-                    |acc: Rc<HashMap<String, Rc<Node>>>, app: Rc<ResolvedCallFormal>| {
-                        let fname = app.formal.parameter_identity.clone();
-                        key_retention_value_params.iter().cloned().fold(
-                            acc,
-                            |inner: Rc<HashMap<String, Rc<Node>>>, q: Rc<Node>| {
-                                if (crate::v1_std_core::param_node_name_at(q.clone(), si.clone())
-                                    == fname.clone())
-                                {
-                                    crate::v1_compiler_infer::unify_generics(
-                                        crate::v1_std_core::param_node_type_expr(q.clone()),
-                                        app.formal.declared_type.clone(),
-                                        frame_binders.clone(),
-                                        si.clone(),
-                                        inner,
-                                    )
-                                } else {
-                                    inner
-                                }
-                            },
-                        )
-                    },
-                );
-                let key_retention_subst = key_retention_value_params.clone().iter().cloned().fold(
-                    key_retention_subst_plan.clone(),
-                    |acc: Rc<HashMap<String, Rc<Node>>>, p: Rc<Node>| {
-                        let pname = crate::v1_std_core::param_node_name_at(p.clone(), si.clone());
-                        let named_actual = Rc::new({
-                            let mut __result = Vec::new();
-                            for a in filled_args.iter().cloned() {
-                                if match crate::v1_std_core::arg_name_at(a.clone(), si.clone()) {
-                                    Some(nm) => {
-                                        ((nm.clone() == pname.clone())
-                                            || (nm.clone()
-                                                == v1_rt::concat("_".to_string(), pname.clone())))
-                                    }
-                                    std::option::Option::None => false,
-                                } {
-                                    __result.push(a);
-                                }
-                            }
-                            __result
-                        })
-                        .first()
-                        .cloned();
-                        let actual = match named_actual.clone() {
-                            Some(a) => Some(a.clone()),
-                            std::option::Option::None => match map_key_retention_nth(
-                                key_retention_positional_actuals.clone(),
-                                map_key_retention_value_param_position(
-                                    key_retention_value_params.clone(),
-                                    pname.clone(),
-                                    si.clone(),
-                                ),
-                            ) {
-                                Some(a) => Some(a.clone()),
-                                std::option::Option::None => std::option::Option::None,
-                            },
-                        };
-                        match actual.clone() {
-                            std::option::Option::None => acc.clone(),
-                            Some(a) => match map_key_retention_candidate_type(
-                                a.clone(),
-                                si.clone(),
-                                type_env.clone(),
-                            ) {
-                                std::option::Option::None => acc.clone(),
-                                Some(ty) => crate::v1_compiler_infer::unify_generics(
-                                    crate::v1_std_core::param_node_type_expr(p.clone()),
-                                    ty.clone(),
-                                    frame_binders.clone(),
-                                    si.clone(),
-                                    acc.clone(),
-                                ),
-                            },
-                        }
-                    },
-                );
-                Rc::new({
-                    let mut __result = Vec::new();
-                    for binder in frame_binders.iter().cloned() {
-                        __result.extend((*{
-                let planned = Rc::new({ let mut __result = Vec::new(); for app in plan.iter().cloned() { if crate::v1_compiler_infer::map_key_type_node_mentions_binder(app.formal.declared_type.clone(), binder.clone()) { __result.push(app); } } __result }).first().cloned();
-let subst_decided = match v1_rt::map_get(&key_retention_subst, binder.clone()) {
-    Some(solved) => {
-                    let solved_authored = crate::v1_std_core::authored_name_at(si.clone(), solved.clone());
-let solved_shown = if (solved_authored.clone() != "".to_string()) {
-                        solved_authored.clone()
-                    } else {
-                        solved.name.clone()
-                    };
-if { let mut __found = false; for nm in frame_key_retention.iter().cloned() { if (nm.clone() == solved_shown.clone()) { __found = true; break; } } __found } {
-                        Some(map_key_retention_param_name(solved_shown.clone()))
-                    } else {
-                        if crate::v1_compiler_infer::unify_binding_is_concrete(solved.clone(), si.clone()) {
-                            Some(map_key_retention_disposition_for_type(solved.clone(), frame_key_retention.clone(), binder.clone(), si.clone(), owner_module.clone()))
-                        } else {
-                            std::option::Option::None
-                        }
-                    }
-},
-    std::option::Option::None => std::option::Option::None,
-};
-match subst_decided.clone() {
-    Some(d) => Rc::new(vec![d.clone()]),
-    std::option::Option::None => match planned.clone() {
-    Some(app) => Rc::new(vec![match app.matched_argument_index.clone() {
-    std::option::Option::None => map_key_retention_unsupplied_refusal(binder.clone(), "the key-carrying formal was filled by a default, whose expression the call site does not see".to_string()),
-    Some(idx) => match map_key_retention_nth(filled_args.clone(), idx.clone()) {
-    std::option::Option::None => map_key_retention_unsupplied_refusal(binder.clone(), "the key-carrying formal's argument index is outside the filled arguments".to_string()),
-    Some(a) => match map_key_retention_candidate_type(a.clone(), si.clone(), type_env.clone()) {
-    std::option::Option::None => map_key_retention_unsupplied_refusal(binder.clone(), "the key-carrying argument carries no resolved type and names no binding".to_string()),
-    Some(ty) => map_key_retention_disposition_for_type(ty.clone(), frame_key_retention.clone(), binder.clone(), si.clone(), owner_module.clone()),
-},
-},
-}]),
-    std::option::Option::None => {
-                    let value_params = Rc::new({ let mut __result = Vec::new(); for p in typed_params.iter().cloned() { if match p.children.clone().first().cloned() {
-    std::option::Option::None => false,
-    Some(te) => (crate::v1_std_core::authored_name_at(si.clone(), te.clone()) != crate::v1_std_core::authored_name_at(si.clone(), p.clone())),
-} { __result.push(p); } } __result });
-let carrying = Rc::new({ let mut __result = Vec::new(); for p in value_params.iter().cloned() { if crate::v1_compiler_infer::map_key_type_node_mentions_binder(crate::v1_std_core::param_node_type_expr(p.clone()), binder.clone()) { __result.push(p); } } __result }).first().cloned();
-match carrying.clone() {
-    Some(p) => {
-                        let pname = crate::v1_std_core::param_node_name_at(p.clone(), si.clone());
-let positional_idx = map_key_retention_value_param_position(value_params.clone(), pname.clone(), si.clone());
-let positional_actuals = Rc::new({ let mut __result = Vec::new(); for a in filled_args.iter().cloned() { if match crate::v1_std_core::arg_name_at(a.clone(), si.clone()) {
-    std::option::Option::None => true,
-    Some(_) => false,
-} { __result.push(a); } } __result });
-Rc::new(vec![match Rc::new({ let mut __result = Vec::new(); for a in filled_args.iter().cloned() { if match crate::v1_std_core::arg_name_at(a.clone(), si.clone()) {
-    Some(nm) => ((nm.clone() == pname.clone()) || (nm.clone() == v1_rt::concat("_".to_string(), pname.clone()))),
-    std::option::Option::None => false,
-} { __result.push(a); } } __result }).first().cloned() {
-    Some(a) => match map_key_retention_candidate_type(a.clone(), si.clone(), type_env.clone()) {
-    std::option::Option::None => map_key_retention_unsupplied_refusal(binder.clone(), "the key-carrying named argument carries no resolved type and names no binding".to_string()),
-    Some(ty) => map_key_retention_disposition_for_type(ty.clone(), frame_key_retention.clone(), binder.clone(), si.clone(), owner_module.clone()),
-},
-    std::option::Option::None => match map_key_retention_nth(positional_actuals.clone(), positional_idx.clone()) {
-    std::option::Option::None => map_key_retention_unsupplied_refusal(binder.clone(), "no argument supplies the key-carrying parameter".to_string()),
-    Some(a) => match map_key_retention_candidate_type(a.clone(), si.clone(), type_env.clone()) {
-    std::option::Option::None => map_key_retention_unsupplied_refusal(binder.clone(), "the key-carrying positional argument carries no resolved type and names no binding".to_string()),
-    Some(ty) => map_key_retention_disposition_for_type(ty.clone(), frame_key_retention.clone(), binder.clone(), si.clone(), owner_module.clone()),
-},
-},
-}])
-},
-    std::option::Option::None => match call_inferred.clone().as_deref().cloned() {
-    Some(crate::v1_std_core::InferredNode::Resolved { node: ty, .. }) => if crate::v1_compiler_infer_types::node_is_keyed_collection(ty.clone(), si.clone()) {
-                        Rc::new(vec![map_key_retention_disposition_for_type(ty.clone(), frame_key_retention.clone(), binder.clone(), si.clone(), owner_module.clone())])
-                    } else {
-                        Rc::new(vec![map_key_retention_unsupplied_refusal(binder.clone(), "no parameter carries the binder and the call's result is not a keyed collection".to_string())])
-                    },
-    _ => Rc::new(vec![map_key_retention_unsupplied_refusal(binder.clone(), "no parameter carries the binder and the call carries no resolved result type".to_string())]),
-},
-}
-},
-},
-}
-}).iter().cloned());
-                    }
-                    __result
-                })
-            }
-        }
-    }
-}
-
-pub fn map_key_retention_fn_value_argument_form(
-    arg: Rc<Node>,
-    idx: i64,
-    application_plan: Rc<Vec<Rc<ResolvedCallFormal>>>,
-    module_name: String,
-    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
-    emit_info: Rc<EmitGraphInfo>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Option<String> {
-    match (*arg.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprVar {
-            binding_kind: bk, ..
-        } => match bk.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::VarBindingKind::FunctionValueBinding) => {
-                let resolved_name =
-                    value_ref_normalize_self_module(arg.name.clone(), module_name.clone());
-                match (*lookup_item_for_value_ref(
-                    resolved_name.clone(),
-                    module_name.clone(),
-                    bk.clone(),
-                    registry.clone(),
-                    emit_info.clone(),
-                ))
-                .clone()
-                {
-                    crate::v1_compiler_infer_items::ItemLookup::ItemFound {
-                        info: info, ..
-                    } => match v1_rt::map_get(
-                        &emit_info.fn_key_retention_binders.clone(),
-                        v1_rt::concat(
-                            v1_rt::concat(info.module_name.clone(), "::".to_string()),
-                            info.name.clone(),
-                        ),
-                    ) {
-                        std::option::Option::None => std::option::Option::None,
-                        Some(binder_map) => {
-                            if ((Rc::new(v1_rt::map_keys(&binder_map)).len() as i64) == 0) {
-                                std::option::Option::None
-                            } else {
-                                {
-                                    let formal_entry = Rc::new({
-                                        let mut __result = Vec::new();
-                                        for pair in Rc::new(
-                                            Rc::new({
-                                                let mut __result = Vec::new();
-                                                for app in application_plan.iter().cloned() {
-                                                    if (app.matched_argument_index.clone()
-                                                        != std::option::Option::None)
-                                                    {
-                                                        __result.push(app);
-                                                    }
-                                                }
-                                                __result
-                                            })
-                                            .iter()
-                                            .cloned()
-                                            .enumerate()
-                                            .map(|(i, v)| (i as i64, v))
-                                            .collect::<Vec<_>>(),
-                                        )
-                                        .iter()
-                                        .cloned()
-                                        {
-                                            if (pair.0.clone() == idx.clone()) {
-                                                __result.push(pair);
-                                            }
-                                        }
-                                        __result
-                                    })
-                                    .first()
-                                    .cloned();
-                                    match formal_entry.clone() {
-    std::option::Option::None => Some(emit_rust_compile_error_expr(v1_rt::concat(v1_rt::concat("EMIT REFUSED: demanded generic function value ".to_string(), info.name.clone()), " reaches a call argument position the resolved plan carries no formal for; its instantiation is not observable".to_string()))),
-    Some(pair) => map_key_retention_function_value_form(emit_value_ref_ident(resolved_name.clone(), module_name.clone(), registry.clone(), emit_info.clone()), v1_rt::concat(v1_rt::concat(info.module_name.clone(), "::".to_string()), info.name.clone()), module_name.clone(), Some(info.clone()), Some(Rc::new(InferredNode::Resolved {
-    node: pair.1.clone().formal.declared_type.clone(),
-})), source_indices, emit_info.clone()),
-}
-                                }
-                            }
-                        }
-                    },
-                    _ => std::option::Option::None,
-                }
-            }
-            _ => std::option::Option::None,
-        },
-        _ => std::option::Option::None,
-    }
-}
-
-pub fn map_key_retention_function_value_form(
-    ident: String,
-    callee_key: String,
-    module_name: String,
-    callee: Option<Rc<ItemInfo>>,
-    resolved: Option<Rc<InferredNode>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    emit_info: Rc<EmitGraphInfo>,
-) -> Option<String> {
-    match v1_rt::map_get(
-        &emit_info.fn_key_retention_binders.clone(),
-        callee_key.clone(),
-    ) {
-        std::option::Option::None => std::option::Option::None,
-        Some(binder_map) => {
-            if ((Rc::new(v1_rt::map_keys(&binder_map)).len() as i64) == 0) {
-                std::option::Option::None
-            } else {
-                {
-                    let typed_params = match callee.clone() {
-                        Some(info) => callee_typed_params(info.clone(), emit_info.clone()),
-                        std::option::Option::None => Rc::new(vec![]),
-                    };
-                    let value_params = Rc::new({
-                        let mut __result = Vec::new();
-                        for p in typed_params.iter().cloned() {
-                            if match p.children.clone().first().cloned() {
-                                std::option::Option::None => false,
-                                Some(te) => {
-                                    (crate::v1_std_core::authored_name_at(
-                                        source_indices.clone(),
-                                        te.clone(),
-                                    ) != crate::v1_std_core::authored_name_at(
-                                        source_indices.clone(),
-                                        p.clone(),
-                                    ))
-                                }
-                            } {
-                                __result.push(p);
-                            }
-                        }
-                        __result
-                    });
-                    let first_value_param_name = match value_params.clone().first().cloned() {
-                        std::option::Option::None => "".to_string(),
-                        Some(p) => {
-                            crate::v1_std_core::authored_name_at(source_indices.clone(), p.clone())
-                        }
-                    };
-                    let sub_value_params = match resolved.clone().as_deref().cloned() {
-                        Some(crate::v1_std_core::InferredNode::Resolved { node: ty, .. }) => {
-                            Rc::new({
-                                let mut __result = Vec::new();
-                                for q in ty.params.clone().iter().cloned() {
-                                    if match q.children.clone().first().cloned() {
-                                        std::option::Option::None => false,
-                                        Some(te) => {
-                                            (crate::v1_std_core::authored_name_at(
-                                                source_indices.clone(),
-                                                te.clone(),
-                                            ) != crate::v1_std_core::authored_name_at(
-                                                source_indices.clone(),
-                                                q.clone(),
-                                            ))
-                                        }
-                                    } {
-                                        __result.push(q);
-                                    }
-                                }
-                                __result
-                            })
-                        }
-                        _ => Rc::new(vec![]),
-                    };
-                    let call_actuals = match resolved.clone().as_deref().cloned() {
-                        Some(crate::v1_std_core::InferredNode::Resolved { node: ty, .. }) => {
-                            if ((sub_value_params.clone().len() as i64)
-                                == (value_params.clone().len() as i64))
-                            {
-                                {
-                                    let built = value_params.iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<Rc<Node>>>, p: Rc<Node>| match map_key_retention_nth(sub_value_params.clone(), (acc.clone().len() as i64)) {
-    std::option::Option::None => acc.clone(),
-    Some(sub) => Rc::new(v1_rt::append(acc.clone(), Rc::new(Node {
-    ident: std::option::Option::None,
-    occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-    name: "".to_string(),
-    span: crate::v1_std_core::no_span(),
-    ident_span: std::option::Option::None,
-    children: Rc::new(vec![sub.clone()]),
-    connective: Connective::NoConnective,
-    params: Rc::new(vec![]),
-    inferred: Some(Rc::new(InferredNode::Resolved {
-    node: sub.clone(),
-})),
-    return_cardinality: Cardinality::Required,
-    uses: Rc::new(vec![]),
-    body: std::option::Option::None,
-    transport: std::option::Option::None,
-    properties: Rc::new(vec![]),
-    type_annotation: std::option::Option::None,
-    is_self_recursive: false,
-    has_non_tail_self_call: false,
-    match_pattern: std::option::Option::None,
-    module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-    declaration_marker: DeclarationMarker::Unmarked,
-    declaration: std::option::Option::None,
-    expr_data: Rc::new(ExprData::NoExprData),
-}))),
-});
-                                    if ((built.clone().len() as i64)
-                                        == (value_params.clone().len() as i64))
-                                    {
-                                        built.clone()
-                                    } else {
-                                        Rc::new(vec![])
-                                    }
-                                }
-                            } else {
-                                Rc::new(vec![])
-                            }
-                        }
-                        _ => Rc::new(vec![]),
-                    };
-                    let hidden = map_key_retention_call_args(
-                        callee_key.clone(),
-                        module_name,
-                        callee.clone(),
-                        std::option::Option::None,
-                        resolved.clone(),
-                        call_actuals,
-                        source_indices.clone(),
-                        std::option::Option::None,
-                        emit_info.clone(),
-                    );
-                    let frame_binders = emit_info.frame_key_retention_binders.clone();
-                    let escaping = Rc::new({
-                        let mut __result = Vec::new();
-                        for expr in hidden.iter().cloned() {
-                            if ((Rc::new({
-                                let mut __result = Vec::new();
-                                for b in frame_binders.iter().cloned() {
-                                    if v1_rt::string_contains(
-                                        &expr,
-                                        map_key_retention_param_name(b.clone()),
-                                    ) {
-                                        __result.push(b);
-                                    }
-                                }
-                                __result
-                            })
-                            .len() as i64)
-                                > 0)
-                            {
-                                __result.push(expr);
-                            }
-                        }
-                        __result
-                    });
-                    if ((escaping.clone().len() as i64) > 0) {
-                        Some(map_key_retention_unsupplied_refusal(match Rc::new(v1_rt::map_keys(&binder_map)).first().cloned() {
-    Some(b) => b.clone(),
-    std::option::Option::None => first_value_param_name.clone(),
-}, "the function value is formed at a position whose enclosing frame parameters it does not capture; the consumer would have to supply a disposition it cannot name".to_string()))
-                    } else {
-                        {
-                            let closure_params = Rc::new({
-                                let mut __result = Vec::new();
-                                for pair in Rc::new(
-                                    value_params
-                                        .clone()
-                                        .iter()
-                                        .cloned()
-                                        .enumerate()
-                                        .map(|(i, v)| (i as i64, v))
-                                        .collect::<Vec<_>>(),
-                                )
-                                .iter()
-                                .cloned()
-                                {
-                                    __result.push(v1_rt::concat(
-                                        "__fv_a".to_string(),
-                                        crate::v1_compiler_emit_core_support::to_string(
-                                            pair.0.clone(),
-                                        ),
-                                    ));
-                                }
-                                __result
-                            });
-                            let closure = v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat(
-                                            v1_rt::concat(
-                                                v1_rt::concat(
-                                                    "(|".to_string(),
-                                                    closure_params.clone().join(&", ".to_string()),
-                                                ),
-                                                "| ".to_string(),
-                                            ),
-                                            ident.clone(),
-                                        ),
-                                        "(".to_string(),
-                                    ),
-                                    map_key_retention_args_join(
-                                        closure_params.clone().join(&", ".to_string()),
-                                        hidden.clone(),
-                                    ),
-                                ),
-                                "))".to_string(),
-                            );
-                            Some(closure.clone())
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-pub fn map_key_retention_unrecorded_refusal(module_name: String, fn_name: String) -> String {
-    emit_rust_compile_error_expr(v1_rt::concat(v1_rt::concat("EMIT REFUSED: generic fn ".to_string(), v1_rt::concat(module_name.clone(), v1_rt::concat("::".to_string(), fn_name.clone()))), " has no binder evidence in the corpus key-retention record -- the record and this definition diverged".to_string()))
-}
-
-pub fn map_write_site_emission_refusal(carrier: String, reason: String) -> String {
-    emit_rust_compile_error_expr(v1_rt::concat(
-        v1_rt::concat(
-            "EMIT REFUSED: admitted key realization for map-key carrier ".to_string(),
-            carrier.clone(),
-        ),
-        v1_rt::concat(
-            " is refused at a map write site: ".to_string(),
-            reason.clone(),
-        ),
-    ))
-}
-
 pub fn emit_struct_from_children(
     name: String,
     type_params: String,
@@ -19515,20 +18525,6 @@ pub fn emit_struct_from_children(
 ) -> String {
     {
         let has_fn_fields = type_has_fn_fields(name.clone(), emit_info.clone());
-        let map_key_required = v1_rt::set_contains(
-            &emit_info.map_key_required_type_names.clone(),
-            crate::v1_compiler_infer_emit_info::type_decl_identity(
-                env.module_path.clone(),
-                name.clone(),
-            ),
-        );
-        let key_realization_impls = key_realization_delegating_impls(
-            name.clone(),
-            map_key_required.clone(),
-            generic_param_names.clone(),
-            env.module_path.clone(),
-        );
-        let is_key_carrier = (key_realization_impls.clone() != "".to_string());
         let surface = crate::v1_compiler_trait_derive_emit::v1_emit_struct_from_capability_table(
             env.module_path.clone(),
             name.clone(),
@@ -19539,8 +18535,13 @@ pub fn emit_struct_from_children(
                 emit_info.clone(),
             ),
             has_fn_fields,
-            map_key_required.clone(),
-            is_key_carrier,
+            v1_rt::set_contains(
+                &emit_info.map_key_required_type_names.clone(),
+                crate::v1_compiler_infer_emit_info::type_decl_identity(
+                    env.module_path.clone(),
+                    name.clone(),
+                ),
+            ),
             generic_param_names.clone(),
             emit_info.clone_bounded_type_params.clone(),
             env.source_indices.clone(),
@@ -19555,24 +18556,18 @@ pub fn emit_struct_from_children(
                         v1_rt::concat(
                             v1_rt::concat(
                                 v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat(
-                                            surface.derive_attr.clone(),
-                                            "\n".to_string(),
-                                        ),
-                                        rust_visibility_prefix(),
-                                    ),
-                                    rust_items().struct_keyword.clone(),
+                                    v1_rt::concat(surface.derive_attr.clone(), "\n".to_string()),
+                                    rust_visibility_prefix(),
                                 ),
-                                " ".to_string(),
+                                rust_items().struct_keyword.clone(),
                             ),
-                            name.clone(),
+                            " ".to_string(),
                         ),
-                        type_params.clone(),
+                        name.clone(),
                     ),
-                    ";".to_string(),
+                    type_params.clone(),
                 ),
-                key_realization_impls.clone(),
+                ";".to_string(),
             )
         } else {
             {
@@ -19665,7 +18660,7 @@ pub fn emit_struct_from_children(
                 } else {
                     v1_rt::concat(with_accessors.clone(), surface.impl_bodies.clone())
                 };
-                v1_rt::concat(with_impls.clone(), key_realization_impls.clone())
+                with_impls
             }
         }
     }
@@ -21972,52 +20967,94 @@ pub fn v1_call_site_static_forwarded_param_names(
     }
 }
 
-pub fn v1_call_forwarding_bound_param_names(
-    generic_param_names: Rc<Vec<String>>,
+pub fn v1_fn_call_forwarding_relation(
+    fn_decl_identity_items: Rc<HashMap<String, Rc<Node>>>,
+    fn_decl_items: Rc<HashMap<String, Rc<Node>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<HashMap<String, Rc<FnCallForwarding>>> {
+    Rc::new(v1_rt::sorted_map_keys(&fn_decl_identity_items))
+        .iter()
+        .cloned()
+        .fold(
+            v1_rt::rc_empty_map::<String, Rc<FnCallForwarding>>(),
+            |acc: Rc<HashMap<String, Rc<FnCallForwarding>>>, caller_identity: String| {
+                match v1_rt::map_get(&fn_decl_identity_items, caller_identity.clone()) {
+                    Some(item) => match item.body.clone() {
+                        std::option::Option::None => acc.clone(),
+                        Some(body) => {
+                            let generics = Rc::new({
+                                let mut __result = Vec::new();
+                                for p in function_type_params(item.params.clone()).iter().cloned() {
+                                    __result.push(crate::v1_std_core::generic_param_name_at(
+                                        p.clone(),
+                                        source_indices.clone(),
+                                    ));
+                                }
+                                __result
+                            });
+                            if ((generics.clone().len() as i64) == 0) {
+                                acc.clone()
+                            } else {
+                                {
+                                    let sites = v1_call_forwarding_sites_in_body(
+                                        body.clone(),
+                                        fn_decl_items.clone(),
+                                        source_indices.clone(),
+                                        Rc::new(vec![]),
+                                    );
+                                    if ((sites.clone().len() as i64) > 0) {
+                                        v1_rt::rc_map_insert(
+                                            acc.clone(),
+                                            caller_identity.clone(),
+                                            Rc::new(FnCallForwarding {
+                                                sites: sites.clone(),
+                                            }),
+                                        )
+                                    } else {
+                                        acc.clone()
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    std::option::Option::None => acc.clone(),
+                }
+            },
+        )
+}
+
+pub fn v1_call_forwarding_sites_in_body(
     body: Rc<Node>,
     fn_decl_items: Rc<HashMap<String, Rc<Node>>>,
-    callee_bounds: Rc<HashMap<String, Rc<Vec<String>>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<Vec<String>> {
+    seed: Rc<Vec<Rc<CallForwardingSite>>>,
+) -> Rc<Vec<Rc<CallForwardingSite>>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        if ((generic_param_names.clone().len() as i64) == 0) {
-            return Rc::new(vec![]);
-        }
         let here = match (*body.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprCall { .. } => v1_call_site_forwarded_param_names(
-                body.clone(),
-                generic_param_names.clone(),
-                fn_decl_items.clone(),
-                callee_bounds.clone(),
-                source_indices.clone(),
-            ),
+            crate::v1_std_core::ExprData::ExprCall { .. } => {
+                v1_call_forwarding_site(body.clone(), fn_decl_items.clone(), source_indices.clone())
+            }
             _ => Rc::new(vec![]),
         };
         body.children.clone().iter().cloned().fold(
-            here.clone(),
-            |acc: Rc<Vec<String>>, child: Rc<Node>| {
-                crate::v1_compiler_trait_bound_witness::v1_union_bound_param_names(
+            v1_rt::concat(seed.clone(), here.clone()),
+            |acc: Rc<Vec<Rc<CallForwardingSite>>>, child: Rc<Node>| {
+                v1_call_forwarding_sites_in_body(
+                    child.clone(),
+                    fn_decl_items.clone(),
+                    source_indices.clone(),
                     acc,
-                    v1_call_forwarding_bound_param_names(
-                        generic_param_names.clone(),
-                        child.clone(),
-                        fn_decl_items.clone(),
-                        callee_bounds.clone(),
-                        source_indices.clone(),
-                    ),
                 )
             },
         )
     })
 }
 
-pub fn v1_call_site_forwarded_param_names(
+pub fn v1_call_forwarding_site(
     call: Rc<Node>,
-    generic_param_names: Rc<Vec<String>>,
     fn_decl_items: Rc<HashMap<String, Rc<Node>>>,
-    callee_bounds: Rc<HashMap<String, Rc<Vec<String>>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<Vec<String>> {
+) -> Rc<Vec<Rc<CallForwardingSite>>> {
     {
         let si = source_indices.clone();
         let callee_name = crate::v1_std_core::expr_call_func_at(call.clone(), si.clone());
@@ -22037,27 +21074,197 @@ pub fn v1_call_site_forwarded_param_names(
                         }
                         __result
                     });
-                    let callee_bound_param_names =
-                        match v1_rt::map_get(&callee_bounds, callee_name.clone()) {
-                            Some(bound) => bound.clone(),
-                            std::option::Option::None => Rc::new(vec![]),
-                        };
-                    v1_call_forwarding_forwarded_param_names(
-                        call.clone(),
-                        function_value_params(callee_params.clone()),
-                        callee_generic_param_names,
-                        callee_bound_param_names,
-                        generic_param_names,
-                        si.clone(),
-                    )
+                    Rc::new(vec![Rc::new(CallForwardingSite {
+                        callee_name: callee_name.clone(),
+                        callee_generic_param_names: callee_generic_param_names.clone(),
+                        pairings: v1_call_forwarding_pairings(
+                            function_value_params(callee_params.clone()),
+                            si.clone(),
+                            call.clone(),
+                        ),
+                    })])
                 }
             },
         }
     }
 }
 
+pub fn v1_call_forwarding_pairing(
+    cp: Rc<Node>,
+    arg_by_name: Rc<HashMap<String, Rc<Node>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<CallForwardingPairing> {
+    {
+        let si = source_indices.clone();
+        let callee_param_type_name =
+            crate::v1_compiler_infer::resolved_type_name(cp.clone(), si.clone());
+        let callee_param_type_arg_names = Rc::new({
+            let mut __result = Vec::new();
+            for c in crate::v1_compiler_infer_types::resolved_type(cp.clone())
+                .children
+                .clone()
+                .iter()
+                .cloned()
+            {
+                __result.push(crate::v1_std_core::authored_name_at(si.clone(), c.clone()));
+            }
+            __result
+        });
+        let callee_arrow_names = v1_arrow_arg_type_names(
+            crate::v1_std_core::param_node_type_expr(cp.clone()),
+            si.clone(),
+        );
+        match v1_rt::map_get(&arg_by_name, cp.name.clone()) {
+            std::option::Option::None => Rc::new(CallForwardingPairing {
+                has_actual: false,
+                callee_param_type_name: callee_param_type_name.clone(),
+                callee_param_type_arg_names: callee_param_type_arg_names.clone(),
+                arg_type_name: "".to_string(),
+                arg_type_arg_names: Rc::new(vec![]),
+                callee_arrow_names: callee_arrow_names.clone(),
+                arg_arrow_names: Rc::new(vec![]),
+            }),
+            Some(arg_node) => Rc::new(CallForwardingPairing {
+                has_actual: true,
+                callee_param_type_name: callee_param_type_name.clone(),
+                callee_param_type_arg_names: callee_param_type_arg_names.clone(),
+                arg_type_name: crate::v1_compiler_infer::resolved_type_name(
+                    arg_node.clone(),
+                    si.clone(),
+                ),
+                arg_type_arg_names: Rc::new({
+                    let mut __result = Vec::new();
+                    for c in crate::v1_compiler_infer_types::resolved_type(arg_node.clone())
+                        .children
+                        .clone()
+                        .iter()
+                        .cloned()
+                    {
+                        __result.push(crate::v1_std_core::authored_name_at(si.clone(), c.clone()));
+                    }
+                    __result
+                }),
+                callee_arrow_names: callee_arrow_names.clone(),
+                arg_arrow_names: v1_arrow_arg_type_names(
+                    crate::v1_compiler_infer_types::resolved_type(arg_node.clone()),
+                    si.clone(),
+                ),
+            }),
+        }
+    }
+}
+
+pub fn v1_call_forwarding_pairings(
+    callee_value_params: Rc<Vec<Rc<Node>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    call: Rc<Node>,
+) -> Rc<Vec<Rc<CallForwardingPairing>>> {
+    {
+        let arg_by_name = crate::v1_compiler_infer::call_args_by_name(call, source_indices.clone());
+        Rc::new({
+            let mut __result = Vec::new();
+            for cp in callee_value_params.iter().cloned() {
+                __result.push(v1_call_forwarding_pairing(
+                    cp.clone(),
+                    arg_by_name.clone(),
+                    source_indices.clone(),
+                ));
+            }
+            __result
+        })
+    }
+}
+
+pub fn v1_call_site_forwarded_param_names_from_site(
+    site: Rc<CallForwardingSite>,
+    wrapper_generic_param_names: Rc<Vec<String>>,
+    callee_bounds: Rc<HashMap<String, Rc<Vec<String>>>>,
+) -> Rc<Vec<String>> {
+    {
+        let callee_bound_param_names =
+            match v1_rt::map_get(&callee_bounds, site.callee_name.clone()) {
+                Some(bound) => bound.clone(),
+                std::option::Option::None => Rc::new(vec![]),
+            };
+        if ((callee_bound_param_names.clone().len() as i64) == 0) {
+            Rc::new(vec![])
+        } else {
+            {
+                let forwarded = Rc::new({
+                    let mut __result = Vec::new();
+                    for p in site.pairings.clone().iter().cloned() {
+                        __result.extend((*crate::v1_compiler_trait_bound_witness::v1_call_forwarding_bound_wrapper_param_names(p.callee_param_type_name.clone(), p.callee_param_type_arg_names.clone(), site.callee_generic_param_names.clone(), callee_bound_param_names.clone(), p.arg_type_name.clone(), p.arg_type_arg_names.clone(), wrapper_generic_param_names.clone())).iter().cloned());
+                    }
+                    __result
+                });
+                let arrow_forwarded = Rc::new({
+                    let mut __result = Vec::new();
+                    for p in Rc::new({
+                        let mut __result = Vec::new();
+                        for p in site.pairings.clone().iter().cloned() {
+                            if p.has_actual.clone() {
+                                __result.push(p);
+                            }
+                        }
+                        __result
+                    })
+                    .iter()
+                    .cloned()
+                    {
+                        __result.extend(
+                            (*v1_positional_bound_forwarded_names(
+                                p.callee_arrow_names.clone(),
+                                p.arg_arrow_names.clone(),
+                                callee_bound_param_names.clone(),
+                                wrapper_generic_param_names.clone(),
+                            ))
+                            .iter()
+                            .cloned(),
+                        );
+                    }
+                    __result
+                });
+                crate::v1_compiler_trait_bound_witness::v1_union_bound_param_names(
+                    crate::v1_compiler_trait_bound_witness::v1_union_bound_param_names(
+                        Rc::new(vec![]),
+                        forwarded,
+                    ),
+                    arrow_forwarded,
+                )
+            }
+        }
+    }
+}
+
+pub fn v1_call_forwarding_bound_param_names_from_relation(
+    generic_param_names: Rc<Vec<String>>,
+    sites: Rc<Vec<Rc<CallForwardingSite>>>,
+    callee_bounds: Rc<HashMap<String, Rc<Vec<String>>>>,
+) -> Rc<Vec<String>> {
+    {
+        if ((generic_param_names.clone().len() as i64) == 0) {
+            return Rc::new(vec![]);
+        }
+        sites.iter().cloned().fold(
+            Rc::new(vec![]),
+            |acc: Rc<Vec<String>>, site: Rc<CallForwardingSite>| {
+                crate::v1_compiler_trait_bound_witness::v1_union_bound_param_names(
+                    acc,
+                    v1_call_site_forwarded_param_names_from_site(
+                        site.clone(),
+                        generic_param_names.clone(),
+                        callee_bounds.clone(),
+                    ),
+                )
+            },
+        )
+    }
+}
+
 pub fn v1_fn_map_key_bound_table(
     fn_decl_items: Rc<HashMap<String, Rc<Node>>>,
+    fn_leaf_identity: Rc<HashMap<String, String>>,
+    forwarding: Rc<HashMap<String, Rc<FnCallForwarding>>>,
     type_decl_items: Rc<TypeDeclIndex>,
     type_bounds: Rc<HashMap<String, Rc<BTreeSet<String>>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -22101,6 +21308,8 @@ pub fn v1_fn_map_key_bound_table(
         v1_fn_bound_fixpoint(
             names.clone(),
             fn_decl_items.clone(),
+            fn_leaf_identity,
+            forwarding,
             source_indices.clone(),
             seed,
             (names.clone().len() as i64),
@@ -22110,6 +21319,8 @@ pub fn v1_fn_map_key_bound_table(
 
 pub fn v1_fn_equality_bound_table(
     fn_decl_items: Rc<HashMap<String, Rc<Node>>>,
+    fn_leaf_identity: Rc<HashMap<String, String>>,
+    forwarding: Rc<HashMap<String, Rc<FnCallForwarding>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<HashMap<String, Rc<Vec<String>>>> {
     {
@@ -22151,6 +21362,8 @@ pub fn v1_fn_equality_bound_table(
         v1_fn_bound_fixpoint(
             names.clone(),
             fn_decl_items.clone(),
+            fn_leaf_identity,
+            forwarding,
             source_indices.clone(),
             seed,
             (names.clone().len() as i64),
@@ -23138,6 +22351,8 @@ pub fn v1_fn_bound_total(table: Rc<HashMap<String, Rc<Vec<String>>>>) -> i64 {
 pub fn v1_fn_bound_fixpoint(
     mut __tco_loop_names: Rc<Vec<String>>,
     mut __tco_loop_fn_decl_items: Rc<HashMap<String, Rc<Node>>>,
+    mut __tco_loop_fn_leaf_identity: Rc<HashMap<String, String>>,
+    mut __tco_loop_forwarding: Rc<HashMap<String, Rc<FnCallForwarding>>>,
     mut __tco_loop_source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     mut __tco_loop_table: Rc<HashMap<String, Rc<Vec<String>>>>,
     mut __tco_loop_fuel: i64,
@@ -23149,6 +22364,10 @@ pub fn v1_fn_bound_fixpoint(
             #[allow(unused_mut)]
             let mut fn_decl_items = __tco_loop_fn_decl_items;
             #[allow(unused_mut)]
+            let mut fn_leaf_identity = __tco_loop_fn_leaf_identity;
+            #[allow(unused_mut)]
+            let mut forwarding = __tco_loop_forwarding;
+            #[allow(unused_mut)]
             let mut source_indices = __tco_loop_source_indices;
             #[allow(unused_mut)]
             let mut table = __tco_loop_table;
@@ -23157,40 +22376,78 @@ pub fn v1_fn_bound_fixpoint(
             if (fuel.clone() <= 0) {
                 return table.clone();
             }
-            let next = names.iter().cloned().fold(table.clone(), |acc: Rc<HashMap<String, Rc<Vec<String>>>>, n: String| match v1_rt::map_get(&fn_decl_items, n.clone()) {
-    Some(item) => match item.body.clone() {
-    std::option::Option::None => acc.clone(),
-    Some(body) => {
-            let generics = Rc::new({ let mut __result = Vec::new(); for p in function_type_params(item.params.clone()).iter().cloned() { __result.push(crate::v1_std_core::generic_param_name_at(p.clone(), source_indices.clone())); } __result });
-let forwarded = v1_call_forwarding_bound_param_names(generics.clone(), body.clone(), fn_decl_items.clone(), acc.clone(), source_indices.clone());
-let existing = match v1_rt::map_get(&acc, n.clone()) {
-    Some(e) => e.clone(),
-    std::option::Option::None => Rc::new(vec![]),
-};
-let merged = crate::v1_compiler_trait_bound_witness::v1_union_bound_param_names(existing.clone(), forwarded.clone());
-if ((merged.clone().len() as i64) > 0) {
-                v1_rt::rc_map_insert(acc.clone(), n.clone(), merged.clone())
-            } else {
-                acc.clone()
-            }
-},
-},
-    std::option::Option::None => acc.clone(),
-});
+            let next = names.iter().cloned().fold(
+                table.clone(),
+                |acc: Rc<HashMap<String, Rc<Vec<String>>>>, n: String| match v1_rt::map_get(
+                    &fn_decl_items,
+                    n.clone(),
+                ) {
+                    Some(item) => match item.body.clone() {
+                        std::option::Option::None => acc.clone(),
+                        Some(_) => {
+                            let generics = Rc::new({
+                                let mut __result = Vec::new();
+                                for p in function_type_params(item.params.clone()).iter().cloned() {
+                                    __result.push(crate::v1_std_core::generic_param_name_at(
+                                        p.clone(),
+                                        source_indices.clone(),
+                                    ));
+                                }
+                                __result
+                            });
+                            let sites = match v1_rt::map_get(&fn_leaf_identity, n.clone()) {
+                                Some(incumbent_identity) => {
+                                    match v1_rt::map_get(&forwarding, incumbent_identity.clone()) {
+                                        Some(forwarding_for_incumbent) => {
+                                            forwarding_for_incumbent.sites.clone()
+                                        }
+                                        std::option::Option::None => Rc::new(vec![]),
+                                    }
+                                }
+                                std::option::Option::None => Rc::new(vec![]),
+                            };
+                            let forwarded = v1_call_forwarding_bound_param_names_from_relation(
+                                generics.clone(),
+                                sites.clone(),
+                                acc.clone(),
+                            );
+                            let existing = match v1_rt::map_get(&acc, n.clone()) {
+                                Some(e) => e.clone(),
+                                std::option::Option::None => Rc::new(vec![]),
+                            };
+                            let merged =
+                                crate::v1_compiler_trait_bound_witness::v1_union_bound_param_names(
+                                    existing.clone(),
+                                    forwarded.clone(),
+                                );
+                            if ((merged.clone().len() as i64) > 0) {
+                                v1_rt::rc_map_insert(acc.clone(), n.clone(), merged.clone())
+                            } else {
+                                acc.clone()
+                            }
+                        }
+                    },
+                    std::option::Option::None => acc.clone(),
+                },
+            );
             if (v1_fn_bound_total(next.clone()) == v1_fn_bound_total(table.clone())) {
                 break next.clone();
             } else {
                 {
                     let __tco_0 = names;
                     let __tco_1 = fn_decl_items;
-                    let __tco_2 = source_indices;
-                    let __tco_3 = next.clone();
-                    let __tco_4 = v1_rt::int_sub(fuel, 1);
+                    let __tco_2 = fn_leaf_identity;
+                    let __tco_3 = forwarding;
+                    let __tco_4 = source_indices;
+                    let __tco_5 = next.clone();
+                    let __tco_6 = v1_rt::int_sub(fuel, 1);
                     __tco_loop_names = __tco_0;
                     __tco_loop_fn_decl_items = __tco_1;
-                    __tco_loop_source_indices = __tco_2;
-                    __tco_loop_table = __tco_3;
-                    __tco_loop_fuel = __tco_4;
+                    __tco_loop_fn_leaf_identity = __tco_2;
+                    __tco_loop_forwarding = __tco_3;
+                    __tco_loop_source_indices = __tco_4;
+                    __tco_loop_table = __tco_5;
+                    __tco_loop_fuel = __tco_6;
                     continue;
                 }
             }
@@ -23475,17 +22732,16 @@ pub fn emit_fn_def(
         } else {
             derived_clone_param_names_with_rc_match.clone()
         };
+        let call_forwarding_sites = emit_info.fn_call_forwarding_sites.clone();
         let self_eq_param_names = v1_fn_body_equality_bound_param_names(
             body.clone(),
             generic_param_names.clone(),
             si.clone(),
         );
-        let call_forwarding_eq_param_names = v1_call_forwarding_bound_param_names(
+        let call_forwarding_eq_param_names = v1_call_forwarding_bound_param_names_from_relation(
             generic_param_names.clone(),
-            body.clone(),
-            emit_info.fn_decl_items.clone(),
+            call_forwarding_sites.clone(),
             emit_info.fn_equality_bounds.clone(),
-            si.clone(),
         );
         let eq_param_names = crate::v1_compiler_trait_bound_witness::v1_union_bound_param_names(
             self_eq_param_names,
@@ -23502,12 +22758,10 @@ pub fn emit_fn_def(
                     emit_info.map_key_bounded_type_params.clone(),
                     si.clone(),
                 ),
-                v1_call_forwarding_bound_param_names(
+                v1_call_forwarding_bound_param_names_from_relation(
                     generic_param_names.clone(),
-                    body.clone(),
-                    emit_info.fn_decl_items.clone(),
+                    call_forwarding_sites.clone(),
                     emit_info.fn_map_key_bounds.clone(),
-                    si.clone(),
                 ),
             );
         let set_element_param_names =
@@ -23627,41 +22881,7 @@ pub fn emit_fn_def(
             body.clone(),
             si.clone(),
         );
-        let key_retention_frame_inits =
-            crate::v1_compiler_infer::map_key_retention_collect_let_inits(
-                body.clone(),
-                v1_rt::rc_empty_map::<String, Rc<Node>>(),
-            );
-        let key_retention_recorded = v1_rt::map_get(
-            &emit_info.fn_key_retention_binders.clone(),
-            v1_rt::concat(
-                v1_rt::concat(scope.module_name.clone(), "::".to_string()),
-                name.clone(),
-            ),
-        );
-        let key_retention_unrecorded = (((generic_param_names.clone().len() as i64) > 0)
-            && match key_retention_recorded.clone() {
-                std::option::Option::None => true,
-                Some(_) => false,
-            });
-        let key_retention_binders = match key_retention_recorded.clone() {
-            Some(recorded) => Rc::new(v1_rt::map_keys(&recorded)),
-            std::option::Option::None => Rc::new(vec![]),
-        };
-        let key_retention_binders = Rc::new({
-            let mut __keyed: Vec<_> = key_retention_binders
-                .iter()
-                .cloned()
-                .map(|__e: String| {
-                    let __k = (|b: String| b.clone())(__e.clone());
-                    (__k, __e)
-                })
-                .collect();
-            __keyed.sort_by(|__x, __y| v1_rt::canonical_key_cmp(&__x.0, &__y.0));
-            __keyed.into_iter().map(|(_, __e)| __e).collect::<Vec<_>>()
-        });
-        let carries_key_retention = ((key_retention_binders.clone().len() as i64) > 0);
-        let plain_tco = ((!realized_seam.clone() && !carries_key_retention.clone())
+        let plain_tco = (!realized_seam.clone()
             && crate::v1_compiler_emit::is_tco_eligible(
                 Rc::new(DeclaredCallableIdentity {
                     owner_module_path: scope.module_name.clone(),
@@ -23671,50 +22891,9 @@ pub fn emit_fn_def(
                 registry.clone(),
                 si.clone(),
             ));
-        let use_trmc = (((!realized_seam.clone() && !plain_tco.clone())
-            && !carries_key_retention.clone())
+        let use_trmc = ((!realized_seam.clone() && !plain_tco.clone())
             && is_trmc_eligible(body.clone(), name.clone(), emit_info.clone(), si.clone()));
         let use_tco = (plain_tco.clone() || use_trmc.clone());
-        let hidden_params_str = map_key_retention_hidden_params(key_retention_binders.clone());
-        let params_str = if ((key_retention_binders.clone().len() as i64) == 0) {
-            params_str.clone()
-        } else {
-            if (params_str.clone() == "".to_string()) {
-                hidden_params_str.clone()
-            } else {
-                v1_rt::concat(
-                    v1_rt::concat(params_str.clone(), ", ".to_string()),
-                    hidden_params_str.clone(),
-                )
-            }
-        };
-        let key_retention_body_emit_info = Rc::new(EmitGraphInfo {
-            fn_key_retention_binders: if ((key_retention_binders.clone().len() as i64) == 0) {
-                emit_info.fn_key_retention_binders.clone()
-            } else {
-                v1_rt::rc_map_insert(
-                    emit_info.fn_key_retention_binders.clone(),
-                    v1_rt::concat(
-                        v1_rt::concat(scope.module_name.clone(), "::".to_string()),
-                        name.clone(),
-                    ),
-                    key_retention_binders.iter().cloned().fold(
-                        v1_rt::rc_empty_map::<String, String>(),
-                        |acc: Rc<HashMap<String, String>>, b: String| {
-                            v1_rt::rc_map_insert(
-                                acc,
-                                b.clone(),
-                                map_key_retention_param_name(b.clone()),
-                            )
-                        },
-                    ),
-                )
-            },
-            frame_key_retention_binders: key_retention_binders.clone(),
-            frame_value_params: value_params.clone(),
-            frame_let_inits: key_retention_frame_inits.clone(),
-            ..(*body_emit_info.clone()).clone()
-        });
         let needs_stacker = ((!realized_seam.clone()
             && crate::v1_compiler_emit::is_self_recursive(
                 Rc::new(DeclaredCallableIdentity {
@@ -23726,9 +22905,6 @@ pub fn emit_fn_def(
                 si.clone(),
             ))
             && (use_tco.clone() == false));
-        if key_retention_unrecorded.clone() {
-            return map_key_retention_unrecorded_refusal(scope.module_name.clone(), name.clone());
-        }
         let seam_definition_refusal_reason =
             crate::extdeps_languages_rust_emit::rust_host_seam_definition_refusal_reason(
                 crate::std_decl_ref::decl_ref(scope.module_name.clone(), name.clone()),
@@ -23940,7 +23116,7 @@ pub fn emit_fn_def(
                         body_scope.clone(),
                         depth.clone(),
                         shared_types.clone(),
-                        key_retention_body_emit_info,
+                        body_emit_info.clone(),
                         needs_stacker,
                         return_is_unit,
                     ),
@@ -28656,29 +27832,7 @@ pub fn emit_var_ref(
                                                 emit_info.clone(),
                                             );
                                             let ident_str = if is_function_value.clone() {
-                                                match v1_rt::map_get(
-                                                    &emit_info.fn_key_retention_binders.clone(),
-                                                    v1_rt::concat(
-                                                        v1_rt::concat(
-                                                            info.module_name.clone(),
-                                                            "::".to_string(),
-                                                        ),
-                                                        info.name.clone(),
-                                                    ),
-                                                ) {
-                                                    std::option::Option::None => ident.clone(),
-                                                    Some(binder_map) => {
-                                                        if ((Rc::new(v1_rt::map_keys(&binder_map))
-                                                            .len()
-                                                            as i64)
-                                                            == 0)
-                                                        {
-                                                            ident.clone()
-                                                        } else {
-                                                            emit_rust_compile_error_expr(v1_rt::concat(v1_rt::concat("EMIT REFUSED: function value of demanded generic fn ".to_string(), info.name.clone()), " is formed outside a call argument; no call-grain instantiation carries its key-retention disposition here".to_string()))
-                                                        }
-                                                    }
-                                                }
+                                                ident.clone()
                                             } else {
                                                 if moves_by_value.clone() {
                                                     ident.clone()
@@ -32585,41 +31739,74 @@ pub fn emit_typed_call(
             .cloned()
             {
                 __result.push({
-            let idx = pair.0.clone();
-let a = pair.1.clone();
-let fn_value_form = if is_rt.clone() {
-                std::option::Option::None
-            } else {
-                map_key_retention_fn_value_argument_form(crate::v1_std_core::arg_value(a.clone()), idx.clone(), application_plan.clone(), scope.module_name.clone(), registry.clone(), emit_info.clone(), scope.type_env.source_indices.clone())
-            };
-match fn_value_form.clone() {
-    Some(fv) => fv.clone(),
-    std::option::Option::None => {
-                let typed_emit_info = match application_plan.clone().get((idx.clone()) as usize).cloned() {
-    Some(application) => crate::v1_compiler_infer_emit_info::emit_info_with_expected_type(emit_info.clone(), Some(application.formal.substitution_basis.clone())),
-    std::option::Option::None => emit_info.clone(),
-};
-let arg_emit_info = if ((callee.clone() != std::option::Option::None) && !is_rt.clone()) {
-                    user_call_lambda_emit_info(crate::v1_std_core::arg_value(a.clone()), typed_emit_info.clone(), scope.type_env.source_indices.clone())
-                } else {
-                    typed_emit_info.clone()
-                };
-let arg_scope = lambda_argument_scope(crate::v1_std_core::arg_value(a.clone()), scope.clone());
-if (bridge_takes_receiver_by_ref.clone() && (idx.clone() == 0)) {
+                    let idx = pair.0.clone();
+                    let a = pair.1.clone();
+                    let typed_emit_info = match application_plan
+                        .clone()
+                        .get((idx.clone()) as usize)
+                        .cloned()
                     {
-                        let base = emit_typed_expr_base(crate::v1_std_core::arg_value(a.clone()), registry.clone(), arg_scope.clone(), depth.clone(), shared_types.clone(), arg_emit_info.clone());
-rust_by_ref_bridge_argument(base.clone())
-}
-                } else {
-                    {
-                        let base = emit_cloned_arg(crate::v1_std_core::arg_value(a.clone()), registry.clone(), arg_scope.clone(), depth.clone(), shared_types.clone(), arg_emit_info.clone());
-let unwrapped = rust_call_arg_fail_closed_unwrap(base.clone(), crate::v1_std_core::arg_value(a.clone()), callee.clone(), idx.clone(), func.clone(), scope.type_env.source_indices.clone());
-rust_call_arg_function_value_adapt(unwrapped.clone(), crate::v1_std_core::arg_value(a.clone()), callee.clone(), idx.clone())
-}
-                }
-},
-}
-});
+                        Some(application) => {
+                            crate::v1_compiler_infer_emit_info::emit_info_with_expected_type(
+                                emit_info.clone(),
+                                Some(application.formal.substitution_basis.clone()),
+                            )
+                        }
+                        std::option::Option::None => emit_info.clone(),
+                    };
+                    let arg_emit_info =
+                        if ((callee.clone() != std::option::Option::None) && !is_rt.clone()) {
+                            user_call_lambda_emit_info(
+                                crate::v1_std_core::arg_value(a.clone()),
+                                typed_emit_info.clone(),
+                                scope.type_env.source_indices.clone(),
+                            )
+                        } else {
+                            typed_emit_info.clone()
+                        };
+                    let arg_scope = lambda_argument_scope(
+                        crate::v1_std_core::arg_value(a.clone()),
+                        scope.clone(),
+                    );
+                    if (bridge_takes_receiver_by_ref.clone() && (idx.clone() == 0)) {
+                        {
+                            let base = emit_typed_expr_base(
+                                crate::v1_std_core::arg_value(a.clone()),
+                                registry.clone(),
+                                arg_scope.clone(),
+                                depth.clone(),
+                                shared_types.clone(),
+                                arg_emit_info.clone(),
+                            );
+                            rust_by_ref_bridge_argument(base.clone())
+                        }
+                    } else {
+                        {
+                            let base = emit_cloned_arg(
+                                crate::v1_std_core::arg_value(a.clone()),
+                                registry.clone(),
+                                arg_scope.clone(),
+                                depth.clone(),
+                                shared_types.clone(),
+                                arg_emit_info.clone(),
+                            );
+                            let unwrapped = rust_call_arg_fail_closed_unwrap(
+                                base.clone(),
+                                crate::v1_std_core::arg_value(a.clone()),
+                                callee.clone(),
+                                idx.clone(),
+                                func.clone(),
+                                scope.type_env.source_indices.clone(),
+                            );
+                            rust_call_arg_function_value_adapt(
+                                unwrapped.clone(),
+                                crate::v1_std_core::arg_value(a.clone()),
+                                callee.clone(),
+                                idx.clone(),
+                            )
+                        }
+                    }
+                });
             }
             __result
         });
@@ -32694,36 +31881,6 @@ rust_call_arg_function_value_adapt(unwrapped.clone(), crate::v1_std_core::arg_va
             std::option::Option::None => rust_runtime_bridge_name(runtime_primitive_name.clone()),
         };
         let si = scope.type_env.source_indices.clone();
-        let call_owner_key = match (*call_target.clone()).clone() {
-            crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall {
-                owner_module_path: owner,
-                decl_name: decl,
-                ..
-            } => v1_rt::concat(v1_rt::concat(owner.clone(), "::".to_string()), decl.clone()),
-            _ => "".to_string(),
-        };
-        let caller_frame_retention = emit_info.frame_key_retention_binders.clone();
-        let map_write_verdict = if is_rt.clone() {
-            match filled_args.clone().first().cloned() {
-                Some(a) => admitted_map_write_bridge_verdict(
-                    runtime_name.clone(),
-                    Some(crate::v1_std_core::arg_value(a.clone())),
-                    si.clone(),
-                    caller_frame_retention,
-                    emit_info.frame_value_params.clone(),
-                    emit_info.frame_let_inits.clone(),
-                ),
-                std::option::Option::None => Rc::new(MapWriteBridgeVerdict::KeepSelectedBridge),
-            }
-        } else {
-            Rc::new(MapWriteBridgeVerdict::KeepSelectedBridge)
-        };
-        let runtime_name = match (*map_write_verdict.clone()).clone() {
-            crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::AdoptAdmittedBridge => {
-                "rc_map_insert_admitted".to_string()
-            }
-            _ => runtime_name.clone(),
-        };
         let callee_self_capture = if is_rt.clone() {
             false
         } else {
@@ -32750,7 +31907,7 @@ rust_call_arg_function_value_adapt(unwrapped.clone(), crate::v1_std_core::arg_va
         let func_ident = if is_rt.clone() {
             v1_rt::concat(
                 "v1_rt::".to_string(),
-                crate::v1_compiler_emit::emit_ident(runtime_name.clone(), RenderTarget::Rust),
+                crate::v1_compiler_emit::emit_ident(runtime_name, RenderTarget::Rust),
             )
         } else {
             match (*call_target.clone()).clone() {
@@ -32861,22 +32018,13 @@ rust_call_arg_function_value_adapt(unwrapped.clone(), crate::v1_std_core::arg_va
             {
                 emit_nested_rt_concat(all_args.clone(), "".to_string(), shared_types.clone())
             } else {
-                match (*map_write_verdict.clone()).clone() {
-    crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::RefuseMapWriteAt { carrier, reason, .. } => map_write_site_emission_refusal(carrier.clone(), reason.clone()),
-    crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::BranchOnGenericKeyRetention { binder: binder, .. } => map_key_retention_bridge_expr(binder.clone(), map_key_retention_args_join(args_str.clone(), map_key_retention_call_args(call_owner_key.clone(), scope.module_name.clone(), callee.clone(), call_semantics.clone(), inferred.clone(), filled_args.clone(), si.clone(), Some(scope.type_env.clone()), emit_info.clone()))),
-    _ => if (is_rt.clone() || (call_owner_key.clone() == "".to_string())) {
-                    v1_rt::concat(v1_rt::concat(v1_rt::concat(func_name.clone(), "(".to_string()), args_str.clone()), ")".to_string())
-                } else {
-                    {
-                        let hidden = map_key_retention_call_args(call_owner_key.clone(), scope.module_name.clone(), callee.clone(), call_semantics.clone(), inferred.clone(), filled_args.clone(), si.clone(), Some(scope.type_env.clone()), emit_info.clone());
-if ((hidden.clone().len() as i64) == 0) {
-                            v1_rt::concat(v1_rt::concat(v1_rt::concat(func_name.clone(), "(".to_string()), args_str.clone()), ")".to_string())
-                        } else {
-                            v1_rt::concat(v1_rt::concat(v1_rt::concat(func_name.clone(), "(".to_string()), map_key_retention_args_join(args_str.clone(), hidden.clone())), ")".to_string())
-                        }
-}
-                },
-}
+                v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat(func_name.clone(), "(".to_string()),
+                        args_str.clone(),
+                    ),
+                    ")".to_string(),
+                )
             }
         };
         match callee.clone() {
@@ -33983,14 +33131,11 @@ pub fn emit_rust_fold_method_call(
                                 .clone(),
                             fn_decl_items: emit_info.fn_decl_items.clone(),
                             fn_decl_identity_items: emit_info.fn_decl_identity_items.clone(),
+                            fn_decl_leaf_identity: emit_info.fn_decl_leaf_identity.clone(),
                             fn_map_key_bounds: emit_info.fn_map_key_bounds.clone(),
-                            fn_key_retention_binders: emit_info.fn_key_retention_binders.clone(),
-                            frame_key_retention_binders: emit_info
-                                .frame_key_retention_binders
-                                .clone(),
-                            frame_value_params: emit_info.frame_value_params.clone(),
-                            frame_let_inits: emit_info.frame_let_inits.clone(),
                             fn_equality_bounds: emit_info.fn_equality_bounds.clone(),
+                            fn_call_forwarding: emit_info.fn_call_forwarding.clone(),
+                            fn_call_forwarding_sites: emit_info.fn_call_forwarding_sites.clone(),
                             recursive_type_set: emit_info.recursive_type_set.clone(),
                             fielded_variants: emit_info.fielded_variants.clone(),
                             positional_payload_variants: emit_info
@@ -34063,16 +33208,13 @@ pub fn emit_rust_fold_method_call(
                                     .clone(),
                                 fn_decl_items: emit_info.fn_decl_items.clone(),
                                 fn_decl_identity_items: emit_info.fn_decl_identity_items.clone(),
+                                fn_decl_leaf_identity: emit_info.fn_decl_leaf_identity.clone(),
                                 fn_map_key_bounds: emit_info.fn_map_key_bounds.clone(),
-                                fn_key_retention_binders: emit_info
-                                    .fn_key_retention_binders
-                                    .clone(),
-                                frame_key_retention_binders: emit_info
-                                    .frame_key_retention_binders
-                                    .clone(),
-                                frame_value_params: emit_info.frame_value_params.clone(),
-                                frame_let_inits: emit_info.frame_let_inits.clone(),
                                 fn_equality_bounds: emit_info.fn_equality_bounds.clone(),
+                                fn_call_forwarding: emit_info.fn_call_forwarding.clone(),
+                                fn_call_forwarding_sites: emit_info
+                                    .fn_call_forwarding_sites
+                                    .clone(),
                                 recursive_type_set: emit_info.recursive_type_set.clone(),
                                 fielded_variants: emit_info.fielded_variants.clone(),
                                 positional_payload_variants: emit_info
@@ -35354,25 +34496,23 @@ pub fn emit_rust_generic_method_call(
                     } else {
                         function_name.clone()
                     };
-                    let bridge_name_base = rust_runtime_bridge_name(bridge_function_name.clone());
-                    let method_frame_retention = emit_info.frame_key_retention_binders.clone();
-                    let map_write_verdict = admitted_map_write_bridge_verdict(
-                        bridge_name_base.clone(),
-                        Some(receiver.clone()),
-                        scope.type_env.source_indices.clone(),
-                        method_frame_retention.clone(),
-                        emit_info.frame_value_params.clone(),
-                        emit_info.frame_let_inits.clone(),
+                    let bridge_name = rust_runtime_bridge_name(bridge_function_name.clone());
+                    let lowered = v1_rt::concat(
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                v1_rt::concat(
+                                    "v1_rt::".to_string(),
+                                    crate::v1_compiler_emit::emit_ident(
+                                        bridge_name,
+                                        RenderTarget::Rust,
+                                    ),
+                                ),
+                                "(".to_string(),
+                            ),
+                            all_strs.clone().join(&", ".to_string()),
+                        ),
+                        ")".to_string(),
                     );
-                    let bridge_name = match (*map_write_verdict.clone()).clone() {
-    crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::AdoptAdmittedBridge => "rc_map_insert_admitted".to_string(),
-    _ => bridge_name_base.clone(),
-};
-                    let lowered = match (*map_write_verdict.clone()).clone() {
-    crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::RefuseMapWriteAt { carrier, reason, .. } => map_write_site_emission_refusal(carrier.clone(), reason.clone()),
-    crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::BranchOnGenericKeyRetention { binder: binder, .. } => map_key_retention_bridge_expr(binder.clone(), v1_rt::concat(v1_rt::concat(all_strs.clone().join(&", ".to_string()), ", ".to_string()), Rc::new({ let mut __result = Vec::new(); for b in method_frame_retention.iter().cloned() { __result.push(map_key_retention_param_name(b.clone())); } __result }).join(&", ".to_string()))),
-    _ => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("v1_rt::".to_string(), crate::v1_compiler_emit::emit_ident(bridge_name, RenderTarget::Rust)), "(".to_string()), all_strs.clone().join(&", ".to_string())), ")".to_string()),
-};
                     if rust_runtime_bridge_result_wraps_in_rc(bridge_function_name.clone()) {
                         rust_shared_wrap_ctor(lowered)
                     } else {
