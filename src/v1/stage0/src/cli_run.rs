@@ -11478,8 +11478,6 @@ fn parse_module_heads_for_pool_census(
             parsed.lines.clone(),
         ));
     }
-    // One acquisition, not one per walk -- see `cli_run::pool_acquire`.
-    let nl_index = pool_acquire::newline_index_for(&source.path, &source.content);
     let current_table = index.intern_table.borrow().clone();
     // The HEADS reading of the grammar, not the full one. Every declaration head is
     // parsed by the same productions; brace-delimited fn bodies and data initializer
@@ -11517,7 +11515,7 @@ fn parse_module_heads_for_pool_census(
     match &result.module {
         Some(module) => Ok((
             v1_compiler_compile::census_heads_module_node(module.clone()),
-            nl_index,
+            local.lines.clone(),
         )),
         None => Err(format!(
             "symbol_index qualified-projection census refused: no module in {}",
