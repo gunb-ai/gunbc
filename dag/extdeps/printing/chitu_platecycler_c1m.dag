@@ -5,24 +5,6 @@ import extdeps.external_authority { ExternalAuthority, ExternalModelScope, Exter
 import extdeps.uri { Uri, Https }
 import std.types { Int }
 
-// THE PLATECYCLER C1M IS ITS OWN SUBJECT, NOT A PROPERTY OF THE A1 MINI. ChituSystems ships it
-// separately, for one printer model, and it can be moved between printers of that model, so
-// gunbc.design_argument::external_upstreams puts it in its own module, as it did the AMS Lite.
-//
-// WHAT IT IS. A purely mechanical plate changer: no electronics, power or firmware. It clips to the back
-// of the A1 mini's heatbed and holds a tray of spring-steel plates; the printer's own motion, driven
-// by G-code appended to each print, pushes the finished plate (part still on it) off the front and
-// seats a fresh one. The G-code is not part of this product: Chitu ships it inside a converter app,
-// and the sequence this repository runs is a separate upstream
-// (extdeps.printing.maerc_chitu_plateswap_gcode).
-//
-// PROVENANCE. Read 2026-12-13 from the vendor's article and two independent hands-on reviews:
-//   https://www.chitusystems.com/blogs/articles/bambu-lab-a1-continuous-batch-printing-platecycler-c1
-//   https://www.hoffman.engineering/blog/platecycler-c1m-review-best-upgrade-for-the-bambu-a1-mini/
-//   https://bikmantech.com/blogs/blogs/chitu-systems-platecycler-c1m-top-10-questions-and-answers
-// None of them states a part height, footprint, weight limit or bed area the plate hook occupies, so
-// none is modeled; a plate plan that would need one is not judged by this module.
-
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -42,16 +24,10 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// THE ONE PRINTER IT FITS, named by that printer's own catalog row (the reference a physical asset row
-// carries), so a printer is admitted by what it is and not by a name spelled here. The C1 is a different
-// product for the full-size A1 and is not this one.
 data platecycler_c1m_fits: DeclarationRef = DeclarationRef {
   module_path: "extdeps.printing.bambu_lab_a1_mini",
   decl_name: "a1_mini_build_envelope",
   field: WholeDeclaration,
 }
 
-// HOW MANY PLATES ITS TRAY HOLDS: 10, from the vendor's product page and article above (it ships with 4).
-// A job that swaps more plates than this cannot be loaded at once. How many are loaded on a given day is
-// the operator's, at the bed-clear approval, and not modeled here.
 data platecycler_c1m_plate_capacity: Int = 10

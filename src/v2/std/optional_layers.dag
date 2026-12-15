@@ -7,16 +7,6 @@ import v2.std.node { ComputationNode, Edge, Instantiation, Node, Positional, Typ
 import v2.std.qualified_name { declaration_denotation_is_optional, declaration_denotation_of_type, optional_declaration_identity }
 import std.algebra { Cons, Empty }
 
-// OPTIONAL-LAYER DEPTH IS std.nat Nat (Zero = required / no wrappers). A two-arm
-// Required | CardOptional sum is Zero | Succ under another name (gunbc.design_argument::minimize_redundancy/#3). gunbc#13488's
-// concern was two zeros (Required beside CardOptional { layers: Nat }); a single Nat has one
-// (Zero). Compose is nat_add. Peel is nat_sub of one, refused at Zero. This module keeps the Node
-// optional-layer read/write (the std.optional Instantiation, by declaration identity) and that peel (what a bare Nat does not name).
-//
-// CONSUMERS (gunbc.design_argument::consumption): type_node_occupancy_read / wrap_type_node_occupancy; production
-// v2.compiler.infer infer_match_generic_formal peels with peel_optional_layer;
-// v2.std.inhabitance refuses two positive depths that Nat equality denies. Claims:
-// test.claim.optional_layers_witness and v2.test.claim.compiler.optional_layers.
 type TypeNodeOccupancyRead
   = TypeNodeOccupancy { depth: Nat, base: Node }
   | OccupancyWrapperMalformed { wrapper: Node }
@@ -36,8 +26,6 @@ fn peel_optional_layer(depth: Nat) -> Optional<Nat> {
   }
 }
 
-// ONE OPTIONAL LAYER IS AN APPLICATION OF THE std.optional DECLARATION TO ONE PAYLOAD, read by declaration
-// identity (declaration_denotation_of_type), never by a wrapper connective or the spelling of the head.
 fn type_node_occupancy_child(n: Node) -> Optional<Node> {
   match declaration_denotation_of_type(t: n) {
     Absent => optional_absent()

@@ -26,26 +26,6 @@ import gunbc.machine_intake.mtcollins1_census_image { CensusMediumQualified, Cen
 import extdeps.provisioning.ubuntu_seeded_install_media_remaster { install_media_remaster_grub_cfg_on_iso }
 import gunbc.host.boot_medium_served_readback { boot_medium_served_path }
 
-// THE PUBLISHED IMAGE'S BOOT CHAIN, READ BACK MEMBER BY MEMBER AGAINST THE STOCK MEDIUM IT WAS
-// REMASTERED FROM. The census remaster (extdeps.provisioning.ubuntu_seeded_install_media_remaster)
-// maps in the NoCloud seed and rewrites grub.cfg; every other member is supposed to pass through the
-// replay unchanged. That is a claim about the builder, and a boot that failed in-kernel module
-// decompression makes it worth measuring rather than assuming: this reads the kernel and the initrd
-// out of BOTH served ISOs on the host that serves them and compares digests.
-//
-// SCOPE OF THE COMPARISON. If an initrd digest is equal, every member inside it -- every compressed
-// module -- is equal by construction, so the module members are not unpacked here: a per-module
-// comparison over identical bytes would re-derive a fact the outer digest already establishes. Only
-// a differing initrd owes a descent into its layers, and that descent is the declared frontier
-// named by BootChainFirstDifference below, not a guess made here.
-//
-// THE CONTROL IS IN THE SAME RUN. grub.cfg is the member the builder DOES rewrite (the census kernel
-// cmdline lives there), so a reading in which grub.cfg compares equal means the difference control
-// FAILED, and it refuses rather than reporting the boot chain identical. It does not choose the
-// cause: the census file may not have been the one read, or the published artifact may lack the
-// intended rewrite. Likewise equal kernel and initrd bytes establish the scoped stock-versus-published
-// comparison and nothing about what reached host memory or why a decoder refused.
-
 type CensusIsoMember
   = CasperKernel
   | CasperInitrd
@@ -66,10 +46,6 @@ fn census_iso_member_slug(member: CensusIsoMember) -> NonEmptyStr {
     GrubConfig => "grub.cfg"
   }
 }
-
-// Boot order: the loader reads grub.cfg, then the kernel, then the initrd. The first differing
-// boundary is the first member in this order that differs outside the builder's declared rewrite;
-// boot_chain_verdict walks them in that order.
 
 type IsoSide
   = StockSide
@@ -111,9 +87,6 @@ fn compare_member(member: CensusIsoMember, stock: MemberReading, census: MemberR
   }
 }
 
-// THE OBSERVATION. Each ISO is first measured and admitted against the digest it is pinned to --
-// the stock against its SHA256SUMS row, the census against the boot medium row -- because a member
-// read out of an unpinned file is a reading of some other image.
 type CensusMemberReadback
   = BootChainIdenticalToStock { stock_iso: NonEmptyStr, census_iso: NonEmptyStr, kernel: NonEmptyStr, initrd: NonEmptyStr }
   | BootChainFirstDifference { stock_iso: NonEmptyStr, census_iso: NonEmptyStr, member: CensusIsoMember, stock: NonEmptyStr, census: NonEmptyStr }
@@ -158,8 +131,6 @@ fn boot_chain_verdict(stock_iso: NonEmptyStr, census_iso: NonEmptyStr, grub: Mem
   }
 }
 
-// THE PIN GATE, evaluated BEFORE any member is extracted: the producer measures both ISOs, and only
-// PinsAdmitted lets it acquire a workspace and read members. A refusal here is final.
 type CensusPinGate
   = PinsAdmitted { stock_iso: NonEmptyStr, census_iso: NonEmptyStr }
   | PinsRefused { readback: CensusMemberReadback }
@@ -199,7 +170,6 @@ type CensusMemberReadings {
   census_initrd: MemberReading
 }
 
-// The pure join over pins and six readings, composed as the producer composes it.
 fn census_member_readback_from_readings(
   medium: BootMedium,
   image_stem: NonEmptyStr,
@@ -257,35 +227,10 @@ fn render_census_member_readback(readback: CensusMemberReadback) -> String {
   }
 }
 
-// ---- the one producer: read-only legs on srv2 over fleet SSH, like the medium readback ----
-//
-// srv2 has had no runner slots since 2026-09-19 (gunbc.host.boot_medium bmc_boot_image_export),
-// so this reaches the host that serves /srv/bmc the way the boot's medium readback does, as the fleet
-// principal over typed argv. ONE TRANSACTION PER ATTEMPT:
-//   1. measure both ISOs; a pin refusal ends the attempt before any extraction;
-//   2. create an EXCLUSIVELY OWNED workspace with mktemp -d (coreutils creates a new 0700 directory
-//      and never reuses an existing name), so concurrent dispatches -- the mode's concurrency key is
-//      the runner host, while the target is always srv2 -- never share a path; no workspace, no
-//      extraction;
-//   3. per member, extract under that workspace and hash only what extracted;
-//   4. remove that workspace, and report the cleanup outcome BESIDE the readback, never in place of
-//      it: an initiating failure and a cleanup failure are both retained. A creation or removal whose
-//      reply was lost is reported UNCONFIRMED with residue outstanding, never as "never created" or
-//      "not removed" (gunbc.host_command_binding ScratchOutcome).
-// Nothing under /srv/bmc is written.
-
 data census_member_readback_attempt_raw: String = "mtcollins1-census-member-readback"
 
 data census_member_readback_receipt_path: String = "target/mtcollins1-census-member-readback.txt"
 
-// THE ATTEMPT'S SCRATCH NAMESPACE, DERIVED FROM THE ATTEMPT ITSELF (gunbc.design_argument::single_authority, gunbc.design_argument::fail_closed). The generic
-// readback takes the attempt identity as a parameter; the scratch prefix it owns on the target is a
-// fact of that attempt, not a constant the caller can cross. A second or concurrent subject runs
-// under its OWN attempt identity and therefore its OWN namespace -- the attempt owns the paths that
-// materialize the public selector and the verified known_hosts anchor, so two subjects never alias
-// one attempt-owned materialization. mtcollins1's receipt row (census_member_readback_attempt_raw)
-// derives the prefix it always used; the receipt records WHICH attempt the workspace was owned
-// under, so a receipt cannot answer for a context a different attempt prepared.
 fn census_member_workspace_prefix_of(attempt: NonEmptyStr) -> String {
   concat("/tmp/gunbc-", attempt as String, ".")
 }
@@ -293,9 +238,6 @@ fn census_member_workspace_template_of(attempt: NonEmptyStr) -> NonEmptyStr {
   concat(census_member_workspace_prefix_of(attempt: attempt), "XXXXXXXX") as NonEmptyStr
 }
 
-// THE ATTEMPT: the readback and the workspace's outcome, both retained, under the attempt identity
-// that prepared the SSH context. It holds only when the boot chain is identical to stock AND this
-// attempt's workspace was removed.
 type CensusMemberReadbackAttempt {
   attempt: NonEmptyStr
   readback: CensusMemberReadback
@@ -310,15 +252,10 @@ fn render_workspace_outcome(attempt: NonEmptyStr, w: ScratchOutcome) -> String {
   render_scratch_outcome(label: "workspace", prefix: census_member_workspace_prefix_of(attempt: attempt), o: w)
 }
 
-// The receipt names the attempt identity it ran under (so a receipt says whose attempt prepared the
-// SSH context) alongside the readback and the workspace's outcome under that attempt's namespace.
 fn render_census_member_attempt(attempt: CensusMemberReadbackAttempt) -> String {
   concat("attempt=", attempt.attempt as String, "\n", render_census_member_readback(readback: attempt.readback), render_workspace_outcome(attempt: attempt.attempt, w: attempt.workspace))
 }
 
-// THE ATTEMPT'S DECISIONS AS ONE FOLD over the legs that were issued, so the consumer-level controls
-// exercise the same composition the producer runs. `readings` is consulted only when a workspace was
-// acquired; `cleanup` is consulted only then too.
 fn census_member_attempt_of(kind: HostTransportKind, attempt: NonEmptyStr, gate: CensusPinGate, creation: HostLeg, readings: fn(NonEmptyStr) -> CensusMemberReadings, cleanup: fn(NonEmptyStr) -> HostLeg) -> CensusMemberReadbackAttempt {
   match gate {
     PinsRefused { readback: r } => CensusMemberReadbackAttempt { attempt: attempt, readback: r, workspace: CreationNotRequested }
@@ -346,13 +283,6 @@ fn remote_first_field(stdout: String) -> String {
   }
 }
 
-// THE READINGS JOIN OVER THE LEG ITSELF (`HostLeg`), NOT A COLLAPSED ANSWER. A leg that was never
-// dispatched (`LegNotDispatched`) carries no exit status of its own -- there is no process that ran to
-// have one -- so it is reported by its CAUSE and reads as unread, never as a remote status with an
-// invented code. Collapsing it into an answer with a fabricated exit status (an `-1`) would put a
-// plausible observation in front of the operator for a process that never ran, exactly the fabrication
-// fail-closed refuses (gunbc.design_argument::fail_closed). The transport convention `255` belongs to a
-// leg that genuinely could not connect; a never-dispatched leg is a different fact and is spelled as one.
 fn digest_of_sha256sum(measure: HostLeg) -> String? {
   match measure {
     LegNotDispatched { reason: _ } => none
@@ -380,8 +310,6 @@ fn sha256sum_unread_reason(measure: HostLeg) -> String {
   }
 }
 
-// A failed extraction is never hashed: the measure leg is not run, so there is no answer to join. A
-// never-dispatched extract is unread by its cause, carrying no exit status.
 fn member_reading_after_extract(extract: HostLeg) -> MemberReading? {
   match extract {
     LegNotDispatched { reason: r } =>
@@ -409,10 +337,6 @@ fn iso_reading_of(measure: HostLeg) -> IsoReading {
   }
 }
 
-// ONE LEG ON ANY HOST, AS THE LEG ITSELF. `answer_on` no longer collapses the typed host leg into a
-// fabricated answer: a never-dispatched leg reaches the readings as `LegNotDispatched { reason }`, and an
-// answered leg as `LegAnswered { exit_code, stdout, stderr }`, so the readings decide from the fact that
-// is actually known about the leg.
 fn answer_on(host: CommandHost, command: ArgvCommand) -> HostLeg {
   host_run(host: host, command: command)
 }
@@ -430,9 +354,6 @@ fn read_member_on(host: CommandHost, dir: NonEmptyStr, iso_path: NonEmptyStr, si
   }
 }
 
-// THE SIX READINGS OF ONE COMPARISON, on any host, into a directory the caller owns. The member readback
-// runs it on srv2 against the served images; the census publish's regression runs it against the image
-// it just rebuilt in its own scratch directory.
 fn census_member_readings_on(host: CommandHost, dir: NonEmptyStr, stock_path: NonEmptyStr, census_path: NonEmptyStr) -> CensusMemberReadings {
   CensusMemberReadings {
     stock_grub: read_member_on(host: host, dir: dir, iso_path: stock_path, side: StockSide, member: GrubConfig),
@@ -444,10 +365,6 @@ fn census_member_readings_on(host: CommandHost, dir: NonEmptyStr, stock_path: No
   }
 }
 
-// THE CENSUS IMAGE'S MAPPED MEMBERS WITH THEIR ROCK RIDGE OWNER, GROUP AND MODE, read-only, as xorriso
-// lists them. Retained verbatim in the receipt: it is the reading that establishes which build user an
-// image's derivation baked in (gunbc.recurring_failure_mode
-// a_derivation_key_that_does_not_pin_bytes_across_build_hosts).
 data census_mapped_member_paths: List<NonEmptyStr> = [install_media_remaster_grub_cfg_on_iso]
 
 data census_mapped_seed_path: NonEmptyStr = concat("/", mtcollins1_census_nocloud_dir as String) as NonEmptyStr
@@ -470,19 +387,6 @@ fn remote_leg(target: SshTarget, context: FleetSshExecutionContext, command: Arg
   host_run(host: FleetSshCommandHost { target: target, context: context }, command: command)
 }
 
-// THE MEDIUM IS QUALIFIED BEFORE ANY LEG IS DISPATCHED, and every leg goes to the export the qualification
-// returned: a medium naming an unsupported exporter is refused with nothing read, never measured on the
-// supported one. The read body lives inside the qualified arm, so no entry takes a medium and an export
-// as two separately supplied values.
-// The member readback reads the served ISO's boot-chain members (grub, kernel, initrd) against stock;
-// it needs the subject's artifact identity (the image stem and the volume id) to qualify the medium,
-// and the served / stock paths, but not the image's rendered user-data. A refused user-data render does
-// not make the ISO unreadable.
-// THE ATTEMPT IDENTITY IS AN INPUT (gunbc.design_argument::single_authority, gunbc.design_argument::fail_closed): the generic readback prepares its SSH agent
-// context and owns its scratch namespace under the caller's attempt, not a baked-in mtcollins1
-// constant. mtcollins1's wet wrapper supplies census_member_readback_attempt_raw, which derives the
-// mtcollins1 scratch prefix it always used; a second subject passes its own attempt and therefore
-// owns a disjoint namespace and a receipt that names its own attempt.
 fn census_member_readback(medium: BootMedium, image_stem: NonEmptyStr, volume_id: NonEmptyStr, attempt: NonEmptyStr) -> CensusMemberReadbackAttempt {
   match census_medium_qualification(image_stem: image_stem, volume_id: volume_id, medium: medium) {
     CensusMediumNotCensus => CensusMemberReadbackAttempt { attempt: attempt, readback: BootChainMediumNotCensus, workspace: CreationNotRequested }
@@ -521,11 +425,7 @@ fn census_member_readback(medium: BootMedium, image_stem: NonEmptyStr, volume_id
 }
 
 
-// CONSUMPTION (gunbc.design_argument::consumption): invoked by the fleet-converge mode mtcollins1_census_member_readback,
-// which consumes the fleet SSH key; the receipt is uploaded as that run's artifact whatever the
-// verdict. The run exits nonzero unless the chain is identical AND the workspace was removed.
 fn mtcollins1_census_member_readback_wet() -> ProcessExit {
-  // mtcollins1's attempt identity, which derives the mtcollins1 scratch prefix the run always used.
   let census_attempt = census_member_readback_attempt_raw as NonEmptyStr
   let attempt = census_member_readback(medium: mtcollins1_census_boot_medium, image_stem: mtcollins1_census_image_stem, volume_id: mtcollins1_census_volume_id, attempt: census_attempt)
   let attributes = census_member_mapped_attributes(medium: mtcollins1_census_boot_medium, image_stem: mtcollins1_census_image_stem, volume_id: mtcollins1_census_volume_id, attempt: census_attempt)
@@ -540,12 +440,6 @@ fn mtcollins1_census_member_readback_wet() -> ProcessExit {
   }
 }
 
-// The pinned census ISO's mapped members as the served image records them. A REPORT beside the
-// verdict, not a gate: which user a build baked in is evidence about the build, not about whether the
-// boot chain matches stock.
-// THE ATTEMPT IDENTITY IS AN INPUT (gunbc.design_argument::single_authority, gunbc.design_argument::fail_closed), the same as census_member_readback: the report
-// reads the pinned census ISO's members over a context prepared under the caller's attempt, so it
-// cannot answer for a context a different attempt prepared.
 fn census_member_mapped_attributes(medium: BootMedium, image_stem: NonEmptyStr, volume_id: NonEmptyStr, attempt: NonEmptyStr) -> String {
   match census_medium_qualification(image_stem: image_stem, volume_id: volume_id, medium: medium) {
     CensusMediumNotCensus => "UNREAD: the medium is not the census image"

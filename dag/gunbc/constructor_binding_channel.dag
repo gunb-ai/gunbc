@@ -3,88 +3,10 @@ module gunbc.constructor_binding_channel
 import std.types { List, String, Bool, Int }
 import std.decl_ref { DeclarationRef, decl_ref }
 
-// THE FOURTH BINDING CHANNEL, ESTABLISHED BY EXECUTION RATHER THAN BY READING THE FOLD.
-//
-// SUBJECT. Three name-binding channels were already on the record: import resolution, the
-// flattened corpus pool (`v1.compiler.infer_env` `global_bare_fallback_invariant`), and the v1
-// interpreter's flat bare-name map. This carrier asks whether CONSTRUCTOR (coproduct arm)
-// references are a FOURTH -- a channel that binds a name by a mechanism none of those three
-// describes -- and answers ESTABLISHED, on a discriminating pair measured at 9917d4a9b3.
-//
-// WHY THE QUESTION IS NOT ANSWERED BY THE RULING. `v1.compiler.infer` `constructor_binding_authority`
-// rules a module's constructor namespace FLAT: its own coproduct declarations plus its DIRECT
-// imports, never transitive ancestry. `build_local_variants` and `build_imported_variants` implement
-// exactly that, with a checked insert that refuses a same-name/different-owner collision as
-// VariantCollision. But `merge_global_bare_variant_locals` then merges a WHOLE-CLOSURE base --
-// `build_global_bare_variant_locals`, computed from the corpus census -- underneath that fold, with
-// no import and no containment test, and the result is folded into the module's ordinary `locals`
-// (`build_module_context`). So the ruling describes two of the three sources the map ends up with.
-//
-// WHAT THE CONSTRUCTOR HALF OF THIS CARRIER DOES AND DOES NOT SAY ABOUT EMISSION. The channel
-// finding below is about BINDING and is independent of what the emitter later harvests. Where this
-// carrier does reach emission -- the second next rung -- the claim is deliberately narrow: the
-// invisible form is the BARE NULLARY variant value reference, not constructors generally. The broad
-// form is refutable by one grep at collect_value_ref_names, which harvests the call and record-literal
-// forms, and a reviewer who lands on that arm would dismiss this finding along with the false half.
-//
-// WHY IT IS A CHANNEL AND NOT THE POOL WEARING A HAT. The pool channel and this one were run
-// against ONE fixture shape differing only in what the unimported name is used AS. A type
-// reference is admitted with a located `unlisted import use` ADVISORY -- the observation that feeds
-// reference-derived Rust use-line emission. The constructor reference in the same position is
-// admitted with NO diagnostic of any kind. Same absent import, same absent containment relation,
-// two different observabilities: the advisory channel does not cover constructors.
-//
-// WHAT IS NOT CLAIMED, AS CORRECTED. The original sentence here read: "This is not a
-// silent-arbitrary-pick finding. With two owners of one arm name inside the compiled closure the
-// compile REFUSES (case5)." That generalised case5 past its own geometry and is FALSE in three of
-// the four geometries measured below. It is corrected in place rather than deleted, because the
-// false form is what a reader would otherwise carry away, and because a lane acting on it would
-// conclude the channel already fails closed and stop looking.
-//
-// What case5 actually establishes is narrower: when the referring module reaches BOTH owners
-// DIRECTLY, by its own references, the compile refuses. Reach either owner only indirectly -- a
-// carrier module in the closure imports it, and nothing else does -- and the wall does not apply,
-// because the fold it lives in (insert_variant_owner_checked, over the module's own declarations
-// and its DIRECT imports) never sees the pair. So the honest statement of the channel is that it
-// refuses on the per-FILE pair and is silent on the per-CLOSURE one, and the defects named as
-// next rungs below stand alongside a silent-wrong-bind finding rather than instead of one.
-//
-// AND THE SITE OF THAT SILENT BIND IS NOT WHERE THIS CARRIER FIRST SAID IT WAS. The first draft
-// of these rows attributed case6 and case7 to `build_global_bare_variant_locals` -- Unique enters
-// the whole-closure variant base, Ambiguous falls to its `_ => acc`. That is FALSE for a
-// standalone competitor and is corrected here rather than quietly amended, because it is the same
-// failure this change exists to fix, one layer down: a plausible mechanism story that a repair
-// would be aimed at, landing nowhere near the live site (review 61874). That builder inserts ONLY
-// when the Unique binding's owner is a Disj carrying a child of the name, so a foreign
-// `type Sq { .. }` -- a Conj -- never enters that base under Unique either, and the fold cannot
-// distinguish case6 from case7 at all.
-//
-// THE LIVE SITE IS RECORD-LITERAL INFERENCE, and the deciding value is `type_name_declares_own_type`.
-// For `Sq { s: 2 }` inside the subject: `lookup_variant_parent_enum` finds the LOCAL owner `Shape`
-// correctly, so the widening the join needs is available. It is then DISCARDED, because
-// `lookup_binding_by_name` resolves the bare `Sq` through `global_bare` to the foreign standalone
-// declaration, and `binding_declares_name` is simply "the resolved node's authored name equals the
-// looked-up name" -- which a `type Sq` satisfies. The `if` takes the declares-own-type arm and
-// keeps the foreign Product instead of widening to the parent. case7 is clean for the same reason
-// read backwards: a second competitor makes the bare lookup Ambiguous, `type_name_declares_own_type`
-// goes false, the else arm looks the parent up by name, and the local `Shape` wins.
-//
-// THAT ALSO EXPLAINS case9 WITHOUT A SECOND MECHANISM, which is the check that the story is right
-// rather than merely different: a foreign COPRODUCT owning an arm spelled `Sq` resolves the bare
-// name to the OWNER node, whose authored name is its own (`Boxone`), not `Sq`. So
-// `binding_declares_name` is false, the arm cannot trigger the preference, and it equally cannot
-// contribute the ambiguity that would repair case6 -- which is precisely what case9 and case10
-// measure. One predicate accounts for all five rows.
-
-// WHAT THE REFERRING MODULE USES THE UNIMPORTED NAME AS. The two arms are the discriminator: they
-// are the only difference between case1 and case4.
 type ReferenceKind
   = ConstructorReference { position: String }
   | TypeReference { position: String }
 
-// WHAT THE COMPILER DID WITH IT, at the grain that distinguishes the channels. BoundSilently is not
-// a synonym for BoundWithAdvisory: an advisory is a located observation a downstream pass reads,
-// and its absence is the finding.
 type ProbeOutcome
   = BoundSilently { emitted: String }
   | BoundWithAdvisory { advisory: String }
@@ -99,13 +21,6 @@ type ChannelProbe {
   what_it_establishes: String
 }
 
-// THE MEASUREMENT. Five compiles of hand-authored two- and three-module fixtures, run at
-// 9917d4a9b3 through `gunbc compile --source-root <case> --entry <case>/user.dag --target dag`
-// on a BuildBuddy runner. Every fixture's referring module is `zqxbeta.user` and every owner is
-// `zqxalpha.owner` or `zqxgamma.rival`: no import statement anywhere, and no module path is a
-// leading-segment prefix of another, so neither the import channel nor a containment-chain walk
-// can account for a binding. The fixture sources are recorded verbatim below so the run is
-// re-derivable without archaeology.
 data constructor_binding_channel_probes: List<ChannelProbe> = [
   {
     case_name: "case1 -- constructor reference, one owner, no import",
@@ -197,8 +112,6 @@ data constructor_binding_channel_probes: List<ChannelProbe> = [
   },
 ]
 
-// THE CODE THIS CHANNEL IS MADE OF, cited by symbol so a reader verifies the mechanism rather than
-// the narrative. Ordered along the path a constructor name takes.
 type ChannelStage {
   site: DeclarationRef
   what_it_contributes: String
@@ -243,10 +156,6 @@ data constructor_binding_channel_stages: List<ChannelStage> = [
   },
 ]
 
-// THE FIXTURE SOURCES, recorded rather than left in an untracked directory. Every case's referring
-// module is the same shape; only the reference kind and the owner population change. Re-deriving
-// the measurement is: write these files under one directory per case, then run the compile named in
-// the probe roster's header.
 type FixtureModule {
   case_name: String
   file_name: String
@@ -286,25 +195,6 @@ data constructor_binding_channel_fixtures: List<FixtureModule> = [
   },
 ]
 
-// THE case6-case10 FIXTURE MODULES ARE COMMITTED FILES, NOT STRINGS, AND THE DIFFERENCE IS THE
-// POINT (review 61858). A `module_source` blob is a SECOND REPRESENTATION of a fixture whose home
-// is `fixtures/` -- nothing compiles it, nothing can compile it, and it drifts from the thing it
-// transcribes with no mechanism that would notice. The roster above is the old form and is left
-// alone rather than churned: its five cases were measured on a different tree by a different
-// lane, and rewriting them here would restate a measurement this change did not take. It is the
-// form to migrate, not the form to extend.
-//
-// So the modules rostered below are real files under `fixtures/constructor_binding_channel_indirect/`,
-// and this roster names them by PATH. Re-deriving case6 through case10 is now a command over
-// committed bytes rather than a transcription exercise:
-//
-//   gunbc compile --source-root fixtures/constructor_binding_channel_indirect \
-//                 --entry fixtures/constructor_binding_channel_indirect/uab/<entry>.dag
-//
-// WHAT THIS DOES AND DOES NOT BUY, said plainly so the row is not read as coverage: the fixture
-// is committed and compilable, and NOTHING RUNS IT. That is a strictly better state than a string
-// blob -- a reader can execute it, and it cannot silently disagree with itself -- but it is not
-// an executing consumer, and the rung below stays where it is until one exists.
 type FixtureModuleFile {
   case_name: String
   path: String
@@ -414,59 +304,11 @@ data constructor_binding_channel_indirect_fixture_files: List<FixtureModuleFile>
   },
 ]
 
-// WHAT THIS CARRIER DOES NOT DO, stated so a reader does not take it for coverage. Nothing here
-// executes on any run: the subject is a MULTI-MODULE closure, and nothing in this repository
-// builds these cases into a witness. The rung this class sits at is MITIGATABLE -- both
-// measurements were taken once and are re-measured by nothing.
-//
-// THE TRIGGER THIS PARAGRAPH USED TO NAME WAS ALREADY SATISFIED WHEN IT WAS WRITTEN, and that is
-// worth more than the correction (review 61858). It said the trigger was "a compile surface that
-// admits a closure of several named .dag sources as one subject", on the strength of
-// the deleted Bool emit check taking a single source string. But `gunbc.instruments.multi_module_compile_fixture`,
-// over the host `compile_dag_multi_module_fixture`, takes exactly that closure of several named
-// sources -- it is what gunbc#10740 consumes for the neighbouring class. A trigger naming a
-// capability that already exists CANNOT FIRE, so the class never ranks for climbing and the stall
-// is untracked while looking tracked, which is precisely what gunbc.design_argument::guarantee_ladder (no untracked stall) forbids. The tell was
-// available here without leaving the file: a trigger written as a capability should be checkable
-// by one grep for that capability, and nobody ran it.
-//
-// THE REAL TRIGGER IS ENROLLMENT, not a missing surface: a `test.claim` module that builds the
-// committed fixture modules rostered below into that fixture surface, asserts the case6-versus-case7
-// flip, and is admitted to `v2.workflow.required_floor` `required_gate_prefixes` -- the roster row
-// without which a witness module is discovered and never run. At that point case6 and case7 become
-// the enrollable discriminating pair and case8 the control that keeps it honest.
-// A CONTROL WHOSE SUBJECT CANNOT CONTAIN THE CHANGE IS NOT A CONTROL, and this is written down
-// because the next person will reach for the instrument it names as evidence, exactly as this lane
-// did. `claim_executor --required-regen` re-emits the v1 seed and compares bytes, and a
-// `first_generation_equal=true` from it is routinely read as "emission did not move". It cannot mean
-// that for the v2 corpus. `v1.compiler.emit_rust` `reference_derived_use_lines_note` records that
-// import-bearing HostNative modules -- which is what the whole v1 seed is -- receive `[]` from the
-// reference-derived use-line walk. So the seed is insulated from that walk by construction, and a
-// change that alters what the walk synthesizes for v2 namespace modules produces a green regen every
-// time. Established while measuring a change that could have moved v2 emission: the regen was green
-// and proved nothing about the population at risk.
-//
-// The general form, stated separately from the specimen because the specimen will be repaired and
-// the law will not: an instrument establishes a negative only over subjects that could have carried
-// the effect. Naming the instrument is not enough -- its SUBJECT has to be checked against the
-// class being denied.
 data regen_cannot_see_v2_corpus_emission_change: DeclarationRef = decl_ref(
   module_path: "v1.compiler.emit_rust",
   decl_name: "reference_derived_use_lines_note",
 )
 
-// WHY THE PRIOR TRIGGER COULD NOT FIRE, which is the one thing here that is irreducible rationale
-// rather than a typed fact, and so is the one thing left in prose (review 61895). The row below
-// used to be a String carrying rung, trigger, two commits and a citation; gunbc.design_argument::source_annotations rules that a
-// String whose sole purpose is commentary is misplaced data, and rung-plus-trigger is exactly the
-// shape 4b already types. So the facts moved into carriers and this paragraph keeps only the why.
-//
-// The trigger this carrier shipped with named "a compile surface that admits a closure of several
-// named .dag sources as one subject". That surface already existed when the sentence was written --
-// `gunbc.instruments.multi_module_compile_fixture` over the host `compile_dag_multi_module_fixture` -- so the
-// trigger could never fire, the class could never rank for climbing, and the stall was untracked
-// while looking tracked. The tell was one grep for the capability, and nobody ran it. A trigger
-// written as a capability should be checkable that way; if it is not, it is a wish.
 type MeasurementEpisode {
   cases: String
   commit: String
@@ -495,9 +337,6 @@ data constructor_binding_channel_measurements: List<MeasurementEpisode> = [
   },
 ]
 
-// THE TWO EPISODES ARE SEPARATE ROWS RATHER THAN ONE SENTENCE because they were taken on different
-// trees by different lanes, and a single covering claim misdates one of them. case7 is the row that
-// materially changed what this carrier claims, so a re-derivation should start there.
 type EvidenceStanding {
   rung: String
   ceiling: String
@@ -512,10 +351,6 @@ data constructor_binding_channel_evidence_standing: EvidenceStanding = {
   why_the_rung_is_not_higher: "unbuilt work, NOT an absent capability. The fixture surface exists and the fixture modules are committed; nothing runs them. The new geometries widen what a single unenrolled measurement covers, they do not climb the rung",
 }
 
-// THE TWO REPAIRS THIS ESTABLISHES AND DELIBERATELY DOES NOT MAKE. Both sit in v1's infer stage,
-// which DESIGN names as load-bearing, and both are the namespace lane's to sequence: they change
-// what an occurrence denotes or what refuses, which is precisely the class the wave-admission wall
-// governs.
 type NextRung {
   what: String
   evidence_row: String

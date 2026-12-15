@@ -1,8 +1,5 @@
 module gunbc.integration_concern.filesystem_bare_name_census_cannot_separate_sibling_homonyms
 
-// One row of the integration-concern register. The roster derives the row from this file (module gunbc.integration_concern.roster);
-// there is no list to append to.
-
 import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
 import std.types { CommitSha }
@@ -10,27 +7,10 @@ import std.optional { Absent }
 import gunbc.guarantee_stall { climbs_when }
 import gunbc.integration_concern { CitesDeclaration, ConcernSighting, ExistingHome, IntegrationConcern, PreservedObligation, RequirementEstablished, SuspectedCapabilityGap, Triaged }
 
-// The main revision the resolve refusal was reproduced against (manager decision 2026-11-21, ad hoc
-// node adhoc-ef5256c2-9eb): an unimported `Filesystem.<op>` cleared resolve until the closure also
-// reached `std.resources`, whose resource `Filesystem` is a second candidate for the bare name.
 data filesystem_bare_name_census_sighting_revision: CommitSha = "28eb4ff01d9d390537af77ced881bc49e548ccd9"
 
-// The main revision the 43-site census re-verification was reproduced against (engine f9b5ba207b9),
-// same ad hoc node. The main delta from 28eb4ff01d9 to this tip is proven Filesystem-inert -- it touches
-// no std.resources, no extdeps.filesystem.filesystem_io, no bare-Filesystem site and no Rust -- so the
-// refusals recorded in the second sighting below hold at this tip.
 data filesystem_bare_name_census_reverification_revision: CommitSha = "32b9202cec7c559fefd44da47ce7965e2ad6f99a"
 
-// THE BARE-NAME CENSUS COLLIDES SIBLING HOMONYMS. `extdeps.filesystem.filesystem_io` declares
-// `service Filesystem` (the host file transport: Write/WriteBytes/WriteOwnerOnly/WriteCreateNew/
-// WriteCreateNewWithMode/LinkCreateNew/Read/Delete/List, external-authority anchored) and `std.resources`
-// declares `resource Filesystem` (a capability grant: acquire/release with lowercase capability ops
-// probe/read/read_bytes/write). Both are legitimate single-authority names in their own scopes; the refusal
-// is not a meaning fork. It is the resolver's unimported-name rule: a bare name is answered by a corpus-wide
-// candidate census keyed on the leaf name, tie-broken by nearest-ancestor containment, which cannot separate
-// two declarations that live in neither the referencing module's chain nor each other's. Every genuine call
-// site uses a SERVICE op (all uppercase); the resource's lowercase capability ops never appear bare, so the
-// resource is never the intended callee -- it only collides.
 data filesystem_bare_name_census_cannot_separate_sibling_homonyms: IntegrationConcern = IntegrationConcern {
   identity: "filesystem_bare_name_census_cannot_separate_sibling_homonyms",
   kind: SuspectedCapabilityGap {

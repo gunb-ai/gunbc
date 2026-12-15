@@ -22,19 +22,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
     locator: "github.com/Niko1221/Strata/blob/32057b8c5a402291f8afc1c0b7ca08ec1d6c2592/include/strata/core/conversation_file.hpp" } }],
 }
 
-// slot_action's consumed surface, not a second implementation of the native codec.
-// SavedConversation contains tokens, image keys, recurrent GDN/PLE/QSA state, KV,
-// the deepest checkpoint and later GPU stages. v1/v3 are little-endian encodings;
-// v2 is reserved. Equal prompts do not identify an equal captured state.
-//
-// Restore delegates compatibility to session_file_read: SessionFileIdentity binds
-// sampled model inputs and SessionConfig (engine version, backend, KV format and
-// residency, context/MTP bounds, resolved RoPE, control vectors and arithmetic
-// switches); geometry, layer partitions and per-stage limits are also checked.
-// These fingerprints are NOT cryptographic. Models must remain immutable while
-// their files are retained. A successful restore is this engine's reading, not a
-// cross-engine equivalence proof. Blob SHA-256 verifies encoded bytes separately.
-// Consumer: gunbc.serving.strata_checkpoint_transfer.
 type SlotAction = SlotSave | SlotRestore
 
 type SlotRequest {

@@ -7,8 +7,6 @@ import extdeps.external_authority { ExternalAuthority, ExternalModelScope, Exter
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import extdeps.uri { Uri, Https }
 
-// iw, the nl80211 configuration utility for Linux wireless devices. Its own upstream (kernel.org,
-// maintained with the Linux wireless tree), so it owns its module (gunbc.design_argument::single_authority).
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -37,8 +35,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 
 data iw_binary_name: NonEmptyStr = "iw" as NonEmptyStr
 
-// `iw dev <devname> set power_save <on|off>` / `iw dev <devname> get power_save`. The getter
-// answers one line, "Power save: on" or "Power save: off" (iw power.c print_power_save_handler).
 type IwPowerSave = IwPowerSaveOn | IwPowerSaveOff
 
 fn iw_power_save_word(v: IwPowerSave) -> String {
@@ -73,11 +69,6 @@ fn iw_power_save_set_argv(interface: NonEmptyStr, value: IwPowerSave) -> List<St
   [iw_binary_name as String, "dev", interface as String, "set", "power_save", iw_power_save_word(v: value)]
 }
 
-// `iw dev <devname> link` prints the station's association. Associated, the first line is
-// "Connected to <bssid> (on <devname>)" followed by tab-indented "key: value" lines, among them
-// "freq: <MHz>" (newer iw prints a fractional part, "5180.0") and "signal: <n> dBm". Not
-// associated, the whole answer is "Not connected.". Anything else, or an associated answer
-// missing either field, is UNREADABLE: a missing signal is not a signal of zero.
 type IwLinkRead
   = IwLinkConnected { bssid: NonEmptyStr, freq_mhz: Int, signal_dbm: Int }
   | IwLinkNotConnected

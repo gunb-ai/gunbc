@@ -11,11 +11,6 @@ import extdeps.crypto.md_padding { md_append_octets, md_blocks_64, md_length_oct
 import extdeps.numeric.base16 { base16_encode_lower }
 import std.algebra { collection_count_shape, list_push }
 
-// SHA-256 and SHA-384 per FIPS 180-4 (Secure Hash Standard), computed in the substrate.
-// extdeps.crypto.hash owns the Digest carrier and cites the same standard; this module is the
-// computation that produces the bytes such a digest names. Every operation it needs is in
-// std.machine_word: 32-bit words for SHA-256 (§6.2), 64-bit words for SHA-384 (§6.5, the SHA-512
-// computation with its own initial state and the output truncated to 384 bits).
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -23,7 +18,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// §4.2.2: the first 32 bits of the fractional parts of the cube roots of the first 64 primes.
 data sha256_round_constants: List<Int> = [
   1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221,
   3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580,
@@ -35,7 +29,6 @@ data sha256_round_constants: List<Int> = [
   1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298,
 ]
 
-// §5.3.3: the first 32 bits of the fractional parts of the square roots of the first 8 primes.
 type Sha256State {
   a: Int
   b: Int
@@ -52,7 +45,6 @@ data sha256_initial_state: Sha256State = Sha256State {
   e: 1359893119, f: 2600822924, g: 528734635, h: 1541459225,
 }
 
-// §4.1.2 functions.
 fn sha256_ch(x: Int, y: Int, z: Int) -> Int {
   word32_xor(a: word32_and(a: x, b: y), b: word32_and(a: word32_not(a: x), b: z))
 }
@@ -77,10 +69,6 @@ fn sha256_small_sigma1(x: Int) -> Int {
   word32_xor(a: word32_xor(a: word32_rotr(a: x, n: 17), b: word32_rotr(a: x, n: 19)), b: word32_shr(a: x, n: 10))
 }
 
-// ── The message schedule, as a sliding window ────────────────────────────────────────────────
-// At round t the window holds W[t] .. W[t+15]. Round t reads w0 = W[t], and the window advances by
-// shifting in W[t+16] = σ1(W[t+14]) + W[t+9] + σ0(W[t+1]) + W[t] (§6.2.2 step 1). Every read is a
-// named field, so no index can fall outside it.
 type Sha256Window {
   w0: Int
   w1: Int
@@ -111,8 +99,6 @@ fn sha256_window_next(w: Sha256Window) -> Int {
   word32_add(a: word32_add(a: sha256_small_sigma1(x: w.w14), b: w.w9), b: word32_add(a: sha256_small_sigma0(x: w.w1), b: w.w0))
 }
 
-// The block's sixteen big-endian words shifted in one by one: after sixteen pushes every field holds
-// a block word, so the empty window's zeros are never read.
 data sha256_empty_window: Sha256Window = Sha256Window {
   w0: 0, w1: 0, w2: 0, w3: 0, w4: 0, w5: 0, w6: 0, w7: 0, w8: 0, w9: 0, w10: 0, w11: 0, w12: 0, w13: 0, w14: 0, w15: 0,
 }
@@ -133,7 +119,6 @@ fn sha256_block_window(block: List<Int>) -> Sha256Window {
   ).window
 }
 
-// ── Compression (§6.2.2) ─────────────────────────────────────────────────────────────────────
 type Sha256Rounds {
   state: Sha256State
   window: Sha256Window
@@ -158,10 +143,6 @@ fn sha256_compress(h: Sha256State, block: List<Int>) -> Sha256State {
   }
 }
 
-// ── Padding (§5.1.1) and block parsing (§5.2.1) ─────────────────────────────────────────────
-// The message, 0x80, the fewest zero octets that leave the length ≡ 56 (mod 64), then the bit length
-// as a 64-bit big-endian integer. Messages are bounded well below 2^53 bits here, so the length's
-// high octets are computed from an Int without overflow.
 fn sha256_state_of(message: List<Int>) -> Sha256State {
   fold(md_blocks_64(message: message), init: sha256_initial_state, f: (state, block) => sha256_compress(h: state, block: block))
 }
@@ -170,50 +151,19 @@ fn sha256_word_octets(w: Int) -> List<Int> {
   [(w / 16777216) % 256, (w / 65536) % 256, (w / 256) % 256, w % 256]
 }
 
-// The 32-octet digest, big-endian words a..h.
 fn sha256(message: List<Int>) -> List<Int> {
   let s = sha256_state_of(message: message)
   fold([s.a, s.b, s.c, s.d, s.e, s.f, s.g, s.h], init: [], f: (acc, w) => md_append_octets(left: acc, right: sha256_word_octets(w: w)))
 }
 
-// The lowercase hex rendering extdeps.crypto.hash Digest.hex carries.
-// The digest's octets are minted rather than re-admitted: every one came out of sha256_word_octets,
-// the same modulo-radix decomposition std.machine_word word_to_octets performs, so they are computed
-// in [0, 255] by the operation that produced them. That is the ground on which this declaration is
-// named in std.integer qualified_octets' admission roster.
 fn sha256_hex(message: List<Int>) -> String {
   base16_encode_lower(octets: qualified_octets(members: sha256(message: message)))
 }
 
-// THE DIGEST AS THE TYPED FAMILY CARRIER, minted rather than re-admitted for the reason sha256_hex's
-// octets are: the text is sixty-four lowercase hex digits because base16_encode_lower rendered the
-// thirty-two octets sha256 computed, so the refinement holds by the operation that produced the
-// value. A consumer that parsed this text back through a validating reader would owe an arm for a
-// malformed digest that no execution of this function can reach.
 fn sha256_computed_digest(message: List<Int>) -> Sha256Digest {
   Sha256Digest { hex: sha256_hex(message: message) as Sha256DigestHex }
 }
 
-// ── SHA-384 (§6.5): the SHA-512 computation, truncated ──────────────────────────────────────
-// WHY THIS IS A SECOND PIPELINE AND NOT THE SHA-256 ONE OVER A WIDER WORD -- a stated divergence
-// (gunbc.design_argument::conformance), not an unstated one (review 69625 of gunbc#11981). The two hashes are one algorithm
-// over one parameter -- the word (32 or 64 bits), with the rotation amounts, round count, block size
-// and length-field width following from it -- and the family fold beside this module
-// (extdeps.crypto.nist_prime_curve) is exactly that move for the curves. The word, though, is not a
-// value this substrate can fold over yet: std.machine_word carries 32-bit words in Int and a two-halves
-// Word64 as two unrelated carriers with two operation families, and a fold parameterised by the word
-// needs the width of MachineWidth<N> readable in a body -- the compile-time reification gunbc#11819
-// names (operator ruling 2026-09-20). THAT REIFICATION IS NOT WHAT BLOCKED NATIVE EMISSION, which an
-// earlier revision of this sentence claimed: emitting this closure at main fd9a659 failed on sites
-// TYPED UInt32 / List<UInt8> (a Phantom rendered as PhantomData, and infix operators refused on the
-// structural operand), and retyping those sites to Int, which is what they hold, is the repair
-// (gunbc.recurring_failure_mode bounded_natural_arithmetic_evaluated_as_unbounded_int).
-// When that lands, the two pipelines collapse into one over a supplied word width; until then the
-// SHA-512 half below mirrors the SHA-256 half step for step, and each mirrored step cites the
-// section it realizes so the correspondence is checkable.
-//
-// §4.2.3: the first 64 bits of the fractional parts of the cube roots of the first 80 primes,
-// cited to FIPS 180-4 and written as Word64 halves.
 data sha512_round_constants: List<Word64> = [
   Word64 { hi: 1116352408, lo: 3609767458 }, Word64 { hi: 1899447441, lo: 602891725 }, Word64 { hi: 3049323471, lo: 3964484399 }, Word64 { hi: 3921009573, lo: 2173295548 },
   Word64 { hi: 961987163, lo: 4081628472 }, Word64 { hi: 1508970993, lo: 3053834265 }, Word64 { hi: 2453635748, lo: 2937671579 }, Word64 { hi: 2870763221, lo: 3664609560 },
@@ -237,8 +187,6 @@ data sha512_round_constants: List<Word64> = [
   Word64 { hi: 1288033470, lo: 3409855158 }, Word64 { hi: 1501505948, lo: 4234509866 }, Word64 { hi: 1607167915, lo: 987167468 }, Word64 { hi: 1816402316, lo: 1246189591 },
 ]
 
-// §5.3.4: the first 64 bits of the fractional parts of the square roots of the 9th through 16th
-// primes -- SHA-384's initial state, which is what distinguishes it from SHA-512 besides truncation.
 type Sha512State {
   a: Word64
   b: Word64
@@ -254,7 +202,6 @@ data sha384_initial_state: Sha512State = Sha512State {
   a: Word64 { hi: 3418070365, lo: 3238371032 }, b: Word64 { hi: 1654270250, lo: 914150663 }, c: Word64 { hi: 2438529370, lo: 812702999 }, d: Word64 { hi: 355462360, lo: 4144912697 }, e: Word64 { hi: 1731405415, lo: 4290775857 }, f: Word64 { hi: 2394180231, lo: 1750603025 }, g: Word64 { hi: 3675008525, lo: 1694076839 }, h: Word64 { hi: 1203062813, lo: 3204075428 }
 }
 
-// §4.1.3 functions.
 fn sha512_ch(x: Word64, y: Word64, z: Word64) -> Word64 {
   word64_xor(a: word64_and(a: x, b: y), b: word64_and(a: word64_not(a: x), b: z))
 }
@@ -279,7 +226,6 @@ fn sha512_small_sigma1(x: Word64) -> Word64 {
   word64_xor(a: word64_xor(a: word64_rotr(a: x, n: 19), b: word64_rotr(a: x, n: 61)), b: word64_shr(a: x, n: 6))
 }
 
-// The message schedule as the same sliding window SHA-256 uses, over 64-bit words (§6.4.2 step 1).
 type Sha512Window {
   w0: Word64
   w1: Word64
@@ -317,7 +263,6 @@ data sha512_empty_window: Sha512Window = Sha512Window {
   w8: word64_zero, w9: word64_zero, w10: word64_zero, w11: word64_zero, w12: word64_zero, w13: word64_zero, w14: word64_zero, w15: word64_zero,
 }
 
-// Eight octets make one word: the first four accumulate into hi, the next four into lo.
 type Sha512WordFold {
   window: Sha512Window
   hi: Int
@@ -337,7 +282,6 @@ fn sha512_block_window(block: List<Int>) -> Sha512Window {
   ).window
 }
 
-// ── Compression (§6.4.2) ─────────────────────────────────────────────────────────────────────
 type Sha512Rounds {
   state: Sha512State
   window: Sha512Window
@@ -362,10 +306,6 @@ fn sha512_compress(h: Sha512State, block: List<Int>) -> Sha512State {
   }
 }
 
-// ── Padding (§5.1.2) and block parsing (§5.2.2) ─────────────────────────────────────────────
-// The message, 0x80, the fewest zero octets that leave the length ≡ 112 (mod 128), then the bit
-// length as a 128-bit big-endian integer; messages here are far below 2^64 bits, so the high
-// eight octets are zero and the low eight are the same rendering SHA-256 uses.
 fn sha512_padded(message: List<Int>) -> List<Int> {
   let len = count(message)
   let zeros = (239 - len % 128) % 128
@@ -395,9 +335,7 @@ fn word64_octets(w: Word64) -> List<Int> {
   md_append_octets(left: sha256_word_octets(w: w.hi), right: sha256_word_octets(w: w.lo))
 }
 
-// The 48-octet digest: the leftmost six words a..f of the final state (§6.5 step 3).
 fn sha384(message: List<Int>) -> List<Int> {
   let s = sha384_state_of(message: message)
   fold([s.a, s.b, s.c, s.d, s.e, s.f], init: [], f: (acc, w) => md_append_octets(left: acc, right: word64_octets(w: w)))
 }
-

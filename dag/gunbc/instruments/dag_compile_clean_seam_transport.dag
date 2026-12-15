@@ -12,11 +12,6 @@ import gunbc.instruments.dag_compile_clean_transport { dcc_gunbc_readiness }
 import gunbc.whole_corpus_compile_admission { whole_corpus_compile_repository }
 import gunbc.generated_artifact { artifact_path, WholeCorpusCompileMeasuredRootDemandsArtifact }
 
-// Dedicated fixture pair (2026-07-25 falsifier green): the prior live-corpus seam (dag/std/bit.dag
-// importing Classical from dag/std/logic.dag) went stale when bit.dag stopped importing std.logic —
-// importer shard passed after the Classical rename, so shard_x_reds_with_seam_attribution went
-// false. Fixture is owned by this witness; dissolve-on when a live import edge is re-selected with
-// a RED proving the importer actually depends on the broken symbol.
 data cross_shard_seam_importer_entry_path: String = "dag/test/fixture/cross_shard_seam/importer.dag"
 data cross_shard_seam_importee_entry_path: String = "dag/test/fixture/cross_shard_seam/importee.dag"
 data cross_shard_seam_break_needle: String = "type SeamMarker = SeamAlpha | SeamBeta"
@@ -41,13 +36,6 @@ fn cross_shard_seam_probe_failed() -> CrossShardSeamProbeResult {
   }
 }
 
-// Y AND X ARE ONE STAGED MODULE EACH, so they compile as --entry over that module's closure with the
-// broken tree as a pool: the seam diagnostic is a type error in the importer's own closure, which is
-// exactly what --entry reaches. M, the monolith control, is a WHOLE-ROOT compile of the broken copy of
-// dag and stays one: its purpose is that the same diagnostic class appears when nothing is sharded.
-// That copy is a relocated, mutated tree with no measured row, so under whole-root admission M
-// refuses as an unmeasured root with its typed cause; the PR that moved Y and X records that loss
-// rather than weakening M to an entry compile.
 fn cross_shard_seam_compile_args(stage: String, entry_file: String, broken_dag: String, out_dir: String) -> List<String> {
   let staged = if stage == "" {
     ["compile", "--repository", whole_corpus_compile_repository as String, "--measured-root-demands", artifact_path(a: WholeCorpusCompileMeasuredRootDemandsArtifact)]
@@ -75,8 +63,6 @@ fn cross_shard_seam_break_module(broken_dag: String) -> Bool {
   }
 }
 
-// The compiler binary is gated typed and first: an unready gunbc is an EvidenceInstrumentRefused
-// carrying its WitnessBinRefusal, so it can never read as a probe whose staging failed.
 fn run_cross_shard_seam_probe() -> SubjectEvidence<WitnessBinRefusal, CrossShardSeamProbeResult> {
   let root = git.Inspect.Toplevel()
   match dcc_gunbc_readiness(root: root.path) {

@@ -14,7 +14,7 @@ pub use crate::std_occurrence_identity::{
 };
 pub use crate::std_types::{List, NonEmptyStr};
 pub use crate::v1_compiler_parse::{parse_with_table, parse_with_table_ready_module_path};
-pub use crate::v1_compiler_tokenize::tokenize;
+pub use crate::v1_compiler_tokenize::tokenize_module;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 pub use crate::v1_std_core::{build_newline_index, empty_intern_table, NewlineIndex};
@@ -64,7 +64,7 @@ pub fn parse_authored_occurrence_binding_source(
     {
         let index = crate::v1_std_core::build_newline_index(file.clone(), source.clone());
         let parsed = crate::v1_compiler_parse::parse_with_table(
-            crate::v1_compiler_tokenize::tokenize(
+            crate::v1_compiler_tokenize::tokenize_module(
                 source.clone(),
                 file.clone(),
                 dag_parse_environment(),

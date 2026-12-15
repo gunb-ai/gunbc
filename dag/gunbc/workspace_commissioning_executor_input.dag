@@ -35,7 +35,6 @@ import gunbc.runner.runner_microvm_slot_controller {
 import gunbc.runner.runner_microvm_host_ready { MicrovmHostBound, MicrovmHostBindingRefused }
 import gunbc.runner.runner_microvm_network { SlotNetworkSanitationSubject }
 
-// The reviewed artifacts are one immutable protected CAS value, published by fleet dispatch.
 type WorkspaceExecutorInput sole_constructor {
   plan: WorkspaceExecutorPlanBytes
   release_dir: NonEmptyStr
@@ -97,8 +96,6 @@ fn workspace_executor_owned_text_equals(path: String, expected: String) -> Bool 
   }
 }
 
-// Captured command text trims trailing whitespace. Digest the file under its exact grant,
-// and the expected bytes through stdin, so a missing or added final newline still refuses.
 fn workspace_executor_grant_digest_matches(expected: Digest, observed: ProcessOutcome) -> Bool {
   match observed {
     ProcessOutputPresent { text } => match sha256sum_line_digest(line: text) {

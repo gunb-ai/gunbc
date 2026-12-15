@@ -43,8 +43,6 @@ fn probe_repo() -> NonEmptyStr {
   "/opt/gunbc" as NonEmptyStr
 }
 
-// The argv builders read only `locus.repo`, so a witness can exercise them through a locus whose
-// transport is never used. Nothing here reaches a host.
 fn probe_revision_words() -> List<String> {
   ["git", "-c", join(["safe.directory=", probe_repo() as String], ""), "-C", probe_repo() as String, "rev-parse", "HEAD"]
 }
@@ -75,9 +73,6 @@ fn probe_read_tree_words() -> List<String> {
   ]
 }
 
-// DRIVEN THROUGH THE REAL WALL, not asserted about the strings. `portable_remote_words` is the
-// admission every one of these words must survive to cross an ssh boundary, so a witness that
-// checked the characters itself would pass on an argv the transport goes on to refuse.
 test fn witness_revision_argv_is_admitted_by_the_portability_wall() -> Bool {
   match portable_remote_words(raws: probe_revision_words()) {
     Present { value: _ } => true
@@ -92,9 +87,6 @@ test fn witness_status_argv_is_admitted_by_the_portability_wall() -> Bool {
   }
 }
 
-// THE DISCRIMINATING CONTROL FOR THE WALL ITSELF. If `portable_remote_words` admitted everything,
-// both witnesses above would be vacuous -- so one word that MUST be refused is asserted refused. A
-// pipe is the exact character that rules out the digest pipeline this instrument replaced.
 test fn witness_the_portability_wall_refuses_a_pipeline() -> Bool {
   match portable_remote_words(raws: ["git", "status", "|", "sha256sum"]) {
     Present { value: _ } => false
@@ -102,12 +94,6 @@ test fn witness_the_portability_wall_refuses_a_pipeline() -> Bool {
   }
 }
 
-// The flag is the whole reason the instrument reads tracked modifications rather than host noise,
-// and asserting the built argv contains it is what goes red if someone "simplifies" it away.
-// THE COMPARISON MUST RUN AGAINST THE TEMP INDEX, NOT THE HOST'S. Asserted by requiring the env
-// binding to be present, because without it `status` silently falls back to the deployed repo's own
-// index -- which is the artifact the whole construction exists to avoid consulting, and the fallback
-// produces a plausible answer rather than an error.
 test fn witness_the_comparison_is_bound_to_the_materialized_index() -> Bool {
   any(argv_words(command: git_in_trusted_repository_status_command(repo: probe_repo(), index_path: probe_index_path)),
       w => w == join(["GIT_INDEX_FILE=", probe_index_path], ""))
@@ -115,25 +101,11 @@ test fn witness_the_comparison_is_bound_to_the_materialized_index() -> Bool {
     && any(argv_words(command: git_in_trusted_repository_status_command(repo: probe_repo(), index_path: probe_index_path)), w => w == "status")
 }
 
-// `--no-optional-locks` IS LOAD-BEARING: plain `git status` WRITES the index back, measured by md5.
-// Without the flag an observation mutates the host it claims to be reading -- and it would still
-// answer correctly, so nothing downstream would notice. This witness is the only thing standing
-// between that flag and a later reader who removes it as noise.
 test fn witness_the_observation_cannot_write_the_hosts_index() -> Bool {
   any(argv_words(command: git_in_trusted_repository_status_command(repo: probe_repo(), index_path: probe_index_path)),
       w => w == "--no-optional-locks")
 }
 
-// The materialization must name the revision it loads and bind the index it writes.
-//
-// TWO OF THE THREE ASSERTIONS ARE ABOUT WORDS THAT MUST NOT BE THERE, AND BOTH ABSENCES ARE SILENT
-// FAILURES IF LOST. `--index-output` is NOT a substitute for the env binding: it redirects where
-// entries are written but still LOCKS the real index, so a host carrying a `.git/index.lock` -- the
-// normal case on srv1, where a worktree registration lands per dispatch -- would refuse outright. It
-// is asserted ABSENT so the cheaper-looking flag cannot be reintroduced by someone tidying the argv.
-// And without `--no-sparse-checkout`, sparse configuration can set skip-worktree bits in the temporary
-// index, so a MISSING tracked path reads as intentionally absent rather than as drift -- a false clean
-// on exactly the failure this observation exists to catch.
 test fn witness_the_index_is_materialized_from_the_revision_into_a_named_file() -> Bool {
   let argv = argv_words(
     command: git_in_trusted_repository_read_tree_command(
@@ -149,15 +121,6 @@ test fn witness_the_index_is_materialized_from_the_revision_into_a_named_file() 
     && any(argv, w => w == "--no-sparse-checkout")
 }
 
-// THE TEMP INDEX IS OWNED BY THE RUN, NOT MERELY BY THE ATTEMPT (review 97601 B1, reproduced with real
-// git by the reviewing side AND by dag/test/manual/deployed_tree_local_arm_live_pairing.dag: the timer's
-// refresh and a ServedObservationObligation -- which emit.dag explicitly runs concurrently -- shared one
-// constant GIT_INDEX_FILE; one fold's read-tree overwrote the other's between its reads, and the status
-// came back EMPTY: a false clean with no error, published as converged). The name therefore carries the
-// attempt AND a per-run nonce, and the fold owns that name from read-tree through both reads. Drop the
-// nonce from the name -- the state this fold shipped in -- and this claim goes red while every
-// word-level claim about the SAME commands stays green: words alone cannot see which run a path belongs
-// to, which is exactly why the name needs the run.
 test fn witness_the_temp_index_is_owned_by_the_run() -> Bool {
   let a = deployed_tree_temp_index_name(attempt: "probe-attempt" as NonEmptyStr, run_nonce: "nonce-a")
   let b = deployed_tree_temp_index_name(attempt: "probe-attempt" as NonEmptyStr, run_nonce: "nonce-b")
@@ -182,9 +145,6 @@ test fn witness_read_tree_argv_is_admitted_by_the_portability_wall() -> Bool {
   }
 }
 
-// THE READING IS DRIVEN WITH THE BYTES GIT ACTUALLY EMITS -- NUL-separated porcelain v1 fields and a
-// NUL-separated ignored path list -- rather than with a pre-digested sentence, so a change to the
-// scanner reds these rather than passing on a shape nothing produces.
 fn nul() -> String {
   "\u{0}"
 }
@@ -218,9 +178,6 @@ test fn witness_a_modified_tracked_path_reads_as_diverged_and_carries_what_was_s
   }
 }
 
-// A DELETED TRACKED PATH IS A DIVERGENCE, not a clean tree. It is exactly how a tracked file under an
-// excluded prefix would present on a host: rsync never ships it, so the worktree lacks a path HEAD
-// names, and status lists it like any other difference.
 test fn witness_a_deleted_tracked_path_reads_as_diverged() -> Bool {
   match deployed_tree_content_reading(entries_nul: nul_join([" D dag/gunbc/ci/ci_spec.dag"]), ignored_nul: "") {
     ContentUnreadable { detail: _ } => false
@@ -232,9 +189,6 @@ test fn witness_a_deleted_tracked_path_reads_as_diverged() -> Bool {
   }
 }
 
-// THE THREE WITNESSES THIS MODULE PREVIOUSLY COULD NOT HAVE PASSED. An earlier revision read
-// `--untracked-files=no` and never read ignored paths at all, so an untracked or ignored `.dag` source
-// inside the deployed scope reported CONVERGED -- and the sync ships exactly those bytes.
 test fn witness_an_untracked_deployed_path_is_not_converged() -> Bool {
   match deployed_tree_content_reading(entries_nul: nul_join(["?? dag/gunbc/stowaway.dag"]), ignored_nul: "") {
     ContentUnreadable { detail: _ } => false
@@ -257,10 +211,6 @@ test fn witness_an_ignored_deployed_path_is_not_converged() -> Bool {
   }
 }
 
-// THE DISCRIMINATING CONTROL, without which the two witnesses above are satisfied by a scanner that
-// simply calls every non-empty reading diverged. `target/` is outside the deployed scope by the same
-// `path_is_deployed` authority the source side projects through, so an untracked build artifact there
-// must NOT hold the deployment back -- and it is present on every real host.
 test fn witness_an_untracked_path_outside_the_deployed_scope_stays_converged() -> Bool {
   match deployed_tree_content_reading(
     entries_nul: nul_join(["?? target/release/gunbc"]),
@@ -275,8 +225,6 @@ test fn witness_an_untracked_path_outside_the_deployed_scope_stays_converged() -
   }
 }
 
-// AN UNPARSEABLE READING REFUSES RATHER THAN ANSWERING CLEAN -- the empty-observation narrow, which is
-// worse than the widen because a narrow is silently uncovered.
 test fn witness_a_malformed_status_field_refuses_rather_than_reading_clean() -> Bool {
   match deployed_tree_content_reading(entries_nul: nul_join(["xy"]), ignored_nul: "") {
     ContentRead { state: _ } => false
@@ -291,9 +239,6 @@ test fn witness_a_truncated_rename_record_refuses_rather_than_reading_clean() ->
   }
 }
 
-// THE IGNORED LEG IS A SEPARATE ARGV AND IT IS PORTABLE. If it were not, the whole reading would
-// refuse at the wall rather than at the host, and the two ignored-path witnesses above would be
-// asserting about a command that can never be sent.
 test fn witness_the_ignored_leg_argv_is_portable_and_names_the_temp_index() -> Bool {
   argv_words(command: git_in_trusted_repository_ls_files_ignored_command(repo: probe_repo(), index_path: probe_index_path)) == probe_ignored_words()
     && match portable_remote_words(raws: probe_ignored_words()) {
@@ -310,8 +255,6 @@ fn oid_b() -> GitObjectId? {
   git_object_id_from_untagged_hex(hex: "1111111111111111111111111111111111111111")
 }
 
-// The two hexes must actually decode and must actually differ, or every standing witness below is
-// asserting about Absent and passes for the wrong reason.
 test fn witness_the_two_probe_revisions_decode_and_differ() -> Bool {
   match oid_a() {
     Absent => false
@@ -340,8 +283,6 @@ test fn witness_matching_revision_and_clean_tree_is_the_only_converged_arm() -> 
   }
 }
 
-// THE ARM THE REVISION-ONLY STANDING CANNOT EXPRESS. Same commit, edited tracked files: not
-// converged, and not drifted either.
 test fn witness_right_revision_with_modifications_is_not_converged_and_not_drifted() -> Bool {
   match oid_a() {
     Absent => false
@@ -384,8 +325,6 @@ test fn witness_a_different_revision_reports_drift_carrying_both_sides() -> Bool
   }
 }
 
-// DRIFT DOMINATES: a tree on the wrong commit AND modified reports drift, because the modification
-// state is a fact about a revision nobody asked for.
 test fn witness_drift_dominates_modification() -> Bool {
   match oid_a() {
     Absent => false
@@ -410,8 +349,6 @@ test fn witness_drift_dominates_modification() -> Bool {
   }
 }
 
-// UNOBSERVED IS NEVER SATISFIED. Could-not-look rendered as nothing-is-wrong is the empty-observation
-// narrow, and it is the arm most likely to be quietly admitted by a caller re-deriving good-enough.
 test fn witness_unobservable_is_not_converged_and_keeps_its_cause() -> Bool {
   match oid_a() {
     Absent => false
@@ -434,10 +371,6 @@ test fn witness_unobservable_is_not_converged_and_keeps_its_cause() -> Bool {
   }
 }
 
-// THE SPLIT THAT WAS PREVIOUSLY PROSE. A leg that never ran and a leg that ran and failed are
-// different situations with different remedies -- fix the credential versus fix the host -- and a
-// consumer must be able to tell them apart WITHOUT reading a sentence. Asserted by matching the
-// arms, so this stays green only while the distinction is structural.
 test fn witness_never_attempted_and_ran_and_failed_are_different_arms() -> Bool {
   match TreeLegNotAttempted { leg: "revision", reason: "no credential" } {
     TreeLegNotAttempted { leg: _, reason: _ } =>
@@ -453,10 +386,6 @@ test fn witness_never_attempted_and_ran_and_failed_are_different_arms() -> Bool 
   }
 }
 
-// THE STDERR IS CARRIED UNINTERPRETED, and this witness is what keeps it that way: the remedy text
-// must survive into the rendering rather than being classified into an arm the exit status cannot
-// justify. git exits 128 for a missing repository, an unreadable .git, AND a repository with no
-// commits, so the model must not claim to know which.
 test fn witness_the_failure_rendering_carries_the_hosts_own_words() -> Bool {
   let text = deployed_tree_unobservable_text(
     cause: TreeCommandFailed { leg: "revision", exit_code: 128, stderr: "fatal: not a git repository" },
@@ -475,9 +404,6 @@ test fn witness_a_never_attempted_leg_does_not_read_as_a_host_failure() -> Bool 
     && !string_contains(s: text, pattern: "ran and failed")
 }
 
-// THE TRUST IS THE REPOSITORY ASKED ABOUT, NOT A PATH THE BUILDER KNOWS. A second repository gets its
-// own `safe.directory=` word, so a trust hard-coded to the probe path, or widened to the wildcard,
-// reds here while the probe-path witnesses above stay green.
 test fn witness_every_leg_trusts_exactly_the_repository_it_names() -> Bool {
   let other = "/srv/another-checkout" as NonEmptyStr
   let trust = join(["safe.directory=", other as String], "")

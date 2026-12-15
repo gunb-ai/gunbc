@@ -28,17 +28,6 @@ import v2.workflow.effect_plan_bash_materialize {
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// T1/T2 wet model evidence only, not the Wave-B gate consumer or policy activation. The controls
-// execute emitted carriers through Bash using read-only test/id operations over fixed paths: no
-// file write, environment mutation, network, repo state, or cleanup obligation. They prove two
-// typed declared operations run, metachar/newline arguments stay one word, and grammar-owned &&
-// enforces FailFast by preventing the observable second command after the first fails.
-//
-// The If / Let / Call witnesses below observe each arm's effect the same way: a Let-bound variable
-// is observed by executing THROUGH it (HostEnvVar argv[0] reads "$TOOL"), a Call is observed by the
-// bytes printf writes, and an If is observed by which branch's printf runs. Every metacharacter
-// probe must either round-trip as one word or fail with no output -- never run the payload.
-
 fn wet_ref(path: String, service: String, operation: String) -> OperationRef {
   OperationRef { path: path, service: service, operation: operation }
 }
@@ -151,8 +140,6 @@ fn wet_exec_stdout_is(plan: EffectPlan<BashPlanEffect>, expected: String) -> Boo
   }
 }
 
-// ---- Let ----
-
 test fn effect_plan_bash_let_binds_a_variable_a_later_operation_executes_through() -> Bool {
   let lit = wet_exec_succeeds_with_output(plan: wet_plan(steps: [
     Let { name: "TOOL", value: ExprLit { spelling: "id" } },
@@ -186,8 +173,6 @@ test fn effect_plan_bash_RED_let_value_with_metacharacters_stays_one_word_and_ca
   lit && cmdsubst_arg && newline
 }
 
-// ---- Call ----
-
 test fn effect_plan_bash_call_runs_the_callee_with_each_arg_round_tripped_exactly() -> Bool {
   let payload = "a'b; $(id) `id` | printf PWN > /dev/null \"x\" \\ $HOME"
   wet_exec_stdout_is(plan: wet_plan(steps: [wet_printf(text: payload)]), expected: payload)
@@ -206,8 +191,6 @@ test fn effect_plan_bash_RED_call_callee_with_metacharacters_is_a_name_and_canno
       wet_printf(text: "after")
     ]))
 }
-
-// ---- If ----
 
 test fn effect_plan_bash_if_selects_the_observed_branch() -> Bool {
   let then_ = wet_plan(steps: [wet_printf(text: "then")])

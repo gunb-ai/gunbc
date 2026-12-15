@@ -19,28 +19,6 @@ import extdeps.git.plumbing {
   GitRefObservationRefused,
 }
 
-// Counted retained-transport roster for the WitnessBin.Run sites of gunbc.devboot.build,
-// gunbc.devboot.produce, and this module -- the directory ensure runs HERE, on the six callers'
-// behalf, so a roster scoped to the other two modules would no longer name every site.
-// Runtime-present devboot modules are not yet on host_effect_apply typed effects; every raw argv
-// site names a RetainedWitnessRun row with reason + dissolve-on = shell→intent Phase 2
-// (gunbc.host.host_effect_realize host_effect_apply). No unmarked WitnessBin.Run calls survive review.
-
-// THE SEVENTEEN GIT ROWS THAT USED TO SIT HERE ARE DELETED RATHER THAN REPOINTED, and the
-// distinction is the point. Every row in this roster declares the same dissolution target,
-// gunbc.host.host_effect_realize host_effect_apply, which is a TRANSPORT (gunbc.design_argument::single_authority (b)).
-// That target is correct for the host-effect rows below -- rm, mkdir, cp, mv, chmod, sleep,
-// uname, ldd, sha256sum, cargo, rustc, execute -- and it was WRONG for the git rows: a git
-// operation's terminus is a modeled interface shape, which extdeps owns, and routing
-// `git write-tree` into a generic host-effect actuator would have dissolved the transport
-// while leaving git's interface unmodeled permanently. The roster conflated two dissolution
-// classes under one target, so the git half's trigger could not fire correctly.
-//
-// Those sites now call extdeps.git.plumbing (git.Plumbing) and extdeps.git (git.Core). They
-// are not retained argv any more, so they have no row here; the deletion IS the census, and
-// re-adding a git argv site to gunbc.devboot would be a site with no reason row rather than
-// a site with a stale one.
-
 data devboot_shell_typed_effects_dissolve_ref: DeclarationRef = DeclarationRef {
   module_path: "gunbc.host.host_effect_realize",
   decl_name: "host_effect_apply",
@@ -117,11 +95,6 @@ data retained_devboot_ldd: RetainedWitnessRun = RetainedWitnessRun {
   dissolves_to: devboot_shell_typed_effects_dissolve_ref,
 }
 
-// DEVBOOT'S TWO REPOSITORY ADDRESSES, NAMED ONCE. The client side operates on a WORKTREE
-// (the developer's checkout, reached with `-C`); the producer side operates on a BARE STORE
-// with no worktree (reached with `--git-dir=`). Both readings exist in git and they are not
-// interchangeable, so the choice is made here, at the one place that knows which side of the
-// exchange it is on, rather than re-spelled at every call.
 fn devboot_repo_address(repo_root: String) -> GitRepositoryAddress {
   GitWorktreeAt { path: repo_root as FilePath }
 }
@@ -130,13 +103,6 @@ fn devboot_store_address(store_root: String, repo_root: String) -> GitRepository
   GitDirectoryAt { path: store_root as FilePath, run_in: repo_root as FilePath }
 }
 
-// A REF READ HAS THREE ANSWERS AND THIS IS WHERE THE EXIT CODES BECOME THEM. `rev-parse
-// --verify --quiet` exits 0 with the object id, 1 when the ref is absent, and 128 when the
-// repository itself could not be used (extdeps.git git_ref_missing_exit_code /
-// git_repository_unusable_exit_code). Absent and unreachable have OPPOSITE remedies -- create
-// it, versus stop -- so the third is a refusal here rather than a second spelling of absence.
-// A zero exit whose text does not decode to an object id is also a refusal: it means the read
-// succeeded and this layer cannot say what it read, which is not the same as reading nothing.
 fn devboot_ref_observation(exit_code: Int, revision: String, stderr: String) -> GitRefObservation {
   if exit_code == git_ref_missing_exit_code {
     GitRefAbsent
@@ -184,28 +150,6 @@ fn devboot_witness_run(
   }
 }
 
-// SIX CALL SITES SPELLED THIS THEMSELVES, AND THE SPELLING WAS A SECOND AUTHORITY. Each of
-// build.dag's four and produce.dag's two named the binary as bare "mkdir" and rebuilt ["-p", dir]
-// beside it, while extdeps.tools.mkdir already owned both halves -- the binary path, and -p as the
-// idempotent ensure form rather than a create. That is gunbc.design_argument::single_authority's fork: the same fact
-// written seven times, six of them without the citation that says why -p is there.
-//
-// The retained row does NOT dissolve with this. The site still reaches the host through a raw
-// WitnessBin.Run, so retained_devboot_mkdir stays exactly where it was and still points at
-// host_effect_apply; what ends is devboot's private spelling of the tool, not the untyped effect.
-// The honest rung is mitigatable (gunbc.design_argument::guarantee_ladder): one construction site instead of six is
-// fewer places to diverge, not a wall -- a caller can still hand devboot_witness_run a bare
-// "mkdir", and nothing in the corpus refuses it. The next rung is the same host_effect_apply
-// migration the row already names.
-//
-// THE SPELLING IS UNCHANGED AND THAT IS DELIBERATE. This cites the authority's PATH-RESOLVED row,
-// so the argv devboot runs is byte-identical to what it ran before -- what ends is the private
-// spelling, not the resolution. An earlier revision of this migration adopted the absolute
-// /usr/bin/mkdir instead, reasoning that devboot's own `ldd --version` probe pins it to glibc
-// Linux; extdeps.tools.env landed the distinction that shows why that was wrong. What a host must
-// SATISFY is not what its filesystem LOOKS LIKE, and devboot's producer compiles on whichever box
-// the operator invoked it from -- a host this repository has not read. Asserting a path there
-// fabricates a host fact (gunbc.design_argument::fail_closed) rather than repairing an unspecific one.
 fn devboot_ensure_directory(repo_root: String, path: String) -> WitnessBinRunOutcome {
   devboot_witness_run(
     site: retained_devboot_mkdir,

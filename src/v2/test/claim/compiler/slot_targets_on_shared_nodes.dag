@@ -1,11 +1,5 @@
 module v2.test.claim.compiler.slot_targets_on_shared_nodes
 
-// WHAT THIS CLAIMS (gunbc.plans.demand_engine_program 2.4). The v2.std.node slot tables name a Bind's, a
-// Match's roles by positional ordinal, so a node shared by two roles (a value equal to its
-// body, a scrutinee equal to an arm) and an annotation edge standing
-// first among the children still resolve each role to its own slot. v2.compiler.eval and v2.compiler.infer
-// read these roles through the tables.
-
 import std.algebra { Cons, Empty, list_at_optional }
 import v2.extdeps.languages.dag { dag_type_atom_node }
 import v2.std.compilers.body_lowering { lower_bind, lower_match }
@@ -87,8 +81,6 @@ fn sts_bind_roles_hold(bind: Node, key: Node, value: Node, body: Node) -> Bool {
     && sts_is(found: bind_slot_target(n: bind, slot: std.occurrence_identity.BindBodySlot), expected: body)
 }
 
-// The annotation edge is stored FIRST: children are [annotation, binder, value, body], so a reader that
-// counted children rather than positional ordinals would take the annotation for the binder.
 test fn sts_an_annotation_edge_stored_first_does_not_shift_the_bind_roles() -> Bool {
   let key = sts_atom(identity: ^sts_key)
   let value = sts_atom(identity: ^sts_value)
@@ -108,8 +100,6 @@ test fn sts_an_annotation_edge_stored_first_does_not_shift_the_bind_roles() -> B
     && sts_bind_roles_hold(bind: bind, key: key, value: value, body: body)
 }
 
-// The annotation edge is stored BETWEEN positionals: [binder, value, annotation, body]. The annotation
-// is the same node as the value, so neither edge equality nor child index tells them apart.
 test fn sts_an_annotation_edge_interleaved_between_positionals_does_not_shift_the_bind_roles() -> Bool {
   let key = sts_atom(identity: ^sts_key)
   let value = sts_atom(identity: ^sts_value)
@@ -142,11 +132,6 @@ test fn sts_match_role_slots_return_every_arm_in_order() -> Bool {
   }
 }
 
-// CONTRACT (the statement Bind the lowering produces): a Bind with NO BINDER is the two-positional shape --
-// value, body. The table numbers its ordinals by its own arity (v2.std.node bind_positional_slot_in_arity),
-// so the value and the body keep their roles and the binder answers Absent. A one-positional Bind is
-// malformed and answers Absent for EVERY slot -- that is how a reader tells "no binder" from "malformed",
-// at the table and nowhere else.
 test fn sts_a_binder_absent_bind_reads_value_and_body_and_no_binder() -> Bool {
   let value = sts_atom(identity: ^sts_value)
   let body = sts_atom(identity: ^sts_body)

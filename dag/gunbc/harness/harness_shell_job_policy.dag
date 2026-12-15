@@ -7,17 +7,6 @@ import std.measure {
   measure_scale_fraction_floor, measure_le,
 }
 
-// ── HOW LONG AN ARBITRARY SHELL MAY HOLD, WAIT, OR LIVE: the schedule, kept apart ─────────────
-//
-// Typed, trusted operations may block to their own budget. Arbitrary shell can never be
-// known to terminate, so it stays bounded: an inline hold, then a background job under a backstop,
-// and a wait whose minimum makes polling unwritable. This module decides those durations. It is
-// policy, held apart from the spawn path so it can change without touching process lifecycle
-// (operator, 2026-10-14: keep it sequestered into its own policy area). The harness reads
-// harness_shell_job_schedule and the folds below; nothing else here.
-//
-// Termination is a fact of the TOOL'S TYPE, never of parsing a shell string. This row does not
-// name commands.
 type ShellJobSchedule {
   inline_hold: Second
   wait_base: Second
@@ -27,9 +16,6 @@ type ShellJobSchedule {
   backstop: Second
 }
 
-// Ctrl mini-agent: hold 90 s inline, wait 5/10/20/40 min (double), model may ask up to 4x the
-// previous, floor 1 min, hard backstop 6 h. A per-call timeout is this backstop, not the old 120 s
-// chat cap that killed builds and taught workers to poll at 115 s.
 data harness_shell_job_schedule: ShellJobSchedule = ShellJobSchedule {
   inline_hold: second(count: 90),
   wait_base: second(count: 300),
@@ -43,9 +29,6 @@ type HarnessWaitPace
   = WaitPaceReset
   | WaitPaceAfterWait { seconds: Second }
 
-// A refused wait keeps the two causes apart: a minutes member that was not a number carries only
-// its parse cause (there is no number to echo, so none is invented), and a number that is not a
-// positive duration carries the integer the model actually sent.
 type HarnessWaitRequest
   = WaitUseDefault
   | WaitRequestedMinutes { minutes: Minute }
@@ -107,14 +90,6 @@ fn harness_admitted_wait(
   }
 }
 
-// THE NEXT WAIT. A window change (job start or finish) is WaitPaceReset: start again at the base.
-// Otherwise the default doubles. A requested length in minutes is held to
-// [wait_minimum, wait_request_cap_factor × basis]. Below the minimum is RAISED, never a poll.
-// Above the cap is CLAMPED, and both departures are carried on the admission so the tool result
-// can say so. No admitted wait outlives the backstop (no job outlives it either), and that cap
-// is said on the admission. A non-positive wire integer is WaitNonPositiveMinutes at parse
-// (asked_wire is the echo). A malformed minutes member carries its parse cause rather than
-// becoming 0. Counts exist only at argv/sleep/text.
 fn harness_admit_wait(
   schedule: ShellJobSchedule,
   pace: HarnessWaitPace,

@@ -4,36 +4,6 @@ import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
 import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementUnestablished, SuspectedCapabilityGap }
 
-// A COST SHAPE NOBODY OWNS, SEEN ONLY BECAUSE AN INSTRUMENT STARTED WORKING. Leaf
-// gunbc.roadmap::v1-source-chars-converted-once forwarded the `text_lookup_work_counter` cargo feature down
-// the partition chain (its named prerequisite), which made the perf suite of the host-physics witness
-// (src/v1/stage0/src/bin/parse_witness.rs) get past its counter assertions for the first time. Two claims
-// later it reached a claim that had therefore never executed, and that claim refused on one timing ratio.
-// This row records the GAP THAT LET THAT HAPPEN -- not a defect claim about the tokenizer's complexity, and
-// not a fix. The ratio alone does not establish one, and nothing in the model can currently tell anyone
-// whether it does.
-//
-// THE READING, ONE RUN, UNCHANGED COMMAND (`GUNBC_PARSE_WITNESS_PERF=1 target/release/parse_witness --suite
-// perf`, release build, a loaded host -- load average was above 20 all session and the same host produced
-// the tokenizer's own ascii/non-ascii ratio swinging between 0.7x and 1.2x on repeated runs of the same
-// fixture): small fixture 41,052 B / 7,091 tokens at 0.035 s, large fixture 419,847 B / 87,284 tokens at
-// 2.962 s, medians of 5 -- size ratio 10.2x, time ratio 85.7x, against the claim's ceiling of 32.7x. So the
-// reading is `tokenization appears super-linear: size ratio 10.2x but time ratio 85.7x (expected < 32.7x)`
-// at src/v1/stage0/src/bin/parse_witness.rs:677 in `tokenizer_scales_linearly_with_file_size`.
-//
-// WHY THAT IS A CAPABILITY GAP AND NOT A BUG REPORT. The claim asserts a cost shape -- "one index op each"
-// upstream of this point, and a time bound downstream of it -- while no declaration on the tokenize route
-// states what tokenization costs per character or per token, or where that cost is allowed to come from:
-// v1.compiler.tokenize `tokenize_artifact` converts its source to characters (its conversion is now
-// counted, by this leaf's instrument, through the `record_host_text_chars_conversion` row of that same registry) and hands the list to a character walk, and nothing declares whether
-// the walk is one pass or a fold whose passes grow with the input. So a single ratio can neither be accepted
-// as a defect nor dismissed as noise: there is no declared shape to compare it to, no repeated-measurement
-// rung the claim can climb to, and no owner the reading points at. A ratio 8.4x over a bound on a loaded
-// host deserves a rung that decides it, and this layer does not have one.
-//
-// WHAT THIS ROW IS NOT. No measurement campaign was run for it and none is asked for here: the two readings
-// above are the ones the prerequisite produced anyway, and the row says which reading would decide it.
-
 data tokenizer_time_outgrows_source_size_and_no_declaration_owns_that_cost: IntegrationConcern = IntegrationConcern {
   identity: "tokenizer_time_outgrows_source_size_and_no_declaration_owns_that_cost",
   kind: SuspectedCapabilityGap {

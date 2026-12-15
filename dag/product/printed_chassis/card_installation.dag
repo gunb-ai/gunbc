@@ -11,18 +11,6 @@ import extdeps.boards.supermicro_h11ssl { supermicro_h11ssl_expansion_slots }
 import extdeps.standards.pcie_cem { cem_slot_width }
 import product.printed_chassis.duct_card_catalog { DuctCard, a16_duct_card, a2_duct_card, t10_duct_card, duct_card_slot_count }
 
-// ═══ WHICH CARDS ARE INSTALLED, WHERE, AND WHICH OF THEM SHARE COOLING ═══
-//
-// THREE FACTS THAT AN EARLIER MODEL RAN TOGETHER. How much space a card needs is the card's (its row's slot
-// count, under the PCIe CEM envelope). Where the board puts a slot is the board's
-// (extdeps.boards.types BoardExpansionSlots). Which card sits in which slot is THIS MACHINE's, and it is
-// what places one card relative to another. product.printed_chassis.gpu_duct card_slot_pitch derives a
-// "pitch" from a card's slot count, which is an occupancy envelope and not the separation of installed
-// cards; a duct serving several cards takes their separation from here.
-//
-// EVERY INSTALLED CARD IS AN INSTANCE. Four A2s are four physical subjects in four places, so a group keeps
-// instance identities, not the model name.
-
 type CardInstance { id: NonEmptyStr, card: DuctCard }
 
 type InstalledSlot
@@ -44,9 +32,6 @@ fn installed_position(c: InstalledCard) -> Int? {
   }
 }
 
-// THE SEPARATION OF TWO INSTALLED CARDS, PCB plane to PCB plane: their slots' position difference in CEM
-// slot widths. It stands on the board's position reading and on the CEM width, and it carries both
-// standings rather than upgrading either; a card whose slot is not recorded has no separation.
 type CardSeparation { across: Micrometer, positions: CitedFigureStanding, slot_width: CitedFigureStanding }
 
 fn card_separation(from: InstalledCard, to: InstalledCard) -> CardSeparation? {
@@ -61,11 +46,6 @@ fn card_separation(from: InstalledCard, to: InstalledCard) -> CardSeparation? {
     }
   }
 }
-
-// ═══ WHETHER AN INSTALLATION CAN EXIST ═══
-// Each instance id once; each slot on its board; no two cards in one slot; and no card in a slot that the
-// card before it already covers with its width. A partition of an installation that fails this is refused
-// (partition_installation), so no consumer of a group sees cards that cannot be where they are said to be.
 
 type InstallationRefusal
   = InstanceRepeated { instance: NonEmptyStr }
@@ -116,14 +96,6 @@ fn installation_refusal_text(r: InstallationRefusal) -> String {
     SlotCountUnread { instance: i } => join([i as String, " has no stated slot count"], "")
   }
 }
-
-// ═══ A CHECKED PARTITION OF THE INSTALLED CARDS ═══
-//
-// The groups name instances. The result establishes that every installed instance occurs exactly once,
-// that no group is empty, and that every named instance belongs to the installation; otherwise it refuses
-// with every cause it found. Group sizes ([4], [2, 2], [1, 3]) are a SHORTHAND over the installation's
-// order, read into instance lists and then put through the same check, so a size list that does not cover
-// the installation refuses there rather than being trusted for its notation.
 
 type CardGroup { members: FreeSemigroup<InstalledCard> }
 
@@ -204,10 +176,6 @@ fn partition_refusal_text(r: PartitionRefusal) -> String {
   }
 }
 
-// A shared manifold needs its members side by side: consecutive in the installation, and each starting at
-// the slot position where the member before it ends (its position plus its slot count), so no empty slot
-// lies between them. That is the first realization's requirement, not the definition of a group; a group
-// that is not contiguous is still a group, and a realization that cannot serve it says so.
 type GroupContiguity
   = GroupContiguous
   | GroupNotConsecutive { instance: NonEmptyStr }
@@ -257,7 +225,6 @@ fn group_contiguity(inst: CardInstallation, g: CardGroup) -> GroupContiguity {
   r.verdict
 }
 
-// Why a group is not side by side, for every realization that needs it to be; absent when it is.
 fn group_contiguity_text(c: GroupContiguity) -> String? {
   match c {
     GroupContiguous => Absent
@@ -268,12 +235,8 @@ fn group_contiguity_text(c: GroupContiguity) -> String? {
   }
 }
 
-// ═══ THE INSTALLATIONS THIS LAYER KNOWS ═══
-
 fn altra_slot(designator: NonEmptyStr) -> InstalledSlot { InBoardSlot { board: asrock_altrad8ud_expansion_slots, designator: designator } }
 
-// The A2 chassis (operator, 2026-11-02): four A2s on the ALTRAD8UD, one in each of PCIE4 to PCIE7, nothing
-// beside them. Each instance is named by its slot until the cards carry serials here.
 data a2_altra_installation: CardInstallation = CardInstallation {
   name: "A2 row on the ALTRAD8UD",
   cards: [
@@ -284,8 +247,6 @@ data a2_altra_installation: CardInstallation = CardInstallation {
   ],
 }
 
-// The A16 is the only card in its chassis (operator, 2026-11-02, nothing beside it). Its slot is not recorded
-// here; a group of one needs no separation, so that reading is owed only when a second card joins it.
 data a16_installation: CardInstallation = CardInstallation {
   name: "A16, alone in its chassis",
   cards: [
@@ -295,12 +256,6 @@ data a16_installation: CardInstallation = CardInstallation {
 
 fn h11ssl_slot(designator: NonEmptyStr) -> InstalledSlot { InBoardSlot { board: supermicro_h11ssl_expansion_slots, designator: designator } }
 
-// The T10 pair (operator, 2026-11-16): two Tesla T10s on the new Supermicro H11SSL-i, in CPU1 SLOT4 and CPU1
-// SLOT6 with the x8 SLOT5 between them empty; SLOT6 is the x16 nearest the CPU. Each card's front plate (its
-// open half) faces away from the CPU. The host has no fleet identity yet, and none is needed here: the
-// installation is the board's slots and the cards in them. Because SLOT5 is empty the two are NOT side by
-// side, so a group of both is refused by group_contiguity; a duct serving the pair across the 22.46 mm gap is
-// a realization this layer does not have yet.
 data t10_h11ssl_installation: CardInstallation = CardInstallation {
   name: "T10 pair on the H11SSL-i",
   cards: [

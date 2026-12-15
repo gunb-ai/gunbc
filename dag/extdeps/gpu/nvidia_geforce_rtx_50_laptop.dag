@@ -11,15 +11,6 @@ import extdeps.nvidia.linux_driver_supported_chips { nvidia_linux_driver_support
 import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, FactCitation }
 import extdeps.uri { Uri, Https }
 
-// NVIDIA GeForce RTX 50 Series Laptop GPUs. NVIDIA's GeForce RTX 50 Series Laptops page, "Specs" table, read
-// 2026-10-28. Only the first two columns are read. The table names six GPUs (5090, 5080, 5070 Ti, 5070, 5060,
-// 5050 Laptop) and its "NVIDIA CUDA Cores" and "Memory Bandwidth" rows carry six values each, but its
-// "Standard Memory Configuration" row carries SEVEN (24, 16, 12, 12, 8, 8, 8 GB), so from the third column
-// on, which memory belongs to which GPU is not stated by the page's structure. The first two columns agree
-// across every row: RTX 5090 Laptop GPU 10,496 cores, 24 GB GDDR7, 896 GB/s; RTX 5080 Laptop GPU 7,680
-// cores, 16 GB GDDR7, 896 GB/s. The page states no TGP, so board power is Absent. Each is listed by the
-// driver under two device ids (5090: 2c18, 2c58; 5080: 2c19, 2c59), so no single device id is carried.
-
 data geforce_rtx_50_laptops_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -111,6 +102,4 @@ data nvidia_geforce_rtx_5080_laptop_board_facts: GpuBoardCatalogFacts = GpuBoard
 
 data nvidia_geforce_rtx_5080_laptop_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_geforce_rtx_5080_laptop_board_facts)
 
-// Every board this module declares, in declaration order: the roster test.claim.gpu_board_catalog_witness
-// requires to be admitted, and this module's model-scope subject.
 data nvidia_geforce_rtx_50_laptop_board_catalogs: List<GpuBoardAdmission> = [nvidia_geforce_rtx_5090_laptop_board_catalog, nvidia_geforce_rtx_5080_laptop_board_catalog]

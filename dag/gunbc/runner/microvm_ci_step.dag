@@ -1,14 +1,5 @@
 module gunbc.runner.microvm_ci_step
 
-// The microvm and guest-image fleet run steps, moved verbatim from gunbc.ci.ci_spec (P2 fleet mode
-// decomposition): the guest-image observe/converge, the microvm host converge, network observe/apply,
-// boot probe, the microvm slot reserve/start, and the org self-hosted runner-group ensure (with its
-// credential prelude, emit scaffold and dissolution trigger). They sit beside their runner/microvm entry
-// modules; ci_spec keeps only the run-step roster and imports these targets into it. A step that mints a
-// GitHub App installation token in-run pulls its prelude from gunbc.auth.github_app_credential_step,
-// never from ci_spec. The runner-group ensure scaffold self-cites its own invoke declaration by path, so
-// that citation names this module.
-
 import std.types { List, String }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import std.disposition { Disposition, Scaffold, SingleAuthority }
@@ -37,11 +28,6 @@ import v2.workflow.gunbc_invoke_step_emit {
   gunbc_run_step_script_with_prelude_for_target,
 }
 
-// THE MICRO-VM GUEST IMAGE HAS TWO TARGETS BECAUSE OBSERVE AND CONVERGE ARE TWO OPERATIONS, and
-// this repository's ordering law is what keeps them apart: an observation reports a host's standing
-// and repairs nothing, so it may run anywhere at any time; a converge builds an image on the host it
-// runs on. Fusing them behind one mode would mean there was no way to ask a host what it holds
-// without also changing what it holds.
 data gunbc_ci_runner_guest_image_observe_target: GunbcRunStepTarget = gunbc_run_step_target(
   module: "gunbc.runner.runner_guest_image",
   function: "runner_guest_image_observe_wet",
@@ -50,20 +36,6 @@ data gunbc_ci_runner_guest_image_converge_target: GunbcRunStepTarget = gunbc_run
   module: "gunbc.runner.runner_guest_image",
   function: "runner_guest_image_converge_wet",
 )
-// THE BOOT PROBE IS ITS OWN TARGET, NOT A THIRD MODE OF THE IMAGE BUILD. It answers a different
-// question about a different subject: the build asks whether an image can be PRODUCED on this host,
-// the probe asks whether the image that exists BOOTS. Fusing them would mean no way to re-ask the
-// second without redoing the first, and a boot failure would be reported by a step named for a build.
-// THE HOST-READINESS CONVERGE HAD NO ACTUATION ROUTE UNTIL NOW. gunbc.runner.runner_microvm_host_ready
-// landed in #10525 with an observe and a converge and nothing that invoked either, so srv2 was
-// assumed converged on the strength of a module existing. The boot probe read the host and reported
-// firecracker=absent at the executor-owned path (fleet-converge run 33986199807).
-//
-// WHAT THAT OBSERVATION DOES AND DOES NOT SAY, because the first version of this note overreached.
-// It says srv2 holds no Firecracker AT THE PATH THIS MODULE OWNS. It does NOT say the fleet has never
-// had one: #9578 reports an MVP proven by execution on srv4 at this same cited version, so a binary
-// existed there, placed outside the modeled path. One host's absence is not a fleet's history, and
-// the modeled path's emptiness is not the same fact as the binary's non-existence.
 data gunbc_ci_runner_microvm_host_converge_target: GunbcRunStepTarget = gunbc_run_step_target(
   module: "gunbc.runner.runner_microvm_host_ready",
   function: "runner_microvm_host_converge_wet",
@@ -72,10 +44,6 @@ data gunbc_ci_runner_microvm_network_observe_target: GunbcRunStepTarget = gunbc_
   module: "gunbc.runner.runner_microvm_network_observe",
   function: "runner_microvm_network_observe_wet",
 )
-// THE APPLY HALF LIVES IN ITS OWN MODULE, not beside the observe entry, because it executes as the
-// host administrator over the fleet SSH edge and the converge module it renders its content from is
-// consumed by the job user's grant roster -- importing the administrator-edge helpers into that
-// module would close an import cycle through gunbc.runner.runner_host_grants.
 data gunbc_ci_runner_microvm_network_apply_target: GunbcRunStepTarget = gunbc_run_step_target(
   module: "gunbc.runner.runner_microvm_network_apply",
   function: "runner_microvm_network_apply_ci_wet",
@@ -152,10 +120,6 @@ fn gunbc_ci_microvm_slot_start_invoke() -> Outcome<String> {
     receipt_rel: microvm_slot_start_receipt_path
   )
 }
-// THE MICROVM RUNNER GROUP ENSURE: the org-admin installation token the org-actions step mints,
-// then the approval submission MAC key the approval-gated modes fetch. The mint's own cleanup is
-// kept and EXTENDED rather than replaced -- a second bare `trap ... EXIT` would drop the mint's
-// cleanup and leave the App key's decoded file in RUNNER_TEMP for the rest of the step.
 fn gunbc_ci_microvm_runner_group_ensure_prelude() -> List<PipelineStep> {
   gunbc_ci_org_admin_app_token_prelude().concat([
     Do { run: ci_retry_body_run(command: "HDR_FILE=\"$RUNNER_TEMP/microvm-runner-group-auth-header\"") },
@@ -198,4 +162,3 @@ fn gunbc_ci_microvm_runner_group_ensure_invoke() -> Outcome<String> {
     }
   )
 }
-

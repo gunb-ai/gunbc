@@ -129,22 +129,6 @@ import gunbc.spark.oobe_execution_placement {
 
 data disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// ==========================================================================================
-// THESE WITNESSES ENTER THROUGH THE ASSESSMENT FUNCTIONS. The header this replaces still named
-// renderer_admission, relay_admission, select_* and oobe_session_admission -- four functions this
-// PR deleted -- which is the same defect the diff exists to remove: a claim describing machinery
-// that is not there. Every witness below enters through renderer_assessment, relay_assessment,
-// participant_gaps_over, or use_decision_for.
-// ==========================================================================================
-
-// THE HEADLINE GAP, PINNED TO THE EXACT ARM. Today no relay has complete evidence, and the reason
-// is pi1's missing fleet identity -- a decision only the operator can take, not a provisioning task.
-// Pinning the arm is what makes ratifying pi1 turn this witness: a witness asserting merely "some
-// gap exists" would stay green through a regression that refused for an unrelated reason and would
-// tell nobody what to build next.
-//
-// It asserts over the WHOLE published cause population rather than a selected representative, so
-// appending a relay cannot quietly change which refusal this reads.
 test fn w_the_participant_gap_is_the_unratified_relay_identity() -> Bool {
   match current_oobe_participant_gaps() {
     ParticipantEvidenceCompleteRouteUnbuilt { renderers: _, relays: _ } => false
@@ -159,10 +143,6 @@ test fn w_the_participant_gap_is_the_unratified_relay_identity() -> Bool {
   }
 }
 
-// THE POSITIVE CONTROL FOR THAT REFUSAL. Without this, the witness above is satisfied by an
-// admission function that can NEVER be ready, which would make it a permanently-green decoration
-// rather than a wall. The same relay observation with an ALLOCATED machine has complete evidence, so the
-// refusal is attributable to the allocation and to nothing else.
 test fn w_the_same_relay_with_an_allocated_identity_has_complete_evidence() -> Bool {
   match relay_assessment(obs: RadioAssociated {
     machine: FleetAllocatedMachine { host: operator_host_srv10 },
@@ -175,11 +155,6 @@ test fn w_the_same_relay_with_an_allocated_identity_has_complete_evidence() -> B
   }
 }
 
-// pi1 AS MEASURED IS DECLINED FOR ITS IDENTITY, NOT FOR ITS RADIO, and the distinction is the
-// whole content: the radio is present and associated to the unit's access point. What is missing is
-// operator ratification of adopting a support host into the fleet identity authority. A previous
-// head asserted the opposite here, having promoted pi1 to allocated while its own receipt recorded
-// the ratification as outstanding.
 test fn w_the_measured_pi1_relay_is_declined_for_identity_not_for_radio() -> Bool {
   match relay_assessment(obs: relay_pi1) {
     RelayMeetsRequirements { host: _, radio_interface: _, associated_ssid: _ } => false
@@ -191,9 +166,6 @@ test fn w_the_measured_pi1_relay_is_declined_for_identity_not_for_radio() -> Boo
   }
 }
 
-// UNOBSERVED BEFORE ABSENT. srv1's node runtime was never measured, so its decline must say the
-// axis is unobserved -- NOT that it has no package, even though the package absence is also true.
-// Reporting a measured deficit we did not measure is the failure this ordering exists to prevent.
 test fn w_an_unmeasured_axis_declines_as_unobserved_not_as_a_measured_absence() -> Bool {
   match renderer_assessment(obs: renderer_srv1_briansrls) {
     RendererMeetsRequirements { host: _, account: _, architecture: _, node_runtime: _, playwright: _, browser: _ } => false
@@ -208,8 +180,6 @@ test fn w_an_unmeasured_axis_declines_as_unobserved_not_as_a_measured_absence() 
   }
 }
 
-// THE MEASURED QUALIFIED RENDERER, entered through the admission function rather than read off a
-// row, and carrying the PlaywrightBuild authority rather than a re-coined version string.
 test fn w_srv4_has_complete_evidence_and_carries_the_playwright_build_authority() -> Bool {
   match renderer_assessment(obs: renderer_srv4_briansrls) {
     RendererAssessmentDeclined { cause: _ } => false
@@ -218,8 +188,6 @@ test fn w_srv4_has_complete_evidence_and_carries_the_playwright_build_authority(
   }
 }
 
-// A RENDERER WITH NO RUNTIME AT ALL declines for the runtime, which discriminates this arm from
-// the unobserved one above. Both are declines; only one of them is a measured fact.
 test fn w_a_measured_absent_runtime_declines_for_the_runtime() -> Bool {
   match renderer_assessment(obs: RendererObservation {
     machine: machine_srv4,
@@ -246,9 +214,6 @@ test fn w_a_measured_absent_runtime_declines_for_the_runtime() -> Bool {
   }
 }
 
-// THE COMBINATION THE PREDECESSOR COULD NOT EXPRESS: package present, browser absent. Its fused
-// coproduct had a package-missing arm carrying a browser Boolean and no arm for this state at all,
-// despite its own comment claiming the axes were independent. Independent axes cannot omit it.
 test fn w_a_present_package_with_an_absent_browser_is_expressible_and_declines() -> Bool {
   match renderer_assessment(obs: RendererObservation {
     machine: machine_srv4,
@@ -270,9 +235,6 @@ test fn w_a_present_package_with_an_absent_browser_is_expressible_and_declines()
   }
 }
 
-// AN UNALLOCATED MACHINE CANNOT QUALIFY AS A RENDERER EITHER, no matter how complete its software
-// is. This is the renderer-side half of the constraint the predecessor dissolved by writing
-// "pi1" as HostIdentity.
 test fn w_a_fully_provisioned_but_unallocated_machine_is_declined() -> Bool {
   match renderer_assessment(obs: RendererObservation {
     machine: UnallocatedMachineObservation { observed_label: "some-unnamed-box" as NonEmptyStr },
@@ -299,10 +261,6 @@ test fn w_a_fully_provisioned_but_unallocated_machine_is_declined() -> Bool {
   }
 }
 
-// THE TWO DECISIONS THE PREDECESSOR'S CARRIER COULD NOT HOLD AT ONCE. Its use standing was a
-// single exclusive coproduct, so recording the secret refusal erased the observation admission and
-// the route's real measured standing survived only in prose. Both are now true simultaneously,
-// and this witness fails if either half is dropped.
 test fn w_observation_was_observed_and_secrets_refused_on_the_same_leg() -> Bool {
   match use_decision_for(want: ObservationPayload) {
     ForwardingUseDecisionMissing { payload: _ } => false
@@ -324,19 +282,10 @@ test fn w_observation_was_observed_and_secrets_refused_on_the_same_leg() -> Bool
   }
 }
 
-// THE ASSESSED POPULATION IS COUNTED, NOT SELECTED. With the selectors deleted there is no "the
-// renderer" to assert about, and that is the point: what the module publishes is how many
-// candidates carry complete evidence, so appending a second capable renderer changes this number
-// instead of silently changing an answer.
-//
-// BOTH HALVES ARE ASSERTED. A version checking only the renderer count would stay green if a relay
-// began carrying complete evidence under a fabricated identity -- the exact regression an earlier head shipped.
 test fn w_exactly_one_renderer_and_no_relay_carry_complete_evidence() -> Bool {
   renderers_with_complete_evidence() == 1 && relays_with_complete_evidence() == 0
 }
 
-// AND THE ONE RENDERER IS srv4, asserted separately because a count cannot say WHICH. Folding over
-// the published assessments rather than asking a selector keeps list order out of the answer.
 test fn w_the_renderer_with_complete_evidence_is_srv4() -> Bool {
   fold(renderer_assessments(), init: false, f: (acc, a) => acc || match a {
     RendererAssessmentDeclined { cause: _ } => false
@@ -345,10 +294,6 @@ test fn w_the_renderer_with_complete_evidence_is_srv4() -> Bool {
   })
 }
 
-// THE CLAIM THIS MODULE EXISTS TO MAKE: NO MACHINE IS BOTH. It is why the placement is a
-// composition of three facts rather than one host, and it is folded from the measured population
-// rather than asserted, so installing Playwright on pi1 -- or a radio in srv4 -- retires it by
-// construction instead of leaving a comment that has quietly become false.
 test fn w_no_single_machine_has_complete_renderer_and_relay_evidence() -> Bool {
   !fold(observed_renderers, init: false, f: (acc, obs) => acc || match renderer_assessment(obs: obs) {
     RendererAssessmentDeclined { cause: _ } => false
@@ -360,11 +305,6 @@ test fn w_no_single_machine_has_complete_renderer_and_relay_evidence() -> Bool {
   })
 }
 
-// THE FAIL-CLOSED HALF OF THE USE LOOKUP, and it needs its own witness because the admitted path
-// cannot exercise it. A payload class with no recorded decision must come back REFUSED. There is
-// no third payload class to ask about today, so this asks the question the only way it can be
-// asked -- by confirming the lookup's refusal carries the requested class rather than some
-// decision that happened to be in the list.
 test fn w_the_use_lookup_returns_a_decision_about_the_class_that_was_asked() -> Bool {
   match use_decision_for(want: SecretBearingPayload) {
     ForwardingUseDecisionMissing { payload: _ } => false
@@ -379,9 +319,6 @@ test fn w_the_use_lookup_returns_a_decision_about_the_class_that_was_asked() -> 
   }
 }
 
-// THE UNOBSERVED AXIS IS NAMED, NOT MERELY REPORTED AS MISSING. srv1's node runtime was never
-// measured while its Playwright package WAS measured absent, so a cause that said only "an axis was
-// unobserved" would leave the reader unable to tell which measurement to go take.
 test fn w_an_unobserved_axis_decline_names_which_axis() -> Bool {
   match renderer_assessment(obs: renderer_srv1_briansrls) {
     RendererMeetsRequirements { host: _, account: _, architecture: _, node_runtime: _, playwright: _, browser: _ } => false
@@ -400,33 +337,15 @@ test fn w_an_unobserved_axis_decline_names_which_axis() -> Bool {
   }
 }
 
-// RESTORED. The rewrite of this file dropped the flag witness, which would have left the one place
-// a direction becomes an argv character unguarded -- and -L versus -R is the difference between
-// listening here and asking the far side to listen.
 test fn w_forward_direction_maps_to_the_openssh_flag_that_means_it() -> Bool {
   forward_flag(direction: LocalForward) == "-L" && forward_flag(direction: RemoteForward) == "-R"
 }
 
-// THE TYPED OPTIONS SERIALIZE TO THE BYTES THE RAW STRINGS USED TO SPELL. This is the discriminating
-// check on the gunbc.design_argument::single_authority repair: replacing "ExitOnForwardFailure=yes" with a variant is only a fix if the
-// shared serializer still emits exactly that. If it did not, the repair would have traded a fork for
-// a behaviour change, which is worse than the fork.
 test fn w_the_typed_forwarding_options_serialize_to_their_wire_spelling() -> Bool {
   serialize_ssh_client_option(option: exit_on_forward_failure_option) == ["-o", "ExitOnForwardFailure=yes"]
   && serialize_ssh_client_option(option: batch_mode_option) == ["-o", "BatchMode=yes"]
 }
 
-// RESTORED, AND IT SHOULD NOT HAVE NEEDED RESTORING. The rewrite that repaired this module dropped
-// every witness over the measured forwarding admission, which left the one row carrying real
-// evidence -- an sshd decision observed on a live host -- with no consumer at all. I found it by
-// auditing my own declarations for readers after review caught three of the same class; it would
-// otherwise have been the next round's finding.
-//
-// THE ASSERTION IS THE SCOPE, not the verdict. An admission is not "pi1 permits forwarding": sshd
-// answers per authenticated principal, per direction and per target, so a row that admitted a
-// forward without pinning all three would let one measurement license a request nobody measured.
-// This lane already paid once for the neighbouring confound, reporting hosts as refusing keys when
-// the wrong login was in play.
 test fn w_the_measured_admission_pins_the_principal_direction_and_target() -> Bool {
   match pi1_local_forward_to_unit_admission {
     ForwardingAdministrativelyProhibited { subject: _ } => false
@@ -444,10 +363,6 @@ test fn w_the_measured_admission_pins_the_principal_direction_and_target() -> Bo
   }
 }
 
-// THE CACHE ENTRY IS NOT THE BUILD, ASSERTED WHERE IT COULD OTHERWISE BE CONFLATED. srv4's browser
-// reported its version while it rendered the wizard, so its build is identified; srv1's chromium-1217
-// is a directory listing and identifies no build. Both machines carry a cache entry, so a fold that
-// read provisioning as build identity would be green -- this is the input that makes it red.
 test fn w_a_cache_entry_alone_does_not_identify_a_chromium_build() -> Bool {
   match renderer_srv1_briansrls.browser {
     PlaywrightBrowserAbsent => false
@@ -467,13 +382,6 @@ test fn w_a_cache_entry_alone_does_not_identify_a_chromium_build() -> Bool {
   }
 }
 
-// THE LEG AND RUN ARE NOW STRUCTURALLY SHARED, SO THIS WITNESS SHRANK ON PURPOSE. Its predecessor
-// compared the admitted decision's leg spelling against the refused decision's and asserted they
-// matched -- a check that could only ever validate a coincidence, because two independent fields
-// referencing the same row agree until someone edits one. ObservedLegUse carries the subject ONCE
-// above both standings, so "the same leg" has no counterexample to write and the comparison has no
-// content. What remains worth asserting is what the shared subject IS: the pi1 local-forward leg to
-// the unit, attested by the run that halted at the account screen.
 fn host_spelling(host: NetworkHost) -> String {
   render_network_host(host: host) as String
 }
@@ -500,11 +408,6 @@ test fn w_the_measured_leg_use_names_its_exact_leg_and_run() -> Bool {
     && length(measured_leg_use.standings) == 2
 }
 
-// A CACHE ENTRY WITHOUT AN IDENTIFIED BUILD IS NOT COMPLETE EVIDENCE, ASSERTED ON THE PRODUCTION
-// PATH. The earlier witness compared the two checked-in rows and never entered renderer_assessment,
-// so the admitted mutation -- allocated host, Node present, Playwright present, cache entry present,
-// build UNIDENTIFIED -> RendererMeetsRequirements -- was invisible to it. This constructs exactly
-// that observation and requires the refusal.
 test fn w_an_unidentified_browser_build_is_not_complete_renderer_evidence() -> Bool {
   match renderer_assessment(obs: RendererObservation {
     machine: machine_srv4,
@@ -533,8 +436,6 @@ test fn w_an_unidentified_browser_build_is_not_complete_renderer_evidence() -> B
   }
 }
 
-// THE POSITIVE CONTROL: the SAME observation with the build identified is complete. Without it the
-// witness above passes for an assessment that refuses everything.
 test fn w_the_same_renderer_with_an_identified_build_is_complete() -> Bool {
   match renderer_assessment(obs: RendererObservation {
     machine: machine_srv4,
@@ -555,11 +456,6 @@ test fn w_the_same_renderer_with_an_identified_build_is_complete() -> Bool {
   }
 }
 
-// WHEN BOTH PARTICIPANTS ARE INCOMPLETE, BOTH SETS OF CAUSES SURVIVE. The predecessor checked the
-// relay first and returned, so a world where pi1 stays unallocated AND srv4 loses its runtime
-// reported only relay causes: every renderer problem disappeared and the headline witness stayed
-// green. That is the absorbing fallback one level above the per-row assessments, and it was
-// unauthorable until the gap function took its populations as arguments.
 test fn w_both_incomplete_populations_keep_both_sets_of_causes() -> Bool {
   match participant_gaps_over(
     renderers: [RendererObservation {
@@ -592,9 +488,6 @@ test fn w_both_incomplete_populations_keep_both_sets_of_causes() -> Bool {
   }
 }
 
-// THE PUBLISHED RELAY POPULATION HAS A READER. relay_assessments was exported and consumed by
-// nothing, which in this PR is not a style defect: an unread publication is indistinguishable from
-// one that is wrong.
 test fn w_every_observed_relay_is_assessed_and_none_is_complete() -> Bool {
   length(relay_assessments()) == length(observed_relays)
     && fold(relay_assessments(), init: true, f: (acc, a) => acc && match a {

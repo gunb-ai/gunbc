@@ -19,9 +19,6 @@ import gunbc.fleet.fleet_fan_converge {
 import extdeps.bmc.endpoint { AmiMegaRac, OpenBmc }
 import gunbc.fleet.fleet_fan_wire_read { MegaRacFanDecoded, MegaRacFanWrongFamily, megarac_fan_decode, fleet_fan_reading_of_megarac_wire, fleet_fan_wire_capture_frontier, fleet_fan_wire_capture_ref }
 
-// SUPPLIED: the two GET bodies, shaped as the cited MegaRAC rows (id, fan_number, fan_speed, fan_pwm).
-// EXECUTED: the real decoder fold, and the real managed row for the family-gate control.
-
 data auto_body: String = "{\"manager_disabled\":0}"
 data manual_body: String = "{\"manager_disabled\":1}"
 data uniform_25: String = "[{\"id\":1,\"fan_number\":1,\"fan_speed\":1500,\"fan_pwm\":25},{\"id\":2,\"fan_number\":2,\"fan_speed\":1500,\"fan_pwm\":25}]"
@@ -89,9 +86,6 @@ fn decodes_unobservable(m: String?, f: String?) -> Bool {
   }
 }
 
-// INHABITANCE of the family gate over the real managed row: mtcollins1's observed family is MegaRAC,
-// so the decode proceeds and carries the reading derived from the supplied bodies; the same bodies
-// under a foreign family are a typed refusal before any reading.
 fn real_subject_family_decodes(s: FanObserveHost) -> Bool {
   match megarac_fan_decode(family: fleet_fan_family_of(subject: s), manager_response: Present { value: manual_body }, fan_info_response: Present { value: uniform_25 }) {
     MegaRacFanDecoded { manager_body_hash: mr, fan_info_body_hash: fr, reading: r } =>
@@ -143,8 +137,6 @@ fn causes_differ(a: NonEmptyStr?, b: NonEmptyStr?) -> Bool {
   }
 }
 
-// An absent response and an empty body are both unobservable with their own cause; the fan_info
-// response is consulted only in manual mode, and carries no hash when absent or empty.
 test fn witness_no_response_and_empty_body_are_distinct_unobservable_causes() -> Bool {
   decodes_unobservable(m: none, f: Present { value: uniform_25 })
     && decodes_unobservable(m: Present { value: "" }, f: Present { value: uniform_25 })
@@ -157,15 +149,11 @@ test fn witness_no_response_and_empty_body_are_distinct_unobservable_causes() ->
 
 data recorded_2026_10_14_rows: String = "[{\"id\":1,\"fan_number\":1,\"fan_speed\":0,\"fan_pwm\":0},{\"id\":2,\"fan_number\":2,\"fan_speed\":0,\"fan_pwm\":0},{\"id\":3,\"fan_number\":3,\"fan_speed\":0,\"fan_pwm\":0},{\"id\":4,\"fan_number\":4,\"fan_speed\":0,\"fan_pwm\":0},{\"id\":5,\"fan_number\":5,\"fan_speed\":5700,\"fan_pwm\":20},{\"id\":6,\"fan_number\":6,\"fan_speed\":5700,\"fan_pwm\":20}]"
 
-// The recorded 2026-10-14 values (megarac_fan_mode_observation): automatic with fans 1-4 at pwm 0 and
-// 5-6 at 20 reads automatic (the rows are not consulted); the same rows under manager_disabled 1 are
-// mixed and read unobservable, never a duty.
 test fn witness_recorded_field_values_read_as_recorded() -> Bool {
   is_automatic(r: read(m: auto_body, f: recorded_2026_10_14_rows))
     && is_unobservable(r: read(m: manual_body, f: recorded_2026_10_14_rows))
 }
 
-// The real-bytes capture frontier is PENDING until the cited receipt declaration exists; it is not discharged.
 test fn witness_real_capture_frontier_is_pending_not_discharged() -> Bool {
   match dissolution_status(condition: fleet_fan_wire_capture_frontier, present_decls: []) {
     DissolutionPending => match dissolution_status(condition: fleet_fan_wire_capture_frontier, present_decls: [fleet_fan_wire_capture_ref]) {
@@ -178,8 +166,6 @@ test fn witness_real_capture_frontier_is_pending_not_discharged() -> Bool {
   }
 }
 
-// A body hash names supplied text the reading rests on: in automatic mode (and on a refused wire) get_fan_info is
-// never consulted, so it carries no hash even when supplied; in manual mode it does.
 test fn witness_fan_info_is_hashed_only_where_the_reading_reads_it() -> Bool {
   hashes_of(m: auto_body, f: uniform_25, manager: true, fan_info: false)
     && hashes_of(m: "{\"manager_disabled\":2}", f: uniform_25, manager: true, fan_info: false)

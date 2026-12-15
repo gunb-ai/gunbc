@@ -41,15 +41,6 @@ import product.fabric.selection {
   OfferLiabilityOverBuyOrder, OfferRevocationNotAdmitted, selection_liability,
 }
 
-// Fleet interruptible-bid policy. The bid is product.fabric.flex_market flex_quoted_bid
-// (class median × level, never below the machine floor). On-demand_fraction remains a hard
-// horizon ceiling, not a second bid formula. Adapter: product.fabric.flex_vast_shadow
-// flex_shadow_bid maps a VastAiOffer through vast_ai_min_bid_money_per_hour, binds a market
-// quote, and calls flex_bid_admission. DECLARED FRONTIER (gunbc.design_argument::consumption): a non-test executing
-// route that remains if the witness is deleted. TRIGGER: an instrument or wet readonly Search
-// that calls flex_shadow_bid. Until then the executing consumer is
-// test.claim.fabric.flex_vast_shadow_witness. No create or destroy.
-
 type PhysicalMachineObservationIdentity = NonEmptyStr where brand("PhysicalMachineObservationIdentity")
 
 type ProviderAccountObservationIdentity = NonEmptyStr where brand("ProviderAccountObservationIdentity")
@@ -64,10 +55,6 @@ fn flex_machine_key_eq(left: FlexMachineKey, right: FlexMachineKey) -> Bool {
   left.provider == right.provider && left.account == right.account && left.machine == right.machine
 }
 
-// Standing rates that count against fleet_rate_cap. The cap is an aggregate of
-// our label only (FlexPolicy.owner, policy data gunbc-flex): Active, Pending,
-// AutoResumable and UnknownOutcome plus the proposed bid. ctrl-bidder and
-// ctrl-pool on the same account are never summed and never touched.
 type FlexAcquisitionStanding
   = AcquisitionActive { owner: FlexOwnerLabel, rate: MoneyPerHour }
   | AcquisitionPending { owner: FlexOwnerLabel, rate: MoneyPerHour }
@@ -84,15 +71,9 @@ type FlexBidSubject
 
 type FlexPolicy {
   fleet_rate_cap: MoneyPerHour
-  // Fraction of comparable on-demand horizon cost (setup and transfer included).
-  // Hard ceiling, not a second bid formula.
   on_demand_fraction: NonzeroNatFraction
   acquisition_horizon: Second
-  // Load-bearing isolation from ctrl on the same Vast account: no second account.
-  // Cap occupancy, reconcile, cleanup and release select this label exactly.
   owner: FlexOwnerLabel
-  // Write loop. Plan is observe/plan/record; Apply is the write loop, and the Vast destroy takes this
-  // value as its mode. Trial and every current constructor are Plan.
   actuation: ApplyMode
 }
 
@@ -100,20 +81,11 @@ type FlexAcquisitionWindow {
   remaining: Nat
 }
 
-// Comparable on-demand supply for the same work. Missing or stale refuses admission;
-// it is never treated as free or as the fleet cap.
 type FlexOnDemandReference<P>
   = FlexOnDemandReferenceFresh { candidate: CandidateOffer<P> }
   | FlexOnDemandReferenceStale { candidate: CandidateOffer<P> }
   | FlexOnDemandReferenceMissing
 
-// min_bid is the wire ExactDecimal. quote_currency is the currency the wire is in (Vast:
-// vast_ai_quote_currency). Admission converts with exact_decimal_to_money_per_hour_ceil using
-// that currency, never the fleet cap's — stamping the cap would make FlexCurrencyMismatch
-// unfirable. On-demand vs interruptible is the selected candidate's AvailabilityObservation,
-// not a field here. Each candidate is tagged with the physical machine it is; admission
-// refuses unless every tag equals attempt.machine, so cash cannot be reserved against B
-// while the attempt names A. Machine identity does not retain a bid ceiling.
 type FlexScreenedCandidate<P> {
   machine: FlexMachineKey
   candidate: CandidateOffer<P>
@@ -302,9 +274,6 @@ fn offer_quoted_at(offer: SupplierOffer<NonEmptyStr>, rate: MoneyPerHour) -> Sup
   }
 }
 
-// Fungibility is screened here against the attempt's requirements, as price_candidate does for
-// select_supply: price_over_horizon prices only, so without this screen a thin machine would price
-// as an on-demand reference and set the ceiling for a shape it cannot serve.
 fn flex_price_offer(
   offer: SupplierOffer<NonEmptyStr>,
   inputs: DispatchInputs<NonEmptyStr>,
@@ -391,10 +360,6 @@ fn flex_on_demand_reference_cost(
             budget_currency: budget_currency,
             maximum_buy_order: maximum_buy_order,
           )
-          // The reference is a reading of what on-demand costs, not a purchase the fleet cap
-          // must afford: a quote above the cap bounds nothing about the bid. Re-read it with the
-          // exceeding quote as its own bound so start and operating cash still screen as
-          // liability and price through OfferLiabilityOverBuyOrder.
           match priced {
             FlexHorizonRefused { candidacy: refused } =>
               match refused {

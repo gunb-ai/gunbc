@@ -29,39 +29,8 @@ import v2.std.text { String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// SCOPE: conditional only. The loop half was withdrawn from this slice after execution showed it
-// regressed rust_loop_emit_one_accepts, and the reason is a finding rather than an oversight:
-// Rust's value-producing loop is `loop { break v; }`, so it needs a break token and a terminator,
-// which an open/close pair cannot express. The staging spelling `loop { break ` smuggles exactly
-// those, the same way the conditional smuggled its close. Modeling loop delimiting therefore needs
-// a shape that carries break and terminator, and claiming an open/close discipline for it would
-// have been the same under-modeling one level over. TargetLoopShape is left untouched.
-
-// A conditional now closes itself when its target says it closes. Before this,
-// target_value_expression_conditional_to_concrete_tokens ended at the else arm for EVERY target, so
-// a brace-closing language had no way to emit its own close and the brace was smuggled into a
-// hand-authored declaration scaffold ending in two rbrace. The two arms below hold the same
-// expression, the same tokens and the same lex, and differ ONLY in the declared discipline, so
-// nothing but the discipline can distinguish them - which is what makes the pair discriminating
-// rather than merely green.
-
-// The closed golden is real Rust, fixed by compiling AND executing it before the emitter was
-// pointed at it: pick(true,7,9) yields 7 and pick(false,7,9) yields 9, so both arms are exercised
-// rather than only parsed. The self-delimiting golden is deliberately NOT valid Rust - it is the
-// same text one token short - because that is precisely what the old shape emitted for every
-// target, and pinning it is how this witness proves the defect is gone rather than relocated.
-
 data conditional_closed_golden: String = "if x { y } else { x }"
 
-// DO NOT "FIX" THIS STRING. It is intentionally NOT valid Rust: it is the closed
-// golden one token short, missing its final brace. That is precisely what the
-// conditional lowering emitted for EVERY target before delimiting discipline was
-// modeled, when the closing brace was smuggled into a hand-authored declaration
-// scaffold ending in two rbrace. Pinning the broken text is the only thing proving
-// the discipline is CONSUMED rather than ignored -- make it valid Rust and the two
-// arms of conditional_close_is_derived_from_declared_discipline become the same
-// expectation, the control dissolves, and a lowering that dropped the close again
-// would pass silently.
 data conditional_self_delimiting_golden: String = "if x { y } else { x"
 
 fn cld_conditional() -> TargetValueExpression {
@@ -141,10 +110,6 @@ fn cld_emits(delimiting_closed: Bool, golden: String) -> Bool {
   }
 }
 
-// One expression, one lex, one set of tokens. Only the declared discipline
-// differs, and it is exactly one closing token of difference. The cross arms are
-// the RED: a closing target must not emit the self-delimiting text, and a
-// self-delimiting target must not acquire a close it never declared.
 test fn conditional_close_is_derived_from_declared_discipline() -> Bool {
   cld_emits(delimiting_closed: true, golden: conditional_closed_golden)
     && cld_emits(delimiting_closed: false, golden: conditional_self_delimiting_golden)
@@ -152,9 +117,6 @@ test fn conditional_close_is_derived_from_declared_discipline() -> Bool {
     && !cld_emits(delimiting_closed: false, golden: conditional_closed_golden)
 }
 
-// Production Rust is wired to close, so it must agree with the closed arm rather
-// than merely being capable of it. Without this, the mechanism could be correct
-// while the Rust target still declared nothing.
 test fn production_rust_conditional_declares_a_close() -> Bool {
   match cld_emit(projection: rust_value_expression_projection()) {
     Accepted { value: text, diagnostics: _ } => text == conditional_closed_golden
@@ -200,13 +162,6 @@ fn cld_decodes(discriminant: Symbol) -> Bool {
   }
 }
 
-// An unrecognised discriminant REFUSES rather than defaulting to self-delimiting.
-// The third arm passes a symbol that names no variant at all, which is what an
-// unknown discriminant on the wire actually looks like.
-// That direction matters specifically: defaulting to self-delimiting would make a
-// closing target decode one token short, and the defect would surface as
-// unbalanced output far from the decoder that caused it. The self-delimiting
-// positive control keeps this from passing because decode is simply broken.
 test fn unknown_delimiting_discriminant_refuses() -> Bool {
   cld_decodes(discriminant: ^conditional_self_delimiting)
     && !cld_decodes(discriminant: ^conditional_delimiting_never_defined)

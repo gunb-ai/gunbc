@@ -40,17 +40,12 @@ import gunbc.host.managed_host { ManagedHostFound, managed_host_binding_for, man
 import gunbc.host.bmc_control_binding { bmc_control_binding }
 import gunbc.machine_intake.fan_observe { FanObserveAdmitted, FanObserveHost, fan_observe_admission }
 
-// SUPPLIED: the adapter's normalized reading and receipt. EXECUTED: the real binding of mtcollins1
-// (FanObserveHost off the real managed row), the real decision and the real standing. There is no
-// Apply arm: every divergence refuses, since no projection to a family writer target exists.
-
 fn held(p: Int) -> FleetFanPolicy {
   FleetFanPolicy { control: HeldAtDutyFloor { floor: percent(p) }, guard: fleet_fan_policy.guard }
 }
 
 fn seen_held(p: Int) -> FleetFanControl { HeldAtDutyFloor { floor: percent(p) } }
 
-// mtcollins1's real binding, as the fan read would hold it. Absent fails every claim below (false).
 fn real_subject() -> FanObserveHost? {
   match fan_observe_admission(lookup: managed_host_binding_for(host: operator_host_mtcollins1 as NonEmptyStr)) {
     FanObserveAdmitted { host: h } => Present { value: h }
@@ -76,8 +71,6 @@ fn as_openbmc(o: BmcAccessObservation) -> BmcAccessObservation
   }
 }
 
-// THE ONE FIXTURE CALL: the real managed row with ONLY its host identity and/or observed family
-// replaced, bound through the real fan_observe_admission.
 fn variant_subject(host: HostIdentity, openbmc: Bool) -> FanObserveHost?
   admit_callers: [
     decl_ref(module_path: "test.claim.fleet_fan_converge_witness", decl_name: "witness_subject_identity_is_checked"),
@@ -135,7 +128,6 @@ test fn witness_matching_control_is_noop() -> Bool {
   }
 }
 
-// DIVERGENCE REFUSES, with a held floor MegaRAC expresses (30 is on its step-5 set).
 test fn witness_divergence_refuses_for_the_bound_family() -> Bool {
   match real_subject() {
     Absent => false
@@ -146,7 +138,6 @@ test fn witness_divergence_refuses_for_the_bound_family() -> Bool {
   }
 }
 
-// THE DIVERGENCE CAUSE IS THE FAMILY ROUTE'S OWN READ OBLIGATION, not a string authored here.
 fn megarac_route_obligation() -> NonEmptyStr? {
   match fan_converge_route_for_family(family: AmiMegaRac) {
     ConvergeRouteUnbound { authority: _, read_obligation: o } => Present { value: o }
@@ -171,8 +162,6 @@ fn is_present(v: NonEmptyStr?) -> Bool {
   }
 }
 
-// A FLOOR THE FAMILY CANNOT EXPRESS REFUSES BEFORE ANY EQUALITY: MegaRAC 22% observed as 22% must
-// Refuse with the family's cause, never Noop. 30 is on the step-5 set and 22 is not.
 test fn witness_inexpressible_floor_refuses() -> Bool {
   let off_set = fleet_fan_family_refusal(family: AmiMegaRac, control: seen_held(22))
   let on_set = fleet_fan_family_refusal(family: AmiMegaRac, control: seen_held(30))
@@ -226,8 +215,6 @@ fn standing_refused(d: FleetFanDecision, r: FleetFanObserved) -> Bool {
   }
 }
 
-// A REFUSED DECISION NEVER CONVERGES: the deciding observation belongs to another host (refused), then
-// a healthy same-host readback at a later attempt arrives. The standing must be Refused, not Converged.
 fn refused_decision_never_converges(s: FanObserveHost, other_host: FanObserveHost) -> Bool
   admit_callers: [
     decl_ref(module_path: "test.claim.fleet_fan_converge_witness", decl_name: "witness_subject_identity_is_checked"),
@@ -239,12 +226,6 @@ fn refused_decision_never_converges(s: FanObserveHost, other_host: FanObserveHos
     && standing_refused(d: unreadable, r: read(s: s, n: 2, r: saw(c: FirmwareAutomatic)))
 }
 
-// SUBJECT IDENTITY, PRODUCER-BOUND: a readback or observation for another host, or another observed
-// family, refuses; a readback that is not a LATER read than the decision's own receipt (the same read
-// relabelled, or a lower ordinal) refuses; and one host's Converged names its own host so it cannot
-// stand for another. The decision carries the deciding receipt, so a falsely supplied deciding id has
-// no parameter to arrive in. (A controller swap is not constructible: the binding refuses an access
-// endpoint that differs from the secured one, so it never reaches a FanObserveHost.)
 test fn witness_subject_identity_is_checked() -> Bool {
   match real_subject() {
     Absent => false
@@ -288,8 +269,6 @@ fn is_fired_with(c: DissolutionCondition, ref: DeclarationRef) -> Bool {
   }
 }
 
-// EACH FRONTIER ROW IS PENDING WITHOUT ITS DECLARATION AND FIRED WITH IT, and is not fired by the other
-// row's declaration: the two triggers are independent.
 test fn witness_first_consumer_frontiers_are_bound_and_independent() -> Bool {
   is_pending(c: fleet_fan_boot_gate_consumer_frontier)
     && is_pending(c: fleet_fan_wire_read_adapter_frontier)

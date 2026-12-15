@@ -21,28 +21,10 @@ import gunbc.runner.runner_slot_allocation {
   deploy_slot_identities,
 }
 
-// WHO A SLOT'S JOBS RUN AS IS A FACT OF THE SLOT, NOT OF THE HOST.
-//
-// RunnerHostDeploy.job_user is one value per host, and the depriv drop-in that renders it is a
-// template-level file, so every slot of a host ran its jobs as one account. That is the gap the
-// srv1 deploy-principal split names (gunbc.plans.srv1_deploy_principal_split (deleted 2026-11-08), D3): a same-repository
-// pull_request job and the fleet-converge deploy share one uid, so the deploy's ssh-agent and mux
-// sockets are reachable by PR code. A group cannot close it, because a group gates which workflow
-// is SCHEDULED onto a runner and not which processes share a uid.
-//
-// THE ROLE IS A CLOSED SUM AND THE USER IS SELECTED BY IT, with no default arm: a third role is a
-// new constructor that every selection refuses to compile until it answers. It is deliberately not
-// a third RunnerSlotPurpose. A deploy slot IS a GitHub Actions runner -- it has the same add
-// sequence, the same lifecycle, the same local standing -- so adding it to the purpose sum would
-// make runner_capacity_plan, runner_lifecycle, runner_local_state and fabric_cell_converge each
-// answer a question about it that is the same answer; what differs is only the account and the
-// label set, and those are this module's.
 type RunnerSlotJobRole
   = CiJobSlot
   | DeployJobSlot
 
-// The deploy slot index and identities are authored in gunbc.runner.runner_slot_allocation, which
-// charges them before the CI prefix; this module only selects the role they imply.
 fn runner_slot_job_role(slot: RunnerSlotIdentity) -> RunnerSlotJobRole {
   if identity_in_list(identity: slot, members: deploy_slot_identities) {
     DeployJobSlot
@@ -51,9 +33,6 @@ fn runner_slot_job_role(slot: RunnerSlotIdentity) -> RunnerSlotJobRole {
   }
 }
 
-// THE SAME QUESTION ASKED OF AN INSTANCE NAME, because the provisioner holds members by name and
-// not by identity (gunbc.runner.runner_slot_provision RunnerSlotMember). It compares against the
-// names the deploy identities render, so the two spellings cannot disagree.
 fn runner_instance_job_role(host: HostIdentity, instance_name: NonEmptyStr) -> RunnerSlotJobRole {
   if any(
     deploy_slot_identities,
@@ -65,8 +44,6 @@ fn runner_instance_job_role(host: HostIdentity, instance_name: NonEmptyStr) -> R
   }
 }
 
-// THE CI USER IS THE HOST'S job_user, supplied; the deploy user is deploy_slot_job_user. Neither
-// arm falls through to the other.
 fn runner_slot_job_user(role: RunnerSlotJobRole, ci_job_user: NonEmptyStr) -> NonEmptyStr {
   match role {
     CiJobSlot => ci_job_user
@@ -74,10 +51,6 @@ fn runner_slot_job_user(role: RunnerSlotJobRole, ci_job_user: NonEmptyStr) -> No
   }
 }
 
-// THE DEPLOY SLOT RUNS NO CONTAINERS, and that is a requirement and not a convenience. The
-// template-level drop-in sets DOCKER_HOST to the CI job user's rootless socket
-// (docker_host_from_uid_reading), so an instance left to inherit it would hand the deploy account a
-// path into the CI account's docker daemon -- the cross-uid reach the distinct user exists to remove.
 fn runner_slot_job_role_runs_containers(role: RunnerSlotJobRole) -> Bool {
   match role {
     CiJobSlot => true
@@ -85,12 +58,6 @@ fn runner_slot_job_role_runs_containers(role: RunnerSlotJobRole) -> Bool {
   }
 }
 
-// A DEPLOY SLOT'S TREE IS ITS ACCOUNT'S ALONE. The listener writes its registration and RSA key into the
-// tree (extdeps.github.actions_runner actions_runner_state_paths), and whoever can read them can take
-// the restricted group's jobs as this runner (gunbc.ci.deploy_slot_tenancy, the confidentiality wall).
-// So the tree is created owner-only, and the unit's file creation mask keeps what the listener writes
-// inside it owner-only too: the directory mode alone leaves every file the listener creates at 0644,
-// one chmod of the directory away from readable. A CI slot keeps the managed directory mode it had.
 fn runner_slot_job_role_tree_mode(role: RunnerSlotJobRole) -> FileMode {
   match role {
     CiJobSlot => executor_managed_directory_mode
@@ -98,8 +65,6 @@ fn runner_slot_job_role_tree_mode(role: RunnerSlotJobRole) -> FileMode {
   }
 }
 
-// THE CREATION MASK, as the bits it removes (systemd.exec(5) UMask=, octal, default 0022): every group
-// and other bit for a deploy slot; a CI slot sets none and keeps systemd's default.
 fn runner_slot_job_role_umask(role: RunnerSlotJobRole) -> FileMode? {
   match role {
     CiJobSlot => none
@@ -114,10 +79,6 @@ fn runner_slot_job_role_umask(role: RunnerSlotJobRole) -> FileMode? {
   }
 }
 
-// THE CI POPULATION IS THE COMMITTED GITHUB MEMBERS THAT ARE NOT THE DEPLOY SLOT. Both counts are
-// projections of host_committed_identities_at, the population the width instrument admits, and
-// never an authority for it: the deploy slot is a member the width already counts, so repurposing it
-// moves one member from the CI count to the deploy count and changes the width by nothing.
 fn host_committed_github_members(host: HostIdentity, committed: Int) -> List<RunnerSlotIdentity> {
   filter(
     host_committed_identities_at(host: host, committed: committed),
@@ -132,9 +93,6 @@ fn host_committed_deploy_members(host: HostIdentity, committed: Int) -> List<Run
   )
 }
 
-// A MEMBER IS KEYED BY ITS INSTANCE NAME, so the account that owns its tree is selected from the name
-// by the same role the unit's drop-in reads: the slot directory, the sudoers install line that
-// creates it and the drop-in that runs it as that account cannot name different users.
 fn runner_instance_job_user(host: HostIdentity, instance_name: NonEmptyStr, ci_job_user: NonEmptyStr) -> NonEmptyStr {
   runner_slot_job_user(role: runner_instance_job_role(host: host, instance_name: instance_name), ci_job_user: ci_job_user)
 }
@@ -147,9 +105,6 @@ fn runner_host_has_deploy_slot(host: HostIdentity) -> Bool {
   any(deploy_slot_identities, d => (d.host as String) == (host as String))
 }
 
-// THE DEPLOY SLOT'S ACCOUNT, AS THE ONE OPERATION THAT CREATES IT. A runner job's account has a home
-// (the listener sets HOME from it) and a nologin shell (nothing logs in as it; the listener execs the
-// runner under setpriv). Its uid is host-assigned at first creation and read back, never authored.
 fn deploy_slot_account_operation() -> ExecutorPrivilegedOperation {
   EnsureJobAccount {
     login: deploy_slot_job_user,
@@ -158,10 +113,6 @@ fn deploy_slot_account_operation() -> ExecutorPrivilegedOperation {
   }
 }
 
-// WHETHER srv1's DEPLOY ROUTE MAY SWITCH, over a reading the caller took: the microVM controller
-// install takes it in-job, in its own step before the job loads the fleet key
-// (gunbc.live_deploy.apply microvm_controller_install_admission_wet), so the switch is admitted on what
-// the host and the org hold at that instant, not on a row.
 fn srv1_deploy_route_switch_admitted(reading: DeploySlotReading) -> Bool {
   deploy_route_switch_admitted(
     r: srv1_deploy_route_requirement,

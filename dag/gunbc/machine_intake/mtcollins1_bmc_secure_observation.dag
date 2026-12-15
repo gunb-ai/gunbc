@@ -61,15 +61,6 @@ import gunbc.machine_intake.bmc_secure {
   observed_bmc_credential_rotation,
 }
 
-// UNIT-1 INTAKE SUBJECT ON THE PUBLIC PATH. The unit key is minted only by
-// gunbc.machine_intake.subject bind_unit_key from the FRU board serial and the host SMBIOS
-// board serial already observed (same spelling, two sources). Assembly carries the observed
-// chassis part number as a chassis component; DIMM and other electronic identities are not
-// restated here because this module is not the memory-census authority and fabricating serials
-// is refused. Firmware carries the BMC release the controller reported (0.32); BIOS/UEFI and
-// configuration digests stay off the manifest until an observation names them. Consumer:
-// derive_bmc_secure, and gunbc.host.managed_host managed_hosts, whose binding carries the account.
-
 data mtcollins1_intake_attempt: IntakeAttemptId = "intake-20260913-bmc-secure" as IntakeAttemptId
 
 data mtcollins1_assembly: AssemblyManifest = AssemblyManifest {
@@ -196,14 +187,6 @@ data mtcollins1_published_probes: List<PublishedCredentialLanProbe> = [
   },
 ]
 
-// USER-3 ROUTE ESTABLISHED DisabledNotRetired (firmware reset restores admin). That is a
-// receipt of the 2026-09-13T00:20Z census, not the live standing: #11234 rotated user 2 so
-// the published password no longer authenticates. Asserting Retired from the user-3 file
-// alone is forbidden (gunbc.design_argument::epistemic_humility). The live observation therefore carries Retired with
-// the user-2 retire artifact as account evidence. Bootstrap evidence is the 2026-09-12
-// prerotation probe (factory still accepted); 00:16:25Z on the user-3 artifact is the
-// same-day confirmation bound as rotation/census evidence, not a second bootstrap.
-
 fn mtcollins1_credential_rotation_observation() -> BmcCredentialRotationObservation? {
   match mtcollins1_intake_subject() {
     Absent => none
@@ -252,14 +235,6 @@ fn mtcollins1_bmc_secure_standing() -> BmcSecureStanding? {
   }
 }
 
-// WET FETCH OF THE MANAGED SECRET IS THE NEXT CONSUMER. The username every controller write uses is
-// the bound managed host's account (gunbc.host.bmc_control_binding bmc_control_route_account, which this module's
-// BmcSecured standing feeds through managed_hosts). Boot CLI names stay mtcollins1_netboot_handoff / mtcollins1_cdrom_handoff; they still take
-// password as a caller-supplied path. Wiring fetch_secret_ref_credential over
-// mtcollins1_managed_credential.secret is a separate change (needs token + Network, the srv3
-// resolve shape). Trigger: those wrappers refuse unless the password is materialized from that
-// SecretRef. NOT satisfied by username gunbc, by this BmcSecureStanding, or by a caller still
-// supplying bytes out of band.
 data mtcollins1_managed_secret_fetch_frontier: DissolutionCondition = unbound_dissolution(
   description: "dissolves when mtcollins1 media-attach and oob power/reset wrappers materialize the password from ManagedCredentialReference.secret via gunbc.auth.secret_ref_credential.fetch_secret_ref_credential; NOT satisfied by username gunbc, by this BmcSecureStanding, or by a caller still supplying bytes out of band" as NonEmptyStr,
 )

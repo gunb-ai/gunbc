@@ -15,12 +15,10 @@ fn gb(n: Int) -> ByteSize { byte_size(n * gib) }
 
 fn known(n: Int) -> InFlightAttemptCap { InFlightCapKnown { unit: "u", bytes: gb(n) } }
 
-// The slice bound the decision reads IS slice_bounds' figure (50 GiB), not a restated one.
 test fn the_bound_is_read_from_slice_bounds() -> Bool {
   byte_size_count(b: attempt_worker_slice_memory_max) == 50 * gib
 }
 
-// lab: 6 x 8 GiB = 48 admits the sixth (5 in flight + 8 = 48 <= 50)
 test fn the_lab_six_by_eight_admits() -> Bool {
   match attempt_worker_byte_admission(in_flight: [known(8), known(8), known(8), known(8), known(8)], candidate: gb(8)) {
     AttemptByteAdmitted { in_flight_declared: _, headroom_after: h } => byte_size_count(b: h) == 2 * gib
@@ -29,7 +27,6 @@ test fn the_lab_six_by_eight_admits() -> Bool {
   }
 }
 
-// live: 3 x 22 = 66 queues the third (44 + 22 > 50); the second still fits (22 + 22 = 44)
 test fn the_live_three_by_twenty_two_queues_the_third() -> Bool {
   let third = match attempt_worker_byte_admission(in_flight: [known(22), known(22)], candidate: gb(22)) {
     AttemptByteWaits { in_flight_declared: d, candidate: _, bound: _ } => byte_size_count(b: d) == 44 * gib
@@ -44,7 +41,6 @@ test fn the_live_three_by_twenty_two_queues_the_third() -> Bool {
   third && second
 }
 
-// mixed: 2 x 22 + 1 x 8 = 52 > 50 queues
 test fn the_mixed_two_live_and_one_lab_queues() -> Bool {
   match attempt_worker_byte_admission(in_flight: [known(22), known(22)], candidate: gb(8)) {
     AttemptByteWaits { in_flight_declared: _, candidate: c, bound: b } => byte_size_count(b: c) == 8 * gib && byte_size_count(b: b) == 50 * gib
@@ -53,7 +49,6 @@ test fn the_mixed_two_live_and_one_lab_queues() -> Bool {
   }
 }
 
-// exactly at the bound admits (<=), one byte over waits: the positive control on the edge
 test fn the_bound_edge_admits_exactly_and_waits_one_byte_over() -> Bool {
   let at = match attempt_byte_admission_decision(bound: byte_size(100), in_flight: [InFlightCapKnown { unit: "a", bytes: byte_size(60) }], candidate: byte_size(40)) {
     AttemptByteAdmitted { in_flight_declared: _, headroom_after: h } => byte_size_count(b: h) == 0
@@ -68,7 +63,6 @@ test fn the_bound_edge_admits_exactly_and_waits_one_byte_over() -> Bool {
   at && over
 }
 
-// an in-flight unit with an unknown cap REFUSES (fail-closed); "infinity" is unknown, never zero
 test fn an_unknown_in_flight_cap_refuses() -> Bool {
   let inf = in_flight_cap_of_reading(unit: "x", reading: "infinity\n")
   match attempt_worker_byte_admission(in_flight: [inf], candidate: gb(8)) {

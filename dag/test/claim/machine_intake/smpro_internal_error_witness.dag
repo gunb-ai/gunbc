@@ -34,9 +34,6 @@ import gunbc.machine_intake.mtcollins1_power_on_account {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// SUPPLIED OUTCOMES, RENDERED AGAINST mtcollins1's REAL ADMITTED SITE. A refused site yields no
-// observation: the account then sees no pass and the dossier the marker, so claims expecting a
-// record fail rather than pass on an empty fold.
 fn observed(outcomes: List<SmproProbeOutcome>) -> SmproPassObservation? {
   match mtcollins1_smpro_site() {
     SmproSiteAdmitted { site: s } => Present { value: smpro_pass_observation_fixture(host: operator_host_mtcollins1, site: s, outcomes: outcomes) }
@@ -47,8 +44,6 @@ fn observed(outcomes: List<SmproProbeOutcome>) -> SmproPassObservation? {
 fn dossier_of(outcomes: List<SmproProbeOutcome>) -> String {
   match observed(outcomes: outcomes) { Present { value: o } => smpro_pass_dossier_text(obs: o) Absent => "FIXTURE SITE REFUSED" }
 }
-
-// ── field predicates ────────────────────────────────────────────────────────────────────────────
 
 fn named(c: SmproNamedCode, code: Int, name: String) -> Bool {
   match c { SmproCodeDefined { code: n, name: s } => n == code && (s as String) == name SmproCodeUndefined { code: _ } => false }
@@ -62,7 +57,6 @@ fn is_enter(r: SmproInternalRecord) -> Bool {
   match r.direction { SmproEnter => true SmproExit => false }
 }
 
-// The record the 2026-10-03 capture carries: CCIX RCA link-up failure during CCIX initialization.
 fn is_ccix_rca_linkup_fail(r: SmproInternalRecord) -> Bool {
   named(c: r.error, code: 116, name: "ERR_CCIX_RCA_LINKUP_FAIL")
     && named(c: r.location, code: 68, name: "CCIX initialization")
@@ -78,8 +72,6 @@ fn kind_is_without_data(r: SmproInternalRecord) -> Bool {
   match r.kind { SmproErrorWithoutData => true SmproErrorWithData => false SmproWarning => false }
 }
 
-// ── the decoder over supplied words ─────────────────────────────────────────────────────────────
-
 test fn type_bit_two_with_info_2244_0074_is_the_ccix_rca_linkup_failure() -> Bool {
   match smpro_internal_error_of(type_word: 4, info_hi: 8772, info_lo: 116, data_hi: 0, data_lo: 0) {
     Present { value: r } => is_ccix_rca_linkup_fail(r: r) && kind_is_with_data(r: r) && r.info_hi_unparsed_bits == 2
@@ -92,7 +84,6 @@ test fn a_type_with_no_error_bit_is_no_record() -> Bool {
     && (match smpro_internal_error_of(type_word: 1, info_hi: 8772, info_lo: 116, data_hi: 0, data_lo: 0) { Present { value: _ } => false Absent => true })
 }
 
-// BIT(1) is taken before BIT(2), exactly as smpro_internal_err_read tests them.
 test fn bit_one_is_taken_before_bit_two() -> Bool {
   match smpro_internal_error_of(type_word: 6, info_hi: 8772, info_lo: 116, data_hi: 7, data_lo: 9) {
     Present { value: r } => kind_is_without_data(r: r) && r.data_hi == 0 && r.data_lo == 0
@@ -114,10 +105,6 @@ test fn a_warning_reads_its_own_words() -> Bool {
   }
 }
 
-// ── RED: an unlisted code is its number, never the nearest name ────────────────────────────────
-
-// INFO_HI 0xA099: image nibble 10 (the table ends at 9), location 0x99 = 153 (it ends at 77);
-// INFO_LO 146 (it ends at 145).
 test fn red_an_unlisted_location_error_and_image_are_undefined() -> Bool {
   match smpro_internal_error_of(type_word: 2, info_hi: 41113, info_lo: 146, data_hi: 0, data_lo: 0) {
     Present { value: r } => undefined(c: r.image, code: 10) && undefined(c: r.location, code: 153) && undefined(c: r.error, code: 146)
@@ -133,10 +120,6 @@ test fn the_last_listed_codes_are_still_defined() -> Bool {
   }
 }
 
-// ── RED: a misplaced field shift reads a different record ──────────────────────────────────────
-
-// Reading INFO_HI with its bytes swapped (location from the HIGH byte -- the 0x22/0x44 misreading)
-// lands on location 34, a different named location, and is not the CCIX record.
 test fn red_location_from_the_high_byte_is_a_different_record() -> Bool {
   match smpro_internal_error_of(type_word: 4, info_hi: 17442, info_lo: 116, data_hi: 0, data_lo: 0) {
     Present { value: r } => !is_ccix_rca_linkup_fail(r: r) && named(c: r.location, code: 34, name: "PCP CPM initialization")
@@ -144,15 +127,12 @@ test fn red_location_from_the_high_byte_is_a_different_record() -> Bool {
   }
 }
 
-// Swapping INFO_HI and INFO_LO puts both fields past their tables.
 test fn red_info_hi_and_lo_swapped_is_undefined() -> Bool {
   match smpro_internal_error_of(type_word: 4, info_hi: 116, info_lo: 8772, data_hi: 0, data_lo: 0) {
     Present { value: r } => !is_ccix_rca_linkup_fail(r: r) && undefined(c: r.location, code: 116) && undefined(c: r.error, code: 8772)
     Absent => false
   }
 }
-
-// ── the real capture (gunbc.machine_intake.mtcollins1_smpro_error_reading), decoded ─────────────
 
 fn window_at(n: Int) -> SmproErrorWindow? {
   mtcollins1_smpro_error_windows(reads: mtcollins1_smpro_error_reads_20261003).skip(n: n).first()
@@ -186,13 +166,11 @@ fn window_gpi(n: Int) -> Int {
   match window_at(n: n) { Present { value: w } => match w.gpi_ras_err { Present { value: g } => g Absent => 0 - 1 } Absent => 0 - 2 }
 }
 
-// This is the inhabitance claim: the real bytes reach the real decoder through the real windowing.
 test fn the_capture_is_five_windows_in_socket_order_0_0_1_0_1() -> Bool {
   count(mtcollins1_smpro_error_windows(reads: mtcollins1_smpro_error_reads_20261003)) == 5
     && window_socket(n: 0) == 0 && window_socket(n: 1) == 0 && window_socket(n: 2) == 1 && window_socket(n: 3) == 0 && window_socket(n: 4) == 1
 }
 
-// GPI_RAS_ERR bit 1 (PMpro) set and TYPE reports the record: the driver's own record.
 test fn window_zero_socket_zero_is_pending_and_decodes_the_ccix_failure() -> Bool {
   window_gpi(n: 0) == 2 && gate_is_pending_ccix(g: window_gate(n: 0))
 }
@@ -201,12 +179,10 @@ test fn window_one_socket_zero_is_not_pending_so_the_record_is_not_sticky() -> B
   window_gpi(n: 1) == 0 && gate_is_not_pending(g: window_gate(n: 1))
 }
 
-// Socket 1's windows read no GPI_RAS_ERR, so its CCIX record stands UNGATED, never as reported.
 test fn socket_one_record_stands_ungated_in_both_windows() -> Bool {
   window_gpi(n: 2) == 0 - 1 && gate_is_ungated_ccix(g: window_gate(n: 2)) && gate_is_ungated_ccix(g: window_gate(n: 4))
 }
 
-// GPI_RAS_ERR says PMpro pending while TYPE is already clear: its own arm, not "no record".
 test fn window_three_pending_with_a_clear_type_is_its_own_arm() -> Bool {
   window_gpi(n: 3) == 2 && gate_is_pending_without_record(g: window_gate(n: 3))
 }
@@ -215,8 +191,6 @@ fn ccix_record() -> SmproInternalRecord? {
   smpro_internal_error_of(type_word: 2, info_hi: 8772, info_lo: 116, data_hi: 0, data_lo: 0)
 }
 
-// RED: TYPE reports a record while the PMpro pending bit is clear -- including when only the SMpro's
-// bit (bit 0) is set.
 test fn red_a_record_without_its_pending_bit_is_type_present_without_pending() -> Bool {
   (match smpro_record_gate(gpi: Present { value: 0 }, processor: SmproProcessorPmpro, type_read: true, error: ccix_record(), warning: none) { TypePresentWithoutPending { error: _, warning: _ } => true _ => false })
     && (match smpro_record_gate(gpi: Present { value: 1 }, processor: SmproProcessorPmpro, type_read: true, error: ccix_record(), warning: none) { TypePresentWithoutPending { error: _, warning: _ } => true _ => false })
@@ -229,8 +203,6 @@ test fn red_no_gpi_read_is_gpi_unavailable_never_pending() -> Bool {
 test fn red_pending_with_unread_type_is_pending_with_clear_or_missing_type() -> Bool {
   match smpro_record_gate(gpi: Present { value: 2 }, processor: SmproProcessorPmpro, type_read: false, error: none, warning: none) { PendingWithClearOrMissingType => true _ => false }
 }
-
-// ── the collector renders a decoded record as a finding (supplied outcomes) ────────────────────
 
 fn read_ok(socket: Int, reg: SmproRegister, stdout: String) -> SmproProbeOutcome {
   smpro_probe_outcome(raw: SmproProbeRaw { sequence: 0, socket: socket, register: reg.name, request: "r", at: "t", exit_code: 0, stdout: stdout, stderr: "" })
@@ -249,9 +221,6 @@ fn pmpro_words(socket: Int, info_hi: String) -> List<SmproProbeOutcome> {
   ]
 }
 
-// WHAT A RECORD MEANS FOR THE ATTEMPT is the power-on account's (gunbc.machine_intake.mtcollins1_power_on_account):
-// a gated, pending record is a stated error and a degradation; an ungated one is an anomaly and an
-// open question, never an error (docs/plans/power-on-sequence-model.md, law 8).
 fn account_of(outcomes: List<SmproProbeOutcome>) -> PowerOnAccount {
   mtcollins1_power_on_account(e: PowerOnEvidence {
     configuration: AttemptConfigurationReceipt {

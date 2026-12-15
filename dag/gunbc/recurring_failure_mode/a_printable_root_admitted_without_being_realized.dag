@@ -6,38 +6,6 @@ import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailur
 import gunbc.guarantee_rung { MechanicallyPreventable, Mitigatable }
 import gunbc.rung_climb { ClimbableButUnbuilt }
 
-// A PRINTABLE ROOT NOTHING HAS EVER SEEN. A root is admitted by a selection rule, a plate plan for it
-// is committed under artifacts/printing/, and an operator is given a GO for the print. NONE of those
-// three acts builds the part. The first time the geometry is realized and counted is the print
-// dispatch itself, inside preparation -- after the operator has been asked, and while the printer is
-// held. So the tree can carry a committed plate.json whose part has never been one connected solid,
-// not for days but for as long as the root has existed, and every claim about that root stays green
-// the whole time: the claims assert the SELECTION (this root admits a printed part of this kind) and
-// nothing asserts the REALIZATION (that the part builds, is a single solid, and keeps the clearances
-// the kernel requires). The gate that would have caught it exists, and is correct -- it just runs at
-// the last possible moment, on the printer lane, paid for with an operator's attention.
-//
-// HOW IT BITES HERE, AND WHY IT IS A FAMILY AND NOT THIS CASE. On the print lane a flat-on-end duct
-// root refused preparation with "DUCT: 2 disconnected solids". Reproducing it showed the refusal is
-// byte-identical at the commit that admitted the root and committed its plate plan, and at every
-// revision since -- so that plate artifact is evidence of nothing except that someone wrote it. Two
-// independent defects sat behind one another in the same part: a passage cut whose footprint equals the
-// plug lip's own OUTER footprint, which deletes the plug that seats the part and leaves a floating rim;
-// and, once that is repaired, a relief cut that clears far less of the depth a required keep-out
-// envelope claims, leaving a sliver of wall inside a clearance the kernel demands. The second is
-// specific to this home: the sibling blower root realizes as one solid and passes that same keep-out
-// check at current main, with a manifest byte-identical across the repair, so nothing about it moved.
-// What makes this the admission route's class and not one bad part is not a second failing root -- it
-// is that nothing before the print dispatch builds ANY root. The class is spotable without running any geometry: ask WHEN a root's
-// realization first runs. If the answer is preparation on the printer lane, then every admission, every
-// plate commit and every operator GO before it is unverified geometry, and the committed plate is not a
-// receipt of anything.
-//
-// WHAT ENDS IT. A required route that realizes every admitted root -- builds its emitted program,
-// counts its solids, checks its required clearances -- and refuses a root whose printed part is not one
-// connected solid, or that occupies a required keep-out, BEFORE a plate plan for it can be committed and
-// before an operator is asked. That is a capability, not this row and not a claim file. Anything less
-// leaves the operator standing in as the check.
 data a_printable_root_admitted_without_being_realized: RecurringFailureMode = RecurringFailureMode {
   identity: "a_printable_root_admitted_without_being_realized" as NonEmptyStr,
 

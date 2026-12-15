@@ -20,9 +20,6 @@ import v2.compiler.compile {
 import v2.std.node { ComputationNode, Value, node_synthetic }
 import v2.std.witness { Holds }
 
-// THE 00_compile ROW'S CONTRACT, STATED ONCE AND REALIZED TWICE. Read off the authority:
-// v2.compiler.compile join_required_lens_coverage closes when every registered lens is observed
-// once, and refuses (RootLensObservedMoreThanOnce) when a root-grain lens is observed twice.
 fn cmc_held(lens: CompileLens) -> LensGateWitness {
   LensGateWitness {
     lens: lens.identity,
@@ -65,8 +62,6 @@ fn cmc_root_observed_twice() -> CmcJoinReading {
   }
 }
 
-// The planted fault asserts ONLY the wrong acceptance: coverage closing although a root-grain lens
-// was observed twice.
 fn compile_emitted_contract_holds(inject_fault: Bool) -> Bool {
   if inject_fault {
     cmc_root_observed_twice() == CmcClosed

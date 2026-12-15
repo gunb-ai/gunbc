@@ -117,7 +117,7 @@ pub(crate) fn census_heads_both_readings(
 ) {
     let table = index.intern_table.borrow().clone();
     let read = |heads_only: bool| -> (Result<Rc<Node>, String>, u128) {
-        let tokens = v1_compiler_tokenize::tokenize(
+        let tokens = v1_compiler_tokenize::tokenize_module(
             source.content.clone(),
             source.path.clone(),
             crate::extdeps_languages_dag_syntax::dag_parse_environment(),
@@ -161,7 +161,7 @@ mod heads_reading_item_boundary_tests {
 
     fn heads_names(content: &str) -> Vec<String> {
         let path = "dag/test/fixture/heads_after_data_provider.dag".to_string();
-        let tokens = v1_compiler_tokenize::tokenize(
+        let tokens = v1_compiler_tokenize::tokenize_module(
             content.to_string(),
             path.clone(),
             crate::extdeps_languages_dag_syntax::dag_parse_environment(),
@@ -443,10 +443,14 @@ pub(crate) fn heads_projection_divergences(files: &[(String, String)]) -> (usize
     let mut projected = crate::v1_std_core::empty_intern_table();
     let mut divergent = Vec::new();
     for (path, content) in files {
-        let tokens = pool_acquire::tokens_for(path, content);
+        let (artifact, lines) = pool_acquire::artifact_for(path, content);
         let mut si = HashMap::new();
-        si.insert(path.clone(), pool_acquire::newline_index_for(path, content));
-        let old = v1_compiler_parse::parse_heads_with_table(tokens, Rc::new(si), threaded.clone());
+        si.insert(path.clone(), lines);
+        let old = v1_compiler_parse::parse_heads_with_table(
+            v1_compiler_tokenize::module_tokens(artifact),
+            Rc::new(si),
+            threaded.clone(),
+        );
         let local = pool_acquire::heads_reading_for(path, content);
         let (new, table) = match project_heads_reading(&local, &projected) {
             Ok(v) => v,
@@ -503,16 +507,18 @@ mod heads_projection_tests {
         let files = fixture();
         let (a, b) = (&files[0], &files[1]);
         let mut si = HashMap::new();
-        si.insert(a.0.clone(), pool_acquire::newline_index_for(&a.0, &a.1));
+        let (artifact, lines) = pool_acquire::artifact_for(&a.0, &a.1);
+        si.insert(a.0.clone(), lines);
         let first = v1_compiler_parse::parse_heads_with_table(
-            pool_acquire::tokens_for(&a.0, &a.1),
+            v1_compiler_tokenize::module_tokens(artifact),
             Rc::new(si),
             crate::v1_std_core::empty_intern_table(),
         );
         let mut si = HashMap::new();
-        si.insert(b.0.clone(), pool_acquire::newline_index_for(&b.0, &b.1));
+        let (artifact, lines) = pool_acquire::artifact_for(&b.0, &b.1);
+        si.insert(b.0.clone(), lines);
         let threaded = v1_compiler_parse::parse_heads_with_table(
-            pool_acquire::tokens_for(&b.0, &b.1),
+            v1_compiler_tokenize::module_tokens(artifact),
             Rc::new(si),
             first.intern_table.clone(),
         );

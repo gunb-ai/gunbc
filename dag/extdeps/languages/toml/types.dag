@@ -11,15 +11,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// TOML's OWN VALUE VOCABULARY, modeled at the grain the spec defines rather than at the grain
-// this repository happens to need today. The sibling is extdeps.languages.yaml.types: one value
-// coproduct, one document shape, and a serializer beside it, so a consumer expresses WHAT it
-// means and the medium's punctuation lives in exactly one place.
-//
-// PARTIAL BY DECLARATION, NOT BY ACCIDENT. Dates, times, floats, dotted keys and array-of-table
-// syntax are absent because nothing here writes them; when a consumer needs one it is a row added
-// here, not a string spliced at the call site. What is present is what cargo's configuration and
-// manifests actually use.
 type TomlValue
   = TomlString { value: String }
   | TomlInteger { value: Int }
@@ -32,22 +23,12 @@ type TomlKeyValue {
   value: TomlValue
 }
 
-// A COMMENT IS A DOCUMENT NODE HERE, unlike in the YAML model beside it, and the difference is
-// load-bearing rather than stylistic. The committed files this serializer produces carry authored
-// rationale that a reader of the FILE needs -- why a job count, why a stack size -- and the only
-// alternatives are to drop it on regeneration or to splice it into the text afterwards. The first
-// deletes live policy; the second is the medium-as-string defect this model exists to remove
-// (gunbc.guarantee_stall.self_host_hand_authorized_cargo_toml_stall names that class). So prose
-// is carried as structure and rendered by the serializer, like every other node.
 type TomlEntry {
   leading_comments: List<String>
   pair: TomlKeyValue
   trailing_comment: String?
 }
 
-// `name: Absent` is the ROOT table -- the keys a TOML file carries before its first `[header]`.
-// It is a distinct shape rather than an empty string because "no header" and "a header spelled
-// with the empty name" are different documents, and only the first is writable here.
 type TomlTable {
   name: String?
   leading_comments: List<String>

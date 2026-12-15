@@ -50,15 +50,8 @@ import gunbc.fabric.fabric_m0_job_ending { JobEnding, end_required_job }
 import gunbc.cloudflare.r2_staged_transfer { WriteCredentialCustody, WriteCredentialShredded, WriteCredentialResidueRemains, R2StagingNotCreated, R2StagingRemoved, R2StagingResidue }
 import gunbc.fabric.fabric_m0_origin_commit { transport_of_origin_put, object_readback_of_origin_put, process_exit_with_credential_custody }
 
-// READS THE LIVE TREE: the staged arm's reading is taken through read_origin_staged_file over a
-// committed fixture, since OriginReading is sole_constructor and cannot be written here.
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// THE PURE FOLD OVER PUT x FETCH. What is established: each PUT arm reaches the transport arm
-// its store answer means, the 412 arm consults the fetch and only a staged reading yields an
-// occupant, and no arm reaches CasCommitted or CasPreconditionFailed by any route other than the
-// one it names. What is NOT established: that any PUT or fetch happened -- the live chain is
-// gunbc.instruments.fabric_m0_origin_object_probe.
 data fixture_staged_manifest: NonEmptyStr = "dag/test/fixture/fabric_m0_origin_readback/staged_manifest.txt"
 
 data the_slot: NonEmptyStr = "fabric-m0/v1/commit/attempt-1"
@@ -97,13 +90,10 @@ fn did_not_answer(t: CommitTransportOutcome) -> Bool {
   }
 }
 
-// POSITIVE CONTROL: a stored manifest is a first-generation commit of the recorded digest.
 test fn a_stored_put_is_a_first_generation_commit() -> Bool {
   answered_committed_at_first_generation(t: transport_for(put: settled_by_answer(answer: OriginObjectStored { key: the_slot }), fetch: staged_fetch()))
 }
 
-// A refused PUT is a store answer -- refused -- so a fruitless read afterwards establishes absence
-// one layer up rather than parking the job.
 test fn a_refused_put_is_an_answered_refusal() -> Bool {
   match transport_for(put: settled_by_answer(answer: OriginPutStoreRefused { key: the_slot, cause: "403" as NonEmptyStr }), fetch: OriginObjectAbsent { key: the_slot }) {
     StoreAnswered { slot: _, outcome: o } => match o { CasStoreRefused { cause: _ } => true  other => false }
@@ -111,14 +101,10 @@ test fn a_refused_put_is_an_answered_refusal() -> Bool {
   }
 }
 
-// Discriminating RED: an unknown PUT outcome is NOT a store answer, whatever the fetch found.
 test fn an_unknown_put_outcome_is_not_an_answer() -> Bool {
   did_not_answer(t: transport_for(put: uncertain(cause: OriginPutUnanswered { key: the_slot, cause: "curl exit 000" as NonEmptyStr }), fetch: staged_fetch()))
 }
 
-// THE 412 ARM WITH THE OCCUPANT OBSERVED: precondition-failed against absence, and the occupant
-// is the FETCHED reading, not the recorded digest -- which is what lets a foreign occupant be
-// caught by the readback comparison one layer up.
 test fn a_412_with_a_staged_fetch_carries_the_fetched_occupant() -> Bool {
   match staged_fetch() {
     OriginFetchUnavailable { key: _, cause: _ } => false
@@ -142,8 +128,6 @@ test fn a_412_with_a_staged_fetch_carries_the_fetched_occupant() -> Bool {
   }
 }
 
-// Discriminating RED: a 412 whose fetch found nothing, or could not be taken, observed no occupant
-// and must not mint one. Both are "no store verdict about this slot".
 test fn a_412_without_an_observed_occupant_is_not_an_answer() -> Bool {
   did_not_answer(t: transport_for(put: settled_by_answer(answer: OriginObjectAlreadyPresent { key: the_slot }), fetch: OriginObjectAbsent { key: the_slot }))
     && did_not_answer(t: transport_for(put: settled_by_answer(answer: OriginObjectAlreadyPresent { key: the_slot }), fetch: OriginFetchUnavailable { key: the_slot, cause: "curl exit 000" }))
@@ -161,7 +145,6 @@ fn is_unknown(r: OriginReadback) -> Bool {
   match r { ReadbackUnknown { cause: _ } => true  ReadbackConfirmed { reading: _ } => false  ReadbackAbsent => false }
 }
 
-// POSITIVE CONTROL: a staged fetch confirms, whatever the PUT said.
 test fn a_staged_object_fetch_confirms() -> Bool {
   match readback_for(put: settled_by_answer(answer: OriginObjectStored { key: the_slot }), fetch: staged_fetch()) {
     ReadbackConfirmed { reading: _ } => true
@@ -169,23 +152,16 @@ test fn a_staged_object_fetch_confirms() -> Bool {
   }
 }
 
-// A 404 after a REFUSED PUT is a decided absence: the store answered, and nothing is there.
 test fn a_404_after_a_refused_put_is_absent() -> Bool {
   is_absent(r: readback_for(put: settled_by_answer(answer: OriginPutStoreRefused { key: the_slot, cause: "403" as NonEmptyStr }), fetch: OriginObjectAbsent { key: the_slot }))
 }
 
-// Discriminating RED, the arm the canary used to get wrong: a 404 after an UNKNOWN PUT is not
-// absence -- the write may land after the read -- and a 404 after the store said stored or present
-// is a contradiction, also unknown.
 test fn a_404_after_an_unknown_or_contradicted_put_is_unknown_not_absent() -> Bool {
   is_unknown(r: readback_for(put: uncertain(cause: OriginPutUnanswered { key: the_slot, cause: "curl exit 000" as NonEmptyStr }), fetch: OriginObjectAbsent { key: the_slot }))
     && is_unknown(r: readback_for(put: settled_by_answer(answer: OriginObjectStored { key: the_slot }), fetch: OriginObjectAbsent { key: the_slot }))
     && is_unknown(r: readback_for(put: settled_by_answer(answer: OriginObjectAlreadyPresent { key: the_slot }), fetch: OriginObjectAbsent { key: the_slot }))
 }
 
-// THE CUSTODY EXIT. A publication of SUCCESS with every credential shredded exits zero; the SAME
-// publication with one residue does not. The discriminating input is the custody alone, which is
-// the fact review 64512 found a confirmed fetch erasing.
 fn a_successful_ending(r: OriginReading) -> JobEnding {
       end_required_job(
         work: work_for(
@@ -236,8 +212,6 @@ test fn a_successful_ending_with_credential_residue_does_not_exit_zero() -> Bool
   }
 }
 
-// A FETCH'S STAGING DIRECTORY LEFT ON DISK refuses the zero exit exactly as a credential residue
-// does, with every credential shredded -- so the staging list alone is what reddens it.
 test fn a_successful_ending_with_staging_residue_does_not_exit_zero() -> Bool {
   match staged_fetch() {
     OriginObjectStaged { key: _, reading: r } =>

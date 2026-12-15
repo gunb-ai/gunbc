@@ -18,34 +18,6 @@ import gunbc.target_invocation {
 import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_kv, json_string, json_int }
 import extdeps.languages.json.parse { json_field_string, json_field_int, FieldAbsent, FieldRead, FieldMalformed }
 
-// THE REMOTE-BUILD WIRE CONTRACT: what a leg SENDS that names no work, and what a leg PRINTS.
-//
-// THIS MODULE EXISTS SO A LEG CAN ANSWER WHAT IT WAS ASKED. The serving entry
-// (gunbc.compute.remote_build_serve) carries the whole request path in its import closure -- fetch,
-// seed build, provider, ledger -- because the engine resolves an entry's import closure before it
-// runs any function. A probe prints a constant and admits a principal; it consumed that closure only
-// because the words it recognizes and the answer it prints were declared on the far side of it.
-// The vocabulary and the answer mint live here, at the leaf both ends read, so the probe's demand
-// graph stops at the probe (gunbc.design_argument::demand_before_materialization step 1: the
-// repetition was authored duplication, and caching it would have suppressed the signal that ranked
-// it for deletion).
-//
-// This is NOT a second authority. Every name below moved here from gunbc.compute.remote_build (the
-// answer vocabulary, the probe word, the protocol word) and from gunbc.compute.remote_build_serve
-// (the answer mint), and the request grammar -- the compile/claims/gate words, the request encoding
-// and decoding, the host-answer walk -- stays where it was. Both directions still read ONE table
-// (review 95521); a caller that wants a wire word imports THIS module, never a copy.
-
-// ── THE SERVING SIDE'S ANSWER, ONE CONTRACT FOR BOTH ENDS ────────────────────────────────────────────
-//
-// The serving entry (gunbc.compute.remote_build_serve) prints a HEADER LINE naming its ending, then the
-// provider's document, and exits with the ending's code. The client reads the answer from the header,
-// not from the code alone: the serving process is the gunbc binary, whose own refusals (an unreadable
-// source root, an entry that does not load or typecheck) also exit 1 or 2 before this contract runs,
-// so a bare code cannot tell "the work failed" from "this host could not even start" (review 95521).
-// An answer is admitted only when the header is present AND its ending's code is the exit code; every
-// other combination is a host that did not run this contract, and moves the request on. 255 with no
-// header is OpenSSH's own connection failure (ssh(1), EXIT STATUS). Both directions read THIS table.
 type RemoteBuildServeEnding
   = ServeServed
   | ServeWorkEndedUnsuccessfully
@@ -106,50 +78,21 @@ type RemoteBuildAnswerText {
   body: String
 }
 
-// THE ONE MINT THAT TURNS AN ENDING INTO THE BYTES AND THE EXIT CODE A LEG PRINTS. Both serving
-// entries answer through this -- the front door for a probe, the serving entry for everything else --
-// so "what a remote-build answer looks like" has one spelling (gunbc.design_argument::single_authority).
 fn remote_build_serve_answer(ending: RemoteBuildServeEnding, text: String) -> CliWireResponse {
   let code = remote_build_serve_exit_code(e: ending)
-  // The bytes go to an SSH channel read by a program, not to a terminal: the header line the client
-  // reads the answer from (gunbc.compute.remote_build remote_build_answer_from_exit), then the document,
-  // written as-is rather than projected through a terminal capability.
   CliWirePrintable {
     bytes: join([remote_build_serve_header(e: ending), "\n", text, "\n"], ""),
     exit: if code == 0 { ExitSuccess } else { ExitFailure { code: code, reason: "" } },
   }
 }
 
-// ── THE PROBE: REACHABILITY THAT CANNOT START WORK ───────────────────────────────────────────────────
-//
-// Whether a host is reachable and runs this contract is asked FIRST, with a request that names no work:
-// the serving entry answers it after admitting its instance and before reading any operation, so no
-// probe answer can follow a started producer. Only a probe failure moves a request to the next host;
-// after the work request is sent, a lost or inconsistent answer is HostOutcomeUnknown.
-// THE PROTOCOL WORD, shared by the request grammar (gunbc.compute.remote_build, which encodes and
-// decodes requests whose first word is this) and by every answer header below. It lives here because
-// both ends read it; neither may re-spell it.
-//
-// THE WORD IS VERSIONED WHEN THE GRAMMAR BEHIND IT CHANGES, so a host built before a change refuses the
-// new words instead of misreading them (gunbc.recurring_failure_mode
-// a_stale_serving_host_re_reads_a_verb_it_does_not_know_as_another_operations_operand). v2 added the
-// source delivery word and the request payload: a v1 front door reading "remote-build-v2 ..." refuses it
-// as "does not name the remote-build contract" before any hand-off, and a v1 door answers a v2 probe with
-// a v1 header, which a v2 client cannot read as ready, so the probe moves the walk on.
 data remote_build_protocol_word: NonEmptyStr = "remote-build-v2"
 
 data remote_build_probe_text: NonEmptyStr = "remote-build-v2 probe"
 
-// THE REQUEST PAYLOAD'S CEILING, in bytes of the text that crosses the leg's stdin. The payload is the
-// base64 text of a source bundle (gunbc.compute.remote_build_wire remote_build_delivery_bundle_word), so the ceiling
-// is sized against that text, measured on 2026-11-29: the one-commit bundle of the corpus tree was
-// 53,329,763 bytes and its base64 text 71,106,352 bytes. 128 MiB holds that with about 1.9x margin for
-// corpus growth. The client refuses to send above it before the request leg is sent, and the front door
-// refuses to hand off above it. Both read this one row.
 data remote_build_request_payload_byte_limit: Int = 134217728
 
 data remote_build_raw_payload_word: NonEmptyStr = "remote-build-bytes-v1"
-// Four base64 characters carry three bytes. Preserve the admitted payload size across encodings.
 data remote_build_raw_payload_byte_limit: Int = (remote_build_request_payload_byte_limit / 4) * 3
 
 fn remote_build_raw_payload_capability() -> String {
@@ -164,8 +107,6 @@ fn remote_build_raw_payload_words(byte_count: Int, request_words: List<String>) 
   concat([remote_build_raw_payload_word as String, int_to_decimal_string(value: byte_count)], request_words)
 }
 
-// THE ONE ENVELOPE: the raw byte envelope. The text envelope, whose payload crossed as base64 on the leg's
-// stdin, left with the old route; a request naming the bare protocol word is refused here.
 type RemoteBuildRequestEnvelope
   = RemoteBuildRawEnvelope { request: String, byte_count: Int }
   | RemoteBuildEnvelopeRefused
@@ -190,58 +131,23 @@ fn remote_build_request_envelope(command: String) -> RemoteBuildRequestEnvelope 
   }
 }
 
-// ── THE WORDS BOTH THE REQUEST GRAMMAR AND THE RESTRICTED SHAPE READ ─────────────────────────────────
-//
-// These four moved here from gunbc.compute.remote_build so the front door can check a restricted
-// compile request's whole shape without importing the request module (whose closure is the one this
-// leaf exists to keep out of the door). The request grammar imports them from here; there is still one
-// spelling of each.
 data remote_build_delivery_bundle_word: NonEmptyStr = "bundle"
 data remote_build_isolation_shared_os_word: NonEmptyStr = "shared-os"
 data remote_build_compile_word: NonEmptyStr = "compile"
 
-// THE HERMETIC CLAIM RUN'S VERB, and its one bound. A claims request names witness modules, each followed by its
-// test functions (gunbc.compute.remote_build remote_build_decode_claims); the client packs whole modules into as few
-// requests as this bound admits (gunbc.compute.remote_build_client remote_test_packs, gunbc.design_ruling
-// restricted_compile_claims_packed_one_process_per_module_operator_approved_2026_12_08). The bound is the WIRE's: the most
-// operand words -- modules and functions together -- the door and the decode admit, kept at the value the operator's
-// first ruling put on the request (gunbc.design_ruling restricted_compile_hermetic_claims_operator_approved_2026_12_07).
-// It is not a claim-run size: a run's size is answered by the run, under the build's own limits.
 data remote_build_claims_word: NonEmptyStr = "claims"
 data remote_build_claims_operand_limit: Int = 288
 
-// A CLAIMS OPERAND THAT CONTAINS A '/' OPENS A MODULE; every other operand is a function of the module before it.
-// The label authority admits no '/' in a target name (extdeps.bazel.label parse_target_name), so a function can
-// never be read as a module, and a module path always has one.
 fn remote_build_word_opens_claim_module(word: String) -> Bool {
   string_contains(s: word, pattern: "/")
 }
 
-// AN ENTRY IS A .dag FILE UNDER THE CORPUS ROOT, named relative to the repository, with no '..'
-// segment: the serving side resolves it inside a worktree of the fetched commit and must not be able
-// to name anything outside it.
 fn remote_build_entry_admitted(entry: String) -> Bool {
   starts_with(s: entry, prefix: "dag/")
     && ends_with(s: entry, suffix: ".dag")
     && !(split(s: entry, delimiter: "/") |> any(seg => seg == ".." || seg == "." || seg == ""))
 }
 
-// ── THE ONE SHAPE A RESTRICTED COMPILE HOST ACCEPTS ──────────────────────────────────────────────────
-//
-// A host on gunbc.compute.remote_build_hosts remote_build_restricted_compile_hosts serves exactly
-//   remote-build-bytes-v1 <n> remote-build-v2 <commit> <source id> bundle shared-os compile <entry>
-//   remote-build-bytes-v1 <n> remote-build-v2 <commit> <source id> bundle shared-os claims <entry> <fn>... [<entry> <fn>...]...
-// and nothing else: no legacy text envelope, no held snapshot, no GitHub fetch, no dedicated kernel and no
-// gate. The claims form is the hermetic claim run the operator approved (gunbc.design_ruling
-// restricted_compile_hermetic_claims_operator_approved_2026_12_07); it carries no mode word, so nothing on the
-// wire can ask for a wet, record or fixture-store run. The front door asks this BEFORE it asks the capacity ledger, so a request the
-// route will never serve costs no seat and boots no child; the restricted serving entry asks it again
-// and then checks that the full decode (gunbc.compute.remote_build remote_build_decode_request) agrees
-// with it. Each refusal is the request's own fault, so its ending is ServeRequestRefused.
-//
-// It checks the SHAPE, not the identity: the commit and the source id are carried as the words they
-// are, and the full decode types them (an object id, a source ref) on the request path, where git's
-// model is in the closure. A shape that passes here and fails there is still refused, as a request.
 type RemoteBuildRestrictedShape
   = RestrictedCompileShape { commit_word: String, source_word: String, entry: String, byte_count: Int }
   | RestrictedClaimsShape { commit_word: String, source_word: String, operands: List<String>, byte_count: Int }
@@ -275,14 +181,6 @@ fn remote_build_restricted_request_shape(command: String) -> RemoteBuildRestrict
   }
 }
 
-// THE REQUEST WORDS A RESTRICTED COMPILE HOST SERVES, without the envelope: the reason the words are refused, or
-// nothing when they are the one-entry compile request or a claims request. The claims check here is the door's
-// cheap one -- the operation word, the word bound, a module opening the operands and every module a corpus entry;
-// the full decode (gunbc.compute.remote_build remote_build_decode_claims) still types every module and function,
-// and the serving entry refuses when the two disagree. It is the door's own reading
-// (remote_build_restricted_request_shape above) and the client's reading before it contacts a restricted host
-// (gunbc.compute.remote_build remote_build_host_route_placement) -- one predicate, so the client can never offer a
-// restricted host words its door would refuse, nor withhold words its door would serve.
 fn remote_build_restricted_words_refusal(words: List<String>) -> String? {
   let operation = remote_build_restricted_word(words: words, i: remote_build_restricted_operation_word_index)
   let claims = operation == (remote_build_claims_word as String)
@@ -313,52 +211,21 @@ fn remote_build_restricted_words_refusal(words: List<String>) -> String? {
   }
 }
 
-// THE SNAPSHOT REF A BUNDLE IMPORT SETS, one per snapshot, named by the commit
-// (gunbc.compute.remote_build_serve remote_build_bundle_unbundled).
 data remote_build_retained_snapshot_namespace: NonEmptyStr = "refs/remote-build/snapshots/"
 
 fn remote_build_retained_snapshot_ref(commit_hex: String) -> NonEmptyStr {
   concat(remote_build_retained_snapshot_namespace as String, commit_hex) as NonEmptyStr
 }
 
-// ── THE ARGV OF EACH SERVING ENTRY, DECLARED ONCE ───────────────────────────────────────────────────
-//
-// The sshd forced command (gunbc.compute.remote_build_serve remote_build_forced_command_words) and the
-// probe front door's hand-off (gunbc.compute.remote_build_serve_front_door) are TWO CONSUMERS of one
-// fact: what it takes to run a serving entry with this binary, in this checkout, for this host. It is
-// spelled here once. The front door never re-splits a command string into words -- the boundary
-// between arguments is carried, not inferred (the reason extdeps.shell.exec mints RunArgv beside Run),
-// and the child's request still arrives only as SSH_ORIGINAL_COMMAND, which the front door never
-// re-sends: it reads that variable only to recognize the probe, so a client cannot aim the hand-off
-// at anything.
-//
-// THE ENTRY FILE NAMES ARE NOT PARAMETERS. A hand-off that took its target entry as an argument would
-// let whatever renders the forced command aim the serving route at an arbitrary module; the names are
-// derived here, beside the contract they belong to.
-
 data remote_build_serve_front_door_entry_file: NonEmptyStr = "dag/gunbc/compute/remote_build_serve_front_door.dag"
 data remote_build_serve_front_door_function: NonEmptyStr = "remote_build_serve_front_door_cli"
 
-// THE RESTRICTED COMPILE ROUTE'S SERVING ENTRY: what the front door hands a restricted compile host's
-// request to. Fixed data, as the entry above is, so no caller can aim the hand-off anywhere else.
 data remote_build_restricted_serve_entry_file: NonEmptyStr = "dag/gunbc/compute/restricted_compile_serve.dag"
 data remote_build_restricted_serve_cli_function: NonEmptyStr = "restricted_compile_serve_cli"
 
-// THE HOST-SIDE WALL-BOUND ARGUMENTS. The leg ceiling rides in the FORCED COMMAND (the front door's own
-// argv), not in SSH_ORIGINAL_COMMAND, so it is host-declared from the same rule the client arms its
-// window with (gunbc.compute.restricted_compile_time_rule restricted_compile_request_seconds) and an old client
-// cannot bypass it; changing the ceiling reaches authorized_keys at the next setup. The door reads the
-// ceiling from its argv and stamps the accept instant from its own host clock, then hands both to the
-// request entry, which runs the granted unit under the remaining budget. They are named here once so the
-// renderer, the door and the request entry spell the same argument and no one re-types it.
 data remote_build_leg_ceiling_argument: NonEmptyStr = "leg_ceiling"
-// THE PER-COMMAND TIME rides beside the ceiling the same way: setup derives it (gunbc.compute.restricted_compile_time_rule)
-// and renders it into the forced command, the door hands it to the request entry, and the request entry renders
-// and checks its units with it -- so the request path reads a supplied value and never loads the rule.
 data remote_build_command_seconds_argument: NonEmptyStr = "command_seconds"
 
-// THE TWO TIMES SETUP RENDERS INTO THE FORCED COMMAND: the request's pre-seat ceiling and the per-command time,
-// both the time rule's (gunbc.design_ruling restricted_compile_time_limits_are_a_rule_2026_12_07).
 type RemoteBuildRenderedTimes {
   leg_ceiling: Second
   command_seconds: Nat
@@ -382,10 +249,6 @@ fn remote_build_run_words(
   ]
 }
 
-// THE PROBE LEG'S ENTRY, as sshd runs it: the front door, whose closure stops at the probe. It carries
-// the serving binary and the checkout as arguments -- the same two facts the authorized_keys line itself
-// spells today, which the door needs because it is the one that runs the request entry -- while the
-// entry and function the child runs stay fixed data here.
 fn remote_build_serve_front_door_run_words(serve_binary: NonEmptyStr, repo_root: NonEmptyStr, host: String, leg_ceiling: NonEmptyStr, command_seconds: NonEmptyStr) -> List<NonEmptyStr> {
   list_append(
     remote_build_run_words(
@@ -404,57 +267,23 @@ fn remote_build_serve_front_door_run_words(serve_binary: NonEmptyStr, repo_root:
   )
 }
 
-// Both endpoints allocate transfer files under one private pool for the effective account.
 data remote_build_payload_stage_pool: NonEmptyStr = "gunbc-remote-build-payload"
 
-// WHERE THE REQUEST ARRIVES. sshd replaces whatever the client asked to run with the forced command and
-// leaves the client's own command in this variable (OpenSSH's sshd(8), FORCED COMMANDS); it is the only
-// channel a client has, and the only one either serving entry reads.
 data remote_build_ssh_command_variable: NonEmptyStr = "SSH_ORIGINAL_COMMAND"
 
-// IS THIS LEG THE PROBE? THE ONE RECOGNIZER. Trimmed equality with the probe text -- not a prefix, not a
-// substring: a request whose first words happen to begin like the probe is a request. Only the front door
-// (gunbc.compute.remote_build_serve_front_door) asks; the request entry refuses the probe rather than
-// answering it, so "ready" can only ever come from the entry whose closure stops at the probe.
 fn remote_build_leg_is_probe(raw: String) -> Bool {
   trim(s: raw) == (remote_build_probe_text as String)
 }
 
-// THE ONE READING OF A RECEIVED BODY: which ending this contract minted, or nothing. Splitting the bytes
-// and matching the header is ONE act, in ONE place, and every consumer asks for the ending rather than
-// re-deriving it: the client's probe reading (`gunbc.compute.remote_build remote_build_probe_from_exit`),
-// the client's answer reading (`remote_build_answer_from_exit`, same module), and the front door's decision
-// whether the child's stderr is still evidence (`gunbc.compute.remote_build_serve_front_door
-// remote_build_answer_body_is_a_receipt`). A consumer that matched the header itself would be a second
-// recognizer of one contract (gunbc.design_argument::single_authority), and a recognizer no production
-// path asks for would be dangling (gunbc.design_argument::consumption).
 fn remote_build_ending_of_answer(stdout: String) -> RemoteBuildServeEnding? {
   remote_build_serve_ending_of_header(line: (remote_build_split_answer(stdout: stdout)).header)
 }
 
-// THE HOST-SIDE START-BY BOUND, carried from the front door. The ceiling is the request's pre-seat budget
-// (the time rule's client request ceiling, rendered by setup as RemoteBuildRenderedTimes leg_ceiling), carried as the std.measure Second it is minted in
-// and projected to a count only in the forced command's word; the accept instant is the door's own host-clock
-// reading at the moment it accepted, carried as std.types EpochSecs -- a host-clock instant is never a bare Int
-// (gunbc.spark.awaited_incarnation, review 76436). Both are host-local (no cross-host skew).
-//
-// IT BOUNDS THE WAIT BEFORE THE FIRST SEAT, AND NOTHING AFTER IT (gunbc.design_ruling
-// remote_build_work_outlives_its_client_2026_11_30). A request that has not reached its first launch by accept +
-// ceiling refuses to start, which keeps the srv3 orphan class -- a request held 17h before its unit ran --
-// impossible at the one decision that launches the unit. Once launched, the work runs under the seat's own term
-// (gunbc.compute.compute_seat_term compute_seat_term, which takes no request deadline), not under this wall: a
-// unit is no longer stopped when its client stops waiting, so its result is stored and a re-send attaches to
-// it. Until 2026-11-30 this wall also bounded the run, and run 1 of the srv2 -> srv4 end-to-end showed the cost:
-// a cold dependency build was killed at the instant its client's leg lapsed, and its result was lost.
 type RemoteBuildWall {
   ceiling: Second
   accepted_at: EpochSecs
 }
 
-// THE BOUND IS PARSED, NOT ASSUMED. A ceiling or accept instant that does not parse, a non-positive
-// ceiling, or a pre-epoch accept instant is no bound at all: the entry refuses rather than running a
-// request it cannot stop. The typed carriers are minted by their sanctioned checked crossings
-// (checked_int_to_nat for the duration, checked_int_to_epoch_secs for the instant), never by a cast.
 fn remote_build_wall_of_arguments(leg_ceiling: String, accept_instant: String) -> RemoteBuildWall? {
   match parse_int(s: trim(s: leg_ceiling)) {
     Absent => none
@@ -479,29 +308,16 @@ fn remote_build_wall_of_arguments(leg_ceiling: String, accept_instant: String) -
   }
 }
 
-// THE START-BY INSTANT: accept + the pre-seat budget (EpochSecs + a Second projected to a count, the
-// retry-law instant+duration shape), derived once from the wall.
 fn remote_build_start_by(wall: RemoteBuildWall) -> EpochSecs {
   wall.accepted_at + (second_count(s: wall.ceiling) as Int)
 }
 
-// THE HAND-OFF: what the front door runs for anything that is not the probe -- the request entry, with
-// THIS binary, in THIS checkout, for THIS host. It is the forced command's own argv projected into the
-// shape the exec seam takes (a program and its arguments, never one string the door re-splits), so the
-// child's argument boundaries are carried and the two consumers still read ONE rendering. The child's
-// request still arrives only as SSH_ORIGINAL_COMMAND, which the door never re-sends.
 type RemoteBuildHandOff {
   program: NonEmptyStr
   workdir: NonEmptyStr
   arguments: List<String>
 }
 
-// THE HAND-OFF CARRIES THE WALL BOUND TO THE REQUEST ENTRY. The ceiling is the door's own argv value
-// (host-declared), and the accept instant is the door's host-clock reading at the moment it accepted the
-// request; both ride as arguments the door adds, never as the client's command (which stays only in the
-// inherited SSH_ORIGINAL_COMMAND). The request entry subtracts the elapsed wait from the ceiling at each
-// unit launch and runs the granted unit under what remains.
-// THE ENTRY A REQUEST IS HANDED TO is the restricted compile entry, fixed data above, never from the request.
 fn remote_build_serve_hand_off(serve_binary: NonEmptyStr, repo_root: NonEmptyStr, host: String, leg_ceiling: NonEmptyStr, command_seconds: NonEmptyStr, accept_instant: NonEmptyStr) -> RemoteBuildHandOff {
   let words = remote_build_run_words(
     serve_binary: serve_binary,
@@ -522,46 +338,22 @@ fn remote_build_serve_hand_off(serve_binary: NonEmptyStr, repo_root: NonEmptyStr
       arguments: concat(skip(xs: map(words, w => w as String), n: 1), bound_arguments),
     }
     Absent =>
-      // UNWRITABLE IN PROSPECT: remote_build_run_words always puts the binary first. Matching is here
-      // because the alternative is a fabricated program.
       RemoteBuildHandOff { program: serve_binary, workdir: repo_root, arguments: bound_arguments }
   }
 }
 
-// The staging path becomes known after the request has been accepted and read.
 fn remote_build_staged_hand_off_arguments(hand_off: RemoteBuildHandOff, path: String) -> List<String> {
   concat(hand_off.arguments, ["--arg", concat("staged_payload=", path)])
 }
 
-// THE CAPACITY-LIMITED ANSWER'S RETRY VOCABULARY, AT THE LEAF. The front door's pre-hand-off
-// admission (gunbc.compute.remote_build_serve_front_door) must mint the SAME capacity-limited body the
-// request path mints, and it may not import the request module -- this module's own header is the
-// authority for why the vocabulary and the answer mint live here, at the leaf both ends read
-// (gunbc.design_argument::demand_before_materialization).
-//
-// THE RETRY ALLOWANCE RIDES IN THE BODY, NOT THE HEADER. The header law (ending word + matching exit
-// code) is what admits an answer at all (remote_build_answer_from_exit); widening it would weaken the
-// one check that separates "this host ran the contract" from "this host did not". So a capacity-limited
-// answer carries its retry allowance as the FIRST line of the body -- "retry_after=<delta-seconds>" --
-// which is already free-form per ending. Absent parses to RetryHintNone: retry is still allowed and the
-// caller's own std.retry_law backoff applies. A present-but-unreadable count is RetryHintUnresolved,
-// because the law refuses rather than treating an unknown bound as no bound (gunbc.design_argument::fail_closed).
 data remote_build_retry_after_word: NonEmptyStr = "retry_after"
 
-// The declared minimum back-off a host names when it refuses to start. Neither the request path's
-// wait-bound refusal nor the front door's pre-hand-off pool-full refusal estimates WHEN a seat will
-// free -- the door reads who HOLDS seats, not who is expected to release one -- so this is the
-// "declared minimum" branch of the operator's rule, not a measured queue wait. It is a LOWER
-// BOUND on the caller's retry, not a permission, and it is deliberately small: a large hint would stall
-// the whole roster's retry law off one loaded host, and the request moves to the next host regardless.
 data remote_build_capacity_retry_floor: Second = second(count: 30)
 
-// Mints a capacity-limited body: the retry allowance first, then the human-readable detail.
 fn remote_build_capacity_body(retry_after: Second, detail: String) -> String {
   join([remote_build_retry_after_word as String, "=", nat_to_decimal_string(second_count(retry_after)), "\n", detail], "")
 }
 
-// Reads the retry allowance back out of a body, at the one place the client answer is minted.
 fn remote_build_retry_hint_of_body(body: String) -> RetryHint {
   let first_line = match split(s: body, delimiter: "\n") |> first { Present { value: l } => l  Absent => "" }
   let parts = split(s: first_line, delimiter: "=")
@@ -578,10 +370,6 @@ fn remote_build_retry_hint_of_body(body: String) -> RetryHint {
   }
 }
 
-// ONE CLAIM'S EVAL-STEP STANDING IN THE CLAIMS DOCUMENT, written by the serving route
-// (gunbc.compute.restricted_compile_serve restricted_claim_verdict_json) and read by the client
-// (gunbc.compute.remote_build_client remote_test_module_claims): the standing word under the claim route's own key and,
-// beside a judged word, the eval steps and the budget it was judged against. No standing writes no field.
 data remote_build_claim_eval_steps_key: String = "eval_steps"
 
 fn remote_build_claim_standing_members(standing: ClaimRouteEvalStepStanding?) -> List<JsonKeyValue> {
@@ -598,8 +386,6 @@ fn remote_build_claim_standing_members(standing: ClaimRouteEvalStepStanding?) ->
   }
 }
 
-// THE SAME FIELDS, READ: no standing word is no standing; one of the three words is that standing, and a judged word must
-// carry both counts; anything else is malformed, and the claim carrying it is not read.
 type RemoteBuildClaimStandingRead
   = RemoteBuildClaimStandingOf { standing: ClaimRouteEvalStepStanding? }
   | RemoteBuildClaimStandingMalformed

@@ -8,25 +8,6 @@ import gunbc.auth.oidc_claim_pins { OidcClaimPin, claim_pins_attribute_condition
 import gunbc.auth.dedicated_federation_provision { DedicatedFederation, StandingPoolImpersonation }
 import gunbc.gcp.gcp_estate_observation { fleet_cloud_convergence_sa_email }
 
-// ── fleet-cloud-convergence IS REACHABLE FROM A FLEET-CONVERGE WORKFLOW_DISPATCH ON REVIEWED MAIN ──
-// The account holds secret access a pull request must never reach (the R2 write-token accessor among
-// it, gunbc.cloudflare.r2_mint_secret_access). Through the repository-wide github-oidc provider any
-// job in the repository -- a pull request's, the merge queue's, heal-publish, witnesses -- could
-// impersonate it. This pool's one provider pins the repository by numeric identity, the
-// fleet-converge workflow FILE at refs/heads/main, a dispatch on main, and a workflow_dispatch event
-// (the privileged claim-pin shape of every dedicated fleet-converge federation, minus the job
-// `environment`, which the two consumer jobs below do not declare). A pull_request event is refused.
-// A session-branch dispatch is refused on this pool: it holds no standing branch access. Operator 2026-10-10: this identity is not branch-dispatchable; a branch plan run is reached only through a per-attempt grant (run_scoped_modes, branch_dispatch_federation).
-// fleet_converge_development_workflow_claim_pins is the claim contract a future
-// fleet-development-convergence account may consume; no DedicatedFederation binds it in this tree
-// (witness-only). Approved one-run branch grants are gunbc.auth.branch_dispatch_federation, not this
-// account. Its principal set is this pool alone.
-//
-// PINNED CONSUMERS (the jobs of fleet-converge.yml that authenticate as this account): `fleet-converge`
-// and `rlm-launch-deployment-receipt`, both workflow_dispatch. They reach it through
-// gunbc.fleet.fleet_host_key_enrollment probe_identity_secret_access_requirement, which names this provider.
-// The service account and its secret grants already exist; this federation adds only the way in, so it
-// carries no secret grants and the converge creates nothing but the pool, provider and binding.
 data fleet_convergence_wif_pool_id: NonEmptyStr = "github-fleet-convergence"
 
 data fleet_convergence_wif_provider_id: NonEmptyStr = "github-fleet-convergence-oidc"

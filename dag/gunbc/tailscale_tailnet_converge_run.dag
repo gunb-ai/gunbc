@@ -66,29 +66,6 @@ import gunbc.tailscale_tailnet_converge {
   tailnet_device_tags_readback, TailnetTagsReadBackMatches, TailnetTagsReadBackMismatch,
 }
 
-// THE TAILNET CONVERGE, AS FOUR FLEET-CONVERGE MODES: a plan and an apply for the tailnet policy, a plan and an
-// apply for the fleet's device tags. Every decision is gunbc.tailscale_tailnet_converge's; this module reads the
-// tailnet, asks, writes and reads back.
-//
-// WHO MAY WRITE IS SELECTED, NOT CHOSEN HERE. gunbc.auth.authorization_pattern_selection, run over each write's
-// characteristics (the rows in gunbc.auth.privileged_effect_registry), returns OperatorApprovedCapability for
-// both: the policy write reaches every node of the tailnet and the tag write reaches every device, so each owes
-// a human witness, and each happens when the operator dispatches it. So an apply files ONE approval request for
-// exactly the change its plan computed, waits for the operator's decision, re-authorizes at the instant before
-// the write, re-reads the subject and refuses if it moved, writes, and reads back independently. A plan files
-// nothing and writes nothing.
-//
-// THE CREDENTIAL. The run's own GCP identity (gunbc.auth.access_token_source) reads the pinned OAuth client
-// secret (gunbc.tailscale_tailnet_admin_credential), and the run mints a one-hour Tailscale API token from it
-// (extdeps.tailscale.oauth). The client id is recorded, not secret; while it is Absent every mode refuses
-// before the OAuth client secret is read. That is the run's guard, not the step's: an apply step's Actions
-// prelude (gunbc.auth.approval_ci_step gunbc_ci_submission_key_invoke) fetches the approval-submission MAC key from Secret Manager before
-// this run starts, whatever the client's standing.
-//
-// WHERE IT RUNS. A plan runs on any executor that can reach the API. An apply files its request through
-// gunbc.auth.approval_gate, whose filing admits only the approval origin's own host and refuses anywhere else
-// before anything is filed.
-
 data tailnet_policy_plan_receipt_path: String = "artifacts/tailnet-policy-plan-receipt.txt"
 data tailnet_policy_apply_receipt_path: String = "artifacts/tailnet-policy-apply-receipt.txt"
 data tailnet_device_tags_plan_receipt_path: String = "artifacts/tailnet-device-tags-plan-receipt.txt"
@@ -99,10 +76,6 @@ data tailnet_oauth_post_timeout: Second = second(count: 30)
 data tailnet_policy_submit_body_file_name: String = "tailnet-policy-approval-submit.json"
 data tailnet_device_tags_submit_body_file_name: String = "tailnet-device-tags-approval-submit.json"
 
-// ONE DISPATCH'S WAIT FOR THE OPERATOR'S DECISION, a step-budget fact, the shape the microVM runner group
-// argues for its own (gunbc.runner.runner_group_restriction_ensure_run microvm_runner_group_dispatch_wait):
-// the REQUEST stays decidable for the model's whole approval window (approval_request_window); this is only
-// how long one dispatch sits polling for it. ONE request per dispatch, so the step covers one wait.
 data tailnet_approval_poll_cadence: Second = second(count: 15)
 data tailnet_approval_dispatch_wait: Second = second(count: 900)
 data tailnet_approval_submit_timeout: Second = second(count: 30)
@@ -117,7 +90,6 @@ fn tailnet_approval_poll_wait() -> Second {
   second(count: tailnet_approval_poll_tick_budget() * (second_count(s: tailnet_approval_poll_cadence) as Int))
 }
 
-// AN APPLY STEP WAITS OUT ONE APPROVAL and performs its effects; a plan step only reads.
 fn tailnet_apply_step_timeout_minutes() -> Minute {
   let secs = second_count(s: tailnet_step_prelude_allowance)
     + second_count(s: tailnet_approval_poll_wait())
@@ -130,8 +102,6 @@ fn tailnet_plan_step_timeout_minutes() -> Minute {
   minute(count: (secs + 59) / 60)
 }
 
-// ── Receipts ────────────────────────────────────────────────────────────────────────────────
-
 fn tailnet_receipt(path: String, lines: List<String>, succeeded: Bool) -> ProcessExit {
   let text = concat(join(lines, "\n"), "\n")
   let kept = Filesystem.Write(path: path, content: text)
@@ -143,8 +113,6 @@ fn tailnet_receipt(path: String, lines: List<String>, succeeded: Bool) -> Proces
     exit_failure(reason: text)
   }
 }
-
-// ── The API token ───────────────────────────────────────────────────────────────────────────
 
 type TailnetAdminApiToken
   = TailnetAdminApiTokenReady { token: Secret }
@@ -173,8 +141,6 @@ fn tailnet_admin_api_token() -> TailnetAdminApiToken uses net: std.resources.Net
   }
 }
 
-// THE FORM CARRIES THE CLIENT SECRET, so it is written owner-only under the runner's temp directory, posted, and
-// removed; a form that could not be removed refuses whatever the endpoint answered.
 fn tailnet_admin_api_token_minted(client_id: NonEmptyStr, client_secret: Secret) -> TailnetAdminApiToken uses net: std.resources.Network {
   let tmp = actions_variable_trimmed(name: github_runner_temp_variable_name as NonEmptyStr)
   if tmp == "" {
@@ -205,19 +171,11 @@ fn tailnet_admin_api_token_minted(client_id: NonEmptyStr, client_secret: Secret)
   }
 }
 
-// ── Reads ───────────────────────────────────────────────────────────────────────────────────
-
-// THE POLICY FILE'S TWO REQUESTS go through the extdeps.http.client curl handler (extdeps.tailscale.acl_api says
-// why not `transport rest`): the request headers -- the bearer, and for the write If-Match -- are staged in an
-// owner-only file under the runner's temp directory, the response headers are dumped beside it, and the status and
-// ETag are read from that dump (extdeps.http.header_dump). Every staged file is removed; a request file that could
-// not be removed is a fault the caller reports, because it holds the token.
 data tailnet_policy_header_file_name: String = "tailnet-policy-request.header"
 data tailnet_policy_response_headers_file_name: String = "tailnet-policy-response.headers"
 data tailnet_policy_body_file_name: String = "tailnet-policy.json"
 data tailnet_policy_request_timeout: Second = second(count: 60)
 
-// A staged file that is already gone is removed; any other refusal to remove it is a fault, named.
 fn tailnet_staged_file_removed(path: String) -> String {
   let removed = Filesystem.Delete(path: path)
   if removed.success || (removed.error_kind == "not_found") { "" } else { join([path, ": ", removed.error], "") }
@@ -244,7 +202,6 @@ fn tailnet_policy_read_refused(dump: HttpHeaderDump, exit_code: Int, body: Strin
   TailnetPolicyReadRefused { cause: join(["GET the tailnet policy answered ", tailnet_status_text(dump: dump), " (curl exit ", to_string(exit_code), "): ", body], "") }
 }
 
-// THE READ. Its answer carries the ETag the tailnet returned with it, which the write presents as If-Match.
 type TailnetPolicyRead
   = TailnetPolicyReadAnswered { policy: String, etag: String? }
   | TailnetPolicyReadRefused { cause: String }
@@ -307,9 +264,6 @@ fn tailnet_device_tags_read(token: Secret, node_id: NonEmptyStr) -> TailnetDevic
   }
 }
 
-// THE WRITE, conditional on the final read's ETag. A POST that was answered is reported with its verdict even when
-// the cleanup then failed -- the answer decides whether anything was written -- and the cleanup fault travels
-// beside it so the run fails loudly.
 type TailnetPolicyPost
   = TailnetPolicyPostAnswered { verdict: Delivery<TailnetPolicyWriteAnswer, NonEmptyStr>, cleanup_fault: String }
   | TailnetPolicyPostRefused { cause: String }
@@ -345,10 +299,6 @@ fn tailnet_policy_post(token: Secret, policy: String, if_match: NonEmptyStr) -> 
   }
 }
 
-// ── The run's identity, for the request ─────────────────────────────────────────────────────
-
-// The run-and-attempt identity is gunbc.auth.approval_run_identity's, the one reader and admission of
-// GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT; this run reads only the revision beside it.
 type TailnetRunIdentity
   = TailnetRunIdentified { attempt: AttemptIdentity, revision: NonEmptyStr }
   | TailnetRunUnidentified { cause: String }
@@ -366,8 +316,6 @@ fn tailnet_run_identity() -> TailnetRunIdentity {
       }
   }
 }
-
-// ── One approval: file, wait, re-authorize ──────────────────────────────────────────────────
 
 type TailnetApproval<Subject>
   = TailnetApproved { subject: Subject, escalation: NonEmptyStr, decided_by: NonEmptyStr }
@@ -417,8 +365,6 @@ fn tailnet_file_and_wait<Subject>(request: AuthorizationRequest<Subject>, body_f
   }
 }
 
-// ── The policy modes ────────────────────────────────────────────────────────────────────────
-
 fn tailnet_policy_plan_succeeded(plan: TailnetPolicyPlan) -> Bool {
   match plan {
     TailnetPolicyInSync { digest: _ } => true
@@ -428,8 +374,6 @@ fn tailnet_policy_plan_succeeded(plan: TailnetPolicyPlan) -> Bool {
   }
 }
 
-// THE POLICY PLAN: read the live policy, print its difference from the emitted one, change nothing. A
-// difference is a successful plan; an unreadable side is not.
 fn tailnet_policy_plan_wet() -> ProcessExit uses net: std.resources.Network {
   let path = tailnet_policy_plan_receipt_path
   match tailnet_admin_api_token() {
@@ -445,7 +389,6 @@ fn tailnet_policy_plan_wet() -> ProcessExit uses net: std.resources.Network {
   }
 }
 
-// THE APPLY RUNS ONLY WHERE AN APPROVAL CAN BE FILED, and says so before reading any credential.
 type TailnetApplyHost
   = TailnetApplyHostAdmitted
   | TailnetApplyHostRefused { cause: String }
@@ -463,8 +406,6 @@ fn tailnet_apply_host() -> TailnetApplyHost {
   }
 }
 
-// THE POLICY APPLY: the plan, then -- only when it differs -- one approval for exactly that change, then the
-// write, then an independent read compared to the emitted policy.
 fn tailnet_policy_apply_wet() -> ProcessExit uses net: std.resources.Network {
   let path = tailnet_policy_apply_receipt_path
   match tailnet_apply_host() {
@@ -527,9 +468,6 @@ fn tailnet_effect_refused(line: String) -> TailnetEffectLine {
   TailnetEffectLine { line: line, succeeded: false }
 }
 
-// THE WRITE, UNDER THE GRANT: the live policy is read again and must still be the one the approval replaces;
-// the emitted policy must still be the approved one; then the POST, then an INDEPENDENT GET compared to the
-// emitted policy. The write's own answer is not the readback.
 fn tailnet_policy_write_under(token: Secret, approved: TailnetPolicyWriteApproval, emitted: String) -> TailnetEffectLine
   uses net: std.resources.Network
 {
@@ -557,8 +495,6 @@ fn tailnet_policy_write_under(token: Secret, approved: TailnetPolicyWriteApprova
   }
 }
 
-// THE READBACK IS AN INDEPENDENT GET, compared to the emitted policy, never the write's own answer. After a write
-// whose outcome is unknown it is the observation of what the tailnet now holds; the caller fails the run either way.
 fn tailnet_policy_read_back_after(token: Secret, emitted: String, fault: String, written: Bool) -> TailnetEffectLine
   uses net: std.resources.Network
 {
@@ -582,8 +518,6 @@ fn tailnet_policy_read_back_after(token: Secret, emitted: String, fault: String,
   }
 }
 
-// ── The device-tags modes ───────────────────────────────────────────────────────────────────
-
 fn tailnet_tag_subjects_now() -> List<TailnetTagSubject> {
   tailnet_tag_subjects(hosts: tailscale_join_population(), intents: fleet_enrollments, dashboards: public_builtin_dashboard_instances())
 }
@@ -600,9 +534,6 @@ fn tailnet_device_tags_plan_refusals(plans: List<TailnetHostTagsPlan>) -> Int {
   count(filter(plans, p => tailnet_host_tags_plan_refused(p: p)))
 }
 
-// THE TAGS PLAN: list the tailnet's devices, find each enrolled host's device by its MagicDNS name, print its
-// current and desired tags. A host with no device, or with two, is a refusal printed for that host, and the plan
-// exits non-zero when any host is refused: it is still printed in full.
 fn tailnet_device_tags_plan_wet() -> ProcessExit uses net: std.resources.Network {
   let path = tailnet_device_tags_plan_receipt_path
   match tailnet_admin_api_token() {
@@ -618,10 +549,6 @@ fn tailnet_device_tags_plan_wet() -> ProcessExit uses net: std.resources.Network
   }
 }
 
-// THE TAGS APPLY: the plan, then -- only when some host's tags differ -- ONE approval for exactly those changes,
-// then per change: read the device again and refuse it if its tags moved since the plan, write the desired list,
-// and read the device back independently. Hosts the plan refused are reported and make the run fail; they never
-// block the approved changes of the hosts that resolved.
 fn tailnet_device_tags_apply_wet() -> ProcessExit uses net: std.resources.Network {
   let path = tailnet_device_tags_apply_receipt_path
   match tailnet_apply_host() {
@@ -680,7 +607,6 @@ fn tailnet_device_tags_apply_over(token: Secret, attempt: AttemptIdentity, revis
   }
 }
 
-// ONE APPROVED CHANGE: re-read, admit, write, read back.
 fn tailnet_device_tag_write_under(token: Secret, change: TailnetTagChange) -> TailnetEffectLine uses net: std.resources.Network {
   let subject = tailnet_tag_change_text(c: change)
   match tailnet_device_tags_read(token: token, node_id: change.node_id) {

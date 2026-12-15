@@ -6,15 +6,6 @@ import std.algebra { trim }
 import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
 
-// /proc/[pid]/mountinfo, proc_pid_mountinfo(5): one line per mount in the process's mount namespace,
-// space-separated, whose FIFTH field is the mount point "relative to the process's root directory".
-// Fields 1-6 precede an optional-fields list terminated by a single "-", so the mount point's
-// position is fixed even when optional fields are present. (man7.org, read 2026-09-23.)
-//
-// THE KERNEL ESCAPES SPACE, TAB, NEWLINE AND BACKSLASH IN PATH FIELDS AS OCTAL (\040, \011, \012,
-// \134). This model does not decode them; a mount-point field carrying a backslash is reported as
-// undecodable, so a consumer that must know every mount under a path refuses on it rather than
-// comparing an escaped spelling against a real path and missing the mount.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -56,11 +47,6 @@ fn mountinfo_mount_points(content: String) -> MountinfoMountPoints {
   }
 }
 
-// THE MOUNT THAT HOLDS A PATH, with the filesystem type and the SUPER options the kernel reports for it.
-// proc_pid_mountinfo(5): after the optional fields comes a single " - " separator, then the filesystem
-// type, the mount source and the per-superblock options (field 6 before the separator is the per-MOUNT
-// option list and is not read here: a tmpfs size/mode/noswap setting is a superblock option). The
-// separator is " - " with spaces on both sides because every space inside a path field is escaped.
 type MountinfoEntry {
   mount_id: Int
   parent_id: Int
@@ -154,18 +140,6 @@ fn mountinfo_entries(content: String) -> MountinfoEntries {
   }
 }
 
-// THE MOUNT THAT HOLDS A PATH IS FOUND BY DESCENDING THE MOUNT TREE, NOT BY LONGEST SPELLING. proc_pid_mountinfo(5)
-// gives every mount its ID and its PARENT's ID, and a mount mounted OVER another at the same mount point has
-// that mount as its parent and hides it, together with everything mounted beneath it. So the visible holder of
-// a path starts at the one root (the mount whose parent is no listed mount) and repeatedly takes the child
-// that holds the path: a child mounted at its parent's own mount point covers the parent and wins outright (the
-// parent's other children are beneath it), otherwise the child with the SHORTEST mount point:
-// a mount's parent is the mount that held its mount point WHEN IT WAS MOUNTED, so two children of one parent
-// whose points nest are in hiding order, the shallower one mounted later and hiding the deeper (a deeper mount
-// made after the shallower one would have the shallower as its parent). A longest-path choice over the flat
-// list instead picks a noswap mount a later covering mount has hidden.
-// VISIBILITY THAT CANNOT BE RESOLVED IS A REFUSAL, never a guess: no unique root, two children tying for the
-// same visible position, or a descent that does not settle within one step per listed mount.
 fn mountinfo_holds_path(entry: MountinfoEntry, path: String) -> Bool {
   entry.mount_point == path || starts_with(s: path, prefix: if entry.mount_point == "/" { "/" } else { concat(entry.mount_point, "/") })
 }

@@ -24,8 +24,6 @@ fn owner_only(path: String) -> Bool {
   }
 }
 
-// The admitted directory exists, so removing scope admission would actually write the
-// out-of-scope destination. A missing directory would refuse for an unrelated reason.
 fn outside_scope_refuses(root: String) -> Bool {
   let allowed = shell.Mktemp.DirWithTemplate(template: concat(root, "/allowed.XXXXXX") as FilePath)
   if !allowed.success { false }
@@ -39,8 +37,6 @@ fn outside_scope_refuses(root: String) -> Bool {
   }
 }
 
-// Real local filesystem effects in one freshly created scratch directory. No root, network,
-// sudo or host configuration is touched. This CLI control is not a hermetic floor witness.
 fn local_stage_replaces_owned_bytes_wet() -> ProcessExit {
   let temporary = shell.Mktemp.Dir()
   if !temporary.success { exit_failure(reason: "local staging control could not create its scratch directory") }

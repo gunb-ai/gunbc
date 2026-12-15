@@ -82,15 +82,6 @@ import gunbc.live_deploy.member_identity {
   ReleaseTarget,
 }
 
-// CONVERGENCE-ONE C3 remainder. LiveDeployMemberBasis is sole_constructor; there is no host
-// field. A host-only FleetConvergeRequest for this scope is UNCONSTRUCTIBLE: observe_fleet_converge_request_wet
-// still cannot build one from hostname. The request arm is LiveDeployConverge over a
-// DesiredDeployment whose selected_identity was bound to the roster (gunbc.live_deploy.desired
-// bind_desired_selected_identity) plus this member basis.
-//
-// Plan-side C1 projection is consumed here (inspect_via_host_effect_projection). The
-// protocol module is not edited. C4 still owns converge_apply_for_host. C8 still owns wet apply.
-
 type LiveDeployMemberBasis sole_constructor {
   candidate: CandidateRelease
   roster: List<ConvergedMember>
@@ -152,7 +143,6 @@ fn root_path_in_roster(roster: List<ConvergedMember>, path: NonEmptyStr) -> Bool
         OidcConfigFile => false
         GitWorkerSubtree { path: _, child: _ } => false
         RepositorySharedPosture { path: _ } => false
-        // NEITHER IS A ROOT, so neither can be the roster row a root read is answered by.
         DrainPathUnit { path: _ } => false
         ServeRoute { route: _ } => false
       }
@@ -172,9 +162,6 @@ fn replacement_is_foreign(target: ReleaseTarget, roster: List<ConvergedMember>, 
         OidcConfigAt { file: _ } => false
         GitWorkerSubtreeAt { path: _, child: _, standing: _ } => false
         RepositorySharedPostureAt { posture: _ } => false
-        // NEITHER HOLDS A CLAIM THIS FUNCTION CAN FIND FOREIGN: foreignness here is a serve unit named
-        // for another deployment or a root outside the roster, and a drain pair carries neither a unit
-        // name the serve process owns nor a root mode.
         DrainPathUnitAt { unit: _ } => false
         ServeRouteAt { route: _ } => false
       }
@@ -200,12 +187,6 @@ fn live_deploy_observe_supplied(
   }
 }
 
-// THE INSTALLED RELEASE POSITION IS AN INPUT HERE BECAUSE A ONE-MEMBER ASSESSMENT CANNOT SEE IT.
-// Whether an observed-unhealthy process is something this deploy can repair turns on the release
-// installed on the host, which is a fact about the TREE member (gunbc.live_deploy.member_identity
-// installed_release_position reads it from there). A decision over one member in isolation therefore
-// has to be told, not left to guess -- passing InstalledReleaseUnobserved refuses any replacement
-// over an unhealthy process rather than inventing a position.
 fn live_deploy_assess_member(
   goal: MemberIdentity,
   observed: ObservedMember,
@@ -238,11 +219,6 @@ fn live_deploy_decide_plan(
   }
 }
 
-// THE ONE-MEMBER PROJECTION, now needing the installed release position as an input: an assessment
-// of a single member cannot see the tree member's observation, and the assessment of an
-// observed-unhealthy process is not decidable without it. Callers that hold a full observation
-// population take it from installed_release_position; InstalledReleaseUnobserved is the honest
-// argument when nobody has read the tree, and it refuses a replacement rather than inventing one.
 fn live_deploy_member_projection(
   installed: InstalledReleasePosition,
 ) -> HostEffectDomainProjection<ConvergedMember, MemberIdentity, List<ObservedMember>, ObservedMember, MemberDecision, MemberDecision, String, String, String, MemberDecision> {
@@ -407,11 +383,6 @@ type LiveDeployFleetRequestAdmission
   | LiveDeployFleetRequestExecutableUnbound
   | LiveDeployFleetRequestBasisRefused { cause: LiveDeployAdmissionRefusal }
 
-// THE UNIT IS THE ROW'S, NOT A SECOND ARGUMENT. ReleaseTarget.unit and DesiredDeployment.names.unit_name
-// answered the same question; a caller-supplied target made a different unit undetectable (review 67399).
-// The executable digest is the candidate bytes named by desired_member(Executable); the unit is
-// taken from the bound roster row. first_foreign / unit_owned_by_target then key on that same unit.
-// ONE MATCH ON Executable: the helper returns the bound target or the refusal (review 67431).
 type LiveDeployReleaseTargetBind
   = LiveDeployReleaseTargetBound { target: ReleaseTarget }
   | LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestAdmission }
@@ -450,14 +421,7 @@ fn bind_release_target_to_desired(
           ProcessAt { process: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
           RootAt { root: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
           OidcConfigAt { file: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
-          // A FLEET REQUEST NEVER CARRIES THESE: the two WORKER-ROOT-EQUIVALENT-3 members are gated on
-          // instance.worker = dedicated and srv1's fleet rows are WorkerIsServiceUser, so the roster
-          // that produced this plan cannot contain them. Refusing here is the closed-world arm, not an
-          // unimplemented path; a plan that DID carry one would be a roster defect, and refusing it is
-          // what keeps the fleet request's admitted surface equal to the fleet's declared surface.
           GitWorkerSubtreeAt { path: _, child: _, standing: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
-          // THE SAME CLOSED-WORLD READING for the drain pair and the front door: the fleet request binds
-          // its release target off the EXECUTABLE's identity, and neither of these is ever that identity.
           DrainPathUnitAt { unit: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
           ServeRouteAt { route: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
           RepositorySharedPostureAt { posture: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
@@ -472,9 +436,6 @@ fn bind_release_target_to_desired(
     OidcConfigAt { file: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
     GitWorkerSubtreeAt { path: _, child: _, standing: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
     RepositorySharedPostureAt { posture: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
-    // THE SERVE UNIT IS NEITHER OF THESE: the drain pair is a pair of its own units and the front door
-    // is a route set, so a request asking either to bind the serve unit's identity is refused here, the
-    // way every other non-unit identity is.
     DrainPathUnitAt { unit: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
     ServeRouteAt { route: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
     }

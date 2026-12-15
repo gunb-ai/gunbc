@@ -17,10 +17,6 @@ import gunbc.harness.harness_shell_job {
 }
 import gunbc.process_lifecycle { process_await_reap }
 
-// THE REAL-PROCESS CLAIMS, AT THE harness_shell_job INTERFACE. Their import closure does not reach
-// gunbc.harness.harness_tool (and so not gunbc.compute.test_run or gunbc.host.host_effect), so they
-// are observable at a head whose seed refuses the validate_worktree edge. The dispatch-level
-// pairing claim is test.claim.harness_shell_job_wet_witness.
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 fn schedule_with_backstop(backstop: Int) -> ShellJobSchedule {
@@ -61,8 +57,6 @@ test fn a_long_command_stays_running_past_the_hold_and_the_group_kill_confirms()
   dir.success && out.success && ok
 }
 
-// RED control against the backstop reading: the same exit status from the command itself, inside
-// the backstop, must NOT read as the harness backstop.
 test fn the_expiry_status_inside_the_backstop_is_the_commands_own_exit() -> Bool {
   let dir = shell.Mktemp.Dir()
   let out = shell.Mktemp.Dir()
@@ -121,7 +115,6 @@ test fn the_backstop_expiry_kills_the_process_group_and_an_unobserved_exit_reads
   let gone = if grandchild.success && grandchild.content.length() > 0 {
     match signal_target_pid_of_text(text: grandchild.content) {
       Present { value: target } => !posix.Signal.TerminateProcess(target: target).success
-      // A marker that is not one signalable pid proves nothing about the grandchild: never read as gone.
       Absent => false
     }
   } else {

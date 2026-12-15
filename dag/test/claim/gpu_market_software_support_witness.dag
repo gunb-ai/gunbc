@@ -1,11 +1,5 @@
 module test.claim.gpu_market_software_support_witness
 
-// DRIVER SUPPORT AND TOOLKIT SUPPORT ARE TWO FACTS, EACH READ FROM ITS OWN PINNED SOURCE THROUGH THE BOARD'S
-// OWN IDENTITIES. The K80 is listed only by the driver's 470.xx legacy branch and dropped by CUDA 12.0; the
-// M60 is listed by the unified 580 driver yet dropped by CUDA 13.0; the T4 is listed and targeted by 13;
-// the T10 has no driver name and no compute capability, so both halves are unread. A floor list mutated to
-// keep Kepler would turn the K80 claim red.
-
 import std.types { Bool, List, NonEmptyStr, String }
 import std.optional { Present, Absent }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
@@ -54,7 +48,6 @@ test fn w_the_t10_is_unread_on_both_halves() -> Bool {
   (match s.driver { DriverNameUnread => true  _ => false }) && (match s.cuda { CudaCapabilityUnread => true  _ => false })
 }
 
-// The floors are newest first and the Turing boundary is exact: 7.5 is targeted by 13, 7.0 is not.
 test fn w_the_floors_are_newest_first_and_the_turing_boundary_is_exact() -> Bool {
   (match first(cuda_architecture_floors) { Present { value: f } => f.toolkit_major == 13  Absent => false })
     && cuda_toolkit_targets_capability(floor: cuda_13_architecture_floor, major: 7, minor: 5)
@@ -63,9 +56,6 @@ test fn w_the_floors_are_newest_first_and_the_turing_boundary_is_exact() -> Bool
     && !cuda_toolkit_targets_capability(floor: cuda_12_architecture_floor, major: 3, minor: 7)
 }
 
-// Every catalogue board gets a reading of each half, and some board the appendix does not list at all
-// exists (the T10), so DriverNotListed is not a dead arm by construction: a board named by the driver can
-// only be unified or legacy, which is why the arm is reached through a listed-name check in the join.
 test fn w_every_catalog_board_has_a_reading() -> Bool {
   count(gpu_catalog_board_admissions) > 0 && gpu_catalog_board_admissions |> all(a => {
     let s = gpu_board_software_support(facts: gpu_board_admission_facts(admission: a))

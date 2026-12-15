@@ -29,11 +29,6 @@ fn with_value(fields: List<YamlKeyValue>, key: String) -> String {
   }
 }
 
-// THE SCHEDULED GRAPH: on a schedule or push, no host-actuating job can start. Every job other than plan-revision
-// and build -- the review-sheet converge included, since it was disabled
-// (gunbc.design_ruling::review_sheet_converge_disabled_2026_11_24) -- has a condition that is gated to a dispatch outright, or tests inputs.mode for equality
-// with a named mode (empty on a schedule or push, so false). This is a structural reading of the emitted
-// conditions; the two conditions the daily build changed are EVALUATED below.
 fn admits_only_a_dispatch(j: Job) -> Bool {
   let c = job_if(j: j)
   string_contains(s: c, pattern: fleet_converge_dispatch_event_if)
@@ -61,8 +56,6 @@ test fn no_actuating_job_can_start_on_a_schedule_or_push() -> Bool {
   }
 }
 
-// CONTROL: a job with no condition (plan-revision before this change) is exactly what the reading
-// refuses; and build's own condition leads with the dispatch gate.
 test fn a_job_with_no_condition_is_caught() -> Bool {
   match outcome_accepted_value(fleet_converge_review_sheet_converge_job()) {
     Absent => false
@@ -76,10 +69,6 @@ test fn a_job_with_no_condition_is_caught() -> Bool {
   }
 }
 
-// ── THE DAILY RELEASE PACK, EVALUATED (gunbc.design_ruling::lab_release_pack_built_daily_2026_11_23) ─────────
-// The two conditions are evaluated as GitHub would evaluate them, by extdeps.github.expressions evaluate_expression,
-// over the github context of each event: event_name, and event.inputs.mode (absent on a schedule or push, which
-// GitHub reads as empty). The emitted job conditions are the serializations of these same values.
 fn path_value(p: List<String>, event_name: String, mode: String) -> GithubPathResolution {
   let key = join(p, ".")
   if key == "event_name" { GithubPathValue { value: event_name } }
@@ -94,7 +83,6 @@ fn on_dashboard_deploy_dispatch(p: List<String>) -> GithubPathResolution { path_
 fn on_review_sheet_dispatch(p: List<String>) -> GithubPathResolution { path_value(p: p, event_name: "workflow_dispatch", mode: fleet_converge_workflow_mode_wire(mode: ReviewSheetConverge)) }
 fn on_boot_dispatch(p: List<String>) -> GithubPathResolution { path_value(p: p, event_name: "workflow_dispatch", mode: fleet_converge_workflow_mode_wire(mode: MtCollins1Boot)) }
 
-// Admitted only when the evaluator yields a truthy value; a refusal to evaluate is never an admission.
 fn admits(condition: Expression, github: fn(List<String>) -> GithubPathResolution) -> Bool {
   match evaluate_expression(expression: condition, github_path: github) {
     ExpressionValue { value: v } => gha_value_is_truthy(s: v)
@@ -102,7 +90,6 @@ fn admits(condition: Expression, github: fn(List<String>) -> GithubPathResolutio
   }
 }
 
-// Evaluated to a value (false or true), not refused: a "not admitted" below is a real false, not an unmodeled read.
 fn evaluates(condition: Expression, github: fn(List<String>) -> GithubPathResolution) -> Bool {
   match evaluate_expression(expression: condition, github_path: github) {
     ExpressionValue { value: _ } => true
@@ -115,7 +102,6 @@ test fn the_schedule_builds_the_pack_and_runs_its_prerequisite() -> Bool {
     && admits(condition: fleet_converge_plan_revision_job_condition, github: on_schedule)
 }
 
-// RED: a push (the review-sheet sources) builds nothing and resolves nothing -- evaluated to false, not refused.
 test fn a_push_builds_nothing() -> Bool {
   evaluates(condition: fleet_converge_build_job_condition, github: on_push)
     && !admits(condition: fleet_converge_build_job_condition, github: on_push)
@@ -123,8 +109,6 @@ test fn a_push_builds_nothing() -> Bool {
     && !admits(condition: fleet_converge_plan_revision_job_condition, github: on_push)
 }
 
-// A dispatch keeps its old reading: a mode that consumes the pack builds it; a mode whose own job builds what it runs
-// (the boot) does not, while plan-revision still runs as a checkout.
 test fn a_dispatch_builds_only_for_a_mode_that_consumes_the_pack() -> Bool {
   admits(condition: fleet_converge_build_job_condition, github: on_apply_dispatch)
     && admits(condition: fleet_converge_build_job_condition, github: on_dashboard_deploy_dispatch)
@@ -133,8 +117,6 @@ test fn a_dispatch_builds_only_for_a_mode_that_consumes_the_pack() -> Bool {
     && admits(condition: fleet_converge_plan_revision_job_condition, github: on_boot_dispatch)
 }
 
-// The emitted conditions ARE these values, and the scheduled path to the artifact is plan-revision -> build only:
-// build needs nothing a schedule skips.
 test fn the_emitted_conditions_are_the_evaluated_values_and_build_needs_only_plan_revision() -> Bool {
   match outcome_accepted_value(fleet_converge_build_job()) {
     Absent => false
@@ -149,9 +131,6 @@ test fn the_emitted_conditions_are_the_evaluated_values_and_build_needs_only_pla
   }
 }
 
-// THE REVIEW-SHEET CONVERGE IS DISABLED (gunbc.design_ruling::review_sheet_converge_disabled_2026_11_24): its condition,
-// evaluated, admits neither the schedule nor a push -- a real false, not a refusal to evaluate -- and still admits its
-// own dispatch, so the mode stays usable by hand. The emitted job condition is that value's serialization.
 test fn the_review_sheet_converge_starts_only_on_its_own_dispatch() -> Bool {
   let c = fleet_converge_review_sheet_event_admitted()
   let zj = outcome_accepted_value(fleet_converge_review_sheet_converge_job())
@@ -191,8 +170,6 @@ fn is_schedule(t: WorkflowTrigger) -> Bool {
   }
 }
 
-// THE ONLY AUTONOMOUS TRIGGER IS THE DAILY SCHEDULE: the push trigger left with the review-sheet converge, and
-// fleet-converge has no pull-request or merge-group trigger, so it can never post a context on the required path.
 test fn the_daily_schedule_is_the_only_autonomous_trigger() -> Bool {
   match outcome_accepted_value(fleet_converge_workflow_of()) {
     Absent => false
@@ -202,9 +179,6 @@ test fn the_daily_schedule_is_the_only_autonomous_trigger() -> Bool {
   }
 }
 
-// THE TOKEN ROUTE: the delegation step continues on error (so the refusal is the converge's own,
-// typed), names the writer as the account and review-sheet-converge as the delegate, and its output
-// reaches the converge step's environment under the transport's variable and nowhere on a command line.
 test fn the_writer_token_is_delegated_and_reaches_only_the_environment() -> Bool {
   let auth_ok = match fleet_converge_review_sheet_writer_token_step() {
     UsesStep { name: _, id: _, uses: _, with: w, env: _, if_condition: _, continue_on_error: coe, timeout_minutes: _ } =>

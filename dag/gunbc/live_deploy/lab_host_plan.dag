@@ -25,17 +25,6 @@ import product.host_identity { HostIdentity }
 import gunbc.fleet.fleet_intent { ComputeHost }
 import extdeps.tailscale.serve { TailscaleServeCapability }
 
-// FIRST CONSUMER of the per-host software surface (gunbc.design_argument::consumption). DeploymentHostTarget.lab_plan
-// carries the LabDeployPlan. emit matches LabPlanRefused before TailscaleServeCapability, so a
-// sandbox or toolchain refusal is not nicknamed ScopedRemovalUnobserved. os_package_manager and
-// tailscale_client stay host readings, not a collapsed plan cause. Witnesses are not this consumer.
-//
-// WORKER-SANDBOX SELECTION. A host whose user manager does not enforce ProtectHome must not yield a
-// plan that claims user-manager confinement (sysctl 1 → system-manager launcher). Sysctl 0 is a
-// bet that the user manager would enforce, not an observation of confinement, so the plan refuses
-// rather than minting ProtectHome (gunbc.design_argument::epistemic_humility). The selected identity is SystemManagerLauncherSelected.
-// gunbc.live_deploy.apply_legs deploy_apply_worker_sandbox_plan is that realization on the applying path.
-
 type WorkerSandboxChoice
   = | SystemManagerLauncherSelected
 
@@ -60,10 +49,6 @@ type LabDeployPlan
     }
   | LabPlanRefused { cause: LabDeployPlanRefusal }
 
-// THE ONE READ OF THE PLAN'S WORKER-SANDBOX CHOICE. It returns the choice itself, Absent for a refused
-// plan, so each reader (live_deploy.spec roster, live_deploy.emit applying path) matches on
-// WorkerSandboxChoice and a second sandbox choice is a non-exhaustive match at every call site, not
-// a value silently read as true.
 fn lab_plan_worker_sandbox_choice(plan: LabDeployPlan) -> Optional<WorkerSandboxChoice> {
   match plan {
     LabPlanRefused { cause: _ } => Absent
@@ -152,12 +137,3 @@ fn lab_plan_refusal_reason(cause: LabDeployPlanRefusal) -> NonEmptyStr {
       }
   }
 }
-
-// WHY DispatchHostEnvironment SUBSTRING PROBES ARE NOT REPLACED HERE. Those probes are a live
-// preflight of the process about to exec (this binary, now). The host software surface is a
-// standing figure used to PLAN. Substituting the catalogued version label into identity_contains
-// would make dispatch refuse when the live binary drifted from the last transcribed row, which is
-// the opposite of what preflight is for. The typed versions are what THIS plan reads; dispatch
-// preflight stays a reading of the bytes on PATH. Dissolve-on: dispatch preflight takes a
-// HostSoftwareSurface and checks the live --version output against the typed label as an
-// inhabitance claim, at which point the substring needles can go.

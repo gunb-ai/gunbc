@@ -68,30 +68,9 @@ import extdeps.boards.asrock_rack {
   asrock_altrad8ud_redfish_chassis_id,
 }
 
-// HEALTH-0: ONE READ-ONLY, OUT-OF-BAND HEALTH CHECK OVER THE WHOLE FLEET.
-//
-// A separate protocol beside convergence, not an arm of it (side-chat ruling 2026-09-18): it has no
-// plan, no apply, no lease and no mutation, and nothing in its closure can express one. The roster is
-// fleet_intent_known_hosts, so a newly enrolled host becomes a health obligation without an edit
-// here, and a host the collector cannot read stays in the denominator as a located refusal.
-//
-// The goal is derived per host from what the fleet already declares: the fan expectation rows, and
-// the board's temperature sensor roster. No temperature limit is cited yet, so every sensor's limit
-// is unestablished -- which can never produce a green -- while the BMC's own threshold verdict is
-// still carried as evidence. The baseline is NoPriorBaseline: selecting an admitted baseline is
-// HEALTH-1, and the input seam for it is already HostHealthGoal.baseline.
-
-// THE SAMPLING POLICY, declared once. Five samples per window, and a fan is healthy when at least
-// three of them read rotation: the dated 20-sample specimens (gunbc.fleet.fleet_fan_tach_observation) show
-// healthy fans reading zero 1-4 times in 20 and srv1's degraded ones 11 and 16, so a 60% floor
-// separates them, and this is that floor at five samples.
 data fleet_health_samples: Nat = 5
 data fleet_health_minimum_rotating: Int = 3
 
-// THE ALTRAD8UD-1L2T TEMPERATURE ROSTER. Both BMC images the fleet runs publish exactly these twenty
-// temperature sensors (read with the gunbc_health account 2026-09-18: ASRock 2.07 as Sensors
-// temperature_*, OpenBMC 3.22 in Thermal.Temperatures, identical name sets), so it is a board fact.
-// No limit is cited for any of them yet.
 data altrad8ud_temperature_sensors: List<NonEmptyStr> = [
   "TEMP_CARD_SIDE", "TEMP_Core_VRD", "TEMP_DIMM_A1", "TEMP_DIMM_B1", "TEMP_DIMM_C1", "TEMP_DIMM_D1",
   "TEMP_DIMM_E1", "TEMP_DIMM_F1", "TEMP_DIMM_G1", "TEMP_DIMM_H1", "TEMP_DIMM_VRD", "TEMP_M2_1",
@@ -129,8 +108,6 @@ fn host_goal(host: ComputeHost) -> ObservationAttempt<HostHealthGoal, NonEmptySt
   }
 }
 
-// EVERY ROSTERED HOST NEEDS A GOAL. A host whose goal cannot be derived refuses the fleet check,
-// because assessing the rest would shrink the denominator by exactly the host nobody could describe.
 fn fleet_health_goals() -> ObservationAttempt<List<HostHealthGoal>, NonEmptyStr> {
   let empty: List<HostHealthGoal> = []
   let initial: ObservationAttempt<List<HostHealthGoal>, NonEmptyStr> = ObservationEstablished { observed: empty }
@@ -152,8 +129,6 @@ fn observe_rostered_host(host: ComputeHost, token: Secret) -> KeyedHostObservati
   match host_telemetry_profile(host: host) {
     ObservationRefused { cause } => return KeyedHostObservation { host: host.identity, attempt: ObservationRefused { cause: cause } }
     ObservationEstablished { observed: telemetry } => {
-      // The reader secret id is derived from the machine's registry name; a machine the registry does
-      // not know refuses here with its own cause rather than observing a host under a substituted id.
       match bmc_health_reader_secret_id(host: host.identity) {
         Absent => return KeyedHostObservation { host: host.identity, attempt: ObservationRefused { cause: concat("host ", host.identity as String, " has no machine in the hostname registry, so its health-reader secret id cannot be derived") as NonEmptyStr } }
         Present { value: reader_secret } => match bmc_custody_credential(secret_id: reader_secret, token: token) {
@@ -169,7 +144,6 @@ fn observe_rostered_host(host: ComputeHost, token: Secret) -> KeyedHostObservati
   }
 }
 
-// A BMC message can span lines; one receipt line per finding keeps the receipt greppable.
 fn one_line(text: String) -> String {
   join(map(split(s: text, delimiter: "\n"), l => trim(s: l)), " ")
 }
@@ -196,19 +170,6 @@ fn render_receipt(receipt: FleetHealthReceipt) -> String {
   join(concat(lines, [verdict]), "\n")
 }
 
-// THE EVALUATION REALIZATION THIS ROUTE IS QUALIFIED UNDER: recompute, selected with
-// GUNBC_EVAL_MEMO=0 (extdeps.realization.eval_memo's recompute realization, semantics identical by
-// that provider's contract). The seed's eval-frame memo keys every pure call before admission, and
-// the Redfish decoders thread whole response bodies through recursive pure calls, so under the
-// memo every call re-hashes the document: the 1.08 MB srv3 event log decoded in ~430 s of CPU
-// memo-on against ~27 s memo-off. Qualified 2026-09-19 on the captured OOB responses (full srv3
-// log, Thermal, a Sensor, a refusal): the complete decoded output was byte-identical under both
-// realizations. The general defect is its own lane (work item adhoc-955f2d4f-274); this route does
-// not wait for it. The invocation, and the re-derivation of this route's receipt, is:
-//   GUNBC_EVAL_MEMO=0 GUNBC_GCP_ACCESS_TOKEN_FILE=<token> GUNBC_FLEET_HEALTH_RECEIPT=<path> \
-//     gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/fleet/fleet_health.dag --function fleet_health_check
-// The receipt's first line discloses which realization actually ran, so a run under the memo is
-// visible as such rather than assumed.
 data fleet_health_realization_env: NonEmptyStr = "GUNBC_EVAL_MEMO" as NonEmptyStr
 
 fn realization_line() -> String {
@@ -222,9 +183,6 @@ fn realization_line() -> String {
   }
 }
 
-// THE RECEIPT IS AN ARTIFACT, NOT ONLY A MESSAGE. A nonzero exit carries the rendered receipt as its
-// reason; the same text is written to the path named by this variable when it is set, so a green run
-// leaves a durable record too. Unset means no file, which is the operator's choice, not a failure.
 data fleet_health_receipt_env: NonEmptyStr = "GUNBC_FLEET_HEALTH_RECEIPT"
 
 fn write_receipt(rendered: String) -> Bool {
@@ -234,8 +192,6 @@ fn write_receipt(rendered: String) -> Bool {
   }
 }
 
-// THE ENTRY. Exit 0 only when the whole fleet is satisfied; every other answer is nonzero and the
-// receipt says which hosts and why. Read only end to end.
 fn fleet_health_check() -> ProcessExit
 {
   match fleet_health_goals() {

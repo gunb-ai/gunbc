@@ -15,12 +15,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// ONE CHAIN, NOT THREE RECORDS (operator kernel-type layer rule, 2026-10-18): std.float Float's meaning
-// (std.kernel_type_denotation, binary64), its Rust binding (gunbc.rust_source_type_bindings, keyed on the
-// declaration) and the Rust primitive's parameters (extdeps.languages.rust.primitives) are read together by
-// rust_declaration_float_verdict for the SAME declaration. The production tables hold; each way the chain can
-// break refuses with its own cause.
-
 fn cfr_float() -> DeclarationRef {
   decl_ref(module_path: "std.float", decl_name: "Float")
 }
@@ -61,9 +55,6 @@ test fn a_declaration_with_no_meaning_refuses_as_undenoted_holds() -> Bool {
   cfr_is(v: rust_declaration_float_verdict(declaration: cfr_float(), rows: rust_source_type_binding_rows, denotations: [kernel_type_denotation_row(kernel_name: "Float", declaration: decl_ref(module_path: "std.other", decl_name: "Float"), meaning: BinaryInterchangeFormatMeaning { format: binary64 })]), want: "undenoted")
 }
 
-// TWO MEANINGS FOR ONE DECLARATION REFUSE, IN EITHER ORDER: the binding is the correct f64 and one of the two rows
-// is the correct binary64, but the meaning's authority is contradictory, so the consistency judgment certifies
-// neither and the order the rows happen to be in cannot change that.
 fn cfr_two_meanings(first_binary64: Bool) -> RustDeclarationFloatVerdict {
   let b64 = kernel_type_denotation_row(kernel_name: "Float", declaration: cfr_float(), meaning: BinaryInterchangeFormatMeaning { format: binary64 })
   let b32 = kernel_type_denotation_row(kernel_name: "Float", declaration: cfr_float(), meaning: BinaryInterchangeFormatMeaning { format: binary32 })

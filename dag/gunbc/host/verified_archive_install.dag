@@ -28,28 +28,10 @@ import gunbc.host.host_effect_realize {
 import std.roster_frontier { FrontierRow, PathSubject }
 import gunbc.non_fold_residue { nfr_dissolve_owning_fold, nfr_reason_typed_census_ca5ed1724b }
 
-// FETCH, VERIFY, THEN INSTALL -- ONE FOLD FOR EVERY CONVERGE THAT PLACES A DOWNLOADED ARCHIVE ON A
-// HOST. gunbc.runner.runner_microvm_host_ready wrote this sequence inline for the Firecracker release; the
-// browser toolchain (gunbc.runner.runner_browser_toolchain) needs it five times over, and a second inline
-// copy would be two authorities for "an archive whose bytes were not verified is never unpacked"
-// (operator condition on the RunnerBrowserToolchainConverge ruling, 2026-09-28: extract, never
-// copy). Both converges now call this.
-//
-// THE PIN IS TYPED BY WHO PUBLISHED IT, because the two upstream forms verify through different
-// authorities and neither is a rendering of the other: a sha256 hex (a release's SHASUMS file, or a
-// receipt of this repository's own observation) goes through extdeps.tools.sha256sum, and an npm SRI
-// wire goes through extdeps.npm's decoder and gunbc.package_delivery's sha512 admission -- the route
-// the Codex package delivery already uses, so npm integrity has one verifier in this corpus.
 type ArchiveDigestPin
   = ArchiveSha256 { hex: NonEmptyStr }
   | ArchiveNpmIntegrity { wire: NonEmptyStr }
 
-// UNVERIFIABLE IS NOT MISMATCH. A broken mktemp, an unreadable file or a pin wire this decoder does
-// not accept establishes nothing about the archive's bytes; reporting it as a mismatch would send an
-// operator to distrust a download that may be fine, and reporting it as a match would be the
-// fabricated arm. ArchiveSha256 over LocalShell stays on sha256sum_verify_via_shell for the same
-// LocalExec byte-identity reason as run_archive_commands; other transports hash where the bytes
-// sit.
 type ArchiveDigestVerdict
   = ArchiveDigestMatches
   | ArchiveDigestMismatch
@@ -81,12 +63,6 @@ fn host_effect_commands_exit(commands: List<ArgvCommand>, transport: HostEffectT
   )
 }
 
-// LocalShell is not the host-effect LocalShell arm. The three in-tree callers must stay
-// byte-identical to the pre-change command_runner LocalExec sequence (exit, refusal, and
-// sequencing). Routing LocalShell through run_argv_over_host_effect_transport would be a
-// different runner on the same host. Stated divergence: LocalExec for LocalShell; the
-// dispatcher for every other HostEffectTransport. sha256sum_verify_via_shell is the same
-// split for ArchiveSha256; npm LocalShell-only is a different reason (wrong-machine hash).
 fn run_archive_commands(commands: List<ArgvCommand>, transport: HostEffectTransport) -> ProcessExit {
   match transport {
     LocalShell => run_shell_commands(commands: commands, transport: LocalExec)
@@ -146,10 +122,6 @@ fn verify_archive_digest(archive: NonEmptyStr, pin: ArchiveDigestPin, transport:
   }
 }
 
-// FOUR REFUSALS, EACH A DIFFERENT PLACE TO LOOK. Only ArchiveInstalled ran the install commands, and
-// the two digest arms are reached having run NONE of them: the install sits in the Matches arm of a
-// match, so it is a branch rather than an argument and cannot be evaluated for an archive that did
-// not verify.
 type VerifiedArchiveInstallOutcome
   = ArchiveInstalled
   | ArchiveFetchRefused { archive: NonEmptyStr, reason: String }
@@ -199,16 +171,6 @@ fn verified_archive_install_text(outcome: VerifiedArchiveInstallOutcome) -> Stri
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// STAGING A SET OF ARCHIVES INTO ONE TREE, AND PUBLISHING IT
-// ---------------------------------------------------------------------------------------------
-
-// ONE PROCEDURE FOR EVERY CONVERGE THAT BUILDS A TREE FROM PINNED ARCHIVES (gunbc.runner.runner_browser_toolchain
-// and gunbc.runner.runner_qemu_toolchain). What differs between them is DATA -- which
-// archives, how each unpacks -- so it is carried on the record, never forked into a second fold: an
-// archive is kept at <archives dir>/<file_name> (a relative path, so a Debian pool path keeps its
-// directories), and its extraction is one of the arms below. What each caller ADMITS before publishing
-// (a pinned tree digest, or nothing beyond the per-archive pins) stays the caller's.
 type ArchiveExtraction
   = ExtractTar { strip_components: Int }
   | ExtractZip
@@ -277,7 +239,6 @@ fn archive_placements_text(ps: List<ArchivePlacement>) -> String {
   join(map(ps, a => join([a.archive as String, "=", verified_archive_install_text(outcome: a.outcome)], "")), " ")
 }
 
-// A RETAINED ARCHIVE WHOSE BYTES STILL VERIFY IS NOT RE-FETCHED: the same fold runs with no fetch leg.
 fn stage_archive_wet(archives_dir: String, staging: String, a: StagedArchive, transport: HostEffectTransport) -> ArchivePlacement {
   let path = staged_archive_path(archives_dir: archives_dir, a: a)
   let retained = match verify_archive_digest(archive: path as NonEmptyStr, pin: a.pin, transport: transport) { ArchiveDigestMatches => true  _ => false }
@@ -293,7 +254,6 @@ fn stage_archive_wet(archives_dir: String, staging: String, a: StagedArchive, tr
   }
 }
 
-// IN ORDER, AND THE FIRST REFUSAL STOPS THE REST.
 fn stage_archives_wet(archives_dir: String, staging: String, archives: List<StagedArchive>, transport: HostEffectTransport) -> List<ArchivePlacement> {
   fold(archives, init: [], f: (acc, a) =>
     if fold(acc, init: true, f: (ok, p) => ok && archive_placement_holds(p: p)) {
@@ -307,9 +267,6 @@ fn archives_all_staged(ps: List<ArchivePlacement>, archives: List<StagedArchive>
   length(ps) == length(archives) && fold(ps, init: true, f: (ok, p) => ok && archive_placement_holds(p: p))
 }
 
-// PUBLICATION ONLY EVER FILLS AN ABSENT PATH: `mv -T <stage> <root>` fails if anything occupies
-// <root> by then (a competing converge that published first), and the caller's readback judges it.
-// LocalShell publish is LocalExec capture for the same byte-identity reason as run_archive_commands.
 fn publish_staged_tree_command(staging: String, root: String) -> ArgvCommand {
   mv_exact_destination_command(source: staging, destination: root)
 }

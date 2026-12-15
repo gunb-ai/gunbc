@@ -43,13 +43,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// The authorized-user ADC document is a JSON object, so the seam from a file to
-// these three fields is read-then-decode over two authorities that already
-// exist. A `transport file` carries bytes and models eight channels; naming a
-// document key as a channel would mint a gcp-specific one beside them (gunbc.design_argument::single_authority), and
-// a bytes channel additionally cannot carry that `client_secret` and
-// `refresh_token` are Secret while `client_id` is String -- the distinction this
-// record keeps.
 type GcpApplicationDefaultCredentials {
   client_id: String
   client_secret: Secret
@@ -132,12 +125,6 @@ fn adc_document_from_json(doc: JsonValue) -> AdcDocumentDecodeOutcome {
   }
 }
 
-// The document is SECRET-BEARING as a whole, not merely in the two fields the
-// record marks: it carries client_secret and refresh_token verbatim. Taking it
-// as Secret keeps the marking at the seam where the bytes actually cross, rather
-// than re-establishing it only on the way out -- an unmarked String parameter
-// here would drop the distinction one layer above the place this module exists
-// to preserve it. The unwrap is confined to this function.
 fn decode_adc_document(document: Secret) -> AdcDocumentDecodeOutcome {
   match parse_json_document(s: document as String) {
     JsonDocumentUnreadable { gap: _ } => AdcDocumentDecodeRefused { cause: AdcDocumentNotJson }

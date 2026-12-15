@@ -19,11 +19,6 @@ import gunbc.roadmap.roadmap_launch_admission {
   launch_graph_of_projection, launch_lookup_node, LaunchGraphStanding, LaunchNodeFound, LaunchNodeLookupRefused,
 }
 
-// THE REVIEWED ORDER ROWS AS DATA. The lab holds six order rows: the first five, spent or expired, and the sixth,
-// which names the one node and the lab and is the only one unexpired inside its window. The clock is a supplied
-// reading inside the sixth order's window, and the control reads the same rows after its expiry, where no lab order
-// is unexpired, so the count is computed from the rows and not assumed. Every used order is refused there.
-
 data ordered_node: String = "acceptance-recorder-four-positional-call-is-accepted-closing-contract"
 data ordered_node_parent: String = "acceptance-recorder-four-positional-call-is-accepted"
 data ordered_order_id: String = "srv1-lab-first-rehearsal-6"
@@ -122,15 +117,6 @@ test fn the_one_lab_order_names_exactly_this_node_and_instance_and_is_the_only_u
     }
 }
 
-// THE ORDERED NODE RESOLVES IN THE DISPATCH'S OWN LOOKUP, AND ONLY WHILE THE PLAN DERIVES IT. The order dispatch
-// resolves its node through launch_graph_of_projection and launch_lookup_node over the instance's plan projection,
-// folded from the declared source and the instance's event history. The node is a DERIVED closing-contract task
-// (closing_contract_task_for), minted only while its parent is startable with the contract as its one gap. Its
-// parent, acceptance-recorder-four-positional-call-is-accepted, declares no open dependency, so with an empty history the node
-// is found and its parent is Closes on that row; the parent itself is found without a Closes parent; an id nothing
-// derives is unknown. With the parent supplied as retired, the plan carries no parent to close, no task is derived,
-// and the same lookup answers unknown, so the order cannot start a node its instance's plan does not show. On the
-// lab the lookup runs over the lab's own history (roadmap_plan_projection_for_instance).
 fn graph_with_retired(ids: List<RoadmapNodeId>) -> LaunchGraphStanding {
   launch_graph_of_projection(proj: roadmap_authority_projection(
     history: RoadmapAcceptanceEventHistoryLoaded { events: [] },

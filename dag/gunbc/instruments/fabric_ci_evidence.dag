@@ -44,10 +44,6 @@ type FabricCiEvidenceDecode
   = FabricCiEvidenceDecoded { value: NonEmptyStr }
   | FabricCiEvidenceUndecodable { cause: FabricCiDecodeRefusal }
 
-// WHY A WIRE REFUSES, AND WHERE. The wire is the prefix then one six-hex-digit word per Unicode
-// scalar, so a word is refused either because it is not six hex digits or because its value is not
-// a scalar (std.unicode.scalar NotUnicodeScalar, carried as decoded, never defaulted). `at` is the
-// word's offset in the wire.
 type FabricCiDecodeRefusal
   = FabricCiWireUnframed
   | FabricCiWireEmpty
@@ -85,7 +81,6 @@ fn fabric_ci_framed_coordinates(values: List<NonEmptyStr>) -> NonEmptyStr {
   })
 }
 
-// Shell-crossing collections enter content hashing only after every coordinate has a canonical NonEmptyStr projection.
 fn fabric_ci_shell_crossing_coordinates_hash(values: List<NonEmptyStr>) -> ContentHash {
   content_hash_of_value(value: fabric_ci_framed_coordinates(values: values))
 }

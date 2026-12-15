@@ -67,10 +67,6 @@ import std.optional { Present }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// The fallback still does not refuse: it substitutes git's NULL id. What it removes is the widening --
-// the old arm cast ARBITRARY text into a nominal type, which has no declared conversion route (the
-// native emitter refuses the pair) and which admitted any string as an object id. The new arm can name
-// one id only, the one meaning "no such tree". A refusing fixture helper is a separate change.
 fn converge_cli_drift_fixture_oid(hex: String) -> GitObjectId {
   match git_object_id_from_untagged_hex(hex: hex) {
     Present { value: oid } => oid
@@ -78,13 +74,6 @@ fn converge_cli_drift_fixture_oid(hex: String) -> GitObjectId {
   }
 }
 
-// THE OPERATOR-FACING REMEDY MUST NAME AN OPERATION THE REPOSITORY WOULD ACTUALLY PERFORM. This arm
-// told a human "tree-sync is the catch-up realization" while gunbc.live_deploy.deployed_tree_report
-// BLOCKS exactly that: a tree-only publication flips the launch admission's revision gate
-// (gunbc.roadmap.roadmap_launch_admission launch_gate_revision) to admitting while the
-// installed binary is still old, so the next tick dispatches a mixed realization never admitted as a
-// release. The typed verdict was correct throughout, which is why nothing caught it -- no consumer of
-// the VERDICT was wrong, only the sentence a human acts on, and this fn had no witness at all.
 test fn witness_converge_cli_drift_reason_does_not_prescribe_tree_only_sync() -> Bool {
   let d = converge_cli_drift_fixture_oid(hex: "1111111111111111111111111111111111111111")
   let l = converge_cli_drift_fixture_oid(hex: "2222222222222222222222222222222222222222")
@@ -98,8 +87,6 @@ test fn witness_converge_cli_drift_reason_does_not_prescribe_tree_only_sync() ->
   }
 }
 
-// The converged arm must stay SILENT -- a reason on a converged standing would put a remedy in front
-// of an operator who has nothing to remedy.
 test fn witness_converge_cli_converged_standing_offers_no_remedy() -> Bool {
   match converge_cli_revision_reason(
     standing: RevisionConverged {
@@ -124,26 +111,6 @@ test fn witness_converge_cli_srv3_routes_to_slice1_not_realize_frontier() -> Boo
     && !converge_cli_routes_to_slice1(host: "srv2")
 }
 
-// THE CAUSE THIS ASSERTS HAS NOW CHANGED FOUR TIMES, AND THE ROW IS KEPT BECAUSE THE INVARIANT
-// UNDER IT HAS NOT. srv2 first refused because gunbc.host_converge_realize found an unimplemented
-// knob target and said so in prose containing its own module name; then because the converge-side
-// in-process apply was withdrawn outright; and now because its runner deployment refuses at the
-// PLAN, so no converge target is built for it at all. Every version is a fail-closed refusal with
-// applied == 0, and each has been strictly stronger than the last: the first depended on which knob
-// targets happened to be unmodelled, the second on the apply path, the third on whether the host's
-// session reservation could be established, and this one on a DECIDED width. Since the operator's
-// 2026-12-13 rulings (gunbc.design_ruling srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13,
-// srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13) srv2's reservation is
-// established and its CI width is a ruled zero, and the runner deployment refuses a zero width by name:
-// there is no slot to divide the runner CPU among, so no converge target is built for it.
-//
-// WHAT THIS ROW EXISTS TO CATCH IS THE STATE IT WOULD HAVE SILENTLY BECOME. When the plan moved to
-// per-host refusal, srv2 stopped appearing among the derived converge targets, and the CLI's Absent
-// arm reported it as UnknownHost -- an enrolled, known, correctly-refused host rendered as an
-// identity outside the fleet. That is the conflation this module already split once (see the
-// applicability note in gunbc.fleet.fleet_converge_cli), reintroduced one host over. So the assertion
-// pins the CAUSE, not just the refusal: a row asserting only "srv2 fails closed with applied == 0"
-// would have passed against exactly the defect being removed, because UnknownHost fails closed too.
 test fn witness_converge_cli_run_srv2_is_enrolled_but_deployment_refused() -> Bool {
   let host_knobs = converge_cli_run_host_knobs(host: "srv2")
   let r = converge_cli_run(host: "srv2")
@@ -316,33 +283,11 @@ test fn witness_converge_cli_output_projects_receipt_and_exit_signal() -> Bool {
     }
 }
 
-// Atomic publication: staging file lives beside the final receipt so rename(2) needs
-// directory write permission only — superseding a root-owned stale file without elevation.
 test fn witness_fleet_converge_receipt_staging_path_same_directory_as_final() -> Bool {
   fleet_converge_receipt_staging_path(host: "srv1") == "/opt/gunbc/receipts/srv1-converge-receipt.staging"
     && fleet_converge_receipt_path(host: "srv1") == "/opt/gunbc/receipts/srv1-converge-receipt.txt"
 }
 
-// Join 1 (operator verdict) — construction rework 2026-08-10, the gunbc.design_argument::fail_closed empty-observation
-// narrow. converge_cli_receipt_join_revision MEETS the knob verdict with the revision
-// standing (converge_verdict_meet), and the RENDERED converge-receipt line is derived from
-// that joint — so a knob run that converged its knobs but never observed the desired
-// revision renders verdict=absent on line 1, NOT converged. This is the exact srv1 defect
-// (applied=0 drifted=0 verdict=converged persisted while the revision was unobserved, and
-// the collector then folded it as converged). RED both directions: an unobserved/drifted
-// standing must never render verdict=converged on the receipt line, and a converged standing
-// must pass the knob verdict through. The end-to-end clause feeds the joint line back through
-// the collector's own parser (parse_converge_receipt_line) and asserts the collector reads
-// NOT-converged — the narrow is closed at the seam the collector actually reads. Also asserts
-// the converge-revision line now carries the OBSERVATION as evidence (observed=/drift/
-// unobserved), never a second verdict= token, so the receipt holds exactly one verdict.
-// The knob run is the srv1 shape: converged with nothing to apply. Against it the joint is
-// exercised on all three revision standings — converged passes the knob verdict through,
-// drift demotes to drifted, and unobserved demotes to absent, each checked on the emitted
-// line as well as the verdict so a line that still said converged could not pass. The
-// end-to-end leg feeds the joint unobserved line back through the collector's OWN parser,
-// because the narrow this claim closes lived at the seam the collector reads rather than in
-// the verdict itself.
 test fn witness_self_receipt_verdict_is_joint_never_false_converged() -> Bool {
   let a = revision_fixture_oid(hex: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
   let b = revision_fixture_oid(hex: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
@@ -370,17 +315,6 @@ test fn witness_self_receipt_verdict_is_joint_never_false_converged() -> Bool {
     && !string_contains(s: converge_cli_revision_line(standing: RevisionUnobserved { cause: "x" }), pattern: "verdict=")
 }
 
-// The meet's FULL table, all nine pairs. The joint-verdict witness above drives only the
-// a=VerdictConverged row, so the a=Drifted row -- where the fold carried a wildcard arm
-// until the totalling in this change -- had no executing consumer at all. A wildcard is
-// exactly the shape a later variant silently joins, and the nfr census counted this site
-// as un-migrated modeling for that reason; the enumeration only preserves behaviour if
-// something asserts what the behaviour IS, so the table is the evidence and not the note.
-//
-// Read as a lattice VerdictAbsent < Drifted < VerdictConverged: the meet is the weaker of the two,
-// commutative, idempotent, with VerdictConverged as the identity and VerdictAbsent absorbing. The
-// clauses run in that order: VerdictAbsent absorbing from either side, then the Drifted row the
-// wildcard used to answer, then converged reachable only when both sides are converged.
 test fn witness_converge_verdict_meet_is_total_over_every_pair() -> Bool {
   converge_verdict_label(v: converge_verdict(effective: "", expected: "x")) == "absent"
     && converge_verdict_label(v: converge_verdict_meet(a: VerdictAbsent, b: VerdictAbsent)) == "absent"
@@ -404,18 +338,6 @@ fn revision_fixture_oid(hex: String) -> GitObjectId {
   }
 }
 
-// THE SOLD SPARK SLOTS STAY OUT OF CONVERGENCE, AND MAY NEVER TAKE THE SPARK ROUTE.
-// #gunbc.spark.dgx_procurement::dgx_spark_disposed_units records that every procured DGX Spark
-// - srv5 and srv6 among them - was sold, under the operator allocations
-// #gunbc.spark.dgx_procurement::dgx_spark_group_a_sale_2026_10_07 (basis: "Group A (fabric cage
-// 1: srv5-srv8) is turned down and the units are sold and wiped; remove them from fleet config and
-// convergence") and #gunbc.spark.dgx_procurement::dgx_spark_group_b_sale_2026_10_10 ("none may
-// remain a reachable fleet host"). So the fleet converge CLI must keep typing a sold slot as outside
-// the fleet, must refuse it with a NAMED cause, must never report it converged, and must never route
-// it through the Spark seam. If a producer for a sold slot is ever wired, this claim turns red - the
-// guard is on the operator's ruling, not on a pending producer.
-// One sold slot: outside the fleet, not converged, and refused by a NAMED cause that is not a Spark
-// cause; the Spark arms are the ones the operator's sale rulings put out of reach.
 fn sold_spark_slot_stays_out_of_convergence(host: String) -> Bool {
   let r = converge_cli_run(host: host)
   match fleet_converge_applicability(host: host) {
@@ -459,9 +381,6 @@ test fn witness_converge_cli_fleet_compute_hosts_include_srv1_through_srv4() -> 
     && !converge_cli_is_fleet_compute_host(host: "srv5")
 }
 
-// A SELECTOR RESOLVES TO THE STABLE IDENTITY BEFORE ANYTHING ROUTES. The drawn name "damien" and the
-// opaque identity both resolve to host-183527, the legacy srv1 still resolves to itself, and an
-// unallocated selector is returned unchanged so the applicability refuses it by name.
 test fn converge_cli_selector_resolves_through_the_naming_authority() -> Bool {
   converge_cli_resolve_self(host: "damien") == "host-183527"
     && converge_cli_resolve_self(host: "host-183527") == "host-183527"
@@ -469,8 +388,6 @@ test fn converge_cli_selector_resolves_through_the_naming_authority() -> Bool {
     && converge_cli_resolve_self(host: "nobody-here") == "nobody-here"
 }
 
-// THE PROVIDER GUEST TAKES ITS OWN ROUTE, carrying its enrollment, and an owned host keeps the route
-// it had -- the guest route is selected by backing, not by a host-name arm.
 test fn converge_cli_routes_a_provider_guest_to_adoption() -> Bool {
   let guest = match fleet_converge_applicability(host: "host-183527") {
     ConvergeProviderGuestRoute { intent: e } => (e.host as String) == "host-183527"

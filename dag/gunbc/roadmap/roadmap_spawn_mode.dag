@@ -11,16 +11,6 @@ import gunbc.roadmap.roadmap_operator_order {
   GateClockRead, GateClockUnreadable, GateClockNotRead, gate_clock_not_read_detail,
 }
 
-// RLM-1 (docs/plans/roadmap-launch-mvp-plan.md (deleted 2026-11-08) section 3): the belt's run state and the launch
-// admission's spawn mode were ONE concept, migrated at the root (gunbc.design_argument::replacement_migration replacement migration) --
-// BeltRunState = Running | Paused is gone and SpawnMode stands where it stood. Paused: no work starts
-// except what one reviewed operator order admits (work_gate below). ManualReady (the default): the operator may start a
-// Ready node through the shared launch admission; the timer may not start new work, while its
-// reconciliation (teardown of departed members), verification, publication and cleanup continue --
-// so the reconciler still runs and only the launch admission (gunbc.roadmap.roadmap_launch_admission
-// launch_gate_cause) withholds the timer's spawns. AutomaticReady: the timer starts Ready nodes up
-// to capacity, the retired default. The default value is roadmap_belt_production_spawn_mode; each instance declares its own (belt_spawn_mode).
-
 type SpawnMode
   = Paused
   | ManualReady
@@ -43,11 +33,6 @@ fn spawn_mode_of_label(label: String) -> SpawnMode? {
   }
 }
 
-// WHO ASKS A LAUNCH. Operator and Timer are the two ordinary causes; OperatorOrder is a start under one
-// reviewed operator order row (gunbc.roadmap.roadmap_operator_order OperatorOrder), and it is the only
-// launch a Paused instance admits. The cause lives here, beside the mode, because the work gate below
-// decides every cause in every mode and the launch admission (gunbc.roadmap.roadmap_launch_admission)
-// consumes it.
 type LaunchCause
   = Operator
   | Timer
@@ -63,7 +48,6 @@ fn launch_cause_label(c: LaunchCause) -> String {
   }
 }
 
-// The cause's KIND, without the order id: what the admission contract enumerates.
 fn launch_cause_kind_label(c: LaunchCause) -> String {
   match c {
     Operator => "operator"
@@ -85,19 +69,6 @@ fn launch_cause_of_label(label: String) -> LaunchCause? {
   }
 }
 
-// ── THE WORK GATE ───────────────────────────────────────────────────────────────────────────────
-//
-// THE ONE ANSWER TO "MAY THIS WORK START NOW ON THIS INSTANCE?" for every kind of work the belt, root's
-// attempt-unit drain and the publication path start. Each start site asks it WHEN IT STARTS, with the
-// evidence it read then; nothing reuses a verdict from queue time. The launch admission's cause gate
-// (gunbc.roadmap.roadmap_launch_admission launch_gate_cause) is its launch arm, so there is one policy.
-//
-// Paused means what the mode says: no work starts, except the four starts one operator order admits --
-// the order's own launch, operator-started steps on the attempt it minted, the root start of that
-// attempt's worker unit, and that attempt's publication request. ManualReady and AutomaticReady keep
-// their existing launch rules and admit every other kind; an OperatorOrder launch needs a valid order
-// in every mode. The decision is pure: reading the evidence is the caller's effect, and evidence that
-// could not be read arrives as a value that refuses.
 type OperatorStepKind
   = StepCapture
   | StepVerify
@@ -154,9 +125,6 @@ fn work_start_label(w: WorkStart) -> String {
   }
 }
 
-// The durable evidence the gate decides over, read by the caller: the instance it runs on, the order rows
-// and the clock, and the first attempt slot of the node the work names (FirstAttemptNotObserved for work
-// that names no node, or whose check does not read it).
 type WorkGateStanding {
   instance_id: NonEmptyStr
   orders: OperatorOrderEvidence
@@ -197,7 +165,6 @@ fn work_withhold(work: WorkStart, cause: WorkWithheldCause) -> WorkGateVerdict {
   WorkWithheldBy { withheld: WorkWithheld { work: work, cause: cause } }
 }
 
-// An order launch: the order must be honoured for this instance and node, in every mode.
 fn work_gate_order_launch(work: WorkStart, order_id: NonEmptyStr, node_id: RoadmapNodeId, standing: WorkGateStanding) -> WorkGateVerdict {
   match operator_order_authorize(order_id: order_id, instance_id: standing.instance_id, node_id: node_id, evidence: standing.orders) {
     OrderHonoured { order: _ } => WorkPassed
@@ -205,8 +172,6 @@ fn work_gate_order_launch(work: WorkStart, order_id: NonEmptyStr, node_id: Roadm
   }
 }
 
-// Work on the attempt an order minted: the node's first attempt slot names an order row for this instance
-// and node, and the work's attempt is that order's attempt.
 fn work_gate_order_attempt(work: WorkStart, node_id: NonEmptyStr, attempt_key: NonEmptyStr, standing: WorkGateStanding) -> WorkGateVerdict {
   match operator_order_of_first_attempt(instance_id: standing.instance_id, node_id: node_id as RoadmapNodeId, first_attempt: standing.first_attempt, orders: standing.orders.orders) {
     OrderRefused { refusal } => work_withhold(work: work, cause: WithheldOrderRefused { refusal: refusal })
@@ -223,8 +188,6 @@ fn work_gate_is_orders_attempt(work: WorkStart, attempt_key: NonEmptyStr, order:
   }
 }
 
-// The order's worker unit: its attempt, ordinal 0, and the order still unexpired at the clock -- a request
-// that waited past the order's expiry (a crash, a boot drain) does not start a worker nobody is watching.
 fn work_gate_order_unit(work: WorkStart, node_id: NonEmptyStr, attempt_key: NonEmptyStr, ordinal: Int, standing: WorkGateStanding) -> WorkGateVerdict {
   if ordinal != 0 {
     work_withhold(work: work, cause: WithheldNotTheFirstUnit { ordinal: ordinal })
@@ -250,8 +213,6 @@ fn work_gate_order_unit(work: WorkStart, node_id: NonEmptyStr, attempt_key: NonE
   }
 }
 
-// The ordinary launch rule, unchanged: AutomaticReady admits both causes, ManualReady only the operator,
-// Paused neither.
 fn work_gate_ordinary_launch(work: WorkStart, cause: LaunchCause, mode: SpawnMode) -> WorkGateVerdict {
   match mode {
     Paused => work_withhold(work: work, cause: WithheldByMode { mode: mode })
@@ -265,11 +226,6 @@ fn work_gate_ordinary_launch(work: WorkStart, cause: LaunchCause, mode: SpawnMod
   }
 }
 
-// WHAT THE GATE CONSULTS for one start, beside the gate so the two cannot drift: the readers
-// (gunbc.roadmap.roadmap_work_gate_read) read the clock and the node's first attempt slot only where this says
-// the gate decides over them. An order's launch consults the order at the clock in any mode; an order's attempt
-// work on a Paused instance consults the order at the clock and the node's first attempt; every other start
-// consults neither, so it depends on no clock and no store.
 type WorkGateConsultation
   = ConsultsNoOrder
   | ConsultsOrderAtClock
@@ -333,11 +289,4 @@ fn work_gate(mode: SpawnMode, work: WorkStart, standing: WorkGateStanding) -> Wo
   }
 }
 
-// THE DEFAULT AN INSTANCE CARRIES UNLESS IT DECLARES OTHERWISE. Spawn mode is a per-instance fact read
-// through the instance (gunbc.roadmap.roadmap_dashboard_instance HostDashboardInstance.belt_spawn_mode),
-// exactly as belt concurrency is (gunbc.design_ruling belt_concurrency_is_a_per_instance_fact); this row is
-// the value every instance that does not override carries. The srv1 lab overrides it
-// (gunbc.design_ruling lab_is_paused_under_one_operator_order_2026_12_02). It lives in this leaf module,
-// not in gunbc.roadmap.roadmap_belt, because the instance record must name the type and roadmap_belt
-// already imports the instance module (an import cycle the other way).
 data roadmap_belt_production_spawn_mode: SpawnMode = ManualReady

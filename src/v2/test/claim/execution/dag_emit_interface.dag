@@ -22,16 +22,6 @@ import v2.std.text { String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE DAG EMIT, CLAIMED AT ITS OWN INTERFACES (gunbc.design_argument::single_authority, a witness discriminates at one
-// interface). Each claim supplies its input instead of parsing a source: a parse of any construct
-// larger than a one-line data declaration exceeds the new-witness budget on its own, and the
-// parse is not this module's subject. The real route -- parse, emit, re-ingest -- is the
-// inhabitance claim in v2.test.claim.execution.dag_grammar_backward_round_trip, which also carries the
-// missing-production red over the real grammar.
-
-// SPELLING: a decoded string value re-encodes to a lexeme the decoder reads back as that value. The
-// encoder and decoder share dag_string_escapes, so a value carrying every escape row's scalar is the
-// discriminating input: writing it raw, or unquoted, does not decode to it.
 fn ei_string_survives(value: String) -> Bool {
   match dag_string_literal_encoded_optional(value: value) {
     Present { value: lexeme } =>
@@ -88,10 +78,6 @@ test fn a_literal_without_its_payload_refuses_by_name_holds() -> Bool {
   }
 }
 
-// THE KEY'S KIND IS ITS PRODUCTION. A supplied two-production grammar mirrors the real key choice: a
-// bare key is a lexeme-stamped identifier, a quoted key the class-stamped string terminal. The same
-// text, `Node`, emits bare under one stamp and quoted under the other, because the walk selects by
-// the stamp and never by the spelling.
 fn ei_edge(name: Symbol, target: Node) -> Edge { Edge { label: Authored { name: name }, target: target, declaration: NotADeclaration } }
 
 fn ei_conj(children: List<Edge>) -> Node { Node { kind: TypeNode { connective: Conj }, children: children, occurrence_id: OccurrenceSynthetic } }
@@ -147,10 +133,6 @@ test fn an_escaped_quoted_key_emits_escaped_holds() -> Bool {
   )
 }
 
-// LAYOUT THE GRAMMAR REQUIRES IS EMITTED, AND A REFUSAL ROW IS NEVER SELECTED. A one-production
-// grammar reads `a` then, after a line break, `b`; its tree must emit with the break, or re-ingest
-// would refuse the second token. A choice whose first arm is a `RefuseOnMatch` row emits through the
-// second arm, because a refusal row derives no tree.
 fn ei_single_production_root(expression: GrammarExpr) -> GrammarRoot {
   GrammarRoot {
     start: ^ei_layout,
@@ -185,9 +167,6 @@ test fn a_refusal_row_is_never_selected_backward_holds() -> Bool {
   )
 }
 
-// Doubling by concat is one pass per doubling (concat is the seed's free_call.concat, a push_str over
-// the arguments), so 17 doublings of "x" reach 131072 scalars without a loop whose own depth is the
-// length — the RED must not be measuring its fixture, only the lexer.
 fn ei_text_doubled(seed: String, doublings: Int) -> String {
   if doublings <= 0 {
     seed
@@ -196,19 +175,6 @@ fn ei_text_doubled(seed: String, doublings: Int) -> String {
   }
 }
 
-// A >=100,000-scalar string literal lexed natively. THE RED: the lexeme's body must reach the decoder
-// by SLICE. The shape this replaces unfolded the lexeme to scalars and rebuilt the body one Cons at a
-// time (skip + list_init), and list_init recursed once per member — so a literal past ~10^5 scalars
-// overflowed the seed interpreter. The producer that re-derives it (gunbc.design_argument::how_to_work: name the
-// instrument, never transcribe its output) is THIS claim run by the seed interpreter,
-// `gunbc --dry-run run --entry <this file> --function <this claim>` (the claim-batch binary that ran it
-// is deleted); on the replaced shape that run aborts by stack
-// overflow rather than answering false, which is what makes it the RED.
-// v2.test.claim.derived_roster_seed_agreement
-// rung_drop_standing_acquires_with_its_derived_roster hit the same depth through std.algebra list_init.
-// If framing or rebuilding ever returns to a per-scalar recursion, this claim dies by overflow, not by
-// a wrong answer — which is exactly what it is here to catch. The expected text is the doubled seed
-// unchanged: an all-"x" body carries no escape, so decode must be the identity over 131072 scalars.
 test fn dag_string_scalar_body_read_by_slice_reaches_the_decode_lane() -> Bool {
   let body = ei_text_doubled(seed: "x", doublings: 17)
   match dag_string_literal_decoded_text(lexeme: concat(concat("\"", body), "\""), occurrence_id: OccurrenceSynthetic) {
@@ -217,16 +183,6 @@ test fn dag_string_scalar_body_read_by_slice_reaches_the_decode_lane() -> Bool {
   }
 }
 
-// THE LEXER CROSSING PRESERVES FRAMING AT ITS BOUNDARIES. dag_string_framed_body_optional now reads
-// the lexeme's length, ends and slice through the ONE declared HostText crossing (fold the structural
-// lexeme once with std.coercion.unicode_scalar_fold, read with std.host_text string_length/char_at/
-// code_point/substring, cross the sliced body back with unicode_scalar_unfold) -- Option B, operator
-// ruling 2026-12-03. These boundaries are the witness that the crossing PRESERVES the framing answer
-// the host reads replace, and (multibyte row) that the host reads count SCALARS and compare CODE POINTS,
-// never bytes: a byte-indexed length would put the closing delimiter at the wrong offset and miss it.
-// char_at's Optional is honoured by these arms too: a position the length guard makes reachable that
-// the host nonetheless answers Absent for is a refusal here (false), not a silent pass. The lexemes use
-// \u{22} (the framing quote) so no source-level quote escaping can distort the scalar count.
 fn lexer_framed_is_absent(lexeme: String, open: Int, close: Int) -> Bool {
   match v2.extdeps.languages.dag.dag_string_framed_body_optional(lexeme: lexeme, open: open, close: close) {
     Absent => true
@@ -243,11 +199,11 @@ fn lexer_framed_body_is(lexeme: String, open: Int, close: Int, want: std.host_te
 
 test fn dag_string_framed_body_optional_crossing_preserves_framing_at_the_boundaries() -> Bool {
   lexer_framed_is_absent(lexeme: "", open: 34, close: 34)
-    && lexer_framed_is_absent(lexeme: "\u{22}", open: 34, close: 34)                   // one scalar -> n < 2
-    && lexer_framed_body_is(lexeme: "\u{22}\u{22}", open: 34, close: 34, want: "")      // two scalars, empty body
-    && lexer_framed_body_is(lexeme: "\u{22}a\u{22}", open: 34, close: 34, want: "a")    // framed single scalar
-    && lexer_framed_is_absent(lexeme: "abc", open: 34, close: 34)                        // unframed body
-    && lexer_framed_is_absent(lexeme: "\u{22}abc", open: 34, close: 34)                 // opens but does not close
-    && lexer_framed_is_absent(lexeme: "abc\u{22}", open: 34, close: 34)                 // closes but does not open
-    && lexer_framed_body_is(lexeme: "\u{300c}a\u{300d}", open: 12300, close: 12301, want: "a")  // multibyte delimiters: scalars, not bytes
+    && lexer_framed_is_absent(lexeme: "\u{22}", open: 34, close: 34)
+    && lexer_framed_body_is(lexeme: "\u{22}\u{22}", open: 34, close: 34, want: "")
+    && lexer_framed_body_is(lexeme: "\u{22}a\u{22}", open: 34, close: 34, want: "a")
+    && lexer_framed_is_absent(lexeme: "abc", open: 34, close: 34)
+    && lexer_framed_is_absent(lexeme: "\u{22}abc", open: 34, close: 34)
+    && lexer_framed_is_absent(lexeme: "abc\u{22}", open: 34, close: 34)
+    && lexer_framed_body_is(lexeme: "\u{300c}a\u{300d}", open: 12300, close: 12301, want: "a")
 }

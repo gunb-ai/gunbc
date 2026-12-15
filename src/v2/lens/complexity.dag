@@ -54,13 +54,6 @@ import v2.std.refinement {
 }
 import v2.std.witness { Holds, Violates, Witness }
 
-// ComplexityVariables is List<SizeVariable> with no Refined/Witness carrier. The admits predicate
-// is vacuous, so refine+Holds rewrap added no admission fact and under discovery (PR 7765) Witness
-// peels left Holds-wrapped lists that concat rejected as Record. complexity_lens returns
-// ComplexityAssessment (Established bound or Incomplete diagnostic) so discovery cannot nest an extra
-// Holds around an unestablished bound. dissolve-on: root-cause the discovery shared-index path that injected the
-// extra Holds layer.
-
 fn complexity_variables_admits(xs: List<SizeVariable>) -> Bool {
   true
 }
@@ -327,11 +320,6 @@ fn complexity_bound_dominates(a: ComplexityBound, b: ComplexityBound) -> Bool {
   }
 }
 
-// asymptotic_projection is AsymptoticCostProjection on ComplexityDerivedKernelClaim — DerivedKernel,
-// paired by v2.lens.enforcement.complexity_contract_subject with WallAfterGrounding / SingleAuthority.
-// Incomplete carries the cost fold's Violates diagnostic — a modeling gap that cannot enter
-// complexity_bound_dominates. Next-rung: gunbc.guarantee_stall.complexity_incomplete_assessment_stall.
-// OptimalityResidue is OutsideModeledGuarantee on complexity_optimality_boundary.
 data construction_justification: ConstructionJustification = ConstructionJustification {
   class: WallAfterGrounding { dissolves_to: SingleAuthority }
 }

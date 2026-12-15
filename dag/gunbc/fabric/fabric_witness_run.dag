@@ -40,10 +40,6 @@ import extdeps.bazel.label { Label, render_label }
 import extdeps.github.github { Repository, github_https_clone_url }
 import gunbc.gunbc_cli_command { gunbc_test_command }
 
-// Git commit and tree are separate GitObjectIds because they answer different questions: the commit
-// pins provenance/history while the verified tree pins bytes. A branch or working directory stays
-// representable at the input boundary so construction can return a typed refusal; it has no route to
-// Work. Lists are checked non-empty before hashing, so [] cannot become a plausible empty manifest.
 type VerifiedGitCommitTree sole_constructor {
   commit: GitObjectId
   tree: GitObjectId
@@ -72,24 +68,6 @@ type FabricCiSource
 
 type FabricCiEnvironmentEntry { name: NonEmptyStr, value: NonEmptyStr }
 
-// THE SUBJECT SAYS WHAT THE WORK IS FOR, so one spec family carries more than one job without one
-// name standing for two contracts (gunbc.design_argument::single_authority, meaning fork). The arm decides the program
-// namespace, the steps and the execution requirements; every other coordinate is the spec's.
-//
-// RequiredWitnessesBuild keeps the namespace, steps and requirements it had before the subject
-// existed, byte for byte, so its WorkKey does not move. Its repository is the one the Actions
-// checkout stands in, which is why that arm names none.
-//
-// The command is the subject's, not the spec's: the build lane runs one argv, while a claim set runs
-// one `gunbc test` argv per claim, derived from its labels, so a spec-level command would be a
-// second authority beside the claims, free to disagree with them.
-//
-// ClaimSetRun builds the exact source once and runs each `gunbc test` label against that build.
-// The claims are a FreeSemigroup because a run that promises no claim has nothing to receipt, and
-// they are declared Labels, rendered by extdeps.bazel.label, never spelled by the caller
-// (gunbc.gunbc_cli_command gunbc_test_command says why). The repository is typed because the run
-// fetches from it rather than standing in it. The requirements are the caller's because the
-// memory envelope is a fact of the claims selected, not of this binder: one label is not the floor.
 type FabricCiWorkSubject
   = ClaimSetRun { repository: Repository, claims: FreeSemigroup<Label>, requirements: ExecutionRequirements }
 
@@ -156,8 +134,6 @@ fn command_material(command: ArgvCommand) -> NonEmptyStr {
   )
 }
 
-// THE SUBJECT'S NAMESPACE, STEPS, SOURCE AND REQUIREMENTS. Each is a total match, so a new arm
-// cannot borrow another arm's contract by omission.
 fn fabric_ci_subject_namespace(subject: FabricCiWorkSubject) -> NonEmptyStr {
   match subject {
     ClaimSetRun { repository: _, claims: _, requirements: _ } => "gunbc.claim-set-run"
@@ -168,8 +144,6 @@ fn fabric_ci_claims(claims: FreeSemigroup<Label>) -> List<Label> {
   concat([claims.head], claims.tail)
 }
 
-// One step per claim, keyed by its rendered label, so a claim whose receipt is already admitted is
-// satisfiable on a rerun without re-running its siblings; the build is the shared step before them.
 fn fabric_ci_subject_steps(subject: FabricCiWorkSubject) -> List<WorkStep> {
   match subject {
     ClaimSetRun { repository: _, claims, requirements: _ } => concat(
@@ -182,8 +156,6 @@ fn fabric_ci_subject_steps(subject: FabricCiWorkSubject) -> List<WorkStep> {
   }
 }
 
-// The claim argv IS the program material, so the `gunbc test` shape is part of what the run IS:
-// a change to how a claim is invoked is a different Work even when the labels are unchanged.
 fn fabric_ci_subject_program(subject: FabricCiWorkSubject) -> NonEmptyStr {
   match subject {
     ClaimSetRun { repository: _, claims, requirements: _ } => fold(
@@ -207,10 +179,6 @@ fn fabric_ci_subject_requirements(subject: FabricCiWorkSubject) -> ExecutionRequ
   }
 }
 
-// Opaque contract name. Obligations are the structured field —
-// they used to be framed into the OutputContractRef string (content-serialised
-// meaning fork). Deleting that encoding is the cut; the roster no longer hides
-// in a name.
 fn fabric_ci_contract_from_materials(
   subject: FabricCiWorkSubject,
   source: NonEmptyStr,
@@ -307,49 +275,14 @@ fn floor_work_contract(source: SourceManifestRef) -> WorkContract {
   }
 }
 
-// THE SOURCE ROOTS ARE NOT THIS MODULE'S FACT. gunbc.ci.ci_layer_roots witness_layer_roots is the
-// authority -- the live workflow already folds it into its --source-root flags -- so a list here
-// was a fork of it, the violation one level above the one review 53848 caught. Consumed, not
-// redeclared.
-//
-// The argv is a TOTAL fold over that authority, so adding a root changes the command with nothing
-// to remember. An earlier revision hand-expanded the pairs and declared a substrate gap with a
-// dissolution trigger, on the grounds that one-to-two expansion needs a flat-map and the substrate
-// has neither flatten nor list destructuring. Both observations were true and the conclusion was
-// wrong: `fold` is exactly the primitive required, and the workflow module two files away already
-// used it for this job -- a language-layer gap declared without enumerating the language.
-
 fn floor_inputs_manifest_ref() -> ArtifactManifestRef {
   concat("gunbc.floor.inputs.source-roots:", join(witness_layer_roots, "+"))
 }
-
-// THE FLOOR IS MODELED AS AN ORDINARY PRICED DEMAND. NO PRICE IS CLEARED TODAY.
-//
-// The intent is unchanged: gunbc's own CI enters the market on the same terms as any other demand,
-// so the opportunity cost of our own work stays computable and the arbitrage -- run our CI on our
-// hardware, or sell that capacity and rent -- never degrades into a hand-maintained spreadsheet.
-// The budget ceiling is an argument for exactly that reason.
-//
-// No production caller clears a price with floor_offer_affordability or floor_buy_terms.
-//
-//// The fold stays as the modeled decision the broker will consume; deleting it would delete the
-// design, not the overstatement. It is described as UNCONSUMED, a countable gap. NEXT-RUNG
-// TRIGGER: a broker fold that selects a SupplierOffer for this Demand, putting affordability on
-// the live path.
-//
-// Control-plane work is a separately privileged class. That exclusion must not leak here: a floor
-// run is customer work that happens to be ours.
 
 fn floor_offer_fungibility<P>(offer: SupplierOffer<P>) -> OfferFungibility {
   offer_fungibility_for(requirements: floor_execution_requirements(), offer: offer)
 }
 
-// THE FLOOR'S GRANT DURATION IS AN ESTIMATE, NOT A MEASUREMENT. `~30 min wall` is the wall-clock
-// recorded for the three consecutive green
-// `--required-ci` runs on main (32203661157 and neighbors) -- a measured receipt -- but still an
-// ESTIMATE of what THIS run will take. EstimatedGrantDuration rather than ExactGrantDuration is
-// the only honest constructor, and it lets a rate-quoted offer land on AffordableUnderEstimate
-// instead of borrowing certainty ExactGrantDuration would claim.
 fn floor_grant_duration() -> GrantDuration {
   EstimatedGrantDuration { seconds: second(count: 1800) }
 }
@@ -366,18 +299,6 @@ fn floor_offer_affordability<P>(
     duration: floor_grant_duration(),
   )
 }
-
-// THE FLOOR'S DEMAND: where "ordinary priced demand" becomes a row someone can read.
-//
-// REUSE IS A POLICY ON THE DEMAND, NOT A PROPERTY OF THE WORK. The cutover runs with
-// terminal_receipt_may_satisfy = false and new_attempt_required = true, so an identical Work with
-// an accepted receipt still executes -- deliberately conservative while the floor's purity as a
-// function of the tree is unproven -- and expressed HERE rather than in the Work key, so turning
-// reuse on later edits a policy row, not what a Work IS. The plan's section 13 and its sign-off
-// conflated the two; the carriers never did, so no new modeling was needed.
-//
-// step_reuse_permitted stays TRUE: a materialization provider may accelerate a rerun. A build
-// cache making the second attempt faster is not a receipt.
 
 fn floor_satisfaction_requirement() -> SatisfactionRequirement {
   SatisfactionRequirement {
@@ -399,20 +320,6 @@ fn floor_buy_terms(
     maximum_buy_order: maximum_buy_order,
   }
 }
-
-// THE FLOOR HAS NO PRIVILEGE FIELD BECAUSE THERE IS NO LONGER A FIELD TO HAVE.
-//
-// This note used to read that priority_class is not a privilege escape -- the floor competes on
-// price, and a class orders demands that can all be afforded rather than admitting one that
-// cannot. Correct, and prose: the field was a String, nothing enforced it, and a witness could only
-// assert its spelling.
-//
-// The field is deleted (product.fabric.demand records why); product.fabric.contention derives the
-// ordering from the margin between what a buyer will pay and what serving them costs. The floor's
-// terms carry no rank, and there is no spelling in which gunbc jumps the queue: to win contention
-// it must post the better margin like every other buyer. If this ever became the field that let
-// gunbc jump the queue, the arbitrage would be lost and the opportunity cost of our own work would
-// stop being computable.
 
 fn floor_admission_terms(buy: BuyTerms, deadline: Timestamp?, objective: DemandObjective) -> AdmissionTerms {
   admission_terms(buy: buy, deadline: deadline, objective: objective)

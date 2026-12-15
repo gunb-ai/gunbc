@@ -47,9 +47,6 @@ fn pxe_subject() -> AdmittedBootSubject? {
   }
 }
 
-// CONDITION 1, the decision. The served image digest equal to the medium's binds; another digest is a typed refusal that names it. The sealed-evidence entry
-// (pxe_medium_edge_binding) is the one projection evidence.extraction.iso_digest into this decision; the sealed evidence is minted only by a live host read, so it is
-// exercised by the wet edge test, not here.
 test fn the_pxe_medium_binds_only_to_the_image_the_edge_extracted() -> Bool {
   match pxe_subject() {
     Absent => false
@@ -74,8 +71,6 @@ fn powered() -> MtCollins1BootActuationStage {
 }
 
 
-// CONDITIONS 2 AND 3. Establishment is held only from the run's own actuation stage past power-on AND a bound medium. RED: before power-on the same standing is not
-// observable; an unbound medium never holds it; a missing client offer ends typed; and none of those reads as a held delivery.
 test fn a_pxe_run_holds_delivery_only_when_established_after_power_on_on_a_bound_medium_and_every_other_end_is_typed() -> Bool {
   match site_pxe_edge_live_hash_of_hex(hex: mtcollins1_census_boot_medium.digest) {
     Absent => false
@@ -100,9 +95,6 @@ test fn a_pxe_run_holds_delivery_only_when_established_after_power_on_on_a_bound
   }
 }
 
-// THE ACTUATION ENTRY. RED 1: boot_control_route maps only the removable-media control to the virtual-media route, so a network subject never reaches the attach operations (the real
-// actuation matches on boot_control_route and attaches only on the virtual-media arm). RED 2: the entry's inputs carry the typed not-read edge evidence, so through the real run-record fold a powered
-// PXE run is an unbound medium that admits no success. RED 3: a medium whose digest is no sha256 yields no inputs. RED 4: the empty roster yields no target.
 test fn a_network_boot_never_reaches_virtual_media_and_with_no_edge_evidence_admits_no_success() -> Bool {
   let media_only = boot_control_route(control: BootFromRemovableMedia) == ActuateViaVirtualMedia && boot_control_route(control: BootFromNetworkPxe) == ActuateOverNetwork && boot_control_route(control: BootFromUefiHttp) == NoActuationRoute && boot_network_no_media_reason != boot_uefi_http_no_media_reason
   let unread = match pxe_run_inputs_without_edge_evidence(target: network_target, expected_site: operator_site, medium: mtcollins1_census_boot_medium) {
@@ -116,13 +108,10 @@ test fn a_network_boot_never_reaches_virtual_media_and_with_no_edge_evidence_adm
   media_only && unread
 }
 
-// The dispatch frontier names the entry that has no caller yet, and a trigger.
 test fn the_pxe_boot_dispatch_frontier_names_its_consumer_and_trigger() -> Bool {
   pxe_boot_dispatch_frontier.consumer.decl_name == "mtcollins1_pxe_boot_wet" && pxe_boot_dispatch_frontier.trigger.capability != "" && string_contains(s: pxe_boot_dispatch_frontier.trigger.capability, pattern: "cite_downloaded_edge_receipt")
 }
 
-// THE TARGET SELECTION over controlled rows (never the live roster, which is empty today and gains its row by the very change the frontier waits on): no row, a row for
-// another host, two rows for mtcollins1 and an unparsed MAC each give no target; exactly one parsed row bound to mtcollins1 gives a target carrying that MAC.
 data mac_a: String = "aa:bb:cc:dd:ee:01"
 data mac_b: String = "aa:bb:cc:dd:ee:02"
 
@@ -147,8 +136,6 @@ test fn the_pxe_target_is_the_one_parsed_row_bound_to_mtcollins1_and_otherwise_n
   none_empty && none_other && none_two && none_unparsed && picks_own
 }
 
-// THE NETWORK HANDOFF'S CLASSIFICATION comes from the typed outcome's reach: a not-admitted handoff (whose start reason differs from boot_handoff_not_issued's) is NotDriven,
-// records NotReached and owes no release-clear; a driven handoff that then failed at the power command is NetworkAttempted and owes it.
 fn handed_with(reach_outcome: BootHandoffReach) -> BootHandoffResult {
   BootHandoffResult {
     outcome: exit_failure(reason: "x"),
@@ -178,8 +165,6 @@ fn removable_subject() -> AdmittedBootSubject? {
   }
 }
 
-// THE EFFECT-BOUNDARY RED. The decision mtcollins1_boot_actuate consumes before any media-attach operation: a PXE subject is withheld from the attach with the network reason, while the
-// removable-media control (same host, same medium) is not withheld, so it does reach the attach. If the PXE subject were routed like the control, the first conjunct goes red.
 test fn a_pxe_subject_reaches_no_media_attach_where_the_removable_media_control_does() -> Bool {
   match pxe_subject() {
     Absent => false

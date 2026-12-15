@@ -15,11 +15,6 @@ import gunbc.fleet.fleet_ssh_access { fleet_automation_sa_email }
 import gunbc.assimilate.bmc_token_federation { bmc_assimilator_sa_email }
 import extdeps.google.sheets { sheets_serviceusage_api_id }
 
-// OBSERVING LAYER. These rows are receipts about a live GCP estate, not facts owned by
-// extdeps.cloud.gcp (gunbc.design_argument::single_authority: observations stay downstream of the observed upstream).
-//
-// THIS MODULE DOES NOT ACTUATE. It does not enable, create, bind, disable, or delete.
-
 data gcp_sa_email_domain_suffix: String = ".iam.gserviceaccount.com"
 
 data principal_set_scheme: String = "principalSet://iam.googleapis.com/"
@@ -217,8 +212,6 @@ data github_pool_id: NonEmptyStr = "github-pool"
 
 data github_actions_pool_id: NonEmptyStr = "github-actions"
 
-// GcpProject.project_number is Int in extdeps.cloud.gcp; WIF paths use String.
-// The Int is the same identity as fleet_secrets_project_number; gcp_project_int_number_is_the_string_authority joins them.
 data observed_gunbai_secrets_project: GcpProject = GcpProject {
   project_id: fleet_secrets_gcp_project,
   project_number: 582015116396,
@@ -232,9 +225,6 @@ data observed_github_actions_pool: ObservedWifPool = ObservedWifPool {
   disabled: false,
 }
 
-// github-pool is one identifier and one display name in four projects. The project
-// NUMBER is the only discriminator, and it is the part a reader skims — which is
-// how 314501921854 looked foreign. Inventory rows are keyed by project, never by pool id alone.
 data gunb_ci_project_number: String = "477326212498"
 
 data gunb_test_project_number: String = "895190113964"
@@ -890,26 +880,10 @@ data gunb_test_project_id: GcpProjectId = "gunb-test"
 
 data gunbai_auto_project_id: GcpProjectId = "gunbai-auto"
 
-// THE SHEETS CALLING HOME, MINTED (operator ruling 2026-09-16). sheets_calling_strategy has
-// always been CreatePurposeScopedProject; what was Absent was the id, because no existing
-// project was a clean adopt target -- sheets_evidence_lead still records that survey and still
-// answers NoCandidateIsClean, which is WHY this project exists rather than an adoption.
-// The id is declared here, beside the projects it was chosen against, so a reader comparing
-// homes reads one list. Creation is operator-manual (no agent admin credential); this row is the
-// DECISION, and enablement stays an observation: gunbai-sheets has no enabled-services row, so
-// project_enables_service answers false for it until one is observed, and the operator admission
-// therefore reports NeedsApiEnable rather than treating a selected home as a working one.
 data gunbai_sheets_project_id: GcpProjectId = "gunbai-sheets"
 
 data review_sheet_writer_sa_email: ServiceAccountEmail = "review-sheet-writer@gunbai-sheets.iam.gserviceaccount.com"
 
-// THE WRITER'S ONE DECLARED IMPERSONATION GRANT. The automated converge (gunbc.review_sheet_federation)
-// federates to review-sheet-converge in the fleet project and mints the writer's token by delegation,
-// which needs exactly this cell on the writer's own policy. It is DECLARED here, beside the writer,
-// and is not yet OBSERVED: no estate read has captured the writer's policy, so the gap below stands
-// until one does. Every converge run reads it back by minting -- a refused delegation stops the run
-// before any sheet is touched -- but a mint is evidence the cell admits, not a policy listing, so it
-// does not discharge the gap.
 data review_sheet_converge_sa_email: ServiceAccountEmail = "review-sheet-converge@gunbai-secrets.iam.gserviceaccount.com"
 
 data review_sheet_writer_delegation_cell: GcpEstateSubject = EstateIamBindingCell {
@@ -1164,10 +1138,6 @@ fn sheets_calling_strategy() -> SheetsCallingStrategy {
   CreatePurposeScopedProject { project_id: Present { value: gunbai_sheets_project_id as String } }
 }
 
-// The predicate this replaces asserted the id was still Absent. That fact is spent, but the
-// protection underneath it is not: the home must be a purpose-scoped project that is none of the
-// sandboxes and not the secrets project. So the sandbox refusal is carried forward and the
-// mintedness is asserted positively, rather than deleting a wall along with the state it guarded.
 fn sheets_home_is_create_purpose_scoped_and_minted() -> Bool {
   match sheets_calling_strategy() {
     CreatePurposeScopedProject { project_id: id } =>
@@ -1181,8 +1151,6 @@ fn sheets_home_is_create_purpose_scoped_and_minted() -> Bool {
   }
 }
 
-// gunbai-sheets is new, so it may not collide with any project the census already observed --
-// otherwise "purpose-scoped" would be a name for an adoption the evidence lead refused.
 fn gunbai_sheets_is_not_an_existing_estate_project() -> Bool {
   gunbai_sheets_project_id != fleet_secrets_gcp_project
     && gunbai_sheets_project_id != gunbai_auto_project_id
@@ -1346,14 +1314,6 @@ fn gunb_test_services_are_distinctive_not_a_count() -> Bool {
     && !project_enables_service(project_id: gunb_test_project_id, service: sheets_serviceusage_api_id)
 }
 
-// Secrets is refused as Sheets API surface because custody and API surface should be
-// separated in the target state, not because the project is currently narrow: it already
-// runs compute, bigquery, dataplex, datastore, and storage, and is a narrowing candidate.
-// gunb-test is deranked scratch. No existing project is a clean adopt target (three
-// github-pool providers share the copied malformed condition; workspace-admin holds no
-// project roles and is impersonable only from gunbai-auto's pool). Strategy is
-// CreatePurposeScopedProject; the project id stays unminted until the converge that
-// creates it mints it. Not Selected.
 type SheetsCallingHome
   = SheetsCallingHomeUnresolved {
       refused_api_surface_project: GcpProjectId
@@ -1425,10 +1385,6 @@ fn gunb_test_is_deranked_scratch_not_a_sheets_candidate() -> Bool {
   }
 }
 
-// The refusal fields survive selection deliberately. gunbai-secrets is not merely "not chosen":
-// it is refused as an API surface because custody and API surface are separated in the target
-// state, and a later lane that reads only project_id would lose the reason and be free to move
-// Sheets back into the secrets project as a simplification.
 fn sheets_calling_home() -> SheetsCallingHome {
   SheetsCallingHomeSelected {
     project_id: gunbai_sheets_project_id,
@@ -1438,8 +1394,6 @@ fn sheets_calling_home() -> SheetsCallingHome {
   }
 }
 
-// What the unresolved-predicate actually protected was "the home never silently becomes the
-// secrets project". Resolution does not retire that; it is the moment it could be violated.
 fn sheets_calling_home_is_selected_outside_the_refused_surface() -> Bool {
   match sheets_calling_home() {
     SheetsCallingHomeUnresolved {
@@ -1463,8 +1417,6 @@ fn sheets_calling_home_is_selected_outside_the_refused_surface() -> Bool {
   }
 }
 
-// On the selected arm this gets STRONGER, not weaker: the unresolved arm could only say that
-// secrets was the project being refused, while the selected arm can also say the home is not it.
 fn secrets_project_is_refused_as_sheets_api_surface() -> Bool {
   match sheets_calling_home() {
     SheetsCallingHomeUnresolved {
@@ -1503,8 +1455,6 @@ fn fleet_automation_is_refused_as_sheets_writer() -> Bool {
   }
 }
 
-// The selected arm does not carry the kitchen-sink field and does not need to: what this predicate
-// is for is that gunb-test is enumerated in the census without ever becoming the home.
 fn gunb_test_is_enumerated_not_selected(census: GcpEstateCensus) -> Bool {
   census_subject_is_observed_project_id(census: census, project_id: gunb_test_project_id)
     && match sheets_calling_home() {

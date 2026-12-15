@@ -13,9 +13,6 @@ import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestStat
 import extdeps.auth.jwt { JwtCompactSerialization }
 import extdeps.languages.json.emit { JsonValue, JsonKeyValue, serialize_json, json_object, json_kv, json_string, json_int }
 
-// Apple Push Notification service, HTTP/2 provider API with token-based authentication.
-// Cited pages: "Sending notification requests to APNs", "Establishing a token-based connection to
-// APNs", "Generating a remote notification", "Handling notification responses from APNs".
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -23,11 +20,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// ── Environments ─────────────────────────────────────────────────────────────────────────────
-// Two hosts, and the choice is a fact of how the APP WAS SIGNED, not of the provider's preference: a
-// device token minted by a development-signed build is only valid against the sandbox host, and one
-// minted by a distribution build (App Store AND TestFlight) only against production. Sending to the
-// wrong one answers 400 BadDeviceToken -- a delivery failure that looks like a bad token.
 type ApnsEnvironment
   = ApnsDevelopment
   | ApnsProduction
@@ -40,19 +32,11 @@ fn apns_host(e: ApnsEnvironment) -> NonEmptyStr {
 }
 
 
-// ── Token-based provider authentication ──────────────────────────────────────────────────────
-// The provider signs a JWT (RFC 7519) with the .p8 auth key: header { alg: ES256, kid: <key id> },
-// claims { iss: <team id>, iat: <issued, epoch seconds> }. ES256 is ECDSA P-256 SHA-256, so the suite
-// is extdeps.crypto.signature's, not a second name for it.
 type ApnsKeyId = NonEmptyStr where brand("ApnsKeyId")
 type AppleTeamId = NonEmptyStr where brand("AppleTeamId")
 
 data apns_provider_token_suite: SignatureSuite = EcdsaP256Sha256
 
-// Apple's two timing facts, and they bound in opposite directions: a token older than one hour is
-// refused (403 ExpiredProviderToken), and a provider that REFRESHES more often than once per twenty
-// minutes is refused too (429 TooManyProviderTokenUpdates). So the token is a cached value with a
-// window, not a per-request mint.
 data apns_provider_token_max_age: Second = second(count: 3600)
 data apns_provider_token_min_refresh: Second = second(count: 1200)
 
@@ -61,8 +45,6 @@ type ApnsProviderIdentity {
   key_id: ApnsKeyId
 }
 
-// The claims set is exactly Apple's two members. iat is NumericDate (RFC 7519 section 2): seconds
-// since the epoch, a JSON number.
 fn apns_provider_token_claims_json(identity: ApnsProviderIdentity, issued_at: Int) -> String {
   serialize_json(v: json_object(members: [
     json_kv(key: "iss", value: json_string(s: identity.team_id as String)),
@@ -70,13 +52,8 @@ fn apns_provider_token_claims_json(identity: ApnsProviderIdentity, issued_at: In
   ]))
 }
 
-// ── Request headers ──────────────────────────────────────────────────────────────────────────
-// apns-topic is the app's bundle identifier for an alert push.
 type ApnsTopic = NonEmptyStr where brand("ApnsTopic")
 
-// apns-push-type is required on watchOS and recommended everywhere. SCOPED TO THE ALERT SHAPE: a
-// background push is a different payload (content-available: 1, no alert, priority 5), and no
-// consumer here sends one, so it is not modeled rather than modeled wrong.
 type ApnsPushType =
   | PushTypeAlert
 
@@ -86,8 +63,6 @@ fn apns_push_type_wire(t: ApnsPushType) -> NonEmptyStr {
   }
 }
 
-// apns-priority: Apple documents exactly two values -- 10 delivers immediately (the default when
-// omitted) and 5 delivers with the device's power considerations.
 type ApnsPriority
   = PriorityImmediate
   | PriorityPowerConsiderate
@@ -99,23 +74,13 @@ fn apns_priority_wire(p: ApnsPriority) -> Int {
   }
 }
 
-// apns-collapse-id: notifications sharing it are coalesced on the device into the newest. Apple caps
-// its value at 64 bytes.
 type ApnsCollapseId = NonEmptyStr where brand("ApnsCollapseId")
 data apns_collapse_id_max_size: ByteSize = byte_size(count: 64)
 
-// THE CHECKED CONSTRUCTOR: the cap is Apple's, so the judgment that a value fits it lives here with
-// the cap, and every producer of a collapse id goes through it (gunbc.design_argument::closed_grounded_substrate, checked
-// constructors returning Optional). A value over the cap has no collapse id; what a producer does
-// then -- derive a shorter key, or refuse -- is the producer's choice, not this module's.
 fn apns_collapse_id(value: NonEmptyStr) -> ApnsCollapseId? {
   if length(xs: bytes_octets(b: utf8_encode_bytes(s: value as String))) <= byte_size_count(apns_collapse_id_max_size) { Present { value: value as ApnsCollapseId } } else { none }
 }
 
-// ── Payload ──────────────────────────────────────────────────────────────────────────────────
-// The aps dictionary's alert, mutable-content, sound and interruption-level keys. mutable-content = 1
-// lets a Notification Service Extension rewrite the content before display; custom keys travel beside
-// aps at the top level of the JSON body.
 type ApnsInterruptionLevel
   = InterruptionPassive
   | InterruptionActive
@@ -129,22 +94,12 @@ fn apns_interruption_level_wire(l: ApnsInterruptionLevel) -> NonEmptyStr {
   }
 }
 
-// TIME-SENSITIVE IS AN ENTITLEMENT, NOT A REQUEST: Apple delivers the time-sensitive level (through
-// Focus and Scheduled Summary) only to an app whose signed entitlements carry this key as true, and
-// silently treats it as active for any other app. So a sender may ask for it before every installed
-// build declares it; the app's entitlements are where it is granted.
 data apns_time_sensitive_entitlement_key: NonEmptyStr = "com.apple.developer.usernotifications.time-sensitive"
 
-// The aps sound key. ABSENT IS SILENT: iOS plays a sound for a remote alert only when the payload
-// names one, whatever the user's notification settings allow. "default" is the system alert sound.
-// A sound file bundled with the app, and the critical-alert dictionary, are further arms added when a
-// consumer needs one; neither is modeled until then.
 type ApnsSound
   = SoundSilent
   | SoundSystemDefault
 
-// subtitle and category are OPTIONAL keys, and absent is a different wire fact from empty: Apple
-// reads an empty category as a category named "". So their absence is the Optional's, never "".
 type ApnsAlert {
   title: NonEmptyStr
   subtitle: NonEmptyStr?
@@ -159,16 +114,10 @@ type ApnsAps {
   category: NonEmptyStr?
 }
 
-// Apple's limit for a non-VoIP remote notification payload.
 data apns_payload_max_size: ByteSize = byte_size(count: 4096)
 
-// A device token is an opaque per-app-install address APNs issues to the app; the provider stores it
-// and never interprets it.
 type ApnsDeviceToken = NonEmptyStr where brand("ApnsDeviceToken")
 
-// APP-SPECIFIC DATA IS A PEER OF aps, never inside it: Apple reserves the aps dictionary and puts
-// custom keys at the top level of the JSON body. String values only here, which is all a consumer
-// of this module needs; a richer value shape is added when a consumer needs one.
 type ApnsCustomKey {
   key: NonEmptyStr
   value: NonEmptyStr
@@ -185,9 +134,6 @@ type ApnsRequest {
   custom: List<ApnsCustomKey>
 }
 
-// ── The request on the wire ──────────────────────────────────────────────────────────────────
-// POST https://<host>/3/device/<device token>, over HTTP/2 (APNs refuses HTTP/1.1). The token is an
-// address, not a credential; the credential is the authorization header's provider token.
 data apns_device_path_prefix: NonEmptyStr = "/3/device/"
 
 fn apns_request_url(r: ApnsRequest) -> NonEmptyStr {
@@ -208,16 +154,12 @@ fn apns_request_headers(r: ApnsRequest) -> List<ApnsHeader> {
   ]
 }
 
-// Token-based authentication carries the provider token as "bearer <JWT>".
 fn apns_authorization_header(token: JwtCompactSerialization) -> ApnsHeader {
   ApnsHeader { name: "authorization", value: join(["bearer ", token as String], "") as NonEmptyStr }
 }
 
-// The response header that names an accepted notification.
 data apns_id_header_name: NonEmptyStr = "apns-id"
 
-// The JSON body. aps holds Apple's keys; an optional key Apple documents is sent exactly when it is
-// Present (subtitle, category), true (mutable-content) or not silent (sound). Custom keys sit beside aps at the top level.
 fn apns_alert_json(a: ApnsAlert) -> JsonValue {
   json_object(members: concat(
     [json_kv(key: "title", value: json_string(s: a.title as String))],
@@ -251,11 +193,6 @@ fn apns_payload_json(r: ApnsRequest) -> String {
   )))
 }
 
-// ── Responses ────────────────────────────────────────────────────────────────────────────────
-// 200 carries the apns-id header and no body. Every refusal carries a JSON body { reason }, and 410
-// adds { timestamp } -- the last moment APNs knew the token was valid. The status table is Apple's.
-// A 410 is not a transient failure: the token will never work again, and the consumer's remedy is to
-// forget the enrolment's token, not to retry.
 type ApnsRefusalClass
   = ApnsBadRequest
   | ApnsAuthenticationRefused
@@ -272,23 +209,13 @@ fn apns_refusal_class(status: Int) -> ApnsRefusalClass {
   if status == 400 { ApnsBadRequest } else { if status == 403 { ApnsAuthenticationRefused } else { if status == 404 { ApnsBadPath } else { if status == 405 { ApnsBadMethod } else { if status == 410 { ApnsTokenUnregistered } else { if status == 413 { ApnsPayloadTooLarge } else { if status == 429 { ApnsTooManyRequests } else { if status == 500 { ApnsServerError } else { if status == 503 { ApnsServiceUnavailable } else { ApnsStatusUnlisted { status: status } } } } } } } } } }
 }
 
-// THE FOUR-WAY OUTCOME, settled here: an HTTP client can honestly report three things -- accepted,
-// refused-with-a-status, never-reached -- and a body it cannot decode is a fourth thing that is none
-// of them. A transport refusal has no status and must not be given one; an undecodable 200 is not a
-// refusal. The broker-level shape this folds into is the consumer's
-// (gunbc.auth.approval_device_redemption PushDeliveryAnswer), not this module's.
 type ApnsSendOutcome
   = ApnsAccepted { apns_id: NonEmptyStr }
   | ApnsRefused { status: Int, class: ApnsRefusalClass, reason: String }
   | ApnsUnreached { cause: String }
   | ApnsUndecodable { status: Int, cause: String }
-  // The push was never sent: its credential was refused before dispatch (extdeps.transports.rest
-  // RestCredentialRefused). Unlike ApnsUnreached it establishes that no notification was delivered.
   | ApnsNotSent { refusal: AccessRefusal }
 
-// APNs ANSWERS EVERY ACCEPTED REQUEST WITH AN apns-id HEADER, supplied or generated. A 200 without
-// one is not an acceptance this module can name, so it is undecodable -- never an ApnsAccepted
-// carrying an empty id.
 fn apns_send_outcome_of(rest: RestResult<String>) -> ApnsSendOutcome {
   match rest {
     RestAnswered { answer } => if answer == "" { ApnsUndecodable { status: 200, cause: "accepted response carried no apns-id header" } } else { ApnsAccepted { apns_id: answer as NonEmptyStr } }

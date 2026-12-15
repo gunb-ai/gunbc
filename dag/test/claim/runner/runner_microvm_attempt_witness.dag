@@ -27,12 +27,6 @@ import gunbc.runner.jit_registration_subject { JitRegistrationSubjectProven }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// Nat, NOT `as Nat` -- see the sibling network witness: the cast compiles and errors at claim
-// execution, which the required floor runs and a targeted compile does not.
-// THE HELPER RETURNS THE RESULT, NOT A BARE ATTEMPT, because both MicroVmAttempt and AttemptSegment
-// are sealed and neither can be assembled here. That is the seal working: a test that could build
-// one directly would exercise a path production cannot reach and would keep passing if the refusal
-// were deleted. Each test matches, so every one of them goes through the real constructor.
 fn attempt(i: Nat, id: String) -> MicroVmAttemptResult {
   microvm_attempt(
     slot: RunnerSlotIdentity { host: operator_host_srv2, slot_index: i },
@@ -40,17 +34,6 @@ fn attempt(i: Nat, id: String) -> MicroVmAttemptResult {
   )
 }
 
-// AN UNOWNED CELL MUST REFUSE A GUEST, and this is the control the whole binding exists for.
-//
-// IT DRIVES bind_owned_attempt RATHER THAN bind_microvm_to_cell, and that is a consequence of the
-// seal rather than a weakening. RequiredBuildCellSnapshot is sole_constructor -- deliberately, so a
-// caller cannot manufacture a reservation -- which also means no test outside its module can build
-// one. Exposing a builder for tests would punch exactly the hole the seal exists to close, so the
-// refusal is exercised at the composable step the binder delegates to, and the snapshot-to-attempt
-// derivation is covered by the ownership join in the fabric layer that mints the snapshot. The
-// red is the shortcut this module was written to prevent: launch the VM anyway and let ownership be
-// something a reviewer checks. A guest launched on an unowned cell runs outside every limit the
-// cell carries, and nothing about it LOOKS wrong until the host runs out of memory.
 test fn a_guest_is_refused_on_a_cell_that_is_not_owned() -> Bool {
   match attempt(i: 1, id: "a1") {
     MicroVmAttemptAccepted { attempt: a } =>
@@ -62,10 +45,6 @@ test fn a_guest_is_refused_on_a_cell_that_is_not_owned() -> Bool {
   }
 }
 
-// EVERY WRITABLE GUEST PATH LIVES UNDER THE ATTEMPT ROOT. The red is a path derived from anywhere
-// else -- the executor's home, a fixed probe directory -- which is exactly what the boot probe uses
-// and exactly what must not survive into the job path. Two attempts on one slot must not share a
-// single byte of writable storage.
 test fn every_guest_path_is_scoped_to_its_own_attempt() -> Bool {
   match attempt(i: 2, id: "first") {
     MicroVmAttemptAccepted { attempt: a } =>
@@ -85,10 +64,6 @@ test fn every_guest_path_is_scoped_to_its_own_attempt() -> Bool {
   }
 }
 
-// THE VMM MUST LAND IN THE CELL'S SLICE. A VM outside the slice is invisible to every limit the
-// cell carries and to every observation that reads them, so the binding asserts the slice NAME
-// comes from the cell layer rather than being spelled here -- a locally-spelled slice name would
-// drift from the one fabric_cell_converge creates and would silently create a SECOND slice.
 test fn the_vmm_is_placed_in_the_cells_own_slice() -> Bool {
   match attempt(i: 3, id: "s1") {
     MicroVmAttemptAccepted { attempt: at } =>
@@ -105,17 +80,6 @@ test fn the_vmm_is_placed_in_the_cells_own_slice() -> Bool {
   }
 }
 
-// THE ATTEMPT MINT, GREEN BY EXECUTION (prod gap 1 sweep). attempt_mint_binding was admitted to
-// exactly one production caller and executed by no claim -- and its own closure had broken: it
-// imported the guest-artifact helpers through gunbc.runner.runner_guest_image, which only imports
-// them itself, so the callee edge for runner_guest_kernel_artifact recorded an identity that names
-// no registry row and the module refused to resolve ("effect summary incomplete"). The fix imports
-// those two names from their origin module (gunbc.compute.vm_guest_artifacts) and adds the
-// missing microvm_shakedown_selected_workflow import. This claim is the receipt and the consumer:
-// it drives the REAL mint on a sealed fixture binding (built by bind_owned_attempt, never
-// assembled here) and pins the lane the mint must bind -- the shakedown group, the selected
-// workflow, and the subject derived from the binding's own attempt. A mint bound to any other lane
-// is a runner registered outside every limit the cell carries.
 test fn attempt_mint_binding_binds_the_shakedown_lane() -> Bool {
   match attempt(i: 9, id: "mint") {
     MicroVmAttemptAccepted { attempt: a } =>
@@ -140,8 +104,6 @@ test fn attempt_mint_binding_binds_the_shakedown_lane() -> Bool {
   }
 }
 
-// A LEAKED UNIT MUST SAY WHICH ATTEMPT LEAKED IT. A name derived from the slot alone collides
-// across attempts on one slot, which is precisely the case a leak check most needs to tell apart.
 test fn two_attempts_on_one_slot_get_distinct_unit_names() -> Bool {
   match attempt(i: 4, id: "x") {
     MicroVmAttemptAccepted { attempt: a } =>
@@ -154,11 +116,6 @@ test fn two_attempts_on_one_slot_get_distinct_unit_names() -> Bool {
   }
 }
 
-// A TRAVERSING ATTEMPT ID MUST BE UNCONSTRUCTABLE, NOT SANITIZED. Every path in this module derives
-// from the segment, so "../shared" would move the rootfs, the JIT drive and the config together and
-// cleanup would prove the WRONG subtree empty (review 61259). Each refusing spelling is asserted
-// individually rather than as "not accepted", so an arm quietly widened to admit one of them goes
-// red instead of being absorbed by a negation.
 test fn an_attempt_id_that_could_leave_its_own_directory_is_refused() -> Bool {
   let parent = match attempt_segment(spelling: "..") {
     AttemptSegmentRefused { refusal: AttemptSegmentIsRelativeMarker { spelling: _ } } => true
@@ -187,8 +144,6 @@ test fn an_attempt_id_that_could_leave_its_own_directory_is_refused() -> Bool {
   parent && here && traversal && alias_value && absolute && empty
 }
 
-// AND AN ORDINARY ID STILL PASSES. Without this the refusal could be satisfied by refusing
-// everything, which would be a wall that also blocks every legitimate attempt.
 test fn an_ordinary_attempt_id_is_accepted_unchanged() -> Bool {
   match attempt_segment(spelling: "34005820900-1") {
     AttemptSegmentAccepted { segment: seg } => (seg.value as String) == "34005820900-1"

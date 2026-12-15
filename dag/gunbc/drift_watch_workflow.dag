@@ -44,20 +44,6 @@ import v2.std.diagnostic {
   bind_outcome, outcome_accepted, sequence_outcome, diagnostics_reason_lexemes
 }
 
-// THE SCHEDULED, READ-ONLY HALF OF GENERATION: IT FINDS DRIFT AND REPAIRS NOTHING.
-//
-// Tier S (gunbc.heal_workflow) repairs what a pull request's own inputs break and pushes it back.
-// Everything else the registry roster carries that is cheap to produce -- the workflows, the per-host
-// runner sudoers, the githooks, .gitignore, .gitattributes and the fci1 context
-// (gunbc.tier_o_artifact_emit tier_o_artifacts) -- drifts without any PR touching it: a runner-host
-// row changes and the committed sudoers does not follow. This workflow reads the default branch on a
-// schedule, compares each committed file with its authority's emission, and fails the run with one
-// typed, located finding per drifted file, each naming its remedy (gunbc.instruments.tier_o_drift_check).
-// It holds read-only permissions and writes nothing; a failed run is a signal, never a gate -- it is
-// not a required context and is not triggered by a pull request or a merge_group.
-// THE NAME, FROM THE REPOSITORY'S ROW. gunbc has exactly one profile row today and this emitter reads
-// it, so "what this repository calls its drift watch" is one fact in one place rather than a literal here
-// and a copy in a row kept equal by a witness.
 data drift_watch_required_bins: List<String> = ["gunbc"]
 
 data drift_watch_build_step_name: String = "Build the checker this job runs against the default branch"
@@ -81,10 +67,6 @@ fn drift_watch_checkout_step() -> Step {
 }
 
 fn drift_watch_check_step(row: ProjectionDrift) -> Outcome<Step> {
-  // THE SCRIPT IS A REFUSAL CARRIER, SO THE STEP IS TOO: a refused run-step target (word wall,
-  // orchestration refusal, or a module deriving no storage path) refuses the STEP here, located, and
-  // the job fold below drops the whole workflow rather than committing a step whose script was refused
-  // (gunbc.design_argument::fail_closed).
   bind_outcome(
     o: row.check,
     f: fn(check) {
@@ -99,9 +81,6 @@ fn drift_watch_check_step(row: ProjectionDrift) -> Outcome<Step> {
       outcome_accepted(value: RunStep {
         name: Present { value: "Compare each Tier O artifact with its authority (read-only)" },
         id: none,
-        // THE CHECK TARGET, FROM THE REPOSITORY'S ROW. The row's `check` is the same DagInvocation the
-        // mirror's drift emitter reads, so one invocation answers both repositories' "are the committed bytes
-        // what the authority emits" question; this emitter no longer reaches past the row for it.
         run: script,
         shell: none,
         env: none,
@@ -122,9 +101,6 @@ type DriftWatchBoundStep {
   step_name: String
 }
 
-// THE RUN-STEP FOLD POLICY. A run-step emission refusal is located on the step that could not be
-// rendered; the job short-circuits on the first refusal (gunbc.design_argument::fail_closed), never
-// emitting a partial job whose refused step would render as committed workflow bytes.
 data drift_watch_short_circuit: StageDiagnosticPolicy = StageDiagnosticPolicy { accumulation: ShortCircuit }
 
 fn drift_watch_bound_steps(row: ProjectionDrift) -> List<DriftWatchBoundStep> {
@@ -193,10 +169,6 @@ fn drift_watch_job(row: ProjectionDrift) -> Outcome<Job> {
   )
 }
 
-// THE WORKFLOW, BUILT FROM THE ROW THE EMITTER WAS GIVEN. Name, job id, runner, cadence, timeout and
-// check target are all reads of that one row; nothing here can be rendered for a repository that did not
-// declare a drift watch, which is the difference between a mirror without a drift check and a mirror with
-// a job that checks nothing on a machine the row never named.
 fn drift_watch_workflow_of(row: ProjectionDrift, cron: CronSchedule) -> Outcome<Workflow> {
   bind_outcome(o: drift_watch_job(row: row), f: fn(job) {
     outcome_accepted(value: Workflow {
@@ -226,33 +198,21 @@ type DriftWatchWorkflowGenerationOutcome
 
 data drift_watch_capability_refusal_reason: String = "REFUSED gunbc.drift_watch_workflow: the job's capability closure does not hold. No workflow yaml was emitted. Fix the step roles in drift_watch_bound_steps."
 
-// WHAT THE ROW FORBIDS, BEFORE ANY OF THE ADMISSIONS RUN. The admissions are about the emitted job;
-// this is about whether the row entitles the repository to have the job at all.
-
 data drift_watch_no_job_refusal_reason: String = "REFUSED gunbc.drift_watch_workflow: this repository's RepositoryCiProfile carries no ProjectionDrift row, so there is no scheduled drift watch to emit. The absence is the repository's data, not this emitter's default."
 
 data drift_watch_no_cron_refusal_reason: String = "REFUSED gunbc.drift_watch_workflow: the repository's ProjectionDrift row declares no cadence, so no schedule trigger is emitted. A drift check with no cadence has no scheduled trigger to render."
 
-// THE DRIFT EMITTER, REFUSING BEFORE IT RENDERS. Presence is read by matching, not by asking a Bool of
-// an Optional: the no-row case and the row-without-cadence case are branches of the same match, so the
-// fabricated fallbacks this module used to carry for each (a "no-drift-watch-declared" row, a midnight
-// cron) no longer exist to be rendered. A repository with no drift watch gets a refusal naming its row; a
-// repository whose drift check is checkout-driven gets no file from this emitter at all.
 fn expected_drift_watch_workflow_yml() -> DriftWatchWorkflowGenerationOutcome {
   drift_watch_workflow_yml_for(profile: gunbc_repository_ci_profile())
 }
 
 fn drift_watch_workflow_yml_for(profile: RepositoryCiProfile) -> DriftWatchWorkflowGenerationOutcome {
-  // THE ROW IT WAS HANDED IS ADMITTED BEFORE A BYTE IS RENDERED, and it is the SAME row the builders read:
-  // the drift job's runner, timeout, cadence, roots and seal all come from this profile, so the check and
-  // the bytes cannot be about different repositories. One match, on the parameter, at the entrypoint.
   match repository_ci_profile_refusal(profile: profile) {
     Present { value: reason } => DriftWatchWorkflowGenerationRefused { reason: reason as String }
     Absent => drift_watch_workflow_yml_of_admitted_row(profile: profile)
   }
 }
 
-// THE RENDER PATH, REACHABLE ONLY FOR AN ADMITTED ROW.
 fn drift_watch_workflow_yml_of_admitted_row(profile: RepositoryCiProfile) -> DriftWatchWorkflowGenerationOutcome {
   match profile.drift {
     Absent => DriftWatchWorkflowGenerationRefused { reason: drift_watch_no_job_refusal_reason }
@@ -265,10 +225,6 @@ fn drift_watch_workflow_yml_of_admitted_row(profile: RepositoryCiProfile) -> Dri
 }
 
 fn emit_drift_watch_workflow(row: ProjectionDrift, cron: CronSchedule) -> DriftWatchWorkflowGenerationOutcome {
-  // THE ONE UNWRAP, AT THE ARTIFACT BOUNDARY (the integration concern this change integrates): the
-  // run-step refusal is a typed value from the emitter through the step, the job fold and the workflow;
-  // it becomes the located DriftWatchWorkflowGenerationRefused here, so the gate in
-  // gunbc.tier_o_artifact_emit needs no sentinel scan to refuse it (gunbc.design_argument::fail_closed).
   match drift_watch_workflow_of(row: row, cron: cron) {
     Rejected { diagnostics: d } => DriftWatchWorkflowGenerationRefused { reason: diagnostics_reason_lexemes(diagnostics: d) }
     Accepted { value: w, diagnostics: _ } =>

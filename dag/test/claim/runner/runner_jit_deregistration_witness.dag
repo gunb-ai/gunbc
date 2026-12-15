@@ -22,9 +22,6 @@ fn listing(runners: List<OrganizationRunnerWire>, total: Int) -> JitRunnerListin
   jit_runner_listing_of(name: runner_name, listing: RestAnswered { answer: OrganizationRunnerListWire { total_count: total, runners: runners } })
 }
 
-// THE LISTING IS AN IDENTITY JOIN ON THE MINTED NAME: a different runner in the page is not this
-// registration, and a page shorter than total_count -- or a listing that did not succeed -- is
-// unreadable rather than absent.
 test fn the_listing_finds_the_registration_by_name_and_refuses_a_short_page() -> Bool {
   let other = OrganizationRunnerWire { id: 7, name: "some-other-runner" }
   let mine = OrganizationRunnerWire { id: 42, name: runner_name.value as String }
@@ -49,10 +46,6 @@ test fn the_plan_is_an_ensure_over_the_listing() -> Bool {
     })
 }
 
-// ABSENCE IS THE READBACK AND ONLY THE READBACK. A successful delete with the runner still listed
-// refuses; an ambiguous delete whose readback shows the name gone reads absent; an unreadable
-// readback refuses. The verdict carries no success payload -- the sealed receipt is minted only by
-// the effectful ensure from a listing GitHub returned.
 test fn the_verdict_reads_absent_only_from_an_absent_readback() -> Bool {
   let deleted_ok = [JitRunnerDeleteAttempt { runner_id: 42, result: RestAnswered { answer: OrganizationRunnerDeletedBody {} } }]
   let deleted_ambiguous = [JitRunnerDeleteAttempt { runner_id: 42, result: RestRefused { refusal: RestStatusRefused { status: 502, body: "fixture: 502 after the write" } } }]

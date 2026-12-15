@@ -11,27 +11,6 @@ import extdeps.docker.cli { DockerPsFilter, DockerPsByName, DockerPsByAncestor, 
 import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_kv, json_string, json_int }
 import product.capacity.event_json { member_nonempty, member_nat }
 
-// ── A HOST EFFECT IS RELEASED BY EVIDENCE THAT NOTHING OF IT REMAINS, NEVER BY ITS RETURN ──────
-//
-// A build, a probe or a source acquisition returns; whether the host is QUIET with respect to it
-// is a different fact. A leg can exit non-zero while a build client or a started container
-// remains, and a crashed lane never returns at all. So the fact that clears a host-effect fence is
-// an OBSERVATION taken on the host after the effect: the effect declares, when it is admitted,
-// what its residue would look like (a process command-line pattern, and the container it starts,
-// if any), and the release carries the reading that found neither. That reading is
-// sole-constructed here -- only the observer mints it, from an executed scan -- so a release
-// cannot be written from a return code, an elapsed term or prose. THE EVIDENCE NAMES THE CLAIM IT
-// WAS TAKEN FOR and the instant it was taken: a quiet reading of the same host and residue made
-// for an earlier claim, or before this claim was admitted, is not evidence that THIS effect is
-// gone, and the fold refuses it (release_admission in the authority log).
-//
-// WHAT THE READING IS: pgrep over the full command line for the pattern (the same leg the serving
-// incarnation observer uses; exit 1 is "no match", any other non-zero is a scan that did not
-// reach a verdict) and, when a container is declared, `docker ps` under that filter (empty output
-// is "not running"). A scan that could not run, or docker that could not be asked, is UNREAD --
-// the claim stays live -- never quiet. The pattern is pgrep's extended regular expression, so a
-// path or an image reference in it matches slightly more than itself (`.` is any character); that
-// direction is the safe one, since a wider match reports residue and refuses the release.
 type HostEffectResidueSpec {
   process_pattern: NonEmptyStr
   container: DockerPsFilter?
@@ -46,17 +25,6 @@ type HostQuiescenceEvidence sole_constructor {
   observed_at: EpochSecs
 }
 
-// ── WHY A RELEASE IS ADMITTED: THE CLAIMANT'S STANDING ─────────────────────────────────────────
-//
-// Quiet is one fact; that the claimant will do nothing further on the host is another. The normal
-// terminal has it by construction: the claimant itself observes after its body returned and
-// releases its own claim. A crashed or cancelled lane cannot say so, and a quiet reading taken
-// while a live lane is between two legs is not that fact either. So a recovery release carries a
-// typed operator disposition BOUND TO THE EXACT CLAIM -- the claimant is terminated (its process
-// or run is known ended) or abandoned (its holder has surrendered it) -- with the receipt that
-// established it. That fact lies outside what the log can observe (gunbc.design_argument::guarantee_ladder: outside the modeled
-// guarantee), so it enters at this declared boundary as a typed value, never as prose on a String
-// receipt, and the fold refuses a recovery provenance naming another claim.
 type ClaimantStanding
   = ClaimantTerminated
   | ClaimantAbandoned
@@ -128,8 +96,6 @@ fn release_provenance_decode(doc: JsonValue) -> ReleaseProvenance? {
   }
 }
 
-// A provenance is for a claim when it is the claimant's own terminal -- naming this claim and its
-// claimant, and WRITTEN BY that claimant (the event's actor) -- or a recovery naming this claim.
 fn release_provenance_covers(p: ReleaseProvenance, claim: EventId, claimant: NonEmptyStr, actor: NonEmptyStr) -> Bool {
   match p {
     ClaimantTerminal { claim: c, claimant_executor: x } => (c as String) == (claim as String) && (x as String) == (claimant as String) && (actor as String) == (claimant as String)
@@ -142,13 +108,6 @@ type HostQuiescence
   | HostResidue { host: HostIdentity, detail: String }
   | HostQuiescenceUnread { host: HostIdentity, cause: String }
 
-// THE LEG IS SUPPLIED: production hands the fleet-ssh typed-argv leg to the host, a witness hands a
-// local one. The observer decides from exit codes and stdout only.
-// THREE ARMS, BECAUSE "DID NOT RUN" IS A CLAIM. ArgvLegDidNotRun is admissible only when nothing was
-// sent. A leg whose transport failed after the command may have reached the host -- the session went
-// dark before any acknowledgement arrived -- is ArgvLegMayHaveRun: a reader reads it as UNREAD, and an
-// effect consumer must read the host back before retrying a non-idempotent effect, never treat it as
-// a leg that did not run.
 type ArgvRun
   = ArgvRan { exit_code: Int, stdout: String, stderr: String }
   | ArgvLegDidNotRun { cause: String }
@@ -192,9 +151,6 @@ fn container_filter_eq(a: DockerPsFilter?, b: DockerPsFilter?) -> Bool {
   }
 }
 
-// Evidence is FOR a claim only when it names that claim, its host and its own residue spec, and
-// was taken no earlier than the claim was admitted: a quiet reading for another claim, of another
-// host or pattern, or from before the admission, releases nothing.
 fn quiescence_evidence_covers(e: HostQuiescenceEvidence, claim: EventId, admitted_at: EpochSecs, host: HostIdentity, spec: HostEffectResidueSpec) -> Bool {
   (e.claim as String) == (claim as String)
     && e.observed_at >= admitted_at
@@ -203,12 +159,6 @@ fn quiescence_evidence_covers(e: HostQuiescenceEvidence, claim: EventId, admitte
     && container_filter_eq(a: e.container, b: spec.container)
 }
 
-// ── THE WIRE ───────────────────────────────────────────────────────────────────────────────────
-//
-// Emitted and decoded here because the evidence is sole-constructed: the event log's codec
-// consumes these fns rather than constructing the evidence itself, so a decoded event's evidence
-// is exactly what an observer once wrote (the codec is total over the wire and refuses a document
-// that does not carry every member).
 fn container_filter_members(prefix: String, f: DockerPsFilter?) -> List<JsonKeyValue> {
   match f {
     Absent => [] as List<JsonKeyValue>
@@ -223,8 +173,6 @@ type ContainerFilterMember
   | ContainerFilterPresent { filter: DockerPsFilter }
   | ContainerFilterIncoherent
 
-// EXACTLY ONE FILTER, OR NONE: two filter members, or a label key without its value, is an
-// incoherent document and refuses rather than choosing one.
 fn container_filter_decode(doc: JsonValue, prefix: String) -> ContainerFilterMember {
   let by_name = member_nonempty(doc: doc, key: join([prefix, "container_name"], ""))
   let by_image = member_nonempty(doc: doc, key: join([prefix, "container_image"], ""))

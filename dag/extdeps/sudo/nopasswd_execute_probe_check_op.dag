@@ -24,12 +24,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// Typed argv transport for sudo.NopasswdExecuteProbe.Check and sudo.NopasswdGrantList.Read —
-// program+args dispatch at the realization edge without shell.Exec.Run (Wave C5 typed-argv
-// slice). Grant-list authorization is not inferred from exit zero: sudoers listpw may permit a
-// noninteractive list query because some other entry is NOPASSWD. The typed observation must also
-// contain an exact NOPASSWD row for the requested command path.
-
 fn sudo_nopasswd_execute_probe_argv(probe: SudoNopasswdExecuteProbeShape) -> List<String> {
   ["sudo", "-n", probe.command_path as String, probe.check_argv as String]
 }
@@ -38,13 +32,6 @@ fn sudo_nopasswd_grant_list_argv() -> List<String> {
   ["sudo", "-n", "-l"]
 }
 
-// THE ALL GRANT IS A GRANT OF EVERY COMMAND, and sudo lists it as `ALL`, not as each path: an
-// operator principal whose entry is `(ALL) NOPASSWD: ALL` read as holding no roster command, so an
-// operator-local deploy refused every grant-list probe after installing the drop-in (srv1 lab apply,
-// 2026-10-10; the 2026-10-09 bringup ran as the CI job user for the same reason). Only a run-as of
-// every user or of root admits it -- `(gunbc-ntfy) NOPASSWD: ALL` grants nothing as root, so its
-// run-as is read rather than stripped. The shell twin (sudo_nopasswd_grant_list_shell_condition)
-// admits exactly these run-as spellings.
 data sudo_nopasswd_all_grant_runas: List<String> = ["(ALL)", "(ALL : ALL)", "(root)"]
 
 fn sudo_nopasswd_grant_list_line_admits_probe(

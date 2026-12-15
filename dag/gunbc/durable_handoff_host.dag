@@ -29,28 +29,12 @@ import extdeps.filesystem.filesystem_io {
   FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized, filesystem_exact_read,
 }
 
-// ONE HOST SPOOL, over an entry codec. The belt exit spool
-// (gunbc.roadmap.roadmap_attempt_exit_spool) is the first instance: its directory names are kept
-// exactly (gunbc.spool_queue spool_role_dir owns them), because bytes and unit names already on disk are a
-// compatibility contract. A stage is a gunbc.spool_queue SpoolRole; this module spells none. The
-// publication helper's requests/answers/refused directories are the second instance: they
-// inhabit the same enqueue law (create-only) rather than overwrite.
-//
-// Standings of the item the entry names are Wave C's projection; this module does not invent
-// them. A stage is responsibility for the ENTRY, not the work's standing.
-//
-// CREATE-ONLY PUBLICATION OF A REQUEST ROOT'S FILES. A spool's enqueue law is gunbc.spool_queue spool_enqueue_assess;
-// the request acceptance layer below publishes files in a private root that is NOT a spool, and its outcome is
-// extdeps.filesystem.filesystem_io FilesystemCreateNew itself (created / occupied / refused / kind-unrecognized):
-// no second enqueue vocabulary is declared here.
 fn host_request_create_only(path: String, content: String) -> FilesystemCreateNew {
   let write = Filesystem.WriteCreateNew(path: path, content: content)
   filesystem_create_new(path: write.path, success: write.success, error: write.error, error_kind: write.error_kind)
 }
 
 
-// QUEUE HEALTH: depth by stage and the oldest owed age, with bounds as per-queue rows.
-// gunbc.roadmap_launch_deployment_observe event_backlog_judge is the first reading of this.
 type HostSpoolHealthEntry {
   stage: SpoolRole
   entry: String
@@ -116,13 +100,6 @@ fn host_spool_health_judge(entries: List<HostSpoolHealthEntry>, bounds: List<Hos
   }
 }
 
-// Durable request acceptance and reply storage share the spool's atomic publication.
-// The caller owns its payload codec, admission and identity. This realization does
-// not choose work, grant execution, retry effects or treat a live process as a queue.
-// The root is private to the service; accepted requests and replies are immutable.
-// An accepted token can be obtained only from publication or a verified readback.
-// Qualify the boundary actually exercised by the first consumer. Filesystem
-// residence alone is not evidence of power-loss or host-replacement durability.
 data host_request_durability: StateDurabilityIntent = DurableAcross {
   boundaries: StateDurabilityBoundaryRequirements { first: ServiceRestartBoundary, additional_unique: [] },
 }
@@ -168,9 +145,6 @@ fn host_request_wire(identity: FabricIdentity<NonEmptyStr, DemandKey>, payload: 
   ]))
 }
 
-// The structural digest is an address hint, never identity evidence: every read
-// checks the full identity and canonical record. A collision refuses; it cannot
-// attach a caller to another principal's work. No caller text becomes a path.
 data host_request_pending_member: NonEmptyStr = "pending"
 data host_request_staging_member: NonEmptyStr = "pending-staging"
 data host_request_history_member: NonEmptyStr = "history"
@@ -208,7 +182,6 @@ fn host_request_exact_read(path: String) -> FilesystemExactRead {
   filesystem_exact_read(path: path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind)
 }
 
-// Pure decoding yields payload data, never a sealed acceptance carrier.
 fn host_request_decode_payload(identity: FabricIdentity<NonEmptyStr, DemandKey>, content: String) -> Result<NonEmptyStr, String> {
   match parse_json_document(s: content) {
     JsonDocumentParsed { value: doc } => match json_field_string(obj: doc, key: "identity") {
@@ -250,14 +223,6 @@ fn host_request_reconcile(observed: HostRequestObservation, payload: NonEmptyStr
   }
 }
 
-// ACCEPTANCE PERSISTENCE CONTRACT: process-restart persistence only. The
-// WriteCreateNew/LinkCreateNew realization syncs file contents but not the
-// published parent directory. Power-loss durability of pending/history entries
-// is outside this claim. Trigger: the Filesystem owner's publication effect
-// with parent-directory sync; no shell sync or local fsync substitute.
-// One pending FILE per stable principal is both responsibility and wakeup.
-// Pending-staging, history/results, done and stalls are unwatched siblings.
-// There is no append-only user-generation record or second quota authority.
 fn host_request_user_read(root: NonEmptyStr, principal: NonEmptyStr) -> HostRequestObservation {
   match host_request_exact_read(path: host_request_pending_path(root: root, principal: principal)) {
     FilesystemExactPathAbsent { path: _ } => HostRequestNotObserved
@@ -333,8 +298,6 @@ type HostRequestStaged sole_constructor {
   path: NonEmptyStr
 }
 
-// WriteCreateNew's internal temp is intentionally outside the watched directory.
-// It fsyncs before publication; exact readback precedes the final no-replace link.
 fn host_request_stage(root: NonEmptyStr, identity: FabricIdentity<NonEmptyStr, DemandKey>, payload: NonEmptyStr) -> Result<HostRequestStaged, String> {
   let staging_device = coreutils.Stat.PathDevice(path: host_request_staging_dir(root: root) as NonEmptyStr)
   let pending_device = coreutils.Stat.PathDevice(path: host_request_pending_dir(root: root) as NonEmptyStr)
@@ -362,7 +325,6 @@ type HostRequestStageCleanup
   = HostRequestStageRemoved
   | HostRequestStageRetained { directory: NonEmptyStr }
 
-// This removes only a stage acquired by this owner, never a pending entry.
 fn host_request_stage_cleanup(stage: HostRequestStaged) -> HostRequestStageCleanup {
   let removed = shell.Remove.RecursiveForce(path: stage.directory as String)
   if removed.success { HostRequestStageRemoved }
@@ -376,7 +338,6 @@ fn host_request_publish_staged(stage: HostRequestStaged) -> HostRequestSubmissio
     success: linked.success, error: linked.error, error_kind: linked.error_kind) {
     FilesystemLinked { path: _ } => host_request_existing_pending(root: stage.root, identity: stage.identity, payload: stage.payload)
     FilesystemLinkTargetOccupied { path: _ } => {
-      // Reconcile immutable same-id history before reporting another pending id.
       match host_request_history_observe(root: stage.root, identity: stage.identity) {
         HostRequestNotObserved => host_request_existing_pending(root: stage.root, identity: stage.identity, payload: stage.payload)
         observed => host_request_reconcile(observed: observed, payload: stage.payload)
@@ -420,15 +381,6 @@ data host_request_settlement_frontier: List<FrontierRow> = [
   ),
 ]
 
-// SETTLEMENT FRONTIER: preserve immutable receipt/history and confirm stop plus
-// cleanup, then atomically move pending/<principal> to done/<full request identity>
-// with true RENAME_NOREPLACE semantics. The owned Filesystem file move is the
-// trigger; mv -T is forbidden (it replaces an existing file). Controls: settle A,
-// accept B, retry A's move => refuse without taking B; crash after receipt before
-// move => retain/reconcile A. No settlement or pending unlink exists here.
-// Abandoned unwatched stages need an owned recovery cleanup after producer death
-// is established; never remove a stage while its publisher may still be alive.
-
 fn host_request_reply_path(request: HostAcceptedRequest) -> String {
   join([host_request_results_dir(root: request.root), "/", host_request_identity_key(identity: request.identity) as String], "")
 }
@@ -462,9 +414,6 @@ fn host_request_result(request: HostAcceptedRequest) -> HostRequestResult {
   }
 }
 
-// Called by the admitted consumer after execution, never exposed as a public
-// REST write. Execution/grant authority stays with that consumer. Publication
-// retains the first reply; an incompatible second answer is not a last-writer win.
 fn host_request_publish_reply(request: HostAcceptedRequest, result: JsonValue) -> HostRequestReplyPublication {
   match host_request_create_only(path: host_request_reply_path(request: request), content: host_request_reply_wire(request: request, result: result)) {
     FilesystemCreated { path: _ } => HostRequestReplyPublished

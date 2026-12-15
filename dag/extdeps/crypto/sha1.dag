@@ -9,12 +9,6 @@ import extdeps.uri { Uri, Https }
 import extdeps.crypto.md_padding { md_append_octets, md_blocks_64 }
 import extdeps.numeric.base16 { base16_encode_lower }
 
-// SHA-1 per FIPS 180-4 section 6.1, computed in the substrate. It exists for ONE consumer: git's
-// SHA-1 object format names every object by the SHA-1 of "<type> <size>\0<payload>"
-// (extdeps.git.object_store git_store_object_canonical_hash_input), so re-deriving a git tree id
-// from the bytes of the tree needs the compression function itself. SHA-1 is collision-broken and
-// is cited here as the upstream's identity function for an object, not as a security primitive;
-// extdeps.crypto.sha2 is the family for anything that needs collision resistance.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -34,8 +28,6 @@ data sha1_initial_state: Sha1State = Sha1State {
   a: 1732584193, b: 4023233417, c: 2562383102, d: 271733878, e: 3285377520,
 }
 
-// The rounds are folded over their indices 0..79, so the round function and constant selected by
-// the index are the section 4.1.1 / 4.2.1 ranges and no index arithmetic is repeated at a call site.
 data sha1_round_indices: List<Int> = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79]
 
 fn sha1_rotl(a: Int, n: Int) -> Int {
@@ -58,7 +50,6 @@ fn sha1_k(t: Int) -> Int {
   if t < 20 { 1518500249 } else if t < 40 { 1859775393 } else if t < 60 { 2400959708 } else { 3395469782 }
 }
 
-// W[t..t+15] as a sliding window; W[t+16] = ROTL1(W[t+13] ^ W[t+8] ^ W[t+2] ^ W[t]) (section 6.1.2).
 type Sha1Window {
   w0: Int
   w1: Int
@@ -129,7 +120,6 @@ fn sha1_compress(h: Sha1State, block: List<Int>) -> Sha1State {
   Sha1State { a: word32_add(a: h.a, b: s.a), b: word32_add(a: h.b, b: s.b), c: word32_add(a: h.c, b: s.c), d: word32_add(a: h.d, b: s.d), e: word32_add(a: h.e, b: s.e) }
 }
 
-// Padding and block parsing are the shared extdeps.crypto.md_padding fact; only compress is SHA-1's.
 fn sha1_state_of(message: List<Int>) -> Sha1State {
   fold(md_blocks_64(message: message), init: sha1_initial_state, f: (state, block) => sha1_compress(h: state, block: block))
 }
@@ -138,14 +128,11 @@ fn sha1_word_octets(w: Int) -> List<Int> {
   [(w / 16777216) % 256, (w / 65536) % 256, (w / 256) % 256, w % 256]
 }
 
-// The twenty-octet digest, big-endian words a..e.
 fn sha1(message: List<Int>) -> List<Int> {
   let s = sha1_state_of(message: message)
   fold([s.a, s.b, s.c, s.d, s.e], init: [], f: (acc, w) => md_append_octets(left: acc, right: sha1_word_octets(w: w)))
 }
 
-// Lowercase hex of the digest, through the admission fold. The refusal arm is unreachable (every
-// member is a modulo-256 remainder) and answers absent, never a fabricated digest.
 fn sha1_hex(message: List<Int>) -> String? {
   match uint8_octets_of_ints(values: sha1(message: message)) {
     QualifiedOctetsReady { value: q } => Present { value: base16_encode_lower(octets: q) }

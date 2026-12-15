@@ -40,11 +40,6 @@ import gunbc.compiler_frontend_program_status {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// The fold is judged over SUPPLIED receipts and a supplied two-module roster (gunbc.design_argument::single_authority: a
-// witness discriminates at one interface), so no claim here runs the wet emit-and-drive a real
-// receipt records. The last claim is the inhabitance claim for the real route: the live milestone
-// reads the persisted series through the same standing, and is no longer NotDerivable.
-
 data fixture_roster: List<ModuleBehavioralTransportConfig> = [
   ModuleBehavioralTransportConfig { module_path: "a.dag", driver: CsslWitnessDriver { contract_entry_rel: "a_contract.dag", contract_module: "a.contract", contract_function: "a_contract_holds" }, pass_marker: "A: PASS", claim_runs: [] },
   ModuleBehavioralTransportConfig { module_path: "b.dag", driver: CsslWitnessDriver { contract_entry_rel: "b_contract.dag", contract_module: "b.contract", contract_function: "b_contract_holds" }, pass_marker: "B: PASS", claim_runs: [] },
@@ -104,13 +99,11 @@ test fn an_empty_series_is_its_own_standing() -> Bool {
   }
 }
 
-// Positive control: exactly the roster, every row held, reads Clear (no outstanding).
 test fn a_complete_all_held_receipt_has_nothing_outstanding() -> Bool {
   let s = standing(series: [all_held(sequence: 1)])
   is_latest(s: s) && count(outstanding_of(s: s)) == 0
 }
 
-// The discriminating red: one refuted row is outstanding, and names its module.
 test fn a_refuted_row_is_outstanding_and_named() -> Bool {
   let o = outstanding_of(s: standing(series: [b_refuted(sequence: 1)]))
   count(o) == 1 && mentions(xs: o, needle: "b.dag") && !mentions(xs: o, needle: "a.dag")
@@ -122,8 +115,6 @@ test fn a_row_with_no_verdict_is_outstanding_not_held() -> Bool {
   count(o) == 1 && mentions(xs: o, needle: "never ran")
 }
 
-// Completeness is an identity join: a missing roster module, and a row naming no roster module,
-// are each outstanding even when every present row held.
 test fn a_missing_and_an_unrostered_row_are_each_outstanding() -> Bool {
   let r = receipt(sequence: 1, rows: [row(module_path: "a.dag", verdict: BehavioralRowHeld), row(module_path: "z.dag", verdict: BehavioralRowHeld)])
   let o = outstanding_of(s: standing(series: [r]))
@@ -135,7 +126,6 @@ test fn a_duplicated_row_is_outstanding() -> Bool {
   count(outstanding_of(s: standing(series: [r]))) == 1
 }
 
-// Only the latest receipt speaks: a repair clears, and a later failure is not masked by an earlier pass.
 test fn the_latest_receipt_decides_in_both_directions() -> Bool {
   count(outstanding_of(s: standing(series: [b_refuted(sequence: 1), all_held(sequence: 2)]))) == 0
     && count(outstanding_of(s: standing(series: [all_held(sequence: 1), b_refuted(sequence: 2)]))) == 1
@@ -159,7 +149,6 @@ fn foreign_instrument(sequence: Int) -> BehavioralEquivalenceReceipt {
   }
 }
 
-// The red is a receipt whose rows all hold: without the instrument check it would read Clear.
 test fn a_receipt_from_another_instrument_refuses_the_series() -> Bool {
   let forged = match standing(series: [foreign_instrument(sequence: 1)]) {
     BehavioralEquivalenceSeriesInvalid { reason: _ } => true
@@ -174,10 +163,6 @@ test fn a_receipt_from_another_instrument_refuses_the_series() -> Bool {
   forged && genuine
 }
 
-// The real route: the interlock milestone reads the persisted series through the same standing.
-// A latest receipt yields Clear or Outstanding by its outstanding set; an empty or refused series is
-// NO OBSERVATION and stays NotDerivable -- never Outstanding, which would report an unmeasured
-// equivalence as a measured failure.
 fn class_of_series(s: BehavioralEquivalenceStanding) -> String {
   match s {
     BehavioralEquivalenceLatest { latest: _, outstanding } =>
@@ -191,12 +176,6 @@ test fn the_milestone_derives_from_the_persisted_series() -> Bool {
   standing_class_label(c: standing_class(s: milestone_status(m: SelfHostEmittedContractsHeld)))
     == class_of_series(s: current_behavioral_equivalence_standing())
 }
-
-// ---------------------------------------------------------------------------------------------
-// A ROW WHOSE WITNESS BINARY WAS NEVER BUILT IS NO VERDICT, NEVER A DIVERGENCE (srv1 validation run,
-// 2026-09-27: `WitnessBin.Run ... target/release/witness --inject-fault (exit=127) No such file`).
-// The classifier the wet harness ends in is pure, so the order is pinned here over supplied step
-// results.
 
 fn outcome_word(o: CsslReceiptOutcome) -> String {
   match o {
@@ -223,8 +202,6 @@ test fn a_failed_build_names_itself_and_outranks_the_failed_drive() -> Bool {
   }
 }
 
-// The discriminating pair: with setup clean, the same failed drive IS a divergence, and a clean
-// drive holds -- so the setup arm is not simply swallowing every failure.
 test fn with_setup_clean_a_failed_drive_diverges_and_a_clean_one_holds() -> Bool {
   cssl_readiness_refusal(readiness: WitnessBinReady { path: "/r/w" }) == ""
     && outcome_word(o: cssl_classify_receipt(setup_refusal: "", pass_ok: false, fault_detected: true, claim_ok: true)) == "diverged"
@@ -232,7 +209,6 @@ test fn with_setup_clean_a_failed_drive_diverges_and_a_clean_one_holds() -> Bool
     && outcome_word(o: cssl_classify_receipt(setup_refusal: "", pass_ok: true, fault_detected: true, claim_ok: true)) == "held"
 }
 
-// The taker renders the located setup step into the row's NoVerdict cause rather than dropping it.
 test fn the_taker_carries_the_setup_step_into_the_no_verdict_cause() -> Bool {
   no_verdict_cause(cause: BehavioralReceiptSetupRefused { module_path: "m.dag", step: "binary witness: artifact absent at /p" })
     == "setup refused: binary witness: artifact absent at /p"

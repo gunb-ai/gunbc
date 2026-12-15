@@ -6,20 +6,6 @@ import std.optional { Present, Absent }
 import gunbc.live_deploy.slice_bounds { attempt_worker_slice_memory_max }
 import std.measure { ByteSize, byte_size, byte_size_count }
 
-// ── THE HOST-LEVEL BYTE ADMISSION BOUND FOR gunbc-attempt-worker.slice (operator ruling, option A) ──────────
-// THE SLICE IS HOST-GLOBAL: every dashboard instance on the host launches its attempt transients into the one
-// gunbc-attempt-worker.slice, each with its own per-unit MemoryMax (instance.dispatch_worker_memory_max: 8 GiB
-// for the srv1 lab, 22 GiB for the others). The slice's MemoryMax (slice_bounds attempt_worker_slice_memory_max,
-// 50 GiB) bounds the sum of what the kernel lets them hold, but nothing bounded how many were LAUNCHED: three
-// 22 GiB units declare 66 GiB against a 50 GiB slice, and the slice would OOM-kill a victim instead of queueing.
-// THIS is what makes the 50 GiB slice safe: a new transient is admitted only while
-//   sum(declared MemoryMax of attempts in flight in the slice, across EVERY instance) + candidate <= bound.
-// Otherwise the attempt WAITS (it is not a failure and it is not launched). An in-flight unit whose cap cannot
-// be read refuses the decision (fail-closed, DESIGN 5): an unknown cap is not read as zero.
-//
-// The 2026-11-04 peaks of 12.5-18.2 GiB (gunbc.live_deploy.srv1_worker_slice_receipt) PREDATE the per-unit
-// caps; the declared caps are the only bound this decision reads, not those peaks.
-
 type InFlightAttemptCap
   = InFlightCapKnown { unit: String, bytes: ByteSize }
   | InFlightCapUnknown { unit: String, observed: String }
@@ -36,7 +22,6 @@ fn in_flight_unknown_units(in_flight: List<InFlightAttemptCap>) -> List<String> 
   })
 }
 
-// The sum is taken over the Nat counts ByteSize owns (std.measure has no ByteSize addition), and rebuilt as a ByteSize.
 fn in_flight_declared_sum(in_flight: List<InFlightAttemptCap>) -> ByteSize {
   byte_size(fold(in_flight, init: 0, f: (acc, c) => match c {
     InFlightCapKnown { unit: _, bytes: b } => acc + byte_size_count(b: b)
@@ -58,13 +43,10 @@ fn attempt_byte_admission_decision(bound: ByteSize, in_flight: List<InFlightAtte
   }
 }
 
-// THE BOUND IS READ FROM slice_bounds, never restated here.
 fn attempt_worker_byte_admission(in_flight: List<InFlightAttemptCap>, candidate: ByteSize) -> AttemptByteAdmission {
   attempt_byte_admission_decision(bound: attempt_worker_slice_memory_max, in_flight: in_flight, candidate: candidate)
 }
 
-// A `systemctl show --property=MemoryMax --value` reading: a decimal byte count, or "infinity" / empty / junk,
-// which is an UNKNOWN cap and so refuses.
 fn in_flight_cap_of_reading(unit: String, reading: String) -> InFlightAttemptCap {
   let t = trim(s: reading)
   match parse_int(s: t) {

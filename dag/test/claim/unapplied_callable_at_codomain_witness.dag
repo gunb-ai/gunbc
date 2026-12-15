@@ -4,30 +4,6 @@ import std.types { Int, String }
 import gunbc.compile_census_probe { census_delta_verdict, total_blocking_census, census_exit, CensusVerdict, CensusDisagreed }
 import std.process { ProcessExit, ExitFailure }
 
-// AN ARROW INHABITS ONLY AN ARROW, AND IS NEVER ITS CODOMAIN (gunbc.recurring_failure_mode
-// function_typed_argument_mismatch_accepted; the relation is v1.compiler.infer callable_inhabitance_mismatch).
-// Each probe hands the compiler a self-contained module -- a record whose fields are `ask: fn() -> ProbeAnswer`,
-// `ask_with: fn(Int) -> ProbeAnswer` and `flag: fn() -> Bool` -- and compares its blocking census with a baseline
-// that declares the same items, so the shared declarations cancel (gunbc.compile_diagnostic_census).
-//
-// THE DISCRIMINATING REDS are an unapplied callable at every position that judges a produced value against a declared
-// type: a declared fn return (a field, a parameter, a unary field), an early return, a record-literal field, a method
-// argument, a list element, an annotated let, a data initializer, a match-arm result, an if-branch result, a generic
-// instantiation flowing to an annotated let, a generic TYPE ARGUMENT (a container whose element is the callable, passed
-// where the nominal element is declared, and one whose domain is wrong passed where an arrow of another signature is
-// declared), a direct-call argument, and an if condition; and their lambda and
-// arity siblings (a lambda at a nominal record field and list element, an arrow of the wrong arity at a callable
-// record field and method argument). Of the 23 refusal cells, 20 are newly discriminating -- before the repair they
-// were accepted with a blocking delta of 0 -- while 3 (the direct-call argument, the annotated let and the generic
-// instantiation flowing to an annotated let) were already refused by earlier repairs and are kept as refusal/regression
-// controls. At the generic type argument no callable could even reach the judgment before this repair: the position's
-// gate named a Conj/Disj declaration that an Arrow never satisfies, so the element pair was judged by nothing.
-//
-// THE 29 ACCEPTANCE CONTROLS bound the repair from both sides: the applied form of each RED is admitted, and an arrow at an
-// arrow-typed expectation of the same signature is admitted at the return, record-field, method-argument,
-// list-element, let, data, generic-type-argument and lambda positions, including a lambda returned from a fn, placed in a list, and placed in a
-// record field (a lambda's resolved type is its body, so these are what keep the judgment reading its value type).
-
 fn blocking_delta(hostile: String, holds: fn(Int) -> Bool) -> CensusVerdict {
   census_delta_verdict(red: total_blocking_census(source: hostile), control: total_blocking_census(source: baseline_source), holds: holds)
 }

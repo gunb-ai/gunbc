@@ -25,10 +25,6 @@ import gunbc.roadmap.roadmap_site_surface_render { healthz_body_with_release_ide
 import std.content_hash { Fnv1a64Structural }
 import std.types { Bool, String, CommitSha, NonEmptyStr }
 
-// The digest the stale fixture substitutes for the roadmap artifact's real one. It is sixteen zeros
-// rather than a word like `stale-digest` because Fnv1a64Structural.digest is `String where lower_hex_16`:
-// a non-hex marker is not a digest the carrier can hold, so the fixture would have had to be spelled
-// outside the producer to carry it, which is the drift this control exists to exclude.
 data witness_stale_artifact_digest_hex: String = "0000000000000000"
 
 fn fresh_surface_read_grounds_for_bundle(bundle: RoadmapSiteSurfaceBundle) -> Bool {
@@ -46,20 +42,6 @@ fn witness_stale_dispatch_artifact(bundle: RoadmapSiteSurfaceBundle) -> RoadmapS
   }
 }
 
-// The stale body is rendered by the same producer the route uses, varying exactly one input, and the
-// hand-spelled literal it replaces could no longer reach the check it controls. That literal was a
-// three-member document with no release identity; once readiness checks identity BEFORE surface, it
-// refuses as ProcessIdentityAbsent — a true verdict about a different axis — so the assertion below
-// (ServedSurfaceStale, naming the stale digest) would have been asserting a refusal the fixture can no
-// longer produce. It was also a second spelling of a document healthz_body_with_release_identity is the
-// sole producer of, which is the dual representation gunbc.design_argument::single_authority forbids.
-//
-// So the fixture is the real document with ONE artifact digest replaced. Probe, parse, identity and
-// revision all pass; the surface identity the process reports is the bundle's own, so the
-// ProcessSurfaceMismatch arm passes too; and the projected artifact map is the only thing that differs.
-// That makes this the discriminating control for the LAST arm specifically — a process reporting the
-// expected identity while serving a stale artifact map — which is the case the annotation on
-// gunbc.live_deploy.readiness healthz_body_verdict names as needing its own control.
 fn witness_stale_healthz_body_for_bundle(
   bundle: RoadmapSiteSurfaceBundle,
   release_revision: CommitSha,
@@ -129,11 +111,6 @@ fn service_ready_once_converges_on_healthy_fixture_for_bundle(
   }
 }
 
-// The revision arrives from the caller, and that is why this module declares no sha. Readiness compares
-// against the release a deploy admitted, so every helper here needs one — but the single fixture revision
-// the deploy witnesses share is declared in test.claim.live_deploy.deploy_release_fixture, deliberately
-// under dag/test/ so no production module can name it. Threading it in as a parameter keeps that
-// containment intact and keeps this module free of a second synthetic sha that could drift from it.
 fn roadmap_site_surface_readiness_group_holds(release_revision: CommitSha) -> Bool {
   let bundle = roadmap_site_tree_surface_bundle()
   healthz_round_trip_receipt_holds(bundle: bundle)

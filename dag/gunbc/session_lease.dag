@@ -21,8 +21,6 @@ type ProcessPortScope {
   expected_process_fingerprint: NonEmptyStr
 }
 
-// PortObservedStaleExpected: the live process fingerprint is not the expected one.
-// That is not grant expiry. Expiry of a held lease is std.temporal_effect LeaseRunningPastExpiry.
 type ProcessPortObservation
   = PortAbsent
   | PortObserved {
@@ -41,21 +39,10 @@ type ProcessPortObservation
   | PortInaccessible
   | PortObservationRefused { reason: NonEmptyStr }
 
-// A PLAN IS WHAT `Apply` EXECUTES, SO A REFUSAL IS NOT ONE. Refusing because a foreign
-// process owns the port is a DECISION, and decision_for_process_port_verdict already
-// answers it on the `Refuse` arm with the reason attached. Carrying a refusal here as
-// well gave one fact two representations, and made `Apply { plan: RefuseForeignOwner }`
-// -- execute the refusal -- a state every consumer had to answer for and no producer
-// could reach.
 type ProcessLeasePlan
   = Start
   | DrainMatchingStaleThenStart
 
-// ONE total fold over the closed coproduct ProcessPortObservation is the single authority
-// (classify_process_port_upsert below); this fn is its verdict projection, so there is no second
-// match over the observation. PortObservationRefused keeps threading its real observe-leg refusal
-// reason into the decision (decision_for_process_port_verdict only sees the verdict, which would
-// erase the reason a second time).
 fn classify_process_port(
   scope: ProcessPortScope,
   obs: ProcessPortObservation,
@@ -76,12 +63,6 @@ fn decision_for_process_port_verdict(
   }
 }
 
-// ONE total fold over the closed coproduct ProcessPortObservation (this fn) is the single
-// authority for the (verdict, decision) pair; classify_process_port is a projection of it
-// (.verdict), so nothing second re-discriminates the observation (gunbc.design_argument::single_authority). Every arm returns
-// the same verdict it gets today; only PortObservationRefused binds its real observe-leg refusal
-// reason into the decision -- decision_for_process_port_verdict only sees the verdict, so routing
-// it through there would erase the reason a second time (the split the ratchet rostered).
 fn classify_process_port_upsert(
   scope: ProcessPortScope,
   obs: ProcessPortObservation,

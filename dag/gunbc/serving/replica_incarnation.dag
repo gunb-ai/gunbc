@@ -24,23 +24,6 @@ import gunbc.host.host_operation_exec {
 import gunbc.typed_argv_exec {  typed_argv_exec_over_fleet_ssh, TypedArgvExecConverged, TypedArgvExecRefused, TypedArgvExecOverran, typed_argv_exec_overran_reason }
 import gunbc.serving.replica_endpoint_launch { ReplicaEndpointLaunch }
 
-// WHICH HOST PROCESS ANSWERED, READ ON THE HOST, FOR A REPLICA THAT RUNS AS A PLAIN PROCESS. A rented
-// container offers neither nested docker nor a systemd manager, so the unit and container legs the
-// Spark observer reads do not exist here; what survives is the join that observer rests on. The engine
-// exports process_start_time_seconds as btime + starttime/CLK_TCK, and this reads the same btime, tick
-// rate and starttime of every process matching the engine binary: the one whose reading EQUALS the
-// exported decimal, as integers with no rounding, is the process that answered. Two agreeing candidates
-// or none refuse; the nearest is never taken. The executable's digest is RECORDED off /proc/<pid>/exe as
-// evidence about the answering process; it is not compared against any earlier launch, so it does not
-// detect a binary replaced under the same start field. What keeps the digest attributable is the
-// generation: the start ticks are read again after the digest and a changed or unread generation is
-// Unread.
-//
-// WHAT THIS DOES NOT ESTABLISH, STATED SO THE STANDING IS NOT READ AS MORE: it binds the exporting
-// process to the host and to an executable digest. It does not compare the process's flags with the
-// declared launch profile, because /proc/<pid>/cmdline may carry tokens and is never read here.
-// DECLARED FRONTIER (gunbc.design_argument::consumption): the launch-profile comparison, triggered by the qualification
-// procedure, which is the first consumer that records the deployed profile.
 type ReplicaIncarnation sole_constructor {
   launch: ReplicaEndpointLaunch
   pid: Int
@@ -58,9 +41,6 @@ fn replica_incarnation_unread(cause: String) -> ReplicaIncarnationStanding {
   ReplicaIncarnationUnread { obligation: join(["gunbc.serving.replica_incarnation: ", cause], "") as NonEmptyStr }
 }
 
-// exported = units / 10^scale; computed = (btime * ticks + starttime) / ticks. Equal exactly when
-// units * ticks == (btime * ticks + starttime) * 10^scale, so no division occurs. Every integer step is
-// checked: a magnitude outrunning i64 is not a match, never a wrapped equality that fabricates one.
 fn exported_start_equals_process_start(exported: ExactDecimal, boot_epoch_seconds: EpochSecs, ticks_per_second: Hertz, start_ticks: ClockTickCount) -> Bool {
   let ticks = hertz_count(h: ticks_per_second)
   match checked_int_multiply(a: exported.units, b: ticks) {
@@ -91,7 +71,6 @@ type ProcessJoin
   | ProcessJoinNone { candidates: Int }
   | ProcessJoinAmbiguous { pids: List<Int> }
 
-// THE PURE JOIN over already-read candidates: exactly one candidate may start at the exported instant.
 fn join_exported_start(candidates: List<ProcessStartReading>, exported: ExactDecimal, boot: EpochSecs, ticks: Hertz) -> ProcessJoin {
   let hits = filter(candidates, c => exported_start_equals_process_start(exported: exported, boot_epoch_seconds: boot, ticks_per_second: ticks, start_ticks: c.start_ticks))
   if count(hits) == 0 {
@@ -140,8 +119,6 @@ fn read_candidate_starts(transport: HostEffectTransport, pids: List<Int>) -> Can
     })
 }
 
-// THE SAME GENERATION: the start ticks read again after the digest must be the ones joined. An unread
-// re-read or a different generation is not continuity.
 fn same_generation(joined: ProcessStartReading, reread: ProcessStartReading?) -> Bool {
   match reread {
     Absent => false
@@ -156,10 +133,6 @@ fn reread_start(transport: HostEffectTransport, pid: Int) -> ProcessStartReading
   }
 }
 
-// THE POST-DIGEST DECISION, PURE OVER THE TWO READINGS IT JOINS: the digest line read off the exe, and the
-// start ticks read again after it. Hermetic transports publish one constant per operation, so a
-// first-then-second read cannot be replayed through the transport; the decision is therefore its own
-// function and bind_executable, its only caller, supplies the readings.
 fn bind_digested_executable(launch: ReplicaEndpointLaunch, joined: ProcessStartReading, digest_line: String, reread: ProcessStartReading?) -> ReplicaIncarnationStanding {
   let pid = joined.pid
   match sha256sum_line_digest(line: digest_line) {
@@ -218,8 +191,6 @@ fn after_host_facts(transport: HostEffectTransport, launch: ReplicaEndpointLaunc
   }
 }
 
-// THE OBSERVATION: tick rate, boot time, then the process scan; any unreadable fact is Unread with the
-// cause, which keeps the session pinned and never calls it warm.
 fn observe_replica_incarnation(transport: HostEffectTransport, launch: ReplicaEndpointLaunch, engine_pattern: NonEmptyStr) -> ReplicaIncarnationStanding {
   match prometheus_sample_value_reading(field: launch.process_start_field as String) {
     SampleValueNotFinite { lexeme: l } => replica_incarnation_unread(cause: join(["the exported start is not finite: ", l], ""))
@@ -248,8 +219,6 @@ fn observe_replica_incarnation(transport: HostEffectTransport, launch: ReplicaEn
   }
 }
 
-// A BOUND STANDING FOR WITNESSES ONLY: the production constructor is bind_executable, reached after the
-// host join, so a fixture that mints one is admitted by name and nowhere else.
 fn replica_incarnation_witness_fixture(launch: ReplicaEndpointLaunch, pid: Int, executable_digest: ContentHash) -> ReplicaIncarnationStanding
   admit_callers: [
     decl_ref(module_path: "test.claim.serving.replica_incarnation_witness", decl_name: "w_bound"),

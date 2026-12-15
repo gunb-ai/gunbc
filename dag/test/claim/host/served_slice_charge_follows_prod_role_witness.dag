@@ -1,9 +1,5 @@
 module test.claim.host.served_slice_charge_follows_prod_role_witness
 
-// The served deployment's slice charge lands on the host of the prod-role holder, not on the literal
-// srv1. The realization is supplied (the resolver is judged in test.claim.prod_role_realization_witness);
-// the inhabitance claim runs the real prod_role_realization route.
-
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { Bool, List }
 import std.measure { byte_size_count }
@@ -55,7 +51,6 @@ test fn no_prod_role_refuses_the_charge_and_never_falls_back_to_srv1() -> Bool {
   }
 }
 
-// REAL ROUTE: the production switch, unsupplied, charges the holder's host.
 test fn the_real_route_charges_the_holders_host() -> Bool {
   match host_served_deployment_claim(host: srv1_live_dashboard_instance().host_identity as HostIdentity) {
     ServedDeploymentClaimResolved { memory: _ } => true
@@ -63,9 +58,6 @@ test fn the_real_route_charges_the_holders_host() -> Bool {
   }
 }
 
-// A holder in the public roster with no desired_deployment_roster row (srv2-preview) is unactuatable
-// (ProdRoleHolderUnactuatable via the real joined route): the charge is Unmeasured on its own host and
-// on srv1, never pinned to the holder's host.
 test fn the_served_allowance_stacks_attempt_worker_on_user_work() -> Bool {
   byte_size_count(b: served_deployment_slice_allowance())
     == byte_size_count(b: live_deploy_slice_memory_max)

@@ -35,14 +35,6 @@ import gunbc.design.interaction {
 import gunbc.site.constellation { constellation_figure, layer_stars, LayerStar }
 import gunbc.site.theme_transition { reframe_css, reframe_watcher_js, unthemed_color_decls }
 
-// Layer 6: the page. Everything visible projects from the layers below — principles (laws) ->
-// tokens (themes/materials/timing) -> interaction (behavior rows) -> constellation (figures)
-// -> this composition. Every color routes through a theme role var: :root carries the night theme,
-// one prefers-color-scheme media block carries the day theme, both derived from the same Theme rows
-// (one rule set, N themes — a hardcoded hsl in a page rule is the fork this construction removes).
-// The stylesheet is DERIVED from the behavior rows via realize_behavior, so a declared behavior
-// with no realization is countable.
-
 data moodboard_elements: List<InteractiveElement> = [
   InteractiveElement { element: StarElement, verbs: [Approach] },
   InteractiveElement { element: HashElement, verbs: [Approach] },
@@ -435,11 +427,6 @@ fn moodboard_page() -> Fragment {
   ] }
 }
 
-// The document type is declared through the model now: Fragment.Document carries it through the
-// guarded serializer instead of being concatenated onto the serialized string here. That was a real
-// gap, not cosmetics — the concatenation sat OUTSIDE try_serialize_html_source, so the doctype line
-// bypassed every guard, and its spelling was one more hand-typed copy of "<!DOCTYPE" (gunbc.design_argument::earliest_unjustified_boundary: a leaf
-// beside the modeled route).
 fn moodboard_document() -> MarkupDocument {
   MarkupDocument { doctype: html_doctype_name, root: moodboard_page() }
 }

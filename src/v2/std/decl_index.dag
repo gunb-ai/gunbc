@@ -25,11 +25,6 @@ type DeclFact {
   rel_path: String
 }
 
-// The host's shape is exactly an Arrow whose OUTER children are two Positional edges, [domain, return],
-// with the domain a Conj of Named edges. Anything else REFUSES at the node's locus rather than passing
-// through: a node of another connective is never relabelled an Arrow, an extra outer edge (Named or
-// Positional) is never dropped, and a host that regresses to positional types never reaches a
-// fingerprint.
 fn export_signature_declared_arrow(arrow: Node) -> Outcome<Node> {
   match arrow.kind {
     TypeNode { connective: Arrow } =>
@@ -71,11 +66,6 @@ fn export_signature_host_shape_diagnostic(arrow: Node) -> Diagnostic {
   }
 }
 
-// A top-level `data` declaration with its DECLARED TYPE, keyed at declaration identity.
-// `DeclFact` cannot answer this: for a DataItem its `node` is the initializer projection,
-// which drops the type annotation, so no consumer of `decl_facts` can decide whether a
-// declaration is still typed `String`. `module_path` is authored and UNSTRIPPED (`v2.`
-// retained) so it composes with `DeclarationRef` directly.
 type DataDeclTypeFact {
   module_path: String
   decl_name: String
@@ -83,13 +73,6 @@ type DataDeclTypeFact {
   rel_path: String
 }
 
-// WHY one ExternalModelScope subject row is NOT a literal declaration read — a CLOSED vocabulary, not
-// a free string. A row is not-literal when any node on the `subject -> declaration -> {module_path,
-// decl_name}` path is missing, is a named reference (a dotted/bare path), or is the wrong connective;
-// each is located (by the row's declaring module_path/decl_name/rel_path) and countable, never guessed
-// positionally. `NamedReference` is the shape DP-M3b joins against (a `subject: <pkg>.<X>_subject` or
-// `declaration: <X>_ref`), the rest distinguish a missing row from a malformed one so a bad row is
-// never silently read as a good one.
 type SubjectNotLiteralWhy
   = SubjectMissing
   | SubjectNamedReference
@@ -102,12 +85,6 @@ type SubjectNotLiteralWhy
   | DeclNameNamedReference
   | DeclNameNotStringLiteral
 
-// THE ONE TYPED READ OF AN ExternalModelScope SUBJECT, per row, as a sum. `SubjectLiteral` carries
-// `subject.declaration.{module_path, decl_name}` read from the authored parse tree (NEVER the
-// typechecking marshal — `marshal_data_initializer_projection` falls to
-// `constructor_resolution_refused_projection` for extdeps scopes, which is why this host read exists);
-// `SubjectNotLiteral` refuses that row as data, naming the reason, rather than emitting a positional
-// guess. The whole census only errors when a source is unparseable (`decls_parse_only_fail_closed`).
 type ExtdepsSubjectRefFact
   = SubjectLiteral { module_path: String, decl_name: String, rel_path: String, subject_module_path: String, subject_decl_name: String }
   | SubjectNotLiteral { module_path: String, decl_name: String, rel_path: String, why: SubjectNotLiteralWhy }

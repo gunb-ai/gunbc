@@ -34,15 +34,7 @@ import gunbc.machine_intake.megarac_fan_mode_observation {
   megarac_fan_boot_phase_desire,
 }
 
-// MANUAL LOW DUTY IS ADMITTED ONLY WHILE A RUN IS ALIVE TO GUARD IT. Trip, unread temperature,
-// or any run exit (success mid-phase, refusal, timeout, kill) leaves the Cooling Manager
-// enabled (manager_disabled 0) and that is the readback. Uncited DIMM/VRD/outlet figures MAY
-// trip toward automatic: the epistemic bar is against using them to justify lower cooling.
-
 data megarac_manual_duty_soc_sensor: NonEmptyStr = "CPU0_SOC_Temp"
-
-// The trip figures and their citations are the FLEET's, not MegaRAC's: product.fleet_fan_policy
-// fleet_fan_policy. This module only classifies this family's sensor names onto a guard role.
 
 fn megarac_guard_sensor_class(sensor: NonEmptyStr) -> ThermalGuardRole? {
   let s = sensor as String
@@ -70,9 +62,6 @@ fn megarac_guard_sensor_class(sensor: NonEmptyStr) -> ThermalGuardRole? {
   }
 }
 
-// The SoC ceiling comes from the host's own CPU model, never a fleet literal. A model with no limits
-// row yields Absent, which the policy reads as an unstated ceiling and trips toward automatic.
-// No other guard role takes a margin below a ceiling.
 fn megarac_guard_component_ceiling(kind: ThermalGuardRole, cpu_limits: ProcessorThermalLimits?) -> Celsius? {
   match kind {
     SocJunction => match cpu_limits {
@@ -85,12 +74,6 @@ fn megarac_guard_component_ceiling(kind: ThermalGuardRole, cpu_limits: Processor
   }
 }
 
-// WHAT ONE SENSOR READING SAYS, MAPPED EXHAUSTIVELY FROM THE POLICY'S GuardRestoreCause (a new policy cause
-// is a compile error here, not a silent trip). This sum exists only because the family verdict and restore
-// carry MegaRAC sensor names and the CPU model, which the role-keyed policy cause does not; it is a
-// projection of GuardRestoreCause, not a second vocabulary.
-// a ceiling the host's CPU model has no
-// limits row for is NOT a temperature trip (no threshold was established); it still restores automatic.
 type MegaRacSensorVerdict
   = MegaRacSensorHolds
   | MegaRacSensorTrips

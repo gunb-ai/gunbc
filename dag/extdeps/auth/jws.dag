@@ -23,17 +23,6 @@ data jwa_es256_citation: ExternalAuthority = ExternalAuthority {
   uri: Uri { scheme: Https, locator: "datatracker.ietf.org/doc/html/rfc7518#section-3.4" }
 }
 
-// THIS MODULE IS THE SHAPE OF A COMPACT JWS AND NOTHING ELSE. It produces the JWS Signing Input
-// (RFC 7515 section 5.1 step 5: BASE64URL(UTF8(protected header)) '.' BASE64URL(payload)) and joins
-// a signature the CALLER obtained onto it (section 7.1). It does not sign: the signature is a
-// private-key operation, and which realization performs it -- a host CLI, an HSM, a library -- is a
-// transport bound to this shape, never a fact about JWS (gunbc.design_argument::single_authority). extdeps.auth.jwt describes
-// claims and does not verify them; this module is the other direction and does not verify either.
-//
-// TWO ALGORITHMS, BECAUSE TWO SIGNERS EXIST. RS256 signs the fleet's GitHub App JWTs; ES256 signs
-// the APNs provider token (extdeps.apple.apns apns_provider_token_suite). RFC 7518 registers many
-// more; modeling ones no realization produces would be vocabulary with no consumer (gunbc.design_argument::consumption), so
-// a third algorithm is a third arm when its signer lands.
 type JwsAlgorithm
   = JwsRs256
   | JwsEs256
@@ -45,39 +34,12 @@ fn jws_algorithm_wire(a: JwsAlgorithm) -> NonEmptyStr {
   }
 }
 
-// RFC 7518 section 3.4: ES256 is ECDSA over P-256 with SHA-256, and its JWS Signature is
-// R || S, "each a 32-octet sequence", NOT the DER ECDSA-Sig-Value most signers print. The width is
-// JWA's own statement, so it lives here; a signer that prints DER converts to it before the join.
-// (extdeps.crypto.signature's EcdsaP256Sha256 is the same suite on the verifying side; it is not
-// imported because its closure carries the P-256 arithmetic, which no signer here runs.)
 data jws_es256_coordinate_octets: Int = 32
 
-// BASE64URL IS RFC 7515 section 2's: the URL-safe alphabet of RFC 4648 section 5 WITH ALL TRAILING
-// '=' OMITTED. std.encoding pads, so the padding is cut here rather than a second encoder written.
-// THE FORMAL IS THE SEALED CARRIER, NOT A RAW LIST, and this is the floor rather than a
-// refinement. std.encoding base64_encode declares QualifiedOctets -- the proof that every member
-// passed uint8_of_int admission -- and this function used to hand it a bare List<UInt8>. That
-// compiled: UInt8 is Compose<UInt, MachineWidth<8>>, which is PHANTOM and has no inhabitant, so
-// List<UInt8> establishes nothing about its members. std/integer.dag documented the consequence --
-// the call "compiles and dies at RUNTIME with TypeError: cannot access field 'members' on List" --
-// and this module was the one live site in the corpus reaching it.
 fn jws_base64url_octets(octets: QualifiedOctets) -> String {
   join(split(s: base64_encode(octets: octets, variant: UrlSafe), delimiter: "="), "")
 }
 
-// BOTH HALVES OBSERVE, AND AN EARLIER FORM OF THIS MODULE DID NOT. The text half used to
-// CONSTRUCT its carrier on the ground that UTF-8 octets are in range by definition, so the
-// admission fold's refusal arm was unreachable. That reasoning treated the range as a modeled
-// fact; it is not. std.bytes bytes_octets is the divergent seam, so the range is established by a
-// declared row about a HOST realization and by nothing this corpus can follow, which makes it an
-// EXTERNAL fact -- gunbc.design_argument::guarantee_ladder's observe-refuse-or-mitigate-at-a-declared-boundary column,
-// never fabricated. Sealing an unobserved host value was the cosmetic-wrapper failure 4b names:
-// a brand is cosmetic until construction and acceptance enforce the distinction.
-//
-// The observation happens ONCE, at std.bytes bytes_qualified_octets, where the value crosses into
-// the corpus -- not here and not at each consumer (section 3, single authority). This function
-// only carries the refusal that boundary produced. RUNG: mitigatable at a declared boundary, for
-// both halves; neither is construction and neither may be described as one.
 type JwsEncodeOutcome
   = JwsEncoded { text: String }
   | JwsEncodeNotOctets { observed: Int }
@@ -90,9 +52,6 @@ fn jws_base64url_text(s: String) -> JwsEncodeOutcome {
   }
 }
 
-// THE PROTECTED HEADER: alg, then kid when the verifier selects its key by one (RFC 7515 section
-// 4.1.4; APNs reads its auth key's id there), then typ JWT. Without a kid the bytes are exactly
-// {"alg":"RS256","typ":"JWT"} as before, which the GitHub App mint and the CI mint steps print.
 fn jws_protected_header_json(alg: JwsAlgorithm, kid: NonEmptyStr?) -> String {
   join([
     "\{\"alg\":\"", jws_algorithm_wire(a: alg) as String, "\",",
@@ -104,10 +63,6 @@ fn jws_protected_header_json(alg: JwsAlgorithm, kid: NonEmptyStr?) -> String {
   ], "")
 }
 
-// THE SIGNING INPUT CARRIES THE BOUNDARY'S REFUSAL RATHER THAN SWALLOWING IT. Both segments are
-// base64url of text, so either can surface the octet refusal, and the first one observed is the
-// one reported. JwsEncodeOutcome is reused rather than a third refusal vocabulary being minted:
-// this is the same fact -- a member that is not an octet -- at the same shape, a text segment.
 fn jws_signing_input(alg: JwsAlgorithm, kid: NonEmptyStr?, payload_json: String) -> JwsEncodeOutcome {
   match jws_base64url_text(s: jws_protected_header_json(alg: alg, kid: kid)) {
     JwsEncodeNotOctets { observed: o } => JwsEncodeNotOctets { observed: o }
@@ -120,13 +75,6 @@ fn jws_signing_input(alg: JwsAlgorithm, kid: NonEmptyStr?, payload_json: String)
   }
 }
 
-// THE SIGNER INTERFACE: sign(signing input, key reference) -> signature octets. Its SUBJECT is the
-// KEY CUSTODY BOUNDARY -- a private key that must not enter the evaluator -- which is what makes a
-// host realization honest here (PRIMITIVE-EGRESS-0 ruling, fierce-seal-607: a signer on an external
-// key is a bound host effect; "RSA realized by a CLI" would be an ambient primitive). So the key is
-// named by REFERENCE and never carried as bytes, and the outcome is octets or a located refusal.
-// Handlers bind to this shape (extdeps.tools.openssl is one); the dispatch that selects a handler is
-// realization and lives peripheral, in gunbc.jws_signer_realize, never here (gunbc.design_argument::single_authority).
 type JwsSigningKeyRef
   = HostKeyFile { path: NonEmptyStr }
 
@@ -134,31 +82,6 @@ type JwsSignOutcome
   = JwsSigned { signature: List<Int> }
   | JwsSignRefused { detail: String }
 
-// THE SIGNATURE IS OCTETS, NOT TEXT. A realization that hands back a printable rendering (hex,
-// standard base64) decodes it to octets first; this join then encodes exactly once. Accepting a
-// pre-encoded String here would let a standard-alphabet signature through looking valid.
-//
-// THE RESULT IS extdeps.auth.jwt JwtCompactSerialization, not a bare string: the only protected
-// header this module produces is typ JWT, so every value it emits IS a JWT, and the brand keeps it
-// from being confused with an opaque bearer (an installation token is not decodable).
-// THE SIGNATURE HALF ALSO OBSERVES, AND IT IS NOW THE SAME TREATMENT AS THE TEXT HALF RATHER THAN
-// THE OPPOSITE ONE. An earlier form of this module answered the two halves differently -- fold
-// here, construct there -- on the reading that UTF-8 octets were provably in range while a
-// signature was not. Both are external: a signature crosses the key custody boundary from a host
-// CLI or an HSM, and the text octets come from the bytes_octets divergent seam, so neither range
-// is established by anything this corpus can follow. The asymmetry was in the confidence, not in
-// the facts.
-//
-// WHAT STAYS DIFFERENT IS WHERE EACH IS OBSERVED, which is the single-authority point. The text
-// half is qualified once at std.bytes bytes_qualified_octets, where host bytes enter the corpus.
-// A signature does not pass through that seam -- it arrives here as a List<Int> directly from
-// the signer -- so this is where it crosses, and this is where it is observed.
-//
-// RUNG: mitigatable at a declared boundary, and unlike the text half THIS RED IS AUTHORABLE
-// TODAY: a fixture supplies the signature list directly, so 256 is expressible from .dag and
-// test.claim.github_effect_perform_witness drives it. JwsSignatureNotOctets names which member
-// was observed, and gunbc.github_effect_perform maps it onto the AppJwtUnsigned arm it already
-// carries rather than minting a second cause.
 type JwsSerializationOutcome
   = JwsSerialized { jwt: JwtCompactSerialization }
   | JwsSignatureNotOctets { observed: Int }

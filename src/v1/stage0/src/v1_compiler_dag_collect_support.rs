@@ -93,56 +93,62 @@ pub fn json_quote(s: String) -> String {
 pub fn inferred_fingerprint(value: Option<Rc<InferredNode>>) -> String {
     match value.clone().as_deref().cloned() {
         std::option::Option::None => "none".to_string(),
-        Some(InferredNode::Resolved { node: _, .. }) => "Resolved".to_string(),
-        Some(InferredNode::TypeVariable { id: id, .. }) => {
+        Some(crate::v1_std_core::InferredNode::Resolved { node: _, .. }) => "Resolved".to_string(),
+        Some(crate::v1_std_core::InferredNode::TypeVariable { id: id, .. }) => {
             v1_rt::concat("TypeVariable:".to_string(), id.clone())
         }
-        Some(InferredNode::CompilerError { message: m, .. }) => {
+        Some(crate::v1_std_core::InferredNode::CompilerError { message: m, .. }) => {
             v1_rt::concat("CompilerError:".to_string(), m.clone())
         }
-        Some(InferredNode::Divergent) => "Divergent".to_string(),
+        Some(crate::v1_std_core::InferredNode::Divergent) => "Divergent".to_string(),
     }
 }
 
 pub fn expr_data_variant(data: Rc<ExprData>) -> String {
     match (*data.clone()).clone() {
-        ExprData::NoExprData => "NoExprData".to_string(),
-        ExprData::ExprLiteral { value: _, .. } => "ExprLiteral".to_string(),
-        ExprData::ExprElaboratedLiteral { .. } => "ExprElaboratedLiteral".to_string(),
-        ExprData::ExprError { .. } => "ExprError".to_string(),
-        ExprData::ExprVar {
+        crate::v1_std_core::ExprData::NoExprData => "NoExprData".to_string(),
+        crate::v1_std_core::ExprData::ExprLiteral { value: _, .. } => "ExprLiteral".to_string(),
+        crate::v1_std_core::ExprData::ExprElaboratedLiteral { .. } => {
+            "ExprElaboratedLiteral".to_string()
+        }
+        crate::v1_std_core::ExprData::ExprError { .. } => "ExprError".to_string(),
+        crate::v1_std_core::ExprData::ExprVar {
             binding_kind: _, ..
         } => "ExprVar".to_string(),
-        ExprData::ExprFieldAccess { summary: _, .. } => "ExprFieldAccess".to_string(),
-        ExprData::ExprCall { .. } => "ExprCall".to_string(),
-        ExprData::ExprMethodCall {
+        crate::v1_std_core::ExprData::ExprFieldAccess { summary: _, .. } => {
+            "ExprFieldAccess".to_string()
+        }
+        crate::v1_std_core::ExprData::ExprCall { .. } => "ExprCall".to_string(),
+        crate::v1_std_core::ExprData::ExprMethodCall {
             method_semantics: _,
             ..
         } => "ExprMethodCall".to_string(),
-        ExprData::ExprMatch => "ExprMatch".to_string(),
-        ExprData::ExprIf => "ExprIf".to_string(),
-        ExprData::ExprLet => "ExprLet".to_string(),
-        ExprData::ExprRecordLit { parent_enum: _, .. } => "ExprRecordLit".to_string(),
-        ExprData::ExprListLit => "ExprListLit".to_string(),
-        ExprData::ExprBinOp { .. } => "ExprBinOp".to_string(),
-        ExprData::ExprUnaryOp { op: _, .. } => "ExprUnaryOp".to_string(),
-        ExprData::ExprLambda => "ExprLambda".to_string(),
-        ExprData::ExprStringInterp => "ExprStringInterp".to_string(),
-        ExprData::ExprBlock => "ExprBlock".to_string(),
-        ExprData::ExprCast => "ExprCast".to_string(),
-        ExprData::ExprForEach => "ExprForEach".to_string(),
-        ExprData::ExprIndex => "ExprIndex".to_string(),
-        ExprData::ExprSlice => "ExprSlice".to_string(),
-        ExprData::ExprReturn => "ExprReturn".to_string(),
+        crate::v1_std_core::ExprData::ExprMatch => "ExprMatch".to_string(),
+        crate::v1_std_core::ExprData::ExprIf => "ExprIf".to_string(),
+        crate::v1_std_core::ExprData::ExprLet => "ExprLet".to_string(),
+        crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
+            "ExprRecordLit".to_string()
+        }
+        crate::v1_std_core::ExprData::ExprListLit => "ExprListLit".to_string(),
+        crate::v1_std_core::ExprData::ExprBinOp { .. } => "ExprBinOp".to_string(),
+        crate::v1_std_core::ExprData::ExprUnaryOp { op: _, .. } => "ExprUnaryOp".to_string(),
+        crate::v1_std_core::ExprData::ExprLambda => "ExprLambda".to_string(),
+        crate::v1_std_core::ExprData::ExprStringInterp => "ExprStringInterp".to_string(),
+        crate::v1_std_core::ExprData::ExprBlock => "ExprBlock".to_string(),
+        crate::v1_std_core::ExprData::ExprCast => "ExprCast".to_string(),
+        crate::v1_std_core::ExprData::ExprForEach => "ExprForEach".to_string(),
+        crate::v1_std_core::ExprData::ExprIndex => "ExprIndex".to_string(),
+        crate::v1_std_core::ExprData::ExprSlice => "ExprSlice".to_string(),
+        crate::v1_std_core::ExprData::ExprReturn => "ExprReturn".to_string(),
     }
 }
 
 pub fn connective_name(value: Connective) -> String {
     match value.clone() {
-        Connective::Conj => "Conj".to_string(),
-        Connective::Disj => "Disj".to_string(),
-        Connective::NoConnective => "NoConnective".to_string(),
-        Connective::Arrow => "Arrow".to_string(),
+        crate::v1_std_core::Connective::Conj => "Conj".to_string(),
+        crate::v1_std_core::Connective::Disj => "Disj".to_string(),
+        crate::v1_std_core::Connective::NoConnective => "NoConnective".to_string(),
+        crate::v1_std_core::Connective::Arrow => "Arrow".to_string(),
     }
 }
 
@@ -176,10 +182,10 @@ pub fn dag_node_seq_hash(digests: Rc<Vec<String>>) -> String {
 
 pub fn child_subtree_hash(connective: Connective, digests: Rc<Vec<String>>) -> String {
     match connective.clone() {
-        Connective::Conj => dag_node_bag_hash(digests.clone()),
-        Connective::Disj => dag_node_bag_hash(digests.clone()),
-        Connective::Arrow => dag_node_seq_hash(digests.clone()),
-        Connective::NoConnective => dag_node_seq_hash(digests.clone()),
+        crate::v1_std_core::Connective::Conj => dag_node_bag_hash(digests.clone()),
+        crate::v1_std_core::Connective::Disj => dag_node_bag_hash(digests.clone()),
+        crate::v1_std_core::Connective::Arrow => dag_node_seq_hash(digests.clone()),
+        crate::v1_std_core::Connective::NoConnective => dag_node_seq_hash(digests.clone()),
     }
 }
 
@@ -204,19 +210,21 @@ pub fn dag_node_surface_leaf_mix(node: Rc<Node>) -> String {
 
 pub fn literal_value_fingerprint(value: Rc<LiteralValue>) -> String {
     match (*value.clone()).clone() {
-        LiteralValue::LitStr { value: v, .. } => v1_rt::concat("LitStr:".to_string(), v.clone()),
-        LiteralValue::LitInt { value: v, .. } => {
+        crate::std_syntax::LiteralValue::LitStr { value: v, .. } => {
+            v1_rt::concat("LitStr:".to_string(), v.clone())
+        }
+        crate::std_syntax::LiteralValue::LitInt { value: v, .. } => {
             v1_rt::concat("LitInt:".to_string(), (v.clone()).to_string())
         }
-        LiteralValue::LitFloat { value: v, .. } => {
+        crate::std_syntax::LiteralValue::LitFloat { value: v, .. } => {
             v1_rt::concat("LitFloat:".to_string(), v.clone())
         }
-        LiteralValue::LitBool { value: v, .. } => v1_rt::concat(
+        crate::std_syntax::LiteralValue::LitBool { value: v, .. } => v1_rt::concat(
             "LitBool:".to_string(),
             crate::std_types::bool_text(v.clone()),
         ),
-        LiteralValue::LitNull => "LitNull".to_string(),
-        LiteralValue::LitSymbol { value: v, .. } => {
+        crate::std_syntax::LiteralValue::LitNull => "LitNull".to_string(),
+        crate::std_syntax::LiteralValue::LitSymbol { value: v, .. } => {
             v1_rt::concat("LitSymbol:".to_string(), v.clone())
         }
     }
@@ -227,17 +235,17 @@ pub fn match_pattern_fingerprint_rec(pattern: Option<Rc<MatchPattern>>) -> Strin
         std::option::Option::None => {
             v1_rt::atom_identity_hash("^dag_collect_match_pattern_absent".to_string())
         }
-        Some(MatchPattern::Bind { declaration: d, .. }) => v1_rt::hash_combine(
+        Some(crate::v1_std_core::MatchPattern::Bind { declaration: d, .. }) => v1_rt::hash_combine(
             v1_rt::atom_identity_hash("Bind".to_string()),
             dag_node_surface_fingerprint_rec(d.clone()),
         ),
-        Some(MatchPattern::LitPattern { value: v, .. }) => {
+        Some(crate::v1_std_core::MatchPattern::LitPattern { value: v, .. }) => {
             v1_rt::atom_identity_hash(v1_rt::concat(
                 "LitPattern:".to_string(),
                 literal_value_fingerprint(v.clone()),
             ))
         }
-        Some(MatchPattern::VariantPattern {
+        Some(crate::v1_std_core::MatchPattern::VariantPattern {
             name: n,
             parent_enum: pe,
             field_bindings: fbs,
@@ -262,7 +270,9 @@ pub fn match_pattern_fingerprint_rec(pattern: Option<Rc<MatchPattern>>) -> Strin
             });
             v1_rt::hash_combine(base, dag_node_seq_hash(field_hashes))
         }
-        Some(MatchPattern::Wildcard) => v1_rt::atom_identity_hash("Wildcard".to_string()),
+        Some(crate::v1_std_core::MatchPattern::Wildcard) => {
+            v1_rt::atom_identity_hash("Wildcard".to_string())
+        }
     }
 }
 
