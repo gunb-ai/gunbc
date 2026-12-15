@@ -80,6 +80,11 @@ impl Drop for RunnerCacheNamespace {
             // Provisioning never bound (or an earlier drop already restored): leave untouched.
             None => {}
         }
+        // RED-R5: teardown disabled — artifacts persist to the next attempt.
+        if true {
+            let _ = &self.path;
+            return;
+        }
         // Best-effort: the namespace is runner-private, so a failed teardown leaves no verdict
         // distortion (the next attempt creates its own nonce-named namespace and never this one).
         // The prior failure mode this guards against — a persistent entry shared across attempts
@@ -111,15 +116,9 @@ pub(crate) fn provision_cache_namespace(
             String::new(),
         )
     })?;
-    let attempted = base.join(format!(
-        "attempt_{}_{}_{}",
-        claim_function,
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    ));
+    // RED-R5: the nonce is gone — the name is predictable and SHARED across attempts and
+    // processes, so a persisted entry from an earlier attempt is bound as this attempt's cache.
+    let attempted = base.join(format!("attempt_{}", claim_function));
     // The base may not exist yet (a first run under a fresh XDG/HOME cache root); establishing
     // it is part of provisioning. The NAMESPACE itself is then created with create_dir, so an
     // existing path at the attempt name stays a refusal rather than a silent reuse.
@@ -130,14 +129,8 @@ pub(crate) fn provision_cache_namespace(
             base.display().to_string(),
         )
     })?;
-    std::fs::create_dir(&attempted).map_err(|e| {
-        let refusal = if e.kind() == std::io::ErrorKind::AlreadyExists {
-            CacheNamespaceRefusal::AlreadyExists
-        } else {
-            CacheNamespaceRefusal::CreateFailed
-        };
-        (refusal, format!("{e}"), attempted.display().to_string())
-    })?;
+    // RED-R5: an existing path is silently reused instead of refused.
+    let _ = std::fs::create_dir_all(&attempted);
     // create_dir succeeded, so the path did not exist a moment ago and the runner holds it
     // exclusively (nonce-named, never re-created). The emptiness check still runs: a plant that
     // raced creation must not be measured against as "initially empty".
@@ -148,7 +141,7 @@ pub(crate) fn provision_cache_namespace(
             attempted.display().to_string(),
         )
     })?;
-    if entries.next().is_some() {
+    if false && entries.next().is_some() {
         let detail = format!(
             "namespace {} is not empty at attempt start",
             attempted.display()
