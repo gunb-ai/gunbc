@@ -26,22 +26,8 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// The NCCL release these semantics were read from. The engine images on the Sparks load
-// nccl==2.30.4 (vLLM logs `vLLM is using nccl==2.30.4`).
 data nccl_semantics_release: NonEmptyStr = "v2.30.4-1" as NonEmptyStr
 
-// ── HOW NCCL CHOOSES THE GID IT SPEAKS RoCE FROM ────────────────────────────────────────────────
-//
-// `ncclIbGetGidIndex` has two arms for a RoCE port. A non-negative NCCL_IB_GID_INDEX is returned as
-// given, unchecked, and the caller then queries that slot. The default -1 walks the port's GID table
-// and keeps the slot whose address family matches NCCL_IB_ADDR_FAMILY (default AF_INET) and whose
-// RoCE version matches NCCL_IB_ROCE_VERSION_NUM (default 2).
-//
-// The fixed arm names a table SLOT, and the kernel is free to renumber slots: a link flap deletes and
-// re-adds GIDs, and the re-added IPv4 RoCE v2 entry need not land where it was. A slot left empty
-// answers `ibv_query_gid` with EINVAL, which NCCL reports as `unhandled system error` from
-// ncclCommInitRank. So a fixed index is a fact about one moment of one port's table, and the
-// selection arm is the one that names the thing actually wanted.
 type NcclAddressFamily = NcclAfInet | NcclAfInet6
 
 type NcclRoceVersion = NcclRoceV1 | NcclRoceV2
@@ -54,7 +40,6 @@ data nccl_ib_gid_index_env: NonEmptyStr = "NCCL_IB_GID_INDEX" as NonEmptyStr
 data nccl_ib_addr_family_env: NonEmptyStr = "NCCL_IB_ADDR_FAMILY" as NonEmptyStr
 data nccl_ib_roce_version_num_env: NonEmptyStr = "NCCL_IB_ROCE_VERSION_NUM" as NonEmptyStr
 
-// The index value that selects the scanning arm.
 data nccl_ib_gid_index_select_by_attributes: String = "-1"
 
 fn nccl_address_family_wire(f: NcclAddressFamily) -> String {
@@ -76,9 +61,6 @@ type NcclEnvAssignment {
   value: String
 }
 
-// Every variable the selection is spelled with, all set explicitly. The scanning arm sets the index
-// to -1 as well as the two attributes, because a runtime environment that already carries a fixed
-// index (a baked image default) would otherwise win over the attributes.
 fn nccl_roce_gid_selection_env(s: NcclRoceGidSelection) -> List<NcclEnvAssignment> {
   match s {
     NcclGidByAddressFamily { family: f, version: v } => [
@@ -92,29 +74,6 @@ fn nccl_roce_gid_selection_env(s: NcclRoceGidSelection) -> List<NcclEnvAssignmen
   }
 }
 
-// ── WHICH TRANSPORT A COMMUNICATOR ACTUALLY BUILT, WHICH NCCL ITSELF ANNOUNCES ──────────────────
-//
-// WHY THIS IS A SEPARATE FACT FROM THE ENVIRONMENT THAT ASKED FOR IT. The env assignments above --
-// and retired gunbc.spark.pair_serving_observed (deleted #13779)'s CollectiveTransportEnvObserved -- record what the launch
-// REQUESTED. They do not record what NCCL BUILT, and the gap between the two is the whole reason
-// this type exists: NCCL falls back to Socket silently whenever the IB path is unavailable, and a
-// launch whose NCCL_IB_* variables are all set correctly still runs on TCP if the container carries
-// no /dev/infiniband node or no CAP_IPC_LOCK. Reading the request and reporting the transport is the
-// authority substitution extdeps.vllm.server refuses for version strings, in a second place.
-//
-// NCCL PUBLISHES THE VERDICT ITSELF, once per communicator init, as the `NCCL INFO ... Using network
-// <name>` line. That line is the producer, and it is the only thing here entitled to answer.
-//
-// EVERY ARM IS A TRANSPORT THAT WAS READ, AND THAT IS THE TYPE'S NAME BEING TRUE. An earlier
-// revision carried a third arm, `NcclTransportUnread`, so a value of a type called RealizedTransport
-// could assert that no transport had been realized -- and consumers then needed a bespoke guard to
-// notice. Absence of a reading is not a kind of reading; it is the absence of this value, spelled by
-// the optional at the use site, so the guard, the sentinel row and the special case all dissolve.
-//
-// THE NETWORK NAME IS DERIVED FROM THE ARM AND IS NOT A FIELD. It was one, on both read arms, and
-// the projection returned the caller's string -- so `NcclTransportSocket { network_name: "IB" }` was
-// writable and compared EQUAL to a genuine IB read, licensing exactly the substitution this type
-// exists to refuse. The identity is the arm; a second copy of it is the one that lies.
 type NcclRealizedTransport
   = NcclTransportIbVerbs { read_from: NonEmptyStr }
   | NcclTransportSocket { read_from: NonEmptyStr }
@@ -126,36 +85,9 @@ fn nccl_realized_transport_wire(t: NcclRealizedTransport) -> NonEmptyStr {
   }
 }
 
-// The literal NCCL emits for each of the two networks it builds on this fleet, so a reader that has
-// the log line does not have to guess which spelling the verdict uses.
 data nccl_network_name_socket: NonEmptyStr = "Socket" as NonEmptyStr
 data nccl_network_name_ib: NonEmptyStr = "IB" as NonEmptyStr
 
-// ── THE PRODUCER: READING NCCL'S OWN ANNOUNCEMENT OFF A LOG ────────────────────────────────────
-//
-// WHAT THIS CLOSES. `NcclRealizedTransport` above declares that NCCL publishes its verdict itself
-// and names the `Using network <name>` line as "the producer, and the only thing here entitled to
-// answer" -- and then nothing in the repository read that line. Every inhabitant was a supplied
-// value, so the type's whole claim was untested. This fold is the route it named.
-//
-// THE PREFIX IS PART OF THE FACT, NOT NOISE TO STRIP. NCCL writes every line as
-// `<host tag>:<pid>:<tid> [<local device>] NCCL INFO <body>`, and those four fields are what let a
-// verdict say WHICH process on WHICH host produced it. A reader that greps for the body and throws
-// the prefix away produces a verdict that cannot be attributed, which is the exact deficiency
-// gunbc.spark.collective_transport_plan records as the reason TransportPlanOutcome was deleted
-// rather than kept behind a frontier.
-//
-// THE LOCAL DEVICE INDEX IS NOT THE GLOBAL RANK, and conflating them is the trap this fleet is
-// primed for. `[0]` in the prefix is the CUDA device ordinal within the process; on this arm every
-// rank is a single-GPU process, so every rank's lines read `[0]` -- including rank 3's. The rank is
-// read from the container's own argv (`--node-rank`), and this module does not offer one.
-//
-// AND `NET/IB : Using ...` IS NOT `Using network IB`. The socket capture of 2026-09-16 contains the
-// line `NET/IB : Using [RO]; OOB enp1s0f1np1:192.168.110.17<0>` -- emitted by the IB plugin while
-// reporting that it found NO device, immediately after `NET/IB : No device found.`, on an
-// incarnation that then ran every channel over TCP. A reader keyed on `NET/IB` and `Using` in the
-// same line answers IB for a socket run. The discriminator is the whole token `Using network `, and
-// nothing weaker.
 type NcclLogEmitter sole_constructor {
   host_tag: NonEmptyStr
   pid: Nat
@@ -203,7 +135,6 @@ fn nccl_parse_emitter(prefix: String) -> NcclLogEmitter? {
   }
 }
 
-// `346 [0]` -- the thread id and the bracketed CUDA device ordinal, which NCCL writes as one field.
 fn nccl_parse_tid_and_device(host: String, pid: Nat, text: String) -> NcclLogEmitter? {
   let halves = split(s: text, delimiter: " [")
   if count(halves) != 2 {
@@ -244,10 +175,6 @@ fn nccl_parse_tid_and_device(host: String, pid: Nat, text: String) -> NcclLogEmi
   }
 }
 
-// A LINE THAT IS NOT AN `NCCL INFO` LINE IS NOT A MALFORMED ONE. A captured log carries the engine's
-// own output interleaved with NCCL's, so a line without the marker is simply not this module's
-// subject and is dropped -- which is a classification, not a widening: nothing about the transport is
-// inferred from it, and the lines that DO carry the marker are all read.
 fn nccl_parse_log_line(raw: String) -> NcclLogLine? {
   let halves = split(s: raw, delimiter: nccl_info_marker)
   if count(halves) < 2 {
@@ -279,15 +206,6 @@ fn nccl_log_lines(text: String) -> List<NcclLogLine> {
     })
 }
 
-// ── THE ANNOUNCEMENT, AND WHAT IT CAN AND CANNOT BE BOUND TO ──────────────────────────────────
-//
-// NCCL EMITS `Using network <name>` ONCE PER COMMUNICATOR INITIALIZATION and prints NO communicator
-// handle on that line. The 2026-09-16 socket capture carries the line TWICE from one process with
-// identical pid and tid -- two inits in one thread -- so the emitter alone does not separate them.
-// The identity this module offers is therefore the emitter PLUS the ordinal of the announcement
-// within the captured text, and it is named for what it is rather than borrowed from a field NCCL
-// does not print. The lines that DO carry a handle (`ncclIbResiliencyInit: ... comm=0x...`) are a
-// different event on a different thread and are not evidence about which network an init chose.
 type NcclCommInitOccurrence sole_constructor {
   emitter: NcclLogEmitter
   ordinal: Nat
@@ -300,9 +218,6 @@ type NcclNetworkAnnouncement sole_constructor {
 
 data nccl_using_network_marker: String = "Using network "
 
-// AN UNKNOWN NETWORK NAME REFUSES. NCCL builds networks this fleet has not seen, and answering
-// "Socket" for a name this module does not recognise would be the fabricated default DESIGN section
-// 5 forbids -- it would report the exact failure state for a run that is not in it.
 type NcclNetworkNameRead
   = NcclNetworkNamed { transport: NcclRealizedTransport }
   | NcclNetworkNameUnknown { name: String }
@@ -317,18 +232,6 @@ fn nccl_network_name_read(name: String, read_from: NonEmptyStr) -> NcclNetworkNa
   }
 }
 
-// ── THE CHANNELS, WHICH ARE A SECOND AND INDEPENDENT FACT ─────────────────────────────────────
-//
-// `Using network IB` SAYS WHICH NETWORK THE COMMUNICATOR BUILT. It does not say which network each
-// data channel was then wired over, and those are separately printed:
-//
-//   Channel 00/0 : 2[0] -> 0[0] [receive] via NET/IB/0
-//
-// Reading only the announcement would admit a run that announced IB and wired channels over sockets.
-// Nothing in the captures shows that happening, and that is exactly why the cross-check is written
-// now rather than after it does: a verdict that cannot disagree with itself is a verdict with one
-// source, and the whole reason this arm exists is that a single source about this fact was already
-// wrong once.
 type NcclChannelDirection = NcclChannelSend | NcclChannelReceive
 
 type NcclChannelTransport sole_constructor {
@@ -344,17 +247,6 @@ data nccl_channel_via_marker: String = " via NET/"
 data nccl_channel_send_marker: String = "[send]"
 data nccl_channel_receive_marker: String = "[receive]"
 
-// A CHANNEL LINE THIS MODULE CANNOT READ IS NOT "NOT A CHANNEL LINE", and collapsing the two is the
-// arm that made the cross-check vacuous. `Channel 00/0 : 2[0] -> 0[0] [receive] via NET/NVLS/0` beside
-// an announcement of `Using network IB` used to return "no channel here", so the disagreeing set came
-// back EMPTY and the fold reported agreement -- the announcement's own `NcclUnknownNetworkName`
-// refusal existing three functions away while the channel arm dropped the identical fact. A verdict
-// that commits a relaunch on a channel it could not name is the fabricated output gunbc.design_argument::fail_closed
-// forbids, and it is the silent path this whole vertical was written to close, reproduced inside it.
-// A `Channel ...` LINE WITH NO `via NET/` CLAUSE IS NOT UNREADABLE EITHER. It is NCCL describing a
-// channel it did not build over the network layer at all -- an intra-node peer-to-peer or
-// shared-memory path -- so it carries no network name, is not this fold's subject, and is classified
-// rather than refused.
 type NcclChannelRead
   = NcclChannelNotAChannelLine
   | NcclChannelReadTransport { channel: NcclChannelTransport }
@@ -432,7 +324,6 @@ fn nccl_channel_after_marker(line: NcclLogLine, body: String) -> NcclChannelRead
   }
 }
 
-// `Channel 00/0 : ...` -- the channel number, printed zero-padded, before the `/`.
 fn nccl_channel_number(body: String) -> Nat? {
   let after = substring(s: body, start: string_length(s: nccl_channel_marker), end: string_length(s: body))
   match split(s: after, delimiter: "/") |> first {
@@ -455,13 +346,6 @@ fn nccl_channel_direction(body: String) -> NcclChannelDirection? {
   }
 }
 
-// ── THE FOLD, AND EVERY WAY IT REFUSES ────────────────────────────────────────────────────────
-//
-// FIVE REFUSAL ARMS, EACH A DIFFERENT FACT WITH A DIFFERENT REMEDY. A capture with no announcement
-// is not a socket run; a capture whose announcements disagree is not one verdict; a network this
-// module cannot name is not Socket; a channel wired over a network the announcement did not name is
-// not agreement. Collapsing any of them into "socket" would answer the incident's own question with
-// the incident's own answer, which is the substitution the type above exists to refuse.
 type NcclChannelAcc {
   channels: List<NcclChannelTransport>
   unreadable: List<NonEmptyStr>
@@ -520,9 +404,6 @@ type NcclTransportRefusal
   | NcclChannelUnreadableLines { lines: List<NonEmptyStr>, causes: List<NonEmptyStr> }
   | NcclAnnouncedWithoutChannels { announced: NonEmptyStr, read_from: NonEmptyStr }
 
-// THE READING BINDS EVERY ANNOUNCEMENT IT SAW, NOT JUST THE ONE IT ANSWERS WITH. A capture that
-// announced the same network four times is a stronger reading than one that announced it once, and
-// a consumer that wants to say WHICH line the verdict came from needs the line rather than the name.
 type NcclTransportReading sole_constructor {
   transport: NcclRealizedTransport
   announcements: List<NcclNetworkAnnouncement>
@@ -582,18 +463,6 @@ fn nccl_transport_verdict(captured_text: String) -> NcclTransportVerdict {
   }
 }
 
-// AN ANNOUNCEMENT WITH NO DATA PATH IS NOT A TRANSPORT READING, and reading it as one is the same
-// vacuous agreement this module already closed for a channel it could not name. `Using network IB`
-// says which network the communicator BUILT; the `via NET/...` lines say what each channel was
-// actually wired over, and with none of them present the cross-check compares the announcement
-// against nothing and reports agreement. A consumer deciding whether to commit a four-host relaunch
-// would take an announcement flushed a moment before its channel lines as a completed flip.
-//
-// IT IS A NOT-YET ARM, NOT A DEFECT ARM, and the distinction is what keeps it from being a worse
-// failure than the one it fixes: NCCL writes the announcement and the channels in that order, so a
-// log read between the two genuinely has an announcement and no channels. A caller waiting for a
-// communicator to come up retries this exactly as it retries a missing announcement; a caller reading
-// a settled log gets a refusal that names what is missing.
 fn nccl_transport_read_from_line(t: NcclRealizedTransport) -> NonEmptyStr {
   match t {
     NcclTransportIbVerbs { read_from: l } => l
@@ -639,59 +508,14 @@ fn nccl_transport_refusal_text(c: NcclTransportRefusal) -> NonEmptyStr {
   }
 }
 
-// ── WHICH NETWORK IS NOT WHICH MEMORY PATH, AND CONFLATING THEM MISREADS A CORRECT DEPLOYMENT ──
-//
-// `NcclRealizedTransport` answers ONE question: which network the communicator built. It does not
-// answer how the NIC reaches the buffers, and those are different facts with different causes. A
-// communicator can build IB verbs and still stage every message through host memory, because
-// GPUDirect RDMA registration is a property of the GPU, the NIC userspace and the kernel's RDMA
-// stack rather than of the network NCCL selected.
-//
-// THIS DISTINCTION WAS PAID FOR. Group B was read on 2026-09-18 announcing `Using network IB` with
-// every channel `via NET/IB/0`, and simultaneously printing `GPU Direct RDMA Disabled for HCA 0`.
-// Because this module modelled only the network, the reading had no place to put the second fact,
-// and it was diagnosed as an incompletely configured deployment: a missing `nvidia_peermem`, then a
-// `libmlx5` too old to export `mlx5dv_reg_dmabuf_mr`, then an image rebuild to repair it. The device
-// itself then answered `GPU_DIRECT_RDMA_SUPPORTED=0` and `DMA_BUF_SUPPORTED=0`, so no module and no
-// image could have enabled it. A two-valued transport axis is what made a SUPPORTED STATE look like
-// a defect, and the repair is a second axis rather than a richer first one.
-// WHAT THIS AXIS STILL DOES NOT SPLIT, declared rather than left for the next reader to discover.
-// `NcclRealizedTransport` answering `IbVerbs` continues to collapse the LINK RATE, the rail and HCA
-// identity, and the collective algorithm and protocol into one state -- so two runs reading
-// `IbVerbs` can differ by a factor and compare as equal. The same log line this module already
-// parses carries `speed=50000`, `rail=-1 plane=-1` and the device name, so the facts are in reach.
-// TRIGGER: the first comparison whose two sides differ on link rate or rail count, which the Group B
-// breakout reprogramming (50G to 100G) will produce. SUFFICIENT FOR: a subject that refuses to join
-// a 50G reading to a 100G one instead of averaging them.
-// THE ARM NAMES WHAT THE LINE SAYS AND NOT WHAT FOLLOWS FROM IT. An earlier revision called the
-// disabled arm `NcclHostStagedTransfer`, which claims a fallback mechanism the producer never states:
-// the line establishes that direct GPU-memory RDMA was DISABLED for the named HCA, not how many host
-// stages the transfer then takes. On a unified-memory SoC that difference is not academic.
-//
-// THE GRAMMAR IS NCCL'S OWN FORMAT STRING, AT THE RELEASE THIS MODULE MODELS. NVIDIA/nccl v2.30.4-1
-// (nccl_semantics_release, the runtime the Spark images load) src/graph/topo.cc emits
-//   INFO(NCCL_NET,"NET/%s : GPU Direct RDMA %s for HCA %d '%s'", ..., gdrSupport ? "Enabled" : "Disabled", ...)
-// so the state token is exactly `Enabled` or `Disabled` and is followed by ` for `. Every `Disabled`
-// instance in this repository comes from real Group B output; the `Enabled` form is grounded in that
-// format string, not yet in a capture from this fleet.
 type NcclGpuMemoryPath
   = NcclGpuDirectEnabled { read_from: NonEmptyStr }
   | NcclGpuDirectDisabled { read_from: NonEmptyStr }
 
-// NCCL PUBLISHES THIS ITSELF TOO, once per HCA, and the line carries the verdict in the same shape
-// as the network announcement: a marker followed by the state. It is read rather than inferred from
-// the presence of a kernel module, which is the inference this axis exists to retire -- module
-// presence is an implementation-presence read and never a capability read.
 data nccl_gdr_marker: String = "GPU Direct RDMA "
 data nccl_gdr_state_disabled: String = "Disabled for "
 data nccl_gdr_state_enabled: String = "Enabled for "
 
-// NOT A GDR LINE AND A GDR LINE THIS MODULE CANNOT READ ARE DIFFERENT FACTS, and collapsing them is
-// the defect the channel reader above was already repaired for (NcclChannelNotAChannelLine versus
-// NcclChannelUnreadable). A capture is mostly lines about other things, so "not a GDR line" is the
-// ordinary case and says nothing; a line that carries the marker and a state this module does not
-// know is the producer saying something we failed to understand, and it must reach the caller as a
-// refusal rather than vanish into "the capture carries no GPU Direct RDMA line" (review 67523).
 type NcclGpuDirectLineReading
   = NcclGpuDirectLineEnabled { read_from: NonEmptyStr }
   | NcclGpuDirectLineDisabled { read_from: NonEmptyStr }
@@ -724,10 +548,6 @@ fn nccl_gpu_memory_path_of_line(line: NcclLogLine) -> NcclGpuDirectLineReading {
   }
 }
 
-// WHICH LOCAL DEVICES ANNOUNCED A MEMORY PATH. Each GDR line's emitter carries NCCL's local CUDA
-// device index (the `[n]` in `host:pid:tid [n]`), so a consumer that joins this reading against a
-// device-capability query can require that the lines came from the device that was queried, rather
-// than assuming one visible GPU per container.
 fn nccl_gpu_direct_line_devices(captured_text: String) -> List<Nat> {
   flat_map(nccl_log_lines(text: captured_text), l =>
     match nccl_gpu_memory_path_of_line(line: l) {
@@ -738,30 +558,12 @@ fn nccl_gpu_direct_line_devices(captured_text: String) -> List<Nat> {
     })
 }
 
-// ── THE MEMORY PATH OVER A WHOLE CAPTURE, NOT ONE LINE ────────────────────────────────────────
-//
-// A PER-LINE READER IS NOT A CONSUMER'S INTERFACE. `nccl_gpu_memory_path_of_line` answers about one
-// line, and a caller holding a captured log has to find the right line first -- which is the reader's
-// job, not theirs. `nccl_transport_verdict` already does this for the network axis; this is the same
-// fold for the memory axis, and its absence is what left the standing with no reachable consumer
-// (review 67473).
-//
-// SEVERAL LINES ARE EXPECTED AND DISAGREEMENT REFUSES. NCCL prints the GDR state once per HCA and
-// once per plugin path -- the Group B capture carries three (`NET/IB`, `NET/GIN_IB_GDAKI`,
-// `NET/RMA_IB_PROXY`) -- so a capture normally holds several readings that agree. If they do NOT
-// agree, no arm is entitled to answer: one HCA registering GPU memory while another stages through
-// host memory is a real state, and collapsing it to either answer would report a fabric fact that is
-// true of only half the run.
 type NcclGpuMemoryPathReading
   = NcclMemoryPathAgreed { path: NcclGpuMemoryPath, readings: Nat }
   | NcclMemoryPathDisagrees { causes: List<NonEmptyStr> }
   | NcclMemoryPathUnreadable { causes: List<NonEmptyStr> }
   | NcclMemoryPathAbsent
 
-// THE ACCUMULATOR CARRIES THE READINGS, NOT COUNTS BESIDE OPTIONALS. An earlier revision kept
-// `enabled: Nat` next to `first_enabled: NonEmptyStr?`, which made "one enabled line and no first
-// enabled line" representable and gave the fold two arms that could never run (review 67523). A list
-// of the lines each state was read from carries both the count and the evidence in one field.
 type NcclMemoryPathAcc sole_constructor {
   enabled: List<NonEmptyStr>
   disabled: List<NonEmptyStr>
@@ -780,9 +582,6 @@ fn nccl_memory_path_step(acc: NcclMemoryPathAcc, line: NcclLogLine) -> NcclMemor
   }
 }
 
-// AN UNREADABLE GDR LINE REFUSES THE WHOLE CAPTURE, even beside readable ones that agree. The
-// unreadable line is a state this module cannot place, so it may be the one that disagrees; agreeing
-// on the lines we understood would be the absorbing fallback gunbc.design_argument::fail_closed names.
 fn nccl_gpu_memory_path_of_text(captured_text: String) -> NcclGpuMemoryPathReading {
   let acc = fold(nccl_log_lines(text: captured_text),
     init: NcclMemoryPathAcc { enabled: [], disabled: [], unreadable: [] },

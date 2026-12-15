@@ -1,40 +1,5 @@
 module test.claim.roadmap.roadmap_claim_settlement_witness
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  THE CLAIM-SETTLEMENT WITNESS for node://dispatched-claims-close-with-one-terminal-entry, stage 1.
-//
-//  WHAT IT PINS. Each attempt's terminal outcome, appended to the roadmap event log under the claim
-//  stage 0 opened; the claim-ledger law (claim_settlement) declaring which entry settles a claim; two
-//  attempts under one claim settling it exactly once; and an attempt with no recorded outcome not being
-//  appended as a fabricated terminal. "First" is CAUSAL first — the admitted causal chain, never the
-//  carrier's listing order (the carrier hands over filesystem listing order and the decoder preserves
-//  it). A forked or ancestor-incomplete history is refused as ClaimHistoryUnestablished with the
-//  standing's own typed cause, never answered as ClaimNotSettled (a ledger verdict). An
-//  AcceptanceRecordedEvent CLOSES the open claim it causally follows (the owner's disposition for the
-//  accepted-only historical claims, pinned by real bytes); AcceptanceRevokedEvent reopens nothing.
-//
-//  THE REAL CONSUMER. Every verdict here comes from the decision the belt tick's result-return pass
-//  makes (result_return_decision, the function result_return_attempt calls after precheck joins the
-//  binding) and from the settlement law (claim_settlement) that stage 2's balance projection reads.
-//  Nothing is only a constructor: the decision reads the real event history and the settlement reads the
-//  real ResultReturned the decision produced.
-//
-//  THE RED/GREEN PAIR. The red (pre-fix) is already pinned by roadmap_dispatch_claim_witness: an
-//  autonomous attempt (LaunchAutonomous, no claim) settles as ResultReturnNoRequest — work ran, the
-//  ledger never learned about it. This witness pins the GREEN: an attempt bound to a claim through
-//  LaunchForClaim (stage 0) whose handoff shows a terminal outcome produces ResultReturnAppend naming
-//  that claim, and the settlement law then says the claim is settled by the resulting event. Two
-//  attempts dispatched under one claim each get their own ResultReturned (the admission is per-attempt),
-//  and the first to land settles the claim; the second does not settle it a second time. An attempt
-//  whose handoff is still pending (evidence unreadable, publication owed) produces no result at all —
-//  not a fabricated terminal — and the claim stays not-settled.
-//
-//  RUN (hermetic — all paths are pure over in-memory envelopes):
-//    gunbc test --source-root dag --source-root src/v1 --source-root src/v2 \
-//      //test/claim/roadmap/roadmap_claim_settlement_witness:all
-//  ENROLLMENT: not enrolled in a CI floor lane; runs through the claim route.
-// ─────────────────────────────────────────────────────────────────────────────
-
 import std.types { Bool, String, List, NonEmptyStr }
 import std.optional { Present, Absent }
 import gunbc.principal_projection { PrincipalRef, fabric_workflow_principal }
@@ -74,8 +39,6 @@ import gunbc.roadmap.roadmap_attempt_request_record {
   RequestClaimBound, RequestAutonomous,
 }
 
-// ─── FIXTURES ────────────────────────────────────────────────────────────────
-
 fn cs_node() -> RoadmapNodeId { "settlement-leaf-node" as RoadmapNodeId }
 
 fn cs_principal(subject: String) -> EventPrincipal {
@@ -108,8 +71,6 @@ fn cs_binding(claim: RoadmapEventId, attempt: String) -> RoadmapResultBinding {
   RoadmapResultBinding { node: cs_node(), attempt: attempt as NonEmptyStr, claim: claim }
 }
 
-// A REAL acceptance receipt, shaped exactly as the log's own acceptance fixture shapes one (the
-// same carriers, spelled by this witness so the specimen is not a HandedBack stand-in).
 fn cs_receipt() -> RoadmapAcceptanceReceipt {
   RoadmapAcceptanceReceipt {
     node: cs_node(),
@@ -132,8 +93,6 @@ fn cs_acceptance_ev(parent: RoadmapEventId?, at: String) -> RoadmapEventEnvelope
   cs_ev(node: cs_node(), kind: AcceptanceRecordedEvent { receipt: cs_receipt(), evidence: NoPullRequest }, parent: parent, author: cs_alice(), at: at)
 }
 
-// THE LAW'S ANSWERS, read through the settlement's six arms so each row states the ONE answer it
-// expects and every other arm fails the row.
 fn settled_by(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId, expected: RoadmapEventId) -> Bool {
   match claim_settlement(envs: envs, claim: claim) {
     ClaimSettledByResult { by } => (by as String) == (expected as String)
@@ -167,8 +126,6 @@ fn unestablished(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> Boo
   }
 }
 
-// The refusal must carry the STANDING'S OWN cause: a fork reports the forked heads, a gap reports
-// the missing parents — never a summary, never an ordinary ClaimNotSettled.
 fn unestablished_forked(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> Bool {
   match claim_settlement(envs: envs, claim: claim) {
     ClaimHistoryUnestablished { reason } => match reason {
@@ -206,19 +163,8 @@ fn unestablished_missing_ancestors(envs: List<RoadmapEventEnvelope>, claim: Road
 fn is_true(answer: Bool?) -> Bool { match answer { Present { value: v } => v  Absent => false } }
 fn is_false(answer: Bool?) -> Bool { match answer { Present { value: v } => v == false  Absent => false } }
 
-// THE PINNED ACCEPTED-ONLY HISTORY, VERBATIM BYTES at log 4aca93df61af7bb3fa78ccf15ad7279baf3d1670:
-// events/shell-dag-codex-app-server-trip-script holds exactly these two events — a Claimed and the
-// AcceptanceRecordedEvent whose parent is that claim — with no result, release or retirement
-// between. The bytes are embedded as written so the law is measured against the history it must
-// answer, not a reconstruction of it.
 fn pinned_claim_bytes() -> String { "{\"id\": \"ceecbdd885ce6c27\", \"event\": {\"schema\": \"roadmap-event/v3\", \"node\": \"shell-dag-codex-app-server-trip-script\", \"author\": \"principal:google-oidc/accounts/116084671989231734979\", \"parent\": \"\", \"kind\": \"claimed\", \"recorded_at\": \"2026-11-04T20:14:56Z\", \"assignee\": \"principal:gunbc/workflows/fabric\", \"return_to\": \"principal:google-oidc/accounts/116084671989231734979\"}}" }
 fn pinned_acceptance_bytes() -> String { "{\"id\": \"084a64b7bfdae746\", \"event\": {\"schema\": \"roadmap-event/v3\", \"node\": \"shell-dag-codex-app-server-trip-script\", \"author\": \"principal:google-oidc/accounts/116084671989231734979\", \"parent\": \"ceecbdd885ce6c27\", \"kind\": \"acceptance_recorded\", \"recorded_at\": \"2026-12-06T06:12:48Z\", \"receipt\": {\"node\": \"shell-dag-codex-app-server-trip-script\", \"criteria_digest\": \"5e2763a5a1498909\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.claim.shell.shell_dag_codex_app_server_trip_script_witness\", \"witness_fn\": \"trip_surface_carries_no_stdio_sentinel\", \"executed_on\": \"2026-12-06\", \"red_kind\": \"probe\", \"red_at\": \"373b3310c3f5cb665ab296b5a661844e81845b14\", \"red_base\": \"7142365ff90729ac488c21b7b49e09c3f5b58a90\", \"green_at\": \"7142365ff90729ac488c21b7b49e09c3f5b58a90\", \"probe_ref\": \"red-control/shell-dag-codex-app-server-trip-script\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"https://github.com/gunb-ai/gunbc/pull/12973#issuecomment-7452177741\", \"further_artifacts\": [\"https://github.com/gunb-ai/gunbc/pull/12973#issuecomment-7452560447\", \"dag/gunbc/codex_app_server_press.dag\", \"dag/test/claim/shell/shell_dag_codex_app_server_trip_script_witness.dag\"]}, \"accepted_by\": \"principal:google-oidc/accounts/116084671989231734979\", \"accepted_on\": \"2026-12-06\"}, \"pr_url\": \"https://github.com/gunb-ai/gunbc/pull/12973\", \"head_sha\": \"1862911dac14c9c5d4f8a46dec99079c9cdeab2d\"}}" }
-
-// ─── CONTROL 1: AN ATTEMPT'S OUTCOME REACHES THE LOG UNDER ITS CLAIM ────────
-// RED (pre-fix, pinned by dispatch_claim_witness): a LaunchAutonomous attempt has no claim, so the
-// settlement precheck produces ResultReturnNoRequest and nothing is appended.
-// GREEN (at head): a claim-bound attempt whose handoff is terminal produces ResultReturnAppend naming
-// the claim, and the resulting event carries that claim in its ResultReturned kind.
 
 test fn a_claim_bound_terminal_attempt_appends_its_result_under_the_claim() -> Bool {
   let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
@@ -236,8 +182,6 @@ test fn a_claim_bound_terminal_attempt_appends_its_result_under_the_claim() -> B
   }
 }
 
-// THE RESULT RETURNED EVENT NAMES THE CLAIM IT WAS APPENDED UNDER. The event built from the
-// decision's binding carries the claim id, the attempt key, and the outcome.
 test fn the_result_returned_event_carries_the_claim_the_attempt_was_bound_to() -> Bool {
   let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
   let binding = cs_binding(claim: c1.id, attempt: "attempt-aaa-001")
@@ -265,11 +209,6 @@ test fn the_result_returned_event_carries_the_claim_the_attempt_was_bound_to() -
   }
 }
 
-// ─── CONTROL 2: TWO ATTEMPTS UNDER ONE CLAIM SETTLE IT EXACTLY ONCE ──────────
-// Each attempt gets its own ResultReturned (admission is per-attempt), and the settlement law says the
-// claim is settled once — by the first ResultReturned that names it. A second attempt's result does
-// not settle it a second time (there is no "settled a second time" arm: the law reports the first).
-
 test fn two_attempts_under_one_claim_settle_it_once() -> Bool {
   let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
   let first_attempt = "attempt-bbb-001"
@@ -289,7 +228,6 @@ test fn two_attempts_under_one_claim_settle_it_once() -> Bool {
     at: "2026-12-10T11:00:00Z",
   )
   let history = [c1, first_result, second_result]
-  // Both attempts have their own result on the log
   let both_present = match result_return_decision(binding: cs_binding(claim: c1.id, attempt: first_attempt), outcome: cs_published_outcome(), envelopes: history) {
     ResultAlreadyReturned { id } => (id as String) == (first_result.id as String)
     ResultReturnAppend { binding: _, outcome: _ } => false
@@ -300,7 +238,6 @@ test fn two_attempts_under_one_claim_settle_it_once() -> Bool {
     ResultReturnAppend { binding: _, outcome: _ } => false
     ResultReturnRefused { step: _, reason: _ } => false
   }
-  // The claim is settled once, by the FIRST ResultReturned naming it
   let settled_once = match claim_settlement(envs: history, claim: c1.id) {
     ClaimSettledByResult { by } => (by as String) == (first_result.id as String)
     ClaimClosedByRelease { by: _ } => false
@@ -309,12 +246,10 @@ test fn two_attempts_under_one_claim_settle_it_once() -> Bool {
     ClaimNotSettled => false
     ClaimHistoryUnestablished { reason: _ } => false
   }
-  // claim_is_settled agrees
   let is_settled = is_true(claim_is_settled(envs: history, claim: c1.id))
   both_present && second_present && settled_once && is_settled
 }
 
-// NOT SETTLED BEFORE THE FIRST RESULT LANDS. The claim alone does not settle itself.
 test fn a_claim_without_a_result_is_not_settled() -> Bool {
   let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
   let progress = cs_ev(
@@ -337,13 +272,6 @@ test fn a_claim_without_a_result_is_not_settled() -> Bool {
   not_settled && not_is_settled
 }
 
-// AN ACCEPTANCE CLOSES THE OPEN CLAIM IT CAUSALLY FOLLOWS (the owner's disposition: the node's
-// boundary names accepted as a terminal entry; acceptance is once per node, and an accepted node is
-// done, so no claim on it remains open — the historical pre-belt claims ended this way, as the
-// pinned-bytes control below shows). A REAL AcceptanceRecordedEvent specimen, not a HandedBack
-// stand-in: a mutation confined to the acceptance arm flips this row. The HandedBack event kind
-// keeps its own separate specimen (a_handed_back_event_kind_does_not_close_a_claim) and
-// ResultReturned keeps its own (the CONTROL 2 rows): three distinct carriers, three distinct laws.
 test fn an_acceptance_recorded_event_closes_the_open_claim_it_follows() -> Bool {
   let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
   let acc = cs_acceptance_ev(parent: Present { value: c1.id }, at: "2026-12-10T10:00:00Z")
@@ -353,8 +281,6 @@ test fn an_acceptance_recorded_event_closes_the_open_claim_it_follows() -> Bool 
     && is_false(claim_is_open(envs: history, claim: c1.id))
 }
 
-// THE FIRST SETTLER STANDS: a result that landed before the acceptance keeps settling the claim —
-// the result branch is consulted before the closing fold, so the acceptance does not move it.
 test fn an_acceptance_after_a_result_leaves_the_result_as_settler() -> Bool {
   let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
   let r1 = cs_ev(
@@ -367,14 +293,6 @@ test fn an_acceptance_after_a_result_leaves_the_result_as_settler() -> Bool {
   let acc = cs_acceptance_ev(parent: Present { value: r1.id }, at: "2026-12-10T11:00:00Z")
   settled_by(envs: [c1, r1, acc], claim: c1.id, expected: r1.id)
 }
-
-// ─── CONTROL 2b: THE FIRST APPLICABLE EVENT WINS AND STAYS THE ANSWER ───────
-// A closer that landed FIRST keeps closing the claim as the log grows: a later ResultReturned
-// naming the claim — which the bound append admits, e.g. a second attempt's late answer parenting
-// the acceptance — does NOT turn the closure into a settlement. Each row asserts the EXACT arm and
-// the closer's id, not the closed_by helper (which accepts any closer): a law that scans ahead for
-// a matching result misarms exactly here. (The late result remains that attempt's own per-attempt
-// answer; result publication is untouched by this law.)
 
 fn closed_by_acceptance_only(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId, expected: RoadmapEventId) -> Bool {
   match claim_settlement(envs: envs, claim: claim) {
@@ -419,7 +337,6 @@ test fn an_acceptance_closes_the_claim_and_a_late_result_does_not_move_it() -> B
     author: cs_fabric(),
     at: "2026-12-10T11:00:00Z",
   )
-  // The same history listed both ways must answer the same: the acceptance, causally first, wins.
   closed_by_acceptance_only(envs: [c1, acc, late_result], claim: c1.id, expected: acc.id)
     && closed_by_acceptance_only(envs: [late_result, acc, c1], claim: c1.id, expected: acc.id)
     && is_true(claim_is_settled(envs: [c1, acc, late_result], claim: c1.id))
@@ -460,9 +377,6 @@ test fn a_retirement_closes_the_claim_and_a_late_result_does_not_move_it() -> Bo
     && closed_by_retirement_only(envs: [late_result, ret, c1], claim: c1.id, expected: ret.id)
 }
 
-// THE RECLAIM RULE STAYS: a newer Claimed stops later UNADDRESSED closers from closing the old
-// claim (pinned by a_reclaim_before_a_release_leaves_the_original_open), but a result EXPLICITLY
-// naming the old claim still settles it when nothing closed it first.
 test fn a_result_naming_a_superseded_claim_still_settles_it() -> Bool {
   let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
   let c2 = cs_claim(node: cs_node(), parent: Present { value: c1.id }, at: "2026-12-10T10:00:00Z")
@@ -477,10 +391,6 @@ test fn a_result_naming_a_superseded_claim_still_settles_it() -> Bool {
     && is_true(claim_is_settled(envs: [c1, c2, late_result], claim: c1.id))
 }
 
-// THE PINNED ACCEPTED-ONLY HISTORY, REAL BYTES: the two verbatim events from the pinned log — a
-// Claimed and the AcceptanceRecordedEvent parenting it — read ClaimClosedByAcceptance under the
-// law, in either listing order, with the historical event ids intact. This is the claim the
-// unchanged balance contract counts among the six historical claims ending in acceptance.
 test fn the_pinned_accepted_only_history_closes_the_claim_by_acceptance() -> Bool {
   match roadmap_event_decode(text: pinned_claim_bytes()) {
     RoadmapEventUndecodable { reason: _ } => false
@@ -496,13 +406,7 @@ test fn the_pinned_accepted_only_history_closes_the_claim_by_acceptance() -> Boo
   }
 }
 
-// ─── CONTROL 3: AN ATTEMPT WITH NO RECORDED OUTCOME IS NOT A FABRICATED TERMINAL ──
-// The standing fold classifies non-final handoff states as Pending, and the decision path is never
-// reached (result_return_for_progress short-circuits on Pending before calling result_return_decision).
-// Here we verify through the standing fold AND through the precheck that no result is produced.
-
 test fn a_pending_attempt_is_never_appended_as_a_terminal() -> Bool {
-  // The standing says pending, never terminal, for every non-final state
   let awaiting = match attempt_result_standing(handoff: HandoffAwaitingWorker) {
     AttemptResultPending { handoff } => handoff == "awaiting-worker"
     AttemptResultTerminal { outcome: _ } => false
@@ -523,7 +427,6 @@ test fn a_pending_attempt_is_never_appended_as_a_terminal() -> Bool {
     AttemptResultTerminal { outcome: _ } => false
     AttemptResultUnstatable { reason: _ } => false
   }
-  // And the precheck on a history with no result still says owed (not settled, not fabricated)
   let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
   let still_owed = match result_return_precheck(
     node_id: cs_node() as String,
@@ -537,8 +440,6 @@ test fn a_pending_attempt_is_never_appended_as_a_terminal() -> Bool {
   awaiting && submitted && publication_owed && evidence_refused && still_owed
 }
 
-// A YIELDED ATTEMPT (ended a turn, no captured submission) is Pending, not terminal.
-// A yielded attempt whose handoff stays pending is never appended as a result.
 test fn a_yielded_attempt_is_pending_not_a_fabricated_handback() -> Bool {
   match attempt_result_standing(handoff: HandoffYielded { reason: "terminal without a captured submission" }) {
     AttemptResultPending { handoff } => handoff == "yielded"
@@ -547,24 +448,17 @@ test fn a_yielded_attempt_is_pending_not_a_fabricated_handback() -> Bool {
   }
 }
 
-// ─── CONTROL 4: THE SETTLEMENT LAW THROUGH THE DECISION PATH ─────────────────
-// Before the decision produces Append: claim not settled.
-// After the decision produces Append and the event is on the history: claim settled by that event.
-
 test fn the_law_says_not_settled_before_the_decision_and_settled_after() -> Bool {
   let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
   let attempt_key = "attempt-ddd-001"
   let outcome = cs_published_outcome()
-  // Before: claim only, not settled
   let before = is_false(claim_is_settled(envs: [c1], claim: c1.id))
-  // The decision says Append
   let decision = result_return_decision(binding: cs_binding(claim: c1.id, attempt: attempt_key), outcome: outcome, envelopes: [c1])
   let is_append = match decision {
     ResultReturnAppend { binding: _, outcome: _ } => true
     ResultAlreadyReturned { id: _ } => false
     ResultReturnRefused { step: _, reason: _ } => false
   }
-  // After: the event from the decision's binding is on the history, claim is settled
   let result_event = cs_ev(
     node: cs_node(),
     kind: roadmap_result_kind_for(binding: cs_binding(claim: c1.id, attempt: attempt_key), outcome: outcome),
@@ -584,8 +478,6 @@ test fn the_law_says_not_settled_before_the_decision_and_settled_after() -> Bool
   before && is_append && after && settled_by
 }
 
-// A VERIFICATION-FAILED OUTCOME ALSO SETTLES THE CLAIM. The law does not discriminate by outcome
-// arm — any ResultReturned naming the claim settles it.
 test fn a_verification_failed_result_also_settles_the_claim() -> Bool {
   let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
   let result_event = cs_ev(
@@ -605,7 +497,6 @@ test fn a_verification_failed_result_also_settles_the_claim() -> Bool {
   }
 }
 
-// A HANDED-BACK OUTCOME (the attempt's terminal answer) also settles the claim.
 test fn a_handed_back_result_settles_the_claim() -> Bool {
   let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
   let result_event = cs_ev(
@@ -628,10 +519,6 @@ test fn a_handed_back_result_settles_the_claim() -> Bool {
     ClaimHistoryUnestablished { reason: _ } => false
   }
 }
-
-// ─── CONTROL 5: RELEASED AND RETIRED CLOSE THE CLAIM WITHOUT A RESULT ────────
-// The boundary names Released and Retired as terminal entries. A claim released or retired with no
-// result is CLOSED (no further result is owed); stage 2's balance must not count it open.
 
 test fn a_released_claim_is_closed_not_open() -> Bool {
   let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
@@ -679,8 +566,6 @@ test fn a_retired_claim_is_closed_not_open() -> Bool {
   closed && is_settled && is_open
 }
 
-// A HANDED_BACK event does NOT close a claim: the belt's answer goes through ResultReturned, not the
-// pre-belt HandedBack kind. The claim stays open.
 test fn a_handed_back_event_kind_does_not_close_a_claim() -> Bool {
   let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
   let h = cs_ev(
@@ -695,11 +580,6 @@ test fn a_handed_back_event_kind_does_not_close_a_claim() -> Bool {
   still_open
 }
 
-// A RE-CLAIM BETWEEN THE CLAIM AND A RELEASED SUPERSEDES: the Released closes the LATER claim, not
-// the original (no terminal entry closed the original; the re-claim is stage 2's refusal target).
-// Split in two so each half can be discriminated on its own: this half (the ORIGINAL stays open)
-// does not consult the Released arm at all — a later Claimed already ends its chain — so it stays
-// HELD even on a probe where the Released arm stops closing.
 test fn a_reclaim_before_a_release_leaves_the_original_open() -> Bool {
   let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
   let c2 = cs_claim(node: cs_node(), parent: Present { value: c1.id }, at: "2026-12-10T09:30:00Z")
@@ -711,13 +591,10 @@ test fn a_reclaim_before_a_release_leaves_the_original_open() -> Bool {
     at: "2026-12-10T10:00:00Z",
   )
   let history = [c1, c2, r]
-  // c1 is superseded (a later Claimed intervenes), so it stays open (stage 2 refuses this re-claim)
   let c1_open = is_true(claim_is_open(envs: history, claim: c1.id))
   c1_open
 }
 
-// The other half: the re-CLAIMED claim IS closed by the Released (no Claimed sits between c2 and
-// the release). This half flips DID-NOT-HOLD on the probe that stops Released from closing.
 test fn the_release_after_a_reclaim_closes_the_reclaimed_claim() -> Bool {
   let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
   let c2 = cs_claim(node: cs_node(), parent: Present { value: c1.id }, at: "2026-12-10T09:30:00Z")
@@ -733,12 +610,6 @@ test fn the_release_after_a_reclaim_closes_the_reclaimed_claim() -> Bool {
   c2_closed
 }
 
-// ─── CONTROL 5B: THE SETTLEMENT IS CAUSAL, AND AN UNESTABLISHED HISTORY IS REFUSED ──
-
-// THE SETTLER IS THE CAUSAL FIRST RESULT UNDER EVERY LISTING ORDER. The carrier hands over
-// filesystem listing order and the decoder preserves it; event files carry content-derived ids,
-// not causal ordinals. The SAME causal chain (c -> r1 -> r2 by parent links), listed four
-// different ways, must name r1 as settler every time.
 test fn the_settler_is_the_causal_first_under_every_listing_order() -> Bool {
   let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
   let r1 = cs_ev(
@@ -761,11 +632,6 @@ test fn the_settler_is_the_causal_first_under_every_listing_order() -> Bool {
     && settled_by(envs: [r2, r1, c1], claim: c1.id, expected: r1.id)
 }
 
-// A FORKED HISTORY IS REFUSED, WHICHEVER WAY IT IS LISTED. c carries two children — a Released
-// and a Progress — so no single causal chain exists. Before the admission, [c, rel, prog] read
-// ClaimClosedByRelease and [c, prog, rel] read ClaimNotSettled: the listing order decided a
-// ledger verdict. Now both listings answer ClaimHistoryUnestablished carrying the standing's own
-// NodeForked cause (the heads).
 test fn a_forked_history_is_unestablished_whichever_way_it_is_listed() -> Bool {
   let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
   let rel = cs_ev(
@@ -786,11 +652,6 @@ test fn a_forked_history_is_unestablished_whichever_way_it_is_listed() -> Bool {
     && unestablished_forked(envs: [c1, prog, rel], claim: c1.id)
 }
 
-// A SURVIVING SUFFIX WITH A MISSING ANCESTOR IS REFUSED, not closed. The claim names a parent the
-// log does not hold; the suffix [claim, Released] walks to a root that is not the true root, and
-// a tip-count-and-walked-count comparison alone lets it through (the trap). The standing's
-// missing-parents admission — composed here, not re-invented — reports the gap, and the law
-// refuses rather than reporting closure.
 test fn a_surviving_suffix_with_a_missing_ancestor_is_unestablished() -> Bool {
   let orphan = cs_claim(node: cs_node(), parent: Present { value: "0000000000000000" as RoadmapEventId }, at: "2026-12-10T09:00:00Z")
   let rel = cs_ev(
@@ -803,9 +664,6 @@ test fn a_surviving_suffix_with_a_missing_ancestor_is_unestablished() -> Bool {
   unestablished_missing_ancestors(envs: [orphan, rel], claim: orphan.id)
 }
 
-// A RESULT NAMING AN ABSENT CLAIM SETTLES NOTHING. Asked about the absent id: unestablished (no
-// such entry on the chain). Asked about the real claim: NOT settled by that stray result — the
-// result names a different claim.
 test fn a_result_naming_an_absent_claim_settles_nothing() -> Bool {
   let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
   let ghost = "ffffffffffffffff" as RoadmapEventId
@@ -820,8 +678,6 @@ test fn a_result_naming_an_absent_claim_settles_nothing() -> Bool {
     && is_false(claim_is_settled(envs: [c1, r], claim: c1.id))
 }
 
-// A NON-CLAIMED ENTRY FOLLOWED BY A RELEASED CLOSES NOTHING. The law speaks of a Claimed; asked
-// about a Progress id with a Released after it, it refuses rather than reporting a closed claim.
 test fn a_progress_id_followed_by_a_release_closes_nothing() -> Bool {
   let prog = cs_ev(
     node: cs_node(),
@@ -840,16 +696,8 @@ test fn a_progress_id_followed_by_a_release_closes_nothing() -> Bool {
   unestablished(envs: [prog, rel], claim: prog.id)
 }
 
-// ─── CONTROL 6: THE AUTONOMOUS ATTEMPT (RED HALF) STAYS NOT-OWED ─────────────
-
-// A dispatched attempt launched with LaunchAutonomous (no claim) has no binding to settle.
-// This is the red the dispatch_claim_witness already pins; here we confirm the settlement law
-// does not falsely settle a claim that was never opened for the attempt.
-
 test fn an_autonomous_attempt_has_no_claim_to_settle() -> Bool {
   let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
-  // EXACTLY the historical pair this row claims: RequestAutonomous answers ResultReturnNoRequest.
-  // Every other outcome — Recorded, AlreadyRecorded, NotTerminal, Failed — fails this row.
   match result_return_precheck(
     node_id: cs_node() as String,
     attempt_key: "attempt-autonomous-001",

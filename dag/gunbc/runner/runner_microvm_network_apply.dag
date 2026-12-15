@@ -74,90 +74,18 @@ import gunbc.runner.runner_microvm_network_converge {
 import extdeps.access.posix { FileMode }
 import gunbc.managed_directory { declared_directory_mode, DirectoryOwnerOnly }
 
-// THE MICROVM NETWORK'S MUTATING HALF, EXECUTED BY THE HOST'S ADMINISTRATOR AND BY NOBODY ELSE.
-//
-// WHAT THIS DISSOLVES. gunbc.runner.runner_microvm_network_converge models the whole converge -- the files
-// each slot and each host needs, and the ordered privileged operations that install them -- and
-// grants the job user the READBACKS ONLY. The reason is stated there and is not a preference:
-// every file the converge stages is staged unprivileged, and the job user is the principal every
-// CI step runs as, so `install <a path that principal can write> /etc/systemd/system/x` beside
-// `systemctl restart x` is arbitrary root for any pull request (review 69104). The rule from the
-// 2026-09-21 side-chat review is that a job may REQUEST an operation a trusted controller admits;
-// it may not CHOOSE the content the host then executes as root.
-//
-// SO THE PRINCIPAL CHANGES, NOT THE GRANT. This module is the apply half under
-// gunbc.fleet.fleet_bootstrap_principal executor_bootstrap_principal, reached over the fleet SSH edge,
-// exactly as gunbc.runner.runner_host_file_converge already writes root-evaluated files. The job user
-// gains nothing: microvm_network_granted_operations still returns the readbacks alone, and
-// re-admitting the install operations to THAT roster would be granting the job user the pair the
-// frontier refused. The roster has one principal, and it is not this one.
-//
-// THREE THINGS MAKE THE STAGED CONTENT UNCHOOSABLE, AND ALL THREE ARE REQUIRED.
-//
-//   1. THE BYTES COME FROM A FROZEN REVISION. Every staged file is rendered from the .dag model in
-//      the tree this job is checked out at, and the run refuses unless the operator named that
-//      revision as expected_revision AND it is the revision HEAD actually resolves to. A
-//      dispatch-supplied value that does not name the executing source is refused, which is the
-//      admission gunbc.spark.pair_serving_d0_door pair_serving_d0_mode_admission established.
-//   2. THE STAGING DIRECTORY IS ROOT-OWNED AND ITS WHOLE ANCESTOR CHAIN IS VERIFIED ROOT-ONLY
-//      BEFORE ANY BYTE IS WRITTEN. The previous staging root was under the job user's own
-//      /var/lib/gunbc/fleet-converge, and the frontier says outright that staging into another
-//      grantee-owned directory does not satisfy it: the job user could replace the leaf directory
-//      between the check and the install. Checking the leaf alone is the same defect one level up,
-//      so every ancestor is checked, far-side, by one find.
-//   3. THE ADMINISTRATOR WRITES THE STAGED FILES ITSELF, 0600 root:root, through
-//      gunbc.typed_remote_file_write converge_typed_remote_file -- stage, mode, atomic rename,
-//      far-side content comparison against the declared bytes. The job user can neither write nor
-//      read them, so there is no window in which the source of an install is content it chose.
-//
-// WHAT IT STILL DOES NOT CLOSE, SAID HERE RATHER THAN LEFT TO BE DISCOVERED. The job user holds a
-// path-unrestricted NOPASSWD grant over /usr/bin/install and /usr/bin/systemctl on srv1 today, from
-// gunbc.ci.ci_deploy_sudoers and not from anything this module or the operation roster renders. That
-// grant is arbitrary root by itself, so nothing here makes the host safe for untrusted pull
-// requests; what it does is stop the microVM network from being a REASON to grant that pair. The
-// loss is rostered at gunbc.rung_drop the_job_user_holds_a_path_unrestricted_root_grant and the
-// class at gunbc.recurring_failure_mode
-// the_grant_a_frontier_refuses_is_already_held_from_another_authority. Closing the grants is a
-// separate, operator-gated item: their consumers are legacy jobs on the host.
-//
-// AND IT INSTALLS; IT DOES NOT CONVERGE. This module reads back what it installed -- every staged
-// path root-only, every operation's exit, and the ruleset as the kernel lists it -- and records
-// that digest. It does NOT mint a ConvergedSlotNetwork: that value says what the host IS at a
-// generation and is produced only by gunbc.runner.runner_microvm_network_observe runner_microvm_network_observe_wet from live readings, which
-// is why the two are separate modes and separate receipts.
-
-// THE STAGING ROOT IS THE CONVERGE'S OWN, NOT A SECOND ONE. gunbc.runner.runner_microvm_network_converge
-// runner_microvm_staging_dir is the authority for where staged content lives and for the source
-// every InstallFile names; this module supplies the scope and the ancestor check over that same
-// value, so the directory the administrator creates and the directory the installs read from cannot
-// be two different facts.
 data runner_microvm_admin_staging_scope: FileTreeScope = FileTreeScope { root_path: runner_microvm_staging_dir }
 
 data runner_microvm_admin_staging_dir_mode: FileMode = declared_directory_mode(m: DirectoryOwnerOnly)
 
 data runner_microvm_admin_staging_owner: NonEmptyStr = "root" as NonEmptyStr
 
-// EVERY PREFIX OF THE STAGING ROOT, AND THE ROOT ITSELF. A root-only leaf under a job-user-writable
-// parent can be renamed away and replaced between the check and the install, so the ancestor whose
-// ownership decides the leaf's safety is the one the check must reach.
-//
-// THE PREFIXES COME FROM gunbc.file_access, WHICH IS THE ONE PLACE THAT DERIVES THEM. This fold was
-// copied here from gunbc.runner.runner_host_file_converge fleet_host_path_ancestors, separator codepoint
-// included, because that function filters to its own /etc scope and so could not be called directly
-// (review 69712). Copying it made two answers to "what are the ancestor directories of this path",
-// free to drift on trailing slashes, on the separator, and on whether the leaf is included -- which
-// is the re-invention gunbc.design_argument::minimize_redundancy names as the test that an edit moved redundancy rather than
-// removing it. The shared fold is now unfiltered and leaf-free, and each caller composes: that one
-// filters to its write scope, this one appends the leaf, because here the staging ROOT is itself a
-// directory whose ownership the run depends on.
 fn staging_ancestor_paths() -> List<String> {
   concat(
     path_ancestor_prefixes(path: runner_microvm_staging_dir as String),
     [runner_microvm_staging_dir as String],
   )
 }
-
-// ── The subject: which host, at which revision, under which administrator ────────────────────────
 
 type MicrovmNetworkApplySubject {
   host: HostIdentity
@@ -171,17 +99,10 @@ type MicrovmNetworkApplyAdmission
   = MicrovmNetworkApplyAdmitted { subject: MicrovmNetworkApplySubject }
   | MicrovmNetworkApplyRefused { cause: String }
 
-// ONE ADMINISTRATOR TARGET FOR BOTH MODES. The apply installs as this principal and
-// gunbc.runner.runner_microvm_network_observe reads the root-only surfaces back as it, so the account that
-// wrote the ruleset and the account that lists it are one fact, not two constructions free to drift.
 fn runner_microvm_administrator_target(host: HostIdentity) -> SshTargetResolution {
   fleet_ssh_target_at_standard_port(endpoint: fleet_probe_endpoint_for(host: host as String), principal: executor_bootstrap_principal.login)
 }
 
-// THE ADMINISTRATOR MAY NOT BE THE JOB USER, AND THAT IS THE WHOLE POINT OF THE MODE. If the two
-// accounts coincide on this host, reaching root "as the administrator" is reaching root as the
-// principal every CI step runs as, and the mode has moved nothing. gunbc.runner.runner_host_file_converge
-// refuses on exactly this condition for exactly this reason.
 fn microvm_network_apply_admission(
   host: String,
   expected_revision: String,
@@ -196,13 +117,6 @@ fn microvm_network_apply_admission(
   } else if trim(s: expected_revision) != trim(s: checked_out_revision) {
     MicrovmNetworkApplyRefused { cause: join(["runner_microvm_network_apply: expected_revision ", trim(s: expected_revision), " is not the tree this job runs from (HEAD ", trim(s: checked_out_revision), "); the installed bytes must come from the named revision, not from whatever this checkout happens to be"], "") }
   } else {
-    // THE DISPATCH'S WORD IS A NAME, AND A NAME BUYS NOTHING BUT WHAT THE ALLOCATION'S SELECTOR
-    // RESOLVES IT TO -- through the same observed-hostname rule every other site consumes
-    // (gunbc.hostname_allocation::observed_host_identity), not a mapping this file writes for itself.
-    // srv14 is answered by "butch" and selected by "srv14"; both names resolve to one identity, and a
-    // name no roster answers to refuses by that name instead of being cast into an identity it was never
-    // given -- and a blank dispatch word now refuses as the failed observation it is (ObservedHostUnnamed)
-    // rather than as a spelling no roster has, which is what the hand-written mapping this replaces said.
     match observed_host_identity(observed: trim(s: host)) {
       ObservedHostIdentityRefused { refusal: r } =>
         MicrovmNetworkApplyRefused { cause: observed_host_identity_refusal_text(refusal: r) }
@@ -247,8 +161,6 @@ fn microvm_network_apply_admission_for_slots(host: HostIdentity, revision: Strin
         }
       }
 }
-
-// ── Legs ─────────────────────────────────────────────────────────────────────────────────────────
 
 type ApplyLeg
   = ApplyLegRan { exit_code: Int, stdout: String, stderr: String }
@@ -297,19 +209,6 @@ fn observe_administrator_privilege(
   }
 }
 
-// THE ROOT-ONLY PROBE RUNS ELEVATED, AND THAT IS WHAT ITS SUBJECT REQUIRES RATHER THAN A
-// PRECAUTION. This fold's whole job is to establish that paths inside a 0700 root:root staging
-// directory are root-only BEFORE any byte is installed from them. An unelevated find over exactly
-// those paths CANNOT succeed: the login principal has no search bit on the directory, so every leaf
-// comes back `Permission denied` and classify_root_only_paths reports them unsafe. The check was
-// therefore anti-correlated with the property it checks -- it could only pass while the staging root
-// was traversable by a non-root principal, which is the arrangement the frontier refuses -- and the
-// first real run on srv1 refused with `the staged bytes were not established as root-only`
-// (fleet-converge run 35680600837). gunbc.fleet.host_credential_custody_converge already elevates this
-// same argv for the same reason; gunbc.runner.runner_host_file_converge does not, because ITS subjects are
-// world-traversable /etc directories, and copying that call shape onto a root-only subject is what
-// produced the defect. Split out as its own row so a claim can discriminate the sudo prefix without
-// a host.
 fn runner_microvm_root_only_probe_argv(paths: List<String>, kind: String) -> List<String> {
   argv_words(command: runner_microvm_root_only_probe_command(paths: paths, kind: kind))
 }
@@ -332,8 +231,6 @@ fn observe_paths_root_only(
   }
 }
 
-// THE DIRECTORY IS CREATED BY THE SAME OPERATION TYPE EVERY OTHER MANAGED DIRECTORY USES, so its
-// argv and the authorization vocabulary stay one fact (gunbc.executor_privileged_operation).
 fn staging_dir_ensure_operation() -> ExecutorPrivilegedOperation {
   EnsureOwnedDirectory {
     path: runner_microvm_staging_dir,
@@ -380,17 +277,6 @@ fn operation_result_wire(r: OperationResult) -> String {
   }
 }
 
-// THE OPERATIONS ARE ORDERED AND A FAILURE STOPS THE LINE. Each later operation routinely depends
-// on an earlier one -- a networkd file before the reload that reads it, the ruleset before the unit
-// that loads it -- so continuing past a failure would leave the host in a state no row describes
-// and report the last operation's status as the run's, which is the fabricated output
-// gunbc.design_argument::fail_closed forbids. There is deliberately no tolerable-failure arm, and a stopped line leaves the
-// results of the operations that DID run in the receipt, so an operator reads where it stopped.
-//
-// THE CARRIER HOLDS "STILL RUNNING" AS A FIELD RATHER THAN RE-DERIVING IT FROM THE ACCUMULATOR.
-// Asking "did the previous operation succeed" by folding over the results so far re-establishes,
-// once per operation, a fact the previous step already knew -- gunbc.design_argument::demand_before_materialization's repeated demand
-// with a shared-state least common ancestor, which is the fold itself. Carrying it costs one field.
 type OperationSequence {
   still_running: Bool
   results: List<OperationResult>
@@ -424,8 +310,6 @@ fn run_operations_until_failure(
   sequence.results
 }
 
-// ── The staged writes ────────────────────────────────────────────────────────────────────────────
-
 type StagedWriteResult {
   path: NonEmptyStr
   outcome: StagedWriteOutcome
@@ -449,8 +333,6 @@ fn staged_write_wire(r: StagedWriteResult) -> String {
   }
 }
 
-// 0600 root:root. The job user cannot write the staged bytes, and cannot read them either -- the
-// second matters less for these files than for a key, and costs nothing.
 fn write_staged_file(
   subject: MicrovmNetworkApplySubject,
   transport: HostEffectTransport,
@@ -476,10 +358,6 @@ fn write_staged_file(
   }
 }
 
-// mktemp creates the private 0600 inode; ordinary Write fills that already-owned inode.
-// Rename publishes it atomically on the same filesystem, including on a later converge.
-// WriteOwnerOnly is create-exclusive and therefore cannot update a prior staging artifact.
-// Production establishes root custody of the scope and every ancestor before calling this.
 fn write_local_staged_file(file: StagedFile, scope: FileTreeScope) -> StagedWriteOutcome {
   match typed_remote_file_write_seal(path: file.path as FilePath, content: file.content, allowed_scope: scope) {
     TypedRemoteFileWriteAdmissionRefused { cause } => StagedWriteRefused { step: "admission", reason: cause as String }
@@ -517,8 +395,6 @@ fn local_stage_cleanup_refusal(path: String, reason: String) -> StagedWriteOutco
     else { concat(reason, "; private staging inode cleanup also refused") } }
 }
 
-// ── The readback ─────────────────────────────────────────────────────────────────────────────────
-
 type RulesetReadback
   = RulesetListed { digest: Sha256Digest, listing: String }
   | RulesetNotListed { reason: String }
@@ -541,10 +417,6 @@ fn listing_digest(d: Sha256FileDigest, listing: String) -> RulesetReadback {
   }
 }
 
-// THE LISTING IS TAKEN FROM THE KERNEL THROUGH THE ADMINISTRATOR, so the digest recorded is of the
-// bytes `nft list table` produced on the host and not of this process's own rendering of what it
-// believes it installed. A readback that did not run leaves the run without an installed digest,
-// which refuses; it does not fall back to the rendered text.
 fn read_back_ruleset(
   subject: MicrovmNetworkApplySubject,
   transport: HostEffectTransport,
@@ -561,16 +433,6 @@ fn read_back_ruleset(
   }
 }
 
-// ── The host prerequisites ──────────────────────────────────────────────────────────────────────
-
-// THE SLOT NETWORK'S HOST TOOLS ARE ENSURED HERE, BEFORE A BYTE IS STAGED, AND READ BACK. The
-// roster is gunbc.host.host_cli_dependency microvm_network_host_cli_requirements -- the same fact the
-// observe mode's helper reading depends on -- and the package and install path come off each
-// CliTool's own SourceApt row, so this module authors neither. The installer is the corpus's one
-// apt ensure, gunbc.host.host_effect_realize srv3_ensure_apt_tool, over FleetSsh as the administrator:
-// the job user holds no apt grant for the reason every mutation in this module runs as the
-// administrator. The ensure's verdict IS the readback -- Holds only after the binary tests
-// executable at its declared path -- so a tool that installs but lands elsewhere refuses.
 type HostToolPrerequisite {
   tool: NonEmptyStr
   verdict: Srv3HostPredicate
@@ -619,8 +481,6 @@ fn host_tool_prerequisite_wire(r: HostToolPrerequisite) -> String {
     "\n",
   ], "")
 }
-
-// ── The run ──────────────────────────────────────────────────────────────────────────────────────
 
 type MicrovmNetworkApplyRun {
   subject: MicrovmNetworkApplySubject
@@ -682,11 +542,6 @@ fn apply_run_text(run: MicrovmNetworkApplyRun) -> String {
   ], "")
 }
 
-// THE ORDER IS THE PROPERTY. Privilege first, so a host where the administrator cannot sudo says so
-// by name and nothing is written. Then the staging root and its whole ancestor chain, so the
-// directory the bytes land in is known root-only BEFORE any byte lands. Then the writes, then the
-// staged files' own ownership, and only then the installs. The readback is last and is not
-// optional: without it the run could report only that the operations exited zero.
 fn run_microvm_network_apply(
   subject: MicrovmNetworkApplySubject,
   transport: HostEffectTransport,
@@ -836,8 +691,6 @@ fn run_staged_microvm_network_apply(
   }
 }
 
-// ── The CI entry ─────────────────────────────────────────────────────────────────────────────────
-
 data runner_microvm_network_apply_attempt_raw: String = "runner-microvm-network-apply-ci"
 
 data runner_microvm_network_apply_receipt_path: String = "target/microvm-network-apply-receipt.txt"
@@ -894,13 +747,6 @@ fn runner_microvm_network_apply_ci_wet() -> ProcessExit
 }
 
 
-// The same staged-file and operation folds are available on the subject host. A local caller
-// must already be root: this entry adds no grant, consumes no agent and cannot select a peer.
-// THE KERNEL'S ANSWER AND THE DISPATCH'S SELECTION ARE TWO NAMES, AND THIS JOIN RESOLVES BOTH
-// THROUGH THE ALLOCATION'S SELECTOR (gunbc.hostname_allocation::observed_host_selector_join) before a
-// single privileged operation is admitted. The old form compared the two strings, which refused the
-// host that answers "butch" while selecting "srv14" -- and a name is not an identity, so a side that
-// resolves to nothing refuses by its spelling rather than becoming one.
 fn microvm_network_local_admission(host: String, observed_host: String, effective_uid: String,
   expected_revision: String, checked_out_revision: String) -> MicrovmNetworkApplyAdmission {
   match observed_host_selector_join(expected: host, observed: observed_host) {

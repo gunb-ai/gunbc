@@ -7,16 +7,6 @@ import std.materialization_provider { resolved_graph_disk_format_unqualified_fro
 import gunbc.rung_drop { RungDrop, Standing, TypedDeclaration, Enumerated, ReplacementStaged }
 import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
 
-// DECLARED 2026-09-16 (review 66936; fierce-seal ruling: take the gunbc.design_argument::guarantee_ladder (no silent regression) drop; do not migrate
-// the resolved-graph format inside T2a; do not restore FNV hits). THREE AXES, never "correctness
-// dropped": identity/correctness IMPROVED (an FNV-only persisted object cannot be served as
-// exact equality); availability/materialization DROPPED (this legacy cache format cannot produce
-// a hit; the consumer recomputes the graph and carried outputs); diagnostic-discrimination
-// DROPPED (qualification stops before Hit / WrongArtifact / WrongContent). The old outcomes were
-// observable distinctions under an underqualified identity, not exact-identity guarantees.
-// Restoration reuses std.materialization_provider resolved_graph_disk_format_unqualified_frontier
-// (both ObservedEvaluationPreimage AND ResultContentIdentity); it does not mint a second trigger.
-
 data persisted_resolved_graph_disk_probe_unqualified_format_population: FreeSemigroup<String> = FreeSemigroup { head: "std.materialization_provider serve_resolved_graph_stored_disk_probe", tail: ["std.materialization_provider serve_resolved_graph_incomplete_stored_disk_probe — shares the UnqualifiedPersistedFormat wall", "v1_compiler.cli_run resolved_graph_from_sources_with_index -- the production consumer. On 2026-10-03 its cross-process tier was DELETED (v1_compiler.resolved_graph_cache and the cli_run disk-hit seam) after measurement showed it wrote 0 bytes and served no hit; the graph and its carried outputs are recomputed in-process, so the availability loss this drop declares is unchanged and now has no legacy-format objects behind it"] }
 
 fn persisted_resolved_graph_disk_probe_restoration() -> String {

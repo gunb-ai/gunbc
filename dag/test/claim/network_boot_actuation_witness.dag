@@ -79,8 +79,6 @@ import gunbc.firmware_network_boot_standing {
 }
 import gunbc.provisioning.ubuntu_network_origin_observation { UbuntuNetworkOrigin, ubuntu_noble_arm64_network_origin }
 import gunbc.provisioning.ubuntu_autoinstall_seed { UbuntuAutoinstallSeedBinding }
-// REMAINING COUPLING, owed to #14306: the seed binding is sole_constructor, so the only honest fixture is
-// the one its own producer builds. Every other fixture below is owned by this witness.
 import test.claim.ubuntu_autoinstall_seed_witness {
   built_seed_and_binding_for,
   build_seed_fixture,
@@ -115,10 +113,6 @@ fn fixture_seed() -> UbuntuAutoinstallSeedBinding? {
   }
 }
 
-// FIRMWARE STANDINGS COME FROM S0'S REAL PRODUCER. NeedsPreparation and Ready are sealed (their payload
-// records are call-walled to S0's own entries), so a witness here cannot spell them by hand; the only
-// honest fixture is a supplied BMC observation run through firmware_network_boot_standing, and the
-// inhabitance test below owes the claim that each observation really yields the shape its name says.
 data fixture_authority: CitedFigureStanding = CitedToAuthority {
   authority: ExternalAuthority { uri: uri_https(locator: "example.invalid/witness-fixture-not-fleet-fact") },
 }
@@ -149,15 +143,10 @@ fn http_option() -> BootOption { boot_option(reference: "0001", kind: BootTarget
 fn disk_entry() -> BootOrderEntry { boot_order_entry(reference: "0003", label: "NVMe0") }
 fn http_entry() -> BootOrderEntry { boot_order_entry(reference: "0001", label: "UEFI IPv4 HTTP") }
 
-// An enabled network option exists but the order heads with the disk: S0 answers a redirect.
 fn fixture_firmware_needs_boot_next() -> FirmwareNetworkBootStanding {
   standing_of(observation_of(options: [disk_option(), http_option()], order: [disk_entry()]))
 }
 
-// A different unit enumerating its network option under another reference: S0 binds the redirect to THAT
-// reference, so the standing differs in the route payload. (A unit with no network option at all is a
-// Refused standing in S0 -- the stack attribute is not bindable -- so it cannot serve as a second
-// NeedsPreparation.)
 fn fixture_firmware_needs_other() -> FirmwareNetworkBootStanding {
   standing_of(observation_of(
     options: [disk_option(), boot_option(reference: "0002", kind: BootTargetUefiHttp, label: "UEFI IPv4 HTTP", enabled: true)],
@@ -215,7 +204,6 @@ fn actuate(solution: BootDeliverySolution, evidence: DeliveryEvidence) -> Networ
   network_boot_arm_actuator_steps(arm: arm_for(solution: solution, evidence: evidence))
 }
 
-// A second, genuinely different origin: same producer, kernel pin with another digest.
 fn other_origin() -> UbuntuNetworkOrigin? {
   match pinned_artefact(
     sha256_hex: "c4567593bda98a0723d9234603ec51d6ec7ee0553e1f36793a9da3956a68183e",
@@ -296,7 +284,6 @@ test fn the_actuation_carries_exactly_what_the_media_arm_bound() -> Bool {
   }
 }
 
-// The review's test: arms differing ONLY in origin must not yield one actuation.
 test fn two_pxe_arms_differing_only_in_origin_yield_different_actuations() -> Bool {
   let base = actuate(solution: pxe_solution, evidence: full_evidence())
   let other = actuate(solution: pxe_solution, evidence: evidence_with_origin(origin: other_origin()))
@@ -351,9 +338,6 @@ test fn the_s5_frontier_names_this_declaration() -> Bool {
   provisioning_arm_consumer_ref() == decl_ref(module_path: "gunbc.provisioning.network_boot_actuation", decl_name: "network_boot_arm_actuator_steps")
 }
 
-// The seed is sealed: the only way to a second binding is the owner's binder, fed a seed whose documented
-// axis (the netplan source) differs. If either side refuses to bind, this is FALSE: a refusal never counts as
-// covering seed-varies.
 fn alt_seed_binding() -> UbuntuAutoinstallSeedBinding? {
   match build_seed_fixture(network: network_posture_alt_netplan, packages: clean_packages, entry_keys: one_key, console: locked_console, credential: seeded_handle, delivery: BootFromRemovableMedia, client_arch: none, target: target_altra) {
     Present { value: seed } =>
@@ -393,7 +377,6 @@ fn evidence_without_seed() -> DeliveryEvidence {
   }
 }
 
-// The evidence carries NO seed; the armed result can only have come from the binder call inside the entry.
 test fn the_attempt_entry_arms_with_the_seed_the_binder_minted() -> Bool {
   match built_for_plan() {
     Absent => false
@@ -451,15 +434,10 @@ test fn the_attempt_entry_frontier_names_the_install_attempt_step() -> Bool {
   network_boot_attempt_actuation_consumer_ref() == decl_ref(module_path: "gunbc.provisioning.network_boot_install_attempt", decl_name: "network_boot_install_attempt_step")
 }
 
-// P1b: the control target is the ADMITTED PLAN'S, so a PXE arm cannot be substituted for another plan. A UEFI
-// HTTP plan is not admitted in this stack (its eligibility is not established), so it is Withheld whatever
-// shape is supplied, and in particular never actuated as BootFromNetworkPxe.
 test fn a_uefi_http_plan_is_never_actuated_as_pxe() -> Bool {
   is_withheld(actuate(solution: BootDeliveryPlanned { plan: uefi_http_plan_serving(digest: intake_artifact.digest) }, evidence: full_evidence()))
 }
 
-// The unadmitted-HTTP negative on the actuation boundary itself: a hand-built arm carrying the HTTP plan and a
-// PXE-or-HTTP shape (which the derive would never pair) is Withheld, not read from the shape alone.
 test fn a_hand_built_arm_with_an_unadmitted_http_plan_is_withheld() -> Bool {
   match arm_for(solution: pxe_solution, evidence: full_evidence()).shape {
     shape =>
@@ -470,7 +448,6 @@ test fn a_hand_built_arm_with_an_unadmitted_http_plan_is_withheld() -> Bool {
   }
 }
 
-// Positive: the PXE arm's control is the admitted plan's own boot_control, not a constant.
 test fn a_pxe_arm_takes_its_control_from_the_admitted_plan() -> Bool {
   match actuate(solution: pxe_solution, evidence: full_evidence()) {
     ArmActuationPxe { attempt: _, boot_control: m, boot_target: _, chain: _, firmware: _, origin: _, seed: _ } =>
@@ -483,8 +460,6 @@ fn arm_shape_of(solution: BootDeliverySolution) -> ArmShape {
   arm_for(solution: solution, evidence: full_evidence()).shape
 }
 
-// A shape must be the admitted plan's own delivery family. Each RED pairs a plan with the OTHER family's
-// real shape (derived from the paired solution), and each has its correctly paired positive control.
 test fn a_pxe_plan_with_a_virtual_media_shape_is_withheld() -> Bool {
   is_withheld(network_boot_arm_actuator_steps(arm: ProvisioningArm { plan: Present { value: pxe_plan }, shape: arm_shape_of(solution: removable_media_solution) }))
 }

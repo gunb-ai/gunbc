@@ -49,23 +49,6 @@ import v2.test.claim.parse.newline_dual_role_operator_parse {
   same_line_minus_source
 }
 
-// THE MUTATION THAT REDS THE NEWLINE-`-` REFUSAL (v2.test.claim.parse.newline_dual_role_operator_parse).
-// It rebuilds the live dag grammar with every NewlineBeforeDualRoleOperator RefuseOnMatch arm
-// replaced by a terminal no token carries -- an alternative that can never match -- and asserts that
-// such arms exist. Only that reason is stripped, so the mutant differs from the live grammar in that
-// refusal and nothing else by construction, whatever other refusal rows the grammar carries (the
-// declared-path keyword refusal, v2.extdeps.languages.dag dag_grammar_declared_path_expr, is one). The
-// arm is the continuation guard of the binary operator table (v2.extdeps.languages.dag
-// dag_grammar_binary_expr_expr), one authored row. Under the mutant the
-// next-line sources parse again (the silent merge into one subtraction is back); under the live
-// grammar they refuse (the controls in v2.test.claim.parse.newline_dual_role_operator_parse). The
-// same-line form parses under both.
-//
-// THE GRAMMARS ARE SUPPLIED, NOT RE-PREPARED PER CLAIM (gunbc.design_argument::single_authority, a witness discriminates at
-// one interface). The mutant is prepared once by the nullary producer nlm_mutant_prepared and the refusal-arm counts are taken once by
-// nlm_refusal_arm_census, both enrolled WARM in v2.workflow.floor_pure_producer_share. Each claim pays
-// one tokenize and one parse of a one-line declaration.
-
 fn strip_refusals(expr: GrammarExpr) -> GrammarExpr {
   fold_grammar_expr(
     expr: expr,
@@ -151,7 +134,6 @@ type RefusalArmCensus {
   newline: Int
 }
 
-// WARM PRODUCER: the newline refusal arms of the live dag grammar, counted once.
 fn nlm_refusal_arm_census() -> RefusalArmCensus {
   match dag_grammar() {
     ModeledGrammar { root: r } =>
@@ -162,7 +144,6 @@ fn nlm_refusal_arm_census() -> RefusalArmCensus {
   }
 }
 
-// WARM PRODUCER: the mutant grammar, prepared once.
 fn nlm_mutant_prepared() -> Outcome<PreparedGrammar> {
   prepare_grammar(grammar: mutant_grammar())
 }
@@ -186,9 +167,6 @@ test fn witness_the_live_grammar_carries_the_newline_refusal() -> Bool {
   nlm_refusal_arm_census().newline > 0
 }
 
-// The live grammar's refusals are the controls in v2.test.claim.parse.newline_dual_role_operator_parse;
-// this module asserts only what they cannot: that the refusal arms are what produce them. One claim
-// per source, so each pays one tokenize and one parse against the supplied mutant.
 test fn witness_without_the_refusal_a_next_line_minus_after_an_operand_merges_RED() -> Bool {
   accepts_prepared(text: newline_minus_after_operand_source, file: ^nlm_plain, prepared: nlm_mutant_prepared())
 }

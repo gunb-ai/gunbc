@@ -17,16 +17,6 @@ import v2.std.text { String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// ONE GRAMMAR, BOTH DIRECTIONS (docs/plans/dag-emit-one-grammar-backward.md). The round trip and the
-// missing-production red run the real ingest route -- dag_prepared_grammar, the dag lexer,
-// parse_module_prepared -- and emit the parse tree the parser actually built, by reading
-// dag_grammar_root backward. Identity is v2.std.node content_hash, which does not read occurrence
-// ids, so spans may move. Only the duplicated-projection pair supplies its tree, because no parse
-// mints the malformed capture that pair is about.
-
-// The parse and the round trip are the instrument's own helpers
-// (gunbc.instruments.dag_emit_real_grammar_round_trips), so the floor claim and the off-floor cases
-// run one route, not two copies of it.
 fn rt_parse(text: String) -> Outcome<Node> {
   match dag_prepared_grammar() {
     Rejected { diagnostics: d } => Rejected { diagnostics: d }
@@ -40,20 +30,8 @@ fn rt_emit_of(text: String) -> Outcome<String> {
 
 data rt_data_decl_source: String = "module rt.data_decl\ndata m: Int = 1\n"
 
-// ONE ROUND TRIP IS ENROLLED; THE REST RUN AS A NAMED INSTRUMENT, DECLARED. Two parses of any construct
-// larger than a one-line data declaration exceed the new-witness eval-step budget, and several cross
-// the wall clock. So this data declaration is the floor's inhabitance claim for the real
-// ingest -> emit -> re-ingest path. It is over its budget, which is declared in
-// gunbc.rung_drop.dag_emit_round_trip_new_witness_eval_step_cost. The per-construct round trips are
-// the cases of `gunbc test //gunbc/instruments:dag-emit-real-grammar-round-trips`, whose roster is the
-// population of the declared drop gunbc.rung_drop.dag_emit_real_grammar_round_trips_off_floor.
-// Their discriminating content is claimed at its own interfaces, under budget, in
-// v2.test.claim.execution.dag_emit_interface.
 test fn a_data_declaration_round_trips_holds() -> Bool { dag_round_trips(text: rt_data_decl_source) }
 
-// THE RED: A PRODUCTION WITH NO ROW REFUSES, TYPED AND LOCATED. The same parse tree is emitted
-// against dag_grammar_root with the data-declaration production removed. The refusal names the
-// unknown production and sits at the stamped data_decl capture the parser built, not at the root.
 fn rt_root_without(production: Symbol) -> GrammarRoot {
   let root = dag_grammar_root()
   GrammarRoot {
@@ -115,10 +93,6 @@ test fn a_production_missing_its_row_refuses_located_at_its_capture_holds() -> B
   }
 }
 
-// A DUPLICATED PROJECTION EDGE REFUSES; IT IS NEVER READ AS AN ARM THAT DOES NOT FIT. The tree is
-// supplied, because the subject is the walk's reading of a malformed capture, which no parse mints.
-// The real-route round trip above, and the instrument's cases, are this boundary's inhabitance claims. One production reads `a b`, and its
-// capture carries two left edges.
 fn rt_edge(name: Symbol, target: Node) -> Edge { Edge { label: Authored { name: name }, target: target, declaration: NotADeclaration } }
 
 fn rt_conj(children: List<Edge>) -> Node { Node { kind: TypeNode { connective: Conj }, children: children, occurrence_id: OccurrenceSynthetic } }
@@ -156,7 +130,6 @@ test fn a_duplicated_projection_edge_refuses_as_ambiguous_holds() -> Bool {
   }
 }
 
-// Its positive control: the same capture with one left edge walks to its two terminals.
 test fn a_single_projection_edge_walks_holds() -> Bool {
   match grammar_emit_parse_tree(root: rt_probe_root(), tree: rt_probe_tree(captured: rt_conj(children: [rt_probe_left(), rt_probe_right()]))) {
     Accepted { value: ts, diagnostics: _ } => length(xs: ts) == 2
@@ -164,8 +137,6 @@ test fn a_single_projection_edge_walks_holds() -> Bool {
   }
 }
 
-// The same tree against the whole root is the red's positive control: the refusal is caused by the
-// missing row, not by the fixture.
 test fn the_unmutated_root_emits_the_red_fixture_holds() -> Bool {
   match rt_emit_of(text: rt_data_decl_source) {
     Accepted { value: _, diagnostics: _ } => true

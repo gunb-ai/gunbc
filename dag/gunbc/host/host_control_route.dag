@@ -21,30 +21,10 @@ import gunbc.fleet.hetzner_cloud_server_reading {
   AcquiredServerRead, AcquiredServerObserved, AcquiredServerIdUnparsed, AcquiredServerAnsweredForAnother, AcquiredServerReadRefused, acquired_server_read_line,
 }
 
-// HOW THE FLEET KEEPS CONTROL OF A HOST WHEN ITS OPERATING SYSTEM DOES NOT ANSWER. SSH is in-band:
-// it works only while the OS is healthy. Control is the out-of-band route that can power-cycle,
-// reinstall or reset the host anyway, driven from a controller and never by software resident on the
-// target or its controller (operator rulings 2026-09-05 and 2026-10-08). An owned Altra board is
-// controlled through its BMC; a rented guest has no BMC, and its provider's API is the same route.
-//
-// gunbc.host.managed_host stays what it is -- a host driven through a secured baseboard controller, whose
-// row carries the board facts (SMpro site, firmware capability) every consumer of it needs. Widening
-// it to a guest would give that name a second meaning, so the generic fact lives here. The BMC route
-// carries the bound control route (gunbc.host.bmc_control_binding BmcControlBoundRoute): the secured
-// control binding -- endpoint, unit and the secured standing -- plus the access observation the join
-// checked the endpoint against. Both are minted only by that module; neither endpoint nor account is
-// copied here. The host identity is NOT on the binding -- it is the enrollment intent's host, threaded
-// beside it below, because the binding proves the credential reaches a controller, not which fleet host
-// that controller serves.
 type HostControlRoute
   = BmcControlRoute { route: BmcControlBoundRoute }
   | ProviderApiControlRoute { route: ProviderRoute, acquisition: ProviderResourceAcquisition, observed: HetznerServerResponse }
 
-// A HOST THE FLEET CAN RECOVER WITHOUT ITS OS. sole_constructor: the producers below mint it only on
-// the arm that proved the route -- a bound managed host, or a provider resource whose account's
-// token was just used to read that exact resource -- so no consumer can claim control of a host it
-// has no working route to. An acquisition record alone says the resource was bought, not that the
-// credential still reaches it.
 type ControlledHost sole_constructor {
   host: HostIdentity
   route: HostControlRoute
@@ -61,10 +41,6 @@ type HostControlStanding
   = HostControlled { controlled: ControlledHost }
   | HostControlRefused { refusal: HostControlRefusal }
 
-// THE BMC ROUTE, from the secured control standing as gunbc.host.bmc_control_binding decided it. The
-// host identity is the enrollment intent's host -- the binding carries no host identity, only the
-// controller it proves the credential reaches. A refusal carries that standing unchanged rather than
-// a re-coined cause.
 fn bmc_controlled_host(host: HostIdentity, standing: BmcControlStanding) -> HostControlStanding {
   match standing {
     BmcControlBound { route: r } =>
@@ -75,15 +51,8 @@ fn bmc_controlled_host(host: HostIdentity, standing: BmcControlStanding) -> Host
   }
 }
 
-// AN ENROLLED HOST'S ROUTE, decided by its backing's control route alone, never its OS delivery. A board
-// with a BMC is controlled only once gunbc.host.managed_host binds it, however its OS arrives; a host with
-// no out-of-band route says so; a provider guest is controlled through the
-// account its acquisition is held under, and only on a provider read that answered about exactly
-// that resource -- an unrecorded acquisition, no read, or a refused one each refuse with its cause.
 fn enrolled_host_control(intent: HostEnrollmentIntent, provider_reads: List<AcquiredServerRead>) -> HostControlStanding {
   match intent.backing {
-    // The pair is read through its own accessors: the sealed pair's fields are not this consumer's to
-    // reach through (gunbc.fleet.fleet_host_backing), and the route below asks for the control fact only.
     OwnedMachine { provisioning: provisioning, unit: _ } => match owned_provisioning_control(provisioning: provisioning) {
       Bmc => match managed_host_binding_for(host: intent.host as NonEmptyStr) {
         ManagedHostNotManaged { host: _ } => HostControlRefused { refusal: BmcHostNotManaged { host: intent.host } }

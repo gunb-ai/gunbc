@@ -1,13 +1,5 @@
 module gunbc.integration_concern.inband_smbios_board_parse_fleet_and_arrival_lanes
 
-// P3 of gunbc.plans.fleet_machine_authority, filed by session gentle-moth-338 while landing srv4's in-band
-// SMBIOS read. Filed with gunbc.machine_intake.inband_host_identity (swift-ram-509, #16336) in mind: the two
-// lanes read the SAME firmware off the SAME kind of machine, from two seats, and each wrote its own text parse
-// of it. The agreement is not assumed in either direction -- the arrival lane's own captures (srv15 baseboard
-// BR80S6102300049, srv14 BR80S6102300077, both ALTRAD8UD-1L2T) show a populated baseboard serial and an EMPTY
-// type-1 Serial Number, exactly the shape srv4's read printed, and exactly what a parse that greps a whole
-// dmidecode dump for 'Serial Number' would get wrong.
-
 import std.algebra { FreeSemigroup }
 import std.content_hash { Sha256Digest, Sha256DigestHex }
 import std.decl_ref { decl_ref }
@@ -27,8 +19,6 @@ data inband_smbios_board_parse_fleet_and_arrival_lanes: IntegrationConcern = Int
       decl_ref(module_path: "gunbc.fleet.fleet_host_smbios_observation", decl_name: "verify_host_smbios_reading_transcript"),
       decl_ref(module_path: "gunbc.fleet.fleet_host_smbios_observation", decl_name: "type2_base_board_serial"),
       decl_ref(module_path: "gunbc.machine_intake.mtjade1_access_observation", decl_name: "decode_smbios_base_board_block"),
-      // #16336 landed its copy while this row was being filed, so the register has to reach the fork from the
-      // arrival seat too, not only from the fleet and SOL seats.
       decl_ref(module_path: "gunbc.machine_intake.inband_host_identity", decl_name: "inband_board_fields"),
       decl_ref(module_path: "gunbc.machine_intake.inband_host_identity", decl_name: "inband_section_rows"),
       decl_ref(module_path: "gunbc.machine_intake.inband_host_identity", decl_name: "inband_section_field"),
@@ -53,15 +43,6 @@ data inband_smbios_board_parse_fleet_and_arrival_lanes: IntegrationConcern = Int
     },
     tail: [],
   },
-  // THE FORK IS CLOSED, NOT ABANDONED. The fleet lane's copy of the field rule retired into the arrival lane's
-  // extractor when #16336 landed it at 9386010b4b3, and gunbc.fleet.fleet_host_smbios_observation's
-  // type2_base_board_serial is now a call into it: the section and the field name stay row data, the extraction
-  // is one rule. The three obligations this row preserved are still enforced in the fleet module, and they are
-  // why the wrapper stays rather than the call being inlined: the sysfs arm has no SMBIOS table behind it (a
-  // different read over a different interface, whose privilege state -- readable, or unreadable for want of
-  // privilege -- must survive), and the section this parse reads is chosen rather than guessed (the type-1
-  // system table prints its own empty Serial Number, so a whole-output read would mint a unit key from the
-  // wrong table).
   disposition: Integrated {
     evidence: IntegrationEvidence {
       integrated_at: "9386010b4b3ef3134716cb5faffafc81caa077c3" as CommitSha,

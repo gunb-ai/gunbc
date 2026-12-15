@@ -30,19 +30,6 @@ import gunbc.machine_intake.bmc_rotation_route {
 }
 import gunbc.machine_intake.arrival_subject { ArrivalSubjectAdmitted }
 
-// ── THE INTERLOCK AN MTJADE1 ARRIVAL WRITE TAKES ──────────────────────────────────────────────
-// The standing grant's words cover the class; this is the physical-safety / route-ground fact the
-// run must observe. It is not UnitHoldProof: mtjade1 has no ManagedHost unit-hold row until J4
-// admission. The store host is operator_host_srv1 (the same runner the arrival job pins). A wet
-// acquire is arrival_archive_slot_acquire (file_hold_acquire on arrival_slot_key); the caller
-// runs the gated effect while ArrivalArchiveSlotHeld is in hand, then arrival_archive_slot_release.
-// admit_arrival_* are supplied-slot checks, not the live hold.
-//
-// Archive (J2) needs the exclusive slot only (reads, evidence write, no account rotation).
-// BmcSecure (J4) is InterlockedBy admit_rotation_apply (#13517). Firmware qualification stays
-// InterlockPending until a writer under ArrivalArchiveSlotHeld lands in the wet door; the prefix
-// is PriorLifeBoundary only. admit_arrival_* remain supplied-slot checks for witnesses.
-
 fn arrival_slot_key(subject_wire: NonEmptyStr) -> NonEmptyStr {
   join(["arrival:", subject_wire as String], "") as NonEmptyStr
 }
@@ -118,41 +105,6 @@ type ArrivalArchiveSlotRelease
   = ArrivalArchiveSlotReleased { generation: CasGeneration }
   | ArrivalArchiveSlotReleaseRefused { cause: NonEmptyStr }
 
-// ---- THE SLOT AN ABORTED ARRIVAL LEFT BEHIND, RECOVERED THROUGH THE MODEL ------------------
-//
-// A run that dies between the acquire and the release strands its slot: the normal release
-// (arrival_combine_prefix_and_release) runs only when the body returned a ProcessExit, so an
-// interpreter refusal, a cancelled job, or a lost runner leaves the slot held by a holder that no
-// longer exists, and the next arrival refuses at FileHoldOccupied forever. Nobody writes a free
-// generation by hand; the store owns that write, and this
-// root reaches it the way gunbc.host.managed_host_unit_hold does -- observe, prove dead, take the slot
-// with a release naming who did the proving, so the recovery sits on the durable ledger.
-//
-// WHAT IS OBSERVED. The holder of an arrival archive slot IS a workflow run: arrival_run's
-// arrival_converge_under_archive_interlock mints the owner as arrival/<host>/<run_id>. So the liveness
-// fact about an arrival holder is that RUN'S status, and no other fact may stand in for it. A process
-// identity deliberately does not: an arrival process on one srv1 runner slot and its successor on
-// another may not share a pid namespace, and /proc liveness could then read a LIVE holder as absent --
-// which is the forged-release path this whole design exists to close. That proof is owed elsewhere
-// before /proc is admitted here.
-//
-// HOW IT IS OBSERVED. The fold issues the read ITSELF, mid-fold, before the acquire and so before any BMC
-// leg: it calls the declared read-only GET /repos/{owner}/{repo}/actions/runs/{run_id} through
-// extdeps.github.auth::github_rest -- the same declared REST route every other GitHub read in this repo uses
-// -- and decodes the status from the operation's declared response type (WorkflowRun.status). This is the
-// same execute-the-op / decode-in-the-model split as gunbc.fleet.organization_runner_roster_read's
-// *_from_included decoders. The token is read in-process as a Secret from the declared auth source, never
-// interpolated into argv; an absent token is a typed refusal that this turns into Unobservable. The liveness
-// READER is injected explicitly through the acquire and the recovery (a required parameter, no default):
-// production (gunbc.machine_intake.arrival_run) passes arrival_holder_run_liveness -- the declared GET -- and a
-// wet claim pins that wiring; a test may pass a reader that returns a typed observation, which is how the
-// Recovered / Live / Unobservable arms are exercised without a network. Either way a holder's liveness is read
-// from the declared response type by extdeps.github.workflow_runs, not from a caller's free-form opinion, and
-// SelfHolder is decided purely from the run id the model read out of the holder the store wrote.
-
-// THE HOLDER IS arrival/<host>/<run_id>, and nothing else. A holder that does not decode to that exact
-// shape has no observable meaning, so it is never treated as dead: absence of evidence is not evidence
-// of death, it is absence.
 fn arrival_holder_run_id(subject: ArrivalSubjectAdmitted, holder: DurableHoldOwnerRef) -> String? {
   let prefix = join(["arrival/", subject.host as String, "/"], "")
   let raw = holder as String
@@ -164,13 +116,6 @@ fn arrival_holder_run_id(subject: ArrivalSubjectAdmitted, holder: DurableHoldOwn
   }
 }
 
-// STATUS IS THE WIRE FACT; THE MODEL DECIDES, and the deciding is split from the reading so each can be
-// answered on its own -- the same split as gunbc.fleet.organization_runner_roster_read's *_from_included
-// decoders. It takes the operation's DECLARED response vocabulary (WorkflowRunStatus), not a re-read of the
-// wire text, so there is exactly one decode on the production route: the declared op's own. Only a completed
-// run is dead: queued, in_progress, waiting, requested and pending all mean somebody may still be inside the
-// door. An ABSENT observation -- the read refused, so no status came back -- is unobservable, and unobservable
-// REFUSES; it never recovers.
 fn arrival_liveness_from_status(run_id: String, observed: WorkflowRunStatus?) -> DurableHoldHolderLiveness {
   match observed {
     Absent =>
@@ -189,15 +134,6 @@ fn arrival_liveness_from_status(run_id: String, observed: WorkflowRunStatus?) ->
   }
 }
 
-// THE READ THE FOLD ISSUES ITSELF, mid-fold, before the acquire and so before any BMC leg: the declared
-// read-only GET of the holder's own workflow run, through the same declared REST route every other GitHub
-// read in this repo uses. The token is not retyped or interpolated here -- extdeps.github.auth::github_token
-// reads the declared auth source's environment variable in-process and hands a Secret to the op's auth_input,
-// and it answers an ABSENT variable with a typed refusal that names the variable. An answered read hands the
-// operation's DECLARED status (WorkflowRun.status: WorkflowRunStatus) straight to the decision -- no re-read
-// of the wire text, so the op's decode is the only decode on this route. A refused read -- an absent or empty
-// token, a 401/403, a 404, a transport failure, or a status the op cannot decode -- hands the decision an
-// ABSENT observation. Both paths arrive at the SAME decision above, and none of them touches the controller.
 fn arrival_holder_run_liveness(run_id: String) -> DurableHoldHolderLiveness {
   match github_rest(
     call: token =>
@@ -210,27 +146,16 @@ fn arrival_holder_run_liveness(run_id: String) -> DurableHoldHolderLiveness {
   ) {
     RestAnswered { answer: got } =>
       arrival_liveness_from_status(run_id: run_id, observed: Present { value: got.run.status })
-    // A REFUSAL IS UNOBSERVABLE: an absent or empty token, a 401/403, a 404 for a run that never was, and a
-    // transport failure all refuse the read -- the decision gets no status at all -- and none of them may take
-    // the slot, and none of them touches the controller.
     RestRefused { refusal: _ } => arrival_liveness_from_status(run_id: run_id, observed: Absent)
   }
 }
 
 
-// THE RECOVERY'S OWN OUTCOME. The self-holder case is its own arm, not a live holder wearing a
-// different face: GitHub keeps the run id across a re-run attempt, so a re-run of a run that died
-// holding the slot would read its OWN id as in_progress and refuse forever. Saying "that is you" is a
-// different sentence from "somebody else is inside", and it is the one an operator needs.
 type ArrivalArchiveSlotRecovery
   = ArrivalArchiveSlotRecovered { holder_run_id: String, evidence: NonEmptyStr }
   | ArrivalArchiveSlotSelfHolder { holder_run_id: String }
   | ArrivalArchiveSlotRecoveryRefused { cause: NonEmptyStr }
 
-// THE ARRIVAL ROOT'S HALF OF THE STORE'S ONE DEAD-HOLDER RECOVERY. It keeps only what is arrival's own:
-// which holders it can observe, what each refusal means to an arrival, and that no BMC leg has happened
-// yet -- every sentence here ends "controller untouched", because the acquire, and so any recovery,
-// precedes arrival_run_wet_after_hold and every controller contact in the door.
 fn arrival_archive_slot_recover_dead_holder(
   root: NonEmptyStr,
   subject: ArrivalSubjectAdmitted,
@@ -295,11 +220,6 @@ fn arrival_archive_slot_recover_dead_holder(
   }
 }
 
-// AN ARRIVAL THAT FINDS ITS SLOT OCCUPIED FIRST ASKS WHO HOLDS IT. self_run_id is this job's own
-// GITHUB_RUN_ID, which the door already reads to mint the owner it asks for; it is what makes the
-// self-holder case tellable. Recovery is attempted ONCE, on the occupied arm only, and the acquire is
-// retried ONCE -- so a store that keeps refusing cannot be chewed by a loop, and the controller is
-// still untouched when any of this refuses.
 fn arrival_archive_slot_acquire(
   root: NonEmptyStr,
   subject: ArrivalSubjectAdmitted,
@@ -395,8 +315,6 @@ fn arrival_archive_slot_held(
   ArrivalArchiveSlotHeld { subject: subject, slot_key: slot_key, owner: owner, generation: generation, acquisition_fence: acquisition_fence }
 }
 
-// Acquire, body, then the caller-supplied release. Production binds arrival_archive_slot_release
-// at the one wet-door call site. One inhabitance claim also binds that same function.
 fn arrival_after_acquire(
   outcome: ArrivalArchiveSlotAcquire,
   body: fn() -> ProcessExit,

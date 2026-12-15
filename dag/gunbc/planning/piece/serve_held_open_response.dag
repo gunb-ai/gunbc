@@ -1,0 +1,12 @@
+module gunbc.planning.piece.serve_held_open_response
+
+import gunbc.planning.piece { Piece, pid, creates, changes, owed_tests }
+import gunbc.planning.piece.fabric_worker_event_log { fabric_worker_event_log }
+
+data serve_held_open_response: Piece = Piece {
+  id: pid(s: "serve-held-open-response"),
+  name: "The server holds a response open, sending each event as it is appended",
+  produces: [changes(module_path: "extdeps.http.server", decl_name: "ServeHttpResponse"), creates(module_path: "test.claim.serve_held_open_response_witness")],
+  needs: [fabric_worker_event_log.id],
+  checks: [owed_tests(module_path: "test.claim.serve_held_open_response_witness")],
+}

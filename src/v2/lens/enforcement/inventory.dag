@@ -4,16 +4,6 @@ import std.algebra { list_head }
 import v2.workflow.witness_admission { witness_consumer_cadence_for_row, witness_row_excluded_from_discovery }
 
 
-// Phase 0B derived inventory (operator acceptance 2026-08-02): every row is computed from
-// lens_contract_registry, standing_intent_registry, enrollment discovery receipts, and
-// witness-admission cadence facts — never stored, never a parallel ledger (#7664
-// bare-minimum-computation ruling). Bidirectional reconciliation: one inventory row per registry
-// contract, no orphan rows. Unbound and inert lenses stay visible. Support status lives on
-// LensEnforcementApplication, not on the lens id — Cost may be Supported on its bound consumer
-// application and Unsupported on complexity.repo-wide in the same inventory. evaluated_scope is
-// typed absent until Phase 1 execution receipts exist; required_scope and claimed_scope are
-// reported separately.
-
 type LensExecutionCadence
   = PrFloorDiscovery
   | MainPushFloor
@@ -68,9 +58,6 @@ type LensEnforcementInventoryRow {
 
 data evaluated_scope_absent_reason: String = "evaluated_scope awaits Phase 1 execution receipts; discovery-only name counts are not evaluation"
 
-// evaluated and unavailable subject counts await Phase 1 execution receipts; only discovered
-// (receipt-local name count) is reported in Phase 0B
-
 fn subject_counts_from_receipt(receipt: EnrollmentDiscoveryReceipt) -> SubjectPopulationCounts {
   SubjectPopulationCounts {
     discovered: length(xs: receipt.discovered_subject_names.entries),
@@ -91,10 +78,6 @@ fn disposition_when_bool(enrolled: Bool) -> SchedulingDisposition {
   if enrolled { SchedulingEnrolled } else { SchedulingExcluded }
 }
 
-// Pattern arms are resolved against the WitnessConsumerCadence scrutinee. Keep this predicate
-// local and keep LensExecutionCadence.OfflineLocalRecipe's colliding spelling: importing or bare-
-// calling an owner-side predicate, or renaming the local arm, perturbs the prepared bare closure
-// of unrelated import-free v2.lens.mock_totality modules (gunbc#9741's 21-row discriminator).
 fn primary_is_offline_local_recipe(primary: WitnessConsumerCadence) -> Bool {
   match primary {
     DiscoverySelection => false
@@ -577,14 +560,6 @@ type WitnessAdmissionInventoryRow {
   primary_cadence: WitnessConsumerCadence
   cadence_rows: List<CadenceSchedulingRow>
 }
-
-// Phase 0B witness admission inventory: every row is derived from gunbc.ci.ci_layer_roots
-// witness_exclusion_frontier (pattern, classification, reason, dissolve_on) plus witness-admission
-// cadence projection — never hand-authored scheduling. First specimen:
-// enforcement_live_witness.dag (0A red-control probes) is OfflineLocalRecipe at the
-// offline-recipe cadence, SchedulingExcluded at PR-floor/main-push, with dissolve_on from the
-// frontier row. 0A fabrication removal is construction in the production fold; discriminating
-// evidence runs at offline cadence only (operator status correction 2026-08-02).
 
 fn schedule_entries_cover_pattern(xs: List<ScheduleWitnessEntry>, pattern: String) -> Bool {
   any(xs: xs, predicate: fn(w) { string_contains(s: w.entry, pattern: pattern) })

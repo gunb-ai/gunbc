@@ -29,26 +29,6 @@ import extdeps.tools.e2fsprogs { mke2fs_format_command, Ext2 }
 import extdeps.systemd { MemoryMax, MemorySwapMax, CPUQuota }
 import extdeps.systemd.systemd_run { SystemdRunProperty, NamedUnitSetting }
 
-// THE REVISION JOB'S LAUNCH: A CELL-GRANTED VM WITH NO NETWORK AND EVERY INPUT ON A DRIVE.
-//
-// Authorization is the cell-grant arm (gunbc.runner.runner_attempt_launch cell_grant_agreement over the
-// snapshot whose holder the controller re-derived): a revision job runs only on a cell its grant
-// holds. The guest has no network interface at all -- the slot's tap exists and is the slot's, but
-// this config attaches none -- so the job's result can depend only on what is staged here. The
-// drives, in the order the guest unit names them (gunbc.runner.runner_revision_job_guest):
-//   vda  the image rootfs, read-only (the guest writes only /work and the results drive);
-//   vdb  the job spec, read-only: the staged environment file, padded to whole sectors;
-//   vdc  the tree archive, read-only;   vdd  the vendor archive, read-only;
-//   vde  the results drive, read-write, raw (never mounted by the host);
-//   vdf  a fresh, empty ext2 work disk, read-write, mounted at /work by the image.
-// Memory: the claims run under the envelope the guest module derives from the CI slot's row (revision_job_claim_envelope, which
-// the guest unit also sets as its own MemoryMax=), the VM's RAM is that plus the guest-OS allowance,
-// and the jailer unit's MemoryMax= is the VM's RAM plus the realization allowance, swap 0.
-
-// DECLARED FRONTIER (gunbc.design_argument::consumption): consumed by the revision-job entry (gunbc.runner.runner_revision_job_main,
-// S4b-3b), which runs one job from spec to published receipt. TRIGGER: S4b-3b's stand-in inhabitance
-// claim, the light discriminating claim set run end to end over these staged inputs.
-
 data revision_job_work_disk: Mebibyte = mebibyte(count: 49152)
 data revision_job_spec_jail_path: FilePath = "/spec.env"
 data revision_job_tree_jail_path: FilePath = "/tree.tar"
@@ -80,8 +60,6 @@ fn revision_job_vm_config(vcpus: HardwareThreadCount) -> FirecrackerVmConfig {
   }
 }
 
-// The jailer unit'"'"'s MemoryMax=: the VM'"'"'s RAM plus the realization allowance. One function, read by the
-// plan and claimed against the slot row, so the property the plan emits is the one claimed.
 fn revision_job_jailer_memory_property() -> SystemdRunProperty {
   NamedUnitSetting { property: MemoryMax, value: to_string(byte_size_count(b: mebibyte_to_byte_size(m: revision_job_guest_memory())) + byte_size_count(b: gibibyte_to_byte_size(g: vm_vmm_realization_allowance))) as NonEmptyStr }
 }

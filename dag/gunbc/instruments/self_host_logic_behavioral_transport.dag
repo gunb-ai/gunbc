@@ -39,23 +39,6 @@ import gunbc.instruments.host_prelude {
   WitnessBinRefusal
 }
 
-// Wave 1 Gate 4 (weak self-host behavioral receipt) for dag/std/logic.dag: realize the v2 self-emit
-// -> compile -> run -> equals-seed chain as typed host ops, mirroring run_rust_smoke's shape
-// (shell.Mktemp/Filesystem.Write/cargo.Build.BuildManifest/gunbc.WitnessBin.Run) rather than
-// serialized bash. The module content is read via Filesystem.Read at run time (reads-real-bytes,
-// matching self_host_realized_comparison's provenance pattern) so the receipt cannot drift from the
-// committed dag/std/logic.dag. The seed oracle is the seed's committed mirror of that module
-// (slb_seed_mirror_rel), read at run time and compiled as a module of the driver crate against the
-// emitted crate's own v1_rt/NonEmptyVec/NonEmptyBTreeSet -- the only seed surface those bytes name.
-// The oracle's authority is the committed bytes, not the seed crate that also declares them, so the
-// driver no longer path-depends on v1-compiler: building that whole crate to call a 10-case truth
-// table cost ~199 s of every required floor run against ~12 s for the driver alone, and bought no
-// evidence the mirror bytes do not already carry. No seed-runtime shim is reconstructed (single
-// authority, DESIGN.md SS3): the runtime those bytes resolve against is the emitted one. The
-// driver exercises the full Classical truth table for classical_not/classical_and/classical_or and
-// supports --inject-fault, which deliberately calls the emitted side on a mismatched input so the
-// receipt is proven discriminating (DESIGN.md SS5) rather than tautologically green.
-
 data slb_logic_source_rel: String = "dag/std/logic.dag"
 
 data slb_seed_mirror_rel: String = "src/v1/stage0/src/std_logic.rs"
@@ -68,16 +51,6 @@ data slb_receipt_pass_marker: String = "SELF_HOST_LOGIC_BEHAVIORAL_RECEIPT: PASS
 
 data slb_receipt_fail_marker: String = "SELF_HOST_LOGIC_BEHAVIORAL_RECEIPT: FAIL"
 
-// classical_not over 2 inputs, plus classical_and and classical_or over 4 input pairs
-// each: 2 + 4 + 4. This is the DECLARED population; the driver reports the count it
-// actually walked, and slb_cases_marker joins the two. Before that join the driver could
-// compare any subset and still print PASS, because PASS reported agreement over whatever
-// it happened to reach rather than over the corpus it claims.
-//
-// The first draft of this row said 12 while the sentence above it said 2 + 4 + 4, and
-// the driver was measured walking 10 — a count sitting beside a description, joined to
-// nothing, which is the same defect the join exists to close. It was caught by compiling
-// the driver and reading its own reported count, not by re-reading either.
 data slb_corpus_cases: Int = 10
 
 data slb_corpus_identity: String = "std-logic-classical-truth-table"
@@ -97,54 +70,6 @@ fn slb_repo_path(root: String, rel: String) -> String {
   concat(root, concat("/", rel))
 }
 
-// HOW THIS OBSERVATION CLASSIFIES, hoisted to module-item grain: gunbc.design_argument::source_annotations admits
-// annotations only as standalone leading blocks on module-scope declarations, and the
-// in-body forms these once used refuse. The v2 self-compile is what refuses them; the
-// v1 seed accepted them, which is why they survived review and per-PR CI both.
-//
-// A step that never ran yields no verdict about the step after it. Reporting an
-// un-run comparison as divergence would be ⊥-as-ignorance, and reporting it as
-// agreement ⊤-as-ignorance; both are the shape gunbc.design_argument::fail_closed forbids, so a staging or
-// build failure makes the downstream observations unavailable UNDER THEIR OWN CAUSE
-// rather than collapsing into either verdict.
-// Agreement is the PASS marker plus the count marker, never exit status alone. The
-// count marker is what makes PASS mean "agreed over the declared corpus" instead of
-// "agreed over whatever it reached": the driver prints the number of cases it walked
-// and this joins it to slb_corpus_cases, so a driver that compared a subset and
-// passed on that subset no longer reports agreement.
-// THE FAIL-OPEN THIS CLOSES. The superseded conjunction accepted the planted fault as
-// caught on `fault_run.success == false` — a nonzero exit and nothing more. Any
-// unrelated failure of that process reads as a caught fault under that test: a panic
-// on startup, an argument the driver stopped understanding, a missing shared library.
-// The one run whose entire job is to prove the corpus has teeth was the one run whose
-// outcome was inferred from an exit code, so the RED control could rot into a process
-// that dies for its own reasons and still vouches for the receipt.
-//
-// Catching the fault now requires the driver to REPORT the divergence it was made to
-// find, over the declared corpus. A nonzero exit with no such report is unavailable,
-// not caught.
-//
-// THE SCRATCH SOURCE ROOT STAGES UNDER target/, NOT /tmp, AND BOTH HALVES ARE LOAD-BEARING.
-//
-// The compile in this function is scoped with --entry, and entry-admission REFUSES an entry outside the
-// workspace root: "a fixture written elsewhere, such as /tmp, cannot be keyed into the module
-// graph -- write it under a source root and delete it afterwards". Without --entry the compile
-// is the WHOLE-CORPUS path, which a current compiler refuses against a memory budget
-// (WholeCorpusCompileBudgetBelowDeclaredDemand, measured rc=1 with zero files emitted on a
-// 7.0 GiB runner). So a /tmp scratch root left BOTH admission paths refusing, which is why this
-// receipt could not execute at all.
-//
-// target/ is gitignored (.gitignore:7 `/target/`) and under the workspace root, so it satisfies
-// entry-admission WITHOUT the working tree ever going dirty. That second property is not
-// hygiene: WorkingTreeDirty is a MODELLED state that refuses a pricing receipt
-// (gunbc.instruments.emission_entry_instrument WorkingTreeStanding), so a transport staging into tracked
-// paths would make any concurrent pricing or emission run refuse for a reason unrelated to what
-// it was measuring. Staging under an ignored path makes that interaction unrepresentable rather
-// than unlikely -- and when a run dies mid-flight, as these repeatedly did while this was being
-// diagnosed, the residue is invisible to git instead of inherited by whoever works next.
-//
-// DirWithTemplate rather than a fixed path: concurrent receipts must not share a scratch root,
-// which is the one property Mktemp.Dir was providing and a hardcoded directory would lose.
 fn slb_comparison_observation(root: String, gunbc_bin: String) -> BehavioralComparisonObservation {
   let logic_read = Filesystem.Read(path: slb_repo_path(root: root, rel: slb_logic_source_rel))
   let seed_mirror_read = Filesystem.Read(path: slb_repo_path(root: root, rel: slb_seed_mirror_rel))
@@ -245,20 +170,6 @@ fn slb_comparison_observation(root: String, gunbc_bin: String) -> BehavioralComp
   }
 }
 
-// The enrolled witness surface, unchanged in name and signature so the falsifier wet
-// lane keeps its consumer. It is now a PROJECTION of the observation rather than the
-// authority: the receipt holds when the driver built, behavior agreed with the seed
-// over the declared corpus, and the planted fault was reported caught. Every other
-// combination -- including every unavailable observation -- is false. THAT SECOND CLAUSE USED TO
-// READ that the observation itself says which, so the deficit stays countable rather than
-// collapsing to one bit. The observation did say which; this function did not pass it on. It
-// matched the payload to `_` at three sites and answered false, so no consumer could count
-// anything, and the sentence describing the property was the only place the property existed.
-// The standing below is now the return value and the Bool is derived from it at one site.
-//
-// The compiler binary is gated BEFORE the observation and typed: a gunbc that could not be made
-// Ready is an EvidenceInstrumentRefused carrying its WitnessBinRefusal, so it can never surface as
-// one of the observation's staging causes and be read as a comparison that failed to stage.
 fn slb_behavioral_receipt_standing() -> SubjectEvidence<WitnessBinRefusal, BehavioralReceiptStanding> {
   let root = git.Inspect.Toplevel()
   match witness_bin_ensure_built_typed(root: root.path, bin: witness_bin(var_name: "GUNBC", bin_name: "gunbc")) {

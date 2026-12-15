@@ -28,12 +28,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// THE BINARY IS CONSUMED FROM extdeps.iproute2.ip_neigh rather than re-declared: one `ip` on a host,
-// one row naming it.
-//
-// -o PUTS EACH OBJECT ON ONE LINE, which is what makes a reading countable and greppable without a
-// parser: without it `ip addr show` wraps one interface across several lines and a line count stops
-// meaning anything. Reading is unprivileged, unlike the flush in the sibling module.
 data ip_show_oneline_flag: NonEmptyStr = "-o"
 
 data ip_show_ipv4_family_flag: NonEmptyStr = "-4"
@@ -52,17 +46,6 @@ fn ip_route_show_command(device: String) -> ArgvCommand {
   )
 }
 
-// ── Reading the one-line forms back ─────────────────────────────────────────────────────────────
-//
-// ip(8) -o, --oneline: "output each record on a single line, replacing line feeds with the '\'
-// character". So one record is one line, its words are separated by runs of blanks, and a "\" glued
-// to a word ("qlen 1000\") or standing alone marks where a line feed was; it is dropped before any
-// word is read (srv1, 2026-10-25). ip-link(8) `show` prints "<index>: <name>[@<parent>]: <FLAGS> mtu
-// <n> ... link/<type> <address> brd ..."; LOWER_UP among the flags is the driver reporting carrier.
-// ip-address(8) `show` with -4 prints "<index>: <name> inet <address>/<prefix> ...". ip-route(8)
-// `show default` prints "default via <gateway> dev <name> ... metric <n>". Each reader below takes
-// the word after a keyword and refuses a record that lacks it, so a format it does not know reads
-// as unread rather than as a value.
 data ip_show_link_args: List<String> = ["-o", "link", "show"]
 data ip_show_ipv4_addr_args: List<String> = ["-o", "-4", "addr", "show"]
 data ip_show_ipv4_default_route_args: List<String> = ["-o", "-4", "route", "show", "default"]
@@ -82,7 +65,6 @@ fn ip_word_after(words: List<String>, keyword: String) -> String? {
   }
 }
 
-// "enP3p6s0:" and "veth93e4218@if2:" both name the device before the colon and any "@".
 fn ip_record_device_name(words: List<String>) -> String? {
   match words |> get(1) {
     Absent => none

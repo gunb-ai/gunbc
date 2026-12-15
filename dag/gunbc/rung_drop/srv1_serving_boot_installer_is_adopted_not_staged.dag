@@ -5,18 +5,6 @@ import std.algebra { FreeSemigroup }
 import gunbc.rung_drop { RungDrop, Standing, TypedDeclaration, Enumerated, ReplacementStaged }
 import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
 
-// DECLARED DROP (gunbc.design_argument::guarantee_ladder, no silent regression; review 92440) for the
-// two-replica migration in gunbc.serving.srv1_serving_replica_layout / gunbc.live_deploy.apply_legs.
-// BEFORE: convergence STAGED srv1's serving boot from the model — the singleton unit and its retained
-// wrapper were written by the apply legs (the wrapper through gunbc.extdeps.vllm.srv1_serving_launch's
-// Installable arm, unit bytes via serialize_systemd_unit_file), so what would run at boot was model
-// bytes on every apply. AFTER: apply only retires that legacy singleton and runs `systemctl enable` on
-// lil-replica@0/@1, whose unit file and helper are the OPERATOR's hand install — adopted, hash-pinned,
-// read from the host, but no longer written or content-verified by convergence. The climb-back is not a
-// re-add of the singleton (the operator's two-replica layout is the decision); it is convergence staging
-// ITS OWN bytes for the REPLICA unit and helper, rendered from srv1_replica_unit_contract and
-// v2.workflow.bash_emit, witnessed against the host.
-
 data srv1_serving_boot_installer_is_adopted_not_staged: RungDrop = RungDrop {
   identity: "srv1_serving_boot_installer_is_adopted_not_staged" as NonEmptyStr,
 

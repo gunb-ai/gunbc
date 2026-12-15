@@ -21,13 +21,6 @@ import v2.std.test_claim_falsification { FalsificationReceipt, EvidenceNone }
 import v2.std.verdict { Verdict, SemanticMismatch }
 import v2.std.native_agreement { NativeAgreementDivergence }
 
-// THE NATIVE SIDE CAN REFUSE, AND A REFUSAL IS NOT AN ABSENT VALUE. `SemanticMismatch` carries
-// `actual: Outcome<RuntimeValue>`, so `Rejected` is one of its two inhabitants; the divergence
-// carrier has three String fields and no channel for a refusal reason, so the native side is
-// named by the sentinel this file's siblings already use for "no value here" while the
-// INTERPRETED side keeps the real value the falsification receipt holds. Reporting "?" for both
-// would discard a value in hand, which is the loss v2.std.native_agreement exists to prevent.
-
 fn rejected_probe_type_node() -> Node {
   Node {
     kind: TypeNode { connective: Atom { identity: ^native_agreement_rejected_probe_type } },
@@ -93,10 +86,6 @@ test fn rejected_native_side_is_named_and_the_interpreted_value_survives() -> Bo
   }
 }
 
-// THE CONTROL THAT KEEPS THE ARM ABOVE HONEST: the same refused native side WITHOUT a
-// falsification receipt must keep answering "?" on both sides. Without this, an arm that
-// answered "rejected"/"?" for every `Rejected` would satisfy the assertion above while having
-// swallowed the neighbouring case.
 test fn rejected_without_a_receipt_still_reports_both_sides_unknown() -> Bool {
   match rejected_actual_divergence(falsification: Absent) {
     Present { value: d } =>

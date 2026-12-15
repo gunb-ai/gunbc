@@ -1,31 +1,5 @@
 module gunbc.fleet.gpu_interconnect_observation
 
-// WHAT ONE HOST'S GPU PAIR CAN DO TO ITSELF OVER ITS PCIe PATH: the reading that says whether two GPUs in
-// one box can talk to each other directly, how the platform routes them, and what the collective library
-// ends up using. It is the observing layer's half of what gunbc.plans.fleet_hardware_fact_consumption's
-// "topology and benchmark applicability" row waits on: a TP=2 result measured on another host's interconnect
-// cannot qualify this host's, so this host's own P2P, NCCL and serving readings have to exist before TP=2 is
-// admitted anywhere that consumes them.
-//
-// WHAT THIS MODULE IS NOT. Not the boards (gunbc.fleet.fleet_physical_inventory), not the devices nvidia-smi
-// enumerates (gunbc.fleet.gpu_device_observation), not the throughput comparison itself
-// (gunbc.serving.srv1_topology_comparison, #16104), not the collective library's vendor semantics
-// (extdeps.nvidia.nccl). It carries one kind of fact: what a named instrument said, on a named subject, on a
-// dated read.
-//
-// THE CAUSAL SENTENCE IS NOT A READING. "GPU-to-GPU peer access is absent" is something an instrument
-// answered; "therefore TP=2 loses to 2xTP=1 by the whole margin, and the fork's TP=2-wins rows reverse here"
-// is an explanation sitting on top of that reading plus a benchmark carried by
-// gunbc.serving.srv1_topology_comparison (it arrived on #16104 and has been on main since 2026-11-09).
-// It is carried as HypothesisStanding, never as a fact, and the bet that a PCIe switch card would fix it is
-// carried as a bet with the observation that would settle it named. DESIGN.md, "Epistemic humility": a
-// reading whose shape is known but whose answer is not in hand is refused, never filled from memory -- which
-// is why the sweep below was re-run here rather than completed from the numbers that came to this session
-// truncated, and why the one thing those numbers got wrong -- the two NCCL arms are NOT equivalent -- is
-// carried as a hypothesis with an obligation instead of smoothed over. `Unread` stays an arm of
-// `Srv1ReadingWarrant` for a reading not yet taken; every row of this module is read today, and the re-run the
-// loaded machine forces is carried as `srv1_collective_read_obligation`.
-
 import std.nat { Nat }
 import extdeps.units.iso8601_calendar { Iso8601UtcInstant, iso8601_utc_instant, iso8601_utc_instant_seconds_between }
 import std.measure { Second, measure_count, second }
@@ -40,12 +14,6 @@ import extdeps.storage.types { PcieGeneration, PcieLink, Gen1, Gen2, Gen3, Gen4,
 import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 import gunbc.fleet.fleet_asset_identity { gpu_board_01, gpu_board_04 }
 
-// HOW A ROW IS WARRANTED, in the three ways a hardware reading can be warranted here. READ BY THIS SESSION
-// is the strongest and names the instrument that was run. RELAYED is a reading first-hand to someone who is
-// not this session, with the ask dated and the answer quoted; it is not a synonym for believed, and a row
-// stays relayed until someone runs the instrument. UNREAD is the honest arm for a value whose shape is known
-// and whose answer is not in hand: it carries the obligation as data, so a gap is visible to a consumer
-// instead of being filled with a plausible figure.
 type Srv1ReadingWarrant
   = ReadByThisSession { read_on: NonEmptyStr, instrument: NonEmptyStr }
   | Relayed { asked_of: NonEmptyStr, answered_on: NonEmptyStr, said: NonEmptyStr, read_obligation: NonEmptyStr }
@@ -67,17 +35,6 @@ fn srv1_reading_obligation(w: Srv1ReadingWarrant) -> NonEmptyStr? {
   }
 }
 
-// PEER ACCESS, PER DIRECTION. nvidia-smi's matrix answers with a token per ordered pair; its legend in the
-// same output spells the tokens ("OK peer-to-peer transaction is possible with this link type", "NS not
-// supported by the link type", "CNS not supported by the chipset"), so the token is carried verbatim and the
-// verdict arm is what the token MEANS. A peer-access API answer is a different instrument and gets its own
-// row: the chipset saying "no" and the driver saying "no" are two reports, not one restated.
-//
-// And the second half of that sentence is the reason there is an UNATTRIBUTED arm. cudaDeviceCanAccessPeer
-// answers can-yes-or-can-no and nothing else: it has no reason field, no token, no cause. Recording its "no"
-// under PeerToPeerRefusedByChipset would be the CNS reading's cause leaking into a row the CNS reading did not
-// produce, and would leave the module with two "confirmations" of a cause only one instrument named. The CUDA
-// rows therefore carry the refusal without a cause; the cause stays where it was read.
 type PeerAccessVerdict
   = PeerToPeerPossible { token: NonEmptyStr }
   | PeerToPeerRefusedByChipset { token: NonEmptyStr }
@@ -98,18 +55,12 @@ fn peer_access_is_absent(r: GpuPeerAccessReading) -> Bool {
   match r.verdict {
     PeerToPeerRefusedByChipset { token: _ } => true
     PeerToPeerRefusedByLinkType { token: _ } => true
-    // A "no" that brings no reason is still a "no": absence is about the answer, attribution is about the
-    // cause, and collapsing the first because the second is missing would lose the reading.
     PeerToPeerRefusedUnattributed { token: _ } => true
     PeerToPeerPossible { token: _ } => false
     PeerToPeerVerdictNotAnswered { token: _ } => false
   }
 }
 
-// THE PLATFORM ROUTING, as the topology instrument names it. The code is what the tool printed; `meaning` is
-// the tool's OWN legend text for that code, not this repository's gloss. `separate_host_bridges` is the
-// reading that the two functions sit under different root ports in different PCI domains -- the fact that
-// makes the missing peer access a platform-routing question rather than a driver setting.
 type GpuPairTopologyReading {
   host: HostIdentity
   left_board: PhysicalAssetIdentity
@@ -124,9 +75,6 @@ type GpuPairTopologyReading {
   warrant: Srv1ReadingWarrant
 }
 
-// THE LINK, AT BOTH ENDS. `endpoint_advertises` is the device's own LnkCap and `negotiated` is LnkSta; where
-// they differ, the narrower one is the ceiling in force. Carrying only LnkSta would hide that the card is
-// capable of more than the slot delivers, which is the fact that makes the switch-card bet legible.
 type GpuPcieLinkReading {
   host: HostIdentity
   board: PhysicalAssetIdentity
@@ -152,10 +100,6 @@ fn pcie_generation_rank(g: PcieGeneration) -> Nat {
   }
 }
 
-// THE IOMMU AND THE ACCESS-CONTROL REDIRECTION, both of which sit in the path a peer access would take. The
-// SMMU's default domain type answers whether DMA addresses are translated; ACS redirection controls whether a
-// request between two functions is sent upstream to be checked instead of passed through. Both are read from
-// the host, both are states of the platform, and NEITHER is a conclusion about peer access.
 type IommuDomainMode
   = Translated
   | Passthrough
@@ -187,10 +131,6 @@ type AcsRedirectionReading {
   warrant: Srv1ReadingWarrant
 }
 
-// THE COLLECTIVE LIBRARY: what transport it said it used, and what an all-reduce cost. The instrument is the
-// operator's own script on srv1 (path, sha256 and sizes carried), so the row names the thing to re-run
-// instead of quoting a number that no one can reproduce. `env_arm` names the environment the arm ran under,
-// verbatim ("default" for no override).
 type CollectiveTransportReading {
   host: HostIdentity
   instrument_path: NonEmptyStr
@@ -198,8 +138,6 @@ type CollectiveTransportReading {
   sizes: List<ByteSize>
   env_arm: NonEmptyStr
 
-  // The three measured cells are optional rather than zero-filled: an Unread row says Absent for each, so a
-  // consumer cannot mistake a placeholder 0 W / 0 us / empty transport for a measurement of nothing.
   transport: NonEmptyStr?
   message_bytes: ByteSize?
   elapsed: Microsecond?
@@ -207,8 +145,6 @@ type CollectiveTransportReading {
   warrant: Srv1ReadingWarrant
 }
 
-// AN EXPLANATION, TYPED AS AN EXPLANATION. Both arms name the observation that would settle them, and the
-// consumer-facing join below refuses to treat either as fact.
 type HypothesisStanding
   = Hypothesis { claim: NonEmptyStr, would_be_settled_by: NonEmptyStr }
   | Bet { claim: NonEmptyStr, would_be_settled_by: NonEmptyStr }
@@ -218,8 +154,6 @@ type InterconnectExplanation {
   subject: NonEmptyStr
   standing: HypothesisStanding
 }
-
-// ---------------------------------------------------------------- srv1, read 2026-11-08
 
 data srv1_gpu_pair_topology_readings: List<GpuPairTopologyReading> = [
   GpuPairTopologyReading {
@@ -235,17 +169,12 @@ data srv1_gpu_pair_topology_readings: List<GpuPairTopologyReading> = [
     numa_affinity: "0" as NonEmptyStr,
     warrant: ReadByThisSession {
       read_on: "2026-11-08" as NonEmptyStr,
-      // The processor named here was first written as an Altra Q80-30. dmidecode -t processor on srv1 on
-      // 2026-12-06 reads Part Number M128-30, Core Count 128 (gunbc.fleet.fleet_physical_inventory carries the
-      // M128-30 for srv1-srv4), so the parenthetical now names the part the topology was read on.
       instrument: "nvidia-smi topo -m on srv1 (Ampere Altra Max M128-30, kernel 7.0.0-42-generic, driver 580.178.04)" as NonEmptyStr,
     },
   },
 ]
 
 data srv1_gpu_peer_access_readings: List<GpuPeerAccessReading> = [
-  // `nvidia-smi topo -p2p r` printed the matrix with CNS in both off-diagonal cells. CNS is the tool's token
-  // for "Chipset Not Supported"; this row is the chipset's own answer, in both directions.
   GpuPeerAccessReading {
     host: operator_host_srv1, from_board: gpu_board_04, to_board: gpu_board_01,
     instrument: "nvidia-smi topo -p2p r" as NonEmptyStr,
@@ -258,15 +187,6 @@ data srv1_gpu_peer_access_readings: List<GpuPeerAccessReading> = [
     verdict: PeerToPeerRefusedByChipset { token: "CNS" as NonEmptyStr },
     warrant: ReadByThisSession { read_on: "2026-11-08" as NonEmptyStr, instrument: "nvidia-smi topo -p2p r on srv1" as NonEmptyStr },
   },
-  // THE CUDA-LEVEL ANSWER, TAKEN FIRST-HAND at the operator's request on 2026-11-08 22:22 UTC, in a short-lived
-  // `--rm` container with both CDI GPUs (image 2ad6245e058d, torch 2.14.0a0+4fdf77b940.nv26.08, CUDA 13.4).
-  // The runtime call answers 0 with ret 0 (the call succeeded; the answer is no) in both directions -- the same
-  // ANSWER `nvidia-smi topo -p2p r` printed as CNS, and that is all the two rows have in common. The nvidia-smi
-  // token says the chipset does not support peer access; cudaDeviceCanAccessPeer says nothing about why, so
-  // these rows carry the refusal unattributed (see PeerToPeerRefusedUnattributed). Two instruments agreeing on
-  // an answer is not two instruments confirming a cause. The container named the cards cuda 0 and cuda 1 in
-  // host order: rank/device 0 was GPU-7b58568e (the Max-Q card, gpu_board_04) and 1 was GPU-96b749dc (the
-  // Workstation card, gpu_board_01).
   GpuPeerAccessReading {
     host: operator_host_srv1, from_board: gpu_board_04, to_board: gpu_board_01,
     instrument: "cudaDeviceCanAccessPeer(0, 1)" as NonEmptyStr,
@@ -347,10 +267,6 @@ data srv1_gpu_iommu_readings: List<GpuIommuReading> = [
   },
 ]
 
-// ACS is read at the ROOT PORTS, because that is where a request between the two functions would be
-// redirected. ACSCtl read SrcValid+ TransBlk- ReqRedir+ CmpltRedir+ UpstreamFwd+ EgressCtrl- DirectTrans- on
-// both ports; ACSCap advertised all bits, so the control state is a choice this host is making, not a cap the
-// silicon lacks.
 data srv1_acs_redirection_readings: List<AcsRedirectionReading> = [
   AcsRedirectionReading {
     host: operator_host_srv1,
@@ -382,33 +298,6 @@ data srv1_acs_redirection_readings: List<AcsRedirectionReading> = [
   },
 ]
 
-// THE COLLECTIVE READING. The script is the operator's: /home/briansrls/lil/nccl_test.py
-// (sha256 702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc, 644 bytes, mtime
-// 2026-11-08 19:14:49Z), run under torchrun with two ranks; it all-reduces 16 KiB, 256 KiB, 4 MiB and
-// 64 MiB, 50 reps below 4 MiB and 20 at or above, printing per size "allreduce <KiB>: <us> busbw=<GB/s>"
-// with busbw in decimal GB/s.
-//
-// THE COLLECTIVE READING, TAKEN FIRST-HAND at the operator's request on 2026-11-08 between 22:22:31Z and
-// 22:23:02Z. Both arms ran the operator's own script (path and sha256 carried per row) in a short-lived `--rm`
-// container with both CDI GPUs, NCCL_DEBUG=INFO and NCCL_DEBUG_SUBSYS=INIT,P2P,SHM,NET; the container was gone
-// when the run printed its last line and nothing was left behind (checked: no laneA-* container). The two
-// serving replicas were loaded the whole time (93,606 MiB used on each card, utilization sampled between 0 and
-// 95 percent), so these are numbers from a busy machine, not a quiet one -- which is why the comparison below
-// carries an obligation rather than being closed as settled (`srv1_collective_read_obligation`).
-//
-// WHAT THE RUN SAID, AND WHAT THE RELAYED LIST SAID. The relayed 16 KiB (~50 us, 0.3 GB/s) and 64 MiB
-// (~5.2 ms, 13 GB/s) rows that came in the lane brief are corroborated inside a few percent by the default arm
-// below (52.6 us / 0.31 GB/s, 5.39 ms / 12.45 GB/s), and the size behind the truncated 12.7 GB/s figure is the
-// 4 MiB row (342.7 us, 12.24 GB/s) -- both are now ReadByThisSession rows, so no cell of the sweep is left
-// unread and the relayed copies are gone rather than kept side by side. THE ONE CLAIM THAT DID NOT SURVIVE: the
-// brief relayed that the default arm and NCCL_P2P_DISABLE=1 "behave the same". They do not. NCCL printed the
-// same transport in both arms (every channel "via SHM/direct", "Check P2P Type isAllDirectP2p 0 directMode 0
-// isAllCudaP2p 0"), yet disabling P2P costs about half the bandwidth from 256 KiB up: 4.79 to 1.79 GB/s at
-// 256 KiB, 12.24 to 5.17 GB/s at 4 MiB, 12.45 to 5.83 GB/s at 64 MiB. Both arms were read seconds apart, and
-// the faster arm ran while the Max-Q card was the busier of the two, so contention does not explain the
-// difference away; what it does mean is that this is one pair of runs on a loaded machine, and the difference
-// is recorded as a reading plus a hypothesis (`why NCCL_P2P_DISABLE=1 costs about half the bandwidth...`) rather
-// than as the last word.
 fn nccl_arm_instrument(arm: NonEmptyStr, port: NonEmptyStr, printed: NonEmptyStr) -> NonEmptyStr {
   concat_separated(
     fields: [
@@ -548,12 +437,6 @@ data srv1_collective_transport_readings: List<CollectiveTransportReading> = [
   },
 ]
 
-// ONE TASK PER ROW. Each control this reading lane owes -- or owed -- is a row: what it is, what it would
-// settle, how it is run, what it costs, and whether it is still open. Tracked as one prose string instead, a
-// control could be finished while the string still read as wholly open, a witness could only grep the sentence,
-// and nothing recorded how expensive each answer is. The discharged control stays in the list with open: false
-// rather than being deleted or described in a sentence elsewhere: the list is then the whole history of the
-// lane, and the count of open work is a fold over it, never a number written twice.
 type Srv1CollectiveReadFollowUp {
   control: NonEmptyStr,
   what_it_settles: NonEmptyStr,
@@ -577,9 +460,6 @@ data srv1_collective_read_follow_ups_2026_11_09: List<Srv1CollectiveReadFollowUp
     cost: "about one minute of an unloaded window" as NonEmptyStr,
     open: true,
   },
-  // CLOSED, kept in the list: this is the control the 2026-11-09 unloaded re-run discharged. Deleting it would
-  // leave no record of what that window bought; describing it in the pointer row instead would put the same fact
-  // in two places.
   Srv1CollectiveReadFollowUp {
     control: "whether the two arms separate at all when NEITHER serving replica is loaded" as NonEmptyStr,
     what_it_settles: "the disagreement between the 2026-11-08 runs, where the arms differed at the larger sizes, and the 2026-11-09 unloaded re-run, where they did not -- see the witness claim over the two runs" as NonEmptyStr,
@@ -596,21 +476,9 @@ data srv1_collective_read_follow_ups_2026_11_09: List<Srv1CollectiveReadFollowUp
   },
 ]
 
-// A NAME, not a summary. The controls are the rows above and each carries its own `open` flag; anything that
-// wants to know how many are open or what was closed reads the list. A row that restated the count or the status
-// here would be a second source for one fact, held in sync by a check -- which is exactly what the model is for.
 data srv1_collective_read_obligation: NonEmptyStr = "The controls on the srv1 collective-transport lane are the rows of srv1_collective_read_follow_ups_2026_11_09, each carrying its own open flag; this row exists only so the task has one addressable name." as NonEmptyStr
 
-// THE RUN RECORD, with the identity that makes it checkable as FIELDS: which units had to be stopped, which
-// containers were removed, when the window was open, when the numbers were actually taken, the instrument and the
-// log that back them. It is a separate row from the obligation so an open task cannot read as closed while
-// keeping its name, and it carries no verdict field: what the run SHOWS is arithmetic over the reading rows.
 type Srv1CollectiveReadRun {
-  // THE INSTANTS ARE BUILT BY THE CALENDAR'S CHECKED CONSTRUCTOR. A stored `NonEmptyStr` instant accepted
-  // `2026-11-9T22:3:4Z` until a consumer asked for a span and got an absent answer; and a record of typed parts
-  // would still let `hour: 99` sit in a row and come out as a plausible count. Over `iso8601_utc_instant`, the
-  // range is decided where the instant is made and the field holds that Optional, so every consumer here faces
-  // the Absent case instead of inheriting a number that looks fine.
   window_start: Iso8601UtcInstant?,
   window_end: Iso8601UtcInstant?,
   measurement_start: Iso8601UtcInstant?,
@@ -620,10 +488,6 @@ type Srv1CollectiveReadRun {
   instrument_sha256: NonEmptyStr,
   results_log_path: NonEmptyStr,
   results_log_sha256: NonEmptyStr,
-  // What this run MEANS is not a field. A conclusion is an arithmetic claim over the reading rows the run
-  // produced (the witness claims on the two runs), not a sentence a consumer has to trust and a substring
-  // test has to grep. The record holds only what cannot be re-derived: which units were stopped and removed,
-  // the instrument and its digest, the log and its digest, and the instants the spans are computed from.
 }
 
 data srv1_collective_read_executed_2026_11_09: Srv1CollectiveReadRun = Srv1CollectiveReadRun {
@@ -638,16 +502,6 @@ data srv1_collective_read_executed_2026_11_09: Srv1CollectiveReadRun = Srv1Colle
   results_log_sha256: "8788e3353eb939847982a51053aefd9f6aa1c32b2705417cdc078e720238b6e1" as NonEmptyStr,
 }
 
-// THE INSTANTS ARE THE FACT; A DURATION IS COMPUTED FROM THEM. The span of a collective read is the difference
-// of two instants in extdeps.units.iso8601_calendar's own arithmetic -- there is no second subtraction of a
-// date-time anywhere in this lane, and no duration stored beside the pair it comes from. A reversed pair answers
-// Absent; it never falls back to a number someone remembered. This is not ceremony: making the two dependent
-// caught a real 7 s drift between a kill instant and a ready duration elsewhere in this window, where both had
-// been written by hand.
-
-// The spans of a collective read, derived from its own record. The router-window row in
-// gunbc.serving.srv1_serving_replica_layout reads these instead of typing the same two durations out again, so
-// correcting an instant here moves the number there, or turns it red if the instants stop naming a span.
 fn srv1_collective_read_window_duration(run: Srv1CollectiveReadRun) -> Second? {
   iso8601_utc_instant_seconds_between(earlier: run.window_start, later: run.window_end)
 }
@@ -656,19 +510,9 @@ fn srv1_collective_read_measurement_duration(run: Srv1CollectiveReadRun) -> Seco
   iso8601_utc_instant_seconds_between(earlier: run.measurement_start, later: run.measurement_end)
 }
 
-// The two arms of every srv1 collective read, named ONCE. Both the 2026-11-08 loaded sweep and the
-// 2026-11-09 unloaded re-run say which arm a row belongs to by referencing these values, so a claim can ask
-// "the same arm, in both runs" without spelling a string, and a row that renames an arm stops matching
-// instead of quietly comparing different runs.
 data srv1_nccl_arm_default: NonEmptyStr = "no-flag default" as NonEmptyStr
 data srv1_nccl_arm_p2p_disabled: NonEmptyStr = "NCCL_P2P_DISABLE=1" as NonEmptyStr
 
-// THE SAME INSTRUMENT, ONE CLAUSE DIFFERENT. The 2026-11-09 re-run used the identical docker/torchrun command as
-// the 2026-11-08 sweep -- same image digest, same two --device pins, same ports, same debug subsys -- with one
-// difference that is the whole point of the run: neither serving replica was holding memory. It is written as a
-// second line rather than an edit of the first because both readings are kept side by side; a reader comparing
-// them should see exactly one clause change and nothing else. The arm is named the same way the harness named
-// it (-e ARM=...), and the row-level env_arm field carries the shared arm label.
 fn nccl_unloaded_arm_instrument(arm: NonEmptyStr, port: NonEmptyStr, printed: NonEmptyStr) -> NonEmptyStr {
   concat_separated(
     fields: [
@@ -815,10 +659,6 @@ data srv1_collective_transport_readings_unloaded_2026_11_09: List<CollectiveTran
   },
 ]
 
-// WHAT IS NOT A FACT HERE. Every row names the observation that would settle it, and none of them is allowed
-// to be read as a premise by a consumer (and see the note above the standing joins: there is no `is_fact`
-// predicate here, because one that matches every arm to `false` guards nothing the type has not already blocked). The 2026-11-08 22:22 UTC run
-// retired one relayed premise (that the NCCL arms behave the same) and promoted nothing in its place.
 data srv1_interconnect_explanations: List<InterconnectExplanation> = [
   InterconnectExplanation {
     host: operator_host_srv1,
@@ -836,11 +676,6 @@ data srv1_interconnect_explanations: List<InterconnectExplanation> = [
       would_be_settled_by: "the switch installed and `nvidia-smi topo -p2p r` answering OK for both directions on this host -- the same instrument whose CNS answer is recorded above; the relayed community account of Altra P2P across host bridges is NOT that observation and has not been retrieved by this session" as NonEmptyStr,
     },
   },
-  // THE ONE THING THE 22:22 UTC RUN OPENED RATHER THAN CLOSED. NCCL named the same transport in both arms and
-  // still ran about twice as fast without the P2P override, at every size from 256 KiB up. That is a reading on
-  // a loaded machine, not a mechanism: the SHM path may differ between the arms, or the load may have moved
-  // between the two runs. It is typed as a hypothesis so no consumer reads "SHM/direct in both arms" as
-  // "therefore the arms are interchangeable" -- the numbers say they are not, and say nothing yet about why.
   InterconnectExplanation {
     host: operator_host_srv1,
     subject: "why the 2026-11-08 loaded pair separated by about 2x between the arms when neither arm has P2P" as NonEmptyStr,
@@ -851,11 +686,6 @@ data srv1_interconnect_explanations: List<InterconnectExplanation> = [
   },
 ]
 
-// ------------------------------------------------------------------ consumers' joins
-
-// EVERY DIRECTION REFUSED AND EVERY DIRECTION READ. A pair has peer access absent only when a reading exists
-// in each direction and every one of them refuses; an Unread or a yes anywhere makes this false, so a missing
-// reading never reads as absence (and never reads as presence either -- it reads as not-absent).
 fn gpu_pair_peer_access_is_absent(
   host: HostIdentity,
   left_board: PhysicalAssetIdentity,
@@ -870,10 +700,6 @@ fn gpu_pair_peer_access_is_absent(
   both_directions && directed.all(r => peer_access_is_absent(r: r))
 }
 
-// THE READING THAT gate TP=2 admission asks for: this host's own P2P answer read first-hand, and its own
-// collective answer read first-hand. The collective half is FALSE today because every collective row is
-// relayed or unread, which is the state of the world rather than a missing row -- the obligation rows above
-// are what closes it.
 fn gpu_pair_interconnect_readings_complete(host: HostIdentity, left_board: PhysicalAssetIdentity, right_board: PhysicalAssetIdentity) -> Bool {
   let p2p_read = srv1_gpu_peer_access_readings.any(r =>
     host_identity_eq(a: r.host, b: host)
@@ -888,14 +714,6 @@ fn gpu_pair_interconnect_readings_complete(host: HostIdentity, left_board: Physi
 fn interconnect_explanations_on(host: HostIdentity) -> List<InterconnectExplanation> {
   filter(srv1_interconnect_explanations, e => host_identity_eq(a: e.host, b: host))
 }
-
-// WHY THERE IS NO `is_fact` PREDICATE HERE. An earlier version of this module carried
-// `interconnect_explanation_is_fact`, matching both arms of HypothesisStanding to `false`. It could never fail,
-// which is another way of saying it guarded nothing (see gunbc.design_argument::guarantee_ladder on a check whose
-// forbidden state is expressible nowhere it runs: green by construction, later cited as coverage). What keeps an
-// explanation out of a premise is the TYPE: InterconnectExplanation.standing has no established arm, so a row
-// cannot be written as a fact -- a consumer that wants a premise has to go find one in a reading row, and the
-// witnesses pin the table's distribution (three rows, one Bet, two Hypothesis) so a silent retyping fails.
 
 fn srv1_acs_redirects_at_both_root_ports() -> Bool {
   let ports = filter(srv1_acs_redirection_readings, a => host_identity_eq(a: a.host, b: operator_host_srv1))

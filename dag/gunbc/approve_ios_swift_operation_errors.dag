@@ -22,23 +22,6 @@ import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerati
 import v2.extdeps.languages.swift.rows { SwiftRowEmissionRefused, SwiftRowEmitted }
 import gunbc.generated_artifact { ApproveIosOperationErrorsSwiftArtifact, ApproveIosOperationErrorsTestsSwiftArtifact }
 
-// TWO GENERATED SWIFT FILES FOR THE APP'S ERROR LIFETIME (gunbc.approve_ios_operation_errors):
-//   apps/approve-ios/Approve/OperationErrors.swift       the keyed error set. Its `record` arms are
-//     PRINTED BY EVALUATING slot_after on each outcome arm, and its relevance table by evaluating
-//     operation_relevant_in over the closed operation x phase product (only the true cells become
-//     cases), so an edit to either rule in the .dag changes the Swift;
-//   apps/approve-ios/ApproveTests/OperationErrorsTests.swift   the discriminating test.
-//
-// THE TEST'S ORACLE IS NOT THE MODEL. error_scenarios and expected_relevance below state the ruling
-// as literals, without calling the rule they check. The same rows are run against the .dag model by
-// test.claim.approve_ios_operation_errors_witness and against the Swift by the XCTest, so one
-// statement of the ruling judges both realizations. The 503 scenario is the operator's report:
-// an inbox refusal followed by a successful refresh shows nothing.
-//
-// STANDING: nothing on the merge path compiles Swift (gunbc.approve_ios_app
-// approve_ios_vector_check_unenrolled_frontier); the XCTest is executed by an operator on a Mac.
-// The merge path checks the printed bytes, by the drift gate.
-
 type ScenarioStep
   = StepRecord { operation: AppOperation, outcome: OperationOutcome }
   | StepEnter { phase: EnrolmentPhase }
@@ -123,14 +106,12 @@ fn expected_relevance_in(r: ExpectedRelevance, p: EnrolmentPhase) -> Bool {
   }
 }
 
-// ── The realization ──────────────────────────────────────────────────────────────────────────
 fn oe_operation_expr(o: AppOperation) -> SwiftExpr { sw_dot(n: operation_name(o: o) as String) }
 
 fn oe_phase_expr(p: EnrolmentPhase) -> SwiftExpr { sw_dot(n: phase_name(p: p) as String) }
 
 fn oe_messages_at_operation() -> SwiftExpr { sw_sub(b: sw_id(n: "messages"), a: [sw_pos(v: sw_id(n: "operation"))]) }
 
-// What the slot slot_after names becomes in the dictionary: no entry, or the failure's message.
 fn oe_slot_value(s: OperationErrorSlot) -> SwiftExpr {
   match s {
     NoCurrentError => sw_id(n: "nil")
@@ -227,7 +208,6 @@ fn expected_approve_ios_operation_errors_swift() -> SwiftRowEmission {
   swift_rows_emit_source_file(f: approve_ios_operation_errors_swift_file())
 }
 
-// ── The test ─────────────────────────────────────────────────────────────────────────────────
 fn oe_outcome_expr(o: OperationOutcome) -> SwiftExpr {
   match o {
     OperationSucceeded => sw_dot(n: "succeeded")

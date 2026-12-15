@@ -23,52 +23,8 @@ import std.algebra { list_append, map_insert }
 import v2.std.node { Symbol }
 import v2.std.text { String }
 
-// THE STAGE0 EMISSION BOUNDARY, AS A TARGET PROFILE.
-//
-// v2.extdeps.languages.rust owns what Rust IS. This module owns what the stage0 seed crate
-// REQUIRES of a module emitted into it, which is a different fact and a policy one: the crate
-// is an existing artifact with an existing ABI, and a module replacing one of its files has to
-// meet that ABI or the crate stops compiling. Two selections are all that separates the
-// production boundary from the direct-door fixture boundary today, and neither is a change to
-// the Rust language model:
-//
-//   VISIBILITY. Every committed stage0 mirror declares its items `pub`, because the crate's
-//   other modules call across module boundaries (gunbc_rust_decl_type_overlay's function is
-//   called from v1_compiler_emit_rust). The .dag source spells no visibility, and Rust emission
-//   in general must not: a private item is correct at a boundary with no external consumer.
-//   So the keyword is a Rust row (rust_visibility_public_lex_rule) and its SELECTION is here.
-//
-//   INTEGER SPELLING, AND ONLY THE SPELLING. The committed stage0 ABI is i64 and the
-//   direct-door fixtures are organized around i32. Relabelling the fixture target to i64 would
-//   erase the distinction rather than model it, so this profile OVERLAYS the one key it changes
-//   onto the Rust map instead of re-spelling the map or re-parameterizing it. The overlay is
-//   what keeps the base map byte-identical, which matters beyond tidiness: every claim that
-//   already shares one evaluation of rust_target_model keeps sharing exactly that evaluation,
-//   so this selection charges no other witness.
-//
-//   WHAT THIS IS NOT is a selection of Rust's realization of the language's `Int`. Rust's
-//   representation authority for a type atom is rust_target_atom_realization_catalog, and the
-//   produced-declaration type-reference route does not consult it: it renders
-//   ^dag_binding_type_int through binding_spellings, so that map is a second, weaker home for a
-//   fact the catalog owns (the duplicate `bool` spelling is the same fork seen from the other
-//   side, and an atom with no spelling there prints its symbol lexeme instead of refusing).
-//   This profile therefore overlays the route that actually produces the tokens, and says so:
-//   it is a bounded compatibility overlay for the stage0 boundary, not the canonical
-//   representation repair. That repair -- produced-declaration type references resolving
-//   through TargetAtomRealization, with a missing realization a typed refusal and neither
-//   binding_spellings nor a symbol lexeme admitted as a fallback in a type position -- is its
-//   own emission lane, and this overlay moves to the catalog when it lands.
-//
-// Everything else -- the bundle, the produced-declaration render schema, the runtime row, the
-// authority source text -- is taken from rust_target_model unchanged, so this profile cannot
-// drift into a second Rust emitter. It is a selection over one, and a Rust rule added upstream
-// reaches this boundary without an edit here.
-
 data stage0_production_int_spelling: String = "i64"
 
-// The stage0 signature order is Rust's own, with the visibility keyword prepended. The
-// remaining segments are read from rust_produced_decl_render_rows rather than restated, so a
-// change to Rust's signature order reaches this profile without a second edit.
 fn stage0_production_signature_segments() -> List<ProducedDeclSignatureSegment> {
   list_append(
     left: [ProducedSignatureFixed { token_class: ^rust_token_kw_pub }],
@@ -88,9 +44,6 @@ fn stage0_production_render_rows() -> ProducedDeclRenderRows {
   }
 }
 
-// A target whose produced-declaration support is unwired refuses at emission with
-// produced_decl_target_unwired, and this profile has nothing to add to that refusal: it is the
-// same target, still unwired. The visibility selection can only apply to rows that exist.
 fn stage0_production_decl_support(base: ProducedDeclSupport) -> ProducedDeclSupport {
   match base {
     ProducedDeclUnwired => ProducedDeclUnwired
@@ -107,9 +60,6 @@ fn stage0_production_decl_support(base: ProducedDeclSupport) -> ProducedDeclSupp
   }
 }
 
-// The Rust map with one key replaced. A second map authored here would be a fork of a spelling
-// authority (gunbc.design_argument::single_authority): every other spelling this boundary needs is Rust's own and must
-// keep tracking it.
 fn stage0_production_binding_spellings() -> Map<Symbol, String> {
   map_insert(rust_binding_spellings(), ^dag_binding_type_int, stage0_production_int_spelling)
 }

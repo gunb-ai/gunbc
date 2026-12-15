@@ -56,29 +56,6 @@ import gunbc.auth.approved_gcp_access { approved_gcp_admission_for_request, Appr
 import gunbc.auth.gcp_iam_converge_federation { gcp_iam_observe_wif_provider_resource }
 import gunbc.auth.gcp_fleet_impersonation { fleet_impersonated_credential_at_use, FleetCredentialPresented, FleetCredentialRefused }
 
-// ── ONE APPROVED BRANCH RUN MAY ACT AS ONE RUN-SCOPED ACCOUNT ──────────────────────────────────
-// The other half of gunbc.auth.branch_dispatch_federation. A fleet-converge run dispatched from any
-// branch dispatches this mode at main naming its own run id and the account it needs; this job --
-// reviewed code, in the gcp-iam-converge job, which alone may become iam-converge -- reads that run
-// from GitHub, files ONE request saying exactly who is asking for what, and on the operator's tap
-// writes one IAM cell: that run attempt's principal set may impersonate that account until the run's
-// own start time plus the grant window. The run and its attempt arrive from the main-only broker
-// (gunbc.auth.branch_run_grant_broker), which read them from GitHub's workflow_run event; the branch's
-// code supplies neither. Its mode, branch, commit, dispatcher and start time are read here from
-// GitHub, and the account is main's mapping of that mode (run_scoped_modes).
-//
-// THE EXPIRY IS DERIVED FROM THE RUN, NOT FROM THE CLOCK, so the request step and the apply step
-// derive the same cell and the same digest (the apply re-derives and re-admits, as
-// gunbc.auth.gcp_iam_converge_run does): an expiry read off the clock at each step would make the
-// approved request unreproducible.
-// HOW LONG THE GRANTED CELL STAYS USABLE, MEASURED FROM THE RUN'S OWN START -- and it is DERIVED, not
-// chosen. The cell is written at the apply, which happens after the operator answers, so the window has
-// to cover the whole path from the run's start to a used grant: the broker's read and this step's plan
-// and filing, the operator's full decision window (the same policy row the card itself reads, below --
-// a cell that lapses before the card does is a card that approves nothing), and the actuation the cell
-// authorizes, which is bounded by the impersonated iam-converge token's lifetime. A shorter row here
-// is not a smaller risk but a quieter failure: the operator taps, the apply writes a cell that is
-// already lapsed, and the branch's run is refused for a reason nobody can see in the card.
 data branch_run_grant_filing_allowance: Second = second(count: 600)
 
 fn branch_run_grant_window() -> Second {
@@ -87,16 +64,12 @@ fn branch_run_grant_window() -> Second {
     + second_count(s: iam_converge_token_lifetime))
 }
 
-// ── the branch run, as GitHub records it: judged by gunbc.auth.branch_dispatch_federation judge_branch_run ──
-
 fn read_branch_run(run_id: GitHubWorkflowRunId, run_attempt: Int) -> BranchRunReading {
   match github_rest(call: token => github.WorkflowRuns.GetRun(auth_token: token, owner: gunbc_repository.owner, repo: gunbc_repository.name, run_id: github_workflow_run_id_wire_text(id: run_id))) {
     RestRefused { refusal } => BranchRunRefused { reason: concat("the run could not be read: ", rest_refusal_text(o: refusal)) as NonEmptyStr }
     RestAnswered { answer: got } => judge_branch_run(run_id: run_id, run_attempt: run_attempt, run: got.run)
   }
 }
-
-// ── the grant, as one approvable subject ─────────────────────────────────────────────────────
 
 type BranchRunGrant {
   run: BranchRunFacts
@@ -115,15 +88,10 @@ fn branch_run_expires_at(run: BranchRunFacts) -> Timestamp {
   approval_expires_at(issued: run.created_at, window: branch_run_grant_window)
 }
 
-// ── the cells a grant owns ──────────────────────────────────────────────────────────────────
-
 fn is_branch_run_cell(c: GcpIamBindingCell) -> Bool {
   match c.condition { Present { value: k } => k.title.starts_with(branch_run_grant_condition_title_prefix)  Absent => false }
 }
 
-// THE INSTANT AN OWNED CELL LAPSES, read back out of the expression this module wrote. A cell under the
-// prefix whose expression is not that shape is not one this module can judge, so it refuses the plan
-// rather than keep or delete a cell it does not understand.
 fn branch_run_cell_expiry(c: GcpIamBindingCell) -> Rfc3339Timestamp? {
   match c.condition {
     Absent => none
@@ -140,8 +108,6 @@ type CellStanding
   | CellLive
   | CellUnjudgeable { reason: String }
 
-// LAPSED AS OF THE NEW RUN'S START, not as of the clock: both steps derive the same set, so the
-// approved request is reproducible at apply, and a cell lapsing between the two only waits a grant.
 fn branch_run_cell_standing(c: GcpIamBindingCell, as_of: Timestamp) -> CellStanding {
   match branch_run_cell_expiry(c: c) {
     Absent => CellUnjudgeable { reason: concat("an owned cell's condition does not carry an expiry this module wrote: ", c.member) }
@@ -154,10 +120,6 @@ fn branch_run_cell_standing(c: GcpIamBindingCell, as_of: Timestamp) -> CellStand
   }
 }
 
-// THE CELL AGAINST THE ACCOUNT'S POLICY AS READ. The universe this plan owns is the cells under the
-// branch-run prefix: lapsed ones are removed, live ones (another attempt still inside its window) are
-// kept, and every binding outside the prefix is preserved untouched. The run's cell already present
-// holds (a re-dispatch for an attempt already granted asks nothing); any other reading refuses.
 fn plan_branch_run_grant(f: DedicatedFederation, run: BranchRunFacts, expires_at: Timestamp, reading: PolicyReading) -> BranchRunGrantPlan {
   let cell = branch_run_impersonation_cell(run_id: run.run_id, run_attempt: run.run_attempt, expires_at: expires_at)
   match reading {
@@ -185,8 +147,6 @@ fn plan_against_policy(f: DedicatedFederation, run: BranchRunFacts, cell: GcpIam
   }
 }
 
-// THE WRITE THE APPROVAL ADMITS, re-derived from a fresh read at the approved etag: add the cell,
-// remove exactly the approved lapsed cells, preserve everything else.
 fn approved_grant_policy(g: BranchRunGrant, reading: PolicyReading) -> GcpPolicy? {
   match reading {
     PolicyObserved { policy: p } =>
@@ -221,9 +181,6 @@ data branch_run_grant_scope: AuthorizationScope = AuthorizationScope {
   action: "gunbc.branch-run-grant.apply" as AuthorizedAction,
 }
 
-// THE PURPOSE IS WHAT THE OPERATOR READS: who dispatched which commit of which branch in which mode,
-// and what the attempt may do if approved. The mode is the branch's claim (its workflow file renders
-// the title); what bounds the approval is the account main maps it to and what that account holds.
 fn branch_run_grant_purpose(g: BranchRunGrant) -> NonEmptyStr {
   join([
     "Branch run ", github_workflow_run_id_wire_text(id: g.run.run_id), " attempt ", to_string(g.run.run_attempt), " of fleet-converge (mode ", g.run.mode, ") on ", g.run.branch,
@@ -248,39 +205,18 @@ fn branch_run_grant_request(g: BranchRunGrant, attempt: AttemptIdentity) -> Auth
   }
 }
 
-// ── the two entries (the gcp-iam-converge job's branch_run_grant mode) ───────────────────────
-
 data branch_run_grant_approved_output: String = "approved"
 
-// HOW LONG THE OPERATOR HAS TO DECIDE THIS CARD: THE POLICY ROW, READ (gunbc.auth.approval_gate
-// approval_request_window). The thirty minutes this carried were a third copy of a decision the fleet
-// makes once -- the same failure the printer's fifteen minutes had, and the cell window above had to
-// grow with it, because a grant that lapses before the card does makes the operator's tap meaningless.
-// NOTHING HERE CAPS IT: the credential that acts on this decision is minted AFTER it (the workflow's
-// iam-converge federation runs only on the approved output, and
-// mint_impersonation_token_for_run is reached only from the PollAdmitted arm), which is what #16160
-// asks of a long wait. The bound that does exist -- the job hosting the wait -- is held by the claim in
-// dag/test/claim/fleet/operator_approval_window_witness.dag, and this module's request step carries its
-// own derived step timeout rather than borrowing the IAM converge's, so the two runs cannot drift apart
-// while sharing a job.
 fn branch_run_grant_file_window() -> Second {
   approval_request_window
 }
 
 data branch_run_grant_poll_cadence: Second = second(count: 15)
 
-// THE RESERVE and the rule that spends it are the fleet's, in gunbc.auth.approval_gate; this module
-// supplies the window, cadence, allowance and margin.
-
-// WHAT THE STEP SPENDS BEFORE THE POLL: read the run from GitHub, read the account's policy as
-// iam-observe, and file. SIZED from the bounded calls it covers, not measured.
 data branch_run_grant_pre_decision_allowance: Second = second(count: 300)
 
 data branch_run_grant_step_margin: Second = second(count: 180)
 
-// TICKETS DERIVED FROM THE WINDOW AND THE CADENCE: ceiling(window / cadence) so a window that is not a
-// whole number of cadences still reaches its deadline, plus the overrun reserve. The call site used to
-// divide the window by the cadence inline, which both truncated and stopped at the deadline.
 fn branch_run_grant_poll_tick_budget() -> Int {
   approval_poll_tick_budget(
     window: branch_run_grant_file_window(),
@@ -289,11 +225,6 @@ fn branch_run_grant_poll_tick_budget() -> Int {
   )
 }
 
-// THE REQUEST STEP'S CEILING, DERIVED FROM THIS MODULE'S WINDOW. It never borrows
-// gcp_iam_converge_step_timeout_minutes: that bound belongs to a different run's wait, and two polling
-// steps in one job that each take their ceiling from someone else's window is how a job comes to kill a
-// poll mid-wait. It carries no actuation allowance because this step actuates nothing -- the apply is a
-// later step, behind its own federation.
 fn branch_run_grant_step_timeout_minutes() -> Int {
   nat_to_int(n: minute_count(m: approval_poll_step_timeout_minutes(
     window: branch_run_grant_file_window(),
@@ -310,8 +241,6 @@ type BranchRunGrantStanding
   | BranchRunGrantAlreadyHeld
   | BranchRunGrantUnplannable { reason: NonEmptyStr }
 
-// THE SAME DERIVATION FOR BOTH STEPS: the inputs, the run as GitHub reads it, the account's policy as
-// iam-observe reads it, and the request over them for this run attempt.
 fn derive_branch_run_grant(observe: Secret, attempt: AttemptIdentity) -> BranchRunGrantStanding {
   match parse_branch_run_key(key: actions_variable_trimmed(name: branch_run_key_variable)) {
     Absent => BranchRunGrantUnplannable { reason: "BRANCH_RUN_KEY is not <run id>-<run attempt>" as NonEmptyStr }
@@ -378,8 +307,6 @@ fn branch_run_grant_request_wet() -> ProcessExit {
   }
 }
 
-// RE-DERIVES THE REQUEST, RE-ADMITS THE APPROVAL, WRITES EXACTLY THE APPROVED POLICY AT THE APPROVED
-// ETAG as iam-converge, then reads the policy back as iam-observe: the cell present, the pruned absent.
 fn branch_run_grant_apply_wet() -> ProcessExit {
   match run_attempt() {
     Absent => exit_failure(reason: "branch run grant: GITHUB_RUN_ID is unset")
@@ -391,23 +318,12 @@ fn branch_run_grant_apply_wet() -> ProcessExit {
         BranchRunGrantRequestable { request: q } => match approved_gcp_admission_for_request(request: q) {
           ApprovedGcpDenied { reason } => exit_failure(reason: concat("branch run grant: ", reason))
           ApprovedGcpAdmitted { authorization: _ } =>
-            // MINT AT USE, THEN SPEND AT THE ADAPTER (iam-converge identity, same as the converge estate). The
-            // fenced write's guard-read and write both spend the freshly minted, freshly presented token; the
-            // readback below spends the independent iam-observe token, as always. The mint is the ONE shared
-            // authority; the presentation releases the secret into THE ONE ARM THAT WRITES. The mint and the
-            // presentation are the ONE fleet sequence (gunbc.auth.gcp_fleet_impersonation), handed the
-            // iam-converge identity; the federation underneath is the single shared authority
-            // gunbc.auth.federated_workload_credential.
             match fleet_impersonated_credential_at_use(
               wif_provider: gcp_iam_observe_wif_provider_resource(),
               service_account: iam_converge_service_account,
               label: "branch run grant",
             ) {
               FleetCredentialRefused { reason } => exit_failure(reason: reason)
-              // THE EXPIRY WAS CONSUMED IN THAT CALL, AT THE SPEND: it judged the credential against the SAME
-              // service account and scope it was minted for and released it into this arm only -- the fenced read
-              // and write below, in this same arm (the language refuses a generic helper taking the operation;
-              // gunbc.integration_concern).
               FleetCredentialPresented { credential: token } => {
                     let g = q.subject
                     let subject = ServiceAccountPolicy { email: g.account }

@@ -12,29 +12,6 @@ import gunbc.instruments.self_host_module_behavioral_transport_roster {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// SELF-HOST BEHAVIORAL EQUIVALENCE AS A DELIBERATELY TAKEN RECEIPT SERIES (operator ruling
-// 2026-09-27): not nightly, not per pull request. A run is taken on purpose by
-// `gunbc test //gunbc/instruments:self-host-behavioral-equivalence`
-// (gunbc.instruments.self_host_behavioral_equivalence_take take_self_host_behavioral_equivalence_receipt), which
-// prints the receipt as the declaration to append below; the persisted row is the data, and
-// gunbc.compiler_frontend_program_status derives SelfHostEmittedContractsHeld from
-// the latest one. The shape follows gunbc.self_host_compile_phase_frontier: an authored series of
-// observations, each naming the revision it measured, judged by a fold rather than re-measured.
-//
-// THE ROWS ARE THE PER-MODULE BEHAVIORAL RECEIPTS, NOT A SECOND CORPUS. Each row is one
-// gunbc.instruments.self_host_module_behavioral_transport_roster compiler_module_behavioral_transport_roster
-// entry -- the emitted module linked against the seed, driven by its witness driver -- and its
-// verdict is that roster's own three-way evidence (held, refuted, no verdict), kept three-way here:
-// a row that never ran and a row that ran and diverged have different owners and must not share a
-// rendering.
-//
-// A RECEIPT SPEAKS FOR THE TREE IT NAMES AND FOR THE ROSTER IT JOINS. The standing reads only the
-// latest receipt, which describes a past revision by construction; it is never a claim about the
-// tree under judgment. And completeness is an identity join against the CURRENT roster (
-// gunbc.design_argument::fail_closed): a roster module the receipt carries no row for, a row naming no roster module, or a
-// duplicated row are each outstanding, so growing the roster makes an old receipt stop reading
-// Clear instead of letting it speak for modules it never measured.
-
 type BehavioralRowVerdict
   = BehavioralRowHeld
   | BehavioralRowRefuted { observed: String }
@@ -74,8 +51,6 @@ fn roster_names(roster: List<ModuleBehavioralTransportConfig>, module_path: Stri
   roster |> any(c => c.module_path == module_path)
 }
 
-// The identity join, both directions, plus the per-row verdicts. Empty is Clear and is reachable
-// only from a receipt whose rows are exactly the roster and all held.
 fn behavioral_equivalence_outstanding(
   receipt: BehavioralEquivalenceReceipt,
   roster: List<ModuleBehavioralTransportConfig>
@@ -93,8 +68,6 @@ fn behavioral_equivalence_outstanding(
   concat(concat(concat(missing, duplicated), unrostered), verdicts)
 }
 
-// The series is ordered by sequence, starting at 1 and strictly increasing; the last receipt is
-// the latest. An out-of-order series has no latest and refuses rather than choosing one.
 fn series_sequence_violation(series: List<BehavioralEquivalenceReceipt>) -> List<String> {
   let walk = fold(series, init: BehavioralSequenceWalk { previous: 0, violations: [] }, f: fn(acc, r) {
     if r.sequence > acc.previous {
@@ -109,9 +82,6 @@ fn series_sequence_violation(series: List<BehavioralEquivalenceReceipt>) -> List
   walk.violations
 }
 
-// A receipt speaks only for the instrument that takes this series. One carrying any other label --
-// a different instrument's output pasted in, or a hand-written row -- refuses the whole series rather
-// than letting the latest receipt answer for a measurement this instrument never made.
 fn series_instrument_violation(series: List<BehavioralEquivalenceReceipt>) -> List<String> {
   let expected = render_label(l: self_host_behavioral_equivalence_label())
   series
@@ -188,7 +158,6 @@ data behavioral_equivalence_receipt_2_bc7838f7: BehavioralEquivalenceReceipt = B
   ]
 }
 
-// THE PERSISTED SERIES. Append the declaration the instrument prints; never edit a taken receipt.
 data self_host_behavioral_equivalence_receipts: List<BehavioralEquivalenceReceipt> = [
   behavioral_equivalence_receipt_1_978fb0a5,
   behavioral_equivalence_receipt_2_bc7838f7

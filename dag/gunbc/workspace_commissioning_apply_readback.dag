@@ -48,9 +48,6 @@ import gunbc.runner.runner_microvm_cell_readiness { CellReadinessStoreRead, Stor
 import gunbc.runner.runner_microvm_cell_readiness_store { read_cell_readiness_store }
 import product.fabric.sanitation { CellReady }
 
-// This readback is necessary before credential removal, not a fleet-apply terminal. Its caller
-// must retain the shared mutation exclusion through removal, absence readback and settlement.
-// Only actual host reads can construct it; fixture observations cannot mint the result.
 type WorkspaceCommissioningApplyReadback sole_constructor {
   provenance: WorkspaceCommissioningProvenance
   invocation: NonEmptyStr
@@ -60,7 +57,6 @@ type WorkspaceCommissioningApplyReadbackResult
   = WorkspaceCommissioningApplyObserved { readback: WorkspaceCommissioningApplyReadback }
   | WorkspaceCommissioningApplyReadbackRefused { reason: String }
 
-// The slot controller unit and receipt location a commissioning invocation is observed through.
 fn workspace_commissioning_controller_start_subject(instance: String) -> MicrovmUnitStartSubject {
   MicrovmUnitStartSubject {
     unit: microvm_slot_unit_instance_name(slot_instance: instance),
@@ -88,8 +84,6 @@ fn workspace_commissioning_terminal_succeeded(instance: String,
   }
 }
 
-// Initial apply must reread generation ZERO. The ordinary supply reader permits later settled
-// generations for subsequent allocations and therefore cannot discharge this commissioning gate.
 fn workspace_commissioning_initial_ready(slot: RunnerSlotIdentity, reading: CellReadinessStoreRead) -> Bool {
   let cell = runner_slot_instance_name(slot: slot) as String
   match reading {
@@ -147,8 +141,6 @@ fn workspace_commissioning_apply_observe(provenance: WorkspaceCommissioningProve
   } }
 }
 
-// This result is constructed only after independent readback, exact credential removal and
-// generation-fenced exclusion release. The enclosing fleet apply still owns its generation gate.
 type WorkspaceCommissioningApplyCompleted sole_constructor {
   provenance: WorkspaceCommissioningProvenance
   invocation: NonEmptyStr
@@ -191,9 +183,6 @@ fn workspace_commissioning_credential_remove(provenance: WorkspaceCommissioningP
   }
 }
 
-// Only the effect-owning finalizer may publish these obligations. The sealed readback joins
-// the actual successful invocation to its protected executor record; the store then enforces
-// adjacent CAS transitions. Failure retains the outstanding obligation for recovery.
 fn workspace_commissioning_executor_settlement(readback: WorkspaceCommissioningApplyReadback,
   acquired: CasGeneration, phase: WorkspaceExecutorPhase) -> Bool
   admit_callers: [
@@ -253,9 +242,6 @@ fn workspace_commissioning_apply_finish(readback: WorkspaceCommissioningApplyRea
   }
 }
 
-// This entry never starts a controller. The enclosing durable fleet transaction must supply
-// its recorded acquired generation and invocation, not infer them from whichever actor is live.
-// A still-running, failed or changed invocation refuses through the ordinary strong readback.
 fn workspace_commissioning_apply_recover_completed(provenance: WorkspaceCommissioningProvenance,
   acquired: CasGeneration, invocation: NonEmptyStr, release_dir: NonEmptyStr, login: NonEmptyStr,
   network: SlotNetworkSanitationSubject) -> WorkspaceCommissioningApplyFinish {
@@ -288,8 +274,6 @@ fn workspace_commissioning_apply_recover_completed(provenance: WorkspaceCommissi
   }
 }
 
-// Remove only this protected journal's submitting identity. Removing the start credential
-// before the provenance credential prevents late workers from inheriting launch authority.
 fn workspace_commissioning_submitter_remove(provenance: WorkspaceCommissioningProvenance) -> Bool
   admit_callers: [decl_ref(module_path: "gunbc.workspace_commissioning_apply_readback", decl_name: "workspace_commissioning_credential_remove")]
 {

@@ -53,10 +53,6 @@ fn printer(v:JsonValue) -> PrinterSpec? {
  if (match first_duplicate_by_key(xs:plates,key:p=>p.attempt) {Absent=>false Present {value:_}=>true}) {return none}
  Present {value:PrinterSpec {printer:identity,version:version as NonEmptyStr,plates:plates}}
 }
-// A plate plan on its own: one plate's objects, placements and support policy, with no printer row,
-// no credential version and no attempt. The physical attempt is gunbc.fleet.print_request
-// print_attempt_id (request, artifact digest, printer), so an authored "attempt" here would be a second
-// identity under the same name, and the plan refuses rather than ignoring it.
 fn parse_plate_plan(text:String) -> PlatePreparation? {
  match parse_json_document(s:text) {
   JsonDocumentParsed {value:v}=>match json_field(obj:v,key:"attempt") {FieldAbsent=>plate_preparation(v:v) FieldRead {value:_}=>none FieldMalformed {cause:_}=>none}

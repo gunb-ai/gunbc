@@ -60,47 +60,6 @@ import gunbc.review_sheet_values_actuator {
   read_values,
 }
 
-// THE WHOLE-PLAN WRITE. gunbc.review_sheet_values_actuator perform_values_write takes ONE A1 range
-// and ONE desired range; an admitted TabBoundWritePlan holds several patches and append runs, and
-// looping that primitive over them would leave a prefix applied when a later call failed. Sheets
-// values.batchUpdate takes every range in one request, so the plan goes out as ONE call and the
-// standing that comes back is one fact about one mutation. Nothing here is routed through
-// perform_values_write or converge_sheet_values: those stay for their recorded private consumer
-// (strategy.ci_prospect_sheet_write) until that consumer is censused, and this module is the route
-// an admitted plan takes.
-//
-// WHAT THE PRIMITIVE TAKES, AND WHY NOT LESS. perform_batch_write takes the admitted plan with its
-// tab binding and the spreadsheet id, and it lowers the plan itself. It does not take a
-// List<ValueRangeWrite>: a caller handed that seam could author ranges no classification chose,
-// and the identity join between plan and request would be the caller's word. The request record
-// this module builds (BatchValuesRequest) is public so a witness can assert on it, but the
-// network primitive does not accept one. WHAT REMAINS THE CALLER'S: the write permit that decides
-// WHO may hand this module a plan is buyer-specific and private, and wraps this primitive; nothing
-// here checks that the plan came from review_sheet_ensure rather than from a hand, because a
-// TabBoundWritePlan is an ordinary record and the corpus cannot yet make its constructor private.
-//
-// MUTATION STANDING IS TWO LEVELS, AND THE LEVELS ARE THE POINT. extdeps.transports.rest already
-// rules that a mutation with no response, a 5xx, or an undecodable body is
-// RestExchangeCommitAmbiguous: the write may have landed. This module consumes that ruling rather
-// than re-deciding it. The top level says whether the sheet MAY have changed: BatchMayHaveCommitted
-// carries a BatchCommitStanding (committed, or ambiguous), and both oblige a fresh read;
-// BatchDidNotCommit carries a BatchNonCommitStanding (a 4xx decision before commit, or a plan that
-// could not be lowered so nothing was sent -- the one arm in which the sheet is untouched by
-// CONSTRUCTION). The receipt's verified and unverified arms take a BatchCommitStanding and nothing
-// wider, so "refused, but the readback converged" is not a value this module can build: an earlier
-// cut matched only the readback and would have minted WriteVerifiedConverged over a refused write.
-//
-// VERIFICATION IS A WHOLE-TAB REASSESSMENT, NOT A PER-RANGE ECHO. Reading back each written range
-// and comparing it to what was sent proves the request was applied; it does not prove the sheet
-// now converges to the projection. It misses a range the lowering dropped (it would never be read
-// back), an append at the wrong frontier (the range reads back what it wrote, one row too low),
-// and a stale assessment whose selected ranges happen to match. So the authority is a FRESH
-// whole-tab FORMATTED_VALUE read run through review_sheet_ensure_assess with the SAME requested
-// tab, projection and erasures the plan came from, and success is exactly
-// ReviewSheetProjectionClassified { classification: ReviewSheetConverged }. Anything else carries
-// the assessment itself -- a NeedsWrite with the residual plan, a conflict, an unreadable readback
-// -- so the caller sees what the sheet is, never a sentence about it.
-
 type BatchValuesRequest {
   spreadsheet_id: NonEmptyStr
   value_input_option: SheetsValueInputOption
@@ -147,11 +106,6 @@ fn perform_batch_write(
   }
 }
 
-// SEALED TO ITS ONE CALLER. This is the function that puts bytes on the wire, and it takes the
-// request record; unsealed, any module could build a BatchValuesRequest of its own ranges and skip
-// lower_write_plan. admit_callers confines the call edge to perform_batch_write, which takes only a
-// plan, so the only route to the wire runs through the lowering. The witness compiles an outside
-// caller and asserts ConstructorCallAdmissionRefused at this callee by name.
 fn issue_batch_request(request: BatchValuesRequest) -> BatchMutationStanding uses net: Network admit_callers: [
   decl_ref(module_path: "gunbc.review_sheet_batch_actuator", decl_name: "perform_batch_write")
 ] {
@@ -184,8 +138,6 @@ fn issue_batch_request(request: BatchValuesRequest) -> BatchMutationStanding use
   }
 }
 
-// THE DISPATCH AFTER THE MUTATION, pure: a standing that may have committed owes a readback and
-// hands the commit standing forward; one that did not is settled here, with no read.
 type WriteDispatch
   = ReadbackOwed { commit: BatchCommitStanding }
   | ReceiptSettled { receipt: ReviewSheetWriteReceipt }
@@ -205,11 +157,6 @@ type ReviewSheetWriteReceipt
     }
   | WriteNotCommitted { cause: BatchNonCommitStanding }
 
-// THE PURE HALF OF VERIFICATION: given a commit standing and the fresh whole-tab assessment,
-// decide. Converged is the only success. Committed or CommitAmbiguous rides inside the receipt
-// either way, so a consumer that wants to know whether the success rests on an ambiguous commit
-// reads it there. A refused or not-issued write cannot reach this function: its input is
-// BatchCommitStanding, and write_dispatch settles the other level without a read.
 fn review_sheet_write_receipt(
   commit: BatchCommitStanding,
   readback_assessment: ReviewSheetEnsureAssessment,
@@ -232,14 +179,6 @@ fn review_sheet_write_receipt(
   }
 }
 
-// THE FRESH READ. The whole tab, FORMATTED_VALUE, the same request the next ensure pass would
-// issue -- review_sheet_get_values_request over the plan's tab -- so the assessment here is the
-// assessment the next pass would reach. A read that fails is carried as ReviewSheetReadbackRejected
-// with the read's cause, which is the assessment arm for a readback that could not be observed.
-// The request range is the A1 codec's encoding, never a raw concat; a title the codec refuses is
-// the same TitleNotEncodable review_sheet_ensure_assess answers before any read. On this route
-// that arm is unreachable in practice -- the lowering already carried the codec's refusal as
-// BatchNotIssued, and write_dispatch settles that without a read -- but the fold stays total.
 fn reassess_after_write(
   spreadsheet_id: NonEmptyStr,
   tab: NonEmptyStr,
@@ -264,10 +203,6 @@ fn reassess_after_write(
   }
 }
 
-// THE ONE ROUTE: lower, issue once, re-read the whole tab, reassess. The projection and erasures
-// are the ones the plan was classified against; handing this fold a different projection would
-// verify the write against a goal it was not derived from, and that is the caller's obligation to
-// keep, since the plan record does not carry its own projection.
 fn write_and_verify_review_sheet(
   spreadsheet_id: NonEmptyStr,
   bound: TabBoundWritePlan,
@@ -333,4 +268,3 @@ fn review_sheet_write_receipt_text(receipt: ReviewSheetWriteReceipt) -> String {
     WriteNotCommitted { cause: k } => join(["NOT COMMITTED: ", batch_non_commit_standing_text(cause: k)], "")
   }
 }
-

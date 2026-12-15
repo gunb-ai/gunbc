@@ -8,11 +8,6 @@ import extdeps.external_authority { ExternalAuthority, ExternalModelScope, Exter
 import extdeps.huggingface.hub { HubRepoId, HubModelRepo, hub_repo_https_uri }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-// QWEN3.8-FLASH-NEXT AS THE MODEL'S OWN AUTHORITY: the architecture facts its config.json states, and
-// nothing about any engine, image or card that serves it (those are observations of this repository, in
-// gunbc.serving, gunbc.design_argument::external_upstreams external upstream decomposition). The subject is the NVFP4 checkpoint
-// the lab publishes, because that is the artifact whose config.json carries the quantization the serving
-// recipes load.
 data flash_next_nvfp4_hub_repo: HubRepoId = HubRepoId {
   kind: HubModelRepo,
   path: "local-inference-lab/Qwen3.8-Flash-Next-NVFP4" as NonEmptyStr,
@@ -34,20 +29,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: [],
 }
 
-// TWO STANDINGS, BECAUSE TWO READINGS. On 2026-10-21 this repository fetched the repository's config.json
-// and read the fields in the first group below (a fetch summarises; the file was not retained). The
-// second group is the operator's transcription of the same config.json and of two derived totals; this
-// repository has not re-read it, so it stays TranscribedUncited rather than borrowing the first group's
-// citation. The model family is Qwen4ExpForConditionalGeneration (model_type qwen4_exp), which is why the
-// engine's refusal text says Qwen4Exp.
-//
-// GDN is Gated DeltaNet linear attention: constant-size recurrent state per layer, no per-token KV. QSA is
-// the sparse-attention layer: it keeps a per-token KV and reads at most indexer_budget_tokens of it per
-// step, chosen by an indexer. Which layer kinds exist and how many is what decides KV bytes per token.
-//
-// MTP: the config declares ONE multi-token-prediction layer; "MTP-3" in the serving recipe is the
-// speculative-decode draft depth the engine is launched with, which is an engine setting and lives with
-// the observation, not here.
 type FlashNextArchitecture {
   layer_count: Nat
   hidden_size: Nat
@@ -107,26 +88,14 @@ data qwen3_8_flash_next_architecture: FlashNextArchitecture = FlashNextArchitect
   transcribed_standing: TranscribedUncited { read_obligation: flash_next_transcribed_obligation },
 }
 
-// KV BYTES PER TOKEN OF THE QSA LAYERS, DERIVED FROM THE ARCHITECTURE: K and V, each kv_heads x head_dim
-// elements, in every QSA layer, at a given element width. The GDN layers contribute none (their state does
-// not grow with context) and the indexer's own cache is a separate term the engine decides.
-// (review 84955: element_bytes and the result ride std.measure's ByteSize, the same carrier every other
-// byte quantity in this split uses — no locally minted per-token byte alias; the denominator, per token,
-// lives in the fn name.)
 fn flash_next_qsa_kv_bytes_per_token(arch: FlashNextArchitecture, element_bytes: ByteSize) -> ByteSize {
   byte_size(count: arch.qsa_layers * 2 * arch.kv_heads * arch.head_dim * byte_size_count(b: element_bytes))
 }
 
-// INDEXER CACHE BYTES PER TOKEN, DERIVED FROM THE CONFIG (ModelOutput): one indexer KV head of indexer_head_dim per QSA
-// layer, compressed by indexer_compress, at a given element width (384 at FP8, 768 at BF16). Per-block scale bytes, if the
-// cache stores them, are not in the config and stay a declared frontier.
-// (review 84955: same carrier treatment as the QSA fn above.)
 fn flash_next_indexer_kv_bytes_per_token(arch: FlashNextArchitecture, element_bytes: ByteSize) -> ByteSize {
   byte_size(count: arch.qsa_layers * arch.indexer_kv_heads * arch.indexer_head_dim / arch.indexer_compress * byte_size_count(b: element_bytes))
 }
 
-// PARAMETERS HELD BY ROUTED EXPERTS: gate, up and down projections (3 x hidden x moe_intermediate) per
-// expert, per layer. This is derived from the config and is what the decode-step byte count multiplies.
 fn flash_next_params_per_routed_expert(arch: FlashNextArchitecture) -> Nat {
   3 * arch.hidden_size * arch.moe_intermediate_size
 }

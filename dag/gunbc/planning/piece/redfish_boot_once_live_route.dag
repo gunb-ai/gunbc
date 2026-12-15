@@ -1,0 +1,15 @@
+module gunbc.planning.piece.redfish_boot_once_live_route
+
+import gunbc.planning.piece { Piece, pid, seed_tests }
+import gunbc.planning.piece.boot_once_one_judgment { boot_once_one_judgment }
+
+data redfish_boot_once_live_route: Piece = Piece {
+  id: pid(s: "redfish-boot-once-live-route"),
+  name: "A Redfish controller boots from the network once through an executing route",
+  produces: [],
+  needs: [boot_once_one_judgment.id],
+  checks: [
+    seed_tests(module_path: "test.claim.host.managed_host_boot_once_witness", anchor: "w_a_mismatched_read_back_resets_nothing"),
+    seed_tests(module_path: "test.claim.bmc.redfish_network_boot_witness", anchor: "boot_options_collection_reads_every_member_it_publishes"),
+  ],
+}

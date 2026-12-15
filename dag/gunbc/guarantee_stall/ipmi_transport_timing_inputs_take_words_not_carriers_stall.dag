@@ -4,14 +4,6 @@ import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
 import gunbc.guarantee_stall { GuaranteeStall, BoundedPopulation, climbs_when }
 import gunbc.rung_climb { ClimbableButUnbuilt }
 
-// THE TYPED HOME OF THE RUNG STATEMENT that the header comment of extdeps/bmc/ipmi.dag ("RUNG, STATED
-// EXACTLY") and the door comment of gunbc.machine_intake.bmc_read_policy only POINT AT (review 95184,
-// 2026-11-13; gunbc.design_argument::source_annotations: an invariant or status belongs in a typed
-// carrier, and "the project reserves the right to delete any comment at any time"). The class: the
-// authenticated ipmitool operations take their retry bound and deadline as NonEmptyStr INPUTS, so a
-// caller that bypasses the checked doors can spell "0" -- which ipmitool(1) and timeout(1) read as NO
-// bound -- and positivity today holds by the doors, the single-row policy and the witnesses, not by
-// the transport signature.
 data ipmi_transport_timing_inputs_take_words_not_carriers_stall: GuaranteeStall = GuaranteeStall {
   subject: "the authenticated ipmitool operations take retry_bound_retries, retry_bound_timeout, deadline and kill_after as NonEmptyStr transport inputs, so positivity at the transport is enforced by the checked doors, the one-row policy and the witnesses rather than by the signature a bypassing caller writes against",
   current: Mitigatable,

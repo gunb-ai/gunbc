@@ -3,24 +3,11 @@ module gunbc.durable_create_once
 import std.types { String, Bool }
 import extdeps.filesystem.filesystem_io { Filesystem, filesystem_listing_observation, filesystem_create_new, FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused, FilesystemCreated, FilesystemCreateTargetOccupied, FilesystemCreateRefused, FilesystemCreateKindUnrecognized }
 
-// CONFORMANCE (gunbc.design_argument::conformance). The home model for "write only if the slot is absent" is std.durable_compare_and_set CasExpectation
-// ExpectSlotAbsent over gunbc.durable_cas_file_store. This module DIVERGES, with a stated reason: the RECORD_DIR ruling keeps each
-// store's existing on-disk format, and the CAS slot format would change the bytes of every record already on a host. Dissolution:
-// each store's FormatConsolidation follow-up moves it onto the slot store; this module is deleted when the last store moves.
-// Residual: the stores are still built over a path a holder of the record can read, recorded at
-// gunbc.recurring_failure_mode a_slot_store_is_built_over_a_literal_path_by_any_module (no new row).
-// THE ONE CREATE-ONCE PROCEDURE and the one directory admission, shared by every sealed create-once record store
-// (the grant-exceeded, microVM receipt and post-start evidence stores). Each store keeps its own seal, mint and key in its
-// declaring module and passes the path it derived; the effect, its typed classification and the readback live here once
-// (gunbc.design_argument::earliest_unjustified_boundary: the second local implementation of one rule is the trigger, and there were three). This module takes a
-// path and runs its own effect; it takes no outcome and returns no success from one.
 type CreateOnceRecording
   = CreateOnceRecorded { path: String }
   | CreateOnceAlreadyRecorded { path: String }
   | CreateOnceRefused { path: String, cause: String }
 
-// CREATE-ONCE, THEN READ BACK. Recorded only when the file reads back carrying exactly the bytes committed; an occupied
-// path is AlreadyRecorded and is never overwritten; every other refusal carries its cause.
 fn create_once_record(path: String, content: String) -> CreateOnceRecording {
   let w = Filesystem.WriteCreateNew(path: path, content: content)
   match filesystem_create_new(path: w.path, success: w.success, error: w.error, error_kind: w.error_kind) {
@@ -39,8 +26,6 @@ type DirectoryAdmission
   = DirectoryAdmitted
   | DirectoryNotAdmitted { detail: String }
 
-// The listing a mint hands its seal comes from the real read: the directory subject is admitted and listed, and a
-// refusal at either step is a typed detail naming the directory by `label`.
 fn directory_admission(directory: String, label: String) -> DirectoryAdmission {
   let listing = Filesystem.List(path: directory)
   match filesystem_listing_observation(directory: directory, success: listing.success, entries: listing.entries, error: listing.error) {

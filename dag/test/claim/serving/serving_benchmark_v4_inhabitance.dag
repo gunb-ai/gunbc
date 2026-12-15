@@ -20,20 +20,6 @@ import extdeps.linux.proc_cpuinfo { parse_proc_cpuinfo, ProcCpuinfoParsed, ProcC
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// THE INHABITANCE CLAIM OF THE PER-REQUEST BOUNDARY (gunbc.design_argument::witness_one_interface, the pairing obligation). The
-// receipt witness supplies request/v4 lines; this claim reads lines the kit itself wrote against the srv3
-// Strata upstream (IQ3_S on 2x RTX 2000 Ada) with the engine's cgroup mounted: gunbc-private
-// tools/gpu-bench/runs/v4-smoke-srv3-strata.jsonl at bc50f631d0cdf65b953ccf69cd3b69802277107d (S=2,
-// levels 1 and 2, one round each, CTX 8000, DELTA_TOKENS 2000, MAX_TOKENS 128), copied byte for byte. It
-// asserts the ROUTE: the real lines parse, a version of the run's own shape ADMITS them through every
-// check (prime band, server-token delta read from prompt growth, common submission, distinct session
-// texts, engine counters on every row), the quantities and the engine's CPU and memory come out at the
-// values the rows imply, and serving-benchmark/1 refuses the same run as a different workload. Deleting
-// the file makes these claims red.
-//
-// The serving cell and GPU telemetry here are supplied: their first real producer is the srv3 realization
-// (work item node://adhoc-ffb4b5c7-4a5, PR 2), whose receipt adds the cell's inhabitance claim.
-
 data kit_v4_run_path: String = "fixtures/gpu_bench/v4_smoke_srv3_strata/v4-smoke-srv3-strata.jsonl"
 
 fn kit_rows() -> List<GpuBenchRequestV4> {
@@ -43,8 +29,6 @@ fn kit_rows() -> List<GpuBenchRequestV4> {
   }
 }
 
-// The smoke run's own shape: primes of 6,361 and 6,353 tokens (band 100 bp around 6,357), 2,000 server
-// tokens of delta, 128 tokens out.
 data smoke_version: ServingBenchmarkVersion = ServingBenchmarkVersion {
   name: "serving-benchmark/smoke-shape" as NonEmptyStr,
   workload: ServingBenchmarkWorkload {
@@ -77,10 +61,6 @@ test fn the_kit_run_parses_all_five_lines() -> Bool {
   count(kit_rows()) == 5
 }
 
-// Expected values are the floor arithmetic over the committed timestamps and counters: level 1 is one
-// request, 128 tokens over 3.542952 s; level 2 is 256 tokens from the round's common submission to its
-// last completion, 6.122524 s. The engine ran 6.66 and 6.12 busy threads (6 pool workers), and
-// memory.current, page cache included, was ~105 GiB at its largest boundary reading.
 test fn the_kit_run_is_admitted_against_its_own_shape() -> Bool {
   match admit_serving_benchmark_run(version: smoke_version, observation: observation()) {
     ServingBenchmarkRunRefused { gaps: _ } => false
@@ -117,12 +97,6 @@ test fn serving_benchmark_v1_refuses_the_smoke_run_as_another_workload() -> Bool
   }
 }
 
-// ── THE CELL'S CPU READING, FROM THE HOST'S OWN /proc/cpuinfo ───────────────────────────────────
-//
-// The first 40 lines of srv3's /proc/cpuinfo, captured raw (gunbc-private tools/gpu-bench/captures/
-// srv3-2026-10-25, raw.txt section 4): arm64 prints the MIDR fields and no model name. Part 0xd0c is
-// read as 3340 and kept as the number; the logical CPU count is the processor entries present, five in
-// this head (the full file lists 128).
 data srv3_cpuinfo_head_path: String = "fixtures/serving_benchmark/srv3_captures_2026_10_25/proc_cpuinfo_head.txt"
 
 test fn srv3_cpuinfo_reads_as_arm_midr() -> Bool {

@@ -26,8 +26,6 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data boot_id: String = "aaaaaaaa-0000-4000-8000-000000000001"
 
-// A FleetSsh transport to a host, built the way production builds it (fleet_locus_ssh_target), over the
-// hermetic sealed context. Absent when the context or the target does not resolve.
 fn fleet_transport_to(host: HostIdentity) -> HostEffectTransport? admit_callers: [
   decl_ref(module_path: "test.claim.host.host_bound_transport_witness", decl_name: "a_transport_to_another_machine_is_not_bound_to_the_swept_host"),
   decl_ref(module_path: "test.claim.host.host_bound_transport_witness", decl_name: "a_transport_to_the_swept_host_is_bound_to_it_and_admits_its_boot"),
@@ -53,8 +51,6 @@ fn target_of(host: HostIdentity) -> SshTarget? {
 
 fn boot_read() -> HostOperationOutcome { HostOperationObserved { stdout: concat(boot_id, "\n"), success: true, stderr: "" } }
 
-// WRONG-HOST RED: a transport to srv2 -- a machine that is not the swept managed host -- never becomes a
-// host-bound transport, so no CurrentBootEvidence can be minted from it for mtcollins1 or for anything.
 test fn a_transport_to_another_machine_is_not_bound_to_the_swept_host() -> Bool {
   match fleet_transport_to(host: operator_host_srv2) {
     Absent => false
@@ -66,8 +62,6 @@ test fn a_transport_to_another_machine_is_not_bound_to_the_swept_host() -> Bool 
   }
 }
 
-// POSITIVE CONTROL, through the real acceptance path: the transport to mtcollins1 binds to mtcollins1, the
-// observer's continuation mints evidence for THAT host from the read, and the capture join admits it.
 test fn a_transport_to_the_swept_host_is_bound_to_it_and_admits_its_boot() -> Bool {
   match fleet_transport_to(host: operator_host_mtcollins1) {
     Absent => false
@@ -94,7 +88,6 @@ test fn an_address_no_managed_host_answers_at_or_a_non_host_transport_binds_noth
       match fleet_ssh_execution_context_hermetic_witness_fixture() {
         Absent => false
         Present { value: ctx } =>
-          // the same host name at another port is a different sshd
           (match host_bound_transport_of(transport: FleetSsh {kind: ProbeLeg, target: SshTarget { address: socket_address(host: t.address.host, port: 2222), principal: t.principal }, context: ctx }) {
             HostBoundTransportRefused { cause: _ } => true
             HostBoundTransportResolved { bound: _ } => false
@@ -109,8 +102,6 @@ test fn an_address_no_managed_host_answers_at_or_a_non_host_transport_binds_noth
   })
 }
 
-// THE JOIN IS PARAMETRIC IN THE HOST SET: over {srv2, mtcollins1} each host's own target selects exactly
-// that host, so a second managed host would be told apart from the first with no edit to the join.
 test fn the_join_is_disjoint_across_hosts() -> Bool {
   match target_of(host: operator_host_srv2) {
     Absent => false

@@ -1,40 +1,5 @@
 module gunbc.integration_concern.v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope
 
-// THE CHECKER ACCEPTS A BUILTIN-ARMED BARE HEAD THAT DENOTES NOTHING. Found by royal-ant-594 in the
-// review of #17427 (2026-12-05) and pinned by #17468: a call head that is a bare name, is a member of
-// the checker's builtin spelling set, and has NO declaration in scope is resolved by the checker and
-// refused by nobody until the interpreter reaches the call. `test.claim.imported_seam_builtin_record_witness::the_bare_seam_head_is_resolved_by_the_builtin_arm_not_refused_by_the_frontend`
-// measures the frontend's answer over such a source as `blocking_total == 0`; the refusal
-// ("no host realization for {owner}.{func_name} ({primitive_name})", read by its formatter: the prefix
-// is the CALL SITE's owner and head, the parenthesized name the recorded primitive) is produced only in
-// `eval_call` (src/v1/stage0/src/v1_interpreter.rs), and only for a head whose primitive the host table
-// declines -- a host-realized one silently ANSWERS from the record instead. This is the v1 counterpart of
-// the v2 ambient tables #17423 deleted: a name bound by membership in a spelling list rather than to the
-// unique declaration that carries it.
-//
-// WHY IT IS A FORK AND NOT A MISSING NAME. Two authorities answer the same question -- "what does this
-// bare head denote". `v1.compiler.infer_method::builtin_function_registry`, read through
-// `builtin_signature` by `bare_call_non_declaration_binding`, answers it by MEMBERSHIP IN A SPELLING SET:
-// a leaf name present in that `Map<String, BuiltinSignature>` denotes that builtin.
-// `v1.compiler.infer_lookup::census_declaration_identity` answers it by the DECLARATION CENSUS: the
-// declaration in scope whose leaf name is this, one provider or none. The census's answer does not decide
-// the question -- the spelling set's does. Where the census answers `Absent`, the `BuiltinFunction` arm of
-// `call_target_for_direct_call` still resolves the head, to
-// `BuiltinCallableResolved { primitive_name: func_name, declared: none }`; the census is consulted only to
-// fill `projected_from` when it happens to have an answer. So the same bare head denotes a builtin to the
-// checker and nothing at all to the census, both verdicts stand, and nothing keeps them in agreement
-// except that one of them is asked first. The record's completeness -- whether `projected_from` is
-// present -- is the ONLY thing that separates this head from the same head with its declaration imported,
-// and both are clean compiles, so nothing at the frontend can tell the two apart.
-//
-// THE SEMANTIC HOME is the declaration census and one-provider identity: a bare head means the unique
-// declaration that carries the name, or it is a compile refusal. The nodes that own that switch-over are
-// `declaration-identity-switchover` and `v1-one-type-checker`, carried as rows of
-// #gunbc.roadmap.roadmap_authority::declared_roadmap_nodes. This row asserts the fork and the home, not
-// the route: whether the repair is the checker refusing an un-censused builtin head or the builtin arm
-// ceasing to be an independent answer is the switch-over's call, taken with the v1-one-type-checker
-// consolidation. Recorded, not fixed here: this PR changes no source, and the row's disposition is Open.
-
 import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
 import std.types { CommitSha }
@@ -43,23 +8,12 @@ import gunbc.integration_concern {
   v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope_authorities,
 }
 
-// The main revision the finding was made against: the merge of #17427, whose review found it.
 data v1_builtin_armed_bare_head_finding_revision: CommitSha = "bbb4a1423014803424ca484b78b54402fdc217ca"
 
-// The main revision the finding was reproduced against and pinned at: the merge of #17468, which restated
-// the bare-seam control to the ruling and left the frontend half exactly as this row records it.
 data v1_builtin_armed_bare_head_pinning_revision: CommitSha = "5584548f87c29e9450f9eb1bf6393ad97399a889"
 
-// The revision the V2 counterpart of this class was measured and pinned at: the commit that landed PR #17613 on
-// main (e481e99ca79), which carries the plan gunbc.plans.host_seams_realize_by_identity's identity-keyed dynamic
-// seam-decision arm. Its owner ruled there that that arm does NOT decide this class, and a control was added for
-// what the v2 route actually does with a minted call-site identity.
 data v1_builtin_armed_bare_head_v2_counterpart_revision: CommitSha = "e481e99ca7971b16f2c21ed6943841d747862e0c"
 
-// The revision the LEGACY AMBIENT-BARE SPELLING EXCEPTION was introduced at: the discriminant-waiver
-// sweep (#17683) folds the infer-route waiver onto the resolved DeclarationRef identity and adds the
-// bounded spelling exception arm v1.compiler.infer::discriminant_bare_legacy_exception, authorized by the
-// names-series ruling and bounded (structurally) as recorded in the sighting below.
 data v1_builtin_armed_bare_head_discriminant_sweep_revision: CommitSha = "f595aa9108ccad6d3b9d546ecdfb84e0c74e4ce0"
 
 data v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope: IntegrationConcern = IntegrationConcern {

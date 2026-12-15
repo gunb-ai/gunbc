@@ -123,22 +123,12 @@ test fn witness_srv3_memory_high_knob_grounds_authority() -> Bool {
   }
 }
 
-// An overrun is killed at the maximum, not slowed below it
-// (#gunbc.design_ruling::slot_memory_overrun_crashes_not_throttles), so the slot srv3 converges
-// to carries no throttle band: memory.high is the same byte count as memory.max, and that count still
-// clears the CI floor's measured minimum viable budget.
 test fn witness_srv3_memory_high_is_the_max_with_no_throttle_band() -> Bool {
   let desired = gunbc_runner_slot_desired()
   byte_size_count(b: desired.memory_high) == byte_size_count(b: desired.memory_max)
     && byte_size_count(b: desired.memory_high) >= byte_size_count(b: gunbc_floor_minimum_viable_armed_budget)
 }
 
-// srv3's converge reloads by standing up a fresh tree, and the claim now reads its OWN enrollment row
-// (R4, gunbc.plans.fleet_machine_authority): the apply mode is a column on
-// gunbc.fleet.fleet_enrollment's HostEnrollmentIntent, not a comparison in gunbc.host.host_converge,
-// so the claim reads the row instead of calling the deleted gunbc_apply_mode_for_host. The
-// roster-absent side of the same claim lives in dag/test/claim/fleet/fleet_enrollment_policy_witness.dag,
-// where it executes; it does not belong here, where the module has no import block at all.
 test fn witness_srv3_apply_mode_is_fresh_standup() -> Bool {
   match apply_mode_for_host(host: operator_host_srv3) {
     Present { value: mode } => converge_apply_mode_label(m: mode) == "fresh_standup"
@@ -159,16 +149,6 @@ test fn witness_srv3_memory_knobs_precede_runner_width_widen() -> Bool {
 test fn witness_provision_routes_through_host_effect_apply() -> Bool {
   provision_runner_memory_caps_routes_through_host_effect_apply()
 }
-
-// witness_provision_apply_interprets_per_slot_memory_cap WAS HERE, and it was green by
-// INTERPRETATION only — it asserted that a PerSlotMemoryCap knob lowers to a non-empty shell
-// body, which is now precisely the thing that must not happen. Its subject (the converge-side
-// apply arm) is deleted, so the witness goes with it rather than being inverted into an
-// assertion that the arm is missing: the arm's absence is established by the module being gone,
-// not by a test that could be satisfied by a stub. The knob-selection half it also exercised is
-// still covered by witness_srv3_memory_knobs_precede_runner_width_widen above, which asserts both
-// memory knobs are present (from the standup policy, not the caps-only selection) and does not
-// touch apply at all.
 
 test fn witness_readback_verdict_drifts_RED_when_live_mismatch() -> Bool {
   match runner_memory_cap_readback_verdict(
@@ -191,4 +171,3 @@ test fn witness_readback_verdict_drifts_RED_when_live_mismatch() -> Bool {
     Present { value: VerdictAbsent } => false
   }
 }
-

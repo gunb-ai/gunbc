@@ -12,49 +12,12 @@ import extdeps.uri { Uri }
 import product.data_category { PersonalIdentity }
 import product.data_class { Classified, classify_personal_identity }
 
-// THE PRINCIPAL AUTHORITY (owner directive 2026-09-25, lane A1). A gunbc principal is a
-// projection of VERIFIED external authentication evidence, never an independently authored
-// identity. PrincipalRef { authority, namespace, subject } is the one qualified-principal
-// carrier (docs/plans/qualified-subject-identity.md): every object names itself with one
-// construction while preserving its owning authority.
-//
-// TWO AUTHORITIES EXIST TODAY, exactly the two the directive names:
-//
-//   principal:google-oidc/accounts/<sub>   -- a human; authority google-oidc denotes the issuer
-//     https://accounts.google.com, and subject is the ID token's sub claim. A human PrincipalRef
-//     is mintable ONLY by mint_human_principal_from_verdict, whose sole input is an
-//     OidcIdTokenVerdict from extdeps.auth.oidc.verify_oidc_id_token: signature/JWKS, iss, aud,
-//     exp, nonce, email_verified, hd == gunb.ai, each check a typed refusal arm. There is NO
-//     principal_from_email and no other constructor of a human PrincipalRef anywhere in gunbc:
-//     the a3fd5eb shape (subject := email) is unconstructible here, stated as a fact about the
-//     module's vocabulary rather than as a convention.
-//   principal:gunbc/workflows/fabric       -- the ONE internal workflow principal. fabric@gunb.ai
-//     is its display alias (fabric_display_alias): a rendering string, never a Google user,
-//     never model-specific, never an identity input.
-//
-// THE CONSEQUENCES THE DIRECTIVE REQUIRES ARE CONSTRUCTION, not comments. Same sub + changed
-// email = same principal: the mint reads only claims.subject, and the changed email lands in
-// the mutable VerifiedOidcProfileSnapshot. Same email + different sub != same principal: nothing in the
-// mint reads email. Avatar/directory failure cannot affect an authorization verdict: the mint
-// and every write law in gunbc.auth.request_authentication read the PrincipalRef and the
-// session, never the profile.
-//
-// THE PREDECESSOR SKETCH IS FOLDED, not kept beside: the open OidcProjectedPrincipal /
-// PosixProjectedPrincipal / GunbcPrincipal / PrincipalProjection carrier (whose boundary the
-// old module comment recorded as OPEN, review 65270) is replaced by the verdict-sealed mint
-// below. The posix projection arm had no production consumer; the directive's authority roster
-// names the google-oidc human and the fabric workflow, and a third arm would be a second name
-// for a fact no consumer demands (gunbc.design_argument::consumption).
-
 type PrincipalRef {
   authority: NonEmptyStr
   namespace: NonEmptyStr
   subject: NonEmptyStr
 }
 
-// THE TWO AUTHORITY NAMES AND THEIR NAMESPACES, as data: the label spelling in the ruling
-// (principal:google-oidc/accounts/<sub>, principal:gunbc/workflows/fabric) is derived from these
-// rows by principal_ref_label, never re-spelled at a consumer.
 data google_oidc_principal_authority: NonEmptyStr = "google-oidc" as NonEmptyStr
 
 data google_accounts_principal_namespace: NonEmptyStr = "accounts" as NonEmptyStr
@@ -65,33 +28,18 @@ data gunbc_workflows_principal_namespace: NonEmptyStr = "workflows" as NonEmptyS
 
 data fabric_workflow_principal_subject: NonEmptyStr = "fabric" as NonEmptyStr
 
-// THE HOST-ACCOUNT AUTHORITY: a POSIX account on a named host, attested by the kernel of that host
-// (SO_PEERCRED on a unix-socket listener), is a principal under this authority, never under
-// google-oidc. The namespace names the host whose passwd database resolves the subject; the subject is the account name.
 data host_account_principal_authority: NonEmptyStr = "host-account" as NonEmptyStr
 
 data srv1_host_accounts_principal_namespace: NonEmptyStr = "srv1" as NonEmptyStr
 
-// THE ISSUER THE google-oidc AUTHORITY DENOTES. PrincipalRef.authority carries the short
-// authority name; this row binds it to https://accounts.google.com once, and the gunb.ai login
-// policy (gunbc.auth.google_workspace_login) cites THIS row as its verdict policy's expected
-// issuer, so the issuer string is authored in exactly one place.
 data google_oidc_issuer: NonEmptyStr = "https://accounts.google.com" as NonEmptyStr
 
-// THE ONE INTERNAL WORKFLOW PRINCIPAL. Fabric's writes name this principal and authenticate by
-// Fabric's own service evidence (gunbc.auth.request_authentication.FabricServiceEvidence) --
-// never by a human Google session, which a service writer cannot present as workload identity:
-// the two evidence arms are different constructors of the request-security context.
 data fabric_workflow_principal: PrincipalRef = PrincipalRef {
   authority: gunbc_principal_authority,
   namespace: gunbc_workflows_principal_namespace,
   subject: fabric_workflow_principal_subject,
 }
 
-// THE DISPLAY ALIAS IS RENDERING VOCABULARY, not identity: the assignee picker and notification
-// rows spell the workflow principal fabric@gunb.ai, and the alias is the one string they use.
-// Nothing mints a principal from it; nothing matches a principal against it. The selector the
-// tracker interface accepts is owned by extdeps.google.issue_tracker (issue_assign_fabric_*).
 data fabric_display_alias: NonEmptyStr = "fabric@gunb.ai" as NonEmptyStr
 
 fn principal_ref_eq(a: PrincipalRef, b: PrincipalRef) -> Bool {
@@ -100,10 +48,6 @@ fn principal_ref_eq(a: PrincipalRef, b: PrincipalRef) -> Bool {
     && (a.subject as String) == (b.subject as String)
 }
 
-// THE RULING'S LABEL SPELLING, derived: principal:<authority>/<namespace>/<subject>. Event
-// history written before the v3 migration carries this label beside the v2 email form, so the
-// durable record of an authenticated write names the stable principal in a spelling the A4 lane
-// promotes to the typed PrincipalRef.
 fn principal_ref_label(p: PrincipalRef) -> String {
   join(
     [
@@ -118,9 +62,6 @@ fn principal_ref_label(p: PrincipalRef) -> String {
   )
 }
 
-// THE LABEL PARSE, the inverse spelling the v3 event codec decodes with: exactly three non-empty
-// segments after the principal: marker, else none — a malformed label refuses rather than
-// guessing, so a corrupt event is unreadable, never mis-attributed. No whitespace anywhere.
 fn principal_ref_parse_label(s: String) -> PrincipalRef? {
   let t = trim(s)
   if starts_with(s: t, prefix: "principal:") {
@@ -152,21 +93,10 @@ fn principal_ref_parse_label(s: String) -> PrincipalRef? {
   }
 }
 
-// ── The display arm: a principal is named, or it is undisplayable ──────────────────────────────
-// OPERATOR DIRECTION 2026-11-15, recorded as gunbc.design_ruling::rendered_principals_are_never_raw:
-// a raw principal identifier on a RENDERED surface is an error in every case. The label above is the
-// WIRE spelling — what principal_ref_parse_label reads back, what the stores key on, what a mention
-// URI carries — and it stays exactly there. What a human-facing surface renders is decided here: the
-// surface either has a name for the principal, or the principal is UNDISPLAYABLE and the surface
-// shows the marker. There is no third arm, so no surface can reach a label by forgetting one; the
-// cannot-name case is a typed value rather than a silent fallback (gunbc.design_argument::fail_closed).
 type PrincipalUndisplayableReason = PrincipalHasNoStoredProfile | PrincipalProfileCarriesNoName
 
-// THE MARKER, one spelling for every surface: the words that go where the name would go. They name
-// the failure and carry no identifier.
 data principal_undisplayable_marker: String = "unrecognized principal"
 
-// WHY, stated once, for the tooltip a located marker carries. Two causes, one marker.
 fn principal_undisplayable_note(reason: PrincipalUndisplayableReason) -> String {
   match reason {
     PrincipalHasNoStoredProfile => "no stored profile for this principal"
@@ -174,17 +104,6 @@ fn principal_undisplayable_note(reason: PrincipalUndisplayableReason) -> String 
   }
 }
 
-// ── The sealed human-principal mint ────────────────────────────────────────────────────────────
-// THE CONSTRUCTION WALL the directive names. The input is a VERDICT, not claims: an
-// OidcIdTokenVerdict is only produced by verify_oidc_id_token, whose first arm is the
-// realization-supplied signature check and whose remaining arms are iss/aud/exp/nonce/
-// email_verified/hd. The mint reads ONLY claims.subject for the subject (a JwtStringOrUri
-// projected to its wire form), so email, name and picture can change without minting a new
-// principal, and a different sub under the same email mints a different principal. The
-// admit_callers roster is the second half of the wall: the production caller is
-// gunbc.auth.session.mint_authenticated_session (the session mint turns a completed login into an
-// AuthenticatedSession seated on this principal), and the witness wrapper admitted beside it is
-// the boundary's executed evidence.
 type HumanPrincipalMint
   = HumanPrincipalMinted { principal: PrincipalRef }
   | HumanPrincipalRefused { cause: OidcIdTokenRefusal }
@@ -208,9 +127,6 @@ fn mint_human_principal_from_verdict(verdict: OidcIdTokenVerdict) -> HumanPrinci
   }
 }
 
-// Verified OIDC facts are an immutable login observation. The only mutable durable
-// profile is gunbc.auth.profile_projection.VerifiedOidcProfileSnapshot; this snapshot has no
-// update function or revision counter and cannot be a competing directory store.
 type VerifiedOidcProfileSnapshot {
   principal: PrincipalRef
   primary_email: Email?
@@ -249,16 +165,6 @@ fn observe_verified_oidc_profile(verdict: OidcIdTokenVerdict) -> VerifiedOidcPro
   }
 }
 
-// ── The classified-claims ingest boundary ──────────────────────────────────────────────────────
-// WHERE THE STANDARD CLAIMS ENTER THE PROGRAM, at the verdict rather than at raw claims: the
-// personal-identity classification (product.data_class classify_personal_identity, whose
-// admit_callers roster names THIS declaration) now happens only behind the same wall as the
-// principal mint, closing the boundary the predecessor module recorded as open (review 65270).
-// Rung honesty (gunbc.design_argument::guarantee_ladder): on the interpretation path a witness may still construct the
-// realization-supplied signature input, so this wall is a typed decision, rung 1-2, with the
-// construction wall arriving as the production JWKS realization (frontier:
-// extdeps.auth.oidc.oidc_jwks_verification_frontier) -- no production login path exists until
-// then, and none is claimed.
 type VerifiedOidcProjection {
   principal: PrincipalRef
   standard: Classified<PersonalIdentity, OidcStandardClaims>

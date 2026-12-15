@@ -175,7 +175,7 @@ mod compiler_tests {
 
     #[test]
     fn parse_trivial_module() {
-        let tokens = tokenize(
+        let tokens = crate::v1_compiler_tokenize::tokenize_module(
             "module test\ntype Foo { x: Int }\n".to_string(),
             "test.dag".to_string(),
             crate::extdeps_languages_dag_syntax::dag_parse_environment(),
@@ -209,7 +209,7 @@ mod compiler_tests {
             .name("parse-multiline-two".to_string())
             .stack_size(8 * 1024 * 1024)
             .spawn(move || {
-                let tokens = tokenize(
+                let tokens = crate::v1_compiler_tokenize::tokenize_module(
                     src.to_string(),
                     "test.dag".to_string(),
                     crate::extdeps_languages_dag_syntax::dag_parse_environment(),
@@ -306,18 +306,18 @@ mod compiler_tests {
             .stack_size(16 * 1024 * 1024)
             .spawn(|| {
                 let source = read_dag("src/v1/01_tokenize.dag");
-                let tokens = tokenize(
+                let tokens = crate::v1_compiler_tokenize::tokenize_module(
                     source,
                     "src/v1/01_tokenize.dag".to_string(),
                     crate::extdeps_languages_dag_syntax::dag_parse_environment(),
                 );
 
                 assert!(
-                    !tokens.is_empty(),
+                    !tokens.tokens.is_empty(),
                     "tokenizing 01_tokenize.dag should produce tokens"
                 );
 
-                let last = tokens.last().expect("should have tokens");
+                let last = tokens.tokens.last().expect("should have tokens");
                 assert!(
                     matches!(last.shape, crate::v1_std_core::TokenShape::ShEof),
                     "last token should be Eof, got {:?}",
@@ -356,7 +356,7 @@ mod compiler_tests {
     }
 
     fn is_body_shape(src: &str) -> Option<String> {
-        let tokens = tokenize(
+        let tokens = crate::v1_compiler_tokenize::tokenize_module(
             src.to_string(),
             "test.dag".to_string(),
             crate::extdeps_languages_dag_syntax::dag_parse_environment(),
@@ -400,7 +400,7 @@ mod compiler_tests {
             .name("parse-test-marker".to_string())
             .stack_size(8 * 1024 * 1024)
             .spawn(move || {
-                let tokens = tokenize(
+                let tokens = crate::v1_compiler_tokenize::tokenize_module(
                     src.to_string(),
                     "test.dag".to_string(),
                     crate::extdeps_languages_dag_syntax::dag_parse_environment(),
@@ -872,7 +872,7 @@ mod compiler_tests {
                     ),
                 );
                 let expected_left = crate::v1_compiler_parse::parse_with_table_in_occurrence_scope(
-                    crate::v1_compiler_tokenize::tokenize(
+                    crate::v1_compiler_tokenize::tokenize_module(
                         left_source.content.clone(),
                         left_source.path.clone(),
                         crate::extdeps_languages_dag_syntax::dag_parse_environment(),
@@ -1079,7 +1079,7 @@ mod compiler_tests {
         let tail = concat!("  }\n", "}\n");
         let error_of = |body: &str| -> Option<String> {
             let src = format!("{}{}\n{}", head, body, tail);
-            let tokens = crate::v1_compiler_tokenize::tokenize(
+            let tokens = crate::v1_compiler_tokenize::tokenize_module(
                 src,
                 "ceiling_fixture.dag".to_string(),
                 crate::extdeps_languages_dag_syntax::dag_parse_environment(),
@@ -7245,7 +7245,7 @@ mod compiler_tests {
                 let phase1_diags = 0usize;
                 for source in &sources {
                     let t = Instant::now();
-                    let tokens = crate::v1_compiler_tokenize::tokenize(
+                    let tokens = crate::v1_compiler_tokenize::tokenize_module(
                         source.content.clone(),
                         source.path.clone(),
                         crate::extdeps_languages_dag_syntax::dag_parse_environment(),
@@ -7255,7 +7255,7 @@ mod compiler_tests {
                         "  tokenize {:>40}: {:>8.2?}  ({:>5} tokens, {:>6} chars)",
                         source.path,
                         elapsed,
-                        tokens.len(),
+                        tokens.tokens.len(),
                         source.content.len()
                     );
                     token_lists.push(tokens);
@@ -7457,7 +7457,7 @@ mod compiler_tests {
                 let t = Instant::now();
                 let mut token_lists = Vec::new();
                 for source in &sources {
-                    let tokens = crate::v1_compiler_tokenize::tokenize(
+                    let tokens = crate::v1_compiler_tokenize::tokenize_module(
                         source.content.clone(),
                         source.path.clone(),
                         crate::extdeps_languages_dag_syntax::dag_parse_environment(),
@@ -7720,7 +7720,7 @@ mod compiler_tests {
                 let mut modules = Vec::new();
                 let mut intern_table = crate::v1_std_core::empty_intern_table();
                 for source in &sources {
-                    let tokens = crate::v1_compiler_tokenize::tokenize(
+                    let tokens = crate::v1_compiler_tokenize::tokenize_module(
                         source.content.clone(),
                         source.path.clone(),
                         crate::extdeps_languages_dag_syntax::dag_parse_environment(),

@@ -6,11 +6,6 @@ import gunbc.live_deploy.serve_binary { AdmittedFixedServeBinary }
 import extdeps.http.server { HttpServerListenConfig }
 import extdeps.tailscale.serve { TailscaleServeEndpoint }
 
-// REBUILD A DEPLOYMENT SPEC WITH A DIFFERENT ADMITTED SERVE BINARY, IN ONE PLACE. The serve-unit
-// emitter witnesses and the collision-law witnesses both need to hold every other deployment
-// member fixed and vary ONLY the admitted binary (its path, its provenance arm); spelled once per
-// witness file the two suites could drift on which fields they preserved, which is the dual
-// representation gunbc.design_argument::single_authority forbids. Lives under dag/test/ so it cannot reach production.
 fn spec_with_serve_binary(base: DeploymentSpec, binary: AdmittedFixedServeBinary) -> DeploymentSpec {
   match base {
     DeploymentSpec { target: t, steps: s, names: n, service: svc, approval_broker: ab, instance_id: iid } =>
@@ -31,13 +26,6 @@ fn spec_with_serve_binary(base: DeploymentSpec, binary: AdmittedFixedServeBinary
   }
 }
 
-// OVERRIDE THE SURFACES THE SAME-HOST COLLISION LAW READS, IN ONE PLACE. The law
-// (gunbc.live_deploy.desired spec_same_host_surface_collision) is a nine-way disjunction over
-// names-surface fields; a per-clause witness needs to hold eight surfaces fixed and move exactly
-// one, and it must be able to move it BACK. Passing each surface's own current value rebuilds an
-// equal spec, so a claim restores one surface without a second mutation shape. Every surface the
-// law reads lives here and nowhere else; a future tenth axis joins this one rebuild point or the
-// per-clause suite goes red naming it. Lives under dag/test/ so it cannot reach production.
 fn spec_overriding_surfaces(
   base: DeploymentSpec,
   unit_name: NonEmptyStr,

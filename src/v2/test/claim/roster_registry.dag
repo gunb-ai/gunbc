@@ -27,13 +27,6 @@ import std.algebra { length }
 import v2.std.text { String }
 
 
-// Constructs the empty condition through the NON-LITERAL path deliberately.
-// The literal form `unbound_dissolution(description: "")` is refused at compile
-// now that the parameter is NonEmptyStr -- that is the wall. Refinement at
-// non-literal positions is still deferred, and that gap is exactly what the
-// downstream well-formedness guard defends, so this control has to reach it
-// through the gap to keep proving the guard works (gunbc.design_argument::guarantee_ladder (dissolution on climb): production
-// machinery dissolves on a climb, the evidence stays enrolled).
 fn synthetic_nonliteral_text(text: String) -> NonEmptyStr {
   concat(text, "")
 }
@@ -75,9 +68,6 @@ fn empty_trigger_registration() -> RosterRegistration {
   )
 }
 
-// Restored alongside the production guard, for the same reason: an empty
-// condition is still constructible, so this is the executing evidence that the
-// restored check refuses it.
 test fn roster_registry_red_control_empty_trigger_reds() -> Bool {
   roster_registry_nonstandard_count_from(
     registrations: [empty_trigger_registration()]

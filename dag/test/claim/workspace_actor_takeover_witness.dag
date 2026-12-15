@@ -49,22 +49,17 @@ fn is_cancel(d: WorkspaceActorTakeoverDecision?) -> Bool { match d { Present { v
 fn is_retain(d: WorkspaceActorTakeoverDecision?) -> Bool { match d { Present { value: TakeoverRetain { reason: _ } } => true _ => false } }
 fn is_recover(d: WorkspaceActorTakeoverDecision?) -> Bool { match d { Present { value: TakeoverRecoverHeld { reservation: _ } } => true _ => false } }
 
-// A dead actor with no hold: a wanted request re-arms acquisition, a retired one cancels it.
 test fn terminal_actor_without_hold_rearms_wanted_and_cancels_retired() -> Bool {
   is_rearm(d: decided(hold: HoldSlotAbsent, prior: PriorActorTerminal, retire: false))
   && is_cancel(d: decided(hold: HoldSlotAbsent, prior: PriorActorTerminal, retire: true))
 }
 
-// Discriminating red for the wedge's opposite failure: an actor that may still be running, or
-// whose standing cannot be read, is never replaced from an absent-hold observation alone.
 test fn live_or_unobservable_actor_is_never_replaced() -> Bool {
   is_retain(d: decided(hold: HoldSlotAbsent, prior: PriorActorRunning, retire: false))
   && is_retain(d: decided(hold: HoldSlotAbsent, prior: PriorActorRunning, retire: true))
   && is_retain(d: decided(hold: HoldSlotAbsent, prior: PriorActorUnobservable { reason: "fixture" }, retire: false))
 }
 
-// An UNOBSERVABLE holder (a legacy bare-id record maps to the same standing) retains the acquisition obligation
-// under BOTH intents: retirement does not fence an acquisition the elected actor may already have admitted.
 test fn unobservable_holder_retains_under_acquire_and_retire() -> Bool {
   is_retain(d: decided(hold: HoldSlotAbsent, prior: PriorActorUnobservable { reason: "legacy" }, retire: true))
   && is_retain(d: decided(hold: HoldSlotAbsent, prior: PriorActorUnobservable { reason: "legacy" }, retire: false))
@@ -72,7 +67,6 @@ test fn unobservable_holder_retains_under_acquire_and_retire() -> Bool {
   && is_cancel(d: decided(hold: HoldSlotAbsent, prior: PriorActorTerminal, retire: true))
 }
 
-// A bare pre-carrier InvocationID is its own typed reading, never a run and never garbage.
 test fn legacy_bare_actor_record_decodes_to_its_own_reading() -> Bool {
   let bare = serialize_json(v: json_object(members: [json_kv(key: "invocation", value: json_string(s: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))]))
   let junk = serialize_json(v: json_object(members: [json_kv(key: "invocation", value: json_string(s: "not-an-id"))]))
@@ -80,12 +74,10 @@ test fn legacy_bare_actor_record_decodes_to_its_own_reading() -> Bool {
   && (match workspace_recorded_actor_decode(generation: cas_generation_first(), wire: junk) { RecordedActorUnreadable { reason: _ } => true _ => false })
 }
 
-// An unreadable hold retains the obligation even when the actor is known dead.
 test fn unreadable_hold_retains_the_obligation() -> Bool {
   is_retain(d: decided(hold: HoldObservationUnavailable { cause: CasUnreadableReadRefused { detail: "fixture" } }, prior: PriorActorTerminal, retire: false))
 }
 
-// The exact hold the plan names is recovered rather than re-acquired; a foreign holder is retained.
 test fn matching_hold_recovers_and_foreign_hold_retains() -> Bool {
   match takeover_plan() {
     Absent => false
@@ -99,8 +91,6 @@ test fn matching_hold_recovers_and_foreign_hold_retains() -> Bool {
   }
 }
 
-// The slot unit's InvocationID decides the prior actor's standing; an observation of another unit or manager is
-// foreign to the holder and never terminal.
 test fn prior_actor_standing_follows_the_slot_invocation() -> Bool {
   let old = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   let new = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"

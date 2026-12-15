@@ -8,12 +8,6 @@ import gunbc.auth.managed_host_boot_federation {
   boot_federation_attribute_condition, boot_federation_principal_set, boot_federation_service_account_member,
 }
 
-// THE PROVISIONER IS ITS OWN MODULE, NOT PART OF THE FEDERATION'S FACTS. The workflow emission
-// (gunbc.fleet.fleet_converge_workflow) reads the admitted federation's provider resource, service account
-// and environment; it has no business depending on the out-of-band provisioning protocol, whose
-// closure (gunbc.auth.dedicated_federation_provision) would otherwise sit inside the workflow's closure.
-// It takes only an admitted gunbc.auth.managed_host_boot_federation ManagedHostBootFederation, so an
-// unprovisioned host has no record to provision.
 fn boot_dedicated_federation(f: ManagedHostBootFederation) -> DedicatedFederation {
   DedicatedFederation {
     label: join([f.host as String, " boot federation provision"], ""),
@@ -31,11 +25,6 @@ fn boot_dedicated_federation(f: ManagedHostBootFederation) -> DedicatedFederatio
   }
 }
 
-// Out-of-band: run by the grant administrator in their own session with a control-plane token
-// (gunbc.auth.access_token_source secret_access_token_path_env), the census's interim realization for
-// setIamPolicy (gunbc.auth.privileged_effect_registry interim_gcp_iam_adapter_unlanded). No workflow run
-// and no session relay performs it. Every provisioned pair, stopping at the first refusal.
-// An empty population refuses: a provisioner that provisioned nothing must not report success.
 fn managed_host_boot_federation_provision_with_supplied_token() -> ProcessExit {
   let feds = provisioned_boot_federations()
   if length(feds) == 0 {

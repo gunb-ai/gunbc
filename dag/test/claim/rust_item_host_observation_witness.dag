@@ -58,9 +58,6 @@ data planted_observed_tree: RustObservedTree = RustObservedTree { revision: "000
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE FIXTURES ARE SOURCE AND DIFF TEXT, NOT CONSTRUCTED OBSERVATIONS, wherever the property under
-// test belongs to the reader rather than to the join. A witness that hands the join a hand-built
-// item list proves the join and nothing about whether the items would ever have been found.
 data cli_run_path: String = "src/v1/stage0/src/cli_run.rs"
 
 data base_cli_run: String = "use std::fmt;\n\npub fn existing_helper() -> u32 {\n    1\n}\n"
@@ -98,9 +95,6 @@ fn live_of(head_content: String) -> LiveHandRustObserved {
   )
 }
 
-// THE HUNK HEADER IS GIT'S FORMAT AND THE ELIDED COUNT MEANS ONE. A reader that defaulted the count
-// to zero would report every single-line change as touching nothing, which is the empty-observation
-// narrow arriving through arithmetic rather than through a failure arm.
 test fn hunk_header_with_elided_count_means_one_line() -> Bool {
   match parse_hunk_header(header: "@@ -20,0 +21 @@ fn helper() -> bool { true }") {
     HunkRangeParsed { old_range: old_range, new_range: new_range } =>
@@ -116,9 +110,6 @@ test fn an_undecodable_hunk_header_refuses_rather_than_yielding_no_range() -> Bo
   }
 }
 
-// LONGEST PREFIX WINS. src/v1/stage0/src/bin/ is a subtree of src/v1/stage0/src/, so a first-match
-// reader gives every binary the library's namespace and the authored row order becomes silently
-// load-bearing.
 test fn the_bin_subtree_does_not_inherit_the_library_namespace() -> Bool {
   match rust_module_path_for_repo_path(repo_path: "src/v1/stage0/src/bin/claim_batch.rs") {
     RustModulePathProjected { module_path: path } => path == "v1_compiler.bin.claim_batch"
@@ -183,10 +174,6 @@ test fn an_added_item_is_reported_added_and_an_untouched_item_is_not_modified() 
   }
 }
 
-// A CHANGE INSIDE AN EXISTING ITEM IS A MODIFICATION AND NOT AN ADDITION, which is the arm that
-// decides whether this construction does anything: a worker can add a whole capability inside an
-// existing function without creating one item, and a reader that reported nothing there would
-// leave the freeze open through the largest functions in the seed.
 test fn a_body_edit_inside_an_existing_item_is_reported_modified() -> Bool {
   match change_of(head_content: head_with_modified_existing_item, new_ranges: [LineRange { start: 4, count: 1 }]) {
     RustItemChangeObserved {
@@ -207,9 +194,6 @@ test fn a_body_edit_inside_an_existing_item_is_reported_modified() -> Bool {
   }
 }
 
-// A CHANGED HAND-RUST FILE THE READER CANNOT PLACE REFUSES. It does not report an empty delta, and
-// this is the arm the whole carrier exists for: an unattributed change rendered as "nothing
-// changed" is silently uncovered, where a widen would merely be expensive.
 test fn a_changed_region_the_reader_cannot_attribute_refuses() -> Bool {
   match change_of(head_content: head_with_unreadable_region, new_ranges: [LineRange { start: 7, count: 3 }]) {
     RustItemChangeScanRefused { repo_path: path, line: _, line_text: _, detail: _ } => path == cli_run_path
@@ -224,12 +208,6 @@ test fn a_changed_region_the_reader_cannot_attribute_refuses() -> Bool {
   }
 }
 
-// A CHANGE INSIDE AN UNMODELED MACRO BLOCK REFUSES, AND THIS IS THE ARM MOST LIKELY TO HAVE BEEN A
-// FAIL-OPEN. The macro block scans cleanly -- the file is not refused, the following items are found
-// -- so the tempting answer for a line inside it is "no item changed", which is exactly the
-// empty-observation narrow: an arm added inside `macro_rules!` is hand-Rust growth that no roster
-// row names. The reader has no name for it, so the join stops the line rather than reporting
-// nothing, and the refusal names the macro.
 test fn a_change_inside_a_macro_block_refuses_rather_than_reporting_no_item() -> Bool {
   match change_of(head_content: head_with_macro_block_addition, new_ranges: [LineRange { start: 8, count: 1 }]) {
     RustItemChangeUnattributed { repo_path: path, line: line, detail: detail } =>
@@ -247,11 +225,6 @@ test fn a_change_inside_a_macro_block_refuses_rather_than_reporting_no_item() ->
   }
 }
 
-// A STATIC ADDED INSIDE thread_local! IS AN ADDED ITEM BY NAME. std documents the macro's body as a
-// sequence of static declarations (extdeps.rust.std_thread_local), so the declaration is nameable,
-// and the change is reported the way any added static is -- which is what lets the admission join
-// ask for its justification rather than stopping the line on a refusal (gunbc#12886's
-// JSON_ENCODE_NESTING).
 test fn a_static_added_inside_thread_local_is_reported_added_by_name() -> Bool {
   match change_of(head_content: head_with_thread_local_addition, new_ranges: [LineRange { start: 7, count: 3 }]) {
     RustItemChangeObserved {
@@ -308,10 +281,6 @@ test fn an_unjustified_addition_refuses_and_names_the_item() -> Bool {
   }
 }
 
-// THE ORIGIN RELATION'S FIXTURES. The item the roster already justifies, stated three ways: with a
-// bridge whose capability was already on base (prior by construction, no probe needed), with a
-// bridge whose capability was introduced in this very change (prior only if a probe says the model
-// epoch holds without the Rust), and with no bridge at all.
 data justified_addition_item: DeclarationRef = DeclarationRef {
   module_path: "v1_compiler.cli_run" as NonEmptyStr,
   decl_name: "classify_cli_wire" as NonEmptyStr,
@@ -351,12 +320,6 @@ data retro_modeled_addition_bridge: AuthorizedTemporarySeedBridge = AuthorizedTe
   current_boundary: "matches the host value representation field by field"
 }
 
-// A CAPABILITY INTRODUCED IN THIS CHANGE IS NOT PRIOR UNTIL A PROBE SAYS SO, AND AN ABSENT PROBE IS
-// NOT A NEUTRAL ANSWER. This is the arm that makes the origin relation more than a field: the
-// bridge is well formed, its ground is a real migration, the roster names the item, and the
-// addition still refuses -- because nothing executed the test that would establish the model held
-// without the Rust beside it. A probe that did not run rendering as a passed one is the
-// execution-provenance loss the design document names, and here it has no spelling.
 test fn a_capability_modeled_in_the_same_change_refuses_until_a_probe_runs() -> Bool {
   match seed_growth_admit_change(
     change: change_of(head_content: head_with_justified_addition, new_ranges: [LineRange { start: 6, count: 4 }]),
@@ -376,10 +339,6 @@ test fn a_capability_modeled_in_the_same_change_refuses_until_a_probe_runs() -> 
   }
 }
 
-// ROSTER MEMBERSHIP IS NOT SUFFICIENT, and this arm is the difference between the two tests. The
-// same addition the positive control admits refuses when no bridge states its capability origin:
-// the SeedGrowthJustification row is identical in both runs, so what separates them is the origin
-// relation and nothing else.
 test fn a_roster_named_addition_still_refuses_when_no_bridge_states_its_origin() -> Bool {
   match seed_growth_admit_change(
     change: change_of(head_content: head_with_justified_addition, new_ranges: [LineRange { start: 6, count: 4 }]),
@@ -399,8 +358,6 @@ test fn a_roster_named_addition_still_refuses_when_no_bridge_states_its_origin()
   }
 }
 
-// THE CONFORMANCE EVIDENCE. A realization mutation that the predicted evidence REFUSED, with
-// fixtures authored against the model contract rather than recorded from the implementation.
 data model_epoch_fixture: ModelEpochSubject = ModelEpochSubject {
   base_revision: "base-rev",
   head_revision: "head-rev",
@@ -421,8 +378,6 @@ data conforming_evidence: AdmissionEvidence = AdmissionEvidence {
   ]
 }
 
-// THE CIRCULAR-GREEN FIXTURE: the mutation went red, and the fixtures were recorded from the very
-// implementation they check. Redness is necessary and provenance is what makes it evidence.
 data realization_derived_evidence: AdmissionEvidence = AdmissionEvidence {
   observed_base_revision: "base-rev",
   observed_head_revision: "head-rev",
@@ -436,7 +391,6 @@ data realization_derived_evidence: AdmissionEvidence = AdmissionEvidence {
   ]
 }
 
-// THE MUTATION NOTHING NOTICED: the model agrees with the Rust and constrains nothing.
 data unconstrained_evidence: AdmissionEvidence = AdmissionEvidence {
   observed_base_revision: "base-rev",
   observed_head_revision: "head-rev",
@@ -450,8 +404,6 @@ data unconstrained_evidence: AdmissionEvidence = AdmissionEvidence {
   ]
 }
 
-// AN EXPIRED EPOCH: the probe was taken against a base the change was never proposed against, which
-// is the reversed-diff class stated as evidence rather than as advice.
 data expired_epoch_evidence: AdmissionEvidence = AdmissionEvidence {
   observed_base_revision: "base-rev",
   observed_head_revision: "head-rev",
@@ -475,10 +427,6 @@ data expired_epoch_evidence: AdmissionEvidence = AdmissionEvidence {
   ]
 }
 
-// FIXTURES RECORDED FROM THE REALIZATION REFUSE EVEN THOUGH THE MUTATION WENT RED. This is the arm
-// that separates "the model constrains the Rust" from "the fixtures follow the Rust": a fixture
-// pinned to an implementation breaks under any change to it, so redness alone proves nothing about
-// where the expectation came from.
 test fn conformance_fixtures_generated_by_the_realization_refuse_despite_a_red_mutation() -> Bool {
   match seed_growth_admit_change(
     change: change_of(head_content: head_with_justified_addition, new_ranges: [LineRange { start: 6, count: 4 }]),
@@ -498,8 +446,6 @@ test fn conformance_fixtures_generated_by_the_realization_refuse_despite_a_red_m
   }
 }
 
-// A MUTATION NOTHING NOTICED IS NOT A PASS. The model agreeing with the Rust is the state this test
-// exists to distinguish from the model predicting it.
 test fn a_realization_mutation_no_evidence_noticed_refuses() -> Bool {
   match seed_growth_admit_change(
     change: change_of(head_content: head_with_justified_addition, new_ranges: [LineRange { start: 6, count: 4 }]),
@@ -519,9 +465,6 @@ test fn a_realization_mutation_no_evidence_noticed_refuses() -> Bool {
   }
 }
 
-// EVIDENCE TAKEN AGAINST A DIFFERENT BASE IS EVIDENCE ABOUT A DIFFERENT CHANGE. A probe whose epoch
-// names a base the admitting observer did not observe expires, and an expired epoch is not a weaker
-// form of a current one -- E1 is reconstructed rather than re-cited.
 test fn a_probe_taken_against_another_base_expires_rather_than_admitting() -> Bool {
   match seed_growth_admit_change(
     change: change_of(head_content: head_with_justified_addition, new_ranges: [LineRange { start: 6, count: 4 }]),
@@ -541,8 +484,6 @@ test fn a_probe_taken_against_another_base_expires_rather_than_admitting() -> Bo
   }
 }
 
-// THE POSITIVE CONTROL. Without it the refusal above is satisfied by a join that refuses
-// everything, which is a wall that stops the line for every change and therefore stops nothing.
 test fn an_addition_the_roster_already_names_is_admitted() -> Bool {
   match seed_growth_admit_change(
     change: change_of(head_content: head_with_justified_addition, new_ranges: [LineRange { start: 6, count: 4 }]),
@@ -561,15 +502,6 @@ test fn an_addition_the_roster_already_names_is_admitted() -> Bool {
   }
 }
 
-// DELETIONS OFFSET NOTHING, AND IT IS EXECUTED RATHER THAN ASSERTED. This lane has deleted many
-// thousands of lines of Rust and that buys exactly zero admission credit; the robust form of that
-// rule is that the verdict has no access to the deleted population at all. The same unjustified
-// addition is run against a change that also deletes a hand item, and the verdict must not move.
-// A MODIFICATION IS REPORTED, BY NAME, AND IS NOT SILENTLY ABSENT. Nothing refuses it yet -- the
-// disposition roster closes with the final claim_batch cut -- so the only thing standing between
-// a capability added inside an existing function and total invisibility is that the population is
-// carried and named. If this list were empty for a body edit, the modification arm would be
-// decorative and the addition-only gate would be the whole mechanism.
 test fn a_modified_item_is_reported_by_name_for_disposition() -> Bool {
   match seed_growth_admit_change(
     change: change_of(head_content: head_with_modified_existing_item, new_ranges: [LineRange { start: 4, count: 1 }]),
@@ -629,9 +561,6 @@ test fn seed_growth_deletions_offset_nothing() -> Bool {
   }
 }
 
-// A REFUSED OBSERVATION IS A REFUSED ADMISSION. The join may never render an unobservable change as
-// a complete verdict with an empty addition list -- that is the exact shape by which a broken
-// reader reads as coverage.
 test fn an_unobservable_change_cannot_produce_a_complete_verdict() -> Bool {
   match seed_growth_admit_change(
     bridges: [],
@@ -651,12 +580,6 @@ test fn an_unobservable_change_cannot_produce_a_complete_verdict() -> Bool {
   }
 }
 
-// THE REFERENCE-POPULATION PRODUCER, ON PLANTED SOURCES. Five files, five arms: a file-level
-// `pub use` lands on the file's own RustModule item (the crate root the census used to hand-author);
-// a reference inside an fn lands on that fn; a reference inside an unnamed macro block is a located
-// UNATTRIBUTED row rather than a dropped line; a file that names no token yields nothing; a file
-// under a tree no namespace row claims still reaches the projection and refuses THERE with its path,
-// rather than being skipped by the selection. Every count is a fold over the planted population.
 fn reference_source(path: String, content: String) -> RustFileChangeInput {
   RustFileChangeInput {
     repo_path: path, base_content: "", head_content: content,
@@ -733,10 +656,6 @@ test fn a_file_naming_no_token_yields_no_row() -> Bool {
   count(reference_row_for(path: "dag/gunbc/instruments/planted_clean_shims/lib.rs")) == 0
 }
 
-// A LEADING COMMENT IS NOT A REFERENCE: a token inside a line that begins with `//` or `///`
-// yields no row and no unattributed line -- the receipt a deletion leaves behind must not read as
-// a consumer. A TRAILING comment is the other way, by the predicate's stated scope: it is counted,
-// and the second arm pins that so the scope is executed rather than described.
 test fn a_token_in_a_trailing_comment_is_counted_and_attributed_to_its_item() -> Bool {
   count(reference_row_for(path: "dag/gunbc/instruments/planted_trailing_shims/lib.rs")) == 1
     && reference_row_projects_to(path: "dag/gunbc/instruments/planted_trailing_shims/lib.rs", module_path: "v1_compiled.planted_trailing_shims.lib", decl_name: "trailing")
@@ -760,7 +679,6 @@ test fn a_reference_under_an_unclaimed_tree_refuses_at_the_projection_rather_tha
        }))
 }
 
-// THE POPULATION IS KEYED ON THE TOKEN, NOT THE TREE: the same sources with no token yield nothing.
 test fn the_reference_population_is_empty_under_an_empty_token_list() -> Bool {
   match observe_rust_references(observed_at: planted_observed_tree, sources: reference_sources(), generated_repo_paths: [], tokens: [], rows: rust_source_namespace_rows) {
     RustReferencesObserved { observed_at: _, rows: rs, unattributed: u, unscannable: un } => count(rs) == 0 && count(u) == 0 && count(un) == 0

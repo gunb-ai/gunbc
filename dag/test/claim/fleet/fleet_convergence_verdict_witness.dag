@@ -40,10 +40,6 @@ fn converged_receipt(host: String) -> ConvergeCliReceipt {
   ConvergeCliReceipt { host: host, applied: 0, drifted: 0, verdict: VerdictConverged, reason: none }
 }
 
-// THE LAW: the live fleet, with its one real producer cell and zero knob receipts, is
-// NOT converged — required unobserved cells prevent convergence rather than defaulting
-// green, and the unobserved count is a positive number (the arc's honest progress
-// denominator). This witness is the named current defect made executable.
 test fn live_fleet_is_not_converged_and_unobserved_cells_are_counted() -> Bool {
   match fleet_convergence_verdict(enrollments: fleet_enrollments, receipts: no_receipts()) {
     FleetNotConverged { standings: ss } => fleet_unobserved_cell_count(standings: ss) > 0
@@ -51,9 +47,6 @@ test fn live_fleet_is_not_converged_and_unobserved_cells_are_counted() -> Bool {
   }
 }
 
-// RED control (the forbidden absorbing arm): even if every enrolled host carried a
-// CONVERGED knob receipt, the unobserved lifecycle cells still prevent fleet
-// convergence — knob green never outvotes an unobserved required cell.
 test fn knob_receipts_alone_cannot_converge_the_fleet() -> Bool {
   let receipts = map(fleet_enrollments, e => converged_receipt(host: e.host as String))
   match fleet_convergence_verdict(enrollments: fleet_enrollments, receipts: receipts) {
@@ -62,7 +55,6 @@ test fn knob_receipts_alone_cannot_converge_the_fleet() -> Bool {
   }
 }
 
-// An empty enrollment is an observation gap, never a vacuously converged fleet.
 test fn empty_fleet_refuses_convergence() -> Bool {
   let empty: List<HostEnrollmentIntent> = []
   match fleet_convergence_verdict(enrollments: empty, receipts: no_receipts()) {
@@ -71,8 +63,6 @@ test fn empty_fleet_refuses_convergence() -> Bool {
   }
 }
 
-// Knob standing discriminates its three arms: no receipt is Unobserved (never green), a
-// non-converged receipt is NotConverged, a converged receipt is Converged.
 test fn knob_standing_three_arms_discriminate() -> Bool {
   match host_knob_standing(host: operator_host_srv1, receipts: no_receipts()) {
     KnobUnobserved { host: _ } => true
@@ -97,8 +87,6 @@ test fn knob_standing_three_arms_discriminate() -> Bool {
     }
 }
 
-// The five cell arms stay distinct — unobserved, unreachable, drifted, and conflict are
-// different remedies and none of them is converged.
 test fn cell_standings_discriminate_and_only_converged_counts() -> Bool {
   let h = operator_host_srv1
   cell_standing_is_converged(s: CellConverged { host: h, phase_label: "p" })
@@ -108,10 +96,6 @@ test fn cell_standings_discriminate_and_only_converged_counts() -> Bool {
     && !cell_standing_is_converged(s: CellConflict { host: h, phase_label: "p" })
 }
 
-// Machine-id hazard control (msg_1c4e0bce): two receipts claiming ONE host identity —
-// possible while both Sparks share a machine-id and factory host keys — classify as a
-// named ambiguity, never first-wins. Even two CONVERGED duplicates cannot converge the
-// knob, because which machine produced which receipt is exactly what is unestablished.
 test fn duplicate_receipts_for_one_host_are_ambiguity_never_a_pick() -> Bool {
   let a = converged_receipt(host: "srv5")
   let b = converged_receipt(host: "srv5")
@@ -125,9 +109,6 @@ test fn duplicate_receipts_for_one_host_are_ambiguity_never_a_pick() -> Bool {
     }
 }
 
-// Empty-case discriminator: receipts exist but NONE is this host's, so the filtered list
-// is empty while the input is not. Unobserved is the only admissible arm — a judge that
-// read another host's receipt, or a fabricated default, would answer Converged here.
 test fn knob_standing_with_only_foreign_receipts_is_unobserved() -> Bool {
   match host_knob_standing(host: "srv5" as HostIdentity, receipts: [converged_receipt(host: "srv6")]) {
     KnobUnobserved { host: _ } => true
@@ -135,12 +116,6 @@ test fn knob_standing_with_only_foreign_receipts_is_unobserved() -> Bool {
   }
 }
 
-// The RED that used to sit here hand-built OwnedProvisioning { control: NoOutOfBand, delivery:
-// InstalledViaVirtualMedia } to prove the verdict stops on a refused enrollment. That pair has no
-// constructor -- gunbc.fleet.fleet_host_backing seals it to its route constructors -- so the verdict has no
-// refusal arm to stop on, and the claim moved to the compile path, where the pair's refusal is what is now
-// asserted: test.claim.fleet.owned_provisioning_pair_witness. What is left here is the verdict's own
-// control: an empty fleet is not converged.
 test fn an_empty_fleet_never_reads_converged() -> Bool {
   match fleet_convergence_verdict(enrollments: [], receipts: no_receipts()) {
     FleetConverged { host_count: _ } => false

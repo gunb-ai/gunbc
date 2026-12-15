@@ -1,33 +1,5 @@
 module test.claim.roadmap.roadmap_result_append_wet_witness
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  THE DURABLE TERMINAL-RESULT APPEND AND READBACK — WET CONTROL for
-//  node://dispatched-claims-close-with-one-terminal-entry (closure follow-up).
-//
-//  WHAT THIS FILE PINS. The production route from a durable attempt binding through
-//  result_return_for_progress (gunbc.roadmap.roadmap_result_returned) to the bound result append
-//  (gunbc.roadmap.roadmap_event_carrier roadmap_bound_result_append) to durable git log publication
-//  to readback to settlement. The hermetic witness (roadmap_claim_settlement_witness) constructs two
-//  result envelopes in memory and asks the settlement law about them; its PR disclosed that no durable
-//  append or readback was run. THIS witness runs the full path:
-//    1. Append a Claimed event through the production append (roadmap_event_append).
-//    2. Create two durable attempt request bindings to that claim (attempt_request_binding_create_for_instance).
-//    3. Drive two terminal results through result_return_for_progress -> roadmap_bound_result_append,
-//       not hand-built envelopes.
-//    4. Read back two distinct ResultReturned entries, both naming the original claim.
-//    5. Replay the result publication; read back no duplicate entry.
-//    6. Assert via the production law (claim_settlement): one settled claim, zero open,
-//       the causal-first result as its settler (exact variant and ids).
-//
-//  CARRIER. Reuses the existing scratch carrier (test.claim.roadmap.roadmap_event_carrier_fixture),
-//  the same one the sibling wet witnesses use (roadmap_claim_balance_wet_witness et al).
-//
-//  RUN (wet — execs git against a scratch carrier under /tmp):
-//    gunbc test --source-root dag --source-root src/v1 --source-root src/v2 --wet \
-//      //test/claim/roadmap/roadmap_result_append_wet_witness:all
-//  ENROLLMENT: not enrolled in a CI floor lane; runs through the claim route.
-// ─────────────────────────────────────────────────────────────────────────────
-
 import std.types { Bool, String, List, NonEmptyStr, FilePath }
 import std.optional { Present, Absent }
 import std.algebra { string_contains }
@@ -78,8 +50,6 @@ import test.claim.roadmap.roadmap_event_carrier_fixture {
 import test.claim.fabric.fabric_storage_fixture { fabric_fixture_instance }
 import test.claim.roadmap.roadmap_belt_actuate_witness { completed_attempt_progress }
 
-// ─── FIXTURES ─────────────────────────────────────────────────────────────────
-
 data wet_node_id: String = "result-append-wet-node"
 data attempt_one_key: String = "attempt-one-key-0000000000000000"
 data attempt_two_key: String = "attempt-two-key-0000000000000000"
@@ -120,9 +90,6 @@ fn wet_outcome_is_offered(o: AttemptResultOutcome) -> Bool {
   }
 }
 
-// THE EXACT ATTEMPT->EVENT PAIR on a decoded row: the envelope with id ev_id must be a ResultReturned
-// naming THIS attempt, the ORIGINAL claim, and the offered outcome. Distinct ids alone do not prove
-// the mapping (node-closure review 6337910018, P1a).
 fn wet_row_maps(results: List<RoadmapEventEnvelope>, ev_id: String, attempt_key: String, claim_id: RoadmapEventId) -> Bool {
   any(results, r =>
     (r.id as String) == ev_id
@@ -139,8 +106,6 @@ fn wet_outcome_one() -> AttemptResultOutcome {
   ResultPublished { pr: "https://github.com/gunb-ai/gunbc/pull/18100" as NonEmptyStr, head: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2" as NonEmptyStr }
 }
 
-// A WorkflowAttemptProgress with a HandoffPublished handoff. Only node_id, attempt_key, and
-// handoff matter to result_return_for_progress; the rest is sourced from the existing fixture.
 fn wet_progress_for(attempt_key: String) -> WorkflowAttemptProgress {
   let base = completed_attempt_progress(node_id: wet_node_id)
   WorkflowAttemptProgress {
@@ -157,8 +122,6 @@ fn wet_progress_for(attempt_key: String) -> WorkflowAttemptProgress {
     handoff: HandoffPublished { head_sha: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2", pr_number: 18100, url: "https://github.com/gunb-ai/gunbc/pull/18100" },
   }
 }
-
-// ─── WET RUN WRAPPER ──────────────────────────────────────────────────────────
 
 type WetRun { result: Bool, swept: Bool }
 
@@ -191,8 +154,6 @@ fn wet_judgement(body: fn(HostDashboardInstance, RoadmapEventCarrierLayout) -> B
   }
 }
 
-// ─── THE TEST ─────────────────────────────────────────────────────────────────
-
 test fn two_attempts_under_one_claim_append_durably_and_settle_it_once() -> Bool {
   let run = wet_owned(body: fn(instance, layout) {
     let claim_id = wet_claimed_id()
@@ -214,7 +175,6 @@ test fn two_attempts_under_one_claim_append_durably_and_settle_it_once() -> Bool
 }
 
 fn judge_after_claim_landed(instance: HostDashboardInstance, layout: RoadmapEventCarrierLayout, claim_id: RoadmapEventId) -> Bool {
-  // Provision the attempt-state directories before creating bindings.
   let dir_one = attempt_state_directory_text(instance: instance, node_id: wet_node(), attempt_key: attempt_one_key, directory: AttemptDirectoryRoot)
   let dir_two = attempt_state_directory_text(instance: instance, node_id: wet_node(), attempt_key: attempt_two_key, directory: AttemptDirectoryRoot)
   if !shell.Mkdir.Parents(path: dir_one as FilePath).success {
@@ -266,7 +226,6 @@ fn judge_bindings_durable(instance: HostDashboardInstance, layout: RoadmapEventC
 }
 
 fn judge_result_appends(instance: HostDashboardInstance, layout: RoadmapEventCarrierLayout, claim_id: RoadmapEventId) -> Bool {
-  // Read the log so result_return_for_progress has the envelopes it needs to admit the result.
   match roadmap_events_read_all(layout: layout) {
     CarrierClosed { result: AllEventsReadRefused { step: step, reason: reason }, close: _ } =>
       wet_claim("could not read log before result-return at " + step + ": " + reason, false)
@@ -288,7 +247,6 @@ fn judge_result_appends(instance: HostDashboardInstance, layout: RoadmapEventCar
         CarrierClosed { result: ResultReturnAlreadyRecorded { event: ev }, close: _ } =>
           wet_claim("attempt-one already recorded before first call (event " + ev + ")", false)
         CarrierClosed { result: ResultReturnRecorded { event: ev1, outcome_word: word1 }, close: _ } =>
-          // Read the log again after the first result appended, for the second attempt's pre-check.
           match roadmap_events_read_all(layout: layout) {
             CarrierClosed { result: AllEventsReadRefused { step: step, reason: reason }, close: _ } =>
               wet_claim("could not read log after first result at " + step + ": " + reason, false)
@@ -331,16 +289,12 @@ fn judge_readback(instance: HostDashboardInstance, layout: RoadmapEventCarrierLa
       let ev1_present = any(results, r => (r.id as String) == ev1)
       let ev2_present = any(results, r => (r.id as String) == ev2)
       let distinct_ids = ev1 != ev2 && ev1_present && ev2_present
-      // P1(a): the EXACT attempt->event pairs, with the offered outcome, on the decoded rows.
       let maps_1 = wet_row_maps(results: results, ev_id: ev1, attempt_key: attempt_one_key, claim_id: claim_id)
       let maps_2 = wet_row_maps(results: results, ev_id: ev2, attempt_key: attempt_two_key, claim_id: claim_id)
       let claimed_is_original = any(envelopes, e =>
         (e.id as String) == (claim_id as String)
           && match e.event.kind { Claimed { assignee: _, return_to: _, grain: _ } => true  _ => false })
 
-      // Replay leg 1: the ordinary up-to-date replay through result_return_for_progress (the
-      // envelopes handed in already contain both results, so the production decision answers
-      // AlreadyRecorded before the writer). The replay id must equal the ORIGINAL event id.
       let road_binding_1 = RoadmapResultBinding { node: wet_node(), attempt: attempt_one_key as NonEmptyStr, claim: claim_id }
       let road_binding_2 = RoadmapResultBinding { node: wet_node(), attempt: attempt_two_key as NonEmptyStr, claim: claim_id }
       let progress_1 = wet_progress_for(attempt_one_key)
@@ -359,9 +313,6 @@ fn judge_readback(instance: HostDashboardInstance, layout: RoadmapEventCarrierLa
         _ => ""
       }
 
-      // Replay leg 2 (P1b): the BOUND APPEND'S OWN idempotency, reached directly so the writer
-      // performs its fresh durable read and answers its own duplicate-admission branch
-      // (ResultAlreadyOnLog -> ResultAppendAlreadyPresent) with the exact stored id.
       let direct_id_1 = match roadmap_bound_result_append(
         instance: instance, node: wet_node(), attempt: attempt_one_key,
         outcome: wet_outcome_one(), author: wet_fabric(), recorded_at: wet_recorded_at) {
@@ -375,8 +326,6 @@ fn judge_readback(instance: HostDashboardInstance, layout: RoadmapEventCarrierLa
         _ => ""
       }
 
-      // P1(c): AFTER both replays, RE-READ the synced carrier. Every count, mapping, and law
-      // verdict below is computed from THIS fresh read, not the before-replay envelopes.
       match roadmap_events_read_all(layout: layout) {
         CarrierClosed { result: AllEventsReadRefused { step: step, reason: reason }, close: _ } =>
           wet_claim("the log could not be re-read after replay at " + step + ": " + reason, false)
@@ -399,7 +348,6 @@ fn judge_readback(instance: HostDashboardInstance, layout: RoadmapEventCarrierLa
           let post_ev1_only_one = count(filter(post, e => (e.id as String) == ev1)) == 1
           let post_ev2_only_one = count(filter(post, e => (e.id as String) == ev2)) == 1
 
-          // The settlement law, on the post-replay read.
           let settlement = claim_settlement(envs: post, claim: claim_id)
           let settled_by_first = match settlement {
             ClaimSettledByResult { by: by_id } => (by_id as String) == ev1
@@ -415,7 +363,6 @@ fn judge_readback(instance: HostDashboardInstance, layout: RoadmapEventCarrierLa
             Absent => false
           }
 
-          // P2: the INTEGRATED BALANCE PROJECTION, consumed on the final fresh readback.
           let balance = claim_balance_projection(envelopes: post)
           let balance_ok = match balance {
             ClaimBalanceObserved { totals: t, nodes: ns } =>

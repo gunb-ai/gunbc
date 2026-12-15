@@ -35,18 +35,6 @@ import v2.std.text { String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// Regression control for a defect the mechanical field addition introduced and the green corpus
-// could not show: augmenters reconstruct a TargetModel field-by-field, and the inserted
-// produced_decl_support was reset to ProducedDeclUnwired rather than copied from the source. With
-// every target unwired the reset is a no-op, so nothing reds; the moment a target is WIRED an
-// ordinary augmentation silently erases its rendering capability. Preservation is proven by
-// EXECUTING the surviving rendering rows through the shared fold on a real declaration, not by
-// comparing them: the rows are now data and would compare, but a comparison would prove only that
-// bytes survived, while the defect this controls is the loss of a working rendering. Both
-// augmenters are driven with NONEMPTY input deliberately: each returns its argument unchanged on
-// empty input, so an empty-input control would pass without ever reaching the reconstruction that
-// carries the defect.
-
 fn pdp_marker_token_class() -> Symbol {
   ^pdp_renderer_executed_marker
 }
@@ -82,9 +70,6 @@ fn pdp_target_with(support: ProducedDeclSupport) -> TargetModel {
   }
 }
 
-// Preservation is proven by EXECUTION: the surviving rows are folded into a scaffold on
-// a real declaration and the result inspected. Comparing the rows would prove only that
-// bytes survived the reconstruction, not that the rendering still works.
 fn pdp_rendered_scaffold(rows: ProducedDeclRenderRows) -> Outcome<TargetBodiedArrowStatementScaffold> {
   bind_outcome(
     o: table_fixture_add_decl_node(fn_name: ^rust_binding_fn_add),
@@ -147,9 +132,6 @@ fn pdp_after_use_site_ownership(support: ProducedDeclSupport) -> Bool {
   }
 }
 
-// Positive control: the renderer survives BOTH augmenters and still executes.
-// Negative control: an unwired target stays unwired through the same call, so the
-// positive arm cannot be satisfied by a constant.
 test fn produced_decl_support_survives_augmentation() -> Bool {
   pdp_renderer_executes(target: pdp_target_with(support: pdp_wired_support()))
     && pdp_after_value_semantics(support: pdp_wired_support())
@@ -158,9 +140,6 @@ test fn produced_decl_support_survives_augmentation() -> Bool {
     && !pdp_after_use_site_ownership(support: ProducedDeclUnwired)
 }
 
-// This claim's subject is that produced-declaration support survives, not how a type is spelled, so its
-// type_binding binds an atom as itself -- the renderer's behaviour before type spelling was resolved by
-// the caller (v2.compiler.emit_produced produced_type_binding owns that).
 fn produced_decl_support_type_as_itself(type_node: Node) -> Outcome<Symbol> {
   match type_node.kind {
     TypeNode { connective: Atom { identity: id } } => Accepted { value: id, diagnostics: None }
@@ -168,11 +147,6 @@ fn produced_decl_support_type_as_itself(type_node: Node) -> Outcome<Symbol> {
   }
 }
 
-// Review 82790, root-generalized: EVERY TargetModel field a rebuild function does not itself change must
-// survive it. primitive_realizations is carried by the real rust_target_model() (WIRED) through BOTH
-// production augmenters, then a resolved string_length call is realized from the augmented target with
-// target_value_expression_tokens_from_target -- the fold the production route reads the rows through. A
-// reset to Unwired refuses target_primitive_realizations_unwired and this goes red.
 fn pdp_string_length_call() -> TargetValueExpression {
   target_value_expression_resolved_primitive_call(
     callee: ^string_length,

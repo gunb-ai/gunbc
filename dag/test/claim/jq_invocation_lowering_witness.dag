@@ -38,15 +38,6 @@ import extdeps.tools.jq {
   jq_lowering_refusal_identity
 }
 
-// WAVE 1B, LANDED. The semantic invocation the OpenBMC sensor projection makes, lowered to argv.
-// Not "will make": openbmc.JsonProjection.SensorIntegerValue is DELETED and
-// extdeps.bmc.openbmc_fan_control openbmc_sensor_integer_projection is the live consumer of this
-// lowering. (The note calls the ObjectMapper site Wave 1A; it is blocked on --argjson lowering.)
-// docs/plans/cli-invocation-emission-design.md
-//
-// The point of every assertion below is that the caller named no flag. It asked for raw output
-// and for jq's ordinary exit contract; --raw-output and the ABSENCE of --exit-status are derived.
-
 data sensor_stdin: String = "{\"data\": 41.6}"
 
 data sensor_program: String = "if (.data | type) == \"number\" then (.data | round) else empty end"
@@ -73,8 +64,6 @@ fn argv_of(invocation: JqInvocation) -> List<String> {
   }
 }
 
-// Compares the lowered argument vector to an expected one, element for element. A Rejected
-// lowering is never equal to a spelled vector -- it is the explicit refusal, not a guessed argv.
 fn argv_equals(invocation: JqInvocation, expected: List<String>) -> Bool {
   match jq_invocation_cli_arguments(invocation: invocation) {
     Rejected { diagnostics: _ } => false
@@ -89,9 +78,6 @@ fn argv_equals(invocation: JqInvocation, expected: List<String>) -> Bool {
   }
 }
 
-// JqRawOutput selects the raw-output option and it renders in its CANONICAL long form, not -r.
-// JqProgramExit selects NO exit-status option. The program is exactly ONE argument even though it
-// contains spaces, quotes and parentheses.
 test fn sensor_invocation_lowers_to_exact_argv() -> Bool {
   match argv_of(invocation: sensor_invocation()) {
     Empty => false
@@ -107,8 +93,6 @@ test fn sensor_invocation_lowers_to_exact_argv() -> Bool {
   }
 }
 
-// THE STDIN CONTROL. The JSON payload is a process channel, not an argument: it must appear
-// nowhere in argv. An argv-only model could not even state this.
 test fn stdin_content_is_absent_from_argv() -> Bool {
   fold_list(
     xs: argv_of(invocation: sensor_invocation()),
@@ -117,9 +101,6 @@ test fn stdin_content_is_absent_from_argv() -> Bool {
   )
 }
 
-// PERTURBATION, LEVEL ONE: change the semantic property and the emitted vector changes. This is
-// what proves the SELECTION row is authoritative rather than decorative -- a spelling-only test
-// would pass even if the option could be omitted.
 test fn exit_policy_perturbation_adds_the_exit_status_option() -> Bool {
   match argv_of(invocation: JqInvocation {
     program: JqProgram { source: sensor_program },
@@ -138,10 +119,6 @@ test fn exit_policy_perturbation_adds_the_exit_status_option() -> Bool {
   }
 }
 
-// WAVE 1A: a JSON binding now LOWERS instead of refusing. The caller names a typed binding --
-// a name and a JSON value -- and --argjson, the name and the value become three argv words,
-// derived from the semantic row. The caller never spells --argjson. Order is options first
-// (--raw-output, --exit-status), then the binding triplet, then the program operand.
 test fn json_binding_lowers_to_exact_argv() -> Bool {
   argv_equals(
     invocation: JqInvocation {
@@ -155,7 +132,6 @@ test fn json_binding_lowers_to_exact_argv() -> Bool {
   )
 }
 
-// A repeated binding name REFUSES rather than handing the collision to jq's last-wins behaviour.
 test fn duplicate_binding_names_refuse() -> Bool {
   match jq_invocation_lower(invocation: JqInvocation {
     program: JqProgram { source: sensor_program },
@@ -176,7 +152,6 @@ test fn duplicate_binding_names_refuse() -> Bool {
   }
 }
 
-// JqTextBinding has no lowering this wave and REFUSES rather than emitting a plausible guess.
 test fn text_binding_refuses() -> Bool {
   match jq_invocation_lower(invocation: JqInvocation {
     program: JqProgram { source: sensor_program },
@@ -194,10 +169,6 @@ test fn text_binding_refuses() -> Bool {
   }
 }
 
-// WAVE 2: a file input now LOWERS instead of refusing. The caller names a path -- a NonEmptyStr
-// operand, not an option -- and it lands as the file operand AFTER the program operand. The path
-// never enters a flag position, and the file's bytes are not a process channel: the plan carries
-// JqProcessNoStdin, not the file's content (jq reads the file itself).
 test fn file_input_lowers_to_exact_argv() -> Bool {
   argv_equals(
     invocation: JqInvocation {
@@ -229,13 +200,6 @@ test fn file_input_reaches_the_plan_as_no_stdin() -> Bool {
 }
 
 
-// STDIN MUST SURVIVE, not merely stay out of argv.
-//
-// stdin_content_is_absent_from_argv above is a NEGATIVE control, and a negative control is
-// satisfied just as well by the content being lost entirely -- which is exactly what the public
-// projection used to do. These two assertions are the positive half: the content reaches the
-// process plan, and it reaches it WITHOUT also appearing in the argument vector. Neither one
-// alone distinguishes correct routing from total loss.
 test fn stdin_survives_lowering_into_the_process_plan() -> Bool {
   match jq_invocation_process_plan(invocation: sensor_invocation()) {
     Rejected { diagnostics: _ } => false
@@ -259,30 +223,12 @@ test fn stdin_reaches_the_plan_without_entering_the_argument_vector() -> Bool {
   }
 }
 
-// THE TWO REFUSAL CAUSES ARE DISTINGUISHABLE. The refusal witnesses above assert only a generic
-// Rejected, which one shared diagnostic identity would satisfy -- and did, while the cause was
-// prose the diagnostic never read. Each pair of causes must carry a distinct identity. (A third
-// cause, JqFileInputLoweringUnwired, dissolved with the Wave 2 file-input lowering -- dissolution
-// on climb, per gunbc.design_argument::guarantee_ladder.)
 test fn the_refusal_causes_carry_distinct_identities() -> Bool {
   jq_lowering_refusal_identity(cause: JqBindingNameDuplicate)
     != jq_lowering_refusal_identity(cause: JqTextBindingUnwired)
 }
 
 
-// THE EXIT CODE MEANS DIFFERENT THINGS UNDER DIFFERENT POLICIES, and these four assertions are the
-// discriminating evidence for that. Each holds ONE observation fixed and varies only the exit
-// policy the plan carries. A decoder that read the exit code without the policy -- which is what
-// the sensor path did before this landed -- cannot make all four true at once: it must answer
-// Refused for exit 1 under both policies, and the second assertion below would go red.
-
-// NAMED JqOutcomeExpectation, NOT ExpectedOutcome, and the first attempt taught the reason the
-// hard way. gunbc.output_policy already declares a type under that name
-// (ExpectSuccess | ExpectFailure | OutcomeIsData) -- the load-bearing carrier the interpreter's
-// expectation frontier consumes. Minting a second one did not merely shadow it: it made the
-// PRE-EXISTING bare reference in output_policy_witness.dag unresolvable, so a file this branch
-// never touched went red under the whole-corpus strict resolve. Names are corpus-global to bare
-// reference resolution, and a witness-local helper must be named as one.
 type JqOutcomeExpectation = ExpectPresent | ExpectAbsent | ExpectRefused
 
 fn outcome_matches(outcome: JqOutcome, expected: JqOutcomeExpectation) -> Bool {
@@ -308,8 +254,6 @@ fn outcome_matches(outcome: JqOutcome, expected: JqOutcomeExpectation) -> Bool {
   }
 }
 
-// A plan that fails to lower answers FALSE rather than being replaced by a fabricated one: if the
-// lowering ever refuses this invocation, these assertions must go red, not quietly test a stand-in.
 fn classifies_as(
   policy: JqExitPolicy,
   observation: ProcessObservation,
@@ -331,7 +275,6 @@ fn classifies_as(
   }
 }
 
-// Exit 1 with output "false": a program-exit contract never produces it, so it is a failure.
 test fn exit_one_is_a_refusal_under_program_exit() -> Bool {
   classifies_as(
     policy: JqProgramExit,
@@ -340,9 +283,6 @@ test fn exit_one_is_a_refusal_under_program_exit() -> Bool {
   )
 }
 
-// The SAME observation under the last-result contract is a legitimate VALUE -- jq documents exit 1
-// as "the last output was false or null", and false is a value a filter may correctly produce.
-// This is the assertion a policy-blind decoder cannot satisfy while satisfying the one above.
 test fn exit_one_is_a_value_under_last_result_exit() -> Bool {
   classifies_as(
     policy: JqLastResultExit,
@@ -351,7 +291,6 @@ test fn exit_one_is_a_value_under_last_result_exit() -> Bool {
   )
 }
 
-// Exit 4 is jq's "no valid result was ever produced" -- absence, not breakage.
 test fn exit_four_is_absence_under_last_result_exit() -> Bool {
   classifies_as(
     policy: JqLastResultExit,
@@ -360,8 +299,6 @@ test fn exit_four_is_absence_under_last_result_exit() -> Bool {
   )
 }
 
-// Exit 2 is a usage or system error and refuses under BOTH policies -- the policy changes how
-// SOME codes read, not whether jq can fail.
 test fn exit_two_refuses_under_both_policies() -> Bool {
   classifies_as(
     policy: JqProgramExit,
@@ -375,8 +312,6 @@ test fn exit_two_refuses_under_both_policies() -> Bool {
   )
 }
 
-// Empty output on a zero exit is absence, not an empty observation -- the sensor path's third
-// state, which is the whole reason JqProgramExit must not carry --exit-status.
 test fn empty_output_on_zero_exit_is_absence() -> Bool {
   classifies_as(
     policy: JqProgramExit,

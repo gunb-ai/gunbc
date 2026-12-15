@@ -11,15 +11,6 @@ import gunbc.oracle_oci.compartment_ensure {
 import gunbc.oracle_oci.network_ensure { oci_free_network, OciNetworkStanding, NetworkReady, NetworkNotReady }
 import gunbc.oracle_oci.instance_ensure { oci_free_instances }
 
-// THE OPERATOR'S ALWAYS FREE TENANCY, CONVERGED IN ORDER: the compartment, then the network inside it,
-// then the instances on that network. Each layer is the next one's input and is read back before it
-// is used, so a run stops at the first layer that has not reached its goal, names it, and creates
-// nothing above it. Run it until it exits 0. From an empty tenancy that takes a few runs, because
-// each newly created resource is provisioning when it is first read back.
-//
-// It runs on srv1, which holds the custodied API key (gunbc.fleet.host_credential_custody_converge
-// OracleOciApiSigningKey). The receipt is written whatever the outcome.
-
 data oci_always_free_ensure_receipt_path: String = "target/oci-always-free-ensure-receipt.txt"
 
 type OciAlwaysFreeOutcome {

@@ -40,21 +40,12 @@ import extdeps.network.arista_7050s_52 {
 }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-// Green-by-execution proof for the two modelled switches and the shared switch catalog shape
-// they populate: the MikroTik CRS812-8DS-2DQ-2DDQ-RM and the Arista DCS-7050S-52, plus the
-// pre-existing TP-Link row that now shares the same NetworkSwitchCatalogRow shape. Every test
-// asserts a fact that a vendor document carries, so a mistyped figure reds the witness that
-// reads it. The two modules disagree about nothing except the CRS812 chassis depth, and that
-// disagreement is itself asserted -- the two first-party MikroTik documents state different
-// depths, and the model carries both rather than picking one.
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 fn rates_contain(rates: List<Bandwidth>, wanted: Bandwidth) -> Bool {
   fold(rates, init: false, f: fn(acc, r) { acc || bandwidth_count(r) == bandwidth_count(wanted) })
 }
 
-// A positional read of a port inventory is Optional: an index past the end is Absent, and every
-// claim over it states that absence is a failure rather than reading a field off the Optional.
 fn group_port_count_is(group: Optional<SwitchPortGroup>, n: Int) -> Bool {
   match group {
     Present { value: g } => g.port_count == n
@@ -69,14 +60,10 @@ fn group_connector_scales_to(group: Optional<SwitchPortGroup>, connector: String
   }
 }
 
-// The max rate is asserted by presence of the top rate and absence of the next rate up, rather
-// than by a fold that would have to unify the Nat counts with an Int accumulator.
 fn group_scales_to(group: SwitchPortGroup, top: Bandwidth, next_up: Bandwidth) -> Bool {
   rates_contain(rates: group.data_rates, wanted: top)
     && !rates_contain(rates: group.data_rates, wanted: next_up)
 }
-
-// ---------------- MikroTik CRS812-8DS-2DQ-2DDQ-RM ----------------
 
 fn crs812_group(index: Int) -> Optional<SwitchPortGroup> {
   crs812_catalog.port_inventory.skip(n: index).first()
@@ -187,8 +174,6 @@ test fn crs812_open_gaps_are_declared_and_counted() -> Bool {
     && crs812_tracked_gap_count() == 1
 }
 
-// ---------------- Arista DCS-7050S-52 ----------------
-
 fn arista_first_group_is_52_sfp_plus_at_10g(group: Optional<SwitchPortGroup>) -> Bool {
   match group {
     Present { value: g } =>
@@ -273,8 +258,6 @@ test fn arista_open_gaps_are_declared_and_counted() -> Bool {
   arista_7050s_52_gap_count() == 3
     && arista_7050s_52_tracked_gap_count() == 1
 }
-
-// ---------------- the shared shape, populated by three rows ----------------
 
 test fn all_three_catalog_rows_populate_one_shared_shape() -> Bool {
   tp_link_tl_sg1024s_catalog.model == "TL-SG1024S"

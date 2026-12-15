@@ -136,32 +136,6 @@ import gunbc.network_boot_delivery {
   NetworkBootRequirement,
 }
 
-// ONE OBLIGATION, N CONSTRUCTORS (machine-intake ruling 2026-08-29 §3, bound by ruling 3
-// gunbc.design_argument::goal_safe_efficient_predictable, gunbc.design_argument::minimize_redundancy). 'Virtual CD' is not a phase. Redfish VirtualMedia, the MegaRAC OEM REST remote
-// media, the bmcweb OEM NBD WebSocket, the OpenBMC configfs USB gadget, UEFI HTTP boot and PXE
-// chain boot are alternative constructors for one obligation: deliver THIS content-addressed
-// boot artifact to THIS identified host for one boot, prove that the intended artifact
-// executed, and restore the prior boot-control state. Boot CONTROL (one-shot target, reset,
-// override consumption, restore) is a separate obligation from artifact DELIVERY, so the plan
-// carries a protocol-neutral BootControlTarget rather than a Redfish override value. This
-// module is the ONE solver. It reads a BootDeliveryRequest (target unit, attempt and protocol-
-// neutral controller, exact BootArtifact, the staging offers each naming the digest they
-// serve), BoundBootDeliveryEvidence (an access context that gunbc.machine_intake.access has
-// already bound to this attempt, plus the transport-local standings, each bound to a target)
-// and a BootDeliveryPolicy. It first binds the request's target to the access context — same
-// subject and attempt, same controller — and consumes only that bound arm (ruling 4 §1); every
-// transport-local standing must name the same target or its candidate is refused as evidence
-// for another target. It answers with a BootDeliveryPlan that repeats target and artifact and
-// names the profile provenance, the evidence manifest, the evidence particular to the selected
-// candidate, and every candidate's standing. A transport is eligible only from the
-// intersection of the bound profile and the live observation; a Redfish plan derives its
-// locator and protocol from the probe receipt, never from separately supplied parameters; a
-// MegaRAC plan exists only when the profile's OEM route carries the image_redirection fact its
-// operation contract requires; and every staged offer must name the requested digest, so 'the
-// URI serves digest B while the request names digest A' is a typed refusal.
-// gunbc.fleet.fleet_boot_delivery_solution never binds an access context for the install path and
-// therefore every host refuses at AccessContextProfileLookupNotRun.
-
 type BootControlObligation
   = SetOneShotTarget
   | ResetHost
@@ -188,9 +162,6 @@ data boot_artifact_delivery_obligations_all: List<BootArtifactDeliveryObligation
   DetachAfterUse,
 ]
 
-// UEFI HTTP boot is split from PXE (ruling §3.2): it needs no DHCP-driven
-// chain loader, and its failure owner is the firmware's HTTP client plus the
-// artifact service, not a DHCP service. Its three requirements are its own.
 type UefiHttpRequirement
   = UefiHttpFirmwareSupportObserved
   | UefiHttpArtifactServiceReachable
@@ -211,18 +182,11 @@ type UefiHttpDeliveryStanding
   = UefiHttpDeliveryEstablished { target: BootDeliveryTarget, params: UefiHttpBootParams, evidence: List<DeclarationRef> }
   | UefiHttpDeliveryUnestablished { missing: List<UefiHttpRequirement> }
 
-// THE BOOT-CONTROL TARGET, protocol-neutral. Which BMC operation sets it — a
-// Redfish BootSourceOverrideTarget, an IPMI bootdev — is realization bound to
-// the route the profile exposes, and the IPMI-controlled no-Redfish MegaRAC
-// path must not be described with a Redfish value.
 type BootControlTarget
   = BootFromRemovableMedia
   | BootFromNetworkPxe
   | BootFromUefiHttp
 
-// THE DELIVERY COPRODUCT. Each arm carries exactly the parameters its
-// realization binds; the PXE arm carries the four-axis establishment because
-// that is what names its DHCP service, its loader and its artifact service.
 type BootArtifactDelivery
   = RedfishVirtualMediaPull { params: RedfishVirtualMediaParams }
   | MegaRacRestRemoteMedia { params: MegaRacRemoteMediaParams }
@@ -242,9 +206,6 @@ fn boot_artifact_delivery_boot_control(delivery: BootArtifactDelivery) -> BootCo
   }
 }
 
-// The Redfish boot-source override a control target is armed with. One answer for every install
-// consumer: a consumer that cannot realize an arm refuses the arm locally, it does not re-derive
-// the target.
 fn redfish_boot_target_of_control(control: BootControlTarget) -> RedfishBootSourceOverrideTarget {
   match control {
     BootFromRemovableMedia => BootTargetCd
@@ -253,11 +214,6 @@ fn redfish_boot_target_of_control(control: BootControlTarget) -> RedfishBootSour
   }
 }
 
-// THE STAGING OFFERS. What the staging service can serve for THIS artifact, one
-// offer per push/pull shape, each naming the digest it actually serves. The
-// solver refuses an offer whose digest is not the requested artifact's; the
-// offer never carries BMC-side facts (locator, protocol admitted, OEM quirks) —
-// those come from the bound access context.
 type RedfishImageOffer {
   artifact_digest: ContentHash
   image: Uri
@@ -294,9 +250,6 @@ type BootArtifactStagingBinding {
   configfs_gadget: ConfigfsGadgetOffer?
 }
 
-// The staging binding of a path that staged nothing. Every offer Absent, so a
-// caller that has no staging service refuses at CandidateIneligible { cause: CandidateStagingAbsent } rather
-// than fabricating an offer.
 data boot_artifact_staging_unbound: BootArtifactStagingBinding = BootArtifactStagingBinding {
   redfish_image: none,
   megarac_share: none,
@@ -304,19 +257,12 @@ data boot_artifact_staging_unbound: BootArtifactStagingBinding = BootArtifactSta
   configfs_gadget: none,
 }
 
-// WHO and WHAT. The target (gunbc.machine_intake.access BootDeliveryTarget) is
-// the intake subject plus the controller the plan will drive; the artifact is
-// the exact content-addressed thing to boot. Both are repeated on the plan, and
-// the eventual agent callback repeats the digest from the same plan.
 type BootDeliveryRequest {
   target: BootDeliveryTarget
   artifact: BootArtifact
   staging: BootArtifactStagingBinding
 }
 
-// The transport-local standings beside the bound access context. None of these
-// is optional: a path that has no configfs qualification or no network-boot
-// establishment says so with the Unestablished arm.
 type BoundBootDeliveryEvidence {
   access: BoundBmcAccessContextStanding
   configfs: TargetBoundReinstallPathStanding
@@ -324,10 +270,6 @@ type BoundBootDeliveryEvidence {
   network_boot: NetworkBootDeliveryStanding
 }
 
-// THE PREFERENCE IS POLICY, NOT SOURCE ORDER (ruling §2), and it is a separate
-// solver input rather than a field of the evidence: when several transports
-// are eligible the choice among them is a named policy, and a policy is not a
-// fact about the endpoint.
 type BootDeliveryPreference
   = | PreferStandardRedfishThenOemThenNetwork
 
@@ -356,15 +298,6 @@ fn boot_delivery_preference_order(preference: BootDeliveryPreference) -> List<Bo
   }
 }
 
-// Every way a candidate can fail to be eligible, named per candidate, so a
-// refusal reports the whole considered set rather than the first miss.
-//
-// INELIGIBILITY IS ITS OWN COPRODUCT, WITH NO ELIGIBLE INHABITANT. A plan's
-// PlanCandidateIneligible arm carries this type, so `an ineligible candidate
-// whose cause is CandidateEligible` — a contradictory row asserting a spare
-// available transport inside a plan, the exact state NO-FALLBACK-0 exists to
-// forbid — has no constructor rather than merely no producer. Standing is then
-// the two-arm sum: eligible, or ineligible for one of these named causes.
 type BootDeliveryCandidateIneligibility
   = CandidateCapabilityAbsent
   | CandidateSurfaceAbsentFromProfile { surface: BmcAccessSurface }
@@ -405,20 +338,6 @@ type BootDeliveryCandidateVerdict {
   standing: BootDeliveryCandidateStanding
 }
 
-// WHAT A CANDIDATE IS *IN A PLAN*, WHICH IS NOT WHAT IT WAS DURING SOLVING
-// (NO-FALLBACK-0). Solving asks "is this eligible"; a plan answers "this is the
-// transport, and here is why every other candidate is NOT one". Those are
-// different questions and they had one type, so a plan carried a second
-// CandidateEligible verdict beside the selected one -- an executor holding the
-// plan could read it as the next thing to attempt when the first failed, which
-// is the ordered-fallback workflow this model refuses.
-//
-// After selection no candidate in a plan reads as available. A candidate the
-// policy outranked is recorded as OUTRANKED BY the transport that was chosen,
-// naming it, so the row states a completed decision rather than an offer; there
-// is deliberately no arm meaning "eligible and not selected". The raw standing
-// survives on the refusal path, where nothing was selected and the whole
-// considered set is the evidence.
 type BootDeliveryPlanCandidateDisposition
   = PlanCandidateSelected
   | PlanCandidateOutrankedBy { selected: BootDeliveryCandidate }
@@ -429,9 +348,6 @@ type BootDeliveryPlanCandidateVerdict {
   disposition: BootDeliveryPlanCandidateDisposition
 }
 
-// The one place a solving verdict becomes a plan verdict. CandidateEligible is
-// the only standing that can become either arm, and which one it becomes is
-// decided by identity against the selected candidate -- never by list position.
 fn plan_candidate_disposition(
   verdict: BootDeliveryCandidateVerdict,
   selected: BootDeliveryCandidate,
@@ -463,20 +379,12 @@ fn plan_candidate_verdicts(
   verdicts |> map(v => plan_candidate_verdict(verdict: v, selected: selected))
 }
 
-// The evidence particular to the SELECTED candidate (ruling 4 §1): a
-// CandidateEligible verdict alone does not tell an executor what made it
-// eligible. Profile-shaped candidates are eligible from the profile/observation
-// intersection on a named surface; configfs from its qualification
-// observations; UEFI HTTP from its evidence list; PXE from its establishment.
 type SelectedCandidateEvidence
   = SelectedFromProfileIntersection { surface: BmcAccessSurface }
   | SelectedFromConfigfsQualification { qualified_by: List<TransportProbeObservation> }
   | SelectedFromUefiHttpEvidence { evidence: List<DeclarationRef> }
   | SelectedFromNetworkBootEstablishment { establishment: NetworkBootDeliveryEstablishment }
 
-// Where the plan's eligibility came from: the profile's producer, the evidence
-// manifest the intersection was judged against, the selected candidate's own
-// evidence, and every candidate's standing.
 type BootDeliveryEligibilityProvenance {
   profile_provenance: BmcAccessProfileProvenance?
   evidence_manifest: List<EvidenceRef>
@@ -484,19 +392,6 @@ type BootDeliveryEligibilityProvenance {
   considered: List<BootDeliveryPlanCandidateVerdict>
 }
 
-// PLANNED, NOT ESTABLISHED. A plan is a candidate the bound profile and the
-// live probe admit, bound to the target and the artifact it was solved for;
-// insert, host consumption, eject and detach are established only by execution
-// receipts (the boot-delivery and cleanup phases of gunbc.machine_intake.phase),
-// never by this solver.
-// boot_control_route is the CONTROL half's evidence: the route the controller
-// was OBSERVED answering boot control over — its bytes named in the evidence
-// manifest, the route named by the bound profile — never the route the catalog
-// prefers (2026-08-30 re-review, boot-control ruling). Control and delivery
-// keep independent eligibility; the plan exists only when both hold.
-// A network-addressed plan has no controller to have observed a route on: its boot control
-// is the firmware's own boot order, a BootControlObligation executed and read back later,
-// never an observation this solver holds. The sum names that rather than fabricating a route.
 type BootControlRouteBasis
   = BootControlRouteOnController { observation: BmcBootControlRouteObservation }
   | BootControlByFirmwareBootOrder
@@ -534,17 +429,6 @@ type BootDeliverySolution
   = BootDeliveryPlanned { plan: BootDeliveryPlan }
   | BootDeliveryRefused { cause: BootDeliveryRefusalCause }
 
-// THE ADMISSION BOUNDARY: A PLAN IS CONSUMED ONLY IF IT IS THE SHAPE THE SOLVER EMITS. BootDeliveryPlan is
-// a plain record, so a hand-built one can pair any delivery with any control target, route basis and
-// eligibility; a consumer that read one field of it would arm whatever the other fields contradict. Every
-// consumer admits a plan here first, and the relations checked are exactly those select_boot_artifact_delivery
-// establishes by construction: the control target is the delivery's own, the route basis is the target's
-// addressing (a controller observation exists only for a controller-addressed target), a controller-gated
-// delivery needs a controller-addressed target, the selected eligibility is the evidence of THAT delivery
-// constructor, the profile provenance exists exactly when there is a controller, and a PXE establishment
-// was established for this plan's target. Eligibility itself is not re-run (the solver judged it); this is
-// the plan's internal coherence, so the inhabitance claim (the solver's output is admitted) and the RED
-// (an inconsistent supplied plan is refused) pair at this one interface.
 type BootDeliveryPlanIncoherence
   = PlanBootControlNotTheDeliverys { declared: BootControlTarget, derived: BootControlTarget }
   | PlanControlRouteNotTheTargets { target: BootDeliveryTarget }
@@ -612,10 +496,6 @@ fn selected_evidence_is_the_deliverys(delivery: BootArtifactDelivery, selected: 
   }
 }
 
-// The solver's own digest relation (staged_digest_standing): a UEFI HTTP delivery serves the plan's
-// artifact. The other evidence-bearing arms carry no params-side fact the plan retains to compare (their
-// selected evidence is keyed to the target at a standing the plan does not keep); that residual is the
-// rung drop's, closed by the plan indexed by delivery family.
 fn delivery_params_serve_the_artifact(plan: BootDeliveryPlan) -> Bool {
   match plan.delivery {
     UefiHttpBoot { params: p } => p.artifact_digest == plan.artifact.digest
@@ -623,10 +503,6 @@ fn delivery_params_serve_the_artifact(plan: BootDeliveryPlan) -> Bool {
   }
 }
 
-// The configfs and UEFI HTTP arms carry evidence lists the plan cannot associate with the delivery's params
-// (the solver keys them to the target at a standing the plan drops), so admission cannot establish their
-// eligibility and REFUSES them rather than admit it unchecked. Retires with the plan indexed by delivery
-// family (gunbc.rung_drop boot_delivery_plan_coherence_is_admitted_not_constructed).
 fn delivery_eligibility_is_checkable(delivery: BootArtifactDelivery) -> Bool {
   match delivery {
     OpenBmcConfigfsUsbGadget { params: _ } => false
@@ -643,9 +519,6 @@ fn plan_provenance_matches_target(plan: BootDeliveryPlan) -> Bool {
   has_provenance == boot_delivery_target_has_controller(target: plan.target)
 }
 
-// DIVERGENCE, STATED (gunbc.design_argument::conformance): this boundary is a rung-2 validator where construction is
-// available; the ceiling is a plan indexed by delivery family. Declared, with trigger, at
-// gunbc.rung_drop boot_delivery_plan_coherence_is_admitted_not_constructed.
 fn admit_boot_delivery_plan(plan: BootDeliveryPlan) -> BootDeliveryPlanAdmission {
   let derived = boot_artifact_delivery_boot_control(delivery: plan.delivery)
   if derived != plan.boot_control {
@@ -673,10 +546,6 @@ fn admit_boot_delivery_plan(plan: BootDeliveryPlan) -> BootDeliveryPlanAdmission
   }
 }
 
-// THE REQUEST TARGET BOUND TO THE ACCESS CONTEXT (ruling 4 §1). The binder
-// joined the observation to the subject it was asked to bind; this joins the
-// REQUEST to that context, so a context bound for subject/controller A can no
-// longer admit a plan that names B. The solver consumes only the bound arm.
 type BoundBootDeliveryTargetContext
   = DeliveryTargetContextBound { target: BootDeliveryTarget, access: BoundBmcAccessContext }
   | DeliveryTargetSubjectUnbound { requested: BootDeliveryTarget, bound_subject: MachineIntakeSubject }
@@ -697,9 +566,6 @@ fn bind_boot_delivery_target(
   }
 }
 
-// The intersection rule for a surface-shaped candidate (ruling §2): the bound
-// context's capability row must NAME the capability, and the profile and the
-// observation the context was bound from must both admit the surface.
 fn surface_candidate_standing(ctx: BoundBmcAccessContext, surface: BmcAccessSurface) -> BootDeliveryCandidateStanding {
   match bmc_surface_eligibility(profile: ctx.profile, observation: ctx.observation, surface: surface, bindings: board_authority_bindings) {
     SurfaceEligible => CandidateEligible
@@ -717,11 +583,6 @@ fn staged_digest_standing(offered: ContentHash, requested: ContentHash) -> BootD
   }
 }
 
-// The Redfish probe's plan floor, read off the RECEIPT's one protocol
-// authority (ruling 4 §5): the resource must have admitted a nonempty
-// population of transfer protocols, and the one the staging service offers
-// must be among them. The ladder arm is carried on the refusal for diagnosis;
-// it decides nothing.
 fn redfish_probe_standing(receipt: RedfishVirtualMediaProbeReceipt, offered: RedfishVirtualMediaTransferProtocol) -> BootDeliveryCandidateStanding {
   match redfish_probe_receipt_coherence(receipt: receipt) {
     ProbeReceiptProtocolsWithoutFloor { progress: progress, admitted: admitted } =>
@@ -789,10 +650,6 @@ fn nbd_proxy_websocket_candidate(ctx: BoundBmcAccessContext, request: BootDelive
   }
 }
 
-// MegaRAC's proprietary remote media: the OEM capability, the OEM surface, AND
-// the route fact its start-media contract calls required. A profile whose
-// MegaRAC route leaves image_redirection Unset cannot plan this arm — that is
-// the executed refusal modeled as a standing.
 fn megarac_rest_remote_media_candidate(ctx: BoundBmcAccessContext, request: BootDeliveryRequest) -> BootDeliveryCandidateStanding {
   if release_row_has_capability(row: ctx.capability_row, cap: CapabilityOemRemoteMedia) == false {
     CandidateIneligible { cause: CandidateCapabilityAbsent }
@@ -818,10 +675,6 @@ fn megarac_rest_remote_media_candidate(ctx: BoundBmcAccessContext, request: Boot
   }
 }
 
-// The configfs gadget rides on the BMC shell, not on a Redfish capability, so
-// its eligibility is the transport qualification's own standing — the
-// requirement probes gunbc.install_transport_qualification names — bound to
-// THIS request's target, plus a staged export naming the requested digest.
 fn configfs_usb_gadget_candidate(ev: BoundBootDeliveryEvidence, request: BootDeliveryRequest) -> BootDeliveryCandidateStanding {
   match ev.configfs {
     ReinstallPathObservationForOtherTarget { requested: _, found: f } => CandidateIneligible { cause: CandidateEvidenceForOtherTarget { evidence_target: f } }
@@ -888,12 +741,6 @@ fn pxe_chain_candidate(ev: BoundBootDeliveryEvidence, request: BootDeliveryReque
   }
 }
 
-// A built delivery together with the evidence that made its candidate
-// eligible, so the plan's provenance is read off the same selection.
-// The candidate identity travels WITH the built delivery (NO-FALLBACK-0). The
-// plan's per-candidate dispositions are decided by identity against this field,
-// so "which one was selected" is read off the construction rather than
-// re-derived from the preference list's position.
 type BuiltBootArtifactDelivery {
   candidate: BootDeliveryCandidate
   delivery: BootArtifactDelivery
@@ -915,8 +762,6 @@ fn boot_delivery_candidate_verdicts(
   ]
 }
 
-// A network-addressed target has no controller, so every controller-gated candidate is
-// ineligible with that cause and only the two network transports are judged on evidence.
 fn network_addressed_candidate_verdicts(ev: BoundBootDeliveryEvidence, request: BootDeliveryRequest) -> List<BootDeliveryCandidateVerdict> {
   [
     BootDeliveryCandidateVerdict { candidate: CandidateRedfishVirtualMedia, standing: CandidateIneligible { cause: CandidateRequiresController } },
@@ -928,16 +773,10 @@ fn network_addressed_candidate_verdicts(ev: BoundBootDeliveryEvidence, request: 
   ]
 }
 
-// One lookup answers which standing a candidate was given; eligibility reads it rather than
-// walking the verdicts a second way. A candidate never considered is not eligible.
 fn candidate_is_eligible(verdicts: List<BootDeliveryCandidateVerdict>, candidate: BootDeliveryCandidate) -> Bool {
   boot_delivery_candidate_standing_of(verdicts: verdicts, candidate: candidate) == Present { value: CandidateEligible }
 }
 
-// Build the delivery an ELIGIBLE candidate names. Every BMC-side parameter is
-// read off the bound context (locator and protocol from the probe receipt, the
-// WebSocket path and the OEM redirection fact from the profile's routes) and
-// every staging-side parameter off the offer; none is supplied loose.
 fn build_controller_addressed_delivery(
   ctx: BoundBmcAccessContext,
   ev: BoundBootDeliveryEvidence,
@@ -1035,8 +874,6 @@ fn build_controller_addressed_delivery(
   }
 }
 
-// The two transports that rest on no controller. A controller-gated candidate cannot be
-// eligible without a context, so it builds nothing here.
 fn build_network_addressed_delivery(ev: BoundBootDeliveryEvidence, candidate: BootDeliveryCandidate) -> BuiltBootArtifactDelivery? {
   match candidate {
     CandidateRedfishVirtualMedia => none
@@ -1081,12 +918,6 @@ fn build_boot_artifact_delivery(
   }
 }
 
-// THE ONE TRANSPORT THE POLICY SELECTS, built. The policy's order is a total
-// ranking over a set already decided by evidence, so this walk RANKS -- it does
-// not search, and it never attempts. Every candidate's eligibility is settled
-// before this runs; taking the highest-ranked eligible one is a completed
-// decision, and the plan records the rest as outranked rather than as
-// alternatives (NO-FALLBACK-0).
 fn selected_boot_artifact_delivery(
   ctx: BoundBmcAccessContext?,
   ev: BoundBootDeliveryEvidence,
@@ -1148,12 +979,6 @@ fn select_boot_artifact_delivery(
   }
 }
 
-// THE OBSERVED CONTROL ROUTE. The live observation names every route the
-// controller answered boot control over; the plan carries exactly one, and it
-// must be a route the bound profile names. No observation is a refusal, not a
-// catalog preference; an observed route the catalog does not name is refused;
-// two observed routes are a typed ambiguity for a policy that does not exist
-// yet, never a silent pick.
 type ObservedBootControlRoute
   = BootControlRouteObserved { observation: BmcBootControlRouteObservation }
   | BootControlRouteUnobserved
@@ -1214,16 +1039,6 @@ fn observed_boot_control_route(ctx: BoundBmcAccessContext) -> ObservedBootContro
   }
 }
 
-// Solve from a target context the binder admitted. Boot CONTROL is established
-// first, on its own evidence: the capability row must name boot-source
-// override, the bound profile and the live observation must both admit
-// SurfaceBootControl, and the controller must have been OBSERVED answering
-// boot control over exactly one route the profile names — a catalog capability
-// or a catalogued route alone never establishes control on a controller that
-// was not observed serving it. Then the candidates are judged in the policy's
-// order and the first eligible one is built. Every arm is reached from
-// something the request or the evidence NAMES, never from the absence of
-// another arm: the else is a refusal carrying every candidate's standing.
 fn solve_bound_boot_artifact_delivery(
   ctx: BoundBmcAccessContext,
   request: BootDeliveryRequest,
@@ -1255,11 +1070,6 @@ fn solve_bound_boot_artifact_delivery(
   }
 }
 
-// THE SOLVER. No bound access context, no plan — the standing that refused
-// the binding is the refusal. The request's target is then bound to that
-// context (same subject and attempt, same controller) and only the bound arm
-// is solved: a context bound for another unit or another controller is a
-// splice, refused before anything is judged.
 fn solve_boot_artifact_delivery(
   request: BootDeliveryRequest,
   ev: BoundBootDeliveryEvidence,
@@ -1307,10 +1117,6 @@ fn solve_controller_addressed_delivery(
   }
 }
 
-// THE STANDING ONE CANDIDATE WAS GIVEN, or Absent when the verdicts never considered it. A
-// candidate that was not judged has no cause to report: answering CandidateCapabilityAbsent for
-// it would fabricate a finding about a capability nobody read (DESIGN.md Sec 5), and a caller
-// matching on that cause could not tell "the gate refused" from "the gate never ran".
 fn boot_delivery_candidate_standing_of(
   verdicts: List<BootDeliveryCandidateVerdict>,
   candidate: BootDeliveryCandidate,

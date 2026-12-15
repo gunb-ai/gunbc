@@ -30,39 +30,6 @@ import gunbc.fleet.fleet_convergence_verdict {
   fleet_unobserved_cell_count,
 }
 
-// THE FLEET CONVERGENCE VERDICT ROUTE, RESOLVED AND EVALUATED BY THE SEED
-// (`gunbc test //gunbc/instruments:fleet-convergence-verdict-route`, a CliWireProgramProducer).
-//
-// WHY IT EXISTS: the closure of gunbc.fleet.fleet_receipt_collector collect_fleet_convergence_wet lies
-// outside both closures the required gate compiles (gunbc.emitted_subject_build_gate
-// emitted_subject_build_rows), so on main d2b027b5f412 gunbc.host.host_identity_adopt could fail to
-// resolve -- one import line had turned the seed's bare channel off for every other name in it
-// (gunbc.recurring_failure_mode bare_reference_channel_declines_a_pull_in_silence) -- while every
-// required check stayed green and the verdict's refused-enrolment RED could not execute. This entry
-// imports the collector, so the production route's whole import closure must resolve before any case
-// runs; when it does not, the label reports no observation rather than a smaller green.
-//
-// WHY IT IS NOT A NATIVE PROGRAM. A NativeClaimDriver over this closure was built and run on
-// 2026-10-24 (gunbc#14984): the seed's emit took 28 minutes, wrote 1663 files and the emitted crate
-// failed cargo with 529 rustc errors, so a native control here could only ever be red. Emitting this
-// closure is the capability that would admit one.
-//
-// IT IS RUN BY NAME AND BLOCKS NO LANDING (gunbc.design_ruling
-// emit_build_subjects_are_the_two_compiler_products).
-//
-// THE FIRST TWO CASES SUPPLY the verdict's inputs at its interface (gunbc.design_argument::single_authority, a witness
-// discriminates at one interface); the third is the pairing obligation's inhabitance case: the real
-// enrolment producers reach the verdict through the collector's own receipt filter with nothing
-// collected, and the route it takes is asserted, not only its answer. Every row renders through the
-// collector's own fleet_verdict_line.
-//
-// WHAT CHANGED HERE ON 2026-11-11: the first case used to be the refused-enrolment RED -- it hand-built
-// OwnedProvisioning { control: NoOutOfBand, delivery: InstalledViaVirtualMedia } and required the verdict to
-// stop on it. That pair has no constructor any more (gunbc.fleet.fleet_host_backing OwnedProvisioning is
-// sealed to its route constructors), so the refusal, the arm that carried it and this case are all gone
-// together, and the pairing obligation is now witnessed by enumerating the constructors that DO exist:
-// the route table is what guarantees the pair, so it is what this route has to hold.
-
 type FleetVerdictRouteCase {
   identity: String
   held: Bool
@@ -73,9 +40,6 @@ fn no_receipts() -> List<ConvergeCliReceipt> {
   []
 }
 
-// The pair table as it stands, read back through the pair's own accessors. A pairing the fleet cannot
-// have would have to arrive through one of these constructors, so this list IS the capability: the BMC
-// route's media, then what a host with no out-of-band control can do to its own OS.
 type PairingRow { control: OwnedControlRoute, delivery: OwnedOsDelivery }
 
 fn pair_row(provisioning: OwnedProvisioning) -> PairingRow {
@@ -89,8 +53,6 @@ fn pair_table() -> List<PairingRow> {
   [
     pair_row(provisioning: provisioning_over_bmc_via_virtual_media()),
     pair_row(provisioning: provisioning_over_bmc_via_ram_image()),
-    // The network install the PXE 2c entry dispatches: ordered over the controller, so it is in the table
-    // the fleet's verdict route reads -- and it has no self-installed twin to add alongside it.
     pair_row(provisioning: provisioning_over_bmc_via_network_boot()),
     pair_row(provisioning: provisioning_self_installed_from_appliance_image()),
     pair_row(provisioning: provisioning_self_booted_ram_image()),
@@ -109,10 +71,6 @@ fn live_roster_verdict() -> FleetConvergenceVerdict {
   )
 }
 
-// THE PAIRING OBLIGATION, STRUCTURAL: every pairing the fleet can write is in the table, and the one
-// pairing that names no route able to run its install -- a route with no out-of-band control carrying an
-// OS delivered over virtual media -- is not in it. This replaced the refused-enrolment RED, which had to
-// hand-build that pair to stop the verdict on it.
 fn the_pair_table_holds_only_pairings_a_route_can_run() -> Bool {
   fold(pair_table(), init: true, f: fn(acc, pairing) {
     match pairing.control {
@@ -125,7 +83,6 @@ fn the_pair_table_holds_only_pairings_a_route_can_run() -> Bool {
   })
 }
 
-// CONTROL: with nothing refused the same inputs read convergence, and an empty fleet is not converged.
 fn without_a_refusal_the_verdict_reads_convergence() -> Bool {
   match supplied_admitted_verdict() {
     FleetConverged { host_count: _ } => false
@@ -133,9 +90,6 @@ fn without_a_refusal_the_verdict_reads_convergence() -> Bool {
   }
 }
 
-// INHABITANCE: the live roster, through the collector's receipt filter with nothing collected, reaches
-// the convergence reading (no refusal at this revision), is not converged, and counts a positive
-// number of unobserved cells.
 fn the_live_roster_reaches_the_convergence_reading() -> Bool {
   match live_roster_verdict() {
     FleetNotConverged { standings: ss } => length(ss) > 0 && fleet_unobserved_cell_count(standings: ss) > 0

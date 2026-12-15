@@ -23,29 +23,6 @@ import gunbc.auth.netrc_binding {
   place_netrc_binding,
 }
 
-// HOW AN R2 TOKEN BECOMES A SIGV4 CREDENTIAL ON DISK, AND WHY THAT IS A BRACKET RATHER THAN A PAIR
-// OF STRINGS. extdeps.cloudflare.r2 cites the derivation: the S3 access key id IS the token id and
-// the S3 secret IS the SHA-256 of the token value (R2S3AccessPair). The token value lives in Secret
-// Manager under the locus gunbc.cloudflare.r2_origin names; it never appears in argv
-// (gunbc.credential_argv_exposure) and this repository has no in-substrate bytes-to-digest, so the
-// derivation is performed the one way the tree already knows how to digest -- sha256sum over a file
-// path (extdeps.crypto.hash crypto.Sha256Sum.File) -- with the file created owner-only in a private
-// directory and removed before the netrc that replaces it is written.
-//
-// THE ORDER IS: mint a 0700 directory; write the token value there at 0600; digest that file;
-// remove it; place the netrc (login = access key id, password = hex digest) in the same directory
-// through gunbc.auth.netrc_binding's sealed placement. Each step's failure is an arm, and the
-// residue arm is honest about what it can and cannot say: a directory that could not be removed
-// may still hold either the token file or the netrc, and the refusal says material may remain
-// WITHOUT naming the path, for the reason gunbc.auth.netrc_binding states above NetrcPlacement.
-//
-// echo -n IS THE CITED RECIPE AND WriteOwnerOnly WRITES EXACTLY THE BYTES IT IS GIVEN (write_all, no
-// newline), so the digest is of the token value alone. A trailing newline would derive a secret R2
-// has never seen, and the refusal would arrive as a 403 that reads exactly like a revoked token.
-//
-// THE CONSUMER SHREDS THE WORKSPACE ON EVERY ARM OUT OF ITS BRACKET, the same discipline
-// gunbc.fleet.printer_project_delivery follows; shred_r2_s3_netrc below removes the directory, not
-// only the file, because the directory is the unit this placement minted.
 type R2S3NetrcPlacement
   = R2S3NetrcPlaced { binding: NetrcBinding, workspace: FilePath }
   | R2S3NetrcRefused { cause: NonEmptyStr }
@@ -55,8 +32,6 @@ fn r2_s3_netrc_fetch_refusal(cause: String) -> R2S3NetrcPlacement {
   R2S3NetrcRefused { cause: concat("THE ORIGIN TOKEN COULD NOT BE READ FROM CUSTODY: ", cause) as NonEmptyStr }
 }
 
-// THE WORKSPACE IS REMOVED ON THE FAILING ARMS HERE, so a refusal from this function means no
-// credential material is on disk unless the residue arm says otherwise.
 fn r2_s3_netrc_workspace_refusal(cause: String, removed: Bool) -> R2S3NetrcPlacement {
   if removed {
     R2S3NetrcRefused { cause: cause as NonEmptyStr }

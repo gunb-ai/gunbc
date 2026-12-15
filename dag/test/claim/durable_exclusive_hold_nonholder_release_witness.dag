@@ -24,12 +24,6 @@ import std.decl_ref { decl_ref }
 import std.roster_frontier { fold_frontier_expiry, frontier_rows_well_formed }
 import gunbc.durable_exclusive_hold_file_store { durable_hold_nonholder_release_consumer_frontier_rows }
 
-// THE PURE ARM TABLE OF THE NON-HOLDER RELEASE. Every row decides from a supplied hold observation and
-// a supplied release, over std.durable_exclusive_hold durable_hold_nonholder_release_assess alone.
-// The route through the real store, the authorization decided by `authorize`, the write and the
-// read-back are test.claim.durable_exclusive_hold_nonholder_release_wet_witness -- the inhabitance
-// half of this table, which supplies nothing at the store boundary.
-
 type NrpObservation {
   observed_head: NonEmptyStr
 }
@@ -113,9 +107,6 @@ fn nrp(observed: DurableHoldObservation, request: DurableHoldNonHolderRelease<Nr
   nrp_at(hold: nrp_hold, observed: observed, request: request)
 }
 
-// ONE HOLD, ONE GENERATION, THREE COMPLETION VERDICTS: only an observed-complete section is
-// eligible, and it is eligible at the generation both the read and the evidence name, for the holder
-// the slot names, carrying the observation it was read from.
 test fn only_an_observed_complete_section_releases_and_an_unobserved_one_refuses() -> Bool {
   let held = nrp_held(owner: nrp_holder, generation: 3)
   nrp(observed: held, request: nrp_on_evidence(holder: nrp_holder, generation: 3, verdict: 1)) == "section-incomplete"
@@ -127,9 +118,6 @@ test fn only_an_observed_complete_section_releases_and_an_unobserved_one_refuses
     })
 }
 
-// EVIDENCE RELEASES ONLY THE HOLD IT WAS TAKEN OF, AND THE SUBJECT CHECK DOMINATES THE VERDICT: a
-// complete verdict taken of the hold at 3 refuses against the slot at 5 and against another holder at
-// 3, and an unobservable verdict for another holder reports the binding, not the look.
 test fn evidence_releases_only_the_hold_it_was_taken_of() -> Bool {
   let complete_at_3 = nrp_on_evidence(holder: nrp_holder, generation: 3, verdict: 0)
   nrp(observed: nrp_held(owner: nrp_holder, generation: 5), request: complete_at_3) == "slot-moved"
@@ -137,8 +125,6 @@ test fn evidence_releases_only_the_hold_it_was_taken_of() -> Bool {
     && nrp(observed: nrp_held(owner: "converge:9999", generation: 3), request: nrp_on_evidence(holder: nrp_holder, generation: 3, verdict: 2)) == "another-holder"
 }
 
-// THE OPERATOR ARM: a refused decision refuses as not-authorized; a permitted grant releases only the
-// hold its Subject names; a permitted grant naming this hold is eligible and carries the grant.
 test fn an_operator_grant_releases_only_when_permitted_and_naming_this_hold() -> Bool {
   let held = nrp_held(owner: nrp_holder, generation: 3)
   nrp(observed: held, request: nrp_not_granted) == "not-authorized"
@@ -151,9 +137,6 @@ test fn an_operator_grant_releases_only_when_permitted_and_naming_this_hold() ->
     })
 }
 
-// NOTHING HELD, OR A SLOT NOBODY CAN READ, RELEASES NOTHING ON EITHER BASIS. Absent and free are
-// nothing-held; an undecodable slot and an unavailable observation keep their own arms, so a caller
-// is sent to the store rather than told the slot is free.
 test fn a_slot_that_is_not_observed_held_releases_nothing_on_either_basis() -> Bool {
   let evidence = nrp_on_evidence(holder: nrp_holder, generation: 3, verdict: 0)
   let operator = nrp_permitted(holder: nrp_holder, generation: 3)
@@ -171,10 +154,6 @@ test fn a_slot_that_is_not_observed_held_releases_nothing_on_either_basis() -> B
 }
 
 
-// THE CONSUMER FRONTIER IS UNBOUND, AND NO DECLARATION FIRES IT. Its consumer did not materialize (the
-// transition lease refuses a non-holder release), so it waits on a capability with no declaration yet:
-// it is counted unbound whatever the tree holds, and in particular retiring deploy_transition's old
-// exclusive-create outcome no longer reports it fired. The live-tree reading is the dissolution census's own.
 test fn the_consumer_frontier_waits_on_the_capability_and_no_declaration_fires_it() -> Bool {
   let rows = durable_hold_nonholder_release_consumer_frontier_rows
   let old_trigger_present = fold_frontier_expiry(rows: rows, present_decls: [decl_ref(module_path: "gunbc.deploy_transition", decl_name: "LeaseCreateOutcome")])
@@ -184,9 +163,6 @@ test fn the_consumer_frontier_waits_on_the_capability_and_no_declaration_fires_i
     && nothing_present.unbound_count == 1 && nothing_present.pending_count == 0 && nothing_present.fired_still_present_count == 0
 }
 
-// HOLDER AND GENERATION DO NOT IDENTIFY A HOLD. Another slot held by the same holder at the same
-// generation is a different hold: evidence and a permitted grant taken of one refuse against the other
-// as another-hold, and the hold check dominates the holder, generation and verdict checks.
 test fn a_release_for_one_hold_refuses_against_another_hold_at_the_same_holder_and_generation() -> Bool {
   let held = nrp_held(owner: nrp_holder, generation: 3)
   nrp_at(hold: nrp_other_hold, observed: held, request: nrp_on_evidence(holder: nrp_holder, generation: 3, verdict: 0)) == "another-hold"

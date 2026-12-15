@@ -4,25 +4,6 @@ import gunbc.guarantee_rung { MechanicallyPreventable, StructurallyGuaranteed }
 import gunbc.guarantee_stall { GuaranteeStall, BoundedPopulation, climbs_when }
 import gunbc.rung_climb { AwaitsOneGrounding, GroundingUndeclared }
 
-// THE READINESS-LABEL CONVERGE'S PRODUCTION FLEET ROUTE EXECUTES NOWHERE — A PRE-EXISTING STALL,
-// NOT AN EVENT (review round on gunbc#13401; the side chat's ruling: a gap that never held is a
-// GuaranteeStall awaiting one grounding, not a RungDrop, because nothing that held stopped
-// holding). In a real bootstrap the converge's transport is always FleetSsh
-// (browser_toolchain_admin_transport), and BOTH shared host-effect runners -- the argv runner and
-// the argv+stdin runner -- return RunArgvTransportRefused for FleetSsh before any leg runs; the
-// arm's own fail-closed note says admitting that capability "is its own change with its own
-// analysis". So grant, revoke and daemon-reload never execute over fleet, on CI or in a bootstrap,
-// and the route's outcome is always BrowserReadyLabelsFailed there. The deleted shell path was
-// carried by the same posture, so this change newly breaks nothing -- it declares what the route
-// already was. The steps DO execute for real in the changed-witness receipts
-// (test.claim.runner.browser_ready_label_real_path_witness): the production converge over
-// LocalShell, the unprivileged posture, against a mktemp scratch destination, with the unprivileged
-// reload honestly skipped as a typed posture arm.
-//
-// BOTH RUNNERS NOW ADMIT FleetSsh (the argv arm first, the stdin arm with the microVM controller's
-// administrator-edge install), so the refusal this stall was declared over no longer fires; what the
-// trigger still owes is the safely realized reload and an executing fleet receipt through this route,
-// and until one exists the route is unexercised, not shown to hold.
 data browser_ready_labels_fleet_route_stall: GuaranteeStall = GuaranteeStall {
   subject: "The runner readiness-label converge over its production fleet route: every decision is typed and the step pairing is executed for real in the LocalRepoWet receipts over LocalShell against a scratch destination, and the production route itself -- whose transport is always FleetSsh -- has no executing fleet receipt: both shared host-effect runners now admit FleetSsh, but no run has traversed the route, so its outcome over fleet is unobserved.",
   current: MechanicallyPreventable,
