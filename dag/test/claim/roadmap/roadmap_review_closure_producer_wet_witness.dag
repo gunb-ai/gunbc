@@ -1,18 +1,5 @@
 module test.claim.roadmap.roadmap_review_closure_producer_wet_witness
 
-// THE CLOSURE PRODUCER, AT THE REAL CONSUMER, ON REAL GIT. The hermetic controls in
-// test.claim.roadmap.roadmap_review_function_witness hand the law its reads; these make the belt produce
-// them, because every claim about what a change reaches is only as good as the host reads behind it. Three
-// things are witnessed here that a value-supplied read cannot witness:
-//   that the producer WALKS -- a change whose file imports a helper that imports a leasing home reaches
-//     leasing, with no changed file in the domain, on a real repository through the real producer;
-//   that it reads BOTH REFS of the window -- a dependency the change deleted is still a dependency the
-//     review covers, because the file was read at base with that import in it;
-//   that on a REAL merged window the derivation narrows only on a reach it actually read: a decided reach may
-//     narrow the roster, an unestablished one keeps every declared reviewer and names the read it was missing.
-// The first two build their own fixtures (real `git`, content written by the claim); the third runs on a
-// real repository at real shas and refuses to be green where those objects are absent.
-
 import std.types { Bool, String, List, NonEmptyStr }
 import std.algebra { string_contains, trim, take_prefix }
 import std.content_hash { content_hash_validate_lower_hex_length }
@@ -43,9 +30,6 @@ import gunbc.roadmap.roadmap_review_function {
 }
 import gunbc.source_layout { layout_module_storage_path }
 
-// A refusal from the host is a FALSE here, never a silent success: these two are how a claim removes a
-// materialization it wants to re-establish and how it plants bytes that were NOT produced by the
-// computation whose name the file carries.
 fn run_argv(program: String, arguments: List<String>) -> Bool {
   match belt_exec(cmd: host_exec_argv(program: program, args: arguments), workdir: ".") {
     ExecOk { stdout: _ } => true
@@ -84,8 +68,6 @@ fn fresh_repo(tag: String) -> String {
   if ready { dir as String } else { "" }
 }
 
-// Filesystem.Write does not create a directory it was not given, and the fixture's files live in
-// module-shaped subdirectories of the scratch repository, so the parents are made first.
 fn make_parents(path: String) -> Bool {
   let parts = split(s: path, delimiter: "/")
   let parent = join(take_prefix(xs: parts, n: count(parts) - 1), "/")
@@ -105,8 +87,6 @@ fn commit_all(dir: String, message: String) -> String {
   }
 }
 
-// The leasing home and its own dependency, planted so the walk has a real file to open. A fixture that
-// omitted these would make the producer's walk look successful while it was only failing to look.
 fn plant_std(dir: String) -> Bool {
   write_in(dir: dir, path: "dag/std/types.dag", content: "module std.types\n")
     && write_in(dir: dir, path: "dag/std/temporal_effect.dag", content: "module std.temporal_effect\nimport std.types { String }\n")
@@ -127,8 +107,6 @@ fn closure_reaches(closure: ChangeDependencyClosure, module_name: String) -> Boo
   }
 }
 
-// The cause an undecided closure carries, or "" when it is decided: the node's requirement is stated as a
-// DISJUNCTION (read the statement, or say you could not), so a claim has to be able to read what was said.
 fn undecided_cause(closure: ChangeDependencyClosure) -> String {
   match closure {
     ReachedModules { modules: _ } => ""
@@ -136,9 +114,6 @@ fn undecided_cause(closure: ChangeDependencyClosure) -> String {
   }
 }
 
-// The UNDECIDED half of that disjunction, spelled so it cannot be satisfied by an empty excuse: the closure
-// is undecided, it says in its own cause what it could not establish, and -- because an undecided domain
-// keeps its reviewer -- the whole declared roster still stands, leasing and cardinality alike.
 fn undecided_says_what_it_could_not_read(closure: ChangeDependencyClosure) -> Bool {
   let keys = review_criterion_keys_for_closure(closure: closure)
   let full = map(review_criteria, c => c.key)
@@ -149,10 +124,6 @@ fn undecided_says_what_it_could_not_read(closure: ChangeDependencyClosure) -> Bo
   }
 }
 
-// A spelling of an import statement is READ, or it is SAID OUT. Either the closure is decided and reaches
-// the module that spelling names -- so that domain's reviewer is derived, not skipped -- or the closure is
-// undecided, its cause names that very module, and every reviewer stands. The arm this exists to catch is
-// the third one no one may take: decided, and the statement simply gone.
 fn spelling_is_read_or_said_out(closure: ChangeDependencyClosure, imported: String) -> Bool {
   if dependency_closure_is_decided(closure: closure) {
     closure_reaches(closure: closure, module_name: imported) && keeps_key(closure: closure, key: leasing_key())
@@ -162,24 +133,6 @@ fn spelling_is_read_or_said_out(closure: ChangeDependencyClosure, imported: Stri
   }
 }
 
-// THE NEWLINE SPELLING, WITNESSED THROUGH THE PRODUCER AFTER ALL. A NEWLINE between `import` and the module
-// path is a statement `std.import_statement` admits, and the module parser refuses it as source ('expected
-// name, found Newline'), so the keyed door refuses its whole module index over it. It used to follow that the
-// claim could not be run: the refusal reached `refuse_module_index`, the process ended, and every other
-// claim's verdict went with it (the state gunbc#17826 filed --
-// a_dependency_capture_that_omits_an_edge_its_own_import_grammar_admits -- whose ruling is that the PRODUCER is
-// not fixed in this node). The consumer's obligation is separate, and the census now carries it: the
-// acquisition is ACCOUNTED, so the refusal arrives as a located value, the closure decides UNDECIDED, and the
-// claim answers instead of dying. Both halves of the import control now run through the real producer: the
-// tab below (read, or said out), and the newline in
-// control8_tab_and_newline_imports_are_read_or_they_decide_undecided at the closure level -- witnessed here
-// too, as the claim that follows the tab one.
-
-// CONTROL 6 (producer) -- TWO HOPS ON A REAL REPOSITORY. The window changes exactly one file, which gains an
-// import of a helper; the helper is what imports the leasing home. A producer that reads the changed files
-// and stops reaches the helper and nothing past it, and leasing -- the domain the change actually reaches --
-// is skipped. The producer walks, so leasing is kept; and the drop side is kept honest by asserting a domain
-// nothing reached is still dropped.
 test fn the_producer_walks_two_hops_so_a_helpers_import_keeps_the_leasing_reviewer() -> Bool {
   let dir = fresh_repo(tag: "two_hop")
   let seeded = dir != "" && plant_std(dir: dir) && write_in(dir: dir, path: "dag/gunbc/witness_probe/change.dag", content: "module gunbc.witness_probe.change\nimport std.types { String }\n")
@@ -198,10 +151,6 @@ test fn the_producer_walks_two_hops_so_a_helpers_import_keeps_the_leasing_review
     && !keeps_key(closure: closure, key: cardinality_key())
 }
 
-// CONTROL 7 (producer) -- THE WINDOW IS READ AT BOTH ENDS. The change deletes an import of the leasing home.
-// Reading only head loses the dependency and skips leasing; the producer reads the file at base as well, so
-// the deleted line still counts as something the change did to the world, and leasing keeps its reviewer. The
-// head-only arm is asserted too -- that is what the base read is for.
 test fn the_producer_reads_base_as_well_as_head_so_a_removed_import_still_keeps_the_reviewer() -> Bool {
   let dir = fresh_repo(tag: "removed_import")
   let seeded = dir != "" && plant_std(dir: dir) && write_in(dir: dir, path: "dag/gunbc/witness_probe/change.dag", content: "module gunbc.witness_probe.change\nimport std.types { String }\nimport std.temporal_effect { HeldLease }\n")
@@ -220,9 +169,6 @@ test fn the_producer_reads_base_as_well_as_head_so_a_removed_import_still_keeps_
     && !string_contains(s: head_source, pattern: "std.temporal_effect")
     && dependency_closure_is_decided(closure: closure)
     && keeps_key(closure: closure, key: leasing_key())
-    // THE BASE SIDE'S OWN REACH NAMES THE DELETED DEPENDENCY. The union surviving is not the
-    // control -- a pool edge or the other side can carry it; a base read served from the head
-    // tree cannot name it in the base's OWN reach, no matter what the union still shows.
     && (match evidence.base {
          ReachEstablished { revision: _, modules: ms, reads: _ } => any(ms, m => m == "std.temporal_effect")
          ReachUnestablished { revision: _, cause: _, reads: _ } => false
@@ -235,9 +181,6 @@ test fn the_producer_reads_base_as_well_as_head_so_a_removed_import_still_keeps_
     && !keeps_key(closure: head_only, key: leasing_key())
 }
 
-// THE PRODUCER OFFERS BOTH SIDES OF A REAL WINDOW. On the real candidate, a file that differs between base
-// and head is offered twice, each side read -- the law cannot union an import it was never shown. This is the
-// producer half of the removed-import control, witnessed on real content rather than fixture content.
 fn read_is_a_changed_file_read(r: ClosureRead) -> Bool {
   match r { ChangedFileRead { path: _, read: ok, source: _ } => ok  ReachedModuleRead { module_name: _, path: _, read: _, source: _ } => false }
 }
@@ -249,13 +192,6 @@ fn read_source(r: ClosureRead) -> String {
 test fn the_producer_offers_both_sides_of_a_file_that_changed_in_the_real_window() -> Bool {
   let path = "dag/gunbc/roadmap/roadmap_review_criteria.dag"
   let module = "gunbc.roadmap.roadmap_review_criteria"
-  // ONE TREE PER SIDE, each put on disk independently: the text the walk reads at a revision is that
-  // revision's own bytes, which is what lets a base-only dependency survive at all. This test reads
-  // TEXT only -- it never walks -- so its graphs carry no relation: an empty relation is admissible
-  // exactly there, because the walk that would read it is the walk that also asks the import
-  // authority about every module's text, and an import the authority names that no edge carries is a
-  // refusal, never a quiet empty reach. A window that IS walked takes its graphs from
-  // `belt_revision_graph`, which pays the producer once per side and hands back a real relation.
   let base_checkout = belt_review_graph_checkout(workspace_root: real_candidate_repository, repo_root: real_candidate_repository, git: "git", revision: real_candidate_base)
   let head_checkout = belt_review_graph_checkout(workspace_root: real_candidate_repository, repo_root: real_candidate_repository, git: "git", revision: real_candidate_head)
   let base_source = git_out(dir: real_candidate_repository, args: ["show", join([real_candidate_base, ":", path], "")])
@@ -275,8 +211,6 @@ test fn the_producer_offers_both_sides_of_a_file_that_changed_in_the_real_window
           worktree: real_candidate_repository, git: "git", revision: real_candidate_head,
           graph: head_only, module_name: module,
         )
-        // The text is the revision's own bytes, and the two sides differ: neither is filled in from
-        // the other, which is the rename/add/delete case handled without a union across the window.
 
         real_candidate_objects_are_present()
           && base_source != head_source
@@ -287,31 +221,6 @@ test fn the_producer_offers_both_sides_of_a_file_that_changed_in_the_real_window
   }
 }
 
-// THE DERIVATION AT THE REAL CONSUMER, ON A REAL MERGED WINDOW. The candidate is a real change: a merged-PR
-// head and the base it was reviewed against -- `40ca8e765aa..9bd11dc70d4`, this branch's own first two rounds
-// (seven files, three of them hubs of the repository). Two outcomes are lawful here and one is not. The producer
-// either DECIDES the reach and hands back a roster that is a SUBSET of the declared one, or it cannot establish
-// the reach and hands back the FULL roster together with the reason it could not. What it may never do is drop a
-// reviewer on a reach it did not read. This window is the second case, and that is the witness: the change reaches
-// far more modules than one walk can open (its imports close over more than the read budget covers), so the
-// producer concludes nothing and every criterion keeps its reviewer -- with the cause NAMED, module by module, so
-// a caller can see which read it is missing rather than being handed a silent "unknown".
-//
-// WHAT IS NOT CLAIMED HERE, AND WHY. The comparison of one review against the FULL roster's FINDINGS is not a
-// claim this file can make: it needs two real review rounds over one candidate, run by real reviewers, and a
-// claim that fed its own verdict texts to both arms would compare nothing (the defect the merge review found at
-// 9bd11dc70d4, and the reason the comparison moved out of the hermetic lane). The findings comparison runs on the
-// lab, through the entry this node ships (gunbc.roadmap.roadmap_review_compare_cli), whose refusal to plan without
-// the authority projection is itself a claim here: test.claim.roadmap.roadmap_review_round_wet_witness witnesses
-// the mechanism at the round -- verdict bytes put on disk by a SPAWNED process, the production join, and the
-// omitted reviewer's defect brought back with the reason that reviewer gave.
-// ------------------------------------------------------------------------------------------
-
-// The repository the real-window claims run IN, asked of the host at evaluation time (`git rev-parse
-// --show-toplevel` from the working directory) instead of remembered from the machine where the claim was
-// first written: a pinned path is green only on that machine, and a green claim must be re-establishable
-// anywhere the tree is checked out. The two shas below are merged commits, so any checkout of main holds
-// them, and `real_candidate_objects_are_present` is what refuses rather than fakes when they are not.
 data real_candidate_repository: String = git_out(dir: ".", args: ["rev-parse", "--show-toplevel"])
 data real_candidate_base: String = "40ca8e765aaeb2b8cec3540ad6c0f6fa0fcd675e"
 data real_candidate_head: String = "9bd11dc70d4363aa2df3a893c6de4a871d4e3776"
@@ -331,24 +240,15 @@ fn real_candidate_subject(evidence: BeltWindowEvidence) -> ReviewSubject {
     base_sha: real_candidate_base,
     head_sha: real_candidate_head,
     verification_detail: "the candidate's own CI ran its verification; this claim compares reviews of it, it does not re-run them",
-    // The candidate's OWN window evidence, side by side: the closure is the union of these two, and a review
-    // recorded with one side unopened is not the same computation as one with both read.
     closure: evidence.closure,
     base_reach: evidence.base,
     head_reach: evidence.head,
   }
 }
 
-// THE NARROW CANDIDATE, ALSO REAL. One window is not enough to witness a derivation: the hub window above shows
-// only that an unestablished reach keeps everyone. This is a real merged change whose reach the walk CAN close --
-// `82803cf759c~1..82803cf759c` (gunb-ai/gunbc#17811, three files in the v2 tree) -- so here the derivation is
-// allowed to narrow, and the claim is that it does: the roster comes back a STRICT subset, the domains this
-// change does not reach lose their reviewers, and the domains its imports do reach keep theirs. A derivation that
-// kept everybody on a decided reach would be indistinguishable from no derivation at all, and this fails.
 data narrow_candidate_base: String = "944c0788c0c51dc8e0babbdc426888cfbeba0bcb"
 data narrow_candidate_head: String = "82803cf759c5bd0b9a4a6398947b3bd8110ac3ec"
 
-// CONTROL -- A DECIDED REACH NARROWS THE ROSTER, AND NARROWS IT IN THE RIGHT PLACES.
 test fn a_real_window_whose_reach_closes_drops_the_reviewers_it_does_not_reach() -> Bool {
   let evidence = belt_window_evidence(workspace_root: real_candidate_repository, worktree: real_candidate_repository, git: "git", base_sha: narrow_candidate_base, head_sha: narrow_candidate_head)
   let closure = evidence.closure
@@ -356,19 +256,13 @@ test fn a_real_window_whose_reach_closes_drops_the_reviewers_it_does_not_reach()
   let kept_keys = review_criterion_keys_for_closure(closure: closure)
   run_git(dir: real_candidate_repository, args: ["cat-file", "-e", narrow_candidate_base])
     && run_git(dir: real_candidate_repository, args: ["cat-file", "-e", narrow_candidate_head])
-    // the reach closed: every module the walk followed was opened, so a narrowing here is earned
     && dependency_closure_is_decided(closure: closure)
-    // the derivation derived: strictly fewer reviewers than the plan declares
     && count(kept_keys) < count(full_keys)
-    // the domains this change does not reach lost their reviewer -- leasing is the one the node's control names
     && !keeps_key(closure: closure, key: leasing_key())
-    // and the domains its imports do reach kept theirs, with no changed file in any of them
     && keeps_key(closure: closure, key: cardinality_key())
     && all(kept_keys, k => any(full_keys, x => x == k))
 }
 
-// Whether a side of a window was actually read. A decided closure over a side nobody read is a reach the
-// derivation did not establish, which is the thing this claim exists to catch.
 fn side_was_read(reach: RevisionReach) -> Bool {
   match reach {
     ReachEstablished { revision: _, modules: _, reads: reads } => reads > 0
@@ -376,9 +270,6 @@ fn side_was_read(reach: RevisionReach) -> Bool {
   }
 }
 
-// The reach is ANCHORED IN THE CHANGE: at least one module the walk reached is the module of a file the
-// window really changed, mapped forward through the same layout rule the walk uses to name a module's file.
-// A reach that came from anywhere else is not a reach over this change.
 fn reach_is_anchored_in_the_change(modules: List<String>, changed: List<String>) -> Bool {
   any(modules, m =>
     match layout_module_storage_path(module: m) {
@@ -387,14 +278,6 @@ fn reach_is_anchored_in_the_change(modules: List<String>, changed: List<String>)
     })
 }
 
-// CONTROL -- THE DERIVATION NEVER DROPS A REVIEWER IT DID NOT EARN. Over the real window, through the real
-// producer: the roster it hands back is always a subset of the declared roster, and either it is a NARROWED
-// roster on a reach that was read at BOTH ends and anchored in the files the window changed, or it is the
-// WHOLE roster on an undecided one that says, in its own cause, what it could not read. An empty roster, a
-// key the plan never declared, a decided reach over a side nobody read, a reach unconnected to the change,
-// or a roster that lost a reviewer while the reach went unestablished all fail this. Which way the real
-// window falls -- decided or undecided -- is the repository's business; what is not optional is that nobody
-// is dropped on a reach the derivation cannot show it read.
 test fn the_derivation_on_a_real_window_narrows_only_on_a_reach_it_read() -> Bool {
   let evidence = belt_window_evidence(workspace_root: real_candidate_repository, worktree: real_candidate_repository, git: "git", base_sha: real_candidate_base, head_sha: real_candidate_head)
   let closure = evidence.closure
@@ -405,8 +288,6 @@ test fn the_derivation_on_a_real_window_narrows_only_on_a_reach_it_read() -> Boo
       ChangedPathsUnreadable { cause: _ } => []
     }
   real_candidate_objects_are_present()
-    // whatever it hands back, it hands back reviewers the plan actually declares -- never an invented one,
-    // and never nobody
     && count(kept_keys) > 0
     && all(kept_keys, k => any(full_keys, x => x == k))
     && count(changed) > 0
@@ -418,32 +299,12 @@ test fn the_derivation_on_a_real_window_narrows_only_on_a_reach_it_read() -> Boo
             && side_was_read(reach: evidence.base)
             && side_was_read(reach: evidence.head)
         Undecided { cause: cause } =>
-          // An undecided reach keeps EVERY declared reviewer, and its cause says what could not be read --
-          // the roster is kept on a reason, not on a blank.
           count(kept_keys) == count(full_keys)
             && cause.length() > 20
       })
-    // the subject the run kit would build for this candidate: the window is carried into the identity, so the
-    // same head under a different base is a different review (test.claim.roadmap.roadmap_review_round_wet_witness
-    // is where the refusal to reuse one is witnessed; here it is only checked that the window really differs).
     && real_candidate_subject(evidence: evidence).base_sha != real_candidate_subject(evidence: evidence).head_sha
 }
 
-// CONTROL -- AN IMPORT SEPARATED BY A TAB IS READ, OR THE CLOSURE SAYS SO. On a real repository, through the
-// real producer. A TAB between `import` and the module path is a statement `std.import_statement` admits, so
-// the belt owes an answer about it: either the window DECIDEDLY reaches the leasing home -- leasing derived by
-// the reach, a domain nothing reached still dropped -- or the closure is UNDECIDED, its own cause names that
-// module, and every reviewer stands. What is forbidden is the third arm: decided, and the statement gone. That
-// is a capture swallowing a statement its own import grammar admits, and it is what this claim goes red on.
-// (The capture-side drop is the class recorded in gunbc.recurring_failure_mode::
-// a_dependency_capture_that_omits_an_edge_its_own_import_grammar_admits (gunbc#17826), whose ruling is that the
-// producer is not fixed here; the closure's guard against it is this PR's, and it is fail-closed by design.)
-// CONTROL -- AN IMPORT SEPARATED BY A NEWLINE IS READ, OR THE CLOSURE SAYS SO. Same requirement, other
-// spelling: `std.import_statement` admits a newline between `import` and the module path, and the module
-// parser refuses that source. The forbidden third arm again is decided-and-dropped; what the producer owes is
-// an answer. Since the census is accounted, the parser's refusal is CONTAINED -- the closure comes back
-// UNDECIDED with a cause that names the stage that refused, and every reviewer stands. (At the closure level
-// the same specimen may also be READ correctly; either arm answers. Silence does not.)
 test fn the_producer_answers_a_newline_separated_import_instead_of_dying() -> Bool {
   let dir = fresh_repo(tag: "newline_separator")
   let seeded = dir != ""
@@ -456,11 +317,6 @@ test fn the_producer_answers_a_newline_separated_import_instead_of_dying() -> Bo
   let closure = if head != "" { belt_change_dependency_closure_of_window(workspace_root: real_candidate_repository, worktree: dir, git: "git", base_sha: base, head_sha: head) } else { Undecided { cause: "the newline fixture was never committed" } }
   base != ""
     && head != ""
-    // the claim RAN: either the statement was read into the reach, or the closure said out what it
-    // could not decide -- and on the undecided arm the whole roster stands. The refusal arm locates
-    // itself by FILE, not by module name: the module parser stops at the newline BEFORE reading the
-    // path (`parse-failed ... expected name, found Newline`), so what the producer can honestly say
-    // out is which file's import it could not read -- and it does say that out.
     && (
       (dependency_closure_is_decided(closure: closure)
         && closure_reaches(closure: closure, module_name: "std.temporal_effect")
@@ -485,22 +341,11 @@ test fn the_producer_reads_a_tab_separated_import_that_a_capture_must_not_drop()
   let tab_closure = if tab_head != "" { belt_change_dependency_closure_of_window(workspace_root: real_candidate_repository, worktree: tab_dir, git: "git", base_sha: tab_base, head_sha: tab_head) } else { Undecided { cause: "the tab fixture was never committed" } }
   tab_base != ""
     && tab_head != ""
-    // read, or said out -- never decided-and-dropped
     && spelling_is_read_or_said_out(closure: tab_closure, imported: "std.temporal_effect")
-    // on the decided arm the drop side stays honest: a domain nothing reached is still dropped
     && (!dependency_closure_is_decided(closure: tab_closure)
           || !keeps_key(closure: tab_closure, key: cardinality_key()))
 }
 
-// CONTROL -- A CENSUS THAT NAMED NO EDGE IS NOT AN ANSWER, AND NOBODY IS DROPPED ON IT. The producer returns
-// a bare list of edges with no refusal arm, so "these modules import nothing" and "the index accounted for
-// nothing" arrive as the SAME value: the empty list. A walk over that empty list opens no module, consults no
-// per-module import authority, and reports a change that reaches NOTHING -- which is the spelling that drops
-// every conformance reviewer. So the belt corroborates an empty relation against the tree the census actually
-// read, by its object id: a tree that holds module files while the census named no edge is a refused read, the
-// side is GraphRefused, the closure is UNDECIDED, and the whole roster stands. This fixture is a real
-// repository whose modules genuinely declare no import, which is the only way to get the empty answer from the
-// real producer without touching it.
 test fn the_belt_refuses_a_narrowing_whose_census_named_no_edge_for_files_it_did_read() -> Bool {
   let dir = fresh_repo(tag: "empty_census")
   let seeded = dir != ""
@@ -514,8 +359,6 @@ test fn the_belt_refuses_a_narrowing_whose_census_named_no_edge_for_files_it_did
   let closure = if head != "" { belt_change_dependency_closure_of_window(workspace_root: real_candidate_repository, worktree: dir, git: "git", base_sha: base, head_sha: head) } else { Undecided { cause: "the empty-census fixture was never committed" } }
   base != ""
     && head != ""
-    // the tree holds module files -- the layout names this pool's files as modules -- so an empty relation is
-    // not a legitimate answer and may not narrow anything
     && (match layout_module_storage_path(module: "gunbc.witness_probe.change") {
         Present { value: p } => string_contains(s: p, pattern: "gunbc/witness_probe/change.dag")
         Absent => false
@@ -527,17 +370,6 @@ test fn the_belt_refuses_a_narrowing_whose_census_named_no_edge_for_files_it_did
         ReachedModules { modules: modules } => false
       })
 }
-
-// ============================================================================================
-// THE RELATION IS MATERIALIZED, AND THE REUSE IS THE SAME RELATION
-// ============================================================================================
-//
-// The producer is the only authority on what a module depends on, and it is expensive: about nine
-// minutes for one revision's whole relation here. So the belt materializes what it said, under a
-// name that is a content hash of its declared inputs, and reuses it only when the bytes carry those
-// same declarations. These two claims are the whole of why that is a reuse and not a cache of
-// guesses: the second reading comes from the file (not from paying the producer twice), and bytes
-// whose declarations are somebody else's are refetched rather than believed.
 
 fn relation_file_is_present(repo_root: String, revision: String, tree: String, tree_oid: String) -> Bool {
   Filesystem.Read(
@@ -552,9 +384,6 @@ fn relation_file_is_present(repo_root: String, revision: String, tree: String, t
   ).success
 }
 
-// The leading 200 rows agree, row for row, in the first-occurrence order the producer keeps. A
-// sample is enough to say a materialization is not a different relation wearing this one's name,
-// together with the total count and the fact that the relation is far from empty.
 fn relation_sample_agrees(
   a: List<v2.lens.module_graph.ModuleDependencyEdge>,
   b: List<v2.lens.module_graph.ModuleDependencyEdge>,
@@ -566,10 +395,6 @@ fn relation_sample_agrees(
     && all(ea, e => any(eb, f => f.path == e.path && f.target_module == e.target_module && f.target_declared == e.target_declared))
 }
 
-// The three readings a reused graph tree can give, spelled out so a claim cannot read a failed observation
-// as a clean tree: `BytesAt` is git's own answer beside a status that said nothing differs, `BytesChanged` is
-// a working tree that is not the revision, `BytesUnreadable` is the belt admitting it cannot tell. Only the
-// first licenses reuse, and a refused checkout is reported, never worked around.
 fn checkout_is_ready(checkout: BeltGraphCheckout) -> Bool {
   match checkout {
     GraphCheckoutReady { tree_relative_root: _, tree_oid: oid } => trim(s: oid) != ""
@@ -599,16 +424,6 @@ fn any_path_names(graph: RevisionGraph, fragment: String) -> Bool {
   any(edge_paths(graph: graph), p => string_contains(s: p, pattern: fragment))
 }
 
-// CONTROL (a reused checkout is believed only on the evidence of its BYTES) -- A CACHED GRAPH TREE AT THE
-// RIGHT HEAD AND THE WRONG FILES IS NOT THIS REVISION. The census reads WORKING files while the text reader
-// reads the object store, so a tree whose HEAD still names the revision but whose files were edited behind the
-// belt's back yields a relation that is not this revision's -- and the text reader cannot catch it, because the
-// edge the edit added lives in bytes the belt never re-reads. Checking `rev-parse HEAD` and nothing else was
-// the hole. Here the tree is asked for once, dirtied with a module the revision does not contain (it imports
-// the leasing home, so an edit that survived would show up as an edge the census reports), asked for again,
-// and then the graph is built for real. The injected module must be GONE from the tree, the tree must be clean
-// against its HEAD, and the graph must still carry the edge the revision really carries: the answer is not
-// "nothing was read", it is "those bytes were torn down and this revision's bytes were put back".
 test fn a_cached_graph_tree_whose_bytes_changed_is_torn_down_and_not_believed() -> Bool {
   let dir = fresh_repo(tag: "cached_bytes")
   let seeded = dir != "" && plant_std(dir: dir)
@@ -627,7 +442,6 @@ test fn a_cached_graph_tree_whose_bytes_changed_is_torn_down_and_not_believed() 
   rev != ""
     && checkout_is_ready(checkout: first)
     && dirtied
-    // the observer really can see the edit: a belt that could not tell would be re-establishing by accident
     && bytes_are_changed(observed: observed)
     && checkout_is_ready(checkout: again)
     && bytes_are_established(observed: after)
@@ -648,7 +462,6 @@ test fn the_relation_is_resolved_by_the_producer_once_and_read_from_its_material
   ) {
     GraphCheckoutRefused { revision: _, cause: _ } => false
     GraphCheckoutReady { tree_relative_root: tree, tree_oid: oid } =>
-      // start from nothing, so "the second one came from the file" cannot be true by accident
       let cleared = rm_tree(path: join([real_candidate_repository, "/target/review-graphs/relations"], ""))
       if !cleared {
         false
@@ -686,26 +499,6 @@ test fn the_relation_is_resolved_by_the_producer_once_and_read_from_its_material
   }
 }
 
-// CONTROLS -- THE MATERIALIZATION KEY BINDS THE EXECUTING BINARY ITSELF (review 6321508255, item 2).
-// The producer's implementation-closure identity is the carried compiler identity the build stamps
-// into the image (build_slice_identity.rs -- the value `gunbc test` gates freshness on and the
-// resolved-program store keys its compiler axis on), bound into the process environment at startup
-// by cli_run::bind_seed_build_identity and read back through the ordinary exec surface. A hand-kept
-// source list could not cover the producer's closure (the import tokenizer, pool acquire, the parse);
-// the carried identity does, because it is a digest OF that closure. These two claims run in driver
-// order around a REAL producer change -- the driver (red6/producer_driver.sh) creates a fixture
-// repository once at a fixed path (deterministic content, so one revision names one candidate for
-// both arms), lets the current producer materialize the candidate's relation, then rebuilds the
-// binary with a real mutation to the import producer (the tokenizer stops seeing `import ` at all --
-// a change to what the SAME tree means) and runs the second claim under THAT binary.
-//   arm A: the producer computes fresh, materializes, and its edges really carry the change's import.
-//   arm B: the changed producer must NOT accept the older producer's file. Its own relation has no
-//     such edge, the planted file stands untouched beside a second (its own) materialization, and no
-//     header declares these inputs. Under the restored defect -- the identity reduced to the four
-//     hand-listed files, which the mutation does not touch -- the header still matches, the stale
-//     leasing-carrying edge is reused, and this claim is RED. That is the discriminator the literal
-//     "a-corrected-producer" could not provide: nobody can name yesterday's executable's answer from
-//     inside today's, because only the executable itself can say who it was.
 data producer_change_fixture_root: String = "/tmp/gunbc_producer_change_fixture"
 
 fn producer_fixture_has_change(dir: String) -> Bool {
@@ -728,13 +521,9 @@ fn producer_change_import_edge(e: v2.lens.module_graph.ModuleDependencyEdge) -> 
     && e.target_module == "gunbc.witness_probe.helper"
 }
 
-// The carried reader says who the executing image is, in its own words: a stable `sha256:<hex>` fold
-// of the build slice and the toolchain -- the value the build stamped in, not a caller's environment
-// (cli_run::bind_seed_build_identity overwrote any inherited value at startup with this one).
 fn carried_reader_is_the_images_own_identity() -> Bool {
   let a = dependency_relation_carried_compiler_identity()
   let b = dependency_relation_carried_compiler_identity()
-  // The carried fold is stamped as `sha256:<lower hex>`; the hex itself must be a well-formed digest.
   let tail_hex = if string_contains(s: a, pattern: "sha256:") {
     join(skip(xs: split(s: a, delimiter: ":"), n: 1), ":")
   } else {
@@ -743,9 +532,6 @@ fn carried_reader_is_the_images_own_identity() -> Bool {
   a == b && content_hash_validate_lower_hex_length(text: tail_hex, expected_hex_digits: 64)
 }
 
-// The relations file for THIS census: the pool it reads is the tree-established one (which may be a
-// strict subset of the declared governed roots), so presence is checked against the path the belt
-// actually wrote, not a path spelled from roots the tree did not offer.
 fn relation_file_present_with_roots(dir: String, head: String, tree: String, oid: String) -> Bool {
   match belt_established_pool_roots(repo_root: dir, git: "git", tree_oid: oid) {
     PoolRootsEstablished { roots: roots, absent: _ } => Filesystem.Read(
@@ -765,7 +551,6 @@ fn relation_file_present_with_roots(dir: String, head: String, tree: String, oid
 test fn the_unchanged_producer_materializes_the_change_import_edge() -> Bool {
   let dir = producer_change_fixture_root
   if !producer_fixture_has_change(dir: dir) {
-    // absent fixture, honest false: the driver plants it; a green here without it would witness nothing
     false
   } else {
     let rel_dir = join([dir, "/target/review-graphs/relations"], "")
@@ -827,8 +612,6 @@ test fn the_changed_producer_refuses_the_materialization_of_an_older_producer() 
           ) {
             GraphRefused { revision: _, cause: _ } => false
             GraphReady { graph: g, source } =>
-              // this binary answers for itself: no reuse of the older executable's file, and its OWN
-              // tokenizer's verdict (no import edges) is what the relation says, not the planted one's
               !any(g.edges, e => producer_change_import_edge(e: e))
                 && relation_directory_file_count(dir: dir) == 2
                 && relation_file_present_with_roots(dir: dir, head: head, tree: tree, oid: oid)
@@ -838,22 +621,6 @@ test fn the_changed_producer_refuses_the_materialization_of_an_older_producer() 
   }
 }
 
-// CONTROL -- A REFUSED ACQUISITION IS CONTAINED, LOCATED, AND KEEPS THE WHOLE ROSTER. The census
-// acquires through the accounted route (`dependency_resolution_facts_accounted_live`), which composes the
-// same authorities the bare union composes -- the try-variant of the module index, the one importer walk
-// over it, the reference producer and ITS accounted refusals -- so a refusal arrives as a value instead of
-// reaching `refuse_module_index` and ending the process. Two states, both through the real builder:
-//
-//  (1) THE INDEX REFUSES. Two files in one root declare one module path: one module, two authorities, and
-//      the index says so. Nothing may be narrowed on an index nobody could build.
-//  (2) THE REFERENCE HALF REFUSES PARTIALLY -- THE SHARP ONE. One module keeps a real declared import (an
-//      edge that survives), while another file's reference edges cannot be accounted for. The import
-//      differential CANNOT see this: the vanished edge is only a qualified reference. So the refusal of
-//      one module's edges must outweigh the surviving edges of another -- a census that answers with the
-//      rows it happened to get is exactly the fail-open this control goes red on.
-//
-// Both must end in a located Undecided that keeps EVERY declared reviewer, and the cause must name which
-// stage refused: the belt reports the producer's own reason, never a blank.
 test fn a_refused_census_is_contained_as_a_located_undecided_that_keeps_the_whole_roster() -> Bool {
   let dir = fresh_repo(tag: "index_refusal")
   let seeded = dir != ""
@@ -871,26 +638,15 @@ test fn a_refused_census_is_contained_as_a_located_undecided_that_keeps_the_whol
     && (match closure {
         Undecided { cause: cause } =>
           count(review_criterion_keys_for_closure(closure: closure)) == count(review_criteria)
-            // located: the cause names the stage the acquisition refused at, not a blank
             && string_contains(s: cause, pattern: "module_index")
         ReachedModules { modules: _ } => false
       })
 }
 
-// CONTROL -- A POISONED LEDGER-ROW DIRECTORY REFUSES THE CENSUS; IT DOES NOT KILL THE PRODUCER
-// (merge review 6321508255 item 3). A candidate that carries a PHYSICAL `dag/gunbc/rung_drop/roster.dag`
-// -- the legacy artifact the ledger-row law refuses (the roster is DERIVED from the sibling rows, so a
-// file at that identity is stale-by-construction) -- used to reach the pool-name walk's
-// `unwrap_or_else(panic)` BEFORE any accounted outcome existed: the process died instead of answering,
-// and a review built over that pool had no located refusal to hold on to. The refusal now rides the
-// SAME accounted channel as every other census refusal: a located Undecided, the WHOLE roster kept.
-// On the pre-fix binary this claim does not merely fail -- it is a process panic, which is the very
-// behavior it was demanded for.
 test fn a_physical_roster_file_poisons_the_census_locally_and_keeps_the_whole_roster() -> Bool {
   let dir = fresh_repo(tag: "poisoned_roster")
   let seeded = dir != ""
     && plant_std(dir: dir)
-    // the legacy artifact: a physical file at the reserved derived-roster identity of a modeled row directory
     && write_in(dir: dir, path: "dag/gunbc/rung_drop/roster.dag", content: "module gunbc.rung_drop.roster\n")
     && write_in(dir: dir, path: "dag/gunbc/witness_probe/change.dag", content: "module gunbc.witness_probe.change\nimport std.types { String }\n")
   let base = if seeded { commit_all(dir: dir, message: "base") } else { "" }
@@ -903,7 +659,6 @@ test fn a_physical_roster_file_poisons_the_census_locally_and_keeps_the_whole_ro
     && (match closure {
         Undecided { cause: cause } =>
           count(review_criterion_keys_for_closure(closure: closure)) == count(review_criteria)
-            // located: the reference half carries the refusal, and the cause carries the roster law's own words
             && string_contains(s: cause, pattern: "reference_accounting")
             && string_contains(s: cause, pattern: "roster")
         ReachedModules { modules: _ } => false
@@ -914,10 +669,7 @@ test fn a_partially_refused_census_keeps_the_roster_even_when_other_edges_surviv
   let dir = fresh_repo(tag: "reference_refusal")
   let seeded = dir != ""
     && plant_std(dir: dir)
-    // a REAL surviving edge: this module imports a leasing home through the import half
     && write_in(dir: dir, path: "dag/gunbc/witness_probe/survivor.dag", content: "module gunbc.witness_probe.survivor\nimport std.temporal_effect { HeldLease }\n")
-    // a file the reference half cannot answer for: its module line is fine (so the index builds) and
-    // its body cannot be parsed into references.
     && write_in(dir: dir, path: "dag/gunbc/witness_probe/unaccounted.dag", content: "module gunbc.witness_probe.unaccounted\nfn broken() -> Int {\n")
     && write_in(dir: dir, path: "dag/gunbc/witness_probe/change.dag", content: "module gunbc.witness_probe.change\nimport std.types { String }\n")
   let base = if seeded { commit_all(dir: dir, message: "base") } else { "" }
@@ -929,24 +681,12 @@ test fn a_partially_refused_census_keeps_the_roster_even_when_other_edges_surviv
     && head != ""
     && (match closure {
         Undecided { cause: cause } =>
-          // THE EDGE THAT SURVIVED BUYS NOTHING: the roster is whole, not the leasing reviewer only.
           count(review_criterion_keys_for_closure(closure: closure)) == count(review_criteria)
             && string_contains(s: cause, pattern: "reference_accounting")
         ReachedModules { modules: _ } => false
       })
 }
 
-// CONTROL -- A TRUNCATED BODY WITH A MATCHING HEADER IS NEVER A HIT, AND A COMPLETE ONE IS. The header
-// says whose inputs these bytes answer; it does NOT say the body arrived. An interrupted writer (or an
-// older executable that wrote straight to the final path) can leave a header, an intact integrity line,
-// and a body that stops at a row boundary -- a relation that looks complete and is missing its tail. So
-// the reader establishes the body's declared row count and SHA-256 BEFORE a hit, and a body that does
-// not agree with its own declaration is refetched. The complete materialization is the positive, in the
-// same claim: the same reader, one call apart, hits when the bytes agree.
-// Plant the truncation at the materialization path and ask the production reader. The file keeps the
-// real header and the real integrity line -- only the body loses its last row -- so nothing but the
-// body's own declaration can catch it. The reader must refuse the hit, refetch, and hand back the
-// whole relation again.
 fn a_truncated_body_planted_at(path: String, header: String, header_lines: Int, whole_edges: Int) -> Bool {
   let file = Filesystem.Read(path: path)
   if !file.success {
@@ -955,9 +695,6 @@ fn a_truncated_body_planted_at(path: String, header: String, header_lines: Int, 
     let lines = split(s: file.content, delimiter: "\n")
     let integrity = relation_nth_field(parts: skip(xs: lines, n: header_lines), n: 0)
     let rows = skip(xs: lines, n: header_lines + 1)
-    // (3) chop the BODY's last row, keep the header AND the integrity line: the bytes now contradict
-    // their own declaration, and the row that vanished may be the one that is only a qualified
-    // reference -- the exact loss the header-only admission used to wave through.
     let truncated = join(take_prefix(xs: rows, n: count(rows) - 1), "\n")
     if !write_file(path: path, content: join([header, "\n", integrity, "\n", truncated], "")) {
       false
@@ -965,7 +702,6 @@ fn a_truncated_body_planted_at(path: String, header: String, header_lines: Int, 
       match belt_revision_graph(workspace_root: real_candidate_repository, repo_root: real_candidate_repository, git: "git", revision: real_candidate_head) {
         GraphRefused { revision: _, cause: _ } => false
         GraphReady { graph: refetched, source: refetched_source } =>
-          // not a hit; the producer paid for again; the relation whole again
           refetched_source == dependency_relation_declared_source
             && count(refetched.edges) == whole_edges
             && count(refetched.edges) > 1000
@@ -997,13 +733,11 @@ test fn a_truncated_body_with_a_matching_header_is_refetched_where_a_complete_on
       if !rm_tree(path: join([real_candidate_repository, "/target/review-graphs/relations"], "")) {
         false
       } else {
-        // (1) the producer answers and publishes a COMPLETED materialization ...
         match belt_revision_graph(workspace_root: real_candidate_repository, repo_root: real_candidate_repository, git: "git", revision: real_candidate_head) {
           GraphRefused { revision: _, cause: _ } => false
           GraphReady { graph: produced, source: produced_source } =>
             produced_source == dependency_relation_declared_source
               && (match belt_revision_graph(workspace_root: real_candidate_repository, repo_root: real_candidate_repository, git: "git", revision: real_candidate_head) {
-                   // (2) POSITIVE: the same reader, the same bytes -- a hit, and the whole relation.
                    GraphRefused { revision: _, cause: _ } => false
                    GraphReady { graph: hit, source: hit_source } =>
                      hit_source == dependency_relation_materialized_source
@@ -1034,9 +768,6 @@ test fn materialized_bytes_that_do_not_declare_these_inputs_are_refetched_and_ne
         pool: review_pool_root_directories,
         producer_identity: dependency_relation_producer_identity(),
       )
-      // Bytes from ANOTHER computation: the header spells a different revision's declared inputs,
-      // and the body is one invented edge. The name on the file is this revision's, which is exactly
-      // the situation a name-only reuse would walk into.
       let planted = join(
         [
           dependency_relation_declared_inputs(revision: "not-this-revision", tree_relative_root: tree, tree_oid: oid, pool: review_pool_root_directories, producer_identity: dependency_relation_producer_identity()),
@@ -1057,11 +788,8 @@ test fn materialized_bytes_that_do_not_declare_these_inputs_are_refetched_and_ne
         ) {
           GraphRefused { revision: _, cause: _ } => false
           GraphReady { graph: g, source: source } =>
-            // the header did not match these declared inputs, so the producer was asked again ...
             source == dependency_relation_declared_source
-              // ... and the invented row is nowhere in what the review would reason over ...
               && !any(g.edges, e => e.path == "dag/planted.dag" || e.target_module == "fx.planted")
-              // ... while the honest relation came back whole.
               && count(g.edges) > 1000
         }
       }
@@ -1069,16 +797,6 @@ test fn materialized_bytes_that_do_not_declare_these_inputs_are_refetched_and_ne
   }
 }
 
-// CONTROLS (arm C) -- THE OTHER BUILD REFUSES THE OTHER BUILD'S FILE (carried axis, review
-// 6321508255 item 2). Same tree, same rules, a different executing image: the producer change lives
-// in the binary's implementation closure rather than in the census rules, which is exactly what the
-// hand-kept four-file list could not see. The driver builds a second image (a byte change under the
-// executable package directory -- a line in the build script that the build slice digests), runs this
-// claim under it, and the identity the new image carries must key it away from the older image's
-// materialization: its own answer, computed fresh, in a second file beside the untouched first.
-// Under the restored defect (the key reduced to the four hand-listed files, which that byte change
-// does not touch -- the build script was never on the list) the two builds share one key, the stale
-// file answers the newer binary, and this claim is RED by `source`.
 test fn the_changed_binary_refuses_the_materialization_of_an_other_binary() -> Bool {
   let dir = producer_change_fixture_root
   if !producer_fixture_has_change(dir: dir) {
@@ -1105,7 +823,6 @@ test fn the_changed_binary_refuses_the_materialization_of_an_other_binary() -> B
             GraphRefused { revision: _, cause: _ } => false
             GraphReady { graph: _, source } =>
               carried_reader_is_the_images_own_identity()
-                // a hit here would be the older image answering for the newer one
                 && source == dependency_relation_declared_source
                 && relation_directory_file_count(dir: dir) == 2
                 && relation_file_present_with_roots(dir: dir, head: head, tree: tree, oid: oid)
@@ -1114,4 +831,3 @@ test fn the_changed_binary_refuses_the_materialization_of_an_other_binary() -> B
     }
   }
 }
-

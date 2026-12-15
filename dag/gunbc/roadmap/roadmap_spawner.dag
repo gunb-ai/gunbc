@@ -85,30 +85,6 @@ fn doc_all_edges(doc: RoadmapDocument) -> List<RoadmapEdge> {
   fold(doc.sections, init: lane_edges, f: (acc, s) => concat(acc, section_edges(s: s)))
 }
 
-// RENDERED IS CONTAINED IN DECLARED-OR-DERIVED, witnessed — membership is the WHOLE NODE VALUE,
-// never the identity alone, and the traversal is doc_all_nodes, the one canonical document walker.
-// The 2026-07-31 operator verdict on gunbc#7489 found the guarantee-ladder nodes rendered from a
-// section-local list outside declared_roadmap_nodes() — a second roadmap universe: uncounted,
-// receipt-unreachable, invisible to active_roadmap_nodes() and the identity/endpoint/acyclicity
-// witnesses. The section was deleted and the nodes joined the declared graph; these predicates
-// close the CLASS: every node any rendered document carries must be value-equal to a declared node
-// or a projection-derived closing-contract task. Two refused first cuts are recorded because each
-// was a review catch of this wall violating the laws it enforces: identity-only membership (review
-// 45406 — an altered copy reusing a declared identity would pass as sanctioned while forking
-// content, the drifting duplicate authority gunbc.design_argument::single_authority forbids) and a hand-rolled document walker
-// beside doc_all_nodes (review 45412 — a traversal fork; the predicates live HERE, in the walker's
-// module, because roadmap_spawner already imports roadmap_authority and the reverse import would
-// cycle). Two RED probes, each a synthetic document the wall must red: a fresh-identity ghost, and
-// an altered copy of a real declared node (same identity, one field changed — derived from the
-// canonical node so the probe duplicates no literals). Neither probe node enters the declared
-// graph; the altered-copy probe returns 0 if its anchor node disappears, failing its witness loudly
-// rather than vacuously passing.
-
-// THE COUNT OVER PAIRS THE CALLER HOLDS. The live route reads those pairs from the event log; a
-// hermetic witness brings the pairs its own scenario produced, because the only way to get them from
-// here is a Filesystem.List walk the hermetic floor refuses (and a mock of that effect would fabricate
-// the log the count is supposed to be about). The nullary below stays the single home of the live route
-// and delegates here — one law, two entry points (gunbc.design_argument::single_authority).
 fn roadmap_rendered_ghost_count_over(pairs: List<ClosingContractTaskPair>, doc: RoadmapDocument) -> Int {
   let sanctioned = roadmap_nodes_by_id(nodes: concat(declared_roadmap_nodes(), pairs |> map(p => p.task)))
   doc_all_nodes(doc: doc)
@@ -116,12 +92,6 @@ fn roadmap_rendered_ghost_count_over(pairs: List<ClosingContractTaskPair>, doc: 
     |> count
 }
 
-// THE RULE, IN ONE PLACE: a REFUSED pairs projection counts every node in the document (a refused projection
-// sanctions nothing, so every rendered node is unsanctioned); a PROJECTED one counts the ghosts over its pairs.
-// The live nullary, the ghost probe and the altered-copy probe all bring their own pairs and their own document,
-// and all three ask THIS. It used to be spelled three times -- the same refusal arm in three bodies that could
-// drift apart while each still looked right on its own, which is what gunbc.design_argument::root_generalization
-// means by a generalization left beside surviving leaves.
 fn roadmap_rendered_ghost_count_with(pairs: ClosingContractTaskPairsProjection, doc: RoadmapDocument) -> Int {
   match pairs {
     ClosingContractTaskPairsProjectionRefused { detail: _ } =>
@@ -135,8 +105,6 @@ fn roadmap_rendered_ghost_count(doc: RoadmapDocument) -> Int {
   roadmap_rendered_ghost_count_with(pairs: closing_contract_task_pairs_projection(), doc: doc)
 }
 
-// THE PROBE DOCUMENT OVER A BASE THE CALLER HOLDS, with the same one extra section. The nullary's base
-// is the live authority; a hermetic witness's base is the projection its own scenario produced.
 fn ghost_probe_document_over(base: RoadmapDocument, ghost: RoadmapNode) -> RoadmapDocument {
   RoadmapDocument {
     preamble: base.preamble,
@@ -152,7 +120,6 @@ fn ghost_probe_document(ghost: RoadmapNode) -> RoadmapDocument {
   ghost_probe_document_over(base: roadmap_authority(), ghost: ghost)
 }
 
-// THE SYNTHETIC GHOST, one spelling shared by the live probe and the hermetic one.
 fn roadmap_ghost_probe_node() -> RoadmapNode {
   roadmap_node(
     identity: "rn_GHOSTPROBEAAAAAAAAAAAAAAAA", id: "synthetic-ghost-probe",
@@ -171,8 +138,6 @@ fn roadmap_ghost_probe_node() -> RoadmapNode {
   )
 }
 
-// THE GHOST PROBE OVER A CALLER'S PAIRS AND BASE — the hermetic entry point (see
-// roadmap_rendered_ghost_count_over for why the pairs are the caller's to bring).
 fn roadmap_ghost_node_red_probe_count_with(pairs: ClosingContractTaskPairsProjection, base: RoadmapDocument) -> Int {
   roadmap_rendered_ghost_count_with(pairs: pairs, doc: ghost_probe_document_over(base: base, ghost: roadmap_ghost_probe_node()))
 }
@@ -182,10 +147,6 @@ fn roadmap_ghost_node_red_probe_count() -> Int {
     pairs: closing_contract_task_pairs_projection(), base: roadmap_authority())
 }
 
-// THE ALTERED-COPY PROBE COPIES THE FIRST DECLARED NODE rather than a named one. It used to look up
-// one id and answer 0 when that id was absent, so deleting the row would have turned the probe into
-// a count that no longer probes anything; the first declared node is absent only when the authority
-// declares nothing, and the witness asserting a count of exactly 1 reds on that too.
 fn roadmap_altered_copy_probe_node() -> RoadmapNode? {
   match declared_roadmap_nodes() |> first {
     Absent => Absent
@@ -216,31 +177,6 @@ fn roadmap_altered_copy_red_probe_count() -> Int {
     pairs: closing_contract_task_pairs_projection(), base: roadmap_authority())
 }
 
-// Work-item acceptance is separate from implementation evidence. A merged PR or authored/ticket
-// checkbox moves the page status to review, but never completes the node, removes its dispatch
-// action, or unblocks a dependent node. Only a live receipt in the roadmap event log completes work,
-// and the log's standing removes an accepted node AND a retired node, with their edges, from the
-// document before the frontier is computed (gunbc.roadmap.roadmap_authority frontier_sets_projection
-// -> active_roadmap_nodes_for_accepted / active_roadmap_edges_for_accepted). So the closure of a
-// dependency is not a fact a row carries and never was a bucket here: a parent that is over has left
-// the plan, and with its edge gone it stops being a parent the child must wait on. What remains in
-// the plan is exactly what the child waits on. (The row-level SupersededLine this predicate used to
-// read is deleted; the log's Retired event is the only home the fact has now — operator ruling
-// gunbc.design_ruling::plans_reset_and_audit_recommendations_2026_11_08, step 1(b).)
-
-// THE EDGES THE PLAN STILL SHOWS. A parent the plan has let go of — accepted, or held off by the
-// event log's retirement — is not a parent a child waits on: the projection removes the node AND ITS
-// EDGES (gunbc.roadmap.roadmap_authority frontier_sets_projection), so the edge gates nothing. The
-// spawner is a consumer asked over a SUPPLIED document, and a consumer that asks its question over a
-// supplied graph must subtract that set there rather than trust its caller to have handed it an
-// already-subtracted document — the rule gunbc.roadmap.roadmap_model node_ids_held_off_active_frontier
-// states for the set it owns, and the same filter gunbc.roadmap.roadmap_authority
-// closing_contract_candidates applies to its parent index for the minting rule. Both production
-// callers that HELD a projection (roadmap_dispatch_file_content_for_projection below, and
-// gunbc.roadmap.roadmap_belt_actuate) were discarding accepted and withheld, so on any caller that
-// passed the declared document a retired node would have been handed out as work while its child went
-// on waiting for a parent that no longer exists. One rule applied here and there, never re-decided;
-// filtering an already-filtered list changes nothing, so an entry point and a predicate may both call.
 fn plan_edges(
   edges: List<RoadmapEdge>,
   accepted: List<RoadmapNodeId>,
@@ -263,21 +199,10 @@ fn node_dep_done(
   )) == 0
 }
 
-// A node CLOSES a dependency edge — the work it was blocking is handed off rather than waited on —
-// when the roadmap event log has taken it off the plan as retired: its successor owns the work.
-// The ids come from the ONE reader the plan projection itself uses,
-// gunbc.roadmap.roadmap_authority::roadmap_retired_node_ids_load, so the closure rule and the plan
-// cannot ever disagree about which nodes are gone; a caller that reads them from anywhere else, or
-// that reads an absent list as "nothing is retired" when that reader refuses, is the second home the
-// ruling deletes (gunbc.design_ruling::plans_reset_and_audit_recommendations_2026_11_08). The caller
-// matches the reader's loaded/refused shape; this predicate stays total over the ids it was given.
 fn node_closes_dependency(retired: List<RoadmapNodeId>, n: RoadmapNode) -> Bool {
   roadmap_node_ids_contain(ids: retired, node: n.node)
 }
 
-// A node whose live acceptance receipt does not match its row (receipt_mismatched) is NOT spawnable:
-// its acceptance is undetermined, not open, and relaunching it is not the remedy. It stays on the plan
-// with its edges, so the nodes that wait on it are not spawnable either (node_dep_done).
 fn node_is_spawnable(
   n: RoadmapNode,
   nodes: List<RoadmapNode>,
@@ -305,17 +230,11 @@ fn next_spawnable(
 ) -> List<RoadmapNode> {
   let nodes = doc_all_nodes(doc: doc)
   let edges = doc_all_edges(doc: doc)
-  // One definition of Ready in this module: node_is_spawnable alone. `merged` stays because the
-  // callers that hold a merge roster pass one (base's signature too); the dependency closure itself
-  // is answered by node_dep_done over the planned edges, with the log's sets subtracted.
   nodes |> filter(n => node_is_spawnable(
     n: n, nodes: nodes, edges: edges, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched,
   ))
 }
 
-// Renamed from node_is_sized with the fact it actually reads. It never consulted a size: it asked
-// whether the row carries a dispatch binding at all, which is what the coproduct's discriminant
-// always meant. Keeping the old name after the unbundling would be a section 3 meaning fork.
 fn node_is_dispatchable(n: RoadmapNode) -> Bool {
   match n.dispatch {
     NotDispatchable => false
@@ -354,8 +273,6 @@ fn spawn_frontier(
   let nodes = doc_all_nodes(doc: doc)
   let edges = doc_all_edges(doc: doc)
   SpawnFrontier {
-    // Ready is ONE predicate in this module, asked one way -- the same call `next_spawnable` answers
-    // for the belt, so the two can never drift into disagreeing about what Ready means.
     ready: next_spawnable(doc: doc, merged: merged, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched),
     upcoming: nodes |> filter(n => node_is_upcoming(
       n: n, nodes: nodes, edges: edges, accepted: accepted, withheld: withheld,
@@ -405,23 +322,6 @@ fn node_plan_doc_json(carriers: List<Pointer>) -> JsonValue {
   }
 }
 
-// THE SIZE KEYS ARE OMITTED WHEN NO SIZE WAS DERIVED, never defaulted -- and THAT IS WHY THE
-// SCHEMA STRING MOVED TO v2. A substituted cell would publish the stub's silence as a measurement,
-// so omission is the only honest arm; but omission is a MATERIAL change to the wire contract, not a
-// cosmetic one. docs/plans/roadmap-spawner.md (deleted 2026-11-08) declares v1 a frozen interface in which intricacy and
-// volume are present and "drive ctrl's tier grid", so every v1 consumer is entitled to read them.
-// Emitting objects without them under the v1 name is precisely the meaning fork gunbc.design_argument::single_authority
-// forbids: one spelling, one declared version, materially different obligations. A materially
-// different contract needs a materially different name, so this is roadmap-spawn-request/v2 and
-// roadmap-dispatch/v2.
-//
-// WHAT THE BUMP DOES AND WHERE THE CLAIM STOPS: it withdraws v1's obligation. This emitter no
-// longer says the object it produces satisfies the contract a v1 reader was entitled to, so a
-// consumer that checks the schema string HAS the fact it needs to decide. It does NOT establish
-// that any consumer refuses: whether a v1-pinned reader rejects, ignores the field, or never reads
-// the string is a property of that consumer, and nothing on this side of the wire executes over it.
-// An earlier draft of this note said a v1-pinned consumer refuses loudly, which claimed an outcome
-// at the far end of a boundary this module cannot observe.
 fn sizing_json_members(derivation: NodeSizingDerivation) -> List<JsonKeyValue> {
   match derivation {
     SizingDerived { subject: _, sizing } => [
@@ -456,9 +356,6 @@ fn node_json(n: RoadmapNode, repo: String, acceptance: Acceptance, edges: List<R
   serialize_json(v: node_json_value(n: n, repo: repo, acceptance: acceptance, edges: edges))
 }
 
-// An unmet parent must be a parent the plan still shows. Naming one the log has retired would leave a
-// child waiting on a node that no longer exists — the mistake the minting rule made before
-// closing_contract_candidates filtered its parent index.
 fn node_unmet_parent_ids(
   nodes: List<RoadmapNode>,
   edges: List<RoadmapEdge>,
@@ -473,12 +370,6 @@ fn node_unmet_parent_ids(
   )
 }
 
-// THE READINESS GRAPH, indexed once per graph. Readiness asks every node of one graph the same
-// three questions -- its lineage walk, its prerequisites, which of them are closed -- so a fold over
-// a graph (a page's rows, the dispatcher's admission) indexes it once: lineage by id, parents by
-// child, the ids some node closes as a dependency. Asked of the raw lists per node, the parents and
-// closed reads made the fold nodes x edges and nodes x prerequisites x nodes, and the page and the
-// admission each paid it for the same rows.
 type ReadinessGraph {
   lineage: Map<String, RoadmapNode>
   fuel: Int
@@ -486,21 +377,6 @@ type ReadinessGraph {
   receipt_mismatched: Set<RoadmapNodeId>
 }
 
-// ONE SUBTRACTION FOR EVERY CONSUMER. The graph indexes the plan the log ATTESTS: the parents index
-// is built over `plan_edges`, so a parent the log accepted -- or deliberately retired, before the
-// document catches up -- is absent from the graph itself, not merely excused later. The page's
-// scheduling (`roadmap_presentation work_scheduling`), the dispatcher's admission gate
-// (`roadmap_launch_admission launch_node_readiness`) and the spawner's Ready all read this graph, so
-// they cannot disagree about a child whose parent the log closed -- which is what a claim found when
-// the spawner subtracted the sets and this index did not.
-//
-// The three sets are REQUIRED, not defaulted: a caller that has read the log states what it read, and a
-// caller that has not says `[]` out loud -- an empty list here means "the log holds nothing off", the
-// same absence the plan carries, never "nobody looked". The third, receipt_mismatched, is the plan's
-// per-node acceptance refusal (gunbc.roadmap.roadmap_authority FrontierSetsProjected): those nodes are
-// NOT subtracted from the plan -- their edges stay, so what waits on them keeps waiting -- and each is
-// answered NotReady with GapAcceptanceReceiptMismatch by node_readiness_in_graph, the one readiness the
-// page and the dispatcher read.
 fn readiness_graph(
   nodes: List<RoadmapNode>,
   edges: List<RoadmapEdge>,
@@ -516,15 +392,10 @@ fn readiness_graph(
   }
 }
 
-// A parent still in the plan is a parent the child waits on; a parent that is over is not in the
-// plan at all, because the projection removed it and its edge with it. No "closes" set is consulted:
-// it existed to let a row declare itself superseded, and that carrier is deleted.
 fn node_unmet_parent_ids_in(graph: ReadinessGraph, id: RoadmapNodeId) -> List<RoadmapNodeId> {
   roadmap_parent_ids_in(parents: graph.parents, node: id)
 }
 
-// The one readiness of a node over an indexed graph: the page's scheduling and the dispatcher's
-// readiness gate both read this value.
 fn node_readiness_in_graph(node: RoadmapNode, graph: ReadinessGraph, merged: List<Int>) -> NodeReadiness {
   readiness_with_acceptance_standing(
     r: node_readiness(
@@ -567,9 +438,6 @@ fn done_ids_json(frontier_done: List<RoadmapNode>) -> String {
 
 data dispatch_brief_template: String = "Node: <node_id>\nWhy now: <displaced cost / what it unblocks>\nNon-goals: <explicitly out of scope>\nM0 evidence: <prove current state / reproduce the gap>\nM1 smallest change: <first implementation slice>\nM2 RED control: <perturbation that goes red>\nM3 green receipt: <execution on the real path>\nStop and return if: <named hand-back conditions>\nFiles likely touched: <paths>\nCommands to run: <repro/verify commands>\nExpected artifact: <what comes back even if the fix does not land>"
 
-// A node whose acceptance the plan refused per node (receipt_mismatched) is in neither `ready` nor -- when
-// its prerequisites are closed -- `upcoming`, so it is listed under its own key with its cause, rather than
-// left out of the file where a reader would take its absence for "nothing to see".
 fn roadmap_dispatch_json_value(
   doc: RoadmapDocument,
   merged: List<Int>,
@@ -626,8 +494,6 @@ fn roadmap_dispatch_file_content_for_projection(proj: RoadmapAuthorityProjection
         json_kv(key: "refused", value: json_bool(b: true)),
         json_kv(key: "detail", value: json_string(s: detail)),
       ]))
-    // The projection's sets are PASSED DOWN now rather than discarded: the emitter's answer to
-    // "is this node's work still on the plan" must be the answer the plan gives.
     RoadmapAuthorityProjected { doc: doc, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched } =>
       serialize_json(v: json_object(members: [
         json_kv(key: "schema", value: json_string(s: "roadmap-dispatch-file/v1")),

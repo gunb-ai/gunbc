@@ -118,16 +118,6 @@ type ValidationOperationCommandResult
       reason: String,
     }
 
-// A work item names semantic validation operations, never an opaque prompt fragment. Task
-// capabilities derive from those closed variants; the provider prompt and the post-provider
-// verifier are projections of the same operations. The dispatch platform separately contributes its
-// fixed workspace/session/capture capabilities at admission, so those mechanics do not leak into
-// every work-item contract. HostDashboardInstance resolves every joined semantic capability to an
-// exact executable plus identity probe and Ensure policy. ExecutionContractUnspecified is an
-// explicit migration state and dispatch refusal, never a repository-wide guessed default. In
-// particular, a DAG task does not acquire Cargo merely because the repository is implemented in
-// Rust.
-
 fn execution_capability_label(capability: ExecutionCapability) -> String {
   match capability {
     GitWorkspaceCapability => "git-workspace"
@@ -211,26 +201,6 @@ fn execution_contract_required_capabilities(
       )
   }
 }
-
-// ONE BINDING LAW, BECAUSE THERE WERE THREE AND THEY DISAGREED. Whether a contract closes anything
-// was decided independently in three places and two answers were given. gunbc.roadmap.roadmap_authority's
-// node_lacks_closing_validation treated ANY ExecutionContract as bound, so a contract declaring an
-// empty validation list counted as closed; gunbc.roadmap.roadmap_verify treated the empty list as unbound;
-// gunbc.roadmap.roadmap_dispatch_environment refused it with its own reason. Empty lists are constructible
-// — nothing stops ExecutionContract with no validations from being written — so the disagreement is
-// reachable rather than theoretical.\n\nThe consequence lands on the acceptance frontier. A node
-// bound to an empty contract disappears from nodes_needing_acceptance, because the projection reads
-// it as bound; the verifier then reports it Unbound, and dispatch refuses to admit an environment
-// for it. The node is simultaneously finished, unverifiable and undispatchable, and no single
-// reading of the model says so.\n\nThis is the one decision, and it returns a THREE-valued closure
-// rather than a Bool because the two unclosed states have different remedies — author a contract,
-// versus fix the contract you authored — and dispatch_environment's located diagnostics depend on
-// telling them apart. Task derivation reads contract_awaits_closing_validation_authoring, which
-// is false for ContractNotAgentWork so a sized operator-exclusive node does not mint a task whose
-// brief replaces that mode with an agent contract. No consumer re-derives that from the
-// coproduct's shape.\n\nNo behaviour changes on today's corpus: all four bound nodes route through
-// gunbc_claim_execution_contract, which always emits exactly one validation. The de-fork is what
-// keeps that true when the fifth binding is written by hand.
 
 type ContractClosure
   = ContractDeclaresNoValidation
@@ -339,8 +309,6 @@ fn gunbc_claim_execution_contract(
   gunbc_claims_execution_contract(entry: entry, functions: [function])
 }
 
-// A node accepted by several claims of one witness module names each as its own validation:
-// a test may not call another test, so a conjunction test cannot stand in for the set.
 fn gunbc_claims_execution_contract(
   entry: FilePath,
   functions: List<NonEmptyStr>,
@@ -351,29 +319,8 @@ fn gunbc_claims_execution_contract(
   )
 }
 
-// ONE PARAMETERIZED KIND, NOT ONE META-WITNESS PER TARGET. gunbc.roadmap.roadmap_authority
-// closing_contract_task_naming_correction_note recorded the gap this closes: a derived
-// closing-contract task was itself built with ExecutionContractUnspecified, so dispatch refused the
-// very row whose job is to supply a contract, and the belt could not run the frontier it computes.
-// The validation is parameterized by the TARGET node id and its oracle is a single fixed entry
-// point, so adding a target costs no new declaration anywhere -- which is what the note asked for
-// instead of ten bespoke meta-witnesses.
-//
-// The target travels as `--arg target=<id>` rather than being baked into a per-target function
-// name, because a function name per target is exactly the hand-maintained roster the derivation
-// exists to avoid: the frontier changes whenever a node is accepted or bound, and a roster of entry
-// points would have to be edited in step with it.
-//
-// WHAT THE PREDICATE DECIDES AND WHAT IT DOES NOT is stated at
-// gunbc.roadmap.roadmap_closing_contract_authoring closing_contract_authoring_predicate_note. It is not the
-// whole of the note's wish list, and the boundary is declared there rather than implied by a green.
-
 data closing_contract_authoring_entry: FilePath = "dag/gunbc/roadmap/roadmap_closing_contract_authoring.dag" as FilePath
 
-// THE ENTRY THE VALIDATION SPAWNS IS THE DRIVER'S PROCESS ENTRY, not the Bool predicate. A validation is
-// executed by a host that reads an exit code, and `closing_contract_authoring_exit` gives the verdict the
-// process result the host can consume -- 0 authored, 1 refused, 2 not observed (the same rule as the claim
-// route's termination). The predicate itself stays where its witness uses it.
 data closing_contract_authoring_function: NonEmptyStr = "closing_contract_authoring_exit" as NonEmptyStr
 
 fn closing_contract_authoring_contract(
@@ -607,23 +554,6 @@ fn modeled_validation_command_wire(command: ModeledValidationCommand) -> String 
   )
 }
 
-// WHAT A VALIDATION COMMAND'S EXIT STATUS SAYS, READ IN THE VOCABULARY OF THE COMMAND THIS MODULE BUILT.
-//
-// An exit status is not self-describing: it means what the program that returned it declares it to mean, and
-// validation_operation_command above is the one place that decides which program a validation runs. So the
-// reading lives beside it. Two of the four commands speak the claim route's vocabulary -- a GunbcClaimValidation
-// runs `gunbc test`, and a ClosingContractAuthoringValidation runs the closing-contract driver, whose process
-// entry (gunbc.roadmap.roadmap_closing_contract_authoring closing_contract_authoring_exit) declares the same
-// three terminations -- so their status is decoded by the route's own inverse, gunbc.target_invocation
-// claim_route_verdict_of_exit, never by a second table: 0 held, 1 an observation that did not hold, 2 no
-// observation. A status that vocabulary never produces (a signal, a spawn failure) decodes to nothing, which is
-// itself the absence of an observation. The cargo commands' statuses are not modeled beyond zero and nonzero,
-// and they keep that two-valued reading: an unmodeled cargo status is not promoted to a refusal it never said.
-//
-// WHY THIS IS THREE-VALUED (gunbc.design_argument::fail_closed). The Verify step used to record every nonzero
-// status as a failed verdict, which folded "the runner refused to look" into "the candidate is wrong": a lab
-// binary built from another build slice refuses every witness as StaleBinary (exit 2), and each refusal was
-// charged to the candidate as a failure. Unobserved is neither a pass nor a failure.
 type ValidationCommandExitReading
   = ValidationCommandExitHeld
   | ValidationCommandExitDidNotHold
@@ -708,27 +638,7 @@ fn execution_contract_needs_diff_window(contract: WorkItemExecutionContract) -> 
 }
 
 
-// THE CAPABILITY'S PROGRAM, AT ITS OWN CONTRACT. This is main's
-// gunbc.roadmap.roadmap_dispatch_actuator code, moved verbatim with the T6 event log: the carrier
-// needs it to name the git and directory programs of a RoadmapEventCarrierLayout, and the carrier
-// must not import the actuator — the actuator reaches gunbc.roadmap.roadmap_alignment, which reaches
-// gunbc.roadmap.roadmap_authority, which now reads the carrier, so that edge was a module cycle
-// (roadmap_authority -> roadmap_event_carrier -> roadmap_dispatch_actuator -> roadmap_alignment ->
-// roadmap_authority). Nothing here changed but its home: every dependency of this function
-// (ExecutionCapability, DispatchHostEnvironment, dispatch_host_realization,
-// execution_capability_label) already lives in this module, which is where the execution contract is
-// modelled. The fail-closed marker law travels with it unchanged; no marker value can run.
-
 data dispatch_unrealized_capability_marker: String = "gunbc-unrealized-capability:"
-
-// An environment with no realization for a capability used to resolve to the empty program string.
-// Empty is non-executable, so the host did fail — but it failed as an unattributable exec error
-// with nothing naming WHICH capability was unrealized, which is a degradation that cannot be
-// counted (gunbc.design_argument::fail_closed). The marker keeps the arm non-executable and makes it self-describing at the
-// point of failure. It is not a widening: no marker value can run. The real close is a typed
-// refusal on the resolver, which requires the argv shapers above it to carry a refusal arm — that
-// rides with the DashboardExecResult typed-refusal migration named in
-// dashboard_exec_result_carrier_note, and dissolves this row with it.
 
 fn dispatch_capability_program(
   environment: DispatchHostEnvironment,

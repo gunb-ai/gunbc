@@ -166,11 +166,6 @@ fn sized_derivable(id: String, prs: List<Int>, title: String) -> RoadmapNode {
   }
 }
 
-// A PREPARED LAUNCH, minted through the production producer the mint admits
-// (gunbc.roadmap.roadmap_dispatch_actuator attempt_selection_launching), with the selection's resolved effort,
-// model and fingerprint supplied as values: the subject of these claims is the spawn fold, not the
-// selection. A launch holding an attempt snapshot needs the real take, so it lives in
-// test.claim.dispatch_credential_snapshot_wet_witness.
 fn fx_prepared_launch(
   requested: DispatchAttempt,
   launch: AttemptLaunch,
@@ -192,8 +187,6 @@ fn fx_prepared_launch(
   }
 }
 
-// The spawn fold for an attempt whose executor reads no attempt snapshot. A launch the fixture could
-// not prepare answers a refusal the claims never expect, so it can only turn a claim red.
 fn fx_snapshot_free_plan(
   instance: HostDashboardInstance,
   node: RoadmapNode,
@@ -227,10 +220,6 @@ fn fixture_doc(nodes: List<RoadmapNode>, edges: List<RoadmapEdge>) -> RoadmapDoc
   }
 }
 
-// FIXTURE RESOLUTIONS, supplied at the boundary: the spawn-fold claims' subject is the command
-// shape and the gate, not the authority derivation, so the resolution arrives as a value. A Ready
-// fixture rides the REAL resolution fold (alignment_resolve_chain renders the prompt and computes
-// the due levels) — the chain is the supplied input, the answer is the production derivation.
 fn fixture_ready_resolution(node_id: String, project_ids: List<String>) -> AlignmentResolution {
   alignment_resolve_chain(
     chain: AlignmentChained {
@@ -430,8 +419,6 @@ test fn witness_codex_argv_is_unattended_but_sandboxed() -> Bool {
     && !string_contains(s: wire, pattern: "--ephemeral")
 }
 
-// THE TMUX COMMANDS LIVE INSIDE THE SESSION CONTAINER (DispatchSpawnCommands.session_container); a
-// unit-backed attempt has none, and this Codex witness is about the tmux arm only.
 fn codex_tmux_command_shape_holds(
   cmds: DispatchSpawnCommands,
   codex_executable: String,
@@ -456,10 +443,6 @@ fn codex_tmux_arm_shape_holds(spawn: HostExecArgv, provider_start: HostExecArgv,
     && !string_contains(s: provider_wire, pattern: "\0claude\0")
 }
 
-// SELECTION THEN SPAWN, through the route the belt takes: the selection resolves over the inventory,
-// the producer the mint admits prepares the codex launch from the receipt's effort and model, and the
-// spawn fold builds the command from that prepared launch.
-// (The instance-less inventory route this claim used to drive was deleted with no production caller.)
 test fn witness_selected_provider_shapes_codex_tmux_command() -> Bool {
   let node = sized_derivable(id: "codex-selected", prs: [1], title: "Codex selected")
   match resolve_dispatch_selection(
@@ -513,12 +496,6 @@ test fn witness_selected_provider_shapes_codex_tmux_command() -> Bool {
   }
 }
 
-// THE LAB INSTANCE DOES NOT CARRY A CODEX STATE ROOT: codex worker turns run on the one credential
-// held on its custody host (gunbc.codex_harness_credential, operator ruling 2026-10-05), so the lab
-// refuses a codex spawn at the custody-host step -- the control that a codex turn cannot fall back to
-// the lab's ambient codex login. The positive half -- the lab moves its repo, tmux server and attempt
-// state together, shown with a Claude spawn -- needs a credential snapshot a real take wrote, so it
-// lives in test.claim.dispatch_credential_snapshot_wet_witness.
 test fn witness_lab_instance_refuses_a_codex_spawn_at_the_custody_host() -> Bool {
   let lab = srv1_lab_dashboard_instance()
   let node = sized_derivable(id: "ts-dispatch-provider-events", prs: [], title: "Provider execution facts")
@@ -537,13 +514,6 @@ test fn witness_lab_instance_refuses_a_codex_spawn_at_the_custody_host() -> Bool
   }
 }
 
-// WRITTEN IN MAIN'S ACCESSOR IDIOM (this PR). Main c0e9e74cf2f2 (#15501, "Interpreter first/last/list-get return
-// the declared Optional; delete the bare/Null lift") moved every production and witness first()/last() consumer
-// to match Present/Absent, but it never touched this file (git show --name-only c0e9e74cf2f2 lists no
-// roadmap_dispatch_actuator_witness), so these two claims kept reading a FIELD THROUGH the Optional and now fail
-// closed. Attribution executed at 5d4584993185 with the same binary: the parse yields both panes (PASS), both
-// assertions hold through the Present/Absent match (PASS), and the bare field access alone returns false (FAIL).
-// Same fact asserted, no wildcard: every TmuxAttemptPaneStanding variant is named.
 test fn witness_tmux_attempt_panes_parse_alive_and_exit() -> Bool {
   match parse_tmux_attempt_panes_output(
     output: "gunbc-dispatch-a\t0\t\t\tnode\ngunbc-dispatch-b\t1\t7\t\tnode\n",
@@ -572,8 +542,6 @@ test fn witness_tmux_attempt_panes_parse_alive_and_exit() -> Bool {
   }
 }
 
-// Same accessor fix as the claim above (the header there carries the attribution); the dead arm is named by its
-// variant instead of a wildcard.
 test fn witness_tmux_attempt_panes_parse_signal_dead() -> Bool {
   match parse_tmux_attempt_panes_output(
     output: "gunbc-dispatch-a\t1\t\t9\tsleep\n",
@@ -603,13 +571,6 @@ test fn witness_tmux_attempt_panes_malformed_row_refuses() -> Bool {
         && string_contains(s: reason, pattern: "dead/status/signal")
   }
 }
-
-// review 44063. The claim is no longer 'the caller remembered to quote' — quoting is the lit-word
-// production's job now, so the exact emitted spelling is the oracle: every word single-quoted, and
-// an embedded quote closed/escaped/reopened as '\''. The metacharacter fixture stays because it is
-// what a spelling regression would smuggle: a $(...) inside the events path must be inert text in
-// the payload, never a command substitution. The poison RED holds the serializer-refusal arm dead
-// in corpus.
 
 fn emitted_pipe_body_matches(body: String) -> Bool {
   body == "'exec' '/usr/bin/tee' '-a' '--' '/tmp/a'\\'';$(touch nope)'"
@@ -777,22 +738,6 @@ test fn witness_live_sessions_panel_rows() -> Bool {
   }
 }
 
-// ITS SUBJECT IS THE VENDOR PATH, WHICH IS WHAT IT ALWAYS TESTED. Both selection clauses called
-// dispatch_actuator_selection, and DCH-3 (2026-09-02) repointed that at the harness -- a different
-// executor with a different refusal vocabulary -- while the assertions kept naming
-// dispatch_selection_standing_ineligible_reason, which only the VENDOR path can produce. So the
-// witness was asserting a value its subject could no longer return, on a route the hermetic floor
-// could not execute, and both defects were invisible because nothing had changed this file since.
-//
-// dispatch_actuator_vendor_selection is the function that still holds the semantics this witness was
-// written for, and it is hermetic: neither gunbc.provider_standing nor gunbc.dispatch_selection
-// performs I/O, and srv1_live_dashboard_instance is pure construction. One selection is resolved and
-// then CARRIED into the classifier, so both clauses judge the same specimen -- previously they made
-// two independent live reads that could disagree.
-//
-// The assertions are deliberately NOT weakened to "refuses for any reason". That would have made the
-// witness pass while losing the only thing it discriminates: that the STANDING-INELIGIBLE cause is
-// what propagates. A check weakened until it greens is the escape hatch gunbc.design_argument::fail_closed forbids.
 test fn witness_projection_standing_refusal_specimen_holds() -> Bool {
   let entry = fixture_projection_standing_refusal_tmux_entry()
   let node = sized_derivable(id: "panel-a", prs: [12], title: "Panel")
@@ -980,18 +925,6 @@ test fn witness_legacy_brief_still_stubs_with_title() -> Bool {
     && !string_contains(s: brief, pattern: "the real displaced cost")
 }
 
-// ── The publication directory is prepared with the attempt directory ────────────────────────────
-//
-// THE DEFECT: Filesystem.Write does not create parent directories, so a publication receipt written
-// into a directory that was never prepared fails with ENOENT — while the interpreter's
-// `[file] write <path>` trace, emitted BEFORE the attempt, makes the journal look identical to a
-// success. Measured on srv1 2026-08-19: zero of twelve attempt directories had publication/, every
-// publish pass reported failed, and the journal showed a write line for each one.
-//
-// Both operands are asserted through the SAME projections the actuator uses, never as literals, so
-// this cannot pass by agreeing with a transcription of today's paths. The third conjunct is the
-// discriminating one: it is the publication path SPECIFICALLY, so restoring the single-directory
-// install -d reds it while the attempt-directory conjunct stays green.
 test fn the_prepare_step_creates_the_publication_directory_with_the_attempt_directory() -> Bool {
   let instance = srv1_live_dashboard_instance()
   let node_id = "belt-cause-probe" as RoadmapNodeId
@@ -1010,15 +943,6 @@ test fn the_prepare_step_creates_the_publication_directory_with_the_attempt_dire
     && string_contains(s: wire, pattern: "-d")
 }
 
-// A DEDICATED WORKER ACCOUNT ENTERS ITS ATTEMPT DIRECTORY AND WRITES ITS SCRATCH CHILD, and nothing else
-// the prepare step makes. Refused live on the srv1 lab, 2026-10-24: the attempt directory was 1000:1003
-// 0700, so the worker-traversal step stopped the spawn (no execute bit for gunbc-worker). The lab's
-// prepare is three installs: the attempt directory alone at the setgid group-traverse arm (setgid, so
-// worker/ made inside it keeps the shared group), worker/ and the wire log directory inside it at the
-// group-writable setgid arm, and the stage directories the worker never enters at owner-only. The wire
-// conjuncts are RED on the head that filed the wire directory with the owner-only stages: the lab's
-// worker then could not write its rounds. The last conjunct is the integrity half: no install gives the
-// attempt directory group write, so the worker cannot replace what sits beside it.
 test fn the_dedicated_worker_attempt_directory_is_group_traversable_and_its_scratch_group_writable() -> Bool {
   let instance = srv1_lab_dashboard_instance()
   let node_id = "belt-cause-probe" as RoadmapNodeId
@@ -1042,10 +966,6 @@ test fn the_dedicated_worker_attempt_directory_is_group_traversable_and_its_scra
     && !any(argvs, a => any(a.args, w => w == attempt_dir) && (any(a.args, w => w == writable) || any(a.args, w => w == owner_only)))
 }
 
-// THE DEDICATED WORKER RUNS AT UMASK 0002, AND ONLY IT. Its unit's RestrictSUIDSGID refuses the setgid chmod git
-// issues on a directory it creates under core.sharedRepository=group, and umask 0002 makes that chmod unnecessary
-// (measured on srv1 under the unit's own seccomp). A service-user worker keeps the default. RED on a lab unit
-// without the mask, and on the mask leaking onto the live unit.
 fn umask_of(props: List<SystemdRunProperty>) -> List<String> {
   fold(props, init: [] as List<String>, f: (acc, p) => match p {
     NamedUnitSetting { property: UMaskProperty, value: v } => concat(acc, [v as String])
@@ -1059,10 +979,6 @@ test fn the_dedicated_worker_unit_runs_at_umask_0002_and_the_service_user_unit_d
   lab == ["0002"] && count(live) == 0
 }
 
-// THE CHECKOUT IS GRANTED TO THE DEDICATED WORKER, AND PROVEN, WITH ITS `.git` POINTER LEFT OUT. Two commands: the
-// sweep (group write on files too, since the checkout is the attempt's own) and the refusal walk, both pruning the
-// pointer. The service-user worker owns its checkout and gets neither. RED on a grant that does not prune the
-// pointer, a proof that does not name the group, or a grant leaking onto the live instance.
 test fn the_dedicated_worker_worktree_grant_sweeps_then_proves_and_never_touches_the_pointer() -> Bool {
   let wt = "/opt/gunbc-lab/x/attempts/n-ak"
   let lab = dispatch_attempt_worker_worktree_grant(instance: srv1_lab_dashboard_instance(), attempt_worktree: wt, group: "gunbc-attempt" as NonEmptyStr)
@@ -1074,8 +990,6 @@ test fn the_dedicated_worker_worktree_grant_sweeps_then_proves_and_never_touches
     && any(words, ws => any(ws, w => w == "-group") && any(ws, w => w == "gunbc-attempt") && any(ws, w => w == "false"))
 }
 
-// THE SERVICE-USER WORKER KEEPS THE ONE OWNER-ONLY INSTALL IT ALWAYS HAD: the worker is the owner, so the
-// dedicated-account split must not loosen production (srv1 live is WorkerIsServiceUser).
 test fn the_service_user_worker_prepare_stays_one_owner_only_install() -> Bool {
   let instance = srv1_live_dashboard_instance()
   let node_id = "belt-cause-probe" as RoadmapNodeId
@@ -1092,10 +1006,6 @@ fn all_owner_only_with(argvs: List<HostExecArgv>, owner_only: String, attempt_di
   any(argvs, a => any(a.args, w => w == owner_only) && any(a.args, w => w == attempt_dir) && any(a.args, w => w == scratch))
 }
 
-// The publication directory must be UNDER the attempt directory, not beside it. install -d takes a
-// list and would happily create a sibling, so a projection that lost the containment would still
-// produce two created directories and satisfy the claim above. This is the control that says the
-// second operand is the attempt's own subdirectory.
 test fn the_prepared_publication_directory_is_inside_the_attempt_directory() -> Bool {
   let instance = srv1_live_dashboard_instance()
   let node_id = "belt-cause-probe" as RoadmapNodeId
@@ -1106,30 +1016,6 @@ test fn the_prepared_publication_directory_is_inside_the_attempt_directory() -> 
     && publication_dir != attempt_dir
 }
 
-
-// THE DISCRIMINATING RED FOR THE DROPPED MODEL. Before extdeps.llm.cli ProviderModelSelection there
-// was no parameter for a model on either vendor argv row, so a model resolved by
-// gunbc.dispatch_selection reached the launched process nowhere: these four witnesses are red on
-// that tree by construction, because the call does not typecheck without the field and the pattern
-// is absent from the wire with it defaulted.
-//
-// THE PIN IS A VENDOR IDENTIFIER, AND THAT IS THE WHOLE SCOPE OF THIS AXIS. An earlier revision
-// pinned glm-5.3-flash here and called it the live case. It is not: GLM is served by the LOCAL
-// harness backend, whose model is bound per placement from the route that grants the seat
-// (gunbc.serving.admitted_model), and nothing on that path travels through --model at all --
-// swapping the harness engine is a serving-route fact, not a selection this carrier makes. It was a
-// single constant when this was written; the constant is gone, which strengthens the point rather
-// than weakening it. Worse, the value
-// was pinned into a CLAUDE argv, where `claude --model glm-5.3-flash` is rejected by Anthropic at
-// run time. The two CLIs can only be pointed at a local endpoint through provider-endpoint routing
-// that this corpus does not carry, so this axis selects among VENDOR models and the specimen says
-// so. Driving local models through the vendor CLIs is a separate capability, named here as absent
-// rather than implied by a witness value.
-//
-// The two default-arm witnesses are the POSITIVE CONTROL in the other direction: they are the
-// reason the account-default arm may pass no flag at all rather than a sentinel identifier, and
-// they go red if a later edit makes the default arm spell a model the provider would have to
-// reject at run time.
 
 data witness_pinned_dispatch_model: NonEmptyStr = "claude-opus-4-1-20250805" as NonEmptyStr
 
@@ -1179,14 +1065,6 @@ test fn witness_codex_account_default_passes_no_model_flag() -> Bool {
   !string_contains(s: join(argv, separator: "\0"), pattern: "--model")
 }
 
-// THE ACTUATOR ARM, not just the argv row. dispatch_provider_inner_argv_for_launch is the fold the
-// spawn plan routes every vendor provider through, and it is where the model was dropped a second
-// time: the fold carried effort and process fingerprint from the receipt and nothing for the model.
-// This witness fails if a future edit re-drops the field between the fold and the codex argv row,
-// which compilation alone would not catch once the parameter exists and could be ignored. The Claude
-// half needs a credential snapshot a real take wrote, so it lives in
-// test.claim.dispatch_credential_snapshot_wet_witness.
-
 fn witness_inner_argv_wire(inner: DispatchProviderInnerArgv) -> String {
   match inner {
     DispatchProviderInnerArgvReady { argv } => join(argv, separator: "\0")
@@ -1227,14 +1105,6 @@ test fn witness_inner_argv_carries_pinned_model_for_codex() -> Bool {
 }
 
 
-// THE REVIEWER'S ATTEMPT IDENTITY IS MINTED AT THE SPAWNER FROM SAFE PIECES. The reviewer was the
-// one harness entry the attempt-identity fix missed: harness_reviewer_cli kept building its attempt
-// identity from the absolute verdict path, the fleet ssh context's safe-segment law refused it, and
-// every reviewer lane exited 1 before any ssh leg with no verdict written (measured 2026-09-20 on
-// srv2, all fourteen lanes of one belt review pass). The criterion key is part of the mint because
-// the lanes of one attempt share the node id and attempt key, and each lane's identity must stay
-// distinct, and the head is part of it because one criterion is reviewed again at each new head.
-
 test fn witness_review_attempt_identity_is_a_safe_path_segment() -> Bool {
   path_segment_is_safe(raw: dispatch_reviewer_attempt_identity(node_id: "node-1", attempt_key: "att-20260920", criterion_key: "conformance-external-facts", head_sha: "abc123"))
 }
@@ -1255,11 +1125,6 @@ test fn witness_review_argv_carries_spawner_minted_attempt_identity() -> Bool {
   string_contains(s: join(argv, separator: "\0"), pattern: "\0--arg\0attempt_identity=reviewer:node-1-att-20260920-c")
 }
 
-// THE SPAWN SITE, not just the argv row: dispatch_review_unit_command is where the mint lives, and it
-// is the fold the belt's review pass actually spawns through. This witness fails if a future edit
-// re-drops the argument between the unit fold and the argv row, which compilation alone would not
-// catch once the parameter exists and could be ignored.
-
 test fn witness_review_unit_argv_mints_per_criterion_attempt_identity() -> Bool {
   match dispatch_review_unit_command(
     instance: srv1_lab_dashboard_instance(),
@@ -1279,18 +1144,10 @@ test fn witness_review_unit_argv_mints_per_criterion_attempt_identity() -> Bool 
   }
 }
 
-// THE ROW THAT WOULD HAVE CAUGHT THE ORIGINAL BUG: an attempt identity built from a path-bearing
-// piece -- the pre-fix reviewer's join(["reviewer:", verdict_path]) -- is refused by the same
-// safe-segment law the fleet ssh context enforces.
-
 test fn witness_verdict_path_bearing_attempt_identity_refuses() -> Bool {
   !path_segment_is_safe(raw: join(["reviewer:", "/state/node-1/att/review/abc123.c.json"], ""))
 }
 
-// THE SUPPLIED UNROOTED SPECIMEN (gunbc.design_argument::witness_one_interface: a witness discriminates at one interface). The claims below
-// judge the refusal an unrooted chain produces, so the unrooted node is built HERE -- a row with no
-// parent -- rather than borrowed from the live roadmap authority, whose parents change for
-// unrelated reasons (#13052 gave the former live specimen one and turned both claims red).
 fn unrooted_specimen_id() -> String { "fixture-unrooted-specimen" }
 
 fn specimen_row(parent: NodeParent?) -> RoadmapNode {
@@ -1332,9 +1189,6 @@ fn unrooted_specimen_resolution() -> AlignmentResolution {
   )
 }
 
-// THE DISCRIMINATOR AND THE INHABITANCE CHECK: the real lineage rule and the real chain derivation
-// refuse the parentless row and accept the same row once it declares AdmittedRoot, so the refusal
-// below is the rule's, not a fixture artifact. Not tied to any live node id.
 test fn the_real_lineage_rule_refuses_an_unrooted_row_and_roots_its_twin() -> Bool {
   !lineage_is_rooted(w: lineage_walk(node_id: unrooted_specimen_id(), nodes: [unrooted_specimen()]))
     && lineage_is_rooted(w: lineage_walk(node_id: unrooted_specimen_id(), nodes: [rooted_twin_specimen()]))
@@ -1348,10 +1202,6 @@ test fn the_real_lineage_rule_refuses_an_unrooted_row_and_roots_its_twin() -> Bo
     })
 }
 
-// THE CHAIN REACHES THE SUPERVISION, NOT THE BRIEF (gunbc.plans.harness_session_lifecycle, slice
-// S1). Through the real spawn fold, a harness worker is handed the resolution's own rendered chain
-// as the prompt its alignment check asks about -- every level, root to leaf -- and its brief is the
-// centered brief alone: the worker never reads its chain, and the boundary it would announce is gone.
 test fn a_harness_spawn_hands_the_rendered_chain_to_supervision_and_not_to_the_brief() -> Bool {
   let resolution = fixture_ready_resolution(node_id: "ts-alignment-deep", project_ids: ["arc-near", "arc-far"])
   match resolution {
@@ -1382,13 +1232,6 @@ test fn a_harness_spawn_hands_the_rendered_chain_to_supervision_and_not_to_the_b
   }
 }
 
-// NO SPAWN ON AN UNRESOLVED CHAIN — THE REAL PRODUCER, A SUPPLIED UNROOTED ROW (the review
-// finding's discriminating control). The supplied parentless row's chain refuses UNROOTED through
-// the real derivation (review 5354823380); the same resolution the belt derives at spawn time is
-// handed to the real spawn fold, and the fold's answer is DispatchSpawnRefused at the alignment
-// gate — the Refused arm carries no DispatchSpawnCommands, so zero spawn commands exist: no
-// worktree add, no state prepare, no session container. The rooted twin (see the lineage claim)
-// resolves Ready, so removing the unrooted refusal turns this control red.
 test fn an_unresolved_alignment_refuses_the_real_spawn_fold_with_zero_commands() -> Bool {
   match fx_snapshot_free_plan(
     instance: srv1_lab_dashboard_instance(),
@@ -1408,10 +1251,6 @@ test fn an_unresolved_alignment_refuses_the_real_spawn_fold_with_zero_commands()
   }
 }
 
-// The writer/reader pairing for token metering: each launch's argv must name the SAME per-launch
-// events path the metering reader opens — a path shared across launches let a later launch
-// rewrite an earlier one's stream and erase its token usage (see the comment above
-// dispatch_audit_unit_command in the actuator).
 fn witness_argv_member(xs: List<String>, x: String) -> Bool {
   fold_list(xs: xs, empty: false, cons: fn(acc, y) { acc || (y == x) })
 }
@@ -1532,12 +1371,6 @@ test fn valid_attempt_unit_parts_render_as_the_historical_join() -> Bool {
 }
 
 
-// RED (review 94243): the placement figure is ONE fail-closed projection of the run -- the same figure the
-// exit role and the harness function are read from -- so the unit's name, its exit role and the slot it
-// opens cannot diverge. A first/branch-continued worker opens the base unit (0, byte-identical); a resumed
-// worker opens its carried ordinal; and a resume carrying a NON-POSITIVE ordinal is INADMISSIBLE (a resume
-// is the second-or-later placement; the first is not a resume). It is refused, not silently clamped to 0 --
-// clamping would name the unit under the resumed role while opening the base-unit slot (the fork).
 test fn the_placement_figure_is_one_fail_closed_projection_of_the_run() -> Bool {
   dispatch_worker_run_placement_ordinal(run: DispatchWorkerFirst) == Present { value: 0 }
     && dispatch_worker_run_placement_ordinal(run: DispatchWorkerContinuedFrom { branch: "feature/x" }) == Present { value: 0 }

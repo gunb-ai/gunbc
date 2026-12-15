@@ -11,57 +11,6 @@ import gunbc.roadmap.roadmap_model { RoadmapNodeId, LeafPath, ClaimGrain, Pathle
 
 import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes, declared_roadmap_edges, nid }
 
-// THE RECURSIVE DECOMPOSITION OF EVERY OPEN BOUND WORK ITEM, DONE UP FRONT (operator, 2026-11-17: "basically i'm
-// asking us to recursively decompose the tasks up front/now"; "the units of work being sized for a worker node";
-// "honest accounting at a unit level is all that should matter"). A work item is a roadmap node; it opens into
-// STAGES (a stage waits on the stage before it), a stage into PIECES that may run in parallel, and a piece is one
-// of four executable forms, or a composite with stages of its own (second reading, 2026-11-17, after the external
-// recut review: four forms, populations as producers, witnesses bound by citation, stage-level dependencies):
-//
-//   Leaf      one worker, one subject, one pull request, one observable named in its label; at most leaf_days_max
-//             working days. A leaf whose evidence RunsWitness cites the existing claim it executes: a green run
-//             closes the clause only when the receipt establishes that the witness's subject is the handback's
-//             subject (same route, source head, producer, member population); otherwise it is a probe whose typed
-//             findings populate a family. The emitter door is the cautionary case: its closing claim was green
-//             for months over an in-memory string while the handback promised a written, compiled artifact.
-//   Family    one leaf per member of a population. Produced cites the in-tree declaration whose members they are,
-//             with a dated reading of the count; Reading is an off-tree measurement whose basis is named and whose
-//             trigger is to home its producer (the hand-kept arm, meant to disappear); FindingsOf carries no count
-//             at all: its members are the typed findings of a probe leaf in the same item, and that is where a
-//             replan happens. A family is charged to its OWNER, which is the item unless the work decides meaning
-//             elsewhere: declaring a name's home is the semantic authority's work, visible under the namespace
-//             campaign and charged once (one-standard-library today; operations-are-declarations and
-//             one-text-carrier as their classification lands).
-//   Join      zero work; reads the required receipts.
-//   Decision  an operator (or delegated acceptor) chooses among closed alternatives and records the ruling.
-//
-// DEPENDENCIES ARE STAGE-LEVEL. A decomposition names, for each open parent in gunbc.roadmap.roadmap_authority's
-// edges, which of the parent's stages it consumes and into which of its own stages: the default is the parent's
-// last stage into stage 0 (the whole parent), and an item whose partial handback is independently meaningful
-// exposes it (native-seven's typed stage is what second-generation consumes; its executed stage waits on the
-// native test verdict). Every open parent has a row, so a child cannot silently stop waiting.
-//
-// WHAT THIS IS NOT. Not a second roadmap: a leaf has no identity, owner or event log until a worker claims it, and
-// the claim then names its item and its path here. Not a schedule: no leaf carries a date
-// (gunbc.design_ruling planning_scheduling_is_cut). Not a count the tree must keep: a realized claimed-to-accepted
-// duration replaces a leaf's days when it lands, a Produced reading is refreshed from its producer, and a Reading
-// retires when its producer is homed.
-//
-// WORK BASIS (operator, 2026-11-19): a counted spelling, module, law or acceptance clause is an inspection
-// population, not evidence that each member needs an implementation. Price shared tooling and batch verification
-// once; reuse landed declarations, mappings and readers; split actual exceptions by contract and semantic owner.
-// The revised leaves below are working-day priors for their named deliverables, not measured durations. FindingsOf
-// deliberately leaves the residual population unknown: its per-member days are a simulation assumption, NOT a
-// completed estimate. Before dispatch, replace a finding with a named, independently sized repair (or split it).
-// An unprobed FindingsOf family is unsized, never priced as one member; reducing an invented population is not
-// a measured speedup (roadmap-unprobed-findings-are-unsized).
-// Source review at 398136026b345e087968a9db4ba42ec551c5ca4c adds dated assessments to all 79 decomposed
-// tickets. Existing implementation is repriced as evidence/integration work only where its producer was read;
-// these are residual effort priors, not acceptance events. Unknown findings still prevent a delivery forecast.
-// Read on 9e9994480d1: roster_head_rows already maps first to list_head, but roster_import_row_home still emits
-// imports; service_evidence_inputs_for_attempt already gathers placement, metering and result-returned. Neither
-// the old bare-name count nor the old seven-reader count describes the remaining implementation.
-
 type Population
   = Produced { producer: DeclarationRef, members: Int, on: String }
   | Reading { members: Int, on: String, basis: String }
@@ -71,15 +20,6 @@ type Evidence
   = Builds
   | RunsWitness { witness: DeclarationRef }
 
-// `days` on a Leaf or a Family is a count of WORKING DAYS -- a duration -- carried as a bare
-// Int. std.measure has no working-day/effort family: its Time dimension counts SI seconds and its
-// CalendarDayDisplacement (:1870) counts CALENDAR-day displacements, and neither is a working-day
-// effort prior (a working-day count "fits neither type exactly"), so wrapping these would be a
-// fabricated value wearing a unit, not a conversion. gunbc.design_ruling::planning_scheduling_is_cut
-// forbids a schedule/effort type here, and these figures are documented priors, not measurements
-// (see the calibration note above). The field name carries the unit until the carrier grows.
-// feature:working-day-prior-carrier -- dissolve-on: std.measure grows a working-day (effort) family;
-// Leaf.days and Family.days become its alias. Owning lane: std.measure.
 type WorkPiece
   = Leaf { label: String, days: Int, evidence: Evidence }
   | Family { label: String, days: Int, population: Population, owner: RoadmapNodeId }
@@ -89,12 +29,6 @@ type WorkPiece
 
 type WorkStage { pieces: List<WorkPiece> }
 
-// The KIND of a top-level WorkPiece, as a TYPED closed set -- the one projection of the WorkPiece coproduct used
-// wherever only the kind matters (an unresolved-wait report says WHICH kinds filled an occurrence-less span). It is
-// NOT a String: the labels are the coproduct's own constructors, so renaming or adding a WorkPiece variant breaks the
-// TOTAL piece_kind match below at compile time rather than leaving stale text behind (single_authority, minimize_redundancy:
-// a closed set gets one spelling). piece_kind is the ONLY producer; equality is the language's structural `==`
-// (exposed once as piece_kind_eq solely to satisfy std.algebra.contains's eq: parameter).
 type PieceKind = LeafKind | FamilyKind | JoinKind | DecisionKind | CompositeKind
 
 type StageDependency {
@@ -109,24 +43,9 @@ type WorkDecomposition {
   stages: List<WorkStage>
 }
 
-// THE LEAF PATH (type LeafPath) lives in gunbc.roadmap.roadmap_model, imported above: it is named by
-// both the record (roadmap_event_log's Claimed grain) and this carrier's authority, and neither may
-// import the other, so it sits in the model below both. `decomposition_has_leaf_path` below, over that
-// imported type, is THE authority for "is this a leaf of this item"; nothing else defines a leaf path.
-// The ordered EXPANSION of a decomposition into occurrences over that same type is the schedule lane's
-// work, built on it -- not a second definition of it.
-
-// Same working-day prior unit as WorkPiece.days: leaf_days_max is the leaf-rule ceiling and
-// decision_days the cost of a decision point, both in working days, held as bare Int.
-// feature:working-day-prior-carrier -- dissolve-on: std.measure grows a working-day (effort) family.
-// Owning lane: std.measure.
 data leaf_days_max: Int = 5
 data decision_days: Int = 1
 
-// The `days: Int` parameter on each constructor below is the same working-day prior as
-// WorkPiece.days (see the marker there).
-// feature:working-day-prior-carrier -- dissolve-on: std.measure grows a working-day (effort) family.
-// Owning lane: std.measure.
 fn leaf(label: String, days: Int) -> WorkPiece { Leaf { label: label, days: days, evidence: Builds } }
 
 fn probe(label: String, days: Int, module_path: String, decl_name: String) -> WorkPiece {
@@ -163,52 +82,19 @@ fn decomposition(node: String, waits_on: List<StageDependency>, stages: List<Lis
   WorkDecomposition { node: nid(s: node), waits_on: waits_on, stages: stages_of(stages: stages) }
 }
 
-// ---- folds over a piece. The member count of a family is KNOWN only for a Produced or Reading population. A
-// FindingsOf family carries no count until its probe runs, so the population's cardinality is TYPED (Known | Unprobed)
-// and the pricing and counting folds are typed too: they answer the days/members total ONLY when every family in
-// them has a known population, and otherwise name every unprobed family and its probe. This is the fail-closed move
-// the estimates ruling (#gunbc.design_ruling::estimates_are_one_representation_derived_upward) demands --
-// "unsized is listed, never priced" -- so no unmeasured population is ever multiplied into a total as one member.
-// There is exactly ONE pricing function (stages_leaf_days) and ONE count function (stages_leaf_count); neither here
-// nor anywhere downstream invents a member count for a population that has not been measured.
-
-// An unprobed FindingsOf family, named: its label and the probe whose typed findings will populate it. Carried in
-// every Unpriced/Uncounted total so a reader (and the estimate's Unsized cause) can name WHICH population is missing.
 type UnprobedFamily {
   family: String
   probe: String
 }
 
-// WHY LeafPricing and LeafCount stay SEPARATE types (answers gunbc.design_argument::root_generalization, which
-// rejects a repeated pattern "until the author answers why it should not be generalized"). They are the same SHAPE
-// (a known Int, or a nonempty sequence of unprobed families) and merge_count parallels merge_pricing on purpose --
-// but a portfolio day total and a member count are DIFFERENT quantities, and collapsing them into one Int-carrying
-// carrier is exactly the defect this change removes: it would let an unpriced population's member count be summed as
-// a day total and reach the portfolio unmarked. The two carriers are the type-level guard that a count can never be
-// read as a price. The one genuinely-shared operation -- merging two nonempty unprobed-family sequences -- is NOT
-// duplicated: both folds call the single fs_append. PopulationCardinality is a third shape only superficially: it is
-// per-population grain, its Unprobed carries the probe STRING (a single population was not measured), it has no fold,
-// and it is the INPUT that the aggregates are built from -- not a second implementation of the aggregate rule.
-// The days total over a piece/stage: Priced only when no FindingsOf family in it is unprobed; otherwise Unpriced,
-// naming every unprobed family and its probe. THE pricing authority the estimates read. `families` is a
-// FreeSemigroup (nonempty by construction, #std.algebra::FreeSemigroup, ruling
-// gunbc.design_ruling::nonemptiness_is_constructed_or_proved): an Unpriced total that names NO family is unwritable,
-// so no caller can fall back to a made-up cause for an "unpriced but nameless" state.
 type LeafPricing
-  // feature:working-day-prior-carrier  dissolve-on: std.measure grows a working-day (effort) family -- the same inherited grain the scheduler marks on ScheduledLeaf.start_day (roadmap_schedule.dag); the tracked row lives on WorkPiece.days. Working days, never hours.
   = Priced { days: Int }
   | Unpriced { families: FreeSemigroup<UnprobedFamily> }
 
-// The member-count total over a piece/stage: Counted only when no FindingsOf family in it is unprobed; otherwise
-// Uncounted, naming every unprobed family and its probe. THE count authority; it never reports a member count for a
-// population that has not been measured. Nonempty by construction for the same reason as LeafPricing::Unpriced.
 type LeafCount
   = Counted { members: Int }
   | Uncounted { families: FreeSemigroup<UnprobedFamily> }
 
-// The single authority on a population's cardinality. A FindingsOf population is Unprobed -- not zero, not one.
-// Unprobed carries the probe so a caller can name WHICH population is missing without re-matching the population
-// (single_authority: the produced/reading/findings decision lives HERE alone).
 type PopulationCardinality
   = Known { members: Int }
   | Unprobed { probe: String }
@@ -221,20 +107,14 @@ fn population_cardinality(p: Population) -> PopulationCardinality {
   }
 }
 
-// the one finding a FindingsOf family contributes to an Unpriced / Uncounted total: its label and its probe, in a
-// nonempty carrier (a single family makes the whole total unpriced, and it always names itself).
 fn findings_unprobed(label: String, probe: String) -> FreeSemigroup<UnprobedFamily> {
   FreeSemigroup { head: UnprobedFamily { family: label, probe: probe }, tail: Empty }
 }
 
-// concatenate two nonempty unprobed-family sequences, a's families first then b's, preserving the nonempty head.
 fn fs_append(a: FreeSemigroup<UnprobedFamily>, b: FreeSemigroup<UnprobedFamily>) -> FreeSemigroup<UnprobedFamily> {
   FreeSemigroup { head: a.head, tail: concat(a.tail, Cons { head: b.head, tail: b.tail }) }
 }
 
-// the ONE fold that totals pricing over a population: priced days accumulate; the first unprobed family makes the
-// whole total unpriced (an unmeasured population is never partially priced) and every unprobed family is collected,
-// in order, so no caller can price it and no caller can forget to check.
 fn merge_pricing(a: LeafPricing, b: LeafPricing) -> LeafPricing {
   match a {
     Priced { days: da } => match b {
@@ -248,9 +128,6 @@ fn merge_pricing(a: LeafPricing, b: LeafPricing) -> LeafPricing {
   }
 }
 
-// the ONE fold that totals the member count over a population; parallels merge_pricing (separate carriers by
-// design -- see the root_generalization answer above LeafPricing) so an unmeasured population makes the whole count
-// uncounted rather than reporting a fabricated member count. The shared step -- merging unprobed families -- is fs_append.
 fn merge_count(a: LeafCount, b: LeafCount) -> LeafCount {
   match a {
     Counted { members: ma } => match b {
@@ -315,7 +192,6 @@ fn stages_findings_families(stages: List<WorkStage>) -> Int {
   fold(stages, init: 0, f: fn(acc, s) { acc + fold(s.pieces, init: 0, f: fn(a, p) { a + piece_findings_families(p: p) }) })
 }
 
-// THE LEAF RULE at every depth: a leaf, and a family's per-member work, within leaf_days_max.
 fn piece_leaf_days_within(p: WorkPiece) -> Bool {
   match p {
     Leaf { label, days, evidence } => days >= 1 && days <= leaf_days_max
@@ -330,7 +206,6 @@ fn stages_leaf_days_within(stages: List<WorkStage>) -> Bool {
   all(stages, s => all(s.pieces, p => piece_leaf_days_within(p: p)))
 }
 
-// NO EMPTY STAGE AND NO EMPTY COMPOSITE: an empty stage would be a free day in the simulation.
 fn piece_stages_nonempty(p: WorkPiece) -> Bool {
   match p {
     Leaf { label, days, evidence } => true
@@ -348,7 +223,6 @@ fn stages_nonempty(stages: List<WorkStage>) -> Bool {
   all(stages, s => count(s.pieces) >= 1 && all(s.pieces, p => piece_stages_nonempty(p: p)))
 }
 
-// A FINDINGS FAMILY NAMES A PROBE LEAF OF ITS OWN ITEM: the population it will have is that leaf's typed findings.
 fn piece_leaf_labels(p: WorkPiece) -> List<String> {
   match p {
     Leaf { label, days, evidence } => [label]
@@ -394,7 +268,6 @@ fn decompositions_findings_probes_exist() -> Bool {
   all(roadmap_decompositions, d => decomposition_findings_probes_exist(d: d))
 }
 
-// A FAMILY'S OWNER IS A DECLARED NODE.
 fn piece_owners(p: WorkPiece) -> List<RoadmapNodeId> {
   match p {
     Leaf { label, days, evidence } => []
@@ -417,12 +290,6 @@ fn decompositions_owners_declared() -> Bool {
   all(roadmap_decompositions, d => all(stages_owners(stages: d.stages), o => node_is_declared(node: o)))
 }
 
-// STAGE DEPENDENCIES: each row names a declared parent edge, a stage the parent has, and a stage this item has;
-// and every parent that has a decomposition of its own is waited on at least once.
-// THE SAME FILTER OVER A PIECES TABLE CARRIED AS A VALUE, so a read can be given its decomposition table instead of
-// inheriting the declared one as a hidden global: the live read passes `roadmap_decompositions` and answers exactly
-// what it always did, and a witness passes the empty table to get a roadmap with no pieces under it. One filter body
-// serves both grains (single_authority); `decomposition_for` below is the one place the DECLARED table is read.
 fn decompositions_in(pieces: List<WorkDecomposition>, node: RoadmapNodeId) -> List<WorkDecomposition> {
   filter(pieces, d => d.node == node)
 }
@@ -431,27 +298,11 @@ fn decomposition_for(node: RoadmapNodeId) -> List<WorkDecomposition> {
   decompositions_in(pieces: roadmap_decompositions, node: node)
 }
 
-// THE ONE leaf-path check: does the item's decomposition hold a leaf at this path, at its declared
-// count? A plain Leaf is one occurrence at member 0. A Family admits a member only when its population
-// is PRODUCED or READ with a declared count and the member index lies within it. A FindingsOf family
-// carries no count of its own -- its members are findings the probe produces -- so a member index names
-// a leaf there ONLY once that population is produced or read; until then the path resolves to no leaf
-// and refuses. A Join is zero work, a Decision an operator choice, and a Composite a container addressed
-// deeper than this path reaches: none is a leaf a worker claims. An out-of-range index has no element and
-// refuses, and a negative index is unwritable in `LeafPath` rather than rejected here; an item without
-// exactly one decomposition refuses. Consumers -- the Claimed append route -- call THIS rather than
-// re-deriving the spelling (single_authority: import the row, do not copy it).
 fn decomposition_has_leaf_path(path: LeafPath) -> Bool {
   decomposition_has_leaf_path_in(pieces: roadmap_decompositions, path: path)
 }
 
-// THE SAME one leaf-path check over a pieces table carried as a value, so a witness can supply its own
-// decomposition (witness-one-interface: pass the values, do not depend on a live carrier row that will
-// eventually be probed and flip). The live read above passes `roadmap_decompositions` and answers exactly
-// what it always did; `decomposition_for` remains the one place the DECLARED table is read.
 fn decomposition_has_leaf_path_in(pieces: List<WorkDecomposition>, path: LeafPath) -> Bool {
-  // The path's indexes are Nat (a negative leaf index is unwritable, not caught here); the list
-  // read below is indexed by Int, so each index crosses once, total and exact, via nat_to_int.
   let stage_index: Int = nat_to_int(n: path.stage)
   let piece_index: Int = nat_to_int(n: path.piece)
   let member_index: Int = nat_to_int(n: path.member)
@@ -481,24 +332,6 @@ fn decomposition_has_leaf_path_in(pieces: List<WorkDecomposition>, path: LeafPat
   }
 }
 
-// THE APPEND-TIME GUARD: the ONE place that decides whether a Claimed of a given GRAIN may be recorded
-// against `node`. It lives here, beside decomposition_has_leaf_path -- the leaf authority -- so the well-
-// formedness judgment is never re-spelled at a call site (single_authority: consumers import this one
-// check, they do not copy it). The minting producers that can reach it (roadmap_event_cli, roadmap_serve)
-// route a Claimed through it before appending; roadmap_issue_command cannot import it (cycle:
-// roadmap_authority imports this module which imports roadmap_event_log which roadmap_issue_command imports).
-// The two decode sites never mint, so they never call it.
-//
-// The decision is by decomposition COUNT, read through decomposition_for (the carrier's own authority),
-// exactly as the operator ruled (2026-11-18): a count of 0 means there is no leaf to name, so a Pathless
-// is admitted and a Leaf names a path in nothing (refused, leaf-path-unknown); a count of 1 applies the
-// first-landing ruling -- a Claimed must name a leaf (Pathless refused), the leaf must belong to THIS
-// item (else leaf-wrong-item), and it must be a leaf the decomposition actually has (else leaf-path-
-// unknown); a count above 1 is ambiguous and refuses EVERY Claimed with a typed decomposition-ambiguous
-// reason -- the guard never silently picks one decomposition to check against. Every refusal is typed
-// (fail_closed), never a boolean that a caller could invert or ignore. The CLI front-end computes this
-// verdict BEFORE appending (kinds that carry no grain skip it), so the append and exit block is one
-// block, not a copy per grain branch (minimize_redundancy).
 type ClaimedGrainRefusal
   = LeafPathUnknown { path: LeafPath }
   | LeafWrongItem { path: LeafPath, expected: RoadmapNodeId }
@@ -513,10 +346,6 @@ fn roadmap_claimed_grain_admissible(node: RoadmapNodeId, grain: ClaimGrain) -> C
   roadmap_claimed_grain_admissible_in(pieces: roadmap_decompositions, node: node, grain: grain)
 }
 
-// THE SAME append-time guard over a pieces table carried as a value, so a witness can supply its own
-// decomposition table (witness-one-interface): the leaf test below reads the SAME supplied table via the
-// `_in` leaf-path authority, never the live one. The live read above passes `roadmap_decompositions` and
-// answers exactly what it always did.
 fn roadmap_claimed_grain_admissible_in(pieces: List<WorkDecomposition>, node: RoadmapNodeId, grain: ClaimGrain) -> ClaimedGrainVerdict {
   let ds = decompositions_in(pieces: pieces, node: node)
   let c = count(ds)
@@ -542,8 +371,6 @@ fn roadmap_claimed_grain_admissible_in(pieces: List<WorkDecomposition>, node: Ro
   }
 }
 
-// Render the guard's typed refusal as a human-readable string. The CLI and the served route both
-// call this so the ruled reason appears identically no matter which front-end is refused.
 fn roadmap_claimed_grain_refusal_text(reason: ClaimedGrainRefusal) -> String {
   match reason {
     LeafPathUnknown { path } => "the claimed leaf stage/" + to_string(value: nat_to_int(n: path.stage)) + "/" + to_string(value: nat_to_int(n: path.piece)) + "/" + to_string(value: nat_to_int(n: path.member)) + " is not a leaf the item's decomposition has"
@@ -1011,18 +838,6 @@ data roadmap_decompositions: List<WorkDecomposition> = [
       join(label: "milestone read from it"),
     ],
   ]),
-  // REPLAN RECORD (2026-12-13, emitter-produces-main-rs): the stage-0 host-body probe ran, so the
-  // stage-1 population below is KNOWN (the four host bodies the probe listed). It is now a reading_family,
-  // which is priced, so estimate_derivation stops listing this node as unsized (the sizing claim
-  // roadmap_estimate_derivation_witness:emitter_produces_main_rs_is_sized_after_the_probe witnesses it).
-  // The stage-0 probe leaf stays. Decisions this record carries:
-  //   (a) finding 1a, the exit path (print_invocation_receipt + end_process_without_teardown in place of
-  //       std::process::exit): landed in #17929, re-landed in #17970 after a sibling reversion.
-  //   (b) item (2), the free run_verb plus decode_run_args / functions_to_run / run_one_function /
-  //       exit_status_for: #17978 (the old leaf A dissolves into it).
-  //   (c) leaf B, drop the emitted-only insert_module_path / index_source_root / build_module_index: still open.
-  //   (d) DROPPED as a seed defect not carried forward: the --source-dir tail's classifiers plus
-  //       is_cargo_target_output_dir and has_blocking_diagnostics -- no consumer in the emitted main.rs.
   decomposition(node: "emitter-produces-main-rs", waits_on: [
   ], stages: [
     [
@@ -1146,10 +961,6 @@ data roadmap_decompositions: List<WorkDecomposition> = [
     ],
   ]),
   decomposition(node: "v1-interpreter-quarantine", waits_on: [
-    // Stage 0 is a lone Composite (build with the old runner left out) -- no schedulable occurrence, so a wait aimed
-    // INTO it attaches to nothing. Aim both waits at stage 1, the item's first occurrence-bearing stage -- the twin
-    // v1-emitter-quarantine is waited-on at its first emitting stage the same way (and, lacking one, its wait is
-    // reported unresolved). (operator ruling 2026-11-19)
     waits(item: "v1-interpreter-primitive-dispatch-authority", from_stage: 1, into_stage: 1),
     waits(item: "native-production-admission", from_stage: 3, into_stage: 1),
   ], stages: [
@@ -1391,12 +1202,6 @@ data roadmap_decompositions: List<WorkDecomposition> = [
     ],
   ]),
   decomposition(node: "factory-attempt-execution-on-fabric-lease", waits_on: [
-    // Added 2026-12-13 by the lab-source-artifact-and-acceptance-explicit planning PR: the rule "an item waits on
-    // every decomposed parent" (roadmap_decomposition.dag decomposition_waits_on_every_decomposed_parent) was
-    // broken on main by #17919 (0bc042b14d8, node://attempt-workspace-keyed-and-fenced L1), which gave that node a
-    // decomposition while this row's waits_on stayed empty, despite the declared parent edge at
-    // roadmap_authority.dag (child factory-attempt-execution-on-fabric-lease parent attempt-workspace-keyed-and-fenced).
-    // The documented default: the parent's last stage (it decomposes into four, 0..3) into this item's stage 0.
     waits(item: "attempt-workspace-keyed-and-fenced", from_stage: 3, into_stage: 0),
   ], stages: [
     [
@@ -1412,11 +1217,6 @@ data roadmap_decompositions: List<WorkDecomposition> = [
   ]),
   decomposition(node: "instances-deploy-only-through-the-release-pair-route", waits_on: [
     waits(item: "factory-attempt-execution-on-fabric-lease", from_stage: 0, into_stage: 3),
-    // lab-source-artifact-and-acceptance-explicit gained a decomposition on 2026-12-13 (planning PR for R2), so the
-    // rule "an item waits on every decomposed parent" now binds here too: the release-pair route consumes the whole
-    // record (its revision and digest), the readback of the running pair and the derived copies -- the parent's last
-    // stage into this item's stage 0, the documented default. Edge: roadmap_authority.dag child
-    // instances-deploy-only-through-the-release-pair-route parent lab-source-artifact-and-acceptance-explicit.
     waits(item: "lab-source-artifact-and-acceptance-explicit", from_stage: 1, into_stage: 0),
   ], stages: [
     [
@@ -1540,10 +1340,6 @@ data roadmap_decompositions: List<WorkDecomposition> = [
       leaf(label: "restart time and resting memory before and after, measured at one revision by a standalone run with its own store, outside the deployed srv1 instances", days: 2),
     ],
   ]),
-  // deployment-stage-ladder (R1) in three leaves, operator decision msg_d0a12de4 (escalation msg_bfa4c0ae, 2026-12-13):
-  // the first slice is #17907; approval class, worker account and acceptance source each derive from the stage in a
-  // later leaf. The approval class reconciles with gunbc.deployment_risk, which derives risk from prod_role_selection,
-  // and adds no second risk switch.
   decomposition(node: "deployment-stage-ladder", waits_on: [
   ], stages: [
     [
@@ -1554,16 +1350,6 @@ data roadmap_decompositions: List<WorkDecomposition> = [
       leaf(label: "the worker account and acceptance source derived from the stage, consumed by the dispatch worker unit and the lab's acceptance route", days: 3),
     ],
   ]),
-  // lab-source-artifact-and-acceptance-explicit (R2) in three leaves, operator decision msg_2404fe61
-  // (2026-12-13): one release record per instance carries the source revision and the artifact digest, and the
-  // running pair is established by readback -- the installed binary's sha256 against the record's digest, never
-  // by parsing the binary's --version text (both readers delete in leaf B). The acceptance source is NOT declared
-  // per instance: it joins by consuming deployment-stage-ladder L3's stage-derived accessor once that leaf lands,
-  // which is a declared frontier with L3 as its trigger, not a second authority (manager ruling msg_4c879ccb).
-  // The node-digest clause of B1 is dropped by msg_2404fe61: no node-digest tool exists in this
-  // repository or in ctrl at a7731dbf93a (git grep "node-digest" over both returns only the two prose mentions),
-  // so the handback claims no subject for it. Leaves B and C share stage 1: C's derivations need only the record,
-  // and B's deletion has no reader left after its own substitution.
   decomposition(node: "lab-source-artifact-and-acceptance-explicit", waits_on: [
     waits(item: "deployment-stage-ladder", from_stage: 0, into_stage: 0),
   ], stages: [
@@ -1575,53 +1361,16 @@ data roadmap_decompositions: List<WorkDecomposition> = [
       leaf(label: "the remaining copies stop being authorities: the deploy plan's target revision becomes a read of the record, and the drain helper's snapshot, both units' release_revision and CI's release-bins key derive from it or are reported as drift, never trusted (B1 with K3)", days: 2),
     ],
   ]),
-  // remote-compile-reuses-the-compiler-build (S6 first node; serves gunbc.plans.remote_build_bandwidth layer 0,
-  // carrier dag/gunbc/compute/restricted_compile_serve.dag) in three leaves, manager ruling msg_a14b5f26 (2026-12-13).
-  // Requests that reach the build unit after a ComputeWorkRequest result-cache miss build gunbc from the submitted
-  // source (restricted_compile_units restricted_compile_main_commands `cargo build --release --offline -p v1-compiler
-  // --bin gunbc`) and discard the program (restricted_compile_serve restricted_compile_store_commit stores the outcome,
-  // log and output manifest keyed by the source subject, never the compiler executable). The whole-operation result
-  // cache already answers an identical request before the build unit, so cross-request compiler-reuse proof must reach
-  // the compiler lookup. The fast lane already reuses the compiler through std.materialization_provider
-  // NativeCompilerArtifactRequest, so the ladder is the only reuse route and no second cache is added.
-  // CAUSE VARIANT (ruling): the remote compiler's identity derives from THIS route's own observed causes -- the whole
-  // source subject (a superset of any read set) as its OWN declared cause variant beside the read set, plus the
-  // observed toolchain -- never a source-subject digest fed into a read_set_identity parameter, so the identity says
-  // which causes it was derived from. A whole-subject key is conservative: it rebuilds on any source change and never
-  // serves a stale compiler; narrowing it to a read set is later work. (The producer src/v1/stage0/src/closure_identity.rs
-  // compiler_identity_from_sources is extended as the ONE derivation, ruling msg_5232531a and the side-chat verdict: its
-  // input becomes a CLOSED CAUSE VARIANT (read-set causes | whole-source-subject causes) and the fold selects the declared
-  // axis tag, the whole source subject under its own length-framed SOURCE_SUBJECT_AXIS beside the existing read-set arm;
-  // the output stays the existing compiler-identity type. The read-set arm preserves its existing preimage and output for
-  // the same observed inputs, so this extension introduces no schema-induced rekeying; changes to the compiler's observed
-  // build inputs still change its identity and dependent keys (closure_identity.rs is inside the build slice that
-  // carried_compiler_identity digests). COMPILER_IDENTITY_TAG is NOT bumped -- no existing preimage changes. The pinned
-  // control uses FIXED read-set and toolchain inputs with their existing expected digest; it does NOT require a rebuilt
-  // compiler to retain the prior compiler's carried identity. NativeCompilerArtifactRequest keeps its full
-  // PreMaterializationIdentity contract (producer compiler, source closure, target model, toolchain, build configuration,
-  // required lens contract) and its persisted executable plus build diagnostics -- the two-input fold does not replace
-  // those axes. Admitted under gunbc.v1.v1_maintenance_standing::v1_seed_standing (planned v2 work), no operator
-  // sign-off. Do not fork a second compiler-identity derivation.)
-  // FRONTIER (corrected per side-chat verdict at efdcbae4fb4): the source already admits the restricted hosts --
-  // remote_build_restricted_compile_hosts (remote_build_hosts.dag) holds srv14, srv4 and srv3 and the front door
-  // (remote_build_serve_front_door.dag) consumes that row for admission; that is SOURCE admission, not a live install.
-  // The current setup neither enables nor starts the restricted-compile socket: the socket is NotInstallable (no
-  // [Install] section) and root starts it manually only for approved checks. These leaves establish behavior through the
-  // claim-owned-store harness over the admitted caller; live deployment and execution evidence stay outside that harness.
-  // The approved deployment/cutover must establish the live installation and activation and collect the compiler hit and
-  // miss receipts on srv3 or srv4; those receipts remain owed for node acceptance, and source admission plus claim-owned
-  // harness evidence do not establish the live host state -- UNOBSERVED does not satisfy the handback. True working-day
-  // priors 1.5/1.5/1; the Int days field carries the whole-day ceilings 2/2/1.
   decomposition(node: "remote-compile-reuses-the-compiler-build", waits_on: [
   ], stages: [
     [
       leaf(label: "extend the one fold in src/v1/stage0/src/closure_identity.rs compiler_identity_from_sources with a whole-source-subject arm under its own length-framed axis tag SOURCE_SUBJECT_AXIS beside the read-set arm (read-set preimage byte-identical, COMPILER_IDENTITY_TAG not bumped); controls: a pinned existing read-set identity is unchanged, and the same strings under the read-set and source-subject arms give different identities", days: 2),
     ],
     [
-      leaf(label: "expose the whole-source-subject compiler identity to the remote route as the ONE shared derivation: generalize native_product_cache's producer axis into observe_whole_source_subject and fold producer_compiler = compiler_identity_from_causes(WholeSourceSubject on that digest, observed toolchain) in BOTH lanes through the one assemble_key (fast-lane rekey authorized, a one-time cold miss per committed artifact); add the derive-never-pass-in entry and the gunbc compiler-identity subcommand whose body is that one shared function (the route reaches it via compute_exec); controls: both lanes agree on the producer identity for one tree and toolchain, derive-never-pass-in, six-axes-and-observed-cause, executable-plus-diagnostics-persisted, and the subcommand on a fixed tree and toolchain prints exactly the fold's pinned output", days: 2), // operator split ruling msg_3d5688c2: L2 split into L2a (this leaf, the shared derivation + CLI subcommand) and L2b (the route consult, next stage); L2b consumes the subcommand and the shared derivation this leaf introduces, so it takes its own later stage
+      leaf(label: "expose the whole-source-subject compiler identity to the remote route as the ONE shared derivation: generalize native_product_cache's producer axis into observe_whole_source_subject and fold producer_compiler = compiler_identity_from_causes(WholeSourceSubject on that digest, observed toolchain) in BOTH lanes through the one assemble_key (fast-lane rekey authorized, a one-time cold miss per committed artifact); add the derive-never-pass-in entry and the gunbc compiler-identity subcommand whose body is that one shared function (the route reaches it via compute_exec); controls: both lanes agree on the producer identity for one tree and toolchain, derive-never-pass-in, six-axes-and-observed-cause, executable-plus-diagnostics-persisted, and the subcommand on a fixed tree and toolchain prints exactly the fold's pinned output", days: 2),
     ],
     [
-      leaf(label: "L2b (route consult; consumes L2a's compiler-identity subcommand and shared derivation): delete the unconditional per-request Cargo build step in the same change that introduces verified compiler reuse, and route the compiler through the store: a verified hit supplies the stored executable and skips cargo, a true miss runs the existing builder solely through the miss arm, and a corrupt stored compiler object is a typed refusal, never a silent rebuild; key the remote compiler build through std.materialization_provider NativeCompilerArtifactRequest and refuse a caller-chosen identity by the derive-never-pass-in contract, deriving the cause values from observed sources and preserving all six PreMaterializationIdentity axes and the persisted executable plus build diagnostics", days: 2), // operator split ruling msg_3d5688c2
+      leaf(label: "L2b (route consult; consumes L2a's compiler-identity subcommand and shared derivation): delete the unconditional per-request Cargo build step in the same change that introduces verified compiler reuse, and route the compiler through the store: a verified hit supplies the stored executable and skips cargo, a true miss runs the existing builder solely through the miss arm, and a corrupt stored compiler object is a typed refusal, never a silent rebuild; key the remote compiler build through std.materialization_provider NativeCompilerArtifactRequest and refuse a caller-chosen identity by the derive-never-pass-in contract, deriving the cause values from observed sources and preserving all six PreMaterializationIdentity axes and the persisted executable plus build diagnostics", days: 2),
     ],
     [
       leaf(label: "a true miss commits the compiler artifact under the derived identity, and a later request reaches the compiler lookup and is served from that committed artifact -- cross-request reuse proven by two DIFFERENT entry operations over unchanged source and toolchain, so the ComputeWorkRequest result cache cannot answer the second request before the build unit -- asserted on the claim-owned-store harness over the admitted caller", days: 1),
@@ -1754,12 +1503,6 @@ data roadmap_decompositions: List<WorkDecomposition> = [
       join(label: "campaign join over the contained debt nodes and their acceptance evidence; the seven done-when conditions are not seven five-day repairs, and their implementation is charged only to their owning work items"),
     ],
   ]),
-  // ---- dispatch from the simulated execution (gunbc.plans.planning_consolidation, 2026-11-17): one
-  // leaf per unit, so every unit is one PR a worker takes whole; the day counts are SIMULATION INPUTS
-  // -- realized values from gunbc.roadmap.roadmap_event_log replace them as they arrive, and the
-  // schedule reports which it used. The two Decision pieces are open questions the operator rules on;
-  // they are carried here, not answered here. No leaf is minted as a node: a leaf has no identity
-  // until it is claimed.
   decomposition(node: "roadmap-schedule-leaf-expansion", waits_on: [
   ], stages: [
     [
@@ -1868,7 +1611,6 @@ data roadmap_decompositions: List<WorkDecomposition> = [
       leaf(label: "the claim's return_to principal authors AcceptanceRecorded for that claim's node under the same receipt law, with the wrong-author refusal", days: 2),
     ],
   ]),
-  // gunbc.plans.read_set_convergence, heal's regeneration round (2026-11-22). Working-day priors, not measurements.
   decomposition(node: "heal-noop-before-regenerator-build", waits_on: [], stages: [
     [
       leaf(label: "heal's no-op decided before the regenerator build, after journal recovery, covering mirrors and artifacts, a seed-input change still building", days: 3),
@@ -1891,9 +1633,6 @@ data roadmap_decompositions: List<WorkDecomposition> = [
       leaf(label: "the checker's compiler obtained by its complete build identity from the existing provider, built on a miss and rebuilt on any changed build input", days: 4),
     ],
   ]),
-  // gunbc.plans.findings_reach_a_replan and acceptance as a stage of every dispatched node (operator, 2026-12-10:
-  // decompose the program before dispatching it, so estimate-overrun-owes-a-replan measures its own project first).
-  // One leaf is one pull request. Working-day priors, not measurements.
   decomposition(node: "dispatched-claims-close-with-one-terminal-entry", waits_on: [], stages: [
     [
       leaf(label: "the lab's attempt report reads each attempt's recorded change, audit verdict, review verdicts and publication instead of the constant dispatch_attempt_evidence builds, an unrecorded outcome reported as unrecorded", days: 3),
@@ -1907,10 +1646,6 @@ data roadmap_decompositions: List<WorkDecomposition> = [
       leaf(label: "a claim open past its declared deadline reported as an escalation, never as nothing", days: 2),
     ],
   ]),
-  // Follow-up of dispatched-claims-close-with-one-terminal-entry. Its parents are declared edges (not project
-  // membership): stage 0 waits on dispatched-claims-close-with-one-terminal-entry stage 2, and stage 1 -- the route
-  // readback that consumes the overdue receipt or performs the live dispositions -- waits on
-  // escalations-route-to-the-replan stage 0. NotDispatchable: held until the operator authorizes its staffing/writes.
   decomposition(node: "historical-claims-ledger-remediation", waits_on: [
     waits(item: "dispatched-claims-close-with-one-terminal-entry", from_stage: 2, into_stage: 0),
     waits(item: "escalations-route-to-the-replan", from_stage: 0, into_stage: 1),
@@ -1926,8 +1661,6 @@ data roadmap_decompositions: List<WorkDecomposition> = [
       leaf(label: "under the operator's recorded disposition of the exact claim ids over a fresh established chain/head under the conditional publication boundary, append the operator-determined abandoned releases and the claim-addressed terminal entries, settling each claim once, and read back each claim's actual disposition", days: 4),
     ],
   ]),
-  // Belt-side leaf CONSUMER + the forward grain/deadline policy. Its parent is the offered-leaf dispatch it consumes:
-  // roadmap-dispatch-carries-leaf stage 0 (which already depends transitively on the offer/frontier/coordinate owners).
   decomposition(node: "roadmap-belt-chooses-the-leaf", waits_on: [
     waits(item: "roadmap-dispatch-carries-leaf", from_stage: 0, into_stage: 0),
   ], stages: [
@@ -2093,12 +1826,6 @@ data roadmap_decompositions: List<WorkDecomposition> = [
       leaf(label: "transitive reach at base and head through the module graph, imports through std.import_statement, review reuse bound to its declared inputs through std.computation_identity, and one real compared review", days: 3),
     ],
   ]),
-  // S5 of gunbc.plans.factory_dogfood section 9 (node://attempt-workspace-keyed-and-fenced, operator
-  // brief 2026-12-12; the manager approved this four-leaf split in the same order the handback names).
-  // Four leaves in series, one PR each: the workspace identity and its fence first (the other three
-  // all speak of THE workspace key and THE writer's fence), then the kill-and-recover receipt (the
-  // ticket's first slice), then finalization, then the containment inputs. Out of scope by the ticket:
-  // the VM runtime (microvm-runtime-durable-state) and provider events.
   decomposition(node: "attempt-workspace-keyed-and-fenced", waits_on: [], stages: [
     [
       leaf(label: "the keyed and fenced workspace: five identities distinct by construction, the writer's epoch carried as std.durable_fence Fence with the bespoke comparisons deleted, and the key refusing a hostile spelling at its own derivation", days: 2),
@@ -2115,47 +1842,6 @@ data roadmap_decompositions: List<WorkDecomposition> = [
   ],),
 ]
 
-// =================== roadmap-schedule-leaf-expansion: decomposition -> leaf OCCURRENCES ===================
-// A decomposition reads as leaf OCCURRENCES with the dependency EDGES between them: one occurrence per leaf
-// at member 0, one per member of a produced/read family at its DECLARED count, and one per member of a
-// FindingsOf family at a SIMULATION-input count -- an ASSUMED count the carrier itself declares none of.
-// The edge relation is stage k depending on stage k-1, plus every waits_on row aimed into the child's own
-// stage. The expansion WRITES NOTHING. It carries no order or date field of its own: the occurrences are an
-// unordered set and the edges are the dependency relation, not a sequence -- an order or date field would
-// appear only where a named consumer decides something from it (DESIGN.md *Plans are intentions*, ruling
-// gunbc.design_ruling::planning_scheduling_is_cut). Its executing consumer today is the leaf-expansion witness
-// (test.claim.roadmap.roadmap_schedule_leaf_expansion_witness), which reads the occurrences and their edges
-// through the accessors below. Its only later consumer is the declared frontier roadmap-schedule-list-scheduling,
-// declared in the approved roadmap gunb-ai/gunbc#16650, which reads expand_decomposition and these accessors and
-// decides under its OWN ticket what to do with the occurrences; the trigger is that unit landing over this
-// branch. This change builds no schedule, calendar, or in-flight set and claims none (out of scope). It mints no
-// gunbc.roadmap.roadmap_authority node -- a leaf has no identity until claimed. Occurrences are keyed by the
-// single carrier LeafPath (imported from gunbc.roadmap.roadmap_model above); nothing here re-spells that tuple.
-//
-// The expansion's ONE fail-closed gate is the carrier's OWN well-formedness claim,
-// decomposition_dependencies_well_formed: a planted waits_on naming a stage the parent's decomposition does
-// not have refuses there, and the expansion CALLS that claim rather than re-checking a row the carrier has
-// already admitted.
-//
-// Indices are BUILT as `Nat` by successor (Zero / Succ) at each enumeration site, and a stage is walked by
-// STRUCTURAL recursion over its own list (Cons / Empty) carrying a single Nat position -- the position a
-// concept is modeled once (minimize_redundancy), never as a parallel Int counter that must be kept in step by
-// hand. A family's members are walked DOWN by STRUCTURAL recursion on a `Nat` bound, just like the stage and
-// piece lists, while the member index counts UP as the Nat the occurrence is keyed by -- how-many-left and
-// which-one are distinct concepts, not one position twice. That Nat bound comes from the findings_count
-// simulation input (already a Nat, so a negative assumed count is UNWRITABLE -- fail_closed prefers making the
-// bad state unwritable to guarding it) or, for a DECLARED family, from the carrier's typed `population_cardinality`
-// (its Known { members } arm; the Unprobed arm is the findings path, never a fabricated count), imported never edited -- single_authority); that single Int is crossed into a Nat ONCE, inside `piece_occurrences`
-// via the checked crossing `checked_int_to_nat`, whose Absent (a non-positive count) REFUSES as `OccsRejected` --
-// the refusal is in the builder's own type, not a bool gate a caller could skip and not a fabricated zero. The
-// expansion and the parent resolution both consume that typed `OccurrenceBuild`. So no UNCHECKED Int ever reaches
-// a Nat field, and no malformed count is ever read as an accidental empty family. Dependencies and non-positive
-// declared counts are refused by the typed carriers below, not by a mint-time check.
-
-// The count an occurrence's member index is drawn from: DECLARED by the carrier, or ASSUMED (a simulation
-// input the carrier never declared, used only for a FindingsOf family whose count is unknown until its
-// probe runs). This is the carrier's single declared-vs-assumed distinction; a FindingsOf member is never
-// DECLARED, so it is never offered as claimable.
 type OccurrenceCount = Declared | Assumed
 
 type Occurrence {
@@ -2163,61 +1849,23 @@ type Occurrence {
   count_source: OccurrenceCount
 }
 
-// An edge between two occurrences: `to` waits on `from`.
 type OccurrenceEdge {
   from: LeafPath
   to: LeafPath
 }
 
-// The three distinct reasons an expansion refuses, TYPED so a consumer matches rather than parsing prose
-// (fail_closed: a wrong answer is a loud, typed, located error; source_annotations: a refusal / status / ruling
-// belongs in a typed carrier). Each class names WHICH single authority was not satisfied and carries the offending
-// node so the diagnostic is located: the carrier's dependency claim, a non-positive DECLARED family population, or
-// a node that is not uniquely decomposed. "Not uniquely decomposed" is ONE concept whether it is the node being
-// expanded or a waits_on parent, so a single variant names it (single_authority). No findings-count refusal exists:
-// findings_count is a Nat, so a negative ASSUMED count is unwritable (fail_closed: making a bad state unwritable
-// beats guarding it); only a DECLARED count -- the carrier's bare Int, imported not edited -- can be non-positive,
-// and that is the refusal below.
 type ExpansionRefusal =
     DependencyClaimRefused { item: RoadmapNodeId }
   | NonPositiveDeclaredCount { item: RoadmapNodeId }
   | NotUniquelyDecomposed { item: RoadmapNodeId }
 
-// A top-level Composite piece that the expansion does NOT expand into occurrences -- the visible half of the
-// (b) deferral. The carrier's OWN leaf-path authority (decomposition_has_leaf_path) REFUSES a path into a
-// Composite: a Composite is a container addressed deeper than the path reaches, and LeafPath { item, stage, piece,
-// member } carries no coordinate for a nested Composite stage. So a Composite's nested worker pieces, though they
-// carry days, are not occurrences today -- that addressing is the LeafPath model change deferred to
-// roadmap-schedule-composite-nested-addressing. The expansion does NOT silently undercount them (fail_closed: an
-// omission is said, not hidden): it reports each top-level Composite keyed by the TOP-LEVEL piece's own LeafPath
-// (no new path format) with its nested day total read from the ONE count helper piece_leaf_days. This is a REPORT,
-// never a claim -- occurrence_is_offered_claimable admits only paths drawn from `occurrences`, never these.
-// The nested day total is the SAME working-day prior as WorkPiece.days, read from the ONE pricing helper
-// piece_leaf_days -- which now returns a typed LeafPricing, so an omitted composite whose nested population includes
-// an unprobed FindingsOf family reports Unpriced naming those families rather than a fabricated nested day total.
-// feature:working-day-prior-carrier -- dissolve-on: std.measure grows a working-day (effort) family.
-// Owning lane: std.measure.
 type UnexpandedComposite {
   path: LeafPath
   nested_days: LeafPricing
 }
 
-// A waits_on endpoint that is WELL-FORMED -- the carrier's OWN well-formedness claim already admitted the row
-// (the stage index EXISTS on that endpoint's decomposition and the parent edge is DECLARED), so it is NOT a malformed
-// row -- yet whose occurrence span AT OR BELOW the named stage mints NO occurrence, because every piece in that span
-// is a Join, Decision or Composite: the three piece kinds that, by design, emit no occurrence. Such a wait is not a
-// defect to refuse, it is CROSS-ITEM ORDERING onto a milestone or a project Join, which no lane schedules yet
-// (out_of_scope of roadmap-schedule-barrier-through-empty-stages: "no cross-item ordering"). Refusing the whole item
-// for it would blank the item's real work; dropping it silently would hide the gap. So it is REPORTED -- named and
-// counted in the expansion's unresolved_waits, beside omitted_composites (fail_closed: an omission is SAID, not
-// hidden) -- and the item still expands. A genuinely MALFORMED row (a stage index that does not exist, or a parent
-// the item does not declare) is NOT this: the carrier's well-formedness claim refuses it as DependencyClaimRefused
-// BEFORE any of this runs, which is the pre-#16716 sense and the #16678 red control, kept intact.
 type WaitSide = From | Into
 
-// The piece kinds the empty span held, so a reader sees WHY no occurrence emitted (a Join, a Decision, a Composite)
-// rather than an unexplained silence. Only these three kinds ever appear here -- a span that minted an occurrence is
-// never unresolved -- but the producer states what it saw instead of asserting it, so nothing is fabricated.
 type UnresolvedWaitReason = EndpointEmitsNoOccurrence { kinds: List<PieceKind> }
 
 type UnresolvedWait {
@@ -2227,18 +1875,10 @@ type UnresolvedWait {
   reason: UnresolvedWaitReason
 }
 
-// The expansion is fail-closed: it either holds the occurrences, their edges, the top-level Composites it did
-// NOT expand, and the waits_on rows it could NOT attach (so a schedule over an item with Composites or with a wait on
-// an occurrence-less milestone says what it omits or could not order), or a typed, located refusal for a malformed
-// row / bad count / non-unique node.
 type Expansion
   = Expanded { occurrences: List<Occurrence>, edges: List<OccurrenceEdge>, omitted_composites: List<UnexpandedComposite>, unresolved_waits: List<UnresolvedWait> }
   | ExpansionRejected { cause: ExpansionRefusal }
 
-// Members: emit `remaining` occurrences with the given count source. `remaining` is a Nat walked DOWN by
-// structural recursion (Zero / Succ), exactly like the stage and piece walkers -- there is no Int loop bound to
-// guard and no `<= 0` arm that could silently drop a malformed (negative) count. The member index counts UP as
-// the Nat key, built by successor; the two are distinct concepts, not one position tracked twice.
 fn members_occurrences(item: RoadmapNodeId, stage: Nat, piece: Nat, remaining: Nat, index: Nat, source: OccurrenceCount) -> List<Occurrence> {
   match remaining {
     Zero => []
@@ -2249,32 +1889,14 @@ fn members_occurrences(item: RoadmapNodeId, stage: Nat, piece: Nat, remaining: N
   }
 }
 
-// A declared family's member count reaches the member walk through a checked Int->Nat crossing, so building a
-// piece's occurrences can REFUSE: this is the ONE place that crossing (and its refusal) lives. There is no
-// separate bool gate a caller might skip and no fabricated default -- a non-positive declared population is
-// OccsRejected, located at the offending item (fail_closed: "a silent widen, fabricated default ... is a hard
-// reject"; every path succeeds fully or fails typed/located). A FindingsOf family is exempt -- its count is the
-// Nat findings_count simulation input, whose negative is unwritable, so it never crosses and never refuses.
 type OccurrenceBuild
   = OccsBuilt { occurrences: List<Occurrence> }
   | OccsRejected { item: RoadmapNodeId }
 
-// THE single place an Occurrence is minted. Every index it stamps arrives as a `Nat` already built by successor
-// (Zero / Succ) at the enumeration sites below. The one Int->Nat crossing -- the declared family count -- is the
-// CHECKED one in `piece_occurrences`, and its result is a Nat loop bound consumed by `members_occurrences`, not a
-// value handed straight to this mint; so the mint itself sees only successor-built Nats, there is no
-// representability branch to bypass, and the mint is total.
 fn member_occurrence(item: RoadmapNodeId, stage: Nat, piece: Nat, member: Nat, source: OccurrenceCount) -> Occurrence {
   Occurrence { path: LeafPath { item: item, stage: stage, piece: piece, member: member }, count_source: source }
 }
 
-// The single authority for crossing a DECLARED family's carrier Int into the Nat the member walk consumes. A
-// declared family must carry at least ONE member, so only a STRICTLY positive count is admissible: this returns
-// Absent for a non-positive one (a negative is the checked crossing's own Absent; zero is a declared family with
-// no member, a contradiction -- unlike the Nat FindingsOf input where zero legitimately means "no findings yet")
-// and the positive Nat otherwise. The builder refuses on Absent rather than minting zero (fail_closed: the
-// reviewer's "return Optional<Nat>, refuse on Absent," refined so a zero declared count is refused too). One
-// crossing, one admissibility rule, located refusal -- no fabricated default, no separate bool gate to skip.
 fn declared_member_nat(n: Int) -> Optional<Nat> {
   match checked_int_to_nat(n: n) {
     Absent => Absent
@@ -2285,12 +1907,6 @@ fn declared_member_nat(n: Int) -> Optional<Nat> {
   }
 }
 
-// One piece -> its occurrences, or a located refusal. The FindingsOf branch mints from the Nat simulation input
-// directly; every OTHER piece is total (a leaf, or a join/decision/composite that carries no member). Only the
-// DECLARED family branch reads the carrier's bare Int `population_members` and must CROSS it into the Nat the
-// member walk consumes -- via the ONE checked crossing `declared_member_nat`, whose Absent (a non-positive count)
-// REFUSES here rather than minting zero. This is the sole Int->Nat crossing in the enumeration; the mint itself
-// (`member_occurrence`) never sees an unchecked Int.
 fn piece_occurrences(item: RoadmapNodeId, stage: Nat, piece: Nat, p: WorkPiece, findings_count: Nat) -> OccurrenceBuild {
   match p {
     Leaf { label, days, evidence } => OccsBuilt { occurrences: [ member_occurrence(item: item, stage: stage, piece: piece, member: Zero, source: Declared) ] }
@@ -2307,9 +1923,6 @@ fn piece_occurrences(item: RoadmapNodeId, stage: Nat, piece: Nat, p: WorkPiece, 
   }
 }
 
-// Walk a stage's pieces by STRUCTURAL recursion (Cons / Empty), carrying the single Nat piece index that keys
-// each occurrence -- no parallel Int counter, no index arithmetic (minimize_redundancy). A refused piece
-// (non-positive declared count) propagates the located refusal; otherwise the built lists concatenate.
 fn stage_pieces_occurrences(item: RoadmapNodeId, stage: Nat, pieces: List<WorkPiece>, piece: Nat, findings_count: Nat) -> OccurrenceBuild {
   match pieces {
     Empty => OccsBuilt { occurrences: [] }
@@ -2329,8 +1942,6 @@ fn stage_occurrences(item: RoadmapNodeId, stage: Nat, st: WorkStage, findings_co
   stage_pieces_occurrences(item: item, stage: stage, pieces: st.pieces, piece: Zero, findings_count: findings_count)
 }
 
-// Walk a decomposition's stages by structural recursion, carrying the single Nat stage index; a refused piece in
-// any stage propagates the located refusal.
 fn stages_occurrences(item: RoadmapNodeId, stages: List<WorkStage>, stage: Nat, findings_count: Nat) -> OccurrenceBuild {
   match stages {
     Empty => OccsBuilt { occurrences: [] }
@@ -2350,14 +1961,6 @@ fn all_occurrences(d: WorkDecomposition, findings_count: Nat) -> OccurrenceBuild
   stages_occurrences(item: d.node, stages: d.stages, stage: Zero, findings_count: findings_count)
 }
 
-// Group the occurrences by stage ONCE, into a total function stage -> occurrences. Both edge builders below look
-// a stage up here instead of scanning the whole occurrence list per occurrence / per row: the old
-// occurrences_at_stage was a full filter invoked inside an outer scan, a proven quadratic fold that DESIGN.md
-// *How to work* says is ALWAYS fixed regardless of realized n ("a copied accumulator, a quadratic fold ... n is
-// small here is not time-stable"). Building the map is one pass; each new member is PREPENDED with
-// concat([o], prev) -- concat copies only the one-element left list, never the growing group -- so the build is
-// not a copied-accumulator fold either. Member order is reversed by prepending; occurrence order is
-// order-insensitive here (the witness checks counts and per-edge endpoints, not sequence).
 fn occurrences_by_stage(occs: List<Occurrence>) -> Map<Int, List<Occurrence>> {
   let groups: Map<Int, List<Occurrence>> = fold(occs, init: empty_map(), f: fn(m, o) {
     match map_lookup(m: m, key: nat_to_int(n: o.path.stage)) {
@@ -2368,10 +1971,6 @@ fn occurrences_by_stage(occs: List<Occurrence>) -> Map<Int, List<Occurrence>> {
   groups
 }
 
-// THE single place the "holds no single decomposition" rule is computed -- the same rule decomposition_has_leaf_path
-// applies to a path. Both the waits_on parent resolution and expand_node consume this one result rather than each
-// re-deriving `count(decomposition_for(..)) == 1`, so the concept is not forked into a second copy (single_authority).
-// It yields the node's one decomposition, or a typed NotUniquelyDecomposed located at the node.
 type UniqueDecomposition
   = UniqueFound { d: WorkDecomposition }
   | UniqueRejected { cause: ExpansionRefusal }
@@ -2388,23 +1987,11 @@ fn unique_decomposition(item: RoadmapNodeId) -> UniqueDecomposition {
   }
 }
 
-// A waits_on parent is resolved ONCE: its occurrences at the waited-from Int stage, built exactly like every
-// other occurrence over the parent's OWN decomposition (so an edge endpoint is a real occurrence path, never a
-// synthetic mint -- single_authority), or a typed Rejected. The uniqueness rule and the non-positive
-// declared-count rule are the SAME two the top-level expansion applies -- resolve_parent_occurrences consumes
-// those single authorities (unique_decomposition, and the typed OccurrenceBuild from all_occurrences) rather than
-// re-checking rows -- so a waits_on parent is admitted under exactly the child's rules and a bad parent count is
-// REFUSED, located at the parent, never silently dropped to "no edges".
 type ParentResolution
   = Resolved { occurrences: List<Occurrence> }
   | EmitsNoOccurrence { kinds: List<PieceKind> }
   | Rejected { cause: ExpansionRefusal }
 
-// A stage emits an occurrence EXACTLY when `groups` holds a key for it -- occurrences_by_stage inserts a key only
-// for a stage that produced at least one occurrence -- so a Present lookup IS the non-emptiness test. These two
-// walkers find, for a named stage, the nearest stage AT OR BELOW it that emits an occurrence, by STRUCTURAL descent
-// on Nat (Zero / Succ), one map lookup per step, bounded by the stage count (a modeling constant -- the same
-// bounded-scan class DESIGN.md *How to work* accepts for the parent filter). No Int loop, no sort, no list scan.
 fn nearest_nonempty_stage(groups: Map<Int, List<Occurrence>>, k: Nat) -> Int? {
   match map_lookup(m: groups, key: nat_to_int(n: k)) {
     Present { value: _ } => Present { value: nat_to_int(n: k) }
@@ -2415,9 +2002,6 @@ fn nearest_nonempty_stage(groups: Map<Int, List<Occurrence>>, k: Nat) -> Int? {
   }
 }
 
-// The same walk entered from a bare Int stage index: cross it into Nat through the ONE checked crossing; a
-// negative (or a stage with no non-empty stage at or below it) is Absent, which the callers now RECORD as an
-// unresolved wait (not a refusal), so an unresolvable wait is still said, never dropped silently (fail_closed).
 fn nearest_nonempty_at_or_below(groups: Map<Int, List<Occurrence>>, named: Int) -> Int? {
   match checked_int_to_nat(n: named) {
     Absent => Absent
@@ -2425,11 +2009,6 @@ fn nearest_nonempty_at_or_below(groups: Map<Int, List<Occurrence>>, named: Int) 
   }
 }
 
-// The ONE projection of a top-level WorkPiece to its PieceKind. The match is TOTAL over the coproduct -- if a variant
-// is ever added to, or renamed in, WorkPiece this fails to compile, which is the point: the report can never carry a
-// kind the coproduct does not have. Only Join / Decision / Composite can ever reach an unresolved-wait report (a span
-// that minted an occurrence is never unresolved), but the match names all five so the report states what it actually
-// saw rather than special-casing.
 fn piece_kind(p: WorkPiece) -> PieceKind {
   match p {
     Leaf { label: _, days: _, evidence: _ } => LeafKind
@@ -2440,10 +2019,6 @@ fn piece_kind(p: WorkPiece) -> PieceKind {
   }
 }
 
-// The ONE equality for PieceKind: it delegates to the language's structural `==` (data types derive it; see the
-// RolePending/RoleHandedOff comparisons in roadmap_belt_actuate for the fieldless-coproduct precedent). It exists only
-// to feed std.algebra.contains's `eq:` parameter -- the same role std's own string_eq plays -- so there is exactly one
-// equality authority (`==`) and no hand-written predicate over the coproduct.
 fn piece_kind_eq(a: PieceKind, b: PieceKind) -> Bool {
   a == b
 }
@@ -2452,10 +2027,6 @@ fn stage_kinds(st: WorkStage) -> List<PieceKind> {
   map(st.pieces, piece_kind)
 }
 
-// The distinct piece kinds across the TOP-LEVEL pieces of stages 0..named. Entered only for an endpoint already
-// known to emit no occurrence (named >= 0 is guaranteed by the carrier's well-formedness gate), so it walks DOWN the
-// list by structural recursion (Empty stops it) with an Int budget counting DOWN -- bounded, no unguarded loop. The
-// kinds are de-duplicated by first appearance so the report reads as a small set, not a repetition.
 fn span_kinds(stages: List<WorkStage>, named: Int) -> List<PieceKind> {
   distinct_kinds(span_kinds_at(stages: stages, remaining: named))
 }
@@ -2477,12 +2048,6 @@ fn distinct_kinds(ks: List<PieceKind>) -> List<PieceKind> {
   })
 }
 
-// A row's PARENT endpoint is resolved to a stage that actually emits the parent's occurrences: the named from_stage
-// if the parent emits there, else its nearest non-empty PREDECESSOR (a barrier that carries across an empty stage).
-// When NO stage at or below from_stage emits an occurrence the row is NOT refused -- the parent (a milestone Join or a
-// lone Composite) is a declared, in-range endpoint, so it is a WAIT ON SOMETHING THAT EMITS NOTHING (EmitsNoOccurrence),
-// which the caller records as an unresolved wait rather than blanking the item. A genuine Rejected here means a real
-// defect: the parent is not uniquely decomposed, or a DECLARED family on it carries a non-positive count (fail_closed).
 fn resolve_parent_occurrences(item: RoadmapNodeId, from_stage: Int, findings_count: Nat) -> ParentResolution {
   match unique_decomposition(item: item) {
     UniqueRejected { cause } => Rejected { cause: cause }
@@ -2494,10 +2059,6 @@ fn resolve_parent_occurrences(item: RoadmapNodeId, from_stage: Int, findings_cou
   }
 }
 
-// The parent's built occurrence list, grouped ONCE at the top (no let inside a match arm), resolves one row's
-// from_stage endpoint to the nearest non-empty stage at or below it (a barrier carried across an empty stage) or,
-// when none exists, reports the endpoint as emitting no occurrence (the kinds it held), which the caller records as an
-// unresolved From wait -- never a silent drop and never a whole-item refusal (fail_closed: the gap is SAID).
 fn resolve_from_parent_occurrences(item: RoadmapNodeId, occs: List<Occurrence>, from_stage: Int, stages: List<WorkStage>) -> ParentResolution {
   let pgroups: Map<Int, List<Occurrence>> = occurrences_by_stage(occs: occs)
   match nearest_nonempty_at_or_below(groups: pgroups, named: from_stage) {
@@ -2510,16 +2071,6 @@ fn resolve_from_parent_occurrences(item: RoadmapNodeId, occs: List<Occurrence>, 
   }
 }
 
-// STAGE BARRIER: each occurrence in stage k waits on EVERY occurrence in the NEAREST NON-EMPTY stage below it. The
-// old code linked stage k to stage k-1 only (a single map lookup on `stage - 1`), so when k-1 emitted no occurrence
-// -- a Decision/Join/Composite-only stage -- stage k waited on NOTHING and the barrier silently vanished. The real
-// defect (factory-attempt-execution-on-fabric-lease): 8 audit leaves in stage 0, only a Decision in stage 1, 8 cut
-// leaves in stage 2, and ZERO audit-to-cut edges emitted, so the scheduler let cut start before audit. Now stage k
-// descends to its nearest non-empty EARLIER stage, so the barrier CARRIES THROUGH empty stages. The barrier is
-// between the STAGES, so it crosses their whole occurrence sets (one edge per (lower, upper) pair, not one per upper
-// leaf; an upper leaf waiting on only one of its stage's predecessors could start before its own stage is done).
-// Stage 0 has no earlier stage and so waits on nothing -- correct, not an omission. The group is one map lookup and
-// the descent is bounded by the stage count (a modeling constant); nothing scans the whole list per occurrence.
 fn stage_barrier_edges(occs: List<Occurrence>) -> List<OccurrenceEdge> {
   let groups: Map<Int, List<Occurrence>> = occurrences_by_stage(occs: occs)
   flat_map(occs, o =>
@@ -2539,20 +2090,10 @@ fn stage_barrier_edges(occs: List<Occurrence>) -> List<OccurrenceEdge> {
 }
 
 
-// One declared stage-dependency row, folded into either its (resolved) edge set or a located refusal.
 type WaitsEdges
   = WaitsBuilt { edges: List<OccurrenceEdge>, unresolved: List<UnresolvedWait> }
   | WaitsRejected { cause: ExpansionRefusal }
 
-// Stage-level dependency: every occurrence of the parent's resolved FROM stage waits on every occurrence of this
-// decomposition's resolved INTO stage -- the rows are declared once per (parent, stage) pair, not per leaf pair. BOTH
-// endpoints carry through an empty stage to their nearest non-empty predecessor. An endpoint whose whole span
-// at-or-below the named stage is WELL-FORMED (in range, edge declared -- the carrier's claim admitted it) yet mints NO
-// occurrence (only Join/Decision/Composite) is NOT a refusal: a wait onto such a milestone/Join is cross-item ordering
-// no lane schedules yet, so it is RECORDed as an UnresolvedWait on the failing side and contributes no edge, and the
-// item still expands -- named and counted, never a silent drop (fail_closed). A row whose endpoints both resolve
-// contributes its cross-product edges; a genuine Rejected from the parent (not-unique / non-positive declared count)
-// still refuses the whole expansion. The child groups are built ONCE, outside the fold; rows are PREPENDED.
 fn waits_on_edges(d: WorkDecomposition, occs: List<Occurrence>, findings_count: Nat) -> WaitsEdges {
   let groups: Map<Int, List<Occurrence>> = occurrences_by_stage(occs: occs)
   fold(d.waits_on, init: WaitsBuilt { edges: [], unresolved: [] }, f: fn(acc, w) {
@@ -2577,17 +2118,6 @@ fn waits_on_edges(d: WorkDecomposition, occs: List<Occurrence>, findings_count: 
   })
 }
 
-// THE REPORT of the (b) deferral: the top-level Composite pieces the expansion does NOT expand into occurrences.
-// A Composite is a container addressed deeper than LeafPath reaches (see the UnexpandedComposite note above), so its
-// nested worker pieces are NOT occurrences today -- but an expansion must not quietly undercount them (fail_closed:
-// "no plausible output is fabricated"; an omission is SAID, not hidden). This walks the TOP-LEVEL stage/piece grid by
-// the SAME structural recursion the occurrence walk uses (Cons / Empty, carrying the single Nat stage and piece
-// index), and for each top-level Composite mints an UnexpandedComposite keyed by that piece's OWN LeafPath (no new
-// path format) with its nested day total read from the ONE count helper `piece_leaf_days`. A Composite nested inside a
-// Composite is folded into its top-level ancestor's day total, not reported separately -- the report is per TOP-LEVEL
-// piece. It is a REPORT only: nothing here mints an Occurrence or an OccurrenceEdge, and
-// occurrence_is_offered_claimable can never admit one of these paths (it draws only from `occurrences`). Linear in
-// the top-level piece count -- one pass, each hit PREPENDED via concat of a one-element list (never the growing list).
 fn composite_reports(item: RoadmapNodeId, stages: List<WorkStage>, stage: Nat) -> List<UnexpandedComposite> {
   match stages {
     Empty => []
@@ -2598,8 +2128,6 @@ fn composite_reports(item: RoadmapNodeId, stages: List<WorkStage>, stage: Nat) -
   }
 }
 
-// Read the top-level piece list off a TYPED WorkStage parameter (the SAME access stage_occurrences proves), then
-// walk it by structural recursion carrying the single Nat piece index.
 fn stage_composite_reports(item: RoadmapNodeId, stage: Nat, st: WorkStage) -> List<UnexpandedComposite> {
   piece_list_composite_reports(item: item, stage: stage, pieces: st.pieces, piece: Zero)
 }
@@ -2614,10 +2142,6 @@ fn piece_list_composite_reports(item: RoadmapNodeId, stage: Nat, pieces: List<Wo
   }
 }
 
-// One top-level piece -> a one-element report if it is a Composite, else nothing. A TYPED WorkPiece parameter
-// (the SAME access piece_occurrences proves); a Composite nested inside a Composite is folded into its top-level
-// ancestor's nested_days via piece_leaf_days, never reported separately. The hit is a one-element list PREPENDED
-// via concat (linear: only the one-element left list is copied), never an accumulator append.
 fn piece_composite_report(item: RoadmapNodeId, stage: Nat, piece: Nat, p: WorkPiece) -> List<UnexpandedComposite> {
   match p {
     Composite { label, stages } => [ UnexpandedComposite { path: LeafPath { item: item, stage: stage, piece: piece, member: Zero }, nested_days: piece_leaf_days(p: p) } ]
@@ -2625,13 +2149,6 @@ fn piece_composite_report(item: RoadmapNodeId, stage: Nat, piece: Nat, p: WorkPi
   }
 }
 
-// THE expansion, gated in one place over a single fully admitted decomposition. Order: (1) ask the carrier's OWN
-// well-formedness claim (fail_closed, single_authority) -- a stage dependency naming a stage its parent's
-// decomposition lacks, or an undeclared edge, refuses with the typed DependencyClaimRefused and re-checks no row;
-// (2) build the occurrences -- a non-positive DECLARED family count refuses, located, from the builder itself
-// (the assumed FindingsOf count is a Nat, its negative unwritable, so it never refuses); (3) each waits_on parent
-// is resolved under the SAME rules (unique_decomposition + the typed build). Only over a fully admitted
-// decomposition does it emit occurrences and edges. No branch here mints from an un-guarded count.
 fn expand_decomposition(d: WorkDecomposition, findings_count: Nat) -> Expansion {
   if !decomposition_dependencies_well_formed(d: d) {
     ExpansionRejected { cause: DependencyClaimRefused { item: d.node } }
@@ -2653,9 +2170,6 @@ fn expand_decomposition(d: WorkDecomposition, findings_count: Nat) -> Expansion 
   }
 }
 
-// Expand the decomposition carried for `item`: resolve its single decomposition through the SAME rule a waits_on
-// parent uses (single_authority), then expand. Refuses with a typed, located cause if the node holds none or more
-// than one.
 fn expand_node(item: RoadmapNodeId, findings_count: Nat) -> Expansion {
   match unique_decomposition(item: item) {
     UniqueRejected { cause } => ExpansionRejected { cause: cause }
@@ -2663,41 +2177,9 @@ fn expand_node(item: RoadmapNodeId, findings_count: Nat) -> Expansion {
   }
 }
 
-// An occurrence is OFFERED CLAIMABLE under a policy DISTINCT from a mere count test: it may be offered
-// only when its count is DECLARED *and* its path actually resolves under the carrier's own
-// decomposition_has_leaf_path. It composes the count_source test with existing authority (the carrier's
-// leaf predicate) rather than restating it -- an ASSUMED FindingsOf member is not declared (so not offered),
-// and a declared member whose index the carrier does not acknowledge is likewise not offered.
-// The count_source is matched directly here and in the witness: a two-case type needs no is_* wrapper.
 fn occurrence_is_offered_claimable(o: Occurrence) -> Bool {
   o.count_source == Declared && decomposition_has_leaf_path(path: o.path)
 }
-
-// ---- The priced prior of one occurrence (roadmap-schedule-list-scheduling, gunb-ai/gunbc#16650)
-//
-// A schedule needs the WORKING-DAY prior an occurrence carries. The days live in the decomposition (WorkPiece.days
-// is the single authority for them); this only LOOKS UP the prior a member path carries and answers Absent when the
-// path has no duration to give: a non-leaf (Join / Decision / Composite), a leaf asked for anything but member 0, a
-// bounded family whose member index its population does not hold, or a stage / piece that is not there. Answering
-// Present { value: 0 } for any of those would mint a zero-day leaf for a path that carries no duration -- a
-// fabricated default and a plausible output invented where the real answer is a refusal
-// (#gunbc.design_argument::fail_closed: "no plausible output is fabricated"; "A diff landing a silent widen,
-// fabricated default ... is a hard reject"). Refusing is the consumer's job; this function's job is to answer
-// Absent, never a made-up day count.
-//
-// The shape follows decomposition_has_leaf_path exactly -- the same Nat indexes crossed once via nat_to_int, the
-// same list reads, the same arm-by-arm answer -- so the two cannot drift on WHICH path carries a duration: that
-// function answers whether a worker may CLAIM the leaf, this one answers what a SIMULATION pays for it.
-// A FindingsOf family is the one arm the two answer differently, and deliberately: decomposition_has_leaf_path
-// refuses a findings member because no such leaf exists to claim until the probe produces it, while an expansion
-// emits those very members as occurrences with count_source Assumed -- a declared simulation input
-// (#gunbc.design_ruling::schedule_answers_are_computed_cached_and_re_read: the answer is computed over the
-// carriers, and an Assumed occurrence is scheduled with its source kept visible). Here the findings member index is
-// NOT bounded by a member count (a FindingsOf population is Unprobed under population_cardinality -- there is no
-// count the probe holds yet);
-// it is bounded by the member set the expansion itself emitted, which the scheduler checks against its own
-// occurrence set (MemberIndexBeyondExpansion) instead of here. A Produced or Reading family IS bounded by its
-// declared count in both.
 
 fn piece_member_days(d: WorkDecomposition, path: LeafPath) -> Optional<Int> {
   let stage_index: Int = nat_to_int(n: path.stage)

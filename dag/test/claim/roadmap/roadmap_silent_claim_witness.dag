@@ -1,35 +1,3 @@
-// THE SILENT CLAIM'S CONTROLS (node dispatched-claims-close-with-one-terminal-entry, stage 2, leaf 2,
-// work item node://dispatched-claims-close-with-one-terminal-entry; plan gunbc.plans.findings_reach_a_replan).
-//
-// WHAT THIS WITNESS PINS, AND HOW EACH ROW READS.
-// Every row builds a real event log — real RoadmapEvents with computed content-derived ids, parent-linked into one
-// causal chain, sealed through `roadmap_event_envelope` — and reads it back IN MEMORY from the built envelopes: no
-// durable append, no process, no host. No verdict is hand-supplied: the standing comes from `silent_claim_standing`,
-// which reads settlement ONLY through the claim-ledger law (`claim_is_open` / `claim_settlement`), and the
-// escalation is routed by the classifier (`meets_replan_criterion`) itself. Every arm is asserted as the EXACT
-// variant with the claim id beside it — never through a helper that accepts several arms.
-//
-// THE DEADLINE IS NOT INVENTED HERE. The declared deadline is the grain's working-day prior — `piece_member_days`
-// for an at-path claim, `stages_leaf_days` for an item-wide one (gunbc.roadmap.roadmap_decomposition, the same
-// authority `schedule_leaves` prices a leaf with) — read against the same working-day calendar (Monday..Friday);
-// the exhaustion is `prior_exhausted`, the one place that comparison is written (the pin pricing in
-// gunbc.roadmap.roadmap_schedule_from_now reads the same fn). A claim whose plan prices no days is NOT silently
-// inside its deadline: it is reported with its own cause.
-//
-// THE CONSUMERS ARE REAL. Control (a) is proved twice over: at the READ level (the standing and the classifier's
-// verdict) and at the SERVED surface — `roadmap_projection_document_for_read`, the one call the /projection.json
-// surface makes, whose own `claims` section carries the silent standing, its key, its declared and elapsed days
-// and the classifier's verdict. An open claim past its deadline is never a silent absence in what the node serves
-// — and the served projection witness (roadmap_work_item_projection_witness) shows that report surviving a
-// timeline refusal, this read's own case among them.
-//
-// WHAT THIS WITNESS DOES NOT CLAIM: that the replan is decided (out of scope — the classifier only reports the
-// source), that the escalation is ROUTED anywhere (the escalations-route-to-the-replan work item), the balance
-// projection and re-claim refusal (the sibling stage-2 leaf), or the session dashboard.
-//
-// THE RED: committed at red-control/roadmap-silent-claim. There the ONLY break is in production —
-// `silent_claim_standing` hands back the within-deadline arm for a silent claim (the read reporting no escalation)
-// — and these SAME committed rows go DID-NOT-HOLD, same binary, byte-identical witness.
 
 module test.claim.roadmap.roadmap_silent_claim_witness
 
@@ -69,10 +37,6 @@ import gunbc.roadmap.roadmap_work_item_projection {
   roadmap_projection_document_for_read,
 }
 
-// ─── fixtures ─────────────────────────────────────────────────────────────────
-
-// An AUTHENTICATED principal — the v3 wire form the producers write. The from-now projection read spells every
-// claimed line to the wire and reads it back, and a bare legacy email is refused as unreadable.
 fn auth(subject: String) -> EventPrincipal {
   EventPrincipalAuthenticated {
     ref: PrincipalRef {
@@ -83,16 +47,10 @@ fn auth(subject: String) -> EventPrincipal {
   }
 }
 
-// A node with a REAL decomposition and a real binding: its stage-0 piece holds ONE leaf of 5 working days, and its
-// item-wide plan prices NOTHING (a later stage holds an unprobed findings family). So an at-path declared deadline,
-// an at-path UNDECLARED cause and an item-wide UNDECLARED cause are all read off the published plan — none of them
-// hand-written here.
 fn real_item() -> RoadmapNodeId { nid(s: "namespace-reference-derived-closure") }
 
-// A node with a real decomposition of three leaves of 3 days: the item-wide DECLARED deadline, 9 working days.
 fn priced_item() -> RoadmapNodeId { nid(s: "replan-criterion-and-decision-modeled") }
 
-// A node with no decomposition at all: no plan, so no deadline is declared anywhere for its grain.
 fn unpriced_item() -> RoadmapNodeId { nid(s: "no-such-silent-claim-node") }
 
 fn day(y: Int, m: Int, d: Int) -> Iso8601CivilDate { Iso8601CivilDate { year: y, month: m, day: d } }
@@ -101,7 +59,6 @@ fn grain_at(node: RoadmapNodeId, stage: Int, piece: Int, member: Int) -> ClaimGr
   AtPath { path: LeafPath { item: node, stage: stage, piece: piece, member: member } }
 }
 
-// A CLAIM AS THE LOG HOLDS IT: a real event with a computed id, parent-linked to its predecessor when one is given.
 fn claim_ev(node: RoadmapNodeId, grain: ClaimGrain, parent: Optional<RoadmapEventId>, at: String) -> RoadmapEventEnvelope {
   roadmap_event_envelope(e: RoadmapEvent {
     node: node, author: auth("alice"), parent: parent, kind: Claimed { assignee: auth("alice"), return_to: auth("bob"), grain: grain },
@@ -115,18 +72,14 @@ fn ev(node: RoadmapNodeId, kind: RoadmapEventKind, parent: Optional<RoadmapEvent
   })
 }
 
-// The read every row runs: the standing the claim ledger law's own verdict decides, at a dated read.
 fn read_standing(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId, read_on: Iso8601CivilDate) -> ClaimStanding {
   silent_claim_standing(envs: envs, claim: claim, read_on: read_on)
 }
 
-// THE CLASSIFIER'S OWN ANSWER on the claim's escalation source: the typed source is minted from the same log,
-// the same claim and the same read, and routed by `meets_replan_criterion` -- this witness never hand-picks a verdict.
 fn verdict_of(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId, read_on: Iso8601CivilDate) -> ReplanCriterion {
   meets_replan_criterion(source: silent_claim_escalation(envs: envs, claim: claim, read_on: read_on))
 }
 
-// EVERY ARM OF THE TYPED SOURCE, spelled out: the classifier is reached through FromClaimStanding and no other.
 fn unhandled_escalation_arms() -> Bool {
   match silent_claim_escalation(envs: [] as List<RoadmapEventEnvelope>, claim: "0000000000000000" as RoadmapEventId, read_on: day(2026, 12, 21)) {
     FromClaimStanding { standing: _ } => true
@@ -137,11 +90,6 @@ fn unhandled_escalation_arms() -> Bool {
     FromDisprovedPremise => false
   }
 }
-
-// ─── CONTROL (a): AN OPEN CLAIM PAST ITS DECLARED DEADLINE REPORTS THE ESCALATION ──
-// The claim is open by the law's own read; the declared deadline is the leaf's 5 working days; 10 working days have
-// elapsed. The standing is the silent arm carrying the claim id and both counts; the escalation it raises is the
-// typed claim-standing escalation carrying that standing; the classifier answers with the exact cause.
 
 test fn a_claim_open_past_its_declared_deadline_reports_the_escalation() -> Bool {
   let claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-12-07T09:00:00Z")
@@ -182,8 +130,6 @@ test fn a_claim_open_past_its_declared_deadline_reports_the_escalation() -> Bool
        })
 }
 
-// AT THE BOUND IT PASSES: five working days elapsed against a declared five — the claimed leaf alone no longer fits
-// the days left, so the escalation is reported at the bound, not only beyond it.
 test fn the_escalation_is_reported_at_the_declared_bound_it_passes() -> Bool {
   let claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-12-07T09:00:00Z")
   match read_standing(envs: [claim], claim: claim.id, read_on: day(2026, 12, 14)) {
@@ -202,9 +148,6 @@ test fn the_escalation_is_reported_at_the_declared_bound_it_passes() -> Bool {
   }
 }
 
-// CONTROL (a) AT THE SERVED CONSUMER. The same silent claim, read through the served composition: the document's
-// own `claims` section carries the standing with its key, its declared and elapsed days and the classifier's
-// verdict, on the wire — so a silent claim is never a silent absence in what the node serves.
 test fn the_silent_claim_reaches_the_served_document() -> Bool {
   match checked_int_to_nat(n: 1) {
     Absent => false
@@ -223,8 +166,6 @@ test fn the_silent_claim_reaches_the_served_document() -> Bool {
   }
 }
 
-// THE SERVED VIEW SHOWS A CLOSED CLAIM AS CLOSED, not as a silent one, and never drops it: the same read with the
-// claim's release on the chain.
 test fn the_served_document_reports_a_closed_claim_as_not_open() -> Bool {
   match checked_int_to_nat(n: 1) {
     Absent => false
@@ -243,10 +184,6 @@ test fn the_served_document_reports_a_closed_claim_as_not_open() -> Bool {
     }
   }
 }
-
-// ─── CONTROL (b): AN OPEN CLAIM WITHIN ITS DEADLINE REPORTS NONE ─────────────
-// Two working days of a declared five on the same claim, the same read path: no escalation, and the classifier
-// answers the within cause — not silence, and not the silent arm.
 
 test fn a_claim_open_within_its_deadline_reports_none() -> Bool {
   let claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-12-07T09:00:00Z")
@@ -275,10 +212,6 @@ test fn a_claim_open_within_its_deadline_reports_none() -> Bool {
          MeetsReplanCriterion { cause: _ } => false
        })
 }
-
-// ─── CONTROL (c): A SETTLED OR CLOSED CLAIM PAST THE DEADLINE REPORTS NONE ───
-// The terminal entry is appended to the same causal chain, and the standing carries the law's OWN verdict — this
-// read never re-derives settlement, it hands the law's answer back.
 
 test fn a_claim_settled_by_its_result_past_the_deadline_reports_none() -> Bool {
   let claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-12-07T09:00:00Z")
@@ -349,11 +282,6 @@ test fn a_claim_closed_by_retirement_past_the_deadline_reports_none() -> Bool {
   }
 }
 
-// ─── CONTROL (d): AN UNESTABLISHED HISTORY REPORTS UNESTABLISHED ─────────────
-// Never as overdue, never as fine, never counted open or closed. The reason the standing carries IS the claim
-// ledger law's own reason — the read never re-derives it, and an open-looking claim with an unorderable history is
-// not reported silent just because no terminal entry is visible.
-
 test fn a_forked_claim_history_reports_unestablished() -> Bool {
   let claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-12-07T09:00:00Z")
   let rel = ev(node: real_item(), kind: Released, parent: Present { value: claim.id }, at: "2026-12-10T09:00:00Z")
@@ -381,11 +309,6 @@ test fn a_forked_claim_history_reports_unestablished() -> Bool {
        })
 }
 
-// SCOPING MUST NOT FLATTEN A FORK. The read hands the law the claim's OWN ITEM's envelopes — the input set
-// `roadmap_node_standing` and `roadmap_event_causal_chain` already establish for that item — never a filtered
-// subset of it, so a fork inside that item cannot be scoped away. Here the forked item shares the log with a
-// second, well-formed item whose claim is closed: scoping must give each item its own verdict and neither may
-// borrow the other's. The fork's exact heads must still leave as the law's own reason.
 test fn a_fork_on_one_item_is_still_unestablished_when_another_item_shares_the_log() -> Bool {
   let claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-12-07T09:00:00Z")
   let rel = ev(node: real_item(), kind: Released, parent: Present { value: claim.id }, at: "2026-12-10T09:00:00Z")
@@ -395,8 +318,6 @@ test fn a_fork_on_one_item_is_still_unestablished_when_another_item_shares_the_l
   let whole_log = [other_claim, claim, other_rel, prog, rel]
   let standing = read_standing(envs: whole_log, claim: claim.id, read_on: day(2026, 12, 21))
   (match standing {
-    // the tips come out in the order the log was read (roadmap_event_tips filters the envelopes as they
-    // stand), and this log presents the progress branch first — both heads are pinned by id either way.
     ClaimStandingUnestablished { claim: got, reason: reason } =>
       ((got) == (claim.id)) && ((reason) == (ClaimHistoryForked { heads: [prog.id, rel.id] }))
     ClaimClockUnreadable { claim: _, recorded_at: _ } => false
@@ -406,13 +327,10 @@ test fn a_fork_on_one_item_is_still_unestablished_when_another_item_shares_the_l
     ClaimDeadlineUndeclared { claim: _, cause: _ } => false
     ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => false
   })
-    // the law, asked over the same whole log, still refuses this claim: scoping is the INPUT set the item's
-    // chain already is, not a filter that could make a fork disappear.
     && (match claim_is_open(envs: filter(envs: whole_log, e => (e.event.node as String) == (real_item() as String)), claim: claim.id) {
          Absent => true
          Present { value: _ } => false
        })
-    // and the well-formed item is judged on its own record, closed by its own release, in the same read.
     && (match read_standing(envs: whole_log, claim: other_claim.id, read_on: day(2026, 12, 21)) {
          ClaimNotOpen { claim: got, settlement: closed } =>
            ((got) == (other_claim.id)) && ((closed) == (ClaimClosedByRelease { by: other_rel.id }))
@@ -425,8 +343,6 @@ test fn a_fork_on_one_item_is_still_unestablished_when_another_item_shares_the_l
        })
 }
 
-// A SURVIVING SUFFIX WITH A MISSING ANCESTOR is unestablished too: the standing reports the law's own cause rather
-// than choosing the silent arm because the log holds a Claimed with no terminal entry in it.
 test fn a_claim_history_with_a_missing_ancestor_reports_unestablished() -> Bool {
   let orphan = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Present { value: "0000000000000000" as RoadmapEventId }, at: "2026-12-07T09:00:00Z")
   match read_standing(envs: [orphan], claim: orphan.id, read_on: day(2026, 12, 21)) {
@@ -448,8 +364,6 @@ test fn a_claim_history_with_a_missing_ancestor_reports_unestablished() -> Bool 
   }
 }
 
-// NO CLAIM ENTRY AT ALL for the item is still a report, with the law's own cause: an absence in the log is a
-// refusal, not a verdict of "fine".
 test fn a_history_with_no_claim_entry_reports_unestablished() -> Bool {
   let note = ev(node: real_item(), kind: Progress { note: "no claim was ever opened" as NonEmptyStr }, parent: Absent, at: "2026-12-09T09:00:00Z")
   match read_standing(envs: [note], claim: note.id, read_on: day(2026, 12, 21)) {
@@ -464,12 +378,7 @@ test fn a_history_with_no_claim_entry_reports_unestablished() -> Bool {
   }
 }
 
-// ─── CONTROL (e): NO DECLARED DEADLINE IS REPORTED DISTINCTLY, NOT AS WITHIN ─
-// The claim is open by the law; the published plan prices no days for the grain it names. The standing is neither
-// within nor silent — it names its own cause, and the classifier answers with its own cause.
-
 test fn a_claim_whose_claimed_leaf_prices_no_days_is_reported_distinctly() -> Bool {
-  // stage 0, piece 0, member 1 does not exist in the published plan: the grain prices no days.
   let claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 1), parent: Absent, at: "2026-12-07T09:00:00Z")
   let standing = read_standing(envs: [claim], claim: claim.id, read_on: day(2026, 12, 21))
   (match standing {
@@ -494,7 +403,6 @@ test fn a_claim_whose_claimed_leaf_prices_no_days_is_reported_distinctly() -> Bo
        })
 }
 
-// NO PLAN AT ALL is its own cause: not "this leaf prices no days", and not "inside a deadline".
 test fn a_claim_on_an_item_with_no_plan_is_reported_distinctly() -> Bool {
   let claim = claim_ev(node: unpriced_item(), grain: grain_at(node: unpriced_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-12-07T09:00:00Z")
   let standing = read_standing(envs: [claim], claim: claim.id, read_on: day(2026, 12, 21))
@@ -522,8 +430,6 @@ test fn a_claim_on_an_item_with_no_plan_is_reported_distinctly() -> Bool {
        })
 }
 
-// AN ITEM-WIDE CLAIM ON AN ITEM WHOSE PLAN PRICES NOTHING is its own cause: the grain names no leaf and the item
-// plan prices no days, so no deadline was declared — which is not the same as being inside one.
 test fn an_item_wide_claim_on_an_unpriced_plan_is_reported_distinctly() -> Bool {
   let claim = claim_ev(node: real_item(), grain: Pathless, parent: Absent, at: "2026-12-07T09:00:00Z")
   match read_standing(envs: [claim], claim: claim.id, read_on: day(2026, 12, 21)) {
@@ -537,10 +443,6 @@ test fn an_item_wide_claim_on_an_unpriced_plan_is_reported_distinctly() -> Bool 
     ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => false
   }
 }
-
-// ─── THE ITEM-WIDE DECLARED DEADLINE, AND THE BOUND BETWEEN THE TWO READS ────
-// One open claim, read either side of the bound its item plan declares (three leaves of 3 days = 9 working days):
-// inside it reports none, past it reports the escalation. The same claim, the same log, only the read date differs.
 
 test fn an_item_wide_claim_takes_its_deadline_from_the_item_plan() -> Bool {
   let claim = claim_ev(node: priced_item(), grain: Pathless, parent: Absent, at: "2026-12-07T09:00:00Z")
@@ -588,17 +490,6 @@ test fn an_item_wide_claim_takes_its_deadline_from_the_item_plan() -> Bool {
        })
 }
 
-// ─── THE WHOLE LOG IN HAND ─────────────────────────────────────────────────────────────────────
-//
-// A reader that holds EVERY item's events at once -- the shape the served projection walks, and the shape any
-// log-wide sweep is handed -- must still get the escalation. The claim ledger law admits ONE causal chain from
-// the envelopes it is given; a unit that passed the whole log to it would watch every claim on every node come
-// back ClaimHistoryUnestablished, and a silent worker would be reported as nothing but a ledger that could not
-// make up its mind. That is the silent absence this node exists to close, so it is tested as a control: the two
-// chains below are interleaved on purpose, and each claim is still measured against its OWN item's declared
-// plan -- 5 working days for the at-path leaf, 9 for the item-wide plan -- never against a number that leaked
-// across the boundary.
-
 test fn the_escalation_survives_a_log_that_holds_every_item() -> Bool {
   let leaf_claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-12-07T09:00:00Z")
   let item_claim = claim_ev(node: priced_item(), grain: Pathless, parent: Absent, at: "2026-12-07T09:00:00Z")
@@ -645,13 +536,10 @@ test fn the_escalation_survives_a_log_that_holds_every_item() -> Bool {
          DoesNotMeetReplanCriterion { cause: _ } => false
          ReplanCriterionUnhandled { trigger: _ } => false
        })
-    // The listing over the SAME whole log answers for the one item it was asked about, and no other item's
-    // claim walks in wearing its verdict.
     && ((count(silent_claim_standings_of_item(envs: whole_log, item: real_item(), read_on: day(2026, 12, 21)))) == (1))
     && ((count(silent_claim_standings_of_item(envs: whole_log, item: priced_item(), read_on: day(2026, 12, 21)))) == (1))
 }
 
-// A CLAIM RECORDED AFTER THE DAY IT IS READ ON is its own report: not a negative elapsed time, not a verdict.
 test fn a_claim_recorded_after_the_read_is_reported_distinctly() -> Bool {
   let claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-11-24T09:00:00Z")
   let standing = read_standing(envs: [claim], claim: claim.id, read_on: day(2026, 11, 17))
@@ -675,9 +563,6 @@ test fn a_claim_recorded_after_the_read_is_reported_distinctly() -> Bool {
        })
 }
 
-// NOTHING THE LOG LISTS IS FILTERED OUT OF THE ITEM'S OWN READING: every claim gets a standing — the silent one and
-// the closed one both, in the order the log lists them — so a claim past its deadline cannot be lost by being
-// reported as nothing.
 test fn every_claim_the_log_lists_for_the_item_gets_a_standing() -> Bool {
   let first_claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-12-07T09:00:00Z")
   let rel = ev(node: real_item(), kind: Released, parent: Present { value: first_claim.id }, at: "2026-12-08T09:00:00Z")
@@ -711,9 +596,6 @@ test fn every_claim_the_log_lists_for_the_item_gets_a_standing() -> Bool {
        }
 }
 
-// THE SEVENTH ARM, SO NO STANDING IS NAMELESS. A claim whose recorded_at is not the whole-second UTC instant its
-// producers write started no day, so no deadline can be measured on it: that is reported about THAT claim, with the
-// unreadable stamp carried out — not as "within", and not as a verdict on every other claim on the item.
 test fn a_claim_whose_clock_cannot_be_read_is_reported_distinctly() -> Bool {
   let claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-12-07 09:00")
   let standing = read_standing(envs: [claim], claim: claim.id, read_on: day(2026, 12, 21))
@@ -734,15 +616,6 @@ test fn a_claim_whose_clock_cannot_be_read_is_reported_distinctly() -> Bool {
          MeetsReplanCriterion { cause: _ } => false
        })
 }
-
-// ─── THE REAL BYTES, PINNED TO THE LOG COMMIT ────────────────────────────────
-// The two verbatim events of events/shell-dag-codex-app-server-trip-script at log commit
-// 4aca93df61af7bb3fa78ccf15ad7279baf3d1670 — a Claimed taken up on 2026-11-04 and the AcceptanceRecordedEvent
-// that closed it on 2026-12-06 — imported from the witness that pins them (one home for the bytes, never a
-// copy that can drift), decoded through the log's own decoder and read by THIS leaf's read. The claim's item
-// declares no decomposition at all, so the honest answer about an open claim with no declared deadline is the
-// undeclared cause with its own reason: the read invents no prior for a plan that never declared one, and it
-// never answers "within" — which is exactly the fold the node's fifth control forbids.
 
 test fn the_pinned_history_reports_no_declared_deadline_rather_than_within() -> Bool {
   match roadmap_event_decode(text: pinned_claim_bytes()) {
@@ -778,9 +651,6 @@ test fn the_pinned_history_reports_no_declared_deadline_rather_than_within() -> 
   }
 }
 
-// THE SAME REAL CLAIM ONCE THE OPERATOR ACCEPTED IT: not open, carrying the law's own answer — and the answer
-// does not depend on which way the two events are listed, because the law orders them causally. A historical
-// claim closed by an acceptance 32 days after it was taken up is reported closed at this read, never silent.
 test fn the_pinned_accepted_history_reports_the_claim_not_open() -> Bool {
   match roadmap_event_decode(text: pinned_claim_bytes()) {
     RoadmapEventUndecodable { reason: _ } => false

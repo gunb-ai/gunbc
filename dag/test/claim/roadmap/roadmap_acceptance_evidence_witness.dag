@@ -1,44 +1,5 @@
 module test.claim.roadmap.roadmap_acceptance_evidence_witness
 
-// EXECUTING WITNESS for the acceptance law of the roadmap event log — the eleven claims this PR added, run
-// here rather than in test.claim.roadmap.roadmap_operator_close_retire_witness, and here is why in one
-// paragraph. Those claims were first written into the close/retire witness, whose twenty-six claims and
-// thirty-odd imports include three files the seed probe itself cannot resolve (`roadmap_authority`,
-// `roadmap_serve`, `roadmap_belt_actuate`); adding them pushed that module's whole-graph resolve past the
-// point where it stops after `compile.normalize` at any cap tried here, so NEITHER the entry probe NOR
-// `gunbc run --claim-run` could execute them — and a witness that cannot run is decoration
-// (gunbc.rung_drop.edited_bin_witness_wet_rows_not_executed_by_ci: rows no lane executes are not evidence).
-// Everything here is decided BEFORE a byte is written — the operation keys, the pull-request door and the
-// migration comparison read only values — so the graph these claims need is the event log, its command
-// route and the CLI edge, nothing else: they resolve, they run under `--claim-run`, and the fast lane can
-// check them. What only the carrier can answer (that a committed acceptance is really answered by its own
-// recording after the head moved, that a claimed second retirement really refuses, that a refusal really
-// wrote nothing) needs a real throwaway Git remote and lives in the repo's manual-driver idiom:
-// `test.manual.issue_command_wet issue_command_acceptance_wet`, whose header documents the fixture and
-// whose executed receipt this PR carries. The close route's claims stayed where they were, with the reader
-// they assert on (`roadmap_operator_close_history`).
-//
-// What they prove by RUNNING:
-//   ONE OPERATION, ONE OUTCOME — the key a retry recomputes is the FACT (the node, the kind of fact and
-//           the receipt's digest) and never the caller's parent guess, while the retried COMMAND is not the
-//           same command once the head has moved: that pairing is exactly why the carrier answers a retry
-//           from its operation receipt and may not decide one by command identity. A retirement is keyed the
-//           same way, so a replay of the first retirement meets its own recording and a second retirement
-//           naming a different reason is a different operation the admission law refuses outright.
-//   EVIDENCE — the pull request an acceptance was earned by is one typed fact
-//           (gunbc.roadmap.roadmap_event_log AcceptancePrEvidence): half a pull request is refused where
-//           the command line's three arguments are read, because it is not a value of the type; the
-//           absence is admissible only for one of the migration's own receipts, named by its bytes in
-//           gunbc.roadmap.roadmap_event_log roadmap_migration_acceptance_identities — a date an operator
-//           types decides nothing — and the refusal says where the closed set lives.
-//   VERIFIER — the migration gate's seven facets, one named claim each, because the runbook prints WHICH
-//           problem it found: agreement reports nothing; swapped evidence refuses on BOTH sides of the
-//           difference; a fact the manifest names twice against one copy reports its counts; an acceptance
-//           the log lost refuses with the closedness it carried; a node the log closes that the manifest
-//           never accepted refuses; a manifest that does not replay REFUSES rather than certifying an empty
-//           expectation; and a claimed retirement the log does not hold retired refuses. The comparison
-//           reads complete canonical facts, so a swapped or missing field cannot certify a different history.
-
 import std.types { String, Bool, NonEmptyStr, List }
 import std.optional { Present, Absent }
 import std.algebra { string_contains }
@@ -81,10 +42,6 @@ import gunbc.roadmap.roadmap_operator_acceptance {
 }
 import gunbc.principal_projection { PrincipalRef }
 
-// THE PULL REQUEST AN ACCEPTANCE WAS EARNED BY, spelled once as the typed fact. A LOCAL fact record: this
-// module deliberately does not import the close route (gunbc.roadmap.roadmap_operator_acceptance) — its
-// claims are about what the log admits and how it folds, and the close route's own claims live in
-// test.claim.roadmap.roadmap_operator_close_retire_witness beside the reader they assert on.
 type WitnessPrFacts {
   url: NonEmptyStr
   merged_at: NonEmptyStr
@@ -99,16 +56,12 @@ fn fact_set() -> WitnessPrFacts {
   }
 }
 
-// THE PULL REQUEST THE CLOSE EARNED, spelled once as the typed fact the command carries — the url, the
-// merge time and the head arrive together because the type says they do
-// (gunbc.roadmap.roadmap_event_log AcceptancePrEvidence).
 fn earned(facts: WitnessPrFacts) -> AcceptancePrEvidence {
   EarnedByPullRequest {
     pr_url: facts.url as NonEmptyStr, merged_at: facts.merged_at as NonEmptyStr, head_sha: facts.head as NonEmptyStr,
   }
 }
 
-// The ticket whose criteria digest rides the receipt. Local for the same reason as the facts above.
 fn witness_ticket() -> TicketFields {
   TicketFields {
     headline: "Acceptance evidence witness", brief: "b", displaced_cost: "d", current_state: "c",
@@ -118,11 +71,8 @@ fn witness_ticket() -> TicketFields {
   }
 }
 
-// The witness voice: a named assertion, checked by its own line. The label documents the row;
-// the boolean is what the runner reports.
 fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
 
-// ── THE WIRE LINE IS CANONICAL AND PARSLES UNDER THE SEED'S OWN LAW ──────────────────────────────
 fn sample_receipt(node: String) -> RoadmapAcceptanceReceipt {
   RoadmapAcceptanceReceipt {
     node: node as NonEmptyStr as RoadmapNodeId,
@@ -137,8 +87,6 @@ fn sample_receipt(node: String) -> RoadmapAcceptanceReceipt {
     accepted_on: "2026-11-03" as NonEmptyStr,
   }
 }
-// The operator's receipt on a chosen acceptance day. The day is what the pull-request evidence law turns
-// on, so the witness — and the migration — need a receipt dated on either side of it.
 fn sample_receipt_on(node: String, day: String) -> RoadmapAcceptanceReceipt {
   RoadmapAcceptanceReceipt {
     node: node as NonEmptyStr as RoadmapNodeId,
@@ -153,9 +101,6 @@ fn sample_receipt_on(node: String, day: String) -> RoadmapAcceptanceReceipt {
     accepted_on: day as NonEmptyStr,
   }
 }
-// The same receipt with ONE piece of evidence changed: the day its red control ran. The standing folds
-// identically either way — which is exactly why the migration verifier must compare the whole fact and
-// not the two fields that happen to decide a standing.
 fn sample_receipt_other_executed_day(node: String) -> RoadmapAcceptanceReceipt {
   RoadmapAcceptanceReceipt {
     node: node as NonEmptyStr as RoadmapNodeId,
@@ -170,12 +115,6 @@ fn sample_receipt_other_executed_day(node: String) -> RoadmapAcceptanceReceipt {
     accepted_on: "2026-11-03" as NonEmptyStr,
   }
 }
-// ── THE RETIREMENT FOLD: ANY STANDING, HONEST, FINAL ─────────────────────────────────────────────
-// THE SAME ACCEPTANCE UNDER REWRITTEN CRITERIA. One criteria line moves, which is what the
-// operation key is actually made of: roadmap_acceptance_operation_identity takes the receipt's
-// CRITERIA digest, so this is the only honest way to ask whether a second acceptance of a node is a
-// different operation. Deliberately NOT sample_receipt_on, which moves only the calendar day and so
-// keeps the key — a retried acceptance is the same operation however the day moved.
 fn witness_ticket_rewritten() -> TicketFields {
   TicketFields {
     headline: "Acceptance evidence witness", brief: "b", displaced_cost: "d", current_state: "c",
@@ -205,23 +144,6 @@ fn opr_principal() -> EventPrincipalAuthenticated {
     authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr, subject: "sub-opr" as NonEmptyStr,
   } }
 }
-
-// ──────────────────────────────────────────────────────────────────────────────────────────────
-// THE MIGRATION RESUMES, AND THE VERIFIER PRESERVES FACTS (review 92815 findings 1 and 2, review 92911).
-// The runbook migrates the operator's recorded acceptances and retirements command by command, and an
-// interrupted run is resumed by replaying its commands; the verifier then certifies that the migrated log
-// holds what the exported manifest named. Each facet below is its own named claim, so a failing run names
-// the facet rather than saying only that something is wrong.
-// The retry law, the retirement key and the pull-request door are DECIDED before any byte is written, so
-// they are witnessed as pure claims. What only the carrier can answer — that a committed acceptance really
-// is answered by its own recording after the head moved, that a claimed second retirement really refuses,
-// that a refusal really wrote nothing — is the manual driver's job, because answering it needs a real
-// throwaway Git remote: `test.manual.issue_command_wet issue_command_acceptance_wet`, whose header
-// documents the fixture and whose executed receipt this PR carries. Splitting the two this way is what the
-// repo already does for every route that touches Git (see `test.manual.issue_command_wet`), and it is
-// what makes these claims runnable at all: no lane executes wet claim rows
-// (gunbc.rung_drop.edited_bin_witness_wet_rows_not_executed_by_ci), while a pure claim is checked by the
-// fast lane and by `--claim-run` on any workstation.
 
 test fn a_retried_acceptance_is_the_same_operation_and_the_same_command_because_the_guess_is_not_a_fact() -> Bool {
   let node = "node-retry-head-moved"
@@ -261,10 +183,6 @@ test fn a_retried_acceptance_is_the_same_operation_and_the_same_command_because_
       choice: BuildAcceptCommand { receipt: sample_receipt_other_criteria(node: node), evidence: earned(fact_set()) }))
 }
 
-// THE OTHER HALF OF THAT KEY, so the law is stated in both directions. The key is the criteria the
-// operator was shown, not the calendar and not how often the same acceptance was asked for: the same
-// criteria replayed on a later day is the SAME operation, which is what lets a half-finished
-// migration be finished by replaying it instead of duplicating an event or colliding on the key.
 test fn the_operation_key_is_the_criteria_and_not_the_calendar() -> Bool {
   let node = "node-retry-key-is-criteria"
   let key = roadmap_acceptance_operation_identity(
@@ -289,9 +207,6 @@ test fn a_retired_node_is_retired_once_because_its_key_is_the_reason_not_the_cal
     key != roadmap_retirement_operation_identity(node: node, reason: "a second retirement naming a different reason"))
 }
 
-// Half a pull request is refused where the two arguments are READ, by name of what is missing; a whole
-// one converts; an absence is the one-time migration's case, admitted only for a receipt the closed set
-// names by its bytes, and the refusal says where that set lives.
 test fn half_a_pull_request_is_refused_where_the_arguments_are_read() -> Bool {
   let half = roadmap_acceptance_pr_evidence_from_args(url: "https://github.com/gunb-ai/gunbc/pull/16101", sha: "")
   let shape = roadmap_acceptance_pr_evidence_from_args(url: "https://github.com/gunb-ai/gunbc/pull/16100", sha: "abc123def456")
@@ -323,13 +238,6 @@ test fn half_a_pull_request_is_refused_where_the_arguments_are_read() -> Bool {
       Absent => false })
 }
 
-// THE SEED, PINNED. The seventeen acceptance lines the hand-committed
-// dag/gunbc/roadmap/roadmap_acceptance_event_history.jsonl carried (its eighteenth line is a revocation,
-// which needs no pull request and is not part of this law). They are pinned here VERBATIM — copied from
-// the file at its last commit, 7e57510bb504, before this PR deleted it — because they are what the
-// migration feeds the route, and what the model's closed set is checked against. A roster entry copied
-// wrong, dropped, invented or duplicated goes red in the claim below rather than quietly admitting the
-// wrong receipt, or refusing the one-time migration.
 fn seed_acceptance_lines() -> List<String> {
   [
     "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"node\":\"2-scm-git-upstream-model\",\"criteria_digest\":\"b3747b95baf099cc\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.manual.git_upstream_model_execution\",\"witness_fn\":\"witness_git_cli_fixture_hashes_projects_and_independently_reads_back\",\"executed_on\":\"2026-07-29\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"dag/extdeps/git/object_store.dag\",\"further_artifacts\":[\"dag/test/claim/git_upstream_model_witness.dag\",\"dag/test/manual/git_upstream_model_execution.dag\"]},\"accepted_by\":\"operator\",\"accepted_on\":\"2026-07-29\"}}",
@@ -352,9 +260,6 @@ fn seed_acceptance_lines() -> List<String> {
   ]
 }
 
-// A pinned seed line as the route will see it: parsed by the operator-law parser, and the identity the log
-// stores for it. Empty text means the line is not an acceptance the grammar admits — which the claims
-// below take as a failure, never as a skip.
 fn identity_of_seed_line(text: String) -> String {
   match roadmap_acceptance_line_of(text: text) {
     AcceptanceLineRefused { reason: _ } => ""
@@ -366,12 +271,6 @@ fn identity_of_seed_line(text: String) -> String {
   }
 }
 
-// The same parse, rendered back out by the operator law's own writer. This is NOT a byte-for-byte copy of
-// the pinned line, and a claim must not pretend it is: the seed file is compact JSON
-// (`{"variant":"acceptance_recorded",…}`) and predates this writer, which spells the same line with a space
-// after every comma and colon, so the two agree on fields, order and values and never on separators. What
-// the closed set actually depends on is asserted instead — parse, render, parse again, with the receipt's
-// canonical identity unchanged and the render a fixed point after the first pass.
 fn rendered_seed_line(text: String) -> String {
   match roadmap_acceptance_line_of(text: text) {
     AcceptanceLineRefused { reason: _ } => ""
@@ -388,9 +287,6 @@ fn seeded_identity_exists(identity: String) -> Bool {
 
 fn no_receipt() -> RoadmapAcceptanceReceipt? { none }
 
-// The migration's first acceptance, as the route will hold it. Answers none only if the pinned line cannot
-// be parsed at all, which the roster claim below fails on; the law claim falls back to a receipt that is
-// NOT in the set, so a broken parse fails the "admitted" claim rather than passing it vacuously.
 fn first_seed_receipt() -> RoadmapAcceptanceReceipt? {
   fold(seed_acceptance_lines(), init: no_receipt(), f: fn(acc, l) {
     match acc {
@@ -406,7 +302,6 @@ fn first_seed_receipt() -> RoadmapAcceptanceReceipt? {
   })
 }
 
-// How many entries of `hay` equal `needle`, by fold: no filter is imported here to hide a default.
 fn occurrences(hay: List<String>, needle: String) -> Int {
   fold(hay, init: 0, f: fn(acc, x) { if x == needle { acc + 1 } else { acc } })
 }
@@ -425,17 +320,12 @@ test fn the_migration_roster_is_the_pinned_seed() -> Bool {
       init: true, f: fn(acc, ok) { acc && ok }))
 }
 
-// Split out of the roster claim, because an ungrammatical pinned line would otherwise make the round-trip
-// claim below answer `"" == ""` and pass for the wrong reason.
 test fn every_pinned_seed_line_parses_to_an_acceptance_the_grammar_admits() -> Bool {
   claim("no pinned seed line is silently ungrammatical: an empty identity is a failure here, never a skip",
     fold(map(seed_acceptance_lines(), l => identity_of_seed_line(text: l) != ""),
       init: true, f: fn(acc, ok) { acc && ok }))
 }
 
-// THE LOG'S OWN LINE, from the member writer that owns the spelling. This exists so a test can hand the
-// READERS a line built by the log itself; it is NOT a second authority, because the next claim pins it
-// byte-for-byte against roadmap_operator_acceptance_receipt_line on every receipt that law admits.
 fn log_acceptance_line(r: RoadmapAcceptanceReceipt) -> String {
   serialize_json(v: json_object(members: [
     json_kv(key: "variant", value: json_string(s: "acceptance_recorded")),
@@ -483,7 +373,6 @@ fn readers_admit_line(r: RoadmapAcceptanceReceipt) -> Bool {
   }
 }
 
-// Rendering a rendered line must change nothing; the guard is inside so a line that never parsed fails.
 fn log_line_render_is_stable(text: String) -> Bool {
   match seed_line_receipt(text: text) {
     Absent => false
@@ -497,14 +386,6 @@ fn log_line_render_is_stable(text: String) -> Bool {
   }
 }
 
-// THE ARM THE BYTE-FOR-BYTE VERSION COULD NOT HAVE, rewritten for what #16914's law says. What it used to
-// assert — every pinned line round-trips through the OPERATOR writer — was true only while an unrecorded
-// red control was an unremarkable receipt. Since executed_red_control_names_its_failing_commit, a receipt
-// that names no commits its witness failed and passed on is NOT valid red evidence and the close route
-// refuses it, so the writer returns "" for every one of the eighteen pinned lines. Asserting the old
-// round trip would be asserting a route does what the law now forbids; asserting nothing would drop the
-// coverage. So each half is said on its own terms, and each guard is repeated inside so no claim can pass
-// on a line that never parsed.
 test fn each_pinned_seed_line_survives_a_round_trip_through_the_operator_writer() -> Bool {
   claim("every pinned line is read by the model that writes the line back, and its canonical identity is unchanged when the log's own member writer renders it",
     fold(map(seed_acceptance_lines(), l => identity_of_seed_line(text: l) != ""
@@ -529,9 +410,6 @@ test fn the_absence_of_a_pull_request_is_admitted_only_for_a_migration_receipt()
     Absent => sample_receipt_on(node: "node-parse-of-the-pinned-line-broke", day: "2026-07-29")
     Present { value: r } => r
   }
-  // The backdating the dated door let through: the migration's OWN receipt with one field changed — its
-  // claimed day moved a day earlier — is no longer one of the migration's receipts, because membership is
-  // the receipt's bytes and not a date its author chose.
   let backdated = RoadmapAcceptanceReceipt {
     node: seeded.node, criteria_digest: seeded.criteria_digest, red_control: seeded.red_control,
     handback: seeded.handback, accepted_by: seeded.accepted_by, accepted_on: "2026-07-28" as NonEmptyStr,
@@ -562,7 +440,6 @@ test fn the_absence_of_a_pull_request_is_admitted_only_for_a_migration_receipt()
     match law_earned { Absent => true, Present { value: _ } => false })
 }
 
-// Does the door REFUSE an absence dated `day`? Any day that is not a calendar day must answer true here.
 fn absence_refuses(day: String) -> Bool {
   match issue_command_acceptance_evidence_law(
     receipt: sample_receipt_on(node: "node-door-form", day: day), evidence: NoPullRequest) {
@@ -571,9 +448,6 @@ fn absence_refuses(day: String) -> Bool {
   }
 }
 
-// The migration's own receipt with ONE field bent to `day`. Its membership of the closed set is what makes
-// these day arms discriminating: a bent receipt is refused, and the baseline beside it is admitted, so the
-// refusal is that field and not the door.
 fn receipt_with_day(receipt: RoadmapAcceptanceReceipt, day: String) -> RoadmapAcceptanceReceipt {
   RoadmapAcceptanceReceipt {
     node: receipt.node, criteria_digest: receipt.criteria_digest, red_control: receipt.red_control,
@@ -581,8 +455,6 @@ fn receipt_with_day(receipt: RoadmapAcceptanceReceipt, day: String) -> RoadmapAc
   }
 }
 
-// The pinned seed's first acceptance, or a receipt that is certainly NOT in the closed set when the pinned
-// line cannot be parsed — so a broken fixture fails the admitting claims instead of passing them.
 fn the_seeded_receipt() -> RoadmapAcceptanceReceipt {
   match first_seed_receipt() {
     Absent => sample_receipt_on(node: "node-parse-of-the-pinned-line-broke", day: "2026-07-29")
@@ -590,24 +462,6 @@ fn the_seeded_receipt() -> RoadmapAcceptanceReceipt {
   }
 }
 
-// THE DAY IS A CALENDAR DAY, NOT A TEXT THAT SORTS BEFORE ONE. This is where the day law earns its keep: an
-// acceptance carrying no pull request used to be admitted by the receipt's own day, compared with
-// string_compare_canonical against "2026-11-01", so every spelling below sorted before it and was ADMITTED
-// while naming no day at all — a self-attested string judged against a date-shaped literal, which reads as a
-// hard rule and fails open, the shape gunbc.design_argument::fail_closed calls a hard reject ("a diff landing
-// a silent widen … or escape hatch"). Two things closed that: the door became a closed set over the receipt's
-// bytes (roadmap_migration_acceptance_identities), and the day is read through the checked constructor
-// gunbc.roadmap.roadmap_event_log roadmap_acceptance_day, whose Absent refuses here, on both arms.
-//
-// The set is chosen to discriminate, not to decorate:
-// - "0", "1999", "2025-13-99" — too short for the form, or beyond any calendar. A text compare admitted all three.
-// - "2026-02-30", "2023-02-29" — the right shape, the wrong calendar. A pattern would pass them; the ONE
-//   day-in-month rule (extdeps.units.iso8601_calendar, reached through the constructor) refuses them, and the
-//   leap-day control two claims below is admitted — so the refusal is the calendar, not a regex.
-// - "2026-2-03", "2026-02-3" — a real day in a form that is not fixed width. parse_int reads "2" and "3"
-//   happily, so each field is round-tripped through the calendar authority's own two-digit renderer.
-// - "+026-11-03" — a signed year: parse_int reads it as 26, and the four-digit year requirement refuses it.
-// - "banana--" — ten characters, dashes in place, nothing numeric.
 test fn the_absence_refuses_a_day_that_is_not_a_calendar_day() -> Bool {
   claim("'0' refuses: a text that sorts before every date is not a date", absence_refuses(day: "0"))
     && claim("'1999' refuses: four digits, no month, no day", absence_refuses(day: "1999"))
@@ -625,10 +479,6 @@ test fn the_absence_refuses_a_day_that_is_not_a_calendar_day() -> Bool {
       })
 }
 
-// THE DAY IS CHECKED ON BOTH ARMS. A pull-request-evidenced acceptance carries a real merge fact, and a merge fact
-// is not a substitute for a day: the fold reads the receipt's day, and an event whose accepted_on is not a calendar
-// day is refused there (see test.claim.roadmap.roadmap_event_log_witness). The door says so where the operator can
-// act on it — at the command — rather than letting the record land and the fold stop believing it afterwards.
 test fn the_pull_request_arm_still_requires_a_real_day() -> Bool {
   let bad = issue_command_acceptance_evidence_law(
     receipt: sample_receipt_on(node: "node-door-earned-bad", day: "2025-13-99"), evidence: earned(fact_set()))
@@ -640,19 +490,6 @@ test fn the_pull_request_arm_still_requires_a_real_day() -> Bool {
       match good { Absent => true, Present { value: _ } => false })
 }
 
-// HOW STRICT THE DAY FORM IS ABOUT WHAT A HUMAN MAY TYPE. These are pinned on the pull-request arm, where
-// membership of the closed set cannot be what refused: the same receipt is admitted on its own day and
-// refused for a five-digit year, for a leading space, for a trailing one — so the refusals are the form,
-// nothing else. The constructor does not trim, and the log is the writer of this field: a stored space is a
-// malformed field kept, re-emitted and hashed into the event id as written, so it is refused at the command
-// rather than tolerated.
-//
-// A note on why no claim compares text order to calendar order: once the constructor admits only the
-// fixed-width canonical form, the collation order and the day-count order of any two admitted days are the
-// same order, so no input can tell those implementations apart.
-// The two questions this claim asks, at module scope: a claim body in this tree holds no
-// declarations (nothing in dag/test/claim declares a fn inside a test fn), so the helpers that
-// turn the door's String? into a yes/no live beside the claim, one answer per arm.
 fn admitted(evidence: AcceptancePrEvidence, receipt: RoadmapAcceptanceReceipt) -> Bool {
   match issue_command_acceptance_evidence_law(receipt: receipt, evidence: evidence) {
     Absent => true
@@ -683,13 +520,6 @@ test fn the_day_form_is_strict_about_what_a_human_may_type() -> Bool {
 }
 
 
-
-// THE MIGRATION VERIFIER, facet by facet. Each check is its own named claim, because a single Bool over
-// seven assertions says only that something is wrong; the refusal the runbook prints has to say WHICH.
-// The verifier compares COMPLETE canonical facts (roadmap_acceptance_receipt_members), counts them as a
-// multiset, checks closedness in both directions against the manifest's own replay, and reads the retired
-// roster. `node_verified` is the node every scenario here accepts; `manifest_replay_closed` is the
-// closedness the manifest's live receipts already imply for it.
 
 fn verifier_events_accepted() -> List<RoadmapAcceptanceEvent> {
   [AcceptanceRecorded { receipt: sample_receipt("node-multiset") }] as List<RoadmapAcceptanceEvent>
@@ -747,12 +577,8 @@ test fn a_migration_verifier_refuses_an_acceptance_the_log_lost_with_its_closedn
     && any(problems, pr => string_contains(s: pr, pattern: "the log does not say so")))
 }
 
-// The empty held-list typed once, so a reader cannot mistake a dropped argument for a typo.
 fn verifier_nothing_events() -> List<RoadmapAcceptanceEvent> { [] as List<RoadmapAcceptanceEvent> }
 
-// (5) The invented closed node still refuses — but now only where the migration has the standing to call it
-// invented: the node is one the migration carried on its own roster, so its evidence has something to say
-// about that node, and the log calling it closed on a receipt the manifest never accepted contradicts it.
 test fn a_migration_verifier_refuses_a_closed_node_the_migration_rostered_but_never_accepted() -> Bool {
   let problems = roadmap_acceptance_migration_problems(
     wanted: verifier_events_accepted(), held: verifier_events_accepted(),
@@ -762,13 +588,6 @@ test fn a_migration_verifier_refuses_a_closed_node_the_migration_rostered_but_ne
     count(problems) == 1 && any(problems, pr => string_contains(s: pr, pattern: "node-the-migration-rostered")))
 }
 
-// (5b) THE SCOPE RULE, witnessed on the case a live append-only log actually presents. After the export,
-// another lane recorded acceptances of its own plan entries through the same modeled route, so the log holds
-// events the manifest never mentions. The manifest is SILENT about those nodes, silence is not a negation
-// (gunbc.design_argument::fail_closed: "unobserved is not absent"), and a migration that arrived whole must
-// still verify. Red before the scope rule: each foreign node reported two problems — a fact count of
-// "expected 0, the log holds 1" and an invented closedness the manifest "never accepted". That is what
-// stopped the srv1 deploy chain on 2026-11-17 for a migration that had in fact arrived intact.
 test fn a_migration_verifier_leaves_a_later_lanes_own_planning_out_of_the_verdict() -> Bool {
   let foreign = [AcceptanceRecorded { receipt: sample_receipt("node-of-another-lane") }] as List<RoadmapAcceptanceEvent>
   let problems = roadmap_acceptance_migration_problems(
@@ -779,8 +598,6 @@ test fn a_migration_verifier_leaves_a_later_lanes_own_planning_out_of_the_verdic
     count(problems) == 0)
 }
 
-// (5c) The other side of the same rule, so that restricting the comparison is not permission to invent. An
-// extra acceptance naming a node the migration DID carry still refuses, and the refusal names the fact.
 test fn a_migration_verifier_still_refuses_a_foreign_event_naming_a_carried_node() -> Bool {
   let extra = [AcceptanceRecorded { receipt: sample_receipt_other_executed_day("node-multiset") }] as List<RoadmapAcceptanceEvent>
   let problems = roadmap_acceptance_migration_problems(
@@ -806,14 +623,6 @@ test fn a_migration_verifier_refuses_a_retired_node_the_log_does_not_hold_retire
     count(problems) == 1 && any(problems, pr => string_contains(s: pr, pattern: "node-never-retired")))
 }
 
-// ── THE LOG'S BYTES ARE THE LINE'S BYTES ────────────────────────────────────────────────
-// THE DEFECT THIS ROW EXISTS TO CATCH, witnessed where it can be caught without a carrier. An acceptance is
-// written by the log's own canonical emitter and read back by the log's own decoder, and the receipt must
-// come home intact. When the receipt's members were flattened into the event, its own "node" sat beside the
-// event's "node", json_object_unique_member refused the object and the log could write an acceptance it could
-// never read — the wet driver met it as an append that succeeded and a read that refused "event has no node".
-// Nesting the receipt under "receipt" / "exact_prior_receipt" is what makes the bytes readable; this row is
-// the claim that says so, and it fails if anyone flattens them again.
 fn one_grammar_event(kind: RoadmapEventKind) -> RoadmapEvent {
   RoadmapEvent {
     node: "node-one-grammar" as NonEmptyStr as RoadmapNodeId,
@@ -841,10 +650,6 @@ test fn an_acceptance_event_written_by_the_log_reads_back_with_its_receipt_intac
   }
 }
 
-// The revocation is the sharper case: it names the receipt it revokes (the live receipt, or the fold refuses
-// it), carries its disposition as the tagged sub-fact it is, and keeps the reason that says why. Every one of
-// those has to survive the bytes, because the standing the node ends in is read from them and not from what
-// was intended when they were written.
 test fn an_acceptance_revocation_reads_back_naming_the_receipt_it_revokes() -> Bool {
   let prior = sample_receipt("node-one-grammar")
   let text = roadmap_event_wire_text(env: roadmap_event_envelope(e: one_grammar_event(kind: AcceptanceRevokedEvent {
@@ -866,11 +671,6 @@ test fn an_acceptance_revocation_reads_back_naming_the_receipt_it_revokes() -> B
   }
 }
 
-// THE ONE GRAMMAR. #16914 gave an executed red control its observation in the MODEL and left the native
-// carrier parser holding its own three-field copy of that struct, so the carrier refused a line that names
-// the commits its witness failed and passed on. The carrier text is now read through the same per-line law
-// (gunbc.roadmap.roadmap_operator_acceptance parse_roadmap_acceptance_event_history_carrier), so both
-// spellings are admitted by every reader, each with the standing it holds.
 test fn the_receipt_the_log_nests_is_the_line_the_carrier_parser_admits() -> Bool {
   let carrying = sample_receipt("node-one-grammar")
   let pre_ruling = RoadmapAcceptanceReceipt {
@@ -893,27 +693,6 @@ test fn the_receipt_the_log_nests_is_the_line_the_carrier_parser_admits() -> Boo
     carrier_admits_line(r: carrying))
 }
 
-// ── THE VERDICT ITSELF, GREEN BY EXECUTION ─────────────────────────────────────────────
-//
-// No claim before this one ever built `MigrationVerified`. The certified outcome was reachable only through a
-// live carrier, so the counts it hands the operator — the manifest's size, the accepted count, the revoked
-// count, and `retired_named` — had never been produced by an executing route: a head in which one of them
-// reads the wrong list passed every gate, because nothing ever asked the branch to answer. That is what
-// gunbc.design_argument::consumption means by dangling, and "Done means a real consumer green by execution".
-//
-// So the claim hands the decision the values the wet half would hand it: the two roster nodes the migration
-// carried acceptances for are accepted, the other three are retired with nothing carried for them — five names
-// in all, which is what roadmap_migration_retirement_ids holds — the shape of the real migration —
-// with the roster taken from the model, because the decision refuses a roster that is not the model's. The
-// closedness list is produced by `roadmap_acceptance_migration_event_node`, the same naming function the wet
-// half of `roadmap_acceptance_migration_verdict` folds over, so the two halves cannot disagree about which
-// node an event speaks of; what the claim stands for is the certified counts, not the git read — the read
-// is the carrier's own witness, and the live migration's receipts bind it in production.
-//
-// Red at the head whose `retired_named` counted a name the function no longer bound: there the claim does not
-// merely fail, it cannot resolve — which is the same fact the seed's compile check cannot see, because a
-// seed refuses at function lookup and never reaches a body.
-
 fn migration_principal() -> EventPrincipalAuthenticated {
   EventPrincipalAuthenticated { ref: PrincipalRef {
     authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr,
@@ -929,13 +708,11 @@ fn migration_evidence() -> AcceptancePrEvidence {
   }
 }
 
-// The first three names of the roster, taken from the roster itself so the claim cannot drift from it.
 fn migration_carried(model: List<String>) -> List<String> {
   fold(model, init: [] as List<String>,
     f: (acc, n) => if count(acc) < 3 { concat(acc, [n]) } else { acc })
 }
 
-// What the log's own reader closes when it holds exactly these acceptances: the node each one names.
 fn migration_closed(accepted: List<RoadmapAcceptanceEvent>) -> List<String> {
   map(accepted, e => roadmap_acceptance_migration_event_node(e: e))
 }

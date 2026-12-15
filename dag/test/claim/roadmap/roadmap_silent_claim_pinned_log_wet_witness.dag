@@ -1,37 +1,5 @@
 module test.claim.roadmap.roadmap_silent_claim_pinned_log_wet_witness
 
-// THE PINNED LOG READ THROUGH THE SILENT-CLAIM LAW — the committed wet witness for the count the PR body of
-// #17989 disclosed as executed locally under the manager's ruling (c) (msg msg_d396f2a6: "(c) now, and the wet
-// row later... If leaf 1 merges before your review closes, rebase onto it and add a wet row reading the fixture
-// at its committed path"). It reads THE ONE copy of the bytes — the fixture valiant-moth-75 landed at
-// dag/test/fixture/roadmap_events_4aca93df61af7bb3fa78ccf15ad7279baf3d1670.jsonl and the decoding its wet
-// witness pins (pinned_lines / pinned_envelopes from test.claim.roadmap.roadmap_claim_balance_wet_witness) —
-// and asks ONLY the production read gunbc.roadmap.roadmap_silent_claim.silent_claim_standings_of_item what
-// every claim on the log is. No figure below is restated from the PR body: each is an assertion about what the
-// law answers on these bytes, so a drift in the law, in the fixture, or in the day makes the row fail rather
-// than quietly renumber itself. Settlement is read ONLY through the claim-ledger law (this leaf's standing,
-// which is the law's first consumer) — nothing here re-derives open or closed.
-//
-// WHAT THE READ ANSWERS at the day pinned below (read_on 2026-12-13), over 60 claims on the pinned log:
-//   3  silent past the declared deadline    — all three on v2-emitter-direct-rust-door, the ONE node whose
-//                                             plan declares a working-day prior; its three claims are the
-//                                             escalations the node's red_control demands be reported, never
-//                                             suppressed, and they are named below by id.
-//   41 declared deadline undeclared: no item plan declared at all
-//    2 declared deadline undeclared: the item plan prices no working days
-//                                             (v1-interpreter-primitive-dispatch-authority,
-//                                              v1-rust-source-observation)
-//    2 not open: settled by result  |  6 not open: closed by retirement  |  6 not open: closed by acceptance
-//                                             — settled or closed past the deadline reports NO escalation.
-//    0 open within the deadline; 0 unestablished (the established chains on this log all answer).
-// The 43 undeclared are the debt the manager carries at node closure; this row reports them as the law reads
-// them, distinctly from within and distinctly from each other's cause, and does not suppress them.
-//
-// Run by hand at the exact head (WET — it reads the committed fixture and, through the imported sibling
-// witness, its digests):
-//   gunbc test --source-root dag --source-root src/v1 --source-root src/v2 --wet \
-//     //test/claim/roadmap/roadmap_silent_claim_pinned_log_wet_witness:all
-
 import std.types { Bool, String, Int, List }
 import std.optional { Present, Absent }
 import std.list { distinct_by_key }
@@ -55,13 +23,10 @@ import test.claim.roadmap.roadmap_claim_balance_wet_witness {
   pinned_records_sha256, pinned_records_code_points, pinned_event_count, pinned_claim_count, wet_claim,
 }
 
-// THE DAY THE READ IS TAKEN AT. The standing is a function of the read day, so the row pins it: the count is
-// reproducible at any commit, and the day is stated rather than borrowed from a clock a re-run could move.
 data read_year: Int = 2026
 data read_month: Int = 12
 data read_day_of_month: Int = 13
 
-// THE SPLIT, as separate constants, so a row that fails names the arm that moved.
 data expected_silent_past_deadline: Int = 3
 data expected_undeclared_no_plan: Int = 41
 data expected_undeclared_no_days: Int = 2
@@ -71,8 +36,6 @@ data expected_not_open_acceptance: Int = 6
 data expected_within: Int = 0
 data expected_unestablished: Int = 0
 
-// THE THREE ESCALATIONS, named — the worker that went silent is a signal, and a signal with no name is
-// half a signal. All three sit on the one node whose plan declares a working-day prior.
 data overdue_node: String = "v2-emitter-direct-rust-door"
 data overdue_claim_a: String = "7a1caefaa4f1c988"
 data overdue_claim_b: String = "7e7bedd623161606"
@@ -82,9 +45,6 @@ fn read_on() -> Iso8601CivilDate {
   Iso8601CivilDate { year: read_year, month: read_month, day: read_day_of_month }
 }
 
-// THE FIXTURE IS THE LOG, checked before any count is believed — the sibling witness's own pin, asserted in
-// THIS row against the imported constants (the same construction, one copy of the bytes), so tampered or
-// drifted bytes fail here rather than renumbering every figure below.
 fn fixture_is_the_pinned_log() -> Bool {
   sha256_hex_of_text(text: join(pinned_lines(), "\n")) == pinned_records_sha256
     && string_length(s: join(pinned_lines(), "\n")) == pinned_records_code_points
@@ -103,8 +63,6 @@ fn settlement_word(settlement: ClaimSettlement) -> String {
     ClaimClosedByRetirement { by: _ } => "closed_by_retirement"
     ClaimClosedByAcceptance { by: _ } => "closed_by_acceptance"
     ClaimNotSettled => "not_settled"
-    // the standing never carries this one (ClaimNotOpen is reached only when the law answered open=false),
-    // but the type has the arm and a sealed match lists it rather than swallowing it.
     ClaimHistoryUnestablished { reason: _ } => "history_unestablished"
   }
 }
@@ -119,9 +77,6 @@ fn reason_word(reason: ClaimHistoryUnestablishedReason) -> String {
   }
 }
 
-// The detail beside each standing's key: the closer for not-open, the CAUSE for undeclared, the reason for
-// unestablished — so the row counts causes and closers, not just arms. Undeclared causes come from the law's
-// own word table; a sealed match lists every standing arm rather than swallowing any.
 fn standing_detail(standing: ClaimStanding) -> String {
   match standing {
     ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => ""
@@ -134,8 +89,6 @@ fn standing_detail(standing: ClaimStanding) -> String {
   }
 }
 
-// THE READ ITSELF: every claim the log states, on every node it names, stood at by the production read —
-// one call per node, the same call the served projection makes per item.
 fn all_standings() -> List<ClaimStanding> {
   let envs = pinned_envelopes()
   flat_map(node_names(), n => silent_claim_standings_of_item(
@@ -164,41 +117,30 @@ test fn the_fixture_reaches_the_law_unchanged() -> Bool {
 }
 
 test fn the_pinned_log_reports_its_silence_as_escalations() -> Bool {
-  // (1) THE ESCALATION: three claims open past the deadline their own item plan declares — reported, by id,
-  // on the one node with a declared prior. Never nothing.
   wet_claim("three claims read silent past the declared deadline",
     count_standing(key: "silent_past_declared_deadline", detail: "") == expected_silent_past_deadline)
     && wet_claim("they are the three named claims on " + overdue_node,
       has_id(ids: ids_standing(key: "silent_past_declared_deadline", detail: ""), wanted: overdue_claim_a)
       && has_id(ids: ids_standing(key: "silent_past_declared_deadline", detail: ""), wanted: overdue_claim_b)
       && has_id(ids: ids_standing(key: "silent_past_declared_deadline", detail: ""), wanted: overdue_claim_c))
-    // (2) WITHIN THE DEADLINE: none — and the arm is counted so a drift into "fine" fails this row.
     && wet_claim("no claim reads open within its deadline",
       count_standing(key: "open_within_declared_deadline", detail: "") == expected_within)
-    // (3) NOT OPEN: settled or closed past the deadline reports NO escalation — every one of the fourteen
-    // accounted by its closer, two by result, six by retirement, six by acceptance.
     && wet_claim("two claims read not-open, settled by result",
       count_standing(key: "not_open", detail: "settled_by_result") == expected_not_open_settled)
     && wet_claim("six claims read not-open, closed by retirement",
       count_standing(key: "not_open", detail: "closed_by_retirement") == expected_not_open_retirement)
     && wet_claim("six claims read not-open, closed by acceptance",
       count_standing(key: "not_open", detail: "closed_by_acceptance") == expected_not_open_acceptance)
-    // (4) UNESTABLISHED: none on this log — and the arm is counted so an unestablished chain could never be
-    // counted as open or closed.
     && wet_claim("no claim reads unestablished",
       count_standing(key: "history_unestablished", detail: "forked") == 0
       && count_standing(key: "history_unestablished", detail: "missing_ancestors") == 0
       && count_standing(key: "history_unestablished", detail: "no_such_entry") == 0
       && count_standing(key: "history_unestablished", detail: "entry_not_claimed") == 0
       && count_standing(key: "history_unestablished", detail: "unorderable") == 0)
-    // (5) NO DECLARED DEADLINE, reported DISTINCTLY — never folded into within, never folded across causes:
-    // 41 with no item plan at all, 2 on plans that price no working days. The debt the manager carries at
-    // node closure, reported as the law reads it.
     && wet_claim("41 claims report no declared deadline: no item plan declared",
       count_standing(key: "declared_deadline_undeclared", detail: "no_item_plan_declared") == expected_undeclared_no_plan)
     && wet_claim("2 claims report no declared deadline: the item plan prices no days",
       count_standing(key: "declared_deadline_undeclared", detail: "item_prices_no_days") == expected_undeclared_no_days)
-    // THE WHOLE: every claim stood at, none left as an absence.
     && wet_claim("the arms sum to the whole claim set",
       count_standing(key: "silent_past_declared_deadline", detail: "")
         + count_standing(key: "open_within_declared_deadline", detail: "")

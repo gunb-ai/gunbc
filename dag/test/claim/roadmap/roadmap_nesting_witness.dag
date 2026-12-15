@@ -8,7 +8,6 @@ import gunbc.roadmap.roadmap_lineage { lineage_walk, lineage_walk_in, lineage_wa
 
 import gunbc.roadmap.roadmap_project { node_project_membership, project_member_ids, project_root_for_node, MembershipStandalone, MembershipMember, MembershipAmbiguous }
 
-// The prerequisite is shared by two projects but belongs to neither by implication.
 test fn shared_prerequisite_does_not_assign_ownership() -> Bool {
   let nesting = [RoadmapMembership { member: "task", project: "project-A", contribution: "fixture contribution" }]
   match node_project_membership(node_id: "shared-prerequisite", memberships: nesting) { MembershipStandalone => true _ => false }
@@ -28,13 +27,6 @@ test fn cycles_and_multiple_parents_have_no_focus_root() -> Bool {
     && project_root_for_node(node_id: "a", memberships: [RoadmapMembership { member: "a", project: "b", contribution: "fixture contribution" }, RoadmapMembership { member: "a", project: "c", contribution: "fixture contribution" }]) == none
 }
 
-// THE DECLARED LINEAGE IS CLOSED AND ROOTED (operator ruling, 2026-09-30), over the LIVE authority:
-// every MemberOf names a declared node, every declared node that states a parent reaches the one
-// admitted root, and no parent walk is cyclic. RUNG, stated honestly: mechanically preventable
-// (gunbc.design_argument::guarantee_ladder rung 2) -- a row CAN still be written naming an undeclared project or a cycle; this
-// witness, executing in the floor, is what refuses it, and the model does not. The planted controls
-// below first prove each refusal fires on a constructed input, so a green over the live authority is
-// a reading and not an inert predicate.
 fn declared_node_ids() -> List<String> {
   declared_roadmap_nodes() |> map(n => n.node as String)
 }
@@ -87,8 +79,6 @@ fn planted(id: String, parent: NodeParent?) -> RoadmapNode {
     red_control: "none", out_of_scope: "none", handback: "none")), parent: parent)
 }
 
-// The planted controls: a rooted chain resolves; a cycle, an undeclared project and a parentless
-// ancestor each refuse, each by its own arm.
 test fn planted_lineage_controls_discriminate() -> Bool {
   let root = planted(id: "gunbc-project-root", parent: admitted_root())
   let mid = planted(id: "p-mid", parent: in_project(project: "gunbc-project-root", contribution: "planted"))
@@ -112,11 +102,6 @@ test fn every_member_of_target_is_a_declared_node() -> Bool {
     && all(member_of_targets(), t => any(ids, i => i == t))
 }
 
-// The declared rows are derived once and every question reads them: roadmap_roots() is
-// lineage_root_ids over these rows, and lineage_walk(node_id, nodes) is lineage_walk_in over
-// lineage_index(nodes) at count(nodes) + 1 fuel, so the index is built once, not once per node. Every
-// stated node's walk is required to end LineageRooted at the root, which already excludes the
-// LineageCyclic arm (the walk returns one arm), so each node is walked once.
 test fn every_node_that_states_a_parent_reaches_the_one_admitted_root() -> Bool {
   let nodes = declared_roadmap_nodes()
   let index = lineage_index(nodes: nodes)
@@ -127,10 +112,6 @@ test fn every_node_that_states_a_parent_reaches_the_one_admitted_root() -> Bool 
     && all(stated, n => steps_to_root(id: n.node as String, index: index, fuel: fuel))
 }
 
-// The census reads the walk's own settled step (gunbc.roadmap.roadmap_lineage lineage_walk_steps,
-// the walk lineage_walk_in classifies): rooted is state 1, and the last walked id is the row that
-// declares AdmittedRoot -- lineage_walk_in's Closes post-processing drops the SECOND id only, so the
-// last id it reports is this one.
 fn steps_to_root(id: String, index: Map<String, RoadmapNode>, fuel: Int) -> Bool {
   let walked = lineage_walk_steps(index: index, acc: LineageStep { current: id, ids: [id], state: 0, stop_at: "" }, fuel: fuel)
   walked.state == 1 && match walked.ids.last() { Present { value: top } => top == "gunbc-project-root"  Absent => false }

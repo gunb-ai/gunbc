@@ -306,8 +306,6 @@ fn int_in(needle: Int, hay: List<Int>) -> Bool {
 // walk refuses any pair whose both-arm FIRE-META receipts are not retained -- r28 onward).
 // Deleting or mutating the account turns this control red, so the exclusion has teeth.
 data ineligible_criterion_expected: NonEmptyStr = "fire_receipt_absent" as NonEmptyStr
-data ineligible_reason_marker: NonEmptyStr = "The same criterion applies to EVERY retained observation" as NonEmptyStr
-
 test fn witness_r27_exclusion_account_is_pinned() -> Bool {
   match class_rule_v1_ineligible.first() {
     Absent => false
@@ -315,7 +313,7 @@ test fn witness_r27_exclusion_account_is_pinned() -> Bool {
       Present { value: _ } => false
       Absent => match r.seq == 27 {
         true => match r.criterion == ineligible_criterion_expected {
-          true => string_contains(s: r.reason, pattern: ineligible_reason_marker)
+          true => r.missing_receipt == "FIRE-META"
           false => false
         }
         false => false

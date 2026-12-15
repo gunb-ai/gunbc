@@ -832,21 +832,32 @@ data closed_grounded_substrate: DesignRow = design_row(
   premises: ["minimize_redundancy", "single_authority", "grounding_is_intersubjective"],
   review: ReviewableOnChange { parts: [yes_no_review(
       part: "closed-grounded-substrate",
-      question: "Does the change leave something opaque that is not atomic, or route around the substrate: a stringly leaf hiding named parts, a heuristic where a fact was available, an annotation inside a body? Under gunbc.design_argument::declared_intent, does authoring or lowering silently choose a policy, discard a value or decide a type relationship that the declared contract leaves to the author, or erase a distinction the author did state?",
+      question: "Does the change leave something opaque that is not atomic, or route around the substrate: a stringly leaf hiding named parts or a heuristic where a fact was available? Under gunbc.design_argument::declared_intent, does authoring or lowering silently choose a policy, discard a value or decide a type relationship that the declared contract leaves to the author, or erase a distinction the author did state?",
       tells: [
         "a String field carrying structure a record could name",
-        "a threshold or guess standing where the richer source exists",
-        "a // annotation inside a fn or type body rather than above a module-scope declaration"
+        "a threshold or guess standing where the richer source exists"
       ]
     )] },
 )
 
+data source_prose_guidance: String = "Does the change add a source comment, use a name as a sentence, or hide explanation in data? For each added string, identify the executing reader and the behavior that changes with its value. User-facing text, wire values, paths, identifiers, resolving references and exercised fixtures qualify. Planning labels and headlines are single-line names of at most 80 characters."
+
 data source_annotations: DesignRow = design_row(
   name: "source_annotations",
-  title: "Source annotations",
-  statement: "A comment is captured authored-source data that no semantic pass can read: it is best-effort, never guaranteed documentation, and may be deleted at any time, so a fact that must survive belongs in a typed carrier.",
+  title: "Source prose",
+  statement: "Review rejects source comments and free prose in declarations. Each declaration may have one bounded, single-line name. Its other text must be program data or a reference that resolves.",
   premises: ["closed_grounded_substrate"],
-  review: NotReviewableOnChange { reason: "its tell, an annotation standing where a typed carrier belongs, is judged by closed-grounded-substrate" },
+  review: ReviewableOnChange { parts: [yes_no_review(
+      part: "source-prose",
+      question: source_prose_guidance,
+      tells: [
+        "a leading, trailing or in-body comment",
+        "an unread String data row, including strings nested in a list or record",
+        "a note, rationale, law, reason, history, boundary, first slice or out-of-scope field used solely for commentary",
+        "a rule restated or a sentence citing a declaration, test, piece, pull request, commit or date",
+        "a multiline name or a planning headline or label over 80 characters"
+      ]
+    )] },
 )
 
 // ── Guarantees ──────────────────────────────────────────────────────────────────────────────────
@@ -941,7 +952,7 @@ data consumption: DesignRow = design_row(
   premises: ["minimize_redundancy", "fail_closed"],
   review: ReviewableOnChange { parts: [yes_no_review(
       part: "consumption",
-      question: "Does the change add a declaration -- a type, function, data row, module or witness -- that nothing consumes by execution, or whose only consumer is a typecheck, a grep, or a witness asserting it exists? For each added declaration name the consumer and the route by which it is reached at execution, or the later change that will consume it with its trigger; a declaration with neither is dangling. Does the change enable, install or keep on a dependency -- a package, service, port, kernel module, firmware behaviour or device -- without naming what uses it?",
+      question: "Does the change add a declaration -- a type, function, data row, module or witness -- that nothing consumes by execution, or whose only consumer is a typecheck, a grep, or a witness asserting it exists? For each added declaration name the consumer and the route by which it is reached at execution, or the later change that will consume it with its trigger; a declaration with neither is dangling. Request changes for a String data row with no executing reader. A promised reader cannot justify commentary. Does the change enable, install or keep on a dependency -- a package, service, port, kernel module, firmware behaviour or device -- without naming what uses it?",
       tells: [
         "a change that enables or installs a dependency without naming the consumer that needs it, or that masks a dependency's errors where switching it off was available",
         "a pub declaration with no call site anywhere in the closure the change compiles",

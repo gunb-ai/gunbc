@@ -1,12 +1,5 @@
 module test.claim.roadmap.worker_session_memory_ceiling_witness
 
-// THE WORKER-SESSION CAP IS NOT COMPUTE POLICY. HostDashboardInstance.dispatch_worker_memory_max once meant
-// three things (the worker unit's MemoryMax, the compute build ceiling, the build pool's appropriation); the
-// split gives the build ceiling its own field (compute_build_memory_ceiling). The srv1 lab's 8 GiB worker cap
-// (ruling worker_session_memory_is_a_per_instance_policy_figure) differs from srv1-live's 22 GiB, so a lab/live
-// pair is the discriminator: under the OLD conflated field the lab's compute ceiling and build-pool
-// appropriation would be 8 GiB-based and fail the equalities below (RED against the old field).
-
 import std.types { Bool, NonEmptyStr }
 import std.optional { Absent }
 import std.measure { byte_size_count, kibibyte_count, second }
@@ -26,7 +19,6 @@ import gunbc.compute.host_capacity {
   compute_memory_appropriation, host_capacity_session_seat_ceiling,
 }
 
-// THE LAB'S WORKER CAP IS THE 8 GiB POLICY FIGURE (8 * 1024^3), srv1-live KEEPS THE 22 GiB DEFAULT.
 test fn the_lab_worker_cap_is_the_policy_figure_and_live_keeps_the_default() -> Bool {
   let lab = srv1_lab_dashboard_instance()
   let live = srv1_live_dashboard_instance()
@@ -36,8 +28,6 @@ test fn the_lab_worker_cap_is_the_policy_figure_and_live_keeps_the_default() -> 
     && byte_size_count(b: lab.dispatch_worker_memory_max) != byte_size_count(b: live.dispatch_worker_memory_max)
 }
 
-// A BUILD GRANT'S CEILING AND THE BUILD POOL'S APPROPRIATION DO NOT FOLLOW THE WORKER CAP. The two instances
-// have different worker caps and identical compute policy: 22 GiB = 23068672 KiB ceiling, 2 slots of it.
 test fn the_worker_cap_does_not_move_the_build_ceiling_or_the_build_pool() -> Bool {
   let lab = srv1_lab_dashboard_instance()
   let live = srv1_live_dashboard_instance()
@@ -50,8 +40,6 @@ test fn the_worker_cap_does_not_move_the_build_ceiling_or_the_build_pool() -> Bo
     && kibibyte_count(k: host_capacity_pool_appropriation(instance: lab, pool: ComputeBuildPool)) == kibibyte_count(k: compute_memory_appropriation(instance: lab))
 }
 
-// THE WORKER CAP DOES GOVERN THE SESSION: the session seat and the AgentSessionPool appropriation are the
-// worker cap (8 GiB = 8388608 KiB) x the instance's own belt slots, so the split moved nothing out of the session.
 test fn the_worker_cap_governs_the_session_seat_and_session_pool() -> Bool {
   let lab = srv1_lab_dashboard_instance()
   let pool = session_placement_pool(instance: lab)
@@ -59,15 +47,6 @@ test fn the_worker_cap_governs_the_session_seat_and_session_pool() -> Bool {
     && kibibyte_count(k: host_capacity_pool_appropriation(instance: lab, pool: pool)) == 8388608 * host_capacity_pool_slots(pool: pool)
 }
 
-// THE BELT OBLIGATION UNIT'S MEMORY BUDGET IS NOT THE WORKER-SESSION CAP. The obligation unit runs
-// `gunbc run` entry points (compile, test, publish) in its own cgroup; it is NOT a worker session.
-// The srv1 lab's 8 GiB worker cap must NOT cap the obligation unit. This claim is a DATA check: the
-// obligation budget is its own declared field (belt_obligation_memory_max), equal to its default and
-// distinct from the worker cap. It does NOT execute the unit fold, so it cannot catch the fold reading
-// the wrong field -- that discrimination is the pair of claims below, which call belt_obligation_unit_command
-// and dispatch_review_unit_command and read the rendered MemoryMax. The old conflated field (the obligation
-// unit reading dispatch_worker_memory_max) would OOM the obligation unit at 8 GiB against a measured 9.4-9.7
-// GiB peak (2026-11-08/09); the DATA split is necessary but not sufficient -- see the execution claims below.
 test fn the_obligation_budget_is_not_the_worker_cap() -> Bool {
   let lab = srv1_lab_dashboard_instance()
   let live = srv1_live_dashboard_instance()
@@ -77,13 +56,6 @@ test fn the_obligation_budget_is_not_the_worker_cap() -> Bool {
     && byte_size_count(b: live.belt_obligation_memory_max) == byte_size_count(b: belt_obligation_memory_max_default)
 }
 
-// THE OBLIGATION UNIT RENDERS ITS OWN MEMORYMAX, NOT THE WORKER FIGURE (gunbc.design_argument::witness_one_interface:
-// a witness discriminates at ONE interface -- here, belt_obligation_unit_command -- on the srv1 lab instance). This
-// is the claim that goes RED if the obligation unit's MemoryMax is reverted to read instance.dispatch_worker_memory_max:
-// the fold would then emit MemoryMax=8589934592 (the 8 GiB worker cap), so the obligation-figure membership below
-// fails AND the worker-figure exclusion below fails -- both directions go red on the revert. The heavy inputs
-// (the instance, the unit name, the run bound) are supplied as VALUES; this witness executes the real fold, not a
-// re-derived copy, so the argv it reads IS the production argv.
 test fn the_obligation_unit_renders_its_own_memory_max_not_the_worker_cap() -> Bool {
   let lab = srv1_lab_dashboard_instance()
   match belt_obligation_unit_command(
@@ -104,14 +76,6 @@ test fn the_obligation_unit_renders_its_own_memory_max_not_the_worker_cap() -> B
   }
 }
 
-// THE REVIEW-ROLE UNIT RENDERS ITS OWN BUDGET, NEITHER SIBLING (reviewer/auditor unit, adhoc-cfbbc1c8-885).
-// A reviewer runs the gunbc compiler, not a worker session: the lab's worker cap (8 GiB) sits BELOW the
-// kernel-measured peak (~9-10 GiB anon RSS, srv1 2026-11-12), so the worker figure was never honest for this
-// unit -- and slice admission reserves the reviewer's declared figure per unit. This pins the rendered unit's
-// MemoryMax to EXACTLY instance.belt_reviewer_memory_max, and neither the worker figure nor the obligation
-// figure: the enforced cap and the admitted reservation are the same number, so reserved room can never be
-// less than what the kernel may charge. Together with the obligation claim above, each unit reads its OWN
-// field; wiring any two units to one figure turns one of these claims red.
 test fn the_review_unit_renders_the_reviewer_memory_max() -> Bool {
   let lab = srv1_lab_dashboard_instance()
   match dispatch_review_unit_command(
@@ -135,10 +99,6 @@ test fn the_review_unit_renders_the_reviewer_memory_max() -> Bool {
   }
 }
 
-// THE DECLARED REVIEW BUDGET IS THE HONEST 12 GiB, DISTINCT FROM BOTH SIBLINGS. It must sit above the
-// kernel-observed reviewer peak (~9-10 GiB, srv1 2026-11-12 journal) -- a declared figure below what the
-// workload charges would under-reserve the slice even while admission arithmetic said it fit -- and it is
-// the figure the cohort gate reserves per reviewer.
 test fn the_reviewer_budget_is_the_honest_declared_figure() -> Bool {
   let lab = srv1_lab_dashboard_instance()
   let live = srv1_live_dashboard_instance()

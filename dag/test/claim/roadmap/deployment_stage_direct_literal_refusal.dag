@@ -1,17 +1,5 @@
 module test.claim.roadmap.deployment_stage_direct_literal_refusal
 
-// CONTROL 4b (compile refusal, discriminating): a COMPLETE HostDashboardInstance struct literal --
-// every field supplied exactly as srv1_live_dashboard_instance supplies it -- with `stage:` as the
-// ONLY omitted field. The compiler must refuse it, and the missing-field diagnostic must name 'stage':
-// with every other field present, no other missing-field diagnostic can appear. The positive control
-// (deployment_stage_direct_literal_positive) carries the identical literal with `stage: Prod,` added
-// and must compile and run HELD.
-//
-// Why complete: an earlier fixture omitted ~30 fields, so its refusal listed all of them and would
-// have been refused with or without the stage field -- it did not discriminate. (manager review,
-// 2026-12-12.) The literal below is srv1_live_dashboard_instance's own row, so the ONLY difference
-// between this fixture and the positive is the `stage:` line.
-
 import std.types { Bool, NonEmptyStr, FilePath }
 import gunbc.deployment_risk { srv1_daily_workspace_deployment }
 import gunbc.host.host_layout {
@@ -36,7 +24,6 @@ test fn control_direct_literal_missing_stage() -> Bool {
   let inst = HostDashboardInstance {
     deployment: srv1_daily_workspace_deployment,
     instance_id: srv1_dashboard_live_id,
-    // stage: omitted -- the ONLY field missing from an otherwise complete row.
     host_identity: "srv1" as NonEmptyStr,
     provision_parent_root: "/opt/gunbc" as FilePath,
     instance_root: "/opt/gunbc" as FilePath,

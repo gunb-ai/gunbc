@@ -1,12 +1,5 @@
 module test.claim.roadmap.roadmap_red_control_tree_witness
 
-// EXECUTING WITNESS for gunbc.design_ruling::executed_red_control_names_its_failing_commit (operator,
-// 2026-11-23: "yeah i think you'd have to mention the commit of the known failure basically as data else
-// its not valid"). An executed red control carries red_at (where the witness FAILED) and green_at (where
-// the same witness PASSED) as data. A receipt recorded before the pair existed reads as red tree
-// UNRECORDED: still accepted (never revoked), never valid red evidence, upgraded by an appended
-// RedTreeRecorded event. Each claim below runs the production route.
-
 import std.types { Bool, String, List, NonEmptyStr }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import std.algebra { string_contains }
@@ -28,10 +21,6 @@ import gunbc.roadmap.roadmap_operator_acceptance {
 import gunbc.roadmap.roadmap_event_cli { roadmap_acceptance_record_cli }
 import std.content_hash { content_hash_atom }
 
-// THE PULL REQUEST THE OBSERVATION IS ATTACHED TO, well-formed, so a helper that asks about the RED ARM
-// reaches the arm's own refusal instead of stopping at the guard on the pull-request pair. The pair's
-// refusal arms are witnessed beside the pair, in roadmap_acceptance_evidence_witness
-// (half_a_pull_request_is_refused_..., the_absence_of_a_pull_request_is_admitted_only_for_a_migration_receipt).
 fn pair_url() -> String { "https://github.com/gunb-ai/gunbc/pull/19000" }
 fn pair_head() -> String { "9e0d1c2b3a4f5e6d7c8b9a01234567890fedcba9" }
 
@@ -96,7 +85,6 @@ fn cli_arm_reason(arm: String, red_at: String, green_at: String, red_base: Strin
   }
 }
 
-// A receipt carrying both shas, distinct and well-formed, closes; one that names no failing tree does not.
 test fn a_receipt_with_both_shas_closes() -> Bool {
   roadmap_operator_acceptance_receipt_is_closable(receipt: receipt_with(rc: executed(r: red(), g: green())))
     && red_control_evidence_is_valid_red(e: executed(r: red(), g: green()))
@@ -105,7 +93,6 @@ test fn a_receipt_with_both_shas_closes() -> Bool {
     && !roadmap_operator_acceptance_receipt_is_closable(receipt: receipt_with(rc: executed(r: "ABC", g: green())))
 }
 
-// The recorder refuses a missing --arg red_at= with its own named diagnostic, before it reads or writes anything.
 test fn a_missing_red_at_is_refused_at_the_cli_with_its_diagnostic() -> Bool {
   string_contains(s: cli_reason(red_at: "", green_at: green()), pattern: "--arg red_at= is required")
     && string_contains(s: cli_reason(red_at: red(), green_at: ""), pattern: "--arg green_at= is required")
@@ -119,8 +106,6 @@ test fn red_at_equal_to_green_at_is_refused() -> Bool {
     && red_observation_holds(o: RedObservedOnMain { red_at: red(), green_at: green() })
 }
 
-// An old-format receipt round-trips through the wire as UNRECORDED: byte-identical to the old form, so it
-// still decodes and still reads as accepted, and it is not valid red evidence and not closable.
 test fn an_old_format_receipt_reads_unrecorded_and_is_not_valid_red_evidence() -> Bool {
   let old = acceptance(rc: unrecorded())
   let decoded_unrecorded = match roadmap_event_decode(text: roadmap_event_wire_text(env: old)) {
@@ -137,8 +122,6 @@ test fn an_old_format_receipt_reads_unrecorded_and_is_not_valid_red_evidence() -
     && !roadmap_operator_acceptance_receipt_is_closable(receipt: receipt_with(rc: unrecorded()))
 }
 
-// An appended pair upgrades the standing; a malformed or equal pair is not admitted; a pair on a receipt that
-// already carries one changes nothing. Done stays the receipt alone: the node is accepted throughout.
 test fn an_appended_pair_upgrades_the_unrecorded_receipt() -> Bool {
   let old = acceptance(rc: unrecorded())
   let pair = pair_event(parent: old, r: red(), g: green())
@@ -152,7 +135,6 @@ test fn an_appended_pair_upgrades_the_unrecorded_receipt() -> Bool {
     NodeAccepted { by: _, receipt: _ } => true
     _ => false
   }
-  // THE PRODUCTION READER: the node's standing itself carries the upgraded red control.
   let standing_upgraded = match roadmap_node_standing(envs: [old, pair]) {
     NodeAccepted { by: _, receipt: r } => red_control_evidence_is_valid_red(e: r.red_control) && roadmap_operator_acceptance_receipt_is_closable(receipt: r)
     _ => false
@@ -165,8 +147,6 @@ test fn an_appended_pair_upgrades_the_unrecorded_receipt() -> Bool {
     && admitted && equal_refused && bad_refused && on_executed && still_accepted
 }
 
-// THE PROBE KIND. A probe (a red_at off main) names red_base and the durable ref red-control/<row-id>; the
-// bad shapes are each refused at the recorder with their own diagnostic and are unclosable as data.
 test fn a_probe_without_its_base_or_ref_or_with_a_wrong_ref_is_refused() -> Bool {
   string_contains(s: cli_probe_reason(red_at: red(), green_at: green(), red_base: "", probe_ref: pref()), pattern: "--arg red_base= is required on the probe arm")
     && string_contains(s: cli_probe_reason(red_at: red(), green_at: green(), red_base: base(), probe_ref: ""), pattern: "--arg probe_ref= is required on the probe arm")
@@ -192,13 +172,8 @@ test fn a_well_formed_probe_closes_and_on_main_is_the_visible_default() -> Bool 
            RedObservedOnMain { red_at: _, green_at: _ } => false
          }
          RedObsRefused { cause: _ } => false })
-    // THE ARM IS SAID, NEVER GUESSED: at each edge the arm word is parsed ONCE into a RedKind; "" and a
-    // misspelling are not a standing and are refused. The serve close and the CLI use this same parser, so a
-    // close form with red_base filled but red_kind blank is refused, never silently defaulted to a probe.
     && (match red_kind_parse(word: "") { KindUnrecognized { given: _ } => true  KindNamed { kind: _ } => false })
     && (match red_kind_parse(word: "onmain") { KindUnrecognized { given: _ } => true  KindNamed { kind: _ } => false })
-    // THE CAUSES ARE TYPED: an on_main arm that names a base, and a probe that names no ref, each refuse with
-    // the ONE cause variant that says so — a witness reads the cause, not a hand-written string.
     && (match red_observation_validate(kind: OnMain, red_at: red(), green_at: green(), red_base: base(), probe_ref: "") {
          RedObsRefused { cause: c } => match c { MainNamesBase => true  _ => false }
          RedObsBuilt { observation: _ } => false })
@@ -207,8 +182,6 @@ test fn a_well_formed_probe_closes_and_on_main_is_the_visible_default() -> Bool 
          RedObsBuilt { observation: _ } => false })
 }
 
-// A pair is evidence about the acceptance it was appended after. A later acceptance of the same node that is
-// itself tree-unrecorded must NOT inherit a pair recorded for an earlier acceptance (review 97504).
 test fn a_pair_recorded_for_an_earlier_acceptance_is_not_inherited_by_a_later_one() -> Bool {
   let first = acceptance(rc: unrecorded())
   let pair = pair_event(parent: first, r: red(), g: green())
@@ -218,19 +191,8 @@ test fn a_pair_recorded_for_an_earlier_acceptance_is_not_inherited_by_a_later_on
   !red_control_evidence_is_valid_red(e: inherited) && red_control_evidence_is_valid_red(e: own)
 }
 
-// ── THE LINE, BOTH WAYS ───────────────────────────────────────────────────────────────────────────
-// ONE GRAMMAR, ONE OWNER. The recorder's receipt line used to be WRITTEN by the model and READ by a
-// hand-maintained native seed that kept its own copy of the member names — so when the ruling above made an
-// executed red control carry its red_at/green_at pair, the operator's law wrote a line its own reader
-// refused, and an old-spelling line came back as a value the modeled types had no field for: the run died
-// with an unhandled null where it should have answered in words. Every claim here runs BOTH directions
-// through the readers the fold uses, which is the only shape in which this class of breakage cannot return:
-// what the law can spell, the law must be able to read, and what it cannot read must say WHICH member it
-// could not read.
-
 fn line_of(rc: RedControlEvidence) -> String { roadmap_operator_acceptance_receipt_line(receipt: receipt_with(rc: rc)) }
 
-// The line, put back through the reader and re-spelled: byte-identical, or the claim is false.
 fn line_back(line: String) -> String {
   match roadmap_operator_acceptance_line_parse(text: line) {
     AcceptanceLineRefused { reason: _ } => ""
@@ -248,8 +210,6 @@ fn line_refusal(line: String) -> String {
   }
 }
 
-// A line spelled by hand, so the claim does not only test the writer's own output. `observation` is the
-// members the ruling requires, inserted into the red control the way the wire spells them.
 fn line_spelling(observation: String) -> String {
   join(["{\"variant\":\"acceptance_recorded\",\"receipt\":{\"node\":\"tree-node\",\"criteria_digest\":\"3502539e920d9e40\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.claim.roadmap.roadmap_red_control_tree_witness\",\"witness_fn\":\"fixture\",\"executed_on\":\"2026-11-23\"", observation, "},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"fixture-artifact\",\"further_artifacts\":[]},\"accepted_by\":\"briansrls\",\"accepted_on\":\"2026-11-23\"}}"], "")
 }
@@ -257,7 +217,6 @@ fn line_spelling(observation: String) -> String {
 fn pair_members() -> String { ",\"red_at\":\"a1b2c3d4e5f60718293a4b5c6d7e8f9012345678\",\"green_at\":\"0f1e2d3c4b5a69788796a5b4c3d2e1f001234567\"" }
 fn probe_members() -> String { ",\"red_kind\":\"probe\",\"red_at\":\"a1b2c3d4e5f60718293a4b5c6d7e8f9012345678\",\"green_at\":\"0f1e2d3c4b5a69788796a5b4c3d2e1f001234567\",\"red_base\":\"1111111111111111111111111111111111111111\",\"probe_ref\":\"red-control/row-1\"" }
 
-// What the recorder answers for a given line, arm and pair — the production route, refusal words included.
 fn cli_line_reason(line: String, arm: String, r: String, g: String, b: String, ref: String) -> String {
   match roadmap_acceptance_record_cli(repo_root: "/nonexistent", receipt_line: line, pr_url: pair_url(), head_sha: pair_head(), author: "", red_kind: arm, red_at: r, green_at: g, red_base: b, probe_ref: ref) {
     ExitFailure { code: _, reason: rr } => rr
@@ -265,7 +224,6 @@ fn cli_line_reason(line: String, arm: String, r: String, g: String, b: String, r
   }
 }
 
-// A receipt the operator's law can spell comes back through the reader as the same bytes, on both arms.
 test fn the_line_the_law_writes_is_the_line_the_law_reads() -> Bool {
   let main_line = line_of(rc: executed(r: red(), g: green()))
   let probe_line = line_of(rc: probe_ev(r: red(), b: base(), g: green(), ref: pref()))
@@ -273,22 +231,12 @@ test fn the_line_the_law_writes_is_the_line_the_law_reads() -> Bool {
     && line_back(main_line) == main_line && line_back(probe_line) == probe_line
 }
 
-// THE OLD-SPELLING LINE IS READ, NOT CRASHED ON, and is not red evidence: a row written before the pair
-// existed holds the unrecorded standing (never revoked, never valid), which is what an upgrade event is for.
-// THE PRE-RULING LINE STILL READS. A line written before the ruling carries a red control with witness,
-// function and date and NO observation members — the readers read that as the standing it holds,
-// RedControlTreeUnrecorded, and do not refuse it as an unknown shape (it is a year of durable records; the
-// decode is the same authority for every reader). The recorder then refuses to record it AS AN ACCEPTANCE
-// WITH RED EVIDENCE, in the words that name what is missing — which is the ruling's "named diagnostic", and
-// the upgrade path stays open: the appended observation claim, not a rewrite.
 test fn the_pre_ruling_line_reads_as_the_standing_it_holds() -> Bool {
   let old_line = line_spelling(observation: "")
   line_refusal(old_line) == "parsed"
     && string_contains(s: cli_line_reason(line: old_line, arm: "on_main", r: red(), g: green(), b: "", ref: ""), pattern: "does not carry the red observation")
 }
 
-// THE REFUSAL NAMES WHAT TO REPAIR: a line with no observation is told which members to add for the arm the
-// arguments named, and a line whose observation disagrees is told which member differs, with both values.
 test fn a_mismatched_red_control_names_the_members_to_repair() -> Bool {
   let old_line = line_spelling(observation: "")
   let main_line = line_spelling(observation: pair_members())
@@ -299,16 +247,11 @@ test fn a_mismatched_red_control_names_the_members_to_repair() -> Bool {
     && string_contains(s: cli_line_reason(line: main_line, arm: "probe", r: red(), g: green(), b: base(), ref: pref()), pattern: "red_kind (line \"on_main\", argument \"probe\")")
 }
 
-// A line that carries the pair is READ on both arms and reaches the route beneath, which refuses for its own
-// reason (here: no instance is rooted at the probe path). Before the fix the pair-carrying line never got
-// this far — the reader refused it as an unknown field.
 test fn a_line_carrying_the_pair_is_read_and_reaches_the_route() -> Bool {
   string_contains(s: cli_line_reason(line: line_spelling(observation: pair_members()), arm: "on_main", r: red(), g: green(), b: "", ref: ""), pattern: "no dashboard instance is rooted at")
     && string_contains(s: cli_line_reason(line: line_spelling(observation: probe_members()), arm: "probe", r: red(), g: green(), b: base(), ref: pref()), pattern: "no dashboard instance is rooted at")
 }
 
-// HALF AN OBSERVATION IS REFUSED WITH THE WORD THAT NAMES IT — the ruling's "named diagnostic" for a missing,
-// malformed or equal pair, on every arm of it.
 test fn a_half_spelled_observation_is_refused_with_its_own_words() -> Bool {
   string_contains(s: line_refusal(line_spelling(observation: ",\"red_at\":\"a1b2c3d4e5f60718293a4b5c6d7e8f9012345678\"")), pattern: "names the commit it passed on too")
     && string_contains(s: line_refusal(line_spelling(observation: ",\"green_at\":\"0f1e2d3c4b5a69788796a5b4c3d2e1f001234567\"")), pattern: "names the commit it FAILED on too")
@@ -319,8 +262,6 @@ test fn a_half_spelled_observation_is_refused_with_its_own_words() -> Bool {
     && string_contains(s: line_refusal(line_spelling(observation: ",\"red_at\":\"a1b2c3d4e5f60718293a4b5c6d7e8f9012345678\",\"green_at\":\"0f1e2d3c4b5a69788796a5b4c3d2e1f001234567\",\"probe_ref\":\"red-control/row-1\"")), pattern: "belong to the probe arm")
 }
 
-// THE ARM IS SAID, NEVER GUESSED. The recorder takes --arg red_kind=; the word is from a closed set, and a member
-// of the other arm is refused rather than quietly ignored.
 test fn the_recorder_refuses_an_arm_it_was_not_told_or_a_member_it_did_not_ask_for() -> Bool {
   string_contains(s: cli_line_reason(line: "", arm: "sideways", r: red(), g: green(), b: "", ref: ""), pattern: "--arg red_kind= is required and must be on_main or probe")
     && string_contains(s: cli_line_reason(line: "", arm: "on_main", r: red(), g: green(), b: base(), ref: ""), pattern: "the on_main arm names none")

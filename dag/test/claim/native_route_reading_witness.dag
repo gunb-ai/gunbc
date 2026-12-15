@@ -39,6 +39,10 @@ import gunbc.roadmap.native_route_reading {
   StageLowered,
   StageResolved,
   NativeRouteReading,
+  ReadingDerivation,
+  TreeFromCheckout,
+  BaseFromFirstParent,
+  ClassFromAncestry,
   ReadingBasis,
   RunDirPath,
   SeedBinarySha256,
@@ -1131,7 +1135,7 @@ fn below_three(n: Int) -> Bool {
   }
 }
 
-fn disclosures_are_distinct(rows: List<NonEmptyStr>) -> Bool {
+fn disclosures_are_distinct(rows: List<ReadingDerivation>) -> Bool {
   match rows.first() {
     Absent => true
     Present { value: v } => no_disclosure_equals(rows: rows.skip(n: 1), v: v)
@@ -1139,7 +1143,7 @@ fn disclosures_are_distinct(rows: List<NonEmptyStr>) -> Bool {
   }
 }
 
-fn no_disclosure_equals(rows: List<NonEmptyStr>, v: NonEmptyStr) -> Bool {
+fn no_disclosure_equals(rows: List<ReadingDerivation>, v: ReadingDerivation) -> Bool {
   match rows.first() {
     Absent => true
     Present { value: x } => !(x == v) && no_disclosure_equals(rows: rows.skip(n: 1), v: v)
@@ -1165,7 +1169,7 @@ fn expected_derived_count(seq: Int) -> Int {
   }
 }
 
-fn with_fields_derived(r: NativeRouteReading, rows: List<NonEmptyStr>) -> NativeRouteReading {
+fn with_fields_derived(r: NativeRouteReading, rows: List<ReadingDerivation>) -> NativeRouteReading {
   NativeRouteReading {
     seq: r.seq,
     node: r.node,
@@ -1201,28 +1205,28 @@ test fn witness_the_disclosure_floor_refuses_thin_or_repeated_disclosure() -> Bo
   let honest = with_fields_derived(
     r: unpinned,
     rows: list_snoc_item(
-      xs: list_snoc_item(xs: list_snoc_item(xs: [], item: "seed=from host-facts" as NonEmptyStr),
-        item: "base=from git" as NonEmptyStr),
-      item: "tree=from git" as NonEmptyStr),
+      xs: list_snoc_item(xs: list_snoc_item(xs: [], item: TreeFromCheckout),
+        item: BaseFromFirstParent),
+      item: ClassFromAncestry),
   )
   let thin = with_fields_derived(
     r: unpinned,
-    rows: list_snoc_item(xs: list_snoc_item(xs: [], item: "seed=from host-facts" as NonEmptyStr),
-      item: "base=from git" as NonEmptyStr),
+    rows: list_snoc_item(xs: list_snoc_item(xs: [], item: TreeFromCheckout),
+      item: BaseFromFirstParent),
   )
   let repeated = with_fields_derived(
     r: unpinned,
     rows: list_snoc_item(
-      xs: list_snoc_item(xs: list_snoc_item(xs: [], item: "seed=from host-facts" as NonEmptyStr),
-        item: "seed=from host-facts" as NonEmptyStr),
-      item: "seed=from host-facts" as NonEmptyStr),
+      xs: list_snoc_item(xs: list_snoc_item(xs: [], item: TreeFromCheckout),
+        item: TreeFromCheckout),
+      item: TreeFromCheckout),
   )
   let pinned_short = with_fields_derived(
     r: with_seq_and_class(r: fixture_main_row(), seq: 13, tree: MainLineCommit),
     rows: list_snoc_item(
-      xs: list_snoc_item(xs: list_snoc_item(xs: [], item: "seed=from host-facts" as NonEmptyStr),
-        item: "base=from git" as NonEmptyStr),
-      item: "tree=from git" as NonEmptyStr),
+      xs: list_snoc_item(xs: list_snoc_item(xs: [], item: TreeFromCheckout),
+        item: BaseFromFirstParent),
+      item: ClassFromAncestry),
   )
   row_discloses_its_derived_fields(r: honest)
     && !row_discloses_its_derived_fields(r: thin)

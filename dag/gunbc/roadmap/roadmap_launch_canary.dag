@@ -9,12 +9,6 @@ import gunbc.roadmap.roadmap_execution_contract {
   gunbc_claim_execution_contract,
 }
 
-// THE TWO-NODE CANARY OF THE ROADMAP LAUNCH MVP, DECLARED INERT (RLM-0 of
-// docs/plans/roadmap-launch-mvp-plan.md (deleted 2026-11-08)). Nothing here is a row of gunbc.roadmap.roadmap_authority: the
-// identities, contract and edge are declared once, here, and consumed by the synthetic fixture
-// graph at test.claim.roadmap.roadmap_launch_canary_witness today and by the live authority at RLM-3.
-// The identities are minted per gunbc.roadmap.roadmap_model roadmap_node_identity_law, so RLM-3 adds the
-// nodes by reference rather than re-minting them, and every RLM-4..6 receipt binds these values.
 data roadmap_launch_canary_parent_id: NonEmptyStr = "roadmap-launch-canary"
 
 data roadmap_launch_canary_child_id: NonEmptyStr = "roadmap-launch-canary-followup"
@@ -33,9 +27,6 @@ fn roadmap_launch_canary_child_node_id() -> RoadmapNodeId {
   roadmap_launch_canary_nid(s: roadmap_launch_canary_child_id as String)
 }
 
-// The one dependency of the MVP: the child depends on the parent's ACCEPTED completion, decided
-// by the same gunbc.roadmap.roadmap_spawner predicates the live page and belt consume (node_dep_done over
-// node_closes_dependency) -- never re-implemented beside them.
 fn roadmap_launch_canary_edge() -> RoadmapEdge {
   RoadmapEdge {
     child: roadmap_launch_canary_child_node_id(),
@@ -43,11 +34,6 @@ fn roadmap_launch_canary_edge() -> RoadmapEdge {
   }
 }
 
-// THE PINNED ORACLE. The entry is the file the pin's digest covers; the function is the claim the
-// verifier runs. Both are literals here because a ValidationOperation carries a path and a name,
-// not a declaration reference -- the verifier's declaration scan
-// (gunbc.roadmap.roadmap_validation_oracle validation_oracle_declaration_count) is what joins the name to
-// exactly one declaration at verification time.
 data roadmap_launch_canary_oracle_entry: FilePath = "dag/test/manual/roadmap_launch_canary_oracle.dag" as FilePath
 
 data roadmap_launch_canary_oracle_function: NonEmptyStr = "roadmap_launch_canary_oracle_completed" as NonEmptyStr
@@ -59,13 +45,6 @@ fn roadmap_launch_canary_execution_contract() -> WorkItemExecutionContract {
   )
 }
 
-// Ticket prose still names the intended sentinel path. That is not AttemptPathScope.
-// Production contracts, including this canary, bind PathsUnrestricted. The PathsAllowed
-// production consumer is paths_allowed_production_consumer_frontier.
-
-// The acceptance criteria of the parent, in the ticket carrier the live authority uses, so the
-// criteria digest RLM-3..6 bind is gunbc.roadmap.roadmap_model roadmap_criteria_digest over exactly these
-// fields (brief, red_control, handback) -- one producer, no transcribed number.
 fn roadmap_launch_canary_ticket() -> TicketFields {
   TicketFields {
     headline: "Roadmap launch canary: flip one sentinel",
@@ -90,12 +69,6 @@ fn roadmap_launch_canary_criteria_digest_hex() -> String {
   roadmap_launch_canary_criteria_digest().digest as String
 }
 
-// THE CANARY'S DISPATCH FACTS. The canary nodes must satisfy every readiness fact a real node
-// satisfies, or the admission's admit-path witnesses stop exercising the full predicate and the
-// suite goes green without an inhabitance claim (gunbc.design_argument::witness_one_interface standing rule: deleting the integration
-// must make a control fail). They are the roots of their own synthetic graph.
 fn roadmap_launch_canary_parent_lineage() -> NodeParent? {
   Present { value: AdmittedRoot }
 }
-
-

@@ -1,59 +1,5 @@
 module gunbc.roadmap.roadmap_silent_claim
 
-// THE SILENT-CLAIM READ (roadmap-silent-claim), the second leaf of stage 2 of
-// node://dispatched-claims-close-with-one-terminal-entry (gunbc.plans.findings_reach_a_replan), under
-// gunbc.design_ruling::escalation_is_one_procedure_at_every_level_and_replans_are_work_items_2026_12_10.
-// The node's boundary: "A claim open past its declared deadline is an escalation source of the replan
-// classifier -- a worker that goes silent is a signal, not an absence." Its red control: "a claim with no
-// terminal entry past its deadline is reported as an escalation, NEVER AS NOTHING." This unit is the read
-// that makes that sentence executable: it answers, for one claim at one date, the seven-way ClaimStanding
-// (gunbc.roadmap.roadmap_event_log), and mints the classifier's typed source from it.
-//
-// WHAT EACH PART OF THE ANSWER IS READ FROM -- this unit derives NOTHING that an upstream unit already
-// answers (gunbc.design_argument::single_authority); it imports every part:
-//   * OPEN OR CLOSED: ONLY the claim-ledger law of stage 1 -- gunbc.roadmap.roadmap_event_log
-//     claim_is_open, whose none answer is carried out of claim_settlement's OWN ClaimHistoryUnestablished
-//     arm. This unit never walks the chain to decide settlement, never counts terminal entries, and never
-//     overrides the law to recover a count the history cannot support: an unestablished history leaves as
-//     unestablished. (The node's stage-1 handback made this law the single home of that question, and this
-//     unit is its first production consumer.)
-//   * THE DECLARED DEADLINE: the working-day PRIOR the plan declared for the GRAIN the claim binds --
-//     gunbc.roadmap.roadmap_decomposition::piece_member_days for an AtPath claim, its stages_leaf_days for
-//     a Pathless one, over the one decomposition the item declares (zero rows or two rows refuses: taking
-//     the "first" of two plans would fabricate a deadline). Claimed carries no date and no deadline, and
-//     nothing in the event log names one; the plan is what declared how long this work was to take. That is
-//     the same prior roadmap_schedule_from_now::price_one_hold subtracts elapsed days from, and
-//     roadmap_leaf_realized_duration::prior_exhausted is the ONE law both readers ask about exhaustion --
-//     this unit does not re-write `prior - elapsed <= 0`, which is how this lineage drifted twice before
-//     (review 38602).
-//   * THE DAY THE CLAIM WAS TAKEN UP: the event's own recorded_at, admitted exactly the way #16709 admits
-//     it -- roadmap_leaf_realized_duration::claim_day, i.e. extdeps.units.iso8601_calendar's whole-second
-//     UTC parser crossed to a calendar day by the calendar's own day length. A stamp this path refuses
-//     leaves ClaimClockUnreadable for THAT claim; it never blanks the item's other claims and it is never
-//     zero days.
-//   * HOW MANY WORKING DAYS HAVE ELAPSED: gunbc.roadmap.roadmap_schedule_calendar::working_days_between,
-//     the Monday..Friday week rule, counted from (but not including) the claimed day -- the count
-//     realized_span hands the Gantt. Working days, never hours; NO holiday calendar exists anywhere in this
-//     repository, so a count here means "working days (Mon-Fri, no holiday calendar)", the same note the
-//     calendar and #16709 carry.
-//   * WHAT MEETS A REPLAN CRITERION: never decided here. gunbc.roadmap.roadmap_silent_claim mints the
-//     source; gunbc.roadmap.roadmap_event_log::meets_replan_criterion decides it from the standing's type.
-//
-// WHY THE UNPRICED AND THE UNESTABLISHED ARE NOT "WITHIN". A claim whose grain the plan prices no number
-// for has no deadline to be inside: answering "within" would be a verdict the plan never authorized, and
-// the node's control names it as its own case. A claim the ledger cannot answer is neither open nor closed
-// (stage 1's law refuses both), so it is reported as unestablished with the law's own reason and is counted
-// by no consumer as either. Each of those reaches the classifier as its OWN variant, so "no escalation" is
-// never the shape a refusal or an unpriced plan takes.
-//
-// WHY THIS UNIT IS NOT INSIDE gunbc.roadmap.roadmap_event_log: the deadline needs
-// gunbc.roadmap.roadmap_decomposition, and roadmap_decomposition -> gunbc.roadmap.roadmap_authority ->
-// roadmap_event_log is a cycle; the carriers therefore live in the log module (where the classifier is) and
-// the read lives here, above both. Its consumers are production, not witnesses:
-// gunbc.roadmap.roadmap_work_item_projection serves each of an item's claims with its standing and with
-// what the classifier makes of it, and that classifier call is meets_replan_criterion's first production
-// caller.
-
 import std.types { String, Int, Bool, List }
 import std.list { first_where }
 import gunbc.roadmap.roadmap_model { RoadmapNodeId, LeafPath, ClaimGrain, Pathless, AtPath }
@@ -79,26 +25,10 @@ import gunbc.roadmap.roadmap_schedule_calendar { working_days_between, days_betw
 import gunbc.roadmap.roadmap_leaf_realized_duration { claim_day, prior_exhausted }
 import extdeps.units.iso8601_calendar { Iso8601CivilDate }
 
-// ─── THE DECLARED DEADLINE, READ FROM THE PLAN ────────────────────────────────────────────────
-
-// WHAT THE PLAN DECLARED about the grain one claim binds: its working-day prior, or the typed reason it
-// declared no number at all. Two arms because "the plan said N days" and "the plan said nothing" are the
-// distinction the whole leaf turns on; the second is never collapsed into the first with N := 0 (a
-// fabricated deadline would make every unpriced claim overdue on the day it was claimed) nor with N :=
-// some default (fail_closed: no plausible output is fabricated).
 type DeclaredClaimDeadline
   = DeadlineDeclared { working_days: Int }
   | DeadlineUndeclared { cause: ClaimDeadlineUndeclaredCause }
 
-// THE DEADLINE OF ONE CLAIM, read from the decomposition that prices the grain its own grain field names.
-// The item's decomposition is read ONCE and its rows counted: zero rows is "nobody planned this item" and
-// more than one is "the plan is ambiguous", neither of which may be resolved by picking a row -- a claim's
-// deadline cannot depend on which of two plans a fold happened to take first.
-//
-// An AtPath grain whose leaf names ANOTHER item is not priced either: this item's plan does not contain
-// that leaf, and the claim's admission (roadmap_decomposition's LeafWrongItem refusal) already refuses such
-// a claim at append -- a historical log can still hold one, and it reports undeclared rather than reading
-// another item's prior onto it.
 fn declared_claim_deadline(item: RoadmapNodeId, grain: ClaimGrain) -> DeclaredClaimDeadline {
   let rows = decomposition_for(node: item)
   match rows.first() {
@@ -126,19 +56,11 @@ fn declared_claim_deadline(item: RoadmapNodeId, grain: ClaimGrain) -> DeclaredCl
   }
 }
 
-// ─── THE CLAIM ENTRY THE READ SPEAKS OF ───────────────────────────────────────────────────────
-
-// THE CLAIM'S OWN MEMBERS, read out of the log: the grain it binds and the envelope that carries its
-// stamp. Three arms because the id can name nothing, or name an event that is not a claim -- and the
-// law's own refusal vocabulary (ClaimHistoryNoSuchEntry / ClaimHistoryEntryNotClaimed) is what a refusal
-// here carries, so the read never invents a second grammar for "that is not the claim you asked about".
 type ClaimedEntryRead
   = ClaimedEntryOf { grain: ClaimGrain, envelope: RoadmapEventEnvelope }
   | ClaimedEntryAbsent { entry: RoadmapEventId }
   | ClaimedEntryNotClaimed { entry: RoadmapEventId }
 
-// THE KIND JUDGED, sealed: every RoadmapEventKind variant is named, so adding a kind is a compile-time
-// decision here rather than a wildcard that would let a new kind be read as a claim.
 fn claimed_entry_read(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> ClaimedEntryRead {
   match first_where(envs, e => (e.id as String) == (claim as String)) {
     Absent => ClaimedEntryAbsent { entry: claim }
@@ -164,9 +86,6 @@ fn claimed_entry_read(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -
   }
 }
 
-// THE SAME JUDGMENT AS A PREDICATE, for the consumers that walk an item's log for its claims. It matches
-// the three arms above rather than re-matching the kinds, so there is one answer to "is this envelope the
-// Claimed being read".
 fn claimed_entry_is_a_claim(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> Bool {
   match claimed_entry_read(envs: envs, claim: claim) {
     ClaimedEntryOf { grain: _, envelope: _ } => true
@@ -175,10 +94,6 @@ fn claimed_entry_is_a_claim(envs: List<RoadmapEventEnvelope>, claim: RoadmapEven
   }
 }
 
-// WHY THE LEDGER REFUSED, in the law's OWN vocabulary. claim_is_open answers none exactly when
-// claim_settlement answers ClaimHistoryUnestablished (its own match says so), so the five other arms are
-// unreachable from this call site; they are written because the match is sealed, and each answers with the
-// law's reason for a chain it could not walk -- never an open, never a closed, never a silence.
 fn ledger_refusal_reason(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> ClaimHistoryUnestablishedReason {
   match claim_settlement(envs: envs, claim: claim) {
     ClaimHistoryUnestablished { reason } => reason
@@ -190,13 +105,6 @@ fn ledger_refusal_reason(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId
   }
 }
 
-// ─── THE READ ─────────────────────────────────────────────────────────────────────────────────
-
-// ONE CLAIM'S STANDING AT ONE DATE. The ledger answers FIRST, before any clock or any plan is asked: an
-// unestablished history must never be reached by the calendar path, because a fork or a gap says nothing
-// about whether the claim is open, and "the calendar could not tell" would be the silent absence the node's
-// red control forbids. Openness is asked of claim_is_open -- the claim law's own predicate -- and a closed
-// claim leaves with the law's OWN ClaimSettlement value, so what settled it stays the law's answer.
 fn silent_claim_standing(
   envs: List<RoadmapEventEnvelope>,
   claim: RoadmapEventId,
@@ -210,13 +118,6 @@ fn silent_claim_standing(
   }
 }
 
-// THE CLAIM'S OWN ITEM, and the envelopes the law is asked over. The claim ledger law answers over ONE item's
-// causal chain: `roadmap_node_standing` and `roadmap_event_causal_chain` admit exactly one chain from the
-// envelopes they are handed, so a reader that holds the WHOLE log — every node's events at once, the shape the
-// served projection and any log-wide sweep walk — must not hand that to the law, or every claim on every node
-// would read as a fork. The scope is taken from the claim's own entry event, so it is a fact of the log rather
-// than a filter this unit invents; an id the log does not hold is passed through untouched and the law's own
-// refusal is what leaves. This scopes the INPUT; it decides nothing about settlement.
 fn claim_item_envs(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> List<RoadmapEventEnvelope> {
   match (filter(envs, e => (e.id as String) == (claim as String))).first() {
     Absent => envs
@@ -226,17 +127,12 @@ fn claim_item_envs(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> L
   }
 }
 
-// THE OPEN CLAIM, asked what its plan declared and what the calendar has since counted. The order is the
-// fail-closed order: the entry, then its stamp, then the direction of the span, then the plan's number,
-// then -- and only then -- the exhaustion comparison, which is the Gantt's own law (prior_exhausted).
 fn silent_open_claim_standing(
   envs: List<RoadmapEventEnvelope>,
   claim: RoadmapEventId,
   read_on: Iso8601CivilDate,
 ) -> ClaimStanding {
   match claimed_entry_read(envs: envs, claim: claim) {
-    // Defensive: the law answered open, which it only does for the Claimed it recognizes. Its own reason
-    // is what leaves, not a summary.
     ClaimedEntryAbsent { entry: _ } => ClaimStandingUnestablished {
       claim: claim, reason: ClaimHistoryNoSuchEntry { entry: claim } }
     ClaimedEntryNotClaimed { entry: _ } => ClaimStandingUnestablished {
@@ -246,8 +142,6 @@ fn silent_open_claim_standing(
         Absent => ClaimClockUnreadable { claim: claim, recorded_at: envelope.event.recorded_at }
         Present { value: claimed_on } =>
           if days_between(from: claimed_on, to: read_on) < 0 {
-            // The span runs backwards: the calendar's answer, carried as its own arm rather than as zero
-            // elapsed days, which would read as "on time" for a claim from the future.
             ClaimDayAfterRead { claim: claim, claimed_on: claimed_on, read_on: read_on }
           } else {
             match declared_claim_deadline(item: envelope.event.node, grain: grain) {
@@ -273,10 +167,6 @@ fn silent_open_claim_standing(
   }
 }
 
-// THE TYPED ESCALATION SOURCE for one claim: the standing, carried whole into the classifier's
-// FromClaimStanding arm. Every standing becomes a source -- including the unpriced and the unestablished --
-// because the red control's "never as nothing" is about the REPORT, and only the classifier's own answer
-// (meets_replan_criterion, which reads the variant alone) ever says whether it meets.
 fn silent_claim_escalation(
   envs: List<RoadmapEventEnvelope>,
   claim: RoadmapEventId,
@@ -285,23 +175,10 @@ fn silent_claim_escalation(
   FromClaimStanding { standing: silent_claim_standing(envs: envs, claim: claim, read_on: read_on) }
 }
 
-// THE SAME CARRIER FOR A STANDING SOMEONE ALREADY HAS. A consumer that has just read the standing hands it
-// over instead of asking this module to read the ledger, the claim's recorded_at day and the plan a SECOND
-// time for a claim it has already stood up -- the served projection is that consumer (it reads every
-// standing of the item once, then classifies each from the value in hand). Same arm, same carrier, no second
-// read: the escalation carries the standing the LAW answered with, so nothing is re-decided on the way.
 fn silent_claim_escalation_of_standing(standing: ClaimStanding) -> ReplanEscalation {
   FromClaimStanding { standing: standing }
 }
 
-// EVERY CLAIM AN ITEM'S OWN LOG RECORDS, each with its standing, at one date. This is what the served
-// work-item projection reads, so a claim cannot fall out of the view: it is not filtered to the overdue
-// ones, not filtered to the open ones, and never widened when the ledger refuses -- a refused claim leaves
-// as ClaimStandingUnestablished, counted as its own row rather than going quiet.
-//
-// The rows come out in the order the envelopes were READ; no verdict depends on that order. Settlement is
-// answered by the claim law over the ADMITTED CAUSAL CHAIN (stage 1), and the day counts come from dates,
-// so listing order can move a row's position and nothing else.
 fn silent_claim_standings_of_item(
   envs: List<RoadmapEventEnvelope>,
   item: RoadmapNodeId,
@@ -313,12 +190,6 @@ fn silent_claim_standings_of_item(
   map(claimed, e => silent_claim_standing(envs: item_envs, claim: e.id, read_on: read_on))
 }
 
-// ─── THE TWO DAY COUNTS, FOR A SERVED CONSUMER ─────────────────────────────────────────────────
-
-// THE DECLARED PRIOR, when the standing is one of the two priced arms. Absent is not a zero and not a
-// "within": it says this standing is one where no prior was ever in play (undeclared, unestablished,
-// unreadable clock, backwards span) or where the ledger answered the claim closed -- so a served row
-// writes null and a reader can tell "the plan priced this" from "the plan priced nothing".
 fn claim_declared_working_days(standing: ClaimStanding) -> Int? {
   match standing {
     ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: declared, elapsed_working_days: _ } =>
@@ -333,8 +204,6 @@ fn claim_declared_working_days(standing: ClaimStanding) -> Int? {
   }
 }
 
-// THE ELAPSED COUNT, on the same condition and for the same reason: a count exists only where a day was
-// ever started and a prior was ever declared.
 fn claim_elapsed_working_days(standing: ClaimStanding) -> Int? {
   match standing {
     ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: elapsed } =>

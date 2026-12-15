@@ -20,8 +20,6 @@ fn node_evidence_present(rn: RoadmapNode, merged: List<Int>) -> Bool {
   item_is_done(item: rn.line, merged: merged)
 }
 
-// The suffix a row with implementation evidence carries while it has no acceptance receipt: the
-// acceptance history, not the row, is what closes a node, so the label names the receipt it waits on.
 fn acceptance_pending_suffix_inlines(rn: RoadmapNode, merged: List<Int>) -> List<MarkdownInline> {
   if node_evidence_present(rn: rn, merged: merged) {
     [TextInline { text: " — ⏳ awaiting an acceptance receipt" }]
@@ -52,13 +50,6 @@ fn refs_inlines(prs: List<Int>) -> List<MarkdownInline> {
 fn desc_inlines(description: String) -> List<MarkdownInline> {
   if description == "" { [] } else { [TextInline { text: concat(" ", description) }] }
 }
-
-// A reader of ROADMAP.md kept asking what a row actually accomplishes, and the answer was already
-// on the row — displaced_cost, the pain that goes away — but the markdown projection never rendered
-// it, so only the scope sentence showed. Rendering it here is a projection fix, not a new field:
-// the authority still states the reason exactly once. An empty reason renders nothing rather than a
-// dangling label, so a row that has not stated its why is visibly missing it instead of quietly
-// padded.
 
 fn why_clause(t: TicketFields) -> String {
   if t.displaced_cost == "" { "" } else { concat(" Why: ", t.displaced_cost) }
@@ -113,10 +104,6 @@ fn node_inlines(rn: RoadmapNode, graph: MarkdownTreeGraph) -> List<MarkdownInlin
   )
 }
 
-// A group's tree, indexed once where the group is projected: every node's parents (its dependency
-// line, and whether it is top-level) and every node's primary children (its nested list). The walk
-// below asked both questions of the whole edge list per node, which made the projection nodes x
-// edges (gunbc.roadmap.roadmap_model roadmap_parent_index, roadmap_primary_children_index).
 type MarkdownTreeGraph {
   parents: Map<String, List<RoadmapNodeId>>
   children: Map<String, List<RoadmapNode>>
@@ -149,12 +136,6 @@ fn task_item_for(rn: RoadmapNode, graph: MarkdownTreeGraph, merged: List<Int>, f
   } else {
     [para]
   }
-  // No row decides its own box. At base the only thing that checked it was supersession — the second
-  // home this change deletes — and an accepted node never reaches this line at all, because the event
-  // log's standing removes it from the emitted document first (gunbc.roadmap.roadmap_authority
-  // frontier_sets_projection, witness: gunbc.test.claim.roadmap.roadmap_event_log_witness
-  // a_retired_node_leaves_the_plan_the_way_an_accepted_one_does). What a row may still say is whether
-  // its implementation evidence has landed, and that shows as the awaiting-receipt suffix below.
   task_item_with(done: false, blocks: blocks)
 }
 
