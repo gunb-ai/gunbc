@@ -132,12 +132,11 @@ import gunbc.witness.compiler_gate_workflow {
 }
 import gunbc.workflow_capability_closure { capability_neutral }
 import v2.std.diagnostic { outcome_accepted_value }
-import std.algebra { string_contains, list_head, empty_map, map_insert, fold_list, list_append, FreeMonoid }
+import std.algebra { string_contains, list_head, empty_map, map_insert, fold_list, list_append }
 import gunbc.parse_verdict_schema {
   parse_verdict_standing, Reused, MissIdentityMismatch, MissIdentityAbsent, MissDigestUnseen,
 }
 import v2.std.read_set { ReadSetDigestAccepts, DigestAcceptsRecorded }
-import v2.cli.compile_cli { v2_cli_parse, CliPlanParsed, CliPlanRefused }
 
 // --------------------------------------------------------------------------
 // Helpers. Reads are pure: builders, the guard tree, the committed workflow text.
@@ -351,24 +350,6 @@ fn walk_effective_outcome(scenario: SaveRunScenario) -> String {
 fn producer_self_outcome(scenario: SaveRunScenario) -> String {
   if scenario.identity_producer == "missing" { "skipped" }
   else { if scenario.identity_producer == "stale" { "success" } else { "success" } }
-}
-
-// EXECUTE the REAL argument parser (v2.cli.compile_cli v2_cli_parse) on a parse-population invocation, so the
-// identity refusal/acceptance is ESTABLISHED by the shipped parser rather than assumed. A --compiler immediately
-// followed by an OPTION is a MISSING value -> CliPlanRefused (reason cli_compiler_missing_value); any other token is
-// a supplied value -> the plan parses. These are the ground truth the walk's effective outcome is read against.
-fn cli_parser_refused_missing_compiler(argv: FreeMonoid<String>) -> Bool {
-  match v2_cli_parse(argv: argv) {
-    CliPlanRefused { reason: r, detail: _ } => r == ^cli_compiler_missing_value
-    _ => false
-  }
-}
-
-fn cli_parser_accepted(argv: FreeMonoid<String>) -> Bool {
-  match v2_cli_parse(argv: argv) {
-    CliPlanParsed { verb: _ } => true
-    _ => false
-  }
 }
 
 // The bound prior-step outcome for a real step, matched by its id (present ids) then by step_name (none ids).
@@ -869,53 +850,47 @@ test fn the_failed_walk_skips_the_save_under_both_models() -> Bool {
     && (proposed_save_runs(pre: pre, scenario: walk_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
 }
 
-// A MISSING COMPILER IDENTITY IS REFUSED BY THE REAL CLI PARSER, AND THE EFFECTIVE SAVE REFUSES (both models).
-// The walk feeds `--compiler` from steps.emit_build_v2_native_cli.outputs.compiler_identity (witnesses.yml
-// L1036-1056). The REAL argument parser (v2.cli.compile_cli v2_cli_parse) is EXECUTED here: when an OPTION follows
-// --compiler -- exactly what a producer that emitted NOTHING leaves (the value slot is --write-identity) -- the parser
-// REFUSES with reason cli_compiler_missing_value. So the walk step exits non-zero, the prepended success() reddens,
-// the SHIPPED model SKIPS the save, and the PROPOSED model refuses (its named walk term is not 'success' and the
-// success() fold is red). This is the refusal ESTABLISHED by the shipped parser, not invented by the simulator.
-test fn w_RED_a_missing_identity_is_refused_by_the_real_cli_parser() -> Bool {
+// A MISSING COMPILER IDENTITY REFUSES THE EFFECTIVE SAVE (both models); the refusal's GROUND TRUTH is the real CLI
+// parser, EXECUTED in the companion module ci_parse_publication_proof_cli_parser_witness (the_real_cli_parser_refuses_a_missing_compiler_value):
+// feeding `--compiler` an OPTION (what a producer that emitted NOTHING leaves -- the value slot is --write-identity)
+// yields CliPlanRefused reason cli_compiler_missing_value, so the walk step exits non-zero, the prepended success()
+// reddens, the SHIPPED model SKIPS the save, and the PROPOSED model refuses (its named walk term is not 'success'
+// and the success() fold is red). Here we assert the MODEL consequence of that parser refusal: the walk's effective
+// outcome is 'failure' and the effective save refuses under BOTH models -- never a save-side refusal invented here.
+test fn w_RED_a_missing_identity_refuses_the_effective_save() -> Bool {
   let pre = audit_trust_prefix()
   let missing = SaveRunScenario { walk: "success", identity_producer: "missing", other_entry: "success", digest: "success", seed_build: "success" }
-  // (1) EXECUTED on the real parser: --compiler immediately followed by --write-identity -> CliPlanRefused, missing value.
-  (cli_parser_refused_missing_compiler(
-     argv: ["parse-population", "--compiler", "--write-identity", "gunbc-parse-compiler-identity", "--receipts", "gunbc-parse-verdict-receipts.tsv", "--source-root", "dag", "--source-root", "src/v2"]))
-    // (2) The walk cannot run without the identity: effective outcome 'failure'; the effective save refuses under both models.
-    && (walk_effective_outcome(scenario: missing) == "failure")
+  (walk_effective_outcome(scenario: missing) == "failure")
     && (shipped_save_runs_over(pre: pre, scenario: missing, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
     && (proposed_save_runs(pre: pre, scenario: missing, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
-    // (3) MISSING leaves an EMPTY key segment -- distinct from the complete key.
+    // MISSING leaves an EMPTY key segment -- distinct from the complete key.
     && (modelled_save_key(scenario: missing) != modelled_save_key(scenario: all_steps_succeeded))
 }
 
-// FINDING (recorded honestly, NOT a claimed refusal): a STALE -- foreign but NON-EMPTY -- compiler identity is
-// ACCEPTED by the real parser and the SAVE does NOT refuse it. EXECUTED: the shipped parser accepts `--compiler
-// stalecid ...` (CliPlanParsed), so the walk SUCCEEDS and, under BOTH the shipped positional model and the proposed
-// named-outcome model, the SAVE RUNS (its gate is the walk/digest OUTCOMES, which are 'success' -- the parser never
-// rejected the foreign value). Nothing in the walk or the save rejects a foreign-but-present identity. The trust
-// against a foreign identity lives elsewhere, and BOTH arms are load-bearing:
-//   (1) the PRODUCER cannot supply one -- run_v2_native_cli derives parse_compiler_identity from the binary it just
-//       built and keep_generation_one_executable REFUSES (GenOneExecutableNotKept) unless the kept executable hashes
-//       to it (native_lane_runner.rs ~L3905-3915), so a foreign identity has NO trusted path; and
-//   (2) the CONSUMER -- parse_verdict_standing -- rejects a foreign/old identity as a miss, never a verdict
-//       (w_RED_a_stale_or_foreign_compiler_identity_is_never_a_verdict).
-// RESIDUAL GAP, recorded as a finding routed to ci-parse-publication-guard: the save's OWN eligibility does not
-// re-check identity freshness; were the producer's hash-check ever bypassed, a foreign identity could be published and
-// only the consumer would catch it. Closing the save-side gate is that node's job. A1 is proof-only: it records the
-// gap and the two arms that make it safe today; it does NOT claim a save-side refusal that the real parser does not perform.
+// A STALE -- foreign but NON-EMPTY -- compiler identity is ACCEPTED by the real parser and the SAVE does NOT refuse
+// it. The parser acceptance is EXECUTED in the companion module
+// ci_parse_publication_proof_cli_parser_witness (the_real_cli_parser_accepts_a_foreign_compiler_value -> CliPlanParsed). Here we
+// record the FINDING it leaves: because the parser accepts `--compiler stalecid ...`, the walk SUCCEEDS and, under
+// BOTH the shipped positional model and the proposed named-outcome model, the SAVE RUNS (its gate is the walk/digest
+// OUTCOMES, which are 'success' -- the parser never rejected the foreign value). Nothing in the walk or the save
+// rejects a foreign-but-present identity. The trust against a foreign identity lives elsewhere, and BOTH arms are
+// load-bearing: (1) the PRODUCER cannot supply one -- run_v2_native_cli derives parse_compiler_identity from the
+// binary it just built and keep_generation_one_executable REFUSES (GenOneExecutableNotKept) unless the kept
+// executable hashes to it (native_lane_runner.rs ~L3905-3915), so a foreign identity has NO trusted path; and (2) the
+// CONSUMER -- parse_verdict_standing -- rejects a foreign/old identity as a miss, never a verdict
+// (w_RED_a_stale_or_foreign_compiler_identity_is_never_a_verdict). RESIDUAL GAP, recorded as a finding routed to
+// ci-parse-publication-guard: the save's OWN eligibility does not re-check identity freshness; were the producer's
+// hash-check ever bypassed, a foreign identity could be published and only the consumer would catch it. A1 is
+// proof-only: it records the gap and the two arms that make it safe today; it does NOT claim a save-side refusal the
+// real parser does not perform.
 test fn the_stale_identity_is_accepted_by_the_parser_and_rejected_only_by_the_consumer() -> Bool {
   let pre = audit_trust_prefix()
   let stale = SaveRunScenario { walk: "success", identity_producer: "stale", other_entry: "success", digest: "success", seed_build: "success" }
-  // (1) EXECUTED on the real parser: --compiler stalecid (a non-option token) is ACCEPTED -> CliPlanParsed.
-  (cli_parser_accepted(
-     argv: ["parse-population", "--compiler", "stalecid", "--write-identity", "gunbc-parse-compiler-identity", "--receipts", "gunbc-parse-verdict-receipts.tsv", "--source-root", "dag", "--source-root", "src/v2"]))
-    // (2) The walk therefore SUCCEEDS with the foreign identity; the save does NOT refuse it -- under BOTH models.
-    && (walk_effective_outcome(scenario: stale) == "success")
+  // The walk SUCCEEDS with the foreign identity; the save does NOT refuse it -- under BOTH models.
+  (walk_effective_outcome(scenario: stale) == "success")
     && (shipped_save_runs_over(pre: pre, scenario: stale, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))
     && (proposed_save_runs(pre: pre, scenario: stale, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))
-    // (3) The stale identity still yields a DISTINCT (foreign) key segment, and the CONSUMER rejects it as a miss.
+    // The stale identity still yields a DISTINCT (foreign) key segment, and the CONSUMER rejects it as a miss.
     && (modelled_save_key(scenario: stale) != modelled_save_key(scenario: all_steps_succeeded))
     && (standing_under(head: "stalecid", base: Present { value: "g" }, module_path: "mod", source_digest: "d") == "identity-mismatch")
 }
