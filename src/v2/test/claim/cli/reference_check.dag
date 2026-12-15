@@ -5,7 +5,7 @@ import std.algebra { Cons, Empty, FreeSemigroup, fold_list, is_empty, string_con
 import std.occurrence_identity { occurrence_id_allocator_initial }
 import v2.cli.population_verbs { PopulationReport }
 import v2.cli.reference_check { check_references, reference_check_holds_head, reference_check_refused_head, run_step_target_extract_from_load, ReferenceWalkCaller, run_step_target_callee_verdict, run_step_target_row_named, run_step_target_callee_cache, run_step_target_callee_cache_empty, run_step_target_callee_key, run_step_target_demand_set_empty, run_step_target_demanded_entry_modules, run_step_target_scan_cache_empty, run_step_target_site_line, RunStepTargetBareCallee, RunStepTargetCallee, RunStepTargetConstructor, RunStepTargetCalleeUnconfirmed, RunStepTargetIsConstructor, RunStepTargetLiteral, RunStepTargetNotConstructor, RunStepTargetNotLiteral, RunStepTargetSite , run_step_target_entry_scan_of, run_step_target_existence_refusal, RunStepTargetEntryScan, EntryScanAbsent, EntryScanUnread, EntryScanUnlexable, EntryScanUnparseable, EntryScanUnretained, EntryScanScanned, CitedModule, CitedModuleRead, CitedModuleUnread }
-import v2.compiler.live_resolution_context { live_context_load_empty, live_context_load_modules, LiveContextLoad, LiveContextRawEntry, RawEntryRetention, RetainRawEntries, DiscardRawEntries, RawEntryDeclared, RawEntryUnlexable, RawEntryUnparseable }
+import v2.compiler.live_resolution_context { live_context_load_empty, live_context_load_modules, LiveContextLoad, LiveContextRawEntry, RawEntryRetention, RetainRawEntriesFor, DiscardRawEntries, RawEntryDeclared, RawEntryUnlexable, RawEntryUnparseable }
 import v2.compiler.parse { PreparedGrammar, prepare_grammar }
 import v2.compiler.tokenize { prepare_lex_rules }
 import v2.compiler.program_assembly { program_assembly_ingest_scope_outcome }
@@ -413,6 +413,16 @@ data kept_unlexable_source: String = "module gunbc.kept_unlexable\n\nimport std.
 // keyword), so the parse refuses what the lexer accepted.
 data kept_unparseable_source: String = "module gunbc.kept_unparseable\n\nfn\n"
 
+// A RETENTION POLICY for the rows below: the arm the carrier offers names the modules whose projection is
+// kept, so a test cannot ask for an unbounded retained set either (RawEntryRetention).
+fn kept_demanded(names: List<String>) -> RawEntryRetention {
+  RetainRawEntriesFor { demanded: kept_name_set(names: names) }
+}
+
+fn kept_name_set(names: List<String>) -> Map<String, Bool> {
+  fold_list(xs: names, empty: empty_map(), cons: fn(acc, name) { map_insert(m: acc, key: name, value: true) })
+}
+
 fn kept_load(reads: SourceRootIngest, by_name: Map<String, DagSourceReadWitness>, modules: List<String>, retention: RawEntryRetention) -> Optional<LiveContextLoad> {
   match prepare_grammar(grammar: dag_language_model().grammar) {
     Rejected { diagnostics: _ } => Absent
@@ -469,7 +479,7 @@ fn kept_standing() -> Map<String, CitedModule> {
 // is read ONCE: one key and one root, not two. The roots count is the half a name-keyed map cannot show --
 // a second processing of the module would append a second root.
 test fn the_load_keeps_one_raw_projection_per_module_and_a_repeated_citation_adds_neither_holds() -> Bool {
-  match kept_load(reads: kept_target_reads(), by_name: kept_target_only_by_name(), modules: ["gunbc.kept_target", "gunbc.kept_target"], retention: RetainRawEntries) {
+  match kept_load(reads: kept_target_reads(), by_name: kept_target_only_by_name(), modules: ["gunbc.kept_target", "gunbc.kept_target"], retention: kept_demanded(names: ["gunbc.kept_target"])) {
     Absent => false
     Present { value: load } =>
       length(xs: map_support_keys(m: load.raw_entries)) == 1
@@ -502,7 +512,7 @@ test fn a_discarding_load_keeps_no_projection_while_still_reading_the_module_hol
 // such by the scan: an empty projection map would collapse them into one, and a scan that could re-parse would
 // not need the load to say which phase refused.
 test fn a_module_that_does_not_tokenize_and_one_that_does_not_parse_are_kept_and_read_as_two_causes_holds() -> Bool {
-  match kept_load(reads: kept_reads(), by_name: kept_by_name(), modules: ["gunbc.kept_unlexable", "gunbc.kept_unparseable"], retention: RetainRawEntries) {
+  match kept_load(reads: kept_reads(), by_name: kept_by_name(), modules: ["gunbc.kept_unlexable", "gunbc.kept_unparseable"], retention: kept_demanded(names: ["gunbc.kept_unlexable", "gunbc.kept_unparseable"])) {
     Absent => false
     Present { value: load } =>
       match map_lookup(m: load.raw_entries, key: "gunbc.kept_unlexable") {

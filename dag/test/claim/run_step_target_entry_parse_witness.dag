@@ -37,9 +37,9 @@ import std.integer { int_to_decimal_string }
 import std.occurrence_identity { occurrence_id_allocator_initial }
 import std.optional { Absent, Optional, Present }
 import v2.cli.population_verbs { PopulationReport }
-import v2.cli.reference_check { check_references, reference_check_refused_head, malformed_line, reference_verdicts, reference_walk_empty, reference_walk_go, run_step_target_entry_scan_of, run_step_target_existence_refusal, run_step_target_row_named, run_step_target_scan_cache_empty, CitedModule, CitedModuleRead, EntryScanUnretained, ReferenceVerdicts, RunStepTargetBareCallee, RunStepTargetCallee, RunStepTargetConstructor, RunStepTargetEntryScan, RunStepTargetLiteral, RunStepTargetSite }
+import v2.cli.reference_check { check_references, reference_check_refused_head, malformed_line, reference_verdicts, reference_walk_empty, reference_walk_go, run_step_target_entry_retention, ReferenceWalkCaller, run_step_target_entry_scan_of, run_step_target_existence_refusal, run_step_target_row_named, run_step_target_scan_cache_empty, CitedModule, CitedModuleRead, EntryScanUnretained, ReferenceVerdicts, RunStepTargetBareCallee, RunStepTargetCallee, RunStepTargetConstructor, RunStepTargetEntryScan, RunStepTargetLiteral, RunStepTargetSite }
 import v2.cli.repository_layout { repository_storage_layout }
-import v2.compiler.live_resolution_context { DiscardRawEntries, LiveContextLoad, LiveContextRawEntry, RawEntryDeclared, RawEntryRetention, RawEntryUnlexable, RawEntryUnparseable, RetainRawEntries, live_context_load_empty, live_context_load_modules }
+import v2.compiler.live_resolution_context { DiscardRawEntries, LiveContextLoad, LiveContextRawEntry, RawEntryDeclared, RawEntryRetention, RawEntryUnlexable, RawEntryUnparseable, RetainRawEntriesFor, live_context_load_demands, live_context_load_empty, live_context_load_modules }
 import v2.compiler.module_acquisition { AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, BoundModulesListed, BoundModulesRefused, SourceRootBinding, acquisition_env, enumerate_bound_modules }
 import v2.compiler.parse { prepare_grammar }
 import v2.compiler.program_assembly { program_assembly_ingest_scope_outcome }
@@ -241,6 +241,16 @@ data entry_unlexable_source: String = "module gunbc.entry_unlexable\n\nimport st
 
 data entry_unparseable_source: String = "module gunbc.entry_unparseable\n\nfn\n"
 
+// THE POLICY THE CARRIER OFFERS NAMES whose projection is kept, so neither the check nor this claim can ask
+// for a retained set wider than a demand (v2.compiler.live_resolution_context::RawEntryRetention).
+fn entry_demanded(names: List<String>) -> RawEntryRetention {
+  RetainRawEntriesFor { demanded: entry_name_set(names: names) }
+}
+
+fn entry_name_set(names: List<String>) -> Map<String, Bool> {
+  fold_list(xs: names, empty: empty_map(), cons: fn(acc, name) { map_insert(m: acc, key: name, value: true) })
+}
+
 fn entry_load(reads: SourceRootIngest, by_name: Map<String, DagSourceReadWitness>, modules: List<String>, retention: RawEntryRetention) -> Optional<LiveContextLoad> {
   match prepare_grammar(grammar: dag_language_model().grammar) {
     Rejected { diagnostics: _ } => Absent
@@ -275,9 +285,73 @@ fn entry_reads() -> SourceRootIngest {
   ]
 }
 
+// THE THREE MODULES OF THE BOUND ROWS, hand-built so nothing about their shape is shared: a CALLER (the file
+// that spells the constructor -- the walk would queue it), a TARGET (the module a site's `module:` names, whose
+// entry the check must answer for), and a RELAY (a module that joined only so a name could resolve -- nobody ever
+// asks it a declaration question, so it must not be retained).
+data entry_caller_source: String = "module gunbc.entry_caller\n\nimport std.types { Int }\n\nfn entry_caller_entry() -> Int {\n  1\n}\n"
+
+data entry_relay_source: String = "module gunbc.entry_relay\n\nimport std.types { Int }\n\nfn entry_relay_value() -> Int {\n  2\n}\n"
+
+fn entry_caller_read() -> SourceRootIngest {
+  [ entry_read(source: entry_caller_source, id: ^entry_caller_cu, path: "dag/gunbc/entry_caller.dag") ]
+}
+
+fn entry_caller_by_name() -> Map<String, DagSourceReadWitness> {
+  let no_reads: Map<String, DagSourceReadWitness> = empty_map()
+  map_insert(m: no_reads, key: "gunbc.entry_caller", value: entry_read(source: entry_caller_source, id: ^entry_caller_cu, path: "dag/gunbc/entry_caller.dag"))
+}
+
+fn entry_caller_relay_reads() -> SourceRootIngest {
+  [
+    entry_read(source: entry_caller_source, id: ^entry_caller_cu, path: "dag/gunbc/entry_caller.dag"),
+    entry_read(source: entry_relay_source, id: ^entry_relay_cu, path: "dag/gunbc/entry_relay.dag")
+  ]
+}
+
+fn entry_caller_relay_by_name() -> Map<String, DagSourceReadWitness> {
+  let no_reads: Map<String, DagSourceReadWitness> = empty_map()
+  let with_caller = map_insert(m: no_reads, key: "gunbc.entry_caller", value: entry_read(source: entry_caller_source, id: ^entry_caller_cu, path: "dag/gunbc/entry_caller.dag"))
+  map_insert(m: with_caller, key: "gunbc.entry_relay", value: entry_read(source: entry_relay_source, id: ^entry_relay_cu, path: "dag/gunbc/entry_relay.dag"))
+}
+
+fn entry_target_relay_reads() -> SourceRootIngest {
+  [
+    entry_read(source: entry_target_source, id: ^entry_target_cu, path: "dag/gunbc/entry_target.dag"),
+    entry_read(source: entry_relay_source, id: ^entry_relay_cu, path: "dag/gunbc/entry_relay.dag")
+  ]
+}
+
+fn entry_target_relay_by_name() -> Map<String, DagSourceReadWitness> {
+  let no_reads: Map<String, DagSourceReadWitness> = empty_map()
+  let with_target = map_insert(m: no_reads, key: "gunbc.entry_target", value: entry_read(source: entry_target_source, id: ^entry_target_cu, path: "dag/gunbc/entry_target.dag"))
+  map_insert(m: with_target, key: "gunbc.entry_relay", value: entry_read(source: entry_relay_source, id: ^entry_relay_cu, path: "dag/gunbc/entry_relay.dag"))
+}
+
+// THE SECOND ROUND, onto the load that is already growing -- the shape `reference_verdicts` uses: the demanded
+// target modules and the hop homes ride in on ONE call, and only the demanded ones are named to the policy.
+fn entry_load_more(load: LiveContextLoad, reads: SourceRootIngest, by_name: Map<String, DagSourceReadWitness>, modules: List<String>) -> Optional<LiveContextLoad> {
+  match prepare_grammar(grammar: dag_language_model().grammar) {
+    Rejected { diagnostics: _ } => Absent
+    Accepted { value: grammar, diagnostics: _ } =>
+      match program_assembly_ingest_scope_outcome(ingest: reads) {
+        Rejected { diagnostics: _ } => Absent
+        Accepted { value: scope, diagnostics: _ } =>
+          Present { value: live_context_load_modules(load: load, by_name: by_name, modules: modules, lex: prepare_lex_rules(rules: dag_language_model().lex), prepared: grammar, ingest_scope: scope) }
+      }
+  }
+}
+
 fn entry_standing(read: DagSourceReadWitness) -> Map<String, CitedModule> {
+  entry_standing_for(module_name: "gunbc.entry_target", read: read)
+}
+
+// THE STANDING POPULATION for one module: a read the population produced. The scan's question is asked of a
+// module the check has a read FOR -- which is exactly the case that must refuse rather than re-parse when the
+// load kept no projection for it.
+fn entry_standing_for(module_name: String, read: DagSourceReadWitness) -> Map<String, CitedModule> {
   let no_standing: Map<String, CitedModule> = empty_map()
-  map_insert(m: no_standing, key: "gunbc.entry_target", value: CitedModuleRead { read: read })
+  map_insert(m: no_standing, key: module_name, value: CitedModuleRead { read: read })
 }
 
 // THE HANDBACK, COUNTABLE: a module cited TWICE in one load yields ONE projection AND ONE root. The root count
@@ -286,7 +360,7 @@ fn entry_standing(read: DagSourceReadWitness) -> Map<String, CitedModule> {
 // target is one map lookup. It also pins the projection to the PARSE: the fn's name is keyed, the data of a
 // name no fn declares is not.
 test fn the_load_keeps_one_raw_projection_per_module_and_a_repeated_citation_adds_neither_holds() -> Bool {
-  match entry_load(reads: entry_target_reads(), by_name: entry_target_only_by_name(), modules: ["gunbc.entry_target", "gunbc.entry_target"], retention: RetainRawEntries) {
+  match entry_load(reads: entry_target_reads(), by_name: entry_target_only_by_name(), modules: ["gunbc.entry_target", "gunbc.entry_target"], retention: entry_demanded(names: ["gunbc.entry_target"])) {
     Absent => false
     Present { value: load } =>
       length(xs: map_support_keys(m: load.raw_entries)) == 1
@@ -339,4 +413,106 @@ fn entry_site(constructor: RunStepTargetConstructor) -> RunStepTargetSite {
 
 fn entry_scans(scan: RunStepTargetEntryScan) -> Map<String, RunStepTargetEntryScan> {
   map_insert(m: run_step_target_scan_cache_empty(), key: "gunbc.entry_target", value: scan)
+}
+
+// THE BOUND, ENFORCED WHERE THE MEMORY WOULD BE SPENT. A retained projection is new memory: a load that keeps
+// one for a module nobody asks about has bought nothing, and the ticket's first slice names the bound exactly
+// -- the projection is kept FOR A DEMANDED TARGET. Two rounds, because that is how the check discovers its
+// demand: the first batch is read before any site exists to name a target, so the caller names that whole
+// batch (bounded by what its own walk queued, never a closure); then the sites are read, the demanded module is
+// named to the policy, and the next round brings in the demanded target AND a relay. The relay joins, the
+// resolver can reach its name, and the load keeps no projection for it -- the countable proof is two keys
+// beside three roots.
+test fn a_later_round_keeps_a_projection_for_the_demanded_target_and_never_for_the_relay_holds() -> Bool {
+  match entry_load(reads: entry_caller_read(), by_name: entry_caller_by_name(), modules: ["gunbc.entry_caller"], retention: entry_demanded(names: ["gunbc.entry_caller"])) {
+    Absent => false
+    Present { value: first } =>
+      let demanding = live_context_load_demands(load: first, demanded: entry_name_set(names: ["gunbc.entry_target"]))
+      match entry_load_more(load: demanding, reads: entry_target_relay_reads(), by_name: entry_target_relay_by_name(), modules: ["gunbc.entry_target", "gunbc.entry_relay"]) {
+        Absent => false
+        Present { value: later } =>
+          length(xs: later.roots) == 3
+            && length(xs: map_support_keys(m: later.raw_entries)) == 2
+            && match map_lookup(m: later.raw_entries, key: "gunbc.entry_target") {
+                 Present { value: RawEntryDeclared { names: names } } => match map_lookup(m: names, key: "entry_fn_entry") {
+                   Present { value: _ } => true
+                   Absent => false
+                 }
+                 _ => false
+               }
+            && match map_lookup(m: later.raw_entries, key: "gunbc.entry_relay") {
+                 Absent => match map_lookup(m: later.raw_entries, key: "gunbc.entry_caller") {
+                   Present { value: _ } => true
+                   Absent => false
+                 }
+                 Present { value: _ } => false
+               }
+      }
+  }
+}
+
+// WIDENING IS UNION, AND IT IS NOT RETROACTIVE. A demand named after a module was already read cannot conjure
+// that module's projection -- the only way to get one then is the second parse this node removed, and the load
+// does not take it. What widening does do is keep every demand named EARLIER, so the several rounds of one load
+// cannot disagree about what is kept the way three separate arguments could.
+test fn a_demand_named_after_a_module_was_read_widens_the_bound_without_conjuring_a_projection_holds() -> Bool {
+  // BOTH MODULES ARE READ; only one was demanded. The relay is therefore the case that matters: it is a module
+  // this load actually parsed, and a demand named for it AFTERWARDS must not produce its projection -- that is
+  // the moment a "just re-parse it" would be tempting, and it is the moment this node closed. Widening still
+  // does what widening must: the demand named at creation stays kept.
+  match entry_load(reads: entry_caller_relay_reads(), by_name: entry_caller_relay_by_name(), modules: ["gunbc.entry_caller", "gunbc.entry_relay"], retention: entry_demanded(names: ["gunbc.entry_caller"])) {
+    Absent => false
+    Present { value: first } =>
+      let widened = live_context_load_demands(load: first, demanded: entry_name_set(names: ["gunbc.entry_target", "gunbc.entry_relay"]))
+      length(xs: first.roots) == 2
+        && length(xs: map_support_keys(m: first.raw_entries)) == 1
+        && length(xs: map_support_keys(m: widened.raw_entries)) == 1
+        && match map_lookup(m: widened.raw_entries, key: "gunbc.entry_caller") {
+             Present { value: RawEntryDeclared { names: _ } } =>
+               match map_lookup(m: widened.raw_entries, key: "gunbc.entry_relay") {
+                 Absent => match map_lookup(m: widened.raw_entries, key: "gunbc.entry_target") {
+                   Absent => true
+                   Present { value: _ } => false
+                 }
+                 Present { value: _ } => false
+               }
+             _ => false
+           }
+        && match run_step_target_entry_scan_of(standing: entry_standing_for(module_name: "gunbc.entry_relay", read: entry_read(source: entry_relay_source, id: ^entry_relay_cu, path: "dag/gunbc/entry_relay.dag")), raw: widened.raw_entries, module_name: "gunbc.entry_relay") {
+             // And the check does not skip the module it cannot answer for: a standing read with no kept
+             // projection is a located refusal, never a certification (gunbc.design_argument::fail_closed).
+             EntryScanUnretained => true
+             _ => false
+           }
+  }
+}
+
+// THE BOUND AS THE CHECK STATES IT, in the one function that decides it. No queued run-step caller means no
+// site, which means nothing this check could ever be asked about a declaration for -- so a marker-only run
+// keeps nothing at all. With a caller, the retained set is named: the batch it is about to read, and nothing
+// a caller might merely stumble past later.
+test fn the_checks_own_retention_names_the_modules_it_could_be_asked_about_and_no_others_holds() -> Bool {
+  let without_callers = run_step_target_entry_retention(target_callers: [], first_batch: ["gunbc.entry_target"])
+  let with_caller = run_step_target_entry_retention(
+    target_callers: [ ReferenceWalkCaller { caller: "gunbc.entry_caller", file: "dag:gunbc/entry_caller.dag" } ],
+    first_batch: ["gunbc.entry_caller", "gunbc.entry_target"]
+  )
+  match without_callers {
+    DiscardRawEntries => match with_caller {
+      DiscardRawEntries => false
+      RetainRawEntriesFor { demanded: demanded } =>
+        length(xs: map_support_keys(m: demanded)) == 2
+          && match map_lookup(m: demanded, key: "gunbc.entry_target") {
+               Present { value: _ } => match map_lookup(m: demanded, key: "gunbc.entry_relay") {
+                 Absent => match map_lookup(m: demanded, key: "gunbc.entry_caller") {
+                   Present { value: _ } => true
+                   Absent => false
+                 }
+                 Present { value: _ } => false
+               }
+               Absent => false
+             }
+    }
+    RetainRawEntriesFor { demanded: _ } => false
+  }
 }

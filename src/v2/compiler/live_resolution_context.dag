@@ -1,6 +1,6 @@
 module v2.compiler.live_resolution_context
 
-import std.algebra { Empty, FreeMonoid, empty_map, fold_list, length, list_snoc_item, map_insert, map_lookup }
+import std.algebra { Empty, FreeMonoid, empty_map, fold_list, length, list_snoc_item, map_insert, map_lookup, map_support_keys }
 import std.content_hash { Fnv1a64Structural }
 import std.optional { Absent, Optional, Present }
 import std.occurrence_identity { OccurrenceIdAllocator }
@@ -69,21 +69,29 @@ type LiveContextRawEntry
   | RawEntryUnparseable
   | RawEntryDeclared { names: Map<String, Bool> }
 
-// WHETHER A LOAD KEEPS what its first parse said. The two phases run either way -- normalize consumes
-// their output -- so this decides only whether the ANSWER survives the load or is discarded with it.
-// It is a property of the load, fixed at the load's creation, so the several load steps of one load
-// cannot disagree about it the way three separate call-site arguments could.
+// WHETHER A LOAD KEEPS what its first parse said, AND FOR WHICH MODULES. The two phases run either way --
+// normalize consumes their output -- so this decides only whether the ANSWER survives the load or is
+// discarded with it. It is a property of the load, so the several load steps of one load cannot disagree about
+// it the way three separate call-site arguments could; and it NAMES the modules whose answer it keeps, so
+// there is no arm by which a caller can ask for the projection of everything. A retained set is bounded by
+// construction, not by a caller's good intentions (the ticket's first slice: keep the raw declaration
+// projection "for a demanded target" -- new memory nothing reads is a defect, not a saving).
 //
-// WHY THE CALLER DECIDES. A load is bounded by what its caller demands, so the retained projection is
-// bounded the same way; but a load has many consumers, and a caller with no consumer for this fact
-// must not pay a tree walk for it (the marker-only reference check is exactly that caller). What the
-// caller cannot do is choose PER MODULE: which module a consumer will demand is discovered from the
-// load's own roots, after the first batch has already parsed whatever joined it, and a demanded
-// module may have joined as a caller, a cited module or a home in that batch. A per-module roster
-// would therefore leave a demanded module with no retained answer, and the only way to get one then
-// is the second parse this cut removes -- so retention is the whole load's policy, decided once.
+// WHY THE CALLER NAMES THE SET, AND WHY THE SET IS NOT SIMPLY THE CONSUMER'S QUESTION. A projection exists
+// only where some consumer asks, and the only asker is the run-step target's entry check
+// (v2.cli.reference_check::run_step_target_entry_scan_of), so the bound is that check's own demand: a module
+// it will never ask about costs no tree walk and no entry. A caller with no consumer at all -- the marker-only
+// reference check -- passes DiscardRawEntries and pays nothing. What a caller cannot do is DISCOVER the set
+// after the round that read the module: `live_context_load_target` attempts each module once, so a module that
+// joined before the caller knew to demand it has no parse left to ask about, and the only way to get an answer
+// then is the second parse this cut removes. So the caller names ahead whatever could still turn out to be
+// demanded -- the batch it is about to read, bounded by what its own walk queued and its own citations named,
+// never a transitive closure -- and WIDENS the set (live_context_load_demands) with the demands it has since
+// discovered, before the round that reads them. Widening is union: a demand named early is never lost; a
+// demand named after the module was read keeps nothing, and the entry check answers that case
+// RunStepTargetEntryUnretained rather than certifying it (gunbc.design_argument::fail_closed).
 type RawEntryRetention
-  = RetainRawEntries
+  = RetainRawEntriesFor { demanded: Map<String, Bool> }
   | DiscardRawEntries
 
 type LiveContextLoad {
@@ -112,6 +120,33 @@ fn live_context_load_empty(seed: OccurrenceIdAllocator, retention: RawEntryReten
     raw_entries: empty_map(),
     retention: retention
   }
+}
+
+// WIDEN WHOSE PROJECTION IS KEPT, for the rounds that follow. Union, never subtraction: a module demanded by
+// an earlier round stays kept. The caller names a demand BEFORE the round that reads that module
+// (RawEntryRetention) -- a module already attempted has no parse left to ask about, and the entry check
+// answers that case RunStepTargetEntryUnretained rather than re-running a front end. A load created to discard
+// keeps nothing whatever this is asked: there is no consumer to serve, and inventing one is how a projection
+// becomes memory nobody reads.
+fn live_context_load_demands(load: LiveContextLoad, demanded: Map<String, Bool>) -> LiveContextLoad {
+  match load.retention {
+    DiscardRawEntries => load
+    RetainRawEntriesFor { demanded: kept } =>
+      LiveContextLoad {
+        roots: load.roots,
+        index: load.index,
+        alloc: load.alloc,
+        refused_files: load.refused_files,
+        attempted: load.attempted,
+        raw_entries: load.raw_entries,
+        retention: RetainRawEntriesFor { demanded: live_context_demanded_union(base: kept, added: demanded) }
+      }
+  }
+}
+
+// THE ONE WIDENING, as an insert per newly named name -- a demand is a name, never a count or a shape.
+fn live_context_demanded_union(base: Map<String, Bool>, added: Map<String, Bool>) -> Map<String, Bool> {
+  fold_list(xs: map_support_keys(m: added), empty: base, cons: fn(acc, name) { map_insert(m: acc, key: name, value: true) })
 }
 
 fn live_context_load_target(
@@ -181,22 +216,27 @@ fn live_context_load_unattempted(
 }
 
 // THE RETAINED ENTRY for the parse just taken, keyed by the module name the caller asked for. Under
-// DiscardRawEntries the map is returned untouched and NO projection is computed -- the phases already
-// ran (normalize consumes their output), and nothing further is derived from them. Under
-// RetainRawEntries every module this load reads gets one entry, not only the ones some consumer will
-// later demand: see RawEntryRetention for why the choice cannot be per module.
+// DiscardRawEntries the map is returned untouched and NO projection is computed -- the phases already ran
+// (normalize consumes their output), and nothing further is derived from them. Under RetainRawEntriesFor the
+// bound is enforced HERE, at the door where the memory would be spent: a module the caller never named is
+// neither walked nor keyed, so the retained set is no wider than the caller's demand and an undemanded module
+// costs no tree walk at all.
 fn live_context_raw_entries_kept(load: LiveContextLoad, module: String, tokens: Outcome<TokenStream>, parsed: Outcome<ParseArtifact>) -> Map<String, LiveContextRawEntry> {
   match load.retention {
     DiscardRawEntries => load.raw_entries
-    RetainRawEntries =>
-      let entry = match parsed {
-        Accepted { value: artifact, diagnostics: _ } => RawEntryDeclared { names: live_context_declared_fn_names(tree: artifact.tree) }
-        Rejected { diagnostics: _ } => match tokens {
-          Rejected { diagnostics: _ } => RawEntryUnlexable
-          Accepted { value: _, diagnostics: _ } => RawEntryUnparseable
-        }
+    RetainRawEntriesFor { demanded: demanded } =>
+      match map_lookup(m: demanded, key: module) {
+        Absent => load.raw_entries
+        Present { value: _ } =>
+          let entry = match parsed {
+            Accepted { value: artifact, diagnostics: _ } => RawEntryDeclared { names: live_context_declared_fn_names(tree: artifact.tree) }
+            Rejected { diagnostics: _ } => match tokens {
+              Rejected { diagnostics: _ } => RawEntryUnlexable
+              Accepted { value: _, diagnostics: _ } => RawEntryUnparseable
+            }
+          }
+          map_insert(m: load.raw_entries, key: module, value: entry)
       }
-      map_insert(m: load.raw_entries, key: module, value: entry)
   }
 }
 
