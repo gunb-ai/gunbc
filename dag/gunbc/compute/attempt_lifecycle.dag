@@ -977,15 +977,8 @@ fn attempt_open_payload<P>(store: SlotStore, record: P, codec: AttemptPayloadCod
 }
 
 fn attempt_open(store: SlotStore, record: AttemptRecord) -> AttemptTransition {
-  // A RETRY THAT CITES NO CAUSE NAMES ITS PRIOR MUST NEVER REACH THE STORE. The decoder already refuses such
-  // bytes, but refusing only at decode lets an otherwise-valid-window retry occupy the slot and return success,
-  // so its NEXT read becomes AttemptSlotUnreadable over bytes it just wrote. Fail-closed here, before encode and
-  // commit: nothing is published, the slot stays absent (gunbc.design_argument::fail_closed).
-  if !attempt_lineage_cites_its_cause(attempt: record.attempt) {
-    AttemptTransitionRefused { detail: "the attempt is a retry whose cause receipt does not name its prior; refused at the open, the slot is not written" }
-  } else {
-    attempt_open_payload(store: store, record: record, codec: attempt_record_codec())
-  }
+  // RED (R1, P1-2): lineage is enforced at decode only; the open publishes without checking the cause citation.
+  attempt_open_payload(store: store, record: record, codec: attempt_record_codec())
 }
 
 // THE RESUME REOPEN. A request-pending attempt whose worker died holds a slot that settlement has
