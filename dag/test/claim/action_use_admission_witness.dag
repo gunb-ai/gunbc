@@ -1,6 +1,6 @@
 module test.claim.action_use_admission_witness
 
-import extdeps.filesystem.filesystem_io
+import extdeps.filesystem.filesystem_io { Filesystem }
 import std.types { Bool, Int, List, String }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import extdeps.github.actions {
@@ -249,7 +249,7 @@ fn census_holds(c: RealizedCensus) -> Bool {
 
 data realized_workflow_files: List<String> = [
   "fleet-converge.yml", "heal.yml", "instrument-dispatch.yml", "microvm-shakedown.yml", "witnesses.yml",
-  "branch-run-grant-broker.yml", "drift-watch.yml", "heal-publish.yml", "gunb-ai-pages.yml"
+  "branch-run-grant-broker.yml", "drift-watch.yml", "gunb-ai-pages.yml"
 ]
 
 fn listed_workflow_files() -> List<String> {
@@ -318,7 +318,9 @@ test fn census_fleet_converge_uses_are_modeled_and_executed_exactly() -> Bool {
 test fn census_heal_uses_are_modeled_and_executed_exactly() -> Bool {
   let c = census_file(name: "heal.yml")
   census_holds(c: c)
-    && any(c.admitted_texts, t => t == action_release_uses_text(action_release: upload_artifact_action))
+    && any(c.admitted_texts, t => t == action_release_uses_text(action_release: checkout_action))
+    && any(c.admitted_texts, t => t == action_release_uses_text(action_release: setup_rust_action))
+    && !any(c.admitted_texts, t => t == action_release_uses_text(action_release: upload_artifact_action))
 }
 
 test fn census_instrument_dispatch_uses_are_modeled_and_executed_exactly() -> Bool {
@@ -359,15 +361,6 @@ test fn census_gunb_ai_pages_uses_are_modeled_and_executed_exactly() -> Bool {
   census_holds(c: c)
     && any(c.admitted_texts, t => t == action_release_uses_text(action_release: upload_pages_artifact_action))
     && any(c.admitted_texts, t => t == action_release_uses_text(action_release: deploy_pages_action))
-}
-
-test fn census_heal_publish_uses_are_modeled_and_executed_exactly() -> Bool {
-  let c = census_file(name: "heal-publish.yml")
-  census_holds(c: c)
-    && any(c.admitted_texts, t => t == action_release_uses_text(action_release: checkout_action))
-    && any(c.admitted_texts, t => t == action_release_uses_text(action_release: download_artifact_action))
-    && any(c.admitted_texts, t => t == action_release_uses_text(action_release: setup_rust_action))
-    && !any(c.admitted_texts, t => t == action_release_uses_text(action_release: google_auth_action))
 }
 
 test fn red_admitted_but_unselected_release_is_not_a_repository_selection() -> Bool {
