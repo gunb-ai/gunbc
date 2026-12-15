@@ -2993,7 +2993,7 @@ pub fn record_lit_expected_fields(
                             if (crate::v1_std_core::authored_name_at(
                                 scope.type_env.source_indices.clone(),
                                 v.clone(),
-                            ) == tn.clone())
+                            ) == crate::v1_std_core::qualified_last_segment(tn.clone()))
                             {
                                 __result.push(v);
                             }
@@ -3017,7 +3017,7 @@ pub fn record_lit_expected_fields(
                         if (crate::v1_std_core::authored_name_at(
                             scope.type_env.source_indices.clone(),
                             v.clone(),
-                        ) == tn.clone())
+                        ) == crate::v1_std_core::qualified_last_segment(tn.clone()))
                         {
                             __result.push(v);
                         }
@@ -3030,7 +3030,40 @@ pub fn record_lit_expected_fields(
                     Some(variant) => variant.children.clone(),
                     std::option::Option::None => Rc::new(vec![]),
                 },
-                std::option::Option::None => Rc::new(vec![]),
+                std::option::Option::None => {
+                    match crate::v1_compiler_infer_env::lookup_type_by_name(
+                        scope.type_env.clone(),
+                        crate::v1_compiler_infer_env::qualified_all_but_last(tn.clone()),
+                    ) {
+                        Some(owner) => {
+                            if (owner.connective.clone() == Connective::Disj) {
+                                match Rc::new({
+                                    let mut __result = Vec::new();
+                                    for v in owner.children.clone().iter().cloned() {
+                                        if (crate::v1_std_core::authored_name_at(
+                                            scope.type_env.source_indices.clone(),
+                                            v.clone(),
+                                        ) == crate::v1_std_core::qualified_last_segment(
+                                            tn.clone(),
+                                        )) {
+                                            __result.push(v);
+                                        }
+                                    }
+                                    __result
+                                })
+                                .first()
+                                .cloned()
+                                {
+                                    Some(variant) => variant.children.clone(),
+                                    std::option::Option::None => Rc::new(vec![]),
+                                }
+                            } else {
+                                Rc::new(vec![])
+                            }
+                        }
+                        std::option::Option::None => Rc::new(vec![]),
+                    }
+                }
             },
         },
         std::option::Option::None => Rc::new(vec![]),
@@ -24456,6 +24489,16 @@ pub fn infer_record_fields_lambdas_last(
             }
             __result
         });
+        let produced_owner_fill = unanswered_owner_params.iter().cloned().fold(
+            v1_rt::rc_empty_map::<String, Rc<Node>>(),
+            |acc: Rc<HashMap<String, Rc<Node>>>, name: String| match v1_rt::map_get(
+                &operand_owner_subst,
+                name.clone(),
+            ) {
+                Some(v) => v1_rt::rc_map_insert(acc.clone(), name.clone(), v.clone()),
+                std::option::Option::None => acc.clone(),
+            },
+        );
         let judgment_field_types = if (((owner_fields.clone().len() as i64) == 0)
             || ((unanswered_owner_params.clone().len() as i64) == 0))
         {
@@ -24572,8 +24615,8 @@ pub fn infer_record_fields_lambdas_last(
                 }
                 __result
             }),
-            operand_owner_subst: operand_owner_subst.clone(),
-            has_unanswered_owner_param: ((operand_owner_subst.clone().len() as i64) > 0),
+            operand_owner_subst: produced_owner_fill.clone(),
+            has_unanswered_owner_param: ((produced_owner_fill.clone().len() as i64) > 0),
         })
     }
 }
