@@ -175,7 +175,7 @@ fn reference_walk_read(env: AcquisitionEnv, caller: String, file: String, conten
         Rejected { diagnostics: _ } => reference_walk_unread(walk: walk, line: concat(file, ": not lexed, so its annotations and run-step targets were not observed"))
         Accepted { value: artifact, diagnostics: _ } =>
           let annotated = reference_walk_annotations(walk: walk, file: file, annotations: if has_marker { lex_artifact_annotations(artifact: artifact) } else { [] })
-          if has_target { reference_walk_target_sites(walk: annotated, file: file, caller: caller, artifact: artifact) } else { annotated }
+          annotated // PROBE MUTANT (red-control/ci-reference-constructor-filter): skip the constructor token scan UNCONDITIONALLY -- return the annotation walk even when has_target is true. This tests the CONDITION, the change's real risk; never production.
       }
   }
 }
