@@ -531,12 +531,15 @@ fn attempt_legacy_reference(r: LegacyAttemptRecord) -> String { r.reference as S
 fn attempt_legacy_identity(r: LegacyAttemptRecord) -> String { r.identity as String }
 
 // Distinguishes GENUINELY ABSENT from PRESENT-BUT-MALFORMED, so the compatibility reader can never be a
-// downgrade path (execution-attempt-one-record P1-3(a)). The old writer emitted NO principal member at all
-// (json member absent); a current-format record whose principal is present but not a well-formed string, or
-// duplicated, is malformed-current and must be REFUSED by the current reader -- it is NOT legacy. attempt_member
-// collapses all three of absent/duplicated/non-string into Absent, so the gate cannot use it.
-fn attempt_principal_is_genuinely_absent(doc: JsonValue) -> Bool {
-  match json_object_unique_member(v: doc, key: "principal") {
+// downgrade path (execution-attempt-one-record P1-3(a)). LEGACY MEMBERSHIP IS THE GENUINE ABSENCE OF EVERY
+// CURRENT-ONLY MEMBER, not just of `principal`: the current decoder additionally REQUIRES work_principal,
+// lineage_principal, lineage_kind, lineage_prior, lineage_cause and created_at, so a document still carrying
+// ANY of those is a current-format record whose principal was removed or corrupted -- malformed-current,
+// which the current reader refuses -- and must never be admitted through the legacy arm. attempt_member
+// collapses absent/duplicated/non-string into Absent, so the gate uses the member-presence judgment
+// json_object_unique_member instead, key by key: FOUND or DUPLICATED on any current-only key is NOT legacy.
+fn attempt_member_genuinely_absent(doc: JsonValue, key: String) -> Bool {
+  match json_object_unique_member(v: doc, key: key) {
     JsonMemberAbsent => true
     JsonMemberFound { value: _ } => false
     JsonMemberDuplicated => false
@@ -544,14 +547,19 @@ fn attempt_principal_is_genuinely_absent(doc: JsonValue) -> Bool {
   }
 }
 
-// A record is LEGACY exactly when it carries NO principal member at all (the old writer's signature). A
-// present-but-malformed principal is a malformed CURRENT record and is refused, never downgraded to legacy.
-// This is the whole legacy format -- the old writer's field set and nothing more.
+fn attempt_current_only_members_all_genuinely_absent(doc: JsonValue) -> Bool {
+  ["principal", "work_principal", "lineage_principal", "lineage_kind", "lineage_prior", "lineage_cause", "created_at"]
+    .all(key => attempt_member_genuinely_absent(doc: doc, key: key))
+}
+
+// A record is LEGACY exactly when it carries NONE of the current format's distinguishing members -- the old
+// writer's field set and nothing more. A present-but-malformed current-only member is a malformed CURRENT
+// record and is refused, never downgraded to legacy.
 fn legacy_attempt_record_decode(text: String) -> LegacyAttemptRecord? {
   match parse_json_document(s: text) {
     JsonDocumentUnreadable { gap: _ } => none
     JsonDocumentParsed { value: doc } =>
-      if !attempt_principal_is_genuinely_absent(doc: doc) { none } else {
+      if !attempt_current_only_members_all_genuinely_absent(doc: doc) { none } else {
           match attempt_member(doc: doc, key: "identity") {
             Absent => none
             Present { value: identity } =>

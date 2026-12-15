@@ -69,6 +69,8 @@ import gunbc.compute.attempt_lifecycle {
   recovery_trigger, recovery_trigger_fires, recovery_trigger_wire,
 }
 import test.claim.compute.attempt_lifecycle_legacy_fixture { legacy_attempt_record_json, legacy_attempt_identity, legacy_attempt_reference, malformed_current_principal_nonstring, malformed_current_principal_duplicated }
+import extdeps.languages.json.emit { JsonValue, JsonObject, serialize_json_object }
+import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable }
 
 // WET CONTROLS FOR THE ATTEMPT LIFECYCLE. Every transition below is a real compare-and-set against
 // a real generation-file store in a real temporary directory. The exclusion being asserted is the
@@ -1189,6 +1191,35 @@ test fn malformed_current_bytes_are_neither_legacy_nor_current() -> Bool {
     && (match attempt_record_decode(text: malformed_current_principal_nonstring) { Absent => true Present { value: _ } => false })
     && (match legacy_attempt_record_decode(text: malformed_current_principal_duplicated) { Absent => true Present { value: _ } => false })
     && (match attempt_record_decode(text: malformed_current_principal_duplicated) { Absent => true Present { value: _ } => false })
+}
+
+// P1-3a ROUND 4 (execution-attempt-one-record): LEGACY MEMBERSHIP IS THE GENUINE ABSENCE OF EVERY
+// CURRENT-ONLY MEMBER. The bytes are the CURRENT writer's own output for a lawful record with EXACTLY
+// the `principal` member mechanically removed (parse, filter that one key, re-serialize -- every other
+// member is the writer's bytes: work_principal, lineage_principal, lineage_kind/prior/cause and
+// created_at all remain). Such bytes are a malformed CURRENT record: the current reader refuses them
+// (principal is required) and the compatibility reader must NEVER admit them as legacy -- otherwise a
+// corrupted current record silently downgrades and the census attributes a principal-less record.
+fn current_bytes_missing_principal() -> String {
+  let wire = attempt_record_wire(r: record_for("attempt-missing-principal"))
+  match parse_json_document(s: wire) {
+    JsonDocumentUnreadable { gap: _ } => ""
+    JsonDocumentParsed { value: doc } => match doc {
+      JsonObject { members } => serialize_json_object(members: members |> filter(m => m.key != "principal"))
+      _ => ""
+    }
+  }
+}
+
+test fn a_current_record_missing_only_its_principal_is_refused_as_legacy() -> Bool {
+  let stripped = current_bytes_missing_principal()
+  // (A) refused as legacy -- this is the arm the round-3 gate let through;
+  (match legacy_attempt_record_decode(text: stripped) { Absent => true Present { value: _ } => false })
+    // (B) refused as current too (principal is required), which also proves the removal happened:
+    && (match attempt_record_decode(text: stripped) { Absent => true Present { value: _ } => false })
+    // (C) anti-vacuity: genuine old-writer bytes still decode as the legacy arm, so (A) is the gate
+    // discriminating formats, not a decoder that refuses everything.
+    && (match legacy_attempt_record_decode(text: legacy_attempt_record_json) { Present { value: _ } => true Absent => false })
 }
 
 // P2-4 (execution-attempt-one-record): THE DELIMITER CANNOT LIVE INSIDE THE KEY. ExecutionAttemptKey is a
