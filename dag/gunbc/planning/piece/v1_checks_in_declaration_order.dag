@@ -7,7 +7,14 @@ import gunbc.planning.piece.v1_one_type_checker { v1_one_type_checker }
 data v1_checks_in_declaration_order: Piece = Piece {
   id: pid(s: "v1-checks-in-declaration-order"),
   name: "v1 checks declarations in dependency order, whatever file holds them",
-  produces: [creates(module_path: "test.claim.v1_declaration_order_check_witness")],
+  produces: [
+    creates(module_path: "test.claim.v1_declaration_order_check_witness"),
+    changes(module_path: "v1.compiler.infer", decl_name: "qualified_owner_callable_candidates"),
+    changes(module_path: "v1.compiler.infer", decl_name: "rewire_func_env_parent_links"),
+    changes(module_path: "v1.compiler.infer", decl_name: "call_site_formals_are_compatible?"),
+    changes(module_path: "v1.compiler.infer", decl_name: "check_call_site"),
+    changes(module_path: "v1.compiler.infer", decl_name: "type_check_program"),
+  ],
   needs: [full_path_direct_read.id, v1_one_type_checker.id],
   checks: [owed_tests(module_path: "test.claim.v1_declaration_order_check_witness")],
 }
