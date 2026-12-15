@@ -3,6 +3,7 @@ module test.claim.serving.demand_serve_program_image_parity_wet_witness
 import std.types { Int, String, List }
 import std.algebra { length, string_contains }
 import std.host_text { chars, starts_with }
+import gunbc.roadmap.roadmap_served_observation { served_observation_standing_url_path }
 import gunbc.instruments.interpreted_serve_parity_probe {
   interpreted_serve_probe_announcement_prefix,
   interpreted_serve_probe_announcement_suffix,
@@ -36,7 +37,11 @@ fn canned_arm_expectation(entry: String, fixture: String) -> Int {
     0
   } else if fixture == "red-boot-exit" {
     2
-  } else if fixture == "red-status" || fixture == "red-body" || fixture == "red-body-utf8-octet-offset" || fixture == "red-no-reuse-line" || fixture == "red-no-commit-line" || fixture == "red-freshness-503" || fixture == "red-freshness-410" || fixture == "red-clock-prefixed-member" || fixture == "red-clock-wrong-parent" || fixture == "red-clock-nested-member" || fixture == "red-clock-other-route" || fixture == "red-freshness-other-route" || fixture == "red-reuse-receipt-reports-resolving" {
+  } else if fixture == "red-status" || fixture == "red-body" || fixture == "red-body-utf8-octet-offset" || fixture == "red-no-reuse-line" || fixture == "red-no-commit-line" || fixture == "red-freshness-503" || fixture == "red-freshness-410" || fixture == "red-clock-prefixed-member" || fixture == "red-clock-wrong-parent" || fixture == "red-clock-nested-member" || fixture == "red-clock-other-route" || fixture == "red-clock-age-other-route" || fixture == "red-freshness-other-route" || fixture == "red-reuse-receipt-reports-resolving" {
+    1
+  } else if fixture == "clock-age-only-differs" {
+    0
+  } else if fixture == "red-clock-age-other-route" {
     1
   } else if fixture == "clock-only-differs" {
     0
@@ -60,7 +65,9 @@ fn canned_arm_expectation(entry: String, fixture: String) -> Int {
 }
 
 fn canned_arm_note(entry: String, fixture: String) -> String {
-  if fixture == "clock-only-differs" {
+  if fixture == "clock-age-only-differs" {
+    "served_provenance_age_word"
+  } else if fixture == "clock-only-differs" {
     "clock_unix_millis_read"
   } else if fixture == "red-body-utf8-octet-offset" {
     "first difference at octet 37"
@@ -92,6 +99,8 @@ fn canned_line_for(path: String, fixture: String, arm: String) -> String {
     canned_projection_line(fixture: fixture, arm: arm)
   } else if path == "/instance.json" {
     canned_instance_line(fixture: fixture, arm: arm)
+  } else if path == served_observation_standing_url_path {
+    canned_observation_line(fixture: fixture, arm: arm)
   } else {
     canned_response(status: 200, body: canned_plain_body(path: path))
   }
@@ -103,6 +112,12 @@ fn canned_health_line(fixture: String, arm: String) -> String {
       canned_response(status: 200, body: canned_health_body(clock: "1734567890123"))
     } else {
       canned_response(status: 200, body: canned_health_body(clock: "1734567999456"))
+    }
+  } else if fixture == "red-clock-age-other-route" {
+    if arm == "1" {
+      canned_response(status: 200, body: canned_health_age_body(age: "805"))
+    } else {
+      canned_response(status: 200, body: canned_health_age_body(age: "1104"))
     }
   } else if fixture == "red-freshness-other-route" && arm == "2" {
     canned_response(status: 409, body: canned_health_body(clock: ""))
@@ -145,6 +160,27 @@ fn canned_projection_line(fixture: String, arm: String) -> String {
   } else {
     canned_response(status: 200, body: canned_projection_body(stale: False))
   }
+}
+
+fn canned_observation_line(fixture: String, arm: String) -> String {
+  if fixture == "clock-age-only-differs" && arm == "1" {
+    canned_response(status: 200, body: canned_observation_body(age: "805"))
+  } else if fixture == "clock-age-only-differs" && arm == "2" {
+    canned_response(status: 200, body: canned_observation_body(age: "1104"))
+  } else {
+    canned_response(status: 200, body: canned_observation_body(age: "805"))
+  }
+}
+
+fn canned_observation_body(age: String) -> String {
+  join(
+    [
+      "{\"schema\": \"roadmap.served.observation.standing/v1\", \"instance\": \"srv1-live\", \"age_secs\": \"",
+      age,
+      "\"}",
+    ],
+    "",
+  )
 }
 
 fn canned_instance_line(fixture: String, arm: String) -> String {
@@ -341,6 +377,17 @@ fn canned_response_with_declared_octets(status: Int, declared_extra: Int, body: 
 
 fn octet_count(text: String) -> Int {
   chars(text: text) |> length
+}
+
+fn canned_health_age_body(age: String) -> String {
+  join(
+    [
+      "{\"status\": \"ok\", \"observed_at\": \"stored-product-bytes\", \"age_secs\": \"",
+      age,
+      "\"}",
+    ],
+    "",
+  )
 }
 
 fn canned_health_body(clock: String) -> String {
