@@ -348,11 +348,6 @@ pub fn render_roster(roster: &DerivedRowRoster, names: &[String]) -> String {
     let mut out = format!(
         "module {roster_module}\n\
          \n\
-         // DERIVED from sibling files declaring a {row_type} row under their own stem. Do not\n\
-         // hand-edit. Membership is the directory filtered by declared type; order is the sorted\n\
-         // filename stem, which is the declaration name. An append is a new file in this\n\
-         // directory, never an edit here.\n\
-         \n\
          import std.types {{ List }}\n\
          import {row_module} {{ {row_type} }}\n"
     );

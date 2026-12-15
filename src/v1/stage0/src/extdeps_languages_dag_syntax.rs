@@ -409,8 +409,8 @@ pub fn dag_parse_environment() -> Rc<ParseEnvironment> {
         non_name_keywords: dag_non_name_keywords(),
         non_pattern_binder_keywords: dag_non_pattern_binder_keywords(),
         source_comment_ban: Some(Rc::new(SourceCommentBan {
-        namespaces: Rc::new(vec!["gunbc.roadmap.".to_string(), "test.claim.roadmap.".to_string(), "gunbc.planning.".to_string(), "test.claim.planning.".to_string()]),
-        except_modules: Rc::new(vec!["gunbc.roadmap.roadmap_authority".to_string()]),
+        namespaces: Rc::new(vec!["gunbc.".to_string(), "test.".to_string(), "extdeps.".to_string(), "std.".to_string(), "product.".to_string(), "v1.".to_string(), "v2.".to_string(), "examples.".to_string(), "wt.".to_string(), "ctrl.".to_string(), "coherence.".to_string(), "converge.".to_string(), "node_status.".to_string(), "placement.".to_string(), "plans.".to_string(), "research.".to_string(), "stage.".to_string(), "workflows.".to_string()]),
+        except_modules: Rc::new(vec![]),
     })),
     })
             };
