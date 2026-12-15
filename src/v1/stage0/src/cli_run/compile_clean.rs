@@ -631,6 +631,7 @@ pub fn compile_clean_diagnostic_rendered_pair(d: &Rc<ErrorNode>) -> Option<(Stri
         CompilerDiagnostic::MethodExistenceFrontierAdmitted { .. } => None,
         CompilerDiagnostic::MethodExistenceUndecided { .. } => None,
         CompilerDiagnostic::MethodNotFound { .. } => None,
+        CompilerDiagnostic::NonCallableDataValueApplied { .. } => None,
         CompilerDiagnostic::MissingAnnotation { .. } => None,
         CompilerDiagnostic::MissingExport { .. } => None,
         CompilerDiagnostic::MissingField { .. } => None,
