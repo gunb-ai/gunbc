@@ -579,9 +579,8 @@ pub fn seed_advance(
     // Write the new pin: tracked population of the revision first (host + scaffolding), then
     // the freshly emitted mirrors over the same layout. Byte agreement with the working tree is
     // not assumed; it is established below by re-emitting with the NEW pin.
-    const PINNED_BUILD_PREFIXES: [&str; 10] = [
+    const PINNED_BUILD_PREFIXES: [&str; 8] = [
         "src/v1/stage0/",
-        "src/v1/stage0/src/",
         "src/v1/stage0_runtime/",
         "src/v1/stage0_std_core/",
         "src/v1/stage0_std_surface/",
