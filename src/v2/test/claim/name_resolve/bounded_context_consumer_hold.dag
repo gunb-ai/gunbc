@@ -488,8 +488,10 @@ fn rcch_alias_entries(side: v2.compiler.name_resolve.ResolutionContext) -> Strin
 }
 
 fn rcch_alias_set_agrees(a: String, bb: String) -> Bool {
-  let a_entries = v2.std.text.string_split(source: a, delimiter: std.algebra.FreeSemigroup { head: 10, tail: std.algebra.Empty })
-  let b_entries = v2.std.text.string_split(source: bb, delimiter: std.algebra.FreeSemigroup { head: 10, tail: std.algebra.Empty })
+  let a_entries = std.host_text.string_split_on(s: a, delimiter: "
+")
+  let b_entries = std.host_text.string_split_on(s: bb, delimiter: "
+")
   let missing_b = std.algebra.fold_list(
     xs: a_entries,
     empty: 0,
@@ -528,7 +530,8 @@ fn rcch_alias_reexport_identity_v() -> Bool {
         v2.std.diagnostic.Accepted { value: f, diagnostics: _ } => {
           let eb = rcch_alias_entries(side: b)
           let ef = rcch_alias_entries(side: f)
-          let rows_b = std.algebra.length(xs: v2.std.text.string_split(source: eb, delimiter: std.algebra.FreeSemigroup { head: 10, tail: std.algebra.Empty }))
+          let rows_b = std.algebra.length(xs: std.host_text.string_split_on(s: eb, delimiter: "
+"))
           let _m1 = rcch_mark(field: "al1_rows", value: to_string(value: rows_b))
           let agree = rcch_alias_set_agrees(a: eb, bb: ef)
           let _m2 = rcch_mark(field: "al1_agree", value: to_string(value: agree))
@@ -560,12 +563,14 @@ fn rcch_alias_cross_boundary_deferred_v() -> Bool {
           let eb = rcch_alias_entries(side: b)
           let ef = rcch_alias_entries(side: f)
           let db = std.algebra.fold_list(
-            xs: v2.std.text.string_split(source: eb, delimiter: std.algebra.FreeSemigroup { head: 10, tail: std.algebra.Empty }),
+            xs: std.host_text.string_split_on(s: eb, delimiter: "
+"),
             empty: 0,
             cons: fn(acc, e) { if std.algebra.string_contains(s: e, pattern: "defer;") { acc + 1 } else { acc } }
           )
           let df = std.algebra.fold_list(
-            xs: v2.std.text.string_split(source: ef, delimiter: std.algebra.FreeSemigroup { head: 10, tail: std.algebra.Empty }),
+            xs: std.host_text.string_split_on(s: ef, delimiter: "
+"),
             empty: 0,
             cons: fn(acc, e) { if std.algebra.string_contains(s: e, pattern: "defer;") { acc + 1 } else { acc } }
           )
@@ -647,9 +652,9 @@ data rcch_census_subject_home: String = "v2.lens.mock_totality"
 // The delimiter is the unicode scalar 46 ('.'), the value of v2.std.qualified_name's own
 // qualified_name_dotted_delimiter (std.types.Char is branded Int).
 fn rcch_qn_under_leaf(key: v2.std.qualified_name.QualifiedName, leaf: String) -> Bool {
-  let segs = v2.std.text.string_split(
-    source: v2.std.qualified_name.qualified_name_to_dotted_string(qn: key),
-    delimiter: std.algebra.FreeSemigroup { head: 46, tail: std.algebra.Empty }
+  let segs = std.host_text.string_split_on(
+    s: v2.std.qualified_name.qualified_name_to_dotted_string(qn: key),
+    delimiter: "."
   )
   let final = std.algebra.fold_list(
     xs: segs,
