@@ -1883,6 +1883,10 @@ pub fn run_emit_compile_entry(
         entry,
         true,
         crate::v1_compiler_artifact::RenderTarget::Rust,
+        // This route writes the probe crate through `write_probe_crate` -> `write_emitted_workspace`
+        // (a partitioned workspace), which supersedes the standalone crate root and population manifest
+        // by path; state the workspace form so the emitter does not render bodies it discards.
+        crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles,
     );
     match &run.disposition {
         CompileDisposition::Refused { phase, cause } => {

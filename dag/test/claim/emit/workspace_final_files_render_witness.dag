@@ -1,0 +1,165 @@
+module test.claim.emit.workspace_final_files_render_witness
+
+import std.types { Bool, Int, List, String }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import v1.std.core { TextFile }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  row_with_emitted_paths,
+  row_with_emitted_text,
+  single_module_fixture
+}
+import v1.compiler.emitted_workspace {
+  EmittedWorkspaceRealizationRefused,
+  EmittedWorkspaceFileUnplaced,
+  PlacedSuperseded,
+  emitted_file_placement,
+  emitted_workspace_crate_root_path,
+  emitted_workspace_realization_of
+}
+import v1.compiler.emit_rust { emitted_population_manifest_path }
+import gunbc.rust_emitted_crate { EmittedCrateDependencyDemand, EmittedRustCrate }
+import gunbc.rust_emitted_edge {
+  EmittedEdge,
+  declared_import_edge,
+  rust_prelude_emitted_edges,
+  semantic_source_reference_edge
+}
+import gunbc.stage0.stage0_crate_partition_generated { GeneratedPartitionCrateRow }
+import gunbc.emitted_crate_workspace {
+  EmittedWorkspacePlanned,
+  EmittedWorkspaceRefused,
+  emitted_workspace_plan_from_emission
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data subject_source: String =
+  "module wff_subject\nimport std.types { Int }\nfn wff_subject(x: Int) -> Int { x }\n"
+
+fn subject_fixture() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(subject_source))
+}
+
+test data w_standalone_renders_the_crate_root: CompileFixtureRow =
+  row_with_emitted_paths(subject_fixture(), ["src/lib.rs"])
+
+test data w_standalone_renders_the_population_manifest: CompileFixtureRow =
+  row_with_emitted_paths(subject_fixture(), ["src/emitted_population.rs"])
+
+test data w_module_body_is_rendered: CompileFixtureRow =
+  row_with_emitted_text(subject_fixture(), "src/wff_subject.rs", ["pub fn wff_subject"], [])
+
+test fn placement_supersedes_the_crate_root() -> Bool {
+  match emitted_file_placement(file: TextFile { path: emitted_workspace_crate_root_path(), content: "" }) {
+    PlacedSuperseded => true
+    _ => false
+  }
+}
+
+test fn placement_supersedes_the_population_manifest() -> Bool {
+  match emitted_file_placement(file: TextFile { path: emitted_population_manifest_path(), content: "" }) {
+    PlacedSuperseded => true
+    _ => false
+  }
+}
+
+fn chain_basenames() -> List<String> { ["fx_a", "fx_b", "fx_c", "v1_rt"] }
+
+fn chain_edges() -> List<EmittedEdge> {
+  concat(
+    ["fx_a", "fx_b", "fx_c"] |> flat_map(m => rust_prelude_emitted_edges(module: m)),
+    [
+      declared_import_edge(from: "fx_a", to_module: "fx_b"),
+      declared_import_edge(from: "fx_b", to_module: "fx_c"),
+      semantic_source_reference_edge(from: "fx_a", to_module: "fx_b"),
+      semantic_source_reference_edge(from: "fx_b", to_module: "fx_c")
+    ]
+  )
+}
+
+fn omitted_basenames() -> List<String> { ["fx_a", "fx_b", "v1_rt"] }
+
+fn omitted_edges() -> List<EmittedEdge> {
+  concat(
+    ["fx_a", "fx_b"] |> flat_map(m => rust_prelude_emitted_edges(module: m)),
+    [
+      declared_import_edge(from: "fx_a", to_module: "fx_b"),
+      semantic_source_reference_edge(from: "fx_a", to_module: "fx_b")
+    ]
+  )
+}
+
+fn prelude_only_edges() -> List<EmittedEdge> {
+  ["fx_a", "fx_b", "fx_c"] |> flat_map(m => rust_prelude_emitted_edges(module: m))
+}
+
+fn row_digest(rows: List<GeneratedPartitionCrateRow>) -> String {
+  rows
+    |> map(r =>
+      concat(
+        r.crate_dir,
+        ":",
+        (r.modules |> join(separator: ",")),
+        ":",
+        (r.reexport_packages |> join(separator: ","))
+      )
+    )
+    |> join(separator: "|")
+}
+
+test fn omitting_a_placed_module_changes_the_workspace() -> Bool {
+  match emitted_workspace_plan_from_emission(
+    emitted_basenames: chain_basenames(),
+    edges: chain_edges(),
+    target_crate_count: 3
+  ) {
+    EmittedWorkspacePlanned { plan: full } =>
+      match emitted_workspace_plan_from_emission(
+        emitted_basenames: omitted_basenames(),
+        edges: omitted_edges(),
+        target_crate_count: 3
+      ) {
+        EmittedWorkspacePlanned { plan: fewer } => row_digest(full.rows) != row_digest(fewer.rows)
+        EmittedWorkspaceRefused { cause: _ } => false
+      }
+    EmittedWorkspaceRefused { cause: _ } => false
+  }
+}
+
+test fn changing_the_dependency_list_changes_the_workspace() -> Bool {
+  match emitted_workspace_plan_from_emission(
+    emitted_basenames: chain_basenames(),
+    edges: chain_edges(),
+    target_crate_count: 3
+  ) {
+    EmittedWorkspacePlanned { plan: with_deps } =>
+      match emitted_workspace_plan_from_emission(
+        emitted_basenames: chain_basenames(),
+        edges: prelude_only_edges(),
+        target_crate_count: 3
+      ) {
+        EmittedWorkspacePlanned { plan: without_deps } =>
+          row_digest(with_deps.rows) != row_digest(without_deps.rows)
+        EmittedWorkspaceRefused { cause: _ } => false
+      }
+    EmittedWorkspaceRefused { cause: _ } => false
+  }
+}
+
+test fn an_unplaceable_emitted_path_is_refused() -> Bool {
+  match emitted_workspace_realization_of(
+    files: [TextFile { path: "weird/thing/no_place.rs", content: "x" }],
+    edges: [],
+    rust_crate: EmittedRustCrate {
+      crate_name: "fx",
+      demand: EmittedCrateDependencyDemand { renders_clap_cli: false, renders_async_services: false }
+    },
+    bin_name: "fx"
+  ) {
+    EmittedWorkspaceRealizationRefused { cause: EmittedWorkspaceFileUnplaced { path: _ } } => true
+    _ => false
+  }
+}
