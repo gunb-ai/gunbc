@@ -14,6 +14,7 @@ import gunbc.roadmap.roadmap_session_attempt_slots_root { SessionAttemptSlotsSto
 import gunbc.compute.attempt_lifecycle {
   AttemptRecord, AttemptOwner, DispatchOwned, DirectInvocation, AttemptState, AttemptReserved, AttemptLaunching, AttemptTerminal, AttemptRecovered,
   AttemptSlotReading, AttemptSlotAbsent, AttemptSlotHeld, AttemptSlotUnreadable, attempt_slot_read,
+  AttemptSlotLegacyReading, LegacySlotAbsent, LegacySlotHeld, LegacySlotNotLegacy, legacy_attempt_record_at, attempt_legacy_identity, attempt_legacy_reference,
   attempt_slot_keys, AttemptSlotKeysListed, AttemptSlotKeysAbsent, AttemptSlotKeysRefused,
   AttemptTransition, AttemptAdvanced, AttemptLostRace, AttemptTransitionRefused,
   attempt_open, attempt_begin_launch, attempt_terminate, attempt_record_with_state, attempt_transition_wire, attempt_state_wire,
@@ -204,25 +205,41 @@ fn session_worker_ordinals_step(
   } else {
     match attempt_slot_read(store: stores.slots.slots, reference: key) {
       AttemptSlotUnreadable { detail } =>
-        SessionWorkerOrdinalsFold { unobservable: true, detail: join(["the held slot ", key as String, " could not be read: ", detail], ""), ordinals: acc.ordinals }
+        match legacy_attempt_record_at(store: stores.slots.slots, reference: key) {
+          LegacySlotHeld { legacy: legacy, generation: _ } =>
+            session_ordinals_fold_by_keys(acc: acc, node_id: node_id, attempt_key: attempt_key, reference: attempt_legacy_reference(r: legacy), identity: attempt_legacy_identity(r: legacy))
+          LegacySlotAbsent => acc
+          LegacySlotNotLegacy { detail: _ } =>
+            SessionWorkerOrdinalsFold { unobservable: true, detail: join(["the held slot ", key as String, " could not be read: ", detail], ""), ordinals: acc.ordinals }
+        }
       AttemptSlotAbsent => acc
       AttemptSlotHeld { record: rec, generation: _ } =>
-        match session_attempt_name_of(identity: attempt_record_identity(r: rec)) {
-          Absent =>
-            SessionWorkerOrdinalsFold { unobservable: true, detail: join(["the held slot ", key as String, " carries the identity ", attempt_record_identity(r: rec), ", which names no node and attempt key"], ""), ordinals: acc.ordinals }
-          Present { value: named } =>
-            if named.node_id != node_id || named.attempt_key != attempt_key {
-              acc
-            } else {
-              match session_reference_ordinal(reference: attempt_record_reference(r: rec), node_id: node_id, attempt_key: attempt_key) {
-                Absent =>
-                  SessionWorkerOrdinalsFold { unobservable: true, detail: join(["the held slot ", key as String, " binds this attempt's identity but its reference ", attempt_record_reference(r: rec), " is not a unit this attempt's naming can produce"], ""), ordinals: acc.ordinals }
-                Present { value: ordinal } =>
-                  SessionWorkerOrdinalsFold { unobservable: false, detail: acc.detail, ordinals: concat(acc.ordinals, [ordinal]) }
-              }
-            }
-        }
+        session_ordinals_fold_by_keys(acc: acc, node_id: node_id, attempt_key: attempt_key, reference: attempt_record_reference(r: rec), identity: attempt_record_identity(r: rec))
     }
+  }
+}
+
+fn session_ordinals_fold_by_keys(
+  acc: SessionWorkerOrdinalsFold,
+  node_id: String,
+  attempt_key: String,
+  reference: String,
+  identity: String,
+) -> SessionWorkerOrdinalsFold {
+  match session_attempt_name_of(identity: identity) {
+    Absent =>
+      SessionWorkerOrdinalsFold { unobservable: true, detail: join(["the held slot ", reference, " carries the identity ", identity, ", which names no node and attempt key"], ""), ordinals: acc.ordinals }
+    Present { value: named } =>
+      if named.node_id != node_id || named.attempt_key != attempt_key {
+        acc
+      } else {
+        match session_reference_ordinal(reference: reference, node_id: node_id, attempt_key: attempt_key) {
+          Absent =>
+            SessionWorkerOrdinalsFold { unobservable: true, detail: join(["the held slot ", reference, " binds this attempt's identity but its reference ", reference, " is not a unit this attempt's naming can produce"], ""), ordinals: acc.ordinals }
+          Present { value: ordinal } =>
+            SessionWorkerOrdinalsFold { unobservable: false, detail: acc.detail, ordinals: concat(acc.ordinals, [ordinal]) }
+        }
+      }
   }
 }
 
