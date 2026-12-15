@@ -1,6 +1,7 @@
 module gunbc.recurring_failure_mode.emit_stage_cost_dominates_its_closure
 
 import std.types { NonEmptyStr }
+import std.decl_ref { decl_ref }
 import gunbc.recurring_failure_mode { FoundAtAmbiguous, RecurringFailureMode, RungUnread }
 
 data emit_stage_cost_dominates_its_closure: RecurringFailureMode = RecurringFailureMode {
@@ -13,7 +14,16 @@ data emit_stage_cost_dominates_its_closure: RecurringFailureMode = RecurringFail
     "INVALID STATE, as a hypothesis: emit work that grows faster than the closure it renders -- a per-module or per-item step that re-derives a closure-wide fact, the reuse-obligation shape gunbc.design_argument::minimize_redundancy names. It is not established which step; emit is 562 files, so ~4s per file is either one quadratic fold or a repeated closure-wide derivation. HARM: an ahead-of-time realization of a small program (option (b) of the repository-convergence lane) costs ~43 CPU-min per build, more than interpreting it on the host, so the lane parked it.",
     "DISTINGUISHING FACTS: the time is inside compile.emit, after reconcile and analyses finish; the same closure refused at emit in ~25s while a collision diagnostic stopped it early, so the cost is in rendering rather than in emit's admission checks.",
     "RUNG FOUND AT: outside the ladder as a cost defect with no budget on this route. CEILING: a declared complexity bound on the emit stage checked by execution (gunbc.design_argument::guarantee_ladder names 'a computation exceeding its declared complexity bound'). NEXT TRIGGER: attribute the dominant emit step with the stage's own timing slots, then re-derive its demand graph per gunbc.design_argument::earliest_unjustified_boundary. Filed as a finding (session crisp-lark-489); nothing here is fixed.",
+    "Cold native builds at 18afe271a5a. The map-key and equality tables need different seeds. Both run v1_fn_bound_fixpoint over every function and walk generic bodies again each round. The call sites, named arguments and parameter positions do not change when a callee gains a bound. Derive those relations once per resolved graph and propagate each new bound only to affected callers. Compare emitted bounds and refusals on two-hop chains, cycles, arrow arguments and callers that need only one bound class.",
+    "Within one successful emit_rust_selected, context construction, shared-type diagnostics and codec emission each merge the same modules' source indices. Within emit_module_full, scope and wire handling each derive the contract imports, and marker names and marker text each collect the same phantom markers. Share the index per graph and those two results per module. Require identical files, edges, crate demands and ordered diagnostics. These repeated derivations are visible in the seed too. The phase timer does not attribute the earlier slowdown to any one of them.",
   ],
 
-  evidence: [],
+  evidence: [
+    decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "v1_fn_bound_fixpoint"),
+    decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "v1_call_forwarding_bound_param_names"),
+    decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "build_emit_rust_context"),
+    decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "shared_type_consistency_diagnostics"),
+    decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_rust_selected"),
+    decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_module_full"),
+  ],
 }

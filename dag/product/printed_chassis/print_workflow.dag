@@ -9,7 +9,7 @@ import product.printing.runtime_converge {converge}
 import product.printing.cad_runtime_converge {converge_cad_runtime}
 import gunbc.fleet.printer_federation {printer_lan_host_identity}
 import extdeps.tools.hostname
-import std.algebra {trim}
+import std.algebra {trim,list_push,Cons,Empty}
 import std.types {String,NonEmptyStr,List,FilePath,Bool}
 import product.printed_chassis.assembly_geometry {AssemblyPart}
 import std.process {ProcessExit,ExitSuccess,exit_failure}
@@ -20,8 +20,8 @@ import extdeps.shell
 import extdeps.languages.json.parse {parse_json_document,JsonDocumentParsed,json_field_string,FieldRead}
 import extdeps.languages.json.emit {json_object,json_kv,json_string,json_array,serialize_json}
 import product.printed_chassis.print_batch_plan {parse_plan,parse_plate_plan,PrinterSpec,PlateSpec}
-import product.printed_chassis.print_preparation {prepare,PlatePreparation,StagedProfiles,stage_recipe_profiles,RecipeStaged,RecipeStagingRefused}
-import product.printing.print_recipe {PrintRecipe,print_recipe_from_wire}
+import product.printed_chassis.print_preparation {prepare,PlatePreparation,StagedProfiles,stage_recipe_profiles,RecipeStaged,RecipeStagingRefused,JoinedPart,join_prepared}
+import product.printing.print_recipe {PrintRecipe,print_recipe_from_wire,plate_job_refusal}
 import product.printing.slicer_acquisition {acquire_orca_archive,SlicerArchiveReady,SlicerArchiveRefused}
 import product.printed_chassis.cad_check_run {check_printable_cad}
 import gunbc.fleet.printer_selection {select_printer,PrinterSelected,PrinterSelectionRefused}
@@ -64,11 +64,14 @@ fn prepare_plate(runtime:PrintRuntimeReady,path:String,plan:PlatePreparation,out
  match prepare(runtime:runtime,cad:concat(output,"/cad"),plan:plan,output:path,appimage:appimage,profiles:profiles) {
   ExitFailure {code:_,reason:_}=>none
   ExitSuccess=>{
-   let read=Filesystem.Read(path:concat(path,".readback.json"))
-   let read_digest=if read.success {match parse_json_document(s:read.content) {JsonDocumentParsed {value:v}=>match json_field_string(obj:v,key:"project_sha256") {FieldRead {value:d}=>sha256_hex_digest(hex:d) FieldAbsent=>none FieldMalformed {cause:_}=>none} JsonDocumentUnreadable {gap:_}=>none}} else {none}
-   read_digest
+   receipt_digest(path:concat(path,".readback.json"))
   }
  }
+}
+// The project digest a kernel receipt (a plate's readback, a join) reports for the archive it wrote.
+fn receipt_digest(path:String) -> Sha256Digest? {
+ let read=Filesystem.Read(path:path)
+ if read.success {match parse_json_document(s:read.content) {JsonDocumentParsed {value:v}=>match json_field_string(obj:v,key:"project_sha256") {FieldRead {value:d}=>sha256_hex_digest(hex:d) FieldAbsent=>none FieldMalformed {cause:_}=>none} JsonDocumentUnreadable {gap:_}=>none}} else {none}
 }
 fn prepared_queue_plate(runtime:PrintRuntimeReady,path:String,plate:PlateSpec,output:String,appimage:String,profiles:StagedProfiles) -> PreparedPlate? {
  match prepare_plate(runtime:runtime,path:path,plan:plate.plan,output:output,appimage:appimage,profiles:profiles) {Present {value:d}=>Present {value:PreparedPlate {path:path,digest:d,attempt:plate.attempt}} Absent=>none}
@@ -109,30 +112,77 @@ fn run_staged(plan_text:String,staging:PreparedBundleStaging,recipe:String,sourc
  match prepared_bundle_publish(staging:staging,inputs:inputs) {PreparedPublished=>ExitSuccess PreparedPublishRefused {cause:c}=>exit_failure(reason:c)}
 }
 
-// ONE PLATE FOR ONE PRINT REQUEST (gunbc.fleet.print_converge). The plate plan names only objects,
+// THE PLATES OF ONE PRINT REQUEST (gunbc.fleet.print_converge). A plate plan names only objects,
 // placements, orientation and support policy; the recipe is the machine and process, and the printer
 // belongs to the request, so nothing here names a physical printer or a credential.
+// SEVERAL PLATES ARE ONE JOB ONLY WHEN THE RECIPE SWAPS THE PLATE BETWEEN THEM: every plate is prepared
+// and read back alone exactly as a one-plate request is, then join_prepared puts their G-code end to end
+// in one archive. Without the swap the second plate would print onto the first, so any other recipe refuses.
 // THE REQUEST PASS OBSERVES THE RUNTIME; IT DOES NOT PROVISION IT. It runs as the CI job user, which
 // holds no apt or root grant, so a package install from here could only refuse (and the package
 // route is SSH as a login principal the job user is not). observe_print_runtime below reads the OS,
 // packages, CAD interpreter and pinned slicer on this host and refuses naming what is missing;
 // provisioning stays the explicit converge_runtime / provision_and_run route.
 type RequestPlatePreparation = RequestPlatePrepared {artifact:Sha256Digest,path:String} | RequestPlateRefused {cause:String}
-fn prepare_request_plate(plate_file:String,output:String,recipe:String,source_revision:String,root:String) -> RequestPlatePreparation {
+type RequestedPlate {name:NonEmptyStr,plan_file:String}
+type PlannedPlate {name:NonEmptyStr,plan:PlatePreparation}
+type PlatePlansRead = PlatePlansReady {plates:List<PlannedPlate>} | PlatePlansRefused {cause:String}
+type PlatesPrepared = PlatesPreparedAll {parts:List<JoinedPart>} | PlatesPreparedRefused {cause:String}
+
+fn read_plate_plans(plates:List<RequestedPlate>,read:List<PlannedPlate>) -> PlatePlansRead {
+ match plates {
+  Empty=>PlatePlansReady {plates:read}
+  Cons {head:p,tail:rest}=>{
+   let text=Filesystem.Read(path:p.plan_file)
+   if !text.success {return PlatePlansRefused {cause:concat("Cannot read the plate plan ",p.plan_file)}}
+   match parse_plate_plan(text:text.content) {
+    Present {value:plan}=>read_plate_plans(plates:rest,read:list_push(read,PlannedPlate {name:p.name,plan:plan}))
+    Absent=>PlatePlansRefused {cause:concat("Malformed plate plan or invalid placements: ",p.plan_file)}
+   }
+  }
+ }
+}
+
+fn prepare_each_plate(runtime:PrintRuntimeReady,plates:List<PlannedPlate>,output:String,appimage:String,profiles:StagedProfiles,done:List<JoinedPart>) -> PlatesPrepared {
+ match plates {
+  Empty=>PlatesPreparedAll {parts:done}
+  Cons {head:p,tail:rest}=>{
+   let path=join([output,"/",p.name as String,".3mf"],"")
+   match prepare_plate(runtime:runtime,path:path,plan:p.plan,output:output,appimage:appimage,profiles:profiles) {
+    Present {value:d}=>prepare_each_plate(runtime:runtime,plates:rest,output:output,appimage:appimage,profiles:profiles,done:list_push(done,JoinedPart {path:path,digest:d}))
+    Absent=>PlatesPreparedRefused {cause:join(["Pinned slicing or readback refused plate ",p.name as String,"; see the preparation output"],"")}
+   }
+  }
+ }
+}
+
+fn prepare_request_plates(plates:List<RequestedPlate>,output:String,recipe:String,source_revision:String,root:String) -> RequestPlatePreparation {
  let appimage=match acquire_orca_archive(tree:host_state_tree()) {SlicerArchiveReady {path:p}=>p SlicerArchiveRefused {cause:c}=>return RequestPlateRefused {cause:c}}
  let selected=match printed_assembly_root_from_wire(s:root) {Present {value:r}=>r Absent=>return RequestPlateRefused {cause:"Unknown printed assembly root"}}
  let chosen=match print_recipe_from_wire(s:recipe) {Present {value:r}=>r Absent=>return RequestPlateRefused {cause:"Unknown print recipe"}}
  if source_revision=="" {return RequestPlateRefused {cause:"Preparation needs the source revision its geometry is generated at"}}
- let read=Filesystem.Read(path:plate_file)
- if !read.success {return RequestPlateRefused {cause:concat("Cannot read the plate plan ",plate_file)}}
- let plate=match parse_plate_plan(text:read.content) {Present {value:p}=>p Absent=>return RequestPlateRefused {cause:"Malformed plate plan or invalid placements"}}
+ match plate_job_refusal(plate_count:count(plates),recipe:chosen) {Present {value:c}=>return RequestPlateRefused {cause:c} Absent=>{}}
+ let planned=match read_plate_plans(plates:plates,read:[]) {PlatePlansReady {plates:x}=>x PlatePlansRefused {cause:c}=>return RequestPlateRefused {cause:c}}
  if !starts_with(s:output,prefix:"/") || !shell.Mkdir.Parents(path:output as FilePath).success {return RequestPlateRefused {cause:"Preparation output must be an absolute writable directory"}}
  let runtime=match observe_print_runtime(tree:host_state_tree(),appimage:appimage,receipt:concat(output,"/runtime.json")) {PrintRuntimeObserved {runtime:r}=>r PrintRuntimeRefused {reason:why}=>return RequestPlateRefused {cause:why}}
  let profiles=match stage_recipe_profiles(output:concat(output,"/inputs"),appimage:appimage,recipe:chosen) {RecipeStaged {profiles:p}=>p RecipeStagingRefused {cause:c}=>return RequestPlateRefused {cause:c as String}}
  match check_printable_cad(cad:print_runtime_cad(r:runtime),root:selected,output:concat(output,"/cad")) {ExitSuccess=>{} ExitFailure {code:_,reason:r}=>return RequestPlateRefused {cause:concat("CAD check refused: ",r)}}
- match prepare_plate(runtime:runtime,path:concat(output,"/plate.3mf"),plan:plate,output:output,appimage:appimage,profiles:profiles) {
-  Present {value:d}=>RequestPlatePrepared {artifact:d,path:concat(output,"/plate.3mf")}
-  Absent=>RequestPlateRefused {cause:"Pinned slicing or readback refused the plate; see the preparation output"}
+ let job=concat(output,"/plate.3mf")
+ match planned {
+  Cons {head:only,tail:Empty}=>match prepare_plate(runtime:runtime,path:job,plan:only.plan,output:output,appimage:appimage,profiles:profiles) {
+   Present {value:d}=>RequestPlatePrepared {artifact:d,path:job}
+   Absent=>RequestPlateRefused {cause:"Pinned slicing or readback refused the plate; see the preparation output"}
+  }
+  _=>match prepare_each_plate(runtime:runtime,plates:planned,output:output,appimage:appimage,profiles:profiles,done:[]) {
+   PlatesPreparedRefused {cause:c}=>RequestPlateRefused {cause:c}
+   PlatesPreparedAll {parts:parts}=>match join_prepared(runtime:runtime,parts:parts,output:job) {
+    ExitFailure {code:_,reason:r}=>RequestPlateRefused {cause:concat("Joining the prepared plates refused: ",r)}
+    ExitSuccess=>match receipt_digest(path:concat(job,".join.json")) {
+     Present {value:d}=>RequestPlatePrepared {artifact:d,path:job}
+     Absent=>RequestPlateRefused {cause:"The joined job's receipt names no project digest"}
+    }
+   }
+  }
  }
 }
 

@@ -1,0 +1,64 @@
+module product.printing.plate_cycler_gcode_acquisition
+import std.types { String, NonEmptyStr }
+import std.bytes { bytes_octets, utf8_encode_bytes }
+import extdeps.crypto.sha2 { sha256_hex }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.artifact_acquisition { AcquisitionSubject, AcquisitionSource, ContentDigestSha256, SourceUrl, AcquisitionAlreadyPresent, AcquisitionFetched, AcquisitionRefused, acquire_artifact, acquisition_refusal_text }
+import gunbc.url_file_acquisition { url_file_acquisition_handler }
+import extdeps.printing.maerc_chitu_plateswap_gcode { plateswap_start_gcode_url, plateswap_start_gcode_sha256, plateswap_end_gcode_url, plateswap_end_gcode_sha256 }
+import gunbc.host_state_root { HostStateTree }
+import product.printing.cad_runtime_store { print_runtime_path }
+
+// THE PLATE CYCLER'S START AND END G-CODE ARE ACQUIRED BY DIGEST, beside the pinned slicer
+// (product.printing.slicer_acquisition), because their upstream carries no license and this repository
+// is public: the bytes are fetched at the pinned commit, never committed. A path is named by its digest,
+// so a moved pin names a new file rather than rewriting the one an earlier preparation read.
+fn plateswap_file_path(tree: HostStateTree, sha256: NonEmptyStr) -> String {
+  join([print_runtime_path(tree: tree), "/gcode/plateswap-", sha256 as String, ".gcode"], "")
+}
+
+fn plateswap_subject(tree: HostStateTree, identity: NonEmptyStr, url: NonEmptyStr, sha256: NonEmptyStr) -> AcquisitionSubject {
+  let path = plateswap_file_path(tree: tree, sha256: sha256)
+  AcquisitionSubject {
+    identity: identity,
+    key: ContentDigestSha256 { hex: sha256 },
+    install_path: path as NonEmptyStr,
+    staging_path: Present { value: concat(path, ".part") as NonEmptyStr },
+    parent_directory: concat(print_runtime_path(tree: tree), "/gcode") as NonEmptyStr,
+    sources: [AcquisitionSource { identity: "github.com/Maerc-art/Chitu-Plateswap-Gcode", locator: SourceUrl { url: url } }],
+  }
+}
+
+// THE TEXT A PROFILE CARRIES IS THE TEXT WHOSE DIGEST WAS PINNED. Acquisition checks the bytes it
+// installs; the read here re-hashes what it is about to hand the slicer, so a file altered after
+// install refuses instead of slicing.
+type PlateCyclerGcode
+  = PlateCyclerGcodeReady { start: String, end: String }
+  | PlateCyclerGcodeRefused { cause: String }
+
+type AcquiredText = AcquiredTextReady { text: String } | AcquiredTextRefused { cause: String }
+
+fn acquired_text(tree: HostStateTree, identity: NonEmptyStr, url: NonEmptyStr, sha256: NonEmptyStr) -> AcquiredText {
+  let path = plateswap_file_path(tree: tree, sha256: sha256)
+  match acquire_artifact(subject: plateswap_subject(tree: tree, identity: identity, url: url, sha256: sha256), handler: url_file_acquisition_handler) {
+    AcquisitionRefused { cause: c } => return AcquiredTextRefused { cause: join(["Cannot acquire the pinned ", identity as String, ": ", acquisition_refusal_text(cause: c)], "") }
+    AcquisitionAlreadyPresent { identity: _, install_path: _ } => {}
+    AcquisitionFetched { identity: _, install_path: _, source: _ } => {}
+  }
+  let read = Filesystem.Read(path: path)
+  if !read.success { return AcquiredTextRefused { cause: concat("Cannot read the acquired G-code at ", path) } }
+  if sha256_hex(message: bytes_octets(b: utf8_encode_bytes(s: read.content))) != (sha256 as String) {
+    return AcquiredTextRefused { cause: concat("The acquired G-code differs from its pinned digest: ", path) }
+  }
+  AcquiredTextReady { text: read.content }
+}
+
+fn acquire_plate_cycler_gcode(tree: HostStateTree) -> PlateCyclerGcode {
+  match acquired_text(tree: tree, identity: "plateswap-start-gcode", url: plateswap_start_gcode_url, sha256: plateswap_start_gcode_sha256) {
+    AcquiredTextRefused { cause: c } => PlateCyclerGcodeRefused { cause: c }
+    AcquiredTextReady { text: s } => match acquired_text(tree: tree, identity: "plateswap-end-gcode", url: plateswap_end_gcode_url, sha256: plateswap_end_gcode_sha256) {
+      AcquiredTextRefused { cause: c } => PlateCyclerGcodeRefused { cause: c }
+      AcquiredTextReady { text: e } => PlateCyclerGcodeReady { start: s, end: e }
+    }
+  }
+}

@@ -113,38 +113,28 @@ data supermicro_h11ssl_unit3_install_nic_port_label: H11sslReportedFigure = H11s
 // held one address. The model could not tell which from this read, and still cannot.
 // WHAT CHANGED IN THE MODEL ON 2026-11-18 (not in this read): srv9 (spark-0c75) is sold --
 // gunbc.spark.dgx_procurement::dgx_spark_group_b_sale_2026_10_10 -- and its endpoint row is retired, so
-// there is no longer a competing claim; 192.168.1.236 is held by gunbc.fleet.fleet_intent_network
-// ::ken_host_lan_endpoint, a dated observation of this unit that reserves nothing. The read's own standing
-// is unchanged: this unit's install-NIC address stays UNCONFIRMED until the lease, in-band and console
-// reads below agree. Whom the address is modelled as belonging to is carried as a DECLARATION REF, not as a
-// name inside a sentence: the claim is a fact about a row that exists, and a rename of that row must move
-// this citation with it instead of leaving a stale string in a paragraph.
-// this citation with it instead of leaving a stale string in a paragraph.
+// there is no longer a competing claim, and the address was then held by a dated lease-observation row for
+// this unit that reserved nothing.
+// WHAT CHANGED ON 2026-12-11 (operator decision D4): the address question is SUPERSEDED, not answered. Reach
+// for this unit anchors on its tailnet name plus its pinned host key -- the row in
+// gunbc.fleet.fleet_host_key_enrollment::fleet_host_key_enrollments -- so no consumer needs to know which
+// machine holds the LAN lease, the lease-observation row is deleted, and the lease, in-band and console reads
+// that would have confirmed the address are no longer owed. The sighting is kept as what it was: the address
+// srv1's neighbour table paired with the install NIC. What it is superseded BY is carried as a DECLARATION REF,
+// not a name inside a sentence, so a rename of that row moves this citation with it.
 type H11sslUnit3InstallNicAddressStanding
-  = AddressSeenOnlyInStaleNeighbourEntry {
+  = AddressSupersededByTailnetAnchor {
       address: Ipv4Address,
-      claimed_by_authority: DeclarationRef,
-      read_obligation: NonEmptyStr,
+      superseded_by: DeclarationRef,
+      account: NonEmptyStr,
     }
   | AddressConfirmed { address: Ipv4Address, confirmed_at: Rfc3339Timestamp }
 
 data supermicro_h11ssl_unit3_install_nic_address_standing: H11sslUnit3InstallNicAddressStanding =
-  AddressSeenOnlyInStaleNeighbourEntry {
+  AddressSupersededByTailnetAnchor {
     address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 236),
-    // 192.168.1.236 is carried in the model by ONE row now: gunbc.fleet.fleet_intent_network
-    // ::ken_host_lan_endpoint, added 2026-11-18 as a DATED LEASE OBSERVATION of this unit's address. It used
-    // to be srv9's endpoint row for the same address, which made this pairing a collision between two hosts;
-    // srv9 (spark-0c75) is sold and that row is retired in the same change that added the observation, so the
-    // collision is gone and what remains is the weaker fact: the only row holding this address is a sighting
-    // that reserves nothing and confirms nothing.
-    claimed_by_authority: decl_ref(module_path: "gunbc.fleet.fleet_intent_network", decl_name: "ken_host_lan_endpoint"),
-    // The operator's report of 2026-11-16 puts THIS unit's ssh answer at this exact address, which is
-    // reported there and carried in the register as
-    // gunbc.integration_concern::h11ssl_unit3_host_key_login_admits_on_no_read_the_fleet_can_repeat. An ssh
-    // answer says a host answers at an address, not which host, and no host key for this unit is
-    // confirmed, so the report does not resolve the collision below -- it makes two live claims on one
-    // address, and this read is what separates them.
-    read_obligation: "the lease table read (srv4's dnsmasq leases file, or the router's client list) naming which MAC holds .236 now, plus an in-band address read on this unit's installed OS, plus a host key for this unit confirmed from its own console -- until those agree, the address belongs to no row. The 2026-11-18 observation row gunbc.fleet.fleet_intent_network::ken_host_lan_endpoint pins the sighting; it does not discharge this obligation, and the 2026-11-16 report of an ssh answer at this address raises the urgency of the read rather than lowering it. What the 2026-11-19 relay DID settle is the ownership half of the older question: the operator names the machine at .236 as this unit, by its OS hostname h11-new and its tailnet name ken.tailecbe08.ts.net at 100.96.80.109, and the tailnet side of that is a live row the fleet can read. That answers WHOSE MACHINE IT IS as a report, not as a read -- the three instruments above are still what would move this standing to AddressConfirmed, so the arm stays where the missing read is visible." as NonEmptyStr,
+    superseded_by: decl_ref(module_path: "gunbc.fleet.fleet_host_key_enrollment", decl_name: "fleet_host_key_enrollments"),
+    account: "srv1's neighbour table paired the install NIC with this address in state STALE (2026-11-15), the LAN name sighting below answered with it, and the operator's 2026-11-16 report put this unit's ssh answer there; none of those said WHICH machine answers, and the lease table, in-band address and console-confirmed host key reads that would have said so were owed. Operator decision D4 (2026-12-11) superseded the question rather than answering it: this unit is reached by its tailnet name and its pinned host key, which say which machine answers by construction, so the LAN lease is no fact the fleet acts on and its observation row in gunbc.fleet.fleet_intent_network was deleted (2026-12-12)." as NonEmptyStr,
   }
 
 // THE NAME THE LAN CALLS THIS BOX, and what it resolves to from here. The operator refers to the unit
@@ -168,7 +158,7 @@ data supermicro_h11ssl_unit3_lan_name_sighting: H11sslUnit3LanNameSighting = H11
   name: "h11-new.mynetworksettings.com" as NonEmptyStr,
   answered_with: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 236),
   answered_at: "2026-11-16T00:53:00Z",
-  account: "resolver query from this session's container; the name answers with the address the stale neighbour entry paired with the install NIC, and ssh answers there -- which is why that address is held in the model only as the dated observation gunbc.fleet.fleet_intent_network::ken_host_lan_endpoint, and why the lease, in-band and console reads below stay owed" as NonEmptyStr,
+  account: "resolver query from this session's container; the name answers with the address the stale neighbour entry paired with the install NIC, and ssh answers there -- and the address question it raised is superseded by this unit's tailnet anchor (supermicro_h11ssl_unit3_install_nic_address_standing, operator decision D4)" as NonEmptyStr,
 }
 
 // THE INSTALL NIC, SEEN AT THE EDGE IT WAS INSTALLED FROM: a second, INDEPENDENT LAN-side sighting.
@@ -417,16 +407,18 @@ data supermicro_h11ssl_unit3_fan_zone_duty_after_power_off_reported: H11sslRepor
 // host-authored output. What the intake layer owns is the DATA the report carries: the host key the
 // transport itself showed (supermicro_h11ssl_unit3_seen_host_key_fingerprint), the address the answers are
 // reported at and the row that address is held by
-// (supermicro_h11ssl_unit3_install_nic_address_standing, whose conflict ref names
-// gunbc.fleet.fleet_intent_network::ken_host_lan_endpoint), and the reads that would settle it. The
+// (supermicro_h11ssl_unit3_install_nic_address_standing, now superseded by the unit's tailnet anchor in
+// gunbc.fleet.fleet_host_key_enrollment::fleet_host_key_enrollments), and the reads that would settle it. The
 // STATUS -- reported, with no read the fleet can repeat -- is an open row in the register:
 // gunbc.integration_concern::h11ssl_unit3_host_key_login_admits_on_no_read_the_fleet_can_repeat.
 //
 // WHY THE srv1 REFUSALS ARE NOT CONTRARY EVIDENCE. The probes from srv1 (2026-11-15 and 2026-11-16) fail
 // because srv1 holds none of those three principals' private keys: they describe srv1's credentials and say
 // nothing about whether this unit answers. And ssh answering at 192.168.1.236 says a host answers there,
-// not WHICH host answers -- no host key for this unit is confirmed -- so the report keeps the address question live, not less.
-// It was a collision with srv9 while that row existed; srv9 is sold and the row is retired, and what is left owed is the read that says which machine answers.
+// not WHICH host answers -- no host key for this unit was confirmed -- so the report kept the address question live, not less.
+// It was a collision with srv9 while that row existed; srv9 is sold and the row is retired. The question of which
+// machine answers at the address is now superseded (operator decision D4): reach goes by the tailnet name and the
+// pinned host key, which answer it by construction.
 
 // ── BOOT SELECTION, AND THE BOARD QUIRK THAT OUTRUNS IT ──────────────────────────────────────────
 //
@@ -623,8 +615,7 @@ fn unit3_bmc_address_is_not_the_install_nic_address(
   bmc: Ipv4Address, nic: H11sslUnit3InstallNicAddressStanding,
 ) -> Bool {
   match nic {
-    AddressSeenOnlyInStaleNeighbourEntry { address: a, claimed_by_authority: _, read_obligation: _ } =>
-      !(a == bmc)
+    AddressSupersededByTailnetAnchor { address: a, superseded_by: _, account: _ } => !(a == bmc)
     AddressConfirmed { address: a, confirmed_at: _ } => !(a == bmc)
   }
 }

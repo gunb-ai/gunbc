@@ -155,7 +155,7 @@ fn home_module_text_read(home: String, file: String, text: String, prepared: Pre
 // to `home_module_text_read`; one that needs the signature and the honest ABSENCE of a body -- which is what
 // `v2.compiler.fn_index_source` refuses a skeleton over -- comes here.
 type HomeModuleCensusRead
-  = HomeModuleCensusParsed { home: String, file: String, root: Node }
+  = HomeModuleCensusParsed { home: String, file: String, root: Node, tree: v2.compiler.normalized_tree.CensusTree }
   | HomeModuleCensusUnread { home: String, file: String, cause: String }
 
 fn home_module_census_text_read(home: String, file: String, text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> HomeModuleCensusRead {
@@ -173,10 +173,30 @@ fn home_module_census_text_read(home: String, file: String, text: String, prepar
             HeaderAdmitsCitedModule { declared: _ } =>
               match normalize_census(parse_tree: artifact.tree) {
                 Rejected { diagnostics: d } => HomeModuleCensusUnread { home: home, file: file, cause: concat("normalize ", file, ": ", refusal_reasons_text(d)) }
-                Accepted { value: census, diagnostics: _ } => HomeModuleCensusParsed { home: home, file: file, root: census.root }
+                Accepted { value: census, diagnostics: _ } => HomeModuleCensusParsed { home: home, file: file, root: census.root, tree: census }
               }
           }
       }
+  }
+}
+
+// THE SELF-READING CENSUS DOOR, beside home_module_read: the same one derivation (v2.compiler.source_authority
+// module_file over v2.cli.repository_layout), the same one reader (Filesystem.Read), the same one census lowering
+// (home_module_census_text_read). A consumer that holds only a module NAME and needs the census carrier comes here;
+// one that already holds the text comes to home_module_census_text_read. THE DECLARED LATER CHANGE (manager
+// msg_b0de39ed): v2.lens.module_graph reference_derived_resolution_context / the bounded producer PR are this door's
+// production consumers keyed by module name -- same second consumer the full side already has in home_module_read.
+// `file` on the refusal when no file derives is the empty string: the cause carries the derivation reason, and the
+// HomeModuleCensusRead carrier keeps `file: String` honest with the paths it did refuse.
+fn home_module_census_read(home: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> HomeModuleCensusRead {
+  match module_file(layout: repository_storage_layout(), name: home) {
+    ModuleNameUnderivable { name: name, cause: cause } =>
+      HomeModuleCensusUnread { home: home, file: "", cause: concat("no-derived-file for ", name, ": ", cause) }
+    ModuleFileDerived { file: f } => {
+      let path = repository_path_of_module_file(file: f)
+      let read = Filesystem.Read(path: path)
+      if !read.success { HomeModuleCensusUnread { home: home, file: path, cause: concat("unreadable ", path, ": ", read.error) } } else { home_module_census_text_read(home: home, file: path, text: read.content, prepared: prepared, lex: lex) }
+    }
   }
 }
 
