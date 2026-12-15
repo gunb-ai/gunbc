@@ -101,6 +101,13 @@ test fn the_report_counts_route_reads_both_members_and_computes_no_digest_holds(
     && digests_of(walked: walked) == 0
 }
 
+test fn the_cold_reuse_walk_computes_no_digest_holds() -> Bool {
+  let walked = walk(receipts: ReportReuseCounts { compiler: fixture_compiler }, reuse: reuse_with(text: ""), names: fixture_modules)
+  parsed_of(walked: walked) == 2
+    && digests_of(walked: walked) == 0
+    && reused_of(walked: walked) == 0
+}
+
 test fn the_publication_route_computes_one_digest_per_accepted_member_holds() -> Bool {
   let walked = walk(receipts: PublishReceipts { compiler: fixture_compiler }, reuse: parse_verdict_reuse_off(), names: fixture_modules)
   digests_of(walked: walked) == 2

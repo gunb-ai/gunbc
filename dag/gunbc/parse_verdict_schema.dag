@@ -10,6 +10,7 @@ import v2.std.read_set {
   DigestGeneratorChanged, DigestChanged,
   validate_read_set_digest,
   read_set_digest_decision, ReadSetDigestDecision, ReadSetDecisionSettled, ReadSetDecisionNeedsComparison,
+  read_set_digest_comparison_validity,
 }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
@@ -115,13 +116,14 @@ fn parse_verdict_digest_demand(
   }
 }
 
-fn parse_verdict_standing_of_comparison(sealed: String, current: String) -> ParseVerdictStanding {
+fn parse_verdict_standing_of_comparison(module_path: String, sealed: String, current: String) -> ParseVerdictStanding {
   parse_verdict_standing_of_validity(
-    if sealed != current {
-      ReadSetDigestInvalidated { member: ReadSetFile { path: "" }, generator: parse_verdict_request_family, reason: DigestChanged }
-    } else {
-      ReadSetDigestValid
-    }
+    read_set_digest_comparison_validity(
+      member: ReadSetFile { path: module_path },
+      generator: parse_verdict_request_family,
+      sealed: sealed,
+      current: current
+    )
   )
 }
 

@@ -220,6 +220,19 @@ fn read_set_digest_decision(
   }
 }
 
+fn read_set_digest_comparison_validity(
+  member: ReadSetMember,
+  generator: String,
+  sealed: String,
+  current: String
+) -> ReadSetDigestValidity {
+  if sealed != current {
+    ReadSetDigestInvalidated { member: member, generator: generator, reason: DigestChanged }
+  } else {
+    ReadSetDigestValid
+  }
+}
+
 fn validate_read_set_digest(
   recording: ReadSetDigestRecording,
   member: ReadSetMember,
@@ -233,10 +246,11 @@ fn validate_read_set_digest(
   ) {
     ReadSetDecisionSettled { validity: validity } => validity
     ReadSetDecisionNeedsComparison { member: compared, sealed_digest: sealed } =>
-      if sealed != current_digest {
-        ReadSetDigestInvalidated { member: compared, generator: recording.generator, reason: DigestChanged }
-      } else {
-        ReadSetDigestValid
-      }
+      read_set_digest_comparison_validity(
+        member: compared,
+        generator: recording.generator,
+        sealed: sealed,
+        current: current_digest
+      )
   }
 }
