@@ -45891,34 +45891,37 @@ pub fn typecheck_module_demanded(
             }
             __result
         });
-        let source_edges = realized_items.iter().cloned().fold(
-            Rc::new(vec![]),
-            |acc: Rc<Vec<Rc<RealizationEdge>>>, item: Rc<Node>| {
-                v1_rt::concat(acc, realization_edges(item.clone(), source_indices.clone()))
-            },
-        );
-        let typed_edges = typed_items.iter().cloned().fold(
-            Rc::new(vec![]),
-            |acc: Rc<Vec<Rc<RealizationEdge>>>, item: Rc<Node>| {
-                v1_rt::concat(
-                    acc,
-                    realization_typed_edges(item.clone(), source_indices.clone()),
-                )
-            },
-        );
-        let key_authority_edges = typed_items.iter().cloned().fold(
-            Rc::new(vec![]),
-            |acc: Rc<Vec<Rc<RealizationEdge>>>, item: Rc<Node>| {
-                if !declaration_demanded(demand.clone(), item.clone(), source_indices.clone()) {
-                    acc
-                } else {
+        let source_edges =
+            realized_items
+                .iter()
+                .cloned()
+                .fold(Rc::new(vec![]), |acc: _, item: Rc<Node>| {
+                    v1_rt::concat(acc, realization_edges(item.clone(), source_indices.clone()))
+                });
+        let typed_edges =
+            typed_items
+                .iter()
+                .cloned()
+                .fold(Rc::new(vec![]), |acc: _, item: Rc<Node>| {
                     v1_rt::concat(
                         acc,
-                        realization_key_authority_edges(item.clone(), source_indices.clone()),
+                        realization_typed_edges(item.clone(), source_indices.clone()),
                     )
-                }
-            },
-        );
+                });
+        let key_authority_edges =
+            typed_items
+                .iter()
+                .cloned()
+                .fold(Rc::new(vec![]), |acc: _, item: Rc<Node>| {
+                    if !declaration_demanded(demand.clone(), item.clone(), source_indices.clone()) {
+                        acc
+                    } else {
+                        v1_rt::concat(
+                            acc,
+                            realization_key_authority_edges(item.clone(), source_indices.clone()),
+                        )
+                    }
+                });
         let audit_diags = realization_audit(
             realization,
             v1_rt::concat(
