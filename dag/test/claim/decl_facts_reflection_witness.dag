@@ -61,7 +61,7 @@ import v2.std.data_initializer_identity {
   data_initializer_is_plain_record_projection,
   data_initializer_is_record_projection,
   data_initializer_projection_structural_admit,
-  data_initializer_projection_row_for_qualified_name,
+  data_initializer_projection_row_for_qualified_path,
   projection_named_child_is_unique_at,
   projection_named_child_optional,
   projection_kind_lexeme_optional,
@@ -1418,9 +1418,9 @@ fn dfi_fixture_rows() -> List<DeclFact> {
 }
 
 fn dfi_fixture_row_of(view: DfiSubjectView, name: String) -> Optional<DeclFact> {
-  data_initializer_projection_row_for_qualified_name(
+  data_initializer_projection_row_for_qualified_path(
     facts: dfi_fixture_rows(),
-    qn: concat(view.subject, ".", name)
+    path: dfi_path(view.subject, name)
   )
 }
 
@@ -1444,9 +1444,9 @@ fn dfi_supplied_outcome() -> Optional<ResolvedInitializerProjectionOutcome> {
 }
 
 fn dfi_supplied_row_of(view: DfiSubjectView, name: String) -> Optional<DeclFact> {
-  data_initializer_projection_row_for_qualified_name(
+  data_initializer_projection_row_for_qualified_path(
     facts: dfi_supplied_rows(),
-    qn: concat(view.subject, ".", name)
+    path: dfi_path(view.subject, name)
   )
 }
 
@@ -1457,9 +1457,9 @@ fn dfi_probe_rows() -> List<DeclFact> {
 // THE READER'S ENTRY: the row for one qualified name, admitted by v2.std.data_initializer_identity, unique
 // or absent -- never a first match.
 fn dfi_row_of(name: String) -> Optional<DeclFact> {
-  data_initializer_projection_row_for_qualified_name(
+  data_initializer_projection_row_for_qualified_path(
     facts: dfi_probe_rows(),
-    qn: concat(dfi_probe_subject, ".", name)
+    path: dfi_path(dfi_probe_subject, name)
   )
 }
 
@@ -1477,6 +1477,23 @@ fn dfi_unfacted(checked: InferredTree) -> InferredTree {
 fn dfi_is(o: Optional<String>, want: String) -> Bool {
   match o {
     Present { value: v } => v == want
+    Absent => false
+  }
+}
+
+// PATHS, NOT SPELLINGS, READ GENERATED REFERENCES AND ROWS (manager rulings msg_928d6c59): the
+// row-lookup key is the row's carried declaration path; parent identity comparisons compare the
+// carried path against the expectation's path, taken through the EXISTING dotted path authority.
+fn dfi_path(subject: String, member: String) -> v2.std.qualified_name.QualifiedName {
+  v2.std.qualified_name.qualified_name_snoc(
+    qn: qualified_name_from_dotted_string(dotted: subject),
+    segment: symbol_intern_lexeme(lexeme: member)
+  )
+}
+
+fn dfi_is_path(o: Optional<v2.std.qualified_name.QualifiedName>, want: String) -> Bool {
+  match o {
+    Present { value: v } => v == qualified_name_from_dotted_string(dotted: want)
     Absent => false
   }
 }
@@ -1519,15 +1536,15 @@ fn dfi_outer_record_constructor_surfaces(
   variant: String,
   parent: String
 ) -> Bool {
-  match data_initializer_projection_row_for_qualified_name(
+  match data_initializer_projection_row_for_qualified_path(
     facts: rows,
-    qn: concat(view.subject, ".", name)
+    path: dfi_path(view.subject, name)
   ) {
     Absent => false
     Present { value: row } =>
       data_initializer_is_record_projection(node: row.node)
         && dfi_is(o: unique_record_constructor_variant_name_optional(record: row.node), want: variant)
-        && dfi_is(o: unique_record_constructor_parent_qualified_name_optional(record: row.node), want: parent)
+        && dfi_is_path(o: unique_record_constructor_parent_qualified_name_optional(record: row.node), want: parent)
   }
 }
 
@@ -1576,9 +1593,9 @@ fn dfi_bind_is_resolved_declaration_ref(
   view: DfiSubjectView,
   name: String
 ) -> Bool {
-  match data_initializer_projection_row_for_qualified_name(
+  match data_initializer_projection_row_for_qualified_path(
     facts: rows,
-    qn: concat(view.subject, ".", name)
+    path: dfi_path(view.subject, name)
   ) {
     Absent => false
     Present { value: row } =>
@@ -1586,7 +1603,7 @@ fn dfi_bind_is_resolved_declaration_ref(
         Absent => false
         Present { value: bind } =>
           data_initializer_is_plain_record_projection(node: bind)
-            && dfi_is(o: unique_plain_record_parent_qualified_name_optional(record: bind), want: view.declaration_ref)
+            && dfi_is_path(o: unique_plain_record_parent_qualified_name_optional(record: bind), want: view.declaration_ref)
             && projection_named_child_is_unique_at(node: bind, label: "module_path")
             && projection_named_child_is_unique_at(node: bind, label: "decl_name")
             && match unique_record_field_projection_optional(record: bind, label: "module_path") {
@@ -1603,7 +1620,7 @@ fn dfi_bind_is_resolved_declaration_ref(
               Absent => false
               Present { value: field } =>
                 value_projection_is_resolved_variant(node: field)
-                  && dfi_is(
+                  && dfi_is_path(
                     o: unique_resolved_variant_parent_qualified_name_optional(node: field),
                     want: view.declaration_field
                   )
@@ -1620,19 +1637,19 @@ fn dfi_named_field_declaration_ref_surfaces(
   view: DfiSubjectView,
   name: String
 ) -> Bool {
-  match data_initializer_projection_row_for_qualified_name(
+  match data_initializer_projection_row_for_qualified_path(
     facts: rows,
-    qn: concat(view.subject, ".", name)
+    path: dfi_path(view.subject, name)
   ) {
     Absent => false
     Present { value: row } =>
       data_initializer_is_plain_record_projection(node: row.node)
-        && dfi_is(o: unique_plain_record_parent_qualified_name_optional(record: row.node), want: view.declaration_ref)
+        && dfi_is_path(o: unique_plain_record_parent_qualified_name_optional(record: row.node), want: view.declaration_ref)
         && match unique_record_field_projection_optional(record: row.node, label: "field") {
           Absent => false
           Present { value: field } =>
             data_initializer_is_record_projection(node: field)
-              && dfi_is(
+              && dfi_is_path(
                 o: unique_record_constructor_parent_qualified_name_optional(record: field),
                 want: view.declaration_field
               )
@@ -1657,9 +1674,9 @@ fn dfi_nullary_value_identity_surfaces(
   variant: String,
   parent: String
 ) -> Bool {
-  match data_initializer_projection_row_for_qualified_name(
+  match data_initializer_projection_row_for_qualified_path(
     facts: rows,
-    qn: concat(view.subject, ".", name)
+    path: dfi_path(view.subject, name)
   ) {
     Absent => false
     Present { value: row } =>
@@ -1668,10 +1685,10 @@ fn dfi_nullary_value_identity_surfaces(
           Absent => false
           Present { value: value } =>
             value_projection_is_resolved_variant(node: value)
-              && dfi_is(o: unique_resolved_variant_parent_qualified_name_optional(node: value), want: parent)
+              && dfi_is_path(o: unique_resolved_variant_parent_qualified_name_optional(node: value), want: parent)
               && dfi_is(o: unique_resolved_variant_name_optional(node: value), want: variant)
         }
-        && dfi_is(o: unique_record_constructor_parent_qualified_name_optional(record: row.node), want: parent)
+        && dfi_is_path(o: unique_record_constructor_parent_qualified_name_optional(record: row.node), want: parent)
         && dfi_is(o: unique_record_constructor_variant_name_optional(record: row.node), want: variant)
   }
 }
@@ -1703,9 +1720,9 @@ fn dfi_nested_field_value_identity_surfaces(
   variant: String,
   parent: String
 ) -> Bool {
-  match data_initializer_projection_row_for_qualified_name(
+  match data_initializer_projection_row_for_qualified_path(
     facts: rows,
-    qn: concat(view.subject, ".", name)
+    path: dfi_path(view.subject, name)
   ) {
     Absent => false
     Present { value: row } =>
@@ -1713,7 +1730,7 @@ fn dfi_nested_field_value_identity_surfaces(
         Absent => false
         Present { value: value } =>
           value_projection_is_resolved_variant(node: value)
-            && dfi_is(o: unique_resolved_variant_parent_qualified_name_optional(node: value), want: parent)
+            && dfi_is_path(o: unique_resolved_variant_parent_qualified_name_optional(node: value), want: parent)
             && dfi_is(o: unique_resolved_variant_name_optional(node: value), want: variant)
       }
   }
@@ -1745,9 +1762,9 @@ test fn w_nullary_variant_value_absent_without_infer_stamping_nested() -> Bool {
 // label by the producer, and a second `constructor_identity` edge on it is refused here too (the
 // supplied-subject half is w_producer_mints_each_projection_label_once).
 test fn w_inline_projection_rows_carry_no_duplicate_projection_label() -> Bool {
-  match data_initializer_projection_row_for_qualified_name(
+  match data_initializer_projection_row_for_qualified_path(
     facts: dfi_probe_rows(),
-    qn: concat(dfi_probe_subject, ".", "planted_nullary_disposition_specimen")
+    path: dfi_path(dfi_probe_subject, "planted_nullary_disposition_specimen")
   ) {
     Absent => false
     Present { value: row } =>
@@ -1857,20 +1874,20 @@ test fn w_data_initializer_projection_rows_cover_only_data_members() -> Bool {
 fn dfi_nullary_arm_identity_is(row: DeclFact, parent: String, arm: String) -> Bool {
   data_initializer_is_nullary_projection(node: row.node)
     && dfi_is(o: unique_record_constructor_variant_name_optional(record: row.node), want: arm)
-    && dfi_is(o: unique_record_constructor_parent_qualified_name_optional(record: row.node), want: parent)
+    && dfi_is_path(o: unique_record_constructor_parent_qualified_name_optional(record: row.node), want: parent)
     && match unique_record_field_projection_optional(record: row.node, label: "value_identity") {
       Absent => false
       Present { value: value } =>
         value_projection_is_resolved_variant(node: value)
           && dfi_is(o: unique_resolved_variant_name_optional(node: value), want: arm)
-          && dfi_is(o: unique_resolved_variant_parent_qualified_name_optional(node: value), want: parent)
+          && dfi_is_path(o: unique_resolved_variant_parent_qualified_name_optional(node: value), want: parent)
     }
 }
 
 fn dfi_b_side_row_of(name: String) -> Optional<DeclFact> {
-  data_initializer_projection_row_for_qualified_name(
+  data_initializer_projection_row_for_qualified_path(
     facts: dfi_b_side_rows_value,
-    qn: concat(dfi_probe_b_side, ".", name)
+    path: dfi_path(dfi_probe_b_side, name)
   )
 }
 
@@ -1992,6 +2009,35 @@ test fn w_std_structural_admission_admits_a_hand_built_projection_shape() -> Boo
 // route (its module is refused at the typecheck door — the fork row
 // gunbc.integration_concern self_host_typecheck_refuses_the_decl_facts_fixture_the_cli_lane_admits is the
 // restoration path), and a claim driven from that route would bail BEFORE any admission ran.
+// THE WRITTEN-ROW TEST IS IDENTITY, NOT RENDERING (manager rulings msg_928d6c59 Q1/Q2): a candidate
+// that IS a written row -- same carried declaration, same node, same written-at, same kind -- is
+// admitted regardless of how its rendering fields spell. A refusal of this candidate would mean the
+// STRING, not the carried reference, decided provenance.
+test fn w_projection_row_provenance_admits_a_rendition_of_a_written_row() -> Bool {
+  match dfi_row_of(name: "planted_scaffold_specimen") {
+    Absent => false
+    Present { value: row } =>
+      match dfi_probe_carrier_value {
+        Absent => false
+        Present { value: carrier } =>
+          match resolved_initializer_projection_provenance_admit(
+            projections: carrier,
+            candidate: DeclFact {
+              qualified_name: "planted.rendition",
+              name: "planted-rendition-name",
+              kind: DataItem,
+              node: row.node,
+              rel_path: row.rel_path
+            }
+          ) {
+            ProjectionProvenanceAdmitted { fact: _ } => true
+            ProjectionProvenanceNotProduced { qualified_name: _, subject: _ } => false
+            ProjectionProvenanceStructurallyRefused { refusal: _ } => false
+          }
+      }
+  }
+}
+
 test fn w_projection_row_reader_refuses_a_row_the_producer_did_not_write() -> Bool {
   match dfi_row_of(name: "planted_scaffold_specimen") {
     Absent => false

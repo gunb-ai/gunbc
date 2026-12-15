@@ -1,0 +1,162 @@
+module v2.test.claim.name_resolve.generated_reference_carrier_hold
+
+// GENERATED REFERENCES CARRY THE DECLARATION CARRIER (node declaration-identity-switchover, leaf
+// 'generated references carry it'). The compiler-synthesized references of the data-initializer
+// projection -- a row's reference to its own declaration, a projection's parent/arm identities --
+// carry the SAME marked declaration reference the resolver writes on a reference node, minted by
+// the one producer (v2.std.qualified_name.canonical_introduction_reference), and every lookup and
+// identity comparison reads that carrier, never the dotted rendering (manager rulings
+// msg_928d6c59 Q1/Q2). These cells hold the discriminator stern approved: two DISTINCT declaration
+// paths that serialize to the SAME text ("probe.a" + member "b.c" vs "probe.a.b" + member "c")
+// read apart -- a string key fuses them; a carried path keys them.
+
+// THE FIXTURE: hand-built rows whose nodes carry their declaration as the resolver's own carrier
+// shape. Nothing here re-resolves by name: paths are built from SEGMENTS through the existing
+// authority, and the identity children are minted by the one producer.
+
+fn gc_path(segments: List<String>) -> v2.std.qualified_name.QualifiedName {
+  v2.std.qualified_name.qualified_name_from_string_segments(segments: segments)
+}
+
+fn gc_declaration_identity_node(path: v2.std.qualified_name.QualifiedName) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode {
+      connective: v2.std.node.Atom { identity: symbol_intern_lexeme(lexeme: "DeclarationIdentityProjection") }
+    },
+    children: [
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: symbol_intern_lexeme(lexeme: "qualified_name") },
+        target: v2.std.qualified_name.canonical_introduction_reference(t: path),
+        declaration: v2.std.node.NotADeclaration
+      }
+    ]
+  )
+}
+
+fn gc_row_node(path: v2.std.qualified_name.QualifiedName) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode {
+      connective: v2.std.node.Atom { identity: symbol_intern_lexeme(lexeme: "DataInitializerNullaryProjection") }
+    },
+    children: [
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: symbol_intern_lexeme(lexeme: "declaration_identity") },
+        target: gc_declaration_identity_node(path: path),
+        declaration: v2.std.node.NotADeclaration
+      }
+    ]
+  )
+}
+
+fn gc_row(path: v2.std.qualified_name.QualifiedName, rendering: String) -> v2.std.decl_index.DeclFact {
+  v2.std.decl_index.DeclFact {
+    qualified_name: rendering,
+    name: "specimen",
+    kind: v2.std.decl_index.DataItem,
+    node: gc_row_node(path: path),
+    rel_path: "probe/read.at"
+  }
+}
+
+fn gc_rows_populate() -> List<DeclFact> {
+  [
+    gc_row(path: gc_path(["probe", "a", "b", "c"]), rendering: "probe.a.b.c"),
+    gc_row(path: gc_path(["probe", "a", "b.c"]), rendering: "probe.a.b.c"),
+    gc_row(path: gc_path(["alien", "List"]), rendering: "alien.List"),
+    gc_row(path: gc_path(["probe", "List"]), rendering: "probe.List")
+  ]
+}
+
+// CELL GC1 (THE DISCRIMINATOR): two distinct declaration paths whose renderings are the same text
+// ("probe.a.b.c") read APART. A key that is the spelling fuses them into one ambiguous -- here:
+// unreadable -- position; a key that is the carried reference answers each uniquely, and a path
+// nobody wrote stays absent.
+test fn gc_distinct_paths_sharing_a_rendering_read_apart() -> Bool {
+  let rows = gc_rows_populate()
+  let p1 = gc_path(["probe", "a", "b", "c"])
+  let p2 = gc_path(["probe", "a", "b.c"])
+  let p3 = gc_path(["probe", "nobody", "writes", "this"])
+  match v2.std.data_initializer_identity.data_initializer_projection_row_for_qualified_path(facts: rows, path: p1) {
+    Present { value: r1 } =>
+      match v2.std.data_initializer_identity.data_initializer_projection_row_for_qualified_path(facts: rows, path: p2) {
+        Present { value: r2 } =>
+          match v2.std.data_initializer_identity.data_initializer_projection_row_for_qualified_path(facts: rows, path: p3) {
+            Absent =>
+              match v2.std.data_initializer_identity.decl_fact_qualified_path_optional(fact: r1) {
+                Present { value: held1 } =>
+                  match v2.std.data_initializer_identity.decl_fact_qualified_path_optional(fact: r2) {
+                    Present { value: held2 } => held1 == p1 && held2 == p2 && held1 != held2
+                    Absent => false
+                  }
+                Absent => false
+              }
+            Present { value: _ } => false
+          }
+        Absent => false
+      }
+    Absent => false
+  }
+}
+
+// CELL GC2: the identity child IS the resolver's carrier -- read by the resolver's own reader,
+// keyed on the marker, never on the spine shape or a spelling.
+test fn gc_identity_child_is_the_resolvers_carrier() -> Bool {
+  let p1 = gc_path(["probe", "a", "b", "c"])
+  let ident = gc_declaration_identity_node(path: p1)
+  match v2.std.data_initializer_identity.declaration_identity_qualified_name_optional(node: ident) {
+    Present { value: held } =>
+      held == p1
+        && match v2.std.qualified_name.declaration_reference_path_optional(node: ident) {
+          // the child itself is the marked reference: the reader keys on the marker, not the shape
+          Present { value: direct } => direct == p1
+          Absent => false
+        }
+    Absent => false
+  }
+}
+
+// CELL GC3 (HOST SEAM, DOCUMENTED): a row whose node predates the carrier mint at this grain (the
+// stage0 host bridge's marshalled copies) still reads through the EXISTING dotted path authority --
+// behavior pinned so the seam is visible, not silent. Dissolve-on: the host marshal minting the carrier.
+test fn gc_host_shaped_row_reads_through_the_seam() -> Bool {
+  let seam_row = v2.std.decl_index.DeclFact {
+    qualified_name: "host.seam.row",
+    name: "seam",
+    kind: v2.std.decl_index.DataItem,
+    node: v2.std.node.node_synthetic(
+      kind: v2.std.node.TypeNode {
+        connective: v2.std.node.Atom { identity: symbol_intern_lexeme(lexeme: "DataInitializerNullaryProjection") }
+      },
+      children: []
+    ),
+    rel_path: "host/read.at"
+  }
+  match v2.std.data_initializer_identity.decl_fact_qualified_path_optional(fact: seam_row) {
+    Present { value: held } => held == gc_path(["host", "seam", "row"])
+    Absent => false
+  }
+}
+
+// CELL GC4 (FOREIGN HOMONYM CONTROL): a same-LEAF spelling in an unrelated module keeps its own row
+// and is never reached through the other's path -- identity, not spelling, decides whose row it is.
+test fn gc_foreign_homonym_keeps_its_own_row() -> Bool {
+  let rows = gc_rows_populate()
+  let alien = gc_path(["alien", "List"])
+  let mine = gc_path(["probe", "List"])
+  match v2.std.data_initializer_identity.data_initializer_projection_row_for_qualified_path(facts: rows, path: alien) {
+    Present { value: a } =>
+      match v2.std.data_initializer_identity.data_initializer_projection_row_for_qualified_path(facts: rows, path: mine) {
+        Present { value: m } =>
+          match v2.std.data_initializer_identity.decl_fact_qualified_path_optional(fact: a) {
+            Present { value: ap } =>
+              match v2.std.data_initializer_identity.decl_fact_qualified_path_optional(fact: m) {
+                Present { value: mp } => ap == alien && mp == mine && ap != mp
+                Absent => false
+              }
+            Absent => false
+          }
+        Absent => false
+      }
+    Absent => false
+  }
+}
