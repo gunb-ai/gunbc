@@ -273,10 +273,24 @@ test data a_non_callable_local_shadowing_a_data_spelling_is_not_named_by_this_cl
 // row, byte-identical posture to main.
 // CONTROL C5: the complement of C4 -- a genuine LOCAL closure applies; the gate must not refuse
 // what the lexical route owns (the census gate is only reached when no local binding was selected).
+// Restated (manager msg_4be6512e discipline): ADMIT here means this class never NAMES the
+// occurrence. Whatever rows main's own route emits for a local closure application are main's
+// business, byte-identical; the gate -- which reads the census of DECLARATIONS -- must not name a
+// local binding (the handover let-alias form follows as the next claim, per manager P2).
 test data a_local_closure_applied_is_admitted: CompileFixtureRow =
   row_count(
     fixture: run_reader(reader_path: "ncfx_localclosure.dag", reader: reader_local_closure),
-    selector: selector_all_blocking(),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "f", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+// HANDOVER #18063 let-alias form (manager P2): a data value aliased to a local and applied; the
+// row must come from main's route only, never this class.
+data reader_alias_let: String = "module ncfx_aliaslet\n\nimport ncfx_home { data_fn }\n\nfn alias_apply() -> Bool {\n  let f = data_fn\n  f(1)\n}\n"
+
+test data a_data_valued_local_alias_application_is_not_named_by_this_class: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_aliaslet.dag", reader: reader_alias_let),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "f", severity: severity_blocking()),
     cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 
 // HANDOVER CONTROL H-A: the genuine nullary function sharing a spelling with another module's data
