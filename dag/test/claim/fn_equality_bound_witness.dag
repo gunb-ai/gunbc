@@ -123,41 +123,61 @@ test data three_link_chain_forwards_the_equality_bound_through_the_stored_row: C
 // PartialEq on its type param and one forwarding nothing, asserted in BOTH manifest orders so the
 // verdict cannot depend on which module the fold happened to reach last. Each row checks both files,
 // so a capture keyed by the leaf goes red whichever module wins the slot.
-data alpha_owner_source: String = "module fn_equality_witness.alpha_owner\n\ntype ShapeTag = ShapeAlpha | ShapeBeta\n\ntype AlphaRow<T> {\n  shape: ShapeTag\n  item: T\n}\n\nfn row_equal<T>(x: AlphaRow<T>, y: AlphaRow<T>, tag: ShapeTag) -> Bool {\n  x.shape == tag && x.item == y.item\n}\n\nfn wrap<T>(row: AlphaRow<T>, other: AlphaRow<T>, tag: ShapeTag) -> Bool {\n  row_equal(x: row, y: other, tag: tag)\n}\n"
+// THE SOURCE OF EACH OWNER, UNDER A CALLER-CHOSEN DECLARATION NAME. One text, so the two rows below
+// differ ONLY in which module declares first -- same bodies, same leaf name `wrap`, same entry.
+fn alpha_owner_source_named(decl_name: String) -> String {
+  concat("module fn_equality_witness.", decl_name,
+    "\n\ntype ShapeTag = ShapeAlpha | ShapeBeta\n\ntype AlphaRow<T> {\n  shape: ShapeTag\n  item: T\n}\n\nfn row_equal<T>(x: AlphaRow<T>, y: AlphaRow<T>, tag: ShapeTag) -> Bool {\n  x.shape == tag && x.item == y.item\n}\n\nfn wrap<T>(row: AlphaRow<T>, other: AlphaRow<T>, tag: ShapeTag) -> Bool {\n  row_equal(x: row, y: other, tag: tag)\n}\n")
+}
 
-data beta_owner_source: String = "module fn_equality_witness.beta_owner\n\ntype BetaRow<T> {\n  item: T\n}\n\nfn wrap<T>(row: BetaRow<T>) -> Bool {\n  true\n}\n"
+fn beta_owner_source_named(decl_name: String) -> String {
+  concat("module fn_equality_witness.", decl_name,
+    "\n\ntype BetaRow<T> {\n  item: T\n}\n\nfn wrap<T>(row: BetaRow<T>) -> Bool {\n  true\n}\n")
+}
 
-fn alpha_then_beta_manifest() -> RunnerFixtureManifest {
+// ONE FIXTURE, TWO MODULES, ONE ENTRY. The entry is the alpha module in both rows: which module the
+// emission reaches last is what the rows vary, and an entry that moved would vary two things at once.
+fn owner_identity_manifest(alpha_decl_name: String, beta_decl_name: String) -> RunnerFixtureManifest {
   manifest_fixture(
     modules: [
-      inline_fixture_module_at(path: "fx/alpha.dag", content: alpha_owner_source),
-      inline_fixture_module_at(path: "fx/beta.dag", content: beta_owner_source)
+      inline_fixture_module_at(path: "fx/alpha.dag", content: alpha_owner_source_named(decl_name: alpha_decl_name)),
+      inline_fixture_module_at(path: "fx/beta.dag", content: beta_owner_source_named(decl_name: beta_decl_name))
     ],
     entry: "fx/alpha.dag"
   )
 }
 
-fn beta_then_alpha_manifest() -> RunnerFixtureManifest {
-  manifest_fixture(
-    modules: [
-      inline_fixture_module_at(path: "fx/beta.dag", content: beta_owner_source),
-      inline_fixture_module_at(path: "fx/alpha.dag", content: alpha_owner_source)
-    ],
-    entry: "fx/beta.dag"
-  )
-}
+// WHAT THE TWO ROWS VARY, AND WHY IT IS THE DECLARATION NAME. Which module owns the shared leaf is
+// decided by which declaration the index fold writes LAST. Measured on the pre-repair build, the two
+// candidate orderings behave differently: swapping the manifest list and the paths (fx/a_beta.dag
+// before fx/b_alpha.dag, beta listed first) left the winner UNCHANGED -- both rows went red on
+// ALPHA's side only -- while renaming the modules so the alpha one sorts last flipped the winner and
+// moved the red to BETA's side. So the fold is driven by declaration order, and a control that only
+// permutes the list and the paths cannot reach the over-tightening half of the defect. Row 1 declares
+// beta last (beta owns the slot: the leaf-keyed capture starves alpha); row 2 renames so alpha sorts
+// last (alpha owns the slot: the leaf-keyed capture over-tightens beta).
+data alpha_then_beta_manifest: RunnerFixtureManifest =
+  owner_identity_manifest(alpha_decl_name: "alpha_owner", beta_decl_name: "beta_owner")
 
-// THE TWO ASSERTIONS BOTH ORDERS MUST SATISFY. `wrap` is one leaf name in two modules; the alpha
-// one forwards its T into a callee formal that owes PartialEq, the beta one forwards nothing, and
-// the bare spelling asserted absent on beta's side is exactly the over-tightening the leaf key
-// produces. `row_equal`'s own bound is the seed the alpha row forwards from, asserted in the same
-// file so a red cannot be read as 'the callee never earned it'.
-fn owner_identity_checks(fixture: RunnerFixtureManifest) -> List<CompileFixtureCheck> {
+data beta_first_manifest: RunnerFixtureManifest =
+  owner_identity_manifest(alpha_decl_name: "zz_alpha_owner", beta_decl_name: "aa_beta_owner")
+
+// THE TWO ASSERTIONS BOTH ORDERS MUST SATISFY, one per owner file. `wrap` is one leaf name in two
+// modules; the alpha one forwards its T into a callee formal that owes PartialEq, the beta one
+// forwards nothing. WHAT BETA MUST NOT CARRY IS THE CALLEE'S PartialEq -- not the bare spelling:
+// beta's own `T` sits in `BetaRow<T>`, a declared record, so `T: Clone` is a bound beta earns from its
+// OWN parameter list with no call in sight (origin/main emits `pub fn wrap<T: Clone>` for it today,
+// before this control exists). Asserting the bare spelling there would go red for a reason the leaf
+// key has nothing to do with, and green again the day the record derivation changes. So beta asserts
+// the bound list it earns and excludes exactly the one the leaf key hands it. `row_equal`'s own bound
+// is the seed the alpha row forwards from, asserted in the same file so a red cannot be read as 'the
+// callee never earned it'.
+fn owner_identity_checks(fixture: RunnerFixtureManifest, alpha_file: String, beta_file: String) -> List<CompileFixtureCheck> {
   [
     compile_fixture_check(
       fixture: fixture,
       expectation: emitted_text_expected(
-        emitted_file: "src/fn_equality_witness_alpha_owner.rs",
+        emitted_file: alpha_file,
         includes: ["fn row_equal<T: Clone + PartialEq>", "fn wrap<T: Clone + PartialEq>"],
         excludes: ["fn wrap<T>("]
       )
@@ -165,16 +185,24 @@ fn owner_identity_checks(fixture: RunnerFixtureManifest) -> List<CompileFixtureC
     compile_fixture_check(
       fixture: fixture,
       expectation: emitted_text_expected(
-        emitted_file: "src/fn_equality_witness_beta_owner.rs",
-        includes: ["fn wrap<T>("],
-        excludes: ["fn wrap<T: Clone"]
+        emitted_file: beta_file,
+        includes: ["fn wrap<T: Clone>"],
+        excludes: ["fn wrap<T: Clone + PartialEq>"]
       )
     )
   ]
 }
 
 test data same_leaf_name_in_two_modules_forwards_only_the_one_that_calls: CompileFixtureRow =
-  compile_fixture_row(checks: owner_identity_checks(fixture: alpha_then_beta_manifest()))
+  compile_fixture_row(checks: owner_identity_checks(
+    fixture: alpha_then_beta_manifest,
+    alpha_file: "src/fn_equality_witness_alpha_owner.rs",
+    beta_file: "src/fn_equality_witness_beta_owner.rs"
+  ))
 
 test data same_leaf_name_in_two_modules_forwards_only_the_one_that_calls_beta_first: CompileFixtureRow =
-  compile_fixture_row(checks: owner_identity_checks(fixture: beta_then_alpha_manifest()))
+  compile_fixture_row(checks: owner_identity_checks(
+    fixture: beta_first_manifest,
+    alpha_file: "src/fn_equality_witness_zz_alpha_owner.rs",
+    beta_file: "src/fn_equality_witness_aa_beta_owner.rs"
+  ))
