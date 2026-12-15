@@ -85,20 +85,6 @@ fn frontier_keys_contain(rows: List<FrontierRow>, decl_name: String) -> Bool {
   any(frontier_path_subjects(rows: rows), k => k == want)
 }
 
-// ── THE GROUPS ARE JOINED TO THE AGGREGATE, NOT MERELY CHECKED BESIDE IT ──────────────────────
-//
-// CHECKING THE RIGHT HELPER INDEPENDENTLY DOES NOT PROVE THE CLAIMED PATH USES IT. A first cut read
-// each GROUP directly for well-formedness and membership while keyed-roster construction and the
-// expiry fold read the AGGREGATE, and nothing joined the two -- so the discriminator was the original
-// defect itself: drop dsv41_10 from `deepseek_v4_1_flash_frontier`, change nothing else, and every
-// assertion still passed. The control added to prevent a recurrence could not detect the recurrence.
-// The membership negative did not see it either, because it asks whether a subject is in DSV41-2, not
-// whether it is in the aggregate.
-//
-// So the aggregate's subject identities are reconciled against the union of the intended groups in
-// BOTH directions, with the count equality rejecting duplicates rather than standing in for the join.
-// `a_three_group_aggregate_is_refused` below is the discriminating negative: it constructs exactly the
-// disconnected aggregate this cut shipped and asserts the reconciliation REFUSES it.
 data expected_flash_frontier_groups: List<List<FrontierRow>> = [
   deepseek_v4_1_flash_frontier_dsv41_1,
   deepseek_v4_1_flash_frontier_dsv41_2,
@@ -215,21 +201,6 @@ test fn dsml_block_name_is_the_encoder_leading_space_not_v4_tool_calls() -> Bool
     && string_contains(s: deepseek_v4_1_flash_dsml_tool_calls_open(), pattern: deepseek_v4_1_flash_dsml_token as String)
 }
 
-// rows 3 and 4 have the same size: drop row 4 and repeat row 3 -- count 48, total unchanged.
-// THE INDEX JOIN HAS ITS OWN RED: the same 48 files against an index whose weight_map names one
-// shard fewer, and against one naming a 49th, refuse on the index arm alone.
-//
-// THE WEIGHT MANIFEST IS ADMITTED AS AN EXACT POPULATION, NOT COUNTED: the declared 48 rows admit
-// (every generated path once, the index's shard set equal to the files', the tree total); the two
-// Engram shards in it are the rows their owners declare (one source for path, size and digest).
-// The REDs are the mutations a count-and-total fold lets through: one shard replaced by a
-// duplicate of another shard OF THE SAME SIZE keeps the count and the total and must refuse
-// (duplicate AND absent, named); a foreign path refuses; and the admitted canonical text is
-// order-free -- the same rows reversed key identically -- while a path, a size or a digest that
-// changes changes it.
-// THE INDEX JOIN HAS ITS OWN RED: the same 48 files against an index whose weight_map names one
-// shard fewer, and against one naming a 49th, refuse on the index arm alone.
-// rows 3 and 4 have the same size: drop row 4 and repeat row 3 -- count 48, total unchanged.
 test fn the_weight_manifest_admits_exactly_the_48_shards_and_refuses_a_same_size_duplicate() -> Bool {
   let rows = deepseek_v4_1_flash_weight_manifest
   let admitted = match deepseek_v4_1_flash_weight_manifest_standing() {
@@ -264,14 +235,6 @@ test fn the_weight_manifest_admits_exactly_the_48_shards_and_refuses_a_same_size
     && (deepseek_v4_1_flash_shard_path(index: 7, count: 48) as String) == "model-00007-of-00048.safetensors"
 }
 
-// THE TOKENIZER POPULATION IS ADMITTED BY ROLE COVER AND KEYED BY THE ROLE MANIFEST: every
-// required role carried once, the published files (tokenizer.json, tokenizer_config.json, the
-// encoder module) sorted into the projection; a role without a carrier is a named refusal (and
-// dropping the vocabulary row also strands the special-tokens role embedded in its file: two
-// defects). The REDs the file projection alone would let through: special tokens moved from
-// embedded to not-consumed, or generation defaults re-established at another revision, keep the
-// file set and change the key; the same rows reordered key identically; one published path with
-// two identities refuses.
 test fn the_tokenizer_role_manifest_is_the_identity_and_a_missing_role_refuses() -> Bool {
   let rows = deepseek_v4_1_flash_tokenizer_roles
   let admitted = match deepseek_v4_1_flash_tokenizer_standing() {

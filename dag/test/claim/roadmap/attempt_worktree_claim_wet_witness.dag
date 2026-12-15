@@ -22,11 +22,6 @@ import extdeps.filesystem.filesystem_io { Filesystem }
 import test.claim.roadmap.session_placement_wet_witness { node_a, key_a, node_b, key_b, host, fresh_dir, stores_at, lifecycle_absent, slot_a, grant_for, reserve_real, opened_ok }
 import gunbc.roadmap.roadmap_session_placement { session_placement_record_write }
 
-// KILL-AT-EACH-TRANSITION CONTROLS for gunbc.roadmap.roadmap_attempt_worktree_claim over a real claim store.
-// A worktree is a marker file in a directory the witness owns; git, the unit manager and the capture record
-// are the injected seams. Every arm removes its directories and the removal joins the verdict.
-// On the local-repo wet lane with the exclusion row in gunbc.ci.ci_layer_roots naming the temp-directory write.
-
 fn cleaned(dirs: List<String>, verdict: Bool) -> Bool {
   let removed = fold(dirs, init: true, f: fn(acc, d) { shell.Remove.RecursiveForce(path: d).success && acc })
   verdict && removed
@@ -36,9 +31,6 @@ fn tree_path(td: String, n: String, k: String) -> String { join([td, "/", n, "-a
 fn plant(td: String, n: String, k: String) -> Bool { Filesystem.Write(path: tree_path(td: td, n: n, k: k), content: "gitdir").success }
 fn tree_there(td: String, n: String, k: String) -> Bool { Filesystem.Read(path: tree_path(td: td, n: n, k: k)).success }
 
-// THE CLAIM STORE UNDER A DIRECTORY THE TEST OWNS: the production mint over an instance whose state root is the
-// test's, its directory created the way the instance directory row would, so the store is minted from a real
-// listing of that directory exactly as the belt's is.
 fn claims_at(cd: String) -> WorktreeClaimStoreReading {
   let instance = claim_instance(cd: cd)
   let _made = shell.Mkdir.Parents(path: worktree_claim_slots_path(instance: instance) as String as FilePath)
@@ -73,9 +65,6 @@ fn open_claim(cd: String, td: String, n: String, k: String, opened: EpochSecs) -
   }
 }
 
-// THE PASS KEEPS ITS REFUSAL. A store that could not be minted (its directory missing or unlistable) is a
-// refused pass, never an empty one: ran_empty and ran_only answer false on a refusal, so a missing store can
-// not read as a valid store with no claims (review on gunbc#14944 at e78084e).
 fn pass(
   dir: String, cd: String, td: String, others: AttemptUnitObservation, content: ClaimContent, capture: ClaimCapture, now: EpochSecs,
 ) -> WorktreeClaimPass {
@@ -136,10 +125,6 @@ fn store_unready(r: WorktreeClaimStoreReading) -> Bool {
   }
 }
 
-// THE CONTROL PAIR FOR THE REFUSAL. RED arms: a claim store whose directory was never created, and one whose
-// path names a regular file, are each Unready (the mint lists the directory and refuses), and a pass over a
-// missing store is refused, not empty. GREEN arm: a_kill_before_the_claim_leaves_nothing_to_release below -- the
-// directory exists, lists empty, and the pass RAN with no outcomes.
 test fn a_claim_store_over_a_missing_directory_is_unready_and_its_pass_refuses() -> Bool {
   let dir = fresh_dir(tag: "w11")
   let cd = fresh_dir(tag: "w11c")
@@ -175,7 +160,6 @@ fn ensure_pass_without_mkdir(dir: String, cd: String, td: String) -> WorktreeCla
   }
 }
 
-// KILL 1: before the claim. No record, no tree: nothing exists to own; a pass is a Noop (and has no subject).
 test fn a_kill_before_the_claim_leaves_nothing_to_release() -> Bool {
   let dir = fresh_dir(tag: "w1")
   let cd = fresh_dir(tag: "w1c")
@@ -184,8 +168,6 @@ test fn a_kill_before_the_claim_leaves_nothing_to_release() -> Bool {
   cleaned(dirs: [dir, cd, td], verdict: ran_empty(p: p))
 }
 
-// KILL 2: after the claim, before worktree-add. Inside the deadline the add may be in flight: Noop. Past it the
-// attempt never started and nothing was created: the record is closed, and a rerun is a Noop.
 test fn a_kill_between_claim_and_add_closes_the_record_only_past_the_deadline() -> Bool {
   let dir = fresh_dir(tag: "w2")
   let cd = fresh_dir(tag: "w2c")
@@ -197,8 +179,6 @@ test fn a_kill_between_claim_and_add_closes_the_record_only_past_the_deadline() 
   cleaned(dirs: [dir, cd, td], verdict: opened && early && late && rerun && !tree_there(td: td, n: node_a, k: key_a))
 }
 
-// KILL 3: after worktree-add, before unit start, past the deadline: the tree is named by the record, clean and
-// pushed, so exactly it is removed WITHOUT touching anything else, the record closes, and a rerun is a Noop.
 test fn a_kill_between_add_and_unit_start_removes_the_recorded_clean_tree_once() -> Bool {
   let dir = fresh_dir(tag: "w3")
   let cd = fresh_dir(tag: "w3c")
@@ -211,7 +191,6 @@ test fn a_kill_between_add_and_unit_start_removes_the_recorded_clean_tree_once()
   cleaned(dirs: [dir, cd, td], verdict: opened && planted && first && gone && rerun)
 }
 
-// KILL 4: after unit start. The worker is live: every pass is a Noop and the tree stays.
 test fn a_live_worker_keeps_its_tree() -> Bool {
   let dir = fresh_dir(tag: "w4")
   let cd = fresh_dir(tag: "w4c")
@@ -222,7 +201,6 @@ test fn a_live_worker_keeps_its_tree() -> Bool {
   cleaned(dirs: [dir, cd, td], verdict: opened && planted && one && tree_there(td: td, n: node_a, k: key_a))
 }
 
-// DIRTY and UNPUSHED are refuse-and-keep: the tree survives every pass.
 test fn a_dirty_or_unpushed_tree_is_kept() -> Bool {
   let dir = fresh_dir(tag: "w5")
   let cd = fresh_dir(tag: "w5c")
@@ -234,7 +212,6 @@ test fn a_dirty_or_unpushed_tree_is_kept() -> Bool {
   cleaned(dirs: [dir, cd, td], verdict: opened && planted && dirty && unpushed && tree_there(td: td, n: node_a, k: key_a))
 }
 
-// CAPTURE OWED waits (Noop, tree kept); once the commit step settles it the tree is released: no lost capture.
 test fn release_waits_for_the_capture_commit() -> Bool {
   let dir = fresh_dir(tag: "w6")
   let cd = fresh_dir(tag: "w6c")
@@ -247,7 +224,6 @@ test fn release_waits_for_the_capture_commit() -> Bool {
   cleaned(dirs: [dir, cd, td], verdict: opened && planted && owed && kept && settled && !tree_there(td: td, n: node_a, k: key_a))
 }
 
-// NO RECORD, TREE PRESENT: the claim store has no subject, so the tree is not touched (the slice-4 sweep owns it).
 test fn a_tree_no_claim_names_is_never_touched() -> Bool {
   let dir = fresh_dir(tag: "w7")
   let cd = fresh_dir(tag: "w7c")
@@ -257,7 +233,6 @@ test fn a_tree_no_claim_names_is_never_touched() -> Bool {
   cleaned(dirs: [dir, cd, td], verdict: planted && ran_empty(p: p) && tree_there(td: td, n: node_a, k: key_a))
 }
 
-// ANOTHER ATTEMPT'S TREE: A's claim ended and is released; B has a tree and no claim -- B's tree stays.
 test fn another_attempts_tree_is_never_removed() -> Bool {
   let dir = fresh_dir(tag: "w8")
   let cd = fresh_dir(tag: "w8c")
@@ -269,7 +244,6 @@ test fn another_attempts_tree_is_never_removed() -> Bool {
   cleaned(dirs: [dir, cd, td], verdict: opened && pa && pb && first && !tree_there(td: td, n: node_a, k: key_a) && tree_there(td: td, n: node_b, k: key_b))
 }
 
-// A SECOND OPEN of the same attempt is a lost race, never an overwrite (create-only).
 test fn a_second_claim_for_the_same_attempt_does_not_overwrite() -> Bool {
   let cd = fresh_dir(tag: "w9c")
   let td = fresh_dir(tag: "w9t")
@@ -278,7 +252,6 @@ test fn a_second_claim_for_the_same_attempt_does_not_overwrite() -> Bool {
   cleaned(dirs: [cd, td], verdict: first && !second)
 }
 
-// A host that cannot run git is RED with its own cause, never "git declined": the tree stays and the record stays open.
 test fn a_git_that_could_not_run_is_red_and_keeps_the_tree() -> Bool {
   let dir = fresh_dir(tag: "w10")
   let cd = fresh_dir(tag: "w10c")
@@ -304,9 +277,6 @@ test fn a_git_that_could_not_run_is_red_and_keeps_the_tree() -> Bool {
   cleaned(dirs: [dir, cd, td], verdict: opened && planted && ran_only(p: outcomes, check: is_red) && tree_there(td: td, n: node_a, k: key_a))
 }
 
-// THE REOPEN (the restore's durable half). A claim the old settlement closed (terminal, generation line kept) reopens
-// on the SAME slot at the next generation under a CAS on the observed generation. RED CONTROLS: a LIVE (reserved)
-// claim refuses a reopen -- a resume never displaces a live placement -- and a stale generation loses the race.
 test fn a_reclaimed_claim_reopens_on_the_same_slot_at_the_next_generation_and_a_live_one_refuses() -> Bool {
   let cd = fresh_dir(tag: "w13c")
   let td = fresh_dir(tag: "w13t")
@@ -353,20 +323,6 @@ test fn a_reclaimed_claim_reopens_on_the_same_slot_at_the_next_generation_and_a_
   cleaned(dirs: [cd, td], verdict: opened && verdict)
 }
 
-// ── M3: THE SINGLE LINEAGE-ENDED GATE ON CLAIM RELEASE ──────────────────────────────────────────
-// A worker's UNIT finishing is NOT the lineage ending. The claim pass may release a worktree ONLY for a lineage
-// that has genuinely ENDED; a resumable worker whose unit ended keeps its claim, so its tree is never reclaimed
-// out from under a session that will resume or be restored (operator ruling M3, DESIGN §5 fail-closed). The
-// release reads exactly ONE derivation (LineageStanding, derived by belt_lineage_standing over the single
-// ContinuationPlan). These two controls drive the classifier to the gated arm -- a REAL observed placement
-// (attempt_open slot + a real placement record) with the unit reading Finished -- and flip ONLY that derivation.
-
-// THE OBSERVED PLANTING: reserve the seat, open the attempt slot, and write a real placement record, all in the
-// witness's placement root `dir`, so the wet session_placement_observe_at in the claim pass reads
-// SessionPlacementObserved for node_a/key_a (not Absent). Without this the classifier would never reach the
-// gated arm -- it would read a lingering-finished unit with no placement record as Unknown and keep the tree
-// unconditionally, so the LineageStandingEnded control below could never observe a release (the fail-loud reachability
-// check). Mirrors the proven wet planting in session_placement_wet_witness CONTROL 3.
 fn plant_placement(dir: String) -> Bool {
   match stores_at(dir: dir) {
     Absent => false
@@ -380,8 +336,6 @@ fn plant_placement(dir: String) -> Bool {
   }
 }
 
-// THE ENDDED-PARAMETERISED PASS: byte-identical to `pass` except `ended_of` is the injected lineage standing,
-// so a single fixture can be run twice against the only variable the release gate reads.
 fn pass_gate(
   dir: String, cd: String, td: String, others: AttemptUnitObservation, content: ClaimContent, capture: ClaimCapture, now: EpochSecs, ended: LineageStanding,
 ) -> WorktreeClaimPass {
@@ -403,10 +357,6 @@ fn pass_gate(
   }
 }
 
-// THE LINEAGE IS OPEN (resumable): the unit finished, the tree is present, content pushed, capture settled -- and
-// the claim is KEPT (Noop), the tree untouched. THIS IS THE RED CONTROL for M3: if the classifier released on
-// the unit having finished regardless of lineage standing (the pre-M3 behaviour), this pass would remove the
-// tree and is_noop fails. A lineage that has NOT ended must never lose its worker's tree.
 test fn a_finished_unit_keeps_the_claim_while_the_lineage_is_open() -> Bool {
   let dir = fresh_dir(tag: "m3o")
   let cd = fresh_dir(tag: "m3oc")
@@ -418,10 +368,6 @@ test fn a_finished_unit_keeps_the_claim_while_the_lineage_is_open() -> Bool {
   cleaned(dirs: [dir, cd, td], verdict: planted && placed && opened && ran_only(p: p, check: is_noop) && tree_there(td: td, n: node_a, k: key_a))
 }
 
-// THE LINEAGE HAS ENDED: the identical fixture, only the lineage standing flipped to Ended, releases the tree.
-// Together with the control above this proves the release is driven by the one derivation and nothing else --
-// and that the gated arm was genuinely reached (an unobserved/absent placement would read Unknown and keep the
-// tree HERE, failing this is_removed check; never a silent pass on the wrong arm).
 test fn a_finished_unit_releases_the_claim_only_once_the_lineage_has_ended() -> Bool {
   let dir = fresh_dir(tag: "m3e")
   let cd = fresh_dir(tag: "m3ec")

@@ -9,19 +9,6 @@ import v2.std.operation_realization {
 import extdeps.transports.shell { ShellProcessExited }
 import extdeps.units.iso8601_calendar { iso8601_utc_text }
 
-// A MODELED WALL CLOCK: what the worker's `date` prints, as a function of the realization's virtual
-// clock. The virtual clock (v2.std.operation_realization, a Nat-counted Second) is monotonic by
-// construction; the WALL clock is not, and a real host's can step backwards (NTP, a VM restored from
-// a snapshot). So the model keeps them apart: a reading is the Unix time the scenario assigns to the
-// virtual origin, plus the virtual seconds elapsed, plus a signed step the scenario may set -- a
-// negative step is a backward clock the consumer must survive, while virtual time, deadlines and
-// scheduled events keep moving forward.
-//
-// It answers extdeps.clock Clock.Now in `date -u +%Y-%m-%dT%H:%M:%SZ` form, and Clock.UnixSecs and
-// Clock.UnixMillis in `date +%s` and `date +%s%3N` form; the calendar is extdeps.units.iso8601_calendar's.
-// A STEP IS A JUMP THE WALL CLOCK TAKES AT A VIRTUAL INSTANT: from `at` on, readings carry `by` in
-// addition to the standing offset. Steps accumulate, so a backward jump followed by a forward one is two
-// rows. Reading is a pure function of virtual time, so a jump needs no event to fire it.
 type ModeledClockStep {
   at: Second
   by: SecondDisplacement

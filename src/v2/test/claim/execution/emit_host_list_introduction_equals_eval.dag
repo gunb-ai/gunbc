@@ -99,10 +99,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// The arrow: fold_demo(xs, z) = fold_call_callee([xs, z], z, |acc, h| acc + h), run with xs = 1, z = 2. The callee is the fixture's
-// decimal positional fold (f(acc * 10, h)) on BOTH sides -- the Rust suffix in rust_fixtures and
-// emit_fold_eval_call_primitive below -- so the result is order-sensitive: [1, 2] from 2 is 212 ([2, 1] would be 221), and an
-// emitted literal that dropped or reordered an element cannot reach it.
 fn emit_fold_eval_lit(id: Symbol) -> Node {
   fold_fixture_atom(id: id)
 }
@@ -238,12 +234,6 @@ fn emit_fold_eval_allocate_literal(node: Node, _env: EvaluationEnvironment) -> O
   }
 }
 
-// The closure operand is read from the EVALUATED argument list (the RuntimeClosure the eval walk
-// materialized for transform child 3), not re-walked from the node AST. This is what makes the
-// interpreted leg genuinely exercise structural closure-arg evaluation: if eval fails to produce a
-// closure value at position 3, this refuses rather than silently falling back to an AST read that
-// would pass without eval ever having evaluated the closure.
-
 fn emit_fold_eval_closure_arrow_of(v: RuntimeValue, node: Node) -> Outcome<Node> {
   match v {
     RuntimeClosure { value: c } => outcome_accepted(value: c.arrow)
@@ -277,8 +267,6 @@ fn emit_fold_eval_closure_arg(args: List<RuntimeValue>, node: Node) -> Outcome<N
   }
 }
 
-// A value is read back to its digit by equality against the octet value of each digit: the fixture
-// allocates only 0..3, so the search is closed.
 fn emit_fold_eval_decode(v: RuntimeValue) -> Optional<Int> {
   fold([0, 1, 2, 3], init: optional_absent(), f: fn(acc, n) {
     if (runtime_value_equality(a: v, b: emit_fold_eval_octet_value(n: n)) == RuntimeValuesEqual) { optional_present(value: n) } else { acc }
@@ -461,14 +449,10 @@ fn emit_fold_eval_run_with(target: TargetModel) -> TestClaimRun<Node, RuntimeVal
   )
 }
 
-// POSITIVE CONTROL: the Rust row emits vec![xs, z], cargo builds and runs it, and the host output
-// (212) equals eval of the same arrow, whose list literal goes through eval's list arm.
 test fn emit_host_list_introduction_equals_eval_holds() -> Bool {
   verdict_establishes_equivalence(v: emit_fold_eval_run_with(target: rust_list_fold_target_model_staging()).verdict)
 }
 
-// RED: the same arrow with the Rust list_introduction_form removed (Unwired). Emission must refuse, so
-// the verdict establishes no equivalence.
 test fn emit_host_list_introduction_unwired_refuses_holds() -> Bool {
   !verdict_establishes_equivalence(
     v: emit_fold_eval_run_with(
@@ -476,4 +460,3 @@ test fn emit_host_list_introduction_unwired_refuses_holds() -> Bool {
     ).verdict
   )
 }
-

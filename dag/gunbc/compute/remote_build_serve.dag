@@ -62,26 +62,10 @@ import gunbc.compute.remote_build_serve_principal {
   RemoteBuildServePrincipal,
 }
 
-// ── WHAT THE SERVING ENTRIES SHARE ───────────────────────────────────────────────────────────────────
-//
-// The shared-serving request entry that lived here left with the old route (gunbc.design_ruling
-// remote_build_old_route_retirement_and_srv3_srv4_restricted_compile_operator_approved_2026_12_04). What stays is
-// what the restricted compile entry (gunbc.compute.restricted_compile_serve) reads: the start-by bound and the
-// launch clock, the ledger owner, the raw payload envelope, the verified bundle import, the settled receipt and
-// the serving binary's identity.
-
-// WHETHER THE REQUEST'S FIRST UNIT MAY LAUNCH NOW. Strictly before the start-by instant; at or past it the
-// request refuses to start (remote_build_wait_bound_refusal). It is asked once, at the first launch: the
-// operation a dependency build precedes launches when that build returns, under its own seat term, because
-// refusing it there would discard the build's work for the very reason the run bound was removed.
 fn remote_build_start_admitted(wall: RemoteBuildWall, launch_now: EpochSecs) -> Bool {
   launch_now < remote_build_start_by(wall: wall)
 }
 
-// THE HOST CLOCK AT A UNIT LAUNCH, or the honest reason it could not be read. A clock the host cannot
-// read is NOT a request that waited past its budget -- it is the host failing to bound the request at
-// all, and it gets its own typed answer (gunbc.design_argument::fail_closed: no plausible cause is
-// fabricated). The instant crosses as the clock's own millis-to-seconds conversion.
 type RemoteBuildLaunchClock
   = LaunchClockAt { at: EpochSecs }
   | LaunchClockUnreadable { detail: String }
@@ -93,10 +77,6 @@ fn remote_build_launch_clock() -> RemoteBuildLaunchClock {
   }
 }
 
-// THE CLOCK-UNREADABLE ANSWER. The host could not read its own clock, so it cannot bound the run; it
-// declines with the cannot-serve ending (the request moves to a host that can read its clock), carrying
-// the clock's own detail -- never the wait-bound refusal, which would claim a wait that did not happen
-// and a retry allowance the host never granted.
 fn remote_build_clock_unreadable_refusal(detail: String) -> CliWireResponse {
   remote_build_serve_answer(
     ending: ServeHostCannotServe,
@@ -104,15 +84,6 @@ fn remote_build_clock_unreadable_refusal(detail: String) -> CliWireResponse {
   )
 }
 
-// THE REFUSE-TO-START RECEIPT. The wait-bound decline is the room/readiness ending (ServeHostFull), which
-// MOVES the request to the next host -- a host whose queue ran past its own bound has spoken about itself,
-// not about the request, so it is the room-not-work class, never the final ServeRequestRefused that would
-// stop the whole roster. It is a CAPACITY-LIMITED, RETRY-ALLOWED answer: the body carries a retry allowance
-// (the declared minimum back-off, since the door holds no queue estimate) as the first line, which the
-// client reads back as a std.retry_law RetryHint on HostCapacityFull -- the same shape the serving router
-// gives its caller (operator direction 2026-11-26, first step toward gunbc.plans.fabric_serving_router).
-// The bound rides in the detail as the count it was minted in, the way the client's own leg-overrun detail
-// spells its ceiling.
 fn remote_build_wait_bound_refusal(wall: RemoteBuildWall) -> CliWireResponse {
   remote_build_serve_answer(
     ending: ServeHostFull,
@@ -123,14 +94,6 @@ fn remote_build_wait_bound_refusal(wall: RemoteBuildWall) -> CliWireResponse {
   )
 }
 
-// WHO MAY WRITE THIS HOST'S LEDGER, read off the carrier that says where that ledger lives.
-// gunbc.compute.host_capacity host_capacity_home_for_host is the one decision: a rostered serving host's
-// home is the host-scoped area under the host's service root, whose declared directory owner is the
-// ledger's service user; a host that runs a dashboard instance takes that instance's home and owner
-// instead, exactly as before; a host with neither has no ledger to authorize, and that is a refusal
-// rather than a default. The host's setup declares that same owner as a member of the compute-ledger
-// group, so a set-up host admits here and a host whose group file predates that share refuses with the
-// reason named.
 type RemoteBuildServeLedgerOwner
   = ServeLedgerOwnerDeclared { service_user: NonEmptyStr }
   | ServeLedgerOwnerUndeclared { host: String }
@@ -142,14 +105,11 @@ fn remote_build_serve_ledger_owner(host: String) -> RemoteBuildServeLedgerOwner 
   }
 }
 
-// THE REQUEST AND WHERE ITS STAGED BYTES ARE. Only the raw byte envelope is served; the text envelope left with
-// the old route.
 type RemoteBuildServingEnvelope {
   request: String
   payload_path: String
 }
 
-// Only the front door supplies a stage path in the child's argv. The SSH words contain no path.
 fn remote_build_serving_envelope(command: String, staged_payload: String?) -> RemoteBuildServingEnvelope? {
   match remote_build_request_envelope(command: command) {
     RemoteBuildRawEnvelope { request, byte_count: _ } => match staged_payload {
@@ -165,24 +125,6 @@ fn remote_build_candidate_for_host(host: String) -> RemoteBuildCandidate? {
 }
 
 
-// ── SOURCE DELIVERY: THE BUNDLE ──────────────────────────────────────────────────────────────────────
-//
-// THE ORDER IS THE CONTRACT, and every step runs before the provider is asked for a seat:
-//   1. `git bundle verify`: the staged file is a bundle and every prerequisite is in this repository;
-//   2. `git bundle list-heads`: the bundle records the request's source ref, at exactly the commit the
-//      words name (remote_build_admit_fetched_source);
-//   3. `git bundle unbundle` indexes the pack (checking every object's checksum) and reports the heads it
-//      imported, which must pass step 2's admission again; the snapshot's new objects are walked
-//      (a pack that omits one refuses); and only then does update-ref point the snapshot ref for that
-//      commit at the imported head. No transport is used.
-//
-// WHICH FAILURES ARE THE REQUEST'S, AND FINAL. A payload that is not a bundle, missing a prerequisite, naming
-// another commit or carrying a damaged pack is the same bytes at every host, so it is ServeRequestRefused and
-// the walk stops. A host that cannot run its own git is the host failing, so it is ServeHostCannotServe.
-// THE GIT A DELIVERY RUNS, AND WHERE. Delivery reads nothing else of the instance, so this is its whole
-// interface, and a witness supplies a scratch repository here rather than a host's instance.
-// `preamble` is the argv between the program and git's own arguments: empty where the program IS git, and the
-// isolating env and git options where it is not (gunbc.compute.restricted_compile_serve restricted_compile_git).
 type RemoteBuildServingGit {
   program: String
   preamble: List<String>
@@ -219,10 +161,6 @@ fn remote_build_verified_bundle_import(git: RemoteBuildServingGit, work: RemoteB
   }
 }
 
-// THE BUNDLE MUST RECORD THE REQUEST'S SOURCE REF, AT THE NAMED COMMIT. Every line must read; the source
-// ref must appear exactly once. The same admission reads list-heads (before any object is written, so a
-// misnamed bundle leaves nothing behind) and unbundle's own report (so the ref is set to what was
-// actually imported).
 type RemoteBuildBundleHeadAdmission
   = BundleHeadAdmitted { head: GitObjectId }
   | BundleHeadRefused { detail: String }
@@ -260,10 +198,6 @@ fn remote_build_bundle_import_head(git: RemoteBuildServingGit, work: RemoteBuild
   }
 }
 
-// THE IMPORT USES NO TRANSPORT. `git bundle unbundle` indexes the pack (a damaged pack body refuses there)
-// and prints the heads it imported; the connectivity walk then refuses a snapshot the pack does not carry
-// whole, which unbundle alone admits; only then is the retained ref pointed at the imported head. So the
-// serving git needs no transport for a bundle, and a git that refuses every transport still imports one.
 fn remote_build_bundle_unbundled(git: RemoteBuildServingGit, work: RemoteBuildWork, bundle_path: String) -> RemoteBuildSourceDeliveryAdmission {
   match remote_build_serving_git_exec(git: git, args: git_bundle_unbundle_args(file: bundle_path as FilePath)) {
     ComputeExecFailed { exit_code, stdout: _, stderr } =>
@@ -290,27 +224,11 @@ fn remote_build_bundle_unbundled(git: RemoteBuildServingGit, work: RemoteBuildWo
   }
 }
 
-// THE TAIL ONE PROVIDED ATTEMPT DESERVES, ONCE ITS SHAPE IS CHOSEN.
-//
-// Only a run the serving binary COMPLETED gets an identity folded in -- it is the answer to "which binary
-// served this", and the one outcome the identity machinery may touch. A damaged sidecar then REFUSES that
-// success claim (you cannot attest a clean serve you cannot vouch for); no build outcome is lost, because
-// the only ending it can overwrite is the success it attests.
-//
-// Not served (unsuccessful, refused, host full, in flight): the work's OWN typed outcome is the answer,
-// untouched. The serving binary never attested a success here, so there is nothing to vouch for and a
-// present-but-broken identity file must not overwrite the work's verdict.
-// WHAT RAN THE WORK, JOINED INTO THE SERVED RECEIPT: the operation's own isolation and the realization that
-// produced it. The dependency-build member left with the old route's claim runs, the only operation that
-// depended on a seed build (gunbc.design_ruling
-// remote_build_old_route_retirement_and_srv3_srv4_restricted_compile_operator_approved_2026_12_04).
 type RemoteBuildRealizationJoin {
   isolation: IsolationProfile
   realization: ComputeRealization?
 }
 
-// A REQUEST OF SEVERAL OPERATIONS (a claim run's modules) RAN UNDER ONE REALIZATION, so the join names one only
-// when every operation selects that same one; operations that select different realizations, or none, join none.
 fn remote_build_operation_realization(op: WorkOperation, required: IsolationProfile) -> ComputeRealization? {
   match compute_select_realization(op: op, required: required) {
     ComputeRealizationSelected { realization } => Present { value: realization }
@@ -365,9 +283,6 @@ fn remote_build_serve_settled(instance: HostDashboardInstance, result: ProvideRe
   remote_build_serve_document_settled(instance: instance, ending: remote_build_ending_of_provide(r: result), document: provide_result_document(r: result), join: join)
 }
 
-// A SETTLED ANSWER, FROM ITS ENDING AND ITS DOCUMENT: a served document is joined with the realization and the serve
-// binary's identity; any other ending is answered with the document as it is. One provider result's document, or the
-// restricted compile route's claims document (gunbc.compute.restricted_compile_serve restricted_compile_claims_answer).
 fn remote_build_serve_document_settled(instance: HostDashboardInstance, ending: RemoteBuildServeEnding, document: String, join: RemoteBuildRealizationJoin) -> CliWireResponse {
   match ending {
     ServeServed => match remote_build_receipt_joined(document: document, join: join) {
@@ -381,25 +296,11 @@ fn remote_build_serve_document_settled(instance: HostDashboardInstance, ending: 
     _ => remote_build_serve_answer(ending: ending, text: document)
   }
 }
-// THE SERVING BINARY'S IDENTITY, read from the sidecar the converge step writes beside the binary.
-// A receipt that does not say WHICH binary served it lets a stale or substituted serve binary pass for
-// the dispatched one, so the receipt names the dispatched revision and the binary's own sha256. The
-// bytes live at `<serve_binary>.identity`, written by the restricted compile setup's apply
-// (gunbc.compute.restricted_compile_setup rcs_serve_binary); this slice only READS them. The format is one JSON
-// object carrying string members `revision` and `sha256`; PR-1b writes exactly this, and the reader
-// here is the one authority on it.
-//
-// The three readings are distinct and never collapsed (gunbc.design_argument::fail_closed): the file
-// being ABSENT is the honest "no identity yet" (the member is simply absent, never fabricated), while a
-// file that is present but unreadable or not the documented object is REFUSED -- reading it as "absent"
-// would let a damaged identity file pass for a freshly-installed binary with none.
 type ServeBinaryIdentity
   = ServeIdentityAbsent
   | ServeIdentityObserved { revision: String, sha256: String }
   | ServeIdentityRefused { cause: String }
 
-// One string member of an already-parsed JSON object, or none when it is absent, duplicated, or not a
-// string. Shared by the two members the identity file must carry.
 fn serve_identity_string_member(doc: JsonValue, key: String) -> String? {
   match json_object_unique_member(v: doc, key: key) {
     JsonMemberFound { value: JsonString { value: s } } => Present { value: s }
@@ -407,11 +308,6 @@ fn serve_identity_string_member(doc: JsonValue, key: String) -> String? {
   }
 }
 
-// The canonical bytes of the serving binary's identity sidecar: one JSON object carrying string members
-// `revision` and `sha256`. The WRITER's one authority on the grammar, beside the reader below that parses
-// exactly this shape, so both directions of the format live in one place. Consumed by the restricted
-// compile setup's apply (gunbc.compute.restricted_compile_setup rcs_serve_binary). Kept as a pure function so a witness can
-// hold the real producer to that contract without standing up a host.
 fn serve_identity_document(revision: String, sha256: String) -> String {
   serialize_json(v: json_object(members: [
     json_kv(key: "revision", value: json_string(s: revision)),
@@ -419,8 +315,6 @@ fn serve_identity_document(revision: String, sha256: String) -> String {
   ]))
 }
 
-// Parse the identity file's bytes. The file is present (the caller has already established that), so
-// anything short of the documented two-string object is a refusal, never an absent reading.
 fn parse_serve_binary_identity(content: String) -> ServeBinaryIdentity {
   match parse_json_document(s: content) {
     JsonDocumentUnreadable { gap: gap } => ServeIdentityRefused { cause: concat("identity file is not readable JSON: ", json_document_gap_text(gap: gap)) }
@@ -436,9 +330,6 @@ fn parse_serve_binary_identity(content: String) -> ServeBinaryIdentity {
   }
 }
 
-// Read the sidecar beside the serving binary. Only the host's own absent answer is read as absent; an
-// unreadable path or an unexpected kind refuses with its own cause (extdeps.filesystem.filesystem_io
-// types the failure by the host, and a present-but-broken file is not the absent file).
 fn read_serve_binary_identity(serve_binary: String) -> ServeBinaryIdentity {
   match source_root_read_file(path: concat(serve_binary, ".identity")) {
     FilesystemExactPathRead { path: _, content: content } => parse_serve_binary_identity(content: content)
@@ -450,9 +341,6 @@ fn read_serve_binary_identity(serve_binary: String) -> ServeBinaryIdentity {
   }
 }
 
-// A receipt is the work's own JSON object; the identity is folded in as one top-level member. The
-// absent identity leaves the document untouched (member absent, never a null or a guess); a refused
-// identity refuses the whole answer rather than emitting a receipt that silently omits who served it.
 type ServeReceiptAugment = ReceiptAugmented { document: String } | ReceiptRefused { cause: String }
 
 fn serve_receipt_with_identity(document: String, identity: ServeBinaryIdentity) -> ServeReceiptAugment {
@@ -475,10 +363,6 @@ fn serve_receipt_with_identity(document: String, identity: ServeBinaryIdentity) 
   }
 }
 
-// Reached ONLY for a completed serve (the caller gates on ServeServed), so the one ending a refused
-// identity can overwrite is the success the identity attests. A damaged sidecar is answered as
-// ServeRequestRefused rather than a clean receipt that omits who served it, and rather than a silent
-// re-use of ServeServed: a serve you cannot vouch for is not a serve (gunbc.design_argument::fail_closed).
 fn remote_build_serve_identity_answer(ending: RemoteBuildServeEnding, document: String, identity: ServeBinaryIdentity) -> CliWireResponse {
   match serve_receipt_with_identity(document: document, identity: identity) {
     ReceiptAugmented { document: text } => remote_build_serve_answer(ending: ending, text: text)
@@ -486,13 +370,9 @@ fn remote_build_serve_identity_answer(ending: RemoteBuildServeEnding, document: 
   }
 }
 
-// A LOST HOST RECORD IS NOT A CLEAN RUN, the same reading gunbc.compute.test_run gives it: the work's
-// own ending is in the document, but the run is answered as unsuccessful so the loss is heard.
 fn remote_build_ending_of_provide(r: ProvideResult) -> RemoteBuildServeEnding {
   let ending = match r {
     ProvideFresh { outcome, document: _, host_record: _ } => remote_build_ending_of_outcome(o: outcome)
-    // An attached run carries its stored ending as the provider's wire spelling; the provider's own
-    // reading of it (provide_result_succeeded) is the one authority, not a literal restated here.
     ProvideAttached { identity: _, ending: _, document: _, host_record: _ } =>
       if provide_result_succeeded(r: r) { ServeServed } else { ServeWorkEndedUnsuccessfully }
   }
@@ -502,36 +382,7 @@ fn remote_build_ending_of_provide(r: ProvideResult) -> RemoteBuildServeEnding {
   }
 }
 
-// ── THE AUTHORIZED ENTRY EACH ROSTER HOST INSTALLS ──────────────────────────────────────────────────
-//
-// The forced command is derived from the roster candidate, so the serving binary and repo root have one
-// authority (gunbc.compute.remote_build_serving_identity remote_build_serving_instance) and the host it names is the
-// candidate's. The line goes in the serving account's authorized_keys (gunbc.compute.restricted_compile_setup),
-// never the operator's: the serving entry refuses any other principal (remote_build_serve_principal). The command is rendered by
-// gunbc.remote_shell_command, whose single quotes the extdeps.ssh.keys constructor admits. `restrict`
-// disables forwarding, the pty, X11 and the user rc; the forced command replaces whatever the client
-// asked to run.
-
-// EVERY LEG ARRIVES HERE FIRST, AT THE FRONT DOOR: the words name
-// gunbc.compute.remote_build_serve_front_door, which answers a probe from its own tiny closure and hands
-// a request to the restricted compile entry (that module says why an entry that carries the request path may
-// not answer a probe). The words are the wire module's one rendering, shared with the hand-off, so the two
-// can never drift to different binaries or checkouts.
-//
-// THE COMMAND STARTS IN THE SERVING CHECKOUT. sshd runs a forced command as the account's login shell
-// with -c (extdeps.ssh.openssh_remote_command openssh_remote_command_execution), from the account's
-// home, and `gunbc run` binds its workspace root by discovery from the directory it starts in, refusing
-// when no ancestor is a checkout. The home is not the checkout, so the command names its directory
-// (gunbc.remote_shell_command ShellCommandInDirectory) and every request starts there; without it every
-// request was refused "no workspace root" before the serving function ran (observed on srv1,
-// 2026-11-15, by the first live probe). The directory and the words are rendered by that module's one
-// quoting rule, never spliced as shell text here (review 95657).
 fn remote_build_forced_command_words(candidate: RemoteBuildCandidate, times: RemoteBuildRenderedTimes) -> List<NonEmptyStr> {
-  // THE HOST-DECLARED TIMES RIDE IN THE FORCED COMMAND: the start-by budget and the per-command time, both the
-  // time rule's (gunbc.compute.restricted_compile_time_rule), which setup derives and supplies here, so the
-  // installed line follows a clock change at the next setup and an old client cannot bypass either. The client
-  // adds the same rule's ceiling to its re-attach window. The word keeps its name, leg_ceiling, because the
-  // budget is that leg's ceiling.
   remote_build_serve_front_door_run_words(
     serve_binary: candidate.instance.serve_binary as NonEmptyStr,
     repo_root: candidate.instance.repo_root as NonEmptyStr,
@@ -548,21 +399,10 @@ fn remote_build_forced_command_text(candidate: RemoteBuildCandidate, times: Remo
   })
 }
 
-// The rendered text sits inside the authorized_keys command="..." value, so a word whose quoting needs
-// a backslash (one holding a single quote) or a double quote has no forced command and the host is
-// reported unrenderable (extdeps.ssh.keys authorized_key_forced_command).
 fn remote_build_forced_command(candidate: RemoteBuildCandidate, times: RemoteBuildRenderedTimes) -> AuthorizedKeyForcedCommand? {
   authorized_key_forced_command(text: remote_build_forced_command_text(candidate: candidate, times: times) as String)
 }
 
-// CONSUMPTION (gunbc.design_argument::consumption): a declared frontier. The installer is the host
-// change that writes these lines into the provider account's authorized_keys on each roster host, applied
-// through the fleet converge with operator approval; until it lands the line is read only by the
-// witness and by the operator's install.
-//
-// THE PRIMITIVE: one (candidate, key) pair renders one AuthorizedKeyEntry with restrict + forced command.
-// The serving account's authorized_keys is the admitted list rendered through this primitive and NOTHING
-// ELSE — no hand-added keys (gunbc.design_ruling::remote_build_ssh_dispatch_is_an_admitted_scaffold).
 fn remote_build_authorized_entry(candidate: RemoteBuildCandidate, client_key: RemoteBuildClientKey, times: RemoteBuildRenderedTimes) -> AuthorizedKeyEntry? {
   match remote_build_forced_command(candidate: candidate, times: times) {
     Absent => none
@@ -570,8 +410,6 @@ fn remote_build_authorized_entry(candidate: RemoteBuildCandidate, client_key: Re
   }
 }
 
-// Render every admitted key for a given candidate host. Returns none (the candidate is unrenderable) when
-// the forced command itself cannot be built; otherwise the list has one entry per admitted key.
 fn remote_build_admitted_entries(candidate: RemoteBuildCandidate, times: RemoteBuildRenderedTimes) -> Optional<List<AuthorizedKeyEntry>> {
   match remote_build_forced_command(candidate: candidate, times: times) {
     Absent => none
@@ -583,14 +421,6 @@ fn remote_build_admitted_entries(candidate: RemoteBuildCandidate, times: RemoteB
   }
 }
 
-// THE LINES TO INSTALL, rendered from the model so the operator's install copies them rather than
-// retyping them: one "<host>: <authorized_keys line>" per roster host, or a refusal naming the host
-// whose forced command could not be rendered.
-//   gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/compute/remote_build_serve.dag
-//     --function remote_build_authorized_keys_lines
-// EACH CANDIDATE IS RENDERED ONCE, into a typed result: a host either has its entries (one per admitted
-// key) or is named as unrenderable, and the printed lines are read off the rendered arm, so there is no
-// second render and no fallback value for one that failed (review 95529).
 type RemoteBuildRenderedEntry
   = RemoteBuildEntryRendered { candidate: RemoteBuildCandidate, entries: List<AuthorizedKeyEntry> }
   | RemoteBuildEntryUnrenderable { candidate: RemoteBuildCandidate }

@@ -32,23 +32,6 @@ import gunbc.instruments.fabric_ci_evidence {
 }
 import std.host_text { chars }
 
-// THE CALIBRATION ACTUATOR. It realizes the ordered FabricCiCalibrationStep rows of
-// gunbc.instruments.fabric_ci_evidence directly: the row is matched, not serialized to a plan text
-// and re-parsed by a shell, so the argument boundary of every child is carried as a list element and
-// never inferred from delimiters.
-//
-// EVERY BOUNDARY STAYS A SEPARATE CHILD PROCESS. Each `gunbc run` below is its own process whose exit
-// status is the only thing read from it (diagnostics, stdout and stderr, are never data); the single
-// data channel is a named value file written by a producer child and read back by the actuator. A
-// step that must go red is graded on the child's exit code, not on an in-process assertion, so the
-// Alpha/Beta transport split, the altered byte, the failed and the ignored write, and the removed
-// projection arm each remain a separate observed process.
-//
-// Environment (set by tools/fabric_ci_fci1_live_instrument.sh, the sole launcher):
-//   FABRIC_CI_GUNBC_BIN     the exact gunbc binary under calibration
-//   FABRIC_CI_SOURCE_ROOT   the checkout holding dag/ and src/v2
-//   FABRIC_CI_VALUE_ROOT    a private directory for the named value files
-
 type FabricCiCalibrationContext {
   gunbc_bin: NonEmptyStr
   source_root: String
@@ -71,14 +54,10 @@ fn fabric_ci_calibration_entry(context: FabricCiCalibrationContext) -> String {
   concat(context.source_root, "/dag/gunbc/instruments/fabric_ci_evidence.dag")
 }
 
-// The argv mint for a calibration child: a runtime word list (fixed `run` words plus the row's own
-// `--function`/`--arg` words), carried as one CliSurface so no shell re-parses an argument boundary.
-// Same shape as gunbc.host.host_effect_realize run_argv_parameters_of.
 fn fabric_ci_calibration_argv(words: List<String>) -> ProcessArgvExpansion {
   process_argv_expansion(surface: cli_surface_of_literal_words(words: words))
 }
 
-// One gunbc child. `arguments` are the words after `--function <function>`.
 fn fabric_ci_calibration_child(context: FabricCiCalibrationContext, function: String, arguments: List<String>) -> FabricCiChildObservation {
   let words = concat([
     "run",
@@ -105,8 +84,6 @@ type FabricCiValueFileState
   | ValueFileOther { row: String }
   | ValueFileUnobservable { cause: String }
 
-// What the value root holds at <name>: observed through shell.Find.FilesAndSymlinksWithMode, whose
-// rows are `%y\t%m\t%P\t%l\t%s` (type f | l | ..., relative path). An unobservable root is its own arm.
 fn fabric_ci_value_file_state(context: FabricCiCalibrationContext, name: String) -> FabricCiValueFileState {
   let listed = shell.Find.FilesAndSymlinksWithMode(root: context.value_root as FilePath)
   if listed.success == false {
@@ -130,8 +107,6 @@ fn fabric_ci_value_file_state_text(state: FabricCiValueFileState) -> String {
   }
 }
 
-// Before the producer runs the named file must be absent; afterwards it must be a regular file. Any
-// other state, including an unobservable root, is a refusal.
 fn fabric_ci_require_absent(state: FabricCiValueFileState, value_path: String) -> String? {
   match state {
     ValueFileAbsent => none
@@ -173,8 +148,6 @@ type FabricCiTransportCapture
   = FabricCiTransportCaptured { wire: String }
   | FabricCiTransportRefused { cause: FabricCiTransportCause }
 
-// The value channel: run the producer child with --arg path=<value file>, require exit 0 and a
-// freshly written named value file in the FCIE0X wire. Only that file's bytes are returned.
 fn fabric_ci_capture_transport(context: FabricCiCalibrationContext, producer: String, coordinate: String) -> FabricCiTransportCapture {
   if !fabric_ci_coordinate_is_name(coordinate: coordinate) {
     FabricCiTransportRefused { cause: TransportCoordinateInvalid { coordinate: coordinate } }
@@ -244,7 +217,6 @@ fn fabric_ci_expect_exit(observed: FabricCiChildObservation, expected: Int, labe
   }
 }
 
-// A step that must go RED: the child must exit nonzero.
 fn fabric_ci_expect_red(observed: FabricCiChildObservation, label: String) -> ProcessExit {
   if observed.exit_code != 0 {
     ExitSuccess
@@ -270,7 +242,6 @@ fn fabric_ci_calibration_delete_projection_arm(context: FabricCiCalibrationConte
     } else {
       let written = Filesystem.Write(path: path, content: mutated)
       let observed = fabric_ci_calibration_child(context: context, function: "fabric_ci_calibration_assertion_success", arguments: [])
-      // The fixture is restored before anything is judged; the restoration is read back byte-exact.
       let restored = Filesystem.Write(path: path, content: original.content)
       let readback = Filesystem.Read(path: path)
       if !written.success {
@@ -327,9 +298,6 @@ fn fabric_ci_calibration_step(context: FabricCiCalibrationContext, step: FabricC
   }
 }
 
-// Stops at the first step that does not hold; the line does not continue past a refusal.
-// The symlink control: plant a symlink at <coord>.wire through a typed `ln` child; the observer the
-// capture relies on must classify it, and the regular-file requirement must refuse it.
 fn fabric_ci_symlink_control(context: FabricCiCalibrationContext) -> ProcessExit {
   let name = "symlink-control.wire"
   let link = join([context.value_root, "/", name], "")

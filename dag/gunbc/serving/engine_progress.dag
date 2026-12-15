@@ -16,49 +16,18 @@ import gunbc.serving.replica_endpoint_launch {
   replica_endpoint_launch_key,
 }
 
-// ── AN EXPORTER THAT ANSWERS OVER AN ENGINE CORE THAT HAS STOPPED ───────────────────────────────
-//
-// WHAT CUT 1 LEFT OPEN, NAMED. gunbc.serving.serving_availability establishes that the front door
-// answered under one stable endpoint process. The API server answers /v1/models and /metrics from its
-// own process, so an engine core wedged behind a live API server reads available -- the exact shape
-// that held one harness POST open for over thirty minutes while the route looked healthy.
-//
-// THIS IS A THIRD PROPOSITION AND IT GETS A THIRD VERDICT, for the reason continuity got the second:
-// a front-door read establishes nothing about whether work is advancing, and folding progress into the
-// availability coproduct would let a reading with no progress input mint the arm that claims one.
-// ServingFrontDoorAvailabilityVerdict stays sealed to what a bracketed front-door read establishes.
-//
-// WHAT IT DOES NOT ESTABLISH. A counter that moves says work is advancing; it does not say the engine
-// core behind the exporter is the SAME core -- that is
-// gunbc.rung_drop.serving_offer_identity_is_the_exporter_process, which this cut does not discharge.
-
-// ONE READING OF THE TWO FACTS A STALL IS MADE OF, TAKEN FROM ONE /metrics BODY. The counter travels as
-// the EXPORTED FIELD, byte for byte, and is never parsed into a number: the only operation on it is
-// equality between two readings of one exporter. Parsing would buy nothing and would lose readings --
-// prometheus renders a counter in exponent form once it passes seven integer digits, measured on the
-// enrolled group B head 2026-09-14 (vllm:prompt_tokens_total 9.7885348e+07), and the harness's existing
-// gauge reader refuses that spelling by design. A reader that refused it here would report every warm
-// long-lived engine as unreadable, and a reader that fabricated a zero for it would report every one of
-// them as stalled.
 type EngineProgressSample {
   running: Nat
   generation_field: NonEmptyStr
   at: EpochSecs
 }
 
-// FOUR ARMS, AND THE TWO THAT ARE NOT STALLS ARE THE POINT. An idle engine's counter does not move and
-// is perfectly healthy; an interval shorter than one uninterruptible step cannot distinguish a stall
-// from a step in flight. Both are separated from the stall arm rather than folded into it, because
-// treating either as a stall evicts a healthy route -- the false positive that would make this cut
-// worse than no cut.
 type EngineProgress
   = EngineProgressed { endpoint: ServingRouteEndpoint, launch: ReplicaEndpointLaunch, over: Second, observed_at: Timestamp, receipt: ObservationReceiptRef }
   | EngineIdle { endpoint: ServingRouteEndpoint, launch: ReplicaEndpointLaunch, observed_at: Timestamp, receipt: ObservationReceiptRef }
   | EngineNotProgressing { endpoint: ServingRouteEndpoint, launch: ReplicaEndpointLaunch, running: Nat, over: Second, bound: Second, observed_at: Timestamp, receipt: ObservationReceiptRef }
   | EngineProgressUnread { endpoint: ServingRouteEndpoint, attempted_at: Timestamp, cause: NonEmptyStr }
 
-// THE EVALUATED VERDICT, SEALED, for the reason the other two are: the arm that says a route is not
-// progressing is a conclusion, and only the fold below may reach it.
 type EngineProgressVerdict sole_constructor {
   reading: EngineProgress
 }
@@ -80,20 +49,6 @@ fn engine_progress_text(p: EngineProgress) -> String {
   }
 }
 
-// ── HOW LONG IS TOO LONG ────────────────────────────────────────────────────────────────────────
-//
-// THE BOUND IS THIS CONSUMER'S PATIENCE, NOT A FACT ABOUT vLLM, exactly as the front-door probe bound
-// is. What upstream exports is a histogram of decode intervals that COMPLETED, so it bounds the steps a
-// launch has finished and says nothing about one that never will.
-//
-// IT IS DECLARED, NOT MEASURED, AND IT IS DELIBERATELY TOO LARGE. Three readings inform it and none
-// establishes it: the inter-token-latency tail on a 45-hour group A launch (2026-09-07, 1,454,342
-// samples, one above 5s and none above 7.5s); a step measured at 30.1ms alone and 2168.2ms beside a cold
-// prefill (extdeps.vllm.engine_args); and the buckets the enrolled heads actually export, whose top
-// finite boundary is 80s (read 2026-09-14). The error directions are not symmetric: a bound that is too
-// large under-fires, leaving a stalled route a candidate for one more round, while a bound that is too
-// small evicts healthy routes mid-step. So it is set well above every observed step and the standing
-// beside it says the number was chosen rather than measured.
 data serving_engine_step_bound: Second = second(count: 120)
 
 type ServingStepBoundStanding
@@ -104,9 +59,6 @@ data serving_engine_step_bound_standing: ServingStepBoundStanding = StepBoundDec
   basis: "no launch's own inter-token-latency tail has been read for the route under observation; the number is chosen above every step duration observed on this fleet (7.5s tail on a 45h launch 2026-09-07; 2168.2ms beside a cold prefill) rather than derived from one" as NonEmptyStr,
 }
 
-// A SECOND READING TAKEN BEFORE THE FIRST IS NOT A NEGATIVE INTERVAL, it is no interval: the elapsed span
-// is zero, which is below every bound and therefore unread rather than a stall. The Int-to-Nat crossing
-// goes through std.checked_arithmetic's sanctioned entry rather than a cast.
 fn engine_progress_elapsed(before: EngineProgressSample, after: EngineProgressSample) -> Second {
   if after.at > before.at {
     match checked_int_magnitude(a: after.at - before.at) {
@@ -118,9 +70,6 @@ fn engine_progress_elapsed(before: EngineProgressSample, after: EngineProgressSa
   }
 }
 
-// THE SAMPLES ARE ONLY COMPARABLE UNDER ONE EXPORTER, so the fold derives that itself from the two
-// launch readings rather than taking a caller's word for it: gunbc.serving.serving_availability owns
-// what "the same endpoint process" means, and this asks it.
 fn engine_progress_continuity(
   endpoint: ServingRouteEndpoint,
   before_launch: ReplicaLaunchObservation,
@@ -134,18 +83,6 @@ fn engine_progress_continuity(
   }
 }
 
-// ── THE FOLD ────────────────────────────────────────────────────────────────────────────────────
-//
-// FIVE REFUSALS BEFORE ANY STALL IS NAMED, in this order, because each one is a way a naive rule
-// reports a healthy route as stalled:
-//   - either sample missing -> unread (absent is not zero);
-//   - the exporter was replaced between the samples -> unread, because a restart resets the counter and
-//     a counter that went BACKWARDS is not a counter that stood still;
-//   - nothing running -> idle, never stall;
-//   - the counter field moved -> progressed;
-//   - the interval did not exceed the declared step bound -> unread, naming the interval, because a
-//     motionless counter inside one step is what a working engine looks like.
-// Only past all five is the route not progressing.
 fn engine_progress_read(
   endpoint: ServingRouteEndpoint,
   before_launch: ReplicaLaunchObservation,
@@ -205,13 +142,6 @@ fn engine_progress_read(
   } }
 }
 
-// ── WHAT A CONSUMER DOES WITH IT ────────────────────────────────────────────────────────────────
-//
-// THE GATE IS ONE FUNCTION SO IT CAN BE ASSERTED, and it is total over the four arms so a fifth could
-// not inherit a decision by wildcard. Only an established stall withholds a route. Advanced and idle are
-// healthy; UNREAD IS NOT A WALL -- whether work is advancing is a different question from whether the
-// route answered, and refusing on an unread progress reading would turn every sub-bound observation into
-// an outage. The withhold is retryable: a wedged engine may clear, and the placement loop re-observes.
 type EngineProgressGate
   = WithholdRouteNotProgressing { note: String }
   | ProgressDoesNotWithhold

@@ -59,30 +59,8 @@ import gunbc.parse_verdict_publish {
   parse_verdict_cache_working_directory,
 }
 
-// THE PULL-REQUEST SIDE OF THE PARSE-VERDICT CACHE (gunbc.parse_verdict_publish is the main side).
-// A pull-request run restores the ONE cache unit (identity + receipts, same path set, same key) that the
-// scheduled audit published for THIS content -- <compiler identity>-<population digest> -- then walks the
-// population with `--reuse-from`; the verb (v2.cli.parse_verdict_reuse) reads them and decides each module's
-// standing. NOTHING HERE DECIDES REUSE: a restore that found no entry leaves no file, and the verb
-// reads that as a typed miss (MissIdentityAbsent / MissEntryAbsent), so eviction is a re-parse and
-// never a pass and never an error (gunbc.design_argument::fail_closed).
-//
-// WHERE THE NO-PREFIX RULE NO LONGER APPLIES: this family asks for its exact content key AND declares
-// `restore-keys: <compiler identity>-`, which returns the newest entry published for that compiler. That is
-// safe here, and only here, because reuse is decided per module on the module's own sealed source digest and
-// the compiler that produced it (parse_verdict_standing): a prefix hit on a population that has since changed
-// costs the changed modules a MISS and reuses the unchanged ones -- never a verdict (the fast-lane family in
-// gunbc/read_set_restore.dag, which restores a compiler PRODUCT, keeps exact-match keys with no restore-keys,
-// where a prefix hit would be somebody else's build). Authority:
-// gunbc.design_ruling::reuse_is_keyed_by_content_never_by_commit_2026_12_01.
-//
-// The guard is derived from the pull-request scope in the cache model, as the publisher's is from the
-// default-branch scope, so the two sides cannot both fire on one event.
-
 data parse_verdict_locate_step_name: String = "Locate first-parent ancestors of base.sha"
 data parse_verdict_locate_step_id: String = "parse_ancestors"
-// THE RECORD NAMES THE PUBLICATION THE RESTORE ACTUALLY MATCHED (the key actions/cache reported), not an
-// ancestor commit: the family that consults no locator reports what it consulted.
 data parse_verdict_record_step_name: String = "Record the restored parse-verdict publication"
 data parse_verdict_reuse_walk_step_name: String = "Walk parse-population reusing the published receipts for this content"
 
@@ -113,12 +91,6 @@ fn parse_verdict_ancestor_sha_expr(ordinal: Int) -> String {
   })
 }
 
-// THE PARSE FAMILY'S KEY, IN ONE PLACE BOTH SIDES READ: <prefix><compiler identity>-<population digest>.
-// Neither half is a commit -- the compiler identity is what the verb compares per module, and the digest is
-// the walked roots' git tree ids -- so the publication an audit makes for one content is the publication a
-// pull request finds for that same content. The fallback below is the compiler identity ALONE, which is what
-// makes reuse partial rather than all-or-nothing: a pull request that changes one module still finds the
-// audit's receipts and reuses every other module by its own digest.
 fn parse_verdict_restore_receipts_key() -> String {
   join(
     [
@@ -138,15 +110,6 @@ fn parse_verdict_restore_receipts_restore_keys() -> String {
   )
 }
 
-// THE LOCATOR: the first-parent ancestors of the base, newest first, to the declared ordinals, each written as
-// a step output. ONLY THE FAST-LANE CHAIN READS THOSE OUTPUTS now (gunbc.read_set_restore): the parse-verdict
-// family's key is content, so it locates nothing, and what its record step names is the publication the restore
-// matched (parse_verdict_restore_cache_key_basename). The locator stays the one ancestor search of the job --
-// which is why the job runs it right behind the stamp guard rather than beside the parse chain it was written
-// for. The script is a bash node tree emitted through bash_emit, as the release-bins runners are; no shell is
-// authored here. A `git rev-list` that cannot answer (a base sha outside the checkout) leaves the output empty,
-// and an empty sha is a key no entry carries, so the fast-lane restore is a typed miss rather than a failed
-// required job.
 fn parse_verdict_lit(t: String) -> Node { bash_build_word_lit(text: t) }
 fn parse_verdict_var(n: String) -> Node { bash_build_word_var(name: n) }
 fn parse_verdict_words(ws: List<Node>) -> Node { bash_build_word_concat_from_nodes(parts: ws) }
@@ -173,19 +136,6 @@ fn parse_verdict_locate_statements(ordinal: Int) -> List<Node> {
           parse_verdict_lit(t: "--first-parent"),
           parse_verdict_lit(t: join(["--skip=", int_to_decimal_string(value: ordinal)], "")),
           parse_verdict_lit(t: "--max-count=1"),
-          // THE ANCHOR IS THIS RUN'S OWN BASE PARENT, NOT A FETCHED REF OR THE EVENT. A pull_request
-          // run judges the merge ref refs/pull/N/merge, whose FIRST parent is the base-branch tip
-          // this run was built against (verified on the real merge commit 4654a7ad: parent1 =
-          // a613c70 = main, parent2 = 7640109 = the PR head). HEAD^1 is by construction an ancestor
-          // of HEAD, so every first-parent candidate the walk yields is an ancestor of HEAD and the
-          // staleness check (ancestor..HEAD) stays complete.
-          // github.event.pull_request.base.sha (the old anchor) is the base tip from when the PR
-          // OPENED: as main advanced, units newer than that sha could never be located, which is
-          // exactly the fast-lane material a long-open plan-only PR needs (roadmap-only PR 16574
-          // missed units this way). A fetched origin/main could be NEWER than the merge commit
-          // under test, offering candidates that are not ancestors of HEAD; HEAD^1 cannot.
-          // No parents beyond the first (a non-merge HEAD) -> rev-list answers nothing -> no
-          // candidates -> the run takes the full path: fail closed, unchanged.
           parse_verdict_lit(t: "HEAD^1")
         ]))
       ),
@@ -200,10 +150,6 @@ fn parse_verdict_locate_statements(ordinal: Int) -> List<Node> {
 
 data parse_verdict_locate_unemittable_marker: String = "__GUNBC_PARSE_VERDICT_LOCATE_UNEMITTABLE__"
 
-// THE PROBE LINE the receipts read: prints, as a typed fast-lane line, the anchor this run's walk
-// really starts from. The merge ref's first parent is the base tip (verified on 4654a7ad: parent1 =
-// main, parent2 = the PR head); `none` means HEAD has no first-parent to walk from here, and every
-// restore then misses and the run is full -- fail closed, visible.
 fn parse_verdict_anchor_probe_statements() -> List<Node> {
   [
     bash_build_assign(
@@ -247,18 +193,6 @@ fn parse_verdict_locate_step() -> Step {
   }
 }
 
-// The restore step carries its own step id so its cache-hit and its cache-matched-key are addressable: the key
-// is <prefix><compiler identity>-<population digest>, with the compiler identity alone as its restore-keys
-// prefix, so a hit means "an entry THIS compiler published, for content at least as wide as this population".
-// A hit is not a verdict: per-module standing (v2.cli.parse_verdict_reuse::parse_verdict_standing) still demands
-// the recording's compiler identity AND the module's sealed source digest match, so the widest possible prefix
-// error is a miss that re-parses. One key, one step, one unit; no ancestor is consulted.
-// THE CHAIN BELOW NOW BELONGS TO THE FAST LANE, SHARED RATHER THAN COPIED. materialization_restore_chain_condition
-// and materialization_restore_hit still express ONE selection rule -- the nearest located ancestor whose unit hit,
-// over a family's step-id prefix -- and after this cut exactly ONE family uses it: the fast-lane unit
-// (gunbc.read_set_restore), which restores a compiler PRODUCT by exact ancestor keys and stays the operator's
-// trust question, not this PR's. The parse-verdict unit left that chain when its key became content, so the
-// "same located ancestors, same policy" wording that covered both families no longer describes this one.
 data parse_verdict_receipts_restore_id_prefix: String = "parse_receipts_"
 
 fn materialization_restore_step_id(id_prefix: String, ordinal: Int) -> String {
@@ -274,18 +208,6 @@ fn materialization_restore_hit(id_prefix: String, ordinal: Int) -> Expression {
 }
 
 fn parse_verdict_receipts_restore_id() -> String { parse_verdict_receipts_restore_id_prefix }
-
-// SELECTION POLICY (declared), per family. THE PARSE-VERDICT FAMILY (this one) has ONE restore and a
-// content key: exact match on <compiler identity>-<population digest>, then the compiler-identity PREFIX as
-// restore-keys, which returns the newest entry published for that compiler. Identity and receipts are still
-// published as ONE unit, so an identity is never restorable without its receipts. Nothing is SELECTED here:
-// the verb decides every module's standing by source digest AND compiler identity, so a prefix hit on a
-// population that has since changed costs a MISS for the changed modules and a REUSE for the unchanged ones
-// -- never a wrong verdict (gunbc.design_ruling::reuse_is_keyed_by_content_never_by_commit_2026_12_01).
-// THE FAST-LANE FAMILY (gunbc.read_set_restore) keeps the old policy unchanged: a gated chain over the
-// declared first-parent ordinals, exact-match keys, NO restore-keys -- because what it restores is a
-// compiler PRODUCT, where a prefix hit would be somebody else's build. The chain condition below is that
-// family's, kept alive for it; the parse family no longer calls it.
 
 fn materialization_restore_chain_condition(id_prefix: String, ordinal: Int) -> Expression {
   fold_list(
@@ -313,8 +235,6 @@ fn parse_verdict_cache_restore_step(name: String, id: Optional<String>, path: St
           kv(key: "key", value: yaml_string(s: cache_key))
         ],
         match restore_keys {
-          // The prefix fallback is DECLARED, never defaulted: a family that must not fall back passes Absent
-          // and gets the exact-match-only shape the cache model admits for it.
           Present { value: keys } => [kv(key: "restore-keys", value: yaml_string(s: keys))]
           Absent => []
         }
@@ -342,12 +262,6 @@ fn parse_verdict_receipts_restore_step() -> Step {
   )
 }
 
-// THE PUBLICATION THE WALK WILL REPORT: the KEY the restore actually matched (`cache-matched-key`, which
-// names the restore-keys fallback when the exact key missed), or empty when nothing was restored. It is a
-// CONTENT key -- compiler identity and the population digest -- never a commit sha, so the counts line can
-// name what it reused under without the walk ever consulting an ancestor. The expression is passed to the
-// record step through env, never spliced into the script, because the emitter quotes literals and a quote
-// inside an expression would split it.
 fn parse_verdict_restored_publication_expression() -> Expression {
   ContextAccess {
     context: Steps,
@@ -355,27 +269,7 @@ fn parse_verdict_restored_publication_expression() -> Expression {
   }
 }
 
-// THE POPULATION DIGEST, EMITTED HERE (gunbc.parse_verdict_publish declares its name, output and key
-// expression; the bash node builders live in this module). One `git rev-parse --verify --quiet
-// HEAD:<root>` per declared root into its own variable, then one `population-digest=<a>-<b>-...` line
-// appended to $GITHUB_OUTPUT. No pipeline is authored: the emitter builds words, and a pipeline would put
-// shell the emitter cannot check into a required job.
 fn parse_verdict_population_digest_statements(roots: List<String>) -> List<Node> {
-  // THE SHAPE IS THE ONE THE LOCATOR ALREADY EMITS, because the emitter admits a word as a literal, a
-  // variable, or a whole command substituted INTO an assignment -- not a substitution nested inside a word
-  // being concatenated. So each walked root gets its own assignment from a `git rev-parse --verify --quiet
-  // HEAD:<root>` substitution, and ONE line then concatenates literals and variables into
-  // `population-digest=<a>-<b>-...` appended to $GITHUB_OUTPUT. Same derivation, admitted shape: the digest
-  // is a function of the walked trees and their order, nothing else.
-  //
-  // The roots appear ONLY inside `git rev-parse HEAD:<root>`: a root path carries '/' and '.', which are not
-  // legal in a shell variable name, so the variable is named by the root's POSITION in the enumeration
-  // (PARSE_VERDICT_ROOT_<n>), and the digest's meaning comes from that ORDER -- the order the population walk
-  // enumerates the roots in -- never from a path spelling appearing in a name.
-  //
-  // A root missing from HEAD yields an empty part rather than a failed step (the `|| true` below, the same
-  // fail-soft the locator uses), and the walk itself refuses on such a root, so the digest can at worst cost
-  // a cache miss, never a wrong verdict.
   let assignments = fold_list(
     xs: roots,
     empty: [],
@@ -484,15 +378,6 @@ fn parse_verdict_record_step() -> Step {
   }
 }
 
-// THE INVOCATION IS RENDERED BY THE DECLARATION, not spelled here. The option tokens used to be typed
-// into this join, which meant the string that EMITS the walk and the content hash that CERTIFIES it were
-// two separate acts of typing that could agree by habit rather than by construction -- and one of them
-// (the hash) is what the guard trusts. Renaming an option in the parser would have moved neither.
-// THE WALK'S WHOLE ARGUMENT POPULATION, INCLUDING THE SOURCE-ROOT TAIL. The roots used to be appended as
-// a rendered string by source_root_argv(), which put an option the walk ALWAYS receives outside every
-// declared list -- so no stamped shape contained it. They are arguments now, spelled through
-// parse_verdict_invocation_source_root_args, and this list is what the command renders from AND what the
-// contract stamp reads. Its VALUES are not contract (see that function); its SHAPE is.
 fn parse_verdict_reuse_args() -> List<ParseVerdictInvocationArg> {
   list_append(
     left: [

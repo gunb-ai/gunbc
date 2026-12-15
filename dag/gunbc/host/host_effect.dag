@@ -38,21 +38,6 @@ import std.effects {
   NonIdempotent,
 }
 
-// LiveDeployApprovalBrokerDarkInstall IS ITS OWN ARM BECAUSE IT IS ITS OWN EFFECT. It is stage 1
-// of the approval-broker cutover (gunbc.auth.approval_broker_cutover): it installs the broker's
-// slice and unit on its one port and starts only that unit, writing nothing the roadmap deployment
-// owns and restarting nothing that is already serving. Folding it into LiveDeployApply would have
-// made an additive install indistinguishable from a release deploy at the one boundary where the
-// difference is the requirement (operator directive 2026-09-19: roadmap redeploys are frozen at the
-// current release until the cutover completes).
-// LiveDeployMicrovmControllerInstall IS THE SAME SHAPE AS THE DARK INSTALL FOR THE microVM SLOT
-// CONTROLLER: the live_deploy release locus (owned by root) plus the VMM and jailer, the template
-// unit gunbc-microvm-slot@.service, and a daemon-reload -- additive, starting no instance. It carries
-// no DeploymentSpec because the controller is not a member of the dashboard deployment: its locus
-// root and owner are gunbc.runner.runner_microvm_slot_unit's, which is the one section 3b divergence.
-// It carries the transport its ELEVATED legs run over: the fold runs where the job runs, and every
-// sudo leg goes to a principal that holds root without the job user holding it
-// (gunbc.host.host_effect_realize HostEffectElevationRoute).
 type HostEffect =
     RedfishAction { action: RedfishSystemAction }
   | ConvergePlan { policy: HostConverge }
@@ -110,13 +95,6 @@ type BootstrapFragment {
   script: String
 }
 
-// A HAND-SPELLED BOOTSTRAP LITERAL IS NOT AN ADMITTED ARTIFACT. The fresh-standup bootstrap route
-// is the Terminal emit(intent,Bash) lane (bootstrap_fragment_script_carrier_scaffold): production
-// never builds this field by concat, and a caller that hands the realization a non-empty script
-// literal is trying to author shell text through the transport. The empty fragment — "the artifact
-// was emitted by the lane, carry the thin run" — is the only admitted bootstrap. This predicate is
-// the wall the fresh-standup EmitArtifactThenThinRun leg refuses through, so the distinction is
-// typed and located rather than an anonymous refusal.
 fn bootstrap_fragment_carries_hand_script(f: BootstrapFragment) -> Bool {
   f.script != ""
 }
@@ -125,71 +103,12 @@ type ThinInvocation {
   argv: List<String>
 }
 
-// FleetSsh CARRIES THE SEALED EXECUTION CONTEXT, and lands beside SshShell rather than replacing it
-// so the migration is a counted population the compiler enumerates rather than one edit reddening
-// every consumer at once.
-//
-// The difference is not cosmetic. SshShell carries a bare endpoint, so every realizer holding one
-// assembles its own ssh invocation -- which is how the corpus came to hold one site requiring
-// host-key verification and another disabling it, spelled as indistinguishable text. A FleetSsh
-// carries a context constructible ONLY from a known-hosts materialization whose readback
-// hash-equalled the enrolled registry, plus a bound client credential, so a realizer cannot assemble
-// a weaker invocation: no options parameter to widen, no endpoint reachable without the anchor that
-// verified it.
-//
-// It also carries the PRINCIPAL, which SshShell could not. An occurrence is (host x principal), so a
-// transport naming only a host cannot say which account it acts as -- the exact distinction the
-// Spark work turned on, where one key reaches a human bootstrap account and a managed executor with
-// different authority.
-//
-// 🟡 dissolve-on: SshShell is DELETED when its consumers migrate. Each is a counted row, not an
-// open-ended intention: host_effect_realize, live_deploy apply/readiness, systemctl_show_read,
-// systemctl_status_read, hostname_read, hostname_set, roadmap_verify,
-// roadmap_dashboard_instance_apply, host_reach_identity_probe, fleet_receipt_collector.
 type HostEffectTransport =
     LocalShell
   | SshShell { ssh_host: NonEmptyStr }
   | FleetSsh { target: SshTarget, context: FleetSshExecutionContext, kind: FleetLegKind}
   | EmitArtifactThenThinRun { bootstrap: BootstrapFragment, invocation: ThinInvocation }
 
-// THE FLEETSSH LEAF FRONTIER. A leaf that BUILDS an invocation cannot be migrated by routing FleetSsh
-// to the SshShell body: that body reaches ssh with an endpoint and no trust context, so the arm would
-// hold a sealed context and ignore it -- a variant lying about what it does, which is worse than not
-// having the arm, because the type would read verified while the leg was not.
-//
-// So every unmigrated leaf routes here, as ONE NAMED authority rather than seventeen anonymous
-// `false`s, making the frontier countable by name.
-//
-// STATED PLAINLY BECAUSE THE SHAPE IS INHERITED AND BAD: these leaves return Bool, so a refusal is
-// indistinguishable from "it ran and failed" -- the fabricated-negative class. That is already true
-// of the EmitArtifactThenThinRun arm beside it; this does not fix it and declines to make it worse
-// anonymously. The name is the only thing carrying the distinction.
-//
-// THE REMAINING POPULATION IS ONE CLASS, NOT A REMAINDER, and naming it is the difference between a
-// frontier and a backlog. Six leaves migrated cleanly because they already spoke TYPED ARGV: their
-// invocation was a List<String> that portable_remote_words could admit or refuse, so routing them
-// through the sealed context was a change of producer and nothing else.
-//
-// CORRECTED (2026-08-19, gunbc.host.host_effect_realize migration): this doc block previously read "the
-// ten that remain (all in host_effect_realize, plus one in ci_deploy_target_host) call ssh_session_exec
-// with a CONCATENATED SHELL COMMAND STRING" -- that population claim was already stale when found (a
-// grep against the live tree turned up exactly five call sites, all in host_effect_realize, and
-// ci_deploy_target_host's FleetSsh arms never called this function at all -- they resolve a typed
-// identity proof, an unrelated concern). Those five (the toolchain bin-witness, test-executable,
-// which-based tool-present, which-based tool-bin-path and chown leaves reachable from
-// realize_os_install_actuator_toolchain_ensure) now carry typed operation_argv rows and route
-// SshShell and FleetSsh through gunbc.typed_argv_exec, same as the six above -- so this function has
-// no live call site left in the corpus. It is not deleted here: it is still imported (unused) by
-// systemctl_show_read, hostname_read and systemctl_status_read, and removing it would force an edit
-// to those unrelated files' import lists, outside this migration's named cluster. Left as a zero-caller
-// backstop rather than silently re-growing a population; the next session touching one of those three
-// imports should drop the dead reference, and this function deletes once none remain.
-//
-// 🟡 dissolve-on: each leaf takes a FleetSshExecutionContext and calls the context-aware exec, at
-// which point its FleetSsh arm does real work and stops routing here. DELETED when the last one
-// migrates -- it must never acquire a permanent population. No std.disposition.Scaffold row here:
-// gunbc.design_argument::fail_closed requires an operator verdict bound to head for net-new dissolution obligations; the
-// migration target is gunbc.typed_argv_exec typed_argv_exec_over_fleet_ssh (see inline note above).
 fn fleet_ssh_leaf_unmigrated_refused() -> Bool {
   false
 }
@@ -243,13 +162,6 @@ data host_effect_converge_loop_evidence: IdempotencyEvidence = NonIdempotent {
   reason: host_effect_converge_loop_reason,
 }
 
-// Structural '=='. IdempotencyEvidence carries EffectShape<KeySource>, whose CreateCause<K> member is a
-// generic application. The argument written there is K, a parameter of the declaration this walk is inside, and
-// v1.compiler.infer::equality_argument_by_target admits exactly that: the roster reaches the walk through
-// equality_scope_with_params and is the same roster the plan's own member rule reads. That is the condition the
-// emitted derive answers, because a derived impl bounds every parameter of the carrier. The stopgap that read
-// this by construction (gunbc#15175 interim, #16099) is gone; the discriminating controls for the generic forms
-// are in test.claim.self_host_equality_admission_witness.
 fn host_effect_is_converge_loop_evidence(evidence: IdempotencyEvidence) -> Bool {
   evidence == host_effect_converge_loop_evidence
 }

@@ -26,46 +26,6 @@ import v2.compiler.self_host.native_test_verdict_realization {
 }
 import v2.std.text { string_eq }
 
-// WET BY NECESSITY (the v2-native CLI door, `sha256sum`, `cargo --version`, `git rev-parse` and a
-// `cargo test` subprocess), so not enrolled in the hermetic floor -- the same standing as
-// v2.test.claim.direct_rust_door_written_compile_wet, and run locally with `--wet`. It lives in the
-// addressable test.claim universe because it is RUN by the seed claim route: a src/v2/test/claim carrier
-// gets no executed verdict on the native route after the 2026-12-12 cut (that route stops at typed and
-// refuses execution), and having it judged there through v2.compiler.eval is the very verdict route the
-// ruling stops pursuing. This module holds the VERDICTS: what `cargo test`
-// answered about v2-emitted Rust, bound to each test's semantic identity. The interpreter's role here is
-// only to read cargo's answer; no judgment about the subject is taken from an interpreter, and none could
-// discharge this (gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12).
-//
-// WHAT RUNS HERE, AND WHAT IT DOES NOT DISCHARGE (read this before reading a pass as the slice's acceptance).
-// The pair is the LITERAL PROBE: v2.test.fixture.native_test_realization_literal_probe::
-// bool_arms_match_the_host_values and its counterpart v2.test.fixture.native_test_realization_counterpart::
-// bool_arms_match_the_host_values_is_broken, both emitted through the SAME door and realized by the SAME
-// declarations. A pass here establishes the rung's capability -- cargo holding a live pass/fail verdict over
-// v2-EMITTED Rust for the kernel Bool's arms -- and nothing more.
-//
-// THE SLICE'S SUBJECT IS NOT RUN HERE and is not discharged by this module: the subject is
-// v2.test.claim.logic.native_bool_arm_interpretation::bool_arms_match_the_host_values over its module-local
-// helper negate_by_arms, and a test that CALLS its helper is refused today by the target route at the CALLEE
-// with target_value_expr_reason_transform_shape_invalid (measured 2026-12-13 on the fresh door across eight
-// ladder fixtures; located at v2.std.compilers.target_model target_value_expr_local_reference_leaf, which
-// reads a parameter reference and a lexical reference and no resolved-declaration shape). The probe is
-// call-free for exactly that reason: the wall's repair -- the resolved-declaration channel into the target
-// route, with the callee and the arm pattern as its two readers -- is the follow-up PR, and the subject's
-// executed pair lands with it. That follow-up is the slice's acceptance; this module is its precondition.
-//
-// The roster is PLAN-DRIVEN, and a plan-driven roster needs its own coverage control: the claim requires the
-// module's SOURCE to declare every test the roster binds (module_source_declares_all_tests), so a row that
-// would bind a cargo verdict to no function at all is a refusal here rather than a vacuous pass. When the
-// subject pair returns -- its fns are `test fn`, which the CLI's entry route refuses today, the reason the
-// probe's are plain fns -- the equality of the source's `test fn` count with the roster's rows
-// (source_test_fn_count) rejoins this check.
-//
-// THE DOOR: `target/v2-native-cli/v2-native-cli-gen-one` -- the executable the //gunbc/instruments:v2-native-cli
-// lane built from the v2 closure (its sha256 is recorded with the run's receipt, and the product's generator
-// axis is the digest of that sha256 as the host reports it). The crate is written under
-// `target/native-test-verdict-realization/`. All paths are workspace-relative, as the route's cwd is the
-// workspace root.
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -106,19 +66,10 @@ fn sound_run() -> NativeTestVerdictRealization {
   )
 }
 
-// THE CONSTRUCTOR-ARM SUBJECT, at the same size as the literal pair: no import, bare `Bool`, the entry alone,
-// and the kernel Bool's CONSTRUCTOR arms in the pattern position (v2.test.fixture.
-// native_kernel_bool_constructor_arm_probe::arms_are_kernel_constructors). Its own crate dir, so its run
-// cannot leave a crate behind that a passing claim mistakes for the pair's.
 data ctor_module: String = "v2.test.fixture.native_kernel_bool_constructor_arm_probe"
 data ctor_fn: String = "arms_are_kernel_constructors"
 data ctor_crate_dir: String = "target/native-test-verdict-realization/ctor"
 
-// HOW THE DOOR NAMES A MODULE IN A REFUSAL: its diagnostic chain prints the module as a STORAGE PATH with the
-// tree prefix -- `v2:test/fixture/native_kernel_bool_constructor_arm_probe.dag bytes 898..902 "True"` -- not as
-// the dotted module name. So "names the subject" is checked on the file the chain itself prints: the leaf plus
-// its extension, the one spelling both forms share. (Measured 2026-12-14T01:03:31Z: asserting the dotted name
-// against that text is FALSE, which is why this is a data with its reason and not an inline guess.)
 data ctor_module_file: String = "native_kernel_bool_constructor_arm_probe.dag"
 
 fn ctor_plans() -> List<NativeTestSubjectPlan> {
@@ -140,26 +91,10 @@ fn ctor_run() -> NativeTestVerdictRealization {
   )
 }
 
-// THE LASTING END-TO-END CONTROL (fierce-dove-781 msg_29f343b4: the end-to-end fact, not the stage). No
-// constructor arm of the kernel Bool reaches cargo as a bool: the route stops BEFORE any source text is
-// written, so there is no crate, no roster and no cargo answer for it. The stage and the reason are the
-// PINNED half and live in dag/test/claim/native_kernel_bool_arm_target_refusal, labelled as a pin of the
-// current deficit that must flip when the resolved-declaration channel lands.
-//
-// DISSOLVE-ON: PR 2's channel landing, which turns this subject into an executed pair of its own (arms
-// realized, cargo answering both ways). At that point this claim is rewritten to that pair; it is not a
-// permanent "must refuse" -- it is "must not reach cargo as a bool TODAY", read off the route, not predicted.
 test fn a_kernel_bool_constructor_arm_never_reaches_cargo_as_a_bool() -> Bool {
   match ctor_run() {
-    // REFUSED, and NAMED: the cause the step mints must name the subject module, so a refusal that says
-    // nothing about the subject cannot pass this (fierce-dove-781 msg_7635cc90 point 1).
     NativeTestVerdictRefused { cause: cause } =>
       string_contains(s: cause as String, pattern: ctor_module_file)
-    // REALIZED is survivable only if NOTHING of the subject was realized AND the step's own output NAMES it as
-    // not realized, with its reason: `recorded_refusals` is the D2 packaging record, where a member the
-    // package dropped is typed, counted and named (v2.compiler.self_host.native_test_verdict_realization
-    // PackageDecision / RefusedDoorMember). Absence alone is not a pass -- it would also be satisfied by a
-    // silent omission, which is the failure mode this control exists to exclude.
     NativeTestVerdictsRealized {
       members: _,
       carried_modules: _,
@@ -179,19 +114,6 @@ test fn a_kernel_bool_constructor_arm_never_reaches_cargo_as_a_bool() -> Bool {
   }
 }
 
-// =====================  PIN OF THE CURRENT DEFICIT  =====================
-// Also a PIN, not a lasting expectation (fierce-dove-781 msg_29f343b4, msg_7635cc90): it names WHERE the
-// route stops today. Measured, from the door's own diagnostic chain (realization_diag.txt, 00:56:40Z run):
-//   REFUSED: the closure did not emit; diagnostic chain:
-//   resolve_reason_catch_all_binder_unread @ v2:test/fixture/native_kernel_bool_constructor_arm_probe.dag
-//   bytes 898..902 "True" | FATAL AT ... bytes 898..902 "True"
-// So the FIRST recorded refusal for a constructor arm is at RESOLVE, before the target model is ever asked:
-// the bare capitalized leaf in pattern position is read as a catch-all binder that is never used, and the
-// module gets no resolution record for the pattern occurrence at all -- which is why the arm never reaches
-// the fold, and why the fold-level pair in dag/test/claim/native_kernel_bool_arm_target_refusal is a property
-// of the fold IN ISOLATION, not the route's first stop. DISSOLVE-ON: PR 2's resolved-declaration channel,
-// after which the arm occurrence carries a resolution naming its declaring member, the kernel Bool's arm
-// realizes, and this claim is rewritten to the executed pair for this subject.
 test fn the_constructor_arm_route_refusal_is_recorded_at_resolve_today() -> Bool {
   match ctor_run() {
     NativeTestVerdictRefused { cause: cause } =>
@@ -212,15 +134,9 @@ test fn the_constructor_arm_route_refusal_is_recorded_at_resolve_today() -> Bool
   }
 }
 
-// THE VALUE-POSITION SUBJECT, and why it is here beside the arm subject: a bare `True` where a VALUE is
-// wanted asks the same question a bare `True` in an arm pattern asks -- which declared member is it -- so one
-// rule should answer both positions (fierce-dove-781 msg_a8e314b7 item 2: "a pattern-only repair is a leaf").
-// Same size as the executed pair's subject: the entry module alone, no import, over bare `Bool`. Measured at
-// rev 85019137835 with the pair's own door binary (86ddb5644e7add58...), asked with the argv the step spawns.
 data value_position_module: String = "v2.test.fixture.native_kernel_bool_value_position_probe"
 data value_position_fn: String = "gives_true"
 data value_position_crate_dir: String = "target/native-test-verdict-realization/value-position"
-// The file leaf, for the same reason as `ctor_module_file` above: the door's chain prints a storage path.
 data value_position_module_file: String = "native_kernel_bool_value_position_probe.dag"
 
 fn value_position_plans() -> List<NativeTestSubjectPlan> {
@@ -246,12 +162,6 @@ fn value_position_run() -> NativeTestVerdictRealization {
   )
 }
 
-// THE LASTING END-TO-END CONTROL for value position, the sibling of
-// `a_kernel_bool_constructor_arm_never_reaches_cargo_as_a_bool` and carrying the same two ways to pass and
-// the same ban on a silent omission. What it claims is durable and independent of WHERE the stop happens: no
-// bare kernel constructor in value position reaches cargo as a bool today.
-// DISSOLVE-ON: the day the kernel-member input lands for both positions, this subject becomes an executed
-// pair of its own and this claim is rewritten to that pair.
 test fn a_bare_kernel_constructor_in_value_position_never_reaches_cargo_as_a_bool() -> Bool {
   match value_position_run() {
     NativeTestVerdictRefused { cause: cause } =>
@@ -277,18 +187,6 @@ test fn a_bare_kernel_constructor_in_value_position_never_reaches_cargo_as_a_boo
   }
 }
 
-// =====================  PIN OF THE CURRENT DEFICIT  =====================
-// Where the route stops for a bare kernel constructor in VALUE position, TODAY. Measured verbatim from the
-// door's own diagnostic chain (claims/valpos3_20261214T014859Z, rev 85019137835, door 86ddb5644e7add58...):
-//   REFUSED: the closure did not emit; diagnostic chain:
-//   resolve_reason_unbound_symbol @ v2:test/fixture/native_kernel_bool_value_position_probe.dag
-//   bytes 1029..1033 "True" | unbound_name=True | FATAL AT ... bytes 1029..1033 "True"
-// The member never reaches the fold or the emitter either: resolve reports it as an UNBOUND NAME. Note the
-// asymmetry this records beside the arm pin above -- the two positions stop at the SAME stage (resolve) under
-// DIFFERENT reasons: a capitalized leaf in pattern position is read as a catch-all binder, the same leaf in
-// value position is read as an unbound name. Neither consults the kernel pairing's member list, which is why
-// the repair is stated as one missing INPUT to resolve's rule and not as a per-position patch.
-// DISSOLVE-ON: the kernel-member input landing; then both positions realize and this claim is rewritten.
 test fn the_value_position_route_refusal_is_recorded_at_resolve_today() -> Bool {
   match value_position_run() {
     NativeTestVerdictRefused { cause: cause } =>
@@ -324,23 +222,6 @@ fn broken_run() -> NativeTestVerdictRealization {
   )
 }
 
-// THE TWO FIELDS THIS CLAIM READS ARE QUOTED FROM THE STEP, NOT FROM A RUN. `carried_modules` is required to
-// hold the subject because v2.compiler.self_host.native_test_verdict_realization package_for_subjects seeds
-// the package walk's `pending` with each plan's own module and package_walk joins every head it resolves into
-// `carried` -- the subject's module is carried by construction, as the comment above PackageDecision states
-// ("the subject's own module plus, transitively, every member the carried members' reference rows name"). The
-// subject's file in `files_written` is required because realization_write_list takes `subject_module` as its
-// OWN argument beside `modules: carried` and writes `src/<stem>.rs` for it from crate_module_test_text, while
-// every OTHER carried module gets an include-shim. Neither assertion is read off a run; each is checked
-// against the declaration named here.
-//
-// (1) THE VERDICT IS CARGO'S, OVER V2-EMITTED RUST. The door emitted the subject's Rust, the realization
-// step wrote it verbatim and ran `cargo test` once, cargo exited 0, and EVERY roster row is reported and
-// reports a pass -- one receipt per row, each bound under its test's semantic identity. A refusal anywhere
-// on the route (door, roster, product, write, coverage) makes this false rather than absent.
-// EXISTENCE IS `for_all` UNDER NEGATION. `any` is not a name the standard algebra declares for import -- the
-// `|> any(...)` spellings inside dag/std/algebra.dag are method dispatch on the carrier, not a module-level
-// function -- so this module states the quantifier pair it actually has.
 fn exists<T>(xs: List<T>, predicate: fn(T) -> Bool) -> Bool {
   !(for_all(xs: xs, predicate: fn(x) { !(predicate(x)) }))
 }
@@ -368,20 +249,6 @@ test fn the_v2_emitted_subject_test_passes_under_cargo_test() -> Bool {
   }
 }
 
-// THE MANIFEST'S MODULE FIELD IS A DIGEST, AND THE ROUND-TRIP IS CHECKED AS ONE. std.native_test_realization
-// declares `type NativeModuleEmittedFnManifest { module: ContentHash, rows: List<PerTestEmittedFnBinding> }`
-// -- the mint's grain is a digest of the module, not its name. So the manifest read back from disk is
-// required to carry the SAME digest as the roster the step minted: the roster's ContentHash rendered by
-// std.content_hash serialize_content_hash, compared to the text the codec read off disk -- both sides are
-// the digest, never one side a name. The ROWS
-// are checked by rows_on_disk_match, which compares both `test` and `emitted_fn` of every row against the
-// minted roster.
-//
-// (2) THE TARGET AND THE MANIFEST WERE WRITTEN TOGETHER, AND THE CRATE CARRIES THE DOOR'S BYTES. The roster
-// manifest on disk reads back through the codec with the same rows the step minted; the packaged member
-// file on disk is byte-for-byte what the step wrote from the door's `emitted` text; and the roster binds
-// every `test fn` the module's SOURCE declares -- so no test of the subject module is left out of the run
-// unnoticed.
 test fn the_realization_writes_the_target_and_the_manifest_together() -> Bool {
   match sound_run() {
     NativeTestVerdictRefused { cause: _ } => false
@@ -416,11 +283,6 @@ test fn the_realization_writes_the_target_and_the_manifest_together() -> Bool {
   }
 }
 
-// (3) THE BROKEN COUNTERPART FAILS UNDER CARGO TEST, ON THE SAME ROUTE. The counterpart module is emitted
-// by the same door with the same arguments; its test requires the arms to realize as the host values they
-// are not, so cargo exits non-zero and the step still BINDS the result -- a receipt whose content says
-// `failed`, not an absence and not a refusal. A hand-edited `.rs`, a route that refused instead of running,
-// or a counterpart that passed would all make this false.
 test fn the_broken_counterpart_fails_under_cargo_test_on_the_same_route() -> Bool {
   match broken_run() {
     NativeTestVerdictRefused { cause: _ } => false
@@ -435,9 +297,6 @@ test fn the_broken_counterpart_fails_under_cargo_test_on_the_same_route() -> Boo
   }
 }
 
-// EXPLORATORY, DELETED BEFORE COMMIT: the run's own numbers, written to a file so a DID-NOT-HOLD is
-// diagnosed from what the run reported rather than guessed at from outside. It asserts nothing about the
-// subject and discharges nothing; it is a receipt reader, and it is wet for exactly that reason.
 fn diag_bool(b: Bool) -> String {
   if b { "true" } else { "false" }
 }
@@ -488,21 +347,14 @@ fn any_row(rows: List<PerTestEmittedFnBinding>, test: String, emitted_fn: String
   exists(xs: rows, predicate: fn(r) { string_eq(a: r.test as String, b: test) && string_eq(a: r.emitted_fn as String, b: emitted_fn) })
 }
 
-// THE DOOR ACQUIRED THE SUBJECT'S OWN MODULE into the packaged population. The count above is the roster's;
-// this is the emission's, and it is a member of the closure the door itself reported.
 fn members_hold(members: List<NonEmptyStr>, module: String) -> Bool {
   exists(xs: members, predicate: fn(m) { string_eq(a: m as String, b: module) })
 }
 
-// A REFUSED MEMBER THE SUBJECT NEVER REACHED, named by identity in the receipt.
 fn recorded_hold(members: List<RefusedDoorMember>, module: String) -> Bool {
   exists(xs: members, predicate: fn(r) { string_eq(a: r.module as String, b: module) })
 }
 
-// WHAT RAN IS WHAT THE RECEIPT SAYS RAN, checked against the crate on disk: every carried module has its
-// verbatim emitted file in the write list, and no recorded refusal contributes one. So the verdict's stated
-// subject -- the subject plus the members its emitted code references -- cannot read wider than the crate
-// cargo was handed, and a member the package dropped cannot be described as having run.
 fn written_files_cover_the_package(
   files: List<RealizationFile>,
   carried: List<NonEmptyStr>,

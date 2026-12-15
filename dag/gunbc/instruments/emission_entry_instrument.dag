@@ -72,103 +72,17 @@ import extdeps.rust.cargo_diagnostic {
   rustc_diagnostic_row
 }
 
-// THE PER-ENTRY EMISSION INSTRUMENT.
-//
-// DESIGN's Building-&-checks section carries a declared rung drop titled "THE MEASUREMENT
-// BANKRUPTCY DELETED A CAPABILITY, NOT ONLY ARTIFACTS". It states the temporary state plainly --
-// no executable route to a per-entry emission board measurement exists, so a board figure quoted
-// from the tree names nothing that can produce it -- and it names its own restoration trigger: a
-// `.dag` entry point that emits, assembles and compiles ONE entry and returns the error-diagnostic
-// population, cited by name wherever a board figure is quoted. This module is that entry point.
-// It is the INSTRUMENT, not a board: it produces the numbers and stores none of them.
-//
-// WHY ONE ENTRY AND NOT THE CORPUS. gunbc.whole_corpus_compile_admission refuses a whole-bundle
-// compile on the default remote runner -- the declared demand exceeds the runner's budget, and
-// before that refusal existed the same run was killed with no diagnostic, so anything reading its
-// output for a count read a fabricated zero. That module's own scope note records the measured
-// alternative: a scoped `--entry` compile FITS on the runner that killed the whole-corpus run,
-// because its working set is one import closure rather than the whole tree.
-//
-// EXECUTION PROVENANCE IS THE CARRIER'S FIRST JOB, ahead of any count it reports. DESIGN's
-// execution-provenance-loss failure mode is the exact defect this instrument exists to end: a
-// count of zero and an unreached stage must not render identically. So `refused before the emitter
-// ran` has no spelling in the same shape as `emitted with zero diagnostics` -- they are different
-// variants of EmissionMeasurement, and every stage that can prevent a later stage from executing
-// appears in the carrier by name. A consumer cannot read a population without having been told
-// which stages produced it.
-//
-// AND SPLITTING THE STATES IS ONLY HALF OF IT. Naming the stages still lets two different compilers
-// report the same-looking population, so every outcome that carries a population also carries an
-// EmissionMeasurementSubject -- source revision, working-tree standing, and the digests of the two
-// binaries actually invoked -- established before the emitter runs. An unattributable population has
-// no representation here: the one arm without a subject is the one that took no measurement.
-//
-// IT IS NOT A GATE. Nothing here blocks a merge, nothing is enrolled in the required run, and the
-// exit status reports whether the MEASUREMENT completed, never whether the entry was clean: an
-// entry with a thousand diagnostics is a successful measurement. Gating on emission convergence is
-// a separate decision with a separate argument.
-
-// ---------------------------------------------------------------------------------------------
-// THE SUBJECT: WHAT PRODUCED THIS MEASUREMENT.
-//
-// Distinguishing the phase states above is necessary and it is NOT provenance. DESIGN separates the
-// two deliberately: state-space conflation is repaired by SPLITTING STATES, execution-provenance
-// loss is repaired by BINDING AN EXECUTION RECEIPT to the value. A carrier that names its stages but
-// not its compiler can report the same-looking population from two different compilers, which is
-// the same defect one level down from the one the stage split closes.
-//
-// So every outcome that carries a population also carries the subject that produced it, and the
-// subject is established BEFORE the emitter runs. A component that cannot be observed refuses the
-// run rather than being recorded as absent -- an unobserved digest is not the digest of nothing.
-// The identity vocabulary is REUSED, never re-coined: CommitSha from extdeps.git.inspect, Digest
-// from extdeps.crypto.hash. Minting a parallel identity vocabulary inside the instrument built to
-// enforce single authority would be the violation it exists to measure.
-//
-// THE SUBJECT IS AN IDENTITY QUESTION ANSWERED WITH A LOCATOR, and that is stated rather than
-// discovered later. `entry` here is a repository-relative PATH, because the actuation surface is
-// `gunbc compile --entry`, which takes a path and offers no identity-keyed alternative. So a rename
-// of the entry file reads as a different subject even when the declaration it names is unchanged.
-// That is a property of the actuation boundary, not a modelling choice made here, and any consumer
-// keying measurements by declaration identity has to carry the identity-to-path mapping itself and
-// treat it as a fact that can go stale.
-//
-// WHAT IS NOT CARRIED, named rather than silently omitted: the emitted candidate tree's own digest
-// and the installed stage0 mirror's digest. Both are directory-wide readings whose cost is a walk
-// per run, and neither is needed to answer "which compiler produced this population" -- the two
-// binary digests answer that. They are the next things to bind if a consumer needs to join
-// measurements across trees rather than across compilers.
 type WorkingTreeStanding
   = WorkingTreeClean
   | WorkingTreeDirty
 
-// The assembly step is a coproduct rather than a directory string so a second assembly mode becomes
-// a variant here rather than an unlabelled path difference between two measurements.
 type EmissionAssemblyMode
   = | SeedLinkedAssembly
 
-// THE SUBJECT IS A SCOPE, NOT AN ENTRY STRING, AND THE REASON IS A MEASURED DEFECT RATHER THAN
-// GENERALITY FOR ITS OWN SAKE. Three whole-corpus runs were taken on 2026-08-28 under
-// `--source-root dag --source-root src/v2` and every one reported, in the compiler's own words,
-// `resolved 3109 sources (primary-root population root=dag), 1061 indexed modules in the name
-// census only`. The CLI takes the FIRST source root as the PRIMARY POPULATION and later roots as
-// DEPENDENCY POOLS, so src/v2 -- the v2 compiler, which is what self-host is about -- was indexed
-// and never compiled as subject. The runs were reported as whole-corpus by everyone including the
-// session that took them.
-//
-// A `String` entry cannot express that distinction, so no receipt built on one can be wrong about
-// it OUT LOUD -- it is simply silent, and a silent subject is read as the subject the reader
-// expected. The scope is therefore a closed coproduct whose PrimaryRootScope arm carries the pool
-// list SEPARATELY from the primary root, which makes the confusion that produced this
-// unrepresentable rather than merely documented (gunbc.design_argument::fail_closed, construction over validation).
 type EmissionScope
   = EntryScope { entry: String }
   | PrimaryRootScope { primary_root: String, dependency_pools: List<String> }
 
-// THE RENDER TARGET DECIDES THE ARGV RATHER THAN DESCRIBING IT. An earlier shape hardwired
-// `--target rust` in measure_with_subject and would have carried a target field beside it, which
-// is a second representation of one fact and free to disagree with the invocation it claims to
-// describe. Here the subject's own field is what renders into the argv, so a receipt that says
-// Rust was produced by a run that passed rust, by construction.
 type EmissionRenderTarget
   = RustRender
   | DagRender
@@ -196,14 +110,6 @@ type EmissionSubjectRead
   = SubjectRead { subject: EmissionMeasurementSubject }
   | SubjectUnreadable { cause: String }
 
-// THE MODULE ROSTER'S CONTENT-ADDRESSED IDENTITY IS DELIBERATELY ABSENT AND IS NAMED HERE RATHER
-// THAN LEFT TO BE DISCOVERED. A subject binds the revision, the tree standing, both binaries, the
-// scope and the target -- which is enough to say WHAT WAS ASKED FOR, and not enough to say WHICH
-// MODULES ANSWERED. A dirty tree is flagged but not enumerated, and a primary root's population is
-// whatever the filesystem held at read time. NEXT-RUNG TRIGGER: a digest over the resolved module
-// roster, at which point two receipts can be compared for subject identity instead of for argv
-// equality. Until then WorkingTreeDirty is the honest boundary and this carrier does not pretend
-// otherwise.
 type EmissionMeasurementSubject {
   scope: EmissionScope
   render_target: EmissionRenderTarget
@@ -227,10 +133,6 @@ fn emission_assembly_mode_text(mode: EmissionAssemblyMode) -> String {
   }
 }
 
-// THE COUNT AND ITS EXTENT ARE RENDERED BY ONE EXPRESSION, so a reader cannot receive the number
-// without the standing of the set it counts. A separate optional row would let the count travel
-// alone, which is the whole failure: `emit_population 2` reads as "this entry has two blocking
-// diagnostics" when emit may have returned before the check that would have found eight more.
 fn emit_population_rows(ds: List<GunbcDiagnostic>, files: EmittedFileCount) -> List<String> {
   [
     concat(
@@ -287,9 +189,6 @@ fn emission_subject_rows(subject: EmissionMeasurementSubject) -> List<String> {
   ]
 }
 
-// The stages, in the order they run. A stage names a place the line can stop, which is why the
-// list is a closed coproduct rather than a string: an unreachable-stage refusal must be as
-// enumerable as a diagnostic.
 type EmissionStage
   = StageSubject
   | StageWorkspace
@@ -319,17 +218,6 @@ fn emission_stage_name(stage: EmissionStage) -> String {
   }
 }
 
-// FOUR OUTCOMES, AND THE FIRST THREE ARE THE POINT.
-//
-// EmissionUnreached  -- a stage refused before the emitter produced anything. There is no
-//                       population, and the carrier cannot pretend there is an empty one.
-// EmissionEmitRefused-- the emitter RAN and refused. This is a real measurement: the emit-stage
-//                       population is exactly what the caller wants, and it is carried here rather
-//                       than discarded because a refusing entry is the interesting case.
-// EmissionCargoUnreached -- the emitter completed and a later stage refused. The emit population is
-//                       real; the rustc population was never produced and is therefore absent,
-//                       not empty.
-// EmissionMeasured   -- every stage ran. Both populations are observations.
 type EmissionMeasurement
   = EmissionSubjectUnestablished {
       entry: String
@@ -404,14 +292,6 @@ fn emitted_artifact_digest(paths: List<String>, digest_path: String) -> Sha256Fi
   }
 }
 
-// THE SUBJECT PROJECTION, and it lives here rather than in a consumer because this module owns the
-// coproduct's shape. A consumer that matched these five arms to reach the subject would hold a
-// second copy of that shape and would have to be edited whenever an arm lands -- the duplication a
-// review of the ratchet's own verdict predicates already objected to once.
-//
-// EmissionSubjectUnestablished is the ONE arm carrying no subject, and it is exactly the arm where
-// establishing the subject is what failed. So the absence is a real state rather than a gap: an
-// unobserved subject is not the subject of nothing.
 type EmissionSubjectCarried
   = SubjectCarried { subject: EmissionMeasurementSubject }
   | SubjectNotCarried { entry: String }
@@ -437,10 +317,6 @@ fn emission_measurement_subject(m: EmissionMeasurement) -> EmissionSubjectCarrie
   }
 }
 
-// The measurement is COMPLETE whenever the instrument reached a verdict about the entry, which
-// includes an entry the compiler refused. It is INCOMPLETE only where the instrument itself could
-// not run. Conflating the two is how an instrument reports its own breakage as a finding about
-// its subject.
 fn emission_measurement_completed(m: EmissionMeasurement) -> Bool {
   match m {
     EmissionSubjectUnestablished { entry: _, stage: _, cause: _ } => false
@@ -459,27 +335,6 @@ fn emit_decode_unreached(subject: EmissionMeasurementSubject, read: EmitDiagnost
   }
 }
 
-// THE CARGO HALF, run only once the emit half has produced a real population. It is a separate
-// function so that "the emitter completed" is established before anything downstream can be
-// reported, and so the stage that refuses is named at the site that knows it.
-//
-// THE ASSEMBLE ARM CHECKS BOTH the assembler's exit status and the verdict marker it prints.
-// Reading only the status would admit a future arm that exits 0 while refusing; reading only the
-// marker would admit a crash that never printed anything.
-//
-// THE CARGO-DECODE ARM IS A REFUSAL, NOT A CLEAN BUILD. A message stream the decoder could not
-// read carries the decoder's own located cause, so the reader learns which line stopped it rather
-// than receiving a population that silently lost members. A stream that simply STOPS -- a killed
-// build -- refuses there too, so a prefix never reaches this carrier as a population.
-//
-// AND THE CLEAN VERDICT COMES FROM CARGO'S OWN TERMINAL MESSAGE, not from the transport's exit
-// status beside it: `build-finished` is emitted BY the run being measured, which is what makes it
-// a fact about that run rather than about a process someone observed nearby.
-// THE ARGV IS DERIVED FROM THE SCOPE, WHICH IS THE WHOLE POINT OF THE SCOPE EXISTING. An entry
-// measurement passes both roots and names the entry; a primary-root measurement passes the primary
-// root FIRST and each pool after it, and names no entry -- so the primary/pool ORDER that decided
-// what 2026-08-28's runs actually measured is produced here from a structure that states it,
-// rather than by a caller spelling two flags in the right sequence.
 fn emission_compile_args(scope: EmissionScope, render_target: EmissionRenderTarget, out_dir: String) -> List<String> {
   let tail = ["--output-dir", out_dir, "--target", emission_render_target_flag(t: render_target), "--dependency-pool-index", "primary-precedence"]
   match scope {
@@ -496,9 +351,6 @@ fn emission_compile_args(scope: EmissionScope, render_target: EmissionRenderTarg
   }
 }
 
-// A WHOLE-ROOT MEASUREMENT IS ADMITTED ON ITS ROOT'S OWN MEASURED DEMAND, so the argv hands the
-// compile this repository's identity and the location of its demand projection -- both read from
-// their authorities, never spelled here -- and an entry measurement carries neither.
 fn emission_primary_root_demand_args() -> List<String> {
   [
     "--repository", whole_corpus_compile_repository as String,
@@ -506,30 +358,10 @@ fn emission_primary_root_demand_args() -> List<String> {
   ]
 }
 
-// THE ENTRY A SCOPE NAMES, IF IT NAMES ONE -- ONE AUTHORITY WITH TWO CONSUMERS RATHER THAN A
-// PROJECTION PER CALLER. cssl_assemble takes an --entry-dag, and gunbc.emit_subject_clean_frontier
-// joins measurements to its roster on entry identity; both ask the same question and a primary-root
-// scope answers neither. Fabricating an entry -- the primary root's own path, say -- would hand one
-// consumer a subject the measurement never named and the other a false roster match, so the absence
-// is a typed arm and each caller decides what to do with it (gunbc.design_argument::single_authority: one concept, one
-// home). NEXT-RUNG TRIGGER: an assembler that takes a population rather than an entry, at which
-// point the assembly half of this distinction dissolves into EmissionAssemblyMode.
 type EmissionScopeEntry
   = ScopeEntry { entry: String }
   | ScopeNamesNoEntry { why: String }
 
-// THE JOIN KEY A SCOPE PRESENTS, and it lives here because THREE callers need it and getting it
-// wrong is silent. gunbc.emit_subject_clean_frontier joins measurements to its roster on entry
-// identity; measure_scope_emission stamps the same key onto the arms where no subject could be
-// established; and both must agree or a run joins to nothing under a name that looks right.
-//
-// AN ENTRY SCOPE PRESENTS ITS BARE PATH, NEVER ITS LABEL. The label reads "entry foo.dag", which is
-// correct prose and a WRONG KEY: it cannot equal a repository-relative path, so the lookup answers
-// SubjectReadingAbsent for exactly the entry the run was about. That is the silent-subject class
-// this whole change exists to close, and review 57181 caught me reintroducing it on the one arm I
-// had not routed through this projection. A population scope presents its LABEL deliberately --
-// prefixed, so it cannot collide with any path and joins to nothing, which is the accurate answer
-// rather than a false match on whichever root it names.
 fn emission_scope_join_key(sc: EmissionScope) -> String {
   match emission_scope_entry(sc: sc) {
     ScopeEntry { entry: e } => e
@@ -547,29 +379,6 @@ fn emission_scope_entry(sc: EmissionScope) -> EmissionScopeEntry {
   }
 }
 
-// THE COMPILATION TARGET IS PINNED BY THIS INVOCATION, NOT INFERRED FROM THE HOST. `cargo check`
-// without `--target` selects its target from `CARGO_BUILD_TARGET` or cargo configuration, so a
-// receipt that records rustc's host triple records what the machine IS rather than what was
-// compiled. Two censuses taken under different effective targets would then compare as equal
-// epochs and a regression gate could report Held across them -- a fabricated plausible output in
-// the sense gunbc.design_argument::fail_closed forbids, and rung inflation in the sense of gunbc.design_argument::guarantee_ladder, since the
-// reported comparability would exceed what the evidence established. Passing the triple makes the
-// recorded target TRUE BY CONSTRUCTION rather than checked afterwards, which is gunbc.design_argument::fail_closed's order
-// of preference; and where the triple cannot be read the half REFUSES, because an unpinned target
-// is exactly the state this pin exists to exclude. Found by review on gunbc#9857.
-//
-// THE TOOLCHAIN CHANNEL IS PINNED BY THE SAME ARGUMENT, ONE LEVEL UP. The cargo half runs with
-// cwd = out_dir, a fresh mktemp directory: with no rust-toolchain.toml there, rustup resolves the
-// host's DEFAULT toolchain, and a census under cargo 1.83 against one under cargo 1.93 would
-// compare as equal epochs while different compilers did the measuring -- the fabricated
-// comparability the target pin excludes, at the channel layer. Measured 2026-09-07 on this
-// instrument: a host default of 1.83.0 met a crates.io index whose freshly published dependency
-// manifests require edition2024, dependency resolution failed before any diagnostic existed, and
-// the zero-diagnostic refusal fired (correctly) on an unmeasured tree. The pin is propagated by
-// COPYING the repo's rust-toolchain.toml into out_dir: the file remains the sole in-repo channel
-// authority (its header forbids a second pinned literal), and the copy makes the measured channel
-// true by construction on any host. The gate's read_live_toolchain observes the same channel
-// because every documented actuator invokes from the repository root, which the same file governs.
 fn measure_cargo_half(
   subject: EmissionMeasurementSubject,
   root: String,
@@ -741,14 +550,6 @@ fn measure_cargo_half(
   }
 }
 
-// ONE ENTRY IN, ONE MEASUREMENT OUT. `entry` is a repository-relative `.dag` path, exactly what
-// `gunbc compile --entry` takes.
-//
-// A COMPILER THAT RAN AND REFUSED IS A MEASUREMENT, not an instrument failure: the population it
-// produced is the answer, so it travels with the refusal rather than being discarded for it.
-// ESTABLISHING THE SUBJECT, and every component that cannot be observed REFUSES the run. There is
-// deliberately no partial subject: a measurement whose compiler digest is "unavailable" is a
-// population nobody can attribute, which is the state this receipt exists to make unrepresentable.
 fn establish_subject(scope: EmissionScope, render_target: EmissionRenderTarget, root: String, gunbc_bin: String, cssl_assemble_bin: String) -> EmissionSubjectRead {
   let head = git.Inspect.HeadCommit()
   if !head.success {
@@ -787,35 +588,6 @@ fn measure_entry_emission(entry: String) -> EmissionMeasurement {
   measure_scope_emission(scope: EntryScope { entry: entry }, render_target: RustRender)
 }
 
-// THE SCOPE-GENERAL BODY. measure_entry_emission is the entry-shaped face of it and is retained
-// because its callers ask an entry-shaped question; it is one call, not a second implementation
-// (gunbc.design_argument::single_authority -- an entry measurement and a primary-root measurement are one operation at
-// two breadths, which is gunbc.design_argument::minimize_redundancy's horizontal move, not two instruments).
-//
-// THE SCRATCH CRATE STAGES OUTSIDE THE WORKSPACE, AND MOVING IT INSIDE FAILS AS AN EMISSION
-// ERROR WOULD. Mktemp.Dir puts out_dir under /tmp, which reads like an arbitrary choice next to
-// gunbc.instruments.self_host_logic_behavioral_transport, whose own note argues at length for staging under
-// target/ instead -- so target/ is the natural place for the next person to move this, and the two
-// notes disagree for a reason worth writing down rather than leaving to be rediscovered.
-//
-// That transport stages a SOURCE ROOT, and entry-admission refuses an entry outside the workspace
-// root; this function stages an OUTPUT CRATE, and cargo refuses a package inside a workspace it is
-// not a member of. The hand-authored probe manifest this route used on 2026-09-04
-// carried no [workspace] table, so under target/ cargo stopped with "current package believes it's
-// in a workspace when it's not" and exited before compiling anything (measured while taking the
-// first cargo reading of the src/v2/compiler/compile.dag closure). The manifest is now derived
-// from the emitted one (gunbc.instruments.emitted_crate_harness_manifest), which does carry [workspace]; the
-// output crate still stages outside the repository.
-//
-// The reason it costs more than the ten minutes it costs: cargo's refusal arrives with zero
-// compiler messages, which is the same surface an emission that produced nothing would present, so
-// a reader looking for emitter defects reads a MANIFEST error as an EMISSION error. The
-// EmissionCargoUnreached arm this lands in does carry the cause, and this paragraph is what makes
-// the cause legible before someone re-derives it.
-// The instrument invokes the compiler it is measuring as a subprocess, so an unready binary is a
-// refusal and never a clean measurement. The cause carries WHICH binary refused, WHERE it was
-// looked for and WHY (gunbc.instruments.host_prelude WitnessBinRefusalReason), so an unbuilt gunbc reads
-// differently from a failed cssl_assemble build.
 fn emission_binaries_unestablished(
   entry: String,
   bin_name: String,
@@ -868,12 +640,6 @@ fn measure_scope_emission(scope: EmissionScope, render_target: EmissionRenderTar
   }
 }
 
-// THE EMIT HALF, with the subject already bound. A compiler that RAN AND REFUSED is a measurement,
-// not an instrument failure: the population it produced is the answer, so it travels with the
-// refusal rather than being discarded for it.
-// The 00_compile closure produced 299,662 stderr bytes on 2026-08-30. Its scope anchor is near the
-// head, so the default 16 KiB tail cannot decode the population. Complete is still bounded by
-// GUNBC_MEMORY_BUDGET_BYTES and refuses rather than truncating when that authority is exceeded.
 fn measure_with_subject(
   subject: EmissionMeasurementSubject,
   root: String,
@@ -923,14 +689,6 @@ fn measure_with_subject(
     EmitOutputTruncated { extent: _ } => emit_decode_unreached(subject: subject, read: read)
   }
 }
-
-// ---------------------------------------------------------------------------------------------
-// RENDERING. Joinable rows, never a summary sentence.
-//
-// The header states the stage the run reached BEFORE any number appears, so a reader cannot take a
-// count out of context: a report whose first line says the emitter never ran carries no counts at
-// all, because there are none to carry.
-// ---------------------------------------------------------------------------------------------
 
 fn emission_report_rows(m: EmissionMeasurement) -> List<String> {
   match m {
@@ -1041,26 +799,6 @@ fn emission_report_text(m: EmissionMeasurement) -> String {
   concat(join(emission_report_rows(m: m), "\n"), "\n")
 }
 
-// ---------------------------------------------------------------------------------------------
-// THE CLI SURFACE.
-//
-//   gunbc run --source-root dag --source-root src/v2 \
-//     --entry dag/gunbc/instruments/emission_entry_instrument.dag --function measure \
-//     --arg entry=dag/extdeps/cpu/ampere.dag --arg report=/tmp/board.tsv
-//
-// The report is WRITTEN rather than returned because `gunbc run` maps a returned value to an exit
-// status and has no value-printing verb; the #8286 wall.
-// The typed measurement is what measure_entry_emission returns -- this wrapper only renders it.
-//
-// THE EXIT STATUS REPORTS THE INSTRUMENT, NOT THE SUBJECT. A completed measurement exits zero even
-// when the entry it measured is full of errors, and an instrument that could not run exits nonzero
-// even though it found nothing wrong with anything. Any other mapping would make a broken
-// instrument indistinguishable from a clean subject, which is the failure this whole module is a
-// response to.
-// The effectful measurement crosses a function boundary before either consumer reads it. A local
-// `let m = measure_entry_emission(...)` used by both the report and completion predicate is lowered
-// by substitution and executes the entire wet pipeline twice. A function parameter is already a
-// materialized value, so rendering and adjudication below share the one observation.
 fn persist_measurement(m: EmissionMeasurement, entry: String, report: String) -> ProcessExit {
   let write = Filesystem.Write(path: report, content: emission_report_text(m: m))
   if !write.success {

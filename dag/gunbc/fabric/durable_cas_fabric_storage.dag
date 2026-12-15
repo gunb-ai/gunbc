@@ -25,47 +25,12 @@ import std.fabric_storage {
 }
 import gunbc.fabric.fabric_storage_client { FabricStorageBinding, fabric_storage_append, fabric_storage_closure }
 
-// ── A SECOND REALIZATION OF THE DURABLE COMPARE-AND-SET: ONE SLOT IS ONE FABRIC-DB HEAD ────────
-//
-// std.durable_compare_and_set is a shape, and gunbc.durable_cas_file_store is one handler bound to
-// it: an exclusive create under a root on ONE filesystem, whose own authority says its guarantee
-// holds only for writers addressing the same store instance. A claim that has to be single-use
-// across the FLEET -- an operator's consent to a destructive transaction, consumed once whichever
-// executor runs it -- cannot live there: two hosts have two roots, and each sees the other's slot
-// absent. The fabric DB (std.fabric_storage, one placed store every host reaches through
-// gunbc.fabric.fabric_storage_client) is exactly the fleet-wide linearization such a claim needs: a named head
-// advanced by a compare-and-set on the expected object, whose generation the store itself keeps.
-// So this module binds the same CAS shape to a head. gunbc.design_argument::single_authority: transport is a realization handler
-// bound to the shape, one of N, never a fact about the operation -- the attempt a caller builds is
-// the same CasAttempt<NonEmptyStr> the file store takes, and the caller chooses the store.
-//
-// THE MAPPING. The slot key names the head `cas-slot-<key>`; every committed generation is one
-// link-free object whose body carries the value, its content digest AND THE GENERATION IT LANDS
-// (the one the writer derived from its observation), so the object's identity is never the value
-// alone: a value that cycles A -> B -> A lands three distinct objects, and a writer that observed
-// A at generation 1 cannot advance against the A at generation 3 -- the head's expected-object
-// compare-and-set would otherwise collapse to value identity. The slot's generation is the head's
-// own (the store's compare-and-set generation), the object's carried generation must equal it on
-// every read, and ExpectSlotAbsent / ExpectSlotGeneration are an advance against an absent head /
-// against the object the observed generation holds -- so the store's head decides the race, and a
-// writer that observed generation N while another landed N+1 is FabricHeadMoved, re-observed so
-// the losing side reports what is now there. An unreadable head is CasStoreRefused, never an
-// absent slot.
-//
-// THE DIGEST OBLIGATION IS DISCHARGED AT THE SAME MINT. The interface says the immutable object
-// store that holds the bytes verifies bytes against digest; the file store's admit_cas_attempt is
-// that mint and this store takes only its VerifiedCasAttempt, so one admission serves both
-// handlers rather than each re-spelling the comparison. The head name is the key under one prefix
-// and no separator, the one predicate the file store's slot addressing asks.
-
 data cas_slot_head_prefix: String = "cas-slot-"
 
 fn cas_slot_head(key: NonEmptyStr) -> NonEmptyStr {
   join([cas_slot_head_prefix, key as String], "") as NonEmptyStr
 }
 
-// The generation object: the value, the content digest the attempt was admitted with, and the
-// generation it lands.
 fn cas_slot_object(value: NonEmptyStr, content: ContentHash, generation: CasGeneration) -> FabricObject {
   FabricObject { links: [] as List<FabricObjectRef>, body: serialize_json(v: json_object(members: [
     json_kv(key: "value", value: json_string(s: value as String)),
@@ -101,11 +66,6 @@ fn cas_slot_body_decode(text: String) -> CasSlotBody {
   }
 }
 
-// ── THE OBSERVATION ────────────────────────────────────────────────────────────────────────────
-
-// What the head holds, with the object the next advance must expect. Kept beside the readable
-// slot rather than folded into it because the interface's CasReadableSlot deliberately carries
-// no store position -- the head's object is this realization's fact.
 type CasSlotHead
   = CasSlotHeadAbsent
   | CasSlotHeadAt { object: FabricObjectRef, version: CasSlotVersion<NonEmptyStr> }
@@ -141,11 +101,6 @@ fn fabric_storage_observe_cas_slot(store: FabricStorageBinding, key: NonEmptyStr
   }
 }
 
-// ── THE COMPARE-AND-SET ────────────────────────────────────────────────────────────────────────
-//
-// THE EXPECTATION IS COMPARED TO WHAT THE STORE HOLDS, and the advance then names the observed
-// object; the store's head decides the race. A moved head re-observes so the losing side reports
-// what is now there; the committed generation is the one the store reports, never a prediction.
 fn fabric_storage_compare_and_set(store: FabricStorageBinding, verified: VerifiedCasAttempt) -> CasOutcome<NonEmptyStr> {
   let attempt = verified.attempt
   match fabric_storage_observe_cas_slot_head(store: store, key: attempt.key) {

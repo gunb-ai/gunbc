@@ -27,7 +27,6 @@ fn binding_spelling(binding_spellings: Map<Symbol, String>, binding: Symbol) -> 
   bound_spelling_from_map(binding_spellings: binding_spellings, binding: binding)
 }
 
-// Compare one lex row from the bundle-decoded lex against the emission-derived lex.
 fn lex_in_bundle_matches_emission(direct_lex: LexRules, emission_lex: LexRules, token_class: Symbol) -> Bool {
   match lex_literal(rules: direct_lex, token_class: token_class) {
     Accepted { value: dv, diagnostics: _ } =>
@@ -39,7 +38,6 @@ fn lex_in_bundle_matches_emission(direct_lex: LexRules, emission_lex: LexRules, 
   }
 }
 
-// Compare one binding spelling from the bundle-decoded profile against the emission-derived profile.
 fn binding_in_bundle_matches_emission(
   direct_bindings: Map<Symbol, String>,
   emission_bindings: Map<Symbol, String>,
@@ -84,12 +82,6 @@ test fn bundle_node_profile_matches_target_emission_profile() -> Bool {
   }
 }
 
-// Parity control: the serialized profile bundle (rust_semantic_decl_serialize_profile_bundle_node)
-// agrees with the profile derived from the emission. Every lex row (12 token classes) and every
-// binding spelling (6 keys) is compared, so perturbing either representation of a row turns this
-// claim red. The two are authored separately and nothing else holds them to the same content.
-// The witness pays a full serialize+decode on this one identity, which is the reason the
-// consumers do not: they derive the profile from the staging fixture instead.
 test fn all_bundle_rows_match_emission_profile() -> Bool {
   match decode_semantic_decl_serialize_profile_bundle(
     bundle: rust_semantic_decl_serialize_profile_bundle_node()

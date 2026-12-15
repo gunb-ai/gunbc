@@ -384,7 +384,7 @@ fn missing_export_names(dir: &Path, basenames: &[&str]) -> Vec<String> {
         let path = dir.join("probe_root").join(basename);
         let content = std::fs::read_to_string(&path).expect("fixture source");
         let key = basename.to_string();
-        let tokens = v1_compiler::v1_compiler_tokenize::tokenize(
+        let tokens = v1_compiler::v1_compiler_tokenize::tokenize_module(
             content.clone(),
             key.clone(),
             v1_compiler::extdeps_languages_dag_syntax::dag_parse_environment(),

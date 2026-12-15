@@ -1,25 +1,5 @@
 module gunbc.filesystem_create_new_admission
 
-// WHY THIS SEED ITEM EXISTS: A RACE CANNOT BE CLOSED FROM ABOVE THE HOST.
-//
-// Establishing that a path is absent and then writing to it is two operations with a gap between
-// them, and an actor creating the file in that gap makes the write truncate exactly the bytes the
-// observation was taken to protect. No amount of re-observing removes the gap, because the check and
-// the write remain two acts. The only construction that closes it is one in which the existence test
-// and the creation are THE SAME operation, and that is a property of the host's open(2) call --
-// O_CREAT|O_EXCL -- not something a .dag fold over two separate operations can express.
-//
-// So the substrate gains a modeled operation (extdeps.filesystem.filesystem_io WriteCreateNew) whose
-// realization the seed must provide, exactly as it provides Write, Read, Delete and List. This is a
-// boundary item and not seed-shrink debt: the fact being realized is a syscall's atomicity.
-//
-// WHY NOT REUSE WriteOwnerOnly, WHICH ALREADY CALLS create_new. Because its create_new is INCIDENTAL
-// to owner-only mode -- a creation-time mode is meaningless on a path that already exists -- and not
-// a contract anyone may depend on. Owner-only MODE and create-only EXISTENCE are independent facts.
-// A caller that obtained create-only from it would silently also get 0600, and would break the day
-// owner-only stopped needing O_EXCL. Reusing a realization detail in place of a modeled fact is the
-// layer inversion gunbc.design_argument::single_authority names, and it was explicitly rejected in review 5085479276 on
-// gunbc#9864 before this row was written.
 import std.symbols { Ascii }
 import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 import gunbc.seed_growth { SeedGrowthJustification }

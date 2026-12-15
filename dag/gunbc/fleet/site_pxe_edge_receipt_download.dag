@@ -15,43 +15,21 @@ import gunbc.fleet.site_pxe_edge_live_receipt {
   cite_edge_live_receipt, site_pxe_edge_live_receipt_artifact_name,
 }
 
-// THE BOOT RUN FETCHES THE EDGE OBSERVE RUN'S LIVE-EVIDENCE RECORD, AND THE IDENTITY OF WHAT IT FETCHED COMES FROM THAT FETCH. Three steps of the
-// MtCollins1Boot job, in order (gunbc.fleet.fleet_converge_workflow fleet_converge_site_pxe_edge_receipt_steps):
-//   1. admit the operator-named edge run pointer for the live-evidence artifact and hand the admitted artifact id on as a step output;
-//   2. actions/download-artifact BY ID (artifact-ids + run-id), never by name;
-//   3. mint DownloadedArtifactIdentity from that download's own report and cite the downloaded bytes through cite_edge_live_receipt.
-//
-// WHY BY ID. download-artifact v7 (extdeps.github.action.download_artifact download_artifact_v7_0_0) reports no artifact id; its one output is the
-// download path. In its by-id mode it lists THE NAMED RUN's artifacts and throws unless the id is among them (src/download-artifact.ts at the pinned
-// commit: "None of the provided artifact IDs were found"), so a by-id download that completed fetched exactly artifact X of run Y. By name it picks
-// with latest:true, while admit_run_pointer takes the first listed artifact of that name, and on a re-run attempt the two can be different artifacts.
-// Binding by id is what closes that gap. What the by-id download does NOT give: the artifact's name (so the identity carries none; the
-// admission owns the name) and a refusal on a digest mismatch, which upstream only warns about
-// (gunbc.recurring_failure_mode.downloaded_artifact_digest_mismatch_only_warns).
-
 data site_pxe_edge_admit_step_id: NonEmptyStr = "site_pxe_edge_receipt_admit"
 data site_pxe_edge_download_step_id: NonEmptyStr = "site_pxe_edge_receipt_download"
 data site_pxe_edge_cite_step_id: NonEmptyStr = "site_pxe_edge_receipt_cite"
 
-// The admit step's one output: the admitted artifact id, which the download step takes as its artifact-ids input.
 data site_pxe_edge_admitted_artifact_id_output: NonEmptyStr = "artifact_id"
 
-// Where the download unpacks. A single by-id artifact is extracted directly into the path (no per-name subdirectory), and upload-artifact stored the
-// one uploaded file (gunbc.fleet.site_pxe_edge_live_receipt site_pxe_edge_live_receipt_path) under its base name.
 data site_pxe_edge_download_dir: String = "target/site-pxe-edge-live-receipt-download"
 data site_pxe_edge_downloaded_file_name: String = "site-pxe-edge-live-receipt.txt"
 
-// The environment names the steps read. The pointer and the artifact id the cite step reads are bound to THE SAME expressions the download step's
-// `with:` carries (one input, one reading), and the path is the download step's own output, which upstream sets only after the download finished.
 data site_pxe_edge_pointer_env_name: NonEmptyStr = "SITE_PXE_EDGE_RUN_POINTER"
 data site_pxe_edge_artifact_id_env_name: NonEmptyStr = "SITE_PXE_EDGE_ARTIFACT_ID"
 data site_pxe_edge_download_path_env_name: NonEmptyStr = "SITE_PXE_EDGE_DOWNLOAD_PATH"
 
-// The cite step's receipt, under the boot job's uploaded glob (gunbc.machine_intake.mtcollins1_boot_run mtcollins1_boot_artifact_glob), so the boot run's
-// own artifact records what was cited or why it was refused.
 data site_pxe_edge_cite_receipt_path: String = "artifacts/mtcollins1-boot-site-pxe-edge-cite.txt"
 
-// WHAT THE DOWNLOAD STEP REPORTED: the run id and artifact id it was given, and the path it set as its output (empty when it set none).
 type EdgeArtifactDownloadReport {
   run_id: String
   artifact_id: String
@@ -62,9 +40,6 @@ type DownloadedArtifactMint
   = DownloadedArtifactMinted { identity: DownloadedArtifactIdentity, path: String }
   | DownloadedArtifactNotMinted { reason: String }
 
-// THE ONE PRODUCTION MINT. No download path: the download did not complete, and there are no bytes to name. A run id or artifact id that is not a
-// positive decimal is not something download-artifact could have fetched by. Otherwise the identity is exactly what the completed by-id download
-// was asked for, which upstream guarantees is what it fetched.
 fn mint_downloaded_artifact_identity(report: EdgeArtifactDownloadReport) -> DownloadedArtifactMint {
   if report.download_path == "" {
     DownloadedArtifactNotMinted { reason: "the edge receipt download set no download-path, so it did not complete and nothing was fetched" }
@@ -89,7 +64,6 @@ type EdgeReceiptCitation
   = EdgeReceiptCited { identity: DownloadedArtifactIdentity, cited: CitedEdgeLiveEvidence }
   | EdgeReceiptNotCited { reason: String }
 
-// PURE: the admission, the download's report and the bytes read at its path (Absent when unreadable). The witness drives every arm with no network.
 fn cite_downloaded_edge_receipt(admission: RunPointerAdmission, report: EdgeArtifactDownloadReport, bytes: String?) -> EdgeReceiptCitation {
   match mint_downloaded_artifact_identity(report: report) {
     DownloadedArtifactNotMinted { reason: r } => EdgeReceiptNotCited { reason: r }
@@ -113,7 +87,6 @@ fn edge_receipt_citation_text(c: EdgeReceiptCitation) -> String {
   }
 }
 
-// STEP 1, the entry. Admits the pointer for the live-evidence artifact and writes the admitted id to the step's output; any other verdict refuses by name.
 fn site_pxe_edge_receipt_admit_step() -> ProcessExit {
   let verdict = read_run_pointer_admission(pointer: actions_variable_trimmed(name: site_pxe_edge_pointer_env_name), artifact_name: site_pxe_edge_live_receipt_artifact_name)
   match verdict {
@@ -138,8 +111,6 @@ fn downloaded_file_text(download_path: String) -> String? {
   }
 }
 
-// STEP 3, the entry. Re-admits the pointer (the admission is the cite's own input, not a value carried from step 1), mints the identity from the
-// download's report, reads the file at the download's path, cites, and writes the receipt whatever the answer. A refusal fails the step.
 fn site_pxe_edge_receipt_cite_step() -> ProcessExit {
   let report = EdgeArtifactDownloadReport {
     run_id: actions_variable_trimmed(name: site_pxe_edge_pointer_env_name),

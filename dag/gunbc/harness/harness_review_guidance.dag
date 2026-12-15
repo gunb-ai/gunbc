@@ -4,17 +4,6 @@ import std.types { String, Int, List, Bool, NonEmptyStr }
 import std.decl_ref { DeclarationRef, decl_ref }
 import gunbc.harness.harness_tool_kind { HarnessTool, RunCommandTool, harness_tool_wire_name }
 
-// THE REVIEWER IS ITS OWN SYLLOGISM, NOT THE WORKER'S PROMPT WITH A SWITCH. Its goal is different --
-// judge one candidate change on ONE stated criterion, having written none of it (whether the change
-// discharges the node's goal is the goal audit's judgment alone, gunbc.harness.harness_goal_audit_guidance)
-// -- so its premises
-// are a different vocabulary, grounded on the declarations that make each one true, and its
-// imperatives are DERIVED from those premises exactly as gunbc.harness.harness_guidance derives the
-// worker's. Nothing here is shared with the worker beyond the tool's wire name, because the two roles
-// share the tool and nothing else: the worker's completion is a changed tree that passes its check;
-// the reviewer's completion is a verdict file, and a changed tree would be a defect (operator,
-// 2026-09-05: each role's prompting is its own independent modeling based on its stated goals).
-
 type ReviewEvidenceSource
   = TheDiffRange
   | TheVerificationReceipt
@@ -43,7 +32,6 @@ type ReviewGroundedPremise {
   grounds: DeclarationRef
 }
 
-// Derived, never authored beside the premises.
 type ReviewConclusion
   = TheOutputIsTheVerdictNotAChange
   | RunTheCheckBeforeJudging
@@ -204,8 +192,6 @@ fn review_grounded(premise: ReviewPremise, module_path: String, decl_name: Strin
   ReviewGroundedPremise { premise: premise, grounds: decl_ref(module_path: module_path, decl_name: decl_name) }
 }
 
-// The verdict shape is named by the module that decodes it, so the prompt and the decoder cannot
-// disagree about the file's grammar.
 fn harness_reviewer_guidance_at(worktree: String, verdict_path: String, verdict_shape: String) -> List<ReviewGroundedPremise> {
   [
     review_grounded(premise: ReviewerOfOneCandidate, module_path: "gunbc.roadmap.roadmap_review_role", decl_name: "review_brief"),

@@ -8,20 +8,6 @@ import std.optional { Optional, Present, Absent }
 import extdeps.languages.json.emit { JsonValue, JsonNull, JsonBool, JsonNumber, JsonArray, JsonObject, JsonString, JsonKeyValue }
 import extdeps.languages.json.parse { json_field, FieldRead, FieldAbsent, FieldMalformed }
 
-// THE STRICT WIRE READER AS ONE FOLD OVER A SHAPE, not a hand-nested chain per type.
-//
-// A shape is two facts joined by NAME. The STRUCTURE (which fields a record has and in what order,
-// which arms a sum has) is DERIVED from the declaration's Node by the batched decl_facts_at pass and
-// handed in as values; the POLICY (spellings, admitted arms, admitted values, per-sum causes) is
-// authored beside the protocol. bind_record refuses a policy whose field names are not the derived
-// names in the derived order, so a field added to the declaration cannot be silently unread.
-//
-// ORDER (ruling B5): sum tag, then member set, then fields in declaration order, first failure wins.
-// PATHS (ruling B1): dotted from the root, the root contributes nothing, "$" only when the failing
-// subject IS the root. Lists are not admitted (typed refusal) until a second platform brings a vector.
-// The CAUSE is a closed coproduct, not a string: a consumer tells causes apart by variant, and the
-// protocol spelling of each lives once in wire_cause_text. CausePolicy carries a per-shape protocol
-// spelling (an admitted-value or admitted-arm refusal), which belongs with the B3/B4 policy rows.
 type WireRefusalCause
   = CauseMissing
   | CauseEmpty
@@ -71,7 +57,6 @@ fn wire_cause_text(c: WireRefusalCause) -> String {
   }
 }
 
-// The policy's field names must be the derived names, in the derived order.
 fn bind_record(derived: List<String>, rules: List<WireField>) -> BoundShape {
   if map(rules, r => r.name) != derived { ShapeRefused { cause: CausePolicyFieldsDiffer } }
   else {
@@ -82,7 +67,6 @@ fn bind_record(derived: List<String>, rules: List<WireField>) -> BoundShape {
   }
 }
 
-// A rule whose admission row admits a spelling no declared arm has refuses the whole shape.
 fn first_unsound_admission(rules: List<WireField>) -> WireRefusalCause? {
   fold(rules, init: Absent, f: fn(acc, r) {
     match acc {
@@ -174,8 +158,6 @@ fn read_shape(shape: WireShape, v: JsonValue, path: String) -> WireVerdict {
   }
 }
 
-// A sum's admitted tags are one WireAdmission whose declared list is the arms' own wire_tags
-// (sum_admission), so the B3 tag set and the B4 value sets are judged by the one admission_verdict.
 fn shape_unsound_admission(shape: WireShape) -> WireRefusalCause? {
   match shape {
     WireRecord { fields: fs } => first_unsound_admission(rules: fs)
@@ -235,9 +217,6 @@ fn first_arm(arms: List<WireSumArm>, tag: String) -> WireSumArm? {
   })
 }
 
-// The consumers this fold does not yet have, each a typed row with the capability that retires it
-// (gunbc.design_argument::consumption: a declared frontier with its trigger, not prose). Today read_shape is read by its
-// differential witnesses only.
 data wire_strict_reader_frontier_rows: List<FrontierRow> = [
   frontier_row_decl(
     ref: decl_ref(module_path: "gunbc.auth.wire_strict_reader", decl_name: "read_shape"),
@@ -265,20 +244,12 @@ data wire_strict_reader_frontier_rows: List<FrontierRow> = [
     dissolution: unbound_dissolution(description: "feature:value-reflection -- a field read by derived name with declaration-driven newtype, enum-spelling and nested dispatch; with it a generic fold from a value plus its WireShape to JsonValue replaces the hand-written *_json encoders and the conformance witness becomes the differential against them"),
   ),
 ]
-// B3/B4 POLICY ROWS (rulings B3 admitted arms, B4 admitted values). A row names a wire subject, the
-// spellings of EVERY declared arm of its sum (declared, from the sum's *_wire spelling fn over the
-// full arm list) and the spellings the protocol admits. Admission is a policy narrowing, so an admitted
-// spelling that is not a declared one is a policy fork and refuses, typed, with the offender named.
 type WireAdmission { subject: String, declared: List<String>, admitted: List<String> }
 
 type AdmissionVerdict
   = AdmissionSound
   | AdmissionNotDeclared { subject: String, spelling: String }
 
-// THE ONLY WAY A ROW IS BUILT: the admitted set is a list of ARMS of the sum (type T), and both
-// lists are spelled by the sum's one spelling fn, so a spelling that is no arm's cannot be written
-// into a row. admission_verdict stays as the check on the carrier (and the arms list's completeness is
-// the cover claim in wire_spelling_injective_witness), not as the thing standing in for construction.
 fn admission_of<T>(subject: String, arms: List<T>, admitted: List<T>, spell: fn(T) -> String) -> WireAdmission {
   WireAdmission { subject: subject, declared: map(arms, a => spell(a)), admitted: map(admitted, a => spell(a)) }
 }

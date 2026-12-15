@@ -1,12 +1,5 @@
 module gunbc.integration_concern.host_allocation_conservation_effect_join_callees
 
-// THE SAME EFFECT-JOIN GAP AS presentation_witness_effect_join_callees, at a different callee and
-// entry module: the witness-local helper synthetic_bytes_of calls std.measure.byte_size_count and the
-// effect join never establishes that callee's identity, so EVERY entry witness in
-// test.claim.host.host_allocation_conservation refuses at reconcile. Sighted on the B4a serving-model
-// work (PR #16266) while attributing whether that module's reconcile-red was caused by that PR; it is
-// not, so the finding is recorded here rather than left with the session that found it.
-
 import std.algebra { FreeSemigroup }
 import std.content_hash { Sha256Digest, Sha256DigestHex }
 import std.decl_ref { decl_ref }
@@ -17,9 +10,6 @@ data host_allocation_conservation_effect_join_callees: IntegrationConcern = Inte
   kind: SuspectedCapabilityGap {
     model: decl_ref(module_path: "std.measure", decl_name: "byte_size_count"),
     requirement: "a test claim in test.claim.host.host_allocation_conservation that reaches std.measure.byte_size_count through the witness-local helper synthetic_bytes_of has that call's effects joined, so the module's entry witnesses reconcile at emit instead of refusing on an effect-summary gap",
-    // The gap is established, not open: a whole-tree run of the module's 31 entry witnesses on a
-    // checkout of origin/main with the same claim_batch binary (cited artifact) refused every one
-    // with the identical single diagnostic. Neither callee nor helper is touched by that PR.
     standing: RequirementEstablished {
       by: CitesArtifact {
         label: "claim_batch --functions run of all 31 entry witnesses at origin/main d53b3ded449ab3385a28c5c4141ca3d3cc76eb84 (git checkout of main's tree, same binary): 0 pass, 31 fail, one identical effect-summary diagnostic per witness",

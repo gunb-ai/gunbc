@@ -1,22 +1,5 @@
 module test.claim.roadmap.roadmap_belt_exit_spool_times_wet_witness
 
-// THE EXIT-SPOOL STAGE-TIME READ, RUN OVER A REAL SPOOL. The operator-triggered launch-receipt job
-// (gunbc.roadmap.roadmap_launch_deployment_ci_step::
-//   gunbc_ci_rlm_launch_deployment_receipt_target, fleet_workflow_dispatch_only)
-// folds belt_exit_spool_times over a readable exit spool; each entry's stat mtime is parsed to an Int and
-// crossed into the range-refined EpochSecs carrier. Before this fix the crossing was `t as EpochSecs` -- a
-// NON-literal Int into a refined carrier -- which the v1 evaluator refuses outright (eval_cast has only
-// Float/Int/String arms; gunbc.recurring_failure_mode::the_checker_admits_a_cast_the_evaluator_refuses).
-// The checker had only an advisory WhereRefinementUnenforced for the same cast, so the job compiled green in
-// hermetic CI and the refusal surfaced only when a real spool listing made the branch fire: a LATENT OUTAGE
-// whose error text pointed nowhere near the cause. These controls build a spool under a fresh temp directory,
-// plant one inbox entry whose mtime is set with `touch -d @<epoch>`, and run the PRODUCTION read -- so the
-// conversion is executed by the evaluator, not merely censused by the checker (rung: an evaluator fix is
-// proven only by an executing claim).
-//
-// WET: it writes a real temp spool and runs mkdir/stat through belt_exec, the same temp-directory write the
-// local-repo wet lane already carries (gunbc.ci.ci_layer_roots).
-
 import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import std.optional { Present, Absent }
 import extdeps.shell
@@ -53,8 +36,6 @@ fn witness_instance(root: String) -> HostDashboardInstance {
   )
 }
 
-// A fresh exit spool with every declared role directory present, so a belt_exit_spool_times fold reaches the
-// inbox (RolePending) read instead of stopping on an unreadable listing.
 fn fresh_spool(tag: String) -> String {
   let root = shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc_spool_times_", tag, ".XXXXXX"], "")).path
   let made = belt_exec(cmd: host_exec_argv(program: "mkdir", args: ["-p",
@@ -66,9 +47,6 @@ fn fresh_spool(tag: String) -> String {
   root
 }
 
-// ONE INBOX ENTRY, its mtime fixed to `secs` (seconds since the epoch; the predicate lives in
-// std.checked_arithmetic-style checked_int_to_epoch_secs, not here). `mkdir` then `touch -d @<secs>` pins the
-// value stat will report, so the read is deterministic on both sides of the fix.
 fn plant_inbox_entry(root: String, name: String, secs: String) -> Bool {
   let target = join([spool_witness_dir(kind: SpoolAttemptExit, instance_root: root, role: RolePending), "/", name], "")
   match belt_exec(cmd: host_exec_argv(program: "sh", args: ["-c", "mkdir -- \"$1\" && touch -d \"@$2\" \"$1\"", "sh", target, secs]), workdir: "/") {
@@ -78,10 +56,6 @@ fn plant_inbox_entry(root: String, name: String, secs: String) -> Bool {
   }
 }
 
-// THE CONVERSION, EXECUTED: a readable inbox entry with a non-negative mtime folds to a Read carrying that
-// entry at the epoch it holds. This is the launch-receipt job's healthy path. At the base commit the fold
-// evaluates `t as EpochSecs` and the evaluator refuses the cast (a TypeError aborts the claim), so the control
-// is RED at base; with the checked crossing in place it is GREEN. Run-time executed, not a checker census.
 test fn a_readable_nonnegative_stage_mtime_is_read_as_an_epoch_secs() -> Bool {
   let root = fresh_spool(tag: "positive")
   let planted = plant_inbox_entry(root: root, name: "worker-exit", secs: "1000000000")
@@ -93,10 +67,6 @@ test fn a_readable_nonnegative_stage_mtime_is_read_as_an_epoch_secs() -> Bool {
   }
 }
 
-// THE NEGATIVE CONTROL: the same fold over an inbox entry whose mtime is negative yields the typed Unreadable,
-// not a silently-admitted negative EpochSecs and not a crash. This is the branch the old `if t >= 0` else arm
-// produced and which checked_int_to_epoch_secs now owns -- so the crossing refuses out of range, fail-closed.
-// It is GREEN on both sides of the fix: it is the control that the fix did not weaken the refusal.
 test fn a_negative_stage_mtime_is_a_typed_unreadable() -> Bool {
   let root = fresh_spool(tag: "negative")
   let planted = plant_inbox_entry(root: root, name: "worker-exit", secs: "-100000")

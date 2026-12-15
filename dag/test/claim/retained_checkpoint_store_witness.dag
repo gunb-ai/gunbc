@@ -81,8 +81,6 @@ fn publish(store: CheckpointStore, owner: NonEmptyStr, source: NonEmptyStr) -> F
   }
 }
 
-// The persisted cut before head publication: the new blob exists, but the old
-// head remains authoritative after reopening. Recovery removes only the orphan.
 fn interrupted_publication(store: CheckpointStore, a: NonEmptyStr, b: NonEmptyStr, address_a: FabricBlobAddress, address_b: FabricBlobAddress) -> Bool {
   match publish(store: store, owner: "interrupted", source: a) {
     Absent => false
@@ -145,8 +143,6 @@ fn failed_replacement_keeps_head(store: CheckpointStore, source: NonEmptyStr, ad
   }
 }
 
-// Actual file provider + fabric metadata CAS, not a supplied transition table.
-// Two owners share bytes; replacement and closure release only the final root.
 fn shared_lifecycle(store: CheckpointStore, a: NonEmptyStr, b: NonEmptyStr, address_a: FabricBlobAddress, address_b: FabricBlobAddress) -> Bool {
   match publish(store: store, owner: "one", source: a) {
     Absent => false

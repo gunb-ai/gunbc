@@ -23,14 +23,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE SUBJECT IS THE ROUTE PAST LOWERING FOR A FUNCTION WHOSE BODY IS A FUNCTION VALUE
-// (v2.std.node FunctionValueBody). The lowering controls -- that such a body lowers well-formed
-// instead of refusing -- are v2.test.claim.body_lowering.function_value_body's. These claims read
-// what follows: the module RESOLVES with the inner binders scoped (an inner body naming both the
-// outer and the inner parameter resolves; an undeclared name there refuses at its own atom), it
-// reaches INFER, and the Rust closure-emit door renders a function-typed declared return (`impl
-// Fn` / `Box<dyn Fn>`, the last two claims below) with the body as returned `move` closures. Removing the FunctionValueBody arm makes the module ill-formed at normalize, so
-// every positive claim here goes red with it.
 data fvb_direct_source: String = "module v2.test.fvb_direct\n\nfn fvb_direct(p: Bool) -> fn(Bool) -> Bool { fn(q) { p } }\n"
 
 data fvb_curried_source: String = "module v2.test.fvb_curried\n\nfn fvb_apply(f: Bool, v: Bool) -> Bool { v }\n\nfn fvb_curried(p: Bool) -> Bool { fvb_apply(f: x => y => x, v: p) }\n"
@@ -57,7 +49,6 @@ data fvb_ingest: SourceRootIngest = Cons {
     }
   }
 
-// ONE FRONT END; the stored value is a verdict per module, no Node or context.
 type FvbVerdict
   = FvbInferred
   | FvbRefused { reason: Symbol, at_atom: Optional<Symbol> }
@@ -125,29 +116,6 @@ test fn an_undeclared_name_inside_a_curried_lambda_refuses_at_its_atom() -> Bool
   }
 }
 
-// THE EMISSION CONTROL, EXECUTED THROUGH THE CLOSURE-EMIT DOOR (the route v2.cli.compile_cli
-// takes). A function whose DECLARED RETURN TYPE is a function type renders through the Rust target
-// model's FunctionTypeRealizationRow for each position (v2.extdeps.languages.rust
-// rust_function_type_realization_rows, pinned to std.decision by
-// test.claim.rust_function_type_selection_witness): `impl Fn` at the function item's return, `Box<dyn
-// Fn>` at an Fn bound's return where E0562 refuses impl, and the returned closures `move` their
-// captures. This was a declared frontier (the renderer refused produced_decl_render_type_shape_unsupported
-// before the body was projected); the claims below are its flip.
-//
-// THE GOLDENS WERE COMPILED AND RUN BEFORE THEY WERE WRITTEN HERE: both texts, emitted by this route,
-// were built with rustc 1.93.0 on the same runner in one dispatch with a main applying them --
-// fvb_curried_emit(0)(7)(9) == 7 and fvb_direct(5)(11) == 5 -- so a golden read back off the emitter
-// is not what these compare against. An emission that refuses, or that renders any other text, is red.
-//
-// The specimens are Int-typed because a produced declaration's type references spell through
-// binding_spellings, which carries Int (i32) and not Bool; Bool's spelling there is the separate
-// TargetAtomRealization lane stage0_production_target names, not this one.
-//
-// Neither specimen imports Int, and neither may regain such an import: Int is a kernel primitive,
-// an inline-ingest specimen carries only its own fixture modules so a std import cannot resolve,
-// and the refusal lands BEFORE the emitter runs -- which is exactly how the defect these goldens
-// pin stayed invisible for as long as it did. A row that refuses at resolve never reaches the
-// emission it means to check, so it reports red for the wrong reason and guards nothing.
 data fvb_emit_source: String = "module fvb_emit_probe\n\nfn fvb_curried_emit(p: Int) -> fn(Int) -> fn(Int) -> Int { x => y => x }\n"
 
 data fvb_emit_direct_source: String = "module fvb_emit_probe\n\nfn fvb_direct(p: Int) -> fn(Int) -> Int { fn(q) { p } }\n"
@@ -205,20 +173,6 @@ test fn a_fn_returning_fn_emits_impl_fn_with_a_move_closure() -> Bool {
   }
 }
 
-// THE SAME RETURNED CLOSURE BEHIND A `let`. A `let` whose TAIL is the returned closure occupies the
-// item's function-typed return position just as a bare closure does: the item's declared return type
-// is unchanged by binding a value first, so the tail closure still has to be `move`-captured (and
-// boxed, where the row boxes) by the same FunctionTypeRealizationRow. The capture is a property of
-// the POSITION, not of the body's outermost node, and the authority that reads the row already
-// threads that position through a nested `let` (v2.std.compilers.target_model
-// target_project_bind_tail passes its own tail_return down) -- what was missing was a caller that
-// SAID the position at the item body. Where no position is passed, the tail closure is projected as
-// a closure in an ordinary value position and the capture is silently absent.
-//
-// rustc is the referee, as it is for the two goldens above: this text was compiled on the same
-// runner, and the emitted form WITHOUT the capture is refused -- error[E0373]: closure may outlive
-// the current function, but it borrows `p`, which is owned by the current function -- while the
-// golden below compiles. So this is not the emitter's current output wearing a golden's clothes.
 data fvb_emit_let_tail_source: String = "module fvb_emit_probe\n\nfn fvb_let_tail(p: Int) -> fn(Int) -> Int {\n  let z = 1\n  fn(q) { p }\n}\n"
 
 data fvb_emit_let_tail_golden: String = "fn fvb_let_tail(p: i32) -> impl Fn(i32) -> i32 { let z = 1; move |q| { p } }\n\n"
@@ -234,13 +188,6 @@ test fn a_let_binding_then_returned_closure_emits_a_move_closure() -> Bool {
   }
 }
 
-// NESTED FUNCTION TYPES MINT ONE ANONYMOUS LABEL PER LEVEL, AND THAT HIDES NOTHING. `fn(Bool) ->
-// fn(Bool) -> Bool` is two Arrow types, and each domain's unnamed slot is labelled by its position in
-// its OWN list (v2.std.anonymous_binder anonymous_param_label), so both levels bind
-// `<anonymous-parameter-1>`. No reference can spell that label, so the inner slot cannot hide the
-// outer one; the value-binder gate refused it as hiding all the same (v2.compiler.resolve
-// admit_one_value_binder, first bad #12506). The negative control is the wall that must stay: an
-// AUTHORED binder hiding an outer parameter still refuses.
 data fvb_typed_curried_source: String = "module v2.test.fvb_typed_curried\n\nfn fvb_typed_curried(p: Bool) -> fn(Bool) -> fn(Bool) -> Bool { x => y => x }\n"
 
 data fvb_named_hiding_source: String = "module v2.test.fvb_named_hiding\n\nfn fvb_named_hiding(x: Bool) -> fn(Bool) -> Bool { x => x }\n"
@@ -288,31 +235,6 @@ test fn an_authored_binder_hiding_an_outer_parameter_still_refuses_as_hiding() -
   }
 }
 
-// THE THIRD BOUNDARY OF THIS ROUTE: THE BODY IS A BRANCH, AND THE CLOSURES SIT AT ITS ARMS.
-// #16212 (v2.test.claim.compiler.branch_arm_closure_inhabits) admitted a return-annotated closure at a
-// branch arm whose expected position is arrow-typed, so this body now reaches the emitter. What the
-// position owes at an arm is what it owes at a bare tail: the FunctionTypeRealizationRow for the item's
-// return position, which for Rust opens a closure with `move` (v2.std.compilers.target_model
-// target_project_realized_closure). A BRANCH body dropped that position: the item-body routes sent the
-// branch to the ordinary value-expression route, which passes no position (v2.std.compilers.target_model
-// target_value_expr_project_body_subexpression), so every arm closure was projected as a closure in an
-// ordinary value position (target_project_closure_in_arrow_scope) and the capture was silently absent.
-//
-// RUSTC REFEREE'D TWICE, AND BOTH READINGS ARE EXECUTED (rustc 1.93.0, --edition 2021 --crate-type lib,
-// run on the build runner against the emitted text verbatim). (1) What main emits for this shape is not
-// Rust at all: `fn fvb_branch_tail(k: i32) -> impl Fn(i32) -> i32 { if true { |q| { q } else |r| { r } } }`
-// is refused at PARSING -- "expected one of `.`, `;`, `?`, `}`, or an operator, found keyword `else`" --
-// because the target's conditional shape carries no arm delimiters, so nothing closes the then-arm and
-// nothing opens the else-arm (v2.test.claim.emit.conditional_delimiting holds the delimiting discipline
-// this shape always had; the target row filled none of it). (2) The capture is referee'd where it is not
-// vacuous: at an arm closure that CAPTURES the item's parameter, `move` at both arms is still refused --
-// error[E0308]: `if` and `else` have incompatible types -- and so is a boxed arm under an `impl Fn`
-// return; only a boxed RETURN type is accepted. That specimen is deliberately NOT pinned as a golden
-// here: a golden asserting output rustc rejects would cement the defect as correct. It is recorded as a
-// reading on the concern row branch_match_arm_closure_declared_return_not_admitted, naming the next item
-// (which row a function-typed item return takes when its body has more than one function-typed arm).
-// The arms pinned below are therefore non-capturing, which is what this row admits today: `move` is what
-// the row says and the golden asserts it, and rustc's acceptance of the whole emitted item is executed.
 data fvb_emit_branch_source: String = "module fvb_emit_probe\n\nfn fvb_branch_tail(k: Int) -> fn(Int) -> Int {\n  if true { fn(q) -> Int { q } } else { fn(r) -> Int { r } }\n}\n"
 
 data fvb_emit_branch_golden: String = "fn fvb_branch_tail(k: i32) -> impl Fn(i32) -> i32 { if true { move |q| { q } } else  { move |r| { r } } }\n\n"
@@ -328,11 +250,6 @@ test fn a_branch_body_with_closure_arms_emits_move_closures_at_its_arms() -> Boo
   }
 }
 
-// THE ARM DELIMITERS ARE THE TARGET'S, NOT THE CLOSURE'S. The same route with Int arms has no closure
-// anywhere and shows the same refusal at main and the same shape at head, so the delimiter fix is
-// measured apart from the capture threading. Both of the delimiter lex texts carry their own spacing,
-// which is why the join prints two spaces between `else` and the else-arm's `{`: valid Rust, and the
-// bytes change only where they were malformed.
 data fvb_emit_branch_int_source: String = "module fvb_emit_probe\n\nfn fvb_branch_int(k: Int) -> Int {\n  if true { 1 } else { 2 }\n}\n"
 
 data fvb_emit_branch_int_golden: String = "fn fvb_branch_int(k: i32) -> i32 { if true { 1 } else  { 2 } }\n\n"
@@ -348,25 +265,6 @@ test fn a_branch_body_at_an_int_return_emits_both_arm_delimiters() -> Bool {
   }
 }
 
-// THE MATCH ARM OF THIS BOUNDARY IS WIRED IN THE TARGET, AND THIS CLAIM IS THE POSITIVE SIDE OF THAT. A
-// match at an item body with arrow-typed arms reaches emission text: the target's match shape spells itself
-// with `rust_token_unwired_match` and `rust_token_unwired_fat_arrow`, and rules for those classes now live in
-// ONE home, `v2.extdeps.languages.rust rust_match_form_lex_rules`, read by the production lex
-// (`rust_production_lex_rules`) and by the staging profile
-// (`rust_staging_match_additional_lex_rules`) alike.
-//
-// THIS IS THE DECLARED TRIGGER, TAKEN, NOT THE PIN DELETED. What was here pinned today's behaviour and
-// named its own trigger: "wiring the production match tokens is a separate item, and it flips that pin on
-// purpose" (same words in v2.test.claim.self_host.closure_emission). Roadmap node
-// native-test-verdict-realization's first slice needed a `match` to emit at all -- its subject is a match
-// over kernel Bool -- and the recorded earliest unjustified boundary was that the Rust match-form spellings
-// were homed as a STAGING-profile property. The provenance (`git log -S rust_staging_match_additional_lex_rules`)
-// is 7352bf16cf1 (2026-07-12, gunbai-bot, #6512, "Arm wiring still returns empty (next unblock)"): an
-// unfinished wire, not a trust gate, so admitting the rows for every production subject needs no new trust
-// claim. The refusal side that STAYS true after this PR is the arm's REALIZATION, not its delimiters: a match
-// whose arm patterns are the kernel Bool's constructors `True`/`False` still refuses, located and reasoned, at
-// `target_lex_rule_literal_not_found` -- see test.claim.native_kernel_bool_arm_target_refusal -- because the
-// target has no channel for a source member's realization yet.
 data fvb_emit_match_source: String = "module fvb_emit_probe\n\nfn fvb_match_tail(k: Int) -> fn(Int) -> Int {\n  match true {\n    true => fn(q) -> Int { q }\n    false => fn(r) -> Int { r }\n  }\n}\n"
 
 fn fvb_emit_match_verdict() -> FvbEmitVerdict {

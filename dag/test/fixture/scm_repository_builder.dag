@@ -1,18 +1,5 @@
 module test.fixture.scm_repository_builder
 
-// BUILDING A REPOSITORY BY THE OPERATIONS THAT ACTUALLY BUILD ONE, FOR EVERY CLAIM THAT NEEDS ONE.
-//
-// This was authored inside the merge_base witness and then needed verbatim by the squash_merge
-// witness. Copying it would have put one construction rule in two files and let them drift -- and the
-// drift would be invisible, because each copy would go on passing its own claims while the two
-// fixtures quietly stopped describing the same repository. That is the redundancy gunbc.design_argument::minimize_redundancy
-// names, so the builder moved here and both witnesses read it.
-//
-// NOTHING HERE FORGES A COMMIT. Every row is produced by store_authored_source,
-// store_corpus_manifest and mint_repository_commit, so a fixture cannot construct a repository the
-// real operations could not produce -- which is what makes a claim over one of these scenes evidence
-// about the product rather than about the fixture.
-
 import std.types { Bool, String, List, Int, NonEmptyStr }
 import std.minted_identity { MintedId, MintedIdAllocator }
 import gunbc.scm.object_store {
@@ -60,11 +47,6 @@ import gunbc.scm.object_store {
   path_unique_of_record, path_unique_with_path_removed, store_path_unique_manifest, UniqueManifestStored, UniqueManifestLocatorCollision,
 }
 
-// THE FIXTURE IS FALLIBLE FOR THE REASON THE STAGING FIXTURE'S HEADER GIVES AND THIS FILE INHERITS
-// RATHER THAN RESTATES: a setup step that failed must stop the claim, never hand it a substitute
-// specimen. Here the hazard is sharper than usual, because a fixture that silently declined to record
-// an integration would leave a repository in which the consumed join CORRECTLY finds nothing -- and
-// the refusal control would go green while asserting the opposite of what it claims to test.
 type MbBuild
   = MbBuilt { repository: RepositoryEnvelope, at: RepositoryCommitRef? }
   | MbSetupFailed
@@ -82,19 +64,6 @@ fn mb_start() -> MbBuild {
   }
 }
 
-// THE FIXTURE STAGES THROUGH THE PRODUCTION VERB, AND THIS BODY USED TO BE A HAND COPY OF IT.
-//
-// When this builder was written there was no `add`, so it performed the staging itself: read the
-// candidate entries, store the source, filter the path out, append the new pairing, store the manifest.
-// `gunbc.scm.write_spine.stage_source_at_path` now does exactly that, and leaving both would be one
-// construction rule in two places -- the same drift hazard that moved this builder out of the
-// merge_base witness in the first place, except worse, because the copy that drifts here is the one
-// every scene is built from. Every claim over one of these scenes is therefore now evidence about the
-// verb an author actually invokes.
-//
-// THE SETUP-FAILURE COLLAPSE IS THE FIXTURE'S OWN RULE AND NOT A WIDENING OF THE VERB'S. The verb keeps
-// its four refusals apart; a fixture has exactly one thing to do with any of them, which is to stop and
-// hand the claim no specimen.
 fn mb_stage(build: MbBuild, path: String, text: String) -> MbBuild {
   match build {
     MbSetupFailed => MbSetupFailed
@@ -109,12 +78,6 @@ fn mb_stage(build: MbBuild, path: String, text: String) -> MbBuild {
   }
 }
 
-// THE COMMIT STEP DELIBERATELY DOES NOT DELEGATE TO `commit_staged`, and the difference is one field.
-// The production verb CONSUMES the stage -- it advances the checkout and clears `staged`, so the next
-// candidate is inherited from the new base. This fixture leaves `staged` pointing at the tip's root,
-// because `mb_at` re-points both together to model a branch point, and that pairing is what the merge
-// scenes are built on. The two describe the same CORPUS by different routes; delegating would silently
-// re-scene every claim already standing on this builder, which is a migration and not a cleanup.
 fn mb_commit(build: MbBuild, message: String) -> MbBuild {
   match build {
     MbSetupFailed => MbSetupFailed
@@ -149,9 +112,6 @@ fn mb_commit(build: MbBuild, message: String) -> MbBuild {
   }
 }
 
-// THE INTAKE STEPS: the staged manifest frozen as an intake base (a root commit) or as an advance of
-// the cursor's line, through the production intake mints and nothing else. The cursor and the stage
-// move to the new commit exactly as mb_commit moves them; a refusal is a broken fixture.
 fn mb_settle(repository: RepositoryEnvelope, reference: RepositoryCommitRef) -> MbBuild {
   match commit_at_reference(commits: repository.commits, reference: reference) {
     Absent => MbSetupFailed
@@ -211,9 +171,6 @@ fn mb_intake_advance(build: MbBuild, message: String, from: IntakeRevision, to: 
   }
 }
 
-// A CAPTURE: the staged manifest frozen through the production capture verb, recording the unit of
-// work it captured (gunbc.scm.write_spine commit_staged_capture). The cursor and the stage then move
-// to the new commit exactly as mb_commit leaves them.
 fn mb_capture(build: MbBuild, message: String, work: CaptureWork) -> MbBuild {
   match build {
     MbSetupFailed => MbSetupFailed
@@ -232,8 +189,6 @@ fn mb_capture(build: MbBuild, message: String, work: CaptureWork) -> MbBuild {
   }
 }
 
-// A DELETION STAGED THE WAY THE BELT'S CAPTURE STAGES ONE: the candidate's entries with exactly one
-// path removed (gunbc.scm.object_store path_unique_with_path_removed), stored as the new stage.
 fn mb_remove(build: MbBuild, path: String) -> MbBuild {
   match build {
     MbSetupFailed => MbSetupFailed
@@ -263,9 +218,6 @@ fn mb_remove(build: MbBuild, path: String) -> MbBuild {
   }
 }
 
-// MOVING THE CURSOR AND THE STAGE TOGETHER, because a branch point is both. Re-pointing `at` without
-// re-pointing the stage would leave the next commit's content derived from the OTHER lineage's tip,
-// which would build a fixture nobody could reach and quietly change what the claims are about.
 fn mb_at(build: MbBuild, target: RepositoryCommitRef) -> MbBuild {
   match build {
     MbSetupFailed => MbSetupFailed
@@ -287,18 +239,6 @@ fn mb_at(build: MbBuild, target: RepositoryCommitRef) -> MbBuild {
   }
 }
 
-// AN INTEGRATED COMMIT IS NOW OBTAINED BY MERGING, BECAUSE IT CAN NO LONGER BE DECLARED.
-//
-// `mb_commit` used to take a `CommitIntegration`, so a scene could assert `SquashIntegrated { S1 }`
-// about a commit no merge had produced. That was convenient and it was the fixture-side face of the
-// production hole review found: membership of a source standing in for authority over the merge that
-// consumed it. The generic mint no longer accepts an integration, so this verb runs the REAL
-// `squash_merge` and the scene's integrated commit is one the merge authority actually admitted.
-//
-// This is stronger evidence than the old scene, not weaker: the consumed-source claims below now read
-// a receipt written by the operation they are about, so a `squash_merge` that stopped recording its
-// source would fail them instead of leaving them green against a hand-written row. The refusal arms
-// collapse to `MbSetupFailed` because a scene that cannot be built is a broken fixture, not a result.
 fn mb_squash(
   build: MbBuild,
   target: RepositoryCommitRef,

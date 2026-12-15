@@ -65,20 +65,6 @@ fn kahn_remove_loop(
   }
 }
 
-// A NODE ENTERS THE NEXT WAVE AT THE ONE DECREMENT THAT TAKES ITS IN-DEGREE TO ZERO, and at no
-// other moment, so it is drained exactly once. The wave used to be rebuilt by walking every dependent of
-// every node in the current wave and keeping those whose in-degree now read zero: a dependent with k
-// predecessors in one wave was enqueued k times, drained k times, and its own dependents were
-// decremented k times. Their in-degree went NEGATIVE, never read zero, so they were never drained, and
-// every type above them kept a positive in-degree that kahn_remove_loop reported as cycle membership.
-// Measured shape: `type Evidence = ByRead { receipt: Receipt } | Before { row: Row }` (two local
-// dependencies drained in one wave) under `Policy` under `Intent` reported `Intent` recursive, so
-// resolve kept `List<Intent>`'s element an unexpanded reference and `head.host` under a Cons pattern
-// refused "no field 'host' on type 'T'" (gunbc.recurring_failure_mode
-// a_type_outside_every_cycle_is_classified_recursive). Decrementing per edge and enqueueing at the
-// zero transition is the construction: an in-degree cannot go below zero and no node can be queued
-// twice, which is what v1.compiler.infer_resolve kahn_drain already establishes for module order by
-// collapsing its next wave through a set.
 type KahnState {
   in_degree: Map<String, Int>
   removed_count: Int

@@ -39,9 +39,6 @@ fn kernel_dependency_field(doc: JsonValue, name: String) -> String? {
   }
 }
 
-// Only the privileged observer's captured response uses this decoder. Reconstruct the policy
-// selection from the host, then require canonical equality: fields cannot select another package,
-// requirement, host or source revision. A plan is still intention, never an authorization token.
 fn host_kernel_dependency_from_text(text: String, host: HostIdentity, revision: CommitSha,
   requirement: TunAttachedQueueRequirement) -> HostKernelDependencyPlan? {
   match parse_json_document(s: text) {
@@ -75,7 +72,6 @@ fn host_kernel_dependency_from_text(text: String, host: HostIdentity, revision: 
   }
 }
 
-// This marker can only stop apply; it never admits an action or decodes a readiness permit.
 fn host_kernel_dependency_in_plan_body(body: String) -> Bool {
   any(split(s: body, delimiter: "\n"), row => starts_with(s: row, prefix: host_kernel_dependency_row_prefix))
 }

@@ -88,7 +88,6 @@ fn fixture_apply_receipt() -> FleetConvergeApplyReceipt {
   }
 }
 
-// The plan receipt round-trips through its wire, identity included.
 test fn witness_plan_receipt_round_trips() -> Bool {
   let r = fixture_plan_receipt()
   match fleet_converge_plan_receipt_decode(raw: serialize_json(v: fleet_converge_plan_receipt_json(r: r))) {
@@ -112,7 +111,6 @@ test fn witness_apply_receipt_round_trips() -> Bool {
   }
 }
 
-// (2) RED: a tampered member no longer matches the carried identity, so the receipt refuses.
 test fn witness_plan_receipt_with_tampered_host_refuses() -> Bool {
   let wire = serialize_json(v: fleet_converge_plan_receipt_json(r: fixture_plan_receipt()))
   let tampered = replace(wire, "\"observed_host\": \"srv1\"", "\"observed_host\": \"srv2\"")
@@ -130,7 +128,6 @@ test fn witness_plan_receipt_wrong_schema_refuses() -> Bool {
   }
 }
 
-// (3) Apply-to-plan binding: admitted on the exact plan, and four distinct refusals.
 test fn witness_apply_plan_binding_admits_the_exact_plan() -> Bool {
   match admit_apply_plan_binding(
     plan: fixture_plan_receipt(),
@@ -193,7 +190,6 @@ test fn witness_apply_plan_binding_refuses_another_repository() -> Bool {
   }
 }
 
-// (4) Run binding: the workflow-file predicate and the wire round trip.
 test fn witness_run_binding_names_its_workflow_file() -> Bool {
   let run = fixture_run(run_id: "1", revision: receipt_fixture_r)
   run_binding_names_workflow_file(binding: run, workflow_path: ".github/workflows/fleet-converge.yml")
@@ -221,8 +217,6 @@ test fn witness_admit_run_revision_is_a_comparison_of_two_origins() -> Bool {
     && (match admit_run_revision(binding: run, expected: receipt_fixture_other_r) { RunRevisionAdmitted { revision: _ } => false  RunRevisionRefused { expected: e, observed: o } => e == receipt_fixture_other_r && o == receipt_fixture_r })
 }
 
-// (5) The full lease epoch is carried and identity-bound: a tampered member refuses (review
-// 5061891290 P1-5), one control per member.
 test fn witness_plan_receipt_with_tampered_lease_resource_fingerprint_refuses() -> Bool {
   let wire = serialize_json(v: fleet_converge_plan_receipt_json(r: fixture_plan_receipt()))
   let tampered = replace(wire, "fnv1a64:aaaaaaaaaaaaaaaa", "fnv1a64:cccccccccccccccc")
@@ -253,7 +247,6 @@ test fn witness_plan_receipt_with_tampered_lease_generation_refuses() -> Bool {
     })
 }
 
-// (6) The typed apply terminal survives the wire in both arms, and an unknown wire refuses.
 test fn witness_apply_receipt_partially_applied_round_trips() -> Bool {
   let base = fixture_apply_receipt()
   let r = FleetConvergeApplyReceipt {

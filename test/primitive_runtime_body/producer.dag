@@ -18,7 +18,6 @@ import extdeps.languages.rust.emit { RustHostBridgeShape, rust_host_bridge_shape
 import std.primitive_projection { primitive_identity_runtime_name, primitive_identity_slug }
 import v1.compiler.runtime_rust { rust_runtime_source }
 
-// Read the bytes the runtime producer emits, never its checked-in bootstrap mirror.
 fn rust_primitive_runtime_body_census() -> PrimitiveRuntimeBodyCensus {
   primitive_runtime_body_census_in(
     registry: rust_host_bridge_shapes,
@@ -33,10 +32,6 @@ fn rust_primitive_runtime_body_check() -> PrimitiveRuntimeBodyCheck {
   )
 }
 
-// These live-producer controls belong to the required phase, whose subject includes src/v1.
-// They are not orphan test declarations outside the ordinary floor's discovery roots. The
-// complete legacy surface census is also measured here, rather than making a small fixture
-// witness repeatedly derive the corpus-wide population under the new-witness step ceiling.
 fn runtime_body_producer_controls(registry: List<RustHostBridgeShape>, census: PrimitiveRuntimeBodyCensus) -> ProcessExit {
   let surface_join = match primitive_surface_census_with_runtime(runtime: census) {
     PrimitiveRuntimeBodiesObserved { rows: rows } => registry
@@ -67,8 +62,6 @@ fn runtime_body_producer_controls(registry: List<RustHostBridgeShape>, census: P
   }
 }
 
-// One census feeds standing admission, the permanent map_insert mutation, surface composition,
-// and the appended-bridge control. The host transports ProcessExit, not admission decisions.
 fn check() -> ProcessExit {
   let census = rust_primitive_runtime_body_census()
   let standing = runtime_body_required_check_census_in(registry: rust_host_bridge_shapes, census: census)

@@ -12,12 +12,6 @@ import std.decl_ref { DeclarationRef, WholeDeclaration, decl_ref }
 import std.roster_frontier { FrontierRow, frontier_row_decl }
 import std.dissolution { unbound_dissolution }
 
-// Identity-keyed review projection. This is the shape the buyer-agent lane binds to: every row
-// keyed by listing identity, every column Derived, OperatorEntered, or ListingStanding. Sheets types
-// do not live here. The Sheets realization maps a ValueRange onto ObservedSheet and binds ensure
-// over classify_review_sheet. judgement_for_listing is the operator-column read that lane binds;
-// until it does, buyer_review_judgement_read_frontier is Scaffold.
-
 type ReviewColumnKind
   = DerivedField { source_field: NonEmptyStr }
   | OperatorEntered
@@ -49,20 +43,6 @@ type ReviewSheetProjection {
   rows: List<ProjectionRow>
 }
 
-// Derived payload erasure is caller-supplied, never implicit in ListingGone: a listing
-// ending and a person exercising a right are unrelated facts. It writes DerivedField only
-// plus the DerivedErasureMark cell, never OperatorEntered, never a silent row drop;
-// standing stays ListingGone on the apply pass. Located writes or a located refuse;
-// quiet success is refused. Judgement has no deletion arm.
-// identity_column in the intended binding is an eBay item id: a stub that keeps that key
-// still retains eBay data under a broad MAD reading.
-// Blanking DerivedField is a real meaning loss for human re-audit: title and price are why
-// they wrote buy, and a labelled stub does not carry that. The buyer loop still has
-// identity plus the operator cell and can refuse to re-ask. We gave something up; we did
-// not never have it.
-// Durability is the DerivedErasureMark cell written on the authorized pass. A later pass
-// that would restore derived payload reads that mark, not empty DerivedField cells and
-// not a comment telling the caller to re-supply the list.
 type DerivedPayloadErasure {
   listing_id: NonEmptyStr
 }
@@ -96,14 +76,6 @@ type A1RowSpan {
   end: A1Cell
 }
 
-// WHY THE CONFLICT CARRIES A CAUSE. Three conditions produced this value and all three discarded
-// what distinguished them: a derived field occupied by a value that is not the desired one, a
-// listing-standing cell holding a token the standing reader does not recognise, and an erasure-mark
-// cell holding a token the mark reader does not recognise. Each decide_*_cell arm BOUND the
-// distinguishing value and threw it away -- two of them literally as StandingForeign { raw: _ } --
-// so every one of them arrived here as the same nullary CellConflict and the renderer called all
-// three "derived cell conflict". Two of the three causes needed no new vocabulary: ListingStandingRead
-// and DerivedErasureMarkRead already carry the foreign token, and this type stops discarding it.
 type ReviewCellConflictCause
   = DerivedFieldOccupied { observed: String, desired: String }
   | ListingStandingForeignValue { raw: String }
@@ -624,62 +596,11 @@ fn first_omitted_derived_column(row: ProjectionRow, schema: ReviewSheetSchema) -
   }
 }
 
-// ONE AUTHORITY FOR A REVIEW SHEET'S HEADER ROW, AND IT IS A CONSTRUCTION WALL RATHER THAN A CHECK.
-// The names classify_review_sheet requires an observed sheet to carry are exactly the names a writer
-// of a blank tab must put there, in this order.
-//
-// NO SUCH WRITER IS ON MAIN, AND THAT IS THE POINT OF LANDING THE CARRIER FIRST, not an unstated
-// assumption this annotation is making. Nothing in the corpus today renders a header row: the
-// intended first writer is the parked initializer of gunbc#11613, which is where this wall's
-// finding 3 was raised and which is deliberately not landed here. So the consumer that closes the
-// loop is a DECLARED FRONTIER rather than a present fact, and what IS consumed in this change is
-// the requiring half -- classify_review_sheet, the format actuator's extent and standing position,
-// and the converge CLI. Holding the header row in two places is how a first write occupies a tab
-// with a row the next classification then refuses; a header row cannot be taken back, so header
-// correctness cannot be deferred past the write, and the carrier has to exist before the writer
-// does rather than after it.
-//
-// ValidatedHeaderSchema is sole_constructor and validate_header_schema is its only mint, so a writer
-// that demands the carrier cannot be handed a schema whose header row is malformed: the invalid
-// state has no constructor outside this module (gunbc.design_argument::guarantee_ladder rung 4 for the population that takes the
-// carrier).
-//
-// THE RUNG IS STATED AT WHAT THE EVIDENCE HOLDS, and it has TWO limits rather than one. First, the
-// carrier does not claim every consumer takes it: a consumer still holding a bare ReviewSheetSchema
-// is outside the wall, which is why the readers below were moved onto it rather than left beside
-// it. Second, rung 4 holds only while no OTHER function in this module returns the carrier --
-// .dag has no module-private, so such a function would be an exported second mint and the rung
-// would be inflated rather than held. See the obligation stated at header_names_for; it is a
-// standing property of this module that nothing currently enforces.
-//
-// AN IDENTITY COLUMN THAT IS ONE OF THE SCHEMA'S OWN COLUMNS IS LEGITIMATE AND IS RENDERED ONCE, IN
-// PLACE. identity_column says which column keys the rows; it does not declare a second column. The
-// public production schema is the concrete case: ci_prospect keys on "Repository", which IS its
-// column at index 1, and its live header row reads Rank, Repository, Owner, ... -- prepending the
-// identity would both duplicate the name and reorder a sheet that already carries 58 rows.
-//
-// The other shape is a schema whose identity is NOT among its columns; the identity is then
-// prepended and the header row is one wider than the column roster. It is stated as a shape rather
-// than by naming a schema on purpose: the roster-derived schema that inhabits it is private
-// (strategy.buyer_review_projection), so a name cited here would be a citation this repository
-// cannot resolve. test.claim.review_sheet_header_schema_witness carries a generic specimen of that
-// shape and asserts its header order, width and Standing position.
-//
-// The two shapes are one rule: the identity is rendered where the schema puts it, and prepended
-// only when the schema puts it nowhere.
-//
-// EMPTY NAMES ARE NOT CHECKED HERE BECAUSE THEY ARE NOT WRITABLE. ReviewColumn.name and
-// ReviewSheetSchema.identity_column are NonEmptyStr (std.types: String where string_non_empty), so an empty
-// header name is refused at construction of the schema itself, one rung above anything this fold
-// could add. A check for it here would be permanently green and would be cited as coverage
-// (gunbc.design_argument::guarantee_ladder: ask whether the RED is authorable before writing the check).
 type ValidatedHeaderSchema sole_constructor {
   schema: ReviewSheetSchema
   header_names: List<NonEmptyStr>
 }
 
-// The refusal names the colliding header, not merely the fact of a collision: an operator reading
-// "duplicate column" over a 17-column roster still has to find it.
 type HeaderSchemaRefusal
   = HeaderSchemaDuplicateColumn { name: NonEmptyStr }
   | HeaderSchemaIdentityColumnNotDerived { name: NonEmptyStr, kind: ReviewColumnKind }
@@ -692,12 +613,6 @@ fn column_name_key_rows(schema: ReviewSheetSchema) -> List<KeyedRow<String, Revi
   map(schema.columns, c => KeyedRow { row_key: c.name as String, value: c })
 }
 
-// The identity column looked up in the roster by NAME, through the module's own monomorphic
-// ReviewColumn fold rather than through the generic keyed_string_map. That is deliberate: a
-// user-declared generic in this family has already failed its first live execution when a fifth
-// element type was added to it (gunbc.recurring_failure_mode
-// generic_type_parameter_fixed_only_by_an_untyped_literal, gunbc#11581, this module's own format
-// actuator), and first_column_where says the type.
 fn identity_column_in_roster(schema: ReviewSheetSchema) -> ReviewColumn? {
   first_column_where(schema: schema, take: col =>
     if (col.name as String) == (schema.identity_column as String) {
@@ -707,12 +622,6 @@ fn identity_column_in_roster(schema: ReviewSheetSchema) -> ReviewColumn? {
     })
 }
 
-// An identity column carried in the roster must be the column that HOLDS the identity, which is a
-// DerivedField: the append path writes listing_id into the identity header and ignores whatever the
-// column's own kind would have produced, so an OperatorEntered identity would have the writer
-// overwrite the operator's cell, a ListingStanding identity would have it overwrite the standing
-// label, and a DerivedErasureMark identity would have it overwrite the erasure mark -- each of them
-// silently, each of them reported as success.
 fn identity_column_kind_renders_identity(kind: ReviewColumnKind) -> Bool {
   match kind {
     DerivedField { source_field: _ } => true
@@ -731,22 +640,6 @@ fn review_column_kind_label(kind: ReviewColumnKind) -> String {
   }
 }
 
-// THIS RETURNS THE NAMES, NEVER THE CARRIER, and that distinction is the wall rather than a
-// stylistic one. An earlier revision of this change had a `validated_header_schema(schema,
-// identity_in_columns)` helper returning ValidatedHeaderSchema, which .dag exports like everything
-// else -- so a foreign module could import it, pass identity_in_columns: false for a schema whose
-// identity IS in the roster, and hold a carrier whose header row renders that name twice: exactly
-// the state the mint below refuses. The rung claim was inflated and the probe did not catch it,
-// because the probe exercised the record-literal form only (review 68430, gunbc#11705). The class
-// is rostered: gunbc.recurring_failure_mode admitted_call_edge_with_unrestricted_value_egress --
-// with no module-private, an admitted wrapper IS an exported unrestricted constructor.
-//
-// So the standing obligation on this module is narrow and mechanical: NO function here may return
-// ValidatedHeaderSchema except validate_header_schema. A helper that shapes the names is safe
-// because a List<NonEmptyStr> is not the carrier and confers nothing; a helper that assembles the
-// carrier is a second mint however carefully it is written. Nothing enforces that today -- there is
-// no lens over "exported function returning a sole_constructor type" -- so it is stated here rather
-// than claimed as covered.
 fn header_names_for(schema: ReviewSheetSchema, identity_in_columns: Bool) -> List<NonEmptyStr> {
   let column_names = map(schema.columns, c => c.name)
   if identity_in_columns {
@@ -756,9 +649,6 @@ fn header_names_for(schema: ReviewSheetSchema, identity_in_columns: Bool) -> Lis
   }
 }
 
-// THE ONLY MINT. Duplicate column names are found by the same keyed_roster_build that
-// classify_review_sheet already uses on the OBSERVED headers, so the desired row and the observed
-// row are judged unique by one fold rather than by two spellings of uniqueness.
 fn validate_header_schema(schema: ReviewSheetSchema) -> HeaderSchemaValidation {
   match keyed_roster_build(incomings: column_name_key_rows(schema: schema), key_eq: review_sheet_key_eq) {
     KeyedRosterBuildDuplicateKey { key: d, first: _, duplicate: dup } =>
@@ -804,9 +694,6 @@ fn validated_schema(validated: ValidatedHeaderSchema) -> ReviewSheetSchema {
   validated.schema
 }
 
-// The header row's width is the header NAME count, never the column count: for a schema whose
-// identity is not among its columns the two differ by one, and a band sized to the column count
-// stops one short of the last header.
 fn review_sheet_header_count(validated: ValidatedHeaderSchema) -> Int {
   count(validated.header_names)
 }
@@ -1662,20 +1549,6 @@ fn judgement_for_listing(
   }
 }
 
-// THE CI PROSPECT SHEET'S COLUMN ROSTER, DECLARED ONCE HERE BECAUSE TWO MODULES WERE ABOUT TO OWN
-// IT. The format actuator carried a bare `column_count = 17` and `standing_column_index = 3`, while
-// this module already owns what a review sheet's columns ARE -- so "how wide is it" and "which
-// column is Standing" had two sources that could answer differently, and the drift would have been
-// silent: the formatter checks frozen rows, header colour and a rule count, never extent or column
-// position. Adding one derived column would have left the header band short and the conditional
-// rule painting a column that is no longer Standing, with every call reporting success.
-//
-// The names are the header row the live sheet already carries, read back from the write that put
-// 58 rows there on 2026-09-16. Standing carries the ListingStanding kind rather than a position,
-// which is what lets a consumer find it after the roster grows. Decision and Note are
-// OperatorEntered: they are the operator's cells, they ship empty from every derived row, and a
-// whole-range rewrite would erase them -- which is why the identity-keyed write path exists and why
-// marking them here is load-bearing rather than descriptive.
 data ci_prospect_derived_columns: List<ReviewColumn> = [
   ReviewColumn { name: "Rank" as NonEmptyStr, kind: DerivedField { source_field: "rank" as NonEmptyStr } },
   ReviewColumn { name: "Repository" as NonEmptyStr, kind: DerivedField { source_field: "repository" as NonEmptyStr } },
@@ -1694,10 +1567,6 @@ data ci_prospect_derived_columns: List<ReviewColumn> = [
   ReviewColumn { name: "URL" as NonEmptyStr, kind: DerivedField { source_field: "url" as NonEmptyStr } },
 ]
 
-// THE IDENTITY IS THE REPOSITORY, not the rank. Rank is a derived ordering that changes every time
-// the census re-ranks, so keying rows on it would make every row a different row on each pass and
-// destroy the operator's cells. A repository full name is stable across re-ranking and across the
-// prospect leaving and re-entering the list.
 data ci_prospect_identity_column: NonEmptyStr = "Repository"
 
 data ci_prospect_operator_columns: List<ReviewColumn> = [
@@ -1712,14 +1581,6 @@ fn ci_prospect_sheet_schema() -> ReviewSheetSchema {
   }
 }
 
-// OPEN OBLIGATION, RE-HOMED OFF THE DELETED PUBLIC BUYER SCHEMA PAIR. gunbc-private
-// strategy.buyer_review_projection already derives the sheet schema from the roster; the public
-// hardcoded Listing/operator pair was a gunbc.design_argument::single_authority fork and is gone. The remaining gap is a
-// production inhabitance of the TYPED public seam: review_sheet_ensure_assess then
-// review_sheet_ensure_decide, not the prose-flattening compatibility wrapper. A public FrontierRow
-// cannot cite a private declaration; the bind is review_sheet_ensure_assess. The public review-sheet
-// converge (gunbc.review_sheet_converge_cli converge_review_tab_rows) takes that seam for its own
-// kinds, which does not discharge this row: the obligation is the buyer roster's caller.
 data buyer_review_ensure_projection_frontier_rows: List<FrontierRow> = [
   frontier_row_decl(
     ref: decl_ref(module_path: "gunbc.review_sheet_sheets", decl_name: "review_sheet_ensure_assess"),

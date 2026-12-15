@@ -9,25 +9,6 @@ import gunbc.v1.v1_interpreter_primitive_surface {
   v1_interpreter_primitive_arms
 }
 
-// THE DELETED INTERPRETER SURFACE STAYS DELETED (gunbc.plans.interpreter_back_doors /
-// running-program-closure-is-compiler-generated, layer 1; manager ruling msg_30e84b1f). The four
-// census builtins (module_declaration_facts, import_resolution_facts, reference_resolution_facts,
-// dependency_resolution_facts) and their keyed forms (module_declaration_facts_at,
-// dependency_resolution_facts_at, keyed forms included) are deleted from the INTERPRETER surface:
-// std.primitives registry rows, the gunbc.v1.v1_interpreter_primitive_surface roster arms, the
-// executor arms, the builtin signatures, and the *_at_live .dag wrappers. What survives is the
-// host loader's OWN door, keyed_module_lookup -- the compiler loading the program -- which is not
-// .dag-reachable, and no renamed builtin or new intrinsic may stand in for the deleted names
-// (boundary verbatim: "their keyed forms included, are deleted"; manager ruling msg_30e84b1f
-// conditions (1) and (4)).
-//
-// THIS IS THE EXECUTED CONTROL for that boundary: each claim asks one live authority the
-// interpreter itself reads -- the builtin registry surface and the authored dispatch roster --
-// whether a deleted spelling is present. Re-add a registry row or a roster arm for any of the six
-// names, and the matching claim turns DID-NOT-HOLD: reachability is caught, not assumed. A .dag
-// that still CALLS one of the six is refused at resolution before it could ever execute; that
-// refusal is demonstrated by the red-control probes, not asserted here.
-
 data deleted_census_builtins: List<String> = [
   "module_declaration_facts",
   "import_resolution_facts",
@@ -67,9 +48,6 @@ fn roster_hits(arms: List<InterpreterPrimitiveDispatchArm>, name: String) -> Int
   )
 }
 
-// THE REGISTRY. std.primitives builtin_registry_surface_names is the list the interpreter and the
-// primitive-egress census read as the set of callable builtin spellings. None of the six may be in
-// it; a re-added row flips this claim.
 test fn no_deleted_builtin_in_the_registry_surface() -> Bool {
   let names = builtin_registry_surface_names()
   fold_list(
@@ -79,10 +57,6 @@ test fn no_deleted_builtin_in_the_registry_surface() -> Bool {
   )
 }
 
-// THE DISPATCH ROSTER. gunbc.v1.v1_interpreter_primitive_surface v1_interpreter_primitive_arms is
-// the authority the generated dispatch table is emitted from (the generated file's header names it
-// as its authority). No arm may carry a deleted spelling; a re-added arm -- which would make the
-// name routable in the interpreter -- flips this claim.
 test fn no_deleted_builtin_in_the_dispatch_roster() -> Bool {
   let arms = v1_interpreter_primitive_arms()
   fold_list(
@@ -92,9 +66,6 @@ test fn no_deleted_builtin_in_the_dispatch_roster() -> Bool {
   )
 }
 
-// THE TWO SURFACES AGREE ON THE ABSENCE, stated per family: the census four (deleted with part 1)
-// and the keyed two (deleted with this change) are absent from BOTH live authorities, so neither
-// authority can hand the interpreter a route to a deleted name while the other says it is gone.
 test fn the_census_four_are_absent_from_both_authorities() -> Bool {
   let names = builtin_registry_surface_names()
   let arms = v1_interpreter_primitive_arms()

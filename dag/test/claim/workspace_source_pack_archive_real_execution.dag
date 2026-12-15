@@ -14,16 +14,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE PACK'S TWO-ROOT TAR COMPOSITION AND ITS ARCHIVE READBACK, BY REAL EXECUTION, inside a directory
-// the witness mints and removes. A real tree (one source file, and a real transcript the plan
-// excludes) and a staged placeholder for that transcript are packed into one tar by the production
-// gunbc.fabric.workspace_source workspace_pack_archive, which lists the archive back, extracts the
-// placeholder member and hashes it. The positive control reads back clean. The red is the
-// confidentiality boundary itself: the staged placeholder's bytes are swapped for real content of
-// the SAME size before packing -- what a real transcript standing at the placeholder's path would
-// look like -- and the archive is refused by digest. The pure readback arms are discriminated in
-// test.claim.workspace_checkpoint_instrument; this witness is their inhabitance on the real route.
-
 fn with_temp_dir(scenario: fn(String) -> Bool) -> Bool {
   let dir = shell.Mktemp.Dir()
   if dir.success == false {
@@ -41,8 +31,6 @@ fn relative_to_root(path: String) -> String {
 
 data transcript_text: String = "{\"type\":\"user\",\"message\":\"a real transcript line of exactly sixty-four bytes\"}\n"
 
-// The real tree under <dir>/real and the placeholder plan for its one transcript, at the
-// transcript's own size. Returns the plan only if the tree was written.
 fn plant(dir: String) -> List<WorkspaceTranscriptPlaceholder> {
   let real = join([dir, "/real/.claude/projects/p"], "")
   let made = shell.Mkdir.Parents(path: real as FilePath).success
@@ -99,8 +87,6 @@ test fn same_size_real_content_at_the_placeholder_path_is_refused_by_digest_by_r
   })
 }
 
-// A WORKSPACE WITH NO TRANSCRIPTS: one ordinary file and zero placeholders packs clean through the
-// same two-list route, its second list empty.
 test fn one_ordinary_file_and_zero_placeholders_packs_clean_by_real_execution() -> Bool {
   with_temp_dir(scenario: dir => {
     let made = shell.Mkdir.Parents(path: join([dir, "/real"], "") as FilePath).success

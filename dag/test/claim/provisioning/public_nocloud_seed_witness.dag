@@ -84,8 +84,6 @@ fn admit(extra: List<YamlKeyValue>, claim: fn(PublicSeedAdmission) -> Bool) -> B
   with_mac(claim: m => claim(admit_public_nocloud_seed(client_mac: m, user_data: user_data_with(extra: extra))))
 }
 
-// CONTROL: the amd64 key-only seed is admitted; its user-data is the one #cloud-config renderer's rendering of the very
-// tree that was audited, and its meta-data is built from the client MAC alone (instance-id iid-<mac>).
 test fn a_key_only_seed_is_admitted_as_the_rendering_of_its_audited_tree() -> Bool {
   let doc = user_data_with(extra: [])
   with_mac(claim: m => match admit_public_nocloud_seed(client_mac: m, user_data: doc) {
@@ -101,11 +99,6 @@ test fn a_key_only_seed_is_admitted_as_the_rendering_of_its_audited_tree() -> Bo
   })
 }
 
-// INHABITANCE OF THE REAL PRODUCER: the seed renderer's own document for the committed srv4 payload is the
-// key-only document, and the contract ADMITS it. srv4's payload is what the BMC netboot edge serves over the
-// network (gunbc.bmc.bmc_netboot_serve.bmc_netboot_user_seed_admission), so this row is the one that says the
-// bytes that edge puts on the wire are admitted bytes: no identity section, no credential field, the account's
-// password locked, ssh password auth off, and the meta-data derived from the client MAC alone.
 test fn the_real_renderers_key_only_document_is_admitted() -> Bool {
   with_mac(claim: m => {
     let a = admit_public_nocloud_seed(client_mac: m, user_data: autoinstall_user_data_document(payload: srv4_ubuntu_autoinstall_on_iso))
@@ -122,11 +115,6 @@ test fn the_real_renderers_key_only_document_is_admitted() -> Bool {
   })
 }
 
-// THE RED THAT KEEPS THE DOOR SHUT (dashboard node adhoc-dfa3a487): put an identity section back on the very
-// document above — same shape, same producer, with the password field its deleted rows once carried — and the
-// closed schema refuses it TWICE over: the identity section is not a public-seed field, and the credential
-// field beneath it is named. Any edit that reintroduces a credential path into the emitter's document tree
-// reddens here, whether or not anyone routes it at the edge.
 test fn the_real_producers_identity_password_shape_still_refuses_by_name() -> Bool {
   with_mac(claim: m => {
     let with_identity = yaml_mapping(entries: [kv(key: "autoinstall", value: yaml_mapping(entries: concat([
@@ -147,7 +135,6 @@ test fn the_real_producers_identity_password_shape_still_refuses_by_name() -> Bo
   })
 }
 
-// RED, ONE PER CREDENTIAL FIELD of the two schemas, named wherever it appears.
 test fn every_credential_field_refuses_by_name() -> Bool {
   let user = yaml_mapping(entries: [
     kv(key: "name", value: yaml_string(s: "ubuntu")),
@@ -171,8 +158,6 @@ test fn every_credential_field_refuses_by_name() -> Bool {
   })
 }
 
-// RED: password SSH is refused (key-only); an authorized "key" that is not a public key line refuses, and a PEM
-// private key there is also credential-shaped.
 test fn password_ssh_and_non_public_keys_refuse() -> Bool {
   let pem = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----"
   with_mac(claim: m => {
@@ -184,9 +169,6 @@ test fn password_ssh_and_non_public_keys_refuse() -> Bool {
   })
 }
 
-// RED: EVERY FREE-TEXT FIELD HAS NO WAY IN (merry-fox-82, hold at 7dd8eb19). The command lists, a uri and packages
-// refuse at their path, whatever they hold -- a bearer token of no recognisable shape included -- and so does any key
-// at a path the schema does not list.
 test fn free_text_fields_refuse_at_their_path_whatever_they_hold() -> Bool {
   let token = "glpat-Zx8kQ2pV9mT4rW7yB1nC"
   admit(extra: [
@@ -205,9 +187,6 @@ test fn free_text_fields_refuse_at_their_path_whatever_they_hold() -> Bool {
       && refused_with(a: a, finding: SeedKeyNotAdmitted { document: SeedUserData, path: "autoinstall.api_token" }))
 }
 
-// RED: AN ADMITTED PATH TAKES ONLY ITS TYPED LEAF. A locale, shell or sudo rule outside its closed list, a user name
-// that is not a POSIX name, a locked password set false, and a version other than 1 each refuse at their path; a
-// crypt-shaped value there is also named as credential-shaped.
 test fn admitted_paths_take_only_their_typed_leaf() -> Bool {
   let odd_user = yaml_mapping(entries: [
     kv(key: "name", value: yaml_string(s: "u; curl x")),
@@ -235,9 +214,6 @@ fn keys_seed(m: Eui48Address, lines: List<String>) -> PublicSeedAdmission {
   admit_public_nocloud_seed(client_mac: m, user_data: yaml_mapping(entries: [kv(key: "autoinstall", value: yaml_mapping(entries: [ssh_section(allow_pw: false, keys: map(lines, l => yaml_string(s: l)))]))]))
 }
 
-// RED: AN AUTHORIZED KEY IS CANONICAL OR IT REFUSES (merry-fox-82, hold at 0dd912cd). A comment can carry any text, so a
-// key line with a comment -- here a shapeless token -- refuses; so does a blob that decodes to another keytype than
-// the line names (an ssh-rsa blob under ssh-ed25519, RFC 4253 section 6.6), and an option field before the keytype.
 test fn a_commented_or_mismatched_key_refuses() -> Bool {
   let commented = concat(public_key_line, " glpat-Zx8kQ2pV9mT4rW7yB1nC")
   let mismatched = "ssh-ed25519 AAAAB3NzaC1yc2EAAAAgAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA="
@@ -250,8 +226,6 @@ test fn a_commented_or_mismatched_key_refuses() -> Bool {
   })
 }
 
-// INHABITANCE OF THE REAL KEYS: the fleet's committed public keys, rendered canonically, are admitted; the same keys
-// rendered with their comments (ssh_public_key_line, the renderer the seed must NOT use) refuse.
 test fn the_fleets_real_keys_admit_canonically_and_refuse_with_their_comments() -> Bool {
   with_mac(claim: m => {
     count(fleet_authorized_keys) > 0

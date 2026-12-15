@@ -10,34 +10,7 @@ import gunbc.instruments.multi_module_compile_fixture {
 import std.types { String }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-// ReadsLiveTree: handing the compile an authored source string does not make it substrate-only. The census
-// still compiles the fixture's imports out of the live checkout.
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-// THE DEFECT'S WITNESS, NOT A GUARANTEE. Row: gunbc.recurring_failure_mode
-// a_data_literal_authors_a_field_outside_the_shape_its_type_declares. A list literal written where a RECORD is
-// declared -- FreeSemigroup<T> is the record { head, tail } -- is accepted with no blocking diagnostic, and the
-// value reaches run time as a plain List. The first reader that asks for .head dies there, far from the literal.
-// That is how gunb-ai/gunbc#16602 and gunb-ai/gunbc#18012 both landed integration-concern rows the register's
-// own renderer could not read.
-//
-// The three HOLE claims below assert the seed's CURRENT, WRONG behaviour: an empty blocking histogram at the
-// literal. They hold today, and that holding IS the defect. When the inhabitance judgment learns to refuse a
-// list literal at a record position, each of them goes red. At that point each is rewritten to expect the
-// refusal the wall then emits, and stays as a permanent regression control. It does not retire
-// (gunbc.design_argument::guarantee_ladder, dissolution on climb). Do not cite a green hole claim as coverage.
-//
-// WHY THREE HOLES AND NOT ONE. They are three positions with one shared consequence, and a repair that
-// special-cases FreeSemigroup would close the first while leaving the other two open:
-// - a FreeSemigroup-typed record field (the shape both landings hit);
-// - a plain two-field record field, so the hole is not about FreeSemigroup at all;
-// - a FreeSemigroup-typed direct-call argument, so the hole is not confined to data literals.
-//
-// WHY THE ZEROS ARE READINGS AND NOT A HARNESS THAT NEVER REACHED THE FIELD. The refusing control puts a String
-// literal at the SAME field, one term away from the first hole, and requires exactly the TypeMismatch the
-// checker emits there. The shape control puts the declared constructor at that field and requires an empty
-// histogram, so a wall that refused every value at the field would red the shape control instead of
-// passing as a fix.
 
 data list_at_free_semigroup_field_source: String = "module probe_list_at_free_semigroup_field\nimport std.types { Int }\nimport std.algebra { FreeSemigroup }\ntype Holder { items: FreeSemigroup<Int> }\ndata h: Holder = Holder { items: [1, 2] }\n"
 
@@ -49,22 +22,18 @@ data string_at_free_semigroup_field_source: String = "module probe_string_at_fre
 
 data declared_shape_at_free_semigroup_field_source: String = "module probe_declared_shape_at_free_semigroup_field\nimport std.types { Int }\nimport std.algebra { FreeSemigroup }\ntype Holder { items: FreeSemigroup<Int> }\ndata h: Holder = Holder { items: FreeSemigroup { head: 1, tail: [2] } }\n"
 
-// HOLE (defect witness): the shape gunb-ai/gunbc#18012 wrote, at the position it wrote it.
 test fn a_list_literal_at_a_free_semigroup_field_is_still_accepted() -> CompileFixtureRow {
   row_census(single_module_fixture(inline_fixture_module(list_at_free_semigroup_field_source)), [])
 }
 
-// HOLE (defect witness): the same literal at a record that is not FreeSemigroup.
 test fn a_list_literal_at_a_plain_record_field_is_still_accepted() -> CompileFixtureRow {
   row_census(single_module_fixture(inline_fixture_module(list_at_plain_record_field_source)), [])
 }
 
-// HOLE (defect witness): the same literal at a direct-call argument declared FreeSemigroup.
 test fn a_list_literal_at_a_free_semigroup_argument_is_still_accepted() -> CompileFixtureRow {
   row_census(single_module_fixture(inline_fixture_module(list_at_free_semigroup_argument_source)), [])
 }
 
-// REFUSING CONTROL: one term away from the first hole, the checker does judge the field.
 test fn a_string_literal_at_the_same_field_is_refused() -> CompileFixtureRow {
   row_census(
     single_module_fixture(inline_fixture_module(string_at_free_semigroup_field_source)),
@@ -72,7 +41,6 @@ test fn a_string_literal_at_the_same_field_is_refused() -> CompileFixtureRow {
   )
 }
 
-// SHAPE CONTROL: the declared constructor at the same field is accepted clean, before and after the wall.
 test fn the_declared_shape_at_the_same_field_is_accepted() -> CompileFixtureRow {
   row_census(single_module_fixture(inline_fixture_module(declared_shape_at_free_semigroup_field_source)), [])
 }

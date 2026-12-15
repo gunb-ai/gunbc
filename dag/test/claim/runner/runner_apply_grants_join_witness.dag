@@ -24,25 +24,6 @@ import gunbc.fleet.fleet_converge_plan { fleet_converge_apply_shell, fleet_conve
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE IDENTITY JOIN: every `sudo -n` line a host's apply script emits has a matching line in that
-// host's rendered grants (runner_host_privileged_operations, the operation set the sudoers file is
-// rendered from). A line the grants do not authorize is refused by sudo at apply time -- under
-// `set -e` the script stops there and every later line never runs (gunbc.recurring_failure_mode
-// a_plan_emits_a_privileged_argv_its_hosts_grants_do_not_authorize).
-//
-// THE ARMS ARE DRIVEN, NOT ASSUMED. An earlier cut ran with observed_slots and standings empty, so the
-// membership-removal arm of retirement_actuation_units (the arm that masks srv1-14 tonight) never
-// emitted a line and the join read green over a population it never reached (review 82316). The
-// witnesses below observe removed members inside and outside the authorization, with standings.
-//
-// The comparison is over words, not quoting: the apply renders quoted words, the grant renders
-// sudoers words, so both are reduced to their unquoted argv joined by spaces, the apply side keeping
-// its `sudo -n` prefix and the grant side gaining it.
-
-// A removed member the planner may act on: in the host grammar, unregistered, inactive, disabled -- the
-// retired-incarnation provenance that makes its removal Owned rather than MemberRemovalRefused
-// (OwnershipUnknown). Without it the membership arm refuses every removal and emits nothing, which is
-// the empty population the first cut of this join read green over.
 fn join_retired_member(instance_name: String) -> RunnerSlotMember {
   runner_slot_member_observed(
     instance_name: instance_name,
@@ -79,8 +60,6 @@ fn join_apply_text_over(deploy: RunnerHostDeploy, slots: List<RunnerSlotMember>,
   fleet_converge_apply_shell(request: request, terminal: fleet_converge_apply_terminal(request: request))
 }
 
-// srv1-30 is a removed member INSIDE the 09-17 scope (13-50); srv1-60 is a removed member OUTSIDE every
-// authorization. Both carry a standing that requires actuation if the unit were covered.
 fn join_inside() -> String { "actions-runner@srv1-30.service" }
 fn join_outside() -> String { "actions-runner@srv1-60.service" }
 
@@ -93,11 +72,6 @@ fn join_apply_text(deploy: RunnerHostDeploy) -> String {
   )
 }
 
-// A removed member the host's authorization does not name but ANOTHER host's does (srv4's 13-21), so the
-// evidence covers it while the host's own grants do not: the one way a candidate reaches the apply
-// outside the static set. The evidence is SUPPLIED (a roster observed under another host's authorization);
-// the producer never builds it, because the evidence's authorization and the grants' set are one
-// function of the host, so this arm is the defense that keeps the two from diverging if they ever do.
 fn join_foreign_apply_text(deploy: RunnerHostDeploy) -> String {
   join_apply_text_over(
     deploy: deploy,
@@ -115,8 +89,6 @@ fn join_grant_words(op: ExecutorPrivilegedOperation) -> String {
   concat("sudo -n ", join(map(executor_privileged_operation_argv(op: op), w => w as String), " "))
 }
 
-// The apply spells the elevation through the one sudo seam (sudo_elevate_argv); the grant side spells
-// `sudo -n`. The apply side's own prefix is derived from the seam, never copied, then normalized.
 fn join_apply_sudo_prefix() -> String { concat(join(sudo_elevate_argv(command: []), " "), " ") }
 
 fn join_apply_sudo_lines(text: String) -> List<String> {
@@ -144,8 +116,6 @@ test fn every_sudo_line_srv1_apply_emits_is_granted() -> Bool {
   }
 }
 
-// POSITIVE POLE, MEMBERSHIP ARM: the removed member inside the authorization is masked, so an empty ungranted
-// set is a measurement of a line the apply emitted. The one outside is withheld, never masked.
 test fn the_membership_removal_arm_masks_inside_the_authorization_and_withholds_outside_it() -> Bool {
   match admitted_deploy_for(host: operator_host_srv1) {
     Absent => false
@@ -166,7 +136,6 @@ test fn a_removed_member_outside_the_authorization_is_not_masked() -> Bool {
   }
 }
 
-// CONTROL: a candidate the evidence covers but the host's grants do not is WITHHELD, not masked.
 test fn a_candidate_outside_the_hosts_grants_is_withheld_and_not_masked() -> Bool {
   match admitted_deploy_for(host: operator_host_srv1) {
     Absent => false
@@ -177,7 +146,6 @@ test fn a_candidate_outside_the_hosts_grants_is_withheld_and_not_masked() -> Boo
   }
 }
 
-// POSITIVE POLE: the grants are exactly the host's static maskable set.
 test fn the_mask_grants_are_exactly_the_hosts_maskable_units() -> Bool {
   match admitted_deploy_for(host: operator_host_srv1) {
     Absent => false
@@ -190,7 +158,6 @@ test fn the_mask_grants_are_exactly_the_hosts_maskable_units() -> Bool {
   }
 }
 
-// DISCRIMINATING CONTROL: removing the mask grant for the unit the apply masks makes the join name that line.
 test fn removing_the_mask_grant_for_a_masked_unit_reds_the_join() -> Bool {
   match admitted_deploy_for(host: operator_host_srv1) {
     Absent => false
@@ -201,7 +168,6 @@ test fn removing_the_mask_grant_for_a_masked_unit_reds_the_join() -> Bool {
   }
 }
 
-// DISCRIMINATING CONTROL, NON-MASK: with only the mask grants the join reds on the other lines.
 test fn removing_the_non_mask_grants_reds_the_join() -> Bool {
   match admitted_deploy_for(host: operator_host_srv1) {
     Absent => false

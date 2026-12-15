@@ -144,12 +144,6 @@ test fn witness_rostered_path_inside_compared_population_refuses() -> Bool {
     ) == false)
 }
 
-// These two read the LIVE roster because their subject IS the roster, not the join: uniqueness is
-// the one defect class no synthetic fixture reaches, since a duplicate row satisfies all three
-// refusals above. Neither asserts a count against a tree measurement — one asserts a structural
-// property, the other that both reason populations exist at all, the discriminator against a roster
-// that quietly became all-undeclared or all-declared.
-
 test fn witness_live_roster_paths_are_unique() -> Bool {
   seed_retention_roster_paths_unique()
 }
@@ -163,11 +157,6 @@ test fn witness_declared_and_undeclared_populations_are_both_nonempty() -> Bool 
     && (length(xs: undeclared_reason_rows()) > 0)
     && (length(xs: seed_retention_frontier_roster) > 0)
 }
-
-// NOT EVIDENCE FOR THE JOIN. Length > 0 proves the projection emitted at least one basename.
-// It does not prove required_regen_host skipped a committed-not-emitted member by frontier
-// membership: that class is unreachable on the merge path while HAND_MAINTAINED absorbs
-// std_logic.rs first. Discrimination is the off-path #[test] pair, not this witness.
 
 test fn witness_top_level_src_basenames_are_nonempty() -> Bool {
   length(xs: seed_retention_frontier_top_level_src_basenames()) > 0
@@ -192,9 +181,6 @@ data frontier_roster: List<SeedRetentionFrontierRow> = [
 
 data frontier_closure: List<String> = ["fx.in_closure"]
 
-// Positive control: one SelfEmitted (module in the executed closure, controls passed), one
-// EmittedUnexecuted (module no control reached), two SeedRetained, nothing unclassified; one of the
-// two retained rows has no reason and is COUNTED, not refused.
 test fn witness_frontier_control_classifies_every_standing() -> Bool {
   let f = self_host_frontier(
     roster: frontier_roster,
@@ -212,7 +198,6 @@ test fn witness_frontier_control_classifies_every_standing() -> Bool {
     && self_host_frontier_holds(frontier: f)
 }
 
-// RED: the retention row for src/alpha.rs deleted -> Unclassified, and the frontier refuses.
 test fn witness_frontier_deleted_retention_row_is_unclassified() -> Bool {
   let f = self_host_frontier(
     roster: [retained_host_binary(path: "src/bin/gamma.rs")],
@@ -226,7 +211,6 @@ test fn witness_frontier_deleted_retention_row_is_unclassified() -> Bool {
     && !self_host_frontier_holds(frontier: f)
 }
 
-// RED: the module removed from the executed closure -> SelfEmitted moves to EmittedUnexecuted.
 test fn witness_frontier_module_outside_executed_closure_is_unexecuted() -> Bool {
   let f = self_host_frontier(
     roster: frontier_roster,
@@ -241,7 +225,6 @@ test fn witness_frontier_module_outside_executed_closure_is_unexecuted() -> Bool
     && self_host_frontier_holds(frontier: f)
 }
 
-// RED: controls not passed -> CargoGreen alone is not execution; nothing is SelfEmitted.
 test fn witness_frontier_failed_controls_emit_nothing() -> Bool {
   let f = self_host_frontier(
     roster: frontier_roster,
@@ -254,7 +237,6 @@ test fn witness_frontier_failed_controls_emit_nothing() -> Bool {
   frontier_counts(frontier: f).self_emitted == 0
 }
 
-// RED: a roster row whose path the tree no longer holds stays a refusal in the frontier.
 test fn witness_frontier_stale_row_still_refuses() -> Bool {
   let f = self_host_frontier(
     roster: probe_roster,
@@ -267,9 +249,6 @@ test fn witness_frontier_stale_row_still_refuses() -> Bool {
   !self_host_frontier_holds(frontier: f)
 }
 
-// RED: a path repeated within one input is a refusal, never narrowed to its first row -- once in the
-// emitted population and once in the roster. Positive control: the same inputs without the repeat
-// hold (witness_frontier_control_classifies_every_standing).
 test fn witness_frontier_duplicate_path_in_an_input_refuses() -> Bool {
   let duplicated_emitted = self_host_frontier(
     roster: frontier_roster,
@@ -291,10 +270,6 @@ test fn witness_frontier_duplicate_path_in_an_input_refuses() -> Bool {
     && !self_host_frontier_holds(frontier: duplicated_roster)
 }
 
-// RED: a retention row on a path the emitted manifest also declares is a collision, never a silent
-// SelfEmitted. The roster below is the control's roster plus one synthetic row on
-// src/emitted_in_closure.rs. Positive control: witness_frontier_control_classifies_every_standing,
-// the same inputs without that row, holds.
 test fn witness_frontier_roster_row_on_an_emitted_path_refuses() -> Bool {
   let f = self_host_frontier(
     roster: concat(frontier_roster, [retained_reason_undeclared(path: "src/emitted_in_closure.rs", cause: SeedRetainedIntrinsicSource)]),
@@ -311,9 +286,6 @@ test fn witness_frontier_roster_row_on_an_emitted_path_refuses() -> Bool {
     && !self_host_frontier_holds(frontier: f)
 }
 
-// A DECLARED divergent emission is SeedRetained through its row and is not a collision. Same inputs
-// as the collision RED above, with src/emitted_in_closure.rs registered as divergent: it leaves the
-// compared population, so the frontier holds.
 test fn witness_frontier_declared_divergent_emission_is_retained_not_collided() -> Bool {
   let f = self_host_frontier(
     roster: concat(frontier_roster, [retained_reason_undeclared(path: "src/emitted_in_closure.rs", cause: SeedRetainedIntrinsicSource)]),
@@ -329,8 +301,6 @@ test fn witness_frontier_declared_divergent_emission_is_retained_not_collided() 
     && self_host_frontier_holds(frontier: f)
 }
 
-// RED: a registered divergent emission with NO retention row is Unclassified. The registration does
-// not stand in for a row.
 test fn witness_frontier_declared_divergent_emission_without_a_row_refuses() -> Bool {
   let f = self_host_frontier(
     roster: frontier_roster,
@@ -344,7 +314,6 @@ test fn witness_frontier_declared_divergent_emission_without_a_row_refuses() -> 
     && !self_host_frontier_holds(frontier: f)
 }
 
-// The executed-closure entry each SelfEmitted standing carries, in standing order.
 fn frontier_self_emitted_observations(standings: List<FrontierStanding>) -> List<String> {
   fold(standings, init: [], f: fn(acc, standing) {
     match standing {
@@ -357,8 +326,6 @@ fn frontier_self_emitted_observations(standings: List<FrontierStanding>) -> List
   })
 }
 
-// Positive control: the SelfEmitted observation is the executed-closure entry the host supplied,
-// read from that input and not minted from constants.
 test fn witness_frontier_self_emitted_carries_the_observed_closure_entry() -> Bool {
   let f = self_host_frontier(
     roster: frontier_roster,
@@ -374,8 +341,6 @@ test fn witness_frontier_self_emitted_carries_the_observed_closure_entry() -> Bo
   }
 }
 
-// RED: a closure that does not name the emitted module, even under ControlsPassed, produces no
-// SelfEmitted observation. Both emitted files read EmittedUnexecuted.
 test fn witness_frontier_mismatched_closure_produces_no_observation() -> Bool {
   let f = self_host_frontier(
     roster: frontier_roster,
@@ -396,8 +361,6 @@ fn report_has(lines: List<String>, pattern: String) -> Bool {
 data report_manifest: String = "// src/emitted_in_closure.rs\n// src/emitted_outside_closure.rs\n"
 data report_observed: String = "src/alpha.rs\nsrc/bin/gamma.rs\nsrc/emitted_in_closure.rs\nsrc/emitted_outside_closure.rs\n"
 
-// Positive control through the text route the driver mode takes: one SelfEmitted, one
-// EmittedUnexecuted, two SeedRetained, exit 0.
 test fn witness_report_control_holds() -> Bool {
   let r = self_host_frontier_report_over(
     roster: frontier_roster,
@@ -414,8 +377,6 @@ test fn witness_report_control_holds() -> Bool {
     && report_has(lines: r.lines, pattern: " standing=seed-retained source_module=- cause=")
 }
 
-// RED: a nested manifest path is not emission-shaped; it is no observation (exit 2), never a
-// quiet EmittedUnexecuted keyed to a basename no verdict line can equal.
 test fn witness_report_nested_manifest_path_is_no_observation() -> Bool {
   let r = self_host_frontier_report_over(
     roster: frontier_roster,
@@ -428,7 +389,6 @@ test fn witness_report_nested_manifest_path_is_no_observation() -> Bool {
     && report_has(lines: r.lines, pattern: "not emission-shaped src/<stem>.rs: src/cli_run/native_lane_runner.rs")
 }
 
-// The crate entry files are emitted but are not module outputs: admitted, and EmittedUnexecuted.
 test fn witness_report_crate_entry_files_are_unexecuted_not_refused() -> Bool {
   let r = self_host_frontier_report_over(
     roster: frontier_roster,
@@ -440,7 +400,6 @@ test fn witness_report_crate_entry_files_are_unexecuted_not_refused() -> Bool {
   report_has(lines: r.lines, pattern: "self_emitted=1 emitted_unexecuted=2 seed_retained=2 unclassified=0")
 }
 
-// RED: the module removed from the executed closure -> SelfEmitted moves to EmittedUnexecuted.
 test fn witness_report_module_removed_from_closure_moves_to_unexecuted() -> Bool {
   let r = self_host_frontier_report_over(
     roster: frontier_roster,
@@ -453,7 +412,6 @@ test fn witness_report_module_removed_from_closure_moves_to_unexecuted() -> Bool
     && report_has(lines: r.lines, pattern: "self_emitted=0 emitted_unexecuted=2")
 }
 
-// RED: a deleted retention row -> Unclassified refusal, exit 1.
 test fn witness_report_deleted_row_refuses() -> Bool {
   let r = self_host_frontier_report_over(
     roster: [retained_host_binary(path: "src/bin/gamma.rs")],
@@ -466,7 +424,6 @@ test fn witness_report_deleted_row_refuses() -> Bool {
     && report_has(lines: r.lines, pattern: "REFUSED unclassified: src/alpha.rs")
 }
 
-// RED through the text route: a retention row on a manifest-declared path is refused by name, exit 1.
 test fn witness_report_roster_row_on_an_emitted_path_refuses() -> Bool {
   let r = self_host_frontier_report_over(
     roster: concat(frontier_roster, [retained_reason_undeclared(path: "src/emitted_in_closure.rs", cause: SeedRetainedIntrinsicSource)]),
@@ -480,7 +437,6 @@ test fn witness_report_roster_row_on_an_emitted_path_refuses() -> Bool {
     && report_has(lines: r.lines, pattern: "REFUSED roster row for a compared path: src/emitted_in_closure.rs")
 }
 
-// RED: a deleted manifest line (the emission no longer declared) -> that file is Unclassified.
 test fn witness_report_deleted_manifest_line_refuses() -> Bool {
   let r = self_host_frontier_report_over(
     roster: frontier_roster,
@@ -493,7 +449,6 @@ test fn witness_report_deleted_manifest_line_refuses() -> Bool {
     && report_has(lines: r.lines, pattern: "REFUSED unclassified: src/emitted_in_closure.rs")
 }
 
-// No observation is exit 2, never a green or a refusal.
 test fn witness_report_missing_inputs_are_no_observation() -> Bool {
   let empty_verdict = self_host_frontier_report_over(roster: frontier_roster, declared_divergent_paths: [], manifest_text: report_manifest, verdict_text: "", observed_text: report_observed)
   let no_observed = self_host_frontier_report_over(roster: frontier_roster, declared_divergent_paths: [], manifest_text: report_manifest, verdict_text: "controls-passed\n", observed_text: "")
@@ -516,8 +471,6 @@ test fn witness_report_census_manifest_is_its_own_standing_not_self_emitted() ->
     && report_has(lines: r.lines, pattern: "generated_census_artifacts=1")
 }
 
-// RED guard for review 82697: hand-maintained hosts are frontier rows but never regen join
-// exemptions. The live roster carries target_invocation_host.rs; the projection must not.
 test fn witness_hand_maintained_hosts_are_rows_but_not_join_exemptions() -> Bool {
   any(xs: seed_retention_frontier_crate_relative_paths(), predicate: fn(p) { p == "src/target_invocation_host.rs" })
     && !any(xs: seed_retention_frontier_top_level_src_basenames(), predicate: fn(b) { b == "target_invocation_host.rs" })

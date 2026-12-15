@@ -23,31 +23,8 @@ import gunbc.machine_intake.fan_observe {
   fan_boot_phase_refused_prefix, fan_boot_phase_taken_prefix, fan_boot_phase_unestablished_host_off_line, fan_observe_admission, fan_write_boot_phase_observation,
 }
 
-// THE REAL-EXECUTION HALF OF test.claim.machine_intake.fan_observe_witness. Every claim here executes
-// the fan step's emitted bash (its credential prelude and its outcome tail, from the model and from the
-// committed fleet-converge.yml) or reads and writes real files, through shell.Exec.RunArgv and
-// extdeps.filesystem.filesystem_io Filesystem. Neither carries a mock_response, and extdeps.shell.exec
-// states why none may: the subject is what bash itself does with the bytes, so a mocked exit status or a
-// mocked file would re-check authored data. Under Hermetic each of these claims refused at its first
-// effect while living beside the pure claims, and so read as red on every hermetic run.
-// They live on the local-repo wet lane instead, enrolled as the triple v2.workflow.floor_route_gap
-// requires (its expectation rows, the WetScheduledClaim rows in v2.workflow.local_repo_wet_terminal
-// local_repo_wet_schedule, and the gunbc.ci.ci_layer_roots exclusion row). The supplied-value half
-// (admission, the step projection, the rendered text) stays hermetic in fan_observe_witness.
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// CONTROL (review round, blocker 1, executed): run the emitted prelude's EARLY FAILURE for real.
-// The claim renders the typed prelude with the SAME builders the step projection embeds, writes it to
-// a claim-private path, and executes it with WIF_ACCESS_TOKEN deliberately unset: the script installs
-// its EXIT trap and then dies at the bearer-token header write under set -u - the exact window this
-// blocker is about. The four temp files are planted beforehand at the paths the prelude COMPUTES -
-// derived from the same stem and the same mtcollins1_fan_credential_fetch_status_suffix constant its
-// own assignments use (RUNNER_TEMP is pinned to the claim's working directory; a hand-typed path here
-// would test nothing - the first version of this claim planted .fetch-status while the constant says
-// -fetch-status, so its pass would have been luck). A sound trap removes all four and an unsafe one,
-// aborted by the unset variable before rm, leaves them; absence is read back through the same file
-// transport, not inferred from the exit code. Nothing real is at risk: no fetch is reached and every
-// planted byte is this claim's own.
 test fn fan_policy_phase_early_failure_specimen_leaves_no_residue() -> Bool {
   let stem = "eh810-fan-trap-specimen"
   let spec_path = concat(stem, ".sh")
@@ -77,16 +54,10 @@ type FanTailOutcome {
   summary: String
 }
 
-// Runs the REAL outcome tail the fan step emits, against a receipt this claim plants, with a claim-private
-// GITHUB_OUTPUT. Returns the tail's exit code and the output file's content. Fixtures are pure: every
-// path is flat or under the receipt's own target/ dir, and all are removed.
 fn fan_boot_phase_tail_outcome(stem: String, receipt: String) -> FanTailOutcome {
   fan_boot_phase_tail_run(stem: stem, receipt: receipt, plant: true, from_yml: false)
 }
 
-// plant: false leaves NO receipt (the missing arm); from_yml: true executes the tail EXTRACTED FROM THE
-// COMMITTED fleet-converge.yml fan step (the lines between its gunbc run and its env:, dedented) instead
-// of the tail rendered from the model, so a stale projection turns the control red.
 fn fan_boot_phase_tail_run(stem: String, receipt: String, plant: Bool, from_yml: Bool) -> FanTailOutcome {
   let spec_path = concat(stem, ".sh")
   let out_path = concat(stem, "-output")
@@ -114,9 +85,6 @@ fn fan_boot_phase_tail_run(stem: String, receipt: String, plant: Bool, from_yml:
   FanTailOutcome { exit_code: run.exit_code, output: out.content, summary: summary.content }
 }
 
-// CONTROL (operator ruling 2026-10-16, executed): a MODELED refusal makes the boot INELIGIBLE. The real
-// refused receipt line (the entry's own prefix) goes through the real emitted tail: the step output
-// says refused, the step exits non-zero, and the boot step's if: demands observed - so it cannot run.
 test fn a_modeled_refusal_makes_the_boot_ineligible_by_execution() -> Bool {
   let refused = fan_boot_phase_tail_outcome(stem: "jc547-fan-refused", receipt: concat(fan_boot_phase_refused_prefix, " cause=jc547-claim-cause raw=[exit=1 stdout=[] stderr=[Error: Unable to establish IPMI v2 / RMCP+ session]]"))
   refused.exit_code != 0
@@ -126,10 +94,6 @@ test fn a_modeled_refusal_makes_the_boot_ineligible_by_execution() -> Bool {
     && string_contains(s: fleet_converge_mtcollins1_boot_step_if_observed, pattern: join(["steps.fan_policy_phase.outputs.", mtcollins1_fan_boot_phase_outcome_output, " == '", mtcollins1_fan_boot_phase_outcome_observed, "'"], ""))
 }
 
-// THE ROUTE (review 81253): the receipt bytes come from the REAL writer fan_write_boot_phase_observation,
-// reached through the real admission route, then go through the real emitted tail. A writer/reader prefix
-// drift, or a writer that stops writing the receipt, turns the paired claims below red. The writer and
-// the tail share one receipt path, so the writer's file is read back and replanted byte-identical.
 fn fan_real_writer_tail_outcome(stem: String, series: FanObservationSeries) -> FanTailOutcome {
   let _ = shell.Exec.RunArgv(program: "bash" as NonEmptyStr, arguments: ["-c", "mkdir -p target"])
   let admittable = filter(managed_hosts(), r => match fan_observe_admission(lookup: managed_host_binding_for(host: r.host as NonEmptyStr)) { FanObserveAdmitted { host: _ } => true  _ => false })
@@ -194,8 +158,6 @@ fn fan_tail_admits_host_off(stem: String, from_yml: Bool) -> Bool {
   o.exit_code == 0 && string_contains(s: o.output, pattern: gunbc_ci_fan_outcome_line(outcome: mtcollins1_fan_boot_phase_outcome_observed))
 }
 
-// The host-off unestablished tag is admitted as an exact first line (the boot then proceeds ONLY because
-// the post-power-on chassis-fan read gates it), from the model's tail and from the committed yml's.
 test fn a_host_off_unestablished_receipt_leaves_the_boot_eligible_by_execution() -> Bool {
   fan_tail_admits_host_off(stem: "jc547-hostoff", from_yml: false) && fan_tail_admits_host_off(stem: "jc547-hostoff-yml", from_yml: true)
 }
@@ -204,8 +166,6 @@ fn host_off_round(index: Int, power_on: Bool) -> FanObservationRound {
   FanObservationRound { observed_at: "2026-10-17T00:00:00Z" as NonEmptyStr, round_index: index, chassis: ChassisPowerRead { power_on: power_on }, chassis_raw: "", thermal: ThermalUnreadable, fans: FanSensorsUnreadable, verbose: SdrVerboseNotRequired }
 }
 
-// The REAL writer (its receipt rides on the outcome's summary): a series whose chassis read off in every round writes the unestablished line; one round on
-// breaks it back to the taken line.
 test fn a_real_writer_host_off_series_is_unestablished_and_boots_by_execution() -> Bool {
   let off = fan_real_writer_tail_outcome(stem: "jc547-real-off", series: FanObservationTaken { rounds: [host_off_round(index: 0, power_on: false), host_off_round(index: 1, power_on: false)], interval: second(5) })
   let mixed = fan_real_writer_tail_outcome(stem: "jc547-real-mixed", series: FanObservationTaken { rounds: [host_off_round(index: 0, power_on: false), host_off_round(index: 1, power_on: true)], interval: second(5) })
@@ -216,19 +176,14 @@ test fn a_real_writer_host_off_series_is_unestablished_and_boots_by_execution() 
     && string_contains(s: mixed.summary, pattern: fan_boot_phase_taken_prefix)
 }
 
-// Refused first line + a verbatim controller answer carrying a forged taken line, a taken-prefixed
-// first line, a missing receipt and an unrecognized line all refuse; only the exact first line admits.
 test fn the_tail_admits_only_an_exact_first_line_by_execution() -> Bool {
   fan_tail_four_refusals(stem: "jc547-exact", from_yml: false) && fan_tail_admits(stem: "jc547-exact-ok", from_yml: false)
 }
 
-// The same specimens against the COMMITTED yml's fan tail: a stale projection reds here.
 test fn the_committed_yml_tail_admits_only_an_exact_first_line_by_execution() -> Bool {
   fan_tail_four_refusals(stem: "jc547-yml", from_yml: true) && fan_tail_admits(stem: "jc547-yml-ok", from_yml: true)
 }
 
-// POSITIVE CONTROL: a receipt opening with the taken prefix exits 0 and writes the observed output, so
-// the boot's if: is satisfiable; an unrecognized line is NOT observed (fail-closed).
 test fn an_observed_reading_leaves_the_boot_eligible_by_execution() -> Bool {
   let observed = fan_boot_phase_tail_outcome(stem: "jc547-fan-observed", receipt: concat(fan_boot_phase_taken_prefix, "\nFanObservation rounds=3"))
   observed.exit_code == 0
@@ -236,12 +191,6 @@ test fn an_observed_reading_leaves_the_boot_eligible_by_execution() -> Bool {
     && fan_boot_phase_tail_outcome(stem: "jc547-fan-unrecognized", receipt: "SomethingElse rounds=3").exit_code != 0
 }
 
-// CONTROL (review 81090): the three status arms fold by REAL EXECUTION - a file saying ok, a file
-// saying anything else, and no file at all land in FetchOk / FetchRefused / FetchStatusUnobserved.
-// Executed, not described: the fold is what decides whether the boot sees a refusal, so its truth is
-// owed as an observation of the reader, not as agreement with its text. Flat paths beside the claim's
-// own working files: the file transport creates no parent directories, and each path is deleted after
-// the read so a rerun starts from the absent arm.
 test fn fan_policy_phase_fetch_status_folds_three_arms_by_real_execution() -> Bool {
   let ok_credential = "eh810-fan-fetch-status-claim-credential"
   let bad_credential = "eh810-fan-fetch-status-claim-other"
@@ -258,13 +207,6 @@ test fn fan_policy_phase_fetch_status_folds_three_arms_by_real_execution() -> Bo
   ok_reads_ok && bad_reads_refused && absent_reads_unobserved && ok_clean.success && bad_clean.success
 }
 
-// M2a THE EXECUTED CONTROL (manager msg_cdf72bcc acceptance 2). The hermetic claims in fan_observe_witness
-// prove what each run-scope capture RENDERS; this one proves the BOOT LANE really passes not_taken to the
-// REAL writer -- bytes through fan_write_boot_phase_observation, read back off disk -- on the exact shape
-// of run 41389794851 (host OFF in every round, nothing undecoded). Host-off is the state that made the
-// conditional skip and left the four boot-5 rows unadmitted; the boot phase must STILL skip it (it is not
-// fitted to decide on), while the standalone mode now reads the repository regardless. If the boot phase
-// ever gains the unconditional read, this claim goes red on the written bytes, not on a comment.
 test fn the_boot_phase_still_skips_the_verbose_read_with_the_host_off_by_execution() -> Bool {
   let o = fan_real_writer_tail_outcome(
     stem: "jc547-m2a-boot-skip",

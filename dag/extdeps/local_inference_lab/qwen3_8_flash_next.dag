@@ -8,22 +8,6 @@ import extdeps.huggingface.hub { HubRepoId, HubModelRepo, hub_repo_https_uri, Hu
 import std.algebra { list_append, length, string_contains }
 import std.list { distinct_by_key }
 
-// THE LOCAL-INFERENCE-LAB QWEN3.8-FLASH-NEXT NVFP4 CHECKPOINT, AS ITS PUBLISHER'S OWN EXTDEPS AUTHORITY.
-// This is the carrier gunbc.plans.flex_supplier_generalization (deleted 2026-11-08) generalization_55 declared and nothing
-// built: "the RentedWeightsPlacement shape generalizes ... over a Hugging Face repo at a pinned
-// revision, and Flash-Next moves from WeightsNamedUnpinned to the pinned revision observed on the
-// image." The row was declared; this module is the destination. The publisher is local-inference-lab,
-// not Alibaba and not vLLM upstream — they can re-quantize and push a new revision tomorrow — so under
-// gunbc.design_argument::single_authority's external-decomposition rule it is its own module, the shape
-// extdeps.radixark.glm_5_3_nvfp4 already establishes for a different publisher's redistribution.
-//
-// WHAT THIS MODULE KNOWS AND WHAT IT DOES NOT (gunbc.design_argument::epistemic_humility). It knows the Hub facts of the artifact: the
-// repository, the exact revision serving runs at, the manifest the model API reports there, and the
-// content digests of the files the engine reads at start. It does NOT assert the quantization method:
-// the engine reports what it LOADED (`quantization=nvfp4_csf`, in the serving startup log, recorded by
-// gunbc.serving.srv1_serving_launch), and the repository NAME containing "NVFP4" is a name, not a
-// standing. Nothing here cites a paper or a release note for "NVFP4".
-
 data qwen3_8_flash_next_hub_repo: HubRepoId = HubRepoId {
   kind: HubModelRepo,
   path: "local-inference-lab/Qwen3.8-Flash-Next-NVFP4-MXFP8-CSF-QAD" as NonEmptyStr,
@@ -45,12 +29,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: [],
 }
 
-// THE PINNED REVISION. It is pinned because the host proves the tree moves: serving downloads by
-// revision, and the same tree was read on srv1's download cache at this revision (blob names matched,
-// 2026-10-25). The manifest is the Hub model API's own answer for this revision — 37 files (an
-// earlier reading here said 39; the complete roster below accounts for every byte of the repository
-// total in 37), 21 of them safetensors — read through the public model API 2026-10-25; the numbers are the API's, not a local
-// walk, and the read record below says so.
 data qwen3_8_flash_next_pinned_revision: NonEmptyStr =
   "dc5b8ab2fa14bc4fecd6886273b7ebc6095662e2" as NonEmptyStr
 
@@ -62,11 +40,6 @@ data qwen3_8_flash_next_manifest: HubCheckpointManifest = hub_checkpoint_manifes
   read_by: "the Hub model API tree for this repo at the revision above, read 2026-10-25; the per-file digests below are the same response's lfs.oid / oid members, and config.json plus the index were independently hashed on srv1's cache the same day and matched" as NonEmptyStr,
 )
 
-// THE TWO SMALL FILES WHOSE BYTES CHANGE ENGINE BEHAVIOR, digested at the pinned revision. config.json
-// is what the loader dispatches its quantization config on; the index's shard map must match the shards
-// on disk. Pinning only the shards would leave a substitution of either undetected by any digest check.
-// config.json is git-stored (its digest is the content digest the API reports alongside the git blob
-// oid, no LFS pointer); the index is LFS-stored, whose Hub `lfs.oid` IS the sha256.
 data qwen3_8_flash_next_config_pin: HubFileDigest = hub_file_digest(
   path_in_repo: "config.json" as NonEmptyStr,
   revision: qwen3_8_flash_next_pinned_revision,
@@ -83,10 +56,6 @@ data qwen3_8_flash_next_index_pin: HubFileDigest = hub_file_digest(
   lfs_stored: true,
 )
 
-// EVERY SAFETENSOR SHARD, digested at the pinned revision. Each `lfs_stored: true` digest is the Hub's
-// own lfs.oid for that file at this revision — the LFS pointer stores the content digest, so a
-// multi-gigabyte shard is pinned from the API response rather than a local hash run. The rows are the
-// API's tree response of 2026-10-25, in path order.
 data qwen3_8_flash_next_shard_pins: List<HubFileDigest> = [
   hub_file_digest(path_in_repo: "tensors/model-00001-of-00021.safetensors" as NonEmptyStr, revision: qwen3_8_flash_next_pinned_revision, bytes: byte_size(count: 5000643504), sha256_hex: "ebf3648c5f4cd1f24e79789e7803498dc4e74cb52515cc515b2d22cf8161953b" as NonEmptyStr, lfs_stored: true),
   hub_file_digest(path_in_repo: "tensors/model-00002-of-00021.safetensors" as NonEmptyStr, revision: qwen3_8_flash_next_pinned_revision, bytes: byte_size(count: 5002792096), sha256_hex: "79a643fc5c024089cecd32ca27dc43e671cbec70ff3628b728909b7656ac43ec" as NonEmptyStr, lfs_stored: true),
@@ -111,14 +80,6 @@ data qwen3_8_flash_next_shard_pins: List<HubFileDigest> = [
   hub_file_digest(path_in_repo: "tensors/model-00021-of-00021.safetensors" as NonEmptyStr, revision: qwen3_8_flash_next_pinned_revision, bytes: byte_size(count: 2700016864), sha256_hex: "48203838f2c76921bddbf1cc51d20a23858c128821a21add55fa1778e5e25283" as NonEmptyStr, lfs_stored: true),
 ]
 
-// THE REMAINING FOURTEEN FILES, so the roster is the revision's COMPLETE file set and a placement can refuse
-// a file the pin does not name. tokenizer.json is LFS-stored (its lfs.oid, from the tree API). The thirteen
-// git-stored files were fetched from the Hub's resolve endpoint at the pinned revision on 2026-11-25; each
-// file's `git hash-object` equalled the blob oid the tree API reports for it, and only then was its sha256
-// taken locally. config.json, fetched the same way, reproduced qwen3_8_flash_next_config_pin's digest,
-// which is the cross-check that the route reads the revision's bytes. The tokenizer and chat template are
-// behavior-bearing (they decide what the model is asked); the license and README rows are pinned only
-// because completeness, not content, is what lets a verifier refuse an extra file.
 data qwen3_8_flash_next_auxiliary_pins: List<HubFileDigest> = [
   hub_file_digest(path_in_repo: ".gitattributes" as NonEmptyStr, revision: qwen3_8_flash_next_pinned_revision, bytes: byte_size(count: 166), sha256_hex: "8237eb95e69c239c1e6d842039e720117d7907478b67433bb16215b2dbc4d002" as NonEmptyStr, lfs_stored: false),
   hub_file_digest(path_in_repo: "LICENSE" as NonEmptyStr, revision: qwen3_8_flash_next_pinned_revision, bytes: byte_size(count: 31799), sha256_hex: "5d11715a16f3072bf7ea3a37832ddc96d461b375e43bfb3f953a04fab2722f10" as NonEmptyStr, lfs_stored: false),
@@ -140,25 +101,10 @@ fn qwen3_8_flash_next_pinned_files() -> List<HubFileDigest> {
   list_append(left: [qwen3_8_flash_next_config_pin, qwen3_8_flash_next_index_pin], right: qwen3_8_flash_next_auxiliary_pins)
 }
 
-// THE WHOLE PIN ROSTER the provision route carries: 21 shards + config.json + the index + the fourteen
-// auxiliary files = all 37 files of the pinned revision. This is the CONSUMER that makes the per-file digests load-bearing:
-// gunbc.serving.serving_provision_derivation's vllm arm puts it into VllmServingProvisionInputs
-// (weights_digests), so a route DOES hold the shard digests a verifier checks against, and the witness
-// test.claim.serving.srv1_serving_launch_witness folds it against the manifest totals below. Without a
-// consumer these rows would be dead text (review 86738); the fold here is the first, cheapest check
-// that the rows and the manifest cannot drift apart silently.
 fn qwen3_8_flash_next_pin_roster() -> List<HubFileDigest> {
   list_append(left: qwen3_8_flash_next_shard_pins, right: qwen3_8_flash_next_pinned_files())
 }
 
-// The roster folded against the manifest: 37 files, one revision everywhere, no path named twice, shard
-// bytes summing EXACTLY to the manifest's safetensors total, and all bytes summing EXACTLY to the
-// repository total. Until 2026-11-25 the roster pinned 23 files and this was a `<=`, with 22986813 bytes
-// unaccounted for; the fourteen auxiliary rows are exactly those bytes, so the equality now holds and a
-// roster that dropped or added a file would fail it. Pure rows — this is
-// decidable without the network, and the witness asserts it. Shards are recognised by the "-of-00021"
-// segment their names carry (config.json and the index do not contain it), so no path-prefix vocabulary
-// is needed here.
 fn qwen3_8_flash_next_pins_cohere() -> Bool {
   let roster = qwen3_8_flash_next_pin_roster()
   let shard_sum = fold(roster, init: 0, f: (acc, d) => if string_contains(s: d.path_in_repo as String, pattern: "-of-00021") { acc + (byte_size_count(b: d.bytes) as Int) } else { acc })

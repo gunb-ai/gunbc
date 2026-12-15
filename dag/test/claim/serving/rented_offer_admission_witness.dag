@@ -148,9 +148,6 @@ fn r_refusal(a: RentedAdmission) -> String {
   }
 }
 
-// POSITIVE CONTROL, ON A SUPPLIED FULLY-READ FIXTURE: an offer read from a rental, a route-facts row
-// whose paths are all located, an operator attestation and an exercised route admit and seal a
-// candidate for that offer.
 test fn a_fully_read_rented_offer_with_an_attested_posture_is_admitted() -> Bool {
   match r_admit(sources: r_sources(request: r_offer_request(), attestations: [r_attestation()], roster: r_roster())) {
     RentedCandidateAdmitted { candidate: c } => (c.offer.id.key as String) == "rented-offer-1"
@@ -158,7 +155,6 @@ test fn a_fully_read_rented_offer_with_an_attested_posture_is_admitted() -> Bool
   }
 }
 
-// NEGATIVE CONTROLS, one per unread fact: each removal alone refuses and names its own cause.
 test fn an_unattested_route_admits_nothing_and_names_the_attestation() -> Bool {
   (r_refusal(a: r_admit(sources: r_sources(request: r_offer_request(), attestations: [], roster: r_roster())))
     == join(["offer rented-offer-1: ", rented_posture_unattested_obligation as String], ""))
@@ -197,10 +193,6 @@ test fn an_unexercised_route_admits_nothing() -> Bool {
     == "the route of offer rented-offer-1 has never been exercised"
 }
 
-// THE INHABITANCE CLAIM: the REAL production sources -- the same value harness_seat evaluates --
-// refuse a replica with the unread rental record, and they hold no roster row, no attestation and no
-// exercise to admit it with. Deleting the harness wiring or supplying fixture sources in production
-// breaks this claim.
 test fn the_production_sources_refuse_a_replica_for_want_of_a_rental_record() -> Bool {
   let sources = rented_production_sources(replica: w_replica)
   (r_refusal(a: r_admit(sources: sources)) == (rented_rental_record_unread_obligation as String))
@@ -271,9 +263,6 @@ fn r_admitted(a: RentedAdmission) -> Bool {
   }
 }
 
-// THE WORK'S SCOPE IS INDEPENDENT OF THE ATTESTATION: with the offer and the attestation fixed, the
-// matching work scope admits and each of a different customer profile, data handling and agreement
-// refuses, because the comparison is between what the work requires and what was attested.
 test fn a_work_scope_matching_the_attestation_admits() -> Bool {
   r_admitted(a: r_scoped_admit(scope: r_scope_with(customer: s_customer_profile(), handling: s_data_handling_profile(), agreement: s_agreement())))
 }
@@ -295,8 +284,6 @@ test fn an_undeclared_work_scope_admits_nothing_and_names_the_declaration() -> B
     == (rented_work_scope_unread_obligation as String)
 }
 
-// AN OFFER READ FOR ONE REPLICA CANNOT PLACE ANOTHER: the reading retains its replica and admission
-// requires it to be the replica being placed.
 fn r_replica_b() -> RentedReplicaIdentity {
   RentedReplicaIdentity { node: w_replica.node, device_index: 1, served_name: w_replica.served_name }
 }

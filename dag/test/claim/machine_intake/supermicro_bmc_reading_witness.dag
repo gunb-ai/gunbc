@@ -29,10 +29,6 @@ import gunbc.machine_intake.supermicro_bmc_reading {
 }
 import extdeps.filesystem.filesystem_io { Filesystem }
 
-// THE H11SSL BMC READINGS, END TO END: each claim runs the unit's committed captures through
-// gunbc.machine_intake.supermicro_bmc_reading (manifest, digest check, every reader of
-// gunbc.bmc.supermicro_bmc_read and the upstream decoders) and asserts what came out. The REDs change one
-// fact of a real capture and show the reading move.
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 fn unit1() -> SupermicroH11sslBmcReading? {
@@ -49,7 +45,6 @@ fn unit2() -> SupermicroH11sslBmcReading? {
   }
 }
 
-// ── ITEM 1: IDENTITY AND FAMILY.
 fn unit1_is_supermicro_aten_01_52_25_by_manager_and_get_device_id_and_agrees_with_the_board(r: SupermicroH11sslBmcReading) -> Bool {
   r.identity_agrees_with_catalog && match r.identity {
       SupermicroIdentityRead { family: FamilyObserved { family: f }, version: v, release_modeled: m, sources: ss } =>
@@ -61,8 +56,6 @@ fn unit1_is_supermicro_aten_01_52_25_by_manager_and_get_device_id_and_agrees_wit
     }
 }
 
-// Unit 2 is licence-locked: no Manager resource, so its family is unobserved and does NOT agree with the
-// catalog, while its CGI page still reads 01.52.00.
 fn unit2_reads_01_52_00_from_the_cgi_with_its_family_unobserved(r: SupermicroH11sslBmcReading) -> Bool {
   !r.identity_agrees_with_catalog && match r.identity {
       SupermicroIdentityRead { family: FamilyUnobserved { discriminator: _ }, version: v, release_modeled: m, sources: ss } =>
@@ -73,7 +66,6 @@ fn unit2_reads_01_52_00_from_the_cgi_with_its_family_unobserved(r: SupermicroH11
     }
 }
 
-// RED: two sources that name different releases disagree, and no version is chosen.
 test fn a_manager_and_cgi_naming_different_releases_disagree() -> Bool {
   match supermicro_bmc_identity(
     manager_body: Present { value: Filesystem.Read(path: "artifacts/bmc/h11ssl-unit1-redfish-2026-10-27/redfish_v1_Managers_1.json").content },
@@ -86,7 +78,6 @@ test fn a_manager_and_cgi_naming_different_releases_disagree() -> Bool {
   }
 }
 
-// RED: a Get Device ID from another manufacturer refuses rather than reading as a Supermicro release.
 test fn a_get_device_id_from_another_manufacturer_refuses() -> Bool {
   match supermicro_bmc_identity(manager_body: none, cgi_generic_body: none, device_id_stdout: Present { value: " 20 01 01 52 02 bf 7c 2b 00 03 1a 25 01 00 00" }) {
     SupermicroIdentityRefused { cause: c } => string_contains(s: c, pattern: "manufacturer")
@@ -95,7 +86,6 @@ test fn a_get_device_id_from_another_manufacturer_refuses() -> Bool {
   }
 }
 
-// RED: a capture whose bytes no longer match the manifest refuses the whole reading.
 test fn a_capture_that_differs_from_its_manifest_digest_refuses_the_reading() -> Bool {
   let tampered = map(supermicro_h11ssl_unit1_captures_2026_10_27, c =>
     if ends_with(s: c.path as String, suffix: "sol-info-1.txt") { BmcCaptureManifestRow { controller: c.controller, read: c.read, observed_at: c.observed_at, operation: c.operation, outcome: c.outcome, path: c.path, digest: "00" as NonEmptyStr, intake_key: c.intake_key } } else { c })
@@ -105,9 +95,6 @@ test fn a_capture_that_differs_from_its_manifest_digest_refuses_the_reading() ->
   }
 }
 
-// ── ITEM 2: LICENCE STANDING. Storage and FirmwareInventory are DCMS-gated; the licence query route does
-// not exist on 01.52.25; the Manager, Memory, Thermal and VirtualMedia resources are served; unit 2's root
-// is refused for any of SUM, DCMS, OOB.
 fn standing_of(r: SupermicroH11sslBmcReading, request: String) -> List<SupermicroResourceStanding> {
   map(filter(r.resources, x => (x.request as String) == request), x => x.standing)
 }
@@ -126,9 +113,6 @@ fn unit2_redfish_root_is_refused_for_any_of_sum_dcms_oob(r: SupermicroH11sslBmcR
   standing_of(r: r, request: "GET /redfish/v1") == [ResourceLicenceRefused { message_id: "Base.v1_4_0.OemLicenseNotPassed", any_of: [SupermicroLicenceSum, SupermicroLicenceDcms, SupermicroLicenceOob] }]
 }
 
-// ── ITEM 3: BOOT. Parameter 5 reads flag-invalid (no override in force), next-boot, EFI, selector 6 (BIOS
-// setup, a selector this model does not write); Redfish agrees: override Disabled, UEFI, BiosSetup, and its
-// AllowableValues carry UsbCd (Supermicro's token) and Floppy (DMTF, not modeled) as kept residue.
 fn unit1_boot_override_reads_the_same_from_ipmi_and_redfish(r: SupermicroH11sslBmcReading) -> Bool {
       match r.boot_ipmi {
         Absent => false
@@ -144,7 +128,6 @@ fn unit1_boot_override_reads_the_same_from_ipmi_and_redfish(r: SupermicroH11sslB
         }
 }
 
-// ── ITEM 4: SENSORS AND EVENTS through the existing SDR decode and the SEL row reader.
 fn decoded_reading(r: SupermicroH11sslBmcReading, name: String) -> List<String> {
   flat_map(r.sdr, x => match x {
     SdrLineDecoded { line: l } => if (l.name as String) == name { [l.reading_text as String] } else { [] }
@@ -161,9 +144,6 @@ fn unit1_sdr_decodes_through_ipmi_sdr_and_the_sel_reads_whole(r: SupermicroH11ss
         }
 }
 
-// ── ITEM 5: INVENTORY. Eight Redfish DIMMs read; the SEL's repeated "Memory Device Disabled" for DIMMH1
-// against Redfish's Enabled is recorded as a disagreement, not resolved. Unit 2's DIMM comes from the
-// licence-free SMBIOS page.
 fn unit1_reads_eight_dimms_and_records_the_dimmh1_disagreement(r: SupermicroH11sslBmcReading) -> Bool {
       r.redfish_dimms.length() == 8
         && all(r.redfish_dimms, a => match a { ObservationEstablished { observed: m } => m.capacity_mib == Present { value: 16384 }  ObservationRefused { cause: _ } => false })
@@ -183,7 +163,6 @@ fn unit2_reads_its_dimm_through_smbios_without_a_licence(r: SupermicroH11sslBmcR
     }
 }
 
-// ── ITEM 6: VIRTUAL MEDIA, OFFERED NOT EXERCISED. CD1 publishes InsertMedia and has nothing inserted.
 fn unit1_offers_cd1_insert_media_with_nothing_inserted(r: SupermicroH11sslBmcReading) -> Bool {
   match r.virtual_media {
       Present { value: ObservationEstablished { observed: o } } =>
@@ -194,8 +173,6 @@ fn unit1_offers_cd1_insert_media_with_nothing_inserted(r: SupermicroH11sslBmcRea
     }
 }
 
-// ── ITEM 7: SOL AND THE SESSION CIPHER. SOL is enabled at OPERATOR on port 623 at 115.2 kbps; of the listed
-// suites 3 and 17, only 3 admits an ADMINISTRATOR session (17's privilege slot is X, unused).
 fn unit1_sol_is_enabled_and_only_cipher_suite_3_admits_admin(r: SupermicroH11sslBmcReading) -> Bool {
       match r.sol {
         Absent => false
@@ -207,8 +184,6 @@ fn unit1_sol_is_enabled_and_only_cipher_suite_3_admits_admin(r: SupermicroH11ssl
         }
 }
 
-// The one suite admitting an administrator is read as the spec's suite 3, RAKP-HMAC-SHA1 with HMAC-SHA1-96 integrity
-// and AES-CBC-128 confidentiality (extdeps.bmc.ipmi ipmi_cipher_suite_table), not as a bare number.
 fn only_suite_3_as_the_spec_assigns_it(admitting: List<IpmiCipherSuiteReading>) -> Bool {
   admitting.length() == 1 && match admitting.first() {
     Present { value: IpmiCipherSuiteListed { suite: s } } => s.id == 3 && s.authentication == RakpHmacSha1 && s.integrity == HmacSha1_96 && s.confidentiality == AesCbc128
@@ -217,8 +192,6 @@ fn only_suite_3_as_the_spec_assigns_it(admitting: List<IpmiCipherSuiteReading>) 
   }
 }
 
-// THE TWO INHABITANCE CLAIMS: each unit's reading is produced ONCE from its committed captures through the
-// whole route, and every item above is asserted on that one reading.
 test fn unit1_reading_holds_every_item() -> Bool {
   match unit1() {
     Absent => false
@@ -243,12 +216,10 @@ test fn unit2_reading_holds_every_item() -> Bool {
   }
 }
 
-// ── INTERFACE REDS: one fact of a real capture changed, at the reader that owns it.
 fn capture(name: String) -> String { Filesystem.Read(path: name).content }
 
 data unit1_ipmitool: String = "artifacts/bmc/h11ssl-unit1-ipmitool-2026-10-27/"
 
-// RED (item 5): with the SEL's slot renamed, the Enabled DIMMH1 has no disabling event and no disagreement.
 test fn without_a_sel_event_naming_the_slot_there_is_no_dimm_disagreement() -> Bool {
   let member = redfish_memory_member_of(body: capture(name: "artifacts/bmc/h11ssl-unit1-redfish-2026-10-27/redfish_v1_Systems_1_Memory_8.json"))
   let real = ipmitool_sel_elist_rows(stdout: capture(name: concat(unit1_ipmitool, "sel-elist.txt")))
@@ -266,7 +237,6 @@ test fn without_a_sel_event_naming_the_slot_there_is_no_dimm_disagreement() -> B
   }
 }
 
-// RED (item 7): with suite 3's privilege slot unused too, no suite admits an administrator.
 test fn with_every_cipher_slot_unused_no_suite_admits_admin() -> Bool {
   let changed = join(split(s: capture(name: concat(unit1_ipmitool, "lan-print-1.txt")), delimiter: ": aXXXXXXXXXXXXXX"), ": XXXXXXXXXXXXXXX")
   match ipmi_cipher_suite_privileges_of_lan_print(stdout: changed) {
@@ -275,8 +245,6 @@ test fn with_every_cipher_slot_unused_no_suite_admits_admin() -> Bool {
   }
 }
 
-// RED (item 3): a valid once-PXE-EFI parameter reads as the modeled PXE selector; a truncated data field
-// has no reading.
 test fn a_valid_pxe_bootparam_reads_as_pxe_and_a_truncated_one_has_no_reading() -> Bool {
   let real = capture(name: concat(unit1_ipmitool, "chassis-bootparam-get-5.txt"))
   let pxe = join(split(s: real, delimiter: "Boot parameter data: 2018000000"), "Boot parameter data: a004000000")
@@ -295,8 +263,6 @@ test fn a_valid_pxe_bootparam_reads_as_pxe_and_a_truncated_one_has_no_reading() 
     }
 }
 
-// RED (item 7): a suite ID the spec table does not list (here 255, outside IDs 0 to 17) is carried as the ID the
-// controller printed, never dropped from the admitting list and never read as a guessed suite.
 test fn an_unlisted_suite_id_is_carried_not_dropped() -> Bool {
   let changed = join(split(s: capture(name: concat(unit1_ipmitool, "lan-print-1.txt")), delimiter: ": 3,17"), ": 255,17")
   match ipmi_cipher_suite_privileges_of_lan_print(stdout: changed) {

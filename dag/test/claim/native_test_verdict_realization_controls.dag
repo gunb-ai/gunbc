@@ -59,24 +59,6 @@ import v2.compiler.self_host.native_test_verdict_realization {
 import v2.extdeps.languages.rust { rust_emit_host_cargo_manifest }
 import v2.std.text { string_eq }
 
-// THE HERMETIC CONTROLS OF THE REALIZATION STEP (roadmap node native-test-verdict-realization, first
-// slice; gunbc.plans.demand_engine_program D15(b),(d),(f)). These hold the five properties that need no
-// host: the roster's admission, the binding's coverage refusals, the shape cargo may be read in as a
-// result, the generator separation that keeps a seed-emitted product and any other emitter's verdict out
-// of this route's keys, and the written target's silence about expectations. None of them measures a
-// verdict: the verdicts are cargo's answer, held by
-// test.claim.native_test_verdict_realization_wet, and neither module consults an interpreter judgment
-// (gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12).
-//
-// The fixtures below are fixtures: names and emitted texts shaped like the real subject, supplied to the
-// step's PURE functions. Each claim states which property of the pure step it discriminates, and each is
-// paired with a case that must hold, so no claim here is satisfiable by a constant.
-//
-// WHY THIS LIVES IN THE ADDRESSABLE test.claim UNIVERSE. It is RUN, by the seed claim route. A
-// src/v2/test/claim carrier gets no executed verdict on the native route after the 2026-12-12 cut -- that
-// route stops at typed and refuses execution -- and having the native route judge one through
-// v2.compiler.eval is exactly the verdict route the ruling stops pursuing. Same standing as
-// test.claim.native_frontier_ceiling_witness, which also witnesses v2 modules from this side.
 
 data control_module: String = "v2.test.claim.logic.native_bool_arm_interpretation"
 data control_fixture: String = "v2.test.fixture.local_verdict_coproduct"
@@ -99,9 +81,6 @@ fn control_row(test: String, emitted_fn: String) -> PerTestEmittedFnBinding {
   PerTestEmittedFnBinding { test: test as NonEmptyStr, emitted_fn: emitted_fn as NonEmptyStr }
 }
 
-// The two members the door emits for this subject, each with the reference rows ITS OWN emitted code
-// carries. The test reaches the helper (same module) and reads the fixture's coproduct (another module), so
-// the fixture is referenced and must be carried; the helper is referenced by name.
 fn control_members() -> List<EmittedMember> {
   [
     EmittedMember {
@@ -120,8 +99,6 @@ fn control_members() -> List<EmittedMember> {
   ]
 }
 
-// A member of the acquired closure that the subject's emitted code never mentions, and one the subject DOES
-// mention but the door refused. The package rule is told apart only by these two.
 fn control_unreferenced_member() -> EmittedMember {
   EmittedMember {
     module: control_unreferenced as NonEmptyStr,
@@ -164,8 +141,6 @@ fn control_evaluation(test: String) -> EvaluationIdentity {
   subject_evaluation_identity(plan: control_plan(test: test), entry: control_module, members: control_names(), compiler_revision: control_revision)
 }
 
-// The product is formed by the step's own pure constructor over observed-shaped facts; a formation that
-// refuses hands back Absent and every claim below then goes false rather than asserting on nothing.
 fn control_product(door_binary_sha256: String) -> Optional<RealizationProductIdentity> {
   match realization_product(
     realization: realization_realization(
@@ -191,10 +166,6 @@ fn control_line(name: String, passed: Bool) -> CargoTestLine {
   CargoTestLine { reported_name: name as NonEmptyStr, passed: passed }
 }
 
-// (1) THE ROSTER'S ADMISSION, through the realization step's own admitted caller of the sealed mint: no
-// rows, a blank test, a blank fn name, a test bound twice and an fn named twice each refuse with their own
-// cause, and the well-formed row admits. These are the node's missing-binding and duplicate-binding
-// controls -- the mint is the only way a roster exists, so a refusal here means no Cargo target and no run.
 test fn the_roster_refuses_empty_blank_and_duplicate_bindings_and_admits_the_well_formed_one() -> Bool {
   let empty_refuses = match realization_roster(module: control_module, rows: []) {
     EmittedFnManifestRefused { cause: EmptyManifest } => true
@@ -229,9 +200,6 @@ test fn the_roster_refuses_empty_blank_and_duplicate_bindings_and_admits_the_wel
   empty_refuses && blank_test_refuses && blank_fn_refuses && duplicate_test_refuses && duplicate_fn_refuses && well_formed_admits
 }
 
-// (2) THE BINDING REFUSES A COVERAGE LIE three ways -- nothing ran, a bound row went unreported, a reported
-// line binds to nothing -- while the same shape with full coverage binds one receipt and one key. The
-// covered case is what makes the three refusals discriminating.
 test fn the_binding_refuses_an_unreported_row_an_unbound_line_and_an_empty_run() -> Bool {
   match realization_roster(module: control_module, rows: roster_rows_of_plans(plans: [control_plan(test: control_test)])) {
     EmittedFnManifestAdmitted { manifest: roster } =>
@@ -287,11 +255,6 @@ test fn the_binding_refuses_an_unreported_row_an_unbound_line_and_an_empty_run()
   }
 }
 
-// (3) ONLY CARGO'S OWN RESULT SHAPE IS READ. `ok` reads as a pass; an `ignored` line, a compiler note that
-// names the very function, and prose containing "test" contribute nothing -- so a note cannot be counted
-// as a verdict, and a line cannot be silently dropped from the coverage check above. A `FAILED` line reads
-// as a result that did not pass, which is what makes the red counterpart a bound verdict rather than an
-// absence.
 test fn only_cargos_own_result_lines_are_read_as_results() -> Bool {
   let stdout = join(
     [
@@ -316,11 +279,6 @@ test fn only_cargos_own_result_lines_are_read_as_results() -> Bool {
   }
 }
 
-// (4) NO SEED-EMITTED PRODUCT AND NO OTHER GENERATOR ANSWERS UNDER THIS KEY. The generator axis is the v2
-// door binary's digest, so the same test's evaluation under a differently-generated product gives a
-// different product-scoped lookup key and a different canonical product, and the v2 key carries the digest
-// of the v2 door binary's own sha256. Serving a seed-emitted crate's verdict here, or any other emitter's,
-// reds on the first conjunct.
 test fn a_differently_generated_product_keys_the_same_evaluation_apart() -> Bool {
   match control_product(door_binary_sha256: control_sha_v2) {
     Absent => false
@@ -347,14 +305,6 @@ test fn a_differently_generated_product_keys_the_same_evaluation_apart() -> Bool
   }
 }
 
-// (5) THE WRITTEN TARGET CARRIES THE DOOR'S BYTES AND STATES NO EXPECTATION. The packaged member file is
-// the door's `emitted` text byte-for-byte; the test-carrying file pulls it in verbatim and its only
-// judgment-bearing text is one `assert!(super::<fn>());` per roster row -- no comparison, no literal, no
-// expectation appears in it (D15(b): no hand-written harness, no second evaluator). The roster manifest is
-// in the same write list, so the target and its fn roster are never observable apart.
-// The four obligations this control carries are asserted separately, so a failure names WHICH one:
-// a byte-for-byte member file, a test target that only asserts the binding, that target stating no
-// expectation, and the roster manifest standing in the same write list.
 fn control_write_list() -> List<RealizationFile> {
   match realization_roster(module: control_module, rows: roster_rows_of_plans(plans: [control_plan(test: control_test)])) {
     EmittedFnManifestAdmitted { manifest: roster } =>
@@ -380,9 +330,6 @@ fn control_test_path() -> String {
   join(["src/", control_subject_stem, ".rs"], "")
 }
 
-// The write list's SHAPE, stated once: one verbatim member file per carried module, and one test-carrying
-// file for the subject module. Split from the byte and text claims below, because a missing file and a
-// mismatched file are different defects -- the first is packaging, the second is spelling.
 test fn the_written_package_carries_one_member_file_per_module_and_one_test_target() -> Bool {
   match control_file(path: control_emitted_path()) {
     Absent => false
@@ -436,21 +383,12 @@ fn file_at(files: List<RealizationFile>, path: String) -> Optional<String> {
   }
 }
 
-// A count the wet claim uses for its coverage control (the roster's row count must equal the subject
-// module's `test fn` population in source), exercised here so the reader that counts is not only ever run
-// in a wet run: a source with two test declarations counts two, and one with none counts zero.
 test fn the_source_test_population_is_counted_from_the_declarations() -> Bool {
   let two = join(["fn helper() -> bool { true }", "test fn a() -> Bool { true }", "test fn b() -> Bool { false }", ""], "\n")
   let no_test_source = join(["fn helper() -> bool { true }", "fn other() -> bool { false }", ""], "\n")
   source_test_fn_count(source: two) == 2 && source_test_fn_count(source: no_test_source) == 0
 }
 
-// THE OTHER HALF OF THE SAME CONTROL, on the plan side (the wet claim's own coverage check). The mint
-// refuses a roster that is empty, blank or duplicate; it cannot see a row naming a fn the module never
-// declares. source_declares_fn is the reading that closes that gap, so it must tell a DECLARATION from a
-// call site: the same name appearing only as an applied callee is not a declaration, and a name in a
-// signature position is. Both cases are exercised, so neither a constant nor a bare substring scan
-// satisfies it.
 test fn a_roster_row_naming_an_undeclared_fn_is_told_from_a_declared_one() -> Bool {
   let declared = join(["fn negate_by_arms(b: bool) -> bool { b }", "", ""], "\n")
   let call_only = join(["fn other() -> bool { negate_by_arms(true) }", "", ""], "\n")
@@ -460,12 +398,6 @@ test fn a_roster_row_naming_an_undeclared_fn_is_told_from_a_declared_one() -> Bo
     && !source_declares_fn(source: unrelated, name: "negate_by_arms")
 }
 
-// (6) THE ACQUISITION PACKAGE, THE REFERENCE SET (D2, fierce-dove-781): a member the subject's emitted code
-// never references contributes no member to the package, no module to lib.rs and no file to the write list,
-// while a refused member the subject never reaches stays OUT of the refusal and is carried as a named record.
-// So the verdict's stated subject is the subject plus the members its emitted code references, and the
-// receipt cannot read wider than what ran. The reference rows are the emitter's own, never a scan of the
-// emitted text -- which is why the fixture below carries rows at all.
 test fn unreferenced_members_are_not_carried_and_unreached_refusals_are_named() -> Bool {
   let members = list_append(left: control_members(), right: [control_unreferenced_member()])
   let refused = [control_refused(member: control_unreferenced, reason: "target_value_expr_reason_transform_shape_invalid")]
@@ -505,10 +437,6 @@ test fn unreferenced_members_are_not_carried_and_unreached_refusals_are_named() 
   }
 }
 
-// (7) THE ACQUISITION PACKAGE, THE HARD HALF: a member the subject's emitted code DOES reference which the
-// door refused refuses the whole run, and the refusal names THAT member with THAT reason. No partial crate,
-// no run with the member missing -- that would run a crate the declared subject is not in and call the
-// result a verdict on the subject.
 test fn a_refusal_the_subject_references_refuses_located() -> Bool {
   let members = [
     EmittedMember {
@@ -532,9 +460,6 @@ test fn a_refusal_the_subject_references_refuses_located() -> Bool {
   }
 }
 
-// (8) THE ACQUISITION PACKAGE, THE MISSING-NAME HALF: a reference the door named no member for refuses the
-// run, located by that identity. "The door named no such member" is never read as "nothing to carry", which
-// is the failure mode that would silently drop a helper and let cargo answer for it.
 test fn a_reference_the_door_named_no_member_for_refuses_located() -> Bool {
   let gone = "v2.test.claim.logic.never_emitted_at_all.Gone"
   let members = [
@@ -551,24 +476,14 @@ test fn a_reference_the_door_named_no_member_for_refuses_located() -> Bool {
   }
 }
 
-// WHERE THE FOUR CLAIMS ABOVE MEET THE STEP: the paths they look up are built from the fixture's own stem
-// data, and the step builds its paths from its own stem rule over the module's dotted name. This is the
-// single point where the two spellings must agree; pinning it here means a failure in the four above says
-// which side moved.
 test fn the_written_paths_use_the_step_s_own_stem_rule() -> Bool {
   string_eq(a: module_file_stem(module: control_module), b: control_subject_stem)
 }
 
-// THE PACKAGE'S SIZE, independently of any path spelling: Cargo.toml, src/lib.rs, one verbatim member file
-// per carried module (two), an include shim for each carried module that is not the subject (one, since the
-// subject's own shim is the first line of its test-carrying file), the subject's test-carrying file, and the
-// roster manifest -- seven, and no more.
 test fn the_written_package_has_exactly_the_seven_files() -> Bool {
   length(xs: control_write_list()) == 7
 }
 
-// THE MEMBER FILE IS IN THE PACKAGE, found by its BYTES and not by its path: so a failure in the path-shaped
-// claims above cannot be confused with the step failing to carry the door's text at all.
 test fn a_file_in_the_package_carries_the_door_bytes_for_the_subject() -> Bool {
   !(for_all(
     xs: control_write_list(),
@@ -577,25 +492,6 @@ test fn a_file_in_the_package_carries_the_door_bytes_for_the_subject() -> Bool {
 }
 
 
-// ---------------------------------------------------------------------------
-// THE LINT ENVELOPE OF THE WRITTEN CRATE: READ FROM ITS OWNER, NOTHING INVENTED.
-//
-// Two facts are pinned here, and neither is a copy of a constant written twice.
-// 1. The written Cargo.toml carries exactly the [lints.rust] entries the ONE owner row declares
-//    (v2.extdeps.languages.rust rust_emit_host_cargo_manifest). That row exists because the Rust
-//    TargetMatchShape wraps every match scrutinee in parens -- a struct-literal scrutinee REQUIRES
-//    them (rust_variant_construct) -- so a bare-identifier scrutinee trips warn-by-default
-//    unused_parens, and a floor that denies warnings turns that into a deterministic cold-build
-//    refusal (CI2-0 2026-08-08, docs/plans/ci2-native-cutover-reobservation.md). Reading it means
-//    the entry leaves all carriers in one edit when TargetMatchShape groups scrutinees conditionally;
-//    restating it would leave a second authority to forget.
-// 2. This crate adds NOTHING of its own. In particular no `dead_code` allowance: the emitted subject
-//    file is compiled only for the test target (the placement crate_lib_text states), so rustc never
-//    sees it as a dead lib item, and v2.std.host_transport HostBuildEnvironment is explicit that a
-//    build flag is policy and "a policy a realization wants is a runtime_row field with its own RED,
-//    never something the ambient shell exported". allow(warnings) is refused outright: the owner row's
-//    own reason says every other lint class stays live so a real defect in emitted code still surfaces.
-// ---------------------------------------------------------------------------
 
 fn control_file_content(files: List<RealizationFile>, path: String) -> String {
   match list_find_first(xs: files, predicate: fn(f) { string_eq(a: f.path as String, b: path) }) {
@@ -604,11 +500,6 @@ fn control_file_content(files: List<RealizationFile>, path: String) -> String {
   }
 }
 
-// THE INHERITED PART, VERBATIM, AND NOTHING ELSE: every entry the owner row declares is in the written
-// manifest word for word; the section header is present because the owner declares entries; and no
-// allowance is invented -- no dead_code entry, no blanket allow(warnings). Dissolve-on: when the owner
-// row's entry is deleted because emitted Rust became lint-clean, `length(xs: entries) >= 1` goes red
-// here and says so; the expectation is deleted with its owner, not worked around.
 test fn the_written_manifest_carries_the_owner_row_allowances_and_invents_none() -> Bool {
   let entries = emitted_rust_lint_allowance_entries()
   let toml = control_file_content(files: control_write_list(), path: "Cargo.toml")
@@ -619,9 +510,6 @@ test fn the_written_manifest_carries_the_owner_row_allowances_and_invents_none()
     && !string_contains(s: toml, pattern: "allow(warnings)")
 }
 
-// THE PROJECTION ITSELF, on texts nobody else writes: a table of two entries projects to those two lines
-// in order, and a manifest with no such table projects to nothing -- so a dissolved owner entry leaves no
-// empty `[lints.rust]` header behind in this crate.
 test fn the_lints_table_projection_reads_entries_and_absence() -> Bool {
   let two = lints_table_entries(
     manifest_text: "[package]\nname = \"x\"\n\n[lints.rust]\na = \"allow\"\nb = \"warn\"\n\n[[bin]]\nname = \"x\"\n"
@@ -639,11 +527,6 @@ test fn the_lints_table_projection_reads_entries_and_absence() -> Bool {
     )
 }
 
-// THE HONEST ANSWER TO dead_code IS PLACEMENT, NOT AN ALLOWANCE (quiet-bear-113, 2026-12-13): the emitted
-// subject file belongs to the TEST target, so its `mod` is declared `#[cfg(test)]`; a packaged helper module
-// that the subject's emitted code CALLS stays a plain `mod`, because the lib build must still compile it.
-// A helper silently moved under cfg(test) would make the lib build lie about what it compiles, so both
-// directions are asserted here.
 test fn the_subject_module_is_declared_only_for_the_test_target_and_a_called_helper_is_not() -> Bool {
   let lib = control_file_content(files: control_write_list(), path: "src/lib.rs")
   string_contains(s: lib, pattern: join(["#[cfg(test)] mod ", control_subject_stem, ";"], ""))

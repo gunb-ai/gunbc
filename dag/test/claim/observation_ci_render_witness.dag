@@ -140,12 +140,6 @@ fn crawl_leaf_subject() -> ObservationSubject {
   }
 }
 
-// THE CAPTURE PREDATES THE FLOOR'S CURRENT SAMPLE. Run 30044816605 was the batched plan/walk floor;
-// its heartbeat read cgroup current, swap and PSI, none of which the one-attempt floor's sample
-// carries any more (its record was replaced when the projection was restored, 2026-09-11 -- see
-// HeartbeatSample). What the capture DID read and the sample still carries is the cgroup charge;
-// every other vital is honestly MeasuredUnavailable with the capture named as the cause, which is
-// what a replay of a real log must say rather than inventing a cpu figure the run never printed.
 data crawl_not_captured_cause: NonEmptyStr = "not captured by run 30044816605" as NonEmptyStr
 
 fn crawl_heartbeat() -> HeartbeatSample {
@@ -341,10 +335,6 @@ test fn w_unmeasured_duration_names_its_cause_rather_than_vanishing() -> Bool {
 }
 
 
-// ---------------------------------------------------------------------------
-// Batch-grain projection
-// ---------------------------------------------------------------------------
-
 fn proj_batch_subject() -> ObservationSubject {
   ObservationSubject {
     segments: [
@@ -463,9 +453,6 @@ test fn w_RED_a_batch_carrying_a_failure_summarises_as_an_anomaly() -> Bool {
     && match line.attention { Anomaly => true, _ => false }
 }
 
-// The seed seam, exercised the way the seed uses it: scalars in, one finished ASCII line out. The
-// two REDs below are the pair that keeps it honest — an all-green batch must not carry an anomaly
-// glyph, and an absent memory reading must not print as a measurement of zero.
 test fn w_the_seed_seam_renders_one_ascii_line_from_scalars() -> Bool {
   let line = ci_batch_summary_text(
     batch_index: 2, batch_label: "witness discovery" as NonEmptyStr,
@@ -479,9 +466,6 @@ test fn w_the_seed_seam_renders_one_ascii_line_from_scalars() -> Bool {
     && !string_contains(s: line, pattern: "[0m")
 }
 
-// The review that produced this asserted only that the green and red lines DIFFER and that the red
-// one says `1 failed` — which stays green if the green line renders the failure glyph, because the
-// texts differ anyway. Assert the exact leading token in both directions instead.
 test fn w_RED_the_green_and_failed_summaries_carry_exactly_their_own_status_token() -> Bool {
   let green = ci_batch_summary_text(
     batch_index: 1, batch_label: "b" as NonEmptyStr,
@@ -498,8 +482,6 @@ test fn w_RED_the_green_and_failed_summaries_carry_exactly_their_own_status_toke
     && red.starts_with(prefix: "[!] ")
 }
 
-// A partition that does not add up to the population is DISCLOSED, never absorbed into an arm. The
-// shipped version reported `0 refused` while 1,078 rows sat deferred in a category it did not carry.
 test fn w_RED_a_partition_that_misses_rows_says_so() -> Bool {
   let short = ci_batch_summary_text(
     batch_index: 1, batch_label: "b" as NonEmptyStr,
@@ -524,7 +506,6 @@ test fn w_RED_the_seed_summary_claims_no_peak_because_it_has_no_batch_scoped_one
   !string_contains(s: line, pattern: "peak")
 }
 
-// The seed supplies no refusal count, so a displayed `0 refused` would be a claim the fold looked.
 test fn w_RED_the_summary_does_not_claim_zero_refused_it_cannot_verify() -> Bool {
   let line = ci_batch_summary_text(
     batch_index: 1, batch_label: "b" as NonEmptyStr,
@@ -543,10 +524,6 @@ test fn w_RED_the_summary_duration_is_labelled_work_not_elapsed_wall() -> Bool {
   string_contains(s: line, pattern: "work")
 }
 
-// The seed reads `routine_rollup_folds`, not the Optional it derives from, so this is the pair that
-// keeps the two from drifting apart: the Bool must agree with the grain at every verbosity. A
-// witness on the Optional alone would have stayed green through the defect that shipped — the seed
-// was calling a function with the wrong parameter and reading the resulting error as `false`.
 fn proj_grain_says_fold(verbose: Bool, quiet: Bool) -> Bool {
   match routine_rollup_grain_for(
     verbosity: resolve_verbosity(env: VerbosityEnv { verbose: verbose, quiet: quiet })
@@ -575,9 +552,6 @@ fn proj_folds_at_batch(e: ObservationEvent) -> Bool {
   }
 }
 
-// The seed transports this verdict instead of restating the rule, so it has to AGREE with the
-// projection it stands in for — that agreement is the whole reason the Rust arm stopped being a
-// second representation. Asserted in both directions against ci_routine_projection itself.
 test fn w_the_transported_fold_verdict_agrees_with_the_projection() -> Bool {
   let pass_event = proj_event(subject: proj_leaf_subject(entry: "dag/a.dag"), transition: Concluded { outcome: Done })
   let fail_event = proj_event(subject: proj_leaf_subject(entry: "dag/b.dag"), transition: Concluded { outcome: Failed { error: "x", output: "" } })
@@ -590,9 +564,6 @@ test fn w_RED_a_pass_folds_and_a_failure_does_not() -> Bool {
   concluded_outcome_folds(passed: true) && !concluded_outcome_folds(passed: false)
 }
 
-// The deferred population sits BESIDE the declared one, so a run that defers rows and disposes of
-// every declared row reconciles clean. Summing deferred in reported a false over-count on a healthy
-// floor run — 9478 declared, 9478 passed, 1084 deferred — and this pins that reading.
 test fn w_RED_deferred_rows_do_not_over_count_against_the_declared_population() -> Bool {
   let text = ci_batch_summary_text(
     batch_index: 0,
@@ -609,7 +580,6 @@ test fn w_RED_deferred_rows_do_not_over_count_against_the_declared_population() 
     && !string_contains(s: text, pattern: "unclassified")
 }
 
-// And a genuine gap still reports: 10 declared, 6 disposed of, deferred irrelevant to that fact.
 test fn w_RED_a_real_partition_gap_still_reports_with_deferred_rows_present() -> Bool {
   let text = ci_batch_summary_text(
     batch_index: 0,
@@ -646,7 +616,6 @@ test fn w_witness_claim_line_from_entry_path_holds() -> Bool {
     && string_contains(s: text, pattern: "FAILED in 1 seconds")
 }
 
-// Pins the 90s minute-switch boundary shared by ci_human_elapsed and the Rust mirror.
 test fn w_witness_claim_duration_minute_switch_boundary_holds() -> Bool {
   let just_under = ci_witness_claim_result_text(
     subject: "test.claim.foo",
@@ -671,11 +640,6 @@ test fn w_RED_human_elapsed_minute_switch_boundary_holds() -> Bool {
     && ci_human_elapsed(d: nanosecond(count: 90000000000)) == "1 minutes"
 }
 
-// THE CAUSE REACHES THE ROW. Before this, a throwing witness rendered `ERROR in <duration>` and
-// the reason it threw -- known at the witness boundary, where InterpError is still typed -- was
-// dropped. The pair is asserted by KEY, not by offset: `cause=` is addressable without counting
-// columns, which is the property that failed when a reader's padding-sensitive pattern silently
-// selected only long identities out of a 142-row population.
 test fn w_witness_claim_line_carries_the_runtime_cause() -> Bool {
   let text = ci_witness_claim_result_text(
     subject: "test.claim.foo",
@@ -688,9 +652,6 @@ test fn w_witness_claim_line_carries_the_runtime_cause() -> Bool {
     && string_contains(s: text, pattern: "cause=no-such-variable")
 }
 
-// THE DISCRIMINATING HALF, and the reason the witness above is not enough on its own: a renderer
-// that appended a CONSTANT cause field would satisfy it. Two rows identical in every argument but
-// the cause must differ, so the field has to be a function of the cause and not decoration.
 test fn w_RED_two_causes_do_not_render_the_same_row() -> Bool {
   let missing_name = ci_witness_claim_result_text(
     subject: "test.claim.foo",
@@ -709,10 +670,6 @@ test fn w_RED_two_causes_do_not_render_the_same_row() -> Bool {
     && !string_contains(s: wrong_type, pattern: "cause=no-such-variable")
 }
 
-// THE THROW IS LOCATED. The detail line names the innermost declaration that was running, the call
-// path out to the claim, and the message, each by key. The literal is the seed mirror's literal
-// too (`render_witness_runtime_error_detail_text_mirror`'s test), so the two cannot drift apart
-// silently.
 test fn w_runtime_error_detail_names_the_raising_declaration() -> Bool {
   let text = ci_witness_runtime_error_detail_text(
     subject: "test.claim.foo",
@@ -727,8 +684,6 @@ test fn w_runtime_error_detail_names_the_raising_declaration() -> Bool {
   text == "//test/claim/foo:w_bar error-at raised_in=inner@dag/test/claim/foo.dag:120 call_path=inner@dag/test/claim/foo.dag:120<-w_bar@dag/test/claim/foo.dag:40 message=type error: expected Int\\ngot Str"
 }
 
-// THE DISCRIMINATING HALF: the same throw raised in a different declaration must render a
-// different `raised_in=`, so the field is a function of the frames and not decoration.
 test fn w_RED_runtime_error_detail_follows_the_innermost_frame() -> Bool {
   let in_inner = ci_witness_runtime_error_detail_text(
     subject: "test.claim.foo",
@@ -749,7 +704,6 @@ test fn w_RED_runtime_error_detail_follows_the_innermost_frame() -> Bool {
     && !string_contains(s: in_other, pattern: "raised_in=inner")
 }
 
-// NO FRAMES IS SAID, NOT LEFT BLANK: an empty `raised_in=` would read as a location.
 test fn w_RED_runtime_error_detail_without_frames_says_unrecorded() -> Bool {
   let text = ci_witness_runtime_error_detail_text(
     subject: "test.claim.foo",
@@ -761,10 +715,6 @@ test fn w_RED_runtime_error_detail_without_frames_says_unrecorded() -> Bool {
   text == "//test/claim/foo:w_bar error-at raised_in=unrecorded call_path=unrecorded elided=3 message=m"
 }
 
-// A CAUSE BELONGS TO A THROW AND TO NOTHING ELSE. Carried as the arm's payload this is nearly
-// tautological -- no other arm has a field to hold one -- but the RENDERER could still have
-// appended something, and a PASSED row that grew a trailing field would break every consumer
-// reading the existing format. This pins that the addition is confined to the arm that needed it.
 test fn w_RED_non_error_rows_carry_no_cause_field() -> Bool {
   let passed = ci_witness_claim_result_text(
     subject: "test.claim.foo",
@@ -783,22 +733,12 @@ test fn w_RED_non_error_rows_carry_no_cause_field() -> Bool {
     && passed == "//test/claim/foo:w_bar                                      PASSED in 230ms"
 }
 
-// THE MAPPER'S ESCAPE HATCH IS NOT SILENT. Five InterpError variants have their own ClaimOutcome
-// arm and cannot reach the cause classifier; if one ever does, the row says so in the same field
-// a real cause uses rather than presenting the throw as an ordinary one. Asserted here because
-// the arm is unreachable TODAY, and an unreachable arm with no evidence is the one that quietly
-// stops meaning anything.
 test fn w_mapped_outcome_escape_renders_its_own_cause() -> Bool {
   ci_witness_runtime_cause_token(cause: WitnessCauseMappedOutcomeEscaped) == "mapped-outcome-escaped"
     && ci_witness_runtime_cause_token(cause: WitnessCauseMappedOutcomeEscaped)
       != ci_witness_runtime_cause_token(cause: WitnessCauseTypeError)
 }
 
-// THE FOUR CAUSES THE MEASURED POPULATION ACTUALLY CARRIES, pinned as distinct tokens. On main
-// f9963a762 the floor reported 65 distinct "signatures" across 142 non-verdict identities because
-// the key was the first twelve words of the message and the message embeds the missing NAME --
-// so `no declaration named X` and `no declaration named Y` counted separately. These four are
-// what that population reduces to once the cause is read from the type instead of the prose.
 test fn w_measured_population_causes_are_four_distinct_tokens() -> Bool {
   let a = ci_witness_runtime_cause_token(cause: WitnessCauseNoSuchVariable)
   let b = ci_witness_runtime_cause_token(cause: WitnessCauseTypeError)
@@ -807,8 +747,6 @@ test fn w_measured_population_causes_are_four_distinct_tokens() -> Bool {
   a != b && a != c && a != d && b != c && b != d && c != d
 }
 
-// A HOST WRITE THAT FAILED IS NOT A TYPE ERROR. The emit_host_identity_cast_native rows reported a
-// permission-denied cache write as `cause=type-error`; the effect failure has its own token.
 test fn w_RED_host_io_failure_is_not_a_type_error() -> Bool {
   ci_witness_runtime_cause_token(cause: WitnessCauseHostIoFailed) == "host-io-failed"
     && ci_witness_runtime_cause_token(cause: WitnessCauseHostIoFailed)
@@ -826,8 +764,6 @@ test fn w_witness_bazel_target_label_normalizes_both_subject_shapes() -> Bool {
     ) == "//src/v2/workflow/required_floor:required_floor_claim_manifest"
 }
 
-// Mirror drift control for S1: a legacy formatter used "PASS"/"FAIL" without the trailing
-// ED and bracket-prefixed families. Either drift reds this witness.
 test fn w_RED_witness_claim_result_rejects_legacy_pass_token() -> Bool {
   let text = ci_witness_claim_result_text(
     subject: "test.claim.foo",
@@ -850,9 +786,6 @@ test fn w_RED_witness_claim_result_rejects_bracket_prefix() -> Bool {
     && !string_contains(s: text, pattern: "[floor-")
 }
 
-// THE ORACLE FOR THE SEED'S SHARED-FILL LINE. The literal is the agreement point: cli_run's
-// render_shared_fill_row_text_mirror asserts the same bytes on the Rust side, so a drift on
-// either side reds one of the two rather than silently forking the format.
 test fn w_shared_fill_row_line_holds() -> Bool {
   ci_shared_fill_row_text(
     cache: "reference_edges",
@@ -875,8 +808,6 @@ test fn w_shared_fill_total_line_holds() -> Bool {
   ) == "[floor-shared-fill] TOTAL fills=9 fill_ms=60000 shared_fill_ms=42000 unattributed_hits=0"
 }
 
-// THE PER-KEY UNATTRIBUTED LINE, both frames: the pair varies only the frame, so a renderer that
-// collapsed them back into one aggregate reds here.
 test fn w_shared_fill_unattributed_line_names_frame_phase_and_key() -> Bool {
   ci_shared_fill_unattributed_text(
     frame: UnattributedHitOutsideFold,
@@ -894,10 +825,6 @@ test fn w_shared_fill_unattributed_line_names_frame_phase_and_key() -> Bool {
     ) == "[floor-shared-fill-unattributed] frame=in-claim-without-fill phase=claim cache=cross_claim_pure_share key=prepare_grammar hits=40"
 }
 
-// THE DISCRIMINATING HALF. The line above would read identically for a fill whose cost really is
-// its payer's, so the verdict has to be exercised where it changes: one module reading a fill is
-// a removable cost, two is not, and a fill paid before any claim ran is neither. A single Bool
-// over "is it shared" could not separate the third state from the first.
 test fn w_shared_fill_disposition_separates_three_states() -> Bool {
   shared_fill_disposition(
     payer: SharedFillPaidByClaim { qualified: "test.claim.foo.w_bar" },
@@ -913,18 +840,11 @@ test fn w_shared_fill_disposition_separates_three_states() -> Bool {
     ) == SharedFillOutsideFold
 }
 
-// RED CONTROL: preparation cost must not be readable as a witness's removable cost. If the
-// payer arm were ever dropped and the count consulted alone, an outside-fold fill with several
-// consumers would classify shared and a lone one exclusive — both of which would license a
-// paring conversation about a cost no witness owns.
 test fn w_RED_outside_fold_fill_is_not_classified_as_a_module_cost() -> Bool {
   shared_fill_disposition(payer: SharedFillPaidOutsideFold, consumer_modules: 1)
     != SharedFillExclusiveToOneModule
 }
 
-// THE POINT OF THE SPLIT, ASSERTED RATHER THAN DESCRIBED. An enrolled row failing as enrolled
-// must NOT render the token a genuine regression renders, and a console scan for FAILED must
-// stop matching it -- that second half is the one that was missing, so it gets its own conjunct.
 test fn w_known_red_is_not_spelled_as_failed() -> Bool {
   let held = ci_witness_claim_result_text(
     subject: "test.claim.foo",
@@ -944,8 +864,6 @@ test fn w_known_red_is_not_spelled_as_failed() -> Bool {
     && held != genuine
 }
 
-// Every non-passing outcome used to render one token. Each arm now renders its own, so a
-// NotBool and a RuntimeError are distinguishable on the console without reading the summary.
 test fn w_every_verdict_arm_renders_a_distinct_token() -> Bool {
   let t0 = ci_witness_outcome_token(verdict: WitnessPassed)
   let t1 = ci_witness_outcome_token(verdict: WitnessFailed)

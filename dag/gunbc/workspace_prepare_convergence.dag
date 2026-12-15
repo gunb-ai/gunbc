@@ -24,8 +24,6 @@ import gunbc.workspace_offer_producer { WorkspaceOfferTerms, WorkspaceHostOfferA
 import gunbc.workspace_preparation { workspace_prepare_recorded_intent, WorkspacePreparationRecorded, WorkspacePreparationUnmet }
 import gunbc.workspace_allocation_convergence { WorkspaceConvergenceObservation, WorkspaceConvergenceObserved, WorkspaceConvergenceUnobserved, workspace_convergence_observe }
 
-// One host's admitted offer, joined with the commercial terms and route facts the preparation
-// policy supplies for it. The host-local readings stay on the host that took them.
 type WorkspacePreparationEvidence {
   admission: WorkspaceHostOfferAdmission
   terms: WorkspaceOfferTerms
@@ -45,8 +43,6 @@ type WorkspacePreparationPolicy {
 }
 type WorkspaceProducedField { offers: List<FieldRequest<NonEmptyStr>>, routes: List<OfferRouteRow<NonEmptyStr>>, unmet: List<NonEmptyStr> }
 
-// Preparation enters the same sealed convergence basis as the existing plan/apply path. It never
-// acquires a hold or starts a VM. Empty commissioning evidence cannot manufacture a provider offer.
 fn workspace_prepare_convergence_at_observed_clock(store: FabricStorageBinding, cells: FabricAllocationStore,
   request: WorkspaceRequest, attempt: FabricIdentity<NonEmptyStr, ExecutionAttemptKey>,
   evidence: List<WorkspacePreparationEvidence>, policy: WorkspacePreparationPolicy,

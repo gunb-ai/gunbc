@@ -10,20 +10,6 @@ import gunbc.fleet.provider_acquisition { ProviderResourceAcquisition }
 import gunbc.machine_intake.subject { UnitKey, UnitKeyRefusalCause, UnitKeyStanding }
 import gunbc.guarantee_stall { NextRungTrigger, climbs_when }
 
-// WHAT SUPPLIES A FLEET HOST, as a fact separate from what the host is FOR. Backing, provisioning and
-// service intent were one fact in practice -- a CI host was assumed to be an owned machine with a BMC
-// to converge and an OS to install -- and the assumption made a rented guest owe operations it has no
-// subject for. Backing answers only "what physical or provider resource is this host", and the
-// facts a rented guest is entitled to travel WITH it, because they are the provider's offer rather
-// than anything this repository observes: an Altra package's thread count is not a CAX guest's vCPU
-// allocation, and nested virtualization is a property of the provider's product, not of the silicon
-// underneath it. What the running guest actually exposes is an observation, carried downstream of
-// adoption, never authored here.
-//
-// This module enumerates no provider. A provider's adapter (gunbc.fleet.hetzner_cloud_guest) builds a
-// GuestEntitlement from that provider's cited catalog row, so adding a provider is a new adapter
-// beside the others and never a new arm here.
-
 type GuestEntitlement {
   offer: DeclarationRef
   architecture: Architecture
@@ -34,68 +20,22 @@ type GuestEntitlement {
   self_identity_url: String
 }
 
-// THE EXACT PROVIDER RESOURCE. An operation is bound to a provider's resource identifier, never to
-// the display name the provider shows, because a display name can be edited, reused or duplicated.
-// The binding IS the acquisition (gunbc.fleet.provider_acquisition): the identifier, the account it is held
-// under and the credential that drives it arrive together, so no consumer pairs one server's id
-// with another account's credential. A host enrolled before its acquisition is recorded carries that
-// as a typed obligation naming what would ground it (gunbc.design_argument::epistemic_humility), so adoption refuses on it
-// instead of guessing.
 type ProviderResourceBinding
   = ProviderResourceAwaited { read_obligation: NonEmptyStr }
   | ProviderResourceAcquired { acquisition: ProviderResourceAcquisition }
 
-// TWO INDEPENDENT FACTS ABOUT AN OWNED MACHINE, which one fused enum used to state as one. HOW IT IS
-// CONTROLLED and HOW ITS OPERATING SYSTEM ARRIVES are separate: an Ampere Altra server is controlled
-// over a BMC and installed over that BMC's virtual media; a DGX Spark appliance has no BMC and
-// provisions itself through its own first boot; and a diskless Altra board is controlled over a BMC
-// yet receives no install at all, because its OS is a RAM image it boots from. The fused arms could
-// not say the third (a BMC-controlled host owing no install), and a consumer keyed on the fused arm
-// answered one fact from the other. Each consumer keys on exactly the fact it asks about: BMC
-// credential convergence and the enrolled control route on the control route, the install phases and
-// the converge realization on the delivery. A provider guest has no constructor here because its OS
-// always arrives as the provider's image and its control is the provider's API -- that is what
-// ProviderGuest means -- so a rented guest owing a BMC operation cannot be written.
 type OwnedControlRoute
   = Bmc
   | NoOutOfBand
 
-// InstalledViaNetworkBoot is the fourth way: the machine is booted ONCE over the network from the site
-// PXE edge, which serves the installer and its seed, and the boot order returns to the disk by itself
-// because it was a one-shot override, not a permanent setting. It is a different arm from
-// InstalledViaVirtualMedia rather than a flag on it, because the two differ in every fact a consumer asks
-// about the medium: virtual media mounts an image the BMC presents as a device, so the installer's block
-// device is the BMC's gadget and no network seed is involved, while a network boot takes its image and its
-// seed from the edge and pins the disk to erase by reported identity (gunbc.provisioning.install_target_disk),
-// an authorization the virtual-media route does not carry. The BMC is still required -- somebody has to
-// order the one-shot PXE boot and read the override back (gunbc.host.managed_host_boot_once) -- so a
-// network-installed machine with no out-of-band route has no route to run its install either.
 type OwnedOsDelivery
   = InstalledViaVirtualMedia
   | InstalledViaNetworkBoot
   | ApplianceImage
   | RamImageBoot
 
-// HOW THE TWO FACTS ARE PAIRED. They stay independent by ruling (merry-fox-82, 2026-10-22) and every
-// consumer still keys on exactly the one it asks about -- but the PAIR is not free to write. An OS
-// installed over virtual media is delivered THROUGH a BMC, so {NoOutOfBand, InstalledViaVirtualMedia}
-// names no route that can run its install, and that combination now has NO CONSTRUCTOR anywhere: the
-// type is sealed to this file, and the pairs the fleet can have are spelled once, below, each named for
-// the route whose capability the medium needs. A route's constructors ARE its media capability, so no
-// call site can pair a delivery with a route that lacks the medium to run it. Rung
-// (gunbc.design_argument::guarantee_ladder): STRUCTURALLY IMPOSSIBLE, restored 2026-11-11 at the first
-// non-BMC delivery medium (PXE), which is also what retired gunbc.rung_drop::
-// owned_provisioning_impossible_pair_admitted_at_enrolment -- the call-site refusal that stood in for this
-// is gone with it, because a check over a pair that cannot be written is a stall, not a guarantee.
-// Splitting the medium out of delivery alone was not sufficient and is not what happened: the language
-// gives a coproduct's constructor namespace to one module per arm name, and RamImageBoot is admissible to
-// BOTH routes, so a per-route delivery type would name one fact twice and re-fuse the axis the
-// decomposition above separated. RESIDUAL LIMIT, stated not hidden: the seal's exemption is FILE-scoped,
-// so a pair literal remains writable inside this file; the constructor table below is the one audit point.
 type OwnedProvisioning sole_constructor { control: OwnedControlRoute, delivery: OwnedOsDelivery }
 
-// WHAT THE BMC ROUTE CAN DO TO A MACHINE: it can reach the machine out of band, so it can mount an image
-// over its virtual media, and it can boot it into a RAM image the machine holds.
 fn provisioning_over_bmc_via_virtual_media() -> OwnedProvisioning {
   OwnedProvisioning { control: Bmc, delivery: InstalledViaVirtualMedia }
 }
@@ -104,19 +44,10 @@ fn provisioning_over_bmc_via_ram_image() -> OwnedProvisioning {
   OwnedProvisioning { control: Bmc, delivery: RamImageBoot }
 }
 
-// WHAT THE BMC ROUTE CAN DO TO A MACHINE, third way: it can order a ONE-SHOT network (PXE) boot override and
-// read the boot setting back, leaving the machine to install from the edge's own installer onto its own disk.
-// This is the medium PXE 2c dispatches for srv15 (bobo). It needs a hand on the machine -- someone to order
-// the override and to vouch that the machine really booted it -- so it exists ONLY under the Bmc route and has
-// no self-installed twin: `provisioning_self_*` deliberately has no network-boot name, which is why the
-// {NoOutOfBand, InstalledViaNetworkBoot} pair can no longer be spelled.
 fn provisioning_over_bmc_via_network_boot() -> OwnedProvisioning {
   OwnedProvisioning { control: Bmc, delivery: InstalledViaNetworkBoot }
 }
 
-// WHAT A HOST WITH NO OUT-OF-BAND CONTROL CAN DO ABOUT ITS OWN OS: only what it can do to itself at its
-// own boot -- install from its appliance image, or boot the RAM image it already holds. There is no
-// second name here for a medium that needs a hand on the machine, and that absence is the guarantee.
 fn provisioning_self_installed_from_appliance_image() -> OwnedProvisioning {
   OwnedProvisioning { control: NoOutOfBand, delivery: ApplianceImage }
 }
@@ -125,8 +56,6 @@ fn provisioning_self_booted_ram_image() -> OwnedProvisioning {
   OwnedProvisioning { control: NoOutOfBand, delivery: RamImageBoot }
 }
 
-// THE TWO READERS OF THE PAIR, for consumers that key on one of its facts. They exist so a consumer names
-// the fact it asks about instead of reaching through a sealed type's fields.
 fn owned_provisioning_control(provisioning: OwnedProvisioning) -> OwnedControlRoute {
   provisioning.control
 }
@@ -136,22 +65,9 @@ fn owned_provisioning_delivery(provisioning: OwnedProvisioning) -> OwnedOsDelive
 }
 
 type HostBacking
-  // The `unit` fact is the host-to-hardware allocation: the UnitKey this owned machine
-  // is bound to. It is an Optional because a backing row exists the moment a machine is
-  // provisioned, but its board serial (the identity that grounds the UnitKey) is only
-  // read on first out-of-band observation. Absent means "no board-serial observation has
-  // been taken for this row"; Present carries bind_unit_key's standing, which itself keeps
-  // UnitKeyBound from UnitKeyRefused (a read serial that duplicates or contradicts is a
-  // different fact from a never-read one). An owned machine whose serial was read and found
-  // duplicated is not the same fact as one never read.
   = OwnedMachine { provisioning: OwnedProvisioning, unit: UnitKeyStanding? }
   | ProviderGuest { route: ProviderRoute, entitlement: GuestEntitlement, resource: ProviderResourceBinding }
 
-// HOW A HOST'S RUNNER PROGRAM REACHES IT. A host whose OS carries mutable state is converged in place
-// (ConvergeApplied: the SSH-applied knobs of gunbc.host.host_converge). A host that boots a RAM image
-// holds no state a converge could apply or re-read, so the same slots and knobs are inputs to the image
-// build instead (ImageBaked). The partition is exhaustive over OwnedOsDelivery, so a new delivery does
-// not compile until it names its arm: a host can neither be converge-applied by accident nor dropped.
 type ConvergeRealization
   = ConvergeApplied
   | ImageBaked
@@ -160,9 +76,6 @@ fn backing_converge_realization(backing: HostBacking) -> ConvergeRealization {
   match backing {
     OwnedMachine { provisioning: OwnedProvisioning { control: _, delivery: d }, unit: _ } => match d {
       InstalledViaVirtualMedia => ConvergeApplied
-      // A network-installed host keeps its OS on its own disk and carries mutable state a converge both
-      // applies and re-reads, exactly as a virtual-media-installed one does. What differs between them is
-      // the medium of the install, not whether the result is convergeable.
       InstalledViaNetworkBoot => ConvergeApplied
       ApplianceImage => ConvergeApplied
       RamImageBoot => ImageBaked
@@ -171,10 +84,6 @@ fn backing_converge_realization(backing: HostBacking) -> ConvergeRealization {
   }
 }
 
-// THE ONE RULE FOR WHETHER A BACKING CAN HOST THE FLEET'S MICROVM EXECUTION PATH, before anything is
-// observed: an owned machine can (its readiness is then observed), and a provider guest can only when
-// its offer permits nested virtualization. Present names the cited offer that forbids it. Adoption,
-// fabric supply and the runner-executor population all read this, so no consumer restates it.
 fn backing_microvm_forbidding_offer(backing: HostBacking) -> DeclarationRef? {
   match backing {
     OwnedMachine { provisioning: _ } => none
@@ -183,45 +92,19 @@ fn backing_microvm_forbidding_offer(backing: HostBacking) -> DeclarationRef? {
   }
 }
 
-// THE UNIT-KEY ALLOCATION, read off an owned machine's backing row. This is the join between fleet
-// identity (the HostIdentity that owns the row) and the physical unit it is bound to. A board swap is
-// a change to the row's `unit` standing, and it is what makes a receipt bound to the old unit refuse
-// against the new one. The three outcomes are kept distinct -- resolved (the serial was read and
-// uniquely bound a key), refused (it was read but the standing is UnitKeyRefused, carrying its cause),
-// and unobserved (no board-serial observation has been taken for this row) -- because each has a
-// different remedy: resolved is the only outcome from which a unit may be resolved, a refused row
-// refuses with its cause, and an unobserved row names the read obligation.
 type HostUnitAllocationStanding
   = HostUnitResolved { unit: UnitKey }
   | HostUnitRefused { cause: UnitKeyRefusalCause }
   | HostUnitUnobserved {
-      // gunbc.design_argument::guarantee_ladder: A FRONTIER BELOW CEILING NAMES ITS NEXT-RUNG TRIGGER ON A CARRIER, NOT IN PROSE.
-      // The old field was a NonEmptyStr the fold matched with `_` -- an obligation only a reader
-      // of this file could see. The carrier is the repository's own NextRungTrigger (gunbc.guarantee_stall):
-      // the capability names the observation that lifts the row out of unobserved, and `awaiting`
-      // stays empty because no OTHER LANE is owed -- the producer is the machine-intake arrival lane:
-      // the same identity_bind_provisional derivation gunbc.machine_intake.arrival_converge runs for
-      // mtcollins1/mtjade1 (it derives the UnitKey from committed FRU and SMBIOS captures). srv1-4's
-      // serials are NOT invented (their observation is the named frontier); when that read lands, the
-      // row flips from Unobserved{trigger} to Resolved/Refused at the next bind_unit_key.
       trigger: NextRungTrigger,
     }
   | HostUnitNotOwned
 
-// Provider guests are not physical machines: they carry no UnitKey, and that is correct -- there is
-// no board serial to read. They are therefore neither resolved nor unobserved.
 fn resolve_host_unit(backing: HostBacking) -> HostUnitAllocationStanding {
   match backing {
     OwnedMachine { provisioning: _, unit: unit_standing } =>
       match unit_standing {
         Absent => HostUnitUnobserved {
-          // THE TRAVELLING FORM OF THE OBLIGATION: what observation lifts this row out of
-          // unobserved, and who produces it. The capability names the read; the producer is the
-          // machine-intake arrival lane -- gunbc.machine_intake.arrival_converge's
-          // identity_bind_provisional derives the UnitKey from committed FRU and SMBIOS captures
-          // (that is how mtcollins1/mtjade1 got theirs), and srv1-4 reach it the same way once
-          // their observation is taken. `awaiting: []` because no other lane is owed first
-          // (climbs_when, not climbs_when_awaiting); NO SRV SERIAL IS INVENTED meanwhile.
           trigger: climbs_when("read the owned host's board serial (SMBIOS type 2, or the FRU through its controller) and run bind_unit_key on it, as gunbc.machine_intake.arrival_converge identity_bind_provisional does for the enrolled machines that already have one"),
         }
         Present { value: standing } =>
@@ -231,10 +114,6 @@ fn resolve_host_unit(backing: HostBacking) -> HostUnitAllocationStanding {
           }
       }
     ProviderGuest { route: _, entitlement: _, resource: _ } =>
-      // A provider guest is not a physical machine: there is no board serial to read and no unit to
-      // bind, so the allocation is not "unobserved" (which would owe a read) and not "refused" (which
-      // would carry a cause) -- it is simply not an owned machine. Naming it keeps a refactor that
-      // reclassified a rented guest as a unit visible.
       HostUnitNotOwned
   }
 }
