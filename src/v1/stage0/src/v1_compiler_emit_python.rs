@@ -651,7 +651,7 @@ pub fn emit_py_typed_item(
         let env = scope.type_env.clone();
         let item_text = crate::v1_compiler_infer_env::authored_name(env.clone(), item.clone());
         match item.module_item_kind.clone() {
-            ParsedModuleItemKind::ModuleItemTypeDeclaration => {
+            crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration => {
                 if crate::v1_compiler_emit_core_support::is_type_def_item(item.clone()) {
                     emit_py_type_def_from_connective(item.clone(), env.clone())
                 } else {
@@ -682,7 +682,8 @@ pub fn emit_py_typed_item(
                     }
                 }
             }
-            ParsedModuleItemKind::ModuleItemFunction => match item.body.clone() {
+            crate::v1_std_core::ParsedModuleItemKind::ModuleItemFunction => match item.body.clone()
+            {
                 Some(fn_body) => {
                     if ((item.uses.clone().len() as i64) > 0) {
                         emit_py_func_def(
@@ -710,26 +711,28 @@ pub fn emit_py_typed_item(
                     "function item carries no body".to_string(),
                 ),
             },
-            ParsedModuleItemKind::ModuleItemDataValue => match item.type_annotation.clone() {
-                Some(anno) => match item.body.clone() {
-                    Some(value_expr) => emit_py_data_def(
-                        item_text.clone(),
-                        anno.clone(),
-                        value_expr.clone(),
-                        registry.clone(),
-                        scope.clone(),
-                    ),
+            crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue => {
+                match item.type_annotation.clone() {
+                    Some(anno) => match item.body.clone() {
+                        Some(value_expr) => emit_py_data_def(
+                            item_text.clone(),
+                            anno.clone(),
+                            value_expr.clone(),
+                            registry.clone(),
+                            scope.clone(),
+                        ),
+                        std::option::Option::None => emit_py_item_refusal(
+                            item_text.clone(),
+                            "data item carries no value".to_string(),
+                        ),
+                    },
                     std::option::Option::None => emit_py_item_refusal(
                         item_text.clone(),
-                        "data item carries no value".to_string(),
+                        "data item carries no declared type".to_string(),
                     ),
-                },
-                std::option::Option::None => emit_py_item_refusal(
-                    item_text.clone(),
-                    "data item carries no declared type".to_string(),
-                ),
-            },
-            ParsedModuleItemKind::ModuleItemService => {
+                }
+            }
+            crate::v1_std_core::ParsedModuleItemKind::ModuleItemService => {
                 if ((item.children.clone().len() as i64) == 0) {
                     emit_py_item_refusal(
                         item_text.clone(),
@@ -739,14 +742,16 @@ pub fn emit_py_typed_item(
                     emit_py_service_def(item.clone(), registry.clone(), env.clone())
                 }
             }
-            ParsedModuleItemKind::ModuleItemResource => {
+            crate::v1_std_core::ParsedModuleItemKind::ModuleItemResource => {
                 emit_py_resource_def(item.clone(), env.clone())
             }
-            ParsedModuleItemKind::ModuleItemUnrecognized => emit_py_item_refusal(
-                item_text.clone(),
-                "item form carries no item kind".to_string(),
-            ),
-            ParsedModuleItemKind::NotAModuleItem => emit_py_item_refusal(
+            crate::v1_std_core::ParsedModuleItemKind::ModuleItemUnrecognized => {
+                emit_py_item_refusal(
+                    item_text.clone(),
+                    "item form carries no item kind".to_string(),
+                )
+            }
+            crate::v1_std_core::ParsedModuleItemKind::NotAModuleItem => emit_py_item_refusal(
                 item_text.clone(),
                 "node in module-item position was not constructed by an item constructor"
                     .to_string(),
