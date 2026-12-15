@@ -1071,8 +1071,7 @@ fn layout_modules_beneath(
 }
 
 /// THE DECISION SEAM for a failed reference-walker reading (loader hardening, node
-/// namespace-reference-derived-closure, still-cat-267; manager approvals msg_5c6038e1,
-/// msg_8cfc7aa2). A file's qualified references are dependency edges, so an imports-only
+/// namespace-reference-derived-closure). A file's qualified references are dependency edges, so an imports-only
 /// admission after a walker failure silently narrows the program: the modules a file reaches
 /// only through qualified use would never be acquired. This seam answers Err (located) at
 /// HEAD; the RED twin below executes its base behaviour (Ok, imports-only).
