@@ -179,12 +179,7 @@ fn observe_release_tree_receipt(success: Bool, body: String, error: NonEmptyStr)
     } else if dig == "" {
       TreeReceiptMalformed { detail: "the tree receipt carries no installed_digest line, so the copy recorded nothing about the bytes it installed" as NonEmptyStr }
     } else {
-      match release_record_identity_admission(revision: rev, digest: dig) {
-        ReleaseRecordIdentityRefused { cause } =>
-          TreeReceiptMalformed { detail: join(["the tree receipt names bytes the record identity law does not admit: ", cause], "") as NonEmptyStr }
-        ReleaseRecordIdentityAdmitted { source_revision, artifact_digest } =>
-          TreeReceiptObserved { revision: source_revision, installed_digest: artifact_digest }
-      }
+      TreeReceiptObserved { revision: rev as NonEmptyStr, installed_digest: dig as NonEmptyStr }
     }
   }
 }
