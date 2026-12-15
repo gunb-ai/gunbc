@@ -11,3 +11,9 @@
 - Battery at 08f122ebc37 (bin 51033e492c…, lane/bin/p3f): module :all 75H/0D/0U wet; deferral-freeze :all 18H/0bad; reconciliation :all 14H/0bad; census 0H/1D (above); consumer //v2 witness_admission native-route runs IN FLIGHT (native test route is the correct route for src/v2 claims; GITHUB_SHA set).
 - Lane: all heavy runs from target/native-lane (wt-native-src@head, wt-main@origin/main, bin/{p3,p3f,mainb}); /tmp superseded.
 - pkill SELF-MATCH BIT AGAIN (pkill -f pattern that's in own cmdline) — always bracket patterns.
+
+## 2026-12-15 round-3 FINAL: head 584bdc646ef sent for re-review (msg to keen-otter; receipt issuecomment-7726616073)
+- Derivation claim HELD 18705; module :all 76H/0/0; deferral-freeze 18H; reconciliation 14H. Bins: 296bf10319bd@584bdc646ef, 51033e492c50@08f122ebc37, mainb@8a048796ce (main control: census UNOBSERVED pre-existing).
+- Census residual DNH pre-existing (expectation-frontier Filesystem 54/6) — disclosed, not credited, not fixed.
+- src/v2 consumer claim native-route refuses pre-claim — disclosed; merry-bat asked (msg_a1846f2e) for canonical instrument.
+- Awaiting: keen-otter re-review; merry-bat answer; #17701 (still OPEN).
