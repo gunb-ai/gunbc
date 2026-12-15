@@ -423,6 +423,16 @@ data fleet_visudo_binary_path: NonEmptyStr = visudo_binary_path
 
 data fleet_install_binary_path: NonEmptyStr = "/usr/bin/install"
 
+// ln JOINED THE ROSTER BY OPERATOR DECISION 2026-12-12 (escalation msg_8b80b757, relayed
+// msg_edad5293): the runner grant gains EXACTLY ONE command, used ONLY as
+// `sudo -n ln -T -- <stage> <lock>` — the -T is the point: it refuses a directory at the
+// destination instead of descending into it, giving the deployment-execution lock's
+// exact-destination create-only placement that no other rostered word can give (install
+// unlinks the destination first; see the snapshot-copy note above). Nothing else may
+// spell ln through this grant; the lease module's sequence and its roster-enforcing
+// stand-in hold that.
+data fleet_ln_binary_path: NonEmptyStr = "/usr/bin/ln"
+
 data fleet_systemctl_binary_path: NonEmptyStr = "/usr/bin/systemctl"
 
 data fleet_tailscale_binary_path: NonEmptyStr = "/usr/bin/tailscale"
@@ -493,6 +503,7 @@ type CiRunnerSudoBinary
   | SudoNfct
   | SudoCp
   | SudoMv
+  | SudoLn
   | SudoStat
   | SudoLs
 
@@ -512,6 +523,7 @@ fn ci_runner_sudo_binary_path(b: CiRunnerSudoBinary) -> NonEmptyStr {
     SudoNfct => fleet_nfct_binary_path
     SudoCp => fleet_cp_binary_path
     SudoMv => fleet_mv_binary_path
+    SudoLn => fleet_ln_binary_path
     SudoStat => fleet_stat_binary_path
     SudoLs => fleet_ls_binary_path
   }
@@ -533,6 +545,7 @@ fn ci_runner_sudo_binary_probe(b: CiRunnerSudoBinary) -> SudoNopasswdProbeKind {
     SudoNfct => NopasswdExecuteCheck { check_argv: "--version" }
     SudoCp => NopasswdExecuteCheck { check_argv: "--version" }
     SudoMv => NopasswdExecuteCheck { check_argv: "--version" }
+    SudoLn => NopasswdExecuteCheck { check_argv: "--version" }
     SudoStat => NopasswdExecuteCheck { check_argv: "--version" }
     SudoLs => NopasswdExecuteCheck { check_argv: "--version" }
   }
@@ -565,7 +578,7 @@ fn ci_runner_sudo_binary_probe(b: CiRunnerSudoBinary) -> SudoNopasswdProbeKind {
 // gunbc_deploy_sudoers_dropin) is rendered from, and the deploy preamble installs it
 // (gunbc.ci.ci_deploy_sudoers deploy_sudoers_install_shell). So the new rows reach srv1 through the
 // operator-approved deploy that carries this change, not a hand edit.
-data ci_runner_sudo_binaries: List<CiRunnerSudoBinary> = [SudoAptGet, SudoInstall, SudoVisudo, SudoSystemctl, SudoTailscale, SudoRm, SudoUseradd, SudoUsermod, SudoCp, SudoMv]
+data ci_runner_sudo_binaries: List<CiRunnerSudoBinary> = [SudoAptGet, SudoInstall, SudoVisudo, SudoSystemctl, SudoTailscale, SudoRm, SudoUseradd, SudoUsermod, SudoCp, SudoMv, SudoLn]
 
 // THE GRANTS THE DROP-IN INSTALL ITSELF SPENDS, and so the only grants a deploy may demand BEFORE
 // the drop-in is installed. gunbc.ci.ci_deploy_sudoers deploy_sudoers_install_shell is the one step that
