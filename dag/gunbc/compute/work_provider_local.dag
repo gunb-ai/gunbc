@@ -437,19 +437,38 @@ fn compute_digest_batch(directory: String, paths: List<String>) -> SubjectDigest
   }
 }
 
-fn compute_digest_batches(directory: String, paths: List<String>) -> SubjectDigestsReading {
+// The batching walk lives in ONE declaration: compute_digest_batches_from
+// reads the current batch with the effectful compute_digest_batch, sequences
+// the recursive call strictly after that answer, and keeps the recursive call
+// as the arm's tail call with the digests accumulated in a parameter - so the
+// Rust realization lowers the recursion to a loop
+// (v1.compiler.emit::is_tco_eligible over v1.core::expr_has_non_tail_self_call)
+// instead of refusing it as non-tail effectful self-recursion
+// (v1.compiler.emit_rust::effectful_self_recursion_diagnostics). The chunking
+// (take_prefix/skip by 200) appears exactly here - this is the batching path,
+// not a second one beside it - and the accumulated digests concatenate in
+// path order, the same list the nested fold produced: batch order is the
+// sorted-path order, and each step appends only its own batch's digests.
+// The accumulator append rides the persistent RRB carrier both realizations
+// share (stage0::v1_interpreter::Value::List(Rc<RrbVector<Value>>) and, in
+// emitted Rust, v1.runtime_rust::append_persistent's one-append rule with
+// LIST_CONCAT_ELEMENTWISE_MAX), so appending a bounded 200-member batch does
+// not copy the growing accumulator; this is the shape
+// gunbc.compute.flex_pass_run::flex_walk_charges already ships.
+fn compute_digest_batches_from(directory: String, paths: List<String>, accumulated: List<Digest>) -> SubjectDigestsReading {
   if count(paths) == 0 {
-    SubjectDigestsRead { digests: [] }
+    SubjectDigestsRead { digests: accumulated }
   } else {
     match compute_digest_batch(directory: directory, paths: take_prefix(paths, 200)) {
       SubjectDigestsRefused { detail } => SubjectDigestsRefused { detail: detail }
       SubjectDigestsRead { digests: head } =>
-        match compute_digest_batches(directory: directory, paths: skip(xs: paths, n: 200)) {
-          SubjectDigestsRefused { detail } => SubjectDigestsRefused { detail: detail }
-          SubjectDigestsRead { digests: rest } => SubjectDigestsRead { digests: concat(head, rest) }
-        }
+        compute_digest_batches_from(directory: directory, paths: skip(xs: paths, n: 200), accumulated: concat(accumulated, head))
     }
   }
+}
+
+fn compute_digest_batches(directory: String, paths: List<String>) -> SubjectDigestsReading {
+  compute_digest_batches_from(directory: directory, paths: paths, accumulated: [])
 }
 
 fn compute_source_file(path: String, digest: Digest) -> SnapshotSourceFile {

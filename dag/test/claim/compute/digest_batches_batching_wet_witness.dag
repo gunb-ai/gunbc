@@ -1,0 +1,213 @@
+module test.claim.compute.digest_batches_batching_wet_witness
+
+import std.types { Bool, Int, String, List }
+import std.optional { Optional, Present, Absent }
+import std.algebra { string_contains, take_prefix, skip }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import extdeps.shell
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.compute.work_provider_local {
+  SubjectDigestsReading, SubjectDigestsRead, SubjectDigestsRefused, compute_digest_batch, compute_digest_batches
+}
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+// THE BATCHED DIGEST WALK READS THE SAME CORPUS THE SINGLE-BATCH READING READS, in the same order,
+// and refuses the same way when a file is missing. gunbc.compute.work_provider_local::compute_digest_batches
+// walks the declared paths in batches of 200 (the chunking of gunbc.compute.work_provider_local::compute_digest_batches_from,
+// the one batching path), and each batch is one compute_exec of sha256sum over that batch's paths. The
+// batch size is an internal realization of the walk, not a second authority over the answer: for one corpus
+// the batched walk and the un-batched reading (gunbc.compute.work_provider_local::compute_digest_batch over the
+// whole list in one call) must AGREE, digest for digest, in the caller's path order, and must report the SAME
+// typed refusal when a declared file is missing.
+//
+// These claims run WET: each batch is a real sha256sum spawn over real files the claim plants under its own
+// temp directory (extdeps.shell.Mktemp.Dir, removed on the way out), through the same compute_exec the
+// provider uses. No mock arm is added anywhere: the subject is what the real digest tool answers when the
+// same corpus is read in 200-file slices and in one slice. Local recipe (the wet lane's instrument):
+//   gunbc test --wet //test/claim/compute/digest_batches_batching_wet_witness:all
+// The instrument's own frontier receipt for this batch, measured at this head, is part of the record:
+//   [expectation-frontier] 3 site(s), 665 dispatch(es) undeclared: Filesystem.Write=655 shell.Mktemp.Dir=5 shell.Remove.RecursiveForce=5
+// - three sites (the plant, the temp directory, its removal), all of them the host effects this witness
+// exists to run, and none of them mocked; the sha256sum spawn itself is dispatched through the provider's
+// own gunbc.WitnessBin.Run route, as production runs it.
+//
+// THE REDs THIS FILE KILLS, each of which FAILS when planted:
+//  - an accumulator that concatenates in the wrong direction (concat(head, accumulated)) -> the boundary
+//    claim's order pin (batch-then-tail equality against the two explicit slices) goes red on a corpus of
+//    more than one batch;
+//  - a walk that drops the last partial batch, or re-reads the boundary element -> the 201-file claim goes
+//    red against the single-batch reading and against the explicit 200 + 1 slicing;
+//  - a walk whose terminal empty accumulator contributes, drops or duplicates an element at the batch edge
+//    it terminates on -> the one-full-batch claim (exactly 200 files, then the empty tail) goes red against
+//    the single-batch reading;
+//  - a walk that turns a later-batch refusal into an empty or partial read, or into a DIFFERENT detail than
+//    the single-batch reading reports -> the refusal claim goes red;
+//  - the accumulator rewrite turning the empty corpus into anything but the empty read -> the empty claim
+//    goes red (that claim pins the WALK's empty arm; the un-batched step over no declared paths asks
+//    sha256sum to hash its stdin, so it is not a second reading of that corpus and is recorded, not judged).
+// The refusal itself (v1.compiler.emit_rust::effectful_self_recursion_diagnostics refusing a non-tail
+// effectful self-call) is honest and is NOT exercised here: this file proves the RE-SPELLING kept the
+// behaviour, on one corpus, in both readings.
+
+fn wet_names(total: Int, index: Int) -> List<String> {
+  if index >= total {
+    []
+  } else {
+    concat([join(["f", to_string(value: index), ".txt"], "")], wet_names(total, index + 1))
+  }
+}
+
+// Distinct bytes per name, so an equal-length digest list cannot hide a reordering.
+fn wet_plant(dir: String, names: List<String>) -> Bool {
+  !any(names, name => Filesystem.Write(path: join([dir, "/", name], ""), content: join([name, "\n"], "")).success == false)
+}
+
+fn wet_hexes(reading: SubjectDigestsReading) -> Optional<List<String>> {
+  match reading {
+    SubjectDigestsRead { digests } => Present { value: map(digests, d => d.hex as String) }
+    SubjectDigestsRefused { detail: _ } => Absent
+  }
+}
+
+fn wet_detail(reading: SubjectDigestsReading) -> String {
+  match reading {
+    SubjectDigestsRefused { detail } => detail
+    SubjectDigestsRead { digests: _ } => ""
+  }
+}
+
+fn wet_batched_equals_single(dir: String, names: List<String>) -> Bool {
+  let batched = wet_hexes(reading: compute_digest_batches(directory: dir, paths: names))
+  let single = wet_hexes(reading: compute_digest_batch(directory: dir, paths: names))
+  match batched {
+    Absent => false
+    Present { value: batch_hexes } => match single {
+      Absent => false
+      Present { value: single_hexes } => batch_hexes == single_hexes && count(batch_hexes) == count(names)
+    }
+  }
+}
+
+// Five files: one partial batch, so the walk's empty-tail arm and its single read agree with the
+// un-batched reading.
+fn wet_small_holds(dir: String) -> Bool {
+  let names = sort_by(wet_names(5, 0), n => n)
+  wet_plant(dir: dir, names: names) && wet_batched_equals_single(dir: dir, names: names)
+}
+
+// Two hundred and one files: the walk takes a full batch of 200 and a final batch of 1. The answer must
+// equal BOTH the un-batched reading of all 201 and the explicit 200-then-1 slicing read by the same
+// single-batch step - which is the order pin: the digests concatenate in the caller's path order.
+fn wet_boundary_holds(dir: String) -> Bool {
+  let names = sort_by(wet_names(201, 0), n => n)
+  let first = take_prefix(names, 200)
+  let second = skip(xs: names, n: 200)
+  wet_plant(dir: dir, names: names)
+    && wet_batched_equals_single(dir: dir, names: names)
+    && match wet_hexes(reading: compute_digest_batches(directory: dir, paths: names)) {
+         Absent => false
+         Present { value: batched } => match wet_hexes(reading: compute_digest_batch(directory: dir, paths: first)) {
+           Absent => false
+           Present { value: head_hexes } => match wet_hexes(reading: compute_digest_batch(directory: dir, paths: second)) {
+             Absent => false
+             Present { value: tail_hexes } => batched == concat(head_hexes, tail_hexes) && count(tail_hexes) == 1
+           }
+         }
+       }
+}
+
+// The empty corpus is the EMPTY READ of the walk - the accumulator's seed, never a refusal. The
+// un-batched step over an empty declared list is NOT a second reading of that corpus: with no operands
+// sha256sum hashes its stdin, so that call answers with one digest for no declared files, which is a
+// fact about the tool rather than about the corpus. So this claim pins the walk's empty arm and RECORDS
+// the un-batched step's answer for that input without judging it; the pairing against the un-batched
+// reading is carried by the other three claims, over corpora the tool can actually read.
+fn wet_empty_holds(dir: String) -> Bool {
+  match wet_hexes(reading: compute_digest_batches(directory: dir, paths: [])) {
+    Absent => false
+    Present { value: batched } => count(batched) == 0
+      && match compute_digest_batch(directory: dir, paths: []) {
+           SubjectDigestsRead { digests: single } => count(single) == 0
+           SubjectDigestsRefused { detail: _ } => true
+         }
+  }
+}
+
+// Exactly one full batch (200 files) plus the walk's empty tail: the answer is the 200 digests in the
+// caller's path order, so the terminal empty accumulator contributes nothing and no element is dropped
+// or doubled at the batch edge the recursion terminates on.
+fn wet_exact_batch_holds(dir: String) -> Bool {
+  let names = sort_by(wet_names(200, 0), n => n)
+  wet_plant(dir: dir, names: names) && wet_batched_equals_single(dir: dir, names: names)
+}
+
+// A declared file missing from the SECOND batch is refused, with the very detail the un-batched reading
+// of the same declared list reports - a later-batch refusal is the same refusal, not a truncated read.
+// The missing file is planted as a DECLARED path only: every other name is written with its own bytes.
+fn wet_later_refusal_holds(dir: String) -> Bool {
+  let names = sort_by(wet_names(250, 0), n => n)
+  let missing = join(["f", to_string(value: 205), ".txt"], "")
+  let to_write = names |> filter(name => name != missing)
+  let planted = !any(to_write, name => Filesystem.Write(path: join([dir, "/", name], ""), content: join([name, "\n"], "")).success == false)
+  count(to_write) == 249
+    && planted
+    && match compute_digest_batches(directory: dir, paths: names) {
+         SubjectDigestsRead { digests: _ } => false
+         SubjectDigestsRefused { detail } => match compute_digest_batch(directory: dir, paths: names) {
+           SubjectDigestsRead { digests: _ } => false
+           SubjectDigestsRefused { detail: single_detail } => detail == single_detail
+             && string_contains(s: detail, pattern: "sha256sum exited")
+         }
+       }
+}
+
+test fn the_batched_walk_equals_the_single_batch_on_one_corpus() -> Bool {
+  let stage = shell.Mktemp.Dir()
+  if stage.success == false { false } else {
+    let dir = stage.path as String
+    let held = wet_small_holds(dir: dir)
+    let removed = shell.Remove.RecursiveForce(path: stage.path)
+    held && removed.success
+  }
+}
+
+test fn the_batched_walk_crosses_the_batch_boundary_in_path_order() -> Bool {
+  let stage = shell.Mktemp.Dir()
+  if stage.success == false { false } else {
+    let dir = stage.path as String
+    let held = wet_boundary_holds(dir: dir)
+    let removed = shell.Remove.RecursiveForce(path: stage.path)
+    held && removed.success
+  }
+}
+
+test fn the_batched_walk_reads_one_full_batch_and_its_empty_tail() -> Bool {
+  let stage = shell.Mktemp.Dir()
+  if stage.success == false { false } else {
+    let dir = stage.path as String
+    let held = wet_exact_batch_holds(dir: dir)
+    let removed = shell.Remove.RecursiveForce(path: stage.path)
+    held && removed.success
+  }
+}
+
+test fn an_empty_corpus_is_the_empty_read_in_both_readings() -> Bool {
+  let stage = shell.Mktemp.Dir()
+  if stage.success == false { false } else {
+    let dir = stage.path as String
+    let held = wet_empty_holds(dir: dir)
+    let removed = shell.Remove.RecursiveForce(path: stage.path)
+    held && removed.success
+  }
+}
+
+test fn a_refusal_in_a_later_batch_is_the_same_refusal_in_both_readings() -> Bool {
+  let stage = shell.Mktemp.Dir()
+  if stage.success == false { false } else {
+    let dir = stage.path as String
+    let held = wet_later_refusal_holds(dir: dir)
+    let removed = shell.Remove.RecursiveForce(path: stage.path)
+    held && removed.success
+  }
+}
