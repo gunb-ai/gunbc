@@ -3972,3 +3972,71 @@ pub(crate) fn provider_closure_of(
     extend_sources_to_both_closure_fixpoint(walked, index)
         .map_err(super::provider_acquire::ClosureOfError::Closure)
 }
+
+#[cfg(test)]
+mod sc267_reference_walker_twin_tests {
+    use super::parsed_file_references_in_tree;
+    use crate::v1_std_core::{
+        make_expr_node, newline_index_from_chars, Connective, ExprData, Node,
+        NodeOccurrenceIdentity, SourceSpan,
+    };
+    use std::rc::Rc;
+
+    fn synthetic_span() -> Rc<SourceSpan> {
+        Rc::new(SourceSpan {
+            file: "<synthetic>".to_string(),
+            start: 0,
+            end: 0,
+        })
+    }
+
+    fn base_node(name: &str) -> Node {
+        let base = make_expr_node(
+            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+            Rc::new(ExprData::NoExprData),
+            Rc::new(im::Vector::new()),
+            None,
+            synthetic_span(),
+        );
+        Node {
+            name: name.to_string(),
+            connective: Connective::NoConnective,
+            ..(*base).clone()
+        }
+    }
+
+    fn tree_with_unnamed_param_declaration() -> Rc<Node> {
+        let declaration = Rc::new(Node {
+            params: Rc::new(vec![Rc::new(base_node(""))].into_iter().collect()),
+            ..base_node("badd")
+        });
+        Rc::new(Node {
+            children: Rc::new(vec![declaration].into_iter().collect()),
+            ..base_node("file")
+        })
+    }
+
+    // RED twin for the located binder refusal (namespace-reference-derived-closure loader
+    // hardening, still-cat-267). At base the walker answers the bare category word
+    // 'binder-refusal', losing both the file and the binder; the refusal must NAME them.
+    #[test]
+    fn walker_refusal_names_the_file_and_the_binder() {
+        let tree = tree_with_unnamed_param_declaration();
+        let lines = newline_index_from_chars(
+            "bail.demo".to_string(),
+            Rc::new(vec![0i64].into_iter().collect()),
+        );
+        let result = parsed_file_references_in_tree("bail.demo", &mut |_| true, &tree, &lines);
+        let Err(cause) = result else {
+            panic!("the collector must refuse a declaration parameter carrying no name");
+        };
+        assert!(
+            cause.contains("bail.demo"),
+            "refusal must name the file, got: {cause}"
+        );
+        assert!(
+            cause.contains("unsupported binder syntax") && cause.contains("parameter"),
+            "refusal must name the binder, got: {cause}"
+        );
+    }
+}

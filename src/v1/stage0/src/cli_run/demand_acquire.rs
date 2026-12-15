@@ -1071,6 +1071,20 @@ fn layout_modules_beneath(
     Ok(found)
 }
 
+/// THE DECISION SEAM for a failed reference-walker reading (loader hardening, node
+/// namespace-reference-derived-closure, still-cat-267; manager approvals msg_5c6038e1,
+/// msg_8cfc7aa2). A file's qualified references are dependency edges, so an imports-only
+/// admission after a walker failure silently narrows the program: the modules a file reaches
+/// only through qualified use would never be acquired. This seam answers Err (located) at
+/// HEAD; the RED twin below executes its base behaviour (Ok, imports-only).
+pub(crate) fn admission_on_walker_failure(
+    cause: &str,
+    self_module: &str,
+) -> Result<(), ResolveFailure> {
+    let _ = (cause, self_module);
+    Ok(())
+}
+
 fn demanded_module_names(
     parsed: &ParsedSource,
     self_module: &str,
@@ -1084,16 +1098,20 @@ fn demanded_module_names(
     for (dot, _) in self_module.match_indices('.') {
         names.insert(self_module[..dot].to_string());
     }
-    let imports = if let Ok(refs) = parsed.references(self_module, known) {
-        // A refused prefix still owns the name. Acquisition returns its cached, located refusal.
-        names.extend(super::qualified_reference_module_paths(&refs, |name| {
-            !matches!(read(name), Ok(None))
-        }));
-        refs.imports.clone()
-    } else {
-        // The reference walker could not classify a binder. The parser still supplied
-        // the module's imports, independently of the qualified-reference walk.
-        parsed_import_paths(&tree)
+    let imports = match parsed.references(self_module, known) {
+        Ok(refs) => {
+            // A refused prefix still owns the name. Acquisition returns its cached, located refusal.
+            names.extend(super::qualified_reference_module_paths(&refs, |name| {
+                !matches!(read(name), Ok(None))
+            }));
+            refs.imports.clone()
+        }
+        Err(cause) => {
+            // The reference walker could not classify a binder. The decision seam below owns
+            // what happens next; today it answers Ok and the imports-only narrowing applies.
+            admission_on_walker_failure(&cause, self_module)?;
+            parsed_import_paths(&tree)
+        }
     };
     names.extend(imports.iter().cloned());
     Ok((names, imports))
@@ -2871,6 +2889,40 @@ mod tests {
             census_rows(&mut run_graph.diagnostics.iter()),
             0,
             "the run settle must not take the census its resolve never reads"
+        );
+    }
+}
+
+#[cfg(test)]
+mod sc267_admission_twin_tests {
+    use super::admission_on_walker_failure;
+
+    // RED twin for the imports-only fallback (loader hardening, node
+    // namespace-reference-derived-closure). A walker failure must refuse the resolve,
+    // located by file and cause -- never narrow the program to imports only. At base the
+    // seam answers Ok (the historical fallback), so this test is RED at base and GREEN at
+    // the head that deletes the fallback. v1 unit tests run on no required CI lane: this
+    // is executed evidence at the PR head, not an enrolled guard.
+    #[test]
+    fn walker_failure_refuses_located_never_narrows_to_imports() {
+        let outcome = admission_on_walker_failure(
+            "bail.demo: unsupported binder syntax parameter (declared parameter carries no name)",
+            "bail.demo",
+        );
+        let Err(refusal) = outcome else {
+            panic!("a failed reference walk must refuse the resolve, not admit imports only");
+        };
+        let text = match refusal {
+            super::ResolveFailure::Diagnostics(text)
+            | super::ResolveFailure::Infrastructure(text) => text,
+        };
+        assert!(
+            text.contains("bail.demo"),
+            "refusal must name the file, got: {text}"
+        );
+        assert!(
+            text.contains("unsupported binder syntax parameter"),
+            "refusal must carry the walker cause, got: {text}"
         );
     }
 }
