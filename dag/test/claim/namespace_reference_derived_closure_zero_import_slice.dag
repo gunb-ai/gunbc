@@ -43,13 +43,6 @@ fn zi_snoc_all(base: List<String>, more: List<String>) -> List<String> {
   std.algebra.fold_list_right(xs: more, empty: base, snoc: fn(acc, x) { std.algebra.list_snoc_item(xs: acc, item: x) })
 }
 
-// Set B, production: the import-list arm, the subject's OWN declared imports as the one reader
-// records them (v2.compiler.module_file_read module_source_read -- the keyed file read that
-// gunbc.plans.interpreter_back_doors left standing when it deleted the census builtins; migration
-// per manager ruling msg_d2290c50). The subject holds no import lines, so the production answer is
-// the empty list -- observed, not asserted by reading. The read is name-keyed and pool-independent
-// BY CONSTRUCTION (an import line names a module, and reading it back answers the same under any
-// pool), which is exactly the property the clause-e control contrasts the resolve arm against.
 fn zi_import_targets_from_pool(pool_roots: List<String>) -> List<String> {
   match v2.compiler.program_assembly.dag_prepared_grammar() {
     v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
@@ -70,14 +63,6 @@ fn zi_import_targets() -> List<String> {
   zi_import_targets_from_pool(pool_roots: zi_pool_roots)
 }
 
-// Set A, production: what the subject's QUALIFIED references resolved to, read off the ONE surviving
-// edge producer (reference_derived_resolution_facts, module_graph.dag:1481 -- the same producer the
-// accepted six-arm witness reads), with the SUBJECT SUPPLIED AS ROWS through the keyed read
-// (module_declaration_facts_via_read), never a root census -- the migration form ruled by
-// gunbc.design_argument::replacement_migration (msg_98c21e0e, quoted at the producer's own body).
-// The pool is an ARGUMENT so the controls can move the declarations without touching the subject;
-// a demand whose declaration is out of the pool refuses the leg (fail-closed), which the fold maps
-// to the empty answer exactly as the deleted builtin's census did.
 fn zi_reference_targets_from_roots(
   pool_roots: List<String>,
   importer_roots: List<String>,
