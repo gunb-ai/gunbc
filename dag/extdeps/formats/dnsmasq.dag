@@ -39,19 +39,6 @@ data dnsmasq_man_page_authority: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// IN PROXY-DHCP MODE THE BOOT FILE IS A pxe-service, NOT A dhcp-boot. The man page: with the proxy
-// keyword on dhcp-range, "dnsmasq simply provides the information given in --pxe-prompt and
-// --pxe-service to allow netbooting". A tagged pxe-service carries at least one tag by construction
-// (first_tag): an untagged one applies to every PXE client on the segment, so an empty tag list would
-// silently invert a restricted boot line into a permissive one.
-// THE CLIENT SYSTEM TYPE IS RENDERED AS AN INTEGER, never one of dnsmasq's names. The man page's named
-// types follow RFC 4578's table (x86-64_EFI is 9, BC_EFI is 7), while x64 UEFI firmware presents 7
-// under the IANA Processor Architecture Types registry; the integer is what the wire carries, and the
-// man page admits "an integer ... for other types". The basename is a filename complete with its
-// suffix, so PXE adds no layer suffix; one menu item per client type boots without a prompt.
-// A TAG CONDITION, as the man page spells it: tag:<tag> requires the tag to be set, tag:!<tag> requires it to
-// be unset ("the tag:!<tag> format"; the --tag-if and --dhcp-option entries). Negation is its own arm, so it is
-// not a '!' typed into a tag name.
 type DnsmasqTagMatch
   = DnsmasqTagSet { tag: String }
   | DnsmasqTagNotSet { tag: String }
@@ -63,8 +50,6 @@ fn dnsmasq_tag_match_word(m: DnsmasqTagMatch) -> String {
   }
 }
 
-// dhcp-mac maps a MAC address to a tag ("--dhcp-mac=set:<tag>,<MAC address>", the man page). It is
-// independent of dhcp-host, so one host can carry a second tag without a second dhcp-host line for its MAC.
 type DnsmasqDirective =
     DnsmasqComment { text: String }
   | DnsmasqPort { value: Int }
@@ -113,10 +98,6 @@ fn serialize_dnsmasq(directives: List<DnsmasqDirective>) -> String {
   render(doc: dnsmasq_to_doc(directives: directives), proto: dnsmasq_protocol)
 }
 
-// A CONFIGURATION AS READ BACK, which this module did not necessarily render: a proxy-DHCP config
-// (a dhcp-range line ending ",proxy") that carries a dhcp-boot line names a boot file dnsmasq does not
-// offer in that mode (man page, --pxe-service). The rendering above cannot spell dhcp-boot at all, so
-// this judges bytes that came from elsewhere, and names the first offending line.
 type DnsmasqProxyBootStanding
   = DnsmasqProxyBootByPxeService
   | DnsmasqProxyBootIgnoredDhcpBoot { line: String }
@@ -134,12 +115,6 @@ fn dnsmasq_proxy_boot_standing(config: String) -> DnsmasqProxyBootStanding {
   }
 }
 
-// THE LINE SHAPE `log-dhcp` MAKES dnsmasq WRITE, read from the upstream source at tag v2.90: log_packet in src/rfc2131.c prints
-// `[<xid> ]<TYPE>(<interface>) [<address> ]<MAC>[ <string>][<err>]`. The xid prefix appears only under log-dhcp (OPT_LOG_OPTS). In PROXY-DHCP mode
-// (the edge's dhcp-range ...,proxy) the line that carries the sender's MAC is TYPE `PXE`, e.g. `PXE(eno1) <MAC> proxy` or `proxy-ignored` (the
-// answer to a DISCOVER/REQUEST, rfc2131.c dhcp_reply) and `PXE(eno1) <yiaddr> <MAC> <boot file>` (the port-4011 request); DHCPDISCOVER/DHCPOFFER lines
-// are the real server's concern. The vendor class is the separate line `<xid> vendor class: <class>` (rfc2131.c, dhcp_reply) and carries no MAC.
-// The citation grounds v2.90's layout only; whether srv4 runs that layout is the separate standing dnsmasq_log_dhcp_installed_version_standing.
 data dnsmasq_log_dhcp_line_shape_standing: CitedFigureStanding = CitedToAuthority {
   authority: ExternalAuthority {
     uri: Uri {
@@ -149,8 +124,6 @@ data dnsmasq_log_dhcp_line_shape_standing: CitedFigureStanding = CitedToAuthorit
   }
 }
 
-// THE INSTALLED VERSION ON srv4 IS NOT RECEIPTED. The layout above is read at v2.90, so it is the layout of whatever srv4 runs only if that version's log_packet prints the same
-// shape. The wire names this obligation on every observe reading until a reading discharges it.
 data dnsmasq_log_dhcp_installed_version_standing: CitedFigureStanding = TranscribedUncited {
   read_obligation: "read the dnsmasq package version installed on srv4 (dnsmasq --version) and compare log_packet in src/rfc2131.c at that tag with v2.90; until then the layout is v2.90's, not srv4's" as NonEmptyStr
 }

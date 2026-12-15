@@ -2,20 +2,6 @@ module test.fixture.emitted_interpreted_parity.local_callable_value_calls
 
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 
-// ONE PROGRAM, RUN TWICE: interpreted (`gunbc run`) and emitted (`gunbc compile --target rust`, then
-// the crate built and executed). The two outputs must be byte-identical, and the expected line is
-// `6 8 6 7 9 0`. Each field calls a LOCALLY BOUND function value, the idiom
-// extdeps.apple.app_attest first_assertion_refusal used before gunbc#12251 rewrote it:
-//   1    a let-bound lambda called (annotated: an unannotated lambda's parameter has no type
-//        a Rust closure can be written at)
-//   2    a parameter of function type called
-//   3    a closure returned by a function, let-bound, then called
-//   4    a LAMBDA PARAMETER bound to a List<fn() -> Int?> element, called inside a fold -- the
-//        specimen shape, which refused at inference as "function 'r' not found in scope" because
-//        v1.compiler.infer child_type_node read an Arrow element's RETURN type as the element type
-//   5    the same through a unary element type, List<fn(Int) -> Int>, whose elements are lambda
-//        LITERALS: each realizes as the arrow carrier Rc<dyn Fn>, never a bare closure
-//   6    the fold's absent arm: no step answers, so the default holds
 fn apply_it(g: fn(Int) -> Int, v: Int) -> Int {
   g(v)
 }

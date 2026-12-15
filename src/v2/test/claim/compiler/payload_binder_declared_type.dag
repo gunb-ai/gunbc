@@ -16,16 +16,6 @@ import std.types { Bool, List, String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// SUBJECT: a match payload binder's type when the matched coproduct is declared in ANOTHER module
-// (v2.compiler.infer infer_match_arm_child_frame). The binder must carry the field's RESOLVED
-// declaration -- the same type a construction of that arm is judged at -- not the field type as it is
-// spelled inside the declaring module. The native-seven specimen is
-// `match parse_module_prepared(..) { Rejected { diagnostics: r } => Rejected { diagnostics: r } .. }`,
-// whose `r` reached the construction as the bare `NonEmptyDiagnostics` while the field is declared
-// v2.std.diagnostic.NonEmptyDiagnostics.
-//
-// BOUNDARY: source text in, through the production assembly route, then v2.compiler.infer infer.
-
 data pbd_lib_artifact: Artifact = Artifact { kind: SourceFile, id: ^pbd_lib_artifact, file_path: "src/v2/pilot/pbd_lib.dag" }
 
 data pbd_lib_source: String = "module q.lib\n\ntype Diag {\n  code: Int\n}\n\ntype Res<T>\n  = Ok { value: T }\n  | Err { why: Diag }\n\nfn mk<T>() -> Res<T> {\n  Err { why: Diag { code: 0 } }\n}\n"
@@ -48,27 +38,14 @@ fn pbd_reason(src: String) -> Symbol {
   }
 }
 
-// THE SCRUTINEE'S TYPE IS NOT DERIVED: `mk<T>()` binds no T, so its result stays on the frontier and the
-// arm is read against its own declared coproduct with no instances (infer_match_arm_unpaid_frame) -- the
-// native-seven shape, where `parse_module_prepared(..)`'s result reached the match underived. A scrutinee
-// whose type IS derived pays the binder from the coproduct and never showed the defect.
-//
-// ROUND TRIP: extract the imported variant's concrete field and rebuild the same variant with it.
 data pbd_round_trip: String = "module p\n\nimport q.lib { Res, Ok, Err, Diag, mk }\n\nfn pass_on() -> Res<Int> {\n  match mk() {\n    Ok { value: _ } => Err { why: Diag { code: 1 } }\n    Err { why: r } => Err { why: r }\n  }\n}\n"
 
-// THE ORACLE: the same program with `r` replaced by an authored value of the field's declared type. The
-// binder must be typed exactly as that value is, so the two verdicts are compared, never spelled.
 data pbd_authored_field: String = "module p\n\nimport q.lib { Res, Ok, Err, Diag, mk }\n\nfn pass_on() -> Res<Int> {\n  match mk() {\n    Ok { value: _ } => Err { why: Diag { code: 1 } }\n    Err { why: _ } => Err { why: Diag { code: 2 } }\n  }\n}\n"
 
-// WRONG VALUE: an Int where the field is declared q.lib.Diag.
 data pbd_wrong_value: String = "module p\n\nimport q.lib { Res, Ok, Err }\n\nfn pass_on(o: Res<Int>) -> Res<Bool> {\n  match o {\n    Ok { value: _ } => Ok { value: true }\n    Err { why: _ } => Err { why: 3 }\n  }\n}\n"
 
-// SAME SHORT NAME, DIFFERENT DECLARATION: p declares its own Diag, with a different field, and puts one in
-// the field declared q.lib.Diag. Sharing the spelling `Diag` must not make them one type.
 data pbd_other_diag: String = "module p\n\nimport q.lib { Res, Ok, Err }\n\ntype Diag {\n  name: Bool\n}\n\nfn wrap(d: Diag) -> Res<Bool> {\n  Err { why: d }\n}\n"
 
-// A verdict as its outcome and its reasons, less the counted infer_grounding_not_derived frontier: that
-// advisory is charged per underived node, and the two programs differ in node count by construction.
 fn pbd_reason_text(acc: String, d: Diagnostic) -> String {
   if d.reason == ^infer_grounding_not_derived { acc } else { join([acc, ",", symbol_lexeme(sym: d.reason)], "") }
 }

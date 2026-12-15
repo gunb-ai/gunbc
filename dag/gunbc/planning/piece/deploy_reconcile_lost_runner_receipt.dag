@@ -1,0 +1,15 @@
+module gunbc.planning.piece.deploy_reconcile_lost_runner_receipt
+
+import gunbc.planning.piece { Piece, pid, creates, seed_tests, owed_tests }
+import gunbc.planning.piece.deploy_pair_delivery_activates_delivered_pair { deploy_pair_delivery_activates_delivered_pair }
+
+data deploy_reconcile_lost_runner_receipt: Piece = Piece {
+  id: pid(s: "deploy-reconcile-lost-runner-receipt"),
+  name: "A deploy leaving no receipt is reconciled by an outside no-cause observation",
+  produces: [creates(module_path: "test.claim.live_deploy.lost_runner_observation_wet_witness")],
+  needs: [deploy_pair_delivery_activates_delivered_pair.id],
+  checks: [
+    seed_tests(module_path: "test.claim.live_deploy.apply_receipt_witness", anchor: "witness_lost_runner_cause_refuses_at_the_record_site"),
+    owed_tests(module_path: "test.claim.live_deploy.lost_runner_observation_wet_witness"),
+  ],
+}

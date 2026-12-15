@@ -24,26 +24,6 @@ import product.printed_chassis.card_installation {
   a2_altra_installation, a16_installation,
 }
 
-// ═══ A COOLING PLAN READING FOR AN INSTALLED GROUP OF CARDS ═══
-//
-// What a group needs, which fan arrangements are worth trying, and what is still unestablished -- read off
-// the installation, never decided by it. Grouping does not fix the fan count: a group may be served by one
-// fan, by one fan per card, or by another arrangement, and each is a CANDIDATE here. Choosing among them,
-// and placing the fans and the route, is a selection over these readings (std.decision), which this module
-// does not perform.
-//
-// THREE STATES THAT MUST NOT COLLAPSE INTO ONE. A screened candidate passed a rule of thumb on catalog
-// figures. A geometry-checked prototype has been built and fitted. A thermally qualified assembly has
-// observed air through EVERY card it serves meeting that card's demand, and has a declared response to a
-// stopped fan. This module produces the first and states what the third still owes; nothing here admits a
-// powered A2.
-
-// ═══ WHAT EACH CARD NEEDS ═══
-//
-// The heat balance (product.printed_chassis.card_cooling_route required_flow): the THROUGH-FLOW that carries
-// a card's cited board power away at an air-temperature rise the operator accepts. It is air through the
-// fins, not a fan's catalog free-air rating, and it is not the card vendor's required airflow, which the A2
-// brief does not publish. The rise is an AIR rise, not a permitted GPU temperature rise.
 type MemberDemand
   = MemberDemandEstimated { instance: NonEmptyStr, heat: Watt, through_flow: MillilitrePerSecond }
   | MemberPowerUnread { instance: NonEmptyStr }
@@ -72,15 +52,6 @@ fn demand_flow(d: MemberDemand) -> MillilitrePerSecond? {
 
 fn ml_s(q: MillilitrePerSecond) -> Int { millilitre_per_second_count(f: q) as Int }
 
-// ═══ FAN ARRANGEMENTS, AND THE SCREEN ═══
-//
-// A fan serves a set of the group's cards. The screen asks whether a fan's PUBLISHED free-air flow, scaled by
-// an assumed delivery fraction, covers the summed through-flow of the cards it serves. 50 % is the "about
-// twice the required flow" allowance fan makers suggest when the system's impedance is unknown (SANYO DENKI's
-// selection guidance gives 1.5 to 2 times, and calls the result a rough target to be tested in the system).
-// Passing it puts a candidate on the shortlist. It does not establish the operating point, which is the fan's
-// pressure-flow curve against the duct and fin impedance, and it says nothing about how the air divides
-// between the cards one fan serves.
 type FanAssignment { fan: FanCatalogRow, serves: FreeSemigroup<NonEmptyStr> }
 
 fn assignment_ids(a: FanAssignment) -> List<NonEmptyStr> { concat([a.serves.head], a.serves.tail) }
@@ -163,12 +134,6 @@ fn arrangement_standing(screens: List<AssignmentScreen>) -> ArrangementStanding 
   else { if all(screens, s => match s { AssignmentPassesScreen { fan: _, serves: _, assumed_delivered: _, needed: _ } => true _ => false }) { ShortlistedOnScreen } else { ScreenedOut } }
 }
 
-// ═══ WHAT QUALIFICATION STILL OWES ═══
-//
-// A group is not qualified by its total. Air through each card is observed per card, and a card below its
-// own demand fails the group however much the others receive. A stopped fan's consequence must be declared
-// before qualification: which cards lose air, and what the controller does. Fan supply and control from the
-// board's headers are a separate obligation again.
 type MemberFlowObservation { instance: NonEmptyStr, through_flow: MillilitrePerSecond, source: NonEmptyStr }
 
 type FanFailureResponse = FailureResponseDeclared { response: NonEmptyStr } | FailureResponseUndeclared
@@ -197,12 +162,6 @@ fn group_qualification(demands: List<MemberDemand>, observed: List<MemberFlowObs
   if length(list: obligations) == 0 { GroupQualified } else { GroupNotQualified { obligations: obligations } }
 }
 
-// ═══ WHETHER ANY REALIZATION CAN BE FABRICATED FOR THE GROUP YET ═══
-//
-// The existing ducts (product.printed_chassis.gpu_duct) serve ONE card that has a read end face with
-// end-cap inserts and an end-face header. A group of one such card has them. A larger group needs a shared
-// realization that does not exist yet, and every member's end face must be read first; neither is waved
-// through by the group admitting a larger count, and the existing ducts' own refusals stand.
 type GroupFabrication
   = GroupFabricableByExistingDucts
   | GroupFabricationBlocked { reasons: List<String> }
@@ -230,26 +189,19 @@ fn group_fabrication(inst: CardInstallation, g: CardGroup) -> GroupFabrication {
   if length(list: reasons) == 0 { GroupFabricableByExistingDucts } else { GroupFabricationBlocked { reasons: reasons } }
 }
 
-// ═══ POLICY THIS READING IS TAKEN UNDER ═══
-
 data group_fan_candidates: List<FanCatalogRow> = [
   noctua_nf_a9_pwm_catalog, noctua_nf_a9_hs_pwm_catalog, arctic_p8_pwm_pst_catalog, arctic_p12_pro_reverse_catalog, dynatron_df126025bu_pwmh_catalog,
 ]
 
 data screening_free_air_fraction: Percent = percent(50)
 
-// The air rise the screen is held to: 15 K was proposed on 2026-11-02 and is provisional until the operator
-// rules on it; the need is printed at 10, 15 and 20 K so no reading hides that choice.
 data screening_rise: CelsiusDelta = celsius_delta(count: 15)
 
 data reported_rises: List<CelsiusDelta> = [celsius_delta(count: 10), celsius_delta(count: 15), celsius_delta(count: 20)]
 
-// No through-flow has been observed on any installed card, and no stopped-fan response is declared.
 data recorded_member_flow_observations: List<MemberFlowObservation> = []
 
 data declared_fan_failure_response: FanFailureResponse = FailureResponseUndeclared
-
-// ═══ THE READING ═══
 
 fn flow_text(q: MillilitrePerSecond) -> String {
   join([to_string(value: millilitre_per_second_count(f: q) as Int), " mL/s (", free_air_cfm_text(flow: q), ")"], "")

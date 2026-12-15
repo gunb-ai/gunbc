@@ -37,30 +37,6 @@ import gunbc.runner.runner_slot_allocation { RunnerWidthResolution, RunnerWidthD
 import gunbc.repository { gunbc_repository }
 import gunbc.generated_artifact { artifact_path, WitnessFloorYamlArtifact }
 
-// THE SECOND BINDING OF ONE JIT MINT: A TRANSIENT systemd UNIT ON A LIVE MANAGED HOST.
-//
-// gunbc.runner.runner_jit_mint plans a JIT registration over a slot; a microVM cell is one realization of
-// a slot and this is the other. The mint is not forked per binding (gunbc.design_argument::single_authority: transport is
-// realization) -- this module only decides whether a host-unit slot EXISTS, and the mint decides
-// everything else over the sum both bindings inhabit.
-//
-// The host is admitted only as a ControlledHost (gunbc.host.host_control_route): a host the fleet cannot
-// recover without its OS -- through its BMC or its provider's API -- has no slot, and the refusal
-// carries the route's own refusal unchanged rather than a re-coined cause. No mtcollins1_* module is
-// named here; mtcollins1 reaches this fold through its gunbc.host.managed_host row and nothing else.
-//
-// The unit, its systemd-run command (the full typed ArgvCommand -- program head included, so a
-// launch seam reading this field gets exactly the invocation the route stages, not a headless
-// tail it would have to re-head) and its labels are the qualification route's own derivations
-// (gunbc.runner.runner_throughput_qualification_route ephemeral_slot_unit / ephemeral_slot_command /
-// ephemeral_slot_labels), so the slot the mint registers is by construction the slot the route
-// stages -- one spelling of the attempt label, not two.
-//
-// THE ARGV CARRIES NO CREDENTIAL. The listener reads its JIT config from the environment
-// (extdeps.github.actions_runner actions_runner_jitconfig_env_name) and deletes it once read, so the
-// command is the bare listener run verb; an argv is readable by every process on the host
-// (gunbc.credential_argv_exposure), and putting the encoded config there would re-open that class.
-// Placing the credential into the unit's environment is the launch's act, not the registration's.
 type HostUnitSlot sole_constructor {
   host: ControlledHost
   purpose: HostUnitSlotPurpose
@@ -77,46 +53,20 @@ type HostUnitSlotRefusal
   | HostUnitSlotSystemdRunRefused { cause: SystemdRunOptionWordsRefusedCause }
   | HostUnitSlotRegistrationLabelsRefused { host: HostIdentity, cause: NonEmptyStr }
 
-// WHAT A SLOT EXISTS FOR, AS ONE SUM THE SAME FOLD DECIDES OVER. An attempt-scoped slot lives for one
-// attempt (a qualification attempt, or the rebuild attempt of a provider guest) and answers to that
-// attempt's label. A service slot is one of a host's production runners, scoped to a BOOT
-// INCARNATION -- the run identity the admitted boot's capture carries (gunbc.runner.runner_host_medium
-// runner_host_up_readback, over gunbc.machine_intake.host_capture_envelope HostCaptureRunIdentity)
-// -- plus its index in the host's population, and it answers to the host's registration labels.
 type HostUnitSlotPurpose
   = AttemptSlot { attempt: NonEmptyStr }
   | ServiceSlot { boot: HostBootId, index: Int }
-
-// A SERVICE SLOT'S INCARNATION IS A LIVE BOOT'S KERNEL BOOT ID AND NOTHING ELSE: gunbc.host.host_boot_id
-// HostBootId, built only from a kernel boot id. The run identity a capture carries is a sum whose
-// historical-attempt arm is not a boot, and the two render identically, so a slot carrying the sum would lose the
-// arm in its name and the parse would have to fabricate one. ServiceSlot.index is an Int whose only producers are
-// the population (0..N-1) and the parse (decimal digits); a std.integer NonNegativeInt carrier is the next-rung
-// trigger, taken when the width and to_string consumers accept it.
 
 type HostUnitSlotStanding
   = HostUnitSlotBound { slot: HostUnitSlot }
   | HostUnitSlotRefused { refusal: HostUnitSlotRefusal }
 
-// THE SAME RELEASE THE microVM GUEST RUNS (gunbc.runner.runner_microvm), so the two bindings of one mint
-// run one listener whose environment contract is the one cited in extdeps.github.actions_runner.
 data host_unit_slot_runner_release: ActionsRunnerRelease = actions_runner_release_2_337_0
 
-// THE LISTENER RUNS FROM ITS SLOT'S OWN ROOT. Runner.Listener derives every file it writes (the decoded JIT
-// config, its credential, _work, _diag) from the directory of its own binary (extdeps.github.actions_runner
-// actions_runner_state_paths), so a shared binary path is shared state between concurrent slots. The root is
-// the one derivation attempt slots already use for their trees (runner_slot_provision runner_slot_instance_dir),
-// keyed by the slot's unit, which names the purpose, boot and index and so is distinct per slot.
-// FRONTIER: the image/unit legs provision the tree at this root; nothing here creates it.
 fn host_unit_slot_root(unit: NonEmptyStr) -> NonEmptyStr {
   runner_slot_instance_dir(instance_name: unit)
 }
 
-// A SERVICE SLOT'S ROOT IS PER PASS, NOT PER SLOT AND BOOT: the supervisor restarts the controller within one boot
-// and the same unit name, and the listener writes its decoded configuration and credential under its root, so a
-// second pass on the slot's own root would find the previous pass's registration state. The pass identity is the
-// systemd invocation id (new for every start of the controller's unit), a typed carrier the controller validates
-// (gunbc.runner.runner_service_slot_controller ServiceSlotPassId), and the root is the slot's root keyed by it.
 fn host_unit_slot_pass_root(unit: NonEmptyStr, pass: NonEmptyStr) -> NonEmptyStr {
   runner_slot_instance_dir(instance_name: join([unit as String, "-", pass as String], "") as NonEmptyStr)
 }
@@ -125,37 +75,10 @@ fn host_unit_slot_listener_argv(root: NonEmptyStr) -> List<String> {
   [concat(root as String, actions_runner_listener_relative_path), actions_runner_listener_run_verb]
 }
 
-// THE LISTENER LAUNCH, ONE BUILDER FOR EVERY HOST-UNIT SLOT (gunbc.design_argument::earliest_unjustified_boundary): the service slot and the
-// qualification attempt slot each start the listener the same way and differ in exactly three facts -- the
-// transient unit's name, the account it runs as and the root it runs from -- so those are the parameters. The unit
-// carries the fleet slot shape (ephemeral_slot_properties over gunbc_runner_slot_desired) as that user, under a
-// delegated cgroup, never as root. The JIT configuration arrives on stdin and is exported into the listener's
-// environment by the wrapper, so it is in no argument. The launcher is the WAITING, NON-QUIET one, so the unit's own
-// Result is printed by the manager that ran it (extdeps.systemd.systemd_run systemd_run_wait_summary): a remote
-// caller reads the exit there rather than off a transport status it cannot attribute.
 type HostUnitListenerWait
   = HostUnitListenerReady { wait: SystemdSummaryPrintingWait }
   | HostUnitListenerUnbuilt { cause: NonEmptyStr }
 
-// WHO ENDS THE LISTENER'S LIFE (gunbc.plans.mtcollins1_ci_service_legs (deleted 2026-11-08) F3). A service slot's listener is a separate
-// transient unit its controller unit waits on, so a stop of the controller -- a unit stop or the host's shutdown --
-// must reach the listener FIRST: PartOf= propagates the controller's stop to the listener, and After= orders the
-// listener's stop before the controller's, so the controller's ExecStop runs only once the listener has ended. The
-// attempt slot's listener has no owning unit on the host; its driver ends it and tears it down.
-//
-// A LISTENER THAT ENDS ITS BOOT (gunbc.plans.mtcollins1_ci_service_legs (deleted 2026-11-08) S7, merry-fox-82's BMC-observer decision of
-// 2026-10-30): on a RAM-only image the boot IS the attempt's environment, so the teardown is the boot ending, and the
-// manager ends it -- SuccessAction= and FailureAction= both name the end action, so the listener exiting 0, exiting
-// nonzero, being killed and failing to start all power the host off. That is the rule
-// gunbc.runner.runner_guest_image runner_guest_agent_unit already carries for a microVM guest, after an
-// ExecStopPost= poweroff was found to miss the arms on which systemd could no longer spawn a command; it is the same
-// two directives here, set on the transient unit. The ACTION diverges, with this reason: the guest's exit travels
-// on its serial console, so `poweroff-force` costs it nothing, while this listener's Result is read by a REMOTE
-// systemd-run --wait client over this same machine's sshd (attempt_listener_run_of), and a forced poweroff kills
-// that session before the summary can leave. The orderly `poweroff` stops the session late in shutdown, which is the
-// window the summary needs. It is a window, not a guarantee: a summary lost to it is ListenerOutcomeUnobserved, and
-// the attempt refuses to qualify on that (gunbc.runner.runner_qualification_attempt_run
-// qualification_attempt_run_verdict) -- loud, never a silent pass.
 type HostUnitListenerLifetime
   = ListenerOwnLifetime
   | ListenerPartOf { unit: NonEmptyStr }
@@ -203,9 +126,6 @@ fn host_unit_listener_wait(listener_unit: NonEmptyStr, user: NonEmptyStr, root: 
   }
 }
 
-// THE WORKFLOW IS THE CALLER'S: the slot exists to run one workflow, and the mint refuses a runner
-// group restricted to any other (gunbc.runner.runner_jit_mint plan_jit_mint, over gunbc.runner.jit_registration_subject workflow). It is spelled the way
-// GitHub identifies a selected workflow, `<owner>/<repo>/<path>@<ref>`.
 fn host_unit_slot_for(host: HostControlStanding, purpose: HostUnitSlotPurpose, workflow: NonEmptyStr, receipt: RunnerUserSessionReceiptInput) -> HostUnitSlotStanding {
   match host {
     HostControlled { controlled: b } =>
@@ -214,14 +134,6 @@ fn host_unit_slot_for(host: HostControlStanding, purpose: HostUnitSlotPurpose, w
   }
 }
 
-// ARCHITECTURE FRONTIER (gunbc.design_argument::consumption): the runner binary is selected for Aarch64 unconditionally,
-// which holds for every host that registers through this fold today (all Altra boards). Trigger: a
-// non-AArch64 service host's compute offer. It must be sufficient for deriving the runner binary's
-// architecture from gunbc.runner.runner_spec_from_offer (the same offer the registration labels read),
-// replacing the Aarch64 literal here and in provider_guest_slot_for.
-// THE FOLD, over the registration labels it is handed. host_unit_slot_for hands it the host's own
-// (runner_evidence_gated_registration_labels); the labels are a boundary because the one production host's offer is
-// not yet in the fleet catalog, so the service arm's success path is reachable only by supplying them.
 fn host_unit_slot_over(host: HostControlStanding, purpose: HostUnitSlotPurpose, workflow: NonEmptyStr, registration_labels: RunnerRegistrationLabelsResolution) -> HostUnitSlotStanding {
   match host {
     HostControlled { controlled: b } =>
@@ -253,9 +165,6 @@ fn host_unit_slot_over(host: HostControlStanding, purpose: HostUnitSlotPurpose, 
   }
 }
 
-// THE ONLY PLACE A PURPOSE BECOMES A NAME AND A LABEL SET. The attempt arm is the qualification
-// route's own derivation; the service arm differs in exactly those two facts and in nothing else
-// of the fold above.
 type PurposeSpelling
   = PurposeSpelled { unit: NonEmptyStr, labels: List<String> }
   | PurposeLabelsRefused { host: HostIdentity, cause: NonEmptyStr }
@@ -276,7 +185,6 @@ fn service_purpose_spelling(host: HostIdentity, boot_id: Uuid, index: Int, regis
   }
 }
 
-// THE ATTEMPT A SLOT IS SCOPED TO, absent for a slot that is not attempt-scoped.
 fn host_unit_slot_attempt(slot: HostUnitSlot) -> NonEmptyStr? {
   match slot.purpose {
     AttemptSlot { attempt: a } => Present { value: a }
@@ -284,15 +192,6 @@ fn host_unit_slot_attempt(slot: HostUnitSlot) -> NonEmptyStr? {
   }
 }
 
-// ── THE SERVICE SLOT GRAMMAR ────────────────────────────────────────────────────────────────────
-//
-// gunbc-service-<host>-<incarnation>-<index>.service. The name is the unit name is the runner name
-// (gunbc.runner.jit_registration_subject), so an orphaned registration is attributable to the boot that
-// minted it by reading the name alone. The index is the LAST dash-separated field and decimal; the
-// incarnation is the canonical 36-character kernel boot id (extdeps.uuid Uuid) between the host and it,
-// and the text before it must equal the host exactly (the prefix), so another host whose name extends
-// this one (mtcollins1-backup) does not parse as this host's. The parse is only a candidate: admission is the rebuild through
-// host_unit_slot_for and an exact round trip (gunbc.runner.runner_jit_deregistration).
 fn service_slot_unit_prefix(host: HostIdentity) -> String {
   join(["gunbc-service-", host as String, "-"], "")
 }
@@ -307,9 +206,6 @@ fn service_slot_unit_spelled(host: HostIdentity, boot_id: Uuid, index: Int) -> N
   join([service_slot_unit_prefix(host: host), boot_id as String, "-", to_string(index), service_slot_unit_suffix], "") as NonEmptyStr
 }
 
-// THE UNTRUSTED CANDIDATE a listed name parses to. Its boot_id is text read off a listing, NOT a
-// HostBootId: nothing says that boot was ever admitted, so it cannot enter a population or be
-// compared as a current boot, only rebuilt as a RecoveredServiceSlot and round-tripped.
 type ServiceSlotName {
   boot_id: Uuid
   index: Int
@@ -349,13 +245,6 @@ fn service_slot_split(body: String, tail: Int) -> ServiceSlotName? {
   }
 }
 
-// ── THE SERVICE POPULATION ──────────────────────────────────────────────────────────────────────
-
-// THE CURRENT POPULATION IS A SEALED VALUE, NOT A LIST A CALLER ASSEMBLES. It carries the controlled host
-// it was derived for, the admitted boot, and the exact bound units of indices 0..N-1 (N from the host's
-// committed runner width). sole_constructor: only current_service_population_over builds it, from a
-// width, a host and a boot, and it refuses an empty member set, so a population that grants no
-// membership to anyone cannot exist to be read as "nothing is a member".
 type CurrentServicePopulation sole_constructor {
   host: ControlledHost
   boot: HostBootId
@@ -372,20 +261,10 @@ type CurrentServicePopulationStanding
   = CurrentServicePopulationDerived { population: CurrentServicePopulation }
   | CurrentServicePopulationRefused { refusal: CurrentServicePopulationRefusal }
 
-// THE WORKFLOW A SERVICE SLOT RUNS: the required witness floor, spelled the way GitHub identifies a
-// selected workflow, <owner>/<repo>/<path>@<ref>, at the default branch.
 fn service_slot_selected_workflow() -> NonEmptyStr {
   join([gunbc_repository.full_name as String, "/", artifact_path(a: WitnessFloorYamlArtifact), "@refs/heads/", gunbc_repository.default_branch as String], "") as NonEmptyStr
 }
 
-// A HOST'S SERVICE SLOTS ARE INDICES 0..N-1 where N is its committed runner width, which is derived
-// from the host's fleet compute offer (gunbc.runner.runner_slot_allocation gunbc_runner_committed_width);
-// an unresolved width is a refusal, never read as zero. No host is named: a host's population differs
-// from another's only by its offer.
-// CONSUMERS (gunbc.design_argument::consumption): the service-slot start (gunbc.runner.runner_service_slot_start
-// service_slot_start_over), which starts one controller unit per member; the lost-boot sweep
-// (gunbc.runner.runner_lost_boot_sweep_run), which leaves every member untouched; and the slot controller
-// (gunbc.runner.runner_service_slot_controller). Each takes the boot the host's own route minted.
 fn current_service_population(host: HostControlStanding, boot: HostBootId, receipt: RunnerUserSessionReceiptInput) -> CurrentServicePopulationStanding {
   match host {
     HostControlRefused { refusal: r } => CurrentServicePopulationRefused { refusal: CurrentPopulationHostNotControlled { refusal: r } }
@@ -394,9 +273,6 @@ fn current_service_population(host: HostControlStanding, boot: HostBootId, recei
   }
 }
 
-// THE FOLD OVER SUPPLIED WIDTH AND LABELS: the one production host's offer is not yet in the fleet
-// catalog, so the success shape is reachable only by supplying them. A boundary, so it is admitted to
-// its production wrapper and to the witness helper that supplies them, and to no one else.
 fn current_service_population_over(host: HostControlStanding, width: RunnerWidthResolution, registration_labels: RunnerRegistrationLabelsResolution, boot: HostBootId) -> CurrentServicePopulationStanding admit_callers: [
   decl_ref(module_path: "gunbc.runner.runner_host_unit_slot", decl_name: "current_service_population"),
   decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "population_over_host"),
@@ -427,7 +303,6 @@ fn current_service_population_over(host: HostControlStanding, width: RunnerWidth
   }
 }
 
-// MEMBERSHIP: is this name one of the sealed population's bound units.
 fn current_population_has_unit(population: CurrentServicePopulation, unit: String) -> Bool {
   population.units |> any(u => (u as String) == unit)
 }
@@ -440,26 +315,12 @@ fn service_slot_indices_down(next: Int, floor: Int, acc: List<Int>) -> List<Int>
   if next < floor { acc } else { service_slot_indices_down(next: next - 1, floor: floor, acc: concat([next], acc)) }
 }
 
-// ── the provider guest's slot ───────────────────────────────────────────────────────────────────
-
-// THE LANE A PROVIDER GUEST SERVES, as the one label a workflow names to reach it. A slot on a guest
-// rebuilt per job answers to exactly three labels: the provenance label every self-hosted runner
-// carries, this lane label, and its own registration name. It does NOT answer to the fleet's slot
-// class labels (gunbc.runner.runner_slot_desired, which today include gunbc-heavy) or to the host label,
-// because those are what production lanes target, and a guest registered under them would take a
-// required job onto a host whose egress is uncontained
-// (gunbc.rung_drop.provider_guest_ci_egress_unfiltered). A lane reaches these guests only by naming
-// this label in its runs-on.
 data provider_guest_ci_lane_label: String = "gunbc-provider-guest-ci"
 
 fn provider_guest_slot_unit(incarnation: ProviderGuestIncarnation) -> NonEmptyStr {
   join(["gunbc-provider-ci-", incarnation.controlled.host as String, "-", incarnation.rebuild.attempt as String, ".service"], "") as NonEmptyStr
 }
 
-// THE SLOT ON ONE INCARNATION, for the attempt that incarnation was rebuilt for. It takes the
-// incarnation rather than a controlled host, so a guest that was not rebuilt for this attempt has no
-// slot to register. The unit carries no resource properties: the whole guest is the attempt's, and
-// the fleet's slot bounds (gunbc.runner.runner_slot_desired) are sized for shared Altra hosts, not for it.
 fn provider_guest_slot_for(incarnation: ProviderGuestIncarnation, workflow: NonEmptyStr) -> HostUnitSlotStanding {
   match actions_runner_binary_artifact_for_arch(binary_release: host_unit_slot_runner_release, arch: Aarch64) {
     Absent => HostUnitSlotRefused { refusal: HostUnitSlotRunnerBinaryUnpublished { binary_release: host_unit_slot_runner_release } }

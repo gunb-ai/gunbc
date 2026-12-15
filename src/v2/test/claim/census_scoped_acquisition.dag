@@ -24,17 +24,6 @@ import v2.compiler.module_acquisition {
 import v2.cli.repository_layout { repository_storage_layout }
 import v2.compiler.source_authority { DagTree, ReferenceCrossTreeDenied, SourceStorageLayout, StorageNamespaceRoot, V2Tree, source_storage_layout }
 
-// THE CENSUS DOOR OVER A PLANTED CLOSURE (fixtures/census_scoped_acquisition, outside every corpus
-// root so its broken member reds nothing else). entry imports ok, broken and a module that does not
-// exist; behind is reachable only through broken; outside is imported by nothing. The compiler's door
-// refuses this closure at its first refusal; the census door must acquire around both blocks, name
-// them, and never report behind or outside -- behind is UNKNOWN, not absent, and only the Blocked arm
-// can say so.
-// NOT YET A CONTROL HERE, DECLARED (gunbc.design_argument::guarantee_ladder): a member reachable ONLY through a qualified reference
-// (no import) acquired into the scoped population, with the import-edge fan-out shown short of it
-// (v2.compiler.source_root_eval NativeCensusCascadeRoot). Trigger: the planted fixture gains a
-// qualified-reference-only member, which is also the fan-out frontier's discriminating red.
-
 fn planted_bindings() -> List<SourceRootBinding> {
   [
     SourceRootBinding { tree: V2Tree, host_directory: "fixtures/census_scoped_acquisition/v2" },
@@ -50,9 +39,6 @@ fn acquired_names(modules: List<AcquiredModule>) -> List<String> {
   list_map(xs: modules, f: fn(m) { m.name })
 }
 
-// The planted members, by name. The fixture's own modules import std, so an acquisition also holds the
-// std closure they reach; the controls count only the planted names, which is the population the
-// fixture decides.
 fn planted_module_names() -> List<String> {
   ["v2.cs.entry", "v2.cs.ok", "v2.cs.broken", "v2.cs.behind", "v2.cs.outside", "v2.cs.diamond", "v2.cs.left", "v2.cs.right"]
 }
@@ -70,8 +56,6 @@ fn names_contain(names: List<String>, name: String) -> Bool {
   }
 }
 
-// The member a block names only when its refusal is the front-end arm: a sites-unreadable block is
-// a different fact (R3) and must not satisfy a claim about a member that did not parse.
 fn blocked_member_name(block: CensusBlock) -> String {
   match block {
     CensusMemberBlock { module: m, refusal: r, content: _, host_directory: _, requesters: _ } =>
@@ -101,7 +85,6 @@ fn block_requester_count(block: CensusBlock) -> Int {
   }
 }
 
-// Positive: exactly entry and ok are acquired.
 test fn the_census_door_acquires_around_a_blocked_member() -> Bool {
   match planted_acquisition() {
     CensusAcquisitionBlocked { entries: _, modules: modules, blocked_first: _, blocked_rest: _, reads: _ } =>
@@ -112,7 +95,6 @@ test fn the_census_door_acquires_around_a_blocked_member() -> Bool {
   }
 }
 
-// The two blocks are both named, one member and one edge, and nothing else is.
 test fn the_census_door_names_every_block_it_acquired_around() -> Bool {
   match planted_acquisition() {
     CensusAcquisitionBlocked { entries: _, modules: _, blocked_first: first, blocked_rest: rest, reads: _ } =>
@@ -124,8 +106,6 @@ test fn the_census_door_names_every_block_it_acquired_around() -> Bool {
   }
 }
 
-// Masking control: what sits behind a blocked member is never acquired -- its existence on disk is
-// not evidence the census may report. Scope control: a module nothing imports is never acquired.
 test fn the_census_door_reports_nothing_behind_a_block_or_outside_the_closure() -> Bool {
   match planted_acquisition() {
     CensusAcquisitionBlocked { entries: _, modules: modules, blocked_first: _, blocked_rest: _, reads: _ } =>
@@ -135,8 +115,6 @@ test fn the_census_door_reports_nothing_behind_a_block_or_outside_the_closure() 
   }
 }
 
-// Negative control: a closure with no block is Closed, so the Blocked arm above discriminates and is
-// not the door's only answer.
 test fn a_closure_with_no_block_is_closed() -> Bool {
   match acquire_census_closure_of(layout: repository_storage_layout(), bindings: planted_bindings(), entries: ["v2.cs.ok"]) {
     CensusAcquisitionClosed { entries: _, modules: modules, reads: _ } => planted_acquired_count(modules: modules) == 1
@@ -144,9 +122,6 @@ test fn a_closure_with_no_block_is_closed() -> Bool {
   }
 }
 
-// Diamond control (R2): left and right both import broken. The census reads broken ONCE and reports
-// ONE block carrying both requesters -- two blocks would double-count a root, one requester would
-// lose the second path that waits on it.
 test fn a_member_reached_twice_is_one_block_with_both_requesters() -> Bool {
   match acquire_census_closure_of(layout: repository_storage_layout(), bindings: planted_bindings(), entries: ["v2.cs.diamond"]) {
     CensusAcquisitionBlocked { entries: _, modules: modules, blocked_first: first, blocked_rest: rest, reads: _ } =>
@@ -172,9 +147,6 @@ fn ingest_paths(acq: CensusAcquisition) -> List<String> {
   }
 }
 
-// R1: the census ingest is acquisition's own reads. The blocked member enters (its front-end refusal
-// is a census row) from the bytes acquisition read; the missing edge read nothing and enters nothing;
-// what sits behind the block never enters.
 test fn the_census_ingest_holds_the_acquired_and_blocked_reads_and_nothing_behind() -> Bool {
   let paths = ingest_paths(acq: planted_acquisition())
   names_contain(names: paths, name: planted_path(name: "entry"))
@@ -184,15 +156,11 @@ test fn the_census_ingest_holds_the_acquired_and_blocked_reads_and_nothing_behin
     && !names_contain(names: paths, name: planted_path(name: "outside"))
 }
 
-// The diamond's blocked member enters once, though two requesters reached it.
 test fn a_member_blocked_twice_enters_the_census_ingest_once() -> Bool {
   let paths = ingest_paths(acq: acquire_census_closure_of(layout: repository_storage_layout(), bindings: planted_bindings(), entries: ["v2.cs.diamond"]))
   fold_list(xs: paths, empty: 0, cons: fn(n, p) { if p == planted_path(name: "broken") { n + 1 } else { n } }) == 1
 }
 
-// THE COMPILER'S DOOR IS UNCHANGED. Over the same planted closure the census acquires around, the
-// compiler's acquisition still refuses: the census loop is a second reader of the step, not a
-// relaxation of the door every compile walks.
 test fn the_compilers_door_still_refuses_the_closure_the_census_acquires_around() -> Bool {
   match acquire_closure_of(layout: repository_storage_layout(), bindings: planted_bindings(), entries: ["v2.cs.entry"]) {
     AcquisitionRefused { refusal: _, reads: _ } => true
@@ -200,15 +168,6 @@ test fn the_compilers_door_still_refuses_the_closure_the_census_acquires_around(
   }
 }
 
-// ---- sharing an observation never shares a permission (R2) ----
-//
-// fixtures/census_scoped_acquisition/cross: v2.cx.shared is requested by v2.cx.entry, in a declared
-// namespace on its own tree (permitted), and by cx.fromdag, a dag-tree module whose namespace has no row,
-// crossing into the v2 tree (denied: CrossTreeNamespaceUndeclared). Both are entries, so their order sets
-// which request comes first. The cross-tree verdict runs in the lookup BEFORE the known-member shortcut,
-// so whichever request comes first, the shared module is acquired once AND the undeclared requester's
-// edge is a denial -- never a free ride on the permitted read. The layout is the fixture's own: the
-// repository's rows declare neither fixture namespace.
 fn cross_layout() -> SourceStorageLayout {
   source_storage_layout(
     namespace_roots: [StorageNamespaceRoot { namespace: "v2", tree: V2Tree, elides_namespace: true }],
@@ -259,21 +218,3 @@ test fn a_permitted_read_does_not_admit_a_later_denied_request() -> Bool {
 test fn a_denied_request_does_not_block_a_later_permitted_read() -> Bool {
   shared_acquired_and_dag_edge_denied(acq: acquire_census_closure_of(layout: cross_layout(), bindings: cross_bindings(), entries: ["cx.fromdag", "v2.cx.entry"]))
 }
-
-// ---- THE BOUNDARY GUARD IS THE INSTRUMENT, NOT A CLAIM MODULE ----
-//
-// No claim in v2.test.claim guards fn native_census_scoped_entries (v2.compiler.source_root_eval)
-// TODAY, on main or at this head: four measured probe rounds
-// (banked scratch/qc503-boundary-probe1..probe4; full causes in the ledger row) show EVERY claim
-// shape refusing at prepare/eval with the grounding-not-derived chain -- down to a bare String
-// equality in a module importing only std.types -- and the control (scratch/qc503-probe4-on-main @
-// 7b954f7182cc) shows the SAME minimal module refusing identically on main's tree and binaries: the
-// claim lane's own grounding requirement, NOT an effect of this rework. An un-executed claim is not a guard (gunbc.design_argument::fail_closed), so none is landed here;
-// the executed guard is the instrument //gunbc/instruments:v2-native-census-scoped, which runs the
-// census over supplied subjects beside the route's own first fatal. Separately, THIS module's door
-// claims are refused at prepare at main, because they reach std.algebra's BODY through
-// acquire_census_closure_of and std.algebra binds ambient names (list_push, ...) that do not resolve
-// outside the contract rows the v2 native ruling keeps off both paths -- a declared frontier blocked
-// on #14751 giving list_push its one declared home. The class both guard-spaces guard stays OPEN,
-// with the direction-measurements and what
-// closes it in the ledger: gunbc.recurring_failure_mode.census_rows_read_the_loaded_population.

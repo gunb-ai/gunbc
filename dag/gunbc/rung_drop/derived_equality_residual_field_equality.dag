@@ -4,24 +4,6 @@ import std.types { NonEmptyStr }
 import gunbc.rung_drop { population_from_list, RungDrop, Standing, TypedDeclaration, ReplacementStaged }
 import gunbc.guarantee_rung { OutsideTheLadder, StructurallyGuaranteed }
 
-// DECLARED 2026-10-25 with derived equality (std.operator_realization EqualityPlan). Every `==` the seed
-// checker admits on a type reaching v2.std.node Node, Edge or NodeOccurrence compares through the plan
-// (a bare Node/Edge member as a value, a NodeOccurrence member as the same occurrence), and a bare
-// Node or Edge `==` refuses at acceptance. Two routes to equality on such types do not pass through a
-// checked `==` site, so they still use the emitted derived PartialEq: field equality INCLUDING
-// provenance (occurrence ids, Edge.declaration), which is a different meaning from the plan's. The
-// emitted Node keeps that derived PartialEq, so its Eq/Hash contract is consistent; what is lost is
-// that these uses mean what the plan means.
-//
-// THE POPULATION IS BOUNDED BY ITS DECLARED SOURCE, NOT BY A COLLECTOR. The routed declarations are the closed table
-// v1.compiler.infer equality_route_declarations (Edge, Node, NodeOccurrence), and the checker reports each residual member
-// where it already decides it, as an advisory diagnostic (EqualityInstantiationBlindGenericSite: a generic `==` whose
-// operand type is a type variable, admitted instantiation-blind with no plan; CollectionKeyReachesEqualityRoute: a Map/Set
-// key type in a declared type that the equality walk finds reaching a routed declaration). The key walk covers both the DECLARED positions
-// (v1.compiler.infer equality_item_collection_key_rows) and the INFERRED ones (equality_body_collection_key_rows). Both
-// advisory classes dissolve with this drop. The leading-edge measurement that motivated the drop (16 E0369
-// derived-PartialEq sites in v2-emitted-policy-unit-2 with the derive stripped) is recorded on the
-// follow-up work item adhoc-c0150380-08c.
 data derived_equality_residual_field_equality: RungDrop = RungDrop {
   identity: "derived_equality_residual_field_equality" as NonEmptyStr,
   subject: "Equality on a type reaching v2.std.node Node, Edge or NodeOccurrence answering the derived plan's meaning on every emitted use, not only at checked == sites",

@@ -33,7 +33,6 @@ fn e_replica(device: Nat) -> RentedReplicaIdentity {
   RentedReplicaIdentity { node: "rental-1" as NonEmptyStr, device_index: device, served_name: "qwen-first-row" as NonEmptyStr }
 }
 
-// The rental's sshd, on the TEST-NET-3 address the fixtures share, at the standard port.
 fn e_ssh_address(octet4: Int) -> SocketAddress {
   socket_address(host: host_by_ipv4(addr: ipv4_address(octet1: 203, octet2: 0, octet3: 113, octet4: octet4)), port: 22)
 }
@@ -87,8 +86,6 @@ fn e_resolved_device(r: ServingRoute) -> Int {
   }
 }
 
-// THE ROSTER IS DERIVED FROM THE ENROLLMENT ROWS: a two-GPU rental enrolls two replicas of one host,
-// each a resolved route at its own endpoint.
 test fn a_two_gpu_rental_enrolls_two_distinct_resolved_routes() -> Bool {
   let routes = rented_enrolled_routes(index: rented_enrollment_index(rows: [e_row(device: 0, ssh_octet4: 7), e_row(device: 1, ssh_octet4: 7)]))
   let devices = map(routes, r => e_resolved_device(r: r))
@@ -130,9 +127,6 @@ fn e_grant(ssh_octet4: Int, attempt: String) -> ScopedAuthorization<RentedHostSu
   }
 }
 
-// THE TRANSPORT IS REACHED THROUGH THE ENROLLED ACCESS: a host key row for another endpoint is refused
-// by the real rented_host_access before any leg runs, an unsafe attempt identity likewise, and an
-// unenrolled replica or a launch naming another replica never reaches a host.
 test fn an_unenrolled_replica_reads_its_incarnation_unread() -> Bool {
   e_unread_with(s: rented_incarnation_standing(index: rented_enrollment_index(rows: []), authorizations: [], clock: e_now(), endpoint: e_row(device: 0, ssh_octet4: 7).endpoint, launch: e_launch(device: 0), attempt_raw: "e-1"), needle: "no enrollment row")
 }
@@ -149,9 +143,6 @@ test fn an_unsafe_attempt_identity_reads_the_incarnation_unread() -> Bool {
   e_unread_with(s: rented_incarnation_standing(index: rented_enrollment_index(rows: [e_row(device: 0, ssh_octet4: 7)]), authorizations: [e_grant(ssh_octet4: 7, attempt: "../escape")], clock: e_now(), endpoint: e_row(device: 0, ssh_octet4: 7).endpoint, launch: e_launch(device: 0), attempt_raw: "../escape"), needle: "attempt identity")
 }
 
-// THE INHABITANCE CLAIM: the REAL production enrollment is empty, so the REAL harness seam reads every
-// incarnation unread and the roster is empty. Supplying fixture rows in production, or deleting the
-// harness wiring, breaks this claim.
 test fn the_production_enrollment_is_empty_and_the_harness_seam_reads_unread() -> Bool {
   count(rented_enrolled_routes(index: rented_cohort_index)) == 0
     && e_unread_with(s: harness_observe_incarnation(endpoint: e_row(device: 0, ssh_octet4: 7).endpoint, launch: e_launch(device: 0), attempt: "e-1"), needle: "no enrollment row")

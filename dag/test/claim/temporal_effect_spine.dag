@@ -524,9 +524,6 @@ test fn held_lease_rebuilds_the_observation_without_a_second_epoch_spelling() ->
   rebuilt == restated
 }
 
-// The completed state is produced by claim_transition_completed, the same constructor a real
-// holder calls after its CAS commits -- hand-writing the terminal arm here would pass this test
-// while the real transition was broken.
 fn consumed_witness_authorization() -> ScopedAuthorization<WitnessSubject> {
   match witness_grant(granted_at: "2026-07-02T23:00:00Z", expires_at: "2026-07-03T23:00:00Z") {
     AuthorizationGranted { grant: g, claim: _ } =>
@@ -542,12 +539,6 @@ fn consumed_witness_authorization() -> ScopedAuthorization<WitnessSubject> {
   }
 }
 
-// ── Denial is a decision, and it is terminal ─────────────────────────────────────────────────
-// A denied escalation must not present to the workflow as "not granted yet". Those two produce
-// opposite next actions: the workflow answers absence by asking again, and answering a DENY that
-// way turns the operator's no into a re-notification loop that only terminates when they say yes.
-// So the refusal names the decision, and these witnesses pin that it is distinguishable.
-
 data witness_denied: ScopedAuthorization<WitnessSubject> = AuthorizationDenied {
   escalation_id: witness_escalation_id,
   denied_by: "operator" as NonEmptyStr,
@@ -555,10 +546,6 @@ data witness_denied: ScopedAuthorization<WitnessSubject> = AuthorizationDenied {
   reason: "the convergence does not need standing access to this secret" as NonEmptyStr,
 }
 
-// THE DISCRIMINATING RED. Before the Denied arm existed, the only way to represent this state was
-// AuthorizationPending, which authorize() answers with AuthorizationNotGranted -- the same cause a
-// never-answered request produces. This asserts the two are now different causes, which is the
-// whole content of the change.
 test fn a_denied_authorization_refuses_with_the_denial_not_with_absence() -> Bool {
   match authorize(
     authorization: witness_denied,
@@ -575,9 +562,6 @@ test fn a_denied_authorization_refuses_with_the_denial_not_with_absence() -> Boo
   }
 }
 
-// THE OTHER HALF, asserted separately rather than inferred from the test above: a request nobody
-// has answered must still report ABSENCE. If both states reported denial the distinction would be
-// just as lost, in the opposite direction, and a single-sided test cannot see that.
 test fn a_pending_authorization_still_refuses_with_absence() -> Bool {
   match authorize(
     authorization: witness_pending,
@@ -593,9 +577,6 @@ test fn a_pending_authorization_still_refuses_with_absence() -> Bool {
   }
 }
 
-// A DENIAL IS NEVER PERMITTED, whatever the clock says. Expiry reasoning is reachable only from a
-// grant, so a denial observed before, at, or after any timestamp must still refuse -- this pins
-// that no time-dependent path can turn it into permission.
 test fn a_denial_is_refused_at_a_time_a_fresh_grant_would_be_permitted() -> Bool {
   match authorize(
     authorization: witness_denied,
@@ -607,8 +588,6 @@ test fn a_denial_is_refused_at_a_time_a_fresh_grant_would_be_permitted() -> Bool
   }
 }
 
-// THE POSITIVE CONTROL ON THAT PAIR. The same request against a live grant at the same instant IS
-// permitted, so the three tests above cannot be passing because authorize() refuses everything.
 test fn the_same_request_against_a_live_grant_is_still_permitted() -> Bool {
   match authorize(
     authorization: witness_grant(granted_at: "2026-07-02T23:00:00Z", expires_at: "2026-07-03T23:00:00Z"),
@@ -620,9 +599,6 @@ test fn the_same_request_against_a_live_grant_is_still_permitted() -> Bool {
   }
 }
 
-// THE RENDERER MUST SAY WHAT HAPPENED. The operator reading an incident needs "denied, by whom,
-// why" rather than a generic authorization failure, and the reason text is the field that carries
-// it. Asserted on the rendered string because that is what a human actually reads.
 test fn the_denial_reason_reaches_the_rendered_refusal() -> Bool {
   match authorize(
     authorization: witness_denied,

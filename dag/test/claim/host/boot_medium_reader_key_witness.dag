@@ -62,8 +62,6 @@ fn join_over(stdout: String) -> BootMediumServedReadback {
   boot_medium_served_reader_join(medium: medium(), host: "srv2", link_path: link(), measure: answer(stdout: stdout))
 }
 
-// THE AUTHORIZED LINE: exactly the forced sha256sum of the served link, then the five restrictions in
-// sshd's own spellings, then the key. The forced command is the argv the readback sends.
 test fn the_reader_entry_forces_one_sha256sum_of_the_link_and_disables_the_rest() -> Bool {
   let forced = shell_command_render(command: sha256sum_file_command(path: link() as String))
   match boot_medium_reader_entry_for(key: supplied_key) {
@@ -73,8 +71,6 @@ test fn the_reader_entry_forces_one_sha256sum_of_the_link_and_disables_the_rest(
   }
 }
 
-// RED: a forced command that would need quoting has no constructor; and until the key is minted there is
-// no authorized entry to converge.
 test fn an_unquotable_forced_command_and_an_unminted_key_yield_no_entry() -> Bool {
   (match authorized_key_forced_command(text: "sha256sum \"/x\"") { Present { value: _ } => false  Absent => true })
     && (match authorized_key_forced_command(text: "sha256sum /x\nid") { Present { value: _ } => false  Absent => true })
@@ -84,8 +80,6 @@ test fn an_unquotable_forced_command_and_an_unminted_key_yield_no_entry() -> Boo
     && (match boot_medium_reader_authorized_entry() { Present { value: _ } => false  Absent => true })
 }
 
-// CONTROL: one sha256sum line for the link at the medium's digest holds, and the receipt names the
-// medium's image as DERIVED from the match (the target is never read over this key).
 test fn the_forced_reading_at_the_mediums_digest_holds_with_a_derived_target_name() -> Bool {
   match join_over(stdout: join([digest_a as String, "  ", link() as String, "\n"], "")) {
     BootMediumServedHeldThroughLink { host: h, link_path: p, target_name_derived: n, measured_digest: d } =>
@@ -102,14 +96,10 @@ test fn the_forced_reading_at_the_mediums_digest_holds_with_a_derived_target_nam
   }
 }
 
-// RED: the link pointing at any other image reads another digest and refuses.
 test fn a_link_at_another_image_diverges() -> Bool {
   word(r: join_over(stdout: join([digest_b as String, "  ", link() as String], ""))) == "diverged"
 }
 
-// RED: the reader's answer must be exactly the forced command's one line. A second line, a line for
-// another path, output that is no digest at all (what another command would print), and a failed
-// exit all refuse.
 test fn any_output_other_than_the_one_sha256sum_line_for_the_link_refuses() -> Bool {
   word(r: join_over(stdout: join([digest_a as String, "  ", link() as String, "\n", digest_a as String, "  /etc/shadow"], ""))) == "malformed"
     && word(r: join_over(stdout: join([digest_a as String, "  /srv/bmc/other.iso"], ""))) == "malformed"
@@ -118,15 +108,12 @@ test fn any_output_other_than_the_one_sha256sum_line_for_the_link_refuses() -> B
     && word(r: boot_medium_served_reader_join(medium: medium(), host: "srv2", link_path: link(), measure: LegAnswered { exit_code: 1, stdout: "", stderr: "sha256sum: No such file" })) == "unreadable"
 }
 
-// RED: a medium that owes its derivation record before it is measured has no reader over this key and
-// refuses by that name, without reading anything; the refusal says so.
 test fn a_record_first_medium_has_no_reader_and_refuses_by_name() -> Bool {
   let r = boot_medium_served_reader_after_check(medium: medium(), check: BootMediumServedRecordFirst { record_path: "/srv/bmc/x.record" }, host: "srv2", measure: fn() { answer(stdout: "never read") })
   word(r: r) == "no-reader-for-record"
     && match boot_medium_served_refusal(subject: "mtcollins1", readback: r) { Present { value: t } => t.contains("no reader exists for that record")  Absent => false }
 }
 
-// THE PRODUCER WHILE THE KEY IS UNMINTED: it refuses by that name and dispatches nothing.
 test fn the_reader_producer_refuses_while_the_key_is_unminted() -> Bool {
   match boot_medium_served_readback_over_reader(medium: medium(), check: BootMediumServedMeasureOnly, attempt: "boot-medium-reader-readback") {
     BootMediumServedUnreadable { host: _, served_path: p, reason: r } => p == link() && r.contains("not minted") && !r.contains("exit=")

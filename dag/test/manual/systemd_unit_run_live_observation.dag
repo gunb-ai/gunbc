@@ -14,19 +14,6 @@ import gunbc.systemd_unit_invocation_liveness {
 }
 import std.durable_exclusive_hold { HolderObservedLive, HolderLivenessUnobservable }
 
-// LIVE OBSERVATION OF A REAL UNIT RUN (the pairing obligation for the supplied values in
-// test.claim.systemd_unit_invocation_liveness_witness). Run on a systemd host, naming a unit that is
-// currently active and, optionally, a second different active unit and the independently read referent:
-//   gunbc run --source-root dag --source-root src/v2 --entry dag/test/manual/systemd_unit_run_live_observation.dag \
-//     --function systemd_unit_run_live_observation --arg unit=ssh.service --arg other_unit=<another active unit or ""> \
-//     --arg expected_invocation=<systemctl show -p InvocationID --value> --arg expected_boot_id=<boot_id> --arg expected_btime=<btime>
-// The run is observed TWICE from fresh reads (ShowProperty, boot_id and /proc/stat each read again), and the second
-// observation must be judged the same live run as the first. A non-empty other_unit is observed too and must be judged
-// a DIFFERENT IDENTITY (another InvocationID) and, asked about the first unit's holder, a foreign subject
-// (HolderLivenessUnobservable), never dead, so the entry can go red. A non-empty expected_invocation also requires the first
-// reading to equal that referent (pass all three expected_* or none). gunbc run carries only an exit reason out of an
-// entry, so a success prints nothing: exit 0 means the referent matched; a mismatch exits 1 with the observed triple in
-// the reason. A refusal names the located cause; it never defaults a component.
 fn live_unit_observation(unit: String) -> UnitInvocationObservation
   uses fs: Filesystem
 {

@@ -1,12 +1,5 @@
 module test.claim.keyed_read_preparation_touch_witness
 
-// KEYED-MODULE-READS-PREPARE-THE-FRONT-END-ONCE-PER-RUN, first_slice (gunbc.plans.interpreter_back_doors).
-// THE PREPARATION SIDE OF THE PARTITION: what a run pays when it touches the prepared .dag front end
-// (dag_prepared_grammar / dag_prepared_lex), measured once against measured K. This module imports ONLY
-// the pure front-end producers - no filesystem reader is in the closure - so if the preparation performed
-// any gated filesystem effect, the hermetic runner would refuse these claims; their holding is itself
-// evidence about which effects preparation performs.
-
 import std.types { Bool, Int, List }
 import std.algebra { for_all }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
@@ -15,32 +8,6 @@ import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// PREPARATION_TOUCH IS THE ONE preparation-touch function every claim in
-// this witness calls. It takes an Int tag that the RESULT consumes (a touch
-// is accepted only when its own tag is in range), so repeated touches are
-// DISTINCT demands: the interpreter's eval-frame memo for pure named calls
-// (eval_pure_named_call, enabled by eval_call_memo_env_default) keys on the
-// call's arguments, and a nullary pure helper would let eight touches fetch
-// one cached Bool seven times. With distinct tags, each touch evaluates its
-// own body, and every body reaches BOTH prepared carriers - the
-// PreparedGrammar from dag_prepared_grammar and the PreparedLexRules from
-// dag_prepared_lex - refusing what either producer can express as a
-// refusal: a Rejected outcome or the PreparedVoidGrammar variant from the
-// grammar, and the PreparedVoidLexRules variant from the lex rules
-// (dag_prepared_lex returns PreparedLexRules directly, program_assembly.dag
-// :531, so a void variant is the only refusal that producer can express).
-// What each touch pays beyond the producer memos' own keyed lookups is the
-// marginal per-touch preparation cost this pair measures.
-//
-// Memo starting conditions are comparable by construction: each claim runs
-// in its own fresh gunbc process (claims are executed one per invocation),
-// so both start from the same program-floor preparation state, and every
-// preparation touch goes through this one function. The strict program
-// floor's cross-claim share can fill the producers' memo before either
-// claim body runs, so cold-fill and warm-touch are reported separately in
-// the head's evidence comment: the one-touch claim bounds harness + one
-// touch, and (eight-touch minus one-touch) / 7 is the marginal cost of a
-// touch that the memo cannot absorb at the helper level.
 fn preparation_touch(tag: Int) -> Bool {
   tag >= 0 &&
     match dag_prepared_grammar() {
@@ -49,9 +16,6 @@ fn preparation_touch(tag: Int) -> Bool {
         match prepared {
           PreparedVoidGrammar => false
           _ =>
-            // dag_prepared_lex returns PreparedLexRules directly (no
-            // Outcome wrapper; program_assembly.dag:531), so the void
-            // variant is the only refusal it can express.
             match dag_prepared_lex() {
               PreparedVoidLexRules => false
               _ => true
@@ -60,19 +24,10 @@ fn preparation_touch(tag: Int) -> Bool {
     }
 }
 
-// ONE TOUCH OF THE SHARED FUNCTION. The baseline of the partition:
-// everything this claim pays beyond its own constant is preparation work.
 test fn preparation_touch_once_is_accepted() -> Bool {
   preparation_touch(1)
 }
 
-// EIGHT TOUCHES OF THE SHARED FUNCTION WITH DISTINCT TAGS, every result
-// consumed. Each tag is a fresh memo key, so seven of the eight touches are
-// body executions that each reach both producers; if preparation work
-// scaled with the number of touches rather than staying constant, the
-// difference between this claim and the one-touch claim would name that
-// per-touch cost. The pair is a characterization claim, not the node's
-// discriminating red.
 test fn preparation_touch_eight_times_are_accepted() -> Bool {
   let touches = map(
     xs: [1, 2, 3, 4, 5, 6, 7, 8],

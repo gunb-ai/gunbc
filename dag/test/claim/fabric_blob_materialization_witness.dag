@@ -31,8 +31,6 @@ import extdeps.realization.materialization_store_local {
 import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.shell
 
-// Change both the record and its byte part coherently. Ordinary record-integrity
-// checks would accept them; the requested capture's digest must still refuse.
 fn substitute_capture(store: LocalStoreCapability, root_path: String, request: ArtifactRequest, source: NonEmptyStr) -> Bool {
   match read_staged_fabric_blob(path: source) {
     FabricBlobReadRefused { fault: _ } => false
@@ -57,7 +55,6 @@ fn substitute_capture(store: LocalStoreCapability, root_path: String, request: A
   }
 }
 
-// The bytes contain NUL and invalid UTF-8: this exercises the byte plane.
 test fn captured_bytes_bind_storage_and_survive_reopen() -> Bool {
   let directory = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_matstore.XXXXXX")
   let root_path = directory.path

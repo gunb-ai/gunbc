@@ -19,336 +19,12 @@ import v2.workflow.wet_evidence {
   WetEvidenceRefusal, wet_evidence_validate
 }
 
-// WHY THIS AUTHORITY EXISTS. `v2.workflow.floor_route_gap` gives an enrolled hermetic route gap a
-// truthful DEBT disposition: the identity executed, reached a host effect the hermetic route has no
-// arm for, and is counted and held. Held is not a verdict, and the changed-witness gate is right to
-// block on it -- a witness that reached no verdict on the day it was authored has established
-// nothing, and two enrolment rows added in the same change would otherwise let an author authorize
-// their own witness's permanent non-execution.
-//
-// What was missing is not awareness of route gaps; it is an ALTERNATE TERMINAL to join against
-// them. This module is that terminal: one receipt per scheduled identity, bound to the candidate it
-// ran against, so "the hermetic route could not reach it" can be paired with "a route that can
-// reach it did, on THIS tree, and it passed".
-//
-// THE RECEIPT IS BOUND TO A CANDIDATE, AND THAT BINDING IS THE WHOLE POINT. A terminal fact with no
-// candidate is a claim that the witness passed SOMEWHERE, which is exactly the standing that let a
-// deleted workflow read as coverage for months. The candidate is carried so a receipt from another
-// tree is a typed refusal rather than an accepted substitute.
-
-// COMPLETED-OVER-BUDGET IS ITS OWN ARM, NOT A NONTERMINAL ONE. It was folded into Nonterminal,
-// which contradicted the producer: the claim REACHED its verdict and then the run exceeded a
-// declared line. Interruption and completion send a reader to different remedies -- one to the
-// route or the program, the other to the budget -- and the floor's own terminal authority already
-// keeps them apart, so collapsing them here re-forked a distinction that exists upstream.
-//
-// It still refuses against this lane's only expectation. A member that passes only by running past
-// its line is not a member this lane can carry; what changes is that the refusal says so.
-//
-// WHAT THIS MODULE OWNS AFTER THE CONVERGENCE, AND WHAT IT NO LONGER DOES.
-//
-// This module used to carry its own verdict type, expectation type, scheduled row, terminal row,
-// join, and seven refusal causes. `v2.workflow.floor_terminal_ledger` already owned the terminal
-// vocabulary and `claim_disposition` already derived the completed-past-limit split, so a second
-// spelling of both was a MEANING FORK: one fact answered by two authorities, which gunbc.design_argument::single_authority
-// forbids and which had already begun to diverge -- this module's `LocalRepoWetRefused { detail:
-// String }` collapsed five typed `ClaimOutcome` arms into prose, while the ledger types them.
-//
-// So the join moved to `v2.workflow.wet_evidence`, which answers it for BOTH routes, and what stays
-// here is exactly what is ROUTE-OWNED and cannot be shared:
-//
-//   THE ROSTER -- which identities this lane claims, and the execution property that admits them.
-//   THE REQUIREMENT -- that this route binds by CO-RESIDENT PREPARED SUBJECT and not by a
-//   transported receipt digest, which is a fact about this route and not about the join.
-//   THE INVOCATION WALL -- that an executor which was never called is a refusal rather than a
-//   silence, which the join cannot see because it compares a schedule against terminals.
-//
-// The seven causes are preserved one-for-one by the shared refusal type and every one still refuses
-// the same population: missing, duplicated, unscheduled, foreign entry, foreign function, and
-// verdict-not-expected map directly, and the foreign CANDIDATE becomes
-// `WetBindingPreparedSubjectDiffers` -- the same comparison, now typed by WHICH relation produced
-// the binding rather than by an untyped String equality.
-
-// THIS ROUTE'S REQUIREMENT, AND WHY IT IS A FUNCTION RATHER THAN A CONSTANT. The prepared subject is
-// the tree the FLOOR prepared for this run, so it arrives as an argument; what is fixed here is the
-// RELATION -- co-resident execution against that subject. A transported receipt cannot satisfy this
-// route no matter what digest it carries, and after the convergence that is true BY CONSTRUCTION
-// rather than by a comparison: the requirement determines the route, so there is no way to write a
-// local schedule under a transported requirement.
 fn local_repo_wet_requirement(candidate: String) -> WetEvidenceRequirement {
   LocalRepoCoResidentRequirement { prepared_subject: candidate }
 }
 
-// THE LANE'S COMPLETE ROSTER. Membership is by EXECUTION PROPERTY: every member's real effects are
-// confined to a temporary directory and a local git repository, which the required lane can run in
-// its own checkout. That is what makes std.witness_admission's LocalRepoWetLane route claim true for
-// this population and false for BinWitnessWet, whose members also download ISOs, fetch over the
-// network, build with real cargo and provision remote hosts.
-//
-// The repository-convergence legacy-roster retirement member (a mktemp scratch repository and bare
-// remote, git plumbing over them, one planted file deleted through extdeps.filesystem and read back
-// absent, then RecursiveForce) has the same local-repo-only property: no network, no cargo, no
-// remote host. It is scheduled so the retirement route reaches a terminal verdict on the candidate
-// rather than standing as a held hermetic route gap.
-//
-// THE ROSTER DOES NOT LAND EMPTY, and that is deliberate rather than incidental. An empty roster
-// would make the lane's coverage claim vacuously true and leave nothing proving the executor runs
-// anything at all -- a gate permanently green by construction, which gunbc.design_argument::guarantee_ladder calls a
-// decoration rather than a wall.
-//
-// THIRTEEN MEMBERS IN THREE GROUPS, and the groups are named apart because they were admitted for
-// different reasons and a single sentence covering all of them would be false about two.
-//
-//   SEVEN INHERITED DEBT MEMBERS. They were already on main, their effects are local-repo only, and
-//   they had executed NOWHERE since falsifier.yml was deleted at 611fd02770 on 2026-08-15.
-//   Scheduling them repaid standing debt rather than only serving the change that needed the lane.
-//
-//   FOUR CONTRACT-EPOCH MEMBERS, from the required-CI epoch work. They are NOT inherited debt: they
-//   were authored with that change and have the same execution property, so they are admitted on
-//   the same terms rather than on the same history. Each builds a real temporary repository and
-//   commits into it, reaching shell.Mktemp.Dir, git plumbing over that worktree, and
-//   shell.Remove.RecursiveForce -- no network, no cargo, no remote host.
-//
-//   TWO HOST-PROBE MEMBERS (added 2026-09-02, PR #10055, operator ruling relayed by tidy-lynx-804).
-//   They are admitted on the NEGATIVE half of the property above -- no network, no cargo, no remote
-//   host, no install media -- and NOT on its positive half: they build no temporary repository and
-//   write nothing. Their only effect is a READ-ONLY HOST PATH PROBE (shell.PosixCommandV.Check,
-//   command -v). That is stated as a distinct admitted effect rather than folded into the sentence
-//   above, because a membership property widened to accommodate its newest member stops bounding
-//   anything.
-//
-//   THE ADMISSION CONDITION WAS HOST-INDEPENDENCE OF THE VERDICT, AND IT WAS MEASURED. The risk the
-//   ruling named is real: npm is provisioned by `apt install npm on falsifier cadence runner image`
-//   (gunbc.host.host_cli_dependency codex_wet_materialization_host_cli_requirements), the cadence whose
-//   workflow was deleted at 611fd02770, so npm cannot be assumed present on the hosts this lane
-//   runs on. Both fns return the literal true from EVERY arm, and the npm fn was executed on one
-//   host in both conditions -- probe found, and probe exit=127 with sh still resolvable -- yielding
-//   the same verdict in each. A host-conditional red is therefore not what these import. The echo
-//   fn's absent branch was NOT reached by execution (echo resolves in every PATH tested); its
-//   host-independence rests on the same all-arms-true structure, which is total over hosts rather
-//   than sampled.
-//
-//   WHAT THEY CAN STILL RED ON is route-unreachability, not tool presence: with no shell at all the
-//   probe raises TypeError failed to execute 'sh' and reaches no verdict. That is the reachability
-//   risk every member of this lane already carries, and it is recorded here so a future red is read
-//   against the right axis.
-//
-//   FIVE EVALUATION-MODEL PROBE MEMBERS (added 2026-09-06, #10647). Their admitted effect is
-//   stated here on its own rather than folded into either sentence above, because they satisfy
-//   NEITHER exactly: they build no repository and reach no git plumbing, and unlike the host
-//   probes they are not read-only. They write. The effect is a THROWAWAY TEMP DIRECTORY plus a
-//   file inside it -- shell.Mktemp.Dir, Filesystem.Write, shell.Test.IsFile,
-//   shell.Remove.RecursiveForce -- and each fn removes its own directory before returning. No
-//   network, no cargo, no remote host, no install media, and nothing outside the directory it
-//   created. Filesystem.Write is the new admission and is why this paragraph exists.
-//
-//   WHAT THEY MEASURE, and why ExpectedToHold is the honest expectation for all five rather than
-//   the expectation that makes the lane green: they are effect-observing probes of the EVALUATION
-//   MODEL. Two ask whether a `let` performs its bound effect when its value is never consumed;
-//   three ask whether `&&` demands its right operand under a false left. Each answers by writing a
-//   marker file, running the operation under test, and then asking whether the marker survived --
-//   so the verdict rests on an observed effect and not on a reading of the source. The polarity
-//   was taken FROM the measurement, and the measurement has since MOVED, which is why this
-//   paragraph now reads the other way. On 2026-09-02 `and_short_circuit_direct_probe` asserted the
-//   marker was GONE after `false && shell.Remove.RecursiveForce(...)` -- a claim that the right
-//   operand ran -- and it held, because the interpreter demanded both operands while the emitted
-//   Rust did not (gunbc.recurring_failure_mode
-//   realization_arms_diverge_on_whether_the_program_refuses). std.operator_realization
-//   operand_demand now declares that And asks for its right operand only under a true left, and
-//   BOTH realizations read it, so the marker SURVIVES and the two short-circuit probes assert its
-//   survival. The polarity was re-derived from the new measurement, never edited to stay green, and
-//   `a_let_bound_effect_still_runs` is enrolled beside them as the control that the same removal on
-//   the same path does run when it is demanded -- without it a surviving marker would be
-//   indistinguishable from a broken probe. The member count above this paragraph moves with it.
-//
-//   EIGHT MATERIALIZATION-STORE MEMBERS (added 2026-09-11, the provider-spine lane). Their admitted
-//   effect is the evaluation-model probes' effect with one widening named here rather than folded
-//   in: shell.Mktemp.DirWithTemplate (a /tmp/gunbc_matstore.* throwaway directory, because the
-//   store grant admits only /tmp/gunbc_* scratch roots), Filesystem.Read, Filesystem.WriteCreateNew
-//   and Filesystem.Write INSIDE that directory, shell.Test.IsFile, and shell.Remove.RecursiveForce
-//   of the directory before returning. WriteCreateNew is the new admission: it stages, fsyncs and
-//   hard-links within the same directory. No network, no cargo, no remote host, no install media,
-//   nothing outside the directory the fn created. Each was executed wet through `gunbc run` over
-//   this tree and held before the rows were written.
-//
-//   FIVE V4.1 PATCH-DIGEST MEMBERS (gunbc#11476). They reach sha256sum.Sha256.DigestFile over
-//   committed patch paths in this checkout, or DigestStdin of the empty string. They write
-//   nothing and create no temp directory. An unconditional hermetic mock_response was refused
-//   (gunbc.hermetic_mock_fidelity). Sibling functions in the same entries stay hermetic.
-//
-// EACH WAS MEASURED WET BEFORE BEING SCHEDULED, not assumed runnable from its exclusion note. A
-// member the executor cannot actually run would make this lane's route claim false, which is the
-// failure the ruling that ordered this lane forbids by name. The four contract-epoch members were
-// each run wet through `gunbc run` over this tree before this row was written: every one executed
-// its real host effects to completion and returned true. That measurement is the reason they are
-// here, and it is why an unmeasured member does not get added by analogy with a measured one.
-//
-// THE FIVE PROBE MEMBERS WERE MEASURED THE SAME WAY, on the same terms. The instrument is
-// `gunbc test --wet --source-root dag --source-root src/v2 //test/claim/<module>:<fn>` over this
-// tree (before the cutover: `claim_batch --wet --source-root dag --source-root src/v2 --entry <entry>
-// --functions <csv>`); re-derive the verdicts by running it rather than reading a number here. Two
-// things about that run are worth recording because they are properties of the ROUTE and not of
-// the members, and a future reader hitting them should not mistake either for a defect in the
-// probes. First, the executor refuses at entry with `HostBudgetUnreadable` unless a cgroup
-// memory limit binds the process; `GUNBC_BIND_MEMORY_CGROUP_BYTES` is the modeled request that
-// supplies one, and the refusal is a missing binding rather than an unrunnable member. Second,
-// the resolve reaches its own peak well above a default remote runner's whole memory, so a
-// too-small host produces an OOM kill and not a verdict -- which is `SelectedButNotExecuted`,
-// carrying no evidence in either direction.
-//
-// EIGHTEEN FABRIC DB MEMBERS (test.claim.fabric.fabric_storage_file_store_wet_witness,
-// test.claim.fabric.fabric_event_log_wet_witness and
-// test.claim.fabric.fabric_partition_read_wet_witness). Their effects are a temp directory and files
-// created inside it -- the fabric DB's object and head areas -- with no network and nothing outside
-// the directory. They are the file store's refusal arms (lost race, a stale append storing nothing, a hole, a
-// corrupt object, the bound, a navigating name), the served handler's store side, the read-only partition readout, and the event log's route over it. They replaced
-// the three seat-ledger append members when the log moved off git (2026-09-19). Measured wet
-// through `gunbc run` over this tree before scheduling: all fifteen held. Two more joined on
-// gunbc#12342 -- the declared entry mode's published-mode claim, and the served identity route,
-// which had never been planned until a change to its file made the floor plan it -- both held wet.
-// The missing-object member became the stale-append member when the store's advance was replaced by an
-// append that stores its own object (a missing target has no expression any more), and the eighteenth
-// is the seat path's no-object-off-the-chain claim; both arrived with the append.
-//
-// THREE DEVBOOT TEXT-BLOB MEMBERS (test.claim.devboot_text_blob_real_execution), the same
-// local-repo effects: a temp directory holding a bare store or a worktree repository, a symlink
-// planted there, and git hash-object / cat-file inside it. Two are consumption controls for
-// devboot's stdin route through both of its repository addresses; the third is the mechanism's red
-// control (a path-routed hash of a clobbered path is git's empty blob), moved here from the retired
-// seat-ledger append witness. Measured wet through `gunbc run` over this tree: all three held, and
-// a writer mutated to drop trailing bytes turned the worktree member false.
-//
-// THE ROWS NOW CARRY `WitnessIdentity` RATHER THAN A QUALIFIED STRING, and that removed a duplicated
-// fact rather than adding a field: every row's `identity` ended with "." plus its own `function`, so
-// the qualified name was authored twice per row and could disagree with itself. It is derived from
-// the pair by `witness_identity_qualified_name`, which is the same projection every other consumer
-// of an identity already uses.
-//
-// CONTROL (a) and (b) -- two self-host behavioral receipts for dag/std/logic.dag, each verified
-// by its own transport on the local-repo wet lane. Neither establishes the other; a green (b) does
-// not cover a missing (a), nor vice versa. Joined by entry path rather than by proximity.
-//   - CONTROL (b): test.claim.self_host_logic_seed_unavailable_witness /
-//     self_host_logic_seed_unavailable_receipt_holds -- emit dag/std/logic.dag with gunbc,
-//     compile the emitted Rust with standard infrastructure deps (im, serde, etc. for v1_rt.rs)
-//     but WITHOUT the seed crate v1-compiler, run the witness binary. Proves the emitted logic
-//     module executes without seed dependency at build/run time. The transport's v1_compiler:: call-site
-//     check (per-subject spelling search) refuses if the emitted subject module references the seed
-//     runtime namespace. Replaces the former zero-external-dependency constraint (now with standard
-//     deps for v1_rt.rs, which the emitter includes unconditionally).
-//   - CONTROL (a): test.claim.self_host_logic_behavioral_witness /
-//     self_host_logic_behavioral_receipt_holds -- emit dag/std/logic.dag with gunbc, compile it with
-//     the seed's committed stage0 mirror of std_logic as the oracle module (no v1-compiler path
-//     dependency), run the comparison driver + --inject-fault.
-//     Proves the comparison discriminates (gunbc.design_argument::fail_closed). Rehomed from FalsifierSelfHostWet (dead
-//     cadence, falsifier.yml deleted at #8283). The DeclaredCadenceUnrealized standing for that
-//     cadence is preserved in the exclusion row reason as evidence of the routing gap.
-// MEMORY CAPTURE DIGEST MEMBER (2026-09-13, parent admission for gunbc#11144).
-// This is a distinct admitted effect: execute the local coreutils `sha256sum`
-// binary, supply captured text on stdin, and read its stdout and exit status.
-// It writes no files, creates no repository, and uses no network, cargo,
-// remote host or install media. It does not extend the command-v probe group.
-// Measured through claim_batch --wet before enrollment: the production content
-// verifier accepts the known-answer input and refuses changed bytes and an
-// added terminal newline under the same expected digest. Missing executable or
-// failed digest execution remains a refusal, never a fabricated hash match.
-// TEN EFFECT-PLAN BASH MATERIALIZATION MEMBERS (2026-09-14, gunbc#11357; the If / Let / Call
-// climb for gunbc-private#60). Their effect is executing a materialized script under bash through
-// shell.Exec.Run: the commands inside are `id -u`, `test -x` / `test -f` over fixed paths, `printf`
-// and `true`, run either directly or through a bound shell variable. They write no files, build
-// no repository, and use no network, cargo, remote host or install media. They are on THIS lane
-// rather than the dark bin-wet class because the floor plans the file's identities, each reaches a
-// route gap on shell.Exec.Run (floor_route_gap chunk_04 and chunk_11), and a changed witness ending
-// in a route gap is admitted only when a wet terminal joins it -- measured on gunbc#11357 run
-// 34823848386, cause changed_witness_planned_without_terminal_verdict. The file's exclusion row
-// (gunbc.ci.ci_layer_roots excl_local_repo_wet_bash_materialized_reason) records the move out of the
-// bin-witness wet class, whose standing excl_bin_wet_reason carries. Measured wet through
-// `gunbc run --claim-run` over this tree before enrollment: all ten held, and every metacharacter
-// probe failed without output rather than running its payload.
-// THE ATTEMPT-LIFECYCLE MEMBERS ARE EVERY TEST FN IN THAT FILE (2026-09-22, gunbc#12040), and the
-// membership is stated as that RULE rather than as a count. It said NINE until review 70036, by
-// which time the file held ten: the claim added for the fabricated-settlement finding was written,
-// executed by hand, and enrolled NOWHERE -- and it was the sole executing control for the
-// AttemptUnsettleable arm, so the finding was answered with a control that does not run. A count
-// asserting completeness over a population that grows underneath it is what hid that, which is the
-// same defect in the other direction from the one this file's route-gap sibling avoids by being an
-// observation rather than a policy. Here the policy is the honest form: the admitting property is
-// the EFFECT, every function in the file has it, so no member can be added without being covered.
-//
-// Same admitted effect as the seven host_capacity members directly below, and enrolled the same way: a real compare-and-set against a
-// real generation-file store inside a directory the witness creates with shell.Mktemp.DirWithTemplate
-// and removes -- no repository, no network, no cargo, no remote host, no install media. The floor
-// PLANNED all nine and the hermetic route reached no subject for most of them: the #12040 run named
-// five (cause route_gap, 'the hermetic route has no arm for DirWithTemplate'), and a hermetic
-// claim_batch over this tree ended six that way with three verdicts. A changed witness ending in a
-// route gap is admitted only when a wet terminal joins it. The whole file is enrolled rather than
-// the gapped subset, and the two measurements disagreeing on which subset is itself the reason: a
-// claim reaches a verdict hermetically only by not touching the directory on that path, which is a
-// property of the evaluation order and not of the claim, and it moves under an edit. The file's exclusion row is gunbc.ci.ci_layer_roots
-// excl_local_repo_wet_tempdir_write_reason, and it retires on the same mock coverage as its
-// neighbours. Measured wet over this tree before enrollment: every member held -- 9/9 at the time
-// the first nine were enrolled, and the tenth PASS with its mutation RED when it was added.
-// THE SESSION-PLACEMENT MEMBERS ARE EVERY TEST FN IN THAT FILE (2026-10-03, gunbc#13074, dogfood
-// G5), by the same rule as the attempt-lifecycle members: the admitting property is the effect. They
-// drive gunbc.roadmap.roadmap_session_placement session_placement_settle_pass_at over a slot store, records
-// directory and file-store ledger the witness creates with shell.Mktemp.DirWithTemplate -- real
-// compare-and-set generations, real file writes, a release proposed against a real (empty) partition
-// -- with no repository, network, cargo, remote host or install media. Every control that claims a
-// release charges a REAL seat first (compute_reserve_against) and counts only ComputeReleased; the two
-// post-gate controls (2026-10-03, ruling at c6d50f1) were added by the same rule. The floor planned all five at
-// 31d11075e96 and the hermetic route reached none of them (route_gap, 'the hermetic route has no arm
-// for DirWithTemplate'); a changed witness ending in a route gap is admitted only with a wet terminal
-// joined. The file's exclusion row is gunbc.ci.ci_layer_roots excl_local_repo_wet_tempdir_write_reason.
-// Measured wet over this tree before enrollment: 5/5 held (BuildBuddy, gunbc built from the head).
-//
-// ONE PUBLISH-REALIZER MEMBER (2026-10-04, ruling on #13111). test.claim.roadmap.roadmap_belt_publish_realization_wet_witness
-// builds a throwaway git repository with shell.Mktemp.Dir, commits a base tree into it, runs
-// gunbc.roadmap.roadmap_belt_actuate belt_publish_realize over the plan belt_publish_plan derives, and checks
-// the staged path population and bytes equal the head's -- directory -> file, file -> directory, and
-// a tracked file literally named ':(glob)src*' that an unquoted pathspec would read as magic. Same
-// effects as the contract-epoch members (temp repository, local git plumbing, recursive removal) and
-// the same negative half: no network, no cargo, no remote host. Measured wet before enrollment: held,
-// and a mutation dropping git_pathspec_literal turned it false.
-//
-// ONE BASE-ADVANCE MEMBER (the BaseAdvance follow-up to gunbc#13111).
-// test.claim.roadmap.roadmap_belt_base_advance_wet_witness commits two real revisions S0 and S1
-// into a throwaway repository and runs gunbc.roadmap.roadmap_belt_actuate belt_scm_base_advance over an SCM
-// repository based at S0: git observes both revisions, diffs them and reads S1's changed paths, and
-// the advanced manifest must equal S1's tree with an advance to an unobservable revision refused by
-// name. Same effects and the same negative half as the publish-realizer member.
-//
-// THREE RECAPTURE MEMBERS (corrective integration source for gunbc#13402).
-// test.claim.roadmap.roadmap_belt_recapture_wet_witness plants a committed attempt worktree
-// beside a spawn origin and a durable SubmissionCapture at that HEAD's own address, then runs
-// gunbc.roadmap.roadmap_belt_actuate belt_scm_recapture: the recorded tree is captured against that base
-// with the attempt's CaptureWork and without a git commit; a clean checkout of a different commit
-// refuses as CaptureAbsent; valid bytes claiming this HEAD stored under another basename also
-// refuse as CaptureAbsent. Hermetic claims supply porcelain, standing, and SubmissionCaptureObservation.
-// FIVE BASE CATCH-UP MEMBERS (operator ruling 2026-12-06: CONTINUE brings the attempt branch up to the
-// instance's source head). test.claim.roadmap.attempt_base_catch_up_wet_witness plants a prior attempt branch in a
-// throwaway repository, moves the instance base ref, and runs gunbc.roadmap.roadmap_belt_actuate
-// belt_spawn_worktree_steps with the production CONTINUE worktree-add argv: the next worktree descends from the
-// instance head; an attempt already on it is untouched; a conflicting merge refuses typed and is aborted; an
-// unresolvable base refuses; and, with the repository's own merge-driver binding installed, a driver script the
-// prior attempt committed is never run while a divergent generated projection still refuses typed before launch.
-// Same effects and the same negative half as the recapture members.
-// TWO CLAIM-ROUTE PARSE-GATE MEMBERS (test.claim.claim_batch_parse_gate_witness, Charter 4). They
-// plant a module pair under a mktemp directory in target/, run the already-built claim route --
-// target/release/gunbc test -- over it with gunbc.WitnessBin.Run, and remove the directory: the admitted
-// effect is a temp directory plus ONE CHILD PROCESS OF THE SEED BINARY the floor already built, and that
-// child is a read-only walk. That child is the one thing this lane's membership property does not already
-// state, so it is stated here as a distinct effect rather than folded into the sentences above: a
-// member whose verdict depends on target/release/gunbc existing reaches no verdict where the
-// binary is absent, which is the reachability risk every member carries. (Dated record: before the
-// claim-execution cutover these members ran the seed claim_batch; the route is the one entrypoint now,
-// gunbc.design_ruling::claim_execution_has_one_v1_entrypoint.) The refusal row passes only
-// the planted root; the control must also walk the dag root so gunbc.output_policy resolves, which
-// is irreducible while a verdict needs that module and puts the control over the per-row wall budget
-// that nothing on this lane arms (gunbc.guarantee_stall local_repo_wet_lane_per_row_wall_budget_unarmed_stall).
 fn local_repo_wet_schedule() -> List<WetScheduledClaim> {
   [
-    // The install-fold cost-shape witness (work item adhoc-551ba662-dd5): the staged-install depth pair,
-    // the plant-only pair, and the production-shaped whole-tree point all shell out to observe the source
-    // tree (observe_tree_hashes), so they realize only on an elevated host and are scheduled here.
     WetScheduledClaim {
       identity: WitnessIdentity { module_path: "test.claim.compute.remote_build_payload_wet_witness", function: "the_raw_bundle_delivers_the_named_git_ref_and_releases_staging" },
       entry: "dag/test/claim/compute/remote_build_payload_wet_witness.dag",
@@ -409,9 +85,6 @@ fn local_repo_wet_schedule() -> List<WetScheduledClaim> {
       function: "production_release_tree_install_converges",
       expectation: ExpectedToHold {}
     },
-    // The dry-validation leg (review 93632 finding 2): the plant arrangement is checked WITHOUT the fold
-    // (50-file plant, exact expected count, tree removed), so a plant bug reads false here rather than
-    // posing as a fold defect. Enrolled so the "loud dry-validation first leg" has a named consumer.
     WetScheduledClaim {
       identity: WitnessIdentity { module_path: "test.claim.runner.install_fold_depth_shape_wet_witness", function: "dry_validation_plant_arrangement_ok" },
       entry: "dag/test/claim/runner/install_fold_depth_shape_wet_witness.dag",
@@ -511,10 +184,6 @@ fn local_repo_wet_schedule() -> List<WetScheduledClaim> {
       function: "a_recording_replays_its_tree_byte_for_byte_and_refuses_inexactly_in_a_real_repository",
       expectation: ExpectedToHold {}
     },
-    // THE ATTEMPT REPORT READS THE LAB'S PER-ATTEMPT RECORDS (roadmap node
-    // dispatched-claims-close-with-one-terminal-entry, stage 0 leaf 1): the pair that tells a recorded
-    // outcome from an unrecorded one runs over a throwaway instance root the claim itself writes through
-    // attempt_state_write_at, so it reaches no verdict on the hermetic route.
     WetScheduledClaim {
       identity: WitnessIdentity { module_path: "test.claim.dispatch_attempt_report_outcome_witness", function: "attempts_report_shows_recorded_outcome_from_the_lab_records" },
       entry: "dag/test/claim/dispatch_attempt_report_outcome_witness.dag",
@@ -527,11 +196,6 @@ fn local_repo_wet_schedule() -> List<WetScheduledClaim> {
       function: "attempts_report_reads_an_unrecorded_outcome_as_unrecorded",
       expectation: ExpectedToHold {}
     },
-    // The same leaf, at the SERVED ROUTE: these three drive gunbc.roadmap.roadmap_served_observation
-    // served_observation_attempts_surface_for_instance -- the function the attempts route serves -- over a
-    // real branch listing and a real attempt-state store, so the per-attempt gather inside that one
-    // function is load-bearing at the consumer. They are wet for the same reason as the pair above, plus
-    // the branch listing itself runs git in the instance's repository.
     WetScheduledClaim {
       identity: WitnessIdentity { module_path: "test.claim.dispatch_attempt_report_outcome_witness", function: "attempts_report_without_the_gather_reads_unreadable_never_a_constant" },
       entry: "dag/test/claim/dispatch_attempt_report_outcome_witness.dag",
@@ -544,12 +208,6 @@ fn local_repo_wet_schedule() -> List<WetScheduledClaim> {
       function: "attempts_report_reads_an_unreadable_record_as_unreadable_not_unrecorded",
       expectation: ExpectedToHold {}
     },
-    // THE SAME THREE STANDINGS AT THE ROUTE THAT SERVES THEM: these three drive
-    // gunbc.roadmap.roadmap_served_observation served_observation_attempts_surface_for_instance -- the
-    // function the attempts route answers with -- over a real branch listing (git, in the instance's own
-    // repository) and a real attempt-state store, so the per-attempt gather inside that one function is
-    // load-bearing at the consumer. Their closure is the served route's, which is why they are their own
-    // module.
     WetScheduledClaim {
       identity: WitnessIdentity { module_path: "test.claim.dispatch_attempt_report_surface_witness", function: "attempts_served_surface_carries_each_attempt_recorded_outcome" },
       entry: "dag/test/claim/dispatch_attempt_report_surface_witness.dag",
@@ -4091,16 +3749,6 @@ fn local_repo_wet_schedule() -> List<WetScheduledClaim> {
       function: "an_admitted_request_releases_its_private_source_after_toolchain_refusal",
       expectation: ExpectedToHold {}
     },
-    // THE THREE WET ROUTES FOR THE BUILD-OUTPUT CAPTURE (Charter 2, review 82782). WITHOUT THESE
-    // ROWS NOTHING EXECUTES THE FILE: this schedule IS the route, and a wet witness that is written
-    // but not scheduled is a declaration no consumer runs -- gunbc.design_argument::consumption's dangling row, and the
-    // exact incomplete triple chunk_06's header says nothing will refuse. Each row EXECUTES
-    // production's compute_return_outputs wet against a real temp checkout and the real
-    // /usr/bin/git, so the effects are shell.Mktemp.DirWithTemplate, shell.Remove.RecursiveForce, the Filesystem
-    // list/read/write verbs, and -- through production's own compute_exec --
-    // gunbc.WitnessBin.Run. Triple enrollment as for host_capacity_wet_witness: these rows,
-    // the gunbc.ci.ci_layer_roots row for output_capture_absence_wet_witness.dag, and the
-    // v2.workflow.floor_route_gap rows.
     WetScheduledClaim {
       identity: WitnessIdentity { module_path: "test.claim.compute.output_capture_absence_wet_witness", function: "the_wet_route_returns_the_blob_git_hash_object_itself_printed" },
       entry: "dag/test/claim/compute/output_capture_absence_wet_witness.dag",
@@ -4299,27 +3947,6 @@ fn local_repo_wet_schedule() -> List<WetScheduledClaim> {
       function: "w_an_equality_between_unrelated_records_is_refused",
       expectation: ExpectedToHold {}
     },
-    // THE DISPATCH WORKER'S WRITABLE-SANDBOX WITNESS, scheduled for the first time. The file
-    // existed in dag/ with ZERO rows here, so `claim_batch` was skipping every claim in it -- the
-    // exact silent-skip the spawn witness's own header records ("my earlier 11-fn run missed 8
-    // claims that way"). Scheduling them is what makes them run; it is not new coverage, and the
-    // propositions are the ones those claims already stated. What is scheduled here is exactly the
-    // set that holds on a host with NO systemd at all and ONE principal -- measured wet, one process,
-    // at the head it is scheduled at; the rows below ARE that set, so no count of it is repeated in
-    // prose here where it would silently disagree with them (a count belongs in a carrier that cannot
-    // drift). What is deliberately NOT scheduled is the set whose verdict needs a root launcher (the
-    // production system-manager route: sudo, `systemd-run`, `User=` from the row), the unsandboxed
-    // control (it reaches the launcher through the same helper and so dies on the absent
-    // `systemd-run`), and the serve-binary claim, which needs a binary the operator names in the
-    // environment. On a host without those, that set is unrunnable rather than false, and a lane full
-    // of unrunnable-red rows tells the join nothing. Every member of it is named one by one, not
-    // counted: each one is a row of `local_repo_wet_unscheduled_legs()` below, keyed by the same identity
-    // shape the schedule uses and carrying the capability its verdict waits on -- a PR body is not a
-    // carrier (it is not versioned with the code, and nothing in the tree can resolve a reference to
-    // it), so the list lives here. The witness claim
-    // `the_claims_this_lane_does_not_schedule_are_declared_with_their_capability` joins these rows
-    // against that roster, so scheduling a leg without retiring its row reddens a claim instead of
-    // drifting. They run on the srv2 host, which answers `sudo -n true` with rc=0.
     WetScheduledClaim {
       identity: WitnessIdentity { module_path: "test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness", function: "a_refusal_the_principal_could_not_have_been_denied_otherwise_reads_inconclusive" },
       entry: "dag/test/claim/roadmap/dispatch_worker_writable_sandbox_wet_witness.dag",
@@ -4489,33 +4116,12 @@ fn local_repo_wet_schedule() -> List<WetScheduledClaim> {
       expectation: ExpectedToHold {}
     },
 
-    // THE THREE SRV2 FIXTURE FAULTS, EACH WITH A CONTROL THAT RUNS WITHOUT systemd-run AND
-    // WITHOUT A SECOND PRINCIPAL. stern ran the ten launch legs on srv2 on 2026-11-04 (sudo -n true
-    // rc=0, binary 61cdeb10..., entry resolved at 1437 modules) and got 3 PASS / 9 FAIL -- none of the
-    // nine a sandbox verdict: the drain's requests-staging directory did not exist (ENOENT, six claims,
-    // so the two sudo legs never reached sudo); the unit carried the lab row's
-    // -p LoadCredential=gunbc-gpu-pod-api-key:/etc/credstore/... and exited 243 (CREDENTIALS) before the
-    // claim command ran; and `git worktree add` died 128 "not a git repository" because a copied working
-    // tree is not a repository. Each fault now has a readback here, so the next time one of them appears
-    // it is a red claim in the wet lane rather than a status code on another host. See the block comment
-    // above them in the entry file.
-    // THE PRE-LAUNCH ASSERTION OF THE PRODUCTION LAUNCH ROUTE, asserted without a launch: paths in
-    // the claim's own root, the row's worker identity in User=, and the claim's mktemp leaf inside the
-    // unit name. It runs here because it needs no systemd and no sudo, which is what keeps the gate the
-    // unscheduled launch claims sit behind falsifiable in the wet lane: those legs are unrunnable here,
-    // so the assertion that their argv and paths are shaped right is the part this lane CAN falsify.
     WetScheduledClaim {
       identity: WitnessIdentity { module_path: "test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness", function: "the_supplied_plan_reaches_only_the_claim_root" },
       entry: "dag/test/claim/roadmap/dispatch_worker_writable_sandbox_wet_witness.dag",
       function: "the_supplied_plan_reaches_only_the_claim_root",
       expectation: ExpectedToHold {}
     },
-    // THE LOCAL DISCRIMINATOR FOR THE srv2 LOCUS FAULT (stern's S1 at 114bcf31, 2026-11-05: nine
-    // root-launch legs died because the drain's GUNBC_WORKSPACE_ROOT named a copied source tree with no
-    // .gunbc-tree-receipt). It assembles the drain's own argv words through `wet_image_serve_argv` -- the
-    // builder the drain and the served-image probe share -- and asserts they name the installed locus
-    // through production's accessors and never the source copy. It needs no sudo, no systemd and no
-    // install, so it runs in the author's container: the class is caught before an srv2 run, not after.
     WetScheduledClaim {
       identity: WitnessIdentity { module_path: "test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness", function: "the_drain_names_the_installed_locus_and_not_the_source_copy" },
       entry: "dag/test/claim/roadmap/dispatch_worker_writable_sandbox_wet_witness.dag",
@@ -4672,9 +4278,6 @@ fn local_repo_wet_schedule() -> List<WetScheduledClaim> {
       function: "a_request_the_drain_cannot_answer_fails_the_drain_unit",
       expectation: ExpectedToHold {}
     },
-    // THE CARRIER'S OWN TOOTH: it joins the schedule rows for that witness against the unscheduled-leg
-    // roster below, so neither list can move without reddening something. It reads typed data only --
-    // no host, no effect -- so it is scheduled with the host batch and not left with the launch legs.
     WetScheduledClaim {
       identity: WitnessIdentity { module_path: "test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness", function: "the_claims_this_lane_does_not_schedule_are_declared_with_their_capability" },
       entry: "dag/test/claim/roadmap/dispatch_worker_writable_sandbox_wet_witness.dag",
@@ -4693,18 +4296,6 @@ fn local_repo_wet_schedule() -> List<WetScheduledClaim> {
       function: "the_same_write_without_the_directory_step_refuses_by_real_execution",
       expectation: ExpectedToHold {}
     },
-    // gunbc.instruments.extdeps_scope_placement_gate's MEMBERSHIP arm, on the floor's own wet lane
-    // (roadmap node dp-m3-extdeps-scope-halved, gunbc#15583). The gate had three modeled enrollments
-    // and no executing route: its arms read a MOVING base (`origin/main...HEAD`), so no published
-    // mock_response can serve them and hermetic admission is structurally unavailable (unlike
-    // test.claim.external_model_scope_witness, whose base is the frozen anchor). The operator scoped
-    // this row to the membership arm on 2026-11-15: measured on a blobless clone, that read is 0.5 s,
-    // while the freeze/remove-only reads of `legacy_manifest_freeze_sha..HEAD` measured 61 s each and
-    // the job budgets are closed to growth (gunbc.design_ruling::ci_job_budgets_closed_to_growth).
-    // The pair of rows for this identity is completed by the `WitnessExclusionRow` of
-    // gunbc.ci.ci_layer_roots::witness_exclusion_frontier classifying the file LocalRepoWetLane; the
-    // execution itself is NOT yet evidenced — see the module header for the trigger and the receipt
-    // that discharges it.
     WetScheduledClaim {
       identity: WitnessIdentity { module_path: "test.claim.extdeps_scope_placement_gate_live_wet_witness", function: "the_membership_arm_verdict_passes_on_the_prepared_subject" },
       entry: "dag/test/claim/extdeps_scope_placement_gate_live_wet_witness.dag",
@@ -4714,18 +4305,6 @@ fn local_repo_wet_schedule() -> List<WetScheduledClaim> {
   ]
 }
 
-// THE DECLARED HOST PREMISES OF THIS LANE, keyed by identity. The executor reads each named premise
-// once, BEFORE invoking any claim that declares it, and a claim whose premise reads unmet is not
-// invoked: its terminal is `WetPremiseUnmetBeforeAttempt` and the join refuses it as
-// `WetTerminalHostPremiseUnmet` -- the runner, not the subject. Every row here must also be a
-// scheduled identity; the executor refuses a premise row it cannot join to the schedule.
-//
-// These five are the real-Chromium inhabitance claims of the KVM observer: each reaches
-// `gunbc.runner.runner_browser_toolchain runner_browser_toolchain_here_wet` and is RED without a converged
-// toolchain (see that module's header). The claims stay unchanged; what this roster changes is
-// only which refusal a missing toolchain is reported as. Its restoration trigger is the floor slot
-// class that makes toolchain convergence a floor-pool READINESS property, after which a runner
-// without it is never handed this lane (docs/plans/wet-witness-host-premise-census.md).
 fn local_repo_wet_premise_roster() -> List<WetPremisedClaim> {
   [
     WetPremisedClaim {
@@ -4763,34 +4342,6 @@ fn local_repo_wet_premise_roster() -> List<WetPremisedClaim> {
   ]
 }
 
-// THE CLAIMS THIS LANE DOES NOT SCHEDULE, AS ROWS AND NOT AS PROSE. `claim_batch` skips a claim with
-// no row here, silently and with no exit code to show for it -- that is how every claim in the
-// dispatch-worker writable-sandbox witness went unrun for the whole life of that file, and it is why
-// the list of legs this lane leaves unrun cannot live in a PR body: a body is not versioned with the
-// code, nothing in the tree can resolve a reference to it, and a later reader of THIS file cannot
-// tell which claims are still unrun or what would let them run. A status belongs in a carrier that
-// can be joined against, so it is here.
-//
-// A leg row is not a verdict, not a debt disposition and not a premise row: it claims nothing about
-// the subject. It says the identity exists, this lane does not schedule it, and this is the host
-// capability its verdict waits on. Scheduling it on a host that lacks that capability fills the lane
-// with unrunnable-red rows, which tells the join nothing about the subject; leaving it unlisted is
-// the silent skip these rows exist to close. The next-rung trigger is the capability itself: a host
-// that answers it schedules the identity and declares the capability as a `WetPremisedClaim` row
-// above, which is the typed place a SCHEDULED claim records the host fact it needs before its subject
-// can be reached. These rows are joined against the schedule by the claim
-// `test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness
-// the_claims_this_lane_does_not_schedule_are_declared_with_their_capability`, so a claim scheduled
-// while still declared here, or declared twice, or declared with no capability, reddens a claim
-// rather than drifting.
-
-// THE CAPABILITY A LEG WAITS ON, named by the same string the witness's own not-observed records
-// carry -- one declaration read by the roster and by the refusal, so the two cannot spell the same
-// capability apart. `root-launcher-sudo-and-systemd-user-manager` is the production route: sudo,
-// `systemd-run`, `User=` read off the instance row. `systemd-user-manager-and-systemd-run` is the
-// unprivileged user manager the unsandboxed control launches through, with no elevation.
-// `served-image-named-by-the-batch` is the binary the operator names in `GUNBC_WET_SERVE_BINARY`,
-// which no host supplies by default.
 data wet_capability_root_launcher: NonEmptyStr = "root-launcher-sudo-and-systemd-user-manager"
 data wet_capability_user_scope_systemd_run: NonEmptyStr = "systemd-user-manager-and-systemd-run"
 data wet_capability_served_image: NonEmptyStr = "served-image-named-by-the-batch"
@@ -4808,10 +4359,6 @@ fn wet_unscheduled_capability_name(capability: WetUnscheduledCapability) -> Stri
   }
 }
 
-// ONE ROW PER UNSCHEDULED CLAIM, keyed by the identity shape the schedule uses so the two rosters join
-// on identity and not on a name written twice. `entry` and `function` are what a host that HAS the
-// capability needs in order to run the leg, carried here so the roster is runnable as it stands
-// rather than a note about one.
 type WetUnscheduledLeg {
   identity: WitnessIdentity
   entry: String
@@ -4890,32 +4437,14 @@ fn local_repo_wet_unscheduled_legs() -> List<WetUnscheduledLeg> {
   ]
 }
 
-// The identity projection the executor and the changed-witness gate both read, so neither authors a
-// second list beside this one.
 fn local_repo_wet_scheduled_identities() -> List<String> {
   local_repo_wet_schedule() |> map(s => witness_identity_qualified_name(identity: s.identity))
 }
 
-// THE INVOCATION TOOTH. The join above enforces completeness CONDITIONAL ON THE HOST HAVING RUN THE
-// EXECUTOR: it compares a schedule against terminals, so it is silent about the one state where
-// there are no terminals because nothing was ever called. That is not a hypothetical residue, it is
-// the exact class this lane exists to repair -- `falsifier.yml` was deleted and five cadences went
-// on claiming a scheduled route for months, because the predicate that claimed the route and the
-// workflow that realized it were joined by nothing. `std.witness_admission` now returns true for
-// LocalRepoWetLane, so this module owes an independent wall for the same failure at its own grain:
-// schedule still nonempty, executor invocation gone, nobody notices.
-//
-// THE WALL CANNOT LIVE INSIDE THE EXECUTOR, because an assertion in a function that was deleted
-// does not execute. So execution becomes a VALUE the finalizer must be handed, absence is one of
-// its arms, and the floor's finalization asks this fold rather than asking the executor.
 type LocalRepoWetExecution
   = LocalRepoWetExecutorNotInvoked
   | LocalRepoWetExecutorRan { candidate: String, terminals: List<WetTerminalRow> }
 
-// SEPARATED BY REMEDY, like the join causes. An absent executor sends a reader to the floor's call
-// site; a foreign candidate says the executor ran, but not against this tree, which is a receipt
-// imported from elsewhere and is the standing this lane refuses by construction; a join cause sends
-// them to the roster or the member.
 type LocalRepoWetFinalizationRefusal
   = LocalRepoWetExecutorAbsent { scheduled: Int }
   | LocalRepoWetExecutionForeignCandidate { observed: String, required: String }
@@ -4925,21 +4454,6 @@ type LocalRepoWetFinalization
   = LocalRepoWetFinalizationHolds
   | LocalRepoWetFinalizationRefused { causes: List<LocalRepoWetFinalizationRefusal> }
 
-// THE FLOOR'S WHOLE QUESTION ABOUT THIS LANE, asked once, with execution as an argument rather than
-// as an assumption.
-//
-// NOT-INVOKED WITH AN EMPTY SCHEDULE HOLDS, and that is not a hole: a lane that scheduled nobody
-// claims nobody, so there is nothing for an executor to have failed to run. It is `scheduled > 0`
-// that turns absence into a refusal, and `local_repo_wet_schedule` is non-empty by construction with
-// a witness of its own -- so the accepting cell of this arm is unreachable from production and
-// reachable from a fixture, which is where its control lives.
-//
-// THE EXECUTION-LEVEL CANDIDATE CHECK IS NOT REDUNDANT WITH THE BINDING JOIN, and the two are kept
-// apart deliberately. This one asks whether the EXECUTOR RAN against this tree at all -- one fact
-// about the whole invocation, whose remedy is the floor's call site. The join's
-// `WetBindingPreparedSubjectDiffers` asks it PER TERMINAL, and its remedy is the row. Collapsing
-// them would report a wholly foreign run as N row-level disagreements, or N imported receipts as
-// one run-level one.
 fn local_repo_wet_finalize(
   scheduled: List<WetScheduledClaim>,
   execution: LocalRepoWetExecution,
@@ -4975,15 +4489,6 @@ fn local_repo_wet_finalize(
   }
 }
 
-// THE ONE FACT THE CHANGED-WITNESS GATE ASKS FOR, per identity: is there a terminal for THIS
-// candidate, for this exact identity, whose disposition is `Passed`. It is deliberately narrower
-// than the join above -- the join answers whether the LANE is honest, this answers whether ONE
-// identity may be admitted -- and both must hold before the gate admits anything.
-//
-// THE PASS TEST IS THE LEDGER'S DERIVATION, NOT A SECOND ONE. It used to match a local verdict arm;
-// it now asks `claim_disposition` under the roster's own expectation, which is what keeps the
-// completed-over-budget split from being re-implemented here for a third time. A claim that reached
-// its verdict past its cost line is NOT admitted by this gate, exactly as before.
 fn local_repo_wet_identity_passed_on_candidate(
   identity: String,
   terminals: List<WetTerminalRow>,
@@ -5028,9 +4533,6 @@ fn local_repo_wet_identity_passed_on_candidate(
   }
 }
 
-// WHETHER ONE TERMINAL IS BOUND TO THIS TREE BY THIS ROUTE'S RELATION. A transported receipt reaches
-// the wrong arm and answers false rather than comparing digests, which is the state-space
-// conflation an untyped `candidate: String` could not express.
 fn local_repo_wet_terminal_binds_to(terminal: WetTerminalRow, candidate: String) -> Bool {
   match terminal.binding {
     CoResidentPreparedSubject { prepared_subject: p } => p == candidate

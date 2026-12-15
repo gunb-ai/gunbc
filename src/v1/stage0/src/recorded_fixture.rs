@@ -56,8 +56,6 @@ pub enum FixtureError {
     UnreplayableValue {
         kind: String,
     },
-    /// The encoding would nest past the depth serde_json reads back; carries the located refusal
-    /// from `v1_interpreter::claim_json_nesting`.
     JsonDepthExceeded {
         detail: String,
     },

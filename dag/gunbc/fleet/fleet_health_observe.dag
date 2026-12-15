@@ -101,21 +101,6 @@ import gunbc.auth.private_secret_file {
   PrivateSecretFileNotEnteredResidueRemains,
 }
 
-// THE FLEET HEALTH COLLECTOR: OUT OF BAND, READ ONLY, GOAL BLIND.
-//
-// Out of band by standing rule (operator, 2026-09-18): it talks only to a host's BMC over Redfish,
-// never to the host OS, and a signal the BMC does not expose is carried as not exposed rather than
-// fetched another way. Read only: every request it can make is an arm of FleetHealthRedfishRead,
-// whose only realization is health_redfish_read below, and every arm is a `readonly` GET on
-// redfish.Http -- no variant can name a POST, PATCH, reset, log clear or fan-control write. It
-// authenticates as the gunbc_health ReadOnly account (gunbc.bmc.bmc_health_reader) through a private,
-// per-run netrc it shreds on every path out. Goal blind: it takes no expectation; it reads the whole
-// telemetry surface and the whole event log, and the assessment decides what was expected.
-//
-// ONE WINDOW PER RUN: the event log is read at the opening and at the closing, and the telemetry is
-// sampled `samples` times between them. The surface is derived from the firmware the BMC reports
-// NOW, through the board's catalog, so a flash changes the route the next run takes rather than
-// leaving a stale per-host row behind it.
 type FleetHealthRedfishRead
   = ReadManager
   | ReadChassisThermal { chassis_id: NonEmptyStr }
@@ -154,8 +139,6 @@ fn health_redfish_read(bmc_host: NonEmptyStr, netrc: NonEmptyStr, read: FleetHea
   }
 }
 
-// What the fleet declares about reading one host's BMC: where it is, which chassis its telemetry
-// hangs under, and the board's surface catalog the live firmware is looked up in.
 type BmcTelemetryProfile {
   host: HostIdentity
   bmc_host: NonEmptyStr
@@ -290,9 +273,6 @@ fn standing_rank(s: BmcThresholdStanding) -> Int {
 fn is_fan(p: RedfishTelemetryPoint) -> Bool { match p.kind { RedfishRotationalRpm => true RedfishTemperatureCelsius => false RedfishOtherReading { reading_type: _ } => false } }
 fn is_temperature(p: RedfishTelemetryPoint) -> Bool { match p.kind { RedfishTemperatureCelsius => true RedfishRotationalRpm => false RedfishOtherReading { reading_type: _ } => false } }
 
-// Names are taken from the FIRST sample, and every later sample must carry the same named set: a
-// sensor that appears or vanishes mid-window is a population change, which refuses rather than
-// producing a window over fewer samples than the others.
 fn sample_names(samples: List<List<RedfishTelemetryPoint>>, pick: fn(RedfishTelemetryPoint) -> Bool) -> ObservationAttempt<List<NonEmptyStr>, NonEmptyStr> {
   match samples.first() {
     Absent => ObservationRefused { cause: "no telemetry sample was taken" }
@@ -352,10 +332,6 @@ fn strictly_increasing(ids: List<Int>) -> Bool {
   fold(ids, init: -1, f: (prev, id) => if prev == -2 || id <= prev { -2 } else { id }) != -2
 }
 
-// THE OPENING'S NEWEST ENTRY MUST SURVIVE TO THE CLOSE. If it is gone, the log wrapped past it or was
-// cleared during the window, and "appended" cannot be computed: that is the continuity arm, never an
-// empty append. Service ids must also be strictly increasing in both reads, because they are the
-// only order this window trusts; the BMC clock orders nothing.
 fn event_window(opening: List<RedfishLogEntry>, closing: List<RedfishLogEntry>) -> BmcEventWindow {
   let open_ids = map(opening, e => e.id)
   let close_ids = map(closing, e => e.id)
@@ -385,10 +361,6 @@ fn read_event_log(bmc_host: NonEmptyStr, netrc: NonEmptyStr) -> ObservationAttem
   }
 }
 
-// Neither image serves MemoryMetrics or a processor error resource (both 404 on 2026-09-18 with the
-// read-only account); memory errors reach this collector only as event log records on images whose
-// registry emits them. These two slots are therefore not exposed out of band on this surface, and
-// say so rather than being read another way.
 data memory_counter_not_exposed: NonEmptyStr = "Redfish serves no MemoryMetrics or memory error counter on this board's images; memory errors arrive only as event log records"
 data processor_counter_not_exposed: NonEmptyStr = "Redfish serves no processor or platform error counter on this board's images"
 
@@ -440,10 +412,6 @@ fn observe_with_netrc(telemetry: BmcTelemetryProfile, netrc: NonEmptyStr, sample
   )
 }
 
-// The reader credential goes into a private per-run netrc (gunbc.auth.netrc_binding
-// with_private_netrc_binding) that is removed, with its directory, on every path out; a removal that
-// fails refuses the host's observation, because leaving the credential on disk is a standing
-// exposure this run created.
 fn observe_host_health(telemetry: BmcTelemetryProfile, reader_login: NonEmptyStr, reader_password: Secret, samples: Nat) -> ObservationAttempt<HostHealthObserved, NonEmptyStr>
 {
   match with_private_netrc_binding(

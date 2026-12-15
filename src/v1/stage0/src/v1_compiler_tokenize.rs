@@ -26,7 +26,7 @@ use crate::v1_std_core::TokenShape::{
 };
 pub use crate::v1_std_core::{
     file_has_no_lexemes, make_file_span, render_span_location, render_span_location_of,
-    NewlineIndex, Token, TokenShape,
+    ModuleTokens, NewlineIndex, Token, TokenShape,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -347,6 +347,24 @@ pub fn tokenize_artifact(
             source_chars: src.source_chars.clone(),
         })
     }
+}
+
+pub fn module_tokens(artifact: Rc<V1LexArtifact>) -> Rc<ModuleTokens> {
+    Rc::new(ModuleTokens {
+        tokens: artifact.tokens.clone(),
+        first_comment_at: match artifact.annotations.clone().first().cloned() {
+            Some(capture) => Some(capture.origin.clone()),
+            std::option::Option::None => std::option::Option::None,
+        },
+    })
+}
+
+pub fn tokenize_module(
+    source: String,
+    file: String,
+    env: Rc<ParseEnvironment>,
+) -> Rc<ModuleTokens> {
+    module_tokens(tokenize_artifact(source, file, env))
 }
 
 pub fn tokenize(source: String, file: String, env: Rc<ParseEnvironment>) -> Rc<Vec<Rc<Token>>> {

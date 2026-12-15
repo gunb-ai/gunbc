@@ -42,47 +42,18 @@ import extdeps.communication.medium { Lossless, Medium }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A MAP LITERAL ELABORATES FROM ITS AUTHORED Map<K, V>, OR REFUSES LOCATED.
-//
-// The subject is the map arm of v2.compiler.resolve's one elaboration writer:
-// lowering writes a headless string-keyed brace
-// with one MapLiteralEntriesEdge edge, and resolve elaborates it to the one introduction
-// v2.std.map_introduction lower_map_introduction builds, or refuses. The oracle is CONTENT EQUALITY
-// WITH THE HEADED SPELLING, `map_from_entries(entries: [MapIntroductionEntry { .. }, ..])`, resolved
-// through the ordinary call route.
-//
-// THE SOURCES ARE SUPPLIED AND THE ROUTE IS REAL (tokenize, parse, normalize with body lowering,
-// resolve, and infer for control 7). The providers stand in for std.types and std.algebra with
-// exactly the declarations the arm matches by identity -- the Map head, its carrier, the entry
-// record and the introduction -- because a fixture ingest carries only the modules it is given. The
-// real std.types is the inhabitance claim, and it is the native-route census on the PR, not this
-// module.
 data ml_types_source: String = "module std.types\n\nimport std.algebra { FinitelySupportedFunction }\n\ntype Map<key, value> = FinitelySupportedFunction<key, value>\n"
 
 data ml_algebra_source: String = "module std.algebra\n\ntype FreeMonoid<T>\n  = Empty\n  | Cons { head: T, tail: FreeMonoid<T> }\n\ntype FinitelySupportedFunction<K, V> {\n  size: Int\n}\n\ntype MapIntroductionEntry<K, V> {\n  key: K\n  value: V\n}\n\nfn map_from_entries<K, V>(entries: FreeMonoid<MapIntroductionEntry<K, V>>) -> FinitelySupportedFunction<K, V> {\n  FinitelySupportedFunction { size: 0 }\n}\n"
 
-// K = String is the KERNEL text binding (ruling, neat-boar-16 via gentle-koi-724): an unimported
-// String, not a declaration. The two infer controls below (ml_an_elaborated_map_infers_holds and its
-// same-module specimen) HOLD on both routes: they were the two EXPECTED-RED rows in
-// gunbc.explicit_witness_admission on generic record construct grounding, and their rows' own dissolution
-// condition — "the fix lands and the claim passes, delete this row in that change" — fired when the fix
-// landed (v2.compiler.elaboration_guards generic record construct grounded via named-field inference), so
-// this PR deletes the admissions and their transitional_admission_exception identities with the executed
-// PASS receipt in the PR body. Every other claim holds. The string-keyed resolve claims were red on main
-// from #13641 until the operand reader kept a string literal's decoded value
-// (v2.compiler.body_lowering_fold body_lower_operand_raw_read), because a key with no text refused as
-// resolve_anonymous_map_key_text_unavailable before the key law ran.
 data ml_headed_source: String = "module v2.test.ml_headed\n\nimport std.types { Map }\nimport std.algebra { MapIntroductionEntry, map_from_entries }\n\ndata ml_x: Map<String, Bool> = map_from_entries(entries: [MapIntroductionEntry { key: \"a\", value: true }, MapIntroductionEntry { key: \"b\", value: false }])\n"
 
 data ml_headless_source: String = "module v2.test.ml_headless\n\nimport std.types { Map }\n\ndata ml_x: Map<String, Bool> = { \"a\": true, \"b\": false }\n"
 
-// Distinct under the key law although they differ only in case.
 data ml_distinct_source: String = "module v2.test.ml_distinct\n\nimport std.types { Map }\n\ndata ml_d: Map<String, Bool> = { \"a\": true, \"A\": false }\n"
 
 data ml_duplicate_source: String = "module v2.test.ml_duplicate\n\nimport std.types { Map }\n\ndata ml_dup: Map<String, Bool> = { \"a\": true, \"b\": true, \"a\": false }\n"
 
-// The same key spelled two ways: the escape `\n` and a raw line feed. Equal by decoded text, so a
-// duplicate; a spelling comparison would admit both and let the second silently win.
 data ml_escape_duplicate_source: String = "module v2.test.ml_escape_duplicate\n\nimport std.types { Map }\n\ndata ml_esc: Map<String, Bool> = { \"a\\nb\": true, \"a\nb\": false }\n"
 
 data ml_key_kind_source: String = "module v2.test.ml_key_kind\n\nimport std.types { Map }\n\ndata ml_k: Map<Int, Bool> = { \"k\": true }\n"
@@ -91,14 +62,10 @@ data ml_name_key_source: String = "module v2.test.ml_name_key\n\nimport std.type
 
 data ml_call_argument_source: String = "module v2.test.ml_call_argument\n\nimport std.types { Map }\n\nfn ml_take(m: Map<Int, Bool>) -> Bool { true }\n\nfn ml_call() -> Bool { ml_take(m: { \"a\": true }) }\n"
 
-// The discriminating specimen for the infer gap: a generic record and its introduction declared in
-// the data declaration's OWN module, so no cross-module declaration is read. It refuses exactly as
-// the map introduction does, which places the gap in grounding a generic record construct.
 data ml_samemod_source: String = "module v2.test.ml_samemod\n\nimport std.types { Map }\nimport std.algebra { FreeMonoid, FinitelySupportedFunction }\n\ntype LocalEntry<K, V> {\n  key: K\n  value: V\n}\n\nfn local_from_entries<K, V>(entries: FreeMonoid<LocalEntry<K, V>>) -> FinitelySupportedFunction<K, V> {\n  FinitelySupportedFunction { size: 0 }\n}\n\ndata ml_x: Map<String, Int> = local_from_entries(entries: [LocalEntry { key: \"a\", value: 1 }])\n"
 
 data ml_value_mismatch_source: String = "module v2.test.ml_value_mismatch\n\nimport std.types { Map }\n\ndata ml_bad: Map<String, Bool> = { \"a\": 3 }\n"
 
-// An Int key where K = String: never a map entry, so never admitted.
 data ml_int_key_source: String = "module v2.test.ml_int_key\n\nimport std.types { Map }\n\ndata ml_i: Map<String, Bool> = { 1: true }\n"
 
 data ml_int_key_ingest: SourceRootIngest = [
@@ -107,7 +74,6 @@ data ml_int_key_ingest: SourceRootIngest = [
   ml_read(source: ml_int_key_source, id: ^ml_int_key_read, unit: ^ml_int_key_cu, path: "src/v2/test/fixture/map_literal/int_key.dag")
 ]
 
-// Lowering's refusal is its own ingest: a module that fails body lowering fails the whole ingest.
 data ml_mixed_source: String = "module v2.test.ml_mixed\n\nimport std.types { Map }\n\ndata ml_m: Map<String, Bool> = { \"a\": true, b: false }\n"
 
 fn ml_read(source: String, id: Symbol, unit: Symbol, path: String) -> DagSourceReadWitness {
@@ -138,11 +104,6 @@ data ml_mixed_ingest: SourceRootIngest = [
   ml_read(source: ml_mixed_source, id: ^ml_mixed_read, unit: ^ml_mixed_cu, path: "src/v2/test/fixture/map_literal/mixed.dag")
 ]
 
-// THE FRONT END RUNS ONCE, NOT ONCE PER CLAIM. The fixture ingest and each subject's resolve are
-// nullary pure producers, served across witnesses by v2.workflow.floor_pure_producer_share
-// derive_cross_claim_share (as #12740's anonymous_record producers are); every
-// claim below only inspects a produced value (gunbc.design_argument::single_authority: a witness discriminates at one
-// interface, and the front end is not its subject).
 fn ml_fixture_normalized() -> Outcome<FreeMonoid<NormalizedTree>> {
   module_roots_from_source_root_ingest(ingest: ml_ingest, lm: dag_language_model())
 }
@@ -194,7 +155,6 @@ fn ml_mixed_normalized() -> Outcome<FreeMonoid<NormalizedTree>> {
   module_roots_from_source_root_ingest(ingest: ml_mixed_ingest, lm: dag_language_model())
 }
 
-// Every node under the root that is a call headed by the introduction, in tree order.
 fn ml_introductions(root: Node) -> List<Node> {
   fold(node_subtree_nodes(root: root), init: Empty, f: fn(acc, n) {
     match list_at_optional(xs: positional_child_target_nodes(node: n), index: 0) {
@@ -230,10 +190,6 @@ fn ml_accepts(o: Outcome<ResolvedTree>) -> Bool {
   }
 }
 
-// THE REFUSAL'S LOCUS, AS A VALUE. The fatal diagnostic's `at` field, read off the refused outcome
-// and never rendered: the claim below compares it with v2.std.diagnostic :: fn locus_eq, whose
-// NodeLocus arm is node_occurrence_eq on the anchor NodeOccurrence -- its occurrence_id and its
-// node -- so the comparison is on the locus value, not on a rendered string.
 fn ml_refusal_locus(o: Outcome<ResolvedTree>) -> Optional<Locus> {
   match o {
     Accepted { value: _, diagnostics: _ } => optional_absent()
@@ -241,14 +197,6 @@ fn ml_refusal_locus(o: Outcome<ResolvedTree>) -> Optional<Locus> {
   }
 }
 
-// THE AUTHORED KEYS OF THE DUPLICATE LITERAL, from the SHARED parse the refusal came from: the same
-// ml_fixture_normalized producer, so each node here is the node resolve walked. The pairs are read
-// through v2.std.map_introduction :: fn map_literal_entries and each pair's `key` field through
-// v2.std.node_query :: fn named_child_lookup -- deliberately NOT through v2.compiler.resolve :: fn
-// resolve_map_pairs, whose output the refusal locates; the expectation must not share that reader.
-// The literal is named by its three entries, which no other fixture in the ingest spells; if a
-// future fixture spelled a second three-entry literal this helper would take the first in tree
-// order and the claim below would go red rather than silently compare the wrong node.
 fn ml_duplicate_key_nodes() -> Optional<List<Node>> {
   match ml_fixture_normalized() {
     Rejected { diagnostics: _ } => optional_absent()
@@ -286,39 +234,19 @@ fn ml_duplicate_key_nodes() -> Optional<List<Node>> {
   }
 }
 
-// Control 1: the headless literal elaborates to exactly the introduction the headed call spells --
-// one of it, equal by content.
 test fn ml_headless_literal_equals_the_headed_introduction_holds() -> Bool {
   let headed = ml_introduction_hashes(o: ml_resolved_headed())
   (length(xs: headed) == 1) && (headed == ml_introduction_hashes(o: ml_resolved_headless()))
 }
 
-// Control 2: a repeated key refuses at resolve, never last-wins.
 test fn ml_a_duplicate_key_refuses_holds() -> Bool {
   ml_refuses_with(o: ml_resolved_duplicate(), reason: ^resolve_anonymous_map_duplicate_key)
 }
 
-// Control 2b: the key law compares DECODED text, so an escape and the scalar it stands for collide.
 test fn ml_an_escaped_and_a_raw_key_are_one_key_holds() -> Bool {
   ml_refuses_with(o: ml_resolved_escape_duplicate(), reason: ^resolve_anonymous_map_duplicate_key)
 }
 
-// Control 2c: THE REFUSAL IS LOCATED AT THE SECOND KEY. Control 2 names the reason; it would still
-// pass if the diagnostic pointed at the whole literal, at the first occurrence, or at a value. This
-// compares the fatal diagnostic's locus against node_locus of the SECOND key occurrence -- entry
-// index 2 of { "a": true, "b": true, "a": false } -- on the locus value, and requires the FIRST
-// occurrence's locus (index 0) NOT to satisfy the same comparison, so a refusal located at the first
-// key cannot satisfy it either. The producer that sets the locus is v2.compiler.resolve :: fn
-// resolve_map_literal_entries' MapIntroductionKeyRepeated arm: it takes the repeated entry as
-// list_at_optional(xs: entries, index: second), the second_index v2.std.map_introduction :: fn
-// map_introduction_duplicate_key reports, and refuses through v2.compiler.resolve :: fn
-// resolve_anonymous_record_refused, which stamps Diagnostic.at = node_locus(node: e.key). Both sides
-// are read from one shared parse, so the two nodes are the same occurrence; what is tested is WHICH
-// occurrence the refusal names. What it discriminates: that arm refusing at entries[0] instead,
-// where the second conjunct fails; and that arm's Absent case, which refuses at the literal n under
-// the SAME reason -- something control 2 cannot tell from a correct refusal, and where the first
-// conjunct fails. Either way the claim is red, so a refusal that is merely reasoned, or reasoned at
-// the wrong occurrence, does not pass.
 test fn ml_the_duplicate_refusal_is_located_at_the_second_key_holds() -> Bool {
   ml_refuses_with(o: ml_resolved_duplicate(), reason: ^resolve_anonymous_map_duplicate_key)
     && match ml_duplicate_key_nodes() {
@@ -341,17 +269,6 @@ test fn ml_the_duplicate_refusal_is_located_at_the_second_key_holds() -> Bool {
        }
 }
 
-// Control 2d: the reason control 2 names is a DISCRIMINATOR, observed. ml_refuses_with answers with
-// one fatal reason per outcome, so asking it about ONE outcome five ways could never fail: distinct
-// symbols are never equal, and a check whose forbidden state is expressible nowhere it runs is a
-// decoration, green by construction (gunbc.design_argument::guarantee_ladder). The forbidden state IS writable here, by asking
-// the same question of outcomes that refuse for a DIFFERENT reason or for none. Each negated row has
-// a way to turn red that the first conjunct cannot shield: if the helper ever stopped comparing the
-// reason, the key-kind and name-key refusals would answer true and fail here; if it answered true for
-// any outcome at all, the accepted fixtures would fail here; if it never matched, control 2's own row
-// fails. The refusals and the acceptances are each claimed elsewhere under their own reason:
-// ml_a_key_of_the_wrong_kind_refuses_holds, ml_a_name_keyed_brace_under_a_map_refuses_holds,
-// ml_distinct_keys_are_accepted_holds and ml_infer_refuses_an_elaborated_value_mismatch_holds.
 test fn ml_the_duplicate_refusal_is_not_another_reason_holds() -> Bool {
   ml_refuses_with(o: ml_resolved_duplicate(), reason: ^resolve_anonymous_map_duplicate_key)
     && !ml_refuses_with(o: ml_resolved_key_kind(), reason: ^resolve_anonymous_map_duplicate_key)
@@ -360,14 +277,10 @@ test fn ml_the_duplicate_refusal_is_not_another_reason_holds() -> Bool {
     && !ml_refuses_with(o: ml_resolved_value_mismatch(), reason: ^resolve_anonymous_map_duplicate_key)
 }
 
-// Control 3: distinct keys are accepted and elaborate.
 test fn ml_distinct_keys_are_accepted_holds() -> Bool {
   length(xs: ml_introduction_hashes(o: ml_resolved_distinct())) == 1
 }
 
-// The key law itself, as a value: the FIRST repeat, with both occurrences. The mutation this
-// discriminates is a law that always answers Distinct -- the fold's last-wins absorbing the repeat --
-// under which this and control 2 go red together.
 test fn ml_the_key_law_names_both_occurrences_holds() -> Bool {
   match map_introduction_duplicate_key(keys: ["a", "b", "a", "b"]) {
     MapIntroductionKeyRepeated { first_index: f, second_index: s } => (f == 0) && (s == 2)
@@ -379,7 +292,6 @@ test fn ml_the_key_law_names_both_occurrences_holds() -> Bool {
     }
 }
 
-// Control 5: K is not the type a string literal denotes, so the key refuses where it is written.
 test fn ml_a_key_of_the_wrong_kind_refuses_holds() -> Bool {
   ml_refuses_with(o: ml_resolved_key_kind(), reason: ^resolve_anonymous_map_key_kind_mismatch)
 }
@@ -388,25 +300,18 @@ test fn ml_a_name_keyed_brace_under_a_map_refuses_holds() -> Bool {
   ml_refuses_with(o: ml_resolved_name_key(), reason: ^resolve_anonymous_map_name_key)
 }
 
-// Control 8: the expectation does not leak into a call argument.
 test fn ml_a_call_argument_has_no_expected_type_holds() -> Bool {
   ml_refuses_with(o: ml_resolved_call_argument(), reason: ^resolve_anonymous_map_no_expected_type)
 }
 
-// Control 7: resolve's choice is not proof. The Int value elaborates (resolve accepts it) and
-// infer then refuses it against V = Bool.
 test fn ml_infer_refuses_an_elaborated_value_mismatch_holds() -> Bool {
   ml_accepts(o: ml_resolved_value_mismatch()) && (ml_infer_verdict_value_mismatch() == false)
 }
 
-// Control 7's positive half: a well-typed elaborated map infers. Measured with #12760 merged: this
-// is red for the HEADED spelling too (map_from_entries(entries: [MapIntroductionEntry { .. }]) under
-// Map<String, Bool> does not infer), so the gap is infer's, not the arm's; its row says so.
 test fn ml_an_elaborated_map_infers_holds() -> Bool {
   ml_infer_verdict_headless()
 }
 
-// The same-module specimen infers (see ml_samemod_source).
 test fn ml_a_same_module_generic_entry_construct_infers_holds() -> Bool {
   ml_infer_verdict_samemod()
 }
@@ -422,13 +327,10 @@ fn ml_infers(o: Outcome<ResolvedTree>) -> Bool {
   }
 }
 
-// An Int key under Map<String, V> is refused somewhere on the route -- at lowering or at resolve --
-// and never elaborates. Were String collapsed onto Int, this is the claim that would go red.
 test fn ml_an_int_key_under_a_string_map_refuses_holds() -> Bool {
   ml_int_key_verdict_refused()
 }
 
-// Lowering refuses a brace no key-kind choice could type, at the first item of the minority kind.
 test fn ml_a_mixed_key_brace_refuses_at_lowering_holds() -> Bool {
   match ml_mixed_normalized() {
     Accepted { value: _, diagnostics: _ } => false

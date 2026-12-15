@@ -144,15 +144,6 @@ test fn witness_oom_fixture_converges_to_policy_percent() -> Bool {
   }
 }
 
-// A ROW THAT NEEDS A LIVE DERIVED WIDTH MATCHES THE RESOLUTION AND FAILS ON UNRESOLVED; A ROW ABOUT
-// THE COMPARISON INTERFACE SUPPLIES ITS EXPECTATION. An earlier revision of this change mapped an
-// unresolved width to -1 and fed that to the drift comparisons, which is still substituting a
-// number for an unknown: an unavailable desired width establishes neither convergence nor drift,
-// and a comparison against a fabricated -1 reports drift for a reason the property does not own.
-//
-// The two srv2 rows below were exactly that case, and they are re-derived rather than adapted:
-// srv2 has no declaration to converge against at all, which is asserted directly, and the
-// comparison coverage they carried is preserved by supplying the expectation.
 fn live_derived_width_or_fail(host: HostIdentity, k: fn(Int) -> Bool) -> Bool {
   match gunbc_runner_committed_width(host: host) {
     RunnerWidthUnresolved { cause: _ } => false
@@ -173,47 +164,6 @@ test fn witness_srv1_slice_cap_infinity_drifts_against_pool_budget() -> Bool {
     })
 }
 
-// THIS WITNESS HAS FLIPPED TWICE AND BOTH FLIPS ARE FACTS RATHER THAN BROKEN TESTS. The srv2
-// fixture is a real 2026-07-03 readback of system-actions-runner.slice MemoryMax = 85899345920
-// (80GiB), and it has never been edited.
-//
-// FLIP ONE (2026-08-05): the per-host ruling derived srv2's cap as 5 x 14GiB = 75161927680 (70GiB),
-// so the untouched observation legitimately disagreed with the declaration and the correct verdict
-// became Drifted.
-//
-// FLIP TWO (2026-08-17): the 16GiB ruling derives srv2's cap as 5 x 16GiB = 85899345920, which is
-// the fixture value EXACTLY. srv2's live slice and the declaration agree again, so the correct
-// verdict is Converged once more.
-//
-// WHAT MADE THE SECOND FLIP LEGITIMATE, because it is not the dissolve-on the prior revision of
-// this note predicted. That note expected convergence to return via a post-apply readback replacing
-// the fixture. It did not: the fixture is untouched and NOTHING was applied to srv2. The
-// DECLARATION moved back to meet a slice that had been carved at 80GiB since before either ruling —
-// which is also why srv2 never needed converging on this axis and never got it.
-//
-// THE DISCIPLINE HELD IN BOTH DIRECTIONS: at no point was the fixture edited to keep a test green,
-// and at no point was the declaration reconciled toward the readback (gunbc.runner.runner_slot_allocation
-// forbids that in terms). The declaration moved on a floor-peak measurement; agreeing with srv2's
-// slice is a consequence, not a motive. Dissolve-on: a fresh readback of srv2's slice replaces the
-// 2026-07-03 row, at which point this witness asserts against an observation contemporary with the
-// declaration rather than one fourteen months older.
-
-// srv2's DECLARATION IS A RULED ZERO, AND THE 80 GiB READBACK DRIFTS FROM IT (operator rulings
-// 2026-12-13: gunbc.design_ruling srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13
-// and srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13). The history below is why
-// the row carried no declaration until then.
-//
-// UNTIL 2026-12-13 srv2 HAD NO DECLARATION TO CONVERGE AGAINST. This row read
-// "converges after the 16 GiB ruling" and compared the 2026-07-03 80 GiB readback against whatever
-// slice cap the model derived for srv2. Since the 26/25 GiB transition deleted srv2's held width
-// there is no such cap: the width resolves to a typed refusal, so the comparison had no second
-// operand and the verdict it produced was about a number nobody declared.
-//
-// THE COMPARISON COVERAGE IS PRESERVED BY SUPPLYING THE EXPECTATION, at the interface the row is
-// really about: the same real readback converges against its own value and drifts against another,
-// so the verdict function is still exercised in both directions by this module (the superseded
-// 70 GiB row below is the drift half). Now that srv2's width is a ruled zero its committed allocation
-// declares a zero runner slice cap, so the relation is asserted again, against that declaration.
 test fn witness_srv2_slice_cap_drifts_from_its_ruled_zero_declaration() -> Bool {
   let read = runner_slice_cap_live_read_typed(row: gunbc_srv2_runner_slice_cap_fixture_row)
   let declared_zero_width = match gunbc_runner_committed_width(host: operator_host_srv2) {
@@ -262,16 +212,6 @@ test fn witness_srv1_01_per_slot_infinity_drifts() -> Bool {
   }
 }
 
-// The 2026-07-03 srv1 snapshot (10 active runner units) CONVERGED against the pre-carve
-// declaration; the 2026-07-11 slot re-carve (16GiB memory.max slots, gunbc.ci.ci_floor_measurement
-// live row) shrank declared_runner_count to floor(pool/16GiB) = 5, so the same observation now
-// DRIFTS - and that drift is the real fact: the hosts still run the pre-carve width, the same
-// oversubscription the falsifier exit-137 receipts located. The parse-typing claim above
-// deliberately pins the literal (a parse fixture must not depend on a live-derived count - that
-// fusion is why this witness went latent-red when the re-carve landed). Dissolve-on: a
-// post-re-carve width readback replaces the fixture row and this witness flips back to asserting
-// convergence.
-
 test fn witness_srv1_width_drifts_from_declared_count_after_recarve() -> Bool {
   match runner_width_live_read_typed(row: gunbc_srv1_runner_width_fixture_row) {
     Present { value: read } =>
@@ -282,11 +222,6 @@ test fn witness_srv1_width_drifts_from_declared_count_after_recarve() -> Bool {
   }
 }
 
-// SAME RE-DERIVATION AS THE SLICE-CAP ROW. Until 2026-12-13 srv2 declared no width, so "the live width
-// drifts from the declared count" had no declared count in it, and the row supplied one. srv2's width is
-// now a ruled zero, so the declared count is back: the 2026-07-03 reading of 8 active units drifts from
-// it, and the reading still converges against itself, so a verdict that stopped telling the two apart
-// reds here.
 test fn witness_srv2_width_drifts_from_its_ruled_zero_count() -> Bool {
   match runner_width_live_read_typed(row: gunbc_srv2_runner_width_fixture_row) {
     Present { value: read } =>
@@ -397,11 +332,6 @@ test fn witness_transport_reads_use_show_property_authority() -> Bool {
     && witness_show_property_local_read_holds()
 }
 
-// THE LOAD-STATE SIBLING. It reads through the same host_operation_exec totalization as the property
-// read above, so this witness compares the materialized argv against the extdeps citation rather
-// than against a golden string. RED IS AUTHORABLE: pointing the SystemctlShowLoadState arm at any
-// other systemctl operation makes the two argvs disagree and this goes false -- measured by mutation
-// 2026-08-24, Status in place of ShowLoadState, false then true on restore.
 test fn witness_transport_reads_use_show_load_state_authority() -> Bool {
   systemctl_show_load_state_operation_argv_matches_transport(
     unit: "gunbc-compile-pool.slice" as NonEmptyStr,
@@ -423,4 +353,3 @@ test fn witness_show_property_injection_metachar_refused() -> Bool {
     ArgvMaterializationRefused { at: _, cause: _ } => false
   }
 }
-

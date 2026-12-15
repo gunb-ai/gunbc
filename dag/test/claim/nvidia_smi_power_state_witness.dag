@@ -26,12 +26,6 @@ import extdeps.nvidia.system_management_interface {
   parse_watts_as_milliwatt
 }
 
-// CAPTURED, NOT AUTHORED. Every fixture below is stdout of the real producer, read on the H11 A16
-// host on 2026-10-26T02:21:55Z, nvidia-smi / driver 595.91.07, CUDA 13.2, by the session that holds
-// that host, and pasted verbatim. The operations' argv in extdeps.nvidia.system_management_interface
-// are the commands that produced them. So each claim reads the shape the real path emits rather
-// than a shape this file invented (gunbc.design_argument::witness_one_interface, a witness discriminates at one interface).
-
 data h11_power_state_capture: String = "0, 00000000:85:00.0, P0, 45.62, 48.75, 48.75, 62.50, 1642, 6251, Enabled, 87, 0x0000000000000024
 1, 00000000:86:00.0, P0, 37.10, 48.75, 48.75, 62.50, 622, 6251, Enabled, 87, 0x0000000000000020
 2, 00000000:87:00.0, P0, 48.65, 48.75, 48.75, 62.50, 1462, 6251, Enabled, 76, 0x0000000000000004
@@ -42,8 +36,6 @@ data h11_power_state_capture: String = "0, 00000000:85:00.0, P0, 45.62, 48.75, 4
 7, 00000000:C8:00.0, P0, 45.70, 48.75, 48.75, 62.50, 1672, 6251, Enabled, 67, 0x0000000000000004
 "
 
-// The first rows of the supported-clocks listing for GPU 0, then the rows listed at the 405 MHz
-// memory clock, from the same capture.
 data h11_supported_clocks_capture: String = "6251, 1755
 6251, 1747
 6251, 1740
@@ -87,8 +79,6 @@ fn is_unparsed(read: NvidiaGpuPowerStateRead) -> Bool {
   }
 }
 
-// Every captured row parses, and the figures are the device's own, exactly: two decimals of watts
-// become milliwatts without rounding, MHz become hertz.
 test fn the_captured_power_state_parses_exactly() -> Bool {
   let rows = gpus(read: parse_gpu_power_state(text: h11_power_state_capture))
   let lines = filter(split(s: h11_power_state_capture, delimiter: "\n"), l => l != "")
@@ -109,8 +99,6 @@ test fn the_captured_power_state_parses_exactly() -> Bool {
     }
 }
 
-// A withheld field is its own arm with no figure; a malformed one makes the read unparsed rather
-// than skipping the row; a figure more precise than a milliwatt is no reading rather than a rounded one.
 test fn withheld_is_not_zero_and_malformed_is_not_skipped() -> Bool {
   let withheld = gpus(read: parse_gpu_power_state(text: "0, 00000000:85:00.0, P8, [N/A], 48.75, 48.75, 62.50, 210, 405, Enabled, 40, 0x0000000000000000\n"))
   match first(withheld) {
@@ -125,7 +113,6 @@ test fn withheld_is_not_zero_and_malformed_is_not_skipped() -> Bool {
     && match parse_watts_as_milliwatt(raw: "48.7512") { Absent => true  Present { value: _ } => false }
 }
 
-// The park clock is the lowest supported memory clock, read, not assumed: 405 MHz on this capture.
 test fn the_park_clock_is_the_lowest_supported_memory_clock() -> Bool {
   match parse_supported_clocks(text: h11_supported_clocks_capture) {
     SupportedClocksUnparsed { line: _ } => false
@@ -136,8 +123,6 @@ test fn the_park_clock_is_the_lowest_supported_memory_clock() -> Bool {
   }
 }
 
-// The two refusals the H11 produced, read into their typed arms; a success is applied, and an
-// unknown refusal keeps its text.
 test fn effect_refusals_are_typed() -> Bool {
   match smi_effect_outcome(exit_code: 2, text: h11_power_limit_refusal_capture) {
     SmiPowerLimitOutOfRange { minimum, maximum } => milliwatt_count(minimum) == 48750 && milliwatt_count(maximum) == 62500

@@ -70,14 +70,6 @@ fn nen_p() -> List<Symbol> {
   Cons { head: ^p, tail: Empty }
 }
 
-// THE NEVER ELIMINATOR ON THE NATIVE INFER ROUTE. std.error_primitives `absurd<T>(n: Never) -> T` eliminates
-// Never with a zero-arm match, which v2.compiler.infer admits exactly when the scrutinee is uninhabited
-// (UninhabitedScrutinee). Never is an opaque declaration, and an opaque lowers to the opaque wrapper (a
-// Conj), so the eliminator is keyed on the declaration's identity (std.primitive_projection
-// never_type_declaration), never on its shape. The two specimens are the home module's own declarations,
-// assembled and inferred through the production route; the reds are a Never declared elsewhere and a
-// different opaque, which name no uninhabited declaration and stay refused.
-
 fn nen_absurd(ret: String) -> String {
   concat(concat("module std.error_primitives\n\ntype Never\n\nfn absurd<T>(n: Never) -> ", ret), " {\n  match (n) {\n  }\n}\n")
 }
@@ -102,7 +94,6 @@ test fn the_home_module_assembles_without_never_holds() -> Bool {
   nen_reason(src: "module std.error_primitives\n\nfn f(x: Int) -> Int { x }\n", subject: nen_home()) == "ACCEPTED"
 }
 
-// One readable receipt of all five, for `gunbc run --function never_eliminator_native_receipt`.
 fn never_eliminator_native_receipt() -> String {
   concat(concat(concat(concat(
     concat("generic_home=", nen_reason(src: nen_absurd(ret: "T"), subject: nen_home())),

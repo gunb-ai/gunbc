@@ -69,20 +69,6 @@ import product.p4261.e1_b {
   p4261_e1_layout,
 }
 
-// J20 AND THE P5 INPUT PATH AS A PARTIAL SCHEMATIC SHEET (sheet 3), drawn from the E1-b's records in its
-// received state (module removed): the 2026-10-15/16 continuity sessions, before every dividing event.
-// The vocabulary is product.p4261.sheet's.
-//
-// WHAT THE SHEET KEEPS APART. A beep or a silence is reachability at the meter's threshold between two
-// points: every one is a measurement here, numbered at its two points and listed in full, and none is a
-// connection -- a proposed connection cites resistance readings only, so a beep class cannot become copper
-// by construction. Both ends of F1 reach every contact of J20's away row; F1 stays drawn between them,
-// never erased into a wire. The six reconstructed wiring propositions (extdeps.nvidia.p4261.netlist) are
-// drawn on the parts they name with the standing product.p4261.evidence assesses for each on this board,
-// not with their presence in the roster. The probed input MOSFET keeps its own identity: which labelled
-// body (Q21_P5, Q22_P5) it is stays open, and both labelled bodies are drawn with no wiring of their own.
-// The P1 path is its own sheet.
-
 data input_states: List<BoardState> = [board_intact(b: e1_measured, module: ModuleRemoved)]
 
 fn measure(key: NonEmptyStr, a: ElectricalTerminalRef, b: ElectricalTerminalRef) -> MeasuredLink {
@@ -104,8 +90,6 @@ fn latch(i: Nat) -> ElectricalTerminalRef {
 fn key_of(parts: List<String>) -> NonEmptyStr {
   join(parts, "") as NonEmptyStr
 }
-
-// ── MEASUREMENTS ───────────────────────────────────────────────────────────────────────────────────
 
 data input_links: List<MeasuredLink> = concat(concat(concat(concat(concat(
   map(j20_row_indices, i => measure(key: key_of(parts: ["away-", to_string(i), "-to-f1-near"]), a: away(i: i), b: e1_f1_near)),
@@ -129,8 +113,6 @@ data input_links: List<MeasuredLink> = concat(concat(concat(concat(concat(
   ]),
   map(concat(["tab", "pin 4"], e1_fet_off_rail), n => measure(key: key_of(parts: ["fet-", n as String, "-to-away-1"]), a: fet_terminal(name: n), b: e1_rail_ref))),
   map(e1_fet_terminal_names, n => measure(key: key_of(parts: ["fet-", n as String, "-to-latch-1"]), a: fet_terminal(name: n), b: e1_ground_ref)))
-
-// ── NODES ──────────────────────────────────────────────────────────────────────────────────────────
 
 data away_row_node: SheetNode = SheetNode {
   key: "j20-away-row", anchor: away(i: 1), connections: [], by_datasheet: [], candidates: [],
@@ -158,20 +140,12 @@ data input_fet_node: SheetNode = SheetNode {
 
 data input_nodes: List<SheetNode> = [away_row_node, latch_row_node, input_fet_node]
 
-// ── PROPOSITIONS, HYPOTHESIS AND READS ─────────────────────────────────────────────────────────────
-
-// Every reconstructed proposition of the design, each with this board's assessment of it, bound to the
-// specimen part the board admits at its position -- or listed as unavailable with the reason.
 data input_propositions: List<PropositionView> = map(p4261_net_propositions, p => proposition_on(layout: p4261_e1_layout, key: p.key))
 
 data input_hypothesis: List<ClassifiedHypothesis> = filter(p4261_hypotheses, h => h.hypothesis.claim == p4261_j20_main_input_hypothesis.claim)
 
 data lot_e1: NonEmptyStr = "the opened pair's E1 from the lot of ten: revision E, unpowered, module off, J20 disconnected, pad-level only"
 
-// The capacitor reads are on a comparison specimen, and say only what they can: a reading on the lot board
-// is that board's, compared with the E1-b's earlier silence and rewriting neither, and a terminal reaching
-// a MOSFET lead is not yet placed on a side of a switch. A photograph identifies the body it shows; that
-// the body is the one probed on 2026-10-16 is a further fact.
 data input_asks: List<BenchAsk> = [
   BenchAsk {
     key: "lot-e1-c10-c12-positive", asset: p4261_e1_c, on: lot_e1,
@@ -199,8 +173,6 @@ data input_asks: List<BenchAsk> = [
   },
 ]
 
-// ── WHERE THINGS SIT ───────────────────────────────────────────────────────────────────────────────
-
 fn sym(part: ComponentInstanceIdentity, label: NonEmptyStr, x: Nat, y: Nat, w: Nat, h: Nat) -> PartSymbol {
   PartSymbol { part: part, label: label, x: x, y: y, w: w, h: h }
 }
@@ -209,14 +181,10 @@ fn pin(t: ElectricalTerminalRef, label: String, x: Nat, y: Nat) -> PinPlace {
   PinPlace { terminal: t, label: label, x: x, y: y }
 }
 
-// The y of J20 position i, counted from 1.
 fn row_y(i: Nat) -> Nat {
   100 + 45 * i
 }
 
-// J20 at the left with its latch row on the left edge and its away row on the right, the fuses, the
-// diodes and the bulk capacitors in two columns beside it, the probed MOSFET to the right with its tab on
-// top and pins 1 to 7 down its left edge, and the two labelled pass-FET bodies beyond it, unwired.
 data input_layout: SheetLayout = SheetLayout {
   width: 2000,
   height: 680,

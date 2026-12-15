@@ -14,15 +14,6 @@ import gunbc.auth.authorization_pattern_selection {
   AuthorizationPatternSelection, PatternSelected, OperatorApprovedCapability, select_authorization_pattern,
 }
 
-// THE SERVING API KEY IS A GRANT BOUND TO THE ALLOCATION, NEVER A LITERAL AND NEVER A VALUE OF THIS MODULE.
-// Delivering the key to a rented card is a privileged effect, so its authorization pattern is SELECTED
-// (gunbc.auth.authorization_pattern_selection select_authorization_pattern), not chosen here: the effect below
-// is the one rented_host_ssh_effect reads (a per-operator-request effect on a host that is no cloud
-// principal, so no workload identity binds), and a grant is bound only when the selection yields the
-// operator-approved capability, which is realized as a std.scoped_authorization ScopedAuthorization.
-// The grant is scoped to Execute on this allocation's position and carries an intent hash over the exact
-// subject. It names the key by grant name only; the key text is delivered by a secret source that does not
-// exist yet, so no field here or in the launch argv can hold it.
 type ServingKeySubject {
   allocation: RentedAllocationIdentity
 }

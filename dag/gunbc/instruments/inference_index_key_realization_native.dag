@@ -6,15 +6,6 @@ import test.fixture.inference_index_key_realization {
   iikr_provenance_rewrite_keeps_facts_readable, iikr_distinct_occurrences_stay_separate
 }
 
-// THE EMITTED ARM of the production-index key-realization fixture
-// (test.fixture.inference_index_key_realization): it drives v2.compiler.infer inferred_facts_index_enter
-// and lookup_inferred_facts_in_entries, which key Map<NodeOccurrence, List<InferredFacts>> -- so the emitted
-// Rust keys a HashMap<NodeOccurrence, _> requiring the carrier's Eq + Hash. For this admitted carrier those
-// are the DELEGATING impls (Eq -> node_occurrence_eq -> node_same_occurrence; Hash -> node_occurrence_hash),
-// NOT a field-by-field derive. So this instrument RUNS the delegating impls on the path inference actually
-// walks, and is RED if a field equality keyed the map instead. The interpreted arm is
-// v2.test.claim.inference_index_key_realization with the same expectations; their agreement is the executed
-// two-route comparison that the generated Rust trait impls realize the interpreter's key semantics.
 
 data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
 

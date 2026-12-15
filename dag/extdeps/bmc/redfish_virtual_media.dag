@@ -28,21 +28,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   ]
 }
 
-// THE STANDARD SHAPE, NOT ITS PRESENCE. DMTF Redfish defines the VirtualMedia resource under
-// Managers/<ManagerId>/VirtualMedia/<MediaId> (and, on older implementations, under
-// Systems/<SystemId>/VirtualMedia), with the InsertMedia and EjectMedia actions, an Image URI,
-// a TransferProtocolType, and Inserted / WriteProtected flags; ComputerSystem.Boot defines the
-// one-shot BootSourceOverride with Cd, Pxe and UefiHttp targets and the HttpBootUri property.
-// These are OPERATION SHAPES. Whether a given BMC serves the collection at all, which of the
-// two locations it uses, which TransferProtocolType values it accepts, and whether InsertMedia
-// reads Image over HTTPS with a self-signed staging certificate are per-endpoint, per-firmware
-// discoveries recorded in a BmcAccessObservation (extdeps.bmc.access_profile) — never derived
-// from this module. extdeps.boards.asrock_rack live-probe rows record BOTH locations as absent
-// on the observed ASRock OpenBMC surface, which is why this repository had no Redfish
-// VirtualMedia model before the 2026-08-29 machine-intake ruling named MegaRAC as the first
-// platform expected to serve it.
-// TransferProtocolType, VirtualMedia schema. The Oem arm exists because the
-// schema admits it, not because any consumer selects it.
 type RedfishVirtualMediaTransferProtocol
   = TransferCifs
   | TransferFtp
@@ -68,7 +53,6 @@ fn redfish_virtual_media_transfer_protocol_wire(p: RedfishVirtualMediaTransferPr
   }
 }
 
-// MediaType, VirtualMedia schema.
 type RedfishVirtualMediaType
   = MediaCd
   | MediaDvd
@@ -84,18 +68,12 @@ fn redfish_virtual_media_type_wire(t: RedfishVirtualMediaType) -> NonEmptyStr {
   }
 }
 
-// ConnectedVia, VirtualMedia schema: whether the BMC currently holds a remote
-// image, and by which mechanism. NotConnected is the resting state a cleanup
-// phase must read back before an intake attempt can close.
 type RedfishVirtualMediaConnectedVia
   = ConnectedViaNotConnected
   | ConnectedViaUri
   | ConnectedViaApplet
   | ConnectedViaOem
 
-// Where the collection hangs is one of two cited locations, and an endpoint
-// serves at most one of them; a locator therefore names its parent explicitly
-// instead of leaving the path to a convention.
 type RedfishVirtualMediaParent
   = UnderManager { manager_id: NonEmptyStr }
   | UnderSystem { system_id: NonEmptyStr }
@@ -124,9 +102,6 @@ fn redfish_virtual_media_eject_action_path(locator: RedfishVirtualMediaLocator) 
   concat(redfish_virtual_media_resource_path(locator: locator), "/Actions/VirtualMedia.EjectMedia") as NonEmptyStr
 }
 
-// The two actions the schema defines. InsertMedia carries the artifact by URI:
-// the BMC pulls it, so the staging service must serve it over a protocol the
-// endpoint has been OBSERVED to accept.
 type RedfishVirtualMediaAction
   = InsertMedia {
       image: Uri
@@ -136,8 +111,6 @@ type RedfishVirtualMediaAction
     }
   | EjectMedia
 
-// What a GET of the resource reports. `image` is optional because a
-// NotConnected slot reports no image, and that absence is the cleanup receipt.
 type RedfishVirtualMediaObservation {
   locator: RedfishVirtualMediaLocator
   media_types: List<RedfishVirtualMediaType>
@@ -150,15 +123,6 @@ fn redfish_virtual_media_is_detached(observation: RedfishVirtualMediaObservation
   observation.connected_via == ConnectedViaNotConnected && observation.inserted == false
 }
 
-// HOW FAR A LIVE PROBE OF THE VIRTUALMEDIA SURFACE GOT (machine-intake ruling
-// 2026-08-29 §2). 'Surface discovered' is too coarse to plan on: a collection
-// that is served, a member that is readable, an InsertMedia action that is
-// advertised, and a transfer protocol the member admits are four different
-// facts, and only the last two together admit a candidate PLAN. The arms
-// above TransferProtocolAdmitted are execution receipts — insert, consumption,
-// eject-and-detach — which no probe establishes and only a boot attempt does.
-// OperationRefused is an authenticated refusal of an advertised action; it is
-// not absence and it is not unreached.
 type RedfishVirtualMediaProbe
   = ProbeUnreached
   | ObservedAbsent
@@ -170,19 +134,6 @@ type RedfishVirtualMediaProbe
   | EjectSucceededAndDetached
   | OperationRefused
 
-// ComputerSystem.Boot.HttpBootUri — the UEFI HTTP boot target's artifact
-// address. It is a Boot property, not a VirtualMedia one, and is modeled beside
-// the media shapes because the machine-intake ruling treats it as a peer
-// delivery constructor for the same obligation.
-// THE PROBE AS A RECEIPT: which resource was probed, how far the ladder got,
-// which transfer protocols the resource admitted, and the digest of the raw
-// response the reading came from. A bare ladder arm cannot be planned against —
-// an InsertSucceeded with no locator is a fact about some member, not this one —
-// so the solver derives the planned locator and protocol from THIS receipt and
-// never from separately supplied parameters (machine-intake ruling 3 §2). The
-// admitted-protocol POPULATION is the one protocol authority (ruling 4 §5): the
-// ladder arm is payload-free, and the plan floor is a nonempty population, so a
-// receipt cannot claim one protocol on its arm and list another beside it.
 type RedfishVirtualMediaProbeReceipt {
   locator: RedfishVirtualMediaLocator
   progress: RedfishVirtualMediaProbe
@@ -190,9 +141,6 @@ type RedfishVirtualMediaProbeReceipt {
   raw_response: ContentHash
 }
 
-// Where a ladder arm stands against the admitted-protocol floor. Insert and
-// eject receipts are above it only because the receipt still carries the
-// locator and admitted population they were reached with.
 type RedfishProbeFloorStanding
   = ProbeFloorReached
   | ProbeFloorNotReached
@@ -211,15 +159,6 @@ fn redfish_probe_floor_standing(progress: RedfishVirtualMediaProbe) -> RedfishPr
   }
 }
 
-// ONE COHERENT RECEIPT (2026-08-30 re-review §2). The ladder arm and the
-// admitted-protocol population are two statements about one reading, and the
-// four cells of that product are four named standings: at the floor with a
-// population (the plan floor), below it with none (coherent, not yet at the
-// floor), and the two self-contradictions — protocols listed under an arm that
-// says the floor was not reached, or the floor reached with none listed —
-// which are refused as such, never resolved by preferring one side. No cell is
-// folded into another: a below-floor empty receipt is not "coherent at the
-// floor", and the plan reads ProbeReceiptAtFloor alone.
 type RedfishProbeReceiptCoherence
   = ProbeReceiptAtFloor { admitted: List<RedfishVirtualMediaTransferProtocol> }
   | ProbeReceiptBelowFloor { progress: RedfishVirtualMediaProbe }

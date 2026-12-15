@@ -5,15 +5,6 @@ import std.process { ProcessExit }
 import gunbc.compile_diagnostic_census { CensusNotRunnable, CensusObserved, CompileDiagnosticCensus, census_blocking_histograms_equal }
 import gunbc.compile_census_probe { blocking_class_census, census_verdict, census_exit, census_premise, CensusUnobserved, CensusVerdict, CensusHeld, CensusDisagreed }
 
-// THE FLEET FAN OBSERVATION MINT IS TERMINAL-SEALED. Each probe is source handed to the compiler as
-// DATA (the pattern of operation_admit_callers_inert_witness), written as an OUTSIDE module that is
-// named by no admit_callers list. The four routes a successful FleetFanObserved or a synthetic
-// FanObserveHost could take are each refused: a direct record literal, a direct call to the mint, an
-// indirect call through the witness `read` helper, and an indirect call through `variant_subject`.
-// The accepted controls are the baseline witnesses in fleet_fan_converge_witness, which execute the
-// admitted terminal routes; the control below shows the harness itself compiles a legal outside module
-// clean, so a red cannot mean this file cannot compile a probe at all.
-
 data literal_source: String = "module probe_fan_literal\nimport gunbc.fleet.fleet_fan_converge { FleetFanObserved, FleetFanReadReceipt, FleetFanReading }\nimport gunbc.machine_intake.fan_observe { FanObserveHost }\nfn forged(s: FanObserveHost, r: FleetFanReadReceipt, x: FleetFanReading) -> FleetFanObserved {\n  FleetFanObserved { subject: s, receipt: r, reading: x }\n}\n"
 
 data direct_mint_source: String = "module probe_fan_direct_mint\nimport gunbc.fleet.fleet_fan_converge { FleetFanObserved, FleetFanReadReceipt, FleetFanReading, fleet_fan_observed }\nimport gunbc.machine_intake.fan_observe { FanObserveHost }\nfn forged(s: FanObserveHost, r: FleetFanReadReceipt, x: FleetFanReading) -> FleetFanObserved {\n  fleet_fan_observed(subject: s, receipt: r, reading: x)\n}\n"
@@ -41,12 +32,6 @@ fn blocked_with(source: String, class: String) -> ProcessExit {
 }
 
 
-// THE CENSUS COUNTS THE WHOLE COMPILE, closure included (gunbc.compile_diagnostic_census), so an
-// absolute zero is permanently false for a fixture that imports anything. The exact form is a
-// DIFFERENTIAL over two sources that differ on one axis: the legal module adds one function to the
-// same imports, and its blocking HISTOGRAM (any class - an undefined name or a type error included)
-// must equal the baseline's key by key in both directions, both censuses observed. A total would let
-// one diagnostic disappearing offset another arriving.
 fn clean_verdict(source: String, expect_clean: Bool) -> CensusVerdict {
   match fan_census_of(source: legal_baseline_source) {
     CensusObserved { rows: base } => match fan_census_of(source: source) {
@@ -62,8 +47,6 @@ fn clean_exit(source: String, expect_clean: Bool) -> ProcessExit {
   census_exit(clean_verdict(source: source, expect_clean: expect_clean))
 }
 
-// A source declaring no module is a census that cannot run. `!clean` used to read that refusal as "not
-// clean" and pass the broken-module claim; the verdict now carries it as unobserved instead.
 data moduleless_source: String = "fn probe_fan_moduleless() -> Int { 1 }\n"
 
 test fn witness_direct_literal_is_refused() -> ProcessExit {

@@ -57,40 +57,6 @@ import gunbc.auth.approval_broker {
 }
 import std.algebra { collection_concat_shape, collection_count_shape, collection_join_shape, list_push }
 
-// THE DURABLE HALF OF THE APPROVAL LOOP: WHERE A REQUEST WAITS, WHERE A DECISION LANDS, AND THE
-// KEY THAT MAKES A CAPABILITY MEAN SOMETHING. gunbc.auth.approval_broker owns the lifecycle and
-// gunbc.auth.approval_capability owns the signed capability; neither can answer "what did the
-// operator decide about escalation E" after the process that asked has exited. This module is the
-// keyring and the store. The phone is woken by gunbc.auth.approval_apns_publish and redeems through
-// gunbc.auth.approval_device_redemption redeem_device_over_store, which commits here.
-//
-// THE CAPABILITY'S CLAIMS ARE RE-DERIVED FROM THE STORE, never carried: the server loads the claims
-// it stored when the request was filed (claims_for), re-derives approval_capability_signing_input
-// over THOSE bytes, and verifies the tag against them. The tag authenticates the whole claim set --
-// issuer, audience, authority, revision, decision, attempt, issued/expires, key id -- because it was
-// computed over it; a forged id or a flipped decision fails the MAC, and the store is the one
-// authority for what was asked, which the broker's one-commit law
-// (approval_and_obligation_commit_together_note) already wants.
-//
-// WHAT THE STORE HOLDS PER ESCALATION IS ONE CAS SLOT, TWO GENERATIONS. Generation 1 is the filed
-// request (the claims-grade facts and who asked); generation 2 is the decision WITH its execution
-// obligation, in one commit. Approve and deny race for generation 2 and the CAS lets exactly one
-// win; a second redemption of either verb finds generation 2 present and reports what was decided
-// rather than deciding again. The subject and the scopes are NOT stored: they live with the
-// workflow's own AuthorizationRequest<Subject> row in source, and the grant is derived by JOINING
-// the stored decision to that row on escalation id and revision (the intent hash's wire form), so
-// a decision can never be presented as consent for a different intent.
-
-// ── the keyring ────────────────────────────────────────────────────────────────────────────────
-
-// THE MAC KEY IS A SECRET MANAGER SECRET, MINTED 2026-09-16 UNDER OPERATOR AUTHORIZATION
-// ("yes you can mint it"): 32 random bytes rendered as 64 lowercase hex, version 1 ENABLED, with
-// roles/secretmanager.secretAccessor granted to fleet-cloud-convergence@gunbai-secrets only. The
-// value never touched this repository or a session transcript; a materialized copy is checked
-// against gunbc.auth.approval_keyring_pins approval_mac_key_payload_sha256_prefix without printing
-// the key. Version is PINNED because a keyring that
-// followed `latest` would let a rotation invalidate every capability in flight (approval_capability:
-// "key_id -- which key to check, so rotation does not invalidate what is in flight").
 data approval_mac_key_secret_ref: SecretRef = secret_ref_pin_version(
   ref: fleet_secret_ref(secret_id: "approval-capability-mac-key"),
   version: "1",
@@ -99,24 +65,12 @@ data approval_mac_key_secret_ref: SecretRef = secret_ref_pin_version(
 data approval_mac_key_id: MacKeyId = "approval-capability-mac-key/1" as MacKeyId
 
 
-// WHERE THE KEY LIVES ON THE HOST THAT SERVES THE DEVICE ROUTES: a file under the roadmap server's
-// config directory, materialized from the SecretRef
-// above by the converge step approval_keyring_materialization_frontier names, readable by the
-// unit's user only. The server reads the PATH from this row and the material into a Secret;
-// nothing renders it.
 data approval_mac_key_path: NonEmptyStr = "/etc/gunbc-roadmap/approval-mac-key"
 
 fn read_approval_keyring() -> ApprovalKeyringRead {
   read_mac_keyring(path: approval_mac_key_path, key_id: approval_mac_key_id)
 }
 
-// ── what the verifier accepts ──────────────────────────────────────────────────────────────────
-
-// THE EXPECTATION IS CONFIGURATION, NEVER READ FROM THE CAPABILITY (approval_capability
-// CapabilityExpectation). Issuer is the process that mints capabilities, audience is the broker
-// that redeems them, authority is the one this store brokers for: operator consent to a fleet
-// convergence step. A capability minted for another authority fails here on audience or
-// authority before any decision is read.
 data approval_capability_issuer: NonEmptyStr = "gunbc.roadmap_serve"
 data approval_capability_audience: NonEmptyStr = "gunbc.auth.approval_broker"
 data approval_capability_authority: NonEmptyStr = "gunbc.auth.scoped_authorization"
@@ -128,44 +82,15 @@ data approval_capability_expectation: CapabilityExpectation = CapabilityExpectat
   suite: HmacSha256,
 }
 
-// THE OPERATOR IS ONE TAILNET LOGIN, and it is the row the fleet already owns:
-// gunbc.fleet.fleet_posix_accounts fleet_operator_email, which the tailscale ACL consumes too. The
-// live tailnet (`tailscale status` on srv1, 2026-09-16) reports the same login. A second literal
-// here would be a second authority on who a tap may be (review 66990).
 data approval_operator_login: NonEmptyStr = fleet_operator_email
 
-// THE APPROVER'S GOOGLE IDENTITY, a different fact from the tailnet login above: the Workspace
-// address the operator signs in with on the phone (operator, 2026-10-23). Google sign-in enrolment
-// (gunbc.auth.approval_google_enrolment) admits exactly these addresses, under hd == gunb.ai. The
-// tailnet login stays the identity-header attribution, which a Google address cannot satisfy.
 data approval_google_approver_emails: List<NonEmptyStr> = ["brian@gunb.ai" as NonEmptyStr]
 
-// AND THE IDENTITY HEADER IS ONLY EVIDENCE WHEN THE BACKEND IS REACHABLE THROUGH TAILSCALE SERVE
-// ALONE (extdeps.tailscale.identity identity_header_trust_is_a_deployment_property_note). Until
-// the deployment is loopback-only behind `tailscale serve`, a request that reaches the socket
-// directly can present any login, and a redemption that trusted it would report the operator's
-// consent for something they never saw. So the store refuses to redeem unless the deployment
-// property is established, and the standing is derived from the instance row the unit is emitted
-// from (approval_identity_trust_for) -- not a flag a handler defaults and not a second row.
 type IdentityTrustStanding
   = IdentityHeaderTrustEstablished { evidence: NonEmptyStr }
   | IdentityHeaderUnattributed { residual: NonEmptyStr }
   | IdentityHeaderTrustNotEstablished { blocker: NonEmptyStr }
 
-// THE TRUST STANDING IS DERIVED FROM THE ROW THE UNIT IS EMITTED FROM, never asserted beside it
-// (review 67264), AND A LOOPBACK BIND ATTRIBUTES NOTHING (reviews 67306, 67348):
-// gunbc.auth.approval_broker_endpoint approval_broker_listen_host (the broker unit's --host) is the one fact
-// live_deploy turns into the unit's --host, so the standing reads that field. Any bind other than
-// loopback keeps the gate closed: the header is self-assertable by whoever reaches the port. A
-// loopback bind rules out off-host callers only; an on-host process under another POSIX user can
-// still present any header, and nothing at the serve boundary attributes the peer yet. So the
-// loopback arm is IdentityHeaderUnattributed, and the operator's tailnet-gated routes (the devices
-// list and revoke in gunbc.auth.approval_device_routes) refuse on it. No DECISION reads this
-// standing any more: a redemption is attributed by the enrolled device's signature
-// (gunbc.auth.approval_device_redemption redeem_device_over_store), never by a header, so a forged
-// header changes nothing a consent record says. IdentityHeaderTrustEstablished is
-// minted by nothing until peer attribution lands (approval_identity_attribution_frontier). A later
-// edit of the row back to 0.0.0.0 closes the gate in the same commit, with no second row to forget.
 fn approval_identity_trust_for(listen_host: NonEmptyStr) -> IdentityTrustStanding {
   match parse_ipv4_address(text: listen_host as String) {
     Ipv4Parsed { address: a } =>
@@ -185,25 +110,10 @@ fn approval_identity_trust_for(listen_host: NonEmptyStr) -> IdentityTrustStandin
   }
 }
 
-// THE TRUST OF THE PROCESS THAT SERVES APPROVALS, derived from THE ONE ROW its unit's --host is
-// emitted from: gunbc.auth.approval_broker_endpoint approval_broker_listen_host, which
-// gunbc.live_deploy.spec approval_broker_service_config binds (reviews 67264/67306). Editing that bind
-// to 0.0.0.0 closes this gate in the same commit, and the broker never reaches the instance roster
-// to compute it (#13132). Which host the broker runs on is placement, not trust.
 data approval_identity_trust: IdentityTrustStanding = approval_identity_trust_for(listen_host: approval_broker_listen_host)
 
-// ── the store ──────────────────────────────────────────────────────────────────────────────────
-
-// CONSENT RECORDS ARE AUTHORIZATION STATE, so every generation is published OWNER-ONLY
-// (OwnerOnlyCreateOnly -> Filesystem.WriteOwnerOnly, 0600): the rule gunbc.durable_cas_file_store
-// states for a bare path with no directory-mode authority (review 66990). A record names who asked,
-// for what, whether it is destructive and who decided; none of that is for other users of the host.
 data approval_decision_store_root: NonEmptyStr = "/var/lib/gunbc/approvals"
 
-// THE CLAIMS-GRADE FACTS OF A FILED REQUEST. Everything approval_capability_signing_input reads is
-// here except the decision, which is what the two capabilities differ in; requester, purpose and
-// destructive are what the operator READS on the phone and what admission checked
-// before the notification went out.
 type StoredApprovalRequest {
   escalation_id: NonEmptyStr
   request_revision: NonEmptyStr
@@ -255,8 +165,6 @@ fn stored_decision_json(d: BrokerDecision) -> String {
       ]))
   }
 }
-
-// ── reading a record back ──────────────────────────────────────────────────────────────────────
 
 type JsonFieldRead
   = FieldString { value: String }
@@ -406,8 +314,6 @@ fn parse_stored_record(text: String) -> StoredRecordParse {
   }
 }
 
-// THE SLOT AS THE BROKER SEES IT: nothing filed, a request waiting at generation 1, a decision at
-// generation 2, or a store that could not be read -- four states, none collapsed into another.
 type EscalationSlot
   = EscalationNotFiled
   | EscalationPending { request: StoredApprovalRequest }
@@ -432,8 +338,6 @@ fn observe_escalation(root: NonEmptyStr, escalation_id: NonEmptyStr) -> Escalati
   }
 }
 
-// ── filing and deciding ────────────────────────────────────────────────────────────────────────
-
 type StoreWrite
   = StoreWritten
   | StoreSlotOccupied
@@ -447,8 +351,6 @@ fn store_write_from_cas(outcome: CasOutcome<NonEmptyStr>) -> StoreWrite {
   }
 }
 
-// GENERATION 1: THE REQUEST. ExpectSlotAbsent, so a second filing under the same escalation id
-// reports occupied rather than overwriting what the operator may already have been shown.
 fn file_approval_request(root: NonEmptyStr, request: StoredApprovalRequest) -> StoreWrite {
   let payload = stored_request_json(r: request) as NonEmptyStr
   match admit_cas_attempt_for_derived_payload(key: request.escalation_id, expected: ExpectSlotAbsent, proposed: payload) {
@@ -458,8 +360,6 @@ fn file_approval_request(root: NonEmptyStr, request: StoredApprovalRequest) -> S
   }
 }
 
-// GENERATION 2: THE DECISION AND ITS OBLIGATION, ONE COMMIT, expecting generation 1 -- so approve
-// and deny cannot both win, and a decision cannot land on an escalation nobody filed.
 fn commit_broker_decision(root: NonEmptyStr, decision: BrokerDecision) -> StoreWrite {
   let escalation_id = match decision {
     BrokerApproved { escalation_id: e, revision: _, decided_by: _, decided_at: _, obligation: _ } => e
@@ -473,10 +373,6 @@ fn commit_broker_decision(root: NonEmptyStr, decision: BrokerDecision) -> StoreW
   }
 }
 
-// ── the capability claims ─────────────────────────────────────────────────────────────────────
-
-// THE CLAIMS A STORED REQUEST STANDS FOR, under one proposed decision. The two capabilities a
-// request gets differ only in this field, so they carry different tags.
 fn claims_for(request: StoredApprovalRequest, decision: ProposedDecision) -> ApprovalCapabilityClaims {
   ApprovalCapabilityClaims {
     protocol: "gunbc.approval-capability.v1",
@@ -493,17 +389,6 @@ fn claims_for(request: StoredApprovalRequest, decision: ProposedDecision) -> App
   }
 }
 
-// ── the grant a workflow receives ──────────────────────────────────────────────────────────────
-
-// THE JOIN THAT TURNS A STORED DECISION INTO CONSENT FOR ONE INTENT. The workflow supplies its
-// own AuthorizationRequest<Subject> (subject, scopes, intent hash) from source; the store supplies
-// the decision. They agree only when escalation id AND revision -- the intent hash's wire form --
-// match; otherwise the decision is somebody else's and the grant is refused. A pending or absent
-// slot yields the request's own AuthorizationPending, so a workflow polling the store sees the
-// same value it would have declared by hand, and the srv3 source-declared grant
-// (gunbc.srv3.srv3_os_install_actuate_workflow srv3_boot_once_cd_source_declared_grant_dissolve_on, at the
-// pre-PXE-2b revision — that workflow is deleted with the srv3 boot-once leaf, PXE 2b) used to dissolve into
-// this fold; with the leaf gone, this fold stands alone.
 type GrantDerivation<Subject>
   = GrantDerived { authorization: ScopedAuthorization<Subject> }
   | GrantStillPending { escalation_id: NonEmptyStr }
@@ -572,50 +457,16 @@ fn grant_from_store<Subject>(root: NonEmptyStr, request: AuthorizationRequest<Su
   }
 }
 
-// ATTRIBUTION: the operator routes admit the tailnet login only when the serve boundary can
-// attribute the header to the tailscale proxy; on the loopback bind they refuse. The capability that
-// opens them is peer attribution -- the loopback client's socket owner
-// (the kernel's /proc/net/tcp uid for the peer port) joined at the serve boundary and required to
-// be tailscaled's -- at which point approval_identity_trust_for answers
-// IdentityHeaderTrustEstablished from that attribution and the Unattributed arm is deleted.
 data approval_identity_attribution_frontier: DissolutionCondition = unbound_dissolution(
   description: "the serve runtime exposes the connecting peer's address and the operator routes (gunbc.auth.approval_device_routes devices list and revoke) join it to the socket owner's uid, refusing every peer that is not the tailscale proxy -- SUFFICIENT FOR the Tailscale-User-Login header to be evidence of the tailnet login on every request those routes admit",
 )
 
-// ── the frontiers ──────────────────────────────────────────────────────────────────────────────
-
-// THE KEYS ON THE HOST: a converge step materializes approval_mac_key_secret_ref into
-// approval_mac_key_path AND gunbc.auth.approval_request_submission
-// approval_submission_mac_key_secret_ref into its approval_submission_mac_key_path, 0640, owned by
-// root and readable by the roadmap unit's user.
-// Until that step lands the keyrings read absent and every redemption refuses
-// DeviceKeyringUnavailable and every filing SubmissionKeyUnavailable -- loud, never a
-// fabricated key. The step is gunbc.auth.approval_keyring_converge in #11484 (fleet-converge mode
-// approval_keyring_converge, writing over the fleet SSH edge as the administrator); its first live
-// receipt is fleet-converge run 35181154197 on srv1 (2026-09-17), from an integration tree.
 data approval_keyring_materialization_frontier: DissolutionCondition = unbound_dissolution(
   description: "a fleet-converge step that reads approval_mac_key_secret_ref and approval_submission_mac_key_secret_ref through the WIF-backed convergence account and writes approval_mac_key_path and approval_submission_mac_key_path (0640 root:<roadmap unit user>) on the host that serves the device routes and /approvals, over the fleet SSH administrator edge rather than a job-user sudo -- SUFFICIENT FOR both keyrings to read ApprovalKeyLoaded on that host; lands as gunbc.auth.approval_keyring_converge (#11484)",
 )
 
 
 
-// ── The pending escalations ──────────────────────────────────────────────────────────────────
-// WHAT THE PHONE LISTS ON OPEN: every filed escalation that STILL NEEDS THE OPERATOR -- its slot
-// stands EscalationPending AND its request is still redeemable at the read's instant. The
-// keys come from the store's own listing (gunbc.durable_cas_file_store cas_slot_keys, the inverse
-// of the layout it writes), and each standing is read through observe_escalation exactly as a
-// single read would be -- the listing decides which slots exist, never what they hold. A slot
-// that cannot be read is carried as a refusal beside the rows, not dropped: a pending approval
-// the phone cannot see is a decision that never happens.
-//
-// "NEEDS ATTENTION" IS A FACT OF THE REQUEST'S STANDING, so it is decided here, once, and the app
-// renders exactly the set this returns (operator ruling 2026-10-24: the list shows only what needs
-// the operator). A decided slot needs nothing. A pending slot whose request has expired needs
-// nothing either: no decision on it can land, because redemption refuses CapabilityExpired at the
-// same instant (gunbc.auth.approval_capability capability_live_at, the strict boundary the
-// verifier applies), and so before this rule an abandoned request stayed listed forever. The
-// store holds no withdrawn or superseded standing -- a filing is generation 1 and its only exits
-// are a decision or its own expiry -- so those two exits are the whole membership rule.
 type PendingEscalations
   = PendingEscalationsListed { pending: List<StoredApprovalRequest>, unreadable: List<NonEmptyStr> }
   | PendingEscalationsRefused { detail: String }
@@ -625,15 +476,10 @@ type PendingFold {
   unreadable: List<NonEmptyStr>
 }
 
-// THE REQUEST'S LIFETIME IS THE CAPABILITY'S. Both verbs' claims carry the request's issued_at and
-// expires_at unchanged (claims_for), so the verb named here does not change the answer.
 fn request_needs_attention_at(request: StoredApprovalRequest, observed_at: Timestamp) -> Bool {
   capability_live_at(claims: claims_for(request: request, decision: ProposeApprove), observed_at: observed_at)
 }
 
-// ONE STEP OF THE LISTING, pure over an observed slot: the one place membership is decided. The
-// store fold below supplies each slot from observe_escalation; the hermetic witness supplies slots
-// to this same step (test.claim.approval_decision_store_witness).
 fn pending_fold_step(acc: PendingFold, escalation_id: NonEmptyStr, slot: EscalationSlot, observed_at: Timestamp) -> PendingFold {
   match slot {
     EscalationPending { request: r } =>

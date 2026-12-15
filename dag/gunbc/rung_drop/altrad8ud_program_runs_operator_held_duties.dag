@@ -5,41 +5,6 @@ import std.algebra { FreeSemigroup }
 import gunbc.rung_drop { RungDrop, Standing, TypedDeclaration, Enumerated, ReplacementStaged }
 import gunbc.guarantee_rung { MechanicallyPreventable, Mitigatable }
 
-// DECLARED 2026-12-08 with the change that makes the ALTRAD8UD program equal what srv1, srv3 and srv4 run by hand,
-// under gunbc.design_ruling::operator_hand_fan_duties_declared_interim_2026_12_08 (the operator's approval, verbatim,
-// lives there and not here). The duties are gunbc.fleet.fleet_fan_tier_policy operator_interim_fan_duty_holds, read
-// through the one route the program already had (host_fan_group_duties); the program
-// (gunbc.bmc.altrad8ud_fan_program) emits no DIMM backstop for a host whose chassis group runs at full.
-//
-// WHAT FELL. Before this change every ALTRAD8UD board's program ran the duties the tier policy derives, and
-// test.claim.fleet.fleet_fan_tier_policy_witness went red if srv3's program carried any chassis duty but the derived
-// 46: MECHANICALLY PREVENTABLE, for the class "a board's declared duty is not the model's derivation". For the held
-// groups the duty is now an authored figure that no derivation produces and no fact justifies yet: MITIGATABLE. What
-// contains it: a hold may only raise a group above its derived ceiling (a lower one refuses the host's duties and
-// program, gunbc.fleet.fleet_fan_tier_policy held_group_duty), so the clock cap derived at the CPU ceiling still
-// stands on a fan at least that fast; the SoC backstop at TM1 is kept on every board; and every held group runs at
-// full, the most airflow it has. The harm the hold trades for is noise: srv3 and srv4 run their chassis above the
-// quiet ceiling, and the residence verdict still says so because the ceilings stay derived.
-//
-// THE DIMM BACKSTOP IS THE SECOND LOSS, AND IT IS A REAL ONE ON TWO BOARDS. On srv1, srv3 and srv4 nothing reacts
-// to a DIMM at 85 C any more. On srv1 that loses nothing, because both groups already run at full. On srv3 and srv4
-// the backstop's only effect was to take the W1 CPU fan to full; what remains against a DIMM excursion there is the
-// chassis held at full and the 1.5 GHz clock cap, and nothing in the program records that an excursion happened.
-// Whether the W1's airflow over the DIMMs is worth anything is not measured; the program's own premise, and the
-// operator's words in gunbc.design_ruling::fleet_operating_envelope_intent_2026_12_07, are that it is not.
-//
-// BUTCH (srv14) IS NOT IN THE POPULATION: it has no hold, its chassis runs below full so it keeps both backstops,
-// and its program is the derivation, unchanged. srv2 IS, though its program is unchanged too, because its CPU fan
-// runs at a duty set by hand that no program declares (its member below).
-//
-// WHAT THE PROGRAM DOES NOT REPRODUCE, so "matches what they already run" is not read wider than it is. srv1's
-// emitted program rests its zone, its failsafe and TEMP_SOC's resting output at 100, the lower of its two held
-// duties; the hand-edited file on the board still carries 47 there, left from the derivation. Every fan's output is
-// the same under both, since each group clamps at 100, but the bytes are not. And the hand-edited files on srv1,
-// srv3 and srv4 were written without the program's trailing newline. So gunbc.bmc.altrad8ud_fan_program
-// altrad8ud_fan_check reports those three boards as drift until the program is applied to them, and applying it
-// changes no fan's duty.
-
 data altrad8ud_program_runs_operator_held_duties: RungDrop = RungDrop {
   identity: "altrad8ud_program_runs_operator_held_duties" as NonEmptyStr,
 

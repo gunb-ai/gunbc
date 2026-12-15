@@ -32,22 +32,6 @@ import test.fixture.structural_peano_nat {
 }
 import std.integer { int_to_decimal_string, decimal_digit_of_units }
 
-// FALSIFIERS FOR THE STRUCTURAL PEANO NAT REALIZATION (XL-0N, adhoc-aec65f93-b00), the
-// interpreter-executed half. The emitted-bytes half -- that a kernel literal at a test.fixture.structural_peano_nat.StructuralNat
-// boundary renders as its Zero/Succ image, that `<` on Nat renders as a call to nat_compare tested
-// against std.algebra Ordering, that infix arithmetic on Nat refuses in the emitted bytes -- lives
-// in test.claim.self_host_peano_literal_operator_realization_witness, because it must run the
-// production emitter through a fixture compile row (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row).
-//
-// Two subjects here. (1) The declared structural operations on test.fixture.structural_peano_nat.StructuralNat behave on NONTRIVIAL
-// Succ values -- not merely on Zero and one -- which is what a reader of `nat_compare` as a two-arm
-// match would otherwise take on faith. (2) The generic authorities decide by the ROW and by exact
-// identity: the same literal into the native std.nat.Nat is Direct, into the Peano test.fixture.structural_peano_nat.StructuralNat
-// is ViaHomomorphism, and with the row REMOVED it is Direct again -- which is exactly the state in
-// which the emitted bytes carried a bare digit against Rc<Nat> (the E0308 identities of XL-0's
-// census). That last row is the executable form of "removing the elaboration row brings the
-// E0308 identities back": the decision the emitter consumes flips, so the bytes flip.
-
 fn three() -> StructuralNat { StructuralSucc { prev: StructuralSucc { prev: StructuralSucc { prev: StructuralZero } } } }
 fn five() -> StructuralNat { StructuralSucc { prev: StructuralSucc { prev: three() } } }
 fn seven() -> StructuralNat { StructuralSucc { prev: StructuralSucc { prev: five() } } }
@@ -93,11 +77,6 @@ test fn nat_div_rem_by_succ_has_no_zero_arm_and_divides() -> Bool {
     && structural_nat_compare(a: q.remainder, b: StructuralSucc { prev: StructuralZero }) == Equal
 }
 
-// THE SAME CONSTRUCTORS ON std.nat Nat ARE KERNEL INTEGERS. v2.std.integer's decimal conversion is
-// over std.nat Nat, the one declaration of the naturals, which is declared inductively and realized
-// as the kernel integer (gunbc.structural_realization_bindings kernel_grounding_rows): a Zero/Succ
-// numeral and the literal it denotes are one value here, which the fixture type above -- same
-// shape, no grounding row -- is the control for.
 fn std_seven() -> Nat { Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Zero } } } } } } } }
 
 test fn nat_to_decimal_converts_nontrivial_values() -> Bool {
@@ -116,7 +95,6 @@ test fn decimal_digit_nat_supplies_the_peano_value() -> Bool {
     && nat_compare(a: decimal_digit_nat(d: D7), b: std_seven()) == Equal
 }
 
-// A std.nat numeral IS the integer it denotes, and a constructor match over one reads it as one.
 test fn std_nat_constructors_are_the_kernel_integers_they_denote() -> Bool {
   let predecessor_of_seven = match std_seven() {
     Zero => Zero
@@ -125,9 +103,6 @@ test fn std_nat_constructors_are_the_kernel_integers_they_denote() -> Bool {
   std_seven() == 7 && Zero == 0 && predecessor_of_seven == 6 && Succ { prev: predecessor_of_seven } == 7
 }
 
-// THE CONTROL: the fixture type has the same shape and no grounding row, so its numeral is NOT a
-// kernel integer -- matching it still selects by constructor, and its predecessor is a constructor
-// value the structural comparison orders.
 test fn structural_peano_constructors_stay_constructors() -> Bool {
   match seven() {
     StructuralZero => false
@@ -145,8 +120,6 @@ test fn int_to_decimal_is_the_machine_integer_formatter() -> Bool {
     && int_to_decimal_string(value: 99) == "99"
 }
 
-// The units digit is constructed, not looked up, so no Int is out of range: 9 is D9 by derivation
-// (not by a default arm), and -1, 10 and 99 each answer their own units digit rather than D9.
 test fn decimal_digit_of_units_is_constructed_not_defaulted() -> Bool {
   decimal_digit_of_units(value: 9) == D9
     && decimal_digit_of_units(value: 0) == D0
@@ -156,15 +129,9 @@ test fn decimal_digit_of_units_is_constructed_not_defaulted() -> Bool {
     && decimal_digit_of_units(value: 0 - 10) == D0
 }
 
-// The minimum host integer has no representable negation, so a renderer that negates before it
-// divides overflows here; this one divides the signed value and never negates it.
 test fn int_to_decimal_renders_the_minimum_machine_integer() -> Bool {
   int_to_decimal_string(value: 0 - 9223372036854775807 - 1) == "-9223372036854775808"
 }
-
-// ---------------------------------------------------------------------------------------------
-// The generic authorities, decided by row and by exact identity.
-// ---------------------------------------------------------------------------------------------
 
 test fn peano_row_is_found_by_exact_destination() -> Bool {
   match literal_homomorphism_for(rows: literal_homomorphism_rows, source_kind: KernelIntLiteral, destination: decl_ref(module_path: "test.fixture.structural_peano_nat", decl_name: "StructuralNat"), element: none) {
@@ -179,7 +146,6 @@ test fn peano_row_is_found_by_exact_destination() -> Bool {
   }
 }
 
-// Same spelling, different declaration: the native std.nat Nat has no row and is Direct.
 test fn same_spelling_native_declaration_is_direct() -> Bool {
   match elaborate_literal_at(rows: literal_homomorphism_rows, source_kind: KernelIntLiteral, destination: decl_ref(module_path: "std.nat", decl_name: "Nat"), element: none, destination_realizes_natively: true) {
     DirectLiteral => true
@@ -196,8 +162,6 @@ test fn peano_destination_elaborates_via_the_homomorphism() -> Bool {
   }
 }
 
-// THE ROW-REMOVAL FALSIFIER. With no rows the same boundary is Direct -- the literal stays a bare
-// kernel digit, which against an Rc<Nat> parameter is precisely the E0308 shape the census held.
 test fn removing_the_row_returns_the_literal_to_direct() -> Bool {
   match elaborate_literal_at(rows: [], source_kind: KernelIntLiteral, destination: decl_ref(module_path: "test.fixture.structural_peano_nat", decl_name: "StructuralNat"), element: none, destination_realizes_natively: false) {
     DirectLiteral => true
@@ -206,15 +170,6 @@ test fn removing_the_row_returns_the_literal_to_direct() -> Bool {
   }
 }
 
-// THE BOOL ROW IS GONE, AND ITS ABSENCE IS ASSERTED. The Bool de-fork (gunbc.defork_type_name_census
-// ResolvedByDeletingV2) retired v2.std.logic's structural `Bool = True | False`, and with it the
-// BooleanUnfold producer and its row: std.types Bool is the only Bool and realizes natively. Two
-// rows are RETIRED as dissolution, not regression -- bool_row_is_found_by_exact_destination (it
-// asserted the structural row existed) and removing_the_bool_row_returns_the_literal_to_direct (its
-// destination no longer exists). What stays: the RED below, which turns if any Bool literal row is
-// reintroduced, and the positive control after it, which keeps a kernel true/false Direct at the one
-// Bool. The emitted bytes (the host `true`/`false` keyword, never `Bool::True`) are asserted in
-// test.claim.self_host_peano_literal_operator_realization_witness.
 test fn no_bool_literal_row_exists() -> Bool {
   match literal_homomorphism_for(rows: literal_homomorphism_rows, source_kind: KernelBoolLiteral, destination: decl_ref(module_path: "std.types", decl_name: "Bool"), element: none) {
     LiteralHomomorphismFound { row: _ } => false
@@ -231,7 +186,6 @@ test fn prelude_bool_destination_is_direct() -> Bool {
   }
 }
 
-// A kernel STRING literal into the Peano Nat has no row: the source kind is part of the key.
 test fn source_kind_is_part_of_the_key() -> Bool {
   match literal_homomorphism_for(rows: literal_homomorphism_rows, source_kind: KernelStringLiteral, destination: decl_ref(module_path: "test.fixture.structural_peano_nat", decl_name: "StructuralNat"), element: none) {
     LiteralHomomorphismFound { row: _ } => false
@@ -240,7 +194,6 @@ test fn source_kind_is_part_of_the_key() -> Bool {
   }
 }
 
-// Two rows for one key refuse rather than picking one.
 test fn duplicated_row_refuses() -> Bool {
   let doubled = concat(literal_homomorphism_rows, literal_homomorphism_rows)
   match elaborate_literal_at(rows: doubled, source_kind: KernelIntLiteral, destination: decl_ref(module_path: "test.fixture.structural_peano_nat", decl_name: "StructuralNat"), element: none, destination_realizes_natively: false) {
@@ -277,8 +230,6 @@ test fn equality_on_the_peano_operand_is_structural() -> Bool {
   }
 }
 
-// FORCING HOST ARITHMETIC ONTO A PEANO OPERAND REDS: the decision refuses, typed, naming the
-// declaration and the operator. The emitted-bytes form of this row is in the emit-check witness.
 fn host_arithmetic_on_peano_refuses(op: BinOp) -> Bool {
   match operator_realization_for(op: op, operand: StructuralOperand { declaration: decl_ref(module_path: "test.fixture.structural_peano_nat", decl_name: "StructuralNat") }, ordering_rows: structural_ordering_rows) {
     OperatorRealizationRefused { cause: NoStructuralOperationDeclared { declaration: d, operator: _ } } => (d.decl_name as String) == "StructuralNat"
@@ -290,7 +241,6 @@ test fn host_arithmetic_on_the_peano_operand_refuses() -> Bool {
   host_arithmetic_on_peano_refuses(op: Div) && host_arithmetic_on_peano_refuses(op: Mod) && host_arithmetic_on_peano_refuses(op: Sub)
 }
 
-// A structural declaration with NO ordering row refuses `<` rather than emitting the host token.
 test fn ordering_without_a_declared_comparison_refuses() -> Bool {
   match operator_realization_for(op: Gt, operand: StructuralOperand { declaration: decl_ref(module_path: "v2.std.text", decl_name: "String") }, ordering_rows: structural_ordering_rows) {
     OperatorRealizationRefused { cause: _ } => true
@@ -310,10 +260,6 @@ test fn host_numeric_operand_keeps_the_host_operator() -> Bool {
   native_holds && by_construction_holds
 }
 
-// AN OPERAND WHOSE DECLARATION COULD NOT BE READ REFUSES, carrying what the caller saw. The seed's
-// host-token fallback here was an absorbing arm (gunbc.design_argument::fail_closed): it rendered `a < b` on a Peano
-// operand as the host `<` with no signature, and the lane's own emitted-path rows went red on a
-// token rustc refuses later. This row pins that the unknown arm is a refusal, not a widen.
 test fn operand_without_a_readable_declaration_refuses() -> Bool {
   let facts = OperandShapeFacts { authored_name: "StructuralNat", connective: "NoConnective", child_count: 0, resolved: false, provenance: CorpusDeclared { decl_file: "probe.dag" } }
   let ordering_refuses = match operator_realization_for(op: Lt, operand: OperandIdentityUnavailable { facts: facts }, ordering_rows: structural_ordering_rows) {
@@ -329,12 +275,6 @@ test fn operand_without_a_readable_declaration_refuses() -> Bool {
   ordering_refuses && arithmetic_refuses
 }
 
-// AN UNNAMED SYNTHESIZED TYPE NODE IS HOST BY CONSTRUCTION UNDER EVERY OPERATOR, including the
-// arithmetic ones that refuse on a NAMED unreadable declaration. A structural declaration is reached
-// by a name, so a node with none is not a reference to one -- the discriminator, not a catch-all.
-// Its live subject is v2.compiler.02_parse parse_current_position (`t.start + 1`, t bound by a
-// match arm over the generic Optional<T>), which this lane's own refusal arm reddened before
-// the arm was narrowed to named operands.
 test fn an_unnamed_synthesized_operand_is_host_under_arithmetic() -> Bool {
   match operator_realization_for(op: Add, operand: HostRealizedOperand { reason: UnnamedSynthesizedType }, ordering_rows: structural_ordering_rows) {
     HostOperator => true
@@ -342,9 +282,6 @@ test fn an_unnamed_synthesized_operand_is_host_under_arithmetic() -> Bool {
   }
 }
 
-// EQUALITY ON THE SAME OPERAND IS THE HOST TOKEN BY CONSTRUCTION: structural and host equality are
-// one token on the target, so the decision does not need the declaration. This is a decided arm,
-// not the widen above -- ordering on the same operand refuses (the row before this one).
 test fn equality_without_a_readable_declaration_is_host_by_construction() -> Bool {
   let facts = OperandShapeFacts { authored_name: "", connective: "NoConnective", child_count: 0, resolved: true, provenance: DeclarationIdentityAbsent }
   match operator_realization_for(op: Eq, operand: OperandIdentityUnavailable { facts: facts }, ordering_rows: structural_ordering_rows) {
@@ -353,8 +290,6 @@ test fn equality_without_a_readable_declaration_is_host_by_construction() -> Boo
   }
 }
 
-// A connective over a structural operand that declares no connective realization REFUSES (the
-// review-57746 red): a Peano-shaped operand under `&&` must not receive the host token.
 test fn w_connective_over_an_undeclared_structural_operand_refuses() -> Bool {
   match operator_realization_for(op: And, operand: StructuralOperand { declaration: decl_ref(module_path: "test.fixture.structural_peano_nat", decl_name: "StructuralNat") }, ordering_rows: structural_ordering_rows) {
     OperatorRealizationRefused { cause: NoStructuralOperationDeclared { declaration: _, operator: _ } } => true
@@ -362,14 +297,6 @@ test fn w_connective_over_an_undeclared_structural_operand_refuses() -> Bool {
   }
 }
 
-// The positive control on the same arm, re-pointed at the one Bool: a std.types Bool operand
-// realizes natively, so the emitter classifies it HostNumericOperand (v1.compiler.emit_rust
-// binop_operator_realization, declaration_realizes_natively_on_rust) and `&&` stays the host
-// token. RETIRED beside it, as dissolution: logical_connective_on_a_structural_operand_stays_host
-// and w_connective_over_the_declared_bool_carrier_stays_host, which asserted host connectives for
-// v2.std.logic's structural Bool through a declared-connective row -- the carrier and the row family
-// were both removed by the Bool de-fork, so a structural operand under a connective now refuses
-// with no admission list (the RED above).
 test fn w_connective_over_a_native_bool_operand_stays_host() -> Bool {
   match operator_realization_for(op: And, operand: HostNumericOperand, ordering_rows: structural_ordering_rows) {
     HostOperator => true

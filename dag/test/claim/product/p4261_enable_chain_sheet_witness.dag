@@ -1,29 +1,5 @@
 module test.claim.product.p4261_enable_chain_sheet_witness
 
-// ==================================================================================================
-// Sheet 2, U1_P5's enable and the Q300 / Q301 pair, held to what a partial schematic built from
-// readings may claim.
-//
-//   * Every connection cites the E1-b's readings between exactly its two points and is admissible; every
-//     one is a reported zero, so none joins and each node's only member is its anchor.
-//   * P6 is pin 7's node by the operator's ruling: the sheet draws the ruling as a continuation and no
-//     node reaches both.
-//   * The kilohm readings from Q300's lead b are links, each citing its readings, and a link citing a
-//     reading between other points is refused. A link read both ways round keeps its direction: the
-//     report gives every reading's range and red-probe point, and the drawing names the red probe's
-//     point on such a link.
-//   * Lead roles are candidates on physical leads, and an identical correspondence that names two
-//     different terminals is refused.
-//   * The hypothesis is the investigation's own, cited once, with candidates beyond the sheet.
-//   * Every read names a target the sheet carries and at least two outcomes.
-//   * Membership is what is reachable from the anchor over copper edges: an isolated joined pair, or a joined
-//     tail behind a proposed bridge, is not a member; admitting the bridge makes the chain reachable.
-//   * Two pads of one footprint tied by evidenced external copper join; sharing a component identity is
-//     not a refusal.
-//   * The sheet is drawn in one declared E1-b state: a later reading of the same pair, or a later voltage at
-//     the same point, is refused and never enters this state's view.
-//   * The sheet exports, and the drawing carries the ruling, the roles and the measurement table.
-// ==================================================================================================
 import std.types { Bool, List, NonEmptyStr }
 import gunbc.fleet.fleet_asset_identity { p4261_e1_b }
 import product.electrical.bench_session {
@@ -127,7 +103,6 @@ test fn every_connection_cites_its_readings_and_is_admissible() -> Bool {
     && count(connections_of(ns: enable_nodes)) == 11
 }
 
-// Every zero in this region was reported with no shorted-probe baseline: nothing joins.
 test fn reported_zeros_join_nothing() -> Bool {
   count(filter(connections_of(ns: enable_nodes), c => connection_joins(states: enable_chain_sheet.states, c: c))) == 0
     && count(filter(enable_nodes, n => !(count(node_members(states: enable_chain_sheet.states, n: n)) == 1))) == 0
@@ -143,14 +118,11 @@ test fn every_link_cites_its_readings() -> Bool {
   all_links_admissible(s: enable_chain_sheet) && count(enable_links) == 21
 }
 
-// RED CONTROL: a link citing the reading of another pair is refused.
 test fn a_link_citing_another_pairs_reading_is_refused() -> Bool {
   let stray = MeasuredLink { key: "control", first: e1_q300_lead_b, second: e1_ground_ref, observed: observed_between(os: e1_resistances, a: e1_q300_lead_b, b: e1_u51_pin(n: "pin 8")), beeps: [] }
   count(stray.observed) > 0 && !link_admissible(states: enable_chain_sheet.states, l: stray)
 }
 
-// RED CONTROL: an identical correspondence that names two different terminals is refused, even with a
-// reading between the counterparts.
 test fn an_identical_correspondence_naming_two_terminals_is_refused() -> Bool {
   let wrong = ProposedConnection {
     key: "control",
@@ -162,9 +134,6 @@ test fn an_identical_correspondence_naming_two_terminals_is_refused() -> Bool {
   count(wrong.observed) > 0 && !connection_admissible(states: enable_chain_sheet.states, c: wrong)
 }
 
-// Pin 7 to the return read about 535 ohm with red on J20's lead and 11 kohm with red on pin 7: the
-// direction is the evidence that the path is one-way, so the measurement table keeps every reading's range
-// and red-probe point, and the drawing marks the measurement's two points with its number.
 test fn a_measurement_read_both_ways_keeps_its_direction() -> Bool {
   let svg = enable_chain_sheet_svg()
   count(filter(enable_links, l => l.key == "pin7-to-return")) == 1
@@ -172,8 +141,6 @@ test fn a_measurement_read_both_ways_keeps_its_direction() -> Bool {
     && string_contains(s: svg, pattern: "about 535 ohm, range unrecorded, red probe on")
     && string_contains(s: svg, pattern: "about 11000 ohm on the 20000 ohm range, red probe on")
 }
-
-// ── FIXTURES IN AND OUT OF THE SHEET'S STATE ─────────────────────────────────────────────────────
 
 data fixture_said: EvidenceRef = OperatorStatement { stated_on: "2026-11-08", verbatim: "control fixture, not a reading" }
 
@@ -214,13 +181,11 @@ fn members_of(cs: List<ProposedConnection>) -> List<ElectricalTerminalRef> {
   node_members(states: enable_chain_sheet.states, n: p6_with(cs: cs))
 }
 
-// RED CONTROL (R1): a joined pair with no copper path to the anchor is not a member.
 test fn an_isolated_joined_pair_is_not_a_member() -> Bool {
   let isolated = copper_edge(key: "control-isolated", a: e1_q300_lead_a, b: e1_ground_ref)
   connection_joins(states: enable_chain_sheet.states, c: isolated) && count(members_of(cs: [isolated])) == 1
 }
 
-// RED CONTROL (R1): W4 to P5 joined, but W4 to P6 still proposed: neither W4 nor P5 is P6's member.
 test fn a_joined_tail_behind_a_proposed_bridge_is_not_a_member() -> Bool {
   let tail = copper_edge(key: "control-w4-p5", a: e1_w4_end, b: e1_terminal(c: e1_back_cluster, name: "P5"))
   let ms = members_of(cs: [w4_to_p6_proposed, tail])
@@ -228,8 +193,6 @@ test fn a_joined_tail_behind_a_proposed_bridge_is_not_a_member() -> Bool {
     && count(ms) == 1 && !member_of(ts: ms, t: e1_w4_end) && !member_of(ts: ms, t: e1_terminal(c: e1_back_cluster, name: "P5"))
 }
 
-// POSITIVE CONTROL (R1): with the bridge admitted too, the chain is reachable, listed tail first so a single
-// pass would miss it.
 test fn admitting_the_bridge_makes_the_chain_reachable() -> Bool {
   let tail = copper_edge(key: "control-w4-p5", a: e1_w4_end, b: e1_terminal(c: e1_back_cluster, name: "P5"))
   let bridge = copper_edge(key: "control-w4-p6", a: e1_w4_end, b: e1_terminal(c: e1_back_cluster, name: "P6"))
@@ -237,16 +200,12 @@ test fn admitting_the_bridge_makes_the_chain_reachable() -> Bool {
   count(ms) == 3 && member_of(ts: ms, t: e1_w4_end) && member_of(ts: ms, t: e1_terminal(c: e1_back_cluster, name: "P5"))
 }
 
-// POSITIVE CONTROL (R2): two pads of one footprint identity, tied by evidenced external copper, join.
 test fn two_pads_of_one_footprint_tied_by_external_copper_join() -> Bool {
   let tied = copper_edge(key: "control-p5-p6", a: e1_terminal(c: e1_back_cluster, name: "P5"), b: e1_terminal(c: e1_back_cluster, name: "P6"))
   connection_admissible(states: enable_chain_sheet.states, c: tied) && connection_joins(states: enable_chain_sheet.states, c: tied)
     && member_of(ts: members_of(cs: [tied]), t: e1_terminal(c: e1_back_cluster, name: "P5"))
 }
 
-// RED CONTROL (R3): a later reading of the same pair -- after the short, the lift and the removal -- is of
-// another state: it is not admitted, a connection citing it beside the real readings is refused, and the
-// return node's membership is unchanged by it.
 test fn a_later_reading_of_the_same_pair_stays_out_of_this_state() -> Bool {
   let later = baseline_reading(a: e1_q301_lead_a, b: e1_ground_ref, order: later_order)
   let real = observed_between(os: e1_resistances, a: e1_q301_lead_a, b: e1_ground_ref)
@@ -260,7 +219,6 @@ test fn a_later_reading_of_the_same_pair_stays_out_of_this_state() -> Bool {
     && count(filter(enable_nodes, n => !(count(node_members(states: enable_chain_sheet.states, n: n)) == 1))) == 0
 }
 
-// RED CONTROL (R3): a later voltage at pin 7 is not admitted and cannot stand in this state's voltage view.
 test fn a_later_voltage_does_not_appear_in_this_state() -> Bool {
   let later = NodeVoltageObservation {
     asset: p4261_e1_b, at: pin7, reference: e1_ground_ref, record: second_point_inferred(basis: "control"),

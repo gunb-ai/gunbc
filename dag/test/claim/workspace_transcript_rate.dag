@@ -18,21 +18,12 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE TRANSCRIPT APPEND-RATE INSTRUMENT AT ITS PURE BOUNDARIES, inputs supplied. Each claim has a
-// discriminating red beside its positive control: the walk is a reader of metadata and the
-// content-reading sha256 walk is not; a shrinking file is a truncation and never a negative append;
-// an unreadable root refuses the sample and the window. The real walk over a real tree -- growth,
-// creation, truncation and a missing root through find itself -- is the inhabitance claim in
-// test.claim.workspace_transcript_rate_real_execution.
-
 data root: WorkspaceSourceRoot = WorkspaceSourceRoot { label: "claude-agent-state-test", path: "/r/.claude", build_output: [] }
 
 fn stat(member: String, size: Int, mtime: Int) -> TranscriptFileStat {
   TranscriptFileStat { member: member as NonEmptyStr, size: byte_size(count: size), mtime: TranscriptFileMtime { since_epoch: nanosecond(count: mtime) } }
 }
 
-// One clock for every sample of a window, as the wet sampler uses; a second process name or a CPU
-// basis is a different clock.
 fn at(ns: Int) -> ObservationInstant {
   ObservationInstant { domain: ProcessMonotonic { process: "workspace-transcript-rate" }, basis: WallClock, since_origin: nanosecond(count: ns) }
 }
@@ -142,8 +133,6 @@ test fn a_failed_pause_refuses_the_window() -> Bool {
   }
 }
 
-// The Claude root comes from the pack's slot admission, supplied here with an observed slot set; the
-// Codex root is the pack's fixed row. An unknown slot refuses the selection.
 fn roots_for(requested: String) -> TranscriptRateRootSelection {
   workspace_transcript_rate_roots(
     slot: workspace_agent_state_slot_admission(requested: Present { value: requested }, observed: ["gmail2", "gmail3"]),
@@ -177,10 +166,6 @@ fn window_after(instant: ObservationInstant) -> TranscriptRateObservation {
   workspace_transcript_rate_window_of(baseline: TranscriptRateSampled { at: at(ns: 10), files: [] }, remaining: 1, next: sample_at(instant: instant), pause: k => true, rows: [])
 }
 
-// THE SPAN IS DERIVED BY ORDERING TWO INSTANTS OF ONE CLOCK. The positive control is the ordered pair
-// on the same domain and basis; the reds are a later instant that does not follow (InstantAfter) and
-// an instant on another process's clock or another basis (InstantIncomparable) -- each its own typed
-// refusal carrying the order, never a zero span read as a quiet interval.
 test fn ordered_same_clock_instants_derive_a_span_and_reversed_or_foreign_instants_refuse_by_their_order() -> Bool {
   (match window_after(instant: at(ns: 25)) {
     TranscriptRateObserved { rate: r } => (match r.rows { Cons { head: row, tail: Empty } => nanosecond_count(n: row.span) == 15  Cons { head: _, tail: Cons { head: _, tail: _ } } => false  Empty => false })

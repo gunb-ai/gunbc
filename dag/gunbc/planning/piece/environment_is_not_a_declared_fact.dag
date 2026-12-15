@@ -1,0 +1,15 @@
+module gunbc.planning.piece.environment_is_not_a_declared_fact
+
+import gunbc.planning.piece { Piece, pid, creates, changes, seed_tests, owed_tests }
+
+data environment_is_not_a_declared_fact: Piece = Piece {
+  id: pid(s: "environment-is-not-a-declared-fact"),
+  name: "A run reads declared inputs; an unset or malformed environment value refuses",
+  produces: [changes(module_path: "extdeps.git", decl_name: "git_toplevel_shell_subexpr_with_fallback"), creates(module_path: "test.claim.environment_declared_fact_refusals_witness")],
+  needs: [],
+  checks: [
+    owed_tests(module_path: "test.claim.environment_declared_fact_refusals_witness"),
+    seed_tests(module_path: "test.claim.access_token_source_selection_witness", anchor: "no_source_refuses_and_names_both_variables"),
+    seed_tests(module_path: "test.claim.typed_module_cache_capacity_witness", anchor: "unreadable_budget_refuses_rather_than_defaulting"),
+  ],
+}

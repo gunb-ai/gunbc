@@ -14,8 +14,6 @@ import gunbc.host.memory_configuration {
 import gunbc.host.memory_observation { MemoryEvaluationEvidence }
 import gunbc.host.memory_configuration_evaluation { MemoryConfigurationAssessment, evaluate_memory_configuration }
 
-// Pure workflow evaluation, not execution. These values have no constructor
-// path to MemoryCollectorReceipt or ConfigurationQualificationReceipt.
 type MemoryInitializationAssessment {
   action_ordinal: Nat
   assessment: MemoryConfigurationAssessment
@@ -30,9 +28,6 @@ type MemoryWorkflowState {
   violations: List<NonEmptyStr>
 }
 
-// Parent ruling msg_7e3cee0f: these consumers do not exist in the corpus.
-// Their absence is returned alongside each assessment, not hidden behind a
-// pretend actuator or a simulated readback receipt.
 data memory_change_consumer_frontiers: List<FrontierRow> = [
   frontier_row_decl(
     ref: decl_ref(module_path: "gunbc.memory_provisioning", decl_name: "PopulationOption"),
@@ -95,9 +90,6 @@ fn evaluate_memory_change(proposal: MemoryChangeProposal, evidence: MemoryEvalua
   }
 }
 
-// Policy is outside the remedy-free assessment. Qualification carries the
-// planned population (in the enclosing proposal), a bounded unit count and
-// explicit completion obligations. It never creates production admission.
 type MemoryPurchasePurpose
   = ProductionMemoryPurchase
   | QualificationMemoryPurchase { maximum_units: Nat, completion: List<MemoryOperatingObligation> }

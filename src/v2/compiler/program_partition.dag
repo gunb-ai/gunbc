@@ -672,12 +672,6 @@ fn emit_partition_with_target(
   }
 }
 
-// THE AUGMENTED TARGET IS NOT THE ATOM REALIZATIONS' HOST. partition_derive_target_for_emit adds this
-// program's ownership rows and value-semantics carriers to the target's bundle, and every atom
-// realization row is bound to the base bundle it was authored against
-// (v2.std.compilers.target_model target_atom_realization_bundle_matches_host), so a realization looked up
-// against the augmented target matches no row. Emission runs against the augmented target; a signature
-// type's realization is resolved against the base one, passed through as realization_host.
 fn emit_partition(
   partition: ProgramPartition,
   target: TargetModel,
@@ -708,14 +702,6 @@ fn emit_for_target(
   )
 }
 
-// THE DECLARATION FACTS A MODULE'S EMISSION NEEDS AND ITS INFERRED TREE DOES NOT CARRY. Which members are
-// records is declaration provenance, not inferred type evidence, so it rides beside the tree rather than
-// in it: the caller that still holds the module's NormalizedTree passes its type_declaration_kinds (the
-// closure door does), and emit_for_target, whose callers hold only the inferred tree, passes none -- so a
-// plain Conj member there refuses as undecided rather than being guessed a record.
-// DECLARED GAP: emit_for_target also passes empty_symbol_index. Callers with a ResolvedTree use
-// emit_for_target_with_declarations (closure_emission). Frozen compiler_closure_emit stays on
-// emit_for_target until that route is deleted.
 fn emit_for_target_with_declarations(
   program: InferredTree,
   segment: ProgramSegment,

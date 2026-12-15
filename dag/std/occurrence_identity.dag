@@ -9,10 +9,6 @@ import std.types { Bool, Int, String, SourceSpan, List, Map }
 
 data occurrence_identity_scope_law: String = "OccurrenceId values are unique only inside one explicit graph-scoped OccurrenceIdAllocator. A production source graph threads one allocator across every parsed source; a standalone parse creates one isolated allocator scope. Filename, SourceSpan, authored name, structural Node equality, content hash, and module-local allocator reset are forbidden identity inputs."
 
-// AuthoredTokenOrdinalSpace carries the opaque shared allocator state, not an arithmetic quantity:
-// callers advance only through the shared allocator boundary and cannot substitute a bare scalar or
-// a differently-denominated measure.
-
 type AuthoredTokenOrdinalSpace {
   allocator: OccurrenceIdAllocator
 }
@@ -22,12 +18,6 @@ fn authored_token_ordinal_space_initial() -> AuthoredTokenOrdinalSpace {
     allocator: occurrence_id_allocator_initial()
   }
 }
-
-// AuthoredTokenOrdinal is the comparable source-order carrier (strictly-before gating for
-// ModuleExposure). It is a bare Int brand today — not yet Measure<Count, One, Nat> — because the
-// same feature:occurrence-ordinal-value-measure wall that gates AuthoredTokenOrdinalSpace still
-// blocks a faithful HostNative measure projection. Single authority lives here beside
-// AuthoredTokenOrdinalSpace; consumers import the brand, never re-mint a parallel Int wrapper.
 
 type AuthoredTokenOrdinal {
   value: Int
@@ -51,13 +41,6 @@ type OccurrenceId {
   value: Int
 }
 
-// OccurrenceContainmentPath is the concrete compact storage projection of
-// std.occurrence_binding.ContainmentPath<OccurrenceId>. Generic stage0 emission of
-// ContainmentPath<N> with #[derive] carriers needed v1.compiler.trait_derive_emit item-level Clone
-// bounds (PR #7570); that emitter work is prerequisite but does not by itself dissolve this
-// projection — std_occurrence_binding is not on the stage0 roster until PR #7515 lands and proves
-// ContainmentPath<OccurrenceId> compiles there.
-
 type OccurrenceContainmentPath {
   ancestors: FreeMonoid<OccurrenceId>
   terminal: OccurrenceId
@@ -77,12 +60,6 @@ type OccurrenceCategoryModuleScopeExposureVerdict
   | OccurrenceCategoryModuleScopeNotExposed {
       category: OccurrenceCategory,
     }
-
-// Canonical module-scope exposure surface for declaration categories (review 45716
-// predicate-dissolution): consumers match OccurrenceCategoryModuleScopeExposureVerdict directly —
-// not a parallel Bool predicate over the OccurrenceCategory coproduct. CallableOccurrence,
-// TypeOccurrence, ConstructorOccurrence, and NamespaceSegmentOccurrence are module-scope members;
-// LexicalValueOccurrence, FieldOccurrence, and MethodOccurrence are not.
 
 fn occurrence_category_module_scope_exposure_verdict(
   category: OccurrenceCategory
@@ -107,13 +84,6 @@ type OccurrenceCategoryClauseEDependencyInducingVerdict
       category: OccurrenceCategory,
     }
 
-// Canonical clause-(e) reference-category filter surface (review 50193 predicate-dissolution):
-// consumers match OccurrenceCategoryClauseEDependencyInducingVerdict directly — not a parallel
-// inline match over the OccurrenceCategory coproduct. LexicalValueOccurrence, CallableOccurrence,
-// ConstructorOccurrence, and NamespaceSegmentOccurrence references may induce cross-file file
-// dependencies; TypeOccurrence is N2's resolve_type_reference_containment_binding lane;
-// FieldOccurrence and MethodOccurrence do not participate in clause-(e) structural walks.
-
 fn occurrence_category_clause_e_dependency_inducing_verdict(
   category: OccurrenceCategory
 ) -> OccurrenceCategoryClauseEDependencyInducingVerdict {
@@ -135,35 +105,6 @@ type OccurrenceRole
   = DeclarationRole
   | ReferenceRole
 
-// WHERE AN AUTHORED NAME SITS, relative to the positions that can hold a value. ORTHOGONAL TO
-// OccurrenceCategory above, which says WHAT a name denotes (a type, a callable, a field): the same
-// name occurrently denoting one kind can sit at a value position in one mention and at a binder-type
-// position in another, and a consumer that has to ask "could a value frame bind this mention?" must
-// ask the position, never the denotation. That is why this is its own coproduct and not a member of
-// OccurrenceCategory: adding a position there would force the two substrate laws above --
-// occurrence_category_module_scope_exposure_verdict and
-// occurrence_category_clause_e_dependency_inducing_verdict -- to rule on whether a BINDER TYPE is a
-// module-scope member, which is a category error legislated to make room for a feature.
-//
-// ValuePosition is the only variant a value frame can bind. Every other variant is a position where
-// no value frame is consulted, so a consumer must not report a failure to bind there as an unbound
-// name. ONE RULE FOR EVERY NON-VALUE POSITION (gunbc.design_argument::earliest_unjustified_boundary): they are all "not a value position", and
-// the split among them is informational, never a second classification.
-//
-// MINTED FROM WHAT THE PRODUCERS ACTUALLY ISSUE: four variants are issued by named core markers of
-// v2.std.node's CoreEdgeLabel table and the fifth, ReturnPosition, by the Arrow codomain -- the one
-// position no edge marker carries, which v2.compiler.lexical_scope arrow_slot already decides
-// (ArrowCodomainSlot for the last positional child of an Arrow) and which v2.compiler.occurrence_role
-// reference_position_step folds into one answer, one step per descent. reference_position_step is the
-// SOLE issuer. A variant no
-// producer could issue would be a second name for an unreachable distinction, so it is not minted, and
-// there is no "undecided" arm either: the fold is total, every step either decides or is transparent,
-// so a position nothing decides is a defect in the issuer rather than a value a site can carry.
-//
-// A DECLARING occurrence (a declaration name, a binder name) is NOT a position and is not represented
-// here: whether a name occurrence DECLARES or REFERENCES is the OccurrenceRole axis (DeclarationRole /
-// ReferenceRole), decided by v2.compiler.occurrence_role's table, and a site answers both axes with
-// its own fields. Minting a DeclarationPosition here would be a second authority over the role fact.
 type ReferencePosition
   = ValuePosition
   | TypeAnnotationPosition
@@ -191,32 +132,9 @@ type DeclarationOccurrence {
   containment: OccurrenceContainmentPath
   category: OccurrenceCategory
   diagnostic_span: SourceSpan
-  // Which positional slot of its Bind parent this row's occurrence occupies. ONE PRODUCER:
-  // v2.compiler.occurrence_transport_assembly, which stamps it from the slot table below -- the SAME
-  // table the reference side consults on its descent (v2.compiler.occurrence_transport_assembly
-  // child_sees_container_binders), so declaration side and reference side ask one vocabulary. Absent
-  // means the row is not a positional child of a Bind the table numbers (a member of a param_list, a
-  // non-positional annotated sibling, any row under a non-Bind parent). Malformed arity is unreachable
-  // over the ordinary compile route: the Bind nodes the transport walks are produced by
-  // v2.std.compilers.body_lowering lower_bind / lower_bind_statement / lower_bind_annotated, whose
-  // positional shapes are exactly the arities {2,3} this table reads. THE CONSUMER that decides is
-  // std.occurrence_binding_candidates declaration_exposure_from_containment (the binder-body-scope
-  // arm, ModuleLocalMemberExposure only); every other reader reads data. Rows produced by the v1
-  // rust parse carry Absent (named gap in the PR of record).
   bind_slot: Optional<BindSlot>
 }
 
-// THE POSITIONAL SLOTS OF A Bind, MOVED HERE VERBATIM from v2.std.node (the tree module) with the
-// row that carries them: which slot a declaration occupies is part of its identity as a row, so the
-// vocabulary lives with the row, not with the tree. WHAT EACH POSITIONAL CHILD OF A Bind IS -- the
-// one table every stage reads (resolve's walk, lexical scope, inference's dependent fold, the
-// transport's row stamp). A Bind's slot is keyed by its ordinal among the POSITIONAL children only:
-// the <type-annotation> edge may stand anywhere among the children, so counting it would shift the
-// value into the binder's inner scope. Ordinal 0 is the binder, 1 the value, 2 and beyond the body
-// (v2.std.compilers.body_lowering lower_bind / lower_bind_annotated). A labeled child of a Bind is
-// not in the table: a consumer holding a ChildSlot reads its ordinal first. Reading the role off the
-// slot rather than off the edge is what keeps two equal edges in different roles apart. (The Match
-// table read beside this one lives with the tree: v2.std.node MatchScrutineeSlot / MatchArmSlot.)
 type BindSlot
   = BindBinderSlot
   | BindValueSlot
@@ -232,13 +150,6 @@ fn bind_positional_slot(ordinal: Int) -> BindSlot {
   }
 }
 
-// THE ROLE OF A Bind's POSITIONAL CHILD, given how many positionals the Bind has. A three-positional
-// Bind numbers binder, value, body. A TWO-positional Bind has NO BINDER: its first positional is the
-// VALUE and its second is the BODY, so the ordinals shift -- the binder is absent at this table, the
-// way BranchElseSlot is absent on a two-positional Branch. That is how a reader tells "no binder"
-// from "malformed": a binder-absent Bind answers Absent for BindBinderSlot and Present for value and
-// body, a malformed Bind (fewer than two positionals) answers Absent for EVERY slot -- and over the
-// ordinary compile route a malformed Bind cannot be met (see DeclarationOccurrence.bind_slot).
 fn bind_positional_slot_in_arity(ordinal: Int, arity: Int) -> Optional<BindSlot> {
   if arity == 2 {
     if ordinal == 0 {
@@ -255,12 +166,6 @@ fn bind_positional_slot_in_arity(ordinal: Int, arity: Int) -> Optional<BindSlot>
   }
 }
 
-// THE ONE VISIBILITY QUESTION OF A Bind's POSITIONAL CHILD, moved here from
-// v2.compiler.lexical_scope with the table it belongs to. The binder is visible in the BODY and
-// nowhere else. Consumed by the transport's reference-side descent
-// (v2.compiler.occurrence_transport_assembly child_sees_container_binders), by the row stamp beside
-// it, and by the exposure authority (std.occurrence_binding_candidates
-// declaration_exposure_from_containment): one vocabulary, ASKED, never re-encoded.
 fn bind_slot_sees_binder(slot: BindSlot) -> Bool {
   match slot {
     BindBinderSlot => false
@@ -336,31 +241,11 @@ type OccurrenceTransportRefusal
     }
   | UnknownOccurrenceIdentity { occurrence: OccurrenceId }
 
-// AN ORDINAL NAMES AN OCCURRENCE ONLY INSIDE THE ALLOCATOR THAT MINTED IT, SO A REFERENCE THAT
-// LEAVES THAT ALLOCATOR CARRIES THE SCOPE IT WAS LAWFUL IN.
-//
-// The scope law at the top of this module forbids filename, SourceSpan, authored name, structural
-// Node equality and content hash as identity INPUTS. It does not forbid pairing an ordinal with the
-// content address of the graph whose allocator minted it, and the distinction is the whole of why
-// this carrier is admissible: the pair does not DERIVE the occurrence's identity -- the parser
-// minted that -- it states the DOMAIN in which the ordinal is a lawful name. That is applicability,
-// not identity, and it is what makes an indexable cross-graph relation sound where a cross-graph
-// KEY is not.
-//
-// IT LIVES HERE BECAUSE THE LAW IT DISCHARGES LIVES HERE. It was first minted downstream, in
-// v2.workflow.legacy_binding_observation (deleted on 2026-11-10 with the namespace-XL program), as SubjectOccurrenceRef -- one concept named twice, with
-// the name stating that consumer's vocabulary (a comparison SUBJECT) rather than the fact (an
-// allocator SCOPE). The moment a second consumer needed it -- NodeOccurrenceIdentity's projected
-// arm below -- the fork would have been real, so the authority is hoisted to the module that owns
-// the law rather than copied beside it.
 type ScopedOccurrenceRef {
   scope: Fnv1a64Structural
   occurrence: OccurrenceId
 }
 
-// SCOPE EQUALITY IS ASKED THROUGH THIS FUNCTION AND NEVER THROUGH A BARE DIGEST COMPARISON, for the
-// ordinary single-authority reason: a consumer reaching into `.scope.digest` re-decides what makes
-// two allocator domains the same, and two such decisions are free to diverge from this one.
 fn scoped_occurrence_ref_same_scope(
   left: ScopedOccurrenceRef,
   right: ScopedOccurrenceRef
@@ -375,104 +260,12 @@ fn scoped_occurrence_ref_in_scope(
   occurrence_ref.scope.digest == scope.digest
 }
 
-// NodeOccurrenceIdentity uses collision-free neutral constructors because .dag variant names are
-// closure-global. The spelling was chosen while a second, identically named v2 coproduct still
-// existed and could not coexist with these constructors in one closure; that coproduct and its
-// conversions are deleted and this carrier is now the only occurrence-identity carrier a Node
-// holds. The spelling is kept because renaming it would be a corpus-wide rewrite that buys nothing:
-// the constructor spelling is representation, and this shared carrier and its allocator remain the
-// semantic authority.
-
-// THE THIRD ARM IS A DECISION ABOUT THIS SHARED ALGEBRA, NOT A FIELD ON AN EXISTING ONE.
-//
-// A projector that rewrites a graph creates nodes that were never authored -- an inserted qualifier
-// segment is the motivating one. Before this arm the projector's only spelling for such a node was
-// OccurrenceSynthetic, which means "this node has no authored occurrence" and says nothing about
-// WHY it exists. So the cause was lost at construction, and no later pass could recover it: this
-// module's own scope law closes every route by which a finished tree could be re-keyed against the
-// one it was projected from. The consequence was concrete and it is what forced this change --
-// v2.workflow.legacy_binding_delta's ProjectedAsInsertion (deleted on 2026-11-10 with the namespace-XL
-// program) carried the causing reference and was therefore UNEMITTABLE, a constructor no producer could reach.
-//
-// WHY NOT A FIELD. The obvious repair is `OccurrenceSynthetic { caused_by: ScopedOccurrenceRef? }`
-// and it is the wrong one twice over. It is state-space conflation: Absent would mean both "the
-// compiler synthesised this node and no cause exists" and "a projector created this node and the
-// cause was dropped", which have opposite owners and opposite repairs. And it retypes every
-// existing synthetic node in the corpus, so the change lands SILENTLY -- every current match arm
-// keeps compiling while its meaning widens. A third constructor does the reverse: every total match
-// on this coproduct refuses to compile until its author decides what a projector-created occurrence
-// means there, which is the deletion-as-census move applied to an addition.
-//
-// WHY IT CARRIES AN ID AS WELL AS A CAUSE. An inserted occurrence is a real occurrence in the graph
-// that contains it -- it is minted from that graph's allocator and it must be answerable in that
-// graph's denominator, or a completeness join over the projected side would refuse the projection
-// for succeeding. What it lacks is not an identity, it is an AUTHOR.
-//
-// AND WHY THE CAUSE IS SCOPED WHILE THE ID IS BARE. The id is minted by the allocator of the graph
-// this node lives in, so the containing graph IS its scope and pairing it with an address here
-// would store a fact the position already carries. The cause was minted in a DIFFERENT allocator --
-// the graph that was projected FROM -- so a bare ordinal there would be exactly the unscoped
-// cross-domain name the scope law refuses, and the accidental equality of two independently
-// allocated ordinals would be indistinguishable from a real cause.
-//
-// WHETHER THE CAUSE NAMES AN AUTHORED OCCURRENCE IS NOT DECIDABLE HERE, AND THIS CARRIER DOES NOT
-// PRETEND OTHERWISE. A ScopedOccurrenceRef names an ordinal inside a stated allocator domain; it
-// does not say whether that ordinal was minted for an authored token, and this module cannot find
-// out -- resolving it means holding the causing graph's transport, which is a join and not a
-// property of a node. So a chain, where a projector-created occurrence causes another, is
-// REPRESENTABLE and is not forbidden by construction. Forbidding it here would mean either
-// restricting the cause to a type this module cannot verify or writing a convention nothing
-// executes, and both are worse than saying where the check actually lives: the consumer that holds
-// both graphs. The first such consumer (v2.workflow.legacy_binding_delta) refused a cause out of the
-// base subject's scope and one naming no occurrence in the base denominator; it was deleted with the
-// namespace-XL program on 2026-11-10, and no consumer holding both graphs performs the check today.
-// RUNG, HONESTLY: mitigatable at this carrier, with no join enforcing it now; the next rung here would be a construction that can
-// only be reached from a resolved base transport.
-//
-// ONE ARM, TWO PRODUCERS, AND THE CAUSE'S SCOPE IS WHAT TELLS THEM APART. The arm's contract is
-// "a real occurrence of the containing graph that has a cause and no author", and two producers
-// meet it. A projector INSERTION's cause is in a different allocator domain, as above. A same-graph
-// LOWERING MEMBER (alloc_projected_occurrence) has its cause in its own graph's domain, and its id
-// is allocated from that same domain's allocator. The two have different
-// owners and repairs, so they must stay distinguishable, and they are, without a fourth arm:
-// scoped_occurrence_ref_in_scope(caused_by, <the containing graph's scope>) is true exactly for a
-// lowering member. A consumer that needs the distinction (the deleted legacy binding delta was the
-// first) asks this function, and any other consumer that needs the distinction asks the same function rather than a new field.
-//
-// NOTE THE ASYMMETRY, WHICH IS DELIBERATE: a carried-forward node gets no arm here. Its
-// correspondence to its base counterpart relates two occurrences that BOTH exist, so the projector
-// can emit that pairing from the copy it performed and nothing needs to ride on the node. An
-// insertion has no base counterpart to be paired WITH, which is precisely why its cause has nowhere
-// else to live.
-// THE FOURTH ARM IS A PHASE, NOT A KIND OF OCCURRENCE. A lowering builder closes its image purely,
-// at the root it names: the root keeps OccurrenceMinted and every other member is marked
-// OccurrencePending with the source that caused it. Normalization's final pass allocates each
-// pending member an id from the graph's one allocator, in canonical pre-order, and converts it to
-// OccurrenceProjected. So a builder never threads allocator state, and the allocation pass touches
-// ONLY pending members: a builder that forgot to close leaves duplicate MINTED ids, which the pass
-// never repairs, and the duplicate-minted admission wall refuses them. The cause is a bare ordinal
-// here because it is in the SAME graph as the pending node, and the scope it will be stated in
-// arrives with the allocator. RUNG: admission refuses any OccurrencePending that survives
-// normalization (v2.compiler.normalized_tree), so no accepted tree holds one; the arm is still
-// constructible downstream, which makes it mechanically preventable, not impossible.
 type NodeOccurrenceIdentity
   = OccurrenceSynthetic
   | OccurrenceMinted { id: OccurrenceId }
   | OccurrenceProjected { id: OccurrenceId, caused_by: ScopedOccurrenceRef }
   | OccurrencePending { caused_by: OccurrenceId }
 
-// THE ONE KEYING RULE: THE AUTHORED OCCURRENCE AN IDENTITY ANSWERS FOR. A lowering keeps its
-// source's minted id on the image root and projects the other members with that source as their
-// cause, so a projected member answers for the SAME authored occurrence its cause names -- which is
-// exactly what it answered for before the cut, so a consumer's population is unchanged by it. A
-// pending member (normalization has not yet allocated it) answers for its cause too. ONE STEP: the
-// cause is taken as it is, never followed through a further projection, because a chain walk would
-// silently move the population of every consumer of this rule. A synthetic identity answers for
-// nothing, so it keys nothing.
-//
-// This is the single keying authority for every consumer that keys anything by occurrence; it moved
-// here from v2.compiler.reference_conservation, where it was written for the conservation audit, so
-// that the audit and the position/role readers share ONE rule rather than agree by test.
 fn authored_occurrence_of(identity: NodeOccurrenceIdentity) -> Optional<OccurrenceId> {
   match identity {
     OccurrenceMinted { id: id } => Present { value: id }
@@ -537,31 +330,6 @@ fn node_occurrence_identity_projected(
   OccurrenceProjected { id: id, caused_by: caused_by }
 }
 
-// A SAME-GRAPH LOWERING ALLOCATES ITS PROJECTED IDS FROM THE GRAPH'S ONE ALLOCATOR.
-//
-// A lowering turns one authored node into an IMAGE of several structurally different nodes. Exactly
-// one of them, the image root the builder names, stands for the authored text and keeps its
-// OccurrenceMinted. Every other member is a real occurrence of the lowered graph with an authored
-// CAUSE, which is what OccurrenceProjected says, and its id comes from the same allocator the parse
-// drew from -- occurrence_identity_scope_law's one graph allocator, unchanged.
-//
-// WHY ALLOCATED AND NOT DERIVED. An earlier model derived the id as N + cantor(source, k) over the
-// parse's final bound N, sealed so later allocation skipped the derived range. That is unsound in
-// production: v2.compiler.program_assembly parses and normalizes FILE BY FILE with one allocator,
-// so N is not final when a file is lowered, and a later file's authored ids land in the earlier
-// file's derived range; sealing per file cannot fix it, because the reserved span overflows Int
-// within a few files. Allocation is collision-free by the allocator's own construction.
-//
-// DETERMINISM AND STABILITY. Ids follow the fixed traversal order of normalization, so two runs
-// over one input give identical ids. Editing a LATER file leaves an earlier file's ids unchanged,
-// because the earlier file was parsed and lowered before the later one allocated anything; editing
-// an EARLIER file shifts every later id, exactly as it already shifts every later authored id. An
-// allocated id is therefore a WITHIN-RUN identity: a consumer that needs identity across runs keys
-// on the named image root plus a structural path, never on this ordinal.
-//
-// THE ALLOCATOR TRAVELS WITH ITS SCOPE, as one value, so an id and the scope its cause is stated in
-// can never come from two different ingests. The scope is the digest of the ingest's source-ref
-// list (v2.compiler.source_authority source_ref_list_digest), computed once where the ingest begins.
 type ScopedOccurrenceAllocator {
   alloc: OccurrenceIdAllocator
   scope: Fnv1a64Structural
@@ -590,11 +358,6 @@ fn alloc_projected_occurrence(
   }
 }
 
-// Membership in a source's image is read from the identity, never from shape: a node belongs to
-// source's image when it carries source's minted id, or is already pending with source as its
-// cause. That second arm is what makes closing idempotent, so an image-root lowering that calls
-// another on the SAME source leaves the inner members pending once rather than twice. A projected
-// node is never a member: projection happens after every image is closed.
 fn occurrence_identity_in_image_of(identity: NodeOccurrenceIdentity, source: OccurrenceId) -> Bool {
   match identity {
     OccurrenceSynthetic => false
@@ -603,10 +366,6 @@ fn occurrence_identity_in_image_of(identity: NodeOccurrenceIdentity, source: Occ
     OccurrenceProjected { id: _, caused_by: _ } => false
   }
 }
-
-// occurrence_transport_refusal builds each graph-local identity/category index exactly once, then
-// validates declaration and reference rows by indexed lookup. It must never rescan a full
-// occurrence population per authored occurrence.
 
 fn occurrence_containment_matches_occurrence(
   containment: OccurrenceContainmentPath,
@@ -622,12 +381,6 @@ fn occurrence_containment_paths_equal(
   left.ancestors == right.ancestors &&
   left.terminal.value == right.terminal.value
 }
-
-// Canonical containment-prefix predicates for structural exposure (review 45716 single-authority;
-// review 47424 fold surface): declaration containment is exposed to a reference when prefix is a
-// prefix of path. Ancestors are compared by projecting each FreeMonoid through fold (never a local
-// Empty/Cons recursive match — DESIGN predicate/walker dissolution). Consumers import these from
-// std.occurrence_identity — never reproduce locally.
 
 fn occurrence_containment_path_contains_ancestor(
   ancestors: FreeMonoid<OccurrenceId>,
@@ -922,13 +675,6 @@ type ValidatedOccurrenceTransport {
 type OccurrenceTransportValidation
   = OccurrenceTransportValidated { transport: ValidatedOccurrenceTransport }
   | OccurrenceTransportRefused { refusal: OccurrenceTransportRefusal }
-
-// Canonical transport validity boundary: occurrence_transport_validate builds each graph-local
-// identity/category index exactly once and either refuses or yields ValidatedOccurrenceTransport
-// whose entries_by_id, declarations_by_id, and references_by_id are the exact lookup authorities.
-// Resolvers consume the validated carrier and never rescan OccurrenceIndex.entries or either role
-// population per supplied identity. The declaration/reference lists remain as the authored
-// transport order, not as lookup paths.
 
 fn occurrence_transport_validate(
   transport: OccurrenceTransport

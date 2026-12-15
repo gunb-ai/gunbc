@@ -46,11 +46,6 @@ import std.algebra { FreeSemigroup, list_at_optional, list_find_first, for_all }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE PATH NAMES NO COMMITTED FILE (review 79630; same cut as review 69628 on
-// occurrence_file_attribution). The claim constructs each read from the string below and uses the
-// path only as an identity outside every corpus root. A second copy of these bytes on disk would
-// be a dangling declaration (gunbc.design_argument::consumption).
-
 data resolve_miss_source: String = "module v2.cl.resolve_miss\n\nimport std.types { Int }\n\nfn cl_resolve_miss_go() -> Int {\n  cl_resolve_absent\n}\n"
 
 data infer_miss_source: String = "module v2.cl.infer_miss\n\nimport std.types { Bool, Int }\n\nfn cl_infer_miss_go() -> Int {\n  true\n}\n"
@@ -59,16 +54,8 @@ data collide_a_source: String = "module v2.cl.collide_a\n\nfn collide_a_go() -> 
 
 data collide_b_source: String = "module v2.cl.collide_b\n\nimport std.types { Int }\n\n\n\n\n\nfn collide_b_go() -> Int {\n  collide_b_absent\n}\n"
 
-// THE ACCEPTED CONTROL FOR THE FIRST-REFUSAL ROW: a module the walk takes whole (it resolves AND
-// infers), so its census row must carry NO first refusal. Appended LAST in planted_ingest so the
-// occurrence-id collision the collide claims depend on -- collide_a first, collide_b re-minting --
-// is undisturbed.
 data accepted_source: String = "module v2.cl.accepted\n\nimport std.types { Int }\n\nfn cl_accepted_go() -> Int {\n  7\n}\n"
 
-// THE FIRST-REFUSAL SPECIMEN: TWO unbound names, deliberately in two declarations so the walk meets
-// one and then the other. `cl_first_unbound_a` is the one the depth-first walk meets FIRST (line 6);
-// `cl_first_unbound_b` follows it at line 10. A row that printed the later refusal, or a reason
-// gathered by a second traversal, passes a one-unbound fixture and fails here.
 data two_unbound_source: String = "module v2.cl.two_unbound\n\nimport std.types { Int }\n\nfn cl_two_unbound_first() -> Int {\n  cl_first_unbound_a\n}\n\nfn cl_two_unbound_second() -> Int {\n  cl_first_unbound_b\n}\n"
 
 fn planted_read(source: String, unit: Symbol, path: String) -> DagSourceReadWitness {
@@ -80,7 +67,6 @@ fn planted_read(source: String, unit: Symbol, path: String) -> DagSourceReadWitn
   }
 }
 
-// collide_a FIRST so a refused parse's occurrence ids are the ones the next file would re-mint.
 data planted_ingest: SourceRootIngest = Cons {
   head: planted_read(source: collide_a_source, unit: ^cl_collide_a_cu, path: "fixtures/census_located_refusal/v2/cl/collide_a.dag"),
   tail: Cons {
@@ -114,10 +100,6 @@ type LocatedCensus
       accepted_rows: List<String>
     }
 
-// THE ROW'S OWN ROUTE. [native-census-infer] prints one row per module of a fold of
-// native_census_module_inference, so a first refusal and its binding row are read off THAT outcome --
-// a NativeInferCensusStep -- and never off the resolution step the residual rows above use. The fold
-// keeps the real census's shape: each module continues from the previous step's context.
 fn located_census() -> LocatedCensus {
   match native_test_context_from_ingest(ingest: planted_ingest) {
     Rejected { diagnostics: _ } => LocatedCensusContextRefused
@@ -192,10 +174,6 @@ fn at_is_other_file(at: FileRefusalAt, file: Symbol) -> Bool {
   }
 }
 
-// THE ROW AS A CONSUMER READS IT. The producer writes binding_unreached rows tab-separated, with
-// the first refusal in the two TRAILING fields the ambient-name-census reader parses at indices 3
-// and 4; the split below is that read, done in the claim so the claim states the row's SHAPE and
-// not only its fields. A row of the old four-field shape simply has no index 3 and reads as absent.
 data census_row_field_delimiter: Char = 9
 
 fn census_row_fields(row: String) -> List<String> {
@@ -206,9 +184,6 @@ fn census_row_field(row: String, index: Int) -> Optional<String> {
   list_at_optional(xs: census_row_fields(row: row), index: index)
 }
 
-// THE ONE UNREACHED ROW OF A MODULE'S ROWS. The resolve arm PREPENDS the partial-binding rows and
-// snocs the unreached row last, so the row is found by its prefix rather than by position -- a claim
-// that read index 0 would be reading a binding_partial row and calling it the refusal.
 fn census_first_binding_unreached(lines: List<String>) -> String {
   match list_find_first(xs: lines, predicate: fn(row) { census_row_is_unreached(row: row) }) {
     Present { value: row } => row
@@ -230,11 +205,6 @@ fn census_row_field_eq(row: String, index: Int, expected: String) -> Bool {
   }
 }
 
-// THE LOCUS HALF OF THE ROW, re-derived in the claim from the carrier's OWN fields with the SAME two
-// renderers the producer prints through (census_file_refusal_at_text for the position,
-// demand_facts_unbound_site_text for the reference the resolver located). The claim compares the
-// printed row against that re-derivation, so a row whose locus disagrees with the carrier it claims
-// to print -- or which was located by a different derivation -- fails here.
 fn census_first_refusal_row_cause(refusal: NativeCensusFirstRefusal) -> String {
   symbol_lexeme(sym: refusal.cause)
 }
@@ -243,11 +213,8 @@ fn census_first_refusal_row_locus(refusal: NativeCensusFirstRefusal) -> String {
   concat(demand_facts_unbound_site_text(u: refusal.unbound), concat(" ", census_file_refusal_at_text(at: refusal.at)))
 }
 
-// THE ONE REAL-ROUTE PRODUCER. Assemble of the four planted files plus resolve and infer of the
-// refusing members. Tests below read fields; they do not re-enter the front end.
 fn located_refusal_census() -> LocatedCensus { located_census() }
 
-// Unbound name `cl_resolve_absent` is on line 6 of resolve_miss_source.
 test fn census_resolve_refusal_carries_the_planted_line_holds() -> Bool {
   match located_refusal_census() {
     LocatedCensusContextRefused => false
@@ -255,7 +222,6 @@ test fn census_resolve_refusal_carries_the_planted_line_holds() -> Bool {
   }
 }
 
-// `true` inhabiting Int is on line 6 of infer_miss_source.
 test fn census_infer_refusal_carries_the_planted_line_holds() -> Bool {
   match located_refusal_census() {
     LocatedCensusContextRefused => false
@@ -263,8 +229,6 @@ test fn census_infer_refusal_carries_the_planted_line_holds() -> Bool {
   }
 }
 
-// collide_a's occurrence ids are reused by collide_b. Borrowing a's position would report line 4
-// (`1`) or a's path. collide_b's unbound is line 10.
 test fn colliding_occurrence_ids_do_not_borrow_the_other_file_position_holds() -> Bool {
   match located_refusal_census() {
     LocatedCensusContextRefused => false
@@ -273,15 +237,6 @@ test fn colliding_occurrence_ids_do_not_borrow_the_other_file_position_holds() -
   }
 }
 
-// THE RED SPECIMEN: a module that refuses at RESOLVE carries, in its own census row, the FIRST
-// refusal -- the reason symbol and the located site. The cause is not a stamp the row invents: it is
-// the fatal reason of the chain the walk stopped on, read through the same authority the
-// dependency-demand census reads (v2.std.diagnostic diagnostics_fatal_reason, beside
-// native_demand_census_unbound_standing), and the locus is the same occurrence located in the position
-// table the walk itself built. `cl_first_unbound_a` is the first unbound name of the
-// depth-first walk (line 6); the fixture carries a SECOND one (line 10) so a row produced by a later
-// or differently-gathered refusal -- or by a second traversal -- fails here while a one-unbound
-// fixture would pass it.
 test fn census_resolve_refused_row_carries_its_first_refusal_holds() -> Bool {
   match located_refusal_census() {
     LocatedCensusContextRefused => false
@@ -312,10 +267,6 @@ test fn census_resolve_refused_row_carries_its_first_refusal_holds() -> Bool {
   }
 }
 
-// THE ACCEPTED CONTROL: a module the row accepts carries NO first refusal, and its row says so by
-// keeping the prefix's width without claiming a cause. This is the half that keeps the field honest --
-// a producer that printed a refusal for every module, or that defaulted the locus to something
-// plausible, passes the RED specimen and fails here.
 test fn census_accepted_row_carries_no_first_refusal_holds() -> Bool {
   match located_refusal_census() {
     LocatedCensusContextRefused => false

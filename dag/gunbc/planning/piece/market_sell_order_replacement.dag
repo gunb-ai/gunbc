@@ -1,0 +1,14 @@
+module gunbc.planning.piece.market_sell_order_replacement
+
+import gunbc.planning.piece { Piece, pid, creates, changes, owed_tests }
+import gunbc.planning.piece.market_fix_product_mapping { market_fix_product_mapping }
+
+data market_sell_order_replacement: Piece = Piece {
+  id: pid(s: "market-sell-order-replacement"),
+  name: "SupplierOffer is deleted, each fact read from supply, instrument or sell order",
+  produces: [changes(module_path: "product.fabric.supply", decl_name: "SupplierOffer"), creates(module_path: "test.claim.fabric.market_sell_order_witness")],
+  needs: [market_fix_product_mapping.id],
+  checks: [
+    owed_tests(module_path: "test.claim.fabric.market_sell_order_witness"),
+  ],
+}

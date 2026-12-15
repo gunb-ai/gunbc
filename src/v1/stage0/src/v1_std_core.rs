@@ -97,6 +97,12 @@ pub struct Token {
     pub shape: TokenShape,
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ModuleTokens {
+    pub tokens: Rc<Vec<Rc<Token>>>,
+    pub first_comment_at: Option<Rc<SourceSpan>>,
+}
+
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]

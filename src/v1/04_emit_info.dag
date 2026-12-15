@@ -52,20 +52,11 @@ type TypeSummary {
   has_fn_fields: Bool
 }
 
-// THE TYPE SUMMARIES, KEYED BY DECLARATION. A summary is stored under its declaration's identity
-// (type_decl_identity: owner module and declared name, the key TypeDeclIndex uses), and a
-// variant-payload summary under `<identity>::<Variant>`. The leaf-keyed map this replaces kept ONE
-// summary per leaf -- whichever module was folded last -- so a second `Optional` anywhere in a
-// closure replaced std.optional's summary for every reader in every module
-// (gunbc.recurring_failure_mode emitter_index_keyed_on_a_type_leaf_takes_the_last_declarer).
 type TypeSummaryIndex {
   by_key: Map<String, TypeSummary>
   keys_by_leaf: Map<String, List<String>>
 }
 
-// A NAME HOLDER'S ANSWER HAS THREE ARMS, as TypeDeclResolution's does: a key (an identity, or an
-// identity-qualified variant key) is exact; a bare leaf one declaration owns resolves to it; a bare
-// leaf two declarations own is TypeSummaryLeafAmbiguous and names neither.
 type TypeSummaryLookup
   = TypeSummaryFound { summary: TypeSummary }
   | TypeSummaryLeafAmbiguous { leaf: String }
@@ -107,9 +98,6 @@ fn type_summary_by_leaf(index: TypeSummaryIndex, leaf: String) -> TypeSummaryLoo
   }
 }
 
-// A string key, as the readers that hold only a name hand it over: an exact key first (an identity,
-// or `<identity>::<Variant>`), then a leaf-qualified variant key (`Enum::Variant`, whose enum part
-// resolves by its leaf), then a bare leaf. A dotted name that is no key is not resolved by spelling.
 fn type_summary_lookup(index: TypeSummaryIndex, key: String) -> TypeSummaryLookup {
   match map_get(index.by_key, key) {
     Present { value: summary } => TypeSummaryFound { summary: summary }
@@ -134,9 +122,6 @@ fn type_summary_lookup(index: TypeSummaryIndex, key: String) -> TypeSummaryLooku
   }
 }
 
-// A reader holding a type REFERENCE resolves it the way every emitter reader of a declaration does
-// (resolve_type_decl_reference: carried identity, declaring span, the counted interim arms, then the
-// spelling), and reads the summary stored under that identity.
 fn type_summary_of_reference(index: TypeSummaryIndex, decls: TypeDeclIndex, type_expr: Node, source_indices: Map<String, NewlineIndex>) -> TypeSummaryLookup {
   match resolve_type_decl_reference(index: decls, type_expr: type_expr, source_indices: source_indices) {
     TypeDeclResolved { identity: identity, decl: _ } => type_summary_at_key(index: index, key: identity)
@@ -146,16 +131,6 @@ fn type_summary_of_reference(index: TypeSummaryIndex, decls: TypeDeclIndex, type
   }
 }
 
-// THE OPTIONAL PROJECTION, for readers that hold only a NAME and ask which summary it denotes in order
-// to collect use-surfaces or read a field map. It answers a summary only when the name decides one
-// (an exact key, or a leaf one declaration owns); a leaf two declarations own answers Absent and no
-// summary is picked for it -- the leaf-keyed map this replaces answered with the LAST declarer here.
-// The readers that consume it collect names for import lines or check a repr, so an undecided name
-// contributes nothing and the item it would have served refuses at rustc, located at its use.
-// RESIDUE, declared: these name-holding readers dissolve when the names they hold are keys -- a
-// TypeSummary's field_type_map and field_import_surface_names store the field type's declaration
-// identity rather than its spelling -- on gunbc.recurring_failure_mode
-// emitter_index_keyed_on_a_type_leaf_takes_the_last_declarer's trigger.
 fn type_summary_decided(index: TypeSummaryIndex, key: String) -> TypeSummary? {
   match type_summary_lookup(index: index, key: key) {
     TypeSummaryFound { summary: summary } => Present { value: summary }
@@ -186,36 +161,11 @@ fn dedupe_nonempty_strings(items: List<String>) -> List<String> {
   acc.result
 }
 
-// One walk owns both the import-surface name and the position in which that
-// occurrence was found.  Consumers that only need names project `name`; the
-// Rust use-line classifier additionally consumes `applied_argument` rather
-// than rebuilding a second walk over the same type tree.
 type TypeSurfaceOccurrence {
   name: String
   applied_argument: Bool
 }
 
-// An applied type argument is walked as its AUTHORED node; every other child through child_type_node.
-// The resolved form of a nested application (MachineWidth<PointerWidth> inside Compose<Int, MachineWidth<PointerWidth>>)
-// keeps the head and drops the authored argument, so walking only that form never made PointerWidth an applied
-// occurrence, the use-line planner did not classify it as a marker, and the import bound the unit variant while the
-// body rendered the marker type (E0573). The authored node still reaches its resolved form through inferred_names,
-// so one walk covers both, with no second descent. Non-argument children (a product's fields) keep child_type_node,
-// so a field key is never read as a type name.
-//
-// THE WALK STOPS AT A DECLARATION'S OWN EXPANSION. Resolve hands every use of a declared record or
-// coproduct the ONE expansion v1.compiler.infer topo_resolve_types made for it, by reference, and that
-// expansion holds each field's declaration the same way -- so beneath an occurrence lies the declaration's
-// whole transitive closure. An occurrence is rendered by its declaration's name; what the declaration's
-// fields need is that declaration's own fact, established once per declaration (TypeSummary
-// field_import_surface_names, and the declaring module's own emission). Descending re-derived it at every
-// expression, parameter and summary field of that type. The boundary is read from the parse constructor's
-// positive authority directly -- module_item_kind, beside the connective -- the same conjunction
-// v1.compiler.emit_core_support is_type_def_item states downstream (this module cannot import it: the
-// emitter sits below infer_items, which sits below here). An anonymous structural type or a generic
-// application's instantiated expansion is not a declaration item and is still walked. Measured on #17995
-// by a perf capture attached to the seed's in-process compile of the self-host entry: this walk carried
-// the emit growth once v1.compiler.infer_cycle stopped misclassifying types recursive, which had cut it.
 fn collect_type_node_import_surface_occurrences(n: Node, applied_argument: Bool, source_indices: Map<String, NewlineIndex>) -> List<TypeSurfaceOccurrence> {
   let peeled = normalize_access_type_node(n: n)
   let name = authored_name_at(source_indices: source_indices, node: peeled)
@@ -238,52 +188,12 @@ fn collect_type_node_import_surface_names(n: Node, source_indices: Map<String, N
   dedupe_nonempty_strings(items: collect_type_node_import_surface_occurrences(n: n, applied_argument: false, source_indices: source_indices) |> map(o => o.name))
 }
 
-// fn_decl_items mirrors type_decl_items (dashboard node adhoc-574e999b-39c): a fn-name-keyed lookup
-// into the SAME typed (post-04_infer, .inferred-populated) module items build_emit_graph_info
-// already folds over, so a caller-side Clone-bound derivation (v1.compiler.trait_bound_witness) can
-// resolve a callee-by-name and re-run emit_fn_def's own derivation on the callee's real declaration
-// Node — never a second, parallel re-parse or re-inference of the callee.
-
-// item_leaf_owner_modules IS THE REVERSE DIRECTION OF THE REGISTRY KEY, BUILT ONCE.
-// The item registry is keyed on a declaration's identity, so it answers "what is THIS declaration"
-// and cannot answer "which module declares this leaf". Emission asks the reverse wherever it holds
-// only a spelling -- an unqualified reference to an imported value above all. It used to come back
-// for free because the registry was itself leaf-keyed, and it came back wrong whenever two modules
-// declared the leaf. This index carries a v1.std.core LeafOwner rather than the ItemInfo, for two
-// reasons: the row still has exactly one authority, the registry, and this module sits upstream of
-// v1.compiler.infer_items, so naming ItemInfo here would close an import cycle -- the one structural
-// law the graph has. A leaf claimed by more than one module answers the LeafAmbiguous arm, which is
-// not a module path at all rather than an empty one, so the ambiguous case fails closed by
-// CONSTRUCTION: a reader cannot reach an owner without writing the arm that says there is none.
-// THE DATA-PATH PROJECTION OF A COPRODUCT'S WIRE POLICY, one row per (coproduct, variant) pair.
-// The authority for the policy is the CoproductWireContract row (or the internal-tag default),
-// resolved where the coproduct is emitted as a TYPE; this carrier is what the serde_json DATA path
-// can read -- the policy stripped to the one question a variant record literal asks: what JSON
-// shape do I take. It lives here rather than in v1.compiler.emit_rust because the value fold that
-// consumes it (v1.compiler.emit emit_data_value_json) sits upstream of the Rust policy machinery
-// (RustEnumWireSerde) that derives it, and the index on EmitGraphInfo is the hand-off between them.
-// DataVariantSpellingRefused is a STORED refusal: the index build poisons a key whose answer the
-// closure does not determine (two declarers of one coproduct name whose resolved policies differ,
-// or a policy carrying its own error_message), so the value path fails closed with the cause
-// rather than spelling a guess.
 type DataVariantWireSpelling
   = DataVariantInternalTagged { tag_field: String, tag: String }
   | DataVariantBareString { tag: String }
   | DataVariantUntagged
   | DataVariantSpellingRefused { reason: String }
 
-// THE TYPE-DECLARATION INDEX IS KEYED ON THE DECLARATION, NOT ON ITS LEAF SPELLING. It was a
-// Map<leaf, Node> with last write wins, so a closure declaring one leaf in two modules (std.access
-// AccessRequest, five parameters, beside gunbc.auth.access_request AccessRequest, one) handed every
-// reader of either the declaration folded last, and the Clone-bound fixpoint printed one type's
-// header from the other's parameter list. The key is the item registry's own identity
-// (v1.std.core callable_identity over DeclaredCallableIdentity), so there is one key space for a
-// declaration across the registry and this index. A reader holds a type REFERENCE, which carries no
-// module in its spelling; resolve_type_decl_reference below is the one route from a reference to a
-// row, and its ambiguous arm is a value the reader must write an arm for: there is deliberately no
-// Optional projection of the resolution, because one that answers `none` for an ambiguous leaf hands
-// its readers the same `no declaration` they read for a type the corpus does not declare, and they
-// proceed on a default.
 type TypeDeclIndex {
   by_identity: Map<String, Node>
   identity_by_declaring_span: Map<String, String>
@@ -292,11 +202,6 @@ type TypeDeclIndex {
   qualified_names: SymbolIndex
 }
 
-// WHAT A BARE LEAF DENOTES AT ONE OCCURRENCE: v1.compiler.infer_env bare_occurrence_binding (own file,
-// then named import, then kernel -- the typechecker's lookup_binding order), joined here to the
-// declaration identity this index keys on. OccurrenceUnbound is bare_occurrence_binding's positive
-// `binds nothing`; OccurrenceUndecided is no answer, including a binding to a declaration this index
-// does not identify, which is a bound name and never reads as an unbound one.
 type TypeDeclOccurrenceBinding
   = OccurrenceDeclaredHere { identity: String }
   | OccurrenceImported { identity: String }
@@ -304,23 +209,6 @@ type TypeDeclOccurrenceBinding
   | OccurrenceUnbound
   | OccurrenceUndecided
 
-// TypeDeclKernelSpellingUndecided IS ITS OWN ARM BECAUSE IT IS A DIFFERENT FACT FROM AMBIGUITY.
-// `String` and `Int` are kernel spellings (std.types is_kernel_type), and resolve leaves a
-// kernel-spelled reference unstamped on purpose (v1.compiler.infer_resolve
-// reference_with_declaration: it names no corpus declaration). The corpus ALSO declares those
-// leaves, in more than one module (v2.std.text and v2.std.node String, std.integer and
-// v2.std.integer Int), so the spelling arm cannot say which, and
-// refusing would refuse every record with a String field. Which representation a kernel-spelled
-// position denotes is the text-boundary question (gunbc.design_argument::closed_grounded_substrate, gunbc.rung_drop
-// text_boundary_identity_wall), not one this index can answer; it reports the state and its readers
-// take no bound from it.
-// THIS ARM IS A DECLARED INTERIM STATE WITH ITS OWN TRIGGER, separate from the spelling arm's: it
-// has no producer once resolve identifies a kernel-spelled reference -- as the kernel type, or as
-// the corpus declaration the position's scope binds -- at every type position the emitter reads.
-// That capability belongs to the text-boundary identity work, not to the emitter. Until then every
-// occurrence is one census row (emitter_decl_route ...:KernelSpellingUndecided:<leaf>), and the one
-// thing a reader does with it is the map-key marking of every declarer of the leaf, which is what
-// the leaf-keyed set did.
 type TypeDeclResolution
   = TypeDeclResolved { identity: String, decl: Node }
   | TypeDeclLeafAmbiguous { leaf: String }
@@ -382,8 +270,6 @@ fn type_decl_resolution_at_identity(index: TypeDeclIndex, identity: String) -> T
   }
 }
 
-// THE SPELLING ARM, for a holder of a name and nothing else. One declarer resolves; two do not, and
-// the answer says so rather than naming either.
 fn resolve_type_decl_leaf(index: TypeDeclIndex, leaf: String) -> TypeDeclResolution {
   match map_get(index.leaf_owners, leaf) {
     Present { value: SingleOwner { module: m } } => type_decl_resolution_at_identity(index: index, identity: type_decl_identity(owner_module: m, decl_name: leaf))
@@ -392,17 +278,6 @@ fn resolve_type_decl_leaf(index: TypeDeclIndex, leaf: String) -> TypeDeclResolut
   }
 }
 
-// REFERENCE -> DECLARATION, IN THE ORDER OF HOW MUCH THE NODE ITSELF SAYS. The identity resolve
-// recorded on the reference (Node.declaration, written by v1.compiler.infer_resolve
-// reference_with_declaration from the binding in the scope the reference was authored in) is the
-// authority. The other two arms are INTERIM and exist because resolve does not yet stamp every type
-// reference the emitter reads: the node being a declaration node itself, joined on its declaring
-// span (the join v1.compiler.infer_env binding_declares_span makes), and then the spelling, which
-// answers for a leaf one module declares and REFUSES for a leaf two declare. A reference to one of
-// an item's own type parameters names a binder, not a declaration.
-// THE INTERIM ARMS ARE COUNTED, NOT ASSUMED RARE: the route is a value, and
-// v1.tests.claim.carrier_realization_census writes it per reference position (emitter_decl_route),
-// so each resolution that falls past the carried identity is one located row.
 type TypeDeclReferenceRoute
   = RouteCarriedDeclaration
   | RouteCarriedBinder
@@ -455,31 +330,6 @@ fn resolve_type_decl_routed(index: TypeDeclIndex, type_expr: Node, source_indice
   }
 }
 
-// THE REFERENCING MODULE'S OWN DECLARATION. A leaf two modules declare is still decided when the
-// reference is authored in a module that declares it: a module's own declaration is the binding its
-// scope gives that name, since a module cannot also import a second declaration of a leaf it
-// declares. That holds only for a BARE spelling: a qualified reference (other.module.Slot) names
-// another module's declaration, so when it arrives unstamped it is never decided by the local one
-// (resolve_type_decl_routed admits this arm only when the authored name equals its leaf); a
-// qualified spelling is decided by type_decl_qualifier_declarer or refuses. The arm answers only when exactly one declarer of the leaf sits in the reference's file;
-// otherwise the reference stays LeafAmbiguous and refuses. Counted under its own route label
-// (referencing_module_declarer) in v1.tests.claim.carrier_realization_census emitter_decl_route.
-// WHY THE STAMP DOES NOT REACH THESE. A bare reference resolves (v1.compiler.infer_resolve
-// resolve_node, lookup_type_for) to the declaration's structure as the type environment holds it, and
-// the environment's copy is built before resolve_item_types stamps the item's members, so the member
-// references of a union body (v2.std.integer StandardIntegerType = Int128 | ...) arrive with no
-// Node.declaration. Stamping them at the use site would bind them in the REFERENCING scope, the wrong
-// one; they are owed a stamp in the DECLARING module's scope. Its trigger is
-// referencing_module_declarer_route_dissolves_on.
-// THE QUALIFIER'S DECLARER. A qualified spelling (std.materialization_ladder.Frame) names its declaring
-// module in the reference itself, so an unstamped qualified reference is decided by the language's
-// qualified-name authority and by nothing else: the corpus symbol index
-// (v1.compiler.infer_env symbol_index_lookup, the lookup lookup_qualified_module_projection performs
-// for every dotted reference resolve reads), joined to the declaration's identity on its declaring
-// span exactly as RouteDeclaringSpan joins it. No module path is parsed here, so this arm cannot
-// disagree with resolve about which declaration a qualified name denotes. A name the index does not
-// hold (no.such.module.Slot) stays LeafAmbiguous and refuses. Counted as qualified_spelling; interim
-// under referencing_module_declarer_route_dissolves_on.
 fn type_decl_qualifier_declarer(index: TypeDeclIndex, authored: String) -> String? {
   match symbol_index_lookup(index: index.qualified_names, qualified_name: authored) {
     Present { value: decl } =>
@@ -491,13 +341,6 @@ fn type_decl_qualifier_declarer(index: TypeDeclIndex, authored: String) -> Strin
   }
 }
 
-// THE KERNEL MINT'S DECLARER. Which corpus declaration the kernel type IS is a modeled fact
-// (gunbc.structural_realization_bindings kernel_mint_declaration_rows, the row the pattern side reads
-// through kernel_mint_ownership), but that answers WHICH declaration a mint stands for, not WHETHER an
-// occurrence denotes it. So this arm is reached only from type_decl_occurrence_identity, and only when
-// the occurrence is on the kernel arm of the resolver's order (v1.compiler.infer_env bare_occurrence_binding). A spelling no row mints, or two rows
-// mint, stays LeafAmbiguous and refuses. Counted as kernel_mint; interim under
-// referencing_module_declarer_route_dissolves_on.
 fn type_decl_kernel_mint_declarer(index: TypeDeclIndex, leaf: String) -> String? {
   match kernel_mint_declaration_for(rows: kernel_mint_declaration_rows, minted_name: leaf) {
     KernelMintDeclarationFound { declaration: d } =>
@@ -524,8 +367,6 @@ fn type_decl_spelling_route(index: TypeDeclIndex, authored: String, leaf: String
   }
 }
 
-// THE IDENTITY A BARE AMBIGUOUS LEAF DENOTES AT THIS OCCURRENCE, or none (it stays LeafAmbiguous and
-// refuses). The kernel mint is consulted only on the kernel arm of the resolver's order.
 fn type_decl_occurrence_identity(index: TypeDeclIndex, leaf: String, reference: Node) -> String? {
   match type_decl_occurrence_binding(index: index, leaf: leaf, reference: reference) {
     OccurrenceDeclaredHere { identity: identity } => Present { value: identity }
@@ -566,19 +407,6 @@ fn type_decl_identity_of_declaration(index: TypeDeclIndex, decl: Node) -> String
   }
 }
 
-// THE DECLARING MODULE OF AN INDEX ITEM, recovered from the identity the INDEX holds -- never from
-// the item's span file, and NEVER from the leaf spelling. A caller that fetched an item from
-// by_identity by an owner-qualified identity owes the emitter that identity:
-// v1.compiler.coercion declaration_realization reads the declaring module off item.declaration,
-// which a PARSED alias item does not carry (its declaration is none, its ident_span is real), so an
-// entrance that drops the identity silently reclassifies a corpus-declared alias as identity-absent
-// and realizes it from the bare-name row -- the same identity-vs-spelling split the kernel-home gate
-// closes elsewhere (b1, side chat P1a). When the index has no declaring-span identity, the helper
-// returns no owner (""). The declaration entrance can still use a carried declaration stamp;
-// otherwise its existing provenance behavior remains (declaration_provenance_of: a real span with
-// no stamp can still classify CorpusDeclared -- side chat wording ruling on #17538). A leaf-owner
-// scan would re-ground an absent identity by SPELLING, which this series forbids; the gap is the
-// index's, and it is fixed or declared there.
 fn type_decl_declaring_module(index: TypeDeclIndex, item: Node) -> String {
   match type_decl_identity_of_declaration(index: index, decl: item) {
     Present { value: identity } =>
@@ -617,49 +445,12 @@ fn type_decl_routed_resolution_label(routed: TypeDeclRoutedResolution) -> String
   }
 }
 
-// THE SHARED/Rc POPULATION, AS ONE CARRIER. build_shared_types computes this ONCE, keyed two ways:
-// `identity_shared` holds the declaration identity keys (type_decl_identity) of every declaration the
-// one marking rule (type_summary_is_marked_shared) marks shared -- so a reference that carries a resolved
-// declaration is answered by ITS OWN declaration, and a full-path head and the bare spelling of the
-// same declaration agree; a foreign homonym is answered by the foreign declaration, not std's.
-// `leaf_shared` is the residual spelling-keyed set (shared_by_every_declarer population + container
-// templates): consulted ONLY where a reference reaches the emitter with no readable declaration
-// (a reader gap, not a language ambiguity). reference_is_shared_type in the emitter reads this
-// carrier with the resolution of resolve_type_decl_routed (the routed resolver, the census authority);
-// the residual arm never overrides a resolution that IS Resolved. type_decl_items is the routed
-// resolver's own index: the carrier carries it so reference_is_shared_type reaches the routed resolver
-// WITHOUT a new wide context parameter threaded through the render fns.
 type SharedTypes {
   leaf_shared: Set<String>
   identity_shared: Set<String>
-  // The routed resolver's declaration index, carried so the ONE decision source (resolve_type_decl_routed)
-  // is callable from reference_is_shared_type. It is the emitter's EmitGraphInfo.type_decl_items.
   type_decl_items: TypeDeclIndex
-  // Leaves the residual arm serves whose individual declarers DISAGREE with the leaf answer. The
-  // emitter refuses at emission (located) rather than let an identity site and a residual site render
-  // the same declaration with different Rc answers (the E0308 class). NON-VACUOUS: a foreign, non-generic,
-  // all-scalar record literally named List/Map/Set is forced-shared by the collection leaf yet answers
-  // NOT-shared through the routed resolver, so it lands here and is refused -- the manager's (1b) guard,
-  // not a silent fallback.
   inconsistent_leaves: List<String>
-  // The identity keys that OWN A REPRESENTATION: a declaration with a TypeSummary, hence fields and
-  // value sites under its leaf (build_type_summary mints one for records and coproducts only). A
-  // transparent alias (type X = T) has no summary -- no constructor, no value site, its references
-  // render through the alias right-hand side -- so its leaf-keyed identity is never marked and never
-  // should be. reference_is_shared_type consults this: a resolved declaration that owns no
-  // representation takes the leaf's answer (main's answer for the same site), NOT a bare identity miss;
-  // the (1b) guard's divergent-arm filters to owners, so the std.integer `type PositiveInt = Nat where
-  // gt_zero` alias beside v2.std.refinement's record PositiveInt is not a disagreement (gate d7e2d39eca7:
-  // that pair is corpus truth, the alias was being refused as an unmarked declarer).
   representation_keys: Set<String>
-  // Leaves whose OWN declarers SPLIT on the one marking rule: at least one declarer marked shared
-  // and at least one not. The agreement-gated residual population (shared_by_every_declarer) will
-  // not call such a spelling shared OR bare, so leaf_shared answers an absent (bare) QUESTION that
-  // is really "no answer" -- a pattern occurrence whose declaration inference could not read
-  // (Unrecovered/BeforeInference) would silently render bare over an Rc carrier (the E0308 at
-  // fx_unrec_marked.rs:46:5, gunbc#17945 round 3 P1). The pattern route consults THIS set and
-  // refuses those occurrences located; no-declarer and unanimous leaves keep the legitimate
-  // residual answer. Population and consumption are one carrier so they cannot diverge.
   disagreeing_leaves: Set<String>
 }
 
@@ -685,8 +476,6 @@ type EmitGraphInfo {
 
   shared_types: SharedTypes
   ownership_index: Map<String, Set<String>>
-  // Per function, the occurrences v1.compiler.ownership build_moved_argument_occurrences proved to be
-  // a binding's only use, at a by-value argument: keyed by occurrence, never by spelling.
   moved_argument_index: Map<String, Set<Int>>
   movable: Set<String>
   moved_argument_occurrences: Set<Int>
@@ -700,70 +489,25 @@ type EmitGraphInfo {
   map_key_required_type_names: Set<String>
   clone_impl_required_type_params: Map<String, Set<String>>
   map_key_bounded_type_params: Map<String, Set<String>>
-  // gunbc#17565: the constructor-tag bound family (see v1_rt::DagConstructorTag).
-  // fn_constructor_tag_bounds: keyed by DECLARATION IDENTITY (type_decl_identity -- the key
-  // fn_decl_identity_items is built on), each fn's generic params that owe v1_rt::DagConstructorTag:
-  // passed as the operand of a resolved discriminant-primitive call (seed) or handed at a RESOLVED
-  // callee's bounded formal (forwarding fixpoint). Bound derivation, forwarding and impl demand
-  // share this ONE identity-keyed population (manager msg 3d6d1a11); no spelling key enters it.
-  // constructor_tag_impl_types: the coproduct IDENTITIES instantiated CONCRETELY at any row's
-  // bounded formal -- exactly the population that earns a generated impl; std.primitives::tag_of
-  // is a row like any other, special-cased nowhere.
-  // fn_constructor_tag_params: the constructor-tag-bounded generic params of the fn currently
-  // being emitted (inherited by its closures, where the seam call usually lives -- the tag_of
-  // closure is the specimen). Computed once per fn where fn_emit_info is assembled; the fn
-  // signature and the discriminant lowering both read THIS field, so the bound and the trait
-  // call can never disagree.
   fn_constructor_tag_bounds: Map<String, List<String>>
   constructor_tag_impl_types: Set<String>
   constructor_tag_impl_refusals: List<String>
   fn_constructor_tag_params: List<String>
-  // fn_ctor_tag_operand_types: the operand-name bindings of the fn currently being emitted --
-  // pairs "name=TYPE" for every named operand of a resolved discriminant-primitive call (lambda
-  // parameters included) whose census answer is one of the fn's constructor-tag-bounded generics.
-  // The SAME census that bounds the signature and demands the impl answers the operand's type from
-  // the body walk's lambda context, so an unannotated member-lambda parameter carries its formals'
-  // type through the one identity-keyed population (manager msg 3d6d1a11 P1c: the existing
-  // parameter-type authority, never a spelling). Absent entry = no binding; the operand refuses.
   fn_ctor_tag_operand_types: List<String>
-  // fn_ctor_tag_operand_table: the WHOLE per-fn operand binding table, keyed by declaration
-  // identity the same way as fn_constructor_tag_bounds; the per-fn list above is this table's row
-  // for the fn being emitted. One census, one table, read at both entrances.
   fn_ctor_tag_operand_table: Map<String, List<String>>
-
-  // The generated data declarations whose SharedCodec implementations the emitter writes, as a
-  // codec-expressible closure of the roots of gunbc.resolved_program_materialization
-  // resolved_program_codec_derive_roots (v1_shared_codec_derive in trait_derive_emit; the stored
-  // resolved program is a codec envelope over exactly these types). Leaf spellings, keyed the way
-  // the emitted file itself resolves names. roots names the declared roots; uncovered and
-  // refused_roots are the refusal surface -- with either non-empty the family gets NO
-  // implementations and the root carries a compile_error! naming them.
 
   fn_generic_param_names: List<String>
   fn_type_env: TypeEnv
   fn_return_type: Node?
   expected_type: Node?
 
-  // The list parameters of the function being emitted whose Cons-tail is realized as an index
-  // into an unchanged base (empty = none), and the tail binders that advance them, each with its
-  // spine depth, keyed by the parameter it advances (v1.compiler.emit_rust cursor_tail_key). Derived once per fn by v1.compiler.emit_rust tco_cursor_plan from the use graph.
   tco_cursor_params: List<String>
   tco_cursor_tails: Map<String, Int>
-  // The function is lowered by tail recursion modulo cons (v1.compiler.emit_rust is_trmc_eligible):
-  // its loop carries `__trmc_out`, the heads emitted so far, and every exit appends to it.
   trmc_out: Bool
 
-  // Terminal record literals (keyed by span start) whose same-typed base parameter dies at the
-  // literal, mapped to that parameter. Derived once per fn by v1.compiler.ownership
-  // analyze_dying_base_sites; empty for a fn that is TCO-lowered.
   dying_base_sites: Map<String, String>
 
   item_leaf_owner_modules: Map<String, LeafOwner>
-  // module_name -> (imported leaf -> the single module it is EXPLICITLY imported from). Resolution binds a bare
-  // value-reference through its import binding BEFORE consulting item_leaf_owner_modules, so a leaf declared by
-  // two modules is not ambiguous for the module that imported it from one named owner. Produced once by
-  // v1.compiler.infer bare_import_owner_index and read by BOTH the emitter (lookup_item_for_declared_value_ref)
-  // and the resolution pass (ambiguous_leaf_value_ref_diagnostics) -- one import authority, no drift.
   bare_import_owner_index: Map<String, Map<String, String>>
 }
 
@@ -921,11 +665,6 @@ fn emit_info_with_fn_return(emit_info: EmitGraphInfo, fn_return_type: Node?) -> 
   }
 }
 
-// The type the expression being emitted must inhabit, at EXPRESSION grain. A fn body's tail
-// inhabits the declared return (emit_info_with_fn_return seeds it); a record-literal field value
-// inhabits the field's declared type, a narrower fact the return type cannot stand in for -- a
-// `Violates` literal at a `Witness<Node>` field took its type argument from the fn return
-// (`Witness<Rc<RuntimeValueAcceptanceWitness>>`, E0308 x5 at v2.compiler.eval / v2.compiler.compile).
 fn emit_info_with_expected_type(emit_info: EmitGraphInfo, expected_type: Node?) -> EmitGraphInfo {
   EmitGraphInfo {
     item_leaf_owner_modules: emit_info.item_leaf_owner_modules,
@@ -987,10 +726,6 @@ fn lookup_emit_type_summary(emit_info: EmitGraphInfo, type_name: String) -> Type
   type_summary_decided(index: emit_info.type_summaries, key: type_name)
 }
 
-// A YES/NO QUESTION ABOUT A NAME. Unanimous answers from every declaration of a leaf are decided.
-// Disagreement is not "no": collapsing it to false made `is this an enum?` emit the non-enum arm
-// for a name two declarations own, which rustc can accept. NotDeclared is a separate arm so a
-// missing name is not an ambiguous one.
 type TypeSummaryQuestion
   = QuestionDecided { value: Bool }
   | QuestionNameAmbiguous { leaf: String }
@@ -1025,20 +760,10 @@ fn emit_graph_records_type_decl(item: Node, source_indices: Map<String, NewlineI
   }
 }
 
-// THE DUPLICATE PREDICATE IS GONE. What stood here duplicated v1.compiler.emit_core_support's
-// is_function_item -- `body != none && type_annotation == none` -- and argued the duplication was
-// layering: this module is upstream of emit_core_support in the DAG, and both predicates answered
-// "what item shape reaches this stage's fold". The argument was sound and the fact it forked was
-// the wrong fact. An item's kind is not a per-stage question at all: v1.std.core Node now carries
-// module_item_kind, stamped by the parse constructor, so both stages read ONE authority that is
-// upstream of both and neither re-derives a shape.
 fn emit_graph_records_fn_decl(item: Node) -> Bool {
   item.module_item_kind == ModuleItemFunction
 }
 
-// variant leaf -> the KEY of the enum that declares it, or "" when two enums declare that variant.
-// The value is the owner's identity, not its leaf: two same-leaf enums own different variants, and a
-// leaf value would send every reader back through the ambiguous spelling.
 fn derive_variant_to_enum(type_summaries: TypeSummaryIndex) -> Map<String, String> {
   type_summary_values(index: type_summaries) |> fold(init: empty_map(), f: (acc, summary) =>
     match summary.repr {
@@ -1117,8 +842,6 @@ fn struct_field_summary_at(is_pair: Bool, index: Int, child: Node) -> FieldSumma
   }
 }
 
-// A field read needs one summary. As in the complete map below, the last
-// inferred child of that name wins and the tuple index is the original one.
 fn struct_field_summary(parent: Node, field_name: String, source_indices: Map<String, NewlineIndex>) -> FieldSummary? {
   let is_pair = is_tuple_type(n: parent)
   parent.children |> enumerate |> fold(init: none, f: (acc, pair) =>
@@ -1142,8 +865,6 @@ fn build_struct_field_summaries(parent: Node, source_indices: Map<String, Newlin
   )
 }
 
-// A common accessor needs both presence and agreement. A missing field
-// fails the same check as a field with a different type.
 fn enum_field_summary(variants: List<Node>, field_name: String, source_indices: Map<String, NewlineIndex>) -> FieldSummary? {
   let first_field = match variants |> first {
     Present { value: variant } => find_child_named(n: variant, name: field_name, source_indices: source_indices)
@@ -1246,14 +967,6 @@ fn build_type_summary(item: Node, source_indices: Map<String, NewlineIndex>) -> 
   }
 }
 
-// A coproduct's payload fields are reachable values exactly as a product's fields are, so the
-// fn-reachability walk needs the same edges from an enum that it gets from a struct. Before this,
-// build_type_summary gave every non-product an empty field_type_map AND an empty
-// field_import_surface_names, which made an enum a dead end in both directions: an enum whose
-// variant payload reached a function value derived serde itself, and it blocked propagation to
-// anything holding it. Measured on a specimen: `ViaEnum = HasInner { held: Inner } | Empty` with
-// `Inner { apply: fn(Int) -> Int }` emitted Serialize/Deserialize on ViaEnum and on its holder,
-// while the direct-field control `NestedDirect { inner: Inner }` correctly emitted Clone alone.
 fn enum_variant_payload_surface_names(variants: List<Node>, source_indices: Map<String, NewlineIndex>) -> List<String> {
   dedupe_nonempty_strings(items: variants |> flat_map(v =>
     let built = build_field_type_map(children: v.children, source_indices: source_indices)
@@ -1261,9 +974,6 @@ fn enum_variant_payload_surface_names(variants: List<Node>, source_indices: Map<
   ))
 }
 
-// The direct arm of the same gap: a variant payload whose own resolved type IS an arrow. A
-// function type has no authored name, so the surface-name walk above cannot see it and this is a
-// separate question rather than a special case of it.
 fn enum_variant_payload_has_fn(variants: List<Node>) -> Bool {
   variants |> any(v => v.children |> any(child =>
     match child.inferred {
@@ -1273,30 +983,11 @@ fn enum_variant_payload_has_fn(variants: List<Node>) -> Bool {
   ))
 }
 
-// WHICH NAMES REACH A FUNCTION-TYPED FIELD, ANSWERED ONCE FOR THE WHOLE SUMMARY MAP.
-//
-// A name holds DIRECTLY when it is a summary with its own fn field, or, when it is no summary at
-// all, a structural alias the builder recorded as naming an arrow. It REACHES when it holds
-// directly or one of its targets reaches: a summary's targets are its field types and import
-// surface names, an alias's are its recorded surface names. That is plain reachability to a
-// direct holder, so it is a least fixpoint over one set, and each round is a fold over the
-// candidates that adds every name with a target already in the set.
-//
-// THE PREVIOUS ANSWER WAS ONE DEPTH-FIRST SEARCH PER SUMMARY, FROM A FRESH `visited`, and the set
-// was PATH-LOCAL: sibling branches never saw what the other had already explored. A summary that
-// reaches no fn -- the common case -- therefore walked its whole reachable type graph, once per
-// path to each node, and that walk ran once per summary. build_emit_graph_info calls this on every
-// resolve and every emit, so the cost landed in every reconcile the floor prepares. The rounds
-// here are bounded by how deep type nesting goes, not by how many types exist.
 type FnReachRound {
   reached: Set<String>
   grew: Bool
 }
 
-// The walk is over summary KEYS. A field names its type by spelling, so a target resolves to the
-// key it names exactly, or to EVERY declarer of that leaf: reachability is then an over-approximation
-// computed as the answer (a type reaching a function value through either same-leaf declaration is
-// marked), and the spelling itself is kept for the structural aliases, which this index does not hold.
 fn fn_reach_target_keys(index: TypeSummaryIndex, target: String) -> List<String> {
   match map_get(index.by_key, target) {
     Present { value: _ } => [target]
@@ -1304,28 +995,6 @@ fn fn_reach_target_keys(index: TypeSummaryIndex, target: String) -> List<String>
   }
 }
 
-// A FIELD WHOSE TYPE LOWERS TO A NATIVE CONTAINER CARRIES NO FUNCTION VALUE.
-//
-// The walk below decides `has_fn_fields`, and the derives and the hand-written `Debug`/`PartialEq`
-// impls that hang off it are a REALIZATION question: a record whose field is a function value cannot
-// derive them, and one whose fields are all values can. Read through a name, the question was asked of
-// the carrier's DECLARED shape, and the two spellings of one carrier got two answers. A `Set<K>` field
-// named the alias, the alias names no summary, and the holder kept its derives; a `FinitePowerSet<K>`
-// field named std.algebra's own declaration -- the carrier's canonical spelling, written on purpose for
-// exactly that reason (`canonical_spelling_sorts_ahead_of_alias_reason`) -- whose declared fields are
-// `member: fn(T) -> Bool` and three more, and the holder was marked as carrying a function value even
-// though the field renders as `Rc<BTreeSet<K>>`. It then lost the derives AND the container's own
-// Ord/Clone bound rows (`v1_emit_struct_from_capability_table` answers for a fn-field record), so the
-// emitted struct could not even be compared with `==` (E0369). One carrier, two realizations again --
-// the same fork as `node_is_finite_power_set_algebra_spelling`, one rung down.
-//
-// So the walk asks the realization roster, the same one the emitter asks
-// (`coerce_container_template`: the carrier's algebra row, then the target's own inhabitant row), and a
-// name the target realizes as a container is terminal: it holds no function value to reach. A carrier
-// with NO target inhabitant is not terminal and still propagates, which is what `PartialFunction`
-// (`dag/std/structural.dag`, `target_inhabitant_row: RowAbsent { ... }`) and the fn-field records
-// themselves are for. The spelling is not consulted, so both spellings of a carrier answer alike --
-// which is the acceptance condition, not a convenience.
 fn field_type_is_realized_container(name: String) -> Bool {
   let leaf = qualified_last_segment(name: name)
   match coerce_container_template(target: Rust, container_name: leaf) {
@@ -1334,13 +1003,6 @@ fn field_type_is_realized_container(name: String) -> Bool {
   }
 }
 
-// THE SAME FACT READ OFF THE FIELD'S TYPE NODE, for the DIRECT half of the census (`has_fn_fields` is
-// also computed from each field's RESOLVED type node, before any walk). A `FinitePowerSet<K>` field
-// resolved to the carrier's callable method surface -- connective Arrow -- so its holder was marked as
-// carrying a function value even though the field renders as `Rc<BTreeSet<K>>`; the alias spelling
-// resolved to the container and did not. Asking the roster first is not a guard bolted onto the arrow
-// test: `dyn Fn` and `BTreeSet` are not both true of one field, so a realized container simply is not a
-// function value, whichever of its spellings wrote it.
 fn field_type_node_is_realized_container(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   field_type_is_realized_container(name: authored_name_at(source_indices: source_indices, node: n))
 }
@@ -1521,53 +1183,6 @@ fn type_summary_with_key(summary: TypeSummary, key: String) -> TypeSummary {
 
 data emit_dependency_registration_dissolve_on_note: DissolutionCondition = unbound_dissolution(description: "dissolve-on (FreeMonoid pass 2026-07-20): collect emitted cross-module type/path refs during emit into one authority; derive (a) use-lines via build_shared_types + reference_derived_use_line_plan and (b) closure pub-mod membership via emit_lib_rs_from_paths from that set. Instance-patch interim: closure projections (v1.compiler.closure_stub_v2_std_text_rust and closure_stub_v2_std_integer_rust) when refs exist but the real v2.std.text or v2.std.integer module is absent from narrow typed.modules — projections are NOT parallel modeling authorities (see each stub module dissolve_on_note); they dissolve when the ref set includes the real module in the closure.")
 
-// ---------------------------------------------------------------------------
-// THE SHARED/Rc REFERENCE DECISION AND ITS THREE MACHINE-SCALAR ASKS.
-// Moved from v1.compiler.emit_rust here (manager ruling msg_5cc409a9 point 1) so the decision
-// sits with SharedTypes and both the v1 renderer (v1.compiler.emit) and the Rust emitter
-// (v1.compiler.emit_rust) reach it as an UPSTREAM call -- no downward edge from this module to
-// either. One mint, one predicate, three entrances of the ONE realization authority
-// (v1.compiler.coercion.realization_host_numeric_spelling); the v1.compiler.emit_rust copies are
-// thin delegating wrappers. The predicate refuses the shared layer for machine scalars and for
-// aliases (manager rulings msg_aaa66f6e / msg_c3fa0cb3 / msg_02a7f0bb); rendering stays with the
-// ordinary realization path.
-// ---------------------------------------------------------------------------
-// A NUMERIC machine scalar is never raised to a reference layer -- see
-// rust_carrier_realizes_as_machine_scalar. This is the applied-TYPE-ARGUMENT half of the same
-// decision: the arm below has already resolved the carrier to a scalar spelling, and the
-// shared-wrap rule then re-decides it from the leaf NAME's shared_types membership, producing
-// `Rc<i64>` in argument position (`Measure<Q, S, Rc<i64>>`) while the parameter position of the
-// same declaration renders bare. That asymmetry is worse than either uniform answer: it yields
-// `Rc<i64> * i64`, an operator refusal that neither position produces alone.
-//
-// Scope is the same as the parameter-side guard and deliberately no wider: only the numeric
-// authority suppresses the wrap. rust_scalar_checkpoint_reference_base also answers for
-// lookup_checkpoint rows that are NOT machine scalars (String is the live one), and those may
-// legitimately be shared, so widening this to every checkpoint row is a separate cut.
-// type_reference_decl_file reads the DECLARING module off the reference's resolved inference, and
-// falls back to the reference's own file when no inference is bound -- which is every type
-// argument inside a record FIELD's type expression (field type exprs are not inferred). At that
-// position `Nat` in `Measure<Time, S, Nat>` therefore answered dag/std/realization_schedule.dag,
-// not dag/std/nat.dag, so the native-alias row could not fire and the argument rendered as the
-// shared carrier `Rc<Nat>` while every signature rendered it `i64` (E0308 x8 across std_measure,
-// std_realization_schedule, std_cache_interface, std_realization_measurement; E0369 x1). The
-// binding is still decidable from the env: the reference's leaf name resolves to one declaration
-// in the referencing module's scope. Accepted only when that declaration IS named by the leaf,
-// so an alias's right-hand side node can never stand in for the alias.
-// A node that IS its own declaration carries its provenance on its own span, and the env
-// bare-leaf lookup must not pre-empt it. Inference substitutes the RESOLVED declaration into a
-// data annotation's type-argument position, so `BooleanAlgebra<v2.std.logic.Bool>` reaches the
-// emitter with the arg BEING the `type Bool = True | False` declaration itself -- Disj
-// connective, True/False children, ident_span in src/v2/std/logic.dag, no Resolved wrapper
-// (measured on the XL-N probe closure; the python.rs:328 / typescript.rs:177 E0308 pair on the
-// self-host compile-phase frontier). The bare-leaf arm re-resolves that leaf in the REFERENCING
-// module's scope, where post-#9813 a kernel-shadowed spelling answers the KERNEL declaration
-// (lookup_type_by_name "Bool" binds the kernel Bool), so the structural enum rendered as host
-// `bool` against a value of BooleanAlgebra<Bool>. The connective is the discriminator: a
-// reference node is a bare name (NoConnective), while a node carrying Conj/Disj structure IS
-// the declaration, and type_reference_provenance's own-span fallback (v1.compiler.core
-// declaration_provenance_of) already answers that shape correctly -- CorpusDeclared on the
-// span's own file, which structural_declaration_modules_for then matches.
 fn type_reference_provenance_in_env(n: Node, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> TypeDeclarationProvenance {
   match n.inferred {
     Present { value: Resolved { node: _ } } => v1.std.core.type_reference_provenance(n: n)
@@ -1590,15 +1205,9 @@ fn type_reference_provenance_in_env(n: Node, env: TypeEnv, source_indices: Map<S
       }
   }
 }
-// The env-consulting mint: same decision, taken from the provenance this module can recover when
-// inference did not resolve the reference. THE SAME IDENTITY GATE as coercion's type_reference_realization
-// and declaration_realization entrances (side-chat P2 on 4ce92866998: this is the third identity-bearing
-// entrance; ungated, an env-resolved reference to a non-home kernel-spelled declaration still took the
-// bare-name row). No carried identity keeps the bare-name table answer -- same Absent arm as those gates.
 fn type_reference_realization_in_env(n: Node, dag_name: String, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> TypeRealizationDecision {
   let resolved = match n.inferred {
     Present { value: Resolved { node: rt } } => rt
-    // CompilerError / TypeVariable / Divergent carry no resolved node: same fallback as Absent.
     _ => match v1.compiler.infer_env.lookup_type_for(env: env, node: n) { Present { value: d } => d  Absent => n }
   }
   let identity_ok = match resolved.declaration {
@@ -1611,83 +1220,18 @@ fn type_reference_realization_in_env(n: Node, dag_name: String, env: TypeEnv, so
     v1.compiler.coercion.type_realization_decision(target: Rust, dag_name: dag_name, provenance: type_reference_provenance_in_env(n: n, env: env, source_indices: source_indices))
   }
 }
-// A carrier that realizes as a MACHINE SCALAR is a value, and a value is never raised to a
-// reference layer. `Rc<i64>` is not a sharing decision, it is a category error: every arithmetic
-// and comparison operator refuses on it, which is why one wrong decision produces many sites.
-//
-// WHAT THE GUARDED RULE DECIDES FROM, and why neither fact is about the carrier: membership by
-// LEAF NAME against shared_types, guarded by rust_type_is_rc_wrapped, which is a string PREFIX
-// test for "Rc<" against the already-rendered text. So the same carrier reached by two spellings
-// is decided twice, and the prefix guard cannot see a layer through an alias.
-//
-// MEASURED on the emitted 05_eval closure at the Root B base, where `Nat` realizes natively as
-// i64: 172 scalar-wrap spellings -- 12 literal `Rc<i64>` and 160 `Rc<Nat>`. Those are ONE category
-// error in two spellings, and both appear on a single emitted line, e.g.
-//   measure_scale_fraction_floor<Q, S>(m: Rc<Measure<Q, S, Rc<i64>>>, num: Rc<Nat>, ...)
-// the type argument rendering the primitive and the parameter rendering the alias. One wrap
-// decision reached by two rendering paths, not two defects. (An earlier census of this population
-// said 12: it grepped the rendered primitive form and silently missed the alias form -- the same
-// spelling-for-type substitution this guard exists to stop.)
-//
-// Before Root B the identical defect wore a different surface: `Nat` was
-// `Rc<CommutativeSemiring<Magnitude>>`, the use site rendered the spelling `Nat` (which does not
-// begin with "Rc<", so the prefix guard read it as unwrapped) and raised a second layer to
-// `Rc<Rc<CommutativeSemiring<Magnitude>>>`. One position-blind rule, two representations, both
-// wrong -- so the repair belongs on the carrier's realization, not on either rendering.
-//
-// The verdict comes from the SINGLE existing authority (rust_seed_host_numeric_alias, via the
-// declaring file) rather than from inspecting rendered text, so no second wrap roster is authored.
-// Scope, stated rather than implied: this closes the NUMERIC scalar case, which is the whole of
-// the measured Rc<primitive> population. It deliberately does NOT consult lookup_checkpoint, whose
-// rows include non-scalar carriers such as String that may legitimately be shared; widening there
-// is a separate cut with its own evidence.
-//
-// RUNG (gunbc.design_argument::guarantee_ladder): MITIGATABLE, not structural, and the ceiling is inherited rather than novel.
-// rust_seed_host_numeric_alias keys on a NAME plus a declaring-file check, not on resolved
-// declaration identity -- the same ceiling checkpoint_table_bypasses_identity_note records for the
-// neighbouring table. So this makes the numeric-scalar wrap not happen; it does not make a wrapped
-// scalar unwritable. The next rung is the modeled layer transition wrap_decision.dag already
-// names, at which point an agreeing flow is DERIVED rather than guarded.
 fn rust_carrier_realizes_as_machine_scalar(n: Node, type_name: String) -> Bool {
   match v1.compiler.coercion.realization_host_numeric_spelling(decision: v1.compiler.coercion.type_reference_realization(n: n, dag_name: type_name, target: Rust)) {
     Present { value: _ } => true
     Absent => false
   }
 }
-// THE SAME AUTHORITY AT ITS DECLARATION ENTRANCE. realization_host_numeric_spelling answered at the
-// REFERENCE entrance (above) reads the provenance a reference node carries; a DECLARATION node
-// carries its declaring fact instead (std.coercion declaration_provenance_of of the item), which is
-// what provenance_realizes_natively consults (numeric_realization_declaring_modules: the answer is
-// taken from WHO DECLARES). MEASURED: binary 2d6dc660730323fe asked the by-declaration machine
-// question at the reference entrance and all 90 Rc<i64> lines survived -- the provenance of a
-// declaration node answers no there. So a question about what a DECLARATION realizes as is asked at
-// declaration_realization, the entrance v1.compiler.coercion declares for declaration sites; a
-// question about what a REFERENCE realizes as is asked at the site reader. One authority
-// (v1.compiler.coercion), three entrances, each fed the fact its position holds. A foreign
-// declaration whose leaf merely names a checkpoint row is refused by this entrance's own gate
-// (target_has_checkpoint_row && !kernel_spelling_holds_home -> Unrealized): the homonym control
-// stands.
 fn declaration_realizes_as_machine_scalar(decl: Node, dag_name: String) -> Bool {
   match v1.compiler.coercion.realization_host_numeric_spelling(decision: declaration_realization(item: decl, dag_name: dag_name, target: Rust, declaring_module: "")) {
     Present { value: _ } => true
     Absent => false
   }
 }
-// THE MACHINE-SCALAR ANSWER AS THE ORDINARY RENDER PATH SEES IT. The decision must refuse the
-// shared layer exactly where the ordinary path renders a host scalar -- so this asks the SAME
-// question the render arms ask: v1.compiler.coercion.provenance_host_numeric_alias of the
-// reference's OWN provenance (type_reference_provenance_in_env, the reader those arms consult; the
-// same native-roster authority realization_host_numeric_spelling reports, reached through the
-// decision arm at coercion type_realization_decision line ~318). NOT type_reference_realization_in_env:
-// that reader carries an identity_ok gate keyed on kernel_spelling_holds_home, which DISAGREES
-// with the provenance minter's resolved_node_is_kernel_identity (mint OR home) on the v2.std.integer
-// Int alias. MEASURED (binary b5da1cf62fbff843, source_root_eval closure, 21+ sites, all shape
-// leaf=Int inner=i64 route=TypeDeclResolved(v2.std.integer.Int) rep=false idsh=false): the render
-// authority answered host-numeric (rendersays=true) while the gated reader answered no (envsays=false),
-// and exactly those sites emitted Rc<i64> (96 vs main 0). One declaration, one question, one answer:
-// the sharing decision and the rendering consult the SAME reader. A foreign homonym fails the
-// provenance gate (no stamp, non-native declaring file) and keeps its own marking -- the homonym
-// control. Never a hand-keyed spelling list.
 fn decision_realizes_as_machine_scalar_in_env(n: Node, dag_name: String, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> Bool {
   match v1.compiler.coercion.provenance_host_numeric_alias(name: dag_name, p: type_reference_provenance_in_env(n: n, env: env, source_indices: source_indices)) {
     Present { value: _ } => true
@@ -1697,32 +1241,6 @@ fn decision_realizes_as_machine_scalar_in_env(n: Node, dag_name: String, env: Ty
 fn rust_fn_sig_leaf_name(source_indices: Map<String, NewlineIndex>, n: Node) -> String {
   qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: n))
 }
-// THE MACHINE-SCALAR EXCLUSION LIVES AT THE DECISION (manager ruling msg_c3fa0cb3 point 1, which
-// supersedes the head placement removed by msg_aaa66f6e now that the executed survivor shows the
-// ANSWER itself wrong: Validation<Rc<i64>> at v2_std_refinement.rs:104 and Fn(Rc<i64>) at
-// std_integer_width_construction.rs; by-node ask at the fn head measured 90 vs main 0 at binary
-// 0071a31c0ddd). ONE authority -- v1.compiler.coercion.realization_host_numeric_spelling -- asked
-// through its declared entrances at the positions a reference can be seen from: the by-NODE
-// reference entrance (rust_carrier_realizes_as_machine_scalar -> type_reference_realization, the
-// reader main's own leaf-keyed wrap sites consulted -- the stamped provenance a reference node
-// carries, the protection the leak sites proved irreplaceable), the SITE reader
-// type_reference_realization_in_env at the head (the answer the ordinary render path uses for the
-// position -- the author's name carries no stamped decision at other sites), and the RESOLVED
-// DECLARATION entrance declaration_realizes_as_machine_scalar in the TypeDeclResolved arms (the
-// declaring fact, which reaches the native row through provenance_realizes_natively); the walk
-// asks the same three per step. Never a hand-keyed spelling list. Rendering
-// stays with the ordinary realization path (msg_aaa66f6e): the decision only selects Rc-or-not.
-// IS THIS DECLARATION THE HOST OPTION? The kernel optional mint stands for exactly one declaration
-// (gunbc.structural_realization_bindings kernel_mint_declaration_rows, read through
-// std.literal_elaboration kernel_mint_declaration_for -- the same reading 05_emit_rust's
-// declaration_owns_host_option performs for construction and pattern lowering). The host Option is a
-// TARGET TEMPLATE, not a crate-defined carrier: no Rc ever wraps it (the sharing need lives in its
-// payload), and no enum is emitted for it. A coproduct some other module declares named Optional is
-// NOT this declaration and keeps its own marking -- the homonym control, by identity, no name list.
-// MEASURED without this arm (binary 739c9d6a8edb, source_root_eval closure): 103 Rc<Option<...>>
-// returns appear on head against main's 0 -- the applied-generic signature arm asked the marking of
-// std.optional.Optional, which is marked shared as a non-constant coproduct, though the emitter lowers
-// it to the host Option and its value sites emit Some/None bare.
 fn reference_declaration_owns_host_option(identity: String) -> Bool {
   match std.literal_elaboration.kernel_mint_declaration_for(rows: kernel_mint_declaration_rows, minted_name: gunbc.structural_realization_bindings.kernel_optional_mint_name) {
     std.literal_elaboration.KernelMintDeclarationFound { declaration: bound } => identity == concat(bound.module_path, ".", bound.decl_name)
@@ -1732,86 +1250,20 @@ fn reference_declaration_owns_host_option(identity: String) -> Bool {
 }
 
 fn reference_is_shared_type(n: Node, leaf: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, env: TypeEnv, family: String) -> Bool {
-  // THE MACHINE-SCALAR REFUSAL, ASKED AT EVERY POSITION THE ONE AUTHORITY (v1.compiler.coercion,
-  // realization_host_numeric_spelling) DECLARES, because main's own protection at the leaf-keyed
-  // wrap sites was the by-NODE ask (rust_carrier_is_at_shared_layer's conjunct, read from the
-  // reference node's STAMPED provenance) -- MEASURED: the 90-site Rc<i64> leak (binaries
-  // 0071a31c0ddd / 2d6dc660730323fe / ae54eda4cb632752) sat exactly on paths where the env reader
-  // answers no (no stamped decision in scope) and the declaration entrance answers no (its
-  // provenance arm does not reach the native row from that node), while main's by-node ask
-  // answered machine and refused the wrap. Each reader answers the fact its position holds; none
-  // is redundant. A foreign declaration fails all three (no stamp, non-native provenance, refused
-  // by declaration_realization's non-home gate), so it keeps its own marking -- the homonym control.
   if rust_carrier_realizes_as_machine_scalar(n: n, type_name: leaf) || decision_realizes_as_machine_scalar_in_env(n: n, dag_name: leaf, env: env, source_indices: source_indices) {
     false
   } else {
-  // ONE decision source: the routed resolver resolve_type_decl_routed (v1.compiler.infer_emit_info),
-  // which is also what v1.tests.claim.carrier_realization_census reports (emitter_decl_route), so the
-  // census counts are exact for this decision by construction. TypeDeclResolved -> the declaration's OWN
-  // answer when it owns a representation (identity_shared; a full-path head and the bare spelling of the
-  // same declaration agree; a foreign homonym is answered by its own declaration), and the leaf's answer
-  // when it is a transparent alias (no summary: no value site to disagree with -- see the arm comment).
-  // LeafAmbiguous / KernelSpellingUndecided / NotDeclared -> the residual leaf_shared (a reader gap, not
-  // a language ambiguity). env and family are retained for call-shape stability and census attribution;
-  // the routed resolver needs no caller env.
   match v1.compiler.infer_emit_info.resolve_type_decl_routed(index: shared_types.type_decl_items, type_expr: n, source_indices: source_indices).resolution {
-    // A resolved declaration that owns no representation -- a transparent alias (type X = T): no summary,
-    // no constructor, no value site -- answers through its TARGET (manager condition-1 ruling): an alias's
-    // representation IS its target's. Executed evidence: the alias-beside-record fixture whose Consumer
-    // CONSTRUCTS the alias-typed fields (count: 41, plain: 1) does NOT cargo-build under the leaf answer
-    // (E0308 x3, expected Rc<i64> found integer, fx_aliashom_run.rs:40/41/42, main binary 1393d2555eb7):
-    // main's own emitted shapes are wrong at those sites, so main is not the parity bar there. The target
-    // answer recurses (alias chains end at a summary-owning declaration or at an undeclared/kernel spelling
-    // read by its leaf), bounded by depth. A summary-owning declaration answers for ITSELF. The gate
-    // RED on 82656214b0f (unmapped 'Int' at stage0/src/std_algebra.rs:233, std_list.rs:50,
-    // v2_compiler_parse.rs:3967) was NOT this arm's answer: it was the render arm of
-    // render_rust_decl_type printing the Dag name instead of realizing (manager ruling msg_aaa66f6e;
-    // fixed at the render site -- decision selects Rc-or-not, the ordinary realization renders).
     TypeDeclResolved { identity: identity, decl: decl } =>
-      // THE MACHINE-SCALAR QUESTION ASKED OF THE DECLARATION THE REFERENCE NAMES, AT THE
-      // AUTHORITY'S DECLARATION ENTRANCE (manager ruling msg_c3fa0cb3 option (a), placed by
-      // measurement): v1.compiler.coercion takes the realization decision for a declaration at
-      // declaration_realization (its provenance is the declaring fact, which the native-realization
-      // roster reads); the reference entrance answers no there -- MEASURED binary 2d6dc660730323fe,
-      // all 90 Rc<i64> survived with the by-decl question at the reference entrance; binary
-      // 0071a31c0ddd, all 90 survived asking the authored name at the fn head. std's Int/Nat answer
-      // machine through dag/std/{integer,nat}.dag's declaring provenance and are NOT shared; a
-      // FOREIGN declaration outside those homes fails provenance_realizes_natively and is refused
-      // by declaration_realization's own non-home gate -- the homonym control survives.
       if declaration_realizes_as_machine_scalar(decl: decl, dag_name: leaf) {
         false
       } else if qualified_last_segment(name: identity) != leaf {
-        // THE CARRIED DECLARATION NAMES A DIFFERENT DECLARATION THAN THE AUTHORED NAME RENDERS:
-        // a carried-reference route unfolded the written alias name into its TARGET (executed,
-        // fx_str on binary 78cc353878: fam=shared_with_optional leaf=String nname=String
-        // route=RouteCarriedDeclaration id=std.algebra.FreeMonoid rep=true idsh=true -- asking the
-        // target's marking emitted Rc<String> over pub type String = Rc<Vec<i64>>, the E0308
-        // double-wrap of the 87947d75ee1 gate class). The site renders the ALIAS NAME, whose RHS
-        // already embodies the target's representation (the arm below), so the wrap is not offered:
-        // one mint, asked of what the NAME denotes at this site. When the authored name IS the
-        // declaration's own leaf (bare spelling, full-path head, foreign homonym) the marking
-        // answers, unchanged.
         false
       } else if reference_declaration_owns_host_option(identity: identity) {
         false
       } else if set_contains(shared_types.representation_keys, identity) {
         set_contains(shared_types.identity_shared, identity)
       } else {
-        // A resolved declaration that owns NO representation -- a transparent alias (type X = T):
-        // no summary, no constructor, no value site of its own. The wrap is NEVER offered here:
-        // the alias NAME already denotes its target's representation, because the alias RHS is
-        // rendered through the ordinary realization WITH the target's sharing baked in (executed:
-        // pub type String = Rc<Vec<i64>>, pub type PositiveInt = i64 -- std_algebra::is_empty
-        // takes Rc<FreeMonoid<T>>, FreeMonoid<T> = Vec<T>, and main's own v2_std_text renders the
-        // String-typed positions BARE over that alias; head 0e0d97bbfd8's walk-to-target marking
-        // answer wrapped Rc<String> and broke those very sites, the E0308 double-wrap class of the
-        // gate message on 87947d75ee1). Asking the TARGET'S marking and asking the NAME are two
-        // different questions; the mark belongs to the target's own spelling sites, never applied
-        // a second time through the alias name. This is neither the leaf's answer (rejected as a
-        // by-spelling key in msg_7cc7883552b) nor the target's marking: it is the one mint reading
-        // of what the alias NAME denotes. Manager condition-1 (alias follows its target): PositiveInt's
-        // target is a machine scalar -> bare, executed cargo-build row is the discriminator; the
-        // String row is the v2_std_text parity line.
         false
       }
     TypeDeclLeafAmbiguous { leaf: ambiguous } => set_contains(shared_types.leaf_shared, ambiguous)

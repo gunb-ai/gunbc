@@ -41,14 +41,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// Wave C5 receipt: deploy-preflight probe effects realize through typed argv service operations
-// (access.PosixEffectivePrincipal.Read, sudo.NopasswdExecuteProbe.Check,
-// sudo.NopasswdGrantList.Read) on LocalShell and gunbc.typed_argv_exec_over_ssh on SshShell — one
-// argv shape per op, N transport handlers, no concat-shell. Package-managed binaries that may be
-// absent use the grant-list read plus exact NOPASSWD-row parser rather than an execute check. The
-// list query's exit status alone is never treated as authorization. Argv tokens outside the
-// portable allowlist fail closed before ssh spawn.
-
 test fn witness_posix_effective_principal_read_typed_argv_holds() -> Bool {
   let result = access.PosixEffectivePrincipal.Read(read: EffectivePosixPrincipalRead {})
   result.exit_code == 1
@@ -130,15 +122,6 @@ test fn witness_sudo_probe_host_effect_apply_typed_argv_holds() -> Bool {
   )
 }
 
-// THE TAILSCALE GRANT IS SELECTED BY ITS COMMAND PATH, NOT BY ITS POSITION IN THE ROSTER.
-//
-// Both claims below used `privileged_commands.skip(n: 4).first()`. That is a positional citation
-// into a DERIVED list -- grounded_principal_privileged_commands maps the principal's sudo_grants --
-// so any change to the fleet roster silently re-points it at a different grant, and `.first()`
-// yields an Optional the call site then handed to a non-Optional parameter (the inhabitance
-// refusal this fixes). Index 4 also carried no statement of WHICH grant was meant; the claims
-// assert the answer is the tailscale one, so that is what the selector asks for, from the same
-// authority the roster derives the path from.
 fn srv1_tailscale_privileged_command() -> Optional<PrivilegedCommand> {
   filter(
     ci_deploy_srv1_access.privileged_commands,
@@ -161,9 +144,6 @@ test fn witness_tailscale_grant_list_host_effect_apply_typed_argv_holds() -> Boo
   }
 }
 
-// A ROSTER WITH NO TAILSCALE GRANT FAILS THIS CLAIM RATHER THAN SKIPPING IT. The Absent arm is
-// `false`, not `true`: the claim exists to establish that the tailscale grant routes to the
-// grant-list probe, and a roster that no longer carries that grant has not satisfied it.
 test fn witness_tailscale_roster_selects_grant_list_not_execute_probe() -> Bool {
   match srv1_tailscale_privileged_command() {
     Absent => false

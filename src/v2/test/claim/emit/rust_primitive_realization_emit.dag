@@ -42,7 +42,6 @@ fn rust_primitive_string_length_call() -> TargetValueExpression {
   )
 }
 
-// The same spelling resolved to a user declaration: no resolved-primitive identity, so an ordinary call.
 fn rust_user_string_length_call() -> TargetValueExpression {
   target_value_expression_callable_apply(
     callee: ^string_length,
@@ -93,7 +92,6 @@ fn rust_primitive_emit(
   )
 }
 
-// GREEN: the row, not a seed fact, supplies the shared-reference passing the seed runtime's `&str` parameter needs.
 test fn rust_primitive_string_length_row_realizes_shared_reference_call() -> Bool {
   match rust_primitive_emit(
     expr: rust_primitive_string_length_call(),
@@ -105,7 +103,6 @@ test fn rust_primitive_string_length_row_realizes_shared_reference_call() -> Boo
   }
 }
 
-// RED: a primitive with no row refuses (typed, located) instead of passing the bare name through.
 test fn rust_primitive_without_row_refuses() -> Bool {
   match rust_primitive_emit(
     expr: rust_primitive_string_length_call(),
@@ -124,7 +121,6 @@ fn rust_primitive_refusal_names(outcome: Outcome<String>, reason: Symbol) -> Boo
   }
 }
 
-// RED: a target that states no primitive rows refuses with the Unwired cause, not "missing".
 test fn rust_primitive_on_an_unwired_target_refuses_as_unwired() -> Bool {
   rust_primitive_refusal_names(
     outcome: rust_primitive_emit(
@@ -136,7 +132,6 @@ test fn rust_primitive_on_an_unwired_target_refuses_as_unwired() -> Bool {
   )
 }
 
-// RED: a wired target whose rows do not name the primitive refuses as missing: the two causes stay distinct.
 test fn rust_primitive_absent_from_wired_rows_refuses_as_missing() -> Bool {
   rust_primitive_refusal_names(
     outcome: rust_primitive_emit(
@@ -148,7 +143,6 @@ test fn rust_primitive_absent_from_wired_rows_refuses_as_missing() -> Bool {
   )
 }
 
-// A name that is not a std.primitives contract keeps the ordinary call path.
 test fn rust_non_primitive_call_is_not_row_gated() -> Bool {
   match rust_primitive_emit(
     expr: rust_primitive_unknown_call(),
@@ -160,8 +154,6 @@ test fn rust_non_primitive_call_is_not_row_gated() -> Bool {
   }
 }
 
-// RED for the name-keyed join: a user fn spelled string_length, under a catalog that HAS the string_length row, must
-// emit the ordinary call and not the primitive shape (`string_length(&x)`).
 test fn rust_user_fn_spelled_like_a_primitive_is_not_the_primitive() -> Bool {
   match rust_primitive_emit(
     expr: rust_user_string_length_call(),
@@ -173,7 +165,6 @@ test fn rust_user_fn_spelled_like_a_primitive_is_not_the_primitive() -> Bool {
   }
 }
 
-// The same user call under a catalog with no primitive rows still emits: it never consults the row family.
 test fn rust_user_fn_spelled_like_a_primitive_needs_no_row() -> Bool {
   match rust_primitive_emit(
     expr: rust_user_string_length_call(),
@@ -185,8 +176,6 @@ test fn rust_user_fn_spelled_like_a_primitive_needs_no_row() -> Bool {
   }
 }
 
-// The emitted text of each call, for the execution recipe (v2.test.claim.emit.rust_primitive_realization_emit is run
-// with --function and the text is compiled against the seed runtime's string_length by rustc).
 fn rust_primitive_row_text() -> String {
   match rust_primitive_emit(expr: rust_primitive_string_length_call(), catalog: rust_operator_realizations_catalog_node(), primitives: rust_primitive_rows_wired()) {
     Accepted { value: s, diagnostics: _ } => s
@@ -215,7 +204,6 @@ fn rust_primitive_marker_edges(wire: Node) -> List<Edge> {
   }
 }
 
-// A duplicated resolved-primitive marker edge is ambiguous, not "still primitive" (review 82774).
 fn rust_primitive_duplicated_marker_call() -> TargetValueExpression {
   let one = rust_primitive_string_length_call()
   TargetValueExpression {
@@ -228,7 +216,6 @@ fn rust_primitive_duplicated_marker_call() -> TargetValueExpression {
   }
 }
 
-// RED: the duplicated marker refuses typed as ambiguous.
 test fn rust_primitive_duplicated_marker_edge_refuses_as_ambiguous() -> Bool {
   rust_primitive_refusal_names(
     outcome: rust_primitive_emit(
@@ -240,9 +227,6 @@ test fn rust_primitive_duplicated_marker_edge_refuses_as_ambiguous() -> Bool {
   )
 }
 
-// Two-argument rows (review 82844). The row's argument list excludes a method receiver, so the shipped `join` row
-// (receiver + one argument) never folds past one argument; these rows do. A fold that drops earlier tokens emits
-// `pair_probe(, &b)` and passes the arity check.
 fn rust_primitive_two_argument_rows() -> TargetPrimitiveRealizations {
   PrimitiveRealizationsWired {
     rows: [
@@ -298,10 +282,6 @@ test fn rust_primitive_method_call_emits_both_arguments_in_order() -> Bool {
   ) == "(x).method_probe(y, &x)"
 }
 
-// RED for the identity join (review 83167): a row keyed by a NAMED FIELD of the contract is a different
-// DeclarationRef from the whole declaration, so it must not realize a whole-declaration callee. The lookup
-// joins on std.decl_ref declaration_ref_eq; comparing module_path and decl_name alone drops the field and
-// would match here, printing `string_length(&x)` from a row that names something else.
 fn rust_primitive_named_field_rows() -> TargetPrimitiveRealizations {
   PrimitiveRealizationsWired {
     rows: [
@@ -330,14 +310,6 @@ test fn rust_named_field_row_does_not_realize_a_whole_declaration_callee() -> Bo
   )
 }
 
-// to_string and map are transcribed from the control flow of v1.compiler.emit_rust (the free-call to_string arm and
-// emit_rust_map_method_call), not read from the bridge inventory or rust_simple_method_specs, so
-// v2.test.claim.emit.rust_primitive_seed_differential cannot back them. Backing is the text asserted here plus a
-// rustc receipt over exactly that text (manual, rustc 2021 edition; the claim cannot invoke a compiler):
-//   GREEN: `let s: String = (x).to_string(); `  with x: i64 compiles, runs, and asserts s == "5".
-//   RED:   `(x).to_str()` fails E0599 (no method to_str on i64).
-//   map: `(v).map(y)` on a Vec<i64> fails E0599 while `(o).map(y)` on an Option<i64> compiles, so one receiver-blind method row
-//        cannot realize the receiver-polymorphic map contract; it has no row and refuses (the control below).
 fn rust_primitive_real_rows_text(callee: Symbol, args: List<TargetValueExpression>) -> String {
   match rust_primitive_emit(
     expr: target_value_expression_resolved_primitive_call(callee: callee, args: args),
@@ -356,8 +328,6 @@ test fn rust_to_string_row_emits_a_method_call_on_the_receiver() -> Bool {
   ) == "(x).to_string()"
 }
 
-// RED: map has no Rust row (a row carries no receiver type, and `(recv).map(f)` is uncompilable for a List), so it refuses
-// typed as missing rather than emitting Rust that rustc rejects.
 test fn rust_map_has_no_row_because_its_receiver_is_polymorphic() -> Bool {
   rust_primitive_real_rows_text(
     callee: ^map,

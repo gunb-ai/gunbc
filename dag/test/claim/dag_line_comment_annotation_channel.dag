@@ -14,21 +14,6 @@ import v2.std.compilers.lexing {
 import v2.compiler.tokenize { lex_walk_artifact }
 import v2.extdeps.languages.dag { dag_lex_rules }
 
-// THE PRODUCTION '//' CHANNEL, asserted against the LexArtifact rather than against Accepted.
-// Before this rule was registered, dag_lex_rules carried NO annotation rule at all, so a '//' line
-// was not lexed as a comment: it tokenized as two dag_token_slash tokens followed by whatever its
-// payload happened to lex as. A comment therefore 'lexed' BY ACCIDENT, exactly when every character
-// in its payload had a semantic rule, and refused at the first character that did not — measured:
-// '-' passed while the em-dash, the backtick and '@' each refused, and the em-dash passed inside a
-// string literal where it is string content.
-//
-// That is why an Accepted-only control is a FALSE CONTROL for this capability: 'module m // a b'
-// lexing proves that slash-slash-ident-ident is lexable, not that a comment was recognised. Every
-// claim below therefore reads the artifact — the annotation the channel captured, and the semantic
-// stream it must NOT have polluted. The payload controls use characters with no semantic lex rule
-// precisely because under the accidental route they were the refusing cases; under a real channel
-// the payload is opaque and they are ordinary text.
-
 fn artifact_of(source: String) -> LexArtifact? {
   match lex_walk_artifact(source: source, file: ^annotation_probe, rules: dag_lex_rules()) {
     v2.std.diagnostic.Accepted { value: a, diagnostics: _ } => Present { value: a }
@@ -59,9 +44,6 @@ fn token_lexemes(source: String) -> List<String> {
   }
 }
 
-// A refusal renders as REFUSED and never as an empty stream: a fabricated empty would make
-// every stream-equality claim vacuously true on a lex failure, which is the exact shape that
-// let the pre-repair ASCII controls pass by accident.
 fn streams_equal(a: String, b: String) -> Bool {
   a == b
 }
@@ -119,9 +101,6 @@ data comment_free_source: String = "module annotation_probe\n\n"
 
 data changed_program_token_source: String = "module other_probe\n\n"
 
-// Exact ordered (class, lexeme) equality, not an absence check for one token class: a defect
-// that captured an annotation while ALSO leaking payload words or punctuation into the semantic
-// stream would satisfy a dag_token_slash-absence assertion and fail this one.
 test fn comment_erases_completely_from_the_semantic_stream() -> Bool {
   streams_equal(a: rendered_token_stream(source: plain_comment_source), b: rendered_token_stream(source: comment_free_source))
 }
@@ -134,8 +113,6 @@ test fn backtick_at_comment_erases_completely_from_the_semantic_stream() -> Bool
   streams_equal(a: rendered_token_stream(source: backtick_at_comment_source), b: rendered_token_stream(source: comment_free_source))
 }
 
-// The discriminator: a constant renderer, or an equality that holds for unrelated reasons,
-// cannot satisfy both this and the three claims above.
 test fn changed_program_token_changes_the_stream_RED() -> Bool {
   streams_equal(a: rendered_token_stream(source: comment_free_source), b: rendered_token_stream(source: changed_program_token_source)) == false
 }

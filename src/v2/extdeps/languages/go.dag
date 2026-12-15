@@ -1749,8 +1749,6 @@ fn go_emit_host_runtime_primitive_type_node() -> Node {
   }
 }
 
-// The ambient variables this target's emitted program may see; see v2.std.host_transport
-// HostBuildEnvironment. Toolchain LOCATIONS only -- no flag carrier.
 fn go_host_build_environment() -> HostBuildEnvironment {
   HostBuildEnvironment { ambient_names: concat(host_process_location_names(), ["GOROOT", "GOPATH", "GOCACHE", "GOMODCACHE"]) }
 }
@@ -1987,10 +1985,6 @@ fn go_grammar() -> ParseGrammar {
   ModeledGrammar { root: go_grammar_root() }
 }
 
-// The token-class membership map for go_lex_rules(), built ONCE and read by key: the
-// membership of a class is a pure function of this module-literal rule set, so per-query
-// rebuilds of the set and linear scans of it were authored duplication (gunbc.design_argument::minimize_redundancy,
-// gunbc.recurring_failure_mode.nested_membership_scan_where_a_map_primitive_exists).
 data go_lex_token_class_membership: Map<Symbol, Bool> = lex_rule_set_token_class_map(rules: go_lex_rules())
 
 fn go_lex_token_symbol(sym: Symbol) -> Bool {

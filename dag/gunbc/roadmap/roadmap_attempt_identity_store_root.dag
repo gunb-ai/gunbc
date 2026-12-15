@@ -28,16 +28,6 @@ import gunbc.roadmap.roadmap_operator_order {
 }
 
 
-// THE DISPATCH ATTEMPT IDENTITY ORDINALS. An ordinal is claimed by acquiring a hold slot keyed by
-// (node, ordinal); an occupied slot belongs to an earlier attempt and is never read back or overwritten, and
-// a claim is never released (an identity is permanent). This replaces the hand WriteCreateNew claim loop in
-// gunbc.roadmap.roadmap_dispatch_actuator with gunbc.durable_exclusive_hold_file_store, the library whose
-// slot is the exclusion.
-//
-// THE STORE HAS ITS OWN MEMBER under the shared dispatch attempt-state root (the worktree-claims precedent,
-// gunbc.roadmap.roadmap_attempt_worktree_claim_root): the parent root also holds the other attempt stores,
-// and the old flat entries `attempt-identity-<node>-n<ordinal>` lived directly in it.
-// The ordinal space is bounded so a host that refuses every claim ends in a typed refusal, not a loop.
 data attempt_identity_ordinal_limit: Int = 4096
 
 fn attempt_identity_slots_path(instance: HostDashboardInstance) -> NonEmptyStr {
@@ -68,11 +58,6 @@ fn attempt_identity_listing(root: String, what: String) -> AttemptIdentityListin
   }
 }
 
-// THE MINT. It takes the instance and nothing else. While ANY legacy flat entry remains in the shared
-// parent root the mint refuses permanently with a typed detail: it never mints over that state and never
-// reads both layouts, because an ordinal claimed in the flat layout would be re-claimed in the new member
-// and two attempts would share one identity. The move (a converge step in the deploy legs) empties the flat
-// layout first.
 fn attempt_identity_store(instance: HostDashboardInstance) -> AttemptIdentityStoreReading {
   let parent = dashboard_instance_dispatch_attempt_state_root(instance: instance) as String
   match attempt_identity_listing(root: parent, what: "the dispatch attempt-state root") {
@@ -98,8 +83,6 @@ fn attempt_identity_slot_key(node_id: String, ordinal: Int) -> NonEmptyStr {
   join([node_id, "-n", to_string(value: ordinal)], "") as NonEmptyStr
 }
 
-// An occupied ordinal, and a lost race for it, belong to another attempt: the next ordinal is claimed. Any
-// other outcome is the store's and ends the claim.
 fn attempt_identity_claim(store: AttemptIdentityStore, node_id: String, minted_at: String, ordinal: Int) -> AttemptIdentityClaim {
   if ordinal > attempt_identity_ordinal_limit {
     AttemptIdentityClaimRefused { detail: join(["every ordinal up to ", to_string(value: attempt_identity_ordinal_limit), " is already claimed for node ", node_id], "") }
@@ -119,13 +102,6 @@ fn attempt_identity_claim(store: AttemptIdentityStore, node_id: String, minted_a
   }
 }
 
-// THE ORDER'S MINT: the node's FIRST ordinal and nothing else. An operator order permits exactly one
-// first dispatch, and its use IS this slot (gunbc.roadmap.roadmap_operator_order): the slot is one
-// create-only write, so of two racing dispatches one acquires it and the other writes nothing. There is
-// no advance -- an occupied or lost slot refuses rather than minting ordinal 2, because a second attempt
-// is exactly what the order does not permit. The owner text names the order, so every later reader (the
-// gate's operator steps, root's worker-unit start, the policy report) can tell this attempt from a first
-// attempt minted any other way. Only the order's dispatch reaches it.
 fn attempt_identity_claim_first_for_order(store: AttemptIdentityStore, node_id: String, minted_at: String, order_id: NonEmptyStr) -> AttemptIdentityClaim
   admit_callers: [
     decl_ref(module_path: "gunbc.roadmap.roadmap_dispatch_actuator", decl_name: "dispatch_attempt_identity_mint_for_order"),
@@ -147,9 +123,6 @@ fn attempt_identity_claim_first_for_order(store: AttemptIdentityStore, node_id: 
   }
 }
 
-// THE NODE'S FIRST ATTEMPT SLOT, READ: absent, or held with an owner text that does or does not name an
-// order. A slot that is free (no code releases one), undecodable or unobservable is unreadable, and every
-// gate check that needs it refuses on that.
 fn attempt_identity_first_standing(store: AttemptIdentityStore, node_id: String) -> FirstAttemptStanding {
   let key = attempt_identity_slot_key(node_id: node_id, ordinal: dispatch_first_attempt_ordinal)
   match observe_file_hold(root: store.root, key: key) {
@@ -164,7 +137,6 @@ fn attempt_identity_first_standing(store: AttemptIdentityStore, node_id: String)
   }
 }
 
-// The same read for an instance: an identity store that is not ready makes the slot unreadable.
 fn attempt_identity_first_standing_for_instance(instance: HostDashboardInstance, node_id: String) -> FirstAttemptStanding {
   match attempt_identity_store(instance: instance) {
     AttemptIdentityStoreUnready { detail } => FirstAttemptUnreadable { detail: join(["the attempt identity store is not ready: ", detail], "") as NonEmptyStr }

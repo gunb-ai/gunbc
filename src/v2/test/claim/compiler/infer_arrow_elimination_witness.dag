@@ -1,11 +1,5 @@
 module v2.test.claim.compiler.infer_arrow_elimination_witness
 
-// ARROW INTRODUCTION AND ELIMINATION IN v2 INFER (docs/plans/arrow-elimination-model.md). An
-// application `f(1)` of a bodied Arrow takes the type the Arrow DECLARES it returns, and the Arrow is
-// admitted only when its body inhabits that return. Both directions are measured through the real
-// infer, and the Bool control through the real evaluator: before this rule no application derived,
-// Int included, and eval refused both with eval_rejected_grounding_not_derived.
-
 import v2.test.lens_common.infer_fixture { claim_resolved_tree_without_declarations }
 import v2.compiler.infer { infer, inferred_facts_grounding_derived, inferred_facts_resolved_type }
 import v2.compiler.eval { outcome_runtime_value_equality, eval, inputs_root_only }
@@ -55,8 +49,6 @@ fn ae_false() -> Node {
   dag_type_atom_node(identity: ^dag_token_kw_false)
 }
 
-// The application's derived type, compared to the expected authority node. False when infer refuses,
-// the node carries no facts, or its grounding is not derived.
 fn ae_application_derives(tree: Node, expected: Node) -> Bool {
   match infer(tree: claim_resolved_tree_without_declarations(root: tree)) {
     Rejected { diagnostics: _ } => false
@@ -107,7 +99,6 @@ test fn infer_bool_application_derives_bool_holds() -> Bool {
   ae_application_derives(tree: ae_apply(returns: ^bool_node_symbol, body: ae_true()), expected: bool_node())
 }
 
-// The same rule, not a Bool case: the Int application derives the std.integer Int node.
 test fn infer_int_application_derives_int_holds() -> Bool {
   ae_application_derives(
     tree: ae_apply(returns: ^dag_binding_type_int, body: dag_int_literal_fixture_one()),
@@ -115,8 +106,6 @@ test fn infer_int_application_derives_int_holds() -> Bool {
   )
 }
 
-// The evaluator's true value: f(1) evaluates to what the literal `true` does, and not to what
-// `false` does -- the result is the body's, not a constant the control could match by accident.
 test fn eval_bool_application_is_the_evaluators_true_holds() -> Bool {
   let applied = ae_eval(tree: ae_apply(returns: ^bool_node_symbol, body: ae_true()))
   ae_accepted(o: applied)
@@ -132,13 +121,10 @@ test fn infer_bool_body_at_declared_int_refuses_holds() -> Bool {
   ae_refuses_body_return(tree: ae_apply(returns: ^dag_binding_type_int, body: ae_true()))
 }
 
-// The refusal belongs to arrow INTRODUCTION: the bare Arrow refuses with no application around it.
 test fn infer_bare_arrow_with_mismatched_body_refuses_holds() -> Bool {
   ae_refuses_body_return(tree: ae_arrow(returns: ^bool_node_symbol, body: dag_int_literal_fixture_one()))
 }
 
-// Frontier accounting stays counted: a return the language join does not denote derives nothing,
-// and the application is admitted on the frontier, never typed.
 test fn infer_undenoted_return_leaves_application_on_frontier_holds() -> Bool {
   let tree = ae_apply(returns: ^ae_undenoted_type, body: ae_true())
   match infer(tree: claim_resolved_tree_without_declarations(root: tree)) {

@@ -21,20 +21,6 @@ import extdeps.systemd { ControlGroup }
 import extdeps.linux.procfs { ProcSelfCgroup, procfs_path_literal }
 import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
 
-// STRICTLY READ-ONLY pre-apply observation for the PR 8045 supervised TasksMax apply
-// (operator ruling 2026-08-09: before the apply, re-observe and reduce to ONE exact
-// receipt recording effective TasksMax, pids.max, pids.current, and the relevant
-// ancestor limit; success criterion for the later apply is the independent post-effect
-// readback, never the exit code). Every transport this module reaches is a read:
-// systemctl show (TasksMax / TasksCurrent / ControlGroup) through the typed
-// gunbc.systemctl_show_read seam, and filesystem_read on the cgroupfs pids files at
-// the path SYSTEMD reports (ControlGroup), never a hand-escaped slice path — the
-// system-actions-runner.slice escaping decoy is exactly why the path is observed, not
-// derived. No set-property, no unit operation, no write of any kind exists in this
-// module's reach. The observation runs AS a job on the observed host (LocalShell,
-// the slice1 precedent), so the receipt records the observer's own cgroup membership
-// (/proc/self/cgroup, raw) — a reader can see the read ran INSIDE the observed
-// universe and which slot performed it.
 data srv1_tasks_preapply_cgroupfs_root: String = "/sys/fs/cgroup"
 
 type Srv1TasksAncestorRead {
@@ -127,11 +113,6 @@ fn observe_srv1_tasks_preapply() -> Srv1TasksPreApplyReceipt {
   }
 }
 
-// Receipt landing: gunbc run admits only ProcessExit from a --function wet entry (the
-// first dispatch printed the receipt through the NotProcessExit refusal arm and exited
-// 2 — receipt captured, job red). The typed receipt therefore lands as a FILE the job
-// uploads/cats, and the exit derives from the receipt's own arm — never from transport
-// exit codes (the ruling's success criterion applies to the later apply the same way).
 data srv1_tasks_preapply_receipt_path: String = "target/srv1-tasks-preapply-receipt.txt"
 
 fn observe_srv1_tasks_preapply_wet() -> ProcessExit {

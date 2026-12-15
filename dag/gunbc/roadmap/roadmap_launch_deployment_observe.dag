@@ -26,27 +26,6 @@ import gunbc.roadmap.roadmap_belt_actuate {
   belt_tick_receipt_decode,
 }
 
-// LIVE HTTP OBSERVATIONS OF THE DEPLOYED PUBLIC ROUTES, DECODED INTO THE TYPES THE ROUTES
-// SERIALIZE. The RLM-2 ruling (section 5) rejects renderers as evidence:
-// gunbc.roadmap.roadmap_site_surface_render healthz_body_with_release_identity CONSTRUCTS the expected
-// /healthz body and gunbc.roadmap.roadmap_serve serve_workflow_response_for_instance CONSTRUCTS the
-// /workflow.json response, so calling either in the receipt process proves what the code would say,
-// not what the routed service said. This module performs the GETs (extdeps.http.client
-// GetLocalhostBounded, the same operation gunbc.live_deploy.readiness uses for its local probe) and
-// decodes the bytes that came back.
-// 
-// THE DECODERS ARE THE INVERSE OF THE PRODUCERS, member for member: /healthz through
-// gunbc.running_release_identity observe_running_release_identity (the existing inverse);
-// /instance.json through the members gunbc.roadmap.roadmap_serve dashboard_instance_json writes;
-// /workflow.json through the schema and belt_tick members gunbc.roadmap.roadmap_belt_actuate
-// belt_workflow_attempts_json_value_for_instance writes, with the nested tick decoded by the
-// receipt's own decoder so a v3 or damaged embedded tick is Unreadable here exactly as it is on
-// disk. HTTP 200 is not sufficient for /workflow.json: a valid document whose belt_tick is absent
-// or unreadable refuses RLM-2 rather than reading as Idle.
-// 
-// BELT LIVENESS is no longer tick freshness: there is no timer cadence to be fresh against. It is the
-// event backlog below (event_backlog_judge) -- events recorded and not consumed within their bound.
-// ---------------------------------------------------------------- HTTP GET
 type HttpBodyRead
   = HttpBodyServed { body: String }
   | HttpBodyRefused { url: String, detail: String }
@@ -65,9 +44,6 @@ fn observe_local_route(port: Int, path: String) -> HttpBodyRead {
   }
 }
 
-// THE ROUTED READ IS THE AUTHORITATIVE ONE (review 5061891290 P1-6): localhost proves the local
-// process, not that the deployed production route serves the release. The base URL is DERIVED from
-// the deployment authority (gunbc.live_deploy.spec deployment_tailnet_url), never typed here.
 fn observe_routed_route(base_url: String, path: String) -> HttpBodyRead {
   let url = concat(base_url, path)
   let got = http.Client.GetBounded(url: url as NonEmptyStr)
@@ -82,7 +58,6 @@ data healthz_route_path: String = "/healthz"
 data instance_route_path: String = "/instance.json"
 data workflow_route_path: String = "/workflow.json"
 
-// ---------------------------------------------------------------- /healthz
 type HealthzObservation
   = HealthzServed { body: String, identity: RunningReleaseIdentity }
   | HealthzRefused { detail: String }
@@ -102,7 +77,6 @@ fn observe_healthz_routed(base_url: String) -> HealthzObservation {
   healthz_observation_of_read(read: observe_routed_route(base_url: base_url, path: healthz_route_path))
 }
 
-// ---------------------------------------------------------------- /instance.json
 data dashboard_instance_document_schema: String = "roadmap-dashboard-instance/v1"
 
 type DashboardInstanceDocument {
@@ -178,7 +152,6 @@ fn observe_instance_document_routed(base_url: String) -> DashboardInstanceObserv
   }
 }
 
-// ---------------------------------------------------------------- /workflow.json
 data roadmap_workflow_document_schema: String = "roadmap-workflow/v1"
 
 type RoadmapWorkflowDocument {
@@ -265,26 +238,6 @@ fn observe_workflow_document_routed(base_url: String) -> RoadmapWorkflowObservat
   }
 }
 
-// ---------------------------------------------------------------- instants
-// The instant parser is extdeps.units.iso8601_calendar iso8601_utc_epoch_seconds (moved there as its second reader,
-// the qualification collect leg, arrived).
-
-// ---------------------------------------------------------------- event backlog
-// FRESHNESS AGAINST EVENTS, NOT A CLOCK (dogfood intervention #4; bold-bee-114 ruling 2026-10-06).
-// The belt used to be live when its tick receipt was younger than three timer cadences. There is no
-// timer: the belt runs when an event arrives, so the age of the last tick says nothing about whether
-// it is alive -- an idle belt is correctly silent. What a dead belt leaves behind is EVENTS NOBODY
-// CONSUMED. So the row reads the exit spool: an exit still in the inbox past the drain bound means the
-// path unit or its drain is not consuming; an exit still queued past the obligation bound means the
-// attempt's obligation unit did not finish. Either refuses, naming the oldest entry. An active .path
-// unit (the unit standing row) proves only that the watcher is armed; this row proves it is consumed.
-//
-// THE BOUNDS ARE DERIVED FROM THE THINGS THEY BOUND, AS DURATIONS. The drain is one `gunbc run` that
-// moves entries, so its bound is the corpus load plus slack (a policy row, in Second). The queued bound
-// IS the obligation unit's own RuntimeMaxSec (gunbc.live_deploy.belt_cadence belt_tick_run_bound,
-// a Second, no text parsed) plus the drain bound: past that the unit has been stopped
-// by its manager, and an entry still queued is one no run settled. Changing the run bound moves this
-// bound; there is no second copy of it.
 data event_backlog_drain_bound: Second = second(count: 900)
 
 fn event_backlog_queued_bound() -> Second? {
@@ -299,12 +252,10 @@ fn event_backlog_bound(stage: SpoolRole) -> Second? {
     RoleDone => none
     RoleRefused => none
     RoleDeferred => none
-    // A held exit record waits for a reviewed disposition, not for a drain, so no backlog bound applies.
     RoleWithheld => none
   }
 }
 
-// The stage is the spool's own closed sum (gunbc.roadmap.roadmap_attempt_exit_spool), not a label.
 type EventBacklogEntry {
   stage: SpoolRole
   entry: String
@@ -329,15 +280,6 @@ fn event_backlog_health_bounds() -> List<HostSpoolHealthBound> {
   })
 }
 
-// PURE OVER THE AGED ENTRIES: the oldest entry past its stage's bound refuses; none past, clear. A stage
-// with no bound (done, refused are not a backlog) or an unreadable bound is stale, never silently young.
-// The reading is gunbc.durable_handoff_host host_spool_health_judge; EventBacklogFact is this
-// spool's projection of that one queue-health type.
-//
-// THE STALL RECORD COMES FIRST. `stalled` is the entries the exit drain recorded as unmovable
-// (gunbc.roadmap.spool_stall spool_stall_read_at): while any exist the belt-exit service is
-// held, so ageing says nothing about them and every spooled entry is waiting behind the head. This is the
-// stall record's consumer (gunbc.design_argument::consumption).
 fn event_backlog_judge(stalled: List<String>, entries: List<EventBacklogEntry>) -> EventBacklogFact {
   match stalled.first() {
     Present { value: head } => EventSpoolStalled { waiting: count(entries |> filter(e => e.stage == RolePending || e.stage == RoleHandedOff)), head: head }

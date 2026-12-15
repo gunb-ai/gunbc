@@ -20,12 +20,6 @@ import gunbc.fleet.fleet_bmc_observation {
   srv4_bmc_firmware_observation,
 }
 
-// An operator statement of a host's BMC firmware version. This is NOT an observation and is
-// deliberately a distinct carrier rather than a BmcEvidenceTemporalScope arm: the scope axis
-// says WHEN evidence was true, this says WHO produced it and by what means. Writing a
-// recollection into BmcFirmwareObservation would make it indistinguishable from an
-// authenticated Redfish read, which is the fabricated-plausible-output failure applied to
-// provenance (gunbc.design_argument::fail_closed).
 type BmcFirmwareAttestation {
   endpoint: BmcEndpoint
   firmware: BmcFirmwareVersion
@@ -33,9 +27,6 @@ type BmcFirmwareAttestation {
   attested_at: EpochMs
 }
 
-// Three states, not two: an endpoint with no evidence is its own arm. Absence of evidence is
-// not evidence of the shipped default — that conflation is the defect this module exists to
-// close (DESIGN, state-space conflation).
 type BmcFirmwareEvidence
   = BmcFirmwareEvidenceObserved { observation: BmcFirmwareObservation }
   | BmcFirmwareEvidenceAttested { attestation: BmcFirmwareAttestation }
@@ -70,10 +61,6 @@ type BmcFirmwareCapabilityStanding
   | BmcFirmwareCapabilityVersionUncatalogued { firmware: BmcFirmwareVersion }
   | BmcFirmwareCapabilityVersionAmbiguous { firmware: BmcFirmwareVersion, count: Int }
 
-// host -> host firmware evidence -> capability row. There is no arm that reaches a board-level
-// shipped default: an unobserved endpoint and an uncatalogued version each refuse with the
-// fact that is missing, so a consumer cannot proceed on a capability roster that was never
-// established for THAT host.
 fn bmc_firmware_capability_standing(
   evidence: BmcFirmwareEvidence,
   catalog: List<BmcFirmwareCapabilityRow>,
@@ -91,16 +78,6 @@ fn bmc_firmware_capability_standing(
       }
   }
 }
-
-// 🟡 dissolve-on: an authenticated Redfish read of /redfish/v1/Managers/bmc FirmwareVersion against
-// srv1 (192.168.1.183) and srv2 (192.168.1.184), landed as BmcFirmwareObservation rows in
-// gunbc.fleet.fleet_bmc_observation. Both endpoints answer Redfish and return 401 unauthenticated
-// (measured 2026-08-10); the credential is bmc-srvN-admin in Secret Manager, which the session that
-// authored these rows could not reach. Until that read runs, srv1/srv2 firmware is an operator
-// statement and the BmcFirmwareEvidenceAttested arm is what says so. When the observations land,
-// srv1_bmc_firmware_evidence and srv2_bmc_firmware_evidence move to BmcFirmwareEvidenceObserved and
-// the two attestation rows below are DELETED — an attestation superseded by a read is not kept
-// beside it (gunbc.design_argument::minimize_redundancy).
 
 data srv1_bmc_firmware_attestation: BmcFirmwareAttestation = BmcFirmwareAttestation {
   endpoint: srv1_baseboard.bmc,
@@ -139,4 +116,3 @@ data srv4_bmc_firmware_evidence: BmcFirmwareEvidence = BmcFirmwareEvidenceObserv
 }
 
 data fleet_bmc_firmware_catalog: List<BmcFirmwareCapabilityRow> = asrock_altrad8ud_1l2t_bmc_firmware_capability_catalog
-

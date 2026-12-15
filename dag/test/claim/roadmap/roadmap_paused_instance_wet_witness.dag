@@ -1,16 +1,7 @@
 module test.claim.roadmap.roadmap_paused_instance_wet_witness
 
-// A PAUSED INSTANCE WITHHOLDS ALL WORK EXCEPT ONE REVIEWED OPERATOR ORDER AND OPERATOR-STARTED STEPS, at
-// each real entry: the obligation enqueue (G2), discovery (G3d), the launch tick (G3c), a direct step's
-// admission (G4), the order's first-attempt mint (P2), the order dispatch, the root's start of a claimed
-// worker-unit request (P5) and the read-only policy report. Every instance here is a temporary one rooted
-// in a fresh directory; no claim reads a live host's identity, units, stores or plan.
-//
-// Each refusal asserts the gate's own words ("withheld: ..."), so removing the check makes the entry fall
-// through to its next read and answer something else -- the claim goes red. Where the next step after a
-// removed check would reach the user manager, the red run is made with no user bus, so nothing can start.
-
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev, InheritStageWorker, InheritStageAcceptanceSource
+}
 import std.types { String, NonEmptyStr, FilePath, List, Int }
 import std.optional { Present, Absent }
 import std.algebra { string_contains }
@@ -22,11 +13,18 @@ import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.languages.json.emit { serialize_json }
 import gunbc.deployment_risk { deployment_id, DeploymentId }
 import gunbc.host.host_layout { srv1_host_layout, attempt_unit_spool_answer_dir }
-import gunbc.roadmap.roadmap_dashboard_instance { DeclaredStore
-  HostDashboardInstance, isolated_dashboard_instance_admitting, DashboardActuating, DashboardGitBundle,
-  dashboard_instance_child, dashboard_inbox_under, fleet_admitted_revision_source, WorkerIsServiceUser,
-  dashboard_home_provision_parent_root, belt_max_concurrent_default, dispatch_worker_memory_ceiling,
- dashboard_instance_spawn_mode,
+import gunbc.roadmap.roadmap_dashboard_instance {
+  DeclaredStore,
+  HostDashboardInstance,
+  isolated_dashboard_instance_admitting,
+  DashboardActuating,
+  DashboardGitBundle,
+  dashboard_instance_child,
+  dashboard_inbox_under,
+  dashboard_home_provision_parent_root,
+  belt_max_concurrent_default,
+  dispatch_worker_memory_ceiling,
+  dashboard_instance_spawn_mode,
 }
 import gunbc.roadmap.roadmap_spawn_mode {
   SpawnMode, Paused, ManualReady, AutomaticReady, StepVerify, StepCapture,
@@ -96,8 +94,6 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 data paused_node: String = "paused-wet-node"
 data paused_attempt: String = "paused-wet-node-k1"
 
-// The production isolated instance (gunbc.roadmap.roadmap_dashboard_instance isolated_dashboard_instance) with
-// its spawn mode named, so one fixture serves the paused instance and its unpaused control.
 fn instance_in_mode(tag: String, mode: SpawnMode) -> HostDashboardInstance {
   let dir = shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc_paused_wet_", tag, ".XXXXXX"], "")).path
   let root = dir as FilePath
@@ -118,10 +114,10 @@ fn instance_in_mode(tag: String, mode: SpawnMode) -> HostDashboardInstance {
     },
     actuation: DashboardActuating,
     actuator_host: layout.host_identity,
-    admitted_revision: fleet_admitted_revision_source,
+    admitted_revision: InheritStageAcceptanceSource,
     dispatch_base_ref: "origin/main" as NonEmptyStr,
     publication_base_branch: "main" as NonEmptyStr,
-    worker: WorkerIsServiceUser,
+    worker: InheritStageWorker,
     provision_parent_root: dashboard_home_provision_parent_root,
     belt_max_concurrent: belt_max_concurrent_default,
     belt_spawn_mode_override: Present { value: mode },
@@ -144,15 +140,11 @@ fn enqueue_withheld(e: BeltObligationEnqueue) -> Bool {
   }
 }
 
-// A directory that lists and holds nothing. An unlistable one is not empty: it answers false.
 fn root_is_empty(path: String) -> Bool {
   let l = Filesystem.List(path: path)
   l.success && count(l.entries) == 0
 }
 
-// ── G2 ──────────────────────────────────────────────────────────────────────────────────────────
-// Every queueing route, attempt work and each instance kind, answers Withheld on a paused instance: not
-// Held, Deferred, Started or Refused, because the gate is asked before the unit manager is.
 test fn a_paused_instance_withholds_every_obligation_enqueue() -> Bool {
   let i = instance_in_mode(tag: "g2", mode: Paused)
   enqueue_withheld(e: belt_attempt_obligations_enqueue(instance: i, node_id: paused_node, attempt_key: paused_attempt))
@@ -160,9 +152,6 @@ test fn a_paused_instance_withholds_every_obligation_enqueue() -> Bool {
     && enqueue_withheld(e: belt_instance_obligation_enqueue(instance: i, kind: ServedObservationObligation))
 }
 
-// ── G3a ────────────────────────────────────────────────────────────────────────────────────────
-// An attempt obligation unit queued before the hold, run on a paused instance, claims no exit record: the
-// queued record stays queued, nothing is claimed, and the pass reports the withholding as its one line.
 fn spool_dir(root: String, role: SpoolRole) -> String {
   match spool_role_path(store: spool_open(kind: SpoolAttemptExit, instance_root: root), role: role) {
     Present { value: d } => d
@@ -192,8 +181,6 @@ test fn a_paused_attempt_unit_claims_no_exit_record_and_runs_no_step() -> Bool {
     && count(spool_names(root: root, role: RoleClaimed)) == 0
 }
 
-// ── G3d / G3c ───────────────────────────────────────────────────────────────────────────────────
-// Discovery and the launch tick refuse before any read: the instance root holds nothing afterwards.
 test fn a_paused_instance_discovers_nothing_and_reads_no_ledger() -> Bool {
   let i = instance_in_mode(tag: "g3d", mode: Paused)
   let before = root_is_empty(path: i.instance_root as String)
@@ -214,8 +201,6 @@ test fn a_paused_launch_tick_reads_writes_and_starts_nothing() -> Bool {
   gated && root_is_empty(path: i.instance_root as String)
 }
 
-// ── G4 ──────────────────────────────────────────────────────────────────────────────────────────
-// The direct step routes ask the gate as the attempt's own work before anything is read or written.
 test fn a_paused_instance_refuses_direct_verify_and_resume_routes() -> Bool {
   let i = instance_in_mode(tag: "g4", mode: Paused)
   let verify = match belt_verify_one_for_instance(instance: i, node_id: paused_node, attempt_key: paused_attempt) {
@@ -230,9 +215,6 @@ test fn a_paused_instance_refuses_direct_verify_and_resume_routes() -> Bool {
   verify && resume && root_is_empty(path: i.instance_root as String)
 }
 
-// An admission is for ONE instance and attempt: handed to a step for another attempt, the step refuses with
-// the mismatch and runs nothing. The control hands the same step its own attempt's admission, and it gets
-// past the admission to its first real read (which refuses on the empty instance for its own reason).
 test fn an_admission_for_one_attempt_does_not_run_a_step_of_another() -> Bool {
   let i = instance_in_mode(tag: "g4seal", mode: ManualReady)
   match work_gate_admit_automatic_step(instance: i, node_id: paused_node, attempt_key: paused_attempt) {
@@ -253,9 +235,6 @@ test fn an_admission_for_one_attempt_does_not_run_a_step_of_another() -> Bool {
   }
 }
 
-// ── THE OPERATOR STEP ───────────────────────────────────────────────────────────────────────────
-// With no order on record, a paused instance refuses a hand step at its start and at its run, before the
-// worktree head is read.
 test fn a_paused_instance_refuses_an_operator_step_with_no_order() -> Bool {
   let i = instance_in_mode(tag: "step", mode: Paused)
   let head = "1111111111111111111111111111111111111111"
@@ -271,7 +250,6 @@ test fn a_paused_instance_refuses_an_operator_step_with_no_order() -> Bool {
   started && ran
 }
 
-// ── THE ORDER ───────────────────────────────────────────────────────────────────────────────────
 fn order_node() -> RoadmapNode {
   RoadmapNode {
     identity: "rnfx_PAUSEDWETORDER000001" as RoadmapNodeIdentity,
@@ -295,8 +273,6 @@ fn slot_absent(i: HostDashboardInstance, ordinal: Int) -> Bool {
   }
 }
 
-// P2: the order's mint is the node's first slot, named for the order, and nothing else. A second dispatch
-// under the same order (the slot already held) refuses and mints no second ordinal.
 test fn the_orders_mint_claims_the_first_slot_once_and_never_advances() -> Bool {
   let i = instance_in_mode(tag: "mint", mode: Paused)
   let ready = shell.Mkdir.Parents(path: attempt_identity_slots_path(instance: i) as FilePath).success
@@ -315,7 +291,6 @@ test fn the_orders_mint_claims_the_first_slot_once_and_never_advances() -> Bool 
   ready && first && decoded && second && slot_absent(i: i, ordinal: 2)
 }
 
-// P2: a decision other than a fresh first attempt writes nothing; the first slot stays unminted.
 test fn the_orders_mint_writes_nothing_for_a_decision_other_than_the_first_attempt() -> Bool {
   let i = instance_in_mode(tag: "mintnext", mode: Paused)
   let ready = shell.Mkdir.Parents(path: attempt_identity_slots_path(instance: i) as FilePath).success
@@ -330,12 +305,6 @@ test fn the_orders_mint_writes_nothing_for_a_decision_other_than_the_first_attem
   ready && refused && unminted && slot_absent(i: i, ordinal: 1)
 }
 
-// ── THE ORDER'S CHECKS RUN BEFORE ITS MINT ───────────────────────────────────────────────────────
-// The lab's first order was spent by a provider selection that refused after the slot was written. The order arm
-// now selects, preflights and checks the drain helper's revision before it mints, so a refusal at any of them leaves
-// the node's first slot unminted. On this fixture the instance tree is no git checkout, so if the selection and the
-// preflight pass on the host the revision check refuses; whichever refuses first, the slot stays absent. Before the
-// change the mint ran first and the slot was written.
 fn order_preparation_step(p: BeltSpawnPreparation) -> String {
   match p {
     BeltSpawnPrepared { prepared: _, preflight: _ } => ""
@@ -356,8 +325,6 @@ test fn an_order_refused_at_selection_leaves_its_first_slot_unminted() -> Bool {
     && slot_absent(i: i, ordinal: 1)
 }
 
-// An order admits only the executor whose selection writes nothing, and refuses any other before it selects: the slot
-// stays unminted. Before the change the codex request minted the slot and then selected.
 test fn an_order_with_another_executor_is_refused_before_it_selects_or_mints() -> Bool {
   let i = instance_in_mode(tag: "orderexec", mode: Paused)
   let ready = shell.Mkdir.Parents(path: attempt_identity_slots_path(instance: i) as FilePath).success
@@ -369,10 +336,6 @@ test fn an_order_with_another_executor_is_refused_before_it_selects_or_mints() -
   ready && step == "order-executor" && slot_absent(i: i, ordinal: 1)
 }
 
-// ── THE ROOT DRAIN'S HELPER IS AT THE SERVED REVISION ─────────────────────────────────────────────
-// The verdict over a supplied receipt reading: a helper whose receipt records another revision refuses and names both,
-// a missing helper refuses and names its directory, and the helper at the served revision passes. The route that
-// reads the receipt runs for real on the fixture below.
 data served_rev: String = "3ea1d0f7904deeed9ccfd8918e2ed48e1bb02ee2"
 data other_rev: String = "ec888d8d81db9f410bca9aebd9d301889725ebef"
 data fixture_helper_dir: String = "/opt/gunbc/attempt-system-unit-helpers/fixture/3ea1d0f7904deeed9ccfd8918e2ed48e1bb02ee2"
@@ -410,16 +373,10 @@ test fn the_drain_revision_check_admits_the_helper_at_the_served_revision() -> B
   }
 }
 
-// The real route on a fixture whose instance tree is no git checkout: the served revision cannot be read, so the check
-// refuses with that cause rather than passing.
 test fn the_drain_revision_check_refuses_when_the_served_revision_is_unreadable() -> Bool {
   string_contains(s: drain_refusal_text(v: belt_order_drain_revision_for_instance(instance: instance_in_mode(tag: "drainrev", mode: Paused))), pattern: "could not be read")
 }
 
-// ── THE ORDER DISPATCH CLI EXITS BY BAND ──────────────────────────────────────────────────────────
-// A pending launch (the root drain answers on its own clock) exits 0 with the outcome JSON, as a spawn does; a failed
-// spawn exits 1 and still prints the JSON. Before the change the CLI read the page's ok-predicate and exited 1 on a
-// pending launch.
 fn cli_exit_for_label(label: String) -> String {
   let matching = belt_dispatch_result_exemplars() |> filter(r => belt_dispatch_status_label(r: r) == label)
   match matching.first() {
@@ -446,7 +403,6 @@ test fn the_order_dispatch_cli_exits_zero_while_launch_pending() -> Bool {
     && cli_exit_for_label(label: "spawn_failed") == "1"
 }
 
-// An order id naming no row is refused before any read of the host.
 test fn an_order_dispatch_naming_no_order_is_refused_before_any_read() -> Bool {
   let i = instance_in_mode(tag: "orderless", mode: Paused)
   let refused = match belt_operator_order_dispatch_for_instance(instance: i, order_id: "no-such-order") {
@@ -456,9 +412,6 @@ test fn an_order_dispatch_naming_no_order_is_refused_before_any_read() -> Bool {
   refused && root_is_empty(path: i.instance_root as String)
 }
 
-// ── P5: THE ROOT'S START OF A CLAIMED REQUEST ───────────────────────────────────────────────────
-// A claimed request for an attempt no order names is answered refused with the gate's words, and nothing is
-// started: the answer is written and names the withholding.
 test fn a_paused_instance_answers_a_claimed_unit_request_refused() -> Bool {
   let i = instance_in_mode(tag: "p5", mode: Paused)
   let root = i.instance_root as String
@@ -483,23 +436,12 @@ test fn a_paused_instance_answers_a_claimed_unit_request_refused() -> Bool {
   }
 }
 
-// ── THE POLICY REPORT ───────────────────────────────────────────────────────────────────────────
-// It reads and reports; on a fresh paused instance it names the mode and writes nothing.
 test fn the_policy_report_names_the_mode_and_writes_nothing() -> Bool {
   let i = instance_in_mode(tag: "report", mode: Paused)
   let text = serialize_json(v: belt_operator_policy_report_json(instance: i))
   string_contains(s: text, pattern: "\"spawn_mode\": \"paused\"") && root_is_empty(path: i.instance_root as String)
 }
 
-// ── CAPTURE READS A WITHHELD EXIT ───────────────────────────────────────────────────────────────
-// The drain moves a paused attempt's worker exit into `withheld`, and capture is the operator's first step after
-// the worker ends. Capture learns the worker ended through the attempt-exit stage listings
-// (gunbc.roadmap.roadmap_attempt_exit_spool attempt_exit_stage_listings, over every declared stage, `withheld`
-// among them) and the worker's lifecycle read over them (session_worker_unit_lifecycle_with_standing, the
-// production seam with the manager's standing supplied: the unit is gone, as it is after its exit hook ran). On a
-// paused instance whose order admits the capture step, a record in `withheld` reads as the worker's end and stays
-// where it is; the control is the same record in `queued` on an unpaused instance. With no record the end is not
-// found, so the read discriminates.
 fn exit_spool_prepared(root: String) -> Bool {
   spool_declared_roles(kind: SpoolAttemptExit) |> all(r => shell.Mkdir.Parents(path: spool_dir(root: root, role: r) as FilePath).success)
 }
@@ -509,8 +451,6 @@ fn worker_exit_of(attempt_key: String) -> String {
 }
 
 fn worker_end_found(root: String, attempt_key: String) -> Bool {
-  // The record of exactly the run the fixture wrote (the first worker run), as every reader takes it since
-  // #17346 (each reader takes the exit of the run it asks about).
   match attempt_exit_record_observe(instance_root: root, node_id: paused_node, attempt_key: attempt_key, role: AttemptWorkerRole) {
     AttemptExitRecordFound { record: _ } => true
     AttemptExitRecordNone => false

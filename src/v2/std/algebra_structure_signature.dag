@@ -8,12 +8,6 @@ import std.algebra { list_snoc_item }
 import std.types { List }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
 
-// THE ALGEBRA'S STRUCTURE SIGNATURES AS NODES: each algebraic structure std.algebra declares (magma
-// through boolean algebra, equivalence, the free monoid) projected to the TypeNode its instances
-// inhabit, and the inhabitance node joining a structure to its carrier. Homed ABOVE
-// v2.std.arrow_signature because an operation's signature is an Arrow, built by
-// anonymous_signature_arrow -- the one encoding -- and std.algebra's list folds sit beneath it.
-
 fn free_monoid_tail_type_fixpoint(inhabitant: Node) -> Node {
   algebra_inhabitance_node(
     algebra: Node {
@@ -69,11 +63,6 @@ fn ordering_type_node() -> Node {
 }
 }
 
-// THE ORDERING PREDICATE'S SIGNATURE: Ordering -> Bool, declared once. An ordering comparison (`<`, `<=`, `>`,
-// `>=`) reads the ordered structure's compare field, whose declared codomain is Ordering, and its value is a
-// predicate over that answer (v2.std.compilers.target_model ordering_predicate_accepts names which orderings
-// each predicate accepts). Every OrderingPredicate inhabits this one signature, so the comparison's Bool is
-// read from here, never assumed by the checker. Its Bool is v2.std.logic bool_node, as equivalence's eq.
 fn ordering_predicate_signature_node() -> Node {
   algebra_unary_fn_node(domain: ordering_type_node(), codomain: bool_node())
 }
@@ -109,10 +98,6 @@ fn monoid_type_node(inhabitant: Node) -> Node {
 }
 }
 
-// THE FREE-MONOID STRUCTURE, distinct from free_monoid_type_node (the Empty|Cons carrier). Its concat
-// binder is ^free_monoid_field_concat, not magma's ^magma_field_op, so Int's additive monoid cannot
-// inhabit it. The generator binder is the set the monoid is free over (Ruling B): one model for every
-// carrier, declared on each AlgebraInhabitanceDecl row rather than identified with v2.std.text String.
 fn free_monoid_structure_type_node(inhabitant: Node, generator: Node) -> Node {
   Node {
     kind: TypeNode { connective: Conj },
@@ -132,10 +117,6 @@ fn free_monoid_structure_node(inhabitant: Node, generator: Node) -> Node {
   )
 }
 
-// THE GENERATOR BINDER, THREE-VALUED: Optional collapsed NamedChildAmbiguous and binder_node_parts Absent
-// into the same Absent as a missing field, so an unreadable or duplicated generator was read as "not declared"
-// (gunbc.design_argument::fail_closed fail-open). Same shape as AlgebraFieldDeclaration: a declared generator, a genuine absence,
-// or a malformed binder with its cause.
 type FreeMonoidGeneratorDeclaration
   = GeneratorDeclared { generator: Node }
   | GeneratorNotDeclared
@@ -325,12 +306,6 @@ fn algebra_inhabitance_node(algebra: Node, inhabitant: Node) -> Node {
 }
 }
 
-// THE BINDERS THROUGH WHICH ONE STRUCTURE COMPOSES ANOTHER, DERIVED from the constructors rather than restated:
-// each structure signature is built over an ATOM probe carrier -- which no structure can be mistaken for -- and a
-// binder whose type is itself a structure (a Conj) is a composing field (ordered_ring's ^ordered_ring_field_ring,
-// ring's ^ring_field_add). Every other binder is an operation (an Arrow) or the carrier. Deciding composition by a
-// field's NAME from this derived set, never by the shape of the node at hand, keeps a record-shaped carrier from
-// being taken for a sub-structure. The constructor roster below is the one place the structure set is listed.
 fn algebra_structure_signatures_over(carrier: Node) -> List<Node> {
   [magma_type_node(inhabitant: carrier), semigroup_type_node(inhabitant: carrier), monoid_type_node(inhabitant: carrier),
    commutative_monoid_type_node(inhabitant: carrier), group_type_node(inhabitant: carrier), abelian_group_type_node(inhabitant: carrier),
@@ -363,22 +338,11 @@ fn algebra_structure_typed_binders(structures: List<Node>) -> List<Symbol> {
   })
 }
 
-// WHETHER AN INHABITANCE'S STRUCTURE DECLARES AN OPERATION FIELD -- typed, so a malformed inhabitance node is
-// never mistaken for a structure that lacks the field (gunbc.design_argument::fail_closed: no fabricated plausible answer). A
-// field is declared when the structure binds it, or when a sub-structure it composes (through a binder in
-// algebra_structure_composing_fields) declares it. An operation's signature and the carrier are never entered.
-// A declared field carries the type its binder declares, so a reader of the field's RESULT reads it from
-// the structure (equivalence's eq returns Bool, ring add's group operation returns the carrier) rather than
-// assuming it; algebra_field_operation_type reads the operation a composing field denotes.
 type AlgebraFieldDeclaration
   = FieldDeclared { field_type: Node }
   | FieldNotDeclared
   | InhabitanceMalformed { cause: Symbol }
 
-// THE INHABITANCE'S CARRIER AND ITS ANSWER FOR ONE FIELD, READ TOGETHER FROM THE ONE NODE THAT STATES BOTH: the
-// ^inhabitant_edge target IS the carrier the structure is over, so a consumer selecting an inhabitance by its
-// carrier reads it here, and never from a second copy stored beside the node (which could disagree with it and
-// would make the structure's fields answer for a type it is not over).
 type AlgebraInhabitanceFieldReading
   = InhabitanceFieldRead { carrier: Node, declaration: AlgebraFieldDeclaration }
   | InhabitanceFieldReadMalformed { cause: Symbol }
@@ -397,10 +361,6 @@ fn algebra_inhabitance_field_reading(inhabitance: Node, field: Symbol) -> Algebr
   }
 }
 
-// THE OPERATION A DECLARED FIELD DENOTES. A field typed by a composed structure -- ring add is an abelian
-// group, ring mul a monoid -- denotes that structure's binary operation, the ^magma_field_op its composition
-// reaches; any other field type is the operation itself. A composed structure with no magma operation answers
-// FieldNotDeclared, so a reader refuses it rather than guessing a result.
 fn algebra_field_operation_type(field_type: Node) -> AlgebraFieldDeclaration {
   match conj_children_optional(n: field_type) {
     Absent => FieldDeclared { field_type: field_type }
@@ -415,13 +375,6 @@ fn algebra_inhabitance_field_declaration(inhabitance: Node, field: Symbol) -> Al
   }
 }
 
-// THE STRUCTURE IS READ AS WHAT IT MUST BE, AND ANY OTHER SHAPE IS MALFORMED -- never a plausible answer. A
-// structure is a Conj whose every child is an Authored BINDER; a field is declared only by a binder (a matching
-// name on a non-binder edge is malformed, not declared); a composing field must carry a structure (a composing
-// binder over an atom is malformed, not a structure lacking the field). EVERY member is classified, and every
-// composing sub-structure validated, before an answer is given: per-member results combine with precedence
-// InhabitanceMalformed > FieldDeclared > FieldNotDeclared, so a declared field never excuses a malformed member
-// beside it or beneath it.
 fn algebra_structure_field_declaration(structure: Node, field: Symbol) -> AlgebraFieldDeclaration {
   match conj_children_optional(n: structure) {
     Absent => InhabitanceMalformed { cause: ^algebra_structure_not_a_conj }
@@ -432,7 +385,6 @@ fn algebra_structure_field_declaration(structure: Node, field: Symbol) -> Algebr
   }
 }
 
-// The precedence join: the first malformed cause wins, then a declaration, then absence.
 fn algebra_field_declaration_join(a: AlgebraFieldDeclaration, b: AlgebraFieldDeclaration) -> AlgebraFieldDeclaration {
   match a {
     InhabitanceMalformed { cause: _ } => a
@@ -585,8 +537,6 @@ fn boolean_algebra_node(inhabitant: Node) -> Node {
   )
 }
 
-// eq returns v2.std.logic bool_node, the one Bool every Bool-typed position derives. A structural
-// true/false Disj stood here as a second spelling of Bool, which no derived type could equal.
 fn equivalence_type_node(inhabitant: Node) -> Node {
   Node {
     kind: TypeNode { connective: Conj },
@@ -611,8 +561,6 @@ fn free_monoid_node(inhabitant: Node) -> Node {
   )
 }
 
-// Bool inhabits BooleanAlgebra: the structure node over v2.std.logic bool_node. Homed here, not in
-// v2.std.logic, because v2.std.logic sits beneath v2.std.arrow_signature.
 fn bool_boolean_algebra_type_node() -> Node {
   boolean_algebra_type_node(inhabitant: bool_node())
 }

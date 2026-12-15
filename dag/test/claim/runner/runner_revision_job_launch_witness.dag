@@ -12,11 +12,6 @@ import gunbc.runner.runner_revision_job_launch { revision_job_vm_config, revisio
 import gunbc.runner.runner_revision_job_guest { revision_job_guest_memory, revision_job_claim_envelope }
 import gunbc.runner.runner_revision_job_stage { revision_job_spec_device_content }
 
-// THE REVISION JOB'S VM, AS ITS CONFIG SAYS: no network interface, the drives in the order the guest
-// unit names them with only the results and work drives writable, the spec padded to whole sectors,
-// and RAM above the claims' envelope by the guest-OS allowance. The plan's authorization arm is
-// cell_grant_agreement, whose refusals are claimed in runner_microvm_slot_controller_witness.
-
 fn drive_signature(d: FirecrackerDrive) -> String {
   join([d.drive_id as String, if d.is_read_only { "ro" } else { "rw" }, if d.is_root_device { "root" } else { "" }], ":")
 }
@@ -35,9 +30,6 @@ test fn the_vm_ram_exceeds_the_claim_envelope_and_the_spec_fills_whole_sectors()
     && revision_job_spec_device_content(spec_text: "GUNBC_CLAIM_SET_COMMIT=abc\n").starts_with("GUNBC_CLAIM_SET_COMMIT=abc\n")
 }
 
-// THE VM FITS ITS OWN CELL: the jailer unit asks for the VM's RAM plus the realization allowance, and
-// that is exactly the CI slot's row, no more -- the claims' envelope sits below the VM's RAM by the
-// guest OS allowance. (Before, the VM asked for the row plus both allowances inside a cell of the row.)
 fn jailer_memory_value() -> String {
   match revision_job_jailer_memory_property() {
     NamedUnitSetting { property: MemoryMax, value: v } => v as String

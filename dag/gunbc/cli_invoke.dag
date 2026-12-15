@@ -5,12 +5,6 @@ import std.dissolution { DissolutionCondition, unbound_dissolution }
 import std.types { String }
 import extdeps.rust.cargo { cargo_default_release_dir_rel }
 
-// NARROWED 2026-08-26 with the plan/walk residue cut. What stood here named four
-// claim_executor shell builders; three of them (claim_executor_run_plan_shell and the
-// notice-title suffix and normalizer it needed) built argv for --plan-entry /
-// --plan-function / --notice-title, flags claim_executor stopped parsing on 2026-08-25,
-// and they are deleted rather than dissolved. The row survives for the ONE spelling that
-// still renders a live mode.
 data cli_invoke_shell_spelling_dissolve_trigger: DissolutionCondition = unbound_dissolution(description: "dissolve-on: cli_invoke gunbc_verify_artifacts_shell and the claim_executor_bin_shell / release_bin_shell_path / source_roots_shell_flags spelling beneath it — interim GHA emit surface; delete when the claim_executor --verify-build-artifacts call site renders through bash emit (shell→intent open thread, docs/plans/shell-intent-emit-realization-design.md Phase 3 completion). THE gunbc run HALF IS DONE, not deferred: gunbc_run_shell and gunbc_bin_shell are DELETED and every emitted gunbc run step now renders from the one typed invocation shape gunbc_run_invocation_words through v2.workflow.gunbc_invoke_step_emit. This row is narrowed rather than retired because the claim_executor lane still carries its own shell spelling beside gunbc_verify_artifacts_transport_argv, which is the same fork one authority up.")
 
 type SourceRootShellStyle
@@ -23,8 +17,6 @@ fn source_root_transport_argv(roots: List<String>) -> List<String> {
   fold(roots, init: [], f: (acc, r) => concat(acc, ["--source-root", r]))
 }
 
-// The release bin dir is cargo's DEFAULT output tree, named by its one home in
-// extdeps.rust.cargo -- this module adds no name for it, only the bin name cargo does not own.
 fn release_bin_rel_path(bin_name: String) -> String {
   concat(concat(cargo_default_release_dir_rel, "/"), bin_name)
 }
@@ -50,17 +42,6 @@ fn gunbc_verify_artifacts_transport_argv(artifact_paths: List<String>) -> List<S
   concat(["stage0", "verify-build-artifacts"], artifact_paths)
 }
 
-// THE SINGLE AUTHORITY for the shape of a `gunbc run` invocation's arguments. It was
-// two authorities until now: gunbc_run_transport_argv built the typed argv the
-// gunbc.WitnessBin.Run route takes, and the deleted gunbc_run_shell built a bash
-// spelling of the same invocation for emitted workflow steps. Both had to be edited to
-// change one fact and nothing made them agree (gunbc.design_argument::single_authority -- one concept, one
-// authority). A word is either an ordinary literal or a repository-root-relative path;
-// that distinction is what the two realizations need and the only thing a flat
-// List<String> could not carry, since rooting is a per-word fact (source roots are
-// rooted, --entry is not). Realizations: the argv projection below, and the emitted
-// bash step in v2.workflow.gunbc_invoke_step_emit. Neither is named here -- the
-// dispatch that selects a realization is itself realization.
 type InvocationWord
   = LiteralWord { spelling: String }
   | RootRelativeWord { rel: String }
@@ -85,30 +66,6 @@ fn source_root_invocation_words(roots: List<String>) -> List<InvocationWord> {
   )
 }
 
-// A NAMED ARGUMENT IS A NAME AND A VALUE, NOT A PRE-JOINED WORD. `gunbc run` takes repeatable
-// `--arg name=value`, and the joining is the transport's business: a caller that handed in the
-// string "root=/tmp/x" would be spelling the separator itself, which is the same positional
-// convention this module exists to own once.
-//
-// THE ROUND TRIP IS DECIDED BY THE DECODER, so it is named rather than assumed: `decode_run_args`
-// in the stage0 driver splits on `split_once('=')` -- the FIRST separator -- and refuses a spec
-// whose name half is empty. Joining here as name + "=" + value therefore reconstructs exactly this
-// pair on the far side, and a VALUE containing "=" survives intact rather than re-splitting into a
-// different name. That is a property of the decoder's rule, not of this carrier being tidy; if that
-// rule ever became last-separator or greedy, this comment is where the disagreement would surface.
-// THE NAME IS SEALED; THE VALUE IS NOT. The value side is safe by the decoder's rule above -- the
-// first "=" has already divided name from value, so everything after it is the value whatever it
-// contains. The NAME side is not, and that asymmetry is the whole reason this carrier is sealed:
-// a name containing "=" REBINDS SILENTLY rather than refusing. `NamedArgument { name:
-// "expected=text", value: "x" }` projects to `--arg expected=text=x`, and the host binds the
-// parameter `expected` with value `text=x` -- a different parameter than the caller named, with no
-// diagnostic anywhere. An empty name is refused by the host, which is a stop rather than a silent
-// rebind, but it is refused LATE, in a child process, as a string; admitting it here makes the
-// refusal local and typed.
-//
-// So construction is the wall (gunbc.design_argument::fail_closed: correctness by construction, not validation) --
-// `sole_constructor` means the only route to a NamedArgument is `admit_named_argument`, which
-// returns a typed refusal rather than a value for a name that cannot round-trip.
 type NamedArgument sole_constructor { name: String, value: String }
 
 type NamedArgumentAdmission
@@ -126,11 +83,6 @@ fn admit_named_argument(name: String, value: String) -> NamedArgumentAdmission {
   }
 }
 
-// A NAME/VALUE PAIR ASKING TO BECOME A NAMED ARGUMENT. The pre-admission shape of the pair above:
-// a caller that has words but not yet a sealed argument asks with this, and the population
-// admission beside the installed-run builder is the only route from a list of requests to admitted
-// arguments. It carries no wall of its own because a request is not an argument -- nothing consumes
-// a request except admission, and a bad one produces no command rather than a malformed option.
 type NamedArgumentRequest { name: String, value: String }
 
 fn named_argument_words(argument: NamedArgument) -> List<InvocationWord> {
@@ -144,14 +96,6 @@ fn named_argument_invocation_words(arguments: List<NamedArgument>) -> List<Invoc
   fold(arguments, init: [], f: (acc, a) => concat(acc, named_argument_words(argument: a)))
 }
 
-// THE ONE `gunbc run` SHAPE. Every route below delegates here rather than carrying a second
-// spelling of the same argv, so there is one place where the order of `run`, the source roots,
-// the entry, the functions, the named arguments and `--claim-run` is decided (gunbc.design_argument::single_authority:
-// interface, realization and policy are three facts, and the argv shape is the interface).
-// `--function` is repeatable on the modeled surface (gunbc.cli_dispatch_surface), so the
-// functions are a POPULATION here: one `--function <name>` pair per member, and an empty
-// population is the no-function run -- `main` for an ordinary run, every `test fn` of the entry
-// under `--claim-run` -- with no second builder deciding that case.
 fn function_invocation_words(functions: List<String>) -> List<InvocationWord> {
   fold(functions, init: [], f: (acc, f) => concat(acc, [LiteralWord { spelling: "--function" }, LiteralWord { spelling: f }]))
 }
@@ -198,18 +142,6 @@ fn gunbc_run_invocation_words(
   )
 }
 
-// THE ALL-CLAIMS-WITNESS COMMAND: `gunbc test` over a caller-supplied list of EXACT claim labels.
-// Every label must already be a claim identity -- a `//<package>:<function>` the caller admits through
-// the label rule (extdeps.bazel.label parse_label/render_label) BEFORE calling this; this builder
-// never widens a witness to a package/`:all` set form (claim_execution_consolidation plan section 2)
-// and does no path surgery. It spells the same word order as gunbc.gunbc_cli_command
-// gunbc_test_batch_invocation_words in its HermeticBatch shape (hermetic is the route default, so it
-// adds no mode word): the verb `test`, then the corpus roots, then the positional claim operands. It
-// lives HERE, in the command-words module, and not as a call into gunbc_cli_command, because that
-// module sits in the same materialization SCC as the contributor-onboarding model; importing it into
-// that model closes the SCC into a cycle and every onboarding claim then reports as unobserved. The
-// pooled Hermetic/Wet/Record builder stays the authority in gunbc_cli_command, pinned by
-// dag/test/claim/gunbc_test_batch_argv_witness.dag; this builder only ever spells that Hermetic shape.
 fn gunbc_test_labels_invocation_words(
   source_roots: List<String>,
   labels: List<String>
@@ -250,16 +182,6 @@ fn gunbc_run_transport_argv_with_arguments(
   )
 }
 
-// THE ONE `gunbc converge` SHAPE. The fleet-converge thin run invokes the pinned gunbc binary
-// with `converge --host <identity>`; before this builder stood beside the run builders, that
-// shape was hand-authored inline at the thin-invocation bind (gunbc.fleet.fleet_converge_apply
-// fleet_converge_thin_invocation), a second authoring surface for a gunbc subcommand's argv —
-// the same two-authorities defect the run builders dissolved. The order of `converge`, the
-// `--host` flag and the identity is decided HERE and nowhere else (gunbc.design_argument::single_authority: the argv
-// shape is the interface). The program word is not part of the shape: the run builders start at
-// the subcommand and the realization that needs a program word composes it with
-// gunbc_bin_name, so an emitted step and an argv projection cannot disagree about flags while
-// agreeing about the binary.
 fn gunbc_converge_invocation_words(host: String) -> List<InvocationWord> {
   [LiteralWord { spelling: "converge" }, LiteralWord { spelling: "--host" }, LiteralWord { spelling: host }]
 }

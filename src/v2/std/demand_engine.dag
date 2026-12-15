@@ -10,30 +10,6 @@ import v2.std.text { String }
 import std.materialization_ladder { DemandNature, FreshEffect, IdempotentEffect, PureComputation, WorldRead, nature_eq }
 import std.judgment_contract { DemandIdentity, demand_identity_canonical }
 
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-// THE ONE DEMAND ENGINE -- AVAILABILITY, NOT SCHEDULING
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-//
-// The engine answers ONE question: which demands are ready. It does not decide what a demand
-// MEANS (that is the judgment's own evaluation), it does not decide WHERE work runs (that is
-// realization), and it does not decide whether a result may be reused across runs (that is
-// materialization). Those three are separate authorities and each is consumed here by its own
-// carrier: DemandIdentity keys, DemandNature admits sharing, and a caller-supplied lease answers
-// capacity.
-//
-// WHY THERE ARE NO LAYERS HERE. `v2.std.dependency` already carries `topological_layers` and
-// `ReadinessLayer`, and this engine deliberately does not call them. A layer is a BATCH: it makes
-// a demand wait for every peer in its layer rather than for its own prerequisites, so with
-// A1 -> B and an independent slow A2 in the same layer, B waits for A2 although nothing it needs
-// comes from A2. Readiness is per-demand and is recomputed on every completion; the discriminating
-// case is witnessed rather than asserted (see the diamond and independent-peer claims).
-//
-// THE ENGINE IS GENERIC IN THE RESULT VALUE AND NOTHING ELSE. Subjects are DemandIdentity, whose
-// canonical encoding is length-prefixed and injective (std.judgment_contract
-// demand_identity_canonical), so identity equality and the stable dispatch order are the SAME
-// authority rather than two. A second comparison written here would be the fork that makes two
-// runs disagree about which demand is "next".
-
 fn demand_identity_key(id: DemandIdentity) -> String {
   demand_identity_canonical(demand: id) as String
 }
@@ -42,15 +18,6 @@ fn demand_identity_eq(a: DemandIdentity, b: DemandIdentity) -> Bool {
   demand_identity_key(id: a) == demand_identity_key(id: b)
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-// TYPED BLOCKED STATES: NINE DISTINCT CAUSES, NEVER ONE BOOLEAN
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-//
-// "Not ready" fuses a cycle, a missing edge, a refused prerequisite and an unadmitted lease into
-// one word, and those four demand four different operator actions: fix the program, fix the
-// derivation, read the upstream diagnostic, add capacity. A single boolean would report all four
-// identically, which is the conflation gunbc.design_argument::fail_closed forbids -- so each is its own arm and each
-// is separately reachable.
 type DemandBlockedCause
   = BlockedByCycle { members: List<DemandIdentity> }
   | BlockedByMissingEdge { prerequisite: DemandIdentity }
@@ -72,10 +39,6 @@ fn demand_blocked_cause_text(c: DemandBlockedCause) -> String {
   }
 }
 
-// AVAILABILITY IS THE RELEASING STATE, AND IT IS NOT "FINISHED". A refused demand is FINISHED and
-// never releases its dependents; an available demand carries the exact admitted result contract.
-// The distinction is the whole reason `DemandRefused` is not an arm of `DemandAvailable` with an
-// error value inside it: a dependent that could read a refusal as a value would proceed on it.
 type DemandState<V>
   = DemandWaiting
   | DemandReady
@@ -143,13 +106,6 @@ fn demand_state_is_running<V>(s: DemandState<V>) -> Bool {
   }
 }
 
-// A demand is SETTLED when it will not change again without new work: available or refused. The
-// predicate exists because "done" and "available" are different questions and only one of them
-// releases a dependent.
-// A CYCLE IS A PROPERTY OF THE RELATION SET, NOT OF A MOMENT. The relations are fixed once the
-// plan is sealed, so a demand either sits on a cycle for the whole run or never does -- and
-// re-deciding that on every readiness derivation would pay a transitive walk per completion for an
-// answer that cannot have changed. The verdict is taken once, at seal, and carried.
 fn demand_state_is_cycle_blocked<V>(s: DemandState<V>) -> Bool {
   match s {
     DemandBlocked { cause: c } =>
@@ -173,9 +129,6 @@ fn demand_state_is_cycle_blocked<V>(s: DemandState<V>) -> Bool {
   }
 }
 
-// A KEY CONFLICT IS ALSO A VERDICT FOR THE WHOLE RUN. The key was requested under two different
-// natures, so it does not name one demand and no later lifecycle step can make it name one again:
-// readiness, seal and settlement each carry it rather than re-deriving over it.
 fn demand_state_is_key_conflict<V>(s: DemandState<V>) -> Bool {
   match s {
     DemandBlocked { cause: c } =>
@@ -199,8 +152,6 @@ fn demand_state_is_key_conflict<V>(s: DemandState<V>) -> Bool {
   }
 }
 
-// A dependent reads a key-conflicted prerequisite as refused: its value can no longer be trusted to
-// answer the demand the dependent named, so waiting on it would be a stall with no cause.
 fn demand_state_refuses_dependents<V>(s: DemandState<V>) -> Bool {
   demand_state_is_refused(s: s) || demand_state_is_key_conflict(s: s)
 }
@@ -223,9 +174,6 @@ fn demand_state_is_blocked<V>(s: DemandState<V>) -> Bool {
   }
 }
 
-// A VERDICT THAT OUTLIVES THE PRODUCTION UNDER IT. A production may finish after its own key was found
-// conflicted or after a prerequisite it read refused; its report is counted, but its result answers no
-// demand that still stands, so it does not replace the verdict.
 fn demand_state_stands_over_a_report<V>(s: DemandState<V>) -> Bool {
   match s {
     DemandBlocked { cause: c } =>
@@ -249,15 +197,6 @@ fn demand_state_stands_over_a_report<V>(s: DemandState<V>) -> Bool {
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-// THE ENTRY: ONE PRODUCTION, MANY ATTACHMENTS
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-//
-// `attachments` is not bookkeeping for a report. It is the evidence that in-flight sharing HELD:
-// one equal share-admitted demand requested five times must show one entry with four attachments,
-// and the mutation that breaks sharing shows five entries. A count of entries alone cannot tell
-// those apart from a run that was only asked once, which is why the requests are counted on the
-// entry that served them.
 type DemandEntry<V> {
   identity: DemandIdentity
   nature: DemandNature
@@ -278,54 +217,6 @@ fn demand_entry_new<V>(identity: DemandIdentity, nature: DemandNature) -> Demand
   }
 }
 
-// `readiness_computations` is not instrumentation riding along -- it is the only thing that makes
-// the engine's central law CHECKABLE from outside. "A completion re-evaluates its DIRECT dependents"
-// and "a completion rescans the graph" reach identical final states; a rescan is merely slower, and
-// slower is not something a witness over values can observe. Counting derivations makes the
-// difference observable: settling a demand that has one dependent among fifty unrelated demands must
-// cost ONE readiness derivation, not fifty-one.
-//
-// IT COUNTS DERIVATIONS, AND `entries_visited` COUNTS THE OTHER HALF. A derivation count cannot see a
-// whole-population WALK, so the law's locality claim was checkable only for the part it happened to
-// measure. entries_visited counts entries the settle path actually walks, which is what makes the
-// remaining population cost observable rather than asserted absent.
-// REVERSE AND FORWARD ADJACENCY, DERIVED AT THE ONE MUTATION POINT. `relations` stays the authority
-// for what depends on what; these two maps are the same fact keyed for the direction each consumer
-// asks in, maintained only inside demand_engine_relate, which is the single site a relation enters.
-//
-// THEY ARE NOT A SECOND AUTHORITY, and the distinction matters (gunbc.design_argument::single_authority). Nothing writes a
-// relation into the index that does not go into the list in the same call, and no reader consults the
-// index for a question the list would answer differently -- the index cannot drift because there is
-// no second writer. What it removes is a SCAN: locating a demand's dependents was a filter over the
-// whole relation population, which is the work the engine's own law claims it does not do.
-//
-// WHY THAT WAS A REAL DEFECT AND NOT A MICRO-OPTIMISATION. The law is "a completion re-evaluates its
-// DIRECT dependents". The header below used to admit, in its own words, that the counter "counts
-// DERIVATIONS, not entries visited" and that "locating the dependents is a scan of the relation list"
-// -- so a whole-population scan was invisible to the only check that bounds this. Settling one demand
-// among N unrelated ones did O(relations) work and reported one derivation. That is a locality claim
-// the implementation did not hold, and at the seven's scale it was survivable while at all-native
-// scale it is not.
-// ENTRIES ARE KEYED, AND THEIR ORDER IS A SEPARATE FACT. `entries` answers "what is the state of THIS
-// demand" in one lookup, which is the question settlement asks; `entry_order` preserves the insertion
-// order the whole-population passes and receipts need. Splitting them is what lets a completion touch
-// its own entry and its direct dependents instead of rewriting the population to change one state.
-//
-// WHAT THIS MAKES TRUE THAT WAS NOT. The law is "a completion re-evaluates its DIRECT dependents". With
-// a persistent LIST as the store, updating one entry is inherently a walk of every entry, so settling a
-// demand among N unrelated ones visited O(N) entries twice over -- measured at 10 entry visits in a
-// 5-demand graph and 90 in a 45-demand graph, same out-degree. The population passes that REMAIN are
-// the ones the law does not claim are local: seal validates every demand, and reevaluate recomputes
-// every readiness.
-//
-// THE CLAIM IS AT THE ENTRY-VISITATION GRAIN AND NOT AT WALL TIME, and the distinction is not
-// pedantry. What the counter establishes is that settlement visits the settled entry and its direct
-// dependents and NOTHING ELSE -- the semantic full-population scan is gone. It does not establish
-// constant-time operations: a keyed persistent map may still carry population-dependent internal cost
-// such as tree depth, and an ordered ready set may carry logarithmic insertion. "Costs its out-degree,
-// not the graph" is sound as a statement about GRAPH WORK; "O(out-degree) wall time" would claim more
-// than this evidence supports, and stating the stronger thing is the rung inflation DESIGN section
-// gunbc.design_argument::guarantee_ladder (rung honesty) names.
 type DemandEngine<V> {
   entries: Map<DemandIdentity, DemandEntry<V>>
   entry_order: List<DemandIdentity>
@@ -339,11 +230,6 @@ type DemandEngine<V> {
   entries_visited: Int
 }
 
-// THE STORE'S VALUE TYPE SURVIVES ONLY THROUGH A DECLARED PARAMETER. map_lookup answers Optional<V> over
-// the map's own value generic, and a value destructured straight out of it does not carry DemandEntry<V>
-// through a FIELD READ -- the same erasure that makes an inline `aggregate.fields` a runtime type error
-// elsewhere in this corpus. Naming the parameter restores it, so every entry rewrite below goes through
-// one of these two.
 fn demand_entry_state<V>(entry: DemandEntry<V>) -> DemandState<V> {
   entry.state
 }
@@ -374,8 +260,6 @@ fn demand_entry_produced<V>(entry: DemandEntry<V>, state: DemandState<V>) -> Dem
   }
 }
 
-// A SETTLEMENT IS THE PRODUCER'S REPORT, AND ONLY THE PRODUCER MOVES THE SEAT. The seat is held exactly
-// while the producer last reported running, whatever verdict the demand's state carries meanwhile.
 fn demand_entry_settled<V>(entry: DemandEntry<V>, state: DemandState<V>, reported: DemandState<V>) -> DemandEntry<V> {
   DemandEntry {
     identity: entry.identity,
@@ -417,11 +301,6 @@ fn demand_engine_entry<V>(e: DemandEngine<V>, id: DemandIdentity) -> Optional<De
   map_lookup(m: e.entries, key: id)
 }
 
-// A WHOLE-POPULATION REWRITE, NAMED SO IT CANNOT HIDE. Seal and reevaluate legitimately touch every
-// demand -- seal validates the graph once, reevaluate recomputes every readiness -- and the law does not
-// claim either is local. Routing both through one named helper is what keeps a THIRD such pass from
-// appearing inside a function that is supposed to be local: a reader looking for population cost greps
-// for this name.
 fn demand_engine_entries_mapped<V>(
   e: DemandEngine<V>,
   f: fn(DemandEntry<V>) -> DemandEntry<V>
@@ -438,8 +317,6 @@ fn demand_engine_entries_mapped<V>(
   )
 }
 
-// THE POPULATION, IN INSERTION ORDER. Every whole-population pass goes through this one reader, so a
-// pass that should be local is visible as a call to it rather than hidden in a fold over the store.
 fn demand_engine_all_entries<V>(e: DemandEngine<V>) -> List<DemandEntry<V>> {
   fold_list(
     xs: e.entry_order,
@@ -460,11 +337,6 @@ fn demand_engine_has<V>(e: DemandEngine<V>, id: DemandIdentity) -> Bool {
   }
 }
 
-// SHARE ADMISSION IS READ OFF THE DEMAND'S NATURE, NOT DECIDED HERE. A fresh effect is never
-// attached in flight and never served from a prior result -- two invocations of a non-idempotent
-// effect are two different facts about the world, and collapsing them is the silent wrongness
-// gunbc.design_argument::fail_closed forbids. A world read shares only when it declared a staleness envelope,
-// because without one there is no statement of how long the read stays true.
 fn demand_nature_admits_sharing(nature: DemandNature) -> Bool {
   match nature {
     PureComputation => true
@@ -474,17 +346,6 @@ fn demand_nature_admits_sharing(nature: DemandNature) -> Bool {
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-// REQUESTING A DEMAND: THE ONLY DOOR THAT CREATES A PRODUCTION
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-//
-// A request for a demand that is already present and share-admitted ATTACHES: the production count
-// stays where it is and the attachment count rises. That is what makes "one equal share-admitted
-// demand is produced once" a fact about the structure rather than a hope about call order.
-//
-// A FRESH EFFECT REQUESTED AGAIN IS A SECOND PRODUCTION, and it is recorded on the same entry
-// rather than as a second keyed demand: the key names the judgment, and two fresh invocations of
-// one judgment are two productions of it, not two judgments.
 fn demand_engine_request<V>(
   e: DemandEngine<V>,
   id: DemandIdentity,
@@ -551,15 +412,6 @@ fn demand_engine_request<V>(
   }
 }
 
-// ONE KEY, TWO NATURES. Sharing is decided by the nature, so an entry may answer a request only when
-// the request declares the SAME complete nature: comparing either side's sharing permission alone
-// would attach a fresh effect to a pure entry in one order and a pure request to a fresh entry in the
-// other, and Pure and Idempotent both share while being different contracts. The comparison is the
-// ladder's own nature_eq, not a second one written here. The entry leaves the ready order, its direct
-// dependents are re-derived (they now read a refused prerequisite), and the conflict stands for the
-// rest of the run -- including over a result that was already available, which is no longer a
-// trustworthy answer for either demand. A production already running keeps its seat: the conflict is a
-// verdict about the key, not the end of the work, and the seat is released when that production reports.
 fn demand_engine_key_conflict<V>(
   e: DemandEngine<V>,
   existing: DemandEntry<V>,
@@ -648,15 +500,6 @@ fn demand_engine_dependents<V>(e: DemandEngine<V>, id: DemandIdentity) -> List<D
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-// CYCLE DETECTION: BOUNDED, BECAUSE THE SUBSTRATE IS
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-//
-// The walk carries the path it came by and refuses on re-entry. It is bounded by the entry count
-// rather than by a recursion the substrate would have to prove terminating over an arbitrary
-// graph: a walk that has taken more steps than there are demands has necessarily revisited one
-// (gunbc.design_argument::closed_grounded_substrate -- execution is bounded and forward, so the bound is supplied rather than
-// discovered).
 fn demand_reaches<V>(
   e: DemandEngine<V>,
   from: DemandIdentity,
@@ -679,22 +522,6 @@ fn demand_in_cycle<V>(e: DemandEngine<V>, id: DemandIdentity) -> Bool {
   demand_reaches(e: e, from: id, target: id, fuel: length(xs: e.entry_order) + 1)
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-// READINESS IS DERIVED FROM THE PREREQUISITES' STATES, EVERY TIME
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-//
-// The order of the checks is load-bearing and is not stylistic. A demand inside a cycle also has
-// an unavailable prerequisite, and a demand whose prerequisite refused also has one that is not
-// available -- so if `waiting` were tested first, every distinguishable cause would collapse into
-// it and the nine typed states above would be decoration. The most specific cause is decided
-// first, and the residual "not yet" is last.
-//
-// A SETTLED DEMAND KEEPS ITS OWN STATE. Recomputing readiness for something already available
-// would discard the value it carries.
-//
-// A DEMAND WHOSE PRODUCTION HOLDS A SEAT KEEPS ITS LIFECYCLE STATE unless a prerequisite now blocks it.
-// Re-deriving it to ready would offer a second admission for work already in flight; a block is a
-// verdict on the demand and lands, while the seat stays with the production until it reports.
 fn demand_readiness<V>(e: DemandEngine<V>, id: DemandIdentity) -> DemandState<V> {
   match demand_engine_entry(e: e, id: id) {
     Absent => DemandBlocked { cause: BlockedNoDemand }
@@ -748,14 +575,6 @@ fn demand_readiness_from_prerequisites<V>(e: DemandEngine<V>, id: DemandIdentity
   }
 }
 
-// RE-EVALUATION IS TOTAL OVER THE ENTRIES AND IS APPLIED AFTER EVERY COMPLETION, which is what
-// makes the queue LIVE rather than a plan computed once. A demand becomes ready the moment its own
-// last prerequisite lands, not when some batch containing it closes.
-// SEALING IS THE PLAN-TIME PASS AND IT RUNS ONCE. It marks every demand that sits on a cycle, then
-// derives readiness for the whole population to find the roots. After this, readiness is only ever
-// derived for the DIRECT dependents of something that just settled -- see demand_engine_settle,
-// where the cost of a completion is bounded by that demand's out-degree rather than by the size of
-// the graph.
 fn demand_engine_seal<V>(e: DemandEngine<V>) -> DemandEngine<V> {
   demand_engine_reevaluate(
     e: DemandEngine {
@@ -793,9 +612,6 @@ fn demand_engine_reevaluate<V>(e: DemandEngine<V>) -> DemandEngine<V> {
   demand_engine_republish_ready(e: demand_engine_reevaluated_states(e: e))
 }
 
-// THE ORDER AND THE COUNT REPUBLISHED FROM STATES JUST DECIDED. Only the two whole-population passes
-// reach this; it is the one place a full rebuild is admitted, and it is named so a local function
-// cannot reach for it by accident.
 fn demand_engine_republish_ready<V>(e: DemandEngine<V>) -> DemandEngine<V> {
   DemandEngine {
     entries: e.entries,
@@ -838,28 +654,6 @@ fn demand_engine_reevaluated_states<V>(e: DemandEngine<V>) -> DemandEngine<V> {
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-// THE ONE READY QUEUE, IN ONE STABLE ORDER
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-//
-// The order is the canonical demand key and nothing else. Insertion order would make the queue a
-// function of how the closure happened to be walked, so two runs over one program could complete
-// in two orders and neither would be wrong -- which makes a completion-order receipt useless as
-// evidence. Keying the order to the identity makes the order re-derivable from the demands alone.
-// THE ORDER KEY AS A NAMED FUNCTION, NOT AN INLINE LAMBDA. `sort_by` takes a callable, and an
-// inline lambda reaches the Rust realization as a closure whose parameter type has nothing to
-// infer from, so the emitted crate refuses to compile. Naming it gives the callee a declared
-// signature at the point the realization needs one, which is what v2.std.compilers.compilation_unit
-// already does with node_sort_key.
-// THE READY ORDER IS MAINTAINED, NOT REDERIVED. demand_engine_next needs one thing -- the canonical
-// FIRST ready identity -- and it used to get it by filtering every entry and sorting the survivors, on
-// every admission. That is the same defect settlement had: a whole-population pass behind a question
-// about one demand. The order here is canonical (v2.std.demand_engine demand_queue_sort_key), so the
-// head is the answer and reading it is one inspection.
-//
-// CANONICAL AND NOT ARRIVAL-ORDERED, deliberately: two runs of one closure must admit in one order, and
-// an order that depended on which prerequisite happened to settle last would make the completion receipt
-// unreproducible.
 fn demand_ready_insert(ready: List<DemandIdentity>, id: DemandIdentity) -> List<DemandIdentity> {
   if contains(xs: ready, item: id, eq: fn(a, b) { demand_identity_eq(a: a, b: b) }) {
     ready
@@ -872,9 +666,6 @@ fn demand_ready_remove(ready: List<DemandIdentity>, id: DemandIdentity) -> List<
   filter(xs: ready, predicate: fn(candidate) { !demand_identity_eq(a: candidate, b: id) })
 }
 
-// ONE IDENTITY'S MEMBERSHIP, DECIDED BY ITS STATE. A demand is in the ready order exactly while its
-// state says ready -- so a settled, refused or blocked demand leaves, and a dependent that just became
-// ready enters. Both directions matter: a stale member would be admitted after it had already settled.
 fn demand_ready_sync<V>(
   ready: List<DemandIdentity>,
   id: DemandIdentity,
@@ -887,34 +678,6 @@ fn demand_ready_sync<V>(
   }
 }
 
-// IN FLIGHT IS A DELTA, NOT A SCAN -- and the scan it replaces could not have answered anything else.
-// demand_engine_in_flight filtered every entry for DemandRunning to compute a constant zero on every
-// admission, because NO PRODUCER IN THIS CORPUS SETS THAT STATE.
-//
-// DemandRunning IS THEREFORE A DECLARED FRONTIER, NOT LIVE VOCABULARY, and saying so is the point: a
-// variant nothing produces is the same unconsumed declaration (gunbc.design_argument::consumption) as the inspection
-// counter deleted from this module one commit ago, and it deserves the same treatment rather than a
-// quiet pass because it happens to sit in a coproduct.
-//
-// ITS NAMED PRODUCER, AND WHY THAT PRODUCER CANNOT EXIST YET. The seat vocabulary is real and consumed
-// -- demand_lease_admits asks the caller's offer whether an admitted demand obtains a lease -- but
-// admission does not RECORD that a demand went in flight, because demand_engine_next answers a
-// DemandAdmission and not an engine. Nothing it could write would reach a caller. So the producer is
-// the admission path returning the engine it changed, which is the SAME structural gap that made an
-// inspection counter unreadable: one missing return, two dangling declarations.
-//
-// TRIGGER: multi-seat realization. With one seat the driver executes immediately after admission and
-// no demand is ever observably in flight, so the state has nothing to mark; with more than one, the
-// admission must mark it and settlement must clear it, and the delta below is what clears it.
-//
-// IT STAYS DERIVED RATHER THAN HARDCODED for the same reason. Returning 0 with a comment would be
-// correct today and a fail-open the moment that producer lands -- admitting past the seat count because
-// the count was a literal -- and the delta costs nothing while the frontier stands.
-//
-// IT IS DERIVED FROM THE ENTRY'S SEAT, NOT FROM ITS STATE. A verdict (a key conflict, a refused
-// prerequisite) can replace a running demand's state while its production is still underway; reading
-// the seat off the state would release it at the verdict and lose it at the report. Only the producer's
-// own report moves the seat (demand_entry_settled).
 fn demand_in_flight_delta(before: Bool, after: Bool) -> Int {
   if after {
     if before { 0 } else { 1 }
@@ -931,9 +694,6 @@ fn demand_engine_ready_queue<V>(e: DemandEngine<V>) -> List<DemandIdentity> {
   e.ready
 }
 
-// THE WHOLE-POPULATION DERIVATION, KEPT FOR THE PASSES THAT ARE ALLOWED ONE. Seal and reevaluate decide
-// every demand's readiness, so they rebuild the order from the states they just computed; nothing else
-// calls this.
 fn demand_ready_rebuild<V>(e: DemandEngine<V>) -> List<DemandIdentity> {
   list_map(
     xs: filter(xs: demand_engine_all_entries(e: e), predicate: fn(entry) { demand_state_is_ready(s: entry.state) }),
@@ -945,15 +705,6 @@ fn demand_in_flight_rebuild<V>(e: DemandEngine<V>) -> Int {
   length(xs: filter(xs: demand_engine_all_entries(e: e), predicate: fn(entry) { demand_entry_holds_seat(entry: entry) }))
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-// DISPATCH: ONE POLICY, AND CAPACITY IS ANSWERED BY THE CALLER
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-//
-// The engine does not observe CPUs, read cgroups or choose a width. It asks the supplied offer
-// whether this demand's requirements obtain a lease, and leaves an unadmittable demand READY --
-// not blocked, not dropped, not run anyway. That is the boundary between the engine and
-// realization: the engine knows the demand is ready, and realization knows whether there is a
-// seat for it. Putting a width here would be the authored-width control the program deletes.
 type DemandLeaseOffer {
   seats: Int
 }
@@ -966,9 +717,6 @@ fn demand_engine_in_flight<V>(e: DemandEngine<V>) -> Int {
   e.in_flight
 }
 
-// The next demand to admit: the head of the stable queue, but only if a seat is available. The
-// ABSENCE of an admission is itself typed -- BlockedWaitingForCapacity -- rather than an empty
-// result a caller could read as "nothing left to do".
 type DemandAdmission
   = DemandAdmitted { identity: DemandIdentity }
   | DemandNotAdmitted { cause: DemandBlockedCause }
@@ -985,22 +733,6 @@ fn demand_engine_next<V>(e: DemandEngine<V>, offer: DemandLeaseOffer) -> DemandA
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-// COMPLETION
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-//
-// Settling a demand appends it to the completion order and re-derives readiness for its DIRECT
-// DEPENDENTS ONLY -- not for the population. That bound is the engine's central law, not an
-// optimization of it: a completion costs the settling demand's out-degree, so a graph of ten
-// thousand independent demands costs the same per completion as a graph of ten, and readiness
-// cannot drift for a demand nothing just satisfied. `readiness_computations` is what makes the
-// bound checkable from outside, since a rescan would reach the same final states. The completion order is recorded rather than derived afterwards because it is the
-// receipt the A/B cutover compares: two runs of one closure must complete in one order, and an
-// order reconstructed from final states has already lost it.
-//
-// A production that completes after its key was found conflicted, or after a prerequisite it read
-// refused, still counts as produced and releases its seat, but its result does not replace the verdict
-// (demand_state_stands_over_a_report).
 fn demand_engine_settle<V>(
   e: DemandEngine<V>,
   id: DemandIdentity,
@@ -1043,9 +775,6 @@ fn demand_engine_settle<V>(
   }
 }
 
-// THE SETTLED DEMAND'S OWN ENTRY, and nothing else. One lookup, one insert: the productions counter
-// advances because a settlement is a production, and a demand the store does not hold is left alone
-// rather than invented.
 fn demand_engine_settle_entry<V>(
   e: DemandEngine<V>,
   id: DemandIdentity,
@@ -1059,13 +788,6 @@ fn demand_engine_settle_entry<V>(
   }
 }
 
-// THE DIRECT DEPENDENTS, AND ONLY THEY. This is the law's whole content: a completion re-derives
-// readiness for the demands that named it as a prerequisite, so the work is its OUT-DEGREE and the
-// unrelated population is never read. Replacing the previous population rewrite with this is what makes
-// that claim true rather than merely stated -- the fold is over `ids`, which came from the keyed
-// reverse-adjacency index, so nothing here is proportional to the number of demands in flight elsewhere.
-// EACH DIRECT DEPENDENT'S MEMBERSHIP FOLLOWS ITS NEW STATE, and the fold is over `ids` -- the
-// out-degree -- so the unrelated population is never consulted here either.
 fn demand_ready_sync_many<V>(
   e: DemandEngine<V>,
   ready: List<DemandIdentity>,
@@ -1105,13 +827,6 @@ fn demand_engine_completion_keys<V>(e: DemandEngine<V>) -> List<String> {
   list_map(xs: e.completion_order, f: fn(id) { demand_identity_key(id: id) })
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-// DEMAND CLOSURE: UNDEMANDED JUDGMENTS NEVER RUN
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-//
-// Evaluation starts from requested targets and pulls transitively. A judgment nothing asked for
-// does not enter lookup, readiness or realization -- so a corpus-wide fold that "prepares
-// everything first" is not an optimization of this engine, it is outside it.
 fn demand_closure_step<V>(
   e: DemandEngine<V>,
   frontier: List<DemandIdentity>,

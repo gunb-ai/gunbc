@@ -30,22 +30,6 @@ import v2.test.claim.compiler.infer_record_construct_field_inhabitance_witness {
   rcf_read_in
 }
 
-// A TYPE VARIABLE UNDECIDES ONLY ITS OWN POSITION; A CONCRETE SIBLING IS STILL JUDGED.
-//
-// v2.std.inhabitance inhabitance_pair_undecidable_reason used to make the WHOLE declared/produced pair
-// UndecidableGenericFormal as soon as either side mentioned a type variable anywhere; it now judges the
-// sibling positions (inhabitance_positions_disagree), and a disagreeing sibling wins over the undecided
-// position. v1's counterpart is v1.compiler.infer application_arguments_inhabitance; the relation is mirrored,
-// not imported.
-//
-// TWO LAYERS, because the whole-pair abstention is reached only where an obligation carries variables
-// (call-argument formals not yet instantiated, fold members and carriers). THE RELATION CLAIMS pin the
-// pair judgment at its interface with supplied nodes: the RED is Pair<T, String> declared against
-// Pair<T, Int> produced, Undecidable before the change and Refused after. THE SOURCE-ROUTE CLAIMS are
-// controls that refuse BEFORE the change too: infer_judge_generic_formal instantiates per position
-// (infer_match_generic_formal) ahead of the pair judgment, so a call-site specimen is the sibling that
-// already judges per position, not the discriminator.
-
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data skp_types_source: String = "module std.types\n\nimport std.algebra { FreeMonoid }\n\ntype List<element> = FreeMonoid<element>\n\ntype Pair<A, B> = Mk { first: A, second: B }\n"
@@ -116,7 +100,6 @@ test fn skp_call_argument_with_a_variable_and_agreeing_siblings_is_accepted_hold
   skp_accepted(subject: "gunbc.skp_control")
 }
 
-// THE RELATION CLAIMS: declared_type_inhabitance over supplied nodes, T a variable of the obligation.
 fn skp_pair_of(first: Node, second: Node) -> Node {
   node_synthetic(
     kind: TypeNode { connective: Instantiation },
@@ -191,8 +174,6 @@ test fn skp_relation_concrete_mismatch_nested_beside_a_variable_refuses_holds() 
   )
 }
 
-// THE CONTROLS: agreeing concrete positions beside a variable stay UNDECIDED (never Inhabits, never Refused),
-// and a variable against a concrete type with every sibling agreeing stays undecided too.
 test fn skp_relation_variable_with_agreeing_siblings_stays_undecided_holds() -> Bool {
   skp_undecided(
     declared: skp_pair_of(first: skp_atom(identity: ^skp_t), second: skp_atom(identity: ^dag_binding_type_int)),

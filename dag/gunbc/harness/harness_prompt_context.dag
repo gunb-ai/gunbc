@@ -5,19 +5,6 @@ import std.decl_ref { DeclarationRef }
 import std.content_hash { content_hash_atom }
 import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 
-// A PROMPT IS A PROJECTION OF AN ADMITTED CONTEXT SNAPSHOT, not an authority and never an authored
-// string handed across a boundary (scoped review against 81e7c779, 2026-09-29; invariant repairs
-// from review 5358022153). This module models the snapshot and its inputs; provider envelopes
-// project from the plan LATE, and the digest receipts make "what the model was told"
-// reconstructable from durable inputs after any restart. WHAT THE TYPES GUARD AND WHAT THEY DO
-// NOT: input provenance, standing, and revision are typed; segment CONTENT is rendered prose,
-// digested but not structured. The value is that inputs are typed and revisioned -- a stale
-// authority revision invalidates the render, a withdrawn item cannot render -- not that the prose
-// is machine-checked. Semantic contradiction between two free-text inputs is not inferred here; a
-// conflict must be typed to refuse.
-//
-// THE STANDING OF A CONTEXT ITEM. Withdrawn exists so a retracted assumption cannot linger in a
-// conversation cache and resurface as a fact: it is a first-class state, not a deletion.
 type ContextStanding
   = EstablishedObservation
   | DerivedConclusion
@@ -39,11 +26,6 @@ fn context_standing_key(standing: ContextStanding) -> String {
   }
 }
 
-// THE TYPED PROMPT INPUT. Every segment of a rendered prompt traces to one of these; an input
-// carries the REVISION of its authority so a changed authority invalidates any snapshot that
-// consumed it, rather than the old render silently persisting. required marks the undroppable
-// population (active work contract, latest instruction, unresolved guidance, owner rulings, the
-// current revision); compaction and assembly both refuse rather than lose one.
 type PromptInput
   = AuthorityInput { declaration: DeclarationRef, revision: String, required: Bool }
   | WorkContractInput { node: RoadmapNodeId, revision: String, required: Bool }
@@ -52,10 +34,6 @@ type PromptInput
   | GuidanceInput { receipt_identity: String, resolved: Bool, required: Bool }
   | DerivedConclusionInput { conclusion_key: String, grounds: List<DeclarationRef>, required: Bool }
 
-// THE CANONICAL PREIMAGE IS LENGTH-PREFIXED, never separator-joined (review 5358022153): a field
-// containing a separator cannot manufacture the same preimage as another field sequence, and every
-// semantic field -- standing, resolution, requiredness -- participates, so a Hypothesis that
-// becomes an EstablishedObservation is a DIFFERENT input, not the same one restated.
 fn prompt_field_enc(s: String) -> String {
   join([to_string(value: string_length(s: s)), ":", s], "")
 }
@@ -123,9 +101,6 @@ fn prompt_input_is_withdrawn(input: PromptInput) -> Bool {
   }
 }
 
-// THE SNAPSHOT: one immutable binding of inputs to an attempt lineage at an epoch and a source
-// revision. The alignment probes of one checkpoint share a snapshot identity and receive different
-// PROJECTIONS of it; they never share an undifferentiated conversation.
 type PromptContextSnapshot {
   attempt_lineage: String
   epoch: Int
@@ -146,9 +121,6 @@ fn prompt_snapshot_digest(snapshot: PromptContextSnapshot) -> String {
   ], "") as NonEmptyStr).digest as String
 }
 
-// A RENDERED SEGMENT: typed source, declared purpose, and the content digested at render time.
-// required is derived from the source input, never asserted beside it, so a segment cannot claim
-// undroppability its source does not have.
 type PromptSegment {
   purpose: String
   source: PromptInput
@@ -175,10 +147,6 @@ type PromptPlan {
   ordered_segments: List<PromptSegment>
 }
 
-// THE ASSEMBLY REFUSALS, one per way the join can lie (review 5358022153). Assembly is an exact
-// join between the snapshot's eligible inputs and their renderings: a plan exists only when every
-// non-withdrawn input rendered exactly once, no withdrawn input rendered at all, and no segment's
-// source is foreign to the snapshot.
 type PromptAssemblyRefusal
   = RequiredSourceUnrendered { input_key: String }
   | MissingRendering { input_key: String }
@@ -232,9 +200,6 @@ fn prompt_assembly_input_fold(
   }
 }
 
-// THE ASSEMBLY LAW: the plan's ordered segments are derived from the snapshot's input order -- the
-// caller's render order cannot reorder the prompt. Withdrawn inputs produce ZERO segments. Any
-// refusal at all refuses the plan; there is no partial prompt.
 fn prompt_plan_assemble(
   snapshot: PromptContextSnapshot,
   rendered: List<PromptSegment>,
@@ -261,11 +226,6 @@ fn prompt_plan_assemble(
   }
 }
 
-// EXACT PROMPT BOUNDARIES (review 5358022153). Each extent names its source input and the rendered
-// span. The basis is declared honestly: the substrate's string_length counts characters for
-// non-ASCII text, so until a UTF-8 byte primitive exists the durable basis is char-count -- the
-// field is what keeps a future byte-exact realization distinguishable from this fallback rather
-// than silently reinterpreting old extents.
 type SemanticPromptExtent {
   source_input_key: String
   start: Int
@@ -308,9 +268,6 @@ fn semantic_prompt_render(plan: PromptPlan) -> SemanticPromptArtifact {
   }
 }
 
-// THE PROVIDER PROJECTION'S OWN ARTIFACT: the semantic digest is shared across providers; the wire
-// digest is over the exact request bytes of THIS envelope, so an Anthropic and an OpenAI rendering
-// of one plan share a semantic identity and never share a wire identity.
 type ProviderPromptArtifact {
   semantic_digest: String
   provider_projection: String
@@ -327,9 +284,6 @@ fn provider_prompt_artifact(semantic: SemanticPromptArtifact, provider_projectio
   }
 }
 
-// THE RENDER RECEIPT, one per provider projection: which snapshot, which inputs, and the digests
-// of exactly what rendered. Cache-hit and cache-miss renders of the same plan must produce the
-// same semantic digest -- residency is a performance fact, never part of correctness.
 type PromptRenderReceipt {
   plan_snapshot_digest: String
   input_digests: List<String>

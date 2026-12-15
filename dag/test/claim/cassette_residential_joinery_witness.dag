@@ -14,7 +14,7 @@ test fn rear_bank_has_bed_sized_interfaces_and_separate_socket_retention() -> Bo
  RearFanGeometry {bank:b}=>match rear_assembly(bank:b,dock_holders:tray_dock_holders()) {
  RearAssemblyUnsupportedBank=>false RearAssemblyMountRefused=>false
  RearAssemblyGeometry {parts:p,interfaces:i}=>{
- let tray=filter(printed_parts(),p=>p.id=="P1"||p.id=="P2"||p.id=="P3"||p.id=="P4")
+ let tray=filter(printed_parts(),p=>p.id=="P1"||p.id=="P2"||p.id=="P3"||p.id=="P4"||string_contains(s:p.id,pattern:"BOARD-M3-"))
  count(p)==13 && review_model_checks(parts:concat(tray,p),interfaces:i) && any(i,j=>j.id=="fan-and-guard-140"&&j.quantity==2) && any(i,j=>j.id=="rear-arm-sockets"&&j.quantity==2) && any(p,q=>q.id=="S1") && any(p,q=>q.id=="S2") && !any(p,q=>q.id=="K1"||q.id=="K2")
  }
  }
@@ -33,7 +33,6 @@ test fn middle_pop_needs_support_and_top_pop_does_not_borrow_it() -> Bool {
  middle && top && invalid
 }
 
-// Actual panel producers must no longer grow the support-generating hanging socket.
 test fn rear_panels_have_no_geometry_below_the_rail_feet() -> Bool {
  let panels=filter(printed_parts(),p=>p.id=="P1"||p.id=="P2")
  count(panels)==2 && all(panels,p=>all(p.adds,q=>primitive_bounds(p:q).lo_y>= -8000))

@@ -6,15 +6,11 @@ import gunbc.fleet.fleet_asset_identity { printer_01 }
 import product.printing.print_recipe { PrintRecipe, recipe_needs_plate_cycler }
 import extdeps.printing.chitu_platecycler_c1m { platecycler_c1m_fits }
 
-// WHICH PRINTER CARRIES A PLATECYCLER C1M IS A DECLARED OPERATOR READING, like what its AMS holds
-// (gunbc.fleet.printer_ams_loading): the printer reports nothing about a purely mechanical attachment,
-// so a row is what the operator said, with its date, replaced when the cycler is moved or taken off.
 type PlateCyclerReading {
   printer: PhysicalAssetIdentity
   read_on: NonEmptyStr
 }
 
-// 2026-12-13, operator to nimble-stag-233: "i'll attach it to printer-01".
 data plate_cycler_readings: List<PlateCyclerReading> = [
   PlateCyclerReading { printer: printer_01, read_on: "2026-12-13" },
 ]
@@ -23,15 +19,10 @@ fn printer_carries_plate_cycler(readings: List<PlateCyclerReading>, printer: Phy
   any(readings, r => r.printer == printer)
 }
 
-// THE CYCLER FITS ONE PRINTER MODEL, so a reading on any other printer is refused rather than believed.
-// The model is the printer's own catalog row in the printer roster.
 fn printer_fits_plate_cycler(inventory: List<PhysicalAsset>, printer: PhysicalAssetIdentity) -> Bool {
   any(inventory, a => a.identity == printer && a.catalog.module_path == platecycler_c1m_fits.module_path && a.catalog.decl_name == platecycler_c1m_fits.decl_name)
 }
 
-// A RECIPE'S MACHINE G-CODE MUST MATCH THE PRINTER IT IS SENT TO, BOTH WAYS. The swap's moves on a bare
-// printer travel past the print area with soft endstops off; a stock start on a cycler printer can
-// unhook the bed. Either mismatch refuses before anything is prepared.
 type PlateCyclerPairing = PlateCyclerPaired | PlateCyclerMismatch { cause: NonEmptyStr }
 
 fn pair_recipe_with_printer(readings: List<PlateCyclerReading>, inventory: List<PhysicalAsset>, recipe: PrintRecipe, printer: PhysicalAssetIdentity) -> PlateCyclerPairing {

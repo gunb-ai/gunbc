@@ -23,8 +23,6 @@ import gunbc.runner.runner_host_deploy {
   RunnerHostDeployUnmodeled,
 }
 
-// THE SPEC IS A REAL ROW (srv3's); THE WIDTH IS A SUPPLIED VALUE. A witness for what the admission does with a
-// width must not re-run the memory derivation that produces one.
 fn spec_row() -> RunnerHostSpec? {
   match runner_host_spec_for(host: operator_host_srv3) {
     RunnerHostSpecFound { spec: s } => Present { value: s }
@@ -46,13 +44,10 @@ fn is_zero_width(a: RunnerHostDeployAdmission?) -> Bool {
   }
 }
 
-// A DERIVED WIDTH OF 0 IS ITS OWN ARM. RED: the former mapping (width 0 -> WidthRefused) fails this.
 test fn a_derived_width_of_zero_is_the_zero_width_arm() -> Bool {
   is_zero_width(admission_at(resolved: RunnerWidthDerived { slots: 0 }))
 }
 
-// CONTROLS: a positive width stays a deploy row and an UNRESOLVED width stays a refusal, so the new arm is not
-// "everything that is not a row" (srv2 is unresolved, and stays Refused with its exit-1 slot leg).
 test fn a_positive_width_stays_a_deploy_and_an_unresolved_width_stays_refused() -> Bool {
   (match admission_at(resolved: RunnerWidthDerived { slots: 3 }) {
     Present { value: RunnerHostDeployAdmitted { deploy: d } } => d.runner_count == 3
@@ -64,7 +59,6 @@ test fn a_positive_width_stays_a_deploy_and_an_unresolved_width_stays_refused() 
     })
 }
 
-// THE ZERO-WIDTH ARM CARRIES A SPEC AND NO ROW: it has no slot identities, and no RunnerHostDeploy exists for it.
 test fn the_zero_width_arm_has_no_slots() -> Bool {
   match spec_row() {
     Present { value: s } =>

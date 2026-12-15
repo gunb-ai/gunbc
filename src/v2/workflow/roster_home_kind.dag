@@ -25,52 +25,12 @@ import v2.compiler.reference_site_collector {
   SiteHeadBinding
 }
 
-// THE POSITION-TO-HOME-KIND RULE (tidy-ant-251's roster correction on #14435, msg_66a5409b). A site needs its home's
-// import when its head is unbound AND its reference position is compatible with the KIND its home declaration declares
-// -- the kind is read from the home's declaration identity, NEVER from the spelling:
-//   Value                    <-> a value declaration (fn, service, or a typed data constant)
-//   TypeAnnotation, Return   <-> a type declaration (TypeItem)
-//   Label, PatternTag        <-> neither, unless the home declaration says so
-// The manager's third type position, BinderType, is not a separate ReferencePosition arm: occurrence_role issues a
-// binder's type annotation as TypeAnnotationPosition through CoreMarker{CoreBinderTypeEdge} (its one marker table), so
-// the three named type kinds land on two arms -- verified by execution on the fixture whose `xs: List<Int>` binder-type
-// site reads TypeAnnotationPosition. "No such declaration" (zero keyed rows) reads as not-a-match in BOTH directions,
-// so a home whose declaration cannot be located imports nothing rather than importing on a guess.
-//
-// WHY THIS MODULE HOLDS IT, AND WHY IT IS THE SWEEP'S ONLY SOURCE READ. v2.workflow.roster_import_sweep's sweep is
-// pure over (path, text) for one file, and the home's declared kind is a fact of ANOTHER file: the home module's own,
-// the one v2.compiler.source_authority module_file assigns <home> over v2.cli.repository_layout repository_storage_layout
-// (gunbc.design_argument::single_authority: paths follow names, one way). That file is read and put through the
-// compiler's own front end (home_module_read), and the kind is read off the declaration the module root binds
-// (v2.compiler.lexical_scope module_root_bindings, declaration_names_value), so no second declaration reader exists.
-// Only that one file is read, so a sibling file declaring the home module can never classify it. A home whose name
-// derives no file, or whose file does not read, tokenize, parse and normalize, classifies nothing and refuses as
-// KindUnclassified -- never a widening to a directory or the corpus.
-//
-// THE BINDING FACT STAYS WHERE IT WAS. site.head is v2.compiler.reference_site_collector's own classification and this
-// module reads it, never re-decides it (gunbc.design_argument::single_authority). What was missing, and what this file adds, is only the
-// position<->kind compatibility neither the collector nor the sweep could express alone.
-
-// WHAT THE RULE ANSWERS, as a coproduct rather than a Bool, so non-decidability is expressible (gunbc.design_argument::fail_closed: runtime
-// uncertainty -> a typed refusal, never a plausible "no import needed"). Four readings:
-//   KindNotAsked     the rule decided, and the answer is no: the head is bound, or the position is a label/pattern tag,
-//                    which matches no declaration kind unless the declaration says so. Silence is correct here.
-//   KindMatched      unbound head, a position that needs a kind, and the home declaration's kind fits -> import needed.
-//   KindNotMatched   unbound head, a position that needs a kind, and the home declaration's kind does NOT fit -> the
-//                    rule decided, and the answer is no. Silence is correct here too (value use of a type home, etc).
-//   KindUnclassified the rule COULD NOT decide: the head is unbound at a value/type position, but the home's own file
-//                    binds no declaration of that name (or did not read). This is NOT a "no": the sweep must refuse
-//                    the module, located by home and name (review 83187: a home that cannot be classified must not
-//                    silently plan no import). Aliased type homes (std.types List/Map/Set) bind type declarations and
-//                    are decided.
 type HomeKindVerdict
   = KindNotAsked
   | KindMatched
   | KindNotMatched
   | KindUnclassified
 
-// THE RULE THE SWEEP CALLS, for the import count and the label plan alike: one classifier, both questions. It is the
-// verbatim KindMatched reading of roster_site_home_kind_verdict -- one authority, never two answers.
 fn roster_site_needs_home_import(
   site: ScopedReferenceSite,
   side: HomeKindSide,
@@ -79,10 +39,6 @@ fn roster_site_needs_home_import(
   roster_site_home_kind_verdict(site: site, side: side, imported_from_home: imported_from_home) == KindMatched
 }
 
-// THE VERDICT. The binding fact comes from the site as v2.compiler.reference_site_collector classified it; the position
-// from v2.compiler.occurrence_role; the KIND is the row's HomeKindSide, read once per run by roster_home_sides_read
-// (v2.std.decl_index keyed by the home declaration identity) and CARRIED here, never re-read per site. Only the kind can
-// fail to decide, and only in KindUnclassified.
 fn roster_site_home_kind_verdict(
   site: ScopedReferenceSite,
   side: HomeKindSide,
@@ -90,21 +46,7 @@ fn roster_site_home_kind_verdict(
 ) -> HomeKindVerdict {
   match site.head {
     HeadLexicallyUnbound => position_verdict(position: site.position, side: side)
-    // THE BINDING FACT, UNCHANGED FROM BEFORE THIS PR for a head the collector cannot decide. An undecided head is the
-    // free name only when the import that made it undecided comes from the home the row claims (the sweep's own
-    // roster_symbol_imported decides that, never this module); undecided for any other reason is free for NO position,
-    // which is what keeps an imported qualified tag (`count.Yes` under v2.std.node ConstructTagEdge, with count
-    // imported -- the D4 control) out of the rows while v2.compiler.module_acquisition keeps the same head a
-    // non-candidate from the binding alone. No position or kind is consulted here: an undecided head is not a name the
-    // position rule was ever asked about, so it cannot be Unclassified either.
     HeadBindingUndecided =>
-      // THE BINDING FACT FIRST, EXACTLY AS BEFORE THIS PR: the head is the free name only when the import that made it
-      // undecided comes from the home the row claims (roster_symbol_imported decides that, never this module); an
-      // undecided head for any other reason is free for NO position. THEN THE SAME POSITION-x-KIND AUTHORITY, no second
-      // filter anywhere (review 83367c): the imported `y: chars` in a type position against a VALUE home decides
-      // NotMatched, so it never becomes a label-plan candidate, and after pass 1's import lands the label plan still
-      // counts exactly the call head. An imported head whose kind the home read cannot answer decides KindUnclassified,
-      // which the sweep refuses located -- refusing typed where kind cannot be answered, never defaulting to Matched.
       if imported_from_home {
         position_verdict(position: site.position, side: side)
       } else {
@@ -115,24 +57,14 @@ fn roster_site_home_kind_verdict(
   }
 }
 
-// THE PREDICATE THE SWEEP CONSULTS, from the same verdict authority (never a second classifier): this site's head, at
-// THIS position, over this home, is one the home read cannot decide.
-// THE SAME QUESTION THE SWEEP'S CLASSIFIER ASKS, including the binding fact it passes (roster_symbol_imported's exact
-// home) -- one verdict authority, never two readings. With imported_from_home true, an exact-home-imported head at a
-// value/type position whose home the home read cannot classify is KindUnclassified too (review 83367c: refuse typed where
-// kind cannot be answered, imported heads included); with false it is the pre-PR binding-only path for that row.
 fn roster_site_verdict_is_unclassified(site: ScopedReferenceSite, side: HomeKindSide, imported_from_home: Bool) -> Bool {
   roster_site_home_kind_verdict(site: site, side: side, imported_from_home: imported_from_home) == KindUnclassified
 }
 
 fn position_verdict(position: ReferencePosition, side: HomeKindSide) -> HomeKindVerdict {
   match position {
-    // A label or pattern tag asks the kind question of NOBODY: the rule itself answers no (KindNotAsked), so these
-    // positions never refuse and never import. Only the positions the rule must ask about can report Unclassified.
     LabelPosition => KindNotAsked
     PatternTagPosition => KindNotAsked
-    // A value ask and a type ask are DIFFERENT questions about the same single classification, so they get one table
-    // each; the two type positions share theirs. No arm re-reads the home -- `side` was computed once.
     ValuePosition =>
       match side {
         SideValue => KindMatched
@@ -154,28 +86,17 @@ fn type_ask_verdict(side: HomeKindSide) -> HomeKindVerdict {
   }
 }
 
-// ONE READ PER HOME FILE, NOT PER ROW. Every ask whose home is one module is a demand on the same file, so each home
-// is read once per run and each ask joins its own name against that read (gunbc.design_argument::demand_before_materialization,
-// materialization ladder step 1: share the read at the demands' common ancestor).
 type RosterHomeAsk {
   home: String
   import_name: String
 }
 
-// WHICH SIDE OF THE RULE A HOME'S DECLARATION SITS ON -- the ONE classification of the bindings the home's own file
-// gives <home>.<import_name>. One fold, one pass, one answer. No binding, or a home that did not read, gives SideNeither,
-// which the verdict tables read as KindUnclassified -- a refusal, never a silent no-import (review 83187). A name the
-// module binds on BOTH sides is SideBoth and matches either ask.
 type HomeKindSide
   = SideNeither
   | SideType
   | SideValue
   | SideBoth
 
-// THE KIND IS READ OFF THE DECLARATION, by the compiler's own rule (v2.compiler.lexical_scope declaration_names_value):
-// a declaration names a value exactly when it is an Arrow -- a fn, or a `data` constant, which body lowering realizes as
-// the nullary function that returns it -- and a type otherwise. A service namespace is a path segment, not a root
-// binding, so it classifies nothing here and refuses as KindUnclassified rather than being guessed a value.
 fn side_of_binding(side: HomeKindSide, binding: ModuleRootBinding) -> HomeKindSide {
   if declaration_names_value(declaration: binding.declaration) { side_as_value(side: side) } else { side_as_type(side: side) }
 }
@@ -202,10 +123,6 @@ fn side_as_value(side: HomeKindSide) -> HomeKindSide {
   }
 }
 
-// THE KIND IS A PER-ROW FACT, SO IT IS READ ONCE PER ROW PER RUN AND CARRIED (gunbc.design_argument::demand_before_materialization, materialization ladder step 1:
-// the same semantic fact demanded again is authored duplication to carry, not a cache obligation). The sweep reads one
-// RosterHomeSide per row when it starts and hands the table to every site fold; asking per site would re-read the home
-// once per site per row.
 type RosterHomeSide {
   home: String
   import_name: String
@@ -229,13 +146,10 @@ fn home_module_read_home(read: HomeModuleRead) -> String {
   }
 }
 
-// The carried side of <home>.<import_name>. A row the table does not hold reads SideNeither, so every site of it refuses
-// as KindUnclassified: a table that missed a row stops the line, located by home and name, and never re-reads.
 fn roster_home_side_of(sides: List<RosterHomeSide>, home: String, import_name: String) -> HomeKindSide {
   fold_list(xs: sides, empty: SideNeither, cons: fn(acc, s) { if s.home == home && s.import_name == import_name { s.side } else { acc } })
 }
 
-// The two control-facing readings, each a single reading OF THE ONE classification (never a second read of the declaration).
 fn roster_home_side_is_type(side: HomeKindSide) -> Bool {
   match side {
     SideType => true
@@ -254,10 +168,6 @@ fn roster_home_side_is_value(side: HomeKindSide) -> Bool {
   }
 }
 
-// THE HOME-READ CONTROL, over the real producer: std.host_text.chars, read from its home's own file through the
-// compiler's front end, classifies the home as a VALUE, and std.types.List, an aliased type declaration, as a TYPE. A
-// read that bound nothing, or read the kind from anything but the declaration, fails one of the two. (A sibling file
-// cannot classify a home: only the file module_file derives is read, so there is no second file to plant.)
 fn roster_home_exact_file_control(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
   let value_home = side_of_home(read: home_module_read(home: "std.host_text", prepared: prepared, lex: lex), name: "chars")
   let type_home = side_of_home(read: home_module_read(home: "std.types", prepared: prepared, lex: lex), name: "List")
@@ -283,15 +193,10 @@ fn roster_home_pool_roots(home: String) -> List<String> {
   }
 }
 
-// The file a home's kind was read from, for a failure message: a home missing from its own file is a different fact
-// from a home whose name derives no file at all, and the reader must be able to tell which.
 fn roster_home_pool_roots_text(home: String) -> String {
   fold_list(xs: roster_home_pool_roots(home: home), empty: "", cons: fn(acc, r) { acc + r + " " })
 }
 
-// THE WITNESS, asked for only when a count disagrees: every recorded site as its position, its head and its scope path,
-// so a control that goes red says WHICH reading moved without a second run. It lives here because this is the module
-// that matches these two coproducts (review 82610: import what you match, and only that).
 fn roster_home_kind_sites_text(sites: FreeMonoid<ScopedReferenceSite>) -> String {
   fold_list(xs: sites, empty: "", cons: fn(acc, st) {
     acc + "| " + roster_home_kind_position_text(position: st.position) + "/" + roster_home_kind_head_text(head: st.head) + " "

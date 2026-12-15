@@ -22,19 +22,6 @@ import gunbc.roadmap.roadmap_closing_contract_authoring {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE BEHAVIORAL DISCRIMINATION CONTROLS for the execution arm of the closing-contract authoring
-// oracle (gunbc.roadmap.roadmap_closing_contract_authoring, module-head note owns the production failure
-// that motivated it: a witness that could not resolve 21 invented imports passed a textual oracle
-// on a live dispatch). Every claim below executes a REAL child claim-run of a PLANTED witness --
-// the fixtures are written into a mktemp source root under target/ at run time, never committed,
-// because a committed witness with unresolvable imports would fail every whole-root resolve it was
-// swept into (compile-clean, discovery batching), while a mktemp root reaches nothing but the one
-// child run this file spawns. WET: every fn here drives shell.Mktemp, Filesystem.Write,
-// gunbc.WitnessBin.Run and shell.Remove -- enrolled as a wet row in gunbc.ci.ci_layer_roots beside the
-// other exit-status witnesses; the hermetic envelope refuses these effects by construction and the
-// refusal is correct (a mocked Run would let the discrimination claims pass against a fabricated
-// exit status, which is precisely the defect they exist to detect).
-
 data planted_pass_fixture: String = "module test.claim.planted.closing_contract_pass_fixture
 
 import std.types { Bool }
@@ -53,11 +40,6 @@ test fn planted_failing_holds() -> Bool {
 }
 "
 
-// The shape of the production failure, reduced: imports of names that do not exist in the
-// imported module. Two invented names stand for the 21 the live witness carried -- the resolve
-// refusal does not depend on the count. `gunbc test` reports a claim whose closure does not resolve as
-// UNOBSERVED (exit 2: a resolve finding is not evidence the claim evaluated), so this fixture is also the
-// executing inhabitance of the child's no-observation route.
 data planted_unresolvable_fixture: String = "module test.claim.planted.closing_contract_unresolvable_fixture
 
 import std.types { Bool }
@@ -99,11 +81,6 @@ fn planted_source_root_args(dir: String) -> List<String> {
   ["--source-root", "dag", "--source-root", "src/v2", "--source-root", dir]
 }
 
-// THE PLANTED ROOT IS A SOURCE ROOT, AND THE FIXTURES SIT INSIDE THE CLAIM UNIVERSE OF IT. The oracle's entry is
-// the module's path RELATIVE TO THAT ROOT (`test/claim/planted/<file>`), because the route names a claim by label
-// (gunbc.instruments.claim_operand claim_identity_operand) and an absolute path under target/ is outside the
-// universe: it is refused before any child runs, which is how these claims stopped executing the child at all
-// once the driver moved to `gunbc test`.
 data planted_package: String = "test/claim/planted"
 
 fn planted_oracle(dir: String, file: String, function: String) -> ValidationOracleRef {
@@ -127,10 +104,6 @@ fn run_planted(
     workdir: root,
   )
 }
-
-// One test fn per outcome of the classifier, each with its own planted root so a failure leaves
-// its own evidence. The runner is resolved through the same default the production predicate
-// uses, so these claims also inhabit the runner-resolution path by hand.
 
 test fn a_planted_witness_that_resolves_and_passes_executes_green() -> Bool {
   let root = git.Inspect.Toplevel().path

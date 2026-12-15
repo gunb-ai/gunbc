@@ -36,24 +36,6 @@ import gunbc.live_deploy.apply_legs {
 }
 import gunbc.live_deploy.release_locus { RevisionBoundAtEmission }
 
-// HOW THE CONVERGE REACHES A HOST THAT RUNS NO LIVE DEPLOYMENT (srv2-srv4, the other ALTRAD8UD-1L2T hosts),
-// which is the frontier row of gunbc.fleet.board_function_admission. The fleet-converge job runs on a fleet
-// runner (an Altra host, arm64), builds the seed in its own checkout, and installs over fleet ssh the same
-// legs live_deploy installs on srv1 (gunbc.live_deploy.apply_legs board_function_converge_install_plan), in
-// two stages so a refusal is loud and recoverable rather than a CI outage:
-//
-//   1. UNGATED: the per-revision root-owned snapshot (the tree install digests every file and the binary on
-//      the host and writes the receipt last, so a torn transfer is refused, never run), the unit, and a run
-//      of the unit. The unit's entry writes only when the live tree matches the route, and refuses without
-//      writing otherwise; the workloads are not gated yet, so a refusal leaves docker and the runners up.
-//   2. GATED: the drop-ins on docker, containerd and the runner template, installed only when the unit's
-//      run left the admission latch (gunbc.fleet.board_function_admission_marker). A host that refused stays
-//      ungated and the run fails naming it; the gate is never loosened to fit a host.
-//
-// REFUSALS BEFORE ANY HOST WRITE: the subject is not a machine_board row whose catalogued board is the
-// ALTRAD8UD-1L2T; the executor is a slot on the subject (the shared split); the runner or the subject is not
-// aarch64, because the binary installed is the one this run built and cross-building is not done.
-
 data board_function_converge_delivery_receipt_path: String = "target/board-function-converge-delivery-receipt.txt"
 
 data board_function_converge_delivery_attempt_raw: String = "board-function-converge-delivery-ci"
@@ -89,17 +71,10 @@ fn arch_refusal(who: String, arch: MachineArch) -> String? {
   }
 }
 
-// A port this delivery never uses answers its refusal through a fn that declares Optional<String> itself,
-// the shape every other DeployApplyPorts construction uses: a bare Present literal in the closure body
-// takes its expected type only from the ports record's field, declared in gunbc.host.host_effect_realize,
-// and the resolver cannot identify that Optional from here, so it refuses rather than leave the payload
-// unstamped. A declared interim: gunbc.recurring_failure_mode
-// generic_variant_without_expected_type_leaves_a_present_arm_undecided (the fifth unclosed route).
 fn delivery_port_refused(reason: String) -> Optional<String> {
   Present { value: reason }
 }
 
-// The delivery uses none of the broker-specific ports; each refuses by name if a plan ever reaches one.
 fn delivery_ports(source_root: String, transport: HostEffectTransport) -> DeployApplyPorts {
   DeployApplyPorts {
     command: fn(c) { run_argv_over_host_effect_transport(command: c, transport: transport) },
@@ -115,19 +90,6 @@ fn delivery_ports(source_root: String, transport: HostEffectTransport) -> Deploy
   }
 }
 
-// THE PLAN-TO-DISPATCH COMPOSITION, AND THE ONE PLACE THE FLEET CONVERGENCE CONSULTS ITS ARTIFACT
-// CLOSURE. This is where a leg becomes a command on a host, so it is where the closure must stand: every
-// unit the staged plan ENABLES has to have its read of record among the artifacts these very legs install,
-// or the stage is refused with the unit and the artifact named, before deploy_apply_run_legs is called at
-// all -- no systemctl enable, no daemon-reload, no write, and no leg dispatched (the control
-// test.claim.live_deploy.board_function_converge_artifact_closure_witness
-// the_fleet_dispatch_refuses_a_convergence_whose_unit_reads_what_no_leg_installs_before_any_enable_is_dispatched
-// is RED if this consult is removed, because its recording port then reports the enable it was supposed to
-// prevent). The decision itself is not a fleet invention: board_function_converge_closure_gate hands the
-// rows and the installed set to gunbc.live_deploy.deploy_artifact_closure deploy_gate, the same decider the
-// deploy route's deploy_artifact_closure_gate consults (gunbc.design_argument::root_generalization -- one
-// closure, both routes, no fork). Refuse-only: a cleared plan comes back UNCHANGED, with no leg added, so
-// the closure can never widen what a convergence does.
 fn run_delivery_stage(plan: DeployApplyPlan, ports: DeployApplyPorts, stage: String, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> String? {
   match gunbc.live_deploy.apply_legs.board_function_converge_closure_gate(plan: plan, revision: revision) {
     ApplyPlanRefused { step: s, reason: r } => Present { value: join([stage, " refused at ", s, ": ", r], "") }

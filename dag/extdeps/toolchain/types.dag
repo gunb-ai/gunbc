@@ -15,7 +15,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
 
 type Architecture = X86_64 | X86 | Aarch64 | Arm | Armv7 | Mips | Mipsel | Mips64 | Mips64el | Riscv64 | Wasm32
 
-// A total variant name for Architecture, for DIAGNOSTICS ONLY — a refusal that cannot say which architecture it refused is typed but not located (gunbc.design_argument::fail_closed). Deliberately NOT a wire label: every upstream that names architectures does so differently (debian arm64, Go GOARCH, sccache's musl tarball token, grub EFI filenames), and each of those already lives with its own upstream as a partial projection that REFUSES the arches that upstream does not publish. Reusing this name as a wire label would re-coin those authorities and defeat their fail-closed arms, so it is named for its purpose.
 fn architecture_diagnostic_name(arch: Architecture) -> NonEmptyStr {
   match arch {
     X86_64 => "X86_64" as NonEmptyStr
@@ -66,10 +65,6 @@ type ToolchainRequirement {
   version: NonEmptyStr
 }
 
-// THE aarch64 PREDICATE, here rather than at each consumer. A consumer asking "is this arm64"
-// had been hand-enumerating all eleven variants to answer one bit, which is a second and
-// silently-driftable copy of this coproduct's shape: add a variant and every such match must be
-// found and edited, while this one function is the only place the question is answered.
 fn architecture_is_aarch64(a: Architecture) -> Bool {
   match a {
     Aarch64 => true

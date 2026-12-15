@@ -1,0 +1,14 @@
+module gunbc.planning.piece.thermal_allowance_accounted
+
+import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece.fleet_operating_envelope_selection { fleet_operating_envelope_selection }
+import gunbc.planning.piece.altrad8ud_fan_zones_and_failure_arms { altrad8ud_fan_zones_and_failure_arms }
+import gunbc.planning.piece.cpu_clock_cap_converged_with_readback { cpu_clock_cap_converged_with_readback }
+
+data thermal_allowance_accounted: Piece = Piece {
+  id: pid(s: "thermal-allowance-accounted"),
+  name: "Each host's thermal excursions are charged to a bounded persistent allowance",
+  produces: [creates(module_path: "test.claim.fleet.thermal_allowance_witness")],
+  needs: [fleet_operating_envelope_selection.id, altrad8ud_fan_zones_and_failure_arms.id, cpu_clock_cap_converged_with_readback.id],
+  checks: [owed_tests(module_path: "test.claim.fleet.thermal_allowance_witness")],
+}

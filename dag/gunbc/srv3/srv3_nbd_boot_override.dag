@@ -36,9 +36,6 @@ import gunbc.srv3.srv3_seeded_install_media_artifact { srv3_seeded_install_media
 import gunbc.os_install_actuator_selection { ActuatorSelected, srv3_os_install_actuator_selection }
 import extdeps.bmc.endpoint { BmcControllerEndpoint }
 
-// Stage and verify the one-shot override under the existing controller registry
-// and approval broker. A fresh request and successful readback never issue power:
-// the media lease currently observes the service unit without reading its image.
 fn srv3_nbd_boot_from_approval(approval_id: String, approval_deadline: String) -> ProcessExit {
   if !path_segment_is_safe(raw: approval_id) || !all(approval_id.chars(), c => uri_component_is_unreserved(cp: c)) {
     return exit_failure(reason: "the approval identity must be a single unreserved request segment")

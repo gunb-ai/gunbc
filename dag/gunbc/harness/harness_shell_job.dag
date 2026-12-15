@@ -17,30 +17,13 @@ import gunbc.harness.harness_shell_job_policy {
   ShellJobSchedule, schedule_seconds,
 }
 
-// A BACKGROUND JOB IS A RESOURCE OF THE ATTEMPT, not a second process roster. StartDetached
-// already makes the child its own process group (POSIX_SPAWN_SETPGROUP 0), so the pid is the
-// pgid. Manager B's AttemptResourceSet (#13929) is the attempt-owned hold set; this type is the
-// shell-job inhabitant of that set.
-//
-// Discharge of leftover jobs at attempt end is the attempt unit's cgroup: systemd stops every
-// process in the unit's control group when the unit ends. That is the authority; there is no
-// second roster function here. Hand-in refuses while any job is still Running: the candidate
-// must not be mutated while acceptance checks it. (This rule came from the
-// harness-session-lifecycle plan, deleted by main's planning consolidation #16107; the rule is
-// carried here and by this module's witnesses, not by a plan document.)
-
 type HarnessShellJobOutcome
   = JobExitedOutcome { code: Int }
   | JobSignaledOutcome { signal: Int }
   | JobReapRefusedOutcome { cause: NonEmptyStr }
 
 type HarnessShellJobState
-  // last_seen_running is the elapsed time at the last observation that saw the child still running: a LOWER
-  // bound on its exit instant. Absent means no such reading was taken, never zero.
   = JobRunning { last_seen_running: Second? }
-  // elapsed_at_reap is read ONCE, when the child is reaped, and stored: it is an UPPER bound on the exit
-  // instant (a WNOHANG reap at the next refresh cannot read when the child exited), and the standing of a
-  // finished job is a fact about that past event and must not move with the clock at every later render.
   | JobFinished { outcome: HarnessShellJobOutcome, last_seen_running: Second?, elapsed_at_reap: Second? }
 
 type HarnessShellJob {
@@ -55,18 +38,6 @@ type HarnessShellJob {
   state: HarnessShellJobState
 }
 
-// GNU timeout's documented expiry status (extdeps.tools.gnu_coreutils) is
-// coreutils_timeout_expired_exit_code. A command may also exit it itself, so that status is
-// DurationExceeded only when elapsed time from started_at has reached this job's backstop.
-// Elapsed time is the difference of two WHOLE-SECOND floors, so a reading of n means a real elapsed time
-// in (n - 1, n + 1) seconds, and started_at is stamped just after the spawn. Each bound is therefore
-// rounded outward by one second: a lower bound proves the backstop only at backstop + 1 s, an upper bound
-// proves an own exit only below backstop - 1 s. A reading at the boundary is Undecided, never a verdict.
-// The exit instant itself is never observed; it lies in the interval [last_seen_running, elapsed_at_reap].
-// Code 124 is the backstop only when that whole interval is past the backstop (by the outward second above), and the command's own
-// exit only when the interval ends before it. An interval that straddles the backstop, or has an unknown
-// bound, is a third standing, because guessing either DurationExceeded or ToolCompleted would fabricate
-// the missing observation.
 type HarnessJobBackstopStanding
   = JobBackstopHit
   | JobOwnExit
@@ -203,10 +174,6 @@ fn harness_refresh_job(job: HarnessShellJob) -> HarnessShellJob {
   }
 }
 
-// read_before_reap is the clock reading taken BEFORE the reap call, so StillRunning stores a reading no
-// later than the observation it records (a true lower bound). On an exit it is discarded: the child may
-// have exited before it was read. elapsed_at_reap is read inside harness_job_finished, AFTER the reap,
-// so it is a true upper bound.
 fn harness_job_reap_after_reading(job: HarnessShellJob, read_before_reap: Second?) -> HarnessShellJob {
   match posix.Process.Reap(pid: job.pid).reaped {
     StillRunning =>
@@ -283,7 +250,6 @@ fn harness_command_table_line(obs: HarnessShellJobObservation) -> String {
 }
 
 fn harness_command_table(jobs: List<HarnessShellJob>) -> String {
-  // #std.algebra::length
   if std.algebra.length(xs: jobs) == 0 {
     "COMMAND TABLE: (no jobs)"
   } else {
@@ -302,14 +268,6 @@ type HarnessJobText
   | JobTextUnreadable { path: String, cause: String }
 
 fn harness_read_job_text(job: HarnessShellJob) -> HarnessJobText {
-  // WHICH Filesystem this asks, and how the tree says so. Two candidates reach this scope: the filesystem
-  // SERVICE (extdeps.filesystem.filesystem_io, whose verbs answer a Read with success/error) and std.resources'
-  // `resource Filesystem` (a capability resource, whose verbs are lowercase), which arrives through
-  // `import extdeps.shell`. A bare name is ambiguous and a dotted `filesystem_io.Filesystem` prefix is not a
-  // spelling the seed resolves. The tree's own answer, copied from the two modules that import BOTH
-  // extdeps.shell and this service — gunbc.harness.harness_hosted_route (its import at :25, its
-  // Filesystem.WriteOwnerOnly call at :510) and gunbc.auth.private_secret_file (:7 and :108) — is a selective
-  // import that binds the name once, and a plain verb call on it. That is what line 8 now does.
   let out = Filesystem.Read(path: job.stdout_file as String)
   let err = Filesystem.Read(path: job.stderr_file as String)
   if !out.success {
