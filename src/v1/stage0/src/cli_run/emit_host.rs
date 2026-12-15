@@ -1045,8 +1045,7 @@ pub(super) fn resolve_virtual_source_with_imports(
     let virtual_module = extract_module_path(content).unwrap_or_default();
     let mut names: BTreeSet<_> = extract_import_paths(content).into_iter().collect();
     let owns = |module: &str| !matches!(fixture_source(pool, module), Ok(None));
-    if let Ok(tree) = entry_resolve::parse_module_node_located(entry_path, content) {
-        let lines = super::pool_acquire::newline_index_for(entry_path, content);
+    if let Ok((tree, lines)) = entry_resolve::parse_module_node_located(entry_path, content) {
         if let Ok(refs) = entry_resolve::parsed_file_references_in_tree(
             &virtual_module,
             &mut |module| owns(module),

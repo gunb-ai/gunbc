@@ -67,8 +67,10 @@ pub enum EvalBuiltinArm {
     FreeCallToolchainHomeInterferenceProbe,
     FreeCallEmitHostRunTransport,
     FreeCallEmitHostRunTransportCached,
+    FreeCallEmitHostNativeCacheEvict,
     FreeCallContiguousLoopElementwiseKernel,
     FreeCallContiguousLoopElementwiseFloatKernel,
+    FreeCallDependencyResolutionFactsAccounted,
     FreeCallShellMaterializeOperationArgv,
     FreeCallShellTransportOperationRows,
     FreeCallParsedImportStatements,
@@ -147,8 +149,10 @@ pub fn lookup_eval_builtin_inner(spelling: &str) -> Option<EvalBuiltinArm> {
         "toolchain_home_interference_probe" => Some(EvalBuiltinArm::FreeCallToolchainHomeInterferenceProbe),
         "emit_host_run_transport" => Some(EvalBuiltinArm::FreeCallEmitHostRunTransport),
         "emit_host_run_transport_cached" => Some(EvalBuiltinArm::FreeCallEmitHostRunTransportCached),
+        "emit_host_native_cache_evict" => Some(EvalBuiltinArm::FreeCallEmitHostNativeCacheEvict),
         "contiguous_loop_elementwise_kernel" => Some(EvalBuiltinArm::FreeCallContiguousLoopElementwiseKernel),
         "contiguous_loop_elementwise_float_kernel" => Some(EvalBuiltinArm::FreeCallContiguousLoopElementwiseFloatKernel),
+        "dependency_resolution_facts_accounted" => Some(EvalBuiltinArm::FreeCallDependencyResolutionFactsAccounted),
         "shell_materialize_operation_argv" => Some(EvalBuiltinArm::FreeCallShellMaterializeOperationArgv),
         "shell_transport_operation_rows" => Some(EvalBuiltinArm::FreeCallShellTransportOperationRows),
         "parsed_import_statements" => Some(EvalBuiltinArm::FreeCallParsedImportStatements),
@@ -225,8 +229,10 @@ macro_rules! eval_builtin_inner_arm {
     ("free_call.toolchain_home_interference_probe") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallToolchainHomeInterferenceProbe };
     ("free_call.emit_host_run_transport") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallEmitHostRunTransport };
     ("free_call.emit_host_run_transport_cached") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallEmitHostRunTransportCached };
+    ("free_call.emit_host_native_cache_evict") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallEmitHostNativeCacheEvict };
     ("free_call.contiguous_loop_elementwise_kernel") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallContiguousLoopElementwiseKernel };
     ("free_call.contiguous_loop_elementwise_float_kernel") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallContiguousLoopElementwiseFloatKernel };
+    ("free_call.dependency_resolution_facts_accounted") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallDependencyResolutionFactsAccounted };
     ("free_call.shell_materialize_operation_argv") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallShellMaterializeOperationArgv };
     ("free_call.shell_transport_operation_rows") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallShellTransportOperationRows };
     ("free_call.parsed_import_statements") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallParsedImportStatements };

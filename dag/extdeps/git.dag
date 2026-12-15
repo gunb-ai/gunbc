@@ -1769,6 +1769,13 @@ fn shape_git_worktree_remove_argv(path: FilePath) -> List<String> {
   ["worktree", "remove", path as String]
 }
 
+// A graph working tree is DISPOSABLE DERIVED DATA -- nothing of the candidate's lives there -- so a cached
+// one whose bytes are not established is torn down with `--force` and re-checked out, rather than being
+// argued with. The unforced removal above stays for trees whose contents matter and must not be discarded.
+fn shape_git_worktree_remove_force_argv(path: FilePath) -> List<String> {
+  ["worktree", "remove", "--force", path as String]
+}
+
 // Remote-tracking branches containing HEAD; non-empty means the head is on a remote.
 fn shape_git_branch_remote_contains_head_args() -> List<String> {
   ["branch", "-r", "--contains", "HEAD"]
@@ -1776,6 +1783,60 @@ fn shape_git_branch_remote_contains_head_args() -> List<String> {
 
 fn shape_git_merge_base_args(left: String, right: String) -> List<String> {
   ["merge-base", left, right]
+}
+
+// The changed file names across a two-dot range (git(1) git-diff, `--name-only`): one path per line,
+// the change's own footprint before its dependency closure is walked. The belt reads the closure from
+// these paths (gunbc.roadmap.roadmap_review_criteria derives the review roster from the closure).
+fn shape_git_diff_name_only_range_args(base: String, head: String) -> List<String> {
+  ["diff", "--name-only", base, head]
+}
+
+// The same listing with rename detection turned OFF, for a consumer that must see BOTH sides of a rename.
+// git-diff(1) pairs a rename into ONE entry and --name-only then prints the new path alone; a consumer
+// deriving a change's dependency reach from the listing would therefore never ask what the OLD path
+// reached, and a domain the change moved out of would read as never reached. --no-renames makes git report
+// the disappearance and the appearance as two entries, which is what such a consumer needs. It is a
+// different question from shape_git_diff_name_only_range_args (which is a listing of what changed, where
+// one entry per rename is the right answer), so it is a different shaper and not a flag added there.
+// TREE MEMBERSHIP, ASKED OF THE TREE AND NOT OF THE OBJECT. `cat-file -e` asks whether an object can be
+// found; a repository or object failure answers it the same way a genuine absence does, which is how a
+// failed lookup became an established absence. `ls-tree` asks the commit's own tree whether it lists the
+// path: success plus an empty listing is the ONLY thing that licenses "this revision has no such file",
+// and a failed listing is a refusal that must be carried, not inferred.
+fn shape_git_ls_tree_path_args(revision: String, path: String) -> List<String> {
+  ["ls-tree", "--", revision, path]
+}
+
+// The tree a checked-out revision's bytes are, as ONE observation. A graph working tree reused from cache
+// is admitted as this revision's bytes only with this value beside the revision name: it is the identity of
+// what the census actually read, and it belongs in the declared inputs of the relation materialized from it.
+fn shape_git_rev_parse_tree_of_head_args() -> List<String> {
+  ["rev-parse", "HEAD^\{tree\}"]
+}
+
+// Is a cached graph working tree still the bytes it was checked out with? Tracked modifications AND
+// untracked files (ignored paths excluded, which is git's default) -- a dirty tree is not the revision, and
+// the census reads the working files, so a dirty cache silently changes the relation it produces.
+fn shape_git_status_porcelain_clean_check_args() -> List<String> {
+  ["status", "--porcelain"]
+}
+
+// EVERY PATH A TREE HOLDS, named by its OBJECT and not by a ref. The corroboration below asks a tree that
+// the census already read what it contains; naming the tree oid (never `HEAD`, never a branch) is what keeps
+// the corroboration about THE SAME BYTES the census read, even if the ref moved in between.
+fn shape_git_ls_tree_recursive_names_of_tree_args(tree_oid: String) -> List<String> {
+  ["ls-tree", "-r", "--name-only", "--", tree_oid]
+}
+
+fn shape_git_diff_name_only_no_renames_range_args(base: String, head: String) -> List<String> {
+  ["diff", "--name-only", "--no-renames", base, head]
+}
+
+// One file's content at a revision (git(1) git-show, `<ref>:<path>`). The belt reads a changed .dag
+// file's `import` lines at the review head, so the closure reflects the change and not the checkout.
+fn shape_git_show_file_at_ref_args(ref: String, path: String) -> List<String> {
+  ["show", concat(concat(ref, ":"), path)]
 }
 
 fn shape_git_status_porcelain_nul_args() -> List<String> {

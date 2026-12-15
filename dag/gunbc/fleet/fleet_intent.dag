@@ -13,6 +13,7 @@ import extdeps.storage.types {
   Nvme,
 }
 import extdeps.cpu.ampere { altra_max_m12830_catalog, altra_q8030_catalog }
+import extdeps.cpu.amd { epyc_7702p_catalog }
 import extdeps.container.engine {
   ContainerEngineDeployed,
   ContainerEngineDeployment,
@@ -542,21 +543,34 @@ data supermicro_h11ssl_unit3_baseboard: ServerBaseboard = ServerBaseboard {
   bmc: BmcEndpoint { host: "192.168.1.249", protocol: Ipmi },
 }
 
-// THE SAME HONESTY ABOUT WHAT HAS NEVER BEEN READ. No CPU census, no memory census and no storage census
-// exists for this box: the hand install left no receipt, and the fleet SSH roster was never seeded on it, so
-// those reads are OWED, not skipped -- the missing roster is itself a register row
+// THE SAME HONESTY ABOUT WHAT HAS NEVER BEEN READ. The CPU census is read (supermicro_h11ssl_unit3_cpu, 2026-12-12);
+// no memory census and no storage census exists for this box: the hand install left no receipt, and the fleet SSH
+// roster was never seeded on it, so those reads are OWED, not skipped -- the missing roster is itself a register row
 // (gunbc.integration_concern::h11ssl_unit3_hand_install_route_seeded_no_fleet_authorized_keys_roster).
 // Empty lists state that standing, and the cost is paid where it lands: the host's committed runner width
 // derives to unresolved rather than invented, exactly as mtcollins1's offer shows width arriving from a
 // measured HostUsableRam read rather than from DIMM nominal capacity this box has never given us.
-// Its install NIC MAC is on record in the intake module, but the ADDRESS standing there is a stale neighbour
-// entry whose address is held in this module only by the dated observation
-// fleet_intent_network::ken_host_lan_endpoint, which reserves nothing; no NetworkInterface is minted across an
-// unconfirmed address, and the read that settles it is named on that standing row.
+// Its install NIC MAC is on record in the intake module, and the ADDRESS standing there is superseded by ken's
+// tailnet anchor (operator decision D4, 2026-12-11) rather than confirmed; no NetworkInterface is minted across an
+// address nobody read in-band -- the interface read is owed with the memory and storage reads.
+// ken's CPU -- a HOST OBSERVATION in this (consuming) layer, as butch's srv14_cpu is. Read 2026-12-12T06:37:36Z
+// over ken's anchored administrator target (strict host-key checking against the fleet_host_key_enrollment row for
+// this host), read-only: `lscpu` (sha256 b9f66be820fe1f293da11fe549fbeeba0ac9c9e1531eeb61620b361d88d76dfe) and
+// `sudo -n dmidecode -t processor` (sha256 969f06189ec867ba2548cccdd7d0a8d0d9de15360a93957f06df4d113302f3e6).
+// Both name an AMD EPYC 7702P: lscpu 1 socket, 64 cores per socket, 2 threads per core, 1 NUMA node; dmidecode one
+// populated, enabled socket, Core Count 64, Thread Count 128, Current Speed 2000 MHz. That is the
+// extdeps.cpu.amd epyc_7702p_catalog row, whose 64 cores and 128 threads it agrees with. The deployment figure is the
+// catalog's own nominal_sustained_per_thread_hz, derived rather than restated, the same choice butch and srv1-4
+// made: no under-load clock has been measured on ken, and dmidecode's Current Speed agrees with it.
+data supermicro_h11ssl_unit3_cpu: CpuFacts = CpuFacts {
+  catalog: epyc_7702p_catalog,
+  deployment: CpuDeploymentFacts { sustained_per_thread_hz: epyc_7702p_catalog.nominal_sustained_per_thread_hz },
+}
+
 data supermicro_h11ssl_unit3_host: ComputeHost = ComputeHost {
   identity: operator_host_e2d4b7,
   baseboard: Present { value: supermicro_h11ssl_unit3_baseboard },
-  processors: [],
+  processors: [CpuProcessor { cpu: supermicro_h11ssl_unit3_cpu }],
   memory: [],
   storage: [],
   network_interfaces: [],

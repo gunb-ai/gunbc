@@ -240,14 +240,16 @@ pub struct RegionKeyIndex {
 
 pub fn region_label(scope: Rc<AnnotationScope>, names: Rc<HashMap<i64, String>>) -> String {
     match (*scope.clone()).clone() {
-        AnnotationScope::FileScope => "".to_string(),
-        AnnotationScope::OccurrenceScope { occurrence: o, .. } => {
-            match v1_rt::map_get(&names, o.value.clone()) {
-                Some(n) => n.clone(),
-                std::option::Option::None => "?".to_string(),
-            }
+        crate::std_source_annotation::AnnotationScope::FileScope => "".to_string(),
+        crate::std_source_annotation::AnnotationScope::OccurrenceScope {
+            occurrence: o, ..
+        } => match v1_rt::map_get(&names, o.value.clone()) {
+            Some(n) => n.clone(),
+            std::option::Option::None => "?".to_string(),
+        },
+        crate::std_source_annotation::AnnotationScope::ErasedSourceRegion { extent: _, .. } => {
+            "()".to_string()
         }
-        AnnotationScope::ErasedSourceRegion { extent: _, .. } => "()".to_string(),
     }
 }
 
@@ -332,7 +334,7 @@ pub fn region_structural_key(
 ) -> String {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*scope.clone()).clone() {
-            AnnotationScope::FileScope => "/".to_string(),
+            crate::std_source_annotation::AnnotationScope::FileScope => "/".to_string(),
             _ => {
                 if (depth.clone() <= 0) {
                     "?".to_string()

@@ -196,21 +196,30 @@ data compiler_gate_invocation_output_rows: List<String> = compiler_gate_invocati
 // THE SAME ROWS, OVER FIELD NAMES SUPPLIED BY THE CALLER, for the discriminator's renamed-field case.
 // Callers pass what the formatter says it prints; the parameter exists so a change to the FORMATTER is
 // what moves the stamp, rather than an edit to this file.
+// THE ATTRIBUTION FIELD IS ONE OF THESE ROWS, NOT A LITERAL BESIDE THEM. This row set used to end with a
+// hand-appended "stdout:ancestor-attribution-required". Once the walk's attribution became the PUBLICATION it
+// restored rather than the ancestor commit, the verb stopped printing that field
+// (v2.cli.parse_verdict_reuse::parse_verdict_reuse_counts_fields prints `source=`, never `ancestor=`), so the
+// literal asserted a print no step performs -- and it was a hard-coded field name of exactly the kind this
+// file's own header refuses ("the stamp is deliberately NOT 'the counts line must contain ancestor='").
+// Dropping it loses no guard: the formatter-derived row for `source` is what says the attribution is printed,
+// and the probe below refuses a renderer whose field set differs from the declared one.
 fn compiler_gate_invocation_output_rows_from(field_names: List<String>) -> List<String> {
-  list_append(
-    left: list_map(
-      xs: field_names,
-      f: fn(label) { concat("stdout:", parse_verdict_reuse_counts_prefix, " ", label) }
-    ),
-    right: ["stdout:ancestor-attribution-required"]
+  list_map(
+    xs: field_names,
+    f: fn(label) { concat("stdout:", parse_verdict_reuse_counts_prefix, " ", label) }
   )
 }
 
-// THE LOCATOR'S BOUND. The restore chain walks a declared first-parent window and records the ancestor
-// it restored from; the counts line then names it. The window's width is contract, because a head that
-// cannot walk as far cannot make the claim the step makes. Drawn from the same row the locator, the
-// gated restore chain and the record step are all generated from, so the stamp cannot disagree with the
-// steps it stamps.
+// THE LOCATOR'S BOUND. The window belongs to the FAST-LANE chain (gunbc.read_set_restore): it walks the
+// declared first-parent window and records the ancestor it restored from, so the window's width is contract
+// for that chain -- a head that cannot walk as far cannot make the claim its steps make. Drawn from the same
+// row the locator and that chain are both generated from, so the stamp cannot disagree with the steps it
+// stamps. THE PARSE-VERDICT FAMILY LEFT THIS WINDOW when its key became content (see
+// gunbc.parse_verdict_restore::parse_verdict_restore_cache_key_basename): it locates no ancestor, and its
+// attribution is the publication the restore matched, which arrives through the formatter above rather than
+// through these rows. The rows stay because the locator they pin is still shared, and they are pinned by
+// IDENTITY (the ordinal each row names), never by a copied count.
 fn compiler_gate_invocation_locator_rows() -> List<String> {
   list_map(
     xs: parse_verdict_restore_ancestor_ordinals,
@@ -231,13 +240,28 @@ fn compiler_gate_invocation_contract_rows() -> List<String> {
 // the same fold. Two halves come from producers, one from the locator's own declared window -- never from
 // a row typed here, which is how the previous version's "plain walk" row came to describe a walk that no
 // generated step performs.
+// THE REUSE STANDING'S TWO GUARDS, stamped. A module reuses only when BOTH hold, and the claim that reuse
+// happens at all rests on them: the restored recording's GENERATOR IDENTITY equals this run's compiler
+// identity, and the source digest the recording sealed for the module's path equals that module's CURRENT
+// source digest -- v2.std.read_set's digest mode, decided in gunbc.parse_verdict_schema::parse_verdict_standing.
+// These are what the content-keyed restore leaves DECIDING: the key only LOCATES a publication, it never
+// admits a module, which is the whole content-not-commit ruling
+// (gunbc.design_ruling::reuse_is_keyed_by_content_never_by_commit_2026_12_01). Stamped as rows because a
+// restore that stopped comparing either would otherwise print the same counts line and exit green.
+fn compiler_gate_parse_verdict_reuse_standing_rows() -> List<String> {
+  ["reuse:standing:generator-identity", "reuse:standing:source-digest"]
+}
+
 fn compiler_gate_invocation_contract_rows_from(
   argv_rows: List<String>,
   output_rows: List<String>
 ) -> List<String> {
   list_append(
-    left: list_append(left: argv_rows, right: output_rows),
-    right: compiler_gate_invocation_locator_rows()
+    left: list_append(
+      left: list_append(left: argv_rows, right: output_rows),
+      right: compiler_gate_invocation_locator_rows()
+    ),
+    right: compiler_gate_parse_verdict_reuse_standing_rows()
   )
 }
 
@@ -323,7 +347,18 @@ fn compiler_gate_contract_stamp_rows_are_invocation_prompts() -> Bool {
   all(
     compiler_gate_invocation_contract_canonical_rows(),
     row =>
-      (string_contains(s: row, pattern: "argv:") || string_contains(s: row, pattern: "stdout:") || string_contains(s: row, pattern: "locator:"))
+      // THE FOUR PROMPT FAMILIES, and nothing else: the options the verb is invoked with, the fields it
+      // prints, the locator window it is generated over, and -- added by the content-not-commit ruling
+      // (gunbc.design_ruling::reuse_is_keyed_by_content_never_by_commit_2026_12_01) -- the standing the
+      // restore leaves DECIDING, which is a fact about the invocation just as the other three are: which
+      // guards the verb applies to a receipt before it reuses a module. The negative conditions below are
+      // untouched, so a job-graph fragment still cannot enter the contract under any namespace.
+      (
+        string_contains(s: row, pattern: "argv:")
+          || string_contains(s: row, pattern: "stdout:")
+          || string_contains(s: row, pattern: "locator:")
+          || string_contains(s: row, pattern: "reuse:standing:")
+      )
         && !string_contains(s: row, pattern: "runs-on")
         && !string_contains(s: row, pattern: "steps:")
         && !string_contains(s: row, pattern: "- name:")
@@ -472,7 +507,11 @@ fn compiler_gate_contract_stamp_output_population_is_exact() -> Bool {
     xs: names,
     f: fn(label) { join(["stdout:", parse_verdict_reuse_counts_prefix, " ", label], "") }
   )
-  let expected = list_append(left: declared, right: ["stdout:ancestor-attribution-required"])
+  // THE ROWS THE STAMP MUST CARRY, IN ONE DERIVATION FROM THE FORMATTER'S NAMES -- no literal beside them, so
+  // a field the verb stops printing leaves the contract by itself (see the note above
+  // compiler_gate_invocation_output_rows_from). What is left to ask is the answerable question: does the
+  // renderer print exactly the declared field set, and does the stamp carry exactly those rows?
+  let expected = declared
   let stdout_rows = filter(
     compiler_gate_invocation_contract_canonical_rows(),
     row => string_contains(s: row, pattern: "stdout:")

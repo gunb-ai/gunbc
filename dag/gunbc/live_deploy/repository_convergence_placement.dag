@@ -96,6 +96,7 @@ import extdeps.git.partial_clone {
 }
 import std.optional { Present, Absent }
 import gunbc.roadmap.roadmap_dashboard_instance {
+  dashboard_instance_acceptance_source,
   dashboard_instance_for_id, DashboardInstanceForId, DashboardInstanceIdUnknown,
 }
 
@@ -209,7 +210,7 @@ type ConvergencePlacementOperands {
 // converging at a default would reintroduce exactly the shared-ref drift this deletion removes.
 fn placement_convergence_base_ref(instance_id: String) -> Optional<String> {
   match dashboard_instance_for_id(instance_id: instance_id) {
-    DashboardInstanceForId { instance } => Present { value: instance.admitted_revision.ref_name as String }
+    DashboardInstanceForId { instance } => Present { value: dashboard_instance_acceptance_source(instance: instance).ref_name as String }
     DashboardInstanceIdUnknown { instance_id: _ } => Absent
   }
 }

@@ -438,10 +438,12 @@ test fn the_output_rows_cover_the_declared_field_population_exactly_holds() -> B
   compiler_gate_contract_stamp_output_population_is_exact()
 }
 
-// THE LOCATOR WINDOW IS IN THE PREIMAGE FROM THE ROWS THAT EMIT THE WALK, so a head that cannot walk as
-// far as the step claims cannot carry the step's stamp.
+// THE LOCATOR WINDOW IS IN THE PREIMAGE FROM THE ROWS THAT EMIT THE FAST-LANE RESTORE CHAIN, so a head that
+// cannot walk as far as those steps claim cannot carry their stamp. (The parse-verdict family left that window
+// when its key became content; the rows stay because the locator is still shared with the fast lane, which is
+// the family that restores a compiler PRODUCT by these ancestor keys -- gunbc.read_set_restore.)
 test fn the_locator_window_is_in_the_preimage_holds() -> Bool {
-  // THE WINDOW IS ONE ROW PER ORDINAL THE WALK IS GENERATED OVER -- so the preimage cannot drift away
+  // THE WINDOW IS ONE ROW PER ORDINAL THE FAST-LANE CHAIN IS GENERATED OVER -- so the preimage cannot drift away
   // from the steps it stamps, which is the gunbc.design_argument::single_authority failure this whole module is built to avoid.
   length(
     filter(
@@ -449,6 +451,28 @@ test fn the_locator_window_is_in_the_preimage_holds() -> Bool {
       row => string_contains(s: row, pattern: "locator:first-parent-ordinal:")
     )
   ) == length(parse_verdict_restore_ancestor_ordinals)
+    // THE STANDING THE RESTORE LEAVES DECIDING IS STAMPED TOO, one row per guard. A restore that stopped
+    // comparing the generator identity or the source digest would print the same counts line and exit
+    // green; these two rows are what makes that a stamp mismatch instead (the content-not-commit ruling,
+    // gunbc.design_ruling::reuse_is_keyed_by_content_never_by_commit_2026_12_01).
+    && length(
+      filter(
+        compiler_gate_invocation_contract_canonical_rows(),
+        row => string_contains(s: row, pattern: "reuse:standing:")
+      )
+    ) == 2
+    && length(
+      filter(
+        compiler_gate_invocation_contract_canonical_rows(),
+        row => row == "reuse:standing:generator-identity"
+      )
+    ) == 1
+    && length(
+      filter(
+        compiler_gate_invocation_contract_canonical_rows(),
+        row => row == "reuse:standing:source-digest"
+      )
+    ) == 1
     && length(compiler_gate_invocation_contract_canonical_rows()) > length(parse_verdict_reuse_counts_field_names())
 }
 

@@ -1,6 +1,6 @@
 module v1.compiler.emit_rust
 
-import v1.compiler.infer_emit_info { declaring_span_key, type_decl_occurrence_binding, type_decl_resolution_at_identity }
+import v1.compiler.infer_emit_info { declaring_span_key, type_decl_occurrence_binding, type_decl_resolution_at_identity, type_decl_identity }
 import v1.std.core { expr_literal_string_optional, item_generic_param_names }
 import v1.compiler.infer_types { is_leaf_type }
 import v1.compiler.emit { render_target_name }
@@ -264,7 +264,7 @@ import v1.compiler.infer {
   caller_resource_requirements, established_resource_binding
 }
 import v1.compiler.infer_emit_info {
-  EmitGraphInfo, TypeSummary, StructRepr, EnumRepr, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryFound, TypeSummaryLeafAmbiguous, TypeSummaryNotDeclared, TypeSummaryQuestion, QuestionDecided, QuestionNameAmbiguous, QuestionNotDeclared, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf,
+  EmitGraphInfo, TypeSummary, StructRepr, EnumRepr, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryFound, TypeSummaryLeafAmbiguous, TypeSummaryNotDeclared, TypeSummaryQuestion, QuestionDecided, QuestionNameAmbiguous, QuestionNotDeclared, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf, type_summary_at_key,
   lookup_emit_type_summary, empty_emit_graph_info,
   DataVariantSpellingRefused, TypeDeclIndex, type_decl_identity, type_decl_identities_of_leaf,
   TypeDeclResolved, TypeDeclLeafAmbiguous, TypeDeclKernelSpellingUndecided, TypeDeclNotDeclared, resolve_type_decl_reference,
@@ -2142,9 +2142,15 @@ fn render_rust_fn_sig_type(n: Node, generic_param_names: List<String>, shared_ty
   // fabricates a rendering and never selects a path. Routing stays main's conservative map gate, which
   // only ever chooses the NOMINAL path for a claimed spelling (the collapse itself is per-file, in the
   // leaf renderer) -- so the renderings that move are exactly the `()` ones.
+  // The two guard arms carry THE UNIT EXPRESSION, not an empty block. With the parent of these
+  // arms now emitted from the recorded declaration identity (a long qualified path), an empty
+  // block body reached the formatter as braces around an indented blank line, and rustfmt refused
+  // the file (error[internal] "left behind trailing whitespace") -- the stage0 regen could not
+  // normalize its own output. `()` is the same unit fact the corpus already uses elsewhere
+  // (`_ => ()` in this file) and the committed corpus already emits `=> (),`.
   match type_node_unit_variant_ownership(n: n, generic_param_names: generic_param_names, env: env, source_indices: source_indices) {
-    TypeNodeHasUnitVariantArgument => {}
-    TypeNodeHasNoUnitVariantArgument => {}
+    TypeNodeHasUnitVariantArgument => ()
+    TypeNodeHasNoUnitVariantArgument => ()
     TypeNodeUnitVariantOwnershipUndecided { cause_tag: cause_tag } =>
       return type_leaf_ownership_refusal_type(cause_tag: cause_tag, name: type_leaf_name_for_collapse(n: n, source_indices: source_indices), module_path: env.module_path)
   }
@@ -3515,9 +3521,18 @@ fn ambiguous_leaf_value_ref_diagnostics(typed: ResolvedGraph, source_indices: Ma
 
 // THE (1b) CONSISTENCY GUARD, REFUSED BY THE REALIZATION WHOSE REPRESENTATION IT PROTECTS. For every
 // leaf the emitter can be asked about it reads EACH declarer's own identity answer through the one
-// marking rule (maybe_mark_shared_type, via type_summary_declarer_is_marked); a leaf with both a
-// marked and an unmarked declarer is refused: an identity site resolving to the marked declaration
-// renders Rc while a same-spelling residual site renders it bare -- the E0308 class by a second route.
+// marking rule (type_summary_is_marked_shared, via type_summary_declarer_is_marked); a declaration that
+// answers MARKED at one serving position and UNMARKED at another is refused: the same declaration
+// renders Rc at an identity site and bare at a residual site -- the E0308 class by a second route.
+// Two DIFFERENT declarations of one spelling are NOT a disagreement and are not refused
+// (gunbc.design_argument::closed_grounded_substrate: identity keys on the declaration a position
+// resolves to, never on its leaf name; operator decision msg_18da8df0, roadmap node
+// emitted-shared-types-key-on-declaration-identity) -- with ONE realization-side exception that is
+// not about the pair at all: a variant pattern over such a spelling is now answered by the
+// occurrence's OWN resolved parent identity inside analyze_rc_pattern (side-chat round 2 (a): the
+// answer rides the pattern, nested field-binding patterns included), so the pattern-population guard
+// that used to refuse it here became unreachable and is DELETED, not completed. Each declaration
+// being answered by its own shape is the rule.
 //
 // IT READS THE CARRIER'S OWN ANSWER, NOT A RECOMPUTATION OF IT. The leaves it refuses are
 // SharedTypes.inconsistent_leaves of the SharedTypes emit_rust_selected renders with
@@ -3538,25 +3553,39 @@ fn ambiguous_leaf_value_ref_diagnostics(typed: ResolvedGraph, source_indices: Ma
 // ambiguous-leaf guard stays at resolution because an ambiguous VALUE reference is a semantic fact
 // every route needs; a representation disagreement is not.
 //
-// The leaf key is the emitter's, not the guard's: Rust value sites still read the leaf-keyed residual
-// (SharedTypes.leaf_shared), which is why two distinct declarations of one leaf can render
-// inconsistently at all -- gunbc.recurring_failure_mode emitter_index_keyed_on_a_type_leaf_takes_the_last_declarer
-// names shared_types among the indexes still leaf-keyed. When every reader is keyed on the declaration,
-// inconsistent_leaves is empty by construction and this refusal deletes with it.
+// THE LEAF KEY IS THE EMITTER'S, NOT THE GUARD'S -- and this is the boundary that keeps it honest. Rust
+// value sites with no readable declaration still read the leaf-keyed residual (SharedTypes.leaf_shared,
+// set_contains sites listed in the fix commit's root-generalization inventory and registered as
+// gunbc.integration_concern::emitted_shared_type_rendering_readers_answer_the_leaf_name --
+// gunbc.recurring_failure_mode
+// emitter_index_keyed_on_a_type_leaf_takes_the_last_declarer names shared_types among them), so a leaf can
+// be served bare at a value site while the SAME declaration's identity route serves Rc. That single
+// declaration, two renders is exactly what this guard still refuses. A leaf with TWO declarers can no
+// longer reach it: the residual population is agreement-gated (shared_by_every_declarer admits a
+// spelling only when every declarer's own answer is shared), so a disagreeing homonym pair gets no
+// residual answer at all -- and the representation-sensitive value sites that HOLD a resolved reference
+// (the record-literal constructor sites and both `with` spread sites, corrected per the gunbc#17945 side
+// chat's P1-1) ask the one routed authority on the reference itself, so each declaration's literal,
+// receiver and constructor render with ITS OWN Rc answer and never its partner's. When every residual
+// reader is keyed on the declaration instead of the spelling, this refusal becomes unreachable and can be
+// deleted with them; until then it is the guard's whole job (the root-generalization inventory is on the
+// roadmap node's carrier and in the fix commit's message).
 //
 // Located at a module that authors the offending leaf (the module node span, the same located span
 // the reference-derived diagnostics use), naming the leaf and every disagreeing declaration identity.
-fn shared_type_consistency_diagnostics(typed: ResolvedGraph, shared_types: v1.compiler.infer_emit_info.SharedTypes) -> List<ErrorNode> {
+fn shared_type_consistency_diagnostics(typed: ResolvedGraph, shared_types: v1.compiler.infer_emit_info.SharedTypes, type_summaries: TypeSummaryIndex) -> List<ErrorNode> {
   let source_indices = merged_module_source_indices(modules: typed.modules)
-  shared_types.inconsistent_leaves |> flat_map(leaf =>
-    let declarers = ambiguous_leaf_owner_candidates(leaf: leaf, registry: typed.item_registry)
-    match shared_type_first_declaring_site(typed: typed, leaf: leaf, source_indices: source_indices) {
-      Present { value: site } => [make_error_node(
-        diagnostic: SharedTypeSharingDisagreement { name: leaf, declarers: declarers, span: site.span },
-        module_name: site.module_name
-      )]
-      Absent => []
-    }
+  concat(
+    shared_types.inconsistent_leaves |> flat_map(leaf =>
+      let declarers = ambiguous_leaf_owner_candidates(leaf: leaf, registry: typed.item_registry)
+      match shared_type_first_declaring_site(typed: typed, leaf: leaf, source_indices: source_indices) {
+        Present { value: site } => [make_error_node(
+          diagnostic: SharedTypeSharingDisagreement { name: leaf, declarers: declarers, span: site.span },
+          module_name: site.module_name
+        )]
+        Absent => []
+      }
+    )
   )
 }
 
@@ -3997,17 +4026,29 @@ fn is_type_constant(summary: TypeSummary, recursive_type_set: Set<String>) -> Bo
   }
 }
 
-fn maybe_mark_shared_type(acc: Set<String>, summary: TypeSummary, recursive_type_set: Set<String>, target_needs_sharing: Bool) -> Set<String> {
+// THE ONE MARKING RULE, ASKED OF A DECLARATION. It answers whether THE DECLARATION this summary
+// describes is a shared (Rc-wrapped) carrier: the shape that needs sharing (a product, or a
+// coproduct with a payload) and is not a constant. The rule takes a TypeSummary, which is a
+// declaration's own facts, and returns a Bool -- it never inserts a key, because WHICH key a
+// marking is stored under is the caller's indexing question and not the rule's. It used to insert
+// summary.name, the LEAF, into the caller's set, and every caller then asked `contains(summary.name)`:
+// a rule about a declaration wearing a set keyed by spelling, which is what let two unrelated
+// declarations answer one another (gunbc.recurring_failure_mode
+// emitter_index_keyed_on_a_type_leaf_takes_the_last_declarer, gunbc.design_argument
+// ::closed_grounded_substrate). The marking is now read by declaration identity at every site that
+// renders a declaration or a reference that resolves to one; the residual spelling answer survives
+// only where no declaration is readable at all (reference_is_shared_type's residual arms).
+fn type_summary_is_marked_shared(summary: TypeSummary, recursive_type_set: Set<String>, target_needs_sharing: Bool) -> Bool {
   let needs_sharing = target_needs_sharing && match summary.repr {
     StructRepr => true
     EnumRepr { unit_only: unit_only } => unit_only == false
   }
   if summary_declares_grounded_coproduct_native_alias(summary: summary) {
-    acc
+    false
   } else if needs_sharing && !is_type_constant(summary: summary, recursive_type_set: recursive_type_set) {
-    set_insert(acc, summary.name)
+    true
   } else {
-    acc
+    false
   }
 }
 
@@ -4026,13 +4067,13 @@ fn shared_by_every_declarer(type_summaries: TypeSummaryIndex, name: String, recu
 }
 
 // THE PER-DECLARER ANSWER the (1b) consistency guard compares: apply the ONE marking rule
-// (maybe_mark_shared_type) to the declaration named by this identity key, and ask whether it marks
+// (type_summary_is_marked_shared) to the declaration named by this identity key, and ask whether it marks
 // that declaration shared. This is a read of a single declaration through its identity key -- NOT
 // shared_by_every_declarer, which is a fold of these same answers and so could never disagree with
 // itself. An absent summary counts as not-marked (the identity arm simply will not select it).
 fn type_summary_declarer_is_marked(type_summaries: TypeSummaryIndex, key: String, recursive_type_set: Set<String>, target_needs_sharing: Bool) -> Bool {
   match type_summary_decided(index: type_summaries, key: key) {
-    Present { value: summary } => set_contains(maybe_mark_shared_type(acc: empty_set(), summary: summary, recursive_type_set: recursive_type_set, target_needs_sharing: target_needs_sharing), summary.name)
+    Present { value: summary } => type_summary_is_marked_shared(summary: summary, recursive_type_set: recursive_type_set, target_needs_sharing: target_needs_sharing)
     Absent => false
   }
 }
@@ -4048,13 +4089,12 @@ fn type_summary_declarer_is_marked(type_summaries: TypeSummaryIndex, key: String
 // gunbc.recurring_failure_mode emitter_index_keyed_on_a_type_leaf_takes_the_last_declarer still
 // names. So the roster arm reads THIS declaration's summary by the identity key TypeSummaryIndex
 // already mints (type_decl_identity, no second key type), and calls it shared exactly when the one
-// existing marking rule (maybe_mark_shared_type) would mark it. A spelling this module does not
+// existing marking rule (type_summary_is_marked_shared) would mark it. A spelling this module does not
 // declare keeps the leaf answer, so single-declarer types are unaffected.
 fn shared_type_declaration_is_marked_shared(module_path: String, name: String, emit_info: EmitGraphInfo) -> Bool {
-  set_contains(emit_info.shared_types.leaf_shared, name) || match type_summary_decided(index: emit_info.type_summaries, key: type_decl_identity(owner_module: module_path, decl_name: name)) {
-    Present { value: summary } =>
-      set_contains(maybe_mark_shared_type(acc: empty_set(), summary: summary, recursive_type_set: emit_info.recursive_type_set, target_needs_sharing: sharing_for_target(target: Rust).needs_sharing), summary.name)
-    Absent => false
+  match type_summary_decided(index: emit_info.type_summaries, key: type_decl_identity(owner_module: module_path, decl_name: name)) {
+    Present { value: summary } => type_summary_is_marked_shared(summary: summary, recursive_type_set: emit_info.recursive_type_set, target_needs_sharing: sharing_for_target(target: Rust).needs_sharing)
+    Absent => set_contains(emit_info.shared_types.leaf_shared, name)
   }
 }
 
@@ -4071,32 +4111,21 @@ fn shared_type_declaration_is_marked_shared(module_path: String, name: String, e
 // resolver answers with the INDEX mint, and both are type_decl_identity of the same fold module_name and
 // declaration name) every marked declarer's identity is in identity_shared, so a miss is exactly a mint
 // or membership drift between the two passes -- the same E0282/E0308 class -- and it refuses located.
-// THE OWNERSHIP FILTER IS THE MODEL, NOT A GATE PALLIATIVE (manager ask-2, gate d7e2d39eca7). The alias
-// std.integer `type PositiveInt = Nat where gt_zero` beside v2.std.refinement's record PositiveInt fired
-// this arm BEFORE the filter: an alias has no summary (build_type_summary refuses NoConnective items), so
-// no constructor and no value site ever renders under its leaf, and no reference to it can produce the
-// divergent render this arm exists to refuse -- its sites render the right-hand side's text, answered
-// (by reference_is_shared_type) with the leaf's answer, which is exactly the answer the shared leaf
-// already gives. Counting it as an unmarked declarer refused a pair that BUILDS on main; the filter
-// leaves the mint-drift class (a record/coproduct identity missing from identity_shared) firing.
-// WHAT A SINGLE DECLARER IS ACTUALLY SERVED at its leaf, under the emitter's two rendering
-// routes (the guard's comparison unit, manager msg_88fb0df5 pair + msg_1a09ae38 alias ruling).
-// A declarer that OWNS a representation is answered by the identity arm -- its own marking in
-// identity_shared. A declarer with NO representation (a transparent alias: no summary, no
-// constructor, no value site) is answered by the RESIDUAL leaf arm -- leaf_with_containers under
-// its leaf -- which is exactly main's by-spelling answer at those sites (accepted manager
-// ruling: an alias site keeps the leaf answer for this PR; the series-end debt is that an alias
-// should answer its TARGET's representation, recorded in the PR body). One declarer, one answer:
-// the guard refuses only when TWO declarers of one leaf are served DIFFERENT answers, which is
-// the only shape where the same spelling can render Rc at one site and bare at another.
-fn shared_declarer_serves_shared(declarer: String, leaf: String, representation_keys: Set<String>, identity_shared_pop: Set<String>, leaf_with_containers: Set<String>) -> Bool {
-  if set_contains(representation_keys, declarer) {
-    set_contains(identity_shared_pop, declarer)
-  } else {
-    set_contains(leaf_with_containers, leaf)
-  }
-}
-
+// THE GUARD'S COMPARISON UNIT IS A DECLARATION, NOT A SPELLING (operator decision msg_18da8df0). What
+// this test refuses is ONE declaration served two different answers by the emitter's two rendering
+// routes; that a leaf has two declarations answering DIFFERENTLY is not a disagreement at all -- each is
+// answered once, by its own shape (gunbc.design_argument::closed_grounded_substrate: type identity keys
+// on the declaration a position resolves to, never on its leaf spelling). See build_shared_types's
+// (1b) comment for the homonym pairs this used to refuse.
+//
+// THE OWNERSHIP FILTER (manager ask-2, gate d7e2d39eca7). A declarer that OWNS a representation (has a
+// TypeSummary: fields and value sites under its leaf) is answered by the identity arm; a declarer with NO
+// representation (a transparent alias: no summary, no constructor, no value site) is answered by the
+// RESIDUAL leaf arm -- its sites render the right-hand side's text, which is exactly the answer the
+// shared leaf already gives. Counting an alias as an unmarked declarer refused a pair that BUILDS on
+// main -- the std.integer `type PositiveInt = Nat where gt_zero` alias beside v2.std.refinement's record
+// PositiveInt -- so this test filters to representation owners; the alias series-end debt (an alias should
+// answer its TARGET's representation) is recorded in the lane's PR body.
 fn shared_leaf_route_divergent(type_summaries: TypeSummaryIndex, leaf: String, keys: List<String>, identity_shared: Set<String>, type_decl_items: TypeDeclIndex, recursive_type_set: Set<String>, target_needs_sharing: Bool, representation_keys: Set<String>) -> Bool {
   let identities = type_decl_identities_of_leaf(index: type_decl_items, leaf: leaf)
   if identities |> count == 0 {
@@ -4114,7 +4143,10 @@ fn build_shared_types(type_summaries: TypeSummaryIndex, recursive_type_set: Set<
   // with no readable declaration.
   let leaf_shared = type_summary_values(index: type_summaries) |> fold(init: empty_set(), f: (acc, summary) =>
     if shared_by_every_declarer(type_summaries: type_summaries, name: summary.name, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing) {
-      maybe_mark_shared_type(acc: acc, summary: summary, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing)
+      // The universal fold above already asked THIS summary (its leaf's declarers all agree "shared",
+      // and this declaration is one of them), so the spelling enters the residual set on this
+      // declaration's OWN answer -- never on a same-spelling partner's.
+      set_insert(acc, summary.name)
     } else { acc }
   )
 
@@ -4126,13 +4158,13 @@ fn build_shared_types(type_summaries: TypeSummaryIndex, recursive_type_set: Set<
   )
 
   // Identity arm: the declaration identity (TypeSummaryIndex's own key) of every declaration the ONE
-  // marking rule (maybe_mark_shared_type) marks shared, read PER DECLARATION, plus the forced
+  // marking rule (type_summary_is_marked_shared) marks shared, read PER DECLARATION, plus the forced
   // collection carriers keyed by DECLARATION IDENTITY through gunbc.rust_source_type_bindings
   // forced_algebra_carrier_declarations (the kernel_spelling_rows precedent: membership decided from
   // (module_path, decl_name), never from an authored spelling). A full-path head and the bare spelling
   // of the same resolved declaration take this same answer; a foreign homonym is answered by its OWN
   // declaration, not std's. WHY the carriers are not already carried by the marking rule: FreeMonoid
-  // is a grounded-coproduct native alias (maybe_mark_shared_type's first early-out), so the rule that
+  // is a grounded-coproduct native alias (type_summary_is_marked_shared's first early-out), so the rule that
   // decides marking from a declaration's own shape declines it -- the sharing is the algebra backing's
   // (the Rc-forced Vec realization), which is exactly the population the FreeMonoid gate-break ruling
   // authorized "every declaration the old forced-collection leaf set made shared, keyed by identity".
@@ -4143,14 +4175,15 @@ fn build_shared_types(type_summaries: TypeSummaryIndex, recursive_type_set: Set<
   // List/Map/Set need no entry: transparent aliases own no summary, their references answer through
   // the alias arm and their right-hand sides render the carriers with the sharing baked in. The
   // residual leaf set keeps the forced collection spellings for BARE spellings (PR5/6's lane); a
-  // foreign homonym whose own answer diverges from the leaf answer the residual serves is REFUSED,
-  // located, by the (1b) guard -- never silently shared.
+  // homonym pair whose declarers disagree never enters that set at all (the agreement gate), so no
+  // residual position takes one partner's answer for the other -- and the value sites that hold a
+  // resolved reference ask the routed authority, as the paragraph below this fold records.
   // ONE pass over type_summary_values (build_shared_types runs per policy unit, so a second scan here
   // doubled the per-unit cost and blew up emit).
   let forced_carrier_keys = gunbc.rust_source_type_bindings.forced_algebra_carrier_declarations()
     |> map(d => v1.compiler.infer_emit_info.type_decl_identity(owner_module: (d.module_path as String), decl_name: (d.decl_name as String)))
   let identity_with_containers = type_summary_values(index: type_summaries) |> fold(init: empty_set(), f: (acc, summary) =>
-    if set_contains(maybe_mark_shared_type(acc: empty_set(), summary: summary, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing), summary.name)
+    if type_summary_is_marked_shared(summary: summary, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing)
       || (forced_carrier_keys |> any(key => key == summary.key)) {
       set_insert(acc, summary.key)
     } else { acc }
@@ -4162,47 +4195,68 @@ fn build_shared_types(type_summaries: TypeSummaryIndex, recursive_type_set: Set<
     set_insert(acc, summary.key)
   )
 
-  // (1b) consistency guard, COMPUTED -- not a tautology. A leaf is INCONSISTENT only when it has at
-  // least TWO declarers whose identity answers DISAGREE: at least one declarer that the ONE marking
-  // rule (maybe_mark_shared_type) marks shared AND at least one it does not. This is the manager's
-  // RED ("two declarers of one leaf get different identity answers, one shared, one not"), and it is
-  // the condition that makes a divergent render reachable: a reference that reaches the residual is
-  // served the leaf answer "shared", while the same declaration read through the identity arm answers
-  // "unshared" -- the E0308 class, by two routes.
+  // (1b) consistency guard, COMPUTED -- not a tautology, and keyed on a DECLARATION. A leaf is
+  // INCONSISTENT only when ONE DECLARATION of that leaf is served two different answers by the two
+  // rendering routes -- the identity route (identity_shared under the declaration identity, which every
+  // position that RESOLVES the declaration reads) against the residual route (leaf_with_containers under
+  // the spelling, which only a position with no readable declaration reads). That is the E0308 class the
+  // guard exists for: one declaration, two renders.
   //
-  // WHY IT MUST REQUIRE BOTH A MARKED AND AN UNMARKED DECLARER (the FreeMonoid false positive this
-  // replaced). The earlier test was `count(keys) > 0 && any_unmarked`, which fires on a LEAF WITH ONE
-  // UNMARKED DECLARER. That is wrong here for two reasons. First, the guard's scope is
-  // leaf_with_containers = leaf_shared UNION the collection spellings added unconditionally (their
-  // Pascal name is inserted without consulting whether the declaration is marked). FreeMonoid -- the
-  // algebra backing List lowers to, which container_spelling_is_algebra treats as a container -- sat in
-  // that scope with exactly one declarer that the per-declarer marking rule (maybe_mark_shared_type)
-  // does not mark, so `any_unmarked` refused it with "1 candidates": one declarer, no disagreement at
-  // all. That is the refusal the manager observed breaking self-host at std/algebra.dag:154. Second, a
-  // single-declarer leaf has no two routes to disagree: the residual and the identity arm both ask the
-  // SAME one declaration, so they cannot produce a divergent render. Requiring BOTH a marked and an
-  // unmarked declarer keeps every single-declarer leaf (all of self-host's, including FreeMonoid) safe,
-  // while still refusing the collection-spelling homonym (a foreign `Set` beside std.types' `Set`, one
-  // unmarked one marked), which is the only non-vacuous shape. SCOPE (manager msg_88fb0df5): (A) is
-  // computed over EVERY leaf with declarers, not only the residual-served ones -- a foreign constant
-  // (all-scalar) homonym beside std's marked declaration must REFUSE, located, naming both declarers;
-  // it never silently adopts the partner's Rc answer through the leaf. (B) keeps the residual-served
-  // scope (leaf_with_containers), where the two routes' answers are compared for a leaf the population
-  // already serves as shared.
+  // WHAT IT NO LONGER REFUSES (gunbc.roadmap.roadmap::emitted-shared-types-key-on-declaration-identity,
+  // operator decision msg_18da8df0). The condition this replaced was
+  // `any_served_shared && any_served_bare` over the leaf's declarers -- "TWO declarers of one leaf are
+  // served different answers". That is not one declaration rendered two ways; it is TWO declarations,
+  // each answered once, by its own shape. Type identity keys on the declaration a position resolves to,
+  // never on its leaf spelling (gunbc.design_argument::closed_grounded_substrate), so three real
+  // homonym pairs in the corpus -- ServingTopology (dag/gunbc/spark/serving_arm.dag:114 beside
+  // dag/gunbc/serving/flash_next_topology.dag:15), Placement (dag/std/realization.dag:99 beside
+  // dag/gunbc/roadmap/roadmap_placement.dag:59) and TeardownRefusalCause
+  // (dag/gunbc/live_deploy/spec.dag:235 beside dag/gunbc/membership_reconcile.dag:28) -- each pair with
+  // one shape the marking rule marks and one it does not -- refused whole witness closures for a shape
+  // that emits and compiles. #17857's activation witness alone carried 115 unobserved claims.
+  //
+  // WHY DROPPING IT LEAVES NO HOLE. The residual route cannot disagree with a representation-owning
+  // declaration: leaf_shared is populated by shared_by_every_declarer, the universal fold, so a leaf
+  // enters the residual set only when EVERY declarer's own answer is "shared". A homonym pair therefore
+  // gets no residual answer at all -- and a bare residual answer is not thereby correct everywhere:
+  // the arms of reference_is_shared_type that fail to resolve a declaration (TypeDeclLeafAmbiguous /
+  // KernelSpellingUndecided / NotDeclared) return leaf MEMBERSHIP directly -- leaf absence is a bare
+  // ANSWER, not a refusal, and this comment claimed otherwise until the gunbc#17945 side chat (P1-1)
+  // corrected it. So every representation-sensitive VALUE site that HOLDS a resolved reference asks the
+  // one routed authority on that reference, never the leaf set: the record-literal constructor wrapper
+  // and its contextual-parent pick, the plain-shared-literal nominal constructor, and both `with`
+  // spread sites. Each such position renders its OWN declaration's Rc answer; a position with no
+  // readable declaration reads the residual, which is sound exactly because the residual population is
+  // unanimous and the forced carriers carry their identities directly. The leaf-keyed readers that
+  // remain are the registered residue (the (1b) header's list),
+  // gunbc.integration_concern::emitted_shared_type_rendering_readers_answer_the_leaf_name; the census
+  // re-keying them is what makes the refusal below unreachable and deletable.
+  // The remaining refusal is the MINT-DRIFT
+  // class below, shared_leaf_route_divergent: the residual route serves a leaf shared while a
+  // representation-owning declarer of it is not admitted by identity_shared (or the routed index holds no
+  // declarer at all for a leaf some summary marks) -- one declaration, two routes, two answers, located.
+  // The ownership filter (manager ask-2, gate d7e2d39eca7) survives inside that test: a transparent alias
+  // owns no representation, renders its right-hand side, and so is not a divergent declarer.
   let inconsistent_leaves = map_keys(type_summaries.keys_by_leaf) |> fold(init: [], f: (acc, leaf) =>
     let keys = type_summary_keys_of_leaf(index: type_summaries, leaf: leaf)
-    let ids = type_decl_identities_of_leaf(index: type_decl_items, leaf: leaf)
-    let declarers = ids |> fold(init: keys, f: (acc2, id) => if acc2 |> any(k => k == id) { acc2 } else { concat(acc2, [id]) })
-    let any_served_shared = declarers |> any(d => shared_declarer_serves_shared(declarer: d, leaf: leaf, representation_keys: representation_keys, identity_shared_pop: identity_with_containers, leaf_with_containers: leaf_with_containers))
-    let any_served_bare = declarers |> any(d => !shared_declarer_serves_shared(declarer: d, leaf: leaf, representation_keys: representation_keys, identity_shared_pop: identity_with_containers, leaf_with_containers: leaf_with_containers))
     let route_divergent = set_contains(leaf_with_containers, leaf) && shared_leaf_route_divergent(type_summaries: type_summaries, leaf: leaf, keys: keys, identity_shared: identity_with_containers, type_decl_items: type_decl_items, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing, representation_keys: representation_keys)
-    if (any_served_shared && any_served_bare) || route_divergent { concat(acc, [leaf]) } else { acc }
+    if route_divergent { concat(acc, [leaf]) } else { acc }
   )
 
-  v1.compiler.infer_emit_info.SharedTypes { leaf_shared: leaf_with_containers, identity_shared: identity_with_containers, type_decl_items: type_decl_items, inconsistent_leaves: inconsistent_leaves, representation_keys: representation_keys }
+  // SPLIT leaves: at least one declarer the one marking rule marks, at least one it declines. The
+  // agreement-gated residual population already declines to answer these at all; the pattern route
+  // (refuse_disagreeing_unrecovered_variant_pattern) turns that withheld answer into a located
+  // refusal wherever inference left the occurrence's declaration unread. Computed from the SAME
+  // per-declarer answers as every other arm here -- no second marking rule exists.
+  let disagreeing_leaves = map_keys(type_summaries.keys_by_leaf) |> fold(init: empty_set(), f: (acc, leaf) =>
+    let keys = type_summary_keys_of_leaf(index: type_summaries, leaf: leaf)
+    let any_marked = keys |> any(key => type_summary_declarer_is_marked(type_summaries: type_summaries, key: key, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing))
+    let all_marked = keys |> all(key => type_summary_declarer_is_marked(type_summaries: type_summaries, key: key, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing))
+    if any_marked && !all_marked { set_insert(acc, leaf) } else { acc }
+  )
+
+  v1.compiler.infer_emit_info.SharedTypes { leaf_shared: leaf_with_containers, identity_shared: identity_with_containers, type_decl_items: type_decl_items, inconsistent_leaves: inconsistent_leaves, representation_keys: representation_keys, disagreeing_leaves: disagreeing_leaves }
 }
-
-
 
 
 type OwnershipProofEntry {
@@ -4574,7 +4628,7 @@ fn emit_rust_selected(typed: ResolvedGraph, selection: RustModuleRenderSelection
   }
   // The shared-type consistency refusal is this realization's, so it is refused here, over the
   // SharedTypes the render below uses (see shared_type_consistency_diagnostics).
-  let shared_consistency_diags = shared_type_consistency_diagnostics(typed: typed, shared_types: shared_types)
+  let shared_consistency_diags = shared_type_consistency_diagnostics(typed: typed, shared_types: shared_types, type_summaries: emit_info.type_summaries)
   if shared_consistency_diags |> count > 0 {
     return EmitResult { files: [], diagnostics: shared_consistency_diags, emitted_edges: [], rust_crates: [] }
   }
@@ -8931,7 +8985,13 @@ fn emit_rust_item_refusal(item_text: String, reason: String) -> String {
 fn needs_box_wrapping(n: Node, recursive_types: Set<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>) -> Bool {
   let authored = authored_name_at(source_indices: source_indices, node: n)
   let name = qualified_last_segment(name: authored)
-  if set_contains(shared_types.leaf_shared, name) { false }
+  // THE BOXING DECISION IS A REPRESENTATION DECISION (side-chat P1-1 on gunbc#17945, manager
+  // accounting ask): an Rc-shared carrier needs no Box for recursion, so a mixed spelling must not
+  // answer for the marked declaration from the leaf -- this site holds the type reference node, so it
+  // asks the one routed authority. No caller env: the routed resolver needs none, and the by-NODE
+  // machine-scalar ask carries the stamped provenance (the empty-env precedent, v1.compiler.emit
+  // render_node_type).
+  if v1.compiler.infer_emit_info.reference_is_shared_type(n: n, leaf: name, shared_types: shared_types, source_indices: source_indices, env: v1.compiler.infer_env.empty_type_env(), family: "needs_box_wrapping") { false }
   else if set_contains(recursive_types, name) { true }
   else if n.children |> count == 0 {
     if coerce_primitive_type(decision: type_reference_realization(n: n, dag_name: name, target: Rust), dag_name: name) != name { false }
@@ -12766,6 +12826,79 @@ fn unresolved_variant_pattern_refusal(name: String, scrut_type: String) -> Strin
     ": its parent enum does not resolve, and a bare identifier pattern binds as a catch-all variable in Rust"))
 }
 
+// THE LEAF AN UNIDENTIFIED PATTERN WOULD ASK, decided ONCE for the analysis and the refusal.
+// Mirrors the fallback route in analyze_rc_pattern exactly: the parent the summaries name for this
+// variant spelling, else the variant's own spelling when a summary exists under it, else nothing to
+// ask. Both readers consuming ONE function is the point: the analysis cannot answer one leaf while
+// the refusal checks another (the class this file's header calls two routes, two answers).
+fn unresolved_pattern_consulted_leaf(name: String, parent_enum: String?, scrut_type: String, emit_info: EmitGraphInfo) -> String? {
+  let bare_name = qualified_last_segment(name: name)
+  match pattern_parent_enum(name: bare_name, parent_enum: parent_enum, scrut_type: scrut_type, type_summaries: emit_info.type_summaries) {
+    Present { value: enum_name } => Present { value: enum_name }
+    Absent =>
+      match type_summary_decided(index: emit_info.type_summaries, key: bare_name) {
+        Present { value: _ } => Present { value: bare_name }
+        Absent => none
+      }
+  }
+}
+
+// WHETHER A LEAF'S OWN DECLARERS DISAGREE about the one marking rule -- answered from the carrier
+// build_shared_types populated, so the emission, this refusal and the marking the identity route
+// serves are ONE value (the header's "the guard cannot refuse a leaf the emission would have served
+// consistently"). True only for SPLIT leaves -- at least one declarer marked shared, at least one
+// not -- the split the agreement-gated residual population (shared_by_every_declarer) deliberately
+// leaves UNANSWERED in leaf_shared. A leaf with no declarer and a unanimous leaf answer false:
+// those are exactly the legitimate no-declarer and unanimous fallbacks the residual route exists to
+// serve (manager round 3 P1: keep the legitimate fallback, refuse only the poisoned occurrence).
+fn leaf_shared_answer_disagrees(leaf: String, shared_types: v1.compiler.infer_emit_info.SharedTypes) -> Bool {
+  set_contains(shared_types.disagreeing_leaves, leaf)
+}
+
+// THE FAIL-CLOSED ARM OF THE PATTERN ROUTE (gunbc#17945 side-chat round 3 P1; roadmap node
+// emitted-shared-types-key-on-declaration-identity; operator msg_18da8df0). When inference could not
+// attach a declaration to this occurrence (Unrecovered / BeforeInference -- the routes its alias arm
+// now follows, plus the dynamic, lookup-blocked and wrapper readings) and the leaf its fallback would
+// consult has SPLIT declarers, asking the leaf set answers a declaration-needing-Rc BARE: measured at
+// the pre-fix head, a fielded arm over a marked Placement emitted with no Rc handling (rustc E0308 at
+// fx_unrec_marked.rs:46:5) while the unit arm alone carried a located refusal. A silent misshape is
+// not a legitimate fallback, so the occurrence is REFUSED with a located compile_error!, covering the
+// fielded and positional renderings the bare-identifier refusal does not reach. Identifications,
+// host-optional arms, unanimous leaves and no-declarer leaves are untouched: this refuses exactly the
+// poisoned residual answer, nothing else.
+fn variant_pattern_disagreeing_unrecovered_parent(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, scrut_type: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo) -> Bool {
+  let bare_name = qualified_last_segment(name: name)
+  if is_optional_variant_name(name: bare_name) && is_optional_parent(parent_enum: parent_enum) {
+    false
+  } else {
+    match parent_identity {
+      VariantParentIdentified { key: _ } => false
+      VariantParentUnrecovered { cause: _ } =>
+        match unresolved_pattern_consulted_leaf(name: name, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info) {
+          Present { value: leaf } => leaf_shared_answer_disagrees(leaf: leaf, shared_types: shared_types)
+          Absent => false
+        }
+      VariantParentBeforeInference =>
+        match unresolved_pattern_consulted_leaf(name: name, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info) {
+          Present { value: leaf } => leaf_shared_answer_disagrees(leaf: leaf, shared_types: shared_types)
+          Absent => false
+        }
+    }
+  }
+}
+
+fn refuse_disagreeing_unrecovered_variant_pattern(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, scrut_type: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo, rendered: String) -> String {
+  if variant_pattern_disagreeing_unrecovered_parent(name: name, parent_enum: parent_enum, parent_identity: parent_identity, scrut_type: scrut_type, shared_types: shared_types, emit_info: emit_info) {
+    let scrut = if scrut_type == "" { "an unstamped scrutinee" } else { concat("scrutinee type `", scrut_type, "`") }
+    emit_rust_compile_error_expr(message: concat(
+      "v1.compiler.emit_rust will not render the variant pattern `", qualified_last_segment(name: name),
+      "` against ", scrut,
+      ": inference did not resolve which declaration owns it, and the spelling it would fall back to has declarations that disagree about sharing -- a bare answer could misshape the Rc carrier, so the occurrence is refused (gunbc#17945 round 3 P1)"))
+  } else {
+    rendered
+  }
+}
+
 // WHETHER A PATTERN ARM IS AN ARM OF THE HOST OPTION, decided by the identity inference carried.
 // An arm whose owner is the declaration the kernel optional mint stands for
 // (gunbc.structural_realization_bindings kernel_mint_declaration_rows), or a declaration the Rust
@@ -12817,8 +12950,9 @@ fn host_option_arm_reading(identity: VariantParentIdentity, bare_name: String, i
 }
 
 fn emit_variant_pattern(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, field_bindings: List<Node>, path_prefix: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, scrut_type: String, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
-  refuse_unresolved_bare_variant_pattern(name: name, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info,
-    rendered: emit_resolved_variant_pattern(name: name, parent_enum: parent_enum, parent_identity: parent_identity, field_bindings: field_bindings, path_prefix: path_prefix, shared_types: shared_types, scrut_type: scrut_type, source_indices: source_indices, emit_info: emit_info))
+  refuse_disagreeing_unrecovered_variant_pattern(name: name, parent_enum: parent_enum, parent_identity: parent_identity, scrut_type: scrut_type, shared_types: shared_types, emit_info: emit_info,
+    rendered: refuse_unresolved_bare_variant_pattern(name: name, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info,
+    rendered: emit_resolved_variant_pattern(name: name, parent_enum: parent_enum, parent_identity: parent_identity, field_bindings: field_bindings, path_prefix: path_prefix, shared_types: shared_types, scrut_type: scrut_type, source_indices: source_indices, emit_info: emit_info)))
 }
 
 fn emit_resolved_variant_pattern(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, field_bindings: List<Node>, path_prefix: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, scrut_type: String, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
@@ -12837,10 +12971,21 @@ fn emit_resolved_variant_pattern(name: String, parent_enum: String?, parent_iden
   let rust_name = if optional_variant {
     rust_optional_variant_spelling(name: bare_name)
   } else { bare_name }
+  let identity_parent_path = match parent_identity {
+    VariantParentIdentified { key: VariantParentDeclaration { declaration: d } } =>
+      match d.field {
+        WholeDeclaration => Present { value: concat("crate::", module_to_filename(name: d.module_path as String), "::", (d.decl_name as String)) }
+        _ => Absent
+      }
+    _ => Absent
+  }
   let qualified = if optional_variant {
     rust_name
   } else {
-    rust_variant_path_opt(rust_name: rust_name, resolved_parent: resolved_parent)
+    match identity_parent_path {
+      Present { value: pp } => concat(pp, "::", rust_name)
+      Absent => rust_variant_path_opt(rust_name: rust_name, resolved_parent: resolved_parent)
+    }
   }
   if optional_variant && is_some_like_variant_name(name: bare_name) && field_bindings |> count == 1 {
     match field_bindings |> first {
@@ -12953,7 +13098,7 @@ fn field_needs_rc_ref(field_name: String, rc_analysis: RcPatternAnalysis) -> Boo
 // `AdmitExportsFold`, four record sites). The record is decided by the same shared set.
 fn analyze_rc_pattern(pattern: MatchPattern, scrut_type: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> RcPatternAnalysis {
   match pattern {
-    VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: _ } =>
+    VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: pid } =>
       let bare_n = qualified_last_segment(name: n)
       if is_optional_variant_name(name: bare_n) && is_optional_parent(parent_enum: parent_enum) {
         if fbs |> count == 1 {
@@ -12971,11 +13116,41 @@ fn analyze_rc_pattern(pattern: MatchPattern, scrut_type: String, shared_types: v
         } else { empty_rc_pattern_analysis() }
       } else {
         let resolved_parent = pattern_parent_enum(name: bare_n, parent_enum: parent_enum, scrut_type: scrut_type, type_summaries: emit_info.type_summaries)
-        let matches_rc_variant = match resolved_parent {
-          Present { value: enum_name } => set_contains(shared_types.leaf_shared, enum_name)
-          Absent =>
-            match type_summary_decided(index: emit_info.type_summaries, key: bare_n) {
-              Present { value: _ } => set_contains(shared_types.leaf_shared, bare_n)
+        // PARENT IDENTITY DRIVES THE ANSWER (gunbc#17945 side-chat round 2 (a); round 3 P1 extended
+        // it; roadmap node emitted-shared-types-key-on-declaration-identity; operator msg_18da8df0).
+        // A VariantPattern carries the parent identity INFERENCE RESOLVED FOR IT -- including for the
+        // nested field-binding patterns this recursion reaches (the optional counterexample
+        // `match c: Choice? { Present { value: Hot { payload: _ } } => ... }` answers its inner Hot
+        // pattern from Hot's OWN declaration, so matches_option_rc_variant turns true for a marked
+        // Choice). Identified -> the resolved declaration's own marking in identity_shared; a kernel
+        // type is never an Rc carrier. The Unrecovered/BeforeInference readings consult the leaf
+        // through ONE authority (unresolved_pattern_consulted_leaf) and answer it only where the leaf
+        // is legitimate: a no-declarer or unanimous leaf keeps its agreement-gated residual answer,
+        // a SPLIT leaf answers false and is refused at the same leaf by the located
+        // refuse_disagreeing_unrecovered_variant_pattern (round 3 P1: absence is a bare answer, so a
+        // poisoned occurrence must not render silently). The alias route that used to land in
+        // Unrecovered is ROUTED to its coproduct head by annotate_pattern_parent_enums (04_infer)
+        // and arrives Identified. The 21 callers need no per-caller threading: the answer rides the
+        // pattern, which is why the pattern-population guard at the top of this file became
+        // unreachable and was deleted with this change rather than completed.
+        let matches_rc_variant = match pid {
+          VariantParentIdentified { key: key } =>
+            match key {
+              VariantParentDeclaration { declaration: d } => set_contains(shared_types.identity_shared, v1.compiler.infer_emit_info.type_decl_identity(owner_module: (d.module_path as String), decl_name: (d.decl_name as String)))
+              VariantParentKernelType { kernel_name: _ } => false
+            }
+          // The unidentified readings consult the SAME single authority the located refusal below
+          // checks (unresolved_pattern_consulted_leaf), and answer false wherever the answer would
+          // be poisoned by split declarers -- the emitted occurrence is refused at that same leaf by
+          // refuse_disagreeing_unrecovered_variant_pattern, so analysis and rendering cannot diverge.
+          VariantParentUnrecovered { cause: _ } =>
+            match unresolved_pattern_consulted_leaf(name: n, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info) {
+              Present { value: leaf } => if leaf_shared_answer_disagrees(leaf: leaf, shared_types: shared_types) { false } else { set_contains(shared_types.leaf_shared, leaf) }
+              Absent => false
+            }
+          VariantParentBeforeInference =>
+            match unresolved_pattern_consulted_leaf(name: n, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info) {
+              Present { value: leaf } => if leaf_shared_answer_disagrees(leaf: leaf, shared_types: shared_types) { false } else { set_contains(shared_types.leaf_shared, leaf) }
               Absent => false
             }
         }
@@ -13097,8 +13272,9 @@ fn emit_pattern_rc_aware(pattern: MatchPattern, path_prefix: List<String>, rc_an
 }
 
 fn emit_variant_pattern_rc_aware(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, field_bindings: List<Node>, path_prefix: List<String>, rc_analysis: RcPatternAnalysis, shared_types: v1.compiler.infer_emit_info.SharedTypes, scrut_type: String, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
-  refuse_unresolved_bare_variant_pattern(name: name, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info,
-    rendered: emit_resolved_variant_pattern_rc_aware(name: name, parent_enum: parent_enum, parent_identity: parent_identity, field_bindings: field_bindings, path_prefix: path_prefix, rc_analysis: rc_analysis, shared_types: shared_types, scrut_type: scrut_type, source_indices: source_indices, emit_info: emit_info))
+  refuse_disagreeing_unrecovered_variant_pattern(name: name, parent_enum: parent_enum, parent_identity: parent_identity, scrut_type: scrut_type, shared_types: shared_types, emit_info: emit_info,
+    rendered: refuse_unresolved_bare_variant_pattern(name: name, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info,
+    rendered: emit_resolved_variant_pattern_rc_aware(name: name, parent_enum: parent_enum, parent_identity: parent_identity, field_bindings: field_bindings, path_prefix: path_prefix, rc_analysis: rc_analysis, shared_types: shared_types, scrut_type: scrut_type, source_indices: source_indices, emit_info: emit_info)))
 }
 
 fn emit_resolved_variant_pattern_rc_aware(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, field_bindings: List<Node>, path_prefix: List<String>, rc_analysis: RcPatternAnalysis, shared_types: v1.compiler.infer_emit_info.SharedTypes, scrut_type: String, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
@@ -13117,10 +13293,21 @@ fn emit_resolved_variant_pattern_rc_aware(name: String, parent_enum: String?, pa
   let rust_name = if optional_variant {
     rust_optional_variant_spelling(name: bare_name)
   } else { bare_name }
+  let identity_parent_path = match parent_identity {
+    VariantParentIdentified { key: VariantParentDeclaration { declaration: d } } =>
+      match d.field {
+        WholeDeclaration => Present { value: concat("crate::", module_to_filename(name: d.module_path as String), "::", (d.decl_name as String)) }
+        _ => Absent
+      }
+    _ => Absent
+  }
   let qualified = if optional_variant {
     rust_name
   } else {
-    rust_variant_path_opt(rust_name: rust_name, resolved_parent: resolved_parent)
+    match identity_parent_path {
+      Present { value: pp } => concat(pp, "::", rust_name)
+      Absent => rust_variant_path_opt(rust_name: rust_name, resolved_parent: resolved_parent)
+    }
   }
   if optional_variant && is_some_like_variant_name(name: bare_name) && field_bindings |> count == 1 {
     match field_bindings |> first {
@@ -13588,8 +13775,24 @@ fn effective_variant_parent(name: String, binding_kind: VarBindingKind?, resolve
   }
 }
 
-fn variant_ref_self_wraps(name: String, enum_name: String, shared_types: v1.compiler.infer_emit_info.SharedTypes) -> Bool {
-  freemonoid_empty_from_variant_parent(leaf_name: name, enum_name: enum_name) || set_contains(shared_types.leaf_shared, enum_name)
+fn variant_binding_parent_identity(binding_kind: VarBindingKind?) -> VariantParentIdentity {
+  match binding_kind {
+    Present { value: VariantValueBinding { parent_identity: pi } } => pi
+    _ => VariantParentBeforeInference
+  }
+}
+
+fn variant_ref_self_wraps(name: String, enum_name: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, parent_identity: VariantParentIdentity) -> Bool {
+  // THE VARIANT ANSWERS BY ITS IDENTIFIED PARENT (side-chat P1-1's accounting, manager ask): a marked
+  // enum beside a bare unit-only homonym of the same spelling self-wraps ONLY on its own side -- the
+  // identified parent answers from its own marking. Kernel and unrecovered parents keep the residual
+  // leaf answer, which is exactly today's population for them.
+  freemonoid_empty_from_variant_parent(leaf_name: name, enum_name: enum_name)
+    || match parent_identity {
+         VariantParentIdentified { key: VariantParentDeclaration { declaration: declaration } } =>
+           set_contains(shared_types.identity_shared, v1.compiler.infer_emit_info.type_decl_identity(owner_module: declaration.module_path as String, decl_name: declaration.decl_name as String))
+         _ => set_contains(shared_types.leaf_shared, enum_name)
+       }
 }
 
 // Construction wall for the dotted-render class in VALUE-EXPRESSION position (sibling of
@@ -13691,7 +13894,7 @@ fn emit_var_ref(name: String, binding_kind: VarBindingKind?, resolved_type: Infe
         } else {
           rust_variant_path(parent: enum_name, rust_name: leaf_name)
         }
-        if variant_ref_self_wraps(name: leaf_name, enum_name: enum_name, shared_types: shared_types) {
+        if variant_ref_self_wraps(name: leaf_name, enum_name: enum_name, shared_types: shared_types, parent_identity: variant_binding_parent_identity(binding_kind)) {
           rust_shared_wrap_ctor(inner_expr: body)
         } else { body }
       Absent =>
@@ -13787,7 +13990,8 @@ fn emit_typed_expr_base(texpr: Node, registry: Map<String, ItemInfo>, scope: Inf
           } else {
             rust_variant_path(parent: enum_name, rust_name: leaf_name)
           }
-          if set_contains(shared_types.leaf_shared, enum_name) {
+          // THE VARIANT ANSWERS BY ITS IDENTIFIED PARENT, as at the other variant sites (P1-1 accounting).
+          if variant_ref_self_wraps(name: leaf_name, enum_name: enum_name, shared_types: shared_types, parent_identity: variant_binding_parent_identity(binding_kind)) {
             rust_shared_wrap_ctor(inner_expr: qualified)
           } else { qualified }
           }
@@ -14672,12 +14876,20 @@ fn emit_rust_expr_record_lit(expr: Node, registry: Map<String, ItemInfo>, scope:
             Absent =>
 
               let expanded_name = authored_name_at(source_indices: si, node: expanded_rt)
-              if expanded_rt.ident_span != none && expanded_name != "" && expanded_name != variant_name && set_contains(shared_types.leaf_shared, expanded_name) {
+              // THE RESOLVED REFERENCE ANSWERS FOR ITSELF (operator decision msg_18da8df0, side-chat
+              // P1-1 on gunbc#17945): this is a value site HOLDING the literal's resolved type node, so it
+              // asks the one routed authority -- a resolved declaration renders its OWN Rc answer, and the
+              // leaf-keyed residual is asked only when no declaration resolves (the kernel-carrier
+              // population). Keying this on leaf membership served a marked declaration's literal BARE
+              // beside a mixed-spelling partner -- the inverse Rc/bare mismatch -- because leaf absence is
+              // a bare ANSWER, not an undecided state (reference_is_shared_type's unresolved arms return
+              // leaf membership directly).
+              if expanded_rt.ident_span != none && expanded_name != "" && expanded_name != variant_name && v1.compiler.infer_emit_info.reference_is_shared_type(n: expanded_rt, leaf: expanded_name, shared_types: shared_types, source_indices: si, env: scope.type_env, family: "record_lit_contextual_parent") {
                 expanded_name
               } else { variant_name }
           }
       }
-      if rc_name != "" && set_contains(shared_types.leaf_shared, rc_name) && !rust_expr_is_grounded_shared_value(expr: raw) {
+      if rc_name != "" && v1.compiler.infer_emit_info.reference_is_shared_type(n: expanded_rt, leaf: rc_name, shared_types: shared_types, source_indices: si, env: scope.type_env, family: "record_lit_ctor_wrap") && !rust_expr_is_grounded_shared_value(expr: raw) {
         rust_shared_wrap_ctor(inner_expr: raw)
       } else { raw }
     _ => emit_error_expr(message: "emit_rust_expr_record_lit expected ExprRecordLit", target: Rust)
@@ -15027,7 +15239,10 @@ fn emit_discriminant_call_scrutinee_lowering(arg: Node, registry: Map<String, It
     Present { value: enum_node } =>
       if is_coproduct_type(n: enum_node) {
         let arms = v1_discriminant_match_arms(enum_node: enum_node, ty_name: ty_name, type_env: scope.type_env)
-        let scrut_ref = if set_contains(shared_types.leaf_shared, ty_name) {
+        // THE SCRUTINEE'S DECLARATION ANSWERS (P1-1 accounting): the deref-vs-ref form must match how
+        // the scrutinee's OWN declaration is rendered; the reference node is in hand, so it asks the one
+        // routed authority.
+        let scrut_ref = if v1.compiler.infer_emit_info.reference_is_shared_type(n: arg, leaf: ty_name, shared_types: shared_types, source_indices: scope.type_env.source_indices, env: scope.type_env, family: "discriminant_scrutinee") {
           concat("&*(", scrutinee, ")")
         } else {
           concat("&(", scrutinee, ")")
@@ -15678,7 +15893,12 @@ fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call
       _ => [emit_typed_expr(texpr: update_arg, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)]
     }
     let fields_str = field_strs |> join(separator: ", ")
-    let needs_rc = set_contains(shared_types.leaf_shared, type_name)
+    // THE RECEIVER'S RESOLVED DECLARATION ANSWERS, NOT ITS LEAF (side-chat P1-1 on gunbc#17945): the
+    // spread form (dereference-clone + Rc wrap vs plain clone) must match the representation the
+    // receiver's OWN declaration was rendered with, which is the identity answer. Under the leaf set a
+    // marked receiver beside a bare homonym took the bare update form -- `Placement { ..p.clone() }`
+    // against an `Rc<Placement>` -- unsound Rust the removed arm used to refuse whole.
+    let needs_rc = v1.compiler.infer_emit_info.reference_is_shared_type(n: resolved_type(n: base_arg), leaf: type_name, shared_types: shared_types, source_indices: scope.type_env.source_indices, env: scope.type_env, family: "with_direct_spread")
     let sharing = language_spec(target: Rust).sharing
     let spread = if needs_rc { apply_type_template1(template: sharing.deref_clone, arg0: base_str) } else { apply_type_template1(template: sharing.clone_value, arg0: base_str) }
     let raw = concat(type_name, " { ", fields_str, ", ..", spread, " }")
@@ -16267,7 +16487,11 @@ fn emit_rust_fold_method_call(method_call_node: Node, fold_accumulator_type: Nod
   let fold_proof = analyze_single_fold(method_call: method_call_node, si: scope.type_env.source_indices)
   let structural_unwrap = fold_proof.eligible && fold_proof.body_constructs_acc && fold_proof.safe_field_moves
   let structural_move = fold_proof.eligible && fold_proof.whole_acc_single_use
-  let acc_unwrap = structural_unwrap && set_contains(shared_types.leaf_shared, acc_type_name)
+  // THE ACCUMULATOR'S DECLARATION ANSWERS (P1-1 accounting): the structural-unwrap lowering peels an
+  // Rc off the accumulator, so it must fire only when the accumulator's OWN declaration is shared. The
+  // node is the fold's real accumulator type reference when present; the synthetic fallback keeps the
+  // residual leaf answer through the routed authority's NotDeclared arm.
+  let acc_unwrap = structural_unwrap && v1.compiler.infer_emit_info.reference_is_shared_type(n: acc_type_node, leaf: acc_type_name, shared_types: shared_types, source_indices: scope.type_env.source_indices, env: scope.type_env, family: "fold_acc_unwrap")
   let fold_emit_info = if acc_unwrap {
     match fold_lambda_node.expr_data {
       ExprLambda =>
@@ -16663,7 +16887,15 @@ fn emit_rust_with_method_call(receiver: Node, args: List<Node>, registry: Map<St
     _ => [emit_typed_expr(texpr: update_arg, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)]
   }
   let fields_str = field_strs |> join(separator: ", ")
-  let needs_rc = set_contains(shared_types.leaf_shared, type_name)
+  // THE RECEIVER'S RESOLVED DECLARATION ANSWERS, NOT ITS LEAF -- same ask as the direct `with` site
+  // above (side-chat P1-1 on gunbc#17945): the spread form must match the representation the receiver's
+  // OWN declaration was rendered with. The unresolved arm keeps today's leaf answer; its type_name is
+  // already a located compile_error, so nothing sound is decided there by this set either way.
+  let base_rt = match receiver.inferred {
+    Present { value: Resolved { node: rtn } } => rtn
+    _ => receiver
+  }
+  let needs_rc = v1.compiler.infer_emit_info.reference_is_shared_type(n: base_rt, leaf: type_name, shared_types: shared_types, source_indices: scope.type_env.source_indices, env: scope.type_env, family: "with_method_spread")
   let sharing = language_spec(target: Rust).sharing
   let spread = if needs_rc { apply_type_template1(template: sharing.deref_clone, arg0: base_str) } else { apply_type_template1(template: sharing.clone_value, arg0: base_str) }
   let raw = concat(type_name, " { ", fields_str, ", ..", spread, " }")
@@ -18147,7 +18379,10 @@ fn emit_field_value_with_context(field_value: Node, struct_node: Node, outer_typ
             Present { value: en } => en
             Absent => variant_name
           }
-          if rc_name != "" && set_contains(shared_types.leaf_shared, qualified_last_segment(name: rc_name)) && !rust_expr_is_grounded_shared_value(expr: raw) {
+          // THE NESTED FIELD VALUE ANSWERS BY ITS OWN DECLARATION (P1-1's record-literal class, one
+          // frame deeper): nested_rt is the field value's resolved reference, so the ctor wrap is asked
+          // of the routed authority, not the spelling.
+          if rc_name != "" && v1.compiler.infer_emit_info.reference_is_shared_type(n: nested_rt, leaf: qualified_last_segment(name: rc_name), shared_types: shared_types, source_indices: scope.type_env.source_indices, env: scope.type_env, family: "field_value_ctor_wrap") && !rust_expr_is_grounded_shared_value(expr: raw) {
             rust_shared_wrap_ctor(inner_expr: raw)
           } else { raw }
         Absent =>
@@ -18455,7 +18690,11 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
                     if rust_record_field_needs_fn_rc(scope: scope, struct_name: r_sn, field_name: fname0) {
                     let wrapped_val = wrap_rust_record_field_value(raw: fval0, value_node: Present { value: field_init_node_value(n: f) }, scope: scope, emit_info: emit_info, shared_types: shared_types, struct_name: r_sn, field_name: fname0)
                     let struct_lit = concat(r_sn, " {\n    ", emit_ident(name: fname0, target: Rust), ": ", wrapped_val, ",\n}")
-                    if set_contains(shared_types.leaf_shared, r_sn) {
+                    // THE CANDIDATE'S OWN KEY, NOT ITS SPELLING (side-chat r2 (b)): the
+                    // candidate was selected uniquely BY KEY through the typed-hint filter; projecting
+                    // cand.name back into the leaf-keyed residual would answer a marked candidate bare
+                    // beside a bare homonym. The rendered name stays the spelling; only the wrap asks identity.
+                    if set_contains(shared_types.identity_shared, cand.key) {
                       rust_shared_wrap_ctor(inner_expr: struct_lit)
                     } else { struct_lit }
                   } else { fval0 }
@@ -18494,7 +18733,8 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
                 )
                 let body = field_strs |> join(separator: "\n")
                 let struct_lit = concat(resolved_sn, " {\n", body, "\n}")
-                if set_contains(shared_types.leaf_shared, resolved_sn) {
+                // THE CANDIDATE'S OWN KEY, NOT ITS SPELLING (side-chat r2 (b)) -- as above.
+                if set_contains(shared_types.identity_shared, cand.key) {
                   rust_shared_wrap_ctor(inner_expr: struct_lit)
                 } else { struct_lit }
               // Unreachable by totality: a count==1 list always has a first element; the
@@ -18747,7 +18987,11 @@ fn plain_shared_struct_literal_name(lit: Node, scope: InferScope, shared_types: 
                 Present { value: ts } => (sorted_map_keys(ts.field_summaries) |> count) == (lit.children |> count)
                 Absent => false
               }
-              if set_contains(shared_types.leaf_shared, tn) && no_generics && covers_all_fields
+              // THE NOMINAL CONSTRUCTOR ASKS ITS OWN DECLARATION (side-chat P1-1 on gunbc#17945): this
+              // site already requires the resolved node to NAME tn, so the routed authority answers with
+              // tn's declaration -- under a mixed spelling the marked record's constructor wraps and the
+              // bare homonym's does not, each by its own declaration. The leaf set answered both alike.
+              if v1.compiler.infer_emit_info.reference_is_shared_type(n: rt, leaf: tn, shared_types: shared_types, source_indices: si, env: scope.type_env, family: "plain_shared_struct_literal") && no_generics && covers_all_fields
                 && authored_name_at(source_indices: si, node: rt) == tn
                 && !set_contains(emit_info.recursive_type_set, tn)
                 && !is_optional_variant_name(name: tn) {
@@ -19339,9 +19583,19 @@ fn emitted_map_rendering_refusal(site: String) -> String {
 }
 
 fn emit_typed_block(stmts: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo) -> String {
+  // AN EMPTY BLOCK RENDERS AS THE ONE-LINE UNIT BLOCK, never as braces around an indented blank line.
+  // The multi-line shape put a whitespace-only line in the emitted file (measured: the qualified
+  // `crate::v1_compiler_emit_rust::TypeNodeUnitVariantOwnership::*` arms after the identity-parent
+  // change made the arm pattern long enough that rustfmt refused the file -- error[internal] "left
+  // behind trailing whitespace" -- so the stage0 regen could not format its own output). rustfmt's
+  // own answer to the blank-line shape was `{}`; emitting it directly removes the dependency on
+  // the formatter to launder the emitter's own whitespace.
+  if stmts |> count == 0 { return "{}" }
   let state = emit_rust_block_stmts(
     remaining: stmts, text: [], scope: scope, registry: registry, depth: depth + 1, shared_types: shared_types, emit_info: emit_info)
-  concat("{\n", make_indent(level: depth + 1),(state.text |> join(separator: "\n")), "\n}")
+  let joined = state.text |> join(separator: "\n")
+  if joined == "" { return "{}" }
+  concat("{\n", make_indent(level: depth + 1), joined, "\n}")
 }
 
 fn emit_tco_init_block_stmts(remaining: List<Node>, text: List<String>,
@@ -22160,7 +22414,7 @@ fn emit_data_def_body(type_node: Node, value: Node, registry: Map<String, ItemIn
         ExprVar { binding_kind: bk } =>
           let vname = expr_var_name_at(texpr: value, source_indices: scope.type_env.source_indices)
           match effective_variant_parent(name: vname, binding_kind: bk, resolved_type: value.inferred, emit_info: emit_info, source_indices: scope.type_env.source_indices) {
-            Present { value: enum_name } => variant_ref_self_wraps(name: vname, enum_name: enum_name, shared_types: shared_types)
+            Present { value: enum_name } => variant_ref_self_wraps(name: vname, enum_name: enum_name, shared_types: shared_types, parent_identity: variant_binding_parent_identity(bk))
             Absent => value_inferred_type_is_rc_wrapped(value: value, shared_types: shared_types, scope: scope, emit_info: emit_info)
           }
         _ => value_inferred_type_is_rc_wrapped(value: value, shared_types: shared_types, scope: scope, emit_info: emit_info)
