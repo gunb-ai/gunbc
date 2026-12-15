@@ -2,10 +2,6 @@ module gunbc.fleet.fleet_intent_network
 
 import std.types { NonEmptyStr }
 import gunbc.fleet.fleet_tailnet { fleet_tailnet_domain }
-import extdeps.dhcp.v4 { StaticDhcpReservation, Active }
-import extdeps.network.ipv4 { ipv4_address }
-import extdeps.network.mac { mac_address }
-import extdeps.router.verizon_cr1000a { Cr1000aDhcpLeaseRow }
 import gunbc.fleet.fleet_asset_identity { printer_01, printer_02 }
 import product.network_topology {
   NetworkAttachmentRole,
@@ -36,23 +32,6 @@ import gunbc.fleet.fleet_host_identity {
   operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_mtcollins1, operator_host_e2d4b7,
 }
 
-
-// 🟡 dissolve-on: the NetworkEndpoint.address / NetworkSegment.cidr / gateway literals in this file
-// are still bare `"192.168.1.x"` / CIDR strings even though this same lane grounded the address
-// leaves (extdeps.network.ipv4 Ipv4Address = 4 bounded Octets, extdeps.network.address IpAddress =
-// IpV4|IpV6, and the DHCP lease rows migrated to the ipv4_address constructor). The octet
-// decomposition is half-consumed here: product.network_topology.NetworkEndpoint.address is typed
-// String, so grounding these sites means re-typing that field to extdeps.network.address.IpAddress
-// (and cidr/gateway to their grounded carriers) and migrating every NetworkEndpoint/NetworkSegment
-// consumer — a product-layer field change, not a gunbc-local edit, so it is deliberately deferred
-// rather than half-done. DISSOLVES WHEN NetworkEndpoint.address re-grounds onto IpAddress; until
-// then these literals are the gunbc.design_argument::single_authority residual the reach lane closes, tracked here so the loop is
-// visible rather than silently forked. The grounded rows the reach lane already built —
-// gunbc.fleet.fleet_reach.srv2_lan_ipv4 / srv3_lan_ipv4 (extdeps.network.ipv4.Ipv4Address, consumed by
-// srv3_reach) — are the CONVERGENCE TARGET these bare strings dissolve onto, not an independent
-// second grounding: srv2/srv3's address becomes those rows when the field re-types, so the
-// transitional dual representation is marked debt heading toward one authority, not a permanent
-// fork.
 
 data operator_lan_segment: NetworkSegment = NetworkSegment {
   cidr: "192.168.1.0/24",
@@ -120,23 +99,6 @@ data srv4_bmc_endpoint: NetworkEndpoint = NetworkEndpoint {
   locality: Lan,
 }
 
-// srv4 HAS NO AUTHORED LAN ADDRESS (deleted 2026-12-07). Its row read 192.168.1.196, which the 2026-12-03 renumber
-// made false while every consumer kept reading it. srv4's LAN address is now READ where it is used: the site PXE
-// edge it hosts observes its own binding off the default route's device (gunbc.fleet.site_pxe_edge_converge
-// site_pxe_edge_lan_binding_of), and the operator route to its engine names it by its tailnet name
-// (gunbc.harness.harness_operator_route operator_srv4_strata_origin). host_lan_address answers Absent for srv4,
-// which its consumers already read as "unjudged", never as an address.
-
-// srv14/butch's LAN endpoints. This row is a DHCP LEASE OBSERVATION, not intent: the operator withdrew
-// butch's router rows (butch-a id 19566, butch-b) and the lease moved. On 2026-12-05 the host held
-// 192.168.0.22/24 on enP3p3s0f0 (the fleet LAN moved to 192.168.0.0/24); on 2026-11-17 it dialed
-// 192.168.1.238/24 on NIC enP3p3s0f1, MAC 9c:6b:00:e7:ca:9b (operator live read 2026-11-17T22:36Z,
-// msg_0ac59f6c; the originally modeled NIC enP2p4s0 / MAC 9c:6b:00:e7:ca:9c is no-carrier). Hosts are
-// REACHED BY THEIR TAILNET NAME (operator ruling 2026-11-17): the runner spec and every actuation anchor
-// read gunbc.fleet.fleet_tailnet, never this address. Its ONE remaining consumer is the first-contact hop
-// (gunbc.fleet.fleet_known_hosts_anchor): hostname_converge and tailscale_join_converge may dial this
-// address, verifying the enrolled host key, ONLY while srv14 has no tailnet anchor row; every other mode
-// refuses pre-anchor. The lease is dynamic -- nothing durable may bind to it.
 data srv14_host_lan_endpoint: NetworkEndpoint = NetworkEndpoint {
   label: "srv14-host-lan",
   subject: EndpointHost { host: operator_host_srv14 },
@@ -144,9 +106,6 @@ data srv14_host_lan_endpoint: NetworkEndpoint = NetworkEndpoint {
   role: HostOperatingSystem,
   locality: Lan,
 }
-// butch's BMC (out-of-band), MAC 9c:6b:00:e7:c9:fa. The fleet LAN moved to 192.168.0.0/24; this address
-// was read in-band with `ipmitool lan print 1` on 2026-12-05 (it was 192.168.1.250 on 2026-11-10). Its fan
-// program is gunbc.bmc.altrad8ud_fan_program.
 data srv14_bmc_endpoint: NetworkEndpoint = NetworkEndpoint {
   label: "srv14-bmc",
   subject: EndpointHost { host: operator_host_srv14 },
@@ -154,35 +113,6 @@ data srv14_bmc_endpoint: NetworkEndpoint = NetworkEndpoint {
   role: BmcOutOfBand,
   locality: Lan,
 }
-
-// srv3's HOST OS endpoint, absent from this topology until 2026-07-24 — only srv3_bmc_endpoint
-// (192.168.1.192) was modeled, so the model could name srv3's out-of-band controller but not the
-// machine itself. Observed live from the operator's DHCP table (192.168.1.221, MAC
-// 48:21:0B:81:C7:1D) and confirmed addressable by probe (sshd answers on :22). REACHABLE via the
-// srv2 hop (corrected 2026-07-25): ubuntu@srv3 runs commands today authenticated by srv2's local
-// node-orch key (proven live — hostname=srv3, aarch64, 128 cores). What is NOT yet present is the
-// FLEET identity: the fleet-automation-ssh-key is authorized for no user on srv3 (born Jul 13 with
-// ssh.authorized-keys EMPTY, hand-keyed post-install with node-orch@srv2 / briansrls@srv1 / macbook
-// only), the B2 runner-user + A1 secret-materialization gap in
-// gunbc.plans.fleet_subsumption_manual_gaps — a one-time host_authorized_keys_reconcile upsert over
-// the working node-orch hop, not a networking fact and not an unreachable host. LEASE STATUS: as of
-// 2026-07-24 the operator converted this to a STATIC reservation (192.168.1.221 ↔ MAC
-// 48:21:0B:81:C7:1D), so the literal is now a fact rather than a lease-lifetime observation —
-// matching the srv1/srv2 hosts and the srv1/srv2/srv3 BMCs. STILL DYNAMIC and therefore
-// provisional: srv4's host (192.168.1.196) and srv4's BMC (192.168.1.195); those two literals
-// remain only as stable as their leases until the operator reserves them. The DHCP-reservation act
-// itself is an unmodeled manual step for srv1..4 — a static-lease intent (MAC ↔ address binding on
-// the operator's router) has no carrier for those hosts; see
-// gunbc.plans.fleet_subsumption_manual_gaps for where that gap is tracked. PARTIAL CLOSURE
-// (SPARK-LANE-A, 2026-08-07): gunbc.spark.dgx_procurement's DgxSparkRouterBinding is that carrier
-// for srv5/srv6, holding the cited extdeps.router.verizon_cr1000a reservation row Optionally and
-// refusing deployment admission while it is Absent — and the two reservations the operator authored
-// for the DGX Spark units ARE modeled there as observed router rows, held apart from the slot
-// bindings until the operator states which box serves which slot. It is deliberately NOT
-// retrofitted to srv1..4 in the same change: those four hosts are already reserved and enrolled, so
-// a binding row for them would be authored from the live router rather than ahead of arrival, and
-// that is a read-transport question (the cr1000a lease-table transport is itself an open extdeps
-// frontier row) rather than the pre-arrival intent question srv5/srv6 pose.
 
 data srv3_host_lan_endpoint: NetworkEndpoint = NetworkEndpoint {
   label: "srv3-host-lan",
@@ -192,58 +122,6 @@ data srv3_host_lan_endpoint: NetworkEndpoint = NetworkEndpoint {
   locality: Lan,
 }
 
-// srv9 (router label spark-0c75) IS SOLD, and its .236 LAN endpoint row is RETIRED here. The sale is a
-// modeled datum, not a rumour: #gunbc.spark.dgx_procurement::dgx_spark_group_b_sale_2026_10_10 records
-// the operator's ruling of 2026-10-10 ("Group B (srv9-srv12) is sold too: every one of the eight procured
-// units is now sold, and none may remain a reachable fleet host"), and
-// #gunbc.spark.dgx_procurement::dgx_spark_disposed_units carries spark-0c75 at former slot srv9 as a
-// sold asset. The scoped cut #gunbc.rung_drop.serving_fixtures_name_sold_group_b_hosts::serving_fixtures_name_sold_group_b_hosts
-// already removed
-// srv9-srv12 from this topology's endpoint roster, which is why no mode could dispatch to them; what stayed
-// behind was this declaration, existing only to be cited by the intake module. Deleting it removes the last
-// model-level claim that .236 belongs to a sold host. Procurement and inventory containment of the sold unit
-// stays the serving lane's, as that drop records.
-//
-// KEN (H11SSL unit3, host-e2d4b7) AT THE SAME ADDRESS -- A DATED LEASE OBSERVATION, NOT A RESERVATION.
-// Three sightings, none of them a router reservation, all pinned in
-// gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation: srv1's neighbour table paired the install
-// NIC ac:1f:6b:e6:75:eb with .236 in state STALE; the LAN spelling the operator calls the box by,
-// h11-new.mynetworksettings.com, answered with .236 from this container at 2026-11-16T00:53:00Z and ssh
-// answers there; and the operator's report of 2026-11-16 puts this unit's ssh answer at that address. This
-// row does NOT confirm the address and does not discharge the owed reads: the lease table read naming which
-// MAC holds .236, an in-band address read on the installed OS, and a host key confirmed from this unit's own
-// console are still owed, and are carried as the read_obligation on
-// #gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation::supermicro_h11ssl_unit3_install_nic_address_standing.
-// It is a lease, so it is dynamic: nothing durable may bind to it, and reach for this host anchors on its
-// tailnet name once the fleet join lands. Nothing acts on it today -- ken has no HostPrimaryNetworkDesired
-// row (gunbc.host.host_primary_network), is not a harness replica (gunbc.harness.harness_wire), the runner
-// deploy path names only srv14 (gunbc.runner.runner_host_deploy), and its enrollment keeps HostKeyLoginRefused
-// (gunbc.fleet.fleet_enrollment), so no sudo-bearing effect can be aimed at this address from the model.
-// Writing it is honest only because srv9's row above is gone in the same change: two hosts on one address is
-// exactly the drift the retirement prevents.
-data ken_host_lan_endpoint: NetworkEndpoint = NetworkEndpoint {
-  label: "ken-host-lan",
-  subject: EndpointHost { host: operator_host_e2d4b7 },
-  address: "192.168.1.236",
-  role: HostOperatingSystem,
-  locality: Lan,
-}
-
-// THE OTHER THREE GROUP B SLOTS FOLLOW srv9, ABOVE, FOR THE SAME REASON AND ON THE SAME RULING.
-// #gunbc.spark.dgx_procurement::dgx_spark_group_b_sale_2026_10_10 is the operator's ruling of 2026-10-10:
-// "Group B (srv9-srv12) is sold too: every one of the eight procured units is now sold, and none may remain a
-// reachable fleet host", and #gunbc.spark.dgx_procurement::dgx_spark_disposed_units carries each of these
-// router labels at its former slot as a sold asset. srv10_host_lan_endpoint (.237), srv11_host_lan_endpoint
-// (.238) and srv12_host_lan_endpoint (.239) are deleted here for that reason -- not rostered, not annotated as
-// reserved: a sold unit that keeps a LAN endpoint declaration is exactly the "reachable fleet host" the ruling
-// forbids. They were never in the endpoints roster either, which is the actual defect this deletion exposes:
-// three rows naming three addresses that no consumer folded over, so no mode could reach them AND no check could
-// notice an address they named being claimed a second time. Their absence is not the guard; the guard is
-// test.claim.fleet.fleet_intent_network_witness::fleet_intent_network_no_sold_group_b_host_holds_an_endpoint_row,
-// which refuses any rostered endpoint whose subject is one of the four sold hosts. The identity rows
-// (operator_host_srv10/11/12 in gunbc.fleet.fleet_host_identity) are KEPT: a sold unit may stay in the register
-// as history, and that is the difference between an identity and an endpoint. 192.168.1.238 is not claimed here
-// as anyone's new address -- srv14/butch's lease at that address is a dated observation carried by PR #16655.
 data srv1_tailscale_endpoint: NetworkEndpoint = NetworkEndpoint {
   label: "srv1-tailscale",
   subject: EndpointHost { host: operator_host_srv1 },
@@ -268,45 +146,18 @@ data operator_lan_gateway_endpoint: NetworkEndpoint = NetworkEndpoint {
   locality: Lan,
 }
 
-// THE PRINTER IS AN APPLIANCE ON THE OPERATOR LAN, NOT A HOST. `host` is absent because no
-// HostIdentity names it and inventing one would be a second name for printer_01. Its reachability
-// zone is HostLan, which network_reachability already says ContainerRunner cannot reach -- so every
-// route from this repo to this address is brokered through a host on the segment, by the model and
-// not by a workaround.
 data printer_01_lan_endpoint: NetworkEndpoint = NetworkEndpoint {
   label: "printer-01-lan",
   subject: EndpointAsset { asset: printer_01 },
-  address: "192.168.1.234",
+  address: "192.168.0.41",
   role: FabricationAppliance,
   locality: Lan,
-}
-
-// BOTH PRINTER RESERVATIONS, TRANSCRIBED FROM THE OPERATOR'S LIVE CR1000A TABLE ON 2026-09-04. The
-// table reports Static, Active and expiry Never for both bindings. These rows carry MAC and status;
-// each endpoint projects the same address into the topology until NetworkEndpoint.address reaches
-// the grounded IpAddress carrier named by the dissolve-on row.
-data printer_01_lan_reservation: Cr1000aDhcpLeaseRow = Cr1000aDhcpLeaseRow {
-  mac_address: mac_address(octet1: 104, octet2: 238, octet3: 143, octet4: 102, octet5: 42, octet6: 40),
-  ipv4_address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 234),
-  lease: StaticDhcpReservation {
-    reservation_label: "printer-01" as NonEmptyStr,
-    status: Active,
-  },
-}
-
-data printer_02_lan_reservation: Cr1000aDhcpLeaseRow = Cr1000aDhcpLeaseRow {
-  mac_address: mac_address(octet1: 104, octet2: 238, octet3: 143, octet4: 96, octet5: 172, octet6: 20),
-  ipv4_address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 235),
-  lease: StaticDhcpReservation {
-    reservation_label: "printer-02" as NonEmptyStr,
-    status: Active,
-  },
 }
 
 data printer_02_lan_endpoint: NetworkEndpoint = NetworkEndpoint {
   label: "printer-02-lan",
   subject: EndpointAsset { asset: printer_02 },
-  address: "192.168.1.235",
+  address: "192.168.0.42",
   role: FabricationAppliance,
   locality: Lan,
 }
@@ -324,7 +175,6 @@ data fleet_intent_network: NetworkTopology = NetworkTopology {
     srv2_host_lan_endpoint,
     srv3_host_lan_endpoint,
     srv14_host_lan_endpoint,
-    ken_host_lan_endpoint,
     srv1_bmc_endpoint,
     srv2_bmc_endpoint,
     srv3_bmc_endpoint,
@@ -341,12 +191,6 @@ fn fleet_intent_network_topology() -> NetworkTopology {
   fleet_intent_network
 }
 
-// A HOST'S LAN ADDRESS, READ FROM THE TOPOLOGY RATHER THAN NAMED BY A CONSUMER. The first consumer is
-// the harness replica roster (gunbc.harness.harness_wire), which used to carry a Spark address as a
-// bare literal and went stale when the pair heads moved; now it names hosts and asks here. Absent
-// when the host has no HostOperatingSystem endpoint on the LAN -- a typed hole the consumer refuses
-// on, never a fabricated address. This is a LAN answer, not a fabric one: which path a caller should
-// take to reach a host is the fabric's question (see the harness roster's annotation).
 fn host_lan_address(host: HostIdentity) -> NonEmptyStr? {
   fold(fleet_intent_network.endpoints, init: none, f: (acc, e) =>
     match acc {

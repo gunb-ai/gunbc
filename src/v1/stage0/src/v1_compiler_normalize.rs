@@ -39,7 +39,7 @@ pub fn check_bare_containers(
         } || ((n.uses.clone().len() as i64) > 0))
             || ((n.properties.clone().len() as i64) > 0));
         let is_expr = match (*n.expr_data.clone()).clone() {
-            ExprData::NoExprData => false,
+            crate::v1_std_core::ExprData::NoExprData => false,
             _ => true,
         };
         let nname = crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
@@ -52,8 +52,9 @@ pub fn check_bare_containers(
             ))
             .clone()
             {
-                ContainerSpellingVerdict::ContainerSpellingDeclared {
-                    arity: expected, ..
+                crate::v1_std_core::ContainerSpellingVerdict::ContainerSpellingDeclared {
+                    arity: expected,
+                    ..
                 } => {
                     if v1_rt::contains(nname.clone(), ".".to_string()) {
                         {
@@ -92,7 +93,7 @@ pub fn check_bare_containers(
                         }
                     }
                 }
-                ContainerSpellingVerdict::ContainerSpellingUnknown {
+                crate::v1_std_core::ContainerSpellingVerdict::ContainerSpellingUnknown {
                     container_leaf: leaf,
                     ..
                 } => Rc::new(vec![crate::v1_std_core::make_error_node(
@@ -103,7 +104,9 @@ pub fn check_bare_containers(
                     }),
                     module_name.clone(),
                 )]),
-                ContainerSpellingVerdict::NotAContainerSpelling => Rc::new(vec![]),
+                crate::v1_std_core::ContainerSpellingVerdict::NotAContainerSpelling => {
+                    Rc::new(vec![])
+                }
             }
         };
         let child_diags = Rc::new({
@@ -153,11 +156,13 @@ pub fn check_bare_containers(
         } else {
             match n.inferred.clone() {
                 Some(inf) => match (*inf.clone()).clone() {
-                    InferredNode::Resolved { node: rn, .. } => check_bare_containers(
-                        rn.clone(),
-                        module_name.clone(),
-                        source_indices.clone(),
-                    ),
+                    crate::v1_std_core::InferredNode::Resolved { node: rn, .. } => {
+                        check_bare_containers(
+                            rn.clone(),
+                            module_name.clone(),
+                            source_indices.clone(),
+                        )
+                    }
                     _ => Rc::new(vec![]),
                 },
                 std::option::Option::None => Rc::new(vec![]),

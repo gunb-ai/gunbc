@@ -1,8 +1,5 @@
 module gunbc.integration_concern.surge_strip_carried_three_hosts_and_tripped_twice
 
-// One row of the integration-concern register. The roster derives the row from this file (module gunbc.integration_concern.roster);
-// there is no list to append to.
-
 import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
 import gunbc.integration_concern {
@@ -10,38 +7,6 @@ import gunbc.integration_concern {
   fleet_host_state_pass_2026_11_24_revision,
 }
 
-// TWO HOSTS AND A THIRD RAN OFF ONE SURGE PROTECTING STRIP, AND IT TRIPPED TWICE ON 2026-11-24 -- at ~09:19
-// and again at ~21:57 UTC, each time taking h11 (host-6ce85c), srv3 and srv4 down together and each time
-// costing a reboot of three serving hosts. srv1 and ken sat on the branch breaker, which stayed up; the pass
-// estimated that leg at ~1.3-1.4 kW, and "estimated" is the figure's standing, not a hedge: it was not read
-// off an instrument. The operator's decision that morning -- the 2.0 GHz CPU ceiling on srv1-srv4 and the
-// cards' 30 W caps -- was taken because of this, and is recorded in
-// gunbc.fleet.cpu_freq_cap_boot_state and gunbc.fleet.gpu_power_cap_boot_state.
-//
-// THE MODEL HAS NO PLACE TO PUT ANY OF THAT. Two modules own the electrical side of this fleet, and neither
-// has a shape for it:
-//
-//   - product.rack_power models a feed as a PhysicalAssetIdentity plus a PduCatalogRow, with AssetLoad rows
-//     for mounted assets and a budget that refuses an overload before it is built. It is a construction and
-//     budget model: nothing there records a protective device that is not a catalogued PDU, nothing ties a
-//     host to the protective device it is actually plugged into, and there is no event -- a trip, a reset, a
-//     flicker -- that a row could name;
-//   - product.electrical (source_draw, continuity, measured_netlist, investigation_hypothesis, and the rest)
-//     is a bench-instrumentation domain: a current-limited source feeding a board, milliampere readings at
-//     bench volts, probe records. A mains branch circuit and a surge-protecting strip are not that
-//     instrument, and writing them as if they were would give the model a reading its instrument never took.
-//
-// So the observations live here, with their instruments named, until an electrical home for mains-side
-// protective devices exists. The nearest concept in the repo is product.electrical.investigation_hypothesis --
-// prose over recorded data, naming what would decide it -- which is exactly the shape the causal question
-// below needs, and exactly what that module cannot host today: no declaration there describes a wall
-// receptacle, a strip, or a breaker.
-//
-// WHAT IS NOT CLAIMED HERE. The trips are the operator's report of a strip whose resettable switch had
-// tripped, observed at the pass; no instrument logged the trip, so no timestamp is tighter than "~" and no
-// inrush or spike figure is offered as measured. The R9700's 400-450 W two-second spikes are named as the
-// suspected trigger by gunbc.integration_concern.amdgpu_ppfeaturemask_lacks_the_overdrive_bit_a_clock_ceiling_needs,
-// which carries what would settle it; this row does not assert the cause.
 data surge_strip_carried_three_hosts_and_tripped_twice: IntegrationConcern = IntegrationConcern {
   identity: "surge_strip_carried_three_hosts_and_tripped_twice",
   affected: FreeSemigroup {

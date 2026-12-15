@@ -10,12 +10,6 @@ import gunbc.runner.runner_microvm_network { parse_converged_slot_network, Conve
   slot_network_sanitation_subject, SanitationSubjectAdmitted, SanitationSubjectRefused, SlotNotInConvergedPopulation }
 import test.fixture.srv1_network_receipt { observed_srv1_network_receipt }
 
-// Actual publisher bytes discriminate the previous consumer's narrower fabric-cell roster.
-// Parsing the host receipt does not authorize another slot for fabric execution.
-// THE POPULATION THE FIXTURE WAS OBSERVED UNDER: srv1 at width 11 -- fleet slots 01..10 plus the
-// shakedown slot. Named as such and SUPPLIED at the reader's boundary. DISSOLVES when the host step
-// after the srv1-14 PR converges gunbc-tap14 and a fresh receipt replaces observed_srv1_network_receipt:
-// the supplied arm goes and the production route below reads the new bytes.
 fn network_receipt_fixture_population() -> List<RunnerSlotIdentity> {
   concat(
     map(nat_range_inclusive(lo: 1, hi: 10), i => RunnerSlotIdentity { host: operator_host_srv1, slot_index: i }),
@@ -51,9 +45,6 @@ test fn host_network_reader_refuses_an_unenrolled_network_slot() -> Bool {
   }
 }
 
-// THE PRODUCTION ROUTE: the real committed population (now carrying srv1-14) read against the
-// pre-srv1-14 receipt is refused, and the revision-job slot has no network subject in it -- a host that
-// has not converged the new slot's tap is not read as converged.
 test fn the_real_population_refuses_a_receipt_observed_before_the_revision_job_slot() -> Bool {
   (match parse_host_network_receipt(text: observed_srv1_network_receipt, host: operator_host_srv1) {
     StoredNetworkReceiptUnreadable { reason: _ } => true

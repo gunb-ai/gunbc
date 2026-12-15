@@ -15,9 +15,6 @@ import gunbc.boot_artifact_delivery { BootDeliveryPlan }
 import gunbc.machine_intake.access { ControllerAddressedTarget }
 import gunbc.machine_intake.subject { BoardUnitKey }
 
-// The broker joins a decision to the request revision. Include the override, its readback, the controller resource, the image and the complete physical
-// intake subject in that revision. An account-write or PXE approval cannot
-// be read as approval to change the next boot to removable media.
 fn nbd_boot_approval_request(plan: BootDeliveryPlan, locator: NonEmptyStr, seeded_image: NonEmptyStr, account: NonEmptyStr, secret_id: NonEmptyStr, escalation_id: NonEmptyStr) -> AuthorizationRequest<String>? {
   match plan.target {
     ControllerAddressedTarget { subject, endpoint } => match subject.subject.unit_key.kind {
@@ -50,8 +47,6 @@ fn nbd_boot_approval_request(plan: BootDeliveryPlan, locator: NonEmptyStr, seede
   }
 }
 
-// Only a fresh broker decision can enter the callback. Claim it once before
-// the override. An interrupted invocation leaves the claim held.
 fn with_nbd_boot_approval(
   request: AuthorizationRequest<String>, expires_at: Timestamp, use: fn(Timestamp, Timestamp) -> ProcessExit,
 ) -> ProcessExit admit_callers: [

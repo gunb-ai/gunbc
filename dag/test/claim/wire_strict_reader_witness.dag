@@ -15,9 +15,6 @@ import gunbc.auth.wire_strict_reader {
   BoundShape, ShapeBound, ShapeRefused, bind_record, read_shape,
 }
 
-// SUPPLIED STRUCTURE: the declared field lists as values (gunbc.design_argument::single_authority, a witness discriminates at one
-// interface). The inhabitance claim that the batched decl_facts_at pass yields these same lists is
-// wire_schema_derivation_witness.
 data read_authentication_declared: List<String> = ["enrollment_id", "requested_at", "assertion_b64"]
 
 fn read_authentication_rules() -> List<WireField> {
@@ -84,8 +81,6 @@ data auth_empty: String = "{\"enrollment_id\":\"e\",\"requested_at\":\"\",\"asse
 data auth_unknown: String = "{\"enrollment_id\":\"e\",\"requested_at\":\"t\",\"assertion_b64\":\"a\",\"x\":\"y\"}"
 data auth_not_string: String = "{\"enrollment_id\":1,\"requested_at\":\"t\",\"assertion_b64\":\"a\"}"
 
-// Members of a standalone body are bare in both readers (the chain labelled only the object "auth").
-// The recorded B2 change is the object-level subject: "auth" becomes "$" at the root.
 test fn derived_reader_matches_chain_on_read_authentication_members() -> Bool {
   all([auth_ok, auth_missing, auth_empty, auth_not_string], t =>
     reader_key(shape: read_auth_shape(), text: t, path: "") == chain_auth_key(text: t))
@@ -103,7 +98,6 @@ data apns_missing_topic: String = "{\"kind\":\"apns\",\"environment\":\"producti
 data apns_unknown: String = "{\"kind\":\"apns\",\"environment\":\"production\",\"topic\":\"t\",\"token\":\"k\",\"z\":\"1\"}"
 data apns_no_kind: String = "{\"environment\":\"production\",\"topic\":\"t\",\"token\":\"k\"}"
 
-// Nested under a site the chain labels "push": the derived reader is given path "push".
 test fn derived_reader_matches_chain_on_push_registration() -> Bool {
   all([apns_ok, apns_bad_kind, apns_bad_env, apns_missing_topic, apns_unknown, apns_no_kind], t =>
     reader_key(shape: push_shape, text: t, path: "push") == chain_push_key(text: t))
@@ -125,7 +119,6 @@ test fn a_policy_that_is_not_the_declared_fields_is_refused() -> Bool {
   }
 }
 
-// RED: the same fields in another order are not the declared fields in declaration order (CausePolicyFieldsDiffer says "in declaration order").
 test fn a_policy_that_reorders_the_declared_fields_is_refused() -> Bool {
   match bind_record(derived: read_authentication_declared, rules: concat(read_authentication_rules() |> filter(f => f.name == "assertion_b64"), read_authentication_rules() |> filter(f => f.name != "assertion_b64"))) {
     ShapeRefused { cause: c } => wire_cause_text(c: c) == "policy fields are not the declared fields in declaration order"
@@ -140,12 +133,10 @@ test fn a_policy_that_is_the_declared_fields_binds() -> Bool {
   }
 }
 
-// Every declared frontier row carries a reason and a bound-or-described dissolution trigger (review 83284: no row count is asserted).
 test fn the_declared_frontier_rows_are_well_formed() -> Bool {
   frontier_rows_well_formed(rows: wire_strict_reader_frontier_rows)
 }
 
-// Completeness at identity grain: each declaration the fold's consumers are still owed on is joined to a row's DeclSubject by its complete DeclarationRef (module, name, field), never by its name alone.
 fn frontier_owed_declarations() -> List<DeclarationRef> {
   [
     decl_ref(module_path: "gunbc.auth.wire_strict_reader", decl_name: "read_shape"),
@@ -171,12 +162,10 @@ test fn every_owed_declaration_has_a_frontier_row() -> Bool {
   owed_all_named(wire_strict_reader_frontier_rows)
 }
 
-// RED: a dropped row fails the join.
 test fn a_dropped_frontier_row_fails_the_join() -> Bool {
   !owed_all_named(wire_strict_reader_frontier_rows |> filter(r => !row_names_declaration(r: r, n: decl_ref(module_path: "gunbc.auth.wire_strict_reader", decl_name: "read_shape"))))
 }
 
-// RED: a row with the owed NAME under another module does not discharge the obligation.
 test fn a_row_with_the_same_name_in_another_module_fails_the_join() -> Bool {
   !owed_all_named(map(wire_strict_reader_frontier_rows, r => match r.subject {
     DeclSubject { ref: d } => if d.decl_name == "field_default_reading" { FrontierRow { subject: DeclSubject { ref: decl_ref(module_path: "v2.std.some_other_module", decl_name: "field_default_reading") }, reason: r.reason, dissolution: r.dissolution } } else { r }
@@ -184,7 +173,6 @@ test fn a_row_with_the_same_name_in_another_module_fails_the_join() -> Bool {
   }))
 }
 
-// RED: a path subject spelled like an owed declaration does not discharge it.
 test fn a_path_subject_with_the_same_spelling_fails_the_join() -> Bool {
   !owed_all_named(map(wire_strict_reader_frontier_rows, r => match r.subject {
     DeclSubject { ref: d } => if d.decl_name == "WireShape" { FrontierRow { subject: PathSubject { path: "WireShape" }, reason: r.reason, dissolution: r.dissolution } } else { r }
@@ -192,12 +180,10 @@ test fn a_path_subject_with_the_same_spelling_fails_the_join() -> Bool {
   }))
 }
 
-// B3/B4: every admission row the protocol declares is a subset of its declared arms.
 test fn every_admission_row_is_within_its_declared_arms() -> Bool {
   all(wire_admission_rows, r => match admission_verdict(row: r) { AdmissionSound => true  AdmissionNotDeclared { subject: _, spelling: _ } => false })
 }
 
-// RED: an admitted spelling no arm has is refused, naming it.
 test fn an_admitted_spelling_that_is_not_declared_is_refused() -> Bool {
   match admission_verdict(row: WireAdmission { subject: "platform", declared: ["ios", "android"], admitted: ["ios", "windows"] }) {
     AdmissionNotDeclared { subject: s, spelling: v } => s == "platform" && v == "windows"
@@ -205,7 +191,6 @@ test fn an_admitted_spelling_that_is_not_declared_is_refused() -> Bool {
   }
 }
 
-// RED: a sum admitting a tag no arm has does not bind, through the same verdict that judges field values.
 test fn a_sum_admitting_an_undeclared_tag_does_not_bind() -> Bool {
   let bad = WireSum {
     arms: [WireSumArm { wire_tag: "apns", fields: [] }],

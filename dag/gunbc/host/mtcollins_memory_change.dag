@@ -30,11 +30,8 @@ import gunbc.host.memory_observation { MemoryCollectorReceipt, MemoryCaptureInte
 import gunbc.host.memory_change_report { MemoryChangeExplanation, explain_memory_change }
 import gunbc.host.memory_change_evaluation { MemoryChangeAssessment, evaluate_memory_change, memory_change_admission_refusal, ProductionMemoryPurchase }
 
-// The capture is owned by the observing layer. The replay reads its bytes,
-// verifies the committed artifact identity, and joins catalog and layout facts.
 data mtcollins_training_capture_path: NonEmptyStr = "artifacts/bmc/mtcollins1-sol-dram-training-2026-09-12.txt"
 data mtcollins_training_capture_sha256: NonEmptyStr = "e5044f71cde73fe9b2ea1e76c9b894c1ab2f007577b9cbb7e8d50650c2b78a4c"
-// Firmware-emitted captured-cycle marker from the committed Mt. Collins captures.
 data mtcollins_dram_cycle_start: NonEmptyStr = "NOTICE:  DRAM FW version 210525"
 
 data mtcollins_training_capture_source: DeclarationRef = decl_ref(module_path: "gunbc.host.mtcollins_memory_change", decl_name: "mtcollins_training_capture_path")
@@ -42,8 +39,6 @@ data mtcollins_training_capture_source: DeclarationRef = decl_ref(module_path: "
 data mtcollins_ads_part: DeclarationRef = decl_ref(module_path: "extdeps.memory.micron", decl_name: "mta36ads2g72pz_2g1a1_catalog")
 data mtcollins_hynix_part: DeclarationRef = decl_ref(module_path: "extdeps.memory.sk_hynix", decl_name: "hma82gr7afr4n_vk_catalog")
 
-// Observed byte 6 for the retained Hynix population, not a manufacturer
-// guarantee for every unit sold under that part number.
 data mtcollins_observed_hynix_package: MemoryPackageEvidence = MemoryPackageEvidence {
   value: SPD4_PRIMARY_SDRAM_PACKAGE_TYPE_STRUCT { Data: 0 }, source: mtcollins_training_capture_source,
 }
@@ -69,9 +64,6 @@ fn mtcollins_memory_module(position: MemoryPosition, ads: Bool) -> PositionedMem
   }
 }
 
-// The artifact does not contain serials. The replay therefore reconstructs
-// placement and part identities without fabricating retained unit serials.
-// Board identity cites the existing intake observation, not a fabricated vendor catalog.
 fn mtcollins_witnessed_configuration(roles: List<MtCollinsChannelPopulationRole>) -> MemoryConfiguration {
   MemoryConfiguration {
     platform: MemoryPlatform { host: "mtcollins1" as HostIdentity, board: mt_collins_board_authority,
@@ -89,10 +81,6 @@ fn mtcollins_replay_proposal(configuration: MemoryConfiguration) -> MemoryChange
     actions: [MemoryPowerOff, MemoryInitialize, MemoryReadbackRequired], additional_requirements: [] }
 }
 
-// Collector session duration is the operator's repaired-collector report,
-// attached to this attempt, not inferred from the script wrapper's timestamps.
-// Printed tokens are transcribed from this capture and bound to catalog symbols;
-// no rule about every ADS part or other firmware truncating an MTA prefix follows.
 fn mtcollins_training_collector(configuration: MemoryConfiguration, payload: String) -> MemoryCollectorReceipt {
   MemoryCollectorReceipt { source: mtcollins_training_capture_source,
     printed_parts: [
@@ -112,10 +100,6 @@ fn mtcollins_training_collector(configuration: MemoryConfiguration, payload: Str
   }
 }
 
-// Recognizer for this witnessed attempt only. The transcript tokens, roster,
-// firmware and compared pair are observing facts, not universal firmware rules.
-// Both bytes are recognized from this captured attempt, independently
-// of the prospective catalog evidence joined by configuration evaluation.
 fn mtcollins_training_mixture_finding(
   actual_byte: UInt8,
   expected_byte: UInt8,
@@ -183,8 +167,6 @@ fn explain_mtcollins_memory_change() -> ObservationAttempt<MemoryChangeExplanati
   }
 }
 
-// Read-only assessment command. Its failure exit is the proposed production
-// admission refusal, not a claim that a new hardware experiment was executed.
 fn assess_mtcollins_memory_change() -> ProcessExit {
   match explain_mtcollins_memory_change() {
     ObservationRefused { cause } => exit_failure(reason: concat("UNEVALUATED: population-role authority refused: ", to_string(cause)))

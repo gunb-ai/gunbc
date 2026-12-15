@@ -21,27 +21,6 @@ import extdeps.vendor.nvidia { nvidia }
 import extdeps.external_authority { FactCitation, ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, CitedToAuthority, TranscribedUncited }
 import extdeps.uri { Uri, Https }
 
-// NVIDIA A16 PCIe GPU Accelerator product brief PB-10518-001_v02, March 2022, read 2026-10-19.
-// Table 1 states SKU PG171 (NVPN 699-2G171-0200-xxx), passive thermal solution, and mechanical form
-// factor "Full-height, full-length (FHFL) 10.5", dual-slot". It publishes no dimension drawing, no
-// thickness and no airflow requirement; "Airflow Direction Support" states only that the heat sink
-// is bidirectional. The A16 is ONE board carrying FOUR GA107 GPUs, so it is a GpuBoardCatalogRow
-// whose `gpu` is one GA107 device row: board power, thermal and the PCIe attachment are the card's,
-// and no GPU of it has them alone.
-//
-// Table 1 (Product Specifications) and Table 2 (Memory Specifications), pages 3 and 4, read
-// 2026-10-26 from the PDF text layer of a held copy, sha256
-// 832cb47e79bdf23fd4ba49407d18504666869d19e7bfa97412918291da7bbeff:
-//   Total board power: 250 W default, 250 W maximum, 235 W MaxQ (maximum performance per watt),
-//     195 W minimum. Thermal solution: Passive. GPU SKU: GA107-890 (quantity four). Zero Power: Not
-//     supported.
-//   Board PCI Device ID 0x25B6 (recorded in extdeps.pci.identity's spelling, "25b6"). GPU clocks: base 1312 MHz, boost 1755 MHz.
-//   PCI Express interface: physical x16, PCIe Gen4 x16 or Gen3 x16 supported.
-//   Memory: GDDR6, 64 GB (16 GB per GPU), 6.25 GHz, 128-bit bus, peak bandwidth "up to 4x 200 GB/sec".
-// The bandwidth is an "up to" ceiling, so `memory_bandwidth` stays absent (extdeps.gpu.types rule).
-// How the driver divides the board range among the four GPUs is a device reading, not a brief fact:
-// 595.91.07 reports 48.75 to 62.50 W per GPU, which is the board range over four, and that reading is
-// the receipt's to carry.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -49,8 +28,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// 10.5 inches is exactly 266.7 mm. The brief does not say whether the figure includes the I/O
-// bracket; a consumer comparing it with a drawn outline must carry that ambiguity, not resolve it.
 data a16_stated_length: Micrometer = micrometer(count: 266700)
 
 data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
@@ -87,12 +64,6 @@ data nvidia_a16_gpu_catalog: GpuDeviceCatalogRow = GpuDeviceCatalogRow {
   dense_tensor_throughput: [],
 }
 
-// THE FOUR GPUs SIT BEHIND ONE PCIe SWITCH, BUT THE BRIEF DOES NOT SAY SO. What says so is a reading of a
-// real A16 on srv3: nvidia-smi topo reported PIX (one PCIe switch traversed) between its GPUs, each link
-// reporting x4 against a x16 cap (gunbc-private docs/strategy/2026-10-25-serving-benchmarks.md,
-// 2026-10-25). A reading is not the vendor's statement, so the interconnect stands as a transcription
-// until the brief, or NVIDIA's board specification, is read for it; the x4 is left off the row for the
-// same reason. The composition citation below grounds the COUNT (Table 1: four GA107 GPUs), not the switch.
 data a16_interconnect_obligation: NonEmptyStr = "Read the A16's on-board topology from NVIDIA's A16 board specification or the product brief PB-10518-001: that the four GA107s sit behind one PCIe switch, and each GPU's downstream link width. Today the switch is an nvidia-smi topo reading (PIX, links reporting x4) of srv3's card on 2026-10-25, not a vendor statement." as NonEmptyStr
 
 data nvidia_a16_board_facts: GpuBoardCatalogFacts = GpuBoardCatalogFacts {
@@ -128,24 +99,12 @@ data nvidia_a16_board_facts: GpuBoardCatalogFacts = GpuBoardCatalogFacts {
   ],
 }
 
-// The row a consumer reads is the admitted one; the facts above are what the brief states.
 data nvidia_a16_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_a16_board_facts)
 
-// gunbc.design_argument::consumption declared frontier.
 data nvidia_a16_board_consumer_frontier: DissolutionCondition = unbound_dissolution(
   description: "TRIGGER: a fleet card census binds each installed A16 to nvidia_a16_board_catalog, and a power policy reads board_power to bound the cap it selects, thermal to decide that the card needs a fan zone that follows it, and zero_power so a park policy cannot select a state the board does not have. SUFFICIENT FOR: the board row has a production consumer; until then only test.claim.gpu_board_catalog_witness reads it, which exercises admission and is not a consumer." as NonEmptyStr
 )
 
-// ═══ THE A16 AS A DUCT CARD (extdeps.gpu.passive_card_row CardRow) ═══
-//
-// Read from the same brief (PB-10518-001_v02, sha256 above). Table 1: "Full-height, full-length (FHFL)
-// 10.5", dual-slot", one bracket ("Bracket with screws: 20 Grams"). "Power Connector Placement" (p.9):
-// "The PCIe card provides a CPU 8-pin power connector on the east edge of the board", and Table 7
-// lists one CPU 8-pin input. "Airflow Direction Support": a bidirectional heat sink that accepts
-// airflow left-to-right or right-to-left. The brief has no dimension drawing, so the card's height is
-// not stated anywhere this repository holds, and its length is the 10.5-inch class with the bracket's
-// inclusion unstated. Board power is read off nvidia_a16_board_facts rather than retyped, so the row
-// and the catalog cannot disagree.
 data a16_card_row: CardRow = CardRow {
   id: "a16",
   product: "NVIDIA A16 PCIe (PG171 SKU 200)",
@@ -168,9 +127,6 @@ data a16_card_row: CardRow = CardRow {
 
 data a16_brief_standing: CitedFigureStanding = CitedToAuthority { authority: extdeps_external_authority_anchor }
 
-// EVERY STANDING THIS MODULE DECLARES. HAND-MAINTAINED: add a standing here when you declare one, and
-// join this list into gunbc.fleet.gpu_declared_figures_standing::declared_gpu_standing_rows -- see that
-// function's comment for the two hand-maintained levels and the trigger (extdeps.gpu.amd is the worked example).
 data nvidia_a16_declared_figure_standings: List<CitedFigureStanding> = [
   a16_brief_standing,
 ]

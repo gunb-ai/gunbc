@@ -6,17 +6,9 @@ import std.optional { Present, Absent }
 import std.measure { ByteSize, byte_size }
 import gunbc.host.host_budget_preflight { BudgetProbe, BudgetProbeValue, ProbeLimited, ProbeUnlimited, ProbeUnreadable, HostBudgetPreflightVerdict, PreflightAdmitted, PreflightCeilingOverrideRefused, PreflightMembershipAbsent, PreflightNoBoundingBudget, admit_host_budget_probes, cgroup_ancestors, cgroup_parent_dir }
 
-// THE DEPLOY PATH'S BUDGET PREFLIGHT, WITNESSED AT THE DISTINCTIONS IT EXISTS FOR. The admission's
-// whole content is WHICH inputs refuse and which admit -- so every witness below flips exactly one
-// input and expects the verdict to follow. The high-only case is the discriminating one: a limit that
-// allocation walks through is not an envelope, and an implementation that graded "any number" as
-// admitted would pass every other row here and die on this one.
-
 data slot_max_bytes: ByteSize = byte_size(count: 27917287424)
 data slot_high_bytes: ByteSize = byte_size(count: 26843545600)
 
-// The witnesses build probes through the SAME constructor surface the module exposes -- source and
-// file are no longer two free strings a witness could typo into "no bound".
 fn probe_max(dir: String, v: BudgetProbeValue) -> BudgetProbe {
   BudgetProbe { source: BudgetSourceCgroupMemoryMax { cgroup_dir: dir as NonEmptyStr }, value: v }
 }
@@ -43,7 +35,6 @@ test fn witness_preflight_admits_bound_max() -> Bool {
 }
 
 test fn witness_preflight_refuses_high_only_number() -> Bool {
-  // The discriminating row: memory.high is a real number AND a real throttle, and still not a bound.
   verdict_tag(admit_host_budget_probes(
     ceiling_override_present: false,
     membership_readable: true,
@@ -60,7 +51,6 @@ test fn witness_preflight_refuses_unlimited_everywhere() -> Bool {
 }
 
 test fn witness_preflight_refuses_unreadable_files_with_them_named() -> Bool {
-  // The (c) shape on srv1: the files were not readable/there at all -- the refusal must carry that.
   match admit_host_budget_probes(
     ceiling_override_present: false,
     membership_readable: true,
@@ -73,8 +63,6 @@ test fn witness_preflight_refuses_unreadable_files_with_them_named() -> Bool {
 }
 
 test fn witness_preflight_unreadable_membership_is_named_apart() -> Bool {
-  // No /proc/self/cgroup read is NOT the same failure as a readable membership with unbounded dirs;
-  // the operator reads two different sentences and decides two different fixes.
   verdict_tag(admit_host_budget_probes(
     ceiling_override_present: false,
     membership_readable: false,
@@ -83,8 +71,6 @@ test fn witness_preflight_unreadable_membership_is_named_apart() -> Bool {
 }
 
 test fn witness_preflight_ceiling_override_refuses_before_any_probe() -> Bool {
-  // GUNBC_TYPED_MODULE_CACHE_MAX_ENTRIES hides the fold's budget gate; even with a perfect max
-  // present, a deploy dispatch that sets it is refused by name.
   verdict_tag(admit_host_budget_probes(
     ceiling_override_present: true,
     membership_readable: true,
@@ -93,7 +79,6 @@ test fn witness_preflight_ceiling_override_refuses_before_any_probe() -> Bool {
 }
 
 test fn witness_preflight_admits_inner_bound_despite_outer_noise() -> Bool {
-  // Hierarchy order: the innermost bounding read wins even when an outer dir reads unlimited.
   verdict_tag(admit_host_budget_probes(
     ceiling_override_present: false,
     membership_readable: true,
@@ -102,19 +87,12 @@ test fn witness_preflight_admits_inner_bound_despite_outer_noise() -> Bool {
 }
 
 test fn witness_preflight_empty_probes_refuse_not_admit() -> Bool {
-  // Zero probes is the fold paying nothing and deciding nothing -- never an admit.
   verdict_tag(admit_host_budget_probes(
     ceiling_override_present: false,
     membership_readable: true,
     probes: []
   )) == "no-bounding-budget"
 }
-
-// ─────────────── the leaf-to-root walk: the gate's question, not a narrower one ───────────────
-// The fold's gate walks the ancestor chain to the root because the slot's memory.max sits on the
-// UNIT directory and a step may run in a child of it. A preflight that probed only the leaf would
-// refuse deploys the gate admits -- so the walk is pinned at the shape, and admission is pinned
-// with the bound sitting ONLY on a parent.
 
 data cgroup_mount: String = "/sys/fs/cgroup"
 data unit_dir: String = "/sys/fs/cgroup/system.slice/actions-runner@srv1.service"
@@ -132,9 +110,6 @@ test fn witness_parent_dir_truncates_at_last_slash_above_mount() -> Bool {
   cgroup_parent_dir(path: leaf_dir, mount: cgroup_mount) == unit_dir
 }
 
-// The discriminating row: every file in the LEAF says unlimited; the unit directory carries the
-// slot's memory.max. Leaf-only probing refused this run; the gate admits it, so the preflight
-// must too.
 test fn witness_bound_on_parent_only_admits() -> Bool {
   verdict_tag(admit_host_budget_probes(
     ceiling_override_present: false,
@@ -150,8 +125,6 @@ test fn witness_bound_on_parent_only_admits() -> Bool {
   )) == "admitted"
 }
 
-// Nothing on the whole chain bounds: the refusal must carry EVERY probed file, leaf and ancestors,
-// so the operator sees the whole shape that needs converging.
 test fn witness_chain_without_bound_refuses_with_all_probes() -> Bool {
   match admit_host_budget_probes(
     ceiling_override_present: false,
@@ -173,5 +146,3 @@ test fn witness_chain_without_bound_refuses_with_all_probes() -> Bool {
     _ => false
   }
 }
-
-

@@ -9,53 +9,28 @@ import product.electrical.continuity { BenchConditions, EvidenceRef, Energized, 
 import product.electrical.source_draw { SourceSetting, setting_only_text }
 import product.electrical.bench_session { VoltageValue, ReadAbout, ReadBelow, StatementCertainty, value_text, certainty_text, ResistanceDisplay, DisplayValue, DisplayAtProbeBaseline, DisplayZeroWithoutBaseline, DisplayAboveBaseline, DisplayOverRange, MeterRange, resistance_display_text, range_text }
 
-// A CARRIER'S LOCAL CONTROLS, ITS INDICATORS AND THE STATES THEY PUT IT IN, AS OBSERVED. A DIP pole's
-// position is read against the package's printed ON legend, never as open or closed: which way a pole
-// closes waits on an unpowered continuity reading. An indicator is lit or dark in a photograph; that
-// it blinks is the operator's temporal statement, which a still cannot carry. A current the operator
-// typed with a decimal that cannot be placed stays as typed, with every value it could mean, and no
-// derivation picks one. A bridge the operator held across two header points is a stimulus with its
-// endpoints and its coupling; what it did to the board is the recorded transition, and no standing
-// here names it a reset, a button or a strap: a hard bridge that collapses a logic rail extinguishes
-// the same indicators, drops the same current and restarts the same way when released. A point that
-// read 0 V energized is a point that read 0 V; it joins the return only by an unpowered reading at the
-// shorted-probe baseline (product.electrical.bench_session).
-//
-// A PHASE IS A RECORDED STATE; ITS STANDING IS DERIVED FROM THE RECORD. The names are of what was
-// observed -- bias draw only, a further domain drawing with nothing lit, a sequence passing, a steady
-// pattern, a bridge held, a release recovering -- and never of a function (boot, BMC, reset, power
-// button). Whether the protected input bus is on in a phase is read only from a voltage at the input
-// switches' downstream terminals in that phase; current and indicators never establish it.
-
 type SwitchPolePosition
   = TowardOnLegend
   | AwayFromOnLegend
   | PolePositionUnrecorded
 
-// One pole of a DIP package, counted as the package prints its poles.
 type SwitchPoleState {
   package: ComponentInstanceIdentity
   pole: Nat
   position: SwitchPolePosition
 }
 
-// What the bench source's own display showed: holding the set voltage (CV), limiting current (CC),
-// or its protection having shut the output; a session that did not say is unrecorded.
 type SourceMode
   = ConstantVoltageShown
   | ConstantCurrentShown
   | ProtectionTrippedShown
   | SourceModeUnrecorded
 
-// A current as the operator reported it. CurrentAmbiguous keeps the operator's text with the values it
-// could mean when the decimal cannot be placed from the message alone.
 type CurrentReading
   = CurrentRead { value: Milliampere }
   | CurrentAmbiguous { verbatim: NonEmptyStr, candidates: List<Milliampere> }
   | CurrentUnrecorded
 
-// The source's setting for a phase: restated for it, carried forward from the session's standing setup
-// with the basis for carrying it, or unrecorded.
 type SourceSettingStanding
   = SettingRecorded { setting: SourceSetting }
   | SettingCarriedForward { setting: SourceSetting, basis: NonEmptyStr }
@@ -79,16 +54,11 @@ type IndicatorColour
   | RedOrAmberIndicator
   | ColourUnrecorded
 
-// Which indicator: its silkscreen designator read, a designator the reader assigned from the label
-// order with the basis for it, or a place on the board when no designator is read.
 type IndicatorIdentity
   = DesignatorRead { designator: NonEmptyStr }
   | DesignatorCandidate { designator: NonEmptyStr, basis: NonEmptyStr }
   | IndicatorByPlace { place: NonEmptyStr }
 
-// A photograph establishes lit or dark at its instant; blinking is the operator's statement over time,
-// or a video's: SeenInVideo is a state that held for the video's length, TimedInVideo a blink whose on
-// and off intervals were measured frame by frame over a counted number of full cycles.
 type IndicatorBasis
   = SeenInPhotograph { evidence: EvidenceRef }
   | OperatorReported { evidence: EvidenceRef }
@@ -102,8 +72,6 @@ type IndicatorObservation {
   basis: IndicatorBasis
 }
 
-// What a described pattern says about presence, typed apart from its prose: the prose is evidence and
-// rendering, and only the presence decides a phase's arm.
 type IndicatorPresence
   = SomeLit
   | AllDark
@@ -120,7 +88,6 @@ type PhaseSettling
   | SettledSteady
   | SettlingUnrecorded
 
-// A voltage read at a point while a phase held; the phase carries the source setting and the conditions.
 type PhaseNodeVoltage {
   at: ElectricalTerminalRef
   reference: ElectricalTerminalRef
@@ -129,9 +96,6 @@ type PhaseNodeVoltage {
   evidence: EvidenceRef
 }
 
-// A voltage the operator read at a point they named their own way, which is one of a header's physical
-// terminals but which one is unrecorded: the label and the candidates are kept, and no terminal is
-// minted for the label, so the reading joins no net and no standing reads it as a terminal's.
 type PhaseAliasedVoltage {
   label: NonEmptyStr
   candidates: List<ElectricalTerminalRef>
@@ -150,7 +114,6 @@ type BridgeHold
   | MomentaryTouch
   | HoldUnrecorded
 
-// Two header points the operator joined, how, and for how long.
 type HeaderBridge {
   header: ComponentInstanceIdentity
   first: ElectricalTerminalRef
@@ -175,10 +138,6 @@ type CarrierPhaseObservation {
   evidence: List<EvidenceRef>
 }
 
-// WHICH WAY A POLE CLOSES is read unpowered across the pole's two terminals with the actuator in one
-// position, then the other: a display at or near zero one way and over range the other says the pole
-// closes the first way. A zero with no baseline recorded is still only a reported zero here, since the
-// question is which way the pole conducts, not whether two nets are one.
 type SwitchPoleClosure {
   pole: SwitchPoleState
   first: ElectricalTerminalRef
@@ -193,8 +152,6 @@ type PoleClosureStanding
   | ClosesAwayFromOnLegend { toward: SwitchPoleClosure, away: SwitchPoleClosure }
   | PoleClosureUnread { package: ComponentInstanceIdentity, pole: Nat }
 
-// Conducting is a display at the baseline or a reported zero; open is over range. A value or an
-// unrecorded height above the baseline is neither, and leaves the pole unread.
 fn closure_conducts(c: SwitchPoleClosure) -> Bool {
   match c.display {
     DisplayAtProbeBaseline { shown: _, baseline: _ } => true
@@ -252,7 +209,6 @@ fn pole_closure_text(s: PoleClosureStanding) -> String {
   }
 }
 
-// The poles a vector names, each with which way it closes from the closure readings.
 fn pole_closures_text(closures: List<SwitchPoleClosure>, vector: List<SwitchPoleState>) -> String {
   match vector.first() {
     Absent => ""
@@ -265,8 +221,6 @@ type SwitchMoveTiming
   | MovedWithOutputOff
   | MoveTimingUnrecorded
 
-// A pole's position and the act of moving it are two facts: the move is recorded here, with the
-// positions the poles were put in; the state it led to carries the vector.
 type PhaseStimulus
   = SwitchPolesMoved { poles: List<SwitchPoleState>, timing: SwitchMoveTiming }
   | HeaderBridgeApplied { bridge: HeaderBridge }
@@ -288,8 +242,6 @@ type CarrierTransitionObservation {
   audible: AudibleEvent
   evidence: List<EvidenceRef>
 }
-
-// ── STANDINGS ─────────────────────────────────────────────────────────────────────────────────
 
 type PhaseGap
   = PhaseNotRecorded { key: NonEmptyStr }
@@ -364,10 +316,6 @@ fn lit_phase_standing(o: CarrierPhaseObservation) -> CarrierPhaseStanding {
   }
 }
 
-// THE STANDING IS TOTAL OVER THE RECORD. A bridge held names the phase before anything else; a
-// recovery from a released bridge next; then an energized phase with nothing lit is bias-only or a
-// further domain by its draw against the bias ceiling (the draw the carrier showed before any control
-// was moved), and one with something lit is a passing sequence or a steady state by its settling.
 fn carrier_phase_standing(o: CarrierPhaseObservation, bias_ceiling: Milliampere) -> CarrierPhaseStanding {
   if !is_energized(c: o.conditions) { PhaseUnclassified { phase: o, gap: PhaseNotEnergized } }
   else {
@@ -395,16 +343,11 @@ fn is_phase_classified(s: CarrierPhaseStanding) -> Bool {
   }
 }
 
-// ── THE PROTECTED INPUT BUS IN A PHASE ─────────────────────────────────────────────────────────
-
 type ProtectedBusGap
   = NoReadingAtDownstream { terminals: List<ElectricalTerminalRef> }
   | SourceVoltageUnrecorded
   | ReadingIsABound { readings: List<PhaseNodeVoltage> }
 
-// The bus is active in a phase only on a value read at a downstream terminal near the source's set
-// voltage; a reading well below it says the bus is held off; no reading, a bound, or no source voltage
-// to compare against reads nothing.
 type ProtectedBusStanding
   = ProtectedInputBusActive { phase: CarrierPhaseObservation, readings: List<PhaseNodeVoltage>, source: Volt }
   | ProtectedInputBusHeldOff { phase: CarrierPhaseObservation, readings: List<PhaseNodeVoltage>, source: Volt }
@@ -437,15 +380,12 @@ fn read_values(vs: List<PhaseNodeVoltage>) -> List<Nat> {
   })
 }
 
-// Near the source: within a tenth of it either way, in millivolts. A reading above that band is not
-// near, it is a reading the source cannot explain.
 fn near_source(millivolts: Nat, source: Volt) -> Bool {
   let source_mv = volt_count(v: source) * 1000
   let tenth = volt_count(v: source) * 100
   millivolts + tenth >= source_mv && millivolts <= source_mv + tenth
 }
 
-// Held off: at or below a tenth of the source.
 fn below_off_ceiling(millivolts: Nat, source: Volt) -> Bool {
   millivolts * 10 <= volt_count(v: source) * 1000
 }
@@ -470,8 +410,6 @@ fn protected_bus_standing(o: CarrierPhaseObservation, downstream: List<Electrica
   }
 }
 
-// Read means a state of the bus was read: active or held off. Readings that agree with neither
-// establish no finding.
 fn is_bus_read(s: ProtectedBusStanding) -> Bool {
   match s {
     ProtectedInputBusActive { phase: _, readings: _, source: _ } => true
@@ -480,8 +418,6 @@ fn is_bus_read(s: ProtectedBusStanding) -> Bool {
     ProtectedBusUnread { phase: _, gap: _ } => false
   }
 }
-
-// ── RENDERING ─────────────────────────────────────────────────────────────────────────────────
 
 fn ma_text(i: Milliampere) -> String {
   join([to_string(milliampere_count(i: i)), " mA"], "")
@@ -631,8 +567,6 @@ fn gap_text(g: PhaseGap) -> String {
   }
 }
 
-// Whether the module sat on the carrier is part of a phase's record: a phase repeated with it installed
-// is a different observation from the same draw with it absent, and reads as one.
 fn module_text(c: BenchConditions) -> String {
   match c.module {
     ModuleRemoved => "module absent"

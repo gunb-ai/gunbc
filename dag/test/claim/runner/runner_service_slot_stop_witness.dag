@@ -1,13 +1,5 @@
 module test.claim.runner.runner_service_slot_stop_witness
 
-// THE STOP, EXECUTED OVER STAND-INS (gunbc.plans.mtcollins1_ci_service_legs (deleted 2026-11-08) F3). service_slot_stop_over is the one fold
-// a unit's ExecStop runs: it builds the slot's own binding from the admission, observes the control plane, and hands
-// the deregistration the stopping exit. The deregistration stand-in derives the subject from the binding it was handed
-// (binding_stopping_subject, the production derivation) and echoes it as a refused deregistration, so the VALUE the stop
-// returns shows the subject and exit the deregistration saw. The carriers come from the real admit folds over the real
-// host row. Pairing frontier: a JitRunnerDeregistered receipt is sealed behind the readback, so the Deregistered arm
-// is witnessed only by the live stop of F5.
-
 import std.types { Bool, List, NonEmptyStr, String }
 import std.optional { Present, Absent }
 import std.decl_ref { decl_ref }
@@ -44,7 +36,6 @@ fn observe_stub(signer: JwsSigningKeyRef, reason: NonEmptyStr) -> GitHubAppContr
   observed_grant(perms: runner_grant)
 }
 
-// THE DEREGISTRATION STAND-IN DERIVES ITS SUBJECT THE WAY PRODUCTION DOES and echoes what it was handed.
 fn dereg_echo(binding: JitMintBinding, state: GitHubAppControlPlaneState, exit: JitSlotExit) -> JitBindingStopDeregistration {
   match binding_stopping_subject(binding: binding) {
     BindingStoppingSubjectUnproven { cause: c } => JitBindingStopSubjectUnproven { cause: c }
@@ -95,8 +86,6 @@ fn is_stopping_arm(sub: JitDeregistrationSubject) -> Bool {
   }
 }
 
-// THE STOP DELETES EXACTLY ITS OWN REGISTRATION: the subject the deregistration saw is the stopping-unit arm, named
-// for this slot's unit -- the name its mint registers -- and the exit it was handed is SlotUnitStopping for that unit.
 test fn the_stop_hands_the_deregistration_its_own_registration_and_the_stopping_exit() -> Bool {
   let u = expected_unit()
   u != "" && (match fixture_stop(deregister: dereg_echo) {
@@ -107,7 +96,6 @@ test fn the_stop_hands_the_deregistration_its_own_registration_and_the_stopping_
   })
 }
 
-// RED: A STOP THAT DID NOT READ BACK ABSENCE FAILS ITS ExecStop, naming why; only Deregistered exits clean.
 fn stop_failed(stop: ServiceSlotStop?) -> Bool {
   match stop {
     Present { value: v } => match service_slot_stop_exit(stop: v) { ExitFailure { code: _, reason: _ } => true ExitSuccess => false }
@@ -120,9 +108,6 @@ test fn a_stop_that_did_not_read_back_absence_fails_the_exec_stop() -> Bool {
     && (match service_slot_stop_exit(stop: ServiceSlotStopDeregistered { unit: "u.service" }) { ExitSuccess => true _ => false })
 }
 
-// THE LISTENER ENDS BEFORE ITS CONTROLLER: a service slot's listener unit is PartOf= and After= the controller unit, so
-// the controller's stop (or the host's shutdown) stops the listener first and ExecStop runs after it; the attempt
-// slot's listener has no owning unit and carries neither.
 test fn the_service_listener_stops_before_its_controller_and_the_attempt_listener_has_no_owner() -> Bool {
   let owned = match host_unit_listener_wait(listener_unit: "listener-u.service" as NonEmptyStr, user: "gunbc-runner" as NonEmptyStr, root: "/opt/actions-runner/slots/u" as NonEmptyStr, lifetime: ListenerPartOf { unit: "u.service" as NonEmptyStr }) {
     HostUnitListenerReady { wait: w } => argv_words(command: w.command)
@@ -136,7 +121,6 @@ test fn the_service_listener_stops_before_its_controller_and_the_attempt_listene
     && count(own) > 0 && !(own |> any(w => string_contains(s: w, pattern: "PartOf=") || string_contains(s: w, pattern: "After=")))
 }
 
-// THE ExecStop IS THE STOP ENTRY, OVER THE SAME LOCUS AND ENTRY FILE AS THE ExecStart.
 test fn the_exec_stop_runs_the_stop_entry_from_the_same_release() -> Bool {
   let start = service_slot_controller_execstart(release_dir: "/opt/gunbc/release") as String
   let stop = service_slot_controller_execstop(release_dir: "/opt/gunbc/release") as String

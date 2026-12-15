@@ -32,9 +32,6 @@ data apt_bin_dir: FilePath = "/usr/bin"
 data apt_local_bin_dir: FilePath = "/usr/local/bin"
 data apt_sbin_dir: FilePath = "/usr/sbin"
 
-// An apt package's binary path is the directory its SourceApt row declares (apt_bin_dir for most,
-// apt_sbin_dir for administrative tools such as nfct) plus the binary name. The directory is a
-// parameter because it is a fact about the package, not a constant of apt.
 fn apt_installed_bin_path(bin_dir: FilePath, binary: NonEmptyStr) -> FilePath {
   concat(bin_dir as String, concat("/", binary as String)) as FilePath
 }
@@ -76,10 +73,6 @@ data apt_get_binary_path: NonEmptyStr = "/usr/bin/apt-get"
 
 data apt_man_url: NonEmptyStr = "https://manpages.debian.org/testing/apt/apt.8.en.html"
 
-// apt_install_argv was DELETED here for the reason dpkg.dag's Status row states: it was this
-// Install row's argv authored a second time, and its last consumer now binds `package` against
-// this declaration instead. InstallExactNonRemoving follows SimulateInstall's selection and
-// removal policy and keeps needrestart in list-only mode during supervised host maintenance.
 service apt.PackageManager {
   operation ShowExact {
     input { selection: NonEmptyStr }
@@ -130,17 +123,6 @@ service apt.PackageManager {
   }
 }
 
-// THE PACKAGE INSTALL AS A TYPED COMMAND, the leg a caller runs after its probe reports the package is
-// not present. A THIN CALL INTO THE ONE REPARTITION: extdeps.exec.command's
-// operation_row_argv_command materializes the Operation Row `PackageManager.Install` declared above in
-// THIS module (whose transport shell argv is the only place these tokens are spelled) and seals the
-// result; the row's executable token IS the sealed program identity, so this builder carries no program
-// word and no match of its own, and nothing is ADDED because nothing may be: no `-y` alias (the row says
-// `--yes`), no env prefix (that belongs to InstallExactNonRemoving, a different row with a different
-// argv), no elevation -- the ensure-dependency route is the unprivileged one, so the elevation question
-// stays with the caller rather than being decided inside an upstream's spelling of its own command. It
-// exists to bind this row's coordinates and input name, and to answer with the domain's own refusal
-// shape so a row that will not materialize stops its route before any process (gunbc.design_argument::fail_closed).
 data apt_get_install_operation_path: String = "dag/extdeps/package_managers/apt.dag"
 data apt_get_install_operation_service: String = "apt.PackageManager"
 data apt_get_install_operation_name: String = "Install"
@@ -164,9 +146,6 @@ fn apt_get_install_command(package: NonEmptyStr) -> AptGetInstallCommand {
   }
 }
 
-// THE EXACT NON-REMOVING INSTALL AND THE REMOVE AS TYPED COMMANDS, each a thin call into the one
-// repartition above (the Operation Row spells the tokens; nothing is added here, elevation stays
-// with the caller). Same coordinates-and-refusal shape as apt_get_install_command.
 fn apt_exact_non_removing_install_command(selection: NonEmptyStr) -> AptGetInstallCommand {
   match operation_row_argv_command(
     path: apt_get_install_operation_path,
@@ -191,64 +170,22 @@ fn apt_remove_command(package: NonEmptyStr) -> AptGetInstallCommand {
   }
 }
 
-// ──────────────────────────────────────────────────────────────────────────────────────────────────────
-// A THIRD-PARTY APT REPOSITORY, MODELLED ONCE.
-//
-// WHY IT LIVES HERE: a vendor that serves a package over its own apt repository (tailscale today; the fleet
-// already carries two leaves of this rule -- extdeps.container.docker_ce DockerCeAptRepo and
-// extdeps.container.nvidia_container_toolkit NvidiaContainerToolkitAptRepo, each with its own source line,
-// keyring path and install script) needs four facts stated together and verified together: the repository URI,
-// its suite, its components, its architecture, the path its signing key is written to and PINNED at, and the
-// fingerprint that key must match. Repeating that shape per vendor is the fork Single Authority forbids; the
-// two existing leaves are named in
-// gunbc.integration_concern.integration_concern_third_party_apt_repo_leaves_unified, and the trigger is the
-// next edit to either -- moving them onto this shape is that concern's job, not this row's. This is the ONE
-// general shape: a new vendor is a ROW (see extdeps.tailscale.apt_repo::tailscale_apt_repo_noble), not a new
-// module.
-//
-// THE PUBLISHED KEY IS PINNED, NOT TRUSTED. `keyring_fingerprint` is a `PinnedAptKeyFingerprint`: a value plus
-// its standing. The install script verifies the fetched key against the value and REFUSES on mismatch, before
-// anything is written under the keyring directory as a trusted `signed-by=`: a key fetched by blind curl and
-// trusted is a supply-chain fail-open (gunbc.design_argument::fail_closed). A wrong fingerprint means the route
-// stops, it does not install. But the RUNTIME check is not the PIN's trust: a fingerprint transcribed from the
-// same URL the route fetches proves only that the key did not change since someone read it, so such a row says
-// so with `TranscribedUncited` and names the independent read that would ground it -- it is not presented as
-// authenticated.
-// ──────────────────────────────────────────────────────────────────────────────────────────────────────
-
-// A PINNED SIGNING-KEY FINGERPRINT, WITH ITS EPISTEMIC STANDING STATED. A fingerprint is a value AND a claim
-// about where it came from, and collapsing the two lets a value transcribed from the very URL the route later
-// fetches pass as authenticated when it only proves the key did not change since someone looked. So the
-// standing travels with the value (gunbc.design_argument::external_upstreams,
-// extdeps.external_authority::CitedFigureStanding).
 type PinnedAptKeyFingerprint {
   value: NonEmptyStr
   standing: CitedFigureStanding
 }
 
 type ThirdPartyAptRepo {
-  // The armored signing key, fetched unprivileged and verified against `keyring_fingerprint` before dearmor.
   keyring_url: NonEmptyStr
-  // Where the dearmored key lands, and the target of the source line's `signed-by=`.
   keyring_path: NonEmptyStr
-  // The primary-key fingerprint the fetched key must carry, or the route refuses -- with its standing.
   keyring_fingerprint: PinnedAptKeyFingerprint
-  // The repository URI, as apt spells it in the `deb` line (e.g. https://pkgs.tailscale.com/stable/ubuntu).
   repo_base: NonEmptyStr
-  // The distribution codename (e.g. noble).
   suite: NonEmptyStr
-  // The repository components (e.g. ["main"]); joined into the deb line in order.
   components: List<NonEmptyStr>
-  // The dpkg architecture pinned into the line's `arch=`. A FIELD, not a constant, because the fleet is mixed
-  // (aarch64 and x86_64 hosts exist): the caller supplies the host's own architecture, read off the
-  // host itself (gunbc.tailscale_join_converge tailscale_join_install_leg runs dpkg_print_architecture_command), never a guessed pin.
   arch: NonEmptyStr
-  // The sources file this repository's line is written to (e.g. /etc/apt/sources.list.d/tailscale.list).
   sources_list_path: NonEmptyStr
 }
 
-// The keyrings directory is created 0755, as every vendor's install guide states it. Rendered through
-// extdeps.tools.gnu_coreutils (whose operand carries the set-id bits) rather than copied as four digits.
 data apt_keyrings_directory: NonEmptyStr = "/etc/apt/keyrings"
 
 data apt_third_party_keyrings_directory_mode: FileMode = FileMode {
@@ -260,19 +197,10 @@ data apt_third_party_keyrings_directory_mode: FileMode = FileMode {
   sticky: false,
 }
 
-// ONE ARGV TOKEN of an install leg: a literal argument, or the host's per-run STAGING DIRECTORY (the path
-// `mktemp -d` printed) joined with a suffix. A token is never a magic string like "@dir" that a later pass
-// re-reads -- the staging directory is a SUM, so it cannot be confused with a literal, cannot survive into
-// argv unresolved, and is refused if a leg needs it before Mktemp has produced it. Every token resolves to a
-// portable word (no spaces or metacharacters), so a leg crosses the far-side shell re-parse allowlist word by
-// word; anything that carries spaces -- the apt sources line -- travels as a leg's stdin, never as a token.
 type AptRepoInstallArgvToken
   = AptRepoArgvLiteral { value: String }
   | AptRepoArgvStagingDir { suffix: String }
 
-// THE NINE RUN-LEG KINDS of the install sequence, each one a leg the walker runs elevated. The tenth step, the
-// keyring Guard, is NOT a leg -- it is its own arm of AptRepoInstallStep. These names are the contract the
-// step-order witness asserts, so the sequence the walker runs and the sequence the model states cannot drift.
 type AptRepoInstallLegKind
   = AptRepoLegKeyringDir
   | AptRepoLegMktemp
@@ -284,16 +212,10 @@ type AptRepoInstallLegKind
   | AptRepoLegInstall
   | AptRepoLegCleanup
 
-// ONE STEP of the third-party apt repository install sequence. A step is either a LEG to run elevated -- its
-// argv tokens plus an OPTIONAL stdin payload (Present for the sources.list tee, which carries spaces and so can
-// only ever be stdin; Absent for every command that reads no stdin -- no empty-string sentinel) -- or the
-// keyring GUARD, which runs nothing and is modelled as its own arm rather than a leg with an empty argv.
 type AptRepoInstallStep
   = AptRepoLeg { kind: AptRepoInstallLegKind, argv: List<AptRepoInstallArgvToken>, stdin: String? }
   | AptRepoGuard
 
-// The arm name of a leg kind, so a refusal and the step-order witness both name the step from its one data
-// value rather than from a string re-spelled at each call site.
 fn apt_repo_install_leg_kind_name(kind: AptRepoInstallLegKind) -> String {
   match kind {
     AptRepoLegKeyringDir => "KeyringDir"
@@ -308,8 +230,6 @@ fn apt_repo_install_leg_kind_name(kind: AptRepoInstallLegKind) -> String {
   }
 }
 
-// The arm name of a step: a leg names its kind, the Guard names itself. The step-order witness maps the plan
-// through this and compares the ten names to the order the security property depends on.
 fn apt_repo_install_step_kind_name(step: AptRepoInstallStep) -> String {
   match step {
     AptRepoGuard => "Guard"
@@ -317,17 +237,6 @@ fn apt_repo_install_step_kind_name(step: AptRepoInstallStep) -> String {
   }
 }
 
-// THE ONE INSTALL ROUTE, as an ordered list of steps -- the single authority for how a third-party apt
-// repository reaches a host. gunbc.tailscale_join_converge walks this list and runs each leg elevated
-// (gunbc.fleet.host_credential_custody_converge::run_elevated_leg, which elevates internally), capturing the
-// staging directory from Mktemp and the key listing from ShowKeys; it re-spells none of these argv lines and
-// carries no shell. The ORDER is the contract, and the order is the security property: the keyrings directory
-// exists before anything is written under it; the armored key is fetched into a FRESH PRIVATE DIRECTORY
-// (mktemp -d, 0700 under umask, root-owned under sudo -- a fixed name in world-writable /tmp is fail-open, a
-// local user could pre-create it or swap its bytes) and its fingerprint GUARDED before it is ever dearmored
-// (verify-before-trust); the dearmored keyring is in place before the sources.list line names it; apt updates
-// and installs only once that line is present; and the private staging directory is removed last -- on both the
-// success path and the refusal path, which the walker issues itself.
 fn apt_third_party_repo_install_plan(
   repo: ThirdPartyAptRepo,
   packages: List<NonEmptyStr>,
@@ -432,10 +341,6 @@ fn apt_third_party_repo_install_plan(
   ]
 }
 
-// One ':'-separated FIELD of a machine record, read EXACTLY. This language has no nth/tail, so the index is
-// reached by skipping and the head read as an Optional; a record with fewer fields than `index` yields none
-// rather than a substring or a guess. In `gpg --show-keys --with-colons` index 0 is the record type and index 9
-// the key fingerprint (gpg(1), MACHINE-PARSABLE LISTING).
 fn apt_colon_field(record: String, index: Int) -> String? {
   match list_head(xs: skip(xs: split(s: record, delimiter: ":"), n: index)) {
     Present { value: v } => Present { value: v }
@@ -443,17 +348,6 @@ fn apt_colon_field(record: String, index: Int) -> String? {
   }
 }
 
-// THE KEYRING GUARD, AS PURE DATA -- no shell, no subprocess, nothing a shell could re-split and nothing a
-// second key could hide from. `gpg --show-keys --with-colons` prints one record per line, ':'-separated: exactly
-// one `pub` record per key, each followed by its `fpr` records. The pin is accepted iff BOTH
-//   * EXACTLY ONE record is a `pub` record (its first ':' field is "pub"). The exactly-one count is the wall
-//     against the MULTI-KEY BYPASS: a listing that smuggles a second, untrusted key beside the pinned one must
-//     REFUSE even though the pin is present somewhere in it -- one `pub` and no more; and
-//   * the FIRST `fpr` record's field at index 9 -- the key-fingerprint field of the listing format -- EQUALS the
-//     pinned fingerprint, field for field.
-// Every comparison is on one WHOLE field (apt_colon_field), never a substring: a substring match would accept a
-// pin buried inside another field or inside an untrusted record, which is exactly the hole the multi-key count
-// is here to close. If there is no `fpr` record at all the guard refuses -- there is no key to trust.
 fn apt_third_party_keyring_colons_are_pinned(
   colons: String,
   pinned: PinnedAptKeyFingerprint,
@@ -483,9 +377,6 @@ fn apt_third_party_keyring_colons_are_pinned(
   }
 }
 
-// THE ONE SOURCE-LINE RENDERER. `deb [arch=X signed-by=Y] BASE SUITE COMP...` -- the apt line shape every
-// third-party repository documents, rendered from the row so no vendor re-spells it and no caller hand-builds
-// an apt line. Components are joined in order because the row owns their order.
 fn apt_third_party_repo_source_line(repo: ThirdPartyAptRepo) -> String {
   join(
     [

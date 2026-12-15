@@ -21,7 +21,6 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 data onc_artifact: Artifact = Artifact { kind: SourceFile, id: ^optional_native_controls_artifact, file_path: "src/v2/pilot/onc_pilot.dag" }
 data onc_std_artifact: Artifact = Artifact { kind: SourceFile, id: ^optional_native_controls_std_artifact, file_path: "src/v2/pilot/onc_std_pilot.dag" }
 
-// The cut's executed controls on the SUBSTITUTE route assemble_program_from_ingest -> infer (`none` lowers to the marked reference to the Absent variant, T1.0). `T?` reaches infer as the std.optional Instantiation only.
 fn onc_witness(src: String, artifact: Artifact) -> DagSourceReadWitness {
   DagSourceReadWitness {
     source: Medium { carried: src, fidelity: Lossless },
@@ -117,7 +116,6 @@ fn onc_none_assembles(body: String) -> Bool {
   }
 }
 
-// `none` needs no import: the generated reference is answered by declaration identity.
 test fn onc_none_at_int_optional_accepts() -> Bool {
   onc_none_infer_accepted(body: "fn mk() -> Int? { none }\n")
 }
@@ -153,17 +151,14 @@ test fn onc_let_absent_is_the_unsolved_constructor_refusal() -> Bool {
   onc_infer_refusal_reason_is_unsolved(assembled: onc_assemble(body: "fn mk() -> Int { let x = Absent\n 1 }\n"))
 }
 
-// RFM v1_elaborates_bare_none_to_optional_unit_and_lets_unit_inhabit_bool: the native route's answer to the two seed floor breaks, on the real acceptance path. The module declares its own bodyless Unit (std.types is not natively ingestible yet), so these read the route, not the kernel Unit.
 test fn onc_unit_value_at_a_bool_annotation_refuses() -> Bool {
   onc_none_assembles(body: "type Unit\n\nfn f(u: Unit) -> Bool {\n  let z: Bool = u\n  z\n}\n") && !onc_none_infer_accepted(body: "type Unit\n\nfn f(u: Unit) -> Bool {\n  let z: Bool = u\n  z\n}\n")
 }
 
-// Mutation control: the same source with the parameter declared Bool accepts, so the RED above is the Unit and not the shape.
 test fn onc_bool_value_at_a_bool_annotation_accepts() -> Bool {
   onc_none_infer_accepted(body: "fn f(b: Bool) -> Bool {\n  let z: Bool = b\n  z\n}\n")
 }
 
-// Positive control: a declared Optional position closes the same none, so it is the unsolved variable that refuses and not the generic.
 test fn onc_none_through_a_generic_at_a_declared_optional_accepts() -> Bool {
   onc_none_infer_accepted(body: "fn id<T>(x: T) -> T { x }\n\nfn f() -> Int? { id(x: none) }\n")
 }
@@ -187,12 +182,10 @@ fn onc_none_fatal_reason(body: String) -> Symbol {
   }
 }
 
-// Derived: the Bool use closes the generic's T at Bool, so the refusal is none at a non-optional position, the same reason as `fn mk() -> Int { none }`; the open variable is not what refuses.
 test fn onc_generic_none_read_as_bool_refuses_as_none_at_a_non_optional_position() -> Bool {
   onc_none_fatal_reason(body: "fn id<T>(x: T) -> T { x }\n\nfn f() -> Bool {\n  let c = id(x: none)\n  let z: Bool = c\n  z\n}\n") == onc_none_fatal_reason(body: "fn mk() -> Int { none }\n") && onc_none_fatal_reason(body: "fn mk() -> Int { none }\n") != ^infer_accepted
 }
 
-// Not laundered: with no use to close T, the open variable survives the generic and the unannotated let is refused at its value.
 test fn onc_generic_none_in_an_unused_let_is_the_unsolved_refusal() -> Bool {
   onc_infer_refusal_reason_is_unsolved(assembled: onc_none_assemble(body: "fn id<T>(x: T) -> T { x }\n\nfn f() -> Int {\n  let c = id(x: none)\n  1\n}\n"))
 }
@@ -215,7 +208,6 @@ fn onc_none_pun_refused_by_lowering(body: String) -> Bool {
   }
 }
 
-// A pun named none refuses in body lowering, located at the parsed pun field (single authority): a closing brace, an omitted comma and an explicit comma.
 test fn onc_none_pun_closing_brace_refuses_in_lowering() -> Bool {
   onc_none_pun_refused_by_lowering(body: "data d: R = R { none }\n")
 }
@@ -228,7 +220,6 @@ test fn onc_none_pun_explicit_comma_refuses_in_lowering() -> Bool {
   onc_none_pun_refused_by_lowering(body: "data d: R = R { none, x }\n")
 }
 
-// `loop b { none }` reads as the record pun `b { none }` (the declared residual, analog `b { x }`): it refuses, but as a record construction of a non-type, not in pun lowering.
 test fn onc_none_pun_after_lowercase_head_refuses() -> Bool {
   match onc_none_assemble(body: "fn f(b: Bool) -> Int? {\n  loop b { none }\n}\n") {
     Rejected { diagnostics: _ } => true

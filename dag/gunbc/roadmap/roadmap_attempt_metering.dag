@@ -50,23 +50,6 @@ import gunbc.harness.harness_seat_pointer {
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, dashboard_instance_dispatch_attempt_state_root }
 import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_worker_attempt_identity, dispatch_reviewer_attempt_identity, dispatch_auditor_attempt_identity }
 
-// ONE PER-ATTEMPT METERING RECORD (dogfood stage G3). The usage receipt the corpus already carries,
-// gunbc.runner.runner_usage_receipt RunnerUsageReceipt, meters ONE microVM: configured vCPUs times
-// a jailer-launch-to-VMM-reap interval, beside a capacity-held interval, read from four instants on
-// one monotonic clock. An attempt on the belt is not one VM: it is N harness launches (the worker,
-// whose stream also carries its in-session alignment checks and supervisor, a reviewer per criterion
-// and head, an auditor per head), each holding its own serving seat on the fabric ledger and each reporting model tokens, which
-// RunnerUsageReceipt has no field for. So this record DIVERGES (gunbc.design_argument::conformance) and keeps only what
-// transfers: an interval is a difference of two observed instants that refuses when reversed, and a
-// missing meter is a typed refusal, never a zero. No price, credit or rounding enters here.
-//
-// THE POPULATION IS THE LAUNCH ROSTER, NEVER THE MEASUREMENT FILES. The belt admits each launch to
-// the attempt's roster before it spawns the role (metering_roster_admit), and refuses the spawn when
-// it cannot; the worker is always a member. Every roster member is one paired row -- its token
-// reading and its seat reading -- so a launch whose files never appeared is a row that is incomplete,
-// not a row that is missing.
-
-// ── launches ──────────────────────────────────────────────────────────────────────────────────
 type MeteredRole
   = MeteredWorker
   | MeteredReviewer { criterion_key: NonEmptyStr, head: NonEmptyStr }
@@ -125,8 +108,6 @@ fn metered_role_decode(v: JsonValue) -> RowDecode<MeteredRole> {
   }
 }
 
-// The events path and the seat owner of a launch are the spawner's own derivations, read from the
-// same functions gunbc.roadmap.roadmap_dispatch_actuator mints them with -- never from a file the launch wrote.
 fn metered_role_events_path(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, role: MeteredRole) -> String {
   match role {
     MeteredWorker => attempt_log_member_text(instance: instance, node_id: node_id, attempt_key: attempt_key, member: AttemptWorkerEvents)
@@ -145,14 +126,6 @@ fn metered_role_seat_owner(node_id: String, attempt_key: String, role: MeteredRo
   }
 }
 
-// ── tokens: one launch's provider-events stream, read strictly ────────────────────────────────
-// gunbc.harness.harness_throughput skips a non-JSON line as somebody else's event, which suits a
-// throughput projection over mixed historical streams and does not suit a record whose claim is that
-// the token population is complete: a truncated round.usage line would vanish and the total would
-// read short. This fold refuses every nonempty line that is not JSON, every recognized usage row it
-// cannot read, and every round.usage_unavailable row (the harness's own statement that a round's
-// usage is unknown). Rows are decoded by the throughput module's row reader -- one decoder. An
-// unclocked row still carries its counts: a token total has no interval to place it in.
 type RoleTokens
   = TokensObserved { rounds: Int, input_tokens: TokenCount, output_tokens: TokenCount, terminal: Bool }
   | TokensStreamAbsent
@@ -180,7 +153,6 @@ fn metering_event_type(doc: JsonValue) -> String {
   }
 }
 
-// A ROUND'S COUNTS ENTER AS TokenCount AT THE STREAM BOUNDARY; a negative count refuses there.
 fn metering_round_row(input_tokens: Int, output_tokens: Int) -> StrictLine {
   match checked_int_to_nat(n: input_tokens) {
     Absent => StrictLineRefused { cause: "a round.usage row carries a negative input_tokens" }
@@ -274,10 +246,6 @@ fn role_tokens_from_events(body: String) -> RoleTokens {
   }
 }
 
-// ── seats: one launch's grant -> release interval on the fabric ledger ────────────────────────
-// The pointer names the seat (gunbc.harness.harness_seat_pointer); both instants come from the
-// ledger's own events for that reference. The pointer must name the launch's own seat owner and a
-// reference minted for that owner, and the ledger must acquire exactly one seat under it.
 type SeatHeld
   = SeatReleased { pointer: HarnessSeatPointer, granted_at: EpochSecs, released_at: EpochSecs }
   | SeatStillHeld { pointer: HarnessSeatPointer, granted_at: EpochSecs }
@@ -350,7 +318,6 @@ fn seat_held_from_walk(pointer: HarnessSeatPointer, walk: ChainWalk<PoolEvent>) 
   }
 }
 
-// A seat's held time is derived from its two ledger instants, never stored beside them.
 fn seat_held_seconds(seat: SeatHeld) -> Second? {
   match seat {
     SeatReleased { pointer: _, granted_at: g, released_at: r } =>
@@ -373,23 +340,11 @@ fn seat_reference(seat: SeatHeld) -> List<String> {
   }
 }
 
-// ── compute ───────────────────────────────────────────────────────────────────────────────────
-// gunbc.compute outcome records are keyed by work identity, and nothing yet links an attempt to the
-// work it caused, so the compute share is a typed absence, never zero. FRONTIER: the Observed arm
-// (compute seconds, memory peak) lands with dogfood G1, which introduces that attempt->work link.
 type ComputeUsage
   = ComputeNotAttributable { reason: NonEmptyStr }
 
 data compute_not_attributable_reason: NonEmptyStr = "no record links this attempt to compute work identities; gunbc.compute outcome records are keyed by work identity only" as NonEmptyStr
 
-// ── the record ────────────────────────────────────────────────────────────────────────────────
-// FINAL ONCE NOTHING IT MEASURES CAN CHANGE: every launch's stream has a terminal event and every
-// launch's seat is released on the ledger. The standing is derived from the rows (metering_standing_of),
-// never stored beside them, so no record can claim a standing its rows do not hold. A Final record is
-// never rewritten, so it cannot go stale;
-// a Provisional one is rewritten each tick and is never reported as the current meter. A launch
-// admitted after a record went Final makes that record inadmissible against the roster, and the
-// next tick writes a new Provisional one.
 type MeteringStanding = MeteringStandingFinal | MeteringStandingProvisional
 
 type MeteredRoleUsage {
@@ -420,8 +375,6 @@ fn metered_role_usage_final(u: MeteredRoleUsage) -> Bool {
   })
 }
 
-// FINAL ONLY AGAINST A SEALED ROSTER THE RECORD IS BOUND TO, with every row complete. An open roster
-// can still grow, so nothing measured against it is final.
 fn metering_standing_of(record: AttemptMeteringRecord, seal: String?) -> MeteringStanding {
   match seal {
     Absent => MeteringStandingProvisional
@@ -442,9 +395,6 @@ fn metering_wire_repeats(wires: List<String>) -> Bool {
   any(wires, w => count(filter(wires, x => x == w)) > 1)
 }
 
-// THE RECORD IS ADMISSIBLE ONLY AGAINST ITS ROSTER: every launch exactly once, no row outside the
-// roster, and no seat reference counted twice. The writer and
-// the reader both apply it, so a decoded record can claim no more than a constructed one.
 fn metering_row_owner_gap(record: AttemptMeteringRecord, u: MeteredRoleUsage) -> String? {
   let owner = metered_role_seat_owner(node_id: record.node_id, attempt_key: record.attempt_key, role: u.role)
   match u.seat {
@@ -455,10 +405,6 @@ fn metering_row_owner_gap(record: AttemptMeteringRecord, u: MeteredRoleUsage) ->
   }
 }
 
-// THE RECORD IS ADMISSIBLE ONLY AGAINST ITS ROSTER: every launch exactly once, no row outside the
-// roster, no seat reference counted twice, every seat pointer owned by exactly the launch whose row
-// carries it, and a seal binding only to the roster's own seal. The writer and the reader both apply
-// it, so a decoded record can claim no more than a constructed one.
 fn metering_record_inadmissible(record: AttemptMeteringRecord, roster: List<MeteredRole>, seal: String?) -> String? {
   let wires = map(record.roles, u => metered_role_wire(role: u.role))
   let roster_wires = map(roster, r => metered_role_wire(role: r))
@@ -543,7 +489,6 @@ fn metering_seat_time_total(record: AttemptMeteringRecord) -> MeteringSeatTimeTo
   }
 }
 
-// ── codec ─────────────────────────────────────────────────────────────────────────────────────
 data attempt_metering_schema: String = "gunbc-attempt-metering/v4"
 data attempt_metering_basename: String = "metering.json"
 data attempt_metering_roster_schema: String = "gunbc-attempt-metering-roster/v2"
@@ -908,16 +853,6 @@ fn attempt_metering_decode(raw: String) -> RowDecode<AttemptMeteringRecord> {
   }
 }
 
-// ── the launch roster ─────────────────────────────────────────────────────────────────────────
-// APPEND-ONLY AND SEALABLE. Each launch is one create-only entry file in the attempt's state directory
-// (metering-launch.<key>.json), so two concurrent admissions commit two entries and neither can erase
-// the other; the worker is a member without an entry. The roster closes when the attempt leaves the
-// belt's workflow ledger (belt_metering_attempts_for_instance): the sealer writes a create-only
-// closing marker, THEN lists the entries, THEN writes the seal carrying that population and its
-// digest. An admission writes its entry and THEN reads the marker, refusing its spawn when the marker
-// is present -- so a racing admission either lands in the sealed listing or refuses. The seal is sound
-// only while every harness spawner iterates that ledger; a spawner that bypasses it would admit after
-// a seal it cannot see.
 data metering_launch_entry_prefix: String = "metering-launch."
 data metering_roster_closing_basename: String = "metering-roster-closing"
 data metering_roster_seal_basename: String = "metering-roster-sealed.json"
@@ -966,8 +901,6 @@ fn metering_schema_check(doc: JsonValue, schema: String, what: String) -> String
   }
 }
 
-// ONE ENTRY, BY ITS FILE NAME AND CONTENT: the entry must name this attempt and the launch its name
-// encodes, so an entry cannot be renamed into another launch's place.
 fn metering_roster_entry_decode(node_id: String, attempt_key: String, name: String, raw: String) -> RowDecode<MeteredRole> {
   match parse_json_document(s: raw) {
     JsonDocumentUnreadable { gap: _ } => RowUndecodable { cause: join(["the roster entry ", name, " is not a JSON document"], "") }
@@ -1001,8 +934,6 @@ type RosterEntryText {
   content: String
 }
 
-// The open population: the worker, then every committed entry. Entries are never rewritten, so the
-// union is monotone in time -- a later listing can only add.
 fn metering_roster_from_entries(node_id: String, attempt_key: String, entries: List<RosterEntryText>) -> MeteringRoster {
   let decoded = map(entries, e => metering_roster_entry_decode(node_id: node_id, attempt_key: attempt_key, name: e.name, raw: e.content))
   match fold(decoded, init: none, f: (acc, d) =>
@@ -1045,8 +976,6 @@ fn metering_roster_launches(roster: MeteringRoster) -> List<MeteredRole> {
   }
 }
 
-// THE SEAL CARRIES ITS POPULATION AND A DIGEST OF IT; a seal whose digest does not match its own
-// launches, that names another attempt, that lacks the worker or names a launch twice refuses.
 fn metering_roster_seal_decode(node_id: String, attempt_key: String, raw: String) -> MeteringRoster {
   match parse_json_document(s: raw) {
     JsonDocumentUnreadable { gap: _ } => RosterRefused { cause: "the roster seal is not a JSON document" }
@@ -1088,8 +1017,6 @@ type OptionalFileRead
   | OptionalFileAbsent
   | OptionalFileRefused { cause: String }
 
-// Absence is established from the directory listing, so an unlistable directory refuses rather than
-// reading as an empty one.
 fn metering_read_file(path: String) -> OptionalFileRead {
   let parts = split(s: path, delimiter: "/")
   let dir = join(take(parts, length(xs: parts) - 1), "/")
@@ -1162,8 +1089,6 @@ type RosterEntryRead {
   read: OptionalFileRead
 }
 
-// A sealed roster is the seal's population; entries committed after the seal belong to launches that
-// refused to spawn and are not members.
 fn metering_roster_for_attempt(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> MeteringRoster {
   match metering_read_file(path: join([metering_attempt_dir(instance: instance, node_id: node_id, attempt_key: attempt_key), "/", metering_roster_seal_basename], "")) {
     OptionalFileRefused { cause: c } => RosterRefused { cause: c }
@@ -1176,8 +1101,6 @@ type MeteringRosterAdmission
   = RosterAdmitted
   | RosterAdmissionRefused { cause: String }
 
-// THE SECOND HALF OF ADMISSION, AFTER THE ENTRY IS COMMITTED: a closing marker means the roster may
-// already have been listed for its seal, so this launch must not spawn.
 fn metering_admission_after_entry(closing: OptionalFileRead) -> MeteringRosterAdmission {
   match closing {
     OptionalFileAbsent => RosterAdmitted
@@ -1186,8 +1109,6 @@ fn metering_admission_after_entry(closing: OptionalFileRead) -> MeteringRosterAd
   }
 }
 
-// THE BELT CALLS THIS BEFORE IT SPAWNS A REVIEWER, AUDITOR OR SUPERVISOR, and does not spawn on a
-// refusal. The entry is create-only; an existing entry for the same launch is the same admission.
 fn metering_roster_admit(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, role: MeteredRole) -> MeteringRosterAdmission {
   let dir = metering_attempt_dir(instance: instance, node_id: node_id, attempt_key: attempt_key)
   let name = metering_launch_entry_name(role: role)
@@ -1228,8 +1149,6 @@ fn metering_create_only(path: String, content: String) -> String? {
   }
 }
 
-// SEAL, ONLY FOR AN ATTEMPT THAT HAS LEFT THE WORKFLOW LEDGER: marker, then listing, then the seal.
-// A seal already written is the seal; a second sealer's create-only write loses and reads it.
 fn metering_roster_seal(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> MeteringRoster {
   let dir = metering_attempt_dir(instance: instance, node_id: node_id, attempt_key: attempt_key)
   match metering_create_only(path: join([dir, "/", metering_roster_closing_basename], ""), content: "closed: the attempt left the workflow ledger") {
@@ -1247,7 +1166,6 @@ fn metering_roster_seal(instance: HostDashboardInstance, node_id: RoadmapNodeId,
   }
 }
 
-// ── the attempt index: which attempts the belt has seen, so a departed one can still be sealed ──
 data metering_attempt_index_prefix: String = "metering-attempt."
 
 fn metering_attempt_index_name(node_id: String, attempt_key: String) -> String {
@@ -1321,9 +1239,6 @@ fn metering_attempt_index(instance: HostDashboardInstance) -> MeteredAttempts {
   }
 }
 
-// ── the reader the dogfood receipt fold calls ─────────────────────────────────────────────────
-// Only a Final record is the attempt's meter. Final requires a SEALED roster whose digest the record
-// binds and complete rows; anything else is reported as Provisional, never in the Observed arm.
 type AttemptMeteringObservation
   = MeteringObserved { record: AttemptMeteringRecord }
   | MeteringProvisional { record: AttemptMeteringRecord }
@@ -1370,7 +1285,6 @@ fn metering_observe_for_attempt(instance: HostDashboardInstance, node_id: Roadma
   }
 }
 
-// ── the writer the belt tick calls ────────────────────────────────────────────────────────────
 fn metering_launch_tokens(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, role: MeteredRole) -> RoleTokens {
   match metering_read_file(path: metered_role_events_path(instance: instance, node_id: node_id, attempt_key: attempt_key, role: role)) {
     OptionalFileAbsent => TokensStreamAbsent
@@ -1447,8 +1361,6 @@ fn metering_persist_record(instance: HostDashboardInstance, node_id: RoadmapNode
   }
 }
 
-// A Final record is never rewritten. An attempt still in the workflow ledger is metered against its
-// open roster (never Final); one that has left it is sealed first, then metered against the seal.
 fn metering_persist_for_attempt(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, departed: Bool) -> MeteringPersist {
   if trim(attempt_key) == "" {
     MeteringPersistRefused { cause: "the attempt carries no key, so no attempt-state path names it" }

@@ -15,15 +15,6 @@ import product.electrical.continuity {
   probe_record_inferred,
 }
 
-// WHAT A CURRENT-LIMITED BENCH SOURCE OBSERVED WHILE FEEDING A BOARD, KEPT AS AN OBSERVATION. A source
-// display reads the current the source delivers. Read at the same setting with the load disconnected,
-// it reads the display's own zero, so a board is shown to draw only by a loaded reading above that open
-// reading. A source that held its setting over a stated span, below its limit and without its
-// protection tripping or its constant-current mode engaging, BOUNDS what the board drew over that span;
-// it says nothing about which circuit drew it, and nothing about how the draw varied inside the span
-// unless the steps were read one by one (product.electrical.continuity keeps multimeter readings; this
-// module keeps what a powered source read).
-
 type SourceProtection
   = OverCurrentShutoffArmed
   | ConstantCurrentLimitOnly
@@ -34,15 +25,11 @@ type SourceSetting {
   protection: SourceProtection
 }
 
-// What the source did over the span the operator raised it through, up to its setting.
 type SourceBehaviour
   = HeldBelowLimit
   | EnteredConstantCurrent
   | ProtectionTripped { at: Volt }
 
-// feed and return_terminal are where the source's positive and negative leads sat; leads says whether
-// each point was recorded or inferred. stepping_peak is the highest brief reading seen while stepping
-// the voltage, its cause unread.
 type SourceDrawObservation {
   asset: PhysicalAssetIdentity
   feed: ElectricalTerminalRef
@@ -99,8 +86,6 @@ fn held_standing(o: SourceDrawObservation) -> SourceDrawStanding {
   }
 }
 
-// A trip or constant current contradicts the bound whatever else was read; below the limit the draw is
-// bounded only when the source was energized and the loaded reading stands above the open one.
 fn source_draw_standing(o: SourceDrawObservation) -> SourceDrawStanding {
   match o.behaviour {
     ProtectionTripped { at } => DrawBoundContradicted { observation: o, cause: TrippedAt { at: at } }

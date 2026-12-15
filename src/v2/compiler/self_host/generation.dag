@@ -12,40 +12,6 @@ import v2.std.node { combine_hash, Hash, Symbol, symbol_identity_digest }
 import v2.std.text { String }
 import std.content_hash { Sha512Digest, content_hash_eq_sha512 }
 
-// Generation identity is INDEPENDENT AXES, never one scalar. A single opaque
-// compiler_identity digest can report THAT a generation went stale and cannot report
-// WHICH fact moved, so every per-axis invalidation control collapses into one
-// indistinguishable refusal — the state-space conflation gunbc.design_argument::fail_closed forbids, and an
-// absorbing fallback wearing a diagnostic. No composite digest is stored anywhere in
-// this module: a composite is always a projection derived on demand, so an identity
-// that disagrees with its own axes is unrepresentable rather than lens-caught.
-// THE REQUIRED VALIDATION CONTRACT IS A PRE-EXECUTION INPUT OF THE GENERATION, and the claim is
-// deliberately narrow. It is NOT that a different roster makes a different accepted program:
-// changing the roster need not change a byte of output or any behaviour. What it changes is the
-// REQUIREMENTS UNDER WHICH the generation is produced and admitted, and those are an input the way
-// the toolchain and the build configuration are -- fixed before the compile runs, not reported
-// afterwards.
-//
-// THE AXIS DOES NOT ASSERT THE REQUIREMENTS WERE MET. A GenerationIdentity can exist before
-// acceptance; this axis says which contract the generation was produced UNDER, and nothing about
-// whether the compile satisfied it. That remains the coverage observation's job, and the two stay
-// separate facts: the contract required for this compile, and the roster this compile actually ran.
-// Deriving one from the other is the defect this axis exists to prevent rather than to commit --
-// measured on gunbc#11174 at 0a4e23645c, where a promotion whose required set and observations were
-// shortened TOGETHER, and one whose coverage was entirely empty, both promoted, because every value
-// the checker compared arrived from the same submitter.
-//
-// WHY AN AXIS AND NOT A FIELD BESIDE THE IDENTITY. Every promotion receipt is joined against the
-// expected GenerationIdentity through `generation_identity_mismatched_axes`, so a contract carried
-// HERE cannot be changed without the receipts about the affected generation refusing on
-// StaleReceiptSubject naming this axis. A record field sitting next to the identity would be
-// changeable in silence, because nothing that already joins on identity would read it.
-//
-// WHAT THIS AXIS DOES NOT ESTABLISH, stated so it is not cited for more than it carries. Where the
-// contract is identified by the roster-digest authority, that digest covers registered identities
-// and grains in roster order; it does NOT establish that a registered name corresponds to the gate
-// function registered under it. `v2.compiler.compile` records that residual at mitigation grain with
-// its own trigger, and this axis neither closes nor weakens it.
 type GenerationAxis
   = ProducerCompilerAxis
   | SourceClosureAxis
@@ -55,33 +21,6 @@ type GenerationAxis
   | MaterializedArtifactAxis
   | RequiredLensContractAxis
 
-// The artifact axis is first-class in the identity rather than a downstream field,
-// because a generation whose artifact was never built is a DIFFERENT state from one
-// whose artifact differs — and admission must refuse the former by naming it, never
-// treat unbuilt as equivalent.
-//
-// The digest carrier is sole_constructor, so the artifact axis cannot be FORGED.
-// An earlier revision typed it as Hash — that is v2.std.node's Fnv1a64Structural,
-// which symbol_identity_digest mints from arbitrary text, so
-// ArtifactMaterialized { digest: symbol_identity_digest(sym: ^anything) } typechecked
-// and required no build, no file and no observation. The one axis whose entire
-// purpose is to be filled from built bytes had no construction link to bytes. That is
-// the donor's authored compile_skipped Bool wearing a different field name: an
-// asserted fingerprint standing where an observation was owed. Because admission
-// JOINS on this axis, a forged digest does not merely mislabel one generation — it
-// makes every downstream stale-axis check agree when it should refuse.
-//
-// The mint takes an already-validated Sha512Digest rather than any particular
-// observation record, deliberately. Binding it to one tool's observation coproduct
-// would fuse the transport into the interface (gunbc.design_argument::single_authority): the observer is a
-// realization handler, one of N. Any observer that produces a Sha512Digest can mint —
-// the sha512sum file path yields exactly that on its observed arm — and none can
-// shortcut the validation, because Sha512Digest itself is reachable only through the
-// length-and-lowercase-hex checked mints. It is also the cited cryptographic family
-// the real transport already produces, so nothing has to be re-fingerprinted through
-// fnv1a64, which would degrade a cryptographic digest to a 64-bit structural one and
-// relabel arbitrary text as a digest — the exact move content_hash's constructor note
-// forbids.
 type ObservedArtifactDigest sole_constructor {
   observed: Sha512Digest
 }
@@ -94,25 +33,6 @@ type GeneratedArtifactIdentity
   = ArtifactMaterialized { digest: ObservedArtifactDigest }
   | ArtifactNotMaterialized
 
-// THESE AXES DO NOT DETERMINE THE ARTIFACT, and the gap is named here rather than
-// left to be rediscovered. A Rust debug binary embeds its build directory, so the same
-// source compiled in two different directories yields different bytes while every axis
-// below agrees; the same directory rebuilt yields byte-identical output. Measured by
-// hand twice (gunbc#8181). So this identity identifies a generation UP TO BUILD
-// LOCATION, and build path is an input that no axis names.
-//
-// It is an incompleteness in the promotion premise, not a caveat on comparison. Two
-// honest remedies exist — remap the path out of the emitted artifact so the declared
-// axes become an actual determinant, or name build path in build_configuration so the
-// axis tells the truth about what it covers. Papering over it inside a comparison is
-// the third option and is not available.
-//
-// The direction is fail-closed: relocating an identical build reports as a MOVED
-// artifact rather than a spurious match, so nothing is silently admitted. That is why
-// the first frontier flip may proceed by pinning the build directory. It is also why
-// artifact-digest equality across hosts or workspaces must never be used as a
-// reproducibility oracle. Registered as an obligation with its trigger in
-// gunbc.self_host_promotion_obligations.
 type GenerationIdentity {
   producer_compiler: Hash
   source_closure: Hash
@@ -123,30 +43,6 @@ type GenerationIdentity {
   materialized_artifact: GeneratedArtifactIdentity
 }
 
-// THE PRE-MATERIALIZATION PROJECTION: the CAUSAL axes, without the artifact.
-//
-// A consumer that must key a compiler build BEFORE the artifact exists -- a materialization request
-// for the native compiler (std.materialization_provider NativeCompilerArtifactRequest) is the first
-// one -- needs exactly the axes that CAUSE the build, and cannot have the earned one:
-// materialized_artifact
-// is EARNED from observed bytes and joined back afterwards, so admitting it into a pre-build lookup
-// key would let a caller author the very fact the build is supposed to produce.
-//
-// It lives HERE because this module is the sole authority for what a generation's identity IS
-// (gunbc.design_argument::single_authority). A consumer that re-listed the axes would fork that fact, and the fork is not
-// hypothetical: a key over only {source closure, toolchain, target} leaves a changed PRODUCER
-// COMPILER or BUILD CONFIGURATION invisible, so two different generations read as one computation
-// and the differing artifact reads as a same-key content conflict rather than a changed input.
-// Adding a causal axis therefore changes this projection and every key derived from it,
-// which is the property a second list cannot offer.
-//
-// NO COMPOSITE IS STORED, exactly as the head of this module requires: the digest is a projection
-// derived on demand, folded in the declared axis order under a tag of its own so it cannot collide
-// with any other fold over the same digests.
-// THE PRE-MATERIALIZATION PROJECTION CARRIES THE CONTRACT TOO, and omitting it would be the
-// sharper defect rather than a smaller one: this projection is the materialization KEY, so a
-// generation comparison that distinguished two contracts while the key called them the same input
-// would let one contract's artifact serve a request made under another.
 type PreMaterializationIdentity {
   producer_compiler: Hash
   source_closure: Hash
@@ -186,11 +82,6 @@ fn pre_materialization_digest(pre: PreMaterializationIdentity) -> Hash {
   )
 }
 
-// Three generations, three distinct TYPES. A candidate cannot be constructed without
-// naming the seed that produced it, and a successor cannot be constructed without
-// naming the candidate that produced it, so "seed-generated candidate" and
-// "candidate-generated successor" are distinct facts by construction rather than by
-// a producer label some caller could author either way.
 type SeedGeneration {
   identity: GenerationIdentity
 }
@@ -214,16 +105,6 @@ type SourceClosureRoster {
   members: List<SourceClosureMember>
 }
 
-// A source closure is a SET, so a digest folded over host traversal order is a
-// false-refusal source: the same closure enumerated in a different order would
-// report as a different generation. The roster is therefore required to arrive in
-// canonical ascending member-identity order and REFUSES otherwise, rather than being
-// silently re-sorted. Refusing is the stronger arm on three counts: it is linear
-// where an in-carrier sort would be quadratic (gunbc.design_argument::how_to_work bare-minimum cost — a
-// cost-shape defect is fixed regardless of realized n); a silent re-sort would also
-// launder a producer emitting DUPLICATE members, which strict ascent catches here;
-// and normalizing someone else's disorder hides that their enumeration is
-// order-unstable, which is exactly the deficit the refusal makes countable.
 type RosterOrderVerdict
   = RosterCanonicallyOrdered
   | RosterNotAscending { at_member: String }
@@ -314,8 +195,6 @@ fn source_closure_member_digest(member: SourceClosureMember) -> Hash {
   )
 }
 
-// Only reachable for a roster whose order verdict is canonical; the caller-facing
-// surface is source_closure_axis_digest, which refuses first.
 fn source_closure_roster_fold(roster: SourceClosureRoster) -> Hash {
   fold_list(
     xs: roster.members,
@@ -343,11 +222,6 @@ fn source_closure_axis_digest(roster: SourceClosureRoster) -> SourceClosureAxisO
   }
 }
 
-// Two unbuilt artifacts are NOT equivalent. Neither side has an observed artifact,
-// so that case is ⊥-as-ignorance, and answering `true` would report "we could not
-// observe either artifact" as "the artifacts agree" — the empty-observation narrow
-// DESIGN names beside the absorbing fallback. Admission refuses an unmaterialized
-// axis separately and by name.
 fn artifact_identity_agrees(left: GeneratedArtifactIdentity, right: GeneratedArtifactIdentity) -> Bool {
   match left {
     ArtifactMaterialized { digest: l } =>
@@ -394,11 +268,6 @@ data generation_axes: List<GenerationAxis> = [
   MaterializedArtifactAxis
 ]
 
-// Returns the axes that MOVED, so a stale refusal names its own axis rather than
-// reporting an undifferentiated mismatch. This list is what makes SH-C's per-axis
-// invalidation control discriminating: one planted perturbation per axis must
-// produce exactly one named axis here, and any two axes that cannot be told apart
-// are a defect in this carrier.
 fn generation_identity_mismatched_axes(
   left: GenerationIdentity,
   right: GenerationIdentity

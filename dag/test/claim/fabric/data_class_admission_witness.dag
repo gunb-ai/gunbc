@@ -31,14 +31,6 @@ import gunbc.principal_projection {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE FOLD, EXERCISED ON THE INTERPRETATION PATH. The compile-time probes
-// (test.claim.data_class_refusal_probe_witness) establish what cannot be WRITTEN; this witness
-// establishes what the one admission fold ANSWERS for what can: the accepted positive control -- a
-// BuildOutput admitted to the durable origin on the fleet route under a row that names it -- and
-// every refusal arm, each reached by changing exactly one term of that control. The classified
-// values are minted through the two real boundaries, never by a fixture, because the boundaries
-// are the only mints there are.
-
 fn fx_hash(seed: String) -> ContentHash {
   as_content_hash_structural(structural: content_hash_atom(value: seed))
 }
@@ -71,8 +63,6 @@ fn fx_other_route() -> ProviderRoute {
   ProviderRoute { provider: fx_ref(name: "other_provider"), service: fx_ref(name: "other_service"), region: fx_ref(name: "other_region") }
 }
 
-// A fixture row admits the fixture purpose and recipient and the operations given; every red
-// below changes exactly one of those against the positive control.
 fn fx_row_admitting(category: DeclarationRef, sink: SinkKind, operations: List<DataOperation>, posture: CompliancePostureRevision) -> DataHandlingRow {
   DataHandlingRow {
     category: category,
@@ -128,10 +118,6 @@ fn fx_claims() -> OidcIdTokenClaims {
   }
 }
 
-// THE FIXTURE VERDICT IS CONSTRUCTED AS THE VERIFIED ARM DIRECTLY: this witness discriminates
-// the classification boundary, not the verdict fold (that fold's subject is
-// test.claim.google_oidc_verdict_witness), and the sealed principal mint keeps this constructed
-// verdict inert for identity -- it classifies claims, it mints no principal.
 fn fx_verdict() -> OidcIdTokenVerdict {
   OidcIdTokenVerified { claims: fx_claims() }
 }
@@ -151,9 +137,6 @@ fn refused_with(a: DataEffectAdmission<BuildOutput, FilePath>, want: fn(DataEffe
   }
 }
 
-// POSITIVE CONTROL. The permit carries the revealed path -- the permit is the exit -- and every
-// fact the fold read: the row's retention and lawful basis, the map authority, the posture
-// revision, the sink, the operation.
 test fn a_build_output_is_admitted_to_the_durable_origin_under_a_row_naming_the_route() -> Bool {
   match admit_output(handling_map: fx_admitting_map(), posture: fx_posture(), sink: fx_output_sink()) {
     DataEffectRefused { cause: _ } => false
@@ -217,11 +200,6 @@ test fn a_row_under_a_superseded_posture_is_stale_not_admitting() -> Bool {
   })
 }
 
-// THE RUNTIME FORM OF THE MARKER WALL. On the interpretation path a Classified<PersonalIdentity,_>
-// reaches a Sink<BuildOutput> without a compile refusal (the checker does not judge marker
-// identity at generic positions; the compile-time probe is enrolled as an expecting-red hole), so
-// the fold compares the runtime witnesses FIRST and refuses before consulting any map -- an
-// admitting map for both categories is handed in to show that no row rescues the disagreement.
 test fn a_personal_identity_handed_to_a_build_output_sink_is_refused_before_the_map_is_read() -> Bool {
   let m = fx_map(rows: [
     fx_row(category: build_output_ref(), sink: DurableOrigin { route: fabric_durable_origin_route() }, posture: fx_posture()),
@@ -242,8 +220,6 @@ test fn a_personal_identity_handed_to_a_build_output_sink_is_refused_before_the_
   }
 }
 
-// LABEL PRESERVATION AND ERASURE. A projection of a classified value is classified in the same
-// category; the erased form keeps the category and the basis and has no payload at all.
 fn email_length_of(claims: OidcStandardClaims) -> Nat {
   match claims.email {
     Present { value: e } => count(e as String)
@@ -274,10 +250,6 @@ test fn a_redacted_value_keeps_the_category_and_the_basis_and_nothing_else() -> 
   }
 }
 
-// THE WRITE IS BOUND TO ITS OWN EFFECT (review 65175). A permit's type binds category and payload
-// only, so the write judges the permit's sink and operation before touching the transport: the
-// fleet-route durable permit authorises; a log-channel permit for the same category, and a
-// transmit permit on the right route, refuse -- each with the arm that names what was wrong.
 fn admitted_permit_for(sink: Sink<BuildOutput>, operation: DataOperation, rows: List<DataHandlingRow>) -> DataEffectAdmission<BuildOutput, FilePath>
   admit_callers: [
     decl_ref(module_path: "test.claim.fabric.data_class_admission_witness", decl_name: "the_fleet_route_durable_permit_authorises_the_origin_write"),
@@ -316,11 +288,6 @@ test fn a_log_channel_permit_for_build_output_does_not_authorise_the_origin_writ
   }
 }
 
-// FLIPPED (parent ruling on bdac46f52): a row that admits StoreDurably on the fleet route does not
-// yield a permit for Transmit at all -- the fold refuses OperationNotPermittedForSink -- so the
-// transport's own identity check (origin_write_permit_standing) is never the only wall. That check
-// stays for a different fact: a permit admitted for Transmit on this route by a row that does
-// admit it is still not a permit to store, which is the arm exercised here on a row admitting both.
 test fn a_transmit_permit_on_the_fleet_route_does_not_authorise_a_durable_store() -> Bool {
   match admitted_permit_for(sink: fx_output_sink(), operation: Transmit, rows: [fx_row_admitting(category: build_output_ref(), sink: DurableOrigin { route: fabric_durable_origin_route() }, operations: [StoreDurably, Transmit], posture: fx_posture())]) {
     DataEffectRefused { cause: _ } => false
@@ -370,12 +337,6 @@ test fn a_recipient_the_row_does_not_admit_is_refused_at_the_fold() -> Bool {
   })
 }
 
-// PAYLOAD FIDELITY, THROUGH THE ONLY EXIT (review 65254). Outside product.data_class the payload
-// is unreadable by construction, so "the standard claims survive classification intact" can be
-// established only where a payload legitimately comes out: on a permit. A fixture row admits
-// PersonalIdentity to a durable origin on a fixture route, and the permit's value is compared
-// with the claims that went in. This is the assertion test.claim.principal_projection_witness
-// used to make with `retained == claims` and can no longer make there.
 test fn the_standard_claims_survive_classification_intact() -> Bool {
   let sink = durable_origin_sink(category: personal_identity_category(), route: fx_other_route(), purpose: fx_ref(name: "fixture_purpose"), recipient: fx_ref(name: "fixture_recipient"))
   let m = fx_map(rows: [fx_row(category: personal_identity_ref(), sink: DurableOrigin { route: fx_other_route() }, posture: fx_posture())])

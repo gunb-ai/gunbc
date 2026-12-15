@@ -25,31 +25,6 @@ import gunbc.runner.revision_job_toolchain_pins {
   toolchain_packages_index_sha256,
 }
 
-// THE REVISION-JOB IMAGE'S C TOOLCHAIN CLOSURE, FROM PINNED ROWS TO AN INSTALLED TREE.
-//
-// The rows (gunbc.runner.revision_job_toolchain_pins) are a TRANSCRIPTION of a signed index; three
-// things make them trustworthy, each executed rather than asserted:
-//
-//   1. THE CHAIN. The instrument fetches InRelease, requires its SHA-256 to equal the pin, verifies it
-//      with gpgv against the archive keyring AND requires a VALIDSIG whose primary-key fingerprint is the
-//      pinned one, requires the signed text to list Packages.xz at the pinned SHA-256, fetches that
-//      file and requires the same digest, and decompresses it. Every row's Package, Version,
-//      Architecture, SHA256, Filename, Depends and Pre-Depends must equal its stanza there.
-//   2. COMPLETENESS. Every relation of every row (Depends and Pre-Depends, versioned constraints read
-//      with Debian's own version order, extdeps.debian.version) is satisfied by another row, and every
-//      closure root is a row. A row's relation that cannot be read refuses.
-//   3. THE RECEIPT GATE. The instrument writes a receipt keyed by the canonical row digest and the
-//      Packages.xz digest; the image build recomputes the row digest and refuses PinnedRowsUnproven
-//      unless that receipt exists. Editing a row changes the digest, so an edited row is unproven
-//      until the instrument runs again over the signed index.
-//
-// At build time each .deb is fetched by its row's Filename, its SHA-256 must equal the row's, and its
-// own control fields (dpkg-deb -f) must equal the row's -- a deb whose bytes match but whose control
-// says something else refuses. It is then extracted (dpkg-deb -x: no maintainer script runs) and the
-// maintainer-script effects this closure needs are applied as modeled steps (toolchain_effect_commands).
-
-// ── canonical rows and their digest ─────────────────────────────────────────────────────────────
-
 fn toolchain_row_canonical(r: ToolchainPinnedDeb) -> String {
   join([
     r.deb.package as String, r.deb.version as String, r.deb.architecture as String, r.deb.sha256 as String, r.deb.filename as String,
@@ -81,8 +56,6 @@ fn toolchain_closure_receipt_body(rows_digest: String) -> String {
   ], "")
 }
 
-// ── completeness ────────────────────────────────────────────────────────────────────────────────
-
 type ToolchainCompleteness
   = ToolchainClosed
   | ToolchainOpen { unsatisfied: List<String> }
@@ -95,9 +68,6 @@ fn alternative_satisfied(rows: List<ToolchainPinnedDeb>, alt: DebianAlternative)
   })) > 0
 }
 
-// One relation: a single alternative must be satisfied by a row; a '|' relation must have a recorded
-// choice naming one of its alternatives, and THAT alternative must be satisfied -- the closure is held
-// to the branch it took, not to whichever happens to be present.
 fn relation_satisfied(rows: List<ToolchainPinnedDeb>, owner: ToolchainPinnedDeb, relation: List<DebianAlternative>) -> Bool {
   if count(relation) == 1 { count(filter(relation, a => alternative_satisfied(rows: rows, alt: a))) == 1 }
   else {
@@ -138,10 +108,6 @@ fn toolchain_closure_completeness(rows: List<ToolchainPinnedDeb>, roots: List<No
   }
 }
 
-// ── stanzas: the index and a deb's own control file, read the same way ─────────────────────────
-
-// A field of one RFC-822-style stanza, with continuation lines folded to single spaces. Absent when
-// the field is not present.
 fn stanza_field(stanza: String, name: String) -> String? {
   let lines: List<String> = stanza.split(delimiter: "\n")
   let prefix = concat(name, ":")
@@ -160,8 +126,6 @@ fn field_or_empty(stanza: String, name: String) -> String {
   match stanza_field(stanza: stanza, name: name) { Present { value: v } => v  Absent => "" }
 }
 
-// The fields a row pins that a deb's own control file also carries, compared exactly. Empty when they
-// agree; otherwise one entry per disagreeing field.
 fn stanza_disagreements(r: ToolchainPinnedDeb, stanza: String, source: String) -> List<String> {
   let pairs = [
     { field: "Package", pinned: r.deb.package as String },
@@ -186,8 +150,6 @@ fn index_disagreements(r: ToolchainPinnedDeb, stanza: String) -> List<String> {
     + map(filter(index_pairs, p => field_or_empty(stanza: stanza, name: p.field) != p.pinned), p => join([r.deb.package as String, " ", p.field, ": pinned '", p.pinned, "' index '", field_or_empty(stanza: stanza, name: p.field), "'"], ""))
 }
 
-// ── the chain (the instrument's half) ───────────────────────────────────────────────────────────
-
 type ToolchainIndexChain
   = ToolchainIndexVerified { packages: String }
   | ToolchainIndexRefused { step: NonEmptyStr, detail: String }
@@ -207,8 +169,6 @@ fn signed_text_lists_index(verified: String) -> Bool {
   })) > 0
 }
 
-// `dir` must be fresh. xz refuses a leftover; gpgv overwrites its output, which is why that output is
-// read only after this run's VALIDSIG.
 fn verify_toolchain_index(dir: String, keyring: String) -> ToolchainIndexChain {
   let base = join([ubuntu_ports_archive_root, "dists/", toolchain_archive_suite as String], "")
   let inrelease = concat(dir, "/InRelease")
@@ -221,14 +181,10 @@ fn verify_toolchain_index(dir: String, keyring: String) -> ToolchainIndexChain {
   } else if !file_matches(path: inrelease, expected: toolchain_inrelease_sha256) {
     ToolchainIndexRefused { step: "inrelease-pin", detail: "InRelease does not match its pinned SHA-256" }
   } else if !shell.PosixCommandV.Check(command: "gpgv" as NonEmptyStr).exists {
-    // Checked before the spawn: an absent verifier is a missing host requirement, not a bad signature,
-    // and spawning it would abort the run rather than return a refusal.
     ToolchainIndexRefused { step: "verifier-missing", detail: "gpgv is not on this host's PATH" }
   } else { match run_shell_command_capture(command: gpgv_verify_cleartext_command(keyring: keyring, signed_file: inrelease, output: verified_path), transport: LocalExec) {
     ProcessRefused { exit_code: c, stderr: e } => ToolchainIndexRefused { step: "signature", detail: join(["gpgv exit ", to_string(c), ": ", e], "") }
     ProcessOutputAbsent => ToolchainIndexRefused { step: "signature", detail: "gpgv printed no status" }
-    // Exit 0 alone is not enough: gpgv writes the output even on a bad signature, so the signed text is
-    // read only once the pinned PRIMARY key has a VALIDSIG in this run's status.
     ProcessOutputPresent { text: status } =>
       if count(filter(gpgv_valid_primary_fingerprints(status: status), f => f == toolchain_archive_signing_key_fingerprint as String)) == 0 {
         ToolchainIndexRefused { step: "signer", detail: concat("no VALIDSIG from the pinned primary key in: ", status) }
@@ -248,9 +204,6 @@ type ToolchainRowsProof
   = ToolchainRowsProven { receipt: String }
   | ToolchainRowsRefused { reasons: List<String> }
 
-// THE INSTRUMENT: re-read every row from the verified index, check completeness, and only then write
-// the receipt the build gates on. One stanza per row, found by its Package field; a package with no
-// stanza, or with more than one, refuses.
 fn prove_toolchain_rows(store: String, dir: String, keyring: String) -> ToolchainRowsProof {
   match verify_toolchain_index(dir: dir, keyring: keyring) {
     ToolchainIndexRefused { step: s, detail: d } => ToolchainRowsRefused { reasons: [join([s as String, ": ", d], "")] }
@@ -283,10 +236,6 @@ fn prove_toolchain_rows(store: String, dir: String, keyring: String) -> Toolchai
   }
 }
 
-// ── the build's half ────────────────────────────────────────────────────────────────────────────
-
-// THE CLOSURE AN IMAGE MAY INSTALL: minted only by prepare_toolchain_closure, after the receipt gate,
-// every deb's digest and every deb's control fields held.
 type RevisionJobToolchainClosure sole_constructor {
   rows_digest: NonEmptyStr
   debs: List<String>
@@ -339,23 +288,6 @@ fn prepare_toolchain_closure(store: String, debs_dir: String) -> ToolchainClosur
   }
 }
 
-// THE MAINTAINER-SCRIPT EFFECTS THIS CLOSURE NEEDS, AS MODELED STEPS. Read from the 88 debs' scripts
-// (S4b-3c, 2026-10-15):
-//   - gcc's postinst registers the `cc` alternative to /usr/bin/gcc: /usr/bin/cc -> /usr/bin/gcc.
-//   - cpp's postinst registers /lib/cpp -> /usr/bin/cpp (/lib is usr/lib in this tree).
-//   - libc-bin's postinst installs /etc/nsswitch.conf from /usr/share/libc-bin/nsswitch.conf when
-//     the file is absent, and leaves an existing one alone: cp --update=none.
-//   - libc6 and 58 other library packages fire the ldconfig trigger, which libc-bin's postinst answers
-//     with `ldconfig -r`: the CLOSURE's own ldconfig.real (static-pie, so the host runs it), rooted at
-//     the tree, rebuilds etc/ld.so.cache. /usr/sbin/ldconfig is a wrapper script that execs
-//     /sbin/ldconfig.real by absolute path, so it is not run from the host.
-// RECORDED AS NO EFFECT ON THE BUILD: the c89/c99 and rmt alternatives (nothing invokes them), libc6's
-// upgrade logic (service restarts and version checks on a running system; there is none), doc and
-// conffile helpers, libselinux's tmpfiles registration, and dpkg's vendor setup. git, gcc and ld are
-// shipped as files by their packages and need no script.
-// THE LINKS ARE RELATIVE, so they resolve inside the tree from wherever it is examined: an absolute
-// /usr/bin/gcc, tested from the build host as <tree>/usr/bin/cc, resolves the HOST's gcc, and the
-// image build's acceptance check would certify the host rather than the tree.
 fn toolchain_effect_commands(tree: String) -> List<ArgvCommand> {
   [
     ln_symbolic_force_command(target: "gcc", link_name: concat(tree, "/usr/bin/cc")),
@@ -365,15 +297,10 @@ fn toolchain_effect_commands(tree: String) -> List<ArgvCommand> {
   ]
 }
 
-// Extraction in row order, then the effects. dpkg-deb -x runs no maintainer script and resolves nothing.
 fn toolchain_tree_commands(tree: String, closure: RevisionJobToolchainClosure) -> List<ArgvCommand> {
   map(closure.debs, d => dpkg_deb_extract_command(archive: d, into_directory: tree)) + toolchain_effect_commands(tree: tree)
 }
 
-// What the image's toolchain receipt records about the closure: the row digest it was proven under,
-// and that the closure's glibc set (libc6, libc-bin, libc-dev-bin, libc6-dev, all one release)
-// replaces the base image's glibc files. Only the closure's version is stated: the base has no
-// package database, so what it carried before is not a package fact this receipt can name.
 fn toolchain_receipt_lines(closure: RevisionJobToolchainClosure) -> String {
   join([
     "toolchain-closure rows=", closure.rows_digest as String, " index=", toolchain_packages_index_sha256 as String, "\n",

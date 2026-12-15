@@ -9,8 +9,9 @@ import gunbc.roadmap.roadmap_event_log { RoadmapStandings, StandingsObserved, St
 import gunbc.roadmap.roadmap_work_item_projection {
   roadmap_projection_document_for_read, roadmap_work_item_projection_refusal_json,
 }
-import gunbc.roadmap.roadmap_intention_binding { roadmap_intention_bindings }
+import gunbc.planning.positions { plan_positions }
 import gunbc.roadmap.roadmap_standings_document { roadmap_standings_document_json, roadmap_standings_document_refusal_json, ServedReleaseIdentity }
+import gunbc.roadmap.roadmap_claim_balance_document { roadmap_claim_balance_document_json, roadmap_claim_balance_document_refusal_json }
 import gunbc.roadmap.roadmap_event_carrier {
   roadmap_standings_at_head_read, StandingsAtHead, StandingsAtHeadUnobserved,
   roadmap_event_carrier_layout_for_instance, roadmap_events_read_all,
@@ -62,6 +63,9 @@ import gunbc.auth.profile_store_root { profile_store }
 import gunbc.auth.profile_projection { profile_store_roster, ProfileStoreRead, ProfileStoreUnread, PrincipalProfile }
 import gunbc.roadmap.roadmap_page { roadmap_daily_workspace_page_for_projection_observed, roadmap_daily_workspace_page_for_projection_observed_stale, RoadmapRenderSource, RenderSourceRecorded }
 import gunbc.roadmap.roadmap_event_carrier { RoadmapStandingsAtHead }
+import gunbc.roadmap.roadmap_claim_balance {
+  ClaimBalanceProjection, ClaimBalanceObserved, ClaimBalanceUnobserved, claim_balance_projection_of_read,
+}
 import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused, declared_roadmap_nodes }
 import gunbc.roadmap.roadmap_site_surface_render { site_artifact_digest }
 
@@ -90,28 +94,6 @@ import gunbc.roadmap.roadmap_belt_actuate {
   BeltWorkflowAttempts, WorkflowAttemptsObserved, WorkflowAttemptsRefused,
 }
 
-// THE DASHBOARD IS DISAGGREGATED INTO ONE PRODUCER AND ANY NUMBER OF STATELESS READERS. Before this
-// module the serve process observed the host on every request: each page render forked ~26
-// subprocess pairs (a `command -v` and a `git rev-parse` per dispatch worktree, tmux, jq) and under
-// load the first byte took seven seconds. Observation is a property of the HOST at a moment, not of
-// a request, so it belongs to the belt tick, which already walks the same worktrees once a minute
-// and already persists its own receipt beside this one. The tick observes once and writes the four
-// served surfaces as finished response bytes; serve reads two small files per request and spawns
-// nothing, holds nothing, and can be replicated freely. A reader that finds no snapshot refuses with
-// a typed 503 — it never falls back to observing for itself, because that fallback would silently
-// restore the per-request cost the split exists to remove (the absorbing fallback, gunbc.design_argument::fail_closed).
-//
-// THE SURFACES ARE FILES, NOT JSON STRING MEMBERS. The first cut embedded the rendered bodies in one
-// JSON document, and the reader then paid the JSON string scanner once per character of a 300 KB
-// body: extdeps.languages.json.grammar json_text_parse_string_inner recurses per code point, which
-// crossed the interpreter's call-depth wall and cost 16 s per request — worse than the observation
-// it replaced. The rendered form is bytes, so it is stored as bytes: one body file per surface,
-// digested by the same authority the static site surface uses, and a small index carrying
-// observed_at, each surface's status and digest, and the index's own identity. The reader parses
-// only the index, reads exactly the one body it serves, and refuses on a digest mismatch — which
-// also makes the moment between a new index and an old body a typed refusal rather than a silently
-// mixed page.
-
 type ServedObservationKind
   = DailyPage
   | AttemptsJson
@@ -120,6 +102,7 @@ type ServedObservationKind
   | IssueQueryRows
   | StandingsJson
   | ProjectionJson
+  | ClaimBalanceJson
 
 type ServedObservationSurface {
   kind: ServedObservationKind
@@ -127,14 +110,6 @@ type ServedObservationSurface {
   body: String
 }
 
-// WHAT THE TICK READ WHEN IT RENDERED, recorded at RENDER TIME beside the bytes it produced. These
-// are the tick's own words, read back verbatim: a surface may restate them but may never recompute
-// them at request time, because a request cannot re-read what the tick read (operator ruling
-// 2026-12-12: read time and render time are two facts). Each member is either the value the tick
-// read or nothing at all, and the decode below admits no half-state: a source the tick did not read
-// is refused as an unreadable index rather than served with an empty string a reader could mistake
-// for a value. `acceptance_log_head` and `acceptance_log_refusal` are mutually exclusive for the
-// same reason: one of the two is always the truth about the fold the tick read.
 type ServedObservationSource {
   source_head: String
   release_identity: String
@@ -148,8 +123,6 @@ type ServedObservationSnapshot {
   surfaces: List<ServedObservationSurface>
 }
 
-// The index entry is what the reader learns about a surface before touching its body: what it is,
-// what status it carries, and the digest the body must hash to.
 type ServedObservationEntry {
   kind: ServedObservationKind
   status: Int
@@ -167,16 +140,6 @@ type ServedObservationRead
   | ServedObservationAbsent
   | ServedObservationUnreadable { reason: String }
 
-// v3 adds the render-time read source (ServedObservationSource) to the index. v2 indexes are
-// REFUSED rather than served: a surface that cannot name the source, release and acceptance log it
-// read has nothing honest to state, and answering anyway is the defect this node exists to close
-// (gunbc.design_argument::fail_closed). The window is one tick (gunbc.roadmap.roadmap_belt_tick_cli), and the refusal
-// names itself, so an operator can see why before the next tick lands.
-// v4 re-frames the identity text: every member is written with its own length, so two admitted records
-// can no longer print one identity (finding 2 of the gunb-ai/gunbc#17910 side-chat verdict). A v3 index
-// is REFUSED rather than served, exactly as a v2 one is: its claimed identity is a hash of a text the
-// reader can no longer reconstruct from the members, and a snapshot whose identity cannot be verified is
-// not served. The window is the same one tick, and the refusal says "schema is unknown" as its cause.
 data served_observation_schema: String = "roadmap-served-observation/v4"
 
 data served_observation_index_file_name: String = "served-observation.json"
@@ -207,6 +170,7 @@ fn served_observation_kind_key(kind: ServedObservationKind) -> String {
     SessionsJson => "sessions_json"
     StandingsJson => "standings_json"
     ProjectionJson => "projection_json"
+    ClaimBalanceJson => "claim_balance_json"
   }
 }
 
@@ -219,6 +183,7 @@ fn served_observation_kind_url_path(kind: ServedObservationKind) -> String {
     SessionsJson => "/sessions.json"
     StandingsJson => "/standings.json"
     ProjectionJson => "/projection.json"
+    ClaimBalanceJson => "/claim-balance.json"
   }
 }
 
@@ -231,6 +196,7 @@ fn served_observation_kind_media_type(kind: ServedObservationKind, status: Int) 
     SessionsJson => application_json_utf8
     StandingsJson => application_json_utf8
     ProjectionJson => application_json_utf8
+    ClaimBalanceJson => application_json_utf8
   }
 }
 
@@ -246,12 +212,10 @@ fn served_observation_kind_of_key(key: String) -> ServedObservationKindDecode {
   else if key == "sessions_json" { ServedObservationKindDecoded { kind: SessionsJson } }
   else if key == "standings_json" { ServedObservationKindDecoded { kind: StandingsJson } }
   else if key == "projection_json" { ServedObservationKindDecoded { kind: ProjectionJson } }
+  else if key == "claim_balance_json" { ServedObservationKindDecoded { kind: ClaimBalanceJson } }
   else { ServedObservationKindUnknown { key: key } }
 }
 
-// The status set a surface can carry is closed: 200 observed, 503 observation refused, 500 the page
-// emitter refused. Stored as its decimal label and decoded by membership, so an index carrying any
-// other status is unreadable rather than served.
 type ServedObservationStatusDecode
   = ServedObservationStatusDecoded { status: Int }
   | ServedObservationStatusUnknown { label: String }
@@ -263,13 +227,6 @@ fn served_observation_status_of_label(label: String) -> ServedObservationStatusD
   else { ServedObservationStatusUnknown { label: label } }
 }
 
-// THE STALE-ATTEMPT REVISION COMPARISON (operator ruling 2026-09-20). The tick already reads each
-// attempt's recorded launch identity (written by the actuation path beside the admission receipt);
-// comparing its revision to the deployed-tree head the launch host standing observed decides which
-// attempts answer a superseded question. The DECISION lives in
-// gunbc.roadmap.roadmap_presentation.stale_attempt_nodes; what lives here is only the effectful read of the
-// two facts. An unreadable or undecodable launch record yields an empty observation — never a
-// fabricated revision — and the decision arm for an empty fact dims nothing.
 fn served_current_revision_hex(launch: LaunchHostStanding) -> String {
   match launch {
     LaunchHostObserved { instance_id: _, actuation: _, transition: _, revision, sessions: _, capacity: _, mode: _, orders: _ } =>
@@ -306,16 +263,7 @@ fn served_attempt_revision_observations(instance: HostDashboardInstance, attempt
   })
 }
 
-// The daily page is RENDERED HERE, at the tick, and only read back at request time -- so this is
-// where the plan a snapshot is about has to arrive. It is the same parameter the serve entry takes,
-// travelling the other route into the same page fold. THE AUTH PROFILE ROSTER is read ONCE here
-// (the tick has the instance in hand; serve reads only the finished bytes) and rides every row the
-// page renders — the assignee chips project real identity under the never-blocks law: a store read
-// that refuses degrades to the empty roster, never a failed page.
 fn served_observation_daily_surface_over(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed: BeltWorkflowAttempts, launch: LaunchHostStanding, source: RoadmapRenderSource, standings: RoadmapStandings) -> ServedObservationSurface {
-  // THE TICK'S OWN READ, passed in. The page used to open its OWN standings snapshot while the index
-  // beside it recorded the head of the tick's read: two reads, two heads, one account (the side-chat
-  // verdict on gunb-ai/gunbc#17910, finding 1). A caller that is not the tick passes the read it took.
   let profiles = served_observation_profiles_for_instance(instance: instance)
   let page = match observed {
     WorkflowAttemptsObserved { attempts } =>
@@ -340,13 +288,6 @@ fn served_observation_daily_surface_over(instance: HostDashboardInstance, plan: 
   }
 }
 
-// THE DAILY PAGE HAS NO SURFACE FOR A LEAKED STANDINGS SNAPSHOT. The page renders standings or the
-// reason they are unobserved; a worktree the read could not remove is neither, and writing it into
-// StandingsUnobserved would replace standings that WERE read with a refusal. So the standing of the
-// snapshot is matched here by name and the standings pass through unchanged. THIS FAILURE ITSELF
-// IS RECORDED NOWHERE. What it leaves is a directory under /tmp at the instance's snapshot namespace
-// (gunbc.roadmap.roadmap_event_carrier roadmap_event_snapshot_namespace), registered in no repository,
-// so no later read or fetch is affected by it, and the page does not render it.
 fn served_standings_after_snapshot_close(read: CarrierClosed<RoadmapStandings>) -> RoadmapStandings {
   match read.close {
     SnapshotNotOpened => read.result
@@ -368,11 +309,6 @@ fn served_observation_attempts_surface_for_instance(instance: HostDashboardInsta
     SessionStoresResolved { stores } => session_placement_slot_records(stores: stores)
     SessionStoresUnresolved { detail } => SessionSlotRecordsRefused { detail: detail }
   }
-  // THE REPORT'S FOUR OUTCOME STANDINGS COME FROM THE LAB'S RECORDS, gathered here over exactly the
-  // attempts the branch listing observed: the route asks the attempt-state store for each one, so what the
-  // served JSON says about a change, an audit, a review or a publication is what the attempt recorded, and
-  // what it recorded nothing about reads unrecorded. An attempt with no gathered row (impossible from this
-  // fold, which builds one per observed attempt) would read unreadable at the projection, never absent.
   let outcomes = match a {
     AttemptsObserved { attempts } => belt_attempt_outcome_rows_for_instance(instance: instance, attempts: attempts)
     AttemptsRefused { reason: _ } => []
@@ -380,8 +316,6 @@ fn served_observation_attempts_surface_for_instance(instance: HostDashboardInsta
   ServedObservationSurface { kind: AttemptsJson, status: belt_attempts_http_status(a: a), body: belt_attempts_observed_json(a: a, slots: slots, outcomes: outcomes) }
 }
 
-// The workflow wire names each attempt's compact view revision, and that view includes whether
-// the attempt is stale, so the wire is given the same revision comparison the pages make.
 fn served_observation_workflow_surface_for_instance(instance: HostDashboardInstance, observed: BeltWorkflowAttempts, launch: LaunchHostStanding) -> ServedObservationSurface {
   let stale_nodes = match observed {
     WorkflowAttemptsObserved { attempts } => stale_attempt_nodes(observations: served_attempt_revision_observations(instance: instance, attempts: attempts), current_revision_hex: served_current_revision_hex(launch: launch))
@@ -394,19 +328,6 @@ fn served_observation_workflow_surface_for_instance(instance: HostDashboardInsta
   }
 }
 
-// /standings.json: every declared node's standing and the log head the fold read
-// (gunbc.roadmap.roadmap_standings_document), each row marked with whether the issue route renders
-// it under THIS tick's plan -- the plan the daily surface beside it renders from. Rendered at the tick like every other surface, so a
-// request reads finished bytes; a log that cannot be read is a 503 carrying the located refusal.
-// ITS FRESHNESS IS THE TICK'S: the document exists and moves only while the belt tick
-// (roadmap_belt_tick_cli's served-observation pass) runs. A tick that has stopped is answered 409
-// stale or 503 unread by the freshness law, never served as current.
-// The snapshot's close standing has no surface here, as for the page's own standings read
-// (served_standings_after_snapshot_close); a leaked snapshot is listed by the instance's census.
-// A REFUSED PLAN IS A REFUSAL OF THE DOCUMENT, not a plan with no nodes. Every row's issue_page is the
-// issue route's predicate over this plan, and over a refused plan that predicate answers false for
-// every node -- a confident "the workspace renders no page" that is a reading of nothing. So the
-// document is the located 503 at step "plan", and the log is not read for rows nobody may serve.
 fn served_observation_standings_surface_for_instance(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed_at: String, identity: ServedReleaseIdentity) -> ServedObservationSurface {
   served_observation_standings_surface_over_read(
     plan: plan,
@@ -415,10 +336,6 @@ fn served_observation_standings_surface_for_instance(instance: HostDashboardInst
     read: served_head_read_after_close(read: roadmap_standings_at_head_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance))))
 }
 
-// The fold the TICK uses: the at-head read is SUPPLIED, because the tick reads it once and records
-// the log head it names beside the bytes (ServedObservationSource). Reading it again per surface
-// would open a second snapshot for facts the tick already holds, and the two reads could name two
-// different heads (gunbc.design_argument::single_authority).
 fn served_observation_standings_surface_over_read(plan: RoadmapAuthorityProjection, observed_at: String, identity: ServedReleaseIdentity, read: RoadmapStandingsAtHead) -> ServedObservationSurface {
   match plan {
     RoadmapAuthorityProjectionRefused { detail } => ServedObservationSurface {
@@ -439,26 +356,32 @@ fn served_observation_standings_surface_over_read(plan: RoadmapAuthorityProjecti
   }
 }
 
-// THE PROJECTED WORK-ITEM TIMELINE, produced by the tick beside /standings.json. One row per intention-bound
-// work item (roadmap_intention_bindings), assembled by the projection module's single read
-// (roadmap_projection_document_for_read), which drives the schedule, the one calendar, the log's derived
-// in-flight set and the standing -- and computes no timeline of its own. THIS ARM IS A READER AND NOTHING
-// ELSE: the whole per-item composition lives in gunbc.roadmap.roadmap_work_item_projection, so the standings
-// arm's path above is untouched (the manager ruling 2026-11-24; its witnesses in CI are the guard). A
-// refusal here -- the clock refusing the day, the assumed findings count refusing, the log unreadable, or any
-// item whose row cannot be honestly built -- is THE PROJECTION'S OWN 503 refused{step,reason}: it never fails
-// the tick and never reaches /standings.json, which are produced by their own arms. It is the same fail-closed
-// shape as the standings arm -- a refusal serves refused, never an empty rows list a Timeline would draw as an
-// empty plan.
+fn served_observation_claim_balance_surface(observed_at: String, identity: ServedReleaseIdentity, account: ServedObservationAccount) -> ServedObservationSurface {
+  let projection = claim_balance_projection_of_read(read: account.events)
+  match projection {
+    ClaimBalanceUnobserved { reason } => ServedObservationSurface {
+      kind: ClaimBalanceJson, status: 503,
+      body: serialize_json(v: roadmap_claim_balance_document_refusal_json(observed_at: observed_at, reason: reason)),
+    }
+    ClaimBalanceObserved { totals: _, nodes: _ } => if account.source.acceptance_log_head == "" {
+      ServedObservationSurface {
+        kind: ClaimBalanceJson, status: 503,
+        body: serialize_json(v: roadmap_claim_balance_document_refusal_json(
+          observed_at: observed_at,
+          reason: join(["the log head the tick read is unobserved: ", account.source.acceptance_log_refusal], ""))),
+      }
+    } else {
+      ServedObservationSurface {
+        kind: ClaimBalanceJson, status: 200,
+        body: serialize_json(v: roadmap_claim_balance_document_json(
+          observed_at: observed_at, log_head: account.source.acceptance_log_head as NonEmptyStr,
+          identity: identity, projection: projection)),
+      }
+    }
+  }
+}
+
 fn served_observation_projection_surface_for_instance(instance: HostDashboardInstance, observed_at: String, account: ServedObservationAccount) -> ServedObservationSurface {
-  // THE TICK'S ONE ACCOUNT, handed in: standings AND the envelopes the row's standing, events, acceptance
-  // evidence and in-flight set are derived from come off the SAME read the index records its head from.
-  // Two separate reads (standings, then events) let a release land in between and yield a row showing a
-  // claim, a release event AND no held leaf -- three facts about three heads stitched into one row (the
-  // manager's ruling 2026-11-24; roadmap_event_carrier pairs standings with its log head the same way) --
-  // and a surface that opened its own snapshot could name a head its own bytes never came from (the
-  // side-chat verdict on gunb-ai/gunbc#17910, finding 1). The snapshot is opened and released once, by
-  // the tick, under the after_snapshot_close discipline the standalone readers use.
   let standings = account.standings
   match account.events {
     AllEventsReadRefused { step, reason } => ServedObservationSurface {
@@ -478,7 +401,7 @@ fn served_observation_projection_surface_for_instance(instance: HostDashboardIns
         Present { value: findings } => ServedObservationSurface {
           kind: ProjectionJson, status: 200,
           body: serialize_json(v: roadmap_projection_document_for_read(
-            nodes: map(roadmap_intention_bindings, b => b.node),
+            nodes: map(plan_positions, b => b.node),
             read_on_date: read_on_date,
             workers: belt_capacity_of_instance(instance: instance),
             findings_count: findings,
@@ -491,12 +414,6 @@ fn served_observation_projection_surface_for_instance(instance: HostDashboardIns
   }
 }
 
-// The findings count the projection ASSUMES when it reads: an input the document shows beside worker_count,
-// not a fact about how many findings any item has (the boundary names it exactly this way). A single positive
-// number stands in for "assume each findings family can expand," so the schedule places its finding leaves and
-// the Timeline shows the planned shape rather than an under-expanded one. It is printed under "inputs" so a
-// reader sees precisely what the read assumed, and it is deliberately not sourced from any finding: inventing
-// one would turn a shown input into a hidden claim.
 fn roadmap_projection_assumed_findings_count() -> Int { 4 }
 
 fn served_observation_sessions_surface_for_instance(instance: HostDashboardInstance) -> ServedObservationSurface {
@@ -504,19 +421,6 @@ fn served_observation_sessions_surface_for_instance(instance: HostDashboardInsta
   ServedObservationSurface { kind: SessionsJson, status: belt_sessions_http_status(o: o), body: belt_sessions_observed_json(o: o) }
 }
 
-// The workflow attempts are observed ONCE per tick and shared by the surfaces that project them
-// (one observing authority, several projections), so the walk over dispatch worktrees happens
-// once; the launch host standing is read once as well and handed to the three surfaces that read
-// it, rather than read again by each.
-// THE SOURCE THE TICK READ, in the form the index stores. The two release facts come from the bound
-// pair the tick renders under (gunbc.roadmap.roadmap_belt_tick_cli refuses an unbound tick), and the log
-// head comes from the ONE admitted read the tick takes -- `served_observation_account_of`'s read, the same
-// read whose rows and envelopes every surface renders, so the head named beside the bytes is the head
-// they were folded at and never a head some other read saw. `source_head` is the BOUND SOURCE REVISION
-// (the tree the release was built from); the acceptance-log head is the separate member, the head of the
-// event log the rows were folded at. Exactly one of `acceptance_log_head` and `acceptance_log_refusal` is
-// ever non-empty; the decoder below refuses any other pairing, so a snapshot that cannot say is not
-// served.
 fn served_observation_source_of(identity: ServedReleaseIdentity, read: RoadmapStandingsAtHead) -> ServedObservationSource {
   match read {
     StandingsAtHead { head, rows: _ } => ServedObservationSource {
@@ -534,19 +438,6 @@ fn served_observation_source_of(identity: ServedReleaseIdentity, read: RoadmapSt
   }
 }
 
-// WHAT ONE READ ACCOUNTS FOR: the record the index keeps beside the bytes, the standings the page,
-// the query rows and the projection render, and the envelopes the projection folds. All THREE come out
-// of this one function from ONE read value, so there is no seam through which a surface could be handed
-// a read other than the one the record names. Before this, the daily page, the issue-query rows and the
-// projection each opened a snapshot of their own while the index recorded the head of a fourth read:
-// the initial read observes H1, a release lands, a surface's own read observes H2, and the bytes served
-// from H2 carried `X-Gunbc-Snapshot-Acceptance-Log: H1` -- an account of bytes the surface never read
-// (the side-chat verdict on gunb-ai/gunbc#17910, finding 1; gunbc.design_argument::single_authority).
-// WHAT A REFUSAL DOES IS LOCATED AND PARTIAL, NOT ALL-OR-NOTHING: each member keeps its own answer. A
-// fold that refused its standings is an unobserved head and an unobserved standing beside an envelope set
-// that read cleanly, and the record says which; nothing here collapses a partial read into a whole
-// refusal, and no all-or-nothing readiness rule is added downstream either. The controls below pin the
-// pairing that DOES hold -- that all three members came out of the ONE read value this function is given.
 type ServedObservationAccount {
   source: ServedObservationSource
   standings: RoadmapStandings
@@ -561,8 +452,6 @@ fn served_observation_account_of(identity: ServedReleaseIdentity, read: CarrierP
   }
 }
 
-// THE RENDER-TIME STAMP the daily page prints: the tick's own words, never an age. An unobserved log
-// head is printed as the located refusal rather than as a blank the reader could read as an empty log.
 fn served_observation_render_source(observed_at: String, source: ServedObservationSource) -> RoadmapRenderSource {
   RenderSourceRecorded {
     observed_at: observed_at,
@@ -579,11 +468,6 @@ fn served_observation_render_source(observed_at: String, source: ServedObservati
 fn served_observation_snapshot_observe_over(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed_at: String, identity: ServedReleaseIdentity) -> ServedObservationSnapshot {
   let observed = belt_workflow_attempts_observe_for_instance(instance: instance)
   let launch = belt_launch_host_standing_for_page_over(instance: instance, plan: plan)
-  // ONE admitted snapshot for the WHOLE TICK: the fold head, the standings rows AND the envelope set
-  // come off the same private snapshot, and every surface below renders from THIS read -- the head the
-  // index records beside the bytes is the head those bytes were folded at, and no surface opens a
-  // snapshot of its own to contradict it (the side-chat verdict on gunb-ai/gunbc#17910, finding 1;
-  // gunbc.design_argument::single_authority). The close is forced once, here.
   let read = served_projection_after_snapshot_close(read: roadmap_projection_read_one_snapshot(layout: roadmap_event_carrier_layout_for_instance(instance: instance)))
   let account = served_observation_account_of(identity: identity, read: read)
   ServedObservationSnapshot {
@@ -597,8 +481,7 @@ fn served_observation_snapshot_observe_over(instance: HostDashboardInstance, pla
       served_observation_sessions_surface_for_instance(instance: instance),
       served_observation_standings_surface_over_read(plan: plan, observed_at: observed_at, identity: identity, read: read.at_head),
       served_observation_projection_surface_for_instance(instance: instance, observed_at: observed_at, account: account),
-      // The five surfaces above that render standings or events all render the ONE account; the four
-      // below read facts of their own (attempts, workflow, sessions) and carry no standings fact.
+      served_observation_claim_balance_surface(observed_at: observed_at, identity: identity, account: account),
     ],
   }
 }
@@ -619,15 +502,6 @@ fn served_observation_index_of_snapshot(snapshot: ServedObservationSnapshot) -> 
   }
 }
 
-// THE IDENTITY TEXT IS LENGTH-FRAMED, not delimiter-joined. A delimiter between free strings is not a
-// boundary: `release_identity = R, refusal = "read: alpha||omega"` and
-// `release_identity = R||read: alpha, refusal = "omega"` print the SAME text and so hash to the SAME
-// snapshot identity, while the record they name is different -- two admitted sources wearing one
-// identity (the side-chat verdict on gunb-ai/gunbc#17910, finding 2). Framing each member with its own
-// member length makes the text a function of the members and of nothing they can spell: no member can
-// reach across into its neighbour, because the length says exactly where each one ends -- a text is a
-// sequence of frames, each one naming how far its member runs. The framing is
-// part of the identity, so it changes with the schema constant below.
 fn served_observation_identity_frame(member: String) -> String {
   join([to_string(string_length(s: member)), ":", member], "")
 }
@@ -762,12 +636,6 @@ fn served_observation_entries_from_member(doc: JsonValue) -> ServedObservationEn
   }
 }
 
-// THE SOURCE MEMBERS ARE ADMITTED TOGETHER OR NOT AT ALL. A source the tick did not read is a
-// refusal of the whole index, never an empty field a reader might serve as if the surface could name
-// its own origin: a surface that cannot say what it read has nothing honest to answer with
-// (gunbc.design_argument::fail_closed). The release facts are always present, and the acceptance log is named by
-// exactly one of its head or the located refusal that stopped the read — both set or both empty means
-// the producer did not read what it claims.
 type ServedObservationSourceDecode
   = ServedObservationSourceDecoded { source: ServedObservationSource }
   | ServedObservationSourceUnreadable { reason: String }
@@ -874,9 +742,6 @@ fn served_observation_decode(raw: String) -> ServedObservationRead {
   }
 }
 
-// The served-observation index is classified from an OBSERVATION, not by text-matching the host's
-// error string: absence is established from the listing by the observation authority, and the host
-// error rides inside the cause text instead of being pattern-matched.
 fn served_observation_read_from_observation(observation: FilesystemFileObservation) -> ServedObservationRead {
   match observation {
     FilesystemFileAbsent(_) => ServedObservationAbsent
@@ -899,8 +764,6 @@ fn served_observation_read_for_instance(instance: HostDashboardInstance) -> Serv
   )
 }
 
-// Bodies first, index last: a reader that races the writer sees either the previous complete
-// snapshot or the new one, and a body that does not hash to its index entry is refused.
 fn served_observation_write_bodies_for_instance(instance: HostDashboardInstance, surfaces: List<ServedObservationSurface>) -> BeltPassOutcome {
   fold(surfaces, init: BeltPassRecorded, f: (acc, s) => match acc {
     BeltPassRecorded => {
@@ -1042,11 +905,6 @@ fn served_observation_body_response(entry: ServedObservationEntry, body: ServedO
   }
 }
 
-// The reader's refusals are distinct states with distinct owners: Absent means no follow-up has
-// written a served observation for this instance yet; Unreadable means a
-// producer and this reader disagree about the index wire; Missing means the index was written by a
-// producer that did not render this surface; BodyMissing and BodyMismatch mean the body on disk is
-// not the one the index names. None of them observes the host as a substitute.
 fn served_observation_index_refusal(read: ServedObservationRead, kind: ServedObservationKind) -> ServeHttpResponse {
   match read {
     ServedObservationAbsent =>
@@ -1069,16 +927,6 @@ fn served_observation_entry_for(read: ServedObservationRead, kind: ServedObserva
   }
 }
 
-// FRESHNESS IS A COMPARISON, NOT A CLOCK. The pre-render is last-known-good bytes. Serving them
-// as current when a newer event exists is silent wrongness (gunbc.design_argument::fail_closed). The fold admits each
-// recorded_at and observed_at as a canonical RFC 3339 UTC instant (extdeps.time.rfc3339) and
-// orders them with rfc3339_compare — lexical String `>` is not an instant (gunbc.design_argument::minimize_redundancy) and would
-// fabricate currency across format drift (gunbc.design_argument::fail_closed). Standing names the result (present /
-// stale / freshness_unreadable). A stale surface still returns the stored body and answers 409
-// so the bytes are not presented as current. An empty, unparseable, or incomparable instant
-// refuses: absence of a newest instant is not currency. An empty log (no envelopes) is current:
-// there is no later event. Routes enqueue ServedObservationObligation so the window is the
-// obligation's latency, not a minute-timer.
 type ServedObservationFreshness
   = ObservationCurrent
   | ObservationStale { observed_at: String, newest_event_at: String }
@@ -1181,12 +1029,6 @@ fn served_events_after_snapshot_close(read: CarrierClosed<RoadmapAllEventsRead>)
   }
 }
 
-// The one-snapshot projection read, released through the SAME close discipline as the standalone event read:
-// if the snapshot could not be closed, or its close could not be verified clean, the read REFUSES -- a
-// left-open event-log snapshot is reported, never served as a clean projection. Standing and events are refused
-// together, because they came off the one head (they cannot be trusted independently once the snapshot leaks).
-// THE STANDINGS THE ONE PINNED READ FOLDED, in the form the page, the query rows and the projection
-// consume. A read that refused is the located refusal, never an empty roster.
 fn served_standings_of_head_read(read: RoadmapStandingsAtHead) -> RoadmapStandings {
   match read {
     StandingsAtHead { head: _, rows } => StandingsObserved { rows: rows }
@@ -1194,7 +1036,6 @@ fn served_standings_of_head_read(read: RoadmapStandingsAtHead) -> RoadmapStandin
   }
 }
 
-// The at-head read as a plain value, its snapshot released here and only here.
 fn served_head_read_after_close(read: CarrierClosed<RoadmapStandingsAtHead>) -> RoadmapStandingsAtHead {
   match read.close {
     SnapshotNotOpened => read.result
@@ -1258,42 +1099,13 @@ fn served_observation_apply_freshness(response: ServeHttpResponse, freshness: Se
   }
 }
 
-// THE STALE-BY-AGE 409 GATE (condition 2 of node://adhoc-5752c35f-e54; the operator ruling
-// #gunbc.design_ruling::refreshes_regularly_every_10_minutes_2026_11_16). The freshness law above compares observed_at
-// against the newest EVENT, so a stopped refresh whose carrier also cannot advance its log reads as
-// CURRENT and is served 200 — the silent-stale hole the periodic timer closes on the write side and
-// this closes on the read side. For /standings.json ONLY (the document ctrl admits roadmap work
-// items against), compare the stored observed_at against the wall clock AT READ TIME: if the last
-// refresh is older than belt_standings_refresh_staleness_horizon, answer 409 (the same stale status
-// ctrl's parseStandingsResponse already refuses admission on). Fail CLOSED on every degenerate
-// reading, never served as current:
-//   - an unreadable clock → refused (ObservationFreshnessUnread → 503);
-//   - an unparseable observed_at → stale: it is not the document the belt wrote, so it cannot pass;
-//   - a FUTURE-DATED observed_at (age negative — clock skew or a hand-written index) → refused: a
-//     reading from the future is not proof of freshness, it is an unreadable clock. Serving it as
-//     current would keep the gate green until that future instant plus the horizon, exactly the
-//     silent-stale this gate exists to close.
-// The age is compared in the Second carrier (second_count on both sides), never by re-typing the
-// epoch diff as a bare Int against a bare Int — gunbc.design_argument::minimize_redundancy keeps the
-// duration on std.measure, its single authority.
-// PURE by design (gunbc.design_argument::witness_one_interface: a witness's inputs are SUPPLIED VALUES
-// at its boundary): `now_secs` is a supplied epoch-second value, so a witness pins the clock and drives
-// every arm — current, stale-by-age, future-dated, unparseable — including the comparison direction and
-// which side of the subtraction is taken. The wall clock is read only in served_observation_age_staleness
-// below. The age is compared in the Second carrier (second_count on both sides), never by re-typing the
-// epoch diff as a bare Int against a bare Int — gunbc.design_argument::minimize_redundancy keeps the
-// duration on std.measure, its single authority.
 fn served_observation_age_verdict(observed_at: String, now_secs: Int) -> ServedObservationFreshness {
   match rfc3339_parse_instant(text: observed_at) {
-    // An unparseable observed_at is its own verdict: the document is not the one the belt wrote,
-    // so it is refused as unparseable — NOT reported as stale-by-age with a fabricated field.
     Rfc3339InstantRefused { cause: _ } =>
       ObservationUnparseable { observed_at: observed_at }
     Rfc3339InstantParsed { instant: i, spelling: _ } => {
       let age_secs = now_secs - rfc3339_instant_unix_seconds(i: i)
       if age_secs < 0 {
-        // Future-dated: the observation claims a time after the supplied now. That is an unreadable
-        // clock or a forged index, not freshness — refuse rather than serve 200.
         ObservationFreshnessUnread { reason: join(["the observation is dated after the present clock: ", observed_at], "") }
       } else {
         match checked_int_to_nat(n: age_secs) {
@@ -1310,8 +1122,6 @@ fn served_observation_age_verdict(observed_at: String, now_secs: Int) -> ServedO
   }
 }
 
-// The clock boundary: read the wall clock ONCE and hand the supplied value to the pure verdict. An
-// unreadable clock is refused (fail closed), so the route never serves frozen bytes as current.
 fn served_observation_age_staleness(observed_at: String) -> ServedObservationFreshness {
   match clock_unix_millis_read() {
     ClockUnixMillisRefused { detail } =>
@@ -1321,39 +1131,6 @@ fn served_observation_age_staleness(observed_at: String) -> ServedObservationFre
   }
 }
 
-// ── EVERY SURFACE STATES WHAT IT READ ─────────────────────────────────────────────────────────────
-// (node://served-roadmap-surfaces-say-what-they-read, leaf L1.)
-//
-// THE DEFECT THIS CLOSES. A served roadmap surface answered from stored bytes and said nothing about
-// them: not how old they were, not which source and release produced them, not which acceptance log the
-// rows were folded at. `/projection.json` refused a stale or unparseable snapshot with a bare 409 that
-// named neither arm (the #17829 finding), and a reader had to guess whether the bytes it was handed were
-// the current truth or the last thing a tick wrote before it stopped. A surface that cannot say what it
-// read cannot be trusted with what it says (gunbc.design_argument::fail_closed: the absence of a stated source is
-// a located refusal, never an implicit "assume current").
-//
-// READ TIME AND RENDER TIME ARE TWO FACTS AND ARE STATED SEPARATELY (operator ruling 2026-12-12).
-// These fields are the READ-TIME half: the age is measured against the reader's clock, at the read.
-// The page body's stamp is the render-time half and lives in gunbc.roadmap.roadmap_page
-// (RoadmapRenderSource): it restates only what the tick printed when it rendered, and is never
-// presented as an age. A render-time instant dressed up as an age would make frozen bytes look younger
-// every time they are read.
-//
-// THE DECLARED FRESHNESS HORIZON IS READ FROM ITS AUTHORITY, NOT RESTATED HERE.
-// gunbc.live_deploy.belt_cadence belt_standings_refresh_staleness_horizon owns the horizon the age law
-// measures against; this fold reads it and prints the value it read, so a surface cannot quietly state a
-// horizon of its own (gunbc.design_argument::single_authority).
-//
-// THE FIELD SET IS CLOSED AND ITS NAMES ARE THE EXTENSION SPACE. One prefix, admitted through
-// gunbc.http_ingress http_extension_field_name — the same gate every other extension field in this
-// program passes — so no framed name is claimed and no header can be forged into a new line
-// (extdeps.http.server ServeResponseHeaderField's boundary refuses CR, LF and NUL in any value).
-// A name that would not be admitted REFUSES the surface
-// (served_provenance_attach): a response that cannot state what it read is not served as if it could.
-//
-// PURE BY DESIGN (gunbc.design_argument::witness_one_interface). `served_provenance_fields` takes the read, the
-// kind, the verdict and the clock VALUE; nothing in the fold reads the host. A witness supplies an
-// instant and drives every arm — current, stale by event, stale by age, unparseable, unread, absent.
 data served_provenance_surface_field: String = "X-Gunbc-Snapshot-Surface"
 data served_provenance_standing_field: String = "X-Gunbc-Snapshot-Standing"
 data served_provenance_observed_at_field: String = "X-Gunbc-Snapshot-Observed-At"
@@ -1367,16 +1144,11 @@ data served_provenance_release_identity_field: String = "X-Gunbc-Snapshot-Releas
 data served_provenance_acceptance_log_field: String = "X-Gunbc-Snapshot-Acceptance-Log"
 data served_provenance_identity_field: String = "X-Gunbc-Snapshot-Identity"
 
-// The stored surfaces name themselves by their kind key; the standing route names itself here, so the
-// same field fold answers every surface without a kind standing in for a route it is not.
 data served_provenance_standing_surface_name: String = "observation_json"
 
 data served_provenance_unrecorded_word: String = "unrecorded"
 data served_provenance_no_cause_word: String = "none"
 
-// One stated field. The value is always non-empty: either the located value, or the located absence
-// ("unrecorded", "unlocatable: <reason>", "unstated: <reason>"). An empty value would let a reader
-// distinguish nothing.
 type ServedProvenanceField {
   field: String
   value: String
@@ -1386,10 +1158,6 @@ type ServedProvenanceMark
   = ProvenanceMarked { headers: List<ServeResponseHeader> }
   | ProvenanceMarkRefused { reason: String }
 
-// A field value is one line: a reason carried from a carrier read may carry any text its host wrote,
-// and a CR here would otherwise be refused at the wire boundary as a forged header. Newlines and NULs
-// are folded to spaces and the value is trimmed; nothing else is rewritten, so a located reason stays
-// readable where it matters.
 fn served_provenance_field_safe(value: String) -> String {
   trim(
     s: value
@@ -1403,8 +1171,6 @@ fn served_provenance_field_row(field: String, value: String) -> ServedProvenance
   ServedProvenanceField { field: field, value: served_provenance_field_safe(value: value) }
 }
 
-// The standing of the READ itself, stated before any verdict: a surface that read no snapshot says so,
-// and never borrows the verdict word of a snapshot it does not have.
 fn served_provenance_standing_word(read: ServedObservationRead) -> String {
   match read {
     ServedObservationPresent { index: _ } => "present"
@@ -1422,10 +1188,6 @@ fn served_provenance_observed_at_word(read: ServedObservationRead) -> String {
   }
 }
 
-// THE AGE, AT THE READ. Measured against the supplied clock instant against the instant the tick
-// recorded — never the tick's own words presented as an age. An instant the fold cannot place (absent,
-// unparseable, or dated after the supplied now) is stated as unlocatable with its reason, so a reader
-// sees the refusal rather than an absent field it might read as zero.
 fn served_provenance_age_word(read: ServedObservationRead, now: ClockUnixMillisRead) -> String {
   match read {
     ServedObservationPresent { index } =>
@@ -1433,10 +1195,6 @@ fn served_provenance_age_word(read: ServedObservationRead, now: ClockUnixMillisR
         Rfc3339InstantRefused { cause: _ } =>
           join(["unlocatable: ", index.observed_at, " is not a canonical RFC 3339 UTC instant"], "")
         Rfc3339InstantParsed { instant: i, spelling: _ } => match now {
-          // A clock that refused is NOT the instant 0. The stated age says who refused, and no age is
-          // computed from a reading that never happened (the side-chat verdict on gunb-ai/gunbc#17910,
-          // finding 3: mapping the refusal to 0 made a 2026 observation read as dated after the clock,
-          // and an epoch-dated one could have been handed the numeric age 0).
           ClockUnixMillisRefused { detail } =>
             join(["unlocatable: the refresh-age clock refused the reading: ", detail], "")
           ClockUnixMillisObserved { millis } => {
@@ -1454,12 +1212,6 @@ fn served_provenance_age_word(read: ServedObservationRead, now: ClockUnixMillisR
   }
 }
 
-// THE APPLIED VERDICT, in one word. The two freshness laws composed, event law first: the age gate only
-// ADDS the too-old verdict to bytes the event law alone would have served as current, and the STATUS
-// applies it only on the two surfaces ctrl admits roadmap work items against (StandingsJson,
-// ProjectionJson) — the page surfaces keep their own status law and only STATE these fields. Every arm
-// is named, which is the half of the #17829 finding this leaf closes: a 409 no longer says only "409",
-// it says which law refused and why.
 fn served_observation_verdict(read: ServedObservationRead, freshness: ServedObservationFreshness, kind: ServedObservationKind, now: ClockUnixMillisRead) -> ServedObservationFreshness {
   match freshness {
     ObservationCurrent =>
@@ -1476,9 +1228,6 @@ fn served_observation_verdict(read: ServedObservationRead, freshness: ServedObse
   }
 }
 
-// The clock as a SUPPLIED value, so the composed verdict is pure and a witness can drive the refused
-// clock arm too. An unreadable clock refuses exactly as served_observation_age_staleness has always
-// refused — fail closed, never served as current.
 fn served_observation_age_verdict_over(observed_at: String, now: ClockUnixMillisRead) -> ServedObservationFreshness {
   match now {
     ClockUnixMillisRefused { detail } =>
@@ -1496,10 +1245,6 @@ fn served_provenance_verdict_word(read: ServedObservationRead, freshness: Served
   }
 }
 
-// WHICH LAW ANSWERED, in its own words. `ObservationStale` and `ObservationUnparseable` are distinct
-// states with distinct owners and distinct remedies (a newer event means the tick has not folded the log;
-// an unparseable observed_at means the index is not the document the belt wrote), and a response that
-// collapsed them into "409" told an operator neither. This is the fold that stops collapsing them.
 fn served_provenance_verdict_cause(freshness: ServedObservationFreshness) -> String {
   match freshness {
     ObservationCurrent => served_provenance_no_cause_word
@@ -1513,9 +1258,6 @@ fn served_provenance_verdict_cause(freshness: ServedObservationFreshness) -> Str
   }
 }
 
-// The age law's OWN verdict, stated on every surface whether or not its status applies it. This is how
-// `/` "says so": the page keeps its own status law, and the field says plainly that the bytes it is
-// serving are older than the horizon the belt declares.
 fn served_provenance_age_verdict_word(read: ServedObservationRead, now: ClockUnixMillisRead) -> String {
   match read {
     ServedObservationPresent { index } =>
@@ -1531,9 +1273,6 @@ fn served_provenance_age_verdict_word(read: ServedObservationRead, now: ClockUni
   }
 }
 
-// The three source facts, or the located absence. A surface with no read states `unrecorded`; a read
-// that decoded carries what its producer read, and the decode above guarantees a decoded index cannot
-// carry an empty one.
 fn served_provenance_source_head_word(read: ServedObservationRead) -> String {
   match read {
     ServedObservationPresent { index } => index.source.source_head
@@ -1584,10 +1323,6 @@ fn served_provenance_fields(read: ServedObservationRead, surface: String, verdic
   ]
 }
 
-// The closed set of admitted field names, as one list: the fold a surface marks itself with. Every name
-// goes through http_extension_field_name (gunbc.http_ingress), the same gate every extension field in this
-// program passes; one refusal anywhere in the set refuses the whole mark rather than dropping a field
-// and answering as if the account were complete.
 type ServedProvenanceBuild
   = ProvenanceBuild { headers: List<ServeResponseHeader> }
   | ProvenanceBuildRefused { reason: String }
@@ -1612,9 +1347,6 @@ fn served_provenance_headers(fields: List<ServedProvenanceField>) -> ServedProve
   }
 }
 
-// The provenance rides EVERY answer the stored-surface fold produces, including the refusals: a 503
-// naming itself is exactly the case where an operator most needs to know how old the bytes were and
-// what the instance could not read.
 fn served_provenance_attach(response: ServeHttpResponse, mark: ServedProvenanceMark) -> ServeHttpResponse {
   match mark {
     ProvenanceMarked { headers } =>
@@ -1629,11 +1361,6 @@ fn served_provenance_attach(response: ServeHttpResponse, mark: ServedProvenanceM
   }
 }
 
-// THE STORED-SURFACE ANSWER, NOW AND FOREVER WITH ITS ACCOUNT OF ITSELF. The clock is read once here
-// and handed to the pure folds; everything else is the read or a fold over it. The supplied-value seam
-// below is what a witness drives (gunbc.design_argument::witness_one_interface): it takes the read, the event
-// law's verdict and the clock instant, so a claim can pin every arm — current, stale by event, stale by
-// age, unparseable, unread, absent — without a host in sight.
 fn served_observation_surface_response_for_instance(instance: HostDashboardInstance, kind: ServedObservationKind) -> ServeHttpResponse {
   let read = served_observation_read_for_instance(instance: instance)
   let freshness = served_observation_freshness_for_read(read: read, events: served_observation_events_for_instance(instance: instance))
@@ -1646,12 +1373,6 @@ fn served_observation_surface_response_for_instance(instance: HostDashboardInsta
 }
 
 fn served_observation_surface_response_over(instance: HostDashboardInstance, kind: ServedObservationKind, read: ServedObservationRead, freshness: ServedObservationFreshness, now: ClockUnixMillisRead) -> ServeHttpResponse {
-  // The age gate applies, for the STATUS, only to /standings.json and /projection.json and only once the
-  // event comparison has NOT already refused: a 503 (log unreadable) or a 409 (newer events) stays the
-  // answer — this only ADDS the "and it is also too old" verdict to bytes the event law alone would have
-  // served 200. An unreadable clock (ObservationFreshnessUnread) is FAIL CLOSED: apply_freshness turns it
-  // into a 503 refusal, never a silent current. Every surface STATES the age and the age law's verdict
-  // whether or not its status applies them — `/` says so in its fields while keeping its own status law.
   let verdict = served_observation_verdict(read: read, freshness: freshness, kind: kind, now: now)
   let mark = served_provenance_headers(fields: served_provenance_fields(read: read, surface: served_observation_kind_key(kind: kind), verdict: verdict, now: now))
   let answered = match served_observation_entry_for(read: read, kind: kind) {
@@ -1718,10 +1439,8 @@ fn served_observation_freshness_standing_members(freshness: ServedObservationFre
     ObservationStale { observed_at: _, newest_event_at } =>
       [json_kv(key: "newest_event_at", value: json_string(s: newest_event_at))]
     ObservationStaleByAge { observed_at: _, horizon: horizon } =>
-      // observed_at is already an outer standing member; only the horizon is new here.
       [json_kv(key: "stale_by_age_horizon_secs", value: json_string(s: to_string(second_count(s: horizon))))]
     ObservationUnparseable { observed_at: _ } =>
-      // observed_at is already an outer standing member; the standing word carries the verdict.
       []
     ObservationFreshnessUnread { reason } =>
       [json_kv(key: "reason", value: json_string(s: reason))]
@@ -1743,11 +1462,6 @@ fn served_observation_standing_http_status(read: ServedObservationRead, freshnes
   }
 }
 
-// THE STANDING ROUTE STATES THE SAME ACCOUNT, in its body as well as its fields: this is the surface a
-// reader queries to decide whether the other surfaces may be believed, so the age, the declared horizon
-// it was measured against, the source, the release and the acceptance log it all came from are printed
-// here too. Its STATUS LAW IS ITS OWN (a stale snapshot is a 200 with the stale word, not a 409 — the
-// route reports standing, it does not serve admitted bytes), and this fold changes none of it.
 fn served_observation_standing_response_for_instance(instance: HostDashboardInstance) -> ServeHttpResponse {
   let read = served_observation_read_for_instance(instance: instance)
   let freshness = served_observation_freshness_for_read(read: read, events: served_observation_events_for_instance(instance: instance))

@@ -22,50 +22,12 @@ import gunbc.roadmap.roadmap_dashboard_instance_observe {
 }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 
-// THE COMPLETE-OR-ABSENT CREATE-ONLY WRITE OF GIVEN BYTES ON A DASHBOARD INSTANCE'S TARGET HOST. This is
-// the CommandHost realization of the Filesystem.WriteCreateNew effect contract, NOT a second route beside
-// it: Filesystem has no target transport, and the target host is reached only through typed argv. It has
-// the local realization's shape (extdeps.filesystem.rust_realization: stage under an ALLOCATED name in the
-// target's own directory, publish with one link(2), remove the staging name on every arm), expressed as
-// four modelled argvs:
-//   1. mktemp   -- allocates the staging file beside the target (same filesystem, so the link cannot be
-//                  cross-device);
-//   2. dd conv=fsync -- the payload as stdin into the staging file, synced before it exits;
-//   3. ln       -- hard-links the staging name to the target. ln without -f REFUSES an existing target, so
-//                  the existence test and the publication are one act, and the target name appears with
-//                  all its bytes or not at all: a killed or failed write leaves only the staging name;
-//   4. rm -f    -- removes the staging name on every arm, success included.
-// The payload crosses only as stdin, so no byte of it is shell-parsed or an argv element.
-//
-// CONSUMED (gunbc.design_argument::consumption): DashboardMoveAttemptStateEntries (gunbc.roadmap.roadmap_dashboard_instance_apply)
-// writes every moved attempt-state entry through this function and removes the flat entry only on
-// CreateNewWritten. The declared frontier row this function carried is discharged by that consumer.
-//
-// MID-WRITE FAILURE has no enrolled claim: exercising it needs RLIMIT_FSIZE applied around the run, and no
-// instrument row or claim runner can carry a resource limit. It was shown once by hand (write of ~272 KiB under
-// `ulimit -f 64`: typed refusal, no target, no stage; with dd aimed at the target the same run left a visible
-// target) and is recorded on PR #15416, not here. The missing harness is a claim run with a modelled rlimit.
-//
-// The transport dispatch is gunbc.roadmap.roadmap_dashboard_instance_observe dashboard_target_run, the one
-// dispatch shared with dashboard_target_exec and dashboard_target_probe. The outcome is decided INLINE in
-// dashboard_target_write_create_new, beside the runs it reads: there is no exported fold from an exit code
-// to CreateNewWritten, because one would let any module mint "written" for a write that never ran.
-//
-// THE REFUSAL IS UNCLASSIFIED ON PURPOSE. ln's exit status cannot separate "target exists" from
-// "permission denied", and matching stderr text or probing after the fact would be a heuristic in place of
-// an observation. A caller MUST treat every arm but CreateNewWritten as a refusal and never as success; in
-// particular nothing may be removed on the strength of a write that did not land. CreateNewStagingResidue
-// reports a staging file that could not be removed and says whether the target landed.
-//
-// FOLLOW-UPS (same gap, not covered here): Filesystem.WriteCreateNewWithMode, LinkCreateNew, Write and
-// WriteOwnerOnly have no target-host realization either.
 type DashboardCreateNewOutcome
   = CreateNewWritten
   | CreateNewRefused { exit_code: Int, stderr: String }
   | CreateNewNotDispatched { reason: String }
   | CreateNewStagingResidue { stage: String, landed: Bool, stderr: String }
 
-// One argv, one dispatch. Not a mint of any outcome: it only runs a modelled command on the target.
 fn dashboard_target_run_command(instance: HostDashboardInstance, command: ArgvCommand, mode: DashboardTargetRunMode) -> DashboardTargetRan {
   let argv = argv_words(command: command)
   match first(argv) {

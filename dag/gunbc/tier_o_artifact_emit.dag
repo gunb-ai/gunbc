@@ -67,14 +67,6 @@ fn tier_o_artifact_body(production: GeneratedArtifactProduction) -> TierOArtifac
   }
 }
 
-// A WORKFLOW GITHUB WILL NOT START IS REFUSED HERE, NOT DISCOVERED ON DISPATCH. A workflow file over
-// extdeps.github.actions workflow_file_size_max starts no runs: the dispatch reports startup_failure with
-// no job, and nothing on the required path notices (gunbc.recurring_failure_mode::
-// a_generated_workflow_grows_past_the_size_github_will_start). Every generated workflow's committed
-// bytes are formed in tier_o_artifact_body, header included, so this one check covers all of them. The
-// ceiling is a parameter so a witness can supply a small one; production passes workflow_file_size_max.
-// The limit's scope is its citation's: "each workflow file in the .github/workflows directory". An artifact
-// with a provenance header outside that directory (a script a workflow runs) is not a workflow file.
 fn tier_o_workflow_admitted(a: GeneratedArtifact, committed: String, max: ByteSize) -> TierOArtifactBody {
   if artifact_directory(a: a) != github_actions_workflows_dir || workflow_file_within(content: committed, max: max) {
     TierOArtifactProduced { content: committed }

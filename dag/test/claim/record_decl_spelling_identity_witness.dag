@@ -9,25 +9,6 @@ import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_m
 import v2.std.diagnostic { Accepted, Rejected }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 
-// TWO SPELLINGS OF ONE DECLARATION MUST CARRY ONE SHAPE. `type X { a: A, b: B }` and `type X = { a:
-// A, b: B }` both declare a named record, and before the parse fix this witness defends they
-// produced two different item shapes: the brace form hoisted the fields onto the declaration (Conj,
-// children = fields), the `=` form left them inside an ANONYMOUS record type-expression and gave
-// the declaration no children at all. Downstream that anonymous 2-child Conj is indistinguishable
-// from a positional pair, which is what the Rust emitter rendered it as -- `pub type
-// TranslateFoldAcc = (Rc<Node>, Rc<Node>)` -- while the SAME emitter kept writing `TranslateFoldAcc
-// { source: .., rebuilt: .. }` at construction and `.source`/`.rebuilt` at every read. Accepted
-// with 0 diagnostics; refused by rustc as E0071 plus six E0609 on the 03_ingest board of
-// 2026-08-23. WHY THIS GRAIN AND NOT AN EMIT CHECK: the defect emits no diagnostic, so
-// the deleted Bool emit check (which collapsed a compile to a count of hard diagnostics) was green
-// on both arms and cannot see it; and no builtin returns emitted target text. `decl_facts` returns
-// the parsed declaration itself, which is exactly where the fork lived, so the assertion is made at
-// the grain of the fix rather than two stages downstream of it. WHAT MAKES IT DISCRIMINATING:
-// `concept_decl_node` marshals a NoConnective item to a UNIT node, so on the pre-fix parser the `=`
-// arm resolves its fact and then finds no named child `first` -- red -- while the brace arm is
-// green, and the alias control below is red-if-widened. dissolve-on: never -- permanent regression
-// control for the spelling-identity law in type-declaration position.
-
 data qn_sealed_brace_probe_source: String = "module record_decl_sealed_brace_probe\n\nimport test.fixture.record_decl_spelling.sealed \{ SealedBraceSpelling \}\n\nfn forge() -> SealedBraceSpelling \{\n  SealedBraceSpelling \{ n: 1 \}\n\}\n"
 
 data qn_sealed_equals_probe_source: String = "module record_decl_sealed_equals_probe\n\nimport test.fixture.record_decl_spelling.sealed \{ SealedEqualsSpelling \}\n\nfn forge() -> SealedEqualsSpelling \{\n  SealedEqualsSpelling \{ n: 1 \}\n\}\n"
@@ -53,38 +34,16 @@ test fn empty_equals_spelling_seals_construction_the_same_way() -> CompileFixtur
 }
 
 
-// THE SPECIMEN FIELD FACTS, RE-HOMED ONTO THE KEYED READ (layer-zero repair,
-// gunbc.plans.interpreter_back_doors, node layer-zero-bounded-checks-are-ported-to-the-keyed-read).
-// Three claims -- brace_spelling_carries_its_named_fields, equals_spelling_carries_the_same_named_fields,
-// leaf_alias_is_not_read_as_a_record -- were deleted by layer 0 (#17517, 3839fd3e9b7) because they read
-// the specimens through `decl_facts(pool_roots: ["dag/test/fixture/record_decl_spelling"])`, a pool scan.
-// They asked about THREE NAMED DECLARATIONS in one named home, so the observation is restored onto the
-// keyed read: v2.compiler.module_file_read.home_module_read, which refuses a file whose header names
-// another module. Per witness_one_interface ONE inhabitance claim performs the module's single read of
-// test.fixture.record_decl_spelling.specimens and asserts all three facts through the shared predicate
-// below; the other claims take SUPPLIED observations shaped like the read's output and run the same
-// predicate, so no claim sees a minted population and no home is read twice in this module (each keyed
-// read costs a front-end preparation: keyed-module-reads-prepare-the-front-end-once-per-run). The pool
-// scanner and its witness_support `data` row do not come back.
-
 type SpecimenObservation {
   qualified: String
   fields: List<String>
 }
 
-// Field names anywhere in the declaration subtree: the brace form hoists the field binder onto
-// the declaration, the `=` form leaves it inside an anonymous record type-expression (the layer-0
-// original observed the same via subtree named-child search; see
-// record_decl_spelling_identity_witness.dag.orig:18-19).
 fn node_field_names(n: Node) -> List<String> {
   let own = map(declared_field_list(payload: n), fld => symbol_lexeme(sym: fld.name))
   fold(n.children, init: own, f: fn(acc, e) { concat(acc, node_field_names(n: e.target)) })
 }
 
-// THE SHARED PREDICATE: each of the three named specimens appears exactly once and carries exactly
-// the fields its spelling declares. The alias must resolve and carry NONE: `type X = String` keeps its
-// alias shape, so a consumer that read every `=` form as a record is refused here, which is the
-// red-if-widened control the deleted trio stated.
 fn exactly_one(observations: List<SpecimenObservation>, qualified: String, expected: List<String>) -> Bool {
   let hits = filter(observations, o => o.qualified == qualified)
   count(hits) == 1 && all(hits, o => o.fields == expected)
@@ -96,8 +55,6 @@ fn specimen_facts_hold(observations: List<SpecimenObservation>) -> Bool {
     && exactly_one(observations: observations, qualified: "test.fixture.record_decl_spelling.specimens.RecordDeclLeafAlias", expected: [])
 }
 
-// ONE keyed read of the ONE home, inside the ONE inhabitance claim. An unread or refused home yields no
-// observations, and the predicate's exactly-one arms refuse -- absence is never credited.
 fn specimen_observations() -> List<SpecimenObservation> {
   match dag_prepared_grammar() {
     Rejected { diagnostics: _ } => []
@@ -116,8 +73,6 @@ test fn the_specimen_home_read_carries_named_fields_under_both_spellings() -> Bo
   specimen_facts_hold(observations: specimen_observations())
 }
 
-// SUPPLIED POSITIVE CONTROL: observations shaped exactly like the read's output satisfy the predicate,
-// so the inhabitance claim's green is the read saying what the file says, not a vacuous match.
 fn supplied_specimen_observations() -> List<SpecimenObservation> {
   [
     SpecimenObservation { qualified: "test.fixture.record_decl_spelling.specimens.RecordDeclBraceSpelling", fields: ["first", "second"] },
@@ -130,9 +85,6 @@ test fn the_specimen_predicate_holds_on_supplied_specimen_shaped_observations() 
   specimen_facts_hold(observations: supplied_specimen_observations())
 }
 
-// SUPPLIED NEGATIVE CONTROLS, one per deleted identity, each differing from the positive in one fact:
-// the equals spelling stripped to one field, the alias carrying fields (widened reader), the brace
-// spelling absent (silent drop). The inhabitance claim cannot pass on any of these shapes.
 test fn an_equals_spelling_missing_its_second_field_refuses_the_predicate() -> Bool {
   !specimen_facts_hold(observations: [
     SpecimenObservation { qualified: "test.fixture.record_decl_spelling.specimens.RecordDeclBraceSpelling", fields: ["first", "second"] },
@@ -155,4 +107,3 @@ test fn a_dropped_brace_spelling_refuses_the_predicate() -> Bool {
     SpecimenObservation { qualified: "test.fixture.record_decl_spelling.specimens.RecordDeclLeafAlias", fields: [] }
   ])
 }
-

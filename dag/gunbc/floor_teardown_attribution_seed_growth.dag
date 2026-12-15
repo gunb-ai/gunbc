@@ -4,23 +4,6 @@ import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 import gunbc.seed_growth { SeedGrowthJustification }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-// FORWARD-FREEZE RECEIPT for the floor's teardown instrument. Authored because
-// gunbc.seed_growth_admission seed_growth_forward_freeze_policy_note makes unenumerated hand growth
-// in src/v1 a stop-line, and this change adds one hand function to cli_run plus a two-line ordering
-// change in claim_executor's main. Requested by review 68459 on gunbc#11712, which read the PR body
-// as carrying no checkable receipt for the growth -- correctly.
-//
-// WHY IT IS RUST AND NOT .dag, which is the question this receipt exists to answer. The subject is
-// the SEED PROCESS'S OWN EXIT. What it measures is the cost of dropping thread-local state owned by
-// v1_compiler.cli_run -- PROCESS_RESOLVE_INDEX and its store, the scope and closure memos -- and
-// those carriers have no substrate representation at all. A .dag fold cannot observe a Rust
-// destructor, so a modeled instrument here would be a second account of a cost it cannot see.
-//
-// WHAT IS NOT NETTED. claim_executor's main gains one call and one `let` binding that makes the
-// terminal-receipt emission explicit rather than tail-positional: ExistingSeedItemModified under
-// gunbc.seed_growth_admission SeedGrowthChangeDisposition. The binding changes evaluation ORDER
-// deliberately -- the receipt is emitted before the instrument runs -- and changes no caller's
-// observable result.
 data floor_teardown_attribution_seed_growth_justification: SeedGrowthJustification = SeedGrowthJustification {
   hand_authored_declarations: [
     DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "release_process_caches_at_exit", field: WholeDeclaration },

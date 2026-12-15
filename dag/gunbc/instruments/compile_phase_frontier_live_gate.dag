@@ -28,34 +28,6 @@ import gunbc.instruments.emission_entry_instrument {
   emission_report_text
 }
 
-// THE GATE VERB FOR THE LIVE TREE. `gunbc.self_host_compile_phase_frontier` ratchets the persisted
-// receipt series against itself; this actuator supplies the tree as the current row so a regression
-// reddens when it is introduced rather than when someone next authors a receipt.
-//
-//   gunbc run --source-root dag --source-root src/v2 \
-//     --entry dag/gunbc/instruments/compile_phase_frontier_live_gate.dag --function check \
-//     --arg report=/tmp/live-frontier.tsv
-//
-// THE EXIT STATUS ANSWERS ABOUT THE SUBJECT, WHICH IS THE ONE PLACE THIS DIFFERS FROM THE
-// INSTRUMENT IT CALLS. `gunbc.instruments.emission_entry_instrument` `measure` deliberately reports whether the
-// INSTRUMENT completed, because an observation that found errors is a successful observation. A
-// gate is the other question, so here a regression, a non-validating series and a measurement that
-// could not be taken ALL exit nonzero. Nothing about being unable to measure widens to a pass.
-
-// The profile and feature selection are not read from the host because nothing on the host carries
-// them: they are properties of the invocation `measure_entry_emission` makes, and the authority for
-// that invocation is `cargo.Build.CheckManifestMessages` — a default-profile `cargo check` with no
-// feature selection. Spelling them here as the receipts spell them is what lets the comparability
-// check refuse when a future instrument change silently moves either.
-//
-// THE TARGET IS THE SAME KIND OF FACT, AND USED NOT TO BE TREATED AS ONE. It was read from rustc's
-// host triple while the measured `cargo check` passed no `--target`, so the environment could select
-// another target through `CARGO_BUILD_TARGET` or cargo configuration and the receipt would still
-// record the host. Two censuses taken under different effective targets then compare as equal epochs
-// and this gate could report Held across them. `gunbc.instruments.emission_entry_instrument measure_cargo_half`
-// now PINS the triple on the invocation and refuses when it cannot read one, so the host reading
-// below names the target that was actually compiled rather than assuming the two agree. Found by
-// review on gunbc#9857.
 data live_gate_invocation_profile: String = "check/dev"
 
 data live_gate_entry: String = "src/v2/compiler/compile.dag"
@@ -64,9 +36,6 @@ type ToolchainReadingAttempt
   = ToolchainRead { reading: LiveToolchainReading }
   | ToolchainUnread { cause: String }
 
-// The receipt's rustc identity is COMPOSED from rustc's own keyed verbose report rather than
-// matched loosely against it. Every field is read by key, and a key rustc stops emitting yields
-// Absent and refuses the reading — the composition can fail, and it cannot fail quietly.
 fn compose_rustc_identity(stdout: String) -> String? {
   match rustc_version_verbose_field(stdout: stdout, key: "commit-hash") {
     Absent => none
@@ -136,10 +105,6 @@ fn write_gate_report(report: String, m: EmissionMeasurement, verdict_text: Strin
   ).success
 }
 
-// THE ACTUATOR NO LONGER DECIDES WHAT A MEASUREMENT MEANS. It hands the measurement to the pure
-// entry point and reports the verdict it gets back. That split is why deleting the measurement call
-// here cannot green anything: there would be no EmissionMeasurement to hand over, and the gate's
-// only other constructor for an observation does not exist.
 fn adjudicate(report: String, m: EmissionMeasurement, reading: LiveToolchainReading) -> ProcessExit {
   let verdict = live_tree_verdict_for_measurement(
     standing: current_compile_phase_frontier_standing(),

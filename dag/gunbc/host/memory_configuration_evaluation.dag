@@ -29,9 +29,6 @@ import gunbc.host.host_memory_qualification {
   BootReachedOperatingSystem, BootOutcomeUnobserved,
 }
 
-// Possible delivery conflicts are not claims that an undelivered unit failed.
-// A certain conflict carries both exact positions, catalog identities, variant
-// identities and bytes, with the observing receipt that bounds applicability.
 type MemoryCounterexample
   = MemoryPackageConflict {
       left: PositionedMemoryModule, right: PositionedMemoryModule,
@@ -60,8 +57,6 @@ type MemoryUnknownFact
   | MemoryCapacityMissing { dimm: PositionedMemoryModule }
   | MemoryPopulationRoleUnresolved { refusal: MtCollinsPopulationRoleRefusal }
 
-// The carrier is std.goal_assessment's outcome algebra, specialized only in
-// payload. A missing collector is not a successful empty observation.
 type MemoryObligationResult {
   obligation: MemoryOperatingObligation
   assessment: GoalAssessment<List<DeclarationRef>, MemoryCounterexample, MemoryUnknownFact, NonEmptyStr>
@@ -107,9 +102,6 @@ fn memory_position_precedes(a: MemoryPosition, b: MemoryPosition) -> Bool {
     || (a.controller == b.controller && a.slot < b.slot)))
 }
 
-// One read retains every accepted finding and every failed observation. A
-// failed/foreign receipt cannot prove a comparison; an independent applicable
-// receipt can still answer it. No receipt is selected merely by list order.
 type MemoryMixtureEvidenceRead {
   findings: List<MemoryMixtureFinding>
   unavailable: List<MemoryUnknownFact>
@@ -198,8 +190,6 @@ fn memory_package_facts(configuration: MemoryConfiguration, read: MemoryMixtureE
   }
 }
 
-// Coverage is a union of valid witnessed scopes, not the first receipt's scope.
-// A passed socket-0 check cannot silently answer the socket-1 question.
 fn memory_firmware_scope_facts(configuration: MemoryConfiguration, read: MemoryMixtureEvidenceRead) -> MemoryCheckFacts {
   let coverage = fold(configuration.population, init: memory_empty_facts, f: (acc, dimm) =>
     if any(read.findings, finding => configuration.platform == finding.configuration.platform
@@ -218,8 +208,6 @@ fn memory_placement_facts(configuration: MemoryConfiguration) -> MemoryCheckFact
   }
 }
 
-// The production join accepts the authority's complete standing; an unresolved
-// pair never becomes a partial roster or a fabricated connector conflict.
 fn memory_placement_from_roles(configuration: MemoryConfiguration, standing: MtCollinsChannelPopulationRoleStanding) -> MemoryCheckFacts {
   match standing {
     PopulationRolesRefused { refusals } => MemoryCheckFacts {
@@ -384,8 +372,6 @@ type MemoryConfigurationAssessment {
   results: List<MemoryObligationResult>
 }
 
-// No caller-supplied list can omit the minimum operating questions. Every
-// required row is actually dispatched, including unsupported additional models.
 fn evaluate_memory_configuration(configuration: MemoryConfiguration, evidence: MemoryEvaluationEvidence, additional: List<MemoryOperatingObligation>) -> MemoryConfigurationAssessment {
   let required = concat(memory_operating_obligations, additional)
   let mixture_read = memory_read_mixture_findings(evidence: evidence)

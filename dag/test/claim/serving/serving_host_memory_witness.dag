@@ -59,7 +59,6 @@ fn is_fits(v: ServingMemoryVerdict) -> Bool {
   match v { ServingMemoryFits { spare: _ } => true  _ => false }
 }
 
-// h11 with every engine's swap cap set to zero and nothing else changed.
 fn h11_without_swap() -> ServingDedicatedHostMemory {
   let h = host_6ce85c_serving_memory_observed
   ServingDedicatedHostMemory {
@@ -82,7 +81,6 @@ fn fixture_engine(name: String, cache: ByteSize, base: ServingMemoryReading) -> 
   }
 }
 
-// A four-engine h11 with every figure read: 12 GiB caps, no swap, a 6 GiB base and a given cache each.
 fn h11_four_engines(cache: ByteSize, base: ServingMemoryReading) -> ServingDedicatedHostMemory {
   let h = host_6ce85c_serving_memory_observed
   ServingDedicatedHostMemory {
@@ -98,13 +96,10 @@ fn h11_four_engines(cache: ByteSize, base: ServingMemoryReading) -> ServingDedic
   }
 }
 
-// THE RULE FIRES ON WHAT RUNS TODAY: h11's engines are each allowed 32 GiB of swap, past the 2 GiB bound.
 test fn witness_h11_as_launched_is_refused_for_swap() -> Bool {
   is_may_swap(v: serving_host_memory_verdict(h: host_6ce85c_serving_memory_observed))
 }
 
-// WITH SWAP REMOVED, THE SAME LAYOUT IS OVER BUDGET: six 16 GiB caps plus the 47 GiB locked weights exceed
-// 110 GiB, and that is shown while the host overhead and engine bases are still unread.
 test fn witness_h11_without_swap_is_oversubscribed() -> Bool {
   is_oversubscribed(v: serving_host_memory_verdict(h: h11_without_swap()))
 }
@@ -114,14 +109,10 @@ test fn witness_four_engine_layout_fits_and_its_overfull_twin_does_not() -> Bool
     && is_over_cap(v: serving_host_memory_verdict(h: h11_four_engines(cache: shm_gib(n: 7), base: shm_read(b: shm_gib(n: 6)))))
 }
 
-// A LAYOUT THAT WOULD FIT IS NOT CALLED FITS WHILE A FIGURE IT STANDS ON IS UNREAD.
 test fn witness_unread_base_is_undetermined_not_fits() -> Bool {
   is_undetermined(v: serving_host_memory_verdict(h: h11_four_engines(cache: shm_gib(n: 5), base: ServingMemoryUnread { reason: "base unread" as NonEmptyStr })))
 }
 
-// FEWER ENGINES, MORE CACHE EACH; TOO MANY ENGINES, NONE. With h11's RAM and locked weights, a 4 GiB host
-// allowance and an 8 GiB engine base: six engines leave under 2 GiB each, four leave over 5 GiB, and a 10
-// GiB base leaves six engines nothing at all.
 test fn witness_cache_allowance_trades_engines_for_warm_sessions() -> Bool {
   let ram = kibibyte_to_byte_size(k: kibibyte(count: 115192288))
   let shared = host_6ce85c_serving_memory_observed.shared_resident
@@ -140,14 +131,12 @@ test fn witness_cache_allowance_trades_engines_for_warm_sessions() -> Bool {
   }
 }
 
-// AN 8 GiB, 6-SLOT ENGINE KEEPS FIVE 80K SESSIONS WARM AND THREE 176K ONES.
 test fn witness_warm_sessions_of_an_h11_engine() -> Bool {
   let e = host_6ce85c_engine_as_launched(bus: "87")
   is_present_count(x: engine_warm_sessions(e: e, cost: strata_iq3_s_snapshot_cost, context: token_count(count: 80000)), n: 5)
     && is_present_count(x: engine_warm_sessions(e: e, cost: strata_iq3_s_snapshot_cost, context: token_count(count: 176183)), n: 3)
 }
 
-// THE SNAPSHOT COST IS AN UPPER ENVELOPE OF WHAT THE ENGINE ACTUALLY PARKED (the four h11 log readings).
 test fn witness_snapshot_cost_covers_observed_parks() -> Bool {
   let cost = strata_iq3_s_snapshot_cost
   byte_size_count(b: conversation_snapshot_bytes(cost: cost, context: token_count(count: 5701))) >= 405726684
@@ -156,12 +145,6 @@ test fn witness_snapshot_cost_covers_observed_parks() -> Bool {
     && byte_size_count(b: conversation_snapshot_bytes(cost: cost, context: token_count(count: 176183))) >= 2420042020
 }
 
-// THE SHARED-HOST ROWS NAME WHAT IS UNREAD, AND AN UNREAD CACHE KEEPS NOTHING WARM; srv4's row is read in
-// full, and srv3 now reads three of its six figures after the 2026-11-09 mmap+cap hand change (the service MemoryHigh
-// cap, the conversation cache, the slots) and states the remaining two -- the base (derived from the live batch-8
-// anon total, the loaded-and-idle anon being the read obligation) and the swap limit (the no-swap convention taken
-// from srv4/h11) -- as bets with read obligations, not gaps, so nothing in srv3's row is left unread. srv1 still
-// names one unread figure.
 test fn witness_shared_host_rows_name_their_unread_figures() -> Bool {
   serving_engine_missing(e: srv1_vllm_engine_memory).length() == 1
     && serving_engine_missing(e: srv3_strata_engine_memory).length() == 0
@@ -169,27 +152,13 @@ test fn witness_shared_host_rows_name_their_unread_figures() -> Bool {
     && !is_absent_count(x: engine_warm_sessions(e: srv4_serving_engine_memory, cost: strata_iq3_s_snapshot_cost, context: token_count(count: 80000)))
 }
 
-// SRV1'S ENGINE RECORD CITES THE LAUNCH SHAPE IT DESCRIBES — IT NO LONGER ANSWERS FOR THE KV RAM TIER.
-// Until class B4 this row carried its own LMCache L1 figure (100 GB, read 2026-10-30 off
-// ~/strata-test/srv1_lil_serve.sh) and its own container cap (130g), while gunbc.serving.srv1_serving_replica_layout
-// rendered `LMCACHE_L1_GB=12` and `--memory=32g` into the container that actually booted. Two answers to one
-// question, and the row nobody rendered from was the one that read "the engine's cache is 100 GB". Both figures
-// are CITED from the rows that decide them now, so this record moves with the launch shape or not at all.
-// (serving_replica_configuration and serving_replica_profile read the tier through this record, which is why
-// the copy mattered: they were being shown a number no renderer had ever emitted.)
 test fn the_srv1_engine_record_cites_the_launch_shape_it_describes() -> Bool {
   let e = srv1_vllm_engine_memory
   serving_reading_bytes_or_zero(r: e.conversation_cache) == srv1_lmcache_l1_bytes
-    // the authority is typed in the unit the engine's knob takes it in (review 98748), and the record
-    // cites the bytes that row derives -- a unit carried only in a name would let this line stay true
-    // while the unit silently moved
     && gibibyte_count(g: srv1_lmcache_l1_configured) == 48
     && byte_size_count(b: srv1_lmcache_l1_bytes) == 48 * 1073741824
     && serving_reading_bytes_or_zero(r: e.memory_cap) == srv1_replica_container_memory_cap
     && serving_reading_bytes_or_zero(r: e.memory_max) == srv1_replica_container_memory_cap
-    // docker's --memory-swap equals --memory, so the ceiling is absolute: no swap allowance, and the cap the
-    // host budget charges the pair against is the same row.
     && byte_size_count(b: serving_reading_bytes_or_zero(r: e.swap_cap)) == 0
     && byte_size_count(b: srv1_lmcache_l1_bytes) > 0
 }
-

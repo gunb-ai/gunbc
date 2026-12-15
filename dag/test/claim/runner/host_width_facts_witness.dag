@@ -47,9 +47,6 @@ fn derived_count(s: HostRunnerDeploymentStanding) -> Int {
   }
 }
 
-// THE RECORD IS THE CHAIN'S WHOLE INPUT: supplying srv3's own facts reproduces the keyed answer on
-// both the width and the placement standing, so the production route and the supplied route are
-// one computation (this executes the real producer, host_width_facts, for every enrolled host).
 test fn host_width_facts_supplied_record_reproduces_the_keyed_route() -> Bool {
   all([operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4], h =>
       width_or_minus_one(r: committed_width_of(f: host_width_facts(host: h)))
@@ -58,9 +55,6 @@ test fn host_width_facts_supplied_record_reproduces_the_keyed_route() -> Bool {
       == derived_count(s: host_deployment_standing(offer: srv3_offer, control_plane_placement: fabric_control_plane_placement))
 }
 
-// THE DISCRIMINATING RED: A SUPPLIED FACT REACHES THE DECISION. The same srv3 offer with its usable
-// RAM supplied as unmeasured refuses on that axis, and with half its measured RAM derives a strictly
-// smaller width -- neither is reachable through the keyed tables, which is the point of the record.
 test fn host_width_facts_RED_supplied_usable_ram_moves_the_standing() -> Bool {
   let real = host_width_facts(host: operator_host_srv3)
   let full = derived_count(s: host_deployment_standing_given(offer: srv3_offer, facts: real, control_plane_placement: fabric_control_plane_placement))
@@ -82,7 +76,6 @@ test fn host_width_facts_RED_supplied_usable_ram_moves_the_standing() -> Bool {
     && unmeasured_refuses
 }
 
-// A/B PROBE: the committed width of every enrolled host, rendered, for comparison against main.
 fn host_width_facts_probe_widths() -> String {
   join(map([operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4], h =>
     concat(h as String, "=", to_string(width_or_minus_one(r: gunbc_runner_committed_width(host: h))))), " ")

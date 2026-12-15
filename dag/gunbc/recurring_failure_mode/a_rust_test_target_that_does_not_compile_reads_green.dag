@@ -6,23 +6,9 @@ import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, Recurri
 import gunbc.guarantee_rung { MechanicallyPreventable }
 import gunbc.rung_climb { ClimbableButUnbuilt }
 
-// A RUST TEST MODULE CAN SIT IN THE SEED UNBUILDABLE AND NO REQUIRED CHECK CAN SAY SO. Found 2026-10-29
-// by the manager's own directive, while a v1 seed repair (the iterative `Value` release, PR #15360) was
-// being measured: the PR's Rust evidence is tests, and the first thing that ever compiled those tests
-// was a manual `cargo test --no-run` on the shared runner. Filed here at the manager's direction
-// (tidy-ant-251, 2026-10-29) as its own row, kept out of that PR because the invalid state is about the
-// required path and that PR is about the interpreter. CI scope belongs to Manager 2, and the gate step
-// is crisp-bee-97's to build; this row files the class and names the trigger, and builds nothing.
-
 data a_rust_test_target_that_does_not_compile_reads_green: RecurringFailureMode = RecurringFailureMode {
   identity: "a_rust_test_target_that_does_not_compile_reads_green" as NonEmptyStr,
 
-  // FOUND SILENTLY WRONG, SO NOT ON THE LADDER AT ALL. The state reports nothing: no refusal, no failing
-  // test, no diagnostic on any required surface. A failing test at least speaks; an unbuildable test
-  // target does not exist as far as the required path is concerned, and silent wrongness is below the
-  // ladder rather than a rung on it. The ceiling is MechanicallyPreventable, not aspirational: one
-  // required step that compiles the test target refuses the state at the earliest boundary that cannot
-  // be justified, which is where gunbc.design_argument::earliest_unjustified_boundary puts the fix.
   rung: RungRead {
     found_at: FoundBelowTheLadder,
     standing: BelowCeiling {

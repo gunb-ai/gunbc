@@ -1,18 +1,5 @@
 module test.claim.fleet.fleet_converge_hostname_converge_emitter_witness
 
-// THE HOSTNAME CONVERGE JOB, READ AT ITS CONSTRUCTOR (gunbc.plans.fleet_machine_authority P8a acceptance).
-// Every job-level leg reads `fleet_converge_hostname_converge_job()`, the real constructor the workflow's job
-// list calls, so the value is the emitter's own and not a hand-written Job. That the workflow actually carries
-// this job, and the properties that hold over the whole file, are the inhabitance claims in
-// test.claim.fleet.fleet_converge_hostname_converge_workflow_witness; building every job here once per leg
-// re-executed production no leg was about (gunbc.design_argument::witness_one_interface).
-//
-// THE PEER RUNS-ON IS THE CLAIM WITH TEETH. Every other host-scoped job in this workflow is pinned to
-// `github.event.inputs.host` — the machine it converges. That pin is fatal for a rename: the job that
-// renames a host cannot depend on a runner label the rename retires. So this job must be scheduled on the
-// PEER, and a witness that let `host` into its runs-on would have passed the very bug the mode exists to
-// avoid.
-
 import std.types { Bool, List, String }
 import std.algebra { string_contains }
 import std.optional { Absent, Present }
@@ -98,9 +85,6 @@ fn step_named(job: Job, name: String) -> Step? {
   }
 }
 
-// fleet_converge_hostname_converge_job() now yields Outcome<Job>; unwrap the accepted job at an arm value
-// (the position the checker resolves) and delegate to step_named. A refused job yields none, so the caller's
-// `Absent => false` arm makes the witness fail closed rather than pass over a missing committed job.
 fn step_named_in(job_o: Outcome<Job>, name: String) -> Step? {
   match outcome_accepted_value(job_o) {
     Present { value: job } => step_named(job: job, name: name)
@@ -122,10 +106,6 @@ fn step_if_text(step: Step) -> String {
   }
 }
 
-// THE RETYPED PRODUCERS YIELD Outcome<Step>. The type checker's floor defect accepts an Outcome<Step> where a
-// Step is declared, so handing one straight to step_name_text/step_if_text does NOT error — the RunStep match
-// simply misses and returns the empty string, silently. Unwrap the accepted step first; a refusal yields the
-// empty text so an assertion over it fails closed rather than passing on a fabricated blank.
 fn step_name_of(step_o: Outcome<Step>) -> String {
   match outcome_accepted_value(step_o) {
     Present { value: step } => step_name_text(step: step)
@@ -140,9 +120,6 @@ fn step_if_of(step_o: Outcome<Step>) -> String {
   }
 }
 
-// A _of helper yields "" on a refusal, so a POSITIVE assertion (contains/==) over it fails closed — but a
-// NEGATIVE one (!=, !contains, count == 0) would pass vacuously against the blank. Any such assertion must
-// first require the step actually emitted. This is that guard.
 fn is_accepted_step(step_o: Outcome<Step>) -> Bool {
   match outcome_accepted_value(step_o) {
     Present { value: _ } => true
@@ -167,10 +144,6 @@ fn concurrency_group_text(job: Job) -> String {
   }
 }
 
-// fleet_converge_hostname_converge_job() yields Outcome<Job>; the Job-typed readers above need a real Job.
-// Unwrap the accepted job at an arm value (the position the checker resolves), and a refusal yields the empty
-// text/list so a POSITIVE assertion over it fails closed. A NEGATIVE assertion (job.runner / job.needs) is
-// wrapped in its own arm instead, so a refused job cannot pass vacuously over a blank.
 fn runs_on_text_of(job_o: Outcome<Job>) -> String {
   match outcome_accepted_value(job_o) {
     Present { value: job } => runs_on_text(job: job)
@@ -215,9 +188,6 @@ fn dispatch_row_exists(name: String) -> Bool {
 }
 
 
-// THE MODE EXISTS IN THE ROSTER AND WIRES TO THE SUBJECT'S OWN STRING. The wire is held by
-// gunbc.host.host_hostname_converge, so a mode that drifted from the module that owns it is caught here
-// rather than in a dispatch that silently selects nothing.
 test fn the_mode_is_rostered_and_wires_to_the_subject_string() -> Bool {
   any(fleet_converge_workflow_modes, m => fleet_converge_workflow_mode_wire(mode: m) == hostname_converge_mode)
 }
@@ -226,7 +196,6 @@ test fn the_mode_names_a_job_of_its_own() -> Bool {
   fleet_converge_mode_job_id(mode: HostnameConverge) == hostname_converge_job_id
 }
 
-// THE EMITTED WORKFLOW GAINED THE JOB, and the job is scheduled on the PEER rather than on the target.
 test fn the_emitter_produces_the_peer_run_job() -> Bool {
   let job = fleet_converge_hostname_converge_job()
   runs_on_text_of(job_o: job) != ""
@@ -234,25 +203,16 @@ test fn the_emitter_produces_the_peer_run_job() -> Bool {
 
 test fn the_job_runs_on_the_executing_peer_not_on_the_target() -> Bool {
   let job = fleet_converge_hostname_converge_job()
-  // For this mode the dispatch's `host` field IS the peer -- the machine the job runs on. So the pin must
-  // read that field and must NOT read `subject_host`, which is the machine being renamed. Swap the two and
-  // the mode renames the peer it was sent to run from, a machine nobody asked it to touch.
   string_contains(s: runs_on_text_of(job_o: job), pattern: "github.event.inputs.host")
     && !string_contains(s: runs_on_text_of(job_o: job), pattern: "github.event.inputs.subject_host")
     && string_contains(s: runs_on_text_of(job_o: job), pattern: hostname_converge_peer_input_name as String)
 }
 
-// THE PEER PIN IS THIS WORKFLOW'S STANDARD HOST PIN, not a scheduling expression of the mode's own: the peer
-// is the `host` field, so the mode needs no new runner data either. If the mode ever grows its own runner
-// expression this leg says so, and someone has to justify why the standard pin no longer describes where the
-// job runs.
 test fn the_peer_pin_is_the_standard_host_pin() -> Bool {
   let job = fleet_converge_hostname_converge_job()
   runs_on_text_of(job_o: job) == fleet_converge_host_runner_expression
 }
 
-// THE JOB IS PINNED TO A LABEL EXPRESSION, not a static label list: a static list would name a machine in
-// the workflow, which is what this program retires.
 test fn the_peer_pin_is_an_expression_over_the_dispatch() -> Bool {
   match outcome_accepted_value(fleet_converge_hostname_converge_job()) {
     Absent => false
@@ -264,7 +224,6 @@ test fn the_peer_pin_is_an_expression_over_the_dispatch() -> Bool {
   }
 }
 
-// THE FOUR STEPS ARE THERE, IN ORDER, AND THE WRITE IS BEHIND A CHOICE THE DISPATCH HAS TO MAKE.
 test fn the_job_carries_plan_apply_read_back_and_adopt() -> Bool {
   let job = fleet_converge_hostname_converge_job()
   any(step_names_of(job_o: job), n => string_contains(s: n, pattern: "dry plan"))
@@ -283,12 +242,6 @@ test fn the_plan_and_read_back_steps_run_with_the_mode_and_the_apply_does_not() 
   }
 }
 
-// ONE MUTATION DOMAIN PER HOST -- AND THIS MODE'S HOST IS NOT ITS EXECUTOR. The host-domain authority keys
-// on `github.event.inputs.host`, which for every other mode is both the executor and the machine acted upon.
-// Here the executor is the peer, so a job grouped on it would let a hostname converge of srv2 and some other
-// mode's mutation of srv2 run AT THE SAME TIME -- two jobs changing one machine's identity concurrently, the
-// one race the group exists to stop. The group must therefore carry the machine being RENAMED, under the same
-// prefix every host mutation uses so the strings actually collide.
 test fn the_job_is_grouped_against_mutations_of_the_host_it_renames() -> Bool {
   let job = fleet_converge_hostname_converge_job()
   let group = concurrency_group_text_of(job_o: job)
@@ -298,10 +251,6 @@ test fn the_job_is_grouped_against_mutations_of_the_host_it_renames() -> Bool {
     && group == fleet_converge_host_mutation_group_for(field: hostname_converge_target_input_name)
 }
 
-// A CLAUSE OF THE SHARED GROUP IS AN EXPRESSION, NEVER AN INTERPOLATION. Every mode's domain clause is spliced
-// inside the converge job's one `${{ ... }}` group, so a clause carrying its own `${{` makes the whole workflow
-// file one GitHub refuses to parse -- every mode stops dispatching, not only this one. Asserted over every mode,
-// because the clause fold is shared and the next arm to compose a group can make the same mistake.
 test fn no_mode_domain_clause_nests_an_interpolation_inside_the_shared_group() -> Bool {
   all(fleet_converge_workflow_modes, m => !string_contains(s: fleet_converge_arm_domain_clause(mode: m), pattern: "${{"))
     && string_contains(
@@ -310,12 +259,6 @@ test fn no_mode_domain_clause_nests_an_interpolation_inside_the_shared_group() -
     )
 }
 
-// THE DOMAIN FOLD SAYS SO TOO, and its arm names the very field the job groups on. A mode whose job sets its
-// own group while the fold still calls it ExecutorDomain is a mode whose classification has gone stale, and
-// the next job added for it would inherit the wrong serialization. There is ONE arm for this shape
-// (`TargetHostDomain { field }`) and the field is data, so the leg asks the arm which row carries the machine
-// -- and the row has to be one the workflow actually declares, which is why the field name is checked against
-// the roster rather than assumed.
 test fn the_mode_declares_the_target_domain_naming_the_host_it_renames() -> Bool {
   (match fleet_converge_mode_mutation_domain(mode: HostnameConverge) {
     TargetHostDomain { field: f } =>
@@ -329,10 +272,6 @@ test fn the_mode_declares_the_target_domain_naming_the_host_it_renames() -> Bool
     )
 }
 
-// THE ACT ROW IS OPT-IN: not required, and no default. A dispatch that never touches the field -- `gh workflow
-// run fleet-converge -f mode=hostname_converge`, or an API dispatch supplying nothing -- therefore carries no
-// word, and a run with no word plans and reads back but cannot write or move a baseline. If a default ever
-// appears on this row, a plain dispatch of the mode would actuate by omission.
 fn row_is_opt_in_without_a_default(name: String) -> Bool {
   match filter(fleet_converge_dispatch_inputs, r => r.name == name).first() {
     Absent => false
@@ -355,9 +294,6 @@ test fn the_act_row_carries_no_default_and_asks_for_nothing() -> Bool {
   row_is_opt_in_without_a_default(name: hostname_converge_act_input_name as String)
 }
 
-// THE APPLY IS DOUBLY GATED: the mode, AND an actuating word on the one shared act field. A mode selection
-// alone must not be enough to rename a machine -- and neither half may be dropped: a gate that lost the mode
-// half would run an apply on any dispatch that happened to send `converge` for some other mode's form.
 test fn the_apply_step_is_locked_behind_the_act_word() -> Bool {
   match step_named_in(job_o: fleet_converge_hostname_converge_job(), name: step_name_of(step_o: fleet_converge_hostname_converge_apply_step())) {
     Absent => false
@@ -392,8 +328,6 @@ test fn the_apply_step_is_locked_behind_the_act_word() -> Bool {
   }
 }
 
-// THE RE-ADOPT HAS ITS OWN GATE, separate from actuation: moving the committed baseline is a different
-// authority from writing a hostname, and one dispatch must not reach both by meaning one of them.
 test fn the_readopt_step_is_locked_behind_its_own_choice() -> Bool {
   match step_named_in(job_o: fleet_converge_hostname_converge_job(), name: step_name_of(step_o: fleet_converge_hostname_converge_readopt_step())) {
     Absent => false
@@ -411,9 +345,6 @@ test fn the_readopt_step_is_locked_behind_its_own_choice() -> Bool {
           "",
         ),
       )
-        // ONE FIELD, THREE WORDS, TWO LOCKS. The re-adopt's condition must not be reachable by the words that
-        // unlock the hostname write: an operator who meant to re-adopt a baseline would rename a machine as
-        // well, and the whole reason the two are separate locks is that they are separate authorities.
         && !string_contains(
           s: step_if_text(step: readopt),
           pattern: join(
@@ -430,13 +361,6 @@ test fn the_readopt_step_is_locked_behind_its_own_choice() -> Bool {
   }
 }
 
-// THE MODE DECLARES NO DISPATCH INPUT OF ITS OWN. That is a ceiling, not a style: GitHub admits at most
-// extdeps.github.actions workflow_dispatch_max_inputs inputs on one workflow_dispatch, and past it GitHub
-// refuses to register the FILE, so every mode in fleet-converge stops being dispatchable rather than just
-// this one. The roster was already at that number when P8a arrived, so the mode's four rows (peer, direction,
-// confirm, readopt) had to become reads of fields the workflow already declares for the same roles. This leg
-// goes red if the old rows come back, if a field the mode reads is renamed out from under it, or if the
-// roster leaves the ceiling.
 test fn the_mode_adds_no_input_and_the_roster_stays_inside_the_ceiling() -> Bool {
   !dispatch_row_exists(name: "hostname_converge_peer")
     && !dispatch_row_exists(name: "hostname_converge_direction")
@@ -448,11 +372,6 @@ test fn the_mode_adds_no_input_and_the_roster_stays_inside_the_ceiling() -> Bool
     && count(fleet_converge_dispatch_inputs) <= workflow_dispatch_max_inputs
 }
 
-// A ROSTER OVER THE CEILING IS A BUILD FAILURE, NOT A BROKEN DISPATCH (the RED control). The refusal used to
-// compare this module's own roster inline, which sits exactly on the limit -- so no input could ever reach
-// the refusing branch, and loosening the comparison could not be made red. A roster now comes in as a
-// parameter: hand it one row more than GitHub admits and the emitter must refuse, naming the rows it was
-// given and the authority that owns the number.
 test fn a_roster_of_twenty_six_makes_the_emitter_refuse_and_name_the_rows() -> Bool {
   let over = concat(
     fleet_converge_dispatch_inputs,
@@ -478,12 +397,6 @@ test fn a_roster_of_twenty_six_makes_the_emitter_refuse_and_name_the_rows() -> B
   }
 }
 
-// ...and the roster the workflow actually declares is the POSITIVE CONTROL: the same call and the same
-// authority, no refusal, and the emitted file still carries this mode's job. Without it the RED leg above
-// would prove only that the function refuses everything. The boundary is taken RELATIVE to the real roster
-// (one row more than it has today, one row less than GitHub admits), so the control keeps testing the
-// boundary if the roster changes size -- and the roster sits exactly ON the cap today, which is the whole
-// reason this mode declares no input of its own.
 test fn the_declared_roster_is_admitted_and_still_emits_the_mode() -> Bool {
   match outcome_accepted_value(fleet_converge_workflow_of()) {
     Absent => false
@@ -495,13 +408,6 @@ test fn the_declared_roster_is_admitted_and_still_emits_the_mode() -> Bool {
   }
 }
 
-// THE JOB WAITS ON THE RELEASE BINS, which is what lets it run on a peer that has no checkout of its own
-// to build from.
-// The job must wait for the release-pack producer before it touches a host, or its steps run a binary that
-// has not been built yet. Asserted THROUGH THE DECLARATION, not through a name: `fleet_converge_release_bins_job_id`
-// is `"build"`, and this leg had the literal "release-bins" -- the prose word for the job, not its id -- so it was
-// red against a correct edge row. A leg that spells an id instead of reading the function that owns it is the same
-// defect class as the mode reading its target out of the wrong input row.
 test fn the_job_needs_the_release_bins_job() -> Bool {
   any(
     fleet_converge_job_needs(id: fleet_converge_mode_job_id(mode: HostnameConverge)),
@@ -509,10 +415,6 @@ test fn the_job_needs_the_release_bins_job() -> Bool {
   )
 }
 
-// The row is not the emission. This asserts the SAME fact on the emitted job, so an emitter that dropped the
-// `needs` field -- or a mode job id that no longer matches its edge row, which now makes the job build a typed
-// refusal (Outcome::Rejected) rather than shipping a job -- is red here rather than shipping a job that downloads
-// a release pack nobody built. A refused job build reads as "no accepted job", which is not this fact.
 test fn the_emitted_job_needs_the_release_pack_producer() -> Bool {
   match outcome_accepted_value(fleet_converge_hostname_converge_job()) {
     Absent => false
@@ -520,19 +422,6 @@ test fn the_emitted_job_needs_the_release_pack_producer() -> Bool {
   }
 }
 
-
-// ───────────────────────────────────────────────────────────────────────────────────────────────
-// THE STEP ENV IS PART OF THE MODE'S CONTRACT (review 93449).
-// The emitted `if:` on the apply step is not the only lock on actuation: the apply entry re-reads the
-// confirm variable from its ENVIRONMENT as a second check, and the independent read-back goes red on an
-// unchanged name only when it knows actuation was confirmed. Both read it from the environment, so an
-// omitted `kv` line does not fail anything visible -- it degrades the mode into one that refuses to apply
-// forever while its read-back reports success on a name that never changed. That is precisely the
-// green-without-converging outcome the mode's own comment forbids, and it is invisible to a witness that
-// only reads step names, `if:` conditions and runs-on. So the assertion is over the whole env contract of
-// every step, built from the names the module itself exports: a name that goes missing from the emitted
-// steps turns this red, whichever name it is (gunbc.design_argument::fail_closed).
-// ───────────────────────────────────────────────────────────────────────────────────────────────
 
 fn step_env_keys(step: Step) -> List<String> {
   match step {
@@ -551,8 +440,6 @@ fn step_env_keys(step: Step) -> List<String> {
   }
 }
 
-// The contract is the module's own env names, never literals repeated here -- a rename on either side
-// moves both the emitter and this expectation together (gunbc.design_argument::single_authority).
 fn hostname_converge_env_contract() -> List<String> {
   [
     hostname_converge_target_env_name as String,
@@ -562,8 +449,6 @@ fn hostname_converge_env_contract() -> List<String> {
   ]
 }
 
-// THE VALUE, NOT JUST THE NAME. Which dispatch field a role reads is a safety property once the roles share
-// a form with every other mode, so it is asserted here rather than trusted to the emitter's comment.
 fn step_env_value(step: Step, key: String) -> String {
   match step {
     RunStep {
@@ -597,8 +482,6 @@ fn env_carries_all(keys: List<String>) -> Bool {
   all(hostname_converge_env_contract(), n => any(keys, k => k == n))
 }
 
-// THE APPLY STEP AND THE READ-BACK STEP CARRY THE ACT WORD. These are the two steps whose behaviour changes
-// on it, and the two review 93449 found running without it.
 test fn the_apply_and_read_back_steps_carry_the_act_word() -> Bool {
   let job = fleet_converge_hostname_converge_job()
   let actuating =
@@ -615,10 +498,6 @@ test fn the_apply_and_read_back_steps_carry_the_act_word() -> Bool {
     )
 }
 
-// WHICH FIELD EACH ROLE READS, asserted from the emitted env rather than from the emitter's own reading.
-// TARGET comes from `subject_host` and PEER from `host`: while both were spelled from the same helper the
-// mode read its TARGET out of the peer's field, which would have renamed the machine the job was dispatched
-// to run on. A mode that collapses the two fields is red here.
 test fn the_target_and_the_peer_are_read_from_different_declared_fields() -> Bool {
   match step_named_in(job_o: fleet_converge_hostname_converge_job(), name: step_name_of(step_o: fleet_converge_hostname_converge_plan_step())) {
     Absent => false
@@ -626,11 +505,6 @@ test fn the_target_and_the_peer_are_read_from_different_declared_fields() -> Boo
       let target = step_env_value(step: plan, key: hostname_converge_target_env_name as String)
       let peer = step_env_value(step: plan, key: hostname_converge_peer_env_name as String)
       let act = step_env_value(step: plan, key: hostname_converge_act_env_name as String)
-      // each role's value IS the interpolation of its own declared row, compared through the very helper
-      // the emitter uses -- and the three rows are pairwise distinct, which is the property this leg exists
-      // for. It previously tried to prove distinctness by substring (`!string_contains(target, "host")`),
-      // which is false because `subject_host` contains `host`: the target's row was a superstring of the
-      // peer's, so a correct mode was red. Substring reasoning cannot compare field identities.
       target == fleet_converge_dispatch_input_interpolation(input: hostname_converge_target_input_name as String)
         && peer == fleet_converge_dispatch_input_interpolation(input: hostname_converge_peer_input_name as String)
         && act == fleet_converge_dispatch_input_interpolation(input: hostname_converge_act_input_name as String)
@@ -642,48 +516,21 @@ test fn the_target_and_the_peer_are_read_from_different_declared_fields() -> Boo
   }
 }
 
-// EVERY STEP CARRIES THE WHOLE CONTRACT, not merely the variable that happened to go missing. The plan
-// step needs the same pair and direction to fold against, and the re-adopt step needs both to know which
-// baseline it is admitting; a step env assembled one `kv` at a time is where a name gets dropped.
 test fn every_hostname_converge_step_carries_the_full_env_contract() -> Bool {
   let job = fleet_converge_hostname_converge_job()
   let steps = mode_steps_of(job_o: job)
   length(steps) == 4 && all(steps, s => env_carries_all(keys: step_env_keys(step: s)))
 }
 
-// THE ACT VARIABLE IS NOT A STRING THAT HAPPENS TO APPEAR: it is read by the CLI entries through the same
-// exported name, and it carries the word that both unlocks the write and chooses its direction. The emitted
-// key and the name the entries read cannot disagree without one of these two legs going red.
 test fn the_act_env_name_is_the_one_the_entries_read() -> Bool {
   (hostname_converge_act_env_name as String) == "FLEET_CONVERGE_HOSTNAME_ACT"
     && any(hostname_converge_env_contract(), k => k == (hostname_converge_act_env_name as String))
-    // The word the gate compares and the word the entry compares are the same data, held once.
     && any(hostname_converge_act_options, o => o == (hostname_converge_act_converge_value as String))
     && any(hostname_converge_act_options, o => o == (hostname_converge_act_rollback_value as String))
     && any(hostname_converge_act_options, o => o == (hostname_converge_act_adopt_value as String))
 }
 
 
-// ───────────────────────────────────────────────────────────────────────────────────────────────
-// A LOCK MUST COMPARE A FIELD THE FORM DECLARES, AGAINST A WORD THE FORM OFFERS (review 93453).
-// The two locks guard a hostname write and a stored baseline, and both are conditions GitHub evaluates.
-// A condition assembled from text type-checks whatever it says: rename the dispatch field and the gate
-// simply never matches, so the step it existed to guard -- for the apply, the step that renames a machine
-// -- silently stops running, or for a lock removed by mistake, silently starts running. Neither is a
-// compile error, and neither is visible to a witness that reads step names and `if:` text on their own.
-// So the check crosses the two authorities: each lock's condition is required to compare a field that the
-// dispatch block ACTUALLY DECLARES against one of the words THAT FIELD OFFERS. A gate pointing at a field
-// the form never declared, or at a word no operator can choose, is red here rather than dormant in
-// production (gunbc.design_argument::fail_closed). The expectation is assembled in this file from the
-// declarations, not from the emitter's own builders -- a check that reuses the builder under test can only
-// ever agree with it.
-// ───────────────────────────────────────────────────────────────────────────────────────────────
-
-// A WORD AN OPERATOR CAN ACTUALLY SEND, for the field a lock compares against. A closed choice declares its
-// words on the row itself; a free-text row declares none, and the words its lock may use are the ones the
-// SUBJECT that owns the field declares -- here gunbc.host.host_hostname_converge hostname_converge_act_options,
-// which the entry enforces as strongly as the form could. Either way, a gate pointing at a word that appears
-// in neither place is a gate nobody can ever satisfy.
 fn declared_words(name: String) -> List<String> {
   if name == (hostname_converge_act_input_name as String) {
     hostname_converge_act_options
@@ -712,10 +559,6 @@ test fn every_lock_compares_a_declared_field_against_a_word_the_form_offers() ->
     )
 }
 
-// A LOCK THAT IS ONLY THE MODE GATE IS NOT A LOCK. The plan and read-back steps run on the mode alone --
-// reading a name is not an actuation -- so exactly the two actuating steps must carry a condition the mode
-// alone does not give them. Comparing them to the mode-only condition is what turns "someone replaced the
-// lock with the mode gate" into red instead of into a rename that happens on a dry run.
 test fn the_two_locked_steps_are_not_merely_the_mode_gate() -> Bool {
   match step_named_in(job_o: fleet_converge_hostname_converge_job(), name: step_name_of(step_o: fleet_converge_hostname_converge_plan_step())) {
     Absent => false
@@ -729,22 +572,6 @@ test fn the_two_locked_steps_are_not_merely_the_mode_gate() -> Bool {
   }
 }
 
-
-// ── THE DRAIN TRIO IS SERIALIZED ON THE MACHINE IT ACTS ON ──────────────────────────────────────────
-//
-// runner_host_file_converge / withdraw / restore name the machine they act ON in `subject_host`, and
-// their own split law refuses a dispatch whose executor IS that subject before any leg runs (refused
-// run 40085967610: srv3-13, a job that would have drained the slot it runs in). Declared
-// `ExecutorDomain`, their arm emitted an EMPTY clause and fell through to the executor-keyed default:
-// an act on srv3 queued in `gunbc-host-mutation-srv1`, serializing against acts on SRV1 while a serving
-// converge, a unit retirement, or a second drain on srv3 ran beside it -- the one race the host-mutation
-// group exists to stop, left open by a field name. All three now carry the `TargetHostDomain` arm
-// hostname_converge established, on the field the modes are required to fill.
-//
-// THE GROUP VALUE CANNOT COLLAPSE. A subject-keyed clause whose subject were empty would name the bare
-// prefix and merge every such dispatch into ONE group. The trio cannot reach that state: a missing
-// subject is a typed refusal in `fleet_converge_split_read` before any leg runs, pinned by this trio's
-// own witnesses, which assert zero actuation dispatched on that refusal.
 
 fn drain_trio_modes() -> List<FleetConvergeWorkflowMode> {
   [RunnerHostFileConverge, RunnerHostWithdraw, RunnerHostRestore]
@@ -761,11 +588,6 @@ test fn the_drain_trio_declares_the_subject_as_its_mutation_domain() -> Bool {
   )
 }
 
-// THE CLAUSE, NOT JUST THE CLASSIFICATION. An arm that classifies the mode correctly and still emits no
-// clause puts the job back in the executor's group by the fall-through, which is exactly the bug; so the
-// claim reads the text the emitter splices into the shared group, and reads it NEGATIVE on the executor
-// field -- the field whose label a drain can outlive, since the machine it acts on is not the machine
-// the job runs on.
 fn drain_trio_clause_is_subject_keyed(m: FleetConvergeWorkflowMode) -> Bool {
   string_contains(
     s: fleet_converge_arm_domain_clause(mode: m),
@@ -778,20 +600,9 @@ test fn the_drain_trio_clause_names_the_subject_field_and_never_the_executor() -
   all(drain_trio_modes(), m => drain_trio_clause_is_subject_keyed(m: m))
 }
 
-// THE OBSERVE MODE STAYS ON THE MACHINE ITS RUNNER SITS ON. There is no subject for
-// runner_host_file_observe to name: it reads the files of the machine its own runner occupies, which is
-// why the split law requires a subject for the three acts and not for it. Grouping the observe on a
-// subject it never reads would separate it from the act on the SAME machine -- the pair that must not
-// overlap, an observe racing a withdraw past the same unit file -- and would queue it behind acts
-// elsewhere for no reason. This is the contrast arm: the field choice is per mode, not a blanket rule.
 test fn the_observe_mode_stays_grouped_on_its_own_executor() -> Bool {
   match fleet_converge_mode_mutation_domain(mode: RunnerHostFileObserve) {
     ExecutorDomain => fleet_converge_arm_domain_clause(mode: RunnerHostFileObserve) == ""
     _ => false
   }
 }
-
-
-// The one workflow-level leg of this change -- that the group-key field is itself a declared dispatch
-// row -- lives in fleet_converge_hostname_converge_workflow_witness, because it is a property of the
-// dispatch surface, not of this job.

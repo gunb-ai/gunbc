@@ -90,21 +90,6 @@ import gunbc.roadmap.roadmap_dashboard_instance_observe {
 import gunbc.roadmap.roadmap_serve { dashboard_instance_json }
 import extdeps.languages.json.emit { serialize_json }
 
-// The preflight roster count is a no-silent-growth ratchet over a hand-authored base list, so it is
-// stated as a literal. The recurring drift it must not re-absorb: adding a dispatch-platform
-// capability (ProviderEventProjectionCapability/jq, c37e4505d2) changes the derived half of the
-// roster and silently reds the literal. The all(platform executables are required) law states that
-// half structurally, so a new platform capability moves the derived side and the literal only
-// guards the base list it actually describes.\n\nTHE SERVE BINARY LEFT THIS ROSTER AND ITS ABSENCE
-// IS NOW ASSERTED, which is the substantive half of the 15-to-16 move. This branch gives apply an
-// ensure-serve-binary step, so the binary is something the deployment INSTALLS rather than a
-// precondition it demands — and a roster that still required it would refuse every first apply to a
-// host that does not yet have one, which is the exact bootstrap this change exists to perform.
-// dirname and chmod entered for the same reason: they are what installing it costs.\n\nThe negative
-// conjunct is the one that would catch the regression. Re-adding the binary as a required
-// executable keeps the count at 16 by displacing something else, so the literal alone cannot see
-// it; asserting the binary is NOT required states the precondition/product distinction directly.
-
 test fn dashboard_source_transport_argv_is_exact_and_atomic() -> Bool {
   let lab = srv1_lab_dashboard_instance()
   let local = "/tmp/dashboard-source.bundle" as FilePath
@@ -250,13 +235,6 @@ test fn dashboard_provider_runtime_and_auth_share_one_state_binding() -> Bool {
   }
 }
 
-// THE CHMOD LITERAL MOVED FROM /usr/bin TO /bin AND THAT IS A REPAIR, NOT A LOOSENING. This roster
-// and the install step that execs chmod each spelled their own absolute path, and they disagreed:
-// the roster demanded /usr/bin/chmod while extdeps.tools.chmod -- the tool's authority, and the
-// path this repository actually recorded for these hosts -- says /bin/chmod. The preflight was
-// therefore gating a path no sanctioned caller runs, and it passed only because usrmerge makes
-// both resolve. Both sites now read the authority, so this literal is the one independent
-// statement of the value left, and it reds if that authority moves without anyone looking here.
 test fn dashboard_target_preflight_derives_dispatch_platform_dependencies() -> Bool {
   let lab = srv1_lab_dashboard_instance()
   let required = dashboard_required_target_executables(instance: lab)
@@ -287,12 +265,6 @@ test fn dashboard_target_preflight_derives_dispatch_platform_dependencies() -> B
       path => path == ("/home/briansrls/.cargo/bin/rustfmt" as FilePath),
     )
 }
-
-// review 44058. The served document is the oracle, so the green arm feeds dashboard_instance_json's
-// real output rather than a hand-spelled stub — a stub is exactly what let the previous scan look
-// correct while accepting anything. The REDs are the two ways a wrong server passes a scan but must
-// fail positional identity: a different instance, and a document that merely MENTIONS the wanted id
-// in a nested value.
 
 fn health_result(body: String) -> DashboardExecResult {
   DashboardExecResult { success: true, stdout: body, stderr: "" }
@@ -526,17 +498,6 @@ test fn dashboard_dirty_controller_source_refuses_before_apply() -> Bool {
     )
 }
 
-// THE THIRD CASE IS THE POINT OF THIS CLAIM (review 45213). The first two arms passed before the
-// fix and pass after it, so on their own they cannot tell the two versions apart — the collapse was
-// invisible to them precisely because absent and unobservable both arrived as the same Bool.\n\nThe
-// unobserved case is the discriminator: against the predecessor it is unconstructible, because
-// there was no third value to pass, and against a regression that re-collapses the observation it
-// lands in DashboardBootstrapRefused carrying not writable — which this claim asserts it does NOT.
-// The transport reason must survive into the verdict, so the assertion checks the reason text
-// reaches the operator rather than merely that some refusal occurred.\n\nThe reason string is a
-// realistic transport failure rather than a placeholder, because the failure mode being guarded is
-// an unreachable host being described as a permissions problem on a directory.
-
 test fn dashboard_bootstrap_parent_writability_is_a_preflight_fact() -> Bool {
   let lab = srv1_lab_dashboard_instance()
   let ready = dashboard_bootstrap_preflight_decision(
@@ -583,7 +544,6 @@ test fn dashboard_bootstrap_parent_writability_is_a_preflight_fact() -> Bool {
   ready_ok && refused_ok && unobserved_ok
 }
 
-// THE ROOT PROBE HAS THE SAME THREE ANSWERS, and it is the one whose collapse chose the WRONG PATH rather than the wrong verdict. Which directory is the bootstrap parent depends on whether the instance root exists — present means bootstrap into the root itself, absent means bootstrap into the provisioning parent — so a refused root observation does not merely lose a fact, it makes the subsequent question meaningless. The predecessor answered false and proceeded to describe the provisioning parent, which is a claim about a directory selected on evidence that was never gathered.\n\nThe claim asserts the refusal names the instance root, because that is the path whose observation actually failed.
 test fn dashboard_unreachable_root_refuses_before_choosing_a_parent() -> Bool {
   let lab = srv1_lab_dashboard_instance()
   match dashboard_bootstrap_preflight_decision(
@@ -600,7 +560,6 @@ test fn dashboard_unreachable_root_refuses_before_choosing_a_parent() -> Bool {
   }
 }
 
-// THE ARM THAT MATTERS IS THE MIXED ONE. An unpeered host has no production liveness to compare, so the tempting shortcut is to let an absent reading compare equal to anything and move on — which would let an apply that STARTED with production served and ENDED with it unreachable report untouched, the precise reading the post-apply check exists to prevent. Equality is therefore required to agree on the arm as well as the contents: two reads compare their snapshots, two unpeered readings compare their hosts, and one of each is never equal regardless of what happened in between.\n\nThe isolation claim is the counterpart. NoProductionPeer discharges the disjointness obligation because there is no peer to overlap with, but it must not discharge the instance's OWN ownership requirement — an unowned path is unowned whether or not a production dashboard shares the machine, and preflight checks the two separately for that reason.
 fn witness_peered() -> DashboardProductionPeer {
   ProductionPeer { instance: srv1_live_dashboard_instance() }
 }
@@ -659,10 +618,6 @@ test fn peer_isolation_still_requires_the_instance_to_own_its_paths() -> Bool {
 }
 
 
-// ── R3 ORDERING GUARD (loyal-deer-449): ensure-source-repo must never reset --hard to an admitted
-// anchor ref the owned repo does not carry. The lab's ref (remote '.') arrives only via CONVERGENCE,
-// so the pre-cutover ordering -- convergence first -- is enforced by a typed refusal, not a fallback.
-
 test fn a_missing_anchor_ref_refuses_the_reset_by_name() -> Bool {
   match dashboard_source_repo_reset_admission(
     repo: "/srv/gunbc/instances/srv1-live/source",
@@ -688,9 +643,6 @@ test fn a_present_anchor_ref_lets_the_reset_run() -> Bool {
   }
 }
 
-// review 90636: a verify command that could not speak (transport died, repo missing, permissions)
-// must NOT be reported as the absent-ref case -- the operator would be sent to run convergence for
-// a fault that is elsewhere. The command's own failure passes through, with its exit code.
 test fn an_unverifiable_anchor_passes_the_command_failure_through_not_the_absent_text() -> Bool {
   match dashboard_source_repo_reset_admission(
     repo: "/srv/gunbc/instances/srv1-live/source",
@@ -706,9 +658,6 @@ test fn an_unverifiable_anchor_passes_the_command_failure_through_not_the_absent
   }
 }
 
-// The exit code is the discriminator: 0 is present, 1 is the witnessed absence, anything else is
-// unverifiable with the raw detail kept; a command that never ran is a separate arm carrying no exit
-// status at all.
 test fn the_verify_exit_code_discriminates_absence_from_unverifiable() -> Bool {
   let present = match dashboard_anchor_verify_of_ran(
     ran: TargetRan { exit_code: 0, success: true, stdout: "abc123\n", stderr: "" },
@@ -735,12 +684,6 @@ test fn the_verify_exit_code_discriminates_absence_from_unverifiable() -> Bool {
   present && absent && broken && not_run
 }
 
-// fail-closed control, RED on the fabricated value. A verify command that NEVER RAN must carry no
-// exit status. Had `dashboard_anchor_verify_of_ran` mapped `TargetNotRun` to
-// `AnchorUnverifiable { exit_code: -1, detail: ... }` -- a plausible git status for a git process
-// that was never spawned -- the first arm here would be false and the fabricated arm would match, so
-// this claim goes red on the fabrication. It also drives the real consumer: the reset admission must
-// refuse stating the command never ran, and must NOT hand the operator an invented "exit -1".
 test fn a_verify_command_that_never_ran_reports_no_exit_status() -> Bool {
   let ran_form = match dashboard_anchor_verify_of_ran(ran: TargetNotRun { reason: "transport died" }) {
     AnchorVerifyNotSpawned { detail: detail } => detail == "transport died"
@@ -762,8 +705,6 @@ test fn a_verify_command_that_never_ran_reports_no_exit_status() -> Bool {
   ran_form && admission
 }
 
-// THE RED FOR AN ABSENT ADMITTED REF: the convergence arm's preflight reads the ref in the instance repo,
-// and a failed read refuses by name at step admitted-source-ref.
 test fn an_absent_admitted_ref_in_the_instance_repo_refuses_the_convergence_preflight() -> Bool {
   match dashboard_convergence_source_preflight_decision(
     instance: srv1_lab_dashboard_instance(),

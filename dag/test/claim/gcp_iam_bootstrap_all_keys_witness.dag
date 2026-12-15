@@ -28,29 +28,6 @@ import gunbc.auth.gcp_iam_converge { gcp_iam_converge_grant_set_secrets }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// ── ALL KEYS: EVERY DECLARER OF A SECRET IAM CELL, BY NAME ───────────────────────────────────
-// The operator's ruling (2026-10-18, relayed by warm-crane-219): "and not just for flex vast key, for ALL
-// keys". This is the closed identity join it asks for. Each declarer below names secrets whose IAM cells
-// someone must bind, and every such secret must classify into exactly one of the two arms of
-// gunbc.auth.gcp_iam_bootstrap_model SecretIamOwner. A secret that classifies into neither still needs an
-// operator by hand. The declarers, enumerated by grepping every SecretAccessGrant, secret_accessor_grant,
-// secret_access_ensure_for and secret_access_ensure_for_member site under dag/ (2026-10-19):
-//   gunbc.auth.fleet_secret_accessor_roster fleet_accessor_grant_roster, fleet_version_adder_grant_roster
-//   gunbc.fleet.host_credential_custody_converge host_custody_credential_roster (each row's secret)
-//   gunbc.auth.gcp_iam_converge gcp_iam_converge_grant_sets, gcp_iam_converge_targets (each target's grants)
-//   gunbc.fleet.org_actions_converge (the gunbai-ci App key, gunbai_ci_app_pem_secret)
-//   gunbc.spark.secret_access_ensure spark_secret_access_grant
-//   gunbc.fleet.hetzner_cloud_acquisition hetzner_cloud_api_grants
-//   gunbc.assimilate.bmc_wif_delegation_chain bmc_wif_signed_grants (its declarer's own apply selection:
-//     an Unsigned grant declares no cell to bind yet; signing it in reviewed code moves it in)
-// RUNG (gunbc.design_argument::guarantee_ladder): mechanically preventable FOR THE LISTED DECLARERS ONLY. The universe above is
-// hand-listed, so a declarer added tomorrow is invisible to this join, which stays green. Next-rung
-// trigger: gunbc.recurring_failure_mode a_secret_iam_cell_declarer_outside_a_hand_listed_universe (a
-// census over construction sites of both SecretAccessGrant types feeding this population).
-// Not a declarer: product.fabric.flex_vast_shadow flex_vast_api_read_grant is parameterized by its
-// caller's target, and gunbc.auth.secret_access_admission admits a caller-supplied grant; neither names a
-// secret of its own.
-
 fn declared_secrets() -> List<String> {
   let names = map(fleet_accessor_grant_roster, r => r.target.secret as String)
     + map(fleet_version_adder_grant_roster, r => r.target.secret as String)
@@ -67,32 +44,23 @@ fn uncovered_secrets() -> List<String> {
   filter(declared_secrets(), s => match secret_iam_owner(secret: s as NonEmptyStr) { Present { value: _ } => false  Absent => true })
 }
 
-// THE JOIN: every declared secret has an owner arm.
 test fn every_declared_secret_is_rostered_or_a_ceremony_trust_root() -> Bool {
   count(declared_secrets()) > 0 && count(uncovered_secrets()) == 0
 }
 
-// THE TRUST ROOTS ARE EXACTLY THE APPROVAL LOOP'S MAC KEYS AND THE UNDECIDED GATE APP'S KEY.
 test fn the_ceremony_trust_roots_are_the_approval_mac_keys_and_the_gate_app_key() -> Bool {
   let roots = filter(declared_secrets(), s => match secret_iam_owner(secret: s as NonEmptyStr) { Present { value: o } => match o { CeremonyTrustRoot { reason: _ } => true  BootstrapRostered => false }  Absent => false })
   count(roots) == 4
     && all(["approval-capability-mac-key", "approval-submission-mac-key", "approval-store-receipt-mac-key", "ci-github-app-private-key"], k => any(roots, r => r == k))
 }
 
-// THE READING ENTRY: the RED names the uncovered secrets (names only, no values).
 fn report_uncovered_secrets() -> ProcessExit {
   let u = uncovered_secrets()
   if count(u) == 0 { ExitSuccess } else { exit_failure(reason: concat("uncovered declared secrets (no SecretIamOwner arm): ", join(u, ", "))) }
 }
 
-// EACH ROOT CELL IS BOUND BY THE CEREMONY ITS RELATION NAMES, at CELL grain: one secret may carry cells
-// from several ceremonies (the submission MAC key's fleet accessor cell is ApprovalMacKeyProvision's,
-// iam-observe's read of it is IamBootstrapApply's), and the join compares (secret, role, member,
-// condition) exactly, so a ceremony binding another cell on the same secret does not count.
 type CeremonyCell { secret: String, cell: GcpIamBindingCell }
 
-// The fleet member's cells for a ceremony's declared grant, through the one resolution the trust-root
-// relation also reads (gunbc.auth.gcp_iam_trust_roots fleet_member_root_cells); the rows differ.
 fn as_ceremony_cells(ts: List<TrustRootCell>) -> List<CeremonyCell> {
   map(ts, t => CeremonyCell { secret: t.secret as String, cell: t.cell })
 }
@@ -125,8 +93,6 @@ test fn every_ceremony_trust_root_is_bound_by_the_ceremony_its_arm_names() -> Bo
     && all(roots, t => any(ceremony_trust_root_secrets(), r => (r.secret as String) == (t.secret as String)))
 }
 
-// THE JOIN IS AT CELL GRAIN: the same secret under another role, or another member, is not bound by
-// the ceremony that binds the root cell; and one secret carries cells of two ceremonies.
 test fn the_binder_join_compares_the_exact_cell() -> Bool {
   let roots = secret_iam_root_cells()
   all(roots, t => !ceremony_binds(ceremony: t.ceremony, secret: t.secret as String, cell: GcpIamBindingCell { role: "roles/secretmanager.admin", member: t.cell.member, condition: t.cell.condition })
@@ -134,8 +100,6 @@ test fn the_binder_join_compares_the_exact_cell() -> Bool {
     && any(roots, a => any(roots, b => (a.secret as String) == (b.secret as String) && match a.ceremony { ApprovalMacKeyProvision => match b.ceremony { IamBootstrapApply => true  _ => false }  _ => false }))
 }
 
-// ── AN UNSIGNED GRANT REACHES NO GRANT SET (the BMC declarer's own signoff selection) ──────────
-// THE PRODUCTION RED: no converge grant set names a secret only an Unsigned bmc grant declares.
 fn unsigned_only_bmc_secrets() -> List<String> {
   let signed = map(bmc_wif_signed_grants(), g => g.cell.target.secret as String)
   filter(map(filter(bmc_wif_all_grants + bmc_wif_legacy_grants, g => !grant_is_signed(grant: g)), g => g.cell.target.secret as String), s => !any(signed, x => x == s))
@@ -146,8 +110,6 @@ test fn no_grant_set_names_a_secret_only_an_unsigned_grant_declares() -> Bool {
     && !any(gcp_iam_converge_grant_set_secrets(), s => any(unsigned_only_bmc_secrets(), u => u == (s as String)))
 }
 
-// THE FIXTURE FLIP, BOTH WAYS: the signed canary unsigned leaves no set; the unsigned srv3 grant signed
-// yields its cell, resolved to its own principal.
 fn with_signoff_unsigned(g: DeclaredSecretGrant) -> DeclaredSecretGrant {
   DeclaredSecretGrant { cell: g.cell, principal: g.principal, consumer: g.consumer, justification: g.justification, signoff: Unsigned, provenance: g.provenance }
 }
@@ -164,8 +126,6 @@ test fn an_unsigned_canary_reaches_no_grant_set_and_a_signed_srv3_grant_does() -
     && all(signed_srv3, g => count(g.grants) == 1 && all(g.grants, x => (x.target.secret as String) == (bmc_srv3_admin_access_grant.cell.target.secret as String)))
 }
 
-// GRANTS NAMING DIFFERENT PRINCIPALS REFUSE TYPED: no single member serves the set. The control is
-// today's signed grants, which resolve.
 test fn bmc_grants_naming_two_principals_refuse_the_member() -> Bool {
   let p = bmc_wif_canary_grant.principal
   let elsewhere = DeclaredSecretGrant { cell: bmc_wif_canary_grant.cell, principal: GrantPrincipal { service_account: "someone-else@gunbai-secrets.iam.gserviceaccount.com" as ServiceAccountEmail, condition: p.condition }, consumer: bmc_wif_canary_grant.consumer, justification: bmc_wif_canary_grant.justification, signoff: bmc_wif_canary_grant.signoff, provenance: bmc_wif_canary_grant.provenance }
@@ -175,9 +135,6 @@ test fn bmc_grants_naming_two_principals_refuse_the_member() -> Bool {
     && count(today) == 1 && all(today, g => match g.member { GrantMemberResolved { member: _ } => true  GrantMemberUnresolved { cause: _ } => false })
 }
 
-// THE LIVE TRIAL'S SECRET IS ROSTERED, NOT A ROOT: its cells are the bootstrap delta's and the converge's,
-// so it goes from declared to converged with no operator token: two taps while it is new (the bootstrap
-// delta, then the converge's estate approval), one tap thereafter (operator ruling on gunbc#14550).
 test fn the_live_trial_secret_classifies_bootstrap_rostered() -> Bool {
   any(declared_secrets(), s => s == "gunbc-bootstrap-live-trial")
     && match secret_iam_owner(secret: "gunbc-bootstrap-live-trial" as NonEmptyStr) {
@@ -185,19 +142,6 @@ test fn the_live_trial_secret_classifies_bootstrap_rostered() -> Bool {
       Absent => false
     }
 }
-
-// ── CUSTODY CELLS HAVE EXACTLY ONE DECLARER (manager ruling msg_44ed9a75) ────────────────────
-// The 2026-11-16T14:34Z gcp_iam_converge apply (run 43880588775) issued setIamPolicy on six secrets
-// whose live policy did not match its model -- printer-01-lan-access-code, printer-02-lan-access-code,
-// tracker-web-stage-oauth-client-secret, mtcollins1-ssh-host-key, boot-medium-reader-ssh-key and
-// bmc-srv15-admin -- fourteen minutes after the bootstrap apply (14:20Z) had itself written
-// bmc-srv15-admin's custody cells. Two models each decided these secrets' policy: the ping-pong class
-// (gunbc.recurring_failure_mode.a_secret_iam_policy_is_decided_by_two_models). The fix: the cells are
-// declared once, in the converge model (owner of the grant machinery and of this witness), and the
-// bootstrap's custody arm binds exactly that derived image. These claims hold the derivation: a real
-// second authoring with a different expected set fails a claim (verified by mutating the bootstrap
-// side: bootstrap_carries_every_custody_cell_the_owner_declares and
-// no_secret_is_custody_authored_twice_with_different_cells go red, restore returns green).
 
 fn custody_binding_cells(secret: String) -> List<GcpIamBindingCell> {
   flat_map(iam_bootstrap_delta_bindings(), b => match b.resource {
@@ -257,10 +201,6 @@ fn custody_shaped_cells(bs: List<IamBootstrapBinding>, secret: String) -> List<G
   }), c => c.role == secret_custody_policy_setter_role || c.role == secret_custody_observer_role)
 }
 
-// THE ROSTER INPUT STILL FIRES THE CUSTODY CELLS (review 95937: the derivation must key off the
-// parameter, as the apply and observe arms key off `targets`, or the parameter dangles and the delta
-// class loses its witnesses -- gunbc.design_argument::consumption). Adding a subject to the roster
-// surfaces exactly its two owner-declared cells.
 fn wanted_custody_cells(secret: NonEmptyStr) -> List<GcpIamBindingCell> {
   map(secret_custody_cells_for(secret: secret), c => c.cell)
 }
@@ -278,9 +218,6 @@ test fn the_roster_input_fires_exactly_the_two_owner_cells() -> Bool {
     && all(got, g => gcp_cell_in(c: g, xs: want))
 }
 
-// THE PRODUCTION IMAGE IS THE OWNER DECLARATION OVER THE BASE ROSTER, not a second list: for every
-// rostered secret the two cells bound in production are exactly secret_custody_cells_for's two, by
-// value and by count (so neither side can silently grow, shrink or reword).
 test fn the_production_image_is_the_owner_declaration_over_the_base_roster() -> Bool {
   all(gcp_iam_converge_grant_set_secrets(), id =>
     count(bound_custody_cells(secret: id)) == 2
@@ -288,10 +225,6 @@ test fn the_production_image_is_the_owner_declaration_over_the_base_roster() -> 
       && all(bound_custody_cells(secret: id), b => gcp_cell_in(c: b, xs: wanted_custody_cells(secret: id))))
 }
 
-// THE ROLE THE BOOTSTRAP CREATES IS THE ROLE THE CUSTODY CELL GRANTS (review 95945): the observe
-// role name has exactly one spelling -- gunbc.auth.gcp_iam_converge iam_observe_secret_role_id -- so
-// the custom role's name and the cell's role can never name different roles. Re-spelling either side
-// turns this red.
 test fn the_observe_secret_role_has_one_spelling_across_both_models() -> Bool {
   (iam_bootstrap_role_name(role: BootstrapObserveSecret) as String) == secret_custody_observer_role
 }

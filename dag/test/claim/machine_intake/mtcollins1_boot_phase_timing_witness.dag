@@ -23,12 +23,6 @@ import gunbc.host.managed_host_boot_phase_timing {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// SUPPLIED ROUTES, not a boot: the subject is the phase record's assembly and rendering, so each
-// route's steps are constructed here (#12423 comment 5858637192; side-chat review 5332054527: the
-// completed, attach-refused, handoff-refused, terminal-refused and SOL-refused routes, each asserting
-// adjacency AND total coverage). The production caller is mtcollins1_boot_actuate, which builds the
-// same BootRoute in the branches that perform each phase; the real clock route is
-// the_real_uptime_clock_reads_and_does_not_go_back below.
 fn at(ms: Nat) -> ProcUptimeRead {
   UptimeObserved { uptime: millisecond(count: ms) }
 }
@@ -55,8 +49,6 @@ fn completed() -> BootRoute {
   }
 }
 
-// ON A REFUSED ROUTE THE SKIPPED PHASES TAKE NO READING, so the next ran phase's reading follows the
-// last one taken: the fixture's times are what the actuation would read, not a completed route's.
 fn attach_refused() -> BootRoute {
   BootRoute {
     sol_acquire: ran(end: 3400), param5_before: ran(end: 4000), media_attach: refused(end: 9000, cause: "fixture: virtual media readback did not match"),
@@ -91,8 +83,6 @@ fn text_of(route: BootRoute) -> String {
   boot_phase_timing_text(t: boot_phase_timing_of(hold: at(ms: hold_ms), start: BootStartCold, route: route))
 }
 
-// ADJACENCY: every ran span begins exactly where the previous ran span ended (the first at the hold),
-// measured with the instrument's own duration rather than by comparing counts by hand.
 fn gap_is_zero(a: ProcUptimeRead, b: ProcUptimeRead) -> Bool {
   match boot_phase_duration(from: a, to: b) {
     PhaseElapsed { elapsed: e } => millisecond_count(m: e) == 0
@@ -123,8 +113,6 @@ fn adjacent_from(prev: ProcUptimeRead, bounds: List<List<ProcUptimeRead>>) -> Bo
   }
 }
 
-// COVERAGE: the ran spans' durations sum to the whole interval from the hold to the last ran phase's
-// end, so no time is outside a phase and none is counted twice.
 fn span_elapsed(s: BootPhaseSpan) -> List<Millisecond> {
   match s {
     PhaseRan { phase: _, result: _, begin: b, end: e } =>
@@ -178,9 +166,6 @@ test fn a_completed_route_reports_offset_and_span_per_phase() -> Bool {
     && contains(t, "phase sol_release: first_action=+505000ms verified_after=1000ms")
 }
 
-// THE ATTACH-REFUSED ROUTE: the attach prints REFUSED with its cause and never "verified"; the
-// handoff, SMpro pass and terminal watch print not reached with no number; param5_after begins where
-// the attach ended.
 test fn a_refused_attach_marks_later_phases_not_reached_and_the_next_phase_follows_it() -> Bool {
   let t = text_of(route: attach_refused())
   contains(t, "phase media_attach: first_action=+3000ms REFUSED_after=5000ms (fixture: virtual media readback did not match)")
@@ -240,8 +225,6 @@ test fn an_attempt_that_never_held_says_so() -> Bool {
   contains(t, "boot_start=unobserved (the unit hold was refused)") && contains(t, "phases: none reached")
 }
 
-// /proc/uptime's RECORD AND FIELD GRAMMAR (fs/proc/uptime.c `%lu.%02lu %lu.%02lu\n`): exactly one
-// line of exactly two unsigned digits.two-digits fields. Each malformed form refuses, keeping the text.
 fn uptime_refused(text: String) -> Bool {
   match proc_uptime_parse(text: text) {
     UptimeRefused { detail: d } => contains(d, "/proc/uptime")
@@ -277,8 +260,6 @@ test fn proc_uptime_refuses_malformed_and_signed_fields() -> Bool {
     && uptime_refused(text: "1.00 -0.00\n")
 }
 
-// THE REAL CLOCK ROUTE: two readings of this machine's /proc/uptime through the procfs transport
-// the actuation uses. Both are observations and the second is not below the first.
 test fn the_real_uptime_clock_reads_and_does_not_go_back() -> Bool {
   let a = proc_uptime_read()
   let b = proc_uptime_read()
@@ -288,10 +269,6 @@ test fn the_real_uptime_clock_reads_and_does_not_go_back() -> Bool {
   }
 }
 
-// AN SMpro PASS WHOSE READS WERE ALL TAKEN AND NONE ANSWERED IS REFUSED. Supplied raw probe results
-// go through the real per-read decision (smpro_probe_outcome): a completion-code NAK and a
-// transport timeout with no completion code. Returning PhaseVerified for a pass that merely ran
-// turns this red; one word read among refusals makes it verified; an empty pass is refused.
 fn smpro_raw(socket: Int, exit_code: Int, stdout: String, stderr: String) -> SmproProbeRaw {
   SmproProbeRaw { sequence: 0, socket: socket, register: smpro_bootstage_reg.name, request: "raw 0x06 0x52 0x05 0x9e 0x02 0xb0 0x02", at: "2026-09-27T12:00:00Z", exit_code: exit_code, stdout: stdout, stderr: stderr }
 }

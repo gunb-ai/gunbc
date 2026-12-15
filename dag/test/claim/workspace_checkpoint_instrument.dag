@@ -46,10 +46,6 @@ import gunbc.fabric.workspace_checkpoint_instrument {
   WorkspaceRestoredFile, workspace_restore_compare, RestoreByteEqual, RestoreMissingFile, RestoreExtraFile, RestoreBytesDiffer, RestoreCarriesUncommittedChunk,
 }
 
-// EVERY WRITER HERE IS MINTED THROUGH std.attempt_workspace_identity's OWN DERIVATION -- the same
-// workspace_writer_of_spelling the production instrument calls (workspace_checkpoint_instrument
-// workspace_instrument_writer) -- so this file never casts an identity into existence, and an
-// impossible refusal is a false claim rather than a fabricated witness.
 fn instrument_writer(subject: String, slot: String, generation: Int, k: fn(WorkspaceWriter) -> Bool) -> Bool {
   match workspace_writer_of_spelling(subject: subject, slot: slot, generation: generation) {
     WorkspaceWriterAdmitted { writer: w } => k(w)
@@ -59,11 +55,6 @@ fn instrument_writer(subject: String, slot: String, generation: Int, k: fn(Works
   }
 }
 
-
-// Every claim supplies its inputs at the interface it discriminates (gunbc.design_argument::single_authority: a witness
-// discriminates at one interface). The real-path pairing -- a committed barrier restored byte-equal
-// from the head's closure -- is the dispatched stage-1 entry workspace_checkpoint_restore_wet, which
-// refuses until the R2 head's CAS ground is cited; the gate's refusal is claimed below.
 
 fn digest(c: String) -> Sha256Digest {
   match sha256_hex_digest(hex: join([c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c], "")) {
@@ -83,8 +74,6 @@ fn address(c: String) -> FabricBlobAddress {
 fn entry(path: String, c: String) -> WorkspaceEntry {
   WorkspaceEntry { path: path as NonEmptyStr, chunk: address(c: c), size: byte_size(count: 3) }
 }
-
-// ── SNAPSHOT CAPABILITY ────────────────────────────────────────────────────────────────────────
 
 test fn btrfs_is_the_realized_snapshot_capability() -> Bool {
   match workspace_snapshot_capability(parent: "/home/runner/w", observed: true, type_word: "btrfs\n") {
@@ -109,8 +98,6 @@ test fn an_unread_filesystem_is_unobserved_never_btrfs() -> Bool {
     WorkspaceSnapshotAbsent { parent: _, filesystem_type: _ } => false
   }
 }
-
-// ── THE CREDENTIAL EXCLUSION ───────────────────────────────────────────────────────────────────
 
 fn excluded_by(path: String) -> String {
   match workspace_path_exclusion(exclusions: workspace_exclusions(), path: path) {
@@ -150,17 +137,11 @@ test fn ordinary_workspace_paths_are_not_excluded() -> Bool {
     && excluded_by(path: "home/u/repo/keyboard.md") == ""
 }
 
-// A SIZE THAT DOES NOT PARSE IS AN UNPARSED LINE, NEVER A ZERO-BYTE EXCLUSION (review 76603): the
-// size is parsed once into a ByteSize, and a failure refuses the line.
 test fn an_unreadable_size_refuses_the_line_rather_than_counting_zero() -> Bool {
   let t = workspace_source_tally(root: tally_root, exclusions: workspace_exclusions(), listing: "f\t600\t.env\t\tlots\nf\t600\tkeys/id_rsa\t\t-4")
   t.excluded == 0 && t.excluded_credentials == 0 && length(t.unparsed) == 2
 }
 
-// TRANSCRIPT CONTENT IS NOT CARRIED, BY OPERATOR DECISION: Claude session transcripts (and subagent
-// transcripts) under projects/, Claude and Codex prompt history, and Codex session rollouts are
-// excluded as transcripts; memory and settings are carried, and a .jsonl outside projects/ is not a
-// transcript by this rule.
 test fn transcript_content_is_excluded_and_agent_state_is_carried() -> Bool {
   excluded_by(path: "home/briansrls/.claude@gmail3/projects/-home-briansrls-gunbc/0d3a.jsonl") == "projects/**/*.jsonl"
     && excluded_by(path: "home/briansrls/.claude@gmail3/projects/-home-briansrls-gunbc/0d3a/subagents/agent-1.jsonl") == "projects/**/*.jsonl"
@@ -174,9 +155,6 @@ test fn transcript_content_is_excluded_and_agent_state_is_carried() -> Bool {
     && excluded_by(path: "home/briansrls/gunbc/dag/test/fixture/sample.jsonl") == ""
 }
 
-// THE EXCLUSION IS BY EXACT NAME: source files whose names merely MENTION a credential are carried.
-// Red for the substring rule this replaced -- every one of these was dropped by "*token*" or
-// "*credentials*", which made the measured workspace smaller than the operator's.
 test fn source_files_that_mention_credentials_are_carried() -> Bool {
   excluded_by(path: "home/briansrls/gunbc/dag/gunbc/auth/access_token_source.dag") == ""
     && excluded_by(path: "home/briansrls/gunbc/dag/extdeps/cloudflare/account_api_tokens.dag") == ""
@@ -208,9 +186,6 @@ test fn the_tally_admits_only_unexcluded_non_build_files() -> Bool {
     && map(t.transcript_placeholders, p => join([p.member as String, "=", to_string(measure_count(m: p.size))], "")) == ["home/u/gunbc/projects/p/0d3a.jsonl=5000", "home/u/gunbc/history.jsonl=700"]
 }
 
-// A CREDENTIAL NEVER GETS A PLACEHOLDER, NOT EVEN ONE THAT ALSO LOOKS LIKE A TRANSCRIPT: credentials
-// are matched first, and only the TranscriptExclusion class mints a placeholder. A transcript
-// symlink carries no content to stand in for, so it gets none either.
 test fn a_credential_class_member_never_gets_a_placeholder() -> Bool {
   let listing = join([
     "f\t600\t.credentials.json\t\t450",
@@ -248,8 +223,6 @@ fn readback_of(placeholders: List<WorkspaceStagedPlaceholder>, names: String, si
   workspace_pack_readback(exclusions: workspace_exclusions(), placeholders: placeholders, archive_listing: names, size_listing: sizes, archived_digests: digests)
 }
 
-// THE PACK READBACK'S RED: an archive that carries a credential refuses the upload, whatever list
-// built it.
 test fn an_archive_carrying_a_credential_refuses_the_upload() -> Bool {
   match readback_of(placeholders: [], names: "home/u/gunbc/README.md\nsession-home/.claude/.credentials.json\n", sizes: "", digests: empty_map()) {
     WorkspacePackCarriesExcluded { member: m, by: x } => (m as String) == "session-home/.claude/.credentials.json" && (x.spelling as String) == "~/.claude/.credentials.json"
@@ -262,7 +235,6 @@ test fn an_archive_carrying_a_credential_refuses_the_upload() -> Bool {
   }
 }
 
-// A TRANSCRIPT NAME WITH NO STAGED PLACEHOLDER IS REAL CONTENT AND REFUSES.
 test fn an_archived_transcript_without_a_placeholder_refuses_the_upload() -> Bool {
   match readback_of(placeholders: [], names: readback_names, sizes: readback_sizes(type_letter: "-", placeholder_bytes: "5000"), digests: archived_digest(hex_char: "a")) {
     WorkspacePackCarriesExcluded { member: m, by: x } => (m as String) == readback_member && (x.spelling as String) == "projects/**/*.jsonl"
@@ -275,8 +247,6 @@ test fn an_archived_transcript_without_a_placeholder_refuses_the_upload() -> Boo
   }
 }
 
-// THE CONFIDENTIALITY RED: a REAL transcript of the placeholder's exact name, type and size is
-// refused, because its bytes do not hash to the staged filler's digest.
 test fn a_same_size_real_content_member_refuses_the_upload_by_digest() -> Bool {
   match readback_of(placeholders: [readback_placeholder], names: readback_names, sizes: readback_sizes(type_letter: "-", placeholder_bytes: "5000"), digests: archived_digest(hex_char: "b")) {
     WorkspacePackPlaceholderDigestDiffers { member: m, expected: e, archived: a } => (m as String) == readback_member && (e.hex as String) == (digest(c: "a").hex as String) && a == (digest(c: "b").hex as String)
@@ -289,7 +259,6 @@ test fn a_same_size_real_content_member_refuses_the_upload_by_digest() -> Bool {
   }
 }
 
-// THE PLACEHOLDER'S SIZE RED: archived at any size but its planned one, the upload refuses.
 test fn a_placeholder_whose_size_differs_refuses_the_upload() -> Bool {
   match readback_of(placeholders: [readback_placeholder], names: readback_names, sizes: readback_sizes(type_letter: "-", placeholder_bytes: "4999"), digests: archived_digest(hex_char: "a")) {
     WorkspacePackPlaceholderSizeDiffers { member: m, planned: p, archived: a } => (m as String) == readback_member && measure_count(m: p) == 5000 && measure_count(m: a) == 4999
@@ -338,7 +307,6 @@ test fn a_planned_placeholder_missing_from_the_archive_refuses_the_upload() -> B
   }
 }
 
-// THE POSITIVE CONTROL: the placeholder at its name, regular, at size, hashing to its staged digest.
 test fn a_clean_archive_with_its_placeholder_intact_reads_back_its_member_count() -> Bool {
   match readback_of(placeholders: [readback_placeholder], names: readback_names, sizes: readback_sizes(type_letter: "-", placeholder_bytes: "5000"), digests: archived_digest(hex_char: "a")) {
     WorkspacePackClean { members: n } => n == 2
@@ -351,15 +319,12 @@ test fn a_clean_archive_with_its_placeholder_intact_reads_back_its_member_count(
   }
 }
 
-// ── THE AGENT-STATE SLOT: A DECLARED INPUT, A CLOSED CHOICE OVER THE OBSERVED SLOTS ───────────
-
 data observed_home_dirs: List<String> = ["/home/briansrls/.claude@gmail2", "/home/briansrls/.claude@gmail3", "/home/briansrls/.claude", "/home/briansrls/.claude@", "/home/briansrls/gunbc", "/home/briansrls/.codex"]
 
 test fn the_observed_slots_are_the_claude_at_directories() -> Bool {
   workspace_observed_agent_state_slots(dirs: observed_home_dirs) == ["gmail2", "gmail3"]
 }
 
-// A NAMED EXISTING SLOT IS ADMITTED, as that slot's root, and the receipt line carries slot and path.
 test fn a_named_existing_slot_is_admitted_and_its_receipt_carries_it() -> Bool {
   let a = workspace_agent_state_slot_admission(requested: Present { value: "gmail2" }, observed: workspace_observed_agent_state_slots(dirs: observed_home_dirs))
   let admitted = match a {
@@ -370,7 +335,6 @@ test fn a_named_existing_slot_is_admitted_and_its_receipt_carries_it() -> Bool {
   admitted && workspace_agent_state_slot_words(admission: a) == "agent_state_slot=gmail2 path=/home/briansrls/.claude@gmail2"
 }
 
-// NO DEFAULT AND NO FALLBACK: an absent (or empty) slot refuses, naming what was observed.
 test fn an_absent_slot_refuses_naming_the_observed_slots() -> Bool {
   let observed = workspace_observed_agent_state_slots(dirs: observed_home_dirs)
   let absent = match workspace_agent_state_slot_admission(requested: none, observed: observed) {
@@ -396,8 +360,6 @@ test fn an_unknown_slot_refuses_naming_the_observed_slots() -> Bool {
   refused && string_contains(s: workspace_agent_state_slot_words(admission: a), pattern: "observed=gmail2,gmail3")
 }
 
-// ── VERDICTS ───────────────────────────────────────────────────────────────────────────────────
-
 test fn every_part_measured_under_the_bound_holds() -> Bool {
   match workspace_bound_verdict(parts: [PartMeasured { label: "snapshot", elapsed: ms(n: 40) }, PartMeasured { label: "upload", elapsed: ms(n: 9000) }, PartMeasured { label: "commit", elapsed: ms(n: 200) }], bound: ms(n: 10000)) {
     BoundHolds { total: t, bound: b } => nanosecond_count(n: t) == 9240000000 && nanosecond_count(n: b) == 10000000000
@@ -422,9 +384,6 @@ test fn measured_parts_over_the_bound_exceed_it_whatever_is_missing() -> Bool {
   }
 }
 
-// WHILE THE SUBJECT IS A STATIC TREE WITH SYNTHETIC TRANSCRIPTS, THE 10 s / 60 s VERDICTS ARE
-// WITHHELD -- even when every measured part is far under both bounds, no bound line says it holds --
-// and the quota decides over the static size, labelled static.
 test fn the_draft_time_verdicts_are_withheld_and_the_quota_is_static() -> Bool {
   let fast = [PartMeasured { label: "snapshot", elapsed: ms(n: 40) }, PartMeasured { label: "upload", elapsed: ms(n: 900) }, PartMeasured { label: "commit", elapsed: ms(n: 20) }]
   let block = workspace_draft_verdict_lines(snapshot_parts: fast, scan_parts: fast, static_size: Present { value: byte_size(count: 1600000000) }, n: workspace_draft_numbers)
@@ -442,10 +401,6 @@ test fn the_quota_verdict_compares_bytes_to_the_quota() -> Bool {
   under && over
 }
 
-// ── THE COMMIT GATE ────────────────────────────────────────────────────────────────────────────
-
-// WHILE THE HEAD'S CAS GROUND IS A BET, THE COMMIT REFUSES WITH ITS READ OBLIGATION AND MOVES
-// NOTHING: the binding names no reachable store, so any put or advance would not return this arm.
 test fn an_ungrounded_cas_refuses_the_commit_with_its_read_obligation() -> Bool {
   let loc = R2ObjectLocator { endpoint: R2S3Endpoint { account_id: "acct", jurisdiction: R2JurisdictionDefault }, bucket_name: "gunbai-fabric-workspace", key: "heads/workspace.w.committed" }
   let binding = r2_head_binding(locator: loc,
@@ -462,8 +417,6 @@ test fn an_ungrounded_cas_refuses_the_commit_with_its_read_obligation() -> Bool 
     }
   })
 }
-
-// ── RESTORE ────────────────────────────────────────────────────────────────────────────────────
 
 fn restored(path: String, c: String) -> WorkspaceRestoredFile {
   WorkspaceRestoredFile { path: path as NonEmptyStr, digest: digest(c: c) }
@@ -491,8 +444,6 @@ test fn a_restored_file_holding_the_uncommitted_chunk_refuses() -> Bool {
     other => false
   }
 }
-
-// ── THE HEAD ENTRY DECODER (std.checkpointed_workspace) ────────────────────────────────────────
 
 fn round_trips(e: WorkspaceHeadEntry) -> Bool {
   let object = workspace_head_entry_object(entry: e)
@@ -537,9 +488,6 @@ fn non_ascii_entries(n: Int, acc: List<WorkspaceEntry>) -> List<WorkspaceEntry> 
   if n <= 0 { acc } else { non_ascii_entries(n: n - 1, acc: Cons { head: entry(path: join(["caf\u{e9}/\u{4e2d}\u{6587} ", to_string(n), ";\u{1f600}:x.txt"], ""), c: "c"), tail: acc }) }
 }
 
-// NON-ASCII PATHS DECODE BY CODE POINT: accented, CJK and astral characters, with the body's own
-// delimiters (space, ';', ':') inside the path, round-trip in order. The length prefix counts code
-// points, so a decoder slicing by byte or by host-text offset would misread every one of them.
 test fn non_ascii_paths_decode_in_order_and_round_trip() -> Bool {
   let es = non_ascii_entries(n: 20, acc: [])
   instrument_writer(subject: "\u{e9}quipe", slot: "\u{e9}quipe", generation: 2, k: fn(w) {
@@ -554,7 +502,6 @@ test fn non_ascii_paths_decode_in_order_and_round_trip() -> Bool {
   })
 }
 
-// THE LARGER-N CONTROL: the offset walk decodes a revision of many entries in order and round-trips.
 test fn a_twenty_entry_revision_decodes_in_order_and_round_trips() -> Bool {
   let es = numbered_entries(n: 20, acc: [])
   instrument_writer(subject: "ops", slot: "lines", generation: 1, k: fn(w) {
@@ -575,18 +522,12 @@ test fn a_body_that_is_not_a_head_entry_does_not_decode() -> Bool {
   match wrong_kind { Absent => true  Present { value: _ } => false } && match truncated { Absent => true  Present { value: _ } => false }
 }
 
-// ── THE KOPIA MANIFEST SUMMARY ─────────────────────────────────────────────────────────────────
-
-// The manifest is the one kopia 0.23.1 printed for a one-file, three-byte source (extdeps.tools.kopia
-// names the run); only rootEntry.summ is read.
 test fn the_kopia_manifest_summary_reads_files_and_bytes() -> Bool {
   let manifest = "{\"id\":\"d2eb\",\"rootEntry\":{\"name\":\"src\",\"type\":\"d\",\"obj\":\"kafe\",\"summ\":{\"size\":3,\"files\":1,\"symlinks\":0,\"dirs\":1,\"numFailed\":0}}}"
   let read = match kopia_snapshot_summary_of(manifest: manifest) { Present { value: s } => s.files == 1 && measure_count(m: s.bytes) == 3  Absent => false }
   let unread = match kopia_snapshot_summary_of(manifest: "{\"id\":\"d2eb\"}") { Absent => true  Present { value: _ } => false }
   read && unread
 }
-
-// ── THE OBJECT HALF: AN AMBIGUOUS PUT IS DECIDED ONLY BY MATCHING BYTES ───────────────────────
 
 data put_object: FabricObject = FabricObject { links: [], body: "workspace.revision;K11:A2:wsS3:dev;g1;" }
 data other_object: FabricObject = FabricObject { links: [], body: "workspace.revision;K11:A2:xxS3:dev;g1;" }
@@ -595,10 +536,6 @@ fn occupant(content: FabricObject) -> std.fabric_storage.FabricObjectGet {
   FabricObjectFetched { stored: FabricStoredObject { object: fabric_object_ref_of(object: put_object), content: content } }
 }
 
-// RED (P1-b line-161 fix): the key answered "already present" -- the DELIVERY is answered -- and its
-// occupant carries other bytes, so the CONTENT VERIFICATION is Foreign and the put is NOT stored/advanced.
-// The delivery is NOT made Uncertain to express the open verification. Positive control: matching bytes are
-// Answered AlreadyPresent{Verified}, which is what the consumer advances on.
 test fn an_occupied_key_with_other_bytes_is_not_stored() -> Bool {
   let mismatch = match fabric_object_r2_put_verdict(object: put_object, verdict: settled_by_answer(answer: R2ObjectAlreadyPresent), readback: Present { value: occupant(content: other_object) }) {
     FabricObjectR2PutStep { delivery: d } => match d {
@@ -614,9 +551,6 @@ test fn an_occupied_key_with_other_bytes_is_not_stored() -> Bool {
   mismatch && matching
 }
 
-// RED (P1-b control): a genuinely Uncertain PUT is settled ONLY through the shared readback transition.
-// A readback that fetches our own bytes is an ObservedFinished and settles it to an Answered PresentVerified;
-// no second PUT is issued (may_resend is false once settled).
 test fn an_uncertain_put_settles_by_a_resolving_readback() -> Bool {
   let step = fabric_object_r2_put_verdict(object: put_object, verdict: uncertain(cause: "connection reset after upload" as NonEmptyStr), readback: Present { value: occupant(content: put_object) })
   match step {
@@ -628,9 +562,6 @@ test fn an_uncertain_put_settles_by_a_resolving_readback() -> Bool {
   }
 }
 
-// RED (P1-b control): an ANSWERED occupied-object PUT whose content readback is UNAVAILABLE stays an
-// Answered AlreadyPresent with the verification UNRESOLVED -- it is neither turned Uncertain nor advanced
-// as verified. The consumer's advance gate is the Verified arm, which this is not.
 test fn an_answered_occupied_put_with_unreadable_content_stays_answered_unverified() -> Bool {
   let step = fabric_object_r2_put_verdict(object: put_object, verdict: settled_by_answer(answer: R2ObjectAlreadyPresent), readback: Present { value: FabricObjectGetRefused { fault: FabricStoreUnreachable { detail: "the content read was refused" as NonEmptyStr } } })
   match step {
@@ -642,9 +573,6 @@ test fn an_answered_occupied_put_with_unreadable_content_stays_answered_unverifi
   }
 }
 
-// RED: an outcome-unknown put with no readback, or a readback that found nothing, stays OPEN (a carrier
-// Uncertain) -- it is NOT settled, NOT stored, and NOT (as it once was) mislabeled a "store unreachable"
-// answered refusal.
 test fn an_unknown_put_without_a_resolving_readback_stays_unknown() -> Bool {
   let unread = match fabric_object_r2_put_verdict(object: put_object, verdict: uncertain(cause: "connection reset after upload" as NonEmptyStr), readback: none) {
     FabricObjectR2PutStep { delivery: Uncertain { cause: _ } } => true
@@ -661,9 +589,6 @@ test fn an_unknown_put_without_a_resolving_readback_stays_unknown() -> Bool {
   unread && missing && stored
 }
 
-// RED (the S4a bug this migration removes): a put the transport PROVED never left is a put STEP whose
-// delivery is ProvenNotSent -- NOT a settled answered refusal. Not settled, not open, the only re-send
-// licence. Before the fix line 141 mapped it to FabricObjectR2Refused { FabricStoreUnreachable }.
 test fn a_proven_not_sent_object_put_is_not_an_answered_refusal() -> Bool {
   let step = fabric_object_r2_put_verdict(object: put_object, verdict: proven_not_sent(cause: "netrc refused before dispatch" as NonEmptyStr), readback: none)
   match step {
@@ -675,8 +600,6 @@ test fn a_proven_not_sent_object_put_is_not_an_answered_refusal() -> Bool {
   }
 }
 
-// CONTROL: a refusal the TARGET gave (a 4xx the store answered) is a put STEP, settled -- not open, never
-// re-sent; sending again gets the same answer. It is still not "stored".
 test fn a_target_refused_object_put_is_settled_and_not_a_resend_licence() -> Bool {
   let step = fabric_object_r2_put_verdict(object: put_object, verdict: settled_by_answer(answer: R2PutStoreRefused { cause: "the store answered a non-ambiguous 4xx" as NonEmptyStr }), readback: none)
   match step {
@@ -688,11 +611,6 @@ test fn a_target_refused_object_put_is_settled_and_not_a_resend_licence() -> Boo
   }
 }
 
-// CONTROL (manager ruling): a LOCAL precondition refusal -- standing unminted, no private dir, staging
-// write failed (fabric_object_r2_unput) -- is a PRECONDITION step BESIDE the carrier: neither open nor a
-// delivery state at all. It is not settled, not a delivery, so it is never a re-send licence and no
-// readback could settle it. Discriminating: were it modelled ProvenNotSent it would carry a re-send
-// licence it must not have; were it an answered refusal it would claim a send that never happened.
 test fn a_precondition_refusal_is_neither_open_nor_a_delivery_state() -> Bool {
   let v = fabric_object_r2_unput(object: put_object, cause: "no private directory could be minted to stage the object; nothing was put", staging: r2_head_staging_of(custody: R2StagingNotCreated))
   match v.verdict {
@@ -701,15 +619,7 @@ test fn a_precondition_refusal_is_neither_open_nor_a_delivery_state() -> Bool {
   }
 }
 
-// CONTROL (manager P1-a, blob site): an over-bound blob is a LOCAL plan precondition, not a ProvenNotSent
-// delivery. There is no carrier step to ask (fabric_blob_put_delivered finds nothing), it never landed, and
-// it is not a re-send licence. Discriminating: were the over-bound arm modelled ProvenNotSent, a delivery
-// would be present and a re-send would be licensed for a send that never left.
 test fn an_over_bound_blob_is_a_precondition_not_a_delivery() -> Bool {
-  // Drive the SAME two classifications put_fabric_blob routes its pre-transport arms through, then read
-  // them the way the consumer does: no carrier to ask (never a re-send licence) and never landed. A red
-  // that turns a local refusal back into a delivery makes fabric_blob_put_delivered hand back a Present
-  // and flips this claim.
   let over_bound = fabric_blob_verdict_of_over_bound(address: FabricBlobAddress { key: digest("addr") }, size: byte_size(count: 200), bound: byte_size(count: 100))
   let credential_absent = fabric_blob_verdict_of_target_refused(address: FabricBlobAddress { key: digest("addr") }, cause: "no mintable write credential" as NonEmptyStr)
   let over_none = match fabric_blob_put_delivered(verdict: over_bound) { none => true  Present { value: _ } => false }
@@ -717,9 +627,6 @@ test fn an_over_bound_blob_is_a_precondition_not_a_delivery() -> Bool {
   over_none && absent_none && (! fabric_blob_put_verdict_landed(verdict: over_bound)) && (! fabric_blob_put_verdict_landed(verdict: credential_absent))
 }
 
-// RED: a head that ADVANCED while its write credential and a staging directory were left behind is
-// a commit that stands AND an exit that fails naming both. Positive control: clean custody exits
-// with the outcome it was given.
 test fn residue_survives_a_committed_advance_into_the_exit() -> Bool {
   let advanced = R2HeadAdvance { verdict: R2HeadAdvanceStep { delivery: settled_by_answer(answer: R2HeadAdvancedTo { object: fabric_object_ref_of(object: put_object), generation: cas_generation_first() }) }, credential: WriteCredentialResidueRemains { cause: "the write credential's private directory could not be removed" }, staging: R2HeadStagingCustody { residue_paths: ["/tmp/tmp.head-stage"] } }
   let dirty = match workspace_exit_with_custody(outcome: ExitSuccess, custody: workspace_custody_of_head_advance(r: advanced)) {
@@ -730,8 +637,6 @@ test fn residue_survives_a_committed_advance_into_the_exit() -> Bool {
   dirty && clean
 }
 
-// THE DECODE COST CONTROL'S JUDGEMENT (gunbc.instruments.workspace_entry_decode_scaling): 4x steps
-// at about 4x time are linear; a 16x step -- the shape a quadratic decode produces -- is the red.
 test fn the_decode_scaling_verdict_refuses_a_quadratic_step() -> Bool {
   let linear = match decode_scaling_verdict(steps: [DecodeScalingStep { entries: 250, elapsed: nanosecond(count: 271000000) }, DecodeScalingStep { entries: 1000, elapsed: nanosecond(count: 1098000000) }, DecodeScalingStep { entries: 4000, elapsed: nanosecond(count: 4537000000) }]) {
     DecodeScalingLinear { steps: _ } => true

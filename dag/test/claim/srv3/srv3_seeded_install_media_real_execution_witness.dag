@@ -18,9 +18,6 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data real_execution_home_doc: String = "This witness drives real shell/filesystem effects (shell.Mktemp.Dir, Filesystem.Write/Read, shell.Remove.RecursiveForce have no mock_response - dag/extdeps/shell/shell.dag - so it cannot run in CI's default Hermetic discovery corpus, dag/std/execution_mode.dag). Split out of srv3_seeded_install_media_witness.dag so that file's pure witnesses keep hermetic per-PR discovery; excluded from discovery (gunbc.ci.ci_layer_roots witness_exclusion_substrings) and executed per PR by the required floor's local-repo wet lane (v2.workflow.local_repo_wet_terminal local_repo_wet_schedule; gunbc.ci.ci_layer_roots excl_install_media_seeded_local_wet_reason)."
 
-// THE EDIT RUNS ON THIS HOST'S REAL FILESYSTEM: the stock member is written to a real file, the builder
-// measures it with a real sha256sum and writes its edit; a file that is NOT the stock member is refused
-// without being written.
 test fn install_media_remaster_ensure_grub_cmdline_inserts_by_real_execution() -> Bool {
   let dir = shell.Mktemp.Dir()
   let grub_cfg = concat(dir.path as String, "/grub.cfg") as NonEmptyStr
@@ -56,10 +53,6 @@ fn with_seed_artifacts(input: UbuntuSeededInstallMediaBuildInput, artifacts: Lis
   }
 }
 
-// A BINARY SEED MEMBER, BY REAL EXECUTION: a safe basename is fetched (file:// through the same curl
-// the build uses), read back under the seed directory and admitted; the same bytes under a wrong
-// digest refuse; and an escaping name refuses BEFORE the seed directory exists, so no fetch ran and
-// nothing landed outside the seed.
 test fn a_seed_artifact_is_fetched_read_back_and_an_escaping_name_moves_no_byte_by_real_execution() -> Bool {
   let dir = shell.Mktemp.Dir()
   let root = dir.path as String
@@ -87,10 +80,6 @@ test fn a_seed_artifact_is_fetched_read_back_and_an_escaping_name_moves_no_byte_
     && cleaned.success
 }
 
-// A COPIED ARTIFACT IS HELD TO THE SAME PIN, BY REAL EXECUTION (gunbc.plans.mtcollins1_ci_service_legs (deleted 2026-11-08) F1, operator
-// decision A, condition 3): a local-source member -- the bytes a publish run built and measured on the host that builds
-// the image -- is copied into the seed and admitted only when its measured sha256 is the pin. The same file under a
-// digest that disagrees refuses the seed, so an image can never carry a member other than the one its key names.
 test fn a_copied_seed_artifact_is_read_back_and_a_disagreeing_digest_refuses_by_real_execution() -> Bool {
   let dir = shell.Mktemp.Dir()
   let root = dir.path as String

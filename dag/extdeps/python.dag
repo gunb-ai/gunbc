@@ -32,18 +32,6 @@ service python.Interpreter {
   }
 }
 
-// ── THE `-c` FLAG IS AN INTERFACE FACT ABOUT THIS INTERPRETER ─────────────────────────────────
-//
-// A CALLER THAT HAS A PROGRAM RATHER THAN A FILE runs it with `python3 -c <program>`, and that flag
-// belongs here for the same reason `RunFile`'s argv does: it is what the interpreter's own command
-// line accepts. Spelled in a product module it becomes a second place the interpreter's CLI is
-// known, and the embedded program travels as a bare string with nothing naming what it is.
-//
-// THE PROGRAM IS CARRIED AS A SECOND MEDIUM AND THIS MODULE DOES NOT MODEL IT. `PythonProgramText`
-// names that honestly rather than letting a `String` imply otherwise: what is inside is Python, and
-// nothing on this side parses it. TRIGGER for closing that: a Python emission target under
-// extdeps/languages, after which a caller hands a modeled program and this renders it. SUFFICIENT
-// FOR: a one-line probe cannot carry a syntax error past this boundary undetected.
 type PythonProgramText = NonEmptyStr
 
 data python_program_flag: String = "-c"
@@ -51,18 +39,12 @@ data python_interpreter_command: String = "python3"
 
 fn python_program() -> ProgramIdentity = uncataloged_program(invocation: python_interpreter_command as NonEmptyStr)
 
-// AN INTERPRETER NAMED BY ITS PATH rather than resolved through PATH. Which file that is (a virtual
-// environment's or a prefix's bin/python) is the caller's selection; this only says that the
-// program run is that file, so no PATH lookup can substitute a different interpreter.
 fn python_interpreter_at(executable: NonEmptyStr) -> ProgramIdentity = uncataloged_program(invocation: executable)
 
 fn python_run_program_argv(program: PythonProgramText) -> List<String> {
   [python_interpreter_command, python_program_flag, program as String]
 }
 
-// WORKSPACE FOOTPRINT. Running any Python script leaves CPython's bytecode cache in the
-// tree (PEP 3147 __pycache__ directories, plus legacy .pyc). A fact about the interpreter,
-// not about any script.
 fn cpython_bytecode_footprint() -> WorkspaceFootprint {
   WorkspaceFootprint {
     provenance: CitedUpstream { display: "CPython bytecode cache", upstream: "python.org/peps/pep-3147" },

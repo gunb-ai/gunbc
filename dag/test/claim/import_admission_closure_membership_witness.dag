@@ -20,11 +20,6 @@ data import_admission_pool_coincidence_source: String = "module import_admission
 
 data import_admission_absent_from_closure_source: String = "module import_admission_absent_from_closure_probe\n\nimport std.types \{ Int \}\n\nfn probe(value: Int) -> Int \{ import_admission_unlisted(value) \}\n"
 
-// Census-free row-route replacements (L1 floor port). The seed counted `census_blocking_rows`
-// (total blocking rows, -1 when the census could not run); `selector_all_blocking()` is the seed's
-// blocking-only filter, so `cmp_eq` 0 asserts the three resolving arms and `cmp_at_least` 1 the
-// discriminating control. An unrunnable census is the runner's typed non-run, never a HELD 0 (the
-// seed's -1 made `== 0` false, so a green was only ever earned by a census that actually ran).
 test fn listed_name_resolves() -> CompileFixtureRow {
   row_count(
     fixture: single_module_fixture(source: inline_fixture_module(content: import_admission_listed_source)),

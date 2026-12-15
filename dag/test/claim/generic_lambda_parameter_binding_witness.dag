@@ -15,45 +15,6 @@ import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow, measure_occurrences,
 }
 
-// A LAMBDA PARAMETER WHOSE DECLARED TYPE IS A TYPE VARIABLE MUST BIND THAT TYPE VARIABLE.
-//
-// THE DEFECT THIS PINS. A lambda argument contributes nothing to a call's generic
-// substitution -- the argument fold skips it -- yet its own parameter types are read OUT of
-// that substitution. So a lambda saw only what the arguments to its LEFT had bound, and a
-// type variable bound by an argument to its RIGHT, or by a sibling field of the record
-// literal CONTAINING it, was not there yet. The parameter fell to a nameless type variable
-// and every method call on it refused. A second, independent defect sat under the record
-// form: instantiating a generic record's fields read each type ARGUMENT with resolved_type,
-// which answers the empty error_type for a node carrying no inferred type -- which is every
-// authored type argument -- so the substitution replaced the type parameter with nothing and
-// a callable field's parameter node was erased wholesale.
-//
-// WHY THE CENSUS AND NOT A GREP. Both defects were invisible to every check the repository
-// runs: the compile reported the receiver as 'Primitive()' at a call site the author never
-// wrote a type for, so nothing in the source names the defect and no textual search finds
-// it. These sources go through the real acceptance path.
-//
-// THE CONTROL IS THE LOAD-BEARING ROW. Three greens alone would be satisfied by a harness
-// that stopped observing, and -- worse here -- by a compiler that stopped judging method
-// existence at all. probe_generic_lambda_absent_method calls a method that genuinely does
-// not exist on the parameter's bound type, and asserts BOTH that MethodNotFound fires AND
-// that MethodExistenceUndecided does not. That pair is what witnesses the binding rather
-// than assuming it: MethodNotFound is only reachable when the receiver's type IS
-// established, so a regression that unbinds the parameter turns this row from
-// MethodNotFound into MethodExistenceUndecided and both halves of the assertion fail.
-
-// NOT-RUNNABLE IS NOT ZERO. A census that could not run has observed nothing, and reporting
-// that as "no diagnostics" would let a broken harness satisfy every green above while making
-// the control unsatisfiable. CensusUnobserved is neither the 0 a green asserts nor the positive
-// count the control asserts, so a harness that stops working fails in both directions.
-// Census-free row-route replacements for the seed census helpers (L1 floor port). Each mirrors one
-// original predicate exactly: `blocking_verdict_for` == `blocking_class_census(wanted_class)` filtered
-// by class AND blocking, so `selector_classes([wanted], severity_blocking())`; the `total_blocking_census`
-// forms == `selector_all_blocking()` (the seed's blocking_census is blocking-only); the
-// `blocking_subject_census` form == `selector_located(class, subject, severity_blocking())` (the seed
-// filtered by class AND subject AND blocking). Eq selectors keep blocking-only severity as the original;
-// `census_verdict_all` compounds stay one `rows_all` identity; `census_exit`'s single-verdict unwrap is
-// just the row (Held -> green). CensusNotRunnable is the runner's typed non-run, never an empty count.
 fn blocking_verdict_eq(source: String, wanted: String, expected: Int) -> CompileFixtureRow {
   row_count(
     fixture: single_module_fixture(source: inline_fixture_module(content: source)),
@@ -117,16 +78,10 @@ data lambda_param_shadowing_enclosing_value_param_still_binds_source: String = "
 
 data lambda_absent_method_source: String = "module probe_generic_lambda_absent_method\nimport std.types { Int, List }\nfn apply_to<R>(f: fn(R) -> Int, v: R) -> Int {\n  f(v)\n}\nfn asks() -> Int {\n  apply_to(f: xs => xs |> to_upper, v: [1, 2, 3])\n}\n"
 
-// THE CALLER'S APPLICATION BINDS BEFORE A SIBLING DOES. Expected as `Hooks<Int, Row>`, the literal's lambda
-// field is typed against `fn(Int, Row) -> Int`. Its sibling `seed: 1` binds only A; when the sibling
-// bindings alone were substituted into the template field (gunbc#17412), `b` was the bare B and
-// `b.n` refused as `no field 'n' on type 'B'`. The twin reads a field Row does not declare and must refuse.
 data caller_instantiated_record_lambda_field_source: String = "module probe_caller_instantiated_record_lambda_field\nimport std.types { Int }\ntype Row { n: Int }\ntype Hooks<A, B> { seed: A, run: fn(A, B) -> Int }\nfn probe() -> Hooks<Int, Row> { Hooks { seed: 1, run: fn(a, b) { b.n } } }\n"
 
 data caller_instantiated_record_lambda_field_miss_source: String = "module probe_caller_instantiated_record_lambda_field_miss\nimport std.types { Int }\ntype Row { n: Int }\ntype Hooks<A, B> { seed: A, run: fn(A, B) -> Int }\nfn probe() -> Hooks<Int, Row> { Hooks { seed: 1, run: fn(a, b) { b.missing } } }\n"
 
-// A CALLER'S TYPE ARGUMENT WITH AN OPEN POSITION STILL ANSWERS ITS KNOWN SHAPE. Expected as
-// Hooks<Int, BoxedRow<T>>, `b` is a BoxedRow<T> and `b.n` an Int for every T; no sibling field binds B.
 data caller_partially_open_record_lambda_field_source: String = "module probe_caller_partially_open_record_lambda_field\nimport std.types { Int }\ntype BoxedRow<T> { n: Int, item: T }\ntype Hooks<A, B> { run: fn(A, B) -> Int }\nfn probe<T>() -> Hooks<Int, BoxedRow<T>> {\n  Hooks { run: fn(a, b) { b.n } }\n}\n"
 
 data caller_partially_open_record_lambda_field_miss_source: String = "module probe_caller_partially_open_record_lambda_field_miss\nimport std.types { Int }\ntype BoxedRow<T> { n: Int, item: T }\ntype Hooks<A, B> { run: fn(A, B) -> Int }\nfn probe<T>() -> Hooks<Int, BoxedRow<T>> {\n  Hooks { run: fn(a, b) { b.missing } }\n}\n"
@@ -155,11 +110,6 @@ test fn a_lambda_argument_binds_a_type_variable_a_later_argument_determines() ->
   ])
 }
 
-// THE FIELD-ACCESS FORM IS THE LEGIBLE ONE, and it is a different judgment from the two
-// above rather than a third spelling of them: the method rows report a receiver with no
-// surface, this one reported "no field 'px' on type 'R'" -- the type variable reaching an
-// author-facing message by name, which is the clearest statement that nothing had bound it.
-// It is carried as InternalError because that is the class an inference_error mints.
 test fn a_lambda_parameter_bound_to_a_type_variable_can_reach_its_fields() -> CompileFixtureRow {
   blocking_verdict_eq(source: lambda_field_access_source, wanted: "InternalError", expected: 0)
 }
@@ -195,7 +145,6 @@ test fn a_lambda_field_keeps_a_callers_argument_whose_inner_position_is_open() -
   total_blocking_eq(source: caller_partially_open_record_lambda_field_source, expected: 0)
 }
 
-// The refusal names BoxedRow: a seed that lost the receiver's type also refuses `b.missing`, but on `B`.
 test fn a_lambda_field_under_a_partially_open_argument_refuses_an_undeclared_field_of_its_known_type() -> CompileFixtureRow {
   subject_blocking_at_least(source: caller_partially_open_record_lambda_field_miss_source, diagnostic_class: "InternalError", subject_name: "no field 'missing' on type 'BoxedRow'", k: 1)
 }

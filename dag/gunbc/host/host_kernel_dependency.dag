@@ -11,10 +11,6 @@ import extdeps.shell.exec { ProcessObservation }
 import product.host_identity { HostIdentity }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 
-// A provider selection is host policy, never a requirement authored by VM code. The selected
-// TUN census asks for TunAttachedQueueRequirement. This Ubuntu realization can establish it
-// by installing and booting a kernel, but only the actual queue query establishes satisfaction.
-// No minimum-version comparison: a backport that answers the query needs no mutation.
 type UbuntuTunKernelProvider {
   package: NonEmptyStr
   version: NonEmptyStr
@@ -22,8 +18,6 @@ type UbuntuTunKernelProvider {
   kernel_release: LinuxKernelRelease
 }
 
-// Measured package candidate and downloaded System.map (tun_get_channels), 2026-10-09.
-// Selection is permission to propose this realization, not authorization to interrupt a host.
 fn tun_kernel_provider_for_host(host: HostIdentity) -> UbuntuTunKernelProvider? {
   if host == operator_host_srv1 { Present { value: UbuntuTunKernelProvider {
     package: "linux-generic-hwe-24.04", version: "7.0.0-38.38~24.04.4",
@@ -81,9 +75,6 @@ type HostKernelRemedy
   = InstallKernelAndActivate
   | ActivateInstalledKernel
 
-// Intention only. Neither this plan nor its package simulation may mint cell readiness.
-// The apply effect is held at the existing AwaitingCapability boundary until host maintenance
-// authority, drained work and an external reset observer have been established for THIS plan.
 type HostKernelDependencyPlan {
   host: HostIdentity
   source_revision: CommitSha
@@ -100,9 +91,6 @@ type HostKernelDependencyResolution
   | HostKernelDependencyPlanned { plan: HostKernelDependencyPlan }
   | HostKernelDependencyRefused { reason: String }
 
-// An operation's observed support decides whether any provider is demanded. A positive count
-// means the query is supported, NOT that sanitation is clean. The unchanged census still
-// rejects held devices. Only EOPNOTSUPP, established by the ioctl, reaches provider selection.
 fn tun_kernel_capability_decision(requirement: TunAttachedQueueRequirement, reading: TunQueueReading) -> UpsertDecision<TunAttachedQueueRequirement> {
   match reading {
     TunQueuesAttached { count: _ } => ensure_decide(policy: EnsureMayApply,

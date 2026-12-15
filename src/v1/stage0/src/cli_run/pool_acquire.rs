@@ -7,9 +7,8 @@
 //! was tokenized 12,121 times: measured `distinct_file_spellings=3031`, of which 3,030 were
 //! tokenized exactly 4x.
 //!
-//! The closure front end (`entry_resolve::via_index_parse_one_source` and the parse-cache miss
-//! arm) is a fifth reader of the same bytes under the same spelling, so it asks here too rather
-//! than re-lexing every closure file the pool census already lexed.
+//! The closure front end fills the parse cache through `entry_resolve::via_index_parse_one_source`.
+//! It gets the lexical artifact and newline index together, with one lookup by spelling and bytes.
 //!
 //! That multiplicity is the whole content of this module. Lexing a file is a PURE FUNCTION of its
 //! bytes and the file spelling those bytes are reported under -- there is one right answer, so
@@ -79,12 +78,12 @@
     unused_mut
 )]
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::v1_compiler_tokenize::V1LexArtifact;
-use crate::v1_std_core::{build_newline_index, NewlineIndex, Token};
+use crate::v1_std_core::{newline_index_from_chars, NewlineIndex};
 use im::Vector as RtVec;
 
 /// FNV-1a over the source bytes. The hash is a KEY COMPONENT, never a decision: a collision would
@@ -102,7 +101,7 @@ fn content_fingerprint(content: &str) -> (usize, u64) {
 struct Acquired {
     content: Rc<String>,
     /// The lexical artifact, RETAINED ONLY ONCE A FULL-PARSE CONSUMER HAS DEMANDED IT
-    /// (`tokens_for` / `artifact_for`). A lex taken only to produce the heads reading is dropped
+    /// (`artifact_for`). A lex taken only to produce the heads reading is dropped
     /// when that reading is built: the module path index demands the heads of EVERY pool file,
     /// while full parses demand the tokens of the files a closure reaches, so pinning every pool
     /// file's tokens kept a whole-pool population alive for a closure-scale consumer. Measured on
@@ -111,8 +110,8 @@ struct Acquired {
     /// `Rc<SourceSpan>` and file-path `String`), and the 8 GiB memcg killed the run 14 s later.
     /// The cost of not pinning: a file whose heads were read before its tokens were demanded is
     /// lexed twice, once per consumer kind -- bounded by the closure, never by the pool.
-    artifact: RefCell<Option<Rc<V1LexArtifact>>>,
-    newline_index: Rc<NewlineIndex>,
+    artifact: OnceCell<Rc<V1LexArtifact>>,
+    newline_index: OnceCell<Rc<NewlineIndex>>,
     /// The heads reading of these bytes, parsed in a FILE-LOCAL space (empty intern table,
     /// occurrence ordinals from zero), filled on first demand. See `heads_reading_for`.
     heads: RefCell<Option<Rc<HeadsReading>>>,
@@ -154,13 +153,10 @@ fn acquire(file: &str, content: &str) -> Rc<Acquired> {
             return hit;
         }
     }
-    let newline_started = std::time::Instant::now();
-    let newline_index = build_newline_index(file.to_string(), content.to_string());
-    attribute("pool_source_newline_index", newline_started.elapsed());
     let acquired = Rc::new(Acquired {
         content: Rc::new(content.to_string()),
-        artifact: RefCell::new(None),
-        newline_index,
+        artifact: OnceCell::new(),
+        newline_index: OnceCell::new(),
         heads: RefCell::new(None),
     });
     POOL.with(|p| p.borrow_mut().insert(key, acquired.clone()));
@@ -181,16 +177,22 @@ fn lex(file: &str, content: &str) -> Rc<V1LexArtifact> {
     artifact
 }
 
-/// The artifact for a FULL-PARSE consumer: retained on the acquisition, so every later full-parse
-/// demand for these bytes is served, not re-lexed.
-fn retained_artifact(file: &str, content: &str) -> Rc<V1LexArtifact> {
-    let acquired = acquire(file, content);
-    if let Some(hit) = acquired.artifact.borrow().clone() {
-        return hit;
-    }
-    let artifact = lex(file, content);
-    *acquired.artifact.borrow_mut() = Some(artifact.clone());
-    artifact
+/// Both readers need positions. Whichever lex happens first supplies the
+/// characters, without extending the lifetime of a heads-only token stream.
+fn newline_index_for(
+    file: &str,
+    acquired: &Acquired,
+    artifact: &V1LexArtifact,
+) -> Rc<NewlineIndex> {
+    acquired
+        .newline_index
+        .get_or_init(|| {
+            let started = std::time::Instant::now();
+            let index = newline_index_from_chars(file.to_owned(), artifact.source_chars.clone());
+            attribute("pool_source_newline_index", started.elapsed());
+            index
+        })
+        .clone()
 }
 
 #[cfg(test)]
@@ -202,23 +204,18 @@ thread_local! {
 /// Whether the acquisition of these bytes currently pins a lexical artifact.
 #[cfg(test)]
 pub(crate) fn pins_artifact(file: &str, content: &str) -> bool {
-    acquire(file, content).artifact.borrow().is_some()
+    acquire(file, content).artifact.get().is_some()
 }
 
-/// The tokens `tokenize(content, file)` would produce, computed once per (spelling, bytes) for
-/// full-parse consumers (see `Acquired::artifact`).
-pub fn tokens_for(file: &str, content: &str) -> Rc<RtVec<Rc<Token>>> {
-    retained_artifact(file, content).tokens.clone()
-}
-
-/// The lexical artifact (tokens plus the annotation channel), same contract as `tokens_for`.
-pub fn artifact_for(file: &str, content: &str) -> Rc<V1LexArtifact> {
-    retained_artifact(file, content)
-}
-
-/// The newline index `build_newline_index(file, content)` would produce, computed once.
-pub fn newline_index_for(file: &str, content: &str) -> Rc<NewlineIndex> {
-    acquire(file, content).newline_index.clone()
+/// A full parse keeps the lexical artifact. Return its lines too so callers
+/// never fingerprint the same source again just to retrieve the index.
+pub fn artifact_for(file: &str, content: &str) -> (Rc<V1LexArtifact>, Rc<NewlineIndex>) {
+    let acquired = acquire(file, content);
+    let artifact = acquired.artifact.get_or_init(|| lex(file, content));
+    (
+        artifact.clone(),
+        newline_index_for(file, &acquired, artifact),
+    )
 }
 
 /// WHAT THE HEADS READING RETAINS: exactly the fields its consumers read, and nothing else. Its
@@ -229,6 +226,7 @@ pub fn newline_index_for(file: &str, content: &str) -> Rc<NewlineIndex> {
 /// not read by either, so they are not retained: holding the whole parse result for every pool
 /// file for the life of the process was the +16% peak-RSS regression the #12656 bisect measured.
 pub struct HeadsReading {
+    pub lines: Rc<NewlineIndex>,
     /// RETAINED FOR THE PROCESS, and that is the obligated lifetime rather than a leak. Every
     /// `MultiEntryIndex` whose pool contains this file projects this node (`pool_parse`), and a
     /// run builds its indexes on demand, one per module-name set its phases ask for (measured on
@@ -277,20 +275,23 @@ pub fn heads_reading_for(file: &str, content: &str) -> Rc<HeadsReading> {
                 .or_default() += 1
         });
     }
-    let mut indices = im::HashMap::new();
-    indices.insert(file.to_string(), acquired.newline_index.clone());
-    // A pinned artifact is reused; otherwise this lex lives only for the heads parse. The lex is
-    // recorded as its own row by `lex`, so the heads timer starts after it.
-    let pinned = acquired.artifact.borrow().clone();
-    let artifact = pinned.unwrap_or_else(|| lex(file, content));
+    // Reuse a full parse's lex if present, but leave the cell empty on a heads-only read.
+    let artifact = acquired
+        .artifact
+        .get()
+        .cloned()
+        .unwrap_or_else(|| lex(file, content));
+    let lines = newline_index_for(file, &acquired, &artifact);
+    let indices = im::hashmap! { file.to_owned() => lines.clone() };
     let heads_started = std::time::Instant::now();
     let parsed = crate::v1_compiler_parse::parse_heads_with_table(
-        artifact.tokens.clone(),
+        crate::v1_compiler_tokenize::module_tokens(artifact),
         Rc::new(indices),
         crate::v1_std_core::empty_intern_table(),
     );
     attribute("pool_heads_parse", heads_started.elapsed());
     let reading = Rc::new(HeadsReading {
+        lines,
         module: parsed.result.module.clone(),
         error: parsed.result.error.clone(),
         local_strings: parsed.intern_table.strings.clone(),
@@ -322,7 +323,10 @@ mod retention_tests {
     #[test]
     fn a_heads_demand_does_not_pin_the_tokens() {
         let file = "dag/test/fixture/ret_heads_only.dag";
+        crate::v1_rt::reset_host_text_chars_conversions();
         let reading = heads_reading_for(file, SRC);
+        #[cfg(feature = "text_lookup_work_counter")]
+        assert_eq!(crate::v1_rt::take_host_text_chars_conversions(), 1);
         assert!(reading.module.is_some() && reading.error.is_none());
         assert_eq!(lexes(file), 1);
         assert!(!pins_artifact(file, SRC), "a heads-only lex was retained");
@@ -336,11 +340,11 @@ mod retention_tests {
     #[test]
     fn full_parse_demands_share_one_pinned_lex() {
         let file = "dag/test/fixture/ret_full.dag";
-        let tokens = tokens_for(file, SRC);
-        let artifact = artifact_for(file, SRC);
-        assert!(Rc::ptr_eq(&tokens, &artifact.tokens));
+        let (artifact, lines) = artifact_for(file, SRC);
+        assert!(Rc::ptr_eq(&lines.char_codes, &artifact.source_chars));
+        assert!(Rc::ptr_eq(&artifact, &artifact_for(file, SRC).0));
         assert!(pins_artifact(file, SRC));
-        heads_reading_for(file, SRC);
+        assert!(Rc::ptr_eq(&lines, &heads_reading_for(file, SRC).lines));
         assert_eq!(lexes(file), 1);
     }
 
@@ -349,16 +353,17 @@ mod retention_tests {
     #[test]
     fn tokens_after_a_heads_demand_equal_a_fresh_lex() {
         let file = "dag/test/fixture/ret_heads_then_full.dag";
-        heads_reading_for(file, SRC);
-        let served = tokens_for(file, SRC);
+        let heads = heads_reading_for(file, SRC);
+        let (served, lines) = artifact_for(file, SRC);
+        assert!(Rc::ptr_eq(&lines, &heads.lines));
         assert_eq!(lexes(file), 2);
         let fresh = crate::v1_compiler_tokenize::tokenize_artifact(
             SRC.to_string(),
             file.to_string(),
             crate::extdeps_languages_dag_syntax::dag_parse_environment(),
         );
-        assert_eq!(*served, *fresh.tokens);
-        assert!(Rc::ptr_eq(&served, &tokens_for(file, SRC)));
+        assert_eq!(served.tokens, fresh.tokens);
+        assert!(Rc::ptr_eq(&served, &artifact_for(file, SRC).0));
         assert_eq!(lexes(file), 2);
     }
 }

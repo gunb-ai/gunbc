@@ -17,55 +17,13 @@ import product.fabric.envelope { cpu_memory_envelope }
 import product.fabric.work { Shape, HardRequirements }
 import product.fabric.supply { UnmetShapeAxis, unmet_shape_axes }
 
-// FOUR QUESTIONS, NOT ONE VERDICT (docs/plans/mtcollins1-boot-observe-publish-capacity.md).
-//
-// Whether a host BOOTED, what resources it ACTUALLY HAS, whether it is HEALTHY against what was
-// intended and what was seen before, and whether a workload is ELIGIBLE on it are four facts with
-// four owners. Folding the second and third into the first is how an 80-CPU boot "failed to boot"
-// against a 160-CPU target: an intent comparison was allowed to erase an observation. This module
-// carries questions two to four for a host-capture's in-band sections; question one stays with
-// the boot run.
-//
-// THE OBSERVATION IS NEVER CONDITIONAL ON HEALTH. host_resource_observation reads the sections and
-// nothing else, so the reading exists (and is what the fabric schedules against) whatever the
-// assessment below concludes. A health finding restricts or withholds eligibility; it cannot
-// rewrite or delete what was read.
-//
-// NO CAPACITY VOCABULARY IS COINED HERE. Threads are std.measure HardwareThreadCount, memory is
-// Kibibyte, the offer is a product.fabric.work Shape built by product.fabric.envelope
-// cpu_memory_envelope, and coverage is product.fabric.supply unmet_shape_axes -- the same fold every
-// supplier offer is judged by. Every field is a std.goal_assessment ObservationAttempt: a field that
-// is missing or malformed is ObservationRefused with its cause, never a zero.
-//
-// DECLARED FRONTIER (gunbc.design_argument::consumption): publishing this reading into the host's product.capacity.pool (the
-// gunbc.compute.host_capacity appropriation) is triggered by the host's FABRIC ENROLMENT -- a
-// HostDashboardInstance naming it -- which mtcollins1 does not have yet. Until then the executing
-// consumers are host_topology_assessment and host_workload_eligibility below.
-//
-// WHY THE HEALTH HALF IS NOT product.host_health. That module's standing rule is that its signals
-// are read OUT OF BAND ("a count the BMC does not expose is an unknown, never a host-OS read"), and
-// nproc / numactl are in-band host-OS reads from the census image. Adding them there would break the
-// rule the module is built on, so this is a sibling instance of the same authority --
-// std.goal_assessment -- over an in-band subject, stated here rather than silently forked.
-
-// ── question two: what the host has ─────────────────────────────────────────────────────────────
-
-// THREE WAYS A FIELD FAILS TO BE READ, KEPT APART. Absent: the capture never carried the section.
-// Unparsed: a line the section's grammar does not admit. Inconsistent: every line parsed, but the
-// lines contradict each other or the section's cardinality (two counts, a node listed twice, a CPU
-// on two nodes, more available memory than total). None of them is resolved by picking the first
-// or last line -- a pick is an answer the host never gave.
 type ResourceUnread
   = ResourceSectionAbsent { section: NonEmptyStr }
   | SectionUnparsed { section: NonEmptyStr, detail: String }
   | SectionInconsistent { section: NonEmptyStr, detail: String }
 
-// A NUMA node as numactl prints it: its id and the identities of the CPUs on it, not only their
-// count, so disjointness across nodes is checkable.
 type NumaNode { node: Nat, cpus: List<Nat> }
 
-// MemTotal and MemAvailable are read TOGETHER, from one parse, because each is only meaningful
-// beside the other: available above total is a contradiction, not an offer.
 type HostMemoryReading { total: Kibibyte, available: Kibibyte }
 
 type HostResourceObservation {
@@ -85,8 +43,6 @@ fn nat_token(t: String) -> Nat? {
   }
 }
 
-// nproc prints EXACTLY ONE line, a non-negative integer. Zero lines, two lines, or a line that is
-// not a count each refuse; none of them is read as a count.
 fn observe_threads(nproc: List<String>?) -> ObservationAttempt<HardwareThreadCount, ResourceUnread> {
   match nproc {
     Absent => ObservationRefused { cause: ResourceSectionAbsent { section: "nproc" } }
@@ -105,14 +61,6 @@ fn observe_threads(nproc: List<String>?) -> ObservationAttempt<HardwareThreadCou
   }
 }
 
-// THE CPU-RECORD FAMILY IS RECOGNIZED LOOSELY AND PARSED STRICTLY. A line is a CPU record when its
-// first token is `node` and its third starts with `cpus`; only then is the grammar
-// `node N cpus: a b c` applied. Recognizing by the full grammar instead would drop a malformed
-// record (`node 1 cpus 2 3`, no colon) as if it were not a record, and a valid row beside it would
-// establish a partial topology (review 5328361038). numactl's other lines -- `node N size:`,
-// `node N free:`, `node distances:`, the distance table's `node 0 1` header, `available:` -- are
-// outside the family and are ignored as the non-CPU lines they are. `node N cpus:` with no ids is a
-// well-formed EMPTY list, not a malformed one.
 fn is_node_cpus_line(line: String) -> Bool {
   let tokens = filter(split(s: line, delimiter: " "), t => t != "")
   count(tokens) >= 3
@@ -137,7 +85,6 @@ fn numa_node_line(line: String) -> NumaNode? {
 
 type DuplicateSweep { previous: Nat?, found: Bool }
 
-// Ordered sweep, n log n: after sort_by, a repeat is always adjacent.
 fn has_duplicate(xs: List<Nat>) -> Bool {
   fold(xs.sort_by(x => x), init: DuplicateSweep { previous: none, found: false }, f: (acc, x) =>
     DuplicateSweep {
@@ -147,8 +94,6 @@ fn has_duplicate(xs: List<Nat>) -> Bool {
   ).found
 }
 
-// One pass: each candidate line is parsed once into an attempt that carries either its node or a
-// refusal naming the line verbatim, so the diagnostic names the offending record.
 fn observe_numa(numa: List<String>?) -> ObservationAttempt<List<NumaNode>, ResourceUnread> {
   match numa {
     Absent => ObservationRefused { cause: ResourceSectionAbsent { section: "numa" } }
@@ -213,8 +158,6 @@ fn memory_field(metrics: List<MemoryMetric>, field: NonEmptyStr) -> ObservationA
   }
 }
 
-// ONE parse of the section. Every non-blank line must be a `Name: N kB` metric (the stage greps
-// only these two names), each name exactly once, and available may not exceed total.
 fn observe_memory(meminfo: List<String>?) -> ObservationAttempt<HostMemoryReading, ResourceUnread> {
   match meminfo {
     Absent => ObservationRefused { cause: ResourceSectionAbsent { section: "meminfo" } }
@@ -242,8 +185,6 @@ fn observe_memory(meminfo: List<String>?) -> ObservationAttempt<HostMemoryReadin
   }
 }
 
-// Each section is Present only when the capture carried it; the caller supplies that from the
-// envelope's section reading, so this fold never guesses whether a section ran.
 fn host_resource_observation(nproc: List<String>?, numa: List<String>?, meminfo: List<String>?) -> HostResourceObservation {
   HostResourceObservation {
     threads: observe_threads(nproc: nproc),
@@ -252,11 +193,6 @@ fn host_resource_observation(nproc: List<String>?, numa: List<String>?, meminfo:
   }
 }
 
-// ── question three: health against intent and history ──────────────────────────────────────────
-
-// WHAT WAS INTENDED, AND WHAT WAS SEEN BEFORE. `intended_threads` is the configuration the host is
-// meant to present; `prior` are earlier boots' receipts (for mtcollins1, the census boot's
-// mtcollins1_nproc stays a true receipt of that boot and enters here, not as a boot precondition).
 type HostTopologyGoal {
   intended_threads: HardwareThreadCount
   intended_nodes: Nat
@@ -271,8 +207,6 @@ type HostTopologyDeviation
 
 type HostTopologyUnknown = TopologyFieldUnread { cause: ResourceUnread }
 
-// Evidence is only minted when nothing is unknown, so both fields are the observed values; they
-// stay optional in the type so no default has to be written for the arm that cannot reach it.
 type HostTopologyEvidence { threads: HardwareThreadCount?, populated_nodes: Nat? }
 
 type HostTopologyAssessment = GoalAssessment<HostTopologyEvidence, HostTopologyDeviation, HostTopologyUnknown, Never>
@@ -292,8 +226,6 @@ fn thread_deviations(goal: HostTopologyGoal, t: HardwareThreadCount) -> List<Hos
   )
 }
 
-// An unexpected reduction is a FINDING. It never removes the observed threads from the evidence or
-// from the offer; it is what the eligibility policy reads.
 fn host_topology_assessment(goal: HostTopologyGoal, observed: HostResourceObservation) -> HostTopologyAssessment {
   let threads = match observed.threads {
     ObservationEstablished { observed: t } => Present { value: t }
@@ -324,13 +256,6 @@ fn host_topology_assessment(goal: HostTopologyGoal, observed: HostResourceObserv
   )
 }
 
-// ── question four: workload eligibility ─────────────────────────────────────────────────────────
-
-// THE HEALTH POLICY, EXPLICIT. A topology that diverged BELOW intent is still schedulable against
-// what is actually there -- the offer is built from the observation, so the reduction is already
-// priced in -- and the finding travels with the admission. An indeterminate or refused assessment
-// withholds: an unread fact is not health. A withheld admission still carries every deviation that
-// WAS proved, so an unknown never hides a known shortfall.
 type HealthAdmission
   = HealthAdmits
   | HealthAdmitsWithFindings { findings: List<HostTopologyDeviation> }
@@ -349,8 +274,6 @@ type CapacityUnknown
   = OfferFieldUnread { cause: ResourceUnread }
   | ReserveExceedsAvailable { reserve: Kibibyte, available: Kibibyte }
 
-// WHAT THE HOST CAN OFFER: the observed threads and the observed available memory less an explicit
-// reserve. A reserve larger than what is available refuses; it is never clamped to an empty offer.
 fn host_offered_shape(observed: HostResourceObservation, reserve: Kibibyte, architecture: Architecture?) -> ObservationAttempt<Shape, CapacityUnknown> {
   match observed.threads {
     ObservationRefused { cause: c } => ObservationRefused { cause: OfferFieldUnread { cause: c } }
@@ -381,8 +304,6 @@ type HostWorkloadEligibility
   | WorkloadCapacityUnknown { cause: CapacityUnknown }
   | WorkloadHealthWithheld { known: List<HostTopologyDeviation>, unknowns: List<HostTopologyUnknown> }
 
-// Capacity is judged first and independently of health, so a withheld host still reports whether
-// the work would have fit -- the observation is not erased by the finding.
 fn host_workload_eligibility(offered: ObservationAttempt<Shape, CapacityUnknown>, health: HealthAdmission, needed: Shape) -> HostWorkloadEligibility {
   match offered {
     ObservationRefused { cause: c } => WorkloadCapacityUnknown { cause: c }

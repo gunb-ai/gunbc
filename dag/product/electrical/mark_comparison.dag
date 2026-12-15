@@ -32,15 +32,6 @@ import product.electrical.identification {
   scalar_of
 }
 
-// WHAT A BENCH READING SAYS ABOUT A PUBLISHED MARK. The comparison is over `PublishedMark`
-// (extdeps.electronic_component.types) and reads the reading through the ONE reduction
-// (product.electrical.identification reduced_content), so there is no second spacing rule here.
-// Three answers, and only the first can support an identification:
-//   Matches      every line the mark lists is accounted for by the reading's glyphs
-//   Differs      the reading's glyphs contradict the mark, WHERE says where
-//   Undecidable  the comparison cannot say, WHY says which of the typed causes
-// '?' is an unread glyph: silence, not dissent. At a fixed position it makes the line undecidable
-// unless another position already differs. A line the bench did not transcribe is silence too.
 type MarkUndecidableCause
   = NoPublishedMark
   | PublishedMarkDescribed { why: NonEmptyStr }
@@ -76,7 +67,6 @@ fn both(a: LineVerdict, b: LineVerdict) -> LineVerdict {
   }
 }
 
-// Alternative splits of one variable field: any split that matches is a match.
 fn either(a: LineVerdict, b: LineVerdict) -> LineVerdict {
   match a {
     LineYes => LineYes
@@ -104,9 +94,6 @@ fn glyph_verdict(got: Char, want: Char, unread: Char) -> LineVerdict {
   }
 }
 
-// Each recursion below consumes at least one element of `got` or of `segs`/`want`, so it is bounded by
-// the reading's length plus the mark's; the unstated-width field tries every split by consuming one
-// character at a time and stops at the end of the reading.
 fn match_segments(segs: List<MarkSegment>, got: List<Char>, unread: Char) -> LineVerdict {
   match segs {
     Empty => if is_empty(xs: got) { LineYes } else { LineNo }
@@ -148,7 +135,6 @@ fn skip_exact(n: Nat, got: List<Char>, rest: List<MarkSegment>, unread: Char) ->
   }
 }
 
-// A field whose width the source does not state: at least one character, then stop or take another.
 fn skip_some(got: List<Char>, rest: List<MarkSegment>, unread: Char) -> LineVerdict {
   match got {
     Empty => LineNo
@@ -175,8 +161,6 @@ fn line_number_text(i: Nat) -> NonEmptyStr {
   string_join(fields: ["line ", nat_to_decimal_string(value: i)], separator: "") as NonEmptyStr
 }
 
-// Lines are compared pairwise (equal counts are established first). The first definite mismatch is
-// the answer; otherwise any unread glyph makes it undecidable.
 fn compare_lines(mark: List<MarkLine>, read: List<ReducedLine>, unread: Char, index: Nat) -> MarkComparison {
   match mark {
     Empty => Matches
@@ -252,10 +236,6 @@ fn cause_text(c: MarkUndecidableCause) -> NonEmptyStr {
   }
 }
 
-// THE JOIN. Identification goes only through identify_by_marking (roster-bound, sealed reliance): a
-// published-mark comparison that is not Matches leaves the part a MarkingCandidate whose discriminator
-// states the typed cause first and the author's question after it. This function never constructs
-// IdentifiedByMarking itself.
 fn identify_by_published_mark(
   roster: BoardSightings,
   row: ElectronicComponentRow,

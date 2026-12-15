@@ -37,55 +37,16 @@ import gunbc.scm.ancestry { RepositoryCommitRef }
 import gunbc.scm.repository_envelope { RepositoryCommit, commit_at_reference }
 import std.minted_identity { MintedId }
 
-// THE SUBMISSION ARTIFACT IS THE WORKER'S ONE DECLARED ACT, AND THIS MODULE IS ITS ONLY AUTHORITY.
-//
-// docs/plans/harness-work-lifecycle.md rule 2: a submission is not a checkpoint. The belt commits a
-// dirty terminal worktree either way, but the two commits mean different things -- a commit swept
-// with no submission is PRESERVATION (the attempt yielded; nothing is ready), and a commit swept
-// with a decodable submission is the CAPTURED CANDIDATE the handoff operation binds. Only the
-// second advances to authoritative verification. Budget exhaustion without this artifact is
-// therefore `Yielded`, never ready, and no belt tick may attach a worker's earlier acknowledgment
-// to a tree the worker did not declare it against.
-//
-// The artifact's name is spelled once here: the belt's reader, the capture freshness judgment, and
-// the worker-facing contract (gunbc.harness.harness_guidance) all project it, so the prompt cannot
-// teach a filename the belt does not read.
 data submission_artifact_name: NonEmptyStr = ".gunbc-submission.json" as NonEmptyStr
 
-// THE SCHEMA IS A WALL RATHER THAN A HINT, on the precedent gunbc.roadmap.roadmap_publish
-// publication_receipt_schema_v2_note sets: a document whose schema is not exactly this string is
-// refused, so a future shape cannot be silently read as this one with members missing.
 data submission_schema: NonEmptyStr = "roadmap-submission/v1" as NonEmptyStr
 
-// THE CAPTURE CARRIER IS VERSIONED, AND THE VERSIONS ARE BOTH READ. v2 is the shape production
-// has written since the capture record landed: ordinal binding alone, no root locator. v3 adds
-// the root-locator binding (SubmissionCaptureRoot below), and the decoder admits each schema only
-// into the arm that shape can honestly populate -- a v2 document decodes LegacyUnbound and is never
-// read as if it had authenticated its commit, because the one fact the binding carries is exactly
-// the fact a v2 writer never recorded. The bump is for the reader going forward rather than the
-// back: holding the tag at v2 would leave a v3 reader refusing the new records as unknown, or
-// worse, reading a missing member as a legacy arm and integrating a capture it never verified.
 data submission_capture_schema: NonEmptyStr = "roadmap-submission-capture/v2" as NonEmptyStr
 
 data submission_capture_schema_v3: NonEmptyStr = "roadmap-submission-capture/v3" as NonEmptyStr
 
-// A FOREIGN, CLOSED SCHEMA, NOT THIS AUTHORITY'S NEXT VERSION. The srv1 lab build (5592b17b /
-// 4e63be8e) wrote captures tagged "roadmap-submission-capture/v4": v3's members plus an optional
-// `handin` string. That build is gone and its corpus is closed -- no new record will ever carry
-// this tag from that lineage. This authority's own encoder writes ONLY v2 and v3; the next bump it
-// mints is v5, NOT v4. This symbol is named `lab_build_v4` rather than `v4` precisely so the native
-// naming surface never emits "roadmap-submission-capture/v4": a v4 on the wire can only be the
-// foreign corpus, never a future native record, so it can never be silently misread by this arm
-// (the 2026-11-10 review's collision). If a native writer is ever tempted to mint v4, that is the
-// forbidden path -- bump to v5 instead.
 data submission_capture_schema_lab_build_v4: NonEmptyStr = "roadmap-submission-capture/v4" as NonEmptyStr
 
-// THREE READINGS OF "HOW THE TASK ENDED", NOT ONE. `ready` declares a candidate: capture it and
-// judge it. `blocked` and `needs-context` declare that no candidate exists and why -- they end the
-// task truthfully without manufacturing readiness, which is the escape the lifecycle's axiom
-// forbids (a worker may not redefine a code-change task as "analysis completed"). All three are
-// submissions; only `ready` produces a candidate. The distinction is carried rather than collapsed
-// so the capture record preserves WHICH declaration the worker made.
 type SubmissionReadiness
   = SubmissionReady
   | SubmissionBlocked
@@ -97,12 +58,6 @@ type WorkerSubmission {
   limitations: String
 }
 
-// WHETHER A SUBMISSION IS A VERIFICATION CANDIDATE, decided once. `ready` is the only declaration
-// that produces a candidate; `blocked` and `needs-context` end the task without one. Every pass that
-// asks "does this captured head advance to verification?" -- the verify pass, the integrate step,
-// the handoff projection -- consumes this classifier rather than re-matching readiness, so the passes
-// cannot disagree about one capture (the 2026-09-29 fork: verify deferred a blocked capture while
-// the integrate step read it as a candidate and failed the publish pass on every tick).
 type SubmissionCandidacy
   = SubmissionIsCandidate
   | SubmissionNotCandidate { reason: String }
@@ -215,50 +170,16 @@ fn submission_decode(text: String) -> SubmissionDecode {
   }
 }
 
-// THE DIGEST IS OVER THE SUBMISSION'S OWN SERIALIZATION, so two byte-identical declarations have one
-// identity. The freshness judgment below keys on it: a belt tick that sweeps the SAME bytes again
-// after they were already captured has not witnessed a new declared act -- the worker's
-// acknowledgment binds to the capture it was captured in, and a later edit inherits nothing.
 fn submission_digest(submission: WorkerSubmission) -> String {
   content_hash_atom(
     value: join([submission_schema as String, "|", submission_text(submission: submission)], "") as NonEmptyStr,
   ).digest as String
 }
 
-// THE CAPTURE RECORD IS THE HANDOFF BINDING. The belt writes it at candidate-commit time, keyed by
-// the head it just created, beside the attempt's other head-grain receipts. It is the whole of what
-// "the acknowledgment binds to THAT capture" means mechanically: verification eligibility for a head
-// is the existence of a decodable capture record at that head's own address, so a later edit (a new
-// head) inherits no prior evidence, and the old head's record is preserved rather than rewritten.
-//
-// THE ROOT-LOCATOR BINDING, the capture's self-authenticating half. A commit's repository-relative
-// ordinal alone is not an identity: minted ordinals are per-envelope counters, so ordinal 1 names
-// one commit in one envelope and a DIFFERENT commit in another, and a capture carried across
-// envelopes (or an envelope rebuilt under a capture) resolves its ordinal to a stranger's commit
-// -- the 2026-09-22 diagnosis's second hole, where a "successful" integrate could have published
-// the wrong candidate's content while every receipt read honest. The locator is the commit root's
-// content identity, recorded at capture time and verified against commits[ordinal].root before any
-// integrate, so a mismatched ordinal refuses typed instead of merging a stranger.
-//
-// LegacyUnbound is the v2 population's honest decoding: those captures recorded no locator, and
-// "recorded no locator" is a different fact from "recorded the wrong locator" -- the first refuses
-// integrate as binding-unverifiable, the second as a mismatch, and neither is ever guessed at.
-// The encoder re-emits each arm under its own schema, so a legacy capture re-serialized by this
-// build stays a legacy capture rather than being silently promoted.
 type SubmissionCaptureRoot
   = SubmissionCaptureRootBound { locator: String }
   | SubmissionCaptureRootLegacyUnbound
 
-// TWO IDENTITIES, AND THEIR ROLES DO NOT OVERLAP (owner ruling 2026-09-20: gunbc SCM inside, git at
-// the edge). `head_sha` is the git commit the belt created in the attempt worktree -- the EDGE
-// realization of the captured tree, consumed by the verification checkout and the publication push
-// while those still run on git. `scm_repository` + `scm_commit_ordinal` name the AUTHORITATIVE
-// capture: the commit the belt minted into the project's SCM envelope from the same tree. The
-// capture is addressed by the git head only because the verify gate's receipts already are; the
-// binding that fanin and the delivery obligation read is the SCM one. `scm_root_locator` is that
-// binding's content half: the digest text the envelope's own vocabulary writes for an uncontained
-// commit root, recorded at capture time so a later ordinal resolution can be authenticated
-// instead of trusted.
 type SubmissionCapture {
   head_sha: String
   scm_repository: String
@@ -304,11 +225,6 @@ type SubmissionCaptureDecode
   = CaptureDecoded { capture: SubmissionCapture }
   | CaptureNotDecodable { reason: String }
 
-// SCHEMA DISPATCH IS THE VERSION CHECK, and each version decodes into the arm its writer could
-// honestly have produced. v3 requires the root locator and binds it; v2 predates the locator and
-// decodes LegacyUnbound -- never Bound-by-default, because an invented locator would authenticate
-// nothing and integrate a capture the envelope cannot vouch for. Anything older or newer refuses
-// with the tag it carried.
 fn submission_capture_decode_document(doc: JsonValue) -> SubmissionCaptureDecode {
   match publication_receipt_member(doc: doc, key: "schema") {
     ReceiptMemberUnreadable { reason: r } => CaptureNotDecodable { reason: r }
@@ -320,12 +236,6 @@ fn submission_capture_decode_document(doc: JsonValue) -> SubmissionCaptureDecode
               reason: "capture record scm_root_locator member is absent, duplicated or not a string",
             }
           ReceiptMemberRead { value: locator } =>
-            // THE FOREIGN v4 (lab build 5592b17b/4e63be8e): v3's members plus an optional `handin`
-            // string. No consumer reads handin on this authority (the continuation classifies a
-            // capture by its submission and root binding, not its hand-in prose), so it is NOT
-            // modelled on SubmissionCapture: it is validated (a non-string handin is refused,
-            // fail-closed) and then dropped by the tail. This arm is reachable only by the closed
-            // foreign corpus -- this authority never writes v4 (see the constant's reservation).
             match json_object_unique_member(v: doc, key: "handin") {
               JsonMemberAbsent =>
                 submission_capture_decode_tail(doc: doc, root: SubmissionCaptureRootBound { locator: locator })
@@ -362,10 +272,6 @@ fn submission_capture_decode_document(doc: JsonValue) -> SubmissionCaptureDecode
   }
 }
 
-// THE MEMBER TAIL, SHARED BY ALL SCHEMAS. The binding arrived as a parameter because the schema
-// dispatch already decided it; everything from head_sha down is the carrier all versions carry
-// unchanged. v4's extra `handin` member is validated at the schema arm and dropped here -- it has
-// no consumer on this authority, so it is not carried onto SubmissionCapture.
 fn submission_capture_decode_tail(doc: JsonValue, root: SubmissionCaptureRoot) -> SubmissionCaptureDecode {
   match publication_receipt_member(doc: doc, key: "head_sha") {
     ReceiptMemberUnreadable { reason: r } => CaptureNotDecodable { reason: r }
@@ -427,28 +333,6 @@ fn submission_capture_decode(text: String) -> SubmissionCaptureDecode {
   }
 }
 
-// THE CAPTURE->INTEGRATE BINDING, VERIFIED BEFORE FANIN. The ordinal a capture records is a
-// repository-relative counter, not an identity: ordinal 1 resolves to this envelope's first commit
-// and a stranger envelope's first commit with equal confidence, so an integrate that trusted the
-// ordinal alone could merge content the capture never authenticated -- the second structural hole
-// the 2026-09-22 diagnosis named. This gate re-resolves the ordinal against the envelope the
-// integrate actually loaded and compares the commit root's content identity with the locator the
-// capture recorded at capture time:
-//
-//   Absent (no refusal)   the binding holds -- or the envelope no longer carries the commit at all,
-//                         in which case this gate has no subject and the integrate's own
-//                         admissions refuse the missing candidate typed, as they did before the
-//                         binding existed. Passing that refusal through unchanged is deliberate:
-//                         the merge base's unwalkable arm names the damage with the vocabulary
-//                         that owns it.
-//   Mismatch              commits[ordinal].root differs from the recorded locator: the ordinal
-//                         resolved to a different commit. Refuse, carrying BOTH the claimed and the
-//                         actual locator, and never integrate.
-//   Unverifiable          a v2 capture recorded no locator. Refuse with the named cause rather
-//                         than guessing -- a legacy capture is not an authenticated capture.
-//
-// THE LOCATOR TEXT IS THE ENVELOPE'S OWN VOCABULARY: the digest rendering the index writes for an
-// uncontained commit root, compared as text so no second rendering exists beside the codec's.
 type SubmissionCaptureBindingRefusal
   = CaptureBindingMismatch { claimed: String, actual: String }
   | CaptureBindingUnverifiable
@@ -477,35 +361,17 @@ fn submission_capture_binding_refusal(
   }
 }
 
-// WHAT THE BELT OBSERVED IN THE WORKTREE. Absence is established by a successful listing, never by
-// a failed read -- the same rule the publication spool reader carries, and for the same reason: a
-// failed read answers both "not there" and "there but unreadable", and those two worlds have
-// opposite correct actions. The unlistable/unreadable case is not an arm here because it is not a
-// submission fact at all; the belt fails the commit pass on it rather than deciding from ignorance.
 type SubmissionObservation
   = SubmissionDeclared { submission: WorkerSubmission, digest: String }
   | SubmissionAbsent
   | SubmissionUndecodable { reason: String }
 
-// WHAT THE BELT OBSERVED IN THE ATTEMPT'S CAPTURE DIRECTORY for one head. NO CAPTURE IS TWO FACTS,
-// told apart by the commit step's own record: CaptureAbsent means the step that mints captures has
-// settled this attempt without one (preservation only -- the worker yielded), and CaptureNotAttempted
-// means it has not settled -- it has not run, or its last run failed or deferred -- so the capture is
-// still owed. Reading the second as the first is how an ended worker came to look yielded before
-// anything had captured it, and was never owed a capture (srv1 lab, 2026-10-12).
 type SubmissionCaptureObservation
   = CaptureForHead { capture: SubmissionCapture }
   | CaptureAbsent
   | CaptureNotAttempted { reason: String }
   | CaptureUnreadable { reason: String }
 
-// THE CAPTURE FRESHNESS JUDGMENT, pure so a witness reaches every arm. A declaration whose digest
-// no prior capture holds is a new candidate. A declaration byte-identical to one already captured
-// is the SAME act swept again -- re-binding it to the tree a later tick sees is exactly what rule 2
-// forbids, so it is a checkpoint with the binding head named in the note. An absent or undecodable
-// artifact is no declaration at all; an undecodable one is named rather than silently ignored,
-// because the worker believed it had submitted and the note is the only place that belief meets the
-// truth.
 type CandidateDecision
   = CandidateFresh { submission: WorkerSubmission, digest: String }
   | CandidateCheckpoint { note: String }
@@ -542,13 +408,6 @@ fn submission_candidate_decision(
   }
 }
 
-// THE EVIDENCE STATES, DISTINCT AND NEVER COLLAPSED (the lifecycle's rule: Ready ≠ Verified ≠
-// Published). Derived fresh from the on-disk evidence on every read, so a restart loses nothing and
-// invents nothing: BlockedOnPublication survives a restart because its whole derivation is the
-// capture record, the verification receipt and the publication receipt, none of which lives in
-// memory. PublicationOwed is the standing between a passed verdict and an observed PR receipt --
-// the obligation is outstanding whether or not the credentialed helper is running, which is what
-// keeps a disabled helper truthful: the state is owed, never discharged.
 type CandidateHandoffState
   = HandoffAwaitingWorker
   | HandoffAwaitingCapture { reason: String }
@@ -563,9 +422,6 @@ type CandidateHandoffState
   | HandoffBlockedOnPublication { head_sha: String, cause: String }
   | HandoffPublished { head_sha: String, pr_number: Int, url: String }
 
-// The three standings the handoff fold needs, projected by the caller from the receipt authorities
-// it already reads (verification and publication evidence stay with their own modules; this fold
-// decides over their judgments, never over their bytes).
 type HandoffVerificationStanding
   = VerificationOutstanding
   | VerificationPassed
@@ -577,11 +433,6 @@ type HandoffPublicationStanding
   | PublicationReceiptBound { pr_number: Int, url: String }
   | PublicationReceiptRefused { cause: String }
 
-// INTEGRATION SITS BETWEEN VERIFIED AND PUBLISHED (owner ruling 2026-09-20: native SCM fanin). A
-// passed candidate is not yet publication-owed: it must first be merged into its project's
-// integration head, and a conflict there is its own typed state -- BlockedOnIntegration -- never
-// a merge failure and never a silent retry. For a standalone task the integration is the same
-// step with a membership of one, so the states never fork between batch and solo delivery.
 type HandoffIntegrationStanding
   = IntegrationOutstanding
   | IntegrationComplete

@@ -16,25 +16,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// SUBJECT: where an unbraced match-arm body that is a statement sequence ends. In v2 the arm body is
-// the grammar's match_arm_stmt_body (v2.extdeps.languages.dag), whose statements are each guarded by
-// an arm-head predicate, so the body stops at the next `pattern =>`; v2.compiler.body_lowering_fold
-// body_lower_match_arm_body_capture_optional reads it from that position. BOUNDARY: source text in,
-// resolved and inferred program out, through the real front end.
-//
-// THE SEED'S CORRECTION THIS CROSS-CHECKS. The seed decided the same boundary with a hand-written
-// predicate over the first tokens (v1.compiler.parse looks_like_arm_start). It missed every pattern
-// form it did not spell -- a lowercase binder, a literal, a guarded arm -- so after a body holding a
-// `let`, the next arm was read as one more statement. With a nested match as the last statement, the
-// outer arm was re-parented into the inner match (sunny-bee-153's repro: the outer match refused
-// non-exhaustive). The seed now asks its own pattern and guard parsers. The program below is that
-// shape with a keyword-literal arm (`false =>`), so it needs no binder, and it is the one the seed
-// receipts on the repair compile too: both compilers must now accept it.
-//
-// WHY ACCEPTANCE DISCRIMINATES: had the body swallowed `false => q`, the outer match would lack
-// `false` and refuse infer_match_non_exhaustive, and the inner match over T would hold a Bool literal
-// arm. Either refuses, so a reading that keeps the arm with the wrong match cannot infer.
-
 data lab_artifact: Artifact = Artifact {
   kind: SourceFile,
   id: ^let_arm_body_artifact,

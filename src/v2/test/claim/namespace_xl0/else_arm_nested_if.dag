@@ -25,19 +25,6 @@ import extdeps.communication.medium { Lossless, Medium }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// WHAT FOLLOWS `else` IS AN `else if` ONLY WHEN ITS FIRST PRODUCTION IS AN if_expr.
-//
-// THE SUBJECT is v2.compiler.body_lowering_fold body_lower_if_else_capture_optional on the native lane's
-// route (native_test_context_from_ingest, then native_census_module_resolution). After `else` it
-// searched the whole else part for ANY if_expr, so `else { match k { A => .. B => if c {..} else {..} } }`
-// answered the if NESTED in the second arm, and the else arm lowered to that if alone
-// (gunbc.recurring_failure_mode else_arm_lowered_as_an_if_nested_inside_it). Found by #12713's census in
-// boot_image_export_ownership export_ownership_standing.
-//
-// THE REDS ON MAIN: an undeclared name in the dropped scrutinee, and one in the dropped first arm, each
-// RESOLVED on main -- the part carrying it was gone -- and each refuses unbound at its atom on head.
-// CONTROLS, TRUE ON BOTH: an undeclared name inside the nested if (the part main kept) refuses at it;
-// a real `else if` chain still reads its nested else; the declared shape resolves.
 data eam_scrutinee_source: String = "module v2.test.eam_scrutinee\n\ntype EamK = EamA | EamB { v: Int }\n\nfn eam_probe(u: Int, c: Bool, k: EamK) -> Int {\n  if u == 0 {\n    u\n  } else {\n    match eam_undeclared_scrutinee {\n      EamA => u\n      EamB { v: w } =>\n        if c { w } else { u }\n    }\n  }\n}\n"
 
 data eam_first_arm_source: String = "module v2.test.eam_first_arm\n\ntype EamK = EamA | EamB { v: Int }\n\nfn eam_probe(u: Int, c: Bool, k: EamK) -> Int {\n  if u == 0 {\n    u\n  } else {\n    match k {\n      EamA => eam_undeclared_first_arm\n      EamB { v: w } =>\n        if c { w } else { u }\n    }\n  }\n}\n"
@@ -74,7 +61,6 @@ data eam_ingest: SourceRootIngest = Cons {
   }
   }
 
-// ONE FRONT END FOR EVERY CLAIM, enrolled WARM in v2.workflow.floor_pure_producer_share.
 type EamVerdict
   = EamResolved
   | EamRefused { reason: Symbol, at_atom: Optional<Symbol> }

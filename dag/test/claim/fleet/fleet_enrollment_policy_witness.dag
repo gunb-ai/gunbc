@@ -5,11 +5,20 @@ import std.optional { Present, Absent }
 import product.host_identity { HostIdentity, host_identity_eq }
 import gunbc.fleet.fleet_host_identity {
   operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4,
-  operator_host_srv9, operator_host_srv14, operator_host_mtcollins1, operator_host_6ce85c,
+  operator_host_srv9, operator_host_srv14, operator_host_mtcollins1, operator_host_6ce85c, operator_host_e2d4b7,
 }
 import gunbc.fleet.fleet_enrollment {
   HostEnrollmentIntent,
+  HostReachPolicy,
   HostKeyLoginAdmitted,
+  AdmittedByFleetRead,
+  AdmittedBeforeReceipts,
+  PreReceiptSrv1,
+  PreReceiptHetznerGuests,
+  PreReceiptRentedAllocation,
+  PreReceiptAdmittedRow,
+  hetzner_guest_intents,
+  inference_serving_enrollment_participation,
   HostKeyLoginRefused,
   FreshStandup,
   ExistingHostQuiescentReload,
@@ -17,7 +26,7 @@ import gunbc.fleet.fleet_enrollment {
   NoRunScopedFederation,
   RunScopedFederationNames,
   host_key_login_unavailable_reason,
-  dan_host_key_login_unanchored_reason,
+  dan_administrator_access_read_receipt,
   fleet_enrollments,
   apply_mode_for_host,
   reach_policy_for_host,
@@ -25,27 +34,22 @@ import gunbc.fleet.fleet_enrollment {
   hosts_with_run_scoped_federation,
 }
 import gunbc.runner.runner_connectivity_recovery { host_reach_admission_for_fleet_host }
+import gunbc.fleet.fleet_reach_admission { reach_admission_for_enrollment }
+import gunbc.fleet.hetzner_cloud_acquisition { hetzner_guest_bindings }
+import std.list { first_where }
+import gunbc.fleet.fleet_host_backing { ProviderGuest, OwnedMachine }
+import product.fabric.provider_route { ProviderRoute }
+import product.supplier.vast_ai { vast_ai_provider_ref }
+import test.claim.fleet.reach_admission_fixture { fixture_fleet_read_admission }
 import gunbc.runner.runner_broker_progress_watchdog { HostReachAdmitted, HostReachRefused }
 import gunbc.auth.branch_dispatch_federation {
   host_run_scoped_boot_federation, host_run_scoped_federations, run_scoped_mode_named, run_scoped_account_id,
 }
 import gunbc.auth.managed_host_boot_federation { boot_federation_for, provisioned_federation_of }
 
-// R4 (gunbc.plans.fleet_machine_authority): the enrollment policy the fleet DECIDES about a host --
-// which reload mode its converge uses, whether recovery may reach it at all, and the names its
-// run-scoped branch federation is minted under -- is read from that host's own `HostEnrollmentIntent`
-// row. These are the falsifiers of the three claims that make that true:
-//   1. every machine is answered from ITS row, including machines the absorbed branches never asked about;
-//   2. a machine the roster does not carry is answered by a typed refusal, never a default;
-//   3. a run-scoped federation exists only because some row asked for it.
-
 fn is_host(a: HostIdentity, b: HostIdentity) -> Bool {
   host_identity_eq(a: a, b: b)
 }
-
-// ── 1. REACH ADMISSION ────────────────────────────────────────────────────────────────────────
-// The absorbed arm refused srv3 and srv4 and ADMITTED everything else through an `else` that had never
-// been asked about srv14, the CAX guests, or a machine that is not enrolled at all.
 
 fn refused_naming(host: HostIdentity, expected: HostIdentity, reason: NonEmptyStr) -> Bool {
   is_host(a: host, b: expected) && (reason as String) == (host_key_login_unavailable_reason as String)
@@ -58,17 +62,20 @@ test fn srv3_is_refused_by_its_own_row() -> Bool {
   }
 }
 
-// dan (host-6ce85c) is enrolled before the fleet holds an anchor row or an access read for it, so its
-// row refuses reach with ITS OWN reason. The shared "host-key login unavailable" reason would be a
-// different, false fact about this host: the login exists, the fleet has not yet read it.
-test fn dan_is_refused_by_its_own_row_with_its_own_reason() -> Bool {
-  match host_reach_admission_for_fleet_host(host: operator_host_6ce85c) {
-    HostReachAdmitted => false
-    HostReachRefused { host: refused, reason: reason } =>
-      is_host(a: refused, b: operator_host_6ce85c)
-        && (reason as String) == (dan_host_key_login_unanchored_reason as String)
-        && (reason as String) != (host_key_login_unavailable_reason as String)
-  }
+test fn dan_is_admitted_on_its_own_fleet_read_receipt() -> Bool {
+  fleet_enrollments.any(e =>
+    is_host(a: e.host, b: operator_host_6ce85c)
+      && match e.reach_policy {
+           HostKeyLoginRefused { reason: _ } => false
+           HostKeyLoginAdmitted { evidence: ev } => match ev {
+             AdmittedByFleetRead { receipt: r } => r.run.value == dan_administrator_access_read_receipt.run.value
+             AdmittedBeforeReceipts { row: _ } => false
+           }
+         })
+    && match host_reach_admission_for_fleet_host(host: operator_host_6ce85c) {
+         HostReachAdmitted => true
+         HostReachRefused { host: _, reason: _ } => false
+       }
 }
 
 test fn srv4_is_refused_by_its_own_row() -> Bool {
@@ -87,18 +94,14 @@ test fn the_reachable_hosts_are_admitted_by_their_own_rows() -> Bool {
   )
 }
 
-// A fixture machine outside srv1-srv4 gets a REAL answer, not a borrowed one: srv14 became a fleet
-// host after the absorbed branch was written, and the branch never spoke about it.
 test fn a_machine_outside_srv1_to_srv4_is_answered_from_its_own_row() -> Bool {
   match reach_policy_for_host(host: operator_host_srv14) {
-    Present { value: HostKeyLoginAdmitted } => true
+    Present { value: HostKeyLoginAdmitted { evidence: _ } } => true
     Present { value: HostKeyLoginRefused { reason: _ } } => false
     Absent => false
   }
 }
 
-// And a machine the roster does not carry is not silently admitted: the answer names the roster it is
-// missing from. This is the claim an `else { HostReachAdmitted }` made unfalsifiable before.
 test fn a_machine_the_roster_does_not_carry_is_refused_by_name() -> Bool {
   match host_reach_admission_for_fleet_host(host: operator_host_srv9) {
     HostReachAdmitted => false
@@ -109,15 +112,9 @@ test fn a_machine_the_roster_does_not_carry_is_refused_by_name() -> Bool {
   }
 }
 
-// The row states a POLICY and carries no identity, so the machine a refusal names cannot be a value
-// copied onto the row: it is the machine that was queried. Folded over the whole roster, every refused
-// row answers for itself, with the reason ITS row states. (This is the mismatch that a
-// `HostReachRefused { host: ... }` column would have allowed to be written.) Rows refuse for different
-// reasons -- an unavailable host-key login is not the same fact as a host the fleet has not yet anchored
-// or read -- so the reason is compared to the row's own, never to one shared constant.
 fn refused_row_reason(e: HostEnrollmentIntent) -> String {
   match e.reach_policy {
-    HostKeyLoginAdmitted => ""
+    HostKeyLoginAdmitted { evidence: _ } => ""
     HostKeyLoginRefused { reason: r } => r as String
   }
 }
@@ -125,7 +122,7 @@ fn refused_row_reason(e: HostEnrollmentIntent) -> String {
 test fn a_refusal_always_names_the_host_queried() -> Bool {
   let refused_rows = filter(fleet_enrollments, e =>
     match e.reach_policy {
-      HostKeyLoginAdmitted => false
+      HostKeyLoginAdmitted { evidence: _ } => false
       HostKeyLoginRefused { reason: _ } => true
     })
   length(refused_rows) > 0
@@ -137,8 +134,6 @@ test fn a_refusal_always_names_the_host_queried() -> Bool {
       })
 }
 
-// And the same asked of a host that is NOT the one whose row refuses: srv1 is admitted, and asking for
-// it can never return srv3's refusal.
 test fn asking_for_an_admitted_host_cannot_return_another_hosts_refusal() -> Bool {
   match host_reach_admission_for_fleet_host(host: operator_host_srv1) {
     HostReachAdmitted => true
@@ -146,8 +141,97 @@ test fn asking_for_an_admitted_host_cannot_return_another_hosts_refusal() -> Boo
   }
 }
 
-// ── 2. APPLY MODE ─────────────────────────────────────────────────────────
-// The absorbed arm said srv3 stands up fresh and EVERY OTHER host reloads quiescently.
+fn on_pre_receipt_arm(e: HostEnrollmentIntent) -> Bool {
+  match e.reach_policy {
+    HostKeyLoginAdmitted { evidence: ev } =>
+      match ev {
+        AdmittedBeforeReceipts { row: _ } => true
+        AdmittedByFleetRead { receipt: _ } => false
+      }
+    HostKeyLoginRefused { reason: _ } => false
+  }
+}
+
+fn admitted(e: HostEnrollmentIntent) -> Bool {
+  match reach_admission_for_enrollment(intent: e) {
+    HostReachAdmitted => true
+    HostReachRefused { host: _, reason: _ } => false
+  }
+}
+
+test fn the_pre_receipt_rows_are_exactly_the_ruled_population_and_each_is_admitted() -> Bool {
+  let on_arm = map(filter(fleet_enrollments, e => on_pre_receipt_arm(e: e)), e => e.host)
+  let ruled = concat([operator_host_srv1, operator_host_srv2, operator_host_srv14, operator_host_mtcollins1], map(hetzner_guest_bindings, g => g.host))
+  length(on_arm) == length(ruled)
+    && all(ruled, h => any(on_arm, x => is_host(a: x, b: h)))
+    && all(on_arm, h => any(ruled, x => is_host(a: x, b: h)))
+    && all(filter(fleet_enrollments, e => on_pre_receipt_arm(e: e)), e => admitted(e: e))
+}
+
+fn ken_row_with(policy: HostReachPolicy) -> HostEnrollmentIntent? {
+  match first_where(fleet_enrollments, e => is_host(a: e.host, b: operator_host_e2d4b7)) {
+    Present { value: e } => Present { value: HostEnrollmentIntent { host: e.host, participation: e.participation, backing: e.backing, apply_mode: e.apply_mode, reach_policy: policy, run_scoped_federation: e.run_scoped_federation } }
+    Absent => Absent
+  }
+}
+
+fn refuses_naming_the_ruling(row: HostEnrollmentIntent?) -> Bool {
+  match row {
+    Absent => false
+    Present { value: e } =>
+      match reach_admission_for_enrollment(intent: e) {
+        HostReachAdmitted => false
+        HostReachRefused { host: h, reason: r } =>
+          is_host(a: h, b: operator_host_e2d4b7)
+            && string_contains(s: r as String, pattern: "reach_admission_carries_its_evidence_operator_ruled_2026_12_13")
+            && string_contains(s: r as String, pattern: "receipt")
+      }
+  }
+}
+
+test fn a_seventh_row_on_the_pre_receipt_arm_refuses() -> Bool {
+  refuses_naming_the_ruling(row: ken_row_with(policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: PreReceiptSrv1 } }))
+    && refuses_naming_the_ruling(row: ken_row_with(policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: PreReceiptHetznerGuests } }))
+    && refuses_naming_the_ruling(row: ken_row_with(policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: PreReceiptRentedAllocation } }))
+}
+
+fn vast_guest_row(row: PreReceiptAdmittedRow) -> HostEnrollmentIntent? {
+  match first(hetzner_guest_intents) {
+    Absent => Absent
+    Present { value: g } =>
+      match g.backing {
+        ProviderGuest { route: r, entitlement: en, resource: res } =>
+          Present { value: HostEnrollmentIntent {
+            host: "host-rented-fixture" as HostIdentity,
+            participation: inference_serving_enrollment_participation,
+            backing: ProviderGuest { route: ProviderRoute { provider: vast_ai_provider_ref(), service: r.service, region: r.region }, entitlement: en, resource: res },
+            apply_mode: g.apply_mode,
+            reach_policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: row } },
+            run_scoped_federation: g.run_scoped_federation,
+          } }
+        OwnedMachine { provisioning: _, unit: _ } => Absent
+      }
+  }
+}
+
+test fn the_rented_allocation_variant_admits_a_vast_guest_that_the_hetzner_variant_refuses() -> Bool {
+  match vast_guest_row(row: PreReceiptRentedAllocation) {
+    Absent => false
+    Present { value: rented } =>
+      admitted(e: rented)
+        && match vast_guest_row(row: PreReceiptHetznerGuests) {
+             Absent => false
+             Present { value: borrowed } => admitted(e: borrowed) == false
+           }
+  }
+}
+
+test fn a_new_admission_carrying_a_receipt_is_admitted() -> Bool {
+  match ken_row_with(policy: fixture_fleet_read_admission()) {
+    Present { value: e } => admitted(e: e)
+    Absent => false
+  }
+}
 
 fn stands_up_fresh(e: HostEnrollmentIntent) -> Bool {
   match e.apply_mode {
@@ -172,18 +256,12 @@ test fn the_srv3_mode_is_read_from_its_row() -> Bool {
   }
 }
 
-// Never a default: a host outside the roster has NO apply mode, and the converge that asks is refused
-// rather than handed a quiescent reload invented for it.
 test fn an_unenrolled_machine_has_no_apply_mode_to_claim() -> Bool {
   match apply_mode_for_host(host: operator_host_srv9) {
     Present { value: _ } => false
     Absent => true
   }
 }
-
-// ── 3. RUN-SCOPED FEDERATION NAMES ────────────────────────────────────────────────────────────
-// The absorbed declaration copied the generic mint and named the boot host in code. What remains is
-// minted BY the row: a row that declares none mints none, and the names that come out are the row's.
 
 fn declares_a_run_scoped_federation(e: HostEnrollmentIntent) -> Bool {
   match e.run_scoped_federation {
@@ -198,9 +276,6 @@ test fn only_the_boot_hosts_row_declares_a_run_scoped_federation() -> Bool {
     && length(hosts_with_run_scoped_federation()) == length(filter(fleet_enrollments, e => declares_a_run_scoped_federation(e: e)))
 }
 
-// The account the boot host's row names is the account the fleet mints, with the row's label and
-// display name, and its grants still come from the host's admitted boot federation -- so rotating a
-// pinned secret version stays one edit on gunbc.auth.managed_host_boot_federation.
 test fn the_minted_federation_carries_its_row_names() -> Bool {
   match host_run_scoped_federation(host: operator_host_mtcollins1) {
     Absent => false
@@ -229,8 +304,6 @@ test fn the_minted_federation_grants_are_the_admitted_ones() -> Bool {
   }
 }
 
-// A row that declares no run-scoped federation mints none: srv3 is enrolled, reachable and
-// fresh-standing, and it still has no run-scoped account to sign in as.
 test fn a_row_that_declares_none_mints_none() -> Bool {
   match host_run_scoped_boot_federation(host: operator_host_srv3) {
     Present { value: _ } => false
@@ -238,8 +311,6 @@ test fn a_row_that_declares_none_mints_none() -> Bool {
   }
 }
 
-// And a machine outside the roster mints none either: the mint cannot be reached by a name the roster
-// does not carry.
 test fn a_machine_outside_the_roster_mints_none() -> Bool {
   match host_run_scoped_boot_federation(host: operator_host_srv9) {
     Present { value: _ } => false
@@ -247,8 +318,6 @@ test fn a_machine_outside_the_roster_mints_none() -> Bool {
   }
 }
 
-// The dispatch mode the boot lane runs under is stood up BY the row: the mode name and the account are
-// both the row's, and the roster folds to exactly one minted federation per declaring row.
 test fn the_boot_dispatch_mode_is_the_row_read() -> Bool {
   match host_run_scoped_federation(host: operator_host_mtcollins1) {
     Absent => false

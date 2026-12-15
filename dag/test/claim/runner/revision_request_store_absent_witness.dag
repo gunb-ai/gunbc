@@ -10,9 +10,6 @@ import gunbc.auth.request_api_key_store {
 }
 import gunbc.runner.runner_revision_request_context { revision_request_store_member, revision_request_store_path, revision_request_context_admitted }
 
-// Each store's admission is SUPPLIED at the function that folds it: an absent store refuses naming
-// its own member and root, a listed store admits (the positive control in each claim), and the two
-// absent stores revision_request_context can meet refuse distinctly. The tree is never touched.
 fn fixture_tree() -> HostStateTree {
   isolated_host_state_tree(dir: "/nonexistent/gunbc-revision-request-store-absent-fixture" as NonEmptyStr)
 }
@@ -67,15 +64,8 @@ test fn an_absent_request_store_refuses_the_context_naming_its_member_and_root_a
   names_absent_store(answer: absent_request_store_refusal(), member: revision_request_store_member as String, root: root) && listed
 }
 
-// The cause this change restores: the two stores revision_request_context admits in sequence must
-// not refuse with one sentence.
 test fn the_two_absent_stores_refuse_distinctly() -> Bool {
   let keys = absent_key_store_refusal()
   let requests = absent_request_store_refusal()
   keys != "" && requests != "" && keys != requests
 }
-
-// INHABITANCE of the supplied boundary: the real listed_slot_store answering SlotStoreAbsent with the
-// caller's member and root is test.claim.durable_cas_file_store_wet_witness
-// an_admission_of_a_never_created_store_answers_absent_naming_the_member_and_the_store_by_real_execution.
-// It needs real filesystem effects: Filesystem.List has no hermetic mock case.

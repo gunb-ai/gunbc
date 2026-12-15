@@ -43,26 +43,6 @@ import gunbc.roadmap.roadmap_belt_actuate {
   BeltAttemptPanes, belt_attempt_panes_observe_for_instance, belt_workflow_attempt_evidence_for_key,
 }
 
-// WHAT AN ATTEMPT FINALLY CAME TO, AS THE REQUESTER IS OWED IT. The classification is not made
-// here: it is gunbc.roadmap.roadmap_submission CandidateHandoffState, the state the attempt row
-// already shows, read off the progress carrier. This fold only says which of those states are FINAL
-// -- no later observation of the same attempt can move past them -- because a result is appended
-// once and never revised. Published is final (a pull request offers this exact head); a failed
-// verification is final (a verdict was read for this head); a worker's own declaration that it is
-// blocked or needs context is final (the declaration is captured for this head).
-//
-// EVERYTHING ELSE IS PENDING, INCLUDING STATES THAT LOOK LIKE ENDINGS. Evidence the belt could not
-// read may become readable; a blocked integration or publication may be repaired or re-observed;
-// and a worker that ended with no captured submission (yielded) has ended a TURN, not answered the
-// request -- its lineage continues through a continuation turn or its supervisor. Returning any of
-// those would put an answer on the log that a later tick contradicts.
-// DECLARED FRONTIER: a lineage that ends without a candidate (a supervisor's plan-defect or stuck
-// verdict, an exhausted escalation) IS a final answer and is owed a result; no handoff state
-// carries it, so this fold cannot return it. The trigger is the change that gives the result pass
-// the lineage's terminal verdict as an input.
-//
-// Unstatable is the refusal arm: a published state with no pull request or head to name cannot be
-// spelled as a result, and inventing either would be the fabricated answer.
 type AttemptResultStanding
   = AttemptResultTerminal { outcome: AttemptResultOutcome }
   | AttemptResultPending { handoff: String }
@@ -101,15 +81,6 @@ fn attempt_result_standing(handoff: CandidateHandoffState) -> AttemptResultStand
   }
 }
 
-// THE REQUEST AN ATTEMPT ANSWERS, JOINED THROUGH ITS LAUNCH BINDING AND NOTHING ELSE. Joined is a
-// claim event on THIS issue's history that is a Claimed, with the return_to that event states; the
-// issue's current assignment is never consulted, so a later claim or a release changes nothing
-// about who this attempt answers. No request is an attempt launched autonomously, or before
-// bindings were recorded: it has no requester and never will. Unjoinable is a binding naming a
-// claim the issue's history does not carry as a Claimed (absent, another issue's, another kind);
-// the launch established that claim before it committed the binding, so this is a log that has
-// LOST something and is a failure, not a quiet outcome. Unreadable is a binding file that is there
-// and cannot be read, which may clear.
 type ResultRequestJoin
   = ResultRequestJoined { claim: RoadmapEventId, return_to: EventPrincipal }
   | ResultRequestNone { reason: String }
@@ -134,8 +105,6 @@ fn result_claim_join(node_envelopes: List<RoadmapEventEnvelope>, claim: RoadmapE
         CommentDeleted { comment: _ } => ResultRequestUnjoinable { reason: join(["the attempt is bound to event ", claim as String, ", which is not a claim"], "") }
         PullRequestMergedEvent { merge: _ } => ResultRequestUnjoinable { reason: join(["the attempt is bound to event ", claim as String, ", which is not a claim"], "") }
         ResultReturned { attempt: _, claim: _, outcome: _ } => ResultRequestUnjoinable { reason: join(["the attempt is bound to event ", claim as String, ", which is not a claim"], "") }
-        // Said as itself rather than folded into the generic sentence: an acceptance is the record that CLOSED
-        // a node, so a binding that points at one is a mistake worth reading clearly, not a shrug.
         AcceptanceRecordedEvent { receipt: _, evidence: _ } => ResultRequestUnjoinable { reason: join(["the attempt is bound to event ", claim as String, ", which is not a claim: it is an acceptance record"], "") }
         AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => ResultRequestUnjoinable { reason: join(["the attempt is bound to event ", claim as String, ", which is not a claim: it is an acceptance revocation"], "") }
       }
@@ -151,10 +120,6 @@ fn result_request_join(binding: AttemptRequestBindingRead, node_envelopes: List<
   }
 }
 
-// THE RESULT ALREADY ON THE LOG FOR THIS EXACT IDENTITY: a ResultReturned on the binding's issue,
-// for the binding's attempt, naming the binding's claim. Only that event answers the attempt. A
-// result carrying the same attempt key on another issue, or naming another claim, is not this
-// attempt's answer and does not take it out of the population still owed one.
 fn result_attempt_answer(envelopes: List<RoadmapEventEnvelope>, binding: RoadmapResultBinding) -> RoadmapEventEnvelope? {
   filter(roadmap_results_for_attempt(envs: envelopes, attempt: binding.attempt as String), e =>
     (e.event.node as String) == (binding.node as String) && (match e.event.kind {
@@ -176,13 +141,6 @@ fn result_attempt_answer(envelopes: List<RoadmapEventEnvelope>, binding: Roadmap
     })).first()
 }
 
-// THE WRITE DECISION, PURE, OVER EVERY ISSUE'S EVENTS AS READ: the same admission the bound append
-// applies inside its own snapshot (roadmap_bound_result_admission), asked here first so a pass that
-// has nothing to write performs no append. This is a PRECHECK and decides nothing about what is
-// written: the append is handed the issue, the attempt and the outcome, re-reads the attempt's own
-// request record, and derives the claim itself. Already returned names the identical result on the log.
-// Refused carries the rule that refused -- a result for the attempt on another issue, a different
-// result on this one, a claim the history does not carry, a history with no single head.
 type ResultReturnDecision
   = ResultReturnAppend { binding: RoadmapResultBinding, outcome: AttemptResultOutcome }
   | ResultAlreadyReturned { id: RoadmapEventId }
@@ -196,13 +154,6 @@ fn result_return_decision(binding: RoadmapResultBinding, outcome: AttemptResultO
   }
 }
 
-// ONE ATTEMPT'S PASS OUTCOME, every arm a named state. Recorded and already-recorded are delivered.
-// Not-terminal is an attempt still in motion and stays eligible. No-request is the one PERMANENT
-// quiet outcome -- an autonomous attempt, or one launched before bindings were recorded -- and it is
-// derived from the attempt's durable launch binding on every pass, so nothing is written beside it.
-// Failed is a result that is owed and was not delivered, and stays eligible: it includes a bound
-// claim the log no longer carries and a result the log holds for this attempt under another
-// identity, neither of which may pass quietly.
 type ResultReturnOutcome
   = ResultReturnRecorded { node_id: String, attempt_key: String, event: String, outcome_word: String }
   | ResultReturnAlreadyRecorded { node_id: String, attempt_key: String, event: String }
@@ -214,12 +165,6 @@ fn result_envelopes_of_node(envelopes: List<RoadmapEventEnvelope>, node_id: Stri
   filter(envelopes, e => (e.event.node as String) == node_id)
 }
 
-// THE ATTEMPTS THE PASS CONSIDERS: every attempt of the durable history that has a key. The
-// population is the HISTORY (one ref per attempt ever dispatched), not the node's current attempt,
-// and no result event takes an attempt out of it by attempt key alone: whether an attempt is
-// answered is decided per attempt against its own binding (result_attempt_answer), so an attempt
-// whose result could not be appended is still here after a newer attempt of the same node has
-// become current, and a result misaddressed under its key does not hide it.
 fn result_return_keyed_attempts(attempts: List<DispatchAttemptRef>) -> List<DispatchAttemptRef> {
   filter(attempts, a => a.attempt_key != "")
 }
@@ -260,9 +205,6 @@ fn result_return_for_progress(
   }
 }
 
-// WHAT ONE ATTEMPT NEEDS BEFORE ITS EVIDENCE IS READ, pure: the request joined from the binding
-// file alone, then the log asked whether this exact identity is already answered. Only an attempt
-// that answers a request and is not yet answered has its evidence gathered.
 type ResultReturnPrecheck
   = ResultPrecheckSettled { outcome: ResultReturnOutcome }
   | ResultPrecheckOwed { binding: RoadmapResultBinding }
@@ -307,29 +249,16 @@ fn result_return_attempt(
   }
 }
 
-// THE PASS. Ran carries one outcome per attempt it considered; Withheld is an instance that must
-// not write (observe-only); Refused is a pass that could not read what it decides over, named by
-// the step, never an empty roster.
 type ResultReturnPass
   = ResultReturnPassRan { outcomes: List<ResultReturnOutcome> }
   | ResultReturnPassWithheld { reason: String }
   | ResultReturnPassRefused { step: String, reason: String }
 
-// THE PASS AS RUN: the pass, and the standing of every event-log snapshot it owned -- the one
-// whole-log read and one per result it appended. The pass is unchanged by them; the tick's exit is
-// where a snapshot left behind is stated (gunbc.roadmap.roadmap_belt_tick_cli
-// belt_tick_exit_with_snapshot_closes).
 type ResultReturnPassRun {
   pass: ResultReturnPass
   closes: List<CarrierSnapshotClose>
 }
 
-// THE BELT'S RESULT-RETURN RECONCILIATION, run by every tick (gunbc.roadmap.roadmap_belt_tick_cli
-// belt_run_once_cli_in) whether or not the tick's other passes ran: an outstanding result is a
-// durable obligation, and a launch or authority refusal elsewhere does not discharge it. It reads
-// the event log once and the attempt refs once, and considers every keyed attempt of the history.
-// Nothing is remembered between passes -- delivery is whatever the log says for the attempt's exact
-// identity, so a pass that failed, or never ran, is repeated by the next one.
 fn result_return_attempts_for_instance(instance: HostDashboardInstance, recorded_at: String) -> ResultReturnPassRun {
   match instance.actuation {
     DashboardObserveOnly =>
@@ -371,8 +300,6 @@ fn result_return_outcome_failure_line(o: ResultReturnOutcome) -> String? {
   }
 }
 
-// WHAT THE PASS OWES THE TICK'S EXIT: absent when everything owed was delivered or is honestly not
-// owed yet, present with every undelivered attempt and its step when something was not.
 fn result_return_pass_failure(pass: ResultReturnPass) -> String? {
   match pass {
     ResultReturnPassWithheld { reason: _ } => none
@@ -392,8 +319,6 @@ fn result_return_pass_failure(pass: ResultReturnPass) -> String? {
   }
 }
 
-// A RESULT THAT IS OWED AND WAS NOT DELIVERED STOPS THE LINE: a nonzero exit naming each attempt and
-// the step that refused. Not-terminal and no-request are counted outcomes, never failures.
 fn result_return_pass_exit(pass: ResultReturnPass) -> ProcessExit {
   match result_return_pass_failure(pass: pass) {
     Present { value: reason } => exit_failure(reason: reason)
@@ -401,14 +326,6 @@ fn result_return_pass_exit(pass: ResultReturnPass) -> ProcessExit {
   }
 }
 
-// WHAT A READER OF ONE ATTEMPT GETS. The attempt is named by its issue AND its key, and its answer
-// is the result on that issue naming the claim the attempt was bound to at launch. Observed is that
-// result, with the event that states it, the claim, and the principal the claim returns to. Not
-// returned is a readable issue history with no result for the attempt. Not owed is an attempt with
-// no request (autonomous, or launched before bindings were recorded). Unobserved is everything that
-// is none of those: a binding or log that could not be read, a history that cannot be ordered, more
-// than one result for the attempt, or a result naming a claim other than the bound one -- each
-// named by its step, and none of them reported as the attempt's answer.
 type ResultReturnedObservation
   = ResultReturnedObserved { node: RoadmapNodeId, attempt: NonEmptyStr, event: RoadmapEventId, claim: RoadmapEventId, return_to: EventPrincipal, outcome: AttemptResultOutcome, recorded_at: String }
   | ResultNotReturned { attempt_key: String }
@@ -446,10 +363,6 @@ fn result_returned_observation_of_envelope(env: RoadmapEventEnvelope, node_envel
   }
 }
 
-// THE READ, PURE OVER THE ATTEMPT'S BINDING AND ITS ISSUE'S HISTORY AS READ, so a witness drives it
-// with constructed values while the two reads stay in result_returned_observe_for_attempt. Only the
-// named issue's history is consulted: a result carrying this attempt key on any other issue is not
-// read, so it cannot be returned as this attempt's answer.
 fn result_returned_observation_of(read: RoadmapEventsRead, binding: AttemptRequestBindingRead, node_id: String, attempt_key: String) -> ResultReturnedObservation {
   if attempt_key == "" || node_id == "" {
     ResultReturnedUnobserved { step: "attempt-identity", reason: "the issue or the attempt key is empty, so there is no attempt to read a result for" }
@@ -483,10 +396,6 @@ fn result_returned_observation_of(read: RoadmapEventsRead, binding: AttemptReque
   }
 }
 
-// ONE ATTEMPT'S RESULT, READ FOR ITS EXACT IDENTITY: the attempt's launch binding from its attempt
-// state and its issue's history from the event log. Its consumers are result_returned_report, the
-// operator's entry, and gunbc.roadmap.roadmap_service_evidence service_evidence_inputs_for_attempt, which
-// binds completion_time and failure_attribution from it for the dogfood route's service evidence.
 fn result_returned_observe_for_attempt(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> CarrierClosed<ResultReturnedObservation> {
   if attempt_key == "" || node_id == "" {
     CarrierClosed { result: ResultReturnedUnobserved { step: "attempt-identity", reason: "the issue or the attempt key is empty, so there is no attempt to read a result for" }, close: SnapshotNotOpened }
@@ -514,10 +423,6 @@ fn result_returned_observation_text(o: ResultReturnedObservation) -> String {
   }
 }
 
-// THE OPERATOR'S READ OF ONE ATTEMPT'S RESULT, a String because `gunbc run` prints a String return
-// inside its typed envelope (gunbc.roadmap.roadmap_event_cli roadmap_event_standing_report):
-//   gunbc run --entry dag/gunbc/roadmap/roadmap_result_returned.dag --function result_returned_report \
-//     --arg repo_root=<instance repo> --arg node_id=<issue> --arg attempt_key=<key>
 fn result_returned_report(repo_root: String, node_id: String, attempt_key: String) -> String {
   match dashboard_instance_for_repo_root(repo_root: repo_root) {
     DashboardInstanceRootUnknown { repo_root: w } => join(["result_returned_report: no dashboard instance is rooted at ", w], "")

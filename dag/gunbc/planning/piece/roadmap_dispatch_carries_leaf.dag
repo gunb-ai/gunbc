@@ -1,0 +1,13 @@
+module gunbc.planning.piece.roadmap_dispatch_carries_leaf
+
+import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece.roadmap_schedule_bottlenecks_and_offer { roadmap_schedule_bottlenecks_and_offer }
+import gunbc.planning.piece.roadmap_spawn_frontier_leaf_grain { roadmap_spawn_frontier_leaf_grain }
+
+data roadmap_dispatch_carries_leaf: Piece = Piece {
+  id: pid(s: "roadmap-dispatch-carries-leaf"),
+  name: "One leaf has exactly one dispatch, which names that leaf",
+  produces: [creates(module_path: "test.claim.roadmap.roadmap_leaf_dispatch_witness")],
+  needs: [roadmap_schedule_bottlenecks_and_offer.id, roadmap_spawn_frontier_leaf_grain.id],
+  checks: [owed_tests(module_path: "test.claim.roadmap.roadmap_leaf_dispatch_witness")],
+}

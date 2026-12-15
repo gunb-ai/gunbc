@@ -34,15 +34,10 @@ import gunbc.serving.router_dev_policy {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// SUPPLIED ANCHORS AT THE DERIVATION'S INTERFACE (gunbc.design_argument::witness_one_interface): every case below
-// varies one input of one fixture, so each bound and each refusal is reached by the input that names it.
-
 fn ca_policy() -> ServingConversationPolicy {
   ServingConversationPolicy { anchor_context: token_count(count: 100000), min_stream_rate: tokens_per_second(count: 10), active_share: permille(count: 250), max_swap_wait: millisecond(count: 5000) }
 }
 
-// A fixture snapshot of one byte per token, so a 100k conversation costs 100,000 bytes and a cache of n * 100,000
-// bytes keeps exactly n of them.
 fn ca_cost() -> ConversationSnapshotCost {
   ConversationSnapshotCost { fixed: byte_size(count: 0), per_token: byte_size(count: 1), provenance: "fixture" as NonEmptyStr, observed_up_to: token_count(count: 100000) }
 }
@@ -53,7 +48,6 @@ fn ca_warm_slots(ms: Nat, store: ServingMemoryReading, slots: Nat?) -> ServingWa
   WarmSwapRestores { tier: SwapTierHostRam, mechanism: SwapByEngineEviction, durability: LostWithProcess, sharing: RungAdds, restore: millisecond(count: ms), cache: store, slots: slots, cost: ca_cost(), standing: TranscribedUncited { read_obligation: "fixture" as NonEmptyStr }, admission_standings: [] }
 }
 
-// A rung of the ladder, for the combination rules below: one tier's holds, restore, and how it shares the hotter rung.
 data ca_cold_rung_sharing_unread: NonEmptyStr = "witness: cold rung sharing not read" as NonEmptyStr
 data ca_disk_rung_sharing_unread: NonEmptyStr = "witness: disk rung sharing not read" as NonEmptyStr
 
@@ -61,10 +55,6 @@ fn ca_rung(ms: Nat, n: Nat, sharing: ServingRungSharing) -> ServingWarmSwap {
   WarmSwapRestores { tier: SwapTierHostRam, mechanism: SwapByEngineEviction, durability: LostWithProcess, sharing: sharing, restore: millisecond(count: ms), cache: ca_store(n: n), slots: Absent, cost: ca_cost(), standing: TranscribedUncited { read_obligation: "fixture" as NonEmptyStr }, admission_standings: [] }
 }
 
-// The same policy at concurrency 100 (aggregate 3000 so each turn still streams 30 tok/s, above the policy's
-// least 10) and a cold prefill rate of 10 tok/s -- a 10-second cold reread, past the policy's 5 s swap wait -- so
-// the cold path is off the table and HELD comes from the ladder: the active-share bound is 100 / 250 per mille =
-// 400 conversations, above every figure below, so the store is what binds and each rung rule is observable.
 fn ca_ladder_anchor(rungs: List<ServingWarmSwap>) -> ServingCapacityAnchor {
   ServingCapacityAnchor {
     deployment: "ladder" as NonEmptyStr,
@@ -101,8 +91,6 @@ fn ca_ladder_binds_store(rungs: List<ServingWarmSwap>) -> Bool {
   }
 }
 
-// The bound a ladder produces, by name -- so a test can tell "rung-refused" apart from "store-unread", which is
-// exactly the distinction a hard refusal must keep from collapsing into an unread rung.
 fn ca_ladder_bound_is(rungs: List<ServingWarmSwap>, want: String) -> Bool {
   match serving_capacity_shape(a: ca_ladder_anchor(rungs: rungs), p: ca_policy()) {
     ServingShapeDerived { deployment: _, turns: _, held: _, bound: b, cold_reread: _ } => ca_bound_text(b: b) == want
@@ -147,9 +135,6 @@ fn ca_bound_text(b: ServingHeldBound) -> String {
   }
 }
 
-// The TURN-LOWERING term that won: throughput ("throughput"), held ("held"), or the GPU KV pool ("gpu-kv"). Separate
-// from ca_bound_text (which reports the HELD binder) so a pool-bound turn count no longer overwrites -- and hides --
-// the held binder's reason (one field, two meanings; the held binder must survive a floor).
 fn ca_turns_bound_text(b: ServingTurnsBound) -> String {
   match b {
     TurnsByThroughput => "throughput"
@@ -166,8 +151,6 @@ fn ca_shape_turns_bound_text(s: ServingCapacityShape) -> String {
   }
 }
 
-// The refusal a read ladder's bound NAMES, or "" when the bound names none -- so a test can check the refused
-// rung's reason survives all the way into the bound (gentle-swift-129: "carried in `refused`, named in the bound").
 fn ca_bound_reason(b: ServingHeldBound) -> String {
   match b {
     HeldBySwapStoreRungRefused { reason: r } => to_string(r)
@@ -215,7 +198,6 @@ fn ca_opt_absent(x: Nat?) -> Bool {
   }
 }
 
-// The number of uncited standings an estimate carries, or Absent when the shape is derived or refused.
 fn ca_estimate_count(s: ServingCapacityShape) -> Nat? {
   match s {
     ServingShapeEstimated { deployment: _, turns: _, held: _, bound: _, cold_reread: _, standings: ss } => Present { value: count(ss) }
@@ -232,12 +214,8 @@ fn ca_is_derived(s: ServingCapacityShape) -> Bool {
   }
 }
 
-// The base fixture: 300 tok/s at 8 concurrent, a 100k cold re-read of 100 s (1,000 tok/s), a 200 ms warm tier of
-// 40 conversations. Turns = min(8, 300/10) = 8; held = 8 / 0.25 = 32, under the store's 40.
 fn ca_base() -> ServingCapacityAnchor { ca_anchor(context: 100000, agg: 300, at: 8, prefill: 1000, warm: ca_warm(ms: 200, store: ca_store(n: 40))) }
 
-// Turns are the reading's own concurrency when each of its turns gets the least rate there. A reading of 50 tok/s at
-// eight establishes nothing about five, so it refuses rather than redistributing the aggregate.
 test fn turns_are_the_measured_concurrency_and_a_short_rate_is_not_redistributed() -> Bool {
   ca_turns_held(s: serving_capacity_shape(a: ca_base(), p: ca_policy()), turns: 8, held: 32)
     && ca_bound_is(s: serving_capacity_shape(a: ca_base(), p: ca_policy()), want: "share")
@@ -251,17 +229,12 @@ test fn a_smaller_warm_store_binds_what_is_held() -> Bool {
     && ca_turns_held(s: slotted, turns: 8, held: 10) && ca_bound_is(s: slotted, want: "store")
 }
 
-// A WARM STORE SMALLER THAN THE TURNS BOUNDS BOTH. It can resume only what it keeps, so a store of 2 holds 2 and runs at
-// most 2 turns -- a concurrency the 8-turn reading never measured, so the shape is an estimate carrying that
-// extrapolation (cited fixture, so it is the only standing). A store that keeps none resumes nothing and refuses.
 test fn a_store_smaller_than_the_turns_bounds_held_and_turns() -> Bool {
   let small = serving_capacity_shape(a: ca_anchor_cited_store(n: 2), p: ca_policy())
   ca_turns_held(s: small, turns: 2, held: 2) && ca_bound_is(s: small, want: "store") && ca_opt_is(x: ca_estimate_count(s: small), n: 1)
     && ca_refused(s: serving_capacity_shape(a: ca_anchor_cited_store(n: 0), p: ca_policy()))
 }
 
-// Holding exactly the turns with no qualifying warm path assumes GPU residency between turns: an estimate even when
-// every figure is cited.
 test fn holding_turns_without_a_warm_path_is_an_estimate() -> Bool {
   let s = serving_capacity_shape(a: ServingCapacityAnchor {
     deployment: "fixture" as NonEmptyStr, grant: GrantAdmits { conversations: 1000 }, context: token_count(count: 100000),
@@ -300,13 +273,6 @@ test fn inputs_that_make_a_figure_meaningless_refuse() -> Bool {
     && ca_refused(s: serving_capacity_shape(a: ca_base(), p: ServingConversationPolicy { anchor_context: token_count(count: 100000), min_stream_rate: tokens_per_second(count: 10), active_share: permille(count: 0), max_swap_wait: millisecond(count: 5000) }))
 }
 
-// THE REAL PATH (the pairing obligation): the shipped anchors under the shipped policy, and the router rows they
-// render. Each srv1 replica reads the srv1 topology comparison's 2xTP=1 row (679 tok/s over 2 replicas at 8 sessions:
-// 339 tok/s at 4 each); deleting that row refuses both srv1 shapes and the write. Every shipped warm store is wider
-// than its share bound at the 100k anchor, so the active share binds everywhere: each srv1 replica's 100 GiB /
-// (512 MiB + 20,625 B x 100k) keeps 41; srv3 64 GiB / (1,240 MiB + 10 KiB x 100k) keeps 29, 24
-// slots; srv4 32 GiB / (800 MiB + 10 KiB x 100k) keeps 18, 8 slots; each h11 engine 8 GiB / (750 MiB + 10 KiB x
-// 100k) keeps 4, 6 slots.
 test fn the_shipped_anchors_derive_the_fleet_shape() -> Bool {
   ca_turns_held(s: replica_shape_named(p: srv1_vllm_replica_0_profile, deployment: "srv1-vllm"), turns: 4, held: 16) && ca_bound_is(s: replica_shape_named(p: srv1_vllm_replica_0_profile, deployment: "srv1-vllm"), want: "share")
     && ca_turns_held(s: replica_shape_named(p: srv1_vllm_replica_1_profile, deployment: "srv1-vllm-1"), turns: 4, held: 16) && ca_bound_is(s: replica_shape_named(p: srv1_vllm_replica_1_profile, deployment: "srv1-vllm-1"), want: "share")
@@ -323,10 +289,6 @@ fn ca_row(rows: List<RouterDevUpstream>, name: String, cap: Nat, retain: Nat) ->
   })) == 1
 }
 
-// THE ROSTER THIS WITNESS PINS FIGURES FOR. The set, not its size: the tests below check the roster against
-// THESE NAMES in both directions, so a row that joins the first-party set without a row here -- or outlives the
-// row that pinned it -- reads false. A size copied from the current tree would only be a change detector
-// (gunbc.design_argument::fail_closed); membership in the pinned set is the claim.
 type CaShippedRow { name: String, cap: Nat, retain: Nat }
 
 fn ca_shipped_rows() -> List<CaShippedRow> {
@@ -351,11 +313,8 @@ test fn the_router_rows_carry_the_derived_cap_and_retain() -> Bool {
   }
 }
 
-// THE SHAPE KEEPS ITS INPUTS' STANDING. A cited fixture: every figure cited to an authority.
 fn ca_cited() -> CitedFigureStanding { CitedToAuthority { authority: ExternalAuthority { uri: uri_https(locator: "example.org/fixture" as NonEmptyStr) } } }
 
-// deployment is a Strata card so the GPU KV cap term is a declared pass-through (GpuKvPoolNotBinding):
-// this fixture exercises STANDING, not the pool bound, and must not be entangled with the pool figure.
 fn ca_anchor_standing(throughput: CitedFigureStanding, prefill: CitedFigureStanding, warm: CitedFigureStanding) -> ServingCapacityAnchor {
   ServingCapacityAnchor {
     deployment: "fixture" as NonEmptyStr,
@@ -398,11 +357,6 @@ test fn the_router_admits_an_estimate_only_under_an_admission_and_carries_its_ob
     && ca_opt_is(x: ca_shaped_rests(r: router_dev_shaped_under(shape: derived, admission: AdmitDerivedCapacityOnly, row: (c, r, o) => ca_row_of(cap: c, retention: r, rests: o))), n: 0)
 }
 
-// EVERY shipped first-party row's capacity is an estimate, so every row carries what it rests on: no row is
-// exempt. The roster once held one rented row whose capacity rested on nothing and that this test carved out by
-// name; it was retired 2026-11-10 and the carve-out with it. The roster is required to cover the pinned set --
-// so an emptied roster cannot pass the `all` below vacuously -- rather than counted against a size copied from
-// the tree.
 test fn the_shipped_rows_carry_the_obligations_their_capacity_rests_on() -> Bool {
   match router_dev_first_party() {
     RouterDevFirstPartyRefused { reason: _ } => false
@@ -424,10 +378,6 @@ fn ca_anchor_grant(g: ServingRetentionGrant) -> ServingCapacityAnchor {
   }
 }
 
-// THE RESOURCE GRANT TIGHTENS AND NEVER ENLARGES. Unbounded, the cited fixture runs 8 turns and holds 32. A grant of 20
-// holds 20 at the measured 8 turns, still derived. A grant of 3 forces 3 turns, a concurrency nothing was read at, so
-// it is an estimate carrying that extrapolation, never a derived figure. A grant of 1000 changes nothing; an unmodeled
-// grant leaves the figure but makes it an estimate; a refused grant refuses.
 test fn a_retention_grant_tightens_held_and_an_unmodeled_one_is_carried() -> Bool {
   let mid = serving_capacity_shape(a: ca_anchor_grant(g: GrantAdmits { conversations: 20 }), p: ca_policy())
   let tight = serving_capacity_shape(a: ca_anchor_grant(g: GrantAdmits { conversations: 3 }), p: ca_policy())
@@ -440,11 +390,6 @@ test fn a_retention_grant_tightens_held_and_an_unmodeled_one_is_carried() -> Boo
     && ca_refused(s: serving_capacity_shape(a: ca_anchor_grant(g: GrantRefused { reason: "fixture" as NonEmptyStr }), p: ca_policy()))
 }
 
-// THE PER-REPLICA GRANT REFUSES A REFUSED LAYOUT AND AN UNKNOWN GROUP (B4a cutover, review 93413). The old test
-// asserted a MULTI-replica layout refuses the whole shape -- that was the per-host single_replica_grant, which B4a
-// deletes: a host that runs N replicas now grants each one. What still refuses is a per-replica grant asked for a
-// group the layout does not carry, and any grant asked of a refused layout. The positive "N replicas each get a
-// grant" lives in serving_multi_replica_witness.
 test fn a_refused_layout_or_unknown_group_refuses_the_shape() -> Bool {
   ca_refused(s: serving_capacity_shape(a: ca_anchor_grant(g: serving_replica_grant_for(layout: ServingLayoutRefused { refusal: ServingLayoutNoGroups }, deployment: "fixture", group: "any" as NonEmptyStr)), p: ca_policy()))
     && ca_refused(s: serving_capacity_shape(a: ca_anchor_grant(g: serving_replica_grant_for(layout: host_6ce85c_layout, deployment: "fixture", group: "no-such-group" as NonEmptyStr)), p: ca_policy()))
@@ -462,73 +407,38 @@ fn ca_anchor_cited_store(n: Nat) -> ServingCapacityAnchor {
   }
 }
 
-// THE LADDER'S COMBINATION RULES (the store is a List of tiers; gunbc.design_argument::root_generalization in
-// gunbc.serving.strata_parked_tier). A rung is counted only when it can restore within the policy's wait; rungs
-// combine by their stated sharing, never by blind summation; an unread rung contributes 0 and carries its
-// obligation instead of voiding the rungs that were read.
-//
-// The fixtures run at concurrency 100 (active-share bound 25), so the store ladder is what binds held: a rule that
-// is broken shows up as a wrong figure, not a passing shape.
-
-// Rule 1 (each rung is gated by the policy's swap wait, the same rule a single store applied before the ladder):
-// the 9000 ms rung exceeds the 5000 ms wait and contributes nothing -- the ladder holds exactly what the fast
-// rung alone holds. Delete the gate and the 50-conversation cold tier would lift held past 4.
 test fn witness_ladder_rung_slower_than_the_wait_contributes_nothing() -> Bool {
   ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds)]) == 4
     && ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds), ca_rung(ms: 9000, n: 50, sharing: RungAdds)]) == 4
 }
 
-// Rule 2 (a rung never double-counts the hotter one): inclusive contributes the MAX of the two figures, exclusive
-// adds them, and a rung whose sharing is unread folds as inclusive so the store never over-promises. With the hot rung
-// at 4 and the cold at 10: inclusive 10, exclusive 14, unread 10.
 test fn witness_ladder_combines_by_stated_sharing_never_by_summation() -> Bool {
   ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds), ca_rung(ms: 300, n: 10, sharing: RungInclusiveOfHotter)]) == 10
     && ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds), ca_rung(ms: 300, n: 10, sharing: RungAdds)]) == 14
     && ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds), ca_rung(ms: 300, n: 10, sharing: RungSharingUnread { reason: ca_cold_rung_sharing_unread })]) == 10
 }
 
-// Rule 3 (an unread rung is refused its figure, not the ladder): the read rung still holds, and the shape is
-// Estimated because the unread rung's obligation joined the standings -- never Derived, never voided. This is the
-// genuinely-UNMEASURED case (an undeclared budget, an unread free-space reading), which IS owed a read obligation.
 test fn witness_ladder_unread_rung_contributes_zero_and_its_obligation() -> Bool {
-  // A rung the adapter could not MEASURE -- its cache is an UNREAD reading carrying why: it contributes 0, its
-  // obligation joins the standings, and the rungs that WERE read still bind.
   let unread = WarmSwapRestores { tier: SwapTierDisk, mechanism: SwapByRouterSlotFile, durability: SurvivesProcessRestart, sharing: RungSharingUnread { reason: ca_disk_rung_sharing_unread }, restore: millisecond(count: 1500), cache: ServingMemoryUnread { reason: "the host's free disk has not been read" as NonEmptyStr }, slots: Absent, cost: ca_cost(), standing: TranscribedUncited { read_obligation: "fixture" as NonEmptyStr }, admission_standings: [] }
   ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds), unread]) == 4
     && ca_ladder_binds_store(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds), unread])
     && ca_ladder_held(rungs: [unread, ca_rung(ms: 200, n: 4, sharing: RungAdds)]) == 4
     && ca_ladder_is_estimated(rungs: [unread])
     && !ca_ladder_binds_store(rungs: [unread])
-    // A rung whose restore time is an assumption is Estimated too -- an assumption never yields Derived.
     && ca_ladder_is_estimated(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds)])
 }
 
-// A HARD REFUSAL IS NOT AN UNREAD RUNG (review 92430 / gentle-swift-129). A ladder whose only store rung the adapter
-// REFUSED outright -- --batch disables the slot endpoint, the model is mutable, the build changed, the budget does
-// not fit, the layout refused -- is bound by that refusal NAMED, never by "store-unread" (which would hand the
-// deployment a read obligation for a store it can simply never use). The two must be distinguishable, which this
-// test discriminates: same ladder shape, different input arm, different bound.
 test fn witness_ladder_hard_refusal_is_named_not_unread() -> Bool {
   let refused = WarmSwapRefused { reason: "the replica runs --batch 8: slot save/restore is refused (server.py:4091)" as NonEmptyStr, cites: "serve/server.py:4091" as NonEmptyStr }
   let unread = WarmSwapRestores { tier: SwapTierDisk, mechanism: SwapByRouterSlotFile, durability: SurvivesProcessRestart, sharing: RungSharingUnread { reason: ca_disk_rung_sharing_unread }, restore: millisecond(count: 1500), cache: ServingMemoryUnread { reason: "the declared disk budget has not been declared" as NonEmptyStr }, slots: Absent, cost: ca_cost(), standing: TranscribedUncited { read_obligation: "fixture" as NonEmptyStr }, admission_standings: [] }
-  // the refused rung alone: bound NAMES the refusal, and it is NOT a store bound and NOT the store-unread shape.
   ca_ladder_bound_is(rungs: [refused], want: "rung-refused")
     && !ca_ladder_binds_store(rungs: [refused])
     && ca_ladder_held(rungs: [refused]) == ca_ladder_held(rungs: [])
-    // an unread rung alone still binds store-unread -- so the two arms do not collapse into one.
     && ca_ladder_bound_is(rungs: [unread], want: "store-unread")
-    // a read rung sets the held figure; a refusal beside it contributes NOTHING to held but must still be NAMED in
-    // the bound (gentle-swift-129) -- so the arm is the *_RungRefused variant, not a bare "store".
     && ca_ladder_bound_is(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds), refused], want: "store-refused")
     && ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds), refused]) == 4
 }
 
-// A read rung must not SWALLOW a refused sibling (gentle-swift-129 sign-off): once one rung is read (read_any) and
-// another is refused outright, serving_held keeps the correct held figure -- the refused rung adds nothing -- but the
-// bound must still NAME the refusal, on BOTH limiters: swap store when the read rungs are the smaller figure, active
-// share when the cap binds. Pre-fix, the read path dropped t.refused and the bound came out a bare "store"/"share";
-// every assertion below fails under that defect, so this is red-capable. The reason string riding into the bound is
-// checked too, proving the refused rung is named rather than merely counted.
 test fn witness_a_read_rung_does_not_swallow_a_refused_sibling() -> Bool {
   let refused = WarmSwapRefused { reason: "the replica runs --batch 8: slot save/restore is refused (server.py:4091)" as NonEmptyStr, cites: "serve/server.py:4091" as NonEmptyStr }
   ca_ladder_bound_is(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds), refused], want: "store-refused")
@@ -538,33 +448,21 @@ test fn witness_a_read_rung_does_not_swallow_a_refused_sibling() -> Bool {
     && ca_ladder_bound_reason(rungs: [ca_rung(ms: 200, n: 500, sharing: RungAdds), refused]) == "the replica runs --batch 8: slot save/restore is refused (server.py:4091)"
 }
 
-// A disk rung whose restore is an ASSUMPTION (standing Estimated, rule 7) still counts within the wait, and the
-// shape it helps produce is never Derived from it: the shape's standing carries the read obligation.
 test fn witness_ladder_assumed_restore_gates_counting_and_standing() -> Bool {
   let assumed = WarmSwapRestores { tier: SwapTierDisk, mechanism: SwapByRouterSlotFile, durability: SurvivesProcessRestart, sharing: RungInclusiveOfHotter, restore: millisecond(count: 1500), cache: ca_store(n: 30), slots: Absent, cost: ca_cost(), standing: TranscribedUncited { read_obligation: "restore time is an assumption until one measured turn replays it" as NonEmptyStr }, admission_standings: [] }
   ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds), assumed]) == 30
     && ca_ladder_is_estimated(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds), assumed])
-    // Durability is carried, not computed: the same rung keeps the same figure whether it survives a restart or
-    // not -- who PERSISTS the copy is a property of the tier, never an input to how much it holds.
     && ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds), WarmSwapRestores { tier: SwapTierDisk, mechanism: SwapByRouterSlotFile, durability: LostWithProcess, sharing: RungInclusiveOfHotter, restore: millisecond(count: 1500), cache: ca_store(n: 30), slots: Absent, cost: ca_cost(), standing: TranscribedUncited { read_obligation: "fixture" as NonEmptyStr }, admission_standings: [] }]) == 30
 }
 
-// THE SRV4 LADDER, AS A ROW (the Strata parked-conversation tier): the anchor carries its RAM tier AND a disk
-// tier realized by router-driven slot files. The tier's identity fields are pinned, not just its arithmetic --
-// who moves the copy and whether it outlives the engine are what make it a different tier, and the declared
-// budget must be what the adapter was given, never free space.
 test fn witness_srv4_anchor_ladder_carries_the_slot_file_disk_rung() -> Bool {
   let rungs = srv4_strata_anchor().warm_swap
   count(rungs) == 2
-    // exactly one RAM rung, the engine's own eviction tier, charging the engine row's conversation cache;
     && count(filter(rungs, r => match r {
          WarmSwapRestores { tier: SwapTierHostRam, mechanism: SwapByEngineEviction, durability: LostWithProcess, sharing: RungAdds, restore: _, cache: c, slots: _, cost: _, standing: _, admission_standings: _ } =>
            byte_size_count(b: serving_reading_bytes_or_zero(r: c)) == byte_size_count(b: serving_reading_bytes_or_zero(r: srv4_serving_engine_memory.conversation_cache))
          _ => false
        })) == 1
-    // and exactly one disk rung, the router's slot files: it survives the restart, its sharing is UNREAD (Absent --
-    // the ladder folds it inclusive of the RAM rung), restores in the assumed 1500 ms, and charges the DECLARED
-    // budget -- never free space.
     && count(filter(rungs, r => match r {
          WarmSwapRestores { tier: SwapTierDisk, mechanism: SwapByRouterSlotFile, durability: SurvivesProcessRestart, sharing: RungSharingUnread { reason: ca_disk_rung_sharing_unread }, restore: r1, cache: c, slots: Absent, cost: _, standing: _, admission_standings: _ } =>
            millisecond_count(m: r1) == 1500
@@ -573,30 +471,11 @@ test fn witness_srv4_anchor_ladder_carries_the_slot_file_disk_rung() -> Bool {
        })) == 1
 }
 
-// SRV3 DOES NOT GET THE RUNG (rule 6): its live pool runs --batch 8, and batch > 1 disables slot save/restore on
-// the installed release (server.py:4091 returns 501) -- so its anchor keeps exactly ONE rung, the engine's own
-// conversation cache. The refusal lives in the layout's active slots; if srv3's batch drops to 1, this test
-// failing IS the signal to re-admit the rung, not a pin to update.
 test fn witness_srv3_anchor_keeps_only_the_engine_rung() -> Bool {
-  // srv3's engine is parallel 8 => the derived replica holds 8 active slots => the disk rung is refused and only
-  // the engine's RAM tier survives. srv1 keeps its own one-rung ladder under gunbc.serving.srv1_topology_comparison.
   count(srv3_strata_anchor().warm_swap) == 1
 }
 
 
-// ── THE GPU KV POOL AS A SHAPE TERM (the ONE number both consumers read) ─────────────────────────────────
-// The capacity shape's turns ARE a replica's admitted concurrency: the number the router row caps the upstream at
-// AND the number the Strata engine reserves --parallel slots for. within_gpu_kv_pool lowers THOSE turns to the card's
-// GPU KV pool floor (pool tokens at the policy anchor context), applied once at the shared shape builder
-// (serving_replica_profile::replica_shaped) that both consumers call -- so cap == --parallel == floor structurally.
-// The srv1 cap-6 trial was a count cap the pool could not hold: it filled the GPU KV pool to 99% for +2% output with
-// turns 60% slower (operator-observed receipt, ad-hoc engine-log reads). These cases make that a MODELLED outcome,
-// not a runtime surprise: a shape over its pool is lowered to the pool's floor and records that the pool bound it,
-// and an unread or too-small pool REFUSES the shape (never a seat-count fall-back). Helpers read the shape's terms.
-
-// A pool fixture for the fold tests: the srv1 GPU KV pool figure (744,477 tokens, derived from the topology
-// measurement's TP=1 row via srv1_gpu_kv_pool) carried with its standing. The fold is applied to the SHAPE, keyed
-// on the profile's per-card gpu_kv_pool field -- not chosen by the router or by an engine-kind string.
 fn ca_gpu_kv_pool() -> ServingGpuKvPool {
   GpuKvPoolRead {
     tokens: token_count(count: 744477),
@@ -605,20 +484,10 @@ fn ca_gpu_kv_pool() -> ServingGpuKvPool {
   }
 }
 
-// DISCRIMINATING (over-its-pool): a shape asking for MORE turns (10) than its on-GPU pool holds at the policy
-// anchor context (744,477 / 100,000 = 7) is lowered to the pool's floor of 7, and the shape records the pool bound
-// it -- the same number the router caps at and the engine reserves --parallel for. A pool a card could overflow is
-// no longer renderable as a free count.
-// (The four former serving_card_cap cases -- over, under, not-binding, unread -- now live in the within_gpu_kv_pool
-// shape tests below, which are the one place the floor is applied; a card configured past its pool is a shape the
-// model will not produce, not a runtime surprise.)
-
 fn ca_shape(n: Nat) -> ServingCapacityShape {
   ServingShapeDerived { deployment: "fixture-card" as NonEmptyStr, turns: n, held: n, bound: HeldByActiveShare, turns_bound: TurnsByThroughput, cold_reread: millisecond(count: 1) }
 }
 
-// A fixture shape whose HELD is bound by the retention grant (the held binder a floor must not clobber): held < turns,
-// the pool then lowers turns further, so the held binder and the turns binder are DIFFERENT terms by construction.
 fn ca_shape_grant_held(n: Nat, grant_held: Nat) -> ServingCapacityShape {
   ServingShapeDerived { deployment: "fixture-card" as NonEmptyStr, turns: n, held: grant_held, bound: HeldByRetentionGrant, turns_bound: TurnsByHeld, cold_reread: millisecond(count: 1) }
 }
@@ -658,50 +527,34 @@ fn ca_policy_context() -> TokenCount {
   serving_conversation_policy.anchor_context
 }
 
-// The KV term LOWERS the shape's turns and records itself on turns_bound. A derived shape asking 10 turns on a card
-// whose pool holds floor(744477/100000)=7 at the policy context is floored to 7; turns_bound becomes "gpu-kv" while
-// the HELD binder (this fixture was HeldByActiveShare) stays "share" -- the floor records what bound TURNS, not what
-// bound HELD (requirement 2: a turns binder never overwrites the held binder).
 test fn gpu_kv_pool_term_lowers_turns_and_wins_the_bound() -> Bool {
   let floored = within_gpu_kv_pool(shape: ca_shape(n: 10), pool: ca_gpu_kv_pool(), context: ca_policy_context())
   ca_shape_turns(s: floored) == 7 && ca_shape_turns_bound_text(s: floored) == "gpu-kv" && ca_shape_bound_text(s: floored) == "share"
 }
 
-// A GPU-KV floor must NOT clobber a grant-bound HELD (the defect this fixes). A shape held to 5 by the retention
-// grant, asking 10 turns, floored by a pool that holds 7: held stays 5 with binder HeldByRetentionGrant, turns drop
-// to 7 with binder TurnsByGpuKvPool. Two fields, two meanings, neither lost.
 test fn gpu_kv_pool_floor_keeps_the_grant_held_binder() -> Bool {
   let floored = within_gpu_kv_pool(shape: ca_shape_grant_held(n: 10, grant_held: 5), pool: ca_gpu_kv_pool(), context: ca_policy_context())
   ca_shape_turns(s: floored) == 7 && ca_shape_turns_bound_text(s: floored) == "gpu-kv" && ca_shape_bound_text(s: floored) == "grant"
 }
 
-// NON-BINDING control: the shape's own turns (4) already sit at/below the pool floor (7), so the throughput term
-// binds and the KV term leaves the shape untouched -- the held binder stays "share" and turns_bound stays
-// "throughput", never relabelled "gpu-kv". This is the mask that hid the router-vs-engine divergence while no real
-// card's pool binds.
 test fn gpu_kv_pool_term_is_non_binding_above_its_floor() -> Bool {
   let s = within_gpu_kv_pool(shape: ca_shape(n: 4), pool: ca_gpu_kv_pool(), context: ca_policy_context())
   ca_shape_turns(s: s) == 4 && ca_shape_bound_text(s: s) == "share" && ca_shape_turns_bound_text(s: s) == "throughput"
 }
 
-// KEEP THE RED at the shape boundary (requirement 1): a pool below one conversation at the policy context (50k < 100k
-// -> floor 0) is a ServingShapeRefused with its OWN reason, never a shape carrying 0 turns.
 test fn gpu_kv_pool_below_one_conversation_refuses_the_shape() -> Bool {
   ca_shape_refusal(s: within_gpu_kv_pool(shape: ca_shape(n: 4), pool: GpuKvPoolRead { tokens: token_count(count: 50000), standing: ca_cited(), provenance: "fixture: pool below one conversation" as NonEmptyStr }, context: ca_policy_context())) == "too-small"
 }
 
-// An unread GPU pool on a card that must be bounded refuses the shape, never a free cap.
 test fn gpu_kv_pool_unread_refuses_the_shape() -> Bool {
   ca_shape_refusal(s: within_gpu_kv_pool(shape: ca_shape(n: 4), pool: GpuKvPoolUnread { obligation: "read the engine's reported KV pool" as NonEmptyStr }, context: ca_policy_context())) == "unread"
 }
 
-// A Strata card parks idle sessions in host RAM: the pool does not bind, the shape keeps its throughput bound and turns.
 test fn gpu_kv_pool_not_binding_leaves_the_shape_to_its_throughput_bound() -> Bool {
   let s = within_gpu_kv_pool(shape: ca_shape(n: 9), pool: GpuKvPoolNotBinding { reason: "idle sessions in host RAM" as NonEmptyStr, trigger: "active-turn KV fills the pool" as NonEmptyStr }, context: ca_policy_context())
   ca_shape_turns(s: s) == 9 && ca_shape_bound_text(s: s) == "share"
 }
 
-// The KV term never un-refuses a shape an earlier term refused (fail_closed: a refusal is terminal).
 test fn gpu_kv_pool_term_leaves_an_already_refused_shape_refused() -> Bool {
   match within_gpu_kv_pool(shape: ServingShapeRefused { deployment: "fixture-card" as NonEmptyStr, reason: ShapeThroughputUnread }, pool: ca_gpu_kv_pool(), context: ca_policy_context()) {
     ServingShapeRefused { deployment: _, reason: _ } => true

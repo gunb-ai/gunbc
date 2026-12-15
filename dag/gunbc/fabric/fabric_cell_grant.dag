@@ -57,48 +57,10 @@ import std.measure { Count, One, MoneyAmountMicro, MoneyPerSecond }
 import extdeps.currency.currency { Usd }
 import extdeps.accounting.budget { Appropriation }
 
-// FCI-2 OVER A CELL: SELECTION, RESERVATION AND COMMITMENT AS ONE DURABLE TRANSITION.
-//
-// product.fabric.grant_issue issue_grant is the issuance kernel, and it declares two residuals it
-// cannot close from where it sits (its "WHAT THIS DOES NOT ESTABLISH" note): the lease it fences
-// is a caller-supplied description rather than a held reservation, and the duplicate check reads a
-// caller-supplied `outstanding` list, so two evaluations handed the same stale empty list each
-// commit. Both close here, by one move: the grant is written INTO the cell's hold.
-//
-// The hold slot is append-only compare-and-set (gunbc.durable_exclusive_hold_file_store). The live
-// read that admits an acquire also fixes the generation a commit will land on, so the grant's lease
-// can name that generation BEFORE the write, the grant key derives from it, and the hold's owner is
-// the grant key. One CAS write therefore commits reservation and grant together:
-// - no grant without a hold, and no hold without its grant, because there is one write;
-// - at most one live grant per cell, because a held slot refuses every other acquire, which is the
-//   population `outstanding` was standing in for. Within this transition the population IS the
-//   slot, so issue_grant is handed an empty roster with that justification and no other;
-// - the lease's generation is the slot's own, so a grant whose generation is no longer the slot's
-//   current hold is detectably not live (cell_grant_standing below).
-//
-// THE CELL IS READ OFF THE WINNER. The slot key is selected_cell_allocation_key of the selected
-// offer, the same derivation fabric_control_plane reserves under, so a caller cannot grant one cell
-// against a ranking that chose another. The resource ReservationRef IS that slot key, which gives
-// a release directive a reference that names a cell (the control plane's "THREE GAPS" note, gap
-// ONE, for grants issued here).
-//
-// WHAT THIS DOES NOT ESTABLISH, so no reader budgets for it.
-// - MONEY IS NOT DURABLE. The MoneyAccount and the EncumbranceLedger are values in and out, as in
-//   issue_grant; a crash after the write loses the advanced account. The hold is the durable
-//   authority for WHO may execute; whether the money ledger is durable is product.fabric.budget's
-//   question, not this transition's.
-// - RELEASE AND SANITATION are FCI-4: settle_cell_grant below. A cell held by a grant key is not
-//   released by fabric_control_plane end_cell_hold, whose owner is the money reservation reference.
-// - The re-read is gunbc.fabric.fabric_required_build_cell judge_cell_holder, over cell_grant_owner_at
-//   below; the slot controller calls it in a later process before planning anything.
-
 type CellGrant<Q, S>
   = CellGranted { grant: ExecutionGrant<NonEmptyStr>, account: MoneyAccount, ledger: EncumbranceLedger<Q, S> }
-  // The slot is held. Re-issuing against a held cell is the duplicate-grant case, whatever holds it.
   | CellAlreadyGranted { slot_key: NonEmptyStr, holder: DurableHoldOwnerRef, generation: CasGeneration }
-  // Issuance refused before anything was written; the cell is untouched.
   | CellGrantIssueRefused { slot_key: NonEmptyStr, refusal: GrantIssueRefusal<NonEmptyStr, Q, S> }
-  // Another writer committed the slot between this read and this write; re-observe.
   | CellGrantLost { slot_key: NonEmptyStr }
   | CellGrantStoreUnavailable { slot_key: NonEmptyStr, cause: CasStoreFailure }
   | CellGrantSlotUndecodable { slot_key: NonEmptyStr, generation: CasGeneration, detail: NonEmptyStr }
@@ -106,9 +68,6 @@ type CellGrant<Q, S>
   | CellGrantAttemptRefused { slot_key: NonEmptyStr, detail: NonEmptyStr }
 
 fn cell_grant_lease(slot_key: NonEmptyStr, generation: CasGeneration) -> LeaseIdentity {
-  // The exact reserved claim is the slot: one slot key names one cell, never the host.
-  // The generation is carried straight through as the fence's CasGeneration -- there is
-  // no Int projection, so nothing downstream has to re-parse it.
   execution_lease_identity(
     resource: slot_key,
     resource_fingerprint: content_hash_of_value(value: slot_key),
@@ -164,8 +123,6 @@ fn grant_selected_cell_under_exclusion<Q, S>(
 ) -> CellGrant<Q, S>
   admit_callers: [decl_ref(module_path: "gunbc.fabric.fabric_cell_grant", decl_name: "grant_selected_cell")]
 {
-  // The owner on this first plan is never written: it is replaced by the grant key below. It names
-  // the attempt so a reader of a crash trace sees whose read this was.
   match fabric_allocation_prepare_acquire(store: store, key: slot_key, owner: (concat("grant-issue|", attempt.id.key as String)) as DurableHoldOwnerRef) {
     FileHoldAcquireNotEligible { slot_key: _, refusal: r } => match r {
       HoldAcquireOccupied { generation: g, holder: h } => CellAlreadyGranted { slot_key: slot_key, holder: h, generation: g }
@@ -213,13 +170,6 @@ fn grant_selected_cell_under_exclusion<Q, S>(
   }
 }
 
-// THE OWNER A GRANT-HELD CELL CARRIES, AS A FUNCTION OF COORDINATES A LATER PROCESS ALREADY HOLDS.
-// The hold owner is the grant key: a content digest over the Work, the attempt, the offer and the
-// lease (product.fabric.grant_issue derive_grant_key), whose lease is the slot at the generation it
-// was granted. So the executor, which does not receive the grant record, re-derives the owner at
-// the generation the slot reports and compares. This is the ONE derivation: grant issuance writes
-// it (cell_grant_owner over the issued grant, whose key derive_grant_key produced from the same
-// coordinates) and gunbc.fabric.fabric_required_build_cell judge_cell_holder reads it.
 fn cell_grant_owner_at(
   work: FabricIdentity<NonEmptyStr, WorkKey>,
   attempt: FabricIdentity<NonEmptyStr, ExecutionAttemptKey>,
@@ -230,14 +180,6 @@ fn cell_grant_owner_at(
   (derive_grant_key(work: work, attempt: attempt, offer: offer, lease: cell_grant_lease(slot_key: slot_key, generation: generation)) as String) as DurableHoldOwnerRef
 }
 
-// THE BROKER THAT ISSUES. fabric_control_plane broker_reserve_for_demand ranks, then reserves under
-// a hold owned by the money reservation reference and mints no grant. This is the same selection
-// (broker_select_for_requirements, one authority), followed by grant_selected_cell instead, so the
-// cell is held by the grant the ranking's winner was issued. The money request is the control
-// plane's (reserve_priced_cell): reference fabric_money_reservation_ref, generation 0 because this
-// is a mint, liability the selection's own. The resource ledger is the winning cell's threads: its
-// appropriation is the offer's thread count and the liability the Work's, so a Work larger than the
-// cell refuses as a resource reservation rather than being granted.
 type CellGrantDecision
   = CellGrantDecided { outcome: CellGrant<Count, One> }
   | CellGrantNotSelected { refusal: CellReservation }
@@ -281,35 +223,10 @@ fn broker_grant_for_demand(
   }
 }
 
-// FCI-4 OVER A CELL: ONE RECEIPT ADMITTED AT MOST ONCE, AND THE CELL RELEASED ONLY AFTER SANITATION.
-//
-// The same move as issuance, run the other way. The cell's hold is Held(grant key) at the grant's
-// generation; admission is ONE compare-and-set that moves it to Free, and the release reference
-// written into that same write names the receipt and the sanitized cell. So:
-// - ADMITTED AT MOST ONCE, BY CONSTRUCTION. A second delivery of the same receipt finds the slot
-//   already free under exactly its own reference at the next generation and reads
-//   CellGrantReceiptAlreadyAdmitted: nothing is written and no second standing exists. The release
-//   reference IS the deduplication key, and it lives in the store, not in a caller's list.
-// - A FOREIGN RECEIPT WRITES NOTHING. A receipt is this grant's only when its own attempt and lease
-//   re-derive the hold's owner (cell_grant_owner_at). Another attempt's, another cell's or another
-//   generation's receipt does not, and the slot is untouched.
-// - NO RELEASE BEFORE SANITATION. The cell's readiness (product.fabric.sanitation, read back from
-//   the teardown) must be CellReady for this cell before the write is planned; unproven or refuted
-//   sanitation refuses and leaves the cell HELD, which is the quarantine -- a held cell is not
-//   supply, so nothing re-grants it. The quarantine is a visible, countable standing, not only a
-//   hold that never frees: the teardown that produced the readiness already recorded CellQuarantined
-//   in the cell readiness store at the attempt's generation (gunbc.runner.runner_microvm_lifecycle
-//   TeardownSettlement), and the settlement returned here names the unproven facts.
-//
-// The Work and the offer are the admitter's, as in the controller's re-read: the receipt carries the
-// attempt and the lease, the grant key is derived over Work, attempt, offer and lease, and a receipt
-// for another Work or offer re-derives another owner and is foreign.
 type CellGrantSettlement
   = CellGrantReceiptAdmitted { slot_key: NonEmptyStr, released_at: CasGeneration, released_by: DurableHoldReleaseRef }
   | CellGrantReceiptAlreadyAdmitted { slot_key: NonEmptyStr, released_at: CasGeneration }
   | CellGrantReceiptForeign { slot_key: NonEmptyStr, holder: DurableHoldOwnerRef, generation: CasGeneration }
-  // The slot is at another generation than the receipt's lease. The store's refusal names the two
-  // generations and not a holder, so this arm carries exactly those -- never a holder it did not read.
   | CellGrantReceiptAgainstAnotherGeneration { slot_key: NonEmptyStr, receipt_generation: CasGeneration, observed: CasGeneration }
   | CellGrantReceiptLeaseNotThisCell { slot_key: NonEmptyStr }
   | CellGrantSanitationUnproven { cell: CellId, unproven: List<UnprovenFact> }
@@ -331,12 +248,6 @@ fn settle_cell_grant(
   readiness: CellReadiness,
 ) -> CellGrantSettlement {
   let slot_key = lease_resource(lease: receipt.lease)
-  // The fence carries the slot generation as a CasGeneration directly -- it no longer
-  // round-trips through an Int -- so the settle path reads the store generation off the
-  // fence itself. There is no longer a caller-digits parse to refuse: a value the old
-  // cas_generation_of_digits route could reject cannot be authored on a CasGeneration,
-  // so the typed refusal that carried it (CellGrantReceiptGenerationInvalid) is gone with
-  // it. That was a second representation of one counter, forced by the Int lease form.
   let generation = receipt.lease.fence.generation
   let expected_lease = cell_grant_lease(slot_key: slot_key, generation: generation)
   if serialize_content_hash(hash: receipt.lease.claim) != serialize_content_hash(hash: expected_lease.claim) {
@@ -366,11 +277,6 @@ fn settle_cell_grant(
                   CellGrantReleasedUnderAnotherReceipt { slot_key: slot_key, generation: g, released_by: by }
                 }
               HoldReleaseHeldByAnotherOwner { generation: g, holder: h } => CellGrantReceiptForeign { slot_key: slot_key, holder: h, generation: g }
-              // LIVE arm. The presented fence is the receipt's RECORDED acquisition fence (its hold reference
-              // root+slot and generation, recorded at grant acquisition), never rebuilt from the operated store.
-              // A settlement authority acquired in one store, presented against another store that happens to hold
-              // the same slot key, owner and generation, is refused here: the assessment's identity comparison
-              // finds the presented resource names a different hold than the cell being released.
               HoldReleasePresentedForAnotherHold { presented: _, current: _ } =>
                 CellGrantSettlementStoreUnavailable { slot_key: slot_key, detail: "the presented acquisition names a different hold than the cell being released" }
               HoldReleaseAgainstAnotherGeneration { acquired: a, observed: g } => CellGrantReceiptAgainstAnotherGeneration { slot_key: slot_key, receipt_generation: a, observed: g }

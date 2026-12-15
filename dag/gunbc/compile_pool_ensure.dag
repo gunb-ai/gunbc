@@ -33,13 +33,6 @@ import gunbc.build_cache.build_cache_instance {
 
 data compile_pool_ensure_scope_disposition: ConstructionMechanism = SingleAuthority
 
-// THE COMPILE-POOL SLICE IS A RECONCILE TARGET, NOT AN INSTALL-ON-EVERY-PASS MUTATION. A slice
-// whose memory.max and memory.high already match the derived pool size is EnsureAlreadyConverged —
-// writing the unit again would churn systemd and risk a brief cgroup reset while cache-miss
-// compilers are the slice's children. The admission therefore compares OBSERVED limits against the
-// sizing authority before emitting lines, exactly as build_cache_ensure consults placement before
-// rendering a cache unit.
-
 type CompilePoolEnsureRefusal
   = EnsurePoolTopologyUndeclared { detail: NonEmptyStr }
   | EnsurePoolSizingUnresolved { detail: NonEmptyStr }
@@ -51,13 +44,6 @@ type EnsureCompilePoolAdmission
   = EnsureCompilePoolAlreadyConverged { slice_unit: NonEmptyStr, sized_bytes: ByteSize }
   | EnsureCompilePoolAdmitted { slice_unit: NonEmptyStr, sized_bytes: ByteSize, slice_unit_file: SystemdUnitFile }
   | EnsureCompilePoolRefused { reason: CompilePoolEnsureRefusal }
-
-// A SERVER WHOSE PLACEMENT CANNOT BE ESTABLISHED IS NOT A CONVERGED SERVER, and ensuring a compile
-// pool beside it would be deciding to parent every cache-miss compiler under a slice whose sibling
-// cache endpoint may still be runner-owned or unread. ServerPlacementUnknown therefore refuses
-// BEFORE slice observation is consulted — the same ordering build_cache_ensure uses for
-// placement-unknown before path state, and for the same reason: unknown is not a positive reading
-// that permits host mutation.
 
 type EnsureCompilePoolAdmissionFold<R> {
   already_converged: fn(NonEmptyStr, ByteSize) -> R
@@ -206,10 +192,6 @@ fn ensure_yields_slice(admission: EnsureCompilePoolAdmission) -> Bool {
   )
 }
 
-// Named for its admission type, not generically. This was `ensure_is_converged` and collided with
-// gunbc.build_cache.build_cache_ensure's identically-spelled helper over EnsureBuildCacheAdmission, which both witness
-// modules reference bare — see that module's annotation on build_cache_ensure_is_converged for the full
-// account, including the selection-invariance defect that hid the collision from this PR's own CI.
 fn compile_pool_ensure_is_converged(admission: EnsureCompilePoolAdmission) -> Bool {
   ensure_compile_pool_admission_fold(
     admission: admission,

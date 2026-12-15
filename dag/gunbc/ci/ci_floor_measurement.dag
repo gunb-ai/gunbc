@@ -34,29 +34,6 @@ data gunbc_ci_runner_slot_memory_max_live_source: Disposition = Terminal {
   reason: "Operator ruling 2026-07-14: gunbc_ci_runner_slot_memory_max_live derives from gunbc.runner.runner_slot_allocation (no duplicate literal). DECLARED ROW is 14GiB MemoryMax / 13GiB MemoryHigh (2026-08-05 allocation ruling). HONEST RESIDUAL (operator observation 2026-08-13, srv1): deploy drop-ins on disk may still read 16GiB/15GiB while system.control set-property residue pins EFFECTIVE caps at 14GiB/13GiB until the residue is cleared — since 2026-10-30 by gunbc.runner.runner_host_file_converge, which removes each 50-<Property>.conf set-property file (gunbc.host.host_axis_caps control_shadow_residue_paths) rather than reverting the unit. This carrier names the DECLARED allocation row, not the kernel-effective cap; floor width sizing must not assume deploy drop-in authority is in force while shadow residue remains. Post-apply throttle-line evidence is the four floor_peak_post receipts (gunbc_ci_floor_run_peak_receipts). Dissolve-on: direct post-apply memory.max readback on a COMPLETED fleet floor lands as a FloorRunCgroupPeakReceipt with memory_max_observed, then the live row can retire in favor of the receipt-fed authority."
 }
 
-// AN OBSERVATION IS EVIDENCE ONLY TOGETHER WITH THE CONDITIONS IT WAS TAKEN UNDER, and these four
-// receipts did not carry theirs. Each is a 2026-07-11 floor_peak_post readback pinned at
-// 16106127360 — the throttle line THEN IN FORCE — and the witness over them compared each peak to
-// gunbc_ci_runner_slot_memory_high_live, whichever value that happens to hold today. That coupling
-// made a historical measurement silently re-interpret itself against a later declaration: the
-// 2026-08-05 ruling moved MemoryHigh to 13GiB and four untouched observations from July began
-// asserting something false about a line that did not exist when they were recorded.
-//
-// The fix is to record the line beside the peak. armed_memory_high is what the slot's memory.high
-// WAS for that run, so the throttle-line claim stays decidable forever and stays about the right
-// number — the receipts continue to prove exactly what they always proved (the 2026-07-11 caps were
-// applied and the reclaim clamp held within 0.65MiB, zero oom_kills) and they stop being hostage to
-// the current row.
-//
-// This is the same shape as the srv2 slice-cap fixture in fleet_show_effective_read_witness_test: a
-// real readback whose relationship to the declaration changed because the declaration moved, where
-// the wrong repairs are editing the observation or reconciling the declaration toward it. Here
-// neither was needed — the receipt was simply missing a field it always implicitly had.
-
-// THE CARRIER, THE OVERSHOOT CEILING AND THE FOUR RECEIPTS NOW LIVE IN gunbc.floor.floor_demand, which is
-// the floor's demand authority and a leaf this module and gunbc.runner.runner_slot_allocation both import.
-// They moved unchanged; this module keeps the disposition and the witness over them.
-
 data gunbc_ci_floor_run_peak_receipt_disposition: Disposition = Terminal {
   reason: "Per-run floor cgroup peak receipts (operator ruling 2026-07-14): typed carrier for floor_peak_post observations from completed fleet floors — the INTER-run whole-run peak at the slot's memory.high throttle line. Four independent readbacks across four diffs and both hosts (runs 29137081535, 29142398465, 29159082043, 29112500694 on srv1-01/srv1-03/srv2-01/srv2-02) pinned within gunbc_ci_floor_run_peak_receipt_overshoot_ceiling (0.65MiB) above gunbc_ci_runner_slot_memory_high_live with zero oom_kill events. floor_outcome != success means the peak is a CENSORED lower bound (gunbc.design_argument::fail_closed); these wedged runs still prove the throttle-line signature. The executor [measurement] line on a COMPLETED floor is the memory.max readback path that closes the residual in gunbc_ci_runner_slot_memory_max_live_source."
 }
@@ -119,16 +96,6 @@ type RunnerSliceCapEffectiveness
   = CapEffective { bytes: ByteSize }
   | CapUnbounded
 
-// THE REGIME-2 AGGREGATE IS DELETED AT THE ROOT. It declared SessionAggregateMeasured over
-// 21474836480 bytes -- a round power of two with no derivation from the thirteen measured
-// per-session samples in this same module -- and applied it to every host. Its scaffold marker
-// named a dissolution that never came; what replaced it is gunbc.session_reservation_policy, which
-// answers the aggregate PER HOST from cited observations, and gunbc.session_admission_policy, which
-// carries the per-session ceiling and the concurrency that shared the deleted constructor.
-//
-// REGIME-1 SURVIVES AND IS NOT A LIVE RESERVATION. It scores candidate (cap, concurrency) pairs for
-// the operating curve in gunbc.ci.ci_runner_placement -- a design-space explorer, not an answer about
-// any host.
 type SessionReservationMode
   = Regime1WorstCase { point: SessionOperatingPoint }
   | SessionReservationModeUnset

@@ -7,11 +7,6 @@ import std.decl_ref { DeclarationRef, WholeDeclaration }
 import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
 import extdeps.uri { Https, Uri }
 
-// mincore(2): "determine whether pages are resident in memory". For a mapping of a file it returns
-// one byte per page of the range, whose least significant bit is set when the page is resident in
-// the page cache. It answers RESIDENCY at the instant of the call, and nothing about which pages any
-// process touched: a page read by readahead, by a checksum pass, or by another process is resident
-// exactly like a page a lookup fetched. That is the whole reason this reading is never a touch count.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -31,9 +26,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// The vector covers ceil(length / page_size) pages; the resident count is the number of bytes in it
-// with bit 0 set. Resident BYTES are pages times page size, so the file's partial last page counts
-// whole -- that is what the page cache holds, and it can exceed the file length by less than a page.
 type MincoreFileResidency sole_constructor {
   file: NonEmptyStr
   file_bytes: ByteSize

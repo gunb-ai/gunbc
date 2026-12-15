@@ -103,13 +103,6 @@ import extdeps.toolchain.types { ToolchainRequirement, TargetTriple }
 import gunbc.build_identity { materialized_tree_build_identity_text }
 import std.algebra { trim }
 
-// GUNBC BUILD RETURNS ONE EXACT EXECUTABLE TO A REMOTE AGENT.
-//
-// This module is the whole of what a caller sees. It takes a program name and returns either an executable file on disk whose bytes are bound to a digest, or a refusal that says which step refused and why. It does not return a lease, a ref, a store path, a provider, a token or a host, and none of those words appear in BuildOutcome -- they are how the operation works, not what it means, and a product interface that leaks its mechanism has to keep leaking it forever.
-//
-// THE EXCHANGE FORMAT LIVES HERE, ONCE, FOR BOTH SIDES. The caller writes a request tree and reads a produced tree; the producer reads a request tree and writes a produced tree. That is one fact -- what the two trees contain -- and its two readings are the forward and backward directions of a single format, so they are declared together. Splitting them across a client module and a producer module would let one side gain an entry the other never learns to read, and the failure would look like an empty result rather than a disagreement.
-//
-// NOTHING CROSSES THE WIRE BUT GIT. The channels that exist between these hosts are git's, so the request travels as objects under a ref and the answer comes back the same way. There is no ssh on this path and no HTTP body: those were available for standing the harness up and are deliberately absent from the operation, because a product path that quietly acquires a second transport acquires a second set of failures nobody modeled.
 data request_source_entry: String = "source"
 
 data request_subject_entry: String = "subject"
@@ -135,19 +128,12 @@ fn produced_ref_of(token: String) -> String {
   join([produced_ref_namespace, token], "")
 }
 
-// THE ARTIFACT NEVER TRAVELS THROUGH A PIPE. An earlier shape of this read the built binary with cat-file and carried it as a string: the transport strips a trailing newline and a string is not a byte sequence, so a 24-megabyte executable arriving that way is silently truncated or re-encoded and the digest check then fails for a reason that has nothing to do with the store. Every blob that is bytes rather than text is materialized by checkout-index straight to a file, and only the small text entries -- a digest, a rendered subject, a refusal sentence -- are ever read as strings.
 type ExchangeMaterializationCoordinate {
   repo_relative_dir: String
   caller_visible_dir: String
   repo_relative_index: String
 }
 
-// ONE COORDINATE FOR THE GIT WRITER AND FILESYSTEM READERS. CheckoutIndexToPrefix resolves a
-// relative prefix against the repository it is handed. The former code passed it a path relative
-// to the caller root while handing it the scratch exchange repository, so Git successfully wrote
-// beneath exchange.git/<caller path> and the reader correctly found nothing at <caller path>.
-// Deriving the repository-relative spelling and its caller-visible projection together makes the
-// two-root fact carried data rather than adjacent prose.
 fn exchange_materialization_coordinate(exchange_repo: String, token: String) -> ExchangeMaterializationCoordinate {
   let relative = join(["answers/", token], "")
   ExchangeMaterializationCoordinate {
@@ -186,19 +172,6 @@ type TextFileReadOutcome
   | TextFileReadFailed { error: String }
   | TextFileAbsent
 
-// ABSENCE USED TO BE INFERRED FROM AN EMPTY ERROR STRING, which is a heuristic over a host message
-// standing where a declared operation was available -- and gunbc.design_argument::closed_grounded_substrate rules a heuristic never
-// necessary in a closed system. Worse than the parsing, it was silent about the case that matters:
-// a produced artifact that exists and cannot be read reported the same TextFileAbsent as one the
-// producer never wrote, and the exchange walk below treats absent as "the producer had nothing to
-// say" and carries on. Presence is now decided by a successful listing of the directory the caller
-// already names, so TextFileAbsent is reachable only from an established absence and every failure
-// to look lands in TextFileReadFailed.
-// THE COLLAPSE IS DECIDED HERE RATHER THAN INHERITED. This reader has three states and no fourth to
-// offer, so a refused subject stops it the same way an unmakeable observation does -- but the cause
-// says WHICH, so the reader of the failure is not left guessing whether to fix the host or the
-// argument. That is the difference between collapsing a distinction visibly at the policy-owning
-// consumer and losing it inside a generic fold.
 fn read_text_file(dir: String, name: String) -> TextFileReadOutcome {
   let path = join([dir, "/", name], "")
   let listing = Filesystem.List(path: dir)
@@ -276,27 +249,17 @@ fn render_sha256_digest(digest: Sha256Digest) -> String {
   digest.hex as String
 }
 
-// WHAT A CALLER RECEIVES. An artifact is a path plus the digest that binds it, and both are present or the outcome is a refusal -- there is no arm carrying a path whose bytes were never checked, because that arm is how a stale binary passed for a produced one once already.
 type BuiltArtifact {
   path: String
   sha256: Sha256Digest
 }
 
-// THE RECEIPT IS WHERE PROCESS IDENTITY LIVES. Which host produced the bytes, which executable did it, what the invocation was: all of it is real and worth keeping, and none of it may reach the artifact's identity. A key that carries the producing host means the same tree built on two machines is two subjects, so the second caller rebuilds what the first already produced and the dedup this service exists for silently stops happening. So these facts are reported and never keyed.
 type BuildReceipt {
   invocation: String
   producer_host: String
   reused: Bool
 }
 
-// THE SNAPSHOT AND TOOLCHAIN ARMS CARRY THE DETAIL, NOT THE OUTCOME THEY CAME FROM.
-// `SnapshotRefused` and `ToolchainObservationRefused` are VARIANTS of SnapshotOutcome and
-// ObservedToolchain, so naming one in a field position typed the field as the whole outcome --
-// and `WorktreeNotSnapshotted` could then be written carrying a SUCCESSFUL snapshot. Every
-// reader had to answer for that, and nothing could produce it. The detail string is the only
-// thing either refusal actually carries, and both producers already destructure it at the
-// call site, so holding it directly is what the code was doing in every direction but the
-// declaration.
 type BuildRefusal
   = ProgramNotBuildable { program: String, offered: String }
   | WorktreeNotSnapshotted { detail: String }
@@ -350,7 +313,6 @@ fn outcome_delivers_executable(outcome: BuildOutcome) -> Bool {
   }
 }
 
-// THE POLL ABSORBS ONCE SETTLED, for the reason every wait in this service does: a later tick that looks again can overwrite a terminal answer with a transient one, so a caller holding a verified artifact could report a refusal produced by a hiccup after the fact.
 type PollState
   = PollAnswered { ref_name: String }
   | PollWaiting
@@ -364,7 +326,6 @@ fn poll_settled(acc: PollState) -> Bool {
   }
 }
 
-// THE POLL INTERVAL IS A DURATION, not a number that happens to be counted in seconds. A scale unit living in a name rather than in the type is the conflation this repository treats as a hard block, and leaving it here while the producer's wait was migrated to Second in this same change would have been worse than either choice alone: two representations of one concept, one file apart from the authority that already models it.
 fn poll_interval() -> Second {
   second(count: 5)
 }
@@ -424,7 +385,6 @@ fn poll_for_answer(repo_root: String, endpoint: String, ref_name: String) -> Pol
   )
 }
 
-// THE CALLER'S OWN REPOSITORY IS SCRATCH. Fetching the producer's answer into the caller's real repository would put the service's refs in a developer's namespace and make a build observable as history; it also means a failed fetch leaves debris where it is least welcome. The exchange happens in a scratch repository under the work root, which is created if absent and is not the tree being built.
 fn client_repo_dir(work_root: String) -> String {
   join([work_root, "/exchange.git"], "")
 }
@@ -437,10 +397,6 @@ fn ensure_client_repo(repo_root: String, work_root: String) -> Bool {
   ).exit_code == 0
 }
 
-// THE TEXT ENTRIES GO TO GIT AS BYTES ON STDIN, via git.Plumbing
-// HashObjectWriteStdin: never through a file, whose bytes another producer of the same token can
-// replace between the write and the hash, and never through argv, where the subject's own bytes
-// would become part of a command line.
 type GitOidOutcome
   = GitOidPresent { oid: String }
   | GitOidCommandFailed { exit_code: Int, stderr: String }
@@ -580,7 +536,6 @@ fn publish_request(
   }
 }
 
-// THE OPERATION. Everything above is how; this is what. A caller names a program and a place to put the result, and receives an executable or a reason.
 fn devboot_build(
   program: String,
   repo_root: String,
@@ -709,7 +664,6 @@ fn devboot_build_admitted(
   }
 }
 
-// THE ANSWER IS CHECKED BEFORE IT IS BELIEVED, in the order that makes each check meaningful. The producer's refusal is read first, because a refusal has no artifact and treating a missing artifact as a retrieval failure would report the wrong cause. The subject is compared next and EXACTLY -- not by prefix, which is how a caller asking for less once received a binary carrying configuration it never named -- because a digest that matches proves the bytes are the bytes that were stored, never that the right thing was stored. Only then are the bytes bound to their digest.
 fn devboot_receive_answer(
   caller_repo_root: String,
   exchange_repo: String,
@@ -843,9 +797,6 @@ fn devboot_receive_answer_subject(
   }
 }
 
-// THE PRODUCER READS THE SAME FORMAT BACKWARD. Everything above describes a caller writing a request and reading an answer; this is the other direction of the identical structure, which is why it lives here rather than in a module of its own. A producer that learned the format separately could gain or lose an entry without the caller ever disagreeing out loud -- the caller would simply see an answer with a missing field and report a retrieval failure for what is actually a version skew.
-//
-// THE PRODUCER'S TOOLCHAIN IS THE ONE THAT BUILDS, so the subject it publishes is derived from its own observation and never copied from the request. Copying the requested subject through would make the exchange agree by construction and mean nothing: the caller's check would compare the producer's echo of the caller's own text. Deriving it independently is what makes the comparison at the far end a real one, and it is the only thing standing between a caller and a binary built by a different compiler than the one it asked for.
 type ProducerHome {
   cargo_bin: String
   rustup_home: String
@@ -908,18 +859,6 @@ fn read_request_source_tree(repo_root: String, ref_name: String) -> SourceTreeOu
   }
 }
 
-// WHY THE ANSWER REF IS CREATED AND NEVER OVERWRITTEN. This ref is per-request-token and
-// holds ONE build answer, and this function is reached from both the success path and
-// serve_refusal. Written unconditionally -- which is what `update-ref <ref> <commit>` does --
-// a re-serve of one token silently replaces a previously published answer, so a client that
-// read the old one and a client reading the new one disagree with NO SIGNAL. The ref is
-// write-once by intent, so the transition is GitCreateRefIfAbsent and a second publish for
-// one token is a real conflict that refuses loudly (gunbc.design_argument::fail_closed: a failure arm refuses,
-// it does not widen).
-//
-// The outcome is decided by READ-BACK and not by the exit code, because losing the
-// create race and failing to reach the store both exit 128 -- see
-// extdeps.git.plumbing git_ref_mutation_outcome for the table.
 type ProducedPublication
   = ProducedPublished
   | ProducedPublicationRefused { detail: String }
@@ -1279,7 +1218,6 @@ fn devboot_serve_built(
   }
 }
 
-// THE PRODUCING HOST IS OBSERVED WHERE IT IS TRUE. The producer knows which machine it is; the caller does not, and a caller-side guess would be a fabricated fact in a receipt whose purpose is to record what actually happened. So the host travels with the answer as an ordinary entry, and it lands in the receipt rather than anywhere near the subject.
 fn observed_producer_host(repo_root: String) -> String {
   let named = devboot_witness_run(
     site: retained_devboot_uname,
@@ -1290,7 +1228,6 @@ fn observed_producer_host(repo_root: String) -> String {
   if !named.success { "unknown-host" } else { trim(s: named.stdout) }
 }
 
-// THE ENTRY POINTS RETURN PROCESS EXIT CODES, NOT SENTENCES. gunbc run treats a non-ProcessExit return as a refusal, so a String-returning entry that had genuinely built an executable exited nonzero and printed BUILT underneath REFUSED -- success reported as failure (gunbc.design_argument::fail_closed). The typed outcome is decided first; prose is written to the receipt file; the shell reads the exit code.
 fn render_build_outcome(outcome: BuildOutcome) -> String {
   match outcome {
     BuildRefused { cause } => join(["REFUSED: ", build_refusal_sentence(cause: cause)], "")
@@ -1327,7 +1264,6 @@ fn serve_report_exit(report: ServeReport) -> ProcessExit {
   }
 }
 
-// THE ENTRY POINTS ARE FLAT BECAUSE THE COMMAND LINE IS. A named argument arrives as a String, so a record cannot cross that boundary; the producer's home is assembled here from the four strings that describe it rather than being spelled inside the operation, which keeps every host fact on the outside of the model.
 fn devboot_build_entry(
   program: String,
   repo_root: String,
@@ -1354,11 +1290,6 @@ fn devboot_build_entry(
   }
 }
 
-// SUCCESSOR-OWNED PRODUCT COMMAND POLICY. The bootstrap seed passes only the public program and an
-// internal receipt channel. Repository subject, work root, artifact destination, and realization
-// configuration remain here, outside argv and outside the seed. The configured producer endpoint
-// is observable at one product-owned path; absence or unreadability refuses rather than selecting
-// a local producer, a different transport, or a different source subject.
 data gunbc_build_cli_realization_path: String = ".gunbc/devboot-producer"
 data gunbc_build_cli_work_root: String = ".gunbc/devboot-work"
 fn gunbc_build_cli_entry(program: String, receipt_path: String) -> ProcessExit {
@@ -1421,7 +1352,6 @@ fn devboot_serve_entry(
   }
 }
 
-// A BISECTION PROBE kept because the failure it found is a real one and a future change can reintroduce it: this walks the operation's front half and reports which stage it reached, so a fault between snapshot and request publication is located to a stage rather than to the whole entry.
 fn devboot_subject_probe(program: String, repo_root: String, work_root: String) -> String {
   match select_program(program: program) {
     ProgramNotOffered { program: unknown } => "stage=select: refused"

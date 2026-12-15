@@ -33,11 +33,6 @@ import gunbc.fabric.fabric_storage_r2_head {
   r2_head_cas_admission, R2HeadCasAdmittedArm, R2HeadCasNotGrounded,
 }
 
-// Supplied values at the head realization's own interface: what R2 answered (the fetch, the body,
-// the put verdict, the readback) is constructed here. The live path is r2_head_advance against the
-// durable fabric-workspace bucket, whose discriminating run is the concurrent If-Match probe that
-// extdeps.cloudflare.r2 r2_conditional_put_linearizability names.
-
 fn obj(body: NonEmptyStr) -> FabricObjectRef { fabric_object_ref_of(object: FabricObject { links: [], body: body }) }
 fn tag(v: NonEmptyStr) -> ObjectEntityTag { ObjectEntityTag { value: v } }
 fn none_left() -> R2HeadStagingCustody { R2HeadStagingCustody { residue_paths: [] } }
@@ -89,11 +84,6 @@ test fn the_plan_creates_if_absent_replaces_by_tag_and_writes_nothing_on_a_misma
   create && replace && stale
 }
 
-// THE AMBIGUOUS PUT, per warm-badger-442's controls: an outcome-unknown put is never "unreachable";
-// a readback showing the attempted successor confirms the advance; another object at the successor's
-// own generation is a move; the head unchanged, a LATER generation (A/g4 -> B/g5 committed, then
-// B -> C/g6), or no readback stays unknown; and a store that answered and refused a PUT (an HTTP 403)
-// is store-refused, not unknown.
 test fn an_ambiguous_put_is_reconciled_only_by_a_readback_of_the_same_head() -> Bool {
   let expected = ExpectHeadAt { object: obj(body: "a") }
   let succ = at(o: "b", g: 5)
@@ -130,10 +120,6 @@ fn get_of(stdout: String) -> R2HeadObserved {
   r2_head_observed_of(fetch: r2_fetch_of_verdict(verdict: verdict, staging_dir: "/tmp/d", released: R2StagingRemoved), body: none)
 }
 
-// THE GET BOUNDARY, through the real transport classification: a received 403 is the store refusing
-// (investigate the store), no answer is unreachable (retry the transport), and a 404 is absence.
-// Every verdict that does not hand bytes to the caller releases its directory in the transport;
-// only a staged fetch retains it, for the caller to release.
 test fn a_get_403_is_store_refused_and_no_answer_is_unreachable() -> Bool {
   let refused = match get_of(stdout: "403\n") { R2HeadObservedRefused { read: FabricHeadReadRefused { fault: FabricStoreRefused { cause: _ } } } => true  other => false }
   let unanswered = match get_of(stdout: "000") { R2HeadObservedRefused { read: FabricHeadReadRefused { fault: FabricStoreUnreachable { detail: _ } } } => true  other => false }
@@ -163,8 +149,6 @@ test fn a_412_is_the_lost_race_answered_with_the_readback() -> Bool {
   moved && created_lost
 }
 
-// CUSTODY NEVER CHANGES THE OUTCOME: a stored head with a leaked credential and a staging residue is
-// still advanced, with both residues reported beside it.
 test fn residues_ride_beside_a_commit_and_never_erase_it() -> Bool {
   let r = r2_head_result_of(expected: ExpectHeadAbsent, successor: at(o: "b", g: 1), verdict: settled_by_answer(answer: R2ObjectStored { tag: none }), readback: none,
     credential: WriteCredentialResidueRemains { cause: "left" }, staging: R2HeadStagingCustody { residue_paths: ["/tmp/stage"] })
@@ -175,8 +159,6 @@ test fn residues_ride_beside_a_commit_and_never_erase_it() -> Bool {
   kept
 }
 
-// EVERY RESIDUE SURVIVES COMPOSITION: an advance whose first observe and readback both failed to clean
-// up reports BOTH paths, in order, and a clean step adds none.
 test fn two_failed_cleanups_report_both_paths() -> Bool {
   let joined = r2_head_staging_join(
     a: r2_head_staging_of(custody: R2StagingResidue { path: "/tmp/read-a" }),
@@ -185,8 +167,6 @@ test fn two_failed_cleanups_report_both_paths() -> Bool {
   paths_are(st: joined, expected: ["/tmp/read-a", "/tmp/read-c"]) && paths_are(st: r2_head_staging_of(custody: R2StagingNotCreated), expected: [])
 }
 
-// ONE HEAD, ONE LOCATOR: the credentials may differ, the locator may not -- both transfer targets
-// are derived from the binding's single locator.
 test fn a_binding_reads_and_writes_one_locator_with_two_credentials() -> Bool {
   let loc = R2ObjectLocator { endpoint: R2S3Endpoint { account_id: "acct", jurisdiction: R2JurisdictionDefault }, bucket_name: "gunbai-fabric-workspace", key: "heads/workspace.ops.committed" }
   let b = r2_head_binding(locator: loc,
@@ -200,11 +180,6 @@ test fn a_binding_reads_and_writes_one_locator_with_two_credentials() -> Bool {
     && (wt.access_key_id as String) == "write-key"
 }
 
-// THE RECEIPT ADMITS THE PROJECTION. The headers are cited to Cloudflare's page; the concurrency
-// guarantee is still a bet upstream (extdeps.cloudflare.r2 r2_conditional_put_linearizability), and is
-// grounded instead by this repository's own race probe receipt, referenced from the observing layer.
-// So the sealed admission is minted. Its refusal arm stays exercised by the supplied NotGrounded
-// admission in test.claim.workspace_checkpoint_instrument.
 test fn the_r2_cas_is_admitted_on_the_race_probe_receipt() -> Bool {
   let g = r2_head_cas_ground()
   let headers_cited = match r2_head_cas_ground_headers(ground: g) {
@@ -226,15 +201,7 @@ test fn the_r2_cas_is_admitted_on_the_race_probe_receipt() -> Bool {
   headers_cited && upstream_still_a_bet && observed_by_the_receipt && admitted
 }
 
-// CONTROL (manager P1-a, head site): a head-store local refusal (mktemp / staging write failed) is a
-// PRECONDITION step beside the carrier -- there is no delivery to ask (r2_head_advance_delivered finds none),
-// so it is never settled, never a re-send licence, and never an answer claiming the store replied. It was
-// previously settled_by_answer(R2HeadStoreRefused), which claimed a store answer for a PUT never attempted.
 test fn a_local_head_store_refusal_is_a_precondition_not_a_delivery() -> Bool {
-  // Drive the SAME classification both r2_head_advance staging guards route through, then read it the way
-  // the consumer does: no carrier to ask (never a re-send licence) and specifically a precondition, not a
-  // store answer. A red that turns a staging failure into a settled R2HeadStoreRefused or a delivery makes
-  // r2_head_advance_delivered hand back a Present and flips this claim.
   let verdict = r2_head_verdict_of_staging_failure(cause: "the staging write failed: the private directory could not be written" as NonEmptyStr)
   match r2_head_advance_delivered(verdict: verdict) {
     none => match verdict { R2HeadPreconditionRefused { cause: _ } => true  _ => false }
@@ -242,11 +209,6 @@ test fn a_local_head_store_refusal_is_a_precondition_not_a_delivery() -> Bool {
   }
 }
 
-// A generation space exhausted for the successor is decided from the OBSERVED head WITHOUT any PUT: it is
-// an unwritten outcome riding BESIDE the carrier, so it is neither a delivery (never a re-send licence) nor
-// a store answer -- yet its typed exhaustion is kept for the consumer. Drives the same classification
-// r2_head_advance's SettleUnwritten plan arm routes through; a red that restores settled_by_answer there
-// makes r2_head_advance_delivered hand back a Present and flips this claim.
 test fn an_exhausted_generation_is_an_unwritten_outcome_not_a_delivery() -> Bool {
   let exhausted = R2HeadStoreRefused { fault: FabricStoreRefused { cause: CasGenerationSpaceExhausted { head: 7 } } }
   let verdict = r2_head_verdict_of_unwritten(settled: exhausted)

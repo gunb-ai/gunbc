@@ -56,25 +56,6 @@ fn install_hint(sources: List<InstallSource>) -> String {
   sources |> map(s => one_hint(source: s)) |> join(separator: " | ")
 }
 
-// THE APT PACKAGE, STRUCTURALLY, BESIDE THE SENTENCE. one_hint renders every InstallSource as
-// PROSE for a human, and until now that was the only thing that read the variants -- so a caller
-// that wanted to ACT on an install source had nothing to read and would have re-authored the
-// package name beside the tool. This is the same fold, asked for the value rather than the wording,
-// and it is what lets a convergence consume `installable_via` instead of carrying a second package
-// row that could disagree with it (gunbc.design_argument::single_authority).
-//
-// IT IS OPTIONAL AND NOT A DEFAULT. installable_via is a LIST and a tool may legitimately carry no
-// apt source at all -- websocat is a GitHub release, rustfmt comes from rustup, the coreutils tools
-// come with the system -- so "no apt package" is a real and correct answer, not a failure of this
-// function. Absent is returned rather than a fabricated package name, and the CALLER names the tool
-// in its refusal, because the caller is what knows why it wanted one. A default here would be the
-// gunbc.design_argument::fail_closed fabricated-plausible-output arm: `apt install <binary name>` is right often enough to look
-// correct and wrong exactly where the package and the binary differ (mosquitto_pub from
-// mosquitto-clients, busybox from busybox-static -- both already in this corpus).
-//
-// FIRST MATCH WINS and the order is the roster's. No tool in the corpus declares two apt sources;
-// if one ever does, the row is expressing a choice this fold cannot make and the roster is where
-// that belongs.
 fn apt_package_of(tool: CliTool) -> NonEmptyStr? {
   fold_list(
     xs: tool.installable_via,
@@ -97,14 +78,6 @@ fn apt_package_of(tool: CliTool) -> NonEmptyStr? {
   )
 }
 
-// WHERE THE PACKAGE PUTS THE BINARY IS A FACT ABOUT THE PACKAGE, STATED ON THE ROW. A reader
-// that probes an apt-acquired tool by path must probe the path the package installs, and that is
-// not always /usr/bin: nfct (Ubuntu package `nfct`, from the conntrack-tools project) ships at
-// /usr/sbin/nfct. The directory used to be a
-// single constant every probe assumed, so an sbin tool read absent after a successful install and
-// no row could say otherwise. Each SourceApt now states its bin_dir, and this fold derives the
-// path from it. Absent means the tool declares no apt source -- the caller refuses rather than
-// guessing a directory, and nothing here searches PATH or tries a second directory.
 fn apt_binary_path_of(tool: CliTool) -> FilePath? {
   fold_list(
     xs: tool.installable_via,
@@ -127,4 +100,3 @@ fn apt_binary_path_of(tool: CliTool) -> FilePath? {
     },
   )
 }
-

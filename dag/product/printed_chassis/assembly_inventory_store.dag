@@ -12,10 +12,6 @@ import gunbc.owned_directory { OwnedDirectoryTarget }
 import extdeps.languages.json.emit { serialize_json }
 import std.integer { int_to_decimal_string }
 
-// THE CASSETTE INVENTORY STORE, SEALED. The prototype has one inventory slot; it lives in its own member of the
-// printer-starts parent, declared once here, and the mint takes the host state tree and nothing else, so a caller
-// cannot reset reservations by choosing a different output directory or root. The slot key is unchanged from the
-// flat layout; the flat layout itself was retired on 2026-11-09 and its entries removed by hand.
 type CassetteInventoryDeclaration { member: NonEmptyStr, mode: DeclaredDirectoryMode }
 data cassette_inventory_slots: CassetteInventoryDeclaration = CassetteInventoryDeclaration {
  member: "cassette-inventory" as NonEmptyStr,
@@ -69,7 +65,6 @@ fn mutate_inventory(store:CassetteInventoryStore,mutation:InventoryMutation) -> 
  }
 }
 
-// Independent store read after publication. Neither goal membership nor revision is an input.
 fn observe_stored_inventory(store:CassetteInventoryStore) -> ObservationAttempt<InventoryObservation,InventoryReadRefusal> {
  match slot_observe(store:store.slots,key:inventory_slot) {
  CasObservedUnreadable {cause:_}=>ObservationRefused {cause:InventoryUnread {reason:"Inventory store unreadable"}}
@@ -78,8 +73,6 @@ fn observe_stored_inventory(store:CassetteInventoryStore) -> ObservationAttempt<
  }
 }
 
-// Fence with the store generation, not a caller-authored receipt name. Reusing a receipt
-// label can never resurrect an old baseline after intervening publications (ABA).
 fn capture_at_generation(capture:InventoryObservation,generation:CasGeneration) -> InventoryObservation {
  match capture {InventoryCaptured {snapshot:_,covered_slots:c,entries:e,retired_rejections:r}=>InventoryCaptured {snapshot:concat("generation:",int_to_decimal_string(value: cas_generation_count(g:generation))),covered_slots:c,entries:e,retired_rejections:r}}
 }

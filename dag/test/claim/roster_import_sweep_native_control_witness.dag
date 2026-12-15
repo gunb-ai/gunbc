@@ -19,21 +19,6 @@ import gunbc.instruments.roster_import_sweep_native {
 }
 import gunbc.target_binding { NativeClaimProgramProducer }
 
-// THE CONTROL POPULATION for //gunbc/instruments:roster-import-sweep-native, kept OUTSIDE the
-// entry module (an entry module is the corpus' one compiler pipeline entry; controls live in
-// witnesses the way dag.test.claim.native_effect_realization_admission_witness keeps them). Each
-// row goes red when the route it guards rots: a manifest that accepts a malformed row, a diff that
-// stops naming the first disagreeing byte, or a binding row retargeted away from
-// NativeClaimProgramProducer -- the last is the control that goes red if the native route is
-// REMOVED or FALLS BACK, because the producer IS the route (gunbc.design_argument::single_authority: the label's binding
-// is the single authority for how it runs; a fallback here would silently hand the sweep back to
-// the interpreter while still printing rows).
-// THE ROUTE CONTROL. The binding row names the emit+build+exec producer, the entry module and a
-// host deadline. Remove the row, or re-point the producer at any other arm, and these go red --
-// this is the control that goes red if the native route is REMOVED or FALLS BACK, because the
-// producer IS the route (gunbc.design_argument::single_authority: the label's binding is the single authority for how it
-// runs; a fallback here would silently hand the sweep back to the interpreter while still printing
-// rows).
 test fn the_binding_row_binds_the_entry_to_the_native_claim_program_producer() -> Bool {
   let b = roster_import_sweep_native_binding()
   b.target == roster_import_sweep_native_label()
@@ -52,8 +37,6 @@ test fn the_label_joins_both_instrument_populations() -> Bool {
     && (instrument_bindings() |> filter(b => b.target == roster_import_sweep_native_label()) |> count) == 1
 }
 
-// THE MANIFEST GRAMMAR CONTROLS. A manifest is an input the emitted program does not trust; these
-// rows go red if a malformed row could ever become a sweep over the wrong path set.
 test fn a_row_without_a_pipe_is_no_row() -> Bool {
   match split_pipe_pair(line: "no-pipe-at-all") {
     Absent => true
@@ -86,8 +69,6 @@ test fn comment_lines_and_blank_lines_are_skipped() -> Bool {
   manifest_rows(paths: "# comment\n\na|dag/x.dag\n") |> count == 1
 }
 
-// THE DIFF CONTROL. A not-held row must name WHERE the emitted program and the oracle disagree,
-// byte first, before anyone re-runs the interpreter.
 test fn first_diff_names_the_byte_where_bytes_disagree() -> Bool {
   first_diff(a: "EDIT 1 2 x\n", b: "EDIT 1 2 y\n") == "9:native[x\n] oracle[y\n]"
 }

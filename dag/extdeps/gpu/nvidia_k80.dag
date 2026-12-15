@@ -13,15 +13,6 @@ import extdeps.nvidia.linux_driver_supported_chips { nvidia_linux_driver_support
 import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, FactCitation, CitedToAuthority }
 import extdeps.uri { Uri, Https }
 
-// NVIDIA Tesla K80 board specification BD-07317-001_v05, read 2026-10-28: ONE board carrying "2x Tesla
-// GK210B" GPUs behind an on-board PLX switch, 2,496 processor cores per GPU, 12 GB GDDR5 per GPU (24 GB per
-// board), "Memory bandwidth: 480 GB/sec (cumulative)", PCI Express Gen3 x16, a 300 W board power cap, and a
-// passive heat sink. The device row is ONE GK210B at its own figures: 240 GB/s is the stated cumulative
-// 480 divided over the two identical GPUs, each on its own memory. The board owns the power, link and
-// thermal solution, once, and the switch is its interconnect: a model larger than 12 GB does not fit the
-// K80, whatever its "24 GB" says. "Kepler" is the architecture of the GK die prefix; the specification
-// states the die, not the architecture name. Compute capability 3.7 is the Legacy CUDA GPUs page's.
-
 data k80_board_specification_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -81,6 +72,4 @@ data nvidia_tesla_k80_board_facts: GpuBoardCatalogFacts = GpuBoardCatalogFacts {
 
 data nvidia_tesla_k80_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_tesla_k80_board_facts)
 
-// Every board this module declares, in declaration order: the roster test.claim.gpu_board_catalog_witness
-// requires to be admitted, and this module's model-scope subject.
 data nvidia_k80_board_catalogs: List<GpuBoardAdmission> = [nvidia_tesla_k80_board_catalog]

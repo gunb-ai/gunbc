@@ -42,19 +42,6 @@ data primary: String = "/opt/gunbc/gunbc"
 data linked: String = "/opt/gunbc/dispatch-worktrees/attempt-a"
 data unexpected_linked: String = "/opt/gunbc/dispatch-worktrees/concurrent-attempt"
 
-// FIXTURES ARE BUILT FROM GIT'S OWN WIRE TEXT AND DECODED, not hand-constructed. `GitObjectId` is a
-// sole-constructor validated type -- `git_sha1_object_id` refuses anything that is not lowercase hex
-// of a git object width -- so a witness CANNOT cast a String into one, and the first cut of this file
-// tried to and failed at runtime on all nine rows. That refusal is the carrier working as designed.
-//
-// Going through the decoders is the better fixture anyway: the pre- and post-states these witnesses
-// compare are exactly what `ForEachRefIn` and `WorktreeListIn` produce, so the adjudication is
-// exercised over the shape it will really receive rather than over a shape assembled to suit it.
-//
-// WHAT THAT STILL DOES NOT ESTABLISH, and the sibling decoder witnesses say the same: nothing here
-// shows that git EMITS these bytes for any given repository state. That is a transport claim, it
-// cannot execute in the hermetic fold, and reporting these as coverage for it would be rung
-// inflation (gunbc.design_argument::guarantee_ladder).
 fn ref_record(name: String, oid: String) -> String {
   concat(concat(name, concat("\0", oid)), "\0")
 }
@@ -63,11 +50,6 @@ fn symref_record(name: String, oid: String, target: String) -> String {
   concat(join([name, oid, target], "\0"), "\n")
 }
 
-// RECORDS ARE SUPPLIED IN LEXICOGRAPHIC ORDER because that is what `git for-each-ref` emits and
-// what the decoder enforces -- it refuses a ref set whose names are not strictly increasing. The
-// first cut of these fixtures listed `refs/remotes/...` before `refs/dispatch/...`, which is
-// decreasing, and the decoder correctly refused the whole observation. That refusal is the decoder
-// working; the fixture was the unrealistic thing.
 fn refs_wire(records: List<String>) -> GitRefSetObservation {
   git_ref_set_observation_of(raw: join(records, ""), exit_code: 0, stderr: "")
 }
@@ -82,16 +64,6 @@ fn dispatch_ref_record() -> String {
   concat(ref_record(name: dispatch_ref_name, oid: dispatch_sha), "\n")
 }
 
-// THE ATTACHED BRANCH REFS WERE MISSING FROM THE FIRST CUT OF THESE FIXTURES, and their absence was
-// not a cosmetic gap -- it made the fixture an IMPOSSIBLE REPOSITORY. The primary is reported on
-// `refs/heads/main` and the linked worktree on `refs/heads/dispatch/attempt-a`, and neither ref
-// existed in the ref set, which is a state git cannot be in.
-//
-// WHAT THE OMISSION HID: convergence_first_lost_ref exempted only base_ref, and `reset --hard` on a
-// branch-attached primary necessarily advances that branch, so every SUCCESSFUL convergence on a
-// real repository would have reported ConvergenceRefDisappeared for refs/heads/main. The green
-// control could not see it because the ref it would have named was not in the fixture. An
-// unrealistic fixture does not merely fail to test a case -- it can make a live defect unreachable.
 fn heads_dispatch_record() -> String {
   concat(ref_record(name: "refs/heads/dispatch/attempt-a", oid: dispatch_sha), "\n")
 }
@@ -161,11 +133,6 @@ fn state_of(
   }
 }
 
-// THE REFLOG FIXTURE IS NEWEST-FIRST AND CARRIES THE OBJECT FIRST ON THE LINE, because that is what
-// `git reflog show --format=%H %gd %gs` emits and what the non-noop law now reads. The earlier
-// fixture was the bare text "old-reflog\nnew-entry", which satisfied a before != after check while
-// naming no object at all -- it could not have distinguished this transition from an unrelated
-// append, which is precisely the weakness that check had.
 fn reflog_after(oid: String) -> String {
   concat(
     join([oid, "HEAD@{0}", concat("reset: moving to ", oid)], " "),
@@ -224,11 +191,6 @@ fn transition_state_with_refs(refs: GitRefSetObservation, head: String, reflog: 
   )
 }
 
-// A SERVE PRIVATE EVENT SNAPSHOT WORKTREE, as the carrier creates it: the declared stem (imported from
-// the carrier, never re-typed here), a fixed-width lower-hex namespace digest, a dot, and mktemp's ten
-// alnum characters, checked out detached. These are the worktrees serve opens and closes continuously
-// while it serves, and which convergence must not mistake for a change in the repository it is converging
-// (roadmap node deploy-converge-serve-quiesced).
 fn snapshot_path(digest: String, suffix: String) -> String {
   concat(concat(roadmap_event_snapshot_stem, digest), concat(".", suffix))
 }
@@ -241,9 +203,6 @@ fn snapshot_entry(digest: String, suffix: String) -> String {
   ])
 }
 
-// BEFORE/AFTER STATES THAT CARRY EXACTLY THE GIVEN WORKTREE SET, otherwise a clean transition. Used to
-// drive serve's snapshot worktrees appearing and disappearing across the two readings without disturbing
-// any other part of the transition.
 fn before_with_worktrees(worktrees: GitWorktreeSetObservation) -> RepositoryState {
   RepositoryState {
     refs: refs_wire(records: [dispatch_ref_record(), heads_dispatch_record(), heads_main_record(oid: old_sha), base_ref_record(oid: old_sha)]),
@@ -345,9 +304,6 @@ test fn unreadable_coherence_never_defaults_clean() -> Bool {
   }
 }
 
-// THE GREEN CONTROL. Base ref advanced, dispatch ref untouched, linked worktree still bound to its
-// own branch, HEAD at the candidate, reflog grew. Without this every RED below would be satisfied by
-// a function that refuses unconditionally.
 test fn a_clean_transition_converges() -> Bool {
   let after = state_of(
     refs: refs_wire(records: [dispatch_ref_record(), heads_dispatch_record(), heads_main_record(oid: new_sha), base_ref_record(oid: new_sha)]),
@@ -359,9 +315,6 @@ test fn a_clean_transition_converges() -> Bool {
   is_completed(o: verdict_for(after: after)) && repository_convergence_converged(outcome: verdict_for(after: after))
 }
 
-// THE PACKED-REFS DELETION TRAP, which is the defect a wholesale `packed-refs` replacement causes.
-// The dispatch ref is simply gone from the post-state. Note the CARDINALITY IS UNCHANGED -- one ref
-// left and the base ref moved -- so a count-equality check would pass here. Identity is the check.
 test fn a_dispatch_ref_that_vanished_refuses() -> Bool {
   let after = state_of(
     refs: refs_wire(records: [heads_dispatch_record(), heads_main_record(oid: new_sha), base_ref_record(oid: new_sha)]),
@@ -377,8 +330,6 @@ test fn a_dispatch_ref_that_vanished_refuses() -> Bool {
   }
 }
 
-// A LINKED WORKTREE'S REGISTRATION DROPPED. That is somebody's in-flight dispatch attempt, and it
-// has nothing to do with this release.
 test fn a_linked_worktree_that_vanished_refuses() -> Bool {
   let after = state_of(
     refs: refs_wire(records: [dispatch_ref_record(), heads_dispatch_record(), heads_main_record(oid: new_sha), base_ref_record(oid: new_sha)]),
@@ -393,8 +344,6 @@ test fn a_linked_worktree_that_vanished_refuses() -> Bool {
   }
 }
 
-// A LINKED WORKTREE SILENTLY DETACHED. Present, same path, still counted -- and no longer on its
-// branch, so the attempt's commits would land nowhere. Presence is not preservation.
 test fn a_linked_worktree_rebound_to_detached_refuses() -> Bool {
   let after = state_of(
     refs: refs_wire(records: [dispatch_ref_record(), heads_dispatch_record(), heads_main_record(oid: new_sha), base_ref_record(oid: new_sha)]),
@@ -409,9 +358,6 @@ test fn a_linked_worktree_rebound_to_detached_refuses() -> Bool {
   }
 }
 
-// THE REVERSE PRESERVATION JOIN. Every pre-existing worktree remains byte-for-byte identical, but
-// a concurrent writer registered another linked worktree during convergence. A one-way join over
-// the before roster calls this preservation; the reverse pass identifies the new registration.
 test fn a_linked_worktree_added_during_transition_refuses() -> Bool {
   let after = state_of(
     refs: refs_wire(records: [dispatch_ref_record(), heads_dispatch_record(), heads_main_record(oid: new_sha), base_ref_record(oid: new_sha)]),
@@ -426,14 +372,6 @@ test fn a_linked_worktree_added_during_transition_refuses() -> Bool {
   }
 }
 
-// SERVE'S TRANSIENT EVENT SNAPSHOTS DO NOT GUARD THE TRANSITION, AND DO NOT BREAK IT. serve opens and
-// closes private event snapshot worktrees continuously (gunbc.roadmap.roadmap_event_carrier::
-// roadmap_event_private_snapshot). Across the two worktree readings of one transition, one snapshot can
-// be gone and another can have appeared. Neither is a change to the repository being converged: each is
-// a detached read serve throws away, recognized by the shape the carrier declares. Before the exclusion
-// in convergence_first_worktree_fault this refused as a disappeared/added worktree, which is why every
-// deploy to a serving host stopped serve by hand -- so this claim is RED on main. It is the
-// idempotent/convergent arm of roadmap node deploy-converge-serve-quiesced, not a pause of serve.
 test fn a_serve_snapshot_created_and_removed_during_transition_completes() -> Bool {
   let before = before_with_worktrees(worktrees: worktrees_wire(entries: [
     primary_entry(oid: old_sha),
@@ -451,11 +389,6 @@ test fn a_serve_snapshot_created_and_removed_during_transition_completes() -> Bo
   }
 }
 
-// THE EXCLUSION IS THE SHAPE, NOT THE STEM. A linked worktree registered at a path that merely BEGINS
-// with the snapshot stem -- here, a digest that is not lowercase hex -- is not one of serve's snapshots,
-// so it still guards the transition and its appearance during it still refuses. This is the control that
-// keeps the transient rule from widening into a prefix exemption: only a correctly-shaped snapshot path
-// is exempt, and a non-transient linked worktree change still refuses (red_control 2).
 test fn a_worktree_at_a_snapshot_like_path_still_refuses() -> Bool {
   let look_alike = snapshot_path(digest: "gggggggggggggggg", suffix: "aaaaaaaaaa")
   let after = after_with_worktrees(worktrees: worktrees_wire(entries: [
@@ -472,9 +405,6 @@ test fn a_worktree_at_a_snapshot_like_path_still_refuses() -> Bool {
   }
 }
 
-// THE SIGNATURE OF THE REALIZATION THIS REPLACES. HEAD reached the candidate and the reflog did not
-// grow, so whatever moved it was not git -- a file written over `refs/**` leaves exactly this trace.
-// Everything else about the post-state looks correct, which is why the check has to exist.
 test fn a_head_that_moved_without_a_reflog_entry_refuses() -> Bool {
   let after = state_of(
     refs: refs_wire(records: [dispatch_ref_record(), heads_dispatch_record(), heads_main_record(oid: new_sha), base_ref_record(oid: new_sha)]),
@@ -489,9 +419,6 @@ test fn a_head_that_moved_without_a_reflog_entry_refuses() -> Bool {
   }
 }
 
-// THE NO-OP IS NOT THE REFLOG DEFECT, and this is the pair that keeps the check above honest. An
-// already-converged repository legitimately adds no reflog entry; refusing it would fire on the
-// healthy case. The two differ only in whether the BEFORE head was already the candidate.
 test fn an_already_converged_repository_is_not_the_reflog_defect() -> Bool {
   let already = state_of(
     refs: refs_wire(records: [dispatch_ref_record(), heads_dispatch_record(), heads_main_record(oid: new_sha), base_ref_record(oid: new_sha)]),
@@ -518,9 +445,6 @@ test fn an_already_converged_repository_is_not_the_reflog_defect() -> Bool {
   }
 }
 
-// HEAD and tracked content were already correct, but the base ref was stale. The wet sequence CASes
-// that ref to the candidate, so calling the result "no transition performed" would deny the only
-// mutation that occurred. The fixture differs from the no-op control only in the pre-state base ref.
 test fn an_already_converged_head_with_a_repaired_base_ref_reports_repair() -> Bool {
   let before = state_of(
     refs: refs_wire(records: [dispatch_ref_record(), heads_dispatch_record(), heads_main_record(oid: new_sha), base_ref_record(oid: old_sha)]),
@@ -542,9 +466,6 @@ test fn an_already_converged_head_with_a_repaired_base_ref_reports_repair() -> B
   }
 }
 
-// THE PRIMARY IS EXEMPT AND THE EXEMPTION IS NARROW. Its head moved from old to new, which is the
-// operation's own effect, and that must not read as a rebinding. If the primary were checked like a
-// linked worktree this returns Rebound and the operation could never succeed.
 test fn the_primary_moving_is_not_a_rebinding() -> Bool {
   is_completed(o: verdict_for(after: state_of(
     refs: refs_wire(records: [dispatch_ref_record(), heads_dispatch_record(), heads_main_record(oid: new_sha), base_ref_record(oid: new_sha)]),
@@ -555,10 +476,6 @@ test fn the_primary_moving_is_not_a_rebinding() -> Bool {
   )))
 }
 
-// AN UNOBSERVABLE POST-STATE IS NOT A PRESERVED ONE. A refused enumeration carries no refs, and a
-// comparison that treated it as an empty set would find nothing missing and report success -- the
-// empty-observation narrow. This is the arm that makes ordering the observability check first
-// load-bearing rather than tidy.
 test fn an_unreadable_post_state_refuses_rather_than_reporting_preservation() -> Bool {
   let after = RepositoryState {
     refs: GitRefSetReadRefused { exit_code: 128, stderr: "not a git repository" },
@@ -574,8 +491,6 @@ test fn an_unreadable_post_state_refuses_rather_than_reporting_preservation() ->
   }
 }
 
-// HEAD SHORT OF THE CANDIDATE IS ITS OWN ARM, not folded into a generic failure: the remedy is to
-// look at why the transition did not land, which is different from every preservation fault.
 test fn a_head_short_of_the_candidate_refuses() -> Bool {
   let after = state_of(
     refs: refs_wire(records: [dispatch_ref_record(), heads_dispatch_record(), heads_main_record(oid: new_sha), base_ref_record(oid: new_sha)]),
@@ -590,12 +505,6 @@ test fn a_head_short_of_the_candidate_refuses() -> Bool {
   }
 }
 
-// A FAILED COMPARE-AND-SWAP IS NOT SELF-DESCRIBING, and these three exist because a review
-// (`review 56941`) found the arms conflated: any nonzero `update-ref` exit was reported as
-// "the base ref moved", so a permissions failure told the operator to re-observe and retry. The
-// remedies differ, so the arms must. Asserted over the DECISION rather than the wet path, because
-// reading a ref is a host effect that cannot execute in the hermetic fold -- and a distinction added
-// to fix a conflation, left with no executing evidence, would be the same failure one level in.
 test fn a_ref_that_left_the_expected_value_reads_as_a_concurrent_move() -> Bool {
   match base_ref_refusal_from_observation(
     base_ref: base_ref,
@@ -609,9 +518,6 @@ test fn a_ref_that_left_the_expected_value_reads_as_a_concurrent_move() -> Bool 
   }
 }
 
-// THE DISCRIMINATING PAIR. Same nonzero exit, same stderr, and the ref still holds what we expected
-// -- so whatever refused was not a concurrent writer. Fuse the arms and this returns BaseRefMoved,
-// which is the exact defect the split repairs; without this row the split would be untested.
 test fn a_ref_still_at_the_expected_value_is_not_a_concurrent_move() -> Bool {
   match base_ref_refusal_from_observation(
     base_ref: base_ref,
@@ -626,8 +532,6 @@ test fn a_ref_still_at_the_expected_value_is_not_a_concurrent_move() -> Bool {
   }
 }
 
-// AN UNREADABLE REF IS NOT EVIDENCE OF ANYTHING. Reporting a move here would be the
-// empty-observation narrow -- a read that could not answer, rendered as the answer.
 test fn a_ref_that_cannot_be_read_is_not_reported_as_moved() -> Bool {
   match base_ref_refusal_from_observation(
     base_ref: base_ref,
@@ -641,10 +545,6 @@ test fn a_ref_that_cannot_be_read_is_not_reported_as_moved() -> Bool {
   }
 }
 
-// UNTRACKED RESIDUE SURVIVES THE TRANSITION. Every other fact about the post-state is correct --
-// HEAD at the candidate, every ref preserved, both worktrees bound as before, reflog grew -- and the
-// tree is still not the candidate, because `reset --hard` never touched the files git does not
-// track. This is the one arm where the whole rest of the adjudication says yes.
 test fn a_tree_carrying_untracked_residue_refuses() -> Bool {
   let after = state_of(
     refs: refs_wire(records: [dispatch_ref_record(), heads_dispatch_record(), heads_main_record(oid: new_sha), base_ref_record(oid: new_sha)]),
@@ -659,11 +559,6 @@ test fn a_tree_carrying_untracked_residue_refuses() -> Bool {
   }
 }
 
-// AN UNREADABLE LISTING IS NOT A CLEAN TREE. Without this arm the residue check would read the
-// silence of a failed command as "no strays" and admit -- the empty-observation narrow, and the
-// reason the observation is a coproduct rather than the bare String that head and reflog get away
-// with. THE PAIR WITH THE WITNESS ABOVE AND THE GREEN CONTROL IS THE POINT: clean admits, residue
-// refuses, unreadable refuses, and no two of those collapse.
 test fn an_unreadable_untracked_listing_refuses_rather_than_reading_clean() -> Bool {
   let after = state_of(
     refs: refs_wire(records: [dispatch_ref_record(), heads_dispatch_record(), heads_main_record(oid: new_sha), base_ref_record(oid: new_sha)]),
@@ -678,13 +573,6 @@ test fn an_unreadable_untracked_listing_refuses_rather_than_reading_clean() -> B
   }
 }
 
-// THE PRIMARY'S BRANCH LEFT BEHIND. HEAD is at the candidate but refs/heads/main is not, which is
-// what a detached-then-reset sequence produces: the working tree looks converged and the branch
-// every later push and fetch resolves through still points at the old release.
-//
-// THIS IS THE REPLACEMENT OBLIGATION for exempting that ref from the loss check. Exempting it and
-// stopping there would admit the branch moving anywhere at all, so the exemption and this witness
-// are one change -- delete this and the exemption becomes a hole.
 test fn a_primary_branch_left_behind_refuses() -> Bool {
   let after = state_of(
     refs: refs_wire(records: [dispatch_ref_record(), heads_dispatch_record(), heads_main_record(oid: old_sha), base_ref_record(oid: new_sha)]),
@@ -700,12 +588,6 @@ test fn a_primary_branch_left_behind_refuses() -> Bool {
   }
 }
 
-// THE REFLOG GREW, AND NOT BECAUSE OF THIS TRANSITION. HEAD is at the candidate and the reflog text
-// differs from the pre-state, so the old `before != after` law was satisfied -- by an append whose
-// newest entry names an unrelated object. A concurrent actor touching HEAD while a file-level write
-// moved the ref produces exactly this, which is why the law reads the newest entry rather than the
-// text. THIS WITNESS IS THE ONE THE OLD CHECK COULD NOT HAVE PASSED OR FAILED MEANINGFULLY: under
-// the previous implementation it went green while the tree had no git-performed arrival at all.
 test fn a_reflog_that_grew_toward_some_other_object_refuses() -> Bool {
   let after = state_of(
     refs: refs_wire(records: [dispatch_ref_record(), heads_dispatch_record(), heads_main_record(oid: new_sha), base_ref_record(oid: new_sha)]),
@@ -721,9 +603,6 @@ test fn a_reflog_that_grew_toward_some_other_object_refuses() -> Bool {
 }
 
 
-// THE CLONE'S OWN origin/HEAD FOLLOWS THE BASE REF AND IS NOT A REBIND. Its object moves from old
-// to new because the base ref it targets did; its target is unchanged. This is the live srv1 shape
-// that refused a completed transition on 2026-09-04.
 test fn a_symref_targeting_the_base_ref_follows_the_transition() -> Bool {
   let origin_head = "refs/remotes/origin/HEAD"
   let before = transition_state_with_refs(
@@ -751,8 +630,6 @@ test fn a_symref_targeting_the_base_ref_follows_the_transition() -> Bool {
   is_completed(o: repository_convergence_verdict(before: before, after: after, candidate: new_sha, base_ref: base_ref))
 }
 
-// THE CONTROL: a symref whose target is NOT the base ref, whose object nevertheless moved, is still
-// a rebind -- nothing in this transition moved its target, so something else did.
 test fn a_symref_targeting_another_ref_that_moved_still_refuses() -> Bool {
   let alias_value = "refs/alias/release"
   let before = transition_state_with_refs(
@@ -783,9 +660,6 @@ test fn a_symref_targeting_another_ref_that_moved_still_refuses() -> Bool {
   }
 }
 
-// THE RETIREMENT POPULATION IS THE FILE-GRAIN SupersededAuthority ROWS OF gunbc.repo_workspace AND
-// NOTHING ELSE: both legacy roster files are in it, and the superseded DIRECTORY rows
-// (`/gunbc-planning/`, `/scripts/fixtures/`) are not -- a directory pattern is never retired here.
 test fn superseded_file_retirement_population_is_the_two_legacy_roster_files() -> Bool {
   let paths = superseded_workspace_file_paths()
   length(xs: paths) == 2
@@ -825,40 +699,16 @@ test fn git_text_or_empty_is_empty_on_unreadable() -> Bool {
   git_text_or_empty(observation: unreadable_head) == ""
 }
 
-// AN EXECUTED CONTROL AT RUNNER REF SCALE. The 4-ref fixtures above cannot reach the regime that took
-// srv1's tree-sync unit down: a long-lived runner checkout carries thousands of remote-tracking refs
-// (srv1 had 5820, 5786 of them refs/remotes/origin/*, growing with CI), and comparing the pre- and
-// post-transition ref SETS is a set join over that population. The first cut joined it with nested
-// membership scans -- O(refs_before * refs_after) -- and at srv1's size that was ~1.3e8 interpreter
-// closure calls, 15 CPU-minutes, starved past the unit's start timeout. This control adjudicates a
-// transition over a runner-sized ref set and must report Completed with every ref preserved.
-//
-// WHY THIS AND NOT A CLOCK. The fold is hermetic: it models host effects rather than performing them
-// (see the mtcollins1 boot matrix), so a wall/step reading inside a `test fn` is not authoritative and
-// a bound built on one would be decoration. The wall bound is therefore applied where this module is
-// EXECUTED: `gunbc run --claim-run` of this module completes in well under a minute over the fixed
-// indexed join, and under the old nested-scan join this same run does not finish in minutes -- the
-// recorded wall bound, before and after, is carried on the PR so a regression that reintroduces the
-// quadratic is caught by the run not completing, not by a faked timer.
 data scale_ref_oid: String = "4444444444444444444444444444444444444444"
 
-// Left-pad a decimal string with zeros to a fixed width, using only the prelude (`to_string` on an
-// Int, `String.length()`, `concat`) so this file keeps the same import surface as the rest of the
-// witness and does not pull std.algebra -- whose own `Cons` variant would shadow the builtin list
-// constructor this control uses to assemble the ref population.
 fn scale_pad_to_width(s: String, width: Int) -> String {
   if s.length() >= width { s } else { scale_pad_to_width(concat("0", s), width) }
 }
 
-// A REMOTE-TRACKING REFNAME AT AN INDEX, zero-padded so the lexicographic order the decoder enforces
-// matches numeric order and the population is strictly increasing (for-each-ref's own emission order).
 fn scale_branch_name(index: Int) -> String {
   concat("refs/remotes/origin/branch-", scale_pad_to_width(to_string(index), 5))
 }
 
-// Accumulate by appending (list_push is FreeMonoid's single-item snoc, amortized O(log n)) from the
-// lowest index upward so the finished list is ascending in refname -- the order `git for-each-ref`
-// emits and the decoder refuses otherwise.
 fn scale_add_branches(j: Int, n: Int, oid: String, acc: List<String>) -> List<String> {
   if j >= n {
     acc
@@ -872,9 +722,6 @@ fn scale_add_branches(j: Int, n: Int, oid: String, acc: List<String>) -> List<St
   }
 }
 
-// The whole ref set of one side, in ascending refname order: the dispatch and attached-branch refs the
-// transition touches, then the thousands of untouched remote-tracking refs, then the base ref -- the
-// population a runner carries.
 fn scale_refs(side_sha: String, oid: String, size: Int) -> List<String> {
   let s0 = list_push(xs: [], item: dispatch_ref_record())
   let s1 = list_push(xs: s0, item: heads_dispatch_record())
@@ -883,10 +730,6 @@ fn scale_refs(side_sha: String, oid: String, size: Int) -> List<String> {
   list_push(xs: s3, item: base_ref_record(oid: side_sha))
 }
 
-// A runner-sized clean transition: every remote-tracking ref identical across before and after (so the
-// join must confirm each is preserved), the base ref and the attached primary branch advancing to the
-// candidate exactly as fetch + reset --hard leave them. refs_before carries dispatch + heads/dispatch +
-// heads/main + `size` remote refs + base = size + 4, all of which must survive the join.
 test fn a_runner_sized_ref_set_converges_with_every_ref_preserved() -> Bool {
   let size = 6000
   let before = RepositoryState {

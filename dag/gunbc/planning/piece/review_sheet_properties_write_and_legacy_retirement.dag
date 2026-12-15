@@ -1,0 +1,12 @@
+module gunbc.planning.piece.review_sheet_properties_write_and_legacy_retirement
+
+import gunbc.planning.piece { Piece, pid, creates, seed_tests, owed_tests }
+import gunbc.planning.piece.review_sheet_identity_producer_and_admission { review_sheet_identity_producer_and_admission }
+
+data review_sheet_properties_write_and_legacy_retirement: Piece = Piece {
+  id: pid(s: "review-sheet-properties-write-and-legacy-retirement"),
+  name: "The review sheet carries the current marker with its legacy generation retired",
+  produces: [creates(module_path: "test.claim.review_sheet_properties_write_witness")],
+  needs: [review_sheet_identity_producer_and_admission.id],
+  checks: [owed_tests(module_path: "test.claim.review_sheet_properties_write_witness"), seed_tests(module_path: "test.claim.review_sheet_drive_converge_witness", anchor: "marker_property_key_matches_the_created_property")],
+}

@@ -1,25 +1,5 @@
 module test.claim.machine_intake.machine_intake_bmc_secure_supplied_transport_read_witness
 
-// THE ACCOUNT-STATE OBSERVATION ASSEMBLER, WITNESSED. bmc_secure.supplied_transport_read_bmc_account_state is the
-// response-to-observation ASSEMBLER -- the half bmc_secure_state_live_read_frontier and
-// bmc_served_lockout_live_read_frontier need but are NOT yet discharged by. It mints
-// BmcAccountStateObservation from supplied probe/census responses, commits every one as content-addressed
-// evidence, stamps every instant from the observer's clock (gunbc.clock_read observer_clock_modeled), and
-// DERIVES the published retirement (never probes the published credential). It runs over a SUPPLIED
-// TRANSPORT of fixture responses -- a second dry realization with a live-shaped interface -- so both
-// frontiers stay unbound until a WET transport (real ipmitool lanplus + Redfish, instants from
-// observer_clock_read) produces srv15's committed receipt. These witnesses hold the assembler to the dry
-// standard, plus four refusals the dry world cannot produce:
-//   * over a faithful transport it mints the decision-relevant observation the dry reader mints for the
-//     SAME world (managed accepted, published DERIVED-retired, break-glass = the goal's generation
-//     authenticated, both lockout surfaces);
-//   * a response whose capture was never committed refuses -- an unproven answer mints nothing;
-//   * an ungrounded credential-policy row refuses with a typed cause, and the published credential is
-//     NOT probed to find out (the OpenBMC 3.22.00 lockout-budget floor);
-//   * the minted observation never carries a controller clock (every instant is the observer's);
-//   * a break-glass generation whose answer was not committed refuses.
-// Each refusal is a discriminating red: flip one committed flag / the policy row / the break-glass flag.
-
 import std.types { Bool, Int, List, NonEmptyStr, String }
 import std.decl_ref { decl_ref }
 import extdeps.bmc.endpoint { OpenBmc, BmcControllerEndpoint }
@@ -82,7 +62,6 @@ fn lab_board() -> BoardAuthorityRef? {
   Present { value: asrock_altrad8ud_openbmc_3_22_00_key().board }
 }
 
-// root is IPMI user 1 on this board (the in-band recovery capture's `user list 1`).
 data root_user: IpmiUserId = 1
 
 fn root_ref() -> ManagedCredentialReference {
@@ -126,7 +105,6 @@ fn lan_threshold_served() -> IpmiLanBadPasswordThresholdVerdict {
   }
 }
 
-// A committed capture: the evidence-store readback whose digest corresponds to the bytes.
 fn committed(read: NonEmptyStr, response: NonEmptyStr) -> BmcSuppliedResponse {
   BmcSuppliedResponse {
     read: read,
@@ -135,9 +113,6 @@ fn committed(read: NonEmptyStr, response: NonEmptyStr) -> BmcSuppliedResponse {
   }
 }
 
-// An UNCOMMITTED capture: there is no store readback whose digest corresponds to these bytes, so the
-// reader's correspondence check fails and it refuses. (The wet driver only ever builds committed answers
-// from a real store write+readback; the witness models the never-written case by a non-corresponding ref.)
 fn uncommitted(read: NonEmptyStr, response: NonEmptyStr) -> BmcSuppliedResponse {
   BmcSuppliedResponse {
     read: read,
@@ -149,11 +124,6 @@ fn uncommitted(read: NonEmptyStr, response: NonEmptyStr) -> BmcSuppliedResponse 
   }
 }
 
-// THE FAITHFUL TRANSPORT: the responses a live ALTRAD8UD-1L2T / OpenBMC 3.22.00 returns for the lab
-// world (root shared, published retired on the managed account), every one committed. The break-glass
-// generation is the goal's -- on this shared-account board it IS the managed generation (root is both)
-// -- and the published account authenticates with it, so the reading is a committed user-test that was
-// accepted. The reference itself is never carried here; the reader stamps the goal's.
 fn faithful_transport() -> BmcSuppliedAccountStateTransport {
   BmcSuppliedAccountStateTransport {
     managed_accepted: true,
@@ -176,10 +146,8 @@ fn policy_row() -> BmcCredentialPolicyKey? {
   Present { value: asrock_altrad8ud_openbmc_3_22_00_key() }
 }
 
-// Every surface the lab controller serves, per its grounded policy row (Redfish shared store).
 data served_surfaces: List<CredentialSurface> = [RedfishBasicOrSession]
 
-// THE ONE AUTHORIZED CALLER of the supplied-transport reader (the reader is admit_callers-gated to this declaration).
 fn supplied_transport_read_of(transport: BmcSuppliedAccountStateTransport, break_glass: ManagedCredentialReference, policy: BmcCredentialPolicyKey?, served: List<CredentialSurface>) -> BmcSuppliedAccountStateReadOutcome
   admit_callers: [
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_supplied_transport_read_witness", decl_name: "the_supplied_transport_read_mints_the_dry_observation"),
@@ -191,9 +159,6 @@ fn supplied_transport_read_of(transport: BmcSuppliedAccountStateTransport, break
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_supplied_transport_read_witness", decl_name: "a_break_glass_answer_must_be_committed"),
   ]
 {
-  // The caller passes the goal's break-glass generation -- BmcSecureGoal.published_break_glass. On
-  // this shared-account board the tests pass root_ref() (root is both published and managed), but the
-  // reader stamps WHATEVER the caller passes, unchanged: it is never chosen from the unit or transport.
   supplied_transport_read_bmc_account_state(
     transport: transport, subject: lab_subject(), endpoint: lab_endpoint,
     board: lab_board(), firmware: lab_firmware(),
@@ -229,10 +194,6 @@ fn managed_is_accepted(obs: BmcAccountStateObservation) -> Bool {
   }
 }
 
-// THE BREAK-GLASS IS THE GOAL'S GENERATION, ACCEPTED. The reference is exactly the one the caller
-// (the goal) named -- never none, never a stand-in -- and the probe establishes the published account
-// authenticating with it, exactly as dry_read_bmc_account_state mints it for the same shared-account
-// world. Re-dropping the reference or substituting the managed one where the goal names another turns red.
 fn break_glass_is_goal_generation(obs: BmcAccountStateObservation, goal: ManagedCredentialReference) -> Bool {
   managed_reference_same(a: obs.break_glass, b: goal)
     && match obs.break_glass_probe {
@@ -242,12 +203,6 @@ fn break_glass_is_goal_generation(obs: BmcAccountStateObservation, goal: Managed
     }
 }
 
-// THE EQUIVALENCE. Over a faithful committed transport the supplied-transport reader mints the decision-relevant
-// observation the dry reader mints for the SAME world: managed accepted, published DERIVED-retired
-// (never probed), break-glass = the goal's generation and the published account authenticating with it
-// (a committed accepted user-test), Redfish served. (The served lockout is assembled through
-// bmc_lockout_surface_from_redfish + bmc_lockout_surface_from_ipmi_lan in the reader's own mint, so a
-// mint at all proves both adapters ran.)
 test fn the_supplied_transport_read_mints_the_dry_observation() -> Bool {
   match minted(supplied_transport_read_of(transport: faithful_transport(), break_glass: root_ref(), policy: policy_row(), served: served_surfaces)) {
     Absent => false
@@ -266,7 +221,6 @@ fn carries_no_controller_clock(o: BmcAccountStateObservation) -> Bool {
   }
 }
 
-// RED. Flip the user-list response's committed flag off: the read refuses with the named read.
 test fn an_uncommitted_response_refuses() -> Bool {
   let t = faithful_transport()
   let broken = BmcSuppliedAccountStateTransport {
@@ -284,8 +238,6 @@ test fn an_uncommitted_response_refuses() -> Bool {
   }
 }
 
-// RED. No credential-policy row: the published retirement cannot be derived and the reader REFUSES --
-// it never probes the published credential to find out. The lockout-budget floor.
 test fn an_ungrounded_policy_refuses_without_a_published_probe() -> Bool {
   match supplied_transport_read_of(transport: faithful_transport(), break_glass: root_ref(), policy: none, served: served_surfaces) {
     SuppliedTransportRefused { cause: PublishedRetirementPolicyUngrounded { detail: _ } } => true
@@ -293,10 +245,6 @@ test fn an_ungrounded_policy_refuses_without_a_published_probe() -> Bool {
   }
 }
 
-// THE CAUSE IS CARRIED, NOT REPLACED. The policy row IS grounded here; what refuses is the
-// derivation itself (no served surface was read). The refusal must say RetirementServedSurfacesUnknown,
-// NOT the wrong diagnosis "no grounded credential-policy row". A change that collapses the two arms --
-// or maps every derivation refusal to the ungrounded cause -- turns this red.
 test fn a_derivation_refusal_keeps_its_own_cause_not_the_missing_policy_diagnosis() -> Bool {
   match supplied_transport_read_of(transport: faithful_transport(), break_glass: root_ref(), policy: policy_row(), served: []) {
     SuppliedTransportRefused { cause: PublishedRetirementDerivationRefused { cause: RetirementServedSurfacesUnknown } } => true
@@ -305,7 +253,6 @@ test fn a_derivation_refusal_keeps_its_own_cause_not_the_missing_policy_diagnosi
   }
 }
 
-// RED. Every instant is the observer's; the minted observation never carries a controller clock.
 test fn the_supplied_transport_read_never_sets_a_controller_clock() -> Bool {
   match minted(supplied_transport_read_of(transport: faithful_transport(), break_glass: root_ref(), policy: policy_row(), served: served_surfaces)) {
     Absent => false
@@ -313,8 +260,6 @@ test fn the_supplied_transport_read_never_sets_a_controller_clock() -> Bool {
   }
 }
 
-// RED. A break-glass generation whose user-test answer was not committed refuses, rather than minting
-// an observation with an unproven break-glass probe.
 test fn a_break_glass_answer_must_be_committed() -> Bool {
   let t = faithful_transport()
   let broken = BmcSuppliedAccountStateTransport {
@@ -332,14 +277,7 @@ test fn a_break_glass_answer_must_be_committed() -> Bool {
   }
 }
 
-// RED (round 4 regression, review 93266). On a NON-shared board the goal names a break-glass
-// generation DISTINCT from the managed one. When that generation cannot be materialized this pass, the
-// observation must still carry THE GOAL'S reference -- never the managed stand-in, never dropped. The
-// old reader substituted `managed` into break_glass here (a fabricated plausible default); stamping the
-// managed reference (root_ref) or dropping it to none instead of the goal reference turns this red.
 test fn the_goal_reference_is_never_the_unit_reference() -> Bool {
-  // A generation distinct from the managed root_ref(): different account AND different version, so it
-  // cannot coincide with the managed reference by accident.
   let goal_generation = ManagedCredentialReference {
     account: "breakglass",
     role: AccountRoleAdministrator,
@@ -354,16 +292,13 @@ test fn the_goal_reference_is_never_the_unit_reference() -> Bool {
     redfish_surface_served: t.redfish_surface_served, redfish_surface_answer: t.redfish_surface_answer,
     account_service: t.account_service, account_service_answer: t.account_service_answer,
     lan_threshold: t.lan_threshold, lan_threshold_answer: t.lan_threshold_answer,
-    // The published account could not be tested with the goal's generation this pass.
     break_glass: BreakGlassUnmaterializable { detail: "secret store refused the goal's break-glass generation" },
   }
   match minted(supplied_transport_read_of(transport: unmaterializable, break_glass: goal_generation, policy: policy_row(), served: served_surfaces)) {
     Absent => false
     Present { value: obs } =>
-      // The reference is the goal's, NOT the managed one, and NOT dropped.
       managed_reference_same(a: obs.break_glass, b: goal_generation)
         && !managed_reference_same(a: obs.break_glass, b: root_ref())
-        // The probe is Unestablished -- the failure to materialize is carried honestly, not banked.
         && match obs.break_glass_probe {
           ObservedCredentialUnestablished { detail: _ } => true
           ObservedCredentialAccepted { reading: _ } => false

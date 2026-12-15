@@ -7,29 +7,6 @@ import std.effects {
   PostAlways, CreateIfAbsent, KeylessFallback
 }
 
-// v2.std.effects DISSOLVED onto the single std.effects authority (dag-v2 de-fork,
-// `gunbc.plans.dag_v2_defork_audit (deleted 2026-11-08)`). The EffectShape<K> / CreateCause<K> TYPE is imported from
-// std, never re-defined here -- what was the v2 fork (EffectShape = IsIdempotent | IsBreaking, a
-// 2-level idempotency-class partition) is GONE: idempotency is DERIVED from the one flat
-// EffectShape (gunbc.design_argument::closed_grounded_substrate, ops from inhabitance). This module instantiates the type at K =
-// SubstrateKeySource (interned Symbol) for the substrate-witness harness (idempotency conformance
-// by apply-once == apply-twice Node graphs) and builds shapes by direct construction. It does NOT
-// call std.effects's predicates: those are concrete to EffectShape<std.KeySource> by the emitter
-// generic-function-bound frontier (see std.effects.generic_predicate_frontier_note), and the
-// harness needs only the type + constructors, not the predicates.
-
-// Renamed from KeySource (P3a-1 self-fork collapse): the bare name KeySource is owned by
-// std.effects (String REST derivation). This carrier is the Symbol substrate instantiation for the
-// Node-witness harness only; no alias back to KeySource.
-
-// v2's SubstrateKeySource is the SUBSTRATE key representation (interned Symbol), the K
-// instantiation of the single std.effects.EffectShape<K> authority for the Node-witness harness --
-// NOT a fork of std.effects. The verb/cause/idempotency algebra is imported from std; only the key
-// REPRESENTATION differs (Symbol here, String in std's REST derivation). The String/Symbol
-// unification is deferred to the grants key/target re-grounding
-// (docs/plans/effect-namespace-grants.md (deleted 2026-11-08)), never crossed at this seam. dissolve-on = grants grounds
-// key/target on the containment tree (QualifiedName).
-
 type SubstrateKeySource
   = PathParam { param: Symbol }
   | InputField { field: Symbol }

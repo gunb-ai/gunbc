@@ -14,15 +14,6 @@ import gunbc.compute.vm_guest_artifacts {
   ArtifactContradictsPin, ArtifactNotMeasured,
 }
 
-// THE ONE DELIVERY SHAPE OF A CI-BUILT GUEST IMAGE, shared by the workspace image
-// (gunbc.workspace_image_delivery) and the revision-job image (gunbc.revision_job_image_delivery):
-// download the pinned inputs, refuse unless the kernel matches its pin, hand the staging root to the
-// image's own build, then write the image's SHA-256 as a receipt. Transport is not admission; the
-// digest is a receipt of one build, never a promise that mke2fs output is reproducible
-// (gunbc.recurring_failure_mode guest_image_digest_is_a_one_build_receipt).
-
-// Fetch the kernel and the image's other pinned artifacts, then admit the kernel by its pin; the
-// image's own build verifies the rest of its inputs. `prepare` is the image's extra directories.
 fn guest_image_stage_inputs(root: String, label: String, prepare: List<ArgvCommand>, downloads: List<GuestBaseArtifact>) -> ProcessExit {
   match run_shell_commands(commands: concat(concat([mkdir_parents_command(path: runner_guest_base_dir(root: root))], prepare),
     map(concat([runner_guest_kernel_artifact], downloads), a => curl_download_command(url: a.url as String,

@@ -225,11 +225,6 @@ fn qualified_rows_match_complete_discoveries(
     })
 }
 
-// `first()` answers an Optional and field access through it stays optional, so reading the name back
-// with `as String` compared the WRAPPER against the expected name: on an empty list the assertion
-// failed by comparing the literal text `Absent`, and on a differently-shaped one it could have
-// compared `Present { value: ... }`. The compiler now refuses that cast. The absent arms return a
-// name no declaration can carry, so a shape mismatch still fails -- loudly, and for its own reason.
 fn nth_declaration_name(rows: List<EnrollmentWitnessDemand>, row: Int, declaration: Int) -> String {
   match rows.skip(n: row).first() {
     Absent => "(no such demand row)"

@@ -20,27 +20,6 @@ import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
 import std.roster_frontier { FrontierRow, PathSubject }
 import gunbc.non_fold_residue { nfr_dissolve_owning_fold, nfr_reason_typed_census_ca5ed1724b }
 
-// THE BMC KVM SCREEN AS BOOT EVIDENCE (operator ruling 2026-09-27). On run 36335369059 the SOL
-// collector died about 12 s into Linux and the watch went blind, while the KVM screen showed casper's
-// "Unable to find a medium containing a live file system" prompt. This module retains a screen still
-// as boot evidence: a still bound to the attempt, the phase that asked for it, its instants and an
-// independently taken sha256. A CAPTURE IS AN OBSERVATION, NEVER A GATE: every arm is a value the boot
-// records beside its own verdict, and nothing here can change an attempt's outcome.
-//
-// THE OBSERVER IS NOT STARTED IN PUBLIC. The only client it ever drove was the controller vendor's own
-// served viewer, which is not public; megarac_kvm_observer_start therefore answers NotStarted with a
-// typed reason, and the capability that restores it is the declared rung drop
-// handoff_observer_is_sol_not_kvm_viewer. The journal vocabulary, parsers, standing and receipt
-// readers below read the committed journal of an observer run that did execute (the receipt cited by
-// gunbc.megarac_operation_evidence), so what was observed stays readable.
-//
-// THE CONTROLLER IS AN ADMITTED MEGARAC HOST (gunbc.host.megarac_managed_host AdmittedMegaRacHost, operation
-// MegaRacKvmCanvasStill).
-
-// THE OBSERVER'S JOURNAL VOCABULARY IS DECLARED HERE ONCE. The observer script receives it as the
-// EV (event) and CA (cause) constants megarac_kvm_observer_vocabulary_js renders from these rows,
-// and kvm_journal_event / kvm_refusal_of / kvm_acquisition_cause_of read the journal against the same
-// rows -- so the words the observer writes and the words the boot parses cannot drift apart.
 type KvmJournalWord {
   id: String
   word: String
@@ -78,10 +57,6 @@ data kvm_cause_connection_changed_during_acquisition: KvmJournalWord = KvmJourna
 data kvm_cause_canvas_unreadable: KvmJournalWord = KvmJournalWord { id: "canvasUnreadable", word: "canvas-unreadable" }
 data kvm_cause_features_unreadable: KvmJournalWord = KvmJournalWord { id: "featuresUnreadable", word: "features-unreadable" }
 
-// THE TEARDOWN'S RESULT WORDS: the leading token of a session-release or browser-close result. The
-// observer script spells them only through the RS vocabulary below, and kvm_session_release_of /
-// kvm_browser_close_of read them back through the same rows, so a teardown is judged by its word and
-// never by a substring of its detail.
 data kvm_result_released: KvmJournalWord = KvmJournalWord { id: "released", word: "released" }
 data kvm_result_http_prefix: KvmJournalWord = KvmJournalWord { id: "httpPrefix", word: "http-" }
 data kvm_result_release_failed: KvmJournalWord = KvmJournalWord { id: "releaseFailed", word: "release-failed" }
@@ -96,10 +71,6 @@ data kvm_journal_result_words: List<KvmJournalWord> = [kvm_result_released, kvm_
 data kvm_journal_event_words: List<KvmJournalWord> = [kvm_event_established, kvm_event_connection_requested, kvm_event_connection_refused, kvm_event_connection_open, kvm_event_connection_lost, kvm_event_connection_error, kvm_event_still, kvm_event_acquisition_failed, kvm_event_session_release, kvm_event_browser_close, kvm_event_refused, kvm_event_failed, kvm_event_stop_requested, kvm_event_stopped, kvm_event_trigger_scan_failed, kvm_event_navigated, kvm_event_page_console, kvm_event_page_error]
 data kvm_journal_cause_words: List<KvmJournalWord> = [kvm_cause_seat_busy, kvm_cause_login, kvm_cause_no_kvm_service, kvm_cause_no_frame, kvm_cause_no_kvm_frame, kvm_cause_no_kvm_websocket, kvm_cause_toolchain, kvm_cause_credential_unreadable, kvm_cause_not_connected, kvm_cause_connection_changed_during_acquisition, kvm_cause_canvas_unreadable, kvm_cause_features_unreadable]
 
-// THE LINE LAYOUT, DECLARED ONCE PER EVENT: the key=value fields an event word carries, in the order
-// the observer script writes them. kvm_journal_event reads its fields through these rows and
-// kvm_journal_line writes them through the same rows, so a key name or order lives here and nowhere
-// else. The refusal line's keys depend on its cause and are the cause rows below.
 type KvmJournalLayout {
   event: KvmJournalWord
   keys: List<String>
@@ -123,7 +94,6 @@ data kvm_layout_navigated: KvmJournalLayout = KvmJournalLayout { event: kvm_even
 data kvm_layout_page_console: KvmJournalLayout = KvmJournalLayout { event: kvm_event_page_console, keys: ["phase", "level", "detail"] }
 data kvm_layout_page_error: KvmJournalLayout = KvmJournalLayout { event: kvm_event_page_error, keys: ["phase", "detail"] }
 
-// THE REFUSED LINE'S KEYS, PER CAUSE: `cause` first, then the cause's own field.
 type KvmRefusalLayout {
   cause: KvmJournalWord
   keys: List<String>
@@ -141,9 +111,6 @@ fn kvm_key(keys: List<String>, i: Int) -> String {
   match keys.skip(n: i).first() { Present { value: k } => k  Absent => "" }
 }
 
-// THE BOUNDS. A periodic still every cadence, at most periodic_limit of them; the boot waits at most
-// establish_wait for the observer to say established or refused, at most trigger_wait for a
-// triggered still to be journalled, and at most stop_wait for the stopped line before the release.
 data megarac_kvm_observer_cadence: Second = second(count: 60)
 data megarac_kvm_observer_periodic_limit: Int = 30
 data megarac_kvm_observer_frame_wait: Second = second(count: 30)
@@ -151,22 +118,15 @@ data megarac_kvm_observer_establish_wait: Second = second(count: 45)
 data megarac_kvm_observer_trigger_wait: Second = second(count: 15)
 data megarac_kvm_observer_stop_wait: Second = second(count: 10)
 
-// The journal is polled once a second, so a wait is spent as that many polls.
 fn kvm_polls_within(wait: Second) -> Int {
   second_count(s: wait) as Int
 }
 
-// The owned release that follows a stop wait with no stopped line: TERM, a two-second grace, KILL and
-// the confirming reads (gunbc.machine_intake.sol_hold mtcollins1_sol_hold_release_script), rounded up.
 data megarac_kvm_observer_release_allowance: Second = second(count: 5)
 
-// What the boot step's timeout must carry for the observer: the establishment wait, the terminal
-// trigger wait, the stop wait and the owned release, all paid in the actuation.
 fn megarac_kvm_still_allowance() -> Second {
   second(count: second_count(s: megarac_kvm_observer_establish_wait) + second_count(s: megarac_kvm_observer_trigger_wait) + second_count(s: megarac_kvm_observer_stop_wait) + second_count(s: megarac_kvm_observer_release_allowance))
 }
-
-// ── THE JOURNAL, READ ────────────────────────────────────────────────────────────────────────────
 
 type KvmObserverRefusal
   = KvmSeatBusy { viewer_count: String }
@@ -183,19 +143,11 @@ type KvmAcquisitionCause
   | KvmCanvasUnreadable { detail: String }
   | KvmAcquisitionOther { cause: String, detail: String }
 
-// An instant as the observer wrote it: the elapsed time since the Unix epoch, as the std.measure
-// carrier (for arithmetic), and ISO 8601 (for readers).
 type KvmInstant {
   since_epoch: Millisecond
   iso: String
 }
 
-// THE JOURNAL'S EVENTS, as the observer writes them. A connection is OPEN only once a frame has been
-// received on the /kvm WebSocket for the expected host -- a request alone is connection-requested,
-// and a socket that closed before any frame is connection-refused. Every connection carries a
-// generation; a still names the generation it began under and completed under, and one whose
-// connection changed in between is a failed acquisition, never a still. The teardown's steps are
-// separate lines: the session release, the browser close, and the stopped line that summarises both.
 type KvmJournalEvent
   = KvmJournalEstablished { at: KvmInstant, host: String, session: String, attempt: String, gen: String }
   | KvmJournalConnectionRequested { at: KvmInstant }
@@ -217,8 +169,6 @@ type KvmJournalEvent
   | KvmJournalPageError { at: KvmInstant, phase: String, detail: String }
   | KvmJournalUnparsed { line: String }
 
-// A field's value: the word after " key=", or for the free-text keys (detail, url), the rest of the
-// line, which the observer always writes last.
 fn kvm_field(rest: String, key: String) -> String {
   match split(s: concat(" ", rest), delimiter: concat(" ", concat(key, "="))).skip(n: 1).first() {
     Absent => ""
@@ -287,22 +237,6 @@ fn kvm_journal_events(text: String) -> List<KvmJournalEvent> {
   map(filter(map(split(s: text, delimiter: "\n"), l => trim(s: l)), l => l != ""), l => kvm_journal_event(line: l))
 }
 
-// ── THE JOURNAL, WRITTEN ─────────────────────────────────────────────────────────────────────────
-// THE LAYOUT ROWS ABOVE, READ IN THE OTHER DIRECTION. kvm_journal_line writes "<epoch-ms> <iso> <event
-// word>" and then the event's values under the SAME kvm_layout_* / kvm_refusal_layout_* keys the parser
-// reads, in the observer script's order; no key name or order is spelled here. Keys the parser does not
-// read (url on the connection lines, started_ms on a still and an acquisition failure, bytes on a still)
-// are not written.
-//
-// IT REFUSES RATHER THAN WRITE A LINE THAT READS AS ANOTHER EVENT. The event fields are free Strings,
-// so some events have no line that parses back to them -- a word field holding a space, a login detail
-// that is not "http <status>", a no-frame refusal with an empty detail (the parser substitutes the cause
-// word), an "other" cause spelled like a declared one, a newline anywhere. The renderer parses its own
-// line and answers Rendered only when that is structurally the event it was given; otherwise it is
-// Refused with the line it would have written, so no plausible wrong line is ever produced (DESIGN s5).
-//
-// CONSUMER, A DECLARED FRONTIER (DESIGN s3c): the boot acceptance matrix's dry KVM observer in
-// gunbc#12533, which writes the journal the boot gates its handoff on; it lands in that change.
 type KvmJournalRender
   = KvmJournalRendered { line: String }
   | KvmJournalRenderRefused { event_word: String, would_write: String }
@@ -393,12 +327,6 @@ fn kvm_journal_line(event: KvmJournalEvent) -> KvmJournalRender {
   }
 }
 
-// WHERE THE OBSERVER STANDS after its journal so far, AGAINST THE SUBJECT IT WAS STARTED FOR.
-// Established only on an established line whose host and attempt are the expected ones and whose
-// session is named; a refusal or failure line is the answer; an established line for another subject,
-// or one missing a field, is a mismatch, never established. The standing FOLLOWS the connection:
-// after establishment a connection-lost or connection-error makes it Lost, and it stays Lost: a later
-// reconnect is recorded in the journal but does not re-prove the binding the handoff relied on.
 type KvmObserverStanding
   = KvmObserverEstablished { at: KvmInstant, host: String, session: String, attempt: String }
   | KvmObserverLost { at: KvmInstant, established_at: KvmInstant }
@@ -423,7 +351,6 @@ fn kvm_established_against(subject: KvmObserverSubject, at: KvmInstant, host: St
   else { KvmObserverEstablished { at: at, host: unquoted, session: session, attempt: attempt } }
 }
 
-// A pending observer settles on the first establishment, refusal or failure; any other event leaves it pending.
 fn kvm_pending_step(acc: KvmObserverStanding, e: KvmJournalEvent, subject: KvmObserverSubject) -> KvmObserverStanding {
   match e {
     KvmJournalEstablished { at: a, host: h, session: se, attempt: t, gen: _ } => kvm_established_against(subject: subject, at: a, host: h, session: se, attempt: t)
@@ -448,7 +375,6 @@ fn kvm_pending_step(acc: KvmObserverStanding, e: KvmJournalEvent, subject: KvmOb
   }
 }
 
-// An established observer is lost, stopped or failed by the events that end its connection; any other event leaves it established.
 fn kvm_established_step(acc: KvmObserverStanding, e: KvmJournalEvent, established_at: KvmInstant) -> KvmObserverStanding {
   match e {
     KvmJournalConnectionLost { at: a, gen: _ } => KvmObserverLost { at: a, established_at: established_at }
@@ -492,8 +418,6 @@ fn kvm_observer_standing(events: List<KvmJournalEvent>, subject: KvmObserverSubj
   fold(events, start, (acc, e) => kvm_standing_step(acc: acc, e: e, subject: subject))
 }
 
-// THE BOUNDARY EVENTS: what the watch must report before any optional read. Connection lost or
-// errored, and every acquisition that failed.
 fn kvm_boundary_events(events: List<KvmJournalEvent>) -> List<KvmJournalEvent> {
   filter(events, e => match e {
     KvmJournalConnectionLost { at: _, gen: _ } => true
@@ -504,12 +428,6 @@ fn kvm_boundary_events(events: List<KvmJournalEvent>) -> List<KvmJournalEvent> {
   })
 }
 
-// GAPS ARE RETAINED, NOT SMOOTHED (acceptance (b)). The marks are establishment, every still and the
-// stop request. Between consecutive marks an interval longer than two cadences is a gap, kept with its
-// two instants whatever caused it; a mark EARLIER than the one before it is a clock step-back, kept as
-// such rather than dropped; and when the observer's last mark is not its stop request -- it died, or
-// never answered the stop -- the interval from that mark to the boot's own finish is an UNCLOSED final
-// gap, never an invisible one.
 type KvmStillGap
   = KvmGapOverCadence { from: KvmInstant, to: KvmInstant, length: Millisecond }
   | KvmClockStepBack { from: KvmInstant, to: KvmInstant }
@@ -580,9 +498,6 @@ fn kvm_still_gaps(events: List<KvmJournalEvent>, cadence: Second, observed_until
   }
 }
 
-// A STILL IS RETAINED ONLY HASH-BOUND. The digest is sha256sum over the file, taken by the boot after
-// the observer stopped -- never a number the observer reported about itself. A file that cannot be
-// digested is kept in the record as Unhashed and is not claimed as evidence.
 type KvmRetainedStill
   = KvmStillHashed { at: KvmInstant, seq: String, reason: String, path: NonEmptyStr, digest: Digest }
   | KvmStillUnhashed { at: KvmInstant, seq: String, reason: String, path: String, why: String }
@@ -595,10 +510,6 @@ fn kvm_retained_still(dir: String, at: KvmInstant, seq: String, reason: String, 
   }
 }
 
-// ── THE OBSERVER'S LIFE IN THE BOOT ──────────────────────────────────────────────────────────────
-
-// THE JOURNAL, READ AS A TYPED OUTCOME. Absent is "no line has been written yet"; Unread carries the
-// read's own cause. Neither is ever turned into an empty event list that reads like a quiet observer.
 type KvmJournalRead
   = KvmJournalText { text: String }
   | KvmJournalAbsent
@@ -623,12 +534,10 @@ fn kvm_journal_events_at(dir: String) -> List<KvmJournalEvent> {
   kvm_journal_events_of(read: kvm_journal_read_at(dir: dir))
 }
 
-// How the observer came to be (or not), taken before the handoff, with the subject it was started for.
 type KvmObserverStart
   = KvmObserverStarted { dir: NonEmptyStr, subject: KvmObserverSubject, standing: KvmObserverStanding, checked_at: NonEmptyStr }
   | KvmObserverNotStarted { reason: NonEmptyStr }
 
-// A read journal's standing, held to Established only while the owned observer process still runs.
 fn kvm_live_standing_of_read(journal: KvmJournalRead, subject: KvmObserverSubject, process: OwnedProcessStanding) -> KvmObserverStanding {
   match kvm_observer_standing(events: kvm_journal_events_of(read: journal), subject: subject) {
     KvmObserverEstablished { at: a, host: h, session: s, attempt: t } =>
@@ -640,14 +549,6 @@ fn kvm_live_standing_of_read(journal: KvmJournalRead, subject: KvmObserverSubjec
   }
 }
 
-// THE STANDING NOW, LIVE (hold on gunbc#12492). A journal is history; an observer is only established
-// while the process that wrote it is still the one running. So the live standing joins three
-// observations: the journal read (an unread journal is its own standing, never an empty history), the
-// subject check over its events, and the owned process read from observer.pid (gunbc.owned_process).
-// An Established history over a process that is gone, foreign, unreadable or unrecorded is
-// ProcessNotRunning with that observation -- an observer that died without writing a line is not
-// established. A quiet journal over a running process stays established: no pixel or line heartbeat
-// is asked for.
 fn kvm_live_standing(journal: KvmJournalRead, subject: KvmObserverSubject, process: OwnedProcessStanding) -> KvmObserverStanding {
   match journal {
     KvmJournalUnread { cause: c } => KvmObserverJournalUnread { cause: c }
@@ -664,11 +565,6 @@ fn kvm_observer_standing_now(start: KvmObserverStart) -> KvmObserverStanding {
   }
 }
 
-// THE DIAGNOSTIC PROFILE'S REQUIREMENT (hold on gunbc#12492): the boot's handoff is admitted only
-// while the observer it started is established for the expected host and attempt, re-read at the
-// handoff. Anything else -- not started, pending, refused (a busy seat), failed, a mismatched subject,
-// or lost after establishment -- refuses the handoff with that standing as its cause. It decides
-// nothing about the host's health: it decides only whether this attempt's required witness exists.
 type KvmHandoffAdmission
   = KvmHandoffAdmitted { session: String }
   | KvmHandoffRefused { cause: String }
@@ -688,17 +584,11 @@ fn kvm_handoff_admission(start: KvmObserverStart) -> KvmHandoffAdmission {
   kvm_handoff_admission_of(start: start, standing: kvm_observer_standing_now(start: start))
 }
 
-// THE TERMINAL STILL: asked, answered (with the answering line), unanswered within its wait, or not
-// asked because the observer was not established.
 type KvmTerminalStill
   = KvmTerminalStillAnswered { line: String }
   | KvmTerminalStillUnanswered { waited: Second }
   | KvmTerminalStillNotAsked { reason: String }
 
-// THE TEARDOWN, EACH STEP ITS OWN OUTCOME (acceptance (c)). The pre-teardown snapshot (written only
-// from a journal that was actually read), the boot's own stop-request instant, whether the observer's
-// stopped line came, the observer's session release and browser close as it journalled them, and the
-// owned-process release the boot performed and observed afterwards.
 type KvmSnapshot
   = KvmSnapshotKept { path: String }
   | KvmSnapshotNotKept { cause: String }
@@ -707,15 +597,6 @@ type KvmObserverTeardown
   = KvmTeardownRecorded { terminal: KvmTerminalStill, snapshot: KvmSnapshot, requested_at: NonEmptyStr, stopped_seen: Bool, session_release: String, browser_close: String, process: OwnedRelease }
   | KvmTeardownNotNeeded { reason: NonEmptyStr }
 
-// DECLARED FRONTIER: READING THE STILL. Interpretation -- a model on the fabric reading a retained
-// still into text and diagnostics, and a watch or bugfix guided by that reading -- is deliberately
-// NOT here (operator ruling 2026-09-27: log now, interpret later). TRIGGER: an inference seat on the
-// fabric admits an image-input request (gunbc.serving) and a typed reading of a still exists whose
-// result names the still's sha256; its first consumer is this bundle's screen section. Until then a
-// still is evidence for a human reader of the artifact and nothing in the boot consumes its pixels.
-//
-// EVERYTHING THE ATTEMPT KEPT OF ITS SCREEN. `journal` is the final read's outcome, so an unread
-// journal is carried as unread rather than as an empty history.
 type KvmObserverRecord {
   attempt: String
   start: KvmObserverStart
@@ -730,7 +611,6 @@ fn kvm_observer_record_not_started(attempt: String, reason: NonEmptyStr) -> KvmO
   KvmObserverRecord { attempt: attempt, start: KvmObserverNotStarted { reason: reason }, journal: KvmJournalAbsent, events: [], stills: [], gaps: [], teardown: KvmTeardownNotNeeded { reason: reason } }
 }
 
-// Poll the journal once a second until the standing leaves Pending or the bound is spent.
 fn kvm_await_standing(dir: String, subject: KvmObserverSubject, remaining: Int) -> KvmObserverStanding {
   let standing = kvm_observer_standing(events: kvm_journal_events_at(dir: dir), subject: subject)
   match standing {
@@ -743,12 +623,6 @@ fn kvm_await_standing(dir: String, subject: KvmObserverSubject, remaining: Int) 
   }
 }
 
-// START, BEFORE THE HANDOFF. The carrier must have been admitted for this operation. No public
-// KVM client exists: the only client this module ever drove was the controller vendor's own served
-// viewer, whose source is not public, so the observer is not started here and every start is a typed
-// NotStarted that the boot records beside its verdict. The journal, standing and receipt readers
-// below still read the committed journal of an observer that did run (the executed receipt).
-// Capability that restores it: gunbc.rung_drop handoff_observer_is_sol_not_kvm_viewer.
 fn megarac_kvm_observer_start(
   host: AdmittedMegaRacHost,
   dir: String,
@@ -763,8 +637,6 @@ fn megarac_kvm_observer_start(
   }
 }
 
-// A TRIGGER: one file the observer consumes and answers with one still or one acquisition failure,
-// written only while the observer is established NOW. Names sort in request order.
 fn kvm_observer_trigger(start: KvmObserverStart, order: Int, reason: String) -> Bool {
   match start {
     KvmObserverStarted { dir: d, subject: _, standing: _, checked_at: _ } =>
@@ -825,9 +697,6 @@ fn kvm_last_result(events: List<KvmJournalEvent>, session: Bool) -> String {
   }
 }
 
-// THE TEARDOWN RESULTS, TYPED: the leading token of a result, read against the RS rows. Anything
-// after it -- a detail, an " at <instant>" suffix -- is carried, never matched, so a failure whose detail
-// happens to contain "released" or "closed" is a failure.
 type KvmSessionRelease
   = KvmSessionReleased
   | KvmSessionReleaseHttp { status: String }
@@ -870,10 +739,6 @@ fn kvm_browser_close_of(result: String) -> KvmBrowserClose {
   else { KvmBrowserCloseUnrecognized { raw: result } }
 }
 
-// THE END: the terminal still, the pre-teardown snapshot from a journal actually read, the boot's
-// timestamped stop request, the bounded wait for the observer's stopped line, then the owned-process
-// release -- always attempted and observed, so an observer that journalled "stopped" but is still
-// running is still released -- and the final reading.
 fn megarac_kvm_observer_finish(start: KvmObserverStart, attempt: String, terminal_order: Int) -> KvmObserverRecord {
   match start {
     KvmObserverNotStarted { reason: r } => kvm_observer_record_not_started(attempt: attempt, reason: r)
@@ -929,8 +794,6 @@ fn kvm_hash_stills(dir: String, events: List<KvmJournalEvent>) -> List<KvmRetain
     _ => acc
   })
 }
-
-// ── RENDER ─────────────────────────────────────────────────────────────────────────────────────
 
 fn kvm_refusal_text(r: KvmObserverRefusal) -> String {
   match r {
@@ -1051,9 +914,6 @@ fn kvm_hashed_stills(stills: List<KvmRetainedStill>) -> List<KvmRetainedStill> {
   filter(stills, x => match x { KvmStillHashed { at: _, seq: _, reason: _, path: _, digest: _ } => true  _ => false })
 }
 
-// THE RECEIPT LINE: the executed real route (eager-owl-205, 2026-09-28). The boot runs the observer
-// against the real controller under the job's workload-identity credential, and its receipt carries
-// the established line and the first hash-bound still -- or, verbatim, why there is none.
 fn kvm_observer_receipt_line(rec: KvmObserverRecord) -> String {
   concat("screen=", match rec.start {
     KvmObserverNotStarted { reason: r } => concat("observer not started: ", r as String)
