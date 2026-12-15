@@ -1646,14 +1646,19 @@ data roadmap_decompositions: List<WorkDecomposition> = [
   ]),
   // native-artifact-reuse-through-request-key: the REMAINDER after the split (operator default
   // msg_cdc01339) -- the seed-side cache retirement, 8-10d priced at the pessimistic end in two
-  // leaves under the 5-day leaf rule. No stage of this node claims slice 1 any more; it is its own
+  // 5-day leaves in TWO SUCCESSIVE stages: each leaf deletes the hand path its own replacement
+  // supersedes in the same change (delete-first), and the shared-store deletion waits until the
+  // seed-path consumers have already moved, so no stage runs the two in parallel and none lingers
+  // holding retired machinery. No stage of this node claims slice 1 any more; it is its own
   // node (compiler-requests-carry-a-persistent-address), which this node now waits on.
   decomposition(node: "native-artifact-reuse-through-request-key", waits_on: [
     waits(item: "compiler-requests-carry-a-persistent-address", from_stage: 0, into_stage: 0),
   ], stages: [
     [
-      leaf(label: "the seed-side producer and identity consumers move to the one observed-bytes derivation: native_product_cache's seed paths stop minting structural digests for committed compiler artifacts and read the cryptographic axes, with per-axis invalidation controls on the seed route", days: 5),
-      leaf(label: "the seed-cache machinery the cryptographic keying retires is deleted in the same change it is replaced: the credential and hand-keyed cache paths beside the modeled store, their consumers repointed, drift reported not trusted", days: 5),
+      leaf(label: "the seed-side producer and identity consumers move to the one observed-bytes derivation, and the minting hand path it supersedes is deleted in the same change: native_product_cache's seed paths stop minting structural digests for committed compiler artifacts and read the cryptographic axes, with per-axis invalidation controls on the seed route and no minting path left beside the derivation", days: 5),
+    ],
+    [
+      leaf(label: "the seed-cache machinery the cryptographic keying retires is deleted in the same change its replacement serves, once the seed-path consumers have moved: the credential and hand-keyed cache paths beside the modeled store are deleted, their remaining consumers repointed onto the store, drift reported not trusted", days: 5),
     ],
   ]),
   decomposition(node: "work-exec-0-identity-estimate-split", waits_on: [
