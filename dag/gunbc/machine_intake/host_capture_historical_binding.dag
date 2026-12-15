@@ -15,45 +15,18 @@ import gunbc.machine_intake.mtcollins1_memory_census_observation {
   mtcollins1_host_capture_digest,
 }
 
-// WHAT THE CENSUS PROGRAM ACTUALLY IS, stated at the strength the evidence supports. It is a NEWLY
-// AUTHORED PRODUCER CONSTRAINED BY attempt=3's OUTPUT -- not attempt=3's executable recovered from
-// its bytes, which no commit contains. The distinction is not pedantry: a reader who believes the
-// second will trust the new program wherever the old one was trusted, including for facts the new
-// program computes differently. The workload is the sharpest case -- its ARGV line in the capture is
-// a PROSE DESCRIPTION ("4 x 16GiB tmpfs chunks, urandom-seeded, sha256 x2 passes, compare"), so the
-// implementation here was written from that description and shares no line with whatever ran.
-//
-// SO THE RELATION IS CARRIED ROW BY ROW rather than asserted in prose. Every section the historical
-// capture contains gets exactly one disposition against the new roster, bound to the capture's own
-// committed identity; a mutation to a stage the binding calls EXACT makes the map fail rather than
-// passing quietly.
-
 type HistoricalCaptureIdentity {
   path: NonEmptyStr
   digest: ContentHash
   byte_count: ByteSize
 }
 
-// The capture this producer is constrained by, by its committed identity rather than by its name:
-// the three rows are gunbc.machine_intake.mtcollins1_memory_census_observation's, consumed here
-// rather than re-minted, so a re-captured artifact moves both readings at once.
 data census_historical_capture: HistoricalCaptureIdentity = HistoricalCaptureIdentity {
   path: mtcollins1_host_capture_artifact_path,
   digest: mtcollins1_host_capture_digest,
   byte_count: mtcollins1_host_capture_byte_count,
 }
 
-// HOW ONE HISTORICAL SECTION RELATES TO THE NEW ROSTER.
-//  Exact                -- the new stage's command IS the historical ARGV, byte for byte. The row
-//                          quotes that ARGV so the pair is checkable without the file, and the wet
-//                          claim proves the quote is what the committed capture actually carries.
-//  Normalized           -- deliberately changed, carrying what it was, what it became and why.
-//  DeliberatelyOmitted  -- the section is not carried at all, with its reason.
-//  AuthoredFromDescription -- the capture's ARGV line for this section is PROSE, not a command
-//                          (`read /sys/...`, "4 x 16GiB tmpfs chunks, ..."), so there is nothing to
-//                          carry over: the new command is authored to produce the output the capture
-//                          shows, and no literal comparison to a historical command is possible.
-//  NewlyIntroduced      -- the new roster has a stage the capture never had.
 type HistoricalStageDisposition
   = HistoricalStageExact { argv: NonEmptyStr }
   | HistoricalStageNormalized { original: NonEmptyStr, replacement: NonEmptyStr, reason: NonEmptyStr }
@@ -68,10 +41,6 @@ type HistoricalStageBinding {
 
 data census_shell_wrapper_reason: NonEmptyStr = "attempt=3 ran this stage's pipeline through an explicit `sh -c` wrapper and suppressed tool stderr with 2>/dev/null; the new program already runs every stage under `sh -c` and captures stderr into the section (2>&1), so the wrapper is redundant and the suppression would hide the reason a stage failed" as NonEmptyStr
 
-// ONE ROW PER SECTION THE CAPTURE CONTAINS, in the capture's own order. The ARGV strings on the
-// Normalized rows are attempt=3's, quoted from the committed file; the Exact rows assert the new
-// stage command IS the historical one and are checked against the file by the wet claim rather than
-// by eye.
 data census_historical_stage_bindings: List<HistoricalStageBinding> = [
   HistoricalStageBinding { name: "subject-system", disposition: HistoricalStageExact { argv: "dmidecode --type 1" } },
   HistoricalStageBinding { name: "subject-baseboard", disposition: HistoricalStageExact { argv: "dmidecode --type 2" } },
@@ -163,10 +132,6 @@ fn historical_binding_for(name: String) -> HistoricalStageBinding? {
   )
 }
 
-// What the new roster must say about a binding, so a reader can check the pair without running the
-// capture: an Exact or Normalized row is carried and its command must equal the replacement (for
-// Exact, the replacement IS the historical ARGV, which the wet claim reads off the file); an omitted
-// row must not be carried at all.
 fn historical_binding_expected_command(b: HistoricalStageBinding) -> NonEmptyStr? {
   match b.disposition {
     HistoricalStageExact { argv: a } => Present { value: a }
@@ -198,9 +163,6 @@ fn stage_named(stages: List<HostCaptureStage>, name: String) -> HostCaptureStage
   )
 }
 
-// EVERY CARRIED BINDING IS IN THE ROSTER AND EVERY OMITTED ONE IS NOT, and a Normalized row's
-// replacement must be the roster's command verbatim. This is the half that does not need the file:
-// it fails the moment a stage command is edited away from what the binding says it became.
 fn roster_matches_bindings(stages: List<HostCaptureStage>) -> Bool {
   fold(
     census_historical_stage_bindings,
@@ -216,9 +178,6 @@ fn roster_matches_bindings(stages: List<HostCaptureStage>) -> Bool {
   )
 }
 
-// NO ROSTER STAGE IS UNACCOUNTED FOR. A stage added to the roster without a binding row is exactly
-// the drift this map exists to refuse: it would ride into the census with no statement of whether
-// the historical capture had it.
 fn census_roster_matches_bindings() -> Bool {
   roster_matches_bindings(stages: mtcollins1_census_stages)
 }
@@ -234,28 +193,6 @@ fn census_roster_is_fully_bound() -> Bool {
   )
 }
 
-// (Hoisted to module grain from the body of the item below: a source annotation inside a
-// declaration body is not modeled and refuses to parse.)
-// NEWLY INTRODUCED IS THE ONE DISPOSITION THAT REQUIRES THE SECTION TO BE ABSENT, so it is
-// decided before the historical section is demanded. Folded in with the others it was a trap:
-// the capture has no such section, so the Absent arm answered false before this arm was
-// reached, while roster_matches_bindings counted the stage as carried and passed. The first
-// stage anyone added would have gone green on the dry claim and permanently red on the wet one.
-// The row still has to EARN the disposition: if the capture does carry the section, the row is
-// wrong about history and this fails.
-//
-// WHAT THE BOUND ENVELOPE MUST SAY FOR ONE BINDING TO HOLD. Exact means the file's ARGV line IS
-// the roster's command; Normalized and AuthoredFromDescription mean the file's ARGV line is the row's
-// `original` (so an edit to that quote is caught against the bytes); DeliberatelyOmitted means the
-// file has the section and the roster does not. The capture is SUPPLIED, so this stays a pure fold
-// and the wet claim's only job is to hand it the real file.
-// NEWLY INTRODUCED IS THE ONE DISPOSITION THAT REQUIRES THE SECTION TO BE ABSENT, so it is
-// decided before the historical section is demanded. Folded in with the others it was a trap:
-// the capture has no such section, so the Absent arm answered false before this arm was
-// reached, while roster_matches_bindings counted the stage as carried and passed. The first
-// stage anyone added would have gone green on the dry claim and permanently red on the wet one.
-// The row still has to EARN the disposition: if the capture does carry the section, the row is
-// wrong about history and this fails.
 fn binding_holds_against_argv(historical: String?, stages: List<HostCaptureStage>, b: HistoricalStageBinding) -> Bool {
   let carried = stage_named(stages: stages, name: b.name as String)
   match b.disposition {
@@ -308,14 +245,6 @@ fn binding_holds_against_present_section(historical: String?, carried: HostCaptu
   }
 }
 
-// THE SAME MAP, READ AGAINST THE CAPTURE'S BYTES WITHOUT RE-BINDING THEM (gunbc.design_argument::single_authority, a witness
-// discriminates at one interface). This map's subject is the ARGV line each section of attempt=3
-// carries against the roster; binding the capture -- one begin, the matching end, one run -- is a
-// different fact, established on the real file by test.claim.machine_intake.mtcollins1_census_image_local_wet
-// the_attempt_three_capture_binds_and_reads_by_real_execution (the inhabitance claim this reader
-// pairs with), and re-executing that bind was ~98% of this claim's cost. The line is read as the
-// text after `----ARGV <name>: ` up to its newline; a name that appears twice or not at all is not
-// one reading and refuses (Absent), so a capture this reader cannot read unambiguously fails closed.
 fn host_capture_text_section_argv(capture: String, name: String) -> String? {
   let parts = split(s: capture, delimiter: concat("\n", host_capture_argv_open, name, ": "))
   if count(parts) != 2 {
@@ -333,9 +262,6 @@ fn bindings_hold_against_capture_text(capture: String, stages: List<HostCaptureS
   )
 }
 
-// THE MUTATION THE MAP MUST REFUSE: one bound stage's command edited away from what its row says.
-// A roster carrying it is not the roster this binding describes, and saying so is the whole point of
-// carrying the map rather than a sentence.
 fn census_stages_with_mutated_command(name: NonEmptyStr, command: NonEmptyStr) -> List<HostCaptureStage> {
   map(
     mtcollins1_census_stages,

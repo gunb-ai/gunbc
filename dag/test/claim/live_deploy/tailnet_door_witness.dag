@@ -47,10 +47,6 @@ fn unit_text(spec: DeploymentSpec) -> String {
   }
 }
 
-// ONE SOCKET, THREE READERS. Production's serve route targets the instance's door socket, the door
-// unit binds that same path, and the mapping the deploy installs proxies to it: the route's
-// backend is the only place the path is stated and the other two read it back. RED if the unit
-// and the route can name different sockets, or the route goes back to a port.
 test fn production_serve_route_unit_and_mapping_name_one_door_socket() -> Bool {
   let spec = deployment_spec_srv1()
   let argv = join(tailscale_serve_enable_argv(endpoint: spec.names.tailscale_serve_endpoint), " ")
@@ -60,10 +56,6 @@ test fn production_serve_route_unit_and_mapping_name_one_door_socket() -> Bool {
     && string_contains(s: unit_text(spec: spec), pattern: join([" --arg listener=unix:", door_socket(), " "], ""))
 }
 
-// THE DOOR UNIT IS THE LOOPBACK UNIT ON ANOTHER LISTENER AND ENTRY, and nothing else: replacing
-// the door's description, entry function and listener with the loopback unit's yields the loopback
-// unit's bytes, so the two cannot drift in principal, slice, tree, environment or evaluation caps.
-// It launches the door entry and binds no TCP port.
 test fn the_door_unit_differs_from_the_loopback_unit_only_in_entry_and_listener() -> Bool {
   let spec = deployment_spec_srv1()
   let door = unit_text(spec: spec)
@@ -88,7 +80,6 @@ fn step_is(step: DeploymentStep, door: Bool) -> Bool {
   }
 }
 
-// Of the door unit and the serve mapping, whichever the steps reach first is the door.
 fn door_is_first_of_the_pair(steps: List<DeploymentStep>) -> Bool {
   match first(filter(steps, s => step_is(step: s, door: true) || step_is(step: s, door: false))) {
     Present { value: s } => step_is(step: s, door: true)
@@ -96,9 +87,6 @@ fn door_is_first_of_the_pair(steps: List<DeploymentStep>) -> Bool {
   }
 }
 
-// THE DOOR IS STARTED BEFORE THE ROUTE POINTS AT IT: production's steps carry exactly one door unit
-// member, at its unit path, ahead of the serve mapping. A deployment whose route targets a port
-// (the lab twin) has no door socket, no door unit and no door member.
 test fn the_door_unit_precedes_the_mapping_and_a_port_routed_deployment_has_none() -> Bool {
   let spec = deployment_spec_srv1()
   let twin = selected_deployment_spec(row: srv1_lab_desired_deployment())
@@ -113,10 +101,6 @@ test fn the_door_unit_precedes_the_mapping_and_a_port_routed_deployment_has_none
     && count(filter(twin.steps, s => step_is(step: s, door: true))) == 0
 }
 
-// THE ENTRY THE UNIT LAUNCHES EXISTS AND ANSWERS: the socket's attested peer crosses
-// the real entry, security seam and route table. A GET to the POST-only dispatch route
-// answers 405 before any host read or write. Page rendering is not this claim's subject;
-// the roadmap serve witnesses retain the real unknown-route/404 coverage.
 test fn the_door_entry_answers_a_request_with_an_attested_peer() -> Bool {
   let response = roadmap_serve_handle_door(
     method: "GET",
@@ -129,8 +113,6 @@ test fn the_door_entry_answers_a_request_with_an_attested_peer() -> Bool {
   )
   response.status == 405 && string_contains(s: response.body, pattern: "POST")
 }
-
-// ── The door is part of deploy readiness ─────────────────────────────────────────────────────────
 
 fn ready() -> ServiceReadiness {
   Ready { evidence: ServiceReadyEvidence { body: "loopback healthz body" } }
@@ -147,7 +129,6 @@ fn is_door_pending_naming(r: ServiceReadiness, text: String) -> Bool {
         && string_contains(s: service_readiness_reason(r: r), pattern: door_socket())
         && string_contains(s: service_readiness_reason(r: r), pattern: text)
     Pending { cause: ServiceProbeUnanswered { detail: _ } } => false
-    // An answered-unhealthy door is not the door this claim is naming either.
     Pending { cause: ServiceObservedUnhealthy { status: _, detail: _ } } => false
     Pending { cause: ServiceReadinessIdentityPending { cause: _ } } => false
     Ready { evidence: _ } => false
@@ -155,10 +136,6 @@ fn is_door_pending_naming(r: ServiceReadiness, text: String) -> Bool {
   }
 }
 
-// A DEAD OR STALE DOOR IS NOT A READY DEPLOYMENT. With the loopback listener ready: a door that
-// does not answer, and a door answering as another release, are each pending under the door's own
-// arm, naming the socket and carrying the probe's own words -- which is what the poll bound turns
-// into the deploy's refusal. RED if a ready loopback listener alone ever makes the deployment ready.
 test fn a_dead_or_stale_door_holds_a_ready_loopback_listener_pending() -> Bool {
   let dead = door_join(loopback: ready(), door: Pending { cause: ServiceProbeUnanswered { detail: "curl: (7) Couldn't connect to server" } })
   let stale = door_join(loopback: ready(), door: Pending { cause: ServiceReadinessIdentityPending { cause: ProcessRevisionMismatch { expected: "aaaa", observed: "bbbb" } } })
@@ -166,9 +143,6 @@ test fn a_dead_or_stale_door_holds_a_ready_loopback_listener_pending() -> Bool {
     && is_door_pending_naming(r: stale, text: "bbbb")
 }
 
-// POSITIVE CONTROL AND THE TWO BOUNDS OF THE JOIN: both listeners ready is ready; a deployment
-// with no door is exactly its loopback observation; and a ready door never upgrades a loopback
-// listener that is not.
 test fn the_door_join_is_ready_only_when_both_listeners_are() -> Bool {
   let unanswered = Pending { cause: ServiceProbeUnanswered { detail: "loopback not answering" } }
   let both = door_join(loopback: ready(), door: ready())
@@ -177,9 +151,6 @@ test fn the_door_join_is_ready_only_when_both_listeners_are() -> Bool {
   both == ready() && no_door == ready() && loopback_down == unanswered
 }
 
-// THE PROBE THE DEPLOY RUNS, through its real route: the bounded GET over the door socket. Where
-// no door is listening it is a refused probe, never a body, and its ssh spelling connects to the
-// socket rather than to a port.
 test fn the_door_probe_over_an_unanswering_socket_is_a_refused_probe() -> Bool {
   let read = live_deploy_healthz_get_for_socket(socket: "/nonexistent/gunbc-fixture/tailnet-door.sock" as NonEmptyStr, spec: deployment_spec_srv1(), transport: LocalShell)
   let argv = join(http_client_get_unix_socket_argv(socket: door_socket() as NonEmptyStr, url: "http://localhost/healthz" as NonEmptyStr, max_time: second(count: 5)), " ")

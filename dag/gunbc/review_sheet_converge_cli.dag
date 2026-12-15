@@ -137,23 +137,6 @@ import gunbc.review_sheet_tab_locator {
   review_tab_standing_text,
 }
 
-// THE ONE ENTRY POINT. Everything an operator would otherwise do in a console is reachable from
-// here, and the sequence is the dependency order rather than a preference: the APIs cannot be
-// enabled before the project exists, the writer cannot be created before the project, the writer
-// cannot be added to a drive before it exists, and no sheet may be created before the writer can
-// see the drive it goes in.
-//
-// THE PROJECT STEP IS NOT CALLED HERE, and that is a deliberate refusal rather than an omission.
-// Creating a project needs org-level authority that the writer will never hold, so folding it into
-// the same run would mean this entry point only ever succeeds under an org admin's credential --
-// which is precisely the standing privilege the estate's blast-radius discipline avoids. The
-// project step stays a separately invoked converge run by whoever holds that authority.
-//
-// WHY THE STEPS DO NOT SHORT-CIRCUIT ON THE FIRST REFUSAL. A run that stops at the first problem
-// reports one obstacle per invocation, so an operator clears four in four rounds. Each step here
-// is observed independently and every outcome is reported, so one run names everything standing
-// between the current state and a converged one.
-
 type ReviewSheetConvergeReport {
   sheets_api: ServiceEnableOutcome
   drive_api: ServiceEnableOutcome
@@ -167,9 +150,6 @@ data review_sheet_writer_account_id: NonEmptyStr = "review-sheet-writer"
 data review_sheet_writer_display_name: NonEmptyStr = "Review sheet writer (Sheets only, shared-drive member)"
 
 
-// A residency that is not a shared drive cannot be converged by this entry point, and saying so is
-// better than converging something else: a My Drive sheet needs a per-sheet share that this run
-// does not perform, and an unobserved residency has no drive to read at all.
 type ResidencyDriveResolution
   = DriveResolved { drive_id: NonEmptyStr }
   | DriveUnresolved { cause: NonEmptyStr }
@@ -262,9 +242,6 @@ fn converge_review_sheet_all(
   }
 }
 
-// CONVERGED IS NARROWER THAN "NOT REFUSED". An accepted long-running enable and an unverified
-// create are both progress and neither is a converged state, so both leave this false and the run
-// exits non-zero. An operator re-running after an accepted enable is the intended path.
 fn service_enable_is_converged(o: ServiceEnableOutcome) -> Bool {
   match o {
     ServiceAlreadyEnabled { service_id: _ } => true
@@ -340,26 +317,6 @@ fn report_text(r: ReviewSheetConvergeReport) -> String {
   )
 }
 
-// THERE IS NO ARGV ENTRY POINT HERE, AND THE ONE THAT WAS HERE IS DELETED RATHER THAN DOCUMENTED.
-// It took the operator credential as a CLI argument, which is exactly what gunbc.credential_argv_exposure
-// measures on this fleet -- cmdline is 0444 and runner slots share the host pid namespace, so an
-// argv word is readable by any job payload a pull request can influence. The comment on it admitted
-// the hazard and carried on, which is the escape hatch gunbc.design_argument::fail_closed refuses: a toggle whose only
-// effect is to proceed as if the refusal had not fired.
-//
-// It was also a SECOND PATH beside a modelled one. The Drive and Sheets services read their
-// credential in-process through auth_source, converge_drive_half_cli takes no arguments at all, and
-// those two facts together mean an argv-free entry was not merely possible but already written six
-// lines below. A parallel authority that is strictly worse than the route beside it is not a
-// compatibility arm; it is the one a hurried reader will copy.
-//
-// What is genuinely missing is an argv-free way to reach the GCP steps, whose operations take their
-// token as an operation input because they are shared with consumers this lane does not own. That
-// gap is real and is NOT closed by this deletion -- converge_review_sheet_all remains callable by a
-// caller that can supply a Secret. The declarations it alone reaches are rostered, with that
-// trigger, in review_sheet_whole_estate_consumer_frontier_rows at the foot of this module; this
-// annotation deliberately does not restate the set, because the row is the authority and a second
-// copy here would rot against it.
 fn converge_report_exit(report: ReviewSheetConvergeReport) -> ProcessExit {
   if report_is_converged(r: report) {
     ExitSuccess
@@ -369,19 +326,6 @@ fn converge_report_exit(report: ReviewSheetConvergeReport) -> ProcessExit {
 }
 
 
-// THE DRIVE HALF ALONE, AND THE ENTRY POINT THAT TAKES NO ARGUMENTS AT ALL. The GCP steps read a
-// token as an operation input, so this entry does not reach them; the Drive operations read theirs
-// at the transport from GUNBC_REVIEW_SHEET_TOKEN, which the review_sheet_converge mode's delegation
-// step sets, so this entry has nothing a caller could put on a command line. That is the point: gunbc
-// run passes arguments only as argv, and on this fleet an argv word is readable by any job payload a
-// pull request can influence. A hand-exported token is break-glass only
-// (gunbc.review_sheet_federation review_sheet_hand_minted_token_break_glass).
-//
-// IT CONVERGES EVERY KIND IN THE ROSTER, AND HOLDS THE NAME OF NONE. Which kinds exist is
-// gunbc.review_sheet_kind_roster; what each one is -- its file name, marker, tabs, schemas, rules
-// and rows -- is the kind value. So a new kind is a roster row and this module does not change,
-// and the entry stays argv-free because choosing a kind is not an argument either. Each kind is
-// converged independently and reported, so one kind's refusal does not hide another's state.
 type ReviewTabHeader
   = TabHeaderWritten { outcome: ValuesWriteOutcome }
   | TabHeaderPresent
@@ -415,10 +359,6 @@ type DriveHalfReport {
   kinds: List<ReviewSheetKindReport>
 }
 
-// THE HEADER IS WRITTEN ONLY INTO AN EMPTY TAB, through the sealed header-init plan. An occupied tab
-// already has a header, and whether it is THIS schema's header is the row converge's question: its
-// classification refuses a missing or duplicated header before any row is written, so a header the
-// operator edited is a loud refusal there and never a rewrite here.
 fn converge_review_tab_header(
   spreadsheet_id: NonEmptyStr,
   at: AdmittedReviewSheetTab,
@@ -463,10 +403,6 @@ fn tab_header_is_established(h: ReviewTabHeader) -> Bool {
   }
 }
 
-// THE ROWS GO THROUGH THE IDENTITY-KEYED ENSURE, NEVER A WHOLE-RANGE WRITE. The tab is read whole,
-// classified against the projection by identity (a duplicated identity in the sheet or in the
-// projection refuses there), and only derived cells are written; Ruling and Note are the operator's
-// and no plan touches them. The write is verified by an independent re-read of the whole tab.
 fn converge_review_tab_rows(
   spreadsheet_id: NonEmptyStr,
   at: AdmittedReviewSheetTab,
@@ -532,9 +468,6 @@ fn tab_header_text(h: ReviewTabHeader) -> String {
   }
 }
 
-// HEADER, THEN ROWS, THEN FORMAT, and each later step runs only on what the earlier one established:
-// rows into a tab with no established header would be classified against a header that is not
-// there, and formatting is keyed to the header row.
 fn converge_review_tab(
   spreadsheet_id: NonEmptyStr,
   at: AdmittedReviewSheetTab,
@@ -571,10 +504,6 @@ fn review_tab_text(r: ReviewTabReport) -> String {
   join(["  tab ", r.title as String, ":\n    ", tab_header_text(h: r.header), "\n    ", tab_rows_text(o: r.rows), "\n    ", format_disposition_text(d: r.format)], "")
 }
 
-// THE SPREADSHEET IS ESTABLISHED BY MARKER, THEN ITS TAB SET, THEN EACH TAB. Formatting and rows
-// run only on a spreadsheet this run established by readback, and only once the workbook carries
-// exactly the kind's declared tabs: a tab the kind does not declare is a refusal, never a tab to
-// ignore, and a missing one is created before anything is written to it.
 fn converge_kind_sheet(file_id: NonEmptyStr, tabs: List<AdmittedReviewSheetTab>, kind: ReviewSheetKind, policy: EnsurePolicy) -> ReviewSheetKindSheet {
   let tab_set = converge_review_tab_set(spreadsheet_id: file_id, declared: review_sheet_kind_tab_titles(kind: kind), policy: policy)
   if tab_set_converge_is_converged(o: tab_set) {
@@ -663,10 +592,6 @@ fn drive_half_text(r: DriveHalfReport) -> String {
   join(concat([join(["membership: ", membership_outcome_text(o: r.membership)], "")], map(r.kinds, k => kind_report_text(r: k))), "\n")
 }
 
-// THE WRITER TOKEN IS ESTABLISHED BEFORE ANY CALL, and it is minted by the run, not handed in. The
-// review_sheet_converge fleet-converge mode federates and delegates (gunbc.review_sheet_federation),
-// and a refused delegation stops here with the one cell that is missing, so a run with no grant
-// writes nothing and never reports success.
 fn converge_drive_half_cli() -> ProcessExit {
   let collisions = review_sheet_roster_collisions(kinds: review_sheet_kind_roster())
   if count(collisions) > 0 {
@@ -693,18 +618,10 @@ fn converge_drive_half_roster() -> ProcessExit {
   }
 }
 
-// THE SKIP TEXT NAMES NO CAUSE OF ITS OWN, and that stopped being cosmetic when the locator
-// landed. The carried cause already says why formatting did not run, so the prefix says only that.
 type FormatDisposition
   = FormatAttempted { outcome: FormatConvergeOutcome }
   | FormatSkipped { cause: NonEmptyStr }
 
-// TWO FACTS MUST BOTH BE ESTABLISHED BEFORE A SINGLE CELL IS FORMATTED, and they arrived from
-// different directions: a sealed ValidatedHeaderSchema says what to write and a sealed
-// LocatedReviewTab says where. The kind's admission validated the schema; the locator answers the
-// one tab carrying the declared title, and only a TabLocated reaches the formatter. Absent,
-// ambiguous and unreadable each skip formatting with the locator's own account of why, because
-// formatting the wrong tab is a silent wrong answer and skipping is a loud one.
 fn format_located_tab(file_id: NonEmptyStr, at: AdmittedReviewSheetTab) -> FormatDisposition {
   let standing = locate_review_tab(spreadsheet_id: file_id, title: at.tab.title)
   match standing {
@@ -738,13 +655,6 @@ fn drive_half_exit(report: DriveHalfReport) -> ProcessExit {
   }
 }
 
-// THESE DECLARATIONS ARE DANGLING AND THIS IS THE TYPED CARRIER THAT SAYS SO. They were
-// classified in a leading annotation before, which gunbc.design_argument::source_annotations rules out as evidence:
-// no Accepted program can read a comment, so a prose classification is invisible to every
-// consumption check this corpus runs. The rest of this change already uses typed carriers for
-// the same state, and this row makes the two agree. The set below is the exact unreachable
-// closure from this module's entry points, not a sample of it: a frontier that names less than
-// it covers is the defect it was meant to declare.
 data review_sheet_whole_estate_consumer_frontier_rows: List<FrontierRow> = [
   frontier_row_decl(
     ref: decl_ref(module_path: "gunbc.review_sheet_converge_cli", decl_name: "ReviewSheetConvergeReport"),

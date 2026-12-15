@@ -11,14 +11,6 @@ import v2.std.text { String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// AN OPERATION'S MODIFIERS LOWER ONTO ITS ARROW'S CONTRACT EDGES (XL-2 PR2c-i;
-// v2.compiler.body_lowering_fold body_lower_operation_modifier). `readonly` and `idempotent` are effect
-// claims on the core ArrowEffectClaimsEdge, `hermetic` the execution-mode claim on
-// ArrowExecutionModeClaimEdge, each projected through v2.std.arrow_contract. The module normalizes
-// on the full route, and the lowered Arrow carries all three. A modifier declared twice refuses at the
-// second as body_lowering_reason_operation_modifier_repeated. Each outcome is computed ONCE as a
-// nullary value, enrolled WARM in v2.workflow.floor_pure_producer_share, and each claim reads it.
-
 data all_modifiers_source: String = "module m\n\nservice S {\n  operation Op {\n    readonly\n    idempotent\n    hermetic\n  }\n}\n"
 data repeated_modifier_source: String = "module m\n\nservice S {\n  operation Op {\n    readonly\n    readonly\n  }\n}\n"
 
@@ -72,10 +64,6 @@ fn om_all_modifiers_lowered() -> Bool {
   }
 }
 
-// THE REFUSAL IS LOCATED AT THE SECOND MODIFIER, not the first: the two `readonly` lines are the same
-// text, so only position tells them apart. The fatal's node resolves through the parse's span index
-// (v2.std.provenance span_index_textual_locus_optional) to a byte range, which must start inside the
-// second keyword -- bytes [56, 64) of repeated_modifier_source -- and so not inside the first, [43, 51).
 fn om_repeated_modifier_refused() -> Bool {
   let subject = conservation_subject_of_text(path: "probe_operation_modifier.dag", text: repeated_modifier_source)
   match subject.normalized {

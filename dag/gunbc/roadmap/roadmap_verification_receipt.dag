@@ -84,25 +84,6 @@ import gunbc.roadmap.roadmap_validation_oracle {
 }
 import gunbc.git_diff_change_window { git_diff_window_absent_identity }
 
-// ONE VERIFICATION QUESTION HAS ONE SUBJECT. A verdict is about one durable roadmap node identity
-// under one criteria revision, in one attempt and branch, at one committed head, against one exact
-// change-window identity. None of those six fields is Optional: a receipt that cannot name any one
-// of them cannot state which question it answered and therefore cannot be constructed as
-// VerificationReceipt. The node's durable identity is RoadmapNodeIdentity rather than its editable
-// slug; criteria_digest is the Fnv1a64Structural value derived by gunbc.roadmap.roadmap_model
-// node_criteria_digest; head_sha is std.types CommitSha rather than an anonymous revision string;
-// change_window_identity is the Fnv1a64Structural content hash over target, target_generation,
-// base, head, and relation from gunbc.git_diff_change_window (git_diff_window_absent_identity when
-// the contract does not consume an affected-set window).
-//
-// THE HEAD IS OBSERVED, NOT INFERRED FROM THE BRANCH. A branch is a moving publication handle and
-// remains in the subject because it locates the attempt's line of work. The committed head is the
-// verification identity: head A and head B in the same attempt are different subjects, so findings
-// against A can coexist with a later green receipt for B without either overwriting or
-// impersonating the other. When the target branch advances but head stays fixed,
-// change_window_identity moves with target_generation and base, so an old receipt for (B1, H)
-// cannot answer (B2, H).
-
 type VerificationSubject {
   node_identity: RoadmapNodeIdentity
   criteria_digest: Fnv1a64Structural
@@ -111,11 +92,6 @@ type VerificationSubject {
   head_sha: CommitSha
   change_window_identity: Fnv1a64Structural
 }
-
-// Recut A mutable pointer: after the belt derives the exact six-field verification question it
-// publishes which head and change_window_identity are current. The dashboard reads this before
-// addressing any immutable receipt. It is not verification evidence and may be replaced whenever
-// the belt selects a new window for the same head.
 
 data current_verification_selection_schema: NonEmptyStr = "roadmap-verification-current-selection/v1"
 
@@ -140,7 +116,6 @@ type VerificationSelectionPublishOutcome
 
 data verification_directory_segment: String = "verification"
 
-// Positive absence only: ExactVerificationReceiptAbsent means a successful listing of verification/ proved the exact basename is not present. A failed list or read never collapses to absent.
 type ExactVerificationReceiptSource
   = ExactVerificationReceiptAbsent
   | ExactVerificationReceiptPresent { text: String }
@@ -153,11 +128,6 @@ type LegacyExactHeadVerificationReceipt {
   verdict: ValidationVerdict
 }
 
-// THE DOCUMENT AS IT WAS WRITTEN, which is a different question from what it can be read to say.
-// The exact-head arm REQUIRES the executed population; the population-less arm is the earlier
-// exact-head document, whose schema tag predates the field. It is readable -- its subject decodes --
-// and it establishes nothing about what executed, which the belt reads as a subject to re-establish,
-// never as a recorded verdict and never as a run that executed nothing.
 type VerificationReceiptText
   = VerificationReceiptTextExactHead { receipt: VerificationReceipt }
   | VerificationReceiptTextExactHeadWithoutPopulation {
@@ -169,10 +139,6 @@ type VerificationReceiptText
   | VerificationReceiptTextLegacyAttempt { record: LegacyAttemptReceiptRecord }
   | VerificationReceiptTextUndecodable { reason: String }
 
-// THE POPULATION-LESS EXACT-HEAD DOCUMENT, decoded as far as it can be trusted with: its subject, so
-// the belt can tell whether it answers this question before it replaces it. Its executions member is
-// deliberately NOT decoded -- it is a list, and a list is the thing this node refuses to read as a
-// population.
 type PopulationlessVerificationReceipt {
   subject: VerificationSubject
 }
@@ -247,16 +213,6 @@ fn verification_subject_decode_v1(doc: JsonValue) -> VerificationSubject? {
   }
 }
 
-// EIGHT DECODE STAGES BEHIND ONE `none`, AND THE CALLER WAS ALREADY PAYING FOR IT. Its consumer
-// rendered every one of them as the single sentence "the v1 exact-head body is not readable" -- a
-// fabricated summary standing where a located cause existed and was discarded one frame earlier. A
-// receipt whose bytes are not JSON and a receipt that decodes fully except for its verdict got the
-// same diagnostic, so a reader could not tell a corrupt file from schema drift in one member.
-//
-// THE GAP NAMES A STAGE, NOT A PARSE CAUSE. LegacyReceiptBytesUnreadable is the only arm about
-// bytes, and it says what THIS module could not do -- read the receipt -- rather than re-spelling
-// what a JSON tokenizer complained about. The other seven name members of a schema this module
-// owns, which is a vocabulary no codec can supply.
 type LegacyExactHeadDecodeGap
   = LegacyReceiptBytesUnreadable
   | LegacyReceiptSubjectMemberMissing
@@ -404,17 +360,6 @@ fn current_verification_selection_decode_document(
   }
 }
 
-// BOTH WALKS BELOW ESTABLISH ABSENCE POSITIVELY, AND THEY NO LONGER SPELL THAT LAW THEMSELVES.
-// They used to hold their own listing ladder and their own line-exact membership predicate, which
-// made the law a property of this file's care rather than of the types it consumes. Absence now
-// arrives as `FilesystemEstablishedAbsence`, whose only mint takes a listing that succeeded, so the
-// arms below are a translation into this module's vocabulary rather than a second statement of the
-// rule -- and a future edit here cannot reintroduce the conflation, because there is no way to
-// construct the absent arm from a read.
-// A REFUSED SUBJECT IS UNREADABLE, NEVER ABSENT. The verification root was not a directory
-// subject, so the outcomes handed to the fold establish no absence -- and reading an absence off
-// them anyway would be fail-open. This says nothing about whether the host was asked; the fold is
-// pure over outcomes its caller already obtained.
 fn verification_receipt_file_source_from_exact(
   source: ExactVerificationReceiptSource,
 ) -> VerificationReceiptFileSource {
@@ -451,11 +396,6 @@ fn verification_receipt_text_classify(receipt: String) -> VerificationReceiptTex
                   VerificationReceiptTextExactHead { receipt: r }
               }
             } else if schema == (verification_receipt_schema_v2 as String) {
-              // READABLE, AND POPULATION-LESS. The subject still decodes, so the belt can tell
-              // whether this document answers the question it is about to re-answer; the executions
-              // member is NOT decoded, because a list is not a population. Reading this arm as
-              // VerificationReceiptTextExactHead { executed: ExecutedRan { ran: [] } } -- or as a
-              // nothing-ran -- would be the inference this node exists to forbid.
               match verification_receipt_object_member(doc: doc, key: "subject") {
                 Absent =>
                   VerificationReceiptTextUndecodable {
@@ -529,12 +469,6 @@ fn belt_verification_decision(
         VerificationReceiptTextUndecodable { reason } =>
           BeltVerificationRefuse { reason: reason }
         VerificationReceiptTextExactHeadWithoutPopulation { legacy } =>
-          // A receipt of the population-less shape answers nothing about what executed. When it
-          // answers THIS question the belt re-establishes the population by running the validation
-          // again and writing the receipt afresh at the same machine-owned address -- the alternative
-          // is a permanent refusal over a document whose only defect is that it predates the field.
-          // When it answers a different question it is refused and left alone, exactly as a v2
-          // receipt with a mismatched subject is.
           match verification_subject_match(
             expected: expected,
             found: legacy.subject,
@@ -597,8 +531,6 @@ fn belt_verification_decision(
   }
 }
 
-// THE CAUSE A RECORDED REFUSED VERDICT CARRIES, read from the exact receipt: the belt's bounded retry
-// classifies it (gunbc.roadmap.roadmap_refused_retry), and any other source or verdict carries none.
 fn belt_verification_refused_cause(source: ExactVerificationReceiptSource) -> ValidationRefusalCause? {
   match source {
     ExactVerificationReceiptPresent { text } =>
@@ -620,10 +552,6 @@ fn belt_verification_refused_cause(source: ExactVerificationReceiptSource) -> Va
   }
 }
 
-// THE OPERATOR'S RESUME OF A REFUSED VERIFICATION (2026-10-03 manual-resume ruling). A refusal is an
-// environment fact, not a verdict, and nothing re-owes it automatically, so the operator is the one
-// who runs it again. Only a recorded REFUSED verdict for the exact subject resumes; a passed or failed
-// verdict is a judgment of the candidate and stays recorded, and every other decision is unchanged.
 fn belt_verification_resume_decision(
   expected: VerificationSubject,
   source: ExactVerificationReceiptSource,
@@ -640,7 +568,6 @@ fn belt_verification_resume_decision(
   }
 }
 
-// AN EXECUTION RECORDS THE DECLARED OPERATION, THE REALIZED COMMAND, AND THE PROCESS EVIDENCE AS STRUCTURE. ValidationOperation is the existing semantic validation authority; ModeledValidationCommand keeps program and argv separate instead of persisting a shell sentence; exit_code, stdout and stderr preserve the three observations without rendering them into explanatory prose. A command that never ran contributes no ValidationExecution — its reason belongs to the existing ValidationRefused verdict. This is why executions is a list: a contract may declare several validations, and one summary command string cannot honestly describe all of them.
 type ValidationExecution {
   validation: ValidationOperation
   command: ModeledValidationCommand
@@ -650,12 +577,6 @@ type ValidationExecution {
   computation: SharedComputationCitation?
 }
 
-// THE SHARED COMPUTATION AN EXECUTION RAN AS, when it ran through the materialization provider
-// (gunbc.compute.work_provider_local). It joins the verified head to the compute subject: the exact
-// TREE the head names, the derived request key the work was filed under, the outcome's own identity,
-// and whether this execution attached to a committed record or produced it. Present exactly when the
-// validation ran as compute work; an execution that ran as a host command carries none, and a
-// receipt that claims one must decode it whole.
 type ComputationOrigin = ComputationAttached | ComputationComputed
 
 type SharedComputationCitation {
@@ -715,7 +636,6 @@ fn shared_computation_citation_decode(doc: JsonValue) -> SharedComputationCitati
   }
 }
 
-// AN ABSENT MEMBER IS NO CITATION; A PRESENT ONE MUST DECODE OR THE EXECUTION IS UNREADABLE.
 type ComputationMemberDecode
   = ComputationMemberAbsent
   | ComputationMemberDecoded { citation: SharedComputationCitation }
@@ -734,38 +654,6 @@ fn verification_computation_member_decode(doc: JsonValue) -> ComputationMemberDe
   }
 }
 
-// THE RECEIPT KEEPS THE QUESTION, THE PINNED ORACLE, EVERY EXECUTION, AND THE EXISTING TYPED
-// VERDICT. It does not store a rendered detail string as authority. Commands and process evidence
-// live only in ValidationExecution's fields; presentation may render them but no consumer parses
-// that rendering back. oracle_identity reuses std.content_hash ContentHash because the pin boundary
-// is subject-generic, while the criteria digest stays on its actual structural family rather than
-// widening to the union.
-//
-// ValidationVerdict remains owned by gunbc.roadmap.roadmap_validation_oracle. Its current
-// command/detail-bearing arms are the compatibility surface the live attempt-level belt producer
-// still constructs; they are not a second execution authority here. When the belt wiring migrates,
-// it constructs executions from the declared operation, realized argv and process result and
-// projects the verdict through the same ValidationVerdict authority.
-
-// THE POPULATION THIS HAND-IN ESTABLISHES RAN, AS A FIELD. Three states, because the list this
-// receipt used to carry cannot answer the question: the SAME empty array is left behind by a run that
-// established that nothing executed and by a reader who never got the population, and a sentence in a
-// detail string is not a field either -- so an empty list read as whichever of the two the consumer
-// wanted. Observed on the belt's own verify pass: a refusal that stopped the pass before any run
-// started recorded `executions: []`, and so did a pass whose population was never captured, and the
-// two have opposite remedies (nothing to re-run; go and establish the population).
-//
-// WHAT EACH STATE MEANS, and who may say it:
-//   ran                -- at least one execution ran; each entry names the declared operation, the
-//                         realized command and the process evidence. An EMPTY ran array is not this
-//                         state and does not parse: a run that ran nothing says nothing_ran.
-//   nothing_ran        -- an ESTABLISHED nothing: the producer names what established it (the refusal
-//                         that stopped the pass before any run started; the ending of a compute run
-//                         its provider refused). A reader may read this as "nothing executed".
-//   population_unreadable
-//                       -- the producer could not tell what executed, and says why. A reader may NOT
-//                         read this as nothing-ran. The two are separate arms with separate remedies,
-//                         which is the whole reason the field exists.
 type ExecutedPopulation
   = ExecutedRan { ran: List<ValidationExecution> }
   | ExecutedNothingRan { established_by: String }
@@ -792,9 +680,6 @@ fn executed_population_key(population: ExecutedPopulation) -> String {
   }
 }
 
-// THE POPULATION AS ITS READER SAYS IT. Rendered, never parsed back: no consumer recovers the
-// population from this text. gunbc.roadmap.roadmap_workflow_progress verification_evidence_segment
-// renders it into the verification segment a person reads.
 fn executed_population_text(population: ExecutedPopulation) -> String {
   match population {
     ExecutedRan { ran } =>
@@ -811,9 +696,6 @@ fn executed_population_text(population: ExecutedPopulation) -> String {
   }
 }
 
-// THE THREE QUESTIONS A CONSUMER ASKS, each answered from the field and none from the length of a
-// list. An established nothing-ran answers the second and a population-unreadable answers neither: it
-// is not a nothing-ran and it is not a population.
 fn executed_population_establishes_ran(population: ExecutedPopulation) -> Bool {
   executed_population_key(population: population) == executed_ran_word
 }
@@ -826,12 +708,6 @@ fn executed_population_was_unreadable(population: ExecutedPopulation) -> Bool {
   executed_population_key(population: population) == executed_population_unreadable_word
 }
 
-// THE POPULATION AFTER ONE MORE EXECUTION RAN. An empty list is never how a producer says "nothing
-// ran" — the arm that ESTABLISHES that is what it says it with — and a population that could not be
-// read is never how it says "this ran". APPENDING DOES NOT CURE A LOST READING: one execution in hand
-// does not make the whole population known, because the part that could not be read is still unreadable.
-// A producer that has read one execution and lost sight of the rest reports an unreadable population
-// containing what it read -- never a ran list that a reader would take as the account of the run.
 fn executed_population_ran_one(
   population: ExecutedPopulation,
   execution: ValidationExecution,
@@ -852,10 +728,6 @@ fn executed_population_ran_all(
   })
 }
 
-// THE EXECUTIONS, for the reader that needs the evidence itself. A nothing-ran and an unreadable
-// population both yield no executions -- the same empty list an unread run leaves behind -- so a
-// consumer that reaches for this accessor without first asking executed_population_key has thrown the
-// field away. It is kept next to the predicates above for exactly that pairing.
 fn executed_ran_executions(population: ExecutedPopulation) -> List<ValidationExecution> {
   match population {
     ExecutedRan { ran } => ran
@@ -864,12 +736,6 @@ fn executed_ran_executions(population: ExecutedPopulation) -> List<ValidationExe
   }
 }
 
-// ONE PASS'S POPULATION, JOINED AS ITS UNITS FINISH. Dominance is by what a reader may conclude, not
-// by arrival order: a unit that could not tell what executed takes the pass's population down with it
-// (the pass cannot claim to know what ran when part of it cannot say); a unit that ran something
-// carries the union; and a unit that established nothing ran is the identity -- it adds nothing to
-// what ran without contradicting it, and the fact that the unit ran nothing stays where it belongs,
-// with the verdict that refused it.
 fn executed_population_join(
   earlier: ExecutedPopulation,
   later: ExecutedPopulation,
@@ -924,8 +790,6 @@ fn executed_population_json(population: ExecutedPopulation) -> JsonValue {
   }
 }
 
-// AN ARRAY MEMBER, read as its elements and nothing else: the caller decides what an element means,
-// so no shape can be quietly accepted by a helper that was written for another field.
 fn verification_receipt_object_array_member(doc: JsonValue, key: String) -> List<JsonValue>? {
   match json_object_unique_member(v: doc, key: key) {
     JsonMemberFound { value: v } =>
@@ -943,10 +807,6 @@ fn verification_receipt_object_array_member(doc: JsonValue, key: String) -> List
   }
 }
 
-// AN ARRAY OF EXECUTIONS, read whole or not at all. Shared by the population's ran array, so there is
-// one reader of an execution and no second place where a partially readable array becomes a
-// population. An empty array is `none` here as well: this reads what ran, and nothing ran is a
-// different fact with its own arm.
 fn verification_executions_of(elements: List<JsonValue>) -> List<ValidationExecution>? {
   let readable = filter(
     elements,
@@ -967,10 +827,6 @@ fn verification_executions_of(elements: List<JsonValue>) -> List<ValidationExecu
   }
 }
 
-// THE POPULATION, READ AS A MEMBER OF ITS OWN SHAPE. Strict on purpose: an unknown state word is not
-// read as the closest known one, an established nothing-ran that names no establisher is not an
-// established nothing-ran, and `ran` with an empty array is refused rather than turned into the
-// nothing-ran arm -- that substitution is exactly the inference this field removes.
 fn executed_population_decode(doc: JsonValue) -> ExecutedPopulationDecode {
   match verification_receipt_string_member(doc: doc, key: executed_population_state_member) {
     VerificationReceiptMemberUnreadable { reason } =>
@@ -1036,9 +892,6 @@ fn executed_population_decode(doc: JsonValue) -> ExecutedPopulationDecode {
   }
 }
 
-// THE POPULATION MEMBER OF A RECEIPT DOCUMENT, including the case where the member is absent at all:
-// a hand-in that says nothing about what it executed has no population, and the caller decides whether
-// that is a document to refuse (v3) or a readable document of an older shape (v2).
 fn executed_population_member_decode(doc: JsonValue) -> ExecutedPopulationDecode {
   match verification_receipt_object_member(doc: doc, key: executed_population_member) {
     Absent =>
@@ -1055,12 +908,6 @@ type VerificationReceipt {
   executed: ExecutedPopulation
   verdict: ValidationVerdict
 }
-
-// A READABLE RECEIPT ABOUT ANOTHER SUBJECT IS NOT EVIDENCE. The comparison is total over all six
-// required fields and returns the first differing field with both values, mirroring
-// gunbc.roadmap.roadmap_publish publication_receipt_subject_match. In particular, an old head's passed
-// receipt cannot move the lamp for a new head merely because node, criteria, attempt and branch
-// still agree; nor can an old window identity answer after the target branch advances.
 
 type VerificationSubjectMatch
   = VerificationSubjectMatches
@@ -1121,38 +968,7 @@ fn verification_subject_match(
   }
 }
 
-// DECLARED LEGACY STATE — DISSOLVE-ON: belt verification writes and reads
-// gunbc.roadmap.roadmap_verification_receipt VerificationReceipt at
-// the verification-receipt member (roadmap_attempt_state_store AttemptVerificationReceipt). Before exact-head receipts,
-// gunbc.roadmap.roadmap_validation_oracle validation_receipt_decode recovered only an attempt-level verdict
-// key from validation-receipt.json. That document carries no node identity, criteria digest,
-// attempt key, branch or head, so it cannot be upgraded or guessed into a VerificationSubject. Such
-// files decode as LegacyAttemptValidationReceipt, classify as
-// VerificationEvidenceLegacyAttemptLevel, and refuse to move Verify; RetryVerification is the
-// machine-owned clear path once command handling lands. Pre-receipt attempts without modeled
-// admission are a separate axis: gunbc.roadmap.roadmap_workflow_command LegacyAttemptDisposition and
-// legacy_attempt_supersedable_label, cleared only through StartNewAttempt{supersedes}. The srv1
-// evidence-unreadable loop becomes this typed disposition rather than an endlessly retried parse
-// failure.
-
 data legacy_validation_receipt_detail: String = "legacy attempt-level validation receipt cannot establish exact-head verification evidence; RetryVerification is the machine-owned clear path"
-
-// P2 HANDOFF TO THE BELT WIRING LANE. gunbc.roadmap.roadmap_belt_actuate belt_verify_attempt_for_instance
-// derives the exact VerificationSubject, publishes verification/<head>.current-selection.json,
-// addresses the immutable receipt at verification/<head>.<window_identity>.json through
-// exact_verification_address_for, and persists roadmap-verification-receipt/v2 documents.
-// belt_workflow_progress_for_attempt_ref observes the current selection exactly once per poll and
-// passes that same observation to belt_verification_subject_from_selection and
-// belt_verification_receipt_source — never a second read and never substituting SelectionAbsent
-// when the selection was unreadable. belt_verification_decision separates
-// BeltVerificationEvidenceUnreadable from BeltVerificationRefuse; belt_verify maps the former to
-// VerifyEvidenceUnreadable and the latter to VerifyRefused, which belt_verify_pass_outcome_from
-// projects as BeltPassRefused rather than BeltPassFailed. gunbc.roadmap.roadmap_workflow_progress
-// verification_segment treats SelectionAbsent as pending and SelectionUnreadable or
-// SelectionMalformed as refused before subject or receipt adjudication. validation_receipt_json and
-// validation_receipt_decode remain the legacy attempt-level codec until that migration dissolves.
-// P3 (#7715) lands WorkflowCommand.RetryVerification as the eventual commanded seam for exact-head
-// re-run; attempt dispatch and clear remain for the command-driver slice.
 
 type VerificationReceiptSource
   = ExactHeadVerificationReceipt { receipt: VerificationReceipt }
@@ -1201,10 +1017,6 @@ fn verification_evidence_for(
   }
 }
 
-// THE LEGACY REFUSAL, SAID BY THE BELT THAT REFUSES IT. A legacy attempt-level receipt that recorded
-// a refusal now carries its cause as a field (it does not parse without one), so the belt that refuses
-// the document can still hand the operator the one fact they need: which refusal. A non-refusal
-// record adds nothing to the reason -- there is nothing to name.
 fn legacy_attempt_refusal_reason_suffix(record: LegacyAttemptReceiptRecord) -> String {
   match legacy_attempt_refusal_cause(record: record) {
     Present { value: cause } =>
@@ -1232,13 +1044,6 @@ fn verification_evidence_moves_lamp(evidence: VerificationEvidence) -> Bool {
   }
 }
 
-// THE SUBJECT IS READ THREE WAYS, NOT TWO. AwaitingSelection is an ABSENCE -- the belt has not yet
-// selected a verification window for this head, which is the ordinary state of every freshly
-// captured head, because only the verify step selects one -- so verification is OUTSTANDING, not
-// refused. Unobserved carries the faults (an unaddressable, unreadable or malformed selection, a
-// selection naming another head, a node with no criteria digest). Collapsing the absence into the
-// faults made the handoff read Refused, so the verify obligation was never outstanding and no
-// captured head could ever reach verification (srv1 lab, 2026-11-29).
 type VerificationSubjectObservation
   = VerificationSubjectObserved { subject: VerificationSubject }
   | VerificationSubjectAwaitingSelection
@@ -1249,10 +1054,6 @@ type VerificationReceiptFileSource
   | VerificationReceiptPresent { text: String }
   | VerificationReceiptUnreadable { detail: String }
 
-// v3 adds the executed population as a required member. v2 stays a tag a READER recognizes: the
-// document it names is readable and population-less, which a consumer must be able to tell apart from
-// a v3 receipt whose population says nothing ran -- the two look identical to a reader that counts a
-// list, which is the conflation this node closes.
 data verification_receipt_schema: NonEmptyStr = "roadmap-verification-receipt/v3"
 data verification_receipt_schema_v2: NonEmptyStr = "roadmap-verification-receipt/v2"
 data verification_receipt_schema_v1: NonEmptyStr = "roadmap-verification-receipt/v1"
@@ -1468,10 +1269,6 @@ fn verification_verdict_json(verdict: ValidationVerdict) -> JsonValue {
           key: "cause_detail",
           value: json_string(s: validation_refusal_cause_detail(cause: cause)),
         ),
-        // The cause's FIELDS, beside its kind and its rendering. The rendering is what an operator
-        // reads and the fields are what a reader reconstructs the cause from; neither stands in for
-        // the other (see gunbc.roadmap.roadmap_validation_oracle
-        // validation_refusal_cause_fields for why a rendered sentence is not a cause).
         json_kv(
           key: "cause_fields",
           value: validation_refusal_cause_fields(cause: cause),
@@ -1758,12 +1555,6 @@ fn verification_verdict_decode(doc: JsonValue) -> ValidationVerdict? {
             }
         }
       } else if key == "refused" {
-        // A REFUSAL WITHOUT ITS CAUSE DOES NOT PARSE. The word `refused` is not the fact: the fact is
-        // WHICH refusal, because the remedies fork on it (gunbc.roadmap.roadmap_refused_retry retries
-        // an infrastructure refusal to a bound and leaves every other cause with the operator). A
-        // document that says refused and hands over no cause_kind, or hands over a cause_detail that
-        // is empty, says the first half and hides the half every consumer needs, so it is refused at
-        // the parse rather than passed on for a reader to guess at.
         match verification_receipt_string_member(doc: doc, key: "cause_kind") {
           VerificationReceiptMemberUnreadable { reason: _ } => none
           VerificationReceiptMemberRead { value: cause_kind } =>
@@ -1909,13 +1700,6 @@ fn verification_receipt_text_decode(receipt: String) -> VerificationReceiptTextD
   }
 }
 
-// THE HAND-IN'S POPULATION, AS THE HAND-IN READER ASKS FOR IT. Three answers, and the middle two are
-// the pair the empty list used to collapse: a hand-in that ESTABLISHED nothing ran, and a hand-in whose
-// population could not be read. The first says "there was nothing to run" and the second says "go and
-// find out"; a consumer that reads either as the other is the reader this field exists to stop.
-//
-// The reader is over the same source the belt's verify decision reads, so the two cannot disagree about
-// what is at the address: one asks what the verdict does to the lamp, this asks what executed.
 type HandInExecutedPopulation
   = HandInPopulationRecorded { population: ExecutedPopulation }
   | HandInPopulationAbsent { reason: String }
@@ -1958,8 +1742,6 @@ fn belt_hand_in_executed_population(
   }
 }
 
-// WHETHER A HAND-IN ESTABLISHES THAT NOTHING RAN, and whether it simply could not tell. Both asked of
-// the typed field; neither inferable from the other, which is why they are two functions.
 fn hand_in_population_establishes_nothing_ran(observation: HandInExecutedPopulation) -> Bool {
   match observation {
     HandInPopulationRecorded { population } => executed_population_establishes_nothing_ran(population: population)
@@ -1967,12 +1749,6 @@ fn hand_in_population_establishes_nothing_ran(observation: HandInExecutedPopulat
   }
 }
 
-// THE TWO WAYS A HAND-IN'S POPULATION IS NOT READABLE, both answered here: the hand-in itself is not in
-// shape to answer (the document-level arm), and the hand-in answered and its population says it could
-// not be read (a recorded `population_unreadable`). A reader asking this question must get the same
-// answer from both, or the second one -- the belt's own refused-submission case -- reads as a readable
-// population. The three arms are written out, not folded into a wildcard, because a wildcard is how the
-// second case was almost missed.
 fn hand_in_population_was_unreadable(observation: HandInExecutedPopulation) -> Bool {
   match observation {
     HandInPopulationUnreadable { reason: _ } => true
@@ -2014,14 +1790,6 @@ fn verification_file_evidence_for(
             evidence: VerificationEvidenceV1LegacyExactHead { legacy: legacy },
           }
         VerificationReceiptTextExactHeadWithoutPopulation { legacy } =>
-          // A LEGACY SHAPE, NOT AN UNREADABLE FILE -- but only for the subject it answers. The file was
-          // read, the document parsed, and what it says is that it predates the executed population,
-          // which settles nothing about this head and is the belt's cue to re-establish the receipt.
-          // Reading it as unreadable strands it: the verify-one gate refuses, the re-establishment never
-          // runs, and the address keeps a receipt nothing can act on. Re-establishing it *blind* would be
-          // worse: the belt would overwrite another subject's only witness. So the subject the document
-          // declares is matched, exactly as a current receipt's is, and a mismatch is the foreign-subject
-          // refusal rather than a re-establishment.
           match verification_subject_match(
             expected: expected,
             found: legacy.subject,
@@ -2051,11 +1819,6 @@ fn verification_file_evidence_for(
   }
 }
 
-// WHAT A VERIFICATION ADDRESS HOLDS, as four answers. Absent, unreadable, decoded, and LEGACY-SHAPE
-// are different facts: the third says the address settles the subject, the fourth says a receipt is
-// there, was read, and predates the population this node requires -- so the belt re-runs instead of
-// refusing. Collapsing the fourth into the second makes a re-establishable address look corrupt, and a
-// corrupt address is one nobody re-runs.
 type VerificationFileEvidence
   = VerificationFileAbsent
   | VerificationFileUnreadable { reason: String }

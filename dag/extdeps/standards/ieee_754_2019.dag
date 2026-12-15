@@ -23,17 +23,6 @@ type Ieee754Standard
 
 data ieee_754_2019: Ieee754Standard = Ieee7542019 {}
 
-// Cited upstream: edition-specific anchor above (IEEE Std 754-2019 document id 6210). This module
-// owns standard-governed interchange binary format and default rounding facts only — not gunbc
-// execution receipts.
-
-// IEEE 754 binary64 interchange format: 64-bit double-precision radix-2 floating-point as cited at
-// the anchor.
-// Default rounding attribute roundTiesToEven (round to nearest, ties to even) for binary
-// floating-point arithmetic as cited at the anchor.
-// For binary64 roundTiesToEven interchange addition, triple (1e16, 1.0, 1.0) yields the same left
-// fold 1e16 and right fold 1e16+2 under both the 2008 and 2019 revisions at this locator family —
-// interchange binary addition semantics did not change between them.
 data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   subject: ExternalSubjectRef {
     declaration: DeclarationRef {
@@ -46,10 +35,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// THE BINARY INTERCHANGE FORMAT PARAMETERS, IEEE 754-2019 §3.6 Table 3.5, named by the table's own
-// symbols: k storage width, p precision, emax, w exponent field width, t trailing significand field
-// width. They are Int, not a Nat refinement: which Nat is the integer family's root is an open fork
-// (rostered in gunbc.defork_type_name_census until it was retired on 2026-11-10), and a standard's module must not pick its side by import.
 type BinaryInterchangeFormat {
   k: Int
   p: Int
@@ -62,10 +47,6 @@ data binary32: BinaryInterchangeFormat = BinaryInterchangeFormat { k: 32, p: 24,
 
 data binary64: BinaryInterchangeFormat = BinaryInterchangeFormat { k: 64, p: 53, emax: 1023, w: 11, t: 52 }
 
-// binary64 INHABITS the generic std.approximate_field algebra: these are its parameters, each cited
-// to the clause that fixes it. The Field base (the arithmetic operations of §5.4) is not supplied
-// here; that is the frontier on which a full ApproximateField<FieldOfFractions<Int>> value for
-// binary64 lands, and nothing below pretends to it.
 data binary64_precision: Precision = BinaryPrecision { significand_bits: 53, exponent_bits: 11 }
 
 data binary64_default_rounding: RoundingMode = ToNearestEven
@@ -78,9 +59,6 @@ data binary64_special_values: SpecialValues = SpecialValues {
 
 data binary64_subnormal_policy: SubnormalPolicy = GradualUnderflow
 
-// A fact of this module cited to its clause under the spec's own term. The std vocabulary spells
-// the rounding attribute generically (ToNearestEven); the standard's name for it is
-// roundTiesToEven, and that name lives here, as data on the citation, not as a second variant.
 type Ieee754ClauseCitation {
   citation: FactCitation
   clause: NonEmptyStr
@@ -111,12 +89,6 @@ data ieee_754_2019_clause_citations: List<Ieee754ClauseCitation> = [
   ieee_754_2019_cite(decl_name: "quiet_nan_trailing_significand_leading_bit", clause: "6.2.1", spec_term: "quiet NaN d1")
 ]
 
-// THE ENCODING, §3.4: sign bit S, biased exponent field E (w bits), trailing significand field T
-// (t bits), each field MSB first. The widths are a construction fact of the FORMAT, so the encoding
-// carries the format it was admitted under and binary_interchange_encoding refuses a field whose
-// length disagrees with it. RUNG, stated honestly: mechanically preventable, not structural -- the
-// record constructor stays public and a record-field Length<N> refinement does not exist yet; the
-// next-rung trigger is gunbc.plans.cardinality_refinement (deleted 2026-11-08) P3 (record-field `where Length<N>`).
 type BinaryInterchangeEncoding {
   format: BinaryInterchangeFormat
   s: Bit
@@ -144,8 +116,6 @@ fn binary_interchange_encoding(format: BinaryInterchangeFormat, s: Bit, e: List<
   }
 }
 
-// A field read as the unsigned integer its bits spell MSB first. The widest field is t = 52 for
-// binary64, inside Int's range; this is the whole of the arithmetic the module does.
 fn bit_field_value(bits: List<Bit>) -> Int {
   bits |> fold(init: 0, f: (acc, b) => if b { acc * 2 + 1 } else { acc * 2 })
 }
@@ -158,13 +128,10 @@ fn bit_field_all_zeros(bits: List<Bit>) -> Bool {
   bits |> all(b => b == false)
 }
 
-// §6.2.1: a quiet NaN's trailing significand field has its first bit d1 = 1, a signaling NaN's
-// d1 = 0. MSB first, d1 is set exactly when the field's value exceeds half its all-ones value.
 fn quiet_nan_trailing_significand_leading_bit(t: List<Bit>) -> Bool {
   bit_field_value(t) * 2 > (t |> fold(init: 0, f: (acc, _b) => acc * 2 + 1))
 }
 
-// §5.7.2 class(x): the ten classes under the standard's own names.
 type Ieee754Class
   = SignalingNaN
   | QuietNaN
@@ -205,18 +172,10 @@ fn is_zero(x: BinaryInterchangeEncoding) -> Bool {
   bit_field_all_zeros(x.e) && bit_field_all_zeros(x.t)
 }
 
-// §5.11: every pair of operands stands in exactly one of four relations. Unordered is the
-// standard's answer when either operand is a NaN, and it is the ONLY answer a NaN operand gets:
-// an Ordering is produced solely for non-NaN operands, so no caller can read a NaN as ordered.
-// This is compareQuiet's relation, NOT totalOrder (§5.10), which orders NaNs by sign and payload
-// and is not implemented here.
 type ComparisonRelation
   = Ordered { ordering: Ordering }
   | Unordered
 
-// Non-NaN operands of one format: +0 and -0 are equal (§5.11); otherwise negative precedes
-// positive, and within one sign the magnitude order IS the lexicographic order of (E, T) -- which
-// places infinity (E all ones) above every finite value without a special case.
 fn compare_quiet(a: BinaryInterchangeEncoding, b: BinaryInterchangeEncoding) -> ComparisonRelation {
   if is_nan(a) || is_nan(b) {
     Unordered

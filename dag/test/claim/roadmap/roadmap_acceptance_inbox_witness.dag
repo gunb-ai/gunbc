@@ -66,11 +66,6 @@ fn revocation_of(receipt: RoadmapAcceptanceReceipt) -> RoadmapAcceptanceEvent {
   }
 }
 
-// For the histories THIS FILE BUILDS BY HAND: this log retires nothing, a fact the claim itself
-// established, so it travels as a Loaded empty set rather than a refusal. Claims over the shared carrier
-// take the carrier's own retired set (receipt_continuity_acceptance_carrier_retired_ids) instead: its last
-// line is a remains-superseded revocation, and an empty set there is a contradicted fixture that the
-// frontier law refuses.
 fn no_retired_nodes() -> RoadmapRetiredNodeIds {
   RetiredNodeIdsLoaded { ids: [] }
 }
@@ -90,7 +85,6 @@ fn drifted_copy(receipt: RoadmapAcceptanceReceipt) -> RoadmapAcceptanceReceipt {
   }
 }
 
-// RED CONTROL: a refused load is a typed refusal, never an empty inbox.
 test fn witness_inbox_load_refused_is_refused_not_empty() -> Bool {
   match roadmap_acceptance_inbox(
     history: RoadmapAcceptanceEventHistoryLoadRefused { detail: "tail unreadable" },
@@ -101,8 +95,6 @@ test fn witness_inbox_load_refused_is_refused_not_empty() -> Bool {
   }
 }
 
-// RED CONTROL: a fabricated history whose events do not replay (revocation of a receipt never
-// recorded: the inadmissible merge) refuses rather than showing an empty inbox.
 test fn witness_inbox_unreplayable_history_is_refused_not_empty() -> Bool {
   match transport_receipt() {
     Absent => false
@@ -117,7 +109,6 @@ test fn witness_inbox_unreplayable_history_is_refused_not_empty() -> Bool {
   }
 }
 
-// POSITIVE CONTROL: with the replayed live receipt, that node is absent from rows and others remain.
 test fn witness_inbox_live_receipt_removes_node_from_rows() -> Bool {
   match roadmap_acceptance_inbox(
     history: fixture_history(),
@@ -129,7 +120,6 @@ test fn witness_inbox_live_receipt_removes_node_from_rows() -> Bool {
   }
 }
 
-// A revoked receipt returns the node to rows, carrying the revoked receipt as prior.
 test fn witness_inbox_revoked_receipt_reappears_with_prior() -> Bool {
   match transport_receipt() {
     Absent => false
@@ -153,13 +143,6 @@ test fn witness_inbox_revoked_receipt_reappears_with_prior() -> Bool {
   }
 }
 
-// RED CONTROL: criteria edited on an accepted node (live receipt digest no longer matches) refuses THAT
-// NODE, not the inbox (operator ruling 2026-12-06: a mismatched live receipt refuses its node, not the
-// plan). The inbox still projects; the drifted node is not accepted, so it stays a row, and its status is
-// InboxReceiptMismatched -- never InboxAwaiting, which would invite a second receipt beside the stale one.
-// The retired set is the carrier's own, so the ONE defect in the history is the drifted digest: a claim
-// that passed because the frontier law refused an unmet retirement would be testing a different defect.
-// Before the ruling this history refused the whole inbox, and this claim asserted that refusal.
 test fn witness_inbox_stale_live_receipt_refuses_its_row_not_the_inbox() -> Bool {
   match transport_receipt() {
     Absent => false
@@ -188,13 +171,6 @@ test fn witness_inbox_stale_live_receipt_refuses_its_row_not_the_inbox() -> Bool
   }
 }
 
-// A NODE THE LOG RETIRES LEAVES THE INBOX, THE WAY AN ACCEPTED NODE DOES
-// (gunbc.design_ruling::plans_reset_and_audit_recommendations_2026_11_08). Two projections of the SAME
-// events, differing only in the log's retired set: the row stands in one arm and is gone in the other, and
-// exactly one row is lost. The node is taken from a frontier row the projection itself produced rather than
-// hand-named, because every node the carrier names by hand is accepted or already retired -- naming one of
-// those would ask the projection to remove a row it never had, which proves nothing. An empty inbox fails
-// the claim outright, so it cannot be satisfied by a projection that simply shows nothing.
 test fn witness_a_node_the_log_retires_leaves_the_inbox() -> Bool {
   match roadmap_acceptance_inbox(
     history: fixture_history(),

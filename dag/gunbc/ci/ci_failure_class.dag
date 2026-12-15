@@ -96,9 +96,6 @@ fn infra_signature_match_substring(sig: InfraSignature) -> String {
   }
 }
 
-// The CommandNotFound limitation is CITED by its ledger identity, not read from the row: a ledger
-// row is a design record, so this module (reached by the CI spec, heal and the generated-artifact
-// gate) does not import it. test.claim.ci.ci_failure_class_witness joins this spelling to the row.
 fn infra_signature_origin(sig: InfraSignature) -> String {
   match sig {
     ResourceTemporarilyUnavailable => "extdeps.runtime.errno (POSIX EAGAIN, errno 11)"
@@ -152,33 +149,6 @@ fn reason_matches_infra_signature(reason: String, sig: InfraSignature) -> Bool {
   string_contains(s: reason, pattern: infra_signature_match_substring(sig: sig))
 }
 
-// PURE BOOTSTRAP RECEIPT and a recorded SINGLE-AUTHORITY FORK (review 45261 asked for the receipt;
-// verifying it surfaced the fork). THIS module is the authority: InfraSignature is a closed sum
-// whose match text is DERIVED from cited upstream models — errno_strerror(EAGAIN),
-// spawn_outcome_log_fragment(SpawnFailed), the sccache fragments,
-// runner_lifecycle_log_fragment(ShutdownReceived) — each carrying an infra_signature_origin naming
-// where the text comes from, and an infra_signature_site saying whether it is build-log or
-// job-signal text. THE FORK: claim_executor.rs falsifier_failure_mode carries a hand-typed
-// substring list covering the same concept, and THAT is the one that runs. classify_failure_reason
-// below has no production consumer at all — only witness tests reach it — so the grounded authority
-// is inert while the ungrounded copy is live, which is the coverage-by-illusion tier DESIGN section
-// 6 names. WHAT THE SEED ADDS in the change carrying this note: an InfraFault sum recording a fault
-// the walk OBSERVES structurally (a claim thread panic, from handle.join() returning Err) plus the
-// field carrying it, replacing a format!-then-contains round-trip through the walk's own rendered
-// line; that fault is the walk's own observation and is NOT a signature this module models, so it
-// is not a second fork of this roster. WHAT IT DOES NOT ADD: no new substring authority — an
-// earlier revision deleted the failed-to-spawn arm from the seed list on surface-local evidence and
-// was retracted, because editing one side of a fork widens divergence instead of closing it.
-// DEFERRED TO: the v1 exit finish line ZeroHandMaintainedRust, roadmap node
-// v1-zero-hand-maintained-rust (gunbc.v1.v1_deletion_plan v1_exit_finish_lines). CONCRETE DISSOLUTION,
-// and it is the fork closure rather than a generic seed deletion: falsifier_failure_mode consumes
-// this module — the seed resolving it and calling classify_failure_reason, the way claim_executor
-// USED TO resolve gunbc.floor_component_receipt through write_floor_component_receipt_at (true
-// from #7467 on 2026-07-30 until #9228 deleted that function on 2026-08-25; the receipt pair
-// itself was deleted 2026-09-01, so the comparison is kept in the past tense as the worked
-// precedent it still is, not as a live route) — at which point the hand-typed list is deleted,
-// classify_failure_reason gains its first production consumer, and the site axis (build-log versus
-// job-signal text) becomes decidable at the call site instead of being flattened away.
 fn classify_failure_reason(reason: String) -> FloorFailureClass {
   fold(verdict_infra_signatures, init: Structural { reason: reason }, f: fn(acc, sig) {
     match acc {
@@ -208,10 +178,6 @@ fn posix_shell_invocation_infra(code: Int) -> InfraSignature? {
     }
   }
 }
-
-// 127 stays Infra as an honest-wide arm: the exit cannot distinguish eviction, misnaming, and
-// wrapper mangle. The class, specimen (review 63442), and next-rung trigger live on
-// gunbc.recurring_failure_mode.command_not_found_exit_cannot_distinguish_eviction_from_misnaming.
 
 
 fn classify_failure_exit(code: Int, reason: String) -> FloorFailureClass {
@@ -560,11 +526,6 @@ fn floor_attempt_receipt_write_stmts() -> List<Node> {
   )
 }
 
-// GitHub Actions RunStep with `shell: none` invokes `bash -e {0}`. Errexit plus `set -o pipefail`
-// would abort the step on a failing pipeline before GUNBC_FLOOR_EXIT is assigned and before
-// floor_attempt_receipt_write_stmts run, so finalize would publish class=unobserved on the
-// failure path this wrap exists to classify. Disable ambient errexit first; the inner `sh -e -c`
-// still fails the command; pipefail still puts the pipeline status in $?; then write and exit.
 fn wrap_disable_github_errexit_stmt() -> Node {
   bash_build_command_with_words(
     words: [
@@ -609,11 +570,6 @@ fn wrap_command_with_floor_attempt_receipt_stmts(command: String) -> List<Node> 
           ]
         )
       ),
-      // The attempt's status, through the row that owns `$?` -- see
-      // bash_build_word_exit_status. It was `bash_build_word_var(name: "?")`, which the
-      // checked variable row rightly refuses: `?` is not a name. The refusal used to fall
-      // through to this module's error-script fallback, i.e. a floor attempt that never
-      // ran its command and reported a failure.
       bash_build_assign(name: "GUNBC_FLOOR_EXIT", value: bash_build_word_exit_status())
     ],
     concat(

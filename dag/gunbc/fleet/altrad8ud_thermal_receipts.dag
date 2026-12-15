@@ -13,26 +13,6 @@ import gunbc.fleet.fleet_host_identity {
 import gunbc.bmc.altrad8ud_fan_program { FanHost, altrad8ud_fan_hosts }
 import gunbc.bmc.altrad8ud_rail_power { DimmTemperature, HostRailPowerObservation, RailPowerObserved, RailPowerRefused }
 
-// THE RECORDED RUNS OF gunbc.bmc.altrad8ud_rail_power altrad8ud_rail_power_observe: each ALTRAD8UD board's DIMM and SoC
-// temperatures with the regulator power that loads them, one session per board, stamped by the observer's clock.
-// These are RECEIPTS in the observing (fleet) layer, never facts of the board or the DIMM (gunbc.design_argument
-// external_upstreams).
-//
-// A RUN IS THE INSTRUMENT'S, NOT THIS FILE'S. Each run below carries the report the instrument wrote, committed
-// verbatim under artifacts/bmc/ with its sha256, and the head the instrument ran at. The observations are that
-// report's lines in the instrument's own type (HostRailPowerObservation), so a row here that disagreed with its report
-// would be a transcription defect, detectable by re-rendering the row with the instrument's observation_line and
-// comparing it to the artifact. No row is authored from anything but a report.
-//
-// WHAT A RUN IS EVIDENCE OF, AND WHAT IT IS NOT: a run under whatever work the fleet was carrying is a BASELINE, not
-// a worst case. Every run says which in `load`. The worst-case receipt is the run gunbc.plans.host_thermal_operating_point
-// section 7a designs, which needs operator approval per host and has not been run.
-//
-// CONSUMER, A DECLARED FRONTIER: cut 1's per-host DIMM constraint and P3's rise and time constant in
-// gunbc.plans.host_thermal_operating_point. That selection has not landed. TRIGGER: the cut 1 selection reads a host's
-// DIMM evidence from these runs. Until then the witness test.claim.fleet.altrad8ud_thermal_receipts_witness reads them,
-// and it checks only that each run covers every ALTRAD8UD board and every populated slot.
-
 type ThermalLoadKind
   = UnchosenLoadBaseline { load: NonEmptyStr }
   | WorstCaseStep { step: NonEmptyStr }
@@ -45,9 +25,6 @@ type AltraThermalRun {
   observations: List<HostRailPowerObservation>
 }
 
-// A RUN COVERS THE FLEET when every board the fan program drives has an OBSERVED line in it, and that line carries every
-// slot the board's row names as populated -- an identity join on host and slot, never a count. A refused line covers
-// nothing: it is the instrument saying it did not read.
 fn observation_covers(o: HostRailPowerObservation, host: FanHost) -> Bool {
   match o {
     RailPowerObserved { host: h, observed_at: _, core_vrd: _, soc_vrd: _, dimm_vrs: _, soc_temperature: _, dimm_temperatures: dimms } =>
@@ -70,9 +47,6 @@ fn dimm(slot: NonEmptyStr, c: Int) -> DimmTemperature {
   DimmTemperature { slot: slot, temperature: celsius(count: c) }
 }
 
-// THE FIRST RUN, 2026-12-08 about 04:31 to 04:32 UTC, from this repository's head 8ea259933bd (the commit that taught the
-// instrument to read temperatures). Exit 0: every board's every sensor read. The run's stderr, showing one
-// openbmc.PasswordSshTransport.SensorValue per sensor, is beside the report as run.log.
 data altrad8ud_thermal_run_2026_12_08: AltraThermalRun = AltraThermalRun {
   ran_at_head: "8ea259933bd",
   report_path: "artifacts/bmc/altrad8ud-thermal-load-2026-12-08/report.txt",
@@ -129,5 +103,4 @@ data altrad8ud_thermal_run_2026_12_08: AltraThermalRun = AltraThermalRun {
   ],
 }
 
-// Every recorded run, oldest first. A new run is a new row here, beside its own report, never an edit to an old one.
 data altrad8ud_thermal_runs: List<AltraThermalRun> = [altrad8ud_thermal_run_2026_12_08]

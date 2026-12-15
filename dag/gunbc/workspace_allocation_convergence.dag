@@ -16,8 +16,6 @@ import gunbc.workspace_allocation_store {
   workspace_read_owner, workspace_owner_key, workspace_allocation_json, workspace_allocation_coherent, workspace_allocation_store }
 import gunbc.workspace_reservation_record { WorkspaceReservationPlan }
 
-// The selected host observes its own hold root. A matching path on another host is never the
-// same authority. The global owner head supplies desired state and immutable incarnation intent.
 type WorkspaceConvergenceBasis sole_constructor {
   host: NonEmptyStr,
   owner: PrincipalRef,
@@ -72,8 +70,6 @@ fn workspace_convergence_basis(snapshot: WorkspaceOwnerSnapshot, idempotency_key
   }
 }
 
-// FleetConvergeRequest folds these rows into its existing member fingerprint and bundle digest.
-// Any changed desired head, selected host, hold root, grant or incarnation invalidates the plan.
 fn workspace_convergence_baseline_rows(basis: WorkspaceConvergenceBasis) -> List<String> {
   [
     concat("workspace-owner-head:", basis.owner_key as String),

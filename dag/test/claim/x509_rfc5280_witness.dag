@@ -27,12 +27,6 @@ import extdeps.standards.webauthn_authenticator_data { AuthenticatorDataDecoded,
 import extdeps.apple.app_attest { apple_app_attestation_root_ca_pem, apple_app_attestation_root_ca_sha256_hex, app_attest_nonce_extension_oid, app_attest_nonce_extension_context_tag }
 import extdeps.apple.app_attest_sample_ios_14_4 { sample_attestation_octets, sample_assertion_octets, sample_client_data_hash_b64 }
 
-// THE X.509 READER'S INHABITANCE CLAIMS run over the two certificates inside Apple's real
-// attestation object and over Apple's published root: what the reader establishes is compared
-// to facts openssl reads from the same bytes (recorded beside each claim) and to facts the
-// object carries elsewhere (the credential key, the nonce). Designed DER refusals are claimed
-// beside them so the reader's walls are exercised where a certificate cannot exercise them.
-
 fn x5_member_octets(v: CborValue, key: String) -> List<Int> {
   match cbor_map_unique_text_member(v: v, key: key) {
     CborMemberFound { value: m } =>
@@ -89,10 +83,6 @@ fn sample_root() -> X509Certificate? {
   }
 }
 
-// openssl on x5c[0]: Signature Algorithm ecdsa-with-SHA256, ASN1 OID prime256v1, serial
-// 01772f29f748, Issuer CN=Apple App Attestation CA 1, notBefore 210122121335Z, notAfter
-// 210125121335Z; the SPKI point is 65 octets and IS the credential public key the authData
-// carries as a COSE key (Apple's step 4 reads the key from this certificate).
 test fn the_sample_leaf_reads_as_openssl_reads_it() -> Bool {
   match sample_leaf() {
     Absent => false
@@ -131,8 +121,6 @@ test fn the_sample_leaf_reads_as_openssl_reads_it() -> Bool {
   }
 }
 
-// Apple's steps 2 and 3 on real bytes: the nonce in extension 1.2.840.113635.100.8.2 -- DER
-// SEQUENCE { [1] { OCTET STRING } } -- equals SHA-256(authData || clientDataHash).
 fn nonce_of(leaf: X509Certificate) -> List<Int> {
   match x509_extension(cert: leaf, oid: app_attest_nonce_extension_oid as String) {
     X509ExtensionFound { extension: x } =>
@@ -167,9 +155,6 @@ test fn the_sample_nonce_extension_is_sha256_of_auth_data_and_client_data_hash()
   }
 }
 
-// openssl on x5c[1]: Signature Algorithm ecdsa-with-SHA384, ASN1 OID secp384r1, Subject
-// CN=Apple App Attestation CA 1. Its subject Name is byte-equal to the leaf's issuer Name -- the
-// chain join RFC 5280 §7.1 admits by exact DER match -- and its key is a 97-octet P-384 point.
 test fn the_sample_ca_chains_from_the_leaf() -> Bool {
   match sample_leaf() {
     Absent => false
@@ -189,10 +174,6 @@ test fn the_sample_ca_chains_from_the_leaf() -> Bool {
   }
 }
 
-// The pinned root decodes from its PEM: self-signed (subject == issuer), serial
-// 0bf3be0ef1cdd2e0fb8c6e721f621798, secp384r1, ecdsa-with-SHA384, notAfter 450315000000Z -- a
-// UTCTime whose YY=45 reads 2045 under §4.1.2.5.1, which the carried arm makes checkable rather
-// than guessed -- and it is the CA's issuer, which is what step 1's chain terminates on.
 test fn the_pinned_root_is_the_sample_cas_issuer() -> Bool {
   match sample_root() {
     Absent => false
@@ -216,8 +197,6 @@ test fn the_pinned_root_is_the_sample_cas_issuer() -> Bool {
   }
 }
 
-// THE PINNED ROOT'S IDENTITY IS COMPUTED, NOT READ FROM PROSE: SHA-256 over the DER the PEM rows
-// decode to equals the digest row beside them, so an edited row reds here.
 test fn the_pinned_root_der_hashes_to_its_digest_row() -> Bool {
   match pem_decode(text: apple_app_attestation_root_ca_pem(), label: pem_certificate_label) {
     PemRefused { cause: _ } => false
@@ -225,10 +204,6 @@ test fn the_pinned_root_der_hashes_to_its_digest_row() -> Bool {
   }
 }
 
-// A Certificate SEQUENCE with a fourth child (the real leaf's three plus a NULL appended inside
-// the outer length), and an AlgorithmIdentifier with a third child, refuse rather than being read
-// positionally: the outer length octets are 0x82 0x02 0xf5 = 757, rewritten to 759 for the two
-// appended octets.
 test fn extra_children_refuse() -> Bool {
   let leaf = sample_x5c(i: 0)
   let with_null = concat(concat(leaf |> take(2), [2, 247]), concat(leaf |> skip(4), [5, 0]))
@@ -238,11 +213,6 @@ test fn extra_children_refuse() -> Bool {
   }
 }
 
-// §4.2 FORBIDS TWO INSTANCES OF ONE EXTENSION: the real leaf with its keyUsage extension (16
-// octets at 405) spliced in twice, the three enclosing lengths rewritten -- [3] 0x81ff -> 0x820110
-// and the extensions SEQUENCE 0x81fc -> 0x82010c (each header one octet wider), TBS 0x027b ->
-// 0x028d, outer 0x02f5 -> 0x0307 -- decodes as DER and refuses X509ExtensionDuplicated for
-// 2.5.29.15 when that extension is looked up.
 test fn a_duplicated_extension_refuses_on_lookup() -> Bool {
   let leaf = sample_x5c(i: 0)
   let key_usage = leaf |> skip(405) |> take(16)
@@ -260,9 +230,6 @@ test fn a_duplicated_extension_refuses_on_lookup() -> Bool {
   }
 }
 
-// ECDSA-Sig-Value: the assertion's 70-octet DER signature renders as 64 fixed octets at width
-// 32; the leaf's signature (a P-384 CA signed it) renders as 96 at width 48; the same assertion
-// signature at width 16 refuses as too wide rather than truncating a component.
 test fn ecdsa_sig_values_render_fixed_width_or_refuse() -> Bool {
   let assertion_sig = match cbor_decode_document(octets: sample_assertion_octets) {
     CborDocumentDecoded { value: v } => x5_member_octets(v: v, key: "signature")
@@ -287,8 +254,6 @@ test fn ecdsa_sig_values_render_fixed_width_or_refuse() -> Bool {
   }
 }
 
-// CONTROL over real bytes: the leaf with its last octet dropped refuses (a truncated signature
-// BIT STRING), and with one appended refuses as trailing.
 test fn a_cut_or_extended_leaf_refuses() -> Bool {
   let leaf = sample_x5c(i: 0)
   match decode_certificate(octets: leaf |> take(count(leaf) - 1)) {
@@ -302,10 +267,6 @@ test fn a_cut_or_extended_leaf_refuses() -> Bool {
   }
 }
 
-// DESIGNED DER REFUSALS (X.690 §8.1.3.6, §10.1, §8.1.2.4, §8.6.2.3, §8.3): an indefinite length; a
-// long form carrying 5 (not minimal); a high tag number; a BIT STRING with 3 unused bits; an
-// INTEGER with a redundant leading zero; an INTEGER with the sign bit set (negative, not
-// admitted); a BIT STRING with no contents octet at all.
 test fn der_walls_refuse_by_name() -> Bool {
   let indefinite = match der_read_element(octets: [48, 128, 0, 0], at: 0) {
     DerRefused { cause: DerIndefiniteLengthRefused { at: 1 } } => true
@@ -350,9 +311,6 @@ test fn der_walls_refuse_by_name() -> Bool {
   indefinite && not_minimal && high_tag && unused_bits && leading_zero && negative && empty_bits
 }
 
-// POSITIONAL READS ASSERT THEIR TYPE: the real leaf with its serialNumber's INTEGER tag (0x02,
-// at offset 13: outer header 4, TBS header 4, [0] version 5) rewritten to OCTET STRING refuses
-// as a tag mismatch at that offset rather than reading the octets as a serial.
 test fn a_tbs_field_of_the_wrong_type_refuses_by_position() -> Bool {
   let leaf = sample_x5c(i: 0)
   let mutated = concat(leaf |> take(13), concat([4], leaf |> skip(14)))
@@ -362,9 +320,6 @@ test fn a_tbs_field_of_the_wrong_type_refuses_by_position() -> Bool {
   }
 }
 
-// The OID decoder on Apple's nonce OID as DER (06 09 2a 86 48 86 f7 63 64 08 02); the same OID
-// with its 0x86 0x48 subidentifier padded to 0x80 0x86 0x48 (one value, a second encoding,
-// X.690 §8.19.2) REFUSES as malformed rather than decoding to the same dotted string.
 test fn oid_decoding_renders_dotted_and_refuses_a_padded_subidentifier() -> Bool {
   let octets = [6, 9, 42, 134, 72, 134, 247, 99, 100, 8, 2]
   let padded = [6, 10, 42, 128, 134, 72, 134, 247, 99, 100, 8, 2]
@@ -385,20 +340,6 @@ test fn oid_decoding_renders_dotted_and_refuses_a_padded_subidentifier() -> Bool
   }
 }
 
-// AN OID ARC IS BOUNDED BEFORE IT IS FOLDED. X.690 §8.19.2 sets no ceiling on a subidentifier's
-// value, so an unbounded fold turns an arc's octets into a number this module cannot carry: Int is
-// exact only to 2^53, so a long enough arc yields an arc that is not the number it names, and the
-// dotted string -- the name every RFC 5280 and IANA comparison in this tree is made against --
-// becomes a name nothing outside the parser can have produced. No registry any consumer names here
-// reaches 2^32: the largest arc in Apple's own certificates is 113635 (their nonce OID,
-// 1.2.840.113635.100.8.2, claimed above). So an arc over 4294967295 refuses at the element as
-// malformed, decided BEFORE the accumulate step's multiply rather than after it.
-// THE BRACKET IS THE CLAIM: 06 06 2A 8F FF FF FF 7F (1.2.4294967295, the largest admitted arc)
-// reads dotted, and 06 06 2A 90 80 80 80 00 (1.2.4294967296, exactly one past it) refuses. A bound
-// off by one reds one arm or the other; a bound checked after the multiply is not what the arms
-// establish, since both arcs then carry the same digits through the fold. A third input,
-// 06 08 2A 81 80 80 80 80 80 80 00 (1.2.4398046511104, 2^42, an arc no registry names), refuses too:
-// the refusal is a bound on the value, not a limit on how many octets the fold will walk.
 test fn an_over_long_oid_arc_refuses_before_the_fold_carries_it() -> Bool {
   let at_bound = [6, 6, 42, 143, 255, 255, 255, 127]
   let one_past = [6, 6, 42, 144, 128, 128, 128, 0]
@@ -427,15 +368,6 @@ test fn an_over_long_oid_arc_refuses_before_the_fold_carries_it() -> Bool {
   }
 }
 
-// THE PRIMITIVE/CONSTRUCTED BIT IS ENFORCED IN BOTH DIRECTIONS. A DER element's identifier carries
-// the form as well as the class and tag number (§8.1.2: bit 6 distinguishes constructed from
-// primitive), so the same value has two encodings unless the form is asserted alongside the tag --
-// and the exploit that form-checking exists to stop is the permissive one: a container the reader
-// expects to find constructed supplied as a PRIMITIVE, which is how a Certificate SEQUENCE mutated
-// 0x30 -> 0x10 (the exact reported mutation) used to be read as a SEQUENCE whose children were then
-// read out of the signed bytes. Both directions refuse here, and each names which form it wanted:
-// expected: true is the constructed wall, expected: false the primitive one. A reader that dropped
-// either comparison reds exactly one arm.
 test fn the_constructed_bit_refuses_in_both_directions() -> Bool {
   let leaf = sample_x5c(i: 0)
   let primitive_certificate = concat([16], leaf |> skip(1))
@@ -454,8 +386,6 @@ test fn the_constructed_bit_refuses_in_both_directions() -> Bool {
   }
 }
 
-// A certificate whose outer signatureAlgorithm disagrees with the TBS's refuses by name: built by
-// swapping the outer OID's last octet in the real leaf (ecdsa-with-SHA256 .2 -> ecdsa-with-SHA384 .3).
 test fn an_outer_algorithm_disagreeing_with_the_tbs_refuses() -> Bool {
   let leaf = sample_x5c(i: 0)
   match der_read_document(octets: leaf) {
@@ -479,9 +409,6 @@ test fn an_outer_algorithm_disagreeing_with_the_tbs_refuses() -> Bool {
   }
 }
 
-// DER ADMITS ONE ENCODING OF A DEFAULTED COMPONENT (X.690 §11.5): the real leaf with its
-// basicConstraints `critical TRUE` octet (0xff at offset 400) rewritten to 0x00 -- an explicit
-// FALSE, which DER must omit -- refuses as X509ExtensionDefaultEncoded at that octet's element.
 test fn an_explicit_default_critical_refuses() -> Bool {
   let leaf = sample_x5c(i: 0)
   let mutated = concat(leaf |> take(400), concat([0], leaf |> skip(401)))
@@ -491,9 +418,6 @@ test fn an_explicit_default_critical_refuses() -> Bool {
   }
 }
 
-// The PEM reader refuses a text without the BEGIN line; two concatenated certificate blocks; a
-// private-key block before the certificate (text outside the block, at its line); and an END
-// before its BEGIN.
 test fn pem_refuses_anything_but_exactly_one_block() -> Bool {
   let root = apple_app_attestation_root_ca_pem()
   match pem_decode(text: "MIIC\n-----END CERTIFICATE-----\n", label: pem_certificate_label) {
@@ -514,11 +438,6 @@ test fn pem_refuses_anything_but_exactly_one_block() -> Bool {
   }
 }
 
-// THE TIME CROSSES TO TEXT ONLY AS ASCII (X.680 sections 46-47: UTCTime/GeneralizedTime are
-// VisibleString). Supplied DER at the read_time interface, one element each: a UTCTime whose
-// second value octet is 0xB2 (Latin-1 superscript two, not a digit and not ASCII) REFUSES naming
-// offset 1 and the octet; the same element with ASCII '2' (0x32) reads its text. The real-path
-// inhabitance is the_sample_leaf_reads_as_openssl_reads_it, whose validity goes through read_time.
 test fn a_non_ascii_time_octet_refuses_and_an_ascii_time_reads() -> Bool {
   let red = [23, 3, 50, 178, 90]
   let green = [23, 3, 50, 50, 90]

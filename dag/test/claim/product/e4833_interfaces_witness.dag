@@ -1,9 +1,5 @@
 module test.claim.product.e4833_interfaces_witness
 
-// THE E4833'S INTERFACES AND THE ONE QUESTION THEY ANSWER: which tool reaches the held card through which
-// position, and what is owed first. Each claim below runs the fold on the real rows and, where the claim
-// is a refusal, on the same rows with one fact changed, so a fold that ignored that fact would go red.
-
 import std.types { Bool, List, NonEmptyStr }
 import std.nat { Nat }
 import std.optional { Absent, Present }
@@ -37,7 +33,6 @@ fn tool_eq(a: HostTool, b: HostTool) -> Bool {
   }
 }
 
-// Reached by this tool with exactly this many figures owed first.
 fn reached_owing(access: UnitAccess, tool: HostTool, owed: Nat) -> Bool {
   match access {
     Reachable { tool: t, owed: o } => tool_eq(a: t, b: tool) && count(o) == owed,
@@ -63,8 +58,6 @@ fn on_held_card(i: E4833Interface) -> UnitAccess {
   access_on_card(i: i, record: unit_a_record)
 }
 
-// The held card's record with the reading at one position removed: the same card as if that position
-// had nothing to report.
 fn without_reading(record: CardInterfaceRecord, designator: Designator) -> CardInterfaceRecord {
   CardInterfaceRecord {
     card: record.card,
@@ -100,9 +93,6 @@ fn auto_power_on_is(setting: AutoPowerOn?, enabled: Bool) -> Bool {
   }
 }
 
-// J20's receptacle is gone on the held card: the way in is blocked there, and the refit names J19, the
-// fitted receptacle on the same card. The same card with J20 fitted is reached by a micro-USB data
-// cable, owing only what the FT4222H gives a host.
 test fn the_held_cards_j20_is_blocked_and_refits_like_j19() -> Bool {
   match on_held_card(i: e4833_ft4222_usb) {
     BlockedOnThisCard { reason, refit_like } => designator_eq(a: refit_like, b: designator_of(verbatim: "J19")),
@@ -114,15 +104,10 @@ test fn the_same_card_with_j20_fitted_is_reached_by_a_micro_usb_data_cable() -> 
   reached_owing(access: access_on_card(i: e4833_ft4222_usb, record: without_reading(record: unit_a_record, designator: designator_of(verbatim: "J20"))), tool: MicroUsbDataCable, owed: 1)
 }
 
-// J16's print names the Aardvark, so its pitch and positions are the Aardvark's, cited to Total Phase.
-// The print is not clearance to connect: the card's wiring against that assignment, its logic level and
-// what it does with the two target-power positions are owed before an adapter drives it.
 test fn j16_takes_an_i2c_spi_adapter_and_owes_wiring_level_and_target_power() -> Bool {
   reached_owing(access: on_held_card(i: e4833_aardvark), tool: I2cSpiHostAdapter, owed: 3)
 }
 
-// No position that a tool can drive is cleared by its print alone: every way in on the held card owes
-// at least one reading.
 test fn no_way_in_is_cleared_by_its_print_alone() -> Bool {
   all(e4833_interfaces, i => match on_held_card(i: i) {
     Reachable { tool, owed } => count(owed) > 0,
@@ -141,8 +126,6 @@ test fn the_aardvark_positions_are_the_manuals() -> Bool {
     && is_pair(xs: positions_carrying(connector: aardvark_target_connector, signal: TargetPowerOrNoConnect), a: 4, b: 6)
 }
 
-// The consoles. J2 owes only its RJ45 pin assignment; J4, four open pins with no key, owes its level,
-// its assignment and its pitch; J19 owes what it enumerates as.
 test fn j2_is_an_rs232_console_owing_its_rj45_assignment() -> Bool {
   reached_owing(access: on_held_card(i: e4833_rs232), tool: Rs232ConsoleCable, owed: 1)
 }
@@ -155,15 +138,11 @@ test fn j19_is_reached_by_a_micro_usb_data_cable_owing_what_it_enumerates_as() -
   reached_owing(access: on_held_card(i: e4833_pm342_usb), tool: MicroUsbDataCable, owed: 1)
 }
 
-// J7 on the held card owes one more figure than the design does: whether its missing pin is the maker's
-// key. A card with nothing to report at J7 owes only the design's three.
 test fn j7_on_the_held_card_owes_whether_its_missing_pin_is_the_key() -> Bool {
   reached_owing(access: on_held_card(i: e4833_jtag), tool: JtagProbe, owed: 4)
     && reached_owing(access: access_on_card(i: e4833_jtag, record: without_reading(record: unit_a_record, designator: designator_of(verbatim: "J7"))), tool: JtagProbe, owed: 3)
 }
 
-// Power, fans, the RTC cell, the jumper, the module socket and the M.2 socket are not ways in; J9 to J11
-// carry no print, and say their function is unread rather than vanishing from the list.
 test fn power_fans_rtc_jumper_and_sockets_are_not_ways_in() -> Bool {
   not_a_way_in(access: on_held_card(i: e4833_dc_input_position))
     && not_a_way_in(access: on_held_card(i: e4833_fan1))
@@ -174,10 +153,6 @@ test fn power_fans_rtc_jumper_and_sockets_are_not_ways_in() -> Bool {
     && not_a_way_in(access: on_held_card(i: e4833_nvme))
 }
 
-// J5 IS WHAT ITS PRINT SAYS, WHATEVER A CARD HAS BEEN SEEN TO TAKE THERE. The row reads "BMC" at a module
-// socket. The held card's record holds three fittings of J5, two of them with a module; the row's
-// function and what the access fold answers for J5 are the same for that record and for the same card
-// with no fitting on record at all. A fitting is the card's observation and promotes nothing.
 test fn a_module_seen_in_j5_leaves_the_print_row_as_printed() -> Bool {
   let no_fittings = with_fittings(record: unit_a_record, fittings: [])
   count(e4833_bmc_socket.print) == 1 && any(e4833_bmc_socket.print, p => p == "BMC")
@@ -188,10 +163,6 @@ test fn a_module_seen_in_j5_leaves_the_print_row_as_printed() -> Bool {
     && not_a_way_in(access: access_on_card(i: e4833_bmc_socket, record: no_fittings))
 }
 
-// THE HELD CARD'S RAILS WAIT ON A MODULE IN J5: down with nothing fitted, up with the first module. The
-// second module left them down, which is that module's failure to start this card and changes nothing.
-// Without the empty-socket reading the dependence is not shown; a card whose rails were up with nothing
-// fitted would not be waiting.
 test fn the_held_cards_rails_wait_on_a_module_in_j5() -> Bool {
   let j5 = designator_of(verbatim: "J5")
   let with_a_module_only = with_fittings(record: unit_a_record, fittings: filter(unit_a_record.fittings, f => match f.fitted { NothingFitted => false, _ => true }))
@@ -209,8 +180,6 @@ test fn the_unprinted_headers_say_their_function_is_unread() -> Bool {
   unread(access: on_held_card(i: e4833_j9)) && unread(access: on_held_card(i: e4833_j10)) && unread(access: on_held_card(i: e4833_j11))
 }
 
-// J6 is open on the held card and the legend says open means enabled. The same card with J6 shorted
-// reads disabled, and a card with no J6 reading says nothing.
 test fn the_held_card_is_set_to_auto_power_on() -> Bool {
   auto_power_on_is(setting: auto_power_on_setting(record: unit_a_record), enabled: true)
 }
@@ -223,7 +192,6 @@ test fn shorting_j6_reads_disabled_and_no_reading_says_nothing() -> Bool {
     }
 }
 
-// Every position is listed once, and every reading on the held card names a listed position.
 test fn every_position_is_listed_once() -> Bool {
   all(e4833_interfaces, i => count(filter(e4833_interfaces, j => designator_eq(a: i.designator, b: j.designator))) == 1)
 }

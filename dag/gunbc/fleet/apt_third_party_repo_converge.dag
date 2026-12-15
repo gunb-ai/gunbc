@@ -1,30 +1,5 @@
 module gunbc.fleet.apt_third_party_repo_converge
 
-// THE SHARED ROUTE BY WHICH A THIRD-PARTY apt REPOSITORY REACHES A FLEET HOST, WALKED AS TYPED ELEVATED LEGS.
-//
-// WHY THIS MODULE EXISTS (gunbc.design_argument::root_generalization, gunbc.design_argument::single_authority).
-// apt.dag owns the ONE ordered leg plan (gunbc.extdeps.package_managers.apt::apt_third_party_repo_install_plan)
-// and the pure keyring guard. A plan is only half the authority: someone must also RUN it -- resolve the staging
-// tokens, capture the per-run directory from Mktemp and the key listing from ShowKeys, enforce the Guard before
-// the key is ever dearmored and trusted, stop on the first refusal so a half-trusted keyring is never left
-// behind, and clean up. None of that enforcement depends on WHICH vendor the row is for. If it lived inside one
-// vendor's converge, the next vendor the integration concern moves onto this shape
-// (gunbc.integration_concern::integration_concern_third_party_apt_repo_leaves_unified -- Docker CE, the NVIDIA
-// container toolkit) would fork it. So the executor lives here, next to the plan, vendor-neutral, and a vendor
-// supplies only its ThirdPartyAptRepo row and its packages.
-//
-// IT REFUSES, AND EVERY REFUSAL IS TYPED (gunbc.design_argument::fail_closed): a leg that references the staging
-// directory before Mktemp produced it; a leg run_elevated_leg will not run; a leg that exits nonzero; a keyring
-// listing that is not the single pinned key. On the first such refusal the walk STOPS (no later leg runs) and
-// the staging directory is removed if it was ever created. The result is the fleet's String? refusal shape: none
-// is success, a Some names why, and every message names the repository keyring URL it was working on.
-//
-// THE HOST WORDS, ALSO SHARED. Any host installing from a third-party apt repository must answer for its own
-// dpkg architecture (apt keys its index by it) and its own Ubuntu codename (the row pins a suite), and neither
-// may be guessed. read_one_host_word is that single read -- one command over the modelled ssh route, Absent when
-// it is refused, fails, or prints nothing -- so a vendor reads both with two calls rather than writing the
-// read twice (gunbc.design_argument::minimize_redundancy).
-
 import extdeps.exec.command { ArgvCommand, argv_words }
 import extdeps.package_managers.apt {
   AptRepoArgvLiteral,
@@ -56,10 +31,6 @@ import std.algebra { trim }
 import std.optional { Absent, Optional, Present }
 import std.types { Bool, Int, List, NonEmptyStr, String, string_non_empty }
 
-// ONE TRIMMED WORD READ FROM THE HOST OVER THE MODELLED ssh ROUTE. A vendor calls this for its dpkg architecture
-// (dpkg --print-architecture) and its Ubuntu codename (lsb_release --codename --short); the command is the only
-// thing that differs. Absent when the read is refused, fails, or prints empty, so a caller refuses rather than
-// render a deb line for an arch or suite nobody observed.
 fn read_one_host_word(
   target: SshTarget,
   context: FleetSshExecutionContext,
@@ -72,7 +43,6 @@ fn read_one_host_word(
     argv: argv_words(command: command),
   ) {
     TypedArgvExecRefused { reason: _ } => Absent
-    // An overrun answered nothing: Absent, the same as a refusal -- never a word guessed from the host.
     TypedArgvExecOverran { deadline: _ } => Absent
     TypedArgvExecConverged { result: r } =>
       if !r.success || !string_non_empty(value: trim(s: r.stdout)) {
@@ -83,16 +53,12 @@ fn read_one_host_word(
   }
 }
 
-// The walk's carried state: the per-run staging directory (from Mktemp), the keyring colon listing (from
-// ShowKeys), and the first refusal seen (which stops the walk). Vendor-neutral -- nothing here names tailscale.
 type AptRepoInstallState {
   dir: String?
   colons: String?
   refusal: String?
 }
 
-// An elevated leg's outcome as a refusal, so cleanup reads the same way the legs do: Absent means the leg ran and
-// succeeded, Present carries why nothing was done or the thing done did not work.
 fn apt_repo_elevated_refusal(leg: ElevatedLeg, label: String) -> String? {
   match leg {
     ElevatedLegRan { exit_code: code, stdout: _, stderr: err } =>
@@ -111,10 +77,6 @@ fn apt_repo_elevated_refusal(leg: ElevatedLeg, label: String) -> String? {
   }
 }
 
-// Resolve an install leg's argv tokens against the staging directory known so far. A leg that references the
-// staging directory before Mktemp has produced it resolves to none -- the walk refuses rather than run a
-// command with an empty path. Every resolved word is portable, so the leg crosses the far-side shell re-parse
-// allowlist word by word (a command whose argv would need a space cannot be built as a token in the first place).
 fn apt_repo_install_argv(
   tokens: List<AptRepoInstallArgvToken>,
   dir: String?,
@@ -149,9 +111,6 @@ fn apt_repo_install_argv(
   }
 }
 
-// A leg's stdin payload crosses run_elevated_leg's transport as a plain String: Absent becomes the empty
-// payload (the leg reads no stdin), Present becomes the text. The Optional lives in the PLAN (where "no stdin"
-// must not be an empty-string sentinel); this is the one place it becomes a transport string.
 fn apt_repo_install_stdin(payload: String?) -> String {
   match payload {
     Present { value: v } => v
@@ -159,10 +118,6 @@ fn apt_repo_install_stdin(payload: String?) -> String {
   }
 }
 
-// Fold one leg's ElevatedLeg answer back into the walk state. A refused leg or a nonzero exit sets the refusal
-// (which stops the walk and, after it, triggers cleanup). Mktemp captures the TRIMMED staging directory and
-// refuses an empty one; ShowKeys captures the colon listing the Guard will read; every other leg only has to
-// succeed to advance the walk. `label` names the repository keyring URL so a refusal says which repo it was on.
 fn apt_repo_install_after_leg(
   kind: AptRepoInstallLegKind,
   leg: ElevatedLeg,
@@ -209,9 +164,6 @@ fn apt_repo_install_after_leg(
   }
 }
 
-// The GUARD step, as data over the captured listing. With no listing (ShowKeys never ran) it refuses; with a
-// listing it asks apt.dag's pure fold whether the pin is the single genuine key, and refuses if not. The guard
-// lives in apt.dag as a fold the witnesses can exercise without a host -- here it is only invoked.
 fn apt_repo_install_guard(
   pinned: PinnedAptKeyFingerprint,
   label: String,
@@ -244,8 +196,6 @@ fn apt_repo_install_guard(
   }
 }
 
-// Run one step: the Guard evaluates the fold; every other step resolves its argv against the staging directory
-// and runs it elevated. A step that needs the staging directory before it exists refuses without running.
 fn apt_repo_install_step(
   subject: CustodyHost,
   context: FleetSshExecutionContext,
@@ -288,8 +238,6 @@ fn apt_repo_install_step(
   }
 }
 
-// Remove the private staging directory, if one was created. This runs on the refusal path AFTER the walk has
-// stopped, so a half-trusted keyring or a half-written sources line is never left on the host.
 fn apt_repo_install_cleanup(
   subject: CustodyHost,
   context: FleetSshExecutionContext,
@@ -311,12 +259,6 @@ fn apt_repo_install_cleanup(
   }
 }
 
-// THE SHARED INSTALL ROUTE. Walk apt_third_party_repo_install_plan -- the ONE ordered leg plan apt.dag owns --
-// running each leg through run_elevated_leg (which elevates internally, so the plan's raw argv is passed
-// untouched) and re-spelling none of its commands. It captures the per-run staging directory from Mktemp and the
-// key listing from ShowKeys, enforces the keyring Guard on that listing, and -- on the first refusal, nonzero
-// exit, or refused leg -- stops and removes the staging directory if it was ever created. The vendor supplies
-// only its row and packages; every refusal names the row's keyring URL. Returns the fleet String? refusal shape.
 fn apt_third_party_repo_install(
   subject: CustodyHost,
   context: FleetSshExecutionContext,

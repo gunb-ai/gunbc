@@ -1,52 +1,5 @@
 module v2.test.claim.provenance.parse_stamp_span_index
 
-// THE V2 HALF OF THE SOURCE-EXTENT CONTRACT, AND WHY THIS FILE HAS NO IMPORT BLOCK.
-//
-// WHAT THIS DERIVES, AND FOR WHOM. The parser is the only thing that ever held how many bytes a
-// production consumed while it built a node, so the parser publishes it (gunbc.design_argument::
-// earliest_unjustified_boundary): v2.std.provenance's SpanIndex carries, per occurrence id, an OriginEvent
-// and -- beside it -- the extent the production consumed. These two claims are the ONLY v2 reading of that
-// producer contract: a terminal production's captured node must resolve through span_index_lookup to
-// FromSource(Textual(file, ByteRange(3,8))) -- the token's own bytes, not the last child's -- and a
-// Sequence production's node must resolve to DerivedBy(producer, [left_id, right_id]) for the two children
-// it consumed. The consumer is roadmap node parse-comment-gap-attachment, which reads span_index_extent for
-// containment; if the extent stops at the last child, that attachment puts a position in the gap outside the
-// block. The v1 half of the same contract is its own row, parse-node-source-extent. This row is
-// v2-parse-node-source-extent-witness-is-executable: a witness that never runs reads as v2 coverage while
-// checking nothing, so the contract is enforced here by EXECUTING these two claims, not by their parsing.
-//
-// EVERY REFERENCE HERE IS FULLY QUALIFIED, AND THERE IS NO IMPORT BLOCK. The row's first_slice asked for an
-// import block; that text predates gunbc.design_ruling::declaration_references_are_fully_qualified (2026-11-17),
-// which rules that "every reference to a declaration is spelled by its fully qualified path, all the time"
-// with "no import grammar, no import list, no ambient table and no candidate search". So the repair the row
-// asks for -- make the file executable on a route -- is made in the ruling's form: each head carries its home
-// module, read from that module's own `module` line (std.live_tree, std.algebra, std.occurrence_identity,
-// v2.std.diagnostic, v2.std.grammar, v2.std.node, v2.std.node_query, v2.std.provenance, v2.std.witness,
-// v2.std.compilers.lexing, v2.compiler.parse), and the module's own helpers are reached by this module's own
-// path, since the ruling admits no exception for a module's own declarations.
-//
-// THREE SPELLINGS ARE BARE, EACH FOR A STATED REASON -- not by omission.
-//   * `Holds` / `Violates`, the two arms of v2.std.witness's Witness, are matched BARE. Both qualified
-//     spellings refuse in the checker -- "variant 'v2.std.witness.Holds' not found in type 'Witness'" and the
-//     same for the module.Type.Arm form -- while the identical module-qualified form is accepted for every other
-//     arm used here: Outcome, Locus, Extent, OriginEvent and NodeOccurrenceIdentity arms in patterns, and
-//     GrammarExpr, TerminalStampMode and FreeMonoid arms in construction. The reason is on the record: `Witness` is the one hand-authored row still in std.types'
-//     container_type_arity map (dag/std/types.dag, "Witness is appended because it is NOT an algebra
-//     carrier ... its parameter name is special-cased"), and a container is keyed by its LEAF SPELLING
-//     (gunbc.recurring_failure_mode.emitter_element_container_lowering_is_keyed_by_leaf_spelling), which is the
-//     same open gap that bought the operator's 2026-12-06 container-name exception for List and Map. A bare arm
-//     pattern is not an ambient name: it binds through the SCRUTINEE's own type, which is where the arm's
-//     meaning lives. Writing a qualified prefix that the prefix does not own is the dangerous direction, and is
-//     what gunbc.recurring_failure_mode.qualified_constructor_arm_binds_the_scrutinee_variant_under_a_foreign_prefix
-//     refuses to leave silent. Trigger to revisit: that row's next rung (the resolver-side kind/owner check) or
-//     grounding Witness as a carrier.
-//   * `Int` and `Bool` are bare because they are kernel type SPELLINGS, the names std.types lists in
-//     kernel_type_set, not declarations this module reaches through a path.
-//   * the `unlisted import use` ADVISORIES this file now carries on its qualified references are the admitted
-//     observation for that form, not debt to clear: dag/gunbc/constructor_binding_channel records that a type
-//     reference is admitted with exactly that advisory, and dag/gunbc/compile_clean_diagnostic_policy holds
-//     unlisted_import_use enforcement at FloorNotYet, so they do not block compile-clean.
-
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn parse_stamp_list_absent_diagnostic() -> v2.std.diagnostic.Diagnostic {

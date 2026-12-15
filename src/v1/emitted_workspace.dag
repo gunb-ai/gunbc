@@ -36,28 +36,6 @@ import gunbc.emitted_crate_workspace {
   emitted_workspace_root_crate_dir
 }
 
-// AN EMISSION, REALIZED AS THE COMPLETE FILE POPULATION OF ITS CARGO WORKSPACE. The emitter returns
-// its files, its edges and the crate it names; gunbc.emitted_crate_workspace
-// emitted_workspace_build decides the layout from those alone; v1.compiler.stage0_crates renders the
-// manifests and crate roots. This function composes the three and places every emitted file, so
-// the writer, the population manifest and any identity over the workspace read ONE list -- the
-// files that will exist, at the paths they will exist at -- and none keeps its own idea of the
-// layout.
-//
-// The plan is compiled here rather than interpreted by the host: it is pure over the emission, so
-// laying out a program reads no source tree, which is what lets `gunbc compile` run from any
-// directory.
-//
-// EVERY EMITTED FILE IS PLACED OR REFUSED, NEVER DROPPED. The module files go where the partition
-// crates include them from; the entry goes where Cargo finds the binary the caller names; the
-// generated tests go to the top package's `tests/`, which sits at the workspace root. Two files of
-// the single-package assembly are SUPERSEDED by name -- its crate root, replaced by the facade
-// crate's, and its population manifest, re-rendered over the realized paths -- and anything else
-// refuses, so a new kind of emitted artifact cannot vanish from a build that reports success.
-
-// Where the partition crates' lib.rs files include module bodies from: every crate dir is
-// `src/v1/<package>` (gunbc.emitted_crate_workspace emitted_workspace_crate_dir), and its
-// includes reach `../../stage0/src/<module>.rs` (v1.compiler.stage0_crates stage0_crate_mod_include).
 data emitted_workspace_module_dir: String = "src/v1/stage0/src"
 
 type EmittedWorkspaceRealizationRefusal
@@ -67,8 +45,6 @@ type EmittedWorkspaceRealizationRefusal
   | EmittedWorkspacePlanRefused { cause: EmittedWorkspaceRefusal }
   | EmittedWorkspaceRenderRefused { message: String }
 
-// `files` is every file of the workspace, by path relative to its root, the population manifest
-// included.
 type EmittedWorkspaceRealized {
   files: List<TextFile>
   build: EmittedWorkspaceBuild
@@ -119,8 +95,6 @@ fn emitted_workspace_relative_path(path: String) -> String {
   if starts_with(s: path, prefix: "./") { replace(path, "./", "") } else { path }
 }
 
-// The workspace section names every crate beneath the root. The top package sits AT the root, so it
-// is the workspace's root package and the section is appended to its manifest.
 fn emitted_workspace_section(rows: List<GeneratedPartitionCrateRow>) -> String {
   let members = rows
     |> filter(r => r.crate_dir != emitted_workspace_root_crate_dir)
@@ -215,10 +189,6 @@ fn emitted_workspace_realization_refusal_message(cause: EmittedWorkspaceRealizat
   }
 }
 
-// THE INSTRUMENT'S RED OVER THE PRODUCTION LAYOUT: the realized workspace with one irredundant
-// crate dependency dropped (gunbc.emitted_crate_workspace emitted_workspace_red_over). Only the
-// crate manifests and roots change, so the RED is those files re-rendered over the red rows plus the
-// unchanged top package; the writer lays them over the green tree.
 type EmittedWorkspaceRedRealization
   = EmittedWorkspaceRedRealized { red: EmittedWorkspaceRedDrop, files: List<TextFile> }
   | EmittedWorkspaceRedRealizationRefused { message: String }

@@ -4,42 +4,6 @@ import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 import gunbc.seed_growth { SeedGrowthJustification }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-// FORWARD-FREEZE RECEIPT for floor repair C1 (docs/plans/floor-time-attribution-2026-10-02.md):
-// the fixture compile instruments render only the modules their reader reads.
-//
-// WHAT THE CHANGE IS. The emit-check builtin (deleted at the emit-check cut) and compile_dag_diagnostic_census compiled the
-// fixture's whole live import closure, which is unchanged, and then rendered Rust for EVERY
-// module of it. The emit check reads one emitted file. The census reads diagnostics, among them
-// the emit refusals of the modules it renders. Every other rendered module was demanded by no
-// consumer (gunbc.design_argument::demand_before_materialization: delete redundant demand, do not cache it). The selection is the
-// existing RenderSelectedMirrors arm of v1.compiler.artifact RustModuleRenderSelection, which
-// required_regen_host already uses in production. No pipeline stage is edited.
-//
-// CORRECTED 2026-10-23 (gunbc#14909, the census render-subject fix): THE CENSUS NO LONGER TAKES
-// THIS ROUTE AT ALL. The census runs on the compiled graph's diagnostics and requests NO render
-// subject; its branch of the fixture compile now goes through compile_fixture_rendering_nothing
-// (enumerated below) with an EMPTY RenderSelectedMirrors selection, never through
-// fixture_render_selection. The sentence above saying compile_fixture_rendering_only_what_is_read
-// is "the one route both instruments now take" describes this receipt's original scope and is
-// true only of the emit check and the agreement receipt today. fixture_render_selection stays
-// live for those two consumers; its census-side NoFixtureModuleInClosure refusal -- which made
-// parse-error fixtures report -1 instead of their located parse diagnostics, because a parse
-// failure precedes any module declaration to select -- is gone with the census's render demand.
-// The two per-thread counters below make a census-side widening to either render shape
-// (whole-graph, or a non-empty selected list) a control failure in
-// src/v1/stage0/tests/census_no_render_subject_control.rs; their rung is stated honestly there
-// (a cargo test no CI step runs, gunbc.rung_drop v1_required_lanes_withdrawn).
-//
-// HAND-ITEM DELTA: +10 citable declarations in v1_compiler.cli_run and v1_compiler, plus one
-// uncitable Display impl listed in gunbc.seed_growth_admission seed_growth_uncitable_item_keys,
-// plus two uncitable thread_local statics (EVERY_MODULE_RENDER_CALLS,
-// NON_EMPTY_SELECTED_RENDER_CALLS -- counters are not declarations; named so this receipt does
-// not under-report its own growth, same practice as gunbc.census_memo_seed_growth's seven) and
-// one new integration test file src/v1/stage0/tests/census_no_render_subject_control.rs. Two enum
-// variants are added and are not declarations: v1_interpreter InterpError FixtureRenderRefused
-// and v1_compiler.cli_run WitnessRuntimeCause FixtureRenderRefused. Both are the typed refusal
-// arm, and WitnessRuntimeCause is total over InterpError. They are named here so the receipt does
-// not under-report its own growth.
 data fixture_render_selection_seed_growth_justification: SeedGrowthJustification = SeedGrowthJustification {
   hand_authored_declarations: [
     DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "FIXTURE_SOURCE_PATH", field: WholeDeclaration },

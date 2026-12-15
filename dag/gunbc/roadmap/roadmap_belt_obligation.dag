@@ -17,21 +17,6 @@ import gunbc.roadmap.roadmap_provider_events {
   ProviderCompleted, ProviderFailed, ProviderBudgetSpent, ProviderEventsRefused,
 }
 
-// THE BELT'S WORK AS OBLIGATIONS, NOT PHASES (dogfood interventions #6 and #4, gunbc#13124; the
-// "belt demoted" owner ruling of 2026-09-22 in docs/plans/harness-work-lifecycle.md).
-//
-// The tick used to run capture, verify, review, audit, publish and metering over EVERY attempt, in
-// that order, inside one process, followed by the result return, the served observation and the
-// dogfood start record. Each of those is a separate fact owed to a separate subject, and fusing them
-// made every stage's latency every other stage's latency: on srv2 on 2026-10-03 one slow capture
-// held every tick at its 90-minute bound for ten hours, so nothing behind it ran for any attempt.
-//
-// An obligation is (kind, subject). Its subject is an attempt for the per-attempt kinds and the
-// instance for the instance kinds. WHETHER IT IS OUTSTANDING IS DERIVED, never stored: it is read off
-// the attempt's own durable evidence -- the segments gunbc.roadmap.roadmap_workflow_progress already projects
-// from the attempt's receipts -- so there is no second record of what the receipts say (bold-bee-114
-// ruling, Q1). A queued obligation is only its identity.
-
 type BeltAttemptObligationKind
   = CaptureObligation
   | VerifyObligation
@@ -39,10 +24,6 @@ type BeltAttemptObligationKind
   | AuditObligation
   | PublishObligation
 
-// THE ORDER IN WHICH ONE ATTEMPT'S OBLIGATIONS BECOME ELIGIBLE. It is the evidence dependency, not a
-// schedule: verify needs a captured submission, review and audit need a verified head, publish needs
-// a reviewed one. Review and audit are siblings -- both launch asynchronous units and neither waits on
-// the other -- and they are listed in a fixed order only so a run is deterministic.
 data belt_attempt_obligation_order: List<BeltAttemptObligationKind> = [
   CaptureObligation, VerifyObligation, ReviewObligation, AuditObligation, PublishObligation,
 ]
@@ -67,13 +48,6 @@ fn belt_attempt_obligation_kind_rank(kind: BeltAttemptObligationKind) -> Int {
   }
 }
 
-// THE INSTANCE'S OBLIGATIONS: each a fold over the instance's durable records, owed whenever any
-// attempt's record moves. None of them is a phase of any other and none waits on one.
-//
-// LAUNCH IS ONE OF THEM, and it is what the belt tick now is: launch admission over the ready frontier,
-// spawn and teardown, and discovery. It is owed when capacity may have freed -- a worker's exit -- or
-// when an operator asks; there is no clock. It has ONE unit name per instance, so two launches never
-// run at once and capacity is never admitted twice; the deployment's belt service only queues it.
 type BeltInstanceObligationKind
   = LaunchObligation
   | ServedObservationObligation
@@ -85,17 +59,10 @@ data belt_instance_obligation_kinds: List<BeltInstanceObligationKind> = [
   LaunchObligation, MeteringObligation, ResultReturnObligation, ServedObservationObligation, DogfoodStartRecordObligation,
 ]
 
-// THE INSTANCE OBLIGATIONS AN ATTEMPT'S RECORD MOVING MAKES OWED: every one but launch. Launch is owed
-// on a worker's exit (the exit drain queues it) and on an operator's request, not on every record an
-// obligation writes -- a launch per review verdict would admit against unchanged capacity for nothing.
 data belt_record_moved_obligation_kinds: List<BeltInstanceObligationKind> = [
   MeteringObligation, ResultReturnObligation, ServedObservationObligation, DogfoodStartRecordObligation,
 ]
 
-// WHAT AN OPERATOR ACTION MAKES STALE. The served page is last-known-good bytes; a mutation that
-// does not enqueue ServedObservationObligation leaves those bytes current in name only. Dispatch
-// and stop also change seats, so they owe LaunchObligation (settlement and teardown). One list per
-// action; the serve routes map it through belt_instance_obligation_enqueue — no second path.
 type BeltOperatorAction
   = OperatorDispatch
   | OperatorStop
@@ -125,13 +92,6 @@ fn belt_instance_obligation_kind_of_key(key: String) -> BeltInstanceObligationKi
   belt_instance_obligation_kinds |> filter(k => belt_instance_obligation_kind_key(kind: k) == key) |> first()
 }
 
-// A STAGE IS SETTLED WHEN ITS EVIDENCE HAS A VERDICT. Complete, Failed, Refused and Stopped are
-// verdicts; Pending and Active are not. A failed or refused stage is NOT outstanding: it stops the
-// line for that attempt, loudly, and is resumed by the operator (2026-10-03 manual-resume ruling) --
-// re-running it automatically on every discovery would be the retry loop that ruling refuses.
-// AMENDED for INFRASTRUCTURE refusals only (gunbc.roadmap.roadmap_refused_retry refused_retry_ruling,
-// gunbc.design_ruling infrastructure_refusal_is_retried_to_a_bound): the segment stays unsettled-free here,
-// and the belt's bounded retry is woken by belt_verify_retry_standing, not by this predicate.
 fn belt_segment_unsettled(segments: List<WorkflowSegment>, kind: WorkflowSegmentKind) -> Bool {
   match workflow_segment_of_kind(segments: segments, kind: kind) {
     Absent => false
@@ -162,7 +122,6 @@ fn belt_segment_complete(segments: List<WorkflowSegment>, kind: WorkflowSegmentK
   }
 }
 
-// THE PROVIDER HAS ENDED when its own evidence says so (completed, failed, budget spent).
 fn belt_provider_terminal(provider: ProviderExecutionState) -> Bool {
   match provider {
     ProviderCompleted { activity: _ } => true
@@ -176,29 +135,10 @@ fn belt_provider_terminal(provider: ProviderExecutionState) -> Bool {
   }
 }
 
-// ONE ATTEMPT'S OUTSTANDING OBLIGATIONS, in eligibility order. Pure over the attempt's projected
-// evidence, so it is the ONE derivation behind both the event chain (after an obligation runs, its
-// attempt is re-observed and this says what is next) and the anti-entropy discovery (which applies it
-// to every observed attempt).
-// THE ONE TERMINALITY RULE lives in exactly one place:
-// gunbc.roadmap.roadmap_node_terminality.belt_node_lineage_terminal_read, consulted by the actuate
-// seam BEFORE these pure functions are called (the seam refuses on unreadable — fail closed). These
-// functions are a pure function of provider state and segments; a parameter here would be a second
-// door to the same fact, and doors drift (gunbc.design_argument::single_authority). A terminal lineage never reaches them.
 fn belt_attempt_outstanding(provider: ProviderExecutionState, run_gone_session_ended: Bool, segments: List<WorkflowSegment>) -> List<BeltAttemptObligationKind> {
   belt_attempt_obligation_order |> filter(kind => belt_attempt_obligation_outstanding(kind: kind, provider: provider, run_gone_session_ended: run_gone_session_ended, segments: segments))
 }
 
-// THE WORKER HAS ENDED, FOR CAPTURE: the provider reads terminal, OR its run is known gone with no recovery record
-// holding the session open. The second half is the belt's reading of the continuation's own predicates
-// (gunbc.roadmap.roadmap_attempt_continuation worker_run_gone and session_recovery_holds_the_session, read by
-// gunbc.roadmap.roadmap_belt_actuate belt_capture_run_gone_session_ended), supplied as a Bool so this module stays
-// free of the dispatch closure. It is the ONE "worker ended" reading the obligation pass, the commit decision
-// (gunbc.roadmap.roadmap_belt_commit belt_commit_decision) and, through belt_capture_obligation_standing, the
-// continuation all read. Before it, capture waited on the provider alone while CONTINUE refused CaptureOwed for a
-// run that was gone without a terminal provider event (a worker killed mid-turn): the refusal waited on a capture
-// this pass never owed. Interim, belt-owned, by operator ruling 2026-12-07 ("I would do the belt for now"),
-// pending the stateless redesign that removes the belt.
 fn belt_worker_ended(provider: ProviderExecutionState, run_gone_session_ended: Bool) -> Bool {
   belt_provider_terminal(provider: provider) || run_gone_session_ended
 }
@@ -213,29 +153,11 @@ fn belt_attempt_obligation_outstanding(kind: BeltAttemptObligationKind, provider
   }
 }
 
-// WHERE ONE ATTEMPT'S CAPTURE OBLIGATION STANDS -- the verdict of belt_attempt_obligation_outstanding for
-// CaptureObligation, handed to the continuation (gunbc.roadmap.roadmap_attempt_continuation
-// PriorExecutionObservation capture_obligation) so "is this attempt's capture owed" has ONE answer. The
-// continuation used to read an unsettled commit record as owed on its own; for a worker whose unit never
-// started that disagreed with this predicate, which never owes capture to a provider that never reached
-// terminal: the obligation pass ran no capture and CONTINUE waited for it forever (the lab, 2026-12-06).
-//   CaptureObligationOutstanding    -- the predicate holds: the commit lane owes this capture and will run it.
-//   CaptureObligationNothingRan     -- the predicate does not hold AND the attempt's worker unit positively
-//                                      never started: no process ran, so nothing was written that a capture
-//                                      could hold, and nothing will ever be owed.
-//   CaptureObligationNotOutstanding -- the predicate does not hold, and nothing establishes that no worker
-//                                      ran (a provider still open, a refused stream, a settled submission).
 type CaptureObligationStanding
   = CaptureObligationOutstanding
   | CaptureObligationNothingRan
   | CaptureObligationNotOutstanding
 
-// `worker_never_started` is the placement authority's positive reading that every worker unit this attempt
-// holds a slot for never started (gunbc.roadmap.roadmap_belt_actuate belt_prior_worker_never_started). It is
-// a Bool here so this module stays free of the dispatch closure; the belt is its only producer. A provider
-// that reached terminal ran, whatever the placement says, so it never reads NothingRan.
-// NothingRan is read FIRST: a worker that positively never started also reads as a gone run, and it has nothing a
-// capture could hold, so it is never reported as owing one.
 fn belt_capture_obligation_standing(provider: ProviderExecutionState, run_gone_session_ended: Bool, segments: List<WorkflowSegment>, worker_never_started: Bool) -> CaptureObligationStanding {
   if worker_never_started && !belt_provider_terminal(provider: provider) {
     CaptureObligationNothingRan
@@ -246,44 +168,19 @@ fn belt_capture_obligation_standing(provider: ProviderExecutionState, run_gone_s
   }
 }
 
-// AFTER `ran` HAS RUN, ONLY WHAT LIES STRICTLY DOWNSTREAM OF IT IS NEXT. The chain never re-invokes
-// the kind that just ran or anything before it: an obligation that ran and is still unsettled (a
-// capture that found nothing to commit, a verify still deferred) is waiting on something outside
-// this process, and re-running it here would be a loop. Its next chance is its own event or the
-// discovery backstop.
 fn belt_attempt_next_after(ran: BeltAttemptObligationKind, outstanding: List<BeltAttemptObligationKind>) -> List<BeltAttemptObligationKind> {
   outstanding |> filter(k => belt_attempt_obligation_kind_rank(kind: k) > belt_attempt_obligation_kind_rank(kind: ran))
 }
-
-// ── IDENTITY ────────────────────────────────────────────────────────────────────────────────────
-//
-// ONE UNIT PER ATTEMPT, ONE PER INSTANCE OBLIGATION. Every `gunbc run` loads the corpus, so a unit per
-// (kind, attempt) would pay that load once per kind; the attempt's unit runs its outstanding kinds in
-// order, each still its own ensure with its own receipt. Unrelated attempts never share a unit, so a
-// long verify on one cannot delay another's publish. THE UNIT NAME IS THE EXCLUSIVE HOLD: the user
-// manager refuses a second unit of a loaded name, so a second trigger while one runs is a no-op and
-// two processes never act on one attempt at once. systemd unit names admit [A-Za-z0-9:_.-]; node ids
-// are kebab-case and attempt keys hex, so the name needs no escaping, and an id outside that alphabet
-// is refused by the manager rather than reinterpreted.
 
 fn belt_instance_obligation_unit_name(instance_id: String, kind: BeltInstanceObligationKind) -> NonEmptyStr {
   join(["gunbc-obligation-", instance_id, "-", belt_instance_obligation_kind_key(kind: kind), ".service"], "") as NonEmptyStr
 }
 
-// WHAT ONE ENQUEUE DID. Started: the unit was handed the obligation and owns it now. Held: a unit of
-// that name is already loaded, so the obligation is already being worked -- a no-op, not a failure.
-// Refused: the manager would not start it, located. Deferred: the unit's own memory budget did not fit the
-// slice it would run in, so it was NOT started and stays owed -- a no-op, not a failure; the next drain or
-// discovery pass tries again once the standing services have drained. It is refused at admission, never
-// launched to be memcg-OOM-killed at the slice (the srv1 2026-11-12 kills).
 type BeltObligationEnqueue
   = BeltObligationStarted { unit: NonEmptyStr }
   | BeltObligationHeld { unit: NonEmptyStr }
   | BeltObligationDeferred { unit: NonEmptyStr, reason: String }
   | BeltObligationEnqueueRefused { unit: NonEmptyStr, reason: String }
-  // WITHHELD: the work gate (gunbc.roadmap.roadmap_spawn_mode work_gate) did not admit this work on this
-  // instance now, so no unit was asked. It is not started, held, deferred, refused or done: nothing ran,
-  // nothing is owed by this call, and its reporters say so in their own word.
   | BeltObligationWithheld { unit: NonEmptyStr, withheld: WorkWithheld }
 
 fn belt_obligation_enqueue_refused(e: BeltObligationEnqueue) -> Bool {
@@ -296,7 +193,6 @@ fn belt_obligation_enqueue_refused(e: BeltObligationEnqueue) -> Bool {
   }
 }
 
-// The withheld arms of a batch of enqueues, rendered: a reporter that must say what it did not start.
 fn belt_obligation_enqueue_withheld_texts(enqueues: List<BeltObligationEnqueue>) -> List<String> {
   enqueues |> flat_map(e => match e {
     BeltObligationWithheld { unit, withheld } => [join([unit as String, ": ", work_withheld_text(w: withheld)], "")]
@@ -307,23 +203,6 @@ fn belt_obligation_enqueue_withheld_texts(enqueues: List<BeltObligationEnqueue>)
   })
 }
 
-// THE OBLIGATION ADMISSION GATE (srv1 #15822, the 2026-11-12 slice-level memcg kills). Once a launch worker
-// succeeds the lab belt starts a whole cohort of obligation units -- the standing feedback daemons plus one
-// attempt unit per pending attempt -- EVERY ONE a full gunbc interpreter, and it previously started them
-// UNCONDITIONALLY, so with the standing services and other sessions' jobs filling gunbc-user-work.slice the
-// kernel memcg-OOM-killed them at slice level (5 kills in 20 min, victims the attempt units and metering).
-// This hoists that decision to before launch by REUSING the one slice-room authority the reviewer and auditor
-// launch legs already consult: the caller (roadmap_belt_actuate's belt_obligation_enqueue) reads the slice with
-// belt_user_work_slice_fit -- its resident charge and enforced ceiling, over the same
-// user_work_slice_admit_against -> std.measure measure_fits rule -- and hands the BeltSliceFitCheck HERE; this
-// is PURE over that verdict, so the REDs discriminate at this one interface. The obligation's OWN declared
-// budget -- belt_obligation_memory_max, split from the worker figure by adhoc-af0b84be-984 -- is what was asked
-// to fit, so the verdict is about exactly the bound the unit would be started with (belt_obligation_unit_command
-// sets its MemoryMax from that same field: ONE declared figure, no fork). A full slice DEFERS (a typed reason
-// the belt retries next drain, and NO unit is started); a slice whose charge or ceiling cannot be read REFUSES
-// -- placement is not established, and fail-closed no unit is started. Only a slice with room admits the start.
-// Refuse at admission, not OOM. The two failure arms are DISTINCT nouns on purpose: a deferral is a no-op the
-// belt retries (belt_obligation_enqueue_refused is false), a refusal is a located failure (true).
 type BeltObligationAdmission
   = BeltObligationRoomProceed
   | BeltObligationRoomDefer { reason: String }
@@ -337,8 +216,4 @@ fn belt_obligation_admission(fit: BeltSliceFitCheck) -> BeltObligationAdmission 
   }
 }
 
-// THE ANTI-ENTROPY BOUND. Discovery reads every attempt's evidence (it must, to know which are owed)
-// but hands at most this many attempts to units in one pass: it discovers and queues, it never does the
-// work, and a bound keeps one pass from starting more corpus loads than the host has room for. Attempts
-// past the bound are still outstanding and are found by the next pass or by their own events.
 data belt_discovery_attempt_bound: Int = 8

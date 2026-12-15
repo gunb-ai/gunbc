@@ -44,10 +44,6 @@ type BashEmitSpecial
 
 data bash_emit_empty_nodes: List<Node> = []
 
-// Node-tree shell emission via bash_build constructors + bash_command_fold_serialize (grammar-row
-// emit). Replaces extdeps.languages.bash.program serialize_bash and
-// v2.workflow.bash_program_sidecar_fold (sidecar FULL DELETE PR-C).
-
 fn bash_emit_from_target(emitted: Node, target: TargetModel) -> Outcome<String> {
   bash_fold_serialize_emit_from_node(emitted: emitted, target: target)
 }
@@ -80,13 +76,6 @@ fn bash_emit_stmts(statements: List<Node>, set_e: Bool) -> Outcome<String> {
   bash_fold_serialize_program(stmts: statements, set_e: set_e)
 }
 
-// ONE STATEMENT, ONE LINE. `bash_emit_stmts` is the program entry point: it serialises
-// every statement and joins the results with newlines, optionally under `set -e`. A render
-// that IS a list of lines -- srv1's launcher and its container command, whose lines a
-// witness reads one at a time against goldens -- cannot use it without splitting the join
-// back apart, and a split re-decides where lines begin, which is the join's decision to
-// make. This is the same serializer, one statement at a time, so a render can emit each of
-// its lines and keep the list the witnesses read.
 fn bash_emit_stmt(stmt: Node) -> Outcome<String> {
   bash_fold_serialize_node(stmt: stmt)
 }
@@ -178,25 +167,6 @@ fn bash_emit_wrong_spelling_oracle_holds(emit_o: Outcome<String>, golden: String
   }
 }
 
-// SEQUENTIAL COMPOSITION OF COMPLETE EMITTED SHELL PROGRAMS -- the one place two emitted programs
-// are joined into one step script. A step whose shell has parts emitted by different folds (a
-// bash_build prelude and an orchestration-emitted core; a ROOT stamp and a retry core) is their
-// concatenation in order, and the only way that concatenation changes meaning is a part that does
-// not end its last line: the next program's first command would then be read as more words of it.
-// So every part but the last must be non-empty and newline-terminated, and a part that is not
-// refuses here rather than fusing two commands into one line. The last part may leave its line
-// open, because a GitHub Actions `run: |-` block strips the final newline anyway.
-// dissolve-on: a PipelineStep arm carrying a bash_build statement Node lands in
-// v2.compiler emit_orchestration, so a prelude joins the orchestration pipeline as nodes and this
-// text-level join has no remaining consumer.
-// The part list is validated in one pass that builds no text, and the validated parts are then
-// materialized by ONE join, which copies each part exactly once. A fold that appends parts onto a
-// growing result copies that result again at every step in the String realization, which pushes
-// the RIGHT operand -- whichever side the accumulator sits on (review 5333525589; gunbc.design_argument::how_to_work: a
-// copied accumulator is fixed regardless of n). Equal output bytes cannot tell the two apart, and
-// NO executing discriminator exists yet: one is owed, and the accumulator-copy lens cannot serve
-// until the v2 front end normalizes this file -- gunbc.recurring_failure_mode
-// lens_cannot_establish_a_real_corpus_file_it_is_owed_an_answer_on.
 type BashProgramSequenceCheck
   = BashProgramSequenceOpen { line_open: Bool }
   | BashProgramSequenceFused
@@ -242,9 +212,6 @@ fn bash_emit_program_sequence(programs: List<String>) -> Outcome<String> {
   }
 }
 
-// The String seam every run: builder returns cannot carry diagnostics, so a refused join becomes a
-// marker that is not valid workflow shell and turns the committed-workflow drift gate red, the same
-// discipline as v2.workflow.ci_retry_emit ci_retry_emit_refused_poison. Never a partial join.
 data bash_emit_program_sequence_refused_poison: String = "__GUNBC_BASH_EMIT_REFUSED__ bash_emit_program_sequence refused: a non-final program did not end its last line, so joining it would fuse two commands into one line; this marker is not valid workflow shell (gunbc.design_argument::fail_closed: refuse, never widen)\n"
 
 fn bash_emit_program_sequence_script(programs: List<String>) -> String {

@@ -31,26 +31,11 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// THE THREE KINDS ARE THE KERNEL'S, NOT OURS. cgroup-v2 documents each memory interface file with a
-// distinct temporal meaning; storing every one as a bare ByteSize would erase the distinction that
-// decides whether a number may be compared, summed, or differenced at all:
-//
-//   Instantaneous       -- true at the moment of the read and at no other moment.
-//   LifetimeEpochScoped -- an extremum accumulated since the cgroup was created or the value reset.
-//                          NOT "the maximum during my observation window" unless the epoch is
-//                          carried beside it, which is why the epoch is a field rather than prose.
-//   CumulativeCounter   -- monotone since cgroup creation. A single end snapshot is not an interval
-//                          measurement; only a start/end pair yields a delta.
-//
-// Grounding the kinds here rather than in the consumer is gunbc.design_argument::single_authority: the upstream spec draws this
-// line, so re-coining it downstream would nickname a fact the kernel owns.
 type CgroupMemoryMetricKind
   = Instantaneous
   | LifetimeEpochScoped
   | CumulativeCounter
 
-// The interface files this authority models, by their REAL names. Adding a file means adding a
-// variant, so the kind judgment stays exhaustive rather than defaulting.
 type CgroupMemoryInterfaceFile
   = MemoryCurrent
   | MemoryPeak
@@ -90,23 +75,6 @@ fn cgroup_memory_metric_kind(f: CgroupMemoryInterfaceFile) -> CgroupMemoryMetric
   }
 }
 
-// THE TWO EVENTS FILES CARRY THE SAME COUNTERS AND DIFFER IN SCOPE, NOT IN KIND, so the difference
-// is carried in the name and nowhere else. cgroup-v2
-// (https://docs.kernel.org/admin-guide/cgroup-v2.html, "memory.events"): "Note that all fields in
-// this file are hierarchical and the file modified event can be generated due to an event down the
-// hierarchy. For the local events at the cgroup level see memory.events.local." And, under
-// "memory.events.local": "Similar to memory.events but the fields in the file are local to the
-// cgroup i.e. not hierarchical. The file modified event generated on this file reflects only the
-// local events." That is why these are two variants of one file type rather than one variant with a
-// scope flag: the kernel names them, and a reader that asks for the wrong one silently charges a
-// descendant's OOM to the level it read -- which is how a parent scope gets blamed for a child's
-// peak, and a child's for a sibling's.
-
-// A NEGATIVE BODY IS MALFORMED, NOT A MAGNITUDE. parse_int admits negatives, and every file modeled
-// here is documented as a non-negative byte count, so a leading minus is a malformed read, not a
-// value to take the absolute value of. nat_magnitude is applied only AFTER the sign is excluded,
-// where it is the identity -- as the crossing on an unguarded Int it would silently turn "-1"
-// into 1.
 fn parse_cgroup_nonnegative_bytes(text: String) -> ByteSize? {
   match parse_int(s: trim(text)) {
     Present { value: n } =>
@@ -119,15 +87,6 @@ fn parse_cgroup_nonnegative_bytes(text: String) -> ByteSize? {
   }
 }
 
-// THE ONE READER OF THE memory.events COUNTERS, for both of their encodings. The counters reach us
-// two ways: the kernel interface file, one "<name> <count>" line per field (memory.events(5)), and
-// the manager's MemoryEvents unit property, ONE space-separated line of "name=count" tokens -- a
-// projection of that same file (systemd.directives). Both decode HERE, into the one result type over
-// the one five-Nat carrier above, and print through the one wire below; a module that needs the
-// counters asks this module whichever encoding it holds (gunbc.design_argument::single_authority:
-// "a second place that independently decides it is a fork"). EVERY field is required in either
-// encoding: a body missing one is Unreadable naming the missing field, because zeroing it would turn
-// a lost counter into a witnessed non-event (gunbc.design_argument::fail_closed).
 type CgroupMemoryEventsReading
   = CgroupMemoryEventsObserved { counters: CgroupMemoryEventCounters }
   | CgroupMemoryEventsUnreadable { detail: String }
@@ -149,8 +108,6 @@ fn cgroup_memory_events_field(body: String, key: String) -> Nat? {
   }
 }
 
-// One "name=count" token of the manager's property line. A negative count is unreadable, never a
-// counter -- the kernel only ever increments these.
 fn cgroup_memory_events_systemd_field(tokens: List<String>, key: String) -> Nat? {
   match first_where(xs: tokens, keep: tk => starts_with(s: tk, prefix: concat(key, "="))) {
     Absent => none
@@ -162,9 +119,6 @@ fn cgroup_memory_events_systemd_field(tokens: List<String>, key: String) -> Nat?
   }
 }
 
-// The five-level chain that refuses by NAMING the first missing field. The per-field reader is passed
-// in, so the kernel-file grammar and the manager-property grammar share one decision about what a
-// complete events reading is.
 fn cgroup_memory_events_from(field: fn(String) -> Nat?) -> CgroupMemoryEventsReading {
   match field("low") {
     Absent => CgroupMemoryEventsUnreadable { detail: "no readable low=" }
@@ -189,20 +143,15 @@ fn cgroup_memory_events_from(field: fn(String) -> Nat?) -> CgroupMemoryEventsRea
   }
 }
 
-// The kernel interface-file encoding: one "<name> <count>" line per field.
 fn parse_cgroup_memory_events(body: String) -> CgroupMemoryEventsReading {
   cgroup_memory_events_from(field: k => cgroup_memory_events_field(body: body, key: k))
 }
 
-// The manager's MemoryEvents property encoding: ONE space-separated line of "name=count" tokens
-// (what systemctl show prints). Same reading, same refusals, same counters, same wire.
 fn parse_cgroup_memory_events_systemd_property(raw: String) -> CgroupMemoryEventsReading {
   let tokens = filter(split(s: raw, delimiter: " "), tk => length(tk) > 0)
   cgroup_memory_events_from(field: k => cgroup_memory_events_systemd_field(tokens: tokens, key: k))
 }
 
-// The reading's one printed form. Zeros are data ("oom_kill=0" says the cgroup saw no kill); a
-// refusal prints as a refusal naming what it could not read.
 fn cgroup_memory_events_wire(reading: CgroupMemoryEventsReading) -> String {
   match reading {
     CgroupMemoryEventsObserved { counters: c } =>
@@ -213,10 +162,6 @@ fn cgroup_memory_events_wire(reading: CgroupMemoryEventsReading) -> String {
   }
 }
 
-// THE `max` SENTINEL IS A THIRD STATE, NOT A LARGE NUMBER. memory.max and memory.high hold either a
-// byte count or the literal "max", which the kernel documents as "no limit". A huge ByteSize would
-// fabricate a limit the host does not have; absent would conflate it with a failed read -- so it is
-// its own arm, and an unparseable body is a fourth.
 type CgroupMemoryLimitValue
   = CgroupMemoryLimited { bytes: ByteSize }
   | CgroupMemoryUnlimited
@@ -233,8 +178,6 @@ fn parse_cgroup_memory_limit(body: String) -> CgroupMemoryLimitValue {
   }
 }
 
-// THE KERNEL'S OWN SPELLING OF A DECODED LIMIT, for a refusal that must show what was read: the byte count, the literal
-// `max`, or the body that did not parse, verbatim.
 fn cgroup_memory_limit_kernel_text(v: CgroupMemoryLimitValue) -> String {
   match v {
     CgroupMemoryLimited { bytes: b } => nat_to_decimal_string(value: byte_size_count(b: b))
@@ -243,10 +186,6 @@ fn cgroup_memory_limit_kernel_text(v: CgroupMemoryLimitValue) -> String {
   }
 }
 
-// A COUNT FILE HAS NO `max` ARM. memory.current, memory.peak and memory.swap.current are documented
-// as byte counts with no sentinel, so admitting one would widen the parse past what the authority
-// says the file can hold. Two arms, not three -- a body of "max" in a count file is Unparseable,
-// the correct reading of a kernel that should never have written it.
 type CgroupMemoryCountValue
   = CgroupMemoryCount { bytes: ByteSize }
   | CgroupMemoryCountUnparseable { body: String }
@@ -258,17 +197,6 @@ fn parse_cgroup_memory_count(body: String) -> CgroupMemoryCountValue {
   }
 }
 
-// ── THE HARD LIMIT THAT BINDS A PROCESS IS THE TIGHTEST memory.max ON ITS PATH ──────────────────
-//
-// cgroup-v2 (Documentation/admin-guide/cgroup-v2.rst, "memory.max"): a cgroup's usage is limited by its
-// own memory.max AND by every ancestor's, so what bounds a process is the minimum over its cgroup and
-// each ancestor below the root, and the root has no memory.max at all. memory.high is a throttle
-// allocations may cross, never a limit, so it is carried beside the reading and never taken as one.
-//
-// A LEVEL IS READ, HAS NO MEMORY FILES, OR COULD NOT BE READ, and those are three answers. A level
-// without the files imposes nothing (its parent does not enable the memory controller for it); a level
-// that could not be read may hold a tighter limit this reading cannot see, so it is carried and never
-// folded into either of the others.
 type CgroupMemoryLevel
   = CgroupMemoryLevelRead { dir: NonEmptyStr, max: CgroupMemoryLimitValue, high: CgroupMemoryLimitValue }
   | CgroupMemoryLevelWithoutFiles { dir: NonEmptyStr }
@@ -304,9 +232,6 @@ fn cgroup_tightest_hard_memory_limit(levels: List<CgroupMemoryLevel>) -> CgroupH
   fold(levels, init: CgroupNoHardLimit, f: (acc, l) => cgroup_tighter_hard_limit(a: acc, b: cgroup_level_hard_limit(level: l)))
 }
 
-// The directories whose memory files bound a member of `relative_path` (as /proc/self/cgroup names it on
-// the unified hierarchy): every level from the root's first child down to the member's own, excluding the
-// root, which carries no memory.max. Order does not matter to the minimum above.
 type CgroupBoundingDirsFold {
   prefix: String
   dirs: List<NonEmptyStr>
@@ -321,13 +246,6 @@ fn cgroup_v2_bounding_dirs(mount_point: NonEmptyStr, relative_path: NonEmptyStr)
     }).dirs
 }
 
-// ── memory.stat: THE FIVE KEYS A RESIDENCY READING NEEDS ───────────────────────────────────────
-//
-// cgroup-v2 ("memory.stat") documents the file as flat "key value" lines. Its keys have two
-// different kinds. anon, file and file_mapped are Instantaneous byte counts. workingset_refault_file
-// and pgmajfault are CumulativeCounter event counts, so only a before/after pair of them measures an
-// interval. The kinds are named per field here because this one file mixes them; that is also why
-// memory.stat is not a CgroupMemoryInterfaceFile variant with a single kind.
 type CgroupMemoryStat {
   anon: ByteSize
   file: ByteSize
@@ -386,24 +304,6 @@ fn parse_cgroup_memory_stat(body: String) -> CgroupMemoryStatReading {
   }
 }
 
-// ── memory.events AND memory.events.local: THE COUNTERS, NARROWED TO WHAT A CONSUMER ASKS ──────
-//
-// cgroup-v2 ("memory.events") defines low, high, max, oom, oom_kill, oom_group_kill and
-// sock_throttled. This record carries the five that answer the question an endpoint observation
-// asks of a build-cache daemon -- was this cgroup throttled, throttled at its own limit, or killed
-// -- and the two the kernel also defines are deliberately NOT modelled. That is a narrowing of the
-// file, not a claim that the file lacks them: the same document warns that a flat-keyed file grows
-// ("new entries can show up in the middle"), so a closed record over every entry would be stale on
-// the kernel's next release, while a named subset says exactly what is read.
-//
-// The five are the same in both events files. WHICH file a count was read from is the interface-file
-// question above, not a field of the record, and it is the question that decides whether an oom_kill
-// is this level's or a descendant's.
-//
-// NO READER OF AN EVENTS BODY EXISTS IN THE CORPUS YET, and this record does not pretend otherwise:
-// it carries no parse and no refusal shape, because a typed refusal with nothing producing it reads as
-// a modeled parse that was never built. The record exists because the endpoint observation already
-// declares the field; a parse joins the authority when a consumer actually reads a body.
 type CgroupMemoryEventCounters {
   low: Nat
   high: Nat
@@ -411,21 +311,3 @@ type CgroupMemoryEventCounters {
   oom: Nat
   oom_kill: Nat
 }
-
-// ── memory.stat KEYS ARE NOT MODELLED AS KEYS HERE, AND THAT IS A GAP, NOT A DESIGN ─────────────
-//
-// This module models the interface FILES (CgroupMemoryInterfaceFile) and one READING of memory.stat
-// (CgroupMemoryStat, the five keys a residency reading requires). What it does NOT model is the key
-// interface itself -- the kernel's name for each key and which of the three kinds it is. So the only
-// list of those names in the corpus is a consumer's: CGROUP_DIAGNOSTIC_STAT_KEYS plus
-// cgroup_stat_field in src/v1/stage0/src/required_regen_host.rs. A list with no authority beside it
-// cannot refuse a drift, because there is nothing to drift against -- which is why the gap is filed
-// rather than left, with the capability that would close it: a key type that lands WITH an executing
-// consumer, the host deriving its print list from it, which needs the regen host module to join the
-// stage0 crate population.
-// dag/gunbc/recurring_failure_mode/memory_stat_keys_are_unmodelled_in_extdeps_and_the_host_list_is_the_only_one.dag
-//
-// A key list added here WITHOUT such a consumer would be a second list, not an authority, and DESIGN
-// 3c treats a declaration nothing consumes as the red it is. That is the reason this module carries
-// the gap note instead of the keys.
-

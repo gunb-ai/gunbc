@@ -44,21 +44,10 @@ import std.occurrence_identity { OccurrenceSynthetic }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// THE SUBJECT IS THE TERM BODY LOWERING READS OFF ITS TREE (v2.compiler.body_lowering_fold
-// body_term_of) AND THE WALLS AROUND IT (MQ-5). The first group supplies inputs at that boundary
-// (gunbc.design_argument::single_authority): a node that is neither wrapped by a producer nor stamped by the parse refuses
-// wherever it is read, and the raw forms the parse does write are read positively. The second group
-// runs the real route: source text through tokenize, parse and the bottom-up fold, so the claim is
-// about what a producer actually emits. The third hands the compiler fixture sources that try to
-// forge the Lowered label, on the seed acceptance path. The route pairing for real programs is held
-// by v2.test.claim.namespace_xl0.value_position_whole_read and
-// v2.test.claim.namespace_xl0.reference_conservation_admission.
-
 fn ulsh_leaf() -> Node {
   node_synthetic(kind: TypeNode { connective: Atom { identity: ^ulsh_leaf } }, children: [])
 }
 
-// A Conj under a label no grammar production and no lowering emits, with no wrapper over it.
 fn ulsh_unknown_shape() -> Node {
   node_synthetic(
     kind: TypeNode { connective: Conj },
@@ -82,7 +71,6 @@ fn ulsh_unknown_over_transform() -> Node {
   )
 }
 
-// A producer's output with its seal missing: the allowlist used to take this whole.
 fn ulsh_unsealed_transform() -> Node {
   node_synthetic(
     kind: ComputationNode { behavior: Transform },
@@ -121,12 +109,10 @@ fn ulsh_term_refused(n: Node) -> Bool {
   }
 }
 
-// RED if the fold re-reads the shape as raw parse or refuses it for another reason.
 test fn an_unrecognised_lowered_shape_refuses_at_the_fold() -> Bool {
   ulsh_refused_unrecognised(o: body_lower_fold(node: ulsh_unknown_shape()))
 }
 
-// The refusal is located at the unrecognised node itself, not at the recognised node inside it.
 test fn the_refusal_is_located_at_the_unrecognised_node() -> Bool {
   let outer = ulsh_unknown_over_transform()
   match body_lower_fold(node: outer) {
@@ -143,13 +129,10 @@ test fn an_unrecognised_lowered_shape_refuses_at_the_operand_reader() -> Bool {
   }
 }
 
-// THE RE-READ IS UNWRITABLE, NOT RECOGNISED BY SHAPE. A Transform no producer sealed was taken whole
-// by the deleted allowlist; it is now neither a term nor raw parse, and refuses.
 test fn an_unsealed_producer_output_refuses_at_the_fold() -> Bool {
   ulsh_refused_unrecognised(o: body_lower_fold(node: ulsh_unsealed_transform()))
 }
 
-// POSITIVE CONTROLS: what the parse writes is read as the parse wrote it, by a positive test.
 test fn a_raw_parse_sequence_is_raw_parse() -> Bool {
   match body_term_of(node: ulsh_raw_sequence()) {
     Accepted { value: RawParse { node: _ }, diagnostics: _ } => true
@@ -175,7 +158,6 @@ test fn a_parse_minted_literal_token_is_a_raw_leaf() -> Bool {
   }
 }
 
-// The literal-token arm admits the token's own payload edge and nothing beside it.
 test fn a_literal_token_carrying_a_foreign_edge_refuses() -> Bool {
   match ulsh_int_literal_token() {
     Absent => false
@@ -184,17 +166,8 @@ test fn a_literal_token_carrying_a_foreign_edge_refuses() -> Bool {
   }
 }
 
-// THE ROUTE: a value position the fold lowers to a bare identifier. The postfix producer passes the
-// atom through unchanged, and the atom must still leave the fold sealed as that producer's output.
-// RED if the postfix arm of body_lower_reduce_emitted stops sealing: the atom then reads as a raw leaf.
 data ulsh_route_source: String = "module ulsh_route\n\ndata ulsh_value: Int = ulsh_name\n"
 
-// THE PARSE IS ONE NULLARY PRODUCER, filled in preparation under the single-claim fill debt of
-// v2.workflow.floor_pure_producer_share floor_single_claim_fill_debt, as the door claim's is
-// (v2.test.claim.body_lowering_data_literal_door door_data_literal_normalized). The
-// route claim reads the postfix node it yields; building the language model, tokenizing and parsing
-// inside the claim cost 399ms against a 302ms enrolment margin on the merge-group floor. It parses
-// through the shared prepared grammar (g_tokenize_parse), the same route the door claim reads.
 fn ulsh_route_postfix() -> Optional<Node> {
   match g_tokenize_parse(text: ulsh_route_source, file: ^ulsh_route_file) {
     Rejected { diagnostics: _ } => optional_absent()
@@ -239,12 +212,6 @@ test fn a_passed_through_atom_leaves_the_fold_sealed() -> Bool {
   }
 }
 
-// THE FORGERY WALL, ON THE SEED ACCEPTANCE PATH. The Lowered label carries a sole_constructor seal
-// (v2.std.node BodyTermLoweredSeal) minted only for the body-lowering mint. A fixture that calls the
-// seal's mint from outside its admitted caller refuses, and so does one that builds the seal record
-// directly; the positive control is that the corpus compiles the real mint (this module resolves).
-// Each fixture is well typed apart from the forgery (the seal carries a LoweredShape arm), so the
-// forgery is the only thing that can refuse.
 fn ulsh_refusals(source: String, wanted: String) -> Int {
   match compile_dag_diagnostic_census(source) {
     CensusObserved { rows: rows } => census_total_count(rows: census_rows_of_class(rows: rows, wanted: wanted))

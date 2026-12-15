@@ -22,10 +22,6 @@ import gunbc.machine_intake.megarac_boot_diagnostic_bundle {
 }
 import gunbc.machine_intake.mtcollins1_boot_row { mtcollins1_boot_row_value }
 
-// THE BOOT'S RETAINED BUILD READ, OVER REAL CONTROLLER BYTES. The supplied stdout is the committed hpm
-// check of this controller (extdeps.bmc.ipmitool_observed_output ipmitool_hpm_check_bmc0_32), so the fold
-// is exercised on the shape the tool actually prints; the derivation is the catalogue's own
-// (megarac_version_establishment), which the boot runs over the bytes it retained.
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data path: NonEmptyStr = "artifacts/mtcollins1-boot-hpm-check-40070230626.txt"
@@ -34,7 +30,6 @@ fn read_of(content: String) -> MegaRacRetainedBuildReading {
   megarac_build_reading_of(path: path, read_ok: true, content: content, error: "")
 }
 
-// THE FILE IS THE RUN'S, AND IT IS UPLOADED: named by the run id, inside artifacts/mtcollins1-boot-*.
 test fn the_retained_file_is_named_by_the_run_that_read_it() -> Bool {
   (megarac_boot_hpm_check_path(row: mtcollins1_boot_row_value, run_attempt: "40070230626") as String) == (path as String)
     && (megarac_boot_hpm_check_path(row: mtcollins1_boot_row_value, run_attempt: "1") as String) != (path as String)
@@ -53,7 +48,6 @@ test fn the_receipt_line_says_machine_read_and_names_the_file() -> Bool {
   string_contains(s: line, pattern: "build=machine-read APP 0.32 from artifacts/mtcollins1-boot-hpm-check-40070230626.txt")
 }
 
-// AN UPGRADE LISTING IS NOT A BUILD: the retained bytes are kept, and the receipt says they establish nothing.
 test fn an_upgrade_listing_establishes_no_release() -> Bool {
   match read_of(content: ipmitool_hpm_upgrade_app_row_bmc0_45_3) {
     MegaRacBuildReadRetained { path: _, established: MegaRacReleaseEstablishmentRefused { standing: _, cause: _ } } =>
@@ -62,7 +56,6 @@ test fn an_upgrade_listing_establishes_no_release() -> Bool {
   }
 }
 
-// NOTHING RETAINED IS NOT A READING: an empty file and a failed read-back each refuse, with their cause.
 test fn an_empty_retained_file_is_not_a_reading() -> Bool {
   match read_of(content: "") {
     MegaRacBuildReadNotRetained { reason: r } => string_contains(s: r as String, pattern: "no hpm check output was retained")
@@ -77,7 +70,6 @@ test fn a_failed_read_back_is_not_a_reading() -> Bool {
   }
 }
 
-// WITH NO RUN IDENTITY THERE IS NO FILE THAT IS THIS RUN'S, so no file is read at all.
 test fn without_a_run_identity_no_file_is_taken() -> Bool {
   match megarac_boot_build_reading(row: mtcollins1_boot_row_value, attempt: AttemptIdentityUnavailable { variable: "GITHUB_RUN_ID", detail: "absent" }) {
     MegaRacBuildReadNotRetained { reason: r } => string_contains(s: r as String, pattern: "run identity is unavailable")

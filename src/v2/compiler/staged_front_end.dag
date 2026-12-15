@@ -31,24 +31,6 @@ import v2.std.diagnostic {
 }
 import v2.std.node { Node, Symbol, node_subtree_count }
 
-// One authority for the .dag front-end ORDER, two projections. The order tokenize -> parse ->
-// normalize -> resolve was spelled once inside ingested_resolved_module_from_source as a nest of
-// bind_outcome, which returns one Outcome<Node> for the whole front end and therefore cannot say
-// WHICH stage a candidate died at. The acceptance harness needs exactly that fact per candidate,
-// and re-inlining the four calls beside the existing arrow would have been a second copy of the
-// order — the section-3 nickname class, and one that drifts silently because nothing makes the two
-// copies disagree loudly. So the order moved HERE and both consumers project from it:
-// front_end_run_outcome folds the staged run back to the Outcome<Node> the old arrow returned, and
-// the acceptance harness reads the per-stage steps.
-
-// The projection is a FOLD OF THE STAGED RESULT AND NOTHING ELSE — it never re-runs a stage, so it
-// cannot disagree with the steps it reports. It reproduces bind_outcome's diagnostic threading
-// exactly, which is the whole of the behavior it must preserve: accepted-stage diagnostics
-// accumulate in stage order (diagnostics_merge), and a refusal carries the accumulated pending
-// diagnostics ahead of its own (rejected_with_pending) — the two moves bind_outcome_accepted makes.
-// A projection that dropped accepted-stage diagnostics would be silently lossy for every existing
-// caller while still typechecking.
-
 type FrontEndStage
   = FrontEndTokenize
   | FrontEndParse
@@ -81,14 +63,6 @@ type FrontEndRun {
   steps: List<FrontEndStageStep>,
   completion: FrontEndCompletion
 }
-
-// A BOUNDED RUN IS A THIRD COMPLETION, NOT AN ABSENT NODE. run_front_end_to stops after the deepest
-// stage its caller actually needs — the acceptance harness asks for exactly the depth its contract
-// requires, so a contract requiring only tokenize never pays for resolve. Rendering that stop as
-// 'no resolved node' would make it indistinguishable from a refusal at the last stage, which is the
-// empty-observation narrow gunbc.design_argument::fail_closed names: an observation that could not express what
-// happened read as the verdict that nothing happened. So the completion says WHICH stage the bound
-// stopped at, and the whole-front-end projection refuses over it rather than answering.
 
 fn front_end_stage_index(stage: FrontEndStage) -> Int {
   match stage {
@@ -176,25 +150,6 @@ fn front_end_continue_parse(
   }
 }
 
-// THE PARSE STAGE LEXES AUTHORED AND READS BOTH HALVES OF WHAT IT ATTACHED. The stage calls the authored
-// sibling of parse_module -- the same semantic parse of the same one lex, plus every capture attached to its gap
-// by the SHARED rule (std.source_annotation attach_annotations) -- and reads the semantic half forward through
-// authored_parse_semantic, plus the annotation half ONCE, as a receipt quantity: annotation_count is
-// length(xs:) over the fold's emitted rows (source_annotation_graph_rows of authored_parse_annotations), the
-// same idiom as the lex stage's token_count. It is a RECEIPT number reported by the stage, NOT the fold's
-// per-row absorbed-capture count (that quantity is a roadmap row's, not this one's: the deferral and its
-// precondition are written on source-annotation-fold-carries-absorbed-capture-count) -- and it judges nothing:
-// no span is compared here, and the count is never
-// compared against the capture count, which would decide std.source_annotation annotation_attach_step's join
-// rule in a second place (gunbc.design_argument::single_authority). The guard that would catch an
-// attachment loss is therefore deferred, and its precondition is that fold carrying the absorbed per-row
-// count: with no per-row number there is nothing for a consumer to compare against. That deferral is
-// carried by the roadmap row named above, not by this file. The named consumer that reads it back over
-// an executing route is v2.test.claim.staged_front_end
-// staged_front_end_produces_the_authored_parse_for_an_annotated_module, positive on a commented module and zero
-// on an uncommented one.
-// `annotation_text` is .dag's delimiter stripping, named at the .dag entry above (run_front_end_to
-// already calls dag_language_model()); the parse itself names no annotation syntax.
 fn front_end_parse_step(
   steps: List<FrontEndStageStep>,
   artifact: LexArtifact,
@@ -345,12 +300,6 @@ fn front_end_run_outcome(run: FrontEndRun) -> Outcome<ResolvedTree> {
       }
   }
 }
-
-// The no-refusal-and-no-resolved arm is unreachable by construction: run_front_end reaches
-// FrontEndRun with Present resolved only through front_end_resolve_step's Accepted arm, and every
-// other exit appends a FrontEndStageRejected. It refuses with a typed, located diagnostic rather
-// than fabricating an Accepted over a node it does not have — an unreachable arm refuses, never
-// fabricates (gunbc.design_argument::fail_closed).
 
 fn front_end_bound_reason(stage: FrontEndStage) -> Symbol {
   match stage {

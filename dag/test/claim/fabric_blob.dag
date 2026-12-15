@@ -27,18 +27,12 @@ import gunbc.cloudflare.r2_bucket_ensure { classify_r2_lifecycle }
 import std.decl_ref { decl_ref }
 import std.upsert_decision { Noop, Apply, Refuse }
 
-// READS THE LIVE TREE: a FabricBlobReading is sole_constructor, so the reading arms are taken through
-// read_staged_fabric_blob over a committed fixture. Under the hermetic route its two handlers replay
-// their mocks -- sha256sum's empty-input digest and stat's zero size -- so the fixture is the empty
-// file, and what this establishes is the mint's wiring (digest and size from the handlers into one
-// reading), not the hashing, which extdeps.crypto.hash's own witnesses own.
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 data fixture_blob_path: NonEmptyStr = "dag/test/fixture/fabric_blob/empty.bin"
 data empty_sha256_hex: String = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 data key_hex: String = "89427e487454c1b5b3cafc50013e056c2d496587b9922f4e8600a3b3c7e3be4f"
 
-// A MISTYPED FIXTURE DIGEST FAILS THE CLAIM, never substitutes another digest.
 fn witness_address() -> FabricBlobAddress? {
   match sha256_hex_digest(hex: key_hex) {
     Present { value: d } => Present { value: FabricBlobAddress { key: d } }
@@ -54,8 +48,6 @@ test fn reading_carries_the_handlers_digest_and_size() -> Bool {
     FabricBlobReadRefused { fault: _ } => false
   }
 }
-
-// ── THE PUT PLAN: AN OBJECT OVER THE BOUND NEVER REACHES THE NETWORK ───────────────────────────
 
 test fn the_put_plan_admits_within_the_bound_and_refuses_beyond_it() -> Bool {
   match read_staged_fabric_blob(path: fixture_blob_path) {
@@ -83,8 +75,6 @@ test fn the_blob_key_is_the_address_under_the_cache_prefix() -> Bool {
   }
 }
 
-// ── THE CACHE'S CREDENTIALS ARE PINNED, SO A TRANSFER REACHES THE CREDENTIAL STEP ───────────────
-
 test fn cache_blob_targets_resolve_with_the_pinned_access_key_ids() -> Bool {
   let read = match resolve_fabric_blob_target(direction: FabricBlobReadDirection, key: "blobs/x" as NonEmptyStr, purpose: FabricCacheBlobs {}) {
     FabricBlobTargetReady { target: t } =>
@@ -101,8 +91,6 @@ test fn cache_blob_targets_resolve_with_the_pinned_access_key_ids() -> Bool {
   read && write && (fabric_cache_blobs_read_access_key_id as String) != (fabric_cache_blobs_write_access_key_id as String)
 }
 
-// THE UNMINTED REFUSAL STAYS ENROLLED ON A SUPPLIED STANDING (gunbc.design_argument::guarantee_ladder (dissolution on climb)): the declarations
-// no longer inhabit the arm, so the standing is constructed.
 test fn an_unminted_cache_credential_still_refuses_naming_its_mint_entry() -> Bool {
   let standing = R2OriginAllocated {
     bucket: R2OriginBucket {
@@ -126,8 +114,6 @@ test fn an_unminted_cache_credential_still_refuses_naming_its_mint_entry() -> Bo
   }
 }
 
-// ── LIFECYCLE: ONLY THE CACHE EXPIRES, AND A READ IT CANNOT DESCRIBE REFUSES ───────────────────
-
 test fn only_the_cache_purpose_declares_release_by_age() -> Bool {
   bucket_purpose_lifecycle_rules(purpose: FabricDurableOrigin {}).length() == 0
     && bucket_purpose_lifecycle_rules(purpose: FabricBootOrigin {}).length() == 0
@@ -137,15 +123,10 @@ test fn only_the_cache_purpose_declares_release_by_age() -> Bool {
 }
 
 data lifecycle_converged_body: String = "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"rules\":[{\"id\":\"fabric-cache-blobs-release\",\"enabled\":true,\"conditions\":{\"prefix\":\"blobs/\"},\"deleteObjectsTransition\":{\"condition\":{\"type\":\"Age\",\"maxAge\":604800}}},{\"id\":\"Default Multipart Abort Rule\",\"enabled\":true,\"conditions\":{},\"abortMultipartUploadsTransition\":{\"condition\":{\"type\":\"Age\",\"maxAge\":604800}}}]}}"
-// THE BODY A NEW BUCKET ANSWERS: Cloudflare's own default rule and nothing else, read verbatim from
-// gunbai-fabric-cache by fleet-converge r2_bucket_ensure run 37361093408 (2026-10-05).
 data lifecycle_new_bucket_body: String = "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"rules\":[{\"id\": \"Default Multipart Abort Rule\", \"enabled\": true, \"conditions\": {}, \"abortMultipartUploadsTransition\": {\"condition\": {\"type\": \"Age\", \"maxAge\": 604800}}}]}}"
 data lifecycle_empty_body: String = "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"rules\":[]}}"
 data lifecycle_unmodeled_body: String = "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"rules\":[{\"id\":\"abort\",\"enabled\":true,\"conditions\":{\"prefix\":\"\"},\"deleteObjectsTransition\":{\"condition\":{\"type\":\"Date\",\"date\":\"2027-01-01T00:00:00Z\"}}}]}}"
 
-// THE WORKSPACE NEVER INHERITS THE CACHE'S RELEASE. Its declared set is empty while the cache's is
-// not, and the classifier treats a bucket carrying the cache's seven-day rule as NOT converged on the
-// workspace's declaration -- so a workspace whose history were expiring could not read as held.
 test fn the_workspace_declares_no_release_and_the_cache_rule_is_not_its_convergence() -> Bool {
   let workspace = bucket_purpose_lifecycle_rules(purpose: FabricWorkspace {})
   let cache_rule_differs = match classify_r2_lifecycle(desired: workspace, read: r2_lifecycle_read_body(body: lifecycle_converged_body)).decision {
@@ -192,10 +173,6 @@ test fn a_rule_this_model_cannot_describe_refuses_rather_than_being_replaced() -
   unmodeled && refused && unreadable
 }
 
-// A NEW BUCKET'S DEFAULT RULE IS MODELED AND KEPT. The live body reads as one bucket-wide abort rule,
-// equal to r2_default_multipart_abort_rule; the cache's desired set is therefore NOT converged on it
-// (its release rule is missing), and the plan that applies carries the default beside the release
-// rule, so the PUT that replaces the whole set does not delete Cloudflare's default.
 test fn a_new_buckets_default_rule_is_read_and_kept_by_the_cache_plan() -> Bool {
   let read = r2_lifecycle_read_body(body: lifecycle_new_bucket_body)
   let reads_the_default = match read {
@@ -210,7 +187,6 @@ test fn a_new_buckets_default_rule_is_read_and_kept_by_the_cache_plan() -> Bool 
   reads_the_default && plan_keeps_default
 }
 
-// THE WIRE ROUND-TRIPS: the PUT body the cache's desired set renders reads back as the same set.
 test fn the_desired_rule_set_round_trips_through_its_wire_form() -> Bool {
   let desired = bucket_purpose_lifecycle_rules(purpose: FabricCacheBlobs {})
   let body = concat(concat("{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"rules\":", r2_lifecycle_rules_wire(rules: desired)), "}}")
@@ -220,9 +196,6 @@ test fn the_desired_rule_set_round_trips_through_its_wire_form() -> Bool {
   }
 }
 
-// THE TWO BUCKET-WIDE SPELLINGS ARE ONE SCOPE. The live GET answered Cloudflare's default with
-// `conditions: {}`; the UPDATE reference writes bucket-wide as `prefix: ""`. Both must decode to the
-// same default rule, or a bucket whose readback normalizes to `""` would stay drifted forever.
 data lifecycle_empty_prefix_default_body: String = "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"rules\":[{\"id\":\"Default Multipart Abort Rule\",\"enabled\":true,\"conditions\":{\"prefix\":\"\"},\"abortMultipartUploadsTransition\":{\"condition\":{\"type\":\"Age\",\"maxAge\":604800}}}]}}"
 
 test fn an_absent_and_an_empty_prefix_decode_to_the_same_bucket_wide_rule() -> Bool {
@@ -237,7 +210,6 @@ test fn an_absent_and_an_empty_prefix_decode_to_the_same_bucket_wide_rule() -> B
   absent == empty && absent == r2_lifecycle_rules_canonical(rules: [r2_default_multipart_abort_rule()])
 }
 
-// THE PUT WRITES BUCKET-WIDE IN THE DOCUMENTED FORM, and that form reads back converged.
 test fn the_put_writes_bucket_wide_as_an_empty_prefix_and_reads_back_converged() -> Bool {
   let desired = bucket_purpose_lifecycle_rules(purpose: FabricCacheBlobs {})
   let wire = r2_lifecycle_rules_wire(rules: desired)

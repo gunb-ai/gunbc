@@ -4,12 +4,6 @@ import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, FoundOn
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import gunbc.rung_climb { ClimbableButUnbuilt }
 import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
-// A RUNTIME PRIMITIVE THAT BORROWS ITS ARGUMENT IS ALSO A TYPE-INFERENCE SITE, and the two fail apart.
-// `v1_rt::sorted_map_keys` takes `&HashMap<K, V>`; over a generic call whose type arguments nothing else
-// in the expression states, rustc invents them and they never resolve. The emitter has always had to
-// know this, which is why the by-ref bridge roster exists -- but the roster answers WHO borrows, never
-// WHAT the borrowed value's type arguments are, and a repair that stops at the roster leaves the call
-// exactly as rustc found it.
 data by_ref_primitive_over_a_generic_call_argument_infers_from_the_borrow: RecurringFailureMode = RecurringFailureMode {
   identity: "by_ref_primitive_over_a_generic_call_argument_infers_from_the_borrow" as NonEmptyStr,
   rung: RungRead {

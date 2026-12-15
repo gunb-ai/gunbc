@@ -16,11 +16,6 @@ import gunbc.compute.restricted_compile_source_subject {
   restricted_compile_source_subject_commit, RestrictedCompileSourceSubjectCommitted, RestrictedCompileSourceSubjectCommitRefused,
 }
 
-// THE SOURCE SUBJECT RECORD THROUGH THE REAL STORE (extdeps.realization.materialization_store_local), opened the
-// way the restricted compile route opens it (gunbc.compute.work_provider_local compute_store_open) under the
-// catalog its scope declares, at a throwaway /tmp/gunbc_srcsubj.* root (the WitnessScratchRoot arm) removed
-// before returning. Effects: shell.Mktemp.DirWithTemplate, the store's own reads and writes, shell.Remove.RecursiveForce.
-
 fn hex40(c: String) -> String {
   join([c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c], "")
 }
@@ -79,9 +74,6 @@ fn fixture_subject() -> RestrictedCompileSourceSubject? {
   }
 }
 
-// A REPEAT OF ONE TREE IS FOUND, AND ONLY UNDER ITS OWN KEY. Before the commit the record is absent; after it, the
-// same tree, revision and environment read back the committed subject, and moving any one of the three reads
-// absent -- never the other tree's subject.
 test fn a_committed_subject_is_found_under_its_key_and_under_no_other_by_real_execution() -> Bool {
   let root_path = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_srcsubj.XXXXXX").path
   let store = ComputeStore { root: WitnessScratchRoot { root: root_path }, budgets: materialization_store_family_budgets_for(root: PersistentInstanceWorkspace { scope: RestrictedCompileServing }) }
@@ -102,8 +94,6 @@ test fn a_committed_subject_is_found_under_its_key_and_under_no_other_by_real_ex
   verdict && removed.success
 }
 
-// A STORE WHOSE CATALOG DOES NOT DECLARE THE FAMILY REFUSES BOTH WAYS, and refuses rather than reading absent: a
-// route that answered absent there would re-derive forever and record nothing, silently.
 test fn a_store_whose_catalog_lacks_the_family_refuses_read_and_commit_by_real_execution() -> Bool {
   let root_path = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_srcsubj.XXXXXX").path
   let store = ComputeStore { root: WitnessScratchRoot { root: root_path }, budgets: materialization_store_family_budgets_for(root: PersistentInstanceWorkspace { scope: Srv2Deploy }) }

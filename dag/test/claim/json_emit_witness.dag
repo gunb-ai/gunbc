@@ -36,10 +36,6 @@ test fn witness_escape_control_u0001() -> Bool {
   escape_json_string(s: "\u{1}") == "\\u0001"
 }
 
-// NO ESCAPE IS RE-ESCAPED: a literal backslash-newline pair escapes to \\ + \n and never to \\\n,
-// and the control range is covered to its top, so cp 31 escapes as \u001F. Each scalar is mapped
-// once and its output is never revisited, so both hold by the escape's shape; these rows red the
-// moment an escape is applied to another escape's output or a control scalar passes through.
 test fn witness_escape_backslash_leads_over_newline() -> Bool {
   escape_json_string(s: concat("\u{5c}", "\u{a}")) == "\\\\\\n"
 }
@@ -160,13 +156,6 @@ test fn witness_unicode_escape_hex4_boundary_ffff() -> Bool {
   json_unicode_escape_hex4(cp: 65535) == "FFFF"
 }
 
-// review 44043 RED. RFC 8259's exp production requires 1*DIGIT, but json_text_parse_number consumed
-// the marker and optional sign without demanding one, so `1e` parsed as a complete number and
-// json_text_parseable called the document well-formed. That is the fail-open the admission receipt
-// check now sits on top of. These witnesses pin both directions and, critically, the AGREEMENT
-// between the two readings of one RFC production: the text parser and the json_number_lexeme_valid
-// lexeme surface had forked, and only the lexeme surface was correct.
-
 test fn witness_json_text_bare_exponent_refused() -> Bool {
   !json_text_parseable(s: "1e")
     && !json_text_parseable(s: "1E")
@@ -196,10 +185,6 @@ test fn witness_json_text_parse_agrees_with_lexeme_surface_on_exponents() -> Boo
   })
 }
 
-// The authority held to RFC 8259 section 7 on every control code point: \b \t \n \f \r for 8, 9, 10,
-// 12, 13 and uppercase \u00XX (RFC 8259 admits either case) for the rest of 0..31. The seed's own copy of escape_json_string is held
-// to the SAME oracle by the v1 claim tree's escape differential (named in prose: a path here is an emitted edge), which cannot import this
-// authority without growing the stage0 partition.
 data jew_hex: String = "0123456789ABCDEF"
 
 fn jew_rfc_expected(cp: Int) -> String {

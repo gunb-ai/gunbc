@@ -27,49 +27,10 @@ fn post_normalize_not_well_formed_diagnostic(n: Node) -> Diagnostic {
   }
 }
 
-// THE ENCLOSING NODE IS REBUILT ONCE, NOT ONCE PER CHILD.
-//
-// This fold used to carry a SHELL NODE as its accumulator: each step appended one edge to
-// `shell.children` and called `node_rebuild` on the result, so a node with k children was
-// reconstructed k times and k-1 of those reconstructions were built and immediately discarded --
-// only the last one is ever read. gunbc.design_argument::how_to_work names that shape outright ("a copied
-// accumulator, a quadratic fold") and rules that it is ALWAYS FIXED, regardless of the realized n,
-// because "n is small here" is not a time-stable fact: this fold runs over every node of every
-// file the front end sees, and the nodes where k is large are exactly the ones that dominate --
-// module roots carrying long declaration lists.
-//
-// The accumulator is now the EDGE LIST, and `node_rebuild` is called once by the caller after the
-// fold completes. What is deliberately unchanged: edge order (`list_snoc_item` still appends), the
-// diagnostics merge order (`diagnostics_merge(outer: ad, inner: cd)` per child, in the same
-// sequence), and the refusal behaviour -- the first Rejected absorbs and later children cannot
-// repair it, which is why the Rejected arm still returns without inspecting `child`.
-//
-// THE EQUIVALENCE IS BY CONSTRUCTION, NOT BY HOPE, AND IT TURNS ON OCCURRENCE IDENTITY. The old
-// shape computed `node_rebuild(node_rebuild(n, []), E)` -- the shell was itself a rebuild. That
-// equals `node_rebuild(n, E)` because `node_rebuild` copies KIND and OCCURRENCE_ID from its
-// argument and replaces only the children (v2.std.node node_rebuild -> node_with_occurrence_id),
-// so the intermediate shell carries `n.kind` and `n.occurrence_id` unchanged and rebuilding from
-// it is indistinguishable from rebuilding from `n`. Had `node_rebuild` minted a fresh occurrence
-// id, collapsing the k rebuilds into one would have CHANGED occurrence identity -- a semantic
-// change wearing a performance change's clothes -- so the property is stated here rather than
-// assumed.
-//
-// NO CACHE IS INDICATED HERE AND ONE WOULD HAVE BEEN WRONG. The repeated work is recomputation
-// INSIDE one fold, not a demand recurring across frames, so the repair is to carry the value
-// (gunbc.design_argument::minimize_redundancy) -- a provider would have made the discarded reconstructions cheap instead of
-// removing them, which is the signal-suppression that section names.
-// The empty accumulator is its own declaration because `Accepted { value: [] }` gives the literal
-// no type to take -- the constructor's payload is generic, so the annotation on this function is
-// what pins it to edges.
 fn normalize_no_edges() -> List<Edge> {
   []
 }
 
-// THE CHILD FOLD CARRIES EVERY RETENTION ITS CHILDREN FOUND beside the edge list (MQ-4). A retained
-// shell is a typed variant of the lowering's result (v2.compiler.body_lowering_fold BodyLowering),
-// not a diagnostic, so it cannot ride the diagnostics merge; it rides this list instead, appended in
-// child order, and reaches v2.compiler.normalized_tree admit_retention_free, which refuses each one at
-// its own shell.
 type NormalizeEdges sole_constructor {
   edges: List<Edge>,
   retained: FreeMonoid<WrapperRetention>,
@@ -113,8 +74,6 @@ fn normalize_children_step(
   }
 }
 
-// The enclosing node, rebuilt once over its lowered children, then lowered itself. Every retention
-// the children found stays in the tree; one the node's own lowering finds is appended after them.
 fn normalize_lower_over_children(
   n: Node,
   gathered: NormalizeEdges,
@@ -181,17 +140,6 @@ fn normalize_node(n: Node) -> Outcome<BodyLoweredTree> {
   normalize_node_ctx(n: n, under_fn_decl: false, enclosing_type_name: no_enclosing_type_name())
 }
 
-// THE DECLARATION'S OWN NAME, READ FROM ITS PARSE SHELL. A type_decl is the only declaration whose
-// interior the Disj-building sugar fold lowers (v2.std.compilers.sugar sugar_rule_type_alias_rhs),
-// and that fold sits on the type_decl's type_alias_rhs child -- a Node carries no parent pointer,
-// so the enclosing type name is not reachable from the fold by any walk. It is therefore threaded
-// DOWN, from the type_decl level, alongside the under_fn_decl scope flag: this reader asks the
-// SAME question body_lower_type_decl asks (v2.compiler.body_lowering_fold body_lower_type_decl,
-// parse_production_captured_child_optional then dag_surface_kw_then_ident_from_captured) but of
-// the PARSE shell, before any lowering, because the fold fires here in the normalize pass. A
-// declaration that is not a named type_decl carries no enclosing name, and an unreadable one
-// carries none too (its own lowering will refuse it; the coproduct wall then falls back to a node
-// locus rather than a declaration locus).
 fn normalize_type_decl_enclosing_name_optional(shell: Node) -> Symbol? {
   match parse_production_captured_child_optional(node: shell) {
     Absent => Absent
@@ -203,14 +151,6 @@ fn no_enclosing_type_name() -> Symbol? {
   Absent
 }
 
-// THE ENCLOSING TYPE NAME FOR A NODE'S CHILDREN. A type_decl COMPUTES its own name (so its
-// interior -- the coproduct fold on its rhs -- can name the declaration in a diagnostic); every
-// other node INHERITS the enclosing name it was itself handed, because a coproduct rhs always sits
-// directly inside a type_decl and never inside a second type_decl. This is the same
-// one-value-per-declaration discipline as under_fn_decl: the value is read ONCE at the type_decl
-// level and carried to its descendants, rather than re-walked for at every descendant. A fold that
-// fires at a node reports THAT node's own handed-in name (the parent's computation), so the
-// recursion passes the COMPUTED name to children and the INHERITED name to the fold at the node.
 fn normalize_env_for_children(n: Node, enclosing_type_name: Symbol?) -> Symbol? {
   match parse_production_emitted_identity_optional(node: n) {
     Present { value: id } =>
@@ -223,12 +163,6 @@ fn normalize_env_for_children(n: Node, enclosing_type_name: Symbol?) -> Symbol? 
   }
 }
 
-// A `data` DECLARATION OPENS THE SAME BODY SCOPE A `fn` DECLARATION DOES. Both lower to a named
-// Arrow whose body the declaration arm reads from the raw parse (v2.compiler.body_lowering_fold
-// body_lower_fn_decl_to_arrow, body_lower_data_decl_to_member), so a fn_body nested in either, such
-// as a fn literal in a record initializer, is deferred to that reader rather than folded here
-// half-way. Before 2026-09-23 a data declaration was preserved unlowered and nothing read its
-// initializer as a body, so the question did not arise.
 fn normalize_scope_under_fn_decl(under_fn_decl: Bool, emitted: Symbol) -> Bool {
   under_fn_decl || (emitted == ^dag_surface_fn_decl) || (emitted == ^dag_surface_data_decl)
 }
@@ -297,19 +231,6 @@ fn normalize_module_graft_finish(folded: Node, cd: Diagnostics) -> Outcome<Node>
   }
 }
 
-// A LEAF HAS NO INTERIOR (MQ-5). A literal token the parse minted with its payload already attached --
-// an Int literal's magnitude, a fold-list spine of digits (v2.std.integer) -- is one term
-// (body_term_of answers RawLeaf), and body_lower_fold already takes it whole. This
-// outer fold used to descend into its payload anyway, so the digit spine reached body_term_of as a
-// composite with no projection edge and no seal and refused as an unrecognised lowered shape; every
-// `data x: Int = <literal>` refused (the native door's accepting control, #12942). A leaf's edges are
-// kept as they stand; the leaf itself is still lowered below, as every node is. The question is asked
-// of the term authority, never of a second leaf predicate; a node it refuses is still descended, so
-// the refusal is raised, located, by the reader that lowers it rather than absorbed here.
-// ONE CLASSIFICATION PER PARENT (review 75069). Whether a child is kept whole depends only on the
-// parent n, so body_term_of is asked once here and the answer is carried into the fold, rather
-// than re-read once per child edge (gunbc.design_argument::how_to_work, bare minimum cost: a quadratic fold is always
-// fixed). A RawLeaf parent keeps its payload whole; every other arm, Rejected included, descends.
 fn normalize_node_fold_children_ctx(n: Node, under_fn_decl: Bool, enclosing_type_name: Symbol?) -> Outcome<BodyLoweredTree> {
   normalize_node_fold_children_classified(
     n: n,
@@ -347,22 +268,6 @@ fn normalize_node_fold_children_classified(n: Node, under_fn_decl: Bool, enclosi
   }
 }
 
-// CAPTURED FROM THE PARSE TREE, FOR THE SAME REASON test_marker_capture IS. This runs BEFORE the
-// graft has dissolved the import decls, which is the only moment the rows can be read at all, and it
-// reads them from the authored source rather than reconstructing them from anything downstream.
-// One import decl yields one row per name in its block; a decl this reader cannot understand
-// REFUSES rather than contributing nothing, because a silently empty row set is indistinguishable
-// from a module that imports nothing and would surface far away as unbound references.
-// ONE WALK, TWO READERS (review 70175). Both captures ask the same question of the same tree --
-// every node, filtered by its emitted production identity -- so the subtree list is bound ONCE by
-// the caller and passed to each, rather than each folding node_subtree_nodes itself. DESIGN section
-// 2: two demands whose least common ancestor holds the value share it rather than recomputing it,
-// and this stage is one the floor already measures as over-budget.
-// AN `alias Name = a.b.C` DECLARATION IS THE SAME ROW (v2.std.namespace_alias AliasBindingRow): one
-// binding naming one target, read here for the same reason -- the graft dissolves the declaration
-// (v2.compiler.namespace_graft namespace_graft_unit_disposition), so this is the only moment it can
-// be read. An import is the transmutation of N such rows (docs/plans/namespace-resolution-design.md
-// section 13), so both forms land on one carrier and one binding fold.
 fn import_decl_locus(decl: Node, spans: SpanIndex) -> Locus {
   match decl.occurrence_id {
     OccurrenceMinted { id: id } =>
@@ -448,11 +353,6 @@ fn import_binding_capture(tree: ParseTree, nodes: List<Node>, spans: SpanIndex) 
   )
 }
 
-// WHICH KIND EACH OF THIS MODULE'S PLAIN-CONJ TYPES IS, read from the parse tree for the reason
-// import_binding_capture reads imports there: after lowering, a record, a where-refinement and a
-// payload-bearing single variant are one `Conj { R: payload }` shape. The question is answered by the
-// lowering's own predicate (v2.compiler.body_lowering_fold body_lower_type_decl_declared_kind_optional),
-// so what is carried and what was lowered are one decision, not two.
 fn type_declaration_kind_capture(nodes: List<Node>) -> FreeMonoid<DeclaredTypeKind> {
   fold_list(
     xs: nodes,
@@ -479,14 +379,6 @@ fn type_declaration_kind_capture(nodes: List<Node>) -> FreeMonoid<DeclaredTypeKi
   )
 }
 
-// THE AUTHORED KIND OF EACH TOP-LEVEL MEMBER, read from the parse for the reason type_declaration_kind_capture
-// is: lowering turns `data x: T = v` and `fn x() -> T { v }` into one shape (a named nullary Arrow), so
-// after normalize nothing in the Node says which was authored. The population is the graft's own unit
-// census (namespace_graft_collect_unit_nodes_against over the module's working root, the same units the
-// graft partitions into members), NOT every node of the parse: a declaration nested in another unit is
-// not a member of the module. A data or fn unit whose name cannot be read contributes no row, so a
-// consumer asking for it finds it not declared and refuses, never a fabricated kind.
-// v2.std.member_declaration_kind MemberKindChannel is what carries these to a later grain.
 fn member_declaration_capture(tree: ParseTree) -> FreeMonoid<DeclaredMember> {
   let unit_ids = namespace_graft_top_level_item_alternative_emitted_ids(productions: dag_grammar_root().productions)
   fold_list(
@@ -520,11 +412,6 @@ fn member_declaration_capture(tree: ParseTree) -> FreeMonoid<DeclaredMember> {
   )
 }
 
-// WHICH MODIFIERS EACH TYPE DECLARATION'S SLOT CARRIES, read from the parse tree for the reason
-// type_declaration_kind_capture is: lowering leaves no trace of the slot in the node. The question is
-// answered by the lowering's own reader (v2.compiler.body_lowering_fold
-// body_lower_type_decl_declared_modifiers), and a slot it cannot read refuses the module, located --
-// never a declaration silently carried as unmodified.
 fn type_declaration_modifier_capture(nodes: List<Node>) -> Outcome<FreeMonoid<DeclaredTypeModifiers>> {
   fold_list(
     xs: nodes,
@@ -550,8 +437,6 @@ fn type_declaration_modifier_capture(nodes: List<Node>) -> Outcome<FreeMonoid<De
   )
 }
 
-// The record names alone, for the census and the fixtures that fill a symbol index: a projection of
-// the one capture above, never a second reading of the parse.
 fn record_declaration_capture(nodes: List<Node>) -> FreeMonoid<Symbol> {
   declared_record_names(kinds: type_declaration_kind_capture(nodes: nodes))
 }
@@ -563,14 +448,6 @@ fn bind_retention_free(o: Outcome<BodyLoweredTree>) -> Outcome<Node> {
   }
 }
 
-// RETENTION IS REFUSED FIRST, before the graft and the well-formedness gate read the tree: a retained
-// shell is the earlier fact, and it is why either of them would refuse. v2.compiler.normalized_tree
-// admit_retention_free is where the retained list is consumed and the Node leaves the lowering
-// carrier; nothing downstream of it holds a retention to drop.
-// WHERE THE ALLOCATOR COMES FROM, RESOLVED ONLY WHERE IT IS USED. An isolated allocator starts after the
-// tree's highest id, which is a walk over the parse tree; resolving it only once lowering and the
-// graft have succeeded means a normalize that refuses earlier pays nothing for an allocation it
-// never makes.
 type NormalizeAllocatorSource
   = NormalizeWithIngestAllocator { allocator: ScopedOccurrenceAllocator }
   | NormalizeWithIsolatedAllocator
@@ -645,26 +522,15 @@ fn normalize_with(parse_tree: ParseTree, source: NormalizeAllocatorSource, spans
   }
 }
 
-// A NORMALIZED TREE TOGETHER WITH THE ALLOCATOR ITS LOWERING ADVANCED. normalize_scoped allocates every
-// pending image member (v2.std.node allocate_pending_occurrences) from the allocator it is handed,
-// so a caller that normalizes several files of one ingest threads this allocator to the next file
-// and every id stays unique across the ingest -- which matters because an ingest merges its span
-// indexes, and a projected id that reused another file's authored id would resolve to that file's
-// location.
 type ScopedNormalizedTree {
   tree: NormalizedTree
   allocator: ScopedOccurrenceAllocator
 }
 
-// THE ISOLATED ALLOCATOR: for a tree normalized on its own. Its allocation begins after the highest
-// id the tree already carries, so no projected id reuses an authored one inside it, and its scope
-// is the tree's own structural digest (content_hash ignores occurrences), which is the isolated
-// allocator domain occurrence_identity_scope_law names for a standalone parse.
 fn normalize_isolated_allocator(parse_tree: ParseTree) -> ScopedOccurrenceAllocator {
   scoped_occurrence_allocator(alloc: node_occurrence_allocator_after(root: parse_tree), scope: content_hash(n: parse_tree))
 }
 
-// A tree normalized on its own, for every caller that is not threading an ingest's allocator.
 fn normalize(parse_tree: ParseTree) -> Outcome<NormalizedTree> {
   match normalize_with(parse_tree: parse_tree, source: NormalizeWithIsolatedAllocator, spans: span_index_empty()) {
     Rejected { diagnostics: r } => Rejected { diagnostics: r }
@@ -672,25 +538,6 @@ fn normalize(parse_tree: ParseTree) -> Outcome<NormalizedTree> {
   }
 }
 
-// CENSUS MODE: A MODULE OUTSIDE THE COMPILED CLOSURE, NORMALIZED TO WHAT RESOLUTION READS OF IT.
-// Every file is parsed -- a parse refusal stays fatal, because this entry takes a ParseTree and a
-// file that did not parse has none -- but only closure members are lowered. A non-member is read by
-// resolution for its declaration paths and payload kinds alone (v2.compiler.symbol_index_fill walks
-// an Arrow's domain and never its body), so the census fold keeps every declaration and lowers no
-// body:
-//   - a fn declaration becomes its signature-only Arrow (body_lower_fn_decl_to_census_arrow); its
-//     params and return type are folded exactly as the full fold folds them, so the domain a closure
-//     member resolves against is the one whole-root ingest builds;
-//   - a data declaration and a test fn declaration keep their parse shells unlowered: the graft keys
-//     both by their keyword-then-ident edge, which the shell still carries, and their value and body
-//     expressions -- the ones that refuse today (body_lowering_reason_call_argument_unread in
-//     dag/examples/weather.dag) -- are never entered. A non-member therefore contributes NO
-//     TestCodeIndex rows; that is by design, since a module outside the closure has no tests run;
-//   - every other node (module spine, type, variant, record, import and alias declarations) takes the
-//     full fold unchanged, so the declaration-level Disjs the variant-alias and alias scans read are
-//     the same Disjs whole-root ingest produces.
-// The result is a CensusTree, not a NormalizedTree, so no emission or body-resolution consumer can be
-// handed one: a census-grade module is never emitted BY TYPE rather than by a check at the emitter.
 fn normalize_census_node(n: Node, under_fn_decl: Bool, enclosing_type_name: Symbol?) -> Outcome<BodyLoweredTree> {
   match parse_production_emitted_identity_optional(node: n) {
     Present { value: emitted } =>
@@ -754,7 +601,6 @@ fn normalize_census_finish(n: Node, under_fn_decl: Bool, enclosing_type_name: Sy
   }
 }
 
-// The census door refuses retention on the same evidence and at the same point the full door does.
 fn normalize_census(parse_tree: ParseTree) -> Outcome<CensusTree> {
   match bind_retention_free(o: normalize_census_node(n: parse_tree, under_fn_decl: false, enclosing_type_name: no_enclosing_type_name())) {
     Rejected { diagnostics: r } => Rejected { diagnostics: r }

@@ -144,41 +144,6 @@ import gunbc.machine_intake.receipt {
   same_intake_subject,
 }
 
-// ROTATION IS A REFUSING STEP, NOT A RECORDED INTENTION (machine-intake design
-// doc §6 and its discriminating control in §16: "Leave factory credential
-// working after rotation | BmcSecure refuses"). The phase's required result is
-// stated there as a CONJUNCTION over two independent readbacks — the unique
-// managed credential works AND the published factory credential no longer
-// works — and the second half is the one every ordinary rotation script drops:
-// creating an account and getting a 201 back says nothing about whether the
-// bootstrap login still opens a session. A phase that recorded only the first
-// half would report BmcSecure satisfied on a machine that any reader of the
-// vendor's published default can still log into, which is the
-// fabricated-plausible-output failure of gunbc.design_argument::fail_closed aimed at the one phase whose
-// whole purpose is to close that door.
-//
-// This module owns the WORKFLOW STANDING of that conjunction. It observes
-// nothing: extdeps.bmc owns the external shapes, the effectful rotation
-// actuator owns the observation, and the fold below owns what a set of
-// readbacks may and may not conclude. Its route to a consumer is
-// bmc_secure_phase_receipt, whose envelope is read by
-// gunbc.machine_intake.disposition.derive_fleet_admission exactly as every
-// other phase's is; there is no second admission path for credentials.
-//
-// WHY THE VOCABULARY IS NOT gunbc.bmc.bmc_onboarding's. That module is quarantined
-// legacy (machine-intake ruling 2026-08-29, answer (b)): its
-// FactoryDefault -> CredentialsRotated progression ADVANCES ITSELF with pure
-// functions and consumes no readback at all, so it cannot refuse. This is the
-// BMC-security extraction the ruling's §14 names, and it imports nothing from
-// that module by construction — the quarantine witness requires exactly that
-// no name bridges the two.
-
-// WHAT ONE AUTHENTICATION ATTEMPT ESTABLISHED. Three arms, and the third is
-// not the second wearing a softer name: a probe that could not run proves
-// nothing about whether the credential works. Reading Unestablished as
-// Rejected is the absorbing fallback of gunbc.design_argument::fail_closed applied to the exact place
-// it does the most damage — an unreachable account service would silently
-// certify that the published credential had been retired.
 type CredentialProbeOutcome
   = CredentialAccepted { evidence: EvidenceRef, observed_at: EpochMs }
   | CredentialRejected { evidence: EvidenceRef, observed_at: EpochMs }
@@ -192,16 +157,6 @@ fn credential_probe_evidence(outcome: CredentialProbeOutcome) -> EvidenceRef? {
   }
 }
 
-// THE RECEIPT NEVER CONTAINS THE PASSWORD, AND HAS NOWHERE TO PUT ONE (design
-// gunbc.design_argument::how_to_work). This is the durable half of a rotation: WHERE the credential lives and
-// WHICH generation it is. There is no Secret-typed field on this record or on
-// anything reachable from it, so redaction is unnecessary — the excluded state
-// has no constructor (gunbc.design_argument::guarantee_ladder rung 4) rather than a validator that strips it.
-//
-// The location is a SecretRef because gunbc.secret_provision already owns where
-// this fleet's secrets live (fleet_secret_ref); a fresh `secret_name: NonEmptyStr`
-// beside it — which is what gunbc.bmc.bmc_onboarding's plan carries — is the second
-// name for one concept gunbc.design_argument::single_authority forbids.
 type ManagedCredentialReference {
   account: NonEmptyStr
   role: RedfishAccountRole
@@ -209,67 +164,25 @@ type ManagedCredentialReference {
   credential_epoch: Int
 }
 
-// WHETHER THE ROTATION WAS APPLIED AT ALL, and when. applied_at is on the
-// APPLICATION rather than beside it because the two readbacks below are only
-// evidence about the rotation if they were taken after it; a rotation with no
-// time has no ordering to check against, and the ordering is what stops a
-// pre-rotation "the published credential was already rejected" reading from
-// being replayed as the post-rotation proof.
-//
-// WHAT THE ORDERING DOES NOT ESTABLISH, said here so it is not read off the
-// refusal names: these are times carried on SUPPLIED observations, so the fold
-// enforces an ordering AMONG THE READINGS IT WAS HANDED and establishes nothing
-// about whether any BMC was probed at all. That is the boundary gunbc.design_argument::guarantee_ladder
-// keeps off the ladder — an external fact, observed at a declared frontier and
-// never fabricated here. The frontier is the effectful rotation actuator that
-// produces BmcCredentialRotationObservation; it does not exist yet, and it is
-// the same producer the machine-intake ruling gates on the gunbc.bmc.bmc_onboarding
-// split.
 type CredentialRotationApplication
   = RotationApplied { reference: ManagedCredentialReference, applied_at: EpochMs, evidence: EvidenceRef }
   | RotationNotAttempted
   | AccountManagementUnavailable { detail: NonEmptyStr }
 
-// ONE LAN PROBE, ADDRESSED TO ONE CENSUS MEMBER. The join matches when BOTH
-// channel and assigned IPv4 agree (gunbc.design_argument::fail_closed: completeness is an identity
-// join, not a count, and not a disjunction). A probe that names the member's
-// channel and a different address, or the member's address and a different
-// channel, covers no member: a rejection observed at 9.9.9.9 cannot close
-// 10.0.0.1. The old single published_probe minted BmcSecured while a second
-// LAN address still accepted; a disjunctive key would reopen that arm.
 type PublishedCredentialLanProbe {
   channel: IpmiChannelNumber
   address: Ipv4Address
   outcome: CredentialProbeOutcome
 }
 
-// HOW THE PUBLISHED ACCOUNT WOULD RETURN. Firmware reset is the MegaRAC
-// residual measured on Mt. Collins unit 1: the disabled factory user remains
-// on the controller and a firmware reset restores it. Administrator re-enable
-// is the other documented restore, not a prose note.
 type PublishedCredentialRestorePath
   = FirmwareResetRestoresPublishedAccount
   | AdministratorReEnableRestoresPublishedAccount
 
-// A DELIBERATE BACKDOOR IS A NAMED POLICY OUTCOME, NEVER AN OPEN MACHINE.
-// Break-glass is the default: a credential we own (SecretRef, never a
-// password, never the published factory login). Keeping the published
-// factory password is a separately named choice because that password is
-// public and grants power, console, virtual media and firmware flash to
-// anyone on the BMC network.
 type RetainedCredentialKind
   = BreakGlassAccount { secret: SecretRef }
   | PublishedFactoryCredential
 
-// THE PUBLISHED ACCOUNT'S STANDING ON THE CONTROLLER, independent of whether
-// a LAN probe rejected. Rejected-on-LAN and deleted-from-the-user-list are
-// different facts: a disabled user still exists, and BmcSecured must say so.
-// observed_at is ordered against rotation applied_at in adjudicate_published_census
-// (PublishedCredentialAccountPrecedesRotation); a pre-rotation user-list cannot
-// label the post-rotation standing.
-// RetainedByPolicy is a third arm: it satisfies the BMC-secure conjunct
-// ONLY under a TestRisk-admitting policy. A ProdRisk-admitting policy refuses it; that refusal is the
-// discriminating control for the day a machine is promoted.
 type PublishedCredentialAccountObservation
   = PublishedCredentialRetired { evidence: EvidenceRef, observed_at: EpochMs }
   | PublishedCredentialDisabledNotRetired {
@@ -283,23 +196,6 @@ type PublishedCredentialAccountObservation
       observed_at: EpochMs
     }
 
-// THE OBSERVATION, BOUND TO ITS SUBJECT AND ITS CONTROLLER. sole_constructor
-// keeps a caller from spelling the record beside the mint; it does not make the
-// caller honest about where the readbacks came from, and this module does not
-// claim it does. What it does hold is that the readings are carried together with
-// the attempt they were taken for, so a rotation observed on one unit can never
-// be presented as another's — the same join gunbc.machine_intake.access
-// performs before the delivery solver runs.
-//
-// previous_credential_epoch is the epoch this unit stood at BEFORE the attempt:
-// a rotation that re-writes the same generation is not a rotation.
-//
-// THE SINGLE published_probe FIELD IS GONE. It answered "did this one host
-// reject" and minted BmcSecured while a second LAN address on the same
-// controller still accepted. The published-credential readback is now a census
-// of every channel the controller reported, plus a probe list joined to that
-// census by identity. An empty census is not a one-host observation wearing a
-// new name: it refuses rather than adjudicate.
 type BmcCredentialRotationObservation sole_constructor {
   subject: MachineIntakeSubject
   endpoint: BmcControllerEndpoint
@@ -345,27 +241,6 @@ fn observed_bmc_credential_rotation(
   }
 }
 
-// EVERY WAY THE STEP REFUSES, each naming which reading failed rather than a
-// generic "rotation failed". Two of the three access states the design doc
-// names keep their names from that ruling: CredentialStateUnknown and
-// PreviouslyRotatedCredentialRequired. The third is renamed here to
-// AccountManagementUnreachable, because AccountManagementUnavailable is already
-// the arm of CredentialRotationApplication that says the service did not
-// answer, and one spelling for the OBSERVATION and the REFUSAL derived from it
-// would be one name for two facts — a fork of exactly the kind gunbc.design_argument::single_authority names,
-// inside a single module.
-//
-// PublishedCredentialStillAccepted is the discriminating refusal this phase
-// exists for: everything else about the rotation succeeded and the machine is
-// still open on its published default.
-//
-// PhaseReceiptForAnotherSubject is the state-shaped fold's subject join, minted only by
-// bmc_secure_standing_of_phase_receipt: a converged phase receipt is about ONE unit, and a consumer
-// that names a different one gets this refusal rather than the standing of the unit the readback
-// actually covers. It is deliberately NOT RotationObservationForOtherAttempt under a second reading:
-// that arm's label asserts a rotation observation, and a receipt whose conjunction was satisfied
-// BEFORE any write (the Noop arm) records that no rotation was applied at all — one name for two
-// facts is the fork gunbc.design_argument::single_authority names, and a label that overstates what the carrier holds is gunbc.design_argument::epistemic_humility.
 type BmcSecureRefusalCause
   = RotationObservationForOtherAttempt { expected: MachineIntakeSubject, found: MachineIntakeSubject }
   | CredentialStateUnknown { detail: NonEmptyStr }
@@ -392,21 +267,10 @@ type BmcSecureRefusalCause
   | PublishedCredentialProbeUnmatched { channel: IpmiChannelNumber }
   | PublishedCredentialRetainedNotAdmittedByProdRiskPolicy
   | PublishedCredentialNotRetained { channel: IpmiChannelNumber }
-  // THE REDFISH ACCOUNT CENSUS GATE (operator round-2). A controller that serves Redfish but whose census was
-  // not fully read (Unmodeled) or refused a read (Refused) is UNESTABLISHED, not secured; and a fully-read
-  // census holding another ENABLED account whose credential is not the managed one is not a secured controller.
   | RedfishCensusUnestablished { detail: String }
   | RedfishForeignEnabledAccount { account: String }
   | PhaseReceiptForAnotherSubject { expected: MachineIntakeSubject, found: MachineIntakeSubject }
 
-// NO ARM RETURNS UnitHardware, AND THAT IS THE POINT (design gunbc.design_argument::how_to_work: a non-working
-// factory credential is an access state -> PartsHold, not ReturnWindow, absent
-// other evidence). gunbc.machine_intake.disposition routes a UnitHardware
-// refusal to ReturnWindow, which starts a return clock against the seller; a
-// credential the operator has not rotated, an unreachable account service and a
-// readback we could not take are not defects of the unit. Because the receipt's
-// owner is derived here rather than authored at the call site, no caller can
-// file a rotation refusal as a hardware defect.
 fn bmc_secure_refusal_owner(cause: BmcSecureRefusalCause) -> QualificationRefusalOwner {
   match cause {
     RotationObservationForOtherAttempt { expected: _, found: _ } => QualificationPolicy
@@ -434,9 +298,6 @@ fn bmc_secure_refusal_owner(cause: BmcSecureRefusalCause) -> QualificationRefusa
     PublishedCredentialProbeUnmatched { channel: _ } => QualificationPolicy
     PublishedCredentialRetainedNotAdmittedByProdRiskPolicy => QualificationPolicy
     PublishedCredentialNotRetained { channel: _ } => OperatorAction
-    // The Redfish census gate is a qualification-policy refusal: it is the conjunction's security decision, not
-    // an operator action and not a credential owner's -- an unenumerated controller or an unmanaged enabled
-    // account is a policy that has not been met.
     RedfishCensusUnestablished { detail: _ } => QualificationPolicy
     RedfishForeignEnabledAccount { account: _ } => QualificationPolicy
     PhaseReceiptForAnotherSubject { expected: _, found: _ } => QualificationPolicy
@@ -476,22 +337,6 @@ fn bmc_secure_refusal_label(cause: BmcSecureRefusalCause) -> NonEmptyStr {
   }
 }
 
-// The satisfied terminal keeps the reference and the readings it rests on, so a
-// later reader can say WHICH rotation secured the unit and WHERE its evidence
-// is. The password is not among them, structurally.
-//
-// published_credential SITS ON BmcSecured, NOT AS A REFUSAL AND NOT AS A
-// SECOND SATISFIED COPRODUCT ARM. DisabledNotRetired is a real secured
-// outcome: every addressable LAN member rejected the published credential, so
-// the phase conjunction holds now. The residual is that a typed restore path
-// would bring the account back. A third BmcSecureOutcome arm that also mapped
-// to ReceiptSatisfied would be two names for one satisfied standing. A refusal
-// would file a currently-closed published login as an unsatisfied phase and
-// block fleet admission for a residual that is not an open session. The
-// residual travels with the standing; it does not reopen the door.
-// latest_admitted_probe_at is the max observed_at among admitted LAN probes,
-// including accepted probes on the factory-retention path — not census
-// order, and not a claim about when the door closed.
 type BmcSecureOutcome
   = BmcSecured {
       endpoint: BmcControllerEndpoint,
@@ -502,45 +347,6 @@ type BmcSecureOutcome
     }
   | BmcSecureRefused { cause: BmcSecureRefusalCause }
 
-// THE STANDING CARRIES THE SUBJECT AND THE QUALIFICATION POLICY IT WAS
-// ADJUDICATED UNDER, AND BOTH JOINS ARE SEALED. An earlier cut returned the
-// outcome alone and had bmc_secure_phase_receipt take the subject as a
-// separate argument, so a standing legitimately derived for host A could be
-// handed to the receipt function beside host B's subject. The same hatch
-// existed for policy: derive wrote a TestRisk-admitting policy and the receipt took a
-// second ProdRisk-admitting policy, restamping the digest. The receipt now reads
-// subject and policy off the standing; there is no parameter left to swap.
-// Promotion is a fresh derive_bmc_secure under a ProdRisk-admitting policy, which refuses
-// RetainedByPolicy. There is no observed risk class on the unit, and a machine never holds one; the policy
-// is the declared qualification (FleetAdmissionReceipt already binds its
-// digest). A caller can still declare admits: TestRisk — that is the policy
-// fact, not a second knob beside the receipt.
-//
-// So the subject and the outcome are ONE record and the record is
-// sole_constructor: derive_bmc_secure is its only mint, and the receipt
-// projection reads the subject off the standing rather than accepting one. A
-// cross-attempt replay has no argument left to swap.
-//
-// THE CEILING, SCOPED RATHER THAN OVERCLAIMED, on this repository's own
-// precedent (gunbc.auth.secret_access_admission, and the coproduct-variant form
-// falsified at test.claim.inventory_admitted_ledger_seal_livetree_witness):
-// sole_constructor seals RECORDS, not coproduct arms, which is why the pairing
-// and not the outcome is the sealed carrier — a caller may still write a
-// BmcSecured OUTCOME literal, and it reaches nothing, because every consumer
-// takes the standing. And the seal is not claimed for the emitted-Rust path,
-// where DESIGN records by execution that a sole_constructor type's emitted
-// mirror is forgeable; that is a known gap in the mechanism, not a property of
-// this carrier.
-//
-// The seal was taken as a fixture-boundary red once during authoring -- a
-// foreign module writing the record literal refuses with
-// "sole_constructor type 'BmcSecureStanding' cannot be constructed outside its
-// defining module" -- and is not re-enrolled here as a standing gate, because
-// the mechanism's general coverage is gunbc.guarantee_probe_corpus
-// sole_constructor_cross_module_class and its probes; a per-carrier copy of
-// that gate would be the redundant work gunbc.design_argument::minimize_redundancy prices. The witness obtains
-// every standing FROM derive_bmc_secure, cross-module, so what is confined is
-// the construction and not the type's usability.
 type BmcSecureStanding sole_constructor {
   subject: MachineIntakeSubject
   policy: MachineQualificationPolicy
@@ -590,8 +396,6 @@ fn published_account_requires_published_closed(account: PublishedCredentialAccou
   }
 }
 
-// Join identity is (channel, address). Packed as one Int so the census fold looks up
-// rather than scanning probes per member (gunbc.design_argument::how_to_work: a quadratic fold is always fixed).
 fn published_lan_identity_key(channel: IpmiChannelNumber, address: Ipv4Address) -> Int {
   ((channel as Int) * 4294967296)
     + ((((address.octet1 as Int) * 16777216) + ((address.octet2 as Int) * 65536))
@@ -653,10 +457,6 @@ type CensusJoinProgress
   = CensusJoinOpen { evidence: List<EvidenceRef>, latest_admitted_probe_at: EpochMs?, saw_addressable_lan: Bool }
   | CensusJoinClosed { cause: BmcSecureRefusalCause }
 
-// ONE SOURCE for whether an assigned-LAN probe admits or refuses. A later
-// re-match of probe.outcome that closed Accepted/Unestablished independently
-// made the RED-1 mutation receipt void (review 65033): changing this function's
-// Accepted arm to none still closed in the caller with the same cause.
 type PublishedProbeAdjudication
   = PublishedProbeRefused { cause: BmcSecureRefusalCause }
   | PublishedProbeAdmitted { evidence: EvidenceRef, observed_at: EpochMs }
@@ -901,29 +701,6 @@ fn unmatched_published_probe_cause(
   )
 }
 
-// THE PUBLISHED-CREDENTIAL READBACK IS A FOLD OVER THE CONTROLLER CHANNEL
-// CENSUS. Assigned LAN members still require an identity-joined login probe.
-// Unaddressed LAN (0.0.0.0) and non-LAN members join on Get User Access for
-// observation.published_user: NO ACCESS closes the member; any other privilege
-// refuses; a missing or duplicated (channel, user) row refuses. A NO ACCESS
-// row for a different user does not close this one (review 65645).
-// That is the unit-1 fact: channel 7 is 802.3 with a permanent unspecified
-// address, and the rotation set admin to NO ACCESS on ch2, ch7 and ch8.
-// Treating unaddressed as unconditionally open would refuse that controller
-// forever (gunbc.design_argument::epistemic_humility over-prohibition). An unaddressed channel that still
-// holds ADMINISTRATOR is the exposure the moment it gets an address.
-// A census taken before rotation is not the universe that join is complete
-// against: a channel the rotation enabled would be absent from the roster.
-// adjudicate_published_census_join refuses CensusPrecedesRotation once, before
-// the fold, so assigned-LAN members cannot skip the ordering the unaddressed
-// and non-LAN arms used to carry twice.
-//
-// RUNG: mechanically preventable. Ceiling is enrolled one-arm mutants on the
-// merge path (gunbc.design_argument::guarantee_ladder (dissolution on climb)): a deletion of a guarding arm that reddens exactly
-// the named witness. Next-rung trigger: that mutation capability for
-// test.claim.machine_intake.machine_intake_bmc_secure_witness on required CI, not a
-// scratch-tree one-shot. Named-cause witnesses in that module are the enrolled
-// evidence this PR keeps executing. Do not cite an un-enrolled local run.
 fn adjudicate_published_census_join(
   endpoint: BmcControllerEndpoint,
   reference: ManagedCredentialReference,
@@ -1070,9 +847,6 @@ fn adjudicate_published_census(
   }
 }
 
-// The managed credential must work, and must have been read after the rotation
-// that created it. A pre-rotation acceptance would be a reading of whatever
-// account already answered to that name.
 fn adjudicate_managed_probe(
   observation: BmcCredentialRotationObservation,
   reference: ManagedCredentialReference,
@@ -1207,58 +981,11 @@ fn bmc_secure_phase_receipt(
   }
 }
 
-// ══ BmcSecure AS A DESIRED STATE (docs/plans/managed-host-untangle.md, cut O1b) ══════════════════
-//
-// THE DEFECT THIS SECTION REPAIRS. derive_bmc_secure above is rotation-EVENT shaped: a rejected
-// bootstrap credential refuses PreviouslyRotatedCredentialRequired, an accepted one with no rotation
-// refuses CredentialRotationNotApplied, and only RotationApplied with an advanced epoch can mint
-// BmcSecured. So a correctly secured controller -- managed credential accepted, published credential
-// refused on every LAN member of the channel census -- cannot be observed as already secured. The
-// phase is decomposed here instead: observe the CURRENT account state (independent of whether this
-// invocation rotated anything), Noop only when the existing conjunction already holds, otherwise
-// Apply a typed account action over an admitted route, then re-read independently and derive the
-// standing from that readback alone.
-//
-// THE CONJUNCTION AND THE CENSUS JOIN ARE NOT RESTATED. adjudicate_published_census above is the one
-// authority for the published half; this section calls it with the observation's read floor where
-// the event path passed applied_at, projecting observer instants to their millis only at that call.
-// The managed half (accepted, read at or after the floor) is the same test adjudicate_managed_probe
-// makes, over the observer clock.
-//
-// SHADOW, NOT YET THE AUTHORITY (operator ruling C, eager-gull-22, 2026-10-04). The event path above
-// stays as the standing mtcollins1 and managed_hosts() read, FROZEN: no new consumer may use it. Its
-// deletion and mtcollins1's re-expression in this shape are one held transition, made together with a
-// committed read-only post-reflash probe and the operator-approved wet Apply on that unit
-// (bmc_secure_state_cutover_frontier). Until then the executing consumers of this section are its dry
-// realization over gunbc.bmc_model BmcWorld and that realization's witness.
-//
-// PER CONTROLLER FAMILY (ruling gunbc.design_ruling bmc_secure_goes_live_per_controller_family, 2026-10-28).
-// The operator admitted this section as the live authority for the ASRock ALTRAD8UD / OpenBMC family ahead
-// of the held transition, the event path staying frozen for mtcollins1 alone. That family's published
-// account is the managed account (root), which is the PublishedCredentialRetiredOnTheManagedAccount reading
-// below; its live read and apply are the two frontiers at the end of this module.
-
-// A CONTROLLER'S OWN CLOCK IS AN OBSERVATION OF THE CONTROLLER, NEVER AN ORDERING CLOCK. mtjade1's BMC
-// reports the year 2000. The reading is kept, with its evidence, and it is not an ordering clock: every
-// ordering field below is gunbc.clock_read ObserverClockInstant, which only the observer mints, and the
-// sealed mints refuse this type at their call arguments. Not wider: a non-literal value of this type
-// in a record field typed ObserverClockInstant is accepted today
-// (gunbc.recurring_failure_mode record_field_admits_a_distinct_product_value).
 type ControllerClockReading {
   reported_millis: EpochMs
   evidence: EvidenceRef
 }
 
-// ONE AUTHENTICATION ATTEMPT, TIMED BY THE OBSERVER. The three arms of CredentialProbeOutcome with an
-// observer instant where it carries a bare EpochMs; the event path's type dies with the event path.
-//
-// EVERY ORDERING FIELD SITS IN A SEALED RECORD WHOSE MINT TAKES THE INSTANT AS A PARAMETER. A field
-// typed ObserverClockInstant does not by itself keep another product out of it: a non-literal value
-// of a distinct product placed in a record or variant field is accepted today
-// (gunbc.recurring_failure_mode record_field_admits_a_distinct_product_value), while the same value at
-// a call argument refuses. sole_constructor seals records, not coproduct arms, so the probe arms carry
-// ObservedReading rather than an instant: a literal outside this module refuses SoleConstructorViolation,
-// and the one mint, observed_reading, refuses a ControllerClockReading at its observed_at argument.
 type ObservedReading sole_constructor {
   evidence: EvidenceRef
   observed_at: ObserverClockInstant
@@ -1286,19 +1013,6 @@ type ObservedPublishedLanProbe {
   probe: ObservedCredentialProbe
 }
 
-// HOW THE PUBLISHED CREDENTIAL'S STATE WAS ESTABLISHED, and so what it cost.
-//
-// Probed: the published credential was tried on every addressed LAN member of the channel census, one
-// failed login each against the published account's lockout budget. That is the only reading for a
-// controller whose published account is a DIFFERENT account from the managed one (mtcollins1: user 2
-// beside managed user 3), because nothing else says what that account accepts.
-//
-// RetiredOnTheManagedAccount: the published login names the very account the managed credential
-// authenticates as (OpenBMC root), and the build's credential policy grounds ONE password per account on
-// every surface this controller serves (gunbc.machine_intake.bmc_credential_policy). The managed
-// generation being accepted on that account then says the published password is not its password on any
-// of those surfaces -- derived, with no failed login, so the managed account's own lockout budget is not
-// spent proving it. A surface the policy does not ground refuses the derivation; it is never assumed.
 type PublishedCredentialEvidence
   = PublishedCredentialProbed { probes: List<ObservedPublishedLanProbe> }
   | PublishedCredentialRetiredOnTheManagedAccount { derivation: SharedStoreRetirement }
@@ -1324,9 +1038,6 @@ fn shared_surface_listed(surfaces: List<SharedCredentialSurface>, surface: Crede
   any(surfaces, x => x.surface == surface)
 }
 
-// THE DERIVATION'S ONE MINT, run by a reader that holds the generation's bytes: it alone can say whether
-// the generation equals the published password (a rotation to the factory password retires nothing).
-// `served` is every surface the read found the controller serving.
 fn derive_shared_store_retirement(
   policy: BmcCredentialPolicyKey,
   published_account: NonEmptyStr,
@@ -1378,34 +1089,12 @@ fn observed_published_account(kind: PublishedAccountKind, evidence: EvidenceRef,
   ObservedPublishedAccount { kind: kind, evidence: evidence, observed_at: observed_at }
 }
 
-// THE CURRENT ACCOUNT STATE OF ONE CONTROLLER, AS READ. It carries no rotation and no bootstrap probe:
-// it is the same reading whether or not anything was written. read_floor is the observer instant the
-// read began; every reading in it must be at or after the floor, which is what lets the receipt below
-// order a readback after the write it verifies and refuse the pre-write reading passed twice.
-// firmware is the release the controller reported in the same read. It is the build a route must be
-// grounded for: the plan reads it from here and takes no build argument, so a current reading cannot be
-// admitted over a route for a build the controller no longer runs (O1a's stale-route crossing).
-// board is the controller's declared board (gunbc.machine_intake.bmc_write_controller row), Absent where no
-// row declares one. With firmware it is the credential-policy key (gunbc.machine_intake
-// bmc_credential_policy BmcCredentialPolicyKey) a derived retirement must have been grounded by: the key is
-// read from here, never supplied beside the reading, and an undeclared board grounds no derivation.
-// THE REDFISH ACCOUNT CENSUS, AS READ. One entry per ManagerAccount the collection listed, carrying only
-// the facts the served bytes published (the name, whether it is Enabled) plus the join fact the fold needs:
-// whether this account IS the managed account. The census GET authenticates as the managed account before any
-// member is enumerated (RedfishAuthAccepted), so an entry whose name equals the managed account IS that one;
-// `is_managed_account` states exactly that identity, not a separate credential fact. On the shared-store build
-// (ALTRAD8UD 03.22.00) the managed account is named by the goal, so any OTHER enabled account holds a credential
-// we do not manage, and the conjunction refuses.
 type BmcRedfishAccountCensusEntry {
   name: String
   enabled: Bool
   is_managed_account: Bool
 }
 
-// The census is a TYPED reading, never a list that stands in for "we did not look". A controller that serves
-// no Redfish AccountService is `Unmodeled` (an absence, not an empty census); a Redfish controller whose
-// collection or a member could not be read, or whose managed credential did not authenticate, is `Refused`.
-// `Served` is the only census that enumerates accounts, and it enumerates EVERY account the collection listed.
 type BmcRedfishAccountCensusReading
   = BmcRedfishCensusServed { accounts: List<BmcRedfishAccountCensusEntry> }
   | BmcRedfishCensusUnmodeled
@@ -1427,41 +1116,11 @@ type BmcAccountStateObservation sole_constructor {
   published_credential: PublishedCredentialEvidence
   published_user: IpmiUserId
   published_account: ObservedPublishedAccount
-  // THE BREAK-GLASS GENERATION THE CONTROLLER ANSWERED WITH. Required, not Optional: this is the
-  // exact generation the goal names -- BmcSecureGoal.published_break_glass, the secret the published
-  // account is retired TO -- handed to the reader by the caller and NEVER chosen by the unit or the
-  // transport. On a shared-account board (root is both published and managed, ALTRAD8UD 3.22.00) it
-  // IS the managed generation; elsewhere it is the goal's predeclared secret. Absence is not a
-  // per-unit standing to model: the goal field is required, so a generation always exists. What the
-  // read establishes is whether the published account AUTHENTICATES with it (break_glass_probe).
   break_glass: ManagedCredentialReference
   break_glass_probe: ObservedCredentialProbe
-  // THE REDFISH ACCOUNT CENSUS, part of the account-state reading: another ENABLED account whose credential
-  // is not the managed one refuses the conjunction (operator round-2). The read derives it from the world it
-  // reads (dry_read_bmc_redfish_account_census); a controller that serves no Redfish account service reads
-  // `BmcRedfishCensusUnmodeled`, a typed absence, never an empty list. No caller supplies it.
   redfish_accounts: BmcRedfishAccountCensusReading
-  // Whether THIS controller presents a Redfish account service at all, read off the same world as the census
-  // (bmc_redfish_surface), never passed in. It is a distinct fact from the census: an IPMI-only controller
-  // reads `false` and its `Unmodeled` census is legitimate, while a controller that serves Redfish (`true`)
-  // but reports an `Unmodeled`/`Refused` census is unestablished, not secured.
   redfish_surface_served: Bool
   controller_clock: ControllerClockReading?
-  // THE SERVED LOCKOUT READING, taken beside the other readings of this pass: what
-  // this controller serves for AccountService lockout and for the per-channel IPMI
-  // LAN Bad Password Threshold, or the typed reason neither could be read. It is a
-  // REQUIRED field and not an optional one, because "this plan may not spend a
-  // failed login until we know" is the answer, and an optional field would let a
-  // caller mean that by forgetting to fill it in. See the section at the end of
-  // this module.
-  //
-  // WHY ITS INSTANT IS PART OF ITS IDENTITY, unlike the controller clock above
-  // (which is zeroed before the join): the served threshold is OPERATOR-WRITABLE —
-  // an AccountService PATCH, a Set LAN Configuration Parameters — so a reading from
-  // an earlier instant may describe a policy the controller no longer has, and two
-  // readings that differ only in when they were taken are NOT the same reading here.
-  // The consequence is deliberate and costs a pass: a phase that already holds the
-  // conjunction but bring a lockout reading from another instant is asked to re-read.
   lockout: BmcControllerLockoutReading
 }
 
@@ -1581,15 +1240,6 @@ fn managed_reference_same(a: ManagedCredentialReference, b: ManagedCredentialRef
     && a.credential_epoch == b.credential_epoch
 }
 
-// THE OBSERVATION IS THE PAYLOAD, NOT A START TIME. Record `==` is the language's structural
-// relation on the closed type, except controller_clock: ControllerClockReading? inherits
-// optional_equality_answers_by_representation, so that field is matched explicitly and the rest
-// compared by `==` after zeroing it. That match and observation_with_controller_clock are still
-// authored field lists: a new ControllerClockReading field or a new Optional on the observation
-// is not derived from the type declaration (no .dag value-layer reader of declared fields). The
-// class is gunbc.guarantee_stall.authored_record_field_list_standing_for_type_population_stall
-// authored_record_field_list_standing_for_type_population_stall -- a stall below ceiling, not a
-// gunbc.design_argument::guarantee_ladder (no silent regression) drop.
 fn controller_clock_reading_same(left: ControllerClockReading?, right: ControllerClockReading?) -> Bool {
   match left {
     Absent => match right { Absent => true  Present { value: _ } => false }
@@ -1609,25 +1259,12 @@ fn bmc_account_state_observation_same(a: BmcAccountStateObservation, b: BmcAccou
       == observation_with_controller_clock(base: b, controller_clock: none))
 }
 
-// WHAT THE PHASE REQUIRES OF THE CONTROLLER: this managed generation accepted, the published
-// credential closed, under this qualification policy.
-// published_break_glass is the exact generation the published account is retired TO (or, under a
-// break-glass retention policy, the account that must be the one retained): a predeclared secret,
-// version and epoch. It is part of the goal so the replacement is a desired state and never whatever
-// generation a caller hands the planner. Disabling or deleting the published account instead is not an
-// arm here: those are channel and user-table writes no executed evidence grounds on any controller.
 type BmcSecureGoal {
   managed: ManagedCredentialReference
   published_break_glass: ManagedCredentialReference
   policy: MachineQualificationPolicy
 }
 
-// WHAT AN ASSESSMENT FOUND. The conjunction's own causes, plus the published account's replacement:
-// the published user must authenticate with the goal's exact break-glass generation (break_glass /
-// break_glass_probe on the reading), observed at or after the read floor. Without it, "factory rejected
-// beside an arbitrary replacement" would read as secured, and an Apply could mint a receipt without the
-// goal generation ever authenticating. Disable or delete of the published account is not an admitted
-// goal arm here; it would carry its own observation, not ride on this probe.
 type BmcSecureStateFinding
   = ConjunctionFinding { cause: BmcSecureRefusalCause }
   | BreakGlassGenerationRejected
@@ -1641,7 +1278,6 @@ fn bmc_secure_state_finding_label(finding: BmcSecureStateFinding) -> NonEmptyStr
   }
 }
 
-// The satisfied evidence: the conjunction's BmcSecured, kept with the observation it was read from.
 type BmcSecureHeld {
   observation: BmcAccountStateObservation
   evidence: List<EvidenceRef>
@@ -1656,20 +1292,6 @@ type BmcSecureStateRefusal
   | AccountRetentionNotGoalBound { retained: SecretRef, goal: ManagedCredentialReference }
   | AccountStateForOtherBreakGlassReference { goal: ManagedCredentialReference, observed: ManagedCredentialReference }
 
-// WHICH CONJUNCTION REFUSALS AN ACCOUNT WRITE CAN REMEDY, WHICH ARE UNKNOWNS, AND WHICH ARE NEITHER.
-// A deviation is a state the account action changes (the managed credential not accepted, the
-// published one still accepted or still holding channel access). An unknown is a reading that did not
-// establish a state; it is never a deviation, because writing on an unread controller is the
-// absorbing fallback gunbc.design_argument::fail_closed forbids. Everything else -- an ordering, a duplicated or unmatched
-// reading, a retention under a ProdRisk-admitting policy -- refuses the assessment.
-// TWO ADMITTED ACTIONS: a password write (IpmiSetUserPassword) and, since cut O1a-2, a channel-access
-// write (the privilege-limit-only Set User Access, IpmiSetUserPrivilegeLimit). A published account still
-// holding access on a LAN channel -- addressed or not -- is therefore a DEVIATION the plan remedies, and
-// it is admissible ONLY over a GROUNDED channel-access route: the plan mint computes each channel write's
-// admission with admit_rotation_apply and refuses on every other arm, so "no admitted route performs a
-// channel-access write" is now a typed plan refusal rather than an assessment refusal. Putting the
-// factory password back is still not an admitted action, so that deviation still refuses with the
-// missing operation named.
 type MissingAccountOperation = | PublishedFactoryCredentialRestore
 
 type ConjunctionCauseClass
@@ -1706,24 +1328,12 @@ fn conjunction_cause_class(cause: BmcSecureRefusalCause) -> ConjunctionCauseClas
     PublishedCredentialProbeUnmatched { channel: _ } => CauseRefusesAssessment
     PublishedCredentialRetainedNotAdmittedByProdRiskPolicy => CauseRefusesAssessment
     PublishedCredentialNotRetained { channel: _ } => CauseNeedsUngroundedOperation { operation: PublishedFactoryCredentialRestore }
-    // Not minted by the conjunction: this cause belongs to the standing projection beside this fold, and
-    // an assessment never sees it. Named so the match stays the forcing function gunbc.design_argument::guarantee_ladder wants — a
-    // cause added to the coproduct must be classified here before anything compiles.
     PhaseReceiptForAnotherSubject { expected: _, found: _ } => CauseRefusesAssessment
-    // The Redfish census gate: an unenumerated Redfish controller is an unestablished reading (we cannot act on
-    // accounts we have not enumerated); another enabled unmanaged account refuses assessment outright -- it is
-    // not remediable by the one managed-account action this fold plans (disabling a foreign account is not a
-    // grounded operation here), so it fails closed rather than pretending a plan would clear it.
     RedfishCensusUnestablished { detail: _ } => CauseUnestablishedReading
     RedfishForeignEnabledAccount { account: _ } => CauseRefusesAssessment
   }
 }
 
-// THE REDFISH CENSUS GATE on the conjunction. On a controller that serves NO Redfish account service the
-// census is not part of the desired state (an IPMI-only reading passes). On one that DOES serve Redfish, an
-// Unmodeled or Refused census is UNESTABLISHED -- never secured -- and a fully-read census holding another
-// ENABLED account whose credential is not the managed one is a foreign credential the conjunction refuses
-// (operator round-2: every account enumerated; an unmanaged enabled account refuses).
 fn bmc_secure_redfish_census_refusal(observed: BmcAccountStateObservation) -> BmcSecureRefusalCause? {
   if !observed.redfish_surface_served {
     none
@@ -1741,25 +1351,6 @@ fn bmc_secure_redfish_census_refusal(observed: BmcAccountStateObservation) -> Bm
   }
 }
 
-// THE DRY REDFISH ACCOUNT READ. The census is EARNED BY PARSING BYTES: the read authenticates against the
-// controller's Redfish account service (bmc_redfish_authorize) and then reads the AccountService/Accounts
-// collection and each ManagerAccount member from the bytes THE SIMULATED CONTROLLER SERVES
-// (gunbc.bmc_model.bmc_redfish_account_collection_body / bmc_redfish_account_member_body), parsing them back
-// through the extdeps.bmc.redfish wire readers -- never a structure handed to it. Its production consumer is
-// dry_read_bmc_account_state, which records the census it returns on the observation; the surface, the
-// authorize outcome (200 / 401 / the 403-forced read refusal, and the failed login a wrong password drives via
-// bmc_redfish_note_failed_login), and every wire reader named above reach the conjunction through it.
-// An unmodeled surface is BmcRedfishCensusUnmodeled (a typed absence, NEVER an empty census); a controller that
-// answers but whose census cannot be fully read, or whose managed credential did not authenticate, is
-// BmcRedfishCensusRefused; only a fully-enumerated collection is Served.
-//
-// forced_change is the build's catalogued forced-change requirement (bmc_build_forced_change_requirement).
-// bmc_model renders the 403 body from the MessageId its caller supplies, because the world does not know its
-// build. A build whose policy row catalogues no forced change has no MessageId to render, so on a served
-// surface the census refuses with that cause rather than invent one. The trigger that dissolves this refusal is
-// BmcWorld carrying its own build's forced-change requirement.
-// lockout_threshold is the served Redfish threshold from the same pass (bmc_redfish_lockout_threshold_served);
-// when it was not read, a rejected login is reported without claiming whether the account locked.
 fn dry_read_bmc_redfish_account_census(
   world: BmcWorld,
   managed_account: String,
@@ -1813,8 +1404,6 @@ fn bmc_redfish_census_login_rejected(world: BmcWorld, managed_account: String, l
   }
 }
 
-// THE BUILD'S CATALOGUED FORCED-CHANGE REQUIREMENT, from its credential-policy row. none when the board is
-// unread, the build has no row, or its row catalogues no forced change.
 fn bmc_build_forced_change_requirement(board: BoardAuthorityRef?, firmware: BmcFirmwareReleaseIdentity) -> RedfishFirstLoginPasswordChange? {
   match board {
     Absent => none
@@ -1829,9 +1418,6 @@ fn bmc_build_forced_change_requirement(board: BoardAuthorityRef?, firmware: BmcF
   }
 }
 
-// THE SERVED REDFISH THRESHOLD of this pass's lockout reading, in the world's vocabulary. The 0-means-never
-// conversion has already happened at the extdeps boundary (redfish_account_lockout_threshold_locks_after,
-// through bmc_lockout_threshold); an unread threshold is none, never a default.
 fn bmc_redfish_lockout_threshold_served(reading: BmcControllerLockoutReading) -> BmcRedfishLockoutThreshold? {
   match bmc_lockout_threshold(surface: RedfishAccountServiceLogin, reading: reading) {
     LockoutThresholdUnread { cause: _ } => none
@@ -1847,10 +1433,6 @@ fn bmc_redfish_surface_served(world: BmcWorld) -> Bool {
   }
 }
 
-// PARSE THE SERVED COLLECTION BYTES into an enumeration, then fold the member resources: each ManagerAccount
-// the collection listed becomes an entry, and any member that cannot be read -- an odata id that is not a
-// member, a listed account the controller does not serve, an unreadable Enabled or RoleId -- refuses the whole
-// census rather than letting a partially-read enumeration pass as secured ("every account enumerated").
 fn dry_read_bmc_redfish_census_members(world: BmcWorld, managed_account: String) -> BmcRedfishAccountCensusReading {
   match redfish_manager_account_collection_from_json(body: bmc_redfish_account_collection_body(world: world)) {
     RedfishAccountCollectionUnreadable { cause: cause } =>
@@ -1868,10 +1450,6 @@ fn dry_read_bmc_redfish_census_members(world: BmcWorld, managed_account: String)
   }
 }
 
-// READ AND PARSE ONE member resource. is_managed_account is whether this account IS the managed account the
-// read authenticates as: the census GET only reaches member enumeration after that account authenticated, so
-// a name match IS that identity. On the shared-store build the managed credential is that one account's password,
-// so every OTHER account holds a credential we do not manage, and the fold refuses another ENABLED one.
 fn dry_read_bmc_redfish_one_member(world: BmcWorld, managed_account: String, id: String, seen: List<BmcRedfishAccountCensusEntry>) -> BmcRedfishAccountCensusReading {
   match redfish_manager_account_name_from_odata_id(id: id) {
     Absent => BmcRedfishCensusRefused { detail: join(["a ManagerAccount member odata id is not an account member: ", id], "") }
@@ -1896,9 +1474,6 @@ fn dry_read_bmc_redfish_one_member(world: BmcWorld, managed_account: String, id:
   }
 }
 
-// A foreign enabled account: an ENABLED entry whose credential is not the managed one. The conjunction refuses
-// when the served census holds one (operator round-2: every account enumerated, and another enabled account
-// with an unmanaged credential is not a secured controller).
 fn bmc_redfish_census_foreign_enabled_account(reading: BmcRedfishAccountCensusReading) -> String? {
   match reading {
     BmcRedfishCensusServed { accounts: accounts } =>
@@ -1909,16 +1484,6 @@ fn bmc_redfish_census_foreign_enabled_account(reading: BmcRedfishAccountCensusRe
   }
 }
 
-// THE DRY REDFISH Password PATCH. It is the
-// arm of the plan's dry apply (dry_apply_bmc_account_plan) that realizes a RedfishAccountPasswordWrite, and it consumes both the world's
-// Password PATCH (bmc_redfish_change_password) and the extdeps wire builder that renders the PATCH body
-// (redfish_account_password_patch_body), neither of which had a consumer before it. The world applies the
-// change ALL-OR-NOTHING -- writing the credential AND clearing the forced-change flag together -- and a change
-// that cannot fully apply (the surface unmodeled, the account absent from the census, or a shared account whose
-// IPMI user is not in the table) returns the SAME world and a refused step, so the fold that records this write
-// never mutates a controller it could not fully write (gunbc.design_argument::fail_closed, decision C: completed:false leaves the world
-// unchanged). The caller's post-write authenticated read, not this reply, decides the account is secured
-// (gunbc.design_argument::guarantee_ladder rung discipline); this only performs the write and reports its rung.
 fn dry_apply_bmc_redfish_password_write(
   world: BmcWorld,
   account: String,
@@ -1950,17 +1515,6 @@ type BmcRedfishPasswordWriteDryStep {
   request_body: String
 }
 
-// A forced first rotation whose build the controller never answered (ForcedBuildInferredFromTheResponse) rests
-// on an INFERENCE: the board has exactly one build whose row answers that exact MessageId, so the build is that
-// row's. An inference is not a confirmation (gunbc.design_argument::epistemic_humility) and must be paid for by a reading, not assumed. The
-// first authenticated read after the write must name the forced state's OWN build, on the SAME controller the
-// state was sealed for; a controller that answers a different build -- or that turns out to be a different
-// machine -- is not the controller we wrote, and BmcSecure refuses. A build that WAS read before the write is
-// checked the same way. This holds for every forced first rotation, not only a dry one: the dry end-to-end cycle
-// calls it now, and the live apply will call this SAME function when
-// gunbc.machine_intake.bmc_rotation_route.forced_first_rotation_apply_frontier dissolves -- that frontier's own
-// text already names this firmware join as the live consumer it waits for.
-// consumer-frontier: gunbc.machine_intake.bmc_rotation_route.forced_first_rotation_apply_frontier
 type ForcedFirstRotationBuildConfirmation
   = ForcedFirstRotationBuildConfirmed
   | ForcedFirstRotationBuildRefused { cause: ForcedFirstRotationBuildMismatch }
@@ -1990,9 +1544,6 @@ fn confirm_forced_first_rotation_build(
 
 fn conjunction_over_observation(goal: BmcSecureGoal, observed: BmcAccountStateObservation) -> BmcSecureOutcome {
   let floor = observer_instant_millis(instant: observed.read_floor)
-  // THE REDFISH CENSUS GATE FIRST: on a controller that serves Redfish, an unenumerated/refused census or a
-  // foreign enabled account is not secured, whatever else the reading shows. An IPMI-only observation (surface
-  // not served) passes straight through, so the IPMI conjunction below is unchanged for those controllers.
   match bmc_secure_redfish_census_refusal(observed: observed) {
     Present { value: census_cause } => BmcSecureRefused { cause: census_cause }
     Absent =>
@@ -2031,11 +1582,6 @@ fn conjunction_over_observation(goal: BmcSecureGoal, observed: BmcAccountStateOb
   }
 }
 
-// THE PUBLISHED HALF WHEN THE PUBLISHED ACCOUNT IS THE MANAGED ONE. There is no published account left to
-// close on a channel -- it is the account the managed credential authenticates as, which must keep its
-// access -- so the census join over the published user does not apply, and the derivation stands where
-// the probes would. The reading must say the account was retired (its password changed), on the same
-// IPMI user the managed probe authenticated; anything else is a reading the derivation does not cover.
 fn retired_on_the_managed_account(
   observed: BmcAccountStateObservation,
   derivation: SharedStoreRetirement,
@@ -2067,7 +1613,6 @@ fn retired_on_the_managed_account(
   }
 }
 
-// Under a break-glass retention policy the retained account must be the goal's exact generation.
 fn retention_is_goal_bound(kind: PublishedAccountKind, goal: BmcSecureGoal) -> Bool {
   match kind {
     PublishedAccountRetired => true
@@ -2100,10 +1645,6 @@ fn assess_break_glass_generation(
   observed: BmcAccountStateObservation,
   evidence: List<EvidenceRef>,
 ) -> GoalAssessment<BmcSecureHeld, BmcSecureStateFinding, BmcSecureStateFinding, BmcSecureStateRefusal> {
-  // The break-glass reference is REQUIRED and goal-sourced, so there is no per-unit "absent" arm:
-  // the only way a reading can fail to establish it is its PROBE. The reference must be the one the
-  // goal names, and the probe must establish the published account authenticating with it at or after
-  // the read floor.
   if !managed_reference_same(a: goal.published_break_glass, b: observed.break_glass) {
     GoalAssessmentRefused { cause: AccountStateForOtherBreakGlassReference { goal: goal.published_break_glass, observed: observed.break_glass } }
   } else {
@@ -2150,9 +1691,6 @@ fn assess_bmc_account_state(
   }
 }
 
-// The observer of this effect is the supplied reading: the read itself is the realization's (dry
-// below; live is bmc_secure_state_live_read_frontier), and the observer refuses a reading of another
-// subject rather than assessing it.
 fn observe_bmc_account_state(
   subject: MachineIntakeSubject,
   reading: BmcAccountStateObservation,
@@ -2164,7 +1702,6 @@ fn observe_bmc_account_state(
   }
 }
 
-// What a divergence obliges: an account action, not yet admitted. Admission is the plan mint's.
 type BmcAccountActionDue {
   deviation: BmcSecureStateFinding
 }
@@ -2195,11 +1732,6 @@ fn bmc_secure_state_refusal_label(cause: BmcSecureStateRefusal) -> NonEmptyStr {
   }
 }
 
-// THE EFFECT'S DOMAIN PROJECTION (gunbc.host_convergence_protocol): observe, assess, decide. Its census row
-// is the arrival entry's (gunbc.host_convergence_census, arrival_converge bmc_secure), the one route
-// that selects it. The protocol's apply side is an open frontier
-// (host_effect_decide_apply_frontier, CONVERGENCE-ONE C8); the apply and the independent readback
-// below are this domain's own, with its own sealed receipt, and do not discharge C8.
 fn bmc_secure_state_projection() -> HostEffectDomainProjection<MachineIntakeSubject, BmcSecureGoal, BmcAccountStateObservation, BmcAccountStateObservation, BmcSecureHeld, BmcSecureStateFinding, BmcSecureStateFinding, BmcSecureStateRefusal, BmcSecureStateRefusal, BmcAccountActionDue> {
   HostEffectDomainProjection {
     observe: observe_bmc_account_state,
@@ -2229,17 +1761,6 @@ fn inspect_bmc_secure_state(
   }
 }
 
-// ── THE SECRET ORDER, AS CARRIERS THE APPLY REQUIRES ─────────────────────────────────────────────
-//
-// The new credential generation is generated and STORED under the unit's SecretRef, and its EXACT
-// resolved version is FETCHED, before any account write and before the managed probe. The earlier
-// plan row that materialized the managed secret after BmcSecure was wrong: a rotation cannot first
-// obtain its secret after it has completed. So the write's plan takes a Fetched generation, a Fetched
-// generation can only be minted from a Stored one and a fetch that resolved to exactly the stored
-// version, and every later consumer materializes that same generation through
-// gunbc.auth.secret_ref_credential fetch_secret_ref_credential over the pinned reference the carrier
-// holds. None of these carriers holds the secret bytes.
-
 type ManagedCredentialGenerationStored sole_constructor {
   reference: ManagedCredentialReference
   stored_version: SmResolvedVersionIdentity
@@ -2254,9 +1775,6 @@ type GenerationStoreAdmission
   = GenerationStored { stored: ManagedCredentialGenerationStored }
   | GenerationStoreRefused { cause: GenerationStoreRefusal }
 
-// current is the generation in force; the stored generation is the next epoch of the same account,
-// role and secret, pinned to the exact version Secret Manager answered for the write (AddVersion's
-// returned name), never an alias.
 fn admit_stored_generation(
   current: ManagedCredentialReference,
   added: SmResolvedVersionIdentity,
@@ -2325,22 +1843,9 @@ fn admit_fetched_generation(
   }
 }
 
-// The pinned reference a later consumer passes to fetch_secret_ref_credential: the exact version, never
-// the alias the generation was stored under.
 fn fetched_generation_reference(fetched: ManagedCredentialGenerationFetched) -> ManagedCredentialReference {
   fetched.stored.reference
 }
-
-// ── THE ACCOUNT ACTION, ADMITTED OVER A GROUNDED ROUTE ───────────────────────────────────────────
-//
-// Two writes, each over its own admitted route: the managed account set to the fetched managed
-// generation, and the published account retired by setting it to a fetched break-glass generation the
-// fleet owns (the user-2 retirement mtcollins1 executed on 2026-09-13). Each admission is COMPUTED here
-// by gunbc.machine_intake.bmc_rotation_route admit_rotation_apply from the route standing, the
-// controller and build being written and the operator's approval; an admission is never received.
-// Every arm other than RotationApplyAdmitted refuses before any write is planned, which is what
-// is that module's rotation_route_consumption_frontier consumer in code; the frontier stands until this
-// planner runs on a production path (the held cut-over).
 
 type AccountWriteTarget
   = ManagedAccountTarget
@@ -2355,15 +1860,10 @@ type PlannedAccountWrite {
   generation: ManagedCredentialGenerationFetched
 }
 
-// THE PUBLISHED ACCOUNT'S WRITE. Separate: a distinct published account retired to the goal's break-glass
-// generation by its own write. TheManagedWrite: the published login names the managed account itself
-// (OpenBMC root), so the one managed write retires the published credential and a second write of the same
-// account would only repeat it (gunbc.design_argument::minimize_redundancy).
 type PlannedPublishedWrite
   = PublishedWrittenSeparately { write: PlannedAccountWrite }
   | PublishedIsTheManagedWrite
 
-// What the caller supplies for that write, in the same two shapes. Its approval is the plan's one approval.
 type PublishedWriteInput
   = PublishedWriteInputs {
       route: BmcRotationRouteStanding
@@ -2383,12 +1883,6 @@ type BmcAccountActionPlan sole_constructor {
   channel_writes: List<PlannedChannelAccessWrite>
   planned_at: ObserverClockInstant
 }
-// THE FAILED-LOGIN BUDGET'S REFUSAL (the last arm) carries one entry per
-// account+surface that is over budget, each with the plan's own cost, the served
-// threshold, and what is already spent inside the reset window — or the reason no
-// threshold could be planned against at all. See the section at the end of this
-// module; the rung is
-// test.claim.machine_intake.machine_intake_bmc_served_lockout_witness.threshold_three_refuses_three_failing_logins_and_admits_two.
 
 type BmcAccountPlanRefusal
   = AccountPlanNotDue { decision: UpsertDecision<BmcAccountActionDue> }
@@ -2414,9 +1908,6 @@ type BmcAccountPlanOutcome
   = BmcAccountPlanned { plan: BmcAccountActionPlan }
   | BmcAccountPlanRefused { cause: BmcAccountPlanRefusal }
 
-// THE PASSWORD WRITE A ROUTE MAKES FOR ONE ACCOUNT. A route grounds an operation: an IPMI Set User Password
-// route is written by the account's IPMI user id, a Redfish account-password route by the account's name.
-// A route grounding neither password operation has no password write to offer.
 fn password_write_over(route: BmcRotationRouteStanding, user: IpmiUserId, account: NonEmptyStr) -> BmcAccountWriteRequest? {
   match grounded_request(standing: route) {
     Absent => none
@@ -2430,8 +1921,6 @@ fn password_write_over(route: BmcRotationRouteStanding, user: IpmiUserId, accoun
   }
 }
 
-// The password write a plan asks a route for: the route's own operation for this account, or, over a route
-// grounding no password operation, the IPMI write its admission then refuses as another operation.
 fn wanted_account_write(route: BmcRotationRouteStanding, user: IpmiUserId, account: NonEmptyStr) -> BmcAccountWriteRequest {
   match password_write_over(route: route, user: user, account: account) {
     Present { value: r } => r
@@ -2473,15 +1962,6 @@ fn admitted_account_write(
   }
 }
 
-// ── THE CHANNEL-ACCESS WRITES (cut O1a-2) ────────────────────────────────────────────────────────
-//
-// Every census member on which the published account still holds access (its unique Get User Access
-// row is not NO ACCESS) gets one privilege-limit-only Set User Access write setting it to NO
-// ACCESS, over the supplied channel-access route. Each write's admission is COMPUTED by
-// admit_rotation_apply: the route must be grounded with its effect observed for this controller and
-// build, the approval must name this exact write, and the administrator-retention readback is
-// PROJECTED here from the very observation the plan assessed -- the managed account authenticated in
-// that read, and its own unique Get User Access row on the channel at ADMINISTRATOR -- never received.
 type PlannedChannelAccessWrite {
   channel: IpmiChannelNumber
   route: BmcRotationRouteStanding
@@ -2500,11 +1980,6 @@ fn census_member_channel(m: IpmiChannelCensusMember) -> IpmiChannelNumber {
   }
 }
 
-// Every census member -- LAN, addressed or not, and non-LAN such as a serial channel -- on which the
-// published account's unique Get User Access row is not NO ACCESS. A missing or duplicated row is not
-// listed here: the conjunction already refuses those readings before any plan. Where the published account
-// IS the managed account (OpenBMC root), its access rows are the managed account's: the password write
-// retires the published credential, and closing those channels would lock the managed credential out.
 fn published_channels_left_open(observed: BmcAccountStateObservation) -> List<IpmiChannelNumber> {
   if observed.published_user == observed.managed_user { [] } else { published_channels_open_to(observed: observed) }
 }
@@ -2522,12 +1997,6 @@ fn published_channels_open_to(observed: BmcAccountStateObservation) -> List<Ipmi
     })
 }
 
-// THE PROJECTION. Present only when the observation established the managed account's authentication
-// at or after its read floor and took its census at or after that floor; the access rows are the
-// census's Get User Access rows for the AUTHENTICATED managed user the observation recorded, and the
-// readback carries the observation's own endpoint, build and attempt -- all set by the observation's
-// producer, none by a consumer. The admission then compares that attempt with the approval's, so an
-// approval for another run refuses. Admitted only to admitted_channel_writes: no facade returns it.
 fn project_managed_administrator_readback(observed: BmcAccountStateObservation) -> ManagedAdministratorReadback?
   admit_callers: [
     decl_ref(module_path: "gunbc.machine_intake.bmc_secure", decl_name: "admitted_channel_writes"),
@@ -2561,9 +2030,6 @@ fn managed_probe_instant(probe: ObservedCredentialProbe, fallback: ObserverClock
   }
 }
 
-// The supplied grant whose approved subject is this write. Its purpose and intent are read by the
-// admission (read_bmc_write_approval), so a grant selected here for its subject is still refused
-// there if it approves another purpose.
 type ChannelWritesAdmission
   = ChannelWritesAdmitted { writes: List<PlannedChannelAccessWrite> }
   | ChannelWritesRefused { cause: BmcAccountPlanRefusal }
@@ -2615,11 +2081,6 @@ type PlannedAccountWriteAdmission
   = PlannedAccountWriteAdmitted { write: PlannedAccountWrite }
   | PlannedAccountWriteRefused { cause: BmcAccountPlanRefusal }
 
-// WHAT A RUN ASKS THE OPERATOR TO APPROVE: the convergence the reading entails, computed by the same
-// helpers the plan admits its writes with (wanted_account_write, channel_close_request), so the request and the
-// plan cannot name different writes -- and if the controller changes between the request and the plan, the
-// plan's exactness check below refuses. The run files it through gunbc.machine_intake.bmc_rotation_route
-// bmc_account_write_authorization_request: one request, one tap, per controller.
 fn bmc_secure_convergence_approval(
   goal: BmcSecureGoal,
   reading: BmcAccountStateObservation,
@@ -2640,10 +2101,6 @@ fn bmc_secure_convergence_approval(
   }
 }
 
-// THE PLAN IS THE APPROVED CONVERGENCE, NO MORE AND NO LESS (operator ruling 2026-10-25, gunbc.design_ruling
-// the_initial_convergence_is_the_only_approval). Each write was admitted against the one approval above; a
-// plan that entails fewer writes than were approved is another convergence than the operator approved (the
-// controller changed since the request was filed), and is refused for a fresh request rather than run in part.
 fn planned_write_requests(managed: PlannedAccountWrite, published: PlannedPublishedWrite, channels: List<PlannedChannelAccessWrite>) -> List<BmcAccountWriteRequest> {
   let published_requests: List<BmcAccountWriteRequest> = match published {
     PublishedWrittenSeparately { write: w } => [w.request]
@@ -2666,8 +2123,6 @@ fn same_write_requests(a: List<BmcAccountWriteRequest>, b: List<BmcAccountWriteR
     && all(b, y => any(a, x => account_write_request_eq(a: x, b: y)))
 }
 
-// THE PLAN MINT RUNS THE DECISION ITSELF. A caller supplies the reading, the goal and the route
-// inputs; it does not supply a decision, so an Apply cannot be planned over a Noop or a refusal.
 fn plan_bmc_account_action(
   subject: MachineIntakeSubject,
   goal: BmcSecureGoal,
@@ -2679,15 +2134,7 @@ fn plan_bmc_account_action(
   published: PublishedWriteInput,
   channel_close: ChannelCloseInput?,
   planned_at: ObserverClockInstant,
-  // WHAT THE PLAN DECLARES IT MAY DO AGAIN: each entry is a credential it may
-  // present again, on one account and surface, and the budget charges every one of
-  // those presentations. A plan that declares nothing is charged nothing for a
-  // retry — an undeclared retry is a bug in the realization, not a licence here.
   declared_retries: List<BmcDeclaredLoginRetry>,
-  // THE SEALED FORCED-CHANGE STATE of this build, if one was admitted
-  // (admit_published_credential_change_forced). It is the ONLY thing that can make
-  // the published credential's own authentication cost nothing, and only on the
-  // Redfish surface — see bmc_plan_failing_logins.
   forced_change: PublishedCredentialChangeForced?,
 ) -> BmcAccountPlanOutcome {
   match inspect_bmc_secure_state(subject: subject, goal: goal, reading: reading) {
@@ -2725,14 +2172,6 @@ fn plan_bmc_account_action(
                           if !same_write_requests(a: approved, b: planned) {
                             BmcAccountPlanRefused { cause: PlanWritesAreNotTheApprovedConvergence { approved: approved, planned: planned } }
                           } else {
-                            // THE FAILED-LOGIN BUDGET GATE. LAST CHECK BEFORE A PLAN IS MINTED,
-                            // after the writes are admitted and after the plan is confirmed to BE
-                            // the approved convergence: a plan that would spend more failed logins
-                            // than this controller leaves never produces a write, never asks for an
-                            // approval, and says which account on which surface is over. It sees the
-                            // whole plan — managed write, published write and channel writes are all
-                            // admitted by this point — because the lockout counter is spent by
-                            // logins, not by writes.
                             match bmc_failed_login_budget_verdict(
                               roster: bmc_plan_failing_logins(goal: goal, observed: o, managed_write: mw, published_write: pw, forced_change: forced_change, declared_retries: declared_retries),
                               reading: o.lockout,
@@ -2771,11 +2210,6 @@ type PublishedWriteAdmission
   = PublishedWriteAdmitted { write: PlannedPublishedWrite, published_goal: ManagedCredentialReference }
   | PublishedWriteRefused { cause: BmcAccountPlanRefusal }
 
-// THE PUBLISHED ACCOUNT'S HALF OF THE PLAN, in the shape the reading allows. When the published user IS the
-// managed user, only PublishedAccountIsTheManagedAccount is admitted, the goal's published generation must
-// already be the managed one, and the plan's new goal carries the advanced managed generation for both
-// halves -- the account has one password. When they differ, only separate inputs are admitted and the
-// published write is computed as before, to the goal's predeclared break-glass generation.
 fn admitted_published_write(
   goal: BmcSecureGoal,
   observed: BmcAccountStateObservation,
@@ -2809,11 +2243,6 @@ fn admitted_published_write(
   }
 }
 
-// ── THE APPLICATION RECEIPT AND THE PHASE RECEIPT ────────────────────────────────────────────────
-//
-// What the effect did, as the realization recorded it: each write's completion, the request and
-// response receipts, and the observer instant the application completed. Minted only by a realization
-// of the plan in this module (the dry one below; the live one is bmc_secure_state_live_apply_frontier).
 type BmcAccountApplication sole_constructor {
   plan: BmcAccountActionPlan
   managed_write_completed: Bool
@@ -2857,14 +2286,6 @@ type BmcSecurePhaseDecision
   = BmcSecurePhaseNoop { observation: BmcAccountStateObservation }
   | BmcSecurePhaseApplied { plan: BmcAccountActionPlan, application: BmcAccountApplication, post_read: BmcAccountStateObservation }
 
-// THE PHASE'S DOMAIN RECEIPT. gunbc.ensure says of itself that its observations and satisfaction
-// Booleans are caller-supplied and that one observation can be passed twice, so the ensure shape is the
-// decision only. This carrier binds subject + phase + admitted plan + application receipt +
-// independent post-read + evidence, and it is sealed: its two mints below are the only constructors,
-// one for a reading that already held (Noop) and one for an application followed by a readback. The
-// readback is independent BY ORDERING, not by convention: its read floor must be at or after the
-// application's observer instant, which is after the plan, which is after the diverged reading, so the
-// pre-write reading cannot be passed as the post-read.
 type BmcSecurePhaseReceipt sole_constructor {
   subject: MachineIntakeSubject
   phase: IntakePhase
@@ -2957,47 +2378,6 @@ fn bmc_secure_phase_receipt_evidence(receipt: BmcSecurePhaseReceipt) -> List<Evi
   }
 }
 
-// THE ONE PROJECTION FROM THIS FOLD TO THE STANDING EVERY CONSUMER READS.
-//
-// WHY IT EXISTS. BmcSecureStanding is what gunbc.host.managed_host, gunbc.host.bmc_control_binding,
-// gunbc.host.managed_host_boot_federation, gunbc.fleet.mtcollins_firmware_converge and
-// gunbc.machine_intake.mtcollins1_bmc_secure_observation all read; before this fn its only mint took the
-// EVENT-shaped BmcCredentialRotationObservation, so a controller this fold converged could not be handed
-// to any of them. That is what made mtcollins1's cutover a rewrite of every consumer instead of a change
-// of mint (operator ruling gunbc.design_ruling bmc_secure_goes_live_per_controller_family); with this
-// projection the cutover moves the call site beside the standing, which is the flag switch
-// bmc_secure_state_cutover_frontier names. It is a MINT, not a codec: a caller can hand it a receipt
-// belonging to another unit and get a refused standing, and it can hand it nothing else.
-//
-// THE RUNG (gunbc.design_argument::guarantee_ladder), and what the projection does NOT trust. The standing's credential verdict is RE-DERIVED
-// here by conjunction_over_observation over the readback the receipt itself carries -- the observation the
-// fold inspected and then had to satisfy -- so the projection cannot be talked into a BmcSecured standing
-// by an argument it is handed; a reading that does not conjoin yields BmcSecureRefused with the cause the
-// conjunction named, never a standing with a satisfied result. The one fact taken from the receipt rather
-// than re-derived is its EVIDENCE, on the conjunction's own authority: the conjunction's list is a prefix
-// of BmcSecureHeld.evidence, which bmc_secure_phase_receipt_evidence extends with the write receipts the
-// Applied arm rests on -- the event path's standing carries the same two kinds, its bootstrap probe being
-// the entry this fold has no route to (see the asymmetry note on the standing above). It is one authority,
-// not two: the receipt mints held and the observation together, and the standing reports exactly what
-// that readback established.
-//
-// SUBJECT, AND WHY IT IS THE ONLY CHECK. `subject` is the caller's claim and is compared against the
-// subject the fold minted the receipt for -- two values minted independently, so a real check that can
-// fail (the discriminating RED is the state witness's a_receipt_for_another_subject_never_projects). The
-// readback's OWN subject is not compared: observe_bmc_account_state already refuses a reading of another
-// unit and bmc_secure_phase_applied already refuses a post-read of another plan, so a second comparison
-// there is a structural invariant dressed as a check (gunbc.design_argument::consumption). The POLICY is not a formal either: the
-// standing reports the policy the readback was adjudicated under, receipt.goal.policy, because a caller-
-// supplied policy would be a second minted authority over the same fact and the ProdRisk arm of the
-// conjunction is decided by it -- a standing claiming a policy the readback never established is the
-// content-hash lie the standing's doc comment above exists to forbid. The check that would have been
-// needed with such a formal is therefore not available by construction, which is the stronger answer.
-//
-// THE WITNESSES, AND THE FRONTIER. Positive control and the two REDs are
-// test.claim.machine_intake.machine_intake_bmc_secure_state_witness on the dry world, and the seal that
-// keeps this the only route from a receipt to a standing is
-// test.claim.machine_intake.machine_intake_bmc_secure_standing_forged_probe_witness. It has no production
-// caller: bmc_secure_standing_consumer_frontier below names the first.
 fn bmc_secure_standing_of_phase_receipt(
   subject: MachineIntakeSubject,
   receipt: BmcSecurePhaseReceipt,
@@ -3041,31 +2421,10 @@ fn bmc_secure_standing_of_phase_receipt(
   BmcSecureStanding { subject: subject, policy: receipt.goal.policy, outcome: outcome }
 }
 
-// ── THE DRY REALIZATION OVER gunbc.bmc_model BmcWorld ────────────────────────────────────────────
-//
-// The executing consumer of this section while it is in shadow. The world's IPMI user table is the
-// controller; the realization writes it through bmc_ipmi_set_user_password and reads it through
-// bmc_ipmi_user_accepts, so the readback is a property of the world after the write and never the
-// write's own completion. The channel census and the published user's channel access are inputs of
-// the read (BmcWorld does not model channels); the probes against every addressable LAN member are
-// derived from the world. The secret bytes each write uses are materialized through a
-// SecretCredentialFetch that must resolve to exactly the generation the plan carries.
-
 data bmc_secure_dry_realization_name: NonEmptyStr = "gunbc.machine_intake.bmc_secure dry realization over gunbc.bmc_model BmcWorld" as NonEmptyStr
 
-// THE SUPPLIED-TRANSPORT READ'S REALIZATION NAME. The reader (PXE 1c, sharp-crane-14) mints its instants
-// through gunbc.clock_read observer_clock_modeled, exactly as the dry reader does, over a transport of
-// caller-handed fixture responses. This name therefore SAYS SUPPLIED-TRANSPORT / MODELED -- it is the
-// honest label for what this path is (a second dry realization with a live-shaped interface), so a
-// modeled EpochMs is never stamped as a live read. The word "live" is reserved for the wet transport (its
-// driver is the sibling PR) that reads the real observer clock through observer_clock_read and discharges
-// bmc_secure_state_live_read_frontier / bmc_served_lockout_live_read_frontier.
 data bmc_account_state_supplied_transport_realization_name: NonEmptyStr = "gunbc.machine_intake.bmc_secure supplied-transport realization (caller-handed responses; instants modeled via observer_clock_modeled, NOT a live read)" as NonEmptyStr
 
-// THE DRY REALIZATION'S OBSERVER SCHEDULE, SEALED. An EpochMs is turned into a sealed observer instant
-// only on behalf of the dry read and the dry apply, which are themselves admitted only to the named
-// witness callers: the seed does not refuse a record at an EpochMs formal (gunbc#13385), so these admit
-// lists are the only wall between a supplied number and a sealed instant.
 fn dry_bmc_account_instant(millis: EpochMs) -> ObserverClockInstant
   admit_callers: [
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_forced_first_rotation_witness", decl_name: "forced_write_sequence_at"),
@@ -3119,16 +2478,10 @@ fn dry_published_lan_probes(
     })
 }
 
-// HOW THE DRY READ ESTABLISHES THE PUBLISHED CREDENTIAL: by probing it on every addressed LAN member, or
-// by deriving its retirement on the managed account under a credential-policy row, for the surfaces the
-// modeled controller serves. The dry world keeps one password per IPMI user, so a derivation over it is
-// exactly as sound as the row it cites -- which is why the row, not the world, is what it names.
 type DryPublishedReading
   = DryProbePublished
   | DryDerivePublishedRetirement { published_account: NonEmptyStr, served: List<CredentialSurface> }
 
-// A derivation the policy refuses is read as an unestablished published state on the one LAN member the
-// probes would have covered first, never as a retirement. The policy key is the read's own board and build.
 fn dry_published_credential(
   world: BmcWorld,
   board: BoardAuthorityRef?,
@@ -3165,12 +2518,6 @@ fn dry_published_credential(
   }
 }
 
-// ONE READ OF THE WORLD'S ACCOUNT STATE. read_at_millis is the realization's observer schedule; every
-// reading in the observation is taken at it. The census MEMBERS (which channels exist, their media and
-// LAN addresses) are the supplied channel layout; every Get User Access row is read from the world, so a
-// readback after a channel-access write reports what the write did. managed_user is the IPMI user the
-// managed probe authenticated as, and attempt is the run this read belongs to: both are recorded here,
-// by the producer, and never assigned later by a consumer.
 fn dry_read_bmc_account_state(
   world: BmcWorld,
   subject: MachineIntakeSubject,
@@ -3186,15 +2533,6 @@ fn dry_read_bmc_account_state(
   published_account: PublishedAccountKind,
   break_glass: ManagedCredentialReference,
   break_glass_password: String,
-  // THE LOCKOUT READ OF THIS PASS, taken beside the probes below. A live reader
-  // fills it from a Redfish GET of AccountService and a Get LAN Configuration
-  // Parameters of the addressed channel, through bmc_lockout_surface_from_redfish
-  // and bmc_lockout_surface_from_ipmi_lan; until that read is wired
-  // (bmc_served_lockout_live_read_frontier) every caller says so in the reading it
-  // passes — test.fixture.machine_intake.bmc_lockout is how a witness does it — and
-  // the budget gate then refuses any plan carrying a potentially-failing login on
-  // the unread surface. It is an argument and not a default precisely because a
-  // caller must decide which of those two it is.
   lockout: BmcControllerLockoutReading,
   published_reading: DryPublishedReading,
   attempt: AttemptIdentity,
@@ -3205,9 +2543,6 @@ fn dry_read_bmc_account_state(
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_forced_first_rotation_witness", decl_name: "forced_write_sequence_at"),
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_state_witness", decl_name: "read_in"),
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness", decl_name: "read_root"),
-    // The served-lockout witness reads a root state so its budget gate has a real
-    // observation to refuse or admit; its pass is dry and it names itself in every
-    // instant it mints.
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_served_lockout_witness", decl_name: "read_lock"),
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness", decl_name: "read_root_on"),
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "w_mtjade1_converges_through_bmc_secure_noop_on_the_real_prefix"),
@@ -3242,8 +2577,6 @@ fn dry_read_bmc_account_state(
     break_glass: break_glass,
     break_glass_probe: dry_probe(world: world, user: published_user, password: break_glass_password, what: "break-glass", at: at),
     controller_clock: none,
-    // Both Redfish facts are read off THIS world, never supplied: a caller cannot declare a controller
-    // IPMI-only to skip the census gate (bmc_secure_redfish_census_refusal).
     redfish_accounts: dry_read_bmc_redfish_account_census(
       world: world,
       managed_account: managed.account as String,
@@ -3256,75 +2589,16 @@ fn dry_read_bmc_account_state(
   )
 }
 
-// ====================== THE SUPPLIED-TRANSPORT ACCOUNT-STATE READ ======================
-//
-// A SUPPLIED-TRANSPORT realization beside dry_read_bmc_account_state: same shape, honest label.
-// It takes the response bytes a transport hands it -- one per probe and per census -- proves each
-// one committed by checking its evidence readback's digest against the bytes, and stamps every
-// instant through gunbc.clock_read observer_clock_modeled under the SUPPLIED-TRANSPORT
-// realization name, never the controller's clock. It is generic over controllers: the
-// controller, board, firmware, managed reference and users are inputs; no per-host literal is
-// consulted (gunbc.plans.fleet_machine_naming ruling D2).
-//
-// IT IS NOT THE LIVE READ. It never touches a socket, an ipmitool, or the observer clock extern;
-// it is a second dry realization with a live-shaped interface. The word "live" is reserved for
-// the wet transport (sibling PR) that drives extdeps.bmc.http / extdeps.shell and reads
-// gunbc.clock_read observer_clock_read -- THAT realization discharges
-// bmc_secure_state_live_read_frontier / bmc_served_lockout_live_read_frontier, not this one.
-//
-// IT NEVER PROBES THE PUBLISHED CREDENTIAL. On OpenBMC 3.22.00 / ALTRAD8UD-1L2T the budget
-// is tight and the published account IS the managed account (root is both); the published
-// retirement is DERIVED on the managed account under the credential-policy row
-// (gunbc.machine_intake.bmc_credential_policy) -- the wet analogue of DryDerivePublishedRetirement.
-// A missing or ungrounded policy row REFUSES with a typed cause; it is never a reason to
-// probe to find out.
-
-// One answer a transport handed over for one read, and the evidence readback proving its
-// capture was committed as content-addressed evidence. A response whose bytes do not match its
-// evidence ref cannot back the observation (BmcSuppliedReadRefusal.ResponseNotCommitted).
 type BmcSuppliedResponse {
   read: NonEmptyStr
   response: NonEmptyStr
-  // THE EVIDENCE READBACK OF THESE BYTES, produced by the wet layer's content-addressed evidence-store
-  // write (the driver PR, which writes each response and reads its ref back). The assembler does NOT
-  // take the caller's word that a capture was committed: it recomputes the content hash of `response`
-  // and refuses unless it equals this digest, so a response whose capture was never written to the
-  // store cannot be represented by a matching ref.
-  // WHAT THIS DOES AND DOES NOT PROVE. It proves the BYTES were committed. It does NOT prove that the
-  // decoded value the transport carries for this read AGREES with those bytes: the assembler never
-  // re-decodes `response`, so the decoded field and the bytes are, at this boundary, two inputs a
-  // caller must keep consistent (single_authority: the one authority that turns bytes into a verdict is
-  // the shared decoder, not this reader). That decode-from-bytes is the WET DRIVER's job (the driver
-  // PR): it runs each committed capture through the single decoders in
-  // gunbc.machine_intake.bmc_account_state_parsers (#16274) and hands back the decoded value THOSE
-  // produce, so the two stop being independent. A supplied-transport witness hands a decoded field that
-  // agrees with its own fixture bytes; enforcing that agreement here by re-decoding is the wet
-  // transport's remaining obligation, recorded in both frontiers' LANDED text.
   evidence: EvidenceRef
 }
 
-// The break-glass READING handed to the reader. The generation itself is NOT carried here: it is
-// BmcSecureGoal.published_break_glass -- a REQUIRED goal field the reader takes as an input -- so a
-// reading is never absent and never invents or substitutes a reference (there is no per-unit
-// "absent generation" to model: on a shared-account board, root is both published and managed, so
-// the goal's break-glass generation IS the managed one; elsewhere it is the goal's predeclared
-// secret). What the transport establishes is only whether the PUBLISHED account authenticates with
-// that generation: the bytes were materialized through gunbc.auth.secret_ref_credential
-// fetch_secret_ref_credential and user-tested (Tested -> accepted or rejected), or they could not be
-// materialized at all (Unmaterializable), which the reader records as an Unestablished probe -- an
-// indeterminacy the assessment refuses to bank as a standing, never a stand-in reference.
 type BmcBreakGlassReading
   = BreakGlassTested { accepted: Bool, answer: BmcSuppliedResponse }
   | BreakGlassUnmaterializable { detail: NonEmptyStr }
 
-// THE SUPPLIED TRANSPORT: for each read, a decoded value AND the raw committed answer. They are carried
-// SIDE BY SIDE, not derived one from the other, at this boundary -- see BmcSuppliedResponse.evidence for
-// why. The one authority that turns bytes into a verdict is the shared decoder in
-// gunbc.machine_intake.bmc_account_state_parsers (#16274); the WET DRIVER (driver PR) is what runs each
-// capture through that decoder and hands back its output, so decoded field and bytes stop being
-// independent. This is the boundary the witnesses drive with paired fixture responses and their decoded
-// values; it is not the boundary that makes the two agree -- that is the wet transport's, and the two
-// bmc_secure frontiers stay unbound until it produces srv15's committed receipt.
 type BmcSuppliedAccountStateTransport {
   managed_accepted: Bool
   managed_answer: BmcSuppliedResponse
@@ -3334,8 +2608,6 @@ type BmcSuppliedAccountStateTransport {
   redfish_census_answer: BmcSuppliedResponse
   redfish_surface_served: Bool
   redfish_surface_answer: BmcSuppliedResponse
-  // THE SERVED LOCKOUT, read through this pass: a Redfish GET of AccountService and a Get LAN
-  // Configuration Parameters of the addressed channel.
   account_service: RedfishAccountServiceLockoutVerdict
   account_service_answer: BmcSuppliedResponse
   lan_threshold: IpmiLanBadPasswordThresholdVerdict
@@ -3343,24 +2615,15 @@ type BmcSuppliedAccountStateTransport {
   break_glass: BmcBreakGlassReading
 }
 
-// Only reachable causes are listed. The observer instant is TOTAL over a supplied transport (an instant is
-// an input, not a device read), so there is no "clock unreadable" arm here -- that cause belongs to the wet
-// transport, which is the first thing that can actually fail to read a clock.
 type BmcSuppliedReadRefusal
   = ResponseNotCommitted { read: NonEmptyStr }
   | PublishedRetirementPolicyUngrounded { detail: NonEmptyStr }
-  // The credential-policy row IS grounded but the derivation itself refused: the cause is the
-  // derivation's own typed refusal, carried through untouched. Collapsing it into
-  // PublishedRetirementPolicyUngrounded would hand the operator a plausible but wrong diagnosis
-  // (fail_closed: every path fails with a typed, LOCATED diagnostic).
   | PublishedRetirementDerivationRefused { cause: SharedStoreRetirementRefusal }
 
 type BmcSuppliedAccountStateReadOutcome
   = SuppliedTransportRefused { cause: BmcSuppliedReadRefusal }
   | SuppliedTransportMinted { observation: BmcAccountStateObservation }
 
-// Does a response's evidence readback actually correspond to its bytes? The proof of commitment is that the
-// content hash of the response equals the digest the evidence store read back -- not a caller's assertion.
 fn supplied_response_evidence_matches(answer: BmcSuppliedResponse) -> Bool {
   content_hash_equal(
     left: content_hash_of_value(value: answer.response),
@@ -3368,9 +2631,6 @@ fn supplied_response_evidence_matches(answer: BmcSuppliedResponse) -> Bool {
   )
 }
 
-// Content-addressed evidence for a response, but ONLY when its evidence digest corresponds to its bytes. A
-// response whose evidence does not match -- i.e. an answer whose capture was never written to the store --
-// yields none, and the caller refuses rather than mint an observation from an unproven response.
 fn supplied_account_state_evidence(answer: BmcSuppliedResponse) -> EvidenceRef? {
   if supplied_response_evidence_matches(answer: answer) {
     Present { value: answer.evidence }
@@ -3379,8 +2639,6 @@ fn supplied_account_state_evidence(answer: BmcSuppliedResponse) -> EvidenceRef? 
   }
 }
 
-// The first read whose evidence does not correspond to its bytes (its capture was never committed), or none
-// when every answer is backed by a matching evidence readback.
 fn supplied_first_uncommitted(answers: List<BmcSuppliedResponse>) -> NonEmptyStr? {
   match list_head(xs: filter(answers, a => !supplied_response_evidence_matches(answer: a))) {
     Absent => none
@@ -3388,11 +2646,6 @@ fn supplied_first_uncommitted(answers: List<BmcSuppliedResponse>) -> NonEmptyStr
   }
 }
 
-// The observer's clock, never the controller's -- but MODELED, not read live. The reader mints its instant
-// through gunbc.clock_read observer_clock_modeled (the same authority the dry realization uses) under the
-// SUPPLIED-TRANSPORT realization name, so a sealed observer instant is never a controller clock and never a
-// live-read instant. observed_reading's seal is the other half: it refuses a ControllerClockReading at
-// observed_at, and the observation carries controller_clock: none. Admitted only to the reader.
 fn supplied_account_state_instant(millis: EpochMs) -> ObserverClockInstant
   admit_callers: [
     decl_ref(module_path: "gunbc.machine_intake.bmc_secure", decl_name: "supplied_transport_read_bmc_account_state"),
@@ -3417,9 +2670,6 @@ fn supplied_credential_probe(accepted: Bool, answer: BmcSuppliedResponse, at: Ob
   }
 }
 
-// THE DERIVATION'S GATE: under the credential-policy row, derive the published retirement on
-// the managed account. None -- and so a refusal, never a probe -- when the row is absent or the
-// derivation refuses. The reader spends no published-credential login.
 fn supplied_published_derivation(
   policy: BmcCredentialPolicyKey?,
   managed_account: NonEmptyStr,
@@ -3440,11 +2690,6 @@ fn supplied_published_derivation(
   }
 }
 
-// THE SUPPLIED-TRANSPORT READ. Every response must have been committed as content-addressed evidence; the
-// published credential is DERIVED (zero published-credential logins); the served lockout is
-// read through bmc_lockout_surface_from_redfish and bmc_lockout_surface_from_ipmi_lan; the
-// instants are the observer's. It mints the same BmcAccountStateObservation the dry reader
-// mints for the same world (test.claim.machine_intake.machine_intake_bmc_secure_supplied_transport_read_witness).
 fn supplied_transport_read_bmc_account_state(
   transport: BmcSuppliedAccountStateTransport,
   subject: MachineIntakeSubject,
@@ -3452,25 +2697,15 @@ fn supplied_transport_read_bmc_account_state(
   board: BoardAuthorityRef?,
   firmware: BmcFirmwareReleaseIdentity,
   managed: ManagedCredentialReference,
-  // THE GOAL'S BREAK-GLASS GENERATION (BmcSecureGoal.published_break_glass), passed in by the caller.
-  // The reader never chooses or substitutes it: it is the required goal field, the exact generation
-  // the published account is retired TO. On a shared-account board the caller passes the managed
-  // generation (root is both); elsewhere the goal's predeclared secret.
   break_glass: ManagedCredentialReference,
   managed_user: IpmiUserId,
   published_user: IpmiUserId,
   published_account: NonEmptyStr,
   published_account_kind: PublishedAccountKind,
-  // The credential-policy row that grounds DERIVING the published retirement on the managed
-  // account. None (or one the derivation refuses) refuses -- the reader never probes the
-  // published credential to find out.
   policy: BmcCredentialPolicyKey?,
   published_generation_is_password: Bool,
   served_surfaces: List<CredentialSurface>,
   attempt: AttemptIdentity,
-  // The observer schedule this pass is stamped at, exactly as dry_read_bmc_account_state takes its
-  // read_at_millis: the reader turns it into a sealed observer instant via gunbc.clock_read, never the
-  // controller's clock.
   read_at_millis: EpochMs,
 ) -> BmcSuppliedAccountStateReadOutcome
   admit_callers: [
@@ -3490,9 +2725,6 @@ fn supplied_transport_read_bmc_account_state(
     Present { value: SharedStoreRetirementRefused { cause: cause } } =>
       SuppliedTransportRefused { cause: PublishedRetirementDerivationRefused { cause: cause } }
     Present { value: SharedStoreRetirementDerived { derivation: derivation } } =>
-      // ONE gate proves every response is backed by an evidence readback whose digest corresponds to
-      // its bytes; past it the refs are taken directly. (Per-answer re-checks below this gate could
-      // never fire and were removed -- a refusal arm that cannot be reached is decoration, not safety.)
       match supplied_first_uncommitted(answers: [
         transport.managed_answer, transport.census_answer,
         transport.redfish_census_answer, transport.redfish_surface_answer,
@@ -3514,9 +2746,6 @@ fn supplied_transport_read_bmc_account_state(
   }
 }
 
-// The mint, split out so the reader stays a readable chain of gates. Builds the shared
-// pieces once, then hands the break-glass standing to its one of two shapes. The instants it
-// stamps are the observer's `at`; it takes no controller clock.
 fn supplied_mint(
   transport: BmcSuppliedAccountStateTransport,
   subject: MachineIntakeSubject,
@@ -3524,8 +2753,6 @@ fn supplied_mint(
   board: BoardAuthorityRef?,
   firmware: BmcFirmwareReleaseIdentity,
   managed: ManagedCredentialReference,
-  // The goal's break-glass generation, threaded straight from the reader; the mint stamps it into the
-  // observation unchanged. It is never derived from the unit or the transport.
   break_glass: ManagedCredentialReference,
   managed_user: IpmiUserId,
   published_user: IpmiUserId,
@@ -3550,9 +2777,6 @@ fn supplied_mint(
     bmc_lockout_surface_from_ipmi_lan(verdict: transport.lan_threshold, evidence: lan_threshold_evidence, read_at: at),
   ], read_at: at)
   match transport.break_glass {
-    // The goal names a break-glass generation but its bytes could not be materialized this pass. The
-    // reference stays the goal's (never dropped, never substituted); the probe is Unestablished, which
-    // the assessment reports as BreakGlassGenerationUnestablished -- an indeterminacy, not a standing.
     BreakGlassUnmaterializable { detail: c } =>
       SuppliedTransportMinted { observation: observed_bmc_account_state(
         subject: subject, endpoint: endpoint, board: board, firmware: firmware,
@@ -3565,8 +2789,6 @@ fn supplied_mint(
         redfish_accounts: transport.redfish_census, redfish_surface_served: transport.redfish_surface_served,
         controller_clock: none, lockout: lockout,
       ) }
-    // The published account was user-tested with the goal's break-glass generation; its answer must
-    // itself be committed. The reference is the goal's (threaded in), never the unit's.
     BreakGlassTested { accepted: bg_accepted, answer: bg_answer } =>
       match supplied_credential_probe(accepted: bg_accepted, answer: bg_answer, at: at) {
         none => SuppliedTransportRefused { cause: ResponseNotCommitted { read: bg_answer.read } }
@@ -3607,28 +2829,12 @@ fn dry_fetch_resolves(fetch: SecretCredentialFetch, write: PlannedAccountWrite) 
   }
 }
 
-// THE WRITES, IN THE SECRET ORDER. Each write's bytes come from a fetch that resolved to exactly that
-// write's generation; a fetch of any other version writes nothing, and the application records the
-// write as not completed rather than writing a different credential.
-// THE OUTCOME of applying one planned account write to the dry world: the world as the transport left it, whether
-// that write completed, and the request the dispatch ACTUALLY issued -- the transport, its target, and the secret
-// redacted to its generation reference (never credential bytes). Shared by the managed write and a separate
-// published write so the plan applies a write by its OWN request (one dispatch, gunbc.design_argument::earliest_unjustified_boundary), and the application's
-// request receipt records what was really sent, in order -- which is what makes the plan-path witness sensitive to
-// WHICH transport ran, not just that the controller ended up secured.
 type AccountWriteDryOutcome {
   world: BmcWorld
   completed: Bool
   issued_request: String
 }
 
-// Apply one PlannedAccountWrite by dispatching on its own request. It resolves that write's own generation
-// through dry_fetch_resolves (a write whose generation the fetch does not resolve changes nothing, completes
-// nothing, and issues no request), then routes to the transport the request names: IPMI Set User Password, the
-// Redfish Password PATCH, or -- for a privilege-limit row, which is not a credential write at all -- completed:false,
-// leaving the world unchanged. A Redfish PATCH that the world refuses leaves the world exactly as it was and completes
-// nothing; the post-read, not this apply, decides whether the account is secured. Each arm returns the request it
-// issued, with the secret named only by its generation reference.
 fn apply_planned_account_write(
   world: BmcWorld,
   fetch: SecretCredentialFetch,
@@ -3651,8 +2857,6 @@ fn apply_planned_account_write(
           AccountWriteDryOutcome {
             world: bmc_redfish_change_step_world(step: step.step),
             completed: bmc_redfish_password_write_completed(step: step),
-            // The PATCH target is the account's @odata.id and the body carries the generation REFERENCE, never the
-            // password bytes -- so the receipt records the route the dispatch issued while leaking no credential.
             issued_request: join(["Redfish PATCH ", bmc_redfish_account_odata_id(name: name as String), " ", redfish_account_password_patch_body(password: write.generation.stored.stored_version as String)], ""),
           }
         }
@@ -3677,10 +2881,6 @@ fn dry_apply_bmc_account_plan(
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "mtjade1_dry_applied_bmc"),
   ]
 {
-  // One dispatch (gunbc.design_argument::earliest_unjustified_boundary): an account write lands by its OWN request, whether it was planned as the managed or
-  // the separate published write. apply_planned_account_write resolves that write's own generation and calls
-  // the transport that matches the request (IPMI Set User Password, the Redfish Password PATCH, or -- for a
-  // privilege-limit row that is not a credential write at all -- completes nothing).
   let managed_step = apply_planned_account_write(world: world, fetch: managed_fetch, write: plan.managed_write)
   let published_step = match plan.published_write {
     PublishedIsTheManagedWrite => AccountWriteDryOutcome { world: managed_step.world, completed: managed_step.completed, issued_request: managed_step.issued_request }
@@ -3692,18 +2892,9 @@ fn dry_apply_bmc_account_plan(
         let step = bmc_ipmi_set_user_access(world: acc.world, access: x)
         BmcChannelWritesDryStep { world: step.world, completed: acc.completed && step.completed }
       }
-      // A credential write is NOT a channel operation: the managed and published writes carry it and are
-      // applied once by apply_planned_account_write. In the channel fold it completes nothing -- this mirrors
-      // the IPMI Set User Password arm beside it (one dispatch, not two, gunbc.design_argument::earliest_unjustified_boundary). Channel requests only ever come
-      // from channel_close_request, an IpmiSetUserPrivilegeLimit, so neither credential arm is a live path here.
       IpmiSetUserPassword { user: _ } => BmcChannelWritesDryStep { world: acc.world, completed: false }
       RedfishAccountPasswordWrite { account: _, transport_operation: _, action_shape: _ } => BmcChannelWritesDryStep { world: acc.world, completed: false }
     })
-  // The receipt records the requests the DISPATCH issued, in order (not the plan's declared labels): the managed
-  // write's issued request, then the published write's if it was a SEPARATE write, then each channel row the fold
-  // applied, then the endpoint. This is what lets a witness tell which transport ran -- revert the Redfish arm to
-  // IPMI and the receipt's managed slot says "IPMI Set User Password", not "Redfish PATCH", and the route claim
-  // goes red even though the controller still ends up secured.
   let issued_text = match plan.published_write {
     PublishedIsTheManagedWrite => managed_step.issued_request
     PublishedWrittenSeparately { write: _ } => join([managed_step.issued_request, " then ", published_step.issued_request], "")
@@ -3733,19 +2924,6 @@ fn dry_apply_bmc_account_plan(
   }
 }
 
-// ── DECLARED FRONTIERS ───────────────────────────────────────────────────────────────────────────
-
-// OPEN (rung-honest, PXE 1c sharp-crane-14). The response-to-observation ASSEMBLER has landed
-// (supplied_transport_read_bmc_account_state just above, shadowed by machine_intake_bmc_secure_supplied_transport_read_witness): it
-// turns committed probe/census responses into BmcAccountStateObservation, derives the published retirement
-// under the credential-policy row instead of probing the published credential, and stamps every instant
-// through gunbc.clock_read. But that assembler runs over a SUPPLIED transport with modeled instants -- a
-// second dry realization with a live-shaped interface -- so it does NOT discharge this frontier. What
-// remains is the WET transport behind the interface (real ipmitool lanplus user-test / channel census /
-// user list / Get LAN Configuration Parameters, real Redfish AccountService and Accounts GET, the secret
-// through gunbc.auth.secret_ref_credential fetch_secret_ref_credential, instants from gunbc.clock_read
-// observer_clock_read, each response written as content-addressed evidence) plus one live srv15 run whose
-// receipt is committed; the frontier binds when THAT transport has produced srv15's committed receipt.
 data bmc_secure_state_live_read_frontier: DissolutionCondition = unbound_dissolution(
   description: "dissolves when a live read of a controller's account state mints BmcAccountStateObservation beside dry_read_bmc_account_state running the three authenticated IPMI census reads -- ipmitool -U <managed> -f <password_file> user list <ch> (UserList), channel getaccess <ch> <uid> (ChannelGetAccess) and lan print <ch> (LanPrint), all authenticating AS the managed account -- plus the live Redfish AccountService GET and the Redfish ManagerAccounts collection GET; managed_accepted is READ from the SUCCESS of that authenticated census read (a credential-refused census body gives managed_accepted false, never a defaulted true), NOT from any separate ipmitool user test -- there is deliberately no user-test operation, because it would place the tested BMC password on argv, which the repo rule in extdeps.bmc.http forbids (secrets bind to stdin, never argv); the break-glass reference is taken from the goal (BmcSecureGoal.published_break_glass -- a REQUIRED goal field the caller passes in, never chosen by or substituted for the unit; on a shared-account board root is both so it is the managed generation, elsewhere the goal's predeclared secret), not from a probe; the published credential's standing is DERIVED on the shared managed account under the credential-policy row (gunbc.machine_intake.bmc_credential_policy), NEVER probed with its published secret over IPMI or Redfish -- on tight-lockout boards such as ALTRAD8UD-1L2T/OpenBMC 3.22.00 a published-secret probe is forbidden by the lockout budget, and an ungrounded policy row refuses with its typed cause rather than inviting a probe to find out; timed by gunbc.clock_read observer_clock_read, with every probe and census response committed as content-addressed evidence; LANDED: the response-to-observation assembler over a transport interface, supplied_transport_read_bmc_account_state, witnessed by machine_intake_bmc_secure_supplied_transport_read_witness; AND the capture-to-transport assembler gunbc.machine_intake.bmc_account_state_capture assemble_account_state_transport, witnessed by machine_intake_bmc_account_state_capture_witness, which derives each decoded verdict FROM its committed capture bytes through the single decoders in gunbc.machine_intake.bmc_account_state_parsers -- so on a transport THIS assembler builds a decoded field cannot disagree with the capture it claims to come from -- avoiding the decoded-value-versus-bytes fork ON THE ASSEMBLER PATH (review 93275#1; the record BmcSuppliedAccountStateTransport remains hand-constructible and the reader still accepts a hand-built one, so the fork is fully closed only once the reader takes BmcAccountStateCaptures / derives the fields, and for the LIVE read it is closed by gunbc.machine_intake.bmc_account_state_live bmc_account_state_live_read, which builds the transport ONLY through this assembler and exposes no hand-built one); a Redfish census entry's enabled field is decoded upstream by redfish_account_entry_from_body and its account set validated against the Accounts collection body by name, not re-decoded inside this assembler (the stated gap); REMAINING: the wet transport behind that interface -- the three extdeps.bmc.ipmi authenticated census read operations added alongside this read (UserList, ChannelGetAccess, LanPrint), none marked readonly because an RMCP+ authentication failure spends the controller's lockout budget, plus real Redfish AccountService and Accounts GET, the secret through fetch_secret_ref_credential, instants from observer_clock_read, each response committed as evidence, all RUN BY the arrival-door wet dispatch (fleet-converge arrival_converge on srv1, the declared later consumer of the three operations and of bmc_account_state_live_read) and feeding the capture set this assembler decodes -- and one live srv15 run whose receipt is committed; NOT satisfied by the dry realization, by the supplied/fixed-response transport with modeled instants (that assembler is not a live read and does not itself re-decode the bytes), by a transcription of an older readback, by a reading that substitutes the managed reference for the goal's break-glass generation, or by a read whose instants come from the controller's clock" as NonEmptyStr,
 )
@@ -3754,153 +2932,13 @@ data bmc_secure_state_live_apply_frontier: DissolutionCondition = unbound_dissol
   description: "dissolves when a live realization of BmcAccountActionPlan mints BmcAccountApplication beside dry_apply_bmc_account_plan, materializing each write's bytes through gunbc.auth.secret_ref_credential fetch_secret_ref_credential over that write's pinned generation reference, under the controller's own operator go-ahead admitted through gunbc.auth.approval_gate (gunbc.machine_intake.bmc_rotation_route read_bmc_write_approval); NOT satisfied by the dry realization, by a workflow entry that has not executed, or by a write whose bytes were supplied out of band" as NonEmptyStr,
 )
 
-// THE HELD TRANSITION (operator ruling C, 2026-10-04). Its rung drop is
-// gunbc.rung_drop.mtcollins1_bmc_secure_standing_predates_reflash, retired by the same trigger.
 data bmc_secure_state_cutover_frontier: DissolutionCondition = unbound_dissolution(
   description: "dissolves when mtcollins1's BmcSecure standing is derived by the state-shaped fold (bmc_secure_phase_noop or bmc_secure_phase_applied) from a committed post-reflash readback of the current subject, and the rotation-event path (derive_bmc_secure, BmcCredentialRotationObservation, CredentialRotationApplication, CredentialProbeOutcome and every consumer that reads them, including gunbc.host.managed_host managed_hosts and gunbc.fleet.mtcollins_firmware_converge BmcCredentialReestablishment) is deleted in the same change; NOT satisfied by this section typechecking, by its dry realization, by re-expressing the 2026-09-13 readback on BMC 0.32, or by a readback whose subject is not the unit's current firmware" as NonEmptyStr,
 )
 
-// THE CONSUMER FRONTIER OF THE PROJECTION (gunbc.design_argument::consumption). bmc_secure_standing_of_phase_receipt exists today
-// with NO production caller: the event path is FROZEN, so no consumer swapped when this projection landed
-// and the fold stays in shadow behind its dry realization. This row is what keeps a mint with no consumer
-// from being dead code, and it names the order the consumers arrive in, so a swap can be checked against
-// a promise made before it.
-//
-// TRIGGER, in this order, each part required:
-//   1. the srv1-4 / srv14 ALTRAD8UD rows -- gunbc.host.managed_host managed_hosts rows for the units on
-//      board gunbc.boards.altrad8ud (OpenBMC 03.22.00) -- are admitted with their secure standing produced
-//      by bmc_secure_standing_of_phase_receipt over THAT unit's own converged phase receipt: today the
-//      dry-realized fold (dry_read_bmc_account_state, dry_apply_bmc_account_plan), and the wet fold only
-//      once bmc_secure_state_live_read_frontier and bmc_secure_state_live_apply_frontier have dissolved.
-//      The author of that admission is added to the projection's admit_callers, which is what makes the
-//      swap visible at the seal rather than in a comment.
-//   2. mtcollins1's held transition follows on the SAME projection:
-//      gunbc.machine_intake.mtcollins1_bmc_secure_observation mtcollins1_bmc_secure_standing stops calling
-//      derive_bmc_secure and calls this fn over the post-reflash fold's receipt, in the change that drops
-//      gunbc.rung_drop.mtcollins1_bmc_secure_standing_predates_reflash.
-//
-// NOT satisfied by: a witness calling the projection (the witnesses are the shadow and are admitted from
-// the first commit), by a consumer that re-mints the standing from an event-shaped observation, or by
-// pointing a consumer at a receipt belonging to another unit or an older firmware than the standing
-// claims -- the projection refuses the first and the rung drop names the second. SUFFICIENT FOR: deleting
-// this row. NOT sufficient for deleting the event-path fold, which dissolves only with
-// bmc_secure_state_cutover_frontier beside it, in the change that deletes that fold and its consumers.
 data bmc_secure_standing_consumer_frontier: DissolutionCondition = unbound_dissolution(
   description: "dissolves when the srv1-4 / srv14 ALTRAD8UD gunbc.host.managed_host rows take their BmcSecureStanding from bmc_secure_standing_of_phase_receipt over each unit's own converged BmcSecurePhaseReceipt, that admission being named in the projection's admit_callers, and mtcollins1's held transition follows on the same projection in the change that drops gunbc.rung_drop.mtcollins1_bmc_secure_standing_predates_reflash; NOT satisfied by a witness calling the projection, by a standing re-minted from an event-shaped observation, or by a consumer pointed at a receipt for another subject" as NonEmptyStr,
 )
-
-// ════════════════════════════════════════════════════════════════════════════
-// SERVED LOCKOUT POLICY AND THE FAILED-LOGIN BUDGET (BMC 1b).
-//
-// WHAT THIS SECTION IS FOR. A rotation plan logs in, and a wrong password is a
-// FAILED login. The controller counts failed logins per account and locks the
-// account when the count reaches the threshold it SERVES — it is the controller
-// that decides, not a row we keep: Redfish serves
-// AccountService.AccountLockoutThreshold / AccountLockoutDuration /
-// AccountLockoutCounterResetAfter / AccountLockoutCounterResetEnabled
-// (extdeps.bmc.redfish, RedfishAccountServiceLockoutServed, whose module
-// comment quotes each property verbatim from
-// redfish.dmtf.org/schemas/v1/AccountService.v1_19_0.json, fetched 2026-10-29),
-// and an IPMI controller serves the per-channel Bad Password Threshold block of
-// its LAN configuration parameters (extdeps.bmc.ipmi_channel,
-// IpmiLanBadPasswordThreshold: Get LAN Configuration Parameters, NetFn 0x0C,
-// parameter selector IPMI_LANP_BAD_PASS_THRESH, a 6-byte block in units of ten
-// seconds — cited there from ipmitool's lib/ipmi_lanp.c at commit
-// be11d948f89b10be094e28d8a0a5e8fb532c7b60, the transport this fold drives). So
-// this section holds NO threshold of its own: it holds the READING of those
-// served properties and the arithmetic that reading licenses. On OpenBMC the
-// published account IS the managed account (root), so one careless probe locks
-// the account the whole plan exists to keep; on the H11SSL units an IPMI LAN
-// lockout after 3 bad passwords is what the operator reports, and that number
-// is in this repository's capture
-// (artifacts/bmc/h11ssl-unit1-ipmitool-2026-10-27/lan-print-1.txt:
-// "Bad Password Threshold : 3") as a REPORTED read, not as a row.
-//
-// THE BUDGET. Every login a plan MAY make that can be answered with a rejected
-// password is counted, per account AND per surface, against the headroom the
-// served threshold leaves:
-//
-//     may_fail = threshold - 1 - (known failed attempts still inside the reset
-//                window), floored at zero
-//
-// The -1 is because a login is refused when the count REACHES the threshold:
-// with threshold 3, two failures leave the account usable and the third locks
-// it. The witness test.claim.machine_intake.machine_intake_bmc_served_lockout_witness.threshold_three_refuses_three_failing_logins_and_admits_two is
-// the rung — threshold N with a plan of N potentially-failing logins on that
-// account+surface refuses, and N-1 admits — which is the same N-1 rule the
-// 03.22.00 probe budget already states (bmc_probe_budget_is_sound cites the
-// sealed 1 <= probes <= threshold - 1 from
-// artifacts/bmc/srv15-lab-2026-10-27/openbmc-3.22.00-ipmi-probe-policy.json).
-// A plan whose count exceeds the headroom is REFUSED AT PLAN TIME, inside
-// plan_bmc_account_action: no write is asked for, no approval is spent, and the
-// refusal is a typed BmcAccountPlanRefusal the operator reads.
-//
-// UNKNOWN THRESHOLD REFUSES. When a surface's threshold is not readable, no
-// headroom can be computed, so ANY plan containing a potentially-failing login
-// on that account+surface is refused (BmcFailedLoginThresholdUnknown) — gunbc.design_argument::fail_closed,
-// "what is not read is said": the safe default is the refusal, never a number.
-// The ONE exception is the forced-change path, which is NOT a failed login: on
-// OpenBMC 03.22.00 a login with any password is answered
-// 403 Base.1.16.0.PasswordChangeRequired — an AUTHENTICATED response that
-// rejects the OPERATION, not a 401 that rejects the CREDENTIAL. Only a rejected
-// credential moves the controller's failed-login counter, so that path costs
-// zero. That reading is not ours to assert: it is the sealed
-// PublishedCredentialChangeForced of gunbc.machine_intake.bmc_credential_policy
-// (minted only by admit_published_credential_change_forced, over a captured
-// Redfish error body verified against the build's row), and it is grounded for
-// the REDFISH surface only — the IPMI lanplus row of that same build is
-// explicitly not grounded there. So the exemption is granted on the Redfish
-// surface and nowhere else; the witness
-// test.claim.machine_intake.machine_intake_bmc_served_lockout_witness.the_forced_change_path_costs_no_failed_login_on_the_surface_it_is_grounded_for is the rung
-// that holds it to that scope: the same published-credential login under the
-// same sealed state admits over Redfish and refuses over IPMI lanplus.
-//
-// WHAT COSTS WHAT.
-//   - Derived retirement (PublishedCredentialRetiredOnTheManagedAccount) costs
-//     ZERO failed logins: nothing is probed to prove the published password
-//     fails, because the build grounds one password per account and the
-//     derivation (SharedStoreRetirement) is itself the proof. Rung:
-//     test.claim.machine_intake.machine_intake_bmc_served_lockout_witness.derived_retirement_costs_nothing_and_the_probed_path_one_per_member.
-//   - The PROBED path costs ONE login per LAN member the published user may
-//     reach: the plan must try the published password on each addressed LAN
-//     channel (admitted_channel_writes refuses a member the plan does not
-//     cover), and each attempt can be rejected. Rung:
-//     test.claim.machine_intake.machine_intake_bmc_served_lockout_witness.derived_retirement_costs_nothing_and_the_probed_path_one_per_member.
-//   - A probe is charged to the account it AUTHENTICATES AS. Probing the
-//     published/ADMIN account does not spend root's budget; it spends the ADMIN
-//     account's own. Rung:
-//     test.claim.machine_intake.machine_intake_bmc_served_lockout_witness.a_retry_on_another_account_spends_that_account_and_not_root.
-//   - Declared retries (BmcDeclaredLoginRetry) count: the plan says how many
-//     further times it may present a credential, and each further presentation
-//     is another login the controller may count. A plan that declares no retry
-//     spends nothing for one — an undeclared retry is a bug in the realization,
-//     not a licence handed out here. Rung:
-//     test.claim.machine_intake.machine_intake_bmc_served_lockout_witness.declared_retries_are_charged_as_logins.
-//   - A WRITE authentication is NOT counted, and that exclusion is named:
-//     bmc_write_authentication_failed_login_frontier at the end of this section
-//     states what would make it wrong. The password write's authorization was
-//     checked before the request was built, and by the time it runs the same
-//     credential has just been accepted by the probe beside it.
-// ════════════════════════════════════════════════════════════════════════════
-
-// ── SURFACE AND KEY ──────────────────────────────────────────────────────────
-// The controller counts failed logins per ACCOUNT, and each surface reaches an
-// account through its own code path with its own SERVED policy (the Redfish
-// AccountService properties vs the per-channel IPMI LAN parameters), so the
-// budget key is the PAIR: a plan may have headroom on Redfish and none on
-// channel 1, and both have to be satisfied.
-//
-// WHY A CHANNEL AND ALSO AN UNDETERMINED ARM. The IPMI Bad Password Threshold is
-// served PER CHANNEL, so a probe recorded against a channel is charged to that
-// channel's counter. A plan-side IPMI login is different: the Set User Password
-// request (BmcAccountWriteRequest.IpmiSetUserPassword) names a user id and no
-// channel, because the lanplus transport picks the addressed channel, not the
-// plan. Such a login is therefore charged to IpmiLanPlusLoginChannelUndetermined,
-// whose threshold is the TIGHTEST served one across the controller's addressed
-// LAN channels — the plan has to fit whichever channel it ends up crossing, and
-// we do not get to choose after the fact. SurfaceOfThePlannedWriteUndetermined is
-// the fail-closed arm for a write whose route carries no request at all; it is
-// never readable, so a login charged there is refused.
 
 type BmcFailedLoginSurface =
     RedfishAccountServiceLogin
@@ -3930,12 +2968,6 @@ type BmcFailedLoginBudgetKey {
 fn bmc_failed_login_budget_key_same(a: BmcFailedLoginBudgetKey, b: BmcFailedLoginBudgetKey) -> Bool {
   (a.account as String) == (b.account as String) && bmc_failed_login_surface_same(a: a.surface, b: b.surface)
 }
-
-// ── WHAT ONE PLAN MAY LOG IN WITH ────────────────────────────────────────────
-// One potentially-failing login the plan may make. Each variant names the
-// account it AUTHENTICATES AS and the surface it crosses: the account is whose
-// counter the controller moves, so a probe of the published ADMIN account moves
-// the ADMIN's counter and not root's, whatever motivated it.
 
 type BmcCountedFailedLogin =
     ManagedProbeLogin { account: NonEmptyStr, surface: BmcFailedLoginSurface }
@@ -3968,19 +3000,6 @@ fn bmc_counted_login_key(login: BmcCountedFailedLogin) -> BmcFailedLoginBudgetKe
   BmcFailedLoginBudgetKey { account: bmc_counted_login_account(login: login), surface: bmc_counted_login_surface(login: login) }
 }
 
-// A RETRY THE PLAN DECLARES: how many further times it may present this
-// account's credential on this surface, and why it believes it may need to
-// (of: what it is retrying). extra_attempts is at least 1 because a retry that
-// can never retry is not a retry, it is a restatement of the login beside it;
-// and at most 32 because a plan that wants more has no budget question left —
-// no controller this repository has evidence for serves a threshold that high.
-// CONSUMER: BmcFailedLoginBudgetRequest.declared_retries, read by
-// bmc_plan_failing_logins.
-// HOW MANY TIMES A PLAN MAY PRESENT A CREDENTIAL AGAIN, bounded: at least once
-// (a retry that can never retry is not a retry) and at most 32 (no controller this
-// repository has evidence for serves a threshold that high, so a plan wanting more
-// has no budget question left to ask). Named because a record field's constraint is
-// fine but the same bound appears in two records and must say the same thing once.
 type BmcDeclaredLoginExtraAttempts = Int where range(min: 1, max: 32)
 
 type BmcDeclaredLoginRetry {
@@ -3990,21 +3009,11 @@ type BmcDeclaredLoginRetry {
   extra_attempts: BmcDeclaredLoginExtraAttempts
 }
 
-// ── THE ROSTER ───────────────────────────────────────────────────────────────
-// How many potentially-failing logins a plan may make on one account+surface,
-// with the plan's own list beside it in the order it makes them: a witness
-// reads the count off the list, and an operator can see WHICH login is the one
-// that would have locked the account.
 type BmcPlanFailedLoginSpend {
   key: BmcFailedLoginBudgetKey
   logins: List<BmcCountedFailedLogin>
 }
 
-// A login the sealed forced-change state exempts, kept OUT of the spends so it
-// can never be mistaken for a failure — and never quietly widened: attempts is
-// how many logins this record exempts, and forced is the sealed record that
-// says so, so a reader can walk from the exemption to the captured 403 behind
-// it. See the section header for why the surface is checked.
 type BmcForcedChangeExemptLogin {
   account: NonEmptyStr
   surface: BmcFailedLoginSurface
@@ -4012,8 +3021,6 @@ type BmcForcedChangeExemptLogin {
   forced: PublishedCredentialChangeForced
 }
 
-// The whole count of a plan: what it may spend, and what the sealed forced-change
-// state says it may spend WITHOUT it counting.
 type BmcPlanFailedLoginRoster {
   spends: List<BmcPlanFailedLoginSpend>
   exempt: List<BmcForcedChangeExemptLogin>
@@ -4030,16 +3037,10 @@ fn bmc_add_login(spends: List<BmcPlanFailedLoginSpend>, login: BmcCountedFailedL
   }
 }
 
-// Present the same credential again exactly n times: a declared retry of 3 costs
-// 3 logins, not "up to 3, we lost track".
 fn bmc_add_repeated_login(spends: List<BmcPlanFailedLoginSpend>, login: BmcCountedFailedLogin, times: Int) -> List<BmcPlanFailedLoginSpend> {
   if times <= 0 { spends } else { bmc_add_repeated_login(spends: bmc_add_login(spends: spends, login: login), login: login, times: times - 1) }
 }
 
-// TWO EXEMPTIONS ARE THE SAME EXEMPTION when they exempt the same account on the
-// same surface under the same sealed build row: they merge into one record whose
-// attempts add, so the roster cannot be padded with duplicate entries and a reader
-// sees one number per account+surface.
 fn bmc_exemption_matches(x: BmcForcedChangeExemptLogin, e: BmcForcedChangeExemptLogin) -> Bool {
   (x.account as String) == (e.account as String) && bmc_failed_login_surface_same(a: x.surface, b: e.surface) && bmc_credential_policy_key_eq(a: x.forced.key, b: e.forced.key)
 }
@@ -4060,9 +3061,6 @@ fn bmc_spend_count(spends: List<BmcPlanFailedLoginSpend>, key: BmcFailedLoginBud
   }
 }
 
-// The surface a planned write crosses, read off the route's own request. An
-// IPMI Set User Password names no channel, so it is the undetermined arm; a
-// privilege-limit write names the channel of the access row it sets.
 fn bmc_write_surface(write: PlannedAccountWrite) -> BmcFailedLoginSurface {
   match grounded_request(standing: write.route) {
     Present { value: RedfishAccountPasswordWrite { account: _, transport_operation: _, action_shape: _ } } => RedfishAccountServiceLogin
@@ -4073,25 +3071,6 @@ fn bmc_write_surface(write: PlannedAccountWrite) -> BmcFailedLoginSurface {
   }
 }
 
-// Does the sealed forced-change state exempt a login on THIS surface? The carrier is
-// `PublishedCredentialChangeForced`, which is SOLE-CONSTRUCTOR and mintable only by
-// bmc_credential_policy.admit_published_credential_change_forced over a captured
-// ForcedChangeResponseReading: a 403 whose bytes are the capture's, whose body the
-// Redfish verdict reads as Base.1.16.0.PasswordChangeRequired, on a build the policy
-// answers as forcing a factory change. There is no flag a caller can set to claim
-// the exemption, and the record carries the identity of the answer it witnessed — so
-// four conditions, each load-bearing:
-//   - the SURFACE is Redfish: the sealed 403 body is a Redfish error body, and
-//     bmc_credential_policy grounds the factory-login behaviour for that surface and
-//     leaves the IPMI lanplus row ungrounded;
-//   - the ENDPOINT is the one this plan's reading is of: a controller that was forced
-//     does not make this controller forced;
-//   - the ATTEMPT is the one this plan's reading was taken in: a 403 from an earlier
-//     run does not license a login in this one, and a plan must rely on the answer it
-//     actually received;
-//   - the FIRMWARE is the one this reading reports: a forced change on 03.22.00 says
-//     nothing about a controller that has since moved.
-// CONSUMER: bmc_plan_failing_logins.
 fn bmc_forced_change_covers(forced: PublishedCredentialChangeForced?, observed: BmcAccountStateObservation, surface: BmcFailedLoginSurface) -> PublishedCredentialChangeForced? {
   match forced {
     Absent => none
@@ -4099,13 +3078,8 @@ fn bmc_forced_change_covers(forced: PublishedCredentialChangeForced?, observed: 
       if !bmc_failed_login_surface_same(a: surface, b: RedfishAccountServiceLogin) {
         none
       } else if f.endpoint != observed.endpoint {
-        // The 403 was read on a DIFFERENT controller. Its being forced says nothing
-        // about logging into this one, so nothing is exempt here.
         none
       } else if f.attempt != observed.attempt {
-        // And it was read in a DIFFERENT run of this controller. A forced answer
-        // from an earlier attempt does not license a login in this one: the answer
-        // the plan relies on has to be the answer this plan's reading received.
         none
       } else if !bmc_firmware_release_identity_eq(a: f.key.firmware, b: observed.firmware) {
         none
@@ -4115,10 +3089,6 @@ fn bmc_forced_change_covers(forced: PublishedCredentialChangeForced?, observed: 
   }
 }
 
-// THE WHOLE COUNT, from the plan's own parts. Every argument is a value the
-// planner already holds; this adds no knowledge of its own, it only says, for
-// each login the plan is allowed to make, whose counter it can move.
-// CONSUMER: bmc_failed_login_budget_verdict, which plan_bmc_account_action runs.
 fn bmc_plan_failing_logins(
   goal: BmcSecureGoal,
   observed: BmcAccountStateObservation,
@@ -4142,29 +3112,14 @@ fn bmc_plan_failing_logins(
     Present { value: PublishedWrittenSeparately { write: w } } => bmc_write_surface(write: w)
     _ => managed_surface
   }
-  // 1. THE MANAGED PROBE. The plan reads this account's state by logging in as
-  //    it with the credential it believes is current, over the surface its
-  //    managed write will use — the probe exists to say what that write needs.
   let after_managed = match managed_write {
     Present { value: _ } => bmc_add_login(spends: [], login: ManagedProbeLogin { account: managed_account, surface: managed_surface })
     Absent => []
   }
-  // 2. THE BREAK-GLASS PROBE: its own login, on its own account's counter, made
-  //    whenever the plan writes at all. When the published account IS the managed
-  //    account it lands on the same counter as the managed probe, and it is STILL a
-  //    second login: one stored password per account says at most one of the two
-  //    presentations can be accepted, not that two presentations are one attempt.
-  //    Only one authentication reused by both consumers would be one login, and the
-  //    plan makes no such reuse (the reading's side of the same rule is
-  //    bmc_break_glass_probe_is_the_managed_authentication).
   let after_break = match managed_write {
     Absent => after_managed
     Present { value: _ } => bmc_add_login(spends: after_managed, login: BreakGlassProbeLogin { account: published_account, surface: published_surface })
   }
-  // 3. THE PUBLISHED PROBES: one login per addressed LAN member the published
-  //    user may reach, charged to the PUBLISHED account on the channel each
-  //    probe crossed. A derived (retired) published credential contributes
-  //    NOTHING — that is the whole point of deriving it instead of probing it.
   let after_probes = match observed.published_credential {
     PublishedCredentialRetiredOnTheManagedAccount { derivation: _ } => after_break
     PublishedCredentialProbed { probes: probes } =>
@@ -4172,13 +3127,6 @@ fn bmc_plan_failing_logins(
         bmc_add_login(spends: acc, login: PublishedProbeLogin { account: published_account, surface: IpmiLanPlusLogin { channel: p.channel }, channel: p.channel })
       })
   }
-  // 4. THE PUBLISHED CREDENTIAL'S OWN AUTHENTICATION, when the plan retires it by
-  //    writing the managed password over it: at that moment the plan holds only
-  //    the published credential, so that login can be answered 401 and moves the
-  //    published account's counter. The sealed forced-change state says the
-  //    controller answers it with 403 PasswordChangeRequired instead —
-  //    authenticated, not failed — so it is exempted AND RECORDED as exempt
-  //    rather than dropped.
   let published_auth_login = if published_is_the_managed_write {
     Present { value: PublishedCredentialAuthenticationLogin { account: published_account, surface: managed_surface } }
   } else {
@@ -4199,8 +3147,6 @@ fn bmc_plan_failing_logins(
     Present { value: f } => bmc_add_exemption([], e: BmcForcedChangeExemptLogin { account: published_account, surface: managed_surface, attempts: 1, forced: f })
     Absent => []
   }
-  // 5. DECLARED RETRIES: each further presentation the plan declares is another
-  //    login the controller may count as a failure on that account+surface.
   fold(declared_retries, init: BmcPlanFailedLoginRoster { spends: spends_after_auth, exempt: exempt_after_auth }, f: (acc, r) => {
     BmcPlanFailedLoginRoster {
       spends: bmc_add_repeated_login(spends: acc.spends, login: DeclaredRetryLogin { account: r.account, surface: r.surface, of: r.of }, times: r.extra_attempts),
@@ -4209,29 +3155,10 @@ fn bmc_plan_failing_logins(
   })
 }
 
-// ── THE SERVED LOCKOUT READING ───────────────────────────────────────────────
-// The controller's own answer, kept per surface, beside the other account
-// readings. Nothing here is a default: LockoutPolicyNotReadable is a state of the
-// controller (on OpenBMC 03.22.00 NOTHING authenticated is readable before the
-// forced change — every authenticated GET is answered 403
-// Base.1.16.0.PasswordChangeRequired, which is exactly what
-// artifacts/bmc/srv13-first-contact-2026-10-07/bmc-3.22.00-factory-login-403.json
-// records), and gunbc.design_argument::fail_closed forbids turning "we could not read it" into a number.
-
-// Where a surface's policy came from. The two arms carry the extdeps shapes
-// verbatim, so a reader can walk from a refusal to the served properties that
-// produced it.
 type BmcServedLockoutSource =
     ServedFromRedfishAccountService { properties: RedfishAccountServiceLockoutServed }
   | ServedFromIpmiLanBadPasswordThreshold { parameters: IpmiLanBadPasswordThreshold }
 
-// WHY a surface's served policy could not be read. Each arm is a different
-// controller behaviour, and they are not interchangeable for the operator: the
-// first says the controller will not answer until the forced change happens
-// (nothing to do but use the forced-change path), the second says it answered
-// with an error to an authenticated read, the third says this controller simply
-// has no such parameter (a real state of some firmware: no threshold is served,
-// so no number may be invented), the fourth says the read itself failed.
 type BmcLockoutNotReadableCause =
     NothingAuthenticatedBeforeTheForcedChange { forced: PublishedCredentialChangeForced }
   | ControllerRefusedTheAuthenticatedRead { detail: NonEmptyStr }
@@ -4246,40 +3173,14 @@ type BmcLockoutSurfaceReading sole_constructor {
   surface: BmcFailedLoginSurface
   policy: BmcServedLockoutPolicy
   evidence: EvidenceRef
-  // WHEN THIS SURFACE WAS READ, on the observer clock. Part of the reading's
-  // identity, so a plan cannot be admitted against a threshold the controller may
-  // since have been told to change.
   read_at: ObserverClockInstant
 }
 
-// THE PER-CONTROLLER LOCKOUT READING, carried by BmcAccountStateObservation
-// beside the census and the probes. read_at is the observer instant the reads
-// were taken, so the read-floor rule that governs every other reading in the
-// observation governs this one too.
-//
-// WHY IT IS NOT A PER-BUILD ROW (design settled in
-// gunbc.machine_intake.bmc_credential_policy's module comment): the threshold is
-// a property the controller SERVES and an operator can change — an
-// AccountService PATCH, a Set LAN Configuration Parameters on the H11SSL units —
-// so a row keyed by board and firmware would go stale the moment that happens,
-// and a stale threshold is precisely how a rotation locks the account it is
-// meant to protect.
 type BmcControllerLockoutReading sole_constructor {
   read_at: ObserverClockInstant
   surfaces: List<BmcLockoutSurfaceReading>
 }
 
-// THE ADAPTERS: controller verdict → this fold's reading. They add no numbers;
-// they only place the served properties where the budget can use them, and turn
-// a not-readable verdict into the typed cause rather than an absence.
-
-// not_authenticated is WHAT THE READER KNOWS about the refusal, and it is the
-// reader's to know: the 403 Base.1.16.0.PasswordChangeRequired case is only
-// something the reader can say, because it is the sealed
-// PublishedCredentialChangeForced of the build it read — the extdeps verdict
-// carries an HTTP status, which is not an exemption. A caller that cannot seal a
-// forced change passes ControllerRefusedTheAuthenticatedRead, and the budget then
-// refuses instead of assuming the 403.
 fn bmc_lockout_surface_from_redfish(
   verdict: RedfishAccountServiceLockoutVerdict,
   not_authenticated: BmcLockoutNotReadableCause,
@@ -4325,11 +3226,6 @@ fn ipmi_lan_channel_text(channel: IpmiChannelNumber) -> NonEmptyStr {
   join(["IPMI LAN channel ", to_string(channel as Int)], "")
 }
 
-// THE ONLY WAY TO HOLD ONE OF THESE OUTSIDE THIS MODULE (the record is
-// sole_constructor): a reader places each surface's served policy here, with the
-// receipt of the read that produced it.
-// CONSUMER: bmc_lockout_surface_from_redfish, bmc_lockout_surface_from_ipmi_lan,
-// bmc_lockout_reading_not_read, and test.fixture.machine_intake.bmc_lockout.
 fn bmc_lockout_surface(surface: BmcFailedLoginSurface, policy: BmcServedLockoutPolicy, evidence: EvidenceRef, read_at: ObserverClockInstant) -> BmcLockoutSurfaceReading {
   BmcLockoutSurfaceReading { surface: surface, policy: policy, evidence: evidence, read_at: read_at }
 }
@@ -4338,21 +3234,6 @@ fn bmc_lockout_reading(surfaces: List<BmcLockoutSurfaceReading>, read_at: Observ
   BmcControllerLockoutReading { read_at: read_at, surfaces: surfaces }
 }
 
-// THE THRESHOLD FOR A SURFACE, in the fold's own vocabulary. WHY A THIRD STATE
-// BEYOND SERVED/NOT-SERVED: "never locked out" and "we could not read it" are
-// both controller states but they license opposite plans, so they are never
-// collapsed — and neither is ever taken from an absent property (the extdeps
-// shapes hold Option for exactly this reason; the reading turns an absent
-// threshold into LockoutThresholdUnread, never into 0).
-// A served threshold that locks the account: BOTH upstream sources bound it on both
-// sides, and the bound is carried rather than re-derived here — AccountService.v1_19_0
-// AccountLockoutThreshold is a UInt32 whose 0 means "never locked" (that arm is
-// AccountNeverLockedOutByThisController, so a value reaching this one is >= 1), and
-// the IPMI LAN Bad Password Threshold byte is 1..255 (ipmitool's
-// IPMI_LANP_BAD_PASS_THRESH). The product bound is therefore the union of the two
-// upstream bounds, min 1 to max the UInt32 ceiling. Derived counts (how many failures
-// fall in a window, how many a plan may still make) are plain Ints: they are computed
-// here, not served upstream, and clamping them is this module's own arithmetic.
 type BmcAccountLockoutFailedAttempts = Int where range(min: 1, max: 4294967295)
 
 type BmcLockoutThreshold =
@@ -4360,27 +3241,9 @@ type BmcLockoutThreshold =
   | AccountLockedOutAfter { failed_attempts: BmcAccountLockoutFailedAttempts }
   | LockoutThresholdUnread { cause: NonEmptyStr }
 
-// The threshold whose REFUSAL the plan must fit, per surface. The two upstream
-// rules are taken from the served shapes, not inferred here:
-//   - Redfish: AccountLockoutThreshold == 0 means the account shall never be
-//     locked (AccountService.v1_19_0), via
-//     redfish_account_lockout_threshold_locks_after.
-//   - IPMI: invalid_password_disable false means the bad-password threshold is
-//     not in force, via ipmi_lan_bad_password_threshold_locks_after.
-// NOTE, and it is deliberate: AccountLockoutDuration == 0 does NOT exempt a
-// plan. The schema says no lockout "shall occur" when it is 0, but it also says
-// the duration is ignored when AccountLockoutCounterResetEnabled is false, and a
-// controller whose reset is disabled keeps the account locked until an
-// administrator resets it — so treating a 0 duration as free passage would
-// license a plan against the one configuration where a lockout is most
-// expensive. Being refused for a plan that could not have been locked is the
-// safe direction; locking out the only administrator is not.
 fn bmc_lockout_threshold(surface: BmcFailedLoginSurface, reading: BmcControllerLockoutReading) -> BmcLockoutThreshold {
   let found = filter(reading.surfaces, s => bmc_failed_login_surface_same(a: s.surface, b: surface))
   match list_head(found) {
-    // No entry for this surface means it was never read on this controller. Fail
-    // closed: an unread surface licenses no login, exactly as an unread threshold
-    // does on a surface that was read.
     Absent => LockoutThresholdUnread { cause: join(["no lockout reading was taken for ", bmc_failed_login_surface_text(surface: surface)], "") }
     Present { value: entry } => match entry.policy {
       LockoutPolicyNotReadable { cause: c } => LockoutThresholdUnread { cause: bmc_lockout_not_readable_text(cause: c, surface: surface) }
@@ -4391,8 +3254,6 @@ fn bmc_lockout_threshold(surface: BmcFailedLoginSurface, reading: BmcControllerL
         }
       LockoutPolicyServed { served: ServedFromIpmiLanBadPasswordThreshold { parameters: p } } =>
         match entry.surface {
-          // The channel comes from the entry's own surface, never from a default:
-          // a served IPMI reading is keyed by the channel it was read on.
           IpmiLanPlusLogin { channel: c } => match ipmi_lan_bad_password_threshold_locks_after(channel: c, served: p) {
             IpmiLanUsersAreNotLockedOut { reason: r } => AccountNeverLockedOutByThisController { reason: r }
             IpmiLanLocksAfter { failed_attempts: n } => AccountLockedOutAfter { failed_attempts: n as Int }
@@ -4403,28 +3264,6 @@ fn bmc_lockout_threshold(surface: BmcFailedLoginSurface, reading: BmcControllerL
   }
 }
 
-// ── THE COUNTERS A LOGIN CAN MOVE ────────────────────────────────────────────
-// The controller keeps one failed-attempt counter per account on each surface it
-// serves a policy for: the Redfish AccountService, and each IPMI LAN channel. A
-// login the plan names lands on exactly one of them. A login it cannot name -- an
-// IPMI login whose channel the lanplus transport picks, or a write whose request
-// names no surface -- may land on ANY counter it can reach, and the plan does not
-// get to choose after the fact, so it is charged to EVERY one of them, BESIDE
-// whatever else that counter is already charged with and whatever it has already
-// counted. Judging it as a separate pseudo-counter against the tightest threshold
-// undercounts twice: two undetermined logins and one named to channel 1 each fit a
-// headroom of 2 on their own while all three can reach channel 1, and a failure
-// already on channel 1 never reduced the undetermined login's headroom.
-//
-// AND A PARTIAL READING BOUNDS NOTHING. A login of unknown transport could land on
-// the Redfish counter or on any LAN channel's; spending it against only the
-// transport that happened to be read treats the unread one as if it did not exist,
-// the fabrication this gate exists to prevent. So the unnamed-write arm needs both
-// transports read (a Redfish AccountService surface and at least one LAN channel),
-// and the unnamed-channel arm at least one LAN channel; otherwise the login is not
-// bounded and refuses. Today plan_bmc_account_action cannot reach the unnamed-write
-// arm -- the write admissions refuse a route with no named request first -- so it
-// is witnessed at function level for the day a plan mints such a write.
 type BmcCountersReached =
     CountersReached { surfaces: List<BmcFailedLoginSurface> }
   | CountersNotBounded { cause: NonEmptyStr }
@@ -4451,8 +3290,6 @@ fn bmc_counters_reached(surface: BmcFailedLoginSurface, reading: BmcControllerLo
   }
 }
 
-// Can a login (or a recorded failure) on `from` have moved the concrete counter
-// `counter`? An unbounded surface can have moved any of them.
 fn bmc_surface_reaches_counter(from: BmcFailedLoginSurface, counter: BmcFailedLoginSurface, reading: BmcControllerLockoutReading) -> Bool {
   match bmc_counters_reached(surface: from, reading: reading) {
     CountersReached { surfaces: ss } => any(ss, s => bmc_failed_login_surface_same(a: s, b: counter))
@@ -4478,17 +3315,7 @@ fn bmc_lockout_not_readable_text(cause: BmcLockoutNotReadableCause, surface: Bmc
   }
 }
 
-// THE RESET WINDOW: how long a failed attempt keeps counting. Not the plan's
-// choice and not a constant — Redfish serves AccountLockoutCounterResetAfter
-// (seconds, from the last failed attempt; the counter also resets on a
-// SUCCESSFUL login) and AccountLockoutCounterResetEnabled, whose schema default
-// when the property is absent is TRUE; IPMI serves attempt_count_reset_secs in
-// the same block as the threshold. Absent means UNREAD, not infinite, and never
-// a borrowed 300 from the H11SSL capture.
 type BmcFailedAttemptWindow =
-    // The window as the repo's own time unit, produced at the extdeps boundary
-    // (redfish_account_lockout_counter_reset_window, ipmi_lan_attempt_count_reset_window).
-    // No layer below this one multiplies it by a factor to compare with a timestamp.
     FailedAttemptsCountedFor { window: Second }
   | FailedAttemptsNeverReset { reason: NonEmptyStr }
   | FailedAttemptWindowUnread { detail: NonEmptyStr }
@@ -4500,16 +3327,9 @@ fn bmc_failed_attempt_window(surface: BmcFailedLoginSurface, reading: BmcControl
     Present { value: entry } => match entry.policy {
       LockoutPolicyNotReadable { cause: c } => FailedAttemptWindowUnread { detail: bmc_lockout_not_readable_text(cause: c, surface: surface) }
       LockoutPolicyServed { served: ServedFromRedfishAccountService { properties: p } } =>
-        // With counter-reset disabled a locked account stays locked until an
-        // administrator resets it, so the window is unbounded: any failure the
-        // operator cannot show to be old still counts.
         if !redfish_account_lockout_counter_reset_enabled_reads(served: p) {
           FailedAttemptsNeverReset { reason: "AccountService.AccountLockoutCounterResetEnabled is false: the account stays locked until an administrator resets it (AccountService.v1_19_0)" }
         } else {
-          // The seconds this property serves become a time measure at the
-          // extdeps boundary (redfish_account_lockout_counter_reset_window), so this
-          // layer never holds a bare count of them and never scales one itself. An
-          // absent property stays Absent here and is reported as an unread window.
           match redfish_account_lockout_counter_reset_window(served: p) {
             Present { value: w } => FailedAttemptsCountedFor { window: w }
             Absent => FailedAttemptWindowUnread { detail: join([bmc_failed_login_surface_text(surface: surface), ": AccountService.AccountLockoutCounterResetAfter is not served"], "") }
@@ -4525,11 +3345,6 @@ fn bmc_failed_attempt_window(surface: BmcFailedLoginSurface, reading: BmcControl
   }
 }
 
-// A FAILED ATTEMPT THE READING ALREADY KNOWS ABOUT, so the budget counts against
-// what is left rather than against the full threshold. at is the observer instant
-// the rejection was recorded; a rejection whose surface the plan does not use is
-// not this key's business and is never silently dropped — the caller passes one
-// entry per (account, surface) it observed a rejection on.
 type BmcKnownFailedLogin {
   key: BmcFailedLoginBudgetKey
   at: EpochMs
@@ -4539,46 +3354,18 @@ fn bmc_known_failed_login(account: NonEmptyStr, surface: BmcFailedLoginSurface, 
   BmcKnownFailedLogin { key: BmcFailedLoginBudgetKey { account: account, surface: surface }, at: at }
 }
 
-// HOW MANY OF THE KNOWN FAILURES ARE STILL ON THIS COUNTER. Every recorded failure
-// of the account on a surface that can reach the counter is a candidate (see
-// bmc_surface_reaches_counter). An unread or unbounded window counts every one of
-// them -- gunbc.design_argument::fail_closed, fail closed: the operator cannot show a failure to be old.
 fn bmc_known_failures_in_window(known: List<BmcKnownFailedLogin>, key: BmcFailedLoginBudgetKey, window: BmcFailedAttemptWindow, now: EpochMs, reading: BmcControllerLockoutReading) -> Int {
   let mine = filter(known, k => (k.key.account as String) == (key.account as String) && bmc_surface_reaches_counter(from: k.key.surface, counter: key.surface, reading: reading))
   match window {
     FailedAttemptsNeverReset { reason: _ } => length(mine)
     FailedAttemptWindowUnread { detail: _ } => length(mine)
     FailedAttemptsCountedFor { window: window } => {
-      // The measure converts itself: seconds to milliseconds is
-      // second_to_millisecond, and the elapsed value it is compared with is already
-      // a millisecond difference of EpochMs. There is no local factor here because
-      // there is no local unit.
       let window_ms: Int = millisecond_count(m: second_to_millisecond(s: window))
-      // A served window of 0 seconds is NOT read as "nothing counts": upstream
-      // gives no sentence that licenses dropping a failure the controller has
-      // already counted, so a 0 window counts everything too.
       if window_ms <= 0 { length(mine) } else { bmc_failures_since_the_last_quiet_interval(failures: mine, window_ms: window_ms, now: now) }
     }
   }
 }
 
-// THE COUNTER IS RESET BY A QUIET INTERVAL, NOT BY EACH FAILURE AGEING OUT.
-// AccountService.AccountLockoutCounterResetAfter is the interval from the LAST
-// failed login until the counter returns to zero (AccountService.v1_19_0), so a
-// failure stays counted for as long as later failures keep the counter active:
-// threshold 3, window 300 s, failures at T and T+290, evaluated at T+310 -- no
-// 300 s has passed without a failure, the counter holds 2, and expiring the first
-// failure on its own age would report 1 and admit the login that locks the account.
-// The walk goes from `now` back through the failures, newest first: each failure no
-// further than the window from the one after it (or from `now`) is still counted,
-// and the first gap longer than the window is the reset, behind which nothing
-// counts. A failure stamped after `now` (an observer clock that skewed between the
-// rejection and the plan) cannot be shown to be old and is counted without moving
-// the walk. A SUCCESSFUL login also resets the Redfish counter, and no reading here
-// records one, so this count is never below the controller's. The IPMI LAN
-// attempt-count reset is read the same way: of the readings of "reset after the
-// interval" this is the one that counts the most, so it holds whichever the
-// controller implements.
 type BmcCounterWalk {
   since: Int
   counted: Int
@@ -4586,7 +3373,6 @@ type BmcCounterWalk {
 }
 
 fn bmc_failures_since_the_last_quiet_interval(failures: List<BmcKnownFailedLogin>, window_ms: Int, now: EpochMs) -> Int {
-  // Newest first: the sort is ascending on the negated instant, and it is stable.
   let newest_first = list_sort_by_key(xs: failures, key: k => 0 - (k.at as Int), order: int_total_order())
   let walked = fold(newest_first, init: BmcCounterWalk { since: now as Int, counted: 0, reset: false }, f: (w, k) => {
     if w.reset {
@@ -4602,15 +3388,11 @@ fn bmc_failures_since_the_last_quiet_interval(failures: List<BmcKnownFailedLogin
   walked.counted
 }
 
-// ── THE HEADROOM AND THE VERDICT ─────────────────────────────────────────────
 type BmcFailedLoginHeadroom =
     AccountNotLockedOutByThisController { reason: NonEmptyStr }
   | HeadroomKnown { threshold: BmcAccountLockoutFailedAttempts, known_failures_in_window: Int, may_fail: Int }
   | HeadroomUnknown { cause: NonEmptyStr }
 
-// The headroom of ONE CONCRETE COUNTER: the key's surface is the Redfish
-// AccountService or one IPMI LAN channel, never an undetermined surface (those are
-// spread onto the counters they reach before the gate asks).
 fn bmc_failed_login_headroom(key: BmcFailedLoginBudgetKey, reading: BmcControllerLockoutReading, known: List<BmcKnownFailedLogin>, now: EpochMs) -> BmcFailedLoginHeadroom {
   match bmc_lockout_threshold(surface: key.surface, reading: reading) {
     AccountNeverLockedOutByThisController { reason: r } => AccountNotLockedOutByThisController { reason: r }
@@ -4624,12 +3406,6 @@ fn bmc_failed_login_headroom(key: BmcFailedLoginBudgetKey, reading: BmcControlle
   }
 }
 
-// WHY A PLAN'S LOGIN COUNT IS REFUSED, in the two shapes that are genuinely
-// different: MORE THAN THE CONTROLLER LEAVES (the operator can shrink the plan,
-// or reset the counter and re-read) versus NO SERVED THRESHOLD TO PLAN AGAINST
-// (the operator has to read the policy first, or produce the sealed forced-change
-// state). Collapsing them would tell an operator to shrink a plan that was
-// already small enough.
 type BmcFailedLoginBudgetBlock
   = CostExceedsTheServedHeadroom { cost: Int, may_fail: Int, threshold: BmcAccountLockoutFailedAttempts, known_failures_in_window: Int }
   | FailingLoginsWithNoServedThreshold { cost: Int, cause: NonEmptyStr }
@@ -4643,13 +3419,6 @@ type BmcFailedLoginBudgetVerdict
   = FailedLoginBudgetAdmitted { spends: List<BmcPlanFailedLoginSpend>, exempt: List<BmcForcedChangeExemptLogin> }
   | FailedLoginBudgetRefused { blocked: List<BmcFailedLoginBudgetBlockReading>, spends: List<BmcPlanFailedLoginSpend>, exempt: List<BmcForcedChangeExemptLogin> }
 
-// THE GATE. plan_bmc_account_action runs this before it mints anything: the
-// refusal is produced at PLAN time, so no write is asked for and no approval is
-// spent. It judges every CONCRETE COUNTER a spend can reach, charging that counter
-// with every spend of the same account that can reach it -- named or not -- and
-// with every recorded failure that can have moved it, and it refuses the whole
-// plan if any one counter is over. A spend whose counters cannot be bounded
-// refuses on its own key.
 fn bmc_failed_login_budget_verdict(
   roster: BmcPlanFailedLoginRoster,
   reading: BmcControllerLockoutReading,
@@ -4660,7 +3429,6 @@ fn bmc_failed_login_budget_verdict(
     let cost = length(s.logins)
     match bmc_counters_reached(surface: s.key.surface, reading: reading) {
       CountersReached { surfaces: _ } => acc
-      // A spend recorded with zero logins is not a login and refuses nothing.
       CountersNotBounded { cause: c } => if cost > 0 {
         concat(acc, [BmcFailedLoginBudgetBlockReading { key: s.key, block: FailingLoginsWithNoServedThreshold { cost: cost, cause: c } }])
       } else { acc }
@@ -4679,8 +3447,6 @@ fn bmc_failed_login_budget_verdict(
         n + length(s.logins)
       } else { n })
     match bmc_failed_login_headroom(key: k, reading: reading, known: known, now: now) {
-      // The controller serves no lockout on this account+surface: nothing this
-      // plan does here can lock it, whatever the count.
       AccountNotLockedOutByThisController { reason: _ } => acc
       HeadroomKnown { threshold: t, known_failures_in_window: used, may_fail: may } =>
         if cost > may {
@@ -4688,8 +3454,6 @@ fn bmc_failed_login_budget_verdict(
         } else {
           acc
         }
-      // No threshold means no headroom can be computed, so ONE potentially-failing
-      // login is enough to refuse.
       HeadroomUnknown { cause: c } =>
         if cost > 0 {
           concat(acc, [BmcFailedLoginBudgetBlockReading { key: k, block: FailingLoginsWithNoServedThreshold { cost: cost, cause: c } }])
@@ -4706,51 +3470,14 @@ fn bmc_failed_login_budget_verdict(
   }
 }
 
-// THE FRONTIERS.
-//
-// The live read is not wired in this change (the brief: live reads are out of
-// scope), so nothing here asserts what any controller in the fleet serves. When
-// the read lands, it lands as the two extdeps verdict shapes above — a Redfish
-// GET of AccountService and a Get LAN Configuration Parameters on the addressed
-// channel — through the two adapters, and the witnesses below are replaced by
-// receipts. NOT satisfied by a capture under artifacts/bmc/ standing in for a
-// read: the H11SSL "Bad Password Threshold : 3" is a REPORTED read of one unit at
-// one moment, and the threshold is operator-writable.
-// OPEN (rung-honest, PXE 1c sharp-crane-14). The lockout SURFACE ASSEMBLY has landed: supplied_mint (reached
-// through supplied_transport_read_bmc_account_state) turns a supplied Redfish AccountService verdict through
-// bmc_lockout_surface_from_redfish and a supplied IpmiLanBadPasswordThresholdVerdict through
-// bmc_lockout_surface_from_ipmi_lan into the BmcControllerLockoutReading, and
-// machine_intake_bmc_secure_supplied_transport_read_witness mints both surfaces over a supplied transport. But that
-// transport is fixed-response with modeled instants -- not a live read -- so it does NOT discharge this
-// frontier. What remains is the WET transport: the real Redfish GET of AccountService and the real Get
-// LAN Configuration Parameters over ipmitool lanplus, instants from gunbc.clock_read observer_clock_read,
-// each response written as content-addressed evidence, on a controller this repository holds a subject
-// for; the frontier binds when one live srv15 run commits its receipt.
 data bmc_served_lockout_live_read_frontier: DissolutionCondition = unbound_dissolution(
   description: "dissolves when the account-state read of gunbc.machine_intake.bmc_secure takes its BmcControllerLockoutReading from a live Redfish GET of AccountService (extdeps.bmc.redfish RedfishAccountServiceLockoutVerdict) and a live Get LAN Configuration Parameters of the addressed channel (extdeps.bmc.ipmi_channel IpmiLanBadPasswordThresholdVerdict), through bmc_lockout_surface_from_redfish and bmc_lockout_surface_from_ipmi_lan, on a controller this repository holds a subject for; LANDED: the surface assembly over a transport interface, supplied_mint behind supplied_transport_read_bmc_account_state, witnessed by machine_intake_bmc_secure_supplied_transport_read_witness minting both surfaces; AND the capture-to-transport assembler gunbc.machine_intake.bmc_account_state_capture assemble_account_state_transport (witnessed by machine_intake_bmc_account_state_capture_witness) which obtains each lockout prop -- the Redfish AccountService lockout verdict and the Get LAN Configuration Parameters threshold verdict -- by running its committed capture body through the single decoders in gunbc.machine_intake.bmc_account_state_parsers, so on a transport THIS assembler builds the served verdict cannot disagree with the capture it claims to come from -- the fork avoided ON THE ASSEMBLER PATH (review 93275#1; BmcSuppliedAccountStateTransport stays hand-constructible and the reader still accepts a hand-built one, so full closure awaits the reader taking BmcAccountStateCaptures, and the LIVE-read closure -- a captures-only entry building the transport only through this assembler (gunbc.machine_intake.bmc_account_state_live.bmc_account_state_live_read, landing in sibling PR #16298, its own consumer the arrival-door BmcSecure binding) -- is REMAINING, not landed on this branch); REMAINING: the wet transport behind that interface (real Redfish AccountService GET, real Get LAN Configuration Parameters over ipmitool lanplus, instants from observer_clock_read, each response committed as evidence, feeding the capture set this assembler decodes) and one live srv15 run whose receipt is committed; NOT satisfied by a witness passing a forged reading, by the supplied/fixed-response transport with modeled instants, by the H11SSL lan-print capture under artifacts/bmc/, or by any per-build row" as NonEmptyStr,
 )
 
-// THE ONE EXCLUSION THIS SECTION MAKES, said out loud instead of left silent.
-// A plan's WRITE authentication is not counted as a potentially-failing login:
-// its authorization is checked before the request is built
-// (ScopedAuthorization<BmcAccountWriteApproval>, read_bmc_write_approval), and by
-// the time the write runs the same credential has just been ACCEPTED by the
-// probe beside it on the same account — a credential accepted seconds ago is not
-// a failing login. If that stops holding — if a realization authenticates a write
-// with a credential it has NOT just had accepted, or retries the write after a
-// rejection — this exclusion is wrong and every plan that relies on it is
-// under-counted.
 data bmc_write_authentication_failed_login_frontier: DissolutionCondition = unbound_dissolution(
   description: "dissolves when any realization of a BmcAccountActionPlan authenticates a password write with a credential it has not just had ACCEPTED on the same account and surface in the same plan (a write retried after a 401, or a write issued without the managed probe preceding it); at that point the write's authentication must be counted as a potentially-failing login in bmc_plan_failing_logins" as NonEmptyStr,
 )
 
-// ONE AUTHENTICATION OR TWO. The break-glass probe is the managed probe's own
-// authentication only when it IS that reading: the same evidence (label and digest)
-// observed at the same instant. Two probes that present the same account, even the
-// same password, are two authentications with two pieces of evidence, and the dry
-// reader takes two (its "managed" and "break-glass" probes). An unestablished probe
-// made no recorded authentication and is never the same event as anything.
-// CONSUMER: bmc_known_failed_logins_of.
 fn bmc_break_glass_probe_is_the_managed_authentication(managed: ObservedCredentialProbe, break_glass: ObservedCredentialProbe) -> Bool {
   match bmc_probe_recorded_reading(probe: managed) {
     Absent => false
@@ -4781,19 +3508,6 @@ fn bmc_probe_accepted(probe: ObservedCredentialProbe) -> Bool {
   }
 }
 
-// THE FAILURES THE READING ALREADY KNOWS ABOUT. The budget counts against what is
-// LEFT, not against the full threshold, so a controller that has already rejected
-// two of three attempts must not be promised a third. A rejection is attributed to
-// the account it authenticated as and the surface it crossed — the same key the
-// roster charges the planned login to, so a rejection of the managed probe is
-// charged against the plan's own managed probe and nothing else.
-//
-// THE BREAK-GLASS REJECTION IS ITS OWN FAILURE unless it is the managed probe's own
-// authentication read twice. Sharing an account, or one stored password per account,
-// does not make two presentations of a password one attempt: threshold 4 with two
-// distinct rejections leaves 4 - 1 - 2 = 1, and folding them into one would promise
-// 2. The deduplication rests on the identity of the authentication event and on
-// nothing about the account (bmc_break_glass_probe_is_the_managed_authentication).
 fn bmc_known_failed_logins_of(
   observed: BmcAccountStateObservation,
   goal: BmcSecureGoal,
@@ -4833,15 +3547,6 @@ fn bmc_known_failed_logins_of(
   concat(concat(managed_rejected, break_rejected), probe_rejected)
 }
 
-// A READER THAT COULD NOT READ SAYS SO. This is the honest input for a pass that
-// took no lockout read — including today's dry reader, which reads none: every
-// surface it reports is NotReadable with the reason the caller gives, and the
-// budget gate then refuses any plan carrying a potentially-failing login. It takes
-// no threshold, no window and no channel from anywhere, so there is no number here
-// for a plan to lean on (gunbc.design_argument::fail_closed).
-// CONSUMER: callers of dry_read_bmc_account_state and any reader that has no
-// AccountService GET / Get LAN Configuration Parameters to report; the rung is
-// test.claim.machine_intake.machine_intake_bmc_served_lockout_witness.an_unread_threshold_refuses_the_failing_logins_a_served_one_admits.
 fn bmc_lockout_reading_not_read(detail: NonEmptyStr, read_at: ObserverClockInstant) -> BmcControllerLockoutReading {
   bmc_lockout_reading(surfaces: [BmcLockoutSurfaceReading {
     surface: RedfishAccountServiceLogin,
@@ -4851,9 +3556,6 @@ fn bmc_lockout_reading_not_read(detail: NonEmptyStr, read_at: ObserverClockInsta
   }], read_at: read_at)
 }
 
-// THE EVIDENCE OF A READ THAT DID NOT HAPPEN, labelled as such. It is not an
-// EvidenceRef standing in for a receipt: its label says absence, and no code path
-// turns it into a served property — the only thing it can produce is a refusal.
 fn bmc_lockout_absence_evidence(detail: NonEmptyStr) -> EvidenceRef {
   EvidenceRef { label: join(["lockout-read-absent: ", detail], ""), digest: content_hash_of_value(value: join(["lockout-read-absent ", detail], "") as NonEmptyStr) }
 }

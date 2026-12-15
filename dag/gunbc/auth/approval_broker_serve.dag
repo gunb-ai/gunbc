@@ -70,44 +70,6 @@ import extdeps.http.server {
 import extdeps.languages.html { EmitOk, EmitRejected, try_serialize_html_source }
 import extdeps.ietf.http_semantics { HttpMethod, GET, POST }
 
-// ── THE APPROVAL BROKER IS ITS OWN SERVED PROCESS ────────────────────────────────────────────
-// WHY THIS MODULE EXISTS AT ALL, stated as the receipt rather than as a preference (side-chat
-// ruling 2026-09-19). Boot 15 refused on an approval status poll. Nothing about the approval loop
-// was wrong: the store was intact, the capability keys were readable, the fold that answers a
-// status poll consults no roadmap and touches no plan. What failed was the PROCESS the four
-// approval routes happened to be served from -- the roadmap server, whose 18 GB heap was swapped
-// and OOM-killed. An approval could not be filed or answered because a dashboard render was
-// expensive.
-//
-// That is an AVAILABILITY DEPENDENCY, and it was created by co-tenancy alone. The four routes sat
-// in the RoadmapServeHandler coproduct and the roadmap's route table while their handlers already
-// called nothing the roadmap owns -- roadmap_serve's own annotation said so ("the approval routes
-// consult no roadmap at all"). So the fault could not be repaired inside the roadmap process: a
-// smaller render, a tighter budget or a better observation would each have made the SAME failure
-// less frequent while leaving it possible, because the shared heap is what couples them.
-//
-// SEPARATE PROCESS IS THE REPAIR, AND IT IS A CONSTRUCTION RATHER THAN A MITIGATION. Two units,
-// two slices, two MainPIDs, two restart lifecycles and two memory bounds mean the roadmap's demand
-// has no route by which it can reach the broker's resident set: the invalid state -- an approval
-// unanswerable because a roadmap page was rendered -- stops being a thing the deployment can enter
-// rather than a thing it enters less often (gunbc.design_argument::guarantee_ladder, construction over mitigation).
-//
-// WHAT WAS EXTRACTED AND WHAT WAS NOT. The four handler folds below and the HTTP adapter around
-// them MOVED here; roadmap_serve no longer declares them, no longer routes to them, and no longer
-// imports the approval store or either keyring.
-//
-// ONE HELPER WAS COPIED AND THE SENTENCE ABOVE ONCE DENIED IT (review 68357). The 405 allow-set
-// join was duplicated out of roadmap_serve into this module, which made a claim of extraction
-// false in the file that made it -- and it was the third spelling of a closed map the corpus
-// already owned in two other places. The map and the join now live once, beside their own inverse,
-// at extdeps.http.server http_method_label / http_method_label_join, and all three consumers read
-// them. Recorded rather than quietly corrected, because "moved, not copied" is the claim this
-// module's whole argument rests on and it was wrong in one place. Two route owners
-// would be the section 3 fork, and two PROCESSES able to open the single-writer 0600 store would be
-// worse than a fork: the store's single-writer discipline is a property of there being one writer.
-// The authority folds -- submission verification, the store, capability redemption, notification,
-// status observation -- were already separate modules under gunbc.auth and were not touched.
-
 type ApprovalBrokerHandler
   = ApprovalSiteFaviconHandler
   | ApprovalSubmitHandler
@@ -122,15 +84,6 @@ type ApprovalBrokerHandler
   | DeviceListHandler
   | DeviceRevokeHandler
 
-// THE DECISION HAS NO ROUTE OF ITS OWN HERE ANY MORE. The confirm page and its POST -- the bearer
-// route that redeemed a capability alone -- were deleted in the device cutover (ruling
-// gunbc.design_ruling one_approval_route_for_every_privileged_action); a decision is redeemed only
-// at approval_device_redeem_path, under the enrolled device's signature.
-//
-// THE PATH LITERALS ARE NOT SPELLED HERE. gunbc.auth.approval_broker_endpoint owns them, because
-// the same paths are also what the front door mounts, what the app dials and what the boot client
-// posts to -- several readers of one fact, and a path that is
-// spelled once per reader agrees until one of them moves.
 fn approval_broker_route_specs() -> List<ServedRouteSpec<ApprovalBrokerHandler>> {
   [
     ServedRouteSpec { method: GET, raw: site_favicon_path, handler: ApprovalSiteFaviconHandler },
@@ -152,36 +105,10 @@ fn approval_broker_route_table_build() -> ServedRouteTableBuild<ApprovalBrokerHa
   serve_build_route_table(specs: approval_broker_route_specs())
 }
 
-// ── THE SIX DEVICE ROUTES ────────────────────────────────────────────────────────────────────
-// The phone's routes (gunbc.auth.approval_device_wire), every one a POST whose body carries its
-// authentication, each answered by the fold of the same name in gunbc.auth.approval_device_routes
-// and marked with its own token. The two that mutate the store and the push registration take the
-// serving process, because the writer gate is consulted inside them; the three reads do not. The
-// instant is probed inside each fold, once per request.
 fn device_route_response(marker: ApprovalBrokerMarker, process: ApprovalServingProcess, r: DeviceRouteResponse) -> ServeHttpResponse {
   broker_text_response(status: r.status, content_type: application_json_utf8, body: r.body, marker: marker, process: process)
 }
 
-// EVERY RESPONSE EITHER SERVING PROCESS EMITS FROM THESE FOLDS PASSES THROUGH HERE, which is why
-// the marker and the process are PARAMETERS of this fold rather than something each handler
-// remembers to append. A caller cannot construct a response without naming which fold produced it
-// AND which process it is running in -- neither is validated afterwards, both are unwritable to
-// omit (gunbc.design_argument::fail_closed: construction over validation).
-//
-// THE PROCESS PARAMETER IS NOT REDUNDANT WITH THE MARKER, and an earlier cut that carried only the
-// marker was wrong in exactly the way that matters (review 68539). These folds are mounted by BOTH
-// processes until the last cutover stage -- gunbc.roadmap.roadmap_serve projects its approval rows
-// from approval_broker_route_specs and calls approval_broker_invoke with process: RoadmapProcess --
-// so the fold arm is a fact about WHICH ROUTE MATCHED and never about WHO ANSWERED. With only the
-// fold named, a front-door probe answered by the roadmap agreed with the expected marker and the
-// cutover ADMITTED removing the roadmap's rows on evidence the roadmap produced.
-//
-// WHAT MAKES THE PROCESS TRUSTWORTHY is that it is bound by the serve ENTRY, one entry per process
-// for its life, and is threaded down rather than inferred from the request. A request cannot choose
-// it by matching a route, which is precisely what it could do to the fold arm.
-// The favicon route's own answer to the emitter's result. A refusal is a typed 500 carrying the reason,
-// matching both broker_text_response's marker-refusal arm and roadmap_serve's favicon route: an unmarked
-// or empty favicon would be a served route lying about what it served.
 fn broker_favicon_response(process: ApprovalServingProcess) -> ServeHttpResponse {
   match site_favicon_source() {
     EmitOk { html: h } =>
@@ -200,11 +127,6 @@ fn broker_text_response(status: HttpStatus, content_type: MediaType, body: Strin
   match approval_broker_marked_body(content_type: content_type, body: body, m: marker, process: process) {
     BrokerBodyMarked { body: marked, headers: marker_headers } =>
       ServeHttpResponse { status: status, content_type: content_type, body: marked, headers: marker_headers }
-    // A marker that cannot be built is a construction failure of THIS response, so it fails the way
-    // every other construction failure in this fold fails: a typed 500 naming the reason, through the
-    // same refusal body a page-render refusal takes. Not an unmarked response — an unmarked response is
-    // what the reading side reports as "the request never reached the broker", and here we know we did
-    // reach it and could not mark it. Those two must not share an answer.
     BrokerMarkerRefused { reason: r } =>
       ServeHttpResponse {
         status: 500,
@@ -215,12 +137,6 @@ fn broker_text_response(status: HttpStatus, content_type: MediaType, body: Strin
   }
 }
 
-// ── The approval routes ──────────────────────────────────────────────────────────────────────
-// THE FILING ROUTE. No identity gate here: the filer is a workflow run on a tagged node with no
-// login to present, and its enrolment is the MAC over the canonical request under the submission
-// key (gunbc.auth.approval_request_submission). Every refusal is the fold's; this handler passes
-// the body and renders the outcome, and the response never carries a capability -- the phone reads
-// those over its own authenticated route.
 fn approval_submit_response(request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>, process: ApprovalServingProcess) -> ServeHttpResponse {
   match approval_write_admission(asker: process) {
     ApprovalWriteRefused { holder: h, asker: a } =>
@@ -235,22 +151,6 @@ fn approval_submit_response(request: ServeHttpRequest<RequestAccessPath, Request
   }
 }
 
-// THE GATE IS AHEAD OF THE ENVELOPE PARSE, deliberately. A non-writer that parsed the body first
-// would be doing the filer's work and then discarding it, and a parse refusal from a process with
-// no authority to file would tell the caller its envelope was wrong when the real answer is that it
-// is talking to the wrong process. Refusing first makes the response name the actual condition.
-// THE BODY IS THE SUBMISSION MODULE'S, NOT THIS ADAPTER'S, and that is an EXTRACTION obligation
-// rather than a preference. This fold used to assemble it here --
-// join(["approval submission: ", submission_outcome_reason(o), "\n"]) -- which was a faithful copy
-// of what roadmap_serve did on the day the routes were lifted. Main has since moved that assembly
-// into gunbc.auth.approval_request_submission submission_outcome_http_body, which wraps the reason
-// with submission_filed_text so a POLLER CAN TELL WHETHER TO POLL.
-//
-// Keeping the local spelling through this merge would have made the broker serve a body MISSING
-// that signal, on the very route the boot client polls, at the moment the cutover makes the broker
-// the server for it. Copying a body once is an extraction; keeping the copy while its authority
-// moves is a reimplementation that drifts silently -- and the tell is exactly this, a merge where
-// the other side changed a fold I had duplicated rather than consumed.
 fn approval_submit_admitted_response(request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>, process: ApprovalServingProcess) -> ServeHttpResponse {
   let outcome = match parse_submission_envelope(text: request.body) {
     SubmissionEnvelopeUnreadable { detail: d } => SubmissionRefused { refusal: SubmissionUnreadable { detail: d } }
@@ -289,37 +189,15 @@ fn approval_submit_admitted_response(request: ServeHttpRequest<RequestAccessPath
   )
 }
 
-// THE STATUS ROUTE a filing run polls: standing and, once decided, who and when. Nothing here is
-// a secret and nothing here decides, so it takes no identity and performs no write.
-// THE SEGMENT IS NON-EMPTY BY THE ROUTER'S CONSTRUCTION (extdeps.uri_path: a ParamToken binds a
-// non-empty segment and empties never match), so this handler is only ever entered with an id and
-// carries no guard for the state the router already makes unreachable (review 67057).
 fn approval_status_response(params: List<PathParamBinding>, process: ApprovalServingProcess) -> ServeHttpResponse {
   let standing = escalation_status(root: approval_decision_store_root, escalation_id: path_param_value(params: params, name: "escalation_id") as NonEmptyStr)
   broker_text_response(status: standing.status, content_type: text_plain_utf8, body: standing.body, marker: StatusHandlerObserved, process: process)
 }
 
-// THE STORE RECEIPT ROUTE (gunbc.auth.approval_store_receipt). It reads the store and mints, and
-// writes nothing, so like the status route it takes no writer admission; the asker's authentication
-// is the submission-key MAC the fold checks before it reads the escalation at all.
 fn approval_store_receipt_response(request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>, params: List<PathParamBinding>, process: ApprovalServingProcess) -> ServeHttpResponse {
   let answer = store_receipt_answer(escalation_id: path_param_value(params: params, name: "escalation_id") as NonEmptyStr, body: request.body, root: approval_decision_store_root, submission_keyring: read_submission_keyring())
   broker_text_response(status: answer.status, content_type: text_plain_utf8, body: answer.body, marker: StoreReceiptHandlerObserved, process: process)
 }
-
-// ── The HTTP adapter ─────────────────────────────────────────────────────────────────────────
-// THE ADAPTER TAKES NO PLAN, NO INSTANCE AND NO RELEASE REVISION, and the absence of all three is
-// the extraction's evidence rather than an omission. The roadmap's adapter threads an instance (so
-// a twin serves its own roots), a projected plan (so one response cannot mix two plans) and a
-// release revision (so /healthz can publish the launch identity). None of the four folds below
-// reads any of them: the approval store root is a deployment-wide declaration, the capability and
-// submission keys are read from the keyring, and the release identity is answered OUT OF THE
-// EVALUATOR by the liveness endpoint the seed serves (gunbc.serve_liveness), which both processes
-// get without either route table carrying it.
-//
-// So the broker's request surface is exactly what an approval request carries: a method, a path, a
-// body and the authenticated tailnet login. A parameter this adapter does not take is a way the
-// roadmap's demand cannot reach it.
 
 fn approval_broker_selection_response(
   sel: RouteSelection<ApprovalBrokerHandler>,
@@ -350,18 +228,6 @@ fn approval_broker_selection_response(
   }
 }
 
-// THE INVOKE TAKES THE CALLING PROCESS, and that parameter is the whole of item 3 of the cutover
-// HOLD. Both serving processes run these same four folds, so nothing inside them can tell which
-// process it is in; the ENTRY knows, because `gunbc serve --function` binds one entry per process
-// for its life. Threading it here means the two routes that mutate the store consult
-// gunbc.auth.approval_writer_authority before touching it, and the process that is not the declared
-// writer has no spelling that reaches the store -- whether the request arrived through the front
-// door or over loopback from a client that knew the port.
-//
-// THE TWO READ ROUTES DO NOT TAKE IT. The confirmation page renders what a URL claims and writes
-// nothing; the status route observes a standing and writes nothing. Gating a read would refuse a
-// poll that is safe from either process and would say nothing true about single-writer discipline,
-// which is about mutation.
 fn approval_broker_invoke(
   handler: ApprovalBrokerHandler,
   params: List<PathParamBinding>,
@@ -399,11 +265,6 @@ fn approval_broker_respond(
   )
 }
 
-// THE PROCESS IDENTITY IS A PARAMETER OF THE ADAPTER, and the broker's own entry supplies
-// BrokerProcess above. It is threaded rather than assumed so that the roadmap's cutover mount
-// reaches these same folds declaring RoadmapProcess, and so a claim can run the real request path
-// under either identity -- which is the only way to establish that the writer gate is ON the path
-// rather than merely declared beside it.
 fn approval_broker_respond_as(
   method_label: String,
   path: String,
@@ -450,12 +311,6 @@ fn approval_broker_respond_as(
   }
 }
 
-// THE REQUEST-SECURITY CONTEXT, built the way the roadmap entry builds its own (gunbc.roadmap.roadmap_serve
-// roadmap_serve_request_security) so there is one request shape. The tailnet login is TRANSPORT
-// METADATA (2026-09-25 ruling): an input to the access-path modeling, which vouches for it only
-// behind a serve-status readback this entry does not perform, so it reaches the handlers as an
-// unattributed observation. The broker reads no session cookie -- the signed capability and the
-// submission MAC are its authentication -- so the evidence is AuthAbsent.
 fn approval_broker_request_security(tailscale_identity: String) -> RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence> {
   RequestSecurityContext {
     access_path: request_access_path_of(
@@ -470,11 +325,6 @@ fn approval_broker_request_security(tailscale_identity: String) -> RequestSecuri
   }
 }
 
-// THE PROCESS ENTRY. `gunbc serve` binds --entry and --function once for the process's life and
-// hands every request the same five arguments; release_revision is one of them and this entry
-// ignores it for the reason the adapter note gives -- the launch identity is answered before the
-// evaluator is entered at all, so a route that re-answered it here would be a second authority for
-// the one fact a caller uses to decide whether this process is the release it deployed.
 fn approval_broker_handle(
   method: String,
   path: String,

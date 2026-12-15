@@ -33,10 +33,6 @@ data string_length_contract: PrimitiveContract = {
   carrier_cost: CarrierInsensitive
 }
 
-// Work is linear in the message, as any MAC over it must be. The output is one bit -- deliberately,
-// since extdeps.crypto.mac exposes no computed tag: the comparison happens inside the bound
-// implementation, in constant time, and a caller that could see the tag could compare it in
-// variable time instead.
 data hmac_sha256_verify_hex_contract: PrimitiveContract = {
   name: "hmac_sha256_verify_hex",
   work: "n",
@@ -45,9 +41,6 @@ data hmac_sha256_verify_hex_contract: PrimitiveContract = {
   carrier_cost: CarrierInsensitive
 }
 
-// Issuance: work linear in the message, output the 64 lowercase hex digits of a 32-octet tag. A
-// SECOND contract rather than a widened verify, because only the key holder mints; a verifier keeps
-// its one-bit answer (hmac_sha256_verify_hex_contract above) and never sees a tag to compare.
 data hmac_sha256_hex_contract: PrimitiveContract = {
   name: "hmac_sha256_hex",
   work: "n",
@@ -80,17 +73,6 @@ data starts_with_contract: PrimitiveContract = {
   carrier_cost: CarrierInsensitive
 }
 
-// The declared home's separator join (std.host_text concat_separated). Same cost shape as
-// `join_contract` below. The model is over host bytes, not DAG scalars: with n fields, L
-// total field bytes (total_length) and S separator bytes (sep_length), the join visits each
-// field once, writes L + b * S output bytes, and charges one separator copy per INTERIOR
-// boundary. b is that boundary count, max(n - 1, 0), written in the `if ... then ... else`
-// notation this file already uses for a clamped count (see the `min(n, len)` rows below): a
-// join of no fields writes nothing and charges no separator, so the row makes no negative
-// claim at n = 0 and needs no empty-case partner row. "Linear" here means the model charges
-// each input byte and each output byte once; the seed bridge reaches it by cloning each
-// field into the accumulator, so the row is not a promise of a single host allocation,
-// and the dead fold body in std.host_text is not linear at all.
 data concat_separated_contract: PrimitiveContract = {
   name: "concat_separated",
   work: "1 + n + total_length + b * sep_length where b = if n < 1 then 0 else n - 1",
@@ -179,11 +161,6 @@ data replace_section_contract: PrimitiveContract = {
   carrier_cost: CarrierInsensitive
 }
 
-// replace(s, from, to): every occurrence of `from` (length m) in `s` (length n) replaced by `to`
-// (length k). The bound is total over accepted inputs, including an empty `from`, which matches at
-// every one of the n + 1 boundaries: at most n + 1 matches each write k, so the output is at most
-// n + (n + 1) * k. Work covers comparing each position against `from` and writing that output:
-// n * m + m + n + (n + 1) * k, below (n + 1) * (m + k + 1).
 data replace_contract: PrimitiveContract = {
   name: "replace",
   work: "(n + 1) * (m + k + 1)",
@@ -232,9 +209,6 @@ data scan_string_end_contract: PrimitiveContract = {
   carrier_cost: CarrierInsensitive
 }
 
-// THE VALIDATED JSON UNESCAPE rides the same native contract shape as the scan it follows: one
-// pass over the body, escape set refused by the same RFC 8259 section 7 production the grammar
-// states.
 data json_unescape_checked_contract: PrimitiveContract = {
   name: "json_unescape_checked",
   work: "k",
@@ -307,10 +281,6 @@ data contains_contract: PrimitiveContract = {
   carrier_cost: CarrierInsensitive
 }
 
-// Byte-accurate and linear in the same reading as `concat_separated_contract` above: one
-// visit per field, one write per output byte, one separator copy per interior boundary.
-// b is that boundary count, max(n - 1, 0), so the empty field sequence costs nothing
-// beyond the visit and the row is total over n rather than excluding a case.
 data join_contract: PrimitiveContract = {
   name: "join",
   work: "1 + n + total_length + b * sep_length where b = if n < 1 then 0 else n - 1",
@@ -415,17 +385,6 @@ data append_contract: PrimitiveContract = {
   carrier_cost: CarrierSensitive { ephemeral_work: "n + m", persistent_work: "log(n + m)" }
 }
 
-// SKIP AND TAKE ARE THE SLICE, AND ON THE PERSISTENT CARRIER THEY SHARE THE RECEIVER'S TREE. A walk
-// that reads a code-point or octet list by offset slices it as `xs |> skip(n: a) |> take(n: b - a)`;
-// when either half copied its result, each slice paid the remainder and the walk was quadratic in
-// the list (gunbc.design_argument::how_to_work, bare minimum cost). Both realizations hold the list as an RRB vector
-// (the interpreter's Value::List, v1_rt's im::Vector), whose split is logarithmic, so the slice
-// costs log len to form and only its own length to read. That removes the quadratic remainder
-// copying; it does not make an offset walk linear, since every member read is get_contract's
-// log n on this carrier, so a walk that reads each offset is O(n log n).
-//
-// THE COUNT IS CLAMPED, AND A NEGATIVE COUNT IS THE WHOLE LIST. Both realizations take
-// k = if n < 0 then len else min(n, len): skip keeps len - k members and take keeps k.
 data skip_contract: PrimitiveContract = {
   name: "skip",
   work: "log len",
@@ -594,15 +553,6 @@ data atom_identity_hash_contract: PrimitiveContract = {
   carrier_cost: CarrierInsensitive
 }
 
-// ATOM_IDENTITY_HASH KERNEL SCAFFOLD (operator-approved scaffold, escalation msg_dec3810c 2026-12-04):
-// std.content_hash now declares fn atom_identity_hash as a TEMPORARY stand-in -- a HostRealizedSeam
-// self-call delegating to the compiled-in host primitive v1_rt::atom_identity_hash (emit bridge at
-// dag/extdeps/languages/rust/emit.dag:380), so the resolver has a bindable authority for the bare name.
-// This typed marker makes the degradation countable rather than recorded only in a comment: a Scaffold
-// dissolving to SingleAuthority, bound to THIS module's atom_identity_hash_contract -- the single .dag
-// authority that names the primitive. DISSOLUTION TRIGGER: gunbc#11637 (route structural and store
-// hashing through the modeled fnv1a64 HashFamily kernel at Width64). When that kernel lands, the
-// scaffold declaration and this marker dissolve into the modeled authority.
 data atom_identity_hash_kernel_scaffold: Disposition = Scaffold {
   dissolves_to: SingleAuthority,
   bind: DeclarationRef {
@@ -627,12 +577,6 @@ data contiguous_loop_elementwise_float_kernel_contract: PrimitiveContract = {
   certainty: Proven,
   carrier_cost: CarrierInsensitive
 }
-
-// Enumerable registry surface names parallel to builtin_function_registry keys. Witness-time census
-// cannot call map_keys on Map<String, Node> because Node is not a runtime Value. Relocated from
-// v1.compiler.infer_method for dag/ compile scope (review 46064) — same parallel-enumeration debt,
-// not a new fork. Dissolve-on: fold builtin_function_registry construction from this list as the
-// single authority.
 
 fn builtin_registry_surface_names() -> List<String> {
   [
@@ -792,64 +736,14 @@ fn primitive_contract_roster() -> List<PrimitiveContract> {
   ]
 }
 
-// ---------------------------------------------------------------------------
-// ConstructorTag: the typed arm identity of a coproduct inhabitant.
-//
-// WHY IT IS SHAPED THIS WAY. A tag must be comparable only through `same_arm`, never through
-// `==`, and must never expose the discriminant it identifies. Both are enforced by the shape
-// itself, with no new vocabulary:
-//   * the one member is function-valued, and a function value has no equality denotation --
-//     `==` and `!=` on a ConstructorTag refuse at typecheck (the accepted rule behind
-//     `v1.compiler.infer.equality_admission_wall_note`: `==` on a function-valued member is
-//     the refusal, not a convention);
-//   * `sole_constructor` makes construction legal only inside THIS file, and `tag_of` is the only
-//     function that builds one, so no consumer can mint a tag or choose what a tag matches.
-// A record with an Int tag or a String name would fail the second clause twice over: it would
-// carry a discriminant in its public shape and derive a structural `==` (both measured; see
-// dag/gunbc/recurring_failure_mode/one_type_variable_bound_to_two_distinct_coproducts.dag).
-//
-// NAMED ARMS. `tag_of(v: Unit0)` names a unit arm as a value at a user function's argument
-// position and works generically. A PAYLOAD arm cannot be named outside `discriminant`'s own
-// argument -- the tag-reference result is granted only when the callee IS `discriminant`
-// (v1.compiler.infer payload_arm_tag_reference_waiver_results, enumerated arm declarations only), so `tag_of(v: WithPayload {})`
-// refuses. Naming a payload arm as a value is the trigger for the frontier recorded on
-// dag/gunbc/recurring_failure_mode/one_type_variable_bound_to_two_distinct_coproducts.dag;
-// until then a payload arm's tag comes from a value of that arm.
 type ConstructorTag<T> sole_constructor {
   accepts: fn(T) -> Bool
 }
 
-// THE ONLY WAY TO MINT A TAG. The caller supplies a VALUE (or, for a unit arm, the arm spelled
-// as a value) and nothing else -- the predicate below is the only `fn` ever stored in a
-// ConstructorTag, and it is written in this file. That is deliberate and load-bearing: an
-// earlier shape exposed `constructor_tag<T>(accepts: fn(T) -> Bool)`, and because
-// `sole_constructor` guards only the RECORD LITERAL, `constructor_tag(accepts: fn(_w) { true })`
-// minted a tag that `same_arm` reported as matching EVERY arm (measured PASS, so it was real).
-// A predicate-taking entry is a forgery route by construction, and gunbc.design_argument::guarantee_ladder is explicit
-// that a brand is cosmetic until construction enforces it -- so the entry is gone rather than
-// documented as "elaboration-only". There is no visibility mechanism to fall back on either:
-// `public` is not a gate in resolve, and type modifiers are dropped at parse
-// (v1.compiler.parse drop_leading_type_modifier), so `sole_constructor` is the only construction
-// control the language has.
-//
-// The identity is what `discriminant` yields, keyed on T's declaration. `discriminant` still returns a String internally, but the carrier
-// stores only a predicate over T and exposes no string, so a
-// tag cannot be forged from text either. Elaboration for `x is V` calls THIS function on the arm
-// it resolved against T's declared roster; it needs no separate entry, because for a unit arm the
-// arm reference is exactly the value `tag_of` takes. For a payload arm there is no arm-reference
-// value to pass (see the frontier note on
-// dag/gunbc/recurring_failure_mode/one_type_variable_bound_to_two_distinct_coproducts.dag), so
-// elaboration passes a value of that arm -- which is the same identity, and is a control.
 fn tag_of<T>(v: T) -> ConstructorTag<T> {
   ConstructorTag { accepts: fn(w) { discriminant(v: v) == discriminant(v: w) } }
 }
 
-// THE one exposed comparison, and the only equality between two arms: does `v` inhabit the
-// arm `tag` names? Payloads are blind -- same arm with different payloads answers true, a
-// different arm answers false. There is no `==` on ConstructorTag itself.
-//
-// Bind-then-call is required: a member call on a record receiver has no method surface, and
-// the corpus invokes fn-valued members through a binding (`monoid.op(acc, patch)`).
 fn same_arm<T>(tag: ConstructorTag<T>, v: T) -> Bool {
   let accepts = tag.accepts
   accepts(v)

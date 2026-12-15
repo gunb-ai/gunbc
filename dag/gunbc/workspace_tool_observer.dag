@@ -17,8 +17,6 @@ import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
 type WorkspaceToolsObserved sole_constructor { host: NonEmptyStr, observed_at: Timestamp, release_dir: NonEmptyStr, standing: FirecrackerHostStanding }
 type WorkspaceToolsRead = WorkspaceToolsReady { observation: WorkspaceToolsObserved } | WorkspaceToolsUnobserved { reason: NonEmptyStr }
 
-// This executes on the selected controller host and uses the same installed release paths as the
-// runtime. Its output cannot be manufactured from a caller's readiness boolean.
 fn workspace_observe_tools(release_dir: NonEmptyStr, login: NonEmptyStr) -> WorkspaceToolsRead {
   match run_shell_command_capture(command: hostname_short_read_command(), transport: LocalExec) {
     ProcessOutputPresent { text: raw_host } => if trim(s: raw_host) == "" { WorkspaceToolsUnobserved { reason: "controller host name is empty" } }
@@ -37,10 +35,6 @@ fn workspace_observe_tools(release_dir: NonEmptyStr, login: NonEmptyStr) -> Work
   }
 }
 
-// The observation carries the controller's KERNEL hostname, and the slot carries a stable identity;
-// they are joined through the hostname the naming authority allocated to that identity, never by
-// assuming the two spellings agree. A slot host with no allocated hostname cannot be matched, so the
-// observation is refused as belonging elsewhere rather than accepted on a coincidence.
 fn workspace_observation_is_slot_host(observed: NonEmptyStr, slot_host: HostIdentity) -> Bool {
   match canonical_hostname_for_fleet_slot(fleet_slot: slot_host) {
     Present { value: h } => (h as String) == (observed as String)

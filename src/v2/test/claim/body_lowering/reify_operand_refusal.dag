@@ -13,27 +13,6 @@ import v2.std.text { String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE REIFY ROUTE CARRIES AN OPERAND'S REFUSAL; IT NEVER READS IT AS ABSENT.
-//
-// THE SUBJECT IS ONE INTERFACE: v2.compiler.body_lowering_fold body_lower_reify_arrow_body, over a
-// Transform (an argument edge) and a Branch (a target edge). Its input is SUPPLIED: a binary
-// expression is tokenized and parsed, and its raw binary_expr node is placed as the operand. The real
-// path reaches reify only with lowered targets, so this is the boundary's own contract, and the
-// lowering routes keep their own witnesses (the pairing of gunbc.design_argument::single_authority).
-//
-// THE RED ON MAIN (gunbc.recurring_failure_mode lowering_accessor_collapses_a_sequence_operand, the
-// reify route #12615 named): for `a + g(p: { })` the operand reader refuses -- the empty block argument
-// is a statement spine with no head, statement_spine_headless -- and the reify route mapped that
-// refusal to Absent. As a Transform argument the refusal fell through to the shell reader and surfaced
-// as unsupported_form at the operand -- the cause replaced; as a Branch target it was KEPT AS IF READ
-// and the Branch was Accepted with an unlowered operand in it. Both now refuse with the operand's own
-// cause. `a + b` is the control: it reads whole and reifies on both sides.
-//
-// THE SPECIMEN MOVED ONCE: it was `a + ^s`, refusing caret_symbol_not_lowered, until MQ-1 PR-2
-// (gunbc#12420) gave the caret a lowered form and that operand stopped refusing. A refusal specimen is
-// only as good as the refusal it stands on, so this one stands on an empty block argument, which no
-// planned form lowers.
-
 type RorVerdict
   = RorAccepted
   | RorRefused { reason: Symbol }
@@ -108,8 +87,6 @@ fn ror_branch(operand: Optional<Node>) -> RorVerdict {
   }
 }
 
-// ONE FRONT END FOR EVERY CLAIM, enrolled WARM in v2.workflow.floor_pure_producer_share: the stored
-// value is four verdicts, no Node and no closure.
 fn ror_verdicts() -> RorVerdicts {
   let refused = ror_operand(expr: "a + g(p: \{ })")
   let read = ror_operand(expr: "a + b")

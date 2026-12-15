@@ -24,9 +24,6 @@ import test.claim.typed_remote_file_write_fleet_ssh_fixture { fleet_ssh_executio
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE PORT REACHES THE ARGV, AND ONLY WHEN IT IS NOT 22. Each argv is read as one string with a
-// newline before every word, so an assertion names adjacent words exactly and cannot match across
-// a word boundary.
 fn w_rental(port: Port) -> SshTarget {
   SshTarget { address: socket_address(host: host_by_ipv4(addr: ipv4_address(octet1: 203, octet2: 0, octet3: 113, octet4: 7)), port: port), principal: "root" as NonEmptyStr }
 }
@@ -57,9 +54,6 @@ fn w_password_argv(target: SshTarget) -> String {
   }
 }
 
-// RED: a rental behind a provider's port mapping. Both shapers emit `-o Port=11055`, dial the bare
-// host (never the bracketed known_hosts spelling, which ssh does not accept as a destination), and the
-// receipt wire is the bracketed field the anchor pins the key under.
 test fn a_rental_on_another_port_emits_the_port_option_and_the_bracketed_wire() -> Bool {
   let t = w_rental(port: 11055)
   let key = w_key_argv(target: t)
@@ -70,8 +64,6 @@ test fn a_rental_on_another_port_emits_the_port_option_and_the_bracketed_wire() 
     && (ssh_target_wire(target: t) as String) == "[203.0.113.7]:11055"
 }
 
-// CONTROL for the red above: the same host at 22 emits no Port option and its wire is the bare host,
-// so the red is the port and not the shaper. The recorded-bytes control pins the whole argv.
 test fn the_same_host_at_port_22_emits_no_port_option_and_a_bare_wire() -> Bool {
   let t = w_rental(port: 22)
   let key = w_key_argv(target: t)
@@ -80,8 +72,6 @@ test fn the_same_host_at_port_22_emits_no_port_option_and_a_bare_wire() -> Bool 
     && (ssh_target_wire(target: t) as String) == "203.0.113.7"
 }
 
-// RED: endpoint text that is not a host refuses at the one crossing, with the parse's typed arm,
-// instead of becoming an argv word.
 test fn endpoint_text_that_is_not_a_host_refuses_at_the_crossing() -> Bool {
   (match fleet_ssh_target_at_standard_port(endpoint: "srv 1", principal: fleet_automation_principal_login) {
     SshTargetRefused { endpoint: e, refusal: why } => e == "srv 1" && match why { TargetEndpointUnparseable { reason: NetworkHostNameMalformed { raw: _, error: _ } } => true  _ => false }
@@ -93,8 +83,6 @@ test fn endpoint_text_that_is_not_a_host_refuses_at_the_crossing() -> Bool {
     })
 }
 
-// INHABITANCE: the real fleet producer, gunbc.fleet.fleet_ssh_locus fleet_locus_ssh_target, resolves an
-// enrolled host through fleet_probe_endpoint_for and the crossing to port 22, wire unchanged.
 test fn an_enrolled_fleet_host_resolves_at_port_22_through_the_real_producer() -> Bool {
   match fleet_locus_ssh_target(host: "srv1" as HostIdentity) {
     SshTargetResolved { target: t } => (ssh_target_wire(target: t) as String) == "srv1.tailecbe08.ts.net" && t.address.port == 22
@@ -102,26 +90,8 @@ test fn an_enrolled_fleet_host_resolves_at_port_22_through_the_real_producer() -
   }
 }
 
-// THE RECORDED PORT-22 RENDERS, pinned as bytes rather than recomputed. Recorded on srv1 by
-// test.claim.fleet.fleet_ssh_shaper_recorder fleet_ssh_shaper_renders_record at the S2(b1) head, before
-// SshTarget had an address (branch session/deep-bear-539-s2b2-recorder f63b2485400, 7865 bytes, sha256
-// e0559df35460c9f7dd71c757edd4686836998888dbc4386fffda34f52161f0fa): per enrolled host the receipt wire,
-// then the key and password argv one word per line, over the hermetic witness context and the words
-// [hostname].
-//
-// RE-RECORDED by gunbc#14108 (fleet ssh multiplexing) by insertion only, every other byte of each
-// host's argv unchanged: the key arm gains -o ControlMaster=auto, -o ControlPath=<job dir>/<socket
-// hash>, -o ControlPersist=60 after ServerAliveCountMax=4; the password arm gains -o ControlPath=none
-// at the same place.
 data w_recorded_port_22_renders: String = "host=srv1 wire=srv1.tailecbe08.ts.net\nkey=-F\n  | none\n  | -o\n  | StrictHostKeyChecking=yes\n  | -o\n  | UserKnownHostsFile=target/fleet-ssh-attempt-typed-remote-file-write-witness-known-hosts-2d6ff3f8c4823acd\n  | -o\n  | GlobalKnownHostsFile=/dev/null\n  | -o\n  | KnownHostsCommand=none\n  | -o\n  | VerifyHostKeyDNS=no\n  | -o\n  | UpdateHostKeys=no\n  | -o\n  | IdentityFile=/tmp/gunbc-trfw-witness-key\n  | -o\n  | IdentitiesOnly=yes\n  | -o\n  | IdentityAgent=none\n  | -o\n  | PreferredAuthentications=publickey\n  | -o\n  | PasswordAuthentication=no\n  | -o\n  | KbdInteractiveAuthentication=no\n  | -o\n  | User=gunbc-automation\n  | -o\n  | BatchMode=yes\n  | -o\n  | ConnectTimeout=10\n  | -o\n  | ServerAliveInterval=15\n  | -o\n  | ServerAliveCountMax=4\n  | -o\n  | ControlMaster=auto\n  | -o\n  | ControlPath=/home/runner/work/_temp/fleet-ssh-mux/eb0b0dbbd808d028d7daf428b9d5368a\n  | -o\n  | ControlPersist=60\n  | srv1.tailecbe08.ts.net\n  | --\n  | hostname\npw=-F\n  | none\n  | -o\n  | StrictHostKeyChecking=yes\n  | -o\n  | UserKnownHostsFile=target/fleet-ssh-attempt-typed-remote-file-write-witness-known-hosts-2d6ff3f8c4823acd\n  | -o\n  | GlobalKnownHostsFile=/dev/null\n  | -o\n  | KnownHostsCommand=none\n  | -o\n  | VerifyHostKeyDNS=no\n  | -o\n  | UpdateHostKeys=no\n  | -o\n  | PreferredAuthentications=password,keyboard-interactive\n  | -o\n  | User=gunbc-automation\n  | -o\n  | BatchMode=no\n  | -o\n  | ControlPath=none\n  | -o\n  | ConnectTimeout=10\n  | -o\n  | ServerAliveInterval=15\n  | -o\n  | ServerAliveCountMax=4\n  | srv1.tailecbe08.ts.net\n  | --\n  | hostname\nhost=srv2 wire=srv2.tailecbe08.ts.net\nkey=-F\n  | none\n  | -o\n  | StrictHostKeyChecking=yes\n  | -o\n  | UserKnownHostsFile=target/fleet-ssh-attempt-typed-remote-file-write-witness-known-hosts-2d6ff3f8c4823acd\n  | -o\n  | GlobalKnownHostsFile=/dev/null\n  | -o\n  | KnownHostsCommand=none\n  | -o\n  | VerifyHostKeyDNS=no\n  | -o\n  | UpdateHostKeys=no\n  | -o\n  | IdentityFile=/tmp/gunbc-trfw-witness-key\n  | -o\n  | IdentitiesOnly=yes\n  | -o\n  | IdentityAgent=none\n  | -o\n  | PreferredAuthentications=publickey\n  | -o\n  | PasswordAuthentication=no\n  | -o\n  | KbdInteractiveAuthentication=no\n  | -o\n  | User=gunbc-automation\n  | -o\n  | BatchMode=yes\n  | -o\n  | ConnectTimeout=10\n  | -o\n  | ServerAliveInterval=15\n  | -o\n  | ServerAliveCountMax=4\n  | -o\n  | ControlMaster=auto\n  | -o\n  | ControlPath=/home/runner/work/_temp/fleet-ssh-mux/ccebbf5867e51ff3fb19cf7d75168db8\n  | -o\n  | ControlPersist=60\n  | srv2.tailecbe08.ts.net\n  | --\n  | hostname\npw=-F\n  | none\n  | -o\n  | StrictHostKeyChecking=yes\n  | -o\n  | UserKnownHostsFile=target/fleet-ssh-attempt-typed-remote-file-write-witness-known-hosts-2d6ff3f8c4823acd\n  | -o\n  | GlobalKnownHostsFile=/dev/null\n  | -o\n  | KnownHostsCommand=none\n  | -o\n  | VerifyHostKeyDNS=no\n  | -o\n  | UpdateHostKeys=no\n  | -o\n  | PreferredAuthentications=password,keyboard-interactive\n  | -o\n  | User=gunbc-automation\n  | -o\n  | BatchMode=no\n  | -o\n  | ControlPath=none\n  | -o\n  | ConnectTimeout=10\n  | -o\n  | ServerAliveInterval=15\n  | -o\n  | ServerAliveCountMax=4\n  | srv2.tailecbe08.ts.net\n  | --\n  | hostname\nhost=srv3 wire=srv3.tailecbe08.ts.net\nkey=-F\n  | none\n  | -o\n  | StrictHostKeyChecking=yes\n  | -o\n  | UserKnownHostsFile=target/fleet-ssh-attempt-typed-remote-file-write-witness-known-hosts-2d6ff3f8c4823acd\n  | -o\n  | GlobalKnownHostsFile=/dev/null\n  | -o\n  | KnownHostsCommand=none\n  | -o\n  | VerifyHostKeyDNS=no\n  | -o\n  | UpdateHostKeys=no\n  | -o\n  | IdentityFile=/tmp/gunbc-trfw-witness-key\n  | -o\n  | IdentitiesOnly=yes\n  | -o\n  | IdentityAgent=none\n  | -o\n  | PreferredAuthentications=publickey\n  | -o\n  | PasswordAuthentication=no\n  | -o\n  | KbdInteractiveAuthentication=no\n  | -o\n  | User=gunbc-automation\n  | -o\n  | BatchMode=yes\n  | -o\n  | ConnectTimeout=10\n  | -o\n  | ServerAliveInterval=15\n  | -o\n  | ServerAliveCountMax=4\n  | -o\n  | ControlMaster=auto\n  | -o\n  | ControlPath=/home/runner/work/_temp/fleet-ssh-mux/73754080fa6f7443daa4f3db4e0a69b8\n  | -o\n  | ControlPersist=60\n  | srv3.tailecbe08.ts.net\n  | --\n  | hostname\npw=-F\n  | none\n  | -o\n  | StrictHostKeyChecking=yes\n  | -o\n  | UserKnownHostsFile=target/fleet-ssh-attempt-typed-remote-file-write-witness-known-hosts-2d6ff3f8c4823acd\n  | -o\n  | GlobalKnownHostsFile=/dev/null\n  | -o\n  | KnownHostsCommand=none\n  | -o\n  | VerifyHostKeyDNS=no\n  | -o\n  | UpdateHostKeys=no\n  | -o\n  | PreferredAuthentications=password,keyboard-interactive\n  | -o\n  | User=gunbc-automation\n  | -o\n  | BatchMode=no\n  | -o\n  | ControlPath=none\n  | -o\n  | ConnectTimeout=10\n  | -o\n  | ServerAliveInterval=15\n  | -o\n  | ServerAliveCountMax=4\n  | srv3.tailecbe08.ts.net\n  | --\n  | hostname\nhost=srv4 wire=srv4.tailecbe08.ts.net\nkey=-F\n  | none\n  | -o\n  | StrictHostKeyChecking=yes\n  | -o\n  | UserKnownHostsFile=target/fleet-ssh-attempt-typed-remote-file-write-witness-known-hosts-2d6ff3f8c4823acd\n  | -o\n  | GlobalKnownHostsFile=/dev/null\n  | -o\n  | KnownHostsCommand=none\n  | -o\n  | VerifyHostKeyDNS=no\n  | -o\n  | UpdateHostKeys=no\n  | -o\n  | IdentityFile=/tmp/gunbc-trfw-witness-key\n  | -o\n  | IdentitiesOnly=yes\n  | -o\n  | IdentityAgent=none\n  | -o\n  | PreferredAuthentications=publickey\n  | -o\n  | PasswordAuthentication=no\n  | -o\n  | KbdInteractiveAuthentication=no\n  | -o\n  | User=gunbc-automation\n  | -o\n  | BatchMode=yes\n  | -o\n  | ConnectTimeout=10\n  | -o\n  | ServerAliveInterval=15\n  | -o\n  | ServerAliveCountMax=4\n  | -o\n  | ControlMaster=auto\n  | -o\n  | ControlPath=/home/runner/work/_temp/fleet-ssh-mux/1221a31476bbddaf5b8d09fb86b34658\n  | -o\n  | ControlPersist=60\n  | srv4.tailecbe08.ts.net\n  | --\n  | hostname\npw=-F\n  | none\n  | -o\n  | StrictHostKeyChecking=yes\n  | -o\n  | UserKnownHostsFile=target/fleet-ssh-attempt-typed-remote-file-write-witness-known-hosts-2d6ff3f8c4823acd\n  | -o\n  | GlobalKnownHostsFile=/dev/null\n  | -o\n  | KnownHostsCommand=none\n  | -o\n  | VerifyHostKeyDNS=no\n  | -o\n  | UpdateHostKeys=no\n  | -o\n  | PreferredAuthentications=password,keyboard-interactive\n  | -o\n  | User=gunbc-automation\n  | -o\n  | BatchMode=no\n  | -o\n  | ControlPath=none\n  | -o\n  | ConnectTimeout=10\n  | -o\n  | ServerAliveInterval=15\n  | -o\n  | ServerAliveCountMax=4\n  | srv4.tailecbe08.ts.net\n  | --\n  | hostname\nhost=host-183527 wire=178.104.134.135\nkey=-F\n  | none\n  | -o\n  | StrictHostKeyChecking=yes\n  | -o\n  | UserKnownHostsFile=target/fleet-ssh-attempt-typed-remote-file-write-witness-known-hosts-2d6ff3f8c4823acd\n  | -o\n  | GlobalKnownHostsFile=/dev/null\n  | -o\n  | KnownHostsCommand=none\n  | -o\n  | VerifyHostKeyDNS=no\n  | -o\n  | UpdateHostKeys=no\n  | -o\n  | IdentityFile=/tmp/gunbc-trfw-witness-key\n  | -o\n  | IdentitiesOnly=yes\n  | -o\n  | IdentityAgent=none\n  | -o\n  | PreferredAuthentications=publickey\n  | -o\n  | PasswordAuthentication=no\n  | -o\n  | KbdInteractiveAuthentication=no\n  | -o\n  | User=gunbc-automation\n  | -o\n  | BatchMode=yes\n  | -o\n  | ConnectTimeout=10\n  | -o\n  | ServerAliveInterval=15\n  | -o\n  | ServerAliveCountMax=4\n  | -o\n  | ControlMaster=auto\n  | -o\n  | ControlPath=/home/runner/work/_temp/fleet-ssh-mux/8941190bdb55aae54d8f0e4133fce289\n  | -o\n  | ControlPersist=60\n  | 178.104.134.135\n  | --\n  | hostname\npw=-F\n  | none\n  | -o\n  | StrictHostKeyChecking=yes\n  | -o\n  | UserKnownHostsFile=target/fleet-ssh-attempt-typed-remote-file-write-witness-known-hosts-2d6ff3f8c4823acd\n  | -o\n  | GlobalKnownHostsFile=/dev/null\n  | -o\n  | KnownHostsCommand=none\n  | -o\n  | VerifyHostKeyDNS=no\n  | -o\n  | UpdateHostKeys=no\n  | -o\n  | PreferredAuthentications=password,keyboard-interactive\n  | -o\n  | User=gunbc-automation\n  | -o\n  | BatchMode=no\n  | -o\n  | ControlPath=none\n  | -o\n  | ConnectTimeout=10\n  | -o\n  | ServerAliveInterval=15\n  | -o\n  | ServerAliveCountMax=4\n  | 178.104.134.135\n  | --\n  | hostname\nhost=host-3dde7f wire=62.238.115.145\nkey=-F\n  | none\n  | -o\n  | StrictHostKeyChecking=yes\n  | -o\n  | UserKnownHostsFile=target/fleet-ssh-attempt-typed-remote-file-write-witness-known-hosts-2d6ff3f8c4823acd\n  | -o\n  | GlobalKnownHostsFile=/dev/null\n  | -o\n  | KnownHostsCommand=none\n  | -o\n  | VerifyHostKeyDNS=no\n  | -o\n  | UpdateHostKeys=no\n  | -o\n  | IdentityFile=/tmp/gunbc-trfw-witness-key\n  | -o\n  | IdentitiesOnly=yes\n  | -o\n  | IdentityAgent=none\n  | -o\n  | PreferredAuthentications=publickey\n  | -o\n  | PasswordAuthentication=no\n  | -o\n  | KbdInteractiveAuthentication=no\n  | -o\n  | User=gunbc-automation\n  | -o\n  | BatchMode=yes\n  | -o\n  | ConnectTimeout=10\n  | -o\n  | ServerAliveInterval=15\n  | -o\n  | ServerAliveCountMax=4\n  | -o\n  | ControlMaster=auto\n  | -o\n  | ControlPath=/home/runner/work/_temp/fleet-ssh-mux/87bc86d260d0b37b4cb7eeb91d7f5bcc\n  | -o\n  | ControlPersist=60\n  | 62.238.115.145\n  | --\n  | hostname\npw=-F\n  | none\n  | -o\n  | StrictHostKeyChecking=yes\n  | -o\n  | UserKnownHostsFile=target/fleet-ssh-attempt-typed-remote-file-write-witness-known-hosts-2d6ff3f8c4823acd\n  | -o\n  | GlobalKnownHostsFile=/dev/null\n  | -o\n  | KnownHostsCommand=none\n  | -o\n  | VerifyHostKeyDNS=no\n  | -o\n  | UpdateHostKeys=no\n  | -o\n  | PreferredAuthentications=password,keyboard-interactive\n  | -o\n  | User=gunbc-automation\n  | -o\n  | BatchMode=no\n  | -o\n  | ControlPath=none\n  | -o\n  | ConnectTimeout=10\n  | -o\n  | ServerAliveInterval=15\n  | -o\n  | ServerAliveCountMax=4\n  | 62.238.115.145\n  | --\n  | hostname\n"
 
-// THE POPULATION THE RECORDING WAS TAKEN OVER, SUPPLIED AT THE CROSSING. The pin is a fact about the
-// crossing and the two shapers, so its inputs are the endpoint text each recorded host crossed with, not
-// the live enrollment: a host enrolled after the recording (mtcollins1, gunbc#14762) has no "before" to be
-// byte-identical to, and drawing the population live made the pin red on every enrollment while every
-// shaper byte was unchanged. That the real producer still resolves every enrolled host, recorded or not, is
-// the inhabitance claims' subject (an_enrolled_fleet_host_resolves_at_port_22_through_the_real_producer and
-// the_key_and_password_argv_differ_for_every_enrolled_host, both over fleet_reach_probe_targets).
 type WRecordedHost {
   host: String
   endpoint: String
@@ -136,9 +106,6 @@ data w_recorded_hosts: List<WRecordedHost> = [
   WRecordedHost { host: "host-3dde7f", endpoint: "62.238.115.145" },
 ]
 
-// The same layout re-derived through the new route: each recorded host's endpoint text crosses at
-// fleet_ssh_target_at_standard_port, the wire is ssh_target_wire, and both shapers render the argv. A
-// host whose text refused prints a refusal line the recording does not contain.
 fn w_renders_over(hosts: List<WRecordedHost>) -> String {
   match fleet_ssh_execution_context_hermetic_witness_fixture() {
     Absent => "NO-CONTEXT"
@@ -160,30 +127,6 @@ fn w_renders_over(hosts: List<WRecordedHost>) -> String {
   }
 }
 
-// THE TWO SPANS THIS PIN COULD NOT CARRY ACROSS AN ENROLLMENT, AND NO LONGER TRIES TO. Both are digests
-// over the enrolled known_hosts registry rather than facts about the port crossing: the key AND password
-// arm of every host carry -o UserKnownHostsFile=<attempt>-known-hosts-<registry digest>, a path
-// gunbc.fleet.fleet_known_hosts_anchor fleet_known_hosts_anchor_path mints from
-// fleet_known_hosts_registry_identity() over known_hosts_file_rows(), and the key arm carries
-// -o ControlPath=<job dir>/<socket name>, minted from a preimage that itself carries that registry
-// identity plus the anchor's materialized content identity. Every byte was honest when the recording was
-// taken, and the fleet moved since: #16802 landed a scanned host key and #16868 emptied the first-contact
-// hop list, and known_hosts_file_rows is enrollments PLUS fabric-rail rows PLUS first-contact rows -- so
-// one enrollment anywhere renumbers all twelve digest spans and all six socket names at once.
-// gunbc#15073 decoupled this claim's POPULATION from the live roster for exactly that hazard; these two
-// spans are its residue, and pinning them made a byte-identity control over the SHAPERS red on every
-// enrollment, which is how it was read as a shaper regression.
-//
-// WHAT THE CLAIM STILL MEANS: every byte around these spans is still pinned by the recording, and each
-// span is carried forward by the ONE authority that mints it in production -- so this claim deliberately
-// does NOT pin the digest values (their behavior is pinned where they are owned:
-// test.claim.fleet.fleet_known_hosts_anchor_witness w_a_different_registry_is_a_different_registry and
-// w_the_fleet_path_is_the_generalized_path_at_the_fleet_registry for the registry digest, and
-// test.claim.fleet.fleet_ssh_multiplexing_witness red_two_attempts_never_share_a_control_socket,
-// red_two_trust_registries_never_share_a_control_socket, red_two_anchor_contents_never_share_a_control_socket
-// for the socket name's discrimination). It refuses (Absent) rather than comparing when a recorded span is
-// missing from the pin at its expected count, so a dropped or mistyped span cannot pass vacuously, and
-// red_a_perturbed_non_digest_word_is_refused below is the control that the comparison still discriminates.
 data w_recorded_registry_digest: String = "2d6ff3f8c4823acd"
 
 type WRecordedControlPath {
@@ -200,19 +143,14 @@ data w_recorded_control_paths: List<WRecordedControlPath> = [
   WRecordedControlPath { host: "host-3dde7f", path: "/home/runner/work/_temp/fleet-ssh-mux/87bc86d260d0b37b4cb7eeb91d7f5bcc" },
 ]
 
-// replace, spelled from the two builtins the language carries.
 fn w_replace(haystack: String, from: String, to: String) -> String {
   join(split(s: haystack, delimiter: from), to)
 }
 
-// How many times a span occurs in a string. Zero is the fail-closed signal above.
 fn w_occurrences(haystack: String, needle: String) -> Int {
   split(s: haystack, delimiter: needle).count() - 1
 }
 
-// THE RECORDING AS IT MUST READ TODAY: every recorded byte, with ONLY the two digest-valued spans carried
-// forward by the authorities that mint them. Absent -- never a partial match -- when a recorded span is
-// not in the pin at its expected count.
 fn w_pin_upon_the_live_digests() -> Optional<String> {
   match fleet_ssh_execution_context_hermetic_witness_fixture() {
     Absent => Absent
@@ -253,9 +191,6 @@ fn w_pin_upon_the_live_digests() -> Optional<String> {
   }
 }
 
-// POSITIVE CONTROL: for every host the recording covers, at port 22, both shapers' argv and the receipt
-// wire are byte-identical to what they were before the target carried a port, up to the two digest spans
-// above -- which the claim carries forward rather than pins.
 test fn every_recorded_host_renders_byte_identically_at_port_22() -> Bool {
   match w_pin_upon_the_live_digests() {
     Absent => false
@@ -263,13 +198,6 @@ test fn every_recorded_host_renders_byte_identically_at_port_22() -> Bool {
   }
 }
 
-// THE COMPARISON STILL DISCRIMINATES (review, clever-raven-401). Carrying both digest spans forward from
-// their own authorities could have made the claim above compare two strings built from the same source and
-// pass whatever the shapers emitted. It does not: the recording remains the sole source of every other
-// byte, and this control perturbs NON-DIGEST words of the carried pin -- every key arm's BatchMode, and
-// every arm's User -- and requires the rendered argv to refuse each. A tautological comparison would be
-// green here; and the guards that each perturbation actually applied are themselves part of the claim, so
-// a perturbation that silently missed cannot pass either.
 test fn red_a_perturbed_non_digest_word_is_refused() -> Bool {
   match w_pin_upon_the_live_digests() {
     Absent => false
@@ -284,16 +212,10 @@ test fn red_a_perturbed_non_digest_word_is_refused() -> Bool {
   }
 }
 
-// THE SUPPLIED POPULATION IS A READING OF THE REAL PRODUCER: every recorded host is still enrolled and
-// crosses with the endpoint text gunbc.fleet.fleet_reach_endpoint fleet_probe_endpoint_for gives it today,
-// so a change to a recorded host's endpoint reds here instead of passing the pin unseen. A host enrolled
-// after the recording is not required to be in it (the join runs recorded -> enrolled only).
 test fn every_recorded_host_is_enrolled_at_its_recorded_endpoint() -> Bool {
   all(w_recorded_hosts, r => any(fleet_reach_probe_targets, h => h == r.host) && fleet_probe_endpoint_for(host: r.host) == r.endpoint)
 }
 
-// The two arms the pin covers are distinct for every host, so the control above discriminates the key
-// arm from the password arm rather than pinning one argv twice.
 test fn the_key_and_password_argv_differ_for_every_enrolled_host() -> Bool {
   all(fleet_reach_probe_targets, h =>
     match fleet_ssh_target_at_standard_port(endpoint: fleet_probe_endpoint_for(host: h), principal: fleet_automation_principal_login) {
@@ -302,15 +224,6 @@ test fn the_key_and_password_argv_differ_for_every_enrolled_host() -> Bool {
     })
 }
 
-// THE CEILING IS READ OFF THE LEG (review 96976). A kind that is carried but never read is an inert
-// lens, and a sink whose ceiling defaults to Absent lets a caller forget it: both were true of the
-// fleet path. Now the leg's declared kind arms the deadline at gunbc.fleet.fleet_known_hosts_anchor
-// fleet_remote_leg_wall_deadline, every fleet path into a sink is built from an armed leg
-// (fleet_ssh_armed_key_leg / _on_fresh_connection / fleet_ssh_armed_password_leg), and the sinks
-// (extdeps.ssh.session ssh_session_exec_portable_words, ..._with_stdin and
-// extdeps.ssh.password_session password_file_ssh_exec_portable_words_with_stdin) have NO default --
-// a fleet leg that states no ceiling is a type error, not an unbounded ssh. This claim pins the
-// reading, for every kind, so a kind cannot quietly lose its ceiling.
 fn w_leg_ceiling_seconds(leg: FleetRemoteLeg) -> Int {
   match fleet_remote_leg_wall_deadline(leg: leg) {
     Absent => -1

@@ -44,10 +44,6 @@ import v2.std.service_realization_labels { realization_root_label }
 
 import v2.compiler.ingested_fixture_arrows { ingested_add_module_source }
 
-// §10 normalize-as-ingest execution helpers: tokenize→parse_module→normalize paths exceed per-PR 5s
-// fast-lane eval budget (gunbc_ci_fast_lane_rule_note). Enrolled in
-// long/namespace_graft_normalize_witness.dag.
-
 data ng_norm_module_source: String = ingested_add_module_source
 
 fn ng_norm_parsed_root() -> Optional<Node> {
@@ -80,8 +76,6 @@ fn ng_norm_normalized_root() -> Optional<Node> {
         Accepted { value: artifact, diagnostics: _ } =>
           match normalize(parse_tree: artifact.tree) {
             Rejected { diagnostics: _ } => Absent
-            // The normalized tree is a record; its `root` is the node this harness grafts and reads the
-            // qualified name from (v2.compiler.normalized_tree NormalizedTree).
             Accepted { value: normalized, diagnostics: _ } => Present { value: normalized.root }
           }
       }
@@ -204,30 +198,6 @@ fn ng_norm_normalize_output_has_zero_metadata_edges_holds() -> Bool {
   }
 }
 
-// ===== A RESOURCE ARRIVES WITH THE CONTRACT ITS LOWERING CHECKED =====
-//
-// dag/std/realization_measurement.dag:108 authors `resource AllocationCounter { kind / mode / acquire /
-// release }`, and v2.compiler.namespace_graft refused that whole module at acquisition with
-// ^namespace_graft_body_dissolved_refused, naming that resource as the top-level item which became neither
-// a collected unit nor a flattened member (#17811 made the refusal name the item; the conservation count
-// is what told on it). The graft's arithmetic was right. v2.compiler.body_lowering_fold read all four
-// entries against their homes and refused a bad one at the entry -- and then carried NONE of them: the
-// capability payload was the only carrier a resource node had, and this declaration authors no capability,
-// so its shell held a payload with nothing in it and contributed no member. The repair is at both ends of
-// that chain, and these controls hold both: the lowering carries every admitted entry on the declaration's
-// <resource-contract> mirror (v2.std.resource_declaration resource_contract_root_label), which is the
-// carrier a service's facts already have under <realization>; and the graft keeps an authored edge to a
-// marked payload -- the interface the payload IS -- instead of reading the payload's own lowering stamp as
-// parse machinery, which is what a dotted service's operations already get through its marked prefix body.
-//
-// WHAT MAKES THE PAIR HONEST. The resource rows below are RED without the repair, because the module
-// refuses outright -- no body, no member, nothing read. The service row stays GREEN both ways: a service
-// already had a carrier for its realization facts and keeps using it, so the repair is not a graft that
-// accepts anything. And the last row is the one that forbids the cheap fix: a kept payload is still a
-// PAYLOAD, never a marked namespace body, so keeping it credits the declaration by its CONTENT --
-// excluding an identity-less shell from the count, or crediting a shell whose content did not arrive,
-// would widen the check to hide the loss, and this module's reason for existing is that it does not.
-
 data rcc_resource_source: String = "module m\nimport std.types { Int }\nresource AllocationCounter {\n  kind: Observation\n  mode: Read\n  acquire { hermetic }\n  release {}\n}\ntype B = Int\n"
 
 data rcc_capability_source: String = "module m\nimport std.types { Int }\ntype A = Int\nresource Filesystem {\n  kind: Capability\n  mode: ReadWrite\n  expires: true\n  acquire {}\n  release {}\n  capability probe {\n    input { path: Int }\n    output { classification: Int }\n  }\n}\n"
@@ -238,8 +208,6 @@ data rcc_service_realized_source: String = "module m\nimport std.types { Int, Un
 
 data rcc_repeated_resource_source: String = "module m\nimport std.types { Int }\nresource AllocationCounter {\n  kind: Observation\n  mode: Read\n  acquire {}\n  release {}\n}\nresource AllocationCounter {\n  kind: Capability\n  mode: ReadWrite\n  acquire {}\n  release {}\n}\n"
 
-// tokenize -> parse -> normalize -> the graft, the route the acquisition refused. Absent says the module
-// died somewhere on it, which is what the resource rows were RED for.
 fn rcc_lowered(text: String) -> Optional<Node> {
   let lm = dag_language_model()
   match tokenize(text: text, file: ^rcc_probe_file, rules: lm.lex) {
@@ -278,8 +246,6 @@ fn rcc_graft_refuses_with(text: String, reason: Symbol) -> Bool {
   }
 }
 
-// THE FIRST SUBTREE REACHABLE UNDER `name`, by the authored spine the body is keyed by. A grafted body is
-// a tree, so this walks each edge once; `fuel` bounds it so a fixture cannot spin.
 fn rcc_member_subtree(node: Node, name: Symbol, fuel: Int) -> Optional<Node> {
   if fuel <= 0 {
     Absent
@@ -303,7 +269,6 @@ fn rcc_member_subtree(node: Node, name: Symbol, fuel: Int) -> Optional<Node> {
   }
 }
 
-// Does any subtree below `node` hold a member named `name`.
 fn rcc_has_member(node: Node, name: Symbol, fuel: Int) -> Bool {
   match rcc_member_subtree(node: node, name: name, fuel: fuel) {
     Present { value: _ } => true
@@ -311,7 +276,6 @@ fn rcc_has_member(node: Node, name: Symbol, fuel: Int) -> Bool {
   }
 }
 
-// A marked service payload below `node` that CARRIES `member` -- the interface arrived, not just the shell.
 fn rcc_has_payload_carrying(node: Node, member: Symbol, fuel: Int) -> Bool {
   if fuel <= 0 {
     false
@@ -328,7 +292,6 @@ fn rcc_has_payload_carrying(node: Node, member: Symbol, fuel: Int) -> Bool {
   }
 }
 
-// THE MODULE ACQUIRES. RED at base: the conservation count refused it, naming the resource.
 fn rcc_resource_module_grafts_holds() -> Bool {
   match rcc_grafted(text: rcc_resource_source) {
     Present { value: _ } => true
@@ -336,9 +299,6 @@ fn rcc_resource_module_grafts_holds() -> Bool {
   }
 }
 
-// EVERY ADMITTED ENTRY IS IN THE BODY, under <resource-contract> at the resource's own path -- the mirror
-// is keyed by the resource name, so a reader reaches `kind` only through the declaration that authored it.
-// RED at base: no body at all.
 fn rcc_resource_contract_carries_every_admitted_entry_holds() -> Bool {
   match rcc_grafted(text: rcc_resource_source) {
     Absent => false
@@ -358,9 +318,6 @@ fn rcc_resource_contract_carries_every_admitted_entry_holds() -> Bool {
   }
 }
 
-// AN OPTIONAL ENTRY RIDES ONLY WHEN IT WAS AUTHORED: `expires:` is absent from the contract-only
-// declaration and present here. Without this the mirror could answer a fact the module never stated.
-// RED at base: no body at all.
 fn rcc_resource_contract_carries_authored_expiry_only_holds() -> Bool {
   match rcc_grafted(text: rcc_capability_source) {
     Absent => false
@@ -374,8 +331,6 @@ fn rcc_resource_contract_carries_authored_expiry_only_holds() -> Bool {
   }
 }
 
-// THE CAPABILITIES ARRIVE ON THE PAYLOAD, marked as the lowering built it. RED at base: the payload edge
-// was dropped at the shell, so no marked payload survived into the body.
 fn rcc_resource_capability_reaches_the_body_holds() -> Bool {
   match rcc_grafted(text: rcc_capability_source) {
     Absent => false
@@ -384,9 +339,6 @@ fn rcc_resource_capability_reaches_the_body_holds() -> Bool {
   }
 }
 
-// A SERVICE WITH NO REALIZATION FACTS STILL CARRIES ITS INTERFACE. This is the same loss, one production
-// away: the service's operations ride the payload too, and only its <realization> mirror saved a realizing
-// service from the count. RED at base: the module refused (1 unit + 2 kept members for 4 items).
 fn rcc_service_interface_reaches_the_body_holds() -> Bool {
   match rcc_grafted(text: rcc_service_interface_source) {
     Absent => false
@@ -395,9 +347,6 @@ fn rcc_service_interface_reaches_the_body_holds() -> Bool {
   }
 }
 
-// THE SIBLING KEEPS ITS OWN CARRIER. A service that authors realization facts reaches the body through the
-// <realization> mirror it has always had; the resource repair must not have moved it, and must not have
-// made the graft forget it. GREEN at base and at head.
 fn rcc_service_realization_mirror_still_arrives_holds() -> Bool {
   match rcc_grafted(text: rcc_service_realized_source) {
     Absent => false
@@ -407,10 +356,6 @@ fn rcc_service_realization_mirror_still_arrives_holds() -> Bool {
   }
 }
 
-// A KEPT PAYLOAD IS STILL A PAYLOAD. This is the control against the forbidden repair: the graft keeps the
-// edge because its target is the lowering's payload, NOT because the shell was credited -- so the payload
-// mark keeps its meaning, it stays false on the module-body test, and it never merges with a namespace.
-// GREEN at base and at head: the repair does not touch what a payload is.
 fn rcc_kept_payload_is_not_a_module_body_holds() -> Bool {
   match rcc_lowered(text: rcc_capability_source) {
     Absent => false
@@ -423,11 +368,6 @@ fn rcc_kept_payload_is_not_a_module_body_holds() -> Bool {
   }
 }
 
-// AND THE MIRROR GRANTS NO MERGE. Two declarations of one name still refuse at the second: now that both
-// payloads and both mirrors REACH the keyed grouping, a repeated resource name must still be a
-// single_authority fork refused at its second occurrence, not a namespace that quietly merges.
-// RED at base for the wrong reason -- the module died as a dissolved body before the grouping saw either
-// edge -- which is what makes the reason, not the refusal, the thing this row holds.
 fn rcc_repeated_resource_name_refuses_at_the_second_holds() -> Bool {
   rcc_graft_refuses_with(text: rcc_repeated_resource_source, reason: ^namespace_graft_declaration_name_repeated)
 }

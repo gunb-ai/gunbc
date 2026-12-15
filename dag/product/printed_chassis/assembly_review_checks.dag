@@ -9,8 +9,6 @@ import product.printed_chassis.assembly_geometry {AssemblyPart,Primitive,Block,R
 import extdeps.printing.bambu_lab_a1_mini {a1_mini_build_envelope}
 import extdeps.printing.fdm {build_envelope_x,build_envelope_y,build_envelope_z}
 
-// Conservative positive-geometry bounds, at half-micrometre precision. Cuts cannot enlarge them.
-// These are source-model checks. Kernel validity/connectivity and load behavior remain separate.
 type Bounds {lo_x:Int,lo_y:Int,lo_z:Int,hi_x:Int,hi_y:Int,hi_z:Int}
 fn component(p:Point3,a:Axis3) -> Int {match a {Axis3X=>signed_frame_component_count(c:p.x) Axis3Y=>signed_frame_component_count(c:p.y) Axis3Z=>signed_frame_component_count(c:p.z)}}
 fn dimension(p:Primitive,a:Axis3) -> Int {
@@ -20,8 +18,6 @@ fn dimension(p:Primitive,a:Axis3) -> Int {
   let e=outline_extent(o:o,u_side:outline_u_is(prism_axis:axis,a:a))
   e.hi-e.lo}}
 }
-// Which outline coordinate an axis reads, for a prism along prism_axis: the outline's u is the first of the
-// two other axes in X-Y-Z order, its v the second.
 fn outline_u_is(prism_axis:Axis3,a:Axis3) -> Bool {match prism_axis {Axis3X=>axis_same(a:a,b:Axis3Y) Axis3Y=>axis_same(a:a,b:Axis3X) Axis3Z=>axis_same(a:a,b:Axis3X)}}
 type OutlineExtent {lo:Int,hi:Int}
 fn outline_extent(o:List<ProfileVertex>,u_side:Bool) -> OutlineExtent {
@@ -72,10 +68,6 @@ fn within_bed(p:AssemblyPart) -> Bool {
  match p.print_plane {LayOnXY=>x<=bx&&y<=by&&z<=bz LayOnXZ=>x<=bx&&z<=by&&y<=bz LayOnYZ=>z<=bx&&y<=by&&x<=bz}
  }}
 }
-// Build world-space bore lines once. A line ignores only the axial component,
-// exactly as the coaxial relation does; diameter and different-owner checks remain.
-// Persistent-map insertion copies its small accumulator; the bounded cassette has
-// tens of lines, rather than a corpus-sized map. No global linear-cost claim is made.
 type BoreLine {axis:Axis3,u:Int,v:Int}
 type Bore {owner:String,line:BoreLine,diameter:Int}
 fn bores(p:AssemblyPart,primitives:List<Primitive>) -> List<Bore> {

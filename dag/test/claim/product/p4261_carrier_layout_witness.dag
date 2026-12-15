@@ -499,7 +499,6 @@ import extdeps.nvidia.p4261.connectors { LatchRow, AwayFromLatchRow }
 import extdeps.electronic_component.onsemi_fsv20100v {
   onsemi_schottky_fsv20100v,
 }
-// ── HELPERS ───────────────────────────────────────────────────────────────────────────────────
 
 fn layout_with(base: CarrierLayoutObservation, components: List<InstalledComponent>, measured: MeasuredBoard?, input: InputConnector?) -> CarrierLayoutObservation {
   CarrierLayoutObservation { ambiguous_designators: [],
@@ -593,36 +592,14 @@ fn negative_term() -> TerminalIdentity {
   "negative" as TerminalIdentity
 }
 
-// ── THE K1: its listing photographs, and nothing measured on another board ───────────────────
-
-// The K1 has no measured board, so every rated part is an observed rating with no placement and the
-// photographs establish NO bound; the 75 V fuse and the 100 V MOSFETs are carried, never promoted.
-// ---- FSV20100V: what the component row itself may say ---------------------------------------
-// Grounded in the onsemi datasheet (fsv20100v-d.pdf, Rev 4, September 2024): the cover gives Part
-// Number FSV20100V with Top Mark FSV20100V, and the page-1 maximum-ratings table gives V_RRM 100 V at
-// T_A = 25 C in a single value column. Both tests exist to be reddened: delete a character from
-// top_marking, or change the rating, and the identification stops being supportable.
 test fn the_fsv_row_prints_the_part_number_the_sheet_prints() -> Bool {
   published_fixed_line_contains(row: onsemi_schottky_fsv20100v, code: "FSV20100V")
 }
 
-// The sheet's own legend prints the issuer as "onsemi" (33 occurrences, including "$Y = onsemi Logo"),
-// and never prints "ON Semiconductor"; the copyright line names Semiconductor Components Industries,
-// LLC. The row carries the name the document prints, so a rebrand of this string is a change to what
-// the datasheet says, not to how we refer to the company.
 test fn the_fsv_row_names_the_maker_the_sheet_prints() -> Bool {
   onsemi_schottky_fsv20100v.vendor.legal_name == "onsemi"
 }
 
-// END-TO-END, NOT READ-BACK. the_fsv_row_reports_the_sheets_rrrm_as_a_rectifier only asks
-// voltage_withstand to read the row back. A defect that drops or filters RectifierSpec between an
-// installed FSV row and input_bound -- an arm filtered out of observed_ratings, a withstand kind
-// excluded from the bound -- leaves that green and this red, which is the point (gunbc.design_argument::guarantee_ladder).
-// Measured, with commands, before writing this: NONE of the four FSV positions is across the input on
-// the observed board. grep -c '"D2_P1"' dag/product/p4261/e1_b.dag -> 2 (its InstalledComponent and its
-// DesignatorReading; likewise D8_P1, D2_P5, D8_P5), and no continuity reading names them. So the rating
-// is carried by a supplied component placed across the input, exactly as the 16 V can above does -- the
-// control is about the bound machinery, not about claiming a board fact the bench has not read.
 test fn a_rectifier_below_the_tvs_limit_bounds_the_input() -> Bool {
   let low = component_instance_identity(design: e1_d2.design, local_identity: "supplied 50 V rectifier")
   let low_part = InstalledComponent { seen: seen_unordered(), component: low, terminals: [positive_term(), negative_term()], identification: identified_fixture(subject: low, row: low_fsv_row(), text: "supplied") }
@@ -637,10 +614,6 @@ test fn a_rectifier_below_the_tvs_limit_bounds_the_input() -> Bool {
     && bound_volts(b: input_bound(layout: unread)) == 60
 }
 
-// THE OTHER HALF. Carrying the REAL 100 V row across the input must leave the 60 V TVS standoff as
-// the bound and must not name the rectifier the limiter -- and the last clause says why that is not
-// simply a missing rating: the row does read 100 V as a rectifier. Together the two tests say the
-// rectifier arm reaches input_bound (50 V wins) and is ordered correctly against the TVS (100 V loses).
 test fn the_real_rectifier_rating_does_not_displace_the_tvs_limit() -> Bool {
   let low = component_instance_identity(design: e1_d2.design, local_identity: "supplied FSV20100V across the input")
   let low_part = InstalledComponent { seen: seen_unordered(), component: low, terminals: [positive_term(), negative_term()], identification: identified_fixture(subject: low, row: onsemi_schottky_fsv20100v, text: "FSV20100V / JC03 / ON logo") }
@@ -659,8 +632,6 @@ test fn the_real_rectifier_rating_does_not_displace_the_tvs_limit() -> Bool {
        }
 }
 
-// An otherwise-equivalent FSV rectifier row, one figure lower than the sheet's, used only to ask the
-// bound machinery whether a rectifier rating can become the bound at all. Same shape as low_can_row().
 fn low_fsv_row() -> ElectronicComponentRow {
   ElectronicComponentRow {
     vendor: onsemi_schottky_fsv20100v.vendor,
@@ -696,8 +667,6 @@ test fn the_photographs_establish_no_input_bound() -> Bool {
   }
 }
 
-// A READING ON THE E1 CANNOT QUALIFY THE K1. The K1 given the E1's very readings and J20 mapping still
-// derives nothing: every reading names the E1 asset, and the K1's board is the K1 asset.
 test fn a_reading_on_the_e1_cannot_qualify_the_k1() -> Bool {
   let k1_given_e1 = layout_with(base: k1_promoted, components: k1_promoted.components,
     measured: Present { value: MeasuredBoard { asset: p4261_k1_a, analysis: e1_measured.analysis, continuity: e1_measured.continuity, diode_readings: e1_measured.diode_readings, source_draws: e1_measured.source_draws, bench: e1_measured.bench, phases: e1_measured.phases, transitions: e1_measured.transitions, pole_closures: e1_measured.pole_closures } },
@@ -712,9 +681,6 @@ test fn a_reading_on_the_e1_cannot_qualify_the_k1() -> Bool {
     && physical_asset_identity_eq(a: e1_measured.asset, b: p4261_e1_b)
 }
 
-// TWO COMPONENTS WITH ONE LOCAL LABEL ON TWO DESIGNS DO NOT JOIN. The K1's D2 and the E1's D2 share a
-// label and are different identities; a reading between K1-design terminals filed on the E1 asset
-// joins nothing on the E1, so its bound is unchanged.
 test fn identical_labels_on_another_design_do_not_join() -> Bool {
   let k1_d2 = component_instance_identity(design: k1_design, local_identity: "D2")
   let k1_j20 = component_instance_identity(design: k1_design, local_identity: "J20")
@@ -725,8 +691,6 @@ test fn identical_labels_on_another_design_do_not_join() -> Bool {
     && bound_volts(b: input_bound(layout: with_stray)) == 60
     && bound_limiter_is(b: input_bound(layout: with_stray), c: e1_d2)
 }
-
-// ── THE E1: polarity, placement and the bound ───────────────────────────────────────────────
 
 fn row_is(s: RowSide, away: Bool) -> Bool {
   match s {
@@ -751,7 +715,6 @@ fn housing_with_sides(latch_row: RowSide, away_row: RowSide) -> ConnectorHousing
   }
 }
 
-// The K1 as it stood before anything was measured on it.
 fn unmeasured_k1() -> CarrierLayoutObservation {
   layout_with(base: k1_promoted, components: k1_promoted.components, measured: Absent, input: Absent)
 }
@@ -760,11 +723,6 @@ fn e1_with_housing(h: ConnectorHousing) -> CarrierLayoutObservation {
   layout_with(base: e1_promoted, components: e1_promoted.components, measured: e1_promoted.measured, input: Present { value: InputConnector { housing: h, fuse_terminal: e1_input.fuse_terminal } })
 }
 
-// J20'S POLARITY IS DERIVED, AND SAYS WHAT IT RESTS ON. The fused contacts are the row away from the
-// latch, the return contacts the latch side, separated by silent (above-threshold) readings to ground on the fused side;
-// the return-side readings have inferred second points, and the standing carries them. The same
-// positions recorded on the opposite sides read the other way round; a side left unrecorded refuses;
-// the K1's board is measured but its J20 is not mapped, and a board with nothing measured says so.
 test fn j20_polarity_is_derived_from_the_readings() -> Bool {
   let e1 = match input_polarity(layout: e1_promoted) {
     PolarityEstablished { fused_side, return_side, fused: _, returns, isolation } =>
@@ -814,9 +772,6 @@ fn placed_d2(s: AcrossInputStanding) -> Bool {
   }
 }
 
-// EACH READING IS COUNTED ONCE. Every contact on an established side reaches one class, so the polarity's
-// readings are that class's, taken once: the inferred readings it rests on can never outnumber the
-// board's own inferred readings, which they would if each contact carried the class again.
 test fn each_reading_is_counted_once() -> Bool {
   let board = count(filter(e1_measured.continuity, o => is_inferred(o: o)))
   match polarity_grade(p: input_polarity(layout: e1_promoted)) {
@@ -825,9 +780,6 @@ test fn each_reading_is_counted_once() -> Bool {
   }
 }
 
-// THE BOUND CARRIES TYPED CAUSES. D2 and D5, each a 5PGK-class TVS with its tabs read to the two sides,
-// bound J20 at 60 V; the bound names D2 as limiting, D5 as equally limiting, J20 as the input and the
-// E1 as the asset, D2's fused-side and return-side terminals, and the grade of the readings it rests on.
 test fn the_bound_carries_typed_causes() -> Bool {
   match input_bound(layout: e1_promoted) {
     BoundEstablished { bound, equally_limiting, observed: _ } =>
@@ -860,10 +812,6 @@ fn is_unresolved_marking(c: InstalledComponent) -> Bool {
   }
 }
 
-// THE CANS ARE NOT ACROSS J20, AND THE UNPROBED ONE INHERITS NOTHING. C10_P5 and C12_P5 are two
-// instances identified by their own markings, their negatives on ground and their positives read silent
-// to the rail, so neither is placed. The third can has no reading and no decoded marking: no rating,
-// no placement, nothing from its neighbours.
 test fn the_capacitors_do_not_bound_and_the_third_inherits_nothing() -> Bool {
   let caps = filter(e1_promoted.components, c => is_zu1j151(c: c))
   let third = component_of(layout: e1_promoted, c: e1_third_can)
@@ -894,8 +842,6 @@ fn with_d5_unread(c: InstalledComponent) -> InstalledComponent {
   } else { c }
 }
 
-// D5 CANNOT INHERIT D2'S IDENTITY. Each carries its own marking receipt (different photographs); D5
-// re-declared with its marking unread drops out of the bound, which D2 then limits alone.
 test fn d5_cannot_inherit_d2s_identity() -> Bool {
   let d2_evidence = shared_marking_evidence(c: e1_d2)
   let d5_evidence = shared_marking_evidence(c: e1_d5)
@@ -915,9 +861,6 @@ fn low_can_row() -> ElectronicComponentRow {
   }
 }
 
-// A RATING COUNTS ONLY ACROSS THE INPUT. F300's 75 V is observed with its placement unestablished --
-// both its ends are on the fused side -- so it bounds nothing and the bound stays 60 V. A supplied
-// 16 V can read across the two sides lowers the bound to 16 V; the same can with no readings does not.
 test fn only_a_rating_across_the_input_bounds_it() -> Bool {
   let f300 = placement_of(layout: e1_promoted, c: e1_f300)
   let low = component_instance_identity(design: e1_d2.design, local_identity: "supplied 16 V can")
@@ -939,9 +882,6 @@ fn moved_to(o: ContinuityObservation, from: ElectricalTerminalRef, to: Electrica
   } else { o }
 }
 
-// MOVING A TERMINAL IDENTITY -- NOT A LABEL -- TURNS THE DEDUCTION RED. The reading that put D2's farther
-// tab on ground, re-filed against the third can's negative terminal, leaves D2 unplaced; the bound is
-// then D5's alone.
 test fn moving_a_terminal_identity_turns_the_deduction_red() -> Bool {
   let third_neg = terminal_ref(component: e1_third_can, terminal: negative_term())
   let l = e1_with_continuity(cs: map(e1_measured.continuity, o => moved_to(o: o, from: e1_d2_far, to: third_neg)))
@@ -989,8 +929,6 @@ fn rl_draw(o: SourceDrawObservation) -> SourceDrawObservation {
   }
 }
 
-// A datasheet-identified part's package terminals ("pin 4", "tab") are the datasheet's names, not board
-// labels, so relabelling re-spells the component a reading names and keeps its package terminal.
 fn rl_voltage(o: NodeVoltageObservation) -> NodeVoltageObservation {
   NodeVoltageObservation {
     asset: o.asset, at: terminal_ref(component: rl_c(c: o.at.component), terminal: o.at.terminal), reference: rl_ref(r: o.reference), record: o.record,
@@ -1029,9 +967,6 @@ fn relabelled_of(bench: BenchRecord) -> CarrierLayoutObservation {
   )
 }
 
-// CHANGING EVERY LABEL LEAVES THE CONCLUSION UNCHANGED. Every component and terminal identity on the
-// E1 is re-spelled consistently -- components, housing, input, readings, diode readings -- and the
-// bound is still 60 V, limited by the re-spelled D2: the deduction joins identities, not spellings.
 test fn relabeling_cannot_change_a_deduction() -> Bool {
   let r = relabelled_e1()
   bound_volts(b: input_bound(layout: r)) == 60
@@ -1040,9 +975,6 @@ test fn relabeling_cannot_change_a_deduction() -> Bool {
     && carrier_input_reading(layout: r).contains("limited by relabelled D2's TVS reverse standoff")
 }
 
-// CONTINUITY THROUGH AN INTACT FUSE DOES NOT MERGE COPPER NETS, AND F1 STAYS A COMPONENT EDGE. F1's two
-// ends are reachable through the readings; two design nets either side of F1 stay two nets, and F1's
-// ends stay two terminals of one installed two-terminal part.
 test fn continuity_through_a_fuse_does_not_merge_nets() -> Bool {
   let before = ElectricalNet { identity: net_identity(design: e1_d2.design, local_identity: "supplied: J20 side of F1"), members: [e1_rail_ref, e1_f1_near] }
   let after = ElectricalNet { identity: net_identity(design: e1_d2.design, local_identity: "supplied: far side of F1"), members: [e1_f1_far, e1_d2_near] }
@@ -1053,9 +985,6 @@ test fn continuity_through_a_fuse_does_not_merge_nets() -> Bool {
     && all(component_of(layout: e1_promoted, c: e1_f1), c => count(c.terminals) == 2)
 }
 
-// CONFLICTING READINGS REFUSE. A supplied beep from D2's nearer tab to ground joins the rail to ground,
-// where F300's ends and the MOSFET's tab were read silent to ground: polarity is contradicted, and nothing
-// is bounded.
 test fn conflicting_readings_refuse() -> Bool {
   let l = e1_with_continuity(cs: concat(e1_measured.continuity, [read(a: e1_d2_near, b: e1_ground_ref, result: BuzzerAsserted)]))
   match input_polarity(layout: l) {
@@ -1065,16 +994,10 @@ test fn conflicting_readings_refuse() -> Bool {
   }
 }
 
-// ── JUNCTIONS ─────────────────────────────────────────────────────────────────────────────────
-
 fn diode(red: ElectricalTerminalRef, black: ElectricalTerminalRef, display: DiodeDisplay) -> DiodeModeObservation {
   DiodeModeObservation { asset: p4261_e1_b, probes: RedBlack { red: red, black: black }, display: display, conditions: e1_bench, evidence: supplied_said() }
 }
 
-// A MISSING REVERSE READING STAYS MISSING, AND CONTRADICTORY DIODE READINGS REFUSE. D2's one forward
-// reading puts its anode on the farther tab and its cathode on the nearer, the reverse unread; a
-// supplied forward reading the other way makes the junction contradicted; a supplied over-limit reverse
-// reading is carried as read. D5's reading puts its anode on its top tab.
 test fn junction_readings_are_raw_and_total() -> Bool {
   let d2 = junction_between(observations: e1_measured.diode_readings, asset: p4261_e1_b, a: e1_d2_near, b: e1_d2_far)
   let forward_unread = match d2 {
@@ -1102,10 +1025,6 @@ test fn junction_readings_are_raw_and_total() -> Bool {
   forward_unread && contradicted && reverse_read && d5
 }
 
-// A SILENT BUZZER SEPARATES WITHOUT CLAIMING AN OPEN CIRCUIT. The E1's rail and ground references are
-// separated by no-beep readings and stand ReadAboveThreshold, which keeps the two low-impedance classes
-// apart; D2's forward diode reading conducts across exactly those classes, so the silence cannot be a
-// literal open circuit, and the rendering says "above the continuity threshold", never "open".
 test fn a_silent_buzzer_separates_without_claiming_an_open_circuit() -> Bool {
   let s = reachability(observations: e1_measured.continuity, asset: p4261_e1_b, a: e1_rail_ref, b: e1_ground_ref)
   let separated = match s {
@@ -1124,10 +1043,6 @@ test fn a_silent_buzzer_separates_without_claiming_an_open_circuit() -> Bool {
     && text.contains("above the continuity threshold") && !text.contains("open")
 }
 
-// AN ENDPOINT IS RECORDED ONLY WHERE THE OPERATOR NAMED IT. D2's and D5's tabs were named, so their first
-// points are recorded; F300's ends (from "everything i touched") and the MOSFET's middle lead (from "the
-// very middle little small pin") are inferred from the visible population, and both kinds still carry
-// their inferred grade into what they support.
 fn first_point_recorded_for(t: ElectricalTerminalRef) -> List<Bool> {
   map(filter(e1_measured.continuity, o => terminal_ref_equal(a: o.first, b: t)), o => match o.record.first {
     PointRecorded => true
@@ -1143,10 +1058,6 @@ test fn population_statements_infer_their_endpoints() -> Bool {
     && all(filter(e1_measured.continuity, o => terminal_ref_equal(a: o.first, b: e1_f300_one)), o => is_inferred(o: o))
 }
 
-// A NARROW FINDING STANDS OR FALLS ALONE. On the E1 every finding a consumer cites is established; on the
-// K1 the polarity and the bound are not, and its J20 is only counted. Removing D2's tab readings from the
-// E1 unestablishes D2's placement while J20's inventory and C10's identification stand untouched, so a
-// consumer citing one finding is reopened by that finding and no other.
 test fn a_narrow_finding_stands_or_falls_alone() -> Bool {
   let e1_findings = [J20ContactInventory, J20Polarity, ComponentAcrossInput { component: e1_d2 }, ComponentAcrossInput { component: e1_d5 }, ComponentIdentified { component: e1_c10 }, ComponentIdentified { component: e1_d2 }, InputUpperBound, J20EnergizedDraw]
   let e1_all = all(e1_findings, f => finding_established(j: judge_finding(layout: e1_promoted, f: f)))
@@ -1161,10 +1072,6 @@ test fn a_narrow_finding_stands_or_falls_alone() -> Bool {
   e1_all && k1_open && only_d2_falls && unresolved
 }
 
-// ── IDENTIFICATION AND COUNTS ─────────────────────────────────────────────────────────────────
-
-// A SHARED MARKING SUPPORTS ONLY WHAT EVERY CANDIDATE SUPPORTS: two TVS rows of one standoff yield it;
-// a TVS row beside a MOSFET row -- different kinds of limit -- yields none.
 test fn a_shared_marking_supports_only_what_every_candidate_supports() -> Bool {
   let same = match shared_withstand(rows: [tvs_5_0smdj60a, tvs_5_0smdj60a]) {
     Present { value: w } => volt_count(v: w.maximum) == 60
@@ -1177,8 +1084,6 @@ test fn a_shared_marking_supports_only_what_every_candidate_supports() -> Bool {
   same && mixed
 }
 
-// COUNTS ARE DERIVED. J20's position count is its contact inventory's length -- nine a side -- and the
-// K1's is the photograph count; component counts are counts of instances.
 test fn counts_are_derived_from_inventories() -> Bool {
   match j20_position_count(layout: e1_promoted) { Present { value: n } => n == count(e1_j20_housing.positions) && n == 18, Absent => false }
     && count(side_terminals(h: e1_j20_housing, side: latch_side())) == 9
@@ -1186,8 +1091,6 @@ test fn counts_are_derived_from_inventories() -> Bool {
     && count(component_of(layout: e1_promoted, c: e1_c10)) == 1
     && count(component_of(layout: e1_promoted, c: e1_c12)) == 1
 }
-
-// ── THE REPORT IS RENDERED FROM THE TYPED MODEL ───────────────────────────────────────────────
 
 fn with_survey(base: CarrierLayoutObservation, survey: ManagementIoSurvey) -> CarrierLayoutObservation {
   CarrierLayoutObservation { ambiguous_designators: [],
@@ -1210,10 +1113,6 @@ fn with_survey(base: CarrierLayoutObservation, survey: ManagementIoSurvey) -> Ca
   }
 }
 
-// The E1's reading renders its bound, its tie, its evidence grade and the caliper fit from the typed
-// model; the K1's renders no bound and an unestablished polarity. A close-up establishes no absence of
-// management I/O: the same E1 rows re-declared as photographed whole would claim one. The edge
-// receptacle stays a candidate family, and U522's bus pins render as trace targets from typed roles.
 test fn the_report_is_rendered_from_the_typed_model() -> Bool {
   let e1 = carrier_input_reading(layout: e1_promoted)
   let k1 = carrier_input_reading(layout: k1_promoted)
@@ -1230,8 +1129,6 @@ test fn the_report_is_rendered_from_the_typed_model() -> Bool {
     && e1_io.contains("USB 3.0 SuperSpeed Micro-B (part number, protocol and role unestablished)")
     && e1_io.contains("U522 ('T275 / TI ?1') is TMP275AIDGKR; trace pins 1 SDA (serial data), 2 SCL (serial clock), 3 ALERT (alert output)")
 }
-
-// ── THE ENERGIZED INPUT DRAW ──────────────────────────────────────────────────────────────────
 
 fn draw_with(open: Nat, loaded: Nat, behaviour: SourceBehaviour, conditions: BenchConditions, feed: ElectricalTerminalRef, ret: ElectricalTerminalRef) -> SourceDrawObservation {
   SourceDrawObservation {
@@ -1294,10 +1191,6 @@ fn has_gap(s: SourceDrawStanding, load: Bool) -> Bool {
   }
 }
 
-// A DRAW IS THE BOARD'S ONLY ABOVE THE DISPLAY'S ZERO. The live E1 reading -- 13 mA loaded, 0 mA open,
-// 100 mA limit held -- establishes a bounded draw of 13 mA with 87 mA of headroom. The same reading with
-// the open reading equal to the loaded one distinguishes no draw, and a source not recorded as energized
-// establishes none; the K1, never energized, has no finding.
 test fn an_energized_draw_counts_only_above_its_open_reading() -> Bool {
   let live = draw_finding(layout: e1_promoted) && bounded_by(d: input_draw(layout: e1_promoted), above_open: 13, headroom: 87)
   let offset = on_input(open: 13, loaded: 13, behaviour: HeldBelowLimit)
@@ -1309,8 +1202,6 @@ test fn an_energized_draw_counts_only_above_its_open_reading() -> Bool {
   live && offset_red && cold_red && no_reading && k1
 }
 
-// A TRIP, CONSTANT CURRENT OR A READING AT THE LIMIT CONTRADICTS THE BOUND, and one contradicted reading
-// contradicts the input's bound even beside a bounded one.
 test fn a_trip_or_the_limit_contradicts_the_draw_bound() -> Bool {
   let tripped = on_input(open: 0, loaded: 13, behaviour: ProtectionTripped { at: volt(count: 30) })
   let at_limit = on_input(open: 0, loaded: 100, behaviour: HeldBelowLimit)
@@ -1319,14 +1210,11 @@ test fn a_trip_or_the_limit_contradicts_the_draw_bound() -> Bool {
     && is_input_draw_contradicted(d: input_draw(layout: e1_with_draws(ds: [e1_j20_draw, tripped])))
 }
 
-// A READING ACROSS OTHER TERMINALS SAYS NOTHING ABOUT THE INPUT: the same reading with its leads swapped
-// onto the opposite rows is not placed across J20's fused and return sides.
 test fn a_reading_off_the_input_rows_is_not_the_inputs() -> Bool {
   let swapped = draw_with(open: 0, loaded: 13, behaviour: HeldBelowLimit, conditions: e1_j20_draw.conditions, feed: e1_ground_ref, ret: e1_rail_ref)
   !draw_finding(layout: e1_with_draws(ds: [swapped])) && no_input_reading(d: input_draw(layout: e1_with_draws(ds: [swapped])))
 }
 
-// The draw renders from the typed reading, with its inferred lead points, and survives relabelling.
 test fn the_energized_draw_renders_and_survives_relabelling() -> Bool {
   let e1 = carrier_input_reading(layout: e1_promoted)
   e1.contains("it drew 13 mA (0 mA with the load disconnected, so 13 mA is the board's)")
@@ -1337,15 +1225,10 @@ test fn the_energized_draw_renders_and_survives_relabelling() -> Bool {
     && bounded_by(d: input_draw(layout: relabelled_e1()), above_open: 13, headroom: 87)
 }
 
-// ── THE INPUT SWITCHES AND THEIR CONTROLLER ───────────────────────────────────────────────────
-
-// A supplied E1 whose bench readings are the given ones, read in the given analysis selection.
 fn e1_with_attached_in(analysis: AnalysisSelection, attachments: List<ProbeAttachment>, vs: List<NodeVoltageObservation>, rs: List<ResistanceObservation>) -> CarrierLayoutObservation {
   layout_with(base: e1_promoted, components: e1_promoted.components, measured: Present { value: MeasuredBoard { asset: e1_measured.asset, analysis: analysis, continuity: e1_measured.continuity, diode_readings: e1_measured.diode_readings, source_draws: e1_measured.source_draws, bench: BenchRecord { incidents: e1_bench_record.incidents, alterations: e1_bench_record.alterations, attachments: attachments, voltages: vs, resistances: rs }, phases: e1_measured.phases, transitions: e1_measured.transitions, pole_closures: e1_measured.pole_closures } }, input: e1_promoted.input)
 }
 
-// A supplied E1 read in the E1's own analysis state (after the probe bridge, before the short and the
-// lift): supplied readings are ordered there (analysis_order()), beside the real ones they join.
 fn e1_with_attached(attachments: List<ProbeAttachment>, vs: List<NodeVoltageObservation>, rs: List<ResistanceObservation>) -> CarrierLayoutObservation {
   layout_with(base: e1_promoted, components: e1_promoted.components, measured: Present { value: MeasuredBoard { asset: e1_measured.asset, analysis: e1_measured.analysis, continuity: e1_measured.continuity, diode_readings: e1_measured.diode_readings, source_draws: e1_measured.source_draws, bench: BenchRecord { incidents: e1_bench_record.incidents, alterations: e1_bench_record.alterations, attachments: attachments, voltages: vs, resistances: rs }, phases: e1_measured.phases, transitions: e1_measured.transitions, pole_closures: e1_measured.pole_closures } }, input: e1_promoted.input)
 }
@@ -1421,15 +1304,6 @@ fn finding_holds(layout: CarrierLayoutObservation, f: CarrierFinding) -> Bool {
   finding_established(j: judge_finding(layout: layout, f: f))
 }
 
-// A SWITCH'S STATE COMES FROM ITS DATASHEET ROLES AND ITS READINGS OF ONE STATE. The live E1 readings
-// -- tabs near 48 V, every small lead near 1 V -- were taken around the 48 V probe bridge in an order
-// against it that was never recorded, and the bridge divides the board's states whatever its
-// inspection saw, so they belong to no state: they stay recorded, and Q21_P5's and Q22_P5's switch
-// state is not established from them. The same readings supplied in the analysis state establish both
-// blocking. A source read near the drain conducts; one read halfway
-// establishes no state; with no drain value nothing is established; and the probed MOSFET whose marking
-// is unread has no roles, so the same readings put on it establish nothing. Relabelling the components
-// keeps both states.
 test fn the_input_switches_read_blocking() -> Bool {
   let around_bridge = filter(e1_bench_record.voltages, o => order_is_unrecorded(o: o.order))
   let placed = map(around_bridge, o => NodeVoltageObservation { asset: o.asset, at: o.at, reference: o.reference, record: o.record, conditions: o.conditions, source: o.source, value: o.value, certainty: o.certainty, order: analysis_order(), evidence: o.evidence })
@@ -1498,15 +1372,12 @@ fn pad_to_pin(pin: NonEmptyStr, display: ResistanceDisplay) -> ResistanceObserva
   }
 }
 
-// A supplied shorted-probe baseline, read on the 200 ohm range the supplied readings are on.
 data supplied_baseline: ShortedProbeBaseline = ShortedProbeBaseline { full_scale_ohms: 200, shown: "0.2", evidence: OperatorStatement { stated_on: "supplied", verbatim: "supplied" } }
 
 fn at_baseline() -> ResistanceDisplay {
   DisplayAtProbeBaseline { shown: "0.2", baseline: supplied_baseline }
 }
 
-// A zero reported with no baseline, read instead on the supplied baseline's range and at it: what the
-// record would join once a same-session baseline is read, which the live record does not.
 fn baselined(o: ResistanceObservation) -> ResistanceObservation {
   match o.display {
     DisplayZeroWithoutBaseline { reported } => ResistanceObservation {
@@ -1528,7 +1399,6 @@ fn baselined_board(b: MeasuredBoard) -> MeasuredBoard {
   }
 }
 
-// The pad separated from pin 7's neighbours: over range to pin 6, kilohms to pin 8.
 fn separated_from_neighbours() -> List<ResistanceObservation> {
   [pad_to_pin(pin: "pin 6", display: DisplayOverRange), pad_to_pin(pin: "pin 8", display: DisplayValue { ohms: 3500, approximate: false })]
 }
@@ -1544,14 +1414,6 @@ fn overvoltage_of(layout: CarrierLayoutObservation) -> List<ControllerPinStandin
   }
 }
 
-// AN ENABLE PIN IS HELD LOW ONLY BELOW THE DATASHEET MINIMUM, AND A PAD IS A PIN'S ONLY ONCE SEPARATED
-// FROM ITS NEIGHBOURS. U1_P5 is the LM5066I by its marking. Live, the back-side pad is at the baseline
-// to pin 8 and separated from pins 7 and 9, so its 1.8 V and 1.35 V are OVLO's -- below the 2.39 V
-// minimum, not locking out -- and pin 7, read on its own lead at 48 V, is held below its threshold. Without the separating readings the same pad is
-// only a candidate for pin 8. The pad's readings put on pin 7 instead count only with a join to pin 7
-// and readings separating it from pins 6 and 8; a pad also at the baseline to pin 8 stays a
-// candidate, and a pad with no join, or a kilohm join, is no reading of pin 7 at all. With no join, a
-// stated bound of 2.5 V does
 test fn an_enable_bound_above_the_threshold_minimum_establishes_nothing() -> Bool {
   let identified = finding_holds(layout: e1_promoted, f: ComponentIdentified { component: e1_u1_p5 })
   let pad_reading = filter(e1_bench_record.voltages, o => component_identity_eq(a: o.at.component, b: e1_ovlo_pad))
@@ -1576,11 +1438,6 @@ test fn an_enable_bound_above_the_threshold_minimum_establishes_nothing() -> Boo
   identified && live && ovlo_unseparated && as_pin7 && bound_red && bound_held && value_held && window && above && wrong_pin
 }
 
-// A READING TAKEN AFTER AN INCIDENT SAYS SO. The same held enable reading renders with the incident
-// caveat when ordered after the probe bridge (read in the after-bridge state), and without it when
-// ordered before every dividing event (read on the intact board); a standing resting on
-// a hedged statement says so, and one resting on a plain statement does not (the report's hypotheses
-// quote hedged readings of their own, so the word alone is not the reading's).
 test fn a_post_incident_reading_is_never_presented_as_before() -> Bool {
   let after = [NodeVoltageObservation {
     asset: p4261_e1_b, at: terminal_ref(component: e1_u1_p5, terminal: "pin 7" as TerminalIdentity), reference: e1_ground_ref, record: both_points_recorded,
@@ -1597,9 +1454,6 @@ test fn a_post_incident_reading_is_never_presented_as_before() -> Bool {
     && !before_text.contains("rests on a hedged statement")
 }
 
-// A REFERENCE-DESIGN CONNECTION IS NOT AN EDGE. TI's application circuit wires the controller's GATE
-// to the MOSFETs' gates, but no reading on the E1 joins U1_P5 pin 2 to Q21_P5 pin 1, so they are not
-// reachable; the datasheet stays a hypothesis's source, never a reading.
 test fn a_reference_design_connection_is_not_a_reachability_edge() -> Bool {
   let g = beeps_graph(b: e1_measured)
   !is_reachable(s: reach(g: g, a: terminal_ref(component: e1_u1_p5, terminal: "pin 2" as TerminalIdentity), b: terminal_ref(component: e1_q21, terminal: "pin 1" as TerminalIdentity)))
@@ -1614,8 +1468,6 @@ fn projection_of(layout: CarrierLayoutObservation) -> List<EnableProjection> {
   }
 }
 
-// The projected turn-on input of a single projection of each kind, in millivolts; any other shape
-// projects nothing and never equals a positive expectation.
 fn unreachable_turn_on(ps: List<EnableProjection>) -> Nat? {
   match ps.first() {
     Absent => Absent
@@ -1670,13 +1522,6 @@ fn pin7(mv: Nat, source_volts: Nat) -> NodeVoltageObservation {
   reading_under(c: e1_u1_p5, terminal: "pin 7", value: about(mv: mv), order: analysis_order(), source_volts: source_volts)
 }
 
-// A PROJECTION NEEDS READINGS IN PROPORTION TO THE SOURCE, AT THE PIN. The live E1 projects nothing:
-// pin 7's own lead was read under one source setting only; with only the taped wire's readings the
-// projection would name the wire; the 1.8 V / 1.35 V pad is pin 8's. Were the pad's readings pin 7's -- joined to it and separated from both
-// neighbours -- they track the input in proportion and would reach the 2.41 V minimum only near 64.3 V,
-// above the 60 V working bound. Two readings out of proportion (the wire's 1.0 V at 36 and 48 V, put on
-// the pin), or a single source setting, project nothing; a steeper divider (3.0 V at 48 V) would reach
-// the threshold within the bound.
 test fn the_enable_cannot_reach_its_threshold_within_the_input_bound() -> Bool {
   let pad_reading = filter(e1_bench_record.voltages, o => component_identity_eq(a: o.at.component, b: e1_ovlo_pad))
   let separated = e1_with_bench(vs: pad_reading, rs: concat([pad_join(pin: "pin 7")], separated_from_neighbours()))
@@ -1695,7 +1540,6 @@ test fn the_enable_cannot_reach_its_threshold_within_the_input_bound() -> Bool {
   live && skewed && single && steeper
 }
 
-// A reading from the taped wire meant for pin 7 to one of U1_P5's leads.
 fn wire_to(pin: NonEmptyStr, display: ResistanceDisplay) -> ResistanceObservation {
   let o = pad_to_pin(pin: pin, display: display)
   ResistanceObservation {
@@ -1704,7 +1548,6 @@ fn wire_to(pin: NonEmptyStr, display: ResistanceDisplay) -> ResistanceObservatio
   }
 }
 
-// 0 joined, 1 disputed, 2 unconfirmed.
 fn attachment_is(layout: CarrierLayoutObservation, a: ProbeAttachment, which: Nat) -> Bool {
   match attachment_standing(layout: layout, a: a) {
     AttachmentJoined { attachment: _, joins } => which == 0 && count(joins) > 0
@@ -1714,17 +1557,6 @@ fn attachment_is(layout: CarrierLayoutObservation, a: ProbeAttachment, which: Na
   }
 }
 
-// A WIRE STANDS FOR ITS PIN ONLY ONCE A READING JOINS THEM. Live, the first taped wire meant for pin 7
-// is disputed -- no reading joins it to pin 7's lead, and the operator has since doubted where it sat --
-// and the report quotes the disputes; the second is disputed, the third ruled on by the operator. A
-// ruling settles the record but is no reading: the first wire's volts under a ruling still leave pin 7
-// to its own lead. Pin 7 is held
-// below its threshold by the reading on its own lead, and with only the first wire's readings the
-// enable standing would name the wire instead. Supplied: the same wire and readings with no dispute are unconfirmed, still no reading
-// of pin 7; a 500 ohm reading between the wire and the lead joins nothing; a baseline reading joins
-// them, and with the wire also separated from pins 6 and 8 its readings are pin 7's and hold it below
-// threshold, while joined but unseparated the wire is only a candidate. With no attachment recorded the
-// wire's readings leave pin 7 merely unread.
 test fn a_wire_stands_for_its_pin_only_once_joined() -> Bool {
   let wire_volts = filter(e1_bench_record.voltages, o => terminal_ref_equal(a: o.at, b: e1_pin7_wire_end))
   let undisputed = ProbeAttachment { point: e1_pin7_attachment.point, intended: e1_pin7_attachment.intended, statement: e1_pin7_attachment.statement, disputes: [], ruling: [] }
@@ -1757,8 +1589,6 @@ test fn a_wire_stands_for_its_pin_only_once_joined() -> Bool {
   let none_attached = enable_gap(ss: enable_of(layout: e1_with_attached(attachments: [], vs: wire_volts, rs: [])), which: 0)
   live && unconfirmed && not_joined && established && candidate && none_attached
 }
-
-// ── THE MEASURED NETLIST ──────────────────────────────────────────────────────────────────────
 
 fn no_beeps() -> ReachabilityGraph {
   reachability_graph(observations: [], asset: p4261_e1_b)
@@ -1794,7 +1624,6 @@ fn reads_pair(o: ResistanceObservation, a: ElectricalTerminalRef, b: ElectricalT
   (terminal_ref_equal(a: o.first, b: a) && terminal_ref_equal(a: o.second, b: b)) || (terminal_ref_equal(a: o.first, b: b) && terminal_ref_equal(a: o.second, b: a))
 }
 
-// The links between two nodes whose reading is of exactly this pair.
 fn links_between(net: MeasuredNetlist, a: ElectricalTerminalRef, b: ElectricalTerminalRef) -> Nat {
   count(filter(net.links, l => is_between(l: l) && reads_pair(o: link_reading(l: l), a: a, b: b)))
 }
@@ -1806,10 +1635,6 @@ fn with_polarity(o: ResistanceObservation, p: ProbePolarity) -> ResistanceObserv
   }
 }
 
-// A BASELINE READING JOINS; A BEEP'S CLASS CARRIES THE JOIN. The pad at the shorted-probe baseline to
-// pin 8 is one node with it and no link. A supplied beep from pin 8 to pin 9 puts pin 9 in that node
-// through continuity's own class, and without it pin 9 stays apart. The same reading recorded on
-// another board joins nothing on this one.
 test fn a_baseline_reading_joins_two_points_into_one_node() -> Bool {
   let joined = measured_netlist(graph: no_beeps(), resistances: [pad_join(pin: "pin 8")])
   let beep = ContinuityObservation {
@@ -1824,9 +1649,6 @@ test fn a_baseline_reading_joins_two_points_into_one_node() -> Bool {
     && !one_node(net: other_board, a: pad_ref(), b: u1_pin(pin: "pin 8")) && count(other_board.links) == 0
 }
 
-// A KILOHM READING IS A LINK, NEVER A MERGE. The pad read 3500 ohm from pin 8 is two nodes and one link.
-// Two points reading alike from a third stay two nodes: supplied, pins 7 and 9 at 550 ohm from the pad;
-// live, Q300's and Q301's leads, each read 700 and then 550 ohm from the taped wire as ground was.
 test fn a_kilohm_reading_is_a_link_never_a_merge() -> Bool {
   let linked = measured_netlist(graph: no_beeps(), resistances: [pad_to_pin(pin: "pin 8", display: DisplayValue { ohms: 3500, approximate: false })])
   let alike = measured_netlist(graph: no_beeps(), resistances: [pad_to_pin(pin: "pin 7", display: DisplayValue { ohms: 550, approximate: false }), pad_to_pin(pin: "pin 9", display: DisplayValue { ohms: 550, approximate: false })])
@@ -1838,19 +1660,12 @@ test fn a_kilohm_reading_is_a_link_never_a_merge() -> Bool {
     && links_between(net: live, a: u1_pin(pin: "pin 7"), b: e1_q300_leg) == 0
 }
 
-// A READING INSIDE ONE NODE IS A CONTRADICTION, KEPT. The pad joined to pin 8 at the baseline and also
-// read 3500 ohm from it keeps the second reading as a link flagged CONTRADICTED, not dropped.
 test fn a_reading_inside_one_node_is_kept_as_a_contradiction() -> Bool {
   let net = measured_netlist(graph: no_beeps(), resistances: [pad_join(pin: "pin 8"), pad_to_pin(pin: "pin 8", display: DisplayValue { ohms: 3500, approximate: false })])
   count(net.links) == 1 && count(filter(net.links, l => !is_between(l: l))) == 1
     && netlist_text(net: net).contains("CONTRADICTED: back-side via pad beside the 01B resistor, behind U1_P5 pad -- 3500 ohm")
 }
 
-// TWO READINGS OF ONE PAIR ARE TWO LINKS. Live, the taped wire reads Q21_P5's tab about 40 kohm on the
-// 200k range and about 100 kohm on the 2M range, and the ground pad 557 ohm with the red probe on the pad
-// but over range and then about 11 kohm with it on the wire: each stays its own link with its range and its probes'
-// placement, none averaged or chosen. Supplied, the same pair read under opposite placements is two
-// links rendering each placement.
 test fn two_readings_of_one_pair_stay_two_links() -> Bool {
   let live = analysis_net(b: e1_measured)
   let tab = terminal_ref(component: e1_q21, terminal: "tab" as TerminalIdentity)
@@ -1871,40 +1686,6 @@ test fn two_readings_of_one_pair_stay_two_links() -> Bool {
     && netlist_text(net: swapped).contains("557 ohm on the 200 ohm range, red probe on back-side via pad beside the 01B resistor, behind U1_P5 pad")
 }
 
-// THE LIVE E1 IS READ THROUGH THE NETLIST. No session recorded a shorted-probe baseline, so every zero
-// the operator reported is a link, never a merge: live, D5's grounded tab joins J20's return row by a
-// beep, while the copper ring, the OVLO pad's pin 8, the third wire's P6 and Q301's and Q300's leads
-// stay apart from what they read zero to. Given a supplied baseline on their range, the same readings
-// meet in one ground node -- J20's return row, D5's tab, the copper ring and the ground pad -- the OVLO
-// pad is one node with pin 8, pin 7 is in neither, nothing contradicts, and the report renders the
-// netlist. The first wire and RP1 are one node, 1.3 kohm from pin 7's lead; the third
-// wire and the back cluster's P5 to P7 are one node no reading joins to the lead; the cluster's P10 is
-// ground, its P9 neither ground nor the wire's, none of its other pads is VDD's or the input's, and
-// Q301's lone lead is on the wire's node; Q301's and Q300's lead a are ground, and Q301's lead b is
-// Q300's lone lead, neither ground nor the wire's; the resistor beside Q301 joins lead b at its nearer
-// end, and its far end joins the traced point near U2_P5 but only links, at about 2 kohm, beyond it.
-// The via on lead b's node carries its two energized readings, and its reported 0.0 to lead b joins
-// it only on the baselined copy. The K1 renders its own, and the K1 with nothing measured renders none.
-// Since the pair readings of 2026-10-31 and the checks of 2026-11-01, reading every reported zero as a
-// join makes the live E1 record contradict itself at exactly six readings, every one a non-zero reading
-// at a converter lead whose node a zero joins to the return: SW to the return at 20 ohm and VIN to the
-// return at 10 and about 15 ohm, where SW to its pad, VIN to SW, VIN to the pad and the pad to the
-// return all read 0; and BST to SW open plus BST to the return over range and 8.4 Mohm, where the first
-// sweep's BST read 0 to the return. That reading is the baselined copy's, not the live netlist's: the
-// live record has no baseline, so product.electrical.measured_netlist joins none of these zeros and holds
-// no contradiction among them. Every one of those readings follows the inductor short, an incident
-// with damage seen, so they are readings of the board AFTER the short, and the six contradictions sit
-// in that state's netlist (board_after, product.electrical.bench_session SpecimenState); the intact
-// board's baselined netlist holds none. The rail's about 1 ohm after the converter's lift
-// (e1_after_lift_rail_resistances), which an asset-only selection once folded into the node the
-// pre-lift zeros make of the inductor's pad and the return as a seventh, is a reading of a third
-// state, after the lift, and sits in neither. Likewise the E1's beeps were read before the probe
-// bridge, which divides the board's states whatever its inspection saw: D5's top tab is one node with
-// the return on the intact board, where the beep was read, and the after-bridge netlist, built from the
-// resistance readings alone, does not inherit that join. The converter hypothesis reads
-// the BST group as one first-sweep
-// reading every later one disagrees with and the other as near-zero figures beside true zeros, assigning
-// no cause; nothing here reconciles them.
 test fn the_live_e1_record_yields_the_measured_netlist() -> Bool {
   let live = analysis_net(b: e1_measured)
   let net = analysis_net(b: baselined_board(b: e1_measured))
@@ -1959,11 +1740,6 @@ test fn the_live_e1_record_yields_the_measured_netlist() -> Bool {
     && carrier_input_reading(layout: unmeasured_k1()).contains("no board measured, so no measured netlist")
 }
 
-// Q301's lone lead joins P6 only against a baseline read on the readings' own range. As recorded --
-// '0.00' on 2026-10-19 and '0.00ohm' on the 2026-10-20 re-read, neither with a baseline -- the pair
-// stays two nodes, linked by both; with the supplied baseline on their range it is one node; with
-// that baseline but the range unrecorded, or the readings on another range, or as a literal 0 ohm
-// value, two.
 fn q301_join_needs_the_baseline() -> Bool {
   let read = filter(e1_bench_record.resistances, o => reads_pair(o: o, a: e1_q301_lone_lead, b: cluster_pad(name: "P6")))
   let on_range = map(read, o => baselined(o: o))
@@ -1999,10 +1775,6 @@ fn k1_pin(pin: NonEmptyStr) -> ElectricalTerminalRef {
   terminal_ref(component: k1_u1_p5, terminal: pin as TerminalIdentity)
 }
 
-// A MARKING THAT MATCHES ONE MAKER'S CODE IS A CANDIDATE UNTIL ITS MAKER IS READ. Live, Q300 and Q301
-// carry K38, Diodes Incorporated's BSS138 product code, as a candidate: the report names the candidate
-// and what would discriminate it, and no property of the row is credited to either part. The same
-// reading as an identification credits the row's MOSFET specification.
 test fn a_marking_candidate_is_not_an_identification() -> Bool {
   let parts = concat(component_of(layout: e1_promoted, c: e1_q301), component_of(layout: e1_promoted, c: e1_q300))
   let live = count(parts) == 2
@@ -2013,10 +1785,6 @@ test fn a_marking_candidate_is_not_an_identification() -> Bool {
   live && credited
 }
 
-// THE ENABLE CHAIN IS RECORDED, NOT CONCLUDED. At 54 V the record holds Q300's lead b at 0 V, P6 at
-// 0 V and the far end of the resistor beside Q301 at the input's 54 V. Across that resistor 26 kohm is
-// a link between its ends, never a join, and its marking stays unresolved -- '18D' read, no value
-// credited -- so no decoded resistance stands for it. Without the 26 kohm reading its ends are unlinked.
 test fn the_enable_chain_is_read_at_54_v() -> Bool {
   let live = analysis_net(b: e1_measured)
   let resistor = component_of(layout: e1_promoted, c: e1_q301_resistor)
@@ -2048,10 +1816,6 @@ fn marking_text_contains(c: InstalledComponent, text: NonEmptyStr) -> Bool {
   }
 }
 
-// A POLE CLOSES THE WAY ITS READINGS SAY, NOT THE WAY ITS LEGEND SAYS. Live, each of S1's and S2's
-// poles reads a reported zero toward the ON legend and over range on the 2 Mohm range away from it,
-// so each closes toward ON and the report says so for all four. Supplied: the two readings swapped
-// read the pole closing away; the away reading missing, or a value either way, leaves it unread.
 test fn each_pole_closes_toward_the_on_legend() -> Bool {
   let cs = e1_measured.pole_closures
   let poles = flat_map([e1_s1, e1_s2], p => [pole_closure_standing(closures: cs, package: p, pole: 1), pole_closure_standing(closures: cs, package: p, pole: 2)])
@@ -2076,11 +1840,6 @@ fn closure_arm(s: PoleClosureStanding) -> Nat {
   }
 }
 
-// THE K1 IS ITS OWN BOARD. Its readings build its own netlist. As recorded its zeros carry no baseline
-// and join nothing; with a supplied baseline on their range, pin 7 joins one end of its '200' resistor
-// and not its ringed via, pin 22 the point across from it, and pin 21 the beige part's top end, as the
-// E1's pin 21 joins its own. The K1's pin 7 is not the E1's. The K1's readings handed to the E1's graph
-// join nothing and link nothing, and the E1's own netlist holds no K1 join.
 test fn the_k1_is_read_on_its_own_board() -> Bool {
   let k1_live = analysis_net(b: k1_measured)
   let k1 = analysis_net(b: baselined_board(b: k1_measured))
@@ -2100,7 +1859,6 @@ test fn the_k1_is_read_on_its_own_board() -> Bool {
     && !one_node(net: e1, a: k1_pin(pin: "pin 7"), b: k1_200_end)
 }
 
-// A reading from the E1's part across from pin 21 to one of pin 21's neighbours, above the baseline.
 fn beige_apart_from(pin: NonEmptyStr) -> ResistanceObservation {
   let o = pad_to_pin(pin: pin, display: DisplayValue { ohms: 3500, approximate: false })
   ResistanceObservation {
@@ -2109,12 +1867,6 @@ fn beige_apart_from(pin: NonEmptyStr) -> ResistanceObservation {
   }
 }
 
-// THE BIAS SUPPLY IS READ, NOT JUDGED. Live, the E1's part across from pin 21 is reported at zero to
-// it with no baseline recorded, and energized its top end read about 4.86 V, hedged: rendered against
-// pin 21 with its hedge, as a point not joined to the pin, with no window read from it -- no standing
-// says the supply is inside 4.60-5.15 V. With a supplied baseline the point joins the pin but no
-// reading separates it from pins 20 and 22; supplied readings separating it from both drop the
-// access-point caveat and still read no window; the K1, with nothing energized, renders pin 21 unread.
 test fn the_bias_supply_is_rendered_and_no_window_is_read() -> Bool {
   let e1 = carrier_input_reading(layout: e1_promoted)
   let baselined_rs = map(e1_bench_record.resistances, o => baselined(o: o))
@@ -2132,8 +1884,6 @@ test fn the_bias_supply_is_rendered_and_no_window_is_read() -> Bool {
     && carrier_input_reading(layout: k1_promoted).contains("U1_P5 VDD (pin 21, internal-regulator output): unread")
 }
 
-
-// ── THE LOCAL CONTROLS AND THE CARRIER'S PHASES ──────────────────────────────────────────────
 
 fn phase_arm(layout: CarrierLayoutObservation, key: NonEmptyStr) -> Nat {
   match phase_standing_in(layout: layout, key: key) {
@@ -2200,21 +1950,6 @@ fn phase_text_in(layout: CarrierLayoutObservation, key: NonEmptyStr) -> String {
   }
 }
 
-// THE PHASES CLASSIFY FROM THEIR RECORDS, NEVER FROM A FUNCTION. Live, the E1's sixteen recorded phases
-// (nine with the module absent, the all-poles-on state with its indicators unrecorded, the settled
-// state after a J30 tap, and P0 to P3 repeated with the module installed, each naming the module's
-// state in its text)
-// stand as: the S2 bias state INPUT BIAS ONLY (13 mA, not above the 13 mA the carrier drew before any
-// control was moved), the S2 domain state AUXILIARY DOMAIN ACTIVE (38 mA, nothing lit), the S1
-// sequence SEQUENCE TRANSIENT, the settled state CONTROL STEADY, each held bridge BRIDGE HELD and each
-// release RELEASE RECOVERY; the first lit state, photographed with its settling and vector unrecorded,
-// is UNCLASSIFIED. The J68 hold's draw is the confirmed 70 mA; the J30 release's '.94A' renders as
-// typed with both values and picks neither. A finding on the settled phase is established and one on
-// the first lit state is not; no phase by a key not recorded is a finding. Supplied: the domain state's
-// draw lowered to the bias ceiling reads bias only; the settled state with its settling unrecorded is
-// unclassified; a phase not energized is unclassified; and the J68 hold with no bridge recorded would
-// read as a further domain drawing 70 mA with nothing lit, so the bridge, not the dark indicators, is
-// what names it.
 test fn the_carrier_phases_classify_from_their_records() -> Bool {
   let live = e1_promoted
   let arms = phase_arm(layout: live, key: "p0-bias") == 0 && phase_arm(layout: live, key: "p1-s2-domain") == 1
@@ -2289,7 +2024,6 @@ fn bus_volt(t: ElectricalTerminalRef, value: VoltageValue) -> PhaseNodeVoltage {
   PhaseNodeVoltage { at: t, reference: e1_ground_ref, value: value, certainty: StatedPlainly, evidence: supplied_said() }
 }
 
-// Candidate settings that disagree on the voltage establish no source voltage to compare against.
 fn disagreeing_setting() -> SourceSettingStanding {
   SettingOneOf { candidates: [SourceSetting { voltage: volt(count: 48), current_limit: milliampere(count: 100), protection: OverCurrentShutoffArmed }, SourceSetting { voltage: volt(count: 54), current_limit: milliampere(count: 100), protection: OverCurrentShutoffArmed }], basis: "supplied" }
 }
@@ -2298,7 +2032,6 @@ fn settled_with_bus(value: VoltageValue, setting: SourceSettingStanding) -> Carr
   settled_with_bus_readings(values: [value], setting: setting)
 }
 
-// Each value read at the first downstream terminal, as separate touches of it.
 fn settled_with_bus_readings(values: List<VoltageValue>, setting: SourceSettingStanding) -> CarrierLayoutObservation {
   let p3 = e1_phase_named(key: "p3-settled")
   let t = (downstream_terminals(layout: e1_promoted)).first()
@@ -2308,15 +2041,6 @@ fn settled_with_bus_readings(values: List<VoltageValue>, setting: SourceSettingS
   }))
 }
 
-// THE PROTECTED INPUT BUS IS READ ONLY AT THE SWITCHES' DOWNSTREAM TERMINALS, IN THE PHASE. Live, two
-// phases hold readings at Q21_P5's source-role legs, pin 2 first (about 1.7 V against a 48 V source): the all-poles-on
-// state and the settled state after a J30 tap read the bus HELD OFF and establish the finding; every
-// other phase, the settled one included, is unread, and the report says so; current and indicators establish nothing about it. The
-// downstream terminals are Q21_P5's and Q22_P5's source-role pins, from their identification. Supplied
-// in the settled phase with the source at 48 V: 47.5 V at one of them reads the bus ACTIVE and
-// establishes the finding; 1 V reads it held off, also a finding; 53 V, above the source, is
-// INCONSISTENT and no finding, as are 20 V and a near reading beside a low one; the same 47.5 V with
-// the source's setting unrecorded reads nothing; a bound reads nothing.
 test fn the_protected_bus_is_read_only_at_the_downstream_terminals() -> Bool {
   let live = e1_promoted
   let downstream = downstream_terminals(layout: live)
@@ -2356,16 +2080,6 @@ fn j68_point(name: NonEmptyStr) -> ElectricalTerminalRef {
   terminal_ref(component: e1_j68, terminal: name as TerminalIdentity)
 }
 
-// A BRIDGE IS A RECORDED STIMULUS, NOT A RESET; A 0 V POINT IS NOT A GROUND. The J68 transition renders
-// its endpoints, its coupling, its hold and the click with its origin unrecorded; the S1 transition
-// records the move as a move, apart from the state's vector, with the output on; the S1 pole toggled in
-// the domain state and the pole turned off in the settled state each lead back to the same phase. The
-// settled phase carries J68's ten points, five at 1.8 V and five at 0 V, and J30's two as readings at
-// operator-named points, each one of J30's three terminals; none of the 0 V points is one node with
-// J20's return in the live netlist: the one unpowered reading of R2 (57 ohm, 2026-10-21) is a value, not a
-// join, and the zeros at R1 and R5 have no baseline. J30 has three terminals and each
-// DIP package four, two per pole.
-// The report carries the phases under their observed names.
 test fn a_bridge_is_a_recorded_stimulus_and_a_zero_volt_point_is_not_a_ground() -> Bool {
   let live = analysis_net(b: e1_measured)
   let p3 = e1_phase_named(key: "p3-settled")
@@ -2395,22 +2109,6 @@ test fn a_bridge_is_a_recorded_stimulus_and_a_zero_volt_point_is_not_a_ground() 
     && phases_reading(layout: unmeasured_k1()).contains("no carrier phase recorded")
 }
 
-// U49 AND U51 ARE SHIFT REGISTERS, AND A PIN'S DIRECTION IS ITS DATASHEET ROLE. Both identify as TI's
-// SN74LV165APWR from 'LV165A', which credits no MOSFET or controller specification. Which way a net at
-// a U51 pin runs is read from the pin: 3 and 11 are read by the part, 7 and 9 driven by it, 1, 2 and
-// 15 controls or clocks into it, 8 and 16 its supply or return, 17 no pin at all; Q300, a marking
-// candidate, has no pin roles to read.
-// A specimen's body is what the bench probed, named by the position counted on it. A manufacturer's
-// numbering is a fact about the PART: a consumer reaches it through the identification, and when an
-// identification is only a candidate those names become unavailable -- the refusal the model already
-// implements for pin roles. The terminal LIST is different: it sits on the specimen row, so writing a named
-// part's numbering onto it makes the datasheet a second authority for what the specimen is. That is what
-// happened three times: sixteen HTSSOP-28 pin names on U49 and U51, and twenty-nine LM5066I terminal names on
-// K1's U1_P5, each copied from carrier.dag onto a specimen whose bench had probed eight positions, none, and
-// two respectively. The check looks at EVERY row the identification arm names -- IdentifiedByMarking,
-// MarkingSharedByMakers and MarkingCandidate alike -- because the failure was a candidate wearing its
-// candidate row's numbering, and a guard that consulted only identified_row(c) would have gone quiet at the
-// exact moment the defect appeared.
 fn rows_the_identification_names(c: InstalledComponent) -> List<ElectronicComponentRow> {
   match c.identification {
     IdentifiedByMarking { row, observation: _ } => [row]
@@ -2431,15 +2129,6 @@ fn body_wears_a_named_parts_numbering(c: InstalledComponent) -> Bool {
         && all(c.terminals, x => any(map(numbered_pins(row: r), n => pin_number_name(number: n)), t => (x as String) == (t as String))))
 }
 
-// THE OTHER HALF, and the half the carriers exist to make checkable: a body that matches a named part's
-// numbering is refused UNLESS the bench itself established that body -- the leads it counted on the
-// body, or the positions a probe touched. The justification is read from the board's own observation
-// carriers (product.electrical.identification's ObservedLeadCount and ObservedProbedPosition), selected
-// by component identity, so the datasheet is never its own authority. A body with no carrier row and no
-// probes cannot be justified this way and stays refused, which is the point: the only way a body of a
-// datasheet's size survives is by being OBSERVED at that size. Bodies whose names are not a datasheet
-// numbering at all -- a connector housing's own rows, a bead's "top end" and "bottom end" -- never reach
-// this test, because the guard asks the question only of a body that already matches a named row.
 fn body_is_justified(c: InstalledComponent, probes: List<NonEmptyStr>, counted: List<ObservedLeadCount>) -> Bool {
   let body = map(c.terminals, t => (t as String))
   (count(counted) > 0
@@ -2456,9 +2145,6 @@ fn body_is_justified(c: InstalledComponent, probes: List<NonEmptyStr>, counted: 
 
 
 test fn a_specimens_body_is_what_was_probed_and_not_a_named_parts_numbering() -> Bool {
-  // Every specimen on both boards: a body may be the leads counted on it or the positions probed on it,
-  // never the numbering of a row its identification names. RED on a tree where a body is sized from a
-  // datasheet, because the carriers that justify a body are the only thing that lets a matching size pass.
   all(e1_promoted.components,
     c => !body_wears_a_named_parts_numbering(c)
       || body_is_justified(c, probes: e1_probed_positions(c: c.component), counted: e1_lead_count_rows(c: c.component)))
@@ -2467,12 +2153,6 @@ test fn a_specimens_body_is_what_was_probed_and_not_a_named_parts_numbering() ->
         || body_is_justified(c, probes: k1_probed_positions(c: c.component), counted: k1_lead_count_rows(c: c.component)))
 }
 
-// Two controls on the guard itself, because a guard nobody can show firing is a guard that has silently
-// stopped meaning anything. The first proves the candidate arm is consulted: U55 stands today as a
-// MarkingCandidate, and if rows_the_identification_names returned nothing for that arm the main check would
-// have gone quiet at the moment the defect appeared -- which is how the first version of this guard was
-// wrong. The second proves size alone does not trip it: J20 carries a long terminal list from its own housing
-// rows, as many positions as some other part's pin table, and must stay unflagged.
 test fn the_guard_consults_a_candidates_named_row_and_ignores_size_alone() -> Bool {
   all(component_of(layout: e1_promoted, c: e1_u55), c =>
         match c.identification {
@@ -2481,10 +2161,6 @@ test fn the_guard_consults_a_candidates_named_row_and_ignores_size_alone() -> Bo
           _ => false
         })
     && all(component_of(layout: e1_promoted, c: e1_j20), c =>
-        // Non-empty, so the control is not vacuous, and unflagged. The old claim here was that J20 carries
-        // more than twenty terminals -- a number I had not measured, which is the same failure this whole
-        // exercise exists to stop. J20's terminals come from its own housing rows, not from any part table,
-        // and it names no row in its identification, so size alone cannot trip the guard.
         count(c.terminals) > 0 && !body_wears_a_named_parts_numbering(c: c))
 }
 
@@ -2494,9 +2170,6 @@ test fn u49_and_u51_are_shift_registers_with_pin_roles() -> Bool {
     && all(parts, c => match identification_text(i: c.identification) { Absent => false, Present { value: t } => t.contains("Texas Instruments Incorporated SN74LV165APWR, from the marking 'LV165A / 2BK G4 / AECQ'") })
     && all(parts, c => match mosfet_of(c: c) { Absent => true, Present { value: _ } => false })
     && all(parts, c => match controller_of(c: c) { Absent => true, Present { value: _ } => false })
-    // What the bench probed, not what the datasheet numbers: eight counted positions on U51, and nothing on
-    // U49, where no probe was ever put. TI numbers sixteen pins on the SN74LV165A; that is the part's fact and
-    // a consumer reaches it through identified_row(c), so it cannot be what makes this body sixteen-wide.
     && all(component_of(layout: e1_promoted, c: e1_u49), c => count(c.terminals) == 0)
     && all(component_of(layout: e1_promoted, c: e1_u51), c => count(c.terminals) == count(e1_u51_probed_pins))
     && finding_holds(layout: e1_promoted, f: ComponentIdentified { component: e1_u51 })
@@ -2549,19 +2222,6 @@ fn supplied_pin8_standing(rs: List<ResistanceObservation>) -> PairRangeStanding 
   pair_range_standing(os: rs, a: e1_q300_lead_b, b: e1_u51_pin(n: "pin 8"))
 }
 
-// Q300'S LEAD B REACHES U51 THROUGH A JUNCTION, NOT A JOIN. Live, fourteen readings: the pin 8 pair is
-// valued on three recorded ranges, 600 to 20000 ohm, so it reads MOVING WITH THE RANGE; the pair to J20's
-// black lead is valued on one recorded range only (R4's range was not recorded); no U51 pin is one node
-// with Q300's lead b in the live netlist; the report carries both standings. U55 is installed with eight
-// terminals and its marking unresolved, the bare footprint below it with two. Supplied on the pin 8
-// pair: 1000 and 1100 ohm on two ranges hold; 1000 and 2001 move, 1000 and 2000 do not (the factor is
-// two, exclusive); a value with its range unrecorded is not counted, so one valued range reads as one;
-// an auto-ranging value is a value with no range, so it neither counts as a range nor moves the extrema
-// (100 ohm on two recorded ranges beside 1000 ohm auto-ranging holds at 100), and a pair valued only
-// while auto-ranging has no reading on a recorded range; no readings read nothing. U55 is a sixteen-terminal MarkingCandidate for TI's SN74AVC4T774 (RSV): it
-// credits no identified row, and its pins read under the candidate pinout, said so: 13 VCCB and 16 DIR2
-// are supply and control, 7 OE control, 12 B1 and 1 A1 the two ends of channel 1, 17 no pin; U51
-// carries no translator row.
 test fn q300_lead_b_reaches_u51_through_a_junction_not_a_join() -> Bool {
   let live = analysis_net(b: e1_measured)
   let rs = e1_measured.bench.resistances
@@ -2599,16 +2259,6 @@ test fn q300_lead_b_reaches_u51_through_a_junction_not_a_join() -> Bool {
     && range_arm(s: supplied_pin8_standing(rs: [])) == 3
 }
 
-// U500 MEETS THE GATE NETWORK AT ONE CONTACT. Live, seventeen front-side readings (the pad above U500 to
-// the return and to Q300's lead b each read with the probes each way: DIRECTIONAL, a junction path; the
-// U500 contact pair one way only; supplied 500 / 540 alike, 500 / 560 directional, nothing unread) (the withdrawn 400 ohm
-// kept hedged and moving beside the 800 ohm that replaced it): exactly one of U500's
-// eight contacts reads at or below 500 ohm from Q300's lead b on the 2k range (the upper-right, where the
-// trace from the 500 ohm pad arrives), three at or below 800 (adding the ground contact and nothing
-// else), six valued in all; the ground contact's '0.00' to J20's black lead is a zero without a baseline
-// and joins nothing in the live netlist; U500, U43 and Y50 are installed with eight, six and four
-// terminals and no identified row; the report carries the count and the contact. Supplied: a copy of the
-// readings with the lower-right contact at 500 ohm counts two.
 test fn u500_meets_the_gate_network_at_one_contact() -> Bool {
   let live = analysis_net(b: e1_measured)
   let rs = e1_measured.bench.resistances
@@ -2642,15 +2292,6 @@ test fn u500_meets_the_gate_network_at_one_contact() -> Bool {
     && carrier_input_reading(layout: e1_promoted).contains("On the front, 1 of U500's contacts read at or below 500 ohm from Q300 lead b on the 2k range (upper-right contact), against 800 ohm to its ground contact")
 }
 
-// U55 READS AS THE CANDIDATE PREDICTS, AND ITS CONTROL AND SUPPLY PINS SIT 500 OHM FROM THE GATE. Live,
-// sixteen U55 readings: pins 14, 15 and 16 and no other read at or below 500 ohm from Q300's lead b
-// (VCCA, DIR1, DIR2 under the candidate pinout), pin 13 at 1200 joins them at that ceiling, the eight
-// data ports are hedged values of 1500 and pin 13 to its capacitor a hedged 500; the right bare pad reads
-// over range to pins 5 to 8 and joins none; J3 and J4 are installed; U3 is a six-lead part on the back below
-// Q300 and Q301, and the one named reference, its lower-right lead at 500 ohm, is a row that joins nothing
-// (the cluster statement is evidence, not a row); pin 14's '0.00' to the left capacitor's near end, pin 8's 'ground' and the left bare pad's '0ohm' to pin 6 are
-// zeros without a baseline and join nothing in the live netlist; the report carries the count and the
-// pins. Supplied: pin 13 at 500 ohm makes four.
 test fn u55_control_and_supply_pins_sit_near_the_gate() -> Bool {
   let live = analysis_net(b: e1_measured)
   let rs = e1_measured.bench.resistances
@@ -2675,12 +2316,6 @@ test fn u55_control_and_supply_pins_sit_near_the_gate() -> Bool {
     && all(component_of(layout: e1_promoted, c: e1_u3), c => count(c.terminals) == 6) && count(component_of(layout: e1_promoted, c: e1_u3)) == 1
 }
 
-// U4 (2026-10-21): the heatsink lifted, its marking reads Intel's Cyclone 10 GX 10CX085YF672E6G with the
-// Intel logo, an identified row carrying a programmable-logic specification: volatile configuration,
-// eight schemes (the handbook's Table 69, read directly 2026-11-13), CONF_DONE named; the report says what it is and names CONF_DONE as where whether it is
-// doing anything is read. The thermal pad tore and the refit was reported without naming the interface,
-// recorded as an alteration whose applied interface is InterfaceUnstated and rendered as such. Supplied: the same layout without U4's row
-// renders the not-a-component text, so the report reads the row, not the designator.
 test fn u4_reads_as_a_cyclone_10_gx_fpga() -> Bool {
   let rows = component_of(layout: e1_promoted, c: e1_u4)
   let without = layout_with(base: e1_promoted, components: filter(e1_promoted.components, c => !component_identity_eq(a: c.component, b: e1_u4)), measured: e1_promoted.measured, input: e1_promoted.input)
@@ -2709,12 +2344,6 @@ test fn u4_reads_as_a_cyclone_10_gx_fpga() -> Bool {
     && alterations_text(layout: without).contains("U4 had a thermal pad removed")
 }
 
-// U5_2 (2026-10-21): below U4, the Microchip logo over 'CEC1736', an identified row whose root-of-trust
-// specification lists secure boot, so the report says U4's configuration has its release as a condition;
-// the RW251 BGA is one of three Micron-format BGAs beside it, unresolved, its designator unread. Energized and settled, two videos were
-// measured frame by frame: DS1_2 blinks on 1010 ms, off 1480 ms and DS6 on 1360 ms, off 1320 ms, DS5
-// lit throughout; exactly two indicators blink, and the report renders the timing. Supplied: the same
-// layout without U5_2's row renders the not-a-component text.
 test fn u5_2_is_a_root_of_trust_and_two_indicators_blink_on_measured_periods() -> Bool {
   let rows = component_of(layout: e1_promoted, c: e1_u5_2)
   let without = layout_with(base: e1_promoted, components: filter(e1_promoted.components, c => !component_identity_eq(a: c.component, b: e1_u5_2)), measured: e1_promoted.measured, input: e1_promoted.input)
@@ -2738,12 +2367,6 @@ test fn u5_2_is_a_root_of_trust_and_two_indicators_blink_on_measured_periods() -
     && phase_text_in(layout: e1_promoted, key: "p3-settled").contains("DS5 red or amber lit throughout a 15 s video")
 }
 
-// The three flashes (2026-10-21): Micron's decoder maps RW188 to MT25QU01G and RW251 to MT25QU02G, so
-// U3_2 and U2_2 are identified 1 Gbit rows and the third BGA a 2 Gbit row, all four-lane; the report
-// lists them by capacity and says which image each holds is unread. J24 is a component. U4's row now
-// names its unconfigured pins' state as the nIO_PULLUP strap's choice, INIT_DONE as user mode's signal
-// and VCCBAT as a reset condition, and the report says so. Supplied: a layout without U2_2 renders the
-// not-a-component text for it alone.
 fn flash_capacity_of(c: ComponentInstanceIdentity) -> Nat {
   match installed(layout: e1_promoted, c: c) {
     Present { value: x } => match identified_row(c: x) { Present { value: row } => match row.specification { SerialFlashSpec { flash } => flash.capacity_mbit, _ => 0 }, Absent => 0 }
@@ -2763,11 +2386,6 @@ test fn the_island_flashes_decode_to_two_1gbit_and_one_2gbit() -> Bool {
     && u4_configuration_text(layout: e1_promoted).contains("holds until VCCBAT is present")
 }
 
-// J24 (2026-10-21): ten named positions, one keyed; ten readings to J20's black lead on the 2k range,
-// eight valued (405 to 485 ohm) and two over range, polarity unrecorded, no baseline, so none joins the
-// return in the live netlist; the pitch is a photographic measurement the report renders with its
-// basis; DS1_2's one side to U104's inner middle pin is a zero without a baseline that joins nothing.
-// Supplied: a layout without J24's row renders the not-a-component text.
 test fn j24_is_named_measured_and_reads_no_return() -> Bool {
   let live = analysis_net(b: e1_measured)
   let without = layout_with(base: e1_promoted, components: filter(e1_promoted.components, c => !component_identity_eq(a: c.component, b: e1_j24)), measured: e1_promoted.measured, input: e1_promoted.input)
@@ -2786,11 +2404,6 @@ test fn j24_is_named_measured_and_reads_no_return() -> Bool {
     && count(component_of(layout: e1_promoted, c: e1_u104)) == 1
 }
 
-// J68 (2026-10-21, labelled positions): ten readings to the return on the 2k range, polarity
-// unrecorded, no baseline: R1 and R5 zeros that join nothing, R3, R4 and L4 over range, R2 57 ohm,
-// L1 937, L2 538, L3 and L5 both 1153; the report says which positions are zero and open, that L3 and
-// L5 read alike, and names Intel's JTAG layout as the candidate. Supplied: L5's value changed to 1000
-// makes the pair read unalike.
 fn j68_value_at(n: NonEmptyStr) -> Nat {
   match (filter(e1_j68_resistances, o => terminal_ref_equal(a: o.first, b: j68_point(name: n)))).first() {
     Present { value: o } => match valued_ohms(o: o) { Present { value: v } => v, Absent => 0 }
@@ -2811,12 +2424,6 @@ test fn j68_reads_in_the_shape_of_a_jtag_header() -> Bool {
     && carrier_input_reading(layout: e1_promoted).contains("a candidate the powered re-read decides")
 }
 
-// J68's standing as a JTAG header is derived: with the ten unpowered readings it is a candidate by its
-// resistance fingerprint, since no powered re-read under the labelled positions and no chain scan exist;
-// supplied a labelled powered set with R1 and R5 at 0 V and R2 at 1.8 V it becomes corroborated, and
-// with a chain scan on top of that functionally identified; with R5 written as a value the fingerprint
-// is absent. The report says what stage it is at and that no bridge goes between its positions again;
-// the 2026-10-20 powered map's rows carry the orientation dispute as a hedge.
 test fn j68_jtag_standing_is_derived_from_the_readings() -> Bool {
   let rs = e1_measured.bench.resistances
   let powered = [e1_j68_disputed_volt(point: "R1", millivolts: 0), e1_j68_disputed_volt(point: "R5", millivolts: 0), e1_j68_disputed_volt(point: "R2", millivolts: 1800)]
@@ -2839,11 +2446,6 @@ test fn j68_jtag_standing_is_derived_from_the_readings() -> Bool {
     && all(flat_map(e1_phase_named(key: "p3-settled"), p => p.node_voltages), v => match v.certainty { StatedHedged { verbatim: _ } => true, StatedPlainly => false })
 }
 
-// The K1 (2026-10-21): two recorded states, 13 mA with lamps unread and 40 mA with every pole toward ON
-// and no lamp, one transition between them; the 40 mA state classifies as the auxiliary domain (the
-// K1 has no recorded source draws, so its bias ceiling is zero and 13 mA with lamps unread stays
-// unclassified); J68's six requested positions read 0 V there, R2 among them, where the E1's labelled
-// set holds R2 at 1.8 V. Supplied: the K1's R2 at 1.8 V makes the two carriers agree, which they do not.
 fn node_mv(v: PhaseNodeVoltage) -> Nat {
   match v.value { ReadAbout { value } => millivolt_count(v: value), ReadBelow { bound: _ } => 0 }
 }
@@ -2860,11 +2462,6 @@ test fn the_k1_reaches_the_auxiliary_domain_with_no_jtag_reference() -> Bool {
     && carrier_input_reading(layout: k1_promoted).contains("k1-all-poles-on")
 }
 
-// The pads of the three inductors beside U4 separate the carriers at the converter level: on the K1 at
-// 40 mA one converter reads a few volts and two read 0 V, and on the E1 settled those two read 3.2 V and
-// 0.94 V; the two stimuli that move the E1 (a J30 tap, S1's pole 2) are recorded on the K1 as transitions
-// that change nothing. Red when the K1's 2R2 is given the E1's 0.94 V, or when a recorded no-change
-// transition loses its unchanged draw.
 fn pad_mv(volts: List<PhaseNodeVoltage>, c: ComponentInstanceIdentity, pad: NonEmptyStr) -> List<Nat> {
   map(filter(volts, v => terminal_ref_equal(a: v.at, b: terminal_ref(component: c, terminal: pad as TerminalIdentity))), v => node_mv(v: v))
 }
@@ -2898,10 +2495,6 @@ test fn the_k1_shows_one_of_three_inductor_outputs_where_the_e1_shows_all_three(
     && carrier_input_reading(layout: k1_promoted).contains("'k1-all-poles-on' -> 'k1-after-j30-tap' on")
 }
 
-// The second incident on the E1 is a row with its own key, and every reading taken after it carries
-// that key in its order: the nearest 4R7's two pads at zero to the return where the K1's reads about
-// 4 kohm, and the three inductors whole pad to pad. Red when a post-short reading drops the incident
-// from its order, or when the incident leaves the bench record.
 fn after_both_incidents(o: ResistanceObservation) -> Bool {
   match o.order {
     AfterIncidents { keys } => any(keys, k => k == e1_inductor_short_incident.key) && any(keys, k => k == e1_bridge_incident.key)
@@ -2929,13 +2522,6 @@ test fn the_inductor_short_is_an_incident_and_its_readings_follow_it() -> Bool {
     && count(component_of(layout: e1_promoted, c: e1_u100)) == 1
 }
 
-// THE NEAR-4R7 CONVERTER IS IDENTIFIED ON THE K1, A CANDIDATE ON THE E1, AND READ PIN BY PIN AGAINST
-// ITS ROW. The K1's part reads 'BDFP 528', MPS's code for the MP2333CGTL, so its row is credited; the
-// E1's reads 'DFP 528' with the first glyph unread, so it is a candidate and credits nothing. The pins
-// read are an identity join against the row's pins, each with one reading to the board's return on the
-// auto-ranging meter and its first point typed as inferred (the operator's label stands for a pin
-// through the row's order): drop the SW reading and the join fails. The E1's SW reading kept moving and
-// is hedged, the K1's is a value, and the hypothesis the readings feed is rendered beside the others.
 fn converter_reads_at(rs: List<ResistanceObservation>, c: ComponentInstanceIdentity, p: RegulatorPin) -> List<ResistanceObservation> {
   filter(rs, o => terminal_ref_equal(a: o.first, b: terminal_ref(component: c, terminal: pin_terminal_name(number: p.number, name: p.name) as TerminalIdentity)))
 }
@@ -3011,11 +2597,6 @@ test fn the_converter_is_read_pin_by_pin_against_its_row() -> Bool {
   identified && complete && sw_e1 && sw_k1 && bst && in_records && u100 && reported
 }
 
-// A LIFTED PART'S FOOTPRINT IS ITS OWN STATE. The K1's and the E1's bare footprints are components of their
-// own with eight pad terminals, unpopulated, and every reading at them is ordered after that carrier's lift;
-// no footprint reading sits at a lead's identity, so the intact board's readings and the bare footprint's
-// never share a terminal. The K1's footprint reads VIN to SW at about VIN's and SW's paths to the return in
-// series, and EN's figures are hedged because their unit was inferred.
 fn after_key(o: ResistanceObservation, key: NonEmptyStr) -> Bool {
   match o.order { AfterIncidents { keys } => any(keys, k => k == key), BetweenIncidents { after, before: _ } => any(after, k => k == key), BeforeIncidents { keys: _ } => false, OrderUnrecorded { relative_to: _ } => false }
 }
@@ -3048,10 +2629,6 @@ test fn a_lifted_parts_footprint_is_its_own_state() -> Bool {
   rows && ordered && figures && separation
 }
 
-// EACH BOARD NAMES THE NVIDIA REVISION IT WAS BUILT TO, AND ITS OWN LABEL HOLDS IT THERE. Both boards
-// read as their recorded revisions (extdeps.nvidia.p4261), the K1's label and PCB print only from the
-// received board, never the listing; the E1 recorded against the K1's revision is contradicted by its
-// own label, and the rendered label carries the revision and its uncited standing.
 fn with_revision(base: CarrierLayoutObservation, revision: P4261AssemblyRevision) -> CarrierLayoutObservation {
   CarrierLayoutObservation { ambiguous_designators: [],
     asset: base.asset,
@@ -3147,10 +2724,6 @@ fn is_unread_on_board(s: AssemblyRevisionStanding) -> Bool {
   }
 }
 
-// THE STANDING CLAIMS ONLY WHAT WAS READ. Over the K1's own markings: label and PCB print both read is
-// the full reading; the label alone or the PCB print alone is a partial one that names only what it
-// read; the seller's listing labels alone, or nothing, leave the board unread; and a received-board
-// marking that disagrees wins over agreeing ones whether it comes first or last.
 test fn each_board_names_its_nvidia_revision_and_its_label_holds_it() -> Bool {
   let k1 = k1_promoted.markings
   let other_pcb = PcbCode { code: "180-14261-DAAF-B00", printed_beside: Absent, evidence: k1_label_photo }
@@ -3174,12 +2747,6 @@ test fn each_board_names_its_nvidia_revision_and_its_label_holds_it() -> Bool {
     && carrier_label_text(layout: with_revision(base: e1_promoted, revision: p4261_k1)).contains("CONTRADICTS")
 }
 
-// A CANDIDATE IS NOT AN IDENTIFICATION, WHATEVER ITS TEXT. The E1's near converter carries a
-// MarkingCandidate (MP2333CGTL from 'DFP 528') whose rendered text exists and names the part; the
-// public "component identified" finding stays open on it, because the finding decides on the
-// identification's arm (product.electrical.identification identification_established), never on
-// whether text renders. A part identified by its marking (C10) and one whose marking several makers
-// share (D2) are identified; an unresolved third can is not.
 test fn a_candidate_marking_is_not_an_identification() -> Bool {
   let near = component_of(layout: e1_promoted, c: e1_converter_near)
   count(near) == 1
@@ -3208,7 +2775,6 @@ fn beeps_graph(b: MeasuredBoard) -> ReachabilityGraph {
   }
 }
 
-// One selection's readings, or none when the selection is refused.
 fn selected(b: MeasuredBoard, keys: List<NonEmptyStr>, module: ModuleState) -> StateReadings? {
   match board_after(b: b, keys: keys, module: module) {
     Absent => Absent
@@ -3225,7 +2791,6 @@ fn refused(b: MeasuredBoard, keys: List<NonEmptyStr>, module: ModuleState) -> Bo
 }
 
 
-// The E1 with one supplied unpowered reading added, of the given order and module configuration.
 fn e1_with_reading(order: ReadingOrder, module: ModuleState) -> MeasuredBoard {
   let o = pad_to_pin(pin: "pin 8", display: DisplayValue { ohms: 3500, approximate: false })
   let r = ResistanceObservation {
@@ -3240,7 +2805,6 @@ fn e1_with_reading(order: ReadingOrder, module: ModuleState) -> MeasuredBoard {
   }
 }
 
-// The E1 with its converter lift recorded as refitted: one event for two changes.
 fn e1_lift_refitted() -> MeasuredBoard {
   let b = e1_measured
   MeasuredBoard {
@@ -3294,10 +2858,6 @@ fn n_other_configuration(b: MeasuredBoard, keys: List<NonEmptyStr>, module: Modu
 }
 
 
-// A POWERED BRIDGE INSPECTED WITHOUT DAMAGE STILL DIVIDES THE BOARD. The E1's beeps (before the probe
-// bridge) are the intact board's and none of its resistances is; its resistances read after the
-// bridge are the after-bridge board's and none of its beeps is. The input switches' voltages, of
-// unrecorded order against that bridge, are retained and counted, and fall in neither state.
 test fn an_inspected_bridge_still_divides_the_board() -> Bool {
   let unrecorded = count(filter(e1_measured.bench.voltages, o => order_is_unrecorded(o: o.order)))
   unrecorded > 0
@@ -3310,12 +2870,6 @@ test fn an_inspected_bridge_still_divides_the_board() -> Bool {
     && match e1_bridge_incident.inspection { NoDamageSeen { looked_at: _ } => true, _ => false }
 }
 
-// A READING IS PLACED ONLY WHERE ITS ORDER IS STATED AND ITS EVENTS RESOLVE. A supplied reading naming a
-// misspelled event, or the K1's lift on the E1, is counted unresolved by every selection and joins
-// none; one ordered only after the bridge (silent on the short and the lift), or only before the
-// bridge (silent on the rest), is counted uncovered and joins none -- never the intact board. Stated
-// against every dividing event, it joins its state. A selection naming the K1's lift on the E1, or a
-// removal recorded as refitted, is refused.
 test fn a_reading_is_placed_only_where_its_order_is_stated() -> Bool {
   let base_mid = resistances_in(b: e1_measured, keys: bridged_keys(), module: ModuleRemoved)
   let base_intact = resistances_in(b: e1_measured, keys: intact_keys(), module: ModuleRemoved)
@@ -3337,10 +2891,6 @@ test fn a_reading_is_placed_only_where_its_order_is_stated() -> Bool {
     && refused(b: e1_lift_refitted(), keys: [e1_bridge_incident.key, e1_inductor_short_incident.key, e1_u10p2_lift.key], module: ModuleRemoved)
 }
 
-// ONE HISTORY, TWO CONFIGURATIONS, TWO SELECTIONS. A supplied reading of the after-bridge board with the
-// module seated joins the module-seated selection alone, and the module-removed selection counts it as
-// another configuration; a module unrecorded matches neither. The K1, whose module is unrecorded, has
-// no module-removed reading at all.
 test fn a_selection_matches_one_module_configuration() -> Bool {
   let seated = ModuleInstalled { asset: gh200_dv5_b }
   let with_seated = e1_with_reading(order: mid_order(), module: seated)
@@ -3356,10 +2906,6 @@ test fn a_selection_matches_one_module_configuration() -> Bool {
     && resistances_in(b: k1_measured, keys: intact_keys(), module: ModuleUnrecorded) > 0
 }
 
-// THE AFTER-LIFT READINGS ARE KEPT, IN THEIR OWN STATE. On the E1 the readings after the converter's lift
-// (its footprint and the rail's about 1 ohm) are the after-bridge-short-and-lift board's, and none sits
-// in the intact, after-bridge or after-short selections; on the K1 the footprint readings its lift
-// precedes are the after-lift board's and not the intact one's.
 test fn the_after_lift_readings_are_kept_in_their_own_state() -> Bool {
   let lifted = count(filter(e1_measured.bench.resistances, o => after_key(o: o, key: e1_u10p2_lift.key)))
   let k1_lifted = count(filter(k1_measured.bench.resistances, o => after_key(o: o, key: k1_u10p2_lift.key)))
@@ -3399,10 +2945,6 @@ fn fused_readings(l: CarrierLayoutObservation) -> List<ContinuityObservation> {
   }
 }
 
-// CONNECTIVITY IS READ UNPOWERED, ON EVERY PATH. The E1's beeps establish J20's polarity and place D2
-// across the input. The same beeps recorded as read on an energized board are kept in the selection
-// but establish neither, on the graph path as on the netlist; and re-recording only the fused-side
-// beeps as energized leaves the unpowered remainder unable to complete the fused path.
 test fn connectivity_is_read_unpowered_on_every_path() -> Bool {
   let fused = fused_readings(l: e1_promoted)
   let all_energized = e1_with_continuity(cs: map(e1_measured.continuity, o => energized(o: o)))
@@ -3421,7 +2963,6 @@ test fn connectivity_is_read_unpowered_on_every_path() -> Bool {
     && !polarity_holds(l: fused_energized) && all(placement_of(layout: fused_energized, c: e1_d2), s => !placed_d2(s: s))
 }
 
-// The E1 with its probe bridge recorded under the K1's asset, its key unchanged.
 fn e1_bridge_owned_by_k1() -> MeasuredBoard {
   let b = e1_measured
   MeasuredBoard {
@@ -3434,9 +2975,6 @@ fn e1_bridge_owned_by_k1() -> MeasuredBoard {
   }
 }
 
-// AN EVENT OF ANOTHER BOARD DOES NOT DIVIDE THIS ONE. With the E1's bridge recorded as the K1's, its key
-// unchanged, no E1 selection may name it, and every E1 reading ordered against it -- every beep, every
-// after-bridge resistance -- is counted unresolved and joins no state, the intact one included.
 test fn an_event_of_another_board_does_not_divide_this_one() -> Bool {
   let moved = e1_bridge_owned_by_k1()
   let after_bridge = resistances_in(b: e1_measured, keys: bridged_keys(), module: ModuleRemoved)
@@ -3456,10 +2994,6 @@ fn receipt_named(s: CitedFigureStanding, module_path: String, decl_name: String)
   }
 }
 
-// NVIDIA'S REVISION ROWS ARE SUPPORTED BY THE BOARD BUILT TO THEM, AND BY NOTHING ELSE. Each revision's
-// standing is minted from its own board's records (product.p4261.evidence): E1 from the E1's, K1 from
-// the K1's. Bound the other way round, or with the PCB print or the label removed, the same authentic
-// photographs support nothing.
 test fn nvidia_revision_rows_are_supported_only_by_their_own_board() -> Bool {
   let e1 = p4261_e1_layout.markings
   receipt_named(s: p4261_e1_revision_standing(), module_path: "product.p4261.e1_b", decl_name: "p4261_e1_layout")
@@ -3471,13 +3005,6 @@ test fn nvidia_revision_rows_are_supported_only_by_their_own_board() -> Bool {
     && !revision_supported(revision: p4261_e1, specimen: with_markings(base: p4261_e1_layout, markings: filter(e1, m => !is_label_marking(m: m))))
 }
 
-// THE BOARDS AS THE TESTS BELOW CONSUME THEM. Old: every row the E1 and K1 transcribed was an IdentifiedByMarking
-// literal. New: the arm is minted only by identify_by_marking, so a row whose frame and box the roster does not
-// attribute to its part (the unboxed readings, the prose-boxed readings, K1's empty roster) is a MarkingCandidate.
-// A test of what an IDENTIFIED part does (a bound, a switch, a pin role, a decode) takes the board with those
-// same rows identified through the one constructor -- same subjects, rows, seen and terminals, identification
-// the only difference. E1: exactly the 6 rows measured as demoted (the_six_demoted_rows_are_exactly_the_candidates);
-// the other 31 are identified on the real board and are not touched. K1: all four, its roster being empty. And the tests that follow the promoted ones state what the REAL board now says.
 fn promoted(c: InstalledComponent, ids: List<NonEmptyStr>, vars: List<ComponentInstanceIdentity>) -> InstalledComponent {
   match c.identification {
     MarkingCandidate { row: row, marking: marking, discriminator: _ } =>
@@ -3500,17 +3027,11 @@ data k1_promoted: CarrierLayoutObservation = layout_with(
   measured: p4261_k1_layout.measured,
   input: p4261_k1_layout.input)
 
-// WHAT THE REAL E1 SAYS OF THE ROWS THE ROSTER DOES AND DOES NOT ATTRIBUTE. U49 and U51 are identified through
-// the roster: SD frame p122 (sd122) boxes each part separately and the roster attributes each box to its
-// designator, so their pin roles are read and ComponentIdentified holds for U51. C10_P5, Q21_P5 and U4 are
-// not: each stays a candidate, its identification is not established, and the finding is open. The promoted
-// twins above keep exercising what an identified part does for those.
 test fn the_real_e1_refuses_what_it_cannot_attribute() -> Bool {
   let real_parts = concat(component_of(layout: p4261_e1_layout, c: e1_u49), component_of(layout: p4261_e1_layout, c: e1_u51))
   count(real_parts) == 2
     && all(real_parts, c => identification_established(i: c.identification))
     && finding_established(j: judge_finding(layout: p4261_e1_layout, f: ComponentIdentified { component: e1_u51 }))
-    // C10_P5 was refused here until 2026-11-09; it now cites the roster's boxed atlas frame sd123 and is established.
     && finding_established(j: judge_finding(layout: p4261_e1_layout, f: ComponentIdentified { component: e1_c10 }))
     && !finding_established(j: judge_finding(layout: p4261_e1_layout, f: ComponentIdentified { component: e1_u4 }))
     && register_pin_direction_text(layout: p4261_e1_layout, c: e1_u51, number: 3).contains("is READ by the part")

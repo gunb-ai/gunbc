@@ -11,8 +11,6 @@ import std.effect_grant { Read, Write, Execute }
 import gunbc.managed_directory { ManagedDirectory, DirectoryDependent, EntriesUnmanaged, srv1_dashboard_service_principal }
 import gunbc.ownership { Ensured }
 
-// Both authorities derive from the same host placement. A fixture key store
-// cannot be paired with the production request directory by a caller.
 data revision_request_store_member: NonEmptyStr = "revision-job/requests"
 
 fn revision_request_store_path(tree: HostStateTree) -> NonEmptyStr {
@@ -33,7 +31,6 @@ fn revision_request_context(tree: HostStateTree) -> Result<RevisionRequestContex
     admission: listed_slot_store(member: revision_request_store_member as String, root: revision_request_store_path(tree: tree)))
 }
 
-// The request store's admission, supplied so a witness can hand each arm in hermetically.
 fn revision_request_context_admitted(keys: RequestApiKeyStore, admission: SlotStoreAdmission) -> Result<RevisionRequestContext, String> {
   match admission {
     SlotStoreAbsent { member: m, root: r } => Err { value: slot_store_absent_detail(member: m, root: r) }
@@ -57,8 +54,6 @@ fn revision_request_store_directory(tree: HostStateTree) -> ManagedDirectory {
     path: revision_request_store_path(tree: tree) as String as FilePath)
 }
 
-// Install these siblings together. Only pending is watched; all stages, history,
-// results, done and stall records live outside that level-triggered population.
 fn revision_request_store_directories(tree: HostStateTree) -> List<ManagedDirectory> {
   let root = revision_request_store_path(tree: tree)
   concat([revision_request_store_directory(tree: tree)], host_request_directory_members().map(member =>

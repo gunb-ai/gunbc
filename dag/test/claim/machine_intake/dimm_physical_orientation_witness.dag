@@ -26,9 +26,6 @@ import gunbc.machine_intake.mtcollins1_physical_orientation { mtcollins1_placeme
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE FIGURE IS SELECTED BY BOARD AND ONLY A CITED BOARD HAS ONE. Mt. Collins resolves to its Getting
-// Started Guide figures; the Mt. Jade board (bound by name only, so a figure is refused) and an ASRock Rack
-// ALTRAD8UD (unbound) have no figure modeled in this repository, so each refuses with its own lookup.
 test fn w_only_a_board_with_a_cited_figure_selects_one() -> Bool {
   let collins = match baseboard_dimm_figure(board: observed_board_authority(observation: collins_fru_read)) {
     BaseboardDimmFigureOf { board: b, figure: f } => b == mt_collins_board_authority && match f { MtCollinsGettingStartedGuideFigures { guide: _ } => true }
@@ -93,20 +90,11 @@ fn observed_as(o: BmcAccessObservation, board: BoardFruObservation) -> BmcAccess
   }
 }
 
-// THE REAL ROUTE: the mtcollins1 row of gunbc.host.managed_host, its real binding, the board its controller
-// reported (mt_collins_board_authority) and the unit's production anchors resolve the full mirror. This is the
-// inhabitance claim the discriminator below pairs with: the board read off the bound observation, not a
-// supplied figure, is what selects the figure.
 test fn w_the_bound_mtcollins1_host_is_oriented_on_the_board_its_controller_reported() -> Bool {
   let rows = managed_hosts()
   count(rows) == 1 && rows |> all(h => (h.host as String) == (operator_host_mtcollins1 as String) && resolves_full_mirror(binding_host: h, anchors: mtcollins1_placement_anchors))
 }
 
-// DISCRIMINATOR: THE BOARD ALONE IS VARIED. The same row, the same secured account, the same controller
-// and the same anchors, with only the observed baseboard changed to the Mt. Jade board or the ASRock
-// Rack ALTRAD8UD: the binding still binds, and the orientation refuses BoardFigureUnmodeled naming that
-// board, before any anchor is read. The unchanged row in the same claim resolves, so the refusal is the
-// board's and nothing else's.
 test fn w_the_same_anchors_on_another_reported_board_are_refused_unmodeled() -> Bool {
   managed_hosts() |> all(h => match h.access {
     BmcAccessUnobserved { endpoint: _ } => false
@@ -121,9 +109,6 @@ test fn w_the_same_anchors_on_another_reported_board_are_refused_unmodeled() -> 
   }) && count(managed_hosts()) == 1
 }
 
-// AN UNOBSERVED BASEBOARD REFUSES ON ITS OWN CAUSE. A row whose access was never observed has no
-// baseboard to select a figure from; it is refused at the binding as BmcControlAccessUnobserved, so no
-// orientation is reachable for it and it never reads as BoardFigureUnmodeled.
 test fn w_an_unobserved_controller_is_refused_at_the_binding_not_as_an_unmodeled_board() -> Bool {
   managed_hosts() |> all(h => match h.access {
     BmcAccessUnobserved { endpoint: _ } => false

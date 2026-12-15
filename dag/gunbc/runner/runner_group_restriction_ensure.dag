@@ -14,23 +14,6 @@ import gunbc.runner.runner_group_restriction_observation {
   microvm_shakedown_selected_workflow, runner_group_restriction_refusal_text,
 }
 
-// THE MICROVM RUNNER GROUP, ENSURED: read first, create only when absent, read back after.
-//
-// The group gunbc.runner.runner_jit_mint plan_jit_mint requires is one the organization does not have
-// until it is created, and creating it is an org-admin effect. This module owns the PLAN -- what
-// the group must be, and which of three things a read of the organization's groups says to do --
-// so the effect is never performed on a guess: a group already restricted to exactly its
-// workflow is left alone (no request is filed, no operator is asked), an absent one is created, and
-// a group holding the name with any other restriction is REFUSED rather than edited, because the
-// update is a different effect that nobody has modeled or approved. After a create, the
-// organization is read again and the same sealed observer
-// (gunbc.runner.runner_group_restriction_observation) must hold, or the create is refused: a 201 is
-// GitHub saying it accepted the request, and only the readback says the group is what the mint
-// needs.
-
-// Every member of the create body, as policy. Visibility is SELECTED with this repository alone,
-// public repositories are refused, and the workflow restriction names the shakedown file: three
-// independent walls, so no single wrong member reopens the group to other work.
 type RunnerGroupCreateSubject {
   organization: NonEmptyStr
   name: NonEmptyStr
@@ -42,16 +25,10 @@ type RunnerGroupCreateSubject {
   admission: RunnerGroupWorkflowAdmission
 }
 
-// EVERY RESTRICTED GROUP IS THIS SHAPE: selected visibility with one repository, no public
-// repositories, restricted to exactly one workflow. Only the name, the repository, the workflow and what a
-// later read admits differ, so they are the constructor's arguments and the three walls are not re-spelled
-// per group.
 fn restricted_runner_group_subject(name: NonEmptyStr, repository_id: Int, selected_workflow: NonEmptyStr) -> RunnerGroupCreateSubject {
   restricted_runner_group_subject_admitting(name: name, repository_id: repository_id, selected_workflow: selected_workflow, admission: AdmitsExactWorkflow { workflow: selected_workflow })
 }
 
-// The created workflow and what a later read admits are two facts only for a group whose workflow moves
-// (the qualification group below); every other group admits exactly the workflow it was created with.
 fn restricted_runner_group_subject_admitting(name: NonEmptyStr, repository_id: Int, selected_workflow: NonEmptyStr, admission: RunnerGroupWorkflowAdmission) -> RunnerGroupCreateSubject {
   RunnerGroupCreateSubject {
     organization: org_actions_organization,
@@ -65,12 +42,6 @@ fn restricted_runner_group_subject_admitting(name: NonEmptyStr, repository_id: I
   }
 }
 
-// THE QUALIFICATION GROUP (operator decision A, 2026-10-30, merry-fox-82): one row here, so its creation stays in
-// this roster rather than on the attempt path. It is created restricted to the qualification workflow at the bare
-// prefix refs/heads/qualification/, which no branch can match, so the new group admits nothing; each attempt then
-// re-pins it to its own branch (gunbc.runner.runner_qualification_ref_pin ensure_qualification_ref_pin). Its
-// admission is therefore the class, one branch under that prefix, not the creation workflow -- a fixed workflow
-// would refuse the group after its first attempt.
 fn qualification_runner_group_subject() -> RunnerGroupCreateSubject {
   let prefix = qualification_selected_workflow_prefix()
   restricted_runner_group_subject_admitting(
@@ -89,8 +60,6 @@ fn microvm_runner_group_create_subject() -> RunnerGroupCreateSubject {
   )
 }
 
-// THE DEPLOY SLOT'S GROUP: restricted to fleet-converge at the default branch, the admission wall of
-// gunbc.ci.deploy_slot_tenancy. Ensuring it narrows nothing and registers no runner.
 fn deploy_slot_runner_group_subject() -> RunnerGroupCreateSubject {
   restricted_runner_group_subject(
     name: deploy_slot_runner_group_name,
@@ -99,14 +68,10 @@ fn deploy_slot_runner_group_subject() -> RunnerGroupCreateSubject {
   )
 }
 
-// THE ROSTER THE ENSURE RUN WALKS, like gcp_iam_converge_targets: each group is read, left alone when
-// already restricted, created under its own approval when absent, and refused when it holds the
-// name with any other restriction.
 fn restricted_runner_groups() -> List<RunnerGroupCreateSubject> {
   [microvm_runner_group_create_subject(), deploy_slot_runner_group_subject(), qualification_runner_group_subject()]
 }
 
-// The subject as one line, the text the operator reads and the intent a request digests.
 fn runner_group_create_subject_text(s: RunnerGroupCreateSubject) -> String {
   join([
     "create runner group ", s.name as String, " in org ", s.organization as String,
@@ -123,9 +88,6 @@ type RunnerGroupEnsurePlan
   | GroupCreateRequired { subject: RunnerGroupCreateSubject }
   | GroupEnsureRefused { cause: NonEmptyStr }
 
-// Absent is the ONE refusal that plans the create; every other refusal of the observer -- an
-// unreadable list, a duplicated name, a group holding the name with another restriction -- refuses
-// the ensure, because the update is a different effect nobody has modeled or approved.
 fn plan_runner_group_ensure(subject: RunnerGroupCreateSubject, listed: RunnerGroupListDecode) -> RunnerGroupEnsurePlan {
   match observe_runner_group_admission(name: subject.name, admission: subject.admission, listed: listed) {
     RunnerGroupRestrictedToWorkflow { restriction } => GroupAlreadyRestricted { restriction: restriction }
@@ -138,8 +100,6 @@ fn plan_runner_group_ensure(subject: RunnerGroupCreateSubject, listed: RunnerGro
   }
 }
 
-// THE READBACK AFTER A CREATE. The only admitted outcome is the sealed restriction; an absent group
-// after a 201 is as much a refusal as a wrongly restricted one.
 type RunnerGroupCreateReadback
   = CreatedGroupRestricted { restriction: RestrictedRunnerGroup }
   | CreatedGroupNotRestricted { cause: NonEmptyStr }

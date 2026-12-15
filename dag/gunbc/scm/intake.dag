@@ -1,33 +1,5 @@
 module gunbc.scm.intake
 
-// WHAT A COMMIT TOOK IN FROM OUTSIDE THIS REPOSITORY, AS A TYPED MEMBER OF THE COMMIT.
-//
-// A repository whose history starts from another system's tree -- the belt seeds a project repository
-// from the git revision a dispatch branched from -- has to say WHICH revision each intake froze. Until
-// gunbc#13111's follow-up that fact lived in the commit MESSAGE ('project base: <sha>'), a string the
-// belt wrote and three belt sites compared by string equality: an untyped carrier for the one fact a
-// capture's correctness depends on (gunbc.recurring_failure_mode
-// a_worktree_delta_against_one_base_applied_onto_another). It is a member now, beside `integration`,
-// and for the same reason `integration` is a member: it records what producing this commit CONSUMED,
-// which `ancestry` does not say.
-//
-// THREE MINTABLE ARMS AND ONE DECODED ONE. `IntakeNone` is an ordinary commit: its root was authored
-// here. `IntakeBase` froze an external revision's tree as a root commit. `IntakeAdvance` moved a line
-// from one external revision to the next: its root is its parent's root re-bound over exactly the
-// external change between the two, so "which base did this line assume" is answered by the nearest
-// intake commit on the line, never by a string. `IntakeUnrecordedByFormat` is what a document written
-// before the member existed (format v8 and older) says about intake: nothing. It is NOT IntakeNone --
-// the v8 belt wrote base commits whose message names a revision, so reading that format's silence as
-// "no intake" would assert a fact the document does not carry. Only the decoder produces it, and the
-// intake admission in gunbc.scm.repository_envelope refuses it as a mint argument.
-//
-// `IntakeStaleCapture` is the typed reading of a pre-intake commit whose content was computed against
-// an external revision OTHER than the one its line stands at: srv2's candidates captured from
-// attempts on b7f9070 and d7005ab into a line based at d012e00. It does not move the line; it records
-// that this commit's tree is not its line's base plus its work. Only the legacy conversion
-// (gunbc.scm.repository_envelope record_legacy_intakes) writes it -- a fresh capture cannot be stale,
-// because it descends from the intake commit of the revision it was computed against.
-
 import std.types { String, List, Bool, NonEmptyStr }
 import extdeps.git.object_store { GitObjectId, git_object_id_eq }
 import gunbc.merge_admission_subject { render_git_object_id_wire, parse_git_object_id_wire }
@@ -38,9 +10,6 @@ import gunbc.scm.json_member {
   read_string_member, unexpected_member_key,
 }
 
-// AN EXTERNAL REVISION, ONE ARM PER UPSTREAM SYSTEM. Git is the only one a producer intakes from
-// today; its object id is extdeps.git's authority, carried whole (family and digest) rather than as
-// hex text, so a sha1 and a sha256 id can never compare equal on spelling.
 type IntakeRevision
   = GitIntakeRevision { id: GitObjectId }
 
@@ -60,8 +29,6 @@ fn intake_revision_eq(left: IntakeRevision, right: IntakeRevision) -> Bool {
   }
 }
 
-// THE REVISION'S OWN WIRE SPELLING IS THE FAMILY-PREFIXED ONE (sha1:<hex>), the repository's rule for
-// git ids it writes itself; untagged hex is admitted only for text git itself printed.
 fn intake_revision_wire(revision: IntakeRevision) -> String {
   match revision {
     GitIntakeRevision { id } => render_git_object_id_wire(oid: id)
@@ -75,9 +42,6 @@ fn intake_revision_of_wire(text: String) -> IntakeRevision? {
   }
 }
 
-// THE REVISION A COMMIT LEAVES ITS LINE AT, if it is an intake commit: a base leaves the line at the
-// revision it froze, an advance at the revision it moved to. An ordinary commit leaves the line where
-// its parent left it, and an unrecorded one cannot say -- the two are kept apart by the caller.
 type IntakeLineMark
   = LineMarkedAt { revision: IntakeRevision }
   | LineNotMarked
@@ -92,14 +56,6 @@ fn intake_line_mark(intake: CommitIntake) -> IntakeLineMark {
     IntakeUnrecordedByFormat => LineMarkUnrecorded
   }
 }
-
-// ------------------------------------------------------------------------------------------------
-// Wire (format v9 commit member `intake`)
-// ------------------------------------------------------------------------------------------------
-//
-// JsonNull is the unrecorded arm -- the only spelling a v9 writer has for a commit it carried forward
-// from an older document -- and every recorded arm is an object with a closed member set, so damage
-// cannot silently become "no intake".
 
 fn encode_commit_intake(intake: CommitIntake) -> JsonValue {
   match intake {
@@ -199,25 +155,6 @@ fn decode_intake_revision_member(value: JsonValue, key: String) -> IntakeRevisio
   }
 }
 
-// ------------------------------------------------------------------------------------------------
-// The work a commit captured (format v9 commit member `work`)
-// ------------------------------------------------------------------------------------------------
-//
-// WHICH UNIT OF WORK A CAPTURE FROZE, AS A TYPED MEMBER, so a correction can be bound to the exact
-// work it recaptures (the NO-LAND ruling on gunbc#13402, blocker 1). Before this, the only record of
-// a candidate's work was its message, so a corrective supersession could name ANY fresh commit as
-// the "recapture" of a stale one and the stale integration would leave standing with its work never
-// reconstructed. `WorkUnrecordedByFormat` is what a document older than the member says (v8 and
-// older), never `NoWork`, for the reason `IntakeUnrecordedByFormat` is never `IntakeNone`.
-//
-// THE IDENTITY IS A RECORD OF TWO MEMBERS, NOT A RENDERED LABEL (the second NO-LAND ruling on
-// gunbc#13402). It was one string the belt spelled as `<node> a<attempt>`, and that spelling is not
-// injective: (n, "x ay") and ("n ax", y) both render "n ax ay", so a capture of one unit of work could
-// pass as the recapture of another. Now the unit of work and the attempt that captured it travel as
-// separate members on the wire and compare field by field, so two identities are equal exactly when
-// both members are. The SCM does not import the roadmap's node and attempt types -- the roadmap
-// imports this module, and the import graph is acyclic -- so the members are the two non-empty
-// strings those types brand, decoded and refused empty here.
 type CaptureWork {
   unit: NonEmptyStr
   attempt: NonEmptyStr
@@ -287,7 +224,6 @@ fn decode_commit_work(value: JsonValue) -> CommitWorkDecode {
   }
 }
 
-// ONE NON-EMPTY STRING MEMBER OF A WORK IDENTITY: absent, wrong-shaped and empty are each "not a member".
 fn decode_work_member(value: JsonValue, key: String) -> NonEmptyStr? {
   match read_string_member(v: value, key: key) {
     MemberString { value: text } => if text == "" { none } else { Present { value: text as NonEmptyStr } }

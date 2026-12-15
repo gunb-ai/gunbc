@@ -25,39 +25,10 @@ import extdeps.bmc.access_profile {
   SurfaceSystemInventory,
 }
 
-// THE FIRST LANDED BmcAccessObservation IN THE REPOSITORY, and that is a fact about the corpus
-// rather than about this unit: extdeps.bmc.access_profile has carried BmcAccessObservation, the
-// route vocabulary and the catalog lookup since the machine-intake rulings, and gunbc.machine_intake.access
-// has carried the binder and its evidence-manifest joins, but no host — srv3 included — has ever
-// authored an observation for them to consume. Every consumer of that machinery has therefore run
-// only against test fixtures. This row is the first real input, so it is also the first execution
-// of those joins against bytes a machine actually produced.
-//
-// WHAT WAS OBSERVED, AND BY WHAT. On 2026-09-05T07:15Z the operator's Foxconn Mt. Collins unit was
-// reachable at 192.168.1.228 (static reservation `bmc-mtcollins1`, MAC 28:C1:3C:8A:D6:4C). The
-// readings below were taken with `ipmitool -I lanplus` and `curl`, NOT through gunbc.tools.bmc_first_contact:
-// that probe speaks Redfish only and this controller serves no Redfish, so running it would have
-// produced an expected 404 and a bare ProcessExit carrying no evidence. The raw bytes of every
-// reading are committed at artifacts/bmc/mtcollins1-intake-ipmi.json and named by digest below;
-// nothing in this module is stated that is not in that file.
-//
-// WHY THIS IS NOT AUTHORED IN extdeps.ampere.mt_collins_product_brief.bmc. That module holds
-// mt_collins_bmc_implementation_expected as an EXPECTATION and forbids its own promotion: it says
-// the confirming carrier is "a workflow-layer gunbc.machine_intake.access BmcImplementationObserved
-// receipt keyed to unit, attempt, endpoint, time and raw Manager-response evidence". An observation
-// authored into the extdeps module would be the provenance inversion gunbc.design_argument::single_authority names — a report
-// rendered as an upstream fact. So the expectation row is left exactly as it stands and this module
-// carries what the unit answered. The expectation now measures TRUE, and saying so is a workflow
-// fact about one unit, never an amendment to what Ampere's public product page states.
 data mtcollins1_endpoint: BmcControllerEndpoint = BmcControllerEndpoint {
   host: "192.168.1.228",
 }
 
-// THE CAPTURED BYTES. sha256 over artifacts/bmc/mtcollins1-intake-ipmi.json, 3227 bytes, which is
-// the single blob every field below was read from. It is carried as a Sha256Hash rather than the
-// structural Fnv1a64 arm because it digests FILE BYTES and not a Node tree — the two are different
-// questions and std.content_hash keeps them in different families precisely so a cross-family
-// comparison cannot silently answer either one.
 data mtcollins1_intake_capture_digest: ContentHash = Sha256Hash(Sha256Digest {
   hex: "3c358eb4110742287a5adce6fd772fe85ab08e9357e6edef629745bce07eaaa5",
 })
@@ -66,10 +37,6 @@ data mtcollins1_intake_capture_artifact_path: NonEmptyStr = "artifacts/bmc/mtcol
 
 data mtcollins1_intake_capture_byte_count: Int = 3227
 
-// THE WRITE-EXERCISE BYTES, a second blob because it answers a second question. The capture above
-// records what the controller SAID; this one records what it DID when driven. Two blobs rather than
-// one appended file because the read pass stands on its own — it was taken before any write and is
-// still the evidence for identity and firmware even if every write had been refused.
 data mtcollins1_write_exercise_digest: ContentHash = Sha256Hash(Sha256Digest {
   hex: "e5a4c7288c629126406240153e4845c178872a75cf781e53453b78579ac414e4",
 })
@@ -80,38 +47,16 @@ data mtcollins1_write_exercise_byte_count: Int = 1844
 
 data mtcollins1_observed_at: EpochMs = 1788592988469
 
-// THE INTAKE PASS ANSWERED AT ONE MILLISECOND. The pass was taken live and its own capture stamps the
-// instant -- the value above carries a non-zero millisecond, which only an instrument read produces -- so
-// its observation's time is the degenerate band extdeps.clock mints for an instrument reading. Minted here,
-// beside the reading, not inside the record literal (extdeps.bmc.access_profile::BmcAccessObservation).
 data mtcollins1_observed_instant: CapturedInstant = captured_point(at: mtcollins1_observed_at)
 
-// THE WRITE EXERCISE HAS ITS OWN TIME because it is a separate attempt against the same unit. Using
-// the read pass's timestamp for a write that happened afterwards would place an effect before its
-// own evidence.
 data mtcollins1_write_exercise_observed_at: EpochMs = 1788593400000
 
-// FIRMWARE, READ FROM THE CONTROLLER ITSELF. `ipmitool mc info` reports Firmware Revision 0.32 and
-// IPMI Version 2.0. The raw string is carried verbatim and the semantic version is Absent: 0.32 is
-// two components, the wire parser wants three, and inventing a patch component to make it parse
-// would be a fabricated value in the field that decides capability matching. THE 2026-08-29 REPORT
-// IS NOW CORROBORATED — it claimed firmware `0.32` and no Redfish, and both reproduce here — but
-// this row does not cite that report as evidence and does not need it: the reading stands on the
-// committed bytes alone. That the two agree is worth recording because the earlier report was
-// explicitly typed non-citable, and a non-citable report that later measures true is still not
-// retroactively evidence; it is a prediction that happened to hold.
 data mtcollins1_firmware: BmcFirmwareReleaseIdentity = BmcFirmwareReleaseIdentity {
   family: AmiMegaRac,
   raw_version: "0.32",
   semantic_version: none,
 }
 
-// WHAT THE ENDPOINT SAID IT IS. Board and chassis come from `ipmitool fru print 0`: Board Product
-// and Product Name both read "Mt. Collins", Board Mfg FOXCONN, board serial 02030A800TEXFT02L,
-// chassis part number 1A624RA00-600-G. `Board Extra: 28C13C8AD64C` is the controller's own MAC and
-// matches the DHCP reservation the operator authored, so the address, the MAC and the FRU identity
-// all join on one physical box — that join is what makes this an observation OF A UNIT rather than
-// of an address.
 data mtcollins1_identity: BmcObservedIdentity = BmcObservedIdentity {
   board: BoardFruRead { fru: BoardFruIdentity {
     manufacturer: "FOXCONN",
@@ -122,33 +67,6 @@ data mtcollins1_identity: BmcObservedIdentity = BmcObservedIdentity {
   firmware: mtcollins1_firmware,
 }
 
-// THE CONTROLLER SIDE OF THE UNIT JOIN, TYPED SO IT CAN BE FOLDED. Review 64267 found that the
-// corroboration claim -- host SMBIOS and controller FRU reading the SAME serial, which is what
-// makes this an observation of a UNIT rather than of an address -- existed only as prose on BOTH
-// ends: an annotation here and a String field in the census. gunbc.design_argument::source_annotations is explicit that an
-// annotation is never evidence a machine claim holds, because no Accepted program can read one. So
-// the equality that carries the whole claim was unfoldable, and the census witness had substituted
-// a literal copied from the declaration it was testing.
-//
-// Re-read from the controller rather than transcribed from the older capture. The capture carries
-// its argv on the first lines and exit=0 on the last, so a missing read is distinguishable from a
-// zero one, and both serials corroborate rather than only the board serial.
-//
-// THE CAPTURE'S PATH AND DIGEST ARE DELIBERATELY NOT DECLARED HERE. Review 64291 found that the two
-// rows I first added for them were dangling: no fold read either one, which is gunbc.design_argument::consumption's
-// own tell for a data row, and being well-formed evidence rows does not excuse it. The review
-// offered a frontier or removal; removal is the smaller change. A frontier carrier for artifact
-// identity already exists in the census module, but its constructor fixes the module path to that
-// module, so admitting rows HERE would mean generalizing that carrier -- more machinery than two
-// unconsumed rows are worth, and gunbc.design_argument::minimize_redundancy is explicit that net concepts must not grow by
-// re-invention. The artifact lands with its digest in its own evidence PR, where the bytes and the
-// hash are reviewed together; when a modelled capture producer exists it can mint these rows with
-// its own consumer, which is the trigger that would make declaring them earn something.
-//
-// NOT FIXED HERE, and stated rather than silently left: mtcollins1_intake_capture_artifact_path and
-// mtcollins1_write_exercise_artifact_path above are dangling by the same test. They predate this
-// change, the review correctly scoped to the rows this PR adds, and sweeping them would widen a
-// review fix into an unrelated cleanup.
 type MtCollins1ControllerFruIdentity {
   board_serial: NonEmptyStr
   product_serial: NonEmptyStr
@@ -164,54 +82,16 @@ data mtcollins1_controller_fru_identity: MtCollins1ControllerFruIdentity = MtCol
 }
 
 
-// THE OBSERVATION'S raw_response NAMES A MANIFEST, NOT ONE CAPTURE, and that is a correction rather
-// than a refinement. It previously named the intake capture alone, while the observation's own
-// fields made claims that capture does not contain: the SEL read behind SurfaceEventLog, the clock
-// skew behind SurfaceBmcClock, and every write behind successful_write_surfaces were all taken
-// LATER and live in the write-exercise capture. Declaring a second digest elsewhere in the module
-// does not connect those fields to it; a reader resolving raw_response would have fetched bytes
-// that do not mention them.
-//
-// THE TWO ATTEMPTS STAY DISTINGUISHABLE, which is the reason this is a manifest and not one merged
-// file. The intake capture was taken FIRST, before any write, and is the evidence for identity,
-// firmware and the Redfish absence; it establishes what an unauthenticated-to-media, read-only pass
-// found. The write exercise came after and is the evidence for boot-source override and power
-// control. Merging them would let the later successful media work retroactively re-describe what the
-// earlier probe established, which is exactly the direction evidence must not flow.
-//
-// THE DIGEST IS OVER THE PAIR, ordered read-then-write, so a consumer can resolve both halves from
-// one field while the halves remain separately named above.
 data mtcollins1_evidence_manifest_digest: ContentHash = Sha256Hash(Sha256Digest {
   hex: "df87eb85817628e6901402d4f8d7c7898d9717b867b89c2a4f3553fc0dcfff3b",
 })
 
-// BOOT CONTROL, OBSERVED OVER IPMI LANPLUS, READ AND WRITE. `chassis bootparam get 5` first
-// answered valid/unlocked with Boot Device Selector "No override". `chassis bootdev pxe` was then
-// accepted and the SAME parameter read back "Force PXE" with "Options apply to only next boot" —
-// so the write is grounded by a discriminating read-back and not by the command's own exit status,
-// which is the only difference between an observed capability and a hopeful one. The write evidence
-// is the second artifact, artifacts/bmc/mtcollins1-intake-write-exercise.json.
 data mtcollins1_boot_control_route: BmcBootControlRouteObservation = BmcBootControlRouteObservation {
   route: IpmiLanplusRoute { cipher_suite: Absent },
   raw_response: mtcollins1_write_exercise_digest,
   observed_at: mtcollins1_write_exercise_observed_at,
 }
 
-// THE OBSERVATION. redfish_virtual_media_probe is Absent, and that is the modeled meaning of the
-// arm rather than a gap: the type's own comment says the probe "is Absent on a controller that
-// serves no Redfish, rather than a ladder arm pretending to describe a member that does not exist".
-// Five Redfish paths were requested over TLS — /redfish, /redfish/v1, /redfish/v1/, /redfish/v1/Systems,
-// /redfish/v1/Managers — and all five returned 404 while the same host served its web root 200, so
-// the absence is a measured property of the controller and not a reachability failure. THE NEGATIVE
-// RESULT IS EVIDENCE and its bytes are in the manifest; an unprobed controller and a controller
-// probed and found to serve no Redfish are different states, and only the second is authorable here.
-//
-// discovered_surfaces carries what the controller EXPOSED. SurfaceOemRestRemoteMedia is included on
-// a 401 rather than a 200: /api/settings/media/general answered 401 where /api/session answered 404
-// with `{"error":"Invalid API Call","code":1010}`, so the REST remote-media surface is present and
-// merely unauthenticated-to, which is a different fact from absent. SurfaceBmcShell is included on
-// an open port 22 alone and is the weakest row here — no session was established, so it records
-// that the controller listens, not that the shell admits.
 data mtcollins1_access_observation: BmcAccessObservation = BmcAccessObservation {
   endpoint: mtcollins1_endpoint,
   identity: mtcollins1_identity,
@@ -242,78 +122,12 @@ data mtcollins1_access_standing: BmcAccessObservationStanding = BmcAccessObserve
   observation: mtcollins1_access_observation,
 }
 
-// THE CAPABILITY ROW, AND EVERY MEMBER OF IT IS A WRITE THAT WAS ACTUALLY PERFORMED. BmcCapability
-// has no read-only arms: CapabilityPowerControl and CapabilityBootSourceOverride are both claims
-// about driving the controller, so a row authored from successful READS would assert exactly what
-// was never tested. Both members below were exercised against this unit on 2026-09-05 and both are
-// evidenced in artifacts/bmc/mtcollins1-intake-write-exercise.json:
-//
-//   CapabilityBootSourceOverride — `chassis bootdev pxe` accepted, and boot parameter 5 read back
-//   "Force PXE" / "Options apply to only next boot". The READ-BACK is the evidence; a command's own
-//   success return would not distinguish a controller that accepted the write from one that ignored it.
-//
-//   CapabilityPowerControl — `chassis power cycle` accepted, and the SEL independently recorded
-//   `Power Unit — Power cycle | Asserted` and `System Boot Initiated — Initiated by power up`. The
-//   controller's own event log is a second witness to the effect, not a restatement of the request.
-//
-//   CapabilityOemRemoteMedia — ADDED 2026-09-05T22:55Z, and this row previously said the opposite.
-//   The earlier text read that the REST remote-media surface "answered 401 — present,
-//   unauthenticated-to, never exercised" and grounded "no capability whatever (nothing was
-//   mounted)". That was true when written and is now false: an authenticated session attached
-//   ubuntu-24.04.3-live-server-arm64.iso from the NFS share, configurations read back
-//   redirection_status 100 with session_index 0, and the host BOOTED IT — GRUB 2.12, an EFI-stub
-//   aarch64 kernel, squashfs and overlayfs, systemd as PID 1. Evidence:
-//   artifacts/bmc/mtcollins1-diskless-boot.json.
-//
-//   The distinction the old text drew is still the right one and is what makes this addition
-//   admissible rather than optimistic: a 401 grounds the SURFACE and no capability, because a
-//   capability is a claim about a WRITE taking effect. What changed is that the write was performed
-//   and its effect observed from the host, which is the same standard CapabilityBootSourceOverride
-//   and CapabilityPowerControl were held to above.
-//
-// WHAT IS STILL DELIBERATELY ABSENT, because absence here is the whole point of the row.
-// CapabilityVirtualMedia, CapabilityNbdProxyVirtualMedia, CapabilityAccountManagement,
-// CapabilityFirmwareUpdate, CapabilityBiosAttributeConfig and CapabilitySerialConsole are NOT
-// members. CapabilityVirtualMedia is the near miss and stays out on a real distinction: this
-// controller serves no Redfish, so what was exercised is the OEM REST remote-media route
-// specifically, and the generic virtual-media capability names a surface this unit does not have.
-// CapabilityAccountManagement is absent because the operation that would exercise it was REMOVED
-// (extdeps.bmc.ipmi records why): rotation has no modeled operation at all, so nothing can perform
-// the write that would ground it. SerialConsole is the sharpest case — SOL was activated and
-// streamed both Ampere checkpoint codes and the entire Ubuntu boot, so the capability is very
-// probably real, and it is still omitted because that session was driven by hand from a terminal
-// and not through any modeled route. A capability this row asserts must be one the AUTOMATION can
-// perform.
-
-// THE BOUND ON ONE READ-ONLY ipmitool EXCHANGE WITH THIS UNIT'S CONTROLLER, as `timeout --kill-after`
-// operands. A fact about reaching this BMC, not about any one run that reads it: the boot's diagnostic
-// bundle and its media attach bound their IPMI reads by it. It lives
-// here, with the endpoint it bounds, so a read-only mode does not import the boot closure to learn it.
 data mtcollins1_boot_ipmi_read_deadline: Second = second(count: 20)
 
 data mtcollins1_boot_ipmi_kill_after: Second = second(count: 5)
 
-// THE CURRENT BUILD, AS THE MACHINE READ IT -- DERIVED, NOT TYPED (review 38602; gunbc.design_argument::single_authority, gunbc.design_argument::fail_closed), AND
-// OPTIONAL, NOT FABRICATED (reviews 86103/86139; gunbc.design_argument::fail_closed "every path succeeds fully or fails with a
-// typed, located diagnostic"). The unit shipped and was catalogued at 0.32; it has run 0.45 since the
-// 2026-10-02 reflash, and boot run 40082618814 read that off the controller. This is the identity the
-// ATTACHED boot's catalogue join resolves against -- distinct from the intake-era rows above
-// (mtcollins1_firmware, mtcollins1_identity), which retain what the FIRST contact read. It is asked of the
-// catalogue ROW that holds those committed bytes, whose establishment is the single mint; there is no wire
-// literal here to drift from them. And if that ask REFUSES -- no row at the path, two rows, bytes that
-// cannot name a release -- this is Absent, not a stand-in identity: the ledger then carries NO
-// current-build reading and NO reflash destination (megarac_operation_evidence builds both only on the
-// Present arm), and the boot's join finds no build to attach to and REFUSES at attach. A fabricated
-// identity here would enter the ledger as "a reading of a build called no-version-stored"; Absent enters
-// nothing, which is what a read that read nothing must do.
 data mtcollins1_current_build_firmware: BmcFirmwareReleaseIdentity? = megarac_committed_hpm_check_identity
 
-// THE SAME READING, AS A BmcObservedIdentity, because the build-reading mint of the operation ledger
-// takes an identity of THAT shape (gunbc.host.megarac_operation_standing megarac_build_reading) -- or
-// NOTHING of that shape, when the machine read refused. Board and chassis are TAKEN FROM
-// mtcollins1_identity -- the controller's own `fru print 0` answer from the committed intake capture,
-// which a build change does not move -- not copied out of it: a copy can drift, a field read cannot. Only
-// `firmware` differs, and it carries the derived identity rather than the page label.
 data mtcollins1_current_build_identity: BmcObservedIdentity? = match mtcollins1_current_build_firmware {
   Present { value: firmware } => Present {
     value: BmcObservedIdentity {
@@ -325,26 +139,6 @@ data mtcollins1_current_build_identity: BmcObservedIdentity? = match mtcollins1_
   Absent => Absent
 }
 
-// ── THE 2026-10-26 BOOTS, AND THE OBSERVATION ONLY THEY CAN AUTHOR ────────────────────────────────────
-// Everything above describes the 2026-09-05 intake probe, taken while the controller ran 0.32, and it stays
-// as history: that row is what was observed THEN, on the build observed THEN. The unit has run 0.45 since
-// the 2026-10-02 reflash; from boot run 40258937016 onward the boots themselves read that build, retained
-// their reads verbatim per run id, and executed operations against it. The row below is authored ONLY from
-// those committed captures (artifacts/bmc/mtcollins1-boot-run-40258937016/ and -40264233543/, with their
-// SHA256SUMS), and where it DISAGREES with the 0.32 row the disagreement is the finding, not noise:
-//   * SurfaceSystemInventory was READ successfully at 0.32 and is REFUSED at 0.45 -- boot 6's diagnostics
-//     print `UNREAD: BMC refused the credential at https://192.168.1.228/redfish/v1/Systems
-//     (2026-10-26T06:30:20Z): curl: (22) The requested URL returned error: 401` for Systems and for
-//     Memory, and `system=not-read`. It is recorded as read-and-refused with the cause UNKNOWN: nothing in
-//     the corpus grounds a credential reset, a rate limit, or any other explanation, and guessing one would
-//     be inventing a fact (gunbc.design_argument::epistemic_humility).
-//   * SurfaceBmcClock is NOT claimed. The only clock line in the boot captures is the RUNNER HOST's
-//     `/proc/uptime (boot-based; not stepped by NTP)`; no BMC clock was read at this build.
-//   * SurfaceOemRestRemoteMedia is claimed on a different footing from the 0.32 row's 401: the boot READ
-//     the media rows and the general settings (1792996207072) and the configurations (1792996207470), and
-//     boot 5 WROTE through it -- start-media accepted, the same row read back redirection_status 1 with
-//     session_index 0, cd_error_code 0 before any write and at ready.
-
 data mtcollins1_boot_run_40258937016_diagnostics_hash: ContentHash = Sha256Hash(Sha256Digest {
   hex: "16a18fed0a9630d33194fef1a0a5efb80807f64b2363ad7e63f94cc44dec498f",
 })
@@ -353,46 +147,24 @@ data mtcollins1_boot_run_40264233543_diagnostics_hash: ContentHash = Sha256Hash(
   hex: "e419f3fcc65dea77b6774ae037067c82a03acf3e3784ea4ef5f63be8d41b2822",
 })
 
-// 2026-10-26T02:56:46Z: boot 5's `chassis bootparam get 5` read-back AFTER it set the override (the read
-// BEFORE it was 02:55:10Z).
 data mtcollins1_boot_run_40258937016_boot_param_read_back_at: EpochMs = 1792983406000
 
-// 2026-10-26T06:30:20Z: the instant boot 6's diagnostics stamp their own reads. An observation is dated by
-// the LATEST instant any read inside it was taken -- here boot 6's, since boot 5's writes precede them.
 data mtcollins1_boot_run_40264233543_observed_at: EpochMs = 1792996220000
 
-// BOOT 6'S DIAGNOSTICS STAMP THEIR OWN READS to the whole second (2026-10-26T06:30:20Z), so this
-// observation's time is licensed as one instant and enters the band carrier as a degenerate band.
 data mtcollins1_boot_run_40264233543_observed_instant: CapturedInstant = captured_point(at: mtcollins1_boot_run_40264233543_observed_at)
 
-// BOOT CONTROL OVER IPMI LANPLUS AT THIS BUILD -- carried, not claimed as written. Production SELECTS a
-// route from this row (gunbc.machine_intake.oob_boot_handoff first_observed_boot_control_route refuses
-// OobHandoffRouteUnobserved when the list is empty), and the boots drove parameter 5 over IPMI lanplus with
-// no cipher-suite operand, reading it valid/unlocked before (02:55:10Z) and after (02:56:46Z) the set. But
-// boot 5's own harness records that an override matching the attempt's was ALREADY PENDING before it was
-// set, so the post-set read-back cannot show that write's effect, and the write's own answer is not
-// retained separately. So SurfaceBootControl is in discovered and in the READ list and NOT in the write
-// list -- and what licenses driving the host is the capability row
-// (gunbc.host.bmc_release_capability_catalog, established by executed runs), never an absence in this list.
 data mtcollins1_boot_run_40258937016_boot_control_route: BmcBootControlRouteObservation = BmcBootControlRouteObservation {
   route: IpmiLanplusRoute { cipher_suite: Absent },
   raw_response: mtcollins1_boot_run_40258937016_diagnostics_hash,
   observed_at: mtcollins1_boot_run_40258937016_boot_param_read_back_at,
 }
 
-// THE OBSERVATION THE BOOTS EVIDENCE -- OR NOTHING, when the committed build read refused and there is no
-// 0.45 identity to attach a dated observation to (gunbc.design_argument::fail_closed: Absent, not a stand-in). The identity is
-// the machine read's own (board and chassis come from the controller's retained `fru print 0` and a build
-// change does not move them; boot 6's committed fru capture re-reads the same board and chassis strings,
-// so the identity is corroborated at this build rather than merely inherited).
 data mtcollins1_machine_read_access_observation: BmcAccessObservation? = match mtcollins1_current_build_identity {
   Absent => Absent
   Present { value: identity } => Present {
     value: BmcAccessObservation {
       endpoint: mtcollins1_endpoint,
       identity: identity,
-      // EXPOSED is not READ. SurfaceSystemInventory is here because the Redfish path ANSWERED -- with 401,
-      // where a controller serving no Redfish answers 404 -- and it is deliberately NOT in the read list.
       discovered_surfaces: [
         SurfaceSystemInventory,
         SurfaceBootControl,
@@ -401,11 +173,7 @@ data mtcollins1_machine_read_access_observation: BmcAccessObservation? = match m
         SurfaceOemRestRemoteMedia,
       ],
       boot_control_routes: [mtcollins1_boot_run_40258937016_boot_control_route],
-      // Absent, and it is a finding: no Redfish VirtualMedia probe was answered at this build at all -- the
-      // Redfish path refused with 401 before any media call. A receipt arm here would be a fabricated read.
       redfish_virtual_media_probe: none,
-      // Boot 6 retained `mc info` (585 B) and `fru print 0` (894 B) verbatim per run id, read the sensor
-      // table, the system event log, the media rows and settings, and boot parameter 5.
       successful_read_surfaces: [
         SurfaceManagerIdentity,
         SurfaceBootControl,
@@ -413,10 +181,6 @@ data mtcollins1_machine_read_access_observation: BmcAccessObservation? = match m
         SurfaceSensors,
         SurfaceOemRestRemoteMedia,
       ],
-      // The ONE write this build evidences with a discriminating read-back: start-media accepted, and the
-      // same row read back redirection_status 1 at session_index 0 with cd_error_code 0, after which the
-      // host booted the medium. Boot 6's attach refusal on the leftover row is this surface READ, not
-      // written.
       successful_write_surfaces: [SurfaceOemRestRemoteMedia],
       raw_response: mtcollins1_boot_run_40264233543_diagnostics_hash,
       observed_at: mtcollins1_boot_run_40264233543_observed_instant,
@@ -424,12 +188,6 @@ data mtcollins1_machine_read_access_observation: BmcAccessObservation? = match m
   }
 }
 
-// WHAT THE MANAGED-HOST ROW'S ACCESS AXIS CARRIES, and the fail-closed half of the cutover: if the
-// committed build read ever refuses, there is no 0.45 observation, the row keeps the 2026-09-05 standing,
-// and admission REFUSES at every operation with a typed cause (MegaRacCurrentBuildUnobserved /
-// MegaRacObservationNotCurrent in gunbc.host.megarac_managed_host) rather than driving a controller whose
-// current build nobody has read. The older standing is not a fallback that hides the deficit -- it is the
-// honest statement of what is known about this controller, and the shadow gate treats it as stale.
 data mtcollins1_current_access_standing: BmcAccessObservationStanding = match mtcollins1_machine_read_access_observation {
   Present { value: observation } => BmcAccessObserved { observation: observation }
   Absent => mtcollins1_access_standing

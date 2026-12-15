@@ -16,25 +16,11 @@ import gunbc.serving.rented_allocation {
 }
 import gunbc.serving.rented_host_grant { RentedHostSubject, rented_host_authorizes_subject, rented_host_subject }
 
-// RELEASE OF ONE RENTED ALLOCATION: FOUR ORDERED LEGS, EACH A CONVERGENCE OVER AN INDEPENDENT READBACK (DESIGN
-// 3d), THEN THE READBACK THAT PROVES THE END. A leg never selects and never reads the world itself: it judges a
-// supplied requirement against a supplied reading and answers nothing-to-undo, undo, or a typed refusal. The
-// local sum RentedLegDecision stands where std.upsert_decision UpsertDecision stands in
-// gunbc.serving.serving_launch, and the divergence is stated: that sum's Apply constructor is spelled the same
-// as std.apply_mode ApplyMode Apply, no import aliasing exists, and this module must match on both.
-//
-// A refused leg stops the line: the later legs and the destroy are not decided past it. A NEVER-STARTED
-// allocation (rented, not started or enrolled) is not a refusal anywhere: nothing listening, no anchor file
-// and no partials are each a typed nothing-to-undo, so a failed startup cannot strand a paid card.
-//
-// DRAIN, REVOKE AND CLEAN RUN BEFORE THE DESTROY ALTHOUGH THE INSTANCE TAKES ITS DISK AND PROCESSES WITH IT,
-// because the destroy may be a Plan (a FlexPolicy actuation of Plan) or the instance may be retained or reused: release must leave the host correct in either case.
 type RentedLegDecision<P>
   = RentedLegNothingToUndo
   | RentedLegUndo { plan: P }
   | RentedLegRefused { reason: NonEmptyStr }
 
-// ---- DRAIN: the engine serving_launch started, judged by the port and the models it answers with.
 type RentedDrainReading
   = RentedDrainNotListening
   | RentedDrainListening { process_group: Int, healthy: Bool, models: NinferModelsList }
@@ -57,14 +43,6 @@ fn rented_drain_decision(allocation: RentedServingAllocation, reading: RentedDra
   }
 }
 
-// ---- THE HOST'S REACHABILITY, a typed reading and never a skip. The on-card legs (drain, clean) need the card;
-// a card that never got past acquisition (engine never up, ssh never answered) cannot be read. SILENCE IS NOT
-// DOWN: an ssh that did not answer is read as a down host only when a control from the same vantage reached
-// something else, which excludes a fault on our side. A silent host with a control that did not reach, or was
-// not read, is ambiguous and refuses, because it cannot tell a dead card from our own network. The same
-// distinction gunbc.design_argument::epistemic_humility keeps between a probe that failed and an axis nobody probed (compare
-// gunbc.site_pxe_edge BootNetworkReachabilityDeficit); no shared reachability type carries a
-// vantage control, and extdeps.ssh.session Reachability answers a bare Bool that cannot make the distinction.
 type RentedVantageControl
   = RentedVantageReached
   | RentedVantageNotReached
@@ -75,8 +53,6 @@ type RentedHostReading
   | RentedHostSilent { control: RentedVantageControl }
   | RentedHostUnreadable { cause: NonEmptyStr }
 
-// The reason an on-card leg is held when the host did not answer and silence is not established as down.
-// Answered hosts never reach here.
 fn rented_host_ambiguity(host: RentedHostReading) -> NonEmptyStr? {
   match host {
     RentedHostAnswered { drain: _, store: _ } => none
@@ -90,10 +66,6 @@ fn rented_host_ambiguity(host: RentedHostReading) -> NonEmptyStr? {
   }
 }
 
-// ---- REVOKE. Two facts, kept apart.
-// THE GRANT IS NOT REVOKED: std.scoped_authorization models no early end (expires_at ends it, and a claim is
-// consumed per attempt), so the typed outcome states when it ends and nothing is removed. The row below carries
-// the capability that would let release end it.
 type RentedGrantStanding
   = RentedGrantNothingGranted
   | RentedGrantRunsToExpiry { expiries: List<Timestamp> }
@@ -125,9 +97,6 @@ fn rented_grant_standing(allocation: RentedServingAllocation, authorizations: Li
   }
 }
 
-// THE KNOWN-HOST ANCHOR IS A LAB-SIDE FILE the attempt owns (gunbc.fleet.fleet_known_hosts_anchor
-// known_hosts_anchor_path), and it is the file that module says nothing deletes. It is removed with rm -f
-// (never -rf) only when the readback names a path of that shape.
 type RentedAnchorReading
   = RentedAnchorAbsent
   | RentedAnchorPresent { path: NonEmptyStr }
@@ -154,9 +123,6 @@ fn rented_anchor_decision(reading: RentedAnchorReading) -> RentedLegDecision<Lis
   }
 }
 
-// ---- CLEAN: stale partials. The reading is every entry under the partial directory that no live attempt
-// owns; the decision removes only paths under that directory derived from THIS allocation's store roots and
-// then judges the whole sequence with the placement module's own protected-path predicate.
 type RentedStoreReading
   = RentedStoreNoPartials
   | RentedStorePartials { entries: List<String> }
@@ -186,13 +152,6 @@ fn rented_clean_decision(roots: ServingStoreRoots, protected: ServingProtectedPa
   }
 }
 
-// ---- DESTROY, GUARDED. ctrl shares the Vast account, so the instance the destroy names is the instance READ,
-// and it is destroyed only when its id equals the allocation's bound instance id. Inside the guard the origin
-// decides: an Acquired allocation additionally requires the caller-supplied owner label (the flex policy
-// owner) on the read instance; an Imported one is admitted by its typed origin and is not asked for a label.
-// WHAT RELEASE READS OF AN INSTANCE, AND NOTHING ELSE: its id, its owner label and its status text. Every
-// supplier maps its own instance into this (the Vast row: id, label, actual_status; the EC2 row: instance
-// id, the owner tag, the state name), so release is one fold over every supplier and names none of them.
 type RentedObservedInstance {
   id: NonEmptyStr
   owner_label: String?
@@ -204,7 +163,6 @@ type RentedInstanceReading
   | RentedInstanceAbsent
   | RentedInstanceUnreadable { cause: NonEmptyStr }
 
-// The Destroy operation's input without its secret: the key is the executor's, never a value here.
 type RentedDestroyRequest {
   instance_id: NonEmptyStr
 }
@@ -260,13 +218,6 @@ fn rented_destroy_decision(allocation: RentedServingAllocation, reading: RentedI
   }
 }
 
-// THE ACTUATION IS THE SUPPLIER'S. An authorized request leaves this module as data; the supplier row
-// performs it (Vast: product.fabric.flex_vast_loop flex_vast_destroy_perform) and its answer is never
-// evidence of release: the gone readback below is what decides.
-
-// ---- GONE READBACK. A LATER read showing the instance absent is the only thing that proves release. An
-// instance still listed under the bound id is pending, never success; a read that names another id is not a
-// reading of this allocation and refuses.
 type RentedGoneVerdict
   = RentedGone
   | RentedPendingStillListed { status: String? }
@@ -285,8 +236,6 @@ fn rented_gone_verdict(allocation: RentedServingAllocation, reading: RentedInsta
   }
 }
 
-// ---- THE RELEASE: the receipt, versioned, naming the allocation and each leg's outcome. Spend and health bind
-// to the allocation id it names.
 type RentedLegOutcome
   = RentedLegOutcomeNothingToUndo
   | RentedLegOutcomeToUndo { actions: List<String> }
@@ -302,7 +251,6 @@ type RentedReleaseOutcome
   | RentedReleaseDestroyRefused { decision: RentedDestroyDecision }
   | RentedReleaseGoneReadRefused { reason: NonEmptyStr }
 
-// The legs that can hold a release. The anchor leg removes the lab-side known-host file; it does not revoke the grant.
 type RentedLeg
   = RentedLegDrain
   | RentedLegKnownHostAnchor
@@ -343,9 +291,6 @@ fn rented_leg_refusal(outcome: RentedLegOutcome) -> NonEmptyStr? {
   }
 }
 
-// An on-card leg's outcome when the host did not answer: a host established silent yields NotPerformed (never
-// NothingToUndo, which would read an unread card as clean), and an ambiguous silence is a typed refusal. The
-// answered case computes the leg's own decision at its call site.
 fn rented_unanswered_on_card_outcome(host: RentedHostReading) -> RentedLegOutcome {
   match rented_host_ambiguity(host: host) {
     Present { value: r } => RentedLegOutcomeRefused { reason: r }
@@ -353,9 +298,6 @@ fn rented_unanswered_on_card_outcome(host: RentedHostReading) -> RentedLegOutcom
   }
 }
 
-// THE READINGS THE ORDER NEEDS, supplied together. before is the read that feeds the guard; after is the later
-// read that proves the end, and it is supplied by a caller that has performed (or not) the actuation, so a
-// Plan with an unchanged world yields the pending verdict it should.
 type RentedReleaseReadings {
   host: RentedHostReading
   authorizations: List<ScopedAuthorization<RentedHostSubject>>
@@ -433,4 +375,3 @@ fn rented_release_receipt(
     },
   }
 }
-

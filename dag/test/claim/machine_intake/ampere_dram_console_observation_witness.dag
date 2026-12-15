@@ -10,19 +10,10 @@ import gunbc.machine_intake.host_capture_envelope { HostCaptureLiveStream, host_
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// SUPPLIED FIXTURES: EXACT BYTES of two real mtcollins1 SOL captures, read with
-// `gh run download <run> -n mtcollins1-boot-receipts`. Each excerpt is a contiguous line range
-// of the uploaded file, CR and NUL bytes included, escaped only as .dag string syntax requires.
-// run 35801475989, artifact mtcollins1-boot-receipts, file mtcollins1-boot-sol.capture (sha256 cd53370a1dc09abf3eea2efd8cefa47327ee03daa5eb2ad69eb059965164b4b5),
-// lines 3-13 verbatim including CR and NUL bytes; excerpt sha256 6fb09373894656f891e3d3834d25eff11eb110bd4f51abcc6427ce15bb52036f.
 data capture_35801475989_first_block: String = "Checkpoint B4\r\n\0NOTICE:  DRAM FW version 210525\r\nCP: 0ff00900\r\nMEMC param:\r\n  mcu_enable_mask = 00000011 [default: 000000ff]\r\nMCU param:\r\n  ecc_en = 00000002 [default: 00000001]\r\nDRAM populated DIMMs:\r\n  SK0 MC0 S0: RDIMM[ad:80] 16GB 2666 ECC 1R x4 RCD[b3:80] HMA82GR7AFR4N-VK    \r\n  SK0 MC4 S0: RDIMM[ad:80] 16GB 2666 ECC 1R x4 RCD[32:86] HMA82GR7AFR4N-VK    \r\nCP: 3ff00100\r\n"
 
-// run 35801475989, artifact mtcollins1-boot-receipts, file mtcollins1-boot-sol.capture (sha256 cd53370a1dc09abf3eea2efd8cefa47327ee03daa5eb2ad69eb059965164b4b5),
-// lines 56-67 verbatim including CR and NUL bytes; excerpt sha256 0f40d0d8a56c1c28c4f900c75f41461a9e623c9e323a4a061a0a8666e599d56a.
 data capture_35801475989_last_block: String = "CP: 04001a0a\r\nCP: 00001a0a\r\nNOTICE:  DRAM FW version 210525\r\nCP: 0ff00900\r\nMEMC param:\r\n  mcu_enable_mask = 00000011 [default: 000000ff]\r\nMCU param:\r\n  ecc_en = 00000002 [default: 00000001]\r\nDRAM populated DIMMs:\r\n  SK0 MC0 S0: RDIMM[ad:80] 16GB 2666 ECC 1R x4 RCD[b3:80] HMA82GR7AFR4N-VK    \r\n  SK0 MC4 S0: RDIMM[ad:80] 16GB 2666 ECC 1R x4 RCD[32:86] HMA82GR7AFR4N-VK    \r\nCP: 3ff00100\r\n"
 
-// run 35793279839, artifact mtcollins1-boot-receipts, file mtcollins1-boot-sol.capture (sha256 01b11164fbafddfb4123ca3b49c1dfae731b961d7ef3cfcf6b630996d2a1715b),
-// lines 166-182 verbatim including CR and NUL bytes; excerpt sha256 8633cce0b0c66042b4b1f2882e84be58518c4f8fc655077cc1437d08737f91a6.
 data capture_35793279839_last_block: String = "CP: 07f01a07\r\nCP: 07001a09\r\nNOTICE:  DRAM FW version 210525\r\nCP: 0ff00900\r\nMCU param:\r\n  ecc_en = 00000002 [default: 00000001]\r\nDRAM populated DIMMs:\r\n  SK0 MC0 S0: RDIMM[ad:80] 16GB 2666 ECC 1R x4 RCD[b3:80] HMA82GR7AFR4N-VK    \r\n  SK0 MC1 S0: RDIMM[ad:80] 16GB 2666 ECC 1R x4 RCD[b3:80] HMA82GR7AFR4N-VK    \r\n  SK0 MC2 S0: RDIMM[ad:80] 16GB 2666 ECC 1R x4 RCD[32:86] HMA82GR7AFR4N-VK    \r\n  SK0 MC3 S0: RDIMM[ad:80] 16GB 2666 ECC 1R x4 RCD[32:86] HMA82GR7AFR4N-VK    \r\n  SK0 MC4 S0: RDIMM[ad:80] 16GB 2666 ECC 1R x4 RCD[32:86] HMA82GR7AFR4N-VK    \r\n  SK0 MC5 S0: RDIMM[ad:80] 16GB 2666 ECC 1R x4 RCD[b3:80] HMA82GR7AFR4N-VK    \r\n  SK0 MC6 S0: RDIMM[ad:80] 16GB 2666 ECC 1R x4 RCD[32:86] HMA82GR7AFR4N-VK    \r\n  SK0 MC7 S0: RDIMM[ad:80] 16GB 2666 ECC 1R x4 RCD[b3:80] HMA82GR7AFR4N-VK    \r\nCP: 3ff00100\r\nCP: 3ff00200\r\n"
 
 fn lines_of(text: String) -> List<String> {
@@ -32,8 +23,6 @@ fn lines_of(text: String) -> List<String> {
 fn any_contains(xs: List<String>, pattern: String) -> Bool {
   any(xs, x => contains(x, pattern))
 }
-
-// ── POSITIVE, OVER THE REAL BYTES ────────────────────────────────────────────────────────────
 
 test fn run_35801475989_reads_version_params_and_two_sk0_dimms() -> Bool {
   match ampere_dram_console_observation(lines: lines_of(text: capture_35801475989_last_block)) {
@@ -70,7 +59,6 @@ test fn only_the_empty_socket_is_untrained_over_the_real_capture() -> Bool {
   ampere_dram_untrained_sockets(observation: ampere_dram_console_observation(lines: lines_of(text: capture_35801475989_last_block)), expected_sockets: [0, 1]) == [1]
 }
 
-// A PARAM DIFFERING FROM ITS PRINTED DEFAULT IS AN OBSERVATION, NEVER A FINDING.
 test fn a_non_default_param_is_rendered_but_never_a_finding() -> Bool {
   let o = ampere_dram_console_observation(lines: lines_of(text: capture_35801475989_last_block))
   (match o { AmpereDramBlockObserved { block: b, blocks_printed: _ } => count(b.malformed) == 0 AmpereDramBlockNotPrinted => false })
@@ -82,15 +70,11 @@ test fn the_render_carries_the_roster_by_socket() -> Bool {
   contains(ampere_dram_console_text(observation: ampere_dram_console_observation(lines: lines_of(text: capture_35793279839_last_block)), expected_sockets: [0, 1]), "trained dimms by socket: SK0=8 SK1=0")
 }
 
-// ── REDS: THE REAL BYTES WITH ONE THING CHANGED ──────────────────────────────────────────────
-
-// MUTATION: the SK0 rows dropped from the real capture make socket 0 empty too.
 test fn dropping_the_sk0_rows_makes_socket_0_untrained() -> Bool {
   let kept = filter(lines_of(text: capture_35801475989_last_block), l => !contains(l, "  SK0 "))
   ampere_dram_untrained_sockets(observation: ampere_dram_console_observation(lines: kept), expected_sockets: [0, 1]) == [0, 1]
 }
 
-// MUTATION: the param rows dropped leave no params, and that changes no finding.
 test fn dropping_the_param_rows_leaves_no_params() -> Bool {
   let kept = filter(lines_of(text: capture_35801475989_last_block), l => !contains(l, " = "))
   match ampere_dram_console_observation(lines: kept) {
@@ -99,7 +83,6 @@ test fn dropping_the_param_rows_leaves_no_params() -> Bool {
   }
 }
 
-// THE JOINED SPELLING THE FIRST DRAFT EXPECTED IS NOT THE FIRMWARE'S: it reads as no subsection.
 test fn the_joined_spelling_is_not_read_as_a_roster() -> Bool {
   match ampere_dram_console_observation(lines: lines_of(text: "NOTICE:  DRAM FW version 210525\r\nDRAM populated DIMMs: SK0 MC0 S0: RDIMM\r\n")) {
     AmpereDramBlockObserved { block: b, blocks_printed: _ } => count(b.dimms) == 0
@@ -138,9 +121,6 @@ test fn a_reset_loop_reads_the_last_block() -> Bool {
   }
 }
 
-// ── ROSTER STANDING: ONLY A CLOSED ROSTER ESTABLISHES AN UNTRAINED SOCKET ────────────────────
-
-// The complete real block closes its roster at the `CP: 3ff00100` line.
 test fn the_complete_real_block_has_a_closed_roster() -> Bool {
   match ampere_dram_console_observation(lines: lines_of(text: capture_35801475989_first_block)) {
     AmpereDramBlockObserved { block: b, blocks_printed: _ } => match b.roster { RosterClosed => true _ => false }
@@ -148,8 +128,6 @@ test fn the_complete_real_block_has_a_closed_roster() -> Bool {
   }
 }
 
-// The real bytes cut after the SK0 rows (the closing `CP:` line dropped): the roster is open,
-// SK0's two rows are kept, and socket 1 is NOT reported untrained.
 test fn a_capture_cut_mid_roster_is_open_and_mints_no_empty_socket() -> Bool {
   let cut = filter(lines_of(text: capture_35801475989_first_block), l => !contains(l, "CP: 3ff00100"))
   let o = ampere_dram_console_observation(lines: cut)
@@ -161,7 +139,6 @@ test fn a_capture_cut_mid_roster_is_open_and_mints_no_empty_socket() -> Bool {
     && contains(ampere_dram_console_text(observation: o, expected_sockets: [0, 1]), "roster: OPEN at the end of the capture")
 }
 
-// A block cut before its roster header has no roster at all, and so no untrained socket.
 test fn a_block_without_a_roster_header_mints_no_empty_socket() -> Bool {
   let cut = filter(lines_of(text: capture_35801475989_last_block), l => !contains(l, "DRAM populated DIMMs:") && !contains(l, "  SK0 "))
   let o = ampere_dram_console_observation(lines: cut)
@@ -172,7 +149,6 @@ test fn a_block_without_a_roster_header_mints_no_empty_socket() -> Bool {
     && ampere_dram_untrained_sockets(observation: o, expected_sockets: [0, 1]) == []
 }
 
-// A new block header closes the previous block's roster; the last block's roster, cut, stays open.
 test fn a_new_block_header_closes_the_previous_roster() -> Bool {
   let text = "NOTICE:  DRAM FW version 210525\r\nDRAM populated DIMMs:\r\n  SK0 MC0 S0: RDIMM\r\nNOTICE:  DRAM FW version 210525\r\nDRAM populated DIMMs:\r\n  SK0 MC0 S0: RDIMM\r\n"
   match ampere_dram_console_observation(lines: lines_of(text: text)) {

@@ -1,13 +1,5 @@
 module test.claim.keyed_read_preparation_partition_witness
 
-// KEYED-MODULE-READS-PREPARE-THE-FRONT-END-ONCE-PER-RUN, first_slice (gunbc.plans.interpreter_back_doors).
-// THE READ SIDE OF THE PARTITION: keyed reads whose own tokenize/parse/normalize of the cited files is
-// the work being counted, against a preparation that is touched ONCE per claim and carried to every read.
-// Compared by claim identity against test.claim.keyed_read_preparation_touch_witness (the pure preparation
-// side) on one head, the three numbers - touch-once, touch-eight, and these - partition one keyed read
-// into preparation versus its own work, and say whether preparation still scales with the read count.
-// Ordinary-size homes only: both cited homes are read by existing claims on main.
-
 import std.types { Bool, Int, List, String }
 import std.algebra { for_all }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
@@ -39,7 +31,6 @@ fn read_is_parsed(read: HomeModuleRead) -> Bool {
   }
 }
 
-// ONE KEYED READ UNDER ONE PREPARATION TOUCH.
 test fn one_keyed_read_parses_the_cited_home() -> Bool {
   match dag_prepared_grammar() {
     Rejected { diagnostics: _ } => false
@@ -50,8 +41,6 @@ test fn one_keyed_read_parses_the_cited_home() -> Bool {
   }
 }
 
-// FOUR KEYED READS UNDER THE SAME SINGLE PREPARATION TOUCH: the carried value is used four times, so any
-// preparation work that grows from one read to four is re-derivation hiding inside the read route.
 test fn four_keyed_reads_share_one_preparation() -> Bool {
   match dag_prepared_grammar() {
     Rejected { diagnostics: _ } => false
@@ -66,7 +55,6 @@ test fn four_keyed_reads_share_one_preparation() -> Bool {
   }
 }
 
-// ONE resolve_type_node_at WITH THE CARRIED PREPARATION (the call the first_slice names).
 test fn resolve_type_node_once_with_carried_preparation() -> Bool {
   match dag_prepared_grammar() {
     Rejected { diagnostics: _ } => false
@@ -80,7 +68,6 @@ test fn resolve_type_node_once_with_carried_preparation() -> Bool {
   }
 }
 
-// FOUR resolve_type_node_at CALLS UNDER THE SAME SINGLE PREPARATION TOUCH.
 test fn resolve_type_node_four_times_share_one_preparation() -> Bool {
   match dag_prepared_grammar() {
     Rejected { diagnostics: _ } => false
@@ -100,9 +87,6 @@ test fn resolve_type_node_four_times_share_one_preparation() -> Bool {
   }
 }
 
-// THE RESIDUAL SITE, BEFORE: module_graph module_import_names prepares the front end INSIDE every query.
-// One query is the baseline; four queries are the walk grain. The step gap between them, against the pure
-// touch claims, says whether per-query preparation is the K-scaling cost the node prices.
 test fn module_graph_import_query_once_is_established() -> Bool {
   length(xs: module_import_names(module_name: partition_home_b)) > 0
 }

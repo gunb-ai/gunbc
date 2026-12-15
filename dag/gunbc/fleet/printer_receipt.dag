@@ -10,9 +10,6 @@ import gunbc.actions_run_binding {actions_variable_trimmed}
 import gunbc.fleet.printer_workflow_artifact {printer_workflow_receipt_path}
 import extdeps.filesystem.filesystem_io {Filesystem}
 import extdeps.languages.json.emit {json_object,json_kv,json_string,json_null,json_array,json_int,serialize_json,JsonKeyValue}
-// ONE RUN-IDENTITY SOURCE PER ROUTE. The workflow route is an Actions run and reads it from the Actions
-// environment (printer_workflow_run run() refuses an unattributed run before any receipt). The shell route has no
-// Actions run: it carries the run id it minted and writes only that, never an empty run_attempt or revision.
 fn run_identity_members(credential_source: PrinterCredentialSource) -> List<JsonKeyValue> {
   match credential_source {
     SecretManagerCredentialSource { token_source: _ } => [
@@ -39,7 +36,6 @@ fn write_receipt(printer: PhysicalAssetIdentity, standing: String, version: Stri
  write_receipt_at(path:printer_workflow_receipt_path,printer:printer,standing:standing,version:version,remote:remote,digest:digest,credential_source:credential_source)
 }
 
-// Durable per-start receipts must not share the compatibility discovery output path.
 fn write_receipt_at(path:String,printer: PhysicalAssetIdentity, standing: String, version: String, remote: String, digest: String, credential_source: PrinterCredentialSource) -> ProcessExit {
   let content = serialize_json(v: json_object(members: concat([
     json_kv(key: "execution_source", value: json_string(s: execution_source(credential_source:credential_source))),

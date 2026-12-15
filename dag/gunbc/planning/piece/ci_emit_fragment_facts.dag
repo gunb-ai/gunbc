@@ -1,0 +1,16 @@
+module gunbc.planning.piece.ci_emit_fragment_facts
+
+import gunbc.planning.piece { Piece, pid, creates, changes, owed_tests }
+import gunbc.planning.piece.ci_emit_type_surfaces { ci_emit_type_surfaces }
+
+data ci_emit_fragment_facts: Piece = Piece {
+  id: pid(s: "ci-emit-fragment-facts"),
+  name: "Each emitted fragment carries the use facts its consumers read",
+  produces: [
+    changes(module_path: "v1.compiler.emit_rust", decl_name: "reference_derived_use_line_plan"),
+    changes(module_path: "v1.compiler.emit_rust", decl_name: "emitted_inline_path_edges"),
+    creates(module_path: "test.claim.emit.fragment_reference_facts_witness"),
+  ],
+  needs: [ci_emit_type_surfaces.id],
+  checks: [owed_tests(module_path: "test.claim.emit.fragment_reference_facts_witness")],
+}

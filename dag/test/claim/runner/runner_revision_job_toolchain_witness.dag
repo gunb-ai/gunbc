@@ -10,9 +10,6 @@ import gunbc.runner.runner_revision_job_toolchain {
   control_disagreements, toolchain_effect_commands, stanza_field, toolchain_rows_canonical,
 }
 
-// THE CLOSURE'S PROOF OBLIGATIONS, AT THEIR INTERFACE. The pinned rows themselves are the positive
-// control (the committed closure is complete); each red is a one-field edit of a supplied row.
-
 fn row(package: String, version: String, depends: String) -> ToolchainPinnedDeb {
   ToolchainPinnedDeb { deb: UbuntuArchiveBinaryPackage { package: package, version: version, architecture: "arm64", filename: "f", sha256: "00" }, depends: depends, pre_depends: "", alternatives: [] }
 }
@@ -61,8 +58,6 @@ test fn an_unreadable_relation_refuses_rather_than_passing() -> Bool {
   }
 }
 
-// The control text below is what `dpkg-deb -f libc6_2.39-0ubuntu8_arm64.deb Package Version
-// Architecture Depends Pre-Depends` printed for the pinned deb (no Pre-Depends field, so none printed).
 test fn a_deb_whose_control_disagrees_with_its_row_refuses() -> Bool {
   let control = "Package: libc6\nVersion: 2.39-0ubuntu8\nArchitecture: arm64\nDepends: libgcc-s1\n"
   let pinned = row(package: "libc6", version: "2.39-0ubuntu8", depends: "libgcc-s1")

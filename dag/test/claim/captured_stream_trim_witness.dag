@@ -9,12 +9,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE SINK FACT gunbc.recurring_failure_mode.captured_stream_text_trimmed_without_a_declared_trim names, run
-// through the sink itself: a file whose bytes end in a newline, read with `cat` through
-// run_shell_command_capture, comes back without it. Until 2026-12-06 this control lived in the old serving
-// converge's witness, over that converge's admission hold; the converge left with the old route, the sink
-// did not, so the control moved here with the same bytes. When the sink carries its bytes exactly, this
-// claim turns red and the row's trigger has fired.
 fn trim_claim_path() -> String { "target/test-claim-captured-stream-trim" }
 
 fn trim_claim_read() -> String? {
@@ -36,8 +30,6 @@ test fn a_newline_read_back_by_cat_through_the_shell_sink_is_lost() -> Bool {
   }
 }
 
-// THE POSITIVE CONTROL: content with no trailing whitespace reads back equal, so the claim above is about the
-// trailing newline and not about a sink that returns nothing.
 test fn content_without_trailing_whitespace_reads_back_equal() -> Bool {
   let written = "expires_at=1796031380"
   let put = Filesystem.Write(path: trim_claim_path(), content: written)

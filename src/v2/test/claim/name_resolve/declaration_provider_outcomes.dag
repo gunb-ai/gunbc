@@ -75,10 +75,6 @@ data dpo_uses_gone_source: String = "module v2.test.dpo.uses_gone\n\nimport v2.t
 
 data dpo_ghost_user_source: String = "module v2.test.dpo.ghost_user\n\nimport v2.test.dpo.missing { Ghost }\ntype UsesGhost = Ghost\ntype Solo = Int\n"
 
-// An AMBIGUOUS header: the module line twice. The front end refuses the file at the second header line
-// (parse_g0_tokens_remain), so it never becomes a root; the module it declares is read from its first
-// header line and carried as a blocked member. A malformed NAME is not used: the header scan would then
-// name a different module and the importer would get module-not-found, which does not discriminate.
 data dpo_broken_source: String = "module v2.test.dpo.broken\nmodule v2.test.dpo.broken\n\ntype X = Int\n"
 
 data dpo_broken_user_source: String = "module v2.test.dpo.broken_user\n\nimport v2.test.dpo.broken { X }\nfn b(x: X) -> X { x }\n"
@@ -270,12 +266,6 @@ test fn dpo_importer_of_dep_is_declarer_refused_through_bad() -> Bool {
   }
 }
 
-// RULING: Option B, operator 2026-10-14 (gunbc.roadmap.roadmap_authority node declaration-provider-outcomes):
-// an incomplete or unadmitted namespace is MODULE-WIDE. gone lists an import of v2.test.dpo.missing, a module
-// outside the closure, so its namespace is refused (ModuleUnavailable) and neither Named nor Other is published,
-// though neither demands Ghost. This control stood expecting the opposite from f62825af57 with no ruling and was
-// red on main; the module-wide arm is what the ruling states, and per-declaration locality applies only inside
-// an admitted namespace (see Ok/Indep beside Bad in mixed).
 test fn dpo_gone_unadmitted_namespace_is_module_wide() -> Bool {
   match dpo_outcomes() {
     Absent => false
@@ -344,9 +334,6 @@ test fn dpo_module_unavailable_mutant_is_not_available() -> Bool {
   }
 }
 
-// UsesGhost: a listed import of a name from a module outside the closure (Option B, see
-// dpo_gone_unadmitted_namespace_is_module_wide). The declaration that demands Ghost is unavailable, and so is
-// Solo, which does not: the namespace was never admitted.
 test fn dpo_listed_import_of_ghost_module_refuses_the_module() -> Bool {
   match dpo_outcomes() {
     Absent => false
@@ -357,8 +344,6 @@ test fn dpo_listed_import_of_ghost_module_refuses_the_module() -> Bool {
   }
 }
 
-// Is this module a ModuleUnavailable row of the roster? Read by the gone and ghost controls, which carry the
-// module-wide arm through real admission refusals.
 fn dpo_is_module_unavailable(outcomes: List<ModuleOutcome>, module: QualifiedName) -> Bool {
   fold(outcomes, init: false, f: fn(found, o) {
     found || match o {
@@ -368,16 +353,6 @@ fn dpo_is_module_unavailable(outcomes: List<ModuleOutcome>, module: QualifiedNam
   })
 }
 
-// red_control "a malformed header ... makes every declaration unavailable", on the ambiguous header above.
-// The refusal is the HEADER's (the file's fatal link is parse_g0_tokens_remain at line 2, the second module
-// line), broken.X is not available, and the importer refuses as NativeModuleResolveImportTargetFileRefused naming broken's row, its
-// resolver chain naming resolve_imported_module_refused.
-// broken itself is PUBLISHED as ModuleUnavailable carrying the front end's own refusal, whose fatal reason is
-// the header's parse_g0_tokens_remain (residue C of the node). Before that row existed broken.X read
-// unavailable only because no row named it, so `!declaration_available` alone could not tell a published
-// refusal from an absence; dpo_broken_published_with_header_refusal is the assertion that can.
-// The importer's chain reaches that cause by JOIN, not by copy: its resolve_imported_module_refused link
-// names broken as DeclarerRefused { declarer }, and that declarer's published row is the one asserted here.
 fn dpo_is_header_refusal_of_broken(path: Symbol, fatal: FileRefusalLink) -> Bool {
   path == ^dpo_broken && fatal.reason == ^parse_g0_tokens_remain && match fatal.at {
     FileRefusalAtLine { line: n, byte_column: _ } => n == 2
@@ -395,8 +370,6 @@ fn dpo_broken_refused_at_header() -> Bool {
   }
 }
 
-// The importer is told its import TARGET's file was refused (the verdict names broken's own refusal row),
-// and the resolver chain it carries names resolve_imported_module_refused.
 fn dpo_import_target_is_broken(v: NativeModuleResolveVerdict) -> Bool {
   match v {
     NativeModuleResolveImportTargetFileRefused { target: t, first: d, rest: _, observation: _ } =>
@@ -425,7 +398,6 @@ fn dpo_broken_published_with_header_refusal(outcomes: List<ModuleOutcome>) -> Bo
   }
 }
 
-// Does this importer link name `declarer` as the refused module it depends on?
 fn dpo_link_names_declarer(d: Diagnostic, declarer: QualifiedName) -> Bool {
   d.reason == ^resolve_imported_module_refused && match d.correction {
     Unavailable { reason: DeclarerRefused { declarer: m } } => m == declarer
@@ -433,7 +405,6 @@ fn dpo_link_names_declarer(d: Diagnostic, declarer: QualifiedName) -> Bool {
   }
 }
 
-// The importer's resolve_imported_module_refused link joins, by its declarer, to a published row.
 fn dpo_importer_joins_published_row(v: NativeModuleResolveVerdict, outcomes: List<ModuleOutcome>) -> Bool {
   let broken = dpo_path(dotted: "v2.test.dpo.broken")
   match v {
@@ -458,16 +429,6 @@ test fn dpo_ambiguous_header_makes_every_declaration_unavailable() -> Bool {
           }
     }
 }
-
-// The resource declaration is lowered by `body_lower_resource_decl`, whose contract
-// entries (kind, mode, expires, acquire, release) reach the grafted body on the
-// `<resource-contract>` mirror that `body_lower_resource_node` emits beside the
-// interface spine. The graft keeps that payload edge because
-// `namespace_graft_keep_flattened_member_edge` credits a marked `service_payload`
-// carrier as content rather than as an identity shell. Before that repair the
-// resource shell was counted by the conservation check as neither collected nor
-// rehomed, so the whole module was refused at acquisition and no resource identity
-// was ever reached.
 
 test fn dpo_resource_declaration_is_available_in_the_closure() -> Bool {
   match dpo_outcomes() {

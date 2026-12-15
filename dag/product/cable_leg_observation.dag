@@ -14,35 +14,10 @@ import extdeps.transceiver.sff_8636 {
   sff8636_interpret_extended_compliance,
 }
 
-// WHAT THIS FLEET READ OFF A CABLE LEG, AND WHAT FOLLOWS FROM IT.
-//
-// THE LAYER IS THE POINT. `extdeps.transceiver.sff_8636` owns byte MEANINGS -- given a value, what
-// the specification says it denotes. It does not and may not own whether anyone here pointed
-// `ethtool -m` at a module. An earlier head authored `SecondaryNotObserved` and a completeness
-// predicate inside that specification module, which is the inversion gunbc.design_argument::single_authority names in
-// terms: observations are receipts in the OBSERVING layer, and "missing observations are coverage
-// obligations downstream, never `Unobserved` properties authored inside an upstream module."
-//
-// The tell was available and was missed twice, because this lane raised the identical objection
-// against another module's `..._observed` row in extdeps hours before committing its own. A rule
-// stated generally and applied locally is the recurring shape of this whole subject.
-//
-// So: an observation is a fleet receipt. It records the bytes read from one leg, WHICH bytes were
-// read, and nothing about what the standard means -- every meaning is asked of the extdeps decoder.
-
-// A SECONDARY FIELD EITHER WAS READ OR WAS NOT, and if it was, the RAW BYTE is what is carried.
-// There is deliberately no `ObservedUnspecified` variant: 00h already means "Unspecified" in the
-// SFF-8024 table that governs this byte, so offering an authored variant beside the raw value would
-// let the caller choose the interpretation -- the decorative-byte defect, one field over.
 type SecondaryComplianceObservation
   = SecondaryNotObserved
   | SecondaryObserved { code: Nat }
 
-// WHETHER BYTE 222 WAS READ IS A RECEIPT OF THIS FLEET'S PROBING, exactly as the secondary
-// compliance observation beside it is. It sits here and not in extdeps.transceiver.sff_8636 because
-// SFF-8636 has no opinion about what anyone measured: a missing observation is a coverage obligation
-// downstream, never an `Unobserved` property authored into the upstream module. An earlier head of
-// this change authored it upstream anyway, in a module whose own header states that rule.
 type ExtendedRateObservation
   = ExtendedRateNotObserved
   | ExtendedRateObserved { code: Nat }
@@ -74,17 +49,6 @@ fn cable_leg_observation(
   }
 }
 
-// ================= COVERAGE: WHICH FIELDS THIS FLEET ACTUALLY READ =================
-//
-// ONE FOLD OVER THE FIELDS, NOT A PREDICATE PER VARIANT. The previous shape was a
-// variant-to-Boolean function per question, which is the non-fold residue gunbc.design_argument::how_to_work asks to
-// be routed through a canonical accessor. The coverage census is a fold producing the list of
-// UNREAD fields, and every coverage question is asked of that one list -- so a new field is one row
-// here rather than a new predicate at every call site.
-// THE FIELDS THIS OBSERVATION CAN CARRY, named so the coverage census reports WHICH one is missing
-// rather than a bare count. Only the secondary compliance byte is optional in the carrier today --
-// the others are required to construct an observation at all -- so the census reports only that one
-// now, and a field that becomes optional later is a row here rather than a new predicate.
 type CableLegField
   = SecondaryComplianceField
   | PrimaryComplianceField
@@ -92,10 +56,6 @@ type CableLegField
   | NominalRateField
   | ExtendedRateField
 
-// AN UNREAD BYTE 222 IS A COVERAGE GAP ONLY WHERE THE ESCAPE MAKES IT ONE. A leg whose byte 140
-// carries a direct rate does not need byte 222 at all, so reporting it as unread there would blame
-// a field whose reading would change nothing. The census asks the resolved question: is this
-// observation still standing on an escape it could not follow?
 fn cable_leg_unread_fields(obs: CableLegObservation) -> List<CableLegField> {
   flat_map([obs], o =>
     flat_map(
@@ -112,22 +72,6 @@ fn cable_leg_unread_fields(obs: CableLegObservation) -> List<CableLegField> {
       ], f => f))
 }
 
-// THE RATE THIS LEG DECLARES, escape followed where it was read -- named for what it is, because an
-// earlier head called this the rate the leg "actually signals at" and that is a claim about the wire
-// which no EEPROM byte can make. SFF-8636 is a management interface and puts physical-layer
-// behaviour outside its scope, so this is metadata: what the module says about itself, at the
-// specification's 250 MBd quantization. Every consumer asks this rather than obs.nominal_rate, so a
-// leg that resolved its escape and one that never had to answer the same way, and a leg still
-// standing on an unfollowed escape stays visibly escaped.
-// AN OUT-OF-DOMAIN BYTE LEAVES THE ESCAPE STANDING, exactly as an unread one does. A value no EEPROM
-// can hold is not evidence about this leg, so it must not become a rate; and because the escape
-// survives, cable_leg_unread_fields keeps reporting the field, so the defect stays visible rather
-// than resolving to a plausible number.
-//
-// RESOLUTION REFUSES TO INVENT THE BYTE IT DOES NOT HAVE. An unread byte 222 leaves the escape
-// standing rather than falling back to multiplying byte 140 out, which extdeps.transceiver.sff_8636
-// names by name as the fabrication this subject exists to catch. Where the byte WAS read, the
-// upstream decoder says what it means and this function only decides which byte to ask.
 fn cable_leg_declared_nominal_rate(obs: CableLegObservation) -> Sff8636NominalRate {
   match obs.nominal_rate {
     NominalRateDirect { rate: r } => NominalRateDirect { rate: r }
@@ -144,16 +88,6 @@ fn cable_leg_declared_nominal_rate(obs: CableLegObservation) -> Sff8636NominalRa
   }
 }
 
-// ================= INTERPRETABILITY: WHICH READ VALUES THE DECODER UNDERSTOOD =================
-//
-// Coverage and interpretability are different axes and must not collapse into one boolean. For a
-// secondary byte of 00h the field WAS read and its value is still a gap: SFF-8024 assigns 00h the
-// meaning "Unspecified", which is specified ignorance rather than established absence. Collapsing
-// the two is what made this defect recur once already.
-//
-// A GAP NAMES ITS FIELD. An earlier head asked only about compliance codes, so an observation whose
-// ENCODING byte was unspecified still reported the interface-scope frontier -- blaming a field whose
-// reading would not have made the observation decidable.
 type InterpretationGap
   = GapComplianceUnspecified { code: Nat }
   | GapComplianceNotUnderstood { code: Nat }
@@ -198,27 +132,10 @@ fn cable_leg_compliance_gaps(obs: CableLegObservation) -> List<InterpretationGap
     })
 }
 
-// The single census every interpretability question is asked of.
 fn cable_leg_interpretation_gaps(obs: CableLegObservation) -> List<InterpretationGap> {
   concat(cable_leg_compliance_gaps(obs: obs), cable_leg_encoding_gaps(obs: obs))
 }
 
-// ================= SELF-CONSISTENCY =================
-//
-// TAKES NO REQUESTED MODE, so "does this observation contradict itself" cannot vary with what a
-// reader happened to ask for. The law holds by construction rather than by discipline.
-//
-// THERE IS NO OPERATIONAL CONTRADICTION ARM. Deciding one requires the encoding byte and the
-// compliance codes to describe the SAME INTERFACE -- true for an unretimed passive assembly, false
-// by design for a module converting NRZ host lanes to a PAM4 media channel. Nothing observed here
-// settles that: the identifier does not distinguish copper from optical, and the field that would --
-// SFF-8636's transmitter-technology nibble -- has not been read. A result variant belongs in the
-// operational codomain only if some valid input can produce it, so the arm is retired and the
-// distinction survives as a typed undecidable naming its cause.
-//
-// NEXT-RUNG TRIGGER: model the transmitter-technology field in extdeps and read it here, then
-// reintroduce the arm WITH a standards-supported positive fixture and an inverse control holding the
-// same observation at a secondary byte of 00h.
 type ConsistencyUndecidableCause
   = ConsistencyFieldUnread { field: CableLegField }
   | ConsistencyInterpretationGap { gap: InterpretationGap }
@@ -239,10 +156,6 @@ fn cable_leg_consistency(obs: CableLegObservation) -> ProfileConsistency {
   }
 }
 
-// ================= THE REQUESTED-MODE JOIN =================
-//
-// A join of an OBSERVATION against a DEMAND, which is why it lives here and not in extdeps: the
-// specification has no opinion about what this fleet needs.
 type CableLegFinding
   = LegAttestsRequestedMode { obs: CableLegObservation }
   | LegAttestsRequestedModeSubjectToFec { obs: CableLegObservation, fec: FecCondition }

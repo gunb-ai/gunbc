@@ -23,45 +23,6 @@ import std.coercion {
 }
 import std.types { List, String, Map, Bool }
 
-// THE STEP-1 SHADOW CENSUS. For every type-reference occurrence the v1 emitter would render,
-// compute BOTH the legacy short-circuit answer and the strict identity authority's answer, and
-// report where they disagree. It emits nothing, renders nothing and changes no byte: the
-// divergence is a fact about two pure functions over one tree. The design is
-// docs/plans/carrier-realization-arbiter-repair-design.md sections 1 and 2.
-//
-// The predicate is IMPORTED, never re-derived. A second copy of is_host_text_carrier_type would
-// be the forked authority this census exists to measure.
-//
-// The authority queried is the STRICT type_realization_decision, never lookup_checkpoint, whose
-// decl_file == "" arm preserves the bare-name fallback and would measure the bypass against
-// itself.
-//
-// THIS MODULE WALKS THE TYPED GRAPH AND ONLY THE TYPED GRAPH, and the deleted half is the reason
-// that is worth stating. An earlier revision also carried a census over front_end_sources, which
-// returns the INPUT to normalization and inference rather than the tree emit_artifact consumes,
-// so it asked whether inference had happened before the phase responsible for it had run. Its
-// author withdrew that census's subject claim. It is DELETED here rather than kept beside this
-// one: two instruments answering one question is the parallel authority gunbc.design_argument::single_authority forbids,
-// and the withdrawn one still runs and still produces a number, which is the shape a later reader
-// quotes by accident.
-//
-//   compile_to_resolved -> ResolvedPipelineResult.graph -> ResolvedGraph.modules
-//                       -> TypedModule.items + TypedModule.type_env
-//
-// NO HOST EFFECT APPEARS IN THIS MODULE. Subject sources arrive as SourceFile DATA and the result
-// leaves as a String; reading the sources and writing the receipt are the driver's job. That is
-// transport, not a second authority, and it is what keeps the emitted mirror buildable -- a
-// Filesystem call in an ordinary fn emits an .await in a fn never made async.
-
-// THREE ANSWERS, RECORDED INDEPENDENTLY, none allowed to stand in for another before
-// comparison. That independence is the whole design: the defect under measurement is one
-// arm serving two states, so an instrument that lets a missing answer be filled in by a
-// present one reproduces the very conflation it exists to detect.
-// THE COLUMNS ARE PROVENANCES NOW, NOT PATHS. The instrument shrank rather than converted: the
-// legacy column it existed to compare against was a String identity key, and that key no longer
-// exists -- so what it records is the same three answers in the type the tree now carries. An
-// absent answer is DeclarationIdentityAbsent rather than an empty string, which is the distinction
-// this instrument was built to keep and could previously only keep by convention.
 type DeclarationIdentityObservation
   = IdentityFromInference { provenance: TypeDeclarationProvenance }
   | IdentityFromEnvironment { provenance: TypeDeclarationProvenance }
@@ -69,9 +30,6 @@ type DeclarationIdentityObservation
   | IdentitiesDisagree { inferred: String, environment: String }
   | IdentityUnavailableBoth
 
-// The raw reference-file value is an OBSERVATION OF CURRENT BEHAVIOUR and never an
-// identity. It is carried in its own field under its own name so that no reader, and no
-// later fold over these rows, can mistake it for one.
 type LegacyKeyObservation = LegacyFallbackUsed { reference_file: String }
                           | LegacyKeyResolved { decl_file: String }
 
@@ -80,9 +38,6 @@ type CensusOutcome
   | DivergesWithExactIdentity
   | IdentityUnavailable
 
-// IdentityUnavailable is NOT folded into structural rendering. Unrealized (a known structural
-// declaration) and RealizationRefused (identity not supplied) are different answers, and merging them
-// reproduces the bypass under a newer name.
 type TypedCarrierRow {
   module_file: String
   enclosing_decl: String
@@ -115,9 +70,6 @@ fn identity_observation(inferred: TypeDeclarationProvenance, environment: TypeDe
   }
 }
 
-// NOTE the asymmetry with type_reference_decl_file, and it is deliberate: this reads the
-// resolved node ONLY, with no fallback to the reference's own span. An absent answer is
-// reported as absent. That is the refusal the production helper does not make.
 fn inferred_identity_provenance(n: Node) -> TypeDeclarationProvenance {
   match n.inferred {
     Present { value: Resolved { node: rt } } => declaration_provenance_of(item: rt)
@@ -132,8 +84,6 @@ fn environment_identity_provenance(env: TypeEnv, n: Node) -> TypeDeclarationProv
   }
 }
 
-// The legacy key is LegacyFallbackUsed exactly when the production helper had no resolved
-// node to read -- the arm that returns the reference's own file.
 fn legacy_observation(had_inference: Bool, key: String) -> LegacyKeyObservation {
   if had_inference { LegacyKeyResolved { decl_file: key } } else { LegacyFallbackUsed { reference_file: key } }
 }
@@ -172,12 +122,6 @@ fn authority_base_of(name: String, provenance: TypeDeclarationProvenance) -> Str
   }
 }
 
-// THE OUTCOME IS STRUCTURAL, NOT STRING EQUALITY, and the first reading of this census got that
-// wrong. Comparing rendered spellings makes "String" (what the short-circuit emits) equal "String"
-// (what a structural render of the alias LEAF spells), so the divergence being measured compares
-// EQUAL. The mechanism is not a spelling difference: the short-circuit emits the HOST String type
-// while the authority says no checkpoint governs this declaration and its own structure must be
-// rendered instead.
 fn outcome_of(claims_text: Bool, realizes: Bool, query_file: String) -> CensusOutcome {
   if query_file == "" {
     IdentityUnavailable
@@ -223,59 +167,10 @@ fn typed_decision_row(
   }
 }
 
-// THE OCCURRENCE SET, AND THE TWO ADMISSIONS THAT WERE REPAIRED HERE. The first landing of this
-// module recorded that the walk admitted non-carrier nodes and declined to repair it until the
-// repair could be measured. Both admissions are now closed, and each was established from the
-// PARSER rather than inferred from the census's own output, because a walk defect diagnosed from
-// the instrument's rows is diagnosed by the instrument under suspicion.
-//
-// (1) AN ARROW NODE IS NOT A TYPE REFERENCE. child_type_node of a function-typed field yields the
-// arrow node itself, whose authored name is the keyword `fn`, so every such field contributed one
-// row naming a carrier that does not exist while contributing NO row for the type references the
-// arrow actually contains. An arrow is now DESCENDED, never reported: its children are the type
-// positions, and they are what the emitter renders.
-//
-// (2) A GENERIC TYPE PARAMETER IS NOT A SIGNATURE PARAMETER, and the first note had this subject
-// wrong in a way worth recording. It said item.params over a TYPE DECLARATION yields type
-// parameters; measured, no type declaration contributes a signature row at all -- the guard on
-// item.body already excludes them. The real source is FUNCTION declarations:
-// v1.compiler.parse parse_fn_body_from_prefix builds `all_params = concat(type_params, params)`,
-// so a fn item's params field carries its generic parameters FIRST and its value parameters after.
-// `fn list_head<T>(xs: FreeMonoid<T>)` therefore contributed a row for T. The split authority is
-// v1.compiler.emit_rust function_value_params, which the emitter itself uses to render signatures;
-// it is IMPORTED here for the same reason the carrier predicate is -- a second copy of the
-// value/generic split would be a fork of the decision the census exists to observe.
-//
-// WHAT THIS STILL DOES NOT LICENSE: a published count. The calibration control -- the
-// diagnostic-producing subset of the divergence rows joined to the design's arm-A sites by source
-// declaration and enclosing declaration, never by line -- has not run, and until it does the
-// divergence figure is a measurement of this walk rather than of the emitter.
-
 fn no_typed_rows() -> List<TypedCarrierRow> {
   []
 }
 
-// The one place a node becomes rows. An arrow contributes its type positions and never itself;
-// every other node contributes exactly one row.
-//
-// AN ARROW'S POSITIONS ARE ITS PARAMS AND ITS RESOLVED RETURN, NOT ITS CHILDREN, and this is
-// taken from the emitter rather than guessed: v1.compiler.emit_rust render_rust_arrow_type_in_scope
-// renders exactly `n.params |> param_node_type_expr` plus the node behind `n.inferred`. A first
-// attempt here descended into n.children, which is EMPTY for an arrow -- so every function-typed
-// position silently contributed no row at all, trading a row that named a carrier that does not
-// exist for the absence of the rows that do. Measured on the v2.std.text closure: `fold_list`'s
-// `cons: fn(A, T) -> A` produced nothing until the descent matched the renderer.
-//
-// The arrow test is a match rather than `n.connective == Arrow`, because a variant name followed
-// by `{` parses as a record construction, so the equality form makes the if-block's own brace read
-// as Arrow's constructor. v1.compiler.emit_rust rust_type_node_is_arrow is named for the same
-// reason, and v1.compiler.infer_resolve takes the same shape.
-//
-// TYPE ARGUMENTS ARE THE CHILDREN OF A REFERENCE, NOT OF A DECLARATION. A resolved return type is
-// often the declaration node itself (parser mark ModuleItemTypeDeclaration), whose children are its
-// fields or variants -- measured: Bool's True/False and record field names each reported as a type
-// reference. Only a node that is not a declaration has its children descended. A KERNEL MINT is the
-// same case: the kernel Bool node carries its variants as children, measured as True/False rows.
 fn typed_occurrence_rows(
   module_file: String, enclosing: String, position_kind: String, n: Node, env: TypeEnv, type_decls: TypeDeclIndex, si: Map<String, NewlineIndex>
 ) -> List<TypedCarrierRow> {
@@ -371,12 +266,6 @@ fn legacy_label(l: LegacyKeyObservation) -> String {
 }
 
 
-// THE SPLIT COLUMN (CARRIER-KEY-1). The legacy column above says WHICH ARM production took; this one
-// says which STATE the reference is in, from v1.std.core type_reference_identity. A FALLBACK row is
-// scorable only once this column exists: a ReferenceIsTheDeclaration row is legitimately keyed, and a
-// ReferenceIdentityUnavailable row is one where production keyed a location. The instrument reports
-// the arm and its cause and nothing about whether production is fixed -- production still reads
-// type_reference_provenance (gunbc.rung_drop type_reference_location_fallback_keys_production_realization).
 fn split_cause_label(c: ReferenceIdentityUnavailableCause) -> String {
   match c {
     NoResolutionBoundAtReference => "NoResolutionBoundAtReference"
@@ -394,10 +283,6 @@ fn split_label(i: TypeReferenceIdentity) -> String {
   }
 }
 
-// THE DECLARATION-IDENTITY COLUMN: v1's one type-identity derivation
-// (v1.compiler.infer_env type_reference_declaration_reading), per position. An `Unidentified:` row is
-// a member of the population gunbc.rung_drop text_boundary_identity_wall's trigger requires to be
-// empty; its two causes are the authored node's join and the resolved node's join, in that order.
 fn unidentified_cause_label(c: TypeNodeUnidentifiedCause) -> String {
   match c {
     TypeNodeAuthoredNameEmpty => "AuthoredNameEmpty"
@@ -421,9 +306,6 @@ fn decl_identity_label(r: TypeReferenceDeclarationReading) -> String {
   }
 }
 
-// THE SHADOW COLUMN: Node.declaration as resolve recorded it, read with no fallback. It is the
-// replacement for decl_identity's joins, measured apart from them. It is the only consumer of
-// Node.declaration until the transition (v1.compiler.infer_env declaration_reading_of_type_node).
 fn recorded_declaration_label(d: DeclarationRef?) -> String {
   match d {
     Present { value: r } => concat("Declaration:", declaration_ref_display_key(ref: r))
@@ -470,10 +352,6 @@ fn typed_census_tsv(rows: List<TypedCarrierRow>) -> String {
   rows |> fold(init: typed_census_header(), f: (acc, r) => concat(concat(acc, "\n"), typed_row_tsv(r: r)))
 }
 
-// THE ENTRY THE DRIVER CALLS. Sources in as data, receipt out as a String; no host effect, no
-// path, no process verdict. A compile that produces no graph REFUSES in the return value rather
-// than yielding an empty table, because an empty receipt and a receipt that could not be produced
-// must not share a spelling.
 fn typed_census_from_sources(sources: List<SourceFile>) -> String {
   let result = compile_to_resolved(sources: sources)
   match result.graph {
@@ -485,11 +363,6 @@ fn typed_census_from_sources(sources: List<SourceFile>) -> String {
   }
 }
 
-// THE EMITTED NATIVE INGRESS MAIN (v1.compiler.emit_rust emit_native_ingress_driver_main_rs), read off its text. Its two
-// orderings are read before the first `TcpListener::bind`, the one site the order is decided at: a program that names a
-// startup realizes its first worker -- which runs the startup fold, within the descriptor's own bound -- BEFORE the bind,
-// so a self-check that refuses never becomes reachable; a program with none binds first and realizes after, on the
-// request deadline.
 fn crc_ingress_program(startup: Bool) -> NativeIngressProgramResolved {
   NativeIngressProgramResolved {
     program: NativeIngressRef { module_path: "p", decl_name: "prog" },
@@ -537,10 +410,6 @@ test fn a_startup_refusal_is_classified_from_its_own_channel_and_reads_no_shared
     && !string_contains(s: body, pattern: "started.load")
 }
 
-// THE MAIN CALLS THE EXACT CONSTRUCTOR AND THE EXACT HANDLER AND STARTUP, by their qualified paths, and derives its
-// start from the constructor's answer, the descriptor and the handler's typed request parameters; it parses no serve
-// flag of its own. The handler's arguments are positional in its declared order, each rebuilt from the variant its
-// shape crosses as, followed by the startup value (gunbc.plans.converged_ingress M2b).
 test fn the_native_ingress_main_calls_the_exact_constructor_handler_and_startup_by_qualified_path() -> Bool {
   let text = crc_ingress_main(startup: true)
   string_contains(s: text, pattern: "http_ingress_native_contract(c::m::ctor(binding_argument_0, binding_argument_1), c::p::prog(), Rc::new(request_parameters.into()))")
@@ -553,7 +422,6 @@ test fn the_native_ingress_main_calls_the_exact_constructor_handler_and_startup_
     && !string_contains(s: text, pattern: "--host")
 }
 
-// A REQUEST THAT CROSSES THE DEADLINE ENDS THE PROCESS: there is no stuck-worker accounting left to bound.
 test fn the_native_ingress_main_exits_after_a_deadline_and_keeps_no_stuck_worker_count() -> Bool {
   let text = crc_ingress_main(startup: false)
   string_contains(s: text, pattern: "Err(std::sync::mpsc::RecvTimeoutError::Timeout) => exit_after_deadline(&stream, &contract),")
@@ -562,8 +430,6 @@ test fn the_native_ingress_main_exits_after_a_deadline_and_keeps_no_stuck_worker
     && !string_contains(s: text, pattern: "WORKER_ABANDONED")
 }
 
-// THE BODY READ IS NEVER CONTINUED UNDER A STALE BOUND (side-chat review 5778387891): narrowing the connection's read
-// timeout to what is left of the deadline is checked, and a failure is the typed refusal and the same exit.
 test fn the_native_ingress_main_refuses_to_read_a_body_past_a_deadline_it_could_not_install() -> Bool {
   let text = crc_ingress_main(startup: false)
   string_contains(s: text, pattern: "if let Err(cause) = stream.set_read_timeout(Some(std::cmp::min(left, read_timeout))) { return Exchange::DeadlineUninstallable(cause.to_string()); }")
@@ -571,10 +437,6 @@ test fn the_native_ingress_main_refuses_to_read_a_body_past_a_deadline_it_could_
     && !string_contains(s: text, pattern: "let _ = stream.set_read_timeout")
 }
 
-// THE LISTENER IS THE BINDING'S, AND A UNIX PEER IS THE KERNEL'S (gunbc.plans.converged_ingress M2b): the main binds
-// whichever listener the start returned, converting its port and mode only by checked conversion and displacing no live
-// socket and holding the path's lock for the listener's lifetime (side-chat reviews 5785782995, 5786866091), reads each unix connection's peer through SO_PEERCRED before any request byte,
-// and reads no peer from the request.
 test fn the_native_ingress_main_binds_the_unix_listener_and_reads_the_peer_from_the_kernel() -> Bool {
   let text = crc_ingress_main(startup: false)
   string_contains(s: text, pattern: "HttpIngressListener::HttpIngressUnixSocket { path, mode } => match u32::try_from(*mode) {")
@@ -590,48 +452,6 @@ test fn the_native_ingress_main_binds_the_unix_listener_and_reads_the_peer_from_
     && !string_contains(s: text, pattern: "native-serve binds TCP only")
 }
 
-// ===========================================================================
-// SHARED-TYPE / Rc CENSUS CONSUMER -- PINS THE EMITTER'S DECISION ROUTE PER
-// TYPE REFERENCE (roadmap node emitted-container-heads-take-full-paths; the
-// Rc/declaration-identity follow-up in series gunbc.plans.names_without_imports).
-//
-// WHY THE ROUTE, NOT LIVENESS. The Rc/shared decision now reads the RESOLVED
-// DECLARATION of a type reference through resolve_type_decl_routed (this module's
-// own emitter_decl_route column, column 13), and the emitter consults the carrier
-// built once in v1.compiler.emit_rust build_shared_types. "It reaches the typed
-// graph" asserts nothing about WHICH arm the reference took; the manager
-// (stern-ant-257) ruled that route pins, not a liveness check, are the acceptance
-// shape. Each row pins the exact emitter_decl_route for a reference the fixture
-// controls. The census authority is used IN THIS MODULE, not re-derived elsewhere.
-//
-// THE ROUTE IS READ FROM THE CODE, NOT GUESSED. resolve_type_decl_routed
-// (v1.compiler.infer_emit_info, fn at line 408) selects the arm: a reference whose
-// Node.declaration is stamped answers RouteCarriedDeclaration, and
-// type_decl_routed_resolution_label (same module, line 586) renders it as
-// "carried_declaration:Resolved:<owner>.<Decl>", the identity being
-// callable_identity(owner_module, decl_name) -- a DOT-joined key, the form the
-// already-executed hom.wide/hom.narrow rows in v1.compiler.compiler_tests_rust
-// (~line 2244) assert against. A type parameter answers RouteCarriedBinder with
-// TypeDeclNotDeclared, rendered "carried_binder:NotDeclared"; per the manager's
-// ruling (b) a NotDeclared resolution takes the RESIDUAL (leaf_shared) decision, so
-// that row is the residual-arm specimen. It is chosen over a genuinely-ambiguous
-// bare reference because a bare reference to a leaf two unrelated modules declare
-// (no import, no local declaration) is an AmbiguousReference the PIPELINE refuses at
-// resolve (the FreeMonoid class), so it cannot compile through typed_census_from_sources
-// -- an honest limit: the pure by-name residual route ("leaf_spelling:LeafAmbiguous:<leaf>")
-// is exercised corpus-wide by the self-host census counts, not by a fixture here.
-// ===========================================================================
-
-// Column 13 (the last) of the census TSV. A row is kept when its enclosing declaration
-// and position_kind match; its emitter_decl_route is collected. Matched on
-// (enclosing, position_kind) only -- NOT on authored_name -- because authored_name_at
-// renders a dotted reference by its full authored text, an exact-string dependency we
-// do not need: the decisive fact is the route, and the route carries the identity. The
-// header row is dropped implicitly (its columns hold the literal labels, which never
-// equal a real enclosing name or "declaration_field").
-// A list index is OPTIONAL here (xs[i] is list_get_optional): the whole receipt is split into rows
-// and each row into columns, and a malformed line must not panic. This reads the required String a
-// comparison needs, defaulting a missing column to "" so it simply fails to match.
 fn rc_nth(xs: List<String>, i: Int) -> String {
   match xs[i] {
     Present { value: v } => v
@@ -654,22 +474,11 @@ fn rc_list_has(xs: List<String>, needle: String) -> Bool {
   xs |> fold(init: false, f: (acc, x) => acc || x == needle)
 }
 
-// A census that could not be produced starts with the REFUSED sentinel (this module's
-// typed_census_from_sources refuses in its return value rather than yielding an empty
-// table). Every row runs this guard first so a compile failure reads as a FALSE test,
-// never a vacuous pass. Only the first line is scanned, so no fixture-internal text can
-// false-trigger it.
 fn rc_is_refused(receipt: String) -> Bool {
   let lines = split(s: receipt, delimiter: "\n")
   lines.length() > 0 && string_contains(s: rc_nth(lines, 0), pattern: "REFUSED")
 }
 
-// ONE SHARED PROGRAM, three modules, so every row is over the same typed graph.
-//   rcx.std_holder -- dotted std.types.List / std.types.Map at fields (the node's full-path heads).
-//   rcx.fx         -- a FOREIGN declaration whose leaf collides with the kernel leaf "List"; a holder
-//                     that uses BOTH std.types.List and rcx.fx.List side by side, so identity must
-//                     follow the authored PATH, not the shared leaf.
-//   rcx.param      -- a generic holder whose field is a bare type parameter (the residual arm).
 fn rc_fixture_sources() -> List<SourceFile> {
   [
     SourceFile { path: "fixtures/shared_type_rc/std_holder.dag", content: "module rcx.std_holder\n\ntype StdHolder {\n  xs: std.types.List<String>,\n  m: std.types.Map<String, std.types.List<String>>\n}\n" },
@@ -678,40 +487,24 @@ fn rc_fixture_sources() -> List<SourceFile> {
   ]
 }
 
-// (1) A FULL-PATH std reference at a field lowers to the std.types declaration it NAMES. Field type
-//     references are stamped by v1.compiler.infer_items resolve_item_types (cause 1b), so a dotted
-//     std.types.List arrives with Node.declaration and resolve_type_decl_routed takes
-//     RouteCarriedDeclaration; the identity is std.types' List. Authoring it as a FULL PATH (not the
-//     bare leaf) is the whole point of the node.
 test fn std_full_path_list_field_takes_std_declaration_route() -> Bool {
   let receipt = typed_census_from_sources(sources: rc_fixture_sources())
   !rc_is_refused(receipt: receipt)
     && rc_list_has(xs: rc_route_rows(receipt: receipt, enclosing: "StdHolder"), needle: "carried_declaration:Resolved:std.types.List")
 }
 
-// The nested Map field: the OUTER head std.types.Map lowers to std.types' Map declaration by identity.
-// (The inner std.types.List is a second StdHolder row, asserted above; separate rows so one nesting
-// failure does not mask the other.)
 test fn std_full_path_map_field_takes_std_declaration_route() -> Bool {
   let receipt = typed_census_from_sources(sources: rc_fixture_sources())
   !rc_is_refused(receipt: receipt)
     && rc_list_has(xs: rc_route_rows(receipt: receipt, enclosing: "StdHolder"), needle: "carried_declaration:Resolved:std.types.Map")
 }
 
-// (2) FOREIGN HOMONYM CONTROL. rcx.fx declares its own type List, so the leaf "List" is shared with
-//     std.types. In one holder, std_list (dotted std.types.List) and own_list (dotted rcx.fx.List) sit
-//     side by side. Each must lower to ITS OWN declaration. A leaf-spelling key cannot do this (it
-//     would give both std's answer, or refuse the foreign one as "unrecognized container spelling"), so
-//     it discriminates identity keying from any leaf-spelling route.
 test fn foreign_homonym_dotted_list_takes_its_own_declaration_route() -> Bool {
   let receipt = typed_census_from_sources(sources: rc_fixture_sources())
   !rc_is_refused(receipt: receipt)
     && rc_list_has(xs: rc_route_rows(receipt: receipt, enclosing: "ForeignHolder"), needle: "carried_declaration:Resolved:rcx.fx.List")
 }
 
-// THE DISCRIMINATION, as a refusal of std's answer for the foreign reference: within the foreign holder
-// BOTH the std reference and the foreign one appear, and the foreign one's identity names its OWN module
-// (rcx.fx), never std.types. Asserting both in one holder proves the two same-leaf heads are told apart.
 test fn foreign_homonym_dotted_list_does_not_borrow_the_std_identity() -> Bool {
   let receipt = typed_census_from_sources(sources: rc_fixture_sources())
   let foreign_rows = rc_route_rows(receipt: receipt, enclosing: "ForeignHolder")
@@ -720,10 +513,6 @@ test fn foreign_homonym_dotted_list_does_not_borrow_the_std_identity() -> Bool {
     && rc_list_has(xs: foreign_rows, needle: "carried_declaration:Resolved:rcx.fx.List")
 }
 
-// (3) THE RESIDUAL ARM. A field whose type is a bare type parameter resolves to TypeDeclNotDeclared,
-//     which the decision (reference_is_shared_type over resolve_type_decl_routed) routes to the residual,
-//     not to identity_shared. Its route renders "carried_binder:NotDeclared". This proves a
-//     non-declaration reference does NOT silently acquire a std identity.
 test fn type_parameter_field_takes_the_residual_arm_route() -> Bool {
   let receipt = typed_census_from_sources(sources: rc_fixture_sources())
   !rc_is_refused(receipt: receipt)
