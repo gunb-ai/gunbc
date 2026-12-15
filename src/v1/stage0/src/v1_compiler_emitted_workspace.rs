@@ -300,80 +300,50 @@ pub fn emitted_workspace_realization_of(
         let unplaced = Rc::new({
             let mut __result = Vec::new();
             for p in placements.iter().cloned() {
-                __result.extend(
-                    (*match (*p.clone()).clone() {
-                        EmittedFilePlacement::PlacedNowhere { path: path, .. } => {
-                            Rc::new(vec![path.clone()])
-                        }
-                        _ => Rc::new(vec![]),
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                __result.extend((*match (*p.clone()).clone() {
+    crate::v1_compiler_emitted_workspace::EmittedFilePlacement::PlacedNowhere { path: path, .. } => Rc::new(vec![path.clone()]),
+    _ => Rc::new(vec![]),
+}).iter().cloned());
             }
             __result
         });
         let entries = Rc::new({
             let mut __result = Vec::new();
             for p in placements.iter().cloned() {
-                __result.extend(
-                    (*match (*p.clone()).clone() {
-                        EmittedFilePlacement::PlacedEntry { content: c, .. } => {
-                            Rc::new(vec![c.clone()])
-                        }
-                        _ => Rc::new(vec![]),
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                __result.extend((*match (*p.clone()).clone() {
+    crate::v1_compiler_emitted_workspace::EmittedFilePlacement::PlacedEntry { content: c, .. } => Rc::new(vec![c.clone()]),
+    _ => Rc::new(vec![]),
+}).iter().cloned());
             }
             __result
         });
         let modules = Rc::new({
             let mut __result = Vec::new();
             for p in placements.iter().cloned() {
-                __result.extend(
-                    (*match (*p.clone()).clone() {
-                        EmittedFilePlacement::PlacedModule { file: f, .. } => {
-                            Rc::new(vec![f.clone()])
-                        }
-                        _ => Rc::new(vec![]),
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                __result.extend((*match (*p.clone()).clone() {
+    crate::v1_compiler_emitted_workspace::EmittedFilePlacement::PlacedModule { file: f, .. } => Rc::new(vec![f.clone()]),
+    _ => Rc::new(vec![]),
+}).iter().cloned());
             }
             __result
         });
         let basenames = Rc::new({
             let mut __result = Vec::new();
             for p in placements.iter().cloned() {
-                __result.extend(
-                    (*match (*p.clone()).clone() {
-                        EmittedFilePlacement::PlacedModule { basename: b, .. } => {
-                            Rc::new(vec![b.clone()])
-                        }
-                        _ => Rc::new(vec![]),
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                __result.extend((*match (*p.clone()).clone() {
+    crate::v1_compiler_emitted_workspace::EmittedFilePlacement::PlacedModule { basename: b, .. } => Rc::new(vec![b.clone()]),
+    _ => Rc::new(vec![]),
+}).iter().cloned());
             }
             __result
         });
         let tests = Rc::new({
             let mut __result = Vec::new();
             for p in placements.iter().cloned() {
-                __result.extend(
-                    (*match (*p.clone()).clone() {
-                        EmittedFilePlacement::PlacedTest { file: f, .. } => {
-                            Rc::new(vec![f.clone()])
-                        }
-                        _ => Rc::new(vec![]),
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                __result.extend((*match (*p.clone()).clone() {
+    crate::v1_compiler_emitted_workspace::EmittedFilePlacement::PlacedTest { file: f, .. } => Rc::new(vec![f.clone()]),
+    _ => Rc::new(vec![]),
+}).iter().cloned());
             }
             __result
         });
@@ -388,20 +358,20 @@ pub fn emitted_workspace_realization_of(
     cause: Rc::new(EmittedWorkspaceRealizationRefusal::EmittedWorkspaceEntryAbsent),
 }),
     Some(entry) => match (*crate::gunbc_emitted_crate_workspace::emitted_workspace_build(basenames, edges, rust_crate.crate_name.clone(), bin_name)).clone() {
-    EmittedWorkspaceBuildOutcome::EmittedWorkspaceBuildRefused { cause: c, .. } => Rc::new(EmittedWorkspaceRealization::EmittedWorkspaceRealizationRefused {
+    crate::gunbc_emitted_crate_workspace::EmittedWorkspaceBuildOutcome::EmittedWorkspaceBuildRefused { cause: c, .. } => Rc::new(EmittedWorkspaceRealization::EmittedWorkspaceRealizationRefused {
     cause: Rc::new(EmittedWorkspaceRealizationRefusal::EmittedWorkspacePlanRefused {
     cause: c.clone(),
 }),
 }),
-    EmittedWorkspaceBuildOutcome::EmittedWorkspaceBuildPlanned { build: build, .. } => {
+    crate::gunbc_emitted_crate_workspace::EmittedWorkspaceBuildOutcome::EmittedWorkspaceBuildPlanned { build: build, .. } => {
             let registry_dependencies = crate::v1_compiler_stage0_crates::emitted_crate_dependencies(rust_crate.demand.clone());
 match (*crate::v1_compiler_stage0_crates::partition_crate_boundary_emit_outcome_over(build.rows.clone(), registry_dependencies.clone())).clone() {
-    Stage0CrateBoundaryEmitOutcome::Stage0CrateBoundaryEmitRefused { cause: cause, .. } => Rc::new(EmittedWorkspaceRealization::EmittedWorkspaceRealizationRefused {
+    crate::v1_compiler_stage0_crates::Stage0CrateBoundaryEmitOutcome::Stage0CrateBoundaryEmitRefused { cause: cause, .. } => Rc::new(EmittedWorkspaceRealization::EmittedWorkspaceRealizationRefused {
     cause: Rc::new(EmittedWorkspaceRealizationRefusal::EmittedWorkspaceRenderRefused {
     message: crate::v1_compiler_stage0_crates::stage0_crate_boundary_emit_refusal_message(cause.clone()),
 }),
 }),
-    Stage0CrateBoundaryEmitOutcome::Stage0CrateBoundaryEmitOk { files: rendered, .. } => {
+    crate::v1_compiler_stage0_crates::Stage0CrateBoundaryEmitOutcome::Stage0CrateBoundaryEmitOk { files: rendered, .. } => {
                 let crate_files = emitted_workspace_with_section(Rc::new({ let mut __result = Vec::new(); for f in rendered.iter().cloned() { __result.push(Rc::new(TextFile {
     path: emitted_workspace_relative_path(f.path.clone()),
     content: f.content.clone(),
@@ -431,34 +401,12 @@ pub fn emitted_workspace_realization_refusal_message(
     cause: Rc<EmittedWorkspaceRealizationRefusal>,
 ) -> String {
     match (*cause.clone()).clone() {
-        EmittedWorkspaceRealizationRefusal::EmittedWorkspaceCrateNotUnique { count: n, .. } => {
-            v1_rt::concat(
-                v1_rt::concat(
-                    "EmittedCrateNotUnique: the emission names ".to_string(),
-                    (n.clone()).to_string(),
-                ),
-                " Rust crates, not one".to_string(),
-            )
-        }
-        EmittedWorkspaceRealizationRefusal::EmittedWorkspaceEntryAbsent => {
-            "EntryFileAbsent: the emission wrote no src/main.rs for the binary".to_string()
-        }
-        EmittedWorkspaceRealizationRefusal::EmittedWorkspaceFileUnplaced { path: path, .. } => {
-            v1_rt::concat(
-                "EmittedFileUnplaced: the workspace has no place for emitted file ".to_string(),
-                path.clone(),
-            )
-        }
-        EmittedWorkspaceRealizationRefusal::EmittedWorkspacePlanRefused { cause: c, .. } => {
-            v1_rt::concat(
-                "PlanRefused: ".to_string(),
-                crate::gunbc_emitted_crate_workspace::emitted_workspace_refusal_message(c.clone()),
-            )
-        }
-        EmittedWorkspaceRealizationRefusal::EmittedWorkspaceRenderRefused {
-            message: m, ..
-        } => v1_rt::concat("RenderRefused: ".to_string(), m.clone()),
-    }
+    crate::v1_compiler_emitted_workspace::EmittedWorkspaceRealizationRefusal::EmittedWorkspaceCrateNotUnique { count: n, .. } => v1_rt::concat(v1_rt::concat("EmittedCrateNotUnique: the emission names ".to_string(), (n.clone()).to_string()), " Rust crates, not one".to_string()),
+    crate::v1_compiler_emitted_workspace::EmittedWorkspaceRealizationRefusal::EmittedWorkspaceEntryAbsent => "EntryFileAbsent: the emission wrote no src/main.rs for the binary".to_string(),
+    crate::v1_compiler_emitted_workspace::EmittedWorkspaceRealizationRefusal::EmittedWorkspaceFileUnplaced { path: path, .. } => v1_rt::concat("EmittedFileUnplaced: the workspace has no place for emitted file ".to_string(), path.clone()),
+    crate::v1_compiler_emitted_workspace::EmittedWorkspaceRealizationRefusal::EmittedWorkspacePlanRefused { cause: c, .. } => v1_rt::concat("PlanRefused: ".to_string(), crate::gunbc_emitted_crate_workspace::emitted_workspace_refusal_message(c.clone())),
+    crate::v1_compiler_emitted_workspace::EmittedWorkspaceRealizationRefusal::EmittedWorkspaceRenderRefused { message: m, .. } => v1_rt::concat("RenderRefused: ".to_string(), m.clone()),
+}
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -476,36 +424,17 @@ pub enum EmittedWorkspaceRedRealization {
 pub fn emitted_workspace_red_realization(
     workspace: Rc<EmittedWorkspaceRealized>,
 ) -> Rc<EmittedWorkspaceRedRealization> {
-    match (*crate::gunbc_emitted_crate_workspace::emitted_workspace_red_over(
-        workspace.build.layout.clone(),
-    ))
-    .clone()
-    {
-        EmittedWorkspaceRedOutcome::EmittedWorkspaceRedRefused { cause: c, .. } => Rc::new(
-            EmittedWorkspaceRedRealization::EmittedWorkspaceRedRealizationRefused {
-                message: crate::gunbc_emitted_crate_workspace::emitted_workspace_refusal_message(
-                    c.clone(),
-                ),
-            },
-        ),
-        EmittedWorkspaceRedOutcome::EmittedWorkspaceRedPlanned { red, red_rows, .. } => {
-            let rows = v1_rt::concat(
-                red_rows.clone(),
-                Rc::new({
-                    let mut __result = Vec::new();
-                    for r in workspace.build.rows.clone().iter().cloned() {
-                        if (r.crate_dir.clone() == emitted_workspace_root_crate_dir()) {
-                            __result.push(r);
-                        }
-                    }
-                    __result
-                }),
-            );
-            match (*crate::v1_compiler_stage0_crates::partition_crate_boundary_emit_outcome_over(rows.clone(), workspace.registry_dependencies.clone())).clone() {
-    Stage0CrateBoundaryEmitOutcome::Stage0CrateBoundaryEmitRefused { cause: cause, .. } => Rc::new(EmittedWorkspaceRedRealization::EmittedWorkspaceRedRealizationRefused {
+    match (*crate::gunbc_emitted_crate_workspace::emitted_workspace_red_over(workspace.build.layout.clone())).clone() {
+    crate::gunbc_emitted_crate_workspace::EmittedWorkspaceRedOutcome::EmittedWorkspaceRedRefused { cause: c, .. } => Rc::new(EmittedWorkspaceRedRealization::EmittedWorkspaceRedRealizationRefused {
+    message: crate::gunbc_emitted_crate_workspace::emitted_workspace_refusal_message(c.clone()),
+}),
+    crate::gunbc_emitted_crate_workspace::EmittedWorkspaceRedOutcome::EmittedWorkspaceRedPlanned { red, red_rows, .. } => {
+        let rows = v1_rt::concat(red_rows.clone(), Rc::new({ let mut __result = Vec::new(); for r in workspace.build.rows.clone().iter().cloned() { if (r.crate_dir.clone() == emitted_workspace_root_crate_dir()) { __result.push(r); } } __result }));
+match (*crate::v1_compiler_stage0_crates::partition_crate_boundary_emit_outcome_over(rows.clone(), workspace.registry_dependencies.clone())).clone() {
+    crate::v1_compiler_stage0_crates::Stage0CrateBoundaryEmitOutcome::Stage0CrateBoundaryEmitRefused { cause: cause, .. } => Rc::new(EmittedWorkspaceRedRealization::EmittedWorkspaceRedRealizationRefused {
     message: crate::v1_compiler_stage0_crates::stage0_crate_boundary_emit_refusal_message(cause.clone()),
 }),
-    Stage0CrateBoundaryEmitOutcome::Stage0CrateBoundaryEmitOk { files: rendered, .. } => Rc::new(EmittedWorkspaceRedRealization::EmittedWorkspaceRedRealized {
+    crate::v1_compiler_stage0_crates::Stage0CrateBoundaryEmitOutcome::Stage0CrateBoundaryEmitOk { files: rendered, .. } => Rc::new(EmittedWorkspaceRedRealization::EmittedWorkspaceRedRealized {
     red: red.clone(),
     files: emitted_workspace_with_section(Rc::new({ let mut __result = Vec::new(); for f in rendered.iter().cloned() { __result.push(Rc::new(TextFile {
     path: emitted_workspace_relative_path(f.path.clone()),
@@ -513,6 +442,6 @@ pub fn emitted_workspace_red_realization(
 })); } __result }), rows.clone()),
 }),
 }
-        }
-    }
+},
+}
 }
