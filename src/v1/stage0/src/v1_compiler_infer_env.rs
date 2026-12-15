@@ -1403,17 +1403,166 @@ pub fn lookup_binding_after_global_bare(env: Rc<TypeEnv>, name: String) -> Optio
     }
 }
 
+pub fn qualified_projection_decl_node(
+    n: Rc<Node>,
+    module_path: String,
+    census: Rc<SymbolIndex>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Node> {
+    {
+        let param_names = Rc::new({
+            let mut __result = Vec::new();
+            for p in n.params.clone().iter().cloned() {
+                __result.push(crate::v1_std_core::authored_name_at(
+                    source_indices.clone(),
+                    p.clone(),
+                ));
+            }
+            __result
+        });
+        let excluded = param_names.iter().cloned().fold(
+            v1_rt::rc_map_insert(v1_rt::rc_empty_map::<String, bool>(), n.name.clone(), true),
+            |acc: Rc<HashMap<String, bool>>, nm: String| {
+                v1_rt::rc_map_insert(acc, nm.clone(), true)
+            },
+        );
+        let env = census_declaration_type_env(
+            census,
+            module_path.clone(),
+            param_names.clone(),
+            source_indices.clone(),
+        );
+        let walked = qualify_decl_reference_positions(
+            n.clone(),
+            module_path.clone(),
+            env.clone(),
+            excluded,
+            true,
+        );
+        match walked.declaration.clone() {
+            Some(_) => walked.clone(),
+            std::option::Option::None => match declaration_ref_of_declaration_node(
+                walked.clone(),
+                source_indices.clone(),
+                env.clone(),
+            ) {
+                Some(d) => projection_node_with_declaration(walked.clone(), d.clone()),
+                std::option::Option::None => walked.clone(),
+            },
+        }
+    }
+}
+
+pub fn projection_node_with_declaration(n: Rc<Node>, declaration: Rc<DeclarationRef>) -> Rc<Node> {
+    Rc::new(Node {
+        occurrence_identity: n.occurrence_identity.clone(),
+        name: n.name.clone(),
+        ident: n.ident.clone(),
+        span: n.span.clone(),
+        ident_span: n.ident_span.clone(),
+        children: n.children.clone(),
+        connective: n.connective.clone(),
+        params: n.params.clone(),
+        inferred: n.inferred.clone(),
+        return_cardinality: n.return_cardinality.clone(),
+        uses: n.uses.clone(),
+        body: n.body.clone(),
+        transport: n.transport.clone(),
+        properties: n.properties.clone(),
+        type_annotation: n.type_annotation.clone(),
+        is_self_recursive: n.is_self_recursive.clone(),
+        has_non_tail_self_call: n.has_non_tail_self_call.clone(),
+        match_pattern: n.match_pattern.clone(),
+        module_item_kind: n.module_item_kind.clone(),
+        declaration_marker: n.declaration_marker.clone(),
+        declaration: Some(declaration.clone()),
+        expr_data: n.expr_data.clone(),
+    })
+}
+
+pub fn node_with_children_carried(n: Rc<Node>, children: Rc<Vec<Rc<Node>>>) -> Rc<Node> {
+    Rc::new(Node {
+        occurrence_identity: n.occurrence_identity.clone(),
+        name: n.name.clone(),
+        ident: n.ident.clone(),
+        span: n.span.clone(),
+        ident_span: n.ident_span.clone(),
+        children: children.clone(),
+        connective: n.connective.clone(),
+        params: n.params.clone(),
+        inferred: n.inferred.clone(),
+        return_cardinality: n.return_cardinality.clone(),
+        uses: n.uses.clone(),
+        body: n.body.clone(),
+        transport: n.transport.clone(),
+        properties: n.properties.clone(),
+        type_annotation: n.type_annotation.clone(),
+        is_self_recursive: n.is_self_recursive.clone(),
+        has_non_tail_self_call: n.has_non_tail_self_call.clone(),
+        match_pattern: n.match_pattern.clone(),
+        module_item_kind: n.module_item_kind.clone(),
+        declaration_marker: n.declaration_marker.clone(),
+        declaration: n.declaration.clone(),
+        expr_data: n.expr_data.clone(),
+    })
+}
+
+pub fn node_with_inferred_carried(n: Rc<Node>, inferred: Option<Rc<InferredNode>>) -> Rc<Node> {
+    Rc::new(Node {
+        occurrence_identity: n.occurrence_identity.clone(),
+        name: n.name.clone(),
+        ident: n.ident.clone(),
+        span: n.span.clone(),
+        ident_span: n.ident_span.clone(),
+        children: n.children.clone(),
+        connective: n.connective.clone(),
+        params: n.params.clone(),
+        inferred: inferred.clone(),
+        return_cardinality: n.return_cardinality.clone(),
+        uses: n.uses.clone(),
+        body: n.body.clone(),
+        transport: n.transport.clone(),
+        properties: n.properties.clone(),
+        type_annotation: n.type_annotation.clone(),
+        is_self_recursive: n.is_self_recursive.clone(),
+        has_non_tail_self_call: n.has_non_tail_self_call.clone(),
+        match_pattern: n.match_pattern.clone(),
+        module_item_kind: n.module_item_kind.clone(),
+        declaration_marker: n.declaration_marker.clone(),
+        declaration: n.declaration.clone(),
+        expr_data: n.expr_data.clone(),
+    })
+}
+
 pub fn lookup_qualified_module_projection(
     env: Rc<TypeEnv>,
     name: String,
 ) -> Option<Rc<TypeBinding>> {
     match symbol_index_lookup(env.symbol_index.clone(), name.clone()) {
-        Some(resolved) => Some(Rc::new(TypeBinding {
-            name: name.clone(),
-            resolved: resolved.clone(),
-            provenance: Rc::new(SubValueRelation::SubValueUnknown),
-            alias_rhs: std::option::Option::None,
-        })),
+        Some(resolved) => {
+            if ((resolved.connective.clone() == Connective::Disj)
+                || (resolved.connective.clone() == Connective::Conj))
+            {
+                Some(Rc::new(TypeBinding {
+                    name: name.clone(),
+                    resolved: qualified_projection_decl_node(
+                        resolved.clone(),
+                        qualified_all_but_last(name.clone()),
+                        env.symbol_index.clone(),
+                        env.source_indices.clone(),
+                    ),
+                    provenance: Rc::new(SubValueRelation::SubValueUnknown),
+                    alias_rhs: std::option::Option::None,
+                }))
+            } else {
+                Some(Rc::new(TypeBinding {
+                    name: name.clone(),
+                    resolved: resolved.clone(),
+                    provenance: Rc::new(SubValueRelation::SubValueUnknown),
+                    alias_rhs: std::option::Option::None,
+                }))
+            }
+        }
         std::option::Option::None => std::option::Option::None,
     }
 }
@@ -1724,6 +1873,7 @@ pub fn qualify_decl_reference_positions(
     owner_module_path: String,
     env: Rc<TypeEnv>,
     excluded: Rc<HashMap<String, bool>>,
+    keep_existing_occurrence: bool,
 ) -> Rc<Node> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let inf2 = qualify_borrowed_inferred(
@@ -1731,6 +1881,7 @@ pub fn qualify_decl_reference_positions(
             owner_module_path.clone(),
             env.clone(),
             excluded.clone(),
+            keep_existing_occurrence.clone(),
         );
         let ch2 = Rc::new({
             let mut __result = Vec::new();
@@ -1740,11 +1891,21 @@ pub fn qualify_decl_reference_positions(
                     owner_module_path.clone(),
                     env.clone(),
                     excluded.clone(),
+                    keep_existing_occurrence.clone(),
                 ));
             }
             __result
         });
-        node_with_children(node_with_inferred(n.clone(), inf2), ch2)
+        let step1 = if keep_existing_occurrence.clone() {
+            node_with_inferred_carried(n.clone(), inf2.clone())
+        } else {
+            node_with_inferred(n.clone(), inf2.clone())
+        };
+        if keep_existing_occurrence.clone() {
+            node_with_children_carried(step1.clone(), ch2.clone())
+        } else {
+            node_with_children(step1.clone(), ch2.clone())
+        }
     })
 }
 
@@ -1753,6 +1914,7 @@ pub fn qualify_borrowed_type_names(
     owner_module_path: String,
     env: Rc<TypeEnv>,
     excluded: Rc<HashMap<String, bool>>,
+    keep_existing_occurrence: bool,
 ) -> Rc<Node> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let qualified_children = if (n.connective.clone() == Connective::NoConnective) {
@@ -1764,6 +1926,7 @@ pub fn qualify_borrowed_type_names(
                         owner_module_path.clone(),
                         env.clone(),
                         excluded.clone(),
+                        keep_existing_occurrence.clone(),
                     ));
                 }
                 __result
@@ -1777,10 +1940,16 @@ pub fn qualify_borrowed_type_names(
                         owner_module_path.clone(),
                         env.clone(),
                         excluded.clone(),
+                        keep_existing_occurrence.clone(),
                     ));
                 }
                 __result
             })
+        };
+        let rebuild = if keep_existing_occurrence.clone() {
+            node_with_children_carried(n.clone(), qualified_children.clone())
+        } else {
+            node_with_children(n.clone(), qualified_children.clone())
         };
         let name = crate::v1_std_core::authored_name_at(env.source_indices.clone(), n.clone());
         let is_type_var = match n.inferred.clone().as_deref().cloned() {
@@ -1801,7 +1970,7 @@ pub fn qualify_borrowed_type_names(
         match owner_hit.clone() {
             Some(mp) => {
                 if (mp.clone() == "".to_string()) {
-                    node_with_children(n.clone(), qualified_children.clone())
+                    rebuild
                 } else {
                     {
                         let qname =
@@ -1835,7 +2004,7 @@ pub fn qualify_borrowed_type_names(
                     }
                 }
             }
-            std::option::Option::None => node_with_children(n.clone(), qualified_children.clone()),
+            std::option::Option::None => rebuild,
         }
     })
 }
@@ -1899,10 +2068,17 @@ pub fn qualify_borrowed_inferred(
     owner_module_path: String,
     env: Rc<TypeEnv>,
     excluded: Rc<HashMap<String, bool>>,
+    keep_existing_occurrence: bool,
 ) -> Option<Rc<InferredNode>> {
     match inferred.clone().as_deref().cloned() {
         Some(InferredNode::Resolved { node: t, .. }) => Some(Rc::new(InferredNode::Resolved {
-            node: qualify_borrowed_type_names(t.clone(), owner_module_path, env, excluded),
+            node: qualify_borrowed_type_names(
+                t.clone(),
+                owner_module_path,
+                env,
+                excluded,
+                keep_existing_occurrence,
+            ),
         })),
         _ => inferred.clone(),
     }
@@ -2341,6 +2517,23 @@ pub fn type_ref_qualifier_is_imported_module(env: Rc<TypeEnv>, qualifier: String
     }
 }
 
+pub fn type_ref_qualifier_is_declaring_module(
+    env: Rc<TypeEnv>,
+    qualifier: String,
+    segment: String,
+) -> bool {
+    match symbol_index_lookup(
+        env.symbol_index.clone(),
+        v1_rt::concat(
+            qualifier.clone(),
+            v1_rt::concat(".".to_string(), segment.clone()),
+        ),
+    ) {
+        Some(_) => true,
+        std::option::Option::None => false,
+    }
+}
+
 pub fn type_ref_measure_binding_authority(env: Rc<TypeEnv>, name: String) -> TypeRefMeasureBinding {
     match lookup_binding_on_chain(env.clone(), name.clone()) {
         Some(_) => TypeRefMeasureBinding::TypeRefMeasureBound,
@@ -2364,12 +2557,16 @@ pub fn type_ref_measure_binding_authority(env: Rc<TypeEnv>, name: String) -> Typ
                                 TypeRefMeasureBinding::TypeRefMeasureUnbound
                             }
                             Some(_) => {
-                                if (type_ref_module_path_is_containment_prefix(
+                                if ((type_ref_module_path_is_containment_prefix(
                                     prefix.clone(),
                                     env.module_path.clone(),
                                 ) || type_ref_qualifier_is_imported_module(
                                     env.clone(),
                                     prefix.clone(),
+                                )) || type_ref_qualifier_is_declaring_module(
+                                    env.clone(),
+                                    prefix.clone(),
+                                    crate::v1_std_core::qualified_last_segment(name.clone()),
                                 )) {
                                     TypeRefMeasureBinding::TypeRefMeasureBound
                                 } else {
@@ -2771,6 +2968,21 @@ pub fn env_with_type_variable_bindings(env: Rc<TypeEnv>, tp_names: Rc<Vec<String
         })
 }
 
+pub fn owner_import_visibility_map(
+    census: Rc<SymbolIndex>,
+    module_path: String,
+) -> Rc<HashMap<String, bool>> {
+    match v1_rt::map_get(&census.module_named_imports.clone(), module_path.clone()) {
+        std::option::Option::None => v1_rt::rc_empty_map::<String, bool>(),
+        Some(named) => Rc::new(v1_rt::map_keys(&named)).iter().cloned().fold(
+            v1_rt::rc_empty_map::<String, bool>(),
+            |acc: Rc<HashMap<String, bool>>, nm: String| {
+                v1_rt::rc_map_insert(acc, nm.clone(), true)
+            },
+        ),
+    }
+}
+
 pub fn census_declaration_type_env(
     census: Rc<SymbolIndex>,
     module_path: String,
@@ -2778,6 +2990,7 @@ pub fn census_declaration_type_env(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<TypeEnv> {
     {
+        let owner_imports = owner_import_visibility_map(census.clone(), module_path.clone());
         let base = Rc::new(TypeEnv {
             module_path: module_path.clone(),
             bindings: v1_rt::rc_empty_map::<i64, Rc<TypeBinding>>(),
@@ -2789,8 +3002,8 @@ pub fn census_declaration_type_env(
             inductive_fields: v1_rt::rc_empty_map::<String, Rc<Vec<Rc<InductiveField>>>>(),
             source_indices: source_indices.clone(),
             intern_table: crate::v1_std_core::empty_intern_table(),
-            source_visible_names: v1_rt::rc_empty_map::<String, bool>(),
-            authored_import_names: v1_rt::rc_empty_map::<String, bool>(),
+            source_visible_names: owner_imports.clone(),
+            authored_import_names: owner_imports.clone(),
             symbol_index: census.clone(),
             unit_variant_index: v1_rt::rc_empty_map::<
                 String,

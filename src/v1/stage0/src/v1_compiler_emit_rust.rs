@@ -3265,8 +3265,8 @@ pub fn render_rust_fn_sig_type(
         ))
         .clone()
         {
-            TypeNodeUnitVariantOwnership::TypeNodeHasUnitVariantArgument => {}
-            TypeNodeUnitVariantOwnership::TypeNodeHasNoUnitVariantArgument => {}
+            TypeNodeUnitVariantOwnership::TypeNodeHasUnitVariantArgument => (),
+            TypeNodeUnitVariantOwnership::TypeNodeHasNoUnitVariantArgument => (),
             TypeNodeUnitVariantOwnership::TypeNodeUnitVariantOwnershipUndecided {
                 cause_tag: cause_tag,
                 ..
@@ -25888,7 +25888,7 @@ pub fn emit_resolved_variant_pattern(
             emit_info.type_summaries.clone(),
         );
         let host_option = host_option_arm_reading(
-            parent_identity,
+            parent_identity.clone(),
             bare_name.clone(),
             parent_enum.clone(),
             resolved_parent.clone(),
@@ -25910,10 +25910,49 @@ pub fn emit_resolved_variant_pattern(
         } else {
             bare_name.clone()
         };
+        let identity_parent_path = match (*parent_identity.clone()).clone() {
+            VariantParentIdentity::VariantParentIdentified {
+                key: ref __rc_key, ..
+            } if matches!(
+                __rc_key.as_ref(),
+                VariantParentKey::VariantParentDeclaration { declaration: _, .. }
+            ) =>
+            {
+                let VariantParentKey::VariantParentDeclaration { declaration: d, .. } =
+                    __rc_key.as_ref()
+                else {
+                    unreachable!()
+                };
+                match (*d.field.clone()).clone() {
+                    DeclField::WholeDeclaration => Some(v1_rt::concat(
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                "crate::".to_string(),
+                                crate::gunbc_rust_emitted_edge::module_to_filename(
+                                    d.module_path.clone(),
+                                ),
+                            ),
+                            "::".to_string(),
+                        ),
+                        d.decl_name.clone(),
+                    )),
+                    _ => std::option::Option::None,
+                }
+            }
+            _ => std::option::Option::None,
+        };
         let qualified = if optional_variant.clone() {
             rust_name.clone()
         } else {
-            rust_variant_path_opt(rust_name.clone(), resolved_parent.clone())
+            match identity_parent_path.clone() {
+                Some(pp) => v1_rt::concat(
+                    v1_rt::concat(pp.clone(), "::".to_string()),
+                    rust_name.clone(),
+                ),
+                std::option::Option::None => {
+                    rust_variant_path_opt(rust_name.clone(), resolved_parent.clone())
+                }
+            }
         };
         if ((optional_variant.clone() && is_some_like_variant_name(bare_name.clone()))
             && ((field_bindings.clone().len() as i64) == 1))
@@ -26664,7 +26703,7 @@ pub fn emit_resolved_variant_pattern_rc_aware(
             emit_info.type_summaries.clone(),
         );
         let host_option = host_option_arm_reading(
-            parent_identity,
+            parent_identity.clone(),
             bare_name.clone(),
             parent_enum.clone(),
             resolved_parent.clone(),
@@ -26686,10 +26725,49 @@ pub fn emit_resolved_variant_pattern_rc_aware(
         } else {
             bare_name.clone()
         };
+        let identity_parent_path = match (*parent_identity.clone()).clone() {
+            VariantParentIdentity::VariantParentIdentified {
+                key: ref __rc_key, ..
+            } if matches!(
+                __rc_key.as_ref(),
+                VariantParentKey::VariantParentDeclaration { declaration: _, .. }
+            ) =>
+            {
+                let VariantParentKey::VariantParentDeclaration { declaration: d, .. } =
+                    __rc_key.as_ref()
+                else {
+                    unreachable!()
+                };
+                match (*d.field.clone()).clone() {
+                    DeclField::WholeDeclaration => Some(v1_rt::concat(
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                "crate::".to_string(),
+                                crate::gunbc_rust_emitted_edge::module_to_filename(
+                                    d.module_path.clone(),
+                                ),
+                            ),
+                            "::".to_string(),
+                        ),
+                        d.decl_name.clone(),
+                    )),
+                    _ => std::option::Option::None,
+                }
+            }
+            _ => std::option::Option::None,
+        };
         let qualified = if optional_variant.clone() {
             rust_name.clone()
         } else {
-            rust_variant_path_opt(rust_name.clone(), resolved_parent.clone())
+            match identity_parent_path.clone() {
+                Some(pp) => v1_rt::concat(
+                    v1_rt::concat(pp.clone(), "::".to_string()),
+                    rust_name.clone(),
+                ),
+                std::option::Option::None => {
+                    rust_variant_path_opt(rust_name.clone(), resolved_parent.clone())
+                }
+            }
         };
         if ((optional_variant.clone() && is_some_like_variant_name(bare_name.clone()))
             && ((field_bindings.clone().len() as i64) == 1))
@@ -41291,8 +41369,11 @@ pub fn emit_typed_block(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
+        if ((stmts.clone().len() as i64) == 0) {
+            return "{}".to_string();
+        }
         let state = emit_rust_block_stmts(
-            stmts,
+            stmts.clone(),
             Rc::new(vec![]),
             scope,
             registry,
@@ -41300,6 +41381,10 @@ pub fn emit_typed_block(
             shared_types,
             emit_info,
         );
+        let joined = state.text.clone().join(&"\n".to_string());
+        if (joined.clone() == "".to_string()) {
+            return "{}".to_string();
+        }
         v1_rt::concat(
             v1_rt::concat(
                 v1_rt::concat(
@@ -41309,7 +41394,7 @@ pub fn emit_typed_block(
                         1,
                     )),
                 ),
-                state.text.clone().join(&"\n".to_string()),
+                joined.clone(),
             ),
             "\n}".to_string(),
         )

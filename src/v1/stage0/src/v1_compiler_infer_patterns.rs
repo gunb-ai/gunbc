@@ -9,13 +9,12 @@ pub use crate::std_occurrence_identity::NodeOccurrenceIdentity;
 use crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic;
 pub use crate::std_primitive_projection::{never_type_declaration, never_type_qualified_path};
 pub use crate::std_syntax::LiteralValue;
-use crate::std_syntax::LiteralValue::*;
 use crate::std_syntax::LiteralValue::{LitBool, LitNull};
 pub use crate::std_types::SourceSpan;
 pub use crate::v1_compiler_infer_env::{
-    declaration_ref_of_declaration_node, declaration_ref_of_type_node, lookup_type,
-    lookup_type_by_name, lookup_type_for, node_with_children, substitute_type_slots,
-    substitute_type_slots_scoped, symbol_index_lookup, TypeEnv,
+    declaration_node_of_ref, declaration_ref_of_declaration_node, declaration_ref_of_type_node,
+    lookup_type_by_name, lookup_type_for, node_with_children, substitute_type_slots_scoped,
+    symbol_index_lookup, TypeEnv,
 };
 pub use crate::v1_compiler_infer_resolve::{is_user_generic_use_site, resolve_generic_use_decl};
 pub use crate::v1_compiler_infer_types::{
@@ -46,43 +45,38 @@ use std::rc::Rc;
 
 pub fn generic_use_slot_bindings(
     scrut_node: Rc<Node>,
+    decl: Rc<Node>,
     env: Rc<TypeEnv>,
 ) -> Rc<HashMap<String, Rc<Node>>> {
-    {
-        let decl = crate::v1_compiler_infer_resolve::resolve_generic_use_decl(
-            env.clone(),
-            scrut_node.clone(),
-        );
-        Rc::new(
-            decl.params
+    Rc::new(
+        decl.params
+            .clone()
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, v)| (i as i64, v))
+            .collect::<Vec<_>>(),
+    )
+    .iter()
+    .cloned()
+    .fold(
+        v1_rt::rc_empty_map::<String, Rc<Node>>(),
+        |acc: Rc<HashMap<String, Rc<Node>>>, pair: (i64, Rc<Node>)| {
+            let slot = crate::v1_std_core::generic_param_name_at(
+                pair.1.clone(),
+                env.source_indices.clone(),
+            );
+            match scrut_node
+                .children
                 .clone()
-                .iter()
+                .get((pair.0.clone()) as usize)
                 .cloned()
-                .enumerate()
-                .map(|(i, v)| (i as i64, v))
-                .collect::<Vec<_>>(),
-        )
-        .iter()
-        .cloned()
-        .fold(
-            v1_rt::rc_empty_map::<String, Rc<Node>>(),
-            |acc: Rc<HashMap<String, Rc<Node>>>, pair: (i64, Rc<Node>)| {
-                let slot = crate::v1_std_core::generic_param_name_at(
-                    pair.1.clone(),
-                    env.source_indices.clone(),
-                );
-                match scrut_node
-                    .children
-                    .clone()
-                    .get((pair.0.clone()) as usize)
-                    .cloned()
-                {
-                    Some(arg) => v1_rt::rc_map_insert(acc.clone(), slot.clone(), arg.clone()),
-                    std::option::Option::None => acc.clone(),
-                }
-            },
-        )
-    }
+            {
+                Some(arg) => v1_rt::rc_map_insert(acc.clone(), slot.clone(), arg.clone()),
+                std::option::Option::None => acc.clone(),
+            }
+        },
+    )
 }
 
 pub fn instantiate_scrutinee_expansion(
@@ -162,7 +156,8 @@ pub fn expand_scrut_from_decl(
                 && ((scrut_node.children.clone().len() as i64) > 0))
             {
                 {
-                    let subst = generic_use_slot_bindings(scrut_node.clone(), env.clone());
+                    let subst =
+                        generic_use_slot_bindings(scrut_node.clone(), decl.clone(), env.clone());
                     crate::v1_compiler_infer_env::substitute_type_slots_scoped(
                         decl.clone(),
                         subst.clone(),
@@ -181,7 +176,11 @@ pub fn expand_scrut_from_decl(
             if has_inferred_alias.clone() {
                 match decl.inferred.clone().as_deref().cloned() {
                     Some(InferredNode::Resolved { node: target, .. }) => {
-                        let subst = generic_use_slot_bindings(scrut_node.clone(), env.clone());
+                        let subst = generic_use_slot_bindings(
+                            scrut_node.clone(),
+                            decl.clone(),
+                            env.clone(),
+                        );
                         let substituted =
                             crate::v1_compiler_infer_env::substitute_type_slots_scoped(
                                 target.clone(),
@@ -200,7 +199,11 @@ pub fn expand_scrut_from_decl(
                     && ((scrut_node.children.clone().len() as i64) > 0))
                 {
                     {
-                        let subst = generic_use_slot_bindings(scrut_node.clone(), env.clone());
+                        let subst = generic_use_slot_bindings(
+                            scrut_node.clone(),
+                            decl.clone(),
+                            env.clone(),
+                        );
                         crate::v1_compiler_infer_env::substitute_type_slots_scoped(
                             decl.clone(),
                             subst.clone(),
@@ -263,6 +266,7 @@ pub fn expand_scrut_from_type_name(scrut_node: Rc<Node>, env: Rc<TypeEnv>) -> Rc
                                                 {
                                                     let subst = generic_use_slot_bindings(
                                                         scrut_node.clone(),
+                                                        decl.clone(),
                                                         env.clone(),
                                                     );
                                                     let substituted = crate::v1_compiler_infer_env::substitute_type_slots_scoped(target.clone(), subst, name.clone(), env.source_indices.clone(), true);
@@ -286,6 +290,83 @@ pub fn expand_scrut_from_type_name(scrut_node: Rc<Node>, env: Rc<TypeEnv>) -> Rc
                 }
             }
             std::option::Option::None => scrut_node.clone(),
+        }
+    }
+}
+
+pub fn instantiate_qualified_arm_from_use_site(
+    scrut_node: Rc<Node>,
+    variant_name: String,
+    env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<Rc<Node>> {
+    if ((scrut_node.connective.clone() != Connective::NoConnective)
+        || ((scrut_node.children.clone().len() as i64) == 0))
+    {
+        std::option::Option::None
+    } else {
+        match scrut_node.declaration.clone() {
+            Some(d) => {
+                match crate::v1_compiler_infer_env::declaration_node_of_ref(d.clone(), env.clone())
+                {
+                    Some(decl) => {
+                        if ((((decl.connective.clone() == Connective::Disj)
+                            && ((decl.params.clone().len() as i64)
+                                == (scrut_node.children.clone().len() as i64)))
+                            && ((decl.params.clone().len() as i64) > 0))
+                            && ((decl.children.clone().len() as i64) > 0))
+                        {
+                            {
+                                let resolved_args = Rc::new({
+                                    let mut __result = Vec::new();
+                                    for arg in scrut_node.children.clone().iter().cloned() {
+                                        __result.push(
+                                            match arg.inferred.clone().as_deref().cloned() {
+                                                Some(InferredNode::Resolved {
+                                                    node: target,
+                                                    ..
+                                                }) => {
+                                                    if (((arg.children.clone().len() as i64) == 0)
+                                                        && (arg.connective.clone()
+                                                            == Connective::NoConnective))
+                                                    {
+                                                        target.clone()
+                                                    } else {
+                                                        arg.clone()
+                                                    }
+                                                }
+                                                _ => arg.clone(),
+                                            },
+                                        );
+                                    }
+                                    __result
+                                });
+                                let instantiated = expand_scrut_from_decl(
+                                    decl.clone(),
+                                    crate::v1_compiler_infer_env::node_with_children(
+                                        scrut_node.clone(),
+                                        resolved_args,
+                                    ),
+                                    crate::v1_std_core::authored_name_at(
+                                        source_indices.clone(),
+                                        decl.clone(),
+                                    ),
+                                    env.clone(),
+                                );
+                                find_variant_child_keyed(
+                                    instantiated,
+                                    variant_name,
+                                    source_indices.clone(),
+                                )
+                            }
+                        } else {
+                            std::option::Option::None
+                        }
+                    }
+                    std::option::Option::None => std::option::Option::None,
+                }
+            }
+            std::option::Option::None => std::option::Option::None,
         }
     }
 }
@@ -864,7 +945,10 @@ pub fn lookup_variant_in_type(
                                                             source_indices.clone(),
                                                         )
                                                     } else {
-                                                        node_lookup_resolved(variant_child.clone())
+                                                        match instantiate_qualified_arm_from_use_site(scrut_node.clone(), variant_name.clone(), env.clone(), source_indices.clone()) {
+    Some(inst_child) => node_lookup_resolved(inst_child.clone()),
+    std::option::Option::None => node_lookup_resolved(variant_child.clone()),
+}
                                                     }
                                                 }
                                             }
