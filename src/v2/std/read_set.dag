@@ -4,6 +4,8 @@ import std.types { Bool, List, Map, String }
 import std.algebra { fold_list, list_find_first, map_lookup }
 import std.optional { Optional, Present, Absent }
 
+
+
 type ReadSetMember
   = ReadSetFile { path: String }
   | ReadSetProbe { path: String }
@@ -58,6 +60,7 @@ fn read_set_dir_prefixes<Declared>(entries: List<ReadSetEntry<Declared>>) -> Lis
   })
 }
 
+
 data read_set_kind_file: String = "file"
 data read_set_kind_probe: String = "probe"
 data read_set_kind_dir: String = "dir"
@@ -85,6 +88,7 @@ fn read_set_member_of_line(line: String) -> Optional<ReadSetMember> {
     Absent
   }
 }
+
 
 type ReadSetChangeObservation
   = ReadSetChangedPaths { paths: List<String> }
@@ -153,6 +157,7 @@ fn validate_read_set_changes<Declared>(entries: List<ReadSetEntry<Declared>>, ch
   }
 }
 
+
 type ReadSetDigestAccepts
   = DigestAcceptsRecorded { accepts: Map<String, String> }
   | DigestAcceptsAbsent
@@ -181,37 +186,57 @@ type ReadSetDigestValidity
   | ReadSetDigestInvalidated { member: ReadSetMember, generator: String, reason: ReadSetDigestInvalidatedReason }
   | ReadSetDigestUnestablished { cause: ReadSetDigestUnestablishedCause }
 
+type ReadSetDigestDecision
+  = ReadSetDecisionSettled { validity: ReadSetDigestValidity }
+  | ReadSetDecisionNeedsComparison { member: ReadSetMember, sealed_digest: String }
+
+fn read_set_digest_decision(
+  recording: ReadSetDigestRecording,
+  member: ReadSetMember,
+  current_generator_identity: String
+) -> ReadSetDigestDecision {
+  let member_path = read_set_member_path(member: member)
+  if read_set_path_is_normal(path: member_path) == false {
+    ReadSetDecisionSettled { validity: ReadSetDigestUnestablished { cause: DigestMemberMalformed { path: member_path } } }
+  } else {
+    match recording.recorded_generator_identity {
+      Absent => ReadSetDecisionSettled { validity: ReadSetDigestUnestablished { cause: DigestRecordingCold } }
+      Present { value: recorded } =>
+        if recorded != current_generator_identity {
+          ReadSetDecisionSettled { validity: ReadSetDigestInvalidated { member: member, generator: recording.generator, reason: DigestGeneratorChanged } }
+        } else {
+          match recording.recorded_accepts {
+            DigestAcceptsAbsent => ReadSetDecisionSettled { validity: ReadSetDigestUnestablished { cause: DigestRecordingMissing } }
+            DigestAcceptsUnreadable { line: unreadable_line } =>
+              ReadSetDecisionSettled { validity: ReadSetDigestUnestablished { cause: DigestRecordingCorrupt { line: unreadable_line } } }
+            DigestAcceptsRecorded { accepts: accepts } =>
+              match map_lookup(m: accepts, key: member_path) {
+                Absent => ReadSetDecisionSettled { validity: ReadSetDigestUnestablished { cause: DigestResultAbsent } }
+                Present { value: sealed } => ReadSetDecisionNeedsComparison { member: member, sealed_digest: sealed }
+              }
+          }
+        }
+    }
+  }
+}
+
 fn validate_read_set_digest(
   recording: ReadSetDigestRecording,
   member: ReadSetMember,
   current_generator_identity: String,
   current_digest: String
 ) -> ReadSetDigestValidity {
-  let member_path = read_set_member_path(member: member)
-  if read_set_path_is_normal(path: member_path) == false {
-    ReadSetDigestUnestablished { cause: DigestMemberMalformed { path: member_path } }
-  } else {
-    match recording.recorded_generator_identity {
-      Absent => ReadSetDigestUnestablished { cause: DigestRecordingCold }
-      Present { value: recorded } =>
-        if recorded != current_generator_identity {
-          ReadSetDigestInvalidated { member: member, generator: recording.generator, reason: DigestGeneratorChanged }
-        } else {
-          match recording.recorded_accepts {
-            DigestAcceptsAbsent => ReadSetDigestUnestablished { cause: DigestRecordingMissing }
-            DigestAcceptsUnreadable { line: unreadable_line } => ReadSetDigestUnestablished { cause: DigestRecordingCorrupt { line: unreadable_line } }
-            DigestAcceptsRecorded { accepts: accepts } =>
-              match map_lookup(m: accepts, key: member_path) {
-                Absent => ReadSetDigestUnestablished { cause: DigestResultAbsent }
-                Present { value: sealed } =>
-                  if sealed != current_digest {
-                    ReadSetDigestInvalidated { member: member, generator: recording.generator, reason: DigestChanged }
-                  } else {
-                    ReadSetDigestValid
-                  }
-              }
-          }
-        }
-    }
+  match read_set_digest_decision(
+    recording: recording,
+    member: member,
+    current_generator_identity: current_generator_identity
+  ) {
+    ReadSetDecisionSettled { validity: validity } => validity
+    ReadSetDecisionNeedsComparison { member: compared, sealed_digest: sealed } =>
+      if sealed != current_digest {
+        ReadSetDigestInvalidated { member: compared, generator: recording.generator, reason: DigestChanged }
+      } else {
+        ReadSetDigestValid
+      }
   }
 }

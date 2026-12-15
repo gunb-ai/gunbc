@@ -5,13 +5,15 @@ import std.optional { Absent, Optional, Present }
 import v2.std.read_set {
   ReadSetMember, ReadSetFile,
   ReadSetDigestRecording, ReadSetDigestAccepts,
-  ReadSetDigestValid, ReadSetDigestInvalidated, ReadSetDigestUnestablished,
+  ReadSetDigestValidity, ReadSetDigestValid, ReadSetDigestInvalidated, ReadSetDigestUnestablished,
   DigestRecordingCold, DigestRecordingMissing, DigestRecordingCorrupt, DigestMemberMalformed, DigestResultAbsent,
   DigestGeneratorChanged, DigestChanged,
   validate_read_set_digest,
+  read_set_digest_decision, ReadSetDigestDecision, ReadSetDecisionSettled, ReadSetDecisionNeedsComparison,
 }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
+
 
 data parse_verdict_request_family: String = "parse-verdict"
 data parse_verdict_receipt_accepted: String = "Accepted"
@@ -62,16 +64,22 @@ fn parse_verdict_standing(
   module_path: String,
   source_digest: String
 ) -> ParseVerdictStanding {
-  match validate_read_set_digest(
-    recording: ReadSetDigestRecording {
-      generator: parse_verdict_request_family,
-      recorded_generator_identity: i_base,
-      recorded_accepts: receipt_lines
-    },
-    member: ReadSetFile { path: module_path },
-    current_generator_identity: i_head,
-    current_digest: source_digest
-  ) {
+  parse_verdict_standing_of_validity(
+    validate_read_set_digest(
+      recording: ReadSetDigestRecording {
+        generator: parse_verdict_request_family,
+        recorded_generator_identity: i_base,
+        recorded_accepts: receipt_lines
+      },
+      member: ReadSetFile { path: module_path },
+      current_generator_identity: i_head,
+      current_digest: source_digest
+    )
+  )
+}
+
+fn parse_verdict_standing_of_validity(validity: ReadSetDigestValidity) -> ParseVerdictStanding {
+  match validity {
     ReadSetDigestValid => Reused
     ReadSetDigestInvalidated { member: _, generator: _, reason: DigestGeneratorChanged } => MissIdentityMismatch
     ReadSetDigestInvalidated { member: _, generator: _, reason: DigestChanged } => MissDigestUnseen
@@ -81,6 +89,40 @@ fn parse_verdict_standing(
     ReadSetDigestUnestablished { cause: DigestMemberMalformed { path: _ } } => MissDigestUnseen
     ReadSetDigestUnestablished { cause: DigestResultAbsent } => MissDigestUnseen
   }
+}
+
+type ParseVerdictDigestDemand
+  = StandingSettled { standing: ParseVerdictStanding }
+  | ComparisonNeeded { sealed_digest: String }
+
+fn parse_verdict_digest_demand(
+  i_head: String,
+  i_base: Optional<String>,
+  receipt_lines: ReadSetDigestAccepts,
+  module_path: String
+) -> ParseVerdictDigestDemand {
+  match read_set_digest_decision(
+    recording: ReadSetDigestRecording {
+      generator: parse_verdict_request_family,
+      recorded_generator_identity: i_base,
+      recorded_accepts: receipt_lines
+    },
+    member: ReadSetFile { path: module_path },
+    current_generator_identity: i_head
+  ) {
+    ReadSetDecisionSettled { validity: validity } => StandingSettled { standing: parse_verdict_standing_of_validity(validity) }
+    ReadSetDecisionNeedsComparison { sealed_digest: sealed } => ComparisonNeeded { sealed_digest: sealed }
+  }
+}
+
+fn parse_verdict_standing_of_comparison(sealed: String, current: String) -> ParseVerdictStanding {
+  parse_verdict_standing_of_validity(
+    if sealed != current {
+      ReadSetDigestInvalidated { member: ReadSetFile { path: "" }, generator: parse_verdict_request_family, reason: DigestChanged }
+    } else {
+      ReadSetDigestValid
+    }
+  )
 }
 
 data parse_verdict_restore_identity_basename: String = "gunbc-parse-compiler-identity"
