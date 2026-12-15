@@ -17,3 +17,6 @@
 - Census residual DNH pre-existing (expectation-frontier Filesystem 54/6) — disclosed, not credited, not fixed.
 - src/v2 consumer claim native-route refuses pre-claim — disclosed; merry-bat asked (msg_a1846f2e) for canonical instrument.
 - Awaiting: keen-otter re-review; merry-bat answer; #17701 (still OPEN).
+
+## 2026-12-15 discrimination (merry-bat method): src/v2 native route broken module-wide
+- Sibling non-derived label same signature: ACQUISITION-REFUSED extdeps/cloud/gcp/gcp.dag body_lowering_reason_interface_member_unmodeled pre-selection, 0 driver rows. Pre-existing, not my edit. Addendum issuecomment-7727380092; merry-bat informed.
