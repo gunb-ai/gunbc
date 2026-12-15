@@ -1,0 +1,26 @@
+module test.claim.empty_list_element_soundness_negative
+
+import std.types { Int, Bool, List }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// A field read on the element of a BARE [] fold accumulator that is NEVER grown with a concrete element
+// must stay REFUSED (fail-closed): no grow establishes the element, so accepting it would be a fabricated
+// success. This is the negative control for the empty_list_element deferral rule -- the rule must defer
+// ONLY where a fold grow establishes the element. Here the accumulator is only ever concatenated with
+// another [] (element stays unestablished), and the cons folds it reading a field of its element, so the
+// read lands on the never-grown empty_list_element and must be refused.
+fn read_never_grown(xs: List<Int>) -> Int {
+  fold(xs, init: [], f: (a2, x) =>
+    if fold(a2, init: 0, f: (n, p) => n + p.nonexistent_field_xyz) > 0 {
+      concat(a2, [])
+    } else {
+      a2
+    })
+    |> fold(init: 0, f: (n, _e) => n + 1)
+}
+
+test fn a_never_grown_empty_list_element_field_read_is_refused() -> Bool {
+  read_never_grown(xs: [1, 2]) == 2
+}

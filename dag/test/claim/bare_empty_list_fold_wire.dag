@@ -1,0 +1,36 @@
+module test.claim.bare_empty_list_fold_wire
+
+import std.types { Int, Bool, List, String }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// A FOLD WHOSE ACCUMULATOR IS A BARE `[]` AND IS GROWN THROUGH CONCAT, THEN CONSUMED BY FOLDS THAT READ
+// A FIELD OF ITS ELEMENT, MUST CARRY THE ELEMENT THROUGH EVERY CONSUMING USE.
+//
+// src/v2/workflow/roster_import_sweep.dag::roster_tag_ctx_bare_name (introduced by #17864) has exactly
+// this shape: the outer fold's accumulator is `[]`; its cons folds that accumulator to test membership
+// (reading `p.at` off the accumulator's element) and otherwise concats one record item; the result is
+// then folded for a sum reading `p.at` again. With no annotation, the bare `[]` must read its element
+// through every consuming use (the inner fold's binder, the outer fold's binder). On the reverted main
+// the accumulator reads as Unit and the field accesses are refused, which is the red this control
+// carries for the BARE-INITIAL-[] face; it goes green when [] reads its element from the fold's uses,
+// one rule with the record-field-[] face above.
+
+// A non-generic host: the enclosing function declares no type parameter, so grounding [] here cannot
+// depend on an enclosing generic param -- it must come from the fold's own consuming uses.
+fn bare_wire(xs: List<Int>) -> Int {
+  let atoms = fold(xs, init: [], f: (a2, x) =>
+    if fold(a2, init: false, f: (seen, p) => seen || p.at == x) {
+      a2
+    } else {
+      concat(a2, [{ at: x, lex: "sym" }])
+    })
+  fold(atoms, init: 0, f: (n, p) => n + p.at)
+}
+
+// RED (executed): red on the reverted main ("no field 'at' on type 'T'" / reads as Unit), green once the
+// bare [] reads its element from the fold's consuming uses.
+test fn a_bare_empty_list_accumulator_field_read_survives_the_wire() -> Bool {
+  bare_wire(xs: [1, 2, 3]) == 6
+}
