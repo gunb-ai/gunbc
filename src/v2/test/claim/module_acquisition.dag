@@ -637,9 +637,9 @@ test fn a_declaration_moved_and_respaced_has_the_same_content() -> Bool {
     == marked_content_of(content: "module v2.test.subject\n\n\ntest fn a_claim()   ->   Bool {\n  true\n}\nfn plain() -> Bool { true }\n", name: "a_claim")
 }
 
-test fn a_declaration_annotated_has_the_same_content() -> Bool {
-  marked_content_of(content: claim_with(body: "true"), name: "a_claim")
-    == marked_content_of(content: "module v2.test.subject\nfn plain() -> Bool { true }\n// why this claim holds\ntest fn a_claim() -> Bool { true }\n", name: "a_claim")
+test fn a_comment_refuses_before_content_is_credited() -> Bool {
+  marked_content_of(content: claim_with(body: "true"), name: "a_claim") != "" &&
+    "" == marked_content_of(content: "module v2.test.subject\nfn plain() -> Bool { true }\n// why this claim holds\ntest fn a_claim() -> Bool { true }\n", name: "a_claim")
 }
 
 test fn a_declaration_renamed_has_a_different_content() -> Bool {
@@ -776,12 +776,16 @@ test fn roadmap_literal_slashes_parse() -> Bool {
   member_parse_text(content: "module gunbc.roadmap.probe\nfn url() -> String { \"https://example.test\" }\n") == "parses"
 }
 
-test fn planning_comments_and_legacy_authority() -> Bool {
+test fn authored_sources_refuse_comments() -> Bool {
   member_parse_text(content: "module gunbc.planning.probe\n// plan\n") == "refused:source_comment_forbidden@2:1" &&
     member_parse_text(content: "module test.claim.planning.probe\n// plan\n") == "refused:source_comment_forbidden@2:1" &&
     member_parse_text(content: "module test.claim.roadmap.probe\n// plan\n") == "refused:source_comment_forbidden@2:1" &&
-    member_parse_text(content: "module gunbc.roadmap.roadmap_authority\n// legacy\n") == "parses" &&
-    member_parse_text(content: "module gunbc.roadmap_extra.probe\n// legacy\n") == "parses"
+    member_parse_text(content: "module gunbc.roadmap.roadmap_authority\n// legacy\n") == "refused:source_comment_forbidden@2:1" &&
+    member_parse_text(content: "module std.probe\n// body\n") == "refused:source_comment_forbidden@2:1" &&
+    member_parse_text(content: "module v1.compiler.probe\n// body\n") == "refused:source_comment_forbidden@2:1" &&
+    member_parse_text(content: "module v2.compiler.probe\n// body\n") == "refused:source_comment_forbidden@2:1" &&
+    member_parse_text(content: "module plans.probe\n// body\n") == "refused:source_comment_forbidden@2:1" &&
+    member_parse_text(content: "module gunbc.roadmap_extra.probe\n// legacy\n") == "refused:source_comment_forbidden@2:1"
 }
 
 test fn a_member_with_an_unclosed_body_is_refused() -> Bool {

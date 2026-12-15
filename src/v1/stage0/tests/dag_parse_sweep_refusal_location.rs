@@ -181,8 +181,19 @@ fn module_comment_refusal_uses_the_first_capture_in_both_readings() {
             "module gunbc.roadmap.probe\ndata url: String = \"https://example.test\"",
             None,
         ),
-        ("module gunbc.roadmap.roadmap_authority\n// legacy", None),
-        ("module gunbc.roadmap_extra.probe\n// outside", None),
+        (
+            "module gunbc.roadmap.roadmap_authority\n// legacy",
+            Some("2:1"),
+        ),
+        ("module gunbc.roadmap_extra.probe\n// outside", Some("2:1")),
+        ("module product.fabric.probe\n// note", Some("2:1")),
+        ("module std.types\n// note", Some("2:1")),
+        ("module extdeps.foo\n// note", Some("2:1")),
+        ("module v1.compiler.probe\n// note", Some("2:1")),
+        ("module v2.compiler.probe\n// note", Some("2:1")),
+        ("module ctrl.session\n// note", Some("2:1")),
+        ("module plans.probe\n// note", Some("2:1")),
+        ("module probe_root.noted\n// fixture", None),
     ] {
         let input = tokenize_module(source.into(), "probe.dag".into(), dag_parse_environment());
         for read in [parse_with_table, parse_heads_with_table] {
