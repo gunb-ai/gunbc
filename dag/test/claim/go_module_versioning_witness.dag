@@ -126,9 +126,6 @@ test fn w_go_module_version_scheme_no_pre_beats_pre() -> Bool {
   }
 }
 
-// §11: pre-release identifiers with the same leading fields rank by their identifier sets —
-// alpha ranks BELOW beta. The deleted go-local comparator ranked ANY two pre-release versions
-// Equal; this witness failed for that documented reason before the rework.
 test fn w_go_module_version_scheme_orders_pre_release_identifiers() -> Bool {
   match go_module_version_scheme.compare(a: "v1.0.0-alpha", b: "v1.0.0-beta") {
     VersionCompared { ordering: o } => o == std.algebra.Less
@@ -145,8 +142,6 @@ test fn w_emit_host_bootstrap_toolchain() -> Bool {
 }
 
 
-// The scheme strips the go "v" prefix and routes through the SemVer grammar and semver_compare —
-// the ONE implementation of the cited rule — so unequal labels get the real numeric order.
 test fn w_go_module_version_scheme_orders_patch_numerically() -> Bool {
   match go_module_version_scheme.compare(a: "v1.2.4", b: "v1.2.3") {
     VersionCompared { ordering: o } => o == std.algebra.Greater
@@ -154,9 +149,6 @@ test fn w_go_module_version_scheme_orders_patch_numerically() -> Bool {
   }
 }
 
-// A label outside the go module grammar (no "v" prefix, or a non-SemVer remainder) is a located
-// refusal: the carrier names the failing side, the label, and the cause — never a fabricated
-// order.
 test fn w_go_module_version_scheme_refuses_unparsable_label() -> Bool {
   match go_module_version_scheme.compare(a: "not-a-go-version", b: "v1.2.3") {
     VersionComparisonRefused { side: side, identity: i, cause: _ } => side == LeftOperand && i == "not-a-go-version"
@@ -164,8 +156,6 @@ test fn w_go_module_version_scheme_refuses_unparsable_label() -> Bool {
   }
 }
 
-// The go prefix rule is the scheme's own acceptance rule: a label WITHOUT the leading "v" is
-// outside the grammar even when the remainder is a valid SemVer version.
 test fn w_go_module_version_scheme_refuses_label_without_v_prefix() -> Bool {
   match go_module_version_scheme.compare(a: "1.0.0", b: "v1.0.0") {
     VersionComparisonRefused { side: side, identity: i, cause: _ } => side == LeftOperand && i == "1.0.0"
@@ -173,8 +163,6 @@ test fn w_go_module_version_scheme_refuses_label_without_v_prefix() -> Bool {
   }
 }
 
-// The go grammar is "v" + SemVer 2.0.0, so SemVer's §9 refusal carries over: a leading-zero
-// all-digit pre-release identifier refuses instead of ranking.
 test fn w_go_module_version_scheme_refuses_leading_zero_pre_release() -> Bool {
   match go_module_version_scheme.compare(a: "v1.0.0-01", b: "v1.0.0-1") {
     VersionComparisonRefused { side: side, identity: i, cause: _ } => side == LeftOperand && i == "v1.0.0-01"

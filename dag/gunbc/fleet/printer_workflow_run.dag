@@ -28,9 +28,6 @@ import gunbc.fleet.printer_credential_source { PrinterCredentialSource, SecretMa
 import gunbc.fleet.printer_mint_at_use { resolve_printer_google_token, MintAtUseTokenPresent, MintAtUseTokenRefused, printer_federated_workload_mint }
 import gunbc.fleet.print_request {PrintRequest, plates_from_wire}
 
-// Discovery records the provider's numeric identity, never the code. Starting is a different
-// operation and requires that exact numeric pin. Over Secret Manager it reads latest once; over host
-// custody (the shell route) it reads the version the custody copy was taken at.
 fn observe_credential(printer: PhysicalAssetIdentity, credential_source: PrinterCredentialSource) -> ProcessExit {
   match credential_source {
     HostCustodyCredentialSource { run_id: _ } => match read_printer_custody_version(printer: printer) {
@@ -44,9 +41,6 @@ fn observe_credential(printer: PhysicalAssetIdentity, credential_source: Printer
   }
 }
 
-// One Google route for discovery: resolve the token from either Google arm, then run the shared
-// Secret-Manager read. Both arms share this single body (single_authority); the credential_source
-// stays PrinterCredentialSource so the receipt records the arm that actually served the read.
 fn observe_credential_with_google_source(printer: PhysicalAssetIdentity, credential_source: PrinterCredentialSource, source: GooglePrinterCredentialSource) -> ProcessExit {
   match resolve_printer_google_token(source: source) {
     MintAtUseTokenPresent { token: token } => observe_credential_with_token(printer: printer, token: token, credential_source: credential_source)
@@ -54,11 +48,6 @@ fn observe_credential_with_google_source(printer: PhysicalAssetIdentity, credent
   }
 }
 
-// The single shared Secret-Manager observe body for both Google arms of
-// PrinterCredentialSource. Takes the resolved Secret token directly and
-// performs only the Secret-Manager "latest" read. resolve_printer_google_token
-// obtains the token from either the held AccessTokenSource or the mint-at-use
-// source, so both arms share this one body (single_authority).
 fn observe_credential_with_token(printer: PhysicalAssetIdentity, token: Secret, credential_source: PrinterCredentialSource) -> ProcessExit {
   match printer_access_code_locus(printer: printer) {
     PrinterAccessCodeLocusUnknown { printer: _ } => exit_failure(reason: "Printer credential locus is absent")
@@ -79,11 +68,6 @@ fn observe_credential_with_token(printer: PhysicalAssetIdentity, token: Secret, 
   }
 }
 
-// THE OPERATIONS BOTH ROUTES RUN. The workflow route (run, below) and the shell route
-// (gunbc.fleet.printer_shell_run) differ only in where the run is attributed and where the printer
-// credential comes from; the operation, and the converge it calls, are one. Any ref may run any of them
-// (operator ruling 2026-11-05, gunbc.design_ruling printer_start_gate_is_the_approval_not_the_ref):
-// the bed-clear approval is the gate on a start.
 fn printer_operation(operation: String, printer: PhysicalAssetIdentity, credential_source: PrinterCredentialSource, request_id: String, root: String, plate: String, recipe: String, revision: String, run_id: String) -> ProcessExit {
   if operation == "observe" { observe_credential(printer: printer, credential_source: credential_source) }
   else if operation != "converge" { exit_failure(reason: "Unknown printer operation; use observe or converge") }

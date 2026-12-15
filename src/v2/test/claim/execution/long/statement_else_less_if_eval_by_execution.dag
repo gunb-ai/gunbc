@@ -49,13 +49,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// WHAT THESE CLAIMS TARGET: the statement-form else-less if of #15876, executed through v2.compiler.eval
-// (eval_bind_node_eval's binder-absent arm, eval_statement_effect, eval_branch_node_eval). The Bind is
-// binder-absent (two positionals: value, body); its value is a two-positional Branch (condition, then arm).
-// The condition literal 1 selects the then arm, any other selects none. The then arm is a Transform whose
-// primitive call this fixture refuses, so "the arm ran" is observable as that refusal and "the arm did not
-// run" as its absence.
-
 fn sei_condition_selects(cond: RuntimeValue) -> Bool {
   bind_runtime_int_is_one(value: cond)
 }
@@ -138,7 +131,6 @@ fn sei_refuses_with(o: Outcome<RuntimeValue>, reason: Symbol) -> Bool {
   }
 }
 
-// (i) condition does not select: the arm does not run, the statement's result is the body's value.
 test fn a_statement_else_less_if_with_a_false_condition_yields_the_body_value() -> Bool {
   sei_yields_body_value(
     o: sei_eval(arrow: sei_arrow(body: sei_statement_bind(
@@ -148,7 +140,6 @@ test fn a_statement_else_less_if_with_a_false_condition_yields_the_body_value() 
   )
 }
 
-// (ii) condition selects: the arm RUNS (its fixture refusal propagates -- nothing swallows it).
 test fn a_statement_else_less_if_with_a_true_condition_runs_its_arm() -> Bool {
   sei_refuses_with(
     o: sei_eval(arrow: sei_arrow(body: sei_statement_bind(
@@ -159,7 +150,6 @@ test fn a_statement_else_less_if_with_a_true_condition_runs_its_arm() -> Bool {
   )
 }
 
-// (iii) RED: the same else-less Branch in VALUE position owes a value and refuses with the fact's reason.
 test fn a_value_position_else_less_if_refuses_at_eval_with_the_branch_reason() -> Bool {
   sei_refuses_with(
     o: sei_eval(arrow: sei_arrow(body: sei_branch_else_less(cond: dag_int_literal_fixture_two()))),

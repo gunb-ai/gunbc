@@ -86,11 +86,6 @@ fn causes_of(v: WetEvidenceValidation) -> List<WetEvidenceRefusal> {
   }
 }
 
-// ONE EXHAUSTIVE CLASSIFIER INSTEAD OF ONE PREDICATE PER CAUSE. Distinctness is the property under
-// test in several witnesses below, and asserting it with per-cause predicates costs a twelve-arm
-// match each time and still cannot say two causes DIFFER -- only that each matches its own arm.
-// A tag makes the inequality directly assertable, and the match stays exhaustive so a new refusal
-// arm breaks this function rather than silently landing untagged in whatever the wildcard was.
 fn cause_tag(c: WetEvidenceRefusal) -> String {
   match c {
     WetTerminalMissing { identity: _ } => "missing"
@@ -199,13 +194,6 @@ fn any_cause(causes: List<WetEvidenceRefusal>, p: fn(WetEvidenceRefusal) -> Bool
   fold_list(xs: causes, empty: false, cons: fn(acc, c) { acc || p(c) })
 }
 
-// THE ROUTE IS DERIVED FROM THE ANTECEDENT, AND A TERMINAL FROM THE OTHER ROUTE REFUSES.
-//
-// There is no witness here for "a co-resident route paired with a direct wet decline", because
-// that pairing HAS NO CONSTRUCTOR — the two facts are one coproduct, so the invalid states cannot
-// be written rather than being caught. What remains checkable is that the projection is the right
-// one and that a terminal claiming the OTHER route than its schedule derives is refused, which is
-// the residue the type cannot close: a terminal's route is an execution fact, not a schedule fact.
 test fn the_route_is_derived_and_a_foreign_route_terminal_refuses() -> Bool {
   let binding = transported_binding(subject: "s", executor: "x")
   let requirement = transported_requirement(subject: "s", executor: "x")
@@ -241,15 +229,6 @@ fn is_local_antecedent(a: WetRouteAntecedent) -> Bool {
   }
 }
 
-// ROUTE, ANTECEDENT AND REQUIRED BINDING ALL COME FROM ONE AUTHORITY, which is what closes the
-// second defect: a local schedule under a transported requirement had no referent, yet every
-// pairwise check passed because route and requirement were supplied through different doors.
-//
-// There is no witness here for that batch, because it no longer HAS A CONSTRUCTOR -- the same
-// reason the dry-source pairing has none. What IS checkable is that the three projections agree
-// arm-for-arm, so a future antecedent arm cannot silently take one route's binding relation with
-// another's route. The negative half is the other arm of each projection: without it this witness
-// would pass over a projection that returned the local answer unconditionally.
 test fn one_requirement_derives_route_antecedent_and_binding_together() -> Bool {
   let local = co_resident_requirement(subject: "s")
   let transported = transported_requirement(subject: "s", executor: "x")
@@ -261,14 +240,6 @@ test fn one_requirement_derives_route_antecedent_and_binding_together() -> Bool 
     && !is_co_resident_binding(b: wet_binding_of_requirement(requirement: transported))
 }
 
-// PROOF 10, ARM ONE — THE CO-RESIDENT WRONG-BINDING RED, and it is authorable, which is the
-// question that had to be asked before the wall was written. A co-resident execution whose
-// prepared subject is NOT the one the floor required refuses, and the refusal names the prepared
-// subject axis specifically rather than reporting a generic invalidity.
-//
-// THE POSITIVE CONTROL IS THE SAME EVIDENCE WITH THE MATCHING SUBJECT. Without it this witness
-// would pass over evidence that refuses for any reason at all, which is the vacuous-green shape:
-// the two halves differ by exactly the fact under test.
 test fn co_resident_wrong_prepared_subject_refuses_and_names_the_axis() -> Bool {
   let scheduled = [scheduled_alpha(expectation: ExpectedToHold {})]
   let wrong = [terminal_alpha(route: LocalRepoCoResidentRoute {}, binding: co_resident_binding(subject: "subject-OTHER"), terminal: passed())]
@@ -281,11 +252,6 @@ test fn co_resident_wrong_prepared_subject_refuses_and_names_the_axis() -> Bool 
     && wet_evidence_admits(v: admitted)
 }
 
-// PROOF 10, ARM TWO — THE TRANSPORTED WRONG-BINDING RED, and it is TWO reds because the transported
-// binding carries two independent facts. A receipt whose SEMANTIC SUBJECT differs means the tree
-// disagreed; a receipt whose EXECUTOR CONTRACT differs means the producer disagreed while the tree
-// agreed. They are separate causes because they send a reader to separate places, and the second is
-// the one a single-digest binding could never have expressed.
 test fn transported_wrong_subject_and_wrong_executor_are_separate_reds() -> Bool {
   let scheduled = [scheduled_alpha(expectation: ExpectedToHold {})]
   let requirement = transported_requirement(subject: "semantic-THIS", executor: "executor-THIS")
@@ -302,11 +268,6 @@ test fn transported_wrong_subject_and_wrong_executor_are_separate_reds() -> Bool
     && wet_evidence_admits(v: admitted)
 }
 
-// THE DEFECT THE BARE STRING COULD NOT SPELL. Evidence of the WRONG KIND — a transported receipt
-// offered where a co-resident execution was required — is its own cause, not a digest that happens
-// to differ. Under `candidate: String` this could only ever have reported "not equal", which sends
-// the reader to compare two unrelated hashes. Both directions are asserted, because a wall that
-// fires in only one is half a wall.
 test fn evidence_of_the_wrong_kind_is_its_own_cause_in_both_directions() -> Bool {
   let local_scheduled = [scheduled_alpha(expectation: ExpectedToHold {})]
   let transported_scheduled = [scheduled_alpha(expectation: ExpectedToHold {})]
@@ -320,16 +281,6 @@ test fn evidence_of_the_wrong_kind_is_its_own_cause_in_both_directions() -> Bool
     && !any_cause(causes: causes_of(v: b), p: is_semantic_subject_differs)
 }
 
-// PROOF 7, DERIVED RATHER THAN RE-IMPLEMENTED. A claim that reached its verdict and then exceeded
-// its line is NOT agreement — the ledger's own `claim_disposition` sends it to `PassedOverBudget`,
-// and this join refuses it as a verdict-not-expected carrying that disposition. Nothing here
-// re-derives the rule; the witness proves the join consumes the ledger's derivation.
-//
-// The control is the same terminal under ExpectedRed enrolment reaching KnownRedNowPassing, which
-// is also refused: a cost debt must not retire an enrolled red.
-// THIS WITNESS IS NAMED FOR THE DISPOSITION IT CARRIES, so it reads that disposition rather than
-// stopping at refuse-versus-admit. Without this the name asserted a payload nothing inspected, and
-// a refusal carrying any other cause would have kept it green.
 test fn completed_over_budget_is_refused_and_carries_the_ledgers_disposition() -> Bool {
   let over = BudgetRefused {
     safety: CompletedPastSafetyLimit { observed_cpu: 505, observed_wall: 505, preemption: CooperativelyPollable {} }
@@ -357,10 +308,6 @@ test fn completed_over_budget_is_refused_and_carries_the_ledgers_disposition() -
     && wet_evidence_admits(v: clean)
 }
 
-// AN ENROLLED RED OBSERVED RED IS AGREEMENT, and this is what proves the shared expectation type
-// did not narrow to the co-resident roster's single arm. The transported route derives ExpectedRed
-// from canonical enrolment; the ledger maps ExpectedRed plus a false verdict to KnownRedHeld; this
-// join admits it. A type that could not represent ExpectedRed would make this witness unwritable.
 test fn an_enrolled_red_observed_red_is_agreement() -> Bool {
   let scheduled = [scheduled_alpha(expectation: ExpectedRed {})]
   let red = Returned { observation: ObservedVerdict { holds: false } }
@@ -369,15 +316,6 @@ test fn an_enrolled_red_observed_red_is_agreement() -> Bool {
   wet_evidence_admits(v: v)
 }
 
-// THE SET EQUALITY, BOTH DIRECTIONS, AND THE THREE CAUSES STAY THREE. A scheduled identity with no
-// terminal, a terminal nobody scheduled, and two terminals for one identity are different defects
-// with different remedies; a coverage count would report the first two as one number and miss the
-// third entirely.
-// THE NAME OF THIS WITNESS CLAIMS DISTINCTNESS, SO THE ASSERTION MUST ESTABLISH IT. An earlier
-// revision asserted only that each scenario produced exactly ONE cause and admitted none, which an
-// implementation returning `WetTerminalMissing` for all three would satisfy -- the check was
-// narrower than its own declared claim. The tags are compared to their expected values AND to each
-// other, so neither a collapse onto one cause nor a permutation of the three survives.
 test fn missing_unscheduled_and_duplicated_stay_three_distinct_causes() -> Bool {
   let binding = transported_binding(subject: "s", executor: "x")
   let requirement = transported_requirement(subject: "s", executor: "x")
@@ -407,9 +345,6 @@ test fn missing_unscheduled_and_duplicated_stay_three_distinct_causes() -> Bool 
     && !wet_evidence_admits(v: unscheduled)
 }
 
-// THE CROSS-ROUTE WALL. An identity evidenced by both routes refuses, and the union is derived from
-// the two rosters rather than transcribed as a third. The negative control is two disjoint rosters,
-// which must produce nothing — otherwise the wall would be firing on something other than overlap.
 test fn an_identity_on_both_routes_refuses_and_disjoint_rosters_do_not() -> Bool {
   let overlap = wet_cross_route_overlap_causes(
     local_identities: ["test.claim.a.holds", "test.claim.b.holds"],
@@ -422,9 +357,6 @@ test fn an_identity_on_both_routes_refuses_and_disjoint_rosters_do_not() -> Bool
   length(xs: overlap) == 1 && length(xs: disjoint) == 0
 }
 
-// THE FOREIGN-RESOLUTION JOIN, and it is not tautological: the observed entry and function are what
-// the executor actually resolved, so they can DISAGREE with the scheduled row. Recopying the
-// scheduled values into the terminal would make this witness impossible to fail.
 test fn a_terminal_that_resolved_elsewhere_refuses() -> Bool {
   let binding = transported_binding(subject: "s", executor: "x")
   let requirement = transported_requirement(subject: "s", executor: "x")
@@ -454,16 +386,6 @@ test fn a_terminal_that_resolved_elsewhere_refuses() -> Bool {
   !wet_evidence_admits(v: a) && !wet_evidence_admits(v: b)
 }
 
-// THE TWO LOCATION AXES OF A TERMINAL, KEPT APART. A terminal may name the identity the roster
-// scheduled and still have been produced by the wrong file or the wrong function in it, and those
-// are different repairs: a wrong entry sends the reader to the roster's path, a wrong function to
-// the module's contents. Folding them into one cause would name neither.
-//
-// THIS WITNESS EXISTS BECAUSE THE MIGRATION WOULD OTHERWISE HAVE DROPPED IT. Both causes were
-// emittable by the local route's own join before that join was replaced by this shared validator,
-// and both were covered by its acceptance matrix. The shared validator emits them, but nothing here
-// asserted so -- a refusal an authority can construct and no test discriminates is a refusal that
-// can be deleted without anything going red.
 fn terminal_at(entry: String, function: String) -> WetTerminalRow {
   WetTerminalRow {
     route: LocalRepoCoResidentRoute {},
@@ -543,12 +465,6 @@ test fn a_wrong_entry_and_a_wrong_function_stay_two_distinct_causes() -> Bool {
     )
 }
 
-// THE HOST-PREMISE ARM, DISCRIMINATED FROM THE VERDICT ARM. Same scheduled row, same route, binding,
-// entry and function; the only difference is what the executor did. A claim never invoked because its
-// declared premise read back unmet refuses as `WetTerminalHostPremiseUnmet` -- naming the premise and
-// carrying the authority's words, which name the path -- and NOT as `WetTerminalVerdictNotExpected`.
-// The positive control is the premise-met run that then FAILED: that one is the subject's red and
-// still reads as verdict-not-expected. Neither admits: the premise arm is a refusal, never a skip.
 test fn an_unmet_host_premise_refuses_as_the_runner_and_a_met_premise_failure_as_the_verdict() -> Bool {
   let binding = co_resident_binding(subject: "s")
   let requirement = co_resident_requirement(subject: "s")
@@ -590,19 +506,6 @@ test fn an_unmet_host_premise_refuses_as_the_runner_and_a_met_premise_failure_as
     && !wet_evidence_admits(v: met_then_failed)
 }
 
-// A SCHEDULE THAT COUNTS ONE CLAIM TWICE REFUSES, NAMING IT. The fold is the authority on what the
-// schedule means, and the executor's own builder already refuses this shape at its grain
-// (`local_repo_wet_schedule` in cli_run/required_floor_runner.rs: "duplicate scheduled identity" --
-// the SEED PRECEDENT for this arm, cited per the 2026-10-21 ruling msg_f51fcdf9). The executor is
-// ONE caller; the fold must refuse too. The trap this closes: with one identity written twice and
-// ONE terminal, the forward join sees n == 1 on each row, the reverse join sees the name scheduled,
-// and the roster's length comparisons are maps -- equal over a duplicate. Every join leg passes and
-// the duplicate silently admits.
-//
-// The fixture is exactly that trap: same scheduled identity twice, the same single alpha terminal,
-// the same co-resident requirement. The ONLY difference from the admitting fixture below is the
-// duplicated row. The duplicate refuses as the sole cause, and the cause NAMES the identity and its
-// occurrence count -- the refusal is decidable from the carrier, not from a comment.
 test fn a_scheduled_identity_written_twice_refuses_naming_it() -> Bool {
   let binding = co_resident_binding(subject: "s")
   let requirement = co_resident_requirement(subject: "s")

@@ -7,26 +7,6 @@ import extdeps.tools.sha256sum { Sha256FileDigest }
 import gunbc.machine_intake.pre_os_bringup_verdict { firmware_checkpoint_line_prefix }
 import gunbc.machine_intake.ampere_dram_console_observation { ampere_dram_fw_version_marker, ampere_dram_console_line }
 
-// THE "CP: xxxxxxxx" CHECKPOINT TOKENS THE AMPERE FIRMWARE PRINTED ON THE SERIAL CONSOLE, as an
-// observation receipt of this repository (docs/plans/power-on-sequence-model.md, ruling R2).
-//
-// A TOKEN IS OPAQUE, AND THAT IS THE RULING, NOT A SHORTCUT. No public source states the layout of a
-// checkpoint word, so this module never decodes one and never attributes one to a firmware stage:
-// a token is its eight printed hex digits, and the only facts it yields are ORDER (which token a
-// span printed last) and EQUALITY against another capture of our own. Stage and sub-step attribution
-// is the gunbc-private refinement slice's, which consumes this observation; nothing here imports it.
-//
-// SPANS, NOT CYCLES. Each "DRAM FW version" banner opens a console span; tokens printed before the
-// first banner form a span of their own that no banner opened. A span is console evidence that the
-// DRAM firmware printed within some boot cycle -- it does not make a cycle exist, and binding spans
-// to cycles is the power-on account's (gunbc.machine_intake.mtcollins1_power_on_account), which also
-// admits cycles that never reached a banner.
-//
-// A "CP:" LINE WHOSE WORD IS NOT EIGHT HEX DIGITS IS KEPT AS MALFORMED, never dropped (
-// gunbc.design_argument::fail_closed): a firmware that changes the word's width shows up in the receipt, not as a shorter
-// sequence.
-
-// Eight hex digits, as every capture this corpus holds prints them; checkpoint_token_of indexes them.
 data ampere_checkpoint_token_digits: Int = 8
 
 data ampere_checkpoint_hex_digits: String = "0123456789abcdefABCDEF"
@@ -90,9 +70,6 @@ fn span_printed_nothing(s: AmpereCheckpointSpan) -> Bool {
   count(s.tokens) == 0 && count(s.malformed) == 0
 }
 
-// A banner closes the current span and opens the next. The pre-banner span is kept only when it
-// printed something, so a capture that starts at a banner has no empty leading span; a span a banner
-// opened is kept even when it printed no token yet, because the banner itself is console evidence.
 fn checkpoint_fold_step(acc: AmpereCheckpointFold, raw: String) -> AmpereCheckpointFold {
   match ampere_checkpoint_line_of(raw: raw) {
     CheckpointSpanOpens => {
@@ -115,9 +92,6 @@ fn ampere_checkpoint_console_observation(lines: List<String>) -> AmpereCheckpoin
   AmpereCheckpointConsoleObservation { spans: if keep { concat(done.closed, [done.current]) } else { done.closed } }
 }
 
-// THE CONSOLE'S LINES, GROUPED BY THE SPAN THEY FALL IN, by this module's own fold: an owning reader
-// run over one span's lines reports what THAT span printed, so a statement printed in two spans is two
-// statements, each in its own span (the power-on account binds spans to cycles).
 type AmpereConsoleSpanLines {
   span: Int
   lines: List<String>
@@ -153,12 +127,6 @@ fn ampere_checkpoint_banner_spans(o: AmpereCheckpointConsoleObservation) -> Int 
   count(filter(o.spans, s => s.opened_by_banner))
 }
 
-// ── AGAINST A REFERENCE CAPTURE (R2: an opaque relation, nothing more) ───────────────────────────
-// The reference is another capture of our own, named by its digest and by the firmware and
-// configuration it was taken under: a continuation observed under a different firmware set or
-// population says only that THAT capture continued. The subject span's last token is looked up in
-// the reference's spans, first occurrence first; the number of occurrences is carried so the choice
-// is visible. The reference scope is the caller's row, never inferred here.
 type AmpereCheckpointReference {
   path: NonEmptyStr
   digest: Sha256FileDigest
@@ -210,7 +178,6 @@ fn continuation_in(tokens: List<AmpereCheckpointToken>, last: AmpereCheckpointTo
   }
 }
 
-// None when the span printed no token: an opaque relation needs a token to relate.
 fn ampere_checkpoint_relation(span: AmpereCheckpointSpan, capture: Sha256FileDigest, reference: AmpereCheckpointReference) -> AmpereCheckpointRelation? {
   match ampere_checkpoint_last_token(s: span) {
     Absent => none
@@ -223,7 +190,6 @@ fn ampere_checkpoint_relation(span: AmpereCheckpointSpan, capture: Sha256FileDig
   }
 }
 
-// The same relation when the reference could not be read: carried as such, never as "not in it".
 fn ampere_checkpoint_relation_unread(span: AmpereCheckpointSpan, capture: Sha256FileDigest, path: NonEmptyStr, digest: Sha256FileDigest, firmware_scope: NonEmptyStr, configuration_scope: NonEmptyStr, detail: String) -> AmpereCheckpointRelation? {
   match ampere_checkpoint_last_token(s: span) {
     Absent => none

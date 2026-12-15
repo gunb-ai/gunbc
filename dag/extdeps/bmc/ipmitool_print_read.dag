@@ -11,12 +11,6 @@ import extdeps.external_authority { ExternalAuthority, ExternalModelScope, Exter
 import extdeps.uri { Uri, Https }
 import extdeps.bmc.ipmi { IpmiCipherSuite, ipmi_cipher_suite_of_id }
 
-// ipmitool's PRINTED REPORTS, READ BACK: `sel elist` rows, and two configuration reads, `lan print <channel>` (IPMI v2.0 LAN configuration
-// parameters, of which this module reads 23, the RMCP+ cipher suite entries, and 24, the per-entry
-// maximum privilege) and `sol info <channel>` (the SOL configuration parameters). ipmitool renders each
-// parameter as a "<label> : <value>" line; the labels are ipmitool's (lib/ipmi_lanp.c, lib/ipmi_sol.c),
-// the meanings are the specification's (the IPMI v2.0 citation in extdeps.bmc.ipmi_boot_selection).
-// What a controller answered is a receipt in the observing layer, never a row here.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -36,7 +30,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// The value of the first "<label> : <value>" line whose label is exactly `label` (both sides trimmed).
 fn labelled_cells(line: String, label: String) -> List<String> {
   let cells = split(s: line, delimiter: ":")
   match first(cells) {
@@ -50,10 +43,6 @@ fn ipmitool_labelled_value(stdout: String, label: String) -> String? {
   first(flat_map(split(s: stdout, delimiter: "\n"), l => labelled_cells(line: l, label: label)))
 }
 
-// ── PARAMETER 24, PER ENTRY OF PARAMETER 23. ipmitool prints the suite ids of parameter 23 as a comma list
-// ("3,17") and parameter 24 as one letter per entry slot ("aXXXXXXXXXXXXXX"), in the same order: the n-th
-// letter is the maximum privilege of the n-th listed suite. X is "unused": the suite is listed but
-// admits no role at all.
 type IpmiCipherPrivilegeMax
   = CipherSuiteUnused
   | CipherSuiteCallback
@@ -84,8 +73,6 @@ fn cipher_max_of_letter(letter: String) -> IpmiCipherPrivilegeMax? {
 
 type CipherPairFold = CipherPairsRead { pairs: List<IpmiCipherSuitePrivilege> } | CipherPairsRefused
 
-// Every listed suite must have its letter and every letter must be known; more letters than suites is
-// normal (the field has sixteen slots), fewer is a refusal.
 fn ipmi_cipher_suite_privileges_of_lan_print(stdout: String) -> List<IpmiCipherSuitePrivilege>? {
   match ipmitool_labelled_value(stdout: stdout, label: "RMCP+ Cipher Suites") {
     Absent => none
@@ -127,8 +114,6 @@ fn cipher_max_admits_admin(max: IpmiCipherPrivilegeMax) -> Bool {
   }
 }
 
-// A listed suite ID read as the spec's suite (extdeps.bmc.ipmi ipmi_cipher_suite_table), or kept as the ID the
-// controller printed when that table does not list it: an unknown ID is carried, never dropped and never guessed.
 type IpmiCipherSuiteReading
   = IpmiCipherSuiteListed { suite: IpmiCipherSuite }
   | IpmiCipherSuiteUnlisted { id: Int }
@@ -140,14 +125,10 @@ fn ipmi_cipher_suite_reading_of_id(id: Int) -> IpmiCipherSuiteReading {
   }
 }
 
-// The suites an ADMINISTRATOR session may open with, in the controller's listed order.
 fn ipmi_cipher_suites_admitting_admin(pairs: List<IpmiCipherSuitePrivilege>) -> List<IpmiCipherSuiteReading> {
   map(filter(pairs, p => cipher_max_admits_admin(max: p.max)), p => ipmi_cipher_suite_reading_of_id(id: p.suite))
 }
 
-// ── SOL CONFIGURATION (`sol info`). The fields a console consumer needs before activating: whether SOL is
-// enabled, the minimum privilege it requires, the volatile bit rate in force, and where the payload is
-// served. The rate is kept as ipmitool prints it ("115.2", kbps).
 type IpmiSolConfiguration {
   enabled: Bool
   privilege_level: NonEmptyStr
@@ -163,9 +144,6 @@ fn nonempty(v: String?) -> NonEmptyStr? {
   }
 }
 
-// THE `sol info` LABELS, SPELLED ONCE. `ipmi_sol_configuration_of_sol_info` looks these up and
-// `render_ipmi_sol_info` prints them, so a modeled controller's `sol info` answer is always in the shape the
-// reader accepts (gunbc.design_argument::single_authority: each fact lives in exactly one place).
 type IpmiSolInfoLabel = Enabled | PrivilegeLevel | VolatileBitRate | PayloadChannel | PayloadPort
 
 fn ipmi_sol_info_label_text(label: IpmiSolInfoLabel) -> String {
@@ -205,10 +183,6 @@ fn ipmi_sol_configuration_of_sol_info(stdout: String) -> IpmiSolConfiguration? {
   }
 }
 
-// THE RENDER SIDE, BESIDE THE PARSE SIDE (gunbc.design_argument::minimize_redundancy: model a concept once and derive every use). ipmitool prints `sol info` with each label
-// right-padded to 31 columns, then ` : `, then the value — the layout the committed captures carry. A dry
-// controller answers `sol info` with THIS rendering of the configuration the world models, so a modeled
-// console claim goes through the same bytes a real capture does and can be read back by the parser above.
 fn ipmitool_sol_info_line(label: String, value: String) -> String {
   let pad = 31 - string_length(s: label)
   join([label, repeat_string(s: " ", n: pad), " : ", value, "\n"], "")
@@ -224,12 +198,6 @@ fn render_ipmi_sol_info(configuration: IpmiSolConfiguration) -> String {
   ], "")
 }
 
-// ── `sel elist` ROWS. ipmitool prints one SEL record per line: the record id in lowercase hex, then date,
-// time, sensor, event description and assertion state, separated by " | ", with an optional trailing
-// threshold cell ("Reading 500 < Threshold 500 RPM"). The record's bytes are extdeps.bmc.ipmi_sel's (IPMI
-// v2.0 section 32); this is ipmitool's rendering of them, the same line extdeps.bmc.ipmitool_observed_output
-// ipmitool_sel_elist_line builds. A line with fewer than six cells, or an id that is not hex, refuses the
-// whole report rather than being skipped.
 type IpmitoolSelRow {
   record_id_hex: NonEmptyStr
   date: String
@@ -263,9 +231,6 @@ fn sel_row_of_line(line: String) -> IpmitoolSelRow? {
   }
 }
 
-// OpenBMC prints SEL record ids 0x-prefixed ("0x0001 | 10/29/2026 | ..."); the ipmitool legacy
-// format prints decimal ids. Either way the id's hex BODY must be hex — the 0x prefix is a spelling,
-// not data (srv15 prior-life read, PXE 1d-c 2026-11-12).
 fn sel_id_is_hex(id: String) -> Bool {
   match last(split(s: id, delimiter: "x")) {
     Present { value: digits } => hex_text(s: digits)

@@ -36,9 +36,6 @@ import extdeps.exec.command { LocalExec }
 import extdeps.shell.exec { ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
 
 
-// Helpers run as children of the native systemd-owned executor, not as its MainPID. An
-// inherited INVOCATION_ID alone is not authority: the manager and this process's actual
-// unified cgroup membership must agree, with the invocation stable around those reads.
 type WorkspaceExecutorActor sole_constructor {
   slot: NonEmptyStr
   invocation: NonEmptyStr
@@ -94,9 +91,6 @@ type WorkspaceExecutorHelperResult
   = WorkspaceExecutorHelperAccepted
   | WorkspaceExecutorHelperRefused { reason: String }
 
-// The bounded bind adapter performs no start. It joins the real executor, actual selected
-// controller invocation and exact held mutation to the protected CAS journal. If the controller
-// already won the same CAS, publication is an idempotent readback; another winner refuses.
 fn workspace_executor_helper_bind(slot: NonEmptyStr, executor: NonEmptyStr,
   controller: NonEmptyStr) -> WorkspaceExecutorHelperResult {
   match workspace_executor_actor_observe(slot: slot) {
@@ -147,9 +141,6 @@ fn workspace_executor_helper_bind(slot: NonEmptyStr, executor: NonEmptyStr,
   }
 }
 
-// This is a settlement result, NOT the native helper's successful fleet terminal. Only a
-// subsequent publication through the existing fleet generation authority can complete apply.
-// The sealed completed readback is retained rather than flattened to a successful exit code.
 type WorkspaceExecutorSettlement sole_constructor {
   record: WorkspaceExecutorRecord
   completed: WorkspaceCommissioningApplyCompleted
@@ -202,9 +193,6 @@ fn workspace_executor_helper_settle(executor: NonEmptyStr, controller: NonEmptyS
   }
 }
 
-// Commit only after sealed controller/cleanup settlement. Publication uses immutable receipts
-// under the existing fleet authority, so a lost response can be recovered even after a later
-// fleet apply. The terminal journal transition is last; supply stays closed until it is read back.
 fn workspace_executor_helper_publish(executor: NonEmptyStr,
   settlement: WorkspaceExecutorSettlement) -> WorkspaceExecutorHelperResult {
   let record = settlement.record
@@ -245,9 +233,6 @@ fn workspace_executor_helper_publish(executor: NonEmptyStr,
   }
 }
 
-// A completed transaction may be replayed after legitimate slot reuse. It reads the protected
-// completion and shared publication history, never the predecessor guest's current readiness.
-// Incomplete transactions still take the strong settlement path before publication.
 fn workspace_executor_helper_finish(executor: NonEmptyStr, controller: NonEmptyStr,
   bundle: NonEmptyStr, provenance: WorkspaceCommissioningProvenance, release_dir: NonEmptyStr,
   login: NonEmptyStr, network: SlotNetworkSanitationSubject) -> WorkspaceExecutorHelperResult {

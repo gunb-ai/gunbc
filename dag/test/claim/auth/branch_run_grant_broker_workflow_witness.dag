@@ -29,8 +29,6 @@ fn broker_yml() -> String {
   }
 }
 
-// THE BROKER IS MAIN'S: a workflow_run workflow, triggered when a fleet-converge run is requested, on a
-// GitHub-hosted runner, filtered to dispatched runs of this repository. It reads no title from the event.
 test fn the_broker_is_triggered_by_a_requested_fleet_converge_run() -> Bool {
   let y = broker_yml()
   y.contains("workflow_run:")
@@ -42,8 +40,6 @@ test fn the_broker_is_triggered_by_a_requested_fleet_converge_run() -> Bool {
     && y.contains("${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}")
 }
 
-// THE TITLE A REQUESTED EVENT CARRIES for one dispatch, as the broker's activity renders it
-// (extdeps.github.actions workflow_run_display_title_at): at `requested`, the workflow's name.
 fn requested_title(rendered_title: String) -> String {
   match workflow_run_display_title_at(activity: branch_run_grant_broker_activity) {
     DisplayTitleIsWorkflowName { ground: _ } => branch_run_grant_broker_requesting_workflow
@@ -56,17 +52,12 @@ fn payload(event: String, same_repository: Bool) -> BrokerPayloadReading {
   BrokerPayloadReading { originating_event: event, head_repository_is_this_repository: same_repository }
 }
 
-// THE RED FOR THE BROKER THAT NEVER FIRED (run 39895483109, skipped for boot run 39895480515): a requested
-// event for a same-repository mtcollins1_boot dispatch reaches the broker job, and the job condition reads
-// no title. The control is the shape that shipped: the title such an event carries does not contain the
-// mode word, so a title filter refuses it.
 test fn a_requested_mtcollins1_boot_dispatch_reaches_the_broker_job() -> Bool {
   broker_prefilter_admits(p: payload(event: "workflow_dispatch", same_repository: true))
     && !branch_run_grant_broker_job_condition().contains("display_title")
     && !requested_title(rendered_title: "fleet-converge mtcollins1_boot srv1 nonce=mc1boot-br-20261023033132").contains(" mtcollins1_boot ")
 }
 
-// THE PREFILTER STILL REFUSES WHAT IT MUST: a fork's dispatch and a run that was not dispatched.
 test fn the_broker_job_refuses_a_fork_and_an_undispatched_run() -> Bool {
   !broker_prefilter_admits(p: payload(event: "workflow_dispatch", same_repository: false))
     && !broker_prefilter_admits(p: payload(event: "push", same_repository: true))
@@ -88,9 +79,6 @@ fn a_run_of(title: String, branch: String, path: String, event: String) -> Workf
   }
 }
 
-// THE BROKER DECIDES FROM THE RUN'S RECORD: a rendered branch title for a granted mode dispatches the
-// grant, the same mode at main asks for nothing, and a title with no mode word -- the workflow name
-// the event carried -- refuses rather than skips.
 fn decision_word(d: BrokerDecision) -> String {
   match d {
     BrokerDispatchesGrant => "dispatch"
@@ -113,9 +101,6 @@ test fn the_broker_decides_from_the_runs_rendered_title() -> Bool {
     }
 }
 
-// RED: GetRun is an authorization input, so a record that disagrees with the run the event named refuses,
-// whatever its title says. Each control carries a granted mode on a branch, which the same record at the
-// right workflow, event and attempt dispatches (the first claim above).
 test fn the_broker_refuses_a_run_record_that_is_not_the_named_fleet_converge_dispatch() -> Bool {
   let granted = "fleet-converge apply srv3 nonce="
   decision_word(d: broker_decision_for(key: the_key, run: a_run_of(title: granted, branch: "session/x", path: ".github/workflows/heal.yml", event: "workflow_dispatch"))) == "refused"
@@ -133,8 +118,6 @@ fn untitled(r: WorkflowRun) -> WorkflowRun {
   }
 }
 
-// THE DISPATCH CREDENTIAL IS THE BROKER'S ALONE: its job writes actions and mints no OIDC token, and
-// fleet-converge's shared job -- which runs a branch's code -- only reads actions.
 test fn only_the_broker_holds_actions_write() -> Bool {
   (match outcome_accepted_value(branch_run_grant_broker_job()) {
     Absent => false

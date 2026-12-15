@@ -3,34 +3,6 @@ import std.types { NonEmptyStr }
 import std.algebra { FreeSemigroup }
 import gunbc.rung_drop { RungDrop, Standing, TypedDeclaration, Enumerated, LostAsPassenger }
 import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
-// WHY THIS IS ITS OWN ROW AND NOT AN AMENDMENT OF required_lanes_do_not_resolve_product_layer_modules.
-// That row's trigger admits "every module that consumes a declaration the revision changed" as the
-// grain the incident needs, and gunbc#12130 built exactly that route: the floor's
-// interface-consumer planning Strict-prepares every untouched module that reads a changed
-// declaration interface, and the touched-entry seed prepares every touched file. Neither reaches
-// the population this row is about. A change to the COMPILER -- a new or tightened check, a
-// classifier that reads a spelling differently -- changes no declaration a module imports, so it
-// plans no consumer, yet it can refuse code in any admitted module. So that row's trigger can be
-// met while this loss stands, which is why the loss is stated here at its own grain.
-//
-// THE SPECIMEN (2026-09-23). A whole-root `gunbc compile --target dag` (session neat-ibex-861)
-// reported 500 blocking diagnostics while every required lane was green. 280 of them came from 56
-// transition-admission rows orphaned by gunbc#11774, which landed green because a refused floor
-// did not fail the job before gunbc#11829; gunbc#12195 deletes them. Of the rest, 181 are in 62
-// modules and are dominated by check classes (direct-call and list-element declared-type
-// inhabitance 99, ambiguous reference 41). They stand in files last edited before the checks that
-// refuse them landed. dag/gunbc/fleet/fleet_convergence_verdict.dag (Optional<ConvergeCliReceipt>
-// at a bare ConvergeCliReceipt formal, repaired at the call site by gunbc#12192) is one of them.
-// The population is not transcribed here (gunbc.design_argument::how_to_work: name the instrument, never transcribe
-// its output); it is re-derived by the whole-root compile named in the population below. The
-// committed roster the trigger's join reads lands WITH that join, seeded from its first run,
-// because a roster no join reads would be dangling (gunbc.design_argument::consumption).
-//
-// WHY NO GATE IS BUILT WITH THIS ROW. The whole-root compile's reconcile phase alone took about 15
-// minutes on the 2026-09-23 run, and the admission demand row in
-// tools/whole_corpus_compile_measured_root_demands.json was measured on a corpus about 43% smaller.
-// A floor phase would stack that on the floor's own strict preparation, so it is priced out of the
-// floor. A scheduled run or a new job is a standing claim on a paid runner and needs the operator.
 data compiler_change_refusals_land_outside_every_compiled_closure: RungDrop = RungDrop {
   identity: "compiler_change_refusals_land_outside_every_compiled_closure" as NonEmptyStr,
   subject: "A compiler change that adds or tightens a refusal can refuse code in admitted modules that no required lane compiles on that change, so the refusal lands on main while every required lane reports SUCCESS",

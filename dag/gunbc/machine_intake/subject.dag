@@ -18,36 +18,11 @@ import std.content_hash {
 }
 import extdeps.bmc.endpoint { BmcEndpoint }
 import std.decl_ref { DeclarationRef, declaration_ref_eq, declaration_ref_identity }
-// A provider guest's unit identity is grounded by its acquisition, whose authoritative
-// home is this module (gunbc.fleet.provider_acquisition). It is imported, never re-spelled:
-// the provider resource id keeps one home (DESIGN gunbc.design_argument::single_authority,
-// ::external_upstreams). provider_acquisition reaches only std + SecretRef, so importing it
-// here does not close a cycle with gunbc.fleet.fleet_host_backing (which imports THIS module).
 import gunbc.fleet.provider_acquisition { ProviderResourceAcquisition }
 
-// THE SUBJECT BEING QUALIFIED (machine-intake ruling 2026-08-29 §1). Board serial is the
-// durable fleet identity, and it is NOT enough to key a qualification: a repaired machine
-// keeps its board serial while every DIMM changes. So the admission subject is UnitKey ×
-// AssemblyManifestDigest × FirmwareManifestDigest, and a run carries a separate attempt
-// identity. The consequences this construction buys, each executed by
-// test.claim.machine_intake_subject: a BMC IP change is no identity change (the endpoint is
-// not an input to the key); one DIMM change is a new assembly subject, so the previous
-// admission cannot apply; a BIOS/BMC change is a new firmware subject; a motherboard change is
-// a new unit key; and a board serial that is absent, duplicated across units or contradictory
-// between sources REFUSES — no fleet key is fabricated from a label, a hostname or an IP. The
-// chassis part number is retained as a first-class identity fact because it is a platform-
-// variant discriminator, but it is deliberately not the unit key.
-// Where a board serial reading came from. The provisional bind uses bootstrap
-// BMC access; the Linux intake agent repeats the read from the host side; the
-// platform row says what the seller claimed. Agreement across sources is what
-// IdentityBindProvisional and InventoryConform establish.
 type BoardSerialSource
   = BmcFru
   | HostSmbios
-  // The baseboard table read by dmidecode ON THE UNIT ITSELF, from a committed rescue-OS capture attributed
-  // through the unit's own host NIC or its in-band BMC channel (gunbc.machine_intake.inband_host_identity). A
-  // third mechanism, so a third kind: it must not be folded into HostSmbios, whose arm is a UEFI-shell
-  // transcript read through an SOL session to the unit's controller, which is a different claim to make.
   | InbandHostBoard
   | PlatformExpectation
 
@@ -56,16 +31,6 @@ type BoardSerialObservation {
   serial: NonEmptyStr
 }
 
-// THE UNIT KEY IS KIND-QUALIFIED, HERE, at the one place its identity is decided
-// (gunbc.design_argument::single_authority). Two authorities can mint the SAME text: a
-// Hetzner resource id "169308819" and a physical board serial "169308819" are DIFFERENT
-// units, so which authority grounded the key is part of the key -- not re-derived by any
-// consumer, and never flattened into a string prefix (gunbc.design_argument::minimize_redundancy:
-// a String leaf hiding named parts is anemic modeling). The authoritative identifier keeps
-// its own home (the board reading, or gunbc.fleet.provider_acquisition); the kind only names
-// which authority was read and never re-spells the id. bind_unit_key is the only place that
-// decides the kind, at the arm that mints it; every consumer that compares keys uses
-// unit_key_equal below, so a provider id can never be mistaken for a board serial anywhere.
 type UnitKeyKind
   = BoardUnitKey
   | ProviderUnitKey { provider: DeclarationRef }
@@ -75,10 +40,6 @@ type UnitKey {
   value: NonEmptyStr
 }
 
-// Structured key equality: equal authority AND equal text. A provider resource id and a
-// board serial of the same spelling are never equal, so bind_unit_key's own duplicate check
-// -- and every fold that compares unit keys -- cannot cross authorities. This is the single
-// definition of "same unit"; no consumer re-implements it (gunbc.design_argument::single_authority).
 fn unit_key_equal(a: UnitKey, b: UnitKey) -> Bool {
   (a.value == b.value) && unit_key_kind_equal(a: a.kind, b: b.kind)
 }
@@ -96,15 +57,6 @@ fn unit_key_kind_equal(a: UnitKeyKind, b: UnitKeyKind) -> Bool {
   }
 }
 
-// THE CANONICAL HASH OF A UNIT KEY, beside its equality above. A key's hash is f(kind,
-// value), mirroring unit_key_equal exactly: the tag separates board from provider, the
-// provider's declaration_ref_identity (the single authority for a ref's hash, agreeing with
-// the declaration_ref_eq used by unit_key_kind_equal) separates providers, and the value
-// separates texts. So two keys unit_key_equal calls equal always hash alike, and a board
-// serial and a provider resource id of the same spelling hash apart. Consumers fold a key
-// into a digest through this, never by re-deriving an atom from the text alone
-// (gunbc.design_argument::single_authority: a second place that independently decides it is
-// a fork — here, a second, kind-blind notion of what makes a subject).
 fn content_hash_of_unit_key(key: UnitKey) -> Fnv1a64Structural {
   match key.kind {
     BoardUnitKey => content_hash_tagged_structural(tag: "unit-key-board", payload: content_hash_atom(value: key.value))
@@ -116,13 +68,6 @@ fn content_hash_of_unit_key(key: UnitKey) -> Fnv1a64Structural {
   }
 }
 
-// Does a board serial read by the intake agent match a unit key? A board reading is a board
-// text, so it matches only a BOARD key of the same spelling — never a provider resource id
-// that happens to share the text, which is the cross-authority collision this key exists to
-// rule out. Consumers compare a raw reading through this rather than `reading == key.value`,
-// which drops the kind and re-implements "same unit" outside unit_key_equal
-// (gunbc.design_argument::single_authority). The board kind is minted HERE, in the key's home;
-// consumers never spell a kind themselves (only bind_unit_key mints kinds).
 fn board_reading_matches_unit_key(reading: NonEmptyStr, key: UnitKey) -> Bool {
   unit_key_equal(a: key, b: UnitKey { kind: BoardUnitKey, value: reading })
 }
@@ -131,29 +76,9 @@ type UnitKeyRefusalCause
   = BoardSerialAbsent
   | BoardSerialDuplicatedAcrossUnits { serial: NonEmptyStr }
   | BoardSerialContradictory { observations: List<BoardSerialObservation> }
-  // A provider guest whose binding carries no acquired resource id refuses: its unit
-  // identity is not observed, and nothing binds it by its host name (fail_closed). The
-  // provider is named so the refusal says which authority was read (no plausible default).
   | ProviderResourceIdAbsent { provider: DeclarationRef }
-  // Two machines claiming one provider resource id is an identity fault to hold, the
-  // provider-side twin of BoardSerialDuplicatedAcrossUnits — kept a distinct name so a
-  // refusal says which authority it was read from.
   | ProviderResourceDuplicatedAcrossUnits { resource_id: NonEmptyStr }
-  // One machine given readings from BOTH grounding authorities (a board reading and a
-  // provider resource): which unit it is becomes a contest between authorities, and
-  // last-writer-wins would silently overwrite one with the other. Refuses instead
-  // (gunbc.design_argument::fail_closed); the provider is named so the refusal says which
-  // authority disagreed with the board. Never resolved by whichever reading came last.
   | UnitIdentityKindContradictory { provider: DeclarationRef }
-  // One provider guest observed under two DIFFERENT resource identities (resource id A on one
-  // reading, a different id B on the next). A guest's durable unit identity is its ONE acquired
-  // provider resource, so two different resources for one machine is a contest INSIDE the provider
-  // authority; last-writer-wins would bind the later id while the earlier claim lingers in the
-  // fold's index, silently reserving two units. Refuses, carrying both readings so the cause names
-  // which two identities disagreed (gunbc.design_argument::fail_closed). The board path refuses the
-  // twin case by concatenating readings until bind_unit_key yields BoardSerialContradictory; a
-  // provider guest has one identity, not readings to concatenate, so the disagreement is refused
-  // directly. Same provider and same resource id is a mere repeat (agree), not a contradiction.
   | ProviderResourceContradictory {
       provider: DeclarationRef
       first: ProviderResourceAcquisition?
@@ -164,22 +89,6 @@ type UnitKeyStanding
   = UnitKeyBound { key: UnitKey }
   | UnitKeyRefused { cause: UnitKeyRefusalCause }
 
-// Everything identity binding may read. Two arms, one per way a fleet unit's
-// identity is grounded:
-//
-// - BmcObserved: a physical machine read off its own hardware. The BMC endpoint is
-//   carried so the attempt can be addressed, and it is NOT read by bind_unit_key —
-//   that non-dependence is the 'BMC IP changes: same unit' row, made structural
-//   rather than promised.
-//
-// - ProviderResource: a rented provider guest. A guest has no BMC to read and no
-//   board to hold, so its durable identity is the provider's OWN resource identifier
-//   (gunbc.fleet.provider_acquisition), never the display name the provider shows.
-//   `provider` names which provider grounds it (the route's provider declaration) so
-//   the A2 fold can tell a provider resource id apart from a board serial that happens
-//   to share its text; `acquisition` is the binding's acquired half, and Absent means
-//   the resource is not yet acquired — a guest in that state REFUSES, it never binds by
-//   name (DESIGN gunbc.design_argument::fail_closed).
 type UnitIdentityInputs
   = BmcObserved {
       bmc_endpoint: BmcEndpoint
@@ -190,10 +99,6 @@ type UnitIdentityInputs
       acquisition: ProviderResourceAcquisition?
     }
 
-// Total in the refusing direction on all three failure shapes. `other_units`
-// is the set of unit keys ALREADY bound to other physical units in the fleet
-// ledger: a serial that keys one of them is a duplicate, and two boxes claiming
-// one serial is an identity fault to hold, not a second row to mint.
 fn bind_unit_key_from_first(
   observations: List<BoardSerialObservation>,
   first: NonEmptyStr,
@@ -216,15 +121,8 @@ fn bind_unit_key(inputs: UnitIdentityInputs, other_units: List<UnitKey>) -> Unit
         Absent => UnitKeyRefused { cause: BoardSerialAbsent }
         Present { value: head } => bind_unit_key_from_first(observations: observations, first: head.serial, other_units: other_units)
       }
-    // A guest whose binding is not acquired has no identity read anywhere: it refuses
-    // typed, and the fold can never key it by the host's name (fail_closed). The provider
-    // is named so the refusal says which authority was read -- never a plausible default.
     ProviderResource { provider: provider, acquisition: Absent } =>
       UnitKeyRefused { cause: ProviderResourceIdAbsent { provider: provider } }
-    // A guest with an acquired resource binds to the provider's OWN identifier. There is
-    // no second hardware reading to contradict it, so only the cross-unit duplicate check
-    // applies: two machines claiming one provider resource id is a fault to hold. The key
-    // is minted kind-qualified, so a board serial of the same text is never a duplicate.
     ProviderResource { provider: provider, acquisition: Present { value: acq } } =>
       let key = UnitKey { kind: ProviderUnitKey { provider: provider }, value: acq.resource_id }
       if other_units |> any(k => unit_key_equal(a: k, b: key)) {
@@ -244,18 +142,6 @@ type ComponentKind
   | NicComponent
   | PsuComponent
 
-// THE LABEL IS THE STABLE FINGERPRINT IDENTITY, DELIBERATELY DECOUPLED FROM
-// THE VARIANT SPELLING (review 57621, non-blocking observation). It is the
-// only form the identity can take: atom_identity_hash and content_hash_atom
-// take a NonEmptyStr, so no .dag-authorable construction hashes a coproduct
-// variant directly today, and this fold is where the variant becomes hashable.
-// What that buys, once said out loud: a stored assembly digest survives a
-// variant RENAME, because the fingerprint is a function of these strings and
-// not of the constructor names. The reverse is the real hazard -- editing a
-// string here silently re-keys every previously admitted assembly manifest, so
-// these seven values are wire identities and are not renamed with the variant
-// they name. A rename cannot desynchronize them by accident: the match is
-// exhaustive, so it stops compiling until the author visits this exact site.
 fn component_kind_label(kind: ComponentKind) -> NonEmptyStr {
   match kind {
     ChassisComponent => "chassis"
@@ -268,10 +154,6 @@ fn component_kind_label(kind: ComponentKind) -> NonEmptyStr {
   }
 }
 
-// One electronically read component identity: an SPD serial, a CPU PPIN, an
-// NVMe serial, a permanent MAC, a PSU serial. `slot` is where it was observed,
-// so a swap between two slots changes the manifest even when the part set does
-// not — a population interaction is a different assembly.
 type ComponentIdentity {
   kind: ComponentKind
   slot: NonEmptyStr
@@ -293,10 +175,6 @@ fn component_identity_atom(component: ComponentIdentity) -> Fnv1a64Structural {
   )
 }
 
-// The digest is over the component sequence in the order the inventory
-// producer enumerates it, which the producer fixes as slot order; it is the
-// same producer on every attempt, so the order is a stable part of the
-// canonical form rather than a source of spurious change.
 fn assembly_manifest_digest(manifest: AssemblyManifest) -> ContentHash {
   content_hash_tagged(
     tag: "AssemblyManifest",
@@ -313,10 +191,6 @@ type FirmwareEntry {
   version: NonEmptyStr
 }
 
-// BMC implementation/version, BIOS/UEFI, CPLD/SCP/other platform firmware,
-// and the digests of the configuration the qualification depends on (fan
-// policy, BIOS attribute set). A configuration digest is a firmware-subject
-// fact because a changed fan policy changes what a soak measured.
 type FirmwareManifest {
   entries: List<FirmwareEntry>
   configuration_digests: List<ContentHash>
@@ -363,51 +237,12 @@ fn qualification_subject_of(
   }
 }
 
-// content_hash_equal lived here (the refusing-direction Bool over the union, made once); it is now
-// std.content_hash content_hash_equal, beside the comparison it folds, since two more consumers in
-// gunbc.spark had re-minted it (review 67905).
 
-
-// Which axes moved between an admitted subject and the one observed now. All
-// three are reported, not the first: a repair that changed a DIMM and flashed
-// the BIOS is two invalidations with two different re-qualification scopes.
-// THE AXES THEMSELVES, NOT THREE PARALLEL BOOLEANS (review 57612). The
-// previous shape was a hand-rolled sum: three Bool fields whose consumers read
-// them with `== false`, so `{ unit_changed: false, assembly_changed: false,
-// firmware_changed: false }` was an authorable SubjectStale that means
-// SubjectCurrent -- a state the coproduct already forbids and the record
-// re-admitted. The list carries exactly which axes moved and cannot be empty
-// in a well-constructed stale standing, because the sole constructor below
-// returns SubjectCurrent when no axis moved.
 type StaleAxis
   = UnitKeyStale
   | AssemblyManifestStale
   | FirmwareManifestStale
 
-// SEALED AND SPLIT-FIELD: TWO DIFFERENT INVALID STATES, TWO DIFFERENT WALLS
-// (review 57612 and the corrections that followed it). Carrying
-// `axes: List<StaleAxis>` on the variant made the empty list unreachable only
-// along this module's constructor -- any module could author
-// `SubjectStale { axes: [] }`, a stale standing naming nothing, which is
-// SubjectCurrent wearing the other variant and the same defect the three
-// parallel Booleans had. It could equally author a duplicated or
-// out-of-roster-order list. Those are separate classes and neither one wall
-// closes both.
-//
-// EMPTINESS is closed by the SHAPE: std.algebra FreeSemigroup is the generic nonempty
-// sequence, and this module does not re-invent that wall as a second vocabulary. StaleAxes
-// is not that generic -- it additionally forbids duplication and reordering -- so it stays
-// a sealed first_axis plus further_axes, derived by filtering stale_axes_all. The empty
-// population still has no constructor. The earlier sentence "std has no generic NonEmptyList"
-// is false now that FreeSemigroup has consumers; the emptiness argument does not lean on it.
-//
-// DUPLICATION AND ORDER are closed by SEALING: StaleAxes is sole_constructor,
-// so the only mints are in this module, both of which derive their population
-// by filtering stale_axes_all and therefore cannot repeat an axis or reorder
-// one. A cross-module record literal refuses with SoleConstructorViolation.
-// SubjectCurrency itself stays open, because SubjectCurrent carries nothing
-// and sealing it would route a harmless construction through this authority
-// for no wall.
 type StaleAxes sole_constructor {
   first_axis: StaleAxis
   further_axes: List<StaleAxis>
@@ -417,26 +252,10 @@ type SubjectCurrency
   = SubjectCurrent
   | SubjectStale { axes: StaleAxes }
 
-// The two directions across the split, so no consumer re-derives either.
-// subject_currency_of_axes is the ONE place a filtered axis population becomes
-// a standing, and it is what makes an empty population SubjectCurrent instead
-// of a stale standing with nothing in it.
 fn stale_axis_items(axes: StaleAxes) -> List<StaleAxis> {
   concat([axes.first_axis], axes.further_axes)
 }
 
-// THE MINT CANONICALIZES ITS OWN INPUT, because sealing confines who may WRITE
-// the record and says nothing about what the sanctioned mint ACCEPTS. This
-// function is importable exactly as stale_axis_items and merge_subject_currency
-// are, so before this it was a pass-through: a caller outside this module could
-// hand it [FirmwareManifestStale, AssemblyManifestStale, AssemblyManifestStale]
-// and receive a sealed StaleAxes carrying a duplicate in caller order, with no
-// cross-module record literal anywhere for SoleConstructorViolation to refuse.
-// Reducing the argument through stale_axes_all makes membership the only thing
-// a caller controls: order and multiplicity come from the roster, so the same
-// axis set has exactly one representation whoever asks for it. This is the ONE
-// executable home of that canonicalization -- merge_subject_currency hands its
-// two populations here unreduced rather than filtering a second time.
 fn subject_currency_of_axes(axes: List<StaleAxis>) -> SubjectCurrency {
   let canonical = stale_axes_all |> filter(a => axes |> any(candidate => candidate == a))
   match canonical.first() {
@@ -446,14 +265,6 @@ fn subject_currency_of_axes(axes: List<StaleAxis>) -> SubjectCurrency {
   }
 }
 
-// THE CANONICAL AXIS POPULATION AND ITS ORDER, declared once and reduced
-// against in exactly one place: subject_currency_of_axes. Every standing --
-// freshly compared, merged, or minted by any caller at all -- carries this
-// roster's order and one occurrence per axis, because the mint filters this
-// list rather than preserving what it was handed. A union computed by
-// concatenating two populations would order by which side was measured first,
-// which is a fact about the caller and not about the machine; that is why the
-// merge concatenates and delegates rather than filtering a second time here.
 data stale_axes_all: List<StaleAxis> = [UnitKeyStale, AssemblyManifestStale, FirmwareManifestStale]
 
 fn compare_qualification_subject(admitted: QualificationSubject, observed: QualificationSubject) -> SubjectCurrency {
@@ -467,15 +278,6 @@ fn compare_qualification_subject(admitted: QualificationSubject, observed: Quali
   }))
 }
 
-// THE SECOND LEGITIMATE MINT, AND IT LIVES BESIDE THE FIRST (review 57612
-// follow-up). Merging two standings for one subject is a union over the axis
-// identity: both populations go to the mint unreduced, and the mint's
-// canonicalization against stale_axes_all is what drops the duplicate an axis
-// present on both sides would otherwise produce and what orders the result by
-// the roster rather than by which side was measured first. The union is not
-// computed a second time here -- one canonicalization, one home. It cannot live
-// in the consuming module now that StaleAxes is sealed, and it should not have:
-// a mint is a fact about the carrier.
 fn merge_subject_currency(left: SubjectCurrency, right: SubjectCurrency) -> SubjectCurrency {
   match left {
     SubjectCurrent => right
@@ -492,18 +294,11 @@ fn merge_subject_currency(left: SubjectCurrency, right: SubjectCurrency) -> Subj
 
 type IntakeAttemptId = NonEmptyStr where brand("IntakeAttemptId")
 
-// What every receipt identifies: the exact subject plus the attempt that
-// produced it. A receipt for a different subject is a receipt about a
-// different machine, whatever its board serial says.
 type MachineIntakeSubject {
   subject: QualificationSubject
   attempt_id: IntakeAttemptId
 }
 
-// A physical DIMM label cannot stand alone; it is bound to the electronic
-// identity, and where the SPD serial is absent or duplicated that limitation
-// is preserved as a standing rather than the label being promoted to an
-// identity it is not.
 type SpdSerialStanding
   = SpdSerialRead { serial: NonEmptyStr }
   | SpdSerialAbsent
@@ -516,4 +311,3 @@ type PhysicalDimmLabelBinding {
   observed_slot: NonEmptyStr
   observed_at: EpochMs
 }
-

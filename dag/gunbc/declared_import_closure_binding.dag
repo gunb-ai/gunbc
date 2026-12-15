@@ -10,21 +10,6 @@ import gunbc.compile_clean_diagnostic_policy {
   AmbiguousLeaf
 }
 
-// THE CLASS B OBSERVATION SURFACE for declared-import-closure binding (#6985). Its .dag builtin
-// (observe_declared_import_closure_symbol_binding) had no caller and was deleted; the host
-// classifier v1_compiler.cli_run declared_import_closure_binding_observation_from_resolved remains
-// and its unit tests produce this shape. What it observed: compile an entry under primary-precedence
-// pool_roots using ONLY its declared import-edge closure (no reference-derived widening), then
-// report whether consumer_module binds symbol and through which UnlistedImportBindingSource arm.
-// MEASUREMENT ONLY — callers judge ListedImport vs PoolCoincidence vs refusal.
-// ObservationProductionRefused is distinct from BindingObserved refusal so could-not-measure, setup
-// failure, compile graph:None (parse/frontend refusal — P1(b)), and any hard diagnostic on the
-// compile (untrustworthy observation — producer refuses before populating the carrier) never read
-// as the subject passing (gunbc.design_argument::fail_closed). BindingObserved requires a successfully ingested graph with
-// zero hard diagnostics.
-// Verdict partition: total match, no wildcard, over BindingObserved vs BindingNotRunnable and over
-// UnlistedImportBindingSource. Callers still read the three Bool projections.
-
 type DeclaredImportClosureBindingObservation
   = BindingObserved {
       binding_source: Optional<UnlistedImportBindingSource>,

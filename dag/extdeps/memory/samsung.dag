@@ -30,38 +30,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 
 data stick_capacity_bytes_32g: ByteSize = byte_size(34359738368)
 
-// PROVENANCE, SPLIT BY WHAT ACTUALLY SUPPORTS EACH FACT, because the module scope binds its
-// citation to this exact declaration and a generic DDR4 reference cannot carry a vendor SKU.
-// No first-party Samsung document for this part was reachable: it is an EOL SKU, and the
-// per-part paths under semiconductor.samsung.com now serve a generic DDR overview rather than
-// a datasheet (checked 2026-08-12). So the exact figures below are LABEL facts supplied with
-// the operator's procurement brief — 32GB, DDR4-2133, LRDIMM, 4Rx4 — and not a reading of a
-// vendor datasheet. The module anchor cites DDR4 only. Load reduction is NOT cited here: it is
-// grounded where DimmBuffering is declared, in extdeps.memory.types, which is the single place
-// the Registered-memory citation belongs and the reason the duplicate anchor once carried in
-// this module was deleted. A generic source can honestly support what DDR4 and load reduction
-// MEAN; neither source says anything about this part.
-// Dissolve-on: a Samsung product-selection guide or module datasheet carrying this part row,
-// at which point these become cited facts and the label stops being the authority.
-//
-// WHAT THE MODEL ADDS IS A CHECK, NOT A RESTATEMENT. capacity, chip_width and rank_count are
-// independent label facts, and dram_module_required_die_density divides them back out to a
-// 4 Gbit die — which is the density the module is independently described as carrying. Three
-// label numbers that could each have been mistyped agree on a fourth that was not authored
-// here, so the row is corroborated rather than merely transcribed.
-//
-// ONE PRECISION, since the derived count reads as a package count and is not one: at x4 with
-// ECC the module carries 18 dies per rank and 72 across four ranks, which this part reaches
-// as 36 dual-die packages. dram_chips_per_rank counts DIES, the unit that determines density.
-//
-// die_stacking IS DualDiePackage FOR THE REASON THE SENTENCE ABOVE ALREADY GAVE (2026-09-12).
-// Until DramDieStacking had a multi-load-stack arm this row was written MonolithicDie, which
-// contradicted its own provenance: 72 dies on 36 packages is a dual-die package per site, the
-// JEDEC "multi load stack" class, and not a monolithic device. The value has the same label
-// standing as every other field of this row -- it is derived from the stated die and package
-// counts, not read from a Samsung datasheet -- and it dissolves with the rest of the row when
-// a Samsung document carrying this part lands. No consumer folds this row's stacking today;
-// the correction is so the first one that does is not handed a class the part does not belong to.
 data m386a4g40dm0_cpb_catalog: DramModuleCatalogRow = DramModuleCatalogRow {
   part_number: "M386A4G40DM0-CPB",
   manufacturer: samsung,
@@ -78,31 +46,6 @@ data m386a4g40dm0_cpb_catalog: DramModuleCatalogRow = DramModuleCatalogRow {
 
 data stick_capacity_bytes_64g: ByteSize = byte_size(68719476736)
 
-// PROVENANCE, AND IT IS THE SAME STANDING AS THE ROW ABOVE RATHER THAN A STRONGER ONE.
-// No first-party Samsung datasheet for M393A8G40D40-CRB0Q was reachable (checked 2026-08-22):
-// the per-part paths under semiconductor.samsung.com serve a generic DDR overview, as they do
-// for the EOL SKU above. What IS reachable is the Cisco OEM offering that resells this module
-// (extdeps.memory.cisco_ucs), whose published description carries capacity, data rate, module
-// type, rank organization, chip width and voltage. Those third-party distributor listings agree
-// with each other and with the operator's physical label; none of them is Samsung.
-//
-// So this row's figures are the OEM description plus the label, NOT a manufacturer datasheet
-// reading, and the module anchor cites DDR4 only. Dissolve-on: a Samsung product-selection guide
-// or module datasheet carrying this part, at which point these become cited facts.
-//
-// THE ORGANIZATION AXES ARE THE POINT OF THIS ROW AND THEY DISAGREE WITH ONE OBSERVATION.
-// Cisco describes the offering as OCTAL RANK, x4, 3DS/TSV. The BMCs on srv3 and srv4 report
-// RankCount=2 for the installed modules. These are NOT competing answers to one field: a 3DS
-// module presents stacked dies behind one package load, and a management controller reporting
-// what the memory subsystem enumerates is a per-host observation, not a property of the part.
-// rank_count here carries the module's LOGICAL rank organization, which is what both consumers
-// of this field need -- see the field's own note in extdeps.memory.types. The Redfish figure
-// lives with the host observation that produced it and is not authored back into this row.
-//
-// COROLLARY THE REALIZABILITY CHECK CANNOT CATCH, stated so nobody reads a green as proof:
-// dram_module_required_die_density passes at BOTH 8 (4 Gbit/die) and 2 (16 Gbit/die, exactly
-// the DDR4 monolithic ceiling), so a wrong rank_count here lands silently. The value is settled
-// by the OEM description, not by the wall.
 data m393a8g40d40_crb0q_catalog: DramModuleCatalogRow = DramModuleCatalogRow {
   part_number: "M393A8G40D40-CRB0Q",
   manufacturer: samsung,
@@ -117,25 +60,6 @@ data m393a8g40d40_crb0q_catalog: DramModuleCatalogRow = DramModuleCatalogRow {
   rank_count: 8,
 }
 
-// SAMSUNG DDR4 SDRAM OPERATING BANDS, from Samsung's own device document: "DDR4 SDRAM Device Operations", Rev. 1.1,
-// October 2014, sections 2.8.1 and 2.8.2, read by the operator on 2026-12-08 and relayed to this session.
-//   - Normal temperature mode: 0 C <= TCASE <= 85 C, tREFI 7.8 us for 2, 4 and 8 Gb devices.
-//   - Extended temperature mode: 0 C <= TCASE <= 95 C, with a refresh interval of 3.9 us (twice as often) for
-//     85-95 C. The refresh table states the same as tREFI(base) at or below 85 C and tREFI(base)/2 for 85-95 C.
-// It is a Samsung primary source for Samsung DDR4 SDRAM, so it grounds the bands for the Samsung modules installed
-// in srv1, srv3, srv4 (M393A8G40D40-CRB) and butch (M393A8K40B22-CWD). It does NOT cover srv2's SK hynix modules;
-// for those, the part-agnostic rows in extdeps.memory.jedec remain the reading, uncited, with their read obligation.
-// The bands are on the DRAM CASE temperature, not on a module sensor reading (extdeps.memory.jedec
-// tse2004av_class_accuracy_requirement is on the sensor's own temperature; the offset between them is
-// m393a8g40d40_crb0q_case_to_sensor_offset below, unread).
-//
-// WHERE IT IS HELD. Samsung's original URL,
-// https://download.semiconductor.samsung.com/resources/device-operation-timing-diagram/DDR4_Device_Operations_Rev11_Oct_14-0.pdf,
-// returned 404 on 2026-12-08. The copy read is the Internet Archive snapshot cited below, sha256
-// 020af4beff3adeb18624055118bab48740f7a5a97eb449e8f0a6778afe36bca1. The shape of a band row is JEDEC's
-// (extdeps.memory.jedec Ddr4RefreshBand); its figures here are Samsung's.
-// Consumer: declared frontier, cut 1 of gunbc.plans.host_thermal_operating_point, which selects the band that
-// applies to each installed part (the C6 hard constraint and the B5 floor). Trigger: cut 1 landing in the P5 home.
 data samsung_ddr4_device_operations_rev_1_1_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Http
@@ -153,28 +77,14 @@ data samsung_ddr4_extended_refresh_band: RowField<Ddr4RefreshBand> = FromCitedFi
   standing: CitedToAuthority { authority: samsung_ddr4_device_operations_rev_1_1_authority },
 }
 
-// PART-SPECIFIC TEMPERATURE FACTS the SAMSUNG PUBLICATION states for this registered 3DS module, each
-// NeedsReading: no Samsung datasheet for M393A8G40D40-CRB0Q was reachable (see above), and nothing here is
-// assumed equal to the device-level bands above (Samsung DDR4 SDRAM, cited) or the part-agnostic ones in extdeps.memory.jedec (uncited): a module may support less than its devices. These are vendor assertions
-// about the SKU only. What an installed unit shows (its SPD-reported sensor, a thermocouple case-to-sensor
-// sweep) is an observation of one physical module and belongs downstream as a receipt keyed to that module
-// or host assembly, never in this upstream module; P5 selects the applicable source.
-// Consumer: declared frontier, the P5 decision subject and its margin derivation (trigger: P5 landing).
-// Consumer: P5 hard constraint (part-specific TCASE ceiling). Trigger: P5 landing.
 data m393a8g40d40_crb0q_tcase_limit: RowField<Celsius> = NeedsReading {
   read_obligation: "Read Samsung's module datasheet or product-selection guide for M393A8G40D40-CRB0Q: its maximum operating TCASE and whether the module supports the extended (85-95 C, doubled refresh) range its DDR4 devices define (samsung_ddr4_extended_refresh_band, cited). The document to read is Samsung's '288pin Registered DIMM based on 4Gb D-die' datasheet (a search index lists Rev. 1.3, April 2015, for this part; not read: no Samsung-hosted copy was found on 2026-12-08, and a third-party mirror would not be Samsung's authority)."
 }
 
-// The sensor model the Samsung publication says is fitted, as a symbolic reference to an upstream sensor
-// model declaration (e.g. extdeps.memory.renesas_tse2004gb2b0 tse2004gb2b0), never a part-name string.
-// Consumer: P5 margin derivation (selects the sensor-model accuracy row). Trigger: P5 landing.
 data m393a8g40d40_crb0q_fitted_sensor: RowField<DeclarationRef> = NeedsReading {
   read_obligation: "Read Samsung's module datasheet for the temperature-sensor/SPD-hub model it states for M393A8G40D40-CRB0Q, and reference that model's declaration. The fitted part was not readable in-band: no SPD or temperature-sensor client is enumerated on any host I2C bus (srv1, 2026-12-08), and the BMC publishes each slot's reading on the SoC's own sensor service (xyz.openbmc_project.AmpereCPUSensor), which suggests -- an inference, not a reading -- that the DIMM SMBus is the SoC management processor's and the TS Manufacturer ID and Device ID registers are not reachable from the host. Until a fitted model is named, a consumer reads the class row extdeps.memory.jedec tse2004av_class_accuracy_requirement."
 }
 
-// The DRAM case temperature the JEDEC bands are stated on is not the module sensor's reading, so the
-// P5 margin must not treat sensor accuracy alone as the gap.
-// Consumer: P5 margin derivation (case-to-sensor term). Trigger: P5 landing.
 data m393a8g40d40_crb0q_case_to_sensor_offset: RowField<CelsiusDelta> = NeedsReading {
   read_obligation: "Read Samsung's module datasheet or thermal application note for the stated DRAM-case-to-on-board-sensor offset of M393A8G40D40-CRB0Q; no source is held."
 }

@@ -60,11 +60,6 @@ import gunbc.spark.host_commitment {
   admit_host_held_by_subject_among,
 }
 
-// ── FIXTURE ROSTERS ───────────────────────────────────────────────────────────────────────────
-//
-// The rosters are fixtures rather than the production ones for the reason gunbc.spark.cell_role gives
-// for its own roster-parameterised lookup: a capability's evidence must not depend on which machines
-// currently hold what.
 data fixture_units: List<HostIdentity> = [operator_host_srv10, operator_host_srv11, operator_host_srv9]
 
 data fixture_assignments: List<SparkCellRoleAssignment> = [
@@ -76,16 +71,6 @@ data fixture_duplicate_assignments: List<SparkCellRoleAssignment> = [
   SparkCellRoleAssignment { host: operator_host_srv9, role: SparkTrainingCell },
 ]
 
-// ── GROUP B AS FIXTURE ────────────────────────────────────────────────────────────────────────
-//
-// srv9-srv12 were sold 2026-10-10, so the production unit roster, arm-claim roster and reservation
-// roster are empty (rung drop `serving_fixtures_name_sold_group_b_hosts`; inhabitance:
-// `production_unit_roster_is_empty_and_standings_cover_no_host`,
-// `production_serving_reservations_are_empty_after_the_sale`). Folding those empty production rows
-// over the four sold identities answers Uncommitted for every host — a sold-hardware fact asserted
-// as live Group B placement. The discriminating population is supplied here, same pattern as
-// #13641 / #13776: fixture claims and one fixture reservation keyed on the surviving subject
-// identity (`glm_group_b_serving_arm` = disposal).
 data fixture_group_b_units: List<HostIdentity> = [operator_host_srv9, operator_host_srv10, operator_host_srv11, operator_host_srv12]
 
 data glm_canary_host_claim: ServingArmHostClaim = ServingArmHostClaim {
@@ -181,8 +166,6 @@ fn fixture_standings(arms: List<ServingArmHostClaim>) -> List<SparkHostStanding>
   )
 }
 
-// The per-host lookup is roster-bounded now, so every fixture call names the unit population it asks
-// within; an Absent answer means the host is outside that universe rather than uncommitted in it.
 fn fixture_standing(assignments: List<SparkCellRoleAssignment>, claimed: List<ClaimedServingGroupMember>, arms: List<ServingArmHostClaim>, host: HostIdentity) -> SparkHostStanding? {
   spark_host_standing_in(
     units: fixture_units,
@@ -251,9 +234,6 @@ fn is_ruling_reservation_for(c: SparkHostCommitment, subject: ServingSubject) ->
   }
 }
 
-// A COMMITTED HOST CARRIES EVERY CAUSE THAT COMMITS IT. srv9 is committed to a role, claimed by a
-// serving group and occupied by a serving arm at once; dropping any of them would make a later release
-// look like it freed a host it did not free.
 test fn a_committed_host_carries_every_cause_that_commits_it() -> Bool {
   match fixture_standing(assignments: fixture_assignments, claimed: [member(group: FabricGroupB {}, host: operator_host_srv9)], arms: [glm_canary_host_claim], host: operator_host_srv9) {
     Absent => false
@@ -273,11 +253,6 @@ test fn a_committed_host_carries_every_cause_that_commits_it() -> Bool {
   }
 }
 
-// ── RED 3: AN UNDECIDABLE ROLE IS NOT FREEDOM ─────────────────────────────────────────────────
-//
-// Two roster rows naming one host make the commitment unreadable. A lookup that cannot say what a
-// host is committed to has not said the host is uncommitted, and the committed arm names that cause
-// rather than folding it into either role.
 test fn a_host_with_an_ambiguous_role_is_committed_rather_than_free() -> Bool {
   match fixture_standing(assignments: fixture_duplicate_assignments, claimed: [], arms: [], host: operator_host_srv9) {
     Absent => false
@@ -297,9 +272,6 @@ test fn a_host_with_an_ambiguous_role_is_committed_rather_than_free() -> Bool {
   }
 }
 
-// ── THE POSITIVE CONTROL: THE WALLS ADMIT SOMETHING ───────────────────────────────────────────
-//
-// Without this every refusal above would be satisfied by a fold that refuses everything.
 test fn an_unclaimed_unheld_unassigned_host_is_uncommitted() -> Bool {
   match fixture_standing(assignments: fixture_assignments, claimed: [], arms: [], host: operator_host_srv11) {
     Absent => false
@@ -308,9 +280,6 @@ test fn an_unclaimed_unheld_unassigned_host_is_uncommitted() -> Bool {
   }
 }
 
-// EVERY CAUSE RENDERS TO ITS OWN SENTENCE, so a refusal quoting one cannot be read as another -- and
-// the ruling-derived cause renders its decider and date, so a policy can never be quoted as a
-// standing something holds on the host.
 test fn each_commitment_cause_renders_distinctly() -> Bool {
   let role = spark_host_commitment_wire(c: AuthorityHeldCommitment { cause: CommittedToCellRole { role: SparkServingCell } }) as String
   let group = spark_host_commitment_wire(c: AuthorityHeldCommitment { cause: MemberOfClaimedServingGroup { group: FabricGroupB {} } }) as String
@@ -328,19 +297,6 @@ test fn each_commitment_cause_renders_distinctly() -> Bool {
     && string_contains(s: ruled, pattern: "operator")
 }
 
-// THE COMPLETE THREE-CAUSE RENDERING, BOTH SEPARATORS INCLUDED, AGAINST A WRITTEN EXPECTATION.
-//
-// WHAT THE FIRST CUT OF THIS CLAIM ACTUALLY ESTABLISHED, which is less than its name promised: it
-// required the three cause fragments and AT LEAST ONE "; ". Three causes need TWO separators, so a
-// render that dropped the second one -- "...cell role; ...claimsa serving arm..." -- carried
-// every fragment, carried a separator, and passed. It discriminated against dropping the whole tail
-// and against omitting every separator, which is why it was worth having, and it did not establish
-// the property it is named for.
-//
-// SO THE EXPECTATION IS WRITTEN OUT, not recomputed. The expected text is a literal for this
-// controlled fixture; deriving it through the same map-and-join composition under test would compare
-// the renderer to itself, which is the oracle defect gunbc.design_argument::fail_closed names -- a measurement taken
-// from the subject is not an oracle for the subject.
 data expected_three_cause_rendering: String = "committed to a Spark cell role; a member of a serving group this repository claims (group-b); a serving arm is placed on it (gunbc.spark.dgx_procurement::dgx_spark_disposed_units)"
 
 test fn a_multi_cause_host_renders_every_cause_with_both_separators() -> Bool {
@@ -360,16 +316,6 @@ test fn a_multi_cause_host_renders_every_cause_with_both_separators() -> Bool {
   }
 }
 
-// ── RED 6: THE PER-HOST STANDING PRODUCER REFUSES A HOST OUTSIDE ITS ROSTER ──────────────────
-//
-// THE CONTROL HAS TO REACH THIS BOUNDARY, not only the admission seam above it. The shape this
-// replaces answered `SparkHostUncommitted` for ANY host absent from the four commitment lists --
-// including one that is not a DGX Spark unit at all -- which reads as "the fleet looked and nothing
-// has claimed it" when the fleet had not looked. The admission seam having its own roster check did
-// not close that, because this producer was reachable on its own and produced the same value type.
-// Absent is now the answer for anything outside the named universe, and a member still resolves,
-// which is the positive half without which this red is satisfied by a function that refuses
-// everything.
 test fn the_per_host_producer_refuses_a_host_outside_the_named_unit_population() -> Bool {
   (match fixture_standing(assignments: [], claimed: [], arms: [], host: operator_host_srv2) {
      Absent => true
@@ -386,36 +332,6 @@ test fn the_per_host_producer_refuses_a_host_outside_the_named_unit_population()
        })
 }
 
-// ── THE SOLD GROUP B FIXTURE SETS, ASSERTED BY IDENTITY ──────────────────────────────────────
-//
-// srv9-srv12 are the hosts of sold group B. Production arm claims and reservations are empty
-// (inhabitance below). The fixture roster supplies one placement claim per host from
-// `glm_group_b_serving_arm` (now `dgx_spark_disposed_units`). Over that supplied population no
-// fixture unit is UNPLACED, and the UNCOMMITTED set -- no cause of any kind -- is empty.
-//
-// THIS CLAIM USED TO ASSERT THE OPPOSITE FOR srv10-srv12, as "the reserved but idle cage": only srv9
-// was claimed, by the retired exl3 canary, while the arm actually running tensor-parallel across all
-// four hosts had no placement row. A lane reading that set would have placed work onto machines that
-// were serving. Group B's members are named here rather than recovered from fabric_group_hosts, so
-// the claim is a join against an independent roster and not the derivation read back to itself. Both are asserted BY IDENTITY, never by a count:
-// a set of the right SIZE holding the wrong hosts is exactly the failure the scalar this replaces
-// could not detect, and an empty set is an absorbing value that has to be shown host by host rather
-// than assumed. A host outside the Spark unit population is not in either set -- absence from the
-// universe is not membership.
-//
-// AND THE COUNT THAT USED TO SIT AT THE END OF THIS CLAIM IS DELETED (claude review 64144 on #11107).
-// `length(spark_uncommitted_hosts) == 4` compared a LIVE repository population, derived from several
-// authorities, to a number read off the tree it was measuring -- which gunbc.design_argument::fail_closed forbids in
-// exactly these words: completeness is an identity join, not a count equality, and a measurement
-// copied from the same current tree is not an oracle. It added no content the join already carries,
-// and it would have gone red the next time a role is assigned or a group withdrawn -- the very edit
-// this derivation exists to absorb without anyone touching this file.
-//
-// THE SAME RULING REACHED THE RESERVATION ARM (claude review 65522 on #11107). A conjunct asserting
-// that the live undischarged-reservation set has length ZERO was defended here as "emptiness stated
-// as such"; it is not -- emptiness of a live derived set is a population measurement too, and it
-// would go red when a reservation is legitimately minted. What stays is the partition claim below, a
-// structural identity between two derived sets and their universe.
 fn placed_by_the_group_b_arm(host: HostIdentity) -> Bool {
   match spark_host_standing(host: host) {
     Absent => false
@@ -452,24 +368,12 @@ fn fixture_group_b_standing_is_committed(host: HostIdentity) -> Bool {
   }
 }
 
-// THE EMPTYING, SHOWN HOST BY HOST. Over the sold Group B fixture reservation, every unit carries a
-// cause, so no fixture unit is `SparkHostUncommitted`. This is the consequence the reservation row
-// was expected to have and it is asserted rather than assumed, because an empty set would satisfy
-// every "not in the set" claim above without saying anything.
 test fn every_fixture_group_b_unit_is_committed_so_the_uncommitted_set_is_empty_by_identity() -> Bool {
   all(fixture_group_b_units, h => fixture_group_b_standing_is_committed(host: h))
     && fixture_group_b_standing_is_committed(host: operator_host_srv10)
     && fixture_group_b_standing_is_committed(host: operator_host_srv12)
 }
 
-// ── RED 4: THE HOST A SERVING ARM IS PLACED ON IS NOT FREE ────────────────────────────────────
-//
-// THIS IS THE RED FOR A FAIL-OPEN THIS MODULE SHIPPED WITH. The first cut of the census read cell
-// roles, claimed pair-serving groups and held llama.cpp reservations, and answered srv9 -- where GLM
-// was serving -- as uncommitted, while two consumers stood ready to start an hour-long build or pull a
-// 9.6 GB image onto whatever host they were handed. The claim is now a cause, and this asserts it BY
-// IDENTITY against the sold Group B fixture placement roster rather than by a count. Its cause names
-// the disposal-anchored arm (`dgx_spark_disposed_units`), not an engine's declaration.
 test fn the_fixture_group_b_head_host_is_committed_and_its_cause_names_disposal() -> Bool {
   !spark_host_is_unplaced(host: operator_host_srv9)
     && (match spark_host_standing(host: operator_host_srv9) {
@@ -491,8 +395,6 @@ test fn the_fixture_group_b_head_host_is_committed_and_its_cause_names_disposal(
        })
 }
 
-// A FIXTURE ARM CLAIM COMMITS ITS HOST AND NOTHING ELSE, so the cause is the claim rather than the
-// identity srv9, and it would still hold if the canary moved.
 test fn an_arm_claim_commits_only_the_host_it_names() -> Bool {
   let claims = [ServingArmHostClaim {
     arm: decl_ref(module_path: "test.claim.spark.spark_host_commitment_witness", decl_name: "an_arm_claim_commits_only_the_host_it_names"),
@@ -504,28 +406,6 @@ test fn an_arm_claim_commits_only_the_host_it_names() -> Bool {
     && contains_host(hosts: unplaced, host: operator_host_srv10)
 }
 
-// ── RED 5: THE ONE ADMISSION SEAM REFUSES A CLAIMED HOST, AND SAYS WHY ────────────────────────
-//
-// The three effectful roots -- the source build, the image build entry and the published-image probe
-// -- all reach a host through `admit_unplaced_host_live` (the resting projection here supplies the same standings shape). This is the control that the seam refuses a
-// claimed target and that its refusal names the actual cause rather than a generic sentence, which is
-// what the deleted hand-maintained producer list could never do.
-//
-// srv10 IS NOW A REFUSAL, AND THAT IS THE HARM THIS SEAM EXISTS TO STOP. This claim used to admit
-// THE HOST IS BOUND INTO THE RENDERED PHRASE, NOT ASSERTED BESIDE THE CAUSE. This read "srv9" and
-// "serving arm" as two free-standing contains over one message, which a refusal naming srv9 in some
-// other clause -- an unplaced list, a neighbouring host -- satisfies without ever saying that srv9 is
-// the host being refused. The phrase admit_unplaced_host_among actually joins is the pair, so the
-// pair is what is asked for. (sleek-bee-348 found this shape on
-// the_microvm_network_step_binds_the_dispatched_host_into_its_environment, where a step carrying the
-// name and the expression in DIFFERENT pairs passed a claim named for the binding.)
-//
-// srv10 for a build, on the ground that a ruling-derived reservation is not a placement -- true, but
-// srv10 was also running the native GLM arm, which had no placement claim, so the seam would have
-// sent a source build or an image pull onto a serving host. Group B's assigned arm now claims it and
-// the real path refuses. The admitting arm is kept as a positive control over a SUPPLIED unplaced set
-// (admit_unplaced_host_among), because no production unit is unplaced any more: dropping it would let
-// a seam that refuses everything read as tested.
 test fn the_admission_seam_refuses_a_claimed_host_naming_its_cause() -> Bool {
   (match admit_unplaced_host(raw: "srv9", purpose: "a fixture effect" as NonEmptyStr) {
      SparkHostRefused { cause: why } =>
@@ -553,8 +433,6 @@ test fn the_admission_seam_refuses_a_claimed_host_naming_its_cause() -> Bool {
        })
 }
 
-// AN UNROSTERED HOST IS NOT ADMITTED EITHER, and its refusal says it is not a Spark unit rather than
-// inventing a commitment for it.
 test fn a_host_outside_the_unit_population_is_refused_as_unrostered() -> Bool {
   match admit_unplaced_host(raw: "srv2", purpose: "a fixture effect" as NonEmptyStr) {
     SparkHostRefused { cause: why } => string_contains(s: why as String, pattern: "not a DGX Spark unit")
@@ -562,9 +440,6 @@ test fn a_host_outside_the_unit_population_is_refused_as_unrostered() -> Bool {
   }
 }
 
-// THE DERIVATION IS TOTAL OVER ITS UNIVERSE: unplaced plus authority-held partitions the units,
-// and nothing here authors a host list. The partition is between the placement projection and its
-// complement, which is the pair of derived sets that consumers actually read.
 fn fixture_group_b_host_has_authority_held_cause(host: HostIdentity) -> Bool {
   match spark_host_standing(host: host) {
     Absent => false
@@ -583,19 +458,6 @@ test fn the_derivation_partitions_the_unit_population() -> Bool {
        })
 }
 
-// ── THE RULING-DERIVED CAUSE IS STRUCTURALLY DISTINGUISHABLE FROM THE AUTHORITY-HELD ONES ──────
-//
-// THE ACCEPTANCE BAR, stated by the manager who confirmed the reservation row (sunny-carp-329,
-// 2026-09-13): a fold must be able to answer which of this host's causes an authority holds on it
-// and which exist only by ruling, without reading any arm name. (The bar was first phrased as
-// "observed or declared"; the outer split is named for what its members actually are, since a
-// claimed group and a cell role are desired state rather than observations -- see the type's note.)
-// srv10 carries exactly one cause in production and it is ruling-derived; srv9 carries the held arm
-// claim AND the ruling's reservation, and the two projections separate them.
-// srv10 USED TO BE THE RULING-ONLY SPECIMEN, and it was one only because the arm serving there had no
-// placement claim. Group B's assigned arm now claims every member, so srv10 carries one cause of each
-// kind like srv9. The fold still discriminates: a fold that failed to separate the kinds would count
-// two of each, not one.
 test fn authority_held_and_ruling_derived_causes_are_separable_by_a_fold() -> Bool {
   (match spark_host_standing(host: operator_host_srv10) {
      Absent => false
@@ -616,11 +478,6 @@ test fn authority_held_and_ruling_derived_causes_are_separable_by_a_fold() -> Bo
     && string_contains(s: spark_host_commitment_causes_wire(host: operator_host_srv10) as String, pattern: "reserved by ruling")
 }
 
-// ── ADMISSIBILITY TO A SERVING SUBJECT ───────────────────────────────────────────────────────
-//
-// THE FIXTURE ANSWER. The sold Group B subject sees srv9-srv12, every host of its cage. A pair unit on
-// group B is used below as a SUBJECT that holds none of them: no group is claimed by pair serving,
-// so against it the arm claim and the ruling's reservation are both unheld.
 data pair_unit_b: ServingSubject = PairServingUnitOn { group: FabricGroupB {} }
 
 test fn group_b_s_assigned_subject_is_admitted_group_b() -> Bool {
@@ -632,17 +489,6 @@ test fn group_b_s_assigned_subject_is_admitted_group_b() -> Bool {
     && length(spark_serving_admissible_hosts(subject: pair_unit_b)) == 0
 }
 
-// ── ADMISSION BY THE SUBJECT THAT HOLDS THE HOST ──────────────────────────────────────────────
-//
-// THE SECOND ADMISSION RELATION THIS FILE OWNS, and it exists because the first one refuses exactly
-// where this one must admit. `admit_unplaced_host` asks whether a host is spoken for by nobody;
-// `spark_unplaced_hosts` is EMPTY in production, so an effect that stages bytes at rest on a held host
-// on its owner's behalf can never be admitted that way -- and routing around that refusal would have
-// asserted that a committed host is unclaimed. So the weaker, true relation gets its own seam, and
-// these rows are its discriminating evidence.
-
-// A HOST THE SUBJECT DOES NOT HOLD REFUSES, AND THE REFUSAL RENDERS THE HELD LIST; every host the
-// subject holds is admitted. Naming the held hosts is what makes the refusal actionable rather than a no.
 test fn a_host_not_held_by_the_group_b_subject_refuses_naming_the_held_hosts() -> Bool {
   let held = spark_serving_admissible_hosts(subject: glm_group_b_serving_subject)
   all([operator_host_srv1, operator_host_srv2], h =>
@@ -657,9 +503,6 @@ test fn a_host_not_held_by_the_group_b_subject_refuses_naming_the_held_hosts() -
       })
 }
 
-// AN EMPTY HELD POPULATION ADMITS NOTHING. The fold's answer IS its population, so the degenerate
-// population must refuse every host rather than fall through -- the absorbing arm gunbc.design_argument::fail_closed
-// forbids, and the one a `if any(...) { .. } else { .. }` inverted by one edit would produce.
 test fn an_empty_held_population_admits_no_host() -> Bool {
   all([operator_host_srv9, operator_host_srv12, operator_host_srv1], h =>
     match admit_host_held_by_subject_among(subject: glm_group_b_serving_subject, raw: h, held: [] as List<HostIdentity>) {
@@ -668,9 +511,6 @@ test fn an_empty_held_population_admits_no_host() -> Bool {
     })
 }
 
-// THE REFUSAL NAMES THE CAUSE THAT WAS NOT HELD, so a host held against a subject is explained rather
-// than merely absent. srv9 against the pair unit: the arm claim and the ruling's reservation are the
-// unheld causes; against group B's own subject nothing on srv9 is unheld.
 fn unheld_causes_against(host: HostIdentity, subject: ServingSubject) -> List<SparkHostCommitment> {
   flat_map(spark_serving_admissibility(subject: subject), a => match a {
     SparkHostAdmissibleTo { host: _, subject: _ } => []
@@ -699,10 +539,6 @@ test fn a_host_held_against_a_subject_names_the_unheld_causes() -> Bool {
 
 data fixture_arm: DeclarationRef = decl_ref(module_path: "test.claim.spark.spark_host_commitment_witness", decl_name: "fixture_arm")
 
-// A DECLARED RESERVATION HOLDS FOR ITS SUBJECT AND AGAINST EVERY OTHER, over a fixture: srv11 reserved
-// by ruling for the fixture arm's subject is admissible to that arm and held against the pair unit,
-// while a serving cell role on the same host is held by the reserving subject through the
-// sibling-relative arm of the holder rule -- a role on a host nobody claims would be held by nobody.
 test fn a_declared_reservation_is_held_by_its_subject_and_against_every_other() -> Bool {
   let arm_subject = PlacedServingArm { arm: fixture_arm }
   let standings = spark_host_standings_in(
@@ -728,9 +564,6 @@ test fn a_declared_reservation_is_held_by_its_subject_and_against_every_other() 
     && contains_host(hosts: unplaced, host: operator_host_srv10)
 }
 
-// A SERVING ROLE ON A HOST NO SUBJECT CLAIMS IS HELD BY NOBODY, and a training role is held by nobody
-// even where a subject does claim the host: the arm of the holder rule that keeps "committed to a
-// role" from silently reading as "available to whoever asks".
 test fn an_unclaimed_serving_role_and_any_training_role_are_held_by_nobody() -> Bool {
   let standings = spark_host_standings_in(
     units: fixture_units,

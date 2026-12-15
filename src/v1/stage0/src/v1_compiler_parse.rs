@@ -12,7 +12,9 @@ use self::ParsedOccurrenceRole::*;
 use self::ParserCallIdentity::*;
 use self::ParserHelperIdentity::*;
 use self::ParserResultWitness::*;
-pub use crate::extdeps_languages_dag_syntax::dag_parse_environment;
+pub use crate::extdeps_languages_dag_syntax::{
+    dag_parse_environment, module_refuses_source_comments,
+};
 pub use crate::std_algebra::FreeMonoid;
 use crate::std_import_statement::ImportStatementParseCause::{
     ImportParseInstrumentAnomaly, ImportStatementMalformed, ModuleDeclarationPathMalformed,
@@ -105,8 +107,8 @@ pub use crate::v1_std_core::{
     unlocated_cause_phrase, variant_node_fields, variant_node_name_at, with_required_cardinality,
     Cardinality, CompilerDiagnostic, Connective, DeclarationMarker, ErrorNode, ExprData,
     ExprErrorKind, FieldAccessSpine, InferredNode, InternResult, InternTable, MatchPattern,
-    NewlineIndex, Node, OperationModifier, ParsedModuleItemKind, SpanLocation, StringPart, Token,
-    TokenShape, UnaryOpKind,
+    ModuleTokens, NewlineIndex, Node, OperationModifier, ParsedModuleItemKind, SpanLocation,
+    StringPart, Token, TokenShape, UnaryOpKind,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -4133,7 +4135,7 @@ pub fn parse_context_for_tokens(
 }
 
 pub fn parse_with_table_at(
-    tokens: Rc<Vec<Rc<Token>>>,
+    input: Rc<ModuleTokens>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     intern_table: Rc<InternTable>,
     occurrence_base: Rc<AuthoredTokenOrdinalSpace>,
@@ -4147,14 +4149,18 @@ pub fn parse_with_table_at(
                 intern_table.authored_token_ordinals.clone(),
             );
         let ctx = parse_context_for_tokens(
-            tokens.clone(),
+            input.tokens.clone(),
             source_indices,
             intern_table.clone(),
             occurrence_base.clone(),
             heads_only,
             env,
         );
-        let r = parse_module(token_stream_new(tokens.clone()), ctx);
+        let r = parse_module(
+            token_stream_new(input.tokens.clone()),
+            ctx,
+            input.first_comment_at.clone(),
+        );
         if has_err(r.err.clone()) {
             {
                 let occurrence_transport = occurrence_transport_from_parse_context(r.ctx.clone());
@@ -4224,14 +4230,14 @@ pub fn parse_with_table_at(
 }
 
 pub fn parse_with_table_in_occurrence_scope(
-    tokens: Rc<Vec<Rc<Token>>>,
+    input: Rc<ModuleTokens>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     intern_table: Rc<InternTable>,
     occurrence_allocator: OccurrenceIdAllocator,
     env: Rc<ParseEnvironment>,
 ) -> Rc<ParseWithTableResult> {
     parse_with_table_at(
-        tokens,
+        input,
         source_indices,
         intern_table,
         crate::std_occurrence_identity::authored_token_ordinal_space_from_allocator(
@@ -4243,12 +4249,12 @@ pub fn parse_with_table_in_occurrence_scope(
 }
 
 pub fn parse_with_table(
-    tokens: Rc<Vec<Rc<Token>>>,
+    input: Rc<ModuleTokens>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     intern_table: Rc<InternTable>,
 ) -> Rc<ParseWithTableResult> {
     parse_with_table_at(
-        tokens,
+        input,
         source_indices,
         intern_table.clone(),
         intern_table.authored_token_ordinals.clone(),
@@ -4258,12 +4264,12 @@ pub fn parse_with_table(
 }
 
 pub fn parse_heads_with_table(
-    tokens: Rc<Vec<Rc<Token>>>,
+    input: Rc<ModuleTokens>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     intern_table: Rc<InternTable>,
 ) -> Rc<ParseWithTableResult> {
     parse_with_table_at(
-        tokens,
+        input,
         source_indices,
         intern_table.clone(),
         intern_table.authored_token_ordinals.clone(),
@@ -4283,11 +4289,11 @@ pub fn parse_with_table_ready_module_path(parsed: Rc<ParseWithTableResult>) -> O
 }
 
 pub fn parse(
-    tokens: Rc<Vec<Rc<Token>>>,
+    input: Rc<ModuleTokens>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<ParseResult> {
     parse_with_table(
-        tokens,
+        input,
         source_indices,
         crate::v1_std_core::empty_intern_table(),
     )
@@ -4295,7 +4301,11 @@ pub fn parse(
     .clone()
 }
 
-pub fn parse_module(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ModuleResult> {
+pub fn parse_module(
+    tokens: Rc<TokenStream>,
+    ctx: Rc<ParseContext>,
+    first_comment_at: Option<Rc<SourceSpan>>,
+) -> Rc<ModuleResult> {
     {
         let tokens = skip_newlines(tokens.clone());
         let start_span = token_span(token_stream_first(tokens.clone()));
@@ -4336,6 +4346,36 @@ pub fn parse_module(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Module
             });
         }
         let mod_name = r.name.clone();
+        let comment_error = match first_comment_at.clone() {
+            Some(at) => {
+                if crate::extdeps_languages_dag_syntax::module_refuses_source_comments(
+                    ctx.env.clone(),
+                    mod_name.clone(),
+                ) {
+                    Some(parse_error(
+                        "source_comment_forbidden".to_string(),
+                        at.clone(),
+                    ))
+                } else {
+                    std::option::Option::None
+                }
+            }
+            std::option::Option::None => std::option::Option::None,
+        };
+        if has_err(comment_error.clone()) {
+            return Rc::new(ModuleResult {
+                module: crate::v1_std_core::module_node(
+                    Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                    mod_name.clone(),
+                    Rc::new(vec![]),
+                    Rc::new(vec![]),
+                    start_span.clone(),
+                ),
+                tokens: r.tokens.clone(),
+                ctx: ctx.clone(),
+                err: comment_error.clone(),
+            });
+        }
         let mod_name_span = r.span.clone();
         let tokens = skip_newlines(r.tokens.clone());
         let r = parse_imports(tokens.clone(), ctx.clone());

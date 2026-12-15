@@ -15,32 +15,6 @@ import extdeps.standards.ieee_1149_1 {
   SafeZero, TapInstruction,
 }
 
-// INTEL'S BOUNDARY-SCAN DESCRIPTION OF THE CYCLONE 10 GX 10CX085 IN THE F672 PACKAGE, AS ROWS. Transcribed
-// by script from Intel's published description file, the copy the operator downloaded from the page
-// cited below and handed over on 2026-11-12: "Copyright (C) 2023 Intel Corporation", "BSDL Version :
-// 1.02", "Device : 10CX085F672", 92,937 bytes, sha256
-// a5a5835866f784c39937973b9a6829f6e14ee665bd1d9aa9264c22614ef522d9. Its revision history reads 1.00
-// (05/08/2017) "Initial release", 1.01 (25/12/2018) "Changed 24 No Connect Pins to I/O", 1.02
-// (28/02/2023) "Updated IDCODE": an older copy of this description carries a different identification
-// word, so a word read from a device is compared with this revision's.
-//
-// THE FILE SAYS WHAT IT IS FOR: "This file supports boundary scan testing (BST) before device
-// configuration." What the cells of a configured device hold is the design's, and the file's own
-// warning (design_warning below, verbatim as the file concatenates it) says differential pairs need
-// changes to it after configuration.
-//
-// CARRIED: the instruction register's length and every instruction with its patterns; the capture
-// pattern; the identification register's fields; the boundary register's length and all of its cells;
-// the ball map; the ports the IEEE 1149.6 pin-behaviour attribute names and the differential port
-// grouping (read by product.p4261.j68_scan, which leaves those ports out of a SAMPLE report, since
-// Intel's handbook says SAMPLE does not read them); the clock's maximum; the design warning. NOT
-// CARRIED: port directions, and the 1149.6 attributes' timing figures, which nothing here reads.
-// The configuration pins nSTATUS, CONF_DONE, nCONFIG and nCE are in the ball map and have no boundary
-// cell (the file declares them linkage), so a boundary capture does not hold them.
-//
-// THE PRIVATE INSTRUCTION. The file lists ten patterns under one name and says of them: "must not be
-// used as they may render the device inoperable". They are rows here so that a plan can refuse them by
-// pattern as well as by name; nothing sends one.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -60,9 +34,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// THE COMPONENT THIS DESCRIPTION IS OF. The file names the device 10CX085 and the package F672; the
-// ordering code 10CX085YF672E6G is that member in that package by Intel's code convention, as the
-// component's own module reads it (extdeps.electronic_component.intel_10cx085).
 data cyclone_10_gx_10cx085_f672_described_component: ElectronicComponentRow = cyclone_10_gx_10cx085yf672e6g
 
 fn unbonded(n: Nat, design: CellDesign, function: CellFunction, safe: SafeBit) -> BoundaryCell {
@@ -73,7 +44,6 @@ fn bonded(n: Nat, design: CellDesign, port: NonEmptyStr, function: CellFunction,
   BoundaryCell { number: n, design: design, port: Present { value: port }, function: function, safe: safe, enable: Absent }
 }
 
-// An output cell. Every output row of this file disables on a control value of 1 and goes to "Z".
 fn driver(n: Nat, design: CellDesign, port: NonEmptyStr, safe: SafeBit, control: Nat) -> BoundaryCell {
   BoundaryCell { number: n, design: design, port: Present { value: port }, function: CellOutputThreeState, safe: safe, enable: Present { value: OutputEnable { control_cell: control, disabling_value: true, disabled_state: "Z" } } }
 }
@@ -1699,11 +1669,6 @@ data cyclone_10_gx_10cx085_f672_pin_map: List<PortBalls> = [
   PortBalls { port: "GND", balls: ["AD4", "W4", "H11", "J10", "K11", "K12", "L12", "M11", "J12", "A10", "A15", "A20", "A22", "A23", "A24", "A25", "A5", "AA10", "AA20", "AA22", "AA23", "AA24", "AA5", "AB2", "AB22", "AB25", "AB26", "AB7", "AC14", "AC19", "AC22", "AC23", "AC24", "AC4", "AC9", "AD1", "AD11", "AD16", "AD21", "AD22", "AD25", "AD26", "AD6", "AE13", "AE18", "AE20", "AE21", "AE22", "AE23", "AE24", "AE3", "AE8", "AF10", "AF15", "AF20", "AF24", "AF25", "AF5", "B12", "B17", "B2", "B20", "B21", "B22", "B25", "B26", "B7", "C14", "C19", "C22", "C23", "C24", "C4", "D1", "D21", "D22", "D25", "D26", "D6", "E13", "E22", "E23", "E24", "E3", "F10", "F20", "F22", "F25", "F26", "F5", "G12", "G17", "G2", "G21", "G22", "G23", "G24", "G7", "H14", "H19", "H22", "H25", "H26", "H4", "H9", "J1", "J11", "J16", "J20", "J21", "J22", "J23", "J24", "J6", "K13", "K18", "K25", "K26", "K3", "K8", "L10", "L15", "L20", "L23", "L24", "L5", "M12", "M17", "M2", "M20", "M25", "M26", "M7", "N14", "N19", "N20", "N23", "N24", "N4", "N9", "P1", "P11", "P16", "P25", "P26", "P6", "R13", "R18", "R20", "R23", "R24", "R8", "T10", "T15", "T20", "T25", "T26", "U12", "U17", "U20", "U23", "U24", "U7", "V14", "V19", "V20", "V21", "V22", "V25", "V26", "V4", "V9", "W1", "W11", "W21", "W22", "W23", "W24", "W6", "Y22", "Y25", "Y26", "Y3", "Y8", "J7", "L22", "L21", "B23", "B24", "D23", "D24", "F23", "F24", "H23", "H24", "K23", "K24", "M23", "M24", "N22", "N21"] },
 ]
 
-// THE IEEE STD 1149.6 PORTS AND THE DIFFERENTIAL PAIRS, transcribed by script from the same file: every
-// port its AIO_Pin_Behavior attribute names, in the file's order (20; the attribute's timing figures,
-// LP_time and HP_time, are not carried), and every pair its PORT_GROUPING attribute declares
-// DIFFERENTIAL_VOLTAGE, positive leg first (8). The pin-behaviour attribute names each receiver's and
-// reference clock's positive leg; the grouping carries the negative one.
 data cyclone_10_gx_10cx085_f672_aio_pin_behavior_ports: List<NonEmptyStr> = [
   "GXBL1C_RX_CH5p", "GXBL1C_RX_CH4p", "GXBL1C_RX_CH3p", "GXBL1C_RX_CH2p",
   "GXBL1C_RX_CH1p", "GXBL1C_RX_CH0p", "REFCLK_GXBL1C_CHBp", "REFCLK_GXBL1C_CHTp",

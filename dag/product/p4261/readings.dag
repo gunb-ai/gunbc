@@ -181,12 +181,6 @@ import product.p4261.e1_b {
   e1_terminal,
 }
 
-// WHAT IS DERIVED FROM A CARRIER'S RECORDS: polarity, placement across the input, the input voltage
-// bound, the energized draw, switch and controller-pin standings, and the readings that some
-// derivations take from the E1 board's records.
-
-// ── POLARITY ──────────────────────────────────────────────────────────────────────────────────
-
 type PolarityGap
   = SidesUnrecorded
   | HousingNotMappedWhole
@@ -213,12 +207,6 @@ fn side_terminals(h: ConnectorHousing, side: RowSide) -> List<ElectricalTerminal
   map(filter(h.positions, p => row_side_key(s: p.side) == row_side_key(s: side)), p => terminal_ref(component: h.component, terminal: p.terminal))
 }
 
-// ONE BOARD IN ONE PHYSICAL STATE AND MODULE CONFIGURATION. Every fold over a board's readings reads
-// one state of it, chosen before the fold (product.electrical.bench_session SpecimenState): the intact
-// board, or the board after named dividing events such as a bridge, a short or a part lifted off it,
-// each with the module removed, seated or unrecorded. The state is minted from the board itself, so it
-// cannot name another asset's state, and a state naming an event the board's record does not hold as
-// a dividing event is refused rather than selecting nothing.
 type BoardState sole_constructor {
   board: MeasuredBoard
   state: SpecimenState
@@ -235,15 +223,10 @@ fn board_after(b: MeasuredBoard, keys: List<NonEmptyStr>, module: ModuleState) -
   }
 }
 
-// The state the board's pin, switch and attachment derivations read (product.p4261.carrier
-// AnalysisSelection), or Absent when the board's own selection names no state of its record.
 fn analysis_state(b: MeasuredBoard) -> BoardState? {
   board_after(b: b, keys: b.analysis.after, module: b.analysis.module)
 }
 
-// The one state every beep on the board was read in, or Absent when the beeps are unplaced, span more
-// than one state or configuration, or there are none: the reachability derivations (polarity,
-// placement across the input) fold beeps of one state or none.
 fn beeps_state(b: MeasuredBoard) -> BoardState? {
   match b.continuity.first() {
     Absent => Absent
@@ -262,11 +245,6 @@ fn board_readings(s: BoardState) -> StateReadings {
   state_readings(r: s.board.bench, continuity: s.board.continuity, s: s.state)
 }
 
-// CONNECTIVITY IS READ UNPOWERED, at one boundary every connectivity fold shares. A beep or a resistance
-// read on an energized board measures the board plus what drives it, so it is of another configuration:
-// it stays recorded in the selection (board_readings), but no reachability graph, netlist or finding
-// built on them (polarity, placement across the input) folds it, and an energized-only edge cannot
-// complete an unpowered path.
 fn board_continuity(s: BoardState) -> List<ContinuityObservation> {
   filter(board_readings(s: s).continuity, o => is_unpowered(c: o.conditions))
 }
@@ -275,9 +253,6 @@ fn board_graph(s: BoardState) -> ReachabilityGraph {
   reachability_graph(observations: board_continuity(s: s), asset: s.board.asset)
 }
 
-// The board as measured in one state: its beep classes joined by its baseline resistance readings into
-// nodes, and every other resistance reading a link between them (product.electrical.measured_netlist),
-// over the unpowered readings only.
 fn board_netlist(s: BoardState) -> MeasuredNetlist {
   measured_netlist(
     graph: board_graph(s: s),
@@ -304,9 +279,6 @@ fn readings_of(ss: List<ReachabilityStanding>) -> List<ContinuityObservation> {
   flat_map(ss, s => supporting_readings(s: s))
 }
 
-// Every standing on an established side is reachability into ONE class, whose supporting readings each
-// standing carries whole; the first carries them once, where concatenating all would repeat them per
-// contact.
 fn class_readings(ss: List<ReachabilityStanding>) -> List<ContinuityObservation> {
   match ss.first() {
     Absent => []
@@ -325,9 +297,6 @@ fn polarity_gaps(to_fuse: List<ReachabilityStanding>, to_return: List<Reachabili
     if is_read_above_threshold(s: isolation) { [] } else { [IsolationUnread] })
 }
 
-// The polarity a fused side implies, if the readings establish it: every fused-side contact reaches the
-// fuse terminal, every return-side contact reaches the first return-side contact, and the first
-// fused-side contact is read silent (above the continuity threshold) to the first return-side one. Any contradicted standing contradicts.
 fn polarity_from(g: ReachabilityGraph, input: InputConnector, fused: RowSide, f0: ElectricalTerminalRef, r0: ElectricalTerminalRef) -> InputPolarity {
   let ret = other_side(s: fused)
   let to_fuse = standings_to(g: g, ts: side_terminals(h: input.housing, side: fused), target: input.fuse_terminal)
@@ -354,9 +323,6 @@ fn polarity_with(g: ReachabilityGraph, input: InputConnector, fused: RowSide) ->
   }
 }
 
-// Whole-row polarity rests only on a housing admitted whole (product.p4261.carrier
-// housing_admitted_whole): a partial or inconsistent mapping states no row's conclusion, whatever its
-// observed terminals reach. Placement across the input inherits this through the polarity it reads.
 fn measured_polarity(g: ReachabilityGraph, input: InputConnector) -> InputPolarity {
   if !housing_admitted_whole(h: input.housing) {
     PolarityUnestablished { gaps: [HousingNotMappedWhole] }
@@ -391,8 +357,6 @@ fn polarity_grade(p: InputPolarity) -> EvidenceGrade {
     PolarityUnestablished { gaps: _ } => evidence_grade(readings: [])
   }
 }
-
-// ── PLACEMENT ACROSS THE INPUT ────────────────────────────────────────────────────────────────
 
 type TerminalPair {
   a: ElectricalTerminalRef
@@ -457,8 +421,6 @@ fn placed_under(g: ReachabilityGraph, input: InputConnector, c: InstalledCompone
   }
 }
 
-// WHAT EVERY PLACEMENT ON ONE BOARD READS: its reachability graph and its established polarity, derived
-// once per layout rather than once per component asked about.
 type PlacementBasis
   = PlacementOnPolarity { graph: ReachabilityGraph, input: InputConnector, fused: RowSide, ret: RowSide, readings: List<ContinuityObservation> }
   | NoPlacementBasis
@@ -484,8 +446,6 @@ fn placement_basis(layout: CarrierLayoutObservation) -> PlacementBasis {
   }
 }
 
-// A two-terminal part is across the input when one terminal reaches a fused-side contact and the other a
-// return-side contact, under an established polarity. Which terminal is which is derived, not stated.
 fn placed_on(basis: PlacementBasis, c: InstalledComponent) -> AcrossInputStanding {
   match basis {
     PlacementOnPolarity { graph, input, fused, ret, readings: _ } => placed_under(g: graph, input: input, c: c, fused: fused, ret: ret)
@@ -520,15 +480,6 @@ fn placement_readings(s: AcrossInputStanding) -> List<ContinuityObservation> {
     AcrossInputUnestablished { component: _, gap: _ } => []
   }
 }
-
-// ── THE INPUT VOLTAGE BOUND ───────────────────────────────────────────────────────────────────
-//
-// A BOUND IS DERIVED ONLY FROM A PART WHOSE LIMIT IS ESTABLISHED ACROSS THE INPUT: the rail would exceed
-// that part's limit otherwise. Every other rated part is an observed rating, carried with its placement
-// standing and never folded in. (GH200-5, 2026-10-04: adjacency once set a ceiling; a lower-rated part on
-// a downstream rail sharing the region would have lowered it, so adjacency never participates.) The
-// lowest established limit bounds the rail; parts tying it are carried beside it. The bound carries the
-// grade of the readings it rests on, polarity's included. A bound never says what the rail IS.
 
 type InputVoltageUpperBound {
   asset: PhysicalAssetIdentity
@@ -598,21 +549,12 @@ fn input_bound(layout: CarrierLayoutObservation) -> InputBoundStanding {
   }
 }
 
-// The junction readings across a two-terminal part on its measured board.
 fn component_junction(layout: CarrierLayoutObservation, c: InstalledComponent) -> List<JunctionStanding> {
   match layout.measured {
     Absent => []
     Present { value: b } => map(pairs_of(ts: component_terminal_refs(c: c)), p => junction_between(observations: b.diode_readings, asset: b.asset, a: p.a, b: p.b))
   }
 }
-
-// ── ENERGIZED INPUT DRAW ──────────────────────────────────────────────────────────────────────
-//
-// A source reading counts for the input only when its positive lead sat on the input's fused side and
-// its negative lead on the return side, as the established polarity places them; a reading elsewhere is
-// about another pair of terminals. Among the readings on the input, any contradicted bound contradicts
-// the input's; otherwise the bounded ones establish it. A bound says how much the board drew from the
-// input at most, never which circuit drew it or what the input's nominal is.
 
 type InputDrawGap
   = NoEnergizedInputReading
@@ -662,21 +604,6 @@ fn input_draw(layout: CarrierLayoutObservation) -> InputDrawStanding {
   }
 }
 
-// ── THE INPUT SWITCHES AND THEIR CONTROLLER ───────────────────────────────────────────────────
-//
-// A SWITCH'S STATE IS READ OFF ITS TERMINALS. Which leads are drain and which source comes from the
-// identified part's datasheet roles, never from a lead's place in a photograph. With the drain read near
-// the input and every source read below half of it, the switch is blocking; with every source within a
-// tenth of the drain it conducts; anything between, or any side unread, establishes no state. A switch
-// whose marking is not matched to a MOSFET row has no roles and no state.
-//
-// AN ENABLE PIN IS HELD LOW ONLY BELOW ITS THRESHOLD'S MINIMUM. A controller's enable pin, found by its
-// datasheet role, is held below threshold when a reading at it -- a value or a stated bound -- lies below
-// the datasheet minimum, and is above threshold when a read value exceeds the maximum. A stated bound
-// at or above the minimum ("below 2.5 V" against a 2.41 V minimum) establishes neither, whatever its
-// words. Each standing carries its readings, so whether they were taken after an incident, of unrecorded
-// order, or hedged travels with it.
-
 type SwitchStateGap
   = SwitchNotIdentified
   | DrainUnread
@@ -688,8 +615,6 @@ type InputSwitchStanding
   | SwitchConducting { component: ComponentInstanceIdentity, drain: List<NodeVoltageObservation>, sources: List<NodeVoltageObservation> }
   | SwitchStateUnestablished { component: ComponentInstanceIdentity, gap: SwitchStateGap }
 
-// Which threshold pin a standing is about: the enable (UVLO/EN), held off below its threshold, or the
-// overvoltage lockout (OVLO), locked out above it.
 type ThresholdPin
   = EnablePin
   | OvervoltagePin
@@ -708,10 +633,6 @@ type ControllerPinStanding
   | PinAboveThreshold { component: ComponentInstanceIdentity, readings: List<NodeVoltageObservation>, maximum: Millivolt }
   | PinThresholdUnestablished { component: ComponentInstanceIdentity, readings: List<NodeVoltageObservation>, gap: PinReadingGap }
 
-// The voltage readings of the board's analysis state (product.p4261.carrier AnalysisSelection): the
-// controller-pin and switch derivations read one physical state in one configuration, never readings
-// of another state, of unstated order, or of another module configuration. A board whose selection
-// names no state of its record gives them nothing to read.
 fn bench_of(layout: CarrierLayoutObservation) -> List<NodeVoltageObservation> {
   match layout.measured {
     Absent => []
@@ -795,10 +716,6 @@ fn register_of(c: InstalledComponent) -> ShiftRegisterSpecification? {
   }
 }
 
-// A LEVEL TRANSLATOR'S PINOUT IS READ FROM ITS CANDIDATE ROW, AND SAID SO. A MarkingCandidate credits no
-// property (identified_row is Absent), but naming a pin under the candidate's pinout is a conditional
-// reading the hypothesis may use; the rendering says 'under the candidate pinout'. An identified row
-// reads unconditionally.
 fn translator_row_of(c: InstalledComponent) -> ElectronicComponentRow? {
   match c.identification {
     IdentifiedByMarking { row, observation: _ } => Present { value: row }
@@ -832,12 +749,6 @@ fn logic_of(c: InstalledComponent) -> ProgrammableLogicSpecification? {
   }
 }
 
-// HOW FAR J68 IS IDENTIFIED AS A JTAG HEADER, DERIVED FROM THE READINGS AND NEVER DECLARED. The
-// resistance fingerprint is the ten unpowered readings in the shape of Intel's ten-pin layout (both
-// end positions of one row at the return, the second of that row a low path, three positions open,
-// the first of the other row about 1 kohm, its third and fifth alike); powered corroboration is the
-// labelled re-read with the two returns at 0 V and the reference near 1.8 V; functional identification
-// is a chain scan returning an IDCODE, TAKEN ON THIS CARRIER. Each stage requires the one before it.
 type JtagHeaderStanding
   = JtagFingerprintAbsent
   | CandidateByResistanceFingerprint
@@ -851,19 +762,6 @@ type JtagChainScan {
   evidence: EvidenceRef
 }
 
-// EVERY CHAIN SCAN TAKEN ON A P4261'S J68, EACH ON THE CARRIER IT NAMES. A scan is an observation of one
-// board. The description a chain is expected to answer as is the revision's and is shared; the answer is
-// not, and one carrier's scan says nothing about another carrier's header. A reader takes one board's
-// scans through j68_chain_scans_of and never the whole list.
-//
-// THE FIRST SCAN (2026-11-13), on the lot E1 with S/N 1583323120148 (gunbc.fleet.fleet_asset_identity
-// p4261_e1_c). OpenOCD 0.12.0 through an Altera USB-Blaster (USB 09fb:6001), running the first-rung
-// script of product.p4261.j68_scan, which selects no instruction of its own. Before the cable went on,
-// the operator confirmed on this board the two checks the bench sheet asks: R1 and R5 at the return
-// unpowered, and R2 near 1.8 V with R1 and R5 at 0 V once settled at 48 V. No figures were given, so
-// they are not rows. One device answered and the tool's check of the instruction register raised no
-// error. The word says which part answers on this board's chain; it says nothing about whether that
-// part is configured, and nothing about any other carrier.
 data e1_c_j68_scan_said: EvidenceRef = OperatorStatement { stated_on: "2026-11-13", verbatim: "the scan tool's output, pasted whole by the operator: 'Info : JTAG tap: c10gx.tap tap/device found: 0x02ef20dd (mfg: 0x06e (Altera), part: 0x2ef2, ver: 0x0)' and then 'IDENTIFIED 0x02ef20dd', with no Error line; the board's sticker read as S/N 1583323120148" }
 
 data p4261_j68_chain_scans: List<JtagChainScan> = [
@@ -874,23 +772,16 @@ fn j68_chain_scans_of(carrier: PhysicalAssetIdentity, scans: List<JtagChainScan>
   filter(scans, s => physical_asset_identity_eq(a: s.carrier, b: carrier))
 }
 
-// A BOUNDARY CAPTURE AS THE READ-ONLY SCRIPT PRINTS IT: the identification word, the user code and the
-// SAMPLE line's fields, each as printed (product.p4261.j68_scan reads them against U4's description).
 type BoundaryCapture {
   idcode: NonEmptyStr
   usercode: NonEmptyStr
   sample_fields: List<NonEmptyStr>
 }
 
-// WHAT WAS DONE TO THE BOARD BETWEEN THE CAPTURES OF A SERIES. Only a series with nothing changed
-// between its captures shows what the board does by itself; one with a control changed shows what
-// follows that control.
 type CaptureIntervention
   = NothingChangedBetweenCaptures
   | OneControlChanged { control: NonEmptyStr }
 
-// CAPTURES TAKEN ON ONE CARRIER IN ONE SITTING, in the order taken. Like a chain scan, a series is an
-// observation of the board it names and is read through j68_capture_series_of.
 type BoundaryCaptureSeries {
   carrier: PhysicalAssetIdentity
   read_on: NonEmptyStr
@@ -900,16 +791,6 @@ type BoundaryCaptureSeries {
   evidence: EvidenceRef
 }
 
-// THE SECOND RUNG (2026-11-13), on the same lot E1 as the first scan, S/N 1583323120148. The read-only
-// script of product.p4261.j68_scan, as emitted for this carrier, run three times a few seconds apart
-// with nothing changed on the board, as the step-2 sheet asks. The fields below are transcribed by
-// script from the three files the operator uploaded. Every run identified the fitted part, read the
-// same user code and printed a full capture, with no error line. What the captures say is read in
-// product.p4261.j68_scan (u4_design_standing), not here.
-//
-// THEY ARE OF THE UNTOUCHED BOARD. Later the same evening an enable test on this carrier lifted Q300's
-// lone lead, which was resoldered: from then on the board is in another state, and a capture taken after
-// it is recorded as its own series naming that state, never added to this one.
 data e1_c_j68_settled_captures_said: EvidenceRef = OperatorStatement { stated_on: "2026-11-13", verbatim: "the scan tool's output for three runs of j68_2_read_only.cfg, uploaded whole by the operator as settled1.txt, settled2.txt and settled3.txt (sha256 488fab705751069d8e1aa4d907e0110322fe205c1ce90cbe9bc4e72e82b461b9, 229a212b0e32940973683e3f3e0050629156ff6f55a6e4c9102dda5bebd76bca, 72390ef01493ee0a85c2ed54aabc0786069d99c2562d340e39bb80b6bc6ecdc3), each ending 'IDENTIFIED 0x02ef20dd', 'IDCODE 02ef20dd', 'USERCODE 09b67fc9' and a 42-field SAMPLE line, with no Error line; and the operator's forwarded analysis of that day: 'three captures a few seconds apart with nothing changed on the board'" }
 
 data p4261_j68_capture_series: List<BoundaryCaptureSeries> = [
@@ -1003,14 +884,10 @@ fn j68_jtag_standing(rs: List<ResistanceObservation>, vs: List<PhaseNodeVoltage>
   else { FunctionallyIdentified }
 }
 
-// J68's powered rows as the layout's own phases hold them, plainly stated only: the 2026-10-20 map's
-// rows carry the orientation dispute as a hedge and so never count toward corroboration, and a layout
-// whose phases lack the labelled re-read derives no corroboration from readings that are not its own.
 fn j68_plain_volts(phases: List<CarrierPhaseObservation>) -> List<PhaseNodeVoltage> {
   filter(flat_map(phases, p => p.node_voltages), v => any(e1_j68_points, n => terminal_ref_equal(a: v.at, b: e1_terminal(c: e1_j68, name: n))) && match v.certainty { StatedPlainly => true, StatedHedged { verbatim: _ } => false })
 }
 
-// The least of a list, or none when the list is empty: never a 0 standing for "nothing to compare".
 fn least_of(vs: List<Nat>) -> Nat? {
   fold(vs, init: no_least(), f: (acc, v) => match acc { Absent => Present { value: v }, Present { value: a } => Present { value: nat_min(a: a, b: v) } })
 }
@@ -1053,7 +930,6 @@ fn gate_of(c: InstalledComponent) -> LogicGateSpecification? {
   }
 }
 
-// A package terminal's name on this carrier's components: "pin N", or "tab".
 fn package_terminal_name(t: PackageTerminal) -> NonEmptyStr {
   match t {
     NumberedPin { number } => join(["pin ", to_string(number)], "") as NonEmptyStr
@@ -1172,7 +1048,6 @@ fn threshold_from(c: InstalledComponent, window: ThresholdWindow, readings: List
   }
 }
 
-// The resistance readings of the board's analysis state, for the same reason as bench_of.
 fn resistances_of(layout: CarrierLayoutObservation) -> List<ResistanceObservation> {
   match layout.measured {
     Absent => []
@@ -1187,21 +1062,14 @@ fn other_end(o: ResistanceObservation, t: ElectricalTerminalRef) -> List<Electri
   if terminal_ref_equal(a: o.first, b: t) { [o.second] } else { if terminal_ref_equal(a: o.second, b: t) { [o.first] } else { [] } }
 }
 
-// WHERE A PIN MAY BE READ: the pin itself, and a point a resistance reading joins to it at the
-// shorted-probe baseline AND readings separate from each neighbouring pin on the same side of the
-// package -- a value or over range, not the baseline. A pad joined to "the seventh lead" is the
-// eighth's as easily, so until its neighbours are excluded it is a candidate, not an access point. A
-// point joined only by a kilohm reading is another node, whatever its place.
 fn joined_at_baseline(layout: CarrierLayoutObservation, t: ElectricalTerminalRef) -> List<ElectricalTerminalRef> {
   flat_map(filter(resistances_of(layout: layout), o => is_at_baseline(o: o)), o => other_end(o: o, t: t))
 }
 
-// Points a reading reports at zero to t with no shorted-probe baseline recorded: not joined to it.
 fn reported_zero_to(layout: CarrierLayoutObservation, t: ElectricalTerminalRef) -> List<ElectricalTerminalRef> {
   flat_map(filter(resistances_of(layout: layout), o => is_reported_zero(o: o)), o => other_end(o: o, t: t))
 }
 
-// Separated: some reading between the two stands above the baseline, and none joins them at it.
 fn separated(layout: CarrierLayoutObservation, a: ElectricalTerminalRef, b: ElectricalTerminalRef) -> Bool {
   let between = filter(resistances_of(layout: layout), o => any(other_end(o: o, t: a), x => terminal_ref_equal(a: x, b: b)))
   any(between, o => !is_at_baseline(o: o)) && !any(between, o => is_at_baseline(o: o))
@@ -1220,15 +1088,6 @@ fn is_access_point(layout: CarrierLayoutObservation, x: ElectricalTerminalRef, n
   all(neighbours, n => separated(layout: layout, a: x, b: n))
 }
 
-// A WIRE STANDS FOR ITS LEAD ONLY ONCE A READING JOINS THEM. An attachment is the operator's word that a
-// probe wire sits on a terminal (product.electrical.bench_session ProbeAttachment). It is joined when a
-// resistance reading puts the wire's point at the shorted-probe baseline to that terminal -- the
-// relation an access point is found by -- and until then it is disputed if the operator has since
-// doubted where it sat, and otherwise unconfirmed. A joined wire is then one more point joined to the
-// pin, and reads for it only as an access point, separated from the pin's neighbours.
-// An attachment the operator has ruled on, with no reading joining it, is settled in the record but
-// still no reading of the pin: a ruling closes the question, and a voltage at the wire stands for the
-// pin only once a reading joins them.
 type AttachmentStanding
   = AttachmentJoined { attachment: ProbeAttachment, joins: List<ResistanceObservation> }
   | AttachmentRuled { attachment: ProbeAttachment }
@@ -1274,7 +1133,6 @@ fn is_attachment_joined(s: AttachmentStanding) -> Bool {
   }
 }
 
-// The attachments meant for a terminal that no reading yet joins to it.
 fn unjoined_attachments(layout: CarrierLayoutObservation, t: ElectricalTerminalRef) -> List<AttachmentStanding> {
   filter(map(filter(attachments_of(layout: layout), a => terminal_ref_equal(a: a.intended, b: t)), a => attachment_standing(layout: layout, a: a)), s => !is_attachment_joined(s: s))
 }
@@ -1316,10 +1174,6 @@ fn controller_pin_standing(layout: CarrierLayoutObservation, c: InstalledCompone
   }
 }
 
-// A pin with no reading at it or at a point joined to it: readings at a wire meant for it, which no
-// reading joins to it, say so rather than leave the pin merely unread; they never stand for the pin.
-// Only the attachments whose points carry a reading are named: a wire that was never read at is not
-// where the pin's readings are.
 fn unjoined_pin_standing(layout: CarrierLayoutObservation, c: InstalledComponent, window: ThresholdWindow, t: ElectricalTerminalRef) -> ControllerPinStanding {
   let unjoined = filter(unjoined_attachments(layout: layout, t: t), s => count(readings_at(vs: bench_of(layout: layout), ts: [attachment_of(s: s).point])) > 0)
   let at_unjoined = readings_at(vs: bench_of(layout: layout), ts: map(unjoined, s => attachment_of(s: s).point))
@@ -1337,11 +1191,6 @@ fn controller_overvoltage_standing(layout: CarrierLayoutObservation, c: Installe
   controller_pin_standing(layout: layout, c: c, which: OvervoltagePin)
 }
 
-// WHETHER THE INPUT ALONE CAN EVER ENABLE THE CONTROLLER. Two read values of the enable pin under two
-// source settings, in the same proportion to their sources within a twentieth, say the pin tracks the
-// input; the input at which it would reach the threshold's minimum is then the source scaled by the
-// threshold over the reading. Above the input's established upper bound, no input the board is rated
-// for enables it on its own.
 type ProjectionGap
   = ProjectionControllerNotIdentified
   | FewerThanTwoSourceSettings
@@ -1391,8 +1240,6 @@ fn projection_from(layout: CarrierLayoutObservation, c: InstalledComponent, ctl:
   }
 }
 
-// With no value at the pin, the enable standing says whether its only readings sit at a wire no reading
-// joins to it; the projection takes that gap from the standing rather than finding it again.
 fn unread_projection_gap(s: ControllerPinStanding) -> ProjectionGap {
   match s {
     PinThresholdUnestablished { component: _, readings: _, gap } => match gap {
@@ -1419,11 +1266,6 @@ fn enable_projection(layout: CarrierLayoutObservation, c: InstalledComponent) ->
   }
 }
 
-// THE BIAS SUPPLY IS RENDERED, NOT JUDGED. Readings at the controller's internal-regulator output, or at
-// a point joined to it at the shorted-probe baseline, are shown with whether that point is the pin's
-// access point by the threshold pins' rule; no window is read from them. That rule needs separation from
-// both neighbouring leads, and SNVS950C lets CL and the address pins be tied to VDD, so it is not this
-// pin's rule on every board, and this pin's own access rule is unmodeled.
 fn is_regulator_output(p: ControllerPin) -> Bool {
   match p.role {
     InternalRegulatorOutput => true
@@ -1431,10 +1273,6 @@ fn is_regulator_output(p: ControllerPin) -> Bool {
   }
 }
 
-// ── CARRIER PHASES (product.electrical.carrier_phase, read on this carrier) ──────────────────
-
-// The draw the carrier showed on J20 before any local control was moved: the highest loaded reading
-// among its source-draw observations. A phase with nothing lit drawing no more than this is bias only.
 fn highest_loaded(ds: List<SourceDrawObservation>, first: Nat) -> Nat {
   fold(ds, init: first, f: (acc, d) => if milliampere_count(i: d.loaded_reading) > acc { milliampere_count(i: d.loaded_reading) } else { acc })
 }
@@ -1443,8 +1281,6 @@ fn bias_ceiling(b: MeasuredBoard) -> Milliampere {
   milliampere(count: highest_loaded(ds: b.source_draws, first: 0))
 }
 
-// The input switches' source-role terminals: where the protected input bus would read, on parts whose
-// identification gives their terminals roles.
 fn downstream_terminals(layout: CarrierLayoutObservation) -> List<ElectricalTerminalRef> {
   flat_map(layout.components, c => match mosfet_of(c: c) {
     Absent => []
@@ -1476,25 +1312,14 @@ fn protected_bus_in(layout: CarrierLayoutObservation, key: NonEmptyStr) -> Prote
   }
 }
 
-// How many of a part's terminals read at or below a ceiling from Q300's lead b, from the record: the
-// count that says whether a part meets the gate network at one contact or sits across it.
 fn terminals_reading_at_most(rs: List<ResistanceObservation>, c: ComponentInstanceIdentity, names: List<NonEmptyStr>, ceiling_ohms: Nat) -> List<NonEmptyStr> {
   filter(names, n => any(rs, o => observation_reads_pair(o: o, a: e1_q300_lead_b, b: e1_terminal(c: c, name: n)) && match valued_ohms(o: o) { Present { value: v } => v <= ceiling_ohms, Absent => false }))
 }
 
-// ── READINGS THE REPORT USED TO INTERPRET ITSELF (moved in Stage B4) ───────────────────────────
-//
-// Each derivation below selects its observations and reads them into a typed result; the report only
-// words that result. Interpretation is unchanged from the report's, except where noted.
-
-// The board's observation of one component, if it has one.
 fn installed(layout: CarrierLayoutObservation, c: ComponentInstanceIdentity) -> InstalledComponent? {
   (filter(layout.components, x => component_identity_eq(a: x.component, b: c))).first()
 }
 
-// CALIPER SPANS AGAINST A PITCH. A span across a row of cavities is so many pitches plus so many cavity
-// widths; it fits a pitch when it lies between the spans that pitch gives at the narrowest and widest
-// cavity. Read against the two pitches a housing of J20's family could have, for a 2.0 to 2.6 mm cavity.
 type PitchFit {
   pitch: Micrometer
   fits: Bool
@@ -1519,13 +1344,6 @@ fn no_pitch_fits() -> List<PitchFit> {
   []
 }
 
-// J24'S RECORDED READINGS TO THE RETURN, SUMMARIZED. Its positions, how many DISTINCT positions have a
-// reading to J20's black lead (a position read twice is one position), and the readings themselves by
-// kind: with a value (and the least positive one, none when no reading gave one), reported zero without
-// a baseline, recorded at the shorted-probe baseline. A summary of what was recorded, not a judgment
-// of what joins the return: that is a connectivity conclusion, which only the unpowered, state-selected
-// netlist admits (board_netlist). (Correction in B4: the report stated "none near zero, so no position
-// is read as the return" whatever was read; it now states only these counts.)
 type J24Reading {
   positions: Nat
   positions_read: Nat
@@ -1563,8 +1381,6 @@ fn j24_reading(layout: CarrierLayoutObservation) -> J24Standing {
   }
 }
 
-// J68'S UNPOWERED SHAPE. Its positions' readings to J20's black lead: those reporting zero without a
-// baseline, those over range, and whether L3 and L5 read alike -- with its JTAG standing beside it.
 type J68Shape {
   read: List<ResistanceObservation>
   reported_zero: List<ResistanceObservation>
@@ -1586,8 +1402,6 @@ fn j68_shape(all: List<ResistanceObservation>) -> J68Shape {
   }
 }
 
-// J68 ON ONE CARRIER, AGAINST A POPULATION OF CHAIN SCANS. Only the scans taken on this carrier count
-// toward its standing: its own resistances and voltages are already its own, and the scan is the same.
 fn j68_reading_given(layout: CarrierLayoutObservation, scans: List<JtagChainScan>) -> J68Reading {
   match layout.measured {
     Absent => J68Unmeasured
@@ -1599,8 +1413,6 @@ fn j68_reading(layout: CarrierLayoutObservation) -> J68Reading {
   j68_reading_given(layout: layout, scans: p4261_j68_chain_scans)
 }
 
-// A LOGIC PART'S PIN ROLE, read from the component's row: absent from the board, carrying no row of
-// that kind, or the pin's role -- with whether the row is identified or only a candidate.
 type PinRoleReading<S>
   = PinComponentAbsent
   | PinNoRowOfKind
@@ -1626,8 +1438,6 @@ fn translator_pin_reading(layout: CarrierLayoutObservation, c: ComponentInstance
   }
 }
 
-// Q300 LEAD B TOWARD THE PARTS ITS TRACE PASSES: U51 pin 8 and the return, U500's and U55's pins at or
-// below 500 ohm on the 2k range, the pad above U500, and the roles of U43 pin 4 and U55 pins 13, 16, 12.
 type Q300GatePath {
   to_u51_pin8: PairRangeStanding
   to_return: PairRangeStanding

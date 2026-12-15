@@ -13,9 +13,6 @@ import gunbc.auth.approval_mac_key_provision {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// ABSENT IS 404 AND ONLY 404: a forbidden read, a transport failure, and a 200 naming another
-// resource all refuse; only the store's own not-found establishes that nothing exists. This is the
-// arm that decides whether the provisioning run may CREATE (review 67090).
 test fn only_a_404_establishes_an_absent_container() -> Bool {
   let project = "gunbai-secrets" as GcpProjectId
   match classify_secret_observation(project: project, secret_id: "approval-submission-mac-key", read: RestRefused { refusal: RestStatusRefused { status: 404, body: "not found" } }) {
@@ -28,11 +25,6 @@ test fn only_a_404_establishes_an_absent_container() -> Bool {
     && match classify_secret_observation(project: project, secret_id: "approval-submission-mac-key", read: RestAnswered { answer: "projects/gunbai-secrets/secrets/approval-submission-mac-key" }) { SecretContainerObserved { container: c } => c.secret_id == "approval-submission-mac-key"  _ => false }
 }
 
-// A PRECONDITION REFUSAL IS NOTHING-SENT, NOT A DELIVERY (execution-uncertainty-one-carrier). Mint
-// (a local entropy read), the snapshot (a local file digest), the container observation and the pin
-// check are decided WITHOUT sending, so their refusal rides KeyPreconditionRefused beside the carrier:
-// it never holds, and its line is the domain's own nothing-sent reading -- not an open delivery
-// ("do-not-rerun") and not a re-send licence ("may-rerun"), and it names no carrier step at all.
 test fn a_precondition_refusal_is_neither_a_delivery_nor_open() -> Bool {
   let s = KeyPreconditionRefused {
     secret_id: "approval-submission-mac-key" as NonEmptyStr,
@@ -48,12 +40,6 @@ test fn a_precondition_refusal_is_neither_a_delivery_nor_open() -> Bool {
     && !string_contains(s: line, pattern: "step=version-add")
 }
 
-// AN OPEN OR NEVER-SENT STEP NEVER HOLDS; AN ANSWERED PROVISIONING DOES (execution-uncertainty-one-carrier).
-// standing_ok is a READING over the held carrier, not a re-spelled arm: an Uncertain create (the key may
-// exist with no proof) does not hold, a ProvenNotSent create (nothing was made) does not hold, an Uncertain
-// or answered-refused version add does not hold -- while an already-enabled or provisioned key does. And the
-// open arms carry the carrier's own do-not-rerun / not-establish-absence readings, the never-sent arms the
-// may-rerun reading.
 test fn an_open_or_never_sent_step_never_holds_while_an_answered_provisioning_does() -> Bool {
   let k = "approval-capability-mac-key" as NonEmptyStr
   standing_ok(s: KeyContainerStep { secret_id: k, delivery: uncertain(cause: "the create may have landed" as NonEmptyStr) }) == false
@@ -67,11 +53,6 @@ test fn an_open_or_never_sent_step_never_holds_while_an_answered_provisioning_do
     && string_contains(s: standing_line(s: KeyVersionStep { secret_id: k, delivery: uncertain(cause: "no response" as NonEmptyStr) }), pattern: "a-404-after-this-does-not-establish-absence")
 }
 
-// AN UNCERTAIN, NEVER-SENT OR ANSWERED-REFUSED ADDITION IS CARRIED AS A VERSION STEP, NEVER COLLAPSED
-// TO SUCCESS (execution-uncertainty-one-carrier). standing_of_addition turns the actuator's version
-// delivery into the standing: only an answered-verified add becomes KeyProvisioned; every other delivery
-// -- the uncertainty, the never-sent, the answered refusal -- stays a KeyVersionStep holding that delivery,
-// and standing_ok over it is false. So a run whose add may have landed cannot report a provisioned key.
 test fn an_uncertain_or_refused_addition_is_carried_as_a_version_step_not_success() -> Bool {
   let k = "approval-store-receipt-mac-key" as NonEmptyStr
   match standing_of_addition(secret_id: k, added: uncertain(cause: "no response arrived" as NonEmptyStr)) {

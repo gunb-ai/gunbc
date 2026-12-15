@@ -10,17 +10,14 @@ fn decodes_to(wire: String, expected: String) -> Bool {
   }
 }
 
-// POSITIVE CONTROL: an authorization-code-shaped value with the reserved escapes, either hex case.
 test fn escapes_decode_once_in_either_hex_case() -> Bool {
   decodes_to(wire: "4%2F0Ab%3d%3D%2b", expected: "4/0Ab==+")
 }
 
-// DECODED EXACTLY ONCE: an encoded percent sign yields "%2F", never a second decode to "/".
 test fn an_encoded_percent_is_not_decoded_twice() -> Bool {
   decodes_to(wire: "%252F", expected: "%2F")
 }
 
-// ANY OCTET, NOT A RESERVED SET: a multi-octet UTF-8 scalar decodes from its triplets.
 test fn a_multi_octet_scalar_decodes_from_its_triplets() -> Bool {
   decodes_to(wire: "caf%C3%A9", expected: "café")
 }
@@ -55,10 +52,6 @@ test fn octets_that_are_not_utf8_refuse() -> Bool {
   }
 }
 
-// A SURROGATE SPELLED IN UTF-8 IS NOT UTF-8 (RFC 3629 section 3). ED A0 80 would assemble U+D800, so
-// the one std decoder refuses it, typed, and it never decodes to fabricated text. The positive control
-// mixes a literal non-ASCII character with the same character escaped, so the literal-octet path and
-// the escape path reach the decoder together.
 test fn a_surrogate_octet_sequence_refuses_typed() -> Bool {
   match uri_percent_decode_component(value: "%ED%A0%80") {
     UriPercentComponentDecodeRefused { cause: UriPercentDecodeNotUtf8 } => true

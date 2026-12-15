@@ -8,11 +8,6 @@ import gunbc.auth.approval_decision_store { request_revision_of }
 import gunbc.auth.approval_gate { approval_gate_from_poll, GateRefused, GateAdmitted }
 import gunbc.auth.approval_request_client { PollApproved }
 
-// THE MATERIAL APPROVAL CANNOT AUTHORIZE AN ACCESSOR-POLICY CHANGE BECAUSE NO ACCESSOR-POLICY ENTRY
-// SHARES ITS ROUTE: the accessor cell is a fleet roster row the GCP IAM converge binds under its own
-// approval (gunbc.auth.gcp_iam_converge fleet_roster_grants), whose request is a different escalation
-// family and a different intent. The intent comparison against the deleted secret-grants route that
-// stood here went with that route (gunbc.auth.approved_secret_grants, cut 2026-10-19).
 test fn the_fabric_state_accessor_cell_is_the_converges() -> Bool {
   any(fleet_roster_grants(), g => (g.target.secret as String) == (fabric_state_key_accessor_row.target.secret as String))
 }
@@ -21,10 +16,6 @@ test fn material_approval_is_bound_to_its_run_attempt() -> Bool {
   fabric_state_provision_intent(attempt: "fixture-run-1") != fabric_state_provision_intent(attempt: "fixture-run-2")
 }
 
-// THE ONE INHABITANCE CLAIM OF THE REAL MATERIAL REQUEST (gunbc.design_argument::witness_one_interface pairing obligation): it
-// digests the real intent once, the gate admits exactly that revision, and a decision recorded
-// against any other revision refuses. Typed admission row: v2.workflow.floor_cost_debt_admission
-// approval_intent_digest_typed_admissions.
 test fn the_real_material_request_admits_only_its_own_revision() -> Bool {
   match fabric_state_provision_request(attempt: "fixture-run-1") {
     FabricStateProvisionUnrequestable { reason: _ } => false

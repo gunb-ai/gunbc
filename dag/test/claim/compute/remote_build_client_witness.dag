@@ -85,11 +85,6 @@ import gunbc.compute.remote_build_client {
   materialize_remote_build_client_job_root,
 }
 
-// HERMETIC CONTROLS for the requesting side of gunbc.compute.remote_build. The wet control -- the
-// session's key, srv1, a real compile answered through the serving entry -- is the live run recorded
-// with the change that added this module; these pin the parts that decide what is published and to
-// whom.
-
 data w_commit_hex: String = "0123456789abcdef0123456789abcdef01234567"
 
 fn w_commit() -> GitObjectId {
@@ -103,8 +98,6 @@ fn w_source() -> RemoteBuildSourceRef? {
   remote_build_client_source_ref(commit: w_commit(), clock: ClockUnixMillisObserved { millis: 1763200000123 })
 }
 
-// The hidden ref is one level under refs/remote-build/, named by the commit and the clock reading,
-// and an unreadable clock forms no ref rather than a fixed one two requests would share.
 test fn the_source_ref_is_the_commit_and_the_clock() -> Bool {
   match w_source() {
     Present { value: r } => remote_build_source_ref_name(r: r) as String == concat("refs/remote-build/", concat(w_commit_hex, ".1763200000123"))
@@ -113,10 +106,6 @@ test fn the_source_ref_is_the_commit_and_the_clock() -> Bool {
     && match remote_build_client_source_ref(commit: w_commit(), clock: ClockUnixMillisRefused { detail: "no clock" }) { Absent => true  Present { value: _ } => false }
 }
 
-// ── WHAT ONE HOST IS SENT ──────────────────────────────────────────────────────────────────────────
-//
-// Every host is sent the whole bundle over the raw byte envelope; building and sending it runs git and is the wet
-// control's (test.claim.compute.remote_build_payload_wet_witness).
 data w_tree_hex: String = "89abcdef0123456789abcdef0123456789abcdef"
 data w_parentless_hex: String = "fedcba9876543210fedcba9876543210fedcba98"
 data w_held_hex: String = "1111111111111111111111111111111111111111"
@@ -137,16 +126,11 @@ fn w_request() -> RemoteBuildRequest? {
 }
 
 test fn the_raw_envelope_is_the_only_wire_and_its_words_carry_the_length() -> Bool {
-  // GREEN: a ready probe that advertises the raw byte envelope admits the send, and the words carry its length.
-  // RED: a ready probe that does not (the old route's held-snapshot listing) is a host that cannot serve; nothing is
-  // sent it (gunbc.compute.remote_build_client remote_build_try_host).
   remote_build_probe_accepts_raw_payload(body: join(["remote-build: ready", remote_build_raw_payload_capability()], "\n"))
     && !remote_build_probe_accepts_raw_payload(body: "snapshot one two")
     && remote_build_raw_payload_words(byte_count: 4, request_words: ["remote-build-v2", "work"]) == ["remote-build-bytes-v1", "4", "remote-build-v2", "work"]
 }
 
-// THE SNAPSHOT AND EDGE COMMITS ARE SIGNED BY THE MODELED IDENTITY, not ambient git config, and a parentless
-// snapshot carries no -p.
 test fn the_snapshot_commit_argv_carries_the_modeled_identity_and_its_parents() -> Bool {
   let parentless = remote_build_snapshot_commit_args(tree: w_tree_hex, parents: [], message: "m")
   let edge = remote_build_snapshot_commit_args(tree: w_tree_hex, parents: [w_held_hex], message: "m")
@@ -154,9 +138,6 @@ test fn the_snapshot_commit_argv_carries_the_modeled_identity_and_its_parents() 
     && edge == ["-c", concat("user.name=", compute_snapshot_author_name), "-c", concat("user.email=", compute_snapshot_author_email), "commit-tree", w_tree_hex, "-p", w_held_hex, "-m", "m"]
 }
 
-// A serving host (butch) is reached as the serving account -- the restricted compile account since the old
-// route left -- at the address its host key is anchored at; a host with no anchored row refuses rather than
-// dialing a name the network resolves.
 test fn a_roster_host_is_reached_as_the_build_account_at_its_anchored_address() -> Bool {
   match remote_build_client_target(host: operator_host_srv14) {
     SshTargetResolved { target } =>
@@ -171,9 +152,6 @@ fn w_run(results: List<RemoteBuildRequestResult>) -> RemoteBuildRun {
   RemoteBuildRan { commit: w_commit_hex, snapshot: w_commit_hex, source_ref: "refs/remote-build/x", results: results }
 }
 
-// A request result built through the ONE production constructor (remote_build_request_result_of_driven), so the
-// witness exercises the same threading production does. A request result for an OPEN window whose last WALK evidence
-// was a capacity refusal: the step holds the capacity evidence, the standing holds the accumulated open Uncertain.
 fn w_result(step: RemoteBuildStep, standing: RemoteBuildDelivery?) -> RemoteBuildRequestResult {
   remote_build_request_result_of_driven(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, driven: RemoteBuildDriven { step: step, deliveries: [], reattach: ReattachNotOpened, standing: standing, capacity: remote_build_no_capacity_wait() })
 }
@@ -182,8 +160,6 @@ fn w_open_capacity_result(host: HostIdentity, standing: RemoteBuildDelivery) -> 
   w_result(step: RemoteBuildAnswered { host: host, answer: HostCapacityFull { detail: "the host pool is full", retry: RetryHintNone } }, standing: Present { value: standing })
 }
 
-// A run is served only when every request was answered served; a work failure, a full roster or a
-// run that sent nothing is not.
 test fn a_run_is_served_only_when_every_request_was_served() -> Bool {
   let served = w_result(step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostServed { receipt: "{}" } }, standing: Absent)
   let failed = w_result(step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostWorkFailed { receipt: "{}" } }, standing: Absent)
@@ -195,9 +171,6 @@ test fn a_run_is_served_only_when_every_request_was_served() -> Bool {
     && !remote_build_run_served(r: RemoteBuildNotSent { step: "push", detail: "refused" })
 }
 
-// A NO-WINDOW result -- no re-attach ran, so the walk's own answer governs -- must render EXACTLY as it did before
-// the standing was carried: the "result" is the step (answer + attempts), with NO "standing"/"evidence" keys. A
-// no-host-available roster is the discriminating shape (side-chat review F2 round 3, point 2).
 test fn a_no_window_receipt_renders_exactly_as_before_the_standing() -> Bool {
   let full = w_result(step: RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: "srv1" as HostIdentity, answer: HostCapacityFull { detail: "full", retry: RetryHintNone } }] }, standing: Absent)
   let receipt = serialize_json(v: remote_build_run_json(r: w_run(results: [full])))
@@ -207,10 +180,6 @@ test fn a_no_window_receipt_renders_exactly_as_before_the_standing() -> Bool {
     && !receipt.contains("\"evidence\"")
 }
 
-// THE RECEIPT RECORDS THE RETRY ALLOWANCE A CAPACITY-LIMITED HOST GRANTED. HostCapacityFull.retry is read
-// in production here: the attempt JSON CI consumes carries the named delay, so "capacity limited, retry
-// allowed" reaches the caller (and the serving router that will schedule the retry) rather than a bare no.
-// RED CONTROL: drop the retry member from remote_build_attempt_json and the delay arm goes red.
 test fn the_capacity_receipt_records_the_retry_allowance() -> Bool {
   let with_delay = serialize_json(v: remote_build_attempt_json(a: RemoteBuildAttempt { host: "srv1" as HostIdentity, answer: HostCapacityFull { detail: "full", retry: retry_hint_from_delta(delay: second(count: 30)) } }))
   let no_delay = serialize_json(v: remote_build_attempt_json(a: RemoteBuildAttempt { host: "srv1" as HostIdentity, answer: HostCapacityFull { detail: "full", retry: RetryHintNone } }))
@@ -218,27 +187,14 @@ test fn the_capacity_receipt_records_the_retry_allowance() -> Bool {
   with_delay.contains("\"retry\": \"30s\"") && no_delay.contains("\"retry\": \"none\"") && !not_capacity.contains("\"retry\"")
 }
 
-// THE CLIENT'S OWN JOB ROOT, decided over supplied readback facts (the effect lives in
-// remote_build_client_job_root_decision's caller, materialize_remote_build_client_job_root). A directory the
-// running principal owns is ready; a non-directory, a foreign owner, or an unreadable principal refuses with
-// its own cause, so a fresh worktree or hosted runner whose root cannot be ensured stops AT the job-root step
-// rather than later at the multiplex step with a misleading cause. Mode is deliberately NOT consulted: the job
-// root is cargo's own target directory, created 0755 under the normal umask and left there on adopt -- the 700
-// rule belongs to the sun_path multiplex child, not this parent (gunbc.design_argument::epistemic_humility).
 fn w_job_root_ready(r: RemoteBuildClientJobRoot) -> Bool {
   match r { JobRootReady { path: _ } => true  JobRootRefused { cause: _ } => false }
 }
 
-// GREEN, and the regression the mode gate once was: an EXISTING checkout's job root -- cargo's target dir,
-// adopted unchanged at whatever mode umask gave it (0755), owned by the running principal -- is admitted,
-// because ownership is the only variable the parent's contract supports.
 test fn an_owner_owned_job_root_is_adopted() -> Bool {
   w_job_root_ready(r: remote_build_client_job_root_decision(path: "target", is_dir: true, owner: "gunbc-build", principal: Present { value: "gunbc-build" }))
 }
 
-// RED, the case the wildcard once let through: a path that is not a directory -- a regular file where the
-// root should be -- refuses AT the job-root step, because a file is never a root. This is the "root path
-// that is a regular file must refuse at the job-root step" control.
 test fn red_a_regular_file_at_the_job_root_refuses() -> Bool {
   !w_job_root_ready(r: remote_build_client_job_root_decision(path: "target", is_dir: false, owner: "gunbc-build", principal: Present { value: "gunbc-build" }))
 }
@@ -247,29 +203,14 @@ test fn red_a_foreign_job_root_owner_refuses() -> Bool {
   !w_job_root_ready(r: remote_build_client_job_root_decision(path: "target", is_dir: true, owner: "mallory", principal: Present { value: "gunbc-build" }))
 }
 
-// A principal that cannot be read is not "ours" by default -- the read fails closed, it does not pass the
-// run through unverified (gunbc.design_argument::fail_closed).
 test fn red_a_job_root_of_unreadable_principal_refuses() -> Bool {
   !w_job_root_ready(r: remote_build_client_job_root_decision(path: "target", is_dir: true, owner: "gunbc-build", principal: Absent))
 }
 
-// INHABITANCE (gunbc.design_argument::witness_one_interface, fail_closed: a real consumer green by
-// execution). The two sides the decision compares come from two REAL producers -- shell.Stat.OwnerOf
-// (`stat -c %U`, a user NAME) and shell.Id.UserName (`id -un`, that user's NAME). The hermetic controls above
-// supply matching strings, so they cannot catch the producers drifting into DIFFERENT shapes -- the defect
-// this claim exists to catch is `%U` compared against `id -u` (a numeric uid), which refuses every directory
-// the user owns because the two producers emit different representations. Running the real route over the
-// directory the client runs in -- a real directory owned by the running principal -- shows the producers
-// emit the one comparable representation the decision relies on.
 test fn the_real_readback_admits_a_directory_the_principal_owns() -> Bool {
   w_job_root_ready(r: materialize_remote_build_client_job_root(root: "."))
 }
 
-// AN OVERRAN LEG IS A CAPACITY FACT, NEVER A VERDICT ON THE CODE. The ceiling travels as std.measure's
-// Second and is projected to text only where a human reads it (review 96999); the walk moves on to the
-// next candidate because a probe that overran sent nothing (review 96994); and the CI routing class is
-// the one an unreachable host gets -- never the code-verdict class, which would mark a commit failed
-// over wall clock.
 test fn an_overran_leg_carries_its_ceiling_and_never_judges_the_code() -> Bool {
   let overran = HostLegOverran { deadline: second(count: 15) }
   remote_build_answer_word(a: overran) == "probe-leg-overran-at-15s"
@@ -277,20 +218,7 @@ test fn an_overran_leg_carries_its_ceiling_and_never_judges_the_code() -> Bool {
     && remote_build_answer_moves_on(a: overran)
 }
 
-// THE HOST PIN -- the operator's/runner's choice to send ONE request to ONE named host. These pin
-// the pure decision (gunbc.compute.remote_build.remote_build_host_pin / _pinned_candidates /
-// _pin_refusal) that remote_build_run applies before any effect; the drive then walks exactly what
-// it returns, so the route is settled here without a live socket.
-
-// THE ROUTE, asserted. The pinned host is read FROM the DISPATCH roster (its last entry), never
-// transcribed (§fail_closed). Pinning it must narrow the walk to EXACTLY that one host -- not the
-// whole roster -- so the claim is discriminating (a widening bug leaves the full roster) and a roster
-// edit changes the SUBJECT of the check, not a hard-coded expectation.
 test fn a_rostered_pin_walks_exactly_that_one_host() -> Bool {
-  // THE ROUTE, asserted with NOTHING transcribed from the tree (DESIGN §fail_closed: "a count copied
-  // from the current tree is a change detector"). The pinned host is read FROM the DISPATCH roster --
-  // its last entry -- so a roster edit changes the subject, not the expectation. Pinning it must walk
-  // EXACTLY that one host: a widening bug would leave the whole roster here, so this is discriminating.
   let roster = remote_build_serving_hosts()
   count(roster) > 0
     && match roster |> skip(n: count(roster) - 1) |> first {
@@ -307,27 +235,12 @@ test fn a_rostered_pin_walks_exactly_that_one_host() -> Bool {
        }
 }
 
-// NO PIN is the ordinary roster walk, UNCHANGED: the whole roster in order, identical to the
-// unpinned candidates the existing selection claims already rely on, and in DISPATCH-roster order.
-// Green here means the pin did not disturb the path every request without a --arg host= still takes.
-// The expected order is read FROM remote_build_serving_hosts (the roster is the authority for both
-// membership and order), never transcribed as a literal -- a roster change stays a roster fact, not
-// a witness edit.
 test fn no_pin_walks_the_whole_roster_in_order() -> Bool {
   let walked = remote_build_pinned_candidates(pin: none) |> map(c => c.host as String)
   let roster = remote_build_serving_hosts() |> map(h => h as String)
   walked == roster && count(walked) == count(roster)
 }
 
-// THE RED CONTROL. The refused host is derived as the SET DIFFERENCE of the fleet's enrolled hosts
-// (gunbc.fleet.fleet_enrollment fleet_enrollments) minus the DISPATCH roster (remote_build_serving_hosts) -- a
-// real fleet host the dispatch gate does not admit -- so no name is transcribed (§fail_closed). Until
-// 2026-12-06 the source was the serving CANDIDATE row; with srv1 and srv2 off it (gunbc.design_ruling
-// remote_build_srv1_srv2_leave_the_old_route_and_its_tailnet_grant_is_deleted_2026_12_06) every candidate is on
-// the roster, so the pin wall's real subject -- a known host off the roster -- is drawn from the fleet instead.
-// Pinning it must REFUSE, the refusal must name BOTH the refused pin AND every roster host checked (mapped
-// from the roster), and the walk must contact NOTHING: an enrolled host off the roster is never a silent
-// fall-through to the admitted roster.
 test fn an_enrolled_host_off_the_roster_pin_refuses_naming_the_pin_and_the_roster() -> Bool {
   let roster = remote_build_serving_hosts() |> map(h => h as String)
   let candidate_only = fleet_enrollments
@@ -349,9 +262,6 @@ test fn an_enrolled_host_off_the_roster_pin_refuses_naming_the_pin_and_the_roste
   }
 }
 
-// CLOSURE. A name on NEITHER roster -- a typo, a host that does not exist -- is refused the same way
-// and its pinned walk is empty, so a pin is a closed decision on the DISPATCH roster alone rather
-// than a lookup that could widen to some other host source.
 test fn an_unrostered_host_pin_is_refused_and_walks_nothing() -> Bool {
   let pin = remote_build_host_pin(text: "srv-not-a-rostered-host")
   match pin {
@@ -364,11 +274,6 @@ test fn an_unrostered_host_pin_is_refused_and_walks_nothing() -> Bool {
   }
 }
 
-// The snapshot commit carries its identity IN THE ARGV, not from the box. A runner with no git config
-// at all (GitHub-hosted runner, run 45003889136: 'empty ident name (for <runner@...>) not allowed')
-// dies in the snapshot before a byte is sent, and ambient config is also forgeable input on shared
-// boxes. The `-c user.name=` / `-c user.email=` pair rides the commit-tree invocation itself, before
-// the subcommand; this pins the shape AND the modeled values.
 test fn the_snapshot_commit_argv_carries_its_identity_not_the_box_s() -> Bool {
   snapshot_commit_tree_args(tree: "TREE", message: "msg") ==
     [
@@ -379,22 +284,6 @@ test fn the_snapshot_commit_argv_carries_its_identity_not_the_box_s() -> Bool {
   && compute_snapshot_author_email == "snapshot@compute.gunbc.invalid"
 }
 
-// ── THE DISPATCH LEG'S WALL-CLOCK CEILING ───────────────────────────────────────────────────────────
-//
-// THE CLASS THIS IS FOR, REPRODUCED 2026-11-25 (quiet-pike-440, three runs: 46 m, 1 h, 3 h of silence,
-// no receipt, no HostComputeCapacityFull). The client resolved its closure and then sat inside
-// ssh.Session.ExecPortableWords. That leg carries no ceiling at the deployed client pin: ConnectTimeout
-// bounds only the TCP connect and ServerAliveInterval x ServerAliveCountMax (60 s) bounds only a path that
-// goes DARK, and sshd answers keepalives itself -- so a remote command that is merely SILENT is never cut,
-// and there is no ssh keyword for a session's total wall time. The ceiling is armed by the runtime, at the
-// transport's declaration, from the ceiling the CALLER passes; a wait with no deadline is the defect, not a
-// configuration choice. These claims hold that the remote-build route PASSES one, that it is sized by this
-// route's own read rather than by a fleet-converge leg's, and that overrunning it refuses typed.
-//
-// Every claim here is hermetic: the ceiling authority, the wire decode and the answer routing are all pure
-// readings, so no claim goes red because a host is down, and none can pass because a host happened to answer.
-
-// A leg of THIS route, at the route's own kind, with the fleet authority's ceiling read back off it.
 fn w_route_leg(kind: FleetLegKind) -> FleetRemoteLeg? {
   match remote_build_client_target(host: "srv1" as HostIdentity) {
     SshTargetResolved { target } =>
@@ -406,9 +295,6 @@ fn w_route_leg(kind: FleetLegKind) -> FleetRemoteLeg? {
   }
 }
 
-// THE DISPATCH LEG CARRIES A WALL-CLOCK DEADLINE, and the ceiling it carries is the one the authority
-// gives its declared kind -- not a caller's guess, and never Absent. The work leg's ceiling sits above the
-// probe's because its far side builds the pushed revision before it answers.
 test fn a_remote_build_dispatch_leg_arms_a_ceiling_at_the_one_authority() -> Bool {
   let probe_ceiling = fleet_leg_wall_deadline(kind: remote_build_probe_leg_kind())
   let work_ceiling = fleet_leg_wall_deadline(kind: remote_build_work_leg_kind())
@@ -424,12 +310,6 @@ test fn a_remote_build_dispatch_leg_arms_a_ceiling_at_the_one_authority() -> Boo
     }
 }
 
-// RED CONTROL -- THE PROBE IS NOT SIZED BY A FLEET-CONVERGE PROBE. ProbeLeg's ceiling comes from a 0.26 s
-// `git rev-parse HEAD` read; the far side of a remote-build probe cannot answer at all until the serving
-// front door has resolved its own closure, read at up to 48 s wall on butch with eight probes at once
-// (resolve_entry_graph_inclusive about 44 s over 458 files, 1.65 GB resident). So the measured cold answer must sit AT OR UNDER this route's probe ceiling and STRICTLY ABOVE
-// ProbeLeg's: re-pointing the route at ProbeLeg turns every roster host into probe-leg-overran, which is
-// fail-closed and serves nothing, and this claim goes red the moment that re-point happens.
 test fn red_the_remote_build_probe_leg_is_not_sized_by_a_fleet_converge_probe() -> Bool {
   let cold_read = second_count(s: serving_probe_cold_answer_read)
   let route_ceiling = second_count(s: fleet_leg_wall_deadline(kind: remote_build_probe_leg_kind()))
@@ -437,14 +317,6 @@ test fn red_the_remote_build_probe_leg_is_not_sized_by_a_fleet_converge_probe() 
   fleet_probe_ceiling < cold_read && cold_read <= route_ceiling
 }
 
-// RED CONTROL -- THE TWO LEGS SHARE ONE STEP BUDGET, AND IT IS THE SEQUENCE THAT HAS TO FIT. A
-// candidate attempt probes, and only on a ready answer sends the request: the two legs run IN SEQUENCE
-// inside one step. Two ceilings that each fit the outer bound do not fit the pair -- probe 600 s plus
-// request 1500 s is 2100 s against a 1800 s step, and the outer bound would then kill the CLIENT before
-// the leg's own typed SessionOverran -> HostOutcomeUnknown refusal can fire: the same no-receipt failure
-// this change exists to close, rescheduled. So what is asserted is the arithmetic of the sequence, the
-// room the client owes its own step work inside the bound, and the grounding the probe's share is bought
-// with. A ceiling pair that stops fitting goes red here, not in production at minute 30.
 test fn red_the_probe_and_work_legs_fit_one_step_budget_together() -> Bool {
   let bound = second_count(s: fleet_whole_receipt_step_bound)
   let budget = second_count(s: remote_build_step_budget())
@@ -459,10 +331,6 @@ test fn red_the_probe_and_work_legs_fit_one_step_budget_together() -> Bool {
     && probe * 2 >= cold_read * 5
 }
 
-// AN OVERRUN IS A VALUE THAT CARRIES THE CEILING IT TRIPPED ON. The sink sets overran ONLY when its own
-// kill fired, so the decode -- one site, extdeps.ssh.session ssh_session_exec_outcome -- turns the wire
-// into SessionOverran{deadline}, and the route answers with a capacity fact that moves the walk on: a
-// probe sends no work, so the next candidate is still safe to try.
 test fn an_overran_probe_leg_decodes_to_its_ceiling_and_moves_the_walk_on() -> Bool {
   let ceiling = fleet_leg_wall_deadline(kind: remote_build_probe_leg_kind())
   let outcome = ssh_session_exec_outcome(
@@ -484,10 +352,6 @@ test fn an_overran_probe_leg_decodes_to_its_ceiling_and_moves_the_walk_on() -> B
   }
 }
 
-// RED CONTROL -- AN OVERRUN THAT ECHOES NO CEILING IS REFUSED, NEVER COMPLETED. A sink that killed the
-// group but lost the deadline would otherwise hand the consumer an overrun it cannot report, and the
-// route's older shape turned a killed leg into "the host answered 255" (review 96994). There is no arm
-// here that reads an exit code out of a killed leg.
 test fn red_an_overrun_that_echoes_no_ceiling_is_never_routed_as_an_answer() -> Bool {
   let outcome = ssh_session_exec_outcome(
     result: ssh_session_exec_result_from_service(
@@ -502,10 +366,6 @@ test fn red_an_overrun_that_echoes_no_ceiling_is_never_routed_as_an_answer() -> 
   }
 }
 
-// RED CONTROL -- AN OVERRUN ON THE WORK LEG REFUSES TYPED AND STOPS THE WALK. Unlike the probe, this leg
-// SENT work: a second host would be a second producer of one identity, so the refusal is final, names the
-// ceiling the authority armed, and is never routed as a verdict on the code (a commit is not failed over a
-// wall clock).
 test fn red_an_overran_work_leg_refuses_typed_and_stops_the_walk() -> Bool {
   let ceiling = fleet_leg_wall_deadline(kind: remote_build_work_leg_kind())
   let answer = HostOutcomeUnknown { detail: remote_build_work_leg_overrun_detail(deadline: ceiling) }
@@ -522,16 +382,6 @@ fn w_request_leg_wall(d: RemoteBuildWaitDeadline?, now: EpochSecs?) -> Nat {
   second_count(s: fleet_leg_wall_deadline(kind: remote_build_request_leg_kind(deadline: d, now: now)))
 }
 
-// THE REQUEST LEG LISTENS UNTIL THE REQUEST'S DEADLINE, NEVER LESS THAN THE BUILD LEG'S SHARE. A request leg's far
-// side answers when the work it accepted ends, and an overrun of it never moves the walk on -- it only re-sends to
-// the same host inside the same deadline -- so the leg's wall is the time left to that deadline. The reading this
-// replaces hung up at HostBuildLeg's share: a serve whose answer came a minute past it was re-read only after a
-// pace of two cold resolves and a second probe and request leg. Supplied values throughout: a 1000 s start, a
-// request leg sent 60 s later, an answer due 960 s after the start. RED CONTROL: arm the request leg at HostBuildLeg
-// again (the old fixed share) and the first two arms go red -- the 960 s answer falls outside the leg; drop the
-// floor and the late arm goes red -- a request near its deadline would wait less than it did; read the deadline
-// without the caller's bound and the bounded arm goes red -- a CI caller would be held past its own timeout. The
-// fleet sink arms exactly the carried wall, so the kind is not a label the transport ignores.
 test fn the_request_leg_listens_until_the_request_deadline_and_never_less_than_the_build_share() -> Bool {
   let started: EpochSecs = 1000
   let sent: EpochSecs = started + 60
@@ -555,22 +405,6 @@ test fn the_request_leg_listens_until_the_request_deadline_and_never_less_than_t
     }
 }
 
-// ── THE CALL `gunbc run --arg` MAKES: EVERY CLIENT CLI, REQUIRED ARGS ONLY ───────────────────────
-//
-// WHY THESE ARE EXECUTED AND NOT MERELY WRITTEN: the two shape authorities on a call -- the compile
-// seam and the interpreter -- disagree about which parameters are required, and either can sit green
-// while the other refuses the route, so a call only the seam ever checked would pass here with ctrl's
-// route broken. Each CLI is therefore called the way argv calls it, both optionals omitted, and the
-// ANSWER is inspected: refused by the input it carries, at its own first gate (entry admission,
-// target-pattern parse, gate-row lookup), before any snapshot, tree listing, push, connection or receipt
-// write -- which is also why `worktree` names a path that does not exist, so that a refusal ever
-// reordered behind the snapshot still cannot reach a serving host or a key.
-//
-// THE RED IS THE INTERPRETER'S OWN: drop a `= none` and these stop being calls, and the claim run fails
-// with the interpreter's contract refusal -- no arm here models that error to catch it.
-//
-// THE ONE CLIENT VERB LEFT, callable with only its required arguments; the gate and test verbs left with the old
-// route (gunbc.design_ruling remote_build_old_route_retirement_and_srv3_srv4_restricted_compile_operator_approved_2026_12_04).
 test fn the_client_clis_are_callable_with_only_their_required_args() -> Bool {
   let nowhere = "/nonexistent.remote-build-client-cli-witness"
   match remote_compile_cli(worktree: nowhere, entry: "not-a-dag-entry.dag", receipt_path: nowhere) {
@@ -580,11 +414,6 @@ test fn the_client_clis_are_callable_with_only_their_required_args() -> Bool {
   }
 }
 
-// `gunbc remote` OFFERS COMPILE AND TEST AND REFUSES EVERY OTHER WORD BEFORE ANY EFFECT (its dispatch, below the entry's receipt write). The compile subject is
-// malformed, so that run stops at remote_compile_cli's own first refusal -- which proves the word reached it
-// -- before a snapshot or a host is touched; the test word's routing is test.claim.compute.remote_test_client_witness
-// the_remote_verb_routes_test_to_the_remote_test. `gate` is the discriminating red: the verb must refuse it with its
-// own reason.
 test fn the_remote_verb_offers_compile_and_test_only() -> Bool {
   let nowhere = "/nonexistent.remote-build-client-cli-witness"
   let compile = remote_build_operator_cli_dispatch(operation: "compile", target: "not-a-dag-entry.dag", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
@@ -607,9 +436,6 @@ test fn the_remote_verb_offers_compile_and_test_only() -> Bool {
     }
 }
 
-// A REFUSAL BEFORE SENDING STILL LEAVES THE LAUNCHER A RECEIPT, in the client's own document shape: not
-// served, refused at the arguments, the reason carried unchanged and nothing sent. The entry's write of it
-// is a host effect claims cannot run; `gunbc remote test x` from a worktree root is that route executed.
 test fn a_refusal_before_sending_has_a_not_sent_receipt() -> Bool {
   let d = remote_build_operator_cli_not_sent_document(reason: "gunbc remote: OPERATION must be compile or test; got deploy")
   string_contains(s: d, pattern: "\"served\": false")
@@ -617,17 +443,12 @@ test fn a_refusal_before_sending_has_a_not_sent_receipt() -> Bool {
     && string_contains(s: d, pattern: "OPERATION must be compile or test; got deploy")
 }
 
-// ON THE VERB, AN OPTION THE CALLER DID NOT GIVE IS ABSENT. The launcher hands it over as "", so "" must
-// read as absent (an omitted --host walks the roster), while any other text is carried unchanged -- a
-// wrong host name still reaches remote_build_host_pin and refuses there.
 test fn the_remote_verb_reads_an_empty_option_as_absent() -> Bool {
   remote_build_cli_text_option(text: "") == none
     && remote_build_cli_text_option(text: "srv3") == Present { value: "srv3" }
     && remote_build_cli_text_option(text: " ") == Present { value: " " }
 }
 
-// THE KEY WITH NO identity_file: the variable when it names one, else the operator's copy under HOME, else
-// no path at all. A blank variable is not a key path and falls through rather than naming "".
 test fn the_key_path_prefers_the_variable_then_home() -> Bool {
   let session = "/session-home/.config/ctrl/remote-build/id_ed25519"
   remote_build_client_identity_file_of(named: Present { value: session }, home: Present { value: "/home/op" }) == Present { value: session as NonEmptyStr }
@@ -637,11 +458,6 @@ test fn the_key_path_prefers_the_variable_then_home() -> Bool {
     && remote_build_client_identity_file_of(named: Present { value: "" }, home: Present { value: "" }) == none
 }
 
-// AN OMITTED HOST AND AN EMPTY ONE ARE DIFFERENT CALLS, and only one of them walks the roster:
-// `--arg host=` is not "no pin", it is a pin named "" -- which `remote_build_host_pin` refuses as off-roster rather than widening to the roster, because
-// widening a pin the caller spelled is exactly the silent broadening this route refuses everywhere.
-// Absent is reachable only through the default above, so this pair is the other half of the claim
-// above: the default must mean Absent, and the empty text must NOT.
 test fn an_omitted_host_walks_the_roster_while_an_empty_one_refuses() -> Bool {
   match remote_build_host_pin(text: none) {
     Absent => true
@@ -655,32 +471,17 @@ test fn an_omitted_host_walks_the_roster_while_an_empty_one_refuses() -> Bool {
 }
 
 
-// ── THE RE-ATTACH WINDOW (gunbc.design_ruling remote_build_work_outlives_its_client_2026_11_30) ───────
-
-// THE CLIENT'S WHOLE WAIT IS ONE DEADLINE: the seat's term plus the same pre-seat budget the host's start-by bound
-// spends, and a re-send is admitted only while a whole attempt -- its probe leg and its request leg, the one budget
-// an attempt spends -- still fits before it. RED CONTROL: size the window at one request leg (the reading this
-// replaced, where the client's patience WAS the work's term) and the first arm goes red; admit a re-send when only
-// its request leg fits (the first cut of this window) and the last arm goes red -- that re-send's probe could carry
-// it past the deadline, past a bounded caller's timeout or past the lease.
 test fn the_client_waits_one_deadline_the_seat_term_plus_the_pre_seat_budget() -> Bool {
   let window = second_count(s: remote_build_reattach_window())
   let leg = second_count(s: remote_build_step_budget()) as Int
   let deadline = remote_build_reattach_deadline(started: 1000)
   window == compute_reservation_term_seconds + second_count(s: remote_build_pre_seat_budget())
-    // The budget is the time rule's client request ceiling for today's facts (gunbc.design_ruling
-    // restricted_compile_time_limits_are_a_rule_2026_12_07), the value setup renders into each host's forced command.
     && second_count(s: remote_build_pre_seat_budget()) == 2135
     && deadline == 1000 + (window as Int)
     && remote_build_resend_admitted(now: deadline - leg, deadline: deadline)
     && !remote_build_resend_admitted(now: deadline - leg + 1, deadline: deadline)
 }
 
-// THE PACE IS ONE RE-SEND'S HOST COST, DERIVED, AND THE LOOP IS VISIBLY FINITE. Each re-send costs the host the probe
-// leg's cold answer and then the request leg's span before it reserves capacity, so re-sends are spaced by the sum of
-// those two readings; the loop's bound is the number of such intervals the window holds. RED CONTROL: pace at either
-// reading alone, at two probe reads (the pace before the front door), or at any literal below the sum, and the first
-// arm goes red; bound the loop by anything the window does not hold and the second does.
 test fn the_resend_pace_is_one_resends_host_cost_and_the_loop_is_bounded_by_the_window() -> Bool {
   let interval = second_count(s: remote_build_reattach_interval())
   interval == second_count(s: serving_probe_cold_answer_read) + second_count(s: serving_request_pre_reservation_read)
@@ -688,13 +489,6 @@ test fn the_resend_pace_is_one_resends_host_cost_and_the_loop_is_bounded_by_the_
     && remote_build_reattach_rounds() > 0
 }
 
-// THE WINDOW OPENS ONLY WHERE THE WORK MAY STILL BE RUNNING, AND IT NEVER CHANGES WHAT THE WALK DOES. An unread request
-// leg and an identity in flight open it; a served answer, a work failure and a refusal the request caused do not.
-// Inside the window a full pool is read as still waiting -- the door admits against the ledger before the provider can
-// see this request's own producer lease -- and counted; outside it a full pool still moves the walk on. RED CONTROL:
-// open the window on HostWorkFailed and a failure is re-sent until the deadline; read capacity-full as settled and
-// the first re-send behind this request's own work ends the wait; make capacity-full final for the walk and a full
-// first host stops the roster: each goes red.
 test fn the_window_opens_only_where_the_work_may_run_and_reads_capacity_full_as_waiting() -> Bool {
   let full = HostCapacityFull { detail: "full", retry: RetryHintNone }
   remote_build_reattach_opens(a: HostOutcomeUnknown { detail: "leg overran" })
@@ -709,22 +503,10 @@ test fn the_window_opens_only_where_the_work_may_run_and_reads_capacity_full_as_
     && remote_build_answer_moves_on(a: full)
 }
 
-// THE ONE HERMETIC FLEET CONTEXT for the re-attach loop controls. The loop takes a FleetSshExecutionContext but
-// the window-expired exit (remaining == 0) contacts no host, so the context is only carried through; it is
-// sealed the one sanctioned way (the shared fixture, whose admit list names this helper), never resealed here.
 fn w_reattach_hermetic_context() -> FleetSshExecutionContext? {
   fleet_ssh_execution_context_hermetic_witness_fixture()
 }
 
-// ── CONTROL (RED B, side-chat review F2 + addendum: the window-expiry red, driven through the production loop) ──
-// The effect went Uncertain (the request leg's reply was lost); a re-send came back HostCapacityFull (which,
-// OUTSIDE a window, is proven-not-sent and moves the walk on); then the window expired. The window must hand back
-// the OPEN standing, not the accumulated capacity answer, so the walk's following resend decision refuses to go to
-// another host (a second host would be a second producer of one identity). This drives the real
-// remote_build_reattach_loop (remaining == 0 -> the spent exit) and asserts the RETURNED standing AND that decision
-// -- not an internal carrier value. Pre-fix the spent exit returned `answer: last` (HostCapacityFull), whose
-// delivery is ProvenNotSent, so may_resend was true and the walk moved on. It is discriminating: the last EVIDENCE
-// answer alone would move the walk on (asserted true below); only reading the standing stops it.
 test fn a_window_that_spent_with_the_effect_open_never_moves_the_walk_to_another_host() -> Bool {
   let started: EpochSecs = 1000
   let open = remote_build_delivery_of(a: HostOutcomeUnknown { detail: "the request leg's reply was lost" })
@@ -745,20 +527,10 @@ test fn a_window_that_spent_with_the_effect_open_never_moves_the_walk_to_another
                 last: capacity, open: open,
                 resends: 2, capacity_full: 1, deliveries: [], remaining: 0,
               )
-              // The standing the loop hands back is still the open Uncertain -- not the capacity answer.
               (match waited.standing { Uncertain { cause: _ } => true  _ => false })
                 && is_open(d: waited.standing)
-                // No second host: the standing carries no resend licence, even though the last evidence answer is
-                // a capacity refusal (which the walk reads as proven-not-sent).
                 && !may_resend_non_idempotent(d: waited.standing)
-                // DISCRIMINATING: the last evidence answer alone WOULD move the walk on (proven-not-sent), so the
-                // only thing that stops it is reading the standing, not the answer. Pre-fix, the walk used the
-                // answer and moved on -- this is what the fix deletes.
                 && remote_build_answer_moves_on(a: waited.answer)
-                // ── THE OUTER BOUNDARY (side-chat review F2 round 2): the request result and its receipt, not the
-                // loop's internals. The result carries the standing; its authoritative answer is NONE (open), it is
-                // not served, and the receipt renders the standing (open) as the result with the capacity answer only
-                // as evidence -- pre-fix the result WAS the capacity answer, which reads as a re-sendable refusal.
                 && (match remote_build_result_answer(x: w_open_capacity_result(host: candidate.host, standing: waited.standing)) {
                      Absent => true
                      Present { value: _ } => false
@@ -773,8 +545,6 @@ test fn a_window_that_spent_with_the_effect_open_never_moves_the_walk_to_another
   }
 }
 
-// THE RECEIPT SHOWS HOW MANY RE-SENDS WERE MADE AND HOW MANY A FULL POOL ANSWERED, so a capacity-full answer read as
-// "still waiting" is never invisible. RED CONTROL: drop either count from the receipt and this goes red.
 test fn the_receipt_counts_resends_and_capacity_full_answers() -> Bool {
   let settled = serialize_json(v: remote_build_reattach_json(r: ReattachSettledBy { resends: 3, capacity_full: 1 }))
   let spent = serialize_json(v: remote_build_reattach_json(r: ReattachWindowSpent { resends: 2, capacity_full: 0, bound_by: WaitBoundBySeatTerm, attach: RemoteBuildAttachKey { tree: w_commit(), host: "srv4" as HostIdentity } }))
@@ -784,14 +554,6 @@ test fn the_receipt_counts_resends_and_capacity_full_answers() -> Bool {
     && none_opened.contains("\"window\": \"not-opened\"")
 }
 
-// A BOUNDED CALLER ENDS AT ITS OWN BOUND, WITH A RECEIPT. A caller inside a timeout declares how long it may wait;
-// the wait ends at the earlier of that and the seat window, and a re-send is not even planned unless the pace and a
-// whole leg fit first -- so a walk that used its leg budget returns at once, not one pace later. The receipt says
-// the caller's bound ended it and names the tree and host a later call re-sends with. An unbounded caller keeps the
-// whole window, and a caller bound longer than the window does not lengthen it. RED CONTROL: drop the caller from
-// remote_build_wait_deadline (always the seat window) and the first arm goes red -- a bounded CI step would wait
-// past its job timeout and be killed with no receipt; plan the re-send after the pace instead of before and the
-// third arm goes red.
 test fn a_bounded_caller_ends_at_its_bound_with_a_receipt() -> Bool {
   let started: EpochSecs = 1000
   let window = second_count(s: remote_build_reattach_window()) as Int
@@ -808,12 +570,6 @@ test fn a_bounded_caller_ends_at_its_bound_with_a_receipt() -> Bool {
     && receipt.contains(concat("\"attach_tree\": \"", w_commit_hex)) && receipt.contains("\"attach_host\": \"srv3\"")
 }
 
-// A BOUNDED CALLER'S BOUND COVERS THE FIRST SEND. Before an operation is sent at all, one attempt per candidate must
-// fit before the caller's deadline; a caller whose bound cannot hold that is sent nothing and receives a typed
-// receipt saying so, rather than a walk that runs past its bound and is killed. An unbounded caller is never refused
-// here, a bound that holds exactly one attempt per candidate is admitted, and two candidates need two attempts. RED
-// CONTROL: return Absent whenever a caller is present (the reading where the bound capped only the wait after the
-// walk) and the second arm goes red; size the need at one attempt regardless of candidates and the fifth arm does.
 test fn a_caller_bound_too_short_for_one_attempt_sends_nothing_and_says_so() -> Bool {
   let attempt = second_count(s: remote_build_step_budget()) as Int
   let unbounded = match remote_build_walk_refusal(now: Present { value: 1000 }, caller: none, candidates: 1) { Absent => true  Present { value: _ } => false }
@@ -834,10 +590,6 @@ test fn a_caller_bound_too_short_for_one_attempt_sends_nothing_and_says_so() -> 
   }
 }
 
-// THE CALLER'S BOUND IS NEVER DROPPED. A wait_bound that is not a positive whole number of seconds refuses before any
-// effect, and a declared bound the client cannot place on its clock refuses the run -- either read as "no bound"
-// would be the silent kill the bound exists to prevent. RED CONTROL: read an unparseable bound as unbounded, or an
-// unplaceable one as no deadline, and this goes red.
 test fn a_wait_bound_that_cannot_be_honoured_refuses_rather_than_being_dropped() -> Bool {
   let refused_zero = match remote_build_cli_wait_bound(text: Present { value: "0" }) { CliWaitBoundRefused { text: _ } => true  _ => false }
   let refused_word = match remote_build_cli_wait_bound(text: Present { value: "soon" }) { CliWaitBoundRefused { text: _ } => true  _ => false }
@@ -853,12 +605,6 @@ test fn a_wait_bound_that_cannot_be_honoured_refuses_rather_than_being_dropped()
   refused_zero && refused_word && refused_negative && bounded && unbounded && unplaceable && placed && none_declared
 }
 
-// ── A RESTRICTED HOST IS OFFERED ONLY WHAT ITS DOOR SERVES ─────────────────────────────────────────────
-//
-// The client asks the restricted door's own predicate of the words it would send, before it touches the host. The
-// claim asserts the ROUTE, not only the answer: the words the client judged are the words the door judges, so for
-// each request below the client's verdict and the door's verdict over the same raw envelope agree.
-// A compile over a named isolation profile: shared-os, or one carrying a guarantee no route serves any more.
 fn w_route_request(dedicated: Bool) -> RemoteBuildRequest? {
   match w_request() {
     Absent => none
@@ -886,9 +632,6 @@ fn w_client_offers(r: RemoteBuildRequest, host: HostIdentity) -> Bool {
   }
 }
 
-// GREEN: the one-entry compile over shared-os, and a hermetic claim run of one module, are offered to the restricted
-// host, and its door serves each. RED: a compile over a dedicated-kernel profile is not offered there, and its door
-// would refuse it.
 fn w_claims_of(r: RemoteBuildRequest) -> RemoteBuildRequest {
   RemoteBuildRequest {
     snapshot: r.snapshot, source: r.source,
@@ -897,11 +640,6 @@ fn w_claims_of(r: RemoteBuildRequest) -> RemoteBuildRequest {
   }
 }
 
-// RED: A HOST IN ITS MEASURING STANDING IS NOT OFFERED TO A CLIENT, even when it stands on the restricted row and the
-// request is one its door would serve (gunbc.design_ruling remote_build_x86_time_rule_measure_first_operator_approved_2026_12_12).
-// ken's real standing is measuring (its architecture's work is unread); the row it would be on is supplied, since the
-// cutover row may not name it. GREEN: an aarch64 host on its real standing, supplied the same way, is offered the
-// same request, and ken off the row is answered by its door as before.
 test fn a_host_in_its_measuring_standing_is_not_offered_to_a_client() -> Bool {
   match w_route_request(dedicated: false) {
     Absent => false
@@ -934,10 +672,6 @@ test fn a_restricted_host_is_offered_exactly_what_its_door_serves() -> Bool {
   }
 }
 
-// THE ROUTE REFUSAL MOVES THE WALK ON; A REQUEST'S OWN REFUSAL STILL SETTLES IT. A host whose route does not serve
-// the request says nothing about the next host, so the next candidate is tried. A refusal the request caused is
-// unchanged: every host on one contract would refuse the same words, so it settles the walk where it was given. RED:
-// treating the route refusal as the request's own fault would stop the walk at the restricted host.
 test fn a_route_refusal_moves_the_walk_on_and_a_request_refusal_settles_it() -> Bool {
   let roster = remote_build_pinned_candidates(pin: none)
   let candidates = concat(roster |> filter(c => c.host == operator_host_srv14), roster |> filter(c => c.host == operator_host_srv4))
@@ -955,12 +689,6 @@ test fn a_route_refusal_moves_the_walk_on_and_a_request_refusal_settles_it() -> 
        }
 }
 
-// ── THE CAPACITY WAIT (gunbc.design_ruling remote_build_client_waits_on_the_retry_hint_operator_approved_2026_12_12) ──
-
-// THE ANSWER A FULL HOST ACTUALLY GIVES, through the real route: the host's own mint of a capacity-limited answer
-// (remote_build_serve_answer over remote_build_capacity_body, the shape both the door's pool-full refusal and the
-// request path's wait-bound refusal send), read by the client's own reader (remote_build_answer_from_exit) for the
-// exit code that ending carries. The claims below that supply hand-built answers are reading this shape.
 fn w_full_host_answer(retry_after: Second) -> RemoteBuildHostAnswer {
   match remote_build_serve_answer(ending: ServeHostFull, text: remote_build_capacity_body(retry_after: retry_after, detail: "remote-build: the seat pool is full")) {
     CliWirePrintable { bytes, exit: _ } => remote_build_answer_from_exit(exit_code: remote_build_serve_exit_code(e: ServeHostFull), stdout: bytes, stderr: "")
@@ -988,7 +716,6 @@ fn w_wake_for(retry: RetryHint) -> Int {
   w_wake(w: w_first_round(attempts: [RemoteBuildAttempt { host: operator_host_srv14, answer: w_full(retry: retry) }]))
 }
 
-// A first walk (no rounds waited yet) whose attempts are these answers, decided at 1000 with ample room.
 fn w_first_round(attempts: List<RemoteBuildAttempt>) -> RemoteBuildCapacityWait {
   remote_build_capacity_wait(step: RemoteBuildNoHostAvailable { attempts: attempts }, carried: [], excluded: [], now: Present { value: 1000 }, deadline: Present { value: 1000 + 100000 }, waits: 0)
 }
@@ -1015,11 +742,6 @@ fn w_excluded_unreadable(w: RemoteBuildCapacityWait) -> List<String> {
   xs |> filter(x => match x.cause { ExcludedHintUnreadable { detail: _ } => true  _ => false }) |> map(x => x.host as String)
 }
 
-// A FULL ROSTER IS WAITED ON AND WALKED AGAIN, WHERE IT USED TO END THE REQUEST. The step is the walk's own
-// (remote_build_next_step over the pinned roster, with the answer a full host really sends), and the decision admits
-// another round at that host. ROUTE, NOT ONLY ANSWER: with the floor the doors name today the host's not-before is
-// the client's pace (the host's 30 s is below it); with an allowance above the pace it IS that allowance -- so the
-// host's own hint was read. RED CONTROL: on main a walk that ended no-host-available was the request's final answer.
 test fn a_full_roster_now_waits_on_the_hosts_allowance_and_walks_again() -> Bool {
   let candidates = remote_build_pinned_candidates(pin: Present { value: PinRostered { host: operator_host_srv14 } })
   let pace = second_count(s: remote_build_reattach_interval()) as Int
@@ -1030,12 +752,6 @@ test fn a_full_roster_now_waits_on_the_hosts_allowance_and_walks_again() -> Bool
     && w_wake(w: w_decide_at(step: above, d: 101000)) == 1000 + 900
 }
 
-// (a) EACH HOST'S ALLOWANCE BINDS THAT HOST: A asks 3,600 s, B asks 600 s, both full. The client wakes at B's instant
-// and the next round asks ONLY B; A keeps its own instant, so it is not asked before 3,600 s. Carried into round two
-// (B full again at 600 s), A is still not eligible at B's next instant; at A's instant both are. The candidates the
-// loop walks are the roster's own, filtered to the eligible hosts. RED CONTROL: drop the eligibility filter
-// (remote_build_hosts_eligible_at) and round two contacts A at 600 s -- the first arm goes red; take the earliest
-// instant for everyone (the shape this replaced) and so does the second.
 test fn red_round_two_asks_only_the_hosts_whose_own_allowance_has_passed() -> Bool {
   let a = operator_host_srv14
   let b = operator_host_srv4
@@ -1052,9 +768,6 @@ test fn red_round_two_asks_only_the_hosts_whose_own_allowance_has_passed() -> Bo
     && remote_build_hosts_eligible_at(waiting: waiting, at: 4600) |> map(h => h as String) == [a as String, b as String]
 }
 
-// (b) AN UNREADABLE ALLOWANCE EXCLUDES THAT HOST AND SAYS SO: A's allowance cannot be read, B asks 600 s. Round two
-// asks only B, and A is recorded as excluded with its cause, on the receipt. RED CONTROL: give an unreadable host the
-// pace (read it as none) and A is asked again -- the first arm goes red; drop the exclusion and the receipt arm does.
 test fn red_an_unreadable_allowance_excludes_that_host_with_its_cause() -> Bool {
   let a = operator_host_srv14
   let b = operator_host_srv4
@@ -1066,11 +779,6 @@ test fn red_an_unreadable_allowance_excludes_that_host_with_its_cause() -> Bool 
     && receipt.contains("\"cause\": \"hint-unreadable\"") && receipt.contains(join(["\"host\": \"", a as String, "\""], ""))
 }
 
-// (c) WITH NO USABLE ALLOWANCE LEFT THE WAIT REFUSES, TYPED. Both full hosts' allowances unreadable: no host is
-// eligible, the wait ends CapacityWaitHintUnreadable and both are excluded. And in a later round, when the one host
-// asked again answers without allowing a retry and nobody else is waiting, it ends CapacityWaitNoHostEligible naming
-// that host as not capacity-limited. RED CONTROL: treat an unreadable allowance as none and the first arm goes red (a
-// wait on hosts that named no bound); end a later round as NotOffered and the second goes red (the exclusion vanishes).
 test fn red_with_no_usable_allowance_left_the_wait_refuses_typed() -> Bool {
   let a = operator_host_srv14
   let b = operator_host_srv4
@@ -1084,10 +792,6 @@ test fn red_with_no_usable_allowance_left_the_wait_refuses_typed() -> Bool {
        }
 }
 
-// (d) THE BOUND: a round is placed only when its wake instant plus one attempt at each host it will walk fits before
-// the deadline; at exactly that room it waits, one second less ends CapacityWaitBoundSpent naming the wait, and two
-// eligible hosts need two attempts' budget. RED CONTROL: judge the fit on the wake alone, or on one attempt regardless
-// of how many hosts are eligible, and the second or fourth arm goes red.
 test fn red_a_wait_that_would_cross_the_wait_bound_ends_bound_spent() -> Bool {
   let pace = second_count(s: remote_build_reattach_interval()) as Int
   let attempt = second_count(s: remote_build_step_budget()) as Int
@@ -1103,9 +807,6 @@ test fn red_a_wait_that_would_cross_the_wait_bound_ends_bound_spent() -> Bool {
     && match w_decide_at(step: two, d: exact) { CapacityWaitEnds { ending: CapacityWaitBoundSpent { wait: _, detail: _ }, excluded: _ } => true  _ => false }
 }
 
-// (d) THE PACE: no host is asked again sooner than the client's re-send pace after its answer. A zero allowance, the
-// doors' 30 s floor and no allowance at all each wait the pace; an allowance one second above it waits that. RED
-// CONTROL: take the host's allowance alone and the first two arms go red (a client re-walking every 30 s).
 test fn red_no_capacity_wait_is_shorter_than_the_resend_pace() -> Bool {
   let pace = second_count(s: remote_build_reattach_interval())
   w_wake_for(retry: w_seconds(n: 0)) == 1000 + (pace as Int)
@@ -1114,9 +815,6 @@ test fn red_no_capacity_wait_is_shorter_than_the_resend_pace() -> Bool {
     && w_wake_for(retry: w_seconds(n: pace + 1)) == 1000 + ((pace + 1) as Int)
 }
 
-// ONLY A CAPACITY ANSWER OFFERS A WAIT. A first walk no host answered full (here: route refusals only) and a walk that
-// settled are the request's answer, exactly as before, with no exclusions; and with no clock no wait is placed. RED
-// CONTROL: offer the wait on any no-host-available walk and the first arm goes red.
 test fn only_a_capacity_answer_offers_a_wait_and_an_unread_clock_ends_it_typed() -> Bool {
   let not_served = w_first_round(attempts: [RemoteBuildAttempt { host: operator_host_srv14, answer: HostRouteDoesNotServe { detail: "words" } }])
   let settled = remote_build_capacity_wait(step: RemoteBuildAnswered { host: operator_host_srv14, answer: HostServed { receipt: "{}" } }, carried: [], excluded: [], now: Present { value: 1000 }, deadline: Present { value: 101000 }, waits: 0)
@@ -1126,9 +824,6 @@ test fn only_a_capacity_answer_offers_a_wait_and_an_unread_clock_ends_it_typed()
     && match unclocked { CapacityWaitEnds { ending: CapacityWaitUnclocked, excluded: _ } => true  _ => false }
 }
 
-// THE RECEIPT CARRIES THE WAIT ONLY WHEN A HOST ANSWERED FULL. A request with no capacity answer renders exactly as
-// before this change (no capacity_wait key); a full roster whose wait crossed the bound names its ending and waits.
-// RED CONTROL: render the member unconditionally and the first arm goes red; drop it and the second goes red.
 test fn the_receipt_names_the_capacity_wait_only_when_a_host_answered_full() -> Bool {
   let full = RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: operator_host_srv14, answer: w_full(retry: RetryHintNone) }] }
   let quiet = remote_build_request_result_of_driven(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, driven: RemoteBuildDriven { step: full, deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: remote_build_no_capacity_wait() })

@@ -47,88 +47,24 @@ import gunbc.repo.repo_self_warning_policy { repo_self_warning_denial_rustflags 
 import v2.extdeps.languages.rust { rust_emit_host_cargo_manifest }
 import v2.std.text { string_eq, string_replace, string_split }
 
-// THE REALIZATION STEP OF THE NATIVE TEST VERDICT ROUTE (gunbc.plans.demand_engine_program D15(b),(d),(f);
-// roadmap node native-test-verdict-realization, first slice). It does four things and nothing else.
-//
-// 1. RUNS THE DOOR. The Rust comes from the v2-native CLI (`emit --entry <module> --source-root <dir>...
-//    --target rust`) as a subprocess, and is read back through the emission codec's PARSE direction
-//    (extdeps.languages.json.parse over the shape v2.compiler.self_host.closure_emission renders). This
-//    module emits no Rust of its own and restates none: the bytes it hands to cargo are the door's
-//    `emitted` strings, byte for byte, written to `src/<stem>_emitted.rs`.
-// 2. WRITES THE CARGO TEST TARGET AND THE FN ROSTER TOGETHER. ONE write list carries Cargo.toml, the
-//    lib.rs declaring the packaged modules, one verbatim emitted file per member, the test-carrying file
-//    for the subject module, and `native-emitted-fn-manifest.json` -- the roster minted by
-//    mint_native_module_emitted_fn_manifest in this same step. Nothing is written unless the roster
-//    admitted, and no `#[test]` exists for a test the roster does not bind.
-// 3. RUNS `cargo test` ONCE. The verdict is what cargo answers per emitted fn, normalized back to its test
-//    through the roster (D15(f)). Every `#[test]` body written here is `assert!(super::<test>());`: it
-//    calls the emitted function and binds the Bool it returns. It states no expectation, so there is no
-//    second evaluator beside the emitted code (D15(b)) and no interpreter judgment anywhere near a verdict
-//    (gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12).
-// 4. BINDS EACH RESULT. Each cargo line becomes a NativeTestVerdictReceipt under the test's semantic
-//    EvaluationIdentity and the crate's RealizationProductIdentity, whose generator axis is the DIGEST OF
-//    THE V2 DOOR BINARY ITSELF -- so no interpreter verdict and no seed-emitted product answers under it.
-//
-// WHERE EVERY IDENTITY COMES FROM. Each axis is the digest of an OBSERVED fact -- the door's argv, the door
-// binary's sha256 as the host reports it, `cargo --version`, the compiler tree's revision, the acquired
-// member roster, the emitted bytes themselves -- or of a text composed from them here. A caller supplies no
-// identity, no verdict and no Rust. The caller's only subject input is WHICH test and which reached
-// declarations (NativeTestSubjectPlan), and every name is checked against the door's own bytes: a name whose
-// `fn <name>` is not in the emitted text of the named module refuses rather than being believed.
-//
-// GRAIN, stated rather than assumed (D15(d)). The door emits at MODULE grain, so packaged declarations and
-// reached declarations are digested at the grain the artifact actually carries: one digest per packaged
-// member module, over that module's exact emitted bytes. DECLARED FRONTIER: these two axes move to
-// declaration grain when the closure carrier names declarations instead of members. TRIGGER: the carrier
-// grows a declaration list.
-//
-// COVERAGE OF THE SUBJECT MODULE'S TESTS. The door's carrier does not record which members were `test fn`,
-// so this step cannot enumerate a module's tests from the emission; the plan set is what the caller declares
-// and every row is grounded in the emitted bytes above. What the step CAN do is refuse a row that binds
-// nothing: module_source_declares_all_tests reads the module's SOURCE from disk and requires every planned
-// name to be a fn the source declares (Absent when the source cannot be read), and source_test_fn_count
-// states the module's `test fn` population for the claim that requires the roster to cover it in full -- the
-// equality the subject pair restores, whose fns are plain `fn` today because the CLI's entry route refuses a
-// `test fn` entry. DECLARED FRONTIER: the checks move onto the emission itself once the closure carrier
-// records test markers per member (v2.compiler.test_marker_capture).
-//
-// HOST-EFFECT MODULE (Filesystem.Write, shell subprocesses): it executes only on a wet run, never in the
-// hermetic envelope, for the reason v2.workflow.dag_acceptance_rustc gives -- the same route as
-// v2.compiler.self_host.direct_rust_door_written_compile. Its claims carry `ReadsLiveTree`.
 
 data realization_line_char: Char = 10
 data realization_dot_char: Char = 46
 data realization_colon_char: Char = 58
 data realization_space_char: Char = 32
 
-// ---------------------------------------------------------------------------
-// 1. THE DOOR'S ANSWER, READ BACK THROUGH ITS CODEC'S PARSE DIRECTION
 
-// One member the door EMITTED: its dotted module name, the Rust it wrote for it verbatim, and WHICH
-// CLOSURE MEMBERS that Rust's own source references. The reference rows are the emitter's resolved
-// references, rendered by v2.compiler.self_host.closure_emission `closure_member_emission_json` from the
-// tree the member was emitted from (v2.compiler.reference_closure reference_closure_references) and read
-// back here through the same codec -- never a scan of the emitted text, which reads the output's accidents
-// instead of what the member asked for. They are what lets this step package ONE subject with the Rust it
-// actually reaches, instead of the whole acquired closure.
 type EmittedMember {
   module: NonEmptyStr
   emitted: NonEmptyStr
   references: List<NonEmptyStr>
 }
 
-// One member the door REFUSED: its identity and its fatal reason. A refusal is a fact about the closure and
-// not yet a fact about the subject: `package_for_subjects` below decides whether the subject reached it.
 type RefusedDoorMember {
   module: NonEmptyStr
   reason: String
 }
 
-// THE DOOR'S ANSWER as its own codec renders it. A member the door refused is CARRIED AND NAMED, not
-// dropped: this step writes no Cargo target for a member its subject reaches (fail-closed,
-// gunbc.design_argument::fail_closed), and a refused member the subject never reached is recorded in the
-// receipt -- counted and named by identity -- so what ran is exactly what the verdict claims ran, and the
-// receipt never reads wider than the crate.
 type DoorEmission
   = DoorEmissionParsed {
       entry: NonEmptyStr,
@@ -162,10 +98,6 @@ fn door_row_emitted(row: JsonValue) -> Optional<String> {
   }
 }
 
-// THE PARSE. A door that exited 0 but printed something the codec cannot read is a refusal, never an empty
-// closure; a refused member is a refusal carrying that member and its fatal reason; and a row rendering
-// neither `emitted` nor `refused` carries no fact at all, so the emission is unreadable rather than short
-// by one member -- a crate missing one member's Rust would otherwise compile against nothing.
 fn parse_door_emission(text: String) -> DoorEmission {
   match parse_json_document(s: text) {
     JsonDocumentUnreadable { gap: g } =>
@@ -177,9 +109,6 @@ fn parse_door_emission(text: String) -> DoorEmission {
             FieldRead { value: names } =>
               match json_field(obj: doc, key: "modules") {
                 FieldRead { value: JsonArray { elements: rows } } => door_emission_of_rows(entry: entry, names: names, rows: rows)
-                // A `modules` key holding anything but the array of member rows carries no roster: a scalar
-                // or an object there is a door speaking a different shape, and reading it as "no members"
-                // would package a crate whose members were never emitted.
                 FieldRead { value: _ } =>
                   DoorEmissionUnreadable { cause: "the document's modules key is not an array of member rows" }
                 FieldAbsent => DoorEmissionUnreadable { cause: "the document names no modules" }
@@ -194,9 +123,6 @@ fn parse_door_emission(text: String) -> DoorEmission {
   }
 }
 
-// The reference rows of an emitted member. An emitted row that names NO `references` key is not a row that
-// references nothing -- referencing nothing renders `references: []` -- so its absence is unreadable, never
-// empty: a door that does not report what a member reaches cannot be packaged by reach.
 fn door_row_references(row: JsonValue) -> Optional<List<String>> {
   match json_field_string_list(obj: row, key: "references") {
     FieldRead { value: refs } => Present { value: refs }
@@ -205,10 +131,6 @@ fn door_row_references(row: JsonValue) -> Optional<List<String>> {
   }
 }
 
-// ONE ROW, READ. The three shapes a row can be, decided by what it renders and not by its position: a
-// `refused` key is a refusal, an `emitted` key with `references` is an emitted member, and a row that is
-// neither carries no fact, which is a refusal of the whole answer rather than a closure short by one
-// member -- a crate missing one member's Rust would otherwise compile against nothing.
 type DoorRow
   = DoorRowEmitted { module: NonEmptyStr, emitted: NonEmptyStr, references: List<NonEmptyStr> }
   | DoorRowRefused { module: NonEmptyStr, reason: String }
@@ -307,19 +229,7 @@ fn refused_reason_of(emission: DoorEmission, module: String) -> Optional<String>
   }
 }
 
-// ---------------------------------------------------------------------------
-// 1b. WHAT THE SUBJECT REACHES, AND SO WHAT THE CRATE CARRIES
 
-// THE PACKAGE: the subject's own module plus, transitively, every member the carried members' reference
-// rows name. Those rows are the emitter's resolved references (EmittedMember.references), so the package is
-// "the subject plus the members its emitted code references" -- never "the module", never "the closure".
-//
-// A member the walk REACHES that the door refused REFUSES THE RUN, located by identity and reason: the crate
-// would be missing Rust that carried code names, and a test that links against nothing is a verdict from
-// nothing. A member the walk never reached that the door refused is RECORDED -- counted, named by identity --
-// and stays out of the crate. That is what lets one small subject be judged while the closure it was
-// acquired with still refuses, and it is why the receipt can state what ran without reading wider than the
-// crate did.
 type PackageDecision
   = Packaged { carried: List<EmittedMember>, recorded_refusals: List<RefusedDoorMember> }
   | PackageRefused { module: NonEmptyStr, reason: String }
@@ -329,24 +239,10 @@ type PackageWalk {
   pending: List<NonEmptyStr>
 }
 
-// THE CROSSING IN, AND BACK OUT. Every text this step reads is HOST text (std.types String): the door's JSON
-// answer, cargo's stdout, the source it counts declarations in, and the names it writes files under. The
-// splitter and the replacer it walks with (v2.std.text string_split, string_replace) walk the STRUCTURAL
-// carrier -- v2.std.text.String is FreeMonoid<Char>, "a list of Unicode scalars the language can fold, split
-// and compare", while std.host_text states that host text and structural text are "distinct representations
-// of one meaning" and that a host-text value reaches the carrier only through a declared crossing. Asked
-// about host text, a structural fold matches neither Cons nor Empty and answers with NOTHING: the reader that
-// did that reported a run with no result lines, a source with no test declarations and a module name with no
-// dot -- three silently-empty answers, each shaped exactly like a real one. So every structural walk begins
-// at realization_structural (std.coercion.unicode_scalar_unfold, one of the two declared routes) and every
-// field that leaves one crosses back out (unicode_scalar_fold, the other) -- which is also the only spelling
-// that compares equal to the host literals these readers test against.
 fn realization_structural(text: String) -> FreeMonoid<Char> {
   unicode_scalar_unfold(s: text)
 }
 
-// Split host text on one char, handing back HOST fields: the crossing pair wrapped once, so no reader below
-// can remember one half and forget the other.
 fn realization_fields(text: String, delimiter: Char) -> List<String> {
   list_map(
     xs: string_split(source: realization_structural(text: text), delimiter: FreeSemigroup { head: delimiter, tail: Empty }),
@@ -354,12 +250,6 @@ fn realization_fields(text: String, delimiter: Char) -> List<String> {
   )
 }
 
-// A REFERENCE ROW NAMES A MEMBER (`<module>.<member>`), while the walk's worklist carries MODULE identities,
-// which is what the crate is written per and what a refusal is located by. The join between the two lives
-// HERE and nowhere else: a name is answered for as a module, and if nothing answers for it, as the module
-// formed by dropping its last dot-separated segment -- a member's name carries no dot, so that is exactly its
-// declaring module. A name no module answers for stays a located refusal: the walk never skips one, and it
-// never guesses an ancestor two segments up, which would carry a module that does not declare the reference.
 fn dotted_segments(name: String) -> List<String> {
   realization_fields(text: name, delimiter: realization_dot_char)
 }
@@ -388,7 +278,6 @@ type PackageResolvedMember {
   member: EmittedMember
 }
 
-// THE MEMBER A REFERENCE ROW DENOTES, with the module identity that names its declaring module in the crate.
 fn package_resolve_member(emission: DoorEmission, name: String) -> Optional<PackageResolvedMember> {
   match list_find_first(
     xs: package_module_candidates(name: name),
@@ -414,8 +303,6 @@ type PackageRefusalFound {
   reason: String
 }
 
-// THE REFUSAL THE NAME REACHES, if its declaring module is one the door refused. It answers with the refusal
-// ROW's own identity, so the run is refused located by the module that actually refused.
 fn package_refusal_found(emission: DoorEmission, name: String) -> Optional<PackageRefusalFound> {
   match list_find_first(
     xs: package_module_candidates(name: name),
@@ -436,9 +323,6 @@ fn package_refusal_found(emission: DoorEmission, name: String) -> Optional<Packa
   }
 }
 
-// The walk is a worklist over module identities: every head either joins `carried` (strict growth, so the
-// walk terminates) or is a refusal. Membership is by dotted identity, so a module named by several members
-// is carried once.
 fn package_walk(emission: DoorEmission, walk: PackageWalk) -> PackageDecision {
   match walk.pending {
     Empty =>
@@ -471,12 +355,6 @@ fn package_walk(emission: DoorEmission, walk: PackageWalk) -> PackageDecision {
         DoorEmissionUnreadable { cause: c } => PackageRefused { module: "the door's answer" as NonEmptyStr, reason: c }
       }
     Cons { head: m, tail: rest } =>
-      // THE REFUSAL IS ASKED BEFORE THE MEMBER, and the order is load-bearing: a name's parent may itself be
-      // an emitted module (a member that lives in a module the door also emitted), so the member read can
-      // succeed on the parent and answer for a name whose own module refused. The refused list is decisive,
-      // so it goes first -- a referenced member whose declaring module refused cannot be carried, and cannot
-      // be skipped (test.claim.native_test_verdict_realization_controls
-      // a_refusal_the_subject_references_refuses_located).
       match package_refusal_found(emission: emission, name: m as String) {
         Present { value: found } => PackageRefused { module: found.module, reason: found.reason }
         Absent =>
@@ -513,27 +391,13 @@ fn package_for_subjects(emission: DoorEmission, plans: List<NativeTestSubjectPla
   )
 }
 
-// ---------------------------------------------------------------------------
-// 2. THE SUBJECT, CHECKED AGAINST THE DOOR'S OWN BYTES
 
-// WHAT THE SLICE DECLARES: one test of one module, and the declarations it reaches. These names are the
-// only caller-supplied subject facts, and no identity below is taken from them ungrounded.
 type NativeTestSubjectPlan {
   module: NonEmptyStr
   test: NonEmptyStr
   reached: List<NonEmptyStr>
 }
 
-// THE GROUNDING CHECK: the declared test appears in the emitted bytes of the module that declares it, and
-// each reached declaration appears as a function definition in SOME packaged member (a helper may live in
-// another module of the same acquired closure). So a subject cannot be asserted into existence and a
-// rename in the source lands here instead of silently rebounding a manifest.
-// THE GROUNDING CHECK, against the PACKAGE and nothing else: the declared test appears in the emitted
-// bytes of the module that declares it, and each declaration the test reaches appears as a function
-// definition in some CARRIED member (a helper may live in another module of the acquired closure, and if it
-// is reached it is carried). So a subject cannot be asserted into existence, a rename in the source lands
-// here instead of silently rebounding a manifest, and a declaration that is not in the crate -- which cargo
-// would answer with a link error, not a verdict -- is refused here, located.
 fn subject_plan_is_carried(plan: NativeTestSubjectPlan, carried: List<EmittedMember>) -> Bool {
   match emitted_member_in(carried: carried, module: plan.module as String) {
     Present { value: m } =>
@@ -543,8 +407,6 @@ fn subject_plan_is_carried(plan: NativeTestSubjectPlan, carried: List<EmittedMem
   }
 }
 
-// THE ONE LIST READER for "the emitted member of this name", used by the package walk and the grounding
-// check alike, so the two cannot disagree about which member a name denotes.
 fn emitted_member_in(carried: List<EmittedMember>, module: String) -> Optional<EmittedMember> {
   list_find_first(xs: carried, predicate: fn(m) { string_eq(a: m.module as String, b: module) })
 }
@@ -560,14 +422,10 @@ fn emitted_fn_marker(name: String) -> String {
   join(["fn ", name, "("], "")
 }
 
-// One roster row per plan: a test is carried by the emitted fn of the same name, which is the name cargo
-// reports. The mint is what makes the rows injective; this only shapes them.
 fn roster_rows_of_plans(plans: List<NativeTestSubjectPlan>) -> List<PerTestEmittedFnBinding> {
   list_map(xs: plans, f: fn(p) { PerTestEmittedFnBinding { test: p.test, emitted_fn: p.test } })
 }
 
-// THE COVERAGE CONTROL, on the source rather than the emission (see the header). Counts the lines that
-// declare a test fn; the wet claim requires it to equal the roster's row count for that module.
 fn source_test_fn_count(source: String) -> Int {
   fold_list(
     xs: realization_fields(text: source, delimiter: realization_line_char),
@@ -576,12 +434,6 @@ fn source_test_fn_count(source: String) -> Int {
   )
 }
 
-// A ROSTER ROW THAT NAMES NOTHING IS A DEFECT AT ITS CONSUMER. The mint refuses empty, missing and duplicate
-// bindings; it cannot see a plan that names a fn its source module never declares, and a row like that would
-// bind a cargo verdict to no function at all. The realization step therefore checks the plan against the
-// source it packages, and reports Absent when it cannot read that source (fail closed). Counting and checking
-// read the host text structurally for the same reason every other reader here does: Filesystem.Read crosses
-// through unicode_scalar_fold before any split or replace (the 2026-12-13 defect this module's readers fixed).
 fn source_declares_fn(source: String, name: String) -> Bool {
   let marker = emitted_fn_marker(name: name)
   fold_list(
@@ -608,16 +460,12 @@ fn module_source_declares_all_tests(path: String, tests: List<String>) -> Option
   }
 }
 
-// ---------------------------------------------------------------------------
-// 3. THE CRATE: ONE WRITE LIST CARRYING THE TARGET, THE VERBATIM EMITTED FILES AND THE ROSTER
 
 type RealizationFile {
   path: NonEmptyStr
   content: String
 }
 
-// The module's file stem: its dotted name with every '.' replaced by '_'. The emitter spells crate-internal
-// paths the same way (`crate::a_b_c::Name`), so this is the door's own spelling, not a second one.
 fn module_file_stem(module: String) -> String {
   unicode_scalar_fold(
     xs: string_replace(
@@ -628,12 +476,6 @@ fn module_file_stem(module: String) -> String {
   )
 }
 
-// THE BUILD MANIFEST. No dependencies: the subject is plain Rust over host bools, so cargo resolves
-// nothing and the run stays offline. `[lib] path` is stated so the packaged modules are the only source of
-// a verdict.
-// The manifest. `[workspace]` with no members is load-bearing: the crate is written under the compiler
-// checkout's own `target/`, and without an explicit workspace root cargo reads the enclosing workspace and
-// refuses the nested package.
 fn crate_manifest_text(crate_name: String, lint_entries: List<String>) -> String {
   join(
     [
@@ -653,27 +495,10 @@ fn crate_manifest_text(crate_name: String, lint_entries: List<String>) -> String
   )
 }
 
-// THE ONE PLACE THE LINT ALLOWANCE FOR EMITTED RUST IS OWNED is v2.extdeps.languages.rust
-// rust_emit_host_cargo_manifest, whose [lints.rust] table exists because the Rust TargetMatchShape wraps
-// EVERY match scrutinee in parens -- a struct-literal scrutinee REQUIRES them (rust_variant_construct) --
-// so the same shape makes a bare-identifier scrutinee trip warn-by-default unused_parens, which a floor
-// that denies warnings turns into a deterministic cold-build refusal (CI2-0 2026-08-08,
-// docs/plans/ci2-native-cutover-reobservation.md; "a specific level beats the RUSTFLAGS warnings-group
-// deny, proven by execution both ways"). This crate READS that table rather than restating it: when
-// TargetMatchShape models scrutinee grouping conditionally the entry leaves the owner row, and it leaves
-// here with it, in the same edit, with no second authority to forget. Nothing here ADDS an allowance
-// either -- v2.std.host_transport HostBuildEnvironment: "a build flag is policy, and a policy a
-// realization wants is a runtime_row field with its own RED, never something the ambient shell exported";
-// the answer to the dead_code this packaging used to trip is the placement crate_lib_text states, not a
-// lint allowance.
 fn emitted_rust_lint_allowance_entries() -> List<String> {
   lints_table_entries(manifest_text: rust_emit_host_cargo_manifest)
 }
 
-// THE PROJECTION OF THAT ROW: the lines of its [lints.rust] section, verbatim and in order, stopping at the
-// first blank line; no entries when the owner declares no such table. The owner row's TEXT is the authority,
-// so the reading is a text projection and its claim (test.claim.native_test_verdict_realization_controls)
-// asks for the owner's own entry text, not for a copy of a constant written twice.
 fn lints_table_entries(manifest_text: String) -> List<String> {
   without_blank_lines(
     xs: take_until_blank_line(
@@ -682,10 +507,6 @@ fn lints_table_entries(manifest_text: String) -> List<String> {
   )
 }
 
-// Everything after the marker line, and NOTHING when the marker is absent -- an absent table must project
-// to no entries, not to the lines that happen to follow where the table would have been. The walk goes from
-// the END backwards, collecting until it meets the marker (which it collects once, and that is what stops
-// the walk), then the marker itself is dropped.
 fn lines_after_marker(lines: List<String>, marker: String) -> List<String> {
   match list_find_first(xs: lines, predicate: fn(line) { string_eq(a: line, b: marker) }) {
     Absent => []
@@ -705,8 +526,6 @@ fn lines_after_marker(lines: List<String>, marker: String) -> List<String> {
   }
 }
 
-// The prefix up to the table's terminating blank -- the blank is collected once and that is what stops the
-// walk, so nothing after the table (the owner row's `[[bin]]` section, for instance) can leak in as an entry.
 fn take_until_blank_line(xs: List<String>) -> List<String> {
   fold_list(
     xs: xs,
@@ -720,7 +539,6 @@ fn take_until_blank_line(xs: List<String>) -> List<String> {
   )
 }
 
-// The collected blank itself, dropped, so the section this step writes is its entries and nothing else.
 fn without_blank_lines(xs: List<String>) -> List<String> {
   fold_list(
     xs: xs,
@@ -742,8 +560,6 @@ fn drop_last(xs: List<String>) -> List<String> {
   }
 }
 
-// The section as written: nothing at all when the owner declares none, so a dissolved owner entry dissolves
-// here too and no empty table header is left behind.
 fn crate_manifest_lints_section(entries: List<String>) -> String {
   if length(xs: entries) == 0 {
     ""
@@ -752,14 +568,6 @@ fn crate_manifest_lints_section(entries: List<String>) -> String {
   }
 }
 
-// The lib: one `mod` per packaged member module, named by the stem the emitter's own crate paths use.
-// THE SUBJECT MODULE'S DECLARATION IS `#[cfg(test)]`: the emitted subject file is reached only by the
-// `#[test]` wrappers the step writes beside it, so it belongs to the TEST target and not to the lib.
-// Stated as placement rather than as a `dead_code` allowance on purpose -- an allowance would hide the
-// one lint that would tell me a packaged fn nobody calls had appeared, and v2.std.host_transport
-// HostBuildEnvironment refuses an inherited flag as the place to settle policy ("a build flag is policy,
-// and a policy a realization wants is a runtime_row field with its own RED"). A member module the subject
-// CALLS keeps a plain `mod`: the lib build has to compile what it links against.
 fn crate_lib_text(stems: List<String>, test_bearing_stem: String) -> String {
   join(
     list_map(
@@ -776,23 +584,10 @@ fn crate_lib_text(stems: List<String>, test_bearing_stem: String) -> String {
   )
 }
 
-// THE ONE LINE A PACKAGED MEMBER NEEDS BESIDES ITS VERBATIM FILE: pull the door's bytes in, so `mod <stem>;`
-// in lib.rs resolves without a second copy of the emitted text anywhere. The subject module gets this same
-// line as the first line of its test-carrying file.
 fn crate_include_shim_text(module: String) -> String {
-  // ONE LINE: the pieces are joined by nothing, and this single element is the whole join. Joining the
-  // pieces by "\n" wrote an `include!` split across three lines, which is not Rust and never compiled;
-  // the control `the_written_test_target_pulls_in_the_emitted_file_and_asserts_only_the_binding` is what
-  // measures it, because it asks for the spelling the emitter's crate paths need, not for a fragment.
   join(["include!(\"", module_file_stem(module), "_emitted.rs\");"], "")
 }
 
-// THE CARGO TEST TARGET FOR THE SUBJECT MODULE: the emitted bytes pulled in verbatim with `include!`, then
-// a test module whose every body is one `assert!` on the emitted function's own Bool. `include!` lands the
-// emitted items in THIS module, and `super::` inside the nested test module names that module, so a
-// wrapper reaches exactly one emitted function and states nothing else -- no expectation is restated, so
-// no second evaluator stands beside the emitted code (D15(b)). The `#[test]` fn carries the emitted test
-// fn's name, which is what the roster binds and what cargo reports.
 fn crate_module_test_text(module: String, test_names: List<String>) -> String {
   join(
     list_append(
@@ -823,9 +618,6 @@ fn crate_module_test_text(module: String, test_names: List<String>) -> String {
   )
 }
 
-// THE ROSTER AS WRITTEN, rendered by the JSON codec so the bytes on disk are inspectable and readable by
-// the codec's other direction: the claim reads them back from disk (gunbc.design_argument::consumption)
-// rather than trusting this step's memory.
 fn roster_manifest_text(manifest: NativeModuleEmittedFnManifest) -> String {
   serialize_json(
     v: json_object(members: [
@@ -843,11 +635,6 @@ fn roster_manifest_text(manifest: NativeModuleEmittedFnManifest) -> String {
   )
 }
 
-// THE ONE WRITE LIST: Cargo.toml, src/lib.rs, one verbatim emitted file per CARRIED member, the subject
-// module's test-carrying file, and the roster manifest -- composed together out of the package and the
-// admitted roster, so the Cargo test target and its fn roster are never observable apart. It takes the
-// carried list and nothing else: an unreadable emission, a located refusal and an unreferenced member all
-// contribute no files, because the package that reaches here has neither.
 fn realization_write_list(
   crate_name: String,
   modules: List<EmittedMember>,
@@ -909,10 +696,7 @@ fn realization_write_list(
       )
 }
 
-// ---------------------------------------------------------------------------
-// 4. IDENTITIES, EVERY AXIS DERIVED FROM AN OBSERVED FACT
 
-// THE ONE DIGEST FAMILY for every axis this step forms.
 fn realization_digest(value: String) -> ContentHash {
   as_content_hash_structural(structural: content_hash_atom(value: value as NonEmptyStr))
 }
@@ -921,10 +705,6 @@ fn realization_digest_text(value: String) -> String {
   serialize_content_hash(hash: realization_digest(value: value)) as String
 }
 
-// THE REALIZATION AXES, from the observations below. The door binary's own sha256 is the GENERATOR, so a
-// seed-emitted product is a different product by construction and cannot answer under this key;
-// `cargo --version` on the host that ran the tests is the TOOLCHAIN; the target the invocation named is the
-// TARGET MODEL axis. None is a caller-supplied verdict.
 fn realization_realization(observations: RealizationObservations, target_spelling: String) -> RustNativeRealization {
   RustNativeRealization {
     generator: realization_digest(value: join(["v2-native-cli@sha256:", observations.door_binary_sha256], "")),
@@ -933,10 +713,6 @@ fn realization_realization(observations: RealizationObservations, target_spellin
   }
 }
 
-// THE PRODUCT. Its partition is the member roster the door itself named; its build configuration is the
-// cargo invocation observed; its packaged declarations are the EXACT emitted bytes of each packaged member
-// -- so one member's Rust changing rekeys the product, and a crate that packaged anything else is a
-// different product. Only form_realization_product constructs one, and only under an admitted handler.
 fn realization_product(
   realization: RustNativeRealization,
   modules: List<EmittedMember>,
@@ -953,11 +729,6 @@ fn realization_product(
   )
 }
 
-// THE TEST'S SEMANTIC IDENTITY, from what its judgment depends on: the realized context (the entry the door
-// was given plus the members acquired with it), the declarations the test reaches at the grain the emitted
-// artifact carries, the door's acquired read set, and the compiler tree the door was built from. None of
-// these is a realization fact -- generator, toolchain and crate are the product's axes -- so rebuilding the
-// crate or renaming an emitted fn leaves this identity exactly as it was.
 fn subject_evaluation_identity(
   plan: NativeTestSubjectPlan,
   entry: String,
@@ -978,20 +749,11 @@ fn subject_evaluation_identity(
   )
 }
 
-// THE ONE ADMITTED CALLER of the sealed roster mint -- the B3/B4 join the node declared: the realization
-// step writes the Cargo test target and its fn roster together, so this is that step. The mint is the only
-// way a roster exists: an empty, blank, missing or duplicate binding refuses HERE, before a byte is
-// written.
 fn realization_roster(module: String, rows: List<PerTestEmittedFnBinding>) -> EmittedFnManifestAdmission {
   mint_native_module_emitted_fn_manifest(module: realization_digest(value: module), rows: rows)
 }
 
-// ---------------------------------------------------------------------------
-// 5. WHAT CARGO ANSWERED, NORMALIZED BACK TO EACH TEST THROUGH THE ROSTER (D15(f))
 
-// One reported result: cargo's own `test <path>::<fn> ... ok|FAILED` line. A line that is not exactly that
-// shape contributes nothing -- the reader refuses a shape it was not given rather than guessing a function
-// name out of a compiler note that happens to contain one.
 type CargoTestLine {
   reported_name: NonEmptyStr
   passed: Bool
@@ -1001,13 +763,6 @@ fn lines_of(text: String) -> List<String> {
   realization_fields(text: text, delimiter: realization_line_char)
 }
 
-// WHAT A RESULT LINE IS, measured against what cargo prints: `test <path>::<fn> ... ok` is FOUR
-// space-separated tokens, and the reader used to require FIVE, so it accepted nothing cargo ever prints and
-// every run read as a run that reported no results. An `ignored` line is deliberately NOT a result: cargo
-// did not run it, so it cannot bind a verdict, and the control that a roster row with no result line refuses
-// the run (test.claim.native_test_verdict_realization_controls
-// the_binding_refuses_an_unreported_row_an_unbound_line_and_an_empty_run) is what stops an ignored test
-// passing as silence.
 fn cargo_line_of(line: String) -> Optional<CargoTestLine> {
   match realization_fields(text: line, delimiter: realization_space_char) {
     Cons { head: verb, tail: Cons { head: name, tail: Cons { head: dots, tail: Cons { head: verdict, tail: Empty } } } } =>
@@ -1035,9 +790,6 @@ fn cargo_lines_of(stdout: String) -> List<CargoTestLine> {
   )
 }
 
-// THE NORMALIZATION. cargo names a result by its function name; the roster is the only authority for which
-// test that name carries, so attribution takes the last `:`-separated segment of the reported path
-// (`<module>::native_verdict_tests::<fn>`), which is the name the roster binds.
 fn cargo_name_segment(name: String) -> String {
   match last_of(items: realization_fields(text: name, delimiter: realization_colon_char)) {
     Present { value: last } => last
@@ -1049,9 +801,6 @@ fn last_of(items: List<String>) -> Optional<String> {
   fold_list(xs: items, empty: Absent, cons: fn(_acc, item) { Present { value: item } })
 }
 
-// THE REPORT: cargo's result lines plus its summary line. A run that printed no summary line is unreadable,
-// and a summary with no result lines is refused at the binding: that is the empty roster's shape, and this
-// step never reads it as success.
 type CargoTestReport
   = CargoTestReported { lines: List<CargoTestLine>, summary: String }
   | CargoTestUnreadable { cause: String }
@@ -1063,18 +812,12 @@ fn parse_cargo_test_report(stdout: String) -> CargoTestReport {
   }
 }
 
-// One test with the identity its judgment is keyed under, formed from its subject plan. Carrying the
-// evaluation beside the test name is what stops a receipt being attached to the wrong evaluation.
 type TestEvaluation {
   test: NonEmptyStr
   emitted_fn: NonEmptyStr
   evaluation: EvaluationIdentity
 }
 
-// THE BINDING, fail-closed on the four ways a run can lie about its coverage: a run that reported nothing,
-// a roster row cargo never ran, a cargo line no roster row binds, and a roster row with no evaluation to
-// bind under. Each is its own refusal -- never a subset of verdicts presented as the whole, and never an
-// unattributed line counted as some test's answer.
 type VerdictBinding
   = VerdictsBound { receipts: List<NativeTestVerdictReceipt>, keys: List<String> }
   | BindingRefused { cause: String }
@@ -1108,9 +851,6 @@ fn bind_test_verdicts(
   }
 }
 
-// THE RECEIPTS AND KEYS OF EVERY ROW, or Absent: a roster whose rows do not each yield a receipt under a
-// real evaluation binds nothing, so the whole run refuses rather than answering for the tests that happened
-// to bind.
 type BoundPair {
   receipts: List<NativeTestVerdictReceipt>
   keys: List<String>
@@ -1184,9 +924,6 @@ fn has_evaluation_for(evaluations: List<TestEvaluation>, test: String) -> Bool {
   }
 }
 
-// DOES THE ROSTER BIND THIS REPORTED NAME. Existential over the rows by their emitted-fn projection: a
-// cargo line whose name no row carries is a coverage lie, and the row list is the only authority on what
-// a row carries.
 fn roster_binds_reported_name(rows: List<PerTestEmittedFnBinding>, name: String) -> Bool {
   match list_find_first(xs: rows, predicate: fn(r) { string_eq(a: r.emitted_fn as String, b: name) }) {
     Present { value: _ } => true
@@ -1194,8 +931,6 @@ fn roster_binds_reported_name(rows: List<PerTestEmittedFnBinding>, name: String)
   }
 }
 
-// A missing evaluation is unreachable through bind_test_verdicts, which refuses before binding; it is
-// still its own refusal here rather than a silent stand-in, so no caller can reach it by construction.
 fn evaluation_of_test(evaluations: List<TestEvaluation>, test: String) -> Optional<EvaluationIdentity> {
   match list_find_first(xs: evaluations, predicate: fn(e) { string_eq(a: e.test as String, b: test) }) {
     Present { value: e } => Present { value: e.evaluation }
@@ -1203,9 +938,6 @@ fn evaluation_of_test(evaluations: List<TestEvaluation>, test: String) -> Option
   }
 }
 
-// THE RECEIPT: the test's semantic identity, the product that judged it, and the RESULT CONTENT cargo
-// reported -- `ok` or `failed` under a preimage naming the test and the emitted fn. A failing verdict is a
-// real verdict: the broken counterpart's red is a bound receipt carrying `failed`, not an absence.
 fn receipt_of_row(
   row: PerTestEmittedFnBinding,
   lines: List<CargoTestLine>,
@@ -1233,9 +965,6 @@ fn receipt_of_row(
   }
 }
 
-// WHAT A RECEIPT SAID, as the preimage it was minted under. A receipt reports a pass only when cargo's
-// own line said `ok`; a failed receipt is a real verdict too, and the red counterpart is identified by
-// exactly this, not by an absence.
 fn receipt_content_text(receipt: NativeTestVerdictReceipt) -> String {
   receipt.result.canonical_preimage as String
 }
@@ -1244,8 +973,6 @@ fn receipt_reports_pass(receipt: NativeTestVerdictReceipt) -> Bool {
   receipt.result.canonical_preimage.ends_with(suffix: " ok")
 }
 
-// THE SUBJECT MODULE'S TEST POPULATION, read from the live source (the coverage control the header
-// declares). A file that cannot be read is its own refusal: the claim asserts on a count it observed.
 fn module_source_test_count(path: String) -> Optional<Int> {
   let read = Filesystem.Read(path: path)
   if read.success {
@@ -1255,12 +982,7 @@ fn module_source_test_count(path: String) -> Optional<Int> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// 6. THE STEP, END TO END
 
-// WHAT THE STEP IS ASKED FOR: the door invocation (composed by the caller from the v2-native CLI binary,
-// the entry, the source roots and the target), the crate to write, and the subject. No verdict, identity or
-// Rust text is an input.
 type NativeTestRealizationInput {
   door_command: String
   door_binary: String
@@ -1272,8 +994,6 @@ type NativeTestRealizationInput {
   plans: List<NativeTestSubjectPlan>
 }
 
-// WHAT THE HOST ANSWERED, each field the first line of one observed command's stdout. An empty observation
-// refuses: an identity is never formed over a fact that was not observed.
 type RealizationObservations {
   door_stdout: String
   door_binary_sha256: String
@@ -1285,10 +1005,6 @@ type RealizationObservations {
 
 type NativeTestVerdictRealization
   = NativeTestVerdictsRealized {
-      // WHAT WAS ACQUIRED, and WHAT RAN. `members` is the closure the door acquired with the entry; the two
-      // package fields say which of it the crate carried and which refused members the subject never reached.
-      // The verdict's stated subject is the carried list -- the subject plus the members its emitted code
-      // references -- and never the closure.
       members: List<NonEmptyStr>,
       carried_modules: List<NonEmptyStr>,
       recorded_refusals: List<RefusedDoorMember>,
@@ -1302,8 +1018,6 @@ type NativeTestVerdictRealization
     }
   | NativeTestVerdictRefused { cause: NonEmptyStr }
 
-// THE STEP. The door runs first, then the three host facts behind the realization axes, then every gate is
-// passed on pure data before a file is written; cargo runs exactly once, after the whole write list landed.
 fn realize_native_test_verdicts(input: NativeTestRealizationInput) -> NativeTestVerdictRealization {
   let door = shell.Sh.ReparseWith(shell: "sh" as NonEmptyStr, command: input.door_command as NonEmptyStr)
   if !door.success {
@@ -1348,7 +1062,6 @@ fn first_line_of(text: String) -> String {
   }
 }
 
-// EVERY GATE BEFORE A BYTE IS WRITTEN, on pure data.
 fn realize_from_observations(
   input: NativeTestRealizationInput,
   observations: RealizationObservations
@@ -1397,31 +1110,6 @@ fn realize_from_observations(
   }
 }
 
-// THE CARGO RUN IS DECLARED, THE WAY THE ROUTE THAT BUILDS EMITTED RUST DECLARES ITS OWN
-// (v2.workflow.v2_native_route NativeRouteEmittedBuild: "the RUSTFLAGS the lane SET on that spawn (never
-// inherited -- the value is the repository's own row, gunbc.repo.repo_self_warning_policy
-// repo_self_warning_denial_rustflags, applied at the invocation, on BOTH channels cargo reads)" and the
-// compiler bound "with both wrapper channels disabled"). Three facts decide the shape, all measured on this
-// host:
-//
-//   * the deny that refused the crate is the REPOSITORY'S OWN policy: `.cargo/config.toml` carries
-//     `[build] rustflags = ["-D", "warnings"]`, documented there as "the channel that reaches an ORDINARY
-//     `cargo build`/`cargo test` run from a clone" of the row `repo_self_warning_denial`. It is right that
-//     this crate is denied -- it is emitted Rust, built inside the clone -- so the answer is the per-lint
-//     allowance the owning row declares (crate_manifest_text above), never a softer policy;
-//   * it is NOT the host's `cargo` shim and NOT an exported RUSTFLAGS: bypassing the shim to the toolchain's
-//     own cargo, and unsetting RUSTFLAGS, both produced the same two denied errors;
-//   * and an ambient RUSTFLAGS does not compose with that file, it OVERRIDES it -- which is exactly the
-//     failure mode v2.std.host_transport HostBuildEnvironment names (the floor's flag, exported for the SEED
-//     build, reaching the emitted program; gunbc#9727).
-//
-// So the spawn SETS RUSTFLAGS from the row (agreeing by value with the config file, as CI does), and makes
-// the other channels absent rather than inherited: CARGO_ENCODED_RUSTFLAGS unset (the second channel cargo
-// reads), RUSTC_WRAPPER unset (no wrapper standing between the step and the compiler it records). What this
-// step does NOT do is name an executable path: no in-repo row names a cargo for a realization step, so
-// inventing one would put a workstation's layout into a product identity -- filed as an open item instead.
-// The argv is recorded, and it is an identity axis: `build_configuration` in the product key digests this
-// whole command, so a different command is a different product.
 fn cargo_test_argv() -> List<String> {
   ["cargo", "test", "--offline"]
 }
@@ -1434,15 +1122,10 @@ fn cargo_test_command(crate_dir: String) -> String {
   join(["cd ", crate_dir, " && ", native_verdict_spawn_environment(), join(cargo_test_argv(), " ")], "")
 }
 
-// THE TOOLCHAIN IDENTITY IS ASKED OF THE SAME SPAWN the tests ran under, so the identity in the product key
-// names the cargo that answered and not some other cargo on the PATH.
 fn cargo_version_command() -> String {
   join([native_verdict_spawn_environment(), "cargo --version"], "")
 }
 
-// THE WRITES, THEN ONE CARGO RUN, THEN THE BINDING. Written paths and contents are returned so the claim
-// reads them back from disk; a failed write stops the step before cargo runs, so a missing file can never
-// be read back as a test that failed.
 fn realize_written(
   input: NativeTestRealizationInput,
   observations: RealizationObservations,
@@ -1561,8 +1244,6 @@ fn evaluations_of_plans(
   )
 }
 
-// THE WRITES: the crate directory and src/ are made, then every file in the list is written whole. A single
-// refusal fails the whole step -- no partial crate is ever handed to cargo.
 fn write_crate_directories(crate_dir: String) -> Bool {
   shell.Mkdir.Parents(path: crate_dir as FilePath).success
     && shell.Mkdir.Parents(path: join([crate_dir, "/src"], "") as FilePath).success
@@ -1578,8 +1259,6 @@ fn write_crate_files(crate_dir: String, files: List<RealizationFile>) -> Bool {
   )
 }
 
-// THE ROSTER READ BACK FROM DISK (gunbc.design_argument::consumption): the bytes a claim asserts are the
-// bytes on disk, read through the codec's parse direction -- not the string this step handed to Write.
 type RosterManifestRead
   = RosterManifestOnDisk { module: NonEmptyStr, rows: List<PerTestEmittedFnBinding> }
   | RosterManifestUnreadable { cause: String }
@@ -1630,8 +1309,6 @@ fn roster_manifest_read(crate_dir: String) -> RosterManifestRead {
   }
 }
 
-// THE EMITTED FILE READ BACK FROM DISK, for the claim that must show the crate carries the door's bytes and
-// not a restatement of them.
 fn emitted_file_read(crate_dir: String, module: String) -> Optional<String> {
   let read = Filesystem.Read(path: join([crate_dir, "/src/", module_file_stem(module), "_emitted.rs"], ""))
   if read.success {

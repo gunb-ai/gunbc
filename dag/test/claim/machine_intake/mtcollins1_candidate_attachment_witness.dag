@@ -29,24 +29,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// Executes the production join over all five real candidate authorities. Each
-// verdict is checked against the part's identity, so no omitted or misrouted
-// candidate can pass as an anonymous member of the right attachment family.
-// TWO ARMS MOVED WITH THE 2026-09-14 INTERIOR REPORT, AND THEY MOVED FOR DIFFERENT REASONS.
-//
-// THE IBM CANDIDATE MOVED OFF ITS REFUSAL. It asserted Refused { RiserOccupancyUnobserved } while the
-// unit's riser positions were unreported; the report settles TWO fitted positions, so the PCIe path
-// reaches AttachmentPointOffered and the verdict is admitted on interface family. Physical fit is a
-// separate question from availability and stays unresolved: fitted riser positions do not establish
-// card clearance, retention or electrical qualification.
-//
-// THE OCP CANDIDATE'S VERDICT IS UNCHANGED AND ONLY ITS CARRIED RECEIPT MOVED. attachment_against_evidence
-// destructures the OCP standing as ocp: _ and decides from platform generation and the physical variant,
-// so that candidate was ALREADY admitted while occupancy was unobserved -- which is the honest reading of
-// the empty-bay report, and not the one the observation PR first claimed. Its assertion therefore changes
-// from Unobserved to Offered { positions: 1 } in the EVIDENCE only, with scope and fit untouched. Whether
-// an OCP admission should consult occupancy at all is a semantic question owned by the lane that built
-// this fold; it is tracked on roadmap row fleet-mtcollins1-first-host and deliberately not decided here.
 test fn real_candidates_reach_typed_verdicts() -> Bool {
   let rows = mtcollins1_candidate_verdicts()
   let each_identity_once = fold(["mcx4411a_acan_attachment", "mcx4421a_acan_attachment", "dell_0r887v_attachment", "mcx4621a_acab_attachment", "mcx4121a_acat"], init: true, f: (acc, name) =>
@@ -97,8 +79,6 @@ test fn real_candidates_reach_typed_verdicts() -> Bool {
   })
 }
 
-// An LFF card has the same generation as SFF, but neither obtains a physical-fit
-// claim. This catches the tempting inference OCP 3.0 => SFF in the verdict fold.
 test fn matching_generation_does_not_establish_physical_variant() -> Bool {
   let result = attachment_for_unit(candidate: OcpNic3 { physical_variant: Lff }, unit: observed_unit)
   match result {
@@ -116,21 +96,6 @@ test fn unknown_unit_never_borrows_mtcollins1_observation() -> Bool {
   })
 }
 
-// THE OCP-UNOBSERVED RECEIPT KEEPS AN EXERCISER, AND IT ALMOST DID NOT. Until the 2026-09-14 interior
-// report, the LIVE unit carried ocp: AttachmentPointUnobserved and real_candidates_reach_typed_verdicts
-// asserted it there; that arm now asserts Offered { positions: 1 }, so nothing would have driven an
-// unobserved OCP standing through the fold at all. The PCIe refusal got its fixture in
-// pcie_refusals_survive_the_candidate_join and this, its sibling, was missed - one half of a class
-// preserved and the other half dropped, which is worse than dropping both because the suite still looks
-// like it covers the class.
-//
-// WHAT IT PROVES IS SPECIFICALLY PROPAGATION, NOT REFUSAL. An unobserved OCP standing does NOT refuse:
-// attachment_against_evidence destructures the OCP arm as ocp: _ and decides from generation and physical
-// variant, so the verdict is admitted on generation whatever occupancy says. What must survive is the
-// CARRIED STANDING - the receipt has to still say unobserved rather than quietly reporting the live
-// unit's offered bay. That distinction is the whole reason this control is not a copy of the PCIe one,
-// and whether the OCP path SHOULD refuse on occupancy is the open semantic question tracked on roadmap
-// row fleet-mtcollins1-first-host (gunbc#11390).
 test fn an_unobserved_ocp_standing_survives_into_the_generation_only_receipt() -> Bool {
   let unobserved_bay = UnitExpansionEvidence {
     observation: mtcollins1_expansion_observation,
@@ -155,8 +120,6 @@ test fn absent_ocp_bay_cannot_admit_a_matching_card() -> Bool {
   }
 }
 
-// A controlled disagreement checks that matching the present sources has not
-// coupled their authorities: changing only the bay claim cannot relabel a card.
 test fn changed_bay_generation_does_not_relabel_the_candidate() -> Bool {
   let different_bay = OcpMezzanineSlotPresent {
     generation: "OCP 2.0",
@@ -176,14 +139,6 @@ test fn other_ocp2_physical_variants_still_refuse_wrong_generation() -> Bool {
   })
 }
 
-// Fixture evidence exercises the join's propagation of upstream refusals. It is
-// not another unit observation and does not mutate the operator receipt.
-// THE UNOBSERVED REFUSAL MOVED INTO THIS FIXTURE RATHER THAN OUT OF THE FILE. It used to be exercised by
-// the LIVE unit, whose riser positions were unreported; the 2026-09-14 interior report settles them, so
-// real_candidates_reach_typed_verdicts now asserts an admission and this refusal would have had no caller
-// left. Deleting it would retire the wall along with the gap it was watching, and the gap is permanent: a
-// unit whose interior nobody has reported must still refuse rather than be admitted on a platform
-// capacity. gunbc.design_argument::guarantee_ladder (dissolution on climb) -- the production handling dissolves on a climb, the evidence does not.
 test fn pcie_refusals_survive_the_candidate_join() -> Bool {
   let occupied = UnitExpansionEvidence {
     observation: mtcollins1_expansion_observation,

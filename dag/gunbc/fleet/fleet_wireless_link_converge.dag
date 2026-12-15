@@ -26,19 +26,6 @@ import gunbc.fleet.fleet_wireless_link {
   WirelessLinkDesired, wireless_link_desired_for, wireless_link_converge, wireless_link_converged, wireless_link_receipt_body,
 }
 
-// THE WET ENTRY OF THE spark_wireless_link_converge MODE. It runs where the Spark administrator
-// credential is materialized (the fleet-converge job's prelude), because `iw set` and
-// `nmcli connection modify` on these hosts need root and the only modeled route to root on a Spark
-// is gunbc.spark.model_snapshot_materialize spark_remote_run's `sudo -S` password leg.
-//
-// IT DOES NOT ADMIT THE HOST THROUGH gunbc.spark.host_commitment, a stated divergence: that seam
-// fences hosts whose serving or training occupancy a lane's effect would disturb. This effect
-// disturbs neither -- `iw set power_save` changes the radio's sleep policy without dropping the
-// association, and `nmcli connection modify` edits the stored profile without reactivating it --
-// so the serving pair is a legitimate target, and fencing it would leave the hosts whose link most
-// needs the setting unconvergeable.
-//
-// ONE HOST PER RUN, AND AN UNSET TARGET REFUSES: this mode mutates, so it never fans out.
 data wireless_link_ci_attempt_raw: String = "spark-wireless-link-converge-ci"
 data wireless_link_ci_receipt_path: String = "target/spark-wireless-link-converge-receipt.txt"
 

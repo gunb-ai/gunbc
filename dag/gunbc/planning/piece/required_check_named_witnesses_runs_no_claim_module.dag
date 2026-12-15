@@ -1,0 +1,12 @@
+module gunbc.planning.piece.required_check_named_witnesses_runs_no_claim_module
+
+import gunbc.planning.piece { Piece, pid, creates, owed_tests, approval }
+import gunbc.planning.piece.test_everything_runs_what_changed { test_everything_runs_what_changed }
+
+data required_check_named_witnesses_runs_no_claim_module: Piece = Piece {
+  id: pid(s: "required-check-named-witnesses-runs-no-claim-module"),
+  name: "The required check runs each claim module or names the ones it did not run",
+  produces: [creates(module_path: "test.claim.required_check_claim_module_accounting_witness")],
+  needs: [test_everything_runs_what_changed.id],
+  checks: [approval(module_path: "gunbc.workspace_allocation_policy", decl_name: "workspace_operator_principal"), owed_tests(module_path: "test.claim.required_check_claim_module_accounting_witness")],
+}

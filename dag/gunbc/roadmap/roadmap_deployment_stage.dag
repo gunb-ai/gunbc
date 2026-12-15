@@ -1,32 +1,5 @@
 module gunbc.roadmap.roadmap_deployment_stage
 
-// THE DEPLOYMENT STAGE LADDER (gunbc.design_ruling::rollout_and_state_consolidation_decisions_2026_12_08,
-// section 9 of gunbc.plans.factory_dogfood, R1). Every instance declares one stage; its spawn mode,
-// approval class, dispatch admission, store, worker account and acceptance source come from that stage.
-// An instance row states its stage, host, root and bind address, and only what differs from its stage.
-//
-// APPROVAL CLASS -- DISCHARGED, R1 L2 -- is NOT a stage value. This module names no risk class and
-// coins no approval answer: the approval class of a row IS what gunbc.deployment_risk derives from
-// the one switchable row prod_role_selection over the row's own deployment
-// (gunbc.roadmap.roadmap_dashboard_instance dashboard_instance_risk_class), which is deliberately
-// independent of any stage label -- "the class is DERIVED from (1) and from nothing else... not
-// inferred from a host name, live, main, or a release stage" (gunbc.deployment_risk). The stage's
-// contribution is that a row does NOT author a class either: every approval-bearing consumer answers
-// through that authority, and the ladder's control (control_approval_class_is_the_authoritys_answer)
-// holds the consumers to its value. What comes FROM the stage as a per-stage default is spawn mode,
-// dispatch admission, store, worker account and acceptance source (L3: the worker-account and
-// acceptance-source defaults sit in the rows below; an instance may still DECLARE one, and the
-// resolution is the same inherit-or-declare shape as the store).
-//
-// The stages are named prod, stage, test and dev (the operator's words: "google terms just because
-// i'm familiar, like prod / stage / test / local(dev? not sure)"; the session names the local one dev).
-// srv1-live is prod, the srv1 lab is test, macbook-local is dev. srv2-deploy is prod (it is the
-// actuating instance admitted to belt dispatch and its spawn mode is ManualReady; reading at
-// origin/main L1903 of roadmap_dashboard_instance.dag and L13120 of roadmap_belt_actuate.dag).
-// srv2-preview and srv2-lab are dev: both are DashboardObserveOnly (isolated_dashboard_instance at
-// origin/main L1819 and L1887), not actuating, not in the admitted list. The stage named stage has no
-// instance (decision 4: "not yet").
-
 import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, ManualReady, AutomaticReady }
 import std.materialization_store_grant { MaterializationStoreRoot, DurableHostVolume }
 import gunbc.fleet.fleet_main_revision { fleet_landed_main_ref_name }
@@ -48,8 +21,6 @@ fn deployment_stage_label(stage: DeploymentStage) -> String {
   }
 }
 
-// THE PER-STAGE DEFAULTS that flow to every instance declaring that stage. An instance states only
-// what differs from its stage (gunbc.design_ruling::rollout_and_state_consolidation_decisions_2026_12_08).
 type DeploymentStageDefaults {
   spawn_mode: SpawnMode
   dispatch_admitted: Bool
@@ -58,13 +29,6 @@ type DeploymentStageDefaults {
   acceptance_source_default: DashboardAdmittedRevisionSource
 }
 
-// prod: ManualReady (the operator may start a Ready node; the timer may not start new work).
-// Dispatch-admitted (srv1-live and srv2-deploy are admitted to the belt dispatch entry).
-// DurableHostVolume (the host's declared durable volume, /opt/gunbc on srv1).
-// WorkerIsServiceUser: prod keeps the service-user worker until the operator qualifies the lab and
-// decides the cutover (gunbc.design_argument::replacement_migration); every prod row said so.
-// fleet_admitted_revision_source: a production instance's admitted revision is the landed default
-// branch; every prod row spelled that same source.
 data prod_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
   spawn_mode: ManualReady,
   dispatch_admitted: true,
@@ -73,11 +37,6 @@ data prod_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
   acceptance_source_default: fleet_admitted_revision_source,
 }
 
-// stage: ManualReady, not dispatch-admitted, DurableHostVolume. No instance declares this stage
-// (decision 4: "a standing staging instance is not needed for a production-shaped rehearsal"). The
-// carrier row exists so the ladder is complete and a future instance can declare it. Its worker
-// account and acceptance source match prod (a production-shaped rehearsal runs the same way prod
-// does); no instance declares this stage, so nothing observed depends on the pairing.
 data stage_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
   spawn_mode: ManualReady,
   dispatch_admitted: false,
@@ -86,16 +45,6 @@ data stage_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
   acceptance_source_default: fleet_admitted_revision_source,
 }
 
-// test: AutomaticReady (decision 2: "automatic is preferred, we can debug things as needed").
-// Dispatch-admitted (the srv1 lab is admitted to the belt dispatch entry through its stage; this
-// supersedes gunbc.design_ruling::lab_is_paused_under_one_operator_order_2026_12_02 for the srv1 lab).
-// DurableHostVolume (test instances get the host's durable volume for their materialization store;
-// the lab's local-validation store — PersistentInstanceWorkspace — is its per-row override with the
-// planned cutover at lab-workers-validate-on-the-remote-compile-route, decision 3).
-// WorkerIsServiceUser: the lab's service-user worker (operator decision 2026-12-05, the approved
-// interim local-validation arrangement whose cutover is lab-workers-validate-on-the-remote-compile-
-// route) is what the test stage does; the row no longer states it. fleet_admitted_revision_source:
-// the lab's attempts are admitted against the landed default branch, as before.
 data test_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
   spawn_mode: AutomaticReady,
   dispatch_admitted: true,
@@ -104,13 +53,6 @@ data test_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
   acceptance_source_default: fleet_admitted_revision_source,
 }
 
-// dev: ManualReady (macbook-local's current value, read from roadmap_dashboard_instance.dag at
-// origin/main L1287), not dispatch-admitted (macbook-local, srv2-preview and srv2-lab are none),
-// no materialization store by default (macbook-local overrides; srv2-preview and srv2-lab carry none).
-// WorkerIsServiceUser and fleet_admitted_revision_source: every dev row (macbook-local,
-// srv2-preview, srv2-lab, the remote-build serving identity) already ran its worker as the service
-// user and admitted revisions against the landed default branch; dev changes none of that
-// (operator classification, deployment_stage_unobserved_rows_classified_2026_12_13).
 data dev_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
   spawn_mode: ManualReady,
   dispatch_admitted: false,
@@ -119,60 +61,32 @@ data dev_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
   acceptance_source_default: fleet_admitted_revision_source,
 }
 
-// THE MATERIALIZATION STORE SELECTION a row declares (side-chat review, 2026-12-13): InheritStageStore
-// means the instance takes its stage's store; DeclaredStore names an explicit value, including an
-// explicit none ("this instance has no store"). The two are never conflated: an absent declaration is
-// inheritance, not silence. The lab's PersistentInstanceWorkspace is a DeclaredStore ROW OVERRIDE;
-// the Test default stays DurableHostVolume.
 type DashboardStoreSelection
   = InheritStageStore
   | DeclaredStore { root: MaterializationStoreRoot? }
 
-// THE WORKER'S IDENTITY IS A DECLARED TWO-ARM SUM, NOT A COMPARISON OF USER NAMES. WorkerIsServiceUser is the
-// STAGED form of a replacement migration (gunbc.design_argument::replacement_migration, gap-intolerant boundary): the worker runs as
-// the instance's service user (X). WorkerDedicatedAccount is Y: gunbc.fleet.fleet_posix_accounts
-// fleet_posix_worker_user in the shared attempt group, both read from that row, so no instance can name a
-// third account or another group. Y runs in shadow on the srv1 lab; the cutover (an operator decision
-// after the lab qualifies) deletes the first arm and this sum with it.
 type WorkerIdentity
   = WorkerIsServiceUser
   | WorkerDedicatedAccount
 
-// THE WORKER-ACCOUNT SELECTION a row declares (deployment-stage-ladder L3, the same shape as the
-// store selection beside it): InheritStageWorker takes the stage's worker-account default;
-// DeclaredWorkerAccount is an explicit arm -- the way a future lab opts into the dedicated shadow,
-// or the way the cutover deletes the defaults by making them the only answer. Inheritance and a
-// declaration are distinct decisions; every consumer asks
-// gunbc.roadmap.roadmap_dashboard_instance dashboard_instance_worker_identity, never the field.
 type DashboardWorkerAccountSelection
   = InheritStageWorker
   | DeclaredWorkerAccount { identity: WorkerIdentity }
 
-// A revision source names (which remote advertises it, which ref it is). It is a record rather than
-// a coproduct because both fields are genuinely free, and a closed variant set would have to be
-// widened for every future admitting authority while carrying no fact the pair does not already carry.
 type DashboardAdmittedRevisionSource {
   remote: String
   ref_name: GitRef
 }
 
-// THE ACCEPTANCE-SOURCE SELECTION a row declares (L3): InheritStageAcceptanceSource takes the
-// stage's acceptance source; DeclaredAcceptanceSource names an explicit one (a development instance
-// points at a ref in its own repository that the operator advances deliberately -- admitting your
-// own tree stays a visible act with a receipt, never a bypass). Every consumer asks
-// gunbc.roadmap.roadmap_dashboard_instance dashboard_instance_acceptance_source, never the field.
 type DashboardAcceptanceSourceSelection
   = InheritStageAcceptanceSource
   | DeclaredAcceptanceSource { source: DashboardAdmittedRevisionSource }
 
-// The fleet's authority is origin/main: a revision is admitted when it has landed on the default
-// branch. Named on the ladder so the fleet answer stays one value and each stage's default reads it.
 data fleet_admitted_revision_source: DashboardAdmittedRevisionSource = DashboardAdmittedRevisionSource {
   remote: "origin",
   ref_name: fleet_landed_main_ref_name as GitRef,
 }
 
-// THE ONE SWITCH reading the ladder. Every derived accessor routes through this.
 fn deployment_stage_defaults(stage: DeploymentStage) -> DeploymentStageDefaults {
   match stage {
     Prod => prod_stage_defaults

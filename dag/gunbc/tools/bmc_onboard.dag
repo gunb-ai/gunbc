@@ -119,17 +119,6 @@ fn mint_bmc_credential() -> Secret {
   Urandom.ReadPassword(count: bmc_credential_length_chars).password as Secret
 }
 
-// ONE AUTHENTICATED REDFISH READ, MADE INSIDE A PER-CALL PRIVATE NETRC THAT IS GONE WHEN IT RETURNS.
-//
-// WHAT THIS REPLACES. Every caller here used to write one fixed path, /tmp/bmc_onboard_netrc, and
-// none removed it, so after a run that file held whichever BMC credential the run used last, which
-// after a rotation is the NEW password. The netrc still has to be a file, because curl --netrc-file
-// reads a path, so it is placed through gunbc.auth.netrc_binding with_private_netrc_binding: a fresh
-// 0700 directory, a 0600 O_EXCL file, and a checked removal of both on every arm out.
-//
-// THE BRACKET'S BODY IS FIXED rather than a callback, so it cannot be anything but the one Redfish
-// read (GetSystem): nothing else can run while the credential is on disk. It was a closed set of two
-// calls until the legacy rotation's password PATCH was deleted.
 type BmcRedfishReply {
   success: Bool
   body: String
@@ -141,10 +130,6 @@ fn bmc_redfish_get_system(host: NonEmptyStr, netrc: NonEmptyStr) -> BmcRedfishRe
   return BmcRedfishReply { success: r.success, body: r.body }
 }
 
-// A CALL THAT NEVER REACHED THE BMC IS NOT A BMC ANSWER, and a credential left on disk is a refusal
-// even when the BMC said yes. CallRefused carries a located reason that says which happened, so an
-// operator is sent to this host's disk rather than to the BMC. When the shred fails after the BMC
-// answered, the reason states that answer, because saying only "refused" would hide what the BMC said.
 type BmcAuthenticatedCall
   = BmcCallAnswered { reply: BmcRedfishReply }
   | BmcCallRefused { reason: String }
@@ -192,17 +177,6 @@ fn bmc_call_failure_reason(outcome: BmcAuthenticatedCall, rejected_prefix: Strin
   }
 }
 
-// WHICH VERSION THE READ-BACK MUST ADDRESS, DERIVED PURELY SO IT CAN BE EXERCISED. The projection
-// below is the whole of this change's logic, and holding it inside the effectful function would put
-// it behind a network call: the only way to reach it would be a mock case, and no second mock case
-// exists to author (std.hermetic_replay PublishedMockCase carries case_id: Int, and every
-// declaration in the corpus is case_id: 0). Naming it here gives it a consumer that executes and a
-// RED that can be authored from a string, which is what section 4b asks before a wall is written.
-//
-// THE UNADDRESSABLE ARM IS NOT DEFENSIVE PADDING. AddVersion's returned name is external data, and a
-// name that does not project a version id leaves this run with no version to address -- proceeding
-// on "latest" at that point would silently restore exactly the behaviour this change removes, so it
-// refuses instead.
 type BmcReadbackTarget
   = BmcReadbackAddressed { identity: SmResolvedVersionIdentity, version: NonEmptyStr }
   | BmcReadbackUnaddressable { supplied: String }
@@ -221,36 +195,6 @@ fn bmc_readback_target(stored_name: String) -> BmcReadbackTarget {
   }
 }
 
-// THE READ-BACK ADDRESSES THE EXACT VERSION THE WRITE RETURNED, NOT "latest". Add a version, then
-// access THAT version, is the one sequence Secret Manager documents as strongly consistent. Reading
-// "latest" was wrong twice over: it is a moving target between the two calls, so a concurrent writer
-// could satisfy the read while this run's bytes were never confirmed, and it sits outside the single
-// guarantee the service offers, so even the uncontended answer was unwarranted rather than merely
-// lucky. gunbc.secret_provision_actuator add_initial_version already reads back added.name for this
-// reason; this is the same move on the credential path that annotation names.
-//
-// WHAT CHANGED ON THE LADDER, STATED NARROWLY. The previous shape was not silently wrong -- it
-// compared the read-back identity against the one AddVersion reported and refused on divergence, so
-// a raced version was DETECTED. That is mitigation: the bad state was reachable and caught. Naming
-// the version makes it unreachable, because a response to a request for version N cannot be version
-// M. The identity comparison below is therefore NOT redundant validation and is deliberately kept:
-// it now guards an EXTERNAL boundary -- the service answering with something other than what was
-// addressed -- which is observation of reality, not a second representation of a fact this module
-// already holds.
-//
-// THE OTHER "latest" READ IN THIS MODULE IS LEFT ALONE ON PURPOSE. bmc_probe_credential_phase
-// fetches the CURRENT credential in order to probe with it, and has no preceding write whose version
-// it could address; "latest" is the question it actually means to ask. Sweeping both because they
-// share a spelling would have changed a correct read into a pinned one.
-// THE CUSTODY CONTAINER IS ESTABLISHED BEFORE THE FIRST VERSION IS WRITTEN, and before anything
-// touches the BMC. srv3 and srv4 had their containers created by hand; srv1 and srv2 have none, and
-// AddVersion against a missing container fails. That failure was already safe -- the store precedes
-// the rotation -- but it left a manual step outside the flow. The GET is taken before any mutation,
-// so a 404 is the store's answer and may authorize exactly one create; an unknown create outcome ends
-// the run for a human, because a later 404 no longer establishes absence. Creating needs the
-// project-level secrets.create permission, which an operator token carries and the least-privilege
-// federated identity deliberately does not: under the latter an absent container refuses as a
-// permission denial, which is the honest answer.
 type BmcCustodyContainer
   = BmcCustodyEstablished
   | BmcCustodyRefused { reason: String }
@@ -274,10 +218,6 @@ fn bmc_establish_custody_container(secret_id: NonEmptyStr, token: Secret) -> Bmc
   }
 }
 
-// A REFUSED AddVersion IS TWO DIFFERENT FACTS WITH OPPOSITE REMEDIES. AddVersion mints a version on
-// every success, so a status the service decided on may be retried while a lost or server-error
-// answer may have minted one; classify_rest_refusal over RestMutationExchange separates them.
-// Either way nothing has been sent to the BMC, because the store precedes every use of the credential.
 fn bmc_add_version_refusal_reason(refusal: RestRefusal) -> String {
   match classify_rest_refusal(standing: RestMutationExchange { refusal: refusal }) {
     RestExchangeStatusRefused { status, body } =>
@@ -303,11 +243,6 @@ fn bmc_read_back_refusal_text(refusal: RestRefusal) -> String {
   }
 }
 
-// STORE, THEN READ BACK THE EXACT VERSION, BEFORE THE CREDENTIAL IS PUT TO USE ANYWHERE. Its caller
-// is the health-reader account (gunbc.tools.bmc_health_reader_converge); the administrator rotation
-// that also used it is retired to gunbc.machine_intake.bmc_secure, whose custody step keeps the same
-// rule: a credential the BMC accepts but custody cannot return
-// is a lockout, so nothing is sent to the BMC until custody has proven it holds these bytes.
 fn bmc_store_credential_verified(secret_id: NonEmptyStr, token: Secret, credential: Secret, host_label: String) -> BmcCustodyContainer
 {
   match bmc_establish_custody_container(secret_id: secret_id, token: token) {
@@ -358,26 +293,14 @@ fn bmc_store_credential_verified(secret_id: NonEmptyStr, token: Secret, credenti
   }
 }
 
-// THE PUBLISHED CREDENTIAL IS ACTIVE WHEN THE BMC ACCEPTS IT, including when the firmware
-// accepts it only to demand a password change (Redfish Base PasswordChangeRequired, OpenBMC
-// 3.22.00 on the ALTRAD8UD-1L2T). That state admits only the first password write (the
-// rotation itself is gunbc.machine_intake.bmc_secure's), so it is the factory phase, not an unknown one: reading it as a failure stopped
-// onboarding at its first step on a freshly flashed BMC.
 fn factory_login_accepted(succeeded: Bool, body: String) -> Bool {
   succeeded || (match redfish_password_change_verdict(body: body) {
-    // the id the service named is not consulted here: onboarding wants the yes/no, and the arm that has to
-    // be answered is whether the published credential may be treated as active
     RedfishPasswordChangeRequired { message_id: _ } => true
     RedfishPasswordChangeNotIndicated => false
-    // AN UNREADABLE BODY IS NOT A REFUSAL, and it is not an acceptance either: it is a probe that produced
-    // no answer. It fails closed here -- a probe could not tell us the credential is live -- and it fails
-    // closed as ITSELF rather than by wearing RedfishPasswordChangeNotIndicated's clothes, so the operator
-    // running this probe can tell "the BMC said no" from "we could not read what the BMC said".
     RedfishResponseBodyUnreadable { cause: _ } => false
   })
 }
 
-// A refused call is never an accepted login: the local fault it names is not evidence about the BMC.
 fn bmc_factory_login_accepted(outcome: BmcAuthenticatedCall) -> Bool {
   match outcome {
     BmcCallAnswered { reply: r } => factory_login_accepted(succeeded: r.success, body: r.body)
@@ -385,11 +308,6 @@ fn bmc_factory_login_accepted(outcome: BmcAuthenticatedCall) -> Bool {
   }
 }
 
-// A NETRC THAT COULD NOT BE WRITTEN IS NOT EVIDENCE ABOUT THE CREDENTIAL, and this probe keeps those
-// apart. Each write failure returns CredentialStateUnknown rather than falling through to the next
-// arm, because reporting `factory login failed` for a local filesystem fault would send an operator
-// to the BMC to investigate a problem that is on this host. The same rule governs the stored-
-// credential arm below it.
 fn bmc_probe_credential_phase(plan: BmcOnboardingPlan, token_source: AccessTokenSource) -> BmcCredentialProbeResult
 {
   let host = plan.bmc.host
@@ -410,8 +328,6 @@ fn bmc_probe_credential_phase(plan: BmcOnboardingPlan, token_source: AccessToken
     AccessTokenEnsureRefused { reason: reason } =>
       return CredentialEnsureRefused { reason: reason }
     AccessTokenReady { token: token } => match onboarding_secret_id(plan: plan) {
-      // The admin secret id is derived from the machine's registry name; a machine the registry does not
-      // know probes nothing and reports the unknown state with its own cause rather than a substituted id.
       Absent => return CredentialStateUnknown { reason: "the onboarding host has no machine in the hostname registry, so its admin secret id cannot be derived" }
       Present { value: onboarding_secret } => match bmc_custody_credential(secret_id: onboarding_secret, token: token) {
         CustodyCredentialAbsent =>

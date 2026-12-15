@@ -1,12 +1,5 @@
 module v2.test.claim.compiler.branch_slot_readers
 
-// WHAT THIS CLAIMS (gunbc.plans.demand_engine_program 2.4). A Branch's condition, then and else are read
-// through the v2.std.node slot table (branch_positional_slot, branch_slot_target) by every consumer:
-// v2.compiler.eval (eval_branch_condition), v2.program (program_choose_branch),
-// v2.compiler.infer (infer_branch_bool_if_else) and v2.std.compilers.target_model
-// (target_project_branch_bool_if_else, target_value_expr_branch_bool_gate). Each claim SUPPLIES a Branch
-// at that consumer's own interface with a then arm different from the else arm, so a reader that takes the
-// wrong slot answers differently; the shared-node controls make the condition the same node as an arm.
 
 import std.optional { optional_absent }
 import std.algebra { Cons, Empty, PartialFunction }
@@ -69,8 +62,6 @@ fn bsr_node_is(found: Optional<Node>, expected: Node) -> Bool {
   }
 }
 
-// ---- program_choose_branch: the interpreter that picks the arm ----
-
 fn bsr_chosen_is(chosen: Outcome<Optional<Node>>, expected: Node) -> Bool {
   match chosen {
     Accepted { value: found, diagnostics: _ } => bsr_node_is(found: found, expected: expected)
@@ -84,8 +75,6 @@ test fn bsr_a_true_condition_chooses_the_then_arm_and_a_false_one_the_else_arm()
     && bsr_chosen_is(chosen: program_choose_branch(node: b, condition: program_bool_value(is_true: false), _env: bsr_env()), expected: program_literal_two())
 }
 
-// The condition is the same node as the else arm: a reader that took the condition's value position for the
-// else arm (or the reverse) would still pick the right node only by luck of position, so the arms differ.
 test fn bsr_a_condition_equal_to_the_else_arm_still_chooses_by_slot() -> Bool {
   let b = lower_branch(condition: program_kw_false(), then_arm: program_literal_one(), else_arm: program_kw_false())
   bsr_chosen_is(chosen: program_choose_branch(node: b, condition: program_bool_value(is_true: false), _env: bsr_env()), expected: program_kw_false())
@@ -121,28 +110,14 @@ fn bsr_reason_is(chosen: Outcome<Optional<Node>>, reason: Symbol) -> Bool {
   }
 }
 
-// CONTRACT (statement-form else-less if): a two-positional Branch is the else-less shape, so the shape
-// preflight admits it and a non-Bool condition reaches the condition dispatch and refuses with the
-// CONDITION reason. The shape reason now belongs only to a Branch the slot table cannot read (one or four
-// positionals) and to a false condition on an else-less Branch (no arm to take).
 test fn bsr_a_two_positional_branch_with_a_non_bool_condition_refuses_with_the_condition_reason() -> Bool {
   bsr_reason_is(chosen: program_choose_branch(node: bsr_branch_two_positional(), condition: program_literal_one_value(), _env: bsr_env()), reason: ^program_branch_condition_rejected)
 }
 
-// An else-less Branch with a true condition takes the then arm through the same slot table.
 test fn bsr_a_two_positional_branch_with_a_true_condition_takes_the_then_arm() -> Bool {
   bsr_chosen_is(chosen: program_choose_branch(node: bsr_branch_two_positional(), condition: program_bool_value(is_true: true), _env: bsr_env()), expected: program_literal_one())
 }
 
-// With a false condition there is no arm to take: the else slot is Absent. The preflight admitted the shape,
-// so the refusal names the cause the table answered -- else-less -- and not "malformed". Statement-form
-// lowering (the else-less if as a statement) is what turns "no else" into "evaluate nothing"; at a VALUE
-// position the refusal stays, with its own reason.
-// THE PROGRAM'S ANSWER ON THE ELSE-LESS FALSE PATH IS "NO CONTINUATION", not a refusal: the shape is
-// well-formed (v2.std.node answers the absent else slot), and the CONSUMER decides what no-continuation
-// means -- the binder-absent Bind proceeds without a value, while a consumer that owes a value refuses
-// (v2.compiler.eval eval_branch_node_eval, ^eval_reason_branch_else_less_as_value). Refusing here would
-// end every false-condition run of the statement form, which is the common case.
 test fn bsr_a_two_positional_branch_with_a_false_condition_answers_no_continuation() -> Bool {
   match program_choose_branch(node: bsr_branch_two_positional(), condition: program_bool_value(is_true: false), _env: bsr_env()) {
     Accepted { value: Absent, diagnostics: _ } => true
@@ -160,8 +135,6 @@ fn bsr_branch_two_positional() -> Node {
   )
 }
 
-// Three positionals plus an extra LABELED child: branch_slot_target counts positionals only, so the
-// whole-node preflight is what refuses it.
 test fn bsr_three_positionals_plus_a_labeled_child_is_refused() -> Bool {
   let extra = node_synthetic(
     kind: ComputationNode { behavior: Branch },
@@ -183,8 +156,6 @@ fn bsr_env() -> EvaluationEnvironment {
   empty_evaluation_environment()
 }
 
-// ---- eval_branch_condition: eval reads the condition from its slot, then the interpreter picks ----
-
 fn bsr_facts_int(node: Node) -> Optional<InferredFacts> {
   optional_present(value: bsr_facts_of(node: node, algebra: program_i64_type()))
 }
@@ -205,8 +176,6 @@ fn bsr_eval_with(root: Node, facts: fn(Node) -> Optional<InferredFacts>) -> Outc
   )
 }
 
-// Int-typed fixtures (the arms are Int literals; the condition is a Bool the facts also type Int, which eval
-// does not read) and Bool-typed fixtures (every node a Bool).
 fn bsr_eval_int(root: Node) -> Outcome<RuntimeValue> {
   bsr_eval_with(root: root, facts: bsr_facts_int)
 }
@@ -242,8 +211,6 @@ test fn bsr_eval_of_a_true_branch_is_the_then_arm_and_of_a_false_branch_the_else
     && !bsr_same_value(a: bsr_eval_int(root: program_literal_one()), b: bsr_eval_int(root: program_literal_two()))
 }
 
-// Shared-node controls over Bool arms that differ (true, false): the condition is the same node as the else
-// arm, then as the then arm.
 test fn bsr_eval_with_the_condition_equal_to_the_else_arm_reads_each_slot_once() -> Bool {
   bsr_same_value(
     a: bsr_eval_bool(root: lower_branch(condition: program_kw_false(), then_arm: program_kw_true(), else_arm: program_kw_false())),
@@ -259,10 +226,6 @@ test fn bsr_eval_with_the_condition_equal_to_the_then_arm_reads_each_slot_once()
   )
 }
 
-// ---- infer_branch_bool_if_else ----
-
-// then (an Int literal) and else (a Bool literal) differ in type, so unification refuses, and it refuses AT
-// THE THEN ARM: the located node proves which slot was read as the then arm.
 fn bsr_infer_rejection_locus_is(root: Node, expected: Node) -> Bool {
   match infer_and_discharge(tree: bsr_resolved(root: root)) {
     Accepted { value: _, diagnostics: _ } => false
@@ -296,15 +259,12 @@ test fn bsr_infer_locates_an_arm_mismatch_at_the_then_arm() -> Bool {
   )
 }
 
-// Condition equal to the else arm (both the bool `true` node), then an Int: the mismatch is still the then arm.
 test fn bsr_infer_with_the_condition_equal_to_the_else_arm_locates_at_the_then_arm() -> Bool {
   bsr_infer_rejection_locus_is(
     root: lower_branch(condition: program_kw_true(), then_arm: dag_int_literal_fixture_one(), else_arm: program_kw_true()),
     expected: dag_int_literal_fixture_one()
   )
 }
-
-// ---- target_project_branch_bool_if_else (and its target_value_expr_branch_bool_gate) ----
 
 fn bsr_atom(id: Symbol) -> Node {
   node_synthetic(kind: TypeNode { connective: Atom { identity: id } }, children: [])
@@ -390,8 +350,6 @@ fn bsr_projected_node(body: Node) -> Optional<Node> {
   }
 }
 
-// The three projected arms are each the projection of that arm ALONE: the then arm is the parameter
-// reference `x`, the else arm the bool literal `false`, the condition the bool literal `true`.
 fn bsr_conditional_slots_hold(cond: Node, then_arm: Node, else_arm: Node) -> Bool {
   match bsr_projected_node(body: lower_branch(condition: cond, then_arm: then_arm, else_arm: else_arm)) {
     Absent => false
@@ -414,30 +372,20 @@ test fn bsr_target_projects_condition_then_and_else_from_their_own_slots() -> Bo
   bsr_conditional_slots_hold(cond: bsr_atom(id: ^dag_token_kw_true), then_arm: bsr_atom(id: ^bsr_x), else_arm: bsr_atom(id: ^dag_token_kw_false))
 }
 
-// Condition equal to the else arm.
 test fn bsr_target_with_the_condition_equal_to_the_else_arm_keeps_each_slot() -> Bool {
   bsr_conditional_slots_hold(cond: bsr_atom(id: ^dag_token_kw_true), then_arm: bsr_atom(id: ^bsr_x), else_arm: bsr_atom(id: ^dag_token_kw_true))
 }
 
-// Condition equal to the then arm.
 test fn bsr_target_with_the_condition_equal_to_the_then_arm_keeps_each_slot() -> Bool {
   bsr_conditional_slots_hold(cond: bsr_atom(id: ^dag_token_kw_true), then_arm: bsr_atom(id: ^dag_token_kw_true), else_arm: bsr_atom(id: ^bsr_x))
 }
 
-// The gate: a non-bool-literal in the condition slot refuses even when a bool literal is in an arm slot.
 test fn bsr_target_refuses_a_non_bool_literal_in_the_condition_slot() -> Bool {
   match bsr_project(body: lower_branch(condition: bsr_atom(id: ^bsr_x), then_arm: bsr_atom(id: ^dag_token_kw_true), else_arm: bsr_atom(id: ^dag_token_kw_false))) {
     Accepted { value: _, diagnostics: _ } => false
     Rejected { diagnostics: _ } => true
   }
 }
-
-// ---- the else-less Branch at each VALUE route: its own reason, not the malformed-shape reason ----
-
-// The slot table separates "no else" (two positionals: Absent at the else slot only) from "malformed" (Absent
-// at every slot). A route that reported both with the shape reason would fuse the two causes the table just
-// split (DESIGN 5), so each value route names the cause it actually hit, and the malformed controls keep the
-// shape reason.
 
 fn bsr_branch_two_positional_value() -> Node {
   node_synthetic(
@@ -465,13 +413,10 @@ fn bsr_target_reason_is(o: Outcome<TargetValueExpression>, reason: Symbol) -> Bo
   }
 }
 
-// The target route reads the condition and the then arm and finds the else slot Absent: an else-less Branch
-// cannot become a value, and it is not malformed either.
 test fn bsr_target_refuses_an_else_less_branch_with_its_own_reason() -> Bool {
   bsr_target_reason_is(o: bsr_project(body: bsr_branch_two_positional_value()), reason: ^target_value_expr_reason_branch_else_less_as_value)
 }
 
-// Control: a Branch the table refuses outright keeps the malformed-shape reason.
 test fn bsr_target_refuses_a_one_positional_branch_with_the_shape_reason() -> Bool {
   bsr_target_reason_is(o: bsr_project(body: bsr_branch_one_positional_value()), reason: ^target_value_expr_reason_transform_shape_invalid)
 }
@@ -483,8 +428,6 @@ fn bsr_infer_reason_is(root: Node, reason: Symbol) -> Bool {
   }
 }
 
-// Infer accepts an else-less Branch with GroundingNoValue facts (keen-heron-809 ruling 2c); the refusal
-// with its own reason lives at the value-demanding consumers, not at the Branch itself.
 fn bsr_infer_accepts(root: Node) -> Bool {
   match infer_and_discharge(tree: bsr_resolved(root: root)) {
     Accepted { value: _, diagnostics: _ } => true
@@ -496,9 +439,6 @@ test fn bsr_infer_accepts_an_else_less_branch_with_no_value_facts() -> Bool {
   bsr_infer_accepts(root: bsr_branch_two_positional_value())
 }
 
-// Control: a one-positional Branch is malformed. Infer's admission wall (v2.std.node well_formed) refuses
-// the tree before any Branch row is read, so the reason is infer_reason_malformed_tree (probed at 4dea79ef),
-// not the Branch row's own shape reason (infer_branch_shape_invalid, unreachable behind the wall: see PR).
 test fn bsr_infer_refuses_a_one_positional_branch_at_the_admission_wall() -> Bool {
   bsr_infer_reason_is(root: bsr_branch_one_positional_value(), reason: ^infer_reason_malformed_tree)
 }

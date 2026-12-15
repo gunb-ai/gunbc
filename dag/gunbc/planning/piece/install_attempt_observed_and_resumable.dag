@@ -1,0 +1,15 @@
+module gunbc.planning.piece.install_attempt_observed_and_resumable
+
+import gunbc.planning.piece { Piece, pid, seed_tests }
+import gunbc.planning.piece.install_refusal_through_generated_workflow { install_refusal_through_generated_workflow }
+
+data install_attempt_observed_and_resumable: Piece = Piece {
+  id: pid(s: "install-attempt-observed-and-resumable"),
+  name: "An install closes on its own attempt's evidence, including after an interruption",
+  produces: [],
+  needs: [install_refusal_through_generated_workflow.id],
+  checks: [
+    seed_tests(module_path: "test.claim.provisioning.network_install_receipt_witness", anchor: "a_root_filesystem_older_than_the_attempt_is_not_this_install"),
+    seed_tests(module_path: "test.claim.host.network_install_host_reader_witness", anchor: "w_srv15_s_installed_host_is_read_as_installed_to_disk"),
+  ],
+}

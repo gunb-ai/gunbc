@@ -30,50 +30,6 @@ import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
 import v2.std.primitive_contract_ref { primitive_contract_declaration_ref, primitive_contract_qualified_name }
 
 
-// Produced-declaration support is a TARGET-owned rendering, opaque to the compiler.
-// The compiler asks a target for a produced declaration and receives a bodied-arrow
-// scaffold; it does not know whether a signature leads with a keyword or a return
-// type, which side of a parameter the type sits on, whether a return arrow exists, or
-// how the declaration closes. Rust owns Rust order in the Rust module, C owns C order
-// in the C module, and a new target registers by supplying declared rendering rows --
-// never by an edit here.
-//
-// Why this is not the debt that a compiler-side slot template would have been: a
-// template puts ORDER in the compiler, so the terminal architecture deletes it. The
-// target's own rows put order in the TARGET, where realization belongs, so when the
-// GrammarRelationRow forward reading lands the rows are what it subsumes while this
-// SEAM -- compiler asks, target's rows answer -- survives untouched. That is the test
-// of whether the seam was cut in the right place.
-//
-// The limit that remains, named rather than left for a third target to discover: the
-// compiler no longer knows how a declaration CLOSES, but still knows it is prefix then
-// body then suffix, because that is TargetBodiedArrowStatementScaffold's shape -- a
-// pre-existing type shared by every bodied arrow and consumed by 06_translate. A
-// target whose signature follows its body needs the body-scaffold lane, not this seam.
-//
-// scaffold_relation_rule_name and scaffold_base_row carry no ordering, spelling or
-// closing assumption: they name WHICH grammar row the scaffold attaches to and supply
-// the bare row to attach it to. The compiler looks the name up and re-attaches
-// opaquely. The row is deliberately BARE -- a target's ordinary translation rules
-// already hold a row with a fixed scaffold attached, and re-attaching to that one
-// would append a second bodied-scaffold edge whose first, fixed entry would win every
-// lookup, emitting one declaration's signature for every declaration.
-//
-// THE RENDERING IS DECLARED ROWS, NOT A FUNCTION VALUE. A target used to register a
-// `render: fn(Node) -> Outcome<...>` closure, which made a TargetModel carry an
-// origin-bound evaluator reference: a value that cannot cross an evaluation frame, so
-// the required floor's cross-claim pure-producer share refused to publish either rust
-// target model (ServeCacheValueNotPortable kind=OriginBoundNode at
-// .produced_decl_support.render) and every emit claim re-derived them. The order is
-// still the TARGET's -- what changed is that the target states the order as DATA the
-// model layer can reify, and one shared fold in the compiler reads those rows. That is
-// gunbc.design_argument::closed_grounded_substrate's "one grammar read in both directions" applied to the produced-decl
-// seam: a transform is a row, and emit selects from rows.
-//
-// The seam is unmoved: the compiler still does not know whether a signature leads with a
-// keyword or a return type, which side of a parameter its type sits on, whether a return
-// arrow exists, or how the declaration closes -- it reads those facts off the target's
-// rows without any per-target arm. A new target registers by declaring rows.
 type ProducedDeclSignatureSegment
   = ProducedSignatureFixed { token_class: Symbol }
   | ProducedSignatureDeclName { token_class: Symbol }
@@ -86,27 +42,6 @@ type ProducedDeclParamSegment
   | ProducedParamName { token_class: Symbol }
   | ProducedParamType
 
-// WHY THIS IS NOT THE GRAMMAR ROWS THEMSELVES, STATED AS A DECLARED TRIGGER RATHER THAN
-// AS AN "EVENTUALLY" (review 57546 asked exactly this, and it names the right terminal
-// target). The rows below are a SCHEMA over an arbitrary declaration; a GrammarRelationRow
-// is a GROUND instance — v2.extdeps.languages.rust rust_grammar_relation_row pairs one
-// production with one emitted node and one fully-bound token list in which `add`, `x`, `y`
-// and `i32` are literals. The two are a rule and one sentence that rule generates, not two
-// encodings of one fact, which is why this change did not grow the authority count: the
-// general half already existed as the `render` FN, and what changed is its representation.
-//
-// The capability that would let the schema BE grammar rows, named so the row is countable
-// rather than open-ended: `v2.std.grammar` TerminalStampMode carries StampClass /
-// StampBinding{binding: Symbol} / StampLexeme, where StampBinding binds a FIXED symbol —
-// there is no stamp meaning "this declaration's name" or "this parameter's name", so a
-// production cannot address a hole in the subject it renders. And GrammarExpr's
-// Repeat{element} carries no separator and no declared source of repetition, so it cannot
-// say "each parameter edge of the domain, comma-separated". DISSOLUTION TRIGGER: role
-// stamps on TerminalStampMode plus separated, subject-sourced repetition on GrammarExpr —
-// together sufficient for one production to render an arbitrary declaration — at which
-// point these rows and their fold are subsumed by the GrammarRelationRow forward reading
-// and delete together. Until that lands, a produced declaration has no grammar-row form to
-// consume, and the schema has to live somewhere the model layer can reify.
 type ProducedDeclRenderRows {
   signature: List<ProducedDeclSignatureSegment>
   param_layout: List<ProducedDeclParamSegment>
@@ -117,16 +52,10 @@ type ProducedDeclRenderRows {
   function_type_realizations: List<FunctionTypeRealizationRow>
 }
 
-// WHERE A FUNCTION-TYPED VALUE SITS, as the facts a target's function-type realization depends
-// on. A target may admit different realizations at different positions -- Rust admits an opaque
-// `impl Trait` as a function item's return type and refuses it as the return type of an `Fn`
-// bound (E0562) -- so a realization row is keyed by position and a position no row names REFUSES.
 type FunctionTypePosition
   = FunctionTypeAtItemReturn
   | FunctionTypeAtFnBoundReturn
 
-// The target's sugar for a function type's parameter list and return: `(A, B) -> R` in Rust's
-// parenthesized `Fn` bound. Shared by every realization row of a target that uses it.
 type FunctionTypeSugarRows {
   params_open: Symbol
   param_separator: Symbol
@@ -134,12 +63,6 @@ type FunctionTypeSugarRows {
   arrow: Symbol
 }
 
-// ONE REALIZATION OF A FUNCTION-TYPED VALUE AT ONE POSITION, as rows: how its TYPE is spelled
-// around the sugar (type_open / type_close) and how a closure VALUE inhabiting that type is
-// spelled around the closure (value_open / value_close). The two halves are one row because they
-// are one fact: a boxed type demands a boxed value, and a value that escapes its frame must move
-// its captures. `realization` is the identity the target's selection of this row is attributed to
-// (for Rust, gunbc.rust_function_type_selection); the compiler reads it and holds no arm.
 type FunctionTypeRealizationRow {
   position: FunctionTypePosition
   realization: Symbol
@@ -150,7 +73,6 @@ type FunctionTypeRealizationRow {
   value_close: List<Symbol>
 }
 
-// The row a target declares for a position. Absent is not a default: the caller refuses.
 fn function_type_realization_at(
   rows: List<FunctionTypeRealizationRow>,
   position: FunctionTypePosition
@@ -180,14 +102,10 @@ fn fixed_tokens_of(classes: List<Symbol>) -> List<ConcreteSyntaxToken> {
   )
 }
 
-// Whether the target realizes primitive calls through typed rows. A target without rows says
-// Unwired, so a primitive call on it refuses typed rather than looking up an empty list.
 type TargetPrimitiveRealizations
   = PrimitiveRealizationsUnwired
   | PrimitiveRealizationsWired { rows: List<TargetPrimitiveRealization> }
 
-// The target's realization catalogs a value expression is tokenized against: the operator rows
-// (a Node wire) and the typed primitive rows.
 type TargetRealizationCatalog {
   operators: Node
   primitives: TargetPrimitiveRealizations
@@ -201,9 +119,6 @@ type ProducedDeclSupport
       scaffold_base_row: Node
     }
 
-// The decl-shaped facts one produced declaration supplies to the target's rows. The
-// rows name WHERE each of these goes; this names WHAT they are, and it is derived once
-// per declaration rather than per segment.
 type ProducedDeclSignatureSubject {
   fn_name: Symbol
   type_params: List<ProducedTypeParam>
@@ -211,12 +126,6 @@ type ProducedDeclSignatureSubject {
   codomain: Node
 }
 
-// ONE DECLARED TYPE PARAMETER OF A PRODUCED DECLARATION, as the header model carries it: its name
-// and, when the binder is KINDED (`bits: WidthResolution`, v2.std.type_binder
-// kinded_type_param_kind_optional), the kind. The header model carries the kind so a const-generic
-// parameter (a Rust `const N: u128`) is a row the target declares rather than a second model;
-// no target declares a kind-spelling row yet, so a kinded parameter refuses typed at render
-// (produced_decl_render_type_param_kind_unrealized), never rendering as an unkinded one.
 type ProducedTypeParam {
   name: Symbol
   kind: Optional<Node>
@@ -230,13 +139,6 @@ fn produced_decl_render_diagnostic(reason: Symbol, node: Node) -> Diagnostic {
   }
 }
 
-// A type reference renders as one bound token in the target's identifier class, bound to what the
-// caller's type_binding resolves the type to: a declared type's reference spelled by the target's
-// declaration-reference form, a kernel carrier's atom realization, or an explicit target spelling
-// (v2.compiler.emit_produced
-// produced_type_binding). EVERY type shape is handed to the resolver, which is the one place that
-// decides a spelling or refuses, typed and located; the token is never bound to a type nothing resolved,
-// so the serializer's interned-name fallback cannot fabricate a type spelling.
 fn produced_decl_type_ref_tokens(
   token_class: Symbol,
   type_node: Node,
@@ -337,11 +239,6 @@ fn produced_decl_separator_tokens(separator: List<Symbol>) -> List<ConcreteSynta
   )
 }
 
-// The separator is written BETWEEN parameters, so the fold carries whether anything has
-// been emitted yet rather than splitting into a first-element function and a near-identical
-// tail function. `any_written` is the fold's own state and not a test on the accumulated
-// token list: a layout that renders a parameter to zero tokens would make an emptiness test
-// silently drop that parameter's separator.
 type ProducedDeclParamsFold {
   any_written: Bool
   tokens: List<ConcreteSyntaxToken>
@@ -398,11 +295,6 @@ fn produced_decl_params_tokens(
   )
 }
 
-// THE TYPE-PARAMETER LIST: nothing at all for a declaration with none, so a non-generic header is
-// byte-identical to what the rows rendered before this segment existed; otherwise OPEN name
-// (SEPARATOR name)* CLOSE, every token named by the target's own row. A parameter that is a binder
-// introduces its own name, so the name is bound to itself -- it is not a type reference that
-// type_binding must resolve. A KINDED parameter refuses: no target row spells a kind yet.
 fn produced_decl_type_params_tokens(
   type_params: List<ProducedTypeParam>,
   open: Symbol,
@@ -457,11 +349,6 @@ fn produced_decl_type_params_tokens(
   }
 }
 
-// ONE SEGMENT'S RENDERING AND THE DEBT IT DISCHARGES. A declaration's type parameters are owed to
-// exactly one segment, the type-parameter segment, so the segment that renders them is the one that
-// returns them as `placed`; every other segment places none. The signature fold reads the debt off
-// what the segments returned, so rows with no type-parameter segment leave it unpaid and refuse there,
-// with no second scan over the rows' shape.
 type ProducedSegmentRender {
   tokens: List<ConcreteSyntaxToken>
   placed_type_params: List<ProducedTypeParam>
@@ -511,10 +398,6 @@ fn produced_decl_signature_segment_render(
   }
 }
 
-// A type at a position that may hold a function type: an atom renders as before; a function type
-// renders through the target's realization row for that position, its parameter types as type
-// references and its return type at the Fn-bound-return position. A position the target declares
-// no row for refuses typed and located, naming the position -- never a guessed spelling.
 fn produced_decl_type_tokens_at(
   rows: ProducedDeclRenderRows,
   position: FunctionTypePosition,
@@ -681,16 +564,6 @@ fn produced_decl_signature_segments_tokens(
   )
 }
 
-// A FUNCTION ITEM'S PARAMETERS, IN DECLARED ORDER. The item is called positionally, so its emitted
-// parameter list is the Arrow's declared order (v2.std.arrow_signature arrow_declared_parameter_order,
-// the one reader of ^arrow_signature_order_edge) -- never the domain Conj's stored sequence, which is
-// a set's storage and which canonicalization sorts by label. The domain is read only for MEMBERSHIP:
-// each declared label selects its binder edge, so the parameter's type still comes from the domain.
-// Every Arrow has one encoding (Program P): a function TYPE's parameters are minted anonymous binders
-// with their own declared order (v2.std.arrow_signature anonymous_signature_arrow), and a nullary
-// function declares the empty order. So there is no "domain binding no names" arm: an Arrow with no
-// readable order -- the retired positional-types shape among them -- refuses typed, and there is no
-// domain-order fallback.
 fn produced_decl_ordered_params(arrow: Node, domain: Node) -> Outcome<List<Edge>> {
   match arrow_declared_parameter_order(arrow: arrow) {
     ArrowParameterOrderDeclared { labels: labels } =>
@@ -726,9 +599,6 @@ fn produced_decl_ordered_params(arrow: Node, domain: Node) -> Outcome<List<Edge>
   }
 }
 
-// The membership read: the one domain binder a declared label names. arrow_declared_parameter_order
-// admits only an order that is a permutation of the domain's binders, so a missing or repeated
-// binder here is a wall the reader already holds; it still refuses typed rather than dropping one.
 fn produced_decl_domain_binder(arrow: Node, domain: Node, label: Symbol) -> Outcome<Edge> {
   match named_child_lookup(root: domain, name: label) {
     NamedChildFound { target: t } => outcome_accepted(value: Edge { label: Authored { name: label }, target: t, declaration: NotADeclaration })
@@ -743,7 +613,6 @@ fn produced_decl_domain_binder(arrow: Node, domain: Node, label: Symbol) -> Outc
   }
 }
 
-// The Arrow's declared type parameters in declaration order, each with the kind its binder carries.
 fn produced_decl_type_params_of_arrow(arrow: Node) -> List<ProducedTypeParam> {
   fold_list(
     xs: type_param_names(n: arrow),
@@ -856,10 +725,6 @@ fn produced_decl_signature_with_open_from_rows(
         rows: rows,
         subject: subject,
         segments: rows.signature,
-        // A TYPE-PARAMETER ATOM IS A BINDER'S OWN NAME, not a type the target realizes: an atom naming one of
-        // the declaration's own type parameters binds to itself, every other atom goes to the outer binding
-        // unchanged (so a name that is not declared still refuses as unrealized). Written inline, not as a
-        // function returning the closure, so the outer binding is passed down and never retained.
         type_binding: fn(type_node) {
           match type_node.kind {
             TypeNode { connective: Atom { identity: id } } =>
@@ -876,8 +741,6 @@ fn produced_decl_signature_with_open_from_rows(
   )
 }
 
-// The whole produced-declaration rendering, read off the target's declared rows. This
-// is the structural inverse of the target's rows and holds no per-target knowledge.
 fn produced_decl_render_from_rows(
   rows: ProducedDeclRenderRows,
   decl: Node,
@@ -897,11 +760,6 @@ fn produced_decl_render_from_rows(
   )
 }
 
-// THE TRANSFORM IS DECLARED ROWS, NOT A FUNCTION VALUE -- the same dissolution the render
-// closure field underwent (ServeCacheValueNotPortable): a fn value is origin-bound, cannot be
-// serialized, compared, or carried by an emitted mirror, and every transform in the corpus
-// decomposes into this four-arm spelling algebra. Escapes apply in list order (a backslash rule
-// must precede the rules that introduce backslashes).
 type EmitSpellingEscape {
   from: v2.std.text.String
   to: v2.std.text.String
@@ -969,8 +827,6 @@ type ConcreteSyntaxToken
   = FixedToken { token_class: Symbol }
   | BoundToken { token_class: Symbol, binding: Symbol }
 
-// A token spine that keeps the grammar's nesting: an item is one token or a nested block of items with the
-// binding that spells its indent unit. Rendering folds it through target_text_nested.
 type ConcreteSyntaxLayoutItem
   = LayoutToken { token: ConcreteSyntaxToken }
   | LayoutNest { unit: Symbol, items: List<ConcreteSyntaxLayoutItem> }
@@ -1191,11 +1047,6 @@ fn target_collection_shape_malformed_diagnostic(node: Node) -> Diagnostic {
   }
 }
 
-// THE ONE SELECTION RULE FOR A CLASS'S FIXED SPELLING: a token rule for that class whose pattern is
-// a literal or a keyword gives its text; any other rule gives none. The first such rule in the lex
-// wins. Both readers below apply this step and nothing else, so they cannot disagree about which
-// spelling a class has (gunbc.design_argument::single_authority): the index, built once when a serializer spells many tokens, and
-// the single lookup, which folds the rules once for one class without building a map.
 fn lex_rule_fixed_spelling(rule: LexRule, token_class: Symbol) -> Optional<String> {
   match rule {
     TokenRule { token_class: c, pattern: pattern } =>
@@ -1298,13 +1149,6 @@ fn lex_rules_literal(target: TargetModel, token_class: Symbol) -> Outcome<String
   lex_rules_literal_for_class(rules: target.lex, token_class: token_class)
 }
 
-// A MINTED ANONYMOUS SLOT IS SPELLED AS ITS AUTHORED SOURCE, `_`, never as its marker text: the
-// marker is not an identifier in any target. That is the inverse of the one mint
-// (v2.std.anonymous_binder anonymous_binder_mint_parameter_list). A target that admits only one `_` per
-// signature receives two and its own compiler refuses them; no target row carries a per-target
-// anonymous-parameter spelling yet.
-// The minted wildcard pattern (v2.std.node_query wildcard_pattern_identity) is spelled `_` the same way,
-// the inverse of its own mint in pattern lowering.
 fn bound_spelling_from_map(
   binding_spellings: Map<Symbol, String>,
   binding: Symbol
@@ -1325,15 +1169,6 @@ fn bound_spelling_from_map(
 
 data target_text_carrier_scaffold_note: String = "TargetText emit-seam carrier (Slice A1): TargetText is the typed emit-seam carrier -- a nominal newtype over emitted source text, DISTINCT from String at the model layer, so emitted content flows as TargetText and a framing String fragment is a DIFFERENT type from it. ENFORCEMENT (corrected 2026-07-15, proven by execution): the type-level compile wall does NOT fire today -- neither the v1 seed nor v2 04_infer typechecks function-application argument types (04_infer carrier-checks only Branch/Match/Loop; there is no arg-vs-param unification), so a raw String passed where TargetText is declared compiles CLEAN (verified: injected smuggle at a live serialize site, full gate compile returned 0 diagnostics). Therefore this is a gunbc.design_argument::fail_closed wall-AFTER-grounding (decidable, types declared and threaded, enforcement pending), NOT a wall-by-construction. Runtime guard only: .source field-access on a String fails at eval, fail-closed at runtime. The retired no-smuggled-programs / medium_structure_containment lens (#6831) is not live enforcement. Declared FRONTIER ROW, counted and prioritizable, not a silent escape hatch: DISSOLUTION TRIGGER = application-argument typechecking in 04_infer (does not exist today; its absence means EVERY type-based construction guarantee is unenforced at the call boundary -- the real root this frontier waits on). The language is NOT carried on the carrier -- it is already determined by the target: TargetModel the serialize fold holds (operator ruling 2026-07-14: a lang tag would be a gunbc.design_argument::single_authority nickname for the extdeps.languages module). Home is std/compilers BESIDE bound_tokens_source_text (operator ruling 2026-07-15) so that fold is carrier-NATIVE: the SINGLE String->carrier introduction is text_atom (one grammar-classified token = an atom), introduced INSIDE the token fold; the ONLY join is the grammar-owned token-sequence combinator target_text_seq (folding the grammar row's declared token order); the ONLY carrier->String exit is render_target_text (whole-value render at the artifact lift + at genuine String sinks like authority_source_text). There is deliberately NO String->TargetText lift of an already-composed unit -- that direction is the smuggle the wall closes. Scaffold (seed-layer forward subset of the v2 TargetModel grammar rows, serialize_target's inverse); dissolution trigger for the scaffold itself = the grammar-row inverse subsuming it at self-host."
 
-// LAYOUT IS std.layout's, NOT A SECOND AUTHORITY. The carrier is a std.layout document: an atom is
-// DocText, the join adds the next text as ONE part (a persistent push, so a module's token stream
-// is not re-copied per token), and the one exit renders through std.layout render. Two sources of
-// layout, both unable to leave a block open: a token class whose emit transform is EmitLineBreaks
-// puts DocLines around its lexeme, and a grammar_formal_nested_occurrence wraps exactly its child's
-// text in one std.layout nest by the target's spelled unit (target_text_nested). A document with neither renders to the concatenation of
-// its atoms, byte for byte what the String carrier produced.
-// `empty` is whether the text renders to nothing, set where each part is made and joined by `and`, so
-// the emptiness the serializer's folds ask at every step is O(1) rather than a render or a walk.
 type TargetText { parts: List<Doc>, empty: Bool }
 
 data target_text_empty: TargetText = TargetText { parts: [], empty: true }
@@ -1368,11 +1203,6 @@ fn target_text_is_empty(t: TargetText) -> Bool {
   t.empty
 }
 
-// THE FLAT TOKEN FOLD CONSULTS THE SAME EMIT-TRANSFORM MAP AS THE RELATION-ROW ROUTE. It read only
-// the lexer and the binding spellings, so a target whose separation is declared on its token classes
-// (token_class_emit_transforms) lost it on this route and its tokens ran together: the dag target
-// wrote a Bind as "letx=ainx", one identifier. A transform is a fact about how a TOKEN CLASS
-// renders, whichever fold spells the token, so both folds reach layout_or_atom_in.
 fn bound_tokens_source_text_with_transforms(
   tokens: List<ConcreteSyntaxToken>,
   lex: LexRules,
@@ -1437,14 +1267,6 @@ fn symbol_interned_spelling(binding: Symbol) -> Outcome<String> {
   outcome_accepted(value: binding)
 }
 
-// The needle is handed to string_replace as the nonempty carrier it demands; an escape row whose
-// `from` is empty names no occurrence (the same reasoning that makes string_split's delimiter a
-// FreeSemigroup), so the fold passes the spelling through unchanged. `to` is passed through: the
-// field is already v2.std.text.String, and authors that conform (bash) already hand a char spine.
-// Re-chars at this consumer would double-convert those rows. Below ceiling: the rung-4 shape
-// declares `from` itself as FreeSemigroup<Char> so the empty row is unwritable; the climb trigger
-// is char-level literal sugar in the .dag realization, without which producers cannot author the
-// nonempty carrier from an escape row's quoted spelling.
 fn apply_emit_spelling_escapes(spelling: v2.std.text.String, escapes: List<EmitSpellingEscape>) -> v2.std.text.String {
   fold_list(
     xs: escapes,
@@ -1459,8 +1281,6 @@ fn apply_emit_spelling_escapes(spelling: v2.std.text.String, escapes: List<EmitS
   )
 }
 
-// A layout token class spelled as a flat String would lose its line breaks and nesting silently, so
-// the flat spelling refuses it; the carrier path (token_text_from_decoded) is where it belongs.
 fn target_layout_token_spelled_flat_diagnostic(token_class: Symbol) -> Diagnostic {
   Diagnostic {
     reason: ^target_layout_token_spelled_flat,
@@ -1494,15 +1314,6 @@ fn apply_emit_spelling_transform(
   }
 }
 
-// A FIXED TOKEN'S SPELLING IS ITS LEXEME, THEN THE TARGET'S EMIT TRANSFORM. The transform map was
-// consulted for bound tokens only, which left the serializer with NO source of layout for fixed
-// ones: target_text_seq concatenates exactly, so a grammar whose punctuation is fixed emits
-// "moduleboard_power_interlock(" and there was no target-owned way to say otherwise. Every
-// existing target sets the map empty and is therefore byte-identical under this change.
-//
-// The asymmetry was the defect. A transform is a fact about how a TOKEN CLASS renders, and
-// nothing about that is specific to whether the lexeme came from a binding or from the lexer —
-// so the fixed arm consults the same map rather than a second layout mechanism growing beside it.
 fn fixed_token_spelling_from_model(
   target: TargetModel,
   token_class: Symbol
@@ -1568,11 +1379,6 @@ fn layout_or_atom(target: TargetModel, token_class: Symbol, spelling: String) ->
   layout_or_atom_in(transforms: target.token_class_emit_transforms, token_class: token_class, spelling: spelling)
 }
 
-// THE CARRIER-NATIVE TOKEN SPELLING: the lexeme (fixed: the lex literal; bound: the binding's
-// spelling) under the token class's emit transform, as TargetText, so an EmitLineBreaks class keeps
-// its line breaks. It takes the token already decoded: the serializer decodes each token node once to
-// classify it (v2.compiler.target_serialize token_sequence_item_kind) and hands that value here, so a
-// token is not decoded a second time to be spelled.
 fn token_text_from_decoded(target: TargetModel, lex: LexLiteralIndex, decoded: ConcreteSyntaxToken) -> Outcome<TargetText> {
   match decoded {
     FixedToken { token_class: token_class } =>
@@ -1765,11 +1571,6 @@ fn canonical_operation_op_ne() -> CanonicalOperation {
   EqualityComparison { eq_field: ^equivalence_field_eq, predicate: IsNotEqual }
 }
 
-// A CAST IS A COERCION, NOT AN ALGEBRA OPERATION. `e as T` crosses e's type to T by the homomorphism
-// v2.std.coercion coercion_fold finds (its HomomorphismWitness.rule), so the operation is grounded
-// by that rule's identity, exactly as the rows above are grounded by an algebra field. The rule is a
-// Symbol rather than an import because v2.std.coercion imports this module. Whether a given crossing
-// holds is the fold's answer at infer, and how a target spells it is the target's realization row.
 fn canonical_operation_op_coerce() -> CanonicalOperation {
   CoercionCrossing { homomorphism_rule: ^homomorphism_rule_exact_structural_equality }
 }
@@ -1780,12 +1581,6 @@ type TargetOperatorShape
   | CallIdent { ident: Symbol }
   | MethodIdent { ident: Symbol }
   | OperandUnchanged
-
-// OperandUnchanged IS THE REALIZATION OF A REPRESENTATION-PRESERVING CROSSING: the target spells the
-// application as its one operand, with no operator token. It is how v1's emitter realizes a cast
-// whose source and target render to one representation (v1.compiler.emit emit_typed_cast_shared,
-// e.g. `"lit" as NonEmptyStr` where NonEmptyStr is String in Rust) -- not the target's own `as`,
-// which converts numerics and would claim a different operation.
 
 type TargetOperatorRealization {
   operation: CanonicalOperation
@@ -1809,19 +1604,6 @@ type TargetCallApplyShape {
   close: Symbol
 }
 
-// THE REALIZATION OF A NAMED std.primitives CONTRACT IS A TARGET ROW, KEYED BY THE CONTRACT'S OWN DECLARATION.
-// The text a target emits for a call to string_length, to_string, join... was built in seed Rust
-// (v1_compiler_emit_rust over the deleted hand list), so no v2 target could inhabit it: TargetCallApplyShape spells
-// every call as `callee(args)` and has no column for a different callee spelling, a call form, a per-argument label
-// or a passing mode. The row below is that column. It is keyed by the std.decl_ref DeclarationRef of the contract
-// (std.primitives.<name>_contract, named by v2.std.primitive_contract_ref), never by a path String (gunbc.design_argument::single_authority: a
-// string key is a nickname).
-//
-// Argument labels have no producer yet (Rust rows carry none), so there is no label slot; a label returns with the
-// first Swift primitive row that needs it, in the same change as that row.
-
-// How the argument reaches the callee. Rust's string_length takes `&str`, so the String argument is passed by shared
-// reference; the prefix is the target's own token, not a Rust spelling in this module.
 type TargetPrimitiveArgumentPassing
   = PrimitivePassByValue
   | PrimitivePassBySharedReference { prefix_token: Symbol }
@@ -1830,14 +1612,10 @@ type TargetPrimitiveArgument {
   passing: TargetPrimitiveArgumentPassing
 }
 
-// FreeCall is `callee(args)`. MethodCall is `receiver.method(rest)`, the first argument being the receiver. A member
-// path (`receiver.m1.m2`, no application) returns with the first Swift primitive row that needs it, in the same change.
 type TargetPrimitiveCallForm
   = PrimitiveFreeCall { callee: Symbol }
   | PrimitiveMethodCall { method: Symbol }
 
-// What the call yields. The bridge inventory's `wraps_result` flag is this arm: the result is put in the
-// target's shared handle by calling `constructor` on it.
 type TargetPrimitiveResult
   = PrimitiveResultAsReturned
   | PrimitiveResultInSharedHandle { constructor: Symbol }
@@ -1871,30 +1649,10 @@ type TargetClosureShape {
   param_ident_token: Symbol
 }
 
-// Whether the construct needs a token AFTER its final arm. This is the axis the
-// shapes previously did not carry, and its absence is why Rust's closing brace
-// was smuggled into hand-authored declaration scaffolds ending in two rbrace:
-// the expression left a brace open and the declaration closed it.
-// The closing token is payload on the CLOSING arm only, so a self-delimiting
-// target has no field in which to write a fictional token. That is the property
-// an Optional<Symbol> would not have had -- there, Absent would mean both "this
-// target is self-delimiting" and "nobody modeled it yet", the state-space
-// conflation DESIGN forbids, and a missing close would read as fine again.
 type ConditionalDelimiting
   = ConditionalClosedByToken { close_token: Symbol }
   | ConditionalSelfDelimiting
 
-// THE ARM DELIMITERS BELONG TO THE SHAPE, NOT TO THE ARMS. A target whose arms are braced writes
-// them: Rust closes the then-arm with `}` before `else` and opens the else-arm with `{` after it, which
-// is the whole of `if c { a } else { b }`. A target whose arms delimit themselves (a `then`/`end` pair,
-// or a layout where the arm is a block by construction) declares Absent in both fields and prints
-// exactly what it printed before this field existed. Without them the Rust row could only ever print
-// `if c { a else b }`: the then-arm opened and never closed, the else-arm opened nothing, and the one
-// closing token the shape carried landed at the very end where it closes nothing. That is not a
-// spacing nit -- the text is refused at PARSING, and the reading is executed (rustc 1.93.0, on the
-// emitted item verbatim: "expected one of `.`, `;`, `?`, `}`, or an operator, found keyword `else`").
-// Absent is carried in the projection bundle as its own atom, never as a missing field, exactly as the
-// let separator does below: a bundle that lost the field still refuses at decode.
 type TargetConditionalShape {
   if_token: Symbol
   then_token: Symbol
@@ -1921,23 +1679,12 @@ fn target_conditional_arm_delimiter_present(token: Symbol) -> Optional<Symbol> {
   Present { value: token }
 }
 
-// THE TOKEN BETWEEN A BINDING AND ITS BODY, WHEN THE TARGET HAS ONE. `let k = v in b` (`in`) and the
-// statement-sequenced C/Rust/TypeScript forms (`;`) name it. A target whose let is a STATEMENT and
-// has no separator token (dag: statement `let` only, `let x = e in body` dropped by the 2026-10-02
-// zero-ambiguity decisions) declares Absent, and a core Bind is emitted as a block that holds the
-// binding as its first statement and the body as its last: `{ let k = (v) { b } }`
-// (bind_let_block_scoped_tokens). The value is parenthesised and the body braced so that no
-// continuation of the value can absorb the body -- a call suffix, an operator or a brace literal
-// cannot follow a closed group into a block -- whatever the value and body are; the outer braces give
-// the binding a statement position wherever the Bind stands, an expression position included.
 type TargetBindLetShape {
   let_token: Symbol
   assign_token: Symbol
   in_token: Optional<Symbol>
 }
 
-// Absent is carried in the projection bundle as its own atom, never as a missing field: a bundle that
-// lost the field still refuses at decode rather than reading as "no separator".
 fn target_bind_let_separator_atom(in_token: Optional<Symbol>) -> Symbol {
   match in_token {
     Present { value: t } => t
@@ -1995,21 +1742,10 @@ type TargetBoolLiteralShape {
   false_token: Symbol
 }
 
-// AN INTEGER LITERAL IS SPELLED BY THE TARGET'S OWN LITERAL TOKEN CLASS, the one its lexer reads it
-// with on ingest, so emission reads that row backward (gunbc.design_argument::closed_grounded_substrate) instead of spelling the
-// magnitude through a per-value binding row. A target that has not declared the class is
-// `IntLiteralUnwired`, and an integer literal reaching its token fold refuses typed and located --
-// never a guessed spelling.
 type TargetIntLiteralShape
   = IntLiteralUnwired
   | IntLiteralDecimal { literal_token: Symbol }
 
-// A LIST LITERAL IS SPELLED BY THE TARGET'S OWN REALIZATION OF std.algebra FreeMonoid, never by a
-// second list vocabulary here: `ListIntroductionDelimited` names the token classes of the target's
-// delimited, separated sequence literal (Rust: `vec![a, b]`, the literal of the Vec that
-// TargetCollectionReprVec already realizes FreeMonoid as). A target that has not declared the class is
-// `ListIntroductionUnwired`, and a list introduction reaching its token fold refuses typed and located
-// at the authored literal -- never dropped, never a guessed spelling.
 type TargetListIntroductionShape
   = ListIntroductionUnwired
   | ListIntroductionDelimited { open: Symbol, separator: Symbol, close: Symbol }
@@ -2278,14 +2014,6 @@ fn target_model_canonical_operation_wire_node(operation: CanonicalOperation) -> 
   }
 }
 
-// THE DECLARED CANONICAL-OPERATION ROSTER, AS A NODE. Every CanonicalOperation this authority
-// declares, rendered by target_model_canonical_operation_wire_node and gathered under one Conj
-// root. This is the single authority an inference membership rule consults to ground canonical-
-// operation wire atoms by lookup (the same frame as the dag authority's declared-inhabitants
-// roster): the roster root is the evidence, and it is never structurally equal to any member, so
-// the self-evidence wall holds by construction. Adding an operation to this authority means adding
-// its row here -- the roster is closed over exactly the operations declared above.
-
 fn target_model_canonical_operation_roster_edge(
   name: Symbol,
   operation: CanonicalOperation
@@ -2366,20 +2094,9 @@ fn target_model_canonical_operations_roster_root() -> Node {
   }
 }
 
-// THE DECLARED TYPE OF A CANONICAL-OPERATION WIRE NODE. Every wire node the roster above gathers
-// renders one CanonicalOperation value, so its declared type is CanonicalOperation, named here by
-// the authority that declares that type. This is what an inference rule reads for a roster member
-// -- never the roster root, which is where the member was FOUND, not what it IS.
-
 fn target_model_canonical_operation_type_node() -> Node {
   target_model_type_atom_node(identity: ^canonical_operation_type_atom)
 }
-
-// THE DECLARED TYPES OF A COMPARISON'S PREDICATE ATOM. An OrderingComparison wire node's predicate
-// atom renders one OrderingPredicate value (ordering_predicate_wire_symbol) and an
-// EqualityComparison's one EqualityPredicate value (equality_predicate_wire_symbol), so each atom's
-// declared type is the type this authority declares for it, named by the same frame as
-// target_model_canonical_operation_type_node.
 
 fn target_model_ordering_predicate_type_node() -> Node {
   target_model_type_atom_node(identity: ^ordering_predicate_type_atom)
@@ -2388,10 +2105,6 @@ fn target_model_ordering_predicate_type_node() -> Node {
 fn target_model_equality_predicate_type_node() -> Node {
   target_model_type_atom_node(identity: ^equality_predicate_type_atom)
 }
-
-// The predicate atom's type is read off the wire node that carries it: the comparison variant the
-// wire node renders names which predicate type its predicate field holds. A predicate field under
-// any other variant is not a declared field of that variant, so it answers Absent.
 
 fn target_model_canonical_operation_wire_predicate_type(wire: Node) -> Optional<Node> {
   match wire.kind {
@@ -2412,10 +2125,6 @@ fn target_model_canonical_operation_wire_predicate_type(wire: Node) -> Optional<
     ComputationNode { behavior: _ } => optional_absent()
   }
 }
-
-// A roster member's own declared type. A wire node is a CanonicalOperation; a field-reference atom
-// under it carries the variant field's declared type, Symbol (symbol_kernel_type_node); a
-// predicate atom carries its comparison's predicate type (above).
 
 fn target_model_canonical_operation_wire_child_declared_type(wire: Node, edge: Edge) -> Optional<Node> {
   match edge.label {
@@ -3087,9 +2796,6 @@ fn decode_primitive_apply_shape_bundle(bundle: Node) -> Outcome<TargetPrimitiveA
   )
 }
 
-// The encode side of the two decoders below. A closing target writes its token(s)
-// beside the discriminant; a self-delimiting one writes only the discriminant, so
-// there is no field for a fictional token even in the wire form.
 fn conditional_delimiting_edges(delimiting: ConditionalDelimiting) -> List<Edge> {
   match delimiting {
     ConditionalSelfDelimiting =>
@@ -3113,10 +2819,6 @@ fn conditional_delimiting_edges(delimiting: ConditionalDelimiting) -> List<Edge>
   }
 }
 
-// An unrecognised discriminant REFUSES. It does not fall back to self-delimiting,
-// because the two states differ exactly where it matters: a target that closes and
-// was decoded as self-delimiting emits a construct one token short and the defect
-// surfaces as unbalanced output far from here.
 fn decode_conditional_delimiting(bundle: Node) -> Outcome<ConditionalDelimiting> {
   bind_outcome(
     o: projection_bundle_symbol_field(
@@ -4613,8 +4315,6 @@ fn target_bodied_arrow_compose_statement_tokens(
   )
 }
 
-// The fold-list's items in order, walked with an accumulator so the walk is a tail call: a long
-// token list is not a stack as deep as the list.
 fn concrete_syntax_token_node_targets_from_list_node(node: Node) -> Outcome<List<Node>> {
   concrete_syntax_token_node_targets_into(node: node, acc: Empty)
 }
@@ -4643,10 +4343,6 @@ fn concrete_syntax_token_node_targets_into(node: Node, acc: List<Node>) -> Outco
   }
 }
 
-// A nested block (v2.std.grammar grammar_nested_block_edge) contributes its tokens in place: this FLAT spine
-// is for a consumer that reads no layout (ingest folds surface syntax BACK to a Node; a scaffold's prefix and
-// suffix are token runs). A consumer that renders text reads concrete_syntax_layout_items_from_node, which
-// keeps the nest and its unit, so the unit is never discarded on the route that prints.
 fn concrete_syntax_token_list_from_node(list_node: Node) -> Outcome<List<ConcreteSyntaxToken>> {
   bind_outcome(
     o: concrete_syntax_token_node_targets_from_list_node(node: list_node),
@@ -5325,9 +5021,6 @@ fn target_value_expression_string_literal(value: Node) -> TargetValueExpression 
   }
 }
 
-// THE WIRE CARRIES THE LITERAL'S OWN SOURCE OCCURRENCE, not a synthetic one: this node is the
-// literal's realization, and a target that has not declared `int_literal_form` refuses AT it, so the
-// refusal must name the authored literal rather than a synthetic occurrence nobody can open.
 fn target_value_expression_int_literal(lexeme: String, source: Node) -> TargetValueExpression {
   TargetValueExpression {
     kind: TargetValueExprIntLiteral,
@@ -5401,9 +5094,6 @@ fn target_value_expression_int_literal_to_concrete_tokens(
   }
 }
 
-// THE WIRE CARRIES THE LITERAL'S OWN SOURCE OCCURRENCE, as the integer literal's does: a target that
-// has not declared `list_introduction_form` refuses AT the authored list, so the refusal names it.
-// The elements are the wire's positional children, in order; `[]` is the atom alone.
 fn target_value_expression_list_introduction(
   elements: List<TargetValueExpression>,
   source: Node
@@ -5447,9 +5137,6 @@ fn target_value_expression_list_introduction_elements_from_wire(wire: Node) -> O
   }
 }
 
-// Right fold: each element prepends [separator] ++ its tokens onto the tokens already built to its
-// right, so every token is copied once (list_append is linear in its left operand). The separator
-// before the first element is the one extra token, dropped by the match on the result.
 fn target_value_expression_list_introduction_element_tokens(
   elements: List<TargetValueExpression>,
   separator: Symbol,
@@ -6232,10 +5919,6 @@ fn target_value_expr_callable_arg_edges(
   )
 }
 
-// A CALL WHOSE CALLEE RESOLVED TO A std.primitives CONTRACT DECLARATION. The identity is the resolved declaration
-// (v2.compiler.resolve binds a primitive head to std.primitives.<name>_contract), carried as the presence of this edge;
-// a callee that resolved anywhere else, a user fn spelled string_length included, never has it and emits as an ordinary
-// call. The spelling alone is never the join (gunbc.design_argument::single_authority: a name is not the declaration it was bound to).
 fn target_value_expression_resolved_primitive_call(
   callee: Symbol,
   args: List<TargetValueExpression>
@@ -6259,8 +5942,6 @@ fn target_value_expression_resolved_primitive_call(
   }
 }
 
-// WHETHER THE CALLABLE-APPLY WIRE CARRIES THE RESOLVED-PRIMITIVE MARKER: one found / missing / ambiguous decision from
-// v2.std.node_query child_lookup_step (named_child_lookup itself reads only Conj/Computation roots; this wire is an Atom). A duplicated marker edge is ambiguous and refuses typed (review 82774).
 fn target_value_expr_callable_apply_is_resolved_primitive(wire: Node) -> Outcome<Bool> {
   match fold(wire.children, init: NamedChildMissing, f: fn(acc, e) {
     match e.label {
@@ -6279,8 +5960,6 @@ fn target_value_expr_callable_apply_is_resolved_primitive(wire: Node) -> Outcome
   }
 }
 
-// WHETHER A RESOLVED CALLEE NODE IS THE std.primitives CONTRACT DECLARATION OF ITS OWN LEAF: its resolved qualified path
-// equals the contract path derived from the leaf. A same-leaf declaration elsewhere resolves to another path.
 fn target_transform_callee_is_resolved_primitive(body: Node, callee: Symbol) -> Bool {
   match list_at_optional(xs: positional_child_target_nodes(node: body), index: 0) {
     Absent => false
@@ -6333,10 +6012,6 @@ fn target_value_expr_closure_param_edges(params: List<Symbol>) -> List<Edge> {
   )
 }
 
-// A closure VALUE realized at a function-typed position: the plain closure wire plus the
-// position's value_open / value_close token classes (FunctionTypeRealizationRow), carried as
-// ordered named edges so the serializer spells them around the closure. An empty pair is exactly
-// target_value_expression_closure.
 fn target_value_expression_realized_closure(
   params: List<Symbol>,
   body: TargetValueExpression,
@@ -6599,9 +6274,6 @@ fn target_operator_realization_catalog_lookup_otherwise(catalog: Node) -> Outcom
 }
 
 
-// A PRIMITIVE WITH NO ROW REFUSES, typed and located at the call that names it. The catalog is the target's whole
-// statement of how it spells primitives, so absence is not a bare call (that was the seed-fact escape: the text was
-// built outside the rows and the v2 door passed the name through unrealized).
 fn target_primitive_realization_missing_diagnostic(at: Node) -> Diagnostic {
   Diagnostic {
     reason: ^target_primitive_realization_missing,
@@ -6642,8 +6314,6 @@ fn target_primitive_realization_lookup_step(
   }
 }
 
-// The rows are typed end to end: a target without them says Unwired and a primitive call on it refuses typed, so
-// the only causes here are the three a reader of the target can act on (unwired, missing, ambiguous).
 fn target_primitive_realization_lookup(
   primitives: TargetPrimitiveRealizations,
   primitive: DeclarationRef,
@@ -7211,8 +6881,6 @@ fn bind_let_value_producing_tokens(
   }
 }
 
-// `{ let k = ( v ) { b } }`, with the target's own block and group delimiters (closure body and
-// primitive apply). See TargetBindLetShape for why each delimiter is there.
 fn bind_let_block_scoped_tokens(
   projection: TargetValueExpressionProjection,
   key_tokens: List<ConcreteSyntaxToken>,
@@ -8829,11 +8497,6 @@ fn target_value_expression_symbol_identity_to_concrete_tokens(
   )
 }
 
-// if_token cond then_token then then_close else_token else_open else, and then a close only if the
-// target declares one. The two arm delimiters are Absent for a target whose arms delimit
-// themselves; see TargetConditionalShape for why they are the shape's and not the arms'. Previously
-// this fold ended at the else arm for every target, so a brace-closing language had no way to emit
-// its own close, and it had no way at all to close the then-arm or open the else-arm.
 fn conditional_delimited_tokens(
   conditional_form: TargetConditionalShape,
   cond_tokens: List<ConcreteSyntaxToken>,
@@ -9094,7 +8757,6 @@ fn target_value_expr_tokenize_intersperse(
   )
 }
 
-// Argument tokens of one primitive call, with the row's remaining argument shapes consumed in order.
 type TargetPrimitiveArgumentFold {
   tokens: List<ConcreteSyntaxToken>,
   pending_arguments: List<TargetPrimitiveArgument>,
@@ -11145,35 +10807,6 @@ type TargetTypeExpressionProjection {
   declaration_reference_form: DeclarationReferenceForm
 }
 
-// HOW A TARGET SPELLS A REFERENCE TO A CORPUS DECLARATION. Resolution carries such a reference as
-// the declaration's qualified path (v2.compiler.resolve resolved_reference_node), never its leaf,
-// because two declarations can share a leaf across modules. A target that scopes declarations by
-// module therefore owes ONE derived spelling of that path -- the seed's crate::<module>::<name>
-// layout, where the module segments are joined into one identifier -- and a target with no
-// module-scoped path form cannot spell the reference at all: it REFUSES (located, typed) rather
-// than printing the leaf, which would be the collapse resolution just refused to make. The three
-// strings are realization facts about how one path token is spelled in the target, stated by the
-// target's own rows in extdeps/languages, and `NoDeclarationReferenceForm` is the honest row for a
-// target that has not modeled scoping -- a fixture target may declare it deliberately, which is
-// what makes the refusal's red authorable (gunbc.design_argument::guarantee_ladder).
-//
-// WHY THESE THREE ARE String WHERE EVERY SIBLING ROW CARRIES Symbol, AND WHAT WOULD RETIRE THAT
-// (review 70003 on gunbc#12048, which read the difference as a fork and is right that it is one).
-// A sibling's `open`/`separator` is a TOKEN CLASS, emitted as FixedToken and spelled LATE by
-// fixed_token_spelling_from_model against the target's lex rules. This row spells EARLY: the path
-// collapses into one Atom identity lexeme, so what it needs is a LEXEME and not a class. Retyping
-// these three to Symbol without moving the emission would make them LOOK like token classes while
-// staying pre-spelled lexemes, which is the nickname gunbc.design_argument::single_authority forbids rather than a repair
-// of it. THE REPAIR IS THE EMISSION, NOT THE FIELD TYPE: a declaration reference emitted as a token
-// SEQUENCE, so the path is readable back through the same rows it was emitted from (DESIGN section
-// 4, one grammar read in both directions). What blocks it here is deliberate -- a
-// TargetTypeExpressionProjection is a PORTABLE BUNDLE, encoded to a node and decoded on the other
-// side (target_type_expr_declaration_reference_form_node,
-// decode_declaration_reference_form_bundle) precisely so the type-expression fold never carries a
-// whole TargetModel, and fixed_token_spelling_from_model needs one. TRIGGER: the capability is a
-// multi-token declaration-reference emission in the type-expression layer -- an atom row takes one
-// identity, so this needs a path form that emits a token sequence; when that exists these three
-// become token classes and the concat here is deleted with it.
 type DeclarationReferenceForm
   = ModuleScopedPath {
       root_text: String
@@ -11224,8 +10857,6 @@ fn target_declaration_reference_form_absent_diagnostic(node: Node) -> Diagnostic
   }
 }
 
-// A ONE-SEGMENT PATH NAMES A DECLARATION IN A ROOT THAT NAMES NO MODULE; a module-scoped form has
-// no module to scope it under and refuses, rather than inventing a root-level spelling.
 fn target_declaration_reference_module_absent_diagnostic(node: Node) -> Diagnostic {
   Diagnostic {
     reason: ^target_declaration_reference_module_absent,
@@ -11234,10 +10865,6 @@ fn target_declaration_reference_module_absent_diagnostic(node: Node) -> Diagnost
   }
 }
 
-// THE EMITTED FORM OF A DECLARATION REFERENCE IS THE TARGET'S ATOM ROW OVER THE DERIVED SPELLING:
-// one identifier token whose lexeme is the scoped path. The spelling is interned as the atom's
-// identity so the same serialization the atom row already has (binding spelling, else the lexeme)
-// prints it; nothing downstream needs a second reference-shaped emitted kind.
 fn target_type_expr_declaration_reference_emitted(
   projection: TargetTypeExpressionProjection,
   path: QualifiedName,
@@ -11306,9 +10933,6 @@ fn projection_bundle_has_child(bundle: Node, name: Symbol) -> Bool {
   })
 }
 
-// ABSENT IS A ROW, NOT A MISS. A bundle without the reference child decodes to
-// NoDeclarationReferenceForm, the same value a target declares when it has no scoped path form; a
-// present child that is malformed refuses through the field reader like every other row.
 fn decode_declaration_reference_form_bundle(bundle: Node) -> Outcome<DeclarationReferenceForm> {
   if projection_bundle_has_child(bundle: bundle, name: ^target_type_expr_field_declaration_reference) {
     bind_outcome(
@@ -12101,25 +11725,6 @@ data target_external_authority_field_uri_locator: Symbol = ^target_external_auth
 
 type TargetCapabilityKey = Symbol where brand("TargetCapabilityKey")
 
-// TargetCapabilityKey is the SINGLE brand for a named target capability and it is declared HERE, in
-// v2.std.compilers.target_model. B1 collapsed TargetDeriveTraitKey into it -- that brand was not an
-// independent authority, every value of it came from one producer, so it was the gunbc.design_argument::single_authority nickname
-// pair and it is gone. THE BRAND WAS BRIEFLY MOVED DOWN INTO std.trait_derive_shape AND MOVED BACK,
-// and the round trip is recorded because the reason is structural rather than a change of mind. The
-// brand carrier is Symbol, which is declared only in src/v2/std/node.dag; std.trait_derive_shape is
-// inside the src/v1 regen import closure, whose roots are hardcoded to src/v1 and dag (cli_run.rs
-// regen_source_roots), so a Symbol-carried brand cannot live there. required-regen refused before
-// comparing any bytes, while zero blocking errors under three source roots and a 9687-witness green
-// floor run all reported success. std now names NO carrier at all: its shape table and completeness
-// predicate are parameterized on K, instantiated at TargetCapabilityKey by v2 consumers and at
-// RustCapability by the seed path. That is stronger than moving the declaration -- a type parameter
-// removes the dependency rather than relocating it, so the closure boundary is not something std
-// can violate. THE gunbc.design_argument::single_authority PROPERTY SURVIVES THE ROUND TRIP: one declaration, here, imported by
-// everything that needs it. An intermediate revision additionally left a LOCAL declaration here
-// while ALSO importing the identical one from std -- two byte-identical brand declarations, one
-// shadowing the other in a single module. It compiled clean and was removed on sight, and nothing
-// measured shows it caused any runtime failure.
-
 type TargetCapabilityRequirement {
   representation_parameter: Symbol
   capability_key: TargetCapabilityKey
@@ -12191,22 +11796,6 @@ type TargetDeriveSupplementalGenericBoundContractCatalog {
   representation_parameters: Map<Symbol, TargetRepresentationParameterSlot>
   contracts: Map<TargetCapabilityKey, TargetDeriveSupplementalGenericBoundContractAuthority>
 }
-
-// There is no key-to-wire projection here and there is deliberately no function for one. When the
-// capability key was a closed coproduct this module carried
-// target_grounding_derive_trait_discriminant (discriminant of the variant) and
-// target_capability_key_for_derive_trait (a second name for the same call), and the node decoder
-// recovered the variant with the reflective coproduct_nullary_inhabitant_by_discriminant (since
-// replaced by v2.std.node_query nullary_inhabitant_by_discriminant, which reads a declared
-// inhabitant roster instead of the host type index). TargetCapabilityKey is now a branded Symbol,
-// so the key IS its own wire identity and all three collapse to the identity function. THIS WAS NOT
-// A TIDY-UP, IT WAS A DEFECT: the wrappers survived the carrier change and kept calling
-// discriminant on a Symbol. gunbc compile reported zero blocking errors on every affected entry;
-// under gunbc run the interpreter could not bridge discriminant for a non-coproduct, fell back to a
-// free-function lookup, and NoSuchFunction discriminant then surfaced in UNRELATED modules whose
-// closure reached this one -- because target_grounding_derive_trait_discriminant was also passed as
-// a function VALUE to coproduct_nullary_inhabitant_by_discriminant, so it was resolved eagerly
-// rather than only when called. gunbc.design_argument::fail_closed: a typecheck is not a consumer.
 
 fn target_derive_supplemental_generic_bound_requirement_set_empty() -> TargetDeriveSupplementalGenericBoundRequirementSet {
   empty_map()
@@ -13429,17 +13018,6 @@ type TargetReferenceLayer
   | ReferenceLayerRc
   | ReferenceLayerBox
 
-// The two grounded axes a reference layer is made of. TargetReferenceLayer enumerates the three
-// layers a target spells, but "Rc" and "Box" are not atoms: each is a pair of independent facts,
-// and every question anyone asks of a layer is really a question about one of the two. Modeling
-// them separately is what lets the transition below be DERIVED from the layers rather than
-// hand-enumerated over them -- nine pairs authored by hand is nine chances to author one wrong,
-// and the ninth is exactly the arm nobody writes a witness for.
-// It is also what leaves room for Arc without widening anything: Arc differs from Rc on a THREAD
-// axis, not on indirection or sharing, so it enters as a third fact on this record and every arm
-// below keeps its answer. That is the design's own open question (the floor_materialization P2
-// note wants Arc for cross-process ResolvedGraph sharing) answered structurally in advance rather
-// than deferred to a migration.
 type TargetIndirection
   = IndirectionDirect
   | IndirectionIndirect
@@ -13453,8 +13031,6 @@ type TargetReferenceLayerFacts {
   sharing: TargetSharing
 }
 
-// The single authority for what each layer IS. Every arm below reads this and nothing else, so a
-// layer's facts are stated once rather than re-decided per question.
 fn target_reference_layer_facts(layer: TargetReferenceLayer) -> TargetReferenceLayerFacts {
   match layer {
     ReferenceLayerOwned =>
@@ -13475,31 +13051,10 @@ fn target_reference_layer_facts(layer: TargetReferenceLayer) -> TargetReferenceL
   }
 }
 
-// Why a transition can be refused. Two distinct causes, kept apart because their remedies differ
-// and collapsing them would be the state-space conflation gunbc.design_argument::fail_closed names.
-//
-// SharedValueDuplication: the source is shared and the destination is unique. The only realization
-// is to clone the pointee, which produces a SECOND value where the program had one. Every other
-// holder of the shared handle keeps observing the original, so any later write through either side
-// diverges silently. This is unconvertible in the strong sense -- not missing work, but a
-// conversion that would have to destroy the identity the sharing exists to express.
-//
-// UniqueIndirectionResharing: unique indirection to shared indirection (Box to Rc). This one is
-// refused for a WEAKER reason and the difference is worth carrying in the type rather than hiding
-// behind one cause: it is meaning-preserving in principle -- the box is unique, so no other holder
-// exists to disagree -- but no grounded realization for it is cited anywhere in the target model
-// today, and the emitted corpus that motivated this carrier contains no instance of the pair.
-// Deriving it on the strength of "a target language happens to offer a conversion" would be
-// reaching past the model into one realization's convenience, which is the layer inversion
-// gunbc.design_argument::single_authority forbids. So it refuses, loudly and with its own name, and dissolves the moment a cited
-// realization row exists to derive it from.
 type TargetLayerTransitionRefusal
   = SharedValueDuplication
   | UniqueIndirectionResharing
 
-// A total function's worth of answers about delivering a value produced at one layer to a site
-// that wants another. Total over all nine (from, to) pairs by construction: three identities, two
-// wraps, one unwrap, three refusals.
 type TargetLayerTransition
   = LayerTransitionIdentity
   | LayerTransitionWrap { into: TargetReferenceLayer }
@@ -13510,29 +13065,6 @@ type TargetLayerTransition
       cause: TargetLayerTransitionRefusal
     }
 
-// R1's next rung, and the reason it is a DERIVATION rather than a table.
-//
-// wrap_decision_flow_gate (v2.compiler.wrap_decision) currently answers a producer/consumer pair by
-// COMPARING the two positions' layers and refusing every disagreement. That is honest but blunt: a
-// producer returning Rc<T> feeding a parameter that wants T is a disagreement the emitter can
-// simply RESOLVE, by lowering at the boundary, and refusing it stops a line that had a correct
-// continuation. The measured corpus is the argument -- ten types, fourteen occurrences, wrapped at
-// every signature and bare at one or more fields, producing BOTH error directions from one
-// inconsistency. Comparison sees six disagreeing pairs and refuses six. This function sees which
-// three are genuinely unconvertible and refuses three, deriving the other three.
-//
-// The derivation reads the two axes and nothing else:
-//   sharing Shared -> Unique              => refuse (SharedValueDuplication) -- Rc->Owned, Rc->Box
-//   indirection Direct -> Indirect        => wrap                            -- Owned->Box, Owned->Rc
-//   indirection Indirect -> Direct        => unwrap                          -- Box->Owned
-//   indirection Indirect -> Indirect,
-//     sharing Unique -> Shared            => refuse (UniqueIndirectionResharing) -- Box->Rc
-//   from == to                            => identity
-//
-// Note which way the refusal points. Gaining sharing from an owned value is safe -- the produced
-// handle is the first one, so there is nobody to disagree with. LOSING it is not, and that
-// asymmetry is a fact about the sharing axis rather than a policy choice, which is precisely why
-// it is derived here instead of asserted in a row someone could edit to say otherwise.
 fn target_layer_transition(
   from: TargetReferenceLayer,
   to: TargetReferenceLayer
@@ -13576,9 +13108,6 @@ fn target_layer_transition(
   }
 }
 
-// Whether a flow is deliverable at all -- the one question a consumer of the transition asks when
-// it does not care HOW the boundary is realized. Kept as a projection of the transition rather
-// than a second predicate over (from, to), so there is no way for the two to disagree.
 fn target_layer_transition_is_deliverable(transition: TargetLayerTransition) -> Bool {
   match transition {
     LayerTransitionIdentity => true
@@ -14338,13 +13867,6 @@ fn target_value_semantics_carriers_merge_atoms(
   )
 }
 
-// Installs a per-declaration body scaffold into the target's translation rules.
-// The scaffold comes from the TARGET's own renderer, so nothing here knows the
-// signature's shape; this only decides WHERE the rendered scaffold attaches.
-// The base row is the BARE one carried by ProducedDeclWired, never the target's
-// ordinary rule -- that one already has a fixed scaffold attached, and appending a
-// second bodied-scaffold edge would let the fixed one win every lookup, emitting a
-// single declaration's signature for every declaration.
 fn target_model_with_produced_scaffold(
   target: TargetModel,
   rule_name: Symbol,
@@ -15184,9 +14706,6 @@ fn target_value_expr_diagnostic(reason: Symbol, node: Node) -> Diagnostic {
   }
 }
 
-// A positional operand read as a binding: a bare atom, or a resolved local (a parameter or lexical
-// reference), whose leaf is the local's spelling. A callee bound by a `let` or a lambda arrives as
-// the latter after resolve.
 fn target_transform_positional_operand_binding_atom(child: Node) -> Outcome<Symbol> {
   match child.kind {
     TypeNode { connective: Atom { identity: id } } => outcome_accepted(id)
@@ -15227,9 +14746,6 @@ fn target_transform_positional_operand_binding(node: Node, index: Int) -> Outcom
 fn target_bind_binder_binding(bind: Node) -> Outcome<Symbol> {
   match bind_slot_target(n: bind, slot: std.occurrence_identity.BindBinderSlot) {
     Present { value: child } => target_transform_positional_operand_binding_atom(child: child)
-    // A Bind with NO BINDER is the statement Bind the lowering produces. At this VALUE route a value is owed
-    // and there is no binder to hold it, so it refuses -- with the cause the slot table answered, not the
-    // malformed-shape reason (DESIGN 5). The statement render is the target model's own statement kind.
     Absent =>
       outcome_rejected(
         target_value_expr_diagnostic(
@@ -15290,10 +14806,6 @@ fn target_value_expr_arrow_has_branch_body(arrow: Node) -> Bool {
   }
 }
 
-// All three Branch slots Present at the table: the condition the bool gate reads, the then arm, and the else
-// arm the VALUE route cannot do without. The arity question is asked at the table, not by counting
-// positionals beside it (DESIGN 3), so an else-less (two-positional) Branch is ineligible here the same way a
-// malformed one always was, and no second arity spelling survives.
 fn target_branch_value_slots_complete(node: Node) -> Bool {
   match branch_slot_target(n: node, slot: BranchConditionSlot) {
     Absent => false
@@ -15341,10 +14853,6 @@ fn target_value_expr_arrow_has_record_construct_body(arrow: Node) -> Bool {
   }
 }
 
-// VALUE-EXPRESSION ADMISSION CONSUMES THE BODY'S ArrowBodyForm, the same classification the
-// projector (target_project_arrow_body_to_value_expression) dispatches on, so the two cannot hold
-// different answers for which forms project. A function-value body projects as a returned closure;
-// every other form keeps its per-kind admission.
 fn target_value_expr_arrow_has_value_expression_body(arrow: Node) -> Bool {
   match find_arrow_body_child(root: arrow) {
     Accepted { value: body, diagnostics: _ } =>
@@ -15450,17 +14958,6 @@ fn target_value_expr_arrow_body_scope_binding(
   )
 }
 
-// A NAMED FN'S PARAMETER REACHES THE PROJECTOR AS A PATH-KEYED REFERENCE, AND ITS LEAF IS THE LOCAL.
-// v2.compiler.resolve mints it (v2.std.qualified_name parameter_reference_node) over
-// <fn path>.<label> after the symbol index confirmed that path, so which binder it names was decided
-// once, upstream; the projector spells the label as a local and never searches a domain for it. A
-// bare Atom operand is a LEXICAL binder -- a lambda's parameter, a `let`, a match binder -- and only
-// that still goes through target_value_expr_arrow_body_scope_binding, the frozen frontier resolve
-// names on its FrameKind carrier (trigger: anonymous Arrows carry an index path, via
-// std.occurrence_identity, so lambda parameters resolve as declaration references too).
-// A LEXICAL REFERENCE REACHES THE PROJECTOR THE SAME WAY: v2.compiler.resolve mints it from a Lexical
-// frame (a `let`, a match arm, a lambda) under its own marker, so its label is a local the projector
-// spells as written, exactly like a parameter's leaf.
 fn target_value_expr_local_reference_leaf(node: Node) -> Optional<Symbol> {
   match parameter_reference_path_optional(node: node) {
     Present { value: path } => qualified_name_last_segment(qn: path)
@@ -15504,9 +15001,6 @@ fn target_arrow_scope_positional_operand_binding(
   }
 }
 
-// A CAST projects as a ONE-operand primitive apply of the coercion operation: its <cast-target> is a
-// type infer has already judged, and the target's realization row (OperandUnchanged) spells the
-// crossing from the operand alone. Its shape is exactly [coerce, operand] + <cast-target>.
 fn target_project_cast_primitive_apply_in_arrow_scope(
   arrow: Node,
   body: Node,
@@ -15610,11 +15104,6 @@ fn target_project_callable_arg_in_arrow_scope(
     Absent =>
   match arg.kind {
     TypeNode { connective: Atom { identity: id } } =>
-      // AN ARGUMENT IS A SUBEXPRESSION, NOT ONLY A PARAMETER. The same decision the body atom makes
-      // (target_value_expr_project_atom_reference_or_literal_in_arrow_scope): a declared parameter when
-      // the arrow declares it, otherwise a literal the target realizes. Consulting the parameter list
-      // alone made `give_back(true)` in a no-parameter test declaration refuse, because a kernel literal
-      // is never a declared parameter; the miss stays fatal when the atom is neither.
       target_value_expr_project_atom_reference_or_literal_in_arrow_scope(
         arrow: arrow,
         body: body,
@@ -15642,12 +15131,6 @@ fn target_project_callable_arg_in_arrow_scope_otherwise(arrow: Node, arg: Node, 
   )
 }
 
-// WHERE THE CALLEE'S NAME COMES FROM, ONCE. A supplied declared callee -- read by the caller from the
-// resolved-declaration channel, keyed by the operator occurrence -- IS the name: a reference to a module
-// declaration never falls back to spelling, because the only spelling here would be the authored leaf and
-// that is what made two same-named declarations in two modules indistinguishable. With no channel the
-// projection is on the hand-built / surface-operator route, whose callee is an authored Atom and whose name
-// is that Atom's identity: the surface-operator and hand-built controls keep that reading unchanged.
 fn target_callable_callee_reading(body: Node, declared_callee: Optional<Symbol>) -> Outcome<Symbol> {
   match declared_callee {
     Present { value: callee } => outcome_accepted(value: callee)
@@ -15655,37 +15138,15 @@ fn target_callable_callee_reading(body: Node, declared_callee: Optional<Symbol>)
   }
 }
 
-// THE RESOLVED-DECLARATION CHANNEL: which declaration each authored occurrence of the module being
-// emitted resolved to, keyed by that occurrence, beside the dotted path of the module whose declarations
-// are locally nameable. v2.compiler.resolve is the authority on the records (ResolvedTree
-// .occurrence_resolutions); the channel is the fold's view of them, and the fold READS it and never
-// writes it. It is minted by resolved_declaration_channel and filled as Present only by an emit route that
-// holds the ResolvedTree -- today the closure door's self-host emission. Every other caller passes the
-// explicit Absent value, so no caller obtains a channel by omission: an unwired route meets a declared
-// callee with translate_reason_callable_callee_channel_absent, never with a by-name bind. Carrying it as an
-// argument rather than a TargetModel field is deliberate: it is a fact about THIS compilation's occurrences,
-// not about the language the target describes.
 type ResolvedDeclarationChannel {
   emitting_module: String,
   declarations: Map<OccurrenceId, DeclarationRef>,
 }
 
-// THE ONE MINT, called by every emit route that FILLS the channel; today there is one, the closure door's
-// self-host emission (v2.compiler.self_host.closure_emission closure_member_emission). HOLDING the records is
-// not the same as filling: v2.compiler.self_host.compiler_closure_emit also receives a ResolvedTree and is a
-// NON-FILLING route by its own declared dissolution condition compiler_closure_emit_frozen_dissolve_on, so it
-// passes the explicit Absent and a declared callee reaching the fold there refuses at the call with
-// translate_reason_callable_callee_channel_absent. The mint derives nothing and admits nothing itself.
 fn resolved_declaration_channel(emitting_module: String, declarations: Map<OccurrenceId, DeclarationRef>) -> ResolvedDeclarationChannel {
   ResolvedDeclarationChannel { emitting_module: emitting_module, declarations: declarations }
 }
 
-// A NAMED ACTUAL HAS NO SLOT THIS PROJECTION CAN NAME. It binds by name against the callee's declared
-// parameters (v2.std.arrow_signature application_binding_plan), and this projection receives
-// the callee as a bare atom with no declaration context, so it cannot recover the declared order a
-// positional target needs; it refuses, located, rather than emitting authored order (a silent
-// mis-bind) or dropping the actual. Tracked, with its trigger, as gunbc.recurring_failure_mode
-// named_actual_order_unavailable_to_target_projection.
 fn target_project_transform_callable_apply_in_arrow_scope(
   arrow: Node,
   body: Node,
@@ -15829,17 +15290,6 @@ fn target_value_expr_project_int_literal_atom(node: Node) -> Outcome<TargetValue
   }
 }
 
-// 🟡 REMAINING POPULATION of the pick-table literal bindings (C5-G left it; the int-literal magnitude
-// special case is gone). Source atoms dag_pick_lit_one/two and dag_rec_lit_nine are minted ONLY by
-// fixture constructors (program.dag program_literal_one/two, dag.dag fixtures) and are consumed by
-// the rows held by dag.dag `dag_pick_concrete_tokens`,
-// `dag_language_model_binding_canonical_map`, `dag_binding_spellings`, and by rust_fixtures.dag
-// `rust_pick_concrete_tokens`, `rust_pick_binding_spellings`, `rust_loop_*`, `rust_match_*`,
-// `rust_field_access_binding_spellings`, `rust_variant_construct_binding_spellings`,
-// `rust_literal_emit_binding_spellings`, `rust_bind_literal_golden_tokens`.
-// Ingest and dag_int_literal_fixture_node never mint them. DISSOLVES WHEN those fixtures spell their
-// literals as int_literal atoms and expect int_literal tokens; then these map arms, the rows and
-// this marker are deleted together. Follow-up, not this PR.
 fn target_value_expr_binding_ref_for_literal_atom(id: Symbol) -> Optional<Symbol> {
   if id == ^dag_pick_lit_one {
     optional_present(value: ^dag_binding_pick_lit_one)
@@ -15856,9 +15306,6 @@ fn target_value_expr_binding_ref_for_literal_atom(id: Symbol) -> Optional<Symbol
   }
 }
 
-// THE ONE LITERAL LADDER. `on_no_literal` is what an atom that spells no literal becomes. Its one
-// caller, target_value_expr_project_atom_in_arrow_scope, refuses it located: such an atom is a name
-// that missed scope, and no caller may mint it as a symbol_identity literal instead.
 fn target_value_expr_project_pick_literal_atom_or(
   id: Symbol,
   source_bool_form: TargetBoolLiteralShape,
@@ -15881,12 +15328,6 @@ fn target_value_expr_project_pick_literal_atom_or(
   }
 }
 
-// WHAT THIS ATOM IS, DECIDED ONCE. An atom in a body and an atom in an argument position are the same
-// question, so they get one answer: a declared parameter of the arrow, else a literal the TARGET
-// realizes (never a spelling read off the atom here), else nothing -- and nothing is refused AT THE
-// NODE rather than emitted as a name that resolved nowhere (gunbc.design_argument::fail_closed). Both
-// target_value_expr_project_atom_in_arrow_scope and target_project_callable_arg_in_arrow_scope call
-// this; writing the order out twice is how the next case gets fixed in only one of them.
 fn target_value_expr_project_atom_reference_or_literal_in_arrow_scope(
   arrow: Node,
   body: Node,
@@ -15997,14 +15438,6 @@ fn target_value_expr_project_atom_literal_or(
   }
 }
 
-// A CONSTRUCT REACHES EMISSION RESOLVED. Its tag (v2.std.node_query construct_tag_optional) must be a
-// resolved reference -- a declaration reference, whose path names the constructor declaration, or a
-// kernel canonical atom -- and the emitted type name is that declaration's own name, spelled by the
-// target's binding rows downstream. An authored path that never went through resolution is not an
-// identity and refuses here, as does any Conj that is not a construct. Before the tag was a marked
-// reference this gate read the first labelled edge's target as an Atom, which a resolved user
-// construct never has (gunbc.recurring_failure_mode
-// construct_tag_read_by_label_equality_after_resolve_rewrote_the_target), so it refused every one.
 fn target_value_expr_record_construct_type_name_optional(node: Node) -> Optional<Symbol> {
   match construct_tag_optional(n: node) {
     Absent => optional_absent()
@@ -16136,9 +15569,6 @@ fn target_project_record_construct(
   }
 }
 
-// A LIST INTRODUCTION IS RECOGNIZED BY ITS OWN READER, v2.std.list_introduction
-// list_introduction_elements_optional, the one authority the producer (body lowering) and infer
-// share, so this gate cannot disagree with them about which Transform heads a list.
 fn target_project_list_introduction(
   arrow: Node,
   body: Node,
@@ -16284,8 +15714,6 @@ fn target_value_expr_match_gate(node: Node) -> Bool {
   }
 }
 
-// THE PATTERN SLOT NEVER CARRIES THE POSITION; THE ARM BODY MIGHT. A pattern is never the value the
-// position returns, so it keeps the ordinary subexpression route whatever the arm body is given.
 fn target_value_expr_match_arm_slot_from_arm_edge(
   arrow: Node,
   arm_edge: Edge,
@@ -16429,16 +15857,6 @@ fn target_project_match(
   }
 }
 
-// AN ARM IS AT THE RETURN POSITION WHEN THE BRANCH IS THE BODY. The let route holds the same fact
-// (target_project_bind_tail): the place a function value is BUILT is the place its row is read, and
-// target_project_realized_closure is the only projector that consults the FunctionTypeRealizationRow
-// -- for Rust, the `move` the row opens a closure with (rust_function_type_realization_rows). Read
-// without the position, an arm closure falls to the ordinary value route
-// (target_project_closure_in_arrow_scope) and the capture is silently absent: Rust builds a closure
-// that borrows an enclosing binder at the point where that binder cannot outlive the call. A branch
-// or match in any other position passes Absent and prints exactly what it printed before this
-// argument existed; a nested branch keeps the position, because there the closures still sit at the
-// arms of the branch that IS the body's value.
 fn target_project_branch_match_arm_body(
   arrow: Node,
   arm: Node,
@@ -16535,9 +15953,6 @@ fn target_project_branch_bool_if_else(
             )
           Present { value: then_arm } =>
             match branch_slot_target(n: body, slot: BranchElseSlot) {
-              // The condition and the then arm are read; only the else arm is missing. That is the else-less
-              // shape, which this VALUE route cannot render -- but it is not a malformed node, so it does not
-              // get the malformed-shape reason (DESIGN 5: one cause per reason).
               Absent =>
                 outcome_rejected(
                   target_value_expr_diagnostic(
@@ -16609,11 +16024,6 @@ fn target_value_expr_bind_let_gate(node: Node) -> Bool {
   }
 }
 
-// target_project_loop realizes ONLY the unary `loop e` encoding (gunbc.plans.for_while_loop_sugar (deleted 2026-11-08)
-// §2.3): one evaluation of its first positional child. It admits a Loop only when every edge's role
-// (v2.std.node loop_edge_role) is the body or the bound; a Loop carrying a domain or a carrier is a
-// different encoding with a different result, so reading its first child as a unary body would emit a
-// plausible wrong program; the gate refuses it instead, until those encodings have a realization.
 fn target_value_expr_loop_gate(node: Node) -> Bool {
   match node.kind {
     ComputationNode { behavior: Loop } =>
@@ -16637,19 +16047,6 @@ fn target_value_expr_loop_gate(node: Node) -> Bool {
   }
 }
 
-// AN ANNOTATED LET REFUSES TRANSLATION UNTIL THE TARGET MODELS ITS ANNOTATION. The positional gate
-// (target_value_expr_bind_let_gate) admits it by shape, and projecting it as a plain let would drop its v2.std.type_binder
-// <type-annotation> -- a target whose let spells a type would lose what the source wrote. So it
-// refuses, located at the Bind, until a target realization row carries the annotation.
-//
-// THE TAIL IS AN EXPRESSION, NOT A BINDING. The statement-let lowering
-// (v2.compiler.body_lowering_fold, lower_bind) puts the REST OF THE BLOCK at positional 2, so a
-// tail is whatever the block ends in -- a name, another let, a record, a call, a function value --
-// and eval and the bind_let carrier both take it as one. A plain name stays a binding reference;
-// any other tail projects as a body subexpression. `tail_return` is the function-typed position the
-// tail occupies when this Bind IS the function's body (or the tail of one that is): a function
-// value there is the returned closure and renders through target_project_realized_closure, exactly
-// as a FunctionValueBody does; a Bind in any other position passes Absent.
 fn target_project_bind_let(
   arrow: Node,
   body: Node,
@@ -16977,9 +16374,6 @@ fn target_project_closure_in_arrow_scope(
   )
 }
 
-// The names an Arrow's domain binds, in order: the Named labels of its domain Conj. A domain with no
-// parameters binds nothing (an empty list, not a refusal), so a nullary function item or `fn() {..}`
-// has an empty scope rather than a malformed one.
 fn arrow_domain_binder_names(arrow: Node) -> List<Symbol> {
   match list_at_optional(xs: positional_child_target_nodes(node: arrow), index: 0) {
     Present { value: domain } =>
@@ -17016,14 +16410,6 @@ fn symbol_list_contains(xs: List<Symbol>, wanted: Symbol) -> Bool {
   fold_list(xs: xs, empty: false, cons: fn(acc, x) { acc || x == wanted })
 }
 
-// A RETURNED CLOSURE'S PARAMETERS, IN DECLARED ORDER. The emitted closure is applied positionally,
-// so its parameter list is the Arrow's declared order (v2.std.arrow_signature
-// arrow_declared_parameter_order, the one reader of ^arrow_signature_order_edge) -- never the domain
-// Conj's stored sequence, which canonicalization sorts by label and is not the signature (#12361). Scope
-// MEMBERSHIP for captures stays arrow_domain_binder_names, an unordered set question. A domain that
-// carrying no readable order refuses typed, exactly as eval's eval_param_labels_in_declared_order
-// does: there is no domain-order fallback. A nullary closure declares the empty order, so there is
-// no "domain binding no names" arm (Program P, one Arrow encoding).
 fn realized_closure_ordered_params(closure: Node) -> Outcome<List<Symbol>> {
   match arrow_declared_parameter_order(arrow: closure) {
     ArrowParameterOrderDeclared { labels: labels } => outcome_accepted(value: labels)
@@ -17038,18 +16424,6 @@ fn realized_closure_ordered_params(closure: Node) -> Outcome<List<Symbol>> {
   }
 }
 
-// A FUNCTION VALUE THAT IS RETURNED: the body of a function item (FunctionValueBody), or the body
-// of such a closure when it is itself a function value. Each sits at a function-typed position, so
-// its spelling is the target's FunctionTypeRealizationRow for that position -- the same row the
-// signature's return type was rendered from (produced_decl_type_tokens_at), which is what keeps
-// the value inhabiting the type: a boxed return type gets a boxed closure, an escaping closure moves
-// its captures. A target that declares no row for the position refuses typed and located. A
-// closure in any other position (an argument, a let) stays target_project_closure_in_arrow_scope.
-//
-// THE SCOPE IS LEXICAL. `enclosing` is every binder of the arrows this closure is nested in -- the
-// function item's parameters, then each enclosing closure's -- so a body that names one of them is
-// a CAPTURE, a binding reference the `move` in value_open takes by value. Without it `y => x` reads
-// `x` against y's domain alone, misses, and the atom is treated as a literal.
 fn target_project_realized_closure(
   closure: Node,
   position: FunctionTypePosition,
@@ -17227,14 +16601,6 @@ fn target_project_arrow_body_to_value_expression(
   }
 }
 
-// The per-kind projection of a body classify_arrow_body_form did not classify as a function
-// value; a function-value body is dispatched above by its ArrowBodyForm, never by a raw kind here.
-// A TAIL ATOM IS THE SAME VALUE FORM AS A NESTED ONE. A body that is a bare parameter (`{ x }`) or a
-// bare literal (`{ true }`) is an Atom, and it projects through the one atom projection nested operands
-// already use (target_value_expr_project_atom_in_arrow_scope): a parameter binding first, then the
-// target's literal realizations, and an unresolved name refuses body_scope_binding_invalid. The Atom arm
-// used to accept only an integer literal and refuse every other atom as transform_shape_invalid, so a
-// bare-parameter or boolean body could not be emitted although the same atom emitted as an operand.
 fn target_project_arrow_body_by_kind(
   arrow: Node,
   body: Node,
@@ -17346,5 +16712,3 @@ fn target_project_arrow_body_by_kind_otherwise(body: Node) -> Outcome<TargetValu
 }
 
 data target_value_expr_int_bool_octet_channel_dissolve_on: DissolutionCondition = unbound_dissolution(description: "the modeled octet-to-bool codec authority is inhabited over the \{0,1} domain (NOT general nonzero), at which point the remaining infer_match_int_scrutinee_bool_literal_scaffold diagnostic grounds on it and deletes (emit match-seam production already uprooted)")
-
-

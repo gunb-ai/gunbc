@@ -56,28 +56,6 @@ import gunbc.provider_standing {
   TurnOutcomeUnobserved,
 }
 
-// ONE CLAUDE CODE TRIP, READ AS A STANDING. A headless `claude -p --output-format stream-json`
-// turn under one credential reports two things the dispatch selector needs and has never had for
-// Claude: whether the upstream accepted the credential (the terminal `result` line), and where
-// each rolling usage window of that credential stands (the `rate_limit_event` line). This module
-// projects those lines onto gunbc.provider_standing's vocabulary and invents nothing: a window the
-// line did not name is not observed, a trip with no rate_limit_event leaves limits Unobserved
-// (which blocks every draw), and an unreadable line refuses the whole reading rather than being
-// skipped -- a skipped rate_limit_event line would read as "no limit reported", the best possible
-// answer on no evidence.
-//
-// THE SUBJECT IS PER CREDENTIAL. Each window becomes a ProviderNativeLimitBucket keyed by the
-// credential's label and the CLI's own window name (five_hour, seven_day, ...). A label rather than
-// an account identity because the corpus never carries the account's email; the label is the
-// credential roster's key (gunbc.claude_code_credential). An exhausted credential therefore blocks
-// only draws on that credential, which is what lets a future second credential be selected while
-// the first waits out its window, rather than the turn failing.
-//
-// WHICH WINDOW A REJECTION CONCERNS. The line's top-level status/resetsAt describe the window named
-// by rateLimitType. A rejection whose rateLimitType names no reported window, or names none at all,
-// cannot be attributed to a bucket, so it is carried as an ACCOUNT-scope rejection on the
-// credential: it blocks every draw on that credential, never a guessed bucket.
-
 type ClaudeCodeTripReading
   = ClaudeCodeTripRead {
       result: ClaudeCodeTurnResult?
@@ -250,8 +228,6 @@ fn claude_turn_outcome(result: ClaudeCodeTurnResult?) -> ProviderTurnOutcome {
   }
 }
 
-// A completed, non-error turn on the subscription IS the entitlement observation: the upstream
-// served a model turn to this credential. Anything less leaves entitlement unobserved.
 fn claude_entitlement(result: ClaudeCodeTurnResult?) -> ProviderEntitlementObservation {
   match result {
     Present { value: r } =>
@@ -268,9 +244,6 @@ type ClaudeCodeStandingReading
   = ClaudeCodeStandingRead { bundle: ProviderStandingBundle }
   | ClaudeCodeStandingUnreadable { line_index: Int, gap: ClaudeCodeStreamLineGap }
 
-// The tool environment is NOT observed by the trip -- the trip runs in a scratch directory, not in
-// the worktree the dispatched worker will get -- so the caller supplies it from its own admission
-// rather than this projection asserting it.
 fn claude_code_standing_from_trip(
   credential_label: NonEmptyStr,
   stdout: String,

@@ -104,64 +104,6 @@ fn coproduct_arm_payload_pair_from_arm(arm: CoproductArm) -> CoproductArmPayload
   }
 }
 
-// THE DECLARED FIELD MODEL, AS THE SEED DECLARES IT. v1.compiler.core make_field_node gives a
-// field a name, a type, a cardinality and an optional default; v1.compiler.parse
-// parse_positional_variant_type_fields reads the positional payload `Name(T)` as exactly one
-// Required field named "0". In the core a declared field IS a Named edge on the payload Conj:
-// the label is the field identity, the target is the field's type. A Required field's target is
-// the type itself; an Optional field (`f: T?`) targets a std.optional Instantiation over it. A default is
-// not admitted on a general field by the dag grammar (dag_grammar_field_decl_expr refuses it
-// loudly), so the reader carries no default slot. Positional and record spellings are one shape:
-// `A(T)` declares the field list [0: T] and `A { v: T }` declares [v: T]. Nullary is the empty
-// payload Conj (arm_payload_from_target Nullary), not an absent one.
-// CONSUMERS (gunbc.design_argument::consumption): the producers (v2.compiler.body_lowering_fold) build the field edges
-// directly; these READERS are consumed today by v2.test.claim.parse.variant_field_lowering over real
-// normalize output, and their production consumer is the declared frontier of the same lane:
-// field projection off a receiver -- `expr.field` names a DECLARED field of the receiver's type
-// or refuses, located -- and the construction/elimination typing that joins a positional operand
-// to field "0" (the seed's infer_variant_constructor_call), both dispatched as the follow-up PR to
-// gunbc#12033 in the native-route program. They are not a second lookup model: that PR reads
-// declared_field_named and refuses on Absent.
-// CARDINALITY IS CARRIED AS THE MODELLED COPRODUCT, NOT RE-SNIFFED AND NOT REDUCED TO A Bool. An
-// Optional field's edge targets a std.optional Instantiation over its type, so exactly ONE reader decodes
-// that -- declared_field_cardinality_of_target, below -- and consumers read the decoded value. It
-// is declared HERE rather than beside the connective it reads, for the reason the paragraph below
-// gives; an earlier revision of this sentence named a v2.std.node symbol that the hoist it
-// described never created, and contradicted its own next paragraph. Two earlier
-// revisions were worse in two different ways: the first had every consumer re-derive it from the
-// target's connective, which is gunbc.design_argument::fail_closed's validation standing where construction was
-// available; the second carried the decoded fact as a Bool, which gave Required-versus-Optional a
-// second spelling in the tree and so forked the authority std.constructors already holds
-// (gunbc.design_argument::single_authority: each fact lives in exactly one place).
-//
-// THE COLLISION THIS ANNOTATION ONCE CLAIMED IS REAL, BUT NOT WHERE IT SAID, AND IT IS NOT THIS
-// MODULE'S. The earlier text said std.constructors Cardinality could not be imported because
-// v2.std.node binds that name as the CONNECTIVE. That was wrong then, and the connective is now
-// spelled apart from it, so the two names no longer share a spelling: both are
-// imported here and used in declared_field_cardinality_of_target -- the connective in the match
-// pattern, the type in the return -- and this module resolves.
-//
-// WHAT IS TRUE IS A STANDING THREE-WAY FORK ON THE NAME `Optional`, and `.dag` resolves variant
-// names CORPUS-WIDE. Three authorities: the generic v2.std.optional Optional; the Cardinality arm
-// of std.constructors; and the GrammarExpr arm `Optional { element: GrammarExpr }` in
-// v2.std.grammar. The last two collide, so ANY module reachable to both refuses --
-// `variant 'Optional' appears in both 'Cardinality' and 'GrammarExpr'`. This is not a fact about
-// node_query's suitability: v2.std.grammar already carries TWO of the three by itself, importing
-// the generic at its head and declaring the arm at line 227, and did so before this PR existed.
-// Found by executing the move rather than by reading it: hoisting this decoder into v2.std.node --
-// the module that OWNS the connective and the obvious home for it -- refuses the whole corpus.
-//
-// SO THE DECODER'S PLACEMENT IS A CONFINEMENT, NOT A CHOICE, and a reader should not tidy it into
-// the owning module. It lives where nothing reaches GrammarExpr. That is reachability rather than
-// construction, which is weaker, and it is stated rather than hidden.
-//
-// AND THE REPAIR IS PROBABLY UNIFICATION RATHER THAN RENAMING, which is why no lane should "fix"
-// this by renaming an arm to dodge it. GrammarExpr's Optional is EBNF's `?` -- zero-or-one
-// OCCURRENCE. Cardinality's Optional is a field that may be absent -- zero-or-one OCCUPANCY. Those
-// may not be two concepts colliding but ONE concept at two scales, which is gunbc.design_argument::minimize_redundancy's
-// horizontal move in its textbook form, and the substrate has been saying so by refusing to let
-// them coexist. If that reading holds, the answer is that one of the two should not exist. Whoever
-// picks this up should start from unification and treat a rename as the thing to justify.
 type DeclaredField {
   name: Symbol
   type_node: Node
@@ -169,11 +111,6 @@ type DeclaredField {
   default: Optional<Node>
 }
 
-// A FIELD DEFAULT HAS ONE CONTRACT: an elaborated value. A literal default is a ComputationNode
-// { Value } whose one child is the atom of the literal's own spelling, so a string keeps its quotes
-// and `"false"` is never `false`. The host marshal refuses every default it cannot express this way
-// (a second source-text reading of BinderDefaultEdge was deleted: review 83500), so any other node is
-// MalformedDefault: a refusal, never read as a literal.
 type FieldDefault
   = LiteralDefault { lexeme: Symbol }
   | MalformedDefault { reason: Symbol }
@@ -202,31 +139,14 @@ fn positional_payload_field_name() -> Symbol {
   symbol_intern_lexeme(lexeme: "0")
 }
 
-// THE AUTHORED SPELLING of the wildcard: the `_` a source writes in a pattern or as a parameter.
-// It binds nothing and names nothing (v1.compiler.parse parse_pattern). It is the SPELLING only:
-// lowering never leaves it in a pattern, it mints the wildcard pattern form below instead.
 fn pattern_wildcard_name() -> Symbol {
   symbol_intern_lexeme(lexeme: "_")
 }
 
-// A WILDCARD PATTERN IS ITS OWN FORM, NOT AN ATOM SPELLED `_`. A pattern atom is otherwise a
-// constructor or a binder, both names, so a `_` atom was a name to every reader that did not
-// special-case its spelling -- resolve looked it up as a reference
-// (gunbc.recurring_failure_mode a_wildcard_match_arm_resolves_as_an_unbound_name). Lowering
-// (v2.compiler.body_lowering_fold body_lower_pattern_lowered) mints this identity for an authored `_`
-// pattern, and `<` is not an identifier character, so no authored name can spell it -- the
-// anonymous-slot precedent (v2.std.anonymous_binder anonymous_param_label). It is still an Atom told
-// apart by identity, so a reader that must not treat it as a name asks is_wildcard_pattern; a typed
-// pattern carrier with a wildcard variant is the next rung (the row above). THE ONE MINT;
-// is_wildcard_pattern is the one recogniser.
 fn wildcard_pattern_identity() -> Symbol {
   symbol_intern_lexeme(lexeme: "<wildcard-pattern>")
 }
 
-// THE ONE RECOGNISER, AT TWO GRAINS. A reader holding a Symbol (a conserved atom's identity, an
-// emitted binding) asks is_wildcard_pattern_identity; a reader holding a pattern Node asks
-// is_wildcard_pattern, which is that same question plus the form's structure (an Atom with no
-// children). No reader compares against wildcard_pattern_identity() itself.
 fn is_wildcard_pattern_identity(sym: Symbol) -> Bool {
   sym == wildcard_pattern_identity()
 }
@@ -255,15 +175,6 @@ fn declared_field_cardinality_of_target(target: Node) -> Cardinality {
   }
 }
 
-// A BINDER'S TARGET IS A BINDER NODE (XL-2 PR2b-3; docs/plans/binder-node-representation.md): a Conj
-// whose children are exactly a CoreEdgeLabel BinderTypeEdge to T and, when the binder has a default, a
-// BinderDefaultEdge to v. Both are core-marker arms of v2.std.node EdgeLabel, which no authored name can
-// carry, so a binder node identifies itself from its own labels with no parent context, and no
-// authored record field can collide with it. One binder concept carries the type and the optional
-// default for fn parameters, service io fields and record fields alike.
-
-// Whether an edge is one of a binder node's own two edges. A walk that extends a path by edge labels
-// stops extending across them: a binder's type and default are parts of the binder, not members.
 fn binder_node_edge(e: Edge) -> Bool {
   edge_is_core(e: e, marker: BinderTypeEdge) || edge_is_core(e: e, marker: BinderDefaultEdge)
 }
@@ -287,9 +198,6 @@ fn binder_node_children(type_node: Node, default: Optional<Node>) -> List<Edge> 
   }
 }
 
-// THE ONE READ OF A BINDER NODE: its parts when `n` is one -- a Conj holding exactly one
-// BinderTypeEdge, at most one BinderDefaultEdge, and nothing else -- and Absent for any other
-// node, so a record type or a bare type is never mistaken for a binder.
 fn binder_node_parts(n: Node) -> Optional<BinderParts> {
   match n.kind {
     TypeNode { connective: Conj } =>
@@ -335,10 +243,6 @@ fn binder_parts_read_step(acc: BinderPartsRead, e: Edge) -> BinderPartsRead {
   }
 }
 
-// THE BINDER BUILDER: the named member of an Arrow domain, an io payload or a record payload, declaring
-// `name` of type `type_node` with no default. Every binder producer builds through it,
-// binder_edge_with_default or binder_relabelled; a hand-built name-to-type edge is refused by the
-// binder wall (v2.std.type_binder arrow_domain_members_are_binders) and by every binder reader.
 fn binder_edge(name: Symbol, type_node: Node) -> Edge {
   Edge { label: Authored { name: name }, target: binder_node(type_node: type_node, default: Absent), declaration: NotADeclaration }
 }
@@ -347,8 +251,6 @@ fn binder_edge_with_default(name: Symbol, type_node: Node, default: Node) -> Edg
   Edge { label: Authored { name: name }, target: binder_node(type_node: type_node, default: Present { value: default }), declaration: NotADeclaration }
 }
 
-// A binder a source token declared: the same binder as binder_edge, its edge declaring at `occurrence`
-// (v2.std.node edge_declared). binder_edge stays for binders no source token declared.
 fn binder_edge_declared(name: Symbol, type_node: Node, occurrence: NodeOccurrenceIdentity) -> Edge {
   edge_declared(name: name, target: binder_node(type_node: type_node, default: Absent), occurrence: occurrence)
 }
@@ -357,15 +259,10 @@ fn binder_edge_with_default_declared(name: Symbol, type_node: Node, default: Nod
   edge_declared(name: name, target: binder_node(type_node: type_node, default: Present { value: default }), occurrence: occurrence)
 }
 
-// THE ONE RELABEL OF A BINDER: the same binder under another name (an anonymous slot's minted label,
-// v2.std.anonymous_binder anonymous_binder_mint_parameter_list). It keeps the whole binder node, so the
-// default survives the rename.
 fn binder_relabelled(binder: Edge, name: Symbol) -> Edge {
   Edge { label: Authored { name: name }, target: binder.target, declaration: binder.declaration }
 }
 
-// THE ONE BINDER READER: a Named member whose target is a binder node. A Positional member, or a Named
-// member whose target is not a binder node, is not a binder and answers Absent.
 fn declared_field_from_edge(e: Edge) -> Optional<DeclaredField> {
   match e.label {
     Authored { name: field_name } =>
@@ -386,10 +283,6 @@ fn declared_field_from_edge(e: Edge) -> Optional<DeclaredField> {
   }
 }
 
-// THE TYPE A MEMBER EDGE OF A PAYLOAD OR DOMAIN CONJ DECLARES: a binder's type through the binder
-// reader, and a Positional member's target, which is its type. A Named member that is not a binder
-// answers Absent -- never its raw target -- so a hand-built binder is refused by the caller rather
-// than read as if it were well formed.
 fn member_edge_type_node(e: Edge) -> Optional<Node> {
   match e.label {
     Positional => optional_present(value: e.target)
@@ -402,9 +295,6 @@ fn member_edge_type_node(e: Edge) -> Optional<Node> {
   }
 }
 
-// A MEMBER THAT IS NOT A BINDER, as a located refusal for the lenses that judge each field's type: a
-// Named member whose target is not a binder node declares no type, so a lens reports it rather than
-// answering "no violation" for it.
 fn member_not_a_binder_diagnostic(e: Edge) -> Diagnostic {
   Diagnostic {
     reason: ^member_not_a_binder,
@@ -413,12 +303,6 @@ fn member_not_a_binder_diagnostic(e: Edge) -> Diagnostic {
   }
 }
 
-// A member's type name, for the indexes that record one: a binder's type through the binder reader
-// (XL-2), and a Positional member's target, which is its type. The host reflection now marshals a
-// declared field as a binder node too (coproduct_reflection marshal_field_binder), so the bare
-// name -> type Atom encoding, and the fallback arm that read it (stage0 HOLD #13388), are gone: a
-// Named member that is not a binder, or a StructuralLabel, answers ^coproduct_unresolved_payload --
-// never a name no declaration carries.
 fn member_edge_type_name(e: Edge) -> Symbol {
   match member_edge_type_node(e: e) {
     Present { value: t } => edge_field_type_name(target: t)
@@ -426,9 +310,6 @@ fn member_edge_type_name(e: Edge) -> Symbol {
   }
 }
 
-// The field list a payload declares, in declaration order. Anything that is not a payload Conj
-// declares no fields, so an empty list alone does not distinguish "nullary" from "not a payload";
-// a caller that needs that also checks the payload is a Conj.
 fn declared_field_list(payload: Node) -> List<DeclaredField> {
   match payload.kind {
     TypeNode { connective: Conj } =>
@@ -459,24 +340,6 @@ fn declared_field_named(payload: Node, name: Symbol) -> Optional<DeclaredField> 
   })
 }
 
-// A CONSTRUCT is the value-side twin of a payload: the same field edges, each targeting the
-// value supplied for that field, behind one leading TAG edge. The tag edge is labelled by its ROLE,
-// v2.std.node CoreEdgeLabel ConstructTagEdge, and targets the constructor as a REFERENCE: the authored
-// qualified-name spine before resolution (a bare `Rec` is its one-segment case, a module-qualified
-// `m.Rec` its longer one) and v2.std.qualified_name declaration_reference_node after it. So
-// `Rec { n: 1 }` is Conj { <construct-tag>: spine[Rec], n: 1 }. It is the shape v2.std.node
-// RecordConstructBody admits (arrow_body_record_construct_conforms). A match-arm PATTERN over a
-// fielded variant is the same construct whose field targets are the binders, so construction and
-// elimination read one shape.
-//
-// THE REFERENCE IS BUILT BY THE CALLER FROM THE AUTHORED SEGMENTS, never trimmed and never resolved
-// here: lowering hands in the whole path (v2.std.qualified_name qualified_name_spine_of_atoms over
-// atoms lowered from their own tokens), and resolution binds it by identity through the same doors
-// every other reference uses. Before this, the label WAS the constructor's spelling and the target an
-// Atom of the same identity; resolution rewrote the target, so the label-equals-identity read failed
-// for every resolved user construct (gunbc.recurring_failure_mode
-// construct_tag_read_by_label_equality_after_resolve_rewrote_the_target), and a qualified head had
-// no representation.
 fn construct_tag_edge(reference: Node) -> Edge {
   Edge { label: core_edge_label(marker: ConstructTagEdge), target: reference, declaration: NotADeclaration }
 }
@@ -492,15 +355,6 @@ fn construct_node(reference: Node, field_edges: List<Edge>, source: Node) -> Nod
   )
 }
 
-// AN ANONYMOUS RECORD LITERAL IS THE SAME CONSTRUCT WITH ITS TAG ELIDED: the marked tag edge is
-// present and targets a reference marked elided (construct_tag_elided_reference), never a guessed one.
-// Resolve's construct-tag writer replaces that target with the expected type's record reference, or
-// refuses (docs/plans/anonymous-record-literal-design.md).
-// THE ELISION IS AN EDGE LABEL, NOT AN ATOM IDENTITY. The reference is a one-edge Conj whose label is
-// v2.std.node CoreEdgeLabel ConstructTagElidedEdge, targeting an empty Conj -- the same mechanism the tag edge
-// itself uses (ConstructTagEdge), which survives normalize. An Atom carrying the marker as its
-// IDENTITY did not: between lowering and resolve its identity no longer compared equal, the
-// elision went unrecognised, and resolve looked the marker up as a name (measured on #12740).
 fn construct_tag_elided_reference(source: Node) -> Node {
   node_with_occurrence_id(
     kind: TypeNode { connective: Conj },
@@ -519,10 +373,6 @@ fn construct_node_elided(field_edges: List<Edge>, source: Node) -> Node {
   construct_node(reference: construct_tag_elided_reference(source: source), field_edges: field_edges, source: source)
 }
 
-// WHAT A NODE'S CONSTRUCT TAG IS, READ ONCE. Every reader of the tag -- the reference reader below,
-// body lowering's core-substrate test, resolve's construct-tag writer -- matches on this one answer,
-// so "is this a construct, and is its tag authored or elided" has a single classifier rather than a
-// Bool predicate beside a reader that re-reads the tag.
 type ConstructTagReading
   = ConstructTagAuthored { reference: Node }
   | ConstructTagElided
@@ -544,8 +394,6 @@ fn construct_tag_reading(n: Node) -> ConstructTagReading {
   }
 }
 
-// The tag edge's target is either the elided reference (its first edge carries
-// v2.std.node CoreEdgeLabel ConstructTagElidedEdge) or an authored/resolved reference.
 fn construct_tag_reading_of_target(target: Node) -> ConstructTagReading {
   match target.kind {
     TypeNode { connective: Conj } =>
@@ -562,10 +410,6 @@ fn construct_tag_reading_of_target(target: Node) -> ConstructTagReading {
   }
 }
 
-// The tag of a construct: the reference its marked first edge targets. Anything else -- a payload
-// Conj, a domain Conj, a declaration reference, a field projection, a bare record -- has none. The
-// answer is the reference NODE, at whichever stage the tree is: a spine before resolution, a
-// declaration reference after it.
 fn construct_tag_optional(n: Node) -> Optional<Node> {
   match construct_tag_reading(n: n) {
     ConstructTagAuthored { reference: reference } => optional_present(value: reference)
@@ -574,10 +418,6 @@ fn construct_tag_optional(n: Node) -> Optional<Node> {
   }
 }
 
-// The constructor's PATH, read from the tag at either stage: the resolved declaration's path after
-// resolution, the authored path before it. Absent when the node is not a construct, its tag is
-// elided, or its tag is not a well-formed reference. A pre-resolution path is what the author wrote, not a declaration
-// identity; only a resolved tree's answer names the declaration.
 fn construct_tag_path_optional(n: Node) -> Optional<QualifiedName> {
   match construct_tag_optional(n: n) {
     Absent => optional_absent()
@@ -597,8 +437,6 @@ fn construct_tag_path_optional(n: Node) -> Optional<QualifiedName> {
   }
 }
 
-// The field edges of a construct: every edge after the tag. Empty for a nullary construct and
-// for a node that is not a construct.
 fn construct_field_edges(n: Node) -> List<Edge> {
   match construct_tag_optional(n: n) {
     Absent => Empty
@@ -610,36 +448,6 @@ fn construct_field_edges(n: Node) -> List<Edge> {
   }
 }
 
-// FIELD PROJECTION OFF A COMPUTED RECEIVER: THE ELIMINATOR OF THE DECLARED FIELD ABOVE.
-//
-// `expr.f` where `expr` is a computed value rather than a name. It is a SEPARATE construct from
-// the qualified-name spine, and the reason is structural rather than stylistic: v2.std.qualified_name
-// QualifiedName is `FreeMonoid<Symbol>`, so a spine cannot carry a computed root at all -- there is
-// no slot in it for a Node. `a.b.c` over bare segments stays the spine and the resolver decides
-// what its head denotes (v2.compiler.body_lowering_fold body_lower_dotted_chain_lowered_optional
-// states that contract); only a receiver the spine cannot represent reaches this shape.
-//
-// The relation is the seed's: v1.compiler.core ExprFieldAccess carries a base child and the
-// field's authored name, and the emission side already reads exactly that pair
-// (v2.std.compilers.target_model target_value_expr_field_access_base_from_wire /
-// _field_from_wire, rendered through TargetFieldAccessShape). So the core shape is the same two
-// facts and no third: a Conj with a BASE edge to the receiver's lowered node and a FIELD edge to
-// the field-name atom.
-//
-// WHY THIS CANNOT BE CONFUSED WITH A CONSTRUCT, which is the only neighbouring Conj-of-Named
-// shape: construct_tag_optional admits a Conj whose FIRST edge names the atom it targets, and
-// `field_projection_base` never targets an atom named `field_projection_base`. Read in the other
-// direction, field_projection_optional requires BOTH reserved labels, which construct_field_edges
-// never produces because its labels are the declared field identities.
-//
-// WHAT THIS DOES NOT DO, stated because 12033's header promised the other half here: it does not
-// check that `f` IS a declared field of the receiver's type. That check reads declared_field_named
-// against the receiver's payload and needs a TYPE, which normalize does not have -- it is the
-// typecheck stage's, over this node, and it is the declared frontier this shape exists to give a
-// subject. Until it lands, a misspelled field is a resolve/typecheck-stage question and NOT
-// silently answered here.
-// `field` is the field-name atom the caller already lowered from its own token, so the projection
-// keeps that token's occurrence rather than the whole chain's.
 fn field_projection_node(base: Node, field: Node, source: Node) -> Node {
   node_with_occurrence_id(
     kind: TypeNode { connective: Conj },
@@ -672,9 +480,6 @@ fn field_projection_edge_field_optional(e: Edge) -> Optional<Symbol> {
   }
 }
 
-// The reader: a two-edge Conj carrying exactly the base edge then the field edge. Anything else
-// -- a construct, a payload, a spine, a one-edge variant declaration -- is not a projection, and
-// the reader says so rather than guessing at a partial match.
 fn field_projection_optional(n: Node) -> Optional<FieldProjection> {
   match n.kind {
     TypeNode { connective: Conj } =>
@@ -707,11 +512,6 @@ fn field_projection_optional(n: Node) -> Optional<FieldProjection> {
   }
 }
 
-// A DECLARED VARIANT, before the coproduct fold joins it to its siblings: one Named edge from the
-// variant's label to its payload Conj, carried on a one-edge Conj so the sugar fold
-// (v2.std.compilers.sugar sugar_variant_to_disj_edge) can read label and payload off it without
-// re-walking the parse. A raw, unlowered variant is a parse sequence with two projection edges,
-// never a one-edge Conj, so the two cannot be confused.
 fn variant_declaration_node(label: Symbol, payload: Node, source: Node) -> Node {
   node_with_occurrence_id(
     kind: TypeNode { connective: Conj },
@@ -797,14 +597,6 @@ fn coproduct_nullary_inhabitant_lookup_all<T>(
   )
 }
 
-// ROSTER-BACKED, NOT REFLECTION-BACKED, and the located refusal is why the change is a
-// repair rather than a relocation. The former shape took a type NAME, asked the host for
-// that type's nullary inhabitants, and located its refusal at the resolved type node --
-// three facts a compiler emitted to a target does not have. The caller already holds the
-// inhabitants (its own module declares them) and already holds the node it is decoding,
-// which is a strictly better locus than the type declaration: a wire identity that names
-// no arm is a defect in THAT node, not in the type. Both refusal arms survive the change,
-// so the missing and duplicate distinctions are not erased by dropping reflection.
 fn nullary_inhabitant_lookup_diagnostic(at: Node, reason: Symbol) -> Diagnostic {
   Diagnostic {
     reason: reason,
@@ -840,10 +632,6 @@ fn nullary_inhabitant_by_discriminant<T>(
   }
 }
 
-// THE VALUE TYPE A REFERENCE TO A `data` CONSTANT DENOTES: the declared codomain of an Arrow that
-// carries v2.std.node ConstantMemberEdge, or Absent for any other node (an unmarked Arrow, including a
-// nullary fn, denotes its function). The one reader of the marker; infer types the reference by it and
-// eval applies the constant by it, so the two cannot disagree on which Arrows are constants.
 fn arrow_constant_member_codomain(arrow: Node) -> Optional<Node> {
   match arrow.kind {
     TypeNode { connective: Arrow } =>
@@ -917,16 +705,6 @@ fn node_envelope_without_named_coordinate_go(
   }
 }
 
-// A NAMED-CHILD LOOKUP IS TOTAL: a node has exactly one child under a name, none, or several, and all
-// three are answers. So the lookup is the primitive and find_named_child's Outcome is its projection
-// -- the direction v2.std.collection map_lookup already takes, for the same reason. The Outcome-first
-// shape made two costs. Every probe built a Diagnostic (an interned reason and a node locus) whether
-// or not anyone read it -- the fold even seeded itself with one on the hit path -- and callers that
-// only wanted "is it there" paid that on every miss: parse_production_emitted_identity_optional under
-// body lowering's subtree search put find_named_child at 12% of the native route's process (perf
-// --children, bounded K=64 root, after C4). And a caller that needed the three states had to decode
-// them back out of diagnostic reasons, which std.bounded_lattice_completeness did in its own
-// BlNamedChildLookup. One pass over the children decides all three.
 type NamedChildLookup
   = NamedChildFound { target: Node }
   | NamedChildMissing
@@ -944,16 +722,6 @@ fn child_lookup_step(acc: NamedChildLookup, hit: Bool, target: Node) -> NamedChi
   }
 }
 
-// THE CHILD CARRYING THIS AUTHORED NAME, on a node of ANY kind. Whether a node bears a named child is a
-// fact of its children, not of its connective: Node holds children for every kind, and producers do
-// hang authored edges on non-Conj nodes (v2.std.compilers.target_model
-// target_value_expression_resolved_primitive_call appends one to an Atom-kind callable-apply wire).
-// A connective gate here was a second authority on which nodes can carry the edge, and it answered
-// NamedChildMissing for an edge that existed (its reader had to hand-roll this fold). So the lookup
-// reads the children of every kind, and NamedChildMissing always means the edge is absent. A caller
-// that must not read a particular kind -- a coproduct whose variant tags are authored edges -- checks
-// the kind on its own side; asking a coproduct for a field is the caller's question, not this one's.
-// A structural label is never found by its spelling: a core marker is looked up by core_child_lookup.
 fn named_child_lookup(root: Node, name: Symbol) -> NamedChildLookup {
   fold(root.children, init: NamedChildMissing, f: fn(acc, e) {
     match e.label {
@@ -964,14 +732,12 @@ fn named_child_lookup(root: Node, name: Symbol) -> NamedChildLookup {
   })
 }
 
-// The child carrying this core marker, on a node of any kind (the same reason as named_child_lookup).
 fn core_child_lookup(root: Node, marker: CoreEdgeLabel) -> NamedChildLookup {
   fold(root.children, init: NamedChildMissing, f: fn(acc, e) {
     child_lookup_step(acc: acc, hit: edge_is_core(e: e, marker: marker), target: e.target)
   })
 }
 
-// The child carrying exactly this label, compared whole (arm and payload), on a node of any kind.
 fn labeled_child_lookup(root: Node, label: EdgeLabel) -> NamedChildLookup {
   fold(root.children, init: NamedChildMissing, f: fn(acc, e) {
     child_lookup_step(acc: acc, hit: (e.label == label) && !is_positional(e: e), target: e.target)
@@ -1008,9 +774,6 @@ fn child_lookup_outcome(root: Node, lookup: NamedChildLookup) -> Outcome<Node> {
   }
 }
 
-// THE TYPE OF THE BINDER `name` IN A DOMAIN OR PAYLOAD CONJ: find_named_child's refusals (missing,
-// ambiguous), plus one more -- a member that is not a binder node refuses with
-// ^named_child_not_a_binder rather than returning its raw target as a type.
 fn find_binder_type(root: Node, name: Symbol) -> Outcome<Node> {
   bind_outcome(o: find_named_child(root: root, name: name), f: fn(target) {
     match binder_node_parts(n: target) {
@@ -1092,15 +855,6 @@ fn conj_ordered_named_param_binding_ids(domain: Node) -> Outcome<List<Symbol>> {
         }
       }) {
         Accepted { value: bindings, diagnostics: d } =>
-          // A LAMBDA WITH NO PARAMETERS HAS NO PARAMETER LIST, NOT A MALFORMED ONE. The fold orders and
-          // validates the bindings it was GIVEN; when the domain carries no children there is no binding
-          // left unaccounted for, so the honest answer is the empty list. The malformed refusal below
-          // therefore means what it should always have meant -- a domain that DOES carry children the
-          // fold cannot read (a structural or positional one). Answering "malformed" to a nullary
-          // declaration made every no-parameter declaration's own scope a failure at its `fn` keyword,
-          // which is what cost a call site its argument literals (v2.std.compilers.target_model
-          // target_value_expr_arrow_body_scope_binding asks a nullary test declaration's arrow for its
-          // parameter list in order to look an argument up in it).
           if is_empty(xs: bindings) && (count(domain.children) > 0) {
             outcome_rejected(
               d: node_query_domain_malformed_diagnostic(domain: domain)
@@ -1153,13 +907,6 @@ fn arrow_domain_named_param_bindings_otherwise(arrow: Node) -> Outcome<List<Symb
   })
 }
 
-// THE EDGES v2.std.node all_names_distinct REFUSES, IN ORDER: each Named edge whose name an earlier
-// edge already carries. Empty exactly when all_names_distinct holds. A producer that must refuse a
-// repeated name at its own locus reads the offending edge here instead of restating the rule and
-// then searching for the site. It lives here rather than beside all_names_distinct because the seen
-// set is a Map, and v2.std.collection imports v2.std.node: one lookup per edge, not a rescan of
-// every earlier name (gunbc.design_argument::how_to_work, bare minimum cost). all_names_distinct keeps its own
-// quadratic count, because it is the well_formed gate's predicate and is out of scope here.
 type RepeatedNameScan {
   seen: Map<Symbol, Bool>
   repeated: List<Edge>
@@ -1180,15 +927,6 @@ fn repeated_name_edges(children: List<Edge>) -> List<Edge> {
   scanned.repeated
 }
 
-// THE FIRST AUTHORED NAME A PRODUCER MUST REFUSE: Present exactly when v2.std.node
-// all_names_distinct refuses the list, carrying the offending name itself. The same single
-// O(n) scan as repeated_name_edges -- one Map lookup per edge, never a rescan of every earlier
-// name -- so a fold that must NAME the repeated subject in its diagnostic takes it from the one
-// place the repeat is decided, rather than re-deciding it with its own pass (gunbc.design_argument::minimize_redundancy,
-// no re-invention; section 6, bare minimum cost). This lives here rather than beside
-// all_names_distinct in v2.std.node because the seen set is a Map and v2.std.collection imports
-// v2.std.node: node.dag keeps its measured census without Optional/first/Map and the tree-wide
-// unimported-bare-provider census would move (the note beside v2.std.node first_edge_read).
 fn repeated_authored_name_optional(children: List<Edge>) -> Symbol? {
   match list_head(xs: repeated_name_edges(children: children)) {
     Present { value: e } =>
@@ -1201,9 +939,6 @@ fn repeated_authored_name_optional(children: List<Edge>) -> Symbol? {
   }
 }
 
-// A CONJ TYPE NODE'S CHILDREN, AS A VALUE: Present for a Conj, Absent for every other connective or a computation.
-// The one place the NodeKind / Connective discrimination for "is this a product" is written; a reader that needs
-// a Conj's members matches this Optional instead of re-enumerating the kinds.
 fn conj_children_optional(n: Node) -> Optional<List<Edge>> {
   match n.kind {
     TypeNode { connective: Conj } => Present { value: n.children }

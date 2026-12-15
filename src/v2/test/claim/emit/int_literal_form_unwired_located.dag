@@ -31,22 +31,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE SUBJECT IS WHERE A TARGET THAT HAS NOT DECLARED `int_literal_form` REFUSES AN INTEGER LITERAL.
-// `v2.std.compilers.target_model` renders an integer literal through the target's declared literal
-// token class; a projection left `IntLiteralUnwired` (C, TypeScript and dag now declare a form, so the RED unwires the decoded projection) refuses
-// `target_value_expr_int_literal_form_unwired`. The refusal is only useful if it names the authored
-// literal, so each row asserts the reason AND that the locus is the literal's bytes in this source --
-// `606060` sits at bytes 62..68 of the text below. A wire node built with a synthetic occurrence
-// renders a synthetic locus and makes every locus row false.
-//
-// THE DAG ROW USES A BODIED-FUNCTION dag TARGET (`dag_pick_target_model`), because the bare
-// `dag_target_model` carries no value-expression projection at all and refuses before any literal is
-// reached; every dag target that renders a body shares the one `dag_value_expression_projection`, so
-// its `IntLiteralUnwired` is the one read here.
-//
-// ONE NULLARY PRODUCER, FORCED ONCE AND ENROLLED WARM (v2.workflow.floor_pure_producer_share): the
-// front end is paid once, and the three targets project the same inferred member arrow. It publishes
-// only the reason and locus text per target.
 data int_literal_probe_source: String = "module int_literal_probe\n\ndata int_literal_probe_value: Int = 606060\n"
 
 data int_literal_probe_ingest: SourceRootIngest = Cons {
@@ -173,7 +157,6 @@ fn int_literal_accepted(v: IntLiteralTargetVerdict) -> Bool {
   }
 }
 
-// POSITIVE CONTROL: with the form each target declares, the same literal renders.
 test fn c_typescript_and_dag_render_an_integer_literal_through_the_declared_form_holds() -> Bool {
   let t = int_literal_probe_table(unwire: false)
   int_literal_accepted(v: t.c) && int_literal_accepted(v: t.typescript) && int_literal_accepted(v: t.dag)

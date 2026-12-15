@@ -59,35 +59,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// HOW TO CHECK THAT THESE ROWS DISCRIMINATE, STATED AS A PROCEDURE RATHER THAN AS A TRANSCRIBED
-// RESULT, so a later reader re-derives it instead of trusting a number that has since rotted.
-//
-// Run this module's claims through `gunbc test` (one `//test/claim/customer_image_admission_witness:<test fn>`
-// operand per claim), then delete ONE check in
-// product.fabric.customer_image and run it again. Each of these three deletions must turn exactly
-// ONE row red and leave every other row green:
-//
-//   customer_image_layers_agree returning true unconditionally
-//     -> only w_layer_count_disagreement_is_refused_with_both_counts
-//   admit_customer_image skipping the digest-pin test
-//     -> only w_tag_reference_is_refused_unpinned
-//   admit_customer_image_platform skipping the architecture comparison
-//     -> only w_foreign_architecture_image_is_refused_naming_both_sides
-//
-// A deletion that turns NOTHING red means the row is agreeing with the fold's shape rather than
-// testing its decision; a deletion that turns SEVERAL red means the rows are not independent and
-// one defect would be reported three times. Both are failures of this file, not of the fold.
-
-// THE FIRST EXECUTING CONSUMER OF THE OCI MODEL.
-//
-// Nine OCI modules typechecked for months with zero product consumers: accept_image_manifest and
-// accept_image_configuration were never called by anything that ships. That is the
-// specification-without-execution state gunbc.design_argument::fail_closed names, and a join that only typechecked
-// would have reproduced it one layer up. Each case below drives the real admission fold and the
-// refusal cases are DISCRIMINATING: each one differs from the admitted case in exactly the fact its
-// refusal names, so an admission fold that stopped checking would go red here rather than quietly
-// widen.
-
 data fixture_config_hex: String = "1111111111111111111111111111111111111111111111111111111111111111"
 data fixture_layer_a_hex: String = "2222222222222222222222222222222222222222222222222222222222222222"
 data fixture_layer_b_hex: String = "3333333333333333333333333333333333333333333333333333333333333333"
@@ -101,9 +72,6 @@ type FixtureCase
   | EmptyLayersImage
   | NoStartCommandImage
 
-// A DELIBERATELY NARROWER ENGINE THAN ANY REAL PRODUCT ROW, so the refusing arm of
-// container_engine_deployment has a reachable red. It is a fixture and is not a claim about any
-// vendor's product: the vendor field is filled because ContainerEngine requires one.
 fn rootful_only_engine_fixture() -> ContainerEngine {
   ContainerEngine {
     vendor: docker_inc,
@@ -224,8 +192,6 @@ fn fixture_image_from_parts(
   }
 }
 
-// Absent means the FIXTURE could not be built, never that admission said nothing. Every witness
-// below fails on Absent rather than treating it as a pass, so a broken fixture is a red.
 fn fixture_image(case: FixtureCase) -> CustomerSuppliedImage? {
   match fixture_repository() {
     Absent => none
@@ -259,11 +225,6 @@ fn fixture_image(case: FixtureCase) -> CustomerSuppliedImage? {
   }
 }
 
-// THE TARGET IS THE REAL FLEET, NOT A FIXTURE TARGET.
-//
-// srv1's architecture is read from its declared Ampere CPU and its engine from the surface, so the
-// foreign-architecture refusal below is a claim about what this fleet would actually do with an
-// amd64 image, not about a target authored to make the test pass.
 fn fixture_admission(case: FixtureCase) -> CustomerImageAdmission? {
   match fleet_container_execution_target() {
     Absent => none
@@ -331,10 +292,6 @@ test fn w_foreign_architecture_image_is_refused_naming_both_sides() -> Bool {
   }
 }
 
-// THE CROSS-MODULE INVARIANT, AND THE ONLY WITNESS HERE THAT NEITHER OCI MODULE COULD CARRY.
-//
-// Both halves accept in isolation: two layers is a valid manifest and one diff_id is a valid
-// rootfs. Only the join sees that they describe different images.
 test fn w_layer_count_disagreement_is_refused_with_both_counts() -> Bool {
   match fixture_admission(case: LayerCountDisagreementImage) {
     Absent => false
@@ -396,11 +353,6 @@ test fn w_image_with_no_entrypoint_and_no_cmd_is_refused() -> Bool {
   }
 }
 
-// A TARGET WITH NO ENGINE RUNS NOTHING, AND SAYS SO RATHER THAN ADMITTING.
-//
-// This is the fail-closed arm of the dissolution: the old surface could carry `Docker` and be
-// believed; a deployment that cannot be constructed produces no engine at all, and the admission
-// refuses instead of proceeding against a runtime nobody established exists.
 test fn w_target_without_an_engine_refuses_every_image() -> Bool {
   match fixture_image(case: WellFormedArm64Image) {
     Absent => false
@@ -419,9 +371,6 @@ test fn w_target_without_an_engine_refuses_every_image() -> Bool {
   }
 }
 
-// THE ENGINE HUB REFUSES A MODE THE PRODUCT DOES NOT DECLARE, WHICH IS WHAT MAKES THE SURFACE'S
-// `none` MEAN SOMETHING. Docker Engine declares both modes, so both deploy; the refusing arm is
-// exercised against an engine row that declares only one.
 test fn w_engine_deployment_refuses_an_undeclared_privilege_mode() -> Bool {
   match container_engine_deployment(engine: docker_engine, privilege_mode: RootlessDaemon) {
     ContainerEngineDeploymentRefused { refusal: _ } => false
@@ -447,11 +396,6 @@ test fn w_reference_wire_renders_digest_form() -> Bool {
 }
 
 
-// THE REFERENCE GRAMMAR REFUSES WHAT THE DISTRIBUTION SPEC DOES NOT ADMIT.
-//
-// The separator alternatives are the discriminating part: "a__b" and "a-b" and "a.b" are names and
-// "a..b", "a___b" and a leading or trailing separator are not, so a predicate that merely allowed
-// the character class would go red on the second half of this witness.
 test fn w_repository_path_component_grammar_discriminates() -> Bool {
   fixture_repository_accepts(raw: "acme/build-image")
     && fixture_repository_accepts(raw: "a__b")

@@ -34,49 +34,13 @@ import product.host_identity { HostIdentity }
 import extdeps.bmc.endpoint { BmcControllerEndpoint }
 import gunbc.machine_intake.bmc_read_policy { bmc_ipmi_retry_bound }
 
-// THE READ-ONLY SMpro PASS OVER AN AMPERE ALTRA BOARD: which boot stage each socket's SMpro reports,
-// and which internal error, warning and event records it holds, read over IPMI Master Write-Read
-// (extdeps.bmc.ipmi MasterWriteReadAuthenticated). Nothing here is true of one unit: register
-// meaning, stage vocabulary and the record decoder are extdeps.ampere's; this module is our own
-// observation model of reading them. Every board fact (the BMC the SMpros sit behind, the bus, each
-// socket's address, which socket is the control, and the evidence for all of it) is one admitted
-// SmproSite authored by that unit's module (gunbc.machine_intake.mtcollins1_smpro_observation).
-//
-// THE PASS HAS A SUBJECT. A site is only evidence about the BMC it names, so the read is not handed
-// an endpoint and a site independently: it takes one SmproPassSubject, minted only where a managed
-// host's bound controller is joined to its site (gunbc.host.managed_host managed_host_smpro_subject), and
-// that mint refuses a site naming another controller before any read is possible. The outcomes come
-// back inside a SmproPassObservation that keeps the subject, so every fold below renders outcomes
-// against the site they were read from and no other.
-//
-// THE ORDER IS CONSERVATIVE (eager-owl-205, msg_8a25c38e): per socket, MANUFACTURER_ID first, then
-// CUR_BOOTSTAGE, BOOTSTAGE_LO and BOOTSTAGE_HI, then the smpro-errmon internal error, warning and
-// event registers, then BOOTSTAGE last; the site's control socket before the rest. The
-// manufacturer ID is a known-answer read (extdeps.ampere.smpro_register
-// smpro_manufacturer_id_expected), so a socket whose ID read did not return it has no established
-// transport, and every read after it is NOT SENT with that as its typed reason: the control socket's
-// known-answer read gates everything, each socket's gates its own. NOTHING IS EVER WRITTEN to a register; the
-// only I2C write is the [register, size] pair the SMpro's read protocol requires. That matters most
-// for the error registers: the driver clears them only by WRITING (extdeps.ampere.smpro_register,
-// smpro_errmon_read_safety_confirmation), so this pass reads each record without consuming it.
-//
-// EVERY PROBE IS KEPT AS ITS RAW OBSERVATION -- request bytes, exit code, stdout and stderr as the
-// transport returned them -- beside the typed outcome read from it, so the dossier can be re-read by
-// someone who disagrees with the decode.
-
 type SmproTarget {
   socket: Int
   seven_bit_address: Int
 }
 
-// HOW A SITE'S LOCATION IS KNOWN. The one arm inhabited today is an operator's relayed brief; a
-// board document would be its own arm with its citation, added with the first site that has one.
 type SmproSiteEvidence = SiteFromOperatorBrief { relay: NonEmptyStr, private_bus_is_a_bet: Bool }
 
-// WHERE ONE BOARD'S SMpros SIT, as one carrier: the controller they sit behind, the bus, the control
-// socket (whose known-answer read gates every other read) and the rest, and the evidence for all of
-// it. sole_constructor: smpro_site_admit is its only mint, so the population is nonempty, the control
-// is named rather than positional, and sockets and addresses are unique, by construction.
 type SmproSite sole_constructor {
   endpoint: BmcControllerEndpoint
   bus: MasterWriteReadBus
@@ -100,8 +64,6 @@ fn first_repeat(xs: List<Int>) -> Int? {
   filter(xs, x => count(filter(xs, y => y == x)) > 1).first()
 }
 
-// THE SITE'S ONLY MINT. The control is named by socket and must match exactly one target; every
-// socket and every address appears once. The control's position in `targets` carries nothing.
 fn smpro_site_admit(endpoint: BmcControllerEndpoint, bus: MasterWriteReadBus, targets: List<SmproTarget>, control_socket: Int, evidence: SmproSiteEvidence) -> SmproSiteStanding {
   let controls = filter(targets, t => t.socket == control_socket)
   if count(targets) == 0 { SmproSiteRefused { cause: SiteHasNoTargets } }
@@ -133,7 +95,6 @@ fn smpro_site_refusal_text(c: SmproSiteRefusal) -> String {
   }
 }
 
-// Control first, then the rest in the order the site lists them.
 fn smpro_site_targets(site: SmproSite) -> List<SmproTarget> {
   concat([site.control], site.further_targets)
 }
@@ -143,8 +104,6 @@ fn smpro_site_evidence_text(e: SmproSiteEvidence) -> String {
     SiteFromOperatorBrief { relay: _, private_bus_is_a_bet: bet } => if bet { "from the operator brief, the bus type a bet" } else { "from the operator brief" }
   }
 }
-
-// ── the subject: one host's bound controller joined to its site ─────────────────────────────────
 
 type SmproPassSubject sole_constructor {
   host: HostIdentity
@@ -157,8 +116,6 @@ type SmproPassSubjectStanding
   | SmproPassSiteRefused { cause: SmproSiteRefusal }
   | SmproPassEndpointMismatch { bound: BmcControllerEndpoint, site: BmcControllerEndpoint }
 
-// THE SUBJECT'S MINT. A site behind another controller than the one the host is bound to refuses
-// here, so no read is ever issued against a controller the site is not evidence about.
 fn smpro_pass_subject(host: HostIdentity, endpoint: BmcControllerEndpoint, site: SmproSiteStanding) -> SmproPassSubjectStanding
   admit_callers: [
     decl_ref(module_path: "gunbc.host.managed_host", decl_name: "managed_host_smpro_subject"),
@@ -176,15 +133,11 @@ fn smpro_pass_subject(host: HostIdentity, endpoint: BmcControllerEndpoint, site:
   }
 }
 
-// THE PASS'S RESULT, never outcomes without the subject they were read for.
 type SmproPassObservation sole_constructor {
   subject: SmproPassSubject
   outcomes: List<SmproProbeOutcome>
 }
 
-// THE OTHER MINT, admitted only to the witness helpers that supply outcomes for a real site: the
-// folds below are claims over supplied transport results, and they still need the subject they are
-// rendered against.
 fn smpro_pass_observation_fixture(host: HostIdentity, site: SmproSite, outcomes: List<SmproProbeOutcome>) -> SmproPassObservation
   admit_callers: [
     decl_ref(module_path: "test.claim.machine_intake.ampere_smpro_observation_witness", decl_name: "observed_at"),
@@ -197,9 +150,6 @@ fn smpro_pass_observation_fixture(host: HostIdentity, site: SmproSite, outcomes:
   SmproPassObservation { subject: SmproPassSubject { host: host, endpoint: site.endpoint, site: site }, outcomes: outcomes }
 }
 
-// Per socket, in read order. The first row is the control; BOOTSTAGE is last. Each record's TYPE is
-// read before its INFO and DATA, so a record is never assembled from words read before the TYPE
-// that says whether it exists.
 data smpro_pass_read_order: List<SmproRegister> = [
   smpro_manufacturer_id_reg, smpro_cur_bootstage_reg, smpro_bootstage_lo_reg, smpro_bootstage_hi_reg,
   smpro_gpi_ras_err_reg, smpro_err_smpro_type_reg, smpro_err_smpro_info_lo_reg, smpro_err_smpro_info_hi_reg,
@@ -214,16 +164,10 @@ fn smpro_pass_probe_count(site: SmproSite) -> Int {
   count(smpro_site_targets(site: site)) * count(smpro_pass_read_order)
 }
 
-// The reads a pass over this standing can send: a refused site mints no subject, so none.
 fn smpro_site_probe_bound(standing: SmproSiteStanding) -> Int {
   match standing { SmproSiteAdmitted { site: s } => smpro_pass_probe_count(site: s) SmproSiteRefused { cause: _ } => 0 }
 }
 
-// ── the raw observation and its typed outcome ───────────────────────────────────────────────────
-
-// sequence IS THE PROBE'S POSITION IN THE PASS, and it is the read's own input: each read is handed
-// the number of outcomes already folded, so it cannot be issued before every earlier probe has an
-// outcome (see smpro_pass_sequenced).
 type SmproProbeRaw {
   sequence: Int
   socket: Int
@@ -243,9 +187,6 @@ type SmproProbeOutcome
   | SmproNotSent { socket: Int, register: NonEmptyStr, reason: NonEmptyStr }
   | SmproRequestUnencodable { socket: Int, register: NonEmptyStr, detail: NonEmptyStr }
 
-// THE PURE DECISION over one transport result. A zero exit with bytes that are not exactly two hex
-// bytes is malformed, never a zero word; a nonzero exit that names a completion code is the
-// controller's refusal; one that names none is the transport's failure.
 fn smpro_probe_outcome(raw: SmproProbeRaw) -> SmproProbeOutcome {
   if raw.exit_code == 0 {
     match ipmitool_raw_reply_bytes(stdout: raw.stdout, expected: smpro_value_size_bytes) {
@@ -275,7 +216,6 @@ fn smpro_outcome_word(o: SmproProbeOutcome) -> Int? {
   }
 }
 
-// A word read is two bytes, high first. A value outside sixteen bits is named as such, not spelled.
 fn smpro_word_text(w: Int) -> String {
   match ipmitool_raw_byte_text(n: w / 256) {
     Absent => concat(to_string(w), " (not a 16-bit word)")
@@ -297,7 +237,6 @@ fn smpro_outcome_text(o: SmproProbeOutcome) -> String {
   }
 }
 
-// Why the control did not establish a transport, or Absent when it did.
 fn smpro_control_refusal(o: SmproProbeOutcome) -> String? {
   match o {
     SmproWordRead { raw: _, word: w } => if w == smpro_manufacturer_id_expected { none } else {
@@ -311,17 +250,6 @@ fn smpro_control_refusal(o: SmproProbeOutcome) -> String? {
   }
 }
 
-// ── the reads (effects) ─────────────────────────────────────────────────────────────────────────
-
-// The request's variable bytes, each spelled through the shared byte formatter, so a value that is not
-// a byte leaves the request unencodable instead of misrendering on the wire. WHICH POSITION IS WHICH:
-// bytes 1-3 are the Master Write-Read request (extdeps.bmc.ipmi_master_write_read, IPMI v2.0 rev1.1
-// §22.11 Table 22-14: bus, slave address, read count) and everything after them is the data to write.
-// `read_count` is the SMpro value size because the value is what is read back; the written data is the
-// register address (8 bits) followed by the SMpro's own value-size byte, which
-// extdeps.ampere.smpro_register transcribes from smpro-core's read transfer as [reg, 0x02]. So
-// the value size and the read count are one datum, stored once as `read_count` and printed at two
-// positions: an 8-bit register address has no high byte to send, and the last byte is the SMpro's value size.
 type SmproRequestWire {
   bus: NonEmptyStr
   slave: NonEmptyStr
@@ -345,9 +273,6 @@ fn smpro_request_wire(bus: Int, slave: Int, reg: Int) -> SmproRequestWire? {
   }
 }
 
-// The five variable bytes in the order the command takes them: bus, slave, read count, then the two
-// data bytes the SMpro read wants — the register address and its value size. The value size IS the read
-// count (one stored field, so the two positions cannot disagree); it is named at this boundary only.
 fn smpro_request_text(w: SmproRequestWire) -> NonEmptyStr {
   let value_size = w.read_count
   concat("raw 0x06 0x52 ", w.bus as String, " ", w.slave as String, " ", w.read_count as String, " ", w.register as String, " ", value_size as String) as NonEmptyStr
@@ -386,20 +311,11 @@ fn smpro_pass_read(bmc_host: NonEmptyStr, bus: MasterWriteReadBus, username: Non
   }
 }
 
-// THE ORDER IS A DATA DEPENDENCE, NOT A SOURCE POSITION. The plan is one ordered list of (socket,
-// register), and one fold walks it: each step decides from the outcomes ALREADY FOLDED whether to
-// read at all (the controls gate what follows) and hands the read its sequence, count(acc). A read
-// therefore consumes every earlier probe's outcome, so no evaluation strategy can issue BOOTSTAGE
-// before the reads the plan puts ahead of it. Independent `let` bindings carried no such
-// dependence, which is the defect this replaces. The read itself is a parameter, so a witness can
-// run this exact fold with a supplied read and observe the order.
 type SmproPlannedProbe {
   target: SmproTarget
   register: SmproRegister
 }
 
-// THE PLAN NAMES ITS CONTROL. The fold gates on control_socket, never on whichever probe is first,
-// so reordering the probes cannot move the control.
 type SmproPlan {
   control_socket: Int
   probes: List<SmproPlannedProbe>
@@ -416,13 +332,10 @@ fn is_control(reg: SmproRegister) -> Bool {
   reg.offset == smpro_manufacturer_id_reg.offset
 }
 
-// The control outcome already folded for a socket, if its control has been probed.
 fn folded_control(acc: List<SmproProbeOutcome>, socket: Int) -> SmproProbeOutcome? {
   filter(acc, o => outcome_socket(o: o) == socket && outcome_register(o: o) == (smpro_manufacturer_id_reg.name as String)).first()
 }
 
-// Why this step must not be sent, from what is already folded: the control socket's known-answer
-// read gates every other socket, and a socket's own gates its boot-progress reads.
 fn smpro_step_block(acc: List<SmproProbeOutcome>, control_socket: Int, probe: SmproPlannedProbe) -> String? {
   let gate0 = if probe.target.socket == control_socket { none } else {
     match folded_control(acc: acc, socket: control_socket) {
@@ -456,8 +369,6 @@ fn smpro_pass_probes(subject: SmproPassSubject, username: NonEmptyStr, password_
   SmproPassObservation { subject: subject, outcomes: smpro_pass_sequenced(plan: smpro_pass_plan(site: subject.site), read: (t, reg, n) => smpro_pass_read(bmc_host: subject.endpoint.host, bus: subject.site.bus, username: username, password_file: password_file, target: t, reg: reg, sequence: n, deadline: deadline, kill_after: kill_after, cipher_suite: cipher_suite)) }
 }
 
-// ── what each socket's reads establish ──────────────────────────────────────────────────────────
-
 fn outcome_socket(o: SmproProbeOutcome) -> Int {
   match o {
     SmproWordRead { raw: r, word: _ } => r.socket
@@ -480,10 +391,6 @@ fn outcome_register(o: SmproProbeOutcome) -> String {
   }
 }
 
-// TWO INDEPENDENT READINGS PER SOCKET. CUR_BOOTSTAGE is where the SMpro says the socket IS;
-// BOOTSTAGE is the stage and status it REPORTS, which the driver advances only by the write this
-// pass never makes, so the two may differ by design. Neither is derived from the other, and a
-// failure reading one leaves the other standing.
 type SmproCurrentStage
   = CurrentStageEstablished { stage: SmproStageReading }
   | CurrentStageUnavailable { reason: String }
@@ -558,13 +465,6 @@ fn outcome_raw_text(o: SmproProbeOutcome) -> String {
   }
 }
 
-// ── the internal error records each socket reports (extdeps.ampere.smpro_internal_error) ─────────
-
-// One processor's record set on one socket, GATED as the driver gates it
-// (extdeps.ampere.smpro_internal_error smpro_record_gate): the socket's GPI_RAS_ERR from this same
-// pass decides whether a decoded TYPE/INFO/DATA record is the driver's record, ungated, or a
-// contradiction. A record is decoded only from words this pass actually read; when one was not, the
-// record is Absent and `missing` says which word, never a zero standing in for it.
 type SmproRecordSet {
   gate: SmproRecordGate
   missing: String?
@@ -607,7 +507,6 @@ fn smpro_socket_gpi(outcomes: List<SmproProbeOutcome>, socket: Int) -> Int? {
   }
 }
 
-// Registers in TYPE, INFO_HI, INFO_LO, DATA_HI, DATA_LO, WARN_HI, WARN_LO order.
 fn smpro_record_set(outcomes: List<SmproProbeOutcome>, socket: Int, processor: SmproProcessor, regs: List<SmproRegister>) -> SmproRecordSet {
   let gpi = smpro_socket_gpi(outcomes: outcomes, socket: socket)
   match smpro_words_read(outcomes: outcomes, socket: socket, regs: regs) {
@@ -652,8 +551,6 @@ fn record_set_unavailable(processor: String, rs: SmproRecordSet) -> List<String>
   }
 }
 
-// Every gated record, ungated record, gate contradiction or nonzero event a socket reports, one line
-// each; empty when nothing was reported. A missing word is the dossier's to say, not a finding.
 fn smpro_socket_record_lines(r: SmproSocketRecords) -> List<String> {
   map(concat(concat(record_set_lines(processor: "SMpro", rs: r.smpro), record_set_lines(processor: "PMpro", rs: r.pmpro)), map(r.nonzero_events, e => concat("event ", e))),
     l => concat("SMpro socket ", to_string(r.socket), ": ", l))
@@ -667,8 +564,6 @@ fn smpro_socket_records_text(r: SmproSocketRecords) -> String {
   join(concat(head, map(gaps, g => concat("SMpro socket ", to_string(r.socket), ": ", g))), "\n")
 }
 
-// THE DOSSIER: every socket's stage (established or why not), then every probe with its raw
-// observation. It is rendered for any list of outcomes, including one where nothing was sent.
 fn smpro_pass_dossier_text(obs: SmproPassObservation) -> String {
   let site = obs.subject.site
   let outcomes = obs.outcomes

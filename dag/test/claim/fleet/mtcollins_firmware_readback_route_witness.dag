@@ -11,12 +11,6 @@ import gunbc.fleet.mtcollins_firmware_converge { HpmCheckComponent, SmproVersion
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE SUBJECT IS THE ROUTE'S COMPONENT NAME AGAINST WHAT THE CONTROLLER PRINTS.
-//
-// THE CURRENT BMC'S ROW, IN THE CHECK LAYOUT: BMC 0.45.3 printed the CPLD's row only inside the
-// upgrade table (ipmitool_hpm_upgrade_cpld_row_bmc0_45_3). Its first five cells -- ID, Name, Active,
-// Backup -- are the ones the check table shares, so they replace the 0.32 capture's CPLD row; the
-// Deferred cell is the 0.32 capture's own. Nothing here is typed by hand.
 fn cells_of(row: String) -> List<String> {
   split(s: row, delimiter: "|")
 }
@@ -46,8 +40,6 @@ fn cpld_component() -> NonEmptyStr {
   }
 }
 
-// RED, with the real 0.45.3 row: the vendor's prose name `MB CPLD` is not a component the controller
-// lists, and the readback says so by name instead of reading empty.
 test fn the_prose_name_mb_cpld_refuses_against_the_current_bmc_row_by_name() -> Bool {
   match hpm_check_version_reading(table: current_bmc_table(), component: "MB CPLD") {
     EnsureInaccessible { reason: r } => string_contains(s: r, pattern: "lists no component named 'MB CPLD'") && string_contains(s: r, pattern: "CPLD")
@@ -56,7 +48,6 @@ test fn the_prose_name_mb_cpld_refuses_against_the_current_bmc_row_by_name() -> 
   }
 }
 
-// THE ROUTE'S NAME READS THE CURRENT BMC'S CPLD ROW: active 4.00, the image before the AC cycle.
 test fn the_cpld_route_reads_the_current_bmc_row() -> Bool {
   match hpm_check_version_reading(table: current_bmc_table(), component: cpld_component()) {
     EnsureObserved { evidence: v } => v.major == 4 && v.minor == 0 && (cpld_component() as String) == "CPLD"
@@ -83,9 +74,6 @@ test fn every_hpm_route_names_a_component_the_capture_lists() -> Bool {
   bios && cpld
 }
 
-// THE APP PATCH IS READ FROM AUXILIARY BYTE 0, NEVER INVENTED. The 0.45.3 image's APP cell
-// (`0.45 03000000`, the File column of the real upgrade row) placed as the active cell reads exactly
-// 0.45.3 through the BMC route; a cell whose byte 0 is not hex is undecodable, not 0.45.0.
 data capture_app_row: String = "|*  1|APP          |   0.32 01112100 | ---.-- -------- |   0.00 00000000 |"
 
 fn app_table(active: String) -> HpmCheckTable {

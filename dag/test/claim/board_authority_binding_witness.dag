@@ -66,8 +66,6 @@ test fn w_an_unknown_board_refuses_unbound() -> Bool {
     && is_unbound(l: observed_board_authority(observation: gigabyte_fru_read))
 }
 
-// A FRU whose manufacturer matches a bound row but whose product names another board refuses: the
-// binding needs BOTH names.
 test fn w_a_board_whose_fru_names_another_product_refuses() -> Bool {
   let wrong_product = BoardFruRead { fru: BoardFruIdentity { manufacturer: "FOXCONN", product: "Mt. Mitchell", part_number: none } }
   let wrong_maker = BoardFruRead { fru: BoardFruIdentity { manufacturer: "WIWYNN", product: "Mt. Collins", part_number: none } }
@@ -91,8 +89,6 @@ test fn w_an_unread_board_refuses_not_read_never_a_default() -> Bool {
   }
 }
 
-// HARD-CODING MUTANT: an always-Collins lookup. It must DIFFER from the real fold on the Mt. Jade and
-// ASRock reads, so a fold that ignored the FRU would be caught here.
 fn always_collins(observation: BoardFruObservation) -> BoardAuthorityLookup {
   board_authority_for(observation: collins_fru_read, bindings: board_authority_bindings)
 }
@@ -104,10 +100,6 @@ test fn w_a_hard_coding_mutant_is_distinguished_from_the_real_lookup() -> Bool {
     && !is_unbound(l: always_collins(observation: asrock_fru_read))
 }
 
-// THE ONE EXECUTION OF THE REAL PATH (gunbc.design_argument::witness_one_interface pairing obligation): both committed FRU
-// captures are read from the tree, digest-checked against the receipt each binding row was authored
-// from, decoded, and bound. The route is asserted (the decode must equal the supplied fixture the
-// other witnesses use), not only the verdict.
 test fn w_the_committed_fru_captures_decode_to_the_fixtures_and_bind() -> Bool {
   match read_board_fru_observation(receipt: mtcollins1_fru_receipt) {
     BoardCaptureRefused { gap: _ } => false

@@ -43,14 +43,6 @@ import product.pcb.scene {
   obligation_cause_label,
 }
 
-// THE SVG TARGET REALIZES THE ENGINEERING SCENE. It does not fold the world: a new drawing medium
-// is a new realization of the same scene elements. The complete body-layout arm is the only
-// standing that may render as checked. A subset standing is known envelopes the geometry never
-// finished covering; those rectangles use a distinct class and the legend names the parts still
-// owed. Obligation and attachment markers are origin labels carrying the typed cause; none of
-// those may look like a footprint. Completeness is a join of scene identities against the exact
-// text nodes the fragment fold emitted — a prefix of a longer label is not a representation, and
-// the serialized document is not the oracle.
 data attachment_label_base: Micrometer = micrometer(count: 24000)
 data attachment_label_step: Micrometer = micrometer(count: 2400)
 data attachment_label_x: Micrometer = micrometer(count: 8000)
@@ -60,11 +52,6 @@ data established_label_lift: Micrometer = micrometer(count: 1200)
 data established_source_lift: Micrometer = micrometer(count: 2400)
 data obligation_cause_drop: Micrometer = micrometer(count: 1800)
 
-// TYPE SIZES IN THE BOARD'S OWN UNITS: the coordinate space IS micrometres, so a font size in it is
-// a length like any other. Without these the document carried semantic class names and no
-// presentation, so every label rendered at the user agent's default size inside a 305 millimetre
-// wide viewBox and was effectively invisible -- readable only through a hand-written stylesheet
-// outside it, which is not a self-contained emission.
 data label_type_size: Micrometer = micrometer(count: 4400)
 data cause_type_size: Micrometer = micrometer(count: 2600)
 data legend_type_size: Micrometer = micrometer(count: 3000)
@@ -80,10 +67,6 @@ type OutlineExtent {
 type PcbSceneRefusal
   = PcbSceneWorldRefused { cause: PcbWorldRefusal }
   | PcbSceneSubjectDropped { identity: NonEmptyStr }
-  // The SVG serializer can refuse: it now checks, at the moment it writes, that no comment ends its own
-  // comment and no raw-text content ends its element. A scene whose markup refuses is a refused scene with
-  // the serializer's reason on it -- not a scene with an empty document, which would be a PCB viewer that
-  // renders nothing and reports success.
   | PcbSceneMarkupRefused { reason: String }
 
 type PcbSceneConstruction<T>
@@ -309,10 +292,6 @@ fn element_fragments(e: PcbSceneElement, attachment_index: Int, body_layout: Pcb
   }
 }
 
-// A FUNCTIONAL MARKER CONSUMES TWO LABEL SLOTS: unlike an attachment marker it emits a cause line
-// beneath its label. Advancing by one put the next label 2400 below while the cause sat 1800 below,
-// so consecutive functional markers overlapped their own reasons. The defect arrived with the clock
-// functions when they moved off the physical roster and was visible in the first emitted document.
 fn fold_scene_fragments(scene: PcbEngineeringScene) -> List<Fragment> {
   let body_layout = scene.world.physical.body_layout
   let acc = fold(scene.elements, init: AttachmentLabelAcc { index: 0, fragments: [] }, f: fn(state, e) {
@@ -401,9 +380,6 @@ fn project_pcb_world(w: PcbWorld) -> PcbSceneConstruction<PcbPlanViewScene> {
   }
 }
 
-// THE EMITTED STYLESHEET. Selectors are descendant-only and carry no ampersand, because the style
-// text goes through the medium's ordinary escape; a child combinator would be escaped and the rule
-// silently lost. Sizes come from the typed rows above rather than being spelled here twice.
 fn plan_view_stylesheet() -> String {
   concat(
     concat("svg.pcb-world-scene text\{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}",

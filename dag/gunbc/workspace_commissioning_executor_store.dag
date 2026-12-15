@@ -39,8 +39,6 @@ fn workspace_executor_journal_key(slot_key: NonEmptyStr) -> NonEmptyStr {
   concat("executor-", slot_key as String) as NonEmptyStr
 }
 
-// Fixed protected store, separate key from commissioning provenance and mutation ownership.
-// Missing roots, wrong custody, malformed history and another slot's payload never mean absent.
 fn workspace_executor_journal_observe(slot_key: NonEmptyStr) -> WorkspaceExecutorJournalObservation {
   let root = workspace_commissioning_store_location as NonEmptyStr
   let key = workspace_executor_journal_key(slot_key: slot_key)
@@ -69,11 +67,6 @@ fn workspace_executor_journal_observe(slot_key: NonEmptyStr) -> WorkspaceExecuto
   }
 }
 
-// Storage enforces ordering and immutable bindings, not semantic permission to advance a phase.
-// The production adapter must supply the actual start/readback/release/generation evidence.
-// This function does not mint a start or supply permit, remove credentials, or free a guard.
-// A competing writer of the identical record is accepted only by actual protected readback;
-// a different invocation or transition remains a conflict.
 fn workspace_executor_journal_publish(snapshot: WorkspaceExecutorJournalSnapshot,
   record: WorkspaceExecutorRecord) -> WorkspaceExecutorJournalPublication
   admit_callers: [

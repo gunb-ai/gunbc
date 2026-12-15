@@ -13,13 +13,6 @@ import gunbc.design.brand_mark_assets {
   brand_asset_targets, brand_asset_encode, brand_asset_badge,
 }
 
-// THE EXECUTING CONTROL FOR THE BRAND LOGO FILES: gunbc.design.brand_mark_assets rasterized, encoded
-// and written by EMITTED Rust. `gunbc test //gunbc/instruments:brand-mark-assets` emits this closure,
-// builds it and runs it; nothing here is interpreted, and the byte write (Filesystem.WriteBytes) has
-// no interpreter realization. The pixels' correctness is test.claim.brand_mark_raster_witness and the
-// encoding's is test.claim.png_encoding_witness (published check values and a byte-exact
-// oracle); this program establishes that the same functions, emitted, produce for EVERY file the
-// generator writes a PNG of the declared size, and that the byte route writes exactly those octets.
 data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
 
 type BrandAssetCase {
@@ -45,7 +38,6 @@ fn brand_asset_word_at(octets: List<Int>, i: Int) -> Int {
   brand_asset_octet_at(octets: octets, i: i) * 16777216 + brand_asset_octet_at(octets: octets, i: i + 1) * 65536 + brand_asset_octet_at(octets: octets, i: i + 2) * 256 + brand_asset_octet_at(octets: octets, i: i + 3)
 }
 
-// The signature first, IHDR's width and height (octets 16 and 20) the target's pixels, IEND last.
 fn brand_asset_png_shaped(octets: List<Int>, pixels: Int) -> Bool {
   let n = count(octets)
   take(octets, 8) == brand_asset_png_signature
@@ -72,9 +64,6 @@ fn brand_asset_encoded_octets(e: BrandAssetEncoding) -> List<Int> {
   }
 }
 
-// THE BYTE ROUTE: the 16-pixel favicon written through Filesystem.WriteBytes reports every octet
-// written, and is deleted again. RED: the same write into a directory that does not exist reports
-// failure rather than success.
 fn brand_asset_write_cases() -> List<BrandAssetCase> {
   let octets = brand_asset_encoded_octets(e: brand_asset_encode(target: brand_asset_badge(file: "favicon-16", pixels: 16)))
   let wrote = Filesystem.WriteBytes(path: brand_asset_control_write_path, content: octets_bytes(o: octets))
@@ -94,7 +83,6 @@ fn brand_asset_write_cases() -> List<BrandAssetCase> {
   ]
 }
 
-// RED: a target of zero pixels refuses rather than producing a file.
 fn brand_asset_refusal_case() -> BrandAssetCase {
   match brand_asset_encode(target: brand_asset_badge(file: "zero", pixels: 0)) {
     BrandAssetRefused { file: _, cause } => match cause {
@@ -112,7 +100,6 @@ fn brand_asset_cases() -> List<BrandAssetCase> {
   concat(concat(map(brand_asset_targets(), t => brand_asset_target_case(target: t)), brand_asset_write_cases()), [brand_asset_refusal_case()])
 }
 
-// DECLARED, NOT DERIVED FROM THE CASES: a file the generator stopped writing is a missing row.
 data brand_asset_expected_identities: List<String> = [
   "gunb.ai/favicon-16.png",
   "gunb.ai/favicon-32.png",

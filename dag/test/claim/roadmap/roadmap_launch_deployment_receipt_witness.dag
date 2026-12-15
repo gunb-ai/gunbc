@@ -141,11 +141,6 @@ import std.algebra { length }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE FIXTURE IS ONE COMPLETE FACT POPULATION; EVERY RED CONTROL REPLACES EXACTLY ONE MEMBER and
-// proves the join becomes Incomplete with that member named (RLM-2 ruling, "Superseding RLM-2a
-// acceptance bar"). The positive control is the unreplaced population, which must be Complete --
-// otherwise every red below would be red by vacancy.
-
 data rlm_fixture_r: String = "0123456789abcdef0123456789abcdef01234567"
 data rlm_fixture_other_r: String = "89abcdef0123456789abcdef0123456789abcdef"
 data rlm_fixture_tree: String = "fedcba9876543210fedcba9876543210fedcba98"
@@ -197,11 +192,6 @@ fn rlm_plan(run: ActionsRunBinding, host: String) -> FleetConvergePlanReceipt {
   rlm_plan_at_scope(run: run, host: host, scope_wire: fleet_converge_scope_wire(scope: LaunchEnvironment))
 }
 
-// THE FIXTURE USED TO CARRY `scope_wire: "full_host"` -- not merely the wrong scope but a string
-// that is not a wire at all, since the real spelling is `scope:full-host`. Nothing objected,
-// because until plan_scope_blockers landed the RLM fold never read this field. That is the defect
-// the scope requirement exists for, sitting in this file's own fixture: a plan of any scope, or of
-// no decodable scope, satisfied the whole transaction.
 fn rlm_plan_at_scope(run: ActionsRunBinding, host: String, scope_wire: String) -> FleetConvergePlanReceipt {
   FleetConvergePlanReceipt {
     run: run,
@@ -306,8 +296,6 @@ fn rlm_units(exit_path: BeltEventPathStanding, oneshot: BeltOneshotStanding, tim
   }
 }
 
-// THE TIMER ROW OF EVERY GREEN FIXTURE: active and enabled, which is what the deploy carrying PR #16918
-// restores on srv1 after the 2026-11-23T06:42:26Z hand-stop ruling (review 97571).
 fn rlm_timer_active() -> BeltTimerStanding {
   judge_belt_timer(active_state: "active", unit_file_state: "enabled")
 }
@@ -380,8 +368,6 @@ fn rlm_complete_facts_under(mode: SpawnMode) -> RoadmapLaunchDeploymentFacts {
   }
 }
 
-// One substituted member, one named blocker. The helper returns true only when the verdict is
-// Incomplete AND its first blocker names the expected member.
 fn incomplete_at(facts: RoadmapLaunchDeploymentFacts, member: String) -> Bool {
   match roadmap_launch_deployment_verdict(subject: rlm_subject(), facts: facts) {
     DeploymentComplete { subject: _, facts: _, proof: _ } => false
@@ -440,8 +426,6 @@ fn with_desired(f: RoadmapLaunchDeploymentFacts, d: DesiredRevisionFact) -> Road
   RoadmapLaunchDeploymentFacts { desired_revision: d, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
 }
 
-// ---------------------------------------------------------------- POSITIVE CONTROL
-
 test fn witness_complete_population_is_complete() -> Bool {
   match roadmap_launch_deployment_verdict(subject: rlm_subject(), facts: rlm_complete_facts()) {
     DeploymentComplete { subject: _, facts: _, proof: p } => string_length(s: p.receipt_identity) == 16
@@ -457,9 +441,6 @@ test fn witness_complete_receipt_document_names_its_verdict_and_identity() -> Bo
     && string_contains(s: doc, pattern: "\"blockers\": []")
 }
 
-// ---------------------------------------------------------------- RED CONTROLS (one member each)
-
-// plan, apply, dashboard or receipt run at a SHA other than R
 test fn witness_plan_run_at_another_sha_is_incomplete_at_plan_receipt() -> Bool {
   incomplete_at(facts: with_plan(f: rlm_complete_facts(), plan: PlanReceiptRead { receipt: rlm_plan(run: rlm_run(run_id: "1001", revision: rlm_fixture_other_r), host: "srv1") }), member: "plan_receipt")
 }
@@ -473,22 +454,18 @@ test fn witness_dashboard_run_at_another_sha_is_incomplete_at_dashboard_receipt(
   incomplete_at(facts: with_dashboard(f: rlm_complete_facts(), d: DashboardReceiptRead { receipt: rlm_dashboard(run: rlm_run(run_id: "1003", revision: rlm_fixture_other_r), expected: rlm_fixture_r) }), member: "dashboard_receipt")
 }
 
-// plan run ID substitution
 test fn witness_plan_run_id_substitution_is_incomplete_at_plan_receipt() -> Bool {
   incomplete_at(facts: with_plan(f: rlm_complete_facts(), plan: PlanReceiptRead { receipt: rlm_plan(run: rlm_run(run_id: "1099", revision: rlm_fixture_r), host: "srv1") }), member: "plan_receipt")
 }
 
-// apply receipt bound to another plan
 test fn witness_apply_bound_to_another_plan_is_incomplete_at_apply_receipt() -> Bool {
   incomplete_at(facts: with_apply(f: rlm_complete_facts(), apply: ApplyReceiptRead { receipt: rlm_apply(run: rlm_run(run_id: "1002", revision: rlm_fixture_r), plan_identity: "deadbeefdeadbeef") }), member: "apply_receipt")
 }
 
-// dashboard receipt bound to another R
 test fn witness_dashboard_bound_to_another_r_is_incomplete_at_dashboard_receipt() -> Bool {
   incomplete_at(facts: with_dashboard(f: rlm_complete_facts(), d: DashboardReceiptRead { receipt: rlm_dashboard(run: rlm_run(run_id: "1003", revision: rlm_fixture_r), expected: rlm_fixture_other_r) }), member: "dashboard_receipt")
 }
 
-// workflow input srv1 while the observed runner host is not srv1
 test fn witness_plan_observed_on_another_host_is_incomplete_at_plan_receipt() -> Bool {
   incomplete_at(facts: with_plan(f: rlm_complete_facts(), plan: PlanReceiptRead { receipt: rlm_plan(run: rlm_run(run_id: "1001", revision: rlm_fixture_r), host: "srv2") }), member: "plan_receipt")
 }
@@ -497,7 +474,6 @@ test fn witness_receipt_run_on_another_host_is_incomplete_at_observed_host() -> 
   incomplete_at(facts: with_host(f: rlm_complete_facts(), h: HostObserved { name: "srv2" }), member: "observed_host")
 }
 
-// candidate/deployed root-tree OID mismatch
 test fn witness_deployed_tree_mismatch_is_incomplete_at_deployed_tree() -> Bool {
   incomplete_at(facts: with_tree(f: rlm_complete_facts(), t: DeployedRootTreeMismatch { candidate_hex: rlm_fixture_tree, deployed_hex: rlm_fixture_other_tree }), member: "deployed_tree")
 }
@@ -514,10 +490,6 @@ test fn witness_automatic_ready_tick_is_incomplete_at_tick_standing() -> Bool {
   incomplete_at(facts: with_tick(f: rlm_complete_facts(), t: rlm_tick_fact(t: rlm_tick(instance_id: "srv1-live", revision: rlm_fixture_r, mode: AutomaticReady, observed_at: rlm_fixture_tick_observed_at))), member: "tick_standing")
 }
 
-// THE TICK IS JUDGED AGAINST THE INSTANCE'S DECLARED MODE, NOT AGAINST manual_ready (gunbc.design_ruling
-// lab_launches_ready_nodes_automatically_2026_11_28). Positive: an instance that declares automatic_ready and
-// ticked under it is complete. Red, the other direction: the same instance ticking under manual_ready is a
-// mismatch and blocks at tick_standing -- so the check is equality with the declaration, not a fixed mode.
 test fn witness_tick_under_the_declared_automatic_ready_mode_is_complete() -> Bool {
   match roadmap_launch_deployment_verdict(subject: rlm_subject_declaring(mode: AutomaticReady), facts: rlm_complete_facts_under(mode: AutomaticReady)) {
     DeploymentComplete { subject: _, facts: _, proof: _ } => true
@@ -532,7 +504,6 @@ test fn witness_manual_tick_on_an_automatic_ready_instance_is_incomplete_at_tick
   }
 }
 
-// The v4 decoder refuses a v3 document; the observer records that as an unreadable tick.
 test fn witness_v3_tick_on_disk_is_incomplete_at_tick_standing() -> Bool {
   let read = belt_tick_receipt_decode(raw: "{\"schema\":\"roadmap-belt-tick-receipt/v3\",\"observed_at\":\"2026-08-30T12:01:00Z\"}")
   let fact = match read {
@@ -544,7 +515,6 @@ test fn witness_v3_tick_on_disk_is_incomplete_at_tick_standing() -> Bool {
     && incomplete_at(facts: with_tick(f: rlm_complete_facts(), t: fact), member: "tick_standing")
 }
 
-// a disabled exit path unit beside an otherwise complete population: the watcher is not armed
 test fn witness_disabled_exit_path_is_incomplete_at_unit_standing() -> Bool {
   incomplete_at(
     facts: with_units(f: rlm_complete_facts(), u: rlm_units(exit_path: BeltEventPathRefused { unit: "gunbc-roadmap-belt-exit.path", property: "UnitFileState", expected: "enabled", observed: "disabled" }, oneshot: BeltOneshotConverged { unit: "gunbc-belt.service", active_state: "inactive" }, timer: rlm_timer_active())),
@@ -552,20 +522,10 @@ test fn witness_disabled_exit_path_is_incomplete_at_unit_standing() -> Bool {
   )
 }
 
-// correctly inactive-successful oneshot as a POSITIVE control: the complete fixture carries
-// exactly that (active_state "inactive") and is Complete; an ACTIVE oneshot mid-tick is equally
-// accepted.
 test fn witness_active_oneshot_mid_tick_is_still_complete() -> Bool {
   unit_standing_blockers(f: rlm_units(exit_path: BeltEventPathConverged { unit: "gunbc-roadmap-belt-exit.path" }, oneshot: BeltOneshotConverged { unit: "gunbc-belt.service", active_state: "active" }, timer: rlm_timer_active())).length() == 0
 }
 
-// THE STANDINGS-REFRESH TIMER ROW IS LOAD-BEARING AT THE RECEIPT (review 97571; review 97601
-// non-blocking (c)). Loaded, enabled, HAND-STOPPED -- the exact state srv1 sat in from the
-// 2026-11-23T06:42:26Z operator ruling -- must hold the deploy at DeploymentIncomplete on
-// unit_standing, and the blocker must carry the timer's own words. This is the COMPILABLE red the
-// row needs: delete the timer arm from unit_standing_blockers (the row itself stays on the type) and
-// this claim fails while everything still resolves -- which is what the type-level row claim in
-// test.claim.live_deploy.unit_standing_witness cannot show on its own.
 test fn witness_hand_stopped_standings_timer_is_incomplete_at_unit_standing() -> Bool {
   let units = rlm_units(
     exit_path: BeltEventPathConverged { unit: "gunbc-roadmap-belt-exit.path" },
@@ -577,12 +537,10 @@ test fn witness_hand_stopped_standings_timer_is_incomplete_at_unit_standing() ->
       b.member == "unit_standing" && string_contains(s: b.detail, pattern: "timer active state is 'inactive'"))
 }
 
-// wrong effective principal
 test fn witness_wrong_principal_is_incomplete_at_principal() -> Bool {
   incomplete_at(facts: with_principal(f: rlm_complete_facts(), p: PrincipalObserved { name: "ci-runner" }), member: "principal")
 }
 
-// production state changing during the observation window
 test fn witness_window_change_is_incomplete_at_observation_window() -> Bool {
   let moved = WindowSnapshot {
     origin_main_hex: rlm_fixture_other_r, deployed_revision_hex: rlm_fixture_r, deployed_tree_hex: rlm_fixture_tree,
@@ -591,7 +549,6 @@ test fn witness_window_change_is_incomplete_at_observation_window() -> Bool {
   incomplete_at(facts: with_window(f: rlm_complete_facts(), w: observation_window_fact(opened: rlm_snapshot(), closed: moved)), member: "observation_window")
 }
 
-// the four destructive falsifiers, run synthetically (never against srv1)
 test fn witness_transition_marker_is_incomplete_at_transition() -> Bool {
   let record = TransitionRecord { actor: "fixture", invocation: "fixture", repo_root: "/opt/gunbc/gunbc", base_ref: "main", candidate: rlm_fixture_r, phase: TransitionInForce }
   incomplete_at(facts: with_transition(f: rlm_complete_facts(), t: ActuationInhibited { record: record }), member: "transition")
@@ -614,14 +571,10 @@ test fn witness_workflow_json_without_a_tick_is_incomplete_at_workflow_endpoint(
   incomplete_at(facts: with_workflow(f: rlm_complete_facts(), w: WorkflowServedFact { observe_refused: false, tick: BeltTickReceiptAbsent }), member: "workflow_endpoint")
 }
 
-// deploy R-1: origin/main must name the launched revision
 test fn witness_origin_main_behind_r_is_incomplete_at_desired_revision() -> Bool {
   incomplete_at(facts: with_desired(f: rlm_complete_facts(), d: DesiredRevisionObserved { revision_hex: rlm_fixture_other_r }), member: "desired_revision")
 }
 
-// ---------------------------------------------------------------- TOTALITY
-
-// Two substituted members yield two blockers: the first is presented, the second is retained.
 test fn witness_two_substitutions_retain_both_blockers() -> Bool {
   let facts = with_host(f: with_principal(f: rlm_complete_facts(), p: PrincipalObserved { name: "ci-runner" }), h: HostObserved { name: "srv2" })
   match roadmap_launch_deployment_verdict(subject: rlm_subject(), facts: facts) {
@@ -632,7 +585,6 @@ test fn witness_two_substitutions_retain_both_blockers() -> Bool {
   }
 }
 
-// An Incomplete receipt is serialized with its blockers, so a refusal is evidence, not discarded output.
 test fn witness_incomplete_receipt_document_carries_its_blockers() -> Bool {
   let v = roadmap_launch_deployment_verdict(subject: rlm_subject(), facts: with_principal(f: rlm_complete_facts(), p: PrincipalObserved { name: "ci-runner" }))
   let doc = roadmap_launch_deployment_receipt_document(v: v)
@@ -641,8 +593,6 @@ test fn witness_incomplete_receipt_document_carries_its_blockers() -> Bool {
     && string_contains(s: doc, pattern: "ci-runner")
 }
 
-// The receipt identity is a function of subject + facts: the same population hashes the same, a
-// different population hashes differently.
 test fn witness_receipt_identity_is_stable_and_discriminating() -> Bool {
   let a = roadmap_launch_deployment_receipt_identity_hex(subject: rlm_subject(), facts: rlm_complete_facts())
   let b = roadmap_launch_deployment_receipt_identity_hex(subject: rlm_subject(), facts: rlm_complete_facts())
@@ -650,9 +600,6 @@ test fn witness_receipt_identity_is_stable_and_discriminating() -> Bool {
   a == b && a != c
 }
 
-// ---------------------------------------------------------------- review 5061891290 RED CONTROLS
-
-// P0-2: an exit-0 PartiallyApplied fleet apply cannot certify completion.
 test fn witness_partially_applied_exit_zero_is_incomplete_at_apply_receipt() -> Bool {
   let base = rlm_fixture_apply()
   let a = FleetConvergeApplyReceipt {
@@ -666,8 +613,6 @@ test fn witness_partially_applied_exit_zero_is_incomplete_at_apply_receipt() -> 
   incomplete_at(facts: with_apply(f: rlm_complete_facts(), apply: ApplyReceiptRead { receipt: a }), member: "apply_receipt")
 }
 
-// P0-1: an apply whose admitted expected revision is not R cannot certify completion, even when
-// the plan and apply agree with each other.
 test fn witness_apply_admitted_against_q_is_incomplete_at_apply_receipt() -> Bool {
   let base = rlm_fixture_apply()
   let a = FleetConvergeApplyReceipt {
@@ -681,7 +626,6 @@ test fn witness_apply_admitted_against_q_is_incomplete_at_apply_receipt() -> Boo
   incomplete_at(facts: with_apply(f: rlm_complete_facts(), apply: ApplyReceiptRead { receipt: a }), member: "apply_receipt")
 }
 
-// P1-4: each leg of the four-run provenance chain blocks on its own defect.
 fn rlm_provenance_with_plan(p: PredecessorRunProvenance) -> RunProvenanceFact {
   RunProvenanceObserved { receipt_repository: "gunb-ai/gunbc", plan: p, apply: rlm_predecessor(run_id: "1002"), dashboard: rlm_predecessor(run_id: "1003"), receipt_workflow_ref: ReceiptWorkflowRefNamesFile }
 }
@@ -710,7 +654,6 @@ test fn witness_provenance_unobserved_is_incomplete_at_run_provenance() -> Bool 
   incomplete_at(facts: with_run_provenance(f: rlm_complete_facts(), rp: RunProvenanceUnobserved { detail: "workflow-runs API unreachable" }), member: "run_provenance")
 }
 
-// P1-4: the dashboard receipt must cite the exact predecessor receipts this join read.
 test fn witness_dashboard_citing_another_plan_receipt_is_incomplete_at_dashboard_receipt() -> Bool {
   let base = rlm_dashboard(run: rlm_run(run_id: "1003", revision: rlm_fixture_r), expected: rlm_fixture_r)
   let d = LiveDeployApplyReceipt {
@@ -733,8 +676,6 @@ test fn witness_dashboard_citing_another_plan_receipt_is_incomplete_at_dashboard
   incomplete_at(facts: with_dashboard(f: rlm_complete_facts(), d: DashboardReceiptRead { receipt: d }), member: "dashboard_receipt")
 }
 
-// P1-7: the durable document's facts member is a STRUCTURED object -- every frozen-join member is
-// recoverable by JSON navigation, never by parsing prose.
 fn rlm_doc_member(doc: JsonValue, key: String) -> JsonValue? {
   match json_object_unique_member(v: doc, key: key) {
     JsonMemberFound { value: v } => Present { value: v }
@@ -795,15 +736,10 @@ test fn witness_receipt_document_facts_are_machine_readable() -> Bool {
   }
 }
 
-// Review 5062738052 B2: the receipt run itself must execute in the canonical repository -- a fork
-// spelling fork-owner/gunbc satisfies the workflow-ref prefix check, so this is its own blocker.
 test fn witness_receipt_run_in_another_repository_is_incomplete_at_run_provenance() -> Bool {
   incomplete_at(facts: with_run_provenance(f: rlm_complete_facts(), rp: RunProvenanceObserved { receipt_repository: "fork-owner/gunbc", plan: rlm_predecessor(run_id: "1001"), apply: rlm_predecessor(run_id: "1002"), dashboard: rlm_predecessor(run_id: "1003"), receipt_workflow_ref: ReceiptWorkflowRefNamesFile }), member: "run_provenance")
 }
 
-// Review 5062738052 B1: the routed endpoint serving R under the WRONG surface refuses at the
-// release binding -- the mixed-locus counterexample (local green, routed wrong) is unwritable now
-// that the binding consumes the routed identity, and this is its discriminating fixture.
 test fn witness_routed_surface_mixed_is_incomplete_at_release_binding() -> Bool {
   let b = match git_object_id_from_untagged_hex(hex: rlm_fixture_r) {
     Absent => ReleaseBindingUnobserved { cause: "fixture revision undecodable" }
@@ -816,8 +752,6 @@ test fn witness_routed_surface_mixed_is_incomplete_at_release_binding() -> Bool 
   incomplete_at(facts: with_release_binding(f: rlm_complete_facts(), b: b), member: "release_binding")
 }
 
-// Review 5062738052 B1: the routed running-release member of the observation window changes
-// between open and close -- a route flip during capture is a window change, not a stable window.
 test fn witness_route_change_during_window_is_incomplete_at_observation_window() -> Bool {
   let closed = WindowSnapshot {
     origin_main_hex: rlm_fixture_r, deployed_revision_hex: rlm_fixture_r,
@@ -827,10 +761,6 @@ test fn witness_route_change_during_window_is_incomplete_at_observation_window()
   incomplete_at(facts: with_window(f: rlm_complete_facts(), w: WindowChanged { opened: rlm_snapshot(), closed: closed, changed: ["running_release_hex"] }), member: "observation_window")
 }
 
-// Review 5062738052 B3, carried onto the row that replaced tick freshness: the event backlog is a
-// typed-arm object in the durable document, recovered by JSON navigation, never from prose. A stale
-// backlog names its stage, its oldest entry and both numbers, and is a blocker at event_backlog --
-// the liveness half an armed .path unit cannot prove (bold-bee-114 ruling, 2026-10-06).
 fn rlm_doc_backlog(doc: String) -> JsonValue? {
   match parse_json_document(s: doc) {
     JsonDocumentUnreadable { gap: _ } => none
@@ -855,20 +785,6 @@ test fn witness_clear_and_unobserved_backlog_decide_without_the_verdict() -> Boo
   event_backlog_blockers(f: EventBacklogClear { inbox: 0, queued: 0 }).length() == 0
     && event_backlog_blockers(f: EventBacklogUnobserved { detail: "the exit inbox could not be listed" }).length() == 1
 }
-
-// ---------------------------------------------------------------------------
-// THE TRANSACTION REQUIRES THE LAUNCH-ENVIRONMENT SCOPE, AND THE SCOPE IS FIXED RATHER THAN GIVEN.
-//
-// Every fleet converge scope mints a FleetConvergePlanReceipt of the same type, and each is a
-// perfectly valid receipt of its own plan. These four hold the ENTIRE rest of the fact population
-// complete and vary only the plan receipt's scope, so a red here is attributable to the scope and
-// to nothing else. The green above (witness_complete_population_is_complete) is their positive
-// control: it now runs at the canonical launch-environment wire.
-//
-// THE TERMINAL DOES NOT CATCH ANY OF THESE, which is why the check is needed rather than implied:
-// an allocation-store plan is FullyApplied by the shape of its arm, so the wrong scope arrives
-// already green on the one member a reader would expect to stop it.
-// ---------------------------------------------------------------------------
 
 fn rlm_facts_at_plan_scope(scope_wire: String) -> RoadmapLaunchDeploymentFacts {
   with_plan(
@@ -904,19 +820,10 @@ test fn witness_an_allocation_store_plan_cannot_occupy_the_rlm_plan_slot() -> Bo
   )
 }
 
-// AN UNDECODABLE WIRE IS ITS OWN ARM, not folded into the wrong-scope one: a wire this build cannot
-// read is version skew between the plan run and the receipt run, while a wire it reads as another
-// scope is the wrong plan in the slot, and only the first is a build problem. The literal here is
-// the exact string this file's fixture used to carry.
 test fn witness_an_undecodable_plan_scope_wire_blocks_the_transaction() -> Bool {
   incomplete_at(facts: rlm_facts_at_plan_scope(scope_wire: "full_host"), member: "plan_scope")
 }
 
-// ---------------------------------------------------------------- SPLIT DISPATCH / EXECUTION REVISION
-// Plan made at X (= R). main moves to Y; apply and dashboard are DISPATCHED at Y and EXECUTE at X.
-// CONSUMER: roadmap_launch_deployment_verdict -> plan/apply/dashboard_receipt_blockers (agreement
-// reads execution_revision) and run_provenance_blockers (API provenance reads the receipt's
-// run_revision, the dispatch field). These controls run the real verdict fold.
 fn rlm_run_split(run_id: String, dispatched: String, executed: String) -> ActionsRunBinding {
   ActionsRunBinding {
     repository: "gunb-ai/gunbc",
@@ -970,7 +877,6 @@ test fn witness_falsified_api_dispatch_sha_for_dashboard_is_incomplete_at_run_pr
   incomplete_at(facts: rlm_split_facts(apply_exec: rlm_fixture_r, dashboard_exec: rlm_fixture_r, api_apply_sha: rlm_fixture_other_r, api_dashboard_sha: rlm_fixture_r), member: "run_provenance")
 }
 
-// A receipt that falsifies its own dispatch field disagrees with the API read, so it refuses too.
 test fn witness_receipt_dispatch_field_that_disagrees_with_the_api_is_incomplete_at_run_provenance() -> Bool {
   let plan = rlm_plan(run: rlm_run(run_id: "1001", revision: rlm_fixture_r), host: "srv1")
   let apply = rlm_apply(run: rlm_run_split(run_id: "1002", dispatched: rlm_fixture_r, executed: rlm_fixture_r), plan_identity: fleet_converge_plan_receipt_identity_hex(r: plan))

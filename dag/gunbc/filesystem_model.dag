@@ -16,27 +16,6 @@ import extdeps.filesystem.filesystem_io {
   FilesystemNotFound, FilesystemAlreadyExists, FilesystemNotDirectory, FilesystemOtherFailure, FilesystemPermissionDenied,
 }
 
-// A MODELED FILESYSTEM: the subset of POSIX file behaviour the file transport realizes, as a pure
-// value a modeled operation realization embeds in its scenario state. It is generic -- a hold store,
-// a SOL pid file and a capture file are all just paths in it -- and it reproduces the realization's
-// own contract (v1 interpreter dispatch_file), not an idealised filesystem:
-//   - a write needs its parent directory to exist, and answers not_found otherwise;
-//   - write_create_new answers already_exists when the path exists, and never overwrites;
-//   - a listing is the immediate children's names, sorted, one per line; listing a file answers
-//     not_a_directory and listing an absent path answers not_found;
-//   - reading or writing a directory as a file answers `other`, as an EISDIR does.
-//   - a path in refused_reads answers permission_denied to a read, whether or not it exists: the one
-//     permission fact modeled, so a consumer's "could not look" arm is reachable over this model.
-//   - a path's mode and owning principal are known only where `stats` records them: an authored world
-//     states them for the paths it seeds, and an owner-only mkdir records the 0700 it creates with and
-//     the principal that created it. stat of a path with no record is a harness fault, never a guess.
-// WHAT IT DOES NOT MODEL, stated so a green over it is not over-read: the declared mode of
-// write_create_new_with_mode (accepted and not stored), permission ENFORCEMENT (a recorded mode is read
-// back, never consulted on access), symlinks, partial writes, and
-// the atomicity of a real create-exclusive under concurrent processes. Those are properties of the real
-// filesystem, and their evidence is the file-store tests that run against a real directory.
-// byte_count is the content's UTF-8 byte length, as the realization's own `content.len()` reports it --
-// not its code-point count -- computed as std.materialization_object does.
 fn content_bytes(s: String) -> ByteSize {
   byte_size(count: bytes_octets(b: utf8_encode_bytes(s: s)) |> count())
 }
@@ -46,8 +25,6 @@ type ModeledFile {
   content: String
 }
 
-// A PATH'S STAT FACTS: the mode (extdeps.access.posix FileMode, the one mode authority) and the login name
-// that owns it, as `stat -c %a` and `stat -c %U` read them back.
 type ModeledPathStat {
   path: String
   mode: FileMode
@@ -78,7 +55,6 @@ fn fs_file(fs: ModeledFilesystem, path: String) -> ModeledFile? {
   })
 }
 
-// The parent of an absolute path: everything before its last separator. "/a/b" -> "/a", "/a" -> "/".
 fn fs_parent(path: String) -> String {
   let segments = split(s: path, delimiter: "/")
   let kept = segments.take(n: count(segments) - 1)
@@ -177,8 +153,6 @@ fn concat_lists(a: List<String>, b: List<String>) -> List<String> {
   list_append(left: a, right: b)
 }
 
-// THE BINDINGS, through a lens into the scenario state, so any scenario world can embed a filesystem
-// without this module knowing its shape. Filesystem operations take no virtual time.
 data filesystem_io_operation_path: String = "dag/extdeps/filesystem/filesystem_io.dag"
 
 fn filesystem_operation(operation: String) -> OperationRef {
@@ -189,11 +163,6 @@ fn file_step<S>(state: S, observation: FileExchangeObservation) -> OperationStep
   OperationObserved { observation: FileObserved { observation: observation }, state: state, elapsed: second(count: 0) }
 }
 
-// A RELATIVE PATH IS RESOLVED AGAINST THE PROCESS'S WORKING DIRECTORY, once, here: the model stores
-// absolute paths only, and every binding -- read, list, delete, write, move, mkdir -p and realpath --
-// resolves its operands through this one rule before touching it, so a directory made relative and
-// read back through its canonical absolute path is one entry, as it is on the host. The working
-// directory is the caller's (process) state, supplied as a lens.
 fn fs_resolved(cwd: String, path: String) -> String {
   if starts_with(s: path, prefix: "/") { path }
   else if cwd == "/" { concat("/", path) }
@@ -251,9 +220,6 @@ fn writing<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, ModeledFilesystem) -> 
   }
 }
 
-// extdeps.shell shell.Move File: `mv <source> <destination>`, a rename within the one modeled
-// filesystem. It replaces an existing destination file, as mv does, and fails -- exit 1 with mv's
-// "cannot stat" -- when the source does not exist or the destination's directory does not.
 data shell_move_file_operation: OperationRef = OperationRef { path: "dag/extdeps/shell.dag", service: "shell.Move", operation: "File" }
 
 fn fs_move(fs: ModeledFilesystem, source: String, destination: String) -> ModeledFileWrite {
@@ -288,9 +254,6 @@ fn moving<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, ModeledFilesystem) -> S
   }
 }
 
-// extdeps.shell shell.Mkdir Parents: `mkdir -p <path>`, which makes the directory and every missing
-// ancestor, succeeds when it already exists, and fails -- exit 1 with mkdir's own words -- when a file
-// stands where one of those directories would go.
 data shell_mkdir_parents_operation: OperationRef = OperationRef { path: "dag/extdeps/shell.dag", service: "shell.Mkdir", operation: "Parents" }
 
 fn fs_ancestors(path: String) -> List<String> {
@@ -331,9 +294,6 @@ fn making_parents<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, ModeledFilesyst
   }
 }
 
-// extdeps.shell shell.Path Canonical: `realpath -e -- <path>`, the absolute path of an existing file or
-// directory, one newline; a path that does not exist fails with realpath's own words. The model holds no
-// symlinks, so the canonical path is the resolved one.
 data shell_path_canonical_operation: OperationRef = OperationRef { path: "dag/extdeps/shell.dag", service: "shell.Path", operation: "Canonical" }
 
 fn canonicalising<S>(get: fn(S) -> ModeledFilesystem, cwd: fn(S) -> String) -> fn(S, OperationCall) -> OperationStep<S> {
@@ -352,12 +312,6 @@ fn canonicalising<S>(get: fn(S) -> ModeledFilesystem, cwd: fn(S) -> String) -> f
   }
 }
 
-// ─── OWNER-ONLY CREATION AND THE STAT READBACK ──────────────────────────────────────────────────
-// extdeps.shell shell.Mkdir NewOwnerOnly: `mkdir -m 00700 -- <path>`. It fails when the name exists at
-// all -- as a directory or as a file -- and when its parent is not a directory, each with mkdir's own
-// words and exit 1; otherwise it creates the directory AT 0700, owned by the principal the caller's
-// process runs as. The principal is the caller's (process) state, supplied as a lens like the working
-// directory, because this module knows no process.
 data shell_mkdir_new_owner_only_operation: OperationRef = OperationRef { path: "dag/extdeps/shell.dag", service: "shell.Mkdir", operation: "NewOwnerOnly" }
 data shell_stat_mode_of_operation: OperationRef = OperationRef { path: "dag/extdeps/shell.dag", service: "shell.Stat", operation: "ModeOf" }
 data shell_stat_owner_of_operation: OperationRef = OperationRef { path: "dag/extdeps/shell.dag", service: "shell.Stat", operation: "OwnerOf" }
@@ -393,16 +347,12 @@ fn fs_make_owner_only(fs: ModeledFilesystem, path: String, principal: String) ->
   }
 }
 
-// `stat -c %a` prints the access rights in octal with no leading zeros (GNU coreutils stat(1)), so a
-// 0700 directory reads "700" and a 2700 one "2700"; the digits are extdeps.access.posix file_mode_octal's.
 fn stat_access_rights_text(mode: FileMode) -> String {
   fold([1, 2, 3], init: file_mode_octal(mode: mode), f: fn(acc, _i) {
     if starts_with(s: acc, prefix: "0") { substring(s: acc, start: 1, end: string_length(s: acc)) } else { acc }
   })
 }
 
-// stat of an absent path fails as stat does; stat of a path that exists but whose facts the world never
-// recorded is a HARNESS FAULT, because answering it would invent a mode or an owner nobody stated.
 fn stat_step<S>(state: S, fs: ModeledFilesystem, path: String, read: fn(ModeledPathStat) -> String) -> OperationStep<S> {
   if !fs_exists(fs: fs, path: path) {
     OperationObserved { observation: ShellObserved { observation: ShellProcessExited { exit_code: 1, stdout: "", stderr: join(["stat: cannot statx '", path, "': No such file or directory\n"], "") } }, state: state, elapsed: second(count: 0) }
@@ -443,28 +393,11 @@ fn filesystem_ownership_bindings<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, 
   ]
 }
 
-// THE SHELL EFFECTS OF gunbc.auth.private_secret_file's 0600 SECRET BRACKET, REALIZED OVER THE MODELED
-// FILESYSTEM. The bracket dispatches `mktemp -d` (plain or templated) to make its fresh 0700 directory,
-// Filesystem.WriteOwnerOnly (already bound by filesystem_bindings) to create the 0600 file, then `rm -f`
-// and `rmdir` to take them back. Before this, NONE of these four were bound in any dry world -- the
-// netrc bracket that uses the same effects ran only in WET witnesses -- so a modeled run of the bracket
-// faulted the instant it entered. They are bound THROUGH this model, over the one ModeledFilesystem the
-// file transport already uses, not stubbed:
-//   * mktemp records a fresh directory so the owner-only write that follows has a parent to target;
-//   * rm -f deletes the file (and answers success whether or not it was there, as `rm -f` does);
-//   * rmdir is the REAL check, not a stub -- it answers success only when the directory holds nothing,
-//     which is precisely the fact that separates the bracket's Completed from its CompletedResidueRemains
-//     arm. A modeled run that leaves the header file behind therefore lands in the residue arm, exactly
-//     as a real one would.
 data shell_mktemp_dir_operation: OperationRef = OperationRef { path: "dag/extdeps/shell.dag", service: "shell.Mktemp", operation: "Dir" }
 data shell_mktemp_dir_with_template_operation: OperationRef = OperationRef { path: "dag/extdeps/shell.dag", service: "shell.Mktemp", operation: "DirWithTemplate" }
 data shell_remove_file_force_operation: OperationRef = OperationRef { path: "dag/extdeps/shell.dag", service: "shell.Remove", operation: "FileForce" }
 data shell_remove_empty_directory_operation: OperationRef = OperationRef { path: "dag/extdeps/shell.dag", service: "shell.Remove", operation: "EmptyDirectory" }
 
-// mktemp -d names a directory that did not exist a moment ago. The model has no randomness, so it takes
-// the SMALLEST suffix that is not already a directory: deterministic, and distinct across the several
-// brackets one modeled run opens (the attach's header file, the netrc, a diagnostic bundle). mktemp's
-// template contributes the parent; the leaf is model-chosen, as mktemp's own six random chars are.
 fn fs_fresh_private_dir_name(fs: ModeledFilesystem, parent: String, at: Int) -> String {
   let candidate = concat(parent, concat("/gunbc-private-", to_string(value: at)))
   if any_string(xs: fs.directories, x: candidate) {
@@ -483,9 +416,6 @@ fn fs_add_directory(fs: ModeledFilesystem, dir: String) -> ModeledFilesystem {
   }
 }
 
-// rmdir's precondition, spelled out: a directory is empty when no modeled file and no modeled directory
-// names it as parent. This is what makes the removal a CHECK and not a formality -- see the bracket's
-// own note that `rm -f` alone could not say the directory was emptied.
 fn fs_directory_is_empty(fs: ModeledFilesystem, dir: String) -> Bool {
   count(filter(fs.files, f => fs_parent(path: f.path) == dir)) == 0
     && count(filter(fs.directories, d => d != dir && fs_parent(path: d) == dir)) == 0
@@ -501,9 +431,6 @@ fn fs_remove_directory(fs: ModeledFilesystem, dir: String) -> ModeledFilesystem 
 }
 
 fn private_secret_file_bindings<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, ModeledFilesystem) -> S, cwd: fn(S) -> String, mktemp_refused: fn(S) -> Bool) -> List<OperationBinding<S>> {
-  // mktemp -d, plain: the model puts the fresh directory under /tmp, the same default the real
-  // mktemp uses when RUNNER_TEMP is unset. mktemp prints the new directory on stdout with a trailing
-  // newline; the bracket trims it and joins the secret's file name onto it.
   let made_step = fn(state, dir) {
     OperationObserved {
       observation: ShellObserved { observation: ShellProcessExited { exit_code: 0, stdout: concat(dir, "\n"), stderr: "" } },
@@ -511,8 +438,6 @@ fn private_secret_file_bindings<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, M
       elapsed: second(count: 0),
     }
   }
-  // A REFUSED mktemp answers as the real one does -- non-zero, nothing on stdout, a diagnostic on stderr --
-  // and creates nothing, so the bracket reads it as never entered.
   let refused_step = fn(state) {
     OperationObserved {
       observation: ShellObserved { observation: ShellProcessExited { exit_code: 1, stdout: "", stderr: "mktemp: failed to create directory: Permission denied\n" } },
@@ -527,8 +452,6 @@ fn private_secret_file_bindings<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, M
       made_step(put(state, fs_add_directory(fs: fs, dir: dir)), dir)
     }
   }
-  // mktemp -d TEMPLATE: the template's directory becomes the parent, so a set RUNNER_TEMP puts the
-  // private directory inside the space the caller named, exactly as the bracket intends.
   let making_templated = fn(state, call) {
     if mktemp_refused(state) { refused_step(state) } else {
     match operation_input_text(invocation: call.invocation, name: "template") {
@@ -541,7 +464,6 @@ fn private_secret_file_bindings<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, M
     }
     }
   }
-  // rm -f PATH: deletes the file; `rm -f` reports success whether or not the file was there.
   let removing_file = fn(state, call) {
     match operation_input_text(invocation: call.invocation, name: "path") {
       Absent => OperationHarnessFault { reason: "rm -f was dispatched without a path" as NonEmptyStr }
@@ -555,8 +477,6 @@ fn private_secret_file_bindings<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, M
       }
     }
   }
-  // rmdir PATH: succeeds only on an empty directory; a directory that still holds the header file
-  // answers non-zero, and the bracket reads that as residue remaining.
   let removing_dir = fn(state, call) {
     match operation_input_text(invocation: call.invocation, name: "path") {
       Absent => OperationHarnessFault { reason: "rmdir was dispatched without a path" as NonEmptyStr }

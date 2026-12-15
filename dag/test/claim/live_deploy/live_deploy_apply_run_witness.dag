@@ -1,11 +1,3 @@
-// Witness for the TYPED LIVE_DEPLOY APPLY LEGS (gunbc.live_deploy.apply_legs) and their runner,
-// verdict and orchestration (gunbc.host.host_effect_realize deploy_apply_run_legs,
-// live_deploy_apply_verdict, live_deploy_apply_orchestrate).
-//
-// The folds are pinned over SUPPLIED RunArgvTransportOutcome / OwnedDirectoryEnsureOutcome values (
-// gunbc.design_argument::witness_one_interface: a witness discriminates at one interface). The transport has no mock arm (ruling
-// 2026-08-23): effectful ports enter as function values to the same runner production calls, and the
-// legs under test are the real plan's, not hand-built.
 module test.claim.live_deploy.live_deploy_apply_run_witness
 
 import std.types { Bool, String, Int, NonEmptyStr, List }
@@ -110,10 +102,6 @@ fn retract_ports() -> DeployRetractPorts {
   }
 }
 
-// THREE SUPPLIED LEGS, ONE OF EACH PORT SHAPE THE RUNNER DISPATCHES: an install that reaches the stdin
-// port, then two commands. The run and orchestration claims below are about the runner, not about any
-// family, so the plan is supplied at the runner's boundary (it was the memory-cap family's plan until that
-// family left the instance apply on 2026-10-30).
 fn supplied_plan() -> DeployApplyPlan {
   ApplyPlanReady { legs: [
     ApplyLegInstallFile { step: "fixture-install", command: sudo_elevate_command(command: ["install", "-m", "0644", "/dev/stdin", "/etc/fixture.conf"]), dest: "/etc/fixture.conf", source: Payload { bytes: "fixture\n" } },
@@ -136,8 +124,6 @@ test fn the_success_route_runs_every_leg_through_its_port() -> Bool {
   }
 }
 
-// The install leg reaches the STDIN port: a failing stdin port stops the run at the first leg, and a
-// runner that dispatched it through the command port would report success here.
 test fn the_install_leg_reaches_the_stdin_port_and_stops_the_run() -> Bool {
   match deploy_apply_run_legs(legs: supplied_legs(), ports: ports(command_code: 0, stdin_code: 4)) {
     ApplyRunFailed { step: s, reason: r, legs_run: n } => s == "fixture-install" && n == 0 && r == "exit 4: stdin-boom"
@@ -145,7 +131,6 @@ test fn the_install_leg_reaches_the_stdin_port_and_stops_the_run() -> Bool {
   }
 }
 
-// A failing command dispatches no later leg: legs_run counts only the install.
 test fn a_mid_run_refusal_dispatches_no_later_leg() -> Bool {
   match deploy_apply_run_legs(legs: supplied_legs(), ports: ports(command_code: 5, stdin_code: 0)) {
     ApplyRunFailed { step: s, reason: _, legs_run: n } => s == "fixture-reload" && n == 1
@@ -153,8 +138,6 @@ test fn a_mid_run_refusal_dispatches_no_later_leg() -> Bool {
   }
 }
 
-// The state-directories leg reaches its port: the port's refusal stops the run at the leg named broker-state-directories,
-// and the install leg before it still ran.
 test fn the_state_directories_leg_reaches_its_port_and_stops_the_run() -> Bool {
   match deploy_apply_run_legs(
     legs: [ApplyLegBrokerStateDirectories { revision: RevisionBoundAtEmission { revision: "0123456789abcdef0123456789abcdef01234567" as CommitSha } }],
@@ -165,8 +148,6 @@ test fn the_state_directories_leg_reaches_its_port_and_stops_the_run() -> Bool {
   }
 }
 
-// The object-source leg reaches its port: a source that cannot serve stops the run before any later leg,
-// with the admission's own sentence; one that can serve lets the next leg run.
 test fn an_object_source_that_cannot_serve_dispatches_no_later_leg() -> Bool {
   match deploy_apply_run_legs(
     legs: [ApplyLegObjectSource, ApplyLegReport { step: "r", line: "l" }],
@@ -233,8 +214,6 @@ test fn the_orchestration_converges_over_all_ports_ok() -> Bool {
   }
 }
 
-// With every port succeeding a run that dispatched any leg would converge; NotConverged naming the
-// preamble step proves nothing ran after the preamble refused.
 test fn a_preamble_refusal_dispatches_no_leg() -> Bool {
   match orchestrate(preamble: preamble_refused, plan: supplied_plan(), p: ports(command_code: 0, stdin_code: 0), locus: none) {
     NotConverged { reason: r, applied: _ } => string_contains(s: r, pattern: "refused at preamble step") && string_contains(s: r, pattern: "no scratch")
@@ -246,10 +225,6 @@ fn setfacl_absent() -> HostCliDependencyAbsence {
   HostCliDependencyAbsence { tool: setfacl_cli_tool.program.invocation, hint: install_hint(sources: setfacl_cli_tool.installable_via) }
 }
 
-// A HOST MISSING A REQUIRED TOOL STOPS THE APPLY AT THE REQUIREMENTS STEP, before the preamble and before any
-// leg: with every port and the preamble succeeding, the only refusal is the one the reading produced, and it
-// names the tool and its package. The same plan over a host with every tool converges. RED if the absence is
-// dropped (the apply converges), or if the refusal moves past the preamble or into a leg.
 test fn a_host_missing_an_acl_tool_refuses_the_apply_before_any_leg() -> Bool {
   let missing = deploy_apply_plan_after_host_cli_requirements(plan: supplied_plan(), absence: Present { value: setfacl_absent() })
   let present = deploy_apply_plan_after_host_cli_requirements(plan: supplied_plan(), absence: none)
@@ -313,8 +288,6 @@ fn digest_leg() -> DeployApplyLeg {
   ApplyLegDigestVerify { step: "d", path: "/x/gunbc", digest: sha256_digest(hex: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as NonEmptyStr) }
 }
 
-// A digest leg passes only on the planned hex; a different digest, an unreadable file and an unparseable
-// line each stop the run at the leg.
 test fn a_matching_digest_passes_and_a_different_one_stops_the_run() -> Bool {
   let good = deploy_apply_run_legs(legs: [digest_leg()], ports: ports_command_out(out: observed_out(code: 0, out: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  /x/gunbc\n")))
   let other = deploy_apply_run_legs(legs: [digest_leg()], ports: ports_command_out(out: observed_out(code: 0, out: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  /x/gunbc\n")))
@@ -341,7 +314,6 @@ test fn an_unreadable_or_unparseable_digest_is_a_refusal_not_a_match() -> Bool {
   }
 }
 
-// A diagnosed command that fails still fails the leg, and the reason carries the diagnosis output.
 test fn a_failed_diagnosed_command_fails_with_the_diagnosis_attached() -> Bool {
   let spec = deployment_spec_srv1()
   match deploy_apply_tree_plan(spec: spec, plan: deploy_witness_full_install_plan(spec: spec), source_root: "/src") {
@@ -409,8 +381,6 @@ test fn the_executable_plan_verifies_the_source_before_and_the_install_after() -
   }
 }
 
-// THE UNIT FAMILY. The selected attempt-worker sandbox (slice, then the launcher's root-owned grant) is
-// installed before the serve unit, and the restart follows the unit it restarts.
 fn step_index_from(legs: List<DeployApplyLeg>, step: String, i: Int) -> Int {
   match legs {
     Empty => 0 - 1
@@ -436,8 +406,6 @@ test fn the_unit_plan_installs_the_sandbox_grant_before_the_unit_and_restarts_af
   }
 }
 
-// An OIDC readback that cannot be decided (no observer clock) refuses the plan at the serve unit; it is
-// never read as a unit with nothing to write.
 test fn an_unreadable_oidc_clock_refuses_the_unit_plan() -> Bool {
   let spec = selected_deployment_spec(row: srv1_lab_desired_deployment())
   match deploy_apply_unit_plan(spec: spec, plan: deploy_witness_full_install_plan(spec: spec), oidc_now: Absent) {
@@ -446,7 +414,6 @@ test fn an_unreadable_oidc_clock_refuses_the_unit_plan() -> Bool {
   }
 }
 
-// The launcher grant's port refusal stops the run at that leg, and no later leg is dispatched.
 test fn a_refused_launcher_grant_stops_the_run_before_the_serve_unit() -> Bool {
   let spec = deployment_spec_srv1()
   match deploy_apply_unit_plan(spec: spec, plan: deploy_witness_full_install_plan(spec: spec), oidc_now: Absent) {
@@ -460,8 +427,6 @@ test fn a_refused_launcher_grant_stops_the_run_before_the_serve_unit() -> Bool {
   }
 }
 
-// THE MEMBERSHIP-EFFECT UPSERTS. The publication helper retires the leftover timer through the retract
-// fold's own legs before it enables and restarts the path unit.
 fn publication_legs() -> List<DeployApplyLeg> {
   let spec = deployment_spec_srv1()
   match deploy_apply_upsert_plan(kind: PublicationHelperPathUnit, path: deployment_publication_path_unit_path(names: spec.names), spec: spec, plan: deploy_witness_full_install_plan(spec: spec), source_root: "/src") {
@@ -478,8 +443,6 @@ test fn the_publication_upsert_retires_the_timer_before_restarting_the_path_unit
     && deploy_apply_leg_step(leg: last_leg(legs: legs)) == "publication-path-restart"
 }
 
-// The retirement runs through the retract runner: with every port succeeding the whole upsert runs;
-// with the argv port failing it stops at the first leg, which dispatches nothing after it.
 test fn the_publication_upsert_runs_whole_and_stops_at_a_failing_leg() -> Bool {
   let legs = publication_legs()
   let ok_ports = DeployApplyPorts {
@@ -504,9 +467,6 @@ test fn the_publication_upsert_runs_whole_and_stops_at_a_failing_leg() -> Bool {
   }
 }
 
-// THE DIGEST ENV FILE IS WRITTEN FROM THE INSTALLED BINARY'S BYTES: the read must name the installed path, and the
-// payload written is exactly NAME=<that digest>. A read of any other path, or a payload carrying any other value,
-// fails the run; an unparseable read stops the leg before the write.
 fn env_leg() -> DeployApplyLeg {
   ApplyLegDigestEnvFile { step: "env", binary: "/locus/sidecar", env_name: "D", dest: "/locus/d.env", owner: "u" as NonEmptyStr }
 }
@@ -535,12 +495,6 @@ test fn the_digest_env_is_written_from_the_installed_binarys_digest_and_no_other
     && (match unparsed { ApplyRunFailed { step: _, reason: r, legs_run: _ } => string_contains(s: r, pattern: "no digest")  ApplyRunOk { legs_run: _, reports: _ } => false })
 }
 
-// ── ASSERTIONS RESTORED FROM THE DELETED SCRIPT-TEXT CLAIMS ──────────────────────────────────────────
-//
-// c11aa2317029 (#14660) deleted these claims with the bash apply script they read; the typed claims above
-// fix the cap plan's SHAPE and order by step name, and at main head d2b027b5f41 a production mutation of
-// WHAT each leg names left all of them green (audit table on #14824). Each is restored as its own claim.
-
 fn leg_words(leg: DeployApplyLeg) -> List<String> {
   match leg {
     ApplyLegCommand { step: _, command: c } => argv_words(command: c)
@@ -562,8 +516,6 @@ fn leg_words(leg: DeployApplyLeg) -> List<String> {
     ApplyLegAclGrant { step: _, grant: g } => directory_acl_grant_set_words(g: g)
     ApplyLegHostProvision { fact: _, leg: inner } => leg_words(leg: inner)
     ApplyLegProvisionedReadback { step: _, fact: _ } => []
-    // systemctl legs name themselves through the typed pair; their words are the rendered command
-    // (systemctl_leg_render_command), so what a leg NAMES is exactly what it would RUN (review 96024).
     ApplyLegSystemctl { step: _, action: a, unit: u } => systemctl_leg_render_command(action: a, unit: u).arguments
     ApplyLegDiagnosedSystemctl { step: _, action: a, unit: u } => systemctl_leg_render_command(action: a, unit: u).arguments
   }
@@ -577,22 +529,12 @@ fn belt_legs() -> List<DeployApplyLeg> {
   }
 }
 
-// THE BELT UPSERT RETIRES THE RETIRED BELT TIMER AFTER ITS OWN UNITS STAND (the belt half of
-// apply_retires_leftover_belt_and_publication_timers_and_installs_publication_path; the publication half is
-// the_publication_upsert_retires_the_timer_before_restarting_the_path_unit above). A belt install that left
-// the retired timer loaded would keep firing the superseded entry beside the path units.
 test fn the_belt_upsert_retires_the_retired_belt_timer_after_its_units_stand() -> Bool {
   let legs = belt_legs()
   let retire = step_index(legs: legs, step: "belt-retired-timer-retire")
   retire >= 0 && retire > step_index(legs: legs, step: "belt-daemon-reload")
 }
 
-// ── THE CREDSTORE COPY'S BRACKET (gunbc.live_deploy.apply_legs ApplyLegCredstoreCopy) ─────────────────
-//
-// The fold is pinned over a SUPPLIED command port that answers by program: mktemp prints a stage, and the copy
-// (install), the root install (sudo), rm and rmdir each answer the code given. Each arm is the bracket's remedy:
-// a failed copy is NotEntered with the root install never run (had it run, the arm would be Completed), a failed
-// rmdir is a residue arm, and a stage that cannot be made enters nothing.
 fn credstore_port(mktemp: Int, copy: Int, root: Int, rmdir: Int) -> fn(ArgvCommand) -> RunArgvTransportOutcome {
   fn(c) {
     match argv_words(command: c).first() {
@@ -620,12 +562,6 @@ test fn the_credstore_copy_bracket_answers_each_remedy() -> Bool {
     && (match credstore_run(port: credstore_port(mktemp: 1, copy: 0, root: 0, rmdir: 0)) { CredstoreCopyNotEntered { cause: _ } => true  _ => false })
 }
 
-// A PROVISIONED FACT THAT DOES NOT HOLD REFUSES THE APPLY THAT READS IT BACK (gunbc.design_ruling
-// labs_derive_no_approval_from_risk_class_and_confined_reach_2026_12_03). The plan is substituted by the real
-// substitution (deploy_apply_legs_read_back_provisioning), so the claim's subject is what a lab apply runs: the
-// host-wide write it would have performed is replaced by a read, the read says the fact is absent, and the run
-// stops there, before the write and before any later leg. With the fact holding, the same legs run whole.
-// RED: a substitution that drops the readback (or keeps the write) runs the command and reports ApplyRunOk.
 fn ports_reading(reading: ProvisionedFactReading) -> DeployApplyPorts {
   DeployApplyPorts {
     object_source: fn() { ObjectSourceCanServe { source: "/src" } },
@@ -659,11 +595,6 @@ test fn a_provisioned_fact_that_does_not_hold_refuses_the_read_back_apply() -> B
   refused && holds
 }
 
-// ── THE ROUTE'S APPROVAL, READ AT THE ONE SELECTION (gunbc.live_deploy.apply_legs deploy_apply_leg_selection)
-// The production row derives a witness even with host provisioning read back (ProdRisk owes one at every
-// reach), so it is the plan on which a route's approval decides. The lab row cannot be used here: its
-// read-back legs are confined by construction (test.claim.live_deploy.lab_local_deploy_witness
-// a_lab_apply_that_reads_provisioning_back_owes_no_witness), so no route ever reaches this arm for it.
 fn production_full_legs() -> List<DeployApplyLeg> {
   let spec = selected_deployment_spec(row: srv1_production_desired_deployment())
   match deploy_apply_plan_legs(spec: spec, plan: deploy_witness_full_install_plan(spec: spec), source_root: "/src", oidc_now: claim_oidc_now_for(spec: spec)) {
@@ -679,10 +610,6 @@ fn provisioning_is_under_approval(p: DeployApplyProvisioning) -> Bool {
   }
 }
 
-// (a) A route that holds no approval, on an apply that derives a witness, is refused at the selection: the
-// orchestration stops at the plan, before the preamble (preamble_refused would otherwise name a preamble
-// step) and before any leg. RED: the selection runs the witnessed legs under a route with no approval, so
-// the plan is ready and the orchestration reaches the preamble and the legs.
 test fn a_route_without_approval_is_refused_before_any_leg_when_the_apply_owes_a_witness() -> Bool {
   let legs = production_full_legs()
   let selected = deploy_apply_selected_plan(
@@ -700,8 +627,6 @@ test fn a_route_without_approval_is_refused_before_any_leg_when_the_apply_owes_a
     }
 }
 
-// (b) The same plan under a route that holds an approval runs the full legs, host provisioning included,
-// with the provisioning preamble. RED: the approval is ignored and the read-back or a refusal is chosen.
 test fn a_route_holding_approval_runs_the_full_legs() -> Bool {
   let legs = production_full_legs()
   let selected = deploy_apply_selected_plan(

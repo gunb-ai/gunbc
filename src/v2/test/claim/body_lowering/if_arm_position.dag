@@ -16,21 +16,6 @@ import v2.std.text { String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// AN if's ARMS ARE READ AT THEIR OWN SLOTS OF THE if_expr ROW. The subject is
-// v2.compiler.body_lowering_fold body_lower_if_row_arms_optional, the one reader both arm readers
-// project from. The else reader it replaced searched the if's capture and recursed into the left
-// subtree first, so for an if nested in the THEN arm it answered the nested if's else as the outer
-// if's else: the outer else was dropped, the nested else lowered twice, and normalize ACCEPTED the
-// module (gunbc.recurring_failure_mode else_arm_lowered_as_an_if_nested_inside_it, capture side).
-//
-// THE MEASURE IS AN ATOM COUNT OVER THE NORMALIZED TREE, because the defect is silent: each marker is a
-// parameter (one atom in the domain) plus one atom per use, so a marker used once counts 2 when its arm
-// was kept exactly once. THE REDS under the searching reader: the outer else's marker counts 1 (dropped)
-// and the nested else's counts 3 (lowered twice); and a function value in that nested else refused as
-// normalize_reason_minted_occurrence_duplicated, the only form in which the defect was ever loud.
-// CONTROLS, TRUE UNDER BOTH: a flat if and a real else-if chain keep every arm once.
-//
-// The stages are the native route's own, tokenize -> parse -> normalize, and nothing above them.
 data iap_cached_lm: LanguageModel = dag_language_model()
 
 fn iap_normalized_root(src: String) -> Optional<Node> {
@@ -74,7 +59,6 @@ fn iap_count(root: Node, name: String) -> Int {
   })
 }
 
-// Every marker kept exactly once: its parameter atom plus its one use.
 fn iap_each_arm_kept_once(src: String) -> Bool {
   match iap_normalized_root(src: src) {
     Absent => false
@@ -93,9 +77,6 @@ data src_lambda_in_nested_else: String = "module m.t\nfn g(p: Int) -> Bool {\n  
 
 data src_fn_literal_in_nested_else: String = "module m.t\nfn g(p: Int) -> Bool {\n  p > 3\n}\nfn h(w: fn(Int) -> Bool) -> Int {\n  0\n}\nfn t(b: Bool, c: Bool) -> Int {\n  if b {\n    if c {\n      2\n    } else {\n      h(w: fn(p) { g(p: p) })\n    }\n  } else {\n    0\n  }\n}\n"
 
-// ONE PRODUCER FOR EVERY CLAIM, enrolled WARM in v2.workflow.floor_pure_producer_share. Each verdict
-// pays a full tokenize -> parse -> normalize of its own source, and the four claims would otherwise
-// pay all four per claim frame; the stored value is four Bools (no Node, no closure), so it is portable.
 type IapVerdicts {
   nested_in_then_keeps_outer_else: Bool,
   function_value_in_nested_else_lowers: Bool,

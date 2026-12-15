@@ -17,10 +17,6 @@ import std.optional { Absent, Optional, Present, optional_absent, optional_prese
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE SUBJECT IS EVAL OF A BIND AND OF A MATCH, AT ITS OWN INTERFACE. eval reads the binder, value and body of a Bind
-// through the v2.std.node slot table (bind_slot_target); the input is SUPPLIED -- the shape lower_bind
-// builds. The value (1) and the body (2) differ, so a reader that takes the value slot for the body
-// answers 1, and one that takes the body slot for the value binds the wrong value.
 fn bse_bind() -> Node {
   lower_bind(
     key_binding: dag_type_atom_node(identity: ^bse_key),
@@ -59,11 +55,6 @@ test fn a_bind_evaluates_to_its_body_not_its_value_holds() -> Bool {
   }
 }
 
-// The Match twin: eval reads the scrutinee through match_slot_target. v2_evaluator_interpretation's
-// choose_arm is runtime_reject_match_arm, so a Match can never evaluate to a value; what separates the
-// slots is WHERE it refuses. With the scrutinee `true` read correctly, eval reaches choose_arm and refuses
-// with runtime_match_unimplemented; a reader that took an arm slot for the scrutinee evaluates the arm's
-// Conj node instead and refuses for another reason. Infer admits the supplied Match (the second claim).
 fn bse_atom(s: Symbol) -> Node {
   Node {
     kind: TypeNode { connective: Atom { identity: s } },

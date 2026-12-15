@@ -33,41 +33,10 @@ import product.compute_board.intent {
   requirement_capability,
 }
 
-// THE EARNED-ELEMENT FOLD: given a contract and a set of selected components, which required
-// capabilities are unsatisfied, and which components are unearned. THE ASYMMETRY IS THE POINT AND
-// IT IS EASY TO GET WRONG: an unsatisfied capability is a hole in the design, and an unearned
-// component is a part nobody can justify — they are not two readings of one number, and a board
-// that satisfies every capability can still carry parts that discharge nothing. A COMPONENT MAY
-// DISCHARGE MORE THAN ONE OBLIGATION, and may also be earned by another component's imposed
-// constraint rather than by a contract capability directly: a decoupling network is required by the
-// device it serves, not by 'serve web workloads'. That second route is modelled as
-// ImposedByComponent so the derivation stays a real chain back to the contract, rather than
-// becoming an escape hatch that launders any part as necessary.
-
-// Why a component is in the design. There are exactly two legitimate answers and no third:
-// the contract asked for the capability, or a component we already selected requires it. A
-// component with an empty justification list is unearned by construction of this type — there
-// is no 'general good practice' arm, because that is the arm through which an unjustified part
-// enters and then never leaves.
 type ComponentJustification
   = DischargesCapability { capability: BoardCapability }
   | ImposedByComponent { by: NonEmptyStr, requirement: NonEmptyStr, authority: ExternalAuthority }
 
-// Core counts ride std.measure's HardwareThreadCount on BOTH sides of the comparison, because
-// a core count is a hardware thread count and that carrier already exists — extdeps.cpu.types
-// CpuModelCatalogRow.threads is typed with it. An earlier revision typed the requirement as a
-// bare Nat and the provision as a bare Int, which was the parallel representation gunbc.design_argument::single_authority forbids
-// AND admitted a negative core count that then summed against a Nat minimum. Paths are Nat for
-// the same reason on the smaller scale: there is no negative number of network paths.
-//
-// WHAT A COMPONENT SUPPLIES, held separately from WHY IT IS HERE. An earlier revision fused
-// them: satisfaction was decided by matching a component's justification tag against a
-// requirement's capability tag, so a one-core part justified as Compute satisfied a 128-core
-// requirement. The contract's own note says a requirement is the capability PLUS the quantity
-// that makes it checkable, and the fold then discarded the quantity — the module contradicted
-// its own stated reason for existing. Justification answers to the earned-element rule;
-// provision answers to the quantity. They are different questions and a component can get one
-// right while getting the other wrong.
 type CapabilityProvision
   = ProvidesCores { cores: HardwareThreadCount }
   | ProvidesMemoryCapacity { capacity: ByteSize }
@@ -86,11 +55,6 @@ type ComponentInstance {
   justifications: List<ComponentJustification>
   provisions: List<CapabilityProvision>
 }
-
-// THE WILDCARD ARMS ARE GONE, and that is not tidiness. `_ => 0` on a closed coproduct means a
-// provision variant added later contributes zero to every quantity silently — the board would
-// simply under-count and still report a verdict. Exhausting the variants makes the addition a
-// typecheck failure at every projection that has to decide what the new provision contributes.
 
 fn provision_cores(p: CapabilityProvision) -> Nat {
   match p {
@@ -173,10 +137,6 @@ fn any_provision(components: List<ComponentInstance>, pred: fn(CapabilityProvisi
   })
 }
 
-// Quantities are compared, not tags. The boolean-shaped requirements demand every declared
-// sub-facility rather than the mere presence of a provision of that kind, so a management
-// device offering power control but no recovery path does not satisfy a contract that asked
-// for recovery.
 fn requirement_met(components: List<ComponentInstance>, r: CapabilityRequirement) -> Bool {
   match r {
     ComputeCores { minimum_cores: n } =>
@@ -274,13 +234,6 @@ fn unearned_components(components: List<ComponentInstance>) -> List<ComponentIns
   components |> filter(c => justification_count(c: c) == 0)
 }
 
-// THE THREE REFUSAL FAMILIES ARE SEPARATE TYPES, NOT VARIANTS OF ONE ENUM, because their
-// owners and lifetimes differ. Upstream collateral absence is a business prerequisite someone
-// outside engineering must clear; design incompleteness is our own unfinished work; a
-// manufacturing mismatch is a fact about the factory we selected. Fusing them sends all three
-// to one reader and makes 'blocked on Ampere under NDA' indistinguishable from 'we have not
-// routed DDR yet' — which is precisely the state-space conflation that lets the blocking one
-// stop ranking for attention.
 type CollateralRefusal
   = PackageContactMapUnavailable { subject: NonEmptyStr }
   | ReferenceBoardCollateralUnavailable { subject: NonEmptyStr }
@@ -300,10 +253,6 @@ type ManufacturingRefusal
   = FabricatorStackupUnconfirmed { fabricator: NonEmptyStr }
   | ManufacturingCapabilityMismatch { feature: NonEmptyStr }
 
-// Readiness is a PRODUCT of the three families, never a single verdict flag. A board can be
-// simultaneously blocked upstream and incomplete downstream, and a reader that receives one
-// Bool cannot tell which action to take. Empty in all three is the only ready state, and it is
-// derived rather than asserted — there is no field anyone can set to 'ready'.
 type BoardReadiness {
   collateral: List<CollateralRefusal>
   design: List<DesignIncompleteRefusal>
@@ -320,10 +269,6 @@ fn board_is_ready(r: BoardReadiness) -> Bool {
     && refusal_list_empty(xs: r.manufacturing)
 }
 
-// The package-map standing is projected into the refusal families rather than re-decided here,
-// so the contact-map authority stays single. Note where each arm lands: absent collateral is a
-// COLLATERAL refusal, while an incomplete or duplicated population is a DESIGN refusal — the
-// same reading the family split exists to preserve.
 fn project_contact_map_standing(
   standing: PackageContactMapStanding
 ) -> BoardReadiness {
@@ -357,8 +302,6 @@ fn project_contact_map_standing(
   }
 }
 
-// Reference-board collateral projects from its OWN type into the collateral family, so the two
-// subjects reach readiness by separate routes and neither can render as the other.
 fn project_reference_board_standing(standing: ReferenceBoardCollateralStanding) -> BoardReadiness {
   match standing {
     ReferenceBoardCollateralAvailable =>
@@ -396,17 +339,6 @@ fn composition_readiness(
   }
 }
 
-// The whole-board fold, and it must take EVERY standing that can block an order. An earlier
-// revision composed only the composition and package-contact halves while
-// project_reference_board_standing sat beside it unreached, so the Ampere NDA blocker rendered
-// as READY through the one surface this module documents as the answer. The refusal existed,
-// was correctly typed, landed in the correct family, and was invisible to the only consumer
-// that matters — which is worse than never having modelled it, because the type system then
-// reports coverage that the fold does not deliver.
-//
-// The witness that was supposed to catch this called project_reference_board_standing directly
-// and passed, proving the projection rather than its reachability. A claim about a fold must be
-// asserted THROUGH the fold; anything else tests a function that the product may not call.
 fn board_readiness(
   intent: ComputeBoardIntent,
   components: List<ComponentInstance>,

@@ -20,24 +20,10 @@ import extdeps.cloud.gcp.serviceusage {
   ServiceUsageStateUnspecified,
 }
 
-// A GCP API enablement is a declared desired state with Service Usage readback, not a console
-// click. The converge ENABLES. It must never disable: Google's own disable dialog warns that
-// resources created by the API may be deleted soon after, so a drift-driven disable is an
-// outage with no undo. DesiredDisabled is representable so that Refuse is authorable; do not
-// "complete" this module with a DisableService plan.
-
 type ServiceEnablementDesire
   = ServiceDesiredEnabled { project: GcpProjectId, service_id: NonEmptyStr }
   | ServiceDesiredDisabled { project: GcpProjectId, service_id: NonEmptyStr }
 
-// UNOBSERVED CARRIES WHY, because the three ways a read fails need three different human actions
-// and the arm used to make them indistinguishable. A 403 means the writer lacks
-// serviceusage.services.get and the remedy is an IAM grant; an unreached host means the network or
-// the endpoint is wrong and no permission change will help; an undecodable body means the response
-// shape moved and the model is what needs editing. An operator reading "unobserved" alone has to
-// reproduce the call by hand to learn which. The sibling read in gunbc.sheets_bootstrap_converge
-// already carried its cause into ProjectUnreadable, so this arm was the one place in that converge
-// where a classified outcome was classified and then discarded.
 type ServiceEnablementObservation
   = ServiceObservedEnabled { project: GcpProjectId, service_id: NonEmptyStr }
   | ServiceObservedDisabled { project: GcpProjectId, service_id: NonEmptyStr }
@@ -165,10 +151,6 @@ fn decide_service_enablement(
   }
 }
 
-// GetService / EnableService have no live caller in this PR. The folds consume an observation,
-// a caller EnsurePolicy, and an EnableApiPlan; sunny-carp-475 (or a later adapter) binds the
-// operations. Policy is the caller's EnsurePolicy, never a literal in this module. Until then
-// this is owed work, not a terminal.
 data live_serviceusage_get_frontier: Disposition = Scaffold {
   dissolves_to: RealizationDispatch,
   bind: DeclarationRef {

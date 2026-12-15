@@ -14,14 +14,6 @@ import gunbc.compute.test_selection {
 }
 import gunbc.compute.remote_build_client { remote_build_operator_cli_dispatch }
 
-// THE SELECTION `gunbc remote test` AND THE WORKER'S `test_pattern_cli` SHARE, at its one interface: a pattern, the
-// subject tree's listing and the candidate files' text, all SUPPLIED here as values (DESIGN §3, a witness discriminates
-// at one interface). The label space is `gunbc test`'s -- the declared module path and the test fn -- and the deleted
-// path-derived space (`//dag/test/claim:<file stem>`) is the RED these claims were written against (roadmap N4).
-// The real path's claim is the last one: the operator CLI's own dispatch, refusing the storage spelling before any effect.
-
-// A SUPPLIED TREE: listing paths and the text of each .dag a pattern can reach. The cassette module carries the six
-// `test fn` declarations of dag/test/claim/cassette_partition_witness.dag, by name.
 data cassette_text: String = "module test.claim.cassette_partition_witness\n\nimport std.types { Bool }\n\ntest fn collins_uses_three_columns_without_exceeding_declared_print_envelopes() -> Bool { true }\ntest fn jade_uses_the_same_allocator_and_larger_brim_recomputes_collins() -> Bool { true }\ntest fn altra_keeps_equal_four_cells_and_unknown_board_refuses() -> Bool { true }\nfn helper() -> Bool { true }\ntest fn unequal_edge_capacity_can_fit_when_uniform_cells_cannot() -> Bool { true }\n// test fn commented_out() -> Bool { false }\ntest fn rounding_conserves_span_and_unused_joint_does_not_prevent_single_piece() -> Bool { true }\ntest fn invalid_input_and_submicrometre_only_split_are_refused() -> Bool { true }\n"
 
 data cassette_functions: List<String> = [
@@ -54,8 +46,6 @@ fn tree_paths() -> List<String> {
   concat(map(tree, f => f.path), ["README.md"])
 }
 
-// The selection the CLI computes, over the supplied tree: admission, the layout-bounded candidates, each read, then
-// the selection. Only candidates are read, exactly as read_claim_candidates reads them from a snapshot.
 fn selection_of(operand: String) -> TestSelection? {
   match admit_claim_pattern(operand: operand) {
     ClaimPatternRefused { operand: _, cause: _ } => none
@@ -81,10 +71,6 @@ fn refusal_text(operand: String) -> String {
   }
 }
 
-// RED -> GREEN, THE REPORTED COMMAND. `gunbc remote test //test/claim/cassette_partition_witness:all` was refused with
-// "the pattern selected no planned claim" because the selection labelled files by path; in `gunbc test`'s label space
-// it selects the module's six test fns, in declaration order, and nothing else -- not the helper fn, not the
-// commented-out one, and no file of the module's siblings.
 test fn the_gunbc_test_label_selects_the_six_test_fns_of_the_module() -> Bool {
   match selection_of(operand: "//test/claim/cassette_partition_witness:all") {
     Present { value: TestSelectionMade { modules } } =>
@@ -97,9 +83,6 @@ test fn the_gunbc_test_label_selects_the_six_test_fns_of_the_module() -> Bool {
   }
 }
 
-// The set forms follow gunbc.design_ruling claim_selection_follows_bazel_target_patterns_2026_11_27 over MODULES: `:fn`
-// is one claim, `/...` the module and every module beneath it, a sibling sharing a name prefix is never swept in, a
-// `test data` claim is a claim as the claim route enrolls it, and a module with no test declaration contributes nothing.
 test fn the_set_forms_select_claims_by_module_and_never_by_a_shared_prefix() -> Bool {
   selected(operand: "//test/claim/cassette_partition_witness:altra_keeps_equal_four_cells_and_unknown_board_refuses") == ["test.claim.cassette_partition_witness:altra_keeps_equal_four_cells_and_unknown_board_refuses"]
     && selected(operand: "//test/claim/roadmap/...") == ["test.claim.roadmap.roadmap_verify_witness:verify_holds", "test.claim.roadmap.roadmap_verify_witness:verify_row", "test.claim.roadmap.nested.deep_witness:deep_holds"]
@@ -110,9 +93,6 @@ test fn the_set_forms_select_claims_by_module_and_never_by_a_shared_prefix() -> 
     }
 }
 
-// RED: THE DELETED SPELLING IS REFUSED AT ADMISSION, AND HANDED ITS MODULE FORM. `//dag/test/claim:cassette_partition_witness`
-// named the file; it is outside the claim universe, and the refusal names `//test/claim/cassette_partition_witness:all`
-// as a hint -- it is not rewritten into it. The package and subtree storage spellings get the subtree module form.
 test fn the_storage_path_spelling_refuses_with_its_module_form_as_a_hint() -> Bool {
   (match admit_claim_pattern(operand: "//dag/test/claim:cassette_partition_witness") {
     ClaimPatternRefused { operand, cause } =>
@@ -131,9 +111,6 @@ test fn the_storage_path_spelling_refuses_with_its_module_form_as_a_hint() -> Bo
     })
 }
 
-// CONTROL: A MALFORMED OR UNKNOWN OPERAND REFUSES; IT NEVER SELECTS NOTHING. A relative pattern and `:all-targets` are
-// the pattern grammar's own refusals, carried; a native-route operand names the route it belongs to; a registry
-// label outside both universes is outside the claim universe with no storage spelling to offer.
 test fn a_malformed_or_unknown_operand_refuses_rather_than_selecting_nothing() -> Bool {
   (match admit_claim_pattern(operand: "test/claim/cassette_partition_witness:all") { ClaimPatternRefused { operand: _, cause: ClaimPatternMalformed { cause: _ } } => true  _ => false })
     && (match admit_claim_pattern(operand: "//test/claim/cassette_partition_witness:all-targets") { ClaimPatternRefused { operand: _, cause: ClaimPatternMalformed { cause: _ } } => true  _ => false })
@@ -142,8 +119,6 @@ test fn a_malformed_or_unknown_operand_refuses_rather_than_selecting_nothing() -
     && match selection_of(operand: "//dag/test/claim:cassette_partition_witness") { Absent => true  Present { value: _ } => false }
 }
 
-// RED, ARM ONE: NO MODULE WHERE THE PATTERN POINTS. A misspelled module names where the layout would store it and the
-// nearest namespace that does hold modules.
 test fn a_pattern_naming_no_module_says_where_it_looked() -> Bool {
   match selection_of(operand: "//test/claim/cassete_partition_witness:all") {
     Present { value: TestSelectionRefused { cause: SelectionNoModule { pattern: _, storage_path, nearest_namespace } } } =>
@@ -154,8 +129,6 @@ test fn a_pattern_naming_no_module_says_where_it_looked() -> Bool {
   }
 }
 
-// RED, ARM TWO: MODULES MATCHED, NO TEST FN NAMED. A function the module does not declare as a test, and a subtree of
-// helper modules, each name the modules reached and their `:all` forms.
 test fn modules_matched_but_no_test_fn_named_is_its_own_refusal() -> Bool {
   (match selection_of(operand: "//test/claim/cassette_partition_witness:helper") {
     Present { value: TestSelectionRefused { cause: SelectionNoTestFunction { pattern: _, modules, paths } } } => modules == ["test.claim.cassette_partition_witness"] && paths == ["dag/test/claim/cassette_partition_witness.dag"]
@@ -165,7 +138,6 @@ test fn modules_matched_but_no_test_fn_named_is_its_own_refusal() -> Bool {
     && string_contains(s: refusal_text(operand: "//test/claim/helpers/..."), pattern: "//test/claim/helpers/shared_values:all")
 }
 
-// RED, ARM THREE: CLAIMS NAMED, EVERY ONE DECLINED BY THE HOME POLICY, named by policy with counts.
 test fn every_claim_declined_by_the_home_policy_is_its_own_refusal() -> Bool {
   match selection_of(operand: "//test/claim/long/...") {
     Present { value: TestSelectionRefused { cause: SelectionAllDeclined { pattern: _, long_home, fixture_home, cost_debt, declined } } } =>
@@ -175,8 +147,6 @@ test fn every_claim_declined_by_the_home_policy_is_its_own_refusal() -> Bool {
   }
 }
 
-// RED: A MODULE STORED OFF ITS LAYOUT PATH REFUSES. The wire names a claim by its entry path, so sending it would run a
-// label the pattern did not select; a file with no module line holds no claim and is not a module at all.
 test fn a_module_off_its_storage_path_refuses_and_a_moduleless_file_is_no_module() -> Bool {
   (match selection_of(operand: "//test/claim/...") {
     Present { value: TestSelectionRefused { cause: SelectionModuleOffStoragePath { path, module_path, storage_path } } } =>
@@ -187,8 +157,6 @@ test fn a_module_off_its_storage_path_refuses_and_a_moduleless_file_is_no_module
     && match module_path_of(content: "import std.types { Bool }\n") { Absent => true  Present { value: _ } => false }
 }
 
-// THE REAL ROUTE, UP TO ITS FIRST EFFECT: the operator CLI's own dispatch (the `gunbc remote` verb's bound operation)
-// refuses the storage spelling with exit 2 and the module-form hint, before any snapshot, listing or host is touched.
 test fn the_remote_test_verb_refuses_the_storage_spelling_before_any_effect() -> Bool {
   match remote_build_operator_cli_dispatch(operation: "test", target: "//dag/test/claim:cassette_partition_witness", receipt_path: "/nonexistent/receipt.json", identity_file: "", host: "", isolation: "", wait_bound: "") {
     ExitFailure { code: 2, reason: r } =>

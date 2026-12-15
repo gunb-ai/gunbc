@@ -59,9 +59,6 @@ type ResidualReapApplyOutcome
   = ResidualReapApplied { unit: NonEmptyStr }
   | ResidualReapApplyRefused { unit: NonEmptyStr, cause: String }
 
-// Every occupant pid is first minted as an extdeps.posix.process SignalTargetPid. A cgroup.procs line that is
-// not exactly one signalable pid (0, 1, a negative, padding, out of pid_t range) refuses the whole reap with
-// that pid named -- no signal is sent for any occupant, and nothing is widened into a group or "everyone".
 type OccupantTermination
   = OccupantsTerminated
   | OccupantPidRefused { pid: NonEmptyStr }
@@ -84,13 +81,6 @@ fn apply_terminate_occupants(pids: List<NonEmptyStr>) -> OccupantTermination {
   }
 }
 
-// UNEXECUTED-IN-CI: issues real `kill -TERM` / `rm -rf` effects against the local host.
-// CI's floor is hermetic-only and neither posix.Signal.TerminateProcess nor
-// shell.Remove.RecursiveForce carries a mock_response for the latter (extdeps/shell.dag
-// has zero mock_response blocks corpus-wide, confirmed against the live file) — this
-// function is reachable only from the wet/live entrypoint, never from a `test fn`, so
-// ordinary hermetic per-PR discovery never refuses on it and never executes it either.
-// Trigger to promote this claim: a wet/live CI lane exists for this repo (none does today).
 fn apply_residual_reap_effect(effect: ResidualReapEffect) -> ResidualReapApplyOutcome {
   match effect {
     NoEffect { unit: u } => ResidualReapApplied { unit: u }

@@ -1,34 +1,5 @@
 module test.claim.native_kernel_bool_arm_target_refusal
 
-// HERMETIC (pure target-model functions; no door, no filesystem, no subprocess), and it lives in the
-// addressable test.claim universe because it is RUN by the seed claim route: a src/v2/test/claim carrier
-// gets no executed verdict on the native route after the 2026-12-12 cut, and having it judged there through
-// v2.compiler.eval is the verdict route the ruling stops pursuing
-// (gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12). This
-// module takes no verdict on any subject: it pins what the TARGET answers about an arm pattern, which is a
-// property of the emitter, not an evaluation.
-//
-// WHY IT EXISTS (roadmap node native-test-verdict-realization first slice, quiet-bear-113 msg_2f4322da).
-// The slice's subject is v2.test.claim.logic.native_bool_arm_interpretation::negate_by_arms, whose arms are
-// the kernel Bool's CONSTRUCTORS `True`/`False`. Inference accepts those arms now (the std.kernel_spelling
-// join gives the mint its declaring declaration, v2.compiler.infer infer_match_scrutinee_denotation), but
-// the TARGET cannot render them: an arm's pattern is projected by the same reader as a body and rendered as
-// `FixedToken { token_class: <the pattern's own symbol> }` (v2.std.compilers.target_model
-// target_value_expr_match_arm_tokens -> target_value_expression_to_concrete_tokens ->
-// target_value_expression_symbol_identity_to_concrete_tokens), so the kernel Bool's arm asks the lexer for a
-// rule named `True` -- the SOURCE spelling. Realization is a TARGET fact (on Rust those members are the host
-// `true` and `false`), and the target has no channel to read the corpus's rows: everything target-specific
-// reaches v2.std.compilers.target_model as a field of TargetModel, and none of the fields it carries today
-// (bundle, lex, binding_spellings, token_class_emit_transforms, authority_source_text, runtime_row,
-// produced_decl_support, primitive_realizations) can name a source member's realization -- the lex fold is
-// consulted BEFORE token_class_emit_transforms, so a transform cannot rescue the arm, and the projection and
-// the catalog are both decoded from the bundle. THAT missing channel is the fix: a TargetModel field
-// carrying the answer of std.target_representation::variant_value_realization over
-// gunbc.rust_source_type_bindings rust_source_variant_value_rows, filled by the Rust profile and read by the
-// arm lowering, keyed on the arm's resolved declaration identity so a module-local `type Bool { True, False }`
-// still renders its own enum. It lands with its first reader in the follow-up PR (quiet-bear-113
-// msg_97d91ae1, fierce-dove-781 msg_e493734d condition 1). Until then this control pins the refusal as
-// LOCATED and reasoned, rather than the arms emitting a spelling no Rust token class owns.
 import std.algebra { string_contains }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
@@ -64,9 +35,6 @@ fn kernel_bool_catalog() -> TargetRealizationCatalog {
   }
 }
 
-// THE SUBJECT'S MATCH, at the target: a scrutinee and the kernel Bool's two constructor arms, bodies the
-// host values -- the shape `fn negate_by_arms(b: Bool) -> Bool { match b { True => false False => true } }`
-// reaches after inference. Built through the target model's own builders, never through emitted text.
 fn constructor_arms() -> List<TargetValueExprMatchArmSlot> {
   [
     TargetValueExprMatchArmSlot {
@@ -80,9 +48,6 @@ fn constructor_arms() -> List<TargetValueExprMatchArmSlot> {
   ]
 }
 
-// THE LITERAL FAMILY, same shape, arms the target already knows how to spell: these are read by
-// target_value_expr_bool_literal_value_from_source_symbol and rendered through the projection's own
-// bool_literal_form tokens. It is the control that the refusal below is about the ARM, not about `match`.
 fn literal_arms() -> List<TargetValueExprMatchArmSlot> {
   [
     TargetValueExprMatchArmSlot {
@@ -96,22 +61,6 @@ fn literal_arms() -> List<TargetValueExprMatchArmSlot> {
   ]
 }
 
-// =====================  PIN OF THE CURRENT DEFICIT  =====================
-// The claims that follow this line are PINS, not lasting expectations (fierce-dove-781 msg_29f343b4): they
-// record WHERE the emit route stops today and WHAT IT ASKS FOR, and they must FLIP in PR 2. Once the
-// resolved-declaration channel lands, the kernel Bool's constructor arm realizes at the fold, and a
-// module-local `type Bool`'s arm refuses AT THE FOLD with a typed reason naming the declaration -- not at the
-// lexer. The lasting end-to-end fact (no constructor arm reaches cargo as a bool) is claimed over the whole
-// route elsewhere: dag/test/claim/native_test_verdict_realization_wet
-// a_kernel_bool_constructor_arm_never_reaches_cargo_as_a_bool.
-//
-// THE ARM FOLD, MEASURED. The arm fold itself ACCEPTS the constructor arms: target_value_expr_match_arm_tokens
-// projects the pattern through the same reader as a body and, for a symbol identity that is not one of the
-// target's own literal atoms, v2.std.compilers.target_model
-// target_value_expression_symbol_identity_to_concrete_tokens accepts a `FixedToken { token_class: <the
-// pattern's own symbol> }`. It has no realization channel to consult, so nothing refuses here. A claim that
-// expected a refusal at THIS fold would be wrong about the mechanism, and the two claims below are written
-// against the fold that does refuse -- the lex fold the tokens are handed to next.
 fn constructor_arm_tokens() -> Optional<List<ConcreteSyntaxToken>> {
   match target_value_expr_match_arm_tokens(
     arms: constructor_arms(),
@@ -123,13 +72,6 @@ fn constructor_arm_tokens() -> Optional<List<ConcreteSyntaxToken>> {
   }
 }
 
-// (1) THE REFUSAL, LOCATED AND REASONED. The accepted arm tokens are handed to the lex fold
-// (v2.compiler.target_serialize serialize_concrete_syntax_tokens_to_source_string, which mints
-// v2.std.compilers.target_model target_lex_rule_literal_not_found_diagnostic when no rule owns the class),
-// and THERE the kernel Bool's constructor arms refuse with target_lex_rule_literal_not_found -- located, not
-// a silent drop and not a guessed spelling (gunbc.design_argument::fail_closed). The refusal is in the lexer
-// because the arm was never given a realization channel to begin with: that is the missing channel, not a
-// missing row.
 test fn kernel_bool_constructor_arms_refuse_at_the_lex_fold() -> Bool {
   match constructor_arm_tokens() {
     Absent => false
@@ -145,11 +87,6 @@ test fn kernel_bool_constructor_arms_refuse_at_the_lex_fold() -> Bool {
   }
 }
 
-// (2) THE CONTROL THAT THE REFUSAL ABOVE IS ABOUT THE ARM, NOT ABOUT `match`. With the production lex rows
-// in place (v2.extdeps.languages.rust rust_match_form_lex_rules, read by both the production profile and the
-// staging profile), a match over the kernel Bool whose arms are the host literals the target already owns
-// tokenizes and spells the match form: `match`, `(`, the scrutinee, ` => `, the arm separator. So (1) is the
-// arm's realization, not the match form being unwired -- which is the repair this PR makes.
 test fn a_match_over_the_kernel_bool_with_literal_arms_tokenizes_on_the_production_profile() -> Bool {
   match target_value_expr_match_arm_tokens(
     arms: literal_arms(),
@@ -172,16 +109,6 @@ test fn a_match_over_the_kernel_bool_with_literal_arms_tokenizes_on_the_producti
   }
 }
 
-// (3) THE MATCH FORM ITSELF SPELLS on the production profile now. The whole expression, through the same
-// fold the emit route reads the rows through: the `match ` and ` => ` rows are production rows, so the fold
-// accepts the match shell. Before this PR the fold refused here with the same reason and the staging profile
-// alone could spell a match.
-//
-// THE SCRUTINEE IS A HOST LITERAL, ON PURPOSE. A symbol-identity scrutinee (a parameter) is accepted by the
-// same fold as FixedToken { token_class: <its own symbol> } and is then refused by the LEX fold for the very
-// channel-less reason a constructor arm is; using one here would make this claim measure the arm deficit
-// instead of the match form. With the scrutinee a literal, every class the expression asks the lexer for is
-// one the Rust profile owns, so a pass says what it is meant to say: the match SHELL spells.
 test fn the_match_shell_tokenizes_on_the_production_profile() -> Bool {
   match target_value_expression_to_concrete_tokens(
     expr: target_value_expression_match(
@@ -204,8 +131,6 @@ test fn the_match_shell_tokenizes_on_the_production_profile() -> Bool {
   }
 }
 
-// THE TOKEN CLASS THE ARM ASKS THE LEXER FOR, read off the token the arm fold itself produced -- the first
-// token's class, which is what the lex fold is later asked to own.
 fn arm_asked_class(tokens: List<ConcreteSyntaxToken>) -> Optional<Symbol> {
   match tokens {
     Cons { head: FixedToken { token_class: token_class }, tail: _ } =>
@@ -214,17 +139,6 @@ fn arm_asked_class(tokens: List<ConcreteSyntaxToken>) -> Optional<Symbol> {
   }
 }
 
-// (4) WHY THE FOLLOW-UP'S REALIZATION HOOK MUST KEY ON THE RESOLVED DECLARATION, AND NOT ON THE SPELLING.
-// The refusal in (1) is not about a missing row for some qualified member path: the arm reaches the lexer
-// asking for the pattern's OWN leaf symbol, `True`, with no parent component at all. A module-local
-// `type Bool { True, False }` reaches the same fold with the same leaf, so a realization answer keyed on
-// that class would hand the module-local coproduct the host `true` too, and its enum would render as a
-// bool. This claim pins the collision as a MEASURED property of the fold -- not as a prediction -- so the
-// follow-up (quiet-bear-113 msg_2f4322da, fierce-dove-781 msg_e493734d condition 1) is written against the
-// resolved declaration identity (the kernel's declaring module plus Bool) and the red that keeps a
-// module-local Bool rendering its own enum has a reason to exist. It also pins that the asked class is the
-// SOURCE spelling and not the host literal: had the fold asked for `true`, (1) would be a missing row and
-// not a missing channel.
 test fn the_arm_pattern_reaches_the_lexer_by_the_source_leaf_alone() -> Bool {
   match constructor_arm_tokens() {
     Absent => false

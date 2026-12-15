@@ -1,41 +1,5 @@
 module gunbc.roadmap.roadmap_standings_document
 
-// THE STANDINGS DOCUMENT (GET /standings.json): every roadmap node's standing, as the event-log fold
-// answers it, and the roadmap-events commit that fold read. A projection of the item log
-// (gunbc.design_argument::plans_are_intentions: a view of the work is a projection of the plans,
-// the work items and their logs) and nothing else: it is keyed on roadmap node ids, computed from
-// the same fold the daily page reads (roadmap_event_carrier roadmap_standings_read_synced ->
-// roadmap_event_log roadmap_issue_state), and stores nothing. Its first consumer is the ctrl session
-// dashboard, which shows the standing of each work item a session owns and caches on log_head.
-//
-// ONE WHOLE-ROADMAP DOCUMENT, not a per-request selection: the fold reads the whole log anyway, the
-// document is a few hundred rows, and a ?nodes= query would be a second query surface no consumer
-// needs (bright-ibex-807, 2026-11-11). A node the roadmap declares and the log has never spoken of
-// is open, by the log's own law (roadmap_event_log standing_for_node), not by a default here. A
-// node the log speaks of that the roadmap no longer declares is listed with declared: false, so a
-// reader can tell a vanished node from an open one.
-//
-// WHETHER THE WORKSPACE RENDERS THE NODE is a third fact, not a reading of the first two: the
-// issue route (roadmap_serve serve_issue_detail_response_over) answers a node only when the plan
-// projection the tick renders from carries it (roadmap_page issue_detail_node_exists), and that
-// projection leaves out accepted and withheld nodes and adds closing-contract and runtime tasks
-// the roadmap does not declare. Each row's issue_page is that same predicate over that same plan,
-// asked here rather than re-derived, so a reader that links a node only when issue_page is true
-// never links a page the workspace answers 404. A node the plan carries that neither the roadmap
-// declares nor the log has spoken of is listed too (open, by the log's rule), so the document
-// names every node the workspace renders.
-//
-// A NODE WHOSE ACCEPTANCE THE PLAN REFUSED PER NODE (a live receipt that does not match its declared
-// row: gunbc.roadmap.roadmap_authority FrontierSetsProjected receipt_mismatched) is rendered as that
-// refusal, not as the log's standing. The log folds the recorded acceptance into an accepted standing,
-// and the plan this document is served beside has just refused to read it as one; serving the log's key
-// would tell the dashboard a node is accepted that the plan holds undetermined. So the row's standing_key
-// is acceptance_receipt_mismatched and acceptance_refusal names the cause, while every other row is
-// exactly the log's. Before this, the same receipt refused the whole plan and so the whole document.
-//
-// A LOG THAT CANNOT BE READ IS A REFUSAL, LOCATED -- the step and the reason -- and never an empty
-// list (gunbc.design_argument::fail_closed).
-
 import std.types { String, Bool, List, NonEmptyStr }
 import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId }
 import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused }
@@ -47,27 +11,11 @@ import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_strin
 import extdeps.git.object_store { GitObjectId, git_object_id_wire_hex }
 import std.content_hash { Fnv1a64Structural }
 
-// THE TYPED PAIR THAT SERVES THIS DOCUMENT — carried whole from the serve gate's ReleaseBoundToTree arm down to the
-// JSON boundary, where (and only where) the revision becomes wire hex and the surface becomes its digest text
-// (source_annotations: a fact that must survive belongs in a typed carrier; fail_closed: making the prose/
-// divergence state unwritable). Two independent observations from the one binding that cannot disagree.
 type ServedReleaseIdentity {
   revision: GitObjectId
   surface: Fnv1a64Structural
 }
 
-// v2: every row carries issue_page (v1 rows did not), and the plan's own nodes are listed.
-// v3: the document names the release it is served from -- source_head is the bound tree's commit id (the
-//     revision wire hex) and release_identity is the build-artifact SURFACE DIGEST (the release/build-key
-//     machine token) that pair was built from. BOTH are read off the ONE verified serve-gate binding (the
-//     ReleaseBoundToTree arm in roadmap_belt_tick_cli::belt_served_observation_exit), so they are two different
-//     machine facts that cannot disagree -- never a prose line, never a re-spelling of the other. A reader can
-//     tell WHICH bound pair produced these standings without hashing the locus -- the readback the delivery leg owes.
-//     WITHIN v3, ADDITIVELY: a row whose acceptance the served plan refused per node carries standing_key
-//     acceptance_receipt_mismatched and an acceptance_refusal member naming the cause; every other row is
-//     byte-identical to the v3 row before it. Kept on v3 because external readers admit only the schemas
-//     they know and refuse any other; a reader that does not know the new standing key refuses only while a
-//     mismatched row exists, never on a document that has none.
 data roadmap_standings_document_schema: String = "roadmap-standings/v3"
 
 data roadmap_standings_receipt_mismatched_key: String = "acceptance_receipt_mismatched"
@@ -80,8 +28,6 @@ type RoadmapStandingsDocumentRow {
   acceptance_refusal: String?
 }
 
-// The nodes whose acceptance the plan refused per node. A refused plan never reaches the rows (the
-// surface refuses the whole document at step "plan"), and states no per-node refusal of its own.
 fn plan_receipt_mismatched(plan: RoadmapAuthorityProjection) -> List<RoadmapNodeId> {
   match plan {
     RoadmapAuthorityProjectionRefused { detail: _ } => []
@@ -103,10 +49,6 @@ fn standing_key_under_plan(refusal: String?, log_key: String) -> String {
     Absent => log_key
   }
 }
-
-// Declared nodes first, in declaration order; then the log's undeclared nodes in log order; then the
-// nodes the issue route renders that neither names, in plan order (roadmap_page issue_detail_nodes).
-// Every row's issue_page, these included, is the route's predicate asked -- never a literal.
 
 fn roadmap_standings_document_rows(declared: List<RoadmapNode>, rows: List<NodeStandingRow>, plan: RoadmapAuthorityProjection) -> List<RoadmapStandingsDocumentRow> {
   let observed = StandingsObserved { rows: rows }
@@ -146,18 +88,7 @@ fn roadmap_standings_document_rows(declared: List<RoadmapNode>, rows: List<NodeS
   concat(concat(declared_rows, undeclared_rows), plan_only_rows)
 }
 
-// observed_at is the tick that rendered the document. The route answers 409 when the stored
-// observation is older than the newest event and 503 when freshness cannot be read
-// (roadmap_served_observation served_observation_apply_freshness), so a reader treats any status
-// but 200 as "not known now" -- never as the current standing -- and reads observed_at to say how
-// old a 200 is.
 fn roadmap_standings_document_json(log_head: NonEmptyStr, observed_at: String, declared: List<RoadmapNode>, rows: List<NodeStandingRow>, plan: RoadmapAuthorityProjection, identity: ServedReleaseIdentity) -> JsonValue {
-  // THE PAIR THAT SERVES THIS DOCUMENT, NAMED ON THE BYTES. This body is pre-rendered at the belt tick and
-  // served as stored bytes (gunbc.recurring_failure_mode.a_prerendered_body_carries_no_identity_of_its_source),
-  // so the identity of the release that produced them must be written here or no reader can recover it. Both
-  // values come from the ONE DeployedReleaseBinding the belt tick's serve gate resolved (its running release
-  // identity verified bound to the deployed tree) -- the tick renders both off that binding and this writer
-  // only echoes them, so the source head and the release identity cannot drift and are not re-spelled.
   json_object(members: [
     json_kv(key: "schema", value: json_string(s: roadmap_standings_document_schema)),
     json_kv(key: "log_head", value: json_string(s: log_head as String)),

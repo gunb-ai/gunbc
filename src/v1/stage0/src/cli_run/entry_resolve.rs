@@ -2021,8 +2021,11 @@ pub(crate) fn via_index_parse_one_source(
         m.insert(source.path.clone(), nl_index.clone());
         m
     });
-    let parsed =
-        v1_compiler_parse::parse_with_table(artifact.tokens.clone(), single_si, current_table);
+    let parsed = v1_compiler_parse::parse_with_table(
+        v1_compiler_tokenize::module_tokens(artifact),
+        single_si,
+        current_table,
+    );
     *index.intern_table.borrow_mut() = parsed.intern_table.clone();
     let entry = ParseCacheEntry {
         parse_result: parsed.result.clone(),
@@ -2795,7 +2798,7 @@ pub(crate) fn parse_module_node_located(
 ) -> Result<(Rc<Node>, Rc<NewlineIndex>), String> {
     let (artifact, lines) = super::pool_acquire::artifact_for(rel, content);
     let indices = Rc::new(im::hashmap! {rel.to_owned() => lines.clone()});
-    let result = v1_compiler_parse::parse(artifact.tokens.clone(), indices);
+    let result = v1_compiler_parse::parse(v1_compiler_tokenize::module_tokens(artifact), indices);
     let tree = located_module(&result, &lines)?;
     Ok((tree, lines))
 }

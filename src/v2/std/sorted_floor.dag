@@ -4,15 +4,6 @@ import std.algebra { Cons, Empty, FreeMonoid, fold_list }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
 import v2.std.integer { Int }
 
-// THE LAST POSITION WHOSE KEY IS AT OR BEFORE A QUERY, over keys held in ascending order. One
-// authority for this search: a source text's line starts (v2.std.source_position) and the census's
-// per-file occurrence-id ranges (v2.compiler.source_root_eval) both ask it. v2 has no integer
-// division, so the search is binary lifting: descending power-of-two strides, each taken when the key
-// it lands on is still at or before the query.
-//
-// THE STRIDES GROW WITH THE KEYS, ONE STEP PER KEY. A table that is filled one key at a time (the
-// census absorbs one file at a time) keeps them current at O(1) per key instead of rebuilding them
-// per question: they are every power of two not above `count`, largest first.
 type SortedFloorStrides {
   count: Int
   strides: FreeMonoid<Int>
@@ -32,8 +23,6 @@ fn sorted_floor_strides_grown(s: SortedFloorStrides) -> SortedFloorStrides {
   }
 }
 
-// The largest position whose key is at or before `key`, or Absent when even the first key is after
-// it (or there are none). `key_at` reads the key at a position and answers Absent past the end.
 fn sorted_floor_position(strides: SortedFloorStrides, key: Int, key_at: fn(Int) -> Optional<Int>) -> Optional<Int> {
   match key_at(0) {
     Absent => optional_absent()

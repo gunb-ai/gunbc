@@ -610,10 +610,6 @@ fn emit_partition_arrow_body_behavior_source(
       arrow: partition.ambient.root,
       target: target,
       source_bool_form: dag_value_expression_projection().bool_literal_form,
-      // THE ONE CAPTURE IN THIS CHANGE. The handler's type is the fold's general contract with 136 users and
-      // carries no channel; the channel is a fact about this compilation, so it is captured here from this
-      // function's own parameter -- never from a module-level value, never defaulted -- and handed to the fold
-      // as an explicit argument at the call.
       handle_transform: fn(a, b, t) {
         translate_project_transform_in_arrow_scope(
           arrow: a,
@@ -670,9 +666,6 @@ fn emit_partition_with_target(
       o: partition_inferred_tree(partition: partition),
       f: fn(tree) {
         if produced_module_bodies_declare_members(root: tree.root) {
-          // THE MEMBER ROUTE IS THE FILLER. This is the branch a module's members are emitted on -- the
-          // ambient-arrow branch above it is not -- so the channel this function was handed goes to the
-          // members, and the fold reaches a declared callee through emit_produced's scaffolded arrow.
           emit_module_body_members(
             tree: tree,
             target: target,
@@ -689,12 +682,6 @@ fn emit_partition_with_target(
   }
 }
 
-// THE AUGMENTED TARGET IS NOT THE ATOM REALIZATIONS' HOST. partition_derive_target_for_emit adds this
-// program's ownership rows and value-semantics carriers to the target's bundle, and every atom
-// realization row is bound to the base bundle it was authored against
-// (v2.std.compilers.target_model target_atom_realization_bundle_matches_host), so a realization looked up
-// against the augmented target matches no row. Emission runs against the augmented target; a signature
-// type's realization is resolved against the base one, passed through as realization_host.
 fn emit_partition(
   partition: ProgramPartition,
   target: TargetModel,
@@ -716,10 +703,6 @@ fn emit_for_target(
   target: TargetModel,
   boundary: PartitionBoundaryPolicy
 ) -> Outcome<Medium<String>> {
-  // THE CHANNEL IS EXPLICITLY ABSENT HERE, AND THAT IS THE POINT. This entry's callers hold only an
-  // InferredTree -- the same declared gap as its empty_symbol_index, one row lower -- so a declared callee
-  // reaching the fold by this route refuses with translate_reason_callable_callee_channel_absent rather than
-  // binding by name. A caller holding a ResolvedTree passes a channel through emit_for_target_with_declarations.
   emit_for_target_with_declarations(
     program: program,
     segment: segment,
@@ -731,14 +714,6 @@ fn emit_for_target(
   )
 }
 
-// THE DECLARATION FACTS A MODULE'S EMISSION NEEDS AND ITS INFERRED TREE DOES NOT CARRY. Which members are
-// records is declaration provenance, not inferred type evidence, so it rides beside the tree rather than
-// in it: the caller that still holds the module's NormalizedTree passes its type_declaration_kinds (the
-// closure door does), and emit_for_target, whose callers hold only the inferred tree, passes none -- so a
-// plain Conj member there refuses as undecided rather than being guessed a record.
-// DECLARED GAP: emit_for_target also passes empty_symbol_index. Callers with a ResolvedTree use
-// emit_for_target_with_declarations (closure_emission). Frozen compiler_closure_emit stays on
-// emit_for_target until that route is deleted.
 fn emit_for_target_with_declarations(
   program: InferredTree,
   segment: ProgramSegment,

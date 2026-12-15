@@ -4,16 +4,6 @@ import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
 import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementEstablished, SuspectedCapabilityGap }
 
-// The original sighting below records the eager index. Both entry points now need
-// a lex, so the first one builds the index from its source_chars. A heads-only
-// read releases the tokens. A full read can serve a later heads read directly.
-//
-// Only the heads-then-full order still converts the text twice. The newline
-// index keeps the original characters, but tokenize_artifact takes text and
-// converts it again when rebuilding the discarded tokens. The retention tests
-// in pool_acquire.rs exercise both orders. Pinning every file's tokens would
-// undo the memory bound measured on #16038.
-
 data pool_acquire_builds_the_newline_index_before_any_lex_exists: IntegrationConcern = IntegrationConcern {
   identity: "pool_acquire_builds_the_newline_index_before_any_lex_exists",
   kind: SuspectedCapabilityGap {

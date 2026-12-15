@@ -30,7 +30,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// Primary citation for the binding structure: Google's REST reference for Policy#Binding, which defines the binding object as role plus members plus condition.
 data extdeps_external_authority_policy_binding: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -38,7 +37,6 @@ data extdeps_external_authority_policy_binding: ExternalAuthority = ExternalAuth
   }
 }
 
-// Reading: Google's REST reference for Policy#Binding owns the binding structure; type GcpBinding (role, members, condition) transcribes that object field-for-field and is dispatched by the iam_admin route, so the type is the surface that citation owns. The IAM overview (further citation) frames how bindings attach to policies.
 data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   subject: ExternalSubjectRef { declaration: DeclarationRef {
     module_path: "extdeps.cloud.gcp.iam", decl_name: "GcpBinding", field: WholeDeclaration
@@ -58,12 +56,6 @@ data role_secretmanager_secret_accessor: String = "roles/secretmanager.secretAcc
 
 data role_secretmanager_secret_version_adder: String = "roles/secretmanager.secretVersionAdder"
 
-// THE CONTAINER READ IS A THIRD ROLE, AND secretAccessor IS NOT IT. roles/secretmanager.secretAccessor
-// carries secretmanager.versions.access -- the PAYLOAD of a version -- and does not carry
-// secretmanager.secrets.get, which reads the secret RESOURCE and nothing secret at all. A caller that
-// must confirm a container exists before writing to it therefore needs viewer beside accessor, and
-// assuming accessor covered it is how a precondition check ends up 403-ing at the moment it is
-// supposed to be protecting an irreversible effect.
 data role_secretmanager_viewer: String = "roles/secretmanager.viewer"
 
 data common_roles: List<GcpRole> = [
@@ -97,15 +89,6 @@ type GcpPolicy {
   version: Int
 }
 
-// THE WIRE POLICY IS A PROTO3 MESSAGE, so google.iam.v1.Policy omits every field at its default:
-// a resource nobody has bound yet comes back as `{"etag": ...}` with NO bindings key and NO
-// version key. Both absences are cited upstream facts, not gaps: a repeated field with no
-// elements is the empty list, and Google documents that a policy without conditional bindings
-// "may specify any valid value or leave the field unset" for version -- the unset reading is
-// version 1. Declaring the operation outputs non-optional made a fresh secret's first policy read
-// a runtime TypeError instead of an empty policy, which is the one state a first grant always
-// starts from. This is the only place the wire optionality is folded into the GcpPolicy value the
-// reconciler consumes; every consumer of a policy read or write routes through it.
 fn gcp_policy_from_wire(bindings: List<GcpBinding>?, etag: String, version: Int?) -> GcpPolicy {
   GcpPolicy {
     bindings: match bindings { Present { value: bs } => bs  Absent => [] },
@@ -114,57 +97,16 @@ fn gcp_policy_from_wire(bindings: List<GcpBinding>?, etag: String, version: Int?
   }
 }
 
-// A GcpBinding is the WIRE shape: one role carrying a LIST of members. It is the
-// wrong grain to reconcile at, because a diff over bindings answers "did this
-// role's member list change" when the question is always "does THIS principal
-// hold THIS role under THIS condition". Reconciling at binding grain is how a
-// desired binding for one member overwrites the other members sharing its role.
-//
-// GcpIamBindingCell is that same fact at the grain a policy decision is actually
-// made on: one role x one member x one condition. Cells are what a reconcile
-// compares, and the binding list is recovered by grouping cells back by (role,
-// condition) at the wire boundary -- so a cell nobody authored survives the round
-// trip instead of being dropped by a role-level replacement.
 type GcpIamBindingCell {
   role: String
   member: String
   condition: IamCondition?
 }
 
-// POLICY ASSEMBLY LIVES WITH THE POLICY TYPE, not in a consumer. setIamPolicy replaces the whole
-// document, so every caller needs the same read-modify-write; if each one assembled its own, the
-// preserve rule would be re-implemented per site and would drift.
-//
-// ONE RECONCILIATION MECHANISM, at cell grain, for every caller. An earlier revision of this file
-// carried merge_policy_bindings, which replaced the whole member population of every role the
-// caller authored. That was a SECOND semantics beside the cell-grain reconcile the Spark module
-// already had -- the dual representation this work exists to remove -- and its failure mode is
-// concrete: an unrelated member under a role the caller also uses is dropped without a diagnostic,
-// because whole-role replacement cannot see members it does not author. It is deleted rather than
-// kept beside this, and the callers that used it now pass an explicit owned-cell universe.
 type GcpIamOwnedCellUniverse {
   cells: List<GcpIamBindingCell>
 }
 
-// A POLICY READ AT VERSION 1 THAT CONTAINS CONDITIONS IS NOT A POLICY THIS MODEL MAY RECONCILE.
-//
-// Google renders a conditional binding to a version-1 requester by MANGLING THE ROLE NAME -- the
-// role comes back as `<role>_withcond_<hash>` and the condition object is simply absent. The binding
-// is still there; what is gone is any way to see what restricts it.
-//
-// That representation is load-bearing for the wrong reason. setIamPolicy is a whole-policy replace,
-// so a reconcile against a lossy read does not merely fail to see a condition: it computes that the
-// unconditional cell it wants is MISSING, adds it, and writes back a document in which the original
-// restriction has been replaced by unconditional access. Google documents that exact outcome for
-// tools that read at version 1 and write back. The etag does not help -- it defends against a
-// concurrent writer, not against information the reader never received.
-//
-// So the mangled role is a REFUSAL and never a repair. Stripping `_withcond_` to recover the role
-// name would reconstruct an unconditional binding from a conditional one, which is the data loss
-// itself performed deliberately. The remedy is upstream and structural: request representation
-// version 3 on the read, which extdeps.cloud.gcp.secret_manager GetSecretIamPolicy now does. This
-// arm exists so that a caller who somehow still obtains a version-1 conditional read stops, rather
-// than silently widening somebody's restricted access.
 data conditional_role_marker: String = "_withcond_"
 
 fn binding_role_is_condition_mangled(b: GcpBinding) -> Bool {
@@ -215,8 +157,6 @@ data no_gcp_cells: List<GcpIamBindingCell> = []
 
 data no_gcp_bindings: List<GcpBinding> = []
 
-// A wire binding is one role carrying MANY members; a cell is one role and one member. Flattening
-// is what makes the diff answer the question a policy decision is actually made on.
 fn gcp_binding_cells(b: GcpBinding) -> List<GcpIamBindingCell> {
   fold(b.members, init: no_gcp_cells, f: (acc, m) =>
     acc |> list_push(GcpIamBindingCell { role: b.role, member: m, condition: b.condition }))
@@ -227,8 +167,6 @@ fn gcp_policy_cells(p: GcpPolicy) -> List<GcpIamBindingCell> {
     fold(gcp_binding_cells(b: b), init: acc, f: (inner, c) => inner |> list_push(c)))
 }
 
-// Regroup cells into the wire shape. Cells sharing a (role, condition) rejoin one binding, so a
-// cell nobody authored survives the round trip instead of being dropped by a role-level replace.
 fn gcp_bindings_add_cell(bs: List<GcpBinding>, c: GcpIamBindingCell) -> List<GcpBinding> {
   let matched = fold(bs, init: false, f: (acc, b) =>
     acc || (b.role == c.role && gcp_condition_eq(a: b.condition, b: c.condition)))
@@ -248,33 +186,6 @@ fn gcp_cells_bindings(cs: List<GcpIamBindingCell>) -> List<GcpBinding> {
   fold(cs, init: no_gcp_bindings, f: (acc, c) => gcp_bindings_add_cell(bs: acc, c: c))
 }
 
-// reconcile_gcp_policy returns GcpPolicyAlreadyConverged as its OWN arm rather than a delta that
-// happens to be empty, so a caller cannot write an unnecessary setIamPolicy and read the resulting
-// etag bump as progress.
-// Ownership is asked per CELL. Owning (member M, role accessor) does not confer authority over
-// (member M, role admin): that grant may exist for a reason this caller cannot see, so it is
-// preserved even though the member is one the caller recognises.
-// THE POLICY VERSION IS A FUNCTION OF WHAT THE POLICY CONTAINS, NOT A FIELD TO COPY FORWARD.
-// Google requires schema version 3 for any setIamPolicy whose document carries a conditional
-// binding, and rejects a policy that contains a condition while declaring version 1. An earlier
-// revision of the reconciler copied observed.version into the assembled policy unconditionally, so
-// adding the first conditional cell to an ordinary version-1 policy produced a document that
-// asserted version 1 and carried a condition -- invalid by construction, and invisible here because
-// nothing in this module had an opinion about the field.
-//
-// THE POPULATION IS final_cells, WHICH INCLUDES PRESERVED FOREIGN CELLS, and that is the case a
-// desired-only scan would miss: a foreign conditional binding we are preserving makes the document
-// conditional even when the cell WE author carries no condition. Reading only our own desired set
-// would then write version 1 over a policy that still contains someone else's condition.
-//
-// THE otherwise ARM IS observed.version AND NOT 1, which is what makes removal of the last
-// conditional binding correct without a second scan over the observation. Removing the final
-// condition from a version-3 policy takes this arm, keeps version 3, and stays valid -- Google's own
-// removal examples preserve version 3 in exactly that situation. Spelling the arm as a literal 1
-// would downgrade that write and is the counterexample this shape avoids rather than repairs.
-//
-// Reads are the other half and are NOT this function's business: a caller that never requests
-// representation version 3 is handed conditions it cannot see, whatever this returns.
 fn gcp_cell_is_conditioned(c: GcpIamBindingCell) -> Bool {
   match c.condition {
     Absent => false
@@ -331,11 +242,6 @@ fn reconcile_faithful_policy(
   }
 }
 
-// The permission set of a predefined role is a GOOGLE-OWNED fact that changes
-// without our involvement, so it is observed from roles.get, never transcribed.
-// There is deliberately no hand-authored permission roster in this module: a
-// role->permission table written from memory is authored data wearing a citation,
-// and it decays silently as Google edits the role.
 type GcpPermissionProbeWire { permissions: List<String>? }
 
 type GcpPredefinedRole {
@@ -349,10 +255,6 @@ type RolePermissionAuthority
   = RolePermissionsObserved { role: GcpPredefinedRole, observed_at_revision: NonEmptyStr }
   | RolePermissionsUnobserved { role_name: NonEmptyStr, cause: NonEmptyStr }
 
-// Whether a role grants a permission is answerable ONLY from an observation. The
-// unobserved arm returns no Bool at all rather than false, because "we did not
-// look" and "the role does not grant it" have different remedies and collapsing
-// them is the absorbing fallback in the direction that under-reports reach.
 type RoleGrantsPermissionVerdict
   = RoleGrantsPermission
   | RoleDoesNotGrantPermission
@@ -380,25 +282,10 @@ type ImpersonationChain {
   delegates: List<String>
 }
 
-// THE FOUR FACTS Google's generateAccessToken contract actually carries, kept APART. Upstream held one
-// conflated pair (default_seconds 3600 beside an unconditioned max_seconds 43200), which is what
-// DESIGN's token-lifetime worked example and the open concern
-// gunbc.integration_concern::gcp_token_lifetime_condition_and_expiry_unconsumed both question: the twelve-hour
-// figure is reachable ONLY for a service account the named organization-policy constraint allows, so storing
-// it bare let a consumer treat it as the ceiling. Durations are Second, not a bare second-count: a `Nat`
-// `*_seconds` field is the re-invention that concern's own account names ("restates 3600 as a bare literal"),
-// and this module already owns the measure.
 type TokenLifetime {
-  // What Google issues when a request asks for no lifetime at all.
   default_lifetime: Second
-  // The ceiling Google applies UNCONDITIONALLY. The only one decidable without observing org policy, so the
-  // only one a predicate may claim.
   ordinary_maximum: Second
-  // The ceiling reachable ONLY under `extended_maximum_condition`. Not a ceiling on its own: a request above
-  // ordinary_maximum is refused for an account the constraint does not name.
   extended_maximum: Second
-  // The constraint that alone makes extended_maximum reachable, named rather than assumed away. This tree
-  // represents no allowlist, so nothing may conclude a lifetime is grantable from extended_maximum.
   extended_maximum_condition: NonEmptyStr
 }
 
@@ -409,57 +296,14 @@ data default_token_lifetime: TokenLifetime = {
   extended_maximum_condition: "constraints/iam.allowServiceAccountCredentialLifetimeExtension",
 }
 
-// The protobuf Duration spelling ("Ns") of a lifetime is upstream's wire form and lives only here; callers
-// hold a Second. It encodes; it deliberately does not rule -- whether a lifetime may be ASKED FOR is
-// admit_token_lifetime's job, because only the ordinary maximum is decidable without observing org policy
-// (see default_token_lifetime's extended_maximum_condition). It stays total over `Second` for that reason:
-// a REFUSED request still has to be spelled in the refusal that names it. The wall is therefore on this
-// type's construction and on the modelled routes into a mint, not on the encoder.
 fn token_lifetime_wire(s: Second) -> String {
   to_string(second_count(s: s)) + "s"
 }
 
-// THE ONE RULED LIFETIME, in the module that models the API
-// (`gunbc.design_argument::external_upstreams`; DESIGN's worked example says the API model owns the legal
-// range and the encoding, and names `Int where range(min: 1, max: 3600)` on `gunbc.auth.optional_impersonation`
-// as the retired shape that restated this very limit). A checked constructor returning `Optional`, not a
-// where-refinement and not a `Bool` beside it (`gunbc.design_argument::closed_grounded_substrate`,
-// `gunbc.design_argument::single_authority`): this is the only place the range is stated, the lifetime is a
-// `std.measure::Second` on every side of the boundary (`gunbc.design_argument::minimize_redundancy`), and the
-// ceiling is READ from `default_token_lifetime` rather than restated as a literal. Consumers
-// (`gunbc.auth.optional_impersonation`)
-// may ask; none may state a bound.
-//
-// Above the ordinary maximum this is Absent, not invalid: such a lifetime is grantable for a service account
-// that `default_token_lifetime.extended_maximum_condition` names, and this tree represents no allowlist for
-// that constraint -- so refusing is the honest answer (`gunbc.design_argument::epistemic_humility`), and the
-// refusal is computable before any round trip instead of arriving as a 400.
-//
-// THE ONE CONSTRUCTOR IS `admit_token_lifetime`, AND THE LANGUAGE ENFORCES IT. `sole_constructor`
-// refuses a literal of this type outside this module at the literal's own position, so a caller may
-// RECEIVE an admitted lifetime, pass one along, and read it -- but cannot make one. That is what gives
-// `gunbc.auth.optional_impersonation::optional_impersonation_admitted`'s `lifetime` parameter its
-// meaning: a value sitting in it has been through the bound. Unsealed, the admitted leg was reachable by
-// writing `AccessTokenLifetime { seconds: second(count: 43200) }` at the call site and never asking this
-// module -- the twelve hours Google grants only under an organization-policy condition this tree cannot
-// observe, on the wire, which is the one defect the bound was moved here to prevent.
-//
-// RUNG HONESTY, said here and not only in a PR body: the wall is structural on the .dag path. The
-// emitted-Rust mirror of a sole_constructor type is a public struct with public fields, so the same
-// literal is forgeable there -- the second realization has not reached this declaration, the way
-// `extdeps.filesystem.filesystem_io` records it for its own sealed returns. Nothing on the heal-publish
-// or operator route is compiled through the emitter today.
-//
-// MEASURED, NOT ASSERTED: `test.claim.access_token_lifetime_seal_witness
-// ::the_admitted_lifetime_has_one_constructor` compiles a foreign module that attempts the forgery --
-// once into the admitted pattern, once bare -- and one that only RECEIVES the admitted value, and counts
-// the blocking diagnostics of class `SoleConstructorViolation` at this type's own position.
 type AccessTokenLifetime sole_constructor { seconds: Second }
 
 fn admit_token_lifetime(s: Second) -> Optional<AccessTokenLifetime> {
   if second_count(s: s) < 1 {
-    // Zero is not a token lifetime; a zero-second Duration is what an unset one looks like, and "0s" on the
-    // wire is a request Google answers with an error rather than a token that expires immediately.
     Absent
   } else if second_count(s: s) > second_count(s: default_token_lifetime.ordinary_maximum) {
     Absent
@@ -473,17 +317,10 @@ type GcpGenerateAccessToken200Body {
   expire_time: String from "expireTime"
 }
 
-// The hermetic arm's decoded body, in one spelling so the mock and the claim that asserts its answer cannot
-// drift apart. Neither value is a credential: see the mock_response row on the operation.
 data hermetic_generate_access_token: Secret =
   "ya29.hermetic-fixture-access-token-not-a-google-credential" as Secret
 data hermetic_generate_access_token_expire_time: String = "2100-01-01T00:00:00Z"
 
-// GenerateAccessToken: THE REQUEST BODY IS UPSTREAM'S, and it was missing: projects.serviceAccounts.generateAccessToken
-// (https://cloud.google.com/iam/docs/reference/credentials/rest/v1/projects.serviceAccounts/generateAccessToken)
-// REQUIRES `scope` and takes `lifetime` as a protobuf Duration string ("600s"), so the earlier
-// shape -- no body, lifetime as a bare input nothing sent -- could only ever be answered 400. The
-// default lifetime is upstream's (3600s); the ceiling without the org's lifetime extension is 1h.
 service gcp.IAM {
   config {
     endpoint: "https://iamcredentials.googleapis.com"
@@ -496,8 +333,6 @@ service gcp.IAM {
     input {
       access_token: Secret
       target_sa: ServiceAccountEmail
-      // Read from the authority row, not restated: this default and the publisher's binding check must be
-      // the SAME scope by construction, or the presentation refuses every publish (see cloud_platform_scope).
       scope: List<String> = [cloud_platform_scope as String]
       lifetime: String = "3600s"
     }
@@ -520,14 +355,6 @@ service gcp.IAM {
       429 => GcpErrorShape
       5xx => GcpErrorShape
     }
-    // THE HERMETIC FIXTURE TOKEN IS NOT A GOOGLE CREDENTIAL. `mock_response` can publish one result
-    // only, so the hermetic arm is the decoded-200 shape of
-    // projects.serviceAccounts.generateAccessToken: a live access token is not this text and a live
-    // 401 is not this 200. The row describes the decoded body alone, and a hermetic call answers it
-    // in the RestAnswered arm a wet exchange would yield -- which is what lets a claim EXECUTE the
-    // bounded mint instead of being refused it (`gunbc.design_argument::fail_closed`: done means a
-    // real consumer green by execution). Under live execution this row is never consulted: the mock
-    // layer is consulted only in Hermetic mode, and the publisher's real mint dispatches for real.
     mock_response {
       200 => {
         access_token: hermetic_generate_access_token,
@@ -538,15 +365,6 @@ service gcp.IAM {
 
 }
 
-// SEPARATE SERVICE, not another operation on gcp.IAM: role reads live on
-// iam.googleapis.com while token minting lives on iamcredentials.googleapis.com.
-// Two hosts are two dependencies, and hanging GetRole off the credentials service
-// would have had it inherit that service's endpoint and silently request the
-// wrong host.
-// GetRole is the citation behind RolePermissionsObserved. Predefined roles are
-// readable without any project scope, so it is the cheapest possible grounding for
-// "what does roles/secretmanager.secretAccessor actually permit" -- and the reason
-// no permission roster is authored in this module.
 service gcp.IamRoles {
   config { endpoint: "https://iam.googleapis.com", auth: Bearer, auth_input: access_token }
 
@@ -572,27 +390,6 @@ service gcp.IamRoles {
   }
 }
 
-// THE v3 GET RETURNS A DIFFERENT SHAPE FROM THE ESTATE'S GcpProject, and conflating them was a
-// real defect rather than a naming nicety: this operation declared `state` in its output while
-// mapping 200 to GcpProject, which is { project_id, project_number, name } and has no such field.
-// Resource Manager v3 projects.get publishes the project RESOURCE -- projectId, the lifecycle
-// state, and a resource name of the form projects/{number} -- and the lifecycle state is exactly
-// what a converge must read, because a project in DELETE_REQUESTED is neither absent nor usable.
-// GcpProject stays what it is, the estate-observation shape carrying the numeric id as its own
-// field; this type is the wire, and it lives beside the service that returns it exactly as
-// GcpPredefinedRole lives beside gcp.IamRoles. Naming them apart is what keeps the estate's
-// project_number from being read as something this response carries, because it does not.
-// THE LIFECYCLE STATE IS A CLOSED UPSTREAM VOCABULARY AND WAS CROSSING AS A RAW STRING. Resource
-// Manager v3 publishes exactly three values for a project's State, and a consumer was comparing the
-// undecoded string to one literal and carrying every other spelling forward verbatim -- so
-// DELETE_REQUESTED, a typo, and a value this model has never seen were one indistinguishable arm.
-// The sibling in extdeps.cloud.gcp.serviceusage has carried the right shape all along:
-// GcpServiceUsageState is a closed sum with a from_wire fold, and a consumer folds through it
-// rather than string-matching. This is that shape for projects.
-//
-// DELETE_REQUESTED is the state the distinction exists for: a project in it is NEITHER absent NOR
-// usable, so a converge that read it as "not active" and created would collide on a taken id and
-// report a naming failure for a pending deletion nobody mentioned.
 type GcpProjectLifecycleState
   = ProjectStateUnspecified
   | ProjectStateActive
@@ -629,24 +426,8 @@ type GcpProjectResourceV3 {
   resource_name: String from "name"
 }
 
-// CreateProject DOES NOT RETURN A PROJECT. It returns a long-running Operation, so its response
-// establishes that the request was accepted and nothing about whether the project exists -- which
-// is why its output carries an operation name rather than a GcpProject, and why GetProject is the
-// only thing in this module that may answer "it is there". A 409 means the id is already taken,
-// which for a converge keyed on project_id is the ordinary already-converged answer rather than a
-// failure, and is left for the caller to classify because this module does not know the caller's
-// intent for an id it did not choose.
 type GcpFolderResourceV3 { name: String, parent: String, state: String }
 
-// ── RESOURCE MANAGER TAGS (Cloud Resource Manager API v3) ──────────────────────────────────────
-// Read from the upstream's own Discovery document (cloudresourcemanager.googleapis.com/$discovery/rest
-// ?version=v3, revision 20261011, read 2026-10-19): tagKeys / tagValues / tagBindings create are POST
-// with the resource as the body and answer a long-running Operation; tagKeys and tagValues
-// getNamespaced are GET with one query parameter `name`; tagBindings list is GET with `parent`. A
-// TagKey's namespaced name is `{parentId}/{shortName}` (e.g. `r2-d2/bar` under project r2-d2), a
-// TagBinding's parent is the bound resource's full resource name, and its tagValue is `tagValues/{id}`.
-// Deny-policy denial conditions recognize only resource tag functions
-// (cloud.google.com/iam/docs/deny-overview), which is why these are modeled.
 data gcp_resource_manager_v3_discovery_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri { scheme: Https, locator: "cloudresourcemanager.googleapis.com/$discovery/rest?version=v3" }
 }
@@ -659,11 +440,6 @@ type GcpTagBindingWire { name: String?, parent: String, tag_value: String? from 
 
 type GcpTagBindingListWire { tag_bindings: List<GcpTagBindingWire>? from "tagBindings", next_page_token: String? from "nextPageToken" }
 
-// A TAG CONDITION, TYPED (docs.cloud.google.com/iam/docs/conditions-attribute-reference, resource tags,
-// read 2026-10-19): resource.matchTag(keyName, valueShortName) takes the key's namespaced name
-// (`<org numeric id>/<key>` or `<project id>/<key>`); resource.matchTagId(keyId, valueId) takes the
-// permanent ids `tagKeys/<n>` / `tagValues/<n>`. Both are admitted in deny rules, the only functions a
-// denial condition recognizes (deny-overview). The expression text is rendered here, never spelled.
 type GcpTagCondition
   = ResourceMatchTag { key_namespaced_name: NonEmptyStr, value_short_name: NonEmptyStr }
   | ResourceMatchTagId { key_id: NonEmptyStr, value_id: NonEmptyStr }
@@ -675,10 +451,6 @@ fn gcp_tag_condition_expression(c: GcpTagCondition) -> String {
   }
 }
 
-// DETACHING A TAG FROM A SERVICE ACCOUNT needs BOTH resourcemanager.tagValueBindings.delete on the
-// TagValue AND iam.serviceAccounts.deleteTagBinding on the service account
-// (docs.cloud.google.com/iam/docs/service-accounts-tags, read 2026-10-19). Each half is one permission on
-// one resource; a caller lacking either cannot detach.
 type GcpServiceAccountTagDetachRequirement { tag_value_permission: String, service_account_permission: String }
 
 data gcp_service_account_tag_detach_requirement: GcpServiceAccountTagDetachRequirement = GcpServiceAccountTagDetachRequirement {
@@ -686,8 +458,6 @@ data gcp_service_account_tag_detach_requirement: GcpServiceAccountTagDetachRequi
   service_account_permission: "iam.serviceAccounts.deleteTagBinding",
 }
 
-// A SERVICE ACCOUNT'S FULL RESOURCE NAME, the tag binding parent
-// (docs.cloud.google.com/iam/docs/service-accounts-tags, read 2026-10-19).
 fn gcp_service_account_full_resource_name(project_id: GcpProjectId, account: ServiceAccountEmail) -> String {
   join(["//iam.googleapis.com/projects/", project_id as String, "/serviceAccounts/", account as String], "")
 }
@@ -726,10 +496,6 @@ service gcp.ResourceManager {
     }
   }
 
-  // tagValues.testIamPermissions (Resource Manager v3 Discovery document, revision 20261011):
-  // POST v3/{+resource}:testIamPermissions, resource matching ^tagValues/[^/]+$, body
-  // TestIamPermissionsRequest { permissions }, answer TestIamPermissionsResponse { permissions }: the
-  // subset of the requested permissions the CALLER holds on that value.
   operation TestTagValueIamPermissions {
     requires Network
     input { access_token: Secret, tag_value: NonEmptyStr, permissions: List<String> }
@@ -790,8 +556,6 @@ service gcp.ResourceManager {
     }
   }
 
-  // Resource Manager v3 answers a synchronously completed tag-binding create as a done Operation with
-  // no name (2026-10-28, receipt iam-ceremony-20261028T133424Z), so the name is optional.
   operation CreateTagBinding {
     requires Network
     input { access_token: Secret, parent: NonEmptyStr, tag_value: NonEmptyStr }
@@ -947,14 +711,6 @@ service gcp.ResourceManager {
   }
 }
 
-// ── AN IMPERSONATED ACCESS TOKEN AS ESTABLISHED CREDENTIAL EVIDENCE ─────────────────────────────
-// generateAccessToken answers 200 with accessToken and expireTime and NOTHING ELSE: it does not echo
-// the service account or the scopes. Those are established by the successful answer TO THIS REQUEST
-// under the API's documented semantics -- the token is "an OAuth 2.0 access token for a service
-// account" named in the path, carrying the requested scope -- so the binding is constructed from the
-// validated request together with its 200, and never from a caller's later claim about a token it
-// already holds. Both records are sealed and minted in this file only: by the acquisition below, and
-// by the declared fixture supplier of the credential witnesses.
 type GcpImpersonatedAccessBinding sole_constructor {
   target_service_account: ServiceAccountEmail
   scopes: List<String>
@@ -971,10 +727,6 @@ type GcpImpersonatedAccessAcquisition
   | GcpImpersonatedAccessClockUnread { detail: String }
   | GcpImpersonatedAccessRefused { refusal: RestRefusal }
 
-// The expiry is decoded through the shared RFC 3339 parse: Google's output is Z-normalized with 0, 3, 6
-// or 9 fractional digits, so the spelling varies and only the instant is the fact. An expiry that does
-// not parse is not a deadline of zero or of an hour: the credential carries ValidityUnestablished with
-// the parse refusal, and every request that needs remaining lifetime refuses it.
 fn impersonated_access_credential_of(
   token: Secret,
   expire_time: String,
@@ -1001,15 +753,6 @@ fn impersonated_access_credential_of(
   }
 }
 
-// THE CLOCK IS READ BEFORE THE SEND, so the local deadline can only be earlier than the provider's.
-// The requested lifetime is a request input only; the issued expireTime is what the credential carries.
-// THE MODELLED ROUTE INTO AN IMPERSONATED MINT, and it takes the ADMITTED lifetime rather than a wire
-// string: the only way to hold the argument is to have asked `admit_token_lifetime` for it, so no caller
-// of this function can put an unruled lifetime on the wire. The spelling is this module's business --
-// `token_lifetime_wire` is called here, under the ruling's consequence, instead of at each call site --
-// so "every caller spells it the same way" is a consequence of the types rather than a rule someone has
-// to remember. The bare operation still takes a `String`, because the request body IS that string; keeping
-// raw callers off it is an adoption obligation, not something a seal can reach.
 fn acquire_impersonated_access(
   source_token: Secret,
   target_service_account: ServiceAccountEmail,
@@ -1051,10 +794,6 @@ fn gcp_scope_members(scopes: List<String>) -> List<BindingMember> {
   scopes.map(s => BindingMember { identity: s as NonEmptyStr })
 }
 
-// SUITABILITY OF THE PRINCIPAL AND SCOPE for one request: the token must be the named service account's
-// (equality), and every scope the request needs must be among the scopes it was issued (set
-// containment, order and duplicates irrelevant). Absence of refusal is not an authorization of the
-// work; that stays with the request's own grant.
 fn gcp_impersonated_binding_refusal(
   credential: GcpImpersonatedAccessCredential,
   required_service_account: ServiceAccountEmail,
@@ -1078,33 +817,12 @@ fn gcp_impersonated_binding_refusal(
   }
 }
 
-// Binding equality for RENEWAL: the renewed credential must name the same principal and the same SET
-// of scopes. Exact set equality, conservatively: a renewal that narrows or widens is a different
-// credential, not a renewal.
 fn gcp_impersonated_binding_same(a: GcpImpersonatedAccessCredential, b: GcpImpersonatedAccessCredential) -> Bool {
   (a.binding.target_service_account as String) == (b.binding.target_service_account as String)
     && !a.binding.scopes.any(s => !contains(xs: b.binding.scopes, item: s, eq: (x, y) => x == y))
     && !b.binding.scopes.any(s => !contains(xs: a.binding.scopes, item: s, eq: (x, y) => x == y))
 }
 
-// ── PRESENTATION: THE ONE ROUTE FROM A HELD CREDENTIAL TO A REQUEST ─────────────────────────────
-// The secret leaves the credential only here, through std.credential_admission present_credential,
-// which reads the process monotonic clock at this call and judges the credential's established
-// validity and its binding against what the operation requires. The caller matches the presentation
-// and sends at once: CredentialPresented carries the secret, CredentialPresentationRefused becomes
-// RestCredentialRefused and nothing is sent. Each adapter invocation obtains a fresh admission and
-// invokes the transport at most once; resends inside the transport (reqwest's HTTP/2 protocol-NACK
-// retries on the emitted route, ureq's stale-connection retry on the interpreter) reuse that admitted
-// bearer and are not individually re-admitted. A caller's own retry calls the adapter again.
-// It is not a generic helper taking the operation: a declaration with type parameters and a `uses`
-// row is refused at parse (generic effectful declaration is not realized).
-//
-// THE FIELD NAME IS THE GUARD. The language confines construction (sole_constructor) and callers
-// (admit_callers) but not field reads, so a caller holding the credential could read the secret
-// directly and send it unjudged. The field is named secret_released_only_by_admission so that every
-// such read must spell a name nothing else uses: the allowed sites are this module's constructor, this
-// function, and each caller that matches a CredentialPresented and sends at once; and `git grep -n secret_released_only_by_admission` is the exact check
-// (gunbc.integration_concern credential_secret_field_reads_confined_by_name_not_construction).
 fn gcp_impersonated_presentation(
   credential: GcpImpersonatedAccessCredential,
   required_service_account: ServiceAccountEmail,
@@ -1116,22 +834,7 @@ fn gcp_impersonated_presentation(
     decl_ref(module_path: "test.claim.credential_validity_witness", decl_name: "presentation_releases_the_secret_only_when_admitted"),
     decl_ref(module_path: "test.claim.credential_validity_witness", decl_name: "a_stale_credential_is_refused_and_the_operation_never_runs"),
     decl_ref(module_path: "test.claim.credential_validity_witness", decl_name: "a_wrong_binding_is_refused_and_the_operation_never_runs"),
-    // THE FLEET APPLIES' ONE MINT-THEN-PRESENT SEQUENCE (gunbc.auth.gcp_fleet_impersonation), called by the
-    // converge estate write, the bootstrap delta write and the branch-grant fenced write. It is admitted because
-    // it does NOT keep what it releases: it presents under the fleet's use requirement with the SAME service
-    // account and scope the credential was minted for -- so admission judges the request that actually follows --
-    // and returns the released credential into the presenting arm of the caller that asked for it, which is the
-    // arm that owns and invokes the one operation it spends (the language refuses a generic helper taking the
-    // operation, so the sequence stops at the release). Each apply mints at use through the single shared
-    // authority gunbc.auth.federated_workload_credential rather than reading a runner-step token -- which is what
-    // let the fleet's two 600 s runner auth steps go away. The identities stay the callers' own: the converge
-    // estate and the branch-grant fenced write act as iam-converge, the bootstrap delta acts as iam-bootstrap.
     decl_ref(module_path: "gunbc.auth.gcp_fleet_impersonation", decl_name: "fleet_impersonated_credential_at_use"),
-    // WHY THIS CALLER QUALIFIES: it is the printer route's only caller of the presentation. The mint fires
-    // at use time (after the operator's tap), and the released Secret goes straight to the one Secret Manager
-    // read that the mint authorizes -- the printer access-code fetch or credential-version resolution --
-    // without retention or a second send. Mint-at-use replaces the pre-poll WIF token that expired during the
-    // 4 h approval wait; the caller asks for the SAME service account and scope the mint was built for.
     decl_ref(module_path: "gunbc.fleet.printer_mint_at_use", decl_name: "printer_mint_at_use_token"),
   ]
 {

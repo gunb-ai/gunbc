@@ -33,9 +33,6 @@ fn workspace_dispatch_refused(reason: String) -> CliWireResponse {
   CliWirePrintable { bytes: "", exit: exit_failure(reason: reason) }
 }
 
-// The reviewed caller sends its already captured bundle through stdin, not a mutable job path.
-// The first line is its admitted hash; the remaining canonical JSON carries all four artifacts.
-// This entry is granted only at the exact root-owned installed release and takes no CLI args.
 fn workspace_dispatch_stage_cli() -> CliWireResponse {
   let input = Filesystem.Read(path: "/dev/stdin")
   if !input.success || string_length(s: input.content) < 18 { workspace_dispatch_refused(reason: "dispatch envelope is unreadable") }
@@ -111,8 +108,6 @@ fn workspace_dispatch_invocation(snapshot: WorkspaceCommissioningStartSnapshot) 
   } else { workspace_dispatch_refused(reason: "executor invocation is missing or invalid") }
 }
 
-// The caller supplies only bundle + slot as data. Completion requires protected input/journal,
-// the existing durable generation publisher's readback, and the exact successful unit terminal.
 fn workspace_dispatch_complete_cli() -> CliWireResponse {
   let input = Filesystem.Read(path: "/dev/stdin")
   let text = trim(s: input.content)
@@ -187,8 +182,6 @@ fn workspace_dispatch_plan_cli() -> CliWireResponse {
   }
 }
 
-// Read-only preparation observer. stdin is the admitted request the coordinator is preparing;
-// stdout is one canonical host-offer line per designated slot on this host. It writes nothing.
 fn workspace_dispatch_offer_cli() -> CliWireResponse {
   let input = Filesystem.Read(path: "/dev/stdin")
   if !input.success { workspace_dispatch_refused(reason: "offer request is unreadable") }
@@ -207,6 +200,5 @@ fn workspace_dispatch_offer_cli() -> CliWireResponse {
   } }
 }
 
-// Reconcile only already-admitted owner intent; these entries cannot create or release a request.
 fn workspace_dispatch_allocation_plan_cli() -> CliWireResponse { workspace_allocation_prepare_cli() }
 fn workspace_dispatch_allocation_readback_cli() -> CliWireResponse { workspace_allocation_readback_cli() }

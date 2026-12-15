@@ -12,26 +12,6 @@ import std.optional { Optional, optional_absent }
 import v2.std.witness { Witness }
 import v2.std.inhabitance { TypeVariableInstance }
 
-// InferredFacts/InferredTree/InferredFactsEntry are the SHAPE infer's pass
-// produces and consumers hold -- not the pass itself. They lived inside
-// v2.compiler.infer (the 04_infer.dag fold implementation), which imports
-// v2.compiler.resolve for its own logic; any consumer that wanted only these
-// record shapes (to hand-construct a fixture InferredTree, never calling an
-// infer-stage fold) inherited that resolve coupling for free, inflating its
-// import closure past what it actually uses -- exactly the module-grain
-// type-vs-fold conflation witness_cost_locality_precision_frontier names as
-// a known LayerDepth false-positive source (src/v2/lens/witness_cost_locality.dag).
-// Split out per the v2.compiler.normalized_tree precedent (03_resolve.dag's
-// pass is v2.compiler.resolve; ResolvedTree's own shape carrier is separate).
-// v2.compiler.infer imports these back; this is a relocation of one
-// authority, never a second declaration of it (gunbc.design_argument::single_authority).
-
-// THE SITE THAT LEFT A NODE ON THE GROUNDING FRONTIER, one arm per producer of GroundingNotDerived. The
-// advisory stays ONE reason (^infer_grounding_not_derived) so its counts and every gate keyed on it are
-// unchanged; what the single reason hid is WHICH of unlike causes produced it (gunbc.design_argument::guarantee_ladder), and
-// the located node plus this site is the cause identity. inferred_facts_not_derived takes the site, so a
-// new producer must add an arm and an untagged one does not compile (gunbc.design_argument::earliest_unjustified_boundary, root
-// generalization: one rule for the leaves that each answered 'not derived').
 type NotDerivedSite
   = BinderTypeNodeUnfacted
   | BinderTypeUnjudged
@@ -55,36 +35,6 @@ type NotDerivedSite
   | ConstructTypeAbsent
   | FunctionValueSignatureUndetermined
 
-// Why GroundingNotDerived exists: before this arm, a node no derivation rule covered was routed
-// through solve_constraints with the singleton candidate set [root], and the resulting grounding
-// carried the SOURCE NODE as its resolved type. Every literal, binding and operation was typed as
-// itself, and every downstream consumer read that as an established judgment.
-
-// THE THIRD ANSWER TO THE GROUNDING QUESTION, beside "derived" and "not derived (we do not know yet)":
-// this node DECIDEDLY PRODUCES NO VALUE. It is not ignorance -- the judgment is made, and its content is
-// that there is no value to read (the else-less Branch at the v2.std.node table: two positionals, the
-// BranchElseSlot Absent). It is not a type either: nothing inhabits it, so no Unit is coined for it and
-// DESIGN 4's vocabulary stays closed. Every match on this coproduct must decide the new arm, which is why
-// the arm is a sibling and not a site under GroundingNotDerived: under the not-derived arm the default is
-// the counted frontier, so a consumer that forgot the site would turn a decided answer back into counted
-// ignorance (DESIGN 5). Fail-closed by construction: a consumer that owes a value refuses with
-// ^infer_branch_else_less_as_value, and the ONLY consumer that admits it is the statement Bind, whose
-// binder slot is Absent and which therefore owes no value. No wildcard arm over this coproduct may absorb
-// it; where one exists it is replaced by explicit arms.
-// WHY A CONSTRUCT TYPE WAS NOT SETTLED (construct-settlement observation, 2026-12-09).
-// `infer_record_construct_type` answers the grounding question through EXACTLY TWO Absent exits -- the formal-argument
-// judgments were not complete, or a declared type parameter had no recorded instance -- and until now both collapsed
-// into the one `ConstructTypeAbsent` site, so a reader could not tell which. That difference is the whole question when
-// a construction's type vanishes: one exit points at the judgments, the other at the instantiation. This is a CAUSE,
-// not a site: `ConstructTypeAbsent` stays the single counted class above, nothing here re-decides anything, and no
-// consumer counts it -- `infer_record_construct_type` hands it up beside the very answer that produced it.
-//
-// `InstanceMissing` names THE BINDER THAT STOPPED THE FOLD, never every remaining binder: the fold over the declared
-// type parameters stops at the first one whose instance is missing, and that one is what it names. Naming the rest
-// would be a claim about obligations this fold never reached.
-//
-// Absent on the arm below is the ordinary case and a real answer: this not-derived judgment is not a construct
-// settlement, so there is no settlement cause to give.
 type ConstructTypeAbsentCause
   = ObligationsUndecided
   | InstanceMissing { binder: Symbol }
@@ -94,50 +44,6 @@ type NodeGrounding
   | GroundingNotDerived { node: Node, site: NotDerivedSite, cause: Optional<ConstructTypeAbsentCause> }
   | GroundingNoValue { node: Node }
 
-// WHAT A NODE DENOTES IS AN INFERRED FACT ABOUT IT, WHICH IS WHY IT LIVES HERE AND NOT IN A SECOND
-// CARRIER. A resolved reference to a corpus declaration (v2.compiler.resolve resolved_reference_node)
-// names a declaration, and the ONE place that may answer which declaration is the stage holding the
-// symbol index -- infer, through the guarded reader v2.std.symbol_index symbol_index_lookup, whose
-// ambiguity refusal is the whole point of it being guarded. Recording the answer here is what keeps
-// that single authority: eval CONSUMES the denotation and never re-resolves, so there is no second,
-// weaker reference-resolution path that could accept a reference the guarded reader refuses.
-//
-// IT IS A SEPARATE FIELD FROM THE GROUNDING, DELIBERATELY. The grounding carries the node's TYPE --
-// for a reference, its callable contract. Callable type evidence is not an executable body, and
-// recovering the declaration's implementation out of the type slot would conflate the two facts; a
-// consumer wanting the body reads the denotation, a consumer wanting the type reads the grounding.
-//
-// Absent is the ordinary case: only a node that denotes a declaration carries one, and a node that
-// denotes nothing is not thereby defective.
-//
-// TYPE_INSTANCES IS THE INSTANTIATION INFER SOLVED FOR THIS CALL: the same TypeVariableInstance
-// list infer_type_instantiated substituted into the result type, binder by name. A node that is not
-// a generic application carries the EMPTY list, never a missing read. What exists today is the
-// recording, verified by A0-1a's kti claims (kinded_type_param_instances). Eval does not read it yet:
-// that consumption is the declared next cut (held on session/fierce-newt-112-a0-eval-held, owner
-// sunny-crab-777, trigger: eval runs record constructors, acceptance
-// kpe_kinded_parameter_value_is_the_applied_literal), where eval would bind each kinded binder from
-// it and refuse a binder it does not hold or whose instance is not a literal.
-// REFINEMENT_CARRIER IS THE CARRIER THE CHECKER ALREADY READ FOR THIS NODE'S TYPE. When the node's
-// derived type is a refinement declaration, this is THAT declaration's declared carrier, read once by
-// infer through v2.compiler.infer refinement_declared_carrier, which is the only layer allowed to reach
-// it: the declaration lives behind the declaration index, and v2.compiler.eval's header states that eval
-// does not consult or resolve SymbolIndex. Any other node carries Absent.
-// WHY RECORDED RATHER THAN RE-READ. v2.compiler.eval's value-acceptance gate
-// (eval_runtime_value_acceptance_witness) compares the node's declared type with the type the
-// interpretation stamped on the value it produced, by node identity. A numeric refinement's values are
-// stamped with the carrier, not with the refinement (v2.extdeps.runtimes.v2_evaluator
-// v2_eval_int_runtime_value stamps v2.std.integer integer_int_type_node), so with only the two sides of
-// that comparison the gate refuses a value the checker had admitted one node earlier through
-// v2.std.coercion coercion_cast_crossing's Widened arm -- the v2 instance of
-// gunbc.recurring_failure_mode::the_checker_admits_a_cast_the_evaluator_refuses. The fact is written
-// where only the checker may read the index, and read where only the evaluator needs the answer.
-// THE GATE ADDS NO TEST OF ITS OWN: it reuses the one test that Widened arm uses
-// (v2.std.coercion coercion_cast_exact_witness), so a value crossing to a carrier is judged by the same
-// structural equality in both layers, because DESIGN gunbc.design_argument::single_authority says "a
-// second place that independently decides it is a fork". Absent is not "no carrier" — it is "the checker
-// never read one for this node" — and the gate refuses at it rather than guessing, per
-// gunbc.design_argument::fail_closed.
 type InferredFacts {
   grounding: NodeGrounding
   descent: Witness<TerminationProof>
@@ -156,37 +62,18 @@ type InferredFactsEntry {
   facts: InferredFacts
 }
 
-// A REFINEMENT OBLIGATION is a cast infer admitted CONDITIONALLY: `operand as target` where target
-// is a refinement whose where-predicate infer does not decide, because deciding it is evaluation and
-// evaluation depends on infer (v2.compiler.eval imports v2.compiler.infer). The obligation carries
-// the closed application `predicate(operand)` -- a node INFER HAS ALREADY INFERRED, because the one
-// evaluator reads an inferred fact for every node it evaluates and discharge may not mint one -- the
-// refinement it discharges into, and the cast site a violation refuses at.
 type RefinementObligation {
   site: Node
   application: Node
   target: Node
 }
 
-// INFER'S OUTPUT BEFORE DISCHARGE. It carries no InferredTree field and nothing converts it into one
-// except v2.compiler.refinement_discharge discharge_refinement_obligations, so an obligation infer
-// recorded has no route to emit, eval or a lens gate that skips its decision: InferredTree has no
-// obligations field, and this form is not an InferredTree. A hand-built InferredTree remains a
-// legitimate supplied input (gunbc.design_argument::witness_one_interface witness rule); it simply records no obligation.
 type ObligatedInferredTree {
   root: Node
   facts: PartialFunction<Node, InferredFacts>
   obligations: List<RefinementObligation>
 }
 
-// WHETHER AN AUTHORED OCCURRENCE IDENTIFIES ONE NODE IN A TREE. Infer's facts table is Node-keyed. The
-// proposed derived subject for a fact (gunbc.design_argument::conformance, keys/hashing) is the node's AUTHORED
-// occurrence (std.occurrence_identity NodeOccurrenceIdentity, minted or projected arm), with scope one
-// tree infer is handed, equality OccurrenceId value equality, and collision disposition refusal. It is
-// sound only if no tree holds two DIFFERENT nodes under one authored occurrence. This walk measures
-// exactly that and nothing else; a synthetic node has no authored occurrence and is not counted. It is
-// the one authority a later key admission would refuse with, so the census and the refusal cannot
-// disagree. The native lane reports it per module (v2.compiler.source_root_eval native_lane_occurrence_census).
 fn authored_occurrence_id(n: Node) -> Optional<OccurrenceId> {
   match n.occurrence_id {
     OccurrenceMinted { id: id } => Present { value: id }

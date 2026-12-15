@@ -106,69 +106,22 @@ import std.optional { Absent, Optional, Present, optional_present }
 import v2.std.text { String }
 import v2.compiler.refinement_discharge { infer_and_discharge }
 
-// THE DOOR'S EMISSION OF ONE ENTRY'S CLOSURE, OVER THE CLOSURE THE ACQUIRER READ AND NOTHING ELSE.
-// The ingest this fold takes is exactly the modules v2.compiler.module_acquisition acquired for the
-// entry -- each one a module somebody's import, member binding or qualified reference requested, read
-// from the file its name derives (v2.compiler.source_authority module_file) -- so there is no census
-// of an unrelated population to take and no second derivation of membership to run after it: the
-// ingest IS the closure, and the acquirer's exactness verdict (acquisition_exactness) is the proof
-// that it is. A module nothing requested was never read, so a body that does not lower in a module
-// the closure does not reach is work nothing demands and nothing reads.
-//
-// EVERY MEMBER IS EMITTED FROM ITS OWN RESOLVED TREE. Resolution answers for the admission subject
-// alone and reads the other modules only through the symbol index, so one resolve of the entry is
-// the entry module and nothing else; the closure is its members, each resolved, inferred and
-// emitted. The per-member outcome is a FACT carried by ClosureEmission -- one typed arm per member,
-// a member's refusal kept beside the others rather than aborting them -- and anything that wants
-// text renders that fact (closure_emission_json). An unbound name therefore surfaces here, as its
-// member's typed refusal, and never as a silent widening of the population.
-//
-// FOUR PHASES, EACH A SINGLE PASS. (1) Every ingest file is parsed with ONE occurrence allocator
-// threaded across the ingest (the seeded front end), so no two files share an authored id. (2) Every
-// parse is normalized from that allocator's FINAL mark, so no occurrence a member's lowering projects
-// can reuse an authored id of any file in the ingest (the ingest merges its span indexes, and a
-// reused id would resolve to another file's location); the module identity each file declares is
-// read here, and a second file declaring one identity is refused at both files. (3) One symbol index
-// is filled from every member's full projection. (4) Each member is resolved once, checked for
-// ownership of what it references (v2.compiler.reference_closure), inferred and emitted.
-//
-// A reference whose declaring module the closure does not hold is the located member refusal
-// `reference_closure_target_ownerless`: it means the acquirer's reading of the member's references and
-// the resolver's answer disagree, which is a defect to be fixed at the earlier of the two, never a
-// module to be read late.
-//
-// IT REPLACES v2.compiler.self_host.compiler_closure_emit emit_compiler_import_closure_from_ingest,
-// which emitted the entry module alone and lowered every file. The door is cut over here; that module
-// is frozen with its remaining consumers enumerated and its retirement trigger declared in
-// compiler_closure_emit_frozen_dissolve_on. The two do not coexist as alternatives.
-
-// One parsed file. `source_root` is the tree the acquirer read it from.
 type ClosureParsedFile {
   parse_tree: ParseTree
   source_root: SourceRootRef
   span_index: SpanIndex
 }
 
-// `alloc` is the allocator mark after the last file parsed; `spans` is the merge of every file's span
-// index. A parse refusal carries the spans of the files that parsed before it.
 type ClosureParse
   = ClosureParseRefused { diagnostics: NonEmptyDiagnostics, spans: SpanIndex }
   | ClosureParsed { files: FreeMonoid<ClosureParsedFile>, alloc: OccurrenceIdAllocator, spans: SpanIndex }
 
-// One member: the module identity its file declares, its full normalized projection and its tree.
 type ClosureMember {
   module: QualifiedName
   tree: NormalizedTree
   source_root: SourceRootRef
 }
 
-// `references` on an emitted member is WHICH CLOSURE MEMBERS that member's resolved code references, as
-// their dotted module names, from the emitter's own resolved tree (v2.compiler.reference_closure
-// reference_closure_references) and never from a scan of the emitted text. A consumer that packages a
-// subset of a closure -- a Cargo crate holding one subject and what it reaches
-// (v2.compiler.self_host.native_test_verdict_realization) -- must know whose Rust it has to carry, and only
-// the emitter knows what the member asked the resolver for. An emitted member the set names is a member
-// that MUST have emitted; one it does not name may refuse without touching this member's verdict.
 type ClosureMemberEmission
   = ClosureMemberEmitted {
       module: QualifiedName,
@@ -183,8 +136,6 @@ type ClosureEmission {
   modules: FreeMonoid<ClosureMemberEmission>
 }
 
-// The spans ride beside the outcome for the reason v2.compiler.program_assembly IngestAssembly
-// gives: a refusal needs its file exactly when the outcome carries no value.
 type ClosureEmissionLocated {
   spans: SpanIndex
   outcome: Outcome<ClosureEmission>
@@ -198,9 +149,6 @@ fn closure_emission_diagnostic(reason: Symbol, at: Node) -> Diagnostic {
   }
 }
 
-// PHASE ONE: EVERY FILE PARSED, ONE OCCURRENCE ALLOCATOR THREADED ACROSS THE WHOLE INGEST. A file
-// that does not parse refuses the emission: a module whose text cannot be read cannot be a member.
-// The files accumulate reversed (a cons) and are put back in ingest order once, so the pass is linear.
 fn closure_parse_loop(
   rest: SourceRootIngest,
   lex: PreparedLexRules,
@@ -233,12 +181,6 @@ fn closure_parse_loop(
   }
 }
 
-// A MODULE IDENTITY IS DECLARED BY EXACTLY ONE FILE. Resolution would refuse a duplicate too
-// (resolve_duplicate_module_name), but each member is resolved in a context holding only itself, so
-// that wall cannot fire here; this pass is where the whole population is in view, so the wall lives
-// here (review of gunbc#12218 at 242b7af). BOTH FILES are located, because a collision is a
-// two-place fact: locating only the second left the first unnamed, and a later resolve diagnostic at
-// an innocent token was then read as the cause.
 fn closure_duplicate_module_diagnostics(first: Node, second: Node) -> NonEmptyDiagnostics {
   non_empty_diagnostics_append(
     a: diagnostics_singleton(d: closure_emission_diagnostic(reason: ^closure_census_duplicate_module, at: first)),
@@ -246,10 +188,6 @@ fn closure_duplicate_module_diagnostics(first: Node, second: Node) -> NonEmptyDi
   )
 }
 
-// A MEMBER NORMALIZED FROM THE INGEST'S FINAL ALLOCATOR, its projected occurrences scoped by the
-// member tree's own structural digest. Members are normalized independently, so their projected ids
-// may repeat across members; each states its cause in its own tree's scope, and a projected id
-// carries no span to collide on.
 fn closure_member_normalized(file: ClosureParsedFile, alloc: OccurrenceIdAllocator) -> Outcome<NormalizedTree> {
   match normalize_scoped(
     parse_tree: file.parse_tree,
@@ -261,9 +199,6 @@ fn closure_member_normalized(file: ClosureParsedFile, alloc: OccurrenceIdAllocat
   }
 }
 
-// PHASE TWO: EVERY PARSE NORMALIZED IN FULL, ITS DECLARED MODULE IDENTITY READ, DUPLICATES REFUSED.
-// `seen` maps a dotted module name to the module node that declared it first, so the wall is one
-// lookup per file.
 fn closure_normalize_loop(
   rest: FreeMonoid<ClosureParsedFile>,
   alloc: OccurrenceIdAllocator,
@@ -295,21 +230,6 @@ fn closure_normalize_loop(
   }
 }
 
-// ONE MEMBER RESOLVED IN THE CLOSURE'S CONTEXT. Import admission looks each imported module up in the
-// context's validated roots (v2.compiler.name_resolve validated_module_root_for_name), so the roots
-// are every closure member and not the subject alone; a context whose only root was the member refused
-// every importer with resolve_module_not_found, whatever the imported module was. The context is built
-// ONCE per closure by closure_emission_of_members and read here, never rebuilt per member (
-// gunbc.design_argument::minimize_redundancy). An import of a module the closure does not hold is still resolve_module_not_found.
-// The modifier channel is the CLOSURE's (every member NormalizedTree): an imported unsealed type is
-// covered as not-sealed, and an imported sealed type still refuses.
-// THE INDEX INFER READS IS THE SAME VALUE RESOLVE ALREADY TOOK. closure_emission_of_members
-// fills symbol_index once (symbol_index_fill_module_roots over the members) and the context carries
-// that binding to resolve_walk_in_context and to resolved_tree_outcome as closure_declarations --
-// no second fill, no cache. empty_symbol_index() here left unique-variant aliases
-// (aca.ExitFailure -> aca.ProcessExit.ExitFailure) without claimants, so infer fell back to
-// qualified_name_init of the alias spelling. Uncovered then refused as unread. Covering is
-// carrying this produced index, not widening Uncovered into not-sealed.
 fn closure_resolve_member(
   context: ResolutionContext,
   member_module: QualifiedName,
@@ -321,22 +241,6 @@ fn closure_resolve_member(
   ).walk, symbol_index: context.symbol_index, closure_declarations: context.symbol_index, module_outcomes: [], outcome_index: empty_module_outcome_index(), member_kinds: no_member_declaration_kinds(), type_declaration_modifiers: type_declaration_modifiers)
 }
 
-// THE CHANNEL FOR ONE MEMBER'S EMISSION, PROJECTED FROM WHAT RESOLVE ALREADY ANSWERED. This reads
-// ResolvedTree.occurrence_resolutions -- the resolver's own records, keyed by the reference's minted occurrence
-// -- and keeps, for each occurrence it bound to a declaration, that declaration's std.decl_ref identity. It
-// DECIDES NOTHING: which declaration an occurrence answered for is resolve's answer, re-keyed here, and a
-// reference bound to anything else (a lexical binder, a parameter, a type parameter, an admitted kernel name, a
-// grammar token class, a language-model mint, a collection-roster head, an elided or generated reference)
-// contributes no row, so the fold's callee reader can never see a record that did not come from a declaration.
-// The emitting module rides beside the map so the fold can tell a declaration it owns from one it does not; the
-// foreign one is refused at the fold, never spelled here. This is the ONLY projection; its one caller is
-// closure_member_emission below, the live self-host emit route. FILLING is not the same as HOLDING the
-// records: the frozen v2.compiler.self_host.compiler_closure_emit route receives a ResolvedTree too, and it
-// stays on v2.compiler.program_partition emit_for_target -- which passes the explicit absent -- not because it
-// lacks the records but because its own declared dissolution condition compiler_closure_emit_frozen_dissolve_on
-// declares it replaced and not to be extended (the same condition cited at the top of this module). A declared
-// callee reaching the fold by that route therefore refuses at the call with
-// translate_reason_callable_callee_channel_absent rather than binding a name.
 fn closure_resolved_declaration_channel(
   resolved: ResolvedTree,
   emitting_module: QualifiedName
@@ -362,8 +266,6 @@ fn closure_resolved_declaration_channel(
                     )
                   )
               }
-            // A declaration binding that names a KERNEL symbol is not a module declaration: it contributes
-            // no row, so a kernel name can never be mistaken for a callee this fold may bind.
             BoundToDeclaration { identity: ResolvedToKernelSymbol { symbol: _ } } => acc
             BoundByLexicalBinder { binding: _ } => acc
             BoundToParameter { path: _ } => acc
@@ -386,8 +288,6 @@ fn closure_resolved_declaration_channel(
   )
 }
 
-// PHASE FOUR FOR ONE MEMBER. The member is resolved, every module its resolved references and import
-// rows point into is checked to be one the closure holds, and only then is it inferred and emitted.
 fn closure_member_emission(
   context: ResolutionContext,
   member: ClosureMember,
@@ -445,9 +345,6 @@ fn closure_member_emission(
   }
 }
 
-// PHASES THREE AND FOUR: one symbol index from every member's full projection, then every member
-// emitted from it. The entry must be one of the members: an ingest the entry is not in was not
-// acquired for it, and that is the located refusal, never an emission of some other module.
 fn closure_emission_of_members(
   lm: LanguageModel,
   members: FreeMonoid<ClosureMember>,
@@ -529,10 +426,6 @@ fn closure_emission_from_parsed(
   }
 }
 
-// THE DOOR'S FOLD: parse the acquired closure, normalize it, emit every member. A parse or
-// normalization refusal refuses the whole emission; a member's own refusal is that member's arm. The
-// grammar failing to prepare is NOT a file's refusal -- no file was read -- so it refuses the
-// emission before any parse exists (review 71156).
 fn emit_closure_from_ingest_located(
   ingest: SourceRootIngest,
   entry: QualifiedName,
@@ -570,12 +463,6 @@ fn closure_emission_refused_count(emission: ClosureEmission) -> Int {
   })
 }
 
-// THE FIRST FATAL OF A REFUSED CHAIN, AS VALUES, derived once for every consumer of a refusal: the
-// reason, the unbound mention (when the fatal is an unbound symbol), and the authored position the
-// span index places it at. v2.cli.compile_cli `v2_cli_refusal_detail` renders its sentence from this
-// and `closure_member_emission_json` renders its row from this, so the two cannot disagree about which
-// diagnostic is the cause (gunbc.design_argument::single_authority). It adds no analysis: each field is read from the
-// diagnostic the member already produced.
 type ClosureRefusalSite {
   fatal: Diagnostic
   unbound: Optional<DemandFactsUnboundLocus>
@@ -591,8 +478,6 @@ fn closure_refusal_site(d: NonEmptyDiagnostics, spans: SpanIndex) -> ClosureRefu
   }
 }
 
-// The spelling the author wrote at an unbound site, when the site has one: a bare name, or the
-// qualified reference of a composite mention. A site that is only a node kind has no spelling.
 fn closure_refusal_unbound_spelling(u: Optional<DemandFactsUnboundLocus>) -> Optional<String> {
   match u {
     Absent => Absent
@@ -665,11 +550,6 @@ fn closure_refused_row_json(module_qn: QualifiedName, d: NonEmptyDiagnostics, sp
       ])
 }
 
-// THE ONE CODEC. The carrier renders through extdeps.languages.json, whose parse direction reads it
-// back (v2.test.claim.self_host.closure_emission `the_emission_renders_through_its_codec_and_reads_back_the_same_identities_holds`
-// holds the round trip at identity grain). A refused member renders its FATAL reason under `refused`
-// and, beside it, `diagnostic`: {reason, unbound_ref, file, start, end} for that fatal, each absent
-// part an explicit null (a whole-file extent has no start or end). The full chain stays the carrier's.
 fn closure_member_emission_json(m: ClosureMemberEmission, spans: SpanIndex) -> JsonValue {
   match m {
     ClosureMemberEmitted { module: module_qn, text: text, references: references } =>
@@ -697,8 +577,6 @@ fn closure_emission_json(emission: ClosureEmission, spans: SpanIndex) -> String 
   ]))
 }
 
-// The first member refusal in acquisition order, for a consumer that must state one located cause
-// (the CLI's failing status); every refusal stays its member's arm in the carrier.
 fn closure_emission_first_refusal(emission: ClosureEmission) -> Optional<NonEmptyDiagnostics> {
   fold_list(xs: emission.modules, empty: Absent, cons: fn(found, m) {
     match found {

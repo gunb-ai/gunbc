@@ -11,26 +11,6 @@ import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
 import extdeps.electronic_component.types { Designator, designator_of }
 import extdeps.total_phase.aardvark { AardvarkTargetConnector, aardvark_target_connector }
 
-// NVIDIA'S E4833, A CONTROLLER CARRIER: a full-height PCIe x16 card with a card-edge module socket at
-// J5, printed "BMC", and positions printed for a serial jack, a UART header, JTAG, eSPI, PECI, fans, an
-// M.2 socket, two micro-USB ports and a DC input. It is the card sold second-hand as the "GH200
-// Controller EMC Test Card w/ M.2 Interface Development Board". No NVIDIA document naming it has been
-// found, so every row here is TranscribedUncited: read from the stickers, the PCB print and the
-// silkscreen of the unit this repository holds, and grounded only when an NVIDIA source names it.
-//
-// WHAT THE PRINT DOES NOT SAY. Which module J5 was designed to take, and which of the card's ports
-// belong to that module once one is fitted, are unresolved: the print says "BMC" and nothing more. That
-// a particular module fits a held card's J5 and brings that card's rails up is the card's observation
-// and lives on its record (product.e4833.unit_a). It does not make this row a socket for that module,
-// and no arm here can say so. What a held unit reads and does is that unit's record; a row here holds
-// no reading.
-//
-// The DC input is modelled for the question of which plug feeds it, and the positions the held unit's
-// print and fitted parts show (THE CARD'S INTERFACES, below) for the question of which tool reaches
-// the card through which position: product.e4833.unit_a folds them with that unit's own state. The
-// PCIe edge and the bracket's Ethernet/USB stack and VGA join when they are photographed with their
-// designators (gunbc.design_argument::consumption).
-
 type E4833Identity {
   vendor: Vendor<Hardware>
   model: NonEmptyStr
@@ -47,9 +27,6 @@ data e4833: E4833Identity = E4833Identity {
   standing: TranscribedUncited { read_obligation: "an NVIDIA source naming the E4833 controller carrier, part number 699-14833-0000-000 and PCB 180-14833-DAAA-A00; until then the identifiers are read from the label and PCB print of the held unit, photographed 2026-10-31, the PCB code with its last characters uncertain in that photograph" },
 }
 
-// THE DC INPUT. A barrel jack is named by three things -- the sleeve's inner diameter, the centre pin's
-// diameter, and which contact is positive -- and a plug that fits is named by the same three. Each is
-// read on its own, so a jack can be partly read; a plug is named only from a jack read in full.
 type DcPolarity
   = CentrePositive
   | CentreNegative
@@ -68,8 +45,6 @@ type DcBarrelJack {
   standing: CitedFigureStanding
 }
 
-// J17 "DC IN", the jack at the card's bottom-left corner. The outer diameter is the operator's caliper
-// reading on the held unit (2026-11-05, "the barrel jack is 5.5mm"); the pin and the polarity are owed.
 data e4833_dc_input: DcBarrelJack = DcBarrelJack {
   designator: designator_of(verbatim: "J17"),
   label: "DC IN",
@@ -79,8 +54,6 @@ data e4833_dc_input: DcBarrelJack = DcBarrelJack {
   standing: TranscribedUncited { read_obligation: "NVIDIA's E4833 drawing or specification naming J17's jack; until then the outer diameter is the operator's caliper reading on one unit, 2026-11-05, recorded as 5500 micrometres" },
 }
 
-// The plug that fits a jack, or what is still owed before one can be named. Undetermined carries every
-// unread figure at once, so one bench visit closes all of them.
 type DcPlugRequirement
   = PlugNamed { outer_diameter: Micrometer, pin_diameter: Micrometer, polarity: DcPolarity }
   | PlugUndetermined { owed: List<NonEmptyStr> }
@@ -104,28 +77,16 @@ fn plug_for_dc_input(jack: DcBarrelJack) -> DcPlugRequirement {
   }
 }
 
-// THE CARD'S INTERFACES, AS ITS PRINT AND FITTED PARTS SHOW THEM. Read 2026-11-09 from the operator's
-// photographs of the held unit (product.e4833.unit_a cites each frame), J4 and J5 from the operator's
-// earlier frames, cropped 2026-11-05. A row says what is fitted at a position and what the card's own silkscreen says it is for. It
-// holds no continuity reading: a function the print names is the print's claim, and a position with no
-// print says so rather than being guessed. A pitch is read by caliper or taken from the maker of the
-// part the print names as its mate -- never scaled off a photograph, where a tall housing's parallax
-// makes its positions look wider apart than the board-level parts it is measured against.
-
 type PitchReading
   = PitchOfNamedMate { pitch: Micrometer, mate: NonEmptyStr }
   | PitchUnread { read_obligation: NonEmptyStr }
 
-// How a header refuses a plug turned the wrong way. A position without a pin on one unit is that unit's
-// observation (product.e4833.unit_a), not a key, until a second unit shows the maker left it out.
 type HeaderKey
   = KeyedByShroudNotch
   | NoKeyNeeded
   | NotKeyed
   | KeyUnread { read_obligation: NonEmptyStr }
 
-// Whether walls stand around the pins. Read side-on or from a frame that shows the walls; a white base
-// seen only from above does not say which, so it stays unread.
 type ShroudReading
   = Shrouded
   | OpenPins
@@ -143,9 +104,6 @@ type AutoPowerOn
   = AutoPowerOnEnabled
   | AutoPowerOnDisabled
 
-// What the print beside a position names it for. Each arm is one claim the silkscreen makes; the arms
-// carry only what the print or a fitted part's own marking adds. BmcModule is the print "BMC" at a
-// module socket: a management-controller module, of no stated kind.
 type InterfaceFunction
   = BmcModule
   | DcPowerInput
@@ -199,12 +157,8 @@ data e4833_dc_input_position: E4833Interface = E4833Interface {
 
 data e4833_rs232: E4833Interface = printed(designator: "J2", print: ["RS232"], form: Rj45Jack, function: Rs232Serial)
 
-// J4 is four bare pins on a low white base, seen side-on in the operator's 2026-11-09 video: nothing on it
-// stops a plug going on reversed.
 data e4833_uart: E4833Interface = printed(designator: "J4", print: ["UART"], form: header(rows: 1, positions_per_row: 4, shroud: OpenPins, key: NotKeyed, pitch_obligation: "J4's position pitch by caliper"), function: LogicLevelUart)
 
-// The legend is printed beside J6 with an arrow to it. It was read in full from a seller's photograph of
-// an E4833 of this layout; the held unit's frame shows the same table with the ends of its three cells.
 data e4833_auto_power_on: E4833Interface = E4833Interface {
   designator: designator_of(verbatim: "J6"),
   print: ["Auto Power On", "Open: Enable", "Short: Disable"],
@@ -219,7 +173,6 @@ data e4833_espi: E4833Interface = printed(designator: "J8", print: ["ESPI"], for
 
 data e4833_four_position_key: HeaderKey = KeyUnread { read_obligation: "the housing's latch ramp or polarizing wall, from a side-on frame" }
 
-// J9 to J12 are white four-position parts seen only from above; they look like J4's, which is open pins.
 data e4833_white_header_shroud: ShroudReading = ShroudUnread { read_obligation: "a side-on frame of J9 to J12: from above they look like J4's part, which is four open pins" }
 
 data e4833_j9: E4833Interface = printed(designator: "J9", print: [], form: header(rows: 1, positions_per_row: 4, shroud: e4833_white_header_shroud, key: e4833_four_position_key, pitch_obligation: "J9's pitch by caliper"), function: FunctionUnprinted { read_obligation: "J9 to J11 carry no print beside them; continuity from each position to a part whose pins are known, or an NVIDIA drawing, says what they are" })
@@ -230,9 +183,6 @@ data e4833_j11: E4833Interface = printed(designator: "J11", print: [], form: hea
 
 data e4833_peci: E4833Interface = printed(designator: "J12", print: ["PECI"], form: header(rows: 1, positions_per_row: 4, shroud: e4833_white_header_shroud, key: e4833_four_position_key, pitch_obligation: "J12's pitch by caliper"), function: Peci)
 
-// The M.2 socket's own designator is not printed beside its body. 'J13' is printed between its 'NVMe'
-// print and J9, and each four-position header already has its own designator, so J13 is attributed to
-// the socket by placement; a continuity or drawing reading that names J13 otherwise falsifies the row.
 data e4833_nvme: E4833Interface = E4833Interface {
   designator: designator_of(verbatim: "J13"),
   print: ["NVMe"],
@@ -245,8 +195,6 @@ data e4833_fan1: E4833Interface = printed(designator: "J14", print: ["FAN1"], fo
 
 data e4833_fan2: E4833Interface = printed(designator: "J15", print: ["FAN2"], form: header(rows: 1, positions_per_row: 4, shroud: Shrouded, key: e4833_four_position_key, pitch_obligation: "J15's pitch by caliper"), function: FanHeader { index: 2 })
 
-// The print names Total Phase's Aardvark, so its pitch and its pinout are the Aardvark's and live in
-// extdeps.total_phase.aardvark. That J16 is wired to that pinout is still the print's claim.
 data e4833_aardvark: E4833Interface = E4833Interface {
   designator: designator_of(verbatim: "J16"),
   print: ["Aardvark", "SPI/I2C"],
@@ -288,11 +236,6 @@ data e4833_interfaces: List<E4833Interface> = [
   e4833_ft4222_usb,
 ]
 
-// WHICH TOOL REACHES THE CARD THROUGH A POSITION, AND WHAT MUST BE READ BEFORE IT IS PLUGGED IN. The
-// tool is named by class, from the function the print claims; every unread figure the connection
-// depends on is carried, so one bench visit can close them together. A printed function is never by
-// itself clearance to connect: each arm that lets a tool drive the card carries what must be read first. A position whose function is
-// unread says so rather than being dropped from the list of ways in.
 type HostTool
   = MicroUsbDataCable
   | Rs232ConsoleCable
@@ -338,10 +281,6 @@ fn form_owed(form: InterfaceForm) -> List<NonEmptyStr> {
   }
 }
 
-// The print beside J16 names the Aardvark's assignment; the card has not been checked against it. An
-// adapter drives these positions, and on two of them an Aardvark can put out 5 V, so the print alone
-// never clears the connection: the card's wiring, its logic level and what it does with the two power
-// positions are each owed first.
 data e4833_aardvark_owed: List<NonEmptyStr> = [
   "the card's wiring against the printed assignment, unpowered: positions 2 and 10 to the card's ground, and positions 1, 3, 5, 7, 8 and 9 each to a part on the card's I2C or SPI nets",
   "the voltage J16's signal positions idle at with the card powered, which is the logic level an adapter must match",
@@ -374,8 +313,6 @@ fn host_access(i: E4833Interface) -> HostAccess {
   }
 }
 
-// What the Auto Power On legend says a jumper state means; a position that is not that jumper says
-// nothing.
 fn auto_power_on_when(i: E4833Interface, shorted: Bool) -> AutoPowerOn? {
   match i.function {
     AutoPowerOnJumper { when_open, when_shorted } => if shorted { Present { value: when_shorted } } else { Present { value: when_open } },

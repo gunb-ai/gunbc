@@ -5,18 +5,10 @@ import std.algebra { trim, string_contains }
 import std.optional { Optional, Present, Absent }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-// Cargo [[bin]] targets are NOT hand-listed here. stage0_cargo_toml_repo_path names the manifest file and CargoManifestBinParse owns the typed parser boundary. parse_stage0_cargo_manifest_bins returns authored relative path facts only; gunbc.stage0.stage0_rust_host_observation owns repository-path normalization and the join to revision-addressed Git facts. CargoBin is a source role, never a maintenance disposition.
 type CargoManifestBinParse
   = CargoManifestBinsParsed { authored_relative_paths: List<String> }
   | CargoManifestBinsParseRefused { detail: String }
 
-// THE [[bin]] PATHS OF A CARGO MANIFEST, read line by line over the subset of TOML a [[bin]] table is
-// written in. A `[[bin]]` header opens a table and any other `[` header closes it; blank and `#` lines
-// carry nothing; inside a table every line is `key = value`, and `path` must be a one-line basic string
-// with no escape. A table with no path, a path given twice or in another form, a header line that
-// mentions `bin` but is not exactly `[[bin]]`, a `bin` key in the root table, or a line inside a table
-// that is not `key = value` REFUSES, naming its line. Lines in other tables are not read, so this
-// reader judges only the bin tables, never the rest of the manifest.
 type CargoBinScan {
   in_root: Bool
   open: Bool
@@ -128,7 +120,6 @@ fn cargo_bin_member(st: CargoBinScan, line: String) -> CargoBinScan {
   }
 }
 
-// `"text"` with nothing after it but an optional `#` comment, and no `"` or `\` inside.
 fn cargo_bin_basic_string(value: String) -> Optional<String> {
   match split(s: value, delimiter: "\"") {
     Cons { head: before, tail: Cons { head: inner, tail: Cons { head: after, tail: Empty } } } =>
@@ -145,18 +136,6 @@ data stage0_cargo_toml_repo_path: String = "src/v1/stage0/Cargo.toml"
 
 data stage0_package_root: String = "src/v1/stage0/"
 
-// The package-relative source directory, cited to Cargo's package layout rather than coined.
-// Cargo's default layout puts a package's sources under `src/`, which is why the emitter's own
-// target-relative root (`v1.compiler.emit_rust` `rust_source_root`, from the Rust scaffold's
-// `source_dir`) and this repository-relative segment carry the same characters: they are two
-// projections of one upstream convention, not a nickname for each other. This is the repo-side
-// projection, and it is declared here because it is a fact about where the stage0 PACKAGE lives,
-// which is exactly what this module already owns (`stage0_package_root`,
-// `stage0_cargo_toml_repo_path`).
-//
-// Consumed by gunbc.stage0.stage0_rust_host_observation to address the emitted-population manifest at a
-// revision. Its absence is why an earlier revision spelled "src/" inline at the reading end,
-// which would have been a second, uncited spelling of the emitter's own root.
 data stage0_source_dir_relative_to_package: String = "src/"
 
 data stage0_cargo_bin_paths_observation_ref: DeclarationRef = DeclarationRef {

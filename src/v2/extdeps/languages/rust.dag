@@ -1201,9 +1201,6 @@ fn rust_value_expression_projection() -> TargetValueExpressionProjection {
       close: ^rust_token_rparen,
       separator: ^rust_token_comma
     },
-    // The Rust arm delimiters are its own braces: the then-arm closes with `}` before `else`, the
-    // else-arm opens with `{` after it, and the shape's closing token closes the else-arm. Without
-    // them this row prints `if c { a else b }`, which Rust refuses at PARSING.
     conditional_form: TargetConditionalShape {
       if_token: ^rust_token_kw_if,
       then_token: ^rust_token_lbrace,
@@ -1275,10 +1272,6 @@ fn rust_binop_operator_lex_rules() -> List<LexRule> {
   ]
 }
 
-// A CAST'S CROSSING IS SPELLED AS ITS OPERAND. v2.compiler.infer admits only an Identity or Exact
-// crossing (v2.std.coercion coercion_cast_crossing), so source and target share one representation
-// and Rust needs no conversion; its own `as` would claim a numeric conversion the model did not
-// make.
 fn rust_coerce_operator_realization_row() -> Node {
   target_operator_realization_node(
     operation: canonical_operation_op_coerce(),
@@ -1286,9 +1279,6 @@ fn rust_coerce_operator_realization_row() -> Node {
   )
 }
 
-// Rust's spelling of std.primitives contracts. The string_length row mirrored the frozen v1's hand-authored bridge registry (today the identity-keyed `rust_host_bridge_shapes`) (callee = bridge_name,
-// shared-reference prefix = passes_by_ref, handle wrap = wraps_result). Their retirement is the rostered standing deficit
-// gunbc.guarantee_stall rust_primitive_rows_hand_spelled_from_the_seed_stall; the differential witness covers them meanwhile.
 fn rust_primitive_by_shared_reference_row(head: Symbol) -> TargetPrimitiveRealization {
   TargetPrimitiveRealization {
     primitive: primitive_contract_declaration_ref(head: head),
@@ -1302,8 +1292,6 @@ fn rust_primitive_by_shared_reference_row(head: Symbol) -> TargetPrimitiveRealiz
   }
 }
 
-// A method-call primitive: the first call argument is the receiver (parenthesized by the emitter, so any receiver
-// expression binds), the rest are `arguments`.
 fn rust_primitive_method_row(head: Symbol, arguments: List<TargetPrimitiveArgument>) -> TargetPrimitiveRealization {
   TargetPrimitiveRealization {
     primitive: primitive_contract_declaration_ref(head: head),
@@ -1317,14 +1305,6 @@ fn rust_primitive_unlabeled_argument(passing: TargetPrimitiveArgumentPassing) ->
   TargetPrimitiveArgument { passing: passing }
 }
 
-// The primitives the Swift Protocol closure reaches. string_length and join mirror the seed's bridge inventory and
-// rust_simple_method_specs and are backed by the differential witness. to_string does NOT: it is transcribed from the
-// free-call to_string arm of v1.compiler.emit_rust, which no table exposes, so the differential witness cannot cover
-// it. Its backing is the emitted-text claim in v2.test.claim.emit.rust_primitive_realization_emit plus the rustc
-// receipt recorded in that file. map has NO row on purpose: the std.primitives map contract is receiver-polymorphic
-// (Optional and List), the seed picks `(recv).map(f)` for an Optional receiver and an iterator chain for a List, and a
-// row carries no receiver type, so one method-call row would emit uncompilable Rust (E0599) for a Vec. Absent, map
-// refuses typed as missing; it returns when a row can state its receiver type.
 fn rust_primitive_realization_rows() -> List<TargetPrimitiveRealization> {
   [
     rust_primitive_by_shared_reference_row(head: ^string_length),
@@ -1379,12 +1359,6 @@ fn rust_add_block_close() -> List<ConcreteSyntaxToken> {
   ]
 }
 
-// RUST OWNS RUST'S SIGNATURE ORDER, DECLARED AS ROWS: keyword first, NAME colon TYPE
-// parameters separated by commas, a return arrow, and a brace close. None of that is
-// visible to the compiler, which reads these rows through the shared fold in
-// v2.std.compilers.target_model and holds no Rust arm. The rows replace a fn value:
-// a TargetModel is now a pure content value, which is what lets the required floor
-// share one evaluation of it across claim frames.
 data rust_produced_decl_render_rows: ProducedDeclRenderRows = ProducedDeclRenderRows {
   signature: [
     ProducedSignatureFixed { token_class: ^rust_token_kw_fn },
@@ -1414,9 +1388,6 @@ data rust_produced_decl_render_rows: ProducedDeclRenderRows = ProducedDeclRender
   function_type_realizations: rust_function_type_realization_rows
 }
 
-// THE PARENTHESIZED Fn BOUND, `Fn(A, B) -> R` -- The Rust Reference, "Trait and lifetime bounds"
-// (TypeBound / TraitBound) and core::ops::Fn: the parenthesized argument list is the sugar for
-// `Fn<(A, B), Output = R>`. Both realization rows spell their function type through it.
 data rust_fn_trait_sugar: FunctionTypeSugarRows = FunctionTypeSugarRows {
   params_open: ^rust_token_lparen,
   param_separator: ^rust_token_comma,
@@ -1424,25 +1395,6 @@ data rust_fn_trait_sugar: FunctionTypeSugarRows = FunctionTypeSugarRows {
   arrow: ^rust_token_arrow
 }
 
-// THE SPELLING OF EACH CANDIDATE REALIZATION OF A FUNCTION-TYPED VALUE. What Rust states about the
-// two forms -- `impl Fn` admitted at a function's return and refused at an Fn bound's return
-// (E0562), `Box<dyn Fn>` admitted everywhere at one allocation and a vtable call -- is
-// extdeps.languages.rust.function_type_forms, cited there; this row says only how each is written.
-// A boxed type demands a boxed value, so Box's value_open is `Box::new(`; and a returned closure
-// outlives the frame whose bindings it captures, so both rows `move` them ("Closure expressions",
-// expr.closure; without it rustc 1.93 refuses E0373 "closure may outlive the current function").
-//
-// WHICH ROW STANDS AT WHICH POSITION IS A SELECTION, NOT A PICK MADE HERE. It is executed by
-// gunbc.rust_function_type_selection over std.decision select_realization, each row's
-// `realization` names the candidate that selection returns, and
-// test.claim.rust_function_type_selection_witness executes the selection and pins these rows to its
-// SelectedWithin receipt. At an Fn bound's return E0562 is a hard constraint excluding impl before
-// Pareto, so Box is selected by construction; at a function item's return both are admitted, neither
-// dominates, and the stated policy prefers impl.
-// DIVERGENCE, STATED: the selection runs offline and this row carries its winner, instead of the
-// emitter selecting per signature. TRIGGER (the capability): the self-emitted target_model can
-// consume std.decision -- then the emitter calls select_realization itself and these rows reduce
-// to the candidate field.
 data rust_function_type_realization_rows: List<FunctionTypeRealizationRow> = [
   FunctionTypeRealizationRow {
     position: FunctionTypeAtItemReturn,
@@ -1542,23 +1494,6 @@ fn rust_collection_representation_parameters() -> Map<Symbol, TargetRepresentati
   )
 }
 
-// THE SOLE AUTHORITY CONNECTING RUST'S CLOSED CAPABILITY ALPHABET TO THE OPEN INTERFACE KEY SPACE.
-// Three declarations carry this concept and each has exactly one home: TargetCapabilityKey, the
-// open Symbol brand that unrelated modules share, in v2.std.compilers.target_model; RustCapability,
-// the closed alphabet that keeps rust_trait_derive_spelling total by exhaustive match, in
-// extdeps.languages.rust.capabilities; and this bridge. WHY A BRIDGE RATHER THAN LITERALS: an
-// earlier revision of this migration deleted it, because after parameterizing the std predicate on
-// the carrier NOTHING CALLED IT -- the seed path speaks the alphabet end to end and v2 spelled its
-// keys as caret literals directly. That reading was wrong and the deletion was the section 3 fork
-// wearing the costume of a removed dead function: with no bridge, RustClone and the literal caret
-// target_capability_clone corresponded ONLY BY MATCHING SPELLING, with no authority enforcing it
-// and nothing that would refuse if they diverged. The correspondence is a fact and facts need one
-// home. THE BRIDGE LIVES IN v2 rather than beside the alphabet because it names
-// TargetCapabilityKey, and extdeps.languages.rust.capabilities is inside the src/v1 regen import
-// closure, which cannot reach src/v2 -- see the closure invariant in std.trait_derive_shape
-// trait_derive_shape_note. It is exhaustive over RustCapability with no wildcard, so a seventeenth
-// capability is a hard diagnostic here rather than a silently unbridged key.
-
 fn rust_capability_key(c: RustCapability) -> TargetCapabilityKey {
   match c {
     RustDebug => ^target_capability_debug
@@ -1597,13 +1532,6 @@ fn rust_single_parameter_supplemental_generic_bound_requirements(
   )
 }
 
-// A single required-parameter's requirement-set as it stands in an in-progress contract map,
-// defaulting to empty when the derive_trait has no entry yet (first row for that trait) --
-// the read half of the merge, so a second row for a derive_trait already carrying one
-// required trait ADDS to that set rather than the map_insert-at-the-outer-map overwrite that
-// insert_with_requirements alone would produce (needed once a derive_trait's supplemental
-// bound has more than one required trait, e.g. BTreeSet's Serialize/Deserialize needing both
-// Ord and Clone from one upstream im::OrdSet impl).
 fn rust_collection_supplemental_generic_bound_requirement_set_for_param(
   requirements: Map<Symbol, TargetDeriveSupplementalGenericBoundRequirementSet>,
   representation_parameter: Symbol
@@ -1614,12 +1542,6 @@ fn rust_collection_supplemental_generic_bound_requirement_set_for_param(
   }
 }
 
-// Folds one RustVecSupplementalGenericBoundRow into an in-progress contract map, merging into
-// whatever requirement set the row's derive_trait already carries rather than replacing it --
-// the single merge point both rust_vec_supplemental_generic_bound_contracts and
-// rust_btree_set_supplemental_generic_bound_contracts fold over, so a derive_trait needing N
-// required traits is N rows in the shared derive_contracts.dag row list, never a bespoke
-// per-collection accumulator.
 fn rust_collection_supplemental_generic_bound_contracts_merge_row(
   contracts: Map<TargetCapabilityKey, TargetDeriveSupplementalGenericBoundContractAuthority>,
   row: RustVecSupplementalGenericBoundRow
@@ -1651,11 +1573,6 @@ fn rust_collection_supplemental_generic_bound_contracts_merge_row(
   )
 }
 
-// The trait -> supplemental-bound FACTS live once, dag-rooted, in
-// extdeps.languages.rust.derive_contracts rust_vec_freemonoid_supplemental_generic_bound_rows
-// (readable from both the regen pool and this tree); this fn only lifts them into the
-// target_model-typed contract map. Clone's requirement-free entry stays here because the shared
-// rows deliberately carry no Clone row (derive(Clone)'s conditional impl needs no supplement).
 fn rust_vec_supplemental_generic_bound_contracts() -> Map<TargetCapabilityKey, TargetDeriveSupplementalGenericBoundContractAuthority> {
   let from_rows = fold_list(
     xs: rust_vec_freemonoid_supplemental_generic_bound_rows,
@@ -1671,13 +1588,6 @@ fn rust_vec_supplemental_generic_bound_contracts() -> Map<TargetCapabilityKey, T
   )
 }
 
-// The Debug/PartialEq/Serialize/Deserialize -> Ord/Clone supplemental-bound FACTS live once,
-// dag-rooted, in extdeps.languages.rust.derive_contracts rust_btree_set_supplemental_generic_bound_rows
-// (readable from both the regen pool and this tree, and consumed by v1's seed emitter for the
-// same facts); this fn only lifts them into the target_model-typed contract map, folded through
-// rust_collection_supplemental_generic_bound_contracts_merge_row exactly as
-// rust_vec_supplemental_generic_bound_contracts is, since Serialize and Deserialize each carry
-// two rows (Ord and Clone) that must merge into one requirement set rather than overwrite.
 fn rust_btree_set_supplemental_generic_bound_contracts() -> Map<TargetCapabilityKey, TargetDeriveSupplementalGenericBoundContractAuthority> {
   let from_rows = fold_list(
     xs: rust_btree_set_supplemental_generic_bound_rows,
@@ -2125,25 +2035,10 @@ fn rust_target_model_bundle_core() -> Node {
 }
 }
 
-// Rust's item visibility keyword, declared here because the SPELLING is a Rust fact, and
-// deliberately NOT appended to rust_production_lex_rules: whether an emitted item is visible
-// outside its module is a property of the crate boundary the emission lands in, so the
-// selection belongs to the target profile that owns that boundary. The language source spells
-// no visibility at all.
 fn rust_visibility_public_lex_rule() -> LexRule {
   rust_lex_rule(token_class: ^rust_token_kw_pub, text: "pub ")
 }
 
-// THE ^dag_binding_type_int ROW IS THE SPELLING ONE EMISSION ROUTE READS, NOT RUST'S REALIZATION
-// OF THE LANGUAGE'S Int. Rust's representation authority for a type atom is
-// rust_target_atom_realization_catalog; the produced-declaration type-reference route does not
-// consult it and renders this map instead, which makes this row a second and weaker home for a
-// fact that catalog owns (the duplicate `bool` spelling is the same fork seen from the other
-// side). Until produced-declaration type references resolve through TargetAtomRealization, an
-// emission boundary needing a different spelling overlays this map rather than re-spelling it
-// here (v2.compiler.self_host.stage0_production_target, whose crate ABI is spelled i64), and the
-// map is left byte-for-byte as it was so that every claim already sharing an evaluation of it
-// keeps sharing the same one: a profile's delta belongs to the profile.
 fn rust_binding_spellings() -> Map<Symbol, String> {
   let m0 = map_insert(empty_map(), ^rust_binding_fn_add, "add")
   let ma2 = map_insert(m0, ^rust_binding_fn_add2, "add2")
@@ -2176,35 +2071,12 @@ fn rust_emit_host_runtime_primitive_type_node() -> Node {
   }
 }
 
-// Toolchain pin materialized into every emitted cargo workspace (fleet incident 2026-07-22: runners
-// with no rustup default refuse cargo builds in $RUNNER_TOOL_CACHE workspaces — the repo checkout
-// builds only because rust-toolchain.toml is present there; srv1 masked this via a hand-set
-// default). The channel literal mirrors the sole in-repo authority rust-toolchain.toml;
-// dissolve-on: the emitter derives this row from that file instead of a mirrored literal.
-
 data rust_emit_host_toolchain_pin: String = "[toolchain]\nchannel = \"1.93.0\"\n"
-
-// The emitted crate declares its lint envelope in its own manifest (CI2-0, 2026-08-08): the Rust
-// TargetMatchShape wraps every match scrutinee in parens because a struct-literal scrutinee
-// REQUIRES them (rust_variant_construct), while a bare-identifier scrutinee makes the same parens
-// the warn-by-default unused_parens lint — and floor runners whose admitted build env denies
-// warnings turned that lint into a deterministic cold-build refusal (cargo exit 101; four days of
-// counted interpreter fallback, receipt docs/plans/ci2-native-cutover-reobservation.md). One shape
-// cannot serve both scrutinee forms without conditional grouping, so until the match shape models
-// scrutinee grouping structurally, the generated crate pins the specific lint to allow — the cargo
-// lints table is per-lint and a specific level beats the RUSTFLAGS warnings-group deny, proven by
-// execution both ways. Precedent: stage0's crate-wide clippy allow. Deliberately NOT
-// allow(warnings): every other lint class stays live so a real defect in emitted code still
-// surfaces. Dissolve-on: TargetMatchShape scrutinee grouping becomes conditional on the scrutinee's
-// structural form (grouping only where the target grammar requires it), at which point the emitted
-// code is lint-clean and this table entry deletes.
 
 data rust_emit_host_cargo_manifest: String = "[package]\nname = \"gunbc_emit_host\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n[lints.rust]\nunused_parens = \"allow\"\n\n[[bin]]\nname = \"emit_host\"\npath = \"src/main.rs\"\n"
 
 data rust_emit_host_main_suffix: String = "\n\nfn main() { let value = add(2, 3); let bytes = [0u8, (value & 0xff) as u8, ((value >> 8) & 0xff) as u8, ((value >> 16) & 0xff) as u8, ((value >> 24) & 0xff) as u8]; let _ = std::io::Write::write_all(&mut std::io::stdout(), &bytes); }\n"
 
-// The ambient variables this target's emitted program may see; see v2.std.host_transport
-// HostBuildEnvironment. Toolchain LOCATIONS only -- no flag carrier.
 fn rust_host_build_environment() -> HostBuildEnvironment {
   HostBuildEnvironment { ambient_names: concat(host_process_location_names(), ["CARGO_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN"]) }
 }
@@ -2245,13 +2117,8 @@ fn rust_host_transport_descriptor_with_main(manifest: String, main_suffix: Strin
   }
 }
 
-// The semantic-decl route derives serde::Serialize/Deserialize on a record (record_derive_traits_heap), so a
-// program holding its output needs the serde crate; the plain driver manifest declares no dependency.
 data rust_emit_host_serde_cargo_manifest: String = "[package]\nname = \"gunbc_emit_host\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n[dependencies]\nserde = { version = \"1.0.228\", features = [\"derive\"] }\n\n[lints.rust]\nunused_parens = \"allow\"\n\n[[bin]]\nname = \"emit_host\"\npath = \"src/main.rs\"\n"
 
-// The type-declaration smoke driver: the emitted structure is built, its associated constant is read through
-// the `impl` the member row printed, and the verdict leaves as the five-byte runtime value. The fault driver
-// compares the constant against a wrong text, so a build that ignored the member would still be told apart.
 data rust_emit_host_member_decl_main_suffix: String = "\n\nfn main() { let p = Point { x: 2 }; let ok = p.x == 2 && Point::VERSION == \"V1\"; let bytes = [0u8, if ok { 5u8 } else { 4u8 }, 0, 0, 0]; let _ = std::io::Write::write_all(&mut std::io::stdout(), &bytes); }\n"
 
 data rust_emit_host_member_decl_inject_fault_main_suffix: String = "\n\nfn main() { let p = Point { x: 2 }; let ok = p.x == 2 && Point::VERSION == \"V2\"; let bytes = [0u8, if ok { 5u8 } else { 4u8 }, 0, 0, 0]; let _ = std::io::Write::write_all(&mut std::io::stdout(), &bytes); }\n"
@@ -2311,14 +2178,6 @@ data rust_target_atom_realization_symbol: TargetAtomRealization = TargetAtomReal
   display_name: ^symbol_kernel_type_atom
 }
 
-// HOST TEXT'S RUST REALIZATION, keyed on the kernel host-text carrier (v2.std.node host_text_type_node, the
-// roster row of v2.extdeps.languages.dag dag_kernel_value_type_roster that std.host_text HostText and
-// v2.std.node String both name) and on nothing else. The lookup is by the carrier node's content hash, so a
-// String declaration the author reaches (v2.std.text String, the structural FreeMonoid<Char>) is a different
-// node and does not match: representation is decided by declaration identity, never the spelling. Rust's
-// owned host text is `String` (the same surface symbol the Symbol row's type form names). The value form is
-// the target's string-literal template; emitting a string literal expression is a separate engine
-// obligation (rust_literal_emit_string_refusal_note), not claimed here.
 data rust_target_atom_realization_host_text: TargetAtomRealization = TargetAtomRealization {
   source_carrier: host_text_type_node(),
   target_model: rust_target_model_staging(),
@@ -2372,14 +2231,6 @@ data rust_target_function_signature_realization_catalog: List<TargetFunctionSign
   rust_target_function_signature_realization_symbol_return
 ]
 
-// HOW RUST REALIZES A WHERE-REFINEMENT DECLARATION: a TRANSPARENT ALIAS, `type Pos = i32;`. A refinement
-// restricts its carrier and adds no representation -- the predicate is discharged where a value crosses
-// into it (v2.compiler.refinement_discharge), and a crossing back to the carrier is realized as the
-// operand unchanged -- so the target names the carrier's own representation under the refinement's
-// name, and neither adds nor drops behaviour. A newtype would add construction and projection the source
-// never selected; emitting nothing would leave the refinement's uses naming a type that does not exist.
-// The row names the four token classes; the carrier's spelling is not here -- it is the carrier type's
-// own realization (v2.compiler.emit_produced produced_type_binding).
 fn rust_refinement_token_class_node(id: Symbol) -> Node {
   Node {
     kind: TypeNode { connective: Atom { identity: id } },
@@ -2438,11 +2289,6 @@ fn rust_target_model() -> TargetModel {
   }
 }
 
-// `LexPattern` declares `LiteralPattern { text: v2.std.text.String }` -- the QUALIFIED spelling, so
-// the field is the free-monoid char list on purpose, not the target's native string. The constructor
-// in `v2.std.compilers.lexing` converts with `chars` when it builds one from a fragment; this one
-// took an ordinary string and handed it over unconverted, which rustc answered as a carrier mismatch
-// at the field rather than at the missing conversion.
 fn rust_lex_rule(token_class: Symbol, text: String) -> LexRule {
   TokenRule {
     token_class: token_class,
@@ -2464,24 +2310,6 @@ fn rust_ident_lex_rule() -> LexRule {
   }
 }
 
-// RUST'S MATCH FORM, SPELLED: the keyword and the fat arrow. These are Rust's own spellings for Rust's
-// own match form -- the arm shape that selects them is already a Rust row (rust_type_expression_projection's
-// `match_token: ^rust_token_unwired_match`, `fat_arrow: ^rust_token_unwired_fat_arrow`) -- and they were
-// homed instead as a property of ONE target profile, `rust_staging_match_additional_lex_rules`. The
-// production boundary therefore could not spell a match at all: `rust_target_model()` lexes with
-// `rust_production_lex_rules()` = fn_add ++ value-expression families, which has `true`, `false` and `,`
-// and no rule for either row, so every emitted match refused with
-// `target_lex_rule_literal_not_found @ <synthetic node occurrence "rust_token_unwired_match">` (measured
-// 2026-12-13, roadmap node native-test-verdict-realization first slice, at rev fc295082cda with the kept
-// generation-one door; the refusal is the target's, not inference's -- v2.compiler.infer's literal arm
-// family accepts a match over a kernel Bool and hands it to a target that cannot spell it). That was the
-// earliest unjustified boundary on the emit path for such a match: not the arm's meaning, not the scrutinee's
-// type, a missing row in the census that reads the arm's own shape.
-//
-// The rows have ONE home here and every profile reads it, so a profile may differ in what it ADDS to the
-// census and never in whether Rust's match is spellable (gunbc.design_argument::single_authority). The order
-// a census lists its rules is load-bearing (`lex_rule_fixed_spelling`: the first rule for a class wins), so
-// each profile appends these rather than re-spelling the list.
 fn rust_match_form_lex_rules() -> List<LexRule> {
   [
     rust_lex_rule(token_class: ^rust_token_unwired_match, text: "match "),
@@ -2489,8 +2317,6 @@ fn rust_match_form_lex_rules() -> List<LexRule> {
   ]
 }
 
-// The staging profile adds the bool literals beside the match form because its census reaches no further
-// than fn_add otherwise; the match-form rows are READ, not restated.
 fn rust_staging_match_additional_lex_rules() -> List<LexRule> {
   list_append(
     left: rust_match_form_lex_rules(),
@@ -2515,13 +2341,6 @@ fn rust_staging_lex() -> LexRules {
   ModeledLexRules { root: rust_staging_lex_rules() }
 }
 
-// Spellings for the value-expression families whose shapes are already
-// self-closing, so the production target can serialize them without a
-// hand-authored declaration scaffold supplying their punctuation.
-// closure_nop is deliberately empty: TargetClosureShape requires an `open`
-// between the leading pipe and the parameters, and Rust writes nothing there.
-// Every spelling below was fixed by compiling the composed text with rustc
-// before it was written here, not by reading it back off the emitter.
 fn rust_value_expression_family_lex_rules() -> List<LexRule> {
   [
     rust_lex_rule(token_class: ^rust_token_closure_pipe, text: "|"),
@@ -2575,17 +2394,6 @@ fn rust_fn_add_lex_rules() -> LexRuleSet {
   }
 }
 
-// Production lex = the fn_add base plus the value-expression family spellings.
-// These are deliberately NOT appended to rust_fn_add_lex_rules, which is the
-// shared PREFIX of every other Rust rule set. Because lookup is first-match-wins
-// over the appended list, a spelling added to that prefix silently overrides any
-// set that re-spells the same class further down -- and three of these classes are
-// re-spelled downstream for a different PURPOSE, not by accident:
-// rust_extended_lex_rules is an ingestion set carrying whitespace trivia, so it
-// spells kw_let "let", equal "=" and semicolon ";" as bare lexemes and lets trivia
-// carry the spacing, while emission has no trivia pass and must bake the spacing in.
-// Adding the emission spellings to the shared prefix would have re-spelled the
-// INGEST lexer's tokens, and the loop and type-alias fixtures' semicolon with it.
 fn rust_production_lex_rules() -> LexRuleSet {
   LexRuleSet {
     rules: list_append(
@@ -3072,10 +2880,6 @@ fn rust_semantic_decl_surface_projection() -> TargetSemanticDeclSurfaceProjectio
   }
 }
 
-// Rust serializes enums and structs through ONE profile, so the two fields below are two
-// demands on a single computation identity whose least common ancestor is this call.
-// Carried once rather than re-derived per field: the two spellings said the same thing
-// twice and the evaluator believed them, building the whole profile bundle twice.
 fn rust_semantic_decl_emission_bundle_node() -> Node {
   let serialize_profile = rust_semantic_decl_serialize_profile_bundle_node()
   semantic_decl_emission_bundle(
@@ -3110,8 +2914,6 @@ fn rust_enum_general_decl_structural_target_model() -> TargetModel {
   }
 }
 
-// A DECLARATION'S LEADING IMPORTS: `use path;` lines ahead of the derive attribute, in the same emission. The list is
-// nullable (the nil terminator of an empty import list derives nothing), so a declaration without imports is unchanged.
 fn rust_decl_header_productions() -> List<FormalProduction> {
   [
     grammar_formal_production(
@@ -3167,8 +2969,6 @@ fn rust_struct_general_decl_top_productions() -> List<FormalProduction> {
         grammar_formal_nonterminal_occurrence(identity: ^rust_decl_field_block)
       ]
     ),
-    // A structure's constants live in an inherent `impl` of the same name, in the SAME emission: the owner
-    // name is a surface atom, so the type and its impl are one printed unit (no caller concatenation).
     grammar_formal_production(
       lhs: ^rust_decl_struct,
       rhs: [
@@ -3354,10 +3154,6 @@ fn rust_catalog_surface_symbol(sym: Symbol) -> Bool {
     rust_noninteger_catalog_surface_symbol(sym: sym)
 }
 
-// The token-class membership map for rust_fn_add_lex_rules(), built ONCE and read by key: the
-// membership of a class is a pure function of this module-literal rule set, so per-query
-// rebuilds of the set and linear scans of it were authored duplication (gunbc.design_argument::minimize_redundancy,
-// gunbc.recurring_failure_mode.nested_membership_scan_where_a_map_primitive_exists).
 data rust_fn_add_lex_token_class_membership: Map<Symbol, Bool> = lex_rule_set_token_class_map(rules: rust_fn_add_lex_rules())
 
 fn rust_fn_add_lex_token_symbol(sym: Symbol) -> Bool {
@@ -4653,10 +4449,6 @@ fn rust_grammar() -> ParseGrammar {
   ModeledGrammar { root: rust_grammar_root() }
 }
 
-// The token-class membership map for rust_lex_rules(), built ONCE and read by key: the
-// membership of a class is a pure function of this module-literal rule set, so per-query
-// rebuilds of the set and linear scans of it were authored duplication (gunbc.design_argument::minimize_redundancy,
-// gunbc.recurring_failure_mode.nested_membership_scan_where_a_map_primitive_exists).
 data rust_lex_token_class_membership: Map<Symbol, Bool> = lex_rule_set_token_class_map(rules: rust_lex_rules())
 
 fn rust_canonical_symbols() -> PointwisePower<Symbol> {
@@ -4734,14 +4526,6 @@ fn rust_type_expression_projection() -> TargetTypeExpressionProjection {
   }
 }
 
-// A CORPUS DECLARATION REFERENCE IS SPELLED AS A CRATE-ROOTED PATH: `crate::<module>::<name>`, with
-// the .dag module's dotted segments joined by `_` into one Rust module identifier. `crate` and `::`
-// are Rust's (The Rust Reference, Paths: `crate` names the crate root, `::` is the path separator);
-// the `_` joining is the layout the seed's emission realizes one Rust module per .dag module
-// under (v1.compiler.emit_core_support module_to_filename), stated here so that a reference this
-// projection spells lands on the same module the seed emits the declaration into. Always crate-rooted
-// rather than bare-when-same-module: a fully qualified path is valid at every use site, so the
-// spelling carries no dependence on where the reference sits.
 fn rust_declaration_reference_form() -> DeclarationReferenceForm {
   ModuleScopedPath {
     root_text: "crate",
@@ -5236,8 +5020,6 @@ fn rust_sg2_binary_fn_source_type_node() -> Node {
   )
 }
 
-// THE RETIRED POSITIONAL-TYPES ARROW [x, y], built by hand because it has no producer: no domain
-// binders and no order edge. Program P's control that such an Arrow refuses at projection.
 fn rust_sg2_arrow_malformed_source_type_node() -> Node {
   Node {
     kind: TypeNode { connective: Arrow },
