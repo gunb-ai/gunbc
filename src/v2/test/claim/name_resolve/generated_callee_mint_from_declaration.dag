@@ -1,16 +1,5 @@
 module v2.test.claim.name_resolve.generated_callee_mint_from_declaration
 
-// THE GENERATED CALLEE IS MINTED FROM THE DECLARATION, NOT FROM A RE-SPELLED RENDERING (node
-// declaration-identity-switchover, leaf 'generated references carry it', one-site plan P5 approved
-// by manager msg_c5f0e860 b). v2.compiler.body_lowering_fold.body_lower_caret_application mints its
-// generated callee through v2.std.qualified_name.qualified_name_from_decl_ref(ref:
-// projection_row.declaration) -- the one producer canonical_introduction_reference fed by the
-// declaration reference itself. The retired shape was an inline concat-then-split:
-// qualified_name_from_dotted_string(concat(module_path, ".", decl_name)), which re-fused a
-// declaration whose NAME contains the delimiter with a differently segmented homonym BEFORE the
-// mint, so the minted carrier could name the wrong declaration. These cells hold the discriminator
-// the manager approved (probe.a + b.c vs probe.a.b + c) at the mint authority, pin the real
-// discriminant row, and carry the retired shape inside the accepted cell as the RED transport.
 
 fn gcpm_ref(module_path: String, decl_name: String) -> std.decl_ref.DeclarationRef {
   std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name)
@@ -20,7 +9,6 @@ fn gcpm_mint(ref: std.decl_ref.DeclarationRef) -> v2.std.qualified_name.Qualifie
   v2.std.qualified_name.qualified_name_from_decl_ref(ref: ref)
 }
 
-// THE RETIRED SHAPE, kept as data inside the witness: what the call site computed before the leaf.
 fn gcpm_retired_concat(ref: std.decl_ref.DeclarationRef) -> v2.std.qualified_name.QualifiedName {
   v2.std.qualified_name.qualified_name_from_dotted_string(
     dotted: concat(ref.module_path as String, ".", ref.decl_name as String)
@@ -31,16 +19,10 @@ fn gcpm_path(segments: List<String>) -> v2.std.qualified_name.QualifiedName {
   v2.std.qualified_name.qualified_name_from_string_segments(segments: segments)
 }
 
-// CELL 1: the name is minted FROM THE DECLARATION -- a decl_name containing the delimiter stays ONE
-// symbol; the carried path is exactly the module segments plus the whole name.
 fn gcpm_the_name_is_minted_from_the_declaration_holds() -> Bool {
   gcpm_mint(ref: gcpm_ref("probe.a", "b.c")) == gcpm_path(["probe", "a", "b.c"])
 }
 
-// CELL 2 (THE DISCRIMINATOR + RED TRANSPORT, executed both ways in one accepted cell): the two
-// rows (module "probe.a", name "b.c") and (module "probe.a.b", name "c") mint APART through the
-// declaration authority, while the RETIRED concat-then-split answers them EQUAL -- the fusion that
-// made the old mint identity-through-text. Restoring the retired shape makes this cell refuse.
 fn gcpm_differently_segmented_homonyms_mint_apart_holds() -> Bool {
   let r1 = gcpm_ref("probe.a", "b.c")
   let r2 = gcpm_ref("probe.a.b", "c")
@@ -48,10 +30,6 @@ fn gcpm_differently_segmented_homonyms_mint_apart_holds() -> Bool {
     && gcpm_retired_concat(ref: r1) == gcpm_retired_concat(ref: r2)
 }
 
-// CELL 3 (THE REAL ROW, no regression): the caret sugar's actual row -- std.primitive_projection's
-// discriminant row (dag/std/primitive_projection.dag:263) -- mints the same path the fold emitted
-// before: [std, reflection, discriminant]. The swap changes the mint's SOURCE, never this row's
-// answer.
 fn gcpm_the_discriminant_row_mints_unchanged_holds() -> Bool {
   match std.primitive_projection.primitive_projection_row_for_primitive(std.primitive_projection.primitive_discriminant) {
     Present { value: row } => gcpm_mint(ref: row.declaration) == gcpm_path(["std", "reflection", "discriminant"])
@@ -59,8 +37,6 @@ fn gcpm_the_discriminant_row_mints_unchanged_holds() -> Bool {
   }
 }
 
-// RUN-ROUTE LEGS for the three cells (claim route adjudicates the test fns; these exist so the same
-// verdicts run cell-by-cell on the run route, per manager msg_06eddd86 practice).
 
 fn gcpm_the_name_is_minted_from_the_declaration_leg() -> std.process.ProcessExit {
   if gcpm_the_name_is_minted_from_the_declaration_holds() {
@@ -86,7 +62,6 @@ fn gcpm_the_discriminant_row_mints_unchanged_leg() -> std.process.ProcessExit {
   }
 }
 
-// CLAIMS: the three cells, adjudicated by the claim route.
 
 test fn gcpm_the_name_is_minted_from_the_declaration() -> Bool { gcpm_the_name_is_minted_from_the_declaration_holds() }
 test fn gcpm_differently_segmented_homonyms_mint_apart() -> Bool { gcpm_differently_segmented_homonyms_mint_apart_holds() }
