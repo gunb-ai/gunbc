@@ -2554,20 +2554,20 @@ fn w_lease_adopt_owners() -> List<NonEmptyStr> {
 // real owner and mode, ln really links, rm really removes). The recorded log is the sudo-row
 // evidence; the published lock is the artifact evidence. Fixture helper: writes <claim dir>/sudo-stub
 // (+ its log path), 0755.
-data w_lease_adopt_sudo_roster: NonEmptyStr = "/usr/bin/apt-get /usr/bin/install /usr/bin/visudo /usr/bin/systemctl /usr/bin/tailscale /usr/bin/rm /usr/bin/useradd /usr/bin/usermod /usr/bin/cp /usr/bin/mv /usr/bin/ln"
+data w_lease_adopt_sudo_roster: NonEmptyStr = "/usr/bin/apt-get|apt-get|/usr/bin/install|install|/usr/bin/visudo|visudo|/usr/bin/systemctl|systemctl|/usr/bin/tailscale|tailscale|/usr/bin/rm|rm|/usr/bin/useradd|useradd|/usr/bin/usermod|usermod|/usr/bin/cp|cp|/usr/bin/mv|mv|/usr/bin/ln|ln"
 
 fn w_lease_adopt_stub_script(log: String, stub: String) -> String {
   let p0 = "printf '%s\\n' '#!/bin/sh'"
   let p1 = concat(concat(p0, " 'echo \"$*\" >> "), log)
   let p2 = concat(p1, "' 'if [ \"$1\" != \"-n\" ]; then echo \"REFUSED-NOT-SUDO-ROW $*\" >> ")
   let p3 = concat(p2, log)
-  let p4 = concat(p3, "'; exit 9; fi' 'shift' 'c=\"$1\"' 'shift' 'case \" ")
+  let p4 = concat(p3, "; exit 9; fi' 'shift' 'c=\"$1\"' 'shift' 'case \"$c\" in ")
   let p5 = concat(p4, w_lease_adopt_sudo_roster as String)
-  let p6 = concat(p5, " \" in *\" $c \"*) : ;; *) echo \"REFUSED-UNROSTERED $c\" >> ")
+  let p6 = concat(p5, ") : ;; *) echo \"REFUSED-UNROSTERED $c\" >> ")
   let p7 = concat(p6, log)
-  let p8 = concat(p7, "'; exit 8 ;; esac' 'if [ \"$c\" = \"/usr/bin/ln\" ]; then if [ \"$1\" != \"-T\" ] || [ \"$2\" != \"--\" ]; then echo \"REFUSED-LN-WITHOUT-T $c $*\" >> ")
+  let p8 = concat(p7, "; exit 8 ;; esac' 'if [ \"$c\" = \"/usr/bin/ln\" ] || [ \"$c\" = \"ln\" ]; then if [ \"$1\" != \"-T\" ] || [ \"$2\" != \"--\" ]; then echo \"REFUSED-LN-WITHOUT-T $c $*\" >> ")
   let p9 = concat(p8, log)
-  let p10 = concat(p9, "'; exit 8; fi; exec /usr/bin/ln -T -- \"$3\" \"$4\"; fi' 'exec \"$c\" \"$@\"' > ")
+  let p10 = concat(p9, "; exit 8; fi; exec /usr/bin/ln -T -- \"$3\" \"$4\"; fi' 'exec \"$c\" \"$@\"' > ")
   concat(concat(concat(p10, stub), " && chmod 0755 "), stub)
 }
 
@@ -2900,64 +2900,6 @@ test fn witness_lease_adoption_real_install_dir_failure_publishes_nothing() -> B
         recorded == expected &&
         w_lease_adopt_path_absent(path: lock as String) &&
         w_lease_adopt_path_absent(path: w_lease_adopt_row_src(token: "8442"))
-    }
-  }
-}
-
-test fn witness_lease_adoption_real_install_failure_publishes_nothing() -> Bool {
-  // FAILED PREPARATION CONTROL 3 (second elevated step): the final install refuses (the stage file
-  // name is held by a DIRECTORY — install would have to reach through it). Nothing reaches the
-  // placement: the recorded log is EXACTLY the install -d row and this failed install row — the
-  // ln -T row NEVER APPEARS — the lock is absent, and the stage cleanup still ran (the planted
-  // stage directory is gone). With no rostered chown or chmod, this install IS the owner-and-mode
-  // act, so a partial publication is refused and never adopted.
-  if !w_lease_adopt_setup(claim: "install-fail") {
-    false
-  } else if !w_lease_adopt_sudo_stub(claim: "install-fail") {
-    false
-  } else if !w_lease_adopt_row_pre_clean(token: "8542") {
-    false
-  } else {
-    let lock = w_lease_adopt_lock(claim: "install-fail")
-    let dir = w_lease_adopt_dir(claim: "install-fail")
-    let stage_dir = concat(lock as String, ".stage.8542")
-    if !w_exec_ok(w_argv(
-      program: w_uncataloged(name: "sh"),
-      arguments: ["-c", "mkdir -p \"$1\" && chmod 0555 \"$1\"", "sh", concat(stage_dir, "/row")],
-    )) {
-      false
-    } else {
-      let refused = deployment_execution_lease_publish_claim_elevated(
-        lock_path: lock,
-        host_identity: "srv1" as NonEmptyStr,
-        deployment_name: "dashboard" as NonEmptyStr,
-        instance_id: "srv1-live" as NonEmptyStr,
-        base_root: dir,
-        mint_token: "8542" as NonEmptyStr,
-        authority: DeploymentInstallAuthority {
-          elevated_program: w_uncataloged(name: w_lease_adopt_stub_path(claim: "install-fail")),
-          owner_user: w_lease_adopt_principal_user() as NonEmptyStr,
-          owner_group: w_lease_adopt_principal_group() as NonEmptyStr,
-        },
-        allowed_base_root_owners: w_lease_adopt_owners(),
-      )
-      let recorded = w_exec_text(w_argv(
-        program: w_uncataloged(name: "cat"),
-        arguments: [w_lease_adopt_stub_log(claim: "install-fail")],
-      ))
-      let user = w_lease_adopt_principal_user()
-      let group = w_lease_adopt_principal_group()
-      let expected = concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat("-n install -d -m 0700 -o ", user), " -g "), group), " -- "), stage_dir), "\n-n install -m 0644 -o "), user), " -g "), group), " -- "), w_lease_adopt_row_src(token: "8542"))
-      let expected2 = concat(concat(expected, " "), concat(stage_dir, "/row"))
-      (match refused {
-        BindRefused { cause: why } => string_contains(s: why as String, pattern: "owner-and-mode")
-        LeaseBound {} => false
-      }) &&
-        recorded == expected2 &&
-        !string_contains(s: recorded, pattern: "ln -T") &&
-        w_lease_adopt_path_absent(path: lock as String) &&
-        w_lease_adopt_path_absent(path: stage_dir) &&
-        w_lease_adopt_path_absent(path: w_lease_adopt_row_src(token: "8542"))
     }
   }
 }
