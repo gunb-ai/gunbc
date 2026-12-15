@@ -16,7 +16,6 @@ fn value_of(members: List<JsonKeyValue>, key: String) -> String {
   serialize_json(v: json_object(members: filter(members, m => m.key == key)))
 }
 
-// A child's key replaces its parent's, keys only the parent has survive, and nothing is duplicated.
 test fn overlay_replaces_parent_keys_and_keeps_the_rest() -> Bool {
   let parent = [json_kv(key: "wall_loops", value: json_string(s: "2")), json_kv(key: "layer_height", value: json_string(s: "0.2"))]
   let child = [json_kv(key: "wall_loops", value: json_string(s: "4"))]
@@ -25,7 +24,6 @@ test fn overlay_replaces_parent_keys_and_keeps_the_rest() -> Bool {
   value_of(members: merged, key: "layer_height") == value_of(members: parent, key: "layer_height")
 }
 
-// The imposed process keys carry the recipe's process name and the support policy, each once.
 test fn recipe_overrides_name_the_process_and_carry_supports_once() -> Bool {
   let o = recipe_process_overrides(r: a1_mini_petg_functional_v1)
   count(filter(o, m => m.key == "name")) == 1 && count(filter(o, m => m.key == "enable_support")) == 1 &&
@@ -40,8 +38,6 @@ test fn the_two_recipes_differ_only_in_filament_and_process_name() -> Bool {
 
 fn rendered(kv: JsonKeyValue) -> String { serialize_json(v: json_object(members: [kv])) }
 
-// Measured settings render to the strings Orca's own profiles carry: whole mm/s, mm/s^2 and mm as
-// integers, a density with its percent sign.
 test fn measured_settings_render_as_orca_reads_them() -> Bool {
   rendered(kv: orca_process_setting_kv(s: OrcaSpeedSetting { key: OrcaBridgeSpeed, speed: micrometre_per_second(count: 25000) })) == rendered(kv: json_kv(key: "bridge_speed", value: json_string(s: "25"))) &&
   rendered(kv: orca_process_setting_kv(s: OrcaAccelerationSetting { key: OrcaOuterWallAcceleration, acceleration: micrometre_per_second_squared(count: 500000) })) == rendered(kv: json_kv(key: "outer_wall_acceleration", value: json_string(s: "500"))) &&
@@ -54,8 +50,6 @@ fn process_without(r: List<JsonKeyValue>, keys: List<String>) -> String {
   serialize_json(v: json_object(members: filter(r, m => !any(keys, k => k == m.key))))
 }
 
-// v2 is v1 with a 2 mm brim: every other imposed process key, the profiles and the material are v1's,
-// and v1 still renders its 4 mm.
 test fn petg_v2_differs_from_v1_only_in_brim_width_and_process_name() -> Bool {
   let v1 = recipe_process_overrides(r: a1_mini_petg_functional_v1)
   let v2 = recipe_process_overrides(r: a1_mini_petg_functional_v2)

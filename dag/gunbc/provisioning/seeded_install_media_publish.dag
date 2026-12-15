@@ -41,11 +41,6 @@ import gunbc.machine_intake.boot_image_fetch {
   publish_verified_boot_image,
 }
 
-// WHERE A DERIVED IMAGE IS WRITTEN, as the two boundaries this fleet actually has. A BMC export is
-// read by a controller that fetches whatever the share holds, so writing into it is admitted against
-// the export's ownership requirement (gunbc.machine_intake.boot_image_export_ownership) exactly as
-// the stock fetch is. A host's local artifacts directory is served by a process this fleet runs, and
-// carries no such requirement today; that is its standing, named rather than defaulted.
 type SeededImageWriteBoundary
   = BmcExportBoundary { export_dir: NonEmptyStr }
   | HostArtifactsDirectory { dir: NonEmptyStr }
@@ -57,12 +52,6 @@ fn seeded_image_boundary_dir(boundary: SeededImageWriteBoundary) -> NonEmptyStr 
   }
 }
 
-// WHAT A CONSUMER THAT DID NOT RUN THE BUILD CAN KNOW. The derivation record names the digest these
-// inputs produced; the image under that digest's name is measured again before it is reported, so a
-// record is never taken as evidence for bytes nobody re-read. Three unresolved states stay distinct
-// because they have different remedies: the named image is ABSENT (it was removed; rebuilding is
-// safe because the name is free), it holds DIFFERENT bytes (someone must look; nothing is replaced),
-// or it could not be READ (says nothing about the bytes; neither rebuild nor accuse them).
 type SeededImageResolution
   = SeededImageResolved { built: UbuntuSeededInstallMediaBuilt, path: NonEmptyStr }
   | SeededImageNotBuilt { record_path: NonEmptyStr }
@@ -80,9 +69,6 @@ fn seeded_image_publication_refused(reason: String) -> SeededImagePublication {
   SeededImagePublicationRefused { reason: reason, work: CreationNotRequested }
 }
 
-// EVERY EFFECT BELOW RUNS ON `host` (gunbc.host_command_binding) -- this machine for a host's own
-// artifacts directory, the serving host over fleet SSH for an image built where it is served -- so
-// resolution, build and publication are one fold whichever transport realizes it.
 fn resolve_seeded_image_named(host: CommandHost, input: UbuntuSeededInstallMediaBuildInput, dir: NonEmptyStr, recorded: NonEmptyStr) -> SeededImageResolution {
   let built = ubuntu_seeded_install_media_built(input: input, output_digest: recorded)
   let path = boot_image_published_path(export_dir: dir, image_name: built.image_name)
@@ -149,13 +135,6 @@ fn publish_staged_seeded_image(host: CommandHost, boundary: SeededImageWriteBoun
   }
 }
 
-// The record is written only after the image reads back at its published name, so a record never
-// names bytes that are not there. If the write does not land the image stays published and the arm
-// says so: a consumer will find no record and report the image as not built, which is the safe
-// reading. EVERY EARLIER OBLIGATION RIDES THE RECORD-FAILURE ARM TOO -- the build work directory's end
-// and a staging file left in the export -- so a later failure never erases the evidence of an earlier
-// one; and the record write's own outcome says whether it was refused (nothing sent) or not confirmed
-// (the remote destination may already have changed), never "not written" for both.
 fn seeded_image_publication_after_record(built: UbuntuSeededInstallMediaBuilt, path: NonEmptyStr, work: ScratchOutcome, staging_residue: String?, record: HostFileWrite) -> SeededImagePublication {
   match record {
     HostFileWritten => SeededImagePublished { built: built, path: path, work: work, staging_residue: staging_residue }
@@ -184,8 +163,6 @@ fn publish_built_seeded_image(host: CommandHost, input: UbuntuSeededInstallMedia
         BootImageAdmitted { path: _, digest: _ } => record_published_seeded_image(host: host, input: input, dir: dir, built: built, path: path, work: w, staging_residue: none)
         BootImageAdmittedStagingRemains { path: _, digest: _, staging: st, reason: r } =>
           record_published_seeded_image(host: host, input: input, dir: dir, built: built, path: path, work: w, staging_residue: Present { value: concat(st as String, ": ", r) })
-        // The image published and verified; only the staging cleanup is unconfirmed. Keep the publication and
-        // its record; carry the residue as explicitly UNCONFIRMED rather than dropping it or claiming remains.
         BootImageAdmittedStagingUnconfirmed { path: _, digest: _, staging: st, reason: r } =>
           record_published_seeded_image(host: host, input: input, dir: dir, built: built, path: path, work: w, staging_residue: Present { value: concat(st as String, ": UNCONFIRMED ", r) })
         other => SeededImagePublicationRefused { reason: seeded_image_publish_refusal(outcome: other), work: w }
@@ -194,9 +171,6 @@ fn publish_built_seeded_image(host: CommandHost, input: UbuntuSeededInstallMedia
   }
 }
 
-// BUILD ONCE PER DERIVATION. An existing record whose image re-measures clean is the answer; a record
-// that disagrees with its image REFUSES rather than rebuilding, because publication is create-only and
-// the name it points at is already taken by bytes someone must look at.
 fn publish_seeded_image(host: CommandHost, input: UbuntuSeededInstallMediaBuildInput, stock_path: NonEmptyStr, boundary: SeededImageWriteBoundary) -> SeededImagePublication {
   let dir = seeded_image_boundary_dir(boundary: boundary)
   match resolve_seeded_image(host: host, input: input, dir: dir) {
@@ -209,11 +183,6 @@ fn publish_seeded_image(host: CommandHost, input: UbuntuSeededInstallMediaBuildI
   }
 }
 
-// The record's image is gone or there is no record: the name is free, so the derivation is built
-// and published create-only. With pinned dates a rebuild of the same inputs on the same host
-// reproduces the recorded digest (across build hosts it need not -- see gunbc.recurring_failure_mode
-// a_derivation_key_that_does_not_pin_bytes_across_build_hosts); if it does not, the new record names
-// what was actually built and the earlier digest is simply no longer claimed.
 fn build_and_publish_seeded_image(host: CommandHost, input: UbuntuSeededInstallMediaBuildInput, stock_path: NonEmptyStr, boundary: SeededImageWriteBoundary) -> SeededImagePublication {
   let dir = seeded_image_boundary_dir(boundary: boundary)
   publish_built_seeded_image(
@@ -229,9 +198,6 @@ fn build_and_publish_seeded_image(host: CommandHost, input: UbuntuSeededInstallM
   )
 }
 
-// THE ONE JUDGMENT AND RENDERING OF A PUBLICATION, shared by every caller (the census image and the
-// runner image publish legs): it holds when the image is already published, or was published with its
-// build directory removed and no staging residue; a refusal or an unwritten record does not hold.
 fn seeded_image_publication_holds(p: SeededImagePublication) -> Bool {
   match p {
     SeededImageAlreadyPublished { built: _, path: _ } => true

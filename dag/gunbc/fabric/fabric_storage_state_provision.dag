@@ -18,15 +18,12 @@ import gunbc.auth.approval_run_identity { run_attempt }
 import gunbc.auth.approval_mac_key_provision { provision_one, standing_ok, standing_line }
 import gunbc.fabric.fabric_storage_state_policy { fabric_state_key_secret_ref }
 
-// The reviewed convergence workload supplies this credential only after its app approval gate.
-// No operator bearer-file fallback and no implied grant from a local host login.
 data fabric_state_provision_token_variable: NonEmptyStr = "FABRIC_STATE_PROVISION_ACCESS_TOKEN"
 
 type FabricStateProvisionRequest
   = FabricStateProvisionRequested { request: AuthorizationRequest<NonEmptyStr> }
   | FabricStateProvisionUnrequestable { reason: String }
 
-// THE INTENT the material approval binds, derived once; the request below only digests it.
 fn fabric_state_provision_intent(attempt: AttemptIdentity) -> String {
   serialize_json(v: json_object(members: [
     json_kv(key: "attempt", value: json_string(s: attempt as String)),
@@ -52,23 +49,10 @@ fn fabric_state_provision_request(attempt: AttemptIdentity) -> FabricStateProvis
   }
 }
 
-// THE ACCESSOR CELL IS NOT THIS MODULE'S: it is a fleet roster row the GCP IAM converge binds
-// (gunbc.auth.gcp_iam_converge fleet_roster_grants), so material provisioning approval can never
-// authorize an accessor-policy mutation, and no second grant entry stands here.
-
-// THE CARD'S WINDOW, NAMED SO A CLAIM CAN READ IT. It is the policy row and nothing else; naming it
-// here rather than inlining it at the filing is what lets
-// dag/test/claim/fleet/operator_approval_window_witness.dag go red the moment someone gives this card a
-// private number again.
 fn fabric_storage_state_provision_card_window() -> Second {
   approval_request_window
 }
 
-// File the concrete bounded intent through the existing broker/app. It does not acquire a GCP token.
-// THE CARD'S WINDOW IS THE POLICY ROW, READ: this filing does not poll -- the next pass redeems the
-// decision -- so nothing here competes with a step bound, and the thirty minutes it used to carry were
-// a private copy of a decision the fleet makes once (gunbc.auth.approval_gate approval_request_window).
-// A card that closes in half an hour is a card the operator was never shown in time to read.
 fn request_fabric_state_key() -> CliWireResponse {
   match run_attempt() {
     Absent => CliWirePrintable { bytes: "No admitted convergence run identity", exit: exit_failure(reason: "run-bound approval requires the reviewed workload context") }
@@ -86,9 +70,6 @@ fn request_fabric_state_key() -> CliWireResponse {
   }
 }
 
-// Re-derive and re-admit the exact plan at apply time before reading the actuation credential.
-// Reuses the existing observe/create/snapshot/add/readback secret actuator only.
-// The supplied principal must not carry policy mutation authority.
 fn provision_fabric_state_key() -> CliWireResponse {
   match run_attempt() {
     Absent => CliWirePrintable { bytes: "No admitted convergence run identity", exit: exit_failure(reason: "run-bound approval requires the reviewed workload context") }

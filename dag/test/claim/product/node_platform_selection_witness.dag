@@ -64,10 +64,6 @@ fn need_mentions(need: SelectionEvidenceNeed, fragment: String) -> Bool {
   }
 }
 
-// THE REAL PATH, executed: the live routes through the real root. It must not settle, and its needs
-// must be PER ROUTE -- the dev-carrier assembly blocked at its first stage and unmeasured, its supply
-// unchosen, the factory routes undelivered -- beside prices and the served model. Retaining the Sparks
-// is qualified and contributes no need. This is the inhabitance claim for the supplied scenarios below.
 test fn live_selection_waits_on_each_route_by_its_own_evidence() -> Bool {
   match node_platform_selection() {
     SelectionNeedsEvidence { needs: ns } =>
@@ -81,8 +77,6 @@ test fn live_selection_waits_on_each_route_by_its_own_evidence() -> Bool {
     _ => false
   }
 }
-
-// ── SUPPLIED SCENARIOS THROUGH THE ROOT ──────────────────────────────────────────────────────
 
 data supplied_supply: NodeSupply = NodeSupply {
   rated_output: watt(count: 1200),
@@ -113,16 +107,10 @@ fn evidence_of(routes: List<NodeRoute>, prices: NonEmptyStr?, prefer_gh200: Bool
   }
 }
 
-// THE SUPPLIED SETTLEMENT the private sale gate consumes: the incumbent and a qualified dev-carrier
-// assembly with a cited supply, prices bound, the served model defined, and a policy preferring the
-// GH200 among non-dominated survivors.
 fn settled_replacement_evidence() -> NodePlatformEvidence {
   evidence_of(routes: [spark_route(), dev_route(a: booted_and_measured())], prices: Present { value: "supplied: bound from the private procurement tree" }, prefer_gh200: true)
 }
 
-// THE DECISION CAN CLOSE, and only with its inputs. The supplied settlement reaches SelectedWithin the
-// GH200 route through the real root and the replacement gate admits it; the same evidence with prices
-// removed waits on prices, and the gate holds.
 test fn a_supplied_scenario_settles_through_the_root_and_one_missing_input_holds_it() -> Bool {
   let settled = match node_platform_selection_given(evidence: settled_replacement_evidence()) {
     SelectedWithin { candidate: c, receipt: _ } => declaration_ref_eq(a: c.identity, b: candidate_gh200_p4261_node)
@@ -144,9 +132,6 @@ test fn a_supplied_scenario_settles_through_the_root_and_one_missing_input_holds
   settled && admitted && waits && held
 }
 
-// A REFUSED ROUTE ELIMINATES ONLY ITSELF. A dev-carrier assembly refused at workload qualification is
-// excluded before Pareto, and the decision settles on retaining the Sparks -- it is not blocked -- and
-// the sale gate holds because the selection retained them.
 test fn a_refused_dev_carrier_route_does_not_eliminate_the_alternatives() -> Bool {
   let refused = dev_route(a: a_workload_below_the_incumbent_assembly())
   let is_refused = match route_standing(r: refused) {
@@ -165,9 +150,6 @@ test fn a_refused_dev_carrier_route_does_not_eliminate_the_alternatives() -> Boo
   is_refused && retained && held
 }
 
-// QUALIFYING ONE ROUTE DOES NOT QUALIFY ANOTHER. With the dev-carrier assembly workload-qualified, a
-// factory MECAI-GH200 route in the same field is still unqualified -- an OEM catalog row is not a
-// delivered unit's acceptance -- so the decision waits on THAT route, and not on the qualified one.
 test fn qualifying_one_route_does_not_satisfy_another() -> Bool {
   let ev = evidence_of(routes: [spark_route(), dev_route(a: booted_and_measured()), mecai_route()], prices: Present { value: "supplied" }, prefer_gh200: true)
   match node_platform_selection_given(evidence: ev) {
@@ -178,8 +160,6 @@ test fn qualifying_one_route_does_not_satisfy_another() -> Bool {
   }
 }
 
-// A FACTORY ROUTE NAMES A CONFIGURATION ITS SERVER SUPPORTS: the MECAI-GH200 at the 144GB HBM3e
-// configuration -- announced, not listed as supported -- is refused rather than silently substituted.
 test fn a_factory_route_at_an_unsupported_configuration_is_refused() -> Bool {
   let wrong = FactoryServer {
     candidate: candidate_mecai_gh200_480gb, server: asrock_rack_mecai_gh200, configuration: nvidia_gh200_624gb_hbm3e_catalog,
@@ -191,8 +171,6 @@ test fn a_factory_route_at_an_unsupported_configuration_is_refused() -> Bool {
   }
 }
 
-// ── THE AS-BUILT CANDIDATE ───────────────────────────────────────────────────────────────────
-
 fn reading_low(e: ParetoEntry, axis: DeclarationRef) -> Int {
   fold(e.readings, init: 0 - 1, f: (acc, r) => if declaration_ref_eq(a: r.axis, b: axis) { r.interval_micro.low } else { acc })
 }
@@ -201,12 +179,6 @@ fn gaps_on(e: ParetoEntry, axis: DeclarationRef) -> Nat {
   count(filter(e.missing_inputs, g => declaration_ref_eq(a: g.axis, b: axis)))
 }
 
-// THE CANDIDATE IS THE MEASURED UNIT. The same assembly measured at 480 GiB and at 120 GiB of LPDDR5X
-// yields different coherent capacities -- and the larger dominates the smaller with everything else
-// equal (as a second candidate: compare_pair never ranks an entry against its own identity), which is
-// also the comparison's discriminating control. An unmeasured unit (the live first
-// assembly) ranks on nothing from the catalog: all three memory axes are declared missing. A measured
-// HBM size that is not the row's GPU tier keeps its capacities and loses the row's bandwidth.
 data candidate_smaller_unit: DeclarationRef = decl_ref(module_path: "test.claim.product.node_platform_selection_witness", decl_name: "candidate_smaller_unit")
 
 test fn the_dev_carrier_candidate_follows_the_measured_inventory() -> Bool {
@@ -228,8 +200,6 @@ test fn the_dev_carrier_candidate_follows_the_measured_inventory() -> Bool {
     && gaps_on(e: unmeasured, axis: coherent_capacity_axis) == 1
 }
 
-// ABSENT CATALOG BANDWIDTH IS NOT AN EMPTY AXIS. Spark's cited 273 GB/s still reads; a copy of the
-// same row with memory_bandwidth none must declare gpu_local_bandwidth missing (review 79123).
 test fn unstated_gpu_bandwidth_is_a_funded_axis_gap() -> Bool {
   let row = nvidia_dgx_spark_4tb_catalog
   let unread = IntegratedComputeSystemCatalogRow {
@@ -253,15 +223,11 @@ test fn unstated_gpu_bandwidth_is_a_funded_axis_gap() -> Bool {
     && gaps_on(e: route_entry(r: spark_route()), axis: gpu_local_bandwidth_axis) == 0
 }
 
-// The 480GB product's coherent memory is derived, not read off the name: 96 GiB HBM + 480 GiB LPDDR5X.
 test fn gh200_coherent_capacity_is_both_tiers() -> Bool {
   byte_size_count(b: coherent_superchip_coherent_capacity(row: nvidia_gh200_480gb_catalog))
     == byte_size_count(b: gibibyte_to_byte_size(g: gibibyte(count: 576)))
 }
 
-// A qualified, measured GH200 and the Spark trade off: the GH200 wins GPU-local bandwidth and coherent
-// capacity, the Spark wins GPU-local capacity (128 vs 96 GiB) and provisioned supply. Neither dominates,
-// which is why the supplied settlement needs a stated policy to choose.
 test fn spark_and_a_measured_gh200_trade_off_rather_than_dominate() -> Bool {
   match compare_pair(a: route_entry(r: dev_route(a: booted_and_measured())), b: route_entry(r: spark_route()), axes: node_platform_axes()) {
     PairNoDominance => true
@@ -269,8 +235,6 @@ test fn spark_and_a_measured_gh200_trade_off_rather_than_dominate() -> Bool {
   }
 }
 
-// An UNCITED configuration may not rank: the same row typed as a bet declares its three memory axes
-// missing on a factory route (gunbc.design_argument::epistemic_humility).
 test fn an_uncited_configuration_cannot_rank() -> Bool {
   let uncited = CoherentSuperchipCatalogRow {
     vendor: nvidia_gh200_480gb_catalog.vendor,
@@ -292,11 +256,6 @@ test fn an_uncited_configuration_cannot_rank() -> Bool {
   gaps_on(e: e, axis: gpu_local_capacity_axis) == 1 && gaps_on(e: e, axis: gpu_local_bandwidth_axis) == 1 && gaps_on(e: e, axis: coherent_capacity_axis) == 1
 }
 
-// ── COMPLETE SERVERS ─────────────────────────────────────────────────────────────────────────
-
-// AT THE OPERATOR'S 120 V, the cited ASRock row's provisioned supply is 1000 W (one CRPS of the 1+1
-// pair, at its low-line rating); the uncited Gigabyte row's is unread, carrying its read obligation.
-// The live field holds four routes.
 test fn cited_servers_read_power_at_the_site_and_uncited_ones_declare_it() -> Bool {
   let asrock_ok = match route_power(r: mecai_route()) {
     PowerCited { ceiling: w, authority: _ } => watt_count(w: w) == 1000
@@ -320,9 +279,6 @@ fn ceiling_or_zero(w: Watt?) -> Int {
   }
 }
 
-// The ceiling DISCRIMINATES on input voltage and redundancy: ASRock reads 1000 W at 120 V and 2000 W at
-// 230 V, nothing at 150 V (no stated range covers it); a rating with no input range answers nothing at
-// 120 V; the same supplies non-redundant sum to 2000 W at 120 V.
 test fn the_ceiling_follows_mains_voltage_and_redundancy() -> Bool {
   let doubled = SuperchipServerCatalogRow {
     vendor: asrock_rack_mecai_gh200.vendor,
@@ -357,7 +313,6 @@ test fn the_ceiling_follows_mains_voltage_and_redundancy() -> Bool {
     && ceiling_or_zero(w: server_supply_ceiling_at(row: doubled, mains_vac: 120)) == 2000
 }
 
-// The rendering carries every field and names what is unread instead of dropping it.
 test fn server_lines_name_what_is_unread() -> Bool {
   let a = complete_server_line(row: asrock_rack_mecai_gh200)
   let g = complete_server_line(row: gigabyte_xh23_vg0_aaj1)

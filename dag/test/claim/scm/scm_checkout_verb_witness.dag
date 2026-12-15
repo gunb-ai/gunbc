@@ -1,13 +1,5 @@
 module test.claim.scm.scm_checkout_verb_witness
 
-// THE CHECKOUT VERB AT REPOSITORY GRAIN. The reconstruction half of checkout is already covered by
-// scm_object_store_witness; these claims are about SELECTION -- which commit a repository is
-// positioned at, what refuses, and what checkout does and does not depend on.
-//
-// THE CLAIM THIS FILE EXISTS FOR is scm_ck_a_commit_with_a_missing_parent_still_checks_out. Checkout
-// does not consult ancestry: a fixture can mint a valid parent and child, then assemble an envelope
-// retaining only the child. The history is truncated while the child's program remains intact.
-
 import std.types { Bool, Int, String, List, NonEmptyStr }
 import std.minted_identity { MintedId, MintedIdAllocator }
 import v2.std.node { Node, Symbol, TypeNode, Atom, node_synthetic }
@@ -102,8 +94,6 @@ import gunbc.scm.checkout {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// Names qualified: top-level definitions are corpus-wide and the resolver silently selects among
-// duplicates (#8707), which this layer's witness files already document hitting.
 type ScmCkPut {
   store: ObjectStore
   identity: SemanticNodeTarget
@@ -148,9 +138,6 @@ fn scm_ck_minted_or(repo: RepositoryEnvelope, root: CorpusManifestTarget, messag
 
 type ScmCkSnapshot { store: ObjectStore, identity: CorpusManifestTarget }
 
-// A SNAPSHOT WHOSE SOURCE IS ACTUALLY PRESENT. Recovery walks the entries, so a manifest over a
-// dangling source would make the recovered arm unreachable and every positive control below would
-// pass by refusing.
 fn scm_ck_snapshot(store: ObjectStore, path: NonEmptyStr, text: String) -> ScmCkSnapshot {
   match store_authored_source(store: store, text: text) {
     SourceLocatorCollision { identity: id, existing: _, incoming: _ } =>
@@ -174,8 +161,6 @@ fn scm_ck_manifest_over(store: ObjectStore, entry: CorpusManifestEntry) -> ScmCk
   }
 }
 
-// A repository with two commits, the second stating the first as its parent, and BOTH snapshots
-// present in the store.
 fn scm_ck_two_commit_repository() -> RepositoryEnvelope {
   let first = scm_ck_snapshot(store: empty_store(), path: "alpha.dag" as NonEmptyStr, text: "module alpha")
   let second = scm_ck_snapshot(store: first.store, path: "beta.dag" as NonEmptyStr, text: "module beta")
@@ -213,8 +198,6 @@ test fn scm_ck_checking_out_a_commit_positions_the_repository_at_it() -> Bool {
   }
 }
 
-// THE ARGUMENT IS NOT MUTATED. A verb that edited its input in place would make "check out, then
-// compare against where we were" impossible, and every caller would need a copy it did not ask for.
 test fn scm_ck_checkout_leaves_its_argument_unpositioned() -> Bool {
   let repo = scm_ck_two_commit_repository()
   match checkout_repository_at(repo: repo, reference: scm_ck_ref(ordinal: 1)) {
@@ -235,9 +218,6 @@ test fn scm_ck_checkout_leaves_its_argument_unpositioned() -> Bool {
   }
 }
 
-// A REFERENCE NAMING NO COMMIT IS THE CALLER'S FACT. It asserts the arm AND the reference, not merely
-// that something refused: a checkout that refused everything would satisfy a bare refusal claim, and
-// the positive control above is what stops that reading.
 test fn scm_ck_a_reference_naming_no_commit_is_unresolved() -> Bool {
   match checkout_repository_at(repo: scm_ck_two_commit_repository(), reference: scm_ck_ref(ordinal: 7)) {
     CheckoutReferenceUnresolved { reference: r } => r == scm_ck_ref(ordinal: 7)
@@ -253,8 +233,6 @@ test fn scm_ck_a_reference_naming_no_commit_is_unresolved() -> Bool {
   }
 }
 
-// A repository whose commit names a root the store does not hold: the commit exists, the program
-// does not.
 fn scm_ck_lost_object_repository() -> RepositoryEnvelope {
   let present = scm_ck_snapshot(store: empty_store(), path: "alpha.dag" as NonEmptyStr, text: "module alpha")
   let absent = scm_ck_snapshot(store: empty_store(), path: "gamma.dag" as NonEmptyStr, text: "module gamma")
@@ -273,10 +251,6 @@ fn scm_ck_lost_object_repository() -> RepositoryEnvelope {
   }
 }
 
-// A LOST OBJECT IS THE STORE'S FACT, NOT THE CALLER'S, and this is the claim that keeps the two
-// refusals from being collapsed. The reference resolves perfectly -- the commit is right there in
-// the log -- and the failure is that the repository has lost an object it needs. Reporting "no such
-// commit" here would tell a user their commit does not exist while it sits in front of them.
 test fn scm_ck_a_lost_object_is_the_stores_fact_not_the_callers() -> Bool {
   match checkout_repository_at(repo: scm_ck_lost_object_repository(), reference: scm_ck_ref(ordinal: 0)) {
     CheckoutSnapshotMissingFromStore { reference: r, root: _ } => r == scm_ck_ref(ordinal: 0)
@@ -290,13 +264,6 @@ test fn scm_ck_a_lost_object_is_the_stores_fact_not_the_callers() -> Bool {
   }
 }
 
-// DESIGNATION AND RECOVERABILITY ARE DIFFERENT FACTS, and this is the control that keeps them apart.
-// The commit names a manifest the store HOLDS -- so the snapshot designation is perfect, and the arm
-// above does not fire -- while the source that manifest names was never stored. Reporting this as a
-// missing snapshot would send the operator to repair the commit rather than fetch the source, and
-// reporting it as a successful checkout would hand back a corpus with a file silently absent.
-// The absent source's locator, derived the same way the manifest entry derives it, so the claim below
-// can assert WHICH object is missing rather than only that something was.
 fn scm_ck_absent_source_locator() -> ObjectId {
   match store_authored_source(store: empty_store(), text: "module never_stored") {
     SourceLocatorCollision { identity: i, existing: _, incoming: _ } => i
@@ -346,10 +313,6 @@ test fn scm_ck_a_held_snapshot_with_an_absent_source_is_unrecoverable_not_missin
   }
 }
 
-// Both commits are constructed through the mint while the parent is present. The envelope is a
-// separate, unsealed carrier, so retaining only the child is still authorable and demonstrates the
-// precise boundary of the construction wall: the mint admits one commit; it does not seal every
-// later assembly of a commit list.
 fn scm_ck_truncated_history_repository() -> RepositoryEnvelope {
   let parent = scm_ck_snapshot(store: empty_store(), path: "parent.dag" as NonEmptyStr, text: "module parent")
   let child = scm_ck_snapshot(store: parent.store, path: "child.dag" as NonEmptyStr, text: "module child")
@@ -378,8 +341,6 @@ fn scm_ck_truncated_history_repository() -> RepositoryEnvelope {
   }
 }
 
-// Checkout reconstructs the selected commit's root closure, not its ancestry graph. Losing a parent
-// must not cost access to a program whose own closure remains complete.
 test fn scm_ck_a_commit_with_a_missing_parent_still_checks_out() -> Bool {
   match checkout_repository_at(
     repo: scm_ck_truncated_history_repository(),
@@ -398,8 +359,6 @@ test fn scm_ck_a_commit_with_a_missing_parent_still_checks_out() -> Bool {
   }
 }
 
-// The positive control proves that the same fixture's history really is truncated; otherwise the
-// checkout claim above could pass without demonstrating checkout's independence from ancestry.
 test fn scm_ck_that_same_commit_has_a_broken_ancestry() -> Bool {
   let repo = scm_ck_truncated_history_repository()
   match ancestry_walk(
@@ -414,13 +373,6 @@ test fn scm_ck_that_same_commit_has_a_broken_ancestry() -> Bool {
   }
 }
 
-// ------------------------------------------------------------------------------------------------
-// A selection names a ROW, not a root (review 56230)
-// ------------------------------------------------------------------------------------------------
-
-// TWO COMMITS, ONE ROOT, DIFFERENT MESSAGES. This is legal and gunbc.scm.log has its own witness for
-// it -- two_commits_sharing_a_root_still_get_distinct_references -- so a root is NOT a unique key
-// into the commit list.
 fn scm_ck_shared_root_repository() -> RepositoryEnvelope {
   let only = scm_ck_snapshot(store: empty_store(), path: "shared.dag" as NonEmptyStr, text: "module shared")
   let first = scm_ck_minted_or(
@@ -432,13 +384,6 @@ fn scm_ck_shared_root_repository() -> RepositoryEnvelope {
   scm_ck_minted_or(repo: first, root: only.identity, message: "SECOND", parent: none)
 }
 
-// THE DEFECT REVIEW 56230 FOUND, ASSERTED END TO END. Measured before the repair, this returned
-// FALSE: the selection stored the commit's ROOT, every reader resolved a root to the FIRST matching
-// row, and a user who checked out the second commit was told by `status` that they were on the
-// first. Nothing refused -- the wrong answer was reported as an ordinary success.
-//
-// It asserts through STATUS rather than through the envelope field, because the field being right is
-// not the claim; the claim is that the user is told which commit they are on.
 test fn scm_ck_checking_out_the_second_of_two_shared_root_commits_reports_its_own_message() -> Bool {
   match checkout_repository_at(repo: scm_ck_shared_root_repository(), reference: scm_ck_ref(ordinal: 1)) {
     RepositoryCheckedOut { repository: r, corpus: _ } =>
@@ -465,9 +410,6 @@ test fn scm_ck_checking_out_the_second_of_two_shared_root_commits_reports_its_ow
   }
 }
 
-// THE POSITIVE CONTROL, and it is what stops the claim above from being satisfied by a reader that
-// always returns the LAST row instead of always the first. Checking out the first identity must report
-// FIRST -- so the two together pin the selection to the row named, not to an end of the list.
 test fn scm_ck_checking_out_the_first_of_two_shared_root_commits_reports_its_own_message() -> Bool {
   match checkout_repository_at(repo: scm_ck_shared_root_repository(), reference: scm_ck_ref(ordinal: 0)) {
     RepositoryCheckedOut { repository: r, corpus: _ } =>
@@ -494,11 +436,6 @@ test fn scm_ck_checking_out_the_first_of_two_shared_root_commits_reports_its_own
   }
 }
 
-// A MULTI-FILE SNAPSHOT, INCLUDING SOURCE THIS BUILD CANNOT INGEST AND A GENUINELY EMPTY FILE.
-// The malformed entry is the point: recovery must not require successful semantic ingestion, which is
-// the whole reason a commit freezes authored bytes rather than a semantic root. The empty file is
-// here so "an empty source" and "an empty corpus" cannot be confused -- E2's mutation returns the
-// latter and would otherwise look like the former.
 fn scm_ck_mixed_snapshot() -> ScmCkSnapshot {
   match store_authored_source(store: empty_store(), text: "module ok") {
     SourceLocatorCollision { identity: i, existing: _, incoming: _ } =>
@@ -546,19 +483,6 @@ fn scm_ck_recovered_text(f: RecoveredSourceFile) -> String {
   }
 }
 
-// THE SUCCESSFUL CORPUS IS ASSERTED BY CONTENT, WHICH EVERY CONTROL ABOVE DISCARDED.
-//
-// This exists because of a source-traced counterexample the reviewer of gunbc#10560 supplied: every
-// other successful match in this file binds `corpus: _`, so changing ONLY the success arm to return
-// `corpus: []` -- leaving every recovery decision and every refusal branch intact -- would leave the
-// whole suite green while every checkout returned nothing. Selection was asserted, refusals were
-// asserted, and the value the verb exists to produce was not.
-//
-// So this asserts the complete population, the paths, AND the contents. It includes source this build
-// cannot ingest, because recovery must not require successful semantic ingestion -- if it did, a
-// repository holding one malformed file would become uncheckoutable, which is precisely what freezing
-// authored bytes exists to prevent. And it includes an empty file so that an EMPTY SOURCE and an
-// EMPTY CORPUS cannot be read as the same observation.
 test fn scm_ck_a_successful_checkout_recovers_every_authored_file_by_content() -> Bool {
   match checkout_repository_at(repo: scm_ck_mixed_repository(), reference: scm_ck_ref(ordinal: 0)) {
     RepositoryCheckedOut { repository: _, corpus: corpus } =>
@@ -577,14 +501,6 @@ test fn scm_ck_a_successful_checkout_recovers_every_authored_file_by_content() -
   }
 }
 
-// E1, THE OTHER HALF: THE MISSING REQUIREMENT IS RECOVERABLE ONCE SUPPLIED, AND THE SNAPSHOT DOES NOT
-// MOVE WHEN IT IS. One partial snapshot, driven through both consumers, because the two answers only
-// mean something together: the codec admitting a partial corpus is honest ONLY IF the deficit is still
-// reported where it is observed, and reporting the deficit is useful ONLY IF supplying the source
-// repairs it without minting a different commit.
-//
-// The snapshot designation is asserted to be UNCHANGED across the repair -- same manifest locator,
-// same commit -- which is what distinguishes "the source arrived" from "a new snapshot was frozen".
 fn scm_ck_partial_snapshot() -> ScmCkSnapshot {
   match store_authored_source(store: empty_store(), text: "module held") {
     SourceLocatorCollision { identity: i, existing: _, incoming: _ } =>
@@ -616,26 +532,6 @@ fn scm_ck_partial_repository(store: ObjectStore, root: CorpusManifestTarget) -> 
   )
 }
 
-// THE SUBJECT IS THE DECODED IMAGE, NOT A SECOND FIXTURE, and an earlier cut of this claim got that
-// wrong. It built its own partial snapshot, refused, supplied a source and recovered -- all useful,
-// and all about a repository that had never been through the codec. The story only means something
-// joined up: the codec admitting a partial corpus is honest ONLY IF the deficit is still reported
-// where it is observed, on the representation that was actually written and read back.
-//
-// So this encodes, decodes, and checks out THE DECODED ENVELOPE. Its missing object is the same
-// authored source test.claim.scm.scm_repository_envelope_witness omits from its document, so both halves
-// name one subject rather than two absences that merely rhyme.
-//
-// The snapshot designation is asserted UNCHANGED across the repair -- same commit, same manifest
-// locator -- which is what separates "the source arrived" from "a different snapshot was frozen".
-//
-// THE FINAL OBSERVATION IS ON THE RETURNED REPOSITORY, AT THE REQUESTED REFERENCE, AGAINST THE
-// ORIGINALLY MINTED MANIFEST. An earlier cut compared two copies of the same commit list, which
-// verifies no property of the value the verb produced -- a success arm returning an empty commit list
-// would have passed it. This resolves the requested reference IN THE RETURNED REPOSITORY and compares
-// that commit's root to the manifest the fixture froze before any encoding happened, so the snapshot
-// is asserted to survive mint, encode, decode, repair and checkout as ONE identity. The returned
-// selection is checked too, because moving the selection is the other half of what checkout is for.
 fn scm_ck_decoded(repo: RepositoryEnvelope) -> RepositoryEnvelope? {
   match encode_repository_checked(repo: repo) {
     RepositoryEncodeRefused { cause: _ } => none
@@ -693,12 +589,6 @@ test fn scm_ck_a_partial_snapshot_refuses_then_recovers_once_its_source_arrives(
   }
 }
 
-// THE DESIGNATION IS READ AT A NAMED REFERENCE, NOT BY FOLDING THE ROW LIST. The helper this replaces
-// overwrote its accumulator on every row, so it answered the LAST commit's root rather than the root
-// of the commit anyone asked about. On a single-commit fixture those coincide, which is exactly why it
-// established nothing: it would keep agreeing while naming a different subject. Optional fixed
-// missingness and did not fix SUBJECT SELECTION. It goes through commit_at_reference, the same
-// resolution the verbs use, so the observation cannot drift from theirs.
 fn scm_ck_root_locator_at(repo: RepositoryEnvelope, reference: RepositoryCommitRef) -> ObjectId? {
   match commit_at_reference(commits: repo.commits, reference: reference) {
     Absent => none
@@ -713,20 +603,6 @@ fn scm_ck_selection_is(repo: RepositoryEnvelope, reference: RepositoryCommitRef)
   }
 }
 
-// RECOVERY MUST NOT RETURN ITS ACCUMULATED PREFIX AS A CORPUS, and the specimen has to put the
-// MISSING entry LAST to reach that. The partial snapshot above sorts "gone.dag" before "held.dag"
-// under canonical_manifest_entries, so its fold refuses on the first entry and never accumulates.
-//
-// AN EARLIER WORDING OF THIS NOTE SAID A LEAK WOULD "LOOK IDENTICAL TO A CORRECT REFUSAL" THERE, AND
-// THAT WAS WRONG: that claim rejects every RepositoryCheckedOut, including one carrying an empty
-// corpus, so an unconditional leak is caught. What it cannot catch is narrower and is the real gap --
-// an implementation that refuses correctly when its accumulator is EMPTY and leaks a NONEMPTY prefix
-// as success. With nothing ever accumulated there, that behaviour is unreachable and so unobserved.
-//
-// Here two entries resolve before the third does not. A recovery that exposed what it had gathered
-// would hand back a two-file corpus and call it a successful checkout, which is the silently narrowed
-// reconstruction the manifest exists to prevent: the caller receives a corpus that is well formed,
-// smaller than the snapshot it names, and carries nothing saying so.
 fn scm_ck_trailing_gap_snapshot() -> ScmCkSnapshot {
   match store_authored_source(store: empty_store(), text: "module a") {
     SourceLocatorCollision { identity: i, existing: _, incoming: _ } =>

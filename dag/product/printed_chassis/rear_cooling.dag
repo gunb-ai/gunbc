@@ -8,17 +8,11 @@ import extdeps.fans.arctic {arctic_p8_mounting_pattern,arctic_p8_cable_length,ar
 import product.printed_chassis.fan_mount {FanMountAdmission,admit_fan_mount}
 import extdeps.languages.json.emit {JsonValue,json_object,json_kv,json_string,json_int,json_array,json_null}
 
-// Fit is geometric only: frame size cannot establish airflow, header capacity or noise.
-// RearOpening is a single unobstructed rectangle after subtracting structural and service space.
-// Multiple disjoint openings must be evaluated separately, never added into a fictitious width.
 type RearOpening {width_um:Micrometer,height_um:Micrometer,depth_um:Micrometer}
 type RearFanCandidate {id:String,pattern:FanMountingPattern,depth_um:Micrometer,cable_length:Millimeter?,rated_current:Milliampere?,sharing:PwmSharingChain?}
-// feature:signed-length-carrier — dissolve-on: std.measure gains a signed length (affine) carrier
 type RearFanBank {fan:RearFanCandidate,count:Int,plate_edge_um:Micrometer,centres_x_um:List<Int>}
 type RearCoolingReading = RearFanGeometry {bank:RearFanBank} | RearCoolingInvalidInput | RearCoolingNoFit
 
-// 40 mm is a conservative design reservation for a fan body, not a vendor depth claim.
-// It includes the published 25/27 mm bodies; mounts/guards/cables reserve another 20 mm.
 data rear_fan_candidates:List<RearFanCandidate> = [
  RearFanCandidate {id:"arctic-p14-pwm-pst",pattern:arctic_p14_mounting_pattern,depth_um:micrometer(count: 40000),cable_length:Present {value:arctic_p14_cable_length},rated_current:Present {value:arctic_p14_rated_current},sharing:Present {value:arctic_p14_pwm_sharing}},
  RearFanCandidate {id:"arctic-p12-pwm-pst",pattern:arctic_p12_mounting_pattern,depth_um:micrometer(count: 40000),cable_length:Absent,rated_current:Absent,sharing:Absent},

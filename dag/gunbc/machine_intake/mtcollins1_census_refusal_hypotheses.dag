@@ -13,46 +13,6 @@ import gunbc.machine_intake.kernel_module_decompression_observation {
   kernel_module_decompression_observation, stamped,
 }
 
-// WHY THE mtcollins1 CENSUS BOOT REFUSED IN-KERNEL MODULE DECOMPRESSION: TWO COMPETING CANDIDATES,
-// EACH A BET WITH ITS DISCRIMINATOR, AND THE READING OF REPEATED BOOT CAPTURES THAT SEPARATES THEM.
-//
-// WHAT IS ESTABLISHED, and by what (stated at its strength, gunbc.design_argument::epistemic_humility):
-//   * The refusal is ZSTD_error_corruption_detected (status 20; extdeps.linux.module_decompress),
-//     raised by zstd_decompress_stream. A frame the decoder cannot accept for its PARAMETERS -- a
-//     window too large, an incomplete header -- prints a different line, and a checksum mismatch is
-//     status 22; so no frame-parameter defect produces the observed line.
-//   * The module FILES are sound as stored. The census initrd is the stock 24.04.3 /casper/initrd by
-//     the publish gate (gunbc.machine_intake.mtcollins1_census_image_publish); every one of its 2479
-//     .ko.zst members passes `zstd -t` and is a single-segment frame with the checksum flag and no
-//     dictionary (off-boot scan, crisp-moth-31, 2026-09-30, on the stock ISO sha256 2ee2163c...).
-//   * On the real host the SAME media decode on one boot and refuse on another: run 36253081549
-//     reached the census with xhci_hcd bound at 10.39s, run 36335369059 refused twice at 10.37s
-//     with no xhci_hcd line at all -- identical kernel cmdline, kernel 6.8.0-71, both booted before
-//     the module-identity instrument. So the refusal is not a deterministic function of the kernel
-//     and initrd bytes.
-//   * Under QEMU TCG (-cpu max, 4 vCPU, 4 GiB) the same kernel and initrd loaded xhci-pci and
-//     xhci-pci-renesas for an emulated qemu-xhci with no refusal (local pre-read, same date).
-//
-// THE CANDIDATES, neither claimed:
-//   XhciPairOnThisHost   the refusal lands on the xHCI pair udev requests for this host's controller
-//                        (xhci-pci and its dependency xhci-pci-renesas), and something about that
-//                        load on this host -- concurrency with the 80-way coldplug, the controller,
-//                        timing -- is the trigger. Its tell: every REFUSING boot names the same
-//                        candidate pair, and the pair's absence explains the lost virtual medium
-//                        (the BMC CD is USB, behind the xHCI).
-//   MemoryPlacement      the decoder's input or output lands in memory that returns wrong bytes --
-//                        mtcollins1 carries a standing socket-1 finding (SMpro BOOTSTAGE DDR init
-//                        status 255, operated as one socket) -- and the victim module is chance.
-//                        Its tell: refusing boots name DIFFERENT modules, and constraining memory
-//                        placement changes the refusal rate.
-// Both explain the two receipts equally, which is why neither is written as a cause.
-//
-// WHERE THE DISCRIMINATOR RUNS: on repeated REAL mtcollins1 boots. QEMU already failed to
-// reproduce, so repeated QEMU boots cannot separate the candidates; the QEMU probe answers a
-// different question (does a host factor -- KVM on this CPU class, a wide -smp, a USB medium on
-// xHCI -- recreate it off the machine). The reading below therefore consumes boot captures from
-// any source, and says which candidate the captures BEAR TOWARD, never which one holds.
-
 type MemoryPlacement
   = DefaultPlacement
   | ConstrainedPlacement { kernel_arg: NonEmptyStr }
@@ -63,9 +23,6 @@ type CensusBootCapture {
   lines: List<String>
 }
 
-// A BOOT'S READING: the decompression observation, and whether an xHCI controller's driver bound
-// (the route the xHCI candidate is about). An xHCI binding is read off the device's own
-// registration line, never inferred from the absence of a refusal.
 type CensusBootReading {
   source: NonEmptyStr
   placement: MemoryPlacement
@@ -87,13 +44,6 @@ fn census_boot_reading(capture: CensusBootCapture) -> CensusBootReading {
   }
 }
 
-// THE INCIDENT'S SUBJECT IS STATUS 20, ZSTD_error_corruption_detected. The observation parses any
-// numeric status (a checksum mismatch is 22; an uncatalogued code is kept as its integer), and a
-// parsed refusal with a DIFFERENT status is a different decoder failure, not this incident. So the
-// partition is three-valued and shared by every reading below: a TARGET refusal is refusing; no
-// refusal record plus an observed xHCI registration is clean; everything else -- a different
-// parsed status, a refusal record that could not be parsed, a capture that never reached the
-// xHCI -- is unclear.
 fn is_target_refusal(x: ModuleDecompressionRefusal) -> Bool {
   match x.status { ZstdCorruptionDetected => true  ZstdErrorCodeOther { code: _ } => false }
 }
@@ -117,16 +67,10 @@ fn no_refusal_record(r: CensusBootReading) -> Bool {
   }
 }
 
-// A CLEAN BOOT IS AN OBSERVED ONE: no refusal record AND the xHCI controller's registration line.
-// A capture with neither -- silent, truncated, ended before coldplug -- is UNCLEAR, never clean,
-// because the absence of a refusal line there is the absence of the observation.
 fn boot_clean(r: CensusBootReading) -> Bool {
   no_refusal_record(r: r) && r.xhci_bound
 }
 
-// THE CANDIDATE MODULE NAMES A REFUSING BOOT CARRIES, deduplicated. An identity the capture could
-// not read is its own arm, because an unread identity is not an empty candidate set: a pre-instrument
-// boot names nothing, and treating that as "named nothing in common" would fabricate disagreement.
 type RefusingBootIdentity
   = RefusingIdentityUnread { source: NonEmptyStr }
   | RefusingIdentityNamed { source: NonEmptyStr, modules: List<String> }
@@ -208,16 +152,10 @@ fn xhci_pair_names() -> List<String> {
   [linux_xhci_pci_module_name as String, linux_xhci_pci_renesas_module_name as String]
 }
 
-// THE WHOLE PAIR, not a subset: the xHCI candidate predicts that requesting xhci-pci loads its
-// dependency too, so boots agreeing on one member only are not that candidate's signature.
 fn is_xhci_pair(modules: List<String>) -> Bool {
   name_set_equal(a: modules, b: xhci_pair_names())
 }
 
-// WHICH WAY THE CAPTURES LEAN. A bearing is not a verdict: FavoursXhciPair says the named refusals
-// agree on the xHCI pair across at least two boots, which the memory candidate predicts only by
-// coincidence; FavoursMemoryPlacement says named refusals disagree, which the xHCI candidate does
-// not predict. Everything short of that is Undetermined, with what is missing named.
 type HypothesisBearing
   = FavoursXhciPair { modules: List<String>, boots: Int }
   | FavoursMemoryPlacement { named: List<RefusingBootIdentity> }
@@ -239,9 +177,6 @@ fn hypothesis_bearing(readings: List<CensusBootReading>) -> HypothesisBearing {
   }
 }
 
-// THE PLACEMENT HALF OF THE MEMORY DISCRIMINATOR, reported as counts per placement and NOT as a
-// bearing: whether a difference in refusal rate across placements is meaningful needs a declared
-// sample-size policy, and this module does not have one to cite. A reader compares the counts.
 type PlacementTally {
   placement: MemoryPlacement
   refusing: Int
@@ -299,12 +234,6 @@ fn census_refusal_hypotheses_text(captures: List<CensusBootCapture>) -> String {
   ], "\n")
 }
 
-// THE OFF-MACHINE QEMU PROBE'S VERDICT OVER ONE ARM'S SERIAL CAPTURE, three-valued. REPRODUCED needs
-// a PARSED refusal with the incident's status (is_target_refusal); NOT-REPRODUCED needs the route to have run -- no refusal record AND the
-// xHCI controller's registration line, which is the load the refusal is about; everything else is
-// COULD-NOT-TELL, with the reason. A silent capture, a truncated or unparsable refusal record, and a
-// capture that ended before the xHCI bound all land there: "no refusal line" from a boot that never
-// reached coldplug is the absence of the observation, not a negative result.
 type CensusQemuProbeVerdict
   = QemuReproduced { reading: CensusBootReading, candidates: List<String> }
   | QemuNotReproduced { source: NonEmptyStr }
@@ -332,7 +261,6 @@ fn census_qemu_probe_verdict(capture: CensusBootCapture) -> CensusQemuProbeVerdi
   }
 }
 
-// DECLARED FRONTIER (gunbc.design_argument::consumption): the verdict's production consumer is the PR3 boot mode.
 data census_qemu_probe_verdict_frontier_rows: List<FrontierRow> = [
   frontier_row_decl(
     ref: decl_ref(module_path: "gunbc.machine_intake.mtcollins1_census_refusal_hypotheses", decl_name: "census_qemu_probe_verdict"),
@@ -341,11 +269,6 @@ data census_qemu_probe_verdict_frontier_rows: List<FrontierRow> = [
   ),
 ]
 
-// DECLARED FRONTIER (gunbc.design_argument::consumption). The production consumer of this reading is the mtcollins1 boot
-// route's retained SOL captures, read ACROSS attempts; that route retains one capture per run and
-// does not yet collect them, so today the reading is exercised by
-// test.claim.machine_intake.mtcollins1_census_refusal_hypotheses_witness over the two real
-// receipts. It is consumed in production when repeated census boots are read together.
 data census_refusal_hypotheses_frontier_rows: List<FrontierRow> = [
   frontier_row_decl(
     ref: decl_ref(module_path: "gunbc.machine_intake.mtcollins1_census_refusal_hypotheses", decl_name: "census_refusal_hypotheses_text"),

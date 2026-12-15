@@ -1,14 +1,5 @@
 module test.claim.observed_host_identity_witness
 
-// ONE INTERFACE FOR A THIRTEEN-SITE RULE. Every production site that used to compare or cast what
-// `hostname -s` says against a HostIdentity now asks this module the same question, so this witness
-// discriminates the rule ONCE -- a host whose hostname differs from its identity resolves to that
-// identity, and a spelling no roster answers to refuses by that spelling -- and the real-path control
-// in test.claim.ci.ci_deploy_target_host_witness runs a producer path (the deploy gate) on an observed
-// "butch". A fixture roster is used only where a witness needs a shape the fleet does not happen to
-// have today (two hosts answering one short name); the srv14/butch and srv15/bobo rows are the
-// fleet's own, so the shape witnessed is the shape in production
-// (gunbc.design_argument::witness_one_interface).
 import std.types { String, Bool, Int }
 import std.optional { Absent }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
@@ -47,11 +38,6 @@ fn drawn_row(slot: String, first: String, entropy: Int) -> HostnameAllocation {
   }
 }
 
-// TWO HOSTS THAT SHARE A SHORTER FORM NEED DISTINCT FULL NAMES. Two rows drawn with the same first name
-// alone have EQUAL canonical hostnames, and the admission then refuses the entire roster as a repeated
-// secondary key -- it resolves nothing at all, which is a different fault from the one under test. The
-// ambiguity a name can actually produce is one first name under two surnames: the canonical hostnames
-// differ (ada-smith, ada-jones) while the shorter form both answer to does not.
 fn drawn_pair_row(slot: String, first: String, last: String, entropy: Int) -> HostnameAllocation {
   HostnameAllocation {
     fleet_slot: slot as HostIdentity,
@@ -63,8 +49,6 @@ fn drawn_pair_row(slot: String, first: String, last: String, entropy: Int) -> Ho
   }
 }
 
-// THE SHAPE IN PRODUCTION, NOT A PARABLE. srv14 answers "butch" and srv15 answers "bobo" in the
-// fleet's own roster; each spelling resolves to the host it belongs to, and the two never cross.
 test fn witness_a_host_answering_its_name_resolves_to_its_identity() -> Bool {
   match observed_host_identity(observed: "butch") {
     ObservedHostIdentityResolved { host: h } =>
@@ -78,9 +62,6 @@ test fn witness_a_host_answering_its_name_resolves_to_its_identity() -> Bool {
   }
 }
 
-// THE IDENTITY SPELLING STILL RESOLVES, because a host is addressable by what it IS as well as by
-// what it ANSWERS; both names of srv14 arrive at srv14, which is the whole point of resolving rather
-// than comparing.
 test fn witness_identity_and_hostname_are_two_names_for_one_host() -> Bool {
   match observed_host_identity(observed: "srv14") {
     ObservedHostIdentityResolved { host: by_identity } =>
@@ -92,9 +73,6 @@ test fn witness_identity_and_hostname_are_two_names_for_one_host() -> Bool {
   }
 }
 
-// AN UNKNOWN SPELLING IS REFUSED, BY THAT SPELLING, AND IS NEVER AN IDENTITY. This is the case the
-// comparators used to read as "not the expected host" -- or, where a host happened to be named after
-// itself, as a passing check.
 test fn witness_an_unknown_spelling_refuses_naming_it() -> Bool {
   match observed_host_identity(observed: "totch") {
     ObservedHostIdentityRefused { refusal: r } =>
@@ -110,9 +88,6 @@ test fn witness_an_unknown_spelling_refuses_naming_it() -> Bool {
   }
 }
 
-// AN EMPTY ANSWER IS A FAILED OBSERVATION, NOT THE NAMELESS HOST. The old comparators folded it into
-// their mismatch branch -- or compared two empty strings and PASSED, which is two jobs that could not
-// read their hostnames agreeing with each other and binding whatever machine they happen to be on.
 test fn witness_an_empty_answer_refuses_as_unnamed() -> Bool {
   match observed_host_identity(observed: "   ") {
     ObservedHostIdentityRefused { refusal: r } =>
@@ -127,12 +102,6 @@ test fn witness_an_empty_answer_refuses_as_unnamed() -> Bool {
   }
 }
 
-// A SHORTER FORM TWO HOSTS ANSWER TO SELECTS NEITHER. The rule refuses rather than taking the first
-// match: a witness sees the refusal an operator would see, and a site that picked one would be
-// binding a machine on the order of a roster. AND THE FULL NAME STILL SELECTS ONE -- the surname that
-// is present resolves normally. Without that half, this claim could not tell "this shorter form is
-// shared" apart from "this roster resolves nothing", which is exactly the confusion the admission's
-// refused-registry arm exists to make loud.
 test fn witness_a_short_name_two_hosts_answer_to_refuses() -> Bool {
   let roster = [
     drawn_pair_row(slot: "host-ada-smith", first: "ada", last: "smith", entropy: 707054856316),
@@ -161,9 +130,6 @@ test fn witness_a_short_name_two_hosts_answer_to_refuses() -> Bool {
   ambiguous && resolved
 }
 
-// THE JOIN AGREES ACROSS THE TWO NAMES. This is the site shape the census found: a dispatch names a
-// host and the kernel answers with another name for it. It used to refuse; now both sides resolve and
-// the join carries the identity onward.
 test fn witness_the_join_agrees_between_a_selection_and_an_answer() -> Bool {
   match observed_host_selector_join(expected: "srv14", observed: "butch") {
     ObservedHostSelectorAgreed { host: h } => (h as String) == (operator_host_srv14 as String)
@@ -171,9 +137,6 @@ test fn witness_the_join_agrees_between_a_selection_and_an_answer() -> Bool {
   }
 }
 
-// TWO NAMES, TWO MACHINES: the join refuses and says which is which, in IDENTITIES rather than in
-// spellings, because an operator comparing a dispatch to the roster needs the two identities and not
-// two more names to reason about.
 test fn witness_the_join_refuses_two_different_machines_by_identity() -> Bool {
   match observed_host_selector_join(expected: "srv14", observed: "bobo") {
     ObservedHostSelectorJoinRefused { cause: c } =>
@@ -189,14 +152,10 @@ test fn witness_the_join_refuses_two_different_machines_by_identity() -> Bool {
   }
 }
 
-// A DISPATCH THAT SELECTS A HOST THE ROSTER DOES NOT HAVE IS REFUSED AT THE JOIN, rather than being
-// passed down to a spec lookup that would call it "not rostered" for the wrong reason.
 test fn witness_the_join_refuses_an_unknown_selection() -> Bool {
   match observed_host_selector_join(expected: "srv99", observed: "butch") {
     ObservedHostSelectorJoinRefused { cause: c } =>
       match c {
-        // SIDE and WHY are both asked of one refusal: the failure is on the selection's side and it is
-        // the roster's own unknown-spelling refusal, not a second name for the same fact.
         JoinSideRefused { side: s, refusal: r } =>
           match r {
             ObservedHostUnknown { observed: e } =>
@@ -210,8 +169,6 @@ test fn witness_the_join_refuses_an_unknown_selection() -> Bool {
   }
 }
 
-// AND A MACHINE THAT ANSWERS WITH A SPELLING NOBODY ALLOCATED IS REFUSED BY THAT SPELLING. The
-// dispatch's own selection is a resolvable host here, so the refusal can only come from the answer.
 test fn witness_the_join_refuses_an_unknown_answer() -> Bool {
   let roster = [legacy_row(slot: "host-alone", hostname: "lantern")]
   match observed_host_selector_join_in(allocations: roster, expected: "host-alone", observed: "lanterns") {
@@ -230,15 +187,10 @@ test fn witness_the_join_refuses_an_unknown_answer() -> Bool {
   }
 }
 
-// A DISPATCH THAT NAMES NOTHING IS REFUSED ON ITS OWN SIDE, before the kernel is judged at all: a run
-// with no selected host has no subject to observe, and the empty kernel answer beside it must not
-// become the headline.
 test fn witness_an_empty_selection_refuses_before_the_kernel_is_judged() -> Bool {
   match observed_host_selector_join(expected: "", observed: "") {
     ObservedHostSelectorJoinRefused { cause: c } =>
       match c {
-        // The side is the whole discrimination here: both sides are empty, and the join must blame
-        // the selection it was handed, never the kernel it has not asked yet.
         JoinSideRefused { side: s, refusal: r } =>
           match r {
             ObservedHostUnnamed { observed: _ } =>
@@ -252,12 +204,6 @@ test fn witness_an_empty_selection_refuses_before_the_kernel_is_judged() -> Bool
   }
 }
 
-// THE FLEET ROSTER RESOLVES EVERY HOST IT CARRIES, BY ITS OWN IDENTITY AND BY ITS OWN ALLOCATED
-// NAME. A rename that moved a name from one host to another would break this claim -- which is the
-// point: what is under test is the roster's rule, not a hand-picked pair. The PENDING name is not in
-// this claim and must not be: `gunbc.hostname_allocation` (P2) rules a pending name RESERVED and not
-// answered to, so a machine answering its own rename target before the rename applies is refused;
-// `witness_a_pending_rename_target_is_not_yet_an_answer` holds that boundary at this interface.
 test fn witness_the_fleet_roster_resolves_every_allocated_host_by_both_names() -> Bool {
   let unmet = filter(fleet_machine_registry, row => {
     match row.name {
@@ -277,11 +223,6 @@ fn resolves_as(observed: String, want: HostIdentity) -> Bool {
   }
 }
 
-// A PENDING NAME IS NOT AN ANSWER YET. srv4's rename target is fox and the registry reserves it (no other
-// machine may take it), but the fleet's rule is that a machine answering a name it has not been renamed to
-// is refused rather than accepted as "close enough" -- fail-closed, because accepting a pending name would
-// let a half-applied rename certify a machine under the name it is about to have
-// (gunbc.design_argument::fail_closed).
 test fn witness_a_pending_rename_target_is_not_yet_an_answer() -> Bool {
   match observed_host_identity(observed: "fox") {
     ObservedHostIdentityRefused { refusal: r } =>
@@ -294,10 +235,6 @@ test fn witness_a_pending_rename_target_is_not_yet_an_answer() -> Bool {
   }
 }
 
-// A REFUSED REGISTRY RESOLVES NOTHING, AND SAYS SO BY THE KEY IT REFUSED ON. Two machines claiming one
-// hostname is not a tie to break: `gunbc.hostname_allocation` admits no host at all until the collision is
-// repaired, so the spelling that is perfectly good on the row that looks fine is refused too. This is the
-// arm an operator most needs to be typed -- the fault is in the registry and the fix is not on any machine.
 test fn witness_a_refused_registry_resolves_nothing_and_names_the_key() -> Bool {
   let collided = [
     legacy_row(slot: "srv-one", hostname: "shared-name"),
@@ -319,7 +256,6 @@ test fn witness_a_refused_registry_resolves_nothing_and_names_the_key() -> Bool 
   }
 }
 
-// The row that looks fine must refuse too -- never a winner, and never the raw string.
 fn clean_row_also_refuses(resolution: ObservedHostIdentity) -> Bool {
   match resolution {
     ObservedHostIdentityRefused { refusal: ObservedHostRegistryRefused { key: _ } } => true

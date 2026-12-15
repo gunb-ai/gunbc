@@ -30,19 +30,14 @@ fn mtcollins1_pxe_mac_discovery_host() -> ManagedHost? {
   }
 }
 
-// WHERE THE STEP WRITES ITS TYPED RECEIPT, and the step's shell cats it (gunbc.machine_intake.mtcollins1_boot_step gunbc_ci_mtcollins1_pxe_mac_discovery_invoke),
-// so the run log carries each typed verdict and not only the effect trace of the calls that produced it.
 data mtcollins1_pxe_mac_discovery_receipt_path: String = "target/mtcollins1-pxe-mac-discovery-receipt.txt"
 
-// What the step prints when the entry left no receipt, so an absent receipt reads as absent and never as an earlier run's.
 data mtcollins1_pxe_mac_discovery_receipt_absent_line: String = "mtcollins1-pxe-mac-discovery-receipt ABSENT: the entry wrote none this run (it exited before its finalization, or the file could not be read)"
 
 fn mtcollins1_pxe_mac_discovery_selection_text(selection: IpmiBootSelection) -> String {
   join([ipmi_boot_expected_device_rendering(selection: selection) as String, " / ", ipmi_boot_expected_mode_rendering(selection: selection) as String, " / ", ipmi_boot_expected_persistence_rendering(selection: selection) as String], "")
 }
 
-// THE HANDOFF OUTCOME AS TYPED LINES. An issued control means the boot-flags readback matched the requested selection (the handoff does not return the
-// raw readback on that arm) and the chassis power readback confirmed the cycle; every other arm names what it observed.
 fn mtcollins1_pxe_mac_discovery_outcome_lines(outcome: OobBootHandoffOutcome) -> String {
   match outcome {
     BootControlIssued { selected: d, power: t, admitted: _ } =>
@@ -61,7 +56,6 @@ fn mtcollins1_pxe_mac_discovery_outcome_lines(outcome: OobBootHandoffOutcome) ->
   }
 }
 
-// WHERE A REFUSAL BEFORE ANY HOLD CAME FROM: one variant per gate, so the receipt's stage name and reason are rendered from the variant and no spelling is free.
 type PreHoldRefusal
   = PreHoldCredentialUnset
   | PreHoldRunIdentityUnset
@@ -98,7 +92,6 @@ fn mtcollins1_pxe_mac_discovery_pre_hold_reason(refusal: PreHoldRefusal) -> Stri
   }
 }
 
-// REFUSALS WHILE THE HOLD IS HELD: the proof did not match, or the attempt receipt refused.
 type HeldRefusal
   = HeldProofMismatch { reason: String }
   | HeldAttemptReceiptRefused { reason: String }
@@ -117,8 +110,6 @@ fn mtcollins1_pxe_mac_discovery_held_reason(refusal: HeldRefusal) -> String {
   }
 }
 
-// THE STAGE THE RUN REACHED. Every typed exit of the entry is one of these, so the receipt names what happened and never prints a hold or an admission that
-// did not occur. The first two arms never held the unit; the last two did, and only they are finished through the releasing finisher.
 type DiscoveryStage
   = DiscoveryRefusedBeforeHold { refusal: PreHoldRefusal }
   | DiscoveryHoldRefused { reason: String }
@@ -135,7 +126,6 @@ fn mtcollins1_pxe_mac_discovery_stage_lines(stage: DiscoveryStage, sha: String) 
   }
 }
 
-// THE RELEASE IS ITS OWN LINE, from the one release attempt's own outcome, never from the combined exit.
 fn mtcollins1_pxe_mac_discovery_release_line(released: UnitHoldReleaseOutcome?) -> String {
   match released {
     Absent => "release=not-applicable (no hold was taken)\n"
@@ -163,8 +153,6 @@ fn mtcollins1_pxe_mac_discovery_receipt_text(run_id: String, sha: String, stage:
   ], "")
 }
 
-// THE STEP'S STATUS AFTER THE RECEIPT WRITE: an exit that was already a failure stays that failure (the write failure is appended, never replaces it), and a
-// success whose receipt could not be written is a failure, since an unreadable run is not evidence.
 fn mtcollins1_pxe_mac_discovery_exit_after_receipt(exit: ProcessExit, write_ok: Bool, write_error: String) -> ProcessExit {
   if write_ok {
     exit
@@ -176,18 +164,15 @@ fn mtcollins1_pxe_mac_discovery_exit_after_receipt(exit: ProcessExit, write_ok: 
   }
 }
 
-// THE RECEIPT IS WRITTEN ONCE, whichever finisher ran.
 fn mtcollins1_pxe_mac_discovery_write_receipt(run_id: String, sha: String, stage: DiscoveryStage, released: UnitHoldReleaseOutcome?, exit: ProcessExit) -> ProcessExit {
   let written = Filesystem.Write(path: mtcollins1_pxe_mac_discovery_receipt_path, content: mtcollins1_pxe_mac_discovery_receipt_text(run_id: run_id, sha: sha, stage: stage, released: released, exit: exit))
   mtcollins1_pxe_mac_discovery_exit_after_receipt(exit: exit, write_ok: written.success, write_error: written.error)
 }
 
-// FINISH WHEN NO HOLD WAS TAKEN: nothing to release, so no release outcome exists to carry.
 fn mtcollins1_pxe_mac_discovery_finish_without_hold(run_id: String, sha: String, stage: DiscoveryStage, step_exit: ProcessExit) -> ProcessExit {
   mtcollins1_pxe_mac_discovery_write_receipt(run_id: run_id, sha: sha, stage: stage, released: none, exit: step_exit)
 }
 
-// FINISH WHILE HOLDING: the one release attempt happens here, its outcome is kept apart from the combined exit, and the proof is required by the signature.
 fn mtcollins1_pxe_mac_discovery_finish_holding(run_id: String, sha: String, stage: DiscoveryStage, proof: UnitHoldProof, step_exit: ProcessExit) -> ProcessExit {
   let released = unit_hold_release_outcome(proof: proof)
   let combined = unit_hold_release_compose(proof: proof, released: released, outcome: step_exit)

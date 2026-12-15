@@ -25,8 +25,6 @@ import v2.extdeps.languages.verilog {
   verilog_slot_spellings
 }
 
-// THE CARRIER'S LAYOUT, at its interface (supplied values): a nest indents exactly its own lines by
-// its own unit, nests stack, and a carrier with no layout parts is the concatenation of its atoms.
 test fn a_nest_indents_its_own_lines_by_its_unit() -> Bool {
   let head = target_text_seq(acc: text_atom(lexeme: "begin"), next: layout_line())
   let a = target_text_seq(acc: text_atom(lexeme: "a;"), next: layout_line())
@@ -44,8 +42,6 @@ test fn nests_stack_their_units_in_std_layout() -> Bool {
     == "a\n  b\n      c\nd"
 }
 
-// The one nest takes its unit from either source, and they compose: a protocol level inside a
-// spelled unit indents by the spelled unit, then the protocol's.
 test fn protocol_and_spelled_indents_are_one_nest() -> Bool {
   render(doc: doc_nest_by(unit: "> ", body: DocConcat { parts: [DocText { text: "a" }, doc_nest(levels: 2, body: DocConcat { parts: [DocLine, DocText { text: "b" }] })] }), proto: LayoutProtocol { indent_unit: "-" })
     == "> a\n> --b"
@@ -61,8 +57,6 @@ test fn emptiness_is_the_rendered_text_being_empty() -> Bool {
     && !target_text_is_empty(t: target_text_nested(unit: "  ", body: text_atom(lexeme: "x")))
 }
 
-// THE REFUSALS, on the real route with the consuming target (v2.extdeps.languages.verilog).
-// A line-break token class asked for as a flat String refuses rather than dropping its break.
 test fn a_layout_token_class_refuses_the_flat_spelling() -> Bool {
   match verilog_relation_row_for(lhs: ^verilog_production_ansi_module_decl, emitted: verilog_interlock_emitted()) {
     Holds { value: row } =>
@@ -74,11 +68,6 @@ test fn a_layout_token_class_refuses_the_flat_spelling() -> Bool {
   }
 }
 
-// THE FLAT TOKEN ROUTE SPELLS A TOKEN CLASS AS THE RELATION-ROW ROUTE DOES. The flat fold
-// (v2.compiler.target_serialize serialize_concrete_syntax_tokens_to_source_string) read no
-// transform rows, so the same class rendered two ways depending on which fold spelled it. Here the
-// consuming target's own rows apply: `assign` keeps its trailing space, `=` its two, and `;` its
-// line break instead of refusing or dropping it.
 test fn the_flat_token_route_applies_the_targets_transform_rows() -> Bool {
   match verilog_relation_row_for(lhs: ^verilog_production_ansi_module_decl, emitted: verilog_interlock_emitted()) {
     Holds { value: row } =>
@@ -97,8 +86,6 @@ test fn the_flat_token_route_applies_the_targets_transform_rows() -> Bool {
   }
 }
 
-// A nested occurrence whose unit the target does not spell refuses rather than indenting by the
-// symbol's own name; the same module with the unit spelled emits.
 test fn an_unspelled_nest_unit_refuses_and_a_spelled_one_emits() -> Bool {
   match verilog_relation_row_for(lhs: ^verilog_production_ansi_module_decl, emitted: verilog_interlock_emitted()) {
     Holds { value: row } => {

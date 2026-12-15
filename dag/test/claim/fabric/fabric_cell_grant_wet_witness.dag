@@ -35,22 +35,6 @@ import test.claim.fabric.fabric_grant_issuance_witness {
   subject_demand, selected_for,
 }
 
-// FCI-2 BY REAL EXECUTION: selection, reservation and commitment yield exactly one fenced grant for
-// the exact Work, durably. The issuance kernel's pure witness
-// (test.claim.fabric.fabric_grant_issuance_witness) supplies the fixtures; this file reaches a
-// throwaway temp directory, because "one grant per cell", "the lease names the hold" and "an
-// expired reservation authorizes nothing" are facts about the compare-and-set store and only
-// running the write establishes them.
-//
-// The three mutations FCI-2 names are each a red here: duplicate-grant (a second attempt against
-// the held cell), expired-reservation (a released, and then a superseded, grant), work-mismatch
-// (an attempt naming another Work writes nothing).
-
-// THE THROWAWAY ROOT IS A HOST-STATE TREE (gunbc.host_state_root isolated_host_state_tree); each claim runs over
-// the sealed store the production mint answers for it (test.claim.fabric.fabric_allocation_witness_store
-// allocation_witness_run), and a refused mint fails the claim with its detail rather than reading as no grant.
-// The reads and the witness's own release open the derived path through the hold library directly: an
-// independent referent for what the sealed store wrote.
 fn cg_run(claim: String, body: fn(NonEmptyStr, FabricAllocationStore) -> Bool) -> ProcessExit {
   allocation_witness_run(template: "/tmp/gunbc_cell_grant.XXXXXX", claim: claim, body: body)
 }
@@ -82,10 +66,6 @@ fn cg_granted(outcomes: List<CellGrant<Count, One>>) -> List<ExecutionGrant<NonE
   }
 }
 
-// THE CELL AS THE SLOT CONTROLLER READS IT: the real store observed, and the hold judged by the
-// production judgement (gunbc.fabric.fabric_required_build_cell judge_cell_holder) for this attempt.
-// The controller reaches the same judgement through observe_granted_cell_wet, which adds the host's
-// cell-substrate probe this temp directory cannot supply.
 fn cg_read(root: NonEmptyStr, attempt: Attempt<NonEmptyStr>) -> String {
   match observe_file_hold(root: cg_store_path(root: root), key: admitted_offer.executor) {
     HoldSlotAbsent => "absent"
@@ -148,8 +128,6 @@ test fn one_selected_offer_yields_one_live_cell_grant_by_real_execution() -> Pro
   })
 }
 
-// DUPLICATE-GRANT. The second attempt reaches issuance with an empty roster, exactly as the first
-// did; what refuses it is the held slot, and the holder it reports is the first grant's key.
 test fn a_second_grant_against_a_held_cell_refuses_by_real_execution() -> ProcessExit {
   cg_run(claim: "a_second_grant_against_a_held_cell_refuses_by_real_execution", body: fn(root, store) {
     let first = cg_granted(outcomes: cg_grant(store: store, attempt: first_attempt))
@@ -167,10 +145,6 @@ test fn a_second_grant_against_a_held_cell_refuses_by_real_execution() -> Proces
   })
 }
 
-// FCI-3'S MUTATIONS, READ THE WAY THE CONTROLLER READS THEM. Before any grant the cell is absent;
-// another attempt reads the first attempt's grant as foreign; once released the grant authorizes
-// nothing; once the cell is granted again the first attempt's grant is foreign at the later
-// generation (expired) and only the second is live.
 test fn absent_foreign_released_and_expired_grants_are_not_live_by_real_execution() -> ProcessExit {
   cg_run(claim: "absent_foreign_released_and_expired_grants_are_not_live_by_real_execution", body: fn(root, store) {
     let absent = cg_read(root: root, attempt: first_attempt) == "absent"
@@ -185,7 +159,6 @@ test fn absent_foreign_released_and_expired_grants_are_not_live_by_real_executio
   })
 }
 
-// WORK-MISMATCH. Issuance refuses before the write, so the cell is never touched.
 test fn an_attempt_for_another_work_writes_nothing_by_real_execution() -> ProcessExit {
   cg_run(claim: "an_attempt_for_another_work_writes_nothing_by_real_execution", body: fn(root, store) {
     let outcome = cg_grant(store: store, attempt: misdirected_attempt)
@@ -198,9 +171,6 @@ test fn an_attempt_for_another_work_writes_nothing_by_real_execution() -> Proces
   })
 }
 
-// FCI-4 BY REAL EXECUTION. The receipt is a fixture at settlement's interface (its payload is not
-// what settlement judges); what settlement judges -- the attempt and lease re-deriving the hold's
-// owner, the sanitized cell, and the store's own release record -- is real.
 fn cg_receipt(attempt: Attempt<NonEmptyStr>, grants: List<ExecutionGrant<NonEmptyStr>>, key: NonEmptyStr) -> List<Receipt<NonEmptyStr>> {
   map(grants, g => Receipt {
     id: FabricIdentity { principal: "gunbc", key: (key as String) as ReceiptKey },
@@ -240,8 +210,6 @@ fn cg_settlement_label(s: List<CellGrantSettlement>) -> String {
   }
 }
 
-// ONE MATCHING RECEIPT IS ADMITTED ONCE AND ITS SANITIZED CELL RETURNS TO SUPPLY; the duplicate
-// delivery reads AlreadyAdmitted and writes nothing, and the freed cell can be granted again.
 test fn one_receipt_is_admitted_once_and_the_sanitized_cell_returns_to_supply_by_real_execution() -> ProcessExit {
   cg_run(claim: "one_receipt_is_admitted_once_and_the_sanitized_cell_returns_to_supply_by_real_execution", body: fn(root, store) {
     let grants = cg_granted(outcomes: cg_grant(store: store, attempt: first_attempt))
@@ -254,8 +222,6 @@ test fn one_receipt_is_admitted_once_and_the_sanitized_cell_returns_to_supply_by
   })
 }
 
-// A FOREIGN RECEIPT (another attempt's) WRITES NOTHING, and a receipt under another key after
-// admission does not re-admit.
 test fn a_foreign_receipt_is_refused_and_the_grant_stays_live_by_real_execution() -> ProcessExit {
   cg_run(claim: "a_foreign_receipt_is_refused_and_the_grant_stays_live_by_real_execution", body: fn(root, store) {
     let grants = cg_granted(outcomes: cg_grant(store: store, attempt: first_attempt))
@@ -267,8 +233,6 @@ test fn a_foreign_receipt_is_refused_and_the_grant_stays_live_by_real_execution(
   })
 }
 
-// NO RELEASE BEFORE SANITATION: unproven sanitation, or sanitation of another cell, refuses and the
-// cell stays held (quarantined); once sanitation is proven the same receipt is admitted.
 test fn unproven_or_foreign_sanitation_leaves_the_cell_held_by_real_execution() -> ProcessExit {
   cg_run(claim: "unproven_or_foreign_sanitation_leaves_the_cell_held_by_real_execution", body: fn(root, store) {
     let grants = cg_granted(outcomes: cg_grant(store: store, attempt: first_attempt))
@@ -282,12 +246,6 @@ test fn unproven_or_foreign_sanitation_leaves_the_cell_held_by_real_execution() 
   })
 }
 
-// CROSS-STORE ACQUISITION IDENTITY (L5 conservation). A settlement authority whose acquisition fence
-// was RECORDED in store A must not free the same-key hold in a different store B, even when B holds
-// the same slot, owner and generation: the presented acquisition names A's hold, so the assessment
-// refuses it as presented-for-another-hold and B stays held. B's own recorded authority then settles
-// it. This is the control that fails if the release rebuilds the presented fence from the OPERATED
-// store instead of conserving the recorded acquisition identity.
 test fn settlement_authority_recorded_in_another_store_does_not_free_the_cell_by_real_execution() -> ProcessExit {
   allocation_witness_run_two(claim: "settlement_authority_recorded_in_another_store_does_not_free_the_cell_by_real_execution", body: fn(adir, a, bdir, b) {
     let grants_a = cg_granted(outcomes: cg_grant(store: a, attempt: first_attempt))

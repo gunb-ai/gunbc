@@ -1,37 +1,5 @@
 module v2.test.claim.parse.data_initializer_layout_parse
 
-// THE DATA INITIALIZER'S LINE RULE, DECIDED AND SHARED: after `data NAME : Type =`, the
-// initializer is the expression production with newlines SKIPPED - the rule every sibling
-// `=` position in the host parser already follows (`=` of a type alias, of an expression-bodied
-// `fn`, and of `let` all skip_newlines after the `=`; the data site alone fed the token right
-// after `=` straight into expression parsing, so a Newline there refused at expression start -
-// emergent, declared by nothing). The dag language spec declares NO line condition on the data
-// rule (v2.extdeps.languages.dag dag_grammar_data_decl_expr sequences data, ident, :,
-// type_expr, =, Expect(expression) with no AfterLineBreak anywhere in it, while AfterLineBreak
-// IS the vocabulary the spec uses when it DOES condition a production on line structure - the
-// dual-role `-` guard). So both hosts followed their own defaults and disagreed: the v1 host
-// route refused a continuation-line initializer that the v2 grammar route admitted (gunbc#14608
-// was forced to join such initializers to satisfy the host). The ruling (manager, 2026-10-21):
-// ONE rule, the permissive one, fixed in v1 at the data site; v2 unchanged.
-//
-// THE FOUR CELLS are the rule's whole truth table, run through BOTH parse routes in one binary:
-//   joined        `data t: Int = 2`                        both parsers accept, two items;
-//   continuation  `data t: Int =` / newline / `  2`        THE RED: before the fix v1 refused
-//                                                        while v2 accepted; after it, both
-//                                                        accept with two items;
-//   blank         `data t: Int =` / blank line / `data`    BOTH refuse - fail-closed is shared,
-//                                                        not weakened: an initializer cannot
-//                                                        start at the next declaration;
-//   dangling      `data t: Int =` / newline / `data ...`   BOTH refuse, same mechanism.
-// The controls are the three non-RED cells (they hold before and after the fix, so a fix that
-// broke the fail-closed pair cannot sneak through); the RED is the continuation cell's v1 arm.
-// The acceptance change is declared in the recurring-failure-mode row
-// gunbc.recurring_failure_mode.v2_grammar_admits_a_continuation_line_data_initializer_the_host
-// _route_refuses, which states the corpus census: 32393 joined initializers, ZERO authored
-// continuation sites (the single text-shape match is a headerless fixture whose unparseability
-// is its own test subject), so no accepted text changes and only previously-refused valid text
-// becomes accepted.
-
 import std.types { Bool, Int, String, List }
 import std.process { ProcessExit, exit_failure, ExitSuccess }
 import std.optional { Absent, Present }
@@ -44,7 +12,6 @@ import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import v2.compiler.tokenize { tokenize_prepared }
 import v2.std.diagnostic { Accepted, Outcome, Rejected }
 
-// The four layouts, as complete modules so each cell parses a whole file the way the tools do.
 fn layout_source(layout: String) -> String {
   if layout == "joined" {
     "module probe.data_layout.joined\n\ndata probe_head: Int = 40\ndata probe_tail: Int = 2\n"
@@ -64,7 +31,6 @@ fn layout_file(layout: String) -> String {
   else { "probe_data_layout_dangling.dag" }
 }
 
-// The v1 HOST route: the compiled-in parse environment, the same entry the facts tools use.
 fn v1_verdict(layout: String) -> String {
   let file = layout_file(layout: layout)
   let src = layout_source(layout: layout)
@@ -80,7 +46,6 @@ fn v1_verdict(layout: String) -> String {
   }
 }
 
-// The v2 GRAMMAR route: the live prepared grammar over a lexed stream.
 fn v2_verdict(layout: String) -> String {
   match dag_prepared_grammar() {
     Rejected { diagnostics: _ } => "grammar-refused"
@@ -97,10 +62,6 @@ fn v2_verdict(layout: String) -> String {
   }
 }
 
-// Every cell's agreed verdict: both routes accept a complete initializer - joined or on the
-// continuation line - with both declarations present, and both refuse where no initializer
-// exists (the next token is another declaration). Agreement is the rule; either solo verdict is
-// a defect reported by name.
 fn cell_agrees(layout: String, want_accepted: Bool) -> Bool {
   let expected_items = if layout == "blank" { 3 } else { 2 }
   let v1_want = if want_accepted { concat("v1-OK items=", to_string(value: expected_items)) } else { "v1-REFUSED" }

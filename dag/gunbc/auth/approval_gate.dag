@@ -36,23 +36,6 @@ import gunbc.auth.approval_request_client {
 import gunbc.auth.approval_request_submission { submission_envelope_json }
 import gunbc.auth.approval_status_wire { parse_filed_approval_status, FiledApprovalStatus, StatusUnreadable, submission_body_admits_poll }
 
-// THE OPERATOR'S DECISION AS A GATE, ONCE, FOR EVERY SUBJECT. A run that needs the operator's
-// consent files a signed request with the approval broker, polls its standing, and turns an
-// approval over the exact request revision into the ScopedAuthorization<Subject> it acts under.
-// Every ingredient of that route is already generic over the subject (std.scoped_authorization,
-// gunbc.auth.approval_decision_store), so the gate is too: the Mt. Collins boot and the pair-serving
-// D0 transaction each rebind it to their subject rather than carrying a copy (gunbc.design_argument::minimize_redundancy: net concepts
-// must not grow by re-invention -- the second adopter is when the shared fold becomes payable).
-//
-// A gate is a reading of the broker's standing joined to one request. It names, distinctly, every
-// way the run does not proceed: the decision is still pending, was never filed, expired undecided,
-// was denied, was taken over another intent, could not be read, or is a grant std.scoped_authorization
-// refuses for this request. Only GateAdmitted carries an authorization.
-
-// THE REFUSALS HAVE THEIR OWN CARRIER, one that cannot hold an authorization: every non-admitted
-// standing is a cause, and a value that is not GateAdmitted is by construction one nothing may
-// act under. The recorded-decision fold below shares the same cause carrier for its negative arm
-// for the same reason -- "not recorded" cannot smuggle an admission.
 type ApprovalGateRefusal
   = ApprovalPending { escalation_id: NonEmptyStr }
   | ApprovalNotFiled { escalation_id: NonEmptyStr }
@@ -66,8 +49,6 @@ type ApprovalGate<Subject>
   = GateAdmitted { authorization: ScopedAuthorization<Subject> }
   | GateRefused { cause: ApprovalGateRefusal }
 
-// The standing read once for both folds: every non-approved standing is its cause, and an
-// approval is its four decision facts. Neither fold has an arm the other's reading cannot reach.
 type ApprovalReading
   = ApprovalUndecided { cause: ApprovalGateRefusal }
   | ApprovalDecidedApproved { revision: NonEmptyStr, decided_by: NonEmptyStr, decided_at: Timestamp, execute_by: Timestamp }
@@ -85,7 +66,6 @@ fn approval_reading<Subject>(poll: ApprovalPollStanding, request: AuthorizationR
   }
 }
 
-// An approval over this request's revision derives to its authorization, or names why not.
 type ApprovalDerivation<Subject>
   = ApprovalDerived { authorization: ScopedAuthorization<Subject> }
   | ApprovalNotDerived { cause: ApprovalGateRefusal }
@@ -104,9 +84,6 @@ fn approval_derive<Subject>(reading: ApprovalReading, request: AuthorizationRequ
   }
 }
 
-// THE LIVE GATE: the derived authorization is admitted only if std.scoped_authorization permits
-// it at the observed instant, so a grant whose window has not opened or has closed refuses. This
-// is the only fold that mints GateAdmitted.
 fn approval_gate_from_poll<Subject>(poll: ApprovalPollStanding, request: AuthorizationRequest<Subject>, observed_at: Timestamp) -> ApprovalGate<Subject> {
   match approval_derive(reading: approval_reading(poll: poll, request: request), request: request) {
     ApprovalNotDerived { cause: c } => GateRefused { cause: c }
@@ -118,14 +95,6 @@ fn approval_gate_from_poll<Subject>(poll: ApprovalPollStanding, request: Authori
   }
 }
 
-// THE DECISION AS RECORDED is a different fact from an admission to begin, and it has its own
-// constructor so the two cannot inhabit one arm. An approval over exactly this request's revision
-// is handed back as the authorization it derives to -- expired or not -- and NOTHING here says the
-// caller may act under it: the right to finish what an approval began belongs to the lifecycle
-// that durably claimed it, and only a consumer holding that proof (gunbc.spark.pair_serving_d0_authorization
-// d0_resumable_authorization joins it to the D0 claim slot) may turn a recorded approval into a
-// resume. Every other standing is the live gate's arm, so a caller cannot mistake "not approved"
-// for "recorded".
 type RecordedApproval<Subject>
   = ApprovalRecorded { authorization: ScopedAuthorization<Subject> }
   | ApprovalNotRecorded { cause: ApprovalGateRefusal }
@@ -149,10 +118,6 @@ fn approval_refusal_text(cause: ApprovalGateRefusal) -> String {
   }
 }
 
-// ── THE INSTANT ──────────────────────────────────────────────────────────────────────────────
-// A clock probe is admitted as an instant only when it is canonical UTC; the probe's own
-// "clock-unreadable" rendering and any other non-instant refuse, so no String reaches a
-// permission decision or a claim as a timestamp.
 fn approval_instant_from_probe(reading: NonEmptyStr?) -> Timestamp? {
   match reading {
     Absent => none
@@ -164,82 +129,18 @@ fn approval_instant_now() -> Timestamp? {
   approval_instant_from_probe(reading: clock_now_probed_at())
 }
 
-// THE APPROVAL'S LIFE, STATED ONCE, IN THE MODEL THAT OWNS APPROVALS. How long a filed request stays
-// decidable is a property of the approval, not of the run that filed it: it is what the filing stamps
-// into expires_at, what the poll's fold compares the clock against, and what every wait bound in every
-// caller is measured against. Stating it here rather than per-run is what keeps the two ends of one
-// fact from drifting apart -- a run that polls LONGER than the approval lives meets a runner kill where
-// it had a typed thing to say (run 41972155901 was killed two minutes before its own deadline), and a
-// run that polls LESS throws away a decision the operator was free to give.
-//
-// WHAT THE WAIT HOLDS, SAID PLAINLY: a polling run is a LIVE JOB, so a longer window is bought with a
-// runner slot for its whole length plus window/cadence GETs at the broker. No poll site here is a general
-// queue drain: every one of them is pinned to the machine it acts on and single-flight while it waits.
-// The printer's wait runs on the printer's own LAN host, in the exclusive group `printer-<printer>`
-// (gunbc.fleet.fleet_converge_workflow fleet_converge_printer_job), and that host is doing nothing else
-// while a bed waits to be cleared; srv1's root-mutation wait runs on srv1 in `gunbc-host-mutation-<host>`; the
-// GCP IAM converge wait runs on its named host in the group `gcp-iam-converge` with
-// cancel-in-progress false, so a second converge run QUEUES rather than doubling the hold. The exposure
-// is therefore one slot per group per host, not a fleet-wide hold -- which is why these windows were
-// raised in place. Where a slot for hours is NOT affordable, the honest answer is not a shorter window --
-// it is file-and-exit: the run files the request, exits, and a later scheduled pass redeems the grant,
-// which is a redesign of every poll site (a redeemer needs the same typed grant read the poll's admitted
-// arm does today, and a fresh credential of its own) and is recorded here as THE ALTERNATIVE, not built
-// by this change.
-//
-// THE DEFAULT IS FOUR HOURS, quick-newt's pick of 2026-11-05 under the operator's ruling that a
-// 30-minute window lapses before a human can reach the phone; it is a row, not a literal, because the
-// operator may change it. The ceiling on raising it is not taste: the jobs that carry this wait derive
-// their backstop minutes from the step bound this feeds, and extdeps.github.actions
-// max_job_timeout_minutes is 360 -- checked_job_timeout_minutes is the guard that refuses when the
-// arithmetic stops fitting. The expiry itself is KEPT: a stale approval must still lapse safely, which
-// is why a longer window buys a reachable decision rather than a permanently open door.
 data approval_request_window: Second = second(count: 14400)
 
-// THE POLL-BUDGET RULE, WRITTEN ONCE. A poll that has to speak for itself -- ending on the model's own
-// ApprovalExpired rather than on a runner kill -- needs two things, and every site in this fleet needs
-// the SAME two: enough whole ticks of its cadence to cover the window, and a reserve beyond the deadline
-// for the read of that deadline, which necessarily happens after the last sleep. The step hosting the
-// poll then needs minutes enough for the work before the poll, the poll itself, the work after the
-// decision, and a stated margin. That is the whole rule, and it lives here because four modules
-// (gunbc.fleet.srv1_root_mutation_approval_run, gunbc.fleet.printer_operator_approval,
-// gunbc.auth.gcp_iam_converge_run, gunbc.auth.branch_run_grant) had each written it out, with DIFFERENT
-// roundings -- srv1 truncated where the others rounded up -- which is gunbc.design_argument::
-// root_generalization's trigger condition arriving on its own schedule rather than by style preference
-// (review 93431 on gunbc#16304 named it). A site supplies its OWN rows -- window, cadence, allowances,
-// margin -- and calls these. It does not restate the arithmetic, and an allowance that does not exist at
-// a site is passed as approval_poll_no_post_decision_work rather than quietly invented.
-//
-// THE RESERVE, in ticks, is four, and it is ONE row for the fleet because it measures one thing
-// everywhere: a cadence's patience for the broker to answer "expired" after the last sleep, and no more
-// -- a broker that keeps answering "pending" must not extend a run past its own window. A site that
-// wanted a different reserve would be claiming the deadline read costs a different amount of time there,
-// which it does not. What a site may still choose is WHETHER it reserves anything: a poll that is
-// intended to stop long before its card closes passes 0, as the microvm runner-group dispatch does.
-// The case for the reserve is gunbc.fleet.srv1_root_mutation_approval_run's run 41972155901, whose
-// runner killed the step two minutes BEFORE the deadline, so the fold never produced the typed refusal
-// for the record.
 data approval_poll_overrun_ticks: Int = 4
 
-// A poll whose step does nothing after the tap still passes something for the post-decision term, so the
-// call reads "there is none here" instead of omitting it and letting the next reader wonder.
 data approval_poll_no_post_decision_work: Second = second(count: 0)
 
-// THE TICKS A POLL COUNTS: ceiling(window / cadence), so a window that is not a whole number of cadences
-// still reaches its deadline, plus the reserve. Truncation is the bug this replaces -- at a cadence that
-// does not divide the window it stops counting before the deadline is due, and a poll that stops early
-// reports its own verdict as nothing at all.
 fn approval_poll_tick_budget(window: Second, cadence: Second, overrun_ticks: Int) -> Int {
   let cadence_seconds = nat_to_int(n: second_count(s: cadence))
   let window_seconds = nat_to_int(n: second_count(s: window))
   (window_seconds + cadence_seconds - 1) / cadence_seconds + overrun_ticks
 }
 
-// THE CEILING OF THE STEP THAT HOSTS THE POLL, in minutes rounded up: the work before the poll, the
-// window, the reserve, the work after the decision, and the site's margin. The post-decision allowance is
-// where an actuation credential belongs -- a wait may never outlive the token it will need afterwards
-// (the ACCESS_TOKEN_EXPIRED class, #16160) -- and the margin stays the site's own row because it is the
-// one term that means "the model failed to stop itself", and a site should have to say that out loud.
 fn approval_poll_step_timeout_minutes(
   window: Second,
   cadence: Second,
@@ -256,16 +157,6 @@ fn approval_poll_step_timeout_minutes(
   minute(count: (secs + 59) / 60)
 }
 
-// HOW LONG A CARD MAY STAY OPEN WHEN A CREDENTIAL minted BEFORE the poll has to survive it, in the same
-// family as the tick budget above: the lifetime, less the work before the decision, the work after it, and
-// THE SAME RESERVE the tick budget grants past the nominal deadline. That last term is not decoration. The
-// poll is allowed to keep ticking for `overrun_ticks` cadences after the card's stated expiry -- that is
-// how it notices the expiry itself instead of being killed -- and an answer that lands inside that reserve
-// is acted on after it. A ceiling that subtracts only the two allowances therefore admits a card whose
-// boundary answer still reaches actuation with an expired credential: at the printer that was 300 + 3000 +
-// 300 = 3600 s exactly, which left the 40 s reserve with nowhere to go (side chat on gunbc#16304). Same
-// lesson as #16160, one shape on: a wait may not outlive the token it will need afterwards, and the poll's
-// own permitted lateness is part of the wait.
 fn approval_credential_bounded_window(
   lifetime: Second,
   pre_decision_allowance: Second,
@@ -284,21 +175,11 @@ fn approval_expires_at(issued: Timestamp, window: Second) -> Timestamp {
   Clock.TimestampAdd(timestamp: issued, offset: second_count(s: window)).result
 }
 
-// ── THE STANDING READ ────────────────────────────────────────────────────────────────────────
 fn approval_status_from_get(success: Bool, body: String) -> FiledApprovalStatus {
   if success { parse_filed_approval_status(body: body) }
   else { StatusUnreadable { detail: "status GET did not succeed; the decision's standing is unknown, not pending" as NonEmptyStr } }
 }
 
-// THE EFFECTFUL READS ARE NOT GENERIC -- the language realizes no declaration carrying both type
-// parameters and a `uses` row -- and they need not be: what the broker is asked about is the
-// escalation id, and what comes back is a standing at an instant. The subject enters only in the
-// pure gate fold above, which the caller applies to the standing the read returns.
-//
-// A SPENT WAITING BUDGET IS NOT AN EXPIRED WINDOW. Only the timestamp fold (approval_poll_standing,
-// against the filed expires_at) may say the operator can no longer decide; a run that stops
-// waiting while the filing is still live says so as PollBudgetExhausted, whose remedy is to rerun
-// or keep polling the SAME filing, where expiry's remedy is a deliberate new request.
 type ApprovalStandingRead
   = StandingReadAt { standing: ApprovalPollStanding, observed_at: Timestamp }
   | StandingClockUnreadable
@@ -308,7 +189,6 @@ type ApprovalPollOutcome
   | PollBudgetExhausted { escalation_id: NonEmptyStr, observed_at: Timestamp }
   | PollClockUnreadable
 
-// One read of the broker's standing for this escalation, judged at a fresh canonical instant.
 fn approval_standing_read(escalation_id: NonEmptyStr, expires_at: Timestamp) -> ApprovalStandingRead
 {
   match approval_instant_now() {
@@ -326,9 +206,6 @@ fn approval_standing_read(escalation_id: NonEmptyStr, expires_at: Timestamp) -> 
   }
 }
 
-// THE DECISION AFTER ONE READ, pure, so the ordering the bounded poll depends on is a witnessed
-// fact rather than a property of the wet recursion: a decided standing returns as read; a pending
-// one continues while ticks remain and is the exhausted budget when none do -- never an expiry.
 type ApprovalPollStep
   = PollReturn { outcome: ApprovalPollOutcome }
   | PollSleepAndContinue { next_remaining: Int }
@@ -346,8 +223,6 @@ fn approval_poll_step(escalation_id: NonEmptyStr, standing: ApprovalPollStanding
   }
 }
 
-// THE BOUNDED POLL: N waits and a terminal read at the declared boundary, each read at a fresh
-// instant, each step decided by approval_poll_step.
 fn approval_poll_ticks(remaining: Int, cadence: Second, escalation_id: NonEmptyStr, expires_at: Timestamp) -> ApprovalPollOutcome
 {
   match approval_standing_read(escalation_id: escalation_id, expires_at: expires_at) {
@@ -363,7 +238,6 @@ fn approval_poll_ticks(remaining: Int, cadence: Second, escalation_id: NonEmptyS
   }
 }
 
-// The gate over a poll outcome, admitted live at the outcome's own instant.
 fn approval_gate_from_outcome<Subject>(outcome: ApprovalPollOutcome, request: AuthorizationRequest<Subject>) -> ApprovalGate<Subject> {
   match outcome {
     PollClockUnreadable => GateRefused { cause: ApprovalStoreUnreadable { detail: "clock unreadable; refusing to judge expiry against a fabricated instant" as NonEmptyStr } }
@@ -372,30 +246,12 @@ fn approval_gate_from_outcome<Subject>(outcome: ApprovalPollOutcome, request: Au
   }
 }
 
-// ── THE FILING ───────────────────────────────────────────────────────────────────────────────
-// The signed submission: the MAC key the keyring pinned, the stored request over this window,
-// the envelope written owner-only under RUNNER_TEMP, one POST, the body wiped. A refusal before the
-// POST names what was missing; a refusal after it names how the broker answered, and is decided on
-// the transport's verdict first (approval_filing_from_post).
 type ApprovalFiling
   = ApprovalFiled
   | ApprovalFilingRefused { reason: String }
 
-// THE FILING DECISION IS TRANSPORT-FIRST: the POST carries its own verdict, and only a 2xx answer
-// lets the body speak. http.Client.PostJsonFromFile runs curl with --fail-with-body, so a 4xx/5xx
-// comes back success: false WITH the server's body kept (extdeps.http.client: without --fail an
-// error status is an ANSWER, exit 0). On 2026-11-05 the broker answered POST /approvals with 503
-// while that body still read filed=yes -- the submission had been written and the publisher token
-// was missing -- and the call site below read the body alone: the run believed it had filed, spent
-// its whole poll window waiting for a decision nobody had been asked to make, and died on its step
-// timeout. A status the transport reports as a refusal is a refusal whatever its body says, so the
-// body is consulted only over a 2xx (gunbc.design_argument::fail_closed: no plausible output is fabricated). This is the
-// caller-side half of the fail-open class gunbc.plans.transport_argv_anemia_dissolution (deleted 2026-11-08) names.
 fn approval_filing_from_post(success: Bool, body: String) -> ApprovalFiling {
   if !success {
-    // The two ways a POST fails are told apart in the reason: an answer the transport reports as a
-    // failure carries the broker's own words (--fail-with-body keeps the body), while a curl that
-    // never got an answer (no resolve, no connect, timeout) has nothing to quote.
     if body == "" {
       ApprovalFilingRefused { reason: "POST /approvals returned no answer at all, so nothing is polled" }
     } else {

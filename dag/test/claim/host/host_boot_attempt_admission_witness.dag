@@ -32,9 +32,6 @@ import gunbc.host.host_boot_attempt_admission {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE SUBJECT IS THE VALIDATION FOLD AT ITS INTERFACE: each claim supplies the one file read the
-// fold is handed and asserts the typed answer. The real read and the slot are exercised by
-// test.claim.host.host_boot_attempt_admission_wet_witness.
 fn q(s: String) -> String {
   concat(concat("\"", s), "\"")
 }
@@ -74,7 +71,6 @@ fn dimms_json(rows: List<DimmFixture>) -> String {
   concat(concat("[", join(map(rows, r => join(["{", q(s: "label"), ":", q(s: r.label), ",", q(s: "socket"), ":", to_string(r.socket), ",", q(s: "populated"), ":true}"], "")), ",")), "]")
 }
 
-// A TWO-SLOT ROSTER keeps each claim's parse small; one claim below joins the real 32-connector roster.
 fn small_roster() -> List<RosterSlot> {
   [RosterSlot { label: "J1", socket: 0 }, RosterSlot { label: "J25", socket: 1 }]
 }
@@ -166,7 +162,6 @@ fn refusal_detail(cause: AttemptReceiptRefusal) -> String {
   }
 }
 
-// ── THE POSITIVE CONTROL: a valid receipt projects into the account's operator-attested fields ───
 test fn w_a_valid_receipt_projects_its_plan_and_inspection_into_the_attempt_configuration() -> Bool {
   match validate(text: valid_text(), nonce: "n42") {
     ReceiptRefused { cause: _ } => false
@@ -200,7 +195,6 @@ test fn w_an_explicit_null_request_is_no_stimulus_and_a_missing_one_refuses() ->
   null_ok && missing_ok
 }
 
-// ── THE ATTEMPT BINDING: a valid receipt for attempt A, dispatched as attempt B, refuses ─────────
 test fn w_a_valid_receipt_for_another_attempt_refuses() -> Bool {
   match refused_with(v: validate(text: valid_text(), nonce: "n43")) {
     Present { value: c } => refusal_tag(cause: c) == "ReceiptAttemptMismatch" && refusal_detail(cause: c) == "n42|n43"
@@ -224,7 +218,6 @@ test fn w_an_inspection_naming_another_plan_refuses() -> Bool {
   }
 }
 
-// ── THE ATTESTED TIMES: ordered only against each other, and only in the admitted shape ──────────
 test fn w_an_inspection_attested_before_its_plan_refuses_and_an_unshaped_time_refuses() -> Bool {
   let early = receipt_text(subject: "mtcollins1", attempt: "n42", plan_subject: "mtcollins1", plan_attempt: "n42", requested: "null", fixed_at: "2026-10-04T05:00:00Z", completed_at: "2026-10-04T04:59:59Z")
   let early_ok = match refused_with(v: validate(text: early, nonce: "n42")) {
@@ -239,7 +232,6 @@ test fn w_an_inspection_attested_before_its_plan_refuses_and_an_unshaped_time_re
   early_ok && shape_ok
 }
 
-// ── THE FILE: malformed and absent both refuse, never NotRecorded ───────────────────────────────
 test fn w_a_named_receipt_that_is_malformed_or_undigested_refuses() -> Bool {
   let malformed_ok = match refused_with(v: validate(text: "{\"schema\":", nonce: "n42")) {
     Present { value: c } => refusal_tag(cause: c) == "ReceiptNotJson"
@@ -252,7 +244,6 @@ test fn w_a_named_receipt_that_is_malformed_or_undigested_refuses() -> Bool {
   malformed_ok && undigested_ok
 }
 
-// ── BEFORE ANY READ: a nonce or path outside the admitted shape refuses ─────────────────────────
 test fn w_an_unsafe_nonce_or_a_path_outside_receipts_refuses_before_the_file_is_read() -> Bool {
   let nonce_ok = match refused_with(v: named_receipt_validation(host: operator_host_mtcollins1, nonce: "n42/../x", path: path as String, revision: "0123abc", slots: small_roster())) {
     Present { value: c } => refusal_tag(cause: c) == "ReceiptNonceNotSlotSafe"
@@ -265,14 +256,12 @@ test fn w_an_unsafe_nonce_or_a_path_outside_receipts_refuses_before_the_file_is_
   nonce_ok && path_ok
 }
 
-// ── THE SLOT KEY IS INJECTIVE: the length prefix separates hosts whose labels share a prefix ─────
 test fn w_two_host_and_nonce_pairs_that_concatenate_alike_get_distinct_slots() -> Bool {
   let a = attempt_slot_key(host: "ab" as HostIdentity, nonce: "c-d")
   let b = attempt_slot_key(host: "ab-c" as HostIdentity, nonce: "d")
   (a as String) != (b as String) && (a as String) == "attempt-2-ab-c-d" && !string_contains(s: a as String, pattern: ".") && !string_contains(s: a as String, pattern: "/")
 }
 
-// ── ABSENT IS NOT REFUSED: a dispatch that names no receipt records nothing and judges nothing ───
 test fn w_no_named_receipt_leaves_every_field_not_recorded() -> Bool {
   let projected = attempt_configuration_receipt_of(host: operator_host_mtcollins1, source: ConfigurationReceiptNotNamed, attempt: "run-1")
   let expected_ok = match projected.expected { ExpectedTopologyNotRecorded { reason: r } => string_contains(s: r as String, pattern: "boot_attempt_configuration_inspection")  ExpectedSockets { sockets: _, source: _ } => false }
@@ -285,7 +274,6 @@ test fn w_no_named_receipt_leaves_every_field_not_recorded() -> Bool {
   expected_ok && cpus_ok && (projected.attempt as String) == "run-1"
 }
 
-// ── THE TRACKED BLOB: only a regular file tracked at the revision can be a receipt ───────────────
 fn tab() -> String { "\u{9}" }
 fn nul() -> String { "\u{0}" }
 
@@ -303,7 +291,6 @@ test fn w_only_a_regular_tracked_blob_at_the_revision_is_a_receipt() -> Bool {
   regular == "none" && symlink == "ReceiptNotRegularFile" && untracked == "ReceiptNotTracked"
 }
 
-// ── THE ATTESTED TIMES ARE CANONICAL UTC INSTANTS (gunbc.auth.approval_capability) ───────────────
 fn with_fixed_at(t: String) -> String {
   refusal_tag_of(c: refused_with(v: validate(text: receipt_text(subject: "mtcollins1", attempt: "n42", plan_subject: "mtcollins1", plan_attempt: "n42", requested: "null", fixed_at: t, completed_at: "2026-10-04T05:30:00Z"), nonce: "n42")))
 }
@@ -316,7 +303,6 @@ test fn w_an_impossible_calendar_time_refuses_and_equal_instants_are_admitted() 
     && refusal_tag_of(c: refused_with(v: validate(text: equal, nonce: "n42"))) == "none"
 }
 
-// ── THE POPULATIONS JOIN EXACTLY: expected sockets, and the host's slot roster ───────────────────
 fn with_rows(cpus: List<Int>, dimms: List<DimmFixture>) -> String {
   refusal_tag_of(c: refused_with(v: validate(text: receipt_text_with(subject: "mtcollins1", attempt: "n42", plan_subject: "mtcollins1", plan_attempt: "n42", requested: "null", fixed_at: "2026-10-04T05:00:00Z", completed_at: "2026-10-04T05:30:00Z", cpus: cpus_json(sockets: cpus), dimms: dimms_json(rows: dimms)), nonce: "n42")))
 }
@@ -330,7 +316,6 @@ test fn w_a_population_that_does_not_join_its_roster_refuses() -> Bool {
     && with_rows(cpus: [0, 1], dimms: full) == "none"
 }
 
-// THE REAL ROSTER: 32 connectors, J1-J16 on socket 0 and J17-J32 on socket 1, from the guide's Figure 9.
 test fn w_the_mt_collins_roster_is_the_guides_32_connectors_by_socket() -> Bool {
   let roster = mt_collins_slot_roster(banks: dimm_figure_banks)
   count(roster) == 32
@@ -340,7 +325,6 @@ test fn w_the_mt_collins_roster_is_the_guides_32_connectors_by_socket() -> Bool 
     && !any(roster, r => (r.label as String) == "25")
 }
 
-// ── THE PRE-POWER FIRMWARE READ, bound to the attempt admission admitted ─────────────────────────
 fn admitted_configuration() -> AttemptConfigurationReceipt {
   match validate(text: valid_text(), nonce: "n42") {
     ReceiptValidated { receipt: r } => attempt_configuration_receipt_of(host: operator_host_mtcollins1, source: ConfigurationReceiptAdmitted { receipt: r, slot: "attempt-10-mtcollins1-n42" }, attempt: "run-1")
@@ -355,8 +339,6 @@ fn firmware_attempt(f: FirmwareReadbacks) -> String {
   }
 }
 
-// B'S READING JOINS B'S CONFIGURATION; A'S OTHERWISE VALID READING IS REFUSED FOR B, NOT RELABELLED; AN
-// UNREAD TABLE STAYS NOT RECORDED.
 test fn a_firmware_reading_joins_only_the_attempt_it_was_taken_for() -> Bool {
   let b = admitted_configuration()
   let table = hpm_check_table_of(stdout: ipmitool_hpm_check_bmc0_32)

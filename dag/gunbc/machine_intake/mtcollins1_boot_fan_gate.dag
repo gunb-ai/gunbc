@@ -32,18 +32,6 @@ import gunbc.machine_intake.mtcollins1_boot_row { mtcollins1_boot_row_value }
 import gunbc.host.managed_host_boot_handoff { BootHandoffPoweredOn }
 import gunbc.machine_intake.bmc_read_policy { bmc_ipmi_retry_bound }
 
-// THE FITTED CHASSIS FANS OF mtcollins1: AN OPERATOR-ASSUMED SET, informed by one committed observation and an explicitly
-// uncertain operator account; it is not established by observation. The observation is the committed
-// fan observation of boot run 39005709187 (artifacts/bmc/mtcollins1-boot-run-39005709187/mtcollins1-fan-observation.txt,
-// round 0 at 2026-10-17T05:25:07Z, chassis on): FAN4_0, FAN4_1, FAN5_0 and FAN5_1 Speed at status ok, 5600-5800 RPM, with
-// FAN4_Presence and FAN5_Presence reading Device Present; every FAN0..FAN3 Speed and Presence read No Reading. The
-// operator's account (2026-10-17, uncertainty stated by them) is 8 fans, 4 installed on the socket-0 side, 4 empty on the
-// socket-1 side, silkscreen J#. OPEN, recorded not resolved: four physical fans, or two dual-rotor fan positions (the
-// observation is consistent with both, proof of neither); and the SEL Device Present reading for FAN1..FAN6 conflicts with
-// the observed FAN1..FAN3 No Reading. The set is declared here so the gate is not circular: it checks the live read against
-// this row, and the row is not re-derived from the live read. A nonzero RPM proves a tach signal, not airflow (these tach
-// readings were earlier judged unfaithful at the operator's PWM setting). The set carries an explicit OperatorAssumed
-// arm: its admission is stated, and the stop text reads the assumption back.
 data mtcollins1_fitted_fan_set: FittedFanSet = FittedFanSetOperatorAssumed {
   first: "FAN4_0_Speed" as NonEmptyStr,
   rest: ["FAN4_1_Speed" as NonEmptyStr, "FAN5_0_Speed" as NonEmptyStr, "FAN5_1_Speed" as NonEmptyStr],
@@ -52,10 +40,6 @@ data mtcollins1_fitted_fan_set: FittedFanSet = FittedFanSetOperatorAssumed {
 
 data fan_gate_observation_path: NonEmptyStr = "artifacts/mtcollins1-boot-fan-gate-observation.txt"
 
-// EVERY READBACK of one PowerDown, bounded; the last is the settled state, none is dropped.
-// The poll is effectful (it sleeps and reads the chassis), so its recursion must be tail-located:
-// the accumulator carries the samples seen so far and the recursive call is the whole else-branch,
-// which the Rust realization lowers to a loop. Order is preserved front-to-back as in the original.
 fn boot_fan_gate_power_off_poll(username: NonEmptyStr, password_file: NonEmptyStr, remaining: Int, collected: List<ChassisPowerObservation>) -> List<ChassisPowerObservation>
   admit_callers: [
     decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_fan_gate", decl_name: "boot_fan_gate_power_down"),
@@ -91,12 +75,6 @@ fn boot_fan_gate_power_down(username: NonEmptyStr, password_file: NonEmptyStr) -
   }
 }
 
-// WHAT THE GATE MAY SPEND, DERIVED, not asserted: the round's three IPMI reads (chassis status, temperature,
-// fan) at the round's read ceiling; and a refusal's safe stop, at most two PowerDown attempts, each the bounded PowerDown command
-// (ChassisPowerControl runs under coreutils timeout at the boot read ceiling) and every read-back sample with its pacing interval.
-// An abandonment's safe stop is the same stop and excludes the read and the refusal, so this bounds it too.
-// The step budget (mtcollins1_boot_run mtcollins1_boot_step_timeout_minutes) adds this and, separately, the settle window
-// its caller spends watched; the two file writes are local.
 fn mtcollins1_boot_fan_gate_allowance() -> Second {
   let boot_read = (second_count(s: mtcollins1_boot_ipmi_read_deadline) + second_count(s: mtcollins1_boot_ipmi_kill_after)) as Int
   let round_read = (second_count(s: fan_round_ipmi_read_deadline) + second_count(s: fan_round_ipmi_kill_after)) as Int
@@ -104,7 +82,6 @@ fn mtcollins1_boot_fan_gate_allowance() -> Second {
   second(count: 3 * round_read + 2 * attempt)
 }
 
-// ONE PowerDown + readback; if never read off, ONE repeated PowerDown + readback; never a loop. Both attempts' readbacks are kept.
 fn boot_fan_gate_safe_stop(username: NonEmptyStr, password_file: NonEmptyStr) -> FanGateSafeStopReceipt
   admit_callers: [
     decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_fan_gate", decl_name: "finish_refusal"),
@@ -124,8 +101,6 @@ fn fan_gate_write(path: NonEmptyStr, content: String) -> FanGateWrite {
   if w.success { FanGateWritten { path: path } } else { FanGateWriteFailed { path: path, error: w.error } }
 }
 
-// APPEND to the step summary through the one append (gunbc.actions_run_binding actions_step_summary_append); an unset
-// or unreadable summary is a typed failed write, never silence.
 fn fan_gate_summary_append(block: String) -> FanGateWrite {
   match actions_step_summary_append(block: block) {
     ActionsStepSummaryAppended { path: _ } => FanGateWritten { path: github_step_summary_variable_name as NonEmptyStr }
@@ -133,9 +108,6 @@ fn fan_gate_summary_append(block: String) -> FanGateWrite {
   }
 }
 
-// A REFUSAL: the stopping observation is WRITTEN BEFORE ANY PowerDown: the write is attempted and its result discriminated first; a failed write is kept
-// as FanGateWriteFailed and the safe stop still proceeds. If execution completes, the observation is also in the typed outcome and the
-// bundle. Then the safe stop, then the full text overwrites the file and a digest block is appended to the step summary.
 fn fan_gate_refuse(fitted: FittedFanSet, cause: PostPowerFanRefusal, observation: FanObservationRound, username: NonEmptyStr, password_file: NonEmptyStr) -> PostPowerFanGateOutcome
   admit_callers: [
     decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_fan_gate", decl_name: "mtcollins1_boot_fan_gate"),
@@ -165,11 +137,6 @@ fn finish_refusal(fitted: FittedFanSet, cause: PostPowerFanRefusal, observation:
   PostPowerFanRefused { cause: cause, observation: observation, stop: stop, manager: manager, evidence: FanGateEvidence { observation_file: file_write, step_summary: summary } }
 }
 
-// THE GATING POST-POWER-ON READ, over a SETTLED chassis, with the account that powered the host on (BootHandoffPoweredOn
-// exists only for an issued power control), so there is no powered host this gate cannot read or safe-stop. The settle is the fan observation's own transition window,
-// and it is spent by the one admitted caller BEFORE this read, under the SOL watch (mtcollins1_boot_run
-// mtcollins1_boot_watched_fan_settle), not slept here, where nothing would observe a channel loss for a minute. A refusal is
-// decided by the typed post_power_fan_verdict over the round that is KEPT in the outcome.
 fn mtcollins1_boot_fan_gate(powered: BootHandoffPoweredOn, password_file: NonEmptyStr) -> PoweredFanGate
   admit_callers: [
     decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_effects_real"),
@@ -178,9 +145,6 @@ fn mtcollins1_boot_fan_gate(powered: BootHandoffPoweredOn, password_file: NonEmp
   let username = powered.account
   let round = observe_fan_round(bmc_host: mtcollins1_endpoint.host, username: username, password_file: password_file, round_index: 0, cipher_suite: mtcollins1_boot_row_value.ipmi_cipher_suite, observed_at: clock_now_probed_at_or_unknown())
   let fitted = mtcollins1_fitted_fan_set
-  // The typing the gate may read is THIS ROUND'S OWN verbose read - the conditional read of #15562, which
-  // fires when the post-power round left undecoded rows. No new BMC call is added to the boot path: a round
-  // that did not read the repository types nothing and therefore admits nothing.
   let typing = match round.verbose {
     SdrVerboseCaptured { readout: ro } => Present { value: ro }
     SdrVerboseNotRequired => Absent
@@ -191,11 +155,6 @@ fn mtcollins1_boot_fan_gate(powered: BootHandoffPoweredOn, password_file: NonEmp
   }
 }
 
-// THE GATE ABANDONED BEFORE IT PASSED (merry-fox-82's safety ruling, 2026-10-24). The boot run's watched settle stopped
-// the boot while the host was powered on and its chassis fans unread; socket 1 is broken, only the socket-0 fans are fitted,
-// and nothing watches the host after the stop. So the host is safe-stopped by the gate's own bounded stop, at once and WITHOUT
-// a fan read: waiting out the settle to read would hold the host on unwatched for the rest of the window. The caller has
-// already frozen the incident, so the evidence precedes the PowerDown here as it does on a refusal.
 fn mtcollins1_boot_fan_gate_abandon(powered: BootHandoffPoweredOn, password_file: NonEmptyStr, reason: NonEmptyStr) -> PoweredFanGate
   admit_callers: [
     decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_effects_real"),

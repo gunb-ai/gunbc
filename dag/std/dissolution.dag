@@ -3,33 +3,6 @@ module std.dissolution
 import std.decl_ref { DeclarationRef, declaration_ref_in_list, declaration_ref_display_key }
 import std.types { NonEmptyStr, List }
 
-// TWO TRIGGER SHAPES, AND THE SECOND IS THE ONE THE CORPUS ACTUALLY WRITES.
-//
-// `DeclarationAppears` fires when the named declaration is FOUND, so every trigger built
-// from it is a FORWARD reference — it names a carrier that does not exist yet. That is
-// correct for an obligation discharged by building something new, and it is the shape
-// `gunbc.self_host_promotion_obligations` reasons about at length.
-//
-// It is the wrong shape for the retirement this corpus overwhelmingly records. Measured
-// on this tree, the `dissolve-on:` marker names the SUBJECT — the declaration that must
-// GO AWAY — not a carrier that must arrive: `sol_console_send`, `nbd_server_config_text`,
-// `fleet_converge_apply_shell` and their kin are live declarations whose disappearance
-// IS the retirement — as `configfs_op_line` was, until the shell-typed-invocation slice
-// deleted it and its trigger went with the declaration. With only the forward shape
-// available, an author had exactly two moves: bind forward to a symbol nobody has
-// declared, which `gunbc.runner.runner_spec_from_offer` refuses by name as the gunbc.design_argument::single_authority
-// fabricated-citation class, or write the condition into a description string. The
-// second move won overwhelmingly, and a description is unreadable to
-// `dissolution_status` by construction — so the debt's retirement condition became
-// something no mechanism can see. (The count is deliberately not written here: a
-// measurement is machine-consumed data and gunbc.design_argument::source_annotations homes it in a carrier, not in an
-// annotation no `Accepted` program can read.)
-//
-// So the missing variant is the defect, not the authors. `DeclarationRetires` fires when
-// the named declaration is ABSENT, over exactly the same evidence the forward shape
-// already consumes. It has a property its sibling lacks: its ref names something that
-// exists TODAY, so it is verifiable at the moment it is written rather than a promise
-// about a name someone may or may not choose later.
 type DissolutionTrigger
   = DeclarationAppears { ref: DeclarationRef }
   | DeclarationRetires { ref: DeclarationRef }
@@ -50,9 +23,6 @@ fn dissolution_trigger_ref(trigger: DissolutionTrigger) -> DeclarationRef {
   }
 }
 
-// The one place the two shapes differ: presence discharges the forward trigger, absence
-// discharges the retirement trigger. Both read the same `present_decls` evidence, so a
-// consumer that can answer one can already answer the other.
 fn dissolution_trigger_fired(trigger: DissolutionTrigger, present_decls: List<DeclarationRef>) -> Bool {
   let present = declaration_ref_in_list(target: dissolution_trigger_ref(trigger: trigger), refs: present_decls)
   match trigger {
@@ -82,20 +52,10 @@ fn bound_dissolution(ref: DeclarationRef) -> DissolutionCondition {
   BoundDissolution { trigger: DeclarationAppears { ref: ref } }
 }
 
-// RETIREMENT BY DISAPPEARANCE. `ref` names a declaration that exists NOW and whose
-// deletion is the condition — so an empty `present_decls` reports this condition FIRED,
-// which is the honest reading of "nothing is present" and not a default to fall back on.
-// A consumer folding retirement triggers must supply the real declaration population or
-// it is answering a question about a corpus it did not read.
 fn retires_dissolution(ref: DeclarationRef) -> DissolutionCondition {
   BoundDissolution { trigger: DeclarationRetires { ref: ref } }
 }
 
-// The refinement is the PARAMETER, not an internal cast. The cast form was
-// demonstrably not a wall: unbound_dissolution(description: "") constructed, and
-// the downstream well-formedness guards had to be restored to catch what the
-// cast was assumed to prevent. The permitted string payload lives inside
-// UnboundDissolution; it does not cross this authority boundary untyped.
 fn unbound_dissolution(description: NonEmptyStr) -> DissolutionCondition {
   UnboundDissolution { description: description }
 }

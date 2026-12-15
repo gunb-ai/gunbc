@@ -11,19 +11,12 @@ import std.fabric_blob {
   FabricBlobPutAdmitted, FabricBlobPutTooLarge, fabric_blob_put_plan, fabric_blob_address_eq, fabric_blob_fits,
 }
 
-// READS THE LIVE TREE: FabricBlobReading is sole_constructor, so the reading arms are taken through
-// read_staged_fabric_blob over a committed fixture. Under the hermetic route its two handlers replay
-// their mocks -- sha256sum's empty-input digest and stat's zero size -- so the fixture is the empty
-// file; this establishes the mint's wiring (digest and size from the handlers into one reading), not
-// the hashing, which extdeps.crypto.hash's own witnesses own.
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 data fixture_blob_path: NonEmptyStr = "dag/test/fixture/fabric_blob/empty.bin"
 data empty_sha256_hex: String = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 data key_hex: String = "89427e487454c1b5b3cafc50013e056c2d496587b9922f4e8600a3b3c7e3be4f"
 
-// A MISTYPED FIXTURE DIGEST FAILS THE CLAIM, never substitutes another digest: the address is
-// optional, and every claim that uses it answers false on Absent.
 fn witness_address() -> FabricBlobAddress? {
   match sha256_hex_digest(hex: key_hex) {
     Present { value: d } => Present { value: FabricBlobAddress { key: d } }

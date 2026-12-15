@@ -33,9 +33,6 @@ fn host_hygiene_journal_matching_lines(stdout: String) -> List<String> {
   filter(host_hygiene_journal_lines(stdout: stdout), l => string_contains(s: l, pattern: actions_runner_listening_line_suffix))
 }
 
-// journalctl -o short-unix prints "SECONDS.MICROSECONDS host proc[pid]: msg" — the first
-// whitespace field is the epoch stamp; the fractional part is dropped the same way the
-// deleted script's `last_int=$\{last%%.*}` did.
 fn host_hygiene_line_epoch_field(line: String) -> String? {
   split(s: trim(line), delimiter: " ").first()
 }
@@ -121,9 +118,6 @@ fn slot_listening_read_outcome_observation(o: SlotListeningReadOutcome) -> SlotL
   }
 }
 
-// Mirrors gunbc.host.host_hygiene_reaper_observe.residual_fleet_observed_slots: any single-unit
-// read refusal refuses the WHOLE fleet observation rather than narrowing to the units that
-// happened to answer — the empty-observation-narrow failure mode gunbc.design_argument::fail_closed names.
 fn fleet_observed_listening_slots(outcomes: List<SlotListeningReadOutcome>) -> List<SlotListeningObservation>? {
   let observed = fold(outcomes, init: [], f: fn(acc, o) {
     match slot_listening_read_outcome_observation(o: o) {
@@ -149,12 +143,6 @@ fn gunbc_host_hygiene_liveness_live_show_effective_read() -> ShowEffectiveRead<L
   }
 }
 
-// UNEXECUTED-IN-CI: issues real `systemctl list-units` / `journalctl` / `date` reads
-// against the local host. CI's floor is hermetic-only (eval_mock_response replays each
-// declared op's mock_response and never constructs or runs argv), so nothing in CI ever
-// calls this — provable in CI only through ReadAbsent/DoesNotGround structural paths and
-// the mock-backed per-op reads exercised elsewhere. Trigger to promote this claim: a
-// wet/live CI lane exists for this repo (none does today).
 fn gunbc_host_hygiene_liveness_live_evidence() -> Reconciliation<String, FleetListeningEvidence> {
   reconcile_fleet_listening(read: gunbc_host_hygiene_liveness_live_show_effective_read())
 }

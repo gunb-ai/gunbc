@@ -15,13 +15,6 @@ import v2.std.qualified_name {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A DECLARATION REFERENCE IS READ BY ITS MARKER, NEVER BY ITS SHAPE (v2.std.qualified_name
-// declaration_reference_path_optional; gunbc.recurring_failure_mode
-// declaration_reference_recognised_by_a_shape_a_literal_also_has). The inputs are SUPPLIED at the
-// reader's boundary: the literal through the dag language's own literal producer, the reference
-// through the one constructor the resolver mints with. The inhabitance claim that the real
-// resolver emits the marked carrier is v2.test.claim.namespace_xl0.cross_module_reference_resolution.
-
 fn drm_path_reads_absent(n: Node) -> Bool {
   match declaration_reference_path_optional(node: n) {
     Present { value: _ } => false
@@ -29,10 +22,6 @@ fn drm_path_reads_absent(n: Node) -> Bool {
   }
 }
 
-// THE SPECIMEN (red on main, whose reader keyed on the spine shape): the literal 606060 lowers to
-// a cons list of digit atoms under its magnitude field, and that node read as the path
-// integer_tag_digit_6.integer_tag_digit_0... Every node of the literal is asked, as a consumer
-// walking a resolved body asks it.
 test fn declaration_reference_integer_literal_reads_as_no_reference() -> Bool {
   match dag_int_literal_node_from_lexeme(lexeme: "606060", occurrence_id: OccurrenceSynthetic) {
     Accepted { value: literal, diagnostics: _ } =>
@@ -53,8 +42,6 @@ test fn declaration_reference_marked_reference_reads_its_exact_path() -> Bool {
   }
 }
 
-// THE MUTATION: the same path with the marker dropped -- the bare spine the resolver used to mint --
-// is not a reference.
 test fn declaration_reference_unmarked_spine_reads_as_no_reference() -> Bool {
   drm_path_reads_absent(
     n: qualified_name_spine_node(
@@ -64,8 +51,6 @@ test fn declaration_reference_unmarked_spine_reads_as_no_reference() -> Bool {
   )
 }
 
-// AN AUTHORED ONE-FIELD RECORD OVER A SPINE is not a reference either: its label is an identifier,
-// and the marker's lexeme is not one.
 test fn declaration_reference_identifier_labelled_wrapper_reads_as_no_reference() -> Bool {
   drm_path_reads_absent(
     n: Node {

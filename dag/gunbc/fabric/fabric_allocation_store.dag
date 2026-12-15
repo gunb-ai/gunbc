@@ -15,18 +15,6 @@ import gunbc.durable_exclusive_hold_file_store {
 import gunbc.runner.runner_microvm_cell_readiness_store { read_store_ownership, StoreOwnershipReading }
 import extdeps.filesystem.filesystem_io { Filesystem, filesystem_listing_observation, FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused }
 
-// THE FABRIC ALLOCATION STORE: one durable exclusive hold per runner cell (gunbc.fabric.fabric_control_plane
-// fabric_cell_allocation_key), the slot whose committed generation says which reservation holds the cell.
-// A HOST SINGLETON: no instance keys it, because the cells it allocates are the host's and every broker on
-// the host must contend in ONE store for the compare-and-set to mean exclusion. Its root derives from the
-// host-state tree (gunbc.host_state_root HostStateTree: host_state_tree() in production,
-// isolated_host_state_tree(dir) in a wet witness) plus the two member declarations below, never from a literal.
-//
-// THE TWO DECLARATIONS. The store lives one directory below a namespace directory the substrate also owns
-// (gunbc.fabric.fabric_allocation_store_substrate creates both, owner-only and root-owned), so each has its
-// own member: the namespace under the host-state tree root, the store under the namespace. The store
-// (fabric_allocation_store), the substrate's provisioning spec and every reader of the path derive from
-// these two rows, so deleting one removes them all.
 type FabricAllocationStoreDeclaration { member: NonEmptyStr, mode: DeclaredDirectoryMode }
 
 data fabric_allocation_namespace_slots: FabricAllocationStoreDeclaration = FabricAllocationStoreDeclaration {
@@ -47,21 +35,6 @@ fn fabric_allocation_store_path(tree: HostStateTree) -> NonEmptyStr {
   join([fabric_allocation_namespace_path(tree: tree) as String, "/", fabric_allocation_store_slots.member as String], "") as NonEmptyStr
 }
 
-// THE ALLOCATION STORE, A SEALED VALUE MINTED FROM ITS DECLARATIONS. FabricAllocationStore is sole_constructor
-// and this file builds it in one place, fabric_allocation_store, which takes the host-state tree and NOTHING
-// ELSE: the root is derived here, the directory is listed, and only a listed directory yields a store. It holds
-// DATA -- the derived root -- and the store's operations are the functions below that take it: the hold
-// operations (gunbc.durable_exclusive_hold_file_store) its brokers use, the raw slot observation and commit its
-// two readers below the hold vocabulary use, and the root-custody read the commissioning admission requires of the
-// directory itself. No function anywhere takes a path and answers an allocation store. Non-generic and never a
-// variant arm (test.claim.sole_constructor_completeness_audit_probe f13).
-//
-// WHAT IS SEALED IS CONSTRUCTION: a forged store, or one around a root the declarations did not derive, does not
-// compile. Field reads are not sealed, so a holder can read store.root -- and the reservation plan does, on
-// purpose: it persists which store it was prepared against (gunbc.workspace_reservation_record
-// WorkspaceReservationPlan.root) and refuses to apply against another, so the persisted bytes stay what they were.
-// That read, and any module calling the hold library over a path of its own, is the declared residual
-// gunbc.recurring_failure_mode a_slot_store_is_built_over_a_literal_path_by_any_module.
 type FabricAllocationStore sole_constructor {
   root: NonEmptyStr
 }
@@ -80,8 +53,6 @@ fn fabric_allocation_store(tree: HostStateTree) -> FabricAllocationStoreReading 
   }
 }
 
-// ── THE STORE'S OPERATIONS, each over the record's root ────────────────────────────────────────────
-
 fn fabric_allocation_observe_hold(store: FabricAllocationStore, key: NonEmptyStr) -> DurableHoldObservation {
   observe_file_hold(root: store.root, key: key)
 }
@@ -94,10 +65,6 @@ fn fabric_allocation_prepare_acquire(store: FabricAllocationStore, key: NonEmpty
   file_hold_acquire_prepare(root: store.root, slot_key: key, requested_owner: owner)
 }
 
-// A plan carries the root it was prepared over (gunbc.durable_exclusive_hold_file_store FileHoldAcquirePlan, sole
-// constructor). The commit goes through this store only when the plan was prepared against it: a plan from another
-// store refuses before any write, through the hold library's own typed store-refusal arm (its outcome types are
-// shared by every hold consumer, so no arm is added there), rather than committing at the root the plan names.
 fn fabric_allocation_commit_acquire(store: FabricAllocationStore, plan: FileHoldAcquirePlan) -> FileHoldAcquireOutcome {
   if plan.root != store.root {
     FileHoldAcquireStoreUnavailable { slot_key: plan.slot_key, cause: CasGenerationPublicationRefused { detail: fabric_allocation_foreign_plan(plan_root: plan.root) } }
@@ -110,17 +77,6 @@ fn fabric_allocation_foreign_plan(plan_root: NonEmptyStr) -> NonEmptyStr {
   join(["the hold plan was prepared against another allocation store: ", plan_root as String], "") as NonEmptyStr
 }
 
-// ALLOCATOR RELEASE — THE PRESENTED FENCE IS THE RECORDED ACQUISITION FENCE.
-// The allocator (the fabric control plane's reservation release and the cell grant's settlement release) acts
-// under PREVIOUSLY ISSUED reservation or settlement authority, not a current observation. So the presented Fence
-// it releases against is the acquisition identity the authority CONSERVED from issuance through reservation,
-// receipt and settlement -- the full hold reference (root + slot key) and generation recorded when the hold was
-// acquired -- and this wrapper forwards it to the shared assessment UNCHANGED. It is NOT reconstructed here from
-// the operated store: the resource facet is the recorded one, so a cross-store release (the same slot key, owner
-// and generation in another store) is refused at this boundary by the assessment's own
-// HoldReleasePresentedForAnotherHold arm. Conservation of allocator resource identity therefore holds at this
-// boundary: the caller supplies the fence its authority recorded, and this function never overwrites its resource
-// with the operated store's own.
 fn fabric_allocation_assess_release(store: FabricAllocationStore, key: NonEmptyStr, owner: DurableHoldOwnerRef, presented: Fence, released_by: DurableHoldReleaseRef) -> FileHoldReleaseAssessment {
   file_hold_release_assess(root: store.root, slot_key: key, owner: owner, presented: presented, released_by: released_by)
 }

@@ -38,8 +38,6 @@ import gunbc.auth.approval_capability { utc_instant_is_canonical, utc_instant_se
 import gunbc.workspace_allocation { WorkspaceRequest, workspace_work, workspace_execution_requirements }
 import gunbc.workspace_allocation_reservation { WorkspaceDedicatedSupply }
 
-// Host observation is a read-only convergence input. No missing or quarantined substrate becomes
-// an empty/free offer; the shared cell observer and readiness admission decide those questions.
 type WorkspaceHostSupplyObservation {
   host: HostIdentity
   cells: FabricCellObservationDecision
@@ -53,12 +51,6 @@ type WorkspaceHostSupplyRead
   = WorkspaceHostSupplyObserved { observation: WorkspaceHostSupplyObservation }
   | WorkspaceHostSupplyUnavailable { reason: NonEmptyStr }
 
-// Readiness and hold paths are host-local authorities. Refuse another host before probing any
-// supply or reading readiness; remote orchestration must execute this observer on that host.
-// A HOST WHOSE PROVIDER FORBIDS THE MICROVM PATH HAS NO MICROVM SUPPLY, and says why before any cell
-// is probed: an enrolled provider guest is refused on its offer's cited nested-virtualization fact
-// (gunbc.host.provider_guest_adoption provider_microvm_refusal), so a fabric reader sees the cause rather
-// than an empty cell list it would have to interpret.
 fn workspace_host_supply_refusal(host: HostIdentity) -> NonEmptyStr? {
   match enrollment_for_host(host: host) {
     Absent => none
@@ -69,8 +61,6 @@ fn workspace_host_supply_refusal(host: HostIdentity) -> NonEmptyStr? {
   }
 }
 
-// The local kernel hostname is joined to the requested identity through the hostname the naming
-// authority allocated to it, never by assuming the spellings agree.
 fn workspace_local_host_is(host: HostIdentity, kernel_hostname: String) -> Bool {
   match canonical_hostname_for_fleet_slot(fleet_slot: host) {
     Present { value: h } => kernel_hostname != "" && (h as String) == kernel_hostname
@@ -101,8 +91,6 @@ fn workspace_observe_local_host_supply(host: HostIdentity) -> WorkspaceHostSuppl
   }
 }
 
-// Route policy and observations enter the same candidate-field authority CI uses. No workspace
-// permit is fabricated and no floor requirements can leak into this field.
 fn workspace_candidate_field(
   request: WorkspaceRequest, routes: List<OfferRouteRow<NonEmptyStr>>,
   sanctions: List<RouteScopeSanction>, active: CompliancePostureRevision,
@@ -155,9 +143,6 @@ fn workspace_slot_observation_refusal(cells: FabricAllocationStore, slot: Runner
   } }
 }
 
-// The host already applied workspace_slot_observation_refusal before minting its admission, and
-// the join re-judged freshness; here each designated slot needs exactly one admission and one
-// admitted candidate, or it is a located refusal.
 fn workspace_supply_from_field(field: CandidateField<NonEmptyStr>, admitted_slots: List<RunnerSlotIdentity>) -> WorkspaceSupplyProjection {
   fold(workspace_execution_slot_identities(), init: WorkspaceSupplyProjection { supply: WorkspaceDedicatedSupply { roster: [], sanctions: [] }, refused: [] }, f: (acc, slot) => {
     let samples = filter(admitted_slots, admitted => runner_slot_identity_equal(a: admitted, b: slot))

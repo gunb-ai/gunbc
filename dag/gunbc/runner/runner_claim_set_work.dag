@@ -24,30 +24,6 @@ import gunbc.fabric.fabric_witness_run {
   bind_fabric_ci_work,
 }
 
-// THE CLAIM-SET WORK AS A FRESH MICROVM REALIZES IT (FCI-0 for the revision job).
-//
-// gunbc.fabric.fabric_witness_run owns what a fabric CI Work IS; this module supplies the
-// coordinates a microVM realization makes true, so the fabric module never imports the guest image
-// and the guest image never decides Work identity.
-//
-// What each coordinate pins, and where its authority lives:
-// - source: the caller's FabricCiSource; only a verified commit-and-tree reaches Work, so a moving
-//   ref or a working directory refuses before any guest boots (the stale-head and FETCH_HEAD class).
-// - toolchain: the guest kernel and base rootfs by their pinned SHA-256
-//   (gunbc.compute.vm_guest_artifacts), plus rust-toolchain.toml read from the verified tree.
-//   The channel is not restated here: that file is its sole authority and the tree already pins it.
-//   An artifact without a pinned digest refuses rather than entering identity as a name.
-// - executable: the one binary the claims invoke, built once, offline and locked, by exactly the
-//   command the guest unit runs (gunbc.runner.runner_revision_job_guest), and its path.
-// - environment: the guest job's PATH and HOME (gunbc.runner.runner_guest_image).
-// - cache: none. Every run starts from a fresh rootfs and a fresh target directory; closure reuse by
-//   revision is the next rung, after a receipt makes the job trustworthy.
-// - credentials: a read of the public repository needs none, and the run is granted none.
-//
-// CONSUMERS. The witness test.claim.runner.runner_claim_set_work_witness, in this change. The
-// executor that starts the guest for a committed grant (FCI-2 and FCI-3, owned by this lane) is the
-// production consumer, and is the next change.
-
 data claim_set_checkout_materialization: List<NonEmptyStr> = [
   "fresh-microvm-rootfs",
   "git-fetch-exact-commit",
@@ -83,8 +59,6 @@ fn claim_set_toolchain_provenance(kernel: GuestBaseArtifact, rootfs: GuestBaseAr
   }
 }
 
-// The guest artifacts are parameters so a witness can supply an unpinned one; production passes the
-// two rows vm_guest_artifacts declares.
 fn claim_set_run_work_with_guest(
   source: FabricCiSource,
   claims: FreeSemigroup<Label>,

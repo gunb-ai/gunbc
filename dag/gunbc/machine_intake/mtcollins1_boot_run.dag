@@ -129,18 +129,9 @@ import gunbc.host.host_boot_attempt_admission {
   attempt_configuration_not_recorded, attempt_configuration_refused, attempt_receipt_refusal_text,
 }
 import gunbc.machine_intake.mtcollins1_power_on_account { AttemptConfigurationReceipt, CarrierRead, CarrierReadEmpty, CarrierPartial, CarrierRefused, CarrierNotTaken, mtcollins1_power_on_account_notes, carrier_text, carrier_standing_text }
-// THE CUT 4d-ii REPLACEMENT. The old mtcollins1_boot_diagnostic_bundle root is deleted and split
-// three ways, and this run procedure asks each part for what it owns: gunbc.host.boot_attempt for
-// what a boot attempt IS (records any controller has), gunbc.machine_intake.megarac_boot_diagnostic_bundle
-// for the MegaRAC/IPMI/Redfish reads and their RAW records, and gunbc.machine_intake.mtcollins1_boot_row
-// for mtcollins1's own measured receipts -- the endpoint, the artifact prefix, the read bounds, the
-// census population, the console capture. The bundle stores the RAW records; the neutral BootRunRecord
-// is produced by megarac_boot_run_record(...) where a neutral consumer wants one.
 import gunbc.host.boot_attempt {
   stale_override_clear_write_text,
   AttemptIdentityReading, AttemptRunId, AttemptIdentityUnavailable, attempt_identity_text,
-  // The reading the poll answers with, the pairing that turns it into an after-the-attempt state, and
-  // the terminal that pairing needs. The row keeps no sum of its own for either decision (review 81601).
   HostPowerReading, HostPowerRead, HostPowerNotTaken, HostPowerState, PowerOn, PowerOff, PowerUnread,
   power_after_attempt, PowerAfterAttempt, PoweredOffAfterTerminal,
   TerminalObserved, TerminalMarker, TerminalNotObserved,
@@ -194,31 +185,19 @@ data mtcollins1_boot_label: String = "mtcollins1 boot"
 
 
 
-// The collector executable the hold starts: resolved on the runner's PATH, as every extdeps.bmc.ipmi
-// operation's `ipmitool` is. On srv1 that is /usr/bin/ipmitool 1.8.19 (gunbc.machine_intake.sol_hold).
 data mtcollins1_sol_collector_executable: NonEmptyStr = "ipmitool"
 
 data mtcollins1_boot_artifact_glob: String = "artifacts/mtcollins1-boot-*"
 
 data mtcollins1_boot_receipt_path: String = "artifacts/mtcollins1-boot-receipt.txt"
 
-// THE DISK READING'S ARTIFACT (gunbc.runner.runner_host_disk_capture), under the boot artifact glob so the receipts
-// upload ships it: the one captured_in for both the lsblk and the sfdisk report.
 data mtcollins1_boot_disk_capture_path: String = "artifacts/mtcollins1-boot-disk-capture.txt"
 
 
 data mtcollins1_boot_poll_cadence: Second = second(count: 15)
 
-// THE DISK ENVELOPE'S ALLOWANCE (gunbc.runner.runner_host_disk_capture): how long the watch waits, once the host-up
-// envelope is accepted, for the same boot's disk envelope to close. lsblk and sfdisk --list on one NVMe and the virtual
-// CD-ROM print in well under a second; the allowance covers the SOL path's delivery at the poll cadence, and a disk
-// command that does not return in it is recorded as DiskEnvelopeNotClosed, not waited on.
 data mtcollins1_boot_disk_envelope_allowance: Second = second(count: 120)
 
-// The acquisition's establishment allowance (mtcollins1_sol_await_establishment): a monotonic deadline
-// measured on /proc/uptime from the start of the wait, polled about once a second. The RMCP+ session
-// setup and Activate Payload exchange take a few seconds. Paid inside the prelude allowance, which
-// covers the acquisition.
 data mtcollins1_boot_sol_establish_allowance: Second = second(count: 15)
 
 data mtcollins1_boot_prelude_allowance: Second = second(count: 120)
@@ -229,27 +208,9 @@ data mtcollins1_boot_actuation_allowance: Second = second(count: 480)
 
 data mtcollins1_boot_cleanup_allowance: Second = second(count: 180)
 
-// THE SOL NOTICE WATCHER'S TWO TERMS (gunbc.machine_intake.mtcollins1_sol_notice), inside this step's
-// budget like every other phase. PREPARATION: the boot waits (mtcollins1_sol_await_observer) until the
-// watcher has published readiness before any BMC contact; resolving its entry was measured at 340 s on
-// a loaded host, so the allowance is 900 s. FINAL DELIVERY: after the trap asks it to stop, the watcher drains what is still
-// owed (mtcollins1_sol_notice_final_passes one-second passes) and the trap waits this long for its
-// result before recording it as not finished.
 data mtcollins1_sol_notice_ready_allowance: Second = second(count: 900)
 
 
-// THE SHARE THIS UNIT BOOTS FROM, derived from its authorities rather than typed: srv2's LAN
-// address (gunbc.fleet.fleet_reach) and the export this lane publishes into
-// (gunbc.host.boot_medium bmc_boot_image_export), over NFS. The controller answered exactly this on
-// 2026-09-27 (15:40Z and 18:37Z reads, test.claim.machine_intake.megarac_media_convergence_witness
-// mtcollins1_media_general_2026_09_27). The generic attach (gunbc.machine_intake.megarac_boot_media_attach)
-// takes it as the boot's fact.
-// THE ACCOUNT THIS UNIT'S BOOT DRIVES ITS CONTROLLER AS: the bound managed host's account
-// (gunbc.host.bmc_control_binding bmc_control_route_account), never the published factory literal "admin" and
-// never a second spelling of "gunbc". Absent means the host is not a bound managed host (no BmcSecured,
-// or its access names another controller), and the reads that need it refuse before any controller
-// write. It moved here from the deleted unit actuation module with its value unchanged; the handoff
-// itself reads the same account off the admitted boot subject's binding.
 data mtcollins1_bmc_username: NonEmptyStr? = managed_host_account_driving(lookup: managed_host_binding_for(host: operator_host_mtcollins1 as NonEmptyStr), endpoint: mtcollins1_endpoint)
 
 data mtcollins1_media_share: MegaRacShareBinding = MegaRacShareBinding {
@@ -258,16 +219,11 @@ data mtcollins1_media_share: MegaRacShareBinding = MegaRacShareBinding {
   share_type: MegaRacShareNfs,
 }
 
-// THE BOUND ON ONE ipmitool READ OF THIS UNIT'S CONTROLLER, as the generic attach takes it
-// (gunbc.machine_intake.mtcollins1_access_observation is its authority).
 data mtcollins1_boot_ipmi_read_bound: MegaRacIpmiReadBound = MegaRacIpmiReadBound {
   deadline: mtcollins1_boot_ipmi_read_deadline,
   kill_after: mtcollins1_boot_ipmi_kill_after,
 }
 
-// NO APPROVAL WINDOW IS BUDGETED ANY MORE (operator ruling 2026-09-23): the boot is a recurring
-// automated effect under workload identity (gunbc.auth.privileged_effect_registry derives
-// FederatedScopedGrant for it), so the step no longer waits on a human.
 fn mtcollins1_boot_step_timeout_minutes() -> Minute {
   let secs = second_count(s: mtcollins1_sol_notice_ready_allowance)
     + second_count(s: mtcollins1_boot_prelude_allowance)
@@ -289,8 +245,6 @@ fn mtcollins1_boot_step_timeout_minutes() -> Minute {
   minute(count: (secs + 59) / 60)
 }
 
-// /proc/<pid>/stat after its parenthesised comm (field 2, which may hold spaces): field 3 is the
-// state and field 22 the start time, so they are words 0 and 19 of what follows the last ") ".
 fn proc_stat_after_comm(stat: String) -> List<String> {
   match split(s: stat, delimiter: ") ").last() {
     Absent => []
@@ -302,9 +256,6 @@ fn proc_stat_is_zombie(fields: List<String>) -> Bool {
   match fields.first() { Present { value: st } => st == "Z"  Absent => false }
 }
 
-// ONE FILE READ, AS THE FILE TRANSPORT ANSWERED IT: its bytes, or its refusal with the host's error
-// kind. The kind is what separates "the process is gone" (not_found under /proc) from "we could not
-// look" (anything else) -- a distinction a Bool success flag erases.
 type ProcReadOutcome
   = ProcRead { content: String }
   | ProcReadRefused { kind: String, error: String }
@@ -317,12 +268,6 @@ fn proc_read_refused_text(what: String, kind: String, error: String) -> String {
   concat(what, concat(" could not be read (", concat(if kind == "" { "unclassified" } else { kind }, concat(": ", concat(error, ")")))))
 }
 
-// WHAT THE WATCH KNOWS ABOUT THE COLLECTOR, WITHOUT PROMOTING IGNORANCE TO A FACT. HELD: the
-// recorded (pid, start time) is a live, non-zombie process whose cmdline is the collector. EXITED,
-// with the evidence that ESTABLISHES it: /proc/<pid> is gone, the pid now carries a later start
-// time, or the process is a zombie. UNRECORDED: no (pid, start time) record exists to observe.
-// UNOBSERVABLE, with what could not be read and why: a live collector whose /proc entry could not be
-// read is not a dead one, and only an established exit licenses reading the capture as final.
 type SolCollectorObservation
   = SolCollectorHeld
   | SolCollectorExited { evidence: SolExitEvidence }
@@ -401,9 +346,6 @@ fn mtcollins1_sol_collector_observe(pid_path: String) -> SolCollectorObservation
   }
 }
 
-// The lease projection the acquisition fold (std.temporal_effect held_lease_observed_verdict) reads:
-// an unobservable collector is Inaccessible, so acquisition refuses rather than deactivating or
-// starting over it.
 fn held_lease_of_collector(observation: SolCollectorObservation) -> HeldLeaseObservedState {
   match observation {
     SolCollectorHeld => LeaseRunningExpected
@@ -456,22 +398,6 @@ fn mtcollins1_sol_release(
   dropped.success
 }
 
-// THE ACQUISITION DECISION IS A PURE FOLD, AND EVERY ARM THAT GOES ON TO READ THE CAPTURE BINDS IT.
-//
-// WHY THIS IS A TYPE AND NOT AN IF. Review found the converged arm returning success WITHOUT
-// binding the capture: the fold reached the capture by two routes -- a collector it starts, and a
-// collector it finds already held -- and only the first one truncated. The annotation claimed the
-// binding was total; it was not, and the live workflow's own shell prelude was what actually made
-// it true. That is gunbc.design_argument::fail_closed's tell exactly: a check satisfied by editing the declaration
-// while the realization lies. So the disposition is MODELED, and the arm that succeeds without
-// binding HAS NO CONSTRUCTOR -- SolAcquireBindHeldCollector carries the bind in its name, and
-// sol_acquire_plan_binds_capture is total over the sum. A future arm that proceeds without binding
-// cannot be added without a new constructor, and the executor below is an exhaustive match, so the
-// arm has to be written and reviewed rather than slipped in as an early return. The witness asserts
-// the MAPPING -- converged must yield SolAcquireBindHeldCollector -- which is the claim that went
-// red before this repair and is green after it. (A predicate answering true on every arm was drafted
-// here and deleted: it is permanently green by construction, which section 4b calls a decoration
-// and rates worse than absent because it would be cited as coverage.)
 type SolAcquirePlan
   = SolAcquireRefuse { reason: NonEmptyStr }
   | SolAcquireBindHeldCollector
@@ -495,11 +421,6 @@ fn sol_acquire_plan(verdict: ObservationVerdict, pid_path: String, capture_path:
   }
 }
 
-// BINDING THE CAPTURE TO THIS ATTEMPT IS ONE OPERATION WITH ONE AUTHORITY, consumed by every plan
-// arm that proceeds. Emptying the file is what makes the verdict's evidence this attempt's: the
-// collector appends, so after this write every firmware, loader and envelope line the verdict reads
-// was produced after this run took the unit hold, and a stale refusal from an earlier attempt cannot be attributed
-// to this boot.
 fn mtcollins1_sol_bind_capture_to_attempt(capture_path: String) -> Bool {
   Filesystem.Write(path: capture_path, content: "").success
     && Filesystem.Write(path: mtcollins1_sol_client_diagnostic_path(capture_path: capture_path), content: "").success
@@ -518,11 +439,6 @@ data mtcollins1_sol_teardown_act: String = "SOL deactivate requested by this run
 
 data mtcollins1_sol_pre_teardown_suffix: String = ".pre-teardown"
 
-// BEFORE ANY TEARDOWN: the capture and the client diagnostics are copied aside exactly as they
-// stand, then the deactivate this run is about to request is recorded with its instant. Whatever the
-// session writes after this point lands after a snapshot and after a recorded REQUEST -- which makes
-// it datable against our act, not proof that our act caused it: there is a window between recording
-// the request and issuing the call, and the attribution stays at that strength.
 fn mtcollins1_sol_teardown_record(capture_path: String, act: String) -> Bool {
   let client_path = mtcollins1_sol_client_diagnostic_path(capture_path: capture_path)
   let capture = Filesystem.Read(path: capture_path)
@@ -577,13 +493,6 @@ fn mtcollins1_sol_acquire_under_unit_hold(
   }
 }
 
-// WHY A COLLECTOR WAS NOT ESTABLISHED, carried as the cause rather than a bare refusal, and read from
-// the CLIENT's diagnostic file -- never the host capture, so a host line cannot forge a cause. The
-// launch itself can refuse (the fifo or the fd could not be made); the hold can record that it could
-// not publish the pid and stopped the child; otherwise ipmitool's own words decide: its activation
-// refusal (extdeps.bmc.ipmi IpmitoolSolActivateRefusal) or its session-setup failure (the reading
-// the diagnostics use, bmc_ipmitool_session_cause). A collector that left without either names its
-// last line and the lease state the settle observed, so no arm is "refused" with nothing said.
 type SolEstablishmentFailure
   = SolSpawnRefused { detail: String }
   | SolPidNotPublished
@@ -639,11 +548,6 @@ fn sol_establishment_failure_text(failure: SolEstablishmentFailure) -> String {
   })
 }
 
-// THIS ROUTE STARTS THE COLLECTOR, and binds the capture to the attempt through
-// mtcollins1_sol_bind_capture_to_attempt before doing so. The binding is NOT this function's
-// guarantee alone: the acquisition fold above reaches the capture by a second route, an
-// already-held converged collector, and that route binds it too. If the bind fails the acquire
-// refuses rather than proceeding against a capture of unknown provenance.
 fn mtcollins1_sol_activate_held(
   proof: UnitHoldProof,
   username: NonEmptyStr,
@@ -691,13 +595,6 @@ fn mtcollins1_sol_activate_held(
   }
 }
 
-// A LIVE PROCESS IS NOT AN ESTABLISHED SESSION. The collector is established only when the owned
-// process is held AND the capture begins with ipmitool's operational banner (extdeps.bmc.ipmi
-// ipmitool_sol_operational_banner), which it prints once the Activate Payload exchange has succeeded
-// and before any host byte -- the capture was emptied for this attempt, so nothing else can precede
-// it. The launch line-buffers the collector's stdout so the banner lands at activation even on a
-// silent console. Polled once a second up to the allowance: a collector still negotiating is not
-// ready for the handoff, and one that never confirms is refused with that as its cause.
 type SolEstablishment
   = SolEstablished { at: NonEmptyStr }
   | SolNotEstablished { failure: SolEstablishmentFailure }
@@ -709,25 +606,6 @@ fn sol_capture_opens_with_banner(capture: String) -> Bool {
   }
 }
 
-// AN UNOBSERVABLE COLLECTOR IS PENDING, NOT FAILED, INSIDE THE ALLOWANCE: a process that is exec'ing or
-// exiting can briefly show an empty /proc/<pid>/cmdline, and unobservable is not ended. Only an
-// observed exit (or the hold's own records) ends the wait early; at the deadline the last observation,
-// unobservable included, is the reported cause.
-// PUBLICATION IS PART OF THE WAIT. ActivateHeld returns once the supervisor is backgrounded, before
-// it has published "<pid> <starttime>"; an unrecorded collector inside the allowance is therefore
-// publication pending, not a failure. The hold's own words end the wait early: its "pid not published"
-// line is SolPidNotPublished, and an exit record with nothing published is a collector that left. At
-// the deadline an unpublished collector is SolActivationUnconfirmed with that observation.
-// THE ALLOWANCE IS A MONOTONIC DEADLINE, not a count of polls. The deadline is the /proc/uptime reading
-// at the start of the wait plus the allowance, and each poll compares a fresh reading against it
-// (sol_establishment_expired), so the time the wait grants does not depend on how long a poll takes:
-// fast polls do not exhaust it early and slow polls do not stretch it. An unreadable clock refuses
-// with its cause (SolEstablishmentClockUnread) rather than falling back to counting.
-// THE ORDER IS OBSERVE, THEN READ THE CLOCK, THEN DECIDE. Success depends on a readable monotonic
-// reading inside the deadline: a banner first observed at or after the deadline is not admitted, so a
-// slow poll cannot carry an establishment past its allowance (sol_establishment_gate). The deadline
-// is a Millisecond on /proc/uptime -- start plus the allowance through std.measure
-// second_to_millisecond -- never an untyped count.
 type SolEstablishmentGate
   = GateEstablish
   | GateExpired
@@ -747,10 +625,6 @@ fn sol_establishment_gate(banner_seen: Bool, now: Millisecond, deadline: Millise
   }
 }
 
-// THE LOOP'S OWN TERMINATION DOES NOT DEPEND ON THE CLOCK BEING RIGHT. The pace's result is consumed: a
-// refused pace ends the wait (SolEstablishmentPaceRefused). And after an admitted pace the next reading
-// must be later than the previous one; a clock that did not advance ends the wait
-// (SolEstablishmentClockStalled) instead of polling without bound.
 type SolEstablishmentPace
   = PaceAdvanced
   | PaceRefused
@@ -816,12 +690,6 @@ fn sol_await_establishment_until(pid_path: String, capture_path: String, allowan
   }
 }
 
-// THE ACTIVATION RECEIPT IS BOUND TO THE INSTANCE. Once the banner is seen for the held collector, its
-// published identity ("<pid> <starttime>", the pid file's own content) is written with the instant to
-// pid_path + mtcollins1_sol_activation_suffix. The adopted route (SolAcquireBindHeldCollector) binds the
-// capture only when that receipt names the collector it now observes -- it does not truncate the
-// capture and wait for a banner that ipmitool prints once, and a receipt left by another instance
-// (a reused pid, a restarted collector) does not match.
 data mtcollins1_sol_activation_suffix: String = ".activated"
 
 fn sol_published_identity(pid_path: String) -> String {
@@ -863,31 +731,6 @@ fn mtcollins1_boot_terminal_tick_budget() -> Int {
     / (second_count(s: mtcollins1_boot_poll_cadence) as Int)
 }
 
-// THE CAPTURE IS READ THROUGH THE ONE GRAMMAR THE CENSUS PROGRAM RENDERS. The eight parsers that
-// lived here re-derived the envelope by substring: they accepted a section from any run in the
-// capture, and their workload check matched tokens the ARGV line echoes, so a failed workload read
-// as stable. gunbc.machine_intake.host_capture_envelope binds ONE begin/end pair for one machine
-// and one run, and its readers match whole output lines; a capture that does not bind is not a
-// terminal, whatever it contains.
-//
-// BOOT MEDIA IS THE CENSUS MEDIUM, NOT THE POINT RELEASE. The stock live-server ISO and the derived
-// census image share a point release, so matching "24.04.3" could not tell a boot that ran the
-// census program from one that ran the installer. The derived medium carries its own volume id
-// (gunbc.machine_intake.mtcollins1_census_image mtcollins1_census_volume_id), which blkid prints
-// in the boot-media section; the digest-grade binding of the attached image to that medium is
-// census stage 0D and lands with the built image, whose name is its digest.
-// THE MEDIUM DECIDES BEFORE THE CONTROLLER IS TOUCHED. The census terminal is printed by the census
-// program on the census medium and by nothing else, so a boot that attaches the stock installer can
-// never observe it: that is decidable from the medium row alone, and a run that discovered it by
-// taking the unit hold, taking the SOL lease, powering the unit and timing out would report a
-// hardware-shaped refusal for a modeling-shaped cause (gunbc.design_argument::fail_closed, the line stops at the deficit).
-// THE MEDIUM THIS BOOT RUN SELECTS: the runner host image the image leg published (fleet-converge
-// mtcollins1_runner_image_publish run 43567445675 from main cc03e254, receipt mtcollins1-runner-image sha256
-// ccb82383514e5e2cce74f926d56b6c92340da149270d58343ff7364fc58323d2, build_key 0967621ccd6779cf, create-only into
-// bmc_boot_image_export, export readback of the content digest). It prints the disk reading's envelope after the
-// host-up envelope (gunbc.runner.runner_host_disk_capture, #16465). Its terminal is the
-// runner_host_up_readback, accepted only under grant_from_store; a deny, an expiry or an unfiled request
-// writes nothing to the controller. The census image row stays the census-member modes' medium.
 data mtcollins1_boot_medium: BootMedium = runner_host_boot_medium(output_digest: "93e5516be41d5fdf3d537bd003ec607305f9d160e4c53877e1d07374fbb22787")
 
 fn mtcollins1_boot_medium_refusal(medium: BootMedium) -> String? {
@@ -899,20 +742,6 @@ fn mtcollins1_boot_medium_refusal(medium: BootMedium) -> String? {
   }
 }
 
-// THE SUBJECT AND THE MEDIUM ARE JOINED BEFORE THE CAPTURE IS READ: the signed subject names the
-// image the boot was minted for, the medium names the image this verdict expects to have booted,
-// and a terminal is a fact about ONE image. A census terminal against a stock-authorized subject is
-// refused here rather than accepted (review 5261662425).
-// THE TERMINAL IS A THREE-VALUED VERDICT, NOT A BOOL. A Bool collapsed "no complete observation
-// yet" with "a complete observation that does not qualify", so the await loop kept polling a
-// capture that had already answered: boot 23 attempt 3 (run 35612872611) printed nproc 80 and
-// workload-write-rc=1 and the run reported a TIMEOUT for a disagreement it had observed eight
-// minutes earlier (gunbc.design_argument::fail_closed: no-observation and observation-that-did-not-hold are different
-// facts). Now: PENDING while the envelope or the section a qualification needs is still being
-// written; REFUSED, with EVERY cause the complete sections establish, as soon as one does -- an
-// open envelope may refuse but never accept; ACCEPTED only over a CLOSED envelope in which every
-// qualification holds. Causes are collected, not short-circuited, so the topology disagreement
-// stays visible beside the workload failure it also caused.
 type MtCollins1BootTerminalCause
   = TerminalMediumPrintsNoTerminal { image: NonEmptyStr, reason: NonEmptyStr }
   | TerminalCaptureUnbound { reason: String }
@@ -941,14 +770,11 @@ type MtCollins1BootTerminalVerdict
   | TerminalAccepted { run: HostCaptureRunIdentity, threads: HardwareThreadCount }
   | TerminalRunnerHostAccepted { up: RunnerHostUp }
 
-// ONE QUALIFICATION READ AS ONE OF THREE: still being written, refused with a cause, or held.
 type TerminalQualification
   = QualificationPending
   | QualificationRefused { cause: MtCollins1BootTerminalCause }
   | QualificationHeld
 
-// A complete section with a nonzero exit refuses on the exit alone; a zero exit is then judged
-// by the section's own reader, which answers a cause or none.
 fn qualification_judged(name: String, exit_code: String, cause: MtCollins1BootTerminalCause?) -> TerminalQualification {
   if exit_code != "0" {
     QualificationRefused { cause: TerminalSectionFailed { name: name, exit_code: exit_code } }
@@ -969,9 +795,6 @@ fn nproc_qualification(envelope: BoundHostCaptureEnvelope, expected: HardwareThr
   }
 }
 
-// THE COUNT IS NOT THE MILESTONE: nproc 80 is also what a boot with both sockets half-enumerated
-// prints. The placement is read from the numa section against the same expectation, so 80 on
-// socket 0 holds and 80 split across sockets refuses (gunbc.machine_intake.mtcollins1_boot_milestone).
 fn placement_qualification(envelope: BoundHostCaptureEnvelope, expected: BootTopologyExpectation) -> TerminalQualification {
   match host_capture_section_reading(envelope: envelope, name: "numa") {
     SectionAbsent => QualificationPending
@@ -1007,9 +830,6 @@ fn edac_qualification(envelope: BoundHostCaptureEnvelope, name: String) -> Termi
   }
 }
 
-// nproc's reading is the WHOLE last output line; anything else beside it is not a count. The
-// expectation is the modeled HardwareThreadCount and is rendered only for the comparison against
-// the capture line; the observed side stays the raw text the host printed.
 fn nproc_judge(expected: HardwareThreadCount, out: List<String>) -> MtCollins1BootTerminalCause? {
   let observed = fold(out, init: "", f: (acc, l) => if l == "" { acc } else { l })
   if observed == (nat_to_decimal_string(value: hardware_thread_count_value(t: expected))) { none } else { Present { value: HardwareThreadCountMismatch { expected: expected, observed: observed } } }
@@ -1029,12 +849,6 @@ fn edac_judge(name: String, out: List<String>) -> MtCollins1BootTerminalCause? {
   }
 }
 
-// THE FOOTPRINT IS JUDGED BEFORE THE WRITES. The capture states the bytes it declared; if that is
-// not the profile's declared total the host ran a different census than the one this verdict
-// qualifies, and every later fact is about the wrong workload. A preflight refusal is its own
-// cause carrying both capacities, never folded into "write rc unreported".
-// A BYTE FIGURE THE HOST PRINTED, READ AS A MEASURE OR AS WHY IT IS NOT ONE. Absence and a spelling
-// that is not a non-negative integer are different facts and stay different arms; neither is a zero.
 type WorkloadByteReading
   = WorkloadBytesReported { bytes: ByteSize }
   | WorkloadBytesUnreported
@@ -1063,7 +877,6 @@ fn workload_byte_reading_text(r: WorkloadByteReading) -> String {
   }
 }
 
-// A capacity holds the declared total only when it was REPORTED as a measure at least that large.
 fn workload_capacity_holds(declared: ByteSize, r: WorkloadByteReading) -> Bool {
   match r {
     WorkloadBytesReported { bytes: b } => byte_size_count(b: b) >= byte_size_count(b: declared)
@@ -1080,13 +893,6 @@ fn workload_reading_is(declared: ByteSize, r: WorkloadByteReading) -> Bool {
   }
 }
 
-// THE FIT IS DECIDED HERE, OVER MEASURES, not taken from the host's word. The census program must
-// refuse on the host BEFORE writing -- once dd has run, the tmpfs is already full -- so it carries its
-// own guard (gunbc.machine_intake.host_capture_envelope host_capture_workload_command, declared under
-// host_capture_program_shell_emit_dissolution_trigger). This verdict does not trust that guard: it
-// re-derives the fit from the two printed capacities against the profile's declared ByteSize, and
-// refuses when EITHER the host said refused OR the readings do not hold the declared total. A host
-// guard that wrongly printed `fits` is therefore still a refusal here.
 fn workload_footprint_judge(workload: HostCaptureWorkloadShape, out: List<String>) -> MtCollins1BootTerminalCause? {
   let declared = host_capture_workload_total_bytes(workload: workload)
   let observed = workload_byte_reading(out: out, token: host_capture_workload_bytes_token)
@@ -1103,14 +909,6 @@ fn workload_footprint_judge(workload: HostCaptureWorkloadShape, out: List<String
   }
 }
 
-// A PENDING SECTION IS JUDGED ONLY ON WHAT IT HAS ALREADY PROVEN (review 5326655399). The stage
-// prints the footprint, then the two capacities, then its verdict line, so a poll can land between any
-// two of them. The completed-section judge treats a capacity not yet printed as Unreported and
-// refuses -- right for a closed section, wrong for one still being written. So, while pending:
-// no footprint yet is pending; a footprint that is malformed or not the declared total refuses; the
-// host's refused marker refuses; a capacity ALREADY printed that is unparsed or proves non-fit
-// refuses; a capacity not yet printed keeps it pending. Both capacities printed and holding: pending
-// on the writes, which the rc and stable-token reads that follow decide.
 fn workload_capacity_already_refuses(declared: ByteSize, r: WorkloadByteReading) -> Bool {
   match r {
     WorkloadBytesUnreported => false
@@ -1166,11 +964,6 @@ fn workload_judge(workload: HostCaptureWorkloadShape, out: List<String>) -> MtCo
   }
 }
 
-// The workload section exits nonzero on every failure path, and its cause is finer than the exit
-// code: read the write rc and the stable token first, and fall back to the exit code only when the
-// section carries neither. A PENDING workload section that has already printed a nonzero write rc
-// has refused: the writes are over and failed, whatever the hashing after them is still doing --
-// boot 23 attempt 3 sat in exactly that state for eight minutes.
 fn workload_qualification(envelope: BoundHostCaptureEnvelope, workload: HostCaptureWorkloadShape) -> TerminalQualification {
   match host_capture_section_reading(envelope: envelope, name: "workload") {
     SectionAbsent => QualificationPending
@@ -1221,10 +1014,6 @@ fn mtcollins1_boot_qualifications(envelope: BoundHostCaptureEnvelope, topology: 
   ]
 }
 
-// A CLOSED envelope owes every section, so a qualification still pending there is a refusal and
-// says which kind: the section never opened (absent) or opened and never printed its EXIT line
-// (unterminated). A qualification that already refused on the section's printed output keeps that
-// cause alone -- the unterminated fact is not reported a second time beside it (review 69667).
 fn closed_qualification(envelope: BoundHostCaptureEnvelope, q: NamedQualification) -> TerminalQualification {
   match q.qualification {
     QualificationPending =>
@@ -1261,16 +1050,6 @@ fn terminal_over_open(envelope: BoundHostCaptureEnvelope, topology: BootTopology
   }
 }
 
-// AN OPEN ENVELOPE THAT REFUSES ENDS THE RUN, SO EVERY QUALIFICATION STILL PENDING THEN IS NAMED.
-// The verdict is terminal: the poller stops and the run aborts, so a qualification that had not
-// read its section yet will never be read by this run. Folding it as "pending" and then dropping
-// the flag once another cause refused made it vanish: mtcollins1_boot run 35808203121 refused on
-// "workload write rc=1" ONLY, while its nproc section (80 CPUs against 160) and boot-media section
-// sat unread behind NUL fill and edac-after never ran. A pending qualification is not a refusal of
-// its own, so it is typed apart from the causes that refused -- but it is never absent. And it
-// keeps its section's standing, as closed_qualification does: a section that never opened was NOT
-// OBSERVED, while one that opened and printed output without its EXIT line WAS observed and is
-// unterminated (review on #12112). A qualification that already refused keeps that cause alone.
 fn open_unresolved_causes(envelope: BoundHostCaptureEnvelope, qualifications: List<NamedQualification>) -> List<MtCollins1BootTerminalCause> {
   fold(qualifications, init: [], f: (acc, q) =>
     match q.qualification {
@@ -1286,16 +1065,6 @@ fn open_unresolved_causes(envelope: BoundHostCaptureEnvelope, qualifications: Li
     })
 }
 
-// BEFORE THE ENVELOPE BEGINS, THE CONSOLE CAN STILL SAY THE BOOT IS OVER. Boot 23 attempt 7
-// (run 35669747413) printed GRUB's "Failed to boot both default and fallback entries." and sat at
-// the menu; the firmware's "DDR initialization failure. STOP!" is the same class one layer down.
-// Both end the boot with no kernel and therefore no envelope, and a loop that only waits for a
-// BEGIN marker reports them as a timeout (gunbc.design_argument::fail_closed: an observation that did not hold is not the
-// absence of an observation). The readers are the owning grammars -- the firmware's in
-// pre_os_bringup_verdict, the loader's in extdeps.bootloader.grub -- over the same terminated
-// lines the envelope scan reads. An unrecognised firmware ERROR line or a GRUB error while the
-// loader is still trying its fallback is NOT terminal: the boot may yet proceed, so those stay
-// pending and are visible in the preserved capture.
 fn mtcollins1_boot_pre_os_verdict(capture: String) -> MtCollins1BootTerminalVerdict {
   let lines = host_capture_lines(capture: HostCaptureLiveStream { text: capture })
   match firmware_console_report(lines: lines) {
@@ -1377,28 +1146,10 @@ fn mtcollins1_boot_terminal_refusal_text(causes: List<MtCollins1BootTerminalCaus
   concat("mtcollins1 boot: host qualification REFUSED (", join(map(causes, c => mtcollins1_boot_terminal_cause_text(cause: c)), "; "), "); capture preserved; claim will abort, not complete")
 }
 
-// THE CHANNEL THE WATCH READS THROUGH IS ITSELF AN OBSERVATION. The capture file outlives its
-// collector: a dead `ipmitool sol activate` leaves a readable file that simply stops growing, and a
-// watch that reads only the file cannot tell "the host has printed nothing yet" from "nothing is
-// listening any more" -- runs 36333687404 and 36335369059 waited out the whole deadline after the
-// session ended about twelve seconds into Linux, then reported "no begin marker".
-//
-// WHAT DECIDES LOSS IS THE PROCESS, AND ONLY THE PROCESS. The channel is gone exactly when the
-// collector this hold started -- (pid, start time), gunbc.machine_intake.sol_hold -- is no longer
-// running. The collector's own diagnostics (its stderr and the hold's exit record, in the client
-// diagnostic file, never in the host capture) CLASSIFY a loss once it is observed and never trigger
-// one: a live collector is live whatever any file says, so a host that prints "SOL session closed"
-// cannot end its own observation, and a quiet, established session stays pending.
 type SolCollectorExit
   = SolCollectorExitRecorded { status: String, at: String }
   | SolCollectorExitUnrecorded
 
-// WHAT THE CLIENT SAID, AS ITS OWN WORDS AND NO MORE. ipmitool 1.8.19 ipmi_sol_red_pill prints
-// "SOL session closed by BMC" whenever it set bBmcClosedSession -- after a receive that returned
-// nothing AND after certain send or input-processing errors -- so the line establishes that the
-// client ended the session on a transport failure, not that the BMC chose to close it. "No response
-// to keepalive" follows MAX_SOL_RETRY unanswered keepalives. Neither is a remote cause, and the text
-// below never renders one as such.
 type SolClientReport
   = SolClientReportedSessionClosed
   | SolClientReportedKeepaliveUnanswered
@@ -1461,9 +1212,6 @@ fn sol_channel_reading(collector: SolCollectorObservation, client_diagnostics: S
   }
 }
 
-// ONLY AN ESTABLISHED EXIT MAKES THE CAPTURE FINAL. Exited means the collector wrote its last byte
-// before the capture was read; unobservable, unrecorded or unset means the watch cannot say so, and
-// the incident says that rather than claiming a finished capture.
 fn sol_collector_exit_established(collector: SolCollectorObservation) -> Bool {
   match collector {
     SolCollectorExited { evidence: _ } => true
@@ -1491,10 +1239,6 @@ fn sol_client_diagnostics_text(client: SolClientDiagnostics) -> String {
   )
 }
 
-// ONE TICK'S DECISION, PURE. The capture's own terminal wins: an accepted or refused envelope is
-// evidence the host produced, and a collector that exits after it (the census image powers off at
-// END) does not unmake it. Only a PENDING capture is qualified by the channel -- pending over a gone
-// collector is not "still waiting", it is ObservationChannelLost.
 type WatchTick
   = WatchAccepted
   | WatchRunnerHostAccepted { up: RunnerHostUp }
@@ -1515,13 +1259,6 @@ fn watch_tick(verdict: MtCollins1BootTerminalVerdict, channel: SolChannelReading
   }
 }
 
-// LIVENESS IS READ BEFORE THE BYTES, AND THAT ORDER IS THE WHOLE RACE REPAIR. Reading the capture
-// first and liveness second admits: capture read (pending) -> the collector appends END and exits
-// -> liveness read (gone) -> a completed attempt judged lost on stale bytes. With liveness first, a
-// "gone" answer means the collector had already exited before the capture was read, so every byte
-// it will ever write is in that read and the verdict is over the FINAL capture; a "live" answer can
-// only continue, never end the watch. The client diagnostics are read last, so the exit record the
-// supervisor appends is as current as possible when a loss is classified.
 type SolWatchObservation {
   at: NonEmptyStr
   channel: SolChannelReading
@@ -1542,13 +1279,6 @@ fn mtcollins1_sol_watch_observe(pid_path: String, capture_path: String, subject:
   }
 }
 
-// THE INCIDENT, FROZEN BEFORE ANYTHING ELSE RUNS. Where the loss was seen (before the attach, before
-// the handoff, or during the watch), the last instant this run observed the collector held and the
-// instant it observed it gone -- an interval, never an invented loss instant -- the lease reading,
-// the client's own diagnostics, and what the capture last showed. It is written to the attempt's
-// incident file (mtcollins1_sol_incident_path, uploaded with the capture) the moment it is observed:
-// no BMC read, SMpro pass, teardown or diagnostic bundle runs first, so a slow or unreachable BMC
-// cannot delay or erase it.
 type SolLossStage
   = SolLostBeforeAttach
   | SolLostBeforeHandoff
@@ -1588,10 +1318,6 @@ type SolLossFreeze
   = SolLossFrozen { path: String }
   | SolLossFreezeRefused { path: String, error: String }
 
-// PUBLISHED WHOLE OR NOT AT ALL: the incident is written to a temporary sibling and renamed into
-// place, so the step's watcher (which publishes the file the moment it is non-empty) can never read
-// half of it. A rename that fails leaves no incident at the watched path and is reported as such; the
-// watcher's independent exit notice (gunbc.ci.ci_spec) still reports the collector's exit.
 fn mtcollins1_sol_loss_freeze(loss: SolObservationLoss, capture_path: String) -> SolLossFreeze {
   let path = mtcollins1_sol_incident_path(capture_path: capture_path)
   let staged = concat(path, ".staged")
@@ -1612,20 +1338,10 @@ fn sol_loss_freeze_text(freeze: SolLossFreeze) -> String {
   }
 }
 
-// ENRICHMENT, AFTER THE FREEZE AND NEVER INSTEAD OF IT. Whether an `mc info` read succeeds and what
-// chassis power reads are independent of why the channel went and share the BMC's failure domain,
-// so each is its own bounded read taken after the incident is on disk; neither can delay it, and
-// neither replaces the missing qualification evidence.
 type ChannelLostReads
   = ChannelLostReadsTaken { bmc: BmcReachability, power: ChassisPowerObservation }
   | ChannelLostReadsNotTaken { reason: NonEmptyStr }
 
-// THE SCREEN AT THE LOSS (operator ruling 2026-09-27). When the SOL channel goes the KVM screen is
-// the only remaining witness, so the held observer is asked for a still IMMEDIATELY after the
-// incident is frozen and before the enrichment reads. The ask is a file the observer consumes; its
-// answer (a still or a typed acquisition failure, with its instant) is in the observer's journal and
-// the bundle's screen section. It is a record and never a gate: it changes nothing about the loss
-// verdict. A loss seen before the handoff asks for none -- power was never touched.
 type ChannelLostScreen
   = ChannelLostStillAsked { accepted: Bool }
   | ChannelLostStillNotAsked { reason: NonEmptyStr }
@@ -1674,9 +1390,6 @@ fn mtcollins1_boot_channel_lost(loss: SolObservationLoss, capture_path: String, 
   ObservationChannelLost { loss: loss, freeze: freeze, screen: asked, reads: reads }
 }
 
-// SUPERVISION BEFORE POWER. The collector is re-read before the media attach and again before the
-// boot handoff: a collector that is gone at either point stops the actuation there, with its incident
-// frozen, so no handoff is issued into an unobserved boot.
 type SolSupervision
   = SolHeldAt { at: NonEmptyStr }
   | SolLostAt { outcome: ProcessExit }
@@ -1710,13 +1423,6 @@ fn mtcollins1_sol_supervised(stage: SolLossStage, pid_path: String, capture_path
   }
 }
 
-// THE HANDOFF'S REQUIRED OBSERVER IS THE SOL COLLECTOR OF THIS RUN (gunbc.rung_drop
-// handoff_observer_is_sol_not_kvm_viewer, operator decision msg_bb46c20f over gunbc#12492). The handoff is
-// admitted only over the SolHeldAt that mtcollins1_sol_supervised returned for THIS attempt's collector
-// (its pid and capture paths are the attempt's), and with no SOL observation the handoff refuses: this is
-// a typed admission over a run-bound observation, never an open gate. The KVM viewer that #12492 also
-// required is not started in public (megarac_kvm_observer_start answers NotStarted), so it is no longer
-// a precondition.
 type SolHandoffAdmission
   = SolHandoffAdmitted { held_at: NonEmptyStr }
   | SolHandoffRefused { cause: String }
@@ -1728,7 +1434,6 @@ fn sol_handoff_admission(sol: SolSupervision) -> SolHandoffAdmission {
   }
 }
 
-// A supervision refusal's reason, as the media record's non-empty reason.
 fn sol_supervision_refusal_reason(outcome: ProcessExit) -> NonEmptyStr {
   match outcome {
     ExitFailure { code: _, reason: r } => if r == "" { "the SOL supervision refused without a reason" as NonEmptyStr } else { r as NonEmptyStr }
@@ -1739,11 +1444,6 @@ fn sol_supervision_refusal_reason(outcome: ProcessExit) -> NonEmptyStr {
 
 
 
-// THE BOOT WAITS FOR ITS OBSERVER BEFORE ANY BMC CONTACT, here and not in the step's shell: the wait
-// is a bounded loop, and the step's shell grammar has none. Ready means the readiness file holds this
-// step's token AND the recorded watcher is the same live process. A watcher that has exited, been
-// replaced or cannot be observed refuses at once; one not yet ready is waited for up to
-// mtcollins1_sol_notice_ready_allowance, one second at a time, and then refused.
 fn mtcollins1_sol_await_observer(capture_path: String, token: String, remaining: Int) -> String? {
   if token == "" {
     return Present { value: concat("mtcollins1 boot: ", concat(mtcollins1_sol_notice_token_env as String, " is unset, so the SOL notice watcher's readiness cannot be bound to this step; controller untouched")) }
@@ -1812,12 +1512,6 @@ fn mtcollins1_sol_observer_refusal(capture_path: String) -> String? {
   sol_observer_refusal_of(record: record, stat: stat)
 }
 
-// THE DEADLINE REPORTS WHAT WAS LAST OBSERVED, never a bare "timed out": the final poll's Pending
-// reason -- an unrecognised firmware statement, a loader still trying, a banner, nothing -- is the
-// evidence the run has, and a timeout that discards it is the conflation this verdict exists to end.
-// The loss path runs before anything optional: a tick decides first, and only a tick that continues
-// takes the census SMpro pass, so a gone collector is frozen within one poll cadence of the last live
-// observation plus that tick's file reads.
 fn mtcollins1_boot_await_capture_terminal(
   remaining: Int,
   capture_path: String,
@@ -1878,9 +1572,6 @@ fn mtcollins1_boot_await_capture_terminal(
   }
 }
 
-// A WATCH TICK'S TWO STOPS, ONE CONSTRUCTION for the fan settle's ticks and the census watch's ticks: the
-// loss is frozen and enriched by mtcollins1_boot_channel_lost at the stage SolLostDuringWatch, with the screen
-// asked, and a gone SOL notice watcher stops the watch rather than letting it continue unreported.
 fn mtcollins1_boot_watch_channel_lost(seen: SolWatchObservation, collector: SolCollectorObservation, client: SolClientDiagnostics, last: String, last_live_at: String, capture_path: String, password_file: String, screen: KvmObserverStart) -> ProcessExit {
   let lost = mtcollins1_boot_channel_lost(
     loss: SolObservationLoss { stage: SolLostDuringWatch, last_live_at: last_live_at, observed_gone_at: seen.at, collector: collector, client: client, last_capture_observation: last },
@@ -1895,22 +1586,10 @@ fn mtcollins1_boot_watch_observer_gone(gone: String) -> ProcessExit {
   exit_failure(reason: concat(gone, "; observed during the capture watch, so the watch stops rather than continuing unreported"))
 }
 
-// THE FAN GATE'S SETTLE IS WATCHED, NOT SLEPT (#12423 over #14263). The host is powered on for the whole of
-// mtcollins1_fan_transition_window before the gate reads the chassis, so the window is spent in ticks of the
-// census watch's own cadence, each observing through mtcollins1_sol_watch_observe and deciding by watch_tick:
-// a lost channel stops the boot within one cadence of its last live observation, before the gate, the
-// census watch or anything optional runs. Three ticks stop the settle, and each ABANDONS the gate: the host is
-// safe-stopped without a fan read (mtcollins1_boot_fan_gate mtcollins1_boot_fan_gate_abandon). A lost channel and a
-// gone SOL notice watcher leave a powered host with unverified fans unwatched; a REFUSED capture terminal (merry-fox-82,
-// 2026-10-24) ends the boot, and a boot that has ended leaves no powered host with unverified fans, so it is stopped
-// rather than read. An ACCEPTED terminal does not stop the settle: the host is meant to keep running, so its fans are
-// still owed the gate, and the census watch's first tick after the gate re-reads the cumulative capture. The tick count is the window over the
-// cadence rounded up, so the settle is never shorter than the window.
 type FanSettleWatch
   = FanSettleElapsed { last_live_at: String, screen_reported: List<String> }
   | FanSettleStopped { watch: TerminalWatch }
 
-// THE STOPPED SETTLE'S WATCH, with the abandonment's safe stop named in its exit after the stop's own cause.
 fn fan_settle_stop_watch(watch: TerminalWatch, gate: PoweredFanGate) -> TerminalWatch {
   let clause = match gate {
     PostPowerFanGateAbandoned { reason: _, stop: s } => post_power_fan_gate_abandoned_text(stop: s)
@@ -1973,9 +1652,6 @@ fn mtcollins1_boot_watched_fan_settle(
   }
 }
 
-// WHERE THE CENSUS IS, READ FROM THE SAME ENVELOPE BINDING THE VERDICT USES. Running means the BEGIN
-// marker for this machine and no END yet: the host OS is up, so the sockets are powered. Ended means
-// the END marker: the image's next act is poweroff -f.
 type CensusPhase
   = CensusNotBegun
   | CensusRunning
@@ -1992,13 +1668,6 @@ fn mtcollins1_census_phase(capture: String, subject: AdmittedBootSubject) -> Cen
   }
 }
 
-// runner_host IS THE ONE ACCEPTED RUNNER-HOST READING (gunbc.runner.runner_host_medium RunnerHostUp),
-// carried whole so the qualification receipt's GuestIdleMeminfoAndNproc reads it here rather than
-// re-parsing the capture, and beside it the running-OS reading of that readback over the admitted subject
-// (runner_host_running_os_of_up), which the conclusion writes as the running-OS receipt
-// (gunbc.host.running_os_receipt); none for every other medium and every non-accepting end.
-// disk is the same boot's disk reading (gunbc.runner.runner_host_disk_capture), read off the disk envelope that follows
-// the accepted host-up envelope within mtcollins1_boot_disk_envelope_allowance; it never changes the outcome.
 type MtCollins1RunnerHostTerminal {
   up: RunnerHostUp
   running: RunningOsReading
@@ -2013,12 +1682,6 @@ type TerminalWatch {
   runner_host: MtCollins1RunnerHostTerminal?
 }
 
-// THE SCREEN'S BOUNDARY, REPORTED IN THE TICK AND BEFORE ANY OPTIONAL READ (acceptance (b)). Every
-// connection loss, connection error or failed acquisition the observer has journalled since the last
-// tick is frozen to <observer>/boundary-report with the tick's instant, ahead of the SMpro pass and
-// every enrichment read -- the same order the SOL incident keeps. The events count as reported only
-// once that write succeeded; a failed write leaves them unreported, so the next tick writes them again.
-// It reports and never decides: the boot's verdict does not read it.
 fn mtcollins1_boot_screen_boundary_report(screen: KvmObserverStart, already: List<String>) -> List<String> {
   match screen {
     KvmObserverNotStarted { reason: _ } => already
@@ -2036,9 +1699,6 @@ fn mtcollins1_boot_screen_boundary_report(screen: KvmObserverStart, already: Lis
   }
 }
 
-// THE OBSERVER'S LIVENESS IS PART OF WHAT A TICK REPORTS: an observer whose process is no longer
-// running, whose journal cannot be read, or which has stopped writes no journal line saying so, so the
-// live standing itself is reported -- the same path, the same write check -- the tick it is seen.
 fn mtcollins1_boot_screen_liveness_lines(standing: KvmObserverStanding) -> List<String> {
   match standing {
     KvmObserverProcessNotRunning { process: _ } => [kvm_standing_text(s: standing)]
@@ -2053,12 +1713,6 @@ fn mtcollins1_boot_screen_liveness_lines(standing: KvmObserverStanding) -> List<
   }
 }
 
-// THE OBSERVER, STARTED BEFORE THE HANDOFF (acceptance (a)). mtcollins1_boot_actuate calls this after
-// the boot parameter 5 read and before the attach, so the phase clock counts its bounded wait
-// (megarac_kvm_observer_establish_wait) inside media_attach. Bound to the BMC host, the web session
-// it logs in with (the established line carries its id) and the attempt. The toolchain is resolved,
-// never assumed (gunbc.runner.runner_browser_toolchain). // NOT REQUIRED IN PUBLIC: no public KVM client exists, so this answers NotStarted with its typed reason
-// and the record carries it; the handoff's required observer is the SOL collector (sol_handoff_admission).
 fn mtcollins1_boot_screen_start(proof: UnitHoldProof, password_file: String, attempt: String, resolve_toolchain: fn() -> RunnerBrowserToolchainResolution) -> KvmObserverStart {
   match admit_megarac_host_at_current_build(evidence: megarac_operation_evidence(), host: proof.subject.host, operation: MegaRacKvmCanvasStill) {
     MegaRacHostRefused { cause: c } => KvmObserverNotStarted { reason: megarac_host_refusal_text(cause: c) }
@@ -2073,18 +1727,12 @@ fn mtcollins1_boot_screen_start(proof: UnitHoldProof, password_file: String, att
   }
 }
 
-// THE PASS READS THROUGH THE MANAGED HOST'S SUBJECT (gunbc.host.managed_host managed_host_smpro_subject):
-// the row's bound controller joined to its SMpro site, so the reads go to the controller the site is
-// evidence about or are not taken, with the refusal as the reason.
 fn mtcollins1_boot_smpro_from_row(h: ManagedHost, username: NonEmptyStr, password_file: NonEmptyStr) -> SmproReading {
   let control = bmc_control_binding(observed: h.access, secured: h.secure)
   match control {
     BmcControlAccessUnobserved { endpoint: _ } => SmproNotTaken { reason: "mtcollins1's controller access is unobserved, so no SMpro subject binds" }
     BmcControlNotSecured { cause: _ } => SmproNotTaken { reason: "mtcollins1's controller is not secured, so no SMpro subject binds" }
     BmcControlEndpointMismatch { observed: _, secured: _ } => SmproNotTaken { reason: "mtcollins1's access and secure standings name different controllers, so no SMpro subject binds" }
-    // Every refusal here quotes the OUTCOME's own cause. In particular a platform that does not carry
-    // SMpro used to be rendered 'mtcollins1 has no bound controller to read SMpro through' -- false: the
-    // controller IS bound, the silicon simply has no such interface (or we do not know that it does).
     BmcControlBound { route: _ } => match managed_host_smpro_subject(host: h, control: control) {
       SmproSubjectMinted { subject: s } => SmproProbed { observation: smpro_pass_probes(subject: s, username: username, password_file: password_file, deadline: mtcollins1_boot_ipmi_read_deadline, kill_after: mtcollins1_boot_ipmi_kill_after, cipher_suite: mtcollins1_boot_row_value.ipmi_cipher_suite) }
       SmproSubjectSiteRefused { cause: cause } => SmproNotTaken { reason: smpro_subject_absence_reason(outcome: SmproSubjectSiteRefused { cause: cause }) }
@@ -2107,8 +1755,6 @@ fn mtcollins1_boot_smpro_read(username: NonEmptyStr, password_file: NonEmptyStr)
   }
 }
 
-// ONE SMpro PASS, READ-ONLY AND FOLD-SEQUENCED (gunbc.machine_intake.ampere_smpro_observation smpro_pass_probes). Taken only where the run
-// has established the host is powered on.
 fn mtcollins1_boot_smpro_pass(password_file: String) -> SmproReading {
   if password_file == "" {
     return SmproNotTaken { reason: "no BMC credential path is bound to this watch" }
@@ -2120,11 +1766,6 @@ fn mtcollins1_boot_smpro_pass(password_file: String) -> SmproReading {
   }
 }
 
-// THE READS PAID INSIDE THE ACTUATION, beside the terminal ticks rather than out of them, so the step
-// timeout carries them explicitly. Every one runs under the coreutils bound: the two in-run SMpro
-// passes, the two boot parameter 5 reads, the two fresh reads a lost SOL channel takes (mc info and
-// chassis status), and the final-power poll (its samples plus the waits
-// between them).
 data mtcollins1_boot_power_after_samples: Int = 6
 
 data mtcollins1_boot_power_after_interval: Second = second(count: 5)
@@ -2136,38 +1777,15 @@ fn mtcollins1_boot_in_run_smpro_allowance() -> Second {
 }
 
 
-// BOTH BOOT PARAMETER 5 READS ARE TAKEN UNDER THE UNIT HOLD (side chat on gunbc#12263). A read
-// before the hold, or after its release, observes a controller another holder may be writing, so
-// "was it pending before this attempt" and "is it still pending after" would not be facts about
-// this attempt's window. They are read inside mtcollins1_boot_actuate -- after the SOL acquire and
-// before any override write, and after the terminal watch and before the SOL and hold release -- and
-// an attempt that never reached the hold carries both as not taken, with its reason.
-//
-// THE FINAL POWER READING IS FROZEN HERE TOO (side chat on gunbc#12263, review 5326689644). It was
-// read in the conclusion, after unit_hold_release, so another transaction could change the unit's
-// power in between and have its effect recorded as this attempt's -- and that reading also decides
-// whether the post-attempt SMpro pass is sent. It is now observed inside the actuation under the same
-// UnitHoldProof, as a bounded poll after the census END marker (the image's poweroff -f takes a
-// moment), and frozen into this record before any release; the bundle consumes the frozen value and
-// never re-reads. ORDER IS STRUCTURAL, NOT CONVENTIONAL: the three reads (parameter 5 before and
-// after, final power) are admit_callers-sealed to this actuation, which returns before the proof's
-// release, and the unit-hold forged probe enrolls each outside call as a refusal.
 type MtCollins1BootActuation {
   outcome: ProcessExit
   media: MegaRacMediaAttach
   handoff_media: MegaRacHandoff
-  // WHICH RELEASE THE EXECUTED HANDOFF CONSULTED, read off its own result. none until the controller
-  // was driven -- which is exactly when handoff_media says it was not attempted.
   admitted: BmcFirmwareReleaseIdentity?
   end_media: MegaRacEndMedia
   stage: MtCollins1BootActuationStage
   override_before: BootParamReading
   override_after: BootParamReading
-  // WHAT THE ROUTE DID ABOUT THE TWO CLEARS IT OWES -- the override it found pending before its own set,
-  // and the one it set itself -- each standing kept beside the reading it was reduced from. Recorded, not
-  // implied: boot 5 (run 40258937016) refused with 'a boot override matching this attempt's was already
-  // pending before it was set' while parameter 5 read byte-identical before AND after its set, because the
-  // only clear available to it was one that could Noop on the very bytes it was meant to remove.
   override_clears: BootOverrideClears
   power_after: HostPowerReading
   timing: BootPhaseTiming
@@ -2195,8 +1813,6 @@ fn actuation_not_powered_on(outcome: ProcessExit, reason: NonEmptyStr) -> MtColl
   }
 }
 
-// EACH PHASE'S VERDICT FOR THE PHASE CLOCK, from the phase's own typed result: a read that did not
-// establish its observation is a refusal with its cause, never a verified phase.
 fn exit_phase_result(outcome: ProcessExit) -> BootPhaseRunResult {
   match outcome {
     ExitSuccess => PhaseVerified
@@ -2212,8 +1828,6 @@ fn param5_phase_result(r: BootParamReading) -> BootPhaseRunResult {
   }
 }
 
-// THE POWER-ON SMpro PASS IS VERIFIED ONLY WHEN A REGISTER ANSWERED
-// (gunbc.host.managed_host_boot_phase_timing boot_smpro_pass_result).
 fn smpro_phase_result(reading: SmproReading) -> BootPhaseRunResult {
   match reading {
     SmproProbed { observation: o } => boot_smpro_pass_result(outcomes: o.outcomes)
@@ -2225,8 +1839,6 @@ fn power_after_phase_result(p: HostPowerReading) -> BootPhaseRunResult {
   match p {
     HostPowerNotTaken { reason: why } => PhaseRefused { cause: concat("not taken: ", why as String) }
     HostPowerRead { state: PowerUnread { reason: _ } } => PhaseRefused { cause: "chassis power unobserved (observation in the run record)" }
-    // Either chassis answer verified the phase: the poll took a reading. Whether the attempt reached its
-    // terminal is a separate fact (the stage, then MegaRacRunRecord.census_ended), not a power arm.
     HostPowerRead { state: _ } => PhaseVerified
   }
 }
@@ -2235,7 +1847,6 @@ fn sol_release_phase_result(t: SolReleaseOutcome) -> BootPhaseRunResult {
   if sol_release_is_clean(outcome: t) { PhaseVerified } else { PhaseRefused { cause: sol_release_outcome_text(outcome: t) } }
 }
 
-// WHAT THE WATCH ENDED WITH, before the after-read and the releases complete the actuation record.
 type ActuationWatch {
   outcome: ProcessExit
   stage: MtCollins1BootActuationStage
@@ -2245,9 +1856,6 @@ type ActuationWatch {
   fan_gate: PostPowerFanGateReading
 }
 
-// THE ACTUATION AFTER THE WATCH, PURE: the watch's stage and its one accepted runner-host reading are
-// taken from the watch itself, so no caller can assemble an actuation that drops the reading the
-// terminal accepted. mtcollins1_boot_actuate builds its result only through this.
 fn actuation_after_watch(
   observed: ActuationWatch,
   media: MegaRacMediaAttach,
@@ -2280,7 +1888,6 @@ fn actuation_after_watch(
   }
 }
 
-// THE SAME ACTUATION UNDER A NEW OUTCOME (the unit hold's release), every observation carried.
 fn actuation_with_outcome(act: MtCollins1BootActuation, outcome: ProcessExit) -> MtCollins1BootActuation {
   MtCollins1BootActuation {
     outcome: outcome,
@@ -2300,9 +1907,6 @@ fn actuation_with_outcome(act: MtCollins1BootActuation, outcome: ProcessExit) ->
   }
 }
 
-// THE WATCH'S RESULT AS THE ACTUATION SEES IT, PURE: the terminal watch's outcome, stage and the one
-// accepted runner-host reading pass through unchanged, so the reading the terminal accepted is the
-// reading the attempt result carries (none on every watch that did not accept a runner host).
 fn actuation_watch_of(watch: TerminalWatch, selection: IpmiBootSelection, at_power_on: SmproReading, smpro_read: ProcUptimeRead, terminal_read: ProcUptimeRead, fan_gate: PoweredFanGate) -> ActuationWatch {
   ActuationWatch {
     outcome: watch.outcome,
@@ -2318,9 +1922,6 @@ fn actuation_watch_of(watch: TerminalWatch, selection: IpmiBootSelection, at_pow
   }
 }
 
-// THE HANDOFF'S RESULT AND ITS ROUTE STEP, made in the one branch that issued (or skipped) it.
-// live_at is the instant the SOL collector was last observed held before the handoff (or before the
-// attach, when no handoff was issued); the terminal watch measures its detection bound from it.
 type HandoffRun {
   result: BootHandoffResult
   step: BootPhaseStep
@@ -2338,12 +1939,6 @@ fn mtcollins1_boot_param5_under_hold(password_file: String) -> BootParamReading
   }
 }
 
-// THE CLEAR OF THE OVERRIDE THAT WAS ALREADY PENDING, issued under the same hold and read back by the same
-// primitive every other standing in this row comes from. Only the SOL/credential boundary is this
-// function's; whether a clear is owed, and what its readback means, are the bundle's (its
-// boot_param5_owes_clear and megarac_stale_override_clearance). Not clearing an unread standing is not a
-// skip: nothing is written on a standing nobody read, and the clearance says 'unread' rather than 'none
-// found' in the receipt.
 fn mtcollins1_boot_param5_clear_under_hold(password_file: String, before: BootParamReading) -> BootParam5Clear
   admit_callers: [
     decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_effects_real"),
@@ -2359,10 +1954,6 @@ fn mtcollins1_boot_param5_clear_under_hold(password_file: String, before: BootPa
   }
 }
 
-// THE RELEASE OF WHAT THIS ATTEMPT SET, on the way out of every path that set it, with its own readback.
-// `owed` is the handoff's own answer (megarac_handoff_issued_set): an attempted set -- even one the
-// readback could not confirm -- may have landed, and an override left pending is inherited by the next
-// attempt as though it were that attempt's own (boot 5 run 40258937016, boot 6 run 40264233543).
 fn mtcollins1_boot_param5_release(password_file: String, owed: Bool) -> BootParam5Clear
   admit_callers: [
     decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_effects_real"),
@@ -2378,13 +1969,6 @@ fn mtcollins1_boot_param5_release(password_file: String, owed: Bool) -> BootPara
   }
 }
 
-// WHY THE CLEAR WITHHOLDS THE SET, in the refusal's own words, or nothing. Kept as its own function so the
-// sentence the operator reads and the witness pins lives in exactly one place. THE SET IS REFUSED UNLESS THE
-// CLEARED STATE IS POSITIVELY ESTABLISHED (side-chat REQUEST_CHANGES at 3a890b02, gunbc.design_argument::fail_closed): of the five
-// clearances, only three let a set go in -- nothing was in force (the controller said so), something was and
-// the clear's readback says it is gone, or the standing was never read and the clear's own readback says
-// nothing is in force now. 'Would not clear' and 'never answered' both refuse: the state a set would go in
-// over is unknown, and an unknown standing is not evidence of a clear one.
 fn mtcollins1_boot_stale_clear_refusal(clearance: StaleOverrideClearance) -> String? {
   match clearance {
     StaleOverrideWouldNotClear { write: w } =>
@@ -2397,10 +1981,6 @@ fn mtcollins1_boot_stale_clear_refusal(clearance: StaleOverrideClearance) -> Str
   }
 }
 
-// THE FINAL POWER, POLLED BOUNDEDLY UNDER THE HOLD. After the census END marker the image powers the
-// unit off, so an ON read then is re-read up to the sample bound before it is taken as the answer;
-// without the END marker one read is the observation. Unreadable or undecodable reads are recorded as
-// such, never as a power state.
 fn mtcollins1_boot_power_after_poll(password_file: String, census_ended: Bool, remaining: Int) -> HostPowerReading
   admit_callers: [
     decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_effects_real"),
@@ -2411,9 +1991,6 @@ fn mtcollins1_boot_power_after_poll(password_file: String, census_ended: Bool, r
     Absent => megarac_power_reading_not_taken(reason: "mtcollins1's BMC is not BmcSecured, so no account is modeled to read it with" as NonEmptyStr)
     Present { value: user } => {
       let observed = megarac_power_after_from_observation(observation: megarac_boot_chassis_power(row: mtcollins1_boot_row_value, username: user, password_file: password_file as NonEmptyStr))
-      // THE POLL POLLS A READING, NOT A DECISION. Whether to sample again is asked of the power the
-      // read ANSWERED (the core's HostPowerState); a read that did not answer, and a read that was
-      // never made because no account is modeled to make it, are both final and returned as they are.
       match observed {
         HostPowerNotTaken { reason: _ } => observed
         HostPowerRead { state: PowerUnread { reason: _ } } => observed
@@ -2430,23 +2007,6 @@ fn mtcollins1_boot_power_after_poll(password_file: String, census_ended: Bool, r
   }
 }
 
-// TEARDOWN IS RECORD, THEN DEACTIVATE, THEN STOP THE OWNED COLLECTOR, THEN OBSERVE. The record
-// (mtcollins1_sol_teardown_record) snapshots the capture and client diagnostics and writes the
-// deactivate as an attributed, timestamped workflow event BEFORE it is issued. The deactivate ends the BMC's
-// side; ReleaseHeld stops our process on the runner by (pid, start time), so a collector that did not
-// exit on the deactivate is not left holding the pipe or the capture. The observation that follows is
-// what the actuation's outcome reads -- ReleaseHeld's own success is not trusted as the postcondition.
-// The step's EXIT trap runs the same release on cancel and timeout, where this code never runs.
-// THE RELEASE ENDS IN AN OBSERVED TERMINAL STATE FOR OUR INSTANCE, and then retires the record.
-// "Ours" is decided before anything is signalled: the pid file's "<pid> <starttime>" must be the
-// identity this attempt established (the activation receipt, mtcollins1_sol_activation_suffix, names
-// exactly that). A record naming anything else -- an earlier run's, a replaced one -- is
-// SolReleaseForeignRecord and nothing is signalled or deleted. For our instance the hold's release
-// stops it by that identity (gunbc.machine_intake.sol_hold ReleaseHeld), and the fold then observes it
-// gone, polling up to mtcollins1_sol_release_observe_allowance for a client still exiting. Only an
-// OBSERVED exit retires the pid record and the receipt, so the next read is Absent and a healthy boot's
-// release is SolReleased; a process still held, or one that cannot be observed, keeps its record and
-// is reported as such.
 type SolReleaseOutcome
   = SolReleased { evidence: SolExitEvidence }
   | SolReleaseNoRecord
@@ -2479,7 +2039,6 @@ fn sol_release_is_clean(outcome: SolReleaseOutcome) -> Bool {
   }
 }
 
-// Whether the pid file names the instance this attempt established: the receipt's identity prefix.
 fn sol_record_is_ours(record: String, receipt: String) -> Bool {
   sol_activation_receipt_names(receipt: receipt, identity: trim(s: record))
 }
@@ -2515,8 +2074,6 @@ fn sol_release_retire(pid_path: String, released: SolReleaseOutcome) -> SolRelea
   }
 }
 
-// THE OWNED PART OF THE RELEASE, with no BMC in it: ownership, the identity-checked stop, the bounded
-// observation and the retirement. mtcollins1_boot_release_sol runs it after the BMC deactivate.
 fn mtcollins1_sol_release_owned(pid_path: String) -> SolReleaseOutcome {
   if pid_path == "" {
     return sol_release_no_record()
@@ -2552,24 +2109,12 @@ fn mtcollins1_boot_release_sol(proof: UnitHoldProof, password_file: String, pid_
   }
 }
 
-// THE BOOT-DEVICE AND POWER HANDOFF IS BEHIND THE MEDIA GATE, AND THIS IS THE ONLY ROUTE TO IT.
-// boot_drive_handoff admits exactly this caller (gunbc.host.managed_host_boot_handoff), so
-// an actuation that called the handoff without passing the gate is a located admission refusal at
-// compile time, not a reviewer's catch. While the presentation is pending, timed out or refused,
-// nothing here writes the override or the power state; once ready, the existing handoff runs under
-// the same UnitHoldProof. No power-off is added on the withheld arm: returning a refused attempt to
-// off is eager-owl-205's declared frontier, not this gate's.
 type MediaGatedHandoff {
   result: BootHandoffResult
   media: MegaRacHandoff
   live_at: String
 }
 
-// THE SOL SUPERVISION CHECK SITS AFTER THE BLOCKING PRESENTATION RECHECK and immediately before the
-// handoff it guards, so no network read separates the observation of the collector and its notice
-// watcher from the boot-device and power writes. A loss there withholds the handoff (MegaRacHandoffNotReached
-// with the frozen incident's reason). live_at is the last instant the collector was observed held, which
-// the capture watch measures its detection bound from.
 fn mtcollins1_boot_handoff_when_media_ready(
   proof: UnitHoldProof,
   media: MegaRacMediaAttach,
@@ -2590,8 +2135,6 @@ fn mtcollins1_boot_handoff_when_media_ready(
     MediaGateReady { evidence: _ } => {
       let before = megarac_observe_boot_presentation(proof: proof, image_name: subject.medium.image_name, share: mtcollins1_media_share, password_file: password_file, attempt: attempt, look: "before-handoff", admitted_route: megarac_admitted_route(record: media))
       match presentation_still_served(result: before) {
-        // A RECHECK THAT LEFT ITS BEARER FILE DOES NOT ADMIT THE HANDOFF, served or not -- the same rule
-        // the gate applies to the attach that opened it.
         PresentationStillReady => {
           let supervised_at = match mtcollins1_sol_supervised(stage: SolLostBeforeHandoff, pid_path: pid_path, capture_path: capture_path, password_file: password_file, last_live_at: last_live_at) {
             SolLostAt { outcome: o } => return MediaGatedHandoff {
@@ -2627,11 +2170,6 @@ fn mtcollins1_boot_handoff_when_media_ready(
     }
   }
 }
-// THE NETWORK ARM'S HANDOFF: no virtual medium is presented, so the media gate's effects (the attach, the presented-media look and the pre-handoff recheck) are skipped, not the other guards; what remains is the SOL supervision
-// (a loss there withholds the writes) and the unit hold the handoff itself checks. The boot-device write comes from the admitted subject's selection (PXE),
-// never from this function. The record is MegaRacHandoffNetworkAttempted: the call's own result, with no before/after look fabricated.
-// THE NETWORK ARM'S RECORD, classified from the typed reach the fold returned: a handoff that never drove the controller is NotReached (so no release-clear is owed),
-// one that did is NetworkAttempted, confirmed or not.
 fn mtcollins1_network_handoff_media(handed: BootHandoffResult) -> MegaRacHandoff {
   match handed.reach {
     HandoffNotDriven => MegaRacHandoffNotReached { reason: "the network handoff refused before any controller write" }
@@ -2681,18 +2219,6 @@ fn handoff_withheld_at_recheck(before: MegaRacAttachResult, live_at: String) -> 
   }
 }
 
-// EVERY BMC ACTUATION HAPPENS UNDER THE UNIT HOLD, AND THE SOL ACQUIRE IS THE FIRST OF THEM. The
-// SOL deactivate/activate is a BMC write too, so it sits after the hold like the attach, the boot
-// device and the power cycle -- which is what dissolves the pre-approval SOL mutation: there is no
-// approval stage left for the SOL to precede, and the gate it must follow is the hold.
-//
-// THE PHASE CLOCK (gunbc.host.managed_host_boot_phase_timing): each reading is a local read
-// of /proc/uptime taken between two BMC calls; it changes no order and writes nothing.
-// THE BOOT ACTUATION'S EFFECT SURFACE, ONE RECORD. Every live operation mtcollins1_boot_actuate performs reaches the host through a field here and nowhere else, so the
-// actuation's own sequencing (which operation, in which order, under which route) is separable from its realization. The field types are the existing operations'
-// signatures: this record binds the megarac_* shapes and the mtcollins1 wrappers and mints no operation type. mtcollins1_boot_effects_real is the one production binding;
-// mtcollins1_boot_actuate_held passes it with no flag and no second path. It is scoped to mtcollins1 while there is one MegaRAC host: when a second binds (C2 second-board),
-// the wrappers take the host row as a parameter and this record moves beside gunbc.host.managed_host_boot (DESIGN single_authority, root_generalization trigger: the second implementation).
 type MtCollins1BootEffects {
   sol_acquire: fn(NonEmptyStr, String, String) -> ProcessExit
   param5_read: fn(String) -> BootParamReading
@@ -2751,8 +2277,6 @@ fn mtcollins1_boot_effects_real(proof: UnitHoldProof) -> MtCollins1BootEffects
   }
 }
 
-// THE MEDIA-ATTACH EFFECT BOUNDARY, as the one pure decision mtcollins1_boot_actuate consumes before it issues any attach operation: Present is the reason the subject's boot control issues
-// NO attach (a network or UEFI-HTTP subject), Absent is the virtual-media route that does. Derived from boot_control_route, so it cannot route a control two ways.
 fn mtcollins1_media_attach_withheld_reason(subject: AdmittedBootSubject) -> NonEmptyStr? {
   match boot_control_route(control: subject.control) {
     ActuateOverNetwork => Present { value: boot_network_no_media_reason }
@@ -2804,24 +2328,10 @@ fn mtcollins1_boot_actuate(
       let acquired_at = fx.clock_probed() as String
       let p5_before = fx.param5_read(password_file)
       let p5_before_read = fx.uptime()
-      // CLEAR IT BEFORE SETTING IT (merry-otter-837 ruling msg_36b81708). An override that was already
-      // pending when this attempt arrived can never be attributed to this attempt -- those bytes were there
-      // before anything was written -- so the pre-power step clears what it finds pending and reads the
-      // clear back, and the handoff sets this attempt's own only afterwards. There is NO skip when the
-      // pending bytes happen to equal this attempt's selection: that is boot 5 (run 40258937016, param5
-      // 'Boot parameter data: a014000000' identical before AND after its set), and it is why the pair of
-      // reads could not say anything. `refuse_if_stale_would_not_clear` is the readback's answer honoured,
-      // not a courtesy: an attempt that sets on top of an override it failed to remove cannot tell its own
-      // consumption from the stale one's, so it stops here with the bytes in the receipt.
       let stale_clear = fx.param5_clear(password_file, p5_before)
       let stale_clearance = megarac_stale_override_clearance(before: p5_before, clear: stale_clear)
       let screen = fx.screen_start(password_file, attempt, resolve_toolchain)
       let before_attach = fx.sol_supervised(SolLostBeforeAttach, sol_pid_path, sol_capture_path, password_file, acquired_at)
-      // BOTH STEMS THIS LANE PUBLISHES: the runner medium it boots and the census medium earlier
-      // attempts booted. A census session left on the controller is this lane's own residue, not
-      // a foreign image (boot run 40038339650 refused on exactly that after #14912 narrowed the
-      // set to the runner stem). The end-of-attempt release classifies with the same set and stops
-      // only this attempt's own image.
       let lane_stems = FreeSemigroup { head: image_stem, tail: [mtcollins1_census_image_stem] }
       let media = match mtcollins1_media_attach_withheld_reason(subject: subject) {
         Present { value: why } => MegaRacMediaAttachNotAttempted { reason: why }
@@ -2846,11 +2356,6 @@ fn mtcollins1_boot_actuate(
         MediaGateWithheld { reason: why } => exit_failure(reason: why as String)
       }
       let attach_verified = fx.uptime()
-      // THE CLEAR REFUSES THE SET. The readback said the pending override is STILL pending after the clear,
-      // so this attempt stops here -- before the handoff, before power, before any console byte -- with the
-      // SOL release and the release clear still running in the tail below. Setting on top of bytes this
-      // attempt did not remove is the boot-5 story told backwards: the pair of parameter-5 reads could
-      // never say which attempt's override they were describing.
       let gated = match mtcollins1_boot_stale_clear_refusal(clearance: stale_clearance) {
         Present { value: why } => MediaGatedHandoff {
           result: boot_handoff_not_issued(outcome: exit_failure(reason: why)),
@@ -2883,9 +2388,6 @@ fn mtcollins1_boot_actuate(
         MegaRacHandoffNetworkAttempted { handoff: _ } =>
           HandoffRun { result: gated.result, step: PhaseStepRan { result: exit_phase_result(outcome: gated.result.outcome), end: fx.uptime() }, live_at: handoff_live_at }
       }
-      // THE POWERED BRANCH IS ENTERED ON THE HANDOFF'S POWER-ON RECORD, which only an issued control carries, with the
-      // account it was written with: every post-power-on gate read and safe stop uses that account, so no powered host
-      // reaches the gate without one to stop it with.
       let observed = match handoff.result.powered_on {
         Present { value: powered } => {
           let handoff_live_at = handoff.live_at
@@ -2924,14 +2426,6 @@ fn mtcollins1_boot_actuate(
       let p5_after_read = fx.uptime()
       let power_after = fx.power_after_poll(password_file, match observed.stage { ActuationCensusEnded { selection: _, smpro_power_on: _, smpro_census: _ } => true ActuationNotPoweredOn { reason: _ } => false ActuationPoweredOn { selection: _, smpro_power_on: _, smpro_census: _ } => false }, mtcollins1_boot_power_after_samples)
       let power_after_read = fx.uptime()
-      // THE RELEASE, ON EVERY EXIT PATH THAT OWES ONE. This tail is where every post-set path converges --
-      // the handoff refusals, the fan-gate stops and the watch endings all fall through here, none of them
-      // returning early -- so one clear here, after the after-read that carries the consumption and before
-      // the console is handed back, is what keeps a refused or stopped attempt from leaving this attempt's
-      // override pending for the next one (boot 5 run 40258937016 and boot 6 run 40264233543 both ended
-      // pending; that is the lockout). It is owed exactly when the handoff drove the controller -- an
-      // UNCONFIRMED set counts, because it may have landed -- and its own readback decides whether the
-      // flag is gone, never the write's echo.
       let release_clear = fx.param5_release(password_file, megarac_handoff_issued_set(h: gated.media))
       let override_clears = BootOverrideClears {
         stale: stale_clearance,
@@ -2939,11 +2433,6 @@ fn mtcollins1_boot_actuate(
         released: megarac_override_release(clear: release_clear),
         release_clear: release_clear,
       }
-      // THE SOL RELEASE FOLLOWS THE POWER READING AND PRECEDES THE END MEDIA LOOK AND RELEASE, on every path
-      // (merry-fox-82, 2026-10-24, over #12423's sixty-second teardown bound). The host's power is observed
-      // first, so a census that ends with poweroff -f has written its last console byte before the collector
-      // goes; the media steps are BMC requests the console never carried, and their outcome reaches the run
-      // record through end_media, not through the capture.
       let teardown = fx.release_sol(password_file, sol_pid_path, sol_capture_path)
       let released = fx.uptime()
       let end_media_owed = end_media_is_owed(media: media)
@@ -2952,8 +2441,6 @@ fn mtcollins1_boot_actuate(
       } else {
         none
       }
-      // THE RELEASE FOLLOWS THE END LOOK AND THE POWER READING, still under the hold: the look records the
-      // medium as the attempt left it, and only a host observed OFF has its own session stopped.
       let end_media = match end_look {
         Absent => MegaRacEndMediaNotTaken { reason: "the media attach was not attempted, so this attempt reached no media state to observe" }
         Present { value: look } =>
@@ -3005,26 +2492,14 @@ fn mtcollins1_boot_actuate(
   }
 }
 
-// THE LIVE ACQUIRE AND THE EFFECT ARE ONE BOUNDARY. This function performs the acquire itself and
-// the only arm that reaches a BMC write is UnitHeld, whose proof exists only because the
-// compare-and-set this call made committed. Nothing is supplied: there is no admission parameter a
-// caller could author. The hold is freed whatever the actuation answered.
-// THE ACTUATION AND THE ATTEMPT CONFIGURATION IT RAN UNDER, frozen by gunbc.host.host_boot_attempt_admission
-// before any pre-power read or write.
 type MtCollins1HeldBoot {
   actuation: MtCollins1BootActuation
   configuration: AttemptConfigurationReceipt
   baseline: MtCollins1BootBaseline
-  // WHAT THE PRE-POWER PHASE ITSELF REPORTED for the two extra captures (review 86381 finding 1). They
-  // ride the record so the conclusion reports the ORIGINAL cause -- an ipmitool that refused, a write
-  // that failed -- instead of laundering both into a read-back's file-not-found. Absent means the phase
-  // never ran (the hold was refused, the attempt was refused): honest silence, never a foreign file.
   mc_info: MtCollins1PrePowerRetention?
   fru: MtCollins1PrePowerRetention?
 }
 
-// THE ATTEMPT'S BMC BASELINE (the SDR cache and the SEL before), taken only under the unit hold and
-// after the attempt's configuration is admitted: a refused receipt reads nothing from the controller.
 type MtCollins1BootBaseline {
   sdr: SdrCacheReading
   sel_before: SelSnapshotReading
@@ -3080,12 +2555,6 @@ fn mtcollins1_boot_under_live_unit_hold(
   }
 }
 
-// THE PRE-POWER READ, AFTER ADMISSION AND BEFORE ANY WRITE: the firmware each component runs (hpm
-// check), joined to the frozen configuration by gunbc.host.host_boot_attempt_admission.
-// WHAT THE PRE-POWER PHASE REPORTS as a whole: the firmware read folded into the attempt configuration,
-// and the two extra captures' OWN results (review 86381 finding 1: the results the phase produced are
-// carried OUT of it, not bound and dropped -- the conclusion reports those causes, not a guess rebuilt
-// from whether a file happens to exist).
 type MtCollins1PrePowerPhase {
   configuration: AttemptConfigurationReceipt
   mc_info: MtCollins1PrePowerRetention
@@ -3094,9 +2563,6 @@ type MtCollins1PrePowerPhase {
 
 fn mtcollins1_boot_pre_power(configuration: AttemptConfigurationReceipt, clearance: BootAttemptClearance, run_attempt: NonEmptyStr, password_file: String) -> MtCollins1PrePowerPhase {
   match mtcollins1_bmc_username {
-    // THE SHORT-CIRCUIT ARMS CARRY THEIR OWN CAUSE: without an account/credential NOTHING was read, and
-    // the receipt says exactly why -- the same deficit visibility (gunbc.design_argument::fail_closed, "stop visibly; never
-    // conceal the deficit") that the hpm check's unread arm has always had.
     Absent => {
       let why = "mtcollins1's BMC is not BmcSecured, so no account is modeled to read it with"
       MtCollins1PrePowerPhase {
@@ -3115,13 +2581,6 @@ fn mtcollins1_boot_pre_power(configuration: AttemptConfigurationReceipt, clearan
         }
       } else {
 
-        // THE READ-ONLY PRE-POWER PHASE keeps THREE verbatim captures: the retained hpm table (which mints
-        // the build identity), `mc info` (the channel's own account of what BMC it is), and `fru print 0`
-        // board 0 (the inventory the identity rows are made from). All three operations are declared
-        // readonly on extdeps.bmc.ipmi, all three run BEFORE any power or boot-order write, and none of
-        // the two additions answers a question the boot decides on -- the admission, the selection, and
-        // the actuation consume only the hpm table, exactly as before. Each capture's OWN result leaves
-        // the phase in the phase record; the receipt is composed from those results at conclusion.
         let mc_kept = mtcollins1_boot_mc_info_retain(row: mtcollins1_boot_row_value, username: user, password_file: password_file as NonEmptyStr, run_attempt: run_attempt)
         let fru_kept = mtcollins1_boot_fru_print_retain(row: mtcollins1_boot_row_value, username: user, password_file: password_file as NonEmptyStr, run_attempt: run_attempt)
         MtCollins1PrePowerPhase {
@@ -3167,15 +2626,6 @@ fn mtcollins1_boot_actuate_held(
   actuation_with_outcome(act: act, outcome: unit_hold_release(proof: proof, outcome: act.outcome))
 }
 
-// EVERY TERMINAL ARM OF A BOOT ATTEMPT GOES THROUGH mtcollins1_boot_conclude (gunbc#12093), which
-// writes the diagnostic bundle (gunbc.machine_intake.megarac_boot_diagnostic_bundle) and the
-// receipt, and appends the bundle's decisive findings to a refusal reason. The attempt returns a
-// RECORD of how far it got with the BMC instead of a bare exit, so a refusal before the credential
-// was read -- including the unit held -- still uploads a bundle
-// saying the BMC sections were NOT TAKEN and why.
-// THE SDR CACHE SITS BESIDE THE CREDENTIAL FILE, under the runner's per-job temporary directory,
-// because it is dumped with that credential and lives exactly as long as the attempt that reads it.
-// It is not secret (sensor names and thresholds), so it needs no shred.
 data mtcollins1_boot_sdr_cache_suffix: String = ".sdr-cache"
 
 type MtCollins1BootBmcAccess
@@ -3186,8 +2636,6 @@ type MtCollins1BootAttempt {
   outcome: ProcessExit
   media: MegaRacMediaAttach
   handoff_media: MegaRacHandoff
-  // THE RELEASE THE EXECUTED HANDOFF CONSULTED (none when no control was ever issued): the actuation
-  // read it off the handoff result, which read it off the outcome the executed route returned.
   admitted: BmcFirmwareReleaseIdentity?
   end_media: MegaRacEndMedia
   bmc: MtCollins1BootBmcAccess
@@ -3201,14 +2649,8 @@ type MtCollins1BootAttempt {
   runner_host: MtCollins1RunnerHostTerminal?
   fan_gate: PostPowerFanGateReading
   configuration: AttemptConfigurationReceipt
-  // WHAT THE PRE-POWER PHASE ITSELF REPORTED for the two extra captures (review 86381 finding 1). They
-  // ride the record from the phase that executed them so the receipt reports the ORIGINAL cause -- an
-  // ipmitool that refused, a write that failed -- instead of laundering both into a read-back's
-  // file-not-found. Absent means the phase never ran (the hold was refused, the attempt was refused, the
-  // attempt ended before the BMC): honest silence, never a guess and never a foreign file.
   mc_info: MtCollins1PrePowerRetention?
   fru: MtCollins1PrePowerRetention?
-  // THE NETWORK-ARM INPUTS: none on the removable-media actuation this attempt carries; the network-arm actuation entry (mtcollins1_pxe_boot_wet) sets them.
   pxe: PxeRunInputs?
 }
 
@@ -3219,8 +2661,6 @@ fn mtcollins1_boot_exit_reason(outcome: ProcessExit) -> String {
   }
 }
 
-// THE ACTUATION AS THE ATTEMPT RESULT, PURE: every field the actuation observed, the runner-host
-// reading among them, beside the BMC access the attempt held.
 fn mtcollins1_boot_attempt_of(act: MtCollins1BootActuation, bmc: MtCollins1BootBmcAccess, configuration: AttemptConfigurationReceipt, mc_info: MtCollins1PrePowerRetention?, fru: MtCollins1PrePowerRetention?, pxe: PxeRunInputs?) -> MtCollins1BootAttempt {
   MtCollins1BootAttempt {
     outcome: act.outcome,
@@ -3297,11 +2737,6 @@ fn mtcollins1_boot_bundle_of_attempt(attempt: MtCollins1BootAttempt, run: Attemp
         sel_after: sel_after,
         sdr_cache: sdr,
         sensors: megarac_boot_sensors(row: mtcollins1_boot_row_value, password_file: pf, sdr: sdr),
-        // The post-attempt SMpro pass is skipped only when the off is the census image's own doing:
-        // powered off AND the attempt reached its END marker. The pairing is the CORE'S question --
-        // power_after_attempt over this row's power reading and this row's terminal -- and the skip is
-        // taken from the state it answers with, so this call site and the run record cannot pair the two
-        // facts differently. Everything else (powered on, read did not answer, read never made) reads.
         smpro: match power_after_attempt(power: power_after, terminal: mtcollins1_boot_terminal_of_stage(stage: attempt.stage)) {
           PoweredOffAfterTerminal => SmproNotTaken { reason: "the host powered off after the census END marker, as the census image intends; the in-run passes are this attempt's socket-local record" }
           _ => mtcollins1_boot_smpro_read(username: user, password_file: pf)
@@ -3316,10 +2751,6 @@ fn mtcollins1_boot_bundle_of_attempt(attempt: MtCollins1BootAttempt, run: Attemp
   }
 }
 
-// THE TERMINAL'S ONE HOME IN THE ACTUATION IS THE STAGE: ActuationCensusEnded is the fact that this
-// row's watch saw its END marker. This fn is the only place that turns a stage into a TerminalObserved,
-// and MegaRacRunRecord's census_ended and the SMpro skip below both read that one value, so they cannot
-// drift. No MegaRacPowerAfter arm encodes the terminal any more.
 fn mtcollins1_boot_terminal_of_stage(stage: MtCollins1BootActuationStage) -> TerminalObserved {
   match stage {
     ActuationCensusEnded { selection: _, smpro_power_on: _, smpro_census: _ } => TerminalMarker { marker: "the diagnostic census ended" }
@@ -3341,9 +2772,6 @@ fn mtcollins1_boot_run_record(pxe: PxeRunInputs?, media: MegaRacMediaAttach, han
         override_before: before,
         override_after: after,
         override_clears: clears,
-        // The override was never handed off: the attempt never got that far. That is a fact of THIS
-        // row's actuation (the stage says so), stated with the core's own arm -- the core's decision
-        // cannot be run over reads that were never made.
         override: OverrideNotHandedOff { reason: why },
         power_after: power_after,
         timing: timing,
@@ -3387,7 +2815,6 @@ fn mtcollins1_boot_run_record(pxe: PxeRunInputs?, media: MegaRacMediaAttach, han
   }
 }
 
-// THE ATTEMPT'S IDENTITY IS READ, AND A READ THAT FAILED IS CARRIED AS ITS CAUSE, never a blank.
 fn mtcollins1_boot_attempt_identity(read: ActionsVariableRead) -> AttemptIdentityReading {
   match read {
     ActionsVariablePresent { value: v } =>
@@ -3397,16 +2824,6 @@ fn mtcollins1_boot_attempt_identity(read: ActionsVariableRead) -> AttemptIdentit
   }
 }
 
-// A DECLARED FRONTIER ON "EVERY TERMINAL ARM WRITES THE BUNDLE": it holds for every arm the
-// attempt can RETURN, and not for an evaluation refusal inside the conclusion. A read that fails is a
-// value here (BmcReadCause, SdrCacheUnread, ConsoleUnread) and cannot abort the bundle; an evaluator
-// refusal (run 35871654468: `n as Nat` in console_size_of_stat, "cannot cast Int to Nat") is not a
-// value, and no .dag construct lets this fold receive one as a typed cause -- it ends the whole
-// evaluation before the bundle or the receipt is written. So the wall today is that the conclusion
-// contains no expression the evaluator refuses, held by claims that EXECUTE its real crossings
-// (a_stat_size_crosses_to_its_byte_size), not by a catch. TRIGGER: the typechecker refuses what the
-// evaluator refuses (the Int-to-Nat cast is the known instance), which makes that class unwritable
-// here rather than caught.
 fn mtcollins1_boot_conclude(attempt: MtCollins1BootAttempt) -> ProcessExit
 {
   let run = mtcollins1_boot_attempt_identity(read: actions_variable_read(name: github_run_id_variable_name))
@@ -3422,9 +2839,6 @@ fn mtcollins1_boot_conclude(attempt: MtCollins1BootAttempt) -> ProcessExit
     bundle_write_receipt_line(row: mtcollins1_boot_row_value, w: write),
     kvm_observer_receipt_line(rec: attempt.screen),
     megarac_build_reading_receipt_line(r: megarac_boot_build_reading(row: mtcollins1_boot_row_value, attempt: run)),
-    // THE PRE-POWER RETENTIONS: the ORIGINAL cause the executing phase reported (carried in the record),
-    // and only on a write-side retention does the conclusion read the file back by the run's own identity.
-    // These speak only for this attempt -- no phase, no claim; no run identity at conclusion, no read.
     pre_power_retention_receipt_line(prefix: "mc-info", executed: attempt.mc_info, run: run,
       path_of: a => mtcollins1_boot_mc_info_path(row: mtcollins1_boot_row_value, run_attempt: a)),
     pre_power_retention_receipt_line(prefix: "fru", executed: attempt.fru, run: run,
@@ -3450,12 +2864,6 @@ fn mtcollins1_boot_conclude(attempt: MtCollins1BootAttempt) -> ProcessExit
   }
 }
 
-// THE RUNNING-OS RECEIPT (gunbc.host.running_os_receipt), written only when the runner host was accepted and its
-// running OS observed, naming THIS run and attempt as its producer, and carrying the host key the accepted
-// runner-host-up read off the same console envelope (gunbc.runner.runner_host_medium RunnerHostUp host_key) -- the
-// per-boot pin every later job authenticates this host by. A runner host accepted with no receipt written
-// fails the run: a later job could not initialize the host, and a success would say otherwise. Returns the failure,
-// or none when there is nothing to write or it was written.
 fn mtcollins1_boot_write_running_os_receipt(attempt: MtCollins1BootAttempt) -> String? {
   match attempt.runner_host {
     Absent => none
@@ -3477,12 +2885,6 @@ fn mtcollins1_boot_write_running_os_receipt(attempt: MtCollins1BootAttempt) -> S
   }
 }
 
-// THE DISK READING (gunbc.runner.runner_host_disk_capture, route S1, operator go msg_32a1ad4f), read in the watch once
-// the runner host was accepted, while the SOL collector is still recording: the same boot's disk envelope follows the
-// host-up envelope's END, and this polls the capture at the watch's cadence until that envelope settles or the
-// allowance is spent. Host-up was decided before this runs and nothing here can undo it; a stalled disk command costs
-// the allowance and is recorded as DiskEnvelopeNotClosed (side-chat review of #16465, F1). An unreadable capture
-// settles at once, refused.
 fn mtcollins1_boot_await_disk_envelope(remaining: Int, capture_path: String, accepted: HostCaptureRunIdentity) -> RunnerHostDiskReading {
   let read = Filesystem.Read(path: capture_path)
   let state = if capture_path == "" || !read.success {
@@ -3498,9 +2900,6 @@ fn mtcollins1_boot_await_disk_envelope(remaining: Int, capture_path: String, acc
   }
 }
 
-// THE CONCLUSION WRITES THE READING THE WATCH TOOK: one artifact, then the run summary over the reading AND the write's
-// outcome, so a reading verified on the console and lost at the write reads as NOT written on the run page (F3). It
-// never changes the boot's outcome. What it returns is the receipt line.
 fn mtcollins1_boot_write_disk_capture(attempt: MtCollins1BootAttempt) -> String {
   match attempt.runner_host {
     Absent => "disk=not read: no runner host was accepted"
@@ -3516,8 +2915,6 @@ fn mtcollins1_boot_write_disk_capture(attempt: MtCollins1BootAttempt) -> String 
   }
 }
 
-// THE HOST ADMISSION lives in gunbc.machine_intake.mtcollins1_boot_admission, whose closure is
-// small enough for the credential-free step; the wet entry re-runs the same fold.
 fn mtcollins1_boot_wet() -> ProcessExit
 {
   let attempt = match mtcollins1_boot_host_admission() {
@@ -3527,14 +2924,6 @@ fn mtcollins1_boot_wet() -> ProcessExit
   mtcollins1_boot_conclude(attempt: attempt)
 }
 
-// THE "BEFORE" SEL SNAPSHOT IS A READONLY READ taken once the credential is read, and before the unit hold is taken, so the delta brackets every controller write
-// the attempt makes (gunbc#12093).
-// THE WET ENTRY IS ONE CALL: the runner's own browser-toolchain resolution into the entry that runs
-// the boot. Nothing else lives on this side, so every step of the boot is the inner entry's and runs
-// wherever it does (ruling of eager-owl-205 on gunbc#12533). The resolution is passed as a function and
-// called where the observer starts, exactly where the boot resolved it before, so the route's order
-// and phase clock are unchanged; a caller that supplies it (the boot acceptance matrix) supplies a
-// resolution arm without running the readback, which keeps its own witnesses.
 fn mtcollins1_boot_wet_on_srv1() -> MtCollins1BootAttempt
 {
   mtcollins1_boot_on_srv1_resolving_toolchain(medium: mtcollins1_boot_medium, resolve_toolchain: fn() { runner_browser_toolchain_here_wet() }, pxe_target: none, cited: none)
@@ -3624,10 +3013,6 @@ fn mtcollins1_boot_on_srv1_resolving_toolchain(medium: BootMedium, resolve_toolc
   }
 }
 
-// THE PXE ENTRY: the same actuation with the network control. The client MAC is read from the roster the edge converge already owns
-// (site_pxe_edge_live_sources); an empty roster, or a row whose MAC did not parse, is a typed refusal before the controller is touched.
-// The edge evidence is not read inside this run (PxeMediumEdgeEvidenceNotRead), so no PXE run can reach success until a later carried
-// receipt lands.
 fn mtcollins1_pxe_boot_wet(cited: CitedEdgeLiveEvidence?) -> MtCollins1BootAttempt
 {
   match mtcollins1_pxe_boot_target() {
@@ -3645,10 +3030,7 @@ type PxeClientRow {
   client: MacParseResult
 }
 
-// The selection over a supplied roster, so the rule (the one row bound to mtcollins1, parsed) is witnessed over controlled rows and not the live roster.
 fn mtcollins1_pxe_boot_target_over(rows: List<PxeClientRow>) -> BootDeliveryTarget? {
-  // THE ROW BOUND TO mtcollins1: a source row names the host its client MAC belongs to, and the target selects by that identity. No row for the host, or a
-  // second row for it (two MACs, no way to pick), is a refusal; there is no first-row fallback.
   let mine = filter(rows, r => r.host == operator_host_mtcollins1)
   match if length(xs: mine) == 1 { first_where(xs: mine, keep: fn(r) { true }) } else { none } {
     Absent => none
@@ -3673,10 +3055,6 @@ data non_fold_residue_frontier: List<FrontierRow> = [
 ]
 
 
-// THE GATE-TO-BOOT DECISION, PURE, so it is executed by a control and not only wired: a refused or an abandoned gate
-// yields the stopped watch (the failure exit, the census and the terminal watch skipped); only an observed,
-// established reading admits the boot. It takes the powered gate, which has no not-reached arm: an unread gate is not
-// a decision this boot can be asked to make. mtcollins1_boot_actuate branches on this and on nothing else.
 type FanGateContinuation
   = FanGateStopsBoot { watch: ActuationWatch }
   | FanGateAdmitsBoot
@@ -3695,7 +3073,6 @@ fn fan_gate_continuation(gate: PoweredFanGate, selection: IpmiBootSelection, at_
   }
 }
 
-// THE POWERED GATE AS THE WATCH'S EXIT: a refusal or an abandonment stops the boot, only an established reading boots.
 fn post_power_fan_gate_exit_of(gate: PoweredFanGate) -> ProcessExit {
   match gate {
     PostPowerFanGateAbandoned { reason: why, stop: s } => exit_failure(reason: concat("mtcollins1 boot stopped: ", concat(why as String, concat("; ", post_power_fan_gate_abandoned_text(stop: s)))))

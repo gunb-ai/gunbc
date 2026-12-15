@@ -22,9 +22,6 @@ fn record_operand(prefix: String) -> List<ExecWordPart> {
   ]
 }
 
-// THE STOP COMMAND READS ITS VARIABLES FROM ITS ENVIRONMENT. The line carries "+:" -- full privileges and
-// no manager substitution -- and the one word with whitespace in it, the shell program, is single-quoted;
-// every stop variable is a "$NAME" the shell reads, and nothing is spelled "${NAME}" for the manager.
 test fn the_stop_operand_line_is_unsubstituted_and_reads_the_environment() -> Bool {
   match exec_stop_operand_command_line_full_privileges(command: ["install", "-d"], operand: record_operand(prefix: "/spool/a+")) {
     ExecCommandLineRendered { line } =>
@@ -42,8 +39,6 @@ test fn the_stop_operand_refuses_a_literal_that_would_be_read_as_syntax() -> Boo
   dollar && space && percent && quote && empty
 }
 
-// "$NAME" ENDS AT THE FIRST NON-NAME CHARACTER, so literal text beginning with one right after a variable
-// would rename the variable. That pair refuses; the same text after a "+" separator renders.
 test fn the_stop_operand_refuses_text_that_would_extend_a_variable_name() -> Bool {
   let glued = match exec_stop_operand_command_line_full_privileges(command: ["install", "-d"], operand: [ExecLiteral { text: "/spool/a+" }, ExecVariable { variable: ExitCodeVariable }, ExecLiteral { text: "x" }]) {
     ExecCommandLineRefused { reason: _ } => true
@@ -56,8 +51,6 @@ test fn the_stop_operand_refuses_text_that_would_extend_a_variable_name() -> Boo
   glued && separated
 }
 
-// A COMMAND LINE CARRIES NO EXPANSION AT ALL. The braced spelling of a stop variable was admitted here while a
-// hook asked the manager to substitute it; nothing does now, so it refuses like any other "$".
 test fn exec_command_line_refuses_every_expansion() -> Bool {
   let plain = match exec_command_line(command: mkdir_create_only_command(path: "/spool/a+b")) {
     ExecCommandLineRendered { line } => (line as String) == "mkdir -- /spool/a+b"

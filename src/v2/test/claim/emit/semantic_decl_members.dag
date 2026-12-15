@@ -16,10 +16,6 @@ import v2.std.node_query { binder_edge }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE SUBJECT IS emit_semantic_type_decl WITH MEMBERS over each target's member-projection row. The type
-// nodes are supplied at that boundary; each golden is the exact text, so a row that placed a member in the
-// wrong position (or dropped it) reds here.
-
 data swift_member_golden: String = "struct Point: Equatable, Sendable {\n    let x: Int32\n    static let version = \"V1\"\n}"
 
 fn sdm_atom_type(name: Symbol) -> Node {
@@ -52,9 +48,6 @@ test fn swift_member_prints_inside_the_type_body() -> Bool {
   }
 }
 
-// A MEMBER LITERAL CARRYING A LINE BREAK: Swift's single-line string literal admits no raw newline, so the
-// print must spell the break as the escape the language defines. Golden = the escaped spelling; the RED is the
-// same input without the escape row (the text would hold a raw break inside the quotes).
 data swift_newline_member_golden: String = "struct Point: Equatable, Sendable {\n    let x: Int32\n    static let note = \"a\\nb\"\n}"
 
 data swift_carriage_return_member_golden: String = "struct Point: Equatable, Sendable {\n    let x: Int32\n    static let note = \"a\\rb\"\n}"
@@ -98,9 +91,6 @@ test fn rust_member_prints_in_an_associated_impl_of_the_same_emission() -> Bool 
   }
 }
 
-// RUST: a bare CR is invalid inside a string literal, and rustc normalizes source CRLF to LF before tokenizing,
-// so an unescaped CR-LF changes the value silently. The goldens are exact emitted text (a compile alone would
-// miss the value change); removing the Rust CR row fails both.
 fn sdm_rust_member_text(lexeme: String) -> Outcome<String> {
   sdm_text(members: [ TargetSemanticDeclMember { name: ^NOTE, literal: symbol_intern_lexeme(lexeme: lexeme) } ], target: rust_semantic_decl_target_model_staging())
 }
@@ -141,8 +131,6 @@ fn sdm_c_text(members: List<TargetSemanticDeclMember>) -> Outcome<String> {
   }
 }
 
-// The positive control: the same C record WITHOUT members emits, so the refusal below is the member
-// projection row's and not an unrelated shape refusal.
 test fn c_without_members_still_emits() -> Bool {
   match sdm_c_text(members: []) {
     Accepted { value: text, diagnostics: _ } => text == concat("typedef struct ", "{ int x; } Point;")

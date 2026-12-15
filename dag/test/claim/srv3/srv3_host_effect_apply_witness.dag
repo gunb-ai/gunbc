@@ -29,8 +29,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// These witnesses discriminate transport and target-kind refusals, which are host-agnostic:
-// srv1_host is named directly so the fixture does not depend on the live actuator selection.
 fn srv3_actuator_target() -> NodeControlPlane {
   HostOs { node: srv1_host }
 }
@@ -73,14 +71,6 @@ test fn witness_bmcweb_token_extract_ssh_transport_refuses_typed() -> Bool {
   }
 }
 
-// FIELD GRAIN: the login is a described curl command minted at extdeps.tools.curl; the
-// assertions read its fields -- the program against the cited curl_cli_tool row, and the flag
-// and operand words by membership. The joined-surface spelling this witness used (and the
-// never-falsifiable "surface does not mention serialize_bash" arm, vacuous over a word list)
-// retired with the raw flag lists. No secret reaches argv in either form: the body path does,
-// the password bytes stay in the file.
-// The body path is a supplied value: production passes the file its private bracket created
-// (gunbc.auth.private_secret_file), whose name is not known until the bracket runs.
 data witness_private_login_body_path: NonEmptyStr = "/tmp/tmp.witness/bmcweb_login_body.json" as NonEmptyStr
 
 test fn witness_bmcweb_session_login_command_uses_curl_authority() -> Bool {
@@ -107,7 +97,6 @@ test fn witness_srv3_apply_unsupported_transport_refuses_typed() -> Bool {
   ))
 }
 
-// The process observation is a controlled RED at the reconciliation boundary.
 test fn witness_srv3_apply_failure_preserves_observed_stdout() -> Bool {
   match reconcile_shell_exec_observed(
     observed: ShellExecObserved {
@@ -223,14 +212,6 @@ test fn witness_srv3_nbd_proxy_websocat_argv_materializes_token_not_shell_env_re
   }
 }
 
-// observe-side is now grounded on systemctl is-active read-back (host_effect_nbd_proxy_serve
-// P6 Part 2 dissolution trigger, retired). LocalShell/SshShell/FleetSsh can genuinely observe, so
-// this no longer names "observe unimplemented" universally -- it names the one transport that
-// genuinely cannot: EmitArtifactThenThinRun, whose typed dispatch refuses before any read-back is
-// attempted. That refusal is carried through as PortObservationRefused (ObservationVerdict
-// UnknownRefused), never rendered as PortInaccessible -- "could not observe" and "observed and
-// genuinely wrong" are different facts, and the apply refusal reason names the transport, not a
-// fabricated "port inaccessible" string.
 test fn witness_srv3_nbd_proxy_apply_emit_artifact_transport_observe_refuses_fail_closed() -> Bool {
   let effect = srv3_nbd_proxy_serve_host_effect(iso_path: "/var/lib/gunbc/artifacts/ubuntu-24.04.3-live-server-srv3-seeded-abababababababab.iso")
   match effect {
@@ -283,11 +264,6 @@ test fn shell_bash_runner_still_present_for_p5b() -> Bool {
   string_contains(s: dissolution_description(condition: shell_bash_runner_dissolution_trigger), pattern: "shell_exec_via_bash")
 }
 
-// host_effect_nbd_proxy_serve_dissolution_trigger / _scaffold are RETIRED: both dissolution
-// conditions (observe-side grounded on cited extdeps.systemd/systemctl read-back; typed argv
-// dispatch retiring the WitnessBin systemd-run scaffolding) are met, so the module now carries a
-// std.disposition.Terminal disposition instead of a Scaffold. This asserts the Terminal disposition
-// names what replaced the scaffold, rather than asserting a dissolved carrier still exists.
 test fn srv3_nbd_proxy_serve_realize_layer_is_terminal_via_host_effect_nbd_proxy_serve() -> Bool {
   match host_effect_nbd_proxy_serve_disposition {
     Terminal { reason: why } =>
@@ -299,24 +275,6 @@ test fn srv3_nbd_proxy_serve_realize_layer_is_terminal_via_host_effect_nbd_proxy
 }
 
 
-// THE FIVE WITNESSES BELOW DISCRIMINATE THE BMCWEB TOKEN-EXTRACT FAIL-OPEN.
-// jq's `// empty` alternative turns an absent or null `.token` into a run that
-// exits 0 and prints nothing, so the pre-fix realization wrote an EMPTY file to
-// srv3_bmcweb_token_path and reconciled Converged — a rejected BMC login
-// reported as a successful convergence at a credential seam (gunbc.design_argument::fail_closed,
-// fabricated plausible output). The verdict now lives in
-// bmcweb_token_extraction_verdict, ahead of the write, so an absent token has no
-// path to Filesystem.Write at all rather than being caught after the fact.
-//
-// THE ARGV CLAIM IS ABOUT THE FILTER, NOT THE FLAG. It asserts that the filter does not
-// carry an absence-swallowing alternative — the exact defect as found — and deliberately
-// does NOT assert the `-e` spelling. `-e` is loudness at the transport: it makes jq itself
-// report the absence rather than leaving the caller to infer it from empty output, and the
-// argv-migration lane will delete this flattened-argv form outright, so pinning its spelling
-// would pin a deletion-bound artifact instead of the requirement. The WALL is the verdict
-// below, which refuses blank stdout on its own — that is what makes `-e` optional rather
-// than load-bearing here, and it is also why `-e` alone would be insufficient: jq exits zero
-// on an empty-STRING token, which the blank arm catches and the flag does not.
 test fn witness_bmcweb_token_extract_argv_demands_a_value() -> Bool {
   let argv = bmcweb_token_extract_jq_args(response_path: srv3_bmcweb_login_response_path)
   let surface = fold(

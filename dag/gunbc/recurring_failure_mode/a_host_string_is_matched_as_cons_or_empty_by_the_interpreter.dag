@@ -1,31 +1,4 @@
 module gunbc.recurring_failure_mode.a_host_string_is_matched_as_cons_or_empty_by_the_interpreter
-// THE CLASS: the SEED INTERPRETER reads a HOST `std.types` String as a structural
-// `FreeMonoid<Char>` list at a CONS/EMPTY MATCH, silently, producing a wrong answer with no
-// diagnostic. When a `match` scrutinee is a host String (the checker reads it as a host-text Atom,
-// not a coproduct) and the arms are the FreeMonoid constructors `Empty` / `Cons{head,tail}`, the
-// interpreter answers the match by a NATIVE arm -- `v1_interpreter.rs` `fn match_pattern` (line
-// 12698), native arm at line 12956: `Value::Str(s) if name_last == "Empty" || name_last == "Cons"`
-// returns `Empty` iff the string is empty, otherwise `Cons{head: first char, tail: str_value(rest)}`
-// -- where the tail is ANOTHER host `Str`, not a list node. So a full `match xs { Empty; Cons }`
-// (the shape of `std.algebra` `fold_list` / `concat_separated` / `split_on`, hence `v2.std.text`
-// `string_replace` / `string_split` / `string_join`) ALWAYS selects `Cons` for a non-empty host
-// String and never falls to "no arm": the run-time non-exhaustive error (v1_interpreter.rs:2464,
-// "non-exhaustive pattern match on: <value>") never fires -- NOT because the match is exhaustive,
-// but because the native Str-as-Cons arm guarantees a Cons arm matches. The fold then walks a value
-// that is not a real carrier list and yields garbage, silently. THE CLASS IS WIDER THAN ANY ONE
-// FOLD: it is every Cons/Empty match over a host String. It has a HOME -- the rung drop
-// gunbc.rung_drop.text_boundary_identity_wall, FIFTH POPULATION "MATCH PATTERNS OVER HOST TEXT",
-// whose populations (3) BUILTIN ARGUMENTS and (4) GENERIC STRUCTURAL FORMALS are the typing-side
-// and whose run-time face is this interpreter arm; this row states itself as the SEED-ROUTE RUNTIME
-// realization of that population. It has NO STAFFED OWNER: whether the fix becomes a plan leaf is
-// the operator's call, not this row's. It is NOT gunbc.plans.interpreter_back_doors (that plan
-// covers answering a `.dag` FUNCTION from Rust, not an implicit crossing inside pattern matching).
-//
-// CONTRAST the sibling gunbc.recurring_failure_mode.a_structural_pattern_walk_over_host_text_is_admitted_with_no_unfold:
-// that one is a CHECKER admission (a host pattern reaches a structural formal unrefused) whose floor
-// refusal is gone; THAT one's ceiling is the FLOOR and its trigger is the floor re-homing. THIS one is
-// a SEED-ROUTE MISREADING (the interpreter actively returns a wrong value, not a missing floor), whose
-// ceiling is the CHECKER refusing the uncrossed host String.
 
 import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, FoundOnRung, RecurringFailureMode, RungRead }
 import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
@@ -38,21 +11,9 @@ data a_host_string_is_matched_as_cons_or_empty_by_the_interpreter: RecurringFail
   rung: RungRead {
     found_at: FoundBelowTheLadder,
     standing: BelowCeiling {
-      // CURRENT (lowest rung stood): Mitigatable -- a discipline closes it today. Cross every host
-      // text INTO the carrier at EVERY FreeMonoid<Char> formal (std.coercion unicode_scalar_unfold
-      // on each host-text argument, including separators/replacements, not only the source), and
-      // cross back OUT (unicode_scalar_fold) on each field that leaves the carrier. The witness
-      // control the_crossing_in_control_reads_the_correct_stem proves that crossing BOTH source and
-      // replacement in yields the correct "a_b_c".
       current: FoundOnRung { rung: Mitigatable },
-      // CEILING: StructurallyGuaranteed at the checker -- the checker REFUSES an uncrossed host
-      // String where a FreeMonoid<Char> is declared. That guarantee does NOT stand for this
-      // population (the checker treats the host String as an Atom and admits it), so the rung sits
-      // below the ladder: there is no check-time and no run-time diagnostic.
       ceiling: StructurallyGuaranteed,
       blocker: ClimbableButUnbuilt,
-      // Next-rung trigger: the capability gunbc.rung_drop.text_boundary_identity_wall names for its
-      // match-patterns-over-host-text population (restoration trigger, quoted verbatim).
       trigger_capability: "the resolver records declaration identity on a bare imported type reference, SUFFICIENT FOR the seed to refuse a Cons/Empty pattern over a scrutinee that reads HostText by identity while the four structural sites above stay admitted, both in one required-floor run; the discriminating refusal is the same shape as mbt_a_host_text_scrutinee_refuses_holds run through the seed.",
     },
   },

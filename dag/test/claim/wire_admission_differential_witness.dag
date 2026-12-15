@@ -13,10 +13,6 @@ import gunbc.auth.wire_strict_reader {
   WireShape, WireRecord, WireSum, WireSumArm, WireAdmission, sum_admission, read_shape, bind_record, BoundShape, ShapeBound, ShapeRefused,
 }
 
-// THE FOUR ADMISSION ROWS READ BY THE FOLD, against the server chains that still spell the same
-// admission as if-chains: platform (decode_google_enrolment_request), decision (decode_signing_input),
-// signature suite and the two encodings (decode_verifying_key, decode_signature_bytes). The shapes
-// take their admitted sets from the rows in approval_device_wire and author nothing of their own.
 fn adm(row: WireAdmission, cause: String) -> WireField {
   WireField { name: row.subject, rule: WireAdmittedString { row: row, cause: cause } }
 }
@@ -155,14 +151,11 @@ test fn platform_row_matches_the_chain() -> Bool {
     reader_key(shape: enrolment_shape(), text: t, path: "") == enrol_chain(text: t))
 }
 
-// RED: the platform row is the admission authority: android is declared but not admitted, and the
-// fold refuses it while the same body with the admitted spelling is accepted.
 test fn the_platform_row_discriminates_the_admitted_arm() -> Bool {
   reader_key(shape: enrolment_shape(), text: enrol_body(platform: "ios"), path: "") == "ok"
     && reader_key(shape: enrolment_shape(), text: enrol_body(platform: "android"), path: "") == "platform|not an admitted platform"
 }
 
-// RED: a rule whose row admits an undeclared spelling does not bind.
 test fn a_rule_admitting_an_undeclared_spelling_does_not_bind() -> Bool {
   let bad = WireAdmission { subject: "platform", declared: ["ios", "android"], admitted: ["ios", "windows"] }
   match bind_record(derived: ["platform"], rules: [WireField { name: "platform", rule: WireAdmittedString { row: bad, cause: "x" } }]) {

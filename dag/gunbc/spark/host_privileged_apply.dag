@@ -23,10 +23,6 @@ import gunbc.fleet.fleet_known_hosts_anchor {
 }
 import gunbc.fleet.fleet_posix_accounts { fleet_bootstrap_principal_login }
 
-// PRIVILEGED HOST APPLY OVER SSH, WITHOUT A SERVING REALIZATION. The Spark pair/native serving
-// apply used this leg shape; serving actuation is retired (hardware sold). Fabric rail apply still
-// needs one privileged script per host with the same began/exit discriminator.
-
 type SparkPairHostApplyPlan {
   host: HostIdentity
   unit_name: NonEmptyStr
@@ -126,9 +122,6 @@ fn spark_pair_privileged_session(trust: FleetOpenSshTrustPolicy, path: SparkReac
             credential: BootstrapCredentialFileHeld { path: admin_credential_file },
           ) {
             FleetPrincipalLegRefused { cause: why } => PrivilegedSessionNotRun { cause: why as String }
-            // The overrun lands on this file's non-success arm, with what the arm alone cannot say:
-            // the leg WAS carried and then killed at its ceiling, so the pairing script's effect on the
-            // host is unknown -- it is not established that it did not run, and a retry is not known safe.
             FleetPrincipalLegOverran { session: _, deadline: d } =>
               PrivilegedSessionNotRun {
                 cause: join(["the privileged leg overran its ceiling; its effect on the host is UNKNOWN, not "

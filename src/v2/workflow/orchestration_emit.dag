@@ -141,11 +141,6 @@ fn orch_pipeline_with_exit_expected() -> String {
   "rm -f \"$ORCH_TMP\"\nexit 1"
 }
 
-// WITNESS (quick-eagle-786): the Exit arm's carried unwrap. The bind over orch_emit_exit_step
-// receives a Medium<String>; the carried slot wants its .carried text. Red without the unwrap --
-// the script line renders the carried struct itself ("Medium { carried: exit 1, fidelity:
-// Lossless }"), which is exactly the fleet-converge.yml drift this witness pins at the fixture
-// level. Positive control: the claim passes with the unwrap in place.
 test fn orch_pipeline_exit_line_is_bare_statement_holds() -> Bool {
   match orch_emit_pipeline(p: orch_pipeline_with_exit(), medium: bash_orchestration_emit_medium()) {
     Accepted { value: src, diagnostics: dg } =>

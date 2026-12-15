@@ -22,10 +22,6 @@ import product.printed_chassis.rear_cooling {RearCoolingReading}
 import product.printed_chassis.assembly_geometry {AssemblyPart,MechanicalInterface}
 
 type ResidentialAssembly = ResidentialAssemblyReady {parts:List<AssemblyPart>,joints:List<MechanicalInterface>,pitch:Int,cooling:RearCoolingReading} | ResidentialAssemblyRefused {reason:String}
-// THE BOARD SEAT GATES THE ASSEMBLY. The r07 panels read the seat's posts and window, and a refused seat
-// would otherwise emit an ordinary-looking tray with neither -- r06's defect (review 91282). So a refused
-// seat refuses the whole residential assembly with the seat's own cause, and the print route
-// (select_printable_assembly) refuses with it rather than slicing a tray that cannot hold the board.
 fn residential_assembly() -> ResidentialAssembly {residential_assembly_for(seat:altra_seat())}
 fn residential_assembly_for(seat:BoardSeat) -> ResidentialAssembly {residential_assembly_with(seat:seat,tray:tray_realization())}
 fn residential_assembly_with(seat:BoardSeat,tray:TrayRealization) -> ResidentialAssembly {
@@ -37,8 +33,6 @@ fn residential_assembly_with(seat:BoardSeat,tray:TrayRealization) -> Residential
   }
  }
 }
-// THE TRAY COMES FROM ITS REALIZATION, bodies and connections together (r09). r08 took the panels from a fixed
-// roster and its joint list only from the rear assembly, so the tray's own connections were never reviewed.
 fn residential_assembly_seated(tray:List<AssemblyPart>,tray_joints:List<MechanicalInterface>,dock_holders:List<String>) -> ResidentialAssembly {
  let pitch=stack_pitch_for_cooler(cooler:residential_cooler,contact_plane_um:micrometer(count: 30000))
  let selection=select_rear_fans(candidates:rear_fan_candidates,opening:rear_opening(width_um:tray_w,pitch_um:micrometer(count: pitch),left_um:micrometer(count: 20000),right_um:micrometer(count: 20000),bottom_um:micrometer(count: 20000),top_um:micrometer(count: 20000),depth_um:micrometer(count: 60000)),bed_um:micrometer(count: 170000))

@@ -29,17 +29,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// The derivation is witnessed on SYNTHETIC principals rather than on the fleet roster, so these
-// stay true when srv1's service account changes — which it is scheduled to, when the dashboard
-// runtime stops being the operator's personal account. What is under test is the RULE (dependents
-// plus uid/gid comparison determine the mode), not srv1's current answer; the srv1 answer is
-// witnessed separately in test.claim.live_deploy.emit against the emitted script. The three class
-// witnesses are the load-bearing ones: they prove the mode WIDENS when a dependent is genuinely
-// added and only then, which is the property that makes deriving better than choosing. The octal
-// witnesses cover the serializer independently, including the special-bits digit that no caller
-// sets today — an unset digit rendered by computation rather than by assumption is the difference
-// between 0750 and 2750 the day setgid is needed.
-
 fn owner_user() -> PosixUser {
   PosixUser { name: "svc", uid: 4000, gid: 4000,
   shell: LoginShellUnobserved,
@@ -139,11 +128,6 @@ test fn witness_octal_renders_special_bits_digit() -> Bool {
   file_mode_octal(mode: mode) == "2750"
 }
 
-// THE INVERSE IS THE SAME GRAMMAR READ BACKWARD (gunbc.design_argument::closed_grounded_substrate), so the discriminating check is
-// that the round trip preserves the mode -- not that one hand-picked string parses. stat's %a omits
-// the special digit when it is zero, so "660" and "0660" must reach the same FileMode; that pair is
-// the reason the reader slices digits from the least significant end rather than branching on
-// length.
 test fn the_octal_parse_is_the_inverse_of_the_render_for_three_and_four_digit_forms() -> Bool {
   let setgid_mode = FileMode {
     owner: PermissionBits { read: true, write: true, execute: true },
@@ -179,11 +163,6 @@ test fn the_octal_parse_is_the_inverse_of_the_render_for_three_and_four_digit_fo
     })
 }
 
-// AN UNPARSEABLE MODE IS A REFUSAL AND NEVER A MODE WITH EVERYTHING FALSE, because the consumer is
-// deciding whether a device is delegated to a group: a fabricated all-denied mode would render as
-// "this host does not delegate", sending an operator to fix a udev rule that is fine, when what
-// actually happened is that the probe failed. An octal digit above 7 is the sharp case -- "680" is
-// digits all the way down and still not a mode.
 test fn an_unreadable_octal_mode_refuses_rather_than_reading_as_all_denied() -> Bool {
   (match file_mode_of_octal_text(text: "") { Absent => true  Present { value: _ } => false })
     && (match file_mode_of_octal_text(text: "rw-rw----") { Absent => true  Present { value: _ } => false })
@@ -196,14 +175,6 @@ test fn an_unreadable_octal_mode_refuses_rather_than_reading_as_all_denied() -> 
       Absent => false
     })
 }
-
-// ── A SECOND WRITER'S GROUP, AND THE WRITER NOBODY COVERS ────────────────────────────────────────
-//
-// The fabric store's shape on synthetic principals: the owner writes, and one writer with its own
-// gid writes too. Naming that writer as the group principal admits it as group and sets setgid
-// (2770); leaving the group at the owner's puts it in the other class, and admission REFUSES naming
-// it -- the model-level RED for an ensure the claim principal could not write. The derivation alone
-// would have granted the other class write (0707) there, which is the world-writable arm the admission exists to close.
 
 fn writers_dir(group: PosixUser) -> ManagedDirectory {
   ManagedDirectory {
@@ -242,15 +213,6 @@ test fn witness_uncovered_writer_would_have_derived_world_write() -> Bool {
   managed_directory_permissions(d: writers_dir(group: owner_user())).mode.other.write
 }
 
-// ── ENTRY MODE ───────────────────────────────────────────────────────────────────────────────
-//
-// writers_dir(group: stranger_user()) is the two-writer store shape: the owner and a second writer
-// whose own group is the directory's (setgid). An entry the SECOND writer creates is theirs, in their
-// group, so the directory's owner -- not a member of that group -- can read it only through OTHER.
-// The derivation must say so (0444), must say it only because a declared reader needs it (a
-// single-writer directory derives owner-read alone), and must REFUSE the moment the directory lets
-// other traverse, because the same o+r would then reach every account.
-
 fn entry_mode_octal_or_refused(d: ManagedDirectory) -> String {
   match managed_directory_entry_mode(d: d) {
     ManagedEntryModeDerived { mode } => file_mode_octal(mode: mode)
@@ -281,9 +243,6 @@ test fn witness_single_writer_entries_derive_owner_read_only() -> Bool {
   entry_mode_octal_or_refused(d: dir_with(dependents: [DirectoryDependent { who: owner_user(), needs: [Read, Write, Execute] }])) == "0400"
 }
 
-// THE RED. Same store, plus one principal outside owner and group that needs only to TRAVERSE: the
-// directory now derives o+x, so the entries' o+r would publish them to that principal and to every
-// other account. The derivation must refuse, and the control above is the same store without it.
 fn store_other_can_traverse() -> ManagedDirectory {
   ManagedDirectory {
     member: "synthetic-store",

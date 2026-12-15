@@ -54,7 +54,6 @@ test fn evidence_frontier_is_well_formed() -> Bool {
       expected |> any(want => frontier_subject_eq(a: row.subject, b: want)))
 }
 
-// Controlled inputs only. No fixture data below is a host capture, and no live receipt is minted.
 fn fixture_source() -> RunnerEvidenceSource {
   RunnerEvidenceSource {
     producer: decl_ref(module_path: "test.claim.runner.runner_canary_receipt_witness", decl_name: "fixture_source"),
@@ -182,8 +181,6 @@ test fn invalid_interval_and_cross_clock_refuse() -> Bool {
     })
 }
 
-// All four instants use the same CPU clock, so interval comparability cannot carry this RED.
-// Removing the wall-basis refusal must not turn CPU consumption into elapsed VM allocation time.
 test fn cpu_clock_meter_refuses() -> Bool {
   let subject = fixture_subject(principal: "tenant-a", attempt: "attempt-a")
   let meter = RunnerMeterObservation {
@@ -349,7 +346,6 @@ test fn an_always_absent_instrument_refuses() -> Bool {
   }
 }
 
-// Each single surviving resource must independently make an otherwise-clean observation red.
 fn fixture_single_residue(resource: RunnerResourceClass, value: RunnerResourceReading) -> RunnerEnvironmentReadback {
   RunnerEnvironmentReadback {
     vmm: if resource == RunnerVmm { value } else { RunnerResourceAbsent },
@@ -365,8 +361,6 @@ fn fixture_single_residue(resource: RunnerResourceClass, value: RunnerResourceRe
   }
 }
 
-// Independent controlled-fixture population: do not derive this from the production roster.
-// Omitting a production class must leave its fixture here and expose the surviving resource.
 test fn every_residue_and_unreadable_resource_refuses() -> Bool {
   [RunnerVmm, RunnerCgroup, RunnerJail, RunnerJailMount, RunnerJitDrive,
    RunnerWorkspace, RunnerTap, RunnerFirewallTable]
@@ -385,10 +379,6 @@ test fn every_residue_and_unreadable_resource_refuses() -> Bool {
     })
 }
 
-// THE HOST-UNIT ARM OF THE SAME FOLD. A transient unit on a managed host owns no jail, jail mount,
-// JIT drive, tap or firewall table, so its positive control is the three resources its launch
-// allocates. The readback below reads every microVM-only class Absent BEFORE as well as after: a
-// microVM inventory would refuse that as TeardownPositiveControlMissing, and this inventory must not.
 fn fixture_host_unit_inventory(unit: NonEmptyStr) -> RunnerEnvironmentInventory {
   HostUnitInventory { inventory: HostUnitEnvironmentInventory {
     unit_process: fixture_process(pid: 10), unit: unit, cgroup: "/system.slice/attempt.service", workspace: "/attempt/work",

@@ -36,16 +36,6 @@ type UsbGadget {
   udc: NonEmptyStr
 }
 
-// THE SEMANTIC AUTHORITY: the five operations a gadget's configfs lifecycle consists of. The
-// link operations carry NAMES, not paths -- staging derives both endpoints from THIS gadget's
-// record, so "the target is this gadget's function, the destination is this gadget's
-// configuration, both of the same gadget" is not a check that can pass or fail but a
-// CONSTRUCTION that cannot be authored wrong (review on a28daf4844, finding 2: the old
-// `ConfigfsSymlink { target, link }` accepted any target -- `/dev/nbd0` was the fixture's
-// positive -- and so blessed an argv shape that cannot represent the configfs operation being
-// modeled, which links `functions/<function>` into `configs/<configuration>`). Paths on the
-// directory operations are authored spellings; staging validates them against the gadget's own
-// root (finding 1) before anything is prepared.
 type ConfigfsOp
   = ConfigfsMkdir { path: NonEmptyStr }
   | ConfigfsWriteAttr { path: NonEmptyStr, value: String }
@@ -100,41 +90,10 @@ fn usb_gadget_teardown_ops(gadget: UsbGadget) -> List<ConfigfsOp> {
   ]
 }
 
-// The ConfigfsOp list is the typed authority for the structure; each op is PREPARED by staging
-// (validated, still semantic) and only then REALIZED at the boundary below. The previous
-// realization rendered each op to a POSIX shell line (a single per-variant renderer that had
-// replaced 32 scattered concats); that renderer is retired, because a shell line is an unchecked
-// serialization exactly as the concats were -- shell syntax embedded in decision-making code
-// cannot be checked before it runs and cannot be reused anywhere else.
-//
-// THE RETIREMENT OBLIGATION IS DISCHARGED, NOT CARRIED: the renderer (`configfs_op_line`) is gone
-// from this tree as of the same change that described the transport, and a retirement obligation
-// whose declaration no longer exists is complete -- its trigger went with the declaration, because
-// a trigger citing an absent declaration is exactly the dead vocabulary this repository removes.
-// The obligation the old note described -- ConfigfsOp bound to typed effects over the ssh transport
-// rather than to shell text -- is continued, one layer further along, in the host-effect lane,
-// which now consumes these typed commands instead of shell text.
-
-// `ConfigfsWriteAttr` is a TYPED ATTRIBUTE WRITE, not an argv command: writing a configfs
-// attribute is write(2) on an existing kernel-owned file, which no argv carries without a shell
-// redirect (the old `printf '%s' ... > path` WAS the shell dependence). Its transport is a
-// native file write over the target's transport; modeling that realization is the host-effect
-// lane's work, and this node's bar is only that no shell text is produced.
 type ConfigfsOpCommand
   = ConfigfsOpRunsArgv { command: ArgvCommand }
   | ConfigfsOpWritesAttr { path: NonEmptyStr, value: String }
 
-// ---- PATH CONTAINMENT (review on a28daf4844, finding 1) ----
-
-// ONE CONTAINMENT FACT, VALIDATED SEGMENT-WISE. `starts_with` alone admits lexical escapes: the
-// spelling `<mount>/usb_gadget/<gadget>/../outside` carries the prefix and resolves outside the
-// gadget tree, and a sibling gadget under the same mount carries it too. The verdict therefore
-// answers three ways: inside THIS gadget's directory, escaped WITHIN the mount (a `.`/`..`
-// segment, or another gadget's or the class's own entry), or outside the mount entirely. The
-// mount itself comes from the gadget record (`config_root`) -- the kernel interface permits
-// configfs mounted at a chosen location with gadgets underneath it, so `/sys/kernel/config` is
-// this deployment's conventional mount, not the semantic identity, and no root is hard-coded
-// here any more.
 type ConfigfsPathVerdict
   = ConfigfsPathInside { path: NonEmptyStr }
   | ConfigfsPathEscaped { path: NonEmptyStr }
@@ -159,9 +118,6 @@ fn configfs_path_verdict(gadget: UsbGadget, path: NonEmptyStr) -> ConfigfsPathVe
   }
 }
 
-// A function or configuration NAME must be one well-formed path segment: staging derives the
-// link endpoints from it, so a name carrying `/` or a dot segment would aim the derived path
-// outside the gadget tree exactly as a hand-written path would.
 type ConfigfsNameVerdict
   = ConfigfsNameWellFormed { name: NonEmptyStr }
   | ConfigfsNameNotASegment { name: NonEmptyStr }
@@ -175,13 +131,6 @@ fn configfs_name_verdict(name: NonEmptyStr) -> ConfigfsNameVerdict {
   }
 }
 
-// THE VALIDATED SEMANTIC OPERATIONS staging returns: the same five operations with their paths
-// PROVEN descendants of this gadget's directory (or endpoints derived from this gadget's own
-// record), and with no process form in them at all -- a prepared operation says what configfs
-// will do, never which program spells it (review on a28daf4844, recommended next slice:
-// `ConfigfsOpRunsArgv` stops being a semantic surface and becomes the private process-boundary
-// carrier the realization lowers to). The five variants are the PUBLIC descriptive sum
-// (`ConfigfsPreparedDisposition`); consumers match them freely.
 type ConfigfsPreparedDisposition
   = ConfigfsPreparedMkdir { path: NonEmptyStr }
   | ConfigfsPreparedWriteAttr { path: NonEmptyStr, value: String }
@@ -189,22 +138,8 @@ type ConfigfsPreparedDisposition
   | ConfigfsPreparedUnlinkFunction { gadget_dir: NonEmptyStr, function: NonEmptyStr, configuration: NonEmptyStr }
   | ConfigfsPreparedRmdir { path: NonEmptyStr }
 
-// THE SEALED STAGED VALUE (review at 51c4ca9e3e, blocker 1). A bare public sum is constructible
-// by anyone, so "staged" would be a claim a caller could author rather than a fact staging
-// minted: another module could write the prepared link by hand with a gadget_dir it chose and
-// hand it to the realization, and the containment verdicts above would never have run. The
-// disposition stays public because it is descriptive; the wrapper is a sole_constructor --
-// construction is confined to THIS file, so the only route to a `ConfigfsPreparedOp` is
-// `configfs_op_prepared`, behind those verdicts. `configfs_prepared_realization` takes the
-// sealed value and nothing else, and the eventual executor consumes the sealed prepared value
-// (or a realization receipt it mints from it), never an open command sum as authorization.
 type ConfigfsPreparedOp sole_constructor { disposition: ConfigfsPreparedDisposition }
 
-// THE STAGED RESULT: the validated semantic operations to hand the realization, or the WHOLE
-// staging refused. There is no state in which a refused op sits beside prepared ones, so a bad
-// argument cannot act while the ops around it are skipped past -- the refusal is a stop at the
-// grain a caller consumes. READY, not RAN: no operation has run yet; the name names what the
-// value IS (a prepared plan), not what will happen to it.
 type ConfigfsStaging
   = ConfigfsStagingReady { operations: List<ConfigfsPreparedOp> }
   | ConfigfsStagingRefused { reason: NonEmptyStr }
@@ -245,22 +180,6 @@ fn configfs_staging_refused_gadget_name(bad_name: String) -> ConfigfsStaging {
   }
 }
 
-// One op prepared alone: the validated semantic operation, or the refusal of the staging it
-// would have joined. The path operations are validated against THIS gadget's record; the link
-// operations validate their names and derive both endpoints from the gadget, which is what makes
-// the functions-to-configs relationship structural rather than checked.
-//
-// THE MINT IS CALLER-SEALED (review 5360613023 at e1bbd12223). This fn constructs the sealed
-// `ConfigfsPreparedOp`, and "configfs_staging_of is the sole caller today" is a census fact, not
-// an enforcement boundary: without a wall, a foreign module could import the mint and call it
-// directly with a slash-named gadget, because `configfs_path_verdict` compares against the same
-// slash-derived `usb_gadget_dir` and would classify the authored path as inside -- the content
-// verdicts would run against a containment root the gadget's own name redefined, and the mint
-// would return a sealed prepared operation to the caller who authored that root. The
-// admit_callers wall names the one production caller, so the direct call is a
-// `ConstructorCallAdmissionRefused` at resolve time -- the same wall the caller-sealed
-// `transport_script_seal` relies on. The wall gates CUSTODY of the construction route; the
-// verdicts gate CONTENT; both are enforced, and the witness keeps a foreign-module RED for each.
 fn configfs_op_prepared(gadget: UsbGadget, op: ConfigfsOp) -> ConfigfsStaging
   admit_callers: [
     decl_ref(module_path: "extdeps.linux.usb_gadget", decl_name: "configfs_staging_of"),
@@ -334,21 +253,6 @@ fn configfs_op_prepared(gadget: UsbGadget, op: ConfigfsOp) -> ConfigfsStaging
   }
 }
 
-// The staged setup or teardown: fold the ops, refusing the WHOLE staging at the first fault.
-// Ops before a refusal never become observable -- a refused staging carries no operation list at
-// all, so a caller cannot act on the good prefix and skip the bad op past it.
-//
-// THE GADGET'S OWN NAME IS THE FIRST LAW STAGING APPLIES (review 5360078848 at a00c5f6a83). The
-// gadget directory is derived by joining the name under the class root, so a name carrying `/`
-// or a dot segment would define its own containment boundary: every generated path would carry
-// the redefined prefix and self-validate as inside it. The segment verdict is therefore taken
-// HERE, in the only mint of sealed prepared operations, BEFORE `usb_gadget_dir` establishes the
-// containment root -- a refused name maps to the same whole-staging refusal as any other fault,
-// with a distinct reason spelling so the control can tie it off. This enforces the segment law
-// by ACCEPTANCE on the production route, not by a custody brand and not by reviewed authorship:
-// a slash-named gadget authors fine (the consumer owns its literal) and stages REFUSED; the
-// estate's own name stages READY on the identical route. `configfs_name_verdict` stays the one
-// place the law lives; it now gates link names, configuration names, and the gadget's own name.
 fn configfs_staging_of(gadget: UsbGadget, ops: List<ConfigfsOp>) -> ConfigfsStaging {
   match configfs_name_verdict(name: gadget.name) {
     ConfigfsNameNotASegment { name: bad } =>
@@ -379,22 +283,6 @@ fn usb_gadget_teardown_staging(gadget: UsbGadget) -> ConfigfsStaging {
   configfs_staging_of(gadget: gadget, ops: usb_gadget_teardown_ops(gadget: gadget))
 }
 
-// ---- THE REALIZATION BOUNDARY ----
-
-// A prepared semantic operation lowers here to what a process runs: the process-boundary carrier
-// (`ArgvCommand`) or the native attribute write. The boundary is ENFORCED one rung up, at the
-// sealed staged value -- realization accepts only a `ConfigfsPreparedOp`, and only staging
-// constructs one (review at 51c4ca9e3e, blocker 1) -- so "lowered" is a fact about a value
-// staging minted, not a claim about a visibility keyword this language does not have. The
-// executing consumer (the host-effect lane's transport realization) and the tool-realization
-// witnesses read past this point; the domain witnesses stop at the staged value, and no configfs
-// or BMC consumer learns what an operation means from anything rendered below it (review on
-// a28daf4844, recommended next slice, structural control). The link endpoints are RE-DERIVED from the
-// prepared operation's own validated fields, so the realized `ln -sf` carries the functions
-// endpoint as its target and the directory-spelled configuration directory as its destination.
-// The parameter is the SEALED staged value (review at 51c4ca9e3e, blocker 1): a realization of
-// an unprepared operation is not authorable, because an unprepared operation is not
-// constructible -- the match below reads the disposition out of the wrapper staging minted.
 fn configfs_prepared_realization(op: ConfigfsPreparedOp) -> ConfigfsOpCommand {
   match op.disposition {
     ConfigfsPreparedMkdir { path: p } =>
@@ -418,10 +306,6 @@ fn configfs_prepared_realization(op: ConfigfsPreparedOp) -> ConfigfsOpCommand {
   }
 }
 
-// One display line per realized command. The argv arm goes through the one quoting fact
-// (extdeps.exec.command shell_command_render); the attribute-write arm renders as a key/value
-// description, which is not shell and carries no shell control word. This is the RENDER BOUNDARY:
-// a narration surface and the shell-word oracle's subject -- no consumer reads meaning out of it.
 fn configfs_op_command_display(cmd: ConfigfsOpCommand) -> String {
   match cmd {
     ConfigfsOpRunsArgv { command: c } => shell_command_render(command: c)
@@ -429,9 +313,6 @@ fn configfs_op_command_display(cmd: ConfigfsOpCommand) -> String {
   }
 }
 
-// What a staging renders to: one line per realized command, or the refusal with its reason. The
-// DISPLAY FOLD IS MODELED ONCE, here, and every caller's display surface derives from this one
-// (review 38602, finding 2). Still NOT an instruction: the instruction is the typed staging.
 fn configfs_staging_display(staging: ConfigfsStaging) -> String {
   match staging {
     ConfigfsStagingReady { operations: os } =>

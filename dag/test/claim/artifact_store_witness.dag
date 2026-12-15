@@ -50,15 +50,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// P2 pure-spec ACCEPT witnesses: put/get/evict receipts with discriminating REDs - a mutated key
-// input never serves the old artifact (stale-never-served), identical files and argv under a
-// changed resolved build toolchain OR changed admitted environment select different effective
-// native workspaces, budget breach evicts least-recent WITH the eviction counted in the receipt,
-// and a store cannot be constructed over a provider that did not declare the byte ceiling it is
-// being sized by (the retention field's first behavioral reader, audit F5). The budget is DERIVED
-// from the provider, so the fixtures can no longer declare an unobserved ceiling and be handed an
-// exact number anyway; each refusal names its own cause because the remedies differ.
-
 data byte_bounded_provider: CacheProvider = provider_row(
   id: "artifact-store-test",
   scope: [],
@@ -75,8 +66,6 @@ data scopeexit_provider: CacheProvider = provider_row(
   retention: scope_released_retention(capacity: CapacityUnbounded)
 )
 
-// A byte ceiling in hand, but released by AGE: this LRU store has no clock, so it cannot be
-// what that provider does, however well its capacity is established.
 data timed_release_provider: CacheProvider = provider_row(
   id: "timed-release-provider-test",
   scope: [],
@@ -148,10 +137,6 @@ fn legacy_toolchain_identity(
   )
 }
 
-// The budget is now DERIVED, so this asserts the number the store sized itself
-// by rather than that construction merely succeeded. Under the old shape both
-// halves passed while the provider declared EffectiveLimitUnobserved and the
-// caller supplied 100 — the contradiction the split exists to make unwritable.
 test fn store_budget_is_derived_from_the_provider_not_the_caller() -> Bool {
   match store_over_provider(provider: byte_bounded_provider) {
     StoreReady { store: s } => s.budget == byte_size(count: 100)
@@ -175,8 +160,6 @@ test fn timed_release_provider_is_refused_not_realized_as_lru() -> Bool {
   }
 }
 
-// Each remaining refusal cause gets its own control, because the whole point of
-// splitting StoreRefusedRetention into causes is that the remedies differ.
 test fn entry_capped_provider_is_refused_for_the_unit_not_the_ceiling() -> Bool {
   let entry_capped = provider_row(
     id: "entry-capped-test",
@@ -211,7 +194,6 @@ test fn unobserved_byte_value_is_refused_rather_than_defaulted() -> Bool {
   }
 }
 
-// A full retained store refuses the new entry and preserves the old one.
 test fn refuse_new_store_provider_is_not_realized_as_lru() -> Bool {
   let refuses_new = provider_row(
     id: "refuse-new-test",
@@ -481,14 +463,6 @@ test fn store_no_eviction_under_budget_holds() -> Bool {
     outcome: store_put(store: test_store(), key: key_of(toolchain: "solo"), artifact_bytes: byte_size(count: 40))
   ) == []
 }
-
-// The discriminating receipt for store_put's totality repair: an artifact larger than the whole
-// budget must be a DidNotFit VALUE and must leave the store untouched. Before the repair these
-// assertions were all false in the same direction - the oversized put reported success, its evicted
-// list named the key just put, and against a warm store it had already discarded the valid rows.
-// The warm case is asserted separately from the cold one because only the warm case exposes the
-// DESTRUCTION: a cold oversized put merely returned an empty store it had also started with, so a
-// cold-only witness would have gone green against the destructive implementation.
 
 fn oversize_store() -> ArtifactStore {
   ArtifactStore { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, budget: byte_size(count: 100), next_ordinal: 1, rows: [] }

@@ -43,9 +43,6 @@ import gunbc.fleet.fleet_known_hosts_anchor {
 import test.claim.sole_constructor_completeness_audit_probe { violation_count }
 import std.content_hash { compare_content_hash, ContentHashEqual, ContentHashDifferent, ContentHashCrossFamilyIncomparable }
 
-// The constructor is partial, so a fixture must decide what an unsafe id means. Refusing to a
-// distinguishable sentinel rather than a plausible-looking default keeps a construction failure from
-// silently becoming a passing comparison between two identical fallbacks.
 fn attempt(raw: String) -> FleetSshAttemptIdentity {
   match fleet_ssh_attempt_identity(raw: raw) {
     Present { value: a } => a
@@ -68,12 +65,6 @@ fn row_at(host: String, address: SocketAddress, key: String) -> KnownHostKeyRow 
   }
 }
 
-// WITNESS-LOCAL FIXTURE (option C, msg_8889d082/msg_6570676e). No host is pre-anchor in production now
-// (butch/srv14 joined the tailnet, was scanned and anchored, and left first_contact_lan_keys), so the
-// hop population is genuinely empty -- a true state, not a dead model. The hop MECHANISM still must
-// execute with a discriminating red until its next consumer (bobo, after first boot) needs it, so these
-// claims take their hop rows as SUPPLIED inputs inside the witness (witness_one_interface): a synthetic
-// host with a hop row, a resolved lease row, and a runner spec. Nothing synthetic enters gunbc.* data.
 fn fixture_pre_anchor_host() -> HostIdentity { "witness-pre-anchor-fixture" as HostIdentity }
 
 fn fixture_lease_address() -> SocketAddress {
@@ -102,10 +93,6 @@ fn fixture_hop_context() -> FirstContactHopContext {
 
 fn fixture_other_host() -> HostIdentity { "witness-other-host" as HostIdentity }
 
-// A lease row that does NOT correspond to the matched hop observation (its host differs). The guard in
-// first_contact_ssh_target_in must refuse to dial it: this is the discriminating consumer of the
-// fork-closing guard -- the consistent fixture_hop_context resolves (see the_hop_admits_only_the_token_
-// holding_modes) while this one, differing only in the lease row's host, must NOT resolve.
 fn fixture_mismatched_hop_context() -> FirstContactHopContext {
   FirstContactHopContext {
     hop_rows: [ LanEndpointHostKey {
@@ -133,9 +120,6 @@ test fn a_lease_row_from_another_host_does_not_resolve() -> Bool {
   }
 }
 
-// The SAME registry authored in two orders. These are one set of trusted keys, so they must be one
-// registry -- and before canonicalization they were two, because the identity was a function of the
-// list's traversal rather than of the enrollments it denotes.
 fn forward_rows() -> List<KnownHostKeyRow> {
   [row(host: "a", endpoint: "alpha", key: "AAAA"), row(host: "b", endpoint: "bravo", key: "BBBB"), row(host: "c", endpoint: "charlie", key: "CCCC")]
 }
@@ -155,17 +139,10 @@ fn identities_agree(left: List<KnownHostKeyRow>, right: List<KnownHostKeyRow>) -
   }
 }
 
-// THE REVERSAL CONTROL. Reordering the enrollments must change neither the anchor's identity nor the
-// bytes ssh reads. Asserting BOTH matters: canonicalizing only the hash would give one identity to
-// two different files, which is strictly worse than the defect it replaced -- the digest would then
-// certify bytes it did not describe, and the anchor's whole claim is that its identity IS its
-// content.
 test fn w_reordered_registry_is_the_same_registry() -> Bool {
   identities_agree(left: forward_rows(), right: reversed_rows()) && canonical_known_hosts_fragment(rows: forward_rows()) == canonical_known_hosts_fragment(rows: reversed_rows())
 }
 
-// POSITIVE CONTROL, without which the reversal claim is satisfiable by a constant. A registry that
-// differs in CONTENT rather than order must still receive a different identity.
 test fn w_a_different_registry_is_a_different_registry() -> Bool {
   !identities_agree(
     left: forward_rows(),
@@ -173,10 +150,6 @@ test fn w_a_different_registry_is_a_different_registry() -> Bool {
   )
 }
 
-// A duplicate endpoint is a CONFLICT, not a redundancy: known_hosts accepts a key matching any line
-// for that endpoint, so two rows naming one endpoint widen what is trusted while the registry reads
-// as if it pinned one key. Refusing is the only honest arm -- hashing it would mint an anchor
-// certifying a widened trust set.
 test fn w_duplicate_endpoint_refuses() -> Bool {
   match known_hosts_endpoint_conflict(rows: [
     row(host: "a", endpoint: "alpha", key: "AAAA"),
@@ -187,8 +160,6 @@ test fn w_duplicate_endpoint_refuses() -> Bool {
   }
 }
 
-// The refusal must not fire on a registry that is merely varied -- otherwise the arm above would
-// pass by refusing everything, and the live six-row registry could never materialize.
 test fn red_control_distinct_endpoints_do_not_conflict() -> Bool {
   match known_hosts_endpoint_conflict(rows: forward_rows()) {
     Absent => true
@@ -200,8 +171,6 @@ fn alpha_on(port: Port) -> SocketAddress {
   socket_address(host: host_by_name(name: HostName { name: DomainName { labels: ["alpha" as DnsLabel] }, qualification: PartiallyQualified }), port: port)
 }
 
-// THE CONFLICT IS COUNTED AT HOST AND PORT, the grain ssh looks a key up by. One host's sshd on 22 and
-// a forwarded sshd on 11055 are two daemons with two keys, so pinning both is not a widened set.
 test fn w_one_host_on_two_ports_does_not_conflict() -> Bool {
   match known_hosts_endpoint_conflict(rows: [
     row_at(host: "a", address: alpha_on(port: 22), key: "AAAA"),
@@ -212,8 +181,6 @@ test fn w_one_host_on_two_ports_does_not_conflict() -> Bool {
   }
 }
 
-// RED for the row above: two rows on the SAME non-standard port conflict, and the refusal names the
-// bracketed host field rather than the bare host, so the port was not dropped on the way to the key.
 test fn w_duplicate_non_standard_port_refuses_under_its_bracketed_field() -> Bool {
   match known_hosts_endpoint_conflict(rows: [
     row_at(host: "a", address: alpha_on(port: 11055), key: "AAAA"),
@@ -224,28 +191,14 @@ test fn w_duplicate_non_standard_port_refuses_under_its_bracketed_field() -> Boo
   }
 }
 
-// THE ATTEMPT OWNS THE PATH. An earlier revision derived the anchor path from the registry digest
-// alone and argued in-source that identical content made a shared path safe. That argument was
-// wrong: identical content does not establish immutability -- a later writer can modify the path
-// after another attempt has sealed its anchor, so the sealed value proves what was read at
-// construction rather than what ssh reads when the leg runs. Two attempts holding the SAME registry
-// must therefore still receive different paths, which is exactly what this asserts and what the old
-// derivation could not satisfy.
 test fn w_two_attempts_do_not_share_one_anchor_path() -> Bool {
   fleet_known_hosts_anchor_path(attempt: attempt(raw: "attempt-a")) != fleet_known_hosts_anchor_path(attempt: attempt(raw: "attempt-b"))
 }
 
-// POSITIVE CONTROL: the digest half still does its work. One attempt asking twice must land on one
-// path -- otherwise the claim above is satisfiable by any per-call unique name, and the filename
-// would stop being a claim about content that the readback checks.
 test fn w_one_attempt_derives_one_stable_path() -> Bool {
   fleet_known_hosts_anchor_path(attempt: attempt(raw: "attempt-a")) == fleet_known_hosts_anchor_path(attempt: attempt(raw: "attempt-a"))
 }
 
-// THE OWNERSHIP BOUNDARY IS THE POINT OF THE SEGMENT, so an id that would escape it must refuse
-// rather than be sanitized. A traversal component or a separator would put one attempt's anchor
-// outside its own directory -- which is exactly the shared-mutable-path failure the attempt scoping
-// exists to close, reintroduced through the identity instead of the path.
 test fn w_unsafe_attempt_identity_refuses() -> Bool {
   match fleet_ssh_attempt_identity(raw: "../escape") {
     Absent => true
@@ -253,8 +206,6 @@ test fn w_unsafe_attempt_identity_refuses() -> Bool {
   }
 }
 
-// Positive control: the refusal is discriminating, not total. Without it the claim above passes by
-// refusing every id and no anchor could ever be materialized.
 test fn w_ordinary_attempt_identity_is_admitted() -> Bool {
   match fleet_ssh_attempt_identity(raw: "run-31469703605-attempt-1") {
     Present { value: _ } => true
@@ -262,9 +213,6 @@ test fn w_ordinary_attempt_identity_is_admitted() -> Bool {
   }
 }
 
-// THE REGISTRY IS A PARAMETER OF THE PATH: two registries under one attempt must land on different
-// files, or a rented inventory's anchor could be read as the fleet's. The fleet path is exactly the
-// generalized path at the fleet's own registry, so the generalization removed no fleet behavior.
 test fn w_two_registries_under_one_attempt_do_not_share_an_anchor_path() -> Bool {
   known_hosts_anchor_path(attempt: attempt(raw: "attempt-a"), registry_identity: canonical_known_hosts_identity(rows: [row(host: "r1", endpoint: "r1", key: "AAAA")]))
     != known_hosts_anchor_path(attempt: attempt(raw: "attempt-a"), registry_identity: canonical_known_hosts_identity(rows: [row(host: "r2", endpoint: "r2", key: "BBBB")]))
@@ -275,16 +223,6 @@ test fn w_the_fleet_path_is_the_generalized_path_at_the_fleet_registry() -> Bool
     == known_hosts_anchor_path(attempt: attempt(raw: "attempt-a"), registry_identity: fleet_known_hosts_registry_identity())
 }
 
-// ── the first-contact hop (B3b, srv14/butch pre-join) ──────────────────────────────────────────
-// srv14's ONLY modeled reach before it joins is the hop: one pinned key (the #16276 host key) at its
-// DHCP lease address. It joins the verification registry like any anchor (so the hop is key-pinned),
-// never becomes an ANCHORED row (so anchored modes refuse it), and admits exactly the two modes that
-// make a host joinable -- checked here against the workflow's own mode facts, so a renamed wire that
-// stops matching the hop list FAILS.
-
-// The hop rows are IN the file the host verifies against (known_hosts_file_rows = anchored registry
-// + hop rows), and they are NOT anchors -- anchored_host_key_row reads only the enrollment registry,
-// never this list (a_host_with_only_a_hop_has_no_anchored_row proves the separation).
 test fn the_hop_rows_join_the_verification_registry() -> Bool {
   all(first_contact_known_host_rows(), r =>
     any(known_hosts_file_rows(), k => known_host_row_field(k: k) == known_host_row_field(k: r)))
@@ -292,15 +230,6 @@ test fn the_hop_rows_join_the_verification_registry() -> Bool {
       any(fleet_known_hosts_rows(), k => known_host_row_field(k: k) == known_host_row_field(k: r)))
 }
 
-// KEYED, not counted (still-fox-404): a second host's datum must not redden a claim about BUTCH's key,
-// and a missing-but-ordered-first datum must not pass it. The refusal half is the discriminator the
-// count never was.
-// AFTER THE HAND JOIN (operator 2026-11-21, #16845 ruling family): butch/srv14 left the hop population
-// and joined the enrollment registry, so the hop list is empty in production and srv14's pinned key now
-// lives on its ANCHOR row, not a hop row. This is the honest flip of the former "hop carries the key"
-// claim: it is red on main (where srv14 was still hopped and un-enrolled) and green here. Red control:
-// first_contact_lan_keys == [] is false on main; the anchor row's key equality is a real consumer of the
-// scanned anchor (fleet_host_key_enrollment srv14 tailnet row derives from srv14_first_contact_key).
 test fn butch_is_anchored_not_hopped() -> Bool {
   first_contact_lan_keys == []
     && match anchored_host_key_row(host: operator_host_srv14) {
@@ -316,18 +245,12 @@ test fn a_host_with_only_a_hop_has_no_anchored_row() -> Bool {
     Present { value: _ } => false
     Absent => true
   }
-    // Discriminator: a genuinely-enrolled host (srv14, now joined) IS anchored, so the fixture's Absent
-    // is not a global "nothing is ever anchored" triviality.
     && match anchored_host_key_row(host: operator_host_srv14) {
       Present { value: _ } => true
       Absent => false
     }
 }
 
-// ADMISSION IS THE TOKEN TYPE, NOT A STRING (review 96277): the two join-making modes hold the only
-// two constructible tokens; any other caller (custody, runner converge -- today and forever) offers
-// Absent and is refused the hop. The claim that the workflow's mode facts still spell the two wires
-// lives beside this one (fleet_converge_mode_facts vs the leaf datums), so a renamed wire still fails.
 test fn the_hop_admits_only_the_token_holding_modes() -> Bool {
   match first_contact_ssh_target_in(ctx: fixture_hop_context(), host: fixture_pre_anchor_host(), principal: "ubuntu", admission: Present { value: first_contact_admission_for_hostname_mode() }) {
     SshTargetResolved { target: _ } => true
@@ -351,13 +274,6 @@ test fn the_hop_admits_nothing_for_a_host_with_no_pinned_key() -> Bool {
   }
 }
 
-// THE WALL FIRING, EXECUTED (review 96923). A synthetic THIRD module -- not on either mint's
-// admit_callers roster -- calls the mint; the compiler must answer ConstructorCallAdmissionRefused,
-// naming the function. The green half of the same wall is the tree itself: the two real callers
-// (gunbc.host.host_hostname_converge::hostname_converge_transport_target and
-// gunbc.tailscale_join_converge::tailscale_join_host) and the witness calls above COMPILE, which every
-// claim run of this file and every CI of the touching paths proves. A misspelt roster entry would seal
-// SILENTLY -- those two callers would stop compiling and this whole file would stop running.
 data unadmitted_mint_caller_source: String = "module probe_first_contact_unadmitted_caller\nimport gunbc.fleet.fleet_known_hosts_anchor { FirstContactAdmission, first_contact_admission_for_hostname_mode }\nfn smuggle() -> FirstContactAdmission { first_contact_admission_for_hostname_mode() }\n"
 
 data admitted_shape_calibration_source: String = "module probe_first_contact_calibration\nfn untouched() -> Int { 1 }\n"

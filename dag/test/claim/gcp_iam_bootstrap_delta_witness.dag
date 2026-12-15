@@ -20,21 +20,12 @@ import extdeps.cloud.gcp.errors { GcpCallerCannotReadParent }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// ── WHAT THESE CLAIMS ARE ABOUT ──────────────────────────────────────────────────────────────
-// The pure delta at ONE interface: supplied observations in, classification out (gunbc.design_argument::witness_one_interface, a witness
-// discriminates at one interface). The roster itself is the real derivation over the real targets and
-// grant sets, so every claim runs over every declared subject in one pass, and the mutation claims
-// derive their roster from the same function with one input widened. The real observer's answers are
-// the live route's inhabitance (the first gcp_iam_bootstrap_delta run), not these claims.
-
 data roster: List<IamBootstrapBinding> = iam_bootstrap_capability_bindings()
 
 fn bound_policy(cells: List<IamBootstrapBinding>) -> GcpPolicy {
   GcpPolicy { bindings: gcp_cells_bindings(cs: map(cells, b => b.cell)), etag: "e1", version: 3 }
 }
 
-// THE OBSERVATION A FULLY BOOTSTRAPPED SUBJECT GIVES: its policy carrying its roster cells where the
-// observer reads policies (pools, accounts, secrets), nothing where it holds nothing (the project).
 fn bound_observation(r: List<IamBootstrapBinding>, s: IamBootstrapResource) -> BootstrapSubjectObservation {
   BootstrapSubjectObservation { subject: s, reading: match s {
     BootstrapProject => SubjectUnobservable
@@ -77,16 +68,10 @@ fn first_custody_secret_or(fallback: NonEmptyStr) -> NonEmptyStr {
 
 data first_custody_secret: NonEmptyStr = first_custody_secret_or(fallback: "no-grant-set-secret-declared")
 
-// A secret's roster cells are the converge's secret-policy cell and the observer's read cell, at least.
 fn secret_cells(r: List<IamBootstrapBinding>, secret: NonEmptyStr) -> List<IamBootstrapBinding> {
   subject_cells(roster: r, subject: BootstrapSecret { secret: secret })
 }
 
-// ── The whole roster, one pass ───────────────────────────────────────────────────────────────
-
-// EVERY DECLARED SUBJECT BOUND IS OBSERVED, NOT CONVERGED BLINDLY: the delta covers every secret,
-// account, pool and the project; it requires nothing; and the one subject it cannot see (the project,
-// all of whose cells are the root ceremony's) is carried as a typed root residual, never as present.
 test fn the_whole_bound_roster_is_observed_in_one_pass() -> Bool {
   let subjects = roster_subjects(roster: roster)
   let kinds_present = any(subjects, s => match s { BootstrapSecret { secret: _ } => true  _ => false })
@@ -100,8 +85,6 @@ test fn the_whole_bound_roster_is_observed_in_one_pass() -> Bool {
   }
 }
 
-// A BOUND SECRET IS A NOOP: the same pass with every secret's policy carrying its cells requires nothing
-// of any secret (the claim above), and a secret carrying FOREIGN cells beside its own is still bound.
 test fn a_bound_secret_is_a_noop() -> Bool {
   let s = BootstrapSecret { secret: first_custody_secret }
   let foreign = IamBootstrapBinding { resource: s, cell: GcpIamBindingCell { role: "roles/secretmanager.viewer", member: "user:someone@example.com", condition: none } }
@@ -112,8 +95,6 @@ test fn a_bound_secret_is_a_noop() -> Bool {
   }
 }
 
-// AN UNBOUND DECLARED SECRET IS CLASSIFIED WITH EXACTLY ITS MISSING CELLS: its policy is readable and
-// carries every roster cell but the converge's secret-policy cell, so exactly that one cell is missing.
 test fn an_unbound_declared_secret_is_classified_with_exactly_its_missing_cells() -> Bool {
   let s = BootstrapSecret { secret: first_custody_secret }
   let cells = secret_cells(r: roster, secret: first_custody_secret)
@@ -127,10 +108,6 @@ test fn an_unbound_declared_secret_is_classified_with_exactly_its_missing_cells(
   }
 }
 
-// ── Absent and unbound ───────────────────────────────────────────────────────────────────────
-
-// THE OBSERVER CANNOT READ THE PROJECT, so a PERMISSION_DENIED is a typed cannot-tell carrying every
-// roster cell of the subject (google.aip.dev/211), and a NOT_FOUND is absent. Neither is a raw 403.
 test fn absent_and_unbound_are_distinguished_or_a_typed_cannot_tell_is_returned() -> Bool {
   let s = BootstrapSecret { secret: first_custody_secret }
   let cells = secret_cells(r: roster, secret: first_custody_secret)
@@ -149,7 +126,6 @@ test fn an_unreadable_subject_refuses_the_whole_delta() -> Bool {
   }
 }
 
-// THE OBSERVATIONS ARE AN IDENTITY JOIN WITH THE ROSTER: dropping one subject's observation refuses.
 test fn a_missing_observation_refuses_rather_than_shrinking_the_roster() -> Bool {
   let obs = map(roster_subjects(roster: roster), s => bound_observation(r: roster, s: s))
   match bootstrap_delta_over(roster: roster, observations: obs.skip(n: 1)) {
@@ -158,14 +134,8 @@ test fn a_missing_observation_refuses_rather_than_shrinking_the_roster() -> Bool
   }
 }
 
-// ── Closing the loop: a roster edit surfaces exactly its cells ─────────────────────────────────
-
 data probe_secret: NonEmptyStr = "gunbc-bootstrap-delta-probe-secret"
 
-// ADDING AN ARBITRARY NEW SECRET NAME TO THE GRANT-SET OR CUSTODY POPULATION (the one input both feed,
-// gunbc.auth.gcp_iam_converge gcp_iam_converge_grant_set_secrets) widens the derived roster, and the
-// next delta -- the observer denied on the new name, as it is for a subject nobody has bound -- surfaces
-// exactly that subject with exactly its new cells and nothing else.
 test fn adding_a_secret_to_a_grant_set_surfaces_exactly_its_cells() -> Bool {
   let widened = iam_bootstrap_capability_bindings_over(targets: gcp_iam_converge_targets, grant_set_secrets: gcp_iam_converge_grant_set_secrets() + [probe_secret])
   let s = BootstrapSecret { secret: probe_secret }
@@ -180,7 +150,6 @@ test fn adding_a_secret_to_a_grant_set_surfaces_exactly_its_cells() -> Bool {
     }
 }
 
-// THE SAME WIDENING WITHOUT A NEW OBSERVATION REFUSES: the roster edit cannot ride an old observation set.
 test fn a_roster_edit_cannot_reuse_the_previous_observations() -> Bool {
   let widened = iam_bootstrap_capability_bindings_over(targets: gcp_iam_converge_targets, grant_set_secrets: gcp_iam_converge_grant_set_secrets() + [probe_secret])
   match bootstrap_delta_over(roster: widened, observations: map(roster_subjects(roster: roster), s => bound_observation(r: roster, s: s))) {

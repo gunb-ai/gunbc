@@ -62,28 +62,11 @@ import extdeps.provisioning.network_boot {
 }
 import gunbc.machine_intake.mtcollins1_netboot_client_observation { mtcollins1_host_nic_mac }
 
-// THE SITE DISCOVERY EDGE for an onboarding segment, one served loader chain per UEFI client class it
-// admits. It consumes gunbc.network_boot_delivery site_pxe_edge_standing and adds the three things that
-// function takes as given: HOW discovery was observed to answer, WHETHER the global HTTPS endpoint is
-// reachable from the boot network (as three independent observations, not one), and WHICH machine is
-// asking. What the TFTP root holds is the union of the served chains' members: a one-member chain (the
-// aarch64 iPXE chainloader) fetches every later stage over global HTTPS, a longer chain (the Ubuntu
-// amd64 signed chain) is served whole from here. A new architecture is a served-chain row, never an arm.
-
-// DISCOVERY STANDING IS AN OBSERVED OFFER, NOT A CONFIGURED DAEMON. A mode (native DHCP,
-// ProxyDHCP, relay) answers only when an offer carrying the boot filename was seen reaching
-// the client on this segment. An offer with no boot filename is the mtcollins1 segment today
-// (gunbc.machine_intake.mtcollins1_netboot_client_observation: address, gateway, DNS, no option
-// 67), and it establishes nothing.
 type SiteDhcpOfferObservation
   = BootOfferObserved { mode: SiteBootstrapDiscovery, offered_filename: NonEmptyStr, observation: DeclarationRef, observed_at: EpochMs }
   | AddressOnlyOfferObserved { observation: DeclarationRef, observed_at: EpochMs }
   | NoOfferObserved
 
-// WHY DISCOVERY DID NOT ANSWER IS KEPT, not collapsed into SiteDiscoveryUnobserved: no offer at all,
-// an address-only offer (the measured mtcollins1 segment), and an offer naming a different boot file
-// are three different facts about the segment with three different remedies, and the two observed
-// ones carry the observation that established them.
 type SiteDiscoveryRefusal
   = NoBootOfferObserved
   | AddressOnlyOffer { observation: DeclarationRef, observed_at: EpochMs }
@@ -113,19 +96,11 @@ fn offered_filename_matches_hint(offered: NonEmptyStr, hint: BootDiscoveryHint) 
   }
 }
 
-// REACHABILITY FROM THE BOOT NETWORK is three facts with three producers: a resolver on the
-// segment answered for the endpoint host, the segment has a default route, and an HTTPS fetch
-// of the endpoint completed from the segment. None implies another -- a resolver can answer
-// with no route out, a route can exist with no resolver -- so each is observed separately and
-// GlobalHttpsEndpointReachable is minted only when all three are.
 type BootNetworkProbe
   = BootNetworkProbeSucceeded { observation: DeclarationRef, observed_at: EpochMs }
   | BootNetworkProbeFailed { observation: DeclarationRef, observed_at: EpochMs }
   | BootNetworkProbeUnobserved
 
-// The probes name the endpoints they were aimed at, so the reachability the edge mints says WHICH
-// broker and origin answered from the boot network; the join then requires those to equal the
-// fleet receipt's https_boot_endpoint and origin_custom_domain.
 type BootNetworkReachabilityObservation {
   broker_endpoint: Uri
   artifact_origin: Uri
@@ -139,9 +114,6 @@ type BootNetworkReachabilityAxis
   | BootNetworkDefaultRoute
   | BootNetworkGlobalHttps
 
-// A DEFICIT CARRIES ITS CAUSE: a probe that ran and failed keeps the observation that established the
-// failure, and an axis nobody probed says so. "Not observed" is a missing reading, not the deduced
-// fact "unreachable", so the two are never reported as one.
 type BootNetworkReachabilityDeficit
   = BootNetworkAxisProbeFailed { axis: BootNetworkReachabilityAxis, observation: DeclarationRef, observed_at: EpochMs }
   | BootNetworkAxisUnobserved { axis: BootNetworkReachabilityAxis }
@@ -177,35 +149,20 @@ fn global_https_reachability_from_boot_network(obs: BootNetworkReachabilityObser
   }
 }
 
-// THE CLIENT AS IT DESCRIBED ITSELF: the MAC it sent from and its DHCP option 93 architecture code. The
-// code is decoded by the IANA registry's inverse (extdeps.provisioning.dhcp_client_arch); a code outside
-// it is carried as read and refused, and a recognized class this edge serves no chain for is refused by
-// name. Neither is ever guessed onto an Architecture.
 type EdgeClientRequest {
   mac: Eui48Address
   arch_code: Int
 }
 
-// ONE SERVED MEMBER: the chain member as its upstream declares it, and the digest of the bytes this edge
-// holds for it. The digest is the edge's pin; where it came from is the converge's provenance.
 type SiteEdgeServedMember {
   member: NetworkBootLoaderMember
   digest: ContentHash
 }
 
-// WHICH KNOWN CLIENTS OF A CLASS A CHAIN IS OFFERED TO. EveryKnownClient is the class's default chain;
-// InstallBoundClients is offered only to a client whose MAC an install binding names, and when a class has
-// both, the default chain is withheld from exactly those clients. So one architecture can keep a
-// default chain that installs nothing (the arm64 iPXE row) beside an install chain (the arm64 Ubuntu
-// signed chain), and an unbound client never reaches the install chain.
 type SiteEdgeChainAudience
   = EveryKnownClient
   | InstallBoundClients
 
-// ONE SERVED CHAIN, for one architecture and audience. The client class is DERIVED from the architecture
-// by the UEFI projection, never authored beside it, and the constructor refuses an architecture UEFI PXE
-// delivery does not admit, so a served chain for an unadmitted class has no spelling. citation is the
-// upstream the chain's layout comes from, rendered as the chain's comment line in the config.
 type SiteEdgeServedChain sole_constructor {
   architecture: Architecture
   client: DhcpProcessorArchitecture
@@ -233,12 +190,6 @@ fn site_edge_served_loader_chain(chain: SiteEdgeServedChain) -> NetworkBootLoade
   NetworkBootLoaderChain { members: FreeSemigroup { head: chain.members.head.member, tail: map(chain.members.tail, m => m.member) } }
 }
 
-// Known machines are named by the edge, not inferred from reaching it: a client absent from
-// this list gets no admitted boot even with the right architecture. The roster carries only
-// what the edge AUTHORS; discovery and reachability are never authored here, they are derived
-// from the observations beside them. Which architectures it admits is read off served_chains.
-// install_client_macs are the known clients an install binding names: they alone are offered a
-// class's InstallBoundClients chain.
 type SiteEdgeRoster {
   site: SiteIdentity
   served_chains: FreeSemigroup<SiteEdgeServedChain>
@@ -260,17 +211,11 @@ fn site_edge_class_has_install_chain(roster: SiteEdgeRoster, client: DhcpProcess
   any(site_edge_roster_chains(roster: roster), c => c.client == client && c.audience == InstallBoundClients)
 }
 
-// THE CHAIN ONE CLIENT IS OFFERED: its class's install chain when an install binding names its MAC and the
-// class has one, otherwise the class's default chain. The same rule renders the pxe-service tags below.
 fn site_edge_chain_for_client(roster: SiteEdgeRoster, client: DhcpProcessorArchitecture, mac: Eui48Address) -> SiteEdgeServedChain? {
   let wanted = if client_is_install_bound(roster: roster, mac: mac) && site_edge_class_has_install_chain(roster: roster, client: client) { InstallBoundClients } else { EveryKnownClient }
   first_where(xs: site_edge_roster_chains(roster: roster), keep: c => c.client == client && c.audience == wanted)
 }
 
-// TWO CHAINS ON ONE TFTP ROOT MAY NOT CLAIM ONE PATH WITH DIFFERENT BYTES: the second would overwrite the
-// first's member and boot the wrong bytes for one of them. Two chains whose GRUB reads one fallback
-// grub/grub.cfg share that file when its digest is the same in both; sharing identical bytes overwrites
-// nothing. The served members of every chain, and each path claimed with two different digests.
 fn site_edge_served_member_list(roster: SiteEdgeRoster) -> List<SiteEdgeServedMember> {
   flat_map(site_edge_roster_chains(roster: roster), c => site_edge_served_members(chain: c))
 }
@@ -284,8 +229,6 @@ fn site_edge_served_path_collisions(roster: SiteEdgeRoster) -> List<NonEmptyStr>
   )
 }
 
-// What was OBSERVED on the segment for one admission, kept apart from what the edge authors so the
-// config (which renders only the roster) never needs an observation to exist.
 type SiteEdgeObservation {
   offer: SiteDhcpOfferObservation
   reachability: BootNetworkReachabilityObservation
@@ -306,16 +249,10 @@ fn client_is_known(roster: SiteEdgeRoster, mac: Eui48Address) -> Bool {
   roster.known_client_macs |> any(m => m == mac)
 }
 
-// THE TFTP ROUTE IDENTITY IS DERIVED FROM THE SERVER THE CONFIG NAMES. The pxe-service lines render
-// tftp_server_address, and every transport's tftp_root (which the join compares to the manifest) is built
-// from that same address, so the route the model checks is the route the config tells firmware to use.
 fn site_edge_tftp_root(roster: SiteEdgeRoster) -> Uri {
   Uri { scheme: Tftp, locator: concat(render_ipv4_address(addr: roster.tftp_server_address) as String, "/") }
 }
 
-// A CHAIN'S TRANSPORT, DERIVED. The architecture, the offered filename and the chainloader digest are the
-// chain's first member, never authored beside it: the rendered pxe-service line and the filename an
-// observed offer is checked against are both this transport.
 fn site_edge_chain_transport(roster: SiteEdgeRoster, chain: SiteEdgeServedChain) -> SiteBootstrapTransport {
   ArchitectureChainloader {
     architecture: chain.architecture,
@@ -372,12 +309,6 @@ fn site_edge_admission_of_standing(standing: SitePxeEdgeStanding, unreachable: L
   }
 }
 
-// THE PROXYDHCP REALIZATION, rendered through extdeps.formats.dnsmasq as a FORMAT: it is what an edge on a
-// segment with an existing DHCP server must say, and it is never evidence -- standing comes only from the
-// observed offer above. In proxy mode dnsmasq offers a boot file only through pxe-service (the man page),
-// so each served chain renders one dhcp-match on its client class and one pxe-service that also requires
-// the known-machine tag: the rendered edge offers nothing to an unknown machine or an unserved class. The
-// client system type is the IANA option-93 code as an integer, never dnsmasq's RFC 4578-numbered name.
 fn site_edge_client_class_tag(client: DhcpProcessorArchitecture) -> String {
   match client {
     UefiArm64 => "efi-arm64"
@@ -392,9 +323,6 @@ data site_edge_known_tag: String = "onboarding-known"
 
 data site_edge_install_tag: String = "onboarding-install"
 
-// WHICH TAGS A CHAIN'S pxe-service REQUIRES beyond its class: every chain requires a known machine; an install
-// chain also requires the install tag; a default chain whose class also has an install chain requires the
-// install tag to be UNSET, so the two lines are exclusive and an install-bound client is offered one chain.
 fn site_edge_chain_tag_matches(roster: SiteEdgeRoster, chain: SiteEdgeServedChain) -> List<DnsmasqTagMatch> {
   [DnsmasqTagSet { tag: site_edge_known_tag }] + match chain.audience {
     InstallBoundClients => [DnsmasqTagSet { tag: site_edge_install_tag }]
@@ -409,7 +337,6 @@ fn site_edge_chain_audience_word(audience: SiteEdgeChainAudience) -> String {
   }
 }
 
-// ONE dhcp-match PER CLIENT CLASS, however many chains the class has.
 fn site_edge_served_classes(roster: SiteEdgeRoster) -> List<DhcpProcessorArchitecture> {
   fold(site_edge_roster_chains(roster: roster), init: [], f: (acc, c) => if any(acc, k => k == c.client) { acc } else { acc + [c.client] })
 }
@@ -458,19 +385,8 @@ fn site_edge_proxy_dhcp_directives(network_address: Ipv4Address, roster: SiteEdg
   )
 }
 
-// CONSUMER (gunbc.design_argument::consumption): gunbc.fleet.site_pxe_edge_converge site_pxe_edge_config_file renders this as the srv4 edge
-// daemon's config once its gate opens (see the frontier row below for what that waits on). It renders the
-// SAME roster admission gates on: its known-machine tags are the roster's MACs and its pxe-service lines are
-// the roster's derived transports. tftp_directory is the serving host's filesystem path for dnsmasq's
-// tftp-root, a host fact beside the roster's TFTP route identity.
 fn site_edge_proxy_dhcp_config(network_address: Ipv4Address, roster: SiteEdgeRoster, tftp_directory: NonEmptyStr) -> String {
   serialize_dnsmasq(directives: site_edge_proxy_dhcp_directives(network_address: network_address, roster: roster, tftp_directory: tftp_directory))
 }
 
-// The first onboarding segment's only known client, taken from the measured observation's Eui48Address
-// and rendered by the carrier's OWN render_mac_address -- never re-authored as octets or a literal here,
-// so the roster and the observation cannot disagree. It is still carried as a MacParseResult, because the
-// converge gate must be able to REFUSE a malformed client rather than serve a roster without it: a parse
-// failure is a MacParseFailed every consumer refuses on, never an empty roster.
 data first_onboarding_known_client_mac: MacParseResult = parse_mac_address(text: render_mac_address(addr: mtcollins1_host_nic_mac))
-

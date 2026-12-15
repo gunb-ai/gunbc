@@ -1,69 +1,5 @@
 module gunbc.witness.compiler_gate_workflow
 
-// THE REQUIRED CONTEXT IS ONE JOB (operator ruling 2026-10-09, the v1 withdrawal): "v1 is
-// effectively bankrupt due to memory instability - i want to go back to pure v2 native compiler
-// development - that means deleting most of our current CI jobs", and, on the first cut of this
-// change, "collapse emit-build plus the aggregate into one required job named witnesses, and make
-// the job's regeneration claim true: this version requires fresh emission/build of both retained
-// products and refuses a restored final-product hit. Ordinary Cargo reuse may remain."
-//
-// This module emits .github/workflows/witnesses.yml. Until that ruling a `witnesses` aggregate read
-// five lanes, and four of them judged through the v1 interpreter or judged v1's own Rust: `floor`
-// (the interpreter folding the rostered witnesses), `generated` (the stage0 mirrors, the registry
-// drift discriminator with its repair chain, and the lint), `rust-unit-tests`, and `seed` (the
-// compiler pair built once for those three). They are DELETED here rather than retuned, because a
-// lane made survivable is investment in the implementation the ruling retires. What they held is the
-// declared drop gunbc.rung_drop v1_required_lanes_withdrawn, and its trigger names the native
-// compiler judging that population, never the return of these lanes.
-//
-// WHAT REMAINS IS ONE JOB, `v2-bootstrap` (gunbc.required_ci_contract_epoch required_ci_context_name)
-// -- the id the repository ruleset requires, so the job's own
-// check IS the required context and no aggregate reads it: the seed emits the two retained v2
-// closures, cargo builds the emitted crates, and the built binaries are started
-// (gunbc.emitted_subject_build_gate states the subject). Every run that emits, emits and builds both
-// products FRESH: the native product store's restore and save steps left this job, and each subject step
-// passes native_product_reuse_env_name=fresh, under which the runner refuses a restored hit rather
-// than serving it. That is the one use the ruling leaves the seed. The one run that does NOT emit is a
-// pull request the planning fast lane covers (gunbc.read_set_restore, admitted by
-// #gunbc.design_ruling::seed_read_set_receipt_is_admitted): its subject steps are skipped, not
-// served from a store, and the job says so -- it reuses the verdict main's run reached at the restored
-// ancestor and runs the whole-tree checks with the binary that run built, labelled as reused. A verdict this gate gains from
-// here is a row of emitted_subject_build_rows judged by a binary built from that emission, not a
-// lane that hands the corpus to the v1 interpreter.
-//
-// ONE JOB MEANS NO LANE ROSTER. The derived aggregate -- lane rows, standings, the env block and
-// shell conditionals folded from them -- existed so that several lanes could block through one
-// required context without a hand-written `needs` edge; with one job there is nothing to join, and
-// keeping the fold over a one-row roster would be a second representation of the job list (
-// gunbc.design_argument::minimize_redundancy). A second required job is a roster growth the operator must sign off (the design
-// document's CI row); the job that lands it brings the fold back with it.
-//
-// FORK PULL REQUESTS CARRY NO REQUIRED CONTEXT. The job keeps the fleet guard
-// (compiler_gate_fleet_job_condition): fork code does not run on the fleet, so on a fork pull
-// request the job is skipped and the required check is never produced -- the head is UNOBSERVED
-// and cannot merge until a same-repository branch carries it. The deleted aggregate excused that
-// skip with a notice and a green context; a green over no verdict is the fail-open DESIGN section
-// 5 refuses, and nothing in this repository lands from a fork.
-//
-// THE JOB ID IS THE CONTRACT NAME. It was `witnesses` through the v1 withdrawal, which kept the
-// spelling while the obligations changed (epoch bump). The name is now `v2-bootstrap`, the
-// operator-approved spelling of what the job actually does, and gunbc.required_ci_contract_epoch
-// required_ci_context_name is the one authority both the emitter and the ruleset read. The epoch is
-// a digest of the obligation rows, so a material change of those obligations cannot keep the old
-// identity.
-//
-// THE REQUIRED JOB RUNS ON THE FLEET (operator ruling 2026-09-28: no lane the required context
-// reads runs on a hosted runner), and compiler_gate_merge_path_runs_on_the_fleet refuses emission
-// of a workflow in which it runs hosted. The ruling's receipts were merge-queue runs 36478070174 and
-// 36464765845, where every hosted job waited minutes for a slot in a pool this repository does not
-// control.
-//
-// SUPERSESSION CANCELS A FLEET JOB. The concurrency policy cancels a running pull-request run on the
-// next push. gunbc.compile_permit_scope fleet_compile_cancellation_standing still reads NotSafe
-// (producer absent), so a cancelled fleet compile may leak its ctrl-jobserver permits; this module
-// does not resolve that. merge_group and heal revalidation keep their immutable groups
-// (witness_floor_concurrency_group), so a later push never cancels them.
-
 import std.types { Bool, Int, List, String, NonEmptyStr }
 import std.measure { Minute, minute_count }
 import std.algebra { fold_list, list_append, list_map, list_find_first, string_contains }
@@ -124,7 +60,6 @@ import gunbc.ci.repository_ci_profile {
 }
 import gunbc.fleet.fleet_workflow_steps { ci_cache_cargo_step_under }
 import gunbc.ci.ci_failure_class { wrap_command_with_floor_attempt_receipt, wrap_command_is_renderable }
-// The fork clause is heal's authorship; the required job inherited the work it guarded.
 import gunbc.heal_workflow { heal_same_repository_clause }
 import extdeps.exec.command { shell_command_render }
 import gunbc.repo.repo_self_build { repo_self_build_command, repo_self_test_typecheck_command }
@@ -145,13 +80,6 @@ import gunbc.emitted_subject_build_gate {
   emit_build_memory_envelope_lines
 }
 import gunbc.runner.runner_slot_desired { gunbc_runner_slot_job_cgroup_ownership }
-// THE EPOCH TRAVELS IN THESE BYTES. gunbc.required_ci_epoch_observation parses
-// GUNBC_REQUIRED_CI_CONTRACT_EPOCH structurally out of .github/workflows/witnesses.yml AT THE
-// TRIGGERING COMMIT -- the bytes GitHub executed -- so the judging side does not author what it
-// requires, and gunbc.fleet.fleet_revision_acceptance will not advance the fleet's desired state without
-// it. witnesses.yml lost the member at 85c1356300c and fleet-desired has refused every push to main
-// since (8 runs, 2026-09-19T23:50Z onward) with RequiredCiEpochAbsent, against 52 consecutive
-// greens before it.
 import gunbc.witness.compiler_gate_contract_stamp {
   compiler_gate_contract_stamp_env_key,
   compiler_gate_contract_stamp_evidence_script_is_renderable,
@@ -160,8 +88,6 @@ import gunbc.witness.compiler_gate_contract_stamp {
   compiler_gate_contract_stamp_guard_script_is_renderable,
   compiler_gate_contract_stamp_is_derived,
   compiler_gate_contract_stamp_underived_reason,
-  // The three invariants the generation gate enforces. Called in the gate below and listed by name in its
-  // refusal, so the dependency is written down rather than left to universe-wide resolution.
   compiler_gate_contract_stamp_literal_shape_holds,
   compiler_gate_contract_stamp_preimage_discriminator_holds,
   compiler_gate_contract_stamp_output_population_is_exact,
@@ -219,9 +145,6 @@ import gunbc.ci.ci_yaml_validate { ci_yml_parses }
 import gunbc.generated_artifact { WitnessFloorYamlArtifact, artifact_path }
 import gunbc.generated_artifact_production { ArtifactGenerationOutcome, ArtifactGenerationRefused, GeneratedArtifactProduction, GeneratedWorkflowProvenance, ArtifactGenerated }
 
-// THE HOSTED BUILD PRELUDE. No job of this workflow uses it: gunbc.instruments.instrument_dispatch_workflow builds
-// `gunbc` on a hosted runner through it. It was the whole job of the `compiler` lane the 2026-09-28
-// ruling deleted, and emit-build left it on 2026-10-02 for the fleet head over the same bins.
 data compiler_gate_required_bins: List<String> = ["gunbc"]
 data compiler_gate_build_step_name: String = "Build the compiler"
 
@@ -237,15 +160,6 @@ fn compiler_gate_checkout_step() -> Step {
     timeout_minutes: none
   }
 }
-
-// THE ORCH-EMITTED STEPS (toolchain-home isolation, pin rustup default) return Outcome<Step> after the
-// __GUNBC_ORCH_EMIT_REFUSED__ poison was deleted from v2.workflow.ci_workflow_run_emit (see
-// gunbc.integration_concern::orch_emit_refusal_reaches_committed_bytes_unobserved). The two builders
-// below bind_outcome over both, so a refusal means the whole prelude list cannot be built; that
-// propagates up to compiler_gate_workflow (an Outcome<Workflow>), unwrapped once at
-// expected_compiler_gate_yml into the workflow's GenerationRefused with the orchestration diagnostics
-// attached. No fabricated step, no separate renderability gate standing where construction was
-// available (DESIGN fail_closed).
 
 type CompilerGateBoundStep {
   step: Step
@@ -305,41 +219,10 @@ data compiler_gate_permissions: WorkflowPermissions = WorkflowPermissions {
   pages: none
 }
 
-// THE REQUIRED STATUS IS THE JOB'S OWN CHECK. The repository ruleset requires ONE status,
-// `witnesses`, and a job's check is named by its id, so the job carries that id and nothing reads
-// its result on its behalf. A job that did not conclude success produces no success, and a job the
-// fleet guard skips produces no check at all: both leave the head unmergeable, which is the
-// fail-closed arm. The ruleset is not the place to add a second status: it lives outside the
-// repository, so a merge-blocking fact there is one the model cannot see or regenerate.
-
-// FORK CODE DOES NOT RUN ON THE FLEET. The clause is heal's authorship (gunbc.heal_workflow
-// heal_same_repository_clause), and the checkout below is an attacker-authored tree (the merge ref carries the head's content) on a runner
-// that persists between jobs. The guard is scoped to pull_request events: merge_group and
-// workflow_dispatch carry no pull_request context, so an unscoped clause would read null and SKIP the
-// lane -- and a skipped required lane never reports, which stalls the merge queue for good. The
-// repository's Actions policy already requires approval for all external contributors; this is the
-// second wall.
-// THE SCHEDULE DOES NOT RUN THE REQUIRED JOB. The daily cron on this workflow exists solely to fire
-// the parse-verdict audit; a required job fired by the clock would burn a fleet hour per day judging
-// a commit nobody pushed -- and burn it twice a day if the audit is already the point of the run.
-// (The concurrency group cannot collide with a push: unlisted event names fall through to a per-run
-// group, `run-{run_id}`, so the scheduled run stands in its own group and queues nothing.) Every
-// event that is not the clock keeps running the gate exactly as before, and fork pull requests still
-// cannot reach the fleet.
 fn compiler_gate_fleet_job_condition() -> String {
   join(["github.event_name != 'schedule' && (github.event_name != 'pull_request' || ", heal_same_repository_clause, ")"], "")
 }
 
-// A pull-request run judges GitHub's MERGE REF (github.sha is refs/pull/N/merge on pull_request): the
-// composed tree of the pull request and the base as of the event. It used to judge the PR head, on the
-// premise that the composed revision was the merge_group run's subject; main has no merge queue, so
-// nothing ever built the composed tree and two individually green pull requests broke main (#14539,
-// #14675). The merge ref is also the revision that supplies this workflow file, so the instruction and
-// the tree it runs are paired by construction (recurring_failure_mode
-// instruction_and_subject_resolved_from_different_revisions). THE RESIDUE: the merge ref is computed
-// when the event fires, so a commit landing on the base afterwards is not in it and does not retrigger
-// the run. This narrows the window from never-composed to composed-at-event-time; it does not close it
-// (rung: mitigatable). On push, merge_group and dispatch github.sha is already the triggering commit.
 fn compiler_gate_fleet_checkout_step() -> Step {
   UsesStep {
     name: Present { value: "Checkout the commit this lane judges" },
@@ -359,22 +242,6 @@ fn compiler_gate_fleet_checkout_step() -> Step {
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-// THE CALLED FORM: ANOTHER REPOSITORY'S dag/ JUDGED BY THIS GATE, UNCHANGED
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-//
-// A repository that carries .dag modules and no compiler (the private mirror) does not get a gate of
-// its own. It calls this workflow (`uses: gunb-ai/gunbc/.github/workflows/witnesses.yml@main`) with
-// `compose_caller_dag: true`, and the job judges gunbc's default branch with the caller's dag/ copied
-// into it. Every step after the composition is the step gunbc runs on itself, so a change to this gate
-// reaches the caller on its next run with no edit and no regeneration there.
-//
-// WHY THE CALLED CHECKOUT CARRIES NO `ref`. When a workflow is called, every `github.*` value names the
-// CALLER's event, and no context names the commit this workflow was read from, so there is no commit
-// expression to put here. Without a `ref`, actions/checkout takes gunbc's default branch at step time.
-// The job is the workflow's only job, so no sibling can build a different tree; the next step prints
-// the commit it got, and the contract-stamp guard (two steps on) still refuses a tree whose committed
-// workflow is not the instruction running it.
 data compiler_gate_compose_caller_input_name: String = "compose_caller_dag"
 
 data compiler_gate_compose_caller_input: WorkflowCallInput = WorkflowCallInput {
@@ -429,12 +296,6 @@ fn compiler_gate_caller_checkout_step() -> Step {
   }
 }
 
-// THE COMPOSITION, MODELLED: what is copied where, and what refuses. The caller's tree is added to
-// gunbc's file by file. A caller file that REPLACES one of gunbc's with different bytes is two
-// modules claiming one storage path (gunbc.design_argument::single_authority), and it is refused: gunbc's
-// checkout is a git tree, so such a replacement is exactly a tracked change under the tree, and
-// `git diff --quiet` is the whole test -- no per-file loop, so the statements stay inside the
-// bash_build grammar. A replacement with identical bytes is the same module and is not refused.
 type CallerTreeComposition {
   caller_checkout: String
   tree_directory: String
@@ -445,10 +306,6 @@ data compiler_gate_caller_composition: CallerTreeComposition = CallerTreeComposi
   tree_directory: "dag"
 }
 
-// THE SHELL IS A DECLARED CARRIER of the model above, not its authority. Two capabilities retire it, and
-// the marker names both: the compiler reading a caller's checkout as its own source root (so nothing is
-// copied, and a module both trees declare is refused by the source layout, gunbc.source_layout, as a
-// located diagnostic), and a workflow step that is a typed file-system effect rather than a script.
 data compiler_gate_compose_caller_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "dissolve-on: compiler_gate_compose_caller_statements -- bash-node carrier of CallerTreeComposition, copying a calling repository's dag/ into gunbc's and refusing a caller file that replaces one of gunbc's. Dissolves when the compiler admits a second checkout as a source root whose modules the source layout (gunbc.source_layout) admits or refuses by namespace, so the copy is deleted and a clash is that layout's located refusal.")
 
 data compiler_gate_compose_caller_emit_refused_poison: String = "__GUNBC_ORCH_EMIT_REFUSED__ compose-caller emission was rejected by v2.workflow.bash_emit"
@@ -506,9 +363,6 @@ fn compiler_gate_compose_caller_script() -> String {
   }
 }
 
-// THE GATE CONJUNCT: a compose step whose nodes the serializer refuses, or whose marker or refusal did
-// not survive rendering, stops the workflow from generating rather than emitting a step that composes
-// without refusing.
 fn compiler_gate_compose_caller_script_is_renderable() -> Bool {
   match compiler_gate_compose_caller_script_outcome() {
     Accepted { value: script, diagnostics: _ } =>
@@ -533,8 +387,6 @@ fn compiler_gate_compose_caller_step() -> Step {
   }
 }
 
-// THE HEAD OF EVERY FLEET JOB: the judged checkout, an isolated toolchain home and a pinned default.
-// THE TOOLCHAIN PAIR IS THE ORCH-EMITTED ONE; a refusal propagates the whole head list's build.
 fn compiler_gate_fleet_head_bound_steps() -> Outcome<List<CompilerGateBoundStep>> {
   bind_outcome(
     o: compiler_gate_fleet_toolchain_bound_steps(),
@@ -544,11 +396,6 @@ fn compiler_gate_fleet_head_bound_steps() -> Outcome<List<CompilerGateBoundStep>
   )
 }
 
-// THE STEPS THAT ASSEMBLE THE JUDGED TREE: gunbc's own checkout, or, in the called form, gunbc's default
-// branch, the caller's commit and their composition. Exactly one arm runs on any event (the `if:` on
-// each), and none of them invokes a binary. The stamp guard reads the tree these steps leave, so it
-// stands immediately after them; claims read this list rather than an index, so the called form's steps
-// are not mistaken for binary-invoking ones.
 fn compiler_gate_judged_tree_bound_steps() -> List<CompilerGateBoundStep> {
   [
     CompilerGateBoundStep {
@@ -578,26 +425,13 @@ fn compiler_gate_judged_tree_step_names() -> List<String> {
   list_map(xs: compiler_gate_judged_tree_bound_steps(), f: fn(b) { b.step_name })
 }
 
-// THE JUDGED TREE AND ITS STAMP GUARD, which run before anything else on every run.
 fn compiler_gate_fleet_judged_head_bound_steps() -> List<CompilerGateBoundStep> {
   list_append(left: compiler_gate_judged_tree_bound_steps(), right: [
-    // THE STAMP GUARD STANDS RIGHT AFTER THE JUDGED TREE IS ASSEMBLED, ahead of the toolchain install and
-    // of every step that invokes a binary built from this checkout. It belongs there because what it refuses -- a
-    // subject older than the instruction running it -- is a fact about the CHECKOUT, and the earlier it
-    // is refused, the less work is spent on a run that is about to be invalid. It runs no product and
-    // needs no toolchain, so nothing it requires is missing at this point.
     CompilerGateBoundStep {
       step: compiler_gate_contract_stamp_guard_step(),
       role: capability_neutral,
       step_name: compiler_gate_contract_stamp_step_name,
     },
-    // THE EVIDENCE RUNS IN THE GATE, not in a terminal I happened to open. Review 82145 filed this
-    // as blocking and correct: `git grep -n run_evidence` matched only my own fixtures/README.md, so
-    // the RED and its controls were ATTESTED, not enrolled -- while gunbc.design_argument::guarantee_ladder (dissolution on climb) requires the
-    // discriminating RED and its positive control to STAY ENROLLED. Placement is deliberate: right
-    // behind the guard it exercises, still before any binary is built, so it costs seconds and it
-    // still runs on a checkout that the guard alone would already have refused... which is why the
-    // harness reads the COMMITTED artifact rather than a working-tree edit.
     CompilerGateBoundStep {
       step: compiler_gate_contract_stamp_evidence_step(),
       role: capability_neutral,
@@ -606,7 +440,6 @@ fn compiler_gate_fleet_judged_head_bound_steps() -> List<CompilerGateBoundStep> 
   ])
 }
 
-// AN ISOLATED TOOLCHAIN HOME AND A PINNED DEFAULT.
 fn compiler_gate_fleet_toolchain_bound_steps() -> Outcome<List<CompilerGateBoundStep>> {
   bind_outcome(
     o: toolchain_home_isolation_step(),
@@ -637,35 +470,6 @@ fn compiler_gate_fleet_toolchain_bound_steps() -> Outcome<List<CompilerGateBound
   )
 }
 
-// THE REQUIRED JOB. Its subject and the discriminating red it buys are
-// `gunbc.emitted_subject_build_gate`'s to state; read that module before this one. What is decided
-// HERE is only its realization as a job: which runner, which prelude, and that its own check is the
-// required context (header).
-//
-// THE FLEET RUNNER, because the required job may not run hosted
-// (compiler_gate_merge_path_runs_on_the_fleet). That makes it a standing claim on the fleet for
-// every pull request and merge_group, which the operator signed off on 2026-10-02 for the emit-build
-// steps it carries. It carries the exposure the header names: a superseded pull-request run is
-// cancelled, and fleet_compile_cancellation_standing still reads NotSafe. THE WALL IS MEASURED ON
-// THIS RUNNER CLASS BY THIS JOB'S OWN RUNS and is not restated here (gunbc.design_argument::how_to_work: name the
-// instrument, never transcribe its output) -- the producer is the required job of any run of this
-// workflow, and the two instrument steps carry one label each so the split between the two
-// compilations is readable from the step timings rather than inferred.
-
-// ONE STEP PER SUBJECT, EACH WITH ITS OWN ID. `witness_floor_build_step` cannot be reused: it binds
-// the fixed step id `build_witness_fold`, and two steps in one job may not share an id. The
-// failure-class wrapper is kept -- this is exactly where a runner hiccup must read as `infra`
-// rather than as a defect in the diff. EVERY SUBJECT STEP PASSES THE FRESH-PRODUCT INPUT
-// (gunbc.emitted_subject_build_gate native_product_reuse_env_name), so the runner consults no
-// native product store and refuses one if bound: the job's claim is that THIS run emitted and
-// built the product, and a restored hit would make that claim false while the step stayed green.
-// AND THE MEMORY ENVELOPE INPUTS (gunbc.emitted_subject_build_gate native_step_memory_inputs,
-// decided by the fleet fact gunbc.runner.runner_slot_desired gunbc_runner_slot_job_cgroup_ownership): every
-// step REQUIRES the fleet slot's envelope -- gunbc test refuses a run that no cgroup with a numeric
-// memory.max binds, prints the peak-and-swap receipt at exit and refuses a run that was OOM-killed
-// or charged swap -- and asks for the per-step bind at the trip only where a job owns a bounded
-// cgroup. The slot's own MemoryMax and MemorySwapMax=0 (gunbc.runner.runner_slot_desired) are the fixed
-// hard maximum.
 fn compiler_gate_emit_build_step(subject: RequiredCiEmittedSubjectObligation) -> Step {
   RunStep {
     name: Present { value: emitted_subject_build_step_name(row: subject.row) },
@@ -705,24 +509,6 @@ fn compiler_gate_emit_build_step(subject: RequiredCiEmittedSubjectObligation) ->
   }
 }
 
-// THE NOTICE STEP RUNS ON FAILURE AND ONLY ON FAILURE, because that is the one moment a stranger
-// is looking at this job. It is the LAST step, so it appears directly beneath the diagnostic a
-// reader is trying to interpret rather than scrolled away above it.
-//
-// `if: failure()` rather than `always()`: a notice printed on a green run is noise on every
-// passing PR in the repository, and the reassurance has no subject when there is nothing to
-// reassure anyone about.
-//
-// THE QUOTING IS `extdeps.github.log_annotations` `emit_line_shell` AND NOT A SECOND SPELLING OF
-// IT. That module already owns printf-one-line-shell-quoted for exactly this purpose, and a
-// hand-rolled `echo '...'` here would be the gunbc.design_argument::single_authority fork -- with the usual downgrade attached,
-// since a line containing an apostrophe would terminate its own quote.
-//
-// IT ECHOES RATHER THAN ANNOTATES. A `::error::` would add a second red to a job that already has
-// one, and a `::notice::` on a failed job is rendered where nobody looking at the failure will
-// read it. Plain stdout at the end of the step list is where the eye already is.
-// THE LIVE NOTICE: the standing row composed with the fact that this job IS the required context,
-// so the non-blocking reassurance arm of emit_build_standing_notice_for is unreachable from here.
 fn compiler_gate_emit_build_notice_lines() -> List<String> {
   list_append(
     left: emit_build_standing_notice_for(standing: emit_build_standing, lane_blocks: true, required_context: required_ci_context_name as String),
@@ -744,12 +530,6 @@ fn compiler_gate_emit_build_notice_step() -> Step {
   }
 }
 
-// THE AUDIT'S OWN NOTICE, NEVER THE REQUIRED LANE'S. The audit job is not a required context: it
-// blocks no merge, and a scheduled run has no author whose change could have caused its red. The
-// required lane's lines ("BLOCKS your merge", "most likely yours") would be false there -- a
-// fabricated explanation at the one moment a stranger is reading (gunbc.design_argument::fail_closed;
-// process observability requires reports traceable to the facts and occurrences they describe).
-// These lines say what the lane is, what a red means, and what it does NOT gate.
 fn compiler_gate_parse_verdict_audit_notice_lines() -> List<String> {
   list_append(
     left: [
@@ -786,58 +566,6 @@ fn compiler_gate_emit_build_subject_bound_steps() -> List<CompilerGateBoundStep>
   })
 }
 
-// THE PRELUDE IS THE FLEET HEAD PLUS THE SEED BUILD, because the subject steps need exactly that on
-// the fleet: the judged checkout, an isolated toolchain home (and the guard requiring it), a pinned
-// default, and the `gunbc` binary the instruments are invoked through. NO NATIVE PRODUCT STORE STEP:
-// the job-private store root, the read and write federations and the save left with the 2026-10-09
-// ruling (header), because a job that may serve a restored final product cannot claim to have
-// emitted and built it. The parse-verdict publisher is a different store
-// (extdeps.cache.github_actions): it saves ParseVerdictRequest receipts after a passing live
-// parse-population on the default branch's clock only -- the scheduled audit job
-// (compiler_gate_parse_verdict_audit_job), not this job's tail since the operator ruling of
-// 2026-11-24 -- via actions/cache/save, and it never restores a compiler product.
-//
-// THE CARGO CACHE IS ORDINARY CARGO REUSE, which the same ruling leaves in place: the isolation step
-// wipes the job's CARGO_HOME on every run, so without it the seed build downloads the registry and
-// compiles every dependency cold (measured on run 37976254311: 3m38s for `Build the compiler`).
-// gunbc.fleet.fleet_workflow_steps ci_cache_cargo_step_under restores exactly the isolated home's
-// registry index, crate cache and git db plus the workspace `target/`, keyed by the lockfile hash
-// (gunbc.ci.ci_workflow_expressions ci_cache_key_template), and saves them at job end. It caches the
-// SEED's build and its dependencies; the two emitted products are built in a private probe root
-// the cache never sees. The job builds the seed on every run the fast lane does not cover
-// (compiler_gate_emit_build_bound_steps guards it); the prelude itself carries no condition, because the
-// qualification floor (compiler_gate_floor_steps_after_checkout) runs it unconditionally.
-// THE LANE BUILDS `gunbc` IN ITS OWN CHECKOUT. `gunbc test` refuses a binary whose stamped build-slice
-// identity differs from this checkout's (gunbc.target_invocation assess_binary_freshness; #13007 for
-// the guard, which since the provenance cut judges a binary restored from elsewhere by the same
-// identity rather than refusing it as unjudgeable). Building here is this lane's choice, not the
-// guard's requirement.
-// THE v1 UNIT-TEST POPULATION IS TYPECHECKED ON THE REQUIRED CONTEXT, AND ITS ASSERTIONS RUN NOWHERE HERE.
-//
-// `cargo build` never compiles `#[cfg(test)]` code, so a step like this is the only thing between a
-// broken `#[test]` module in `src/v1/stage0/src/` and a merge with the required context green. The
-// history of who ran it, and when that stopped, is carried by gunbc.rung_drop
-// rust_unit_tests_off_the_merge_path (the 2026-09-04 runner-capacity ruling) and its supersessor
-// gunbc.rung_drop.v1_required_lanes_withdrawn; which jobs exist is read from
-// gunbc.witness.witness_floor_workflow witness_floor_lane_jobs. This comment deliberately does not
-// restate the CI shape (#9886 -- two red tests on `main` with every required check passing -- is what
-// the silence cost once).
-//
-// THIS BUYS THE TYPECHECK HALF AND ONLY THAT. The command is gunbc.repo.repo_self_build
-// repo_self_test_typecheck_command: `cargo check --profile test -p v1-compiler --lib`, the same
-// package and `--lib` population as the withdrawn lane's command, with `cfg(test)` ON. It replaces
-// `cargo test --release ... --lib --no-run` (#15616), which also generated code and linked the harness
-// (240 s on the fleet pool after the seed build, run 41331358916); the narrowing is that codegen- and
-// link-stage failures are no longer reached, while ill-typed, unresolved, borrow-invalid or
-// warning-bearing `#[cfg(test)]` items still are. The discriminating RED is
-// `the_v1_unit_test_harness_is_compiled_on_the_required_job` plus the planted ill-typed item recorded
-// in the PR that made this change. No claim may read this step as evidence that a unit test passed;
-// the row that withdrew execution keeps its restoration trigger unmet.
-//
-// MARGINAL COST AFTER THE SEED BUILD is read from the CI row of this step, not from a local or
-// cold-target figure; the earlier 15-minute ceiling stays the line past which the step comes out.
-// It is not an emitted-subject obligation row: it emits no subject and starts no product, so it joins
-// neither `emitted_subject_build_rows` nor the contract epoch's hashed rows.
 data compiler_gate_v1_unit_test_step_id: String = "typecheck_v1_unit_tests"
 
 data compiler_gate_v1_unit_test_step_name: String =
@@ -878,9 +606,6 @@ fn compiler_gate_homes_guard_bound_step() -> CompilerGateBoundStep {
   }
 }
 
-// LAST OF THE PRELUDE, FIRST OF THE FAILURES. It runs on the pinned toolchain the prelude pins and
-// after the seed build step, so it reuses that build's artifacts, and it precedes the subject steps
-// so a harness that no longer compiles is reported before the emit-and-restore work burns a slot.
 fn compiler_gate_v1_unit_test_bound_step() -> CompilerGateBoundStep {
   CompilerGateBoundStep {
     step: compiler_gate_v1_unit_test_compile_step(),
@@ -903,18 +628,6 @@ fn compiler_gate_emit_build_prelude_bound_steps() -> Outcome<List<CompilerGateBo
   )
 }
 
-// THE PLANNING FAST LANE (gunbc.read_set_restore). On a pull request, right behind the stamp guard and
-// before the toolchain is installed, the job locates the base's first-parent ancestors (the one locator, which
-// the parse-verdict chain below reads too), restores the fast-lane unit main saved for the nearest of them,
-// and decides whether that unit covers the change. The seed build and both emit-and-build subjects run unless the
-// decision answered skip. The v1 unit-test typecheck runs on EVERY run: with cfg(test) on, rustc reads committed
-// files outside src/v1 through include_str! (tools/ and dag/ fixtures among them), and neither the read-set
-// receipt nor the fixed inputs record what rustc reads, so skipping it could pass a change that breaks one of
-// those files (side-chat review of 0d2b831). The cargo cache stays unguarded with it, since the typecheck
-// resolves the same registry. A durable input set for rustc-read files is the compiler's own dep-info; that is
-// the follow-up that would let the typecheck join the skippable set. The checkout, the stamp guard and its
-// evidence, the toolchain homes and their guard, and the failure notice also run on every run. A reused run
-// walks the whole-tree checks with the restored binary.
 fn compiler_gate_fast_lane_decision_bound_steps() -> List<CompilerGateBoundStep> {
   concat(
     concat(
@@ -1000,27 +713,6 @@ fn compiler_gate_emit_build_bound_steps() -> Outcome<List<CompilerGateBoundStep>
   )
 }
 
-// THE UNIT IS PUBLISHED AS SOON AS ITS MEMBERS EXIST. The stage and save sit right after the emit boundary
-// that produces all three of them (both emit steps append `gunbc-read-set.txt`; the native CLI and its
-// compiler identity are the native-CLI step's outputs). Their old position was behind the parse-population
-// walk, a step that writes none of the three, so every merge made the unit wait ~9 minutes more than it
-// needed to and each pull request based on that merge paid the full lane while it waited. The trust the old
-// position implied by ORDER ("everything earlier in the job was green") is now a condition on the steps
-// themselves: gunbc.read_set_publish fast_lane_publish_gate runs them only when both emit steps are green on
-// a default-branch push. The parse-population walk that used to sit behind these steps no longer runs
-// in this job at all (gunbc.design_ruling::parse_verdict_walk_moves_to_scheduled_audit_2026_11_24): the FRESH walk-and-publish arm moved to the
-// scheduled audit job -- and the walk step left in THIS job carries `if: github.event_name ==
-// 'pull_request'`, so a default-branch push runs no walk in this job and can redden on no walk there: the
-// walk that judges main is the scheduled parse-verdict-audit job's own (`if: github.event_name == 'schedule'
-// && github.ref == 'refs/heads/main'`). The required tail keeps restore/record/reuse for the PULL-REQUEST
-// walk, so a PR still walks every module its receipts do not already cover and can still redden there; what
-// moved is the unconditional
-// full re-walk with the run's own binary, and the freshness bound on published receipts became the
-// audit's cadence. The audit reddens on a walk its own CLI fails, and every pull request still re-runs
-// parse-population with the CLI it restored, so a walk the unit's own CLI fails goes red on the
-// consumer exactly as before. These steps stay OUT of the
-// qualification floor below, which admits only prelude and subject
-// steps and no step that can run past a failure.
 fn compiler_gate_fast_lane_publish_bound_steps() -> List<CompilerGateBoundStep> {
   [
     CompilerGateBoundStep {
@@ -1036,20 +728,6 @@ fn compiler_gate_fast_lane_publish_bound_steps() -> List<CompilerGateBoundStep> 
   ]
 }
 
-// THE FLOOR A QUALIFICATION RUNS IS THIS JOB'S OWN WORK, NOT A SECOND SPELLING OF IT: the prelude and the subject
-// steps, which build the seed and run one `gunbc test` per emitted subject under the memory envelope. The steps that
-// assemble the judged tree (compiler_gate_judged_tree_bound_steps: the checkout and, for a calling repository, the
-// composition) are left out because a qualification job checks out its pinned revision with its own guard
-// (gunbc.runner.runner_qualification_floor_job) and is never called, and the tail is left out because every tail step is conditioned
-// (parse-verdict restore and publish on main, the notice) and a qualification floor admits no step that can run past
-// a failure (gunbc.runner.runner_qualification_dispatch qualification_floor_admission).
-// THE CONTRACT-STAMP GUARD AND ITS EVIDENCE ARE LEFT OUT TOO, and not by carrying the stamp into another workflow:
-// gunbc.witness.compiler_gate_contract_stamp admits exactly three readers of the stamp, and the split it refuses (an
-// instruction and a subject from different revisions) cannot occur in a qualification job, whose workflow is read
-// from qualification/<attempt> at the pinned revision and whose guard checks out exactly that revision or refuses.
-// THE ISOLATED-HOMES WALL IS KEPT, UNCONDITIONED: the floor admits no step that can run past a failure, and in a job
-// where any failed step already fails the job the wall's !cancelled() buys nothing (gunbc.witness.witness_floor_workflow
-// witness_toolchain_homes_isolated_guard_step_under).
 fn compiler_gate_step_assembles_the_judged_tree(s: Step) -> Bool {
   match list_find_first(xs: compiler_gate_judged_tree_bound_steps(), predicate: fn(b) { b.step == s }) {
     Present { value: _ } => true
@@ -1074,11 +752,6 @@ fn compiler_gate_floor_steps_after_checkout() -> Outcome<List<Step>> {
   )
 }
 
-// ONE digest step and ONE restore, not a chain. The digest is the walked population's content identity
-// (the roots' git tree ids), the restore keys on it under the compiler identity and falls back on that
-// prefix; the record step then leaves the matched KEY for the verb. The fast-lane family keeps its
-// gated ordinal chain (gunbc.read_set_restore) and the locator that feeds it -- this family has no
-// ancestors to walk (gunbc.design_ruling::reuse_is_keyed_by_content_never_by_commit_2026_12_01).
 fn compiler_gate_parse_verdict_restore_bound_steps() -> List<CompilerGateBoundStep> {
   [
     CompilerGateBoundStep {
@@ -1108,13 +781,6 @@ fn compiler_gate_emit_build_tail_bound_steps() -> List<CompilerGateBoundStep> {
         role: capability_neutral,
         step_name: parse_verdict_reuse_walk_step_name,
       },
-      // THE PUBLISH PAIR IS GONE FROM THE REQUIRED TAIL (gunbc.design_ruling::parse_verdict_walk_moves_to_scheduled_audit_2026_11_24). The walk it
-      // ran cost 512-646 s of this job's 3600 s cap (witnesses.yml step timings, runs 45488101298,
-      // 45488118062, 45490755718 -- all cancelled at ~3618 s on healthy srv1 runners at full speed,
-      // with the walk the step that never got to start), and the ruling moved it, coverage intact,
-      // to the scheduled audit job below. The restore/record/reuse steps stay: pull requests judge
-      // their own subject either way (a receipts miss re-parses from the tree), and the freshness
-      // bound on a published receipt set becomes the audit's cadence, one day.
       CompilerGateBoundStep {
         step: compiler_gate_emit_build_notice_step(),
         role: capability_neutral,
@@ -1124,19 +790,6 @@ fn compiler_gate_emit_build_tail_bound_steps() -> List<CompilerGateBoundStep> {
   )
 }
 
-// ═══ THE SCHEDULED PARSE-VERDICT AUDIT (gunbc.design_ruling::parse_verdict_walk_moves_to_scheduled_audit_2026_11_24, operator msg_9c5aaa2b) ═══
-//
-// WHAT MOVED AND WHY A JOB IN THIS WORKFLOW: the daily parse-population walk left the required job
-// (its 512-646 s is what pushed the required job past the 60-minute cap on healthy hosts), keeping
-// its argv, its cache key and its publish policy unchanged, and it now runs as a second job gated
-// to the clock. It lives in THIS workflow because it re-runs THIS lane's own chain -- same steps,
-// same admission path, same selected runner target, no second spelling of the build -- while a new
-// workflow file would need its own runner-group admission and a second surface to keep healthy for
-// one daily step. WHAT THE FLEET PAYS: one job-hour a day, in the group no push queues behind.
-//
-// THE CADENCE: once daily at 03:37Z, chosen off the fleet's quiet hours -- fleet-converge holds
-// 06:00Z and drift-watch 05:17Z -- so no schedule collides with another fleet-bound authority and
-// the audit adds its hour to slack capacity rather than to peak contention.
 data parse_verdict_audit_cron: CronSchedule = CronSchedule {
   minute: Exact { value: 37 },
   hour: Exact { value: 3 },
@@ -1147,27 +800,6 @@ data parse_verdict_audit_cron: CronSchedule = CronSchedule {
 
 data parse_verdict_audit_job_id: String = "parse-verdict-audit"
 
-// THE AUDIT RUNS THE REQUIRED LANE'S OWN CHAIN, UNDISGUISED: the judged tree with the contract-stamp
-// guard and its evidence (the instruction/subject pairing is needed exactly as much on a scheduled
-// run -- gunbc.recurring_failure_mode.instruction_and_subject_resolved_from_different_revisions is a
-// SCHEDULED-ADJACENT split specimen), the fleet head's toolchain, the cargo cache, the seed build,
-// the homes guard, and both emitted subjects -- because the walk consumes the generation-one native
-// CLI the subject arm builds in THIS job. THREE THINGS ARE LEFT OUT, each by stated reason: the v1
-// unit-test typecheck (the required lane's coverage, not the walk's input), the fast-lane decision/
-// stage/checks (the audit publishes TO the unit's consumers and never consumes a unit; and a restored
-// unit must never be re-published as this run's fresh product -- gunbc.parse_verdict_publish's
-// fresh-product rule), and the parse-verdict restore/record/reuse steps (the audit IS the fresh walk;
-// restoring receipts to then save them would publish an ancestor's product under this run's key).
-// The failure notice is the AUDIT'S OWN (compiler_gate_parse_verdict_audit_notice_step), never the
-// required lane's: the audit blocks no merge and has no author, so the required lane's "BLOCKS your
-// merge" and "most likely yours" arms would fabricate ownership at the moment a reader needs facts
-// (gunbc.design_argument::fail_closed). A red 03:37Z run is still a report somebody has to read.
-// THE FAST-LANE CONDITIONS ARE NOT CARRIED IN, THEY ARE LEFT OUT: the required job hangs "unless the
-// fast lane reused" conditions on the seed build and the subject arms at ASSEMBLY time
-// (compiler_gate_fast_lane_guarded); the audit binds no decision step, so it deliberately assembles
-// those steps unconditioned -- every audit run builds, like the qualification floor
-// (compiler_gate_floor_steps_after_checkout). The only steps allowed to be condition-skipped here are
-// the publish pair, whose guards are passed in explicitly for exactly that reason.
 fn compiler_gate_parse_verdict_audit_bound_steps() -> Outcome<List<CompilerGateBoundStep>> {
   bind_outcome(
     o: compiler_gate_fleet_toolchain_bound_steps(),
@@ -1192,8 +824,6 @@ fn compiler_gate_parse_verdict_audit_bound_steps() -> Outcome<List<CompilerGateB
           role: capability_neutral,
           step_name: parse_verdict_publish_step_name,
         },
-        // The digest runs in the audit job too: the publisher saves under the SAME content key the pull
-        // request restores by, so the two sides cannot disagree on what a publication covers.
         CompilerGateBoundStep {
           step: parse_verdict_population_digest_step(),
           role: capability_neutral,
@@ -1229,16 +859,7 @@ fn compiler_gate_parse_verdict_audit_job_of(profile: RepositoryCiProfile) -> Out
       needs: [],
       env: Present { value: compiler_gate_required_job_env() },
       outputs: none,
-      // SCHEDULE ONLY, AND NOT EVEN workflow_dispatch: a heal revalidation dispatch of this workflow
-      // would otherwise also burn an hour of fleet on an audit its verdict does not need. Pull requests
-      // never run this job, so pull requests still never publish -- the same policy edge
-      // materialization_audit_publish_if states at step grain, now stated at job grain too.
       if_condition: Present { value: "github.event_name == 'schedule'" },
-      // THE SAME CEILING AS THE REQUIRED JOB, READ FROM THE SAME ROSTER ROW rather than copied: the
-      // audit's work is the required job's chain plus the walk, which is what that 60-minute cap
-      // measured on healthy hosts (runs 45473779590 and 45476598011 passed the same steps inside it).
-      // Reading the row keeps ci_job_budgets_closed_to_growth honest -- if the ceiling ever shrinks,
-      // the audit shrinks with it; nothing here can grow it.
       timeout_minutes: Present { value: minute_count(m: profile.roster.timeout) },
       continue_on_error: none,
       concurrency: none,
@@ -1254,9 +875,6 @@ fn compiler_gate_parse_verdict_audit_job() -> Outcome<Job> {
 
 fn compiler_gate_emit_build_capability_closure_holds() -> Bool {
   match compiler_gate_emit_build_bound_steps() {
-    // The capability closure reads step_name and role only, never the step body. A refusal means the
-    // bound steps could not be built at all, so the closure cannot be said to hold -- fail closed, and
-    // the same refusal is reported located and typed by compiler_gate_render at the artifact boundary.
     Rejected { diagnostics: _ } => false
     Accepted { value: bound_steps } =>
       capability_closure_is_closed(
@@ -1270,10 +888,6 @@ fn compiler_gate_emit_build_capability_closure_holds() -> Bool {
   }
 }
 
-// A WRAPPED COMMAND THAT CANNOT BE SERIALIZED RENDERS A REFUSAL MARKER WHERE ITS SCRIPT BELONGS
-// (gunbc.ci.ci_failure_class wrap_command_with_floor_attempt_receipt), and a marker written into the
-// workflow is a step that runs nothing under a name that says it ran. So the lane's wrapped commands
-// -- the seed build and one `gunbc test` per subject -- are an emission conjunct.
 fn compiler_gate_emit_build_scripts_are_renderable() -> Bool {
   wrap_command_is_renderable(command: repo_self_build_command(bins: compiler_gate_required_bins))
     && wrap_command_is_renderable(command: repo_self_test_typecheck_command())
@@ -1281,21 +895,10 @@ fn compiler_gate_emit_build_scripts_are_renderable() -> Bool {
       wrap_command_is_renderable(command: shell_command_render(command: emitted_subject_build_command(row: row))))
 }
 
-// THE REQUIRED JOB'S ENVIRONMENT, ONE DECLARATION: the allocator arena cap changes the memory a subject step uses,
-// so a qualification floor that measures this job's work must run under it too
-// (gunbc.runner.runner_qualification_floor_job).
 fn compiler_gate_required_job_env() -> List<YamlKeyValue> {
   [kv(key: malloc_arena_max_env_key, value: yaml_string(s: malloc_arena_max_value))]
 }
 
-// GUNBC PROJECTIONS, FOR CONSUMERS OUTSIDE THIS EMITTER'S RENDER AND ADMISSION PATH.
-// Each is ONE call on gunbc's own row through the profile-taking function the emitter also uses, so a fact
-// about the required gate has exactly one spelling (profile.roster.required_context, profile.roster.timeout)
-// and these are reads, not copies. Who consumes them:
-//  - gunbc.fleet.fleet_converge_workflow sizes its own job bounds from the CI gate's build bound;
-//  - the claims that assert which check must be green to merge and that the bound is not a budget.
-// None of them is reachable from compiler_gate_yml_for: the admission and every builder read the profile
-// argument, and the merge-path list is [profile.roster.required_context] of that same argument.
 data compiler_gate_required_job_id: String = gunbc_roster_gate().required_context as String
 
 data compiler_gate_emit_build_timeout: Minute = gunbc_roster_gate().timeout
@@ -1311,11 +914,6 @@ fn compiler_gate_required_job_of(profile: RepositoryCiProfile) -> Outcome<Job> {
       outcome_accepted(value: Job {
       id: profile.roster.required_context as String,
       name: none,
-      // THE MACHINE CLASS IS SELECTED, NOT STATED. The profile row carries a CiRunnerTarget and the spec is
-      // projected from it (gunbc.ci.ci_runner_target ci_runner_target_spec), which keeps the label, the
-      // memory regime and the RAM-speed budget as three projections of one row instead of three facts a
-      // reviewer has to see agree. The fleet-only ruling below still binds: an editor moving the required
-      // merge path to a hosted target is refused at emission.
       runner: ci_runner_target_spec(target: profile.roster.runner),
       environment: none,
       steps: steps,
@@ -1332,21 +930,6 @@ fn compiler_gate_required_job_of(profile: RepositoryCiProfile) -> Outcome<Job> {
   )
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-// THE MERGE PATH RUNS ON THE FLEET -- AN EMISSION CONJUNCT, NOT A CONVENTION (operator ruling 2026-09-28)
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-//
-// The merge path is the required job. A
-// hosted job on it makes every landing wait for a slot in a pool this repository does not control,
-// which is the stall the header records. A workflow that puts one there must not be emitted at all,
-// for the reason compiler_gate_standings_agree gives for being a conjunct: the remedy is refusal.
-//
-// A RUNNER THIS LAYER CANNOT DECIDE IS COUNTED HOSTED. RunsOnExpression is resolved at dispatch,
-// so whether it lands on the hosted pool is unknowable here; admitting it would be the absorbing
-// fallback gunbc.design_argument::fail_closed names, so it refuses like the hosted label does.
-//
-// PARAMETERIZED on both sets so the RED is authorable at the fixture boundary: a witness hands it a
-// merge path that meets the hosted set and reads the refusal.
 fn compiler_gate_no_merge_path_job_is_hosted(merge_path: List<String>, hosted: List<String>) -> Bool {
   all(merge_path, m => all(hosted, h => h != m))
 }
@@ -1369,12 +952,6 @@ fn compiler_gate_hosted_job_ids_in(workflow: Workflow) -> List<String> {
   )
 }
 
-// WHICH JOBS ARE ON THE MERGE PATH is decided by THE ADMITTED ROW: the required gate is the job the row
-// names as its required context, and the hosted list is read from the workflow built from that same row.
-// Both sides of the comparison therefore name job ids that exist in the same workflow. Reading the merge
-// path from a global row instead made the two lists comparable only by accident: rename the required
-// context and put the job on a hosted runner, and the merge-path list holds a name no job in the workflow
-// has, the lists are disjoint, and the conjunct passes a hosted merge-path job.
 fn compiler_gate_merge_path_job_ids_in(profile: RepositoryCiProfile) -> List<String> {
   [profile.roster.required_context as String]
 }
@@ -1386,15 +963,6 @@ fn compiler_gate_merge_path_runs_on_the_fleet_in(profile: RepositoryCiProfile, w
   )
 }
 
-// GUNBC'S OWN PROJECTIONS, for the claims that ask "does the committed workflow place the merge path on the
-// fleet" - one read of gunbc's workflow through the same functions the render path applies to the row it
-// admitted. They are not a second copy of any fact: they are a call on the row.
-//
-// compiler_gate_workflow is now an Outcome<Workflow>. These projections read the committed workflow,
-// which renders in practice; a refusal unwraps to the fail-closed bottom (no hosted jobs, and -- for the
-// merge-path standing -- the required job NOT proven on the fleet, which is the refusal direction) rather
-// than dereferencing a Variant. The located refusal for a build that cannot render is carried by
-// compiler_gate_render, which unwraps the same Outcome typed once at the artifact boundary.
 fn compiler_gate_hosted_job_ids() -> List<String> {
   match compiler_gate_workflow {
     Accepted { value: workflow } => compiler_gate_hosted_job_ids_in(workflow: workflow)
@@ -1417,10 +985,6 @@ fn compiler_gate_merge_path_runs_on_the_fleet() -> Bool {
   }
 }
 
-// Pending runs are replaced as before; a running PR build is cancelled by the next push. The
-// header says why that was lawful on a hosted runner, and why that reasoning no longer covers the
-// merge path's fleet jobs. The policy arm is the fold's own vocabulary, so the emitted expression is
-// the one gunbc.witness.witness_floor_workflow would emit for this arm.
 data compiler_gate_concurrency_policy: WitnessFloorConcurrencyPolicy = WitnessFloorConcurrencyPolicy {
   pending: ReplaceExistingPending,
   running: SupersedeRunningForEvent { event: github_event_name_pull_request }
@@ -1446,43 +1010,19 @@ fn compiler_gate_workflow_of(profile: RepositoryCiProfile) -> Outcome<Workflow> 
       env: Present { value: [
         kv(key: "CARGO_TERM_COLOR", value: yaml_string(s: "always")),
         kv(key: (required_ci_contract_epoch_env_key as String), value: yaml_string(s: required_ci_contract_epoch_yaml_value())),
-        // THE INVOCATION-CONTRACT STAMP, as a literal of the file GitHub EXECUTED. The generated guard step
-        // compares this against the copy committed in the tree it is judging; the two can differ only if the
-        // instruction and the subject came from different revisions
-        // (gunbc.recurring_failure_mode.instruction_and_subject_resolved_from_different_revisions, silent arm).
         kv(key: (compiler_gate_contract_stamp_env_key as String), value: yaml_string(s: compiler_gate_contract_stamp_yaml_value()))
       ] },
       permissions: Present { value: compiler_gate_permissions },
-        // THE REQUIRED JOB, AND THE CLOCK'S AUDIT — two jobs, no third: the claim
-        // (test.claim.compiler_gate_emit_build_lane_witness the_workflow_runs_exactly_the_required_job_and_the_audit)
-        // admits exactly these two ids and reds on any other, so a regrown aggregate or a returned lane
-        // is a refusal, not a review miss.
         jobs: gate_jobs
       })
     }
   )
 }
 
-// GUNBC'S COMMITTED WORKFLOW, built by the SAME function the emitter calls with the row it admitted. It is
-// an Outcome<Workflow>: the required and audit jobs carry their orch-emitted steps (Isolate toolchain homes,
-// Pin rustup default) as Outcome<Step>, so a refusal in v2.workflow.ci_workflow_run_emit travels the type to
-// here and is unwrapped ONCE, typed, at compiler_gate_render -- never rendered as a marker into committed
-// bytes (gunbc.integration_concern::orch_emit_refusal_reaches_committed_bytes_unobserved).
 data compiler_gate_workflow: Outcome<Workflow> = compiler_gate_workflow_of(profile: gunbc_repository_ci_profile())
 
 data compiler_gate_capability_refusal_reason: String = "REFUSED gunbc.witness.compiler_gate_workflow: the required job's capability closure does not hold, a subject step's script is not renderable, the required job runs on a hosted runner (compiler_gate_merge_path_runs_on_the_fleet, operator ruling 2026-09-28), or the required CI obligation identities are duplicated. No workflow yaml was emitted. Fix the step roles in the job's bound steps, or put the job on gunbc_ci_selected_runner_spec."
 
-// THE GENERATION GATE, REPORTING WHICH CONJUNCT REFUSED.
-//
-// WHY THIS IS NOT AN `&&` CHAIN BEHIND ONE MESSAGE. The gate used to be nine predicates ANDed together in
-// an `if`, refusing with a single sentence that listed four *possible* causes. A refusal that cannot say
-// what it found is the located-diagnostic requirement failing at the level of the tool that enforces it:
-// each guess at the culprit costs a full remote regeneration, and "which of these nine" is not a question
-// a reader can answer from the output. So each predicate is paired with the name of the promise it keeps,
-// in the order they were evaluated before, and the first false one is returned by name -- the same order,
-// so nothing that used to pass now runs later or vice versa.
-//
-// Returns Absent when the gate holds, meaning the artifact may be emitted.
 fn compiler_gate_generation_gate_first_failure(profile: RepositoryCiProfile, workflow: Workflow) -> Optional<String> {
   let gates: List<CompilerGateGenerationGate> = [
     CompilerGateGenerationGate {
@@ -1518,10 +1058,6 @@ fn compiler_gate_generation_gate_first_failure(profile: RepositoryCiProfile, wor
       holds: compiler_gate_contract_stamp_literal_shape_holds()
     },
     CompilerGateGenerationGate {
-      // THE CONTRACT'S OWN INVARIANTS, ENFORCED AT GENERATION. These three also exist as test fn claims,
-      // but a claim this branch proved is not enforcement: one of them asserted a 64-character stamp while
-      // the stamp is 16 -- red always -- and every heal stayed green because no lane on a PR run evaluates
-      // them. Generation is the only check a PR run cannot skip.
       name: "compiler_gate_contract_stamp_preimage_discriminator_holds (mutating a producer does not move the stamp, or reordering does)",
       holds: compiler_gate_contract_stamp_preimage_discriminator_holds()
     },
@@ -1530,8 +1066,6 @@ fn compiler_gate_generation_gate_first_failure(profile: RepositoryCiProfile, wor
       holds: compiler_gate_contract_stamp_output_population_is_exact()
     },
     CompilerGateGenerationGate {
-      // A marker where the decision script belongs would run as a failing command; continue-on-error would
-      // turn that into a permanent full run with nothing in the generated file saying why.
       name: "fast_lane_decision_script_is_renderable (the fast-lane decision step cannot be built as nodes)",
       holds: fast_lane_decision_script_is_renderable()
     },
@@ -1539,13 +1073,6 @@ fn compiler_gate_generation_gate_first_failure(profile: RepositoryCiProfile, wor
       name: "compiler_gate_compose_caller_script_is_renderable (the called form's compose step cannot be built as nodes, or lost its marker or refusal)",
       holds: compiler_gate_compose_caller_script_is_renderable()
     }
-    // The orch-emitted prelude steps (Isolate toolchain homes, Pin rustup default) are an
-    // Outcome<Step> at their source (v2.workflow.ci_workflow_run_emit was retyped off the
-    // __GUNBC_ORCH_EMIT_REFUSED__ poison by gunbc.integration_concern::orch_emit_refusal_reaches_committed_bytes_unobserved).
-    // A refusal now travels the type to compiler_gate_workflow_of, which is an Outcome<Workflow>
-    // unwrapped once at compiler_gate_render into a typed refusal; a separate
-    // compiler_gate_orch_steps_are_renderable gate is therefore redundant and was deleted with the
-    // fabricated-default unwrap helper it stood behind.
   ]
   let first_false = list_find_first(xs: gates, predicate: fn(g) { !g.holds })
   return match first_false {
@@ -1559,37 +1086,17 @@ type CompilerGateGenerationGate {
   holds: Bool
 }
 
-// THIS EMITTER OWNS THE ONLY LANE. A repository's CI profile row builds its own compiler under the witness
-// floor; there is no second lane whose emitter could also claim this required context. (The private mirror,
-// which was the other lane, is gone -- its CI is this CI, 1:1.)
 fn expected_compiler_gate_yml() -> WitnessFloorGenerationOutcome {
   compiler_gate_yml_for(profile: gunbc_repository_ci_profile())
 }
 
 fn compiler_gate_yml_for(profile: RepositoryCiProfile) -> WitnessFloorGenerationOutcome {
-  // THE ROW IT WAS HANDED IS ADMITTED BEFORE THE REQUIRED GATE IS RENDERED - the same row every builder
-  // below reads, so the admission is a claim about the bytes and not about some other repository. The gate
-  // is the check every pull request waits on; a workflow emitted from a row the repository's own admission
-  // refuses - a job pinned to a runner group no census declared, a duration that is not positive - would be
-  // a bug in this module, so the admission runs first and the gate is refused rather than fabricated.
   match repository_ci_profile_refusal(profile: profile) {
     Present { value: reason } => WitnessFloorGenerationRefused { reason: reason as String }
     Absent => compiler_gate_yml_after_profile_admission(profile: profile)
   }
 }
 
-// THE RENDER PATH, REACHABLE ONLY FOR AN ADMITTED ROW. It builds the workflow FROM THE ROW and then puts
-// that very workflow through every admission - the action-use check, the checkout-ref check, the toolchain
-// check, the capability gate and the emit - so no check in this chain can be looking at a different
-// repository's job than the one that lands in .github/workflows.
-//
-// THE ORCHESTRATION REFUSAL IS UNWRAPPED HERE, ONCE, TYPED. compiler_gate_workflow_of is an
-// Outcome<Workflow> because the required and audit jobs carry the orch-emitted steps (Isolate toolchain
-// homes, Pin rustup default) as Outcome<Step> off v2.workflow.ci_workflow_run_emit's retyped pipeline. A
-// rejection therefore reaches these committed bytes as THIS refusal -- located, with the emitter's
-// diagnostics -- and never as a __GUNBC_ORCH_EMIT_REFUSED__ marker standing in for a step that ran nothing
-// (gunbc.integration_concern::orch_emit_refusal_reaches_committed_bytes_unobserved). No fabricated
-// empty-step fallback stands here; the shape a refusal can no longer hide behind is gone.
 fn compiler_gate_yml_after_profile_admission(profile: RepositoryCiProfile) -> WitnessFloorGenerationOutcome {
   match compiler_gate_workflow_of(profile: profile) {
     Rejected { diagnostics: d } =>

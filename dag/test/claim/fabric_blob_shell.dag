@@ -11,11 +11,6 @@ import gunbc.fabric.fabric_blob_shell {
   fabric_blob_shell_target, fabric_blob_get_statements, fabric_blob_put_statements, fabric_blob_shell_emittable,
 }
 
-// SUBSTRATE ONLY: these establish what the EMITTED scripts say for a supplied, pinned target. The live
-// cache credentials are unminted, so fabric_blob_shell_target() is unreachable on this tree, and the
-// first two claims witness exactly that: no cache step can be emitted until the credentials are pinned.
-// What is NOT established here is that the script transfers bytes against R2; that is the live
-// fleet-desired publication's own receipt.
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data secret_value_canary: String = "fixture-token-value-never-in-argv"
@@ -41,8 +36,6 @@ fn text(o: Outcome<String>) -> String {
 fn get_text() -> String { text(o: bash_emit_stmts(statements: fabric_blob_get_statements(target: fixture_target()), set_e: true)) }
 fn put_text() -> String { text(o: bash_emit_stmts(statements: fabric_blob_put_statements(target: fixture_target()), set_e: true)) }
 
-// ── UNMINTED CREDENTIALS: NO CACHE STEP EXISTS ─────────────────────────────────────────────────
-
 test fn the_live_cache_is_unreachable_until_its_credentials_are_pinned() -> Bool {
   !fabric_blob_shell_emittable() && match fabric_blob_shell_target() {
     FabricBlobShellUnreachable { cause: c } => string_contains(s: c as String, pattern: "NOT MINTED") || string_contains(s: c as String, pattern: "NO MINT ENTRY")
@@ -54,8 +47,6 @@ test fn an_unreachable_target_emits_only_a_refusal() -> Bool {
   let t = text(o: bash_emit_stmts(statements: fabric_blob_get_statements(target: FabricBlobShellUnreachable { cause: "fixture cause" }), set_e: true))
   string_contains(s: t, pattern: "CacheUnreachable") && !string_contains(s: t, pattern: "curl")
 }
-
-// ── A PINNED TARGET ────────────────────────────────────────────────────────────────────────────
 
 test fn both_scripts_emit() -> Bool {
   get_text() != "" && put_text() != ""

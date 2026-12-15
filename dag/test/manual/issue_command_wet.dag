@@ -10,7 +10,6 @@ import gunbc.roadmap.roadmap_issue_command { IssueCommandSubject, CreateComment,
 import gunbc.roadmap.roadmap_event_cli { roadmap_retirement_operation_identity }
 import gunbc.roadmap.roadmap_status { TicketFields, TicketUpdate, RedObservedOnMain, RedControlExecuted, HandbackDelivered }
 
-// Local throwaway Git remote only. Drives the command -> conditional carrier -> fold -> readback.
 fn issue_command_wet(repo: String, mode: String = "sequential", git_program: String = "/usr/bin/git") -> ProcessExit {
   if !starts_with(s: repo, prefix: "/tmp/gunbc-issue-command-") { exit_failure(reason: "temporary fixture required") }
   else {
@@ -54,34 +53,6 @@ fn issue_wet_outcome(result: RoadmapEventAppend) -> String {
   }
 }
 
-// THE ACCEPTANCE AND RETIREMENT HALF of the same driver: the three properties only the CARRIER can answer,
-// exercised over the real append route against a real throwaway Git remote. This file will not fabricate the repo its caller must supply — `repo` must be a directory under
-// /tmp/gunbc-issue-command- that is a Git working tree with an `origin` remote, because the carrier's
-// snapshot step is `git -C <repo> ls-remote origin roadmap-events`:
-//
-//   mkdir -p /tmp/gunbc-issue-command-acc
-//   git -C /tmp/gunbc-issue-command-acc init -q
-//   git -C /tmp/gunbc-issue-command-acc -c user.email=driver@gunbc -c user.name=driver commit -q --allow-empty -m root
-//   git init -q --bare /tmp/gunbc-issue-command-acc-origin.git
-//   git -C /tmp/gunbc-issue-command-acc remote add origin /tmp/gunbc-issue-command-acc-origin.git
-//   gunbc run --source-root dag --source-root src/v2 --entry dag/test/manual/issue_command_wet.dag \
-//     --function issue_command_acceptance_wet --arg repo=/tmp/gunbc-issue-command-acc
-//
-// It drives `issue_command_apply` directly rather than `roadmap_acceptance_record_cli`, because the CLI
-// first resolves a repo root to a dashboard instance (gunbc.roadmap.roadmap_dashboard_instance) and a
-// throwaway fixture is not one; everything below the resolution is the same route. What it asserts, each
-// step named in the refusal so an interrupted run says where it stopped:
-//   ONE ACCEPTANCE ANSWERS ITS RETRY — an acceptance appends; an unrelated act moves the chain head; the
-//     identical command replayed answers `already-present` with the FIRST event's own id, never a conflict
-//     and never a second copy, and the node reads back ONE acceptance. The replay names the parent it
-//     expected BEFORE the head moved, so command identity could not decide this; the operation receipt does
-//     (review 92815 finding 2 — the property the pure claims cannot reach).
-//   ONE RETIREMENT ANSWERS ITS REPLAY, AND A SECOND REFUSES — the same retirement replayed answers
-//     `already-present`, while a retirement of the same node naming a DIFFERENT reason refuses at the
-//     standing law, and the node still reads back exactly ONE retirement: a refusal wrote nothing.
-//   THE PULL-REQUEST DOOR IS ON THE ROUTE, NOT ONLY ON THE COMMAND LINE — an acceptance whose receipt is
-//     dated on or after the cutoff and names no pull request refuses at the route, and the node it named
-//     reads back with NO events at all.
 fn issue_command_acceptance_wet(repo: String, git_program: String = "/usr/bin/git") -> ProcessExit {
   if !starts_with(s: repo, prefix: "/tmp/gunbc-issue-command-") { exit_failure(reason: "temporary fixture required") }
   else {
@@ -98,13 +69,7 @@ fn issue_command_acceptance_wet(repo: String, git_program: String = "/usr/bin/gi
     let created = issue_command_apply(layout: layout, command: acceptance, recorded_at: "2026-11-04T08:00:00Z")
     let first_id = match created.result { EventAppended { id, published_as: _ } => id as String  EventAlreadyPresent { id: _ } => ""  EventAppendRefused { id: _, step: _, reason: _ } => "" }
     let first_head = match created.result { EventAppended { id, published_as: _ } => id  EventAlreadyPresent { id } => id  EventAppendRefused { id, step: _, reason: _ } => id }
-    // THE UNRELATED ACT NAMES THE HEAD IT SAW. A command on a chain that already holds events carries the
-    // event it expects to sit on — `expected: none` means "I expect this chain to be empty" and the carrier
-    // refuses it as revision-conflict (test.manual.issue_command_wet's sequential mode witnesses exactly
-    // that). So the head really does move here, which is the point: what the retry then names is the parent
-    // it saw BEFORE this act, and command identity alone could not tell the two apart.
     let moved = issue_command_apply(layout: layout, command: CreateComment { subject: IssueCommandSubject { node: accepted_node, author: author, operation: "op-move-the-head" as NonEmptyStr, expected: Present { value: first_head } }, body: "an unrelated act that moves the chain head before the retry" }, recorded_at: "2026-11-04T08:00:01Z")
-    // THE REPLAY NAMES THE PARENT IT EXPECTED BEFORE THE HEAD MOVED: same operation, same fact, stale guess.
     let retry = issue_command_apply(layout: layout,
       command: AcceptNode {
         subject: IssueCommandSubject { node: accepted_node, author: author, operation: "op-acceptance-driver" as NonEmptyStr, expected: Present { value: "0000000000000000000000000000000000000000000000000000000000000000" as NonEmptyStr } },
@@ -124,8 +89,6 @@ fn issue_command_acceptance_wet(repo: String, git_program: String = "/usr/bin/gi
         evidence: NoPullRequest,
       }, recorded_at: "2026-11-04T08:00:06Z")
     let door_read = roadmap_events_read(layout: layout, node: refused_node)
-    // Every law of the route is reported by NAME: an operator running this on srv1 must learn which
-    // facet broke, not merely that "control failed".
     let f_acceptance_appended = match created.result { EventAppended { id: _, published_as: _ } => true  EventAlreadyPresent { id: _ } => false  EventAppendRefused { id: _, step: _, reason: _ } => false }
     let f_head_moved = match moved.result { EventAppended { id: _, published_as: _ } => true  EventAlreadyPresent { id: _ } => false  EventAppendRefused { id: _, step: _, reason: _ } => false }
     let f_retry_answers_present = match retry.result { EventAlreadyPresent { id } => id == first_id  EventAppended { id: _, published_as: _ } => false  EventAppendRefused { id: _, step: _, reason: _ } => false }
@@ -150,8 +113,6 @@ fn issue_command_acceptance_wet(repo: String, git_program: String = "/usr/bin/gi
       WetFacet { name: "the refused acceptance left no event on the node", ok: f_refusal_left_nothing },
       WetFacet { name: "every carrier snapshot closed", ok: f_every_carrier_closed }
     ]
-    // A ProcessExit has no stdout to name a facet in, so the NAMES of the facets that did not hold travel in
-    // the failure reason the runtime prints, beside the outcome of every append.
     let failed = map(filter(facets, facet => !facet.ok), facet => facet.name)
     let detail = concat(concat(["acceptance/retry/retirement/door control failed; facets that did not hold:"], failed),
       ["outcomes:", issue_wet_outcome(result: created.result), issue_wet_outcome(result: moved.result),
@@ -162,15 +123,11 @@ fn issue_command_acceptance_wet(repo: String, git_program: String = "/usr/bin/gi
   }
 }
 
-// One facet of the route, named. A facet that fails on srv1 must say WHICH law broke, and a ProcessExit has
-// no stdout to say it in — so the name travels in the failure reason.
 type WetFacet {
   name: String
   ok: Bool
 }
 
-// A receipt the driver can name: the digest is the canonical fold of a ticket, the red control and handback
-// are the legs the acceptance law reads, and nothing here has to be true of the real world.
 fn issue_wet_receipt(node: String, day: String) -> RoadmapAcceptanceReceipt {
   RoadmapAcceptanceReceipt {
     node: node as NonEmptyStr,

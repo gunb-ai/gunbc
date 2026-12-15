@@ -41,9 +41,6 @@ import gunbc.runner.runner_machine_boot_teardown {
   MachineBootAdmitted, MachineBootRefused,
 }
 
-// Controlled inputs only: no line below is a host capture, and no live receipt is minted. The boot ids are
-// well-formed kernel boot ids so the real boot-id type admits them.
-
 data subject_boot: String = "aaaaaaaa-0000-4000-8000-0000000000b1"
 data next_boot: String = "aaaaaaaa-0000-4000-8000-0000000000b2"
 data controller_boot: String = "cccccccc-0000-4000-8000-0000000000c1"
@@ -63,8 +60,6 @@ fn fixture_machine_boot() -> MachineBootEnvironmentInventory {
   mint_machine_boot_inventory(host: "mtcollins1", boot_id: subject_boot as NonEmptyStr)
 }
 
-// ── 1. which boots qualify ─────────────────────────────────────────────────────────────────────
-
 data ram_only_mounts: String = "rootfs / rootfs rw 0 0\nproc /proc proc rw,nosuid,nodev,noexec 0 0\nsysfs /sys sysfs rw,nosuid,nodev,noexec 0 0\ndevtmpfs /dev devtmpfs rw,nosuid,size=4096k 0 0\ntmpfs /run tmpfs rw,nosuid,nodev,mode=755 0 0\ncgroup2 /sys/fs/cgroup cgroup2 rw,nosuid,nodev,noexec 0 0\nefivarfs /sys/firmware/efi/efivars efivarfs ro,nosuid,nodev,noexec 0 0\n/dev/sr0 /media/boot iso9660 ro,relatime 0 0\n"
 
 test fn a_boot_whose_writable_mounts_are_all_memory_backed_is_ram_only() -> Bool {
@@ -74,8 +69,6 @@ test fn a_boot_whose_writable_mounts_are_all_memory_backed_is_ram_only() -> Bool
   }
 }
 
-// THE PARSER'S ROSTER IS THE TYPE'S: every memory-only arm's wire name parses back to that arm, its persistence is
-// keeps-nothing (its row is cited), and no two arms share a wire name.
 test fn every_memory_only_filesystem_round_trips_through_the_parser_and_keeps_nothing() -> Bool {
   let names = linux_memory_only_filesystems |> map(f => linux_memory_only_filesystem_row(filesystem: f).mount_type as String)
   linux_memory_only_filesystems |> all(f => {
@@ -86,8 +79,6 @@ test fn every_memory_only_filesystem_round_trips_through_the_parser_and_keeps_no
     && names |> all(n => (names |> filter(m => m == n)).length() == 1)
 }
 
-// RED: each writable persistent mount refuses on its own, beside an otherwise RAM-only table -- a disk, firmware
-// NVRAM left writable, an overlay whose upper layer is unread.
 test fn a_writable_disk_nvram_or_overlay_mount_refuses() -> Bool {
   [
     ["/dev/nvme0n1p2 /var ext4 rw,relatime 0 0", "/var", "ext4"],
@@ -124,7 +115,6 @@ test fn a_ram_only_observed_boot_is_admitted_as_exactly_that_boot() -> Bool {
   }
 }
 
-// RED: an unobserved boot, and an observed boot with a disk, are never environments.
 test fn an_unobserved_boot_or_a_boot_with_a_disk_is_not_admitted() -> Bool {
   let unobserved = match admit_machine_boot_inventory(boot: CurrentBootUnobserved { cause: "no transport" }, mounts: linux_proc_mounts_parse(proc_mounts: ram_only_mounts)) {
     MachineBootRefused { cause: _ } => true
@@ -137,10 +127,6 @@ test fn an_unobserved_boot_or_a_boot_with_a_disk_is_not_admitted() -> Bool {
   unobserved && disk
 }
 
-// ── 2. what ends it ────────────────────────────────────────────────────────────────────────────
-
-// The manager powers the host off on BOTH ends of the unit, and the attempt that does not end its boot carries
-// neither directive.
 test fn a_listener_that_ends_the_boot_carries_both_manager_actions_and_no_other_does() -> Bool {
   let ends = match host_unit_listener_wait(listener_unit: "gunbc-qualification-q-1.service" as NonEmptyStr, user: "gunbc-runner" as NonEmptyStr, root: "/opt/actions-runner/slots/q-1" as NonEmptyStr, lifetime: ListenerEndsTheBoot) {
     HostUnitListenerReady { wait: w } => argv_words(command: w.command)
@@ -153,8 +139,6 @@ test fn a_listener_that_ends_the_boot_carries_both_manager_actions_and_no_other_
   (ends |> any(w => w == "--property=SuccessAction=poweroff")) && (ends |> any(w => w == "--property=FailureAction=poweroff"))
     && count(own) > 0 && !(own |> any(w => string_contains(s: w, pattern: "Action=")))
 }
-
-// ── 3. who says it ended ───────────────────────────────────────────────────────────────────────
 
 test fn the_boot_reads_present_only_while_the_chassis_is_on_with_the_subject_boot() -> Bool {
   let inv = fixture_machine_boot()
@@ -174,8 +158,6 @@ test fn the_boot_reads_present_only_while_the_chassis_is_on_with_the_subject_boo
   present && off && rebooted
 }
 
-// RED: no reading is guessed. An unread chassis, an undecodable one, a powered chassis whose boot is unread, and a
-// boot read on another host are each unreadable.
 test fn an_unread_chassis_or_boot_or_a_foreign_host_is_unreadable() -> Bool {
   let inv = fixture_machine_boot()
   let on = ChassisPowerRead { power_on: true }
@@ -190,8 +172,6 @@ test fn an_unread_chassis_or_boot_or_a_foreign_host_is_unreadable() -> Bool {
     _ => false
   })
 }
-
-// ── the fold over a machine boot ───────────────────────────────────────────────────────────────
 
 fn fixture_subject() -> RunnerAttemptSubject<NonEmptyStr> {
   RunnerAttemptSubject {
@@ -222,7 +202,6 @@ fn admitted_source() -> RunnerEvidenceSource {
   }
 }
 
-// The destroyer is the subject boot's manager (pid 1); the observer is a process on the controller's boot.
 fn machine_teardown(
   before: RunnerResourceReading, after: RunnerResourceReading,
   observer: ProcessIdentity, destroyer: ProcessIdentity, source: RunnerEvidenceSource,
@@ -244,7 +223,6 @@ fn machine_teardown(
 fn controller() -> ProcessIdentity { ProcessIdentity { boot_id: controller_boot as NonEmptyStr, pid: 4242, start_time: "500" } }
 fn subject_manager() -> ProcessIdentity { ProcessIdentity { boot_id: subject_boot as NonEmptyStr, pid: 1, start_time: "1" } }
 
-// Positive control: present before, powered off after, observed off the machine through the admitted instrument.
 test fn a_boot_seen_on_then_powered_off_by_its_own_manager_is_torn_down() -> Bool {
   match machine_teardown(before: RunnerResourcePresent, after: RunnerResourceAbsent, observer: controller(), destroyer: subject_manager(), source: admitted_source()) {
     RunnerTeardownProduced { receipt: _ } => true
@@ -252,7 +230,6 @@ test fn a_boot_seen_on_then_powered_off_by_its_own_manager_is_torn_down() -> Boo
   }
 }
 
-// RED: the boot still running after the teardown survived it.
 test fn a_boot_still_running_after_the_teardown_survived() -> Bool {
   match machine_teardown(before: RunnerResourcePresent, after: RunnerResourcePresent, observer: controller(), destroyer: subject_manager(), source: admitted_source()) {
     RunnerTeardownRefused { cause: TeardownResourceSurvived { resource: RunnerMachineBoot } } => true
@@ -260,7 +237,6 @@ test fn a_boot_still_running_after_the_teardown_survived() -> Bool {
   }
 }
 
-// RED: a boot never seen running cannot be reported torn down.
 test fn a_boot_never_seen_running_is_a_missing_positive_control() -> Bool {
   match machine_teardown(before: RunnerResourceAbsent, after: RunnerResourceAbsent, observer: controller(), destroyer: subject_manager(), source: admitted_source()) {
     RunnerTeardownRefused { cause: TeardownPositiveControlMissing { resource: RunnerMachineBoot } } => true
@@ -268,7 +244,6 @@ test fn a_boot_never_seen_running_is_a_missing_positive_control() -> Bool {
   }
 }
 
-// RED: ANY process on the subject boot is inside the environment, not only the destroyer.
 test fn an_observer_on_the_subject_boot_is_inside_the_environment() -> Bool {
   let on_boot = ProcessIdentity { boot_id: subject_boot as NonEmptyStr, pid: 777, start_time: "40" }
   match machine_teardown(before: RunnerResourcePresent, after: RunnerResourceAbsent, observer: on_boot, destroyer: subject_manager(), source: admitted_source()) {
@@ -277,7 +252,6 @@ test fn an_observer_on_the_subject_boot_is_inside_the_environment() -> Bool {
   }
 }
 
-// RED: a reading from any instrument other than the chassis-and-boot reading does not carry the physics.
 test fn a_reading_from_another_instrument_is_not_admitted() -> Bool {
   match machine_teardown(before: RunnerResourcePresent, after: RunnerResourceAbsent, observer: controller(), destroyer: subject_manager(),
     source: bmc_source(producer_module: "gunbc.runner.runner_lost_boot_sweep_run", producer_decl: "lost_boot_observe_current_boot")) {
@@ -286,7 +260,6 @@ test fn a_reading_from_another_instrument_is_not_admitted() -> Bool {
   }
 }
 
-// RED: a destroyer on another boot did not end this one.
 test fn a_destroyer_on_another_boot_is_a_boot_mismatch() -> Bool {
   let elsewhere = ProcessIdentity { boot_id: next_boot as NonEmptyStr, pid: 1, start_time: "1" }
   match machine_teardown(before: RunnerResourcePresent, after: RunnerResourceAbsent, observer: controller(), destroyer: elsewhere, source: admitted_source()) {
@@ -295,7 +268,6 @@ test fn a_destroyer_on_another_boot_is_a_boot_mismatch() -> Bool {
   }
 }
 
-// RED: an unreadable after-reading refuses rather than passing.
 test fn an_unreadable_after_reading_refuses() -> Bool {
   match machine_teardown(before: RunnerResourcePresent, after: RunnerResourceUnreadable { cause: "BMC timed out" }, observer: controller(), destroyer: subject_manager(), source: admitted_source()) {
     RunnerTeardownRefused { cause: TeardownResourceUnreadable { resource: RunnerMachineBoot, cause: _ } } => true

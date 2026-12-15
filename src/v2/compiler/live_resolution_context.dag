@@ -21,27 +21,6 @@ import v2.std.namespace_alias { AliasBindingRow }
 import v2.std.qualified_name { QualifiedName, qualified_name_owning_module, qualified_name_to_dotted_string }
 import v2.std.resolution_policy { NameResolutionPolicy }
 
-// THE LIVE-TREE RESOLUTION CONTEXT: the one ResolutionContext a caller whose subject is the tree
-// itself (not a fixture population) resolves its citations in. It is built from exactly the modules
-// the caller names, each reached by one lookup in `by_name` (module name to the read that declares
-// it) and one normalize, never from a corpus-wide pass. `by_name` is a PARAMETER: where the reads
-// come from stays the caller's fact, so this module imports no layout and no reader, and every step
-// here is pure. A module absent from `by_name`, or whose read does not normalize, is simply not in
-// `roots`, which is what makes the resolver answer ModuleAbsent for it
-// (v2.std.decl_ref_resolution: the arm is decided by the ingest's own module roots).
-//
-// ONE RE-EXPORT HOP. A cited module that only imports a name (a relay) declares nothing: the resolver
-// answers for the name under its HOME, which is an import target of the relay. So after the named
-// targets, the home of each import that binds a name in `names` (the declaration names the caller cites)
-// is loaded too, once and not transitively: a chain
-// of relays longer than one hop is a module absent from the roots, which the resolver already
-// answers as ModuleAbsent rather than a wrong resolution.
-//
-// THE STEPS ARE EXPOSED because a caller that READS its modules (v2.cli.reference_check) learns the hop
-// homes only after the targets normalize: it loads the targets, asks live_context_hop_homes, reads
-// those modules itself, loads them and finishes. The reads stay in the caller, outside any closure
-// here; live_resolution_context is the same steps for a caller holding every read up front.
-
 type LiveContextLoad {
   roots: FreeMonoid<NormalizedTree>
   index: SourceRootIndex
@@ -105,7 +84,6 @@ fn live_context_load_unattempted(
   }
 }
 
-// Every module in `modules` loaded into `load` from `by_name`, in order.
 fn live_context_load_modules(
   load: LiveContextLoad,
   by_name: Map<String, DagSourceReadWitness>,
@@ -132,13 +110,6 @@ fn live_context_hop_home(acc: List<String>, row: AliasBindingRow, homes: FreeMon
   }
 }
 
-// THE ONE HOP OVER ONE SET OF ROOTS: the home module of each import that binds a cited name, for
-// exactly these roots. THE PASS IS A PURE FUNCTION OF (root, names) — the homes it returns for a root
-// it has already been asked about are the homes it returned the first time, and the caller that read
-// and loaded those already holds them (`cited_targets_read` dedups by standing, `live_context_load_target`
-// by `attempted`). So a caller whose load GREW since its last pass asks this over the growth, and the
-// union of homes is unchanged: the earlier pass's homes are already in the load, and the new roots'
-// homes are the only ones the wider pass could still contribute.
 fn live_context_hop_homes_over(roots: FreeMonoid<NormalizedTree>, names: Map<String, Bool>) -> List<String> {
   let no_homes: List<String> = []
   fold_list(
@@ -159,15 +130,10 @@ fn live_context_hop_homes_over(roots: FreeMonoid<NormalizedTree>, names: Map<Str
   )
 }
 
-// THE HOP HOMES of the loaded roots: the home module of each import that binds a cited name.
 fn live_context_hop_homes(load: LiveContextLoad, names: Map<String, Bool>) -> List<String> {
   live_context_hop_homes_over(roots: load.roots, names: names)
 }
 
-// THE ROOTS A LOAD ADDED past a size its caller observed. `live_context_load_modules` appends each root
-// it normalizes, in order, and appends NOTHING for a module that refused — so the roots one load added
-// are exactly the tail past the length the load had before it. Naming the delta by its position costs
-// one walk of the prefix; no per-root projection is re-run to discover it.
 fn live_context_roots_after(load: LiveContextLoad, already: Int) -> FreeMonoid<NormalizedTree> {
   roots_after(xs: load.roots, remaining: already)
 }

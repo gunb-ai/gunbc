@@ -75,20 +75,6 @@ import gunbc.required_ci_contract_epoch { required_ci_context_name }
 import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, GeneratedArtifactProduction, artifact_always_valid }
 import gunbc.generated_artifact { DesignArtifact }
 
-// THE DOCUMENT CARRIES RULES, NOT THEIR HISTORY. A dated operator ruling is cited by its
-// gunbc.design_ruling row -- `ruling(r:)` renders the row's own reference -- and the row keeps
-// when and on whose words; the rule itself is stated only here.
-//
-// THE CLAIMS ARE gunbc.design_argument ROWS. A section's heading, its bold lead sentence and its
-// citation line are rendered from the row (`claim_section`), and a cross-reference to another
-// section is rendered from that row's title (`see`), so a claim is worded once and a section is
-// cited by symbol. The prose below each lead explains the claim; it never restates it differently.
-// Sections carry no numbers: reading order is presentation, and the argument graph is checked on
-// its premises in gunbc.design_argument.
-
-// THE HEADINGS OF THE PARTS THAT ARE NOT CLAIMS, named once. A claim's heading is its row's title;
-// these four parts have no row, so a consumer that names them (gunbc.contributor_onboarding_path's
-// reading order) imports the heading rather than spelling it.
 data purpose_heading: String = "Purpose"
 data worked_examples_heading: String = "Worked examples"
 data ci_contract_heading: String = "Reference: building and checks"
@@ -100,17 +86,6 @@ fn ruling(r: DesignRuling) -> String {
   concat("(ruling ", concat(documentary_ref_symbol_text(reference: r.reference), ")"))
 }
 
-// The operator rulings this document NAMES by symbol, DERIVED rather than listed. A ruling is cited
-// exactly when its own `ruling(r:)` row actually renders into the document, so this reads the cited
-// set back out of the rendered bytes. That makes the paragraphs the single authority: a citing
-// paragraph (`ruling(r: X)`) is the one and only edit, and the inventory cannot fork it. This is the
-// document's citation inventory and the single authority for the population the resolver/render
-// witness checks (gunbc.documentary_refs generated_document_declaration_refs). It is deliberately NOT
-// the whole ledger: gunbc.design_ruling design_rulings() grows without bound and is loaded apart from
-// this document (DESIGN.md: "dated operator rulings ... cited below by symbol"), so it is filtered
-// only to name each ruling's `reference` back out of the render -- the subset returned is exactly what
-// the document cites. A ruling named by a paragraph whose declaration is then renamed or deleted
-// fails to resolve or render in gunbc.documentary_refs_witness.
 fn document_cited_rulings() -> List<DesignRuling> {
   let rendered = expected_design_md()
   filter(
@@ -156,8 +131,6 @@ fn preamble_blocks() -> List<MarkdownBlock> {
     hr(),
   ]
 }
-
-// ── Purpose and method ──────────────────────────────────────────────────────────────────────────
 
 fn purpose_blocks() -> List<MarkdownBlock> {
   [
@@ -227,8 +200,6 @@ fn method_blocks() -> List<MarkdownBlock> {
   ], bs => bs)
 }
 
-// ── Worked examples ─────────────────────────────────────────────────────────────────────────────
-
 fn worked_examples_blocks() -> List<MarkdownBlock> {
   [
     h2(text: worked_examples_heading),
@@ -288,8 +259,6 @@ fn worked_examples_blocks() -> List<MarkdownBlock> {
   ]
 }
 
-// ── Meaning and authority ───────────────────────────────────────────────────────────────────────
-
 fn meaning_blocks() -> List<MarkdownBlock> {
   concat([h2(text: "Meaning and authority")], flat_map([
     claim_section(r: minimize_redundancy, body: [
@@ -329,8 +298,6 @@ fn meaning_blocks() -> List<MarkdownBlock> {
   ], bs => bs))
 }
 
-// ── Facts and evidence ──────────────────────────────────────────────────────────────────────────
-
 fn facts_blocks() -> List<MarkdownBlock> {
   concat([h2(text: "Facts and evidence")], flat_map([
     claim_section(r: external_upstreams, body: [
@@ -349,8 +316,6 @@ fn facts_blocks() -> List<MarkdownBlock> {
     ]),
   ], bs => bs))
 }
-
-// ── Representation and checking ─────────────────────────────────────────────────────────────────
 
 fn representation_blocks() -> List<MarkdownBlock> {
   concat([h2(text: "Representation and checking")], flat_map([
@@ -371,8 +336,6 @@ fn representation_blocks() -> List<MarkdownBlock> {
     ]),
   ], bs => bs))
 }
-
-// ── Composition and execution ───────────────────────────────────────────────────────────────────
 
 fn composition_blocks() -> List<MarkdownBlock> {
   concat([h2(text: "Composition and execution")], flat_map([
@@ -399,8 +362,6 @@ fn composition_blocks() -> List<MarkdownBlock> {
     ]),
   ], bs => bs))
 }
-
-// ── Guarantees ──────────────────────────────────────────────────────────────────────────────────
 
 fn guarantees_blocks() -> List<MarkdownBlock> {
   concat([h2(text: "Guarantees")], flat_map([
@@ -448,8 +409,6 @@ fn guarantees_blocks() -> List<MarkdownBlock> {
     ]),
   ], bs => bs))
 }
-
-// ── Changing the system ─────────────────────────────────────────────────────────────────────────
 
 fn changing_blocks() -> List<MarkdownBlock> {
   concat([h2(text: "Changing the system")], flat_map([
@@ -562,8 +521,6 @@ fn changing_blocks() -> List<MarkdownBlock> {
   ], bs => bs))
 }
 
-// ── Self-hosting ────────────────────────────────────────────────────────────────────────────────
-
 fn self_hosting_blocks() -> List<MarkdownBlock> {
   concat([h2(text: "The method applied to the compiler")], claim_section(r: self_hosting, body: [
     p(text: concat("The compiler is a pure transform, analyzable by its own lenses. The `.dag` graph is the truth and Rust is one realization — a seed that shrinks toward zero. v2 emits its own sources, proven **by execution**: the emitted module compiles and holds its own `.dag` contract on a discriminating corpus ", concat(ruling(r: v2_better_than_the_seed), ". The seed is a regression oracle, never a specification: a divergence is either a *v2 regression* (a defect) or a *seed defect* v2 does not carry forward and records as a correction. The seed reading something one way is evidence of what v2 must not lose, never by itself why v2 reads it that way — so neither a byte-identical fixed point nor behavioral equivalence is the goal; both would cement the seed's warts."))),
@@ -572,11 +529,6 @@ fn self_hosting_blocks() -> List<MarkdownBlock> {
   ]))
 }
 
-// ── Reference ───────────────────────────────────────────────────────────────────────────────────
-// Not part of the argument: rosters and the operational contract, rendered from their carriers.
-
-// A DOMAIN RENDERS AS ITS OWN SUBSECTION, NOT ONE BULLET. The row is a record -- what the domain
-// owns, what it deliberately leaves to a neighbour, and its homes grouped by what they do.
 fn conformance_home_group_item(g: ConformanceHomeGroup) -> MarkdownListItem {
   li_blocks(blocks: [
     p(text: join(["**", g.label, "** — ", g.purpose], "")),
@@ -612,8 +564,6 @@ fn conformance_reference_blocks() -> List<MarkdownBlock> {
   ], flat_map(conformance_domains, d => conformance_domain_section(d: d)))
 }
 
-// THE CI CONTRACT. A ruling whose subject is the job roster or the gate governs this function
-// (gunbc.design_ruling DesignRuling governs), which is why it has a stable name.
 fn ci_contract_blocks() -> List<MarkdownBlock> {
   [
     h2(text: ci_contract_heading),

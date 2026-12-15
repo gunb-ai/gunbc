@@ -28,58 +28,6 @@ import v2.std.text { String }
 import extdeps.communication.medium { Lossless, Medium }
 
 
-// MODULES ARE ACQUIRED BY DEMAND, ONE EXACT READ PER REQUESTED MODULE (source layout authority R9).
-// The compiler starts from an entry module, parses it, takes every module its imports and qualified
-// references name, resolves each name to a file through the storage layout, reads that file, and
-// repeats. The closure is whatever was requested: no directory is walked, no file is read that a
-// request did not name, and a file that is malformed but not requested changes neither the verdict
-// nor the read set. Whole-population jobs (the layout check, the population parse) are explicit
-// enumerations of the layout; they are never a side effect of compiling one entry.
-//
-// WHAT IS REQUESTABLE. An import names a module exactly. A qualified reference of two or more
-// spine segments (the QualifiedName list, not a string split on `.`) names a module and a member,
-// split by the storage lookup's longest-prefix probe. A String literal is never a module reference:
-// its payload is one interned atom even when the lexeme contains dots, so identity strings and
-// DeclarationRef.module_path data do not drive acquisition. A BARE NAME IS NOT REQUESTABLE (R1):
-// nothing here derives a module from one, so a bare name that no import
-// or local declaration binds reaches the resolver unbound and refuses there, naming the spelling.
-// A qualified spelling that names no module requests nothing -- it may be a member access on a
-// local, which the resolver judges -- while an import or entry that names no module refuses at once.
-//
-// A SPELLING WHOSE HEAD A VISIBLE BINDER BINDS IS A PROJECTION, NOT A MODULE REFERENCE, AND IS NEVER PROBED.
-// `x.y` with `x` a parameter, a `let` binder or a module-level value is a field projection off `x`; reading
-// `<root>/x/y.dag` for it would make the verdict depend on a file the program does not mention, so an
-// unrelated or malformed same-named module could change what a program means. Whether a head is bound is
-// decided from the lexical frames at the site (v2.compiler.lexical_scope), the producer resolution reads
-// too, never from the spelling's shape. THERE ARE THREE ANSWERS, NOT TWO. A head a decided binder binds (an
-// Arrow parameter, a `let` binder, a loop carrier, a module-level value) is a projection. A head nothing
-// binds is a candidate. A head a match arm's pattern atom or an import MAY bind is undecided: whether the atom
-// binds or names a payload constructor, and whether the import names a value, needs the resolution namespace,
-// which does not exist until this module has acquired what a program names. An undecided head requests
-// nothing, because the cost of guessing is not symmetric: probing for a name resolution binds as a value
-// reads a file the program never mentions and, for a requester whose tree may not import the probed one, denies
-// a valid program. What not requesting costs is a refusal, not a wrong answer: a spelling that did need its
-// module and got none is unbound at resolution and refuses there, naming the spelling.
-//
-// THE DECISIONS ARE v2.compiler.source_authority's, THE READS ARE THIS MODULE'S. That module owns the
-// pure decisions (which file a name is stored at, the prefix order, the tri-state probe, the
-// cross-tree direction, the `module` line agreement); this module drives them through the filesystem
-// handler it is bound to, so the read set is exactly the probes the decisions asked for. A probe that
-// finds the file absent is not a read of any module and falls back to a shorter prefix; a probe that
-// finds the file unreadable refuses the request and never falls back (gunbc.design_argument::fail_closed). Under the
-// storage rule every module file is `<name>.dag` and every directory is a bare segment, so a probe
-// never walks THROUGH a file: a not-a-directory answer is a real anomaly of the tree and refuses
-// with the host's kind named, never an absence.
-//
-// ONE FRONT-END PASS PER MEMBER FOR ITS REQUESTS, AND WHY IT IS NOT THE LAST. A qualified reference is
-// only visible once the module is lowered (the retired parse-tree walker missed postfix call
-// sites), so each acquired member is tokenized, parsed and normalized here to read its requests with
-// an isolated occurrence allocator. The emission phase then parses the closure again with the
-// ingest-wide allocator that keeps projected occurrence identities from colliding across files
-// (v2.compiler.self_host.closure_emission ClosureIngest). That second pass is inherent -- the final
-// allocator's seed is the end of the last file's ids, which is unknown until every member is read --
-// and the work is bounded by the closure, where the retired route paid it for the whole tree.
-
 type SourceRootBinding {
   tree: SourceRootRef
   host_directory: String
@@ -98,8 +46,6 @@ type AcquisitionRequest {
   kind: AcquisitionKind
 }
 
-// `test_markers` is the declaration names carrying the authored `test` marker, read from the member's
-// own normalized tree (v2.compiler.normalize test_markers). Discovery receives them as supplied values.
 type AcquiredModule {
   name: String
   file: ModuleFileRef
@@ -110,17 +56,10 @@ type AcquiredModule {
   origin: AcquiredOrigin
 }
 
-// WHERE A MEMBER'S BYTES CAME FROM. A member read from its file is the ordinary case. A derived
-// roster (v2.compiler.source_authority derived_roster_module) has NO file: its bytes are rendered
-// from its sibling modules, and `inputs` is the key of every sibling file the derivation depended on,
-// in sorted stem order. That is what lets the exactness verdict (R9) hold for it: a derivation input
-// is a read the closure owes, and the roster's own storage key is never read -- a file there refuses.
 type AcquiredOrigin
   = AcquiredFromFile
   | AcquiredDerivedRoster { inputs: List<String> }
 
-// Why a derived roster could not be contributed. Every arm is located on the roster module it was
-// requested as; none of them narrows the roster to the siblings that could be read.
 type DerivedRosterRefusal
   = DerivedRosterOccupied { file: ModuleFileRef }
   | DerivedRosterProbeRefused { file: ModuleFileRef, cause: String }
@@ -141,9 +80,6 @@ type AcquisitionRefusal
   | AcquisitionMemberIdentityDisagrees { module: String, file: ModuleFileRef, declared: String }
   | AcquisitionDerivedRosterRefused { module: String, refusal: DerivedRosterRefusal }
 
-// The receipt: `reads` is the key of every file whose content was read, in the order read. Probes
-// that found a file absent are not in it -- they read no module -- and are carried as `absent_probes`
-// so the lookup's work is countable beside its reads.
 type Acquisition
   = AcquisitionComplete { entries: List<String>, modules: List<AcquiredModule>, reads: List<String>, absent_probes: Int }
   | AcquisitionRefused { refusal: AcquisitionRefusal, reads: List<String> }
@@ -157,21 +93,10 @@ type AcquisitionEnv {
   depth: AcquisitionDepth
 }
 
-// WHAT A CLOSURE MEMBER IS ASKED TO REQUEST. The compiler's closure is the full front end of every member (normalize,
-// reference sites, imported members, qualified references). A consumer whose question is only the IMPORT graph
-// (is there an import path from A to B; the import graph's one structural law is acyclicity, gunbc.design_argument::single_authority) needs the
-// parse and the module's import rows: nothing normalized, no reference site collected.
 type AcquisitionDepth
   = AcquireFullClosure
   | AcquireImportClosure
 
-// The pending requests are a stack (a member's requests are pushed in front), so a push costs the
-// size of the push and not of the queue. `known` is the modules already acquired and `absent` the
-// file keys already probed absent. `held` is every roster sibling's file this acquisition read
-// (v2.compiler.source_authority derived_roster_sibling_of), sealed as read, by file key: a roster
-// derivation takes a sibling from here instead of reading it again, and a later request for a sibling a
-// derivation read is answered from here, so no file is read a second time. It holds siblings only, so
-// the closure's other members are not kept twice.
 type AcquisitionState {
   pending: List<AcquisitionRequest>
   modules: List<AcquiredModule>
@@ -191,8 +116,6 @@ type CandidateVerdict
   | CandidateDerived { module: String, file: ModuleFileRef, host_directory: String, content: String, rows: List<DerivedRowRead>, inputs: List<String> }
   | CandidateDerivedRefused { refusal: AcquisitionRefusal }
 
-// A row a roster derivation read and selected that is not yet a member: it is admitted, from these
-// bytes, before the roster itself.
 type DerivedRowRead {
   module: String
   file: ModuleFileRef
@@ -208,7 +131,6 @@ type AcquisitionStep
   = AcquisitionAdvanced { state: AcquisitionState }
   | AcquisitionStepRefused { refusal: AcquisitionRefusal, state: AcquisitionState }
 
-// What one member asks for, as module spellings.
 type MemberRequests {
   imports: List<String>
   members: List<String>
@@ -236,18 +158,10 @@ fn acquisition_host_directory(bindings: List<SourceRootBinding>, tree: SourceRoo
   }
 }
 
-// One exact read of one candidate file, answered as the lookup's tri-state. A host failure other
-// than not-found is a refusal of the file and never an absence.
 fn acquisition_probe(host_directory: String, file: ModuleFileRef) -> ModuleFileProbe {
   held_source_probe(read: acquisition_read_source(host_directory: host_directory, file: file))
 }
 
-// A FILE'S BYTES AS THIS ACQUISITION READ THEM. The type is sole_constructor and its one construction is
-// in acquisition_read_source, the read itself, so a value of it is the bytes of exactly `file` as read at
-// its host directory: bytes a caller did not read cannot be handed to a roster derivation as a sibling's
-// (a construction outside this module is refused, v2.compiler.infer infer_sole_constructor_diags). What
-// the seal cannot say is under which key a caller files it, so the derivation checks that too
-// (derived_roster_read_siblings).
 type HeldSourceRead sole_constructor {
   file: ModuleFileRef
   content: String
@@ -277,7 +191,6 @@ fn held_source_probe(read: HeldSourceProbe) -> ModuleFileProbe {
   }
 }
 
-// The state holding `read` when it is a roster sibling's file; any other read is not kept.
 fn acquisition_holding(state: AcquisitionState, layout: SourceStorageLayout, module: String, read: HeldSourceProbe) -> AcquisitionState {
   match read {
     HeldSourcePresent { read: held } =>
@@ -289,9 +202,6 @@ fn acquisition_holding(state: AcquisitionState, layout: SourceStorageLayout, mod
   }
 }
 
-// What the acquisition holds for `file`. A read is filed under its own file's key by this module, but the
-// state is an ordinary value a caller can assemble, so a read filed under another file's key is refused
-// where it is looked up and never consumed as that file's bytes.
 type HeldReadLookup
   = HeldReadFor { read: HeldSourceRead }
   | HeldReadNone
@@ -330,8 +240,6 @@ fn acquisition_request_exact(request: AcquisitionRequest) -> Bool {
   }
 }
 
-// An entry or an import names its module whole; a member or a qualified reference is split by
-// probing prefixes, longest first.
 fn acquisition_candidates(request: AcquisitionRequest) -> List<String> {
   if acquisition_request_exact(request: request) {
     [request.spelling]
@@ -368,7 +276,6 @@ fn acquisition_refused_lookup(state: AcquisitionState, lookup: ReferenceLookup) 
   CandidateLookup { state: state, verdict: CandidateRefusedBy { lookup: lookup } }
 }
 
-// A decided probe: resolved becomes a fresh read; every other arm is a refusal carried whole.
 fn acquisition_decided(state: AcquisitionState, directory: String, lookup: ReferenceLookup) -> CandidateLookup {
   match lookup {
     ReferenceResolved { module: module, member: _, file: file, content: content } =>
@@ -385,11 +292,6 @@ fn acquisition_decided(state: AcquisitionState, directory: String, lookup: Refer
   }
 }
 
-// ONE REQUEST'S LOOKUP. The next candidate comes from the pure decision (the layout's file for it
-// and the cross-tree direction, decided before any read). A candidate already acquired is decided
-// without a read, and one already probed absent is skipped without one, so no file is read twice and
-// no absence is probed twice. The cross-tree verdict precedes both shortcuts: a module acquired for a
-// v2 caller is still denied to a dag caller.
 fn acquisition_lookup(
   env: AcquisitionEnv,
   state: AcquisitionState,
@@ -421,16 +323,10 @@ fn acquisition_lookup(
   }
 }
 
-// One candidate probe is either settled (a verdict) or an absence that sends the lookup on to the
-// remaining candidates. The continuation is a VALUE the lookup acts on: this function does not call
-// the lookup back, so the lookup is the only recursion and the emitter's tail-call lowering covers
-// it (mutual recursion between effectful functions is not lowered).
 type CandidateProbe
   = CandidateProbeContinue { state: AcquisitionState, rest: List<String> }
   | CandidateProbeSettled { lookup: CandidateLookup }
 
-// A candidate the layout derives (a ledger's roster) is contributed by its derivation; every other
-// candidate is one exact read of its file.
 fn acquisition_candidate_probe(
   env: AcquisitionEnv,
   state: AcquisitionState,
@@ -499,8 +395,6 @@ fn acquisition_probe_candidate(
   }
 }
 
-// A module whose file a derivation already read is decided from those bytes and records no second read:
-// the read was recorded when the derivation made it.
 fn acquisition_decided_held(state: AcquisitionState, directory: String, lookup: ReferenceLookup) -> CandidateLookup {
   match lookup {
     ReferenceResolved { module: module, member: _, file: file, content: content } =>
@@ -509,20 +403,6 @@ fn acquisition_decided_held(state: AcquisitionState, directory: String, lookup: 
   }
 }
 
-// ---- contributing a derived roster ------------------------------------------------------------------
-//
-// THE ONE DIRECTORY A COMPILE LISTS, AND ONLY WHEN A REQUEST NAMES ITS ROSTER. A roster module has no
-// file (v2.compiler.source_authority derived_roster_module), so its request is answered by listing the
-// roster's own row directory, reading each sibling once, and rendering the roster from those bytes.
-// Nothing else is walked: a compile that names no roster lists no directory (R9). The storage path
-// is probed first and a file there REFUSES, located: it is never consumed (it may be stale against the
-// rows) and never overridden (two sources for one module). A directory that does not exist is the
-// roster being absent, and the lookup falls back to a shorter prefix exactly as for an absent file; any
-// other failed listing or read refuses rather than shortening the roster.
-//
-// A sibling the acquisition already read is taken from its sealed read (AcquisitionState held) and not
-// read again; any other sibling is read here, and its sealed read is held so a later request for it
-// reads nothing.
 fn acquisition_derive_refused(state: AcquisitionState, module: String, refusal: DerivedRosterRefusal) -> CandidateProbe {
   CandidateProbeSettled {
     lookup: CandidateLookup {
@@ -532,27 +412,15 @@ fn acquisition_derive_refused(state: AcquisitionState, module: String, refusal: 
   }
 }
 
-// The row directory of a roster, relative to its tree: the roster's storage path less its file name.
 fn derived_roster_relative_directory(file: ModuleFileRef) -> String {
   substring(s: file.relative_path, start: 0, end: string_length(s: file.relative_path) - string_length(s: concat("/", derived_roster_stem(), ".dag")))
 }
 
-// THE ONE DERIVATION, shared by the demand route and the population route: the storage path probed and
-// refused if a file occupies it, the row directory listed, every sibling's bytes taken from `held` or
-// read, the members selected and the roster rendered (v2.compiler.source_authority derived_roster_select
-// and derived_roster_text). The routes differ only in what they already hold and in what they do with
-// the result: a compile holds the sealed reads of the siblings it already read (AcquisitionState
-// held), a population job holds nothing; a compile records the reads this derivation made and admits
-// the selected rows from these bytes, a population job carries the roster as one member.
-// `held` is keyed by file key (v2.compiler.source_authority module_file_key), and every entry is a
-// HeldSourceRead, so the bytes a derivation takes from it are a read of that file and nothing else.
 type DerivedRosterDerivation
   = DerivedRosterDerived { content: String, inputs: List<String>, members: List<String>, siblings: List<DerivedSiblingRead> }
   | DerivedRosterAbsent
   | DerivedRosterDerivationRefused { refusal: DerivedRosterRefusal }
 
-// One sibling as the derivation holds it; `fresh` when this derivation read it, rather than taking it from
-// what the caller held.
 type DerivedSiblingRead {
   module: String
   read: HeldSourceRead
@@ -571,8 +439,6 @@ fn derived_sibling_stem(roster: StorageDerivedRoster, sibling: DerivedSiblingRea
   substring(s: sibling.module, start: string_length(s: roster.row_namespace) + 1, end: string_length(s: sibling.module))
 }
 
-// The reads are effects, so the walk over the stems is a self-recursion and not a fold: an effectful
-// call inside a lambda is not lowered by the emitter.
 fn derived_roster_read_siblings(
   roster: StorageDerivedRoster,
   roster_file: ModuleFileRef,
@@ -645,18 +511,12 @@ fn derived_roster_derive(roster: StorageDerivedRoster, file: ModuleFileRef, host
   }
 }
 
-// ---- the demand route's adapter ----
-
-// Every read the derivation made is a read of the closure, recorded once, and its sealed read is held so
-// a later request for that module reads nothing.
 fn acquisition_with_derivation_reads(state: AcquisitionState, siblings: List<DerivedSiblingRead>) -> AcquisitionState {
   fold_list(xs: siblings, empty: state, cons: fn(acc, s) {
     if s.fresh { acquisition_with_held(state: acquisition_with_read(state: acc, key: module_file_key(file: s.read.file)), read: s.read) } else { acc }
   })
 }
 
-// The selected rows no request has admitted yet: they are admitted from the derivation's bytes, before
-// the roster, so the roster's own imports of them read nothing.
 fn derived_rows_to_admit(state: AcquisitionState, roster: StorageDerivedRoster, siblings: List<DerivedSiblingRead>, members: List<String>) -> List<DerivedRowRead> {
   let selected = text_set_of(names: members)
   fold_list(xs: siblings, empty: [], cons: fn(acc, sibling) {
@@ -698,8 +558,6 @@ fn acquisition_derive_candidate(
   }
 }
 
-// THE ROW DIRECTORY'S DIRECT `.dag` CHILDREN, by stem, sorted: the siblings of a roster. A subdirectory's
-// modules are not siblings (they are rows of a deeper namespace), and the roster's own stem is not one.
 type DerivedRosterListing
   = DerivedRosterListed { stems: List<String> }
   | DerivedRosterListingAbsent
@@ -736,13 +594,6 @@ fn derived_roster_listed_stems(row_directory: String, paths: List<String>) -> Li
   })
 }
 
-// ---- reading what a member asks for -------------------------------------------------------------
-
-// A CODE-POSITION QUALIFIED NAME IS A SPINE OF TWO OR MORE SEGMENTS, not a string that happens to
-// contain dots. Flattening the spine and splitting the lexeme again treats a single interned
-// string-literal payload (`"test.claim.spark.foo"` as one atom) as a module reference, which is
-// how identity strings drove acquisition. A bare name (one segment) is not requestable (R1), even
-// when that segment's lexeme contains `.`.
 fn acquisition_qn_names_a_module(qn: QualifiedName) -> Bool {
   match qn {
     Empty => false
@@ -758,8 +609,6 @@ fn acquisition_import_texts(rows: List<Import>) -> List<String> {
   fold_list(xs: rows, empty: [], cons: fn(acc, row) { list_snoc_item(xs: acc, item: qualified_name_to_dotted_string(qn: row.target)) })
 }
 
-// A binding row whose module an import already names is covered by that import; the others (an alias
-// to a member of a module no import names) are requests of their own, split by prefix.
 fn acquisition_uncovered_binding_texts(tree: NormalizedTree, imported: List<String>) -> List<String> {
   let covered = text_set_of(names: imported)
   fold_list(xs: tree.import_bindings, empty: [], cons: fn(acc, row) {
@@ -771,12 +620,6 @@ fn acquisition_uncovered_binding_texts(tree: NormalizedTree, imported: List<Stri
   })
 }
 
-// A reference site's spelling, kept once per module, when the site can name a module at all. A one-segment
-// spelling is a bare name and is not requestable (R1). A spelling whose head an enclosing binder or a
-// module-level value declaration binds is a projection off that binder and names no module, so it requests
-// nothing: whether a spelling is a module reference is decided by the lexical frames at its site
-// (v2.compiler.lexical_scope, through v2.compiler.reference_site_collector), the same frames resolution reads,
-// and never by the spelling.
 fn acquisition_reference_texts(collection: ScopedReferenceSiteCollection) -> List<String> {
   fold_list(
     xs: collection.sites,
@@ -785,22 +628,6 @@ fn acquisition_reference_texts(collection: ScopedReferenceSiteCollection) -> Lis
   ).order
 }
 
-// Only a head nothing binds, or a head no VALUE binder could bind, is a candidate module reference. A head a
-// value binder binds is a projection; a head the walk could not classify (HeadBindingUndecided) might be one,
-// and probing storage for it could deny a valid program or read a file the program does not mention, so
-// neither of those requests anything or reads anything.
-// THE BINDING FACT, ALONE -- the position is deliberately NOT consulted here (tidy-ant-251's D3
-// ruling). Acquisition asks "could this head be a module's member?", which a value frame answers: an
-// unbound head is the only reading with no local explanation, so it is the only candidate. Reading the
-// POSITION here is what would widen acquisition: an imported qualified tag (`Choice.Yes` with Choice
-// imported) sits at a label position, and "non-value position => candidate" would make a head the tree
-// already says is undecided into a module request. The roster reads BOTH fields instead, because it
-// asks the different question "would importing this name be wrong?".
-//
-// The two consumers therefore never re-decide anything: each reads one fact that ONE authority issued,
-// and the claim that a non-value head still requests its module is carried by the head reading (a type
-// mention in a signature is not a value binder's name, so it reads unbound), not by a position arm --
-// which is why v2.test.claim.module_acquisition's binder-type and annotation positives stay green here.
 fn acquisition_head_is_candidate_module(head: SiteHeadBinding) -> Bool {
   match head {
     HeadLexicallyUnbound => true
@@ -836,9 +663,6 @@ fn acquisition_read_requests(
   }
 }
 
-// `T?` is sugar for the declaration std.optional.Optional, so a member that writes it OWES that declaration: the
-// site is promoted from a qualified reference (whose unknown module requests nothing) to an imported member (whose
-// unknown module refuses). An authored reference spelled the same is owed the same declaration.
 fn acquisition_sugar_member_texts(references: List<String>) -> List<String> {
   let sugar = qualified_name_to_dotted_string(qn: optional_declaration_identity())
   match list_find_first(xs: references, predicate: fn(t) { t == sugar }) {
@@ -847,10 +671,6 @@ fn acquisition_sugar_member_texts(references: List<String>) -> List<String> {
   }
 }
 
-// A list literal, a string-keyed map literal and a string template each lower to a reference to a declaration
-// the source never spells, so they OWE it the way `T?` does: every path the tree's generated heads name is an
-// imported member, whose unknown module refuses, and not a reference site, which requests nothing
-// (v2.compiler.generated_head_demand). Never an authored import and never an ambient built-in.
 fn acquisition_generated_head_member_texts(root: Node) -> List<String> {
   list_map(xs: generated_head_demand(root: root), f: fn(path) { qualified_name_to_dotted_string(qn: path) })
 }
@@ -886,16 +706,10 @@ fn acquisition_front_end(env: AcquisitionEnv, file: ModuleFileRef, content: Stri
   )
 }
 
-// WHETHER ONE MEMBER PARSES, and nothing retained of it: the verdict a streaming population parse
-// folds, carrying the cause and never the tree.
 type MemberParse
   = MemberParses
   | MemberParseRefused { cause: String, at: Optional<String> }
 
-// WHERE THE FATAL DIAGNOSTIC POINTS, as the census's `<line>:<byte column>` (v2.workflow.source_locus, the single
-// rendering authority). The parse stage already locates its refusal (a byte range in the interned file key);
-// the verdict used to keep only the reason, so a refused member was found by bisecting the population.
-// A diagnostic with no byte range is Absent (std.optional, the one absence authority), never a sentinel string.
 fn acquisition_refusal_at(d: NonEmptyDiagnostics, content: String) -> Optional<String> {
   match diagnostics_fatal(d: d).at {
     SourcePortLocus { anchor: _, file: _, extent: ByteRange { start: s, end: _ } } => optional_present(value: locus_at(starts: line_starts(text: content), offset: s))
@@ -911,17 +725,6 @@ fn acquisition_parse(env: AcquisitionEnv, file: ModuleFileRef, content: String) 
   }
 }
 
-// THE MARKED DECLARATIONS OF ONE MEMBER, read from its parse tree alone. A test is a declaration carrying the
-// authored `test` marker, and the marker channel (v2.compiler.test_marker_capture) is a pure reader over
-// the parse tree -- the same capture normalize runs beside lowering -- so the declarations a file marks do not
-// wait on lowering. That is what lets a job whose subject is every governed file ask this of a module
-// that cannot be lowered in isolation (a type declaring one variant twice
-// refuses ordinary normalization, v2.compiler.normalize), without a second reading of the marker and
-// without reading an unlowerable file as an unmarked one: a file that does not parse, or whose shell the
-// capture cannot read, is a refusal and never an empty list.
-//
-// Each declaration carries its authored content beside its name (test_marker_capture TestMarkedContent), so a
-// job that compares two readings of a file pairs what a claim says and not only what it is called.
 type AcquisitionMarkedDeclaration {
   name: String
   content: String
@@ -945,7 +748,6 @@ fn acquisition_test_markers(env: AcquisitionEnv, file: ModuleFileRef, content: S
   }
 }
 
-// The member's sites are collected ONCE: the totality check and the requests read the same collection.
 fn acquisition_sites_requests(
   front: AcquisitionFrontEnd,
   sites: ScopedReferenceSiteCollection,
@@ -959,9 +761,6 @@ fn acquisition_sites_requests(
   }
 }
 
-// The lookup admitted this file because its header read as the requested module; the admit asserts
-// the same thing of the FULL parse, so a file whose whole parse names another module is refused rather
-// than carried under the requested name.
 fn acquisition_identity_checked(front: AcquisitionFrontEnd, module: String, file: ModuleFileRef) -> AcquisitionMemberRead {
   match qualified_name_from_module_node(root: front.parse_root) {
     Rejected { diagnostics: d } =>
@@ -985,8 +784,6 @@ fn acquisition_identity_checked(front: AcquisitionFrontEnd, module: String, file
   }
 }
 
-// THE IMPORT-DEPTH MEMBER READ: parse only; the module line is checked exactly as the full read checks it, and the
-// requests are the import rows the full read already extracts (admission_from_module_root), never a second reader.
 fn acquisition_import_requests(env: AcquisitionEnv, module: String, file: ModuleFileRef, content: String) -> AcquisitionMemberRead {
   match acquisition_parsed(env: env, file: file, content: content) {
     Rejected { diagnostics: d } =>
@@ -1044,8 +841,6 @@ fn acquisition_member_request_list(module: String, tree: SourceRootRef, requests
   )
 }
 
-// ---- one step -----------------------------------------------------------------------------------
-
 fn acquisition_admitted(
   state: AcquisitionState,
   module: String,
@@ -1097,8 +892,6 @@ fn acquisition_admit(
   }
 }
 
-// An import, member or entry that names no module refuses; a qualified reference that names none
-// requests nothing, because whether it is a module reference at all is the resolver's decision.
 fn acquisition_unknown_step(state: AcquisitionState, request: AcquisitionRequest) -> AcquisitionStep {
   match request.kind {
     AcquireQualifiedReference => AcquisitionAdvanced { state: state }
@@ -1124,10 +917,6 @@ fn acquisition_verdict_step(env: AcquisitionEnv, request: AcquisitionRequest, lo
   }
 }
 
-// THE ROWS FIRST, THEN THE ROSTER. Each selected row the derivation read and no request has yet admitted
-// is admitted from the bytes the derivation read, so the roster's own imports of its rows find them
-// known and read nothing. A row that does not front-end refuses at the row, located, before the roster
-// is admitted.
 fn acquisition_admit_derived(
   env: AcquisitionEnv,
   state: AcquisitionState,
@@ -1203,22 +992,6 @@ fn acquisition_loop(env: AcquisitionEnv, state: AcquisitionState, entries: List<
   }
 }
 
-// The initial requests, one entry request per entry in the order given. An entry the layout cannot
-// derive a file for refuses the whole acquisition before any read, and so does an entry whose namespace
-// has no row in the declared layout (gunbc.source_layout_namespaces): the acquirer route used to ask
-// derivability alone, which let a compile ENTER a namespace the storage policy does not declare - the
-// finding named beside ruling gunbc.design_ruling cross_tree_admission_is_namespace_membership.
-//
-// WHY THE MEMBERSHIP ASK SITS HERE AND NOT IN THE IMPORT MODEL. An entry spelling names a module, so its
-// namespace is a namespace and the ask is decidable before any read. The import edge is charged inside
-// v2.std.cross_tree.import_model cross_tree_import_admitted, which this route reaches per PROBE: longest
-// first over the dotted prefixes of a reference (v2.compiler.source_authority reference_next_read_derived),
-// so the first probe of `product.y.projection_same_named_value` has namespace `product.y`, which is a
-// module, not a row. That path therefore SKIPS a rowless candidate rather than refusing it (stated at
-// v2.compiler.source_authority above storage_candidate_unstorable); charging a same-tree DENIAL there would
-// refuse ordinary qualified references, which is what a first attempt at this finding did and what the
-// v2-native-cli leg caught. The module-level fact for a same-tree import is enforced where the module is
-// known: bound_modules_admitted below refuses a module whose namespace has no row, naming the namespace.
 type AcquisitionEntries
   = AcquisitionEntriesDerived { requests: List<AcquisitionRequest> }
   | AcquisitionEntriesRefused { refusal: AcquisitionRefusal }
@@ -1262,9 +1035,6 @@ fn acquisition_start(env: AcquisitionEnv, entries: List<String>) -> Acquisition 
   }
 }
 
-// THE FRONT END, PREPARED ONCE: the dag grammar and lexical rules every acquisition and every
-// population job parses with. A grammar that does not prepare is a refusal carried whole, never a
-// front end that parses nothing.
 type AcquisitionEnvPrepared
   = AcquisitionEnvReady { env: AcquisitionEnv }
   | AcquisitionEnvUnprepared { diagnostics: NonEmptyDiagnostics }
@@ -1279,9 +1049,6 @@ fn acquisition_env(layout: SourceStorageLayout, bindings: List<SourceRootBinding
   }
 }
 
-// THE ENV OVER A PREPARED LEXER AND GRAMMAR: the one place the header production's tail is derived
-// from the grammar (v2.compiler.module_header module_header_tail), so it is carried once per run and
-// every env built through it holds the tail its own grammar gives.
 fn acquisition_env_over(
   layout: SourceStorageLayout,
   bindings: List<SourceRootBinding>,
@@ -1291,15 +1058,10 @@ fn acquisition_env_over(
   AcquisitionEnv { layout: layout, bindings: bindings, lex: lex, grammar: grammar, header_tail: module_header_tail(grammar: grammar), depth: AcquireFullClosure }
 }
 
-// The header reader over the env's prepared lexer and grammar: the one reading of a file's declared
-// module (v2.compiler.module_header), shared by the lookup's agreement check and the layout verb.
 fn acquisition_header_reader(env: AcquisitionEnv) -> ModuleHeaderReader {
   ModuleHeaderReader { lex: env.lex, grammar: env.grammar, tail: env.header_tail }
 }
 
-// THE DOOR: the closure of the entry modules under the layout, read through the bindings. One
-// acquisition for several entries shares its known and absent memos, so a module two entries both
-// reach is read once.
 fn acquire_closure_of(layout: SourceStorageLayout, bindings: List<SourceRootBinding>, entries: List<String>) -> Acquisition {
   match acquisition_env(layout: layout, bindings: bindings) {
     AcquisitionEnvUnprepared { diagnostics: d } => AcquisitionRefused { refusal: AcquisitionGrammarUnprepared { diagnostics: d }, reads: [] }
@@ -1307,7 +1069,6 @@ fn acquire_closure_of(layout: SourceStorageLayout, bindings: List<SourceRootBind
   }
 }
 
-// THE IMPORT-GRAPH DOOR: the closure of `entries` over IMPORT edges only, each member parsed and nothing more.
 fn acquire_import_closure_of(layout: SourceStorageLayout, bindings: List<SourceRootBinding>, entries: List<String>) -> Acquisition {
   match acquisition_env(layout: layout, bindings: bindings) {
     AcquisitionEnvUnprepared { diagnostics: d } => AcquisitionRefused { refusal: AcquisitionGrammarUnprepared { diagnostics: d }, reads: [] }
@@ -1324,29 +1085,11 @@ fn acquire_closure(layout: SourceStorageLayout, bindings: List<SourceRootBinding
   acquire_closure_of(layout: layout, bindings: bindings, entries: [entry])
 }
 
-// ---- the census door: a closure that records where it is blocked ------------------------------
-
-// THE CENSUS ACQUIRES THE SAME CLOSURE THE COMPILER DOES, BUT DOES NOT STOP AT A BLOCK. The compiler's
-// door (acquisition_loop) refuses at the first refusal, because a compiler cannot build past an
-// unreadable member. A census exists to report every such member, so this loop runs the SAME lookup
-// and the SAME verdict step and, where the step refuses at one member or one edge, records the
-// refusal and continues with the rest of the frontier. What a blocked member would have requested is
-// unobserved, and the result says so: CensusAcquisitionBlocked is "acquired this far; behind these,
-// unobserved", never a smaller population presented as closed.
-// CONSUMERS: v2.test.claim.census_scoped_acquisition over planted closures, and the emitted driver's
-// census-scoped verb (v2.compiler.source_root_eval), run by //gunbc/instruments:v2-native-census-scoped.
-// The refusal is carried WHOLE -- its arm is its meaning (R3); this door adds no classification of
-// its own beyond whether a refusal is local to one member, local to one edge, or ends the run.
-// The refusals local to one member, and only those: a member block cannot hold an edge's or a
-// run's refusal (gunbc.design_argument::fail_closed, unwritable). Each arm is the AcquisitionRefusal arm of the same name less
-// the module, which the block carries once.
 type CensusMemberRefusal
   = CensusMemberFrontEndRefused { file: ModuleFileRef, diagnostics: NonEmptyDiagnostics }
   | CensusMemberSitesUnreadable { file: ModuleFileRef }
   | CensusMemberIdentityDisagrees { file: ModuleFileRef, declared: String }
 
-// The three refusals local to one edge, and only those: an edge block cannot hold a member's or a
-// run's refusal (gunbc.design_argument::fail_closed). Each arm is the AcquisitionRefusal arm of the same name and fields.
 type CensusEdgeRefusal
   = CensusEdgeUnknownModule { request: AcquisitionRequest }
   | CensusEdgeLookupRefused { request: AcquisitionRequest, lookup: ReferenceLookup }
@@ -1356,12 +1099,8 @@ type CensusBlock
   = CensusMemberBlock {
       module: String
       refusal: CensusMemberRefusal
-      // The bytes the attempted read returned, so the census reports the member from the read
-      // acquisition made and never from a second one (R1).
       content: String
       host_directory: String
-      // Every request that reached this member, in arrival order. A diamond onto one malformed
-      // member is one block with two requesters, not two reads (R2).
       requesters: List<AcquisitionRequest>
     }
   | CensusEdgeBlock { refusal: CensusEdgeRefusal }
@@ -1379,17 +1118,11 @@ type CensusAcquisition
 
 type CensusAcquisitionState {
   state: AcquisitionState
-  // Blocked members by name, and every block, newest first (each block's requesters likewise newest
-  // first); census_acquisition_finished reverses both once. The map holds the block's ordinal in
-  // recording order, and block_count the number recorded, so a later requester reaches the one block
-  // it names at position block_count - 1 - ordinal from the head.
   blocked_members: Map<String, Int>
   blocks: List<CensusBlock>
   block_count: Int
 }
 
-// Which refusals are local. A refusal that is local to neither (grammar unprepared, entry
-// underivable) ends the census acquisition exactly as it ends the compiler's.
 type CensusBlockLocality
   = CensusBlockedMember { module: String, refusal: CensusMemberRefusal }
   | CensusBlockedEdge { refusal: CensusEdgeRefusal }
@@ -1446,9 +1179,6 @@ fn census_with_edge_block(acc: CensusAcquisitionState, state: AcquisitionState, 
   }
 }
 
-// The member is marked known so a later request reaches it through the lookup's known shortcut --
-// AFTER the lookup's cross-tree check, which therefore still denies a requester whose tree may not
-// import it (R2) -- and is attached to this block instead of being read again.
 fn census_with_member_block(
   acc: CensusAcquisitionState,
   state: AcquisitionState,
@@ -1477,7 +1207,6 @@ fn census_with_member_block(
   }
 }
 
-// A block in arrival order: its requesters were kept newest first.
 fn census_block_in_order(block: CensusBlock) -> CensusBlock {
   match block {
     CensusMemberBlock { module: m, refusal: r, content: c, host_directory: h, requesters: rs } =>
@@ -1501,8 +1230,6 @@ fn census_acquisition_finished(acc: CensusAcquisitionState, entries: List<String
   }
 }
 
-// ONE STEP OF THE CENSUS LOOP: the compiler's lookup, then either the attachment of a requester to a
-// member already blocked, or the compiler's verdict step with its refusal recorded.
 type CensusStep
   = CensusStepContinued { acc: CensusAcquisitionState }
   | CensusStepEnded { refusal: AcquisitionRefusal }
@@ -1518,9 +1245,6 @@ fn census_verdict_step(env: AcquisitionEnv, acc: CensusAcquisitionState, request
           match looked.verdict {
             CandidateFresh { module: _, file: _, host_directory: directory, content: content } =>
               CensusStepContinued { acc: census_with_member_block(acc: acc, state: stopped, module: m, refusal: member_refusal, content: content, host_directory: directory, request: request) }
-            // A member refusal is only produced by admitting a fresh candidate; any other verdict
-            // here is a step this loop does not understand, and it ends the run rather than
-            // recording a block without the read it came from.
             _ => CensusStepEnded { refusal: refusal }
           }
       }
@@ -1579,17 +1303,10 @@ fn acquire_census_closure_of(layout: SourceStorageLayout, bindings: List<SourceR
   }
 }
 
-// ---- the acquired set as the compiler's source ingest ----------------------------------------------
-
-// The host path an acquired member was read from. It is the artifact id and the artifact path of the
-// member's witness; the witness's compilation unit (what a diagnostic locus names) is the
-// root-relative module_file_key, so a located diagnostic does not depend on where the root is mounted.
 fn acquisition_module_path(module: AcquiredModule) -> String {
   source_root_child_path(directory: module.host_directory, name: module.file.relative_path)
 }
 
-// THE ONE SPELLING OF A MEMBER'S FILE IN A LOCUS: the witness's compilation unit, and so the key every
-// file-refusal index and every consumer that joins a path to a located diagnostic uses.
 fn acquisition_compilation_unit(file: ModuleFileRef) -> Symbol {
   symbol_intern_lexeme(lexeme: module_file_key(file: file))
 }
@@ -1598,11 +1315,6 @@ fn acquisition_witness(module: AcquiredModule) -> DagSourceReadWitness {
   acquisition_read_witness(file: module.file, host_directory: module.host_directory, content: module.content)
 }
 
-// ONE WITNESS SHAPE FOR EVERY READ THE ACQUIRER MADE, admitted or blocked: the path is the host path
-// the bytes came from, and the bytes are the ones read, so a census reporting a blocked member reports
-// it from acquisition's read and never from a second one. The COMPILATION UNIT is the root-relative
-// source identity (module_file_key), not the host path, so a located diagnostic names the same file
-// whatever directory the root is mounted at.
 fn acquisition_read_witness(file: ModuleFileRef, host_directory: String, content: String) -> DagSourceReadWitness {
   let path = source_root_child_path(directory: host_directory, name: file.relative_path)
   DagSourceReadWitness {
@@ -1613,8 +1325,6 @@ fn acquisition_read_witness(file: ModuleFileRef, host_directory: String, content
   }
 }
 
-// `pending` is consumed from the back so the result keeps the acquisition's order with one cons per
-// member.
 fn acquisition_ingest_go(pending: List<AcquiredModule>, acc: SourceRootIngest) -> SourceRootIngest {
   match list_head(xs: pending) {
     Absent => acc
@@ -1623,15 +1333,10 @@ fn acquisition_ingest_go(pending: List<AcquiredModule>, acc: SourceRootIngest) -
   }
 }
 
-// The acquired members as the ingest the later stages read: exactly the modules requested, each
-// carrying the bytes the acquirer read.
 fn acquisition_ingest(modules: List<AcquiredModule>) -> SourceRootIngest {
   acquisition_ingest_go(pending: list_reverse(xs: modules), acc: Empty)
 }
 
-// THE CENSUS INGEST: the admitted members, then every blocked member's own read, each exactly once.
-// A blocked member enters the census so its front-end refusal is reported as a row; an edge block
-// read nothing and enters nothing -- it is reported from the acquisition, not from the ingest.
 fn census_block_witness(block: CensusBlock) -> Optional<DagSourceReadWitness> {
   match block {
     CensusEdgeBlock { refusal: _ } => optional_absent()
@@ -1647,8 +1352,6 @@ fn census_block_witness(block: CensusBlock) -> Optional<DagSourceReadWitness> {
   }
 }
 
-// Built by cons from the back: the blocked reads in block order, then the acquired members consed
-// in front of them by acquisition_ingest_go.
 fn census_acquisition_ingest(modules: List<AcquiredModule>, blocks: List<CensusBlock>) -> SourceRootIngest {
   acquisition_ingest_go(
     pending: list_reverse(xs: modules),
@@ -1665,23 +1368,6 @@ fn census_acquisition_ingest(modules: List<AcquiredModule>, blocks: List<CensusB
   )
 }
 
-// ---- the read set is the requested closure, exactly (R9) ---------------------------------------------
-//
-// A pure verdict over a completed acquisition's receipt. The requested set is recomputed from the
-// entries and from the requests each acquired member recorded, independently of the probes that
-// produced the reads, and the two are compared at identity grain: every read names a member of the
-// closure, no file is read twice, every member was read, every member is REACHED from the entries along
-// the requests, and every exact request (an entry or an import) names a member. A qualified reference
-// that names no module is not an exact request; it was never owed a read.
-//
-// REACHED, NOT NAMED. A member that some other member's request names is requested only if the module
-// making that request is itself requested; a union over every member's requests would certify a cycle
-// no entry reaches (A requests B and B requests A), a module that requests itself, and a chain whose only
-// head is unreachable. The set is therefore a traversal rooted at the entries. A request selects the
-// module the lookup would have read for it: an exact request its spelling, a qualified reference the
-// LONGEST of its prefixes that is a member (the lookup probes longest-first and reads the first file
-// present, so a longer prefix that is a member would have been the one read, and a shorter member prefix
-// is justified only by some other request).
 type AcquisitionExactness
   = AcquisitionExact
   | AcquisitionReadWithoutMember { key: String }
@@ -1701,8 +1387,6 @@ fn acquisition_request_selects(request: AcquisitionRequest, members: Map<String,
   }
 }
 
-// The traversal's state: every name reached so far, and the reached names whose requests are still to be
-// read (a stack, so a push costs the size of the push).
 type AcquisitionReach {
   reached: Map<String, Bool>
   pending: List<String>
@@ -1739,13 +1423,10 @@ fn acquisition_reach_go(members: Map<String, AcquiredModule>, reach: Acquisition
   }
 }
 
-// Every name the entries reach through the members' requests. A name that is not a member is reached and
-// expands to nothing; whether an exact request owed it a read is acquisition_exactness_requests' question.
 fn acquisition_members_of(modules: List<AcquiredModule>) -> Map<String, AcquiredModule> {
   fold_list(xs: modules, empty: empty_map(), cons: fn(acc, member) { map_insert(m: acc, key: member.name, value: member) })
 }
 
-// The reach over a member table built once: a caller asking many entries' reaches builds the table once and reads it per entry.
 fn acquisition_reached_in(members: Map<String, AcquiredModule>, entries: List<String>) -> Map<String, Bool> {
   acquisition_reach_go(
     members: members,
@@ -1804,8 +1485,6 @@ fn acquisition_exactness_named(entries: List<String>, modules: List<AcquiredModu
   }
 }
 
-// What a member owes the read set: a file member its own file; a derived roster every input its
-// derivation depended on, and never its own storage key (a file there refuses).
 fn acquisition_member_owed_reads(member: AcquiredModule) -> List<String> {
   match member.origin {
     AcquiredFromFile => [module_file_key(file: member.file)]
@@ -1831,7 +1510,6 @@ fn acquisition_exactness_reads(entries: List<String>, modules: List<AcquiredModu
   }
 }
 
-// The keys every member owes, as one set: what a read may name without being a read outside the closure.
 fn acquisition_owed_key_set(modules: List<AcquiredModule>) -> Map<String, Bool> {
   fold_list(xs: modules, empty: empty_map(), cons: fn(acc, member) {
     fold_list(xs: acquisition_member_owed_reads(member: member), empty: acc, cons: fn(set, key) { map_insert(m: set, key: key, value: true) })
@@ -1853,19 +1531,6 @@ fn acquisition_exactness(entries: List<String>, modules: List<AcquiredModule>, r
   }
 }
 
-// ---- the acquisition as a verified set, and as text ---------------------------------------------------
-//
-// A door that consumes an acquisition owes two things beyond the modules: the exactness verdict (R9's
-// check that the read set IS the requested closure) and a located statement of why it did not hold.
-// Both are decided here, once, so a consumer is handed either a verified set or a refusal and never
-// reads `Acquisition` and `AcquisitionExactness` separately -- two consumers that each chose which of
-// the two to trust would be the fork this door exists to prevent.
-// `carried` is the located diagnostic chain the acquirer was handed when a member's own front end
-// refused (v2.std.diagnostic). It is preserved through this rewrap so that a member-level refusal
-// keeps the locus of the subject it refused -- flattening it to the fatal-reason text alone (the
-// old behaviour) collapsed every member refusal onto an InvariantPortLocus, which made a refusal
-// that WAS located upstream report no location at all (fail-closed defect). Empty for refusals that
-// carry no member diagnostics (exactness verdicts, roster refusals).
 type VerifiedAcquisition
   = AcquisitionVerified { modules: List<AcquiredModule>, reads: List<String>, absent_probes: Int }
   | AcquisitionNotVerified { reason: Symbol, cause: String, carried: List<Diagnostic> }
@@ -1895,8 +1560,6 @@ fn acquisition_lookup_text(lookup: ReferenceLookup) -> String {
   }
 }
 
-// The reason a crossing was refused, said as what it is: there is no tree direction, so a refusal is either
-// an inactive root or a namespace with no row (v2.std.cross_tree.import_model cross_tree_import_admitted).
 fn cross_tree_denial_text(reason: CrossTreeDenialReason) -> String {
   match reason {
     CrossTreeNamespaceUndeclared =>
@@ -1906,10 +1569,6 @@ fn cross_tree_denial_text(reason: CrossTreeDenialReason) -> String {
   }
 }
 
-// The member's own front-end diagnostics, kept as DATA so a refusal that was located when it was
-// produced stays located after acquisition (see VerifiedAcquisition.carried). A refusal whose chain
-// carries a NodeLocus / SourcePortLocus / DeclarationLocus on the offending member survives; a
-// refusal that only ever cited the module is not enriched here -- this preserves, it does not invent.
 fn acquisition_diagnostic_chain_list(d: NonEmptyDiagnostics) -> List<Diagnostic> {
   fold_list(xs: d.tail, empty: [d.head], cons: fn(acc, item) {
     list_snoc_item(xs: acc, item: item)
@@ -2001,22 +1660,10 @@ fn acquisition_verified(acquisition: Acquisition) -> VerifiedAcquisition {
   }
 }
 
-// THE ONE DOOR A CONSUMER USES: acquire the closure of `entries` and hand back either the verified
-// set or the located reason it is not one.
 fn acquire_verified(layout: SourceStorageLayout, bindings: List<SourceRootBinding>, entries: List<String>) -> VerifiedAcquisition {
   acquisition_verified(acquisition: acquire_closure_of(layout: layout, bindings: bindings, entries: entries))
 }
 
-// ---- enumerating a namespace (a population job's explicit input) ------------------------------------------
-//
-// Compiling an entry never walks a directory. A job whose input IS a population (a census, the
-// population parse, the native lane's candidate modules) is handed the module names the storage rule
-// puts under the namespaces the layout declares (enumerate_bound_modules). A name follows its path under
-// the rule, so the enumeration is the inverse of module_file for one directory; the acquirer's `module`
-// line check then confirms each name when it is requested. The walk below is the one directory observation
-// that enumeration is built from; no caller enumerates a single named namespace.
-
-// What one directory walk observed, before a caller decides what an absent directory means.
 type NamespaceWalk
   = NamespaceWalkListed { namespace: String, modules: List<String> }
   | NamespaceWalkAbsent { namespace: String, directory: String }
@@ -2027,8 +1674,6 @@ fn namespace_module_name(namespace: String, directory: String, path: String) -> 
   concat(namespace, ".", replace(s: substring(s: path, start: prefix_length, end: string_length(s: path) - 4), from: "/", to: "."))
 }
 
-// The directory, relative to the tree's host directory, that holds a namespace: the relative path of
-// a probe module placed directly in it, less the probe's own file name.
 fn namespace_relative_directory(probe_relative_path: String) -> String {
   if probe_relative_path == "x.dag" {
     ""
@@ -2037,9 +1682,6 @@ fn namespace_relative_directory(probe_relative_path: String) -> String {
   }
 }
 
-// Whether a refused walk is the namespace directory itself not existing, which is the answer "no
-// module of this namespace is stored under this tree" and not a listing that failed. Any other
-// refusal, including a missing entry beneath the directory, is a failed listing and stays a refusal.
 fn namespace_directory_is_the_absent_path(path: String, directory: String, kind: String) -> Bool {
   if path == directory {
     match admit_filesystem_failure_kind(observed: kind) {
@@ -2076,24 +1718,6 @@ fn namespace_walk_under(namespace: String, root: String, relative: String) -> Na
   }
 }
 
-// THE MODULES OF EVERY BOUND TREE: a population job's input when the population is the repository
-// under the bindings it was handed. The namespaces are the layout's declared rows (namespaces that
-// directly contain modules); each tree directory is walked once per top-level namespace they name,
-// so nothing is enumerated that the layout does not declare and no namespace is listed twice. A
-// top-level namespace whose tree is not bound contributes nothing (the caller bound the trees it
-// wants), and so does one with no directory under a bound tree: the rows declare the namespaces of
-// the whole repository, and a tree holding only some of them is a smaller population, not a failed
-// listing. What that cannot hide is the converse: a row that no governed file realizes is refused by
-// the layout check (NamespaceRowWithoutModules), and every bound root must itself be a listable
-// directory, so an unreadable or missing tree refuses here instead of reading as empty. Any other
-// listing that fails refuses the whole enumeration, never a partial population.
-//
-// A LISTED MODULE WHOSE NAMESPACE HAS NO ROW REFUSES, located at the module. The walk descends a declared
-// top-level namespace's whole directory, so a file in an undeclared sub-namespace (dag/test/zzz/m.dag,
-// namespace test.zzz) would otherwise enter the population. This route reads by path and never through the
-// storage lookup, so the membership judgment the lookup asks before a crossing
-// (v2.std.cross_tree.import_model namespace_declared over the layout's namespace_rows, the one read both make) is asked here, of every
-// member: a file outside gunbc.source_layout is not compilable on either route (gunbc.design_argument::single_authority).
 type BoundModules
   = BoundModulesListed { modules: List<String> }
   | BoundModulesRefused { subject: String, cause: String }
@@ -2139,12 +1763,10 @@ fn top_level_namespaces_go(pending: List<String>, seen: Map<String, Bool>, acc: 
   }
 }
 
-// The distinct first segments of the declared namespaces, in the order the rows first name them.
 fn top_level_namespaces(namespaces: List<String>) -> List<String> {
   top_level_namespaces_go(pending: namespaces, seen: empty_map(), acc: [])
 }
 
-// One walk's listing, admitted to the population or refused at its first member whose namespace has no row.
 fn bound_modules_admitted(layout: SourceStorageLayout, listed: List<String>) -> BoundModules {
   match list_find_first(xs: listed, predicate: fn(name) { !namespace_declared(rows: layout.namespace_rows, namespace: module_namespace(name: name)) }) {
     Present { value: undeclared } =>
@@ -2204,10 +1826,6 @@ fn enumerate_bound_modules(layout: SourceStorageLayout, bindings: List<SourceRoo
   }
 }
 
-// THE DERIVED ROSTERS ARE MEMBERS OF THE POPULATION THEIR ROWS ARE IN. A roster has no file, so the walk
-// cannot list it; it is a member exactly when the walk listed a module directly under its row namespace,
-// and it follows the listed modules. A listed module AT the roster's name is a file occupying its storage
-// path, which refuses the enumeration rather than standing in for the derived module or beside it.
 fn module_is_direct_child(namespace: String, module: String) -> Bool {
   let prefix = concat(namespace, ".")
   module.starts_with(prefix: prefix)
@@ -2237,14 +1855,6 @@ fn bound_modules_with_derived(rosters: List<StorageDerivedRoster>, modules: List
   })
 }
 
-// ---- reading a named population (a census's explicit input) -----------------------------------------------
-//
-// A census exists to report what is wrong with each member of a population, so it cannot be driven by
-// the acquirer, whose first unparseable member refuses the whole acquisition. Its input is a list of
-// module names (enumerate_bound_modules), and this reads exactly those files -- one read per name, by
-// the layout -- carrying no requests and no markers because nothing here asked for a closure. An
-// unreadable or absent file refuses the population with its name: a census over a population that
-// silently lost a member would report a smaller repository.
 type PopulationRead
   = PopulationReadComplete { modules: List<AcquiredModule> }
   | PopulationReadRefused { name: String, cause: String }
@@ -2279,9 +1889,6 @@ fn population_member(layout: SourceStorageLayout, bindings: List<SourceRootBindi
   }
 }
 
-// A DERIVED ROSTER AS A POPULATION MEMBER: the one derivation (derived_roster_derive) with nothing held --
-// a population job holds no closure to share bytes with. Every refusal refuses the member with the
-// derivation's own cause, so a population never carries a roster derived from fewer rows.
 fn population_derived_member(roster: StorageDerivedRoster, name: String, file: ModuleFileRef, host_directory: String) -> PopulationMember {
   match derived_roster_derive(roster: roster, file: file, host_directory: host_directory, held: empty_map()) {
     DerivedRosterAbsent => PopulationMemberRefused { cause: concat("derived roster ", name, ": its row directory is absent, so the population holds no such module") }

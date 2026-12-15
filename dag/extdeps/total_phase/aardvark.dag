@@ -6,13 +6,6 @@ import std.measure { Micrometer, micrometer }
 import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
 
-// TOTAL PHASE'S AARDVARK I2C/SPI HOST ADAPTER: ITS 10-POSITION TARGET CONNECTOR. A board that prints
-// "Aardvark" beside a header is claiming this pinout, so the pinout lives here, once, under its maker,
-// and a board names it rather than restating it (gunbc.design_argument::single_authority). Read
-// 2026-11-09 from Total Phase's user manual page (HTTP 200): "The ribbon cable connector is a standard
-// 0.100" (2.54 mm) pitch IDC type connector. This connector will mate with a standard keyed boxed
-// header", and the "Order of Leads" 1 SCL, 2 GND, 3 SDA, 4 NC/+5V, 5 MISO, 6 NC/+5V, 7 SCLK, 8 MOSI,
-// 9 SS, 10 GND, positions 4 and 6 being the adapter's I2C and SPI target power.
 data aardvark_user_manual: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -20,8 +13,6 @@ data aardvark_user_manual: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// What a position carries, as the manual names it. Target power is its own arm because it is the one
-// position an adapter can drive into a board: a consumer has to decide about it, not read past it.
 type AardvarkSignal
   = I2cClock
   | I2cData
@@ -73,9 +64,6 @@ fn aardvark_signal_eq(a: AardvarkSignal, b: AardvarkSignal) -> Bool {
   }
 }
 
-// The positions that carry a signal, in the manual's order. A host wired to a board through this
-// connector needs these and ground; the target-power positions are left open unless the board is shown
-// to take power there.
 fn positions_carrying(connector: AardvarkTargetConnector, signal: AardvarkSignal) -> List<Nat> {
   map(filter(connector.positions, p => aardvark_signal_eq(a: p.signal, b: signal)), p => p.position)
 }

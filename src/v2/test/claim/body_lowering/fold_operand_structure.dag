@@ -14,21 +14,6 @@ import v2.std.text { String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A FOLD IS ASKED FOR AT ITS OWN NODE, AND ONLY THERE.
-//
-// THE SUBJECT IS ONE DECISION: v2.compiler.body_lowering_fold body_lower_try_fold_loop at a node the
-// parse gave no production identity. body_lower_try_fold_loop_search used to descend through every
-// child of such a node and answer the first fold it found as that node's lowering; the value reader and
-// the body walker then lowered those same children and asked the same question of each again, so every
-// fold was demanded once per enclosing identity-less node plus once at its own. No observed output
-// depended on the hoisted answer (the enclosing operator or call lowers before it is consulted), so the
-// descent was redundant demand and is deleted. The decision claim reads the answer at every identity-less
-// node that encloses a fold and asserts it is Absent; re-adding the descent answers Present there and
-// turns it red. It asserts the route too: such nodes exist in the parse, so it cannot pass on an empty
-// candidate set. The four shape claims are the positive controls: on both the value-reader and the
-// body-walker route the fold is still lowered to its encoding (Bind over a Loop) in its operand slot, under an enclosing node that
-// keeps every operand -- the fold twins of v2.test.claim.body_lowering.enclosing_expression_structure.
-
 data fos_and_fold_source: String = "module m\n\nfn fos(fos_t: Bool, fos_xs: List<Bool>) -> Bool {\n  fos_t && fold(fos_xs, init: fos_t, f: fn(acc, x) { acc })\n}\n"
 
 data fos_call_fold_source: String = "module m\n\nfn fos(fos_s: Bool, fos_xs: List<Bool>) -> Bool {\n  fos_h(a: fold(fos_xs, init: fos_s, f: fn(acc, x) { acc }), b: fos_s)\n}\n\nfn fos_h(a: Bool, b: Bool) -> Bool { a }\n"
@@ -108,8 +93,6 @@ fn fos_is_atom(n: Optional<Node>, spelling: Symbol) -> Bool {
   }
 }
 
-// The operand slot holds the fold ENCODING, Bind { acc := init, Loop {..} } (fold_lowering
-// fold_recurrence_encoding, #12550), read through its one reader; a bare Loop is not an encoding.
 fn fos_is_loop(n: Optional<Node>) -> Bool {
   match n {
     Present { value: x } =>
@@ -128,7 +111,6 @@ fn fos_is_transform(n: Node, arity: Int) -> Bool {
   }
 }
 
-// `fos_t && fold(..)` is Transform(&&, fos_t, Bind{Loop}).
 fn fos_and_over_loop(v: FosValue) -> Bool {
   match v {
     FosLowered { value: n } =>
@@ -140,7 +122,6 @@ fn fos_and_over_loop(v: FosValue) -> Bool {
   }
 }
 
-// `fos_h(a: fold(..), b: fos_s)` is Transform(fos_h, Bind{Loop}, fos_s).
 fn fos_call_over_loop(v: FosValue) -> Bool {
   match v {
     FosLowered { value: n } =>
@@ -208,11 +189,6 @@ fn fos_decision_holds(parsed: Optional<Node>) -> Bool {
   }
 }
 
-// ONE PARSE PER SOURCE, read WHOLE by each of its three claims, so the derived cross-claim share
-// (v2.workflow.floor_pure_producer_share derive_cross_claim_share) fills it once; each claim then
-// computes its OWN verdict over it. The six verdicts were once one record whose claims each read a
-// different field: a bundle the share declines (BundleOfDisjointProjections), since sharing it
-// netted each claim's own route and decision out of its budget.
 fn fos_and_parsed() -> Optional<Node> {
   fos_parsed(source: fos_and_fold_source)
 }
@@ -221,8 +197,6 @@ fn fos_call_parsed() -> Optional<Node> {
   fos_parsed(source: fos_call_fold_source)
 }
 
-// POSITIVE CONTROLS: `fos_t && fold(..)` is Transform(&&, fos_t, Loop) and `fos_h(a: fold(..), b: fos_s)`
-// is Transform(fos_h, Loop, fos_s), on the value-reader and the body-walker route.
 test fn an_operand_beside_a_fold_lowers_as_the_operator_over_the_loop() -> Bool {
   fos_and_over_loop(v: fos_route_value(parsed: fos_and_parsed(), route: FosValueReader))
 }
@@ -239,7 +213,6 @@ test fn the_body_walker_lowers_a_call_with_a_fold_argument_as_the_call_over_the_
   fos_call_over_loop(v: fos_route_value(parsed: fos_call_parsed(), route: FosBodyWalker))
 }
 
-// THE DISCRIMINATING RED: re-adding the descent answers Present at an identity-less encloser.
 test fn no_identity_less_node_answers_an_enclosed_fold_beside_an_operator() -> Bool {
   fos_decision_holds(parsed: fos_and_parsed())
 }

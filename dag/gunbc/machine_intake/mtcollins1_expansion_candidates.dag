@@ -17,12 +17,6 @@ import gunbc.machine_intake.mtcollins1_connectx4lx_observation { connectx4lx_hos
 import extdeps.ampere.mt_collins_1u_product_brief.specifications { mt_collins_1u_ocp_slot }
 import extdeps.standards.pcie_cem { CemBracket, CemFullHeightBracket }
 
-// Procurement and relayed listing aliases are this workflow's facts, not an
-// assertion that IBM or Dell publishes those aliases. Full-height is what the
-// operator ordered; IBM's FRU alone allows either tailstock, so the ordered
-// bracket is a PCIe CEM bracket (extdeps.standards.pcie_cem CemBracket), both arms open. The ordered-awaiting-arrival context is gone: the card is
-// seated. Consumer: candidate_verdicts -> witness, and operator invocation of
-// candidate_verdicts when evaluating these parts.
 type CandidateContext
   = CatalogEvaluation
   | RelayedListingAlias { alias: NonEmptyStr, relay_message: NonEmptyStr }
@@ -65,8 +59,6 @@ type CandidateAttachmentVerdict {
   verdict: AttachmentVerdict
 }
 
-// This is the executing candidate-to-unit join, not a part-number switch. A new
-// card imports its own authority and supplies its attachment class to the same fold.
 fn candidate_verdicts(unit: DeclarationRef) -> List<CandidateAttachmentVerdict> {
   let evidence = expansion_evidence_for_unit(unit: unit)
   map(expansion_candidates, f: fn(candidate) { CandidateAttachmentVerdict {
@@ -77,8 +69,6 @@ fn candidate_verdicts(unit: DeclarationRef) -> List<CandidateAttachmentVerdict> 
   } })
 }
 
-// Operator entry: gunbc run --entry this module --function mtcollins1_candidate_verdicts.
-// It returns the typed receipts, including card citation and unresolved evidence.
 fn mtcollins1_candidate_verdicts() -> List<CandidateAttachmentVerdict> {
   candidate_verdicts(unit: observed_unit)
 }

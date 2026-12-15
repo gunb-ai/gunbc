@@ -90,27 +90,6 @@ import v2.workflow.runtime_run {
   runtime_run
 }
 
-// THE RUN FROM DERIVED ACTIVATION (v2.workflow.runtime_run), at its one interface: given a root, a tree of facts
-// and an evaluation context, what does the run answer and what did it evaluate? The trees are supplied the way
-// v2.program supplies its own (hand-built nodes, a hand-written facts lookup, the program interpretation),
-// because the run's production consumer is v2.program and that is the shape it runs; v2.program
-// program_runtime_run_holds is the inhabitance claim on that real route.
-//
-// TWO READINGS PER CLAIM. The root outcome is compared with eval_with_context's for the same root, tree and
-// context wherever the run is meant to agree with eval -- the run sequences eval's own control steps, so any
-// disagreement (a site admitted without its facts, a chosen value not accepted against the site) shows here.
-// The receipts say what was evaluated, in what role and in what order, which eval's answer cannot: that only
-// the chosen alternative ran is the receipts' fact. The three places the run is meant to DIFFER from eval are
-// stated per claim: a not-derived site (refused before anything runs), a choice outside the derived
-// alternatives, and a selected Match alternative (the pattern-binder frontier).
-
-// ---- fixtures ----
-
-// EACH NODE'S DECLARED TYPE IS THE TYPE OF THE VALUE IT PRODUCES, because eval accepts a value only against
-// its node's declared type (v2.compiler.eval eval_runtime_value_acceptance_witness). Int: the literal two, the
-// effect (it reads back the Int locator, v2.program program_locator_value) and every site or Bind whose chosen
-// value is one of those; Bool: a site that chooses its own condition. v2.program's own lookup answers the
-// rest.
 fn rr_facts(node: Node) -> InferredFacts {
   if node_same_occurrence(a: node, b: program_literal_two()) || node_same_occurrence(a: node, b: rr_false_site) || node_same_occurrence(a: node, b: rr_inner_site) || node_same_occurrence(a: node, b: rr_nested_site) || node_same_occurrence(a: node, b: rr_bind_over_branch) || node_same_occurrence(a: node, b: rr_untaken_unclassifiable_site) {
     program_facts_typed(node: node, algebra: program_i64_type())
@@ -161,24 +140,18 @@ fn rr_arm(pattern: Node, body: Node) -> Node {
 
 data rr_false_site: Node = rr_branch(condition: program_kw_false(), then_arm: program_effect_io_roundtrip, else_arm: program_literal_two())
 
-// The condition IS the then arm: one node in two roles.
 data rr_shared_site: Node = rr_branch(condition: program_kw_true(), then_arm: program_kw_true(), else_arm: program_literal_two())
 
-// A well-formed selector the program interpretation refuses to evaluate: an atom it allocates no value for.
 data rr_refusing_selector: Node = dag_type_atom_node(identity: ^rr_unallocated_atom)
 data rr_selector_refuses_site: Node = rr_branch(condition: rr_refusing_selector, then_arm: program_effect_io_roundtrip, else_arm: program_literal_two())
 
-// A selector that evaluates but is not a Bool, so the program interpretation's chooser refuses.
 data rr_chooser_refuses_site: Node = rr_branch(condition: program_literal_two(), then_arm: program_effect_io_roundtrip, else_arm: program_literal_two())
 
-// A Match the node wall ADMITS (one scrutinee, one arm carrying exactly one pattern edge and one body edge) whose arm body
-// is surface residue (an empty Conj): the derivation reads the arm as MatchArmMalformed (activation_arm_parts Absent).
 data rr_residue_body: Node = Node { kind: TypeNode { connective: Conj }, children: [], occurrence_id: OccurrenceSynthetic }
 data rr_unclassifiable_site: Node = rr_node(behavior: Match, children: [
   rr_positional(target: program_kw_true()),
   rr_positional(target: rr_arm(pattern: program_kw_true(), body: rr_residue_body))
 ])
-// The unclassifiable site in the else arm (untaken), as the then arm (chosen), and under a Bind (delegated).
 data rr_untaken_unclassifiable_site: Node = rr_branch(condition: program_kw_true(), then_arm: program_literal_two(), else_arm: rr_unclassifiable_site)
 data rr_bind_over_unclassifiable: Node = rr_node(behavior: Bind, children: [
   rr_positional(target: dag_type_atom_node(identity: ^rr_binder)),
@@ -195,23 +168,19 @@ data rr_match_with_arms: Node = rr_node(behavior: Match, children: [
   rr_positional(target: rr_arm(pattern: program_kw_false(), body: program_effect_io_roundtrip))
 ])
 
-// A Bind whose body is a Branch: the run evaluates the whole Bind through eval and does not decompose inside it.
 data rr_bind_over_branch: Node = rr_node(behavior: Bind, children: [
   rr_positional(target: dag_type_atom_node(identity: ^rr_binder)),
   rr_positional(target: program_kw_true()),
   rr_positional(target: program_pick_if_branch_with_effect_io)
 ])
 
-// A Branch whose chosen arm is itself a Branch: the run decomposes both sites.
 data rr_inner_site: Node = rr_branch(condition: program_kw_false(), then_arm: program_effect_io_roundtrip, else_arm: program_literal_two())
 data rr_nested_site: Node = rr_branch(condition: program_kw_true(), then_arm: rr_inner_site, else_arm: program_literal_two())
 
-// The site's facts are absent; every other node has them.
 fn rr_facts_except_true_site(node: Node) -> Optional<InferredFacts> {
   if node_same_occurrence(a: node, b: program_pick_if_branch_with_effect_io) { optional_absent() } else { rr_facts_everywhere(node: node) }
 }
 
-// The site's declared result is Bool while its chosen arm produces Int.
 fn rr_facts_true_site_typed_bool(node: Node) -> Optional<InferredFacts> {
   if node_same_occurrence(a: node, b: program_pick_if_branch_with_effect_io) {
     optional_present(value: claim_inferred_facts_from_nodes(
@@ -224,13 +193,10 @@ fn rr_facts_true_site_typed_bool(node: Node) -> Optional<InferredFacts> {
   }
 }
 
-// ---- contexts ----
-
 fn rr_context() -> EvalContext {
   program_context_with_effect_io()
 }
 
-// The program interpretation with NO effect handler: an effect operation that runs here refuses.
 fn rr_context_without_effects() -> EvalContext {
   eval_context_with_semantics(
     runtime_identity: ^program_runtime_id,
@@ -239,7 +205,6 @@ fn rr_context_without_effects() -> EvalContext {
   )
 }
 
-// A chooser that returns the condition: a node that is no alternative of the site.
 fn rr_choose_condition(node: Node, _value: RuntimeValue, _env: EvaluationEnvironment) -> Outcome<Optional<Node>> {
   match branch_slot_target(n: node, slot: BranchConditionSlot) {
     Present { value: condition } => Accepted { value: optional_present(value: condition), diagnostics: None }
@@ -247,7 +212,6 @@ fn rr_choose_condition(node: Node, _value: RuntimeValue, _env: EvaluationEnviron
   }
 }
 
-// A Match chooser that takes the first derived arm: what an interpretation that executes Match would do.
 fn rr_choose_first_arm(node: Node, _value: RuntimeValue, _env: EvaluationEnvironment) -> Outcome<Node> {
   match activation_dispositions_of_root(root: node).demands {
     Cons { head: demand, tail: _ } => Accepted { value: demand.alternatives.head.root, diagnostics: None }
@@ -285,8 +249,6 @@ fn rr_context_choosing_condition() -> EvalContext {
   )
 }
 
-// ---- readers ----
-
 fn rr_root_of(result: RuntimeRunResult) -> Optional<Outcome<RuntimeValue>> {
   match result {
     RuntimeRunCompleted { root: root, log: _ } => optional_present(value: root)
@@ -305,9 +267,6 @@ fn rr_eval(tree: InferredTree, root: Node, context: EvalContext) -> Outcome<Runt
   eval_with_context(tree: tree, context: context, inputs: inputs_root_only(root: root))
 }
 
-// TWO OUTCOMES AGREE when both refuse with equal diagnostics, or both accept equal values with equal
-// diagnostics. Runtime values have no Boolean equality (v2.std.runtime RuntimeValueEquality): an undecided
-// comparison is a located Violates, never an answer.
 fn rr_outcomes_agree(a: Outcome<RuntimeValue>, b: Outcome<RuntimeValue>) -> Witness<Bool> {
   match a {
     Accepted { value: av, diagnostics: ad } =>
@@ -331,9 +290,6 @@ fn rr_outcomes_agree(a: Outcome<RuntimeValue>, b: Outcome<RuntimeValue>) -> Witn
 
 data rr_comparison_subject: Node = dag_type_atom_node(identity: ^rr_runtime_value_comparison)
 
-// THE ONE COLLAPSE IN THIS MODULE: a claim answers a Bool, so a Violates (the comparison could not be
-// decided) reads as the claim failing -- red, never green -- and its reason is lost here, as in v2.program
-// program_runs_holds.
 fn rr_holds(w: Witness<Bool>) -> Bool {
   match w {
     Holds { value: b } => b
@@ -345,7 +301,6 @@ fn rr_outcomes_equal(a: Outcome<RuntimeValue>, b: Outcome<RuntimeValue>) -> Bool
   rr_holds(w: rr_outcomes_agree(a: a, b: b))
 }
 
-// The run completed and its root outcome is eval's.
 fn rr_agrees_with_eval(tree: InferredTree, root: Node, context: EvalContext) -> Bool {
   match rr_root_of(result: runtime_run(tree: tree, root: root, context: context)) {
     Present { value: outcome } => rr_outcomes_equal(a: outcome, b: rr_eval(tree: tree, root: root, context: context))
@@ -367,7 +322,6 @@ fn rr_rejected_for(o: Outcome<RuntimeValue>, reason: Symbol) -> Bool {
   }
 }
 
-// Role kinds: 0 the root, 1 a selector of `site`, 2 the alternative `site` chose.
 fn rr_role_is(receipt: RuntimeRunReceipt, kind: Int, site: Node) -> Bool {
   match receipt.role {
     RuntimeRunRoot => kind == 0
@@ -396,9 +350,6 @@ fn rr_run(root: Node) -> RuntimeRunResult {
   runtime_run(tree: rr_tree(root: root), root: root, context: rr_context())
 }
 
-// ---- claims ----
-
-// (a) TRUE: the condition, then the then arm, then the site; the else arm never runs; the answer is eval's.
 test fn rr_a_true_branch_runs_condition_then_chosen_arm_holds() -> Bool {
   let site = program_pick_if_branch_with_effect_io
   let log = rr_log_of(result: rr_run(root: site))
@@ -410,7 +361,6 @@ test fn rr_a_true_branch_runs_condition_then_chosen_arm_holds() -> Bool {
     && rr_no_receipt_for(log: log, node: program_literal_two())
 }
 
-// (b) FALSE: the else arm runs and the then arm (the effect) has no receipt.
 test fn rr_b_false_branch_runs_only_the_else_arm_holds() -> Bool {
   let site = rr_false_site
   let log = rr_log_of(result: rr_run(root: site))
@@ -422,12 +372,6 @@ test fn rr_b_false_branch_runs_only_the_else_arm_holds() -> Bool {
     && rr_no_receipt_for(log: log, node: program_effect_io_roundtrip)
 }
 
-// (c) THE FALSE BRANCH'S ANSWER DOES NOT DEPEND ON THE EFFECT HANDLER: with no handler an effect that runs refuses,
-// so the true Branch's answer changes when the handler is removed (the control: its chosen effect runs) and the
-// false Branch's does not. This is a statement about the ROOT OUTCOME only. A run that also evaluated the untaken
-// effect and discarded its result would still pass here (measured: the all-alternatives mutation leaves this claim
-// green), because the pure effect fixture returns no record of its invocations; that the untaken effect never ran
-// at all is (b)'s receipt fact, which that mutation turns red.
 test fn rr_c_false_branch_answer_does_not_depend_on_the_effect_handler_holds() -> Bool {
   let with_true = rr_root_of(result: runtime_run(tree: rr_tree(root: program_pick_if_branch_with_effect_io), root: program_pick_if_branch_with_effect_io, context: rr_context()))
   let without_true = rr_root_of(result: runtime_run(tree: rr_tree(root: program_pick_if_branch_with_effect_io), root: program_pick_if_branch_with_effect_io, context: rr_context_without_effects()))
@@ -452,8 +396,6 @@ test fn rr_c_false_branch_answer_does_not_depend_on_the_effect_handler_holds() -
   }
 }
 
-// (d) A ROOT SITE THE DERIVATION CANNOT CLASSIFY stops the run before anything is evaluated (the run differs from
-// eval here by design: a site it is about to drive must be classified).
 test fn rr_d2_unclassifiable_admitted_root_site_refuses_before_running_holds() -> Bool {
   match rr_run(root: rr_unclassifiable_site) {
     RuntimeRunNotDerived { not_derived: rows, log: log } =>
@@ -462,8 +404,6 @@ test fn rr_d2_unclassifiable_admitted_root_site_refuses_before_running_holds() -
   }
 }
 
-// DISCRIMINATOR against blanket admission refusal: the fixture is admitted (the eval gate finds no ill-formed node), so a
-// NotDerived above is the derivation's, not the wall's.
 test fn rr_d2_the_unclassifiable_site_is_admitted_by_the_eval_gate_holds() -> Bool {
   eval_gate_admits(root: rr_unclassifiable_site)
 }
@@ -486,9 +426,6 @@ fn rr_reason_is_match_arm_malformed(rows: List<ActivationNotDerived>) -> Bool {
   }
 }
 
-// (q2, was q) AN UNCLASSIFIABLE (ADMITTED) SITE IN AN UNTAKEN ALTERNATIVE contributes no runtime refusal: the outer Branch chooses the
-// literal, the run completes with eval's answer, and the malformed site has no receipt. A whole-tree completeness
-// preflight would refuse here.
 test fn rr_q2_unclassifiable_site_in_an_untaken_alternative_does_not_refuse_holds() -> Bool {
   let site = rr_untaken_unclassifiable_site
   let log = rr_log_of(result: rr_run(root: site))
@@ -501,8 +438,6 @@ test fn rr_q2_unclassifiable_site_in_an_untaken_alternative_does_not_refuse_hold
     && eval_gate_admits(root: site)
 }
 
-// (r2, was r) AN UNCLASSIFIABLE (ADMITTED) SITE INSIDE A DELEGATED BIND is eval's, not the run's: the run evaluates the Bind whole, reports
-// eval's answer for it whatever that is, and does not stop as not-derived.
 test fn rr_r2_unclassifiable_site_inside_a_delegated_bind_is_evals_holds() -> Bool {
   let root = rr_bind_over_unclassifiable
   match rr_run(root: root) {
@@ -515,8 +450,6 @@ test fn rr_r2_unclassifiable_site_inside_a_delegated_bind_is_evals_holds() -> Bo
   }
 }
 
-// (s2, was s) AN UNCLASSIFIABLE (ADMITTED) SITE THAT IS CHOSEN stops the run as not-derived when it becomes active: the outer selector has
-// run (its receipt stands), the malformed site's selector has not, and neither site has a receipt.
 test fn rr_s2_unclassifiable_chosen_site_stops_the_run_when_it_becomes_active_holds() -> Bool {
   let site = rr_chosen_unclassifiable_site
   match rr_run(root: site) {
@@ -532,8 +465,6 @@ test fn rr_s2_unclassifiable_chosen_site_stops_the_run_when_it_becomes_active_ho
   }
 }
 
-// (e) THE SITE'S FACTS ARE ADMITTED BEFORE ITS SELECTOR RUNS: with the site's facts absent the run refuses as eval
-// does, and the selector has no receipt.
 test fn rr_e_missing_site_facts_refuse_before_the_selector_holds() -> Bool {
   let site = program_pick_if_branch_with_effect_io
   let tree = rr_tree_with(root: site, lookup: rr_facts_except_true_site)
@@ -543,8 +474,6 @@ test fn rr_e_missing_site_facts_refuse_before_the_selector_holds() -> Bool {
     && rr_receipt_is(log: log, index: 0, node: site, kind: 0, site: site, accepted: false)
 }
 
-// (f) THE CHOSEN VALUE IS ACCEPTED AGAINST THE SITE: the arm produces Int, the site declares Bool; the selector and
-// the arm succeed and the root refuses, as eval refuses.
 test fn rr_f_chosen_value_violating_the_site_refuses_holds() -> Bool {
   let site = program_pick_if_branch_with_effect_io
   let tree = rr_tree_with(root: site, lookup: rr_facts_true_site_typed_bool)
@@ -556,7 +485,6 @@ test fn rr_f_chosen_value_violating_the_site_refuses_holds() -> Bool {
     && rr_receipt_is(log: log, index: 2, node: site, kind: 0, site: site, accepted: false)
 }
 
-// (g) A REFUSING SELECTOR activates nothing.
 test fn rr_g_refusing_selector_activates_no_alternative_holds() -> Bool {
   let site = rr_selector_refuses_site
   let log = rr_log_of(result: rr_run(root: site))
@@ -566,7 +494,6 @@ test fn rr_g_refusing_selector_activates_no_alternative_holds() -> Bool {
     && rr_receipt_is(log: log, index: 1, node: site, kind: 0, site: site, accepted: false)
 }
 
-// (h) A REFUSING CHOICE activates nothing; the selector's receipt stands.
 test fn rr_h_refusing_choice_activates_no_alternative_holds() -> Bool {
   let site = rr_chooser_refuses_site
   let log = rr_log_of(result: rr_run(root: site))
@@ -576,8 +503,6 @@ test fn rr_h_refusing_choice_activates_no_alternative_holds() -> Bool {
     && rr_receipt_is(log: log, index: 1, node: site, kind: 0, site: site, accepted: false)
 }
 
-// (i) A CHOICE OUTSIDE THE DERIVED ALTERNATIVES refuses, typed, and nothing more runs (eval, which has no derived
-// population, would evaluate the returned node).
 test fn rr_i_choice_outside_the_alternatives_refuses_holds() -> Bool {
   let site = program_pick_if_branch_with_effect_io
   let result = runtime_run(tree: rr_tree(root: site), root: site, context: rr_context_choosing_condition())
@@ -592,7 +517,6 @@ test fn rr_i_choice_outside_the_alternatives_refuses_holds() -> Bool {
   }
 }
 
-// (j) ONE NODE IN TWO ROLES runs in both: the condition and the then arm are the same node, and it has two receipts.
 test fn rr_j_shared_node_runs_in_each_role_holds() -> Bool {
   let site = rr_shared_site
   let log = rr_log_of(result: rr_run(root: site))
@@ -603,8 +527,6 @@ test fn rr_j_shared_node_runs_in_each_role_holds() -> Bool {
     && rr_receipt_is(log: log, index: 2, node: site, kind: 0, site: site, accepted: true)
 }
 
-// (k) A SCRUTINEE-ONLY MATCH keeps its selector demand and does not succeed by default: the scrutinee runs and the
-// program interpretation's chooser refuses, as under eval.
 test fn rr_k_zero_alternative_match_keeps_its_selector_and_does_not_succeed_holds() -> Bool {
   let site = rr_zero_alternative_match
   let log = rr_log_of(result: rr_run(root: site))
@@ -614,8 +536,6 @@ test fn rr_k_zero_alternative_match_keeps_its_selector_and_does_not_succeed_hold
     && rr_receipt_is(log: log, index: 1, node: site, kind: 0, site: site, accepted: false)
 }
 
-// (l) A MATCH UNDER THE PROGRAM INTERPRETATION: its chooser refuses every arm, and the run propagates that refusal
-// as eval does. This is propagation only; a successful Match selection is (m).
 test fn rr_l_match_choice_refusal_propagates_holds() -> Bool {
   let site = rr_match_with_arms
   let log = rr_log_of(result: rr_run(root: site))
@@ -625,9 +545,6 @@ test fn rr_l_match_choice_refusal_propagates_holds() -> Bool {
     && rr_receipt_is(log: log, index: 1, node: site, kind: 0, site: site, accepted: false)
 }
 
-// (m) A SELECTED MATCH ALTERNATIVE IS OUTSIDE THIS RUN'S QUALIFIED POPULATION: when an interpretation does choose
-// an arm, the run refuses with ^runtime_run_match_selection_unqualified and does not run the arm (its pattern may
-// bind names whose data flow is value_use_dependency's open frontier).
 test fn rr_m_selected_match_alternative_refuses_holds() -> Bool {
   let site = rr_match_with_arms
   let result = runtime_run(tree: rr_tree(root: site), root: site, context: rr_context_choosing_condition())
@@ -641,7 +558,6 @@ test fn rr_m_selected_match_alternative_refuses_holds() -> Bool {
   }
 }
 
-// (n) A BIND IS DELEGATED WHOLE: the Branch inside it is eval's, not decomposed by the run.
 test fn rr_n_bind_is_delegated_whole_holds() -> Bool {
   let root = rr_bind_over_branch
   let log = rr_log_of(result: rr_run(root: root))
@@ -651,7 +567,6 @@ test fn rr_n_bind_is_delegated_whole_holds() -> Bool {
     && rr_no_receipt_for(log: log, node: program_effect_io_roundtrip)
 }
 
-// (o) A CHOSEN ARM THAT IS ITSELF A SITE is decomposed in turn, and the order is selector before chosen at each.
 test fn rr_o_nested_site_is_decomposed_in_order_holds() -> Bool {
   let outer = rr_nested_site
   let inner = rr_inner_site
@@ -666,8 +581,6 @@ test fn rr_o_nested_site_is_decomposed_in_order_holds() -> Bool {
     && rr_no_receipt_for(log: log, node: program_effect_io_roundtrip)
 }
 
-// (p) A STRUCTURAL VIEW IS NOT A PARALLELISM INPUT: Contains and BindsTo refuse at the parallelism lens, located,
-// while a DataDependsOn view is still classified.
 fn rr_view(kind: DependencyKind) -> DependencyView {
   DependencyView {
     source: program_kw_true(),
@@ -693,10 +606,6 @@ test fn rr_p_structural_views_refuse_at_the_parallelism_lens_holds() -> Bool {
     }
 }
 
-// ---- the statement-form else-less if (#15876) ----
-
-// A TWO-positional Branch (condition, then arm; no else slot) and the binder-absent Bind (value, body) the
-// lowering produces around it. Both are typed i64 so the tree carries facts for them.
 data rr_else_less_site: Node = rr_node(behavior: Branch, children: [
   rr_positional(target: program_kw_false()),
   rr_positional(target: program_effect_io_roundtrip)
@@ -718,8 +627,6 @@ fn rr_run_else_less(root: Node) -> RuntimeRunResult {
   runtime_run(tree: rr_tree_with(root: root, lookup: rr_facts_else_less), root: root, context: rr_context())
 }
 
-// (iv) THE STATEMENT THROUGH THE RUN ROUTE: the false condition selects no arm, the untaken effect leaves no
-// receipt, and the root answer is the body's value, equal to eval's.
 test fn rr_iv_a_false_condition_statement_else_less_if_yields_the_body_value_holds() -> Bool {
   let root = rr_else_less_statement
   match rr_root_of(result: rr_run_else_less(root: root)) {
@@ -731,8 +638,6 @@ test fn rr_iv_a_false_condition_statement_else_less_if_yields_the_body_value_hol
   }
 }
 
-// (iv-b) THE SAME BRANCH AS THE RUN'S ROOT SITE (value position): the walk completes a frame that owes a
-// value, selects none, and refuses with the fact's own reason.
 test fn rr_iv_an_else_less_branch_as_the_root_site_refuses_with_the_branch_reason_holds() -> Bool {
   match rr_root_of(result: rr_run_else_less(root: rr_else_less_site)) {
     Present { value: outcome } =>

@@ -8,19 +8,9 @@ import gunbc.machine_intake.chassis_fan_establishment { FittedFanSet, FittedFanS
 import gunbc.machine_intake.bmc_fan_observation { FanObservationRound, render_round_block, render_thermal_publication }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 
-// THE TYPED RESULT OF THE POST-POWER-ON CHASSIS-FAN GATE, and everything the stop was decided on. It is a leaf
-// module so the gate (which reads and actuates), the boot run (which carries it) and the diagnostic bundle
-// (which records it) share one declaration without an import cycle.
-
-// WHERE THE COOLING MANAGER STANDS. Wraps the existing MegaRacFanManagerStanding domain; the gate has no REST
-// session, so the only standing is FanManagerUnread, which says what would read it; a Read arm joins when that REST read does. No fan-control write exists on
-// this path (ruling gunbc#14243).
 type FanManagerReadStanding
   = FanManagerUnread { read_obligation: NonEmptyStr }
 
-// EACH POWER-OFF READBACK IS KEPT, for each PowerDown attempt, never only the last.
-// ONE PowerDown ATTEMPT: what ipmitool said (success, stdout, exit code, stderr) and every readback after it.
-// A command that failed outright is therefore on the record next to the readbacks it produced.
 type FanGatePowerDownAttempt {
   command_success: Bool
   command_stdout: String
@@ -51,15 +41,10 @@ type PostPowerFanGateOutcome
   = PostPowerFanEstablished { observation: FanObservationRound }
   | PostPowerFanRefused { cause: PostPowerFanRefusal, observation: FanObservationRound, stop: FanGateSafeStopReceipt, manager: FanManagerReadStanding, evidence: FanGateEvidence }
 
-// THE GATE OF A POWERED HOST, which has NO not-reached arm: once the host is on, the gate is either read (Reached, whose
-// refusal safe-stops) or abandoned before it passed (the settle stopped the boot) with the host safe-stopped and no fan
-// read taken. A powered host whose fans were never verified is not a state the boot may leave (gunbc.design_argument::fail_closed), so it has no
-// constructor here; the post-power-on boot route carries this type, never the reading below.
 type PoweredFanGate
   = PostPowerFanGateReached { fitted: FittedFanSet, outcome: PostPowerFanGateOutcome }
   | PostPowerFanGateAbandoned { reason: NonEmptyStr, stop: FanGateSafeStopReceipt }
 
-// WHETHER THE ATTEMPT POWERED THE HOST AT ALL. NotReached is an attempt that never powered the host on, so no gate was owed.
 type PostPowerFanGateReading
   = PostPowerFanGateNotReached { reason: NonEmptyStr }
   | PostPowerFanGatePowered { gate: PoweredFanGate }
@@ -96,9 +81,6 @@ fn fan_gate_power_state_text(state: FanGatePowerState) -> String {
   }
 }
 
-// ONE CAUSE, ONE LINE OF THE RECEIPT. This match is the single place the typed refusal becomes text, so
-// the cause words exist once; the verdict above them stays typed. A refusal that reaches no arm here is
-// a compile error, not a row that silently prints as nothing.
 fn thermal_row_refusal_line(refusal: SdrRowRefusal) -> String {
   match refusal {
     SdrRowRefusedNotAnElistRow { row: r } => concat(r, " (printed no pipe row)")
@@ -143,7 +125,6 @@ fn fan_manager_standing_text(manager: FanManagerReadStanding) -> String {
   }
 }
 
-// THE FITTED SET'S OWN STANDING, read into every stop text so the operator sees what the verdict rested on.
 fn fitted_set_standing_text(fitted: FittedFanSet) -> String {
   match fitted {
     FittedFanSetNotEstablished { read_obligation: o } => concat("fitted set not established: ", o as String)
@@ -155,7 +136,6 @@ fn fitted_set_standing_text(fitted: FittedFanSet) -> String {
   }
 }
 
-// THE EVIDENCE BEFORE THE STOP: written (attempted, result discriminated) before any PowerDown; a failed write is kept as FanGateWriteFailed and the safe stop still proceeds.
 fn post_power_fan_gate_pre_stop_text(fitted: FittedFanSet, cause: PostPowerFanRefusal, observation: FanObservationRound, manager: FanManagerReadStanding) -> String {
   join(["post-power-on chassis-fan gate: REFUSED\ncause: ", post_power_fan_refusal_text(cause: cause), "\n", fitted_set_standing_text(fitted: fitted), "\n", fan_manager_standing_text(manager: manager), "\nobservation that stopped the boot:\n", render_round_block(round: observation), "\n"], "")
 }
@@ -196,12 +176,10 @@ fn powered_fan_gate_text(gate: PoweredFanGate) -> String {
   }
 }
 
-// AN ABANDONED GATE'S CLAUSE in the exit of the stop that abandoned it.
 fn post_power_fan_gate_abandoned_text(stop: FanGateSafeStopReceipt) -> String {
   concat("the post-power-on chassis-fan gate had not passed, so the host was powered down without a fan read: ", fan_gate_power_state_text(state: fan_gate_stop_power_state(stop: stop)))
 }
 
-// THE STOP'S FAILURE REASON, which is the job summary's headline and the step's exit text.
 fn post_power_fan_gate_exit(fitted: FittedFanSet, outcome: PostPowerFanGateOutcome) -> ProcessExit {
   match outcome {
     PostPowerFanEstablished { observation: _ } => ExitSuccess

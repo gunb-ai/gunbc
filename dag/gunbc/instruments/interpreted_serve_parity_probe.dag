@@ -14,36 +14,14 @@ import gunbc.auth.approval_broker_serve { ApprovalBrokerHandler }
 import extdeps.http.server { ServedRouteSpec }
 import extdeps.ietf.http_semantics { HttpMethod, GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS, CONNECT, TRACE }
 
-// THE READER OF THE INTERPRETED-SERVE PARITY INSTRUMENT (gunbc.interpreted_serve_parity_probe_plan):
-// every name the host uses at spawn is read here, per entry, so the producer holds no per-binding
-// branch and spells no flag. Two entries are instrumented, one per served program whose stored product
-// the node owes an answer from: the roadmap dashboard's own ingress (the production door) and the
-// native-serve fixture (the same door machinery over the smallest program that exercises it, so the
-// instrument itself can be judged fast and locally).
-//
-// WHAT MAKES THIS PARITY AND NOT A RESTART TEST: both arms go through the SOCKET -- a real TCP
-// exchange with the door the run verb itself admits -- and are compared per request on (status, body).
-// The restart-skip fact is carried by the receipts (the reuse lines below), not assumed.
-
-// THE INSTRUMENTED ENTRIES, in one place: the door program files, beside the admit function each
-// binding names and the handler the door serves. These are the same names the deployment units carry
-// (gunbc.live_deploy.spec roadmap_serve_entry_file, roadmap_ingress_function; the seam door names the
-// handlers it will serve in its own `serve_seam_ingress_served_handlers` list).
 fn interpreted_serve_parity_roadmap_entry() -> String {
   "dag/gunbc/roadmap/roadmap_ingress.dag"
 }
 
-// THE SEAM DOOR: the smallest specimen of the runtime-named-handler class (test.fixture.serve_seam_ingress
-// carries the served-handler row and the runtime-key reader row that realize a handler named only by
-// `--arg`), armed here with its echoing probe. It is the arm this instrument can boot in a bounded
-// container, so the real route is exercised where the roadmap door's 1781-module closure cannot fit.
 fn interpreted_serve_parity_seam_entry() -> String {
   "dag/test/fixture/serve_seam_ingress.dag"
 }
 
-// THE ADMIT FUNCTION OF THE DOOR -- the entry function the run verb calls to obtain the admission the
-// seed then serves (gunbc.http_ingress HttpIngressAdmission): roadmap_ingress for the dashboard,
-// serve_seam_ingress for the seam.
 fn interpreted_serve_probe_admit_fn_for_entry(entry: String) -> String {
   if entry == interpreted_serve_parity_roadmap_entry() {
     "roadmap_ingress"
@@ -52,8 +30,6 @@ fn interpreted_serve_probe_admit_fn_for_entry(entry: String) -> String {
   }
 }
 
-// THE HANDLER THE DOOR SERVES, and the module it lives in -- both appear verbatim in the door's
-// announcement line, so pinning them is what binds the listener to the contract this run armed.
 fn interpreted_serve_probe_handler_for_entry(entry: String) -> String {
   if entry == interpreted_serve_parity_roadmap_entry() {
     "roadmap_serve_handle"
@@ -70,17 +46,10 @@ fn interpreted_serve_probe_handler_module_for_entry(entry: String) -> String {
   }
 }
 
-// THE ROOTS THE DOOR RUNS UNDER. The dashboard door runs under the deployment's own roots -- the same
-// set the srv1-live units start it with, read from the spec rather than restated -- and the seam door
-// runs under those same roots, which is where its imports (extdeps.*, gunbc.http_ingress) live.
 fn interpreted_serve_probe_source_roots_for_entry(entry: String) -> List<String> {
   deployment_serve_source_roots
 }
 
-// THE EVALUATION BUDGETS THE DOOR IS ARMED WITH, as `--arg` facts. The dashboard's are the numbers
-// the production instances carry (gunbc.live_deploy.spec dashboard_serve_cpu_limit, a 29999 ms CPU cap,
-// and the 120 s wall cap raised on the 2026-09-06 srv1 journal measurement) rendered as their counts;
-// the seam arms the same wall with a looser CPU cap, since its door has no plan to compute.
 fn interpreted_serve_probe_cpu_limit_ms_for_entry(entry: String) -> Int {
   if entry == interpreted_serve_parity_roadmap_entry() {
     29999
@@ -97,76 +66,26 @@ fn interpreted_serve_probe_wall_limit_ms_for_entry(entry: String) -> Int {
   }
 }
 
-// THE REVISION THE DOOR IS TOLD IT SERVES. Fixed for the instrument: the parity asked here is between
-// two boots of ONE revision, and the value must be identical across the arms for the responses to be
-// comparable at all (the healthz body embeds it). It is not a claim about any release.
 fn interpreted_serve_probe_release_revision() -> String {
   "0000000000000000000000000000000000000000"
 }
 
-// WHICH ENTRIES OWE "NO SERVER ERROR" ON THE REQUESTS THEY NAME. Both doors this instrument arms
-// serve real documents from their own program, so a 5xx on either arm is a refusal of what the entry
-// owes -- nothing to compare -- while a route that rightly answers 302 or 404 stays in the parity set
-// and is judged on equality like every other route. This is the nobody-died gate, NOT the parity check,
-// which stays equality of status and body across the two arms. The rule is a fact of the entry, read
-// where the entry is described.
 fn interpreted_serve_probe_answers_without_server_error(entry: String) -> Bool {
   entry == interpreted_serve_parity_roadmap_entry() || entry == interpreted_serve_parity_seam_entry()
 }
 
-// THE REQUESTS, in order, as paths on the door, DERIVED FROM THE MOUNTED ROUTE TABLE AND NOT FROM A LIST
-// THIS MODULE COPIES. The inventory is `roadmap_serve_route_specs()` -- the rows the door really mounts,
-// including the approval-broker rows it is still mounting mid-cutover -- so a newly mounted route cannot
-// disappear from this instrument by nobody remembering to add it here; the disposition rows below walk the
-// same table and refuse to leave a row undispositioned. What is asked of each arm:
-//   * every NON-MUTATING GET case the table carries, in the table's own order, each sent once per arm over
-//     the same connection discipline (one request per connection, `Connection: close`), the pair compared
-//     per case on (status, body);
-//   * the mutating cases and the three named authentication cases are NOT RUN, and are reported with the
-//     reason, the owner and the trigger that completes them (the disposition rows). This arm runs over the
-//     live instance's own state, so a request that wrote state would be an act on srv1-live, not evidence
-//     about a stored program;
-//   * a parameterised GET is sent once per template, bound ONCE to one existing subject read from the state
-//     the door serves (never invented, never chosen per boot), and the SAME path is sent to both arms. When
-//     no subject of the right kind can be read from the served state the case is reported NOT RUN with its
-//     reason: two 404s on an invented id would be a comparison of nothing.
-// Why the three that started this are still named here rather than left to the table's order:
-//   /healthz        -- answered by the door BEFORE the evaluator (gunbc.roadmap.roadmap_ingress
-//                      roadmap_ingress_answering_healthz_before_evaluation), body
-//                      roadmap_site_healthz_body_for_release: the tree's surface bundle plus the release
-//                      identity, and it takes NO plan. Parity here is parity of the door's own contract;
-//                      it is NOT the evidence that the program answered.
-//   /projection.json -- the plan projection, rendered inside the evaluator by the stored program. This
-//                      is the route that carries the leaf, and the one route whose freshness law may put a
-//                      409 on an otherwise identical answer (the exception below is bound to it).
-//   /instance.json  -- the served instance record, also answered inside the evaluator, and the one route
-//                      whose body carries a per-request clock reading the reader normalises (above).
-// A render refusal on an evaluator route is fail-closed 5xx with the emitter's reason, which this module's
-// gate refuses and names -- never compares two failures. The seam's set is the two paths its echoing probe
-// answers, so the bodies differ by path and a body that did not come from the request is visible: an
-// instrument that only ever saw one canned success could not tell parity from a door that answers nothing.
 fn interpreted_serve_probe_requests_for_entry(entry: String) -> List<String> {
   if entry == interpreted_serve_parity_seam_entry() {
     ["/seam-a", "/seam-b"]
   } else {
-    // AN EXPLICIT CALL, not a pipe: the list this yields is a list of records, and the pipe's method
-    // lookup reads a record's own product shape where the function expects the list, refusing to find
-    // the function at all. Named argument, one lookup, no method resolution.
     case_plain_paths(cases: roadmap_entry_cases(specs: roadmap_serve_route_specs()))
   }
 }
 
-// THE PARAMETERISED TEMPLATES the entry's mounted table carries that this instrument compares, in table
-// order. The host binds each one once and sends the result to both arms.
 fn interpreted_serve_probe_subject_templates_for_entry(entry: String) -> List<String> {
   if entry == interpreted_serve_parity_seam_entry() {
     []
   } else {
-    // AN EXPLICIT CALL. A pipe's right-hand side is resolved as a METHOD on the receiver, and a list of
-    // records answers no method by this module's own function name -- the reader then dies at resolve with
-    // "method 'case_subject_templates' not found on receiver type Container(List,Product(RoadmapEntryCase))".
-    // std's combinators (map, filter, all, first) are spelled as methods and pipe fine; a module-local
-    // function on a record list is called by name.
     case_subject_templates(cases: roadmap_entry_cases(specs: roadmap_serve_route_specs()))
   }
 }
@@ -182,10 +101,6 @@ type ServedCaseDisposition
   | ComparedWithSubject { slot: String, source_route: String, subject_key: String }
   | NotRun { reason: String }
 
-// EVERY MOUNTED ROW, ONE DISPOSITION, decided from its HANDLER and read from the table's own method. One
-// map over the mounted specs is the whole inventory: the paths the arms send, the templates the host binds
-// and the report's disposition rows all come out of this single pass, so no second list of routes exists to
-// drift, and a handler the door starts mounting without a line here is a row this module cannot answer for.
 fn roadmap_entry_cases(specs: List<ServedRouteSpec<RoadmapServeHandler>>) -> List<RoadmapEntryCase> {
   specs |> map(spec =>
     entry_case(
@@ -204,13 +119,6 @@ fn entry_case(
   RoadmapEntryCase { method: method, raw: raw, disposition: disposition }
 }
 
-// THE DISPOSITION OF ONE MOUNTED ROW. Three handlers carry a path parameter whose subject this instrument
-// can read from the state the door serves, so they are compared with a bound subject; everything else is
-// either a read the arm sends, or a case the arm does not run with the reason the handler itself gives.
-// The last arm is the one that keeps the leaf honest: a row that is neither a named read, nor a named write,
-// nor a named deferral is not quietly compared and not quietly dropped -- it is reported NOT RUN with the
-// words "no disposition is on record for this handler", and the table's own method decides whether it was
-// even a GET.
 fn disposition_of(spec: ServedRouteSpec<RoadmapServeHandler>) -> ServedCaseDisposition {
   match spec.handler {
     AllocationGetHandler =>
@@ -247,16 +155,6 @@ fn disposition_of(spec: ServedRouteSpec<RoadmapServeHandler>) -> ServedCaseDispo
   }
 }
 
-// THE ROUTES A SUBJECT IS READ FROM, READ OFF THE MOUNTED TABLE ITSELF by the handler that answers the
-// document. The instrument reads a subject only out of a document this same arm already fetched from the
-// served state -- never out of a file it opened itself and never out of an id it made up -- so a source this
-// module names has to be a route the door actually mounts. Naming the source by its HANDLER is what keeps
-// that true. The first shape of this reader pinned the literals "/dispatch.json" and "/allocations.json";
-// the table mounts `roadmap_site_dispatch_url_path` ("/target/roadmap-dispatch.json"), and the srv1 run of
-// 2026-12-13 reported the issue cases NOT RUN with R3 blamed for coverage a stale literal path had lost --
-// the dispatch document the same run had just compared. A rename now moves this reader with the server, and
-// a source that is not a mounted GET is refused below as a defect of THIS instrument, never reported as a
-// fact about the served state.
 type SubjectDocument
   = AllocationLedger
   | DispatchProjection
@@ -280,11 +178,6 @@ fn source_route_scan(
   }
 }
 
-// THE DISPOSITION OF A SUBJECT CASE, with its source read off the table. When the table mounts no GET that
-// answers the document, the case keeps its compared-subject shape and carries that sentence as its source:
-// the judge's own gate then refuses the run, located, because the instrument cannot claim coverage of a
-// document it cannot fetch -- and it never prints the deferred-case owner (R3) for what is this module's own
-// missing name.
 fn compared_or_missing_source(
   slot: String,
   subject_key: String,
@@ -303,9 +196,6 @@ fn compared_or_missing_source(
   }
 }
 
-// WHICH HANDLER ANSWERS THE DOCUMENT THE SUBJECTS ARE READ FROM. The handler constructor is matched, not its
-// rendering: `handler_words` names only the mutating handlers and lets every read handler fall to "a handler
-// this instrument does not name", which is no key to look a row up by.
 fn answers_subject_document(document: SubjectDocument, handler: RoadmapServeHandler) -> Bool {
   match document {
     AllocationLedger => answers_allocation_list(handler: handler)
@@ -327,8 +217,6 @@ fn answers_dispatch_json(handler: RoadmapServeHandler) -> Bool {
   }
 }
 
-// IS A NAMED SOURCE STILL A ROUTE THE DOOR MOUNTS, as a GET. The judge refuses on this (see the reasons
-// below), so a compared-subject disposition can never quietly point at a document nobody serves.
 fn source_is_mounted(source_route: String) -> Bool {
   mounted_row(specs: roadmap_serve_route_specs(), source_route: source_route)
 }
@@ -348,9 +236,6 @@ fn mounted_row(
   }
 }
 
-// WHY A COMPARED SUBJECT CASE WOULD BE UNRUNNABLE BECAUSE *THIS MODULE* IS WRONG, in the report's words. The
-// owner named here is this leaf, not R3: nothing about the served state is being claimed. An empty string
-// means every source this module names is a mounted GET.
 fn unmounted_subject_source_reasons() -> String {
   unmounted_subject_source_fold(
     cases: roadmap_entry_cases(specs: roadmap_serve_route_specs()),
@@ -380,8 +265,6 @@ fn unmounted_subject_source_fold(
   }
 }
 
-// THE REASONS, JOINED IN THE ORDER THE TABLE CARRIES THEM. An empty accumulator takes the note alone, so the
-// first defect is not prefixed with a separator.
 fn with_reason(so_far: String, note: String) -> String {
   if so_far == "" {
     note
@@ -405,13 +288,8 @@ fn unmounted_note(source_route: String, raw: String) -> String {
   )
 }
 
-// THE DEFERRALS THIS LEAF OWES BY NAME, each with the reason read from the handler that answers the route
-// (side chat disposition, 2026-12-12). A handler not listed here is not deferred by name; the fold above
-// then decides it from the table's method, and a mutating method without a named handler is still NOT RUN.
 fn deferral_of(handler: RoadmapServeHandler) -> Optional<String> {
   match handler {
-    // THE LIVE-AUTHENTICATION BOUNDARY, deferred as the chosen boundary and described as what its handler
-    // does. AuthSessionHandler is NOT a session writer: auth_session_response_over reads the profile roster.
     AuthSessionHandler =>
       optional_present(
         value: "GET /auth/session is the live-authentication boundary this arm was ruled to stand outside; its handler reads the profile roster and writes nothing, and the arm sends no cookie, so the case it would witness is a session the instrument does not have",
@@ -424,9 +302,6 @@ fn deferral_of(handler: RoadmapServeHandler) -> Optional<String> {
       optional_present(
         value: "GET /auth/google/callback consumes that transaction and purges and saves sessions (gunbc.roadmap.roadmap_auth_routes, the callback and its session fold), so it is a write behind a GET verb and outside what this arm may ask of the live instance",
       )
-    // THE APPROVAL ROW THE DOOR IS STILL MOUNTING MID-CUTOVER: a status read whose subject -- an escalation
-    // -- exists only once something has POSTed to create it. There is no served document that lists
-    // escalations for this door, so no subject can be read without writing live state.
     ApprovalBrokerCutoverHandler { route: ApprovalStatusHandler } =>
       optional_present(
         value: "the served state this door reads carries no approval escalation to bind as a subject, and obtaining one would mean POSTing to create it -- a write on the live instance, which this arm never does",
@@ -435,7 +310,6 @@ fn deferral_of(handler: RoadmapServeHandler) -> Optional<String> {
       optional_present(
         value: "the approval-broker row this door is still mounting mid-cutover writes the broker's state",
       )
-    // THE WRITERS, each named for the state it changes.
     AllocationCreateHandler => optional_present(value: allocation_write_words)
     AllocationReleaseHandler => optional_present(value: allocation_write_words)
     BeltDispatchHandler => optional_present(value: belt_write_words)
@@ -450,14 +324,8 @@ fn deferral_of(handler: RoadmapServeHandler) -> Optional<String> {
     FabricNodeEventHandler => optional_present(value: fabric_write_words)
     FabricAcceptanceHandler => optional_present(value: fabric_write_words)
     AuthLogoutHandler => optional_present(value: auth_logout_words)
-    // THE READS. Every one of these answers from state the door reads and does not write, which is the whole
-    // test this arm applies. They are named rather than defaulted so the file says, handler by handler, what
-    // the instrument sends -- and so a handler that becomes a writer reads as a missing line here.
     RoadmapDailyPageHandler => optional_absent()
     AllocationListHandler => optional_absent()
-    // THE ALLOCATION LEDGER'S OWN PAGE: a render of the same ledger the JSON route serves, with the
-    // signed-out viewer when no principal is presented (gunbc.roadmap.roadmap_allocation_page
-    // AllocationViewerSignedOut). A read, and both arms present no principal, so it is the same page twice.
     AllocationPageHandler => optional_absent()
     AllocationClientHandler => optional_absent()
     SiteFaviconHandler => optional_absent()
@@ -477,8 +345,6 @@ fn deferral_of(handler: RoadmapServeHandler) -> Optional<String> {
     StandingsJsonHandler => optional_absent()
     ProjectionJsonHandler => optional_absent()
     IssueViewPreferencesReadHandler => optional_absent()
-    // NO DISPOSITION ON RECORD. The instrument does not guess: it reports the row NOT RUN with these words,
-    // and the report shows it, and the manager hears about it.
     _ =>
       optional_present(
         value: "no disposition is on record for this handler in this instrument: the mounted table carries a row whose handler this module has never been told about, and an undispositioned row is neither compared nor dropped -- it is reported here and heard as a finding",
@@ -486,8 +352,6 @@ fn deferral_of(handler: RoadmapServeHandler) -> Optional<String> {
   }
 }
 
-// WHY A MUTATING ROW IS NOT RUN, when its handler was not named above: the method is the fact, and the
-// handler's own name is carried into the sentence so the report says which route it is talking about.
 fn non_get_reason(method: HttpMethod) -> String {
   "the mounted table carries this route under a method other than GET, and this instrument compares only "
 }
@@ -527,8 +391,6 @@ data fabric_write_words: String =
 data auth_logout_words: String =
   "an authentication session: the request would end a session on the live instance"
 
-// THE PATHS THE ARMS SEND: every plain compared case, in table order. The bound subject cases are appended
-// by the host once the reader has bound them, so both arms answer the identical list.
 fn case_plain_paths(cases: List<RoadmapEntryCase>) -> List<String> {
   cases
     |> filter(c => match c.disposition {
@@ -547,16 +409,10 @@ fn case_subject_templates(cases: List<RoadmapEntryCase>) -> List<String> {
     |> map(c => c.raw)
 }
 
-// THAT A ROW IS A GET, read from the mounted spec rather than assumed from the verb a caller might have
-// used to reach a handler.
 fn is_get(method: HttpMethod) -> Bool {
   method == GET
 }
 
-// THE SUBJECT THE ARMS BIND, read from a document this arm already fetched. The member is located as a
-// whole quoted key at a member position and its value must be a quoted string, so a number, a nested object
-// or a key that merely ends in the name is not a subject. Absent means: this served state carries no subject
-// of the right kind, and the case is reported NOT RUN rather than answered with an invented id.
 fn interpreted_serve_probe_subject_of(
   template: String,
   body: String,
@@ -576,8 +432,6 @@ type SubjectSpec {
   subject_key: String
 }
 
-// THE SLOT AND ITS SOURCE, by template -- the same fact the fold read, reached from the template the host is
-// binding so the host never has to carry a record of its own.
 fn subject_spec(template: String) -> Optional<SubjectSpec> {
   match roadmap_entry_cases(specs: roadmap_serve_route_specs())
     |> filter(c => c.raw == template)
@@ -593,8 +447,6 @@ fn subject_spec(template: String) -> Optional<SubjectSpec> {
   }
 }
 
-// WHY A SUBJECT CASE COULD NOT BE RUN, in the report's words: which document was read, for which member, and
-// who owes the state that would let this arm bring its own.
 fn interpreted_serve_probe_subject_refusal(template: String) -> String {
   match subject_spec(template: template) {
     Absent =>
@@ -620,8 +472,6 @@ fn interpreted_serve_probe_subject_refusal(template: String) -> String {
   }
 }
 
-// THE PATH WITH ITS SUBJECT IN PLACE: the template's own parameter name replaced by the value the served
-// state carried. The replacement is done on the `{slot}` spelling the table itself writes, and only there.
 fn bound_path(template: String, subject: String) -> String {
   replace(s: template, from: join(["\{", subject_slot_name(template: template), "}"], ""), to: subject)
 }
@@ -633,9 +483,6 @@ fn subject_slot_name(template: String) -> String {
   }
 }
 
-// THE FIRST STRING UNDER A NAMED MEMBER, in the document a door just served. The needle is the quoted key,
-// the `": "` the emitter writes and the opening quote of the value -- so the member is located as a whole
-// key at a member position, not as the tail of some longer name -- and the value runs to the next quote.
 fn first_string_member(body: String, key: String) -> Optional<String> {
   let needle = join(["\"", key, "\": \""], "")
   match string_split_on(s: body, delimiter: needle) {
@@ -647,10 +494,6 @@ fn first_string_member(body: String, key: String) -> Optional<String> {
   }
 }
 
-// THE REPORT'S DISPOSITION ROWS, one per mounted row, in the table's own order: the method, the path as the
-// table spells it, and what this arm did with it -- compared, compared with a bound subject, or NOT RUN with
-// the reason the handler gave. The host prints these verbatim beside the comparison, so a route that was not
-// asked is as visible in the run's own output as one that was.
 fn interpreted_serve_probe_disposition_rows(
   entry: String,
   bound: List<String>,
@@ -666,14 +509,6 @@ fn interpreted_serve_probe_disposition_rows(
   }
 }
 
-// ONE CASE, ONE DISPOSITION, AND IT COMES FROM WHAT THE HOST ACTUALLY DID. A compared-subject row used to be
-// written from the disposition alone, so the report could say "compared with one bound allocation_id read
-// from /allocations.json" in the same breath as the host's own "NOT RUN: no allocation_id member was served"
-// (srv1, 2026-12-13). The host now carries what it bound -- one row per template, `{template}|{path sent}`
-// for a subject it read, `{template}|` for one the served state did not carry, `{template}|canned` for the
-// arms a canned label invents no door for -- and this row, and only this row, decides what the report says
-// about that case. The refusal words are the same function the host's binder uses, so the two can no longer
-// disagree, and a template the host never attempted is reported as a defect in the instrument.
 fn disposition_row(case: RoadmapEntryCase, bound: List<String>) -> String {
   join(
     [
@@ -729,8 +564,6 @@ fn disposition_row(case: RoadmapEntryCase, bound: List<String>) -> String {
   )
 }
 
-// WHAT THE HOST SAYS ABOUT A TEMPLATE IT COULD NOT BIND ON A CANNED ARM, where no door ran and no subject
-// could be read. Named here and in the host, once, so the reader's sentence and the host's row cannot drift.
 data canned_binding_marker: String = "canned"
 
 fn bound_row_for(template: String, bound: List<String>) -> Optional<String> {
@@ -749,8 +582,6 @@ fn bound_row_scan(rows: List<String>, needle: String) -> Optional<String> {
   }
 }
 
-// THE METHOD, spelled the way the mounted table spells it. This is the one place the report says what a row
-// WAS, so a row that changed method reads differently in the run's output without anyone re-deriving it.
 fn method_word(method: HttpMethod) -> String {
   match method {
     GET => "GET"
@@ -765,9 +596,6 @@ fn method_word(method: HttpMethod) -> String {
   }
 }
 
-// WHICH DOCUMENT A SUBJECT IS READ FROM, spelled out for the host: the host finds that route's answer among
-// the plain cases this arm already fetched and hands its body back to `interpreted_serve_probe_subject_of`.
-// The empty string means the template carries no slot, and the host leaves the case to the disposition rows.
 fn interpreted_serve_probe_subject_source_for_template(template: String) -> String {
   match subject_spec(template: template) {
     Absent => ""
@@ -775,10 +603,6 @@ fn interpreted_serve_probe_subject_source_for_template(template: String) -> Stri
   }
 }
 
-// WHICH DOOR AN ARM'S RECEIPT CAME FROM. The first srv1 table attributed two `[pre-entry]` blocks to the two
-// arms without saying so, and a reader that cannot say which door printed a line cannot attribute a cost to
-// it. So the host asks for this sentence before it starts each door and prints it there: the arm, the door it
-// started, the store it was given. The facts are the host's; the words are this module's.
 fn interpreted_serve_probe_receipt_attribution(
   arm: String,
   door: String,
@@ -798,13 +622,6 @@ fn interpreted_serve_probe_receipt_attribution(
   )
 }
 
-// WHAT THE SUMMARY SAYS ONCE EVERY SELECTED CASE COMPARED -- the leaf's coverage, stated as partial because
-// the deferred list is not empty, and named route by route above rather than waved at.
-// WHAT THE INSTRUMENT SAYS ABOUT ONE CASE IT SENT, so the report names the case and the status each arm
-// answered rather than leaving a green as an undifferentiated "arms agreed". The line is composed here, from
-// the statuses the host carries, because what a status MEANS belongs to the instrument: a pair of matching
-// unauthenticated refusals is a fact about the arm (it presented no principal) and not the ledger's answer,
-// and the report has to say so rather than let 401-equals-401 read as coverage of the ledger.
 fn interpreted_serve_probe_case_row(request: String, status1: Int, status2: Int) -> String {
   let head = join(
     [
@@ -840,19 +657,12 @@ fn interpreted_serve_probe_coverage_summary(entry: String) -> String {
   }
 }
 
-// THE OWNER AND THE TRIGGER EVERY DEFERRED CASE IS HELD BY, in one place because every one of them is owed
-// by the same sibling node and released by the same change: an arm that owns its own instance root could
-// bring its own allocations, its own escalation and its own session.
 data deferred_case_owner: String =
   "R3 (gunbc roadmap node://instances-deploy-only-through-the-release-pair-route)"
 data deferred_case_trigger: String =
   "the instance parameterization and owned state root that lets a deferred request run from equivalent initial conditions on both arms, which is also when its parity must be executed"
 
 
-// WHAT EACH ARM'S RECEIPT MUST SAY. The fresh start commits the entry; the restart reuses it and pays
-// neither resolve nor typing. These are the run verb's own lines (src/v1/stage0/src/cli_run.rs, the
-// store decision and the reuse receipt) quoted, not re-derived: a rename reads as absence and the
-// instrument refuses rather than passing a restart that never happened.
 fn interpreted_serve_probe_fresh_receipt_lines() -> List<String> {
   ["[resolved-program] committed entry key="]
 }
@@ -861,22 +671,10 @@ fn interpreted_serve_probe_reuse_receipt_lines() -> List<String> {
   ["[resolved-program] reuse key=", "resolve 0 modules, typing 0 functions"]
 }
 
-// WHAT THE RESTART'S RECEIPT MUST NOT SAY. The two lines above are the promise the reuse route makes about
-// itself; this is the fact that would contradict it. A restart that reused the stored product cannot also
-// have walked the closure: `[pre-entry] phase=resolve_entry_graph_inclusive` is the row the fresh resolve
-// records (src/v1/stage0/src/cli_run.rs, the resolve phase span) and `phase=closure_typecheck` the typing
-// row, both inclusive of their own work. A receipt that carries the reuse markers AND either row is a boot
-// that printed the reuse route and did the resolve anyway -- the shape the first srv1 red actually produced
-// -- so it is refused, not reconciled. The prefix is the whole row as the run verb writes it, so a rename
-// reads as absence rather than silently stopping the check.
 fn interpreted_serve_probe_reuse_forbidden_rows() -> List<String> {
   ["[pre-entry] phase=resolve_entry_graph_inclusive", "[pre-entry] phase=closure_typecheck"]
 }
 
-// THE ANNOUNCEMENT, pinned except for the port the OS chose. The prefix is the door's line
-// (gunbc.http_ingress); the suffix names the handler module, the handler, the revision and the two
-// budgets the arms were armed with -- so a listener that answers while armed differently is not
-// mistaken for this run's door.
 fn interpreted_serve_probe_announcement_prefix() -> String {
   "http-ingress listening on 127.0.0.1:"
 }
@@ -902,34 +700,10 @@ fn interpreted_serve_probe_announcement_suffix(
   )
 }
 
-// A LINE THE INSTRUMENT ACCEPTS AS AN ANNOUNCEMENT, judged by the reader so the host holds no string
-// of its own.
 fn interpreted_serve_probe_announces(line: String) -> Bool {
   string_contains(s: line, pattern: "http-ingress listening on 127.0.0.1:")
 }
 
-// THE JUDGMENT. The host carries bytes; this decides, so no comparison rule lives in the host. The
-// two arms answered the SAME requests, in the same order: `requests` is this module's own list, the
-// statuses and bodies arrived positionally from the host (a body is carried verbatim, so a tab or a
-// newline inside it is a difference and not a delimiter), and the two receipts are the arms' own
-// stderr, whole. It answers ExitSuccess only when all of these hold:
-//   * the fresh start's receipt commits the entry, and the restart's receipt reuses it and records
-//     neither resolve nor typing -- a restart that silently resolved again does not hold;
-//   * both arms answered every request exactly once (no arm died mid-exchange and no answer is
-//     missing -- equal failures are not parity, so this never compares a missing answer to anything);
-//   * request by request, the status is the same and the body is the same bytes.
-// Every failure names itself, located to the request index and path, in the reason -- and a
-// disagreement between the arms quotes both bodies and states where each arm kept its state (`arms`,
-// which the host fills with the facts it has: the staged door and the store beside it). A body is
-// normally what a refusal says about itself, and it is the only thing that tells two arms that
-// disagree about a STATUS apart from two arms that disagree about the ANSWER.
-// `arms` is host-supplied and never compared: it is a verdict's context, not a judgment input.
-// THE INSTRUMENT'S OWN GATE, RUN BEFORE ANY VERDICT IS READ OFF THE TWO BOOTS. A compared-subject case names
-// the document its subject is read from; if that document is not a mounted GET, the run would be comparing
-// nothing that was ever fetched, and the fault is this module's, not the served state's. It refuses (exit 2,
-// SUBJECT-UNREACHED) rather than judging, because no judgment about the program can be read from a case the
-// instrument could not set up -- and because the alternative, the old behaviour, reported such a case as NOT
-// RUN with R3 blamed for coverage a stale literal had lost (srv1, 2026-12-13).
 fn interpreted_serve_parity_judge(
   entry: String,
   requests: List<String>,
@@ -1072,8 +846,6 @@ fn parity_verdict(
       }
   }
 
-// THE FIRST ROW A RECEIPT CARRIES, from a list the caller already narrowed to the rows that appear. An
-// empty list means the receipt contradicts nothing, and the judgment goes on.
 fn first_row_present(rows: List<String>) -> Optional<String> {
   match rows {
     Cons { head: row, tail: _ } => optional_present(value: row)
@@ -1081,9 +853,6 @@ fn first_row_present(rows: List<String>) -> Optional<String> {
   }
 }
 
-// THAT A BOOT ANNOUNCED ITS OWN LISTENER: its receipt carries the line the ingress renders for THIS
-// entry's handler, revision and budgets -- a line the arm could not have printed by being armed
-// differently, and cannot print without binding.
 fn boot_announced(entry: String, receipt: String) -> Bool {
   string_contains(s: receipt, pattern: interpreted_serve_probe_announcement_prefix())
     && string_contains(
@@ -1098,18 +867,10 @@ fn boot_announced(entry: String, receipt: String) -> Bool {
     )
 }
 
-// THE ONE SERVER-ERROR TEST the reader judges with. A 5xx refuses what the entry owes its caller; a 302
-// or a 404 is an ANSWER, and stays in the parity set to be judged on equality like every other route.
 fn is_server_error(status: Int) -> Bool {
   status >= 500 && status < 600
 }
 
-// THAT EVERY ROUTE WAS ANSWERED, not merely answered twice. Which entries owe "no server error" on the
-// requests they name is the reader's own fact (interpreted_serve_probe_answers_without_server_error),
-// read where the entry is described -- never a host branch, never a fixed code, and never a bar on a
-// route whose contract is a typed redirect or not-found. Without this gate a door that answers 503 to
-// everything would be in perfect parity with itself, and the instrument's whole claim -- that the STORED
-// program answers -- would rest on two identical failures.
 fn answered_without_server_error(entry: String, statuses: List<Int>, requests: List<String>) -> Bool {
   if ! interpreted_serve_probe_answers_without_server_error(entry: entry) {
     true
@@ -1118,8 +879,6 @@ fn answered_without_server_error(entry: String, statuses: List<Int>, requests: L
   }
 }
 
-// WHERE to point when an arm refused a route it owed: the first path whose status is a server error,
-// located by position the same way the parity comparison is.
 fn first_unanswered_path(statuses: List<Int>, requests: List<String>, at: Int) -> String {
   if at >= requests |> length {
     "no request answered a server error"
@@ -1136,10 +895,6 @@ fn first_unanswered_path(statuses: List<Int>, requests: List<String>, at: Int) -
   }
 }
 
-// THE BODY COMPARISON'S OWN WORDING. The verdict line names lengths, never the page -- but two
-// bodies of one length that differ are the stalest failure this instrument exists to catch (a stored
-// product answering with the previous revision's payload), so the line says so rather than reading
-// like no difference at all.
 fn body_length_note(b1: String, b2: String) -> String {
   if b1 |> length == b2 |> length {
     ": the same length, different bytes -- a body the stored product did not earn"
@@ -1148,18 +903,6 @@ fn body_length_note(b1: String, b2: String) -> String {
   }
 }
 
-// A DISAGREEMENT'S WHOLE EVIDENCE. The verdict line names the two answers, then quotes both bodies and
-// says where each arm kept its state. Why the bodies belong in the verdict: a served surface is not
-// answered out of the program alone -- a roadmap door answers a projection from its instance's receipts
-// dir and from the event carrier's snapshot namespace, neither of which this instrument stages, so BOTH
-// ARMS SHARE IT -- and a refusal on such a route carries its reason in its own body. A verdict that quotes
-// only byte lengths cannot tell "the two products differ" from "the state under the route moved between
-// the arms", and that distinction is the difference between a store defect and a shared-state finding.
-// (The first real-arm run on srv1 needed exactly this: /projection.json answered 409 from the fresh start
-// and 200 from the stored product, and the verdict could not say which of the two it was.)
-// What the verdict therefore carries: the two answers, whether the bodies were the same bytes (the reader's
-// own comparison), each body quoted when it is small enough to diagnose and named by length when it is not,
-// and the arms' state.
 fn disagreement(
   at: Int,
   path: String,
@@ -1194,26 +937,6 @@ fn disagreement(
   }
 }
 
-// THE ONE EXCEPTION THIS READER HAS ON A STATUS, and it is narrow by construction: the freshness law of
-// gunbc.roadmap.roadmap_served_observation answering a 409 on an answer that is BYTE-IDENTICAL to the other
-// arm's, ON THE ONE ROUTE THAT LAW RUNS ON -- `/projection.json` and no other. The route serves the stored
-// document and then replaces only the STATUS, at
-// served_observation_apply_freshness, for an arm whose served-observation index is older than the newest
-// event in the instance's event carrier (`ObservationStale`), whose index is older than the age the model
-// allows (`ObservationStaleByAge`, which the projection route does run -- dag/gunbc/roadmap/roadmap_served_observation.dag
-// around the age check), or whose index carries an unparseable `observed_at` (`ObservationUnparseable`) --
-// THE THREE ARMS THAT ANSWER 409, read from the model at this revision. The other freshness arm,
-// `ObservationFreshnessUnread`, answers 503 with a refusal document and is NOT excepted here, and neither is
-// any other 409 this door might one day answer on another route: the exception is bound to the route, so a
-// second spelling of `{"observed_at_unix_millis":...}`-shaped news on some other path cannot be let through
-// by a rule written for the projection. Both arms share that state -- it is the instance's own receipts dir
-// and event carrier, not anything this instrument stages (see `arms`) -- so a boot that asked while the index
-// trailed its carrier and a boot that asked after the belt caught up answer the SAME document under two
-// statuses. Requiring equality there would refuse a route for a clock reading outside the program, and the
-// two products would be indistinguishable either way: everything a divergence between them can touch -- the
-// bytes -- is still required to be equal. So: the route is the projection, the bodies are the same bytes,
-// and the statuses are exactly 200 against 409. Any other pair, 200-against-503 included, falls through to
-// `disagreement`.
 fn interpreted_serve_probe_freshness_route() -> String {
   "/projection.json"
 }
@@ -1241,11 +964,6 @@ fn freshness_exception(
   }
 }
 
-// THE SENTENCE THE READER OWNS WHEN THE EXCEPTION FIRES. It names only what was observed -- the route, the
-// two statuses, which arm paid the 409, that the bodies were the same bytes -- and states the source-read
-// fact that this route's 409 has exactly three producers. That last clause is a fact READ FROM THE MODEL at
-// this revision, and is worded as such: the response itself does not say which arm fired, nor the instants
-// it compared, and the sentence says so rather than claiming a reason the route never gave.
 fn freshness_note(at: Int, path: String, refused_arm: String) -> String {
   join(
     [
@@ -1266,11 +984,6 @@ fn freshness_note(at: Int, path: String, refused_arm: String) -> String {
   )
 }
 
-// WHAT THE INSTRUMENT SAYS ABOUT AN EXCEPTION IT ACCEPTED. A held verdict carries no text -- only a failure
-// does -- so the host asks for this and prints what it returns: one sentence per request the exception
-// covered, and an empty string when the arms simply agreed. It is built from the SAME predicate the judge
-// consults, so a sentence cannot exist for a disagreement the judge did not accept, and an accepted
-// exception cannot pass unreported.
 fn interpreted_serve_parity_report(
   requests: List<String>,
   boot1_statuses: List<Int>,
@@ -1288,14 +1001,6 @@ fn interpreted_serve_parity_report(
     so_far: "",
   )
   if said == "" {
-    // WHAT THE READER SAYS WHEN IT ACCEPTED NOTHING, in its own words, so that a stem owed outright
-    // agreement can be told apart from one that was quietly let through. It states only what this walk
-    // establishes -- that it consulted every non-mutating route it selected and no exception predicate
-    // fired -- and not that the arms agreed: that is the judge's to establish, and a report that said it
-    // here would still be a true sentence about the walk when a boot had already refused on its own gate,
-    // which is a fact about the run this function was never told. Coverage is partial by disposition
-    // (the deferred cases are listed with their reasons and owners by the coverage summary), so this
-    // sentence speaks of the selected cases, never of "every request the entry owes".
     join(
       [
         "the reader walked every non-mutating route it selected and accepted no exception: no freshness exception ",
@@ -1321,8 +1026,6 @@ fn report_at(
     so_far
   } else {
     match list_at_optional(xs: requests, index: at) {
-      // A position the request list does not carry has nothing to report: the judge already refused the
-      // run when an arm answered fewer requests than there were, so this is not a silence over a gap.
       Absent => so_far
       Present { value: path } =>
         match accepted_exception(
@@ -1356,8 +1059,6 @@ fn report_at(
   }
 }
 
-// THE BODY AN ARM ANSWERED AT ONE POSITION, or the empty string when it answered nothing there: same
-// discipline as `status_at` -- the judgment is on values, and an absent position reads as the absence it is.
 fn body_at(bodies: List<String>, index: Int) -> String {
   match list_at_optional(xs: bodies, index: index) {
     Present { value: body } => body
@@ -1365,12 +1066,6 @@ fn body_at(bodies: List<String>, index: Int) -> String {
   }
 }
 
-// A BODY QUOTED WHEN QUOTING IT DIAGNOSES, and named by length when it would only flood. A refusal on a
-// served surface is a small document (`refusal` and `detail`, sometimes a worktree path and the reason a
-// snapshot would not close) and arrives whole inside the cap; a rendered page is not a diagnosis and is
-// not pasted into a verdict line. Nothing is cut -- a body too long to quote says so, with its length --
-// and the comparison that decided the disagreement was on the full bytes either way, which is what
-// `bodies_note` states.
 fn quoted_body(body: String) -> String {
   if body |> length <= 1200 {
     body
@@ -1379,11 +1074,6 @@ fn quoted_body(body: String) -> String {
   }
 }
 
-// WHETHER THE TWO BODIES WERE THE SAME BYTES, stated by the reader, which compared them. This is the fact
-// a status disagreement turns on -- identical bodies under 200 and 409 is the program answering once and a
-// law of the route changing the status, while different bodies is the program answering twice -- and it is
-// stated here rather than left for a reader of the verdict to infer from two quotations, because a body too
-// long to quote appears above as a length.
 fn bodies_note(b1: String, b2: String) -> String {
   if b1 == b2 {
     join(["the two bodies are the SAME BYTES (", to_string(value: b1 |> length), " bytes each)"], "")
@@ -1401,9 +1091,6 @@ fn bodies_note(b1: String, b2: String) -> String {
   }
 }
 
-// THE STATUS AN ARM ANSWERED AT ONE POSITION, or -1 when it answered nothing there: the comparison
-// is on values, never on optionals, so an absent position reads as a disagreement rather than as a
-// shape the judgment has to reason about.
 fn status_at(statuses: List<Int>, index: Int) -> Int {
   match list_at_optional(xs: statuses, index: index) {
     Present { value: status } => status
@@ -1411,14 +1098,6 @@ fn status_at(statuses: List<Int>, index: Int) -> Int {
   }
 }
 
-// ---------------------------------------------------------------------------
-// WHERE TWO BODIES PART COMPANY, AND THE ONE MEMBER NORMALISED WHEN COMPARING THEM
-// ---------------------------------------------------------------------------
-
-// THE SCALAR COUNT OF A BODY, as an Int the reader can do arithmetic with. `text |> length` answers
-// std.nat.Nat, which is right for a position and wrong for the subtraction and window arithmetic here;
-// the count of the declared crossing `chars` is the same population std.host_text char_at indexes, so the position and
-// the count are counted the same way.
 fn scalar_count(text: String) -> Int {
   chars(text: text) |> length
 }
@@ -1429,21 +1108,6 @@ type DiffScan {
   at: Int
 }
 
-// THE POSITION WHERE THE TWO BODIES PART COMPANY, counted in Unicode scalars -- the positions
-// std.host_text char_at and substring count, which that module's own doc states are CODE-POINT
-// positions, "never bytes, UTF-16 code units or grapheme clusters". For the ascii documents these
-// routes serve the two counts coincide; the reader says "character" because that is what it measured.
-// -1 when the two texts are equal.
-//
-// WHY THE READER PRINTS IT ON EVERY BODY DISAGREEMENT, whatever the length: the second real run on
-// srv1 compared two /instance.json bodies of 2869 bytes against 2869 and could say nothing more than
-// "the same length, different bytes", with both bodies over the quoting cap and therefore unquotable.
-// A page too long to paste is not a page too long to diagnose: the position and a window of each text
-// around it are the difference, in the bytes themselves.
-// The walk is a fold over the first body's scalars, not a recursion over their positions: a served page
-// is thousands of scalars long, and a reader that refuses must not itself be the thing that fails. The
-// second body is read at the same index, and the first index past either body's end is the difference --
-// a shorter body is a different answer, not a prefix of the same one.
 fn first_difference(b1: String, b2: String) -> Int {
   let left = chars(text: b1)
   let right = chars(text: b2)
@@ -1468,9 +1132,6 @@ fn first_difference(b1: String, b2: String) -> Int {
   if scan.found {
     scan.at
   } else if scalar_count(text: b1) != n2 {
-    // The two texts agree as far as the shorter one goes and then one of them ends. The difference is at
-    // the END of the shorter one, which is where the window has to be pointed: the shorter body has
-    // nothing there and the longer one has what it carried past the other's answer.
     let n1 = scalar_count(text: b1)
     if n1 < n2 {
       n1
@@ -1482,14 +1143,6 @@ fn first_difference(b1: String, b2: String) -> Int {
   }
 }
 
-// THE FIRST OCTET THE TWO BODIES DISAGREE ON, counted in the encoding the door wrote: both texts go through
-// std.bytes utf8_encode_bytes and the two octet lists are compared element by element. This is deliberately
-// NOT the octet at which the first differing CHARACTER starts, which is what a prefix length would give:
-// an `e` with an acute accent and an `e` with a circumflex share their leading octet, so a difference that lives
-// inside one non-ascii scalar begins at the SECOND octet of that scalar, and a reader searching the raw
-// exchange for the byte where the two answers part company needs that number. Where one body is the other
-// with octets added on the end, the two agree as far as the shorter one goes and disagree at its end. -1 says
-// the octet streams are equal, which can only mean the caller refused for some other reason.
 fn first_differing_octet(b1: String, b2: String) -> Int {
   let left = bytes_octets(b: utf8_encode_bytes(s: b1))
   let right = bytes_octets(b: utf8_encode_bytes(s: b2))
@@ -1515,8 +1168,6 @@ fn first_differing_octet(b1: String, b2: String) -> Int {
   if scan.found {
     scan.at
   } else if n1 != n2 {
-    // THE TWO AGREED AS FAR AS THE SHORTER BODY GOES: that is where they part company, whichever side is
-    // longer. Answering with the longer body's length would point past the end of the shorter encoding.
     if n1 < n2 {
       n1
     } else {
@@ -1527,9 +1178,6 @@ fn first_differing_octet(b1: String, b2: String) -> Int {
   }
 }
 
-// ABOUT 80 SCALARS AROUND A POSITION. The clamping is substring's own, stated in its declaration (an
-// end past the scalar count clamps to the count, an end at or before the start is the empty window),
-// so no window can run off either end and no arithmetic here has to be total on its own.
 fn body_window(body: String, at: Int) -> String {
   let from = if at > 40 { at - 40 } else { 0 }
   match bounded_window(body: body, from: from, to: at + 40) {
@@ -1548,16 +1196,6 @@ fn bounded_window(body: String, from: Int, to: Int) -> Optional<String> {
   }
 }
 
-// WHAT THE READER POINTS AT WHEN IT REFUSES ON A BODY: THE OCTET the two exchanges part company at -- the
-// ruling on the first srv1 diagnosis round asked for a byte offset, because that is what a reader of the raw
-// exchange will search for -- with the character position beside it and a window of each text around it. The
-// two counts are not the same number when a body carries a non-ascii scalar, so both are printed, and each is
-// named for what it is: the octet is the FIRST OCTET THE TWO ENCODINGS DIFFER ON, taken from the two whole
-// bodies through std.bytes utf8_encode_bytes (the side chat's 2026-12-13 ruling: a prefix length points at the
-// start of the differing CHARACTER, which for two non-ascii characters that share a leading octet is not where
-// the octets start to disagree), and the character position is the one std.host_text char_at and substring
-// count. An equality here can only mean the caller refused for another reason, and the sentence says so
-// instead of printing a position that does not exist.
 fn disagreement_locus(b1: String, b2: String) -> String {
   let at = first_difference(b1: b1, b2: b2)
   if at < 0 {
@@ -1584,59 +1222,17 @@ fn disagreement_locus(b1: String, b2: String) -> String {
   }
 }
 
-// THE OCTETS BEFORE A CHARACTER POSITION, counted through the same encoder the door writes with. A
-// position that is not a scalar position has no offset, and -1 says so in the sentence above.
-// THE ONE MEMBER THIS READER NORMALISES, and it is one member on one route and nothing else.
-// /instance.json carries a per-request clock reading: dashboard_instance_served_json
-// (dag/gunbc/roadmap/roadmap_serve.dag) appends role_singleton_self_report_json
-// (dag/gunbc/live_deploy/role_singleton_convergence.dag) as the object under the SERIALIZED member
-// `role_singleton_self_report_member` = "role_singletons" -- that key, not the model's type name -- and
-// inside it `observed_at_unix_millis`, filled from clock_unix_millis_read at request time. Two requests
-// made minutes apart therefore differ in those digits, and in nothing else, while keeping their length --
-// so the equality this instrument owes the program would be decided by a clock.
-//
-// HOW IT IS LOCATED, and why the two earlier spellings were refused. The first found the member's NAME at
-// large and never looked at the route, so a key merely ENDING in the name was normalised and the same code
-// would have fired on any route that ever carried that key. The second confined it to the text after
-// `"role_singletons"` and cut that text at its first `}` -- but the self-report object is NOT flat: its
-// `reading` member is itself an object (role_singleton_convergence.dag, the arm that reads
-// `self_report.reading`), so the first `}` ends a NESTED object, and a clock member sitting inside that
-// nested object was normalised as though it were the direct one: two documents whose nested clocks differ
-// and whose direct clock agrees compared equal, which is the exception being used to swallow a real
-// difference. Both faults came from locating a member by TEXT rather than by position, so this reader now
-// walks the document the way its emitter writes it:
-//   * the route is `/instance.json` and nothing else;
-//   * the document's own object, then the member `role_singletons` at THAT object's depth, then the member
-//     `observed_at_unix_millis` at the depth of the self-report object's OWN members -- so a clock inside a
-//     nested object, a sibling object or an array element is at another depth and is never this member;
-//   * a key is matched as a WHOLE string token followed by `:`, so `other_observed_at_unix_millis` -- a name
-//     that merely ends in the member's name -- is a different token and is not it;
-//   * strings are skipped whole with their escapes honoured, so a `}`, a `{` or a quote inside a string is
-//     content and cannot move the walk;
-//   * the member must occur exactly once at that depth, and its value must be one the emitter could have
-//     written: digits, or the `null` the same path leaves when the clock read is refused;
-//   * only the value's own span is rewritten -- every other byte of the body is copied, so a difference
-//     anywhere else survives and refuses, and the locus above says where.
-// When any of these conditions fails the member is NOT normalised, so a difference can never be swallowed by
-// a normalisation that did not actually happen.
 data observed_at_member: String = "observed_at_unix_millis"
 data observed_at_placeholder: String = "INSTRUMENT_NORMALISED"
 
-// THE ROUTE AND THE PARENT, both cited from the emitter's own words. The parent is named by the key the
-// emitter SERIALIZES (role_singleton_convergence.dag writes `role_singletons`), not by the model's type name.
 data instance_json_route: String = "/instance.json"
 data instance_report_parent_member: String = "role_singletons"
 
-// A HALF-OPEN RANGE OF SCALAR POSITIONS IN A BODY: `from` is the first position in the range and `to` is one
-// past the last, which is what makes an empty range one where from == to.
 type ValueSpan {
   from: Int
   to: Int
 }
 
-// THE BODY WITH THAT ONE VALUE REPLACED BY THE PLACEHOLDER, or Absent when this body is not the instance
-// document, or does not carry the member as the digit- (or null-) valued DIRECT member of the self-report
-// object. Everything outside the value's own span travels byte for byte.
 fn normalise_observed_at(path: String, body: String) -> Optional<String> {
   if path != instance_json_route {
     optional_absent()
@@ -1656,11 +1252,6 @@ fn normalise_observed_at(path: String, body: String) -> Optional<String> {
   }
 }
 
-// WHERE THE CLOCK MEMBER'S VALUE SITS, found by a walk and not by a text match. Three descents, each one
-// level deeper than the last and each refusing anything it cannot read as the emitter writes it: the
-// document's object, the self-report object under `role_singletons`, and the clock member's value inside
-// that. A parent that is missing, not an object, or carrying the member twice is Absent, and Absent means
-// the reader normalises NOTHING.
 fn clock_value_span(body: String) -> Optional<ValueSpan> {
   match document_object_interior(body: body) {
     Absent => optional_absent()
@@ -1695,8 +1286,6 @@ fn clock_value_span(body: String) -> Optional<ValueSpan> {
   }
 }
 
-// THE DOCUMENT'S OWN OBJECT, or Absent when the body is not one. Every route this instrument compares answers
-// a JSON document, and a body that does not open with an object is not one this reader can locate a member in.
 fn document_object_interior(body: String) -> Optional<ValueSpan> {
   match object_open_at(body: body, at: skip_blanks(body: body, at: 0)) {
     Absent => optional_absent()
@@ -1704,8 +1293,6 @@ fn document_object_interior(body: String) -> Optional<ValueSpan> {
   }
 }
 
-// THAT THIS POSITION OPENS AN OBJECT. A value that is a string, a number, an array or nothing at all is not an
-// object, and the reader does not look for members inside it.
 fn object_open_at(body: String, at: Int) -> Optional<Int> {
   if scalar_at(body: body, at: at) == "{" {
     optional_present(value: at)
@@ -1714,9 +1301,6 @@ fn object_open_at(body: String, at: Int) -> Optional<Int> {
   }
 }
 
-// THE INSIDE OF THE OBJECT OPENED AT `open`: the walk counts braces and brackets OUTSIDE strings, skips a
-// string token whole with its escapes honoured -- so a brace or a quote written inside a string is content
-// and cannot end the object early -- and refuses an object that never closes.
 fn object_interior_from_open(body: String, open: Int) -> Optional<ValueSpan> {
   match object_close_at(body: body, at: open + 1, depth: 0) {
     Absent => optional_absent()
@@ -1750,18 +1334,10 @@ fn object_close_at(body: String, at: Int, depth: Int) -> Optional<Int> {
   }
 }
 
-// THE VALUE SPAN OF ONE DIRECT MEMBER of the object whose interior is `interior`, or Absent: when the key is
-// not there at all, when it is there more than once, or when the members are not written the way the emitter
-// writes them. THE DEPTH IS THE WHOLE ANSWER -- the walk reads this object's member list only, and a member
-// of anything nested inside it lies behind a `{` this walk steps over, so a nested object can never
-// contribute its own member to what is found here.
 fn member_value_span(body: String, interior: ValueSpan, key: String) -> Optional<ValueSpan> {
   member_walk(body: body, at: interior.from, stop: interior.to, key: key, seen: 0, found: optional_absent())
 }
 
-// THE WALK OVER ONE OBJECT'S OWN MEMBER LIST. `seen` counts the matches so a duplicated key refuses rather
-// than silently choosing one; `found` carries the one match's span. A value is skipped by `value_end`, which
-// is what keeps a nested object's members out of this list.
 fn member_walk(
   body: String,
   at: Int,
@@ -1783,14 +1359,10 @@ fn member_walk(
       optional_absent()
     } else {
       if c == "," || c == ":" {
-        // A separator between members, or an empty slot: neither carries a key, so the walk moves past it.
         member_walk(body: body, at: start + 1, stop: stop, key: key, seen: seen, found: found)
       } else if c == "}" {
-        // A nested object's closing brace, or the object's own: not a key either way.
         member_walk(body: body, at: start + 1, stop: stop, key: key, seen: seen, found: found)
       } else if c != "\"" {
-        // Members of this document are written `"name": value`; anything else at a member position is not a
-        // member this reader can account for, so the whole normalisation is refused rather than guessed at.
         optional_absent()
       } else {
         match string_token_end(body: body, open: start) {
@@ -1804,8 +1376,6 @@ fn member_walk(
             Present { value: name } => {
               let after_name = skip_blanks(body: body, at: name_end)
               if scalar_at(body: body, at: after_name) != ":" {
-                // A string with no `:` after it is a value, not a key: this is not the member list the
-                // emitter writes, and a reader that kept going would be matching values against key names.
                 optional_absent()
               } else {
                 match value_end(
@@ -1818,7 +1388,6 @@ fn member_walk(
                   Present { value: value_to } => {
                     let value_from = skip_blanks(body: body, at: after_name + 1)
                     if value_to <= value_from {
-                      // A member with no value at all: the emitter writes one, so this body is not one.
                       optional_absent()
                     } else {
                       if name == key {
@@ -1854,9 +1423,6 @@ fn member_walk(
     }
   }
 
-// WHERE A VALUE ENDS: at the `,` that separates it from the next member, or at the `}` that ends the object it
-// lives in -- counting nesting, so a comma or a brace inside a nested object or inside a string does not end
-// it. `stop` is the end of the object's interior, which the caller already found.
 fn value_end(body: String, at: Int, stop: Int, depth: Int) -> Optional<Int> {
   if at >= stop {
     optional_present(value: at)
@@ -1881,9 +1447,6 @@ fn value_end(body: String, at: Int, stop: Int, depth: Int) -> Optional<Int> {
   }
 }
 
-// THE END OF A STRING TOKEN whose opening quote sits at `open`: the index just past its closing quote. A
-// backslash escapes the scalar after it, so `\"` is content and does not close the string -- which is what
-// lets a body whose text carries a quote inside a value still be walked.
 fn string_token_end(body: String, open: Int) -> Optional<Int> {
   string_token_scan(body: body, at: open + 1, escaped: false)
 }
@@ -1905,10 +1468,6 @@ fn string_token_scan(body: String, at: Int, escaped: Bool) -> Optional<Int> {
   }
 }
 
-// THE CLOCK VALUE ITSELF, inside the span the walk found: the digits the emitter wrote for this member, or
-// the `null` the same path writes when clock_unix_millis_read is refused. Blanks around it are not part of
-// the replaced span, and anything else -- a string, a signed number, digits with a letter after them -- is
-// not a value this reader rewrites.
 fn clock_token_span(body: String, from: Int, to: Int) -> Optional<ValueSpan> {
   let start = skip_blanks(body: body, at: from)
   let digits_end = run_digits(body: body, at: start)
@@ -1923,8 +1482,6 @@ fn clock_token_span(body: String, from: Int, to: Int) -> Optional<ValueSpan> {
   }
 }
 
-// THAT THE VALUE IS THE WORD `null`, and nothing after it but blanks: the shape
-// role_singleton_convergence.dag's clock-refusal arms leave behind (json_null()).
 fn null_written(body: String, at: Int, stop: Int) -> Bool {
   match bounded_window(body: body, from: at, to: at + 4) {
     Absent => false
@@ -1945,8 +1502,6 @@ fn run_digits(body: String, at: Int) -> Int {
   }
 }
 
-// THAT EVERY SCALAR FROM `at` TO `stop` IS BLANK. The emitters put one space after `:` and after `,`; nothing
-// else belongs inside a value's span.
 fn blanks_between(body: String, at: Int, stop: Int) -> Bool {
   if at >= stop {
     True
@@ -1977,8 +1532,6 @@ fn is_blank(c: String) -> Bool {
   c == " " || c == "\t" || c == "\n" || c == "\r"
 }
 
-// ONE SCALAR OF A BODY, as a String the reader can compare, and "" PAST THE END -- which is how every walk
-// above knows it has run off the text, and why none of them can read past a body's last scalar.
 fn scalar_at(body: String, at: Int) -> String {
   match bounded_window(body: body, from: at, to: at + 1) {
     Absent => ""
@@ -1986,17 +1539,10 @@ fn scalar_at(body: String, at: Int) -> String {
   }
 }
 
-// A std.nat.Nat AS an Int, by the one counting fold this module needs and no coercion of its own.
-// THE COUNT A Nat NAMES, as an Int: the Nat's own iterator, one step per unit, which is what `length`
-// gives back and what the split-piece count needs.
 fn scalar_int(n: Nat) -> Int {
   nat_cata(n: n, zero: 0, succ: fn(previous) { previous + 1 })
 }
 
-// THE FIRST PIECE OF A SPLIT, which is how this reader cuts a text at the first occurrence of a
-// structural delimiter: json_object_members separates members with `,` and json_kv separates a name from
-// its value with `:`, so those two are the characters a member's text ends at. Absent when there is no
-// delimiter at all, which is the same as saying the whole text is one field.
 fn first_field(text: String, delimiter: String) -> Optional<String> {
   match string_split_on(s: text, delimiter: delimiter) {
     Empty => optional_absent()
@@ -2004,9 +1550,6 @@ fn first_field(text: String, delimiter: String) -> Optional<String> {
   }
 }
 
-// THAT A TEXT IS AT LEAST ONE DIGIT AND NOTHING ELSE. Digits are eliminated one at a time with the one
-// sanctioned replacement (std.host_text replace) and what is left must be empty, so the reader adds no
-// numeric coercion and no character-class primitive of its own.
 fn all_digits(text: String) -> Bool {
   if text == "" {
     false
@@ -2051,9 +1594,6 @@ fn stripped_of_digits(text: String) -> String {
   )
 }
 
-// THAT THE ONLY DIFFERENCE between the two bodies is that one member's value: both carry it with a digit
-// value, and with each value replaced by the same placeholder the two texts are identical. A status
-// disagreement is not this exception's to take -- the freshness exception below owns statuses.
 fn clock_normalisation(
   at: Int,
   path: String,
@@ -2071,11 +1611,6 @@ fn clock_normalisation(
         Absent => optional_absent()
         Present { value: n2 } =>
           if b1 == b2 {
-            // No exception is needed where the two arms already answered the same bytes: a reader that
-            // reports an accepted exception must be reporting a difference it accepted, not naming a
-            // member both bodies carry. `held` is the stem that shows why -- its arms are byte-identical,
-            // so any exception named there is one the reader invented, and a green that invents a
-            // difference is no better evidence than one that overlooks it.
             optional_absent()
           } else if n1 != n2 {
             optional_absent()
@@ -2087,11 +1622,6 @@ fn clock_normalisation(
   }
 }
 
-// THE SENTENCE THE READER OWNS WHEN IT NORMALISED: that it did, on which route, under which SERIALIZED
-// parent, to which member, why (the clock the door reads per request, named by the symbol), and that
-// nothing else was touched. The parent is named by the key the emitter writes -- `role_singletons`,
-// role_singleton_self_report_member -- not by the model's type name, because that key is what this reader
-// actually located.
 fn clock_note(at: Int, path: String) -> String {
   join(
     [
@@ -2133,10 +1663,6 @@ fn has_clock_normalisation(
   }
 }
 
-// THE ACCEPTED EXCEPTIONS OF ONE REQUEST, in one place, so the printed report is the same predicate the
-// judge consulted: the freshness law of the route (a status difference over byte-identical bodies), and
-// the per-request clock member (a body difference over equal statuses). A request cannot be accepted by
-// one and refused by the other, and cannot pass unreported.
 fn accepted_exception(
   at: Int,
   path: String,
@@ -2151,9 +1677,6 @@ fn accepted_exception(
   }
 }
 
-// THE JUDGE'S QUESTION, in the shape a branch takes: is this status disagreement the freshness law putting
-// a 409 on an identical answer? One predicate, shared with `interpreted_serve_parity_report`, so the rule
-// lives once and the report cannot drift from the judgment.
 fn has_freshness_exception(at: Int, path: String, s1: Int, b1: String, s2: Int, b2: String) -> Bool {
   match freshness_exception(at: at, path: path, s1: s1, b1: b1, s2: s2, b2: b2) {
     Present { value: _ } => true
@@ -2161,7 +1684,6 @@ fn has_freshness_exception(at: Int, path: String, s1: Int, b1: String, s2: Int, 
   }
 }
 
-// THE FIRST MISSING RECEIPT LINE, located: "the arm's receipt lacks <line> -- so <what the arm owed>".
 fn first_missing(lines: List<String>, what: String) -> Optional<String> {
   match lines |> first {
     Present { value: line } => optional_present(value: concat("interpreted-serve-parity: DID-NOT-HOLD", what, " ", line))
@@ -2169,11 +1691,6 @@ fn first_missing(lines: List<String>, what: String) -> Optional<String> {
   }
 }
 
-// THE POSITIONWISE COMPARISON. The first disagreement in either status or body answers with its
-// index, its path and both arms' facts; no disagreement answers the success. A missing position is
-// itself a DID-NOT-HOLD: the lengths were checked against the request set above, so an absent
-// position means the host handed a list that is not the exchange it claims. Bodies are named only by
-// their byte lengths, so a page never lands in a verdict line.
 fn interpreted_serve_parity_compare(
   requests: List<String>,
   boot1_statuses: List<Int>,
@@ -2271,7 +1788,6 @@ fn interpreted_serve_parity_compare(
   }
 }
 
-// A POSITION THE HOST PROMISED AND DID NOT CARRY.
 fn missing_position(at: Int) -> ProcessExit {
   ExitFailure {
     code: 1,

@@ -170,7 +170,6 @@ fn receipt_at(phase: IntakePhase, subject: QualificationSubject, attempt: Intake
   }
 }
 
-// Unlinked, un-timed receipt shapes; chain() threads links and times.
 fn satisfied_receipt(phase: IntakePhase, subject: QualificationSubject, previous: ContentHash?) -> IntakeReceiptEnvelope {
   receipt_at(phase: phase, subject: subject, attempt: attempt_one, result: ReceiptSatisfied, started_at: 1788000000000, previous: previous)
 }
@@ -185,8 +184,6 @@ type ChainFold {
   next_start: EpochMs
 }
 
-// Threads a genuine chain through a receipt sequence: each receipt's
-// previous_receipt is the fingerprint of the one before, and times ascend.
 fn chain(receipts: List<IntakeReceiptEnvelope>) -> List<IntakeReceiptEnvelope> {
   let folded = fold(
     receipts,
@@ -214,8 +211,6 @@ fn chain(receipts: List<IntakeReceiptEnvelope>) -> List<IntakeReceiptEnvelope> {
   folded.out
 }
 
-// Validates then derives; Absent means the ledger itself was refused, which
-// every admission test below must distinguish from a non-admissible verdict.
 fn admission_over(subject: QualificationSubject, receipts: List<IntakeReceiptEnvelope>) -> FleetAdmissionStanding? {
   match validate_intake_receipt_ledger(receipts: chain(receipts: receipts)) {
     LedgerValidated { ledger: l } => Present { value: derive_fleet_admission(observed_subject: subject, ledger: l, policy: admission_bar, now: 1788000002000) }
@@ -223,7 +218,6 @@ fn admission_over(subject: QualificationSubject, receipts: List<IntakeReceiptEnv
   }
 }
 
-// A full satisfied ledger for a subject: one receipt per required phase.
 fn full_ledger(subject: QualificationSubject) -> List<IntakeReceiptEnvelope> {
   fold(fleet_admission_required_phases, init: [], f: (acc, p) => concat(acc, [satisfied_receipt(phase: p, subject: subject, previous: none)]))
 }
@@ -232,10 +226,6 @@ fn ledger_without(subject: QualificationSubject, omitted: IntakePhase) -> List<I
   fold(fleet_admission_required_phases, init: [], f: (acc, p) => if p == omitted { acc } else { concat(acc, [satisfied_receipt(phase: p, subject: subject, previous: none)]) })
 }
 
-// POSITIVE WITNESS (ruling 4, LedgerPhaseUnranked ruling): every phase the
-// three per-transaction rosters name has exactly one rank, and the ranks are
-// distinct. The validator's Unranked arm stays as fail-closed coverage for a
-// phase variant added without being placed in the required ordering.
 test fn every_current_phase_has_exactly_one_rank() -> Bool {
   let all = concat(arrival_phases_all, concat(provisioning_phases_all, placement_phases_all))
   let ranked = fold(
@@ -264,11 +254,6 @@ fn phase_rank_or_neg(phase: IntakePhase) -> Int {
   }
 }
 
-// The lifecycle that STOPPED at `phase`: every lower-ranked required phase
-// satisfied in roster order, then the refused receipt for `phase` last. This
-// is what a serial executor records, and it is rank-valid: the ruling's
-// monotone-rank rule refuses the old shape (a refusal appended after every
-// later phase), so these fixtures now place the refusal at its rank.
 fn ledger_stopped_at(subject: QualificationSubject, phase: IntakePhase, owner: QualificationRefusalOwner, cause: NonEmptyStr) -> List<IntakeReceiptEnvelope> {
   let stop = phase_rank_or_neg(phase: phase)
   let before = fold(fleet_admission_required_phases, init: [], f: fn(acc, p) {
@@ -278,9 +263,6 @@ fn ledger_stopped_at(subject: QualificationSubject, phase: IntakePhase, owner: Q
   concat(before, [refused_receipt(phase: phase, subject: subject, owner: owner, cause: cause)])
 }
 
-// The full lifecycle with ONE phase recorded twice at its rank — first with
-// `first`, then immediately with `retry` — an immediate same-rank retry, which
-// the validator admits and admission resolves last-wins.
 fn full_ledger_retrying(subject: QualificationSubject, phase: IntakePhase, first: IntakeReceiptResult, retry: IntakeReceiptResult) -> List<IntakeReceiptEnvelope> {
   fold(fleet_admission_required_phases, init: [], f: fn(acc, p) {
     let here = p == phase
@@ -327,16 +309,10 @@ fn not_admissible_missing_count(standing: FleetAdmissionStanding?) -> Int {
   }
 }
 
-// POSITIVE CONTROL — a complete, current, LINKED ledger derives admission, so
-// every refusal below is discriminating rather than the derivation refusing all.
 test fn complete_current_ledger_is_admissible() -> Bool {
   admitted(standing: admission_over(subject: subject_before, receipts: full_ledger(subject: subject_before)))
 }
 
-// CONTROL 4 — a manually authored terminal status cannot substitute for phase
-// receipts: an EMPTY ledger is not even a ledger (validation refuses), and a
-// ledger with one phase omitted refuses naming that phase. Admitted is
-// reachable only through derivation over a validated ledger.
 test fn empty_ledger_is_refused_by_validation() -> Bool {
   match validate_intake_receipt_ledger(receipts: []) {
     LedgerRefused { cause: c } => c == LedgerEmpty
@@ -358,9 +334,6 @@ test fn one_missing_phase_blocks_admission_and_is_named() -> Bool {
   }
 }
 
-// CONTROL 1 (disposition side) — a repair changed one DIMM; the pre-repair
-// ledger is complete and linked, and the machine is STILL not admissible
-// because every receipt's subject is stale against the subject observed now.
 test fn prior_admission_does_not_survive_a_dimm_swap() -> Bool {
   match admission_over(subject: subject_after, receipts: full_ledger(subject: subject_before)) {
     Present { value: a } =>
@@ -386,15 +359,6 @@ fn currency_of(standing: FleetAdmissionStanding?) -> SubjectCurrency? {
   }
 }
 
-// REVIEW 57434 CONTROL — the reported currency is the axes that actually moved,
-// never a constant: a firmware-only re-flash reports FirmwareManifestStale and
-// NOT AssemblyManifestStale; a ledger produced before BOTH a DIMM swap and a
-// re-flash reports both. The fabricated `{ assembly_changed: true }` this
-// replaces would fail both halves, and so would a constant axis list: each arm
-// requires the exact cardinality as well as the membership (review 57612 moved
-// the three parallel Booleans to List<StaleAxis>). (A validated ledger carries exactly one subject, so
-// receipts of two different stale subjects cannot share a ledger — that case
-// refuses at validation, see mixed_attempt_ids_on_one_subject_are_refused.)
 test fn stale_currency_names_the_axes_that_moved() -> Bool {
   let flash_only = match currency_of(standing: admission_over(subject: subject_after_flash, receipts: full_ledger(subject: subject_before))) {
     Present { value: c } =>
@@ -419,8 +383,6 @@ test fn stale_currency_names_the_axes_that_moved() -> Bool {
   flash_only && both
 }
 
-// Re-running from a stale attempt after a repair: the phase standing reports
-// the subject mismatch rather than reading the old receipt as satisfaction.
 test fn stale_attempt_receipt_reports_subject_mismatch() -> Bool {
   let phase = Arrival { phase: BootDeliveryEstablish }
   match phase_standing(phase: phase, subject: subject_after, receipts: [satisfied_receipt(phase: phase, subject: subject_before, previous: none)]) {
@@ -436,8 +398,6 @@ fn disposition_over(subject: QualificationSubject, receipts: List<IntakeReceiptE
   }
 }
 
-// CONTROL 5 — a staging failure is a PartsHold owned by StagingInfrastructure,
-// never a ReturnWindow hardware defect, even with the return window open.
 test fn staging_failure_is_parts_hold_not_return_window() -> Bool {
   let phase = Arrival { phase: BootDeliveryEstablish }
   let receipts = ledger_stopped_at(subject: subject_before, phase: phase, owner: StagingInfrastructure, cause: "artifact service unreachable")
@@ -455,9 +415,6 @@ test fn staging_failure_is_parts_hold_not_return_window() -> Bool {
   }
 }
 
-// Positive control for control 5: the SAME shape of refusal owned by the
-// hardware, inside an open window, IS a ReturnWindow — so the owner is what
-// decides, not the phase.
 test fn hardware_defect_in_open_window_is_return_window() -> Bool {
   let phase = Arrival { phase: MemoryAuthoritativeQualify }
   let receipts = ledger_stopped_at(subject: subject_before, phase: phase, owner: UnitHardware, cause: "new uncorrectable error")
@@ -488,8 +445,6 @@ test fn hardware_defect_outside_window_is_repair_or_cull() -> Bool {
   }
 }
 
-// Arrival and provisioning complete, placement not yet run: the state between
-// the two gates is PartsHold { PlacementQualificationPending }, not Admitted.
 test fn placement_pending_is_parts_hold_not_admitted() -> Bool {
   let done = concat(arrival_phases_all, provisioning_phases_all)
   let receipts = fold(done, init: [], f: (acc, p) => concat(acc, [satisfied_receipt(phase: p, subject: subject_before, previous: none)]))
@@ -519,8 +474,6 @@ fn receipts_under_digest(subject: QualificationSubject, digest: ContentHash) -> 
   }]))
 }
 
-// review 65171: a digest mismatch is not a BmcSecure inheritance failure.
-// A ProdRisk-admitting ledger under the TestRisk-admitting bar must name the bar.
 test fn prod_risk_ledger_under_test_risk_bar_names_the_bar_not_bmc_secure() -> Bool {
   let digest = machine_qualification_policy_digest(policy: prod_risk_admitting_qualification_policy())
   match disposition_over(subject: subject_before, receipts: receipts_under_digest(subject: subject_before, digest: digest), window: ReturnWindowClosed) {
@@ -571,10 +524,6 @@ fn ledger_refusal(receipts: List<IntakeReceiptEnvelope>) -> IntakeLedgerRefusalC
   }
 }
 
-// RULING (receipt-spine blocker) CONTROLS — the ledger validator IS the
-// admission producer's only input, and each way a ledger can lie refuses:
-// a second genesis, a broken link, reordered (non-monotone) receipts, a mixed
-// attempt id on the same qualification subject.
 test fn disconnected_genesis_receipts_are_refused() -> Bool {
   let unlinked = full_ledger(subject: subject_before)
   match ledger_refusal(receipts: unlinked) {
@@ -642,11 +591,6 @@ test fn mixed_attempt_ids_on_one_subject_are_refused() -> Bool {
   }
 }
 
-// Retry semantics: a later refusal on a phase supersedes its earlier success
-// (last-wins in ledger order), so a re-run that failed cannot hide behind the
-// first attempt's receipt. The retry sits at the phase's own rank — an
-// immediate retry — because a re-run appended after later phases is exactly
-// the regression the validator now refuses (see the counterexample REDs).
 test fn later_refusal_supersedes_earlier_success() -> Bool {
   let phase = Arrival { phase: MemoryAuthoritativeQualify }
   let receipts = full_ledger_retrying(subject: subject_before, phase: phase, first: ReceiptSatisfied, retry: ReceiptRefused { owner: UnitHardware, cause: "new corrected errors on retry" })
@@ -662,12 +606,6 @@ test fn later_refusal_supersedes_earlier_success() -> Bool {
   }
 }
 
-// Same-rank retry the other way: a refusal followed immediately by a satisfied
-// re-run of the SAME phase validates and admits — so the rank rule admits an
-// immediate retry and refuses only regression — and the admission receipt
-// preserves provenance: it binds the phase to the RETRY's fingerprint (not the
-// first receipt's), names the validated ledger's terminal fingerprint, and
-// carries the attempt's policy digest.
 test fn immediate_same_rank_retry_validates_and_binds_the_retry() -> Bool {
   let phase = Arrival { phase: MemoryAuthoritativeQualify }
   let receipts = chain(receipts: full_ledger_retrying(subject: subject_before, phase: phase, first: ReceiptRefused { owner: UnitHardware, cause: "corrected errors" }, retry: ReceiptSatisfied))
@@ -704,9 +642,6 @@ test fn immediate_same_rank_retry_validates_and_binds_the_retry() -> Bool {
   }
 }
 
-// RULING 3 §4 COUNTEREXAMPLE 1 — every required receipt in REVERSE phase
-// order, increasing timestamps, every link recomputed: link-valid, and refused
-// at index 1 as a phase-rank regression. Before the rank rule this admitted.
 test fn reverse_phase_order_with_valid_links_is_refused() -> Bool {
   let reversed = fold(full_ledger(subject: subject_before), init: [], f: (acc, r) => concat([r], acc))
   match ledger_refusal(receipts: chain(receipts: reversed)) {
@@ -719,10 +654,6 @@ test fn reverse_phase_order_with_valid_links_is_refused() -> Bool {
   }
 }
 
-// RULING 3 §4 COUNTEREXAMPLE 2 — a complete successful lifecycle followed by a
-// fresh successful AccessDiscover: last-wins would make that discovery current
-// while every downstream qualification predates it. Refused as a regression at
-// the appended index; retrying an earlier phase requires a new attempt.
 test fn fresh_access_discover_after_complete_lifecycle_is_refused() -> Bool {
   let full = full_ledger(subject: subject_before)
   let appended = concat(full, [satisfied_receipt(phase: Arrival { phase: AccessDiscover }, subject: subject_before, previous: none)])
@@ -736,8 +667,6 @@ test fn fresh_access_discover_after_complete_lifecycle_is_refused() -> Bool {
   }
 }
 
-// RED — a receipt whose started_at exceeds its ended_at is refused at its
-// index, before any link is read.
 test fn inverted_receipt_interval_is_refused() -> Bool {
   let linked = chain(receipts: full_ledger(subject: subject_before))
   let inverted = fold(linked, init: [], f: fn(acc, r) {
@@ -758,8 +687,6 @@ test fn inverted_receipt_interval_is_refused() -> Bool {
   }
 }
 
-// RED — a policy digest that differs from the genesis receipt's is refused at
-// its index: one attempt runs under one policy.
 test fn policy_digest_change_across_attempt_is_refused() -> Bool {
   let linked = chain(receipts: full_ledger(subject: subject_before))
   let changed = fold(linked, init: [], f: fn(acc, r) {
@@ -780,9 +707,6 @@ test fn policy_digest_change_across_attempt_is_refused() -> Bool {
   }
 }
 
-// RED — a producer identity that differs from the genesis receipt's (here the
-// intake binary) is refused at its index: no producer-transition receipt is
-// modeled, so a change of producer is a new attempt.
 test fn producer_change_across_attempt_is_refused() -> Bool {
   let linked = chain(receipts: full_ledger(subject: subject_before))
   let other = IntakeProducerIdentity { intake_binary: content_hash_of_value(value: "intake-binary-upgraded"), staging_service_identity: "intake-staging", agent_artifact: none }
@@ -804,8 +728,6 @@ test fn producer_change_across_attempt_is_refused() -> Bool {
   }
 }
 
-// Receipt chain: a correctly linked pair validates; a pair whose second link
-// names the wrong predecessor does not.
 test fn receipt_chain_link_is_checked_by_fingerprint() -> Bool {
   let first = satisfied_receipt(phase: Arrival { phase: BootDeliveryEstablish }, subject: subject_before, previous: none)
   let second_ok = receipt_at(phase: Arrival { phase: MemoryAuthoritativeQualify }, subject: subject_before, attempt: attempt_one, result: ReceiptSatisfied, started_at: 1788000005000, previous: Present { value: intake_receipt_structural_fingerprint(envelope: first) })
@@ -846,14 +768,6 @@ data acquisition_record: EvidenceRef = EvidenceRef {
   digest: content_hash_of_value(value: "endpoint-callback-log"),
 }
 
-// A FIXTURE-SUPPLIED POPULATION, WHICH IS ALL ANY CALLER CAN SUPPLY. The
-// callbacks and the record reference are handed over independently here, exactly
-// as they are at every real call site -- this helper does not stand in for an
-// endpoint, does not close an acquisition, and seals nothing. It is named for
-// that: the earlier name and comment described an endpoint minting the population
-// it actually received, which is the completeness claim the production type and
-// the PR body now withdraw, left standing in the fixture where it would have
-// taught the next reader the wrong thing.
 fn observed_population(callbacks: List<IntakeAgentBootReceipt>) -> ObservedAgentCallbackPopulation {
   observed_agent_callback_population(
     issuance_nonce: "nonce-7f3a" as IntakeAttemptNonce,
@@ -878,15 +792,6 @@ fn agent_receipt_on(nonce: NonEmptyStr, artifact: NonEmptyStr, serial: NonEmptyS
   }
 }
 
-// AN EMPTY OBSERVED POPULATION IS NOT EVIDENCE OF ABSENCE. This used to assert
-// AgentReceiptAbsent -- "the agent did not call back" -- from a list that
-// happened to be empty, which is a claim about the world drawn from a caller's
-// filtering decision. A caller can prefilter a real callback to zero exactly as
-// easily as a duplicate to one, so the honest outcome reports what was observed
-// (nothing), where it was observed, and that the supporting activity was seen.
-// The activity is the reason this matters: media redirection plus an NFS plateau
-// with no callback is precisely when someone would want to conclude "it did not
-// boot", and precisely when the population's completeness is load-bearing.
 test fn no_observed_callback_does_not_establish_absence() -> Bool {
   match attest_diagnostic_boot(issued: issued, unit_key: unit, observed: observed_population(callbacks: []), supporting: [NfsReadPlateau, ImageRedirectionSessionActive]) {
     DiagnosticBootCompletenessUnestablished { observed_callbacks: n, population_evidence: e, supporting: s } =>
@@ -896,13 +801,6 @@ test fn no_observed_callback_does_not_establish_absence() -> Bool {
   }
 }
 
-// ONE MATCHING CALLBACK IS NOT PROOF THAT THERE WAS ONLY ONE, and a mismatching
-// one IS a refusal. This is the asymmetry the three-valued outcome exists for:
-// the mismatch refusal survives every completion of the population, because any
-// hidden sibling would itself be a duplicate and also refuse; the match does not
-// survive, because a hidden sibling turns it into a replay. So a matching
-// callback yields Unestablished naming what was seen, and a wrong nonce yields a
-// definite AgentCallbackNonceMismatch -- same call, differing only in the callback.
 test fn a_matching_callback_is_unestablished_and_a_wrong_nonce_refuses() -> Bool {
   let good = attest_diagnostic_boot(issued: issued, unit_key: unit, observed: observed_population(callbacks: [agent_receipt(nonce: "nonce-7f3a", artifact: "intake-iso-aarch64", serial: "BRD-000123")]), supporting: [])
   let bad = attest_diagnostic_boot(issued: issued, unit_key: unit, observed: observed_population(callbacks: [agent_receipt(nonce: "nonce-0000", artifact: "intake-iso-aarch64", serial: "BRD-000123")]), supporting: [])
@@ -943,8 +841,6 @@ test fn wrong_artifact_or_wrong_unit_refuses_attestation() -> Bool {
   a && b
 }
 
-// RED CONTROL — the receipt's architecture was carried and never compared, so
-// an x86-64 agent callback would have attested an AArch64 unit's issuance.
 test fn an_agent_on_the_wrong_architecture_does_not_attest_the_boot() -> Bool {
   let wrong = attest_diagnostic_boot(issued: issued, unit_key: unit, observed: observed_population(callbacks: [agent_receipt_on(nonce: "nonce-7f3a", artifact: "intake-iso-aarch64", serial: "BRD-000123", arch: X86_64)]), supporting: [])
   match wrong {
@@ -958,9 +854,6 @@ test fn an_agent_on_the_wrong_architecture_does_not_attest_the_boot() -> Bool {
   }
 }
 
-// RED CONTROL — the nonce is a ONE-TIME callback token. A second callback on
-// the same issuance is a replay and is refused even when it is identical to
-// the first: honouring one of two would be an absorbing fallback (gunbc.design_argument::fail_closed).
 test fn a_second_callback_on_one_nonce_is_a_replay_not_a_boot() -> Bool {
   let one = agent_receipt(nonce: "nonce-7f3a", artifact: "intake-iso-aarch64", serial: "BRD-000123")
   let replay = attest_diagnostic_boot(issued: issued, unit_key: unit, observed: observed_population(callbacks: [one, one]), supporting: [])
@@ -975,27 +868,11 @@ test fn a_second_callback_on_one_nonce_is_a_replay_not_a_boot() -> Bool {
   }
 }
 
-// THE MISMATCHED PAIR HAS NOWHERE TO BE WRITTEN. Digest and architecture are two
-// projections of one BootArtifact, so an issuance naming an AArch64 artifact's
-// digest beside X86_64 is not a state a fixture can construct -- which is why
-// this asserts the projection relation rather than trying to build the invalid
-// pair and watch it refuse.
 test fn the_issued_digest_and_architecture_come_from_one_artifact() -> Bool {
   content_hash_equal(left: issued.artifact.digest, right: issued_artifact.digest)
     && issued.artifact.architecture == issued_artifact.architecture
 }
 
-// A POPULATION OBSERVED FOR ONE ISSUANCE CANNOT SPEAK FOR ANOTHER, AND THAT IS A
-// DIFFERENT FAILURE FROM A CALLBACK RETURNING THE WRONG NONCE. Both used to build
-// one NonceMismatch, which conflated a splice in the ACQUISITION -- whoever
-// assembled this input bound it to the wrong issuance -- with an agent-content
-// failure inside a correctly bound population. Different producers, different
-// evidence, different remedies. This control and
-// a_matching_callback_is_unestablished_and_a_wrong_nonce_refuses now discriminate
-// the two causes; under the old single constructor both greened on either bug. Naming what
-// was observed is only half the property: the record has to name which issuance
-// it is the population OF, or an honest observation of one attempt could be
-// presented against a different attempt's nonce.
 test fn a_population_observed_for_another_issuance_does_not_attest() -> Bool {
   let foreign = observed_agent_callback_population(
     issuance_nonce: "nonce-0000" as IntakeAttemptNonce,
@@ -1009,14 +886,6 @@ test fn a_population_observed_for_another_issuance_does_not_attest() -> Bool {
   }
 }
 
-// EVERY OUTCOME NAMES THE POPULATION IT WAS READ FROM. The cardinality reading is
-// only meaningful against the record it was read in, and that record is held by
-// the acquirer rather than derived here -- so an outcome that dropped it would
-// leave a downstream reader with a count and no way back to what was counted.
-// The duplicate refusal already carried it; the non-refusing arm did not. Two
-// populations identical in every way EXCEPT their acquisition record produce
-// outcomes carrying their own record, which is what makes this a discriminating
-// read of the field rather than a check that some constant is present.
 test fn an_outcome_carries_the_acquiring_record_it_was_read_from() -> Bool {
   let other_record = EvidenceRef {
     label: "other-endpoint-log",
@@ -1042,16 +911,6 @@ test fn an_outcome_carries_the_acquiring_record_it_was_read_from() -> Bool {
   ordinary && foreign
 }
 
-// A REFUSAL IS INVESTIGABLE, WHICH MEANS IT NAMES THE POPULATION IT WAS READ FROM.
-// The provenance used to live on DuplicateAgentCallback and the unestablished arm
-// while the four field-mismatch refusals discarded it -- and the annotation
-// claiming "every outcome names the population" greened anyway, because the only
-// control exercised the unestablished path. A claim about paths, with an oracle
-// blind to those paths, is this repository's own gunbc.design_argument::fail_closed trap. This control reads the
-// arm that was actually lying: two DEFINITE mismatch refusals, identical in every
-// respect except which acquisition record they were observed in, each preserving
-// its own. Replacing the wrapper's population_evidence with a constant reds the
-// second half while the first stays green.
 test fn a_definite_refusal_carries_the_acquiring_record_it_was_read_from() -> Bool {
   let other_record = EvidenceRef {
     label: "second-endpoint-log",
@@ -1086,9 +945,6 @@ test fn a_definite_refusal_carries_the_acquiring_record_it_was_read_from() -> Bo
   ordinary && foreign
 }
 
-// AND THE DUPLICATE REFUSAL STILL LOCATES ITS RECORD, from the wrapper rather than
-// from a second copy inside the cause. Moving it up is what makes the provenance
-// claim structural; this control is the check that the move did not lose it.
 test fn a_duplicate_refusal_reads_its_record_from_the_wrapper() -> Bool {
   let one = agent_receipt(nonce: "nonce-7f3a", artifact: "intake-iso-aarch64", serial: "BRD-000123")
   match attest_diagnostic_boot(issued: issued, unit_key: unit, observed: observed_population(callbacks: [one, one]), supporting: []) {

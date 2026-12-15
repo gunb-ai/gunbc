@@ -93,7 +93,6 @@ data sol_console_capture_bash_emit_dissolution_trigger: Disposition = Scaffold {
   }
 }
 
-// The IPMI sender carries the route's suite and authenticated retry budget for both SOL commands.
 type SolConsoleSendIntent {
   bmc_host: NonEmptyStr
   transport: SolConsoleTransport
@@ -105,15 +104,6 @@ type SolConsoleSendIntent {
   read_timeout_seconds: Seconds
 }
 
-// The interactive ipmitool/obmc-console send is composed as a shell transport
-// (medium-as-string, IPMI_PASSWORD carried through `-E`) because host_effect_apply has
-// no binding for SolConsoleSend that reaches an interactive console without
-// concat-built runner glue. When it does, this module's concat-built transport goes,
-// and `sol_console_send_script` — the declaration this trigger names — goes with it.
-//
-// The retirement is now the trigger rather than a sentence about one: the named
-// declaration exists today, so `dissolution_status` reports this obligation PENDING
-// against the live declaration population and FIRED the moment the script is deleted.
 data sol_console_send_bash_emit_dissolution_trigger: DissolutionCondition = retires_dissolution(
   ref: decl_ref(module_path: "extdeps.bmc.serial_console", decl_name: "sol_console_send_script")
 )
