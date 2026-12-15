@@ -321,16 +321,6 @@ data no_reference_derived_edges: List<ModuleDependencyEdge> = []
 
 data no_reference_sites: FreeMonoid<ReferenceSite> = Empty
 
-// THE POOL ANSWERS NAME-TABLE QUESTIONS AND NOTHING ELSE (node namespace-reference-derived-producer-bounded,
-// ruling stern-ant-257 2026-12-15: the only readers of the deleted `trees: Map<String, Node>` field were the
-// two edge-projector sites, and each already held the same node from its caller, so retaining the whole
-// corpus's syntax trees on the pool bought nothing the edge projection uses). A file's ROOT is reached
-// through the caller (LocatedModuleRoot.root) or through the keyed read the importer route performs for the
-// ONE importer it folds (emit_reference_edges_for_importer: source_root_of_declared_path -> OBSERVED mint
-// -> ingest -> located, under the pool_roots recorded here). pool_roots is root ARGUMENT METADATA (the
-// roots the load ran under), never corpus content: an empty list means a synthetic pool built directly
-// over handed-in items, on which keyed importer reads are unavailable and refuse fail-closed rather than
-// answer from absence.
 type ReferenceDerivedPool {
   pool_roots: List<String>
   roster: FreeMonoid<QualifiedName>
@@ -713,10 +703,6 @@ fn reference_edges_for_located_root_sites(
         unreadable_roots: collected.unreadable_roots
       }
     Present { value: module_qn } =>
-      // H-a (node namespace-reference-derived-producer-bounded): the root arrives from the caller,
-      // which already holds it (LocatedModuleRoot.root or the keyed importer read's located root);
-      // the old pool.trees re-lookup answered with THIS SAME node and nothing else, so the field
-      // that retained it is deleted (ruling stern-ant-257 2026-12-15).
       match v2.lens.reference_deps.admission_from_module_root(root: root) {
             Accepted { value: admission, diagnostics: _ } =>
               match v2.compiler.name_resolve.resolve_in_context(context: pool.context, admission: admission).resolved {
@@ -853,16 +839,6 @@ fn importer_absent_from_reference_pool() -> Outcome<ReferenceDerivedEdgeFold> {
   )
 }
 
-// H-d (node namespace-reference-derived-producer-bounded, manager msg_04e4256d + 2026-12-15 approval):
-// the importer's root is reached by a KEYED READ of exactly that one file through the same route the
-// pool was loaded with (source_root_of_declared_path -> production OBSERVED mint -> source_root_ingest
-// -> located roots), under the pool's own `pool_roots`. Before this hunk the root came from the pool's
-// retained `trees` map -- whole corpus syntax trees held resident to answer a per-importer question.
-// An importer the population does not locate keeps the SAME typed refusal as the old absent map entry:
-// the invariant above says a missing importer is a broken invariant, never an importer with no
-// references. A failure of the READ itself is reported under its own cause, never collapsed into
-// absence (gunbc.design_argument::fail_closed, manager msg_8695d519). One tree is live per importer,
-// then dropped; the pool itself retains none.
 fn reference_derived_importer_root_via_keyed_read(
   path: String,
   pool_roots: List<String>
@@ -901,10 +877,6 @@ fn reference_derived_importer_root_via_keyed_read(
   )
 }
 
-/// Fold every reference edge of one importer through the pool: keyed importer-root read
-/// first (single located file reached by PATH, never a whole-corpus tree), then the
-/// body-anchored descent. Edges are attributed by path; the pool retains no trees, so no
-/// ModuleDeclarationFact is required or minted for this route (manager msg_8695d519).
 fn emit_reference_edges_for_importer(
   path: String,
   pool: ReferenceDerivedPool
