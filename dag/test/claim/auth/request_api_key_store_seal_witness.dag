@@ -1,25 +1,16 @@
 module test.claim.auth.request_api_key_store_seal_witness
 
 import std.types { String }
-import std.process { ProcessExit }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
   RunnerFixtureManifest,
-  CensusDeltaCmp,
   inline_fixture_module,
   single_module_fixture,
-  selector_all_blocking,
-  row_census_pair,
-  census_relation_count_delta,
-  delta_cmp_at_least,
-  delta_cmp_at_most,
-  rows_all,
   measure_occurrences,
   row_count,
   selector_located,
   severity_blocking,
   cmp_eq,
-  measure_rows,
 }
 
 // The same cohort compiler-path probe. Run again with sole_constructor stripped:
@@ -29,20 +20,10 @@ fn sf(source: String) -> RunnerFixtureManifest {
   single_module_fixture(inline_fixture_module(content: source))
 }
 
-// Same key as the seed blocking_subject_census: the class, located at its own subject, blocking
-// severity; k is the count the claim compared (0 or 1). No relaxation.
-fn seal_violations(source: String, subject: String, k: Int) -> CompileFixtureRow {
-  row_count(fixture: sf(source), selector: selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: subject, severity: severity_blocking()), cmp: cmp_eq(), k: k, measure: measure_rows())
-}
 
-// Same measure as the seed blocking_delta: blocking-row count of HOSTILE minus blocking-row count
-// of SAFE; at_least 1 is n >= 1, at_most 0 is n <= 0.
-fn blocking_delta(hostile: String, safe: String, cmp: CensusDeltaCmp, k: Int) -> CompileFixtureRow {
-  row_census_pair(fixture: sf(hostile), source_b: safe, relation: census_relation_count_delta(selector: selector_all_blocking(), cmp: cmp, k: k, measure: measure_occurrences()))
-}
 
 fn located_blocking(source: String, cls: String, subject: String, k: Int) -> CompileFixtureRow {
-  row_count(fixture: sf(source), selector: selector_located(diagnostic_class: cls, subject_name: subject, severity: severity_blocking()), cmp: cmp_eq(), k: k, measure: measure_rows())
+  row_count(fixture: sf(source), selector: selector_located(diagnostic_class: cls, subject_name: subject, severity: severity_blocking()), cmp: cmp_eq(), k: k, measure: measure_occurrences())
 }
 
 test fn a_foreign_literal_cannot_construct_an_api_key_store() -> CompileFixtureRow {
