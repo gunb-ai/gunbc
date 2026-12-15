@@ -1,40 +1,5 @@
 module gunbc.integration_concern.native_route_acquisition_refuses_when_the_closure_reaches_an_unfront_endable_module
 
-// One row of the integration-concern register. The roster derives the row from this file
-// (module gunbc.integration_concern.roster); there is no list to append to.
-
-// Recorded by lane warm-stag-395 (one-off sizing of the declared loss in gunbc#17908, per the
-// operator's request relayed by fierce-dove-781), as the record of ONE CLASS and not of one site.
-// THE CLASS: the native test lane front-ends the WHOLE import closure of its selection at a single
-// acquisition step, and that step is fail-closed -- if ANY module transitively reached by the
-// selection does not front-end, the entire selection refuses at acquisition with ZERO adjudicated
-// identities. One unfront-endable module anywhere in the closure therefore refuses everything the
-// selection could otherwise adjudicate, including the members it can front-end. The affected
-// location is the ACQUISITION step (`v2.compiler.module_acquisition` `acquire_verified`, reached on
-// this route from `v2.compiler.source_root_eval` `native_lane_acquire_verified`), not resolve,
-// prepare or eval -- the refusal happens before any identity is admitted, so no per-identity verdict
-// is ever produced to refuse or hold.
-//
-// THE CLASS IS THE FAIL-CLOSED GRANULARITY, NOT THE SPECIFIC MODULES. `extdeps.cloud.gcp.gcp`
-// (refuses to front-end with reason `body_lowering_reason_interface_member_unmodeled`) and
-// `std.resources` (refuses to front-end with reason `normalize_reason_minted_occurrence_duplicated`)
-// are NAMED EXAMPLES of unfront-endable closure members observed at this head -- they are not the
-// definition of the class. Any module whose body cannot be front-ended plays the same role: whichever
-// one is reached first, the whole selection dies at acquisition. The selection that reaches gcp dies on
-// gcp; the selection that reaches std.resources (without gcp) dies on std.resources; a selection that
-// reaches neither acquires and adjudicates. The class is "one unfront-endable member zeroes the whole
-// selection at acquisition", and the named modules only evidence that the zeroing is real and is not a
-// property of any one module's content.
-//
-// WHY THIS BITES THE CUT BEING SIZED. gunbc#17908 cuts the native test route's executed verdict
-// (a native test stops at typed and an execution request refuses naming native-test-verdict-realization).
-// To size what the cut loses, one must first see what the route holds WITHOUT it -- which needs a
-// selection to get PAST acquisition. The whole-tree selection `//v2/test/claim/...` never gets past
-// acquisition because it transitively reaches gcp, so it yields zero identities and cannot answer the
-// question on its own. This is a PRE-EXISTING condition of main's native route (the cut neither causes
-// nor removes it), but it is the reason most of the population cannot be measured in a single run, so
-// it is recorded here as its own concern rather than folded into the loss-sizing report.
-
 import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
 import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementUnestablished, SuspectedCapabilityGap }

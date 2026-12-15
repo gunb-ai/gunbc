@@ -63,15 +63,6 @@ import v2.std.compilers.target_model { ValueProducing, concrete_syntax_token_cla
 import std.host_text { chars }
 import std.operation_argv { shell_materialize_operation_argv }
 
-// Class B un-strip (2026-08-04, #7772): this module previously carried zero import statements and
-// resolved v2.extdeps.languages.rust symbols only by pool-membership coincidence — an unrelated
-// import elsewhere in the assembled closure dragged rust.dag in. Enrollment changes on the N3-A
-// branch collapsed that accidental coverage; thirty-one discovery witnesses then failed at runtime
-// with no such function on rust_selection_policy_node, rust_operator_realizations_catalog_node,
-// rust_grammar_terminal, and rust_inhabitant_atom. The explicit import block above is the
-// closure-independent binding fix DESIGN's import-strip Class B blocker requires; dissolve-on when
-// bare-reference closure binding is construction-backed repo-wide.
-
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data rust_bool_grounding: BooleanAlgebra<Bool> = bool_boolean_algebra
@@ -120,10 +111,6 @@ fn rust_pick_signature_with_open() -> List<ConcreteSyntaxToken> {
   ]
 }
 
-// ONE rbrace, not two. The second used to close the brace the CONDITIONAL left
-// open, smuggled into the declaration's block close; the conditional now emits
-// its own close from its declared discipline, so the scaffold carries only the
-// function's. This shrinking IS the dissolution the delimiting change buys.
 fn rust_pick_block_close() -> List<ConcreteSyntaxToken> {
   [
     FixedToken { token_class: ^rust_token_rbrace }
@@ -313,10 +300,6 @@ fn rust_pick_target_model_staging() -> TargetModel {
   }
 }
 
-// Supplemental generic bound contract fixture — the heavy test fns call
-// collection_realization_from_target which reads only the collection_realization
-// edge from the bundle. All other TargetModel fields are never asserted about
-// and are replaced with minimal fixtures.
 data rust_sgb_source_text: String = "supplemental_generic_bound_contract_fixture"
 
 fn rust_sgb_target_model_core_edges() -> List<Edge> {
@@ -980,10 +963,6 @@ fn rust_loop_target_model_staging() -> TargetModel {
   }
 }
 
-// Semantic-decl-emission fixture: provides the ^target_model_edge_semantic_decl_emission
-// edge (with full production content because tests compare decoded values against live
-// Rust functions) and dead-minimal values for every other TargetModel field that
-// semantic_decl_emission_from_target / emit_semantic_type_decl never read.
 fn rust_semantic_decl_target_model_staging() -> TargetModel {
   rust_semantic_decl_target_model_with_runtime(runtime_row: target_emit_host_runtime_row_unconfigured)
 }
@@ -2365,17 +2344,6 @@ fn rust_logic_family_target_model_staging() -> TargetModel {
   }
 }
 
-// SCAFFOLD / bounded host-runtime wrapper (native-selected-witness-bundle first slice): the bundle
-// main is derived from the same ordered logic-family member roster as the argv dispatcher, but
-// emits every result expression as a direct call in ONE process. The only medium-as-string residue
-// introduced here is the one fn-main wrapper plus fixed-width stdout framing; member bodies remain
-// products of the canonical TargetModel emission path, so this is not a second semantic Rust
-// emitter. There is no run-time member selection and no one-binary-per-function path.
-// feature:rust-target-host-entrypoint-grammar. dissolve-on: the Rust TargetModel grammar-row
-// inverse represents host entrypoints, ordered direct-call statements, and byte-framed stdout; then
-// rust_selected_bundle_direct_call, rust_selected_bundle_direct_calls, and
-// rust_selected_bundle_main_suffix delete and this runtime row consumes that structure.
-
 fn rust_selected_bundle_direct_call(member: RustEmitHostFamilyMember) -> String {
   concat(
     "  { let d: i32 = ",
@@ -2471,18 +2439,6 @@ fn rust_logic_family_target_model_meet_zero_staging() -> TargetModel {
   }
 }
 
-// SCAFFOLD, ADMITTED BY OPERATOR DEFAULT-APPROVAL on a 15-minute timeout, 2026-09-28 (escalation
-// msg_a5787a77, decision msg_0787e379; gunbc.design_argument::fail_closed, docs/plans/scaffold-admission-doctrine.md):
-// the ONE host invocation row the identity-cast native control needs, reusing the family argv
-// dispatcher above rather than minting a second one. The population is exactly
-// rust_identity_cast_member_apply, rust_identity_cast_runtime_row, rust_identity_cast_target_model
-// and rust_identity_cast_run_args. The driver's whole job is I/O: read the second argument, parse it
-// as the target's Int spelling, call the EMITTED `f`, frame its actual return value. It does not
-// implement the cast, return its input, or define any type the emitted code lacks. A missing or
-// malformed argument panics, so the invocation fails rather than defaulting to a value.
-// dissolve-on: the same trigger as the selected-bundle wrapper above -- the Rust TargetModel
-// grammar-row inverse represents host entrypoints and byte-framed stdout, so a runtime row consumes
-// that structure instead of a result_expression string.
 data rust_identity_cast_member_apply: RustEmitHostFamilyMember = RustEmitHostFamilyMember {
   member_id: "apply",
   result_expression: "f(std::env::args().nth(2).unwrap().parse::<i32>().unwrap())"
@@ -2495,11 +2451,6 @@ fn rust_identity_cast_runtime_row() -> TargetEmitHostRuntimeRow {
   )
 }
 
-// A RUNNER-ONLY model: the emitted text under test was produced by rust_target_model on the source
-// route, and this model only runs it. v2.compiler.emit_host reads a model's runtime row to build and
-// run, and copies the model into the receipt; it translates nothing, so the minimal model carries
-// every field but the row. Deriving it from rust_target_model instead measured ~75k eval steps of
-// grammar-bundle construction per claim for fields the run never reads.
 fn rust_identity_cast_target_model() -> TargetModel {
   let base = rust_minimal_target_model_staging()
   TargetModel {
@@ -3355,10 +3306,6 @@ fn rust_fold_call_runtime_row() -> TargetEmitHostRuntimeRow {
   }
 }
 
-// THE ORDER-SENSITIVE LIST-INTRODUCTION STAGING: the fold-call staging with the Rust list literal's two
-// tokens added to its lex and the element parameters `e1 e2 e3` spelled. Its callee folds a `Vec` by decimal
-// positional accumulation (`f(acc * 10, h)`), so [1, 2, 3] from 0 is 123 and [3, 2, 1] is 321; a
-// target that dropped or reordered the elements cannot reach 123.
 data rust_list_fold_emit_host_suffix: String = "\n\nfn fold_call_callee(xs: Vec<i32>, z: i32, f: impl Fn(i32, i32) -> i32) -> i32 { xs.into_iter().fold(z, |a, h| f(a * 10, h)) }\n\nfn main() { let value = fold_demo(1, 2); let bytes = [0u8, (value & 0xff) as u8, ((value >> 8) & 0xff) as u8, ((value >> 16) & 0xff) as u8, ((value >> 24) & 0xff) as u8]; let _ = std::io::Write::write_all(&mut std::io::stdout(), &bytes); }\n"
 
 fn rust_list_fold_lex() -> LexRules {
@@ -3899,8 +3846,6 @@ fn rust_string_literal_transform() -> TokenClassEmitTransform {
   EmitSpellingQuote { prefix: "", open: "\"", close: "\"", escapes: rust_string_literal_escapes() }
 }
 
-// Derived from the same transform row the emit map carries, so the directive text builder and the
-// token-class rendering cannot disagree on the escape encoding.
 fn rust_string_literal_spelling(spelling: String) -> String {
   apply_emit_spelling_quote(prefix: "", open: "\"", close: "\"", escapes: rust_string_literal_escapes(), spelling: spelling)
 }
@@ -4006,22 +3951,6 @@ fn rust_type_alias_decl_structural_target_model() -> TargetModel {
   }
 }
 
-// filesystem_read native family (neat-carp-312, Task 1): the emitted crate's cargo run subprocess
-// has its cwd forced to a /tmp/gunbc_emit_on_demand_* cache workspace (v1_interpreter.rs
-// emit_host_run_transport_in_workspace), disconnected from the git checkout -- there is no
-// .dag-callable builtin exposing cwd/repo-root (confirmed absent: grep of the v1 builtin dispatch
-// table near filesystem_read's own registration turned up nothing, and
-// std.effect_axes.region_repo_root is a symbolic NamespacePosition, never a literal path). Rather
-// than hand-hardcoding an absolute path that would only resolve on one machine (explicitly
-// disallowed), the REAL file content is read once via the real filesystem_read builtin at .dag
-// construction time (correctly resolved against the interpreter's own workspace_root() convention,
-// the same mechanism dag/test/claim/filesystem_read_hermetic_witness.dag already relies on) and
-// carried into the emitted crate as an extra WorkspaceFile (FixedText) placed inside the workspace
-// the native process's cwd IS rooted at; the native fn filesystem_read(path: &str) then reads that
-// workspace-relative path for real via std::fs::read_to_string, so both legs perform a genuine disk
-// read of independently-obtained bytes, and the native leg never receives a baked machine-specific
-// path.
-
 data rust_filesystem_read_family_prelude: String = "\n\nfn filesystem_read(path: &str) -> String { std::fs::read_to_string(path).expect(\"read file\") }"
 
 data rust_filesystem_read_family_fixture_path: String = "fixture/exec_dag_content.txt"
@@ -4099,29 +4028,6 @@ fn rust_filesystem_read_family_target_model_staging(fixture_content: String) -> 
     runtime_row: rust_filesystem_read_family_runtime_row(fixture_content: fixture_content)
   }
 }
-
-// shell_exec_run native family (neat-carp-312, Task 2): a SEPARATE family from filesystem_read (not
-// folded in), because its host-effect is a process spawn (bottom transport), a genuinely different
-// confinement class from a file read, and keeping them separate keeps the effect roster (Task 4)
-// legible per-effect-kind rather than per-PR-lane. Unlike Task 1, this family has NO cwd/repo-path
-// problem: the two argv literals baked into the generated Rust prelude are derived by calling
-// shell_materialize_operation_argv against dag/extdeps/shell/exec.dag's shell.Exec.Run operation AT
-// .dag CONSTRUCTION TIME, in the INTERPRETER's own process (whose relative-path resolution is the
-// same workspace_root() convention Task 1's fixture read already uses) -- not inside the emitted
-// native binary -- so no embedded-fixture trick is needed here. This is real single-authority
-// derivation, not a hand-typed literal kept in sync by convention: if shell.Exec.Run's transport
-// block ever changes argv, this family's emitted argv changes with it at .dag build time, with no
-// Rust edit required. No bindings are passed because shell.Exec.Run's transport argv is the fixed
-// literal ["bash", "-s"], which references no declared input at all -- and since the materializer
-// now binds an operation's OWN declared inputs (std.operation_argv), passing any name here would
-// be refused as UndeclaredInputBound rather than silently ignored, which is why the empty binding
-// list is the honest spelling. The refusal arm yields a single marker token rather than an empty
-// argv: an empty list would be a fabricated plausible argv that emits a silently broken prelude,
-// while the marker can never equal "bash", so the shell_exec_run_eval_argv_is_bash_dash_s witness
-// reds instead (gunbc.design_argument::fail_closed). The arm is spelled inline rather than through std.operation_argv's
-// helper because this module declares no imports and resolves bare references from the assembled
-// pool -- adding an import block here switches it to import-scoped resolution and breaks every
-// other bare reference in the file, proven by execution.
 
 data rust_shell_exec_run_family_dag_path: String = "dag/extdeps/shell/exec.dag"
 
@@ -4230,10 +4136,6 @@ fn rust_shell_exec_run_family_target_model_staging() -> TargetModel {
   }
 }
 
-// ===== rust_binop_emit fixtures =====
-// Replaces rust_target_model_staging() for the producer-emit tests (line 106, target: rust_target_model_staging()).
-// The VEP tests already use rust_target_model_with_operators_and_lex() and remain on that path.
-
 data rust_binop_source_text: String = "fn add(x: i32, y: i32) -> i32 { x - y }"
 
 fn rust_binop_binding_spellings() -> Map<Symbol, String> {
@@ -4263,10 +4165,6 @@ fn rust_binop_target_model_staging() -> TargetModel {
   }
 }
 
-// ===== rust_body_add_emit fixtures =====
-// Replaces rust_target_model_staging() for the two tests that use it directly.
-// Tests 3 and 4 already build their own models via rust_target_model_with_operators_and_lex().
-
 data rust_body_add_source_text: String = "fn add(x: i32, y: i32) -> i32 { x + y }"
 
 fn rust_body_add_binding_spellings() -> Map<Symbol, String> {
@@ -4295,10 +4193,6 @@ fn rust_body_add_target_model_staging() -> TargetModel {
     runtime_row: target_emit_host_runtime_row_unconfigured
   }
 }
-
-// Shared minimal bundle core used by multiple emit-test fixtures.
-// Omits the semantic_decl_emission edge that production rust_target_model_bundle_core includes.
-// Uses production rust_translation_rules_node(), since fn_add body tests use the same relations.
 
 fn rust_minimal_target_model_core_edges() -> List<Edge> {
   [
@@ -4359,15 +4253,9 @@ fn rust_minimal_target_model_bundle_core() -> Node {
   }
 }
 
-// ===== rust_call_emit fixture bundle =====
-// Replaces rust_target_model_bundle_core() in the test's inline TargetModel builder.
-
 fn rust_call_target_model_bundle_core() -> Node {
   rust_minimal_target_model_bundle_core()
 }
-
-// ===== rust_bind_let_emit fixture bundle =====
-// Replaces rust_target_model_bundle_core() in the test's inline TargetModel builder.
 
 fn rust_bind_let_target_model_bundle_core() -> Node {
   rust_minimal_target_model_bundle_core()
@@ -4408,9 +4296,6 @@ fn rust_transport_wire_target_model_staging() -> TargetModel {
   }
 }
 
-// Minimum-viable TargetModel for tests that never inspect the target contents.
-// Used by vacuity-classification and terminal-gate tests which only check
-// transport mode or execution status, never the TargetModel fields.
 fn rust_minimal_target_model_staging() -> TargetModel {
   TargetModel {
     primitive_realizations: PrimitiveRealizationsUnwired,
@@ -4463,7 +4348,6 @@ fn rust_sg2_type_expression_projection_target_model() -> TargetModel {
   }
 }
 
-// Preserve the existing native-runner entry while sharing its argument contract.
 fn rust_family_member_run_args(member_id: String) -> List<String> {
   v2.extdeps.languages.rust_native_driver.rust_family_member_run_args(member_id: member_id)
 }

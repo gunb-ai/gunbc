@@ -149,13 +149,6 @@ type GeneratedArtifactPathBody
   | GeneratedArtifactPathBodyRefused { reason: String }
   | GeneratedArtifactPathNotGenerated
 
-// The generated-artifact population, keyed by path instead of by artifact.
-//
-// PURELY A PROJECTION. It mints no roster, forks no dispatch, and edits neither authority it
-// consults: `committed_generated_artifacts` is the population main_wet folds over, `artifact_path`
-// is the artifact->path authority, and `artifact_generate` is the single artifact->content
-// dispatch. This asks those three the question a path-holding consumer has, which is the whole
-// reason it can exist without becoming a second answer to anything.
 fn generated_artifact_body_for_path(path: String) -> GeneratedArtifactPathBody {
   match committed_generated_artifacts() |> filter(a => artifact_path(a: a) == path) |> first {
     Absent => GeneratedArtifactPathNotGenerated

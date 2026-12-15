@@ -11,25 +11,6 @@ import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
 import extdeps.ninfer.qwen3_8_27b_nvfp4 { NinferModelRow, qwen3_8_27b_nvfp4_row }
 import gunbc.cloudflare.r2_origin { fleet_cloudflare_account_id, OriginCredentialStanding, OriginCredentialMintEntryUnbuilt }
 
-// WHERE A RENTED CARD FETCHES THE NINFER ARTIFACTS FROM, AND UNDER WHAT CREDENTIAL. Both artifacts (the engine
-// tarball and the weights container) were read, from the live card on 2026-10-15, to come from one Cloudflare
-// R2 bucket, `models`, on this fleet's account, through credentialed S3 and not a public URL. The engine's
-// pins are created below (ninfer_serve_81c8ce09_sm120_release); the weights' pin is
-// extdeps.ninfer.qwen3_8_27b_nvfp4 qwen3_8_27b_nvfp4_row, which this module reuses rather than minting a second
-// copy. It adds the location and the credential binding.
-//
-// STATED DIVERGENCE (gunbc.design_argument::conformance): `models` is not a gunbc.cloudflare.r2_origin BucketPurpose and no
-// R2OriginBucket is built for it. That roster is the injective, fleet-allocated fabric buckets, each with a
-// purpose-derived admission and a mint entry; `models` was created by hand outside it, and a purpose arm
-// would also widen every exhaustive match over BucketPurpose for a bucket nothing here writes. The R2
-// OBJECT address reuses extdeps.cloudflare.r2 R2ObjectLocator and the CREDENTIAL reuses
-// gunbc.cloudflare.r2_origin OriginCredentialStanding, so a later purpose arm re-homes this row and forks
-// nothing.
-//
-// THE CREDENTIAL IS A BINDING TO A CUSTODY LOCUS, NEVER A VALUE. The card today reads R2 with keys in its own
-// environment; those keys are not copied or named here. OriginCredentialMintEntryUnbuilt says that nothing
-// mints a read token for this bucket into custody yet, so a fetch that needs one refuses on the arm rather
-// than signing with an unnamed secret. The operator still owes rotating the keys the card holds.
 data rented_models_bucket_name: NonEmptyStr = "models" as NonEmptyStr
 
 data rented_models_read_secret_id: NonEmptyStr = "cloudflare-r2-models-read-token" as NonEmptyStr
@@ -52,12 +33,6 @@ fn rented_models_source(key: NonEmptyStr) -> RentedArtifactSource {
   }
 }
 
-// THE ENGINE RELEASE A RENTED CARD INSTALLS: ninfer-serve built by this fleet at the pinned upstream source
-// revision (extdeps.ninfer.ninfer_serve NinferSourceRevision, the upstream fact) for one GPU architecture (sm120 is
-// CUDA compute capability 12.0, extdeps.gpu.types GpuComputeCapability, not a second tag) and
-// shipped as a tarball the card extracts. The build and the installed-file figures are this repository's
-// receipts, read read-only from one live card (Vast RTX PRO 5000 Blackwell) on 2026-10-15 around 04:00Z, so they
-// live in the observing layer and not in the upstream module (gunbc.design_argument::external_upstreams, external upstream decomposition).
 type NinferInstalledFile {
   relative_path: NonEmptyStr
   bytes: ByteSize
@@ -92,10 +67,6 @@ data ninfer_serve_81c8ce09_sm120_release: NinferEngineRelease = NinferEngineRele
   },
 }
 
-// THE SHIPPED TARBALL IS THIS REPOSITORY'S TO OBSERVE, so its missing digest is a coverage obligation here and
-// not a property of the upstream engine module. The card's run.sh deletes the tarball after extracting it, so no
-// card-side observation can supply the digest; the installed-file pins on the release are what verification
-// rests on until it is read.
 type RentedTarballPin
   = RentedTarballUnobserved { read_obligation: NonEmptyStr }
 
@@ -117,9 +88,6 @@ fn rented_engine_source(artifact: RentedEngineArtifact) -> RentedArtifactSource 
   rented_models_source(key: artifact.object_key)
 }
 
-// A MODEL'S OBJECT IS ITS OWN ROW, never a prefix applied to any row: the key names one model's container, so
-// a placement pairs the model row (the pin) with the key it is stored under, and a second model adds a second
-// row rather than inheriting this one's directory.
 type RentedWeightsPlacement {
   model: NinferModelRow
   object_key: NonEmptyStr
@@ -134,9 +102,6 @@ fn rented_weights_source(placement: RentedWeightsPlacement) -> RentedArtifactSou
   rented_models_source(key: placement.object_key)
 }
 
-// WHAT A PLACEMENT CLAIMS ABOUT THE WEIGHTS IT PLACED, JUDGED AGAINST THE MODEL ROW'S PIN. The pin is the row's
-// container_bytes and container_sha256 and nothing else; a claimed digest that differs is refused, never
-// accepted as a second pin.
 type RentedWeightsPinAgreement
   = RentedWeightsPinAgrees
   | RentedWeightsDigestDiffers { pinned: Sha256Digest, claimed: Sha256Digest }
@@ -157,4 +122,3 @@ fn rented_weights_pin_agreement(row: NinferModelRow, claimed_bytes: ByteSize, cl
 fn rented_artifact_url(source: RentedArtifactSource) -> String {
   r2_object_url(locator: source.locator)
 }
-

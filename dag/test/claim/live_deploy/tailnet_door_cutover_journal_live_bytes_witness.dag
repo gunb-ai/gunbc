@@ -1,19 +1,5 @@
 module test.claim.live_deploy.tailnet_door_cutover_journal_live_bytes_witness
 
-// ONE RECORD OFF srv1's LIVE STATE CAS, READ BACK THROUGH THE SEALED STORE.
-//
-// What was read on the live host (read-only) at release c22acb768176d52c6b431cdf309cdd6cb06a409d:
-//   state/heads/cas-slot-tailnet-door-cutover-fcbf6c38a060697b.1   16 B  sha256 c7a651f0c9e17700271d43412928720d94520871ef7afddb5a4535db76133448
-//   state/objects/cbfd159bd6abaf7d                                 305 B sha256 4322401e1e6b22b909a3d6ffa1bdd86d0fc115628ce8f538f69627c4a93ba280
-// Those bytes are the journal as it was WRITTEN BEFORE the store was sealed (#15396 planted the
-// seal; the record predates it). The claim plants them verbatim at the root the declaration derives
-// -- head name and object name come from the store's own naming functions, never spelled here --
-// and then reads the record back through the sealed store's own read. If the seal had moved the
-// layout, renamed the slot, or changed the framing, the read would come back absent or unreadable.
-//
-// The paired witness breaks the realization: the declared member is never stood up, and the mint
-// refuses, so there is no store to read at all.
-
 import std.types { Bool, String, NonEmptyStr, Int }
 import std.optional { Absent, Present }
 import extdeps.filesystem.filesystem_io { Filesystem, FilesystemCreated, FilesystemCreateTargetOccupied, FilesystemCreateRefused, FilesystemCreateKindUnrecognized }
@@ -113,9 +99,6 @@ test fn the_live_host_journal_bytes_read_through_the_sealed_state_store() -> Boo
   }
 }
 
-// THE PAIRED RED: the realization broken. The declared member is never stood up, so the mint refuses
-// and there is no store to read -- a journal that is merely absent would be the wrong answer here,
-// because the scenario never gave the store a root at all.
 test fn the_journal_refuses_where_the_declared_member_is_never_stood_up() -> Bool {
   let scenario = fabric_wet_scenario(template: "/tmp/gunbc_journal_broken.XXXXXX" as NonEmptyStr)
   match scenario {

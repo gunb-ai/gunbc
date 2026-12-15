@@ -1,0 +1,155 @@
+module gunbc.planning.plan_as_roadmap
+
+import gunbc.planning.ledger { operator_piece }
+import std.types { String, Bool, List, Map, NonEmptyStr, FilePath }
+import gunbc.source_layout { layout_module_storage_path }
+import gunbc.planning.piece { Creates, Changes, SeedClaims, NativeTyped, Plan, Piece, PieceId, Check, Tests, Approval, TestsThatExist, TestsOwed }
+import gunbc.planning.plan { plan }
+import gunbc.planning.plan_identity { PieceIdentity, piece_identities, closed_piece_ids }
+import gunbc.roadmap.roadmap_model { Pointer, RoadmapNode, RoadmapEdge, RoadmapNodeId, RoadmapNodeIdentity, NodeParent, MemberOf, AdmittedRoot, NotDispatchable, Dispatchable, ManualAcceptance, WorkItemDispatch }
+import gunbc.roadmap.roadmap_status { piece_ticket, PlainLine, TicketLine }
+import gunbc.roadmap.roadmap_execution_contract { not_agent_work_execution, OperatorExclusiveMode, WorkItemExecutionContract, ExecutionContractUnspecified, ValidationOperation, GunbcClaimValidation, agent_execution_contract }
+
+fn piece_source_path(module_path: String) -> String {
+  match module_path {
+    "v1.compiler.emit" => "src/v1/05_emit.dag"
+    "v1.compiler.emit_rust" => "src/v1/05_emit_rust.dag"
+    "v1.compiler.infer" => "src/v1/04_infer.dag"
+    "v1.compiler.infer_method" => "src/v1/04_method.dag"
+    "v1.compiler.infer_service" => "src/v1/04_service.dag"
+    _ => if starts_with(module_path, "v1.compiler.") {
+      concat(replace(s: module_path, from: "v1.compiler.", to: "src/v1/"), ".dag")
+    } else {
+      match layout_module_storage_path(module: module_path) {
+        Present { value: path } => path
+        Absent => ""
+      }
+    }
+  }
+}
+
+fn validations_of(p: Piece) -> List<ValidationOperation> {
+  fold(p.checks, init: [], f: (acc, c) => match c {
+    Tests { route, subject } => {
+      let name = match subject {
+        TestsThatExist { anchor } => anchor.module_path as String
+        TestsOwed { module_path } => module_path as String
+      }
+      let function = match subject {
+        TestsThatExist { anchor } => anchor.decl_name as NonEmptyStr
+        TestsOwed { module_path: _ } => "all" as NonEmptyStr
+      }
+      let entry = match route {
+        NativeTyped => concat("src/", join(split(name, "."), "/"), ".dag")
+        SeedClaims => concat("dag/", join(split(name, "."), "/"), ".dag")
+      }
+      concat(acc, [GunbcClaimValidation { entry: entry as FilePath, function: function }])
+    }
+    Approval { principal: _ } => acc
+  })
+}
+
+fn execution_of(p: Piece) -> WorkItemExecutionContract {
+  let validations = validations_of(p: p)
+  if operator_piece(p: p) { not_agent_work_execution(mode: OperatorExclusiveMode) }
+  else if count(validations) == 0 { ExecutionContractUnspecified }
+  else { agent_execution_contract(validations: validations, extra_capabilities: []) }
+}
+
+fn dispatch_of(p: Piece) -> WorkItemDispatch {
+  if count(p.checks) == 0 || operator_piece(p: p) { NotDispatchable }
+  else { Dispatchable { repo: "gunbc", acceptance: ManualAcceptance } }
+}
+
+fn carriers_of(p: Piece) -> List<Pointer> {
+  let paths = fold(p.produces, init: [], f: (acc, product) => match product {
+    Creates { module_path } => concat(acc, [Pointer { label: "creates", path: piece_source_path(module_path: module_path as String) }])
+    Changes { declaration } => concat(acc, [Pointer { label: declaration.decl_name as String, path: piece_source_path(module_path: declaration.module_path as String) }])
+  })
+  concat(paths, fold(p.checks, init: [], f: (acc, c) => match c {
+    Tests { route: _, subject: TestsThatExist { anchor } } =>
+      concat(acc, [Pointer { label: anchor.decl_name as String, path: piece_source_path(module_path: anchor.module_path as String) }])
+    Tests { route: _, subject: TestsOwed { module_path } } =>
+      concat(acc, [Pointer { label: "owed", path: piece_source_path(module_path: module_path as String) }])
+    Approval { principal } =>
+      concat(acc, [Pointer { label: principal.decl_name as String, path: piece_source_path(module_path: principal.module_path as String) }])
+  }))
+}
+
+fn identity_index() -> Map<String, PieceIdentity> {
+  let empty: Map<String, PieceIdentity> = empty_map()
+  fold(piece_identities, init: empty, f: (acc, row) => map_insert(m: acc, key: row.id, value: row))
+}
+
+fn parent_index(given: Plan) -> Map<String, String> {
+  let empty: Map<String, String> = empty_map()
+  fold(given.pieces, init: empty, f: (acc, p) =>
+    fold(p.needs, init: acc, f: (inner, n) => match map_get(inner, n as String) {
+      Present { value: _ } => inner
+      Absent => map_insert(m: inner, key: n as String, value: p.id as String)
+    }))
+}
+
+fn identity_of(id: String, identities: Map<String, PieceIdentity>) -> RoadmapNodeIdentity {
+  match map_get(identities, id) {
+    Present { value: row } => row.identity as RoadmapNodeIdentity
+    Absent => join(["unminted:", id], "") as RoadmapNodeIdentity
+  }
+}
+
+fn owner_of(id: String, identities: Map<String, PieceIdentity>) -> String {
+  match map_get(identities, id) {
+    Present { value: row } => row.owner
+    Absent => ""
+  }
+}
+
+fn node_of(p: Piece, identities: Map<String, PieceIdentity>, parents: Map<String, String>) -> RoadmapNode {
+  RoadmapNode {
+    identity: identity_of(id: p.id as String, identities: identities),
+    node: (p.id as String) as RoadmapNodeId,
+    line: TicketLine { ticket: piece_ticket(p: p) },
+    carriers: carriers_of(p: p),
+    dispatch: dispatch_of(p: p),
+    execution: execution_of(p: p),
+    owner: owner_of(id: p.id as String, identities: identities),
+    parent: match map_get(parents, p.id as String) {
+      Present { value: parent } => Present { value: MemberOf { project: parent, contribution: p.name as NonEmptyStr } }
+      Absent => Present { value: AdmittedRoot }
+    },
+  }
+}
+
+fn closed_node_of(id: String, identities: Map<String, PieceIdentity>) -> RoadmapNode {
+  RoadmapNode {
+    identity: identity_of(id: id, identities: identities),
+    node: id as RoadmapNodeId,
+    line: PlainLine { content: id },
+    carriers: [],
+    dispatch: NotDispatchable,
+    execution: ExecutionContractUnspecified,
+    owner: owner_of(id: id, identities: identities),
+    parent: Present { value: AdmittedRoot },
+  }
+}
+
+fn build_plan_nodes() -> List<RoadmapNode> {
+  let identities = identity_index()
+  let parents = parent_index(given: plan)
+  concat(
+    map(plan.pieces, p => node_of(p: p, identities: identities, parents: parents)),
+    map(closed_piece_ids, id => closed_node_of(id: id, identities: identities)),
+  )
+}
+
+fn build_plan_edges() -> List<RoadmapEdge> {
+  fold(plan.pieces, init: [], f: (acc, p) => {
+    concat(acc, map(p.needs, n => RoadmapEdge { child: (p.id as String) as RoadmapNodeId, parent: (n as String) as RoadmapNodeId }))
+  })
+}
+
+data projected_nodes: List<RoadmapNode> = build_plan_nodes()
+data projected_edges: List<RoadmapEdge> = build_plan_edges()
+
+fn plan_roadmap_nodes() -> List<RoadmapNode> { projected_nodes }
+fn plan_roadmap_edges() -> List<RoadmapEdge> { projected_edges }

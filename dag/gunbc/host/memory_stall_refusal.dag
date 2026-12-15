@@ -34,36 +34,8 @@ data memory_stall_signal_choice_note: String = "WHY THE SIGNAL IS THE PROCESS'S 
 
 data memory_stall_admitted_under_pressure_receipt_note: String = "THE MEASURED CONTROL THAT FORCED THE CPU CONJUNCT, found by this refusal's own first execution rather than by reasoning. On the first CI run carrying a rate-only form of this verdict (gunbc PR #9755, run 33319823294, required-witnesses-floor, srv3 actions-runner slice, budget 15 GiB from cgroup memory.high), the arm fired at 12431 major faults/minute sustained over a 788-second window -- one 13-minute typecheck of std.constructors under the slice's memory.high reclaim throttle. That configuration is not a treadmill: the same floor completes green on main on the same runners day after day. A resolve can sustain hundreds of refaults per second under a reclaim throttle and still be spending most of its wall COMPUTING -- which is exactly the slow-but-progressing state this module is forbidden to refuse. Rate alone cannot separate the two; what separates them is where the wall goes. A progressing run under pressure still burns CPU between faults; the treadmill's defining property is that its CPU share of wall is near zero, because the process sits in disk wait re-reading its own text. So the refusal is a CONJUNCTION: the fault rate above its line AND the process's own CPU share of the window below its floor. Both halves are the process observing itself; neither is host-shared; neither is a timeout."
 
-// POLICY THRESHOLDS, like TCP's and like the deleted AIMD controller's: dimensionless or
-// budget-scaled, never a per-corpus measurement. The rate line sits two orders of
-// magnitude above healthy background (a warm resolve sustains ~0 majflt/min) and well
-// below both measured pressured specimens (12431/min progressing on the CI runner;
-// the treadmill higher still). It is deliberately not asked to separate progressing from
-// thrashing on its own -- the CPU-share conjunct does that (see the receipt note above).
-// The window is what makes the rate a RATE rather than a spike detector: a verdict is
-// only computable over at least this much wall, so one cold-start burst of refaults can
-// never refuse a run that then progresses.
-// The progress floor of the conjunction: a window is a treadmill only if the process's
-// own USER CPU (utime alone, never stime) accounts for less than this share (declared in basis points; 2000 bp = 20%) of the
-// window's wall. utime-only is measured, not stylistic: the reproduction's own trace
-// (invocation dd090164-9f2b-45fe-93bc-789cdd4ef9c4, default VM, 2026-08-30) shows the
-// treadmill at 2183987 major faults over 733 s -- 178795/minute -- with utime FLAT at
-// 0.8% of wall while stime ran at 34%: the kernel bills its reclaim and fault-handling
-// labour to the faulting process as system time, so a utime+stime share reads a pure
-// treadmill as one-third "computing" and the conjunction never fires. User time is the
-// only component that measures THIS PROGRAM's own instructions retiring. The healthy
-// phase of the same trace ran 90% utime with majflt=0, and a compute-bound typecheck
-// under reclaim pressure (the admitted CI specimen) is utime-dominant; twenty percent
-// sits far above the measured treadmill's 0.8% and far below any computing phase. A
-// phase that genuinely computes for less than a fifth of its wall while refaulting past
-// the rate line has no measured specimen -- if one appears, it is a receipt to file
-// here, not a reason to widen silently.
 data memory_stall_progress_cpu_share_floor: BasisPoint = basis_point(count: 2000)
 
-// The rate rides std.measure's EventsPerMinute (gunbc.design_argument::single_authority: the unit system is one
-// authority; a per-minute alias minted here would fork it -- review 57629). The DOMAIN
-// half (that the events are this process's major page faults) lives in this module's
-// field and fn names, not in the unit.
 data memory_stall_major_fault_rate_threshold: EventsPerMinute = events_per_minute(count: 6000)
 
 data memory_stall_verdict_window_minimum_wall: Millisecond = millisecond(count: 30000)
@@ -76,12 +48,6 @@ type MemoryStallObservation = MemoryStallObservation {
   cache_readmissions_in_window: Int,
 }
 
-// Three states, none conflated: a window too short to support a rate is OPEN (keep
-// accumulating -- it is not evidence of progress, and it is not a refusal), a computable
-// window below the line is PROGRESSING (however slow: majflt flat means the wall is being
-// spent computing), and a computable window above the line is the refusal. The refusal
-// carries the whole observation so the diagnostic can name what was seen rather than
-// summarize it.
 type MemoryStallVerdict
   = StallWindowOpen { window_wall: Millisecond, minimum_wall: Millisecond }
   | ProgressUnderMemoryAdmissible {
@@ -171,13 +137,6 @@ fn memory_stall_verdict_refuses(v: MemoryStallVerdict) -> Bool {
   }
 }
 
-// The pressure clause of the refusal diagnostic: what was observed, against what line,
-// from which counter, and the remedy. The LOCATION half (which entry, which module, which
-// budget and source the run was admitted under) is composed by the consumer that holds
-// those facts; this fn owns only what this module can know, so the two halves cannot
-// disagree about the observation. Shares render at percent grain (basis points / 100):
-// the floor is declared in whole percent and sub-percent precision adds nothing a reader
-// acts on.
 data memory_stall_refusal_page_thrash_class_name: String = "MemoryStallRefusedPageThrash"
 
 fn memory_stall_refusal_pressure_text(v: MemoryStallVerdict) -> String {
@@ -224,71 +183,10 @@ fn memory_stall_refusal_pressure_text(v: MemoryStallVerdict) -> String {
   }
 }
 
-// ── THE SUPERVISED SUBJECT: THE SAME REFUSAL, OBSERVED FROM OUTSIDE THE SUBJECT ─────────────────
-//
-// WHY THERE IS A SECOND OBSERVATION POINT. The verdict above is armed INSIDE the process it judges,
-// at the boundaries that process chooses to stop at (the resolve's module loop). A subject that
-// stalls between two such boundaries -- or that has no such boundaries at all, like the heal
-// round's rebuilt-seed child -- is never asked, and the exit-time envelope verdict
-// (gunbc.host.memory_envelope memory_envelope_verdict) reads only the two endings a swapless slot
-// can produce at exit: an OOM kill and charged swap. A stall under memory.high produces neither --
-// the subject throttles below memory.max indefinitely and never exits on its own. A property whose
-// failure mode is "the subject stops making progress" therefore cannot be enforced by code running
-// inside the subject or by a verdict read at its exit; it needs an observer that outlives the
-// subject's progress and can end the subject. This is that observer's verdict. Its consumer is the
-// heal round's generation supervisor (v1_compiler.required_regen_host) today; any other subject
-// step that runs under the same slot contract enrolls by supplying the same window
-// (gunbc.recurring_failure_mode swap_zero_read_as_a_thrash_refusal names the exit-only consumers
-// that have not yet enrolled).
-//
-// THE EVIDENCE HIERARCHY. Semantic progress outranks every resource reading: a subject that emitted
-// a progress mark (a phase boundary it declares, never a byte of output) inside the window is
-// progressing, whatever the counters say, because the counters cannot tell slow work from no
-// work. Only a window with NO progress mark is judged on memory evidence, and then by two arms that
-// name two different kernel mechanisms for one refusal -- the admitted memory envelope is causing
-// non-progress:
-//   - the THROTTLE arm: the slot's own pressure-stall accounting (cgroup memory.pressure, the
-//     `full` total: wall during which every non-idle task in the slot was stalled on memory)
-//     covers at least the floor share of the window, AND the slot crossed its envelope (a
-//     memory.events high or max increment) inside the window. PSI is the reading that says tasks
-//     LOST WALL to memory; the event count says the envelope, rather than some other pressure
-//     source, is what they lost it to. Neither alone refuses: a healthy run crosses memory.high,
-//     reclaims cheaply and continues.
-//   - the PAGE-THRASH arm: memory_stall_verdict above, over the slot's major-fault and user-CPU
-//     counters for the same window -- the mechanism measured on swapless VMs that expose no PSI.
-// A window with no progress mark and neither arm is NOT refused here: a silent subject with no
-// memory evidence is some other failure (a hang, a deadlock), owned by the step's timeout.
-//
-// ATTRIBUTION IS THE SLOT'S, NOT THE SUBJECT'S. The counters are cgroup-wide and the subject shares
-// its cgroup with whatever spawned it, so every reading is a delta baselined at the window's start
-// and the refusal text says "the slot, while this subject made no progress" -- never that the
-// subject alone caused it.
-
-// THE NO-PROGRESS WINDOW. POLICY, grounded in the one population it governs today: four healthy
-// heal round-2 children on srv4 (gunbc runs 41638560225, 41632788144, 41632705008, 41630838008,
-// 2026-11-03) ran 813-836 s each, and the LONGEST interval between two of their phase marks was
-// 298-319 s (compile.emit); the post-digest tail ran 187-202 s with no mark. Fifteen minutes is
-// about three times the longest measured healthy gap, and a sixth of the 90-minute heal step budget
-// the measured stall consumed whole (srv3, 2026-11-02/03, silent from regen.digest to the timeout).
-// A phase that legitimately runs longer than this without a mark must emit one; this is not a
-// timeout, because a markless window with no memory evidence is admitted however long it runs.
 data supervised_subject_no_progress_window_minimum_wall: Millisecond = millisecond(count: 900000)
 
-// THE THROTTLE ARM'S FLOOR: half the window's wall with every non-idle task in the slot stalled on
-// memory. POLICY WITH NO MEASURED SPECIMEN YET, stated as such: the srv3 stalls that prompted this
-// arm were never read for PSI (no receipt is printed on a cancelled step, and the slots were not
-// reachable for a live read), so the arm is admitted on the kernel's documented semantics of
-// memory.high (Documentation/admin-guide/cgroup-v2.rst: above high the cgroup is throttled and put
-// under heavy reclaim pressure; it is never OOM-killed for it) rather than on a reproduction. The
-// first refusal this arm issues prints the full reading, and that receipt either grounds this
-// number or moves it -- it is filed here, beside this row.
 data supervised_subject_envelope_pressure_full_share_floor: BasisPoint = basis_point(count: 5000)
 
-// ONE WINDOW: the wall since the subject's last progress mark (or since it began), the slot's
-// major-fault and user-CPU deltas over that wall (carried as the observation the page-thrash
-// verdict above already reads, so the arm is that verdict and not a second copy of it), the slot's
-// PSI `full` interval over the same wall, and the slot's envelope-event increments (memory.events
-// high + max) over it.
 type SupervisedSubjectWindow = SupervisedSubjectWindow {
   since_progress: MemoryStallObservation,
   pressure: PsiStallInterval,
@@ -325,8 +223,6 @@ fn supervised_subject_window_wall(w: SupervisedSubjectWindow) -> Millisecond {
   }
 }
 
-// The PSI share is stalled-over-window in basis points, the window the interval itself carries
-// (microseconds, as the kernel counts them), so the share never mixes two clocks.
 fn supervised_subject_pressure_full_share(p: PsiStallInterval) -> BasisPoint? {
   match p {
     PsiStallMeasured { stalled: stalled, window: window } =>
@@ -389,10 +285,6 @@ fn supervised_subject_verdict_refuses(v: SupervisedSubjectVerdict) -> Bool {
 
 data supervised_subject_refusal_envelope_throttle_class_name: String = "MemoryStallRefusedEnvelopeThrottle"
 
-// The supervised refusal's text. It states what was OBSERVED (no progress mark for this long; the
-// slot's PSI share and envelope events, or its fault rate and CPU share) and attributes it to the
-// slot, because the counters are the slot's. It does not claim a mechanism the readings did not
-// show. The subject's name and the remedy that fits it are the consumer's to add.
 fn supervised_subject_refusal_text(v: SupervisedSubjectVerdict) -> String {
   match v {
     SupervisedSubjectProgressing { since_progress_wall: _, minimum_wall: _ } => ""
@@ -452,14 +344,6 @@ fn supervised_subject_page_thrash_clause(v: MemoryStallVerdict) -> String {
   }
 }
 
-// ── THE HOST'S READINGS, AND THE WINDOW BETWEEN TWO OF THEM ────────────────────────────────────
-//
-// What the observer reads from the slot's cgroup, supplied exactly as read: the major-fault and
-// user-CPU counters (memory.stat pgmajfault, cpu.stat user_usec), the envelope-event count
-// (memory.events high + max), and the memory.pressure file's body uncut -- the empty string where
-// the file does not exist, which parse_psi answers as unparseable rather than as zero pressure.
-// Every one is cumulative and slot-wide, so a window is the difference of two readings; the
-// construction lives here so the seed supplies readings and never restates the verdict's inputs.
 type SupervisedSlotReading = SupervisedSlotReading {
   major_faults: Int,
   user_cpu: Millisecond,
@@ -467,8 +351,6 @@ type SupervisedSlotReading = SupervisedSlotReading {
   pressure_body: String,
 }
 
-// A cumulative counter that went backwards was reset (a cgroup recreated under the same path); the
-// pair then measured no events, never a negative count.
 fn supervised_counter_delta(before: Int, now: Int) -> Int {
   if now < before { 0 } else { now - before }
 }
@@ -493,8 +375,6 @@ fn supervised_subject_window_between(base: SupervisedSlotReading, now: Supervise
   }
 }
 
-// The window as one line, for the observer's heartbeat and for the refusal's receipt: one
-// rendering, so the two can never describe the same window differently.
 fn supervised_subject_window_text(w: SupervisedSubjectWindow) -> String {
   match w {
     SupervisedSubjectWindow { since_progress: o, pressure: p, envelope_events_in_window: e } => match o {

@@ -15,39 +15,10 @@ import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
 import product.placement_supply { SiteIdentity }
 
-// A CEILING ON HOW LOUD A SITE MAY GET, OWNED ABOVE ANY FLEET AND ABOVE ANY FAN.
-//
-// This module exists because the constraint it carries is not a fact about a machine. A room has an
-// occupant, and what that occupant will tolerate is a policy they state, not a property anything
-// measures. Modelling it as a field on a host would make it a machine attribute; modelling it inside
-// the fan-policy module would make it reachable only through fans, when the same ceiling bounds
-// anything in the room that moves air.
-
-// WHERE A LEVEL IS STATED, AND WHY THE TWO POSITIONS MAY NOT BE COMPARED.
-//
-// THE DATASHEET ARM IS NAMED FOR THE DATASHEET AND NOT FOR A DISTANCE, DELIBERATELY. An earlier
-// draft called it OneMetreFreeFieldDatasheet, which asserts a measurement condition that many
-// vendors do not publish - extdeps.fans.dynatron records exactly that gap for the DF126025BU-PWMH.
-// The arm's content is "this is the level the vendor printed, under whatever conditions the vendor
-// used", and naming a distance inside it would have smuggled a condition into the type.
-//
-// extdeps.fans.types is explicit that a published fan level is NOT what a person would hear:
-// ducting, grilles, panels, the chassis and the wall all sit between the fan and the ear. A vendor's
-// figure is measured at one metre in a free field with nothing in the way; a ceiling an operator
-// states is about the room they are standing in. Those are different quantities that share a unit,
-// which is exactly the case where sharing a type produces a silently wrong comparison.
-//
-// So the position is part of the ceiling, and the comparison function below REFUSES a cross-position
-// comparison rather than performing it. That is the whole structural content of this type: it exists
-// to make the wrong comparison unwritable at the one place a consumer would write it.
 type AcousticReferencePosition
   = FanDatasheetPosition
   | SiteListeningPosition
 
-// HOW A CEILING CAME TO BE. An operator's tolerance is a POLICY: it is a decision, it can change,
-// and no instrument produced it. A measured ceiling is a reading at a position with an instrument
-// named. Keeping them in one type with a marker field would let a consumer drop the marker; keeping
-// them as arms means a consumer that wants to treat them alike has to say so.
 type AcousticCeilingBasis
   = OperatorStatedTolerance { statement: NonEmptyStr }
   | MeasuredAtPosition { instrument: NonEmptyStr }
@@ -59,10 +30,6 @@ type AcousticCeiling {
   basis: AcousticCeilingBasis
 }
 
-// THE COMPARISON, AND ITS ONE REFUSAL. A level and a ceiling stated at different positions produce
-// AcousticPositionsIncomparable, never a verdict. An optional Bool would have collapsed that into
-// 'no answer', which reads to a caller as 'unknown' when the real content is 'you asked a question
-// that has no answer as posed'.
 type AcousticComparison
   = AcousticWithinCeiling
   | AcousticOverCeiling { over_by: AWeightedLevelDifference }
@@ -96,11 +63,6 @@ fn acoustic_level_against_ceiling(
 }
 
 
-// THE FOUR TIERS AN OCCUPANT HEARS, as a scale a site states once (operator ruling 2026-12-06): dead quiet; quiet
-// across the room, "barely audible across a quiet room, like a breeze"; audible, "loud across the room"; and
-// extremely audible. A tier is a perceptual band, so the scale carries the position it is stated at and how it
-// came to be, exactly as a single ceiling does -- and a level read at another position is refused against it, not
-// compared. The three upper edges are the whole scale: the fourth tier is everything above the third edge.
 type AcousticTier
   = DeadQuiet
   | AcrossRoomQuiet
@@ -134,8 +96,6 @@ fn acoustic_tier_of(level: AWeightedSoundPressureLevel, at: AcousticReferencePos
   }
 }
 
-// ONE TIER'S UPPER EDGE AS A CEILING the comparison above can take. Extremely audible has no upper edge, and
-// asking for its ceiling answers none rather than an invented maximum.
 fn acoustic_tier_ceiling(scale: AcousticTierScale, tier: AcousticTier) -> AcousticCeiling? {
   match tier {
     DeadQuiet => Present { value: AcousticCeiling { site: scale.site, level: scale.dead_quiet_at_most, position: scale.position, basis: scale.basis } }
@@ -145,18 +105,6 @@ fn acoustic_tier_ceiling(scale: AcousticTierScale, tier: AcousticTier) -> Acoust
   }
 }
 
-// THE DECLARED CROSSING FROM THE DATASHEET POSITION TO THE LISTENING POSITION. The comparison above refuses a
-// datasheet level against a listening-position ceiling, and that refusal stands: this is the one NAMED route
-// across, and it carries how its figure was reached. A fan's 1 m free-air level reaches the occupant reduced by
-// the chassis around it and the distance and room between, and that reduction is a number someone assumed or
-// measured -- never a property of the fan. Attenuation is the amount subtracted: zero claims the occupant hears
-// the 1 m free-air figure, the loudest reading, which is why an unmeasured site starts there.
-//
-// A THIRD STANDING sits between the two: an offset CALIBRATED from an occupant's report of which tier the room is in,
-// against the summed 1 m level of the duties running when the report was made. It is neither assumed (a report
-// constrains it) nor measured (no meter read a level): a tier report bounds the offset to an interval, and the row
-// carries the report, when it was made, the 1 m sum it was set against and the interval, so a later meter reading
-// can be checked against it.
 type ListeningOffsetBasis
   = ListeningOffsetAssumed { statement: NonEmptyStr }
   | ListeningOffsetMeasured { instrument: NonEmptyStr, observed_on: NonEmptyStr }
@@ -167,27 +115,14 @@ type ListeningOffset {
   basis: ListeningOffsetBasis
 }
 
-// Level at the listener = 1 m free-air level minus the attenuation.
 fn level_at_listening_position(datasheet_level: AWeightedSoundPressureLevel, offset: ListeningOffset) -> AWeightedSoundPressureLevel {
   tenths_dba(count: dba_tenths(level: datasheet_level) - dba_difference_tenths(d: offset.attenuation))
 }
 
-// The 1 m free-air level that reaches the listener at exactly `ceiling`: the inverse crossing, so a budget stated
-// at the listener can be spent on fans whose figures are stated at 1 m.
 fn datasheet_budget_for_listening_ceiling(ceiling: AcousticCeiling, offset: ListeningOffset) -> AWeightedSoundPressureLevel {
   tenths_dba(count: dba_tenths(level: ceiling.level) + dba_difference_tenths(d: offset.attenuation))
 }
 
-// COMBINING LEVELS WITHOUT A LOGARITHM. Two incoherent sources at L1 >= L2 combine to
-// L1 + 10 log10(1 + 10^(-(L1 - L2) / 10)) dB: the increment depends only on the difference, so it is a table
-// indexed by whole decibels of difference, which integer arithmetic can read. Each row is that formula's value,
-// in tenths, ROUNDED UP; the difference is rounded DOWN to the whole decibel before the lookup, and a smaller
-// difference adds more. Both roundings lean loud, so a sum read here is never below the true one (two equal
-// sources add 3.1 dB against 3.01; four add 6.4 against 6.02). Past the last row the increment is held at one
-// tenth rather than dropped, for the same reason.
-//
-// N equal sources are NOT a second table: folding the same level N times through this one gives their sum, so
-// "N fans" and "these fans" cannot disagree.
 type LevelAdditionRow {
   difference_whole_db: Int
   increment_tenths_db: Int
@@ -241,7 +176,6 @@ fn level_add(a: AWeightedSoundPressureLevel, b: AWeightedSoundPressureLevel) -> 
   }
 }
 
-// The sum of a list of levels; an empty list has no level, and answers none rather than a silent zero dB(A).
 fn levels_sum(levels: List<AWeightedSoundPressureLevel>) -> AWeightedSoundPressureLevel? {
   match levels.first() {
     Absent => Absent

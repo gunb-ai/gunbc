@@ -5,15 +5,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE ESCAPE'S OUTPUT AND ITS COST, ONE CLAIM PER SUBJECT STRING. Each subject is a supplied literal and
-// each expected value is the RFC 8259 section 7 escape computed OUTSIDE this repository's escape (named
-// short escapes for 8, 9, 10, 12, 13, the quote and the reverse solidus; uppercase \u00XX for the rest of
-// 0..31; the solidus, U+007F and every non-ASCII scalar pass through), so a claim holds only when the
-// bytes agree. The claims are split by subject rather than conjoined so each one's eval-step cost is the
-// escape of ONE string of a stated size, read from the claim route's own report: the 1000-scalar subjects
-// are the discriminator for the escape's cost shape, and they exceed the floor's new-witness eval-step
-// budget under a per-pass escape whose every pass walks the text in .dag.
-
 data jecw_short_plain: String = "hello"
 
 data jecw_plain_100: String = "the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0"
@@ -61,4 +52,3 @@ test fn escape_mixed_1000_is_the_rfc_8259_escape() -> Bool {
 test fn escape_all_controls_is_the_rfc_8259_escape() -> Bool {
   escape_json_string(s: jecw_all_controls) == jecw_all_controls_expected
 }
-

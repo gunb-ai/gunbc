@@ -15,25 +15,6 @@ fn exit_failure(reason: String) -> ProcessExit {
   ExitFailure { code: exit_code_general_error, reason: reason }
 }
 
-// Claim-surface inhabitance of ExitSuccess. Sequencers match ProcessExit; they do not ask this for a Bool.
-// This and gunbc.instruments.emit_host_gate emit_host_verdict_narration_scaffold were two consequences of one gap:
-// the claim surface is Bool-typed. That gap's capability is stated at gunbc.instruments.emit_host_gate
-// emit_host_verdict_narration_dissolution_trigger, and retires both; this predicate is not separately rostered.
-//
-// 2026-09-13 (gentle-gull-238), HALF RETIRED: the claim path now carries typed refusal reasons to
-// the executor surface (cli_run.rs `ClaimOutcome::ExitFailure`, printed on the claim_batch FAIL
-// row and published as the terminal ledger's detail under the "exit-failure" tag), so the
-// narration scaffold half is DELETED — gate-class claims read gunbc.instruments.emit_host_gate's ExitFailure
-// reason directly.
-//
-// 2026-12-11 (stern-ant-277), OTHER HALF RETIRED: the floor gate wrappers
-// (gunbc.instruments.floor_effect_gate_witness <gate>_passes) no longer flatten a ProcessExit to a
-// Bool here — each answers its gate's own exit, so the refusal reason reaches the claim surface
-// unflattened and the <witness>_failure_receipt companions that existed to recover it are deleted
-// with them (roadmap node gate-refusal-reason-survives-wrapper). What still calls this predicate is
-// a handful of wet-transport test claims that ask a Bool question of their OWN subject (a job ending,
-// a restore window), not of a gate; they are not this gap's residue and this predicate outlives the
-// gap only for them.
 fn exit_ok(e: ProcessExit) -> Bool {
   match e {
     ExitSuccess => true

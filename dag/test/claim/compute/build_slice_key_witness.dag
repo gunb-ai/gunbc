@@ -1,12 +1,5 @@
 module test.claim.compute.build_slice_key_witness
 
-// THE BUILD IS KEYED ON THE BUILD SLICE. The claim drives production's own function with supplied values: the
-// declared-source paths and their digests go through gunbc.compute.work_provider_local compute_subject_manifests, the
-// capture's pure half, which compute_manifest_of_files calls on the digests sha256sum returned. What the supplied
-// values stand in for -- git's listing of a checkout and the digests of its files -- is that capture's own wet route,
-// which gunbc.instruments.compute_run_unit_cold drives through compute_resolve_subject and keys its build on the
-// resolved build_subject exactly as compute_provide_admitted does.
-
 import std.types { String, Bool, List, NonEmptyStr }
 import extdeps.crypto.hash { Digest, sha256_digest }
 import std.content_hash { Sha256Digest }
@@ -15,7 +8,6 @@ import gunbc.compute.work_request { WorkSubject, GitTreeProvenance, work_default
 import gunbc.compute.work_provider_local { compute_subject_manifests, SubjectManifests, SubjectManifestsIdentified, SubjectManifestsRefused }
 import test.claim.compute.work_request_witness { key_with, tc_default }
 
-// A file is its digest (ruling B): a distinct character stands for distinct bytes.
 fn hex(c: String) -> Digest {
   sha256_digest(hex: match c {
     "1" => "1111111111111111111111111111111111111111111111111111111111111111"
@@ -35,9 +27,6 @@ fn hex(c: String) -> Digest {
   } as NonEmptyStr)
 }
 
-// One tree as declared-source paths and their digests, in listing order. Each member stands for one kind of path the
-// slice must classify: the workspace files, a cargo configuration, the seed's own source, a .dag module, and a v2 file
-// outside src/v1.
 data base_paths: List<String> = [
   ".cargo/config.toml", "Cargo.lock", "Cargo.toml", "dag/gunbc/a.dag", "rust-toolchain.toml", "src/v1/stage0/src/lib.rs", "src/v2/std/b.dag",
 ]
@@ -54,7 +43,6 @@ fn subject_of(manifest: Sha256Digest) -> WorkSubject {
   WorkSubject { manifest: manifest, provenance: GitTreeProvenance { tree: git_null_sha1_object_id } }
 }
 
-// The build's key, as compute_provide_admitted derives it: the default build over the build manifest.
 fn build_key(m: SubjectManifests) -> String {
   match m {
     SubjectManifestsRefused { detail } => join(["refused: ", detail], "")
@@ -62,7 +50,6 @@ fn build_key(m: SubjectManifests) -> String {
   }
 }
 
-// The key the build had before it was keyed on the slice: the default build over the whole declared source.
 fn tree_key(m: SubjectManifests) -> String {
   match m {
     SubjectManifestsRefused { detail } => join(["refused: ", detail], "")
@@ -77,10 +64,6 @@ fn identified(m: SubjectManifests) -> Bool {
   }
 }
 
-// A DAG-ONLY CHANGE REUSES THE BUILD; A src/v1 CHANGE REBUILDS IT. A change under dag/ or under src/v2 moves the
-// tree's key and leaves the build's key where it was, so the request attaches to the stored build. RED controls: a
-// change to the seed's own source, and to the cargo configuration, each move the build's key -- and the tree's key
-// moves too, which is what lets a dependent's key omit its build's (the slice is inside the declared source).
 test fn a_dag_only_change_reuses_the_build_and_a_seed_source_change_rebuilds_it() -> Bool {
   let base = manifests(cargo_config: "1", dag: "4", v1: "6", v2: "7")
   let dag_only = manifests(cargo_config: "1", dag: "a", v1: "6", v2: "7")

@@ -135,32 +135,6 @@ fn collect_value_identifiers(n: Node) -> List<Symbol> {
   collect_value_identifiers_into(n: n, acc: std.algebra.Empty)
 }
 
-// AN ARGUMENT CAPTURE IS NOT THE ARGUMENT'S VALUE. A named argument `left: acc` captures the
-// LABEL as well as the value, and the label is a parameter name at the CALLEE - it is not an
-// identifier this body mentions. Counting it made every named-argument port read two identifiers,
-// so the bare-name arm below was unreachable for every call in a corpus where named arguments are
-// the ordinary spelling, and a copied accumulator classified as ^copied_port_computed_argument: a
-// refusal standing exactly where a proof was available, which is why the lens minted no suspect on
-// the textbook fold/list_append specimen.
-//
-// THE LABEL IS STRIPPED BY NAVIGATION, NOT BY SEARCH, AND THAT DISTINCTION IS THE WHOLE CORRECTNESS
-// ARGUMENT. The first repair here searched for the argument's first ^dag_surface_primary_expr.
-// v2.extdeps.languages.dag parse_subtree_find_production_captured is a FIRST-MATCH DFS that
-// short-circuits on ParseSubtreeFound, and dag_surface_binary_expr / dag_surface_unary_expr sit
-// ABOVE primary_expr in the grammar - so a compound argument returned only its leftmost primary
-// expression and the census became an UNDER-approximation of the identifiers the argument names.
-// `left: seed + acc` read as mentions [seed]: one identifier, so the bare-name arm fired, a
-// BindsFresh `seed` resolved it to PortPureLiteral, and a copied accumulator classified CLEAN with
-// the carrier invisible to any_port_carries_carrier as well. That is the failure arm widening into
-// silence that gunbc.design_argument::fail_closed forbids, and the same class this lens's own roster files as
-// fold_shape_visible_to_no_lens - introduced by the repair, caught in review, and recorded here so
-// the shape is not re-derived by search a third time.
-//
-// So the value is reached by walking the `name : value` spine, and EVERY deviation from that exact
-// shape falls back to the whole capture. A positional argument has no label to strip; a sequence
-// whose second element is an operator rather than ^dag_token_colon is not a labelled argument at
-// all. Both keep the whole-capture census, which over-approximates the mention set, so the reading
-// degrades toward the refusal arms and never toward clean.
 fn arg_value_capture_optional(arg_capture: Node) -> Optional<Node> {
   find_capture(root: arg_capture, emitted: ^dag_surface_primary_expr)
 }
@@ -172,21 +146,6 @@ fn arg_value_symbol(arg_capture: Node) -> Optional<Symbol> {
   }
 }
 
-// NOT A DIVERGENCE FROM THE COMPILER'S ARGUMENT READER, BECAUSE IT ANSWERS A DIFFERENT QUESTION.
-// v2.compiler.body_lowering_fold reads a call argument through body_lower_value_lowered and answers
-// what the argument LOWERS TO; this function answers the argument's VALUE SUBTREE, which
-// arg_value_mentions censuses for the identifiers the argument names. An earlier note here promised
-// that this function would dissolve into the compiler's accessor once that accessor carried a located
-// refusal. The refusal is now carried (v2.compiler.body_lowering_fold OperandRefRead), and the
-// dissolution is refuted rather than pending: a lowered node is not the subtree a census reads.
-// The class that motivated the note is filed at
-// gunbc.recurring_failure_mode.lowering_accessor_collapses_a_sequence_operand.
-// DELEGATES TO THE SPINE AUTHORITY rather than re-decoding it. This function used to carry its
-// own match chain over Seq(binding_name, Seq(colon, expr)) -- the third spelling of one fact in
-// the corpus -- and the decoder now lives beside the production it decodes, in
-// v2.extdeps.languages.dag dag_named_arg_value_optional. The CONTRACT HERE IS UNCHANGED: a named
-// argument yields its value node, and anything that is not a named spine (a positional argument)
-// yields the capture itself, which is what every caller of this reader already depends on.
 fn arg_value_node(arg_capture: Node) -> Node {
   match dag_named_arg_value_optional(arg_capture: arg_capture) {
     Present { value: value_node } => value_node
@@ -224,7 +183,6 @@ fn call_port_readings(call_capture: Node) -> List<v2.lens.complexity_accumulator
   )
 }
 
-// The carrier read is a named-edge lookup on the LOWERED seam Loop (FLAG F): the located fold call is read by v2.compiler.fold_lowering.fold_call_step_carrier -- the step's first binder, read off the CALL and never off the encoding's ^loop_carrier_edge, which since the fold-carrier mint names a GENERATED slot (v2.std.anonymous_binder fresh_fold_carrier) and is deliberately never equal to any authored formal -- the two were the same symbol until that mint landed, and this lens wanted the formal, which is what it reads; so a piped fold, whose collection is not in the call, keeps its carrier - the lens never re-navigates the surface fn_literal capture (that read has exactly one authority, the lowering). A call the seam refuses (named step fn, no fn literal) yields Absent and the ^fold_accumulator_unread refusal stands: the binder is a callee-resolution fact (Stage B), not a within-body fact, and the lens never fabricates a carrier.
 fn fold_family_carrier(call_capture: Node) -> Optional<Symbol> {
   v2.compiler.fold_lowering.fold_call_step_carrier(fold_call: call_capture)
 }
@@ -346,14 +304,6 @@ fn let_resolution(
   }
 }
 
-// v2.lens.complexity_accumulator_copy.BindsComputed stores the RHS's RAW mentions (depth-1
-// closure): a computed let whose RHS names a carrier directly is caught at its unregistered use,
-// but a chain through a SECOND computed let (b mentions a, a mentions the carrier) is not -
-// bind-time substitution was priced and rejected here because every fold-literal splice it needs is
-// itself an unregistered-carrier call site, trading one silent hole for four counted refusals. The
-// chain case is a declared residue; it dissolves in Stage B, where callee/definition facts prove
-// the substitution without accumulator threading.
-
 fn analyze_children(
   n: Node,
   carriers: List<Symbol>,
@@ -457,9 +407,6 @@ fn projection_arg_port_readings(repeat_elem: Node) -> List<v2.lens.complexity_ac
   )
 }
 
-// A lens reading a port, not lowering: an operand the reader cannot read whole (absent, or refused
-// at an operator tail) is read as its raw capture, as before; the refusal is named here rather than
-// collapsed invisibly by a projection.
 fn projection_receiver_port_reading(left: Node) -> v2.lens.complexity_accumulator_copy.PortReading {
   match body_lower_operand_ref_read(node: left) {
     OperandRefLowered { lowered: receiver } => lowered_arg_port_reading(arg: receiver)
@@ -539,20 +486,6 @@ fn analyze_postfix_projection_call(
   }
 }
 
-// Stage B cross-decl: normalize lowers fn bodies to ComputationNode substrate (Loop for
-// fold-family, Transform for calls/projections). The surface primary_expr walk is blind to lowered
-// trees — these arms re-establish fold iteration and call classification on the producer output
-// (projection-call residue dissolved; repairs post-#6840 accumulator-copy regressions on ingested
-// fold bodies).
-
-// THE OPERATOR OF A LOWERED CALL: its first positional child. A bare callee is an atom and names the
-// combiner. A dotted callee keeps its DECLARATION IDENTITY: it is the cited combiner only when its
-// whole path is that citation's declaration (v2.lens.cost.copied_port_citations
-// copied_port_citation_combiner_for_declaration), and otherwise it is its whole dotted path, which no
-// citation's bare combiner can equal -- so `foreign.list_append` is classified as an unregistered
-// combiner and refuses when the carrier reaches it, instead of borrowing std.algebra list_append's
-// copied-port contract by sharing its leaf. Any other operator is Absent, and the caller refuses
-// ^call_head_unreadable when a carrier reaches one of its actuals.
 fn lowered_transform_combiner_optional(node: Node) -> Optional<Symbol> {
   match node.kind {
     ComputationNode { behavior: Transform } =>
@@ -578,8 +511,6 @@ fn lowered_transform_combiner_optional(node: Node) -> Optional<Symbol> {
   }
 }
 
-// A dotted callee as normalize emits it is a qualified-name spine; after resolution it is a declaration
-// reference over the same spine. Both are read by v2.std.qualified_name, never by walking the spine here.
 fn lowered_callee_path_optional(head: Node) -> Optional<v2.std.qualified_name.QualifiedName> {
   match v2.std.qualified_name.declaration_reference_path_optional(node: head) {
     Present { value: path } => optional_present(value: path)
@@ -617,10 +548,6 @@ fn lowered_arg_port_reading(arg: Node) -> v2.lens.complexity_accumulator_copy.Po
   }
 }
 
-// A LOWERED CALL'S ACTUALS, IN AUTHORED ORDER: every edge after the operator. Since gunbc#12382 a named
-// argument is an Authored edge labelled by its parameter and a positional one a Positional edge, so the
-// actuals are the call's edges and not only its positional children -- reading positional children alone
-// saw no port on `list_append(left: x, right: acc)` and the copied port went missing on every planted copy.
 fn lowered_transform_actuals(node: Node) -> List<Edge> {
   std.algebra.list_reverse(xs: fold(node.children, init: LoweredActualsWalk { saw_operator: false, reversed: std.algebra.Empty }, f: fn(acc, e) {
     if acc.saw_operator {
@@ -635,27 +562,17 @@ fn lowered_transform_actuals(node: Node) -> List<Edge> {
   }).reversed)
 }
 
-// The operator is the first Positional edge; every other edge, in authored order, is an actual. The
-// walk prepends and reverses once, so no step copies what it has already collected.
 type LoweredActualsWalk {
   saw_operator: Bool
   reversed: List<Edge>
 }
 
-// Every actual's port reading, in authored order, by the same prepend-then-reverse walk.
 fn lowered_actual_port_readings(actuals: List<Edge>) -> List<v2.lens.complexity_accumulator_copy.PortReading> {
   std.algebra.list_reverse(xs: fold(actuals, init: std.algebra.Empty, f: fn(acc, e) {
     Cons { head: lowered_arg_port_reading(arg: e.target), tail: acc }
   }))
 }
 
-// THE PORTS A CALL FILLS. For a combiner with a copied-port citation the ports are its declared parameters
-// IN DECLARED ORDER, each read from the actual v2.std.arrow_signature application_binding_plan binds to it
-// -- the one binding authority infer and eval also bind through, so the lens cannot read a call as binding
-// differently from how it runs. A plan that refuses (an unknown label, a surplus, a deficit) yields no
-// ports, and classify_call refuses ^copied_port_argument_missing rather than guessing a port. A combiner
-// with no citation has no declared order here, so every actual is a port, in authored order: whichever
-// carries the carrier reaches it.
 fn lowered_transform_port_readings(node: Node, combiner: Symbol) -> List<v2.lens.complexity_accumulator_copy.PortReading> {
   match node.kind {
     ComputationNode { behavior: Transform } =>
@@ -686,13 +603,6 @@ fn resolved_lowered_transform_port_readings(node: Node, combiner: Symbol, bindin
   )
 }
 
-// THE ACCUMULATOR FORMAL OF A LOWERED FOLD, BY ROLE: the step callable's declared position-0 formal,
-// read through v2.compiler.fold_lowering (fold_loop_step, fold_step_carrier_formal) -- the module that
-// assigns the roles, and the same route v2.compiler.infer types the carrier by. Never the Loop's
-// ^loop_carrier_edge: since the fold-carrier mint that edge names a GENERATED slot
-// (v2.std.anonymous_binder fresh_fold_carrier) that no authored body mentions, so binding it found the
-// Loop, bound a name nothing reads, and went clean on every planted copy. Absent where the Loop has no
-// single step callable or the step declares no position-0 formal.
 fn lowered_loop_carrier_optional(node: Node) -> Optional<Symbol> {
   match node.kind {
     ComputationNode { behavior: Loop } =>
@@ -709,10 +619,6 @@ fn lowered_loop_carrier_optional(node: Node) -> Optional<Symbol> {
   }
 }
 
-// Only a Loop's iterated body repeats (v2.std.node loop_edge_role). Its other edges --
-// the domain, evaluated once, and the bound, carrier and realized-declaration atoms -- are analyzed
-// under the ENCLOSING iteration state, so a copy written in a fold's collection expression is not
-// reported as per-iteration work.
 fn analyze_loop_children(
   n: Node,
   carriers: List<Symbol>,
@@ -736,11 +642,6 @@ fn analyze_loop_children(
   })
 }
 
-// WHAT ONE ITERATION RUNS IS THE STEP'S BODY, NEVER THE STEP CALLABLE (v2.compiler.fold_lowering
-// fold_step_body_node). The iterated edge of a fold-realized Loop targets the step Arrow, whose domain,
-// declared return and ^arrow_signature_order_edge name the formals -- the order edge as a Transform over
-// `acc` and `x` -- and are signature, not computation: read as a call they are an unregistered combiner
-// reached by the carrier on every fold. Any other edge, or a step with no single body, is analyzed as is.
 fn loop_edge_analyzed_target(e: Edge) -> Node {
   match loop_edge_role(e: e) {
     LoopIteratedBody =>
@@ -862,13 +763,6 @@ fn analyze_absent_primary_expr(
   }
 }
 
-// A LET LOWERED TO A Bind (v2.std.compilers.body_lowering bind_view: key, value, body). A step body's
-// `let` reaches the lens in this form, not as the surface let spine let_resolution reads, so without this
-// arm the binder recorded nothing and every use of it read as an unresolved name. The value is read
-// by the same port reading a lowered call's actual gets, and decided by the same closure the surface
-// let uses: a pure literal binds fresh, a bare name that is a carrier joins the carriers, a bare name
-// with a recorded fact inherits it, a computed value binds its raw mentions, and a bare name that
-// closes to nothing records nothing -- its uses still refuse ^copied_port_name_may_alias.
 fn analyze_lowered_bind(
   view: v2.std.compilers.body_lowering.BindView,
   carriers: List<Symbol>,

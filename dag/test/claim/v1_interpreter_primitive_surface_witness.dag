@@ -70,11 +70,6 @@ test fn method_rows_are_authored_in_roster_rather_than_transcribed() -> Bool {
     && rows |> all(r => r.enumeration == AuthoredInRoster)
 }
 
-// THE v4_bridge ROWS ARE THE CALLER-FACING INTERPRETER OVERRIDES. The filter reads the dispatch
-// symbol those rows actually carry (`try_resolved_declaration_realization`); it formerly named
-// `eval_call` and an arm spelling (`coproduct_nullary_inhabitants`) that this plan DELETED -- the
-// nullary inhabitant set is compiler-realized now, so the row's absence is asserted here too, and
-// this claim's RED is the deletion's red control.
 test fn v4_bridge_rows_are_authored_in_roster_rather_than_transcribed() -> Bool {
   let rows = v1_interpreter_authored_roster_arms()
     |> filter(r => r.form == FreeCall && r.dispatch_symbol == "try_resolved_declaration_realization")
@@ -157,18 +152,6 @@ test fn no_live_row_carries_an_undecodable_form() -> Bool {
 test fn an_unrecognised_form_label_refuses_rather_than_defaulting() -> Bool {
   form_is_unknown(form: decode_dispatch_form(label: "NotAFormLabel")) && !form_is_unknown(form: decode_dispatch_form(label: "FreeCall"))
 }
-
-// THE CONTROLS ARE PAIRS AND NEITHER HALF IS OPTIONAL. Each detector has a discriminating RED and a
-// positive control: an always-clean detector would pass every live-corpus witness and establish
-// nothing, and one refusing legitimate structure would refuse the language, not the defect.
-// shadow_detector_catches_a_planted_duplicate pairs with shadow_detector_admits_a_real_alias_pair
-// -- two spellings under ONE arm identity is a legitimate alias, exactly why length, count and
-// size cannot disagree. duplicate_detector_catches_a_row_repeated_under_one_identity pairs with
-// duplicate_detector_admits_one_spelling_at_two_distinct_sites -- one spelling reached at two
-// dispatch symbols is the real structure of map_insert and lookup, not a defect.
-// an_unrecognised_form_label_refuses_rather_than_defaulting asserts BOTH directions so a decode
-// answering UnknownForm for everything fails. The live witnesses execute against DERIVED rows
-// projected from the interpreter's own dispatch tokens, reading the tree, not a transcript of it.
 
 test fn the_declared_residue_is_exactly_the_two_non_match_arm_sites() -> Bool {
   let expected = ["eval_method_call", "eval_service_call"]

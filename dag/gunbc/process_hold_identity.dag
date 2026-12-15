@@ -19,13 +19,6 @@ import extdeps.filesystem.filesystem_io {
   FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized,
 }
 
-// A HOLDER THAT IS A PROCESS ON THIS HOST: its identity as this process reads it, its rendering into a
-// hold owner, and whether it still runs -- observed, never aged. Moved MECHANICALLY out of
-// gunbc.host.managed_host_unit_hold when the materialization store became a second holder of the same
-// kind; only the codec's unit_hold_ prefix became process_hold_, and the bodies are unchanged.
-
-// THE PROCESS PART OF A BOOT OWNER, rendered after the run id and decoded back here and nowhere else:
-// `@boot=<boot_id>,pid=<pid>,start=<starttime ticks>,pidns=<namespace link target>`.
 data process_hold_marker: String = "@boot="
 
 fn process_hold_text(p: ProcessIdentity, pid_namespace: NonEmptyStr) -> String {
@@ -44,10 +37,6 @@ fn text_at(xs: List<String>, i: Int) -> String {
   }
 }
 
-// A HOLD OWNER THAT NAMES A PROCESS, read back: `<head>@boot=…` split once at process_hold_marker. The head is the
-// consumer's own (a fixed prefix one consumer compares, a run or escalation id another reads); the process part is
-// decoded here and nowhere else. Two refusals stay distinct because consumers report them differently: an owner with no
-// process part (no marker, or an empty head) and one whose process part does not decode.
 type ProcessHoldOwnerReading
   = ProcessHoldOwnerRead { head: NonEmptyStr, holder: ProcessHoldHolder }
   | ProcessHoldOwnerNamesNoProcess
@@ -93,24 +82,10 @@ fn process_hold_decode(text: String) -> ProcessHoldHolder? {
   }
 }
 
-// ── WHETHER A HOLDING PROCESS STILL RUNS, OBSERVED ─────────────────────────────────────────────
-// The store and every holder that can be recovered run on one host (the admitted subject's
-// store_host; each hold-owning root refuses any other), so the holder's process is observable through this host's
-// procfs. Three reads decide it, each typed by the host's own error kind:
-//   - /proc/sys/kernel/random/boot_id differs from the holder's boot -> the host rebooted since, so
-//     every process of that boot is gone: OBSERVED DEAD;
-//   - same boot, /proc/<pid>/stat is ABSENT (the host answered NotFound) -> no such process: DEAD;
-//   - same boot, the stat reads and its starttime differs -> the pid was reused: DEAD;
-//   - same boot, same starttime -> the holder runs: LIVE.
-// Any read the host refused for another reason, and any content that does not parse, is
-// UNOBSERVABLE: the holder may well be alive, and nothing here concludes otherwise from a failed look.
 data proc_boot_id_path: String = "/proc/sys/kernel/random/boot_id"
 
 data proc_self_stat_path: String = "/proc/self/stat"
 
-// THE READER'S PID NAMESPACE (namespaces(7), pid_namespaces(7)): /proc/self/ns/pid is a symbolic link
-// whose target, `pid:[<inode>]`, identifies the namespace; two processes share a pid namespace exactly
-// when the targets are equal. It is read with readlink(1), because the link is not a readable file.
 data proc_self_pid_namespace_path: String = "/proc/self/ns/pid"
 
 type PidNamespaceReading
@@ -155,8 +130,6 @@ fn start_time_text(stat: String) -> String? {
   }
 }
 
-// THE NAMESPACE GATE COMES FIRST: only a reader in the holder's own pid namespace can conclude
-// anything from a pid, so a reader elsewhere -- or one that cannot name its namespace -- cannot look.
 fn holder_process_liveness(p: ProcessIdentity, pid_namespace: NonEmptyStr) -> DurableHoldHolderLiveness {
   match own_pid_namespace() {
     PidNamespaceUnread { cause: c } => HolderLivenessUnobservable { cause: c }
@@ -200,9 +173,6 @@ fn holder_process_liveness_in_namespace(p: ProcessIdentity) -> DurableHoldHolder
   }
 }
 
-// THIS PROCESS'S OWN IDENTITY, read from the same procfs a successor will read it back through: the
-// boot id, and pid and starttime from ONE read of /proc/self/stat. A boot that cannot name itself does
-// not take the unit -- a hold it could never be shown dead in is the lockout this replaces.
 type SelfProcessIdentity
   = SelfIdentified { process: ProcessIdentity, pid_namespace: NonEmptyStr }
   | SelfUnidentified { cause: NonEmptyStr }

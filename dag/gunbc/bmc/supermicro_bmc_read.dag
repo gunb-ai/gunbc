@@ -26,17 +26,6 @@ import gunbc.machine_intake.bmc_firmware_family_discriminator {
   manager_identity_observation_of, discriminate_family, family_standing_from_discrimination,
 }
 
-// READ-ONLY READERS OVER A SUPERMICRO (ATEN-LINEAGE) BMC'S ANSWERS. Each takes the bodies a capture or a
-// live GET returned and folds them through the upstream decoders (extdeps.bmc.supermicro for this
-// firmware's own spellings, the DMTF and IPMI modules for the shared ones); none issues a request and none
-// writes. The receipts these run over are gunbc.machine_intake.supermicro_bmc_reading.
-//
-// CONSUMERS. The H11SSL unit readings in gunbc.machine_intake.supermicro_bmc_reading fold every reader
-// here now. Named later consumer: the x86 PXE lane's boot and power write path (work item
-// adhoc-2e6db3a5-5d8), which reads the identity's family, the boot reading and the SOL/cipher readings
-// before it writes; its trigger is that path's first PR.
-
-// ── IDENTITY: one release, read up to three ways, must agree. ──────────────────────────────────────────
 type SupermicroIdentitySource = IdentityFromRedfishManager | IdentityFromCgiGenericInfo | IdentityFromGetDeviceId
 
 type SupermicroVersionReading { source: SupermicroIdentitySource, version: FirmwareSemanticVersion }
@@ -117,8 +106,6 @@ fn family_of_manager(manager_body: String?) -> BmcFirmwareFamilyStanding {
   }
 }
 
-// Every source supplied must decode; a source that fails refuses the whole reading rather than being
-// dropped, because the agreement check is over the readings the caller said it had.
 fn supermicro_bmc_identity(manager_body: String?, cgi_generic_body: String?, device_id_stdout: String?) -> SupermicroIdentityReading {
   let attempts = concat(concat(manager_attempts(body: manager_body), cgi_attempts(body: cgi_generic_body)), device_id_attempts(stdout: device_id_stdout))
   let none_yet: List<SupermicroVersionReading> = []
@@ -146,8 +133,6 @@ fn supermicro_bmc_identity(manager_body: String?, cgi_generic_body: String?, dev
   }
 }
 
-// The family a unit's BMC was observed to be agrees with the family its board's catalog row declares.
-// An unobserved family does not agree: absence of a reading is not agreement.
 fn supermicro_identity_agrees_with_catalog(reading: SupermicroIdentityReading, catalog: BaseboardCatalogRow) -> Bool {
   match reading {
     SupermicroIdentityRead { family: FamilyObserved { family: f }, version: _, release_modeled: _, sources: _ } => f == catalog.bmc_firmware
@@ -157,10 +142,6 @@ fn supermicro_identity_agrees_with_catalog(reading: SupermicroIdentityReading, c
   }
 }
 
-// ── LICENCE STANDING, PER RESOURCE. ────────────────────────────────────────────────────────────────────
-// 200 is served (and must not carry a licence refusal); 403 must carry one; 404 is a route this release
-// does not serve. A status the capture did not record is judged by the body alone, and only a licence
-// refusal can be read from a body alone -- anything else is unreadable, not served.
 type SupermicroResourceStanding
   = ResourceServed
   | ResourceLicenceRefused { message_id: NonEmptyStr, any_of: List<SupermicroLicence> }
@@ -195,9 +176,6 @@ fn supermicro_resource_standing(http_status: Int?, body: String) -> SupermicroRe
   }
 }
 
-// ── BOOT OVERRIDE TOKENS. AllowableValues tokens the DMTF enum does not carry are this firmware's own
-// extension (a row of extdeps.bmc.supermicro) or unaccounted; an unaccounted token is reported, never
-// dropped and never assumed to be vendor.
 fn supermicro_boot_vendor_tokens(reading: RedfishBootOverrideReading) -> List<String> {
   filter(reading.allowable_unmodeled, t => any(supermicro_boot_target_extension_tokens, x => (x as String) == t))
 }
@@ -206,10 +184,6 @@ fn supermicro_boot_unaccounted_tokens(reading: RedfishBootOverrideReading) -> Li
   filter(reading.allowable_unmodeled, t => !any(supermicro_boot_target_extension_tokens, x => (x as String) == t))
 }
 
-// ── TWO READINGS OF ONE DIMM THAT DISAGREE, RECORDED AND NOT RESOLVED. Redfish lists a Memory member
-// Enabled while the SEL carries a "Memory Device Disabled" event naming its slot. Which is right is not
-// this reader's to say (the Memory resource is the BMC's SMBIOS cache from the last POST; the SEL event is
-// the BIOS reporting at POST); a consumer that needs the slot's truth reads both and sees the conflict.
 type DimmReadingDisagreement { locator: NonEmptyStr, redfish_state: RedfishResourceState, sel_record_ids: List<NonEmptyStr> }
 
 fn sel_disables_slot(row: IpmitoolSelRow, locator: String) -> Bool {
@@ -232,9 +206,6 @@ fn supermicro_dimm_reading_disagreements(members: List<RedfishMemoryMember>, sel
   flat_map(members, m => member_disagreement(member: m, sel: sel))
 }
 
-// ── VIRTUAL MEDIA, AS OFFERED. A VirtualMedia member is OFFERED when the service publishes the DMTF
-// InsertMedia action on it; whether an insert through it boots this host is not established by reading,
-// which is why the attach route stays a frontier (gunbc.machine_intake.h11ssl_x86_bringup_frontier).
 type SupermicroVirtualMediaOffer {
   member_id: NonEmptyStr
   insert_action_target: NonEmptyStr

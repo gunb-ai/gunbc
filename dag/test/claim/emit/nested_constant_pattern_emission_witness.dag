@@ -11,18 +11,6 @@ import gunbc.instruments.multi_module_compile_fixture {
 }
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// SUBJECT: the Rust lowering of a THREE-LEVEL CONSTANT PATTERN
-// (gunbc.recurring_failure_mode nested_pattern_accepted_by_the_interpreter_and_broken_in_emitted_rust).
-// Two sibling arms share their outer and middle variants and differ only in the innermost constant,
-// and a WILDCARD sibling at the middle level follows them (without it the emitter groups the arms
-// into a correct nested match).
-// The interpreter picks the right arm. The seed's Rust emitter used to guard the middle variant only
-// and take the innermost constant with `let ... else { unreachable!() }`, so the emitted binary
-// panicked on the second sibling -- what broke the EdgeLabel cut's self-host (gunbc#12799). The
-// wildcard sibling was why: it planned as ungroupable and so refused the nested match for the whole
-// variant. It now joins that match as its trailing `_` arm (v1.compiler.emit_rust
-// rc_group_representative).
-
 type NcpInner = NcpA | NcpB | NcpC
 type NcpMid = NcpM { inner: NcpInner } | NcpN
 type NcpOuter = NcpO { mid: NcpMid } | NcpP
@@ -36,8 +24,6 @@ fn ncp_probe(x: NcpOuter) -> Int {
   }
 }
 
-// THE INTERPRETED ROUTE IS RIGHT: every arm, including the second constant sibling that the
-// emitted lowering cannot reach.
 test fn the_interpreter_selects_each_nested_constant_arm() -> Bool {
   (ncp_probe(x: NcpO { mid: NcpM { inner: NcpA } }) == 1)
     && (ncp_probe(x: NcpO { mid: NcpM { inner: NcpB } }) == 2)
@@ -46,23 +32,8 @@ test fn the_interpreter_selects_each_nested_constant_arm() -> Bool {
     && (ncp_probe(x: NcpP) == 4)
 }
 
-// THE EMITTED ROUTE LOWERS THE CONSTANTS AS A NESTED MATCH. This row asserted the defect until the
-// emitter fix and was flipped by it; it stays as the permanent regression control (gunbc.design_argument::guarantee_ladder (dissolution on climb)).
-// It reds if the variant falls back to the guard-plus-let-else lowering, or if the wildcard sibling
-// stops being the inner match's trailing arm.
 test data the_emitter_lowers_a_nested_constant_with_a_wildcard_sibling_as_a_nested_match: CompileFixtureRow =
   row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.ncp_emit_probe\nimport std.types { Int }\ntype NcpInner = NcpA | NcpB | NcpC\ntype NcpMid = NcpM { inner: NcpInner } | NcpN\ntype NcpOuter = NcpO { mid: NcpMid } | NcpP\nfn ncp_emit_probe(x: NcpOuter) -> Int {\n  match x {\n    NcpP => 4\n    NcpO { mid: NcpM { inner: NcpA } } => 1\n    NcpO { mid: NcpM { inner: NcpB } } => 2\n    NcpO { mid: _ } => 3\n  }\n}\n")), "src/test_claim_ncp_emit_probe.rs", ["NcpOuter::NcpO { ref mid, .. } => { match mid.as_ref() {", "NcpMid::NcpM { inner: NcpInner::NcpB, .. } => 2,", "    _ => 3,"], ["else { unreachable!() }"])
-
-// ---------------------------------------------------------------------------------------------
-// THE ARMS THAT STAY UNGROUPED: an authored guard, a string literal beside the Rc field, two
-// Rc-bound fields, a string literal INSIDE the Rc field, and a match whose top-level `_` keeps
-// every arm on the guard lowering. Each used to reach the #8570 guard, whose `matches!` named only
-// the middle variant (`NcpMid::NcpM { .. }`) while the prelude destructured the innermost constant
-// under `let ... else { unreachable!() }`: the emitted binary panicked where the interpreter moved
-// on (or, for the two string shapes, rustc refused E0026 / E0425). The guard now renders the
-// field's full selection -- the same pattern the prelude destructures, binds erased, plus the
-// strings inside it -- so the let-else is unreachable by construction
-// (v1.compiler.emit_rust rc_field_selection_test).
 
 type NcpTagged = NcpT { mid: NcpMid, tag: String } | NcpU
 type NcpPair = NcpQ { a: NcpMid, b: NcpMid } | NcpR
@@ -115,9 +86,6 @@ test fn the_interpreter_selects_each_ungrouped_nested_arm() -> Bool {
     && (ncp_top_wildcard(x: NcpO { mid: NcpM { inner: NcpB } }) == 2)
     && (ncp_top_wildcard(x: NcpO { mid: NcpM { inner: NcpC } }) == 3)
 }
-
-// THE EMITTED GUARD TESTS EVERY REFUTABLE LEVEL. Each claim requires the guard to name the
-// innermost constant and forbids the middle-variant-only guard the prelude's let-else relied on.
 
 test data the_emitter_guards_every_level_under_an_authored_guard: CompileFixtureRow =
   row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.ncp_guarded_probe\nimport std.types { Int, Bool }\ntype NcpInner = NcpA | NcpB | NcpC\ntype NcpMid = NcpM { inner: NcpInner } | NcpN\ntype NcpOuter = NcpO { mid: NcpMid } | NcpP\nfn ncp_g(x: NcpOuter, flag: Bool) -> Int {\n  match x {\n    NcpP => 4\n    NcpO { mid: NcpM { inner: NcpA } } if flag == true => 1\n    NcpO { mid: NcpM { inner: NcpB } } => 2\n    NcpO { mid: _ } => 3\n  }\n}\n")), "src/test_claim_ncp_guarded_probe.rs", ["if matches!(mid.as_ref(), NcpMid::NcpM { inner: NcpInner::NcpA, .. }) && (flag.clone() == true)", "if matches!(mid.as_ref(), NcpMid::NcpM { inner: NcpInner::NcpB, .. })"], ["matches!(mid.as_ref(), NcpMid::NcpM { .. })"])

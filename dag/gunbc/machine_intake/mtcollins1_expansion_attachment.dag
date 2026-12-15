@@ -17,10 +17,6 @@ import gunbc.machine_intake.mtcollins1_expansion_observation {
   expansion_evidence_for_unit,
 }
 
-// Admission is ONLY an attachment-interface/generation match for evaluation.
-// It cannot construct physical-fit, installed-configuration, qualification or
-// multi-host compatibility evidence. In particular OCP 3.0 does not entail SFF.
-// Consumer: candidate_verdicts and its executing witness in this change.
 type AdmissionScope = InterfaceGenerationOnly {} | InterfaceFamilyOnly {}
 
 type PhysicalFitStanding = PhysicalFitUnresolved { candidate: NicAttachmentClass, settled_by: NonEmptyStr }
@@ -42,10 +38,6 @@ type AttachmentVerdict
     }
   | Refused { cause: AttachmentRefusal }
 
-// The standard's generation name and Ampere's reported slot generation are
-// independently cited claims, not aliases. Join them here so a changed platform
-// claim can disagree with the candidate without relabelling the standard. This
-// follows extdeps.ocp.mt_mitchell.platform's downstream authority-join precedent.
 fn ocp_generation_attachment(
   candidate: NicAttachmentClass,
   candidate_generation: NonEmptyStr,
@@ -75,8 +67,6 @@ fn ocp_generation_attachment(
   }
 }
 
-// The supplied evidence remains in the admitted receipt so OCP occupancy cannot
-// disappear when the generation matches. An aperture count is never read here.
 fn attachment_against_evidence(candidate: NicAttachmentClass, evidence: MtCollinsUnitExpansionEvidence, bay: OcpSlotStanding) -> AttachmentVerdict {
   match evidence {
     NoExpansionObservationForUnit { requested_unit: unit } => Refused { cause: NoObservationForUnit { requested_unit: unit } }

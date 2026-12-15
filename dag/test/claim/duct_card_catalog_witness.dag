@@ -23,8 +23,6 @@ import product.printed_chassis.duct_card_catalog {
 import product.printed_chassis.gpu_duct { a16_blower_duct_design, a16_duct_design, um }
 import product.printed_chassis.duct_review_schema { duct_review_schema, schema_migration }
 
-// ═══ THE CARD ROWS SAY WHAT THEIR DOCUMENTS SAY, AND NO MORE ═══
-
 fn slots(row: CardRow) -> Nat? { row_field_value(field: row.slot_count) }
 fn slots_are(row: CardRow, n: Nat) -> Bool { match slots(row: row) { Present { value: m } => m == n Absent => false } }
 fn unread_value<V>(field: RowField<V>) -> Bool { match row_field_value(field: field) { Present { value: _ } => false Absent => true } }
@@ -47,8 +45,6 @@ fn is_slot_powered(row: CardRow) -> Bool {
   match aux_inputs(row: row) { Present { value: inputs } => length(list: inputs) == 0 Absent => false }
 }
 
-// THE A16 ROW IS THE BRIEF: full height, two slots, the CPU 8-pin on the east (far) edge, board power read
-// off the board catalog (250 W), its length the 10.5-inch class with the bracket's inclusion unstated.
 test fn w_the_a16_row_reads_its_brief() -> Bool {
   !is_low_profile(row: a16_card_row)
     && slots_are(row: a16_card_row, n: 2)
@@ -61,7 +57,6 @@ test fn w_the_a16_row_reads_its_brief() -> Bool {
     && row_field_stands_on_authority(field: a16_card_row.auxiliary_power)
 }
 
-// THE BRIEF IS NOT A DRAWING: the A16's height and its required airflow are obligations, not numbers.
 test fn w_the_a16_row_names_what_its_brief_does_not_publish() -> Bool {
   !row_is_sealed(row: a16_card_row)
     && unread_value(field: a16_card_row.height)
@@ -69,8 +64,6 @@ test fn w_the_a16_row_names_what_its_brief_does_not_publish() -> Bool {
     && length(list: row_unread_fields(row: a16_card_row)) == 2
 }
 
-// THE TWO LOW-PROFILE CARDS ARE SLOT-POWERED, AND SAY SO AS A CITED EMPTY LIST: an empty list is a fact
-// a part may act on (no connector, so no keep-out), which an unread field is not.
 test fn w_t4_and_a2_are_low_profile_and_slot_powered() -> Bool {
   is_low_profile(row: t4_card_row) && is_low_profile(row: a2_card_row)
     && is_slot_powered(row: t4_card_row) && is_slot_powered(row: a2_card_row)
@@ -81,8 +74,6 @@ test fn w_t4_and_a2_are_low_profile_and_slot_powered() -> Bool {
     && slots_are(row: a2_card_row, n: 1)
 }
 
-// THE DRAWN FIGURES, as the two briefs dimension them: T4 169.53 x 68.90 MAX, A2 (167.64) x 68.90, both
-// from the bracket face. Each sits inside its class's maximum height.
 test fn w_the_low_profile_drawings_are_transcribed_as_drawn() -> Bool {
   let lp_max = micrometer_count(m: cem_class_max_card_height(class: CemLowProfile).value)
   match row_field_value(field: t4_card_row.length) { Present { value: l } => micrometer_count(m: l.length) == 169530 Absent => false }
@@ -91,27 +82,20 @@ test fn w_the_low_profile_drawings_are_transcribed_as_drawn() -> Bool {
     && match row_field_value(field: a2_card_row.height) { Present { value: h } => micrometer_count(m: h) == 68900 && micrometer_count(m: h) <= lp_max Absent => false }
 }
 
-// A LOW-PROFILE CARD WEARS THE LOW-PROFILE BRACKET in a low-profile slot: its class selects it, and the
-// full-height bracket it ships beside is an adapter, not a second class.
 test fn w_the_height_class_selects_the_bracket() -> Bool {
   match cem_class_bracket(class: CemLowProfile) { CemLowProfileBracket => true CemFullHeightBracket => false }
     && match cem_class_bracket(class: CemFullHeight) { CemFullHeightBracket => true CemLowProfileBracket => false }
 }
 
-// NO AIRFLOW FIGURE IS PUBLISHED FOR ANY OF THEM, and none is typed: every row's required airflow is an
-// obligation naming the document to read.
 test fn w_no_row_carries_an_unpublished_airflow() -> Bool {
   all(duct_cards, c => unread_value(field: c.row.required_airflow) && has_obligation(field: c.row.required_airflow))
 }
 
-// THE T10 HAS NO DOCUMENT, SO IT HAS NO NUMBERS: all nine fields are obligations.
 test fn w_the_t10_row_carries_no_unbacked_numbers() -> Bool {
   !row_is_sealed(row: t10_card_row) && length(list: row_unread_fields(row: t10_card_row)) == 9
     && unread_value(field: t10_card_row.slot_count)
 }
 
-// RED CONTROL FOR THE SEAL: a T4 row whose figures were transcribed second-hand instead of read off the
-// brief does not seal, even with every value present -- the standing is part of the fact.
 test fn w_a_transcribed_figure_does_not_seal_a_row() -> Bool {
   let typed = TranscribedUncited { read_obligation: "fixture: typed from a reseller listing" }
   let t4_typed = CardRow {
@@ -127,11 +111,6 @@ test fn w_a_transcribed_figure_does_not_seal_a_row() -> Bool {
 
 fn millilitre_per_second_fixture() -> MillilitrePerSecond { millilitre_per_second(count: 1) }
 
-// ═══ THE CATALOG: VENDOR ROW + THIS REPOSITORY'S READING OF THE FACE ═══
-
-// The A16's, the A2's and the T10's faces have been read; the T4's is a bench obligation, and the bench
-// list carries a heading per card plus every unread line -- so a fourth card shows up where the operator
-// reads it, with no other change.
 test fn w_the_catalog_joins_rows_to_read_faces() -> Bool {
   length(list: duct_cards) == 4
     && end_face_is_read(card: a16_duct_card) && end_face_is_read(card: a2_duct_card) && end_face_is_read(card: t10_duct_card)
@@ -141,11 +120,6 @@ test fn w_the_catalog_joins_rows_to_read_faces() -> Bool {
     && match duct_card(id: "a100") { Present { value: _ } => false Absent => true }
 }
 
-// ═══ THE PIECES THE GEOMETRY WILL DERIVE FROM ═══
-
-// THE SLOT PITCH IS THE CEM SLOT WIDTH TIMES THE CARD'S SLOTS. For the dual-slot A16 that is the 40.64 mm
-// the blower design carries as a constant today (product.printed_chassis.gpu_duct a16_blower_duct_design),
-// so deriving it there preserves the A16 value.
 test fn w_the_a16_slot_envelope_is_the_designed_pitch() -> Bool {
   match row_field_value(field: a16_card_row.slot_count) {
     Present { value: n } => micrometer_count(m: cem_slot_envelope(slot_count: n).value) == micrometer_count(m: a16_blower_duct_design.slot_pitch)
@@ -153,8 +127,6 @@ test fn w_the_a16_slot_envelope_is_the_designed_pitch() -> Bool {
   }
 }
 
-// THE DELTA OUTLET IS READ, AND IT CLOSES ON THE HOUSING: it is on the 94.4 mm (depth) edge, its frame
-// fits along that edge, and its opening plus the drawing's two 1.85 mm walls is the 33.0 mm thickness.
 test fn w_the_blower_outlet_is_cited_and_closes_on_the_housing() -> Bool {
   match delta_bfb1012m_outlet.edge { BlowerDepthEdge => true BlowerLengthEdge => false }
     && micrometer_count(m: delta_bfb1012m_outlet.frame_along_edge) <= micrometer_count(m: delta_bfb1012m_envelope.housing_depth)
@@ -163,9 +135,6 @@ test fn w_the_blower_outlet_is_cited_and_closes_on_the_housing() -> Bool {
     && match delta_bfb1012m_outlet_standing { CitedToAuthority { authority: _ } => true TranscribedUncited { read_obligation: _ } => false ObservedByReceipt { observed: _ } => false }
 }
 
-// THE DESIGNS A DUCT IS BUILT AGAINST ARE DERIVED FROM THE CARD, and for the A16 they equal the A16-only
-// designs the route reports read: six of the wall design's numbers, and the blower design's slot pitch and
-// card count. Only the plug fit ring was printed (#15521); this claims no blower design was.
 test fn w_the_a16_designs_derived_from_its_duct_card_are_the_printed_ones() -> Bool {
   match duct_card_dims(card: a16_duct_card) {
     Present { value: d } =>
@@ -181,13 +150,10 @@ test fn w_the_a16_designs_derived_from_its_duct_card_are_the_printed_ones() -> B
   }
 }
 
-// An unread card still has no dims, whatever its row states.
 test fn w_an_unread_card_has_no_duct_dims() -> Bool {
   match duct_card_dims(card: t4_duct_card) { Present { value: _ } => false Absent => true }
 }
 
-// THE SCHEMA SPELLING TRANSITION: the A16 spelling is migrated by its own declared row to the card-agnostic
-// one, the current spelling is itself, and an undeclared spelling migrates to nothing.
 test fn w_the_a16_schema_spelling_is_retired_through_its_declared_transition() -> Bool {
   let migrated = match schema_migration(recorded: "gunbc.a16-inlet-duct-review.v2") {
     Present { value: s } => (s as String) == (duct_review_schema as String)

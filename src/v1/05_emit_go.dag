@@ -293,12 +293,6 @@ fn collect_go_std_imports(has_services: Bool, has_types: Bool, has_functions: Bo
   concat(fmt_import, rt_import, net_imports)
 }
 
-// EXHAUSTIVE ON THE ITEM KIND, so a new ParsedModuleItemKind variant fails to compile here rather
-// than falling through an if-chain into a residual arm. The kind decides WHICH construct is being
-// emitted; it does not decide that the optional fields that construct reads are Present, so the
-// function and data arms still match on body and type_annotation and REFUSE when they are Absent
-// (Node.body stays `Node?`, so a kind-stamped item with no body remains authorable). The type
-// arms keep the structure predicates, which split ONE kind by the shape of the type it declares.
 fn emit_go_typed_item(item: Node, registry: Map<String, ItemInfo>, scope: InferScope) -> String {
   let env = scope.type_env
   let item_text = authored_name(env: env, node: item)

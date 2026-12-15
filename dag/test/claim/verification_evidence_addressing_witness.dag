@@ -182,11 +182,6 @@ fn fixture_receipt(
   }
 }
 
-// THE FIXTURE'S EXECUTED POPULATION, stated rather than inferred. These witnesses address WHERE a
-// receipt lives and what its verdict does to the lamp, so the population is the honest one for the
-// verdict being carried: a receipt written at dispatch established that nothing had run, and a receipt
-// carrying a run verdict carries the one command the shared fixture ran. It is never an empty list,
-// which is the shape that used to stand for both "nothing ran" and "could not be read".
 fn fixture_population(verdict: ValidationVerdict) -> ExecutedPopulation {
   match verdict {
     ValidationNotRun =>
@@ -252,9 +247,6 @@ fn v1_legacy_receipt_text() -> String {
   ]))
 }
 
-// FACTORED SO THE TWO FIXTURES DIFFER IN EXACTLY ONE MEMBER. A hand-authored second document would
-// let an unrelated typo produce the refusal the witness attributes to the missing verdict; sharing
-// the prefix makes the verdict the only variable.
 fn v1_receipt_members_without_verdict() -> List<JsonKeyValue> {
   [
     json_kv(
@@ -459,9 +451,6 @@ fn fixture_ready_capture() -> SubmissionCaptureObservation {
   }
 }
 
-// A CAPTURED HEAD THROUGH THE PRODUCTION SUBJECT ROUTE: the subject is what
-// belt_verification_subject_from_selection derives from the selection, never a hand-picked arm, so the
-// claim exercises the route the belt's progress read takes.
 fn captured_progress(selection: CurrentVerificationSelectionObservation) -> WorkflowAttemptProgress {
   workflow_attempt_progress(
     evidence: fixture_evidence_with_capture(
@@ -490,10 +479,6 @@ fn verify_is_outstanding(progress: WorkflowAttemptProgress) -> Bool {
     |> filter(k => belt_attempt_obligation_kind_key(kind: k) == "verify")) > 0
 }
 
-// THE PRISTINE PATH AFTER CAPTURE (srv1 lab, 2026-11-29). A freshly captured head has no selection,
-// because only the verify step selects one; that absence must leave the submission COMPLETE and the
-// verify obligation OUTSTANDING. Before the fix the absence read as a refusal, the submission segment
-// was refused, verify was never owed, and the attempt sat at "submission refused" forever.
 test fn captured_head_without_a_selection_owes_verify() -> Bool {
   let progress = captured_progress(selection: SelectionAbsent)
   segment_state_of(progress: progress, kind_key: "submission") == "complete"
@@ -501,8 +486,6 @@ test fn captured_head_without_a_selection_owes_verify() -> Bool {
     && verify_is_outstanding(progress: progress)
 }
 
-// The absence is not a licence for faults: an unreadable selection still refuses the submission and
-// owes no verify, so the fix narrows to SelectionAbsent only.
 test fn captured_head_with_an_unreadable_selection_stays_refused() -> Bool {
   let progress = captured_progress(selection: SelectionUnreadable { cause: "fixture: selection bytes unreadable" })
   segment_state_of(progress: progress, kind_key: "submission") == "refused"
@@ -888,11 +871,6 @@ test fn v1_decode_preserves_execution_rows() -> Bool {
   }
 }
 
-// THE COLLAPSE THIS CHANGE REMOVES, ASSERTED AS TWO DIFFERENT VALUES. The predecessor returned an
-// Optional, so a receipt whose BYTES are not a document and a receipt that decodes all the way to
-// its verdict and stops both answered `none`, and the production consumer rendered both as the one
-// sentence "the v1 exact-head body is not readable". A corrupt file and a single drifted member got
-// the same diagnostic.
 test fn RED_unreadable_v1_receipt_bytes_are_located_as_bytes() -> Bool {
   match verification_receipt_v1_decode(receipt: "not a document") {
     LegacyExactHeadNotReadable { gap: gap } => gap == LegacyReceiptBytesUnreadable
@@ -900,10 +878,6 @@ test fn RED_unreadable_v1_receipt_bytes_are_located_as_bytes() -> Bool {
   }
 }
 
-// THE DISCRIMINATOR FOR THE ABOVE. This body PARSES and carries a decodable subject and oracle
-// identity, and stops at the verdict -- so a decoder that answered BytesUnreadable for every
-// failure would satisfy the witness above and fail here. It is built from the same fixture text as
-// the positive control, with one member removed, so the two differ only in the thing under test.
 test fn RED_v1_receipt_missing_verdict_is_located_at_the_verdict() -> Bool {
   match verification_receipt_v1_decode(receipt: v1_receipt_without_verdict_text()) {
     LegacyExactHeadNotReadable { gap: gap } => gap == LegacyReceiptVerdictMemberMissing
@@ -945,8 +919,6 @@ fn resume_receipt_source(verdict: ValidationVerdict) -> ExactVerificationReceipt
   }
 }
 
-// THE REAL COMPUTE REFUSAL, built by the producer's own builder: a failed dependency under a
-// refused_by_infrastructure ending (the receipt of attempt a1c9b5bec8253061b).
 fn infra_refusal_verdict() -> ValidationVerdict {
   ValidationRefused { cause: compute_refusal_cause(
     ending: WorkEndedRefusedByInfrastructure,
@@ -958,7 +930,6 @@ fn decision_for(verdict: ValidationVerdict) -> BeltVerificationDecision {
   belt_verification_decision(expected: fixture_subject(window: fixture_window_w1), source: resume_receipt_source(verdict: verdict))
 }
 
-// CLAIM C1: an infrastructure-refused verification with retries left RE-RUNS instead of holding.
 test fn c1_infra_refused_with_retries_left_re_runs() -> Bool {
   match belt_verification_retry_verdict(decision: decision_for(verdict: infra_refusal_verdict()), source: resume_receipt_source(verdict: infra_refusal_verdict()), retries_recorded: 0) {
     RefusedRetryRun { ordinal, cause } => ordinal == 1 && cause.contains("refused_by_infrastructure")
@@ -967,7 +938,6 @@ test fn c1_infra_refused_with_retries_left_re_runs() -> Bool {
   }
 }
 
-// CLAIM C2: past the bound the lineage reaches the typed RetryExhausted terminal, not a hold.
 test fn c2_infra_refused_past_the_bound_reaches_the_typed_terminal() -> Bool {
   match belt_verification_retry_verdict(decision: decision_for(verdict: infra_refusal_verdict()), source: resume_receipt_source(verdict: infra_refusal_verdict()), retries_recorded: refused_retry_bound) {
     RefusedRetryStop { reason } => reason.contains("RetryExhausted")
@@ -976,7 +946,6 @@ test fn c2_infra_refused_past_the_bound_reaches_the_typed_terminal() -> Bool {
   }
 }
 
-// CLAIM C3 (control): a FAILED verdict is a judgment and is never retried, at any count.
 test fn c3_a_failed_verdict_is_never_retried() -> Bool {
   let failed = ValidationFailed { command: "fixture-command", exit_code: 1, detail: "refused_by_infrastructure" }
   (match belt_verification_retry_verdict(decision: decision_for(verdict: failed), source: resume_receipt_source(verdict: failed), retries_recorded: 0) {
@@ -991,8 +960,6 @@ test fn c3_a_failed_verdict_is_never_retried() -> Bool {
     })
 }
 
-// CLAIM C4 (control): a refusal about the candidate, not the environment, keeps manual resume: it holds
-// with no spawn of a retry, and the standing is operator-only.
 test fn c4_a_candidate_refusal_still_holds_without_a_retry() -> Bool {
   let candidate = ValidationRefused { cause: ValidationCommandRefused { program: "gunbc", reason: "the oracle moved" } }
   (match belt_verification_retry_verdict(decision: decision_for(verdict: candidate), source: resume_receipt_source(verdict: candidate), retries_recorded: 0) {
@@ -1008,11 +975,6 @@ test fn c4_a_candidate_refusal_still_holds_without_a_retry() -> Bool {
     })
 }
 
-// CLAIM C5 (inhabitance): the cause the REAL producer builds from the real compute ending
-// (compute_refusal_cause over WorkEndedRefusedByInfrastructure) is the typed infrastructure variant,
-// survives the receipt wire round trip as that variant, and classifies as infrastructure; every other
-// ending classifies as candidate. A command refusal whose TEXT merely contains the infrastructure
-// wording is NOT infrastructure: the class is the variant, never the text.
 test fn c5_the_real_compute_refusal_inhabits_the_shape() -> Bool {
   let source = resume_receipt_source(verdict: infra_refusal_verdict())
   let lookalike = ValidationCommandRefused { program: compute_refusal_program, reason: compute_refusal_reason(ending: work_ending_wire(e: WorkEndedRefusedByInfrastructure), document: "x") }
@@ -1026,9 +988,6 @@ test fn c5_the_real_compute_refusal_inhabits_the_shape() -> Bool {
     && (match refusal_cause_class(cause: lookalike) { RefusalCauseInfrastructure => false  RefusalCauseCandidate => true })
 }
 
-// THE OPERATOR RESUME RE-RUNS ONLY A RECORDED REFUSED VERDICT. A supplied refused receipt for the exact
-// subject runs (RED against belt_verification_decision, which defers it); a passed or a failed verdict
-// stays recorded (controls: a verdict is a judgment of the candidate, never re-run by a resume).
 test fn resume_runs_a_recorded_refused_verdict() -> Bool {
   let refused = ValidationRefused { cause: ValidationCommandRefused { program: "gunbc-compute", reason: "the claim run ended refused_by_infrastructure" } }
   (match belt_verification_decision(expected: fixture_subject(window: fixture_window_w1), source: resume_receipt_source(verdict: refused)) {
@@ -1071,11 +1030,6 @@ fn answers_already_recorded(route: BeltVerifyOneRecordedRoute, verdict_key: Stri
   }
 }
 
-// THE RESUME CLI'S ANSWER FOR A RECORDED VERDICT (review 91883). belt_verify_resume_for_instance routes a
-// recorded receipt through belt_verify_one_recorded_route: a passed or failed verdict answers
-// VerifyOneAlreadyRecorded with that verdict -- never a VerifyOneVerdictRecorded carrying a deferral --
-// and only a refused cause re-runs. RED: the belt mode answers already-recorded on the same refused
-// receipt, so a resume that routed like the belt (the pre-fix shape) fails the first conjunct.
 test fn the_resume_cli_answers_already_recorded_for_a_passed_or_failed_verdict() -> Bool {
   let refused = ValidationRefused { cause: ValidationCommandRefused { program: "gunbc-compute", reason: "the claim run ended refused_by_infrastructure" } }
   let passed = ValidationPassed { command: "fixture-command", oracle_identity: content_hash_of_value(value: "oracle-fixture") }
@@ -1093,10 +1047,6 @@ fn wakes_at(n: Int) -> Bool {
   refused_retry_wakes(standing: refused_retry_standing(class: RefusalCauseInfrastructure, retries_recorded: n))
 }
 
-// CLAIM C6 (review 90565): the belt's wake chain REACHES the RetryExhausted terminal. Walking the ledger
-// count up from zero, the obligation wakes at every count through the bound (so the gate sees n == bound
-// and answers Stop), and does not wake once the terminal entry (ordinal bound+1) is recorded. RED against a
-// wake that is true only for Owed: it is false at n == bound, so the Stop arm is never reached.
 test fn c6_the_wake_chain_reaches_the_exhausted_terminal_once() -> Bool {
   wakes_at(n: 0) && wakes_at(n: refused_retry_bound - 1) && wakes_at(n: refused_retry_bound)
     && !wakes_at(n: refused_retry_terminal_ordinal())

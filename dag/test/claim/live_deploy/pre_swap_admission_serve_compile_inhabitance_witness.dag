@@ -33,9 +33,6 @@ fn checkout_gunbc() -> String {
   witness_bin_release_path(root: checkout_root(), bin_name: "gunbc")
 }
 
-// The pairing obligation (gunbc.design_argument::witness_one_interface): the real producer, the real serve entry, the real roots. The
-// candidate this checkout is compiles its own serve entry clean through the route the pre-swap
-// admission takes, which is the inhabitance the hermetic verdict claims are supplied against.
 test fn the_checkouts_serve_entry_compiles_clean_through_the_gate_route() -> Bool {
   match observe_serve_entry_compile_clean(
     repo_root: checkout_root(),
@@ -49,11 +46,6 @@ test fn the_checkouts_serve_entry_compiles_clean_through_the_gate_route() -> Boo
   }
 }
 
-// THE STAGED MODULE IS WRITTEN UNDER A SOURCE ROOT OF THE CHECKOUT AND REMOVED AFTERWARDS. gunbc
-// compile refuses an --entry outside the workspace root ("a fixture written elsewhere, such as /tmp,
-// cannot be keyed into the module graph -- write it under a source root and delete it afterwards"),
-// so the probe goes in dag/ beside this witness, create-only, and the compile runs from the checkout
-// under the serve route's own roots, the same call the pre-swap admission makes.
 data staged_probe_dir: String = "dag/test/claim/live_deploy"
 
 fn staged_verdict_is(source: String, file: String, want_blocked: Bool) -> Bool {
@@ -78,8 +70,6 @@ fn staged_verdict_is(source: String, file: String, want_blocked: Bool) -> Bool {
   }
 }
 
-// RED by real execution: a serve entry whose body does not inhabit its declared type is blocked,
-// and the block carries the compiler's located line for that file.
 test fn a_staged_type_error_entry_is_blocked_by_real_execution() -> Bool {
   staged_verdict_is(source: "module test.claim.live_deploy.pre_swap_serve_probe_red\nfn f() -> Int { \"x\" }\n", file: "pre_swap_serve_probe_red.dag", want_blocked: true)
 }
@@ -87,14 +77,6 @@ test fn a_staged_type_error_entry_is_blocked_by_real_execution() -> Bool {
 test fn a_staged_clean_entry_is_admitted_by_real_execution() -> Bool {
   staged_verdict_is(source: "module test.claim.live_deploy.pre_swap_serve_probe_green\nfn f() -> Int { 1 }\n", file: "pre_swap_serve_probe_green.dag", want_blocked: false)
 }
-
-// ── THE SERVED-COMMAND CLASSIFIER (node demand-serve-entry-compile-time) ────────────────────────
-// The plan route's verdict is serve_command_verdict_of over the served command's stderr. It is a pure
-// fold, so it is checked here directly -- no wet lane, no live srv1 -- including the halves a wet lane
-// cannot exercise until PR #16507 realizes the --arg handler. The ingress host prints the SAME
-// `REFUSED: ingress binding:` prefix for many pre-bind refusals, so the discriminator is that a bind
-// refusal ALSO names the probe socket path (only bind_listener embeds it); every other case FAILS
-// CLOSED. The probe path is a fixed fixture here because the classifier takes it as an argument.
 
 data served_probe_socket_path: String = "/tmp/gunbc-verdict-fixture/absent/serve.sock"
 
@@ -110,7 +92,6 @@ test fn a_compile_or_type_refusal_is_blocked_not_admitted() -> Bool {
   }
 }
 
-// The bind stage failure is the ONLY `REFUSED: ingress binding:` that names the probe socket path.
 test fn a_bind_refusal_naming_the_probe_socket_is_admitted() -> Bool {
   match serve_command_verdict_of(
     exit_success: false,
@@ -123,8 +104,6 @@ test fn a_bind_refusal_naming_the_probe_socket_is_admitted() -> Bool {
   }
 }
 
-// THE FAIL-OPEN RED. The real pre-#16507 refusal carries the bind prefix but NOT the probe path; it
-// must NOT be read as reached-bind (else a release whose served handler never loaded would be admitted).
 test fn a_runtime_keyed_refusal_with_the_prefix_is_not_admitted() -> Bool {
   match serve_command_verdict_of(
     exit_success: false,
@@ -161,23 +140,6 @@ test fn a_clean_exit_without_a_bind_refusal_is_unobserved() -> Bool {
   }
 }
 
-// ── THE ONE BOUND REAL-EXECUTION PAIRING (gunbc.design_argument::witness_one_interface) ─────────────
-// The five controls above feed HANDWRITTEN stderr straight to the bind-probe classifier, so they prove the
-// pure fold but not the INTEGRATION: that the actual served-command builder, run for real, produces the very
-// bind refusal the classifier reads as Admitted. That pairing is what the hermetic verdict claims are
-// supplied against, and until now it was only ever exercised through the wet-lane full roadmap serve-entry
-// compile (observe_serve_entry_compile_clean -- ~45 min), never through the bind route at all.
-//
-// This control closes the obligation on a bounded scale: it runs the class's smallest realized ingress
-// fixture (test.fixture.serve_seam_ingress, whose handlers the runtime-key registry seeds so the run gets
-// PAST the pre-bind realization refusal and actually reaches bind), built with the real serve_entry_run_args
-// + serve_entry_bind_probe_listener, and feeds the child's REAL stderr through the real serve_command_verdict_of.
-// The listener is a unix socket under an ABSENT parent, so the real run fails at bind_listener's lock open and
-// names the probe path -- the one `REFUSED: ingress binding:` that must be Admitted. It runs the checkout's
-// own built gunbc, so it is a LocalRepoWetLane claim like the ones above. It deliberately does NOT re-run the
-// full roadmap serve entry; deleting the served-command integration (the builder's listener wiring, or
-// substituting a hand-written stderr for run.stderr) turns this red -- the whole point of feeding the real
-// run rather than a fixture string.
 data bind_probe_fixture_entry: String = "dag/test/fixture/serve_seam_ingress.dag"
 data bind_probe_fixture_binding_function: String = "serve_seam_ingress"
 data bind_probe_fixture_handler: String = "serve_seam_probe"

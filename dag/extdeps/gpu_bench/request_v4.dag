@@ -22,38 +22,6 @@ import extdeps.gpu_bench.request_v2 {
   GpuBenchOptionalTokenRead, GpuBenchOptionalTokenUnreadable, gpu_bench_optional_token_count,
 }
 
-// THE GPU-BENCH KIT'S PER-REQUEST LINE, VERSION 4. Its own schema identity, `gpu-bench/request/v4`, so
-// no v2 line changes meaning (extdeps.gpu_bench.request_v2 stays the v2 reader). The kit is cited at
-// gunbc-private commit bc50f631d0cdf65b953ccf69cd3b69802277107d, tools/gpu-bench/longctx.py and its
-// README.md (the srv2 repository has no remote, so that copy is the citable one). One line per attempted
-// request, failures included. v3 (189fea0e) has no reader here: v4 is v3 plus the engine members and
-// writes them null when unsampled, so it carries every v3 line's content.
-//
-// v4 = v2 plus eleven members, the v2 members keeping their v2 meaning, so the phase and status
-// vocabulary is v2's and is imported, not restated:
-//   delta_tokens    the DELTA_TOKENS setting: the server tokens the delta is sized to reach at least.
-//   delta_words     the delta's word count as sent.
-//   tokens_per_word_milli  the calibration that sized it, session 0's prime prompt_tokens x 1000 over its
-//                   history words; null on prime rows. The first v3 commit sized the delta in the kit's
-//                   own words-per-token guess and fell ~25% short on the server tokenizer, which is why
-//                   the calibration is a member. delta_tokens, delta_words and the calibration are the
-//                   kit's settings, not measurements: the delta actually sent is read from prompt growth
-//                   by the consumer (gunbc.serving.serving_benchmark_run_receipt).
-//   delta_sha256    sha256 of the delta text, null on the prime.
-//   messages_sha256 sha256 of the canonical JSON (sort_keys, compact separators) of every message sent in
-//                   that request: system, prior turns, delta and question.
-//   cached_tokens   the server's usage.prompt_tokens_details.cached_tokens, null when it is not reported.
-//   engine_cpu_usage_usec_start / _end   the engine cgroup's cpu.stat usage_usec at t_start and t_end:
-//                   CPU time of every thread in the engine's cgroup, in microseconds.
-//   engine_memory_current_start / _end   the engine cgroup's memory.current at t_start and t_end, in
-//                   bytes; it counts the engine's page cache too (mapped experts).
-//   engine_memory_peak  memory.peak at t_end, the cgroup's lifetime peak, absent where the kernel lacks it.
-//   All five are null when the kit runs without ENGINE_CGROUP or a file is unreadable.
-// Times are time.time() epoch seconds from the one client process: t_start before the request, t_first at
-// the first streamed content or reasoning delta (null when none came), t_end after the stream ends, on
-// error too. They are kept as the exact decimal the line wrote; wall-clock time is not monotonic, so only
-// differences between lines of one run mean anything.
-
 data gpu_bench_request_v4_schema: NonEmptyStr = "gpu-bench/request/v4" as NonEmptyStr
 
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
@@ -121,8 +89,6 @@ type GpuBenchRequestV4Stream
 fn refused(cause: String) -> NonEmptyStr {
   cause as NonEmptyStr
 }
-
-// ── MEMBER GROUPS, each read whole or refused with the member that failed ─────────────────────
 
 type V4Head {
   run: String
@@ -431,7 +397,6 @@ type GpuBenchV4ParseFold
   = GpuBenchV4ParseOpen { records: List<GpuBenchRequestV4>, next_line: Nat }
   | GpuBenchV4ParseRefused { line: Nat, cause: NonEmptyStr }
 
-// Blank lines are skipped and counted, so a refusal names the file line it stopped at.
 fn gpu_bench_parse_v4_jsonl(text: String) -> GpuBenchRequestV4Stream {
   let state = fold(
     split(s: text, delimiter: "\n"),

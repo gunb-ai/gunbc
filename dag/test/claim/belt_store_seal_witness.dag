@@ -15,27 +15,11 @@ import gunbc.instruments.multi_module_compile_fixture {
 }
 import std.process { ProcessExit }
 
-// THE SIX BELT RECEIPT AND ATTEMPT-STATE STORES CANNOT BE SPELLED OR CAST OUTSIDE THEIR DECLARING FILES.
-// gunbc.roadmap.roadmap_belt_receipt_store_root (BeltTickReceiptStore, BeltObligationReceiptStore,
-// BeltPublicationReceiptStore) and gunbc.roadmap.roadmap_belt_attempt_store_root (BeltSubmissionStore,
-// BeltCaptureIntentStore, BeltIntegrationStore) are sole_constructor; each is built only by its one mint, which
-// takes the instance (and the node and attempt) and derives the root from its declaration. Each RED hands the
-// compiler a module outside the defining files that spells the record as a literal, and asserts EXACTLY ONE
-// SoleConstructorViolation keyed on that record's name. Each forged text then runs a second time against the
-// seal-stripped twin (test.fixture.belt_store_seal.unsealed, same fields, no keyword): it draws no violation, so
-// the refusal is the keyword. Claimed: construction is sealed (no forged store, no store over the wrong root).
-// NOT claimed: that business code cannot read store.root (field reads are not sealed; the declared residual
-// gunbc.recurring_failure_mode a_slot_store_is_built_over_a_literal_path_by_any_module).
 
 fn sf(source: String) -> RunnerFixtureManifest {
   single_module_fixture(inline_fixture_module(content: source))
 }
 
-// Same key as the seed blocking_subject_census: the class, located at its own subject, blocking
-// severity; k is the count the claim compared (0 or 1). No relaxation.
-// Measure: the seed verdict folded `census_total_count(rows) = fold(rows, 0, (acc, r) =>
-// acc + r.count)` (gunbc.compile_diagnostic_census) -- the OCCURRENCE SUM, not a row
-// cardinality; the two diverge at Eq k (k >= 1), so the port compares measure_occurrences().
 fn seal_violations(source: String, subject: String, k: Int) -> CompileFixtureRow {
   row_count(fixture: sf(source), selector: selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: subject, severity: severity_blocking()), cmp: cmp_eq(), k: k, measure: measure_occurrences())
 }

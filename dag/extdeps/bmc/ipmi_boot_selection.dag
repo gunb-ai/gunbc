@@ -11,11 +11,6 @@ import extdeps.uri { Uri, Https }
 import extdeps.external_authority { ExternalModelScope, ExternalSubjectRef }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-// THE CLI SURFACE IS ipmitool's BOOT-FLAG ENCODER, not the IPMI wire itself. The IPMI 2.0
-// chassis boot parameter has separate valid, persistence and boot-type bits; ipmitool exposes
-// them through the final `options=...` argv word. The exact implementation authority is the
-// upstream source whose option table names `valid`, `persistent` and `efiboot` and whose
-// set-bootdev path sets the valid bit before writing parameter 5.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -47,23 +42,6 @@ type IpmiBootPersistence
   = IpmiBootOnce
   | IpmiBootPersistent
 
-// A VALID BOOT SELECTION, NOT THREE INDEPENDENT SCALARS. This record is sole_constructor so a
-// caller cannot manufacture an opaque options word or a legacy override. The only constructor is
-// uefi_once_boot_selection: its signature has no mode or persistence parameter, so a legacy or a
-// persistent intake override has no source spelling at all. A future legacy requirement adds a
-// different constructor here; it does not widen this one with a Boolean or raw-string escape hatch.
-// THE SELECTION CARRIES NO ARCHITECTURE: parameter 5 has no architecture field on the wire (its bytes
-// are below), so an architecture here was a second, unread copy of the board admission that decides
-// which boards may receive an EFI override (gunbc.host.virtual_media_boot_selection's architecture gate,
-// gunbc.network_boot_delivery uefi_pxe_admitted_architectures). The aarch64-only constructor it
-// replaces produced the same bytes for the same device.
-//
-// The wire and read-back spellings travel with the semantic axes because they are one CLI
-// serialization. A caller selects `IpmiBootCdrom`; it never authors `cdrom`,
-// an `options=` word, or one of the four strings used to adjudicate parameter 5.
-// The chassis-bootdev device word is `ipmi_boot_device_label`; the options token is
-// `ipmi_boot_selection_options_token`; parameter-5 readback words are
-// `ipmi_boot_expected_*_rendering`. None of those strings is stored beside the axes.
 type IpmiBootSelection sole_constructor {
   device: IpmiBootDevice
   firmware_mode: IpmiFirmwareBootMode
@@ -154,13 +132,6 @@ fn ipmi_boot_expected_persistence_rendering(selection: IpmiBootSelection) -> Non
   }
 }
 
-// THE BOOT-FLAGS PARAMETER AS IT CROSSES THE WIRE. IPMI v2.0 rev 1.1, Get/Set System Boot Options,
-// boot option parameter 5 (boot flags), five data bytes. Data 1: bit 7 boot flag valid, bit 6 options
-// persist for all future boots (0 = next boot only), bit 5 BIOS boot type (1 = EFI, 0 = PC compatible).
-// Data 2: bits 5:2 boot device selector (0001b force PXE, 0101b force boot from CD/DVD). Data 3-5: no
-// further overrides. ipmitool's set-bootdev path sets the valid bit (the anchor above), and its
-// `chassis bootparam get 5` prints these bytes as "Boot parameter data: <hex>", which is what a readback
-// compares against. The bytes are derived from the selection's axes and never stored beside them.
 data ipmi_v2_boot_options_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -187,8 +158,6 @@ fn ipmi_boot_flags_parameter_data(selection: IpmiBootSelection) -> List<Int> {
   [128 + persistent + efi, ipmi_boot_device_selector(device: selection.device) * 4, 0, 0, 0]
 }
 
-// The same bytes as ipmitool prints them after "Boot parameter data: ", through the admitted octet
-// route; a member out of [0, 255] has no rendering rather than a wrapped one.
 fn ipmi_boot_flags_parameter_hex(selection: IpmiBootSelection) -> String? {
   match uint8_octets_of_ints(values: ipmi_boot_flags_parameter_data(selection: selection)) {
     QualifiedOctetsReady { value: o } => Present { value: base16_encode_lower(octets: o) }
@@ -196,31 +165,15 @@ fn ipmi_boot_flags_parameter_hex(selection: IpmiBootSelection) -> String? {
   }
 }
 
-// THE CLEAR, AS IT CROSSES THE WIRE. Set System Boot Options (netfn Chassis 0x00, command 0x08),
-// parameter selector 5 (boot flags), then the five boot-flag data bytes -- ALL FIVE ZERO, and nothing
-// between the selector and the data (extdeps.bmc.ipmi ChassisBootOptionsClear). Cited to IPMI v2.0 rev 1.1, Get/Set System Boot Options, boot option parameter 5, the same authority
-// as the set path above: data 1 bit 7 is the boot flag VALID bit, bit 6 persistence, bit 5 BIOS boot type;
-// data 2 bits 5:2 the device selector, 0 = "no override"; data 3-5 reserved. Clearing bit 7 is the whole
-// point: `ipmitool chassis bootdev none` clears the SELECTOR and leaves the valid bit SET -- boot run
-// 41573858366 read exactly that -- 'Boot parameter data: 8000000000' beside 'Boot Device Selector : No
-// override', committed as extdeps.bmc.ipmitool_observed_output
-// ipmitool_bootparam5_valid_after_bootdev_none -- so an override an earlier attempt left stayed valid and the
-// handoff was withheld for it. Each byte is its own
-// input to the operation, so the world can check the one the spec gives a meaning to against the one the
-// caller sent, word by word.
-// THE PARAMETER'S SHAPE ON THE WIRE: selector 5, five data bytes -- the five rows below. A Set carrying any
-// other number of data bytes for this selector is not this parameter's request.
 data ipmi_boot_flags_parameter_selector: Int = 5
 data ipmi_boot_flags_parameter_data_octets: Int = 5
 
-data ipmi_boot_flag_data_1_clear: NonEmptyStr = "0x00" // bit 7 VALID clear, bit 6 persistence, bit 5 BIOS type
-data ipmi_boot_flag_data_2_clear: NonEmptyStr = "0x00" // selector 0 = no override (IpmiSelectorNoOverride)
-data ipmi_boot_flag_data_3_clear: NonEmptyStr = "0x00" // reserved
-data ipmi_boot_flag_data_4_clear: NonEmptyStr = "0x00" // reserved
-data ipmi_boot_flag_data_5_clear: NonEmptyStr = "0x00" // reserved
+data ipmi_boot_flag_data_1_clear: NonEmptyStr = "0x00"
+data ipmi_boot_flag_data_2_clear: NonEmptyStr = "0x00"
+data ipmi_boot_flag_data_3_clear: NonEmptyStr = "0x00"
+data ipmi_boot_flag_data_4_clear: NonEmptyStr = "0x00"
+data ipmi_boot_flag_data_5_clear: NonEmptyStr = "0x00"
 
-// WHAT AN OCTET TEXT SAYS, OR NOTHING WHEN IT IS NOT AN OCTET. '0xNN' is the spelling ipmitool's raw form
-// takes; anything else is refused rather than guessed at.
 fn ipmi_raw_octet_value(text: NonEmptyStr) -> Int? {
   let wire = text as String
   if !starts_with(s: wire, prefix: "0x") || wire.length() != 4 {
@@ -230,11 +183,6 @@ fn ipmi_raw_octet_value(text: NonEmptyStr) -> Int? {
   }
 }
 
-// THE CHECK THAT MAKES THE SPELLING ABOVE EVIDENCE RATHER THAN A STRING: decode every data byte and require
-// what the clear means by them. A byte that decodes to zero IS 'valid bit clear, persistence clear, BIOS
-// type clear' for data 1 and 'selector 0 = no override' for data 2 -- so this is the meaning, read back out
-// of the wire text, and the witness pins it. The dry world refuses any other bytes on this, so the lane
-// cannot send a Set that sets something.
 fn ipmi_boot_flags_clear_data_states_invalid() -> Bool {
   match ipmi_raw_octet_value(text: ipmi_boot_flag_data_1_clear) {
     Absent => false
@@ -251,12 +199,6 @@ fn ipmi_boot_flags_clear_data_states_invalid() -> Bool {
   }
 }
 
-// THE STATE OF PARAMETER 5 AS READ, decoded from the bytes `chassis bootparam get 5` prints after "Boot
-// parameter data: " -- the same five bytes ipmi_boot_flags_parameter_data writes, read in the other
-// direction. This is the read-only observation of what is in force (an intake reads it before any write);
-// judging a write's readback stays with ipmi_boot_expected_*_rendering above, and this is not a second judge.
-// Data 1 bit 7 valid, bit 6 persistent, bit 5 EFI; data 2 bits 5:2 the device selector (IPMI v2.0 rev 1.1,
-// Get System Boot Options, parameter 5).
 type IpmiBootFlagsReading {
   flag_valid: Bool
   persistent: Bool
@@ -264,9 +206,6 @@ type IpmiBootFlagsReading {
   device_selector: Int
 }
 
-// WHAT A SELECTOR NAMES. The two devices this model writes are read back as themselves; 0 is "no override";
-// every other selector the specification defines (hard drive, BIOS setup, remote media, ...) is kept as
-// its number rather than mapped onto a device this model cannot select.
 type IpmiBootSelectorReading
   = IpmiSelectorNoOverride
   | IpmiSelectorModeled { device: IpmiBootDevice }
@@ -291,7 +230,6 @@ fn hex_byte_at(hex: String, i: Int) -> Int? {
   base16_word_value(word: substring(s: hex, start: i * 2, end: i * 2 + 2), max_digits: 2)
 }
 
-// Exactly ten hex digits, or no reading: a shorter line is a different parameter or a truncated capture.
 fn ipmi_boot_flags_reading_of_bootparam_get(stdout: String) -> IpmiBootFlagsReading? {
   match bootparam_data_line(stdout: stdout) {
     Absent => none

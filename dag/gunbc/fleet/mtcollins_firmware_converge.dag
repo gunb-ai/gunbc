@@ -68,90 +68,10 @@ import gunbc.fleet.mtcollins_firmware_baseline {
 }
 import std.algebra { length }
 
-// ── MT. COLLINS FIRMWARE UPDATE AS A CONVERGENCE ─────────────────────────────────────────────────
-//
-// On 2026-10-02 mtcollins1 was updated by hand from srv1, following Foxconn's SOPs step by step. This
-// module is that session as a convergence: handed a baseline chosen by gunbc.fleet.mtcollins_firmware_baseline
-// (gunbc.design_argument::selection_precedes_convergence: selection precedes convergence), it reads what is installed, decides Noop / Apply(step) /
-// Refuse per target through gunbc.ensure ensure_decide, and grounds each applied step on an
-// INDEPENDENT readback through ensure_reconcile. It invents no decision vocabulary of its own: the step
-// decision is std.upsert_decision's, the grounding is std.realization_reconcile's.
-//
-// THE FOLD IS RE-ENTRANT, NOT A LOOP THAT WAITS. Its input is everything observed so far -- the world now
-// and one record per executed step -- and its output is the single next thing: a step due, a human step
-// to witness, convergence, or a typed refusal. Every human pause is therefore a return, never a sleep:
-// the caller performs or witnesses the step, appends the record, and asks again.
-//
-// ORDERING AND PRECONDITIONS ARE DATA. The order is extdeps.ampere.mt_collins_firmware_release
-// mt_collins_vendor_upgrade_order (the vendor's 1) BMC 2) BIOS 3) SCP 4) MB CPLD); host powered off and a
-// BMC that answers are read from the world before any step is due; the BIOS/SCP pairing is checked on
-// the baseline before anything else, so a baseline that never passed through selection still refuses.
-//
-// THE AC POWER CYCLE IS A HUMAN-ONLY STEP CHOSEN BY gunbc.auth.authorization_pattern_selection. Pulling
-// both PSU cords for ten seconds has no API on this host, so the effect is declared HumanSurfaceOnly and
-// the selection returns ManualStepRequired naming the step; the fold returns that arm and stops. If the
-// selection ever returns anything else -- a PDU gains an API, say -- this fold refuses rather than
-// assuming the step happened, because only the selection may say how the effect is authorized.
-//
-// EVERY FAILURE ARM REFUSES, AND NOTHING RETRIES. A digest that does not match, an hpm upgrade the BMC
-// reported failed, a readback that disagrees, a BMC that stops answering: each is a typed
-// FirmwareConvergenceRefusal and the line stops (gunbc.design_argument::fail_closed). A retry would absorb exactly the signal an
-// operator needs on a machine whose next failure may be a brick.
-
-// ── What is observed ───────────────────────────────────────────────────────────────────────────
-// THE ON/OFF/UNREADABLE STATE IS NOT MINTED HERE. It is gunbc.host.boot_attempt.HostPowerState —
-// the protocol-neutral power vocabulary the boot-attempt core owns (review 81732: this module held a
-// second three-arm copy under the name HostPowerReading, and one name must not carry two meanings
-// when the boot side needed a carrier for "was the read even attempted"). A reflash that cannot
-// observe the host answers with PowerUnread { reason }, which is what the refusal paths below read.
-
 type BmcAnswer
   = BmcAnswering
   | BmcNotAnswering { reason: NonEmptyStr }
 
-// A BMC REFLASH IMPLIES A CREDENTIAL SWAP (operator requirement, 2026-10-02). On the manual mtcollins1
-// run, BMC 0.32 -> 0.45.3 RESET THE USER TABLE: user 3 `gunbc` -- the account behind gunbc.secret_provision
-// mtcollins1_bmc_gunbc_secret_ref -- was erased and factory admin/admin came back with ADMINISTRATOR
-// access. So a step carries what it does to the managed credential, and one that invalidates it is not
-// converged until the credential is re-established:
-//
-//   - the re-provision is ITS OWN EFFECT, not part of the flash: re-create the user from the SecretRef,
-//     set its privilege, enable it and its SOL payload, then close factory admin. It is a credential
-//     rotation at the next epoch, so it is gunbc.machine_intake.bmc_secure's to judge -- its
-//     BmcSecureStanding is sealed, minted only by derive_bmc_secure, and is BmcSecured exactly when the
-//     managed credential is accepted AND the published one is refused. This fold reads that standing
-//     and builds no second credential vocabulary.
-//   - the window in which only the factory credential works is a typed state: the fold returns
-//     FirmwareCredentialReprovisionDue there and refuses any later step recorded inside it.
-//   - reaching the BMC in that window needs the factory credential, which is a privileged use and is
-//     classified by gunbc.auth.authorization_pattern_selection like any other (gunbc.design_argument::conformance grants row).
-//
-// WHAT THE STANDING DOES NOT COVER, typed as a bet (gunbc.design_argument::epistemic_humility): MegaRAC keeps one user table for IPMI, Redfish
-// and the web UI, so the reset presumably also ends the web-UI and KVM sessions the boot workflow
-// opens. BmcSecured is established from IPMI LAN probes only; a web-session probe is not part of it.
-// THE RE-ESTABLISHMENT COVERS EVERY CHANNEL AND EVERY ROLE (mtcollins1, 2026-10-02, second pass). After
-// the reflash the operator closed factory admin on LAN channel 1 only; admin kept ADMINISTRATOR on
-// channels 2 and 3, and `gunbc` came back without its Redfish role (extended privilege 256; Redfish
-// AccessDenied). The IPMI half is BmcSecureStanding, whose census refuses a published credential still
-// accepted on ANY addressable LAN channel. The other rights (Redfish, KVM, VMEDIA, web) are surfaces the
-// standing does not probe, so they are a second readback beside it: the ManagedRightsReceipt below.
-//
-// THE RE-ESTABLISHMENT IS BOUND TO THIS CONTROLLER AND THIS FLASH (review on ff66edd). A standing or a
-// probe is evidence about the window only if it is about the same intake subject, the same controller
-// endpoint, the same managed account/role/SecretRef the flash invalidated, at a LATER epoch than the one
-// it invalidated, and taken after the flash completed. The invalidated reference is the world's
-// credential in force (MtCollinsFirmwareWorld.managed), never a hard-coded historical row, so a second
-// BMC flash invalidates the epoch the first one minted and that epoch's standing cannot be replayed.
-//
-// THE RE-PROVISION RESTORES EVERY RIGHT THE BOOT WORKFLOW USES, NOT ONE SESSION (operator, 2026-10-03).
-// BMC 0.45.3's reset also dropped the managed user's KVM and VMEDIA rights (web /api/settings/users: kvm 0,
-// vmedia 0) and left ADMINISTRATOR on LAN channel 1 only (channels 7 and 8: none); restoring them took
-// `channel setaccess 7|8 3 privilege=4` and a web user PUT with kvm=1, vmedia=1. Redfish stayed refused
-// (401, also via SessionService) after every IPMI and web command, so Redfish authorization on this
-// MegaRAC is a separate store no IPMI user command sets. A successful IPMI session therefore says nothing
-// about the rest: the readback is a receipt of every required right, each observed, for this endpoint and
-// account, after the flash. The required set is data; a right missing from the receipt, not granted, or
-// read twice refuses.
 type ManagedAccountRight
   = IpmiAdministratorOnLanChannel { channel: Int }
   | SolPayloadRight
@@ -188,12 +108,6 @@ type ManagedRightsReceipt {
   rights: List<RightReading>
 }
 
-// THE RESET ALSO WIPES CONTROLLER CONFIGURATION THE BOOT WORKFLOW USES (operator, 2026-10-03). BMC 0.45.3
-// reset remote media (media/general: remote_media_support 0, empty server/path/share, mount_cd 0), and the
-// boot run refused at media_attach. The restoring PUT /api/settings/media/general answered code 16425
-// "Error in setting Remote Media Misc Configuration" YET APPLIED: the readback showed cd_error_code 0 and
-// 15 images enumerated. So the readback is the images the controller enumerates, and the PUT's status is
-// not a field here at all -- a carrier with no slot for it cannot be satisfied by it.
 type RemoteMediaReadback
   = RemoteMediaImagesEnumerated { image_count: Int, cd_error_code: Int }
   | RemoteMediaNotConfigured { detail: NonEmptyStr }
@@ -228,7 +142,6 @@ fn secret_ref_same(a: SecretRef, b: SecretRef) -> Bool {
   (a.project as String) == (b.project as String) && a.secret == b.secret && a.version == b.version
 }
 
-// Same account, role and SecretRef: the identity of the managed credential apart from its epoch.
 fn same_managed_account(a: ManagedCredentialReference, b: ManagedCredentialReference) -> Bool {
   a.account == b.account && (a.role == b.role) && secret_ref_same(a: a.secret, b: b.secret)
 }
@@ -244,10 +157,6 @@ data mtcollins1_factory_credential_reprovision_effect: PrivilegedEffect = Privil
   witness_discharge: NoWitnessDischarge,
 }
 
-// A BMC REFLASH ALSO CLEARS THE SEL (mtcollins1, 2026-10-02: the event log was empty after 0.32 ->
-// 0.45.3). The SEL is the only record of what the host did before the flash, so a step that clears it is
-// not due until a snapshot has been READ: the convergence returns FirmwareSelSnapshotDue first, and an
-// unread or untaken snapshot refuses. The snapshot carrier is the boot diagnostic bundle's, not a second one.
 type SelEffect
   = PreservesSel
   | ClearsSel
@@ -261,14 +170,6 @@ fn sel_effect_of(t: FirmwareTarget) -> SelEffect {
   }
 }
 
-// WHERE EACH TARGET'S VERSION IS READ (mtcollins1, 2026-10-02/03). hpm check reports BMC, BIOS (0ACOD014
-// as 0.14) and the mainboard CPLD (4.00 -> 6.00, the new image only after the AC cycle), but its SCP row
-// (BOOTFW) read 0.00 before and after, so the SCP is read from SMpro register 0x01 instead. A readback
-// taken from the route that cannot see the target would be a reading of nothing.
-//
-// THE COMPONENT NAME IS THE ONE THE CONTROLLER PRINTS, NOT THE VENDOR'S PROSE. The mainboard CPLD is the
-// row `CPLD`, id 5, on BMC 0.32 (extdeps.bmc.ipmitool_observed_output ipmitool_hpm_check_bmc0_32) and on
-// 0.45.3 (ipmitool_hpm_upgrade_cpld_row_bmc0_45_3); this route named it `MB CPLD`, which no table lists.
 type VersionReadbackRoute
   = HpmCheckComponent { component: NonEmptyStr }
   | SmproVersionRegister { offset: Int }
@@ -282,11 +183,6 @@ fn readback_route_of(t: FirmwareTarget) -> VersionReadbackRoute {
   }
 }
 
-// THE SCP DECODE IS A TYPED BET, NOT A PUBLIC FACT (gunbc.design_argument::epistemic_humility). No public SMpro source defines register 0x01
-// or its layout. Two self-observed points fit "minor in the high byte, major in the low byte" -- 0x0801
-// read while the installed SCP was 1.08 and 0x0a02 after 2.10 -- so the decode is carried with that
-// standing, and a readback through it is never an unqualified observation: the converged verdict names
-// every target grounded through an uncited decode.
 data scp_smpro_version_decode_standing: CitedFigureStanding = TranscribedUncited {
   read_obligation: "an Ampere or Foxconn document defining SMpro register 0x01 as the SCP firmware version and its byte layout",
 }
@@ -295,11 +191,6 @@ fn scp_version_of_smpro_word(word: Int) -> FirmwareSemanticVersion {
   FirmwareSemanticVersion { major: word % 256, minor: word / 256, patch: 0 }
 }
 
-// A readback and the standing of the decode that produced it. hpm check is a component-properties read
-// under PICMG HPM.1, but the standard fixes only major.minor; every full version below is a
-// self-observed projection (hpm_component_projection) and carries that standing.
-// observed_at is when the route was read: it closes the step (step_closed_at) and orders the readback
-// after the AC cycle it must follow.
 type VersionReadback {
   reading: EnsureObservation<FirmwareSemanticVersion>
   decode: CitedFigureStanding
@@ -310,27 +201,14 @@ fn hpm_check_readback(reading: EnsureObservation<FirmwareSemanticVersion>, decod
   VersionReadback { reading: reading, decode: decode, observed_at: observed_at }
 }
 
-// A TARGET'S VERSION FROM ONE hpm check TABLE, through its route's component name. A name the table
-// does not list, or lists twice, is inaccessible with the selection's own text, never an absence: the
-// route, not the target, is what is wrong then.
-//
-// THE CELL IS DECODED PER COMPONENT, AND THE DECODE IS SELF-OBSERVED, NOT HPM.1's. HPM.1 fixes the
-// major.minor revision and leaves the four auxiliary bytes to the vendor, so nothing here cites the
-// standard for a full version. Each projection below names the observation it rests on and carries
-// TranscribedUncited with what would ground it; a component with no projection is undecodable, and
-// no projection invents a patch level.
 type HpmVersionProjection
   = HpmVersionProjected { version: FirmwareSemanticVersion, standing: CitedFigureStanding }
   | HpmVersionUndecodable { reason: NonEmptyStr }
 
-// APP (the BMC firmware): the patch rides in auxiliary byte 0. The BMC 0.45.3 image read
-// `0.45 03000000` (artifacts/bmc/mtcollins1-bmc-hpm-upgrade-2026-10-02.log line 28, File column).
 data hpm_app_patch_standing: CitedFigureStanding = TranscribedUncited {
   read_obligation: "an AMI or Ampere statement that hpm check's APP auxiliary byte 0 is the BMC firmware patch level (self-observed once: the 0.45.3 image read 0.45 03000000)",
 }
 
-// BIOS and the mainboard CPLD: their releases carry no patch level -- 0ACOD014 reads 0.14, CPLD V06
-// reads 6.00 -- so major.minor is the whole version and the patch is the release's own zero.
 data hpm_major_minor_standing: CitedFigureStanding = TranscribedUncited {
   read_obligation: "an AMI or Ampere statement that hpm check's BIOS and CPLD revisions are the whole release version (self-observed: BIOS 0ACOD014 as 0.14, CPLD V06 as 6.00)",
 }
@@ -416,9 +294,6 @@ fn text_of(xs: List<String>, i: Int) -> String {
   }
 }
 
-// The SCP readback, from the SMpro probe the boot diagnostics already realize: a word read is a version
-// under the uncited decode, and every other outcome is an inaccessible observation carrying the probe's
-// own text, never a guess.
 fn scp_readback_of(o: SmproProbeOutcome, observed_at: EpochMs) -> VersionReadback {
   match smpro_outcome_word(o: o) {
     Present { value: w } => VersionReadback { reading: EnsureObserved { evidence: scp_version_of_smpro_word(word: w) }, decode: scp_smpro_version_decode_standing, observed_at: observed_at }
@@ -431,10 +306,6 @@ type UncitedReadback {
   read_obligation: NonEmptyStr
 }
 
-// ── The pre-flight the manual run lacked (fact 7, learned the hard way) ─────────────────────────
-// A step is not due until (a) every installed CPU is silicon the target BIOS family STATES it supports,
-// and (b) the image now installed on that target is retained, so the step can be undone. On mtcollins1
-// socket 0 is an engineering sample, which the 0ACOD notes never mention, and no 0ACOC017 image was kept.
 type RollbackImageReading
   = RollbackImageRetained { target: FirmwareTarget, version: FirmwareSemanticVersion, digest: Digest }
   | RollbackImageUnavailable { target: FirmwareTarget, reason: NonEmptyStr }
@@ -458,18 +329,11 @@ type InstalledVersionReading {
   reading: EnsureObservation<FirmwareSemanticVersion>
 }
 
-// A SEL snapshot with the time it was read, so it can be ordered against the attempt and the flash.
 type SelCapture {
   snapshot: SelSnapshotReading
   read_at: EpochMs
 }
 
-// THE WORLD IS ONE ATTEMPT ON ONE CONTROLLER. subject and endpoint name it; managed is the credential in
-// force when the attempt opened (its epoch is what a BMC flash invalidates); opened_at bounds every
-// observation the attempt may rely on, so a SEL or power reading from an earlier attempt is stale.
-// installed, cpus and rollback_images are the attempt's OPENING evidence and stay the same on every
-// re-entry: installed is each step's `before`, and the whole-set pre-flight re-reads all three however
-// many steps have been recorded.
 type MtCollinsFirmwareWorld {
   subject: MachineIntakeSubject
   endpoint: BmcControllerEndpoint
@@ -483,25 +347,12 @@ type MtCollinsFirmwareWorld {
   sel_snapshot: SelCapture?
 }
 
-// WHAT THE HOST DID WHEN IT FIRST BOOTED AFTER THE SET is the only observation that says the set worked,
-// and it is the power-on account's fact (gunbc.machine_intake.mtcollins1_power_on_account
-// firmware_set_boot_readback), not this module's. A UEFI milestone grounds the set unless the session
-// then restarted repeatedly; lost progress refuses (boot_verdict).
-
-// The witnessed AC power cycle. It is an operator-attested record: the substrate cannot see a power
-// cord, which is why selecting HumanOnlyStep was the honest answer. ac_off is what the
-// operator observed, and the vendor minimum is checked against it. completed_at is when AC was restored:
-// it must follow the flash, and the readback must follow it.
 type AcPowerCycleWitness {
   ac_off: Second
   completed_at: EpochMs
   witnessed_by: NonEmptyStr
 }
 
-// THE HARD PRECONDITIONS AS THEY STOOD WHEN THE FLASH RAN, carried on the record (review on ff66edd): a
-// record that proves only that a flash completed cannot prove the host was off or the SEL was kept, so
-// each executed step carries its own pre-flash power reading and, for a step that clears the SEL, the
-// snapshot it was taken behind -- each timed, and each must fall inside the attempt and before the flash.
 type PreFlashSel
   = SelNotRequired
   | SelCaptured { capture: SelCapture }
@@ -512,10 +363,6 @@ type PreFlashReceipt {
   sel: PreFlashSel
 }
 
-// One executed step, as the realization recorded it. readback is a SECOND observation taken after the
-// AC cycle -- hpm check, or SMpro for the SCP -- and never the upgrade command's own claim, which is
-// `upgrade`. flash_started_at / flash_completed_at order it against its preconditions, its predecessor,
-// and the credential evidence that follows it.
 type FlashStepRecord {
   target: FirmwareTarget
   pre_flash: PreFlashReceipt
@@ -529,7 +376,6 @@ type FlashStepRecord {
   readback: VersionReadback?
 }
 
-// ── What is decided ─────────────────────────────────────────────────────────────────────────────
 type FirmwareFlashStep {
   procedure: MtCollinsHpmStepProcedure
 }
@@ -598,7 +444,6 @@ type FirmwareConvergenceVerdict
   | FirmwareAwaitingHumanStep { after: FirmwareTarget, step: HumanIntervention, receipt: SelectionReceipt }
   | FirmwareConvergenceRefused { cause: FirmwareConvergenceRefusal }
 
-// ── The AC power cycle, as a privileged effect the authorization selection classifies ────────────
 data mtcollins1_ac_power_cycle_step: HumanIntervention = HumanIntervention {
   identity: "mtcollins1_ac_power_cycle_after_firmware_step",
   frequency: DeviceOnce,
@@ -631,14 +476,10 @@ fn await_ac_cycle(target: FirmwareTarget) -> FirmwareConvergenceVerdict {
   }
 }
 
-// ── The fold ───────────────────────────────────────────────────────────────────────────────────
 fn refused(cause: FirmwareConvergenceRefusal) -> FirmwareConvergenceVerdict {
   FirmwareConvergenceRefused { cause: cause }
 }
 
-// THE MB CPLD STEP IS OBSERVED, NOT VENDOR-STATED, so it is bound here and not in extdeps.ampere: the
-// 2026-10-02 manual run uploaded the V06 image with a 30000-byte block and the new image was active only
-// after the AC cycle (hpm check 4.00 -> 6.00). Its SOP was not read for a notice, so it is not cited.
 data mtcollins1_observed_mb_cpld_procedure: MtCollinsHpmStepProcedure = MtCollinsHpmStepProcedure {
   firmware_release: mt_collins_mb_cpld_v06_hpm,
   upload_block: byte_size(count: 30000),
@@ -681,8 +522,6 @@ fn step_for(p: MtCollinsHpmStepProcedure) -> FirmwareFlashStep {
   }
 }
 
-// The rights half: a receipt from this endpoint, for the managed account, observed after the flash, in
-// which every required right reads granted exactly once.
 fn right_refusal(t: FirmwareTarget, receipt: ManagedRightsReceipt, right: ManagedAccountRight) -> FirmwareConvergenceRefusal? {
   let readings = filter(receipt.rights, x => (x.right == right))
   match length(readings) {
@@ -718,8 +557,6 @@ fn rights_verdict(t: FirmwareTarget, world: MtCollinsFirmwareWorld, rec: FlashSt
   }
 }
 
-// Remote media is restored when THIS controller, after the flash, enumerates at least one image with no
-// CD error.
 fn remote_media_verdict(t: FirmwareTarget, world: MtCollinsFirmwareWorld, rec: FlashStepRecord, m: RemoteMediaReceipt) -> FirmwareConvergenceVerdict? {
   if m.endpoint.host != world.endpoint.host {
     Present { value: refused(cause: RemoteMediaReceiptForAnotherEndpoint { target: t }) }
@@ -738,8 +575,6 @@ fn remote_media_verdict(t: FirmwareTarget, world: MtCollinsFirmwareWorld, rec: F
   }
 }
 
-// The IPMI half: the sealed standing, joined to this subject, this controller, this account at a later
-// epoch than the one in force, with its probes after the flash.
 fn secured_verdict(t: FirmwareTarget, world: MtCollinsFirmwareWorld, rec: FlashStepRecord, re: BmcCredentialReestablishment) -> FirmwareConvergenceVerdict? {
   if !same_intake_subject(left: re.ipmi.subject, right: world.subject) {
     Present { value: refused(cause: CredentialForAnotherSubject { target: t }) }
@@ -762,7 +597,6 @@ fn secured_verdict(t: FirmwareTarget, world: MtCollinsFirmwareWorld, rec: FlashS
   }
 }
 
-// The credential half of an executed step. Absent: the credential is intact or re-established, walk on.
 fn credential_verdict(t: FirmwareTarget, world: MtCollinsFirmwareWorld, rec: FlashStepRecord, later_records: List<FlashStepRecord>) -> FirmwareConvergenceVerdict? {
   match credential_effect_of(t: t) {
     PreservesBmcCredential => Absent
@@ -782,9 +616,6 @@ fn credential_verdict(t: FirmwareTarget, world: MtCollinsFirmwareWorld, rec: Fla
   }
 }
 
-// THE PRECONDITIONS AS THEY STOOD AT EXECUTION. The pre-flash power reading and (for a SEL-clearing step)
-// the SEL snapshot must fall inside the attempt and before the flash started; the flash must start after
-// its predecessor in the vendor order completed. Absent: the step was admissible when it ran.
 fn execution_refusal(t: FirmwareTarget, world: MtCollinsFirmwareWorld, rec: FlashStepRecord, predecessor: FlashStepRecord?) -> FirmwareConvergenceRefusal? {
   if rec.flash_completed_at < rec.flash_started_at {
     Present { value: FlashCompletedBeforeItStarted { target: t } }
@@ -807,12 +638,6 @@ fn later_of(a: EpochMs, b: EpochMs) -> EpochMs {
   if a > b { a } else { b }
 }
 
-// WHEN A STEP CLOSED (review on 76e6f8c). A step is not over when its flash completes: the factory
-// credential window stays open until the LAST piece of re-establishment evidence, and the step itself
-// until its AC cycle and readback. credential_closed_at is the latest of the flash completion, the
-// standing's latest admitted probe, the rights receipt and the remote-media receipt; step_closed_at adds
-// the AC cycle and the readback. Evidence not recorded contributes nothing -- the walk has already
-// stopped on such a predecessor before any successor is examined.
 fn credential_closed_at(rec: FlashStepRecord) -> EpochMs {
   match rec.credential_after {
     Absent => rec.flash_completed_at
@@ -840,9 +665,6 @@ fn step_closed_at(rec: FlashStepRecord) -> EpochMs {
   later_of(a: credential_closed_at(rec: rec), b: later_of(a: ac, b: read))
 }
 
-// A successor must START after its predecessor CLOSED. A start inside the predecessor's credential
-// window refuses as that window even when the re-establishment succeeded later: evidence recorded
-// afterwards cannot move the flash out of the interval in which only the factory credential worked.
 fn predecessor_refusal(t: FirmwareTarget, rec: FlashStepRecord, predecessor: FlashStepRecord?) -> FirmwareConvergenceRefusal? {
   match predecessor {
     Absent => Absent
@@ -877,7 +699,6 @@ fn executed_sel_refusal(t: FirmwareTarget, world: MtCollinsFirmwareWorld, rec: F
   }
 }
 
-// A capture is admissible when it was READ, inside the attempt, and before the flash it protects.
 fn sel_capture_refusal(t: FirmwareTarget, c: SelCapture, opened_at: EpochMs, before: EpochMs) -> FirmwareConvergenceRefusal? {
   match c.snapshot {
     SelSnapshotUnread { cause: _ } => Present { value: SelSnapshotUnreadBeforeStep { target: t } }
@@ -894,9 +715,6 @@ fn sel_capture_refusal(t: FirmwareTarget, c: SelCapture, opened_at: EpochMs, bef
   }
 }
 
-// One executed step, checked in the order the realization performed it: the bytes sent, the upgrade
-// the BMC reported, the BMC answering after it, the witnessed AC cycle, then the independent readback.
-// Absent means the step is grounded and the walk continues.
 fn executed_step_verdict(
   t: FirmwareTarget,
   rel: FirmwareReleaseRow,
@@ -966,9 +784,6 @@ fn executed_step_verdict(
   }
 }
 
-// A step not yet executed: decide it from the installed reading. Noop continues the walk; Apply is due
-// only when the host is off, the BMC answers, and no LATER target already carries a record -- a later
-// step executed while this one is unconverged is out of order and refuses.
 fn pending_step_verdict(
   t: FirmwareTarget,
   rel: FirmwareReleaseRow,
@@ -1006,16 +821,6 @@ fn pending_step_verdict(
   }
 }
 
-// ── THE WHOLE-SET PRE-FLIGHT, before ANY step is returned (review on ff66edd) ─────────────────────
-// The four steps are one set, so what would stop step four stops step one: if the BIOS rollback image is
-// missing, the BMC step is not due either. Missing evidence is never success -- an empty or short CPU
-// inventory refuses, and a duplicated installed or rollback reading refuses rather than taking the first.
-//
-// IT IS RE-READ ON EVERY ENTRY, RECORDS OR NOT (review on 76e6f8c). The pre-flight is a fact about the
-// attempt's opening evidence, so a recorded flash does not discharge it: a target whose opening reading
-// is not the baseline needs its rollback image and stated silicon whether its step is still pending or
-// already recorded. Gating either check on "no record yet" let a history of four records converge over
-// an empty CPU inventory and no retained image.
 fn count_installed(world: MtCollinsFirmwareWorld, t: FirmwareTarget) -> Int {
   length(filter(world.installed, i => (i.target == t)))
 }
@@ -1028,10 +833,6 @@ fn count_records(records: List<FlashStepRecord>, t: FirmwareTarget) -> Int {
   length(filter(records, r => (r.target == t)))
 }
 
-// THE INVENTORY IS ONE ROW PER SOCKET, NOT A ROW COUNT (review on 76e6f8c). Sockets are 0 up to the
-// socket count: a row naming a socket outside that range refuses, a socket named twice refuses, and --
-// with neither -- a count short of the socket count means a socket is missing. Two rows both naming
-// socket 0 are therefore not a complete inventory of a two-socket board.
 fn cpu_inventory_refusal(world: MtCollinsFirmwareWorld) -> FirmwareConvergenceRefusal? {
   let expected = mtcollins1_socket_count as Int
   match (filter(world.cpus, c => (c.socket as Int) >= expected)).first() {
@@ -1059,9 +860,6 @@ fn silicon_refusal(world: MtCollinsFirmwareWorld) -> FirmwareConvergenceRefusal?
   }
 }
 
-// One target's admissibility for the set: one installed reading, one record at most, and -- if its
-// opening reading is not the baseline, flashed already or not -- exactly one retained rollback image of
-// that opening version.
 fn target_preflight_refusal(b: FirmwareBaseline, world: MtCollinsFirmwareWorld, records: List<FlashStepRecord>, t: FirmwareTarget) -> FirmwareConvergenceRefusal? {
   match count_installed(world: world, t: t) > 1 {
     true => Present { value: DuplicateInstalledReading { target: t } }
@@ -1100,8 +898,6 @@ fn rollback_refusal(world: MtCollinsFirmwareWorld, t: FirmwareTarget) -> Firmwar
   }
 }
 
-// Silicon is checked whenever the set has, or had, a step: a host whose opening readings are all at the
-// baseline has nothing to flash, and that -- never the presence of records -- is the only exemption.
 fn set_preflight_refusal(b: FirmwareBaseline, world: MtCollinsFirmwareWorld, records: List<FlashStepRecord>) -> FirmwareConvergenceRefusal? {
   match fold(mt_collins_vendor_upgrade_order, init: Absent, f: (acc, t) =>
     match acc {
@@ -1155,7 +951,6 @@ fn records_after(records: List<FlashStepRecord>, t: FirmwareTarget) -> List<Flas
   filter(records, r => order_position(t: r.target) > order_position(t: t))
 }
 
-// The nearest earlier target in the vendor order that carries a record.
 fn predecessor_record(records: List<FlashStepRecord>, t: FirmwareTarget) -> FlashStepRecord? {
   fold(mt_collins_vendor_upgrade_order, init: Absent, f: (acc, u) =>
     match order_position(t: u) < order_position(t: t) {
@@ -1184,9 +979,6 @@ fn target_verdict(
   }
 }
 
-// AFTER EVERY STEP HAS GROUNDED, AND ONLY THEN, THE HOST MAY BOOT. The four steps are one set: no boot
-// attempt between them (every pending step refuses a powered-on host), and the set is not converged until
-// the first boot after it is observed. A host that needed no step this run is converged on its readings.
 fn uncited_readbacks(records: List<FlashStepRecord>) -> List<UncitedReadback> {
   fold(records, init: [], f: (acc, r) =>
     match r.readback {
@@ -1200,10 +992,6 @@ fn uncited_readbacks(records: List<FlashStepRecord>) -> List<UncitedReadback> {
     })
 }
 
-// THE POST-SET READBACK IS A PROJECTION OF THE WHOLE POWER-ON ACCOUNT (gunbc.machine_intake.mtcollins1_power_on_account
-// firmware_set_boot_readback; ruling R1 on #13041 and #13071), never an authored observation. A UEFI
-// milestone in any cycle grounds the set unless the session then restarted repeatedly: reaching UEFI
-// and looping afterwards is not a converged boot, so both facts are read together.
 fn boot_verdict(records: List<FlashStepRecord>, boot: FirmwareSetBootReadback?) -> FirmwareConvergenceVerdict {
   match records.first() {
     Absent => FirmwareBaselineConverged { uncited_readbacks: [] }
@@ -1250,22 +1038,10 @@ fn converge_firmware(
   }
 }
 
-// ── The dry realization ───────────────────────────────────────────────────────────────────────
-//
-// What the operator would run for a due step, rendered and NOT executed. The transport is ipmitool over
-// lanplus with the credential read from a file (-f, never -P: extdeps.bmc.ipmi's standing rule), and the
-// block size and the `force` mode are the vendor procedure's. The `force` answers the image-versus-board
-// product-ID prompt (image 0x0201 against board 0x0202 on mtcollins1), as the SOP does. Binding these argv to the
-// extdeps.bmc.ipmi Tool service and running them from fleet-converge is the wet realization; it is NOT
-// built here, because a new fleet-converge mode or job needs the operator's sign-off (DESIGN, Building &
-// checks: the job roster is closed to growth), and this lane flashes no hardware.
-// The route supplies the optional cipher suite. Every invocation carries the controller retry budget.
 fn ipmitool_prefix(bmc_host: NonEmptyStr, username: NonEmptyStr, password_file: NonEmptyStr, cipher_suite: IpmiCipherSuite?, retry_bound: IpmiRetryBound) -> List<String> {
   concat(["ipmitool", "-I", "lanplus"], concat(ipmi_authenticated_lanplus_options(suite: cipher_suite, bound: retry_bound), ["-H", bmc_host as String, "-U", username as String, "-f", password_file as String]))
 }
 
-// The readback is rendered only on the route that can see the target; the SMpro route is realized by
-// gunbc.machine_intake.mtcollins1_smpro_observation and read back through scp_readback_of.
 fn dry_step_commands(
   step: FirmwareFlashStep,
   image_path: NonEmptyStr,
@@ -1285,8 +1061,6 @@ fn dry_step_commands(
   }
 }
 
-// The dry realization's single entry: decide, and if a step is due render its commands. Anything else
-// renders nothing -- a pause or a refusal is reported by the verdict, never papered over with argv.
 fn dry_realize(
   baseline: FirmwareBaseline,
   world: MtCollinsFirmwareWorld,

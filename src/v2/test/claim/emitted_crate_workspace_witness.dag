@@ -29,22 +29,12 @@ import gunbc.emitted_crate_workspace {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// ── THE PLAN OF AN EMITTED CHAIN, a -> b -> c, ONE MODULE PER CRATE ─────────────────────────
-//
-// The subject is gunbc.emitted_crate_workspace emitted_workspace_plan_from_emission: given the
-// basenames an emission wrote and its returned edges, which crate rows does it derive and which
-// dependency does the RED drop. The emission is supplied, because the claim is about the plan; the
-// real emission reaching it is exercised by every emitted-Rust build (the v2-native-cli and
-// self-host instruments, and //gunbc/instruments:emitted-crate-workspace, which also builds the RED).
-
 fn chain_emitted_basenames() -> List<String> { ["fx_a", "fx_b", "fx_c", "v1_rt"] }
 
 fn chain_preludes() -> List<EmittedEdge> {
   ["fx_a", "fx_b", "fx_c"] |> flat_map(m => rust_prelude_emitted_edges(module: m))
 }
 
-// The chain's source edges are its declared imports, and the emitter also wrote them as use-lines,
-// which is what gives the RED a path rustc must stop resolving.
 fn chain_edges() -> List<EmittedEdge> {
   concat(chain_preludes(), [
     declared_import_edge(from: "fx_a", to_module: "fx_b"),
@@ -58,9 +48,6 @@ fn chain_plan(target_crate_count: Int) -> EmittedWorkspaceOutcome {
   emitted_workspace_plan_from_emission(emitted_basenames: chain_emitted_basenames(), edges: chain_edges(), target_crate_count: target_crate_count)
 }
 
-// A crate's re-exports are its TRANSITIVE dependency packages plus the runtime; the top crate
-// therefore re-exports both crates below it, and the RED drops an IRREDUNDANT edge -- one no other
-// dependency re-exports by a second road.
 test fn the_chain_plans_three_crates_plus_the_runtime_with_transitive_reexports() -> Bool {
   match chain_plan(target_crate_count: 3) {
     EmittedWorkspacePlanned { plan: plan } =>
@@ -88,9 +75,6 @@ test fn the_red_drops_an_edge_the_emitter_wrote_as_a_use_line() -> Bool {
   }
 }
 
-// One crate: the layout is a valid workspace (one module crate plus the runtime crate), so the
-// partitioner subsumes the single-package case. Nothing crosses a crate boundary, so the
-// instrument's RED is not authorable and only `emitted_workspace_red_over` refuses.
 test fn a_single_crate_plan_is_a_layout_with_the_runtime_crate() -> Bool {
   match chain_plan(target_crate_count: 1) {
     EmittedWorkspacePlanned { plan: plan } =>
@@ -111,12 +95,6 @@ test fn a_single_crate_plan_has_no_red_for_want_of_a_discriminating_edge() -> Bo
     EmittedWorkspaceRefused { cause: _ } => false
   }
 }
-
-// ── THE PRODUCTION PLAN, FROM THE EMISSION ALONE ─────────────────────────────────────────────
-//
-// The DAG's nodes are the emitted basenames and its source edges are the DeclaredImport and
-// InlinePathReference edges. Here the chain's dependencies arrive only as source edges (no
-// surviving use-line), which is the case those edges exist for.
 
 fn emission_edges() -> List<EmittedEdge> {
   concat(chain_preludes(), [
@@ -140,8 +118,6 @@ test fn the_emission_alone_plans_the_chain_by_its_declared_imports() -> Bool {
   }
 }
 
-// The required refusal survives the move off the corpus: a use-line c -> a against the declared
-// a -> b -> c closes a cycle the source never had, and refuses by name rather than merging.
 test fn an_emitter_edge_against_the_declared_imports_refuses_as_a_reverse_edge() -> Bool {
   match emitted_workspace_plan_from_emission(
     emitted_basenames: chain_emitted_basenames(),
@@ -152,8 +128,6 @@ test fn an_emitter_edge_against_the_declared_imports_refuses_as_a_reverse_edge()
     _ => false
   }
 }
-
-// ── THE BUILDABLE WORKSPACE: LAYOUT PLUS THE TOP PACKAGE THE EMITTED MAIN PATHS THROUGH ───────
 
 fn chain_build(bin_name: String) -> EmittedWorkspaceBuildOutcome {
   emitted_workspace_build_from_emission(
@@ -177,7 +151,6 @@ test fn the_top_package_re_exports_every_module_of_the_layout() -> Bool {
   }
 }
 
-// A binary named apart from its package lives where Cargo discovers a named binary.
 test fn a_binary_named_apart_from_its_package_takes_cargos_bin_path() -> Bool {
   match chain_build(bin_name: "probe_fx") {
     EmittedWorkspaceBuildPlanned { build: build } => build.bin_source_path == "src/bin/probe_fx.rs"
@@ -185,9 +158,6 @@ test fn a_binary_named_apart_from_its_package_takes_cargos_bin_path() -> Bool {
   }
 }
 
-// Two modules that reach each other ONLY by inline path are a source SCC: InlinePathReference is a
-// source edge, so the pair is one component in one crate rather than an emitter edge refused as
-// reversed against the other.
 test fn modules_reaching_each_other_only_by_path_share_one_crate() -> Bool {
   match emitted_workspace_plan_from_emission(
     emitted_basenames: chain_emitted_basenames(),
@@ -204,7 +174,6 @@ test fn modules_reaching_each_other_only_by_path_share_one_crate() -> Bool {
   }
 }
 
-// The same cycle closed by a USE-LINE the emitter proposed is an emitter defect, and still refuses.
 test fn a_use_line_closing_a_cycle_against_an_inline_path_refuses_as_a_reverse_edge() -> Bool {
   match emitted_workspace_plan_from_emission(
     emitted_basenames: chain_emitted_basenames(),

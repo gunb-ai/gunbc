@@ -10,11 +10,6 @@ import extdeps.external_authority {
 }
 import extdeps.uri { Uri, Https }
 
-// KIMI CODE, independently versioned Moonshot product. K2.8 Preview is a time-bounded served
-// version of the kimi-for-coding alias, not the module subject. Wire-compatible OpenAI/Anthropic
-// shapes live elsewhere and do not become this product. No moonshot/kimi vendor module existed to
-// inhabit.
-
 data kimi_code_whats_new_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https,
@@ -83,9 +78,6 @@ type KimiCodeAliasAssignment {
   authority: ExternalAuthority
 }
 
-// THE WIRE ID IS STABLE; THE SERVED VERSION IS TIME-BOUNDED. Overwriting a timeless "current
-// version" row would collapse two epochs onto one name. K2.8 Preview is the 2026-09-11
-// rollout; the cited docs do not publish an until date.
 data kimi_for_coding_k28_preview_assignment: KimiCodeAliasAssignment = KimiCodeAliasAssignment {
   request_id: KimiForCoding,
   served_version: ServedK28Preview,
@@ -94,11 +86,6 @@ data kimi_for_coding_k28_preview_assignment: KimiCodeAliasAssignment = KimiCodeA
   authority: kimi_code_whats_new_authority,
 }
 
-// HighSpeed availability is cited to the live HTML h2
-// #highspeed-extra-usage-are-live-july-9-2026 (wn-date July 9, 2026), not to a markdown
-// rendering of whats-new.html: that conversion nested this block under the preceding
-// v0.24.0 July 14 CLI heading, which is a different announcement. Do not re-derive
-// 2026-07-14 from the markdown projection of the same page.
 data kimi_for_coding_highspeed_assignment: KimiCodeAliasAssignment = KimiCodeAliasAssignment {
   request_id: KimiForCodingHighspeed,
   served_version: ServedK27CodeHighspeed,
@@ -132,9 +119,6 @@ type KimiCodeThinkingEffort
   | KimiCodeEffortHigh
   | KimiCodeEffortMax
 
-// models.html documents reasoning_effort low/high/max for both K3 (k3, k3-256k) and
-// K2.8 Preview (kimi-for-coding). This is the Kimi Code product-wide thinking-on control,
-// not a K2.8-only vocabulary applied to K3.
 fn kimi_code_thinking_effort_wire(effort: KimiCodeThinkingEffort) -> NonEmptyStr {
   match effort {
     KimiCodeEffortLow => "low" as NonEmptyStr
@@ -228,9 +212,6 @@ type KimiCodeRouteResult
       thinking: KimiCodeThinkingControl
     }
 
-// ROUTING CONSUMES THE CATALOG EPOCH. Thinking-off for the K3 family and K2.8 Preview is served as
-// K2.8 Preview; the request id is not rewritten. HighSpeed is Thinking:ON only — effort levels and
-// thinking-off are not documented for that id, so those combinations refuse rather than ignore the control.
 fn kimi_code_route(requested: KimiCodeRequestId, thinking: KimiCodeThinkingControl) -> KimiCodeRouteResult {
   let row = kimi_code_catalog_row(epoch: kimi_code_catalog_as_of_2026_09_11, requested: requested)
   match thinking {

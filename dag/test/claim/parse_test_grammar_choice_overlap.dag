@@ -23,19 +23,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE DAG GRAMMAR CARRIES NO CHOICE OVERLAP, AND THE PARSER REFUSES ONE THAT IT WOULD.
-//
-// Grammar validation (v2.compiler.parse grammar_validate_and_analyze) refuses every overlap row,
-// located at the production that owns the choice; there is no accept-with-residue arm. These two
-// claims are that wall's evidence on the merge path, which is why the module is named into the
-// admitted `test.claim.parse` family of v2.workflow.required_floor `required_gate_prefixes`.
-//
-// THE COUNT IS READ FROM THE ANALYSIS THE PARSER RUNS ON. dag_prepared_grammar is the warm-shared
-// producer (v2.workflow.floor_pure_producer_share), so this claim pays for one roster read, not a
-// second FIRST analysis: the roster is grammar_choice_ambiguity_roster_from_analysis over the
-// prepared grammar's own analysis, the same value grammar_choice_ambiguity_count folds. A
-// regression reds here twice over: a new overlap row makes the prepare itself refuse, and every
-// parse_test claim that consumes the prepared grammar refuses with it.
 test fn dag_grammar_choice_ambiguity_count_is_zero() -> Bool {
   match dag_prepared_grammar() {
     Rejected { diagnostics: _ } => false
@@ -48,9 +35,6 @@ test fn dag_grammar_choice_ambiguity_count_is_zero() -> Bool {
   }
 }
 
-// THE DISCRIMINATING RED, SUPPLIED. One overlapping choice, owned by a production that is NOT the
-// start, so a refusal located at the start or at the stage port fails this control: only the
-// owning production is the right answer.
 data overlap_fixture_root: GrammarRoot = GrammarRoot {
   start: ^overlap_fixture_start,
   productions: Cons {

@@ -21,47 +21,15 @@ import gunbc.instruments.multi_module_compile_fixture {
 }
 import std.process { ProcessExit }
 
-// THE ATTEMPT STORES OF THE attempt_lifecycle FAMILY ARE MINTED FROM THEIR DECLARATIONS AND CANNOT BE SPELLED OR
-// MINTED FROM A PATH, as the claim store is (test.claim.slot_store_seal_witness).
-// gunbc.roadmap.roadmap_session_attempt_slots_root SessionAttemptSlotsStore, gunbc.dispatch_credential_acquisition
-// CredentialAcquisitionStore and gunbc.compute.compute_attempt_slots_root ComputeSeatStore are sole_constructor, each
-// built in one place from the instance (and, for a seat, the typed seat) alone, the root derived there from its own
-// declaration. For each store, every RED hands the compiler a module outside the defining file and asserts the
-// refusal on the real acceptance path:
-//   * a forged store literal, a forged cast, and a store built around a LITERAL PATH (file_slot_store over a root
-//     the fixture wrote) -- each EXACTLY ONE SoleConstructorViolation on the store's own subject;
-//   * the store's mint handed a path, and another family member's handle returned where this store is required --
-//     each at least one blocking diagnostic beyond a baseline importing the same closure
-//     (gunbc.compile_diagnostic_census cancels the shared closure).
-// One EXPECTING-RED probe per store records what is accepted today: a root read out of the store (`c.slots.root`),
-// because a sole_constructor record's field reads are not module-private. It is the second route of the declared
-// residual gunbc.recurring_failure_mode a_slot_store_is_built_over_a_literal_path_by_any_module, as
-// test.claim.slot_store_seal_witness a_root_is_readable_through_a_claim_store_today is for the claim store; each
-// goes red, and is then inverted into that wall's RED, in the change that makes a sealed record's fields readable
-// only by its declaring module.
-// The GREEN per store is the lawful route, the store's own mint into a consumer, which adds no blocking diagnostic
-// and draws no seal violation on the store or on SlotStore. NOT witnessed, because it is not expressible: a store
-// minted for instance A refused where B is required (one type for both). Seal residuals: variant construction
-// (test.claim.sole_constructor_completeness_audit_probe f13) and parameter defaults (f19), so no store record is
-// generic or a variant arm.
-// The credential store also binds the instance root of its Cursor runtime directory: recovery and the seal take
-// no root beside the store, and a store re-spelled over one store's slots and another root is a forged literal.
 
 fn sf(source: String) -> RunnerFixtureManifest {
   single_module_fixture(inline_fixture_module(content: source))
 }
 
-// Same key as the seed blocking_subject_census: the class, located at its own subject, blocking
-// severity; k is the count the claim compared (0 or 1). No relaxation.
-// Measure: the seed verdict folded `census_total_count(rows) = fold(rows, 0, (acc, r) =>
-// acc + r.count)` (gunbc.compile_diagnostic_census) -- the OCCURRENCE SUM, not a row
-// cardinality; the two diverge at Eq k (k >= 1), so the port compares measure_occurrences().
 fn seal_violations(source: String, subject: String, k: Int) -> CompileFixtureRow {
   row_count(fixture: sf(source), selector: selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: subject, severity: severity_blocking()), cmp: cmp_eq(), k: k, measure: measure_occurrences())
 }
 
-// Same measure as the seed blocking_delta: blocking-row count of HOSTILE minus blocking-row count
-// of SAFE; at_least 1 is n >= 1, at_most 0 is n <= 0.
 fn blocking_delta(hostile: String, safe: String, cmp: CensusDeltaCmp, k: Int) -> CompileFixtureRow {
   row_census_pair(fixture: sf(hostile), source_b: safe, relation: census_relation_count_delta(selector: selector_all_blocking(), cmp: cmp, k: k, measure: measure_occurrences()))
 }
@@ -190,10 +158,6 @@ test fn the_lawful_credential_store_mint_is_admitted() -> CompileFixtureRow {
   ])
 }
 
-// THE CREDENTIAL STORE CARRIES THE INSTANCE ROOT ITS CURSOR RUNTIME ROOT IS DERIVED UNDER, so the records a
-// recovery reads and the directory it observes and removes cannot come from two instances: a store re-spelled
-// with store A's slots and another root B is a forged literal, and neither recovery nor the seal accepts a root
-// beside the store. The positive control is the same two calls through the store alone.
 test fn a_credential_store_pairing_one_stores_slots_with_another_root_is_refused_at_compile() -> CompileFixtureRow {
   seal_violations(source: credential_store_ab_source, subject: "CredentialAcquisitionStore", k: 1)
 }
@@ -245,13 +209,6 @@ test fn the_lawful_compute_store_mint_is_admitted() -> CompileFixtureRow {
   ])
 }
 
-// THE THIRD ROUTE, ONE EXPECTING-RED PROBE PER STORE, as test.claim.slot_store_seal_witness
-// a_claim_store_over_a_chosen_instance_root_is_accepted_today is for the claim store: a foreign module builds a
-// HostDashboardInstance over a root it chose (gunbc.roadmap.roadmap_dashboard_instance isolated_dashboard_instance is
-// public and takes any path), mints the store from it and hands it to its consumer -- ACCEPTED, with no blocking
-// diagnostic beyond the same closure and no seal violation. Each seal fixes WHERE in an instance its store lives, not
-// WHICH instance. Route 3 of gunbc.recurring_failure_mode a_slot_store_is_built_over_a_literal_path_by_any_module;
-// each probe goes red, and is then inverted into that wall's RED, in the change that seals or admits the instance.
 
 test fn a_session_store_over_a_chosen_instance_root_is_accepted_today() -> CompileFixtureRow {
   rows_all([

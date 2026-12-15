@@ -33,20 +33,6 @@ data systemd_parse_label_derivation_debt: List<NonEmptyStr> = [
   "dissolve-on: when contract-driven derivation is available (gunbc.design_argument::single_authority single authority), derive parse/label from wire contract instead of hand-rolling",
 ]
 
-// `MainPID` IS THE PROPERTY THAT SAYS WHICH PROCESS THE MANAGER BELIEVES IT IS SUPERVISING, and it
-// is a magnitude like the cgroup evidence beside it rather than a lifecycle word like `LoadState`,
-// which is why it joins this coproduct instead of taking its own operation the way LoadState did.
-//
-// It is read for a reason the other members cannot serve: every property here answers for the unit
-// AS THE MANAGER SEES IT, and a consumer comparing the manager's view against the cgroup's actual
-// occupants needs the manager's own nominated pid to make that comparison at all. Without it the
-// two views cannot be joined -- a reader can see that a cgroup holds four processes and that the
-// unit is active, and still not know which one systemd would signal.
-//
-// systemd answers `0` for a unit with no main process, which is not a pid; decoding that boundary
-// belongs to the consumer, because "the manager supervises nothing" and "the manager supervises pid
-// N" are different observations and this authority's job is to carry the wire value, not to decide
-// what an absent main process means for any one unit.
 type SystemdUnitProperty
   = MemoryMax
   | MemorySwapMax
@@ -56,9 +42,6 @@ type SystemdUnitProperty
   | CPUQuotaPerSecUSec
   | MemoryCurrent
   | MemoryPeak
-  // org.freedesktop.systemd1.Slice/Service MemoryEvents: the cgroup memory-event counters as the manager
-  // reports them (memory.events(5): low, high, max, oom, oom_kill) -- space-separated key=value, the
-  // instrument that says whether this cgroup was pushed against its ceiling and how many times it died.
   | MemoryEventsProperty
   | TasksMax
   | TasksCurrent
@@ -83,9 +66,6 @@ type SystemdUnitProperty
   | NextElapseUSecMonotonic
   | AccuracyUSec
   | TimersMonotonic
-  // When the unit's main process started and exited, in CLOCK_MONOTONIC microseconds (systemd.exec(5)
-  // / org.freedesktop.systemd1.Service ExecMainStartTimestampMonotonic, ExecMainExitTimestampMonotonic).
-  // Zero when the event has not happened.
   | ExecMainStartTimestampMonotonic
   | ExecMainExitTimestampMonotonic
   | NeedDaemonReload
@@ -99,9 +79,6 @@ type SystemdUnitProperty
   | WantsProperty
   | InvocationIDProperty
   | FragmentPathProperty
-  // org.freedesktop.systemd1.Unit DropInPaths: every drop-in file the manager loaded for the unit, in the
-  // order it applied them (template and instance .d directories merged, sorted by file name);
-  // `systemctl show` prints them space-separated.
   | DropInPathsProperty
   | StandardInputProperty
   | StandardOutputProperty
@@ -110,17 +87,10 @@ type SystemdUnitProperty
   | ProtectHomeProperty
   | PrivateTmpProperty
   | ReadWritePathsProperty
-  // systemd.exec(5) BindPaths=: a space-separated list of SOURCE[:DESTINATION[:OPTIONS]] bind mounts made in the
-  // unit's own mount namespace, which is how a unit sees a private path at a name other units also use.
   | BindPathsProperty
   | ReadOnlyPathsProperty
-  // systemd.exec(5) InaccessiblePaths=: paths made unreachable in the unit's mount namespace.
   | InaccessiblePathsProperty
-  // systemd.exec(5) PrivateNetwork=: "sets up a new network namespace for the executed processes and
-  // configures only the loopback network device "lo" inside it".
   | PrivateNetworkProperty
-  // systemd.exec(5) DynamicUser=: "a UNIX user and group pair is allocated dynamically when the unit is
-  // started, and released as soon as it is stopped".
   | DynamicUserProperty
   | RemainAfterExitProperty
   | RuntimeMaxSecProperty
@@ -128,60 +98,16 @@ type SystemdUnitProperty
   | JobProperty
   | NoNewPrivilegesProperty
   | RestrictSUIDSGIDProperty
-  // systemd.exec(5) UMask=: the file mode creation mask of the unit's processes (an octal word).
   | UMaskProperty
-  // systemd.resource-control(5) Delegate=: the unit owns its cgroup subtree, so a non-root User= can write the
-  // memory controller files below it and the memory envelope read of its cgroup is bounded, not absent.
   | DelegateProperty
-  // systemd.service(5) Restart=: when the manager restarts the service's main process after it exits (no, always,
-  // on-failure, ...), set as the directive's own word.
   | RestartProperty
-  // systemd.service(5) TimeoutStopSec=: how long the manager waits for ExecStop= and then the main process to stop
-  // before it sends the final SIGKILL. The directive is settable under this name; the manager shows the value as
-  // TimeoutStopUSec, which this vocabulary does not read.
   | TimeoutStopSecProperty
-  // systemd.service(5) TimeoutStartSec=: how long the manager lets the start phase (ExecCondition=, ExecStartPre=
-  // and, for Type=simple, the fork of the main process) run before it fails the start with result "timeout".
   | TimeoutStartSecProperty
-  // systemd.service(5) ExecCondition=: a command run before the start commands; an exit status of 1 through 254
-  // skips the rest of the start without failing the unit, and the manager reports the unit's result as
-  // "exec-condition" (observed under systemd 255.4, `systemd-run --wait`: "Finished with result: exec-condition").
   | ExecConditionProperty
-  // systemd.unit(5) SuccessAction=/FailureAction=: what the MANAGER does when the unit stops cleanly or
-  // fails (extdeps.systemd.unit_file SystemdUnitStateAction is the value set). Both are [Unit] settings a
-  // transient unit accepts (systemd-run(1) --property), so the action belongs to the manager, not to a command.
   | SuccessActionProperty
   | FailureActionProperty
-  // systemd.exec(5) LimitFSIZE=: the RLIMIT_FSIZE of the unit's processes, the largest file a process may
-  // write (a write past it fails with EFBIG). A transient unit that writes a peer's bytes to a file bounds
-  // that file with it.
   | LimitFSIZEProperty
 
-// THE WIRE SPELLING AS A SEALED WORD, SO THE CLOSED TYPE SURVIVES ALL THE WAY TO THE ARGV.
-//
-// systemctl's `--property=` takes the wire spelling, and a variant name is not always it -- which is
-// why systemd_unit_property_wire exists. The first repair of that defect widened the operations'
-// input to a bare NonEmptyStr and relied on every caller remembering to convert, which moved the wall
-// from the type system to caller discipline: nothing stopped the next caller passing a literal and
-// re-entering the silent empty reading that a wet run had just been spent finding (review 69084).
-//
-// THE SEAL CANNOT LIVE AT THE ARGV, AND THAT IS A MATERIALIZER FACT RATHER THAN A CHOICE. A sealed
-// one-field carrier read as `{property.wire}` was tried and withdrawn: `bind_argv_expr` binds a
-// string literal, a variable, and a string interpolation over those, and sends every other form --
-// including a FIELD ACCESS -- to ArgvExpressionUnsupported, so the two operations silently left the
-// materializable set and the enrolled argv-binding claims went red (review 69392, measured).
-//
-// The srv1 measurement that seemed to license the seal tested the wrong path. It echoed a record
-// field through a shell transport, which runs the interpreter's dispatch_shell route -- the full
-// evaluator -- while the wall that broke is the MATERIALIZER. `std.operation_argv`
-// `operation_argv_expression_residue_note` says exactly this about such operations, and the residue
-// dissolves when argv element evaluation lands, which is a separate lane.
-//
-// So the wire word is a plain NonEmptyStr and this function is its only sanctioned producer: the
-// conversion is a caller obligation rather than a construction wall, which is honestly weaker than
-// sole_constructor and is stated as such rather than implied. The trigger that would restore the
-// closed type is argv element evaluation in the materializer, and nothing less -- not a convention,
-// not a review habit, and not this comment.
 fn systemd_unit_property_wire(property: SystemdUnitProperty) -> NonEmptyStr {
   match property {
     MemoryMax => "MemoryMax" as NonEmptyStr
@@ -260,15 +186,6 @@ fn systemd_unit_property_wire(property: SystemdUnitProperty) -> NonEmptyStr {
   }
 }
 
-// THE PROPERTIES THAT CARRY FILESYSTEM PATHS A UNIT IS HANDED (systemd.exec(5), systemd.service(5)):
-// the working directory, the runtime directory systemd creates, the environment files the unit reads,
-// the start, stop and stop-post command paths, the writable, read-only, bind and inaccessible path
-// lists, and the stream targets. A consumer that must account for every path a unit is handed asks THIS
-// predicate, so a path-carrying setting is a fact of the upstream and not a list a consumer keeps beside
-// the unit. THE MATCH IS EXHAUSTIVE WITH NO WILDCARD: a property added to SystemdUnitProperty has no arm
-// here until it is classified, so the omission is a compile-time refusal and never a silent false.
-// FragmentPathProperty and DropInPathsProperty are false by classification: they are the unit's own
-// configuration files read back from the manager, not paths the unit is handed.
 fn systemd_property_carries_paths(property: SystemdUnitProperty) -> Bool {
   match property {
     MemoryMax => false
@@ -347,9 +264,6 @@ fn systemd_property_carries_paths(property: SystemdUnitProperty) -> Bool {
   }
 }
 
-// systemd.exec(5) ReadWritePaths=/ReadOnlyPaths=: entries are space-separated, and an entry prefixed
-// with '-' is ignored when the path does not exist. The prefix is a wire spelling of one typed fact
-// (missing-ok), so a caller passes the Bool and never writes the character.
 data systemd_path_list_separator: String = " "
 
 data systemd_path_missing_ok_prefix: String = "-"
@@ -360,13 +274,8 @@ fn systemd_path_list_entry_wire(path: String, missing_ok: Bool) -> String {
 
 data systemd_unit_load_state_not_found_wire: NonEmptyStr = "not-found" as NonEmptyStr
 
-// systemd.unit(5) LoadState `masked`: the unit file is linked to /dev/null, so the manager will not start it.
 data systemd_unit_load_state_masked_wire: NonEmptyStr = "masked" as NonEmptyStr
 
-// THE LOAD STATE AS A CLOSED VOCABULARY, beside the active state above. systemd.unit(5) and
-// org.freedesktop.systemd1(5) (Unit.LoadState): `loaded`, `not-found`, `bad-setting`, `error`,
-// `masked`. A word outside the set is not guessed into one: the parse answers nothing and the caller
-// refuses it as unread.
 type SystemdUnitLoadState
   = UnitLoaded
   | UnitLoadNotFound
@@ -391,12 +300,6 @@ data systemd_memory_high_property: NonEmptyStr = systemd_unit_property_wire(prop
 
 data systemd_cpu_weight_property: NonEmptyStr = systemd_unit_property_wire(property: CPUWeight)
 
-// CPUQuota= IS A CEILING AND CPUWeight= IS A SHARE, AND THEY ARE NOT ALIASES.
-// systemd.resource-control(5): CPUWeight assigns a RELATIVE share against sibling cgroups and
-// guarantees no amount of anything; CPUQuota assigns an ABSOLUTE maximum of CPU time per wall
-// second. A boundary that must not be exceeded is expressible in exactly one of them, so
-// carrying only the weight -- as this vocabulary did -- left the ceiling unsayable rather than
-// merely unset.
 data systemd_cpu_quota_property: NonEmptyStr = systemd_unit_property_wire(property: CPUQuota)
 
 data systemd_cpu_quota_per_sec_property: NonEmptyStr = systemd_unit_property_wire(property: CPUQuotaPerSecUSec)
@@ -407,12 +310,6 @@ data systemd_tasks_max_property: NonEmptyStr = systemd_unit_property_wire(proper
 
 data systemd_tasks_current_property: NonEmptyStr = systemd_unit_property_wire(property: TasksCurrent)
 
-// systemd.time(7) TIME SPAN NORMALIZATION, the smallest slice launch standing needs: a span is one
-// or more whitespace-separated <value><unit> parts (a bare value reads as seconds), and the units
-// below are the documented spellings for the magnitudes systemd renders timer facts in (usec
-// through hours). The result is microseconds, systemd's own internal resolution, so "60s" ==
-// "1min" becomes decidable equality instead of a string comparison. Unknown units, empty input, or
-// a malformed part refuse with Absent -- never a partial sum.
 type SystemdTimeSpanPart {
   value: Nat
   unit: String
@@ -459,9 +356,6 @@ fn systemd_time_span_split(part: String) -> SystemdTimeSpanPart? {
   }
 }
 
-// THE TYPED QUANTITY RENDERED TO SYSTEMD'S TIME-SPAN SPELLING, at the boundary and nowhere else: a
-// duration is authored as a Second and only its systemd text is a string, so no consumer parses text to
-// recover the number. Whole seconds with the `s` unit are a spelling systemd_duration_usec reads back.
 fn systemd_time_span_of_seconds(d: Second) -> NonEmptyStr {
   join([to_string(second_count(s: d)), "s"], "") as NonEmptyStr
 }
@@ -491,24 +385,12 @@ fn systemd_duration_usec(text: String) -> Microsecond? {
   }
 }
 
-// THE CONFIGURED SPELLING AND THE READBACK SPELLING ARE DIFFERENT PROPERTIES. `CPUQuota=` is the
-// configuration setting written as a percentage; `systemctl show` reports `CPUQuotaPerSecUSec`, a
-// duration of CPU time permitted per wall second. Reading CPUQuota after writing it compares against
-// a property systemd does not report.
-//
-// An UNSET quota reads back `infinity`, so CpuQuotaUnbounded is the host affirmatively reporting no
-// ceiling. CpuQuotaAbsent is an empty show value (the property was not reported). CpuQuotaUndecodable
-// is an observation failure and carries the unread text: folding it into unbounded or absent would
-// report a cell of unknown standing as a known policy state.
 type SystemdCpuQuotaPerSec
   = CpuQuotaUnbounded
   | CpuQuotaPerSec { usec: Microsecond }
   | CpuQuotaAbsent
   | CpuQuotaUndecodable { raw: String }
 
-// 100% IS ONE CPU-SECOND PER WALL SECOND. A thread count is a multiple of that unit. The seconds-to-
-// microseconds factor is std.measure micro_per_unit: the scale is a fact about the units, not about
-// systemd.
 fn systemd_cpu_quota_per_sec_of_threads(threads: HardwareThreadCount) -> Microsecond {
   microsecond(count: hardware_thread_count_value(t: threads) * micro_per_unit())
 }
@@ -517,11 +399,6 @@ fn systemd_cpu_quota_per_sec_magnitude_identity(usec: Microsecond) -> String {
   to_string(microsecond_count(m: usec))
 }
 
-// SYSTEMD PRINTS THIS PROPERTY AS A FORMATTED TIME SPAN. Measured against systemd 255: `infinity`,
-// `100ms`, `1s`, `6s`, and past sixty CPU-seconds per wall second the compound `1min`, `1min 500ms`,
-// `1min 30s`. Fractional forms such as `1.500000s` are undecodable here because truncating them would
-// report a lower ceiling than the host has. Compound spans decode through systemd_duration_usec so
-// `60s` and `1min` are the same magnitude.
 fn parse_systemd_cpu_quota_per_sec_show(raw: String) -> SystemdCpuQuotaPerSec {
   if trim(s: raw) == "" { CpuQuotaAbsent }
   else if trim(s: raw) == "infinity" { CpuQuotaUnbounded }
@@ -533,11 +410,6 @@ fn parse_systemd_cpu_quota_per_sec_show(raw: String) -> SystemdCpuQuotaPerSec {
   }
 }
 
-// COMPARABLE ARMS HAVE AN IDENTITY STRING; UNDECODABLE HAS NONE. Desired never produces Undecodable:
-// it renders through systemd_cpu_quota_per_sec_magnitude_identity of of_threads, which is total.
-// THE UNBOUNDED IDENTITY IS A NAMED CONSTANT because a DESIRED side that declares no ceiling has to
-// spell it the same way the observed side does, and reaching that spelling through the identity
-// function would hand the desired side an Optional it can never see Absent on.
 data systemd_cpu_quota_unbounded_identity: String = "infinity"
 
 fn systemd_cpu_quota_per_sec_identity(q: SystemdCpuQuotaPerSec) -> String? {
@@ -563,15 +435,6 @@ fn parse_systemd_memory_limit_show(raw: String) -> SystemdCgroupMemoryLimit {
   } } }
 }
 
-// THE GAP IN THIS SUM, AND WHO OWES IT CLOSED. `MemoryLimitAbsent` answers two different questions -- the
-// property printed nothing, and the property printed something `parse_int` cannot read -- which is why
-// dag/gunbc/compile_pool_observe.dag has to label the arm "empty or unparseable" in prose. The cpu-quota sum
-// above shows the shape that closes it: `CpuQuotaUndecodable` beside `CpuQuotaAbsent`, carrying the raw text.
-// The arm is owed on this sum, and it is tracked rather than drifted: see
-// gunbc.recurring_failure_mode::failed_value_read_scored_as_value_absent. Nobody in this file works around the
-// conflation, and no consumer re-reads the raw text to guess which one it got -- a caller that cannot tell
-// refuses, which is the only honest answer until the arm lands.
-
 fn systemd_memory_limit_wire_label(lim: SystemdCgroupMemoryLimit) -> String {
   match lim {
     MemoryLimitUnbounded => "infinity"
@@ -585,13 +448,6 @@ type SystemdCgroupTaskLimit
   | TaskLimitCount { count: Int }
   | TaskLimitAbsent
 
-// parse_systemd_task_limit_show mirrors parse_systemd_memory_limit_show because a systemd
-// cgroup limit shown by `systemctl show` is one wire shape — a decimal count or the literal
-// "infinity" — differing only in the magnitude it grounds into (ByteSize vs a cardinal task
-// count). 🟡 feature:task-count-measure-carrier dissolve-on: a single limit parse
-// parameterized by magnitude (the SystemdCgroupLimit<M> consolidation) with the count arm
-// grounding into a std.measure TaskCount carrier (the HardwareThreadCount shape) instead of
-// bare Int, at which point both hand parses derive from it and the flat scalar retires.
 fn parse_systemd_task_limit_show(raw: String) -> SystemdCgroupTaskLimit {
   if raw == "" { TaskLimitAbsent }
   else { if raw == "infinity" { TaskLimitUnbounded }
@@ -619,12 +475,6 @@ fn parse_systemd_unit_active_state(raw: String) -> SystemdUnitActiveState? {
   else { none } } } } } }
 }
 
-// WHAT `systemctl is-active` MEANS BY ITS EXIT CODE, distinct from the state word it prints.
-// systemctl(1) at systemd v255 (the Sparks' recorded major, 255.4-1ubuntu8), EXIT STATUS: 0 "unit is
-// active", 3 "unit is not active", 4 "no such unit". A unit that is not loaded -- srv8 carries the pair
-// worker unit but not the head unit, which lives on srv6 -- exits 4, and that is a definite answer
-// (nothing by that name exists to run), not a failed read. Every other code is not one this table
-// assigns to is-active, so it decodes to nothing and the caller refuses it as unread.
 type SystemctlIsActiveExit
   = IsActiveStateReported
   | IsActiveNoSuchUnit
@@ -647,7 +497,6 @@ fn systemd_unit_active_state_wire_label(s: SystemdUnitActiveState) -> String {
   }
 }
 
-// systemd.unit(5) LoadState wire words, the inverse of parse_systemd_unit_load_state.
 fn systemd_unit_load_state_wire_label(s: SystemdUnitLoadState) -> String {
   match s {
     UnitLoaded => "loaded"
@@ -658,8 +507,6 @@ fn systemd_unit_load_state_wire_label(s: SystemdUnitLoadState) -> String {
   }
 }
 
-// systemd.unit(5) ActiveState: `inactive` and `failed` are the two states in which no process of the unit
-// is running or being started or stopped; every other state has one.
 fn systemd_unit_active_state_is_stopped(s: SystemdUnitActiveState) -> Bool {
   match s {
     Active => false
@@ -671,8 +518,6 @@ fn systemd_unit_active_state_is_stopped(s: SystemdUnitActiveState) -> Bool {
   }
 }
 
-// systemd.unit(5) LoadState: `not-found` and `masked` are the load states in which the manager has no
-// unit definition it would start (no fragment, or one linked to /dev/null).
 fn systemd_unit_load_state_cannot_start(s: SystemdUnitLoadState) -> Bool {
   match s {
     UnitLoaded => false
@@ -688,57 +533,16 @@ type SystemdUnitStatus {
   active_state: SystemdUnitActiveState
 }
 
-// WHERE SYSTEMD'S CLIENT BINARIES LIVE, declared once because the corpus needs two spellings of the
-// same binary and had been writing each by hand. A sudoers grant names a command by ABSOLUTE path --
-// sudo matches on the resolved path and a relative spelling in a drop-in is a policy error -- while
-// an argv handed to sudo names it BARE and lets secure_path resolve it. Those are both correct and
-// they are not two facts: they are one binary rendered for two consumers.
-//
-// Rendering them from one row is what makes them unable to disagree. Measured on srv5 and srv6
-// 2026-08-22, `command -v` reports /usr/bin for loginctl, systemctl and journalctl alike, which is
-// the ordinary filesystem-hierarchy location for a distribution-packaged systemd; a host that
-// installed systemd somewhere else would need this row and not a second spelling at the call site.
 data systemd_binary_directory: NonEmptyStr = "/usr/bin" as NonEmptyStr
 
 fn systemd_binary_path(name: NonEmptyStr) -> NonEmptyStr {
   join([systemd_binary_directory as String, "/", name as String], "") as NonEmptyStr
 }
 
-// THE ESCAPE SYSTEMD PUTS IN A NAME, BY ITS UPSTREAM RULE. systemd.unit(5) and systemd-escape(1):
-// a character outside the allowed set is replaced by `\xNN`, so the slice unit for `actions-runner`
-// appears on disk and in `ControlGroup` as `system-actions\x2drunner.slice`. The backslash is the
-// escape's own marker, so a component carrying one is an ESCAPED component -- which matters to any
-// consumer that must name that path to another program, because the escape is not a character every
-// transport or shell carries unchanged. This answers only "is this component escaped"; unescaping is
-// a different operation and is not modeled until something reads a name back.
 fn systemd_name_component_is_escaped(component: String) -> Bool {
   string_contains(s: component, pattern: "\\")
 }
 
-// WHERE A SLICE'S CGROUP ACTUALLY IS, AND IT IS NOT `<mount point>/<slice name>`.
-//
-// systemd.slice(5) states the rule outright: "a slice unit named foo-bar-baz.slice is located in
-// the foo.slice/foo-bar.slice/ slice". The dashes in a slice's NAME are its path in the hierarchy,
-// not characters in a directory name -- so the cgroup of `fabric-cell-srv1-07.slice` lives at
-// `fabric.slice/fabric-cell.slice/fabric-cell-srv1.slice/fabric-cell-srv1-07.slice`, four levels
-// down, and a reader that joined the mount point to the name directly looks at a directory that
-// does not exist.
-//
-// THIS IS SYSTEMD'S FACT AND NOT THE KERNEL'S, which is why it is homed here rather than in
-// extdeps.linux.cgroup_v2. The kernel represents a hierarchy of directories; WHICH directory a
-// named slice unit gets is systemd's naming convention, and a copy of it inside the kernel's module
-// would be the layer inversion gunbc.design_argument::single_authority names -- an upstream module carrying a different
-// upstream's policy. extdeps.linux.cgroup_v2 cgroup_v2_slice_path did exactly that, wrongly, and is
-// deleted with this landing; it had no consumer but the one that found the bug.
-//
-// MEASURED, NOT DERIVED FROM THE MAN PAGE ALONE: on srv1, a transient unit started with
-// `--property=Slice=gunbc-wetprobe.slice` reports `ControlGroup` as
-// `/gunbc.slice/gunbc-wetprobe.slice/wetprobe-a.service`, and `/sys/fs/cgroup/gunbc-wetprobe.slice`
-// does not exist.
-//
-// A NAME THAT IS NOT A SLICE IS REFUSED RATHER THAN GUESSED AT. `-.slice` is the root slice and has
-// no ancestors to expand; a name without the suffix is not a slice unit at all, and joining it into
-// a path would produce a directory whose meaning nobody stated.
 type SystemdSliceCgroupPath
   = SliceCgroupPath { path: NonEmptyStr }
   | SliceNameNotASlice { spelling: String }
@@ -777,11 +581,6 @@ fn systemd_slice_cgroup_path(mount_point: NonEmptyStr, slice: NonEmptyStr) -> Sy
   }
 }
 
-// UNIT NAMES, cited to systemd.unit(5): at most 255 characters from ASCII letters, digits, `:`,
-// `_`, `.`, `-`, and `\` (the escape character). `@` is reserved for instantiated template units
-// and is not admitted here. A service unit is stem plus `.service`; the only constructor is
-// systemd_service_unit_name, which refuses an empty stem, a disallowed character, or an overlong
-// result rather than letting a later string check guess.
 data systemd_unit_name_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -872,6 +671,4 @@ fn systemd_unit_name_refusal_detail(admission: SystemdUnitNameAdmission) -> Stri
   }
 }
 
-// THE DIRECTORY sd_booted(3) TESTS: it exists exactly when systemd is the running service manager
-// (PID 1), which is what systemd-run needs to start a transient unit.
 data systemd_booted_runtime_dir: String = "/run/systemd/system"

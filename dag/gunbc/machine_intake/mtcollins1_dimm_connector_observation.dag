@@ -17,14 +17,6 @@ import gunbc.mt_collins_dimm_physical_identity {
   PopulationCountDisagrees, PopulationConnectorRepeated,
 }
 
-// A report relayed by eager-owl-205, not an inspection performed by this session.
-// The unit is named through its existing intake receipt, not a newly invented fleet
-// identity or an endpoint. This observation contains no claim about unit 2 or 2U.
-// Consumer frontier: Mt. Collins rack-facing DIMM population projection, declared
-// in gunbc.mt_collins_dimm_physical_identity.operator_projection_frontier. It must
-// call colour_evidence_for_unit with the selected unit; the unmatched arm supplies
-// no colour mapping. Trigger: the rack UI renders this scoped report and its
-// divergence alongside the documentary join, preserving the upstream gaps.
 data observed_unit: DeclarationRef = DeclarationRef {
   module_path: "gunbc.machine_intake.mtcollins1_access_observation",
   decl_name: "mtcollins1_access_observation",
@@ -43,9 +35,6 @@ type MtCollinsDimmOperatorObservation {
   silkscreen_report: NonEmptyStr
 }
 
-// Referencing the canonical population resolves the reported odd-J set without
-// authoring a second connector list. Its membership is the report's assertion,
-// not a derivation of physical colour from the upstream population table.
 data mtcollins1_blue_connector_observation: MtCollinsDimmOperatorObservation = MtCollinsDimmOperatorObservation {
   unit: observed_unit,
   chassis_height: rack_unit(count: 1),
@@ -70,9 +59,6 @@ type MtCollinsUnitColourEvidence
   = UnitColourEvidence { divergence: MtCollinsColourMeaningDivergence }
   | NoColourObservationForUnit { requested_unit: DeclarationRef }
 
-// The third fact is a comparison: observed blue occupies the 1DPC set, whereas
-// the guide's blue describes additional 2DPC positions. Neither source is rewritten.
-// This does not diagnose training, qualify this assembly, or verify a live population.
 fn mtcollins1_colour_meaning_divergence() -> MtCollinsColourMeaningDivergence {
   let observation = mtcollins1_blue_connector_observation
   let diagram = population_diagram_identity(population: observation.colour_population)

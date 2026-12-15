@@ -16,13 +16,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// gunbc.design_argument::single_authority shape/transport split: GitHubEffect (extdeps.github.effect) is the operation SHAPE for the
-// mutations this fleet already names. This module is ONE bound HTTP realization handler of
-// GitHub's REST surface, not a second algebra and not a policy about which credential to use.
-// Credentials are an input (auth_token: Secret), never an argv word and never an EnvVar baked
-// into this interface. transport rest is the handler; a second operation forked for gh/curl
-// would be transport fused into the interface.
-
 data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   subject: ExternalSubjectRef {
     declaration: DeclarationRef {
@@ -35,18 +28,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// GET /user IS THE FIRST CONSUMER ON PURPOSE. It is a read: no commit-ambiguity blast radius, and
-// it still exercises the whole path (Bearer input, REST transport, RestResult, typed refusal on
-// not-success). GitHub documents 200 with the authenticated user and 401 for bad credentials;
-// those are observations, not an enumeration this operation treats as its failure set. The
-// response block names only the success decode. Every other status is RestStatusRefused under
-// RestRefused — including statuses GitHub has not documented. The decoded subject is GitHubUser
-// (extdeps.github.github), the same account shape sibling REST modules already consume.
-
-// THE HERMETIC FIXTURE LOGIN IS NOT A GITHUB ACCOUNT. mock_response can only publish one result,
-// so the hermetic arm is the decoded-200 shape of GET /user. The spelling is the fixture's
-// identity: a live GitHub user.login cannot be this string, and a live 401 cannot be this 200.
-// The row describes the decoded body only; the call answers it as RestAnswered.
 data hermetic_get_authenticated_user_login: String = "hermetic-mock-authenticated-user"
 data hermetic_get_authenticated_user_id: Int = 1
 data hermetic_get_authenticated_user_type: UserType = User

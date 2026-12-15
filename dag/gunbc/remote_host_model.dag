@@ -12,21 +12,6 @@ import extdeps.tools.gnu_coreutils { cat_command }
 import extdeps.crypto.hash { sha256sum_file_command }
 import gunbc.host_command_model { dispatched_words, ssh_session_exec_portable_words_operation }
 
-// A MODELED REMOTE HOST reached over extdeps.ssh.session ssh.Session.ExecPortableWords. The SSH client
-// arguments are shaped as `<options...> <endpoint> -- <remote words...>` (gunbc.fleet.fleet_known_hosts_anchor
-// shape_fleet_ssh_exec), and the far side sees exactly the endpoint and the remote words; the model is
-// that far side. It answers ONLY the remote words the production command builders produce for the
-// paths it holds -- extdeps.tools.gnu_coreutils cat_command and extdeps.crypto.hash
-// sha256sum_file_command -- compared exactly, so nothing is dispatched on a program's name. Anything
-// else, including a request for another endpoint, is a harness fault.
-//
-// NOT JUDGED HERE, and stated so a green over it is not over-read: the client-side options before the
-// endpoint (host-key trust, credential, config suppression). They are the real OpenSSH client's to
-// honour; their evidence is the SSH transport's own controls, not this model.
-//
-// A FILE IS ITS CONTENT AND ITS DECLARED DIGEST. An image is not hashed in .dag; the scenario declares
-// the SHA-256 its bytes have, and the model reports it in sha256sum's own format. A path with no
-// content is absent, and both commands answer as coreutils does for a missing file.
 type ModeledRemoteFile {
   path: String
   content: String?
@@ -64,9 +49,6 @@ type RemoteRequest {
   words: List<String>
 }
 
-// The far side of the client args: the word before the FIRST `--` is the endpoint, everything after
-// it is the remote command -- which may itself carry a `--` (sha256sum -- <path>). No separator at all
-// means the request is not one this shape produces.
 fn remote_request(client_args: List<String>) -> RemoteRequest? {
   let separators = filter(client_args, a => a == "--")
   if count(separators) == 0 { none } else {

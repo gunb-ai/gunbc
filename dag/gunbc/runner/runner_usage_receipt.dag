@@ -16,9 +16,6 @@ import gunbc.runner.runner_job_initiator {
   JobInitiatorProvenance, JobInitiatorObserved, JobInitiatorUnobserved, RunnerEvidenceSource,
 }
 
-// The metering basis is runner_two_attempt_receipt.metering_intervals: allocated vCPUs times
-// monotonic launch-to-reap duration. CPU utilization is a different quantity; staging/retirement
-// belongs to the capacity-held interval. No price, credit, rounding or invoice policy enters here.
 type RunnerAttemptSubject<P> {
   work: FabricIdentity<P, WorkKey>
   host: HostIdentity
@@ -32,8 +29,6 @@ fn runner_attempt_subject_eq<P>(a: RunnerAttemptSubject<P>, b: RunnerAttemptSubj
   (a.attempt as String) == (b.attempt as String)
 }
 
-// Retain the compared captures and pair location in each diagnostic. Cross-clock observations
-// have no ordering; they are not inverted intervals.
 type RunnerInstantPair {
   location: NonEmptyStr
   earlier: ObservationInstant
@@ -59,8 +54,6 @@ fn runner_instant_order_refusal(pairs: List<RunnerInstantPair>) -> Optional<Runn
   })
 }
 
-// All four instants must share an origin and wall basis. Producer resolution is retained so a
-// whole-second capture cannot masquerade as nanosecond precision merely by changing its units.
 type RunnerMeterObservation<P> {
   subject: RunnerAttemptSubject<P>
   configured_vcpus: HardwareThreadCount
@@ -86,12 +79,6 @@ type RunnerUsageRefusal
   | UsageClockBasisNotWall
   | UsageIntervalOrderRefused { diagnostic: RunnerInstantOrderRefusal }
 
-// HardwareThreadMinute is the named std.measure carrier returned to consumers. The receipt
-// witnesses execute against it; the alias-nominal compiler property is separately owned by
-// gunbc#11190. Inline Measure dimensions are NOT enforced; the remaining structural-marker gap
-// is runner_canary_evidence_frontier's MeteredVcpuMinutes row.
-// Minutes are an exact fraction of the universal nanoseconds-per-minute scale. The constructor
-// owns both numerator and denominator; the caller cannot supply a rounded total beside the meter.
 type MeteredVcpuMinutes sole_constructor {
   count: HardwareThreadMinute
 }
@@ -165,8 +152,6 @@ fn runner_usage_from_observation<P>(
   }
 }
 
-// Named pure receipt producer. A live meter transport has not been executed on the canary host;
-// calling this with a fixture is evidence about the fold, never about an actual host interval.
 fn produce_runner_usage_receipt<P>(
   expected: RunnerAttemptSubject<P>,
   reading: RunnerMeterReading<P>,

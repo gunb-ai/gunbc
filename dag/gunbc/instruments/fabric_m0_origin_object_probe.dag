@@ -63,37 +63,6 @@ import gunbc.cloudflare.r2_origin_object {
   fetch_origin_object,
 }
 
-// THE LIVE ORIGIN, EXERCISED END TO END -- AN INSTRUMENT, NOT A FLOOR WITNESS, for the same reason
-// gunbc.instruments.fabric_m0_origin_readback_probe gives: under the hermetic envelope the transport is a mock,
-// mktemp is a mock and sha256sum replays one constant, so nothing a per-PR witness could observe
-// distinguishes a fetch that staged the origin's bytes from one that staged nothing. Only a run
-// against the allocated bucket, with the read credential in custody, shows the signing chain
-// (custody fetch -> owner-only token file -> sha256sum -> netrc -> curl --aws-sigv4) reaching R2.
-//
-// RECIPE, from the repository root, with GUNBC_GCP_ACCESS_TOKEN_FILE naming a file holding a GCP
-// access token that can read the fleet secrets project (the same variable the mint entries use):
-//   gunbc run --source-root dag --source-root src/v2 \
-//     --entry dag/gunbc/instruments/fabric_m0_origin_object_probe.dag --function fetch_absent
-//   gunbc run --source-root dag --source-root src/v2 \
-//     --entry dag/gunbc/instruments/fabric_m0_origin_object_probe.dag --function roundtrip
-//
-// TWO ENTRIES BECAUSE THEY HAVE TWO PRECONDITIONS. fetch_absent needs only the READ credential,
-// which is pinned today: it asks the origin for a key nothing has written and expects the origin
-// to SAY it is absent -- a 404 signed and answered, which is the whole GET chain short of a body.
-// roundtrip needs the WRITE credential as well: it PUTs a committed fixture at a probe key, fetches
-// it back through the self-staging read, and checks that the digest the reading carries is the
-// digest of the FIXTURE'S bytes -- the controlled oracle, chosen in the committed file rather than
-// measured off the origin. Until run_object_write has executed and its pin has landed, roundtrip
-// refuses at put_origin_object with the cause naming that entry; that refusal is the declared
-// state, not a broken probe.
-//
-// THE PROBE KEY IS FIXED AND THE PUT IS CREATE-IF-ABSENT, so a second roundtrip finds the object
-// already present -- reported as its own arm and accepted here, because for a content-addressed
-// object "already there" and "stored" are the same durable fact, and the fetch that follows is what
-// establishes it either way.
-//
-// STANDING: hand-run by the recipe, and nothing else. Its per-PR complement is
-// test.claim.cloudflare_r2_origin_object, which establishes the verdict algebra over fixtures.
 data probe_fixture_path: NonEmptyStr = "dag/test/fixture/fabric_m0_origin_readback/other_object.txt"
 
 data probe_key: NonEmptyStr = "probe/fabric-m0-origin-object/other_object.txt"
@@ -117,9 +86,6 @@ fn probe_token_source() -> ProbeCredential {
   }
 }
 
-// A FETCH IS JUDGED ONLY ONCE ITS STAGING DIRECTORY IS ACCOUNTED FOR, through the same residue
-// query the canary's exit uses (gunbc.fabric.fabric_m0_origin_commit staging_residue_text). A residue is
-// reported as the probe's failure beside whatever the origin answered, never read past.
 fn fetch_concluded(fetch: OriginFetch, concluded: ProcessExit, answered: String) -> ProcessExit {
   let residue = staging_residue_text(s: fetch.staging)
   if residue == "" {
@@ -146,9 +112,6 @@ fn fetch_absent() -> ProcessExit {
   }
 }
 
-// A PUT IS ADMITTED ONLY WHEN THE STORE HOLDS THE OBJECT AND THE CREDENTIAL IS GONE. The two are
-// separate fields of OriginPut and both are asked; a stored object under a leaked token is refused
-// here with the leak named, never read as clean.
 fn put_admitted(put: OriginPut) -> Bool {
   match put.verdict {
     OriginPutStep { delivery: d } => put_is_clean(put: put) && origin_put_outcome_admitted(d: d)
@@ -206,37 +169,6 @@ fn roundtrip() -> ProcessExit {
   }
 }
 
-// THE CANARY ENDING: ONE IDENTIFIED JOB WHOSE PROCESS CONCLUSION FOLLOWS ITS JobPublication.
-//
-// This is the production-consumer conjunct of fabric-M0 commissioned on one path rather than on
-// every required-CI job, and it is the first ending in the corpus whose exit is NOT decided by the
-// phases' exit code: the manifest is PUT at the slot derived from the attempt, fetched back through
-// the self-staging read, the required object is committed and fetched the same way, and
-// gunbc.fabric.fabric_m0_job_ending end_required_job decides the conclusion from the JobPublication the
-// completion authority returns. process_exit_with_credential_custody is the whole exit: on a clean
-// run it IS process_exit_of_job_ending, and a run that left write-credential material on disk
-// exits non-zero naming the leak beside what the publication decided. There is no
-// try-the-gate-then-return-old-success arm, and pending exits non-zero naming the reconciliation.
-//
-// PRECONDITIONS ARE roundtrip's: the WRITE credential must be pinned, or both PUTs refuse at
-// put_origin_object and the ending concludes Failure through PublishFinalizationFailed with the
-// refusal's cause -- a decided refusal, which is the declared state until the write pin lands.
-// Nothing here consults a cache; every reading on the confirming side is the fetch's own.
-//
-// THE OBJECT'S PUT ANSWER IS CONSUMED, NOT DISCARDED. An earlier cut dropped it and let the fetch
-// alone decide, so an UNKNOWN PUT followed by a 404 became required-artifact-absent -- the same
-// 5xx-as-refused arm gunbc.cloudflare.r2_origin_object already classifies as OUTCOME UNKNOWN.
-// gunbc.fabric.fabric_m0_origin_commit commit_object_to_origin folds PUT and fetch together, exactly as
-// the manifest transport does one line below.
-//
-// A LEAKED WRITE CREDENTIAL IS NOT ERASED BY A CONFIRMED FETCH. Both commits carry the token's
-// custody beside their durability verdict, and process_exit_with_credential_custody refuses to exit
-// zero while any residue remains -- a write credential or a fetch's staging directory -- naming the leak and what the publication decided, so neither
-// fact is lost (review 64512 on this PR).
-//
-// THE COMPUTATION IS DECLARED SUCCEEDED because the canary's computation IS the fixture: the two
-// committed files are what the job produced. A real job substitutes its build verdict there and
-// nothing else changes.
 data canary_manifest_path: NonEmptyStr = "dag/test/fixture/fabric_m0_origin_readback/staged_manifest.txt"
 
 data canary_namespace: NonEmptyStr = "probe/fabric-m0-canary/v1/commit"
@@ -270,26 +202,10 @@ fn canary_work() -> Work<NonEmptyStr> {
   )
 }
 
-// The required object's own slot, derived the same way the manifest's is so the two cannot collide
-// and neither is spelled twice.
 fn canary_object_key() -> NonEmptyStr {
   commit_slot_key(namespace: (canary_namespace + "/objects") as CommitNamespace, attempt: canary_attempt as AttemptIdentity)
 }
 
-// THE CANARY'S OUTPUT IS CLASSIFIED AT ITS BOUNDARY AND WRITTEN UNDER A PERMIT. The fixture is
-// what the job produced, so it enters through job_output_bytes as a BuildOutput; the write to the
-// durable origin then needs a DataEffectPermit from admit_data_effect for the DurableOrigin sink on
-// the fleet R2 route. THE PUBLIC MAP IS EMPTY, so from this tree the fold refuses with
-// CategoryUnmapped naming product.data_class public_fabric_map, and the canary exits with that
-// refusal as its reason -- the declared state, not a broken probe, for the same reason roundtrip
-// refuses before its write credential is minted. The data-handling rows are private policy
-// (gunbc-private strategy.data_map); a run with that map supplied through canary_ending_under is
-// what reaches the PUT. Nothing here admits by default.
-//
-// The purpose and recipient are cited declarations: the purpose is the M0 commit contract this
-// canary exercises, and the recipient is the durable origin bucket allocation. The posture handed
-// in is the revision of the public tree's empty map (product.data_class public_fabric_posture),
-// and it is never consulted here, because CategoryUnmapped precedes the posture comparison.
 fn canary_purpose() -> DeclarationRef {
   decl_ref(module_path: "gunbc.fabric.fabric_m0_commit", decl_name: "CommitNamespace")
 }

@@ -59,8 +59,6 @@ import test.fixture.rest_exchange_replay_probe
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// NVIDIA publishes 1792 GB/s for Workstation and Max-Q and 1597 GB/s for Server Edition: two
-// correct figures for three editions, not a disagreement about one card.
 test fn w_workstation_bandwidth_is_1792() -> Bool {
   match gpu_catalog_bandwidth_count(row: nvidia_rtx_pro_6000_workstation_catalog) {
     Present { value: n } => n == 1792000000000
@@ -82,7 +80,6 @@ test fn w_server_bandwidth_is_1597() -> Bool {
   }
 }
 
-// The Hetzner listing names the card as a string; it must resolve to exactly one catalog row.
 test fn w_hetzner_max_q_string_resolves_to_row() -> Bool {
   match hetzner_gex131_listed.workload {
     CpuWithGpu { gpu_description } =>
@@ -155,7 +152,6 @@ fn vast_shape_arch(offer: VastAiOffer, region: ProviderRegionObservation) -> Sha
   }
 }
 
-// Unmet axes of an offered-GPUs shape against a needed-GPUs shape; -1 when either refused to bind.
 fn vast_shape_for(gpus: Int, region: ProviderRegionObservation) -> Shape? {
   vast_shape_arch(offer: vast_offer(gpus: gpus), region: region)
 }
@@ -171,8 +167,6 @@ fn unmet_count(offered_gpus: Int, needed_gpus: Int) -> Int {
   }
 }
 
-// A 1x and a 2x offer of one card are different shapes, and the fabric's own fold tells them apart:
-// a 2x requirement is NOT covered by a 1x offer (RED) and IS covered by a 2x offer (control).
 test fn w_one_gpu_offer_does_not_cover_a_two_gpu_requirement() -> Bool {
   unmet_count(offered_gpus: 1, needed_gpus: 2) == 1
 }
@@ -190,7 +184,6 @@ test fn w_vast_unobserved_region_refuses() -> Bool {
   }
 }
 
-// RED: AMD and an unread gpu_arch refuse (no Cuda runtime is minted for them); nvidia is the control.
 test fn w_vast_non_nvidia_or_unread_arch_refuses() -> Bool {
   match vast_shape_arch(offer: vast_offer_arch(gpus: 2, arch: Present { value: "amd" }), region: a_read_region()) {
     Present { value: _ } => false
@@ -236,8 +229,6 @@ fn observed_region_row() -> DeclarationRef {
   decl_ref(module_path: "test.claim.rtx_pro_6000_catalog_witness", decl_name: "observed_region")
 }
 
-// RED: a pool with no region is an unread location and the region admission refuses at the bind;
-// the same pool with a region is the positive control.
 test fn w_packet_pool_without_region_refuses() -> Bool {
   packet_binds_in(region: packet_ai_pool_region(pool: packet_pool(region: none), region_row: observed_region_row())) == "refused"
     && packet_binds_in(region: packet_ai_pool_region(
@@ -246,7 +237,6 @@ test fn w_packet_pool_without_region_refuses() -> Bool {
     )) == "bound"
 }
 
-// The vendor's storefront row for the product; the tier is what its `allocation` string says.
 fn storefront_for(tier: PacketAiTierFact) -> PacketAiStorefrontProduct? {
   match tier {
     TierWholeCard => Present { value: PacketAiStorefrontProduct { id: "p1", name: "RTX 6000 Pro 96GB", allocation: Present { value: Dedicated }, gpuCount: 2 } }
@@ -282,7 +272,6 @@ fn packet_expected(cents: Int) -> OfferQuote {
   QuotedPerHour(MoneyPerHour { amount: money_amount_micro(count: cents * 10000), currency: Usd })
 }
 
-// RED: pricePerHourCents is per GPU, so a 2-GPU pool's instance costs twice the 1-GPU pool's.
 test fn w_packet_offer_price_scales_with_gpus_per_instance() -> Bool {
   packet_quote(count: CountFixedByPool { gpus_per_instance: 1 }) == packet_expected(cents: 189)
     && packet_quote(count: CountFixedByPool { gpus_per_instance: 2 }) == packet_expected(cents: 378)
@@ -307,7 +296,6 @@ test fn w_packet_pool_with_fixed_count_binds() -> Bool {
   packet_binds(count: CountFixedByPool { gpus_per_instance: 2 }, vram: Present { value: 96 }) == "bound"
 }
 
-// RED: a pool whose GPU count nobody established refuses; it is not assumed to be one.
 test fn w_packet_pool_with_unestablished_count_refuses() -> Bool {
   packet_binds(
     count: CountUnestablished {
@@ -321,7 +309,6 @@ test fn w_packet_product_without_vram_refuses() -> Bool {
   packet_binds(count: CountFixedByPool { gpus_per_instance: 2 }, vram: none) == "refused"
 }
 
-// Workstation datasheet and Server page state 24,064; Max-Q still does not.
 test fn w_cuda_core_standing_is_cited_only_for_server() -> Bool {
   (match rtx_pro_6000_server_cuda_core_standing {
     CitedToAuthority { authority: _ } => true
@@ -341,9 +328,6 @@ test fn w_cuda_core_standing_is_cited_only_for_server() -> Bool {
     })
 }
 
-// Identity join, not a count: every cited figure sits on the row it names (list_cover is both
-// directions, so a citation list attached to no row, or a row figure no list states, is red).
-// Workstation CUDA cores and PCIe endpoint cite the 3519208 datasheet, not the product page.
 fn figure_citation_eq(a: FactCitation, b: FactCitation) -> Bool {
   a.fact == b.fact && a.authority == b.authority
 }
@@ -366,9 +350,6 @@ test fn w_figure_citations_name_their_own_row_fields() -> Bool {
 }
 
 
-// SUPPLIER-NEUTRAL TENANCY NEGOTIATION. Both offers are bound by their own supplier module with no
-// role and no policy (one-second billing quantum on both so the ranking compares rates, not rounding); what separates them is the isolation each OFFER states (Packet from its tier
-// fact, Vast as a whole-device rental) and the price. The requirement, not the supplier, decides.
 fn packet_offer(tier: PacketAiTierFact) -> SupplierOffer<NonEmptyStr>? {
   match bind_packet_ai_offer(
     storefront: storefront_for(tier: tier),
@@ -420,7 +401,6 @@ fn candidate_of(offer: SupplierOffer<NonEmptyStr>) -> List<CandidateOffer<NonEmp
   )
 }
 
-// The winner's offer key under the requirement, or "none".
 fn winner_key(packet: SupplierOffer<NonEmptyStr>, vast: SupplierOffer<NonEmptyStr>, isolation: IsolationProfile) -> String {
   match first(ranked(
     requirements: requirement_with(offer: vast, isolation: isolation),
@@ -450,24 +430,18 @@ fn sharing_tolerated() -> IsolationProfile {
   IsolationProfile { guarantees: [] }
 }
 
-// RED: a qualification-shaped requirement (dedicated device) excludes the shared Packet offer BEFORE
-// ranking even though it is the CHEAPER one (378c vs 4.00 USD/h), so the dearer dedicated Vast offer wins.
 test fn w_dedicated_requirement_excludes_shared_packet_before_cost() -> Bool {
   tenancy_winner(packet_tier: TierShared, vast_rate_micro: 4000000, isolation: dedicated_tenancy()) == "vast-offer-1"
 }
 
-// A pool whose tier nobody established does not provide dedicated tenancy either.
 test fn w_dedicated_requirement_excludes_unestablished_tier() -> Bool {
   tenancy_winner(packet_tier: TierNotEstablished, vast_rate_micro: 4000000, isolation: dedicated_tenancy()) == "vast-offer-1"
 }
 
-// CONTROL: a whole-card Packet pool provides DedicatedDevice, so both are admitted and cost ranks.
 test fn w_dedicated_requirement_admits_whole_card_packet_and_ranks_by_cost() -> Bool {
   tenancy_winner(packet_tier: TierWholeCard, vast_rate_micro: 4000000, isolation: dedicated_tenancy()) == "RTX 6000 Pro 96GB"
 }
 
-// CONTROL: a requirement that tolerates sharing admits both and ranks by cost: cheaper Packet wins,
-// and when Vast is the cheaper one it wins instead.
 test fn w_sharing_tolerant_requirement_ranks_both_by_cost() -> Bool {
   tenancy_winner(packet_tier: TierShared, vast_rate_micro: 4000000, isolation: sharing_tolerated()) == "RTX 6000 Pro 96GB"
     && tenancy_winner(packet_tier: TierShared, vast_rate_micro: 1000000, isolation: sharing_tolerated()) == "vast-offer-1"
@@ -488,14 +462,12 @@ fn vast_provides_dedicated(bid: Bool?) -> Bool {
   }
 }
 
-// RED: an interruptible (bid) or unread-is_bid Vast offer provides no dedicated tenancy; on-demand does.
 test fn w_vast_dedicated_only_when_observed_on_demand() -> Bool {
   vast_provides_dedicated(bid: Present { value: false })
     && !vast_provides_dedicated(bid: Present { value: true })
     && !vast_provides_dedicated(bid: none)
 }
 
-// RED: a storefront row naming another product, or an unrecognised allocation, is not an established tier.
 test fn w_packet_tier_is_read_from_the_wire_or_unestablished() -> Bool {
   let product = packet_product(vram: Present { value: 96 })
   let other = PacketAiStorefrontProduct { id: "p2", name: "other", allocation: Present { value: Dedicated }, gpuCount: 2 }
@@ -512,8 +484,6 @@ fn is_not_observed(f: UnexpressedSupplyFact) -> Bool {
   }
 }
 
-// IsolationNotObserved means nobody looked: an observed is_bid (on-demand OR bid) carries none, and
-// only the unread arm carries it.
 test fn w_vast_isolation_not_observed_only_when_is_bid_unread() -> Bool {
   (vast_ai_unexpressed(offer: vast_offer_bid(bid: Present { value: false })).any(is_not_observed) == false)
     && (vast_ai_unexpressed(offer: vast_offer_bid(bid: Present { value: true })).any(is_not_observed) == false)
@@ -527,10 +497,6 @@ test fn w_packet_isolation_not_observed_only_when_tier_unestablished() -> Bool {
 }
 
 
-// RESPONSE REPLAY ACROSS THE WIRE BOUNDARY: a recorded dash.packet.ai /api/products body is decoded by
-// the type-directed REST decode (the probe op carries ListProducts' output shape and response type), the
-// decoded row reaches packet_ai_tier and the bind, and the offer provides DedicatedDevice. The hand-built
-// storefront rows above skip this boundary; this is its inhabitance claim.
 data replay_store: String = "packet-storefront"
 
 fn storefront_frame(body: String) -> WitnessEvaluationFrame<Unit> {
@@ -612,13 +578,11 @@ test fn w_recorded_dedicated_body_reaches_dedicated_device() -> Bool {
   replayed_tier_isolation_dedicated(body: storefront_body(allocation: "\"dedicated\""))
 }
 
-// RED: dynamic is shared (no DedicatedDevice); null is unread (none); both ANSWER and give no dedicated.
 test fn w_recorded_dynamic_and_null_bodies_do_not_provide_dedicated() -> Bool {
   (replayed_tier_isolation_dedicated(body: storefront_body(allocation: "\"dynamic\"")) == false)
     && (replayed_tier_isolation_dedicated(body: storefront_body(allocation: "null")) == false)
 }
 
-// RED: a case variant or unknown word refuses the decode at the located field; it is never a default arm.
 test fn w_recorded_case_variant_or_unknown_allocation_refuses_decode() -> Bool {
   replay_refuses_at_allocation(body: storefront_body(allocation: "\"Dedicated\""))
     && replay_refuses_at_allocation(body: storefront_body(allocation: "\"DEDICATED\""))

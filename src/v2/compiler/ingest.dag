@@ -323,12 +323,6 @@ fn parse_tree_to_emitted_node(parse_tree: ParseTree, source_model: TargetModel) 
   )
 }
 
-// The bridge infers the emitted node directly: it never passed through resolve, so it is
-// supplied with an index that holds no declarations (a declaration lookup through it finds
-// nothing and refuses, never fabricates one). The modifier channel covers no modules: this
-// CoreNode is not a `.dag` declaration population (no sole_constructor type to seal). A
-// construct-shaped node would refuse modifiers_unreadable; enrolled fixtures are
-// anonymous_signature_arrow and never consult the wall.
 fn parse_tree_to_target_model_bridge(parse_tree: ParseTree, source_model: TargetModel) -> Outcome<CoreNode> {
   bind_outcome(
     o: parse_tree_to_emitted_node(parse_tree: parse_tree, source_model: source_model),
@@ -346,9 +340,6 @@ fn parse_tree_to_target_model_bridge(parse_tree: ParseTree, source_model: Target
   )
 }
 
-// Not resolved either (neutralized from the bridge's core): no declarations indexed, and
-// the same covering-no-modules channel as the bridge. Foreign-language trees have no `.dag`
-// type declarations to seal.
 fn cross_language_compile(
   parse_tree: ParseTree,
   source_model: TargetModel,

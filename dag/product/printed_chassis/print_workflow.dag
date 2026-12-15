@@ -36,14 +36,9 @@ import product.printed_chassis.printable_assembly_selection { select_printable_a
 import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
 
 
-// A single invocation prepares every requested plate and writes one receipt. It starts nothing:
-// gunbc.fleet.printer_actuation is the only start authority.
 type PreparedPlate {path:String,digest:Sha256Digest,attempt:String}
 type PreparedQueue {printer:PhysicalAssetIdentity,version:NonEmptyStr,plates:List<PreparedPlate>}
 type QueuePrepared = QueueReadyForApproval {queue:PreparedQueue} | QueuePreparationRefused {reason:String}
-// Plan shape (unique printers and attempts, numeric versions) is product.printed_chassis.print_batch_plan
-// parse_plan's, and each plate's digest is typed; this checks only that the printer is known and
-// every plate has a working path.
 fn queue_valid(queue:PreparedQueue) -> Bool {
  (match select_printer(name:queue.printer as String) {PrinterSelected {printer:_}=>true PrinterSelectionRefused=>false}) &&
  all(queue.plates,p=>p.path!="")
@@ -53,13 +48,6 @@ fn plate_path(output:String,printer:PrinterSpec,plate:PlateSpec) -> String {
  let key=serialize_json(v:json_array(elements:[json_string(s:printer.printer as String),json_string(s:plate.attempt)]))
  join([output,"/",sha256_hex(message:bytes_octets(b:utf8_encode_bytes(s:key))) as String,".3mf"],"")
 }
-// PREPARATION IS RECOMPUTED, NOT CACHED. A prepared plate is identified by the sha256 of its bytes,
-// read back from the sliced archive; its path is a locator re-hashed by every consumer. No store or
-// preparation key sits beside std.materialization_provider: by the materialization ladder (
-// gunbc.design_argument::demand_before_materialization) a cache answers a reuse obligation, and prints are rare, take minutes to prepare and
-// share no preparation across requests, so there is none. A recurring, measured reuse is the trigger
-// to key preparation as a std.materialization_provider ArtifactRequest and serve it from the local
-// materialization store, not to grow a second one here.
 fn prepare_plate(runtime:PrintRuntimeReady,path:String,plan:PlatePreparation,output:String,appimage:String,profiles:StagedProfiles) -> Sha256Digest? {
  match prepare(runtime:runtime,cad:concat(output,"/cad"),plan:plan,output:path,appimage:appimage,profiles:profiles) {
   ExitFailure {code:_,reason:_}=>none
@@ -68,7 +56,6 @@ fn prepare_plate(runtime:PrintRuntimeReady,path:String,plan:PlatePreparation,out
   }
  }
 }
-// The project digest a kernel receipt (a plate's readback, a join) reports for the archive it wrote.
 fn receipt_digest(path:String) -> Sha256Digest? {
  let read=Filesystem.Read(path:path)
  if read.success {match parse_json_document(s:read.content) {JsonDocumentParsed {value:v}=>match json_field_string(obj:v,key:"project_sha256") {FieldRead {value:d}=>sha256_hex_digest(hex:d) FieldAbsent=>none FieldMalformed {cause:_}=>none} JsonDocumentUnreadable {gap:_}=>none}} else {none}
@@ -112,17 +99,6 @@ fn run_staged(plan_text:String,staging:PreparedBundleStaging,recipe:String,sourc
  match prepared_bundle_publish(staging:staging,inputs:inputs) {PreparedPublished=>ExitSuccess PreparedPublishRefused {cause:c}=>exit_failure(reason:c)}
 }
 
-// THE PLATES OF ONE PRINT REQUEST (gunbc.fleet.print_converge). A plate plan names only objects,
-// placements, orientation and support policy; the recipe is the machine and process, and the printer
-// belongs to the request, so nothing here names a physical printer or a credential.
-// SEVERAL PLATES ARE ONE JOB ONLY WHEN THE RECIPE SWAPS THE PLATE BETWEEN THEM: every plate is prepared
-// and read back alone exactly as a one-plate request is, then join_prepared puts their G-code end to end
-// in one archive. Without the swap the second plate would print onto the first, so any other recipe refuses.
-// THE REQUEST PASS OBSERVES THE RUNTIME; IT DOES NOT PROVISION IT. It runs as the CI job user, which
-// holds no apt or root grant, so a package install from here could only refuse (and the package
-// route is SSH as a login principal the job user is not). observe_print_runtime below reads the OS,
-// packages, CAD interpreter and pinned slicer on this host and refuses naming what is missing;
-// provisioning stays the explicit converge_runtime / provision_and_run route.
 type RequestPlatePreparation = RequestPlatePrepared {artifact:Sha256Digest,path:String} | RequestPlateRefused {cause:String}
 type RequestedPlate {name:NonEmptyStr,plan_file:String}
 type PlannedPlate {name:NonEmptyStr,plan:PlatePreparation}
@@ -186,10 +162,6 @@ fn prepare_request_plates(plates:List<RequestedPlate>,output:String,recipe:Strin
  }
 }
 
-// Explicit dependency-provisioning phase. Preparation only observes; callers
-// request convergence through this same workflow root when the host needs setup.
-// Host packages first (the CAD interpreter links against them), then the CAD environment;
-// a refusal at either stops here.
 fn converge_runtime(receipt:String) -> ProcessExit {
  match converge(receipt:receipt) {
   ExitSuccess=>converge_cad_runtime(tree:host_state_tree(),receipt:concat(receipt,".cad"))
@@ -197,9 +169,6 @@ fn converge_runtime(receipt:String) -> ProcessExit {
  }
 }
 
-// Explicitly requested provisioning followed by ordinary preparation.
-// This composes the existing phases in one invocation; the default run remains
-// observe-only with respect to host packages. A convergence refusal stops here.
 fn provision_and_run(plan_file:String,recipe:String,source_revision:String,root:String) -> ProcessExit {
  let runtime_host=os.Hostname.ReadShort()
  if !runtime_host.success || trim(s:runtime_host.value)!=(printer_lan_host_identity() as String) {return exit_failure(reason:"Provision-and-prepare must run on the modeled printer LAN host")}
@@ -215,11 +184,6 @@ fn provision_and_run(plan_file:String,recipe:String,source_revision:String,root:
 }
 
 
-// Preparation is the revision authority. No operator-authored revision labels are admitted.
-// THE ROOT IS READ BACK, NEVER RE-ASSERTED, and from the same bytes the slots were verified against
-// (preparation_identity read_prepared_assembly). The durable inventory is still the cassette's own
-// store and schema (assembly_inventory_store, gunbc.cassette-inventory.v2), so every other root
-// refuses here until that store is keyed by root.
 type InventoryRoot = InventoryRootReady {parts:List<AssemblyPart>,bindings:List<PreparedSlot>} | InventoryRootRefused
 fn inventory_root(plan_file:String) -> InventoryRoot {
  let plan=Filesystem.Read(path:plan_file)
@@ -253,7 +217,6 @@ fn cassette_inventory_root(parts:List<AssemblyPart>,bindings:List<PreparedSlot>)
 }
 fn preparation_refused() -> CliWireResponse {CliWirePrintable {bytes:"Prepared projects, CAD binding or assembly membership refused",exit:exit_failure(reason:"Preparation identity refused")}}
 
-// Shadow reconciliation consumes an independent inventory capture and verified preparation.
 fn plan_remaining(inventory_file:String,plan_file:String) -> CliWireResponse {
  match inventory_root(plan_file:plan_file) {
   InventoryRootRefused=>preparation_refused()
@@ -261,7 +224,6 @@ fn plan_remaining(inventory_file:String,plan_file:String) -> CliWireResponse {
  }
 }
 
-// Explicit inventory import initializes once; subsequent changes are fenced transitions.
 fn inventory_initialize(capture_file:String) -> ProcessExit {
  let read=Filesystem.Read(path:capture_file)
  if !read.success {return exit_failure(reason:"Inventory capture unreadable")}
@@ -280,7 +242,6 @@ fn record_inspection(plan_file:String,baseline:String,receipt:String,slot:String
  }
 }
 
-// Reservations consume generated, byte-verified queues. This verb sends no start command.
 fn reserve_plan(plan_file:String,baseline:String,receipt:String) -> ProcessExit {
  let bindings=match inventory_root(plan_file:plan_file) {InventoryRootReady {parts:_,bindings:b}=>b InventoryRootRefused=>return exit_failure(reason:"Preparation identity refused")}
  let requests=map(bindings,b=>PartReservation {part:RequiredPart {slot:b.slot,revision:Present {value:b.revision}},attempt:b.attempt})

@@ -13,8 +13,6 @@ import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
 import std.process { ExitSuccess, exit_failure }
 
 
-// One desired slot per placed printed occurrence, never per interface demand.
-// Revision is an immutable geometry/process identity supplied by the preparation root.
 type RequiredPart { slot: String, revision: PreparedRevision? }
 type InspectionEvidence { reference:String, observed_at:Timestamp }
 type PartObservation = PartAccepted { physical_item: String, attempt: String, evidence: InspectionEvidence }
@@ -23,7 +21,6 @@ type PartObservation = PartAccepted { physical_item: String, attempt: String, ev
  | PartAwaitingInspection { physical_item: String, attempt: String }
 type InventoryEntry { slot: String, revision: PreparedRevision, state: PartObservation }
 type RejectedPhysicalItem {slot:String,revision:PreparedRevision,physical_item:String,attempt:String,evidence:InspectionEvidence}
-// Coverage describes an independent inventory capture. An unread inventory is not empty.
 type InventoryReadRefusal = InventoryUnread { reason: String }
 type InventoryObservation = InventoryCaptured { snapshot: String, covered_slots: List<String>, entries: List<InventoryEntry>, retired_rejections:List<RejectedPhysicalItem> }
 type InventoryDeviation = MissingPart { part: RequiredPart } | RejectedPart { part: RequiredPart, evidence: InspectionEvidence }
@@ -95,7 +92,6 @@ fn assess_inventory(desired: List<RequiredPart>, observed: InventoryObservation)
  }
 }
 
-// Review exports desired occurrences only. No physical snapshot is fabricated from CAD.
 fn desired_inventory_json(parts: List<AssemblyPart>, bindings:List<PreparedSlot>) -> JsonValue {
  json_object(members: [json_kv(key: "standing", value: json_string(s: "desired-only; independent inventory capture required")), json_kv(key: "parts", value: json_array(elements: map(required_printed_parts(parts:parts,bindings:bindings), p => json_object(members: [json_kv(key: "slot", value: json_string(s: p.slot)), json_kv(key: "revision", value: optional_revision_json(r:p.revision))]))))])
 }
@@ -133,8 +129,6 @@ fn decode_inventory(text:String) -> InventoryObservation? {
  Present {value:InventoryCaptured {snapshot:snapshot,covered_slots:covered,entries:flat_map(entries,x=>match x {Present {value:e}=>[e] Absent=>[]}),retired_rejections:flat_map(old,r=>match r {Present {value:e}=>[e] Absent=>[]})}}
 }
 
-// The observer reads the entire supplied capture; neither desired membership nor revision
-// shapes this read. This file is an inspection import, not the durable reservation store.
 fn observe_inventory(path:String, request:Bool) -> ObservationAttempt<InventoryObservation,InventoryReadRefusal> {
  let read=Filesystem.Read(path:path)
  inventory_read_result(success:read.success,text:read.content)
@@ -180,8 +174,6 @@ fn inventory_report(parts:List<AssemblyPart>,bindings:List<PreparedSlot>,path:St
  }
 }
 
-// A single transition reserves the entire requested set. Store publication must CAS the
-// complete returned capture; publishing entries independently would permit partial wins.
 type PartReservation {part:RequiredPart,attempt:String}
 type InventoryMutation = ReserveParts { baseline:String, next_snapshot:String, reservations:List<PartReservation> }
  | InspectPart { baseline:String, next_snapshot:String, part:RequiredPart, attempt:String, physical_item:String, evidence:InspectionEvidence, accepted:Bool }

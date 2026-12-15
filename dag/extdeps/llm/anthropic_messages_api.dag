@@ -23,14 +23,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// THE SUBJECT IS THE SPECIFICATION, NOT THE COMPANY THAT PUBLISHES IT. The messages/tool-use wire
-// shape is a shared standard with more than one independently governed implementation, so under
-// gunbc.design_argument::single_authority's external-upstream-decomposition rule it gets its own module and each
-// implementation cites it — the extdeps.whatwg.html_navigation position, not the
-// extdeps.browser.chromium one. It keeps the publisher's real names because section 3 forbids
-// coining a neutral second name for a concept that already has one; extdeps.llm.anthropic keeps
-// only what is a fact about the API PRODUCT (its model roster), and extdeps.ollama.api declares its
-// own conformance against this module rather than restating the shape.
 data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   subject: ExternalSubjectRef {
     declaration: DeclarationRef {
@@ -56,9 +48,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   ]
 }
 
-// THE SPECIFICATION'S OWN VERSION AXIS, which is what makes this a citable standard rather than a
-// snapshot: the revision is selected by a request header, so it is a fact about the spec and not
-// about any one implementation.
 type AnthropicApiVersion {
   version: String
   header: String
@@ -69,38 +58,10 @@ data current_api_version: AnthropicApiVersion = {
   header: "anthropic-version"
 }
 
-// AN ACCEPTED-AND-IGNORED PARAMETER IS WORSE THAN A REFUSED ONE, BECAUSE IT LOOKS LIKE A CONTROL
-// AND IS NOT. That is why this axis exists and why it is here rather than in a plan document. The
-// publisher selects a spec revision with the version header; an implementation may instead accept
-// the header and disregard it, and upstream says so in its own words. A request that is accepted
-// is then NOT evidence that the revision asked for is the revision served -- the caller believes it
-// has pinned something, the send succeeds, and nothing anywhere refuses. Silent success against an
-// inert control is the fail-open shape gunbc.design_argument::fail_closed forbids, arriving through a parameter
-// rather than through a failure arm.
-//
-// SO THE AXIS IS A COPRODUCT AND EVERY CONFORMANCE ROW MUST STATE ITS ARM. Modeling it as one Bool,
-// or leaving it off the carrier and writing it in prose somewhere, would put the caller back where
-// it started: believing the header did something. The same class has been observed independently on
-// this fleet for other accepted-but-inert request fields, so it is a pattern to model rather than a
-// quirk of one product.
-//
-// It carries NO Bool accessor, deliberately. A predicate answering "is the header honored?" would
-// re-collapse the arm a caller has to branch on to the same one bit this coproduct exists to
-// replace, and a third arm would silently pick a side of it. Consumers match.
 type MessagesApiVersionBinding
   = VersionHeaderSelectsRevision {}
   | VersionHeaderAcceptedUnused {}
 
-// The carrier by which an IMPLEMENTATION declares that it serves this specification. It is
-// deliberately product-agnostic: this module names no implementation, enumerates no product and
-// dispatches among no authorities — each implementation module declares its own row, pointing
-// symbolically at the declaration of its own that serves the spec, and citing its own upstream for
-// that claim. Carrying a roster here instead would be the enumerate-concrete-products violation the
-// external-upstream-decomposition rule names.
-//
-// The request path is NOT a field: each implementation already owns its own endpoint authority
-// (extdeps.ollama.api ollama_endpoint_path, extdeps.llm.anthropic_rest's transport row), and a path
-// restated here would be a second authority for it.
 type MessagesApiImplementation {
   implementation: ExternalSubjectRef
   spec_version: AnthropicApiVersion

@@ -1,9 +1,4 @@
 module test.claim.live_deploy.release_pair_deliver_cli_witness
-// WITNESS for the PR-2a decode fns. Each injects a ProcessOutcome (the shape the admissible command seam,
-// run_shell_command_capture over LocalExec, produces) and asserts the typed observation it decodes to. These are the
-// fail-closed guarantees: a refusal or an empty observation NEVER becomes a head, a run, a fetched pack, or a verdict.
-// (The effectful entry that PRODUCES these ProcessOutcomes runs the unit's own delivery at deploy; the argv builders
-// are consumed there — this step witnesses the decoding that decision depends on.)
 
 import std.types { String, NonEmptyStr, CommitSha, List }
 import extdeps.git.object_store { git_object_id_from_untagged_hex, git_object_id_wire_hex }
@@ -46,16 +41,11 @@ import gunbc.live_deploy.deployed_tree_observation {
 }
 
 data head_hex: NonEmptyStr = "0123456789abcdef0123456789abcdef01234567"
-// A DIFFERENT valid 40-hex revision, for the red control: a placed tree sitting on it is NOT converged with head_hex.
 data other_head_hex: NonEmptyStr = "9923456789abcdef0123456789abcdef01234567"
 data sha_hex: NonEmptyStr = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
-// The real shape `sha256sum <path>` prints on stdout: "<64hex>  <path>". The digest binding must take the first field,
-// not the whole line, so the fold's member path built from the digest is the bare hex, not a path-bearing string.
 data pack_dir_str: String = "/opt/gunbc/releases/incoming-release-bins/0123456789abcdef0123456789abcdef01234567"
 data member_src_str: String = "/opt/gunbc/releases/incoming-release-bins/0123456789abcdef0123456789abcdef01234567/target/release/gunbc"
 data source_dir_str: String = "/opt/gunbc/releases/releases/0123456789abcdef0123456789abcdef01234567/source"
-// THE MANIFEST AS THE PRODUCER WROTE IT: the first three records of the release-bins manifest of fleet-converge run
-// 45087227390 (main b6915594), verbatim -- `sha256sum` lines, the compiler binary among the other roster members.
 data real_manifest_gunbc_hex: String = "1747a6e72995d9560efa1214481119806e4dacf03da26d896f8c9c6847538189"
 data real_manifest_head: String = "8b5209edd60854beb07539c609895c819da2ba8b3c6d81f3d8a5b4b3ff5275a6  claim_executor\n1747a6e72995d9560efa1214481119806e4dacf03da26d896f8c9c6847538189  gunbc\n632e3c6ab7608f4b6b61963783bcff10ff3888e9410004666a61a907dd4a394b  claim_batch\n"
 
@@ -83,7 +73,6 @@ fn consumer_refused(name: String) -> PackVerify {
   )
 }
 
-// A clean head observation decodes to Present, naming the exact head printed.
 test fn witness_decode_head_present_names_the_head() -> Bool {
   match release_pair_decode_head(ProcessOutputPresent { text: head_hex as String }) {
     Present { value: v } => (v as String) == (head_hex as String)
@@ -91,7 +80,6 @@ test fn witness_decode_head_present_names_the_head() -> Bool {
   }
 }
 
-// A failed git rev-parse is NOT a head: a refusal decodes to none (keep last good, do not even try to deliver).
 test fn witness_decode_head_refused_is_none() -> Bool {
   match release_pair_decode_head(ProcessRefused { exit_code: 128, stderr: "fatal: not a git repository" }) {
     none => true
@@ -99,10 +87,6 @@ test fn witness_decode_head_refused_is_none() -> Bool {
   }
 }
 
-// Discovery that COULD NOT RUN (ProcessRefused: auth expired / network / rate limit) is a DECLARED refusal, NOT a
-// benign wait and NOT a fabricated run id — the timer must surface it (review 96216), so an expired gh token cannot
-// make every tick exit green and silently stop tracking main. An exit-0 artifact query that printed nothing is an
-// OBSERVED empty set (nothing built), which the selection turns into the benign wait below.
 test fn witness_built_runs_refused_is_discovery_refused() -> Bool {
   let refused = match release_pair_decode_built_runs(outcome: ProcessRefused { exit_code: 1, stderr: "gh: auth expired" }) {
     BuiltRunsRefused { reason } => (reason as String) == (release_pair_run_discovery_refused_reason as String)
@@ -115,7 +99,6 @@ test fn witness_built_runs_refused_is_discovery_refused() -> Bool {
   refused && empty
 }
 
-// An ancestry listing that could not be read, or printed nothing, refuses: the head itself must be listed.
 test fn witness_ancestry_unobserved_refuses() -> Bool {
   let refused = match release_pair_decode_ancestry(outcome: ProcessRefused { exit_code: 1, stderr: "gh: 502" }) {
     AncestryRefused { reason } => (reason as String) == (release_pair_ancestry_unobserved_reason as String)
@@ -128,8 +111,6 @@ test fn witness_ancestry_unobserved_refuses() -> Bool {
   refused && empty
 }
 
-// The serve member's digest is the one its manifest DECLARES, read from a manifest shaped as the producer writes it:
-// PackPresent binds the compiler binary's record (not a neighbour's), the pack dir, and the promoted member path.
 test fn witness_pack_fetch_binds_the_manifest_digest_of_the_serve_member() -> Bool {
   match release_pair_pack_fetch(fetch_outcome: ProcessOutputAbsent, manifest_read: manifest_read(text: real_manifest_head), pack_dir: pack_dir_str, member_src: member_src_str) {
     PackPresent { sha256: d, pack_dir: pd, binary_source: bs } =>
@@ -138,13 +119,6 @@ test fn witness_pack_fetch_binds_the_manifest_digest_of_the_serve_member() -> Bo
   }
 }
 
-// A download that refused is PackAbsent with the fetch's own reason, whatever the manifest says.
-// THE CANDIDATE CONSTRUCTION, CLAIMED PURE (M8's discriminator): with the delivered pack's manifest
-// verdict supplied as DATA, the ordinary interrupted state — selector naming this deployment's locus,
-// the delivered pack binding the revision — is a RecoveryTarget carrying the MANIFEST's digest and the
-// pack's serve member; it is never declined. A pack that does not bind the revision is declined with
-// the fold's own reason. The M8 mutation (the candidate declining its own interrupted state) flips this
-// claim from HELD to DID-NOT-HOLD; the executing claims around the same continuation stay enrolled.
 test fn witness_recovery_candidate_from_pack_verdict_arms() -> Bool {
   let bound = release_pair_recovery_candidate_from_pack_verdict(
     head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as CommitSha,
@@ -178,35 +152,27 @@ test fn witness_pack_fetch_refused_is_absent() -> Bool {
     == (release_pair_fetch_refused_reason as String)
 }
 
-// A manifest that cannot be read is its own refusal, not a digest problem.
 test fn witness_pack_fetch_manifest_unreadable_refuses() -> Bool {
   fetch_absent_reason(f: release_pair_pack_fetch(fetch_outcome: ProcessOutputAbsent, manifest_read: FilesystemReadRefused { error: "No such file or directory" }, pack_dir: pack_dir_str, member_src: member_src_str))
     == (release_pair_manifest_unreadable_reason as String)
 }
 
-// The serve member must be named EXACTLY ONCE, by its exact name. RED for the pre-fix consumer: a manifest naming only
-// "gunbc_serve" (the member the old consumer looked for, which the producer never packs) and one naming "gunbc" twice
-// both refuse; a near name never matches.
 test fn witness_pack_fetch_manifest_without_the_serve_member_refuses() -> Bool {
   let only_old_name = fetch_absent_reason(f: release_pair_pack_fetch(fetch_outcome: ProcessOutputAbsent, manifest_read: manifest_read(text: "1747a6e72995d9560efa1214481119806e4dacf03da26d896f8c9c6847538189  gunbc_serve\n"), pack_dir: pack_dir_str, member_src: member_src_str))
   let twice = fetch_absent_reason(f: release_pair_pack_fetch(fetch_outcome: ProcessOutputAbsent, manifest_read: manifest_read(text: join([real_manifest_head, real_manifest_gunbc_hex, "  gunbc\n"], "")), pack_dir: pack_dir_str, member_src: member_src_str))
   only_old_name == (release_pair_manifest_member_missing_reason as String) && twice == (release_pair_manifest_member_missing_reason as String)
 }
 
-// A record whose digest is not 64 lowercase hex is NOT a pack: the lower_hex_64 gate refuses it.
 test fn witness_pack_fetch_rejects_non_hex_digest() -> Bool {
   fetch_absent_reason(f: release_pair_pack_fetch(fetch_outcome: ProcessOutputAbsent, manifest_read: manifest_read(text: "not-a-digest  gunbc\n"), pack_dir: pack_dir_str, member_src: member_src_str))
     == (release_pair_digest_unreadable_reason as String)
 }
 
-// The placement source is the PROMOTED compiler binary under the per-revision pack dir, never a path inside the
-// archive and never the "gunbc_serve" member the producer does not pack.
 test fn witness_the_serve_member_is_the_promoted_compiler_binary() -> Bool {
   release_pair_incoming_serve_source(base_root: "/opt/gunbc/releases", revision: head_hex as String) == member_src_str
     && release_pair_source_dir(base_root: "/opt/gunbc/releases", revision: head_hex as CommitSha) == source_dir_str
 }
 
-// The lab consumer exiting 0 is VerifiedOn the pack AND the source tree it was run on.
 test fn witness_pack_verify_clean_is_verified_on() -> Bool {
   match release_pair_pack_verify(verify_run: ProcessRan { observation: process_observation(exit_code: 0, stdout: "release-bins: lab pack verified and promoted\n", stderr: "") }, pack_dir: pack_dir_str, source_dir: source_dir_str) {
     VerifiedOn { pack_dir: p, source_dir: sd } => (p as String) == pack_dir_str && (sd as String) == source_dir_str
@@ -214,8 +180,6 @@ test fn witness_pack_verify_clean_is_verified_on() -> Bool {
   }
 }
 
-// Each refusal the consumer NAMES is carried as its own reason: a tampered member, a pack keyed on another tree and a
-// pack missing a member are three different verdicts, never one shared "refused".
 test fn witness_pack_verify_carries_the_consumers_refusal_name() -> Bool {
   let tampered = verify_reason(v: consumer_refused(name: "MemberDigestMismatch"))
   let other_tree = verify_reason(v: consumer_refused(name: "ConsumerSourceTreeMismatch"))
@@ -226,16 +190,12 @@ test fn witness_pack_verify_carries_the_consumers_refusal_name() -> Bool {
     && tampered != other_tree && other_tree != missing && tampered != missing
 }
 
-// A failure that names nothing, and a consumer that never started, are refusals too -- never VerifiedOn.
 test fn witness_pack_verify_unnamed_or_unstarted_is_refused() -> Bool {
   let unnamed = verify_reason(v: release_pair_pack_verify(verify_run: ProcessRan { observation: process_observation(exit_code: 2, stdout: "", stderr: "bash: syntax error") }, pack_dir: pack_dir_str, source_dir: source_dir_str))
   let unstarted = verify_reason(v: release_pair_pack_verify(verify_run: ProcessNotSpawned { program: "bash" as NonEmptyStr, cause: "not found" as NonEmptyStr }, pack_dir: pack_dir_str, source_dir: source_dir_str))
   unnamed == (release_pair_verdict_refused_reason as String) && unstarted == (release_pair_verdict_not_run_reason as String)
 }
 
-// Serving-map witnesses. The OBSERVED bound tree revision must flow to the fold as RevisionBoundAtEmission
-// carrying the same hex (via the single GitObjectId->hex authority), so keep-last-good protects the revision
-// actually deployed. head_hex is the 40-hex sha1 fixture; git_object_id_from_untagged_hex/wire_hex round-trip it.
 fn srv_surface() -> Fnv1a64Structural { Fnv1a64Structural { digest: "0123456789abcdef" as NonEmptyStr } }
 
 test fn witness_serving_bound_carries_tree_revision_hex() -> Bool {
@@ -250,8 +210,6 @@ test fn witness_serving_bound_carries_tree_revision_hex() -> Bool {
   }
 }
 
-// Unobserved binding is a REFUSAL in its own right (review 96348), never a usable binding and never a benign
-// RevisionNotInstalled the fold would read as "proceed to a fresh fetch" (gunbc.design_argument::fail_closed).
 test fn witness_serving_unobserved_is_poison() -> Bool {
   match release_pair_deliver_serving(ReleaseBindingUnobserved { cause: "no deployed tree" }) {
     ServingRefused { reason: why } => (why as String) == (release_pair_serving_poison_reason as String)
@@ -259,8 +217,6 @@ test fn witness_serving_unobserved_is_poison() -> Bool {
   }
 }
 
-// A drifted (mixed) binding is likewise a REFUSAL: the bound arm must never be fabricated from a mixed tree.
-// Discriminating control for the bound-arm mapping above.
 test fn witness_serving_mixed_is_poison() -> Bool {
   match git_object_id_from_untagged_hex(hex: head_hex as String) {
     Absent => false
@@ -272,14 +228,6 @@ test fn witness_serving_mixed_is_poison() -> Bool {
   }
 }
 
-// The benign-vs-refusal split is NOT witnessed here: it moved to the typed DeliveryPlan arms
-// (PlanWaits vs PlanKeepsLastGood) and is witnessed against the real producer release_pair_install_plan in
-// release_pair_delivery_plan_witness, and the steady-state short-circuit is witnessed just below via the fold's pure
-// release_pair_converged_noop route. The old string classifier this witness exercised is gone (review 96225).
-
-// The built-run decode reads BOTH sides off each line: the run id (download target) and the run's head_sha (the
-// binary-side observation). One line without the tab separator, or with a third field, refuses the WHOLE observation
-// (fail-closed), never drops it and selects among the rest.
 test fn witness_built_runs_split_run_id_and_head_sha() -> Bool {
   let ok = match release_pair_decode_built_runs(outcome: ProcessOutputPresent { text: "44015305678\t1234567890abcdef1234567890abcdef12345678" }) {
     BuiltRunsObserved { runs } => match first(l: runs) {
@@ -299,8 +247,6 @@ test fn witness_built_runs_split_run_id_and_head_sha() -> Bool {
   if ok { if no_tab { three_fields } else { false } } else { false }
 }
 
-// THE NEWEST BUILT ANCESTOR (gunbc.design_ruling::lab_tracks_main_lab_dev_retired_2026_11_22). Supplied values: a
-// head H with no pack, its parent P1 with no pack, its grandparent P2 with a pack, and an older P3 with a pack.
 data anc_head: String = "1111111111111111111111111111111111111111"
 data anc_p1: String = "2222222222222222222222222222222222222222"
 data anc_p2: String = "3333333333333333333333333333333333333333"
@@ -323,22 +269,17 @@ fn anc_chosen(lookup: ReleasePairRunLookup) -> String {
   }
 }
 
-// RED CONTROL 1: a head with no run, above an ancestor that has one, delivers that ancestor, and the NEWEST one:
-// P2 is chosen over P3 even though P3's artifact is listed first (artifact order is not commit order).
 test fn witness_head_without_a_run_delivers_the_newest_built_ancestor() -> Bool {
   let built = anc_built(lines: [join(["903\t", anc_p3], ""), join(["902\t", anc_p2], "")])
   anc_chosen(lookup: release_pair_select_built_ancestor(head: anc_head as NonEmptyStr, ancestry: anc_listing(), built: built))
     == join(["902@", anc_p2], "")
 }
 
-// RED CONTROL 2: no built ancestor in the window is the benign wait (PlanWaits upstream), not a delivery.
 test fn witness_no_built_ancestor_waits() -> Bool {
   anc_chosen(lookup: release_pair_select_built_ancestor(head: anc_head as NonEmptyStr, ancestry: anc_listing(), built: anc_built(lines: [])))
     == "none"
 }
 
-// RED CONTROL 3 (never a non-ancestor): a pack built at a commit outside the head's ancestry is never chosen, even
-// when it is the only pack; and an ancestry listing that does not start at the observed head refuses outright.
 test fn witness_a_non_ancestor_is_never_delivered() -> Bool {
   let stranger_only = anc_chosen(lookup: release_pair_select_built_ancestor(
     head: anc_head as NonEmptyStr,
@@ -357,15 +298,12 @@ test fn witness_a_non_ancestor_is_never_delivered() -> Bool {
   stranger_only == "none" && wrong_tip
 }
 
-// The head itself is delivered when it is built (the exact-head case is the window's first entry).
 test fn witness_a_built_head_is_delivered() -> Bool {
   let built = anc_built(lines: [join(["902\t", anc_p2], ""), join(["901\t", anc_head], "")])
   anc_chosen(lookup: release_pair_select_built_ancestor(head: anc_head as NonEmptyStr, ancestry: anc_listing(), built: built))
     == join(["901@", anc_head], "")
 }
 
-// RED CONTROL 4 (never an unverified pack): only the build job's literal conclusion "success" admits. A failed or
-// cancelled job (a half-built pack) is NotSucceeded, and no conclusion or a failed read is Unobservable.
 test fn witness_only_a_successful_build_job_admits() -> Bool {
   let ok = match release_pair_decode_build_job(outcome: ProcessOutputPresent { text: "success\n" }) {
     BuildJobSucceeded => true
@@ -391,12 +329,6 @@ test fn witness_only_a_successful_build_job_admits() -> Bool {
 }
 
 
-// STEADY-STATE SHORT-CIRCUIT (review 96219 / 96225): a SECOND tick on an ALREADY-CONVERGED pair returns the benign
-// PlanWaits no-op and performs NO fetch. The serving binding is supplied the way the entry receives it —
-// release_pair_deliver_serving over the serve gate's observed DeployedReleaseBinding (the real producer, through the
-// GitObjectId->hex authority) — with the head equal to the placed revision. The ROUTE claim: the fold's pure
-// release_pair_converged_noop returns Present(PlanWaits), so the entry takes the keep-serving no-op and never reaches
-// the fetch legs. Flip converged_noop to always-Absent and this reddens (the tick would re-fetch the same revision).
 test fn witness_converged_pair_short_circuits_to_waits() -> Bool {
   match git_object_id_from_untagged_hex(hex: head_hex as String) {
     Absent => false
@@ -415,9 +347,6 @@ test fn witness_converged_pair_short_circuits_to_waits() -> Bool {
   }
 }
 
-// RED CONTROL for the short-circuit: it must not swallow the ticks that DO need to deliver. A placed tree on a
-// DIFFERENT revision than the head, and a not-installed tree, both return none — the entry proceeds to the fetch.
-// Widen converged_noop to always-Present and delivery silently stops tracking main forever; this reddens that.
 test fn witness_diverged_or_uninstalled_pair_must_fetch() -> Bool {
   match git_object_id_from_untagged_hex(hex: head_hex as String) {
     Absent => false
@@ -425,7 +354,6 @@ test fn witness_diverged_or_uninstalled_pair_must_fetch() -> Bool {
       match git_object_id_from_untagged_hex(hex: other_head_hex as String) {
         Absent => false
         Present { value: b } =>
-          // Observed tree sits on b, the head to deploy is head_hex: NOT converged, so the fetch must run (none).
           match release_pair_deliver_serving(ReleaseBoundToTree { revision: b, surface: srv_surface() }) {
             ServingMapped { binding: serving } =>
               let diverged_proceeds = match release_pair_converged_noop(serving: serving, head: head_hex, reason: release_pair_already_at_head_reason) {
@@ -443,15 +371,6 @@ test fn witness_diverged_or_uninstalled_pair_must_fetch() -> Bool {
   }
 }
 
-// ============================================================================
-// SOURCE-SIDE F1 (item-2): the delivered source head is the head OBSERVED from a placed DELIVERY-CLONE tree
-// (<base_root>/delivery-repo, fetched + worktree-added), NEVER the gh head query and never /opt/gunbc/gunbc. The pure
-// verdict release_pair_source_head_verdict folds an observed DeployedTreeObservation against the requested head; the
-// wiring turns a Refused verdict into PlanKeepsLastGood before anything installs. Positive + two RED controls below.
-// ============================================================================
-
-// Positive control: a placed tree whose observed revision equals the requested head is ACCEPTED and carries that
-// revision into the source receipt (never the query value).
 test fn witness_source_head_matches_requested() -> Bool {
   match git_object_id_from_untagged_hex(hex: head_hex as String) {
     Absent => false
@@ -466,9 +385,6 @@ test fn witness_source_head_matches_requested() -> Bool {
   }
 }
 
-// RED CONTROL: a placed tree sitting on a DIFFERENT revision than the requested head refuses RED with the mismatch
-// reason -- the source receipt can never name a head the placed delivery tree does not actually hold. Widen the
-// verdict to trust the requested head (the pre-fix defect) and this reddens.
 test fn witness_source_head_mismatch_refuses() -> Bool {
   match git_object_id_from_untagged_hex(hex: other_head_hex as String) {
     Absent => false
@@ -483,8 +399,6 @@ test fn witness_source_head_mismatch_refuses() -> Bool {
   }
 }
 
-// RED CONTROL: an UNOBSERVABLE placed tree (the observation leg could not be read over the fleet locus) refuses RED
-// with the unobservable reason -- a missing reading is never mistaken for a matching head.
 test fn witness_source_head_unobservable_refuses() -> Bool {
   match release_pair_source_head_verdict(
     observed: DeployedTreeUnobservable { cause: TreeCommandFailed { leg: "revision", exit_code: 128, stderr: "fatal: not a git repository" } },
@@ -495,17 +409,6 @@ test fn witness_source_head_unobservable_refuses() -> Bool {
   }
 }
 
-// ============================================================================
-// IDEMPOTENT PLACEMENT (review 96353): the actuator observes the target source tree at the per-revision locus BEFORE
-// adding, so a re-run after a later-leg failure REUSES an already-correct placement, a tree at another head is REFUSED
-// (never silently clobbered), an absent tree is ADDED, and an unseeded delivery clone REFUSES with its own reason
-// (seeding is a deploy step under the operator gate -- never bootstrapped here). Every condition is its own variant +
-// reason; 'unobservable' belongs only to the observe step (release_pair_source_head_verdict), never to placement.
-// ============================================================================
-
-// RED CONTROL: an unseeded delivery clone refuses with its own typed reason, even if a tree at the right head were
-// (impossibly) observed -- a missing placement origin can never be mistaken for a deliverable source. Reuses the reason
-// the decision builds from the same inputs so the assertion is exact without a string predicate.
 test fn witness_delivery_clone_missing_refuses() -> Bool {
   match git_object_id_from_untagged_hex(hex: head_hex as String) {
     Absent => false
@@ -525,7 +428,6 @@ test fn witness_delivery_clone_missing_refuses() -> Bool {
   }
 }
 
-// Positive control: a placed tree already at the requested head is REUSED (no add), carrying that head into the receipt.
 test fn witness_source_placement_present_match_reuses() -> Bool {
   match git_object_id_from_untagged_hex(hex: head_hex as String) {
     Absent => false
@@ -544,8 +446,6 @@ test fn witness_source_placement_present_match_reuses() -> Bool {
   }
 }
 
-// RED CONTROL: a placed tree at a DIFFERENT head is REFUSED (never removed or overwritten silently), with a reason naming
-// the actual head and the requested one. Reconstructs the decision's own reason string for an exact assertion.
 test fn witness_source_placement_present_other_head_refuses() -> Bool {
   match git_object_id_from_untagged_hex(hex: other_head_hex as String) {
     Absent => false
@@ -565,8 +465,6 @@ test fn witness_source_placement_present_other_head_refuses() -> Bool {
   }
 }
 
-// Positive control: an absent placed tree (the pre-observation could not read it) routes to PlacementAdd -- the actuator
-// will fetch + worktree-add, and the observe step then validates the result.
 test fn witness_source_placement_absent_adds() -> Bool {
   match release_pair_source_placement_decision(
     clone_present: true,
@@ -581,8 +479,6 @@ test fn witness_source_placement_absent_adds() -> Bool {
   }
 }
 
-// Idempotency: after a later-leg failure, a re-run observes the SAME already-placed tree and must reach the SAME
-// PlacementReuse -- never a refusal and never a re-add. Two identical calls must both reuse the requested head.
 test fn witness_source_placement_rerun_is_idempotent() -> Bool {
   match git_object_id_from_untagged_hex(hex: head_hex as String) {
     Absent => false
@@ -609,15 +505,6 @@ test fn witness_source_placement_rerun_is_idempotent() -> Bool {
   }
 }
 
-// ============================================================================
-// FAIL-CLOSED PLACEMENT ACTIONS (review 96360): the clone-probe has NO wildcard success (only ProcessOutputPresent is
-// "seeded"); a REFUSED fetch or worktree-add refuses with its OWN typed reason, never collapsing into the observe step's
-// 'unobservable' or a misleading 'tree at another head'. Each is witnessed over all three ProcessOutcome variants.
-// ============================================================================
-
-// RED CONTROL: the delivery clone counts as present ONLY on ProcessOutputPresent (the probe printed a head). The old
-// wildcard success made ProcessOutputAbsent / ProcessRefused read as "seeded" and route to a fetch; both must read NOT
-// present so the decision emits PlacementCloneMissing ("delivery clone not seeded / not readable at <path>").
 test fn witness_delivery_clone_present_requires_output() -> Bool {
   let present = release_pair_delivery_clone_present(outcome: ProcessRan { observation: process_observation(exit_code: 0, stdout: head_hex as String, stderr: "") })
   let absent_is_present = release_pair_delivery_clone_present(outcome: ProcessRan { observation: process_observation(exit_code: 0, stdout: "", stderr: "") })
@@ -626,8 +513,6 @@ test fn witness_delivery_clone_present_requires_output() -> Bool {
   present && (!absent_is_present) && (!refused_is_present) && (!not_spawned_is_present)
 }
 
-// RED CONTROL: a refused clone-side FETCH refuses with its own reason naming the revision and the command's stderr; exit-0
-// (stdout present OR absent -- git fetch writes progress to stderr) is placement progress, not a refusal.
 test fn witness_source_fetch_refused_reason_is_own() -> Bool {
   let refused = match release_pair_source_fetch_verdict(
     outcome: ProcessRan { observation: process_observation(exit_code: 128, stdout: "", stderr: "fatal: couldn't find remote ref") },
@@ -651,9 +536,6 @@ test fn witness_source_fetch_refused_reason_is_own() -> Bool {
   refused && ok_present && ok_absent && not_spawned_refuses
 }
 
-// RED CONTROL: a refused WORKTREE-ADD refuses with its own reason naming the command's stderr (distinct from fetch and from
-// 'unobservable'); exit-0 (stdout present OR absent) is placement progress. A silent discard would surface the failure later
-// as a misleading 'tree at another head'.
 test fn witness_source_add_refused_reason_is_own() -> Bool {
   let refused = match release_pair_source_add_verdict(
     outcome: ProcessRan { observation: process_observation(exit_code: 128, stdout: "", stderr: "fatal: already registered") },

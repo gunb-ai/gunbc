@@ -1,0 +1,12 @@
+module gunbc.planning.piece.ci_parse_publication_guard
+
+import gunbc.planning.piece { Piece, pid, creates, changes, owed_tests }
+import gunbc.planning.piece.ci_parse_publication_proof { ci_parse_publication_proof }
+
+data ci_parse_publication_guard: Piece = Piece {
+  id: pid(s: "ci-parse-publication-guard"),
+  name: "Save a parse result only after a successful walk and digest",
+  produces: [changes(module_path: "gunbc.parse_verdict_publish", decl_name: "parse_verdict_publish_save_step_guarded"), creates(module_path: "test.claim.parse_publication_guard_witness")],
+  needs: [ci_parse_publication_proof.id],
+  checks: [owed_tests(module_path: "test.claim.parse_publication_guard_witness")],
+}

@@ -1,35 +1,5 @@
 module v2.test.claim.name_resolve.bounded_context_census_entries
 
-// COMPILER-CORE LEAF (a) of the split in #17984 (dag/gunbc/plans/names_without_imports.dag, leaf 'one ResolutionContext and
-// its SymbolIndex retain bounded declaration facts, not declaration Nodes'; roadmap node
-// namespace-reference-derived-producer-bounded, dag/gunbc/roadmap/roadmap_authority.dag).
-//
-// WHAT THIS CLAIM SETTLES. v2.compiler.name_resolve
-// `resolution_context_of_importer_roots_and_census_roots` builds the SAME SymbolIndex that
-// `resolution_context` builds over a population, from TWO carriers with different residency: the
-// closure side arrives as full NormalizedTrees, the name-table side arrives as CensusTrees lowered
-// by the ONE census door (v2.compiler.module_file_read `home_module_census_text_read`; the full side
-// uses the ONE self-reading door `home_module_read`; this file
-// lowers nothing). The claims below assert that the bounded construction answers what resolution
-// asks of a non-member -- declaration presence, and the type structure behind each entries row --
-// while retaining strictly fewer syntax nodes per row than the full construction, and that it
-// refuses, fail-closed, what a bounded context must not answer: RESOLUTION OF A SUBJECT that lives
-// only on the census side (the SCOPE clause of the carrier, `resolve_module_not_found`).
-//
-// THE BEFORE/AFTER DISCIPLINE. The full side of every comparison is built by the UNCHANGED
-// `resolution_context` over the same twelve modules, so the bounded door is judged against the
-// production answer, never against its own projection. `full_only` is the twin: it runs the
-// full-side assertions alone and must pass on EVERY binary, including one that predates the bounded
-// door -- which the bounded cells refuse to even resolve on (the door is unresolved there). A
-// bounded cell passing while the twin refuses is read as a broken population, not a pass.
-//
-// THE POPULATION IS FIXED HERE. Two importer modules (resolved subjects, full fold both sides) and
-// seven name-table modules (full fold on the full side, census fold on the bounded side), all
-// ordinary src/v2/lens files. Keys for the entry probes are read from the FULL index itself (the
-// oracle), filtered to the population's own module paths -- each module's header name via
-// v2.extdeps.languages.dag `qualified_name_from_module_node` on the root the doors are handed. The
-// roster never derives from either index's shape and is never a hand-list of expected symbols.
-
 
 data prefix: String = "[rcl]"
 
@@ -51,8 +21,6 @@ fn mark(field: String, value: String) -> Bool {
   gunbc.instruments.reference_derived_projection_support.mark_under(prefix: prefix, field: field, value: value)
 }
 
-// THE FULL NORMALIZED SIDE: every module through the admitted full reading. A refusal marks and is
-// counted absent -- fail-closed, a refused file never silently shrinks the probe population.
 fn read_full(home: String) -> Optional<v2.compiler.normalized_tree.NormalizedTree> {
   match v2.compiler.program_assembly.dag_prepared_grammar() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
@@ -67,8 +35,6 @@ fn read_full(home: String) -> Optional<v2.compiler.normalized_tree.NormalizedTre
   }
 }
 
-// THE CENSUS SIDE: every module through the admitted census reading. The census door lowered the
-// bodies away; this file receives its CensusTree and never re-lowers anything.
 fn read_census(home: String) -> Optional<v2.compiler.normalized_tree.CensusTree> {
   match v2.compiler.program_assembly.dag_prepared_grammar() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
@@ -123,14 +89,6 @@ fn census_side_roots() -> std.algebra.FreeMonoid<v2.compiler.normalized_tree.Cen
   )
 }
 
-// THE ENTRY ROSTER, FROM THE FULL INDEX ITSELF. Every entry key of the FULL context whose declaring
-// path lies under one of the population module paths (each module's OWN header name, via
-// v2.extdeps.languages.dag qualified_name_from_module_node, read off the root VALUES the doors are
-// handed). No hand-list of expected symbols and no re-mint of fill's key grammar: the oracle is the
-// full fold's own entries; the census side is judged against it. An entry the full fold mints but the
-// census fold drops is exactly the failure this roster exposes -- it cannot shrink with the index
-// under test, because it is read from the other index.
-
 fn module_paths_full() -> List<v2.std.qualified_name.QualifiedName> {
   std.algebra.fold_list(
     xs: all_full_roots(),
@@ -182,8 +140,6 @@ fn importer_roster() -> List<v2.std.qualified_name.QualifiedName> {
   }
 }
 
-// THE POPULATION SPLIT: census roster = keys under the seven census module paths only; importer
-// roster = keys under the two importer module paths. Both from the FULL index (oracle).
 fn census_module_paths() -> List<v2.std.qualified_name.QualifiedName> {
   std.algebra.fold_list(
     xs: census_side_roots(),
@@ -232,16 +188,7 @@ fn probe_roster() -> List<v2.std.qualified_name.QualifiedName> {
   std.algebra.list_append(left: importer_roster_from_full(), right: census_roster_from_full())
 }
 
-// A PATH NOTHING CAN DECLARE: the first census key plus an interned segment no source declares. If
-// the FULL fold ever minted such a key, the twin legs refuse -- the probe then fails LOUDLY rather
-// than passing an absent for the wrong reason.
 fn absent_probe_key(keys: List<v2.std.qualified_name.QualifiedName>) -> v2.std.qualified_name.QualifiedName {
-  // EXECUTED 07:0xZ: qualified pattern heads 'std.algebra.Empty'/'Cons' over the kernel List break
-  // resolution on the reachable set of any claim that traverses them ('variant not found in type
-  // List'); the fold below is the in-file idiom (see held_nodes) and mints the SAME identity:
-  // the LAST entry key the full fold produced, plus one absent segment. If the fold ever sees an
-  // EMPTY key list the seed makes the probe key a snoc of a real fill-route key -- the existence
-  // leg still asserts it in FULL, so an empty roster fails LOUDLY, not silently absent.
   let last = std.algebra.fold_list(xs: keys, empty: scope_subject_qn(), cons: fn(_acc, k) { k })
   v2.std.qualified_name.qualified_name_snoc(qn: last, segment: v2.std.node.symbol_intern_lexeme(lexeme: "__rcl_definitely_absent__"))
 }
@@ -266,15 +213,6 @@ fn present_count(index: v2.std.symbol_index.SymbolIndex, keys: List<v2.std.quali
   )
 }
 
-// TOTAL CONTEXT RETENTION (manager ruling msg_3a9fece9): every syntax node reachable from the whole
-// ResolutionContext -- the validated module trees it retains, every Node in every node-carrying map of
-// its SymbolIndex (entries, global_bare uniques, declared_type_params), the same maps again under each
-// namespace entry's admitted subject, and the optional closure index when built. Node-free fields
-// (paths, symbols, marker channels, empty-record markers) are enumerated as zero. Shared constants
-// (the language model, the empty source-root index, the policy, active roots) are identical on both
-// sides and excluded; excluding them cannot flip the asserted inequality. Per-entry counts stay MARKED
-// below as information only -- the per-entry framing was falsified by execution (nodes_bounded=2947 >
-// nodes_full=2744, 22:12:04Z) and asserts nothing.
 fn nodes_in_symbol_index(ix: v2.std.symbol_index.SymbolIndex) -> Int {
   let entry_keys = std.algebra.fold_list(xs: std.algebra.map_support_keys(m: ix.entries), empty: [], cons: fn(acc, k) { std.algebra.list_snoc_item(xs: acc, item: k) })
   let bare_keys = std.algebra.fold_list(xs: std.algebra.map_support_keys(m: ix.global_bare), empty: [], cons: fn(acc, k) { std.algebra.list_snoc_item(xs: acc, item: k) })
@@ -342,7 +280,6 @@ fn held_nodes(index: v2.std.symbol_index.SymbolIndex, keys: List<v2.std.qualifie
   )
 }
 
-// CELL 1 (bounded floor): the keyed door's every census-side path is PRESENT in the bounded index.
 fn bounded_census_entries_present_v() -> Bool {
   let ctx_b = v2.compiler.name_resolve.resolution_context_of_importer_roots_and_census_roots(lm: v2.extdeps.languages.dag.dag_language_model(), importer_roots: importer_roots(), census_roots: census_side_roots(), index: v2.std.cross_tree.resolution.source_root_index_empty(), active_roots: std.algebra.Empty, policy: v2.std.resolution_policy.default_name_resolution_policy())
   match ctx_b {
@@ -362,7 +299,6 @@ fn bounded_census_entries_present_v() -> Bool {
   }
 }
 
-// CELL 2 (twin, runs on every binary): the SAME census paths present in the FULL context.
 fn full_census_entries_present_v() -> Bool {
   let ctx_f = v2.compiler.name_resolve.resolution_context(lm: v2.extdeps.languages.dag.dag_language_model(), roots: all_full_roots(), index: v2.std.cross_tree.resolution.source_root_index_empty(), active_roots: std.algebra.Empty, policy: v2.std.resolution_policy.default_name_resolution_policy())
   match ctx_f {
@@ -378,9 +314,6 @@ fn full_census_entries_present_v() -> Bool {
   }
 }
 
-// CELL 3 (equivalence of ANSWERS, over the whole twelve-module keyed population): same presence
-// both sides. An entry missing on either side fails; a bounded context that quietly answers fewer
-// paths is the failure this node is exposed to.
 fn bounded_and_full_agree_on_presence_v() -> Bool {
   let ctx_b = v2.compiler.name_resolve.resolution_context_of_importer_roots_and_census_roots(lm: v2.extdeps.languages.dag.dag_language_model(), importer_roots: importer_roots(), census_roots: census_side_roots(), index: v2.std.cross_tree.resolution.source_root_index_empty(), active_roots: std.algebra.Empty, policy: v2.std.resolution_policy.default_name_resolution_policy())
   let ctx_f = v2.compiler.name_resolve.resolution_context(lm: v2.extdeps.languages.dag.dag_language_model(), roots: all_full_roots(), index: v2.std.cross_tree.resolution.source_root_index_empty(), active_roots: std.algebra.Empty, policy: v2.std.resolution_policy.default_name_resolution_policy())
@@ -403,9 +336,6 @@ fn bounded_and_full_agree_on_presence_v() -> Bool {
   }
 }
 
-// CELL 4 (the bound, EXECUTED per msg_3a9fece9): TOTAL context retention, bounded door versus full,
-// over the same 10-module population. Assert bounded_total < full_total; per-entry counts are marked
-// as information only (their strict-inequality framing was falsified by execution, not asserted).
 fn bounded_retention_is_smaller_v() -> Bool {
   let ctx_b = v2.compiler.name_resolve.resolution_context_of_importer_roots_and_census_roots(lm: v2.extdeps.languages.dag.dag_language_model(), importer_roots: importer_roots(), census_roots: census_side_roots(), index: v2.std.cross_tree.resolution.source_root_index_empty(), active_roots: std.algebra.Empty, policy: v2.std.resolution_policy.default_name_resolution_policy())
   let ctx_f = v2.compiler.name_resolve.resolution_context(lm: v2.extdeps.languages.dag.dag_language_model(), roots: all_full_roots(), index: v2.std.cross_tree.resolution.source_root_index_empty(), active_roots: std.algebra.Empty, policy: v2.std.resolution_policy.default_name_resolution_policy())
@@ -431,8 +361,6 @@ fn bounded_retention_is_smaller_v() -> Bool {
   }
 }
 
-// THE TWIN LEG (accepted shape, runs on every binary): the full-side assertions alone. This leg
-// passing while the bounded legs cannot even resolve IS the RED of this leaf on a pre-leaf binary.
 fn full_only() -> std.process.ProcessExit {
   let ctx_f = v2.compiler.name_resolve.resolution_context(lm: v2.extdeps.languages.dag.dag_language_model(), roots: all_full_roots(), index: v2.std.cross_tree.resolution.source_root_index_empty(), active_roots: std.algebra.Empty, policy: v2.std.resolution_policy.default_name_resolution_policy())
   match ctx_f {
@@ -452,18 +380,6 @@ fn full_only() -> std.process.ProcessExit {
   }
 }
 
-// THE LEG: every cell, one population, one process; each verdict marked, the exit is the conjunction.
-// CELL 5 (the SCOPE clause, fail-closed both ways): admitting a NAME-TABLE module as a resolution
-// SUBJECT against the bounded context must REFUSE at the provider (the standing resolve_module_not_found
-// clause) -- the door narrows what is retained, never what can be demanded, and a name-table module
-// cannot be silently demoted to a half-readable subject. Its twin (full_side_scope_accept) admits the
-// SAME subject against the full context and must accept: the population, not the request, is what differs.
-// THE SCOPE SUBJECT: v2.lens.mock_totality -- a NAME-TABLE module with ZERO import lines
-// (parsed at the file src/v2/lens/mock_totality.dag: no '^import ' rows). The full side therefore
-// must ACCEPT it (its five import-less admission steps all pass), and the bounded side must refuse
-// it with the standing resolve_module_not_found clause. The key is built from interned lexemes to
-// the identity the fill route mints (qualified_name_snoc, same route as absent_probe_key); this is
-// a probe key in a claim, not a binder or lookup the producer gains.
 fn scope_subject_qn() -> v2.std.qualified_name.QualifiedName {
   v2.std.qualified_name.qualified_name_snoc(
     qn: v2.std.qualified_name.qualified_name_snoc(
@@ -478,11 +394,6 @@ fn bounded_scope_refusal_v() -> Bool {
   let ctx_b = v2.compiler.name_resolve.resolution_context_of_importer_roots_and_census_roots(lm: v2.extdeps.languages.dag.dag_language_model(), importer_roots: importer_roots(), census_roots: census_side_roots(), index: v2.std.cross_tree.resolution.source_root_index_empty(), active_roots: std.algebra.Empty, policy: v2.std.resolution_policy.default_name_resolution_policy())
   let mod_qn = scope_subject_qn()
   let adm = v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: mod_qn }, imports: std.algebra.Empty }
-  // EXECUTED 08:2xZ: a QUALIFIED Outcome variant head NESTED in a record arm ('resolved:
-  // v2.std.diagnostic.Rejected { ... }' inside ContextResolved) breaks resolution ('variant not
-  // found in type Outcome') on every leg that reaches it; direct matches on a DOOR RESULT work
-  // (cells 1-4). So: bind the field, ask the doors -- outcome_diagnostics/diagnostics_has_reason
-  // for the reason, outcome_accepted_value + bare kernel Present/Absent for the verdict.
   match v2.compiler.name_resolve.resolve_in_context(context: ctx_b, admission: adm) {
     v2.compiler.name_resolve.ContextResolved { resolved: r, context: _ } => {
       let not_found = v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.outcome_diagnostics(o: r), reason: ^resolve_module_not_found)
@@ -502,7 +413,6 @@ fn full_side_scope_accept_v() -> Bool {
   let ctx_f = v2.compiler.name_resolve.resolution_context(lm: v2.extdeps.languages.dag.dag_language_model(), roots: all_full_roots(), index: v2.std.cross_tree.resolution.source_root_index_empty(), active_roots: std.algebra.Empty, policy: v2.std.resolution_policy.default_name_resolution_policy())
   let mod_qn = scope_subject_qn()
   let adm = v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: mod_qn }, imports: std.algebra.Empty }
-  // Same door-accessor rewrite as bounded_scope_refusal_v (see the EXECUTED note there).
   match v2.compiler.name_resolve.resolve_in_context(context: ctx_f, admission: adm) {
     v2.compiler.name_resolve.ContextResolved { resolved: r, context: _ } => {
       let not_found = v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.outcome_diagnostics(o: r), reason: ^resolve_module_not_found)
@@ -514,12 +424,6 @@ fn full_side_scope_accept_v() -> Bool {
         }
         Absent => {
           let _m = mark(field: "scope_t_refused", value: "true")
-      // TWIN SEMANTICS (executed authority, 02:53:45Z candidate rows): the full side may refuse the
-      // retained subject at WALK depth (the subject's own body content) -- that is resolution depth,
-      // not the SCOPE clause. The discriminator the scope cell needs is the REASON: the provider's
-      // resolve_module_not_found fires on the bounded side ONLY. A full-side refusal carrying that
-      // reason would mean the door's split refused a retained module -- the defect this twin exists
-      // to catch. Any other refusal here still proves the scope clause stayed silent.
           !not_found
         }
       }
@@ -547,8 +451,6 @@ fn claim_all() -> std.process.ProcessExit {
   }
 }
 
-// CELL LEGS: the host maps only ProcessExit to a verdict, so each cell is invocable as
-// its own leg; the Bool bodies above keep their marks and claim_all keeps the conjunction.
 fn bounded_census_entries_present() -> std.process.ProcessExit {
   if bounded_census_entries_present_v() {
     std.process.ExitSuccess

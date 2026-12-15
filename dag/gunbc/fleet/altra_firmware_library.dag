@@ -26,14 +26,6 @@ import extdeps.ampere.altra_ssif_patch {
   AltraSsifPatchBundle, altra_ssif_v6,
 }
 
-// Our Drive locations belong to the fleet library, not ASRock's upstream facts.
-// All archive byte counts and SHA-256 values were measured from authenticated
-// Drive downloads on 2026-10-07. They identify the ZIP, never its flashable member.
-// The BIOS ZIP matched the existing vendor-download digest. BMC ZIP contains
-// altrad8ud-1l2t_3.22.00.static.mtd.tar; ROM ZIP contains ALTRAD8UD-1L2T_3.10.ROM.
-// A Drive /view link is for human retrieval, not an unauthenticated raw download.
-// A beta build is a listing on ASRock's beta table, not a cited release row, so
-// its archive names the listing it was downloaded against.
 type AltraLibraryArchiveSubject
   = FirmwareDistribution { firmware_release: FirmwareReleaseRow }
   | BetaFirmwareDistribution { listing: AsrockAltrad8udBetaFirmwareListing }
@@ -99,12 +91,6 @@ data altra_firmware_drive_archives: List<AltraLibraryArchive> = [
   },
 ]
 
-// THE FLASHABLE MEMBER INSIDE EACH FIRMWARE ARCHIVE. An archive digest identifies
-// the download; a flash consumes the member, a different byte sequence. Where the
-// member is an OpenBMC push tar its MANIFEST version is recorded as read, because it
-// need not equal the archive's name: the SCP archive named 2.10.20260210 carries
-// obmc-scp-altrad8ud-1l2t-4.01.tar whose MANIFEST reads version=4.01, Type=scp, so a
-// BMC reading back that push reports 4.01. Measured 2026-10-08.
 type AltraLibraryMemberManifest
   = OpenBmcManifestVersion { version: NonEmptyStr }
   | NoOpenBmcManifest
@@ -181,8 +167,6 @@ type AltraBmcBetaVersionComparison {
   same_version: Bool
 }
 
-// Version equality is only a join of recorded identities, never proof that the
-// affected behavior was fixed or that the underlying image bytes are identical.
 fn beta_bmc_version_comparisons(
   observations: List<BmcFirmwareObservation>,
 ) -> List<AltraBmcBetaVersionComparison> {
@@ -203,7 +187,6 @@ fn beta_bmc_version_comparisons(
   )
 }
 
-// Typed discovery report; write_reference_report is the operator CLI boundary.
 fn reference_report() -> AltraFirmwareReferenceReport {
   AltraFirmwareReferenceReport {
     drive_archives: altra_firmware_drive_archives,
@@ -219,10 +202,6 @@ fn reference_report() -> AltraFirmwareReferenceReport {
   }
 }
 
-// gunbc run --source-root dag --source-root src/v2
-// --entry dag/gunbc/fleet/altra_firmware_library.dag --function write_reference_report
-// --arg path=/tmp/altra-firmware-references.txt
-// A successful exit establishes only that the reference report was written.
 fn write_reference_report(path: String) -> ProcessExit {
   let wrote = Filesystem.Write(path: path, content: to_string(reference_report()))
   if wrote.success {

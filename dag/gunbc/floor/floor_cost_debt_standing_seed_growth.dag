@@ -4,55 +4,6 @@ import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 import gunbc.seed_growth { SeedGrowthJustification }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-// FORWARD-FREEZE RECEIPT for the cost-debt roster's STANDING partition: the reverse join deciding
-// what each enrolled identity is to this run, against the declared universe rather than against
-// the spelling of its name.
-//
-// WHY THIS IS A SECOND ROW BESIDE gunbc.floor.floor_cost_debt_seed_growth AND NOT AN EDIT TO IT. That
-// row justifies the FORWARD direction -- the build-loop branch that declines a rostered site at
-// build rather than skipping it at execution -- and its trigger retires when the self-emitted
-// claim executor consumes required_floor_site_disposition directly. This row justifies the
-// REVERSE direction, which asks a different question of different inputs (the declared identity
-// population and preparation's disposition rows, neither of which the forward branch reads) and
-// retires on a different condition. Folding them would give one trigger two capabilities, so the
-// first to be satisfied would retire an obligation it does not cover -- the grain mismatch
-// gunbc.design_argument::guarantee_ladder (no silent regression) names as the review tell for a trigger naming less than it restores. The
-// roster already carries one row per capability at this boundary (floor_non_verdict,
-// floor_route_gap, floor_cost_debt, floor_population_projection), which is the pattern rather
-// than a fork.
-//
-// THE THIRD ITEM EXISTS BECAUSE THE FIRST DRAFT REBUILT THE DEFECT IT WAS REPAIRING. That draft
-// classified an identity by consulting the fold's withheld set FIRST and falling back to the
-// disposition, so two structures answered one question -- the section 3 defect this row's own
-// subject exists to close -- and its test asserted that a withheld identity with NO disposition
-// row is Withheld, blessing exactly that divergence. The disposition is now the SOLE classifier,
-// and the withheld set, which is still needed for execution accounting, is RECONCILED against it
-// by `reconcile_withheld_against_dispositions` with any disagreement in either direction
-// refusing the run (CostDebtWithholdDispositionDisagreement). Two observations of one act may
-// disagree loudly; they may not be silently resolved in favour of either.
-//
-// WHAT THE HAND ITEMS ACTUALLY ARE. `partition_cost_debt_roster` is a free function, not a method
-// and not inline in the fold, for the reason its neighbour `reconcile_identity_population` states
-// in its own doc comment: the test that proves it must call the production code, because an
-// earlier draft of that test carried its own copy of the loop and would have kept passing while
-// production drifted arbitrarily far from it. `CostDebtRosterStanding` is the closed sum it
-// returns; the arms exist so that "declared but never offered" and "no such declaration" cannot
-// be represented by one value, which is the whole defect being repaired.
-//
-// THE STANDING VOCABULARY IS MODELED SINCE FLOOR-CHANGED-COST-0 (2026-08-30). `CostDebtRosterStanding`,
-// its `CostDebtDispositionReading` input and the fold `cost_debt_roster_standing` are declared in
-// `v2.workflow.required_floor` -- beside `RequiredFloorDisposition`, which is what they fold over,
-// and not in `v2.workflow.floor_cost_debt`, which cannot import that module without a cycle. The
-// Rust enum below is now the SEED REALIZATION of those arms rather than their origin, so its arm
-// set must track the model. The hand item that remains is the JOIN: preparation's declared
-// population and disposition rows never leave `run_required_floor`, which is what this row's
-// trigger is about and what modeling the vocabulary does not discharge.
-//
-// WHAT IS NOT GROWN: no roster, no policy, and no roster line. The declared
-// population and the disposition rows both come from gunbc#9684's projection; the withheld set is
-// the fold's own; v2.workflow.floor_cost_debt remains the sole authority for WHICH identities are
-// enrolled. The Rust decides nothing about membership -- it reports what the three modeled
-// populations already say about each row.
 data floor_cost_debt_standing_seed_growth_justification: SeedGrowthJustification = SeedGrowthJustification {
   hand_authored_declarations: [
     DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "partition_cost_debt_roster", field: WholeDeclaration },

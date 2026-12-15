@@ -1,0 +1,17 @@
+module gunbc.planning.piece.cardinality_absence_retirement
+
+import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece.cardinality_carrier_consolidation { cardinality_carrier_consolidation }
+import gunbc.planning.piece.cardinality_native_closure_cutover { cardinality_native_closure_cutover }
+import gunbc.planning.piece.cardinality_optional_declaration { cardinality_optional_declaration }
+import gunbc.planning.piece.cardinality_realization_conformance { cardinality_realization_conformance }
+
+data cardinality_absence_retirement: Piece = Piece {
+  id: pid(s: "cardinality-absence-retirement"),
+  name: "No retained consumer or fallback reaches the legacy absence authorities",
+  produces: [creates(module_path: "test.claim.legacy_absence_authority_retirement_witness")],
+  needs: [cardinality_carrier_consolidation.id, cardinality_native_closure_cutover.id, cardinality_optional_declaration.id, cardinality_realization_conformance.id],
+  checks: [
+    owed_tests(module_path: "test.claim.legacy_absence_authority_retirement_witness"),
+  ],
+}

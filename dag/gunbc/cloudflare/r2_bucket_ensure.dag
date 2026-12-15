@@ -59,38 +59,6 @@ import gunbc.auth.secret_ref_credential {
   SecretCredentialResolvedVersionMismatch,
 }
 
-// THE ACCOUNT'S R2 PREREQUISITES ARE CONVERGED, NOT ASSUMED. gunbc.cloudflare.r2_origin allocated
-// gunbai-fabric-origin and every signed request against it failed for nine days, because the
-// account held no R2 subscription and the bucket did not exist, and nothing in the corpus observed
-// either fact (gunbc#11713). This module is that observation and the one effect it licenses.
-//
-// THE SHAPE IS std.upsert_decision, NOT A NEW CONVERGENCE VOCABULARY. Per allocated purpose: an
-// independent read of the bucket (goal-blind: the Get takes the name the roster allocated and
-// returns what the account answered), a POINT classification pairing a verdict with Noop | Apply |
-// Refuse, the one Apply the classifier can choose (create the bucket), and a readback by a second
-// Get that must itself classify Converged. Selection happened earlier and elsewhere (gunbc.design_argument::selection_precedes_convergence):
-// which purposes exist, which bucket each gets and in which jurisdiction are the roster's and the
-// standing's; this module chooses none of them.
-//
-// ENTITLEMENT IS OBSERVED, AND REFUSED, NEVER PURCHASED. Cloudflare's published route to an R2
-// subscription is a dashboard checkout and its subscription API names no R2 rate plan
-// (extdeps.cloudflare.r2 r2_get_started_subscription_reading,
-// cloudflare_account_subscription_rate_plan_reading), so there is no gated effect to model: an
-// unentitled account classifies Inaccessible and Refuses with the dashboard step. The account's
-// entitlement is read as a byproduct of every bucket Get (extdeps.cloudflare.r2_buckets R2BucketRead), so it costs no extra call
-// and cannot be skipped by a purpose that happens to already have a bucket.
-//
-// JURISDICTION IS THE STANDING'S, AND A NON-DEFAULT ONE REFUSES BEFORE CREATE. The Create surface
-// carries no jurisdiction header (extdeps.cloudflare.r2_buckets cloudflare.R2Buckets), so a create for a
-// non-default standing would silently make a default bucket under that name -- and a jurisdiction
-// cannot be changed after creation. Every current purpose declares default.
-//
-// THE LOCATION HINT RIDES ON THE PLAN AND IS NEVER CLASSIFIED. It is the allocation's requested
-// placement (gunbc.cloudflare.r2_origin R2BucketAllocation location_hint), passed to Create and to
-// nothing else: a present bucket converges on name and jurisdiction alone, because a hint is a
-// request and the Get's reported location is an observation (gunbc.product.supplier.cloudflare_r2
-// cloudflare_r2_region_unread_obligation). Refusing a bucket whose reported location differs from
-// its hint would treat the request as a guarantee R2 never made.
 type R2BucketCreatePlan {
   bucket_name: NonEmptyStr
   location_hint: R2BucketLocation?
@@ -141,8 +109,6 @@ fn classify_present_bucket(
   }
 }
 
-// An absent bucket whose standing declares a non-default jurisdiction: the Create surface cannot
-// request one, so creating it would mint a default-jurisdiction bucket under that name.
 fn r2_ensure_refuse_absent_non_default_jurisdiction(bucket: R2OriginBucket) -> UpsertClassification<R2BucketCreatePlan> {
   r2_ensure_refuse(
     verdict: Absent,
@@ -150,7 +116,6 @@ fn r2_ensure_refuse_absent_non_default_jurisdiction(bucket: R2OriginBucket) -> U
   )
 }
 
-// PURE, SO EVERY ARM IS WITNESSABLE OVER A SUPPLIED READ (test.claim.cloudflare_r2_bucket_ensure).
 fn classify_r2_bucket_ensure(desired: R2OriginStanding, read: R2BucketRead) -> UpsertClassification<R2BucketCreatePlan> {
   match desired {
     R2OriginUnallocated { purpose: purpose } =>
@@ -175,17 +140,10 @@ fn classify_r2_bucket_ensure(desired: R2OriginStanding, read: R2BucketRead) -> U
   }
 }
 
-// ── THE EFFECTFUL HALF ───────────────────────────────────────────────────────────────────────────
-
 type R2EnsureCredentials
   = R2EnsureCredentialsReady { account_id: CloudflareAccountId, admin: Secret }
   | R2EnsureCredentialsRefused { cause: NonEmptyStr }
 
-// THE BUCKET CALLS ARE SIGNED BY THE BUCKET-ADMIN TOKEN AND BY NOTHING ELSE. The bootstrap token's one
-// power is minting; it has no R2 grant (the first live run of this entry read 403/10000 through it)
-// and is deliberately not widened to get one (operator ruling, 2026-09-19). So the locus this entry
-// reads is gunbc.cloudflare.r2_origin fleet_r2_bucket_admin_credential, and an unminted credential
-// refuses here, naming its mint entry, before any network call. PURE, so the arm is witnessable.
 type R2EnsureSigningLocus
   = R2EnsureSigningPinned { locus: SecretRef }
   | R2EnsureSigningRefused { cause: NonEmptyStr }
@@ -207,8 +165,6 @@ fn r2_ensure_signing_locus(credential: OriginCredentialStanding) -> R2EnsureSign
   }
 }
 
-// THE CUSTODY LADDER: account standing, then the pinned bucket-admin locus, then the exact-version
-// read through the run's resolved GCP identity. Each absence refuses before any Cloudflare call.
 fn r2_ensure_credentials() -> R2EnsureCredentials uses net: Network {
   match fleet_cloudflare_account_standing() {
     CloudflareAccountUnallocated { company: _, intervention: intervention } =>
@@ -255,8 +211,6 @@ fn read_r2_bucket(admin: Secret, account_id: CloudflareAccountId, bucket_name: N
   )
 }
 
-// ONE LINE PER PURPOSE: which purpose, what was observed, what was decided, and -- for an Apply --
-// what the independent readback established. `held` is whether the purpose ended converged.
 type R2PurposeEnsureOutcome {
   line: String
   held: Bool
@@ -272,9 +226,6 @@ fn purpose_line(purpose: BucketPurpose, classified: UpsertClassification<R2Bucke
 }
 
 
-// THE CREATE IS NEVER ITS OWN EVIDENCE. Its response is discarded for classification purposes; a
-// second Get must answer Converged. A Create whose outcome is unknown (transport or 5xx) is followed
-// by the same readback, which is what decides whether it landed -- never a retry.
 fn apply_r2_bucket_create(
   purpose: BucketPurpose,
   desired: R2OriginStanding,
@@ -324,14 +275,6 @@ fn apply_r2_bucket_create(
   }
 }
 
-// ── THE PURPOSE'S LIFECYCLE RULES ─────────────────────────────────────────────────────────────────
-//
-// A PURPOSE THAT DECLARES RELEASE BY AGE HAS ITS RULE SET CONVERGED, and only such a purpose: a
-// purpose declaring none (the durable and boot origins) is not read here, so this converge adds no
-// call -- and no new way to refuse -- to buckets that never expire anything. Same std.upsert_decision
-// shape as the bucket: an independent read, a classification, the one Apply (PUT the complete
-// declared set, which replaces the bucket's rules), and a readback that must classify Converged.
-// A rule set this model cannot describe REFUSES rather than being replaced unread.
 type R2LifecyclePlan {
   rules: List<R2LifecycleRule>
 }
@@ -404,8 +347,6 @@ fn lifecycle_line(label: String, classified: UpsertClassification<R2LifecyclePla
   join([label, observation_verdict_label(verdict: classified.verdict), upsert_decision_label(decision: classified.decision), detail], "\t")
 }
 
-// A converged bucket then has its lifecycle converged when its purpose declares one; the purpose
-// holds only when both hold.
 fn ensure_r2_purpose(
   purpose: BucketPurpose,
   admin: Secret,
@@ -423,10 +364,6 @@ fn ensure_r2_purpose(
   }
 }
 
-// THE REPORTED LOCATION RIDES ON THE CONVERGED LINE, because it is the observation
-// product.supplier.cloudflare_r2 cloudflare_r2_bucket_location_observations transcribes to read the
-// route's region, and the Get that produces it is already paid here. The token is printed as the
-// wire answered it; whether it parses is the consumer's decision, not the receipt's.
 fn r2_bucket_read_location_text(read: R2BucketRead) -> String {
   match read {
     R2BucketPresent { bucket: bucket } =>
@@ -485,13 +422,8 @@ fn ensure_r2_purpose_bucket(
   }
 }
 
-// RELATIVE TO THE CHECKOUT, like the preflight's receipt, so the fleet-converge upload step and a
-// session run name the same file.
 data r2_bucket_ensure_receipt_path: String = "target/r2-bucket-ensure-receipt.txt"
 
-// THE ENTRY. Every ALLOCATED purpose is walked -- the roster, not a hand list of the sum -- so a
-// purpose allocated later is converged without an edit here. The receipt is written whatever the
-// outcome, and the run fails if any purpose did not end converged.
 fn ensure() -> ProcessExit uses net: Network {
   match r2_ensure_credentials() {
     R2EnsureCredentialsRefused { cause: cause } => exit_failure(reason: cause as String)

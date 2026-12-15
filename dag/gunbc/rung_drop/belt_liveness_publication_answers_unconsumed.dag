@@ -5,25 +5,6 @@ import std.algebra { FreeSemigroup }
 import gunbc.rung_drop { RungDrop, Standing, TypedDeclaration, Enumerated, ReplacementStaged }
 import gunbc.guarantee_rung { MechanicallyPreventable, Mitigatable }
 
-// DECLARED 2026-10-06 beside the change that removed the belt timer (dogfood intervention #4,
-// gunbc#13124; bold-bee-114 ruling the same day: replace tick freshness with an event backlog row, and
-// declare a drop for whatever half of it does not land).
-//
-// WHAT THE PREVIOUS RUNG WAS. The RLM launch receipt (gunbc.roadmap.roadmap_launch_deployment_receipt) refused
-// when the belt tick receipt was older than three timer cadences. While a timer drove every pass, a
-// stale tick receipt meant nothing behind it was running -- capture, verify, publication-answer reads
-// alike -- so the receipt mechanically refused a dead belt.
-//
-// WHAT IT IS NOW. There is no timer, so the tick's age says nothing and the freshness row is gone. Its
-// replacement, the event backlog row (gunbc.roadmap.roadmap_launch_deployment_observe event_backlog_judge),
-// refuses when a recorded unit exit sits unconsumed in the exit spool past its bound -- that half is
-// mechanically preventable again. The OTHER event source is not covered: a publication answer the
-// helper wrote and no publish obligation consumed. Answers are kept in place rather than moved through
-// stages, and nothing records which answer an obligation consumed, so "an answer older than its bound
-// and still unconsumed" has no observable carrier. A belt whose publication-answer path unit is armed
-// but whose discovery service never runs passes the receipt today; it is caught only by the attempt's
-// publication staying pending on the page, which an operator must notice -- mitigatable.
-
 data belt_liveness_publication_answers_unconsumed: RungDrop = RungDrop {
   identity: "belt_liveness_publication_answers_unconsumed" as NonEmptyStr,
 

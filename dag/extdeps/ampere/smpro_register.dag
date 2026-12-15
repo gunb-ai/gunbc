@@ -44,35 +44,10 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: [smpro_misc_authority, ampere_smpro_sysfs_abi, smpro_errmon_authority]
 }
 
-// THE SUBJECT IS THE AMPERE SMpro's I2C REGISTER INTERFACE as Ampere's own Linux drivers use it:
-// smpro-core (the regmap over I2C), smpro-misc (the boot-progress registers) and smpro-errmon (the
-// internal error, warning and event registers), with the ABI
-// document that states what the boot-progress fields mean. Every name, offset and code below is
-// transcribed from those four files at the pinned commits, under the drivers' own names.
-//
-// THE PROTOCOL (smpro-core: smpro_regmap_config, smpro_core_read, smpro_regmap_bus). Register
-// addresses are 8 bits and values 16 bits. A read is a two-message transfer: WRITE the register
-// address and the value size in bytes, [reg, 0x02], then READ two bytes. The bus is declared
-// REGMAP_ENDIAN_BIG, so the FIRST byte on the wire is the value's HIGH byte.
-//
-// WHAT A READ IS KNOWN TO DO (gunbc.design_argument::epistemic_humility, three standings kept apart by type). Ampere's
-// documentation of these registers (the Altra Family SoC BMC Interface Specification, which the ABI
-// file cites for its sections 5.11 and 6) has not been obtained. So the read-safety of every
-// register here is a CITED INFERENCE from how the upstream driver uses it, not a vendor statement,
-// and it is typed that way so an Ampere source can confirm or correct each row without rewriting
-// any receipt.
-
 data smpro_value_size_bytes: Int = 2
 
-// smpro-core probe: regmap_read(MANUFACTURER_ID_REG) must equal AMPERE_MANUFACTURER_ID or the device
-// is refused with -ENODEV. That makes it a known-answer read: a transport that returns this word
-// from this register has reached an SMpro.
 data smpro_manufacturer_id_expected: Int = 52538
 
-// HOW THE UPSTREAM DRIVER USES A REGISTER, which is all the read-safety claim below rests on.
-// ReadOnlyInDriver: the driver only ever reads it. WrittenBackByDriver: the driver reads it AND
-// writes it, and the write is what has an effect; the raw read is inferred to be a plain read
-// because the driver's read path is an ordinary regmap_read.
 type SmproDriverUse
   = ReadOnlyInDriver { function: NonEmptyStr }
   | WrittenBackByDriver { function: NonEmptyStr, write: NonEmptyStr }
@@ -128,11 +103,6 @@ data smpro_bootstage_hi_reg: SmproRegister = SmproRegister {
   },
 }
 
-// THE ONE REGISTER THE DRIVER WRITES. boot_progress_show reads BOOTSTAGE, and when the reported stage
-// is behind the current one it writes ((bootstage & 0xff00) | 0x1) back "for firmware to report new
-// boot stage next time". That WRITE advances what the register reports; nothing in the driver says
-// the read does. So a reader that never writes is inferred not to consume it, and this row is the
-// place an Ampere source would correct that.
 data smpro_bootstage_reg: SmproRegister = SmproRegister {
   name: "BOOTSTAGE",
   offset: 176,
@@ -144,15 +114,6 @@ data smpro_bootstage_reg: SmproRegister = SmproRegister {
 }
 
 
-// ── the internal error, warning and event registers (smpro-errmon) ────────────────────────────
-
-// WHAT A RAW READ OF THESE DOES. smpro-errmon never clears by reading: every clear is a WRITE the
-// driver issues after it has read. The two TYPE registers are write-one-to-clear --
-// smpro_internal_err_read writes back the error bit it found (BIT(1) or BIT(2)) and
-// smpro_internal_warn_read writes BIT(0) -- and smpro_event_data_read writes a nonzero event value
-// back to its own register ("Clear event after read"). So a reader that only reads is inferred to
-// leave every record in place, while the BMC's own sysfs attributes over the same driver DO clear
-// on read: whatever else polls them can empty the record before this reader sees it.
 data smpro_errmon_read_safety_confirmation: NonEmptyStr = "Ampere's Altra Family SoC BMC Interface Specification sections 5.7 and 5.10 (GPI status, RAS internal error registers) stating the registers' read side-effects"
 
 data smpro_gpi_ras_err_reg: SmproRegister = SmproRegister {
@@ -349,9 +310,6 @@ fn smpro_word(first_byte: Int, second_byte: Int) -> Int {
   first_byte * 256 + second_byte
 }
 
-// ── the boot-progress fields (the ABI file's boot_progress description) ────────────────────────
-
-// A code with no row in the ABI's table is carried as its number.
 type SmproStageReading
   = SmproStageDefined { stage: AmpereBootStage }
   | SmproStageUndefined { code: Int }
@@ -382,8 +340,6 @@ fn smpro_status_of(code: Int) -> SmproStatusReading {
   else { SmproStatusUndefined { code: code } }
 }
 
-// BOOTSTAGE: boot_progress_show takes the stage as (bootstage >> 8) & 0xff, the value's high byte;
-// the ABI's "AABB" puts the status beside it, so the low byte is the status.
 type SmproBootStage {
   stage: SmproStageReading
   status: SmproStatusReading
@@ -393,14 +349,10 @@ fn smpro_bootstage_of(word: Int) -> SmproBootStage {
   SmproBootStage { stage: smpro_stage_of(code: (word / 256) % 256), status: smpro_status_of(code: word % 256) }
 }
 
-// CUR_BOOTSTAGE: boot_progress_show takes cur_stage = reg & 0xff, the value's low byte.
 fn smpro_cur_bootstage_of(word: Int) -> SmproStageReading {
   smpro_stage_of(code: word % 256)
 }
 
-// THE PAIR, READ TOGETHER. boot_progress_show reads CUR_BOOTSTAGE and BOOTSTAGE as one record and
-// returns -EINVAL when the reported stage is ahead of the current one; such a pair is refused here
-// rather than decoded, so no consumer re-derives the byte layout or the rule.
 type SmproBootProgress
   = SmproBootProgressRead { current: SmproStageReading, reported: SmproBootStage }
   | SmproBootProgressRefused { cur_bootstage_word: Int, bootstage_word: Int }

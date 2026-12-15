@@ -1,17 +1,5 @@
 module test.claim.scm.scm_intake_witness
 
-// THE TYPED INTAKE RECORD AND THE BASE ADVANCE (the BaseAdvance follow-up to gunbc#13111).
-//
-// A commit's intake -- which external revision it froze (IntakeBase) or moved its line to
-// (IntakeAdvance) -- is a member of the commit since format v9, and the question "which base did this
-// candidate's delta assume" is answered by the nearest intake commit on its line
-// (gunbc.scm.repository_envelope line_intake), never by a message. These claims are about that
-// interface: the two intake mints' admissions (a line advances only from where it stands, once per
-// revision, and a revision is placed once), the line reading, and the wire (v9 carries the member,
-// v8 reads back unrecorded, the whole format refuses a recorded intake it cannot carry). Every
-// repository is built through the production verbs (test.fixture.scm_repository_builder), a few
-// files each: the claims are about admissions and the commit table, so no mass is needed.
-
 import std.types { Bool, String, List, NonEmptyStr }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import extdeps.git.object_store { git_object_id_from_untagged_hex }
@@ -82,8 +70,6 @@ fn line_at(repository: RepositoryEnvelope, head: RepositoryCommitRef, revision: 
   }
 }
 
-// A CANDIDATE'S BASE IS ITS LINE'S INTAKE COMMIT: an ordinary child of the base reads the base's
-// revision through its parent, with no message read.
 test fn a_commit_on_a_base_reads_its_line_at_that_base() -> Bool {
   match revisions() {
     Absent => false
@@ -105,7 +91,6 @@ test fn a_commit_on_a_base_reads_its_line_at_that_base() -> Bool {
   }
 }
 
-// AN ADVANCE CONTINUES THE LINE AND BECOMES ITS TIP; the base still answers for its own revision.
 test fn an_advance_continues_the_line_and_becomes_the_intake_tip() -> Bool {
   match revisions() {
     Absent => false
@@ -138,8 +123,6 @@ test fn an_advance_continues_the_line_and_becomes_the_intake_tip() -> Bool {
   }
 }
 
-// AN ADVANCE WHOSE external change touched nothing the manifest holds still mints: it freezes its
-// parent's root unchanged, and it is the record a candidate on that revision descends from.
 test fn an_advance_that_changes_no_path_is_still_recorded() -> Bool {
   match revisions() {
     Absent => false
@@ -178,9 +161,6 @@ fn advance_from(repository: RepositoryEnvelope, parent: RepositoryCommitRef, fro
   }
 }
 
-// THE ADVANCE'S ADMISSION, ONE ARM PER WAY TO MIS-PLACE A LINE: applying S_k..S_k+1 onto a line not
-// at S_k (the stale-base defect), advancing a revision twice (a forked intake line), placing a
-// revision twice, and an "advance" to where the line already stands. The control mints.
 test fn an_advance_refuses_every_way_to_misplace_a_line() -> Bool {
   match revisions() {
     Absent => false
@@ -214,9 +194,6 @@ test fn an_advance_refuses_every_way_to_misplace_a_line() -> Bool {
   }
 }
 
-// ONE INTAKE LINE PER REPOSITORY (the NO-LAND ruling on gunbc#13402, blocker 3): a second base
-// refuses whatever revision it names -- the same revision, and a different one -- naming the base the
-// repository already holds. Two bases would be two tips, and every "the tip" reader would choose.
 test fn a_repository_holds_one_intake_line() -> Bool {
   match revisions() {
     Absent => false
@@ -265,9 +242,6 @@ fn base_advance_child(rs: IntakeRevisions) -> MbBuild {
   )
 }
 
-// THE WIRE: v9 carries every arm and reads it back; a v8 document of the same repository reads back
-// every commit UNRECORDED (that format's silence, never IntakeNone); the whole save route refuses a
-// recorded intake it has no member for, while the sharded writer carries it.
 test fn the_intake_member_round_trips_through_v9_and_reads_unrecorded_from_v8() -> Bool {
   match revisions() {
     Absent => false
@@ -328,8 +302,6 @@ test fn the_whole_format_refuses_a_recorded_intake_that_the_sharded_writer_carri
   }
 }
 
-// A DAMAGED INTAKE MEMBER REFUSES rather than decoding as "no intake": a recorded arm missing its
-// revision, carrying an extra member, naming an unknown kind, or spelled as a bare string.
 fn intake_refused(value: JsonValue) -> Bool {
   match decode_commit_intake(value: value) {
     CommitIntakeRefused { cause: _ } => true

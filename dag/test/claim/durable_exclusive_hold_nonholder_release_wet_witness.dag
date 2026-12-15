@@ -29,19 +29,6 @@ import gunbc.durable_exclusive_hold_file_store {
   file_hold_nonholder_release_assess, file_hold_ref,
 }
 
-// WET CONTROLS FOR THE NON-HOLDER RELEASE OVER THE REAL FILE STORE. Each row acquires a real hold in a
-// throwaway directory, then asks someone other than the holder to free it: on evidence that the
-// protected section completed, or on an operator's authorization decided by std.scoped_authorization
-// `authorize`. The REDS -- no completion observed, an incomplete section, evidence taken of another
-// holder or of a generation the slot has moved past, an authorization that was refused or names
-// another hold -- must refuse with the slot key and the typed cause, and leave the next generation
-// unwritten on disk. The POSITIVE CONTROLS -- matching evidence and a permitted grant naming this
-// hold -- must commit through the same release commit and read back as free at N+1. The pure arm
-// table is test.claim.durable_exclusive_hold_nonholder_release_witness; this file is its inhabitance
-// half, the route through the real store.
-
-// What the consumer observed, in the consumer's own type: the hold protocol never reads it, and a
-// release on evidence carries it through to the eligible basis so the free state is attributable.
 type NrRepositoryObservation {
   repository: NonEmptyStr
   observed_head: NonEmptyStr
@@ -66,8 +53,6 @@ fn nr_fresh_root() -> String {
   shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_nrhold.XXXXXX").path
 }
 
-// The subject's generation is taken from the real acquire, the only place a CasGeneration comes from
-// on this path; a refused acquire yields generation 1, which the row's own acquire check then fails.
 fn nr_acquired_generation(o: FileHoldAcquireOutcome) -> CasGeneration {
   match o {
     FileHoldAcquired { slot_key: _, owner: _, generation: g } => g
@@ -138,9 +123,6 @@ fn nr_granted(subject: DurableHoldSubject, expires_at: Timestamp) -> ScopedAutho
   }
 }
 
-// THE DECISION IS std.scoped_authorization's, TAKEN BY ITS OWN `authorize`. The grant names the subject
-// it was given for; the request names the hold actually being released. Expired at an instant before
-// the observation is the refused control.
 fn nr_by_operator(granted_for: DurableHoldSubject, releasing: DurableHoldSubject, expired: Bool) -> DurableHoldNonHolderRelease<NrRepositoryObservation> {
   ReleasedByOperator {
     authorization: authorize(
@@ -191,8 +173,6 @@ fn nr_release_lost(o: FileHoldReleaseOutcome?) -> Bool {
   }
 }
 
-// The refusal, located at the slot it was asked of, named by arm. Every arm the file mint can refuse
-// with is named, so a refusal for the wrong reason reads as a different label rather than as a pass.
 fn nr_refusal_label(a: FileHoldNonHolderReleaseAssessment<NrRepositoryObservation>) -> String {
   match a {
     FileHoldNonHolderReleasePlanned { plan: _, released_holder: _, basis: _ } => "planned"
@@ -222,8 +202,6 @@ fn nr_slot_generation_absent(root: NonEmptyStr, generation: Int) -> Bool {
   !Filesystem.Read(path: cas_file_slot_path(root: root, key: "cell", generation: generation)).success
 }
 
-// Read back through the store's own observation, not only the bytes: the slot is FREE at the
-// generation the commit reported, released by exactly the reference the release named.
 fn nr_reads_back_free(root: NonEmptyStr, generation: Int, reason: String) -> Bool {
   match observe_file_hold(root: root, key: "cell") {
     HoldSlotFree { generation: g, released_by: b } => cas_generation_count(g: g) == generation && (b as String) == reason
@@ -231,8 +209,6 @@ fn nr_reads_back_free(root: NonEmptyStr, generation: Int, reason: String) -> Boo
   }
 }
 
-// RED: NO COMPLETION EVIDENCE, AND AN INCOMPLETE SECTION, BOTH REFUSE AND NEITHER WRITES. The hold
-// stands at 1 with its held bytes, and generation 2 does not exist after either attempt.
 test fn a_nonholder_release_without_completion_evidence_refuses_and_leaves_the_hold_by_real_execution() -> Bool {
   let root_path = nr_fresh_root()
   let root = root_path as NonEmptyStr
@@ -249,9 +225,6 @@ test fn a_nonholder_release_without_completion_evidence_refuses_and_leaves_the_h
     && removed.success
 }
 
-// RED: EVIDENCE TAKEN OF ANOTHER HOLD REFUSES. The holder released at 2 and took the slot again at 3;
-// a complete-section observation taken of its hold at 1 is STALE and refuses as slot-moved, and one
-// taken of another holder at 3 refuses as another-holder. Generation 4 is never written.
 test fn evidence_for_another_holder_or_a_moved_generation_refuses_by_real_execution() -> Bool {
   let root_path = nr_fresh_root()
   let root = root_path as NonEmptyStr
@@ -276,10 +249,6 @@ test fn evidence_for_another_holder_or_a_moved_generation_refuses_by_real_execut
     && removed.success
 }
 
-// RED: AN OPERATOR RELEASE REFUSES WITHOUT A PERMITTING DECISION, AND A PERMITTED GRANT FOR ANOTHER
-// HOLD REFUSES TOO. The expired grant is refused by `authorize` itself and arrives as that cause; the
-// grant given for the hold at generation 2 is permitted for a request naming generation 2, and the
-// slot is held at 1, so it is a grant about a hold that is not this one.
 test fn an_operator_release_without_a_permitting_grant_for_this_hold_refuses_by_real_execution() -> Bool {
   let root_path = nr_fresh_root()
   let root = root_path as NonEmptyStr
@@ -297,10 +266,6 @@ test fn an_operator_release_without_a_permitting_grant_for_this_hold_refuses_by_
     && removed.success
 }
 
-// POSITIVE CONTROL: MATCHING EVIDENCE FREES THE HOLD. The plan is minted from the live read at 1, the
-// commit lands free at 2 with the free bytes on disk, the store reads it back as free released by
-// exactly the reason given, the basis carries the observation that was supplied, and the slot
-// reacquires at 3 -- a freed slot is not a dead slot.
 test fn a_release_on_matching_completion_evidence_frees_the_hold_and_reads_back_by_real_execution() -> Bool {
   let root_path = nr_fresh_root()
   let root = root_path as NonEmptyStr
@@ -325,8 +290,6 @@ test fn a_release_on_matching_completion_evidence_frees_the_hold_and_reads_back_
     && removed.success
 }
 
-// POSITIVE CONTROL: A PERMITTED OPERATOR GRANT NAMING THIS HOLD FREES IT. The basis carries the grant
-// `authorize` permitted, so the free state is attributable to the operator who gave it.
 test fn a_release_by_a_permitted_operator_grant_frees_the_hold_and_reads_back_by_real_execution() -> Bool {
   let root_path = nr_fresh_root()
   let root = root_path as NonEmptyStr
@@ -350,8 +313,6 @@ test fn a_release_by_a_permitted_operator_grant_frees_the_hold_and_reads_back_by
     && removed.success
 }
 
-// THE SAME ATOMICITY AS A RELEASE: a non-holder plan committed after the slot moved is lost, not a
-// second free written over the first. One plan, two commits; the second loses and no generation 3.
 test fn a_nonholder_release_committed_after_the_slot_moved_is_lost_by_real_execution() -> Bool {
   let root_path = nr_fresh_root()
   let root = root_path as NonEmptyStr
@@ -368,7 +329,6 @@ test fn a_nonholder_release_committed_after_the_slot_moved_is_lost_by_real_execu
     && removed.success
 }
 
-// Refused at "cell-b" as another hold, naming the slot read and the slot the release was taken of.
 fn nr_refused_as_another_hold(a: FileHoldNonHolderReleaseAssessment<NrRepositoryObservation>, root_path: String) -> Bool {
   match a {
     FileHoldNonHolderReleaseNotEligible { slot_key: k, refusal: NonHolderReleaseForAnotherHold { hold: h, subject: sj } } =>
@@ -377,11 +337,6 @@ fn nr_refused_as_another_hold(a: FileHoldNonHolderReleaseAssessment<NrRepository
   }
 }
 
-// RED: A RELEASE FOR ONE SLOT DOES NOT FREE ANOTHER SLOT AT THE SAME HOLDER AND GENERATION. Two slots in
-// one store, "cell" and "cell-b", are both held by the same holder at generation 1, so holder and
-// generation alone cannot tell them apart. Complete-section evidence and a permitted operator grant
-// taken of "cell" both refuse against "cell-b" as another hold, located at "cell-b", and "cell-b" is
-// still held at 1 with no generation 2. The same evidence against "cell" then frees "cell" and only it.
 test fn a_release_for_one_slot_refuses_against_another_slot_at_the_same_holder_and_generation_by_real_execution() -> Bool {
   let root_path = nr_fresh_root()
   let root = root_path as NonEmptyStr

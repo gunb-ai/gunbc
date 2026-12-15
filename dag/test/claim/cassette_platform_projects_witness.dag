@@ -29,13 +29,6 @@ test fn jade_requires_segmentation_and_invalid_bed_refuses() -> Bool {
 test fn transplant_projects_retain_platform_power_and_open_obligations() -> Bool {
  count(cassette_profiles)==5 && all(filter(cassette_profiles,p=>p.id!="altrad8ud" && p.id!="h11ssl-i"),p=>count(p.open)==12 && count(p.retain)==8 && match p.power {RetainPlatformPowerAssembly=>true IndependentPowerCassette=>false})
 }
-// The roster is the only way to a standard reference: it names a standard grid by identity and
-// refuses a correspondence whose letters do not resolve once in that standard's population. Reds: the
-// ALTRAD8UD's microATX correspondence read against ATX 2.2 (B, R, S have no ATX coordinate, review
-// 90795), the H11SSL's against microATX (A, G, K), and an empty list. Positive control: both real
-// profiles are standard references on their own grids. The H11SSL admits a standoff at exactly the
-// eight locations Figure 2-1 circles and refuses J, which Figure 2-1 does not circle (review
-// 5775062390); admitting J would put a post under the DIMM bank.
 fn refused(r:BoardStandardLocationRoster?) -> Bool {match r {Absent=>true Present {value:_}=>false}}
 fn admits(s:BoardLocationStanding) -> Bool {match standoff_placement(standing:s) {StandoffAdmitted=>true StandoffProhibited {cause:_}=>false}}
 test fn h11ssl_profile_reads_its_holes_against_atx_and_its_outline_is_full_atx() -> Bool {
@@ -54,12 +47,6 @@ test fn h11ssl_profile_reads_its_holes_against_atx_and_its_outline_is_full_atx()
  red && h && altra && outline && micrometer_count(m:atx_board_width_along_rear_io_exact)>micrometer_count(m:atx_full_size_depth_exact)
 }
 
-// The Altra profile reads its roster through the operator's gauge-fit report (product.printed_chassis
-// .fit_observations altra_fit_gauge_set_fit): the seven holes the gauges were cut for are confirmed present,
-// J keeps the vendor's direction to leave it empty, S stays undrawn, and the confirmation changes no placement decision.
-// Reds: a gauge reported at a hole the vendor says to leave empty (J), or at one it does not draw (S), is a
-// contradiction and refuses AS a contradiction naming that location, not as a roster defect, and the
-// mounting reference it yields points at the fit record; an absent roster refuses as the roster's fault; no report confirms nothing; one gauge confirms its own two holes only.
 fn confirmed(s:BoardLocationStanding) -> Bool {match s {HolePhysicallyConfirmedPresent=>true _=>false}}
 fn contradicts_at(c:FitConfirmedRoster,l:MountingLocationId) -> Bool {match c {FitContradictsRoster {location:x}=>x==l _=>false}}
 fn base_refused(c:FitConfirmedRoster) -> Bool {match c {FitBaseRosterRefused=>true _=>false}}
@@ -83,9 +70,6 @@ test fn altra_holes_the_fit_gauges_seated_are_confirmed_present_and_only_those()
  profile && red && unreported && one
 }
 
-// THE RECORD IS BOUND TO THE GAUGES THAT WERE PRINTED (review 5789345655). The real record matches the
-// declarations; a gauge whose coordinate moved, a gauge added beside them, or one dropped does not inherit
-// the fit and refuses naming the gauge.
 fn drifted_at(c:FitConfirmedRoster,g:String) -> Bool {match c {FitRecordDrifted {gauge:x}=>(x as String)==g _=>false}}
 fn moved(g:FittedGauge) -> FittedGauge {FittedGauge {name:g.name,a:g.a,a_along:micrometer(count:micrometer_count(m:g.a_along)+1000),a_depth:g.a_depth,b:g.b,b_along:g.b_along,b_depth:g.b_depth,hole_diameter:g.hole_diameter}}
 test fn a_recorded_fit_confirms_only_the_gauges_it_names() -> Bool {

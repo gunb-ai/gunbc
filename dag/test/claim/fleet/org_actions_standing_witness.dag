@@ -34,9 +34,6 @@ test fn witness_desired_rows_demand_fleet_reach() -> Bool {
     && !observed_admits(groups: [grp_private_closed], repository: "gunb-ai/gunbc")
 }
 
-// THE ASSESSMENT BOUND TO std.goal_assessment. Each claim supplies group rows at the assessor's
-// interface and asserts the ARM and the located deviation, not a count: the diff this replaced
-// reported two integers, so a repository could drift and the verdict could not say which.
 fn admission_diverges_for(a: GoalAssessment<OrgActionsAgreement, OrgActionsDeviation, Never, Never>, repository: NonEmptyStr) -> Bool {
   match a {
     GoalDiverged { deviations } => any(non_empty_to_list(xs: deviations), d => match d {
@@ -77,24 +74,18 @@ test fn witness_assessment_names_the_unadmitted_and_the_exposed_repository() -> 
     && !admission_diverges_for(a: a, repository: "gunb-ai/gunbc-private")
 }
 
-// An organization with no runner groups is an established empty list, and the assessor must
-// convict every must-reach row rather than read nothing as agreement.
 test fn witness_assessment_of_no_groups_diverges_rather_than_agrees() -> Bool {
   let a = assess_org_actions(goal: desired_org_actions_goal, observed: [])
   admission_diverges_for(a: a, repository: "gunb-ai/gunbc")
     && admission_diverges_for(a: a, repository: "gunb-ai/gunbc-private")
 }
 
-// Public exposure is convicted only by a group that ADMITS the repository (review 57611): a
-// public-allowing group serving some other repository can neither convict nor acquit.
 test fn witness_exposure_is_convicted_only_by_the_serving_group() -> Bool {
   let a = assess_org_actions(goal: desired_org_actions_goal, observed: [grp_private_closed, grp_other_open])
   !exposure_diverges_for(a: a, repository: "gunb-ai/gunbc-private")
     && admission_diverges_for(a: a, repository: "gunb-ai/gunbc")
 }
 
-// The other direction of the comparison (review 57611): a row FORBIDDING fleet reach that is
-// observed admitted anyway diverges, and is never read as holding merely because it is admitted.
 test fn witness_forbidden_row_admitted_anyway_diverges() -> Bool {
   let goal = OrgActionsGoal {
     access: [RepoRunnerAccess { repository: "gunb-ai/gunbc-private", must_reach_fleet: false, reason: "probe: forbidden-access row" }],

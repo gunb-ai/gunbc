@@ -1796,13 +1796,6 @@ pub fn blob_id_at(
 /// base's grammar -- and a base file written in the base's grammar refused inside the loader before
 /// the environment was ever evaluated. The grammar-differs witness caught exactly that.
 ///
-/// So the closure is WALKED WITHOUT PARSING: the revision's `dag/` tree is extracted to a scan
-/// directory, each file's module identity is read from its header by `extract_module_path` -- the
-/// reader the live-tree index itself uses to learn a file's module -- and imports are followed with
-/// `extract_import_paths`, the reader `import_closure_dag_files` walks. Only the files that walk
-/// reaches are copied into `dest` for the index. An import no file at the revision declares refuses
-/// as `ClosureMemberMissing`, carrying the module and its importer as data.
-///
 /// COST, STATED: the scan extracts the revision's whole `dag/` tree in one `git archive`, because a
 /// module's declaring file is known only from the files' own headers. This route runs only when the
 /// two revisions' environments differ (or the kernel-name file differs), never on the ordinary pull
@@ -1856,8 +1849,6 @@ fn materialize_revision_closure_at(
     Ok(())
 }
 
-/// The repository-relative files of `entry_rel`'s import closure AS `revision` DECLARES IT: the
-/// same walk `materialize_revision_closure_at` performs, answered without materializing the result.
 pub fn revision_closure_paths(
     repo: &std::path::Path,
     revision: &str,
@@ -1870,8 +1861,6 @@ pub fn revision_closure_paths(
     outcome
 }
 
-/// The repository-relative files of `entry_rel`'s import closure inside an extracted revision tree,
-/// walked by header (module identity and imports) with no parse.
 fn revision_closure_paths_in(
     root: &std::path::Path,
     revision: &str,
@@ -1931,7 +1920,22 @@ fn revision_closure_paths_in(
         }
         let content = std::fs::read_to_string(root.join(&rel))
             .map_err(|e| unreadable("read closure member", format!("{rel}: {e}")))?;
-        for module in super::extract_import_paths(&content) {
+        let refused = |cause: String| EnvironmentLoadRefusal::ClosureNotEvaluable {
+            revision: revision.to_string(),
+            cause: format!("{rel}: {cause}"),
+        };
+        let (tree, lines) =
+            super::entry_resolve::parse_module_node_located(&rel, &content).map_err(&refused)?;
+        let refs = super::entry_resolve::parsed_file_references_in_tree(
+            &tree.name,
+            &mut |name| declaring.contains_key(name),
+            &tree,
+            &lines,
+        )
+        .map_err(refused)?;
+        let qualified =
+            super::qualified_reference_module_paths(&refs, |name| declaring.contains_key(name));
+        for module in refs.imports.into_iter().chain(qualified) {
             match declaring.get(&module) {
                 Some(member) => queue.push(member.clone()),
                 None => {

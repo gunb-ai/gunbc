@@ -81,22 +81,10 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// The exact decks. These are FULL EQUALITY, not substring probes: a substring oracle passes on
-// a deck with an extra element, a missing element, a wrong reference node or a reordered
-// netlist, which are all different circuits. An earlier revision of this witness checked three
-// substrings and called the result byte-exact.
 data expected_spice_deck: String = "power-good conditioning network\nVlogic_in pg_raw 0 12\nRpg_top pg_raw pg_cond 30k\nRpg_bot pg_cond 0 10k\nCpg_filt pg_cond 0 100n"
 
 data expected_verilog_source: String = "module board_power_interlock (\n  input  wire conditioned_good,\n  input  wire fault,\n  output wire power_permit,\n  output wire reset_release\n);\n  assign power_permit = (conditioned_good & ~fault);\n  assign reset_release = (conditioned_good & power_permit);\nendmodule\n"
 
-// ONE ARTICLE FEEDS BOTH EMISSIONS, and both receipts name it. The identity carried in the
-// receipt is what makes this a claim about a shared root rather than a coincidence between two
-// fixtures: without it, two unrelated articles with equal extracted fields emit indistinguishable
-// output and this witness would still be green.
-// THE PRODUCTION ARTICLE IS ADMITTED HERE, and that is the whole flow rather than a preamble:
-// nothing constructs an AdmittedBoardPowerInterfaceArticle except admit_board_article, so this
-// match is the only route by which the production article reaches either projection. A refused
-// article fails the witness rather than being projected anyway.
 fn admitted_production_article() -> AdmittedBoardPowerInterfaceArticle? {
   match admit_board_article(a: power_interlock_article) {
     BoardArticleAdmitted { article: adm } => Present { value: adm }
@@ -134,15 +122,6 @@ test fn w_one_article_feeds_both_emissions() -> Bool {
   }
 }
 
-// THE DISCRIMINATING RED for the SPICE oracle. Perturbing exactly one typed value in the model —
-// nothing else — must change the deck. If it did not, the emission would not be a function of
-// the model and the byte equality above would be pinning a constant.
-// The perturbation is derived from the article's OWN binding list with exactly one standing
-// flipped, rather than authored as a standalone list. An authored list names components by
-// literal, so when the conditioning network was rebuilt as a divider the literal named a
-// component that no longer exists — and the projection still refused, for the unrelated reason
-// that every real component had become unbound. The control would have stayed green while
-// measuring nothing.
 fn perturbed_bindings() -> List<ComponentModelBinding> {
   fold(power_interlock_article.model_bindings, init: [], f: fn(acc, b) {
     if component_local_label(c: b.component) == "pg_top" {
@@ -165,9 +144,6 @@ test fn w_spice_refuses_when_one_binding_is_perturbed() -> Bool {
   }
 }
 
-// THE DISCRIMINATING RED for Verilog admission. A signal with no binding refuses; it is never
-// spelled by falling back to its logical name, which is the arm that would make a missing
-// binding unobservable.
 test fn w_verilog_refuses_unbound_signal() -> Bool {
   match admitted_production_article() {
     Absent => false
@@ -227,11 +203,6 @@ fn count_bonds(bonds: List<ElectricalBond>, pred: fn(ElectricalBond) -> Bool) ->
   fold(bonds, init: 0, f: fn(acc, b) { if pred(b) { acc + 1 } else { acc } })
 }
 
-// The bonds are three DIFFERENT relations, and the discriminating claim is that a power return
-// and a signal reference remain distinguishable — which is exactly what a single `Ground` value
-// destroys. The chassis bond is additionally PROPOSED, not observed: this board requires an
-// enclosure bond and no integration has been observed providing one, so the safety-bearing fact
-// is a requirement rather than a claim that a connection exists.
 test fn w_electrical_references_are_not_one_ground() -> Bool {
   let bonds = power_interlock_article.bonds
   count_bonds(bonds: bonds, pred: b => bond_is_power_return(b: b)) == 1
@@ -240,8 +211,6 @@ test fn w_electrical_references_are_not_one_ground() -> Bool {
     && count_bonds(bonds: bonds, pred: b => bond_is_proposed_chassis(b: b)) == 1
 }
 
-// The bond endpoints are identities the analog circuit also uses, so this join is decidable
-// rather than a spelling coincidence between two independently authored prose fields.
 test fn w_bond_endpoints_join_the_analog_circuit_by_identity() -> Bool {
   fold(power_interlock_article.bonds, init: false, f: fn(acc, b) {
     acc || match b {
@@ -257,9 +226,6 @@ test fn w_bond_endpoints_join_the_analog_circuit_by_identity() -> Bool {
   })
 }
 
-// The firmware contract's load-bearing claims are about what it does NOT say: signing is
-// unavailable rather than absent-and-therefore-assumed, and write protection is declared
-// unmodelled rather than defaulted to protected. A contract silent on either would read as safe.
 test fn w_firmware_contract_states_its_unknowns_rather_than_defaulting() -> Bool {
   match power_interlock_article.platform_firmware.production_signing {
     ProductionSigningUnavailable { reason: r } =>
@@ -273,9 +239,6 @@ test fn w_firmware_contract_states_its_unknowns_rather_than_defaulting() -> Bool
   }
 }
 
-// Both boundaries EXIST and both refuse, and the physical one names a TYPED cause rather than
-// prose. The rung names were corrected with it: an admitted physical interface is not a realized
-// board, and a selected manufacturing profile is not a manufacturable one.
 test fn w_physical_and_manufacturing_boundaries_refuse_with_named_causes() -> Bool {
   !article_physical_interface_admitted(a: power_interlock_article)
     && !article_manufacturing_profile_selected(a: power_interlock_article)
@@ -297,10 +260,6 @@ test fn w_physical_and_manufacturing_boundaries_refuse_with_named_causes() -> Bo
     }
 }
 
-// EVERY PRECONDITION SAYS WHAT ESTABLISHES IT, and the three establishment arms are all present
-// in the production contract rather than one being decorative. The board's own two are signals it
-// drives; the console and the recovery request belong to platform components; boot storage is
-// explicitly NOT this article's, which is a claim and not an omission.
 fn establishment_kind(p: HostFirmwareStartPrecondition) -> String {
   match p.establishment {
     EstablishedByBoardSignal { signal: _ } => "signal"
@@ -321,10 +280,6 @@ test fn w_every_precondition_names_what_establishes_it() -> Bool {
     && establishment_count(kind: "not-ours") == 1
 }
 
-// The two board-established preconditions name the signals the interlock actually drives, and the
-// admission join is what makes that a checked fact rather than a coincidence between two lists.
-// This asserts the pairing itself, so a contract that named the other output would still be
-// admitted and would fail here.
 fn precondition_signal_for(kind_matches: fn(HostFirmwareStartPrecondition) -> Bool) -> String {
   fold(power_interlock_article.platform_firmware.start_preconditions, init: "", f: fn(acc, p) {
     if kind_matches(p) {
@@ -360,10 +315,6 @@ test fn w_the_permit_and_reset_preconditions_name_their_own_signals() -> Bool {
     }) == "reset_release"
 }
 
-// A ROLE FILLED BY A CITED PROJECT RESOLVES TO THAT PROJECT'S SUBJECT, and the two roles with no
-// upstream module say so rather than answering Absent. The distinction is the whole point: an
-// Optional would make "nobody has cited this yet" indistinguishable from "there is nothing to
-// cite", and only the first is an authoring gap someone can close.
 fn role_is_cited(role: PlatformFirmwareRole) -> Bool {
   match platform_firmware_role_upstream(role: role) {
     UpstreamCited { subject: _ } => true
@@ -388,9 +339,6 @@ test fn w_the_two_uncited_roles_name_why_rather_than_answering_absent() -> Bool 
     }
 }
 
-// The cited subjects are DISTINCT modules. Three roles resolving to one subject would mean the
-// decomposition bought nothing — which is the failure the split exists to avoid, and it is not
-// visible from the fact that each role answers UpstreamCited.
 test fn w_the_cited_roles_do_not_collapse_onto_one_subject() -> Bool {
   match platform_firmware_role_upstream(role: TrustedFirmwareSecureBootChain) {
     UpstreamNotModelledHere { reason: _ } => false

@@ -8,22 +8,6 @@ import gunbc.machine_intake.ampere_smpro_observation {
   SmproProbeOutcome, SmproWordRead, SmproControllerRefused, SmproTransportFailed, SmproResponseMalformed, SmproNotSent, SmproRequestUnencodable,
 }
 
-// THE INSTRUMENT FOR THE BOOT STEP'S OWN TIME (operator ruling 2026-09-27: mtcollins1_boot time
-// toward 0, including avoidable delay inside the step). Each wait in the boot path is removed or
-// kept by a before/after reading from THIS record, never from a transcribed figure (gunbc.design_argument::how_to_work: name
-// the instrument). A real boot produces it: mtcollins1_boot_actuate reads the clock at each phase
-// boundary under the unit hold and the diagnostic bundle's run section renders it, so the
-// instrument's name is this module and its invocation is a dispatched boot.
-//
-// THE FAILURE CLASS THIS RECORD REFUSES (#12423 comment 5858637192): a plausible number mistaken for
-// an established duration or a verified postcondition. Each way that can happen is a state here:
-// - the clock is /proc/uptime, the kernel's boot-based clock, so a wall-clock step (NTP) cannot
-//   move a reading; a later reading below an earlier one still refuses as a step, never as time;
-// - an unreadable reading prints its cause, never 0 (std.observation observation_measured_note);
-// - a phase that ran and REFUSED prints as refused with its cause, never as "verified";
-// - a phase that never ran prints as not reached, with no number at all;
-// - the phases that ran PARTITION the actuation: each begins at the reading that ended the one
-//   before, so no interval is counted in two phases.
 type BootPhase
   = PhaseSolAcquire
   | PhaseParam5Before
@@ -49,17 +33,10 @@ fn boot_phase_word(phase: BootPhase) -> String {
   }
 }
 
-// WHAT A PHASE THAT RAN ESTABLISHED, decided by the phase's own verdict (its readback, its typed
-// observation), never by its command returning.
 type BootPhaseRunResult
   = PhaseVerified
   | PhaseRefused { cause: String }
 
-// AN SMpro PASS IS VERIFIED ONLY WHEN AT LEAST ONE REGISTER RETURNED A WORD (SmproWordRead): that is
-// the one outcome that observes the socket's state. A controller NAK, a transport failure, a
-// malformed response, a probe not sent and an unencodable request each establish no register
-// value, so a pass made only of them -- or of nothing -- is refused. Taking the reads is not the
-// same as reading them. Each read's own outcome stays in the bundle's smpro section.
 fn boot_smpro_pass_result(outcomes: List<SmproProbeOutcome>) -> BootPhaseRunResult {
   let answered = any(outcomes, o => match o {
     SmproWordRead { raw: _, word: _ } => true
@@ -80,9 +57,6 @@ type BootPhaseSpan
   = PhaseRan { phase: BootPhase, result: BootPhaseRunResult, begin: ProcUptimeRead, end: ProcUptimeRead }
   | PhaseNotRan { phase: BootPhase, reason: NonEmptyStr }
 
-// COLD OR WARM IS WHAT THE HANDOFF OBSERVED, not a guess: the handoff reads chassis power, selects
-// power-up for an OFF unit or a cycle for an ON one, and returns the transition its read-back saw.
-// A handoff that did not issue has no start to classify.
 type BootStart
   = BootStartCold
   | BootStartWarm
@@ -109,15 +83,10 @@ fn boot_phase_timing_not_taken(reason: NonEmptyStr) -> BootPhaseTiming {
   }
 }
 
-// ONE PHASE OF THE ROUTE THE ACTUATION ACTUALLY TOOK. mtcollins1_boot_actuate creates each step in
-// the same branch that performs (or skips) the phase: a phase that ran carries its verdict and the
-// ONE clock reading taken right after it, and a skipped phase carries its reason and no reading.
-// So the route and its readings cannot disagree: a phase never performed has no reading to misplace.
 type BootPhaseStep
   = PhaseStepRan { result: BootPhaseRunResult, end: ProcUptimeRead }
   | PhaseStepSkipped { reason: NonEmptyStr }
 
-// THE ROUTE IS FIXED-SHAPE, one field per phase in actuation order, so it cannot omit or reorder one.
 type BootRoute {
   sol_acquire: BootPhaseStep
   param5_before: BootPhaseStep
@@ -137,8 +106,6 @@ fn boot_span_of(phase: BootPhase, begin: ProcUptimeRead, step: BootPhaseStep) ->
   }
 }
 
-// WHERE THE NEXT PHASE BEGINS: the end of this one if it ran, otherwise where this one would have
-// begun. Time between two ran phases therefore belongs to the later one; nothing falls between.
 fn boot_phase_after(begin: ProcUptimeRead, step: BootPhaseStep) -> ProcUptimeRead {
   match step {
     PhaseStepRan { result: _, end: e } => e
@@ -146,8 +113,6 @@ fn boot_phase_after(begin: ProcUptimeRead, step: BootPhaseStep) -> ProcUptimeRea
   }
 }
 
-// THE SPANS PARTITION HOLD -> LAST RAN PHASE ON EVERY ROUTE BY CONSTRUCTION: each begin is the
-// previous ran phase's end, threaded through one binding per phase (no loop, no copied accumulator).
 fn boot_phase_spans(hold: ProcUptimeRead, route: BootRoute) -> List<BootPhaseSpan> {
   let b1 = boot_phase_after(begin: hold, step: route.sol_acquire)
   let b2 = boot_phase_after(begin: b1, step: route.param5_before)
@@ -170,8 +135,6 @@ fn boot_phase_spans(hold: ProcUptimeRead, route: BootRoute) -> List<BootPhaseSpa
   ]
 }
 
-// A SOL ACQUIRE THAT REFUSED is the one route that holds nothing: the acquire ran and refused, and
-// every later phase is skipped, because the actuation writes nothing without the SOL lease.
 fn boot_route_sol_refused(refused_at: ProcUptimeRead, cause: String) -> BootRoute {
   let not_ran = PhaseStepSkipped { reason: "the SOL lease was not acquired, so nothing was written" }
   BootRoute {
@@ -191,9 +154,6 @@ fn boot_phase_timing_of(hold: ProcUptimeRead, start: BootStart, route: BootRoute
   BootPhaseTiming { hold_acquired: hold, start: start, spans: boot_phase_spans(hold: hold, route: route) }
 }
 
-// A DURATION BETWEEN TWO READINGS IS ONE OF THREE THINGS, never a bare number. The subtraction is
-// std.measure measure_sub, whose refusal arm is the clock-went-back case: the end reading below
-// the begin one is carried as both readings, never as a difference.
 type BootPhaseDuration
   = PhaseElapsed { elapsed: Millisecond }
   | PhaseClockUnread { detail: String }

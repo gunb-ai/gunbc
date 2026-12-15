@@ -102,10 +102,6 @@ fn host_effect_nbd_proxy_serve_session_binding(
   }
 }
 
-// String? rather than Bool: a caller composing several of these (start_units starts two units,
-// drain_stale_units stops two) needs the REAL refusal reason from whichever leg failed, not a
-// bare false that erases which unit and why -- the same distinction UnitStatusCapture/
-// SystemdPropertyCapture make in the sibling read modules. Absent means "started/stopped".
 fn host_effect_nbd_proxy_serve_systemd_run_transient(
   unit: NonEmptyStr,
   command_argv: List<String>,
@@ -135,11 +131,6 @@ fn host_effect_nbd_proxy_serve_systemd_stop_unit(
   }
 }
 
-// The transient unit name IS the identity anchor for this scope: nbd-proxy-{lease}-{role} is
-// unique to "our" process, so IsActive on that exact unit is sufficient port/ownership evidence
-// here without a ss/lsof port scan. pid: 0 and cmdline: the unit name are documented sentinels,
-// not fabricated data -- classify_process_port (gunbc.session_lease) only inspects
-// observed_port/process_fingerprint, never pid/cmdline, so the sentinel never reaches a decision.
 fn host_effect_nbd_proxy_serve_observation_from_is_active_capture(
   scope: ProcessPortScope,
   websocat_unit: NonEmptyStr,
@@ -174,11 +165,6 @@ fn host_effect_nbd_proxy_serve_observe_port(
   )
 }
 
-// Named for the one transport that genuinely cannot observe (EmitArtifactThenThinRun): its typed
-// dispatch refuses before any read-back is attempted, which now surfaces here as the real captured
-// refusal reason (via PortObservationRefused / ObservationVerdict.UnknownRefused), never the fixed
-// "port inaccessible" string -- that string means the port was observed and genuinely wrong, a
-// different fact this predicate must not conflate with "could not observe."
 fn host_effect_nbd_proxy_serve_apply_refuses_when_observe_unimplemented(
   binding: NbdProxyServeSessionBinding,
   transport: HostEffectTransport,
@@ -220,14 +206,6 @@ fn host_effect_nbd_proxy_serve_apply_drains_stale_matching(
   }
 }
 
-// ABSENCE IS ESTABLISHED BY THE LISTING, NEVER BY THE READ, AND NEVER BY SHELL TEST. This site
-// used to answer `Absent` on a refused read AND on an empty content, so an unreadable-but-present
-// token file (a permission on the file, not a missing step) reported exactly what a token the
-// materialization never wrote reports: "session token absent". Those two worlds have opposite
-// remedies, so the read and the listing are now one observation through
-// filesystem_file_observation, and Absent is reachable only from a listing that succeeded and did
-// not name the file. An empty content is a THIRD fact and is carried as one: the file exists and
-// holds no token, which is a broken materialization, not an absent one.
 type BmcwebSessionTokenObservation
   = BmcwebSessionTokenRead { token: String }
   | BmcwebSessionTokenAbsent(FilesystemEstablishedAbsence)
@@ -248,11 +226,6 @@ fn host_effect_nbd_proxy_serve_read_session_token() -> BmcwebSessionTokenObserva
   bmcweb_session_token_observation_of(o: filesystem_file_observation_of_path(path: srv3_bmcweb_token_path))
 }
 
-// THE START DECISION IS PURE SO IT IS CLAIMABLE. The wet read above runs the host operations; this
-// function is total over what they reported, and the unit-start caller consumes its verdict
-// verbatim -- so the claim suite can hold the policy (an unobservable token refuses with its cause,
-// an established absence refuses as absent, an empty file refuses as present-but-empty, and only a
-// non-empty token starts the units) without starting any unit.
 type BmcwebSessionTokenStartDecision
   = BmcwebSessionTokenUsable { token: NonEmptyStr }
   | BmcwebSessionTokenStartRefused { reason: NonEmptyStr }
@@ -279,12 +252,6 @@ fn bmcweb_session_token_start_decision(o: BmcwebSessionTokenObservation) -> Bmcw
   }
 }
 
-// THE DESCRIBED WEBSOCAT LEG, with the materialized BMCWEB session token. The command is minted at
-// extdeps.tools.websocat (the tool's own module, per the argv_command wall); this site only
-// supplies the token it read from srv3_bmcweb_token_path. The token's ride in the `--header=`
-// argv word is the PINNED placement gunbc.credential_argv_exposure instance 3 records -- the
-// assertion below holds it in place until the operator-ruled repair moves it, and
-// extdeps.tools.websocat websocat_header_argv_word_dissolution_trigger carries the obligation.
 fn host_effect_nbd_proxy_serve_websocat_command_materialized(
   intent: NbdProxyServeTransportIntent,
   token: NonEmptyStr,
@@ -297,12 +264,6 @@ fn host_effect_nbd_proxy_serve_websocat_command_materialized(
   )
 }
 
-// THE PLACEMENT PIN, at word grain instead of a joined surface. True means: some word of the
-// command CARRIES the materialized token (the --header word embeds it: `--header="Authorization:
-// Token <token>"`), and NO word carries the shell env-ref spelling (bmcweb_session_token_env_ref)
-// -- the same two substring facts the surface join used to answer, read word-by-word so no join
-// re-splits anything. The credential census names this assertion as one of the two that must be
-// INVERTED deliberately when the token leaves argv.
 fn host_effect_nbd_proxy_serve_websocat_command_materialized_omits_shell_env_ref(
   intent: NbdProxyServeTransportIntent,
   token: NonEmptyStr,
@@ -312,10 +273,6 @@ fn host_effect_nbd_proxy_serve_websocat_command_materialized_omits_shell_env_ref
     && !fold(words, init: false, f: (acc, word) => acc || string_contains(s: word, pattern: bmcweb_session_token_env_ref as String))
 }
 
-// String? here is the same real-reason-over-Bool move as the leaf functions above: the caller
-// (host_effect_nbd_proxy_serve_apply) surfaces the ACTUAL typed refusal in
-// NbdProxyServeApplyOutcome rather than a fixed "systemd-run transient start failed" string,
-// and each leg (nbdkit unit, websocat unit, missing token) is attempted exactly once.
 fn host_effect_nbd_proxy_serve_start_units(
   binding: NbdProxyServeSessionBinding,
   transport: HostEffectTransport,

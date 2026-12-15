@@ -31,23 +31,6 @@ import gunbc.compute.restricted_compile_units {
   restricted_compile_bundle_root,
 }
 
-// THE RESTRICTED COMPILE BUNDLE, BUILT FROM ITS PINS: one approved build of one approved set
-// (gunbc.compute.restricted_compile_units restricted_compile_approved_bundles), from the Rust dist pinned for the
-// build's triple (gunbc.compute.vm_guest_artifacts rust_dist_artifacts_by_triple), the crates the set's Cargo.lock
-// locks, and nothing else. The steps are the hand-run script's (bundle-prep for v1-416a20162f34) with one change:
-// the manifest lists its files in byte order, where the script's `sort -z` followed the host's locale, so the
-// manifest -- and the archive that carries it -- is the same bytes on every builder.
-//
-// WHAT IT PRODUCES, under `root`: `stage/` (the download, the source tree, the vendored crates and the bundle
-// folder) and `<version>.tar`, the bundle folder as one reproducible archive. It never installs: root unpacks the
-// archive into /opt/gunbc-compile/bundle on a serving host by its own reviewed step.
-//
-// WHAT IT CHECKS, before reporting success: the download matches its pin, the archived Cargo.lock is the set's
-// digest, and the manifest and archive it wrote are the digests the build's row records. A row whose bundle was
-// built before this recipe existed (RestrictedCompileBundleBuiltBeforeTheRecipe) cannot be reproduced byte for
-// byte -- its manifest is in the old locale order -- and the recipe refuses it rather than report a mismatch as
-// news.
-
 type RestrictedCompileBundleRecipe
   = RestrictedCompileBundleRecipeReady {
       bundle: RestrictedCompileBundle
@@ -57,8 +40,6 @@ type RestrictedCompileBundleRecipe
     }
   | RestrictedCompileBundleRecipeRefused { reason: String }
 
-// WHICH BUILD, WHICH DIST: the approved build for the triple's architecture, which must be this exact triple, and
-// the dist pinned for it. Every absence is its own refusal.
 fn restricted_compile_bundle_recipe_for(approved: RestrictedCompileApprovedBundles?, triple: TargetTriple) -> RestrictedCompileBundleRecipe {
   let selection = restricted_compile_bundle_for(approved: approved, architecture: triple.arch)
   match selection {
@@ -90,8 +71,6 @@ fn restricted_compile_bundle_build_of(approved: RestrictedCompileApprovedBundles
   }
 }
 
-// ── the paths ───────────────────────────────────────────────────────────────────────────────────────
-
 fn rcb_stage(root: String) -> String { concat(root, "/stage") }
 fn rcb_dist_dir(root: String) -> String { concat(rcb_stage(root: root), "/rust-dl") }
 fn rcb_unpacked_dist_dir(root: String) -> String { concat(rcb_stage(root: root), "/rust-x") }
@@ -104,7 +83,6 @@ fn rcb_bundle_parent(root: String) -> String { concat(rcb_stage(root: root), "/b
 fn rcb_bundle_dir(root: String, recipe: RestrictedCompileBundleRecipeReadyParts) -> String { join([rcb_bundle_parent(root: root), "/", recipe.version], "") }
 fn rcb_archive(root: String, recipe: RestrictedCompileBundleRecipeReadyParts) -> String { join([root, "/", recipe.version, ".tar"], "") }
 
-// The fields the command list reads, so a claim can hand it values without a set or a pin.
 type RestrictedCompileBundleRecipeReadyParts {
   version: String
   rust_target: String
@@ -121,11 +99,6 @@ fn restricted_compile_bundle_recipe_parts(bundle: RestrictedCompileBundle, rust_
   }
 }
 
-// ── the steps ───────────────────────────────────────────────────────────────────────────────────────
-//
-// FETCH AND UNPACK THE SOURCE: the dist, and the tracked tree of `revision` (git archive writes exactly the
-// tracked tree, nothing from a working directory). The pin and the lockfile are checked between these and the
-// rest, so nothing is vendored or installed from an input that does not match.
 fn restricted_compile_bundle_fetch_commands(root: String, repository: String, revision: String, dist: GuestBaseArtifact) -> List<ArgvCommand> {
   [
     rm_recursive_force_command(path: rcb_stage(root: root)),
@@ -139,12 +112,6 @@ fn restricted_compile_bundle_fetch_commands(root: String, repository: String, re
   ]
 }
 
-// VENDOR, INSTALL, ASSEMBLE: the crates the lock pins (cargo vendor from `/`, with an empty CARGO_HOME, so the
-// tree's own cargo configuration is never read), archived reproducibly and unpacked into the bundle; the dist's
-// rustc, cargo and the triple's standard library installed by the dist's own install.sh; and the documentation and
-// the installer's uninstall bookkeeping removed. That bookkeeping is not only unread: each rustlib/manifest-<component>
-// lists every installed file by the absolute path it was installed at, so keeping it would make the bundle's bytes a
-// function of the directory it was built in.
 fn restricted_compile_bundle_assemble_commands(root: String, parts: RestrictedCompileBundleRecipeReadyParts) -> List<ArgvCommand> {
   let bd = rcb_bundle_dir(root: root, recipe: parts)
   let rust = concat(bd, "/rust")
@@ -168,15 +135,10 @@ fn restricted_compile_bundle_assemble_commands(root: String, parts: RestrictedCo
   ]
 }
 
-// THE CARGO CONFIGURATION THE UNIT POINTS CARGO AT: crates.io replaced by the bundle's vendor folder at the path the
-// bundle is installed under on a serving host, never the builder's path.
 fn restricted_compile_bundle_cargo_config_text(parts: RestrictedCompileBundleRecipeReadyParts) -> NonEmptyStr {
   cargo_config_vendored_source_replacement_text(directory: concat(parts.installed_root, "/vendor") as NonEmptyStr)
 }
 
-// THE MANIFEST: one `<sha256>  ./<path>` line per regular file of the bundle folder, the manifest itself excepted,
-// in byte order of the line's path, each line ending in a newline. sha256sum prints a name it had to escape with a
-// leading backslash; such a name has no place in a bundle and refuses here rather than enter the manifest escaped.
 type RestrictedCompileBundleManifest
   = RestrictedCompileBundleManifestText { text: String }
   | RestrictedCompileBundleManifestRefused { reason: String }
@@ -191,7 +153,6 @@ fn restricted_compile_bundle_manifest_of(listing: String) -> RestrictedCompileBu
   }
 }
 
-// `<64 lowercase hex>  ./<path>`: sha256sum's text-mode line for a name it did not escape.
 fn rcb_line_is_plain(line: String) -> Bool {
   length(line) > 68 && !starts_with(s: line, prefix: "\\") && substring(s: line, start: 64, end: 68) == "  ./"
 }
@@ -199,8 +160,6 @@ fn rcb_line_is_plain(line: String) -> Bool {
 fn rcb_line_path(line: String) -> String {
   substring(s: line, start: 66, end: length(line))
 }
-
-// ── the run ─────────────────────────────────────────────────────────────────────────────────────────
 
 fn rcb_digest_hex(path: String) -> String? {
   match sha256sum_file_digest_via_shell(path: path as NonEmptyStr) {
@@ -211,9 +170,6 @@ fn rcb_digest_hex(path: String) -> String? {
 
 fn rcb_failed(reason: String) -> ProcessExit { exit_failure(reason: concat("RestrictedCompileBundleRecipeRefused: ", reason)) }
 
-// THE ENTRY: `gunbc run --entry dag/gunbc/compute/restricted_compile_bundle_recipe.dag --function
-// restricted_compile_bundle_build_wet root=<empty dir> repository=<a clone holding revision> revision=<commit>
-// triple=<rust target>`. Exit 0 only when the archive it wrote is the archive the build's row records.
 fn restricted_compile_bundle_build_wet(root: String, repository: String, revision: String, triple: String) -> ProcessExit {
   match parse_rust_target_triple(spelling: triple) {
     Absent => rcb_failed(reason: concat("not a Rust target triple: ", triple))
@@ -273,21 +229,6 @@ fn restricted_compile_bundle_assemble_run(root: String, bundle: RestrictedCompil
   }
 }
 
-// ── the bundle's modes ───────────────────────────────────────────────────────────────────────────────
-//
-// THE ARCHIVE CARRIES EVERY MEMBER'S MODE (the reproducible pack fixes order, time, owner and group, not mode), and
-// a mode the build did not set is the builder's umask: the parent's Filesystem.Write of Cargo.lock,
-// cargo-config.toml and manifest.sha256, cargo vendor's directories and checksum files, and every extracted member
-// take it. So the same inputs under umask 0022 and 0077 packed different archives (gunb-ai/gunbc#17845 review). A
-// child shell's umask cannot fix that: the parent's writes do not pass through it.
-//
-// THE MODES ARE SET BY MEMBER CLASS, and the classes are the ones the approved x86_64 archive carries (read from it
-// with tar -tv, 2026-12-12): the installer's tree under rust/ and the vendored upstream files have directories 0755
-// and files 0644, with 0755 where the file is executable; the bundle root and every directory under vendor/, which
-// the build itself creates, are 0775; the files the build itself writes -- each crate's .cargo-checksum.json and
-// the bundle's Cargo.lock, cargo-config.toml and manifest.sha256 -- are 0664. Executable means executable by
-// someone (chmod's X), so a 0700 file under umask 0077 is still the toolchain's executable. The steps run after
-// the manifest, whose lines carry no mode, and before the pack.
 data rcb_tree_mode: NonEmptyStr = "u=rwX,go=rX"
 data rcb_built_directory_mode: NonEmptyStr = "0775"
 data rcb_built_file_mode: NonEmptyStr = "0664"
@@ -306,7 +247,6 @@ fn restricted_compile_bundle_mode_commands(bundle_dir: String) -> List<ArgvComma
   ]
 }
 
-// THE PACK: the old archive removed, the modes set, then the reproducible archive of the one member.
 fn restricted_compile_bundle_pack_commands(root: String, parts: RestrictedCompileBundleRecipeReadyParts) -> List<ArgvCommand> {
   let archive = rcb_archive(root: root, recipe: parts)
   concat(
@@ -327,8 +267,6 @@ fn restricted_compile_bundle_pack_run(root: String, build: RestrictedCompileBund
   }
 }
 
-// THE VERDICT AGAINST THE ROW, pure so a claim can hand it digests. The measured digests are always named, so a
-// refusal is also the reading a reviewer needs to judge a new row.
 fn restricted_compile_bundle_verdict(build: RestrictedCompileBundleBuild, manifest_hex: String, archive_hex: String, archive: String) -> ProcessExit {
   let measured = join(["manifest.sha256 ", manifest_hex, ", ", archive, " ", archive_hex], "")
   match build.digests {

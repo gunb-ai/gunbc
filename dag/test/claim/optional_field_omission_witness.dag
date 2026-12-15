@@ -6,13 +6,6 @@ import std.types { String, Bool, Int }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// One type, one obligation (gunbc#14087): `T?` denotes the canonical Optional application
-// (optional_sugar_is_declaration_bound) and Optional values are never implicitly wrapped
-// (explicit_present_is_the_authority_policy), so a record literal that OMITS an optional field
-// owes a located MissingField for BOTH spellings; only a declared default exempts. Each arm hands
-// source to the real v1 checker through the test runner (single_module_fixture/inline_fixture_module
-// + row_count); an unrunnable fixture is UNOBSERVED by the runner rather than a passing count.
-
 data sugar_omitted_source: String = "module ofo.sugar_omitted\nimport std.optional { Optional, Absent, Present }\ntype Row { label: String, width: Int? }\nfn f() -> Row { Row { label: \"a\" } }\n"
 data nominal_omitted_source: String = "module ofo.nominal_omitted\nimport std.optional { Optional, Absent, Present }\ntype Row { label: String, width: Optional<Int> }\nfn f() -> Row { Row { label: \"a\" } }\n"
 data sugar_absent_source: String = "module ofo.sugar_absent\nimport std.optional { Optional, Absent, Present }\ntype Row { label: String, width: Int? }\nfn f() -> Row { Row { label: \"a\", width: Absent } }\n"
@@ -21,18 +14,14 @@ data nominal_absent_source: String = "module ofo.nominal_absent\nimport std.opti
 data nominal_present_source: String = "module ofo.nominal_present\nimport std.optional { Optional, Absent, Present }\ntype Row { label: String, width: Optional<Int> }\nfn f() -> Row { Row { label: \"a\", width: Present { value: 1 } } }\n"
 data defaulted_omitted_source: String = "module ofo.defaulted_omitted\nimport std.optional { Optional, Absent, Present }\ntype Row { label: String, width: Int? = none }\nfn f() -> Row { Row { label: \"a\" } }\n"
 
-// RED: one MissingField after the fix, zero before it (the `?` sugar carried CardOptional, which
-// declared_field_is_required exempted).
 test fn an_omitted_sugar_optional_field_owes_a_missing_field() -> CompileFixtureRow {
   row_count(fixture: single_module_fixture(source: inline_fixture_module(content: sugar_omitted_source)), selector: selector_classes(classes: ["MissingField"], severity: severity_blocking()), cmp: cmp_eq(), k: 1, measure: measure_occurrences())
 }
 
-// CONTROL (one before and after): the nominal spelling of the same type.
 test fn an_omitted_nominal_optional_field_owes_a_missing_field() -> CompileFixtureRow {
   row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nominal_omitted_source)), selector: selector_classes(classes: ["MissingField"], severity: severity_blocking()), cmp: cmp_eq(), k: 1, measure: measure_occurrences())
 }
 
-// CONTROLS (zero blocking before and after): explicit Absent and Present, both spellings.
 test fn explicit_absent_and_present_are_accepted_for_both_spellings() -> CompileFixtureRow {
   rows_all(rows: [
     row_count(fixture: single_module_fixture(source: inline_fixture_module(content: sugar_absent_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
@@ -42,7 +31,6 @@ test fn explicit_absent_and_present_are_accepted_for_both_spellings() -> Compile
   ])
 }
 
-// CONTROL (zero before and after): a declared default is the only exemption.
 test fn an_omitted_optional_field_with_a_declared_default_is_accepted() -> CompileFixtureRow {
   row_count(fixture: single_module_fixture(source: inline_fixture_module(content: defaulted_omitted_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
