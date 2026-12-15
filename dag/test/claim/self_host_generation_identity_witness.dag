@@ -28,12 +28,12 @@ import v2.compiler.self_host.generation {
   generation_identity_agrees,
   generation_identity_mismatched_axes,
   roster_order_verdict,
-  source_closure_axis_digest
+  source_closure_axis_digest,
+  sha256_digest_text
 }
 import std.algebra { fold_list, for_all, length }
-import v2.std.node { Hash, symbol_identity_digest }
 import std.optional { Absent, Present }
-import std.content_hash { sha512_hex_digest }
+import std.content_hash { sha512_hex_digest, Sha256Digest }
 
 data gi_artifact_baseline_hex: String = "8f31919534d1585a005d999df89eea61ae2aee36ed7f943b768f251bc38c7cbdd927d3dd88c1a1b9322552ee85bf2f866acfc2e9e9d718a6b4195e86b0943316"
 
@@ -47,8 +47,8 @@ fn gi_artifact(hex: String) -> GeneratedArtifactIdentity {
   }
 }
 
-fn gi_digest(label: String) -> Hash {
-  symbol_identity_digest(sym: label)
+fn gi_digest(label: String) -> Sha256Digest {
+  sha256_digest_text(text: label)
 }
 
 fn gi_baseline() -> GenerationIdentity {
@@ -275,6 +275,35 @@ test fn canonical_roster_admits_and_yields_a_digest() -> Bool {
       RosterDuplicateMember { at_member: _ } => false
       RosterMemberIdentityEmpty => false
     }
+}
+
+test fn member_content_reaches_the_axis_digest() -> Bool {
+  let left = SourceClosureRoster {
+    members: [
+      gi_member(identity: "a_module", content: "a-content"),
+      gi_member(identity: "b_module", content: "b-content")
+    ]
+  }
+  let content_moved = SourceClosureRoster {
+    members: [
+      gi_member(identity: "a_module", content: "a-content-MOVED"),
+      gi_member(identity: "b_module", content: "b-content")
+    ]
+  }
+  let left_hex = gi_axis_hex(roster: left)
+  let left_again = gi_axis_hex(roster: left)
+  let moved_hex = gi_axis_hex(roster: content_moved)
+  left_hex != "refused"
+    && moved_hex != "refused"
+    && gi_axis_hex(roster: left) == left_again
+    && (left_hex == moved_hex) == false
+}
+
+fn gi_axis_hex(roster: SourceClosureRoster) -> String {
+  match source_closure_axis_digest(roster: roster) {
+    SourceClosureAxisDigest { digest: d } => d.hex as String
+    SourceClosureAxisRefused { verdict: _ } => "refused"
+  }
 }
 
 test fn reordered_roster_refuses_naming_the_offending_member() -> Bool {

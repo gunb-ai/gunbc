@@ -8,10 +8,11 @@
 //!
 //! THE KEY IS A SEED-LOCAL PRODUCT KEY OVER THE SAME SIX CAUSAL AXES as `v2.compiler.self_host.generation`
 //! `PreMaterializationIdentity` (producer compiler, source closure, target model, toolchain, build
-//! configuration, required lens contract), in that declared order. It is NOT `pre_materialization_digest`
-//! and NOT `std.materialization_provider` `request_key`: those are structural Fnv folds (the digest
-//! combines the last two axes as a pair, and `request_key` wraps it in an evaluation bucket with demand
-//! kind and declared inputs, a 16-hex `ContentHash`). This one left-folds six SHA-256 digests under a
+//! configuration, required lens contract), in that declared order. It is NOT `std.materialization_provider`
+//! `request_key`: that is a structural Fnv fold which wraps the identity in an evaluation bucket
+//! with demand kind and declared inputs (a 16-hex `ContentHash`), while the persistent store's own
+//! address folds the demand subject through `canonical_preimage_sha256` (the shape the generation
+//! axes themselves adopted in native-artifact-reuse-through-request-key slice 1). This one left-folds six SHA-256 digests under a
 //! fixed tag into a 64-hex key. STATED REASON FOR THE DIVERGENCE (gunbc.design_argument::conformance, diverges with a reason):
 //! a collision here serves a wrong compiler rather than missing, so the store address must be
 //! cryptographic, and the provider does not yet serve the native artifact so there is no `request_key`
