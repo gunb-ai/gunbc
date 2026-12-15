@@ -123,7 +123,7 @@ fn identity_resolved_type_lookup_skip_covers_func_sig_unresolved_other_item() {
         FuncSigLookup::FuncSigUnresolved
     ));
 
-    let target = call_target_for_direct_call(scope, name.clone());
+    let target = call_target_for_direct_call(scope.clone(), name.clone());
     assert!(
         matches!(
             (*target.clone()).clone(),
@@ -133,7 +133,8 @@ fn identity_resolved_type_lookup_skip_covers_func_sig_unresolved_other_item() {
         target
     );
     assert!(
-        type_match_for_direct_call_target(env, name, target).is_none(),
+        type_match_for_direct_call_target(env, name, target, Rc::new(im::Vector::new()), scope)
+            .is_none(),
         "IdentityResolved must skip type lookup; deleting the skip returns Named(census_heads)"
     );
 }
