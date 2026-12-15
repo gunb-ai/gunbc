@@ -442,7 +442,7 @@ fn pool_and_fold(
   facts: List<v2.lens.module_graph.ModuleDeclarationFact>,
   items: List<v2.lens.module_graph.LocatedModuleRoot>
 ) -> std.process.ProcessExit {
-  let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: items)
+  let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: items, pool_roots: roots)
   let _pool_peak = mark_peak(stage: "pool")
   let _lines = mark_pool(pool: pool, items: items)
   let fold = std.algebra.fold_list(
@@ -480,7 +480,7 @@ fn fold_outcome(
   facts: List<v2.lens.module_graph.ModuleDeclarationFact>,
   items: List<v2.lens.module_graph.LocatedModuleRoot>
 ) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.ModuleDependencyEdge>> {
-  let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: items)
+  let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: items, pool_roots: roots)
   let _lines = mark_pool(pool: pool, items: items)
   let fold = std.algebra.fold_list(
     xs: filter(
@@ -499,7 +499,7 @@ fn fold_outcome(
 }
 
 fn mark_pool(pool: v2.lens.module_graph.ReferenceDerivedPool, items: List<v2.lens.module_graph.LocatedModuleRoot>) -> Bool {
-  let _trees_line = mark(field: "carrier_trees_keys", value: to_string(value: count_keys(m: pool.trees)))
+  let _roots_line = mark(field: "carrier_pool_roots_len", value: to_string(value: std.algebra.length(xs: pool.pool_roots)))
   let _nodes_line = mark(
     field: "carrier_trees_subtree_nodes",
     value: to_string(value: retained_tree_nodes(items: items))
