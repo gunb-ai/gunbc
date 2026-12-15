@@ -15,7 +15,9 @@ module test.claim.roadmap.roadmap_claim_leaf_append_witness
 //  must come from the carrier's existing claim, not a second copy of the rule here): the only leaf facts
 //  this file states are the coordinate STRINGS it feeds the parser and the typed verdict it asserts back.
 //
-//  THE DECOMPOSITION IT LEANS ON (dag/gunbc/roadmap/roadmap_decomposition.dag, node "emitter-produces-main-rs"):
+//  THE DECOMPOSITION IT LEANS ON is SUPPLIED (leaf_fixture_pieces) to the `_in` guard, not read live, so it is
+//  fixed at this shape regardless of what the live row later becomes -- it mirrors node
+//  "emitter-produces-main-rs" in dag/gunbc/roadmap/roadmap_decomposition.dag:
 //    stage 0: [ leaf(...) ]            -> the decomposition's own spelling of its one leaf is 0/0/0
 //    stage 1: [ findings_family(...) ] -> a FindingsOf population carries no count until produced/read,
 //                                         so 1/0/0 is WELL-FORMED but names NO leaf -- the planted path
@@ -39,13 +41,14 @@ import std.optional { Present, Absent }
 import std.algebra { string_contains }
 import gunbc.principal_projection { PrincipalRef }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, LeafPath, AtPath, Pathless }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId, LeafPath, AtPath, Pathless, ClaimGrain }
 import gunbc.roadmap.roadmap_event_log {
   RoadmapEvent, RoadmapEventEnvelope, RoadmapEventId, Claimed, EventPrincipal, EventPrincipalAuthenticated,
   Parsed, Malformed, roadmap_claim_grain_parse, roadmap_event_envelope, roadmap_event_wire_text,
 }
 import gunbc.roadmap.roadmap_decomposition {
-  roadmap_claimed_grain_admissible, ClaimedGrainVerdict, Admitted, Refused, ClaimedGrainRefusal,
+  roadmap_claimed_grain_admissible_in, WorkDecomposition, decomposition, leaf, findings_family,
+  ClaimedGrainVerdict, Admitted, Refused, ClaimedGrainRefusal,
   LeafPathUnknown, LeafWrongItem, PathlessOnDecomposed, DecompositionAmbiguous,
   roadmap_claimed_grain_refusal_text,
 }
@@ -71,6 +74,30 @@ fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
 // but names no leaf. Same facts roadmap_claim_grain_witness pins hermetically; this file runs them.
 fn item() -> RoadmapNodeId {
   "emitter-produces-main-rs" as NonEmptyStr as RoadmapNodeId
+}
+
+// THE SUPPLIED TABLE this witness feeds the guard (witness-one-interface: pass the values, do not depend on
+// a live carrier row). It carries the exemplar node's decomposition as a value and the guard below reads THAT
+// table (roadmap_claimed_grain_admissible_in), so the append-admission decision is verified by EXECUTION over
+// a fixture this witness owns and a future probe of the live node's stage-1 family cannot turn a green control
+// red. The shape mirrors the live node: one leaf at 0/0/0 (the append that LANDS), and stage 1 an UNPROBED
+// FindingsOf family -- no count until its probe runs -- so the planted 1/0/0 is well-formed but names no leaf
+// and refuses at the guard, before the writer. The append still targets the real declared node id (item());
+// only the decomposition the guard consults is supplied.
+fn leaf_fixture_pieces() -> List<WorkDecomposition> {
+  [ decomposition(node: "emitter-produces-main-rs", waits_on: [], stages: [
+      [ leaf(label: "the emitted main.rs (fixture leaf)", days: 1) ],
+      [ findings_family(
+          label: "one host body behind an emitted boundary (fixture findings family)",
+          days: 3,
+          probe: "the stage-0 host-body probe report",
+          owner: "emitter-produces-main-rs") ],
+  ]) ]
+}
+
+// The guard over the SUPPLIED table. Same decision as the live guard; the table is a value this witness owns.
+fn leaf_guard(node: RoadmapNodeId, grain: ClaimGrain) -> ClaimedGrainVerdict {
+  roadmap_claimed_grain_admissible_in(pieces: leaf_fixture_pieces(), node: node, grain: grain)
 }
 
 fn witness_principal() -> EventPrincipal {
@@ -116,7 +143,7 @@ fn record_claimed_through_the_guard_route(
 ) -> ClaimRoute {
   match roadmap_claim_grain_parse(node: node, leaf_stage: leaf_stage, leaf_piece: leaf_piece, leaf_member: leaf_member) {
     Malformed { field, why } => ParserMalformed { field: field, why: why }
-    Parsed { grain } => match roadmap_claimed_grain_admissible(node: node, grain: grain) {
+    Parsed { grain } => match leaf_guard(node: node, grain: grain) {
       Refused { reason } => GuardRefused {
         tag: refusal_reason_tag(reason: reason),
         reason_text: roadmap_claimed_grain_refusal_text(reason: reason),

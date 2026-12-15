@@ -6,7 +6,7 @@ import std.algebra { list_append }
 import std.host_text { replace }
 import extdeps.ssh.openssh_server_commands { SshConnectionEnvironment, ssh_connection_environment_of }
 import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_e2d4b7 }
+import gunbc.fleet.fleet_host_identity { operator_host_e2d4b7, operator_host_6ce85c }
 import extdeps.access.posix { PosixUser, LoginShellUnobserved }
 import extdeps.ssh.keys { SshPublicKey, ssh_public_key_line }
 import gunbc.fleet.fleet_ssh_access { authorized_keys_for_account }
@@ -120,6 +120,38 @@ test fn an_unallocated_administrator_does_not_ground() -> Bool {
     standing: host_administrator_allocation_standing(host: "host-unallocated" as HostIdentity),
     access: access(keys: admin_roster(), pw_refused: true, priv_ok: true),
   )) == "account-not-grounded"
+}
+
+// dan's administrator allocation is the account its ruled hand bootstrap created, uid 1001 / gid 1001. GREEN: an
+// observation of exactly that account, with the roster's population, key-only login and privilege proven, grounds
+// on dan's real allocation row. RED: the same observation carrying ken's numbers (uid 1000 / gid 1000) does not --
+// the allocation is per host, so one host's account cannot ground another's.
+fn dan_access(uid: Int, gid: Int) -> PosixAccessObservation {
+  PosixAccessObservation {
+    account: PosixAccountObservation {
+      occurrence: PosixAccountOccurrence { host: operator_host_6ce85c, principal: FleetAccountHostAdministrator },
+      observed_user: PosixUser { name: "ubuntu", uid: uid, gid: gid, shell: LoginShellUnobserved },
+      effect_receipt: process_receipt(label: "administrator-access-witness" as NonEmptyStr, exit_status: 0),
+      raw_output_identity: content_hash_atom(value: "ubuntu:x:dan" as NonEmptyStr),
+      observed_at: "2026-12-13T00:00:00Z",
+    },
+    observed_authorized_keys: admin_roster(),
+    password_login_refused: true,
+    privileged_probe_succeeded: true,
+  }
+}
+
+fn dan_grounded_for(uid: Int, gid: Int) -> String {
+  host_access_outcome_wire(outcome: ground_host_access(
+    intent: fleet_principal_intent(key: FleetAccountHostAdministrator),
+    standing: host_administrator_allocation_standing(host: operator_host_6ce85c),
+    access: dan_access(uid: uid, gid: gid),
+  ))
+}
+
+test fn dan_grounds_on_its_bootstrapped_account_and_not_on_kens_numbers() -> Bool {
+  dan_grounded_for(uid: 1001, gid: 1001) == "grounded"
+    && dan_grounded_for(uid: 1000, gid: 1000) == "account-not-grounded"
 }
 
 // ---- the fold over supplied leg outputs ------------------------------------------------------------

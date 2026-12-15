@@ -1,6 +1,6 @@
 module test.claim.infer_type_name_value_position_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
   CompileFixtureRow,
   row_count,
   rows_all,
@@ -46,30 +46,30 @@ data values_in_value_position_source: String = "module tnv.entry\ntype TnvShade 
 // Before this change the fixture compiled with zero diagnostics and evaluating it raised
 // NoSuchVariable { name: "Bool" }.
 test fn an_interpolation_hole_naming_a_type_refuses() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(hole_names_a_kernel_type_source)), selector_classes(["InternalError"], severity_blocking()), cmp_at_least(), 1)
+  row_count(single_module_fixture(inline_fixture_module(hole_names_a_kernel_type_source)), selector_classes(["InternalError"], severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
 }
 
 // The same arm outside a string, for a user coproduct and for a kernel spelling: the refusal is
 // the type name in value position, not anything about interpolation.
 test fn a_bare_coproduct_type_name_in_value_position_refuses() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(bare_coproduct_type_source)), selector_classes(["InternalError"], severity_blocking()), cmp_at_least(), 1)
+  row_count(single_module_fixture(inline_fixture_module(bare_coproduct_type_source)), selector_classes(["InternalError"], severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
 }
 
 test fn a_bare_kernel_type_name_in_value_position_refuses() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(bare_kernel_type_source)), selector_classes(["InternalError"], severity_blocking()), cmp_at_least(), 1)
+  row_count(single_module_fixture(inline_fixture_module(bare_kernel_type_source)), selector_classes(["InternalError"], severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
 }
 
 // THE POSITIVE CONTROLS. Each differs from a red only where the type name stood, and compiles clean,
 // so the reds are the type name and not the fixture.
 test fn the_escaped_brace_and_a_value_hole_compile_clean() -> CompileFixtureRow {
   rows_all([
-    row_count(single_module_fixture(inline_fixture_module(hole_escaped_source)), selector_all_rows(), cmp_eq(), 0),
-    row_count(single_module_fixture(inline_fixture_module(hole_names_a_value_source)), selector_all_rows(), cmp_eq(), 0),
+    row_count(single_module_fixture(inline_fixture_module(hole_escaped_source)), selector_all_rows(), cmp_eq(), 0, measure: measure_occurrences()),
+    row_count(single_module_fixture(inline_fixture_module(hole_names_a_value_source)), selector_all_rows(), cmp_eq(), 0, measure: measure_occurrences()),
   ])
 }
 
 test fn a_variant_and_a_data_declaration_in_value_position_compile_clean() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(values_in_value_position_source)), selector_all_rows(), cmp_eq(), 0)
+  row_count(single_module_fixture(inline_fixture_module(values_in_value_position_source)), selector_all_rows(), cmp_eq(), 0, measure: measure_occurrences())
 }
 
 // A TYPE NAME AT A METHOD RECEIVER is not in value position: it names the type's method surface.
@@ -83,7 +83,7 @@ test fn a_variant_and_a_data_declaration_in_value_position_compile_clean() -> Co
 data type_name_at_a_method_receiver_source: String = "module tnv.entry\nimport std.resources \{ Filesystem }\nfn tnv_readable(path: String) -> Bool \{\n  let read = Filesystem.Read(path: path)\n  read.success\n}\n"
 
 test fn a_type_name_at_a_method_receiver_is_not_refused_as_a_value() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(type_name_at_a_method_receiver_source)), selector_classes(["InternalError"], severity_blocking()), cmp_eq(), 0)
+  row_count(single_module_fixture(inline_fixture_module(type_name_at_a_method_receiver_source)), selector_classes(["InternalError"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences())
 }
 
 // THE REAL PATH, EVALUATED. The row whose receipt carried the hole is what stopped

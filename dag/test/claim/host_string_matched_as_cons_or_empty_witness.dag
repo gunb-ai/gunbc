@@ -1,0 +1,54 @@
+module test.claim.host_string_matched_as_cons_or_empty_witness
+
+// THE PIN OF A CURRENT MISREADING -- NOT a red. These claims assert the value the seed interpreter
+// produces TODAY when a structural fold over a FreeMonoid<Char> is handed a HOST std.types String
+// (v1_interpreter.rs `fn match_pattern`, native arm at line 12956, reads the host String as Empty
+// when empty or as Cons{head=first char, tail=another Str}). They HOLD now; when the defect is
+// fixed (the checker refusing an uncrossed host String at a declared FreeMonoid<Char> formal, or
+// the native arm refusing instead of reading Str as a list) this witness must be FLIPPED so
+// `the_interpreter_reads_a_host_string_as_cons_by_a_structural_fold_pins_the_current_misreading`
+// asserts the CORRECT stem "a_b_c" (length 5) instead of the mangled 63-char value.
+// See gunbc.recurring_failure_mode.a_host_string_is_matched_as_cons_or_empty_by_the_interpreter and
+// the home rung drop gunbc.rung_drop.text_boundary_identity_wall (FIFTH POPULATION, match patterns
+// over host text).
+
+import std.types { Bool, Char, String }
+import std.algebra { FreeMonoid, FreeSemigroup, length }
+import std.coercion { unicode_scalar_fold, unicode_scalar_unfold }
+import v2.std.text { string_eq, string_replace }
+
+data dot_char: Char = 46
+data control_module: String = "a.b.c"
+
+// UNCLOSED (the defect): host text (source AND replacement) walked by the structural fold with no
+// declared crossing at the FreeMonoid<Char> formals.
+fn repl_uncrossed() -> FreeMonoid<Char> {
+  string_replace(source: control_module, needle: FreeSemigroup { head: dot_char, tail: Empty }, replacement: "_")
+}
+fn stem_uncrossed() -> String { unicode_scalar_fold(xs: repl_uncrossed()) }
+
+// CROSSING IN at every host-text input (the declared route function): source and replacement both
+// cross into the carrier, so the structural fold walks a real FreeMonoid<Char> throughout.
+fn repl_crossed() -> FreeMonoid<Char> {
+  string_replace(
+    source: unicode_scalar_unfold(s: control_module),
+    needle: FreeSemigroup { head: dot_char, tail: Empty },
+    replacement: unicode_scalar_unfold(s: "_")
+  )
+}
+fn stem_crossed() -> String { unicode_scalar_fold(xs: repl_crossed()) }
+
+test fn the_interpreter_reads_a_host_string_as_cons_by_a_structural_fold_pins_the_current_misreading() -> Bool {
+  string_eq(a: stem_uncrossed(), b: "a_Cons { head: 98, tail: Empty }_Cons { head: 99, tail: Empty }")
+    && length(xs: repl_uncrossed()) == 63
+}
+
+test fn the_uncrossed_fold_is_not_the_correct_stem() -> Bool {
+  !(string_eq(a: stem_uncrossed(), b: "a_b_c"))
+}
+
+// CROSSING-IN CONTROL: crossing the same host text in first gives the correct stem.
+test fn the_crossing_in_control_reads_the_correct_stem() -> Bool {
+  string_eq(a: stem_crossed(), b: "a_b_c")
+    && length(xs: repl_crossed()) == 5
+}

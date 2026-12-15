@@ -12,7 +12,12 @@ data keyed_module_reads_walk_the_whole_pool: IntegrationConcern = IntegrationCon
   affected: FreeSemigroup {
     head: decl_ref(module_path: "v1_compiler.cli_run.entry_resolve", decl_name: "module_declaration_fact_at"),
     tail: [
-      decl_ref(module_path: "v2.lens.module_graph", decl_name: "module_declaration_facts_at_live"),
+      // v2.lens.module_graph module_declaration_facts_at_live was DELETED with this node
+      // (gunbc.plans.interpreter_back_doors / running-program-closure-is-compiler-generated layer 1,
+      // manager ruling msg_30e84b1f): the .dag route reads the layout-derived file through
+      // v2.compiler.module_file_read module_source_read instead. The surviving keyed read this row
+      // still concerns is the host loader's own door, cited below.
+      decl_ref(module_path: "v1_compiler.cli_run.keyed_module_lookup", decl_name: "keyed_module_path"),
     ],
   },
   question: "Where is a module found by name? gunbc.source_layout says the name determines the path (gunbc.design_argument::single_authority: a location read out of a file is a second authority, and makes finding one module cost reading all of them), and gunbc run's demand acquisition already finds modules that way through module_storage_relative. The keyed reads module_declaration_fact_at and eval_decl_facts_at instead answer from a whole-pool index built by reading every pool file's declaration, so their first call costs the population read they were written to avoid.",

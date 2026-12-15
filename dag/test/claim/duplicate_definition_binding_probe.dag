@@ -1,6 +1,6 @@
 module test.claim.duplicate_definition_binding_probe
 
-import gunbc.instruments.multi_module_compile_fixture {
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
   CompileFixtureRow,
   row_count,
   single_module_fixture,
@@ -94,7 +94,7 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 data duplicate_definition_source: String = "module probe_duplicate_definition\nimport std.types { Bool }\nfn which_one() -> Bool { false }\nfn which_one() -> Bool { true }\n"
 
 test fn duplicate_definition_in_one_module_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: duplicate_definition_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: duplicate_definition_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // The positive control: the same module with ONE definition must stay at zero blocking
@@ -102,5 +102,5 @@ test fn duplicate_definition_in_one_module_is_refused() -> CompileFixtureRow {
 data single_definition_source: String = "module probe_single_definition\nimport std.types { Bool }\nfn which_one() -> Bool { true }\n"
 
 test fn single_definition_module_is_clean() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: single_definition_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: single_definition_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }

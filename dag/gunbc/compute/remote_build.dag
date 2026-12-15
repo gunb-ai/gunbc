@@ -34,9 +34,9 @@ import gunbc.compute.work_request {
   SeatStopObservationUnrenderable, SeatLeaseUnrenderable, IsolationUnrealized, IsolationRequirementDuplicated, DedicatedKernelRefused, ProviderClosedOnRestrictedHost,
 }
 import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance, dashboard_instance_child, dashboard_execution_environment_for_toolchain,
+  HostDashboardInstance, dashboard_instance_child, dashboard_instance_store_root, dashboard_execution_environment_for_toolchain,
   DashboardExistingProviderState, dashboard_named_tmux_server, DashboardObserveOnly, DashboardExistingRepo,
-  fleet_admitted_revision_source, DispatchStateInstanceOwned, WorkerIsServiceUser,
+  DispatchStateInstanceOwned,
   dispatch_worker_memory_ceiling, compute_build_memory_ceiling_default, belt_obligation_memory_max_default,
   belt_reviewer_memory_max_default, belt_max_concurrent_default,
   IsolatedJobToolchainHomes, fleet_compute_hermetic_toolchain,
@@ -620,7 +620,7 @@ type RemoteBuildHostStanding
   | RemoteBuildHostWithoutStore { host: HostIdentity, instance_id: String }
 
 fn remote_build_host_standing(row: RemoteBuildHostRow) -> RemoteBuildHostStanding {
-  match row.instance.materialization_store_root {
+  match dashboard_instance_store_root(instance: row.instance) {
     Absent => RemoteBuildHostWithoutStore { host: row.instance.host_identity as HostIdentity, instance_id: row.instance.instance_id as String }
     Present { value: _ } => RemoteBuildHostAdmitted { candidate: RemoteBuildCandidate { host: row.instance.host_identity as HostIdentity, instance: row.instance } }
   }

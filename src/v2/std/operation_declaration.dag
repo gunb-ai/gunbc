@@ -137,7 +137,7 @@ fn operation_declaration_row(
 
 // THE ROSTER: the population std.primitive_projection projects as HostRealizedSeam -- the seam fns
 // this change adds for the six v1-builtin-only fact/read operations, plus the seam declarations that
-// already existed. The seven M2V operations are the six plus filesystem_read. Semantics and
+// already existed. The three surviving M2V operations are the two remaining corpus-fact seams plus filesystem_read (the four v2.lens.module_graph census operations were deleted with their consumers). Semantics and
 // disposition are copied from the deleted slug roster's rows verbatim (their identities moved, their
 // content did not); requirements name the resource the operation's own body reads.
 //
@@ -154,7 +154,9 @@ fn operation_declaration_row(
 // opaque (there is no body to walk); it is not a default, and a row for one that later grows a real
 // host read must move, because the census reads THESE rows and not a fallback.
 data operation_declaration_roster: List<OperationDeclaration> = [
-  // -- THE SEVEN (M2V population: the read authority and the six corpus-fact seams) --
+  // -- THE THREE (M2V population: the read authority and the two surviving corpus-fact
+  // seams; the four v2.lens.module_graph census seams were DELETED with their corpus-scan
+  // consumers by gunbc.plans.interpreter_back_doors / running-program-closure-is-compiler-generated) --
   operation_declaration_row(
     module_path: "v2.std.live_read",
     decl_name: "filesystem_read",
@@ -162,38 +164,6 @@ data operation_declaration_roster: List<OperationDeclaration> = [
     semantics: ObservesHost { operation_identity: symbol_intern_lexeme(lexeme: "read_named_file") },
     disposition: NativeHostObservation { operation_identity: symbol_intern_lexeme(lexeme: "read_named_file") },
     shape: DeclaredShape { shape: ReadEffect }
-  ),
-  operation_declaration_row(
-    module_path: "v2.lens.module_graph",
-    decl_name: "module_declaration_facts",
-    requirement: RequiresResources { resources: [qualified_name_from_string_segments(segments: ["std", "resources", "Filesystem"])] },
-    semantics: ObservesHost { operation_identity: symbol_intern_lexeme(lexeme: "scan_corpus_declarations") },
-    disposition: OperationDispositionUnclassified { blocking_question: symbol_intern_lexeme(lexeme: "does_lens_execution_bind_a_corpus_snapshot") },
-    shape: AccessShapeNotYetDeclared { reason: symbol_intern_lexeme(lexeme: "manifest_read_has_no_effect_shape_arm_d16_part_3") }
-  ),
-  operation_declaration_row(
-    module_path: "v2.lens.module_graph",
-    decl_name: "import_resolution_facts",
-    requirement: RequiresResources { resources: [qualified_name_from_string_segments(segments: ["std", "resources", "Filesystem"])] },
-    semantics: ObservesHost { operation_identity: symbol_intern_lexeme(lexeme: "scan_corpus_declarations") },
-    disposition: OperationDispositionUnclassified { blocking_question: symbol_intern_lexeme(lexeme: "does_lens_execution_bind_a_corpus_snapshot") },
-    shape: AccessShapeNotYetDeclared { reason: symbol_intern_lexeme(lexeme: "manifest_read_has_no_effect_shape_arm_d16_part_3") }
-  ),
-  operation_declaration_row(
-    module_path: "v2.lens.module_graph",
-    decl_name: "reference_resolution_facts",
-    requirement: RequiresResources { resources: [qualified_name_from_string_segments(segments: ["std", "resources", "Filesystem"])] },
-    semantics: ObservesHost { operation_identity: symbol_intern_lexeme(lexeme: "scan_corpus_declarations") },
-    disposition: OperationDispositionUnclassified { blocking_question: symbol_intern_lexeme(lexeme: "does_lens_execution_bind_a_corpus_snapshot") },
-    shape: AccessShapeNotYetDeclared { reason: symbol_intern_lexeme(lexeme: "manifest_read_has_no_effect_shape_arm_d16_part_3") }
-  ),
-  operation_declaration_row(
-    module_path: "v2.lens.module_graph",
-    decl_name: "dependency_resolution_facts",
-    requirement: RequiresResources { resources: [qualified_name_from_string_segments(segments: ["std", "resources", "Filesystem"])] },
-    semantics: ObservesHost { operation_identity: symbol_intern_lexeme(lexeme: "scan_corpus_declarations") },
-    disposition: OperationDispositionUnclassified { blocking_question: symbol_intern_lexeme(lexeme: "does_lens_execution_bind_a_corpus_snapshot") },
-    shape: AccessShapeNotYetDeclared { reason: symbol_intern_lexeme(lexeme: "manifest_read_has_no_effect_shape_arm_d16_part_3") }
   ),
   // -- THE EXISTING HOST-REALIZED SEAMS (std.primitive_projection HostRealizedSeam rows, same key) --
   operation_declaration_row(

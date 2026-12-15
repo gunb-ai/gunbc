@@ -5,7 +5,7 @@ import std.algebra { list_snoc_item, collection_concat_shape }
 import v2.std.node { named_edge_sort_key, symbol_lexeme, Disj, Arrow, Instantiation, ComputationNode, Conj, Atom, Node }
 import v2.std.node_query { node_labeled_child_edges }
 import v2.std.grammar { node_atom_identity_optional }
-import v2.std.decl_index { DeclFact }
+import v2.std.decl_index { DataItem, DeclFact, FnItem, OtherItem, ServiceItem, TypeItem }
 import std.optional { optional_present, optional_absent, Optional, Present, Absent }
 
 // Resolved parent/arm projection for DataItem rows — qualified_name, module_path, rel_path, and
@@ -328,5 +328,235 @@ fn data_initializer_is_nullary_projection(node: Node) -> Bool {
   match projection_kind_lexeme_optional(node: node) {
     Present { value: k } => k == "DataInitializerNullaryProjection"
     Absent => false
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// THE READER ENTRY FOR COMPILER-OUTPUT PROJECTION ROWS
+// (gunbc.plans.interpreter_back_doors, node://resolved-data-initializer-projection-is-compiler-output).
+//
+// WHO HANDS THESE ROWS OVER. One producer: v2.compiler.data_initializer_projection resolves a module and
+// mints, for each of its `data` declarations, the projection node this module reads. Its carrier
+// (ResolvedInitializerProjections) is sole_constructor and its module and read key are derived inside the
+// producer from the resolution and the layout law, so the rows below arrive ONLY as the projection the
+// compiler itself wrote for the subject it resolved — never a hand-built list. This module imports nothing
+// from v2.compiler: the compiler imports the shapes named here, exactly as the host marshal in
+// src/v1/stage0/src/data_initializer_identity.rs does, so the direction of dependency stays std <- compiler.
+//
+// WHAT ADMISSION HERE DOES NOT SAY. data_initializer_projection_structural_admit answers a STRUCTURAL
+// question — is this a DataItem row whose node carries a recognised projection kind — and it can be
+// satisfied by a hand-built row of the right shape. It is not a provenance claim, and this module is not
+// where provenance can be answered: only the compiler's carrier knows which rows it wrote, so
+// "is this row the producer's" is v2.compiler.data_initializer_projection's
+// resolved_initializer_projection_provenance_admit, which composes this judgement with the carrier's rows.
+//
+// WHY THE KEYED READ CANNOT PRODUCE THEM. The name-keyed read (v2.compiler.module_file_read
+// module_source_read) stops at parse and normalize: constructor -> parent type and variant identity,
+// projection kind and value identity are what a resolver DECIDES, and nothing below resolve has them. So
+// the keyed read carries structure and never these rows, and a consumer that wants them must take the
+// compiler's resolved output — that hand-off is the whole subject of this node.
+//
+// NO FIRST-MATCH READER PASSES HERE. projection_named_child_optional above picks the FIRST edge carrying a
+// label: co-location, not one occurrence. The partial structural predicates in
+// test.claim.decl_facts_reflection_witness rely on that for what they check (they say PARTIAL in their own
+// ledger), and the limitation is not carried forward: every reader in this section counts the labelled edges
+// and refuses a duplicate rather than choosing one. The producer mints each label exactly once, so a
+// duplicated label is a defect in the subject — which is what the duplicated arm is for.
+// ────────────────────────────────────────────────────────────────────────────
+
+type ProjectionNamedChild
+  = ProjectionChildUnique { node: Node }
+  | ProjectionChildMissing
+  | ProjectionChildDuplicated { count: Int }
+
+// ONE LABEL, AT MOST ONCE: count the edges carrying `label` and answer Unique only when the count is one.
+fn projection_named_child_count(node: Node, label: String) -> Int {
+  fold(node_labeled_child_edges(node: node), init: 0, f: fn(acc, e) {
+    if named_edge_sort_key(e: e) == label {
+      acc + 1
+    } else {
+      acc
+    }
+  })
+}
+
+fn projection_named_child_first(node: Node, label: String) -> Optional<Node> {
+  fold(node_labeled_child_edges(node: node), init: optional_absent(), f: fn(acc, e) {
+    match acc {
+      Present { value: _ } => acc
+      Absent =>
+        if named_edge_sort_key(e: e) == label {
+          optional_present(value: e.target)
+        } else {
+          optional_absent()
+        }
+    }
+  })
+}
+
+fn projection_named_child(node: Node, label: String) -> ProjectionNamedChild {
+  let count = projection_named_child_count(node: node, label: label)
+  if count == 0 {
+    ProjectionChildMissing
+  } else if count == 1 {
+    match projection_named_child_first(node: node, label: label) {
+      Present { value: target } => ProjectionChildUnique { node: target }
+      Absent => ProjectionChildMissing
+    }
+  } else {
+    ProjectionChildDuplicated { count: count }
+  }
+}
+
+fn projection_child_is_unique(child: ProjectionNamedChild) -> Bool {
+  match child {
+    ProjectionChildUnique { node: _ } => true
+    ProjectionChildMissing => false
+    ProjectionChildDuplicated { count: _ } => false
+  }
+}
+
+// THE UNIQUE CHAIN STEP: a labelled child that must itself be an Atom whose lexeme is wanted. Absent on
+// missing, duplicated, or a non-atom target — a duplicate never resolves to "the first one".
+fn projection_unique_child_atom_lexeme(node: Node, label: String) -> Optional<String> {
+  match projection_named_child(node: node, label: label) {
+    ProjectionChildUnique { node: child } => projection_atom_lexeme_optional(node: child)
+    ProjectionChildMissing => optional_absent()
+    ProjectionChildDuplicated { count: _ } => optional_absent()
+  }
+}
+
+// THE UNIQUE CHAIN, TWO STEPS: `outer_label` on `node`, then `inner_label` on that child. Every step is
+// unique-or-absent, so a chain answers only when each identity occurs exactly once.
+fn projection_unique_child_chain_atom_lexeme(
+  node: Node,
+  outer_label: String,
+  inner_label: String
+) -> Optional<String> {
+  match projection_named_child(node: node, label: outer_label) {
+    ProjectionChildUnique { node: child } => projection_unique_child_atom_lexeme(node: child, label: inner_label)
+    ProjectionChildMissing => optional_absent()
+    ProjectionChildDuplicated { count: _ } => optional_absent()
+  }
+}
+
+// ---- UNIQUE-GRANDCHILD IDENTITY READERS ----
+// The record-constructor readers above (record_constructor_parent_qualified_name_optional,
+// record_constructor_variant_name_optional) walk constructor_identity -> parent_type / constructor and take
+// the first labelled edge at each step. These are their unique-match counterparts: identity grain, one
+// occurrence, no first-match.
+
+fn unique_record_constructor_parent_qualified_name_optional(record: Node) -> Optional<String> {
+  match projection_named_child(node: record, label: "constructor_identity") {
+    ProjectionChildUnique { node: ctor } =>
+      match projection_named_child(node: ctor, label: "parent_type") {
+        ProjectionChildUnique { node: parent } => projection_unique_child_atom_lexeme(node: parent, label: "qualified_name")
+        _ => optional_absent()
+      }
+    _ => optional_absent()
+  }
+}
+
+fn unique_record_constructor_variant_name_optional(record: Node) -> Optional<String> {
+  match projection_named_child(node: record, label: "constructor_identity") {
+    ProjectionChildUnique { node: ctor } =>
+      match projection_named_child(node: ctor, label: "constructor") {
+        ProjectionChildUnique { node: variant } => projection_unique_child_atom_lexeme(node: variant, label: "variant_name")
+        _ => optional_absent()
+      }
+    _ => optional_absent()
+  }
+}
+
+fn unique_resolved_variant_parent_qualified_name_optional(node: Node) -> Optional<String> {
+  projection_unique_child_atom_lexeme(node: node, label: "parent_qualified_name")
+}
+
+fn unique_resolved_variant_name_optional(node: Node) -> Optional<String> {
+  projection_unique_child_atom_lexeme(node: node, label: "variant_name")
+}
+
+fn unique_plain_record_parent_qualified_name_optional(record: Node) -> Optional<String> {
+  match projection_named_child(node: record, label: "parent_type") {
+    ProjectionChildUnique { node: parent } => projection_unique_child_atom_lexeme(node: parent, label: "qualified_name")
+    _ => optional_absent()
+  }
+}
+
+// A field's projection, present exactly once. `record_field_projection_optional` takes the first edge
+// carrying the field name; a record that spells the field twice is not a record with two readings, it is a
+// defect, and this answers Absent on it.
+fn unique_record_field_projection_optional(record: Node, label: String) -> Optional<Node> {
+  match projection_named_child(node: record, label: label) {
+    ProjectionChildUnique { node: target } => optional_present(value: target)
+    ProjectionChildMissing => optional_absent()
+    ProjectionChildDuplicated { count: _ } => optional_absent()
+  }
+}
+
+fn projection_named_child_is_unique_at(node: Node, label: String) -> Bool {
+  projection_child_is_unique(child: projection_named_child(node: node, label: label))
+}
+
+// ---- ROW ADMISSION ----
+// The reader's input contract, stated as a judgement the reader makes rather than one a caller asserts.
+// A row is admissible when it is a `data` row carrying a node whose projection kind is one this module
+// already recognises. Anything else is refused BY NAME, so a hand-built row (a TypeItem row, or a node
+// whose Atom is not a recognised projection kind) cannot be read as a projection.
+
+type DataInitializerProjectionRow
+  = ProjectionRowAdmitted { fact: DeclFact }
+  | ProjectionRowKindNotDataItem { qualified_name: String, item: String }
+  | ProjectionRowKindUnrecognized { qualified_name: String, projection_kind: Optional<String> }
+
+// THE RECOGNISED PROJECTION KINDS, ONE LIST: exactly the kinds the compiler's producer mints and the host
+// marshal marshals. Not a lookup — a name test over a node this module already reads with the predicates
+// below, so no second owner of the kinds appears.
+fn projection_node_kind_is_recognised(node: Node) -> Bool {
+  data_initializer_is_record_projection(node: node)
+    || data_initializer_is_plain_record_projection(node: node)
+    || data_initializer_is_nullary_projection(node: node)
+    || data_initializer_is_constructor_resolution_refused_projection(node: node)
+    || data_initializer_is_typechecked_subject_absent_projection(node: node)
+}
+
+fn data_initializer_projection_structural_admit(fact: DeclFact) -> DataInitializerProjectionRow {
+  if !decl_fact_is_data_item(fact: fact) {
+    ProjectionRowKindNotDataItem { qualified_name: fact.qualified_name, item: "not-data-item" }
+  } else if !projection_node_kind_is_recognised(node: fact.node) {
+    ProjectionRowKindUnrecognized {
+      qualified_name: fact.qualified_name,
+      projection_kind: projection_kind_lexeme_optional(node: fact.node)
+    }
+  } else {
+    ProjectionRowAdmitted { fact: fact }
+  }
+}
+
+fn decl_fact_is_data_item(fact: DeclFact) -> Bool {
+  match fact.kind {
+    DataItem => true
+    FnItem => false
+    TypeItem => false
+    ServiceItem => false
+    OtherItem => false
+  }
+}
+
+// ADMISSION AND LOOKUP IN ONE STEP: the row for `qn` out of the carrier's rows, admitted, or the reason it
+// is not a projection row (absent, ambiguous, or refused above). Never a first match.
+fn data_initializer_projection_row_for_qualified_name(
+  facts: List<DeclFact>,
+  qn: String
+) -> Optional<DeclFact> {
+  match decl_fact_lookup_by_qualified_name(qn: qn, facts: facts) {
+    DeclFactUnique { fact: fact } =>
+      match data_initializer_projection_structural_admit(fact: fact) {
+        ProjectionRowAdmitted { fact: admitted } => optional_present(value: admitted)
+        ProjectionRowKindNotDataItem { qualified_name: _, item: _ } => optional_absent()
+        ProjectionRowKindUnrecognized { qualified_name: _, projection_kind: _ } => optional_absent()
+      }
+    DeclFactMissing => optional_absent()
+    DeclFactAmbiguous { candidates: _ } => optional_absent()
   }
 }

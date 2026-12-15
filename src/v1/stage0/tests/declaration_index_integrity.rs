@@ -1557,3 +1557,70 @@ fn a_second_citation_of_an_enrolled_target_in_another_declaration_still_refuses(
         "both inverse arms must key on the declaration too, or they desynchronize"
     );
 }
+
+#[test]
+fn an_import_member_only_counts_as_a_type_read_inside_a_declaration() {
+    let dir = scratch_root("type_occurrence_owner");
+    author(
+        &dir,
+        "reader.dag",
+        "module probe.reader\n\nimport probe.types { Used, Unused }\n\n\
+         fn identity(x: Used) -> Used { x }\n",
+    );
+    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
+    let record = plant(&sweep.index, "probe.reader");
+    assert_eq!(
+        record.authored_type_references,
+        [("identity".into(), "Used".into())].into()
+    );
+}
+
+#[test]
+fn nested_calls_and_value_reads_respect_local_binders_and_argument_labels() {
+    let dir = scratch_root("lexical_channels");
+    author(
+        &dir,
+        "reader.dag",
+        "module probe.reader\n\n\
+         fn outer(x: Int) -> Int { take(label: convert(x)) }\n\
+         fn local(convert: fn(Int) -> Int) -> Int { convert(x) }\n",
+    );
+    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
+    let record = plant(&sweep.index, "probe.reader");
+    assert_eq!(
+        record.called_occurrences,
+        [
+            ("outer".into(), "take".into()),
+            ("outer".into(), "convert".into()),
+        ]
+        .into()
+    );
+    assert_eq!(
+        record.value_occurrences,
+        [("local".into(), "x".into())].into()
+    );
+}
+
+#[test]
+fn input_membership_depends_on_each_occurrence_before_deduplication() {
+    let dir = scratch_root("interface_positions");
+    author(
+        &dir,
+        "reader.dag",
+        "module probe.reader\n\n\
+         fn both(x: Tag) -> Tag { x }\n\
+         fn produce_tag() -> Tag { value }\n\
+         fn factory() -> fn(Tag) -> Tag { identity }\n",
+    );
+    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
+    let record = plant(&sweep.index, "probe.reader");
+    let both = ("both".into(), "Tag".into());
+    let output = ("produce_tag".into(), "Tag".into());
+    let factory = ("factory".into(), "Tag".into());
+    assert!(record.interface_references.contains(&both));
+    assert!(record.interface_references.contains(&output));
+    assert!(record.interface_references.contains(&factory));
+    assert!(record.input_interface_references.contains(&both));
+    assert!(!record.input_interface_references.contains(&output));
+    assert!(record.input_interface_references.contains(&factory));
+}
