@@ -50,8 +50,7 @@ import v2.compiler.module_file_read {
 }
 import v2.compiler.reference_site_collector {
   ReferenceSiteCollection,
-  UnreadableModuleRoot,
-  collect_module_reference_sites
+  UnreadableModuleRoot
 }
 import v2.compiler.resolution_provenance {
   ReferenceSite
@@ -450,8 +449,6 @@ data no_source_refs: List<SourceRef> = []
 
 data no_reference_derived_edges: List<ModuleDependencyEdge> = []
 
-data no_reference_sites: FreeMonoid<ReferenceSite> = Empty
-
 type ReferenceDerivedPool {
   trees: Map<String, Node>
   roster: FreeMonoid<QualifiedName>
@@ -743,22 +740,6 @@ fn site_is_import_syntax_mention(site: ReferenceSite) -> Bool {
   })
 }
 
-fn reference_sites_excluding_import_syntax(
-  sites: FreeMonoid<ReferenceSite>
-) -> FreeMonoid<ReferenceSite> {
-  fold_list(
-    xs: sites,
-    empty: no_reference_sites,
-    cons: fn(acc, site) {
-      if site_is_import_syntax_mention(site: site) {
-        acc
-      } else {
-        list_snoc_item(xs: acc, item: site)
-      }
-    }
-  )
-}
-
 fn snoc_reference_edge_unique(
   acc: List<ModuleDependencyEdge>,
   edge: ModuleDependencyEdge
@@ -872,17 +853,39 @@ fn load_reference_derived_pool(
   )
 }
 
-// The production site selection: every mention the collector yields MINUS import-syntax
-// mentions. It is a fixed composition, not a mode - an unused import must never mint a
-// reference-derived edge, and that property is not caller-selectable (gunbc.design_argument::single_authority meaning fork,
-// gunbc.design_argument::fail_closed escape hatch). The discriminating mutant that re-admits import mentions is
-// composed at the test boundary from collect_module_reference_sites and
-// reference_edges_for_located_root_sites, never through a flag here (review 65639).
-fn sites_for_reference_edge_fold(root: Node) -> ReferenceSiteCollection {
-  let collected = collect_module_reference_sites(root: root)
-  ReferenceSiteCollection {
-    sites: reference_sites_excluding_import_syntax(sites: collected.sites),
-    unreadable_roots: collected.unreadable_roots
+// The production carrier for the edge fold. Since the XL-4 swap ("Route 2" below) the EDGE source
+// is the importer's RESOLVED mentions: reference_edges_for_located_root_sites reads ONLY
+// `unreadable_roots` off this carrier - `sites` is consulted by no consumer on the production path
+// (the carrier note beside reference_derived_edge_source_dissolution_note records the swap that made
+// the sites half dead here). The one predicate that decides unreadability is
+// qualified_name_from_module_node, and the pool already applied it when it built qn_by_path: a path
+// is out of qn_by_path exactly when that predicate rejected the root, which is exactly when
+// reference_site_collector module_reference_sites snoced the root at node_locus(root) - one
+// predicate, and it is answered once per module at pool build, not re-walked per importer. So the
+// count comes from the pool's own answer: NO collect_module_reference_sites walk and NO
+// reference_sites_excluding_import_syntax filter walk run on this path any more. The collector stays
+// at the test boundary: the discriminating mutant that re-admits import mentions composes
+// collect_module_reference_sites and reference_edges_for_located_root_sites directly
+// (v2.test.claim.reference_derived_graph_witness), never through a flag here (review 65639).
+fn sites_for_reference_edge_fold(
+  pool: ReferenceDerivedPool,
+  path: String,
+  root: Node
+) -> ReferenceSiteCollection {
+  match map_lookup_where_rejected_unreachable(m: pool.qn_by_path, key: path) {
+    Absent =>
+      ReferenceSiteCollection {
+        sites: [],
+        unreadable_roots: list_snoc_item(
+          xs: [],
+          item: UnreadableModuleRoot { locus: v2.std.diagnostic.node_locus(node: root) }
+        )
+      }
+    Present { value: _ } =>
+      ReferenceSiteCollection {
+        sites: [],
+        unreadable_roots: []
+      }
   }
 }
 
@@ -894,23 +897,25 @@ fn emit_reference_edges_for_located_root(
   reference_edges_for_located_root_sites(
     path: path,
     pool: pool,
-    collected: sites_for_reference_edge_fold(root: root)
+    collected: sites_for_reference_edge_fold(pool: pool, path: path, root: root)
   )
 }
 
 // Edge derivation over an already-selected site collection. Consumed by the production
 // composition above and by the test-boundary mutant.
-// THE ABSENT ARM IS REACHED ONLY FOR A ROOT THE COLLECTOR HAS ALREADY COUNTED AS UNREADABLE.
+// THE ABSENT ARM IS REACHED ONLY FOR A ROOT THE POOL HAS ALREADY COUNTED AS UNREADABLE.
 // The pool leaves a path out of qn_by_path exactly when qualified_name_from_module_node
 // rejects the root, and reference_site_collector module_reference_sites rejects on the SAME
-// call and snocs the root into unreadable_roots at its locus - one predicate, two consumers.
-// So `edges: none` here is not a silent drop: `collected.unreadable_roots` carries the root,
-// reference_derived_edge_fold_is_total answers false, and the production Outcome refuses.
+// call and snocs the root into unreadable_roots at its locus - one predicate. Production takes
+// the count from the pool's own answer (sites_for_reference_edge_fold); the test-boundary mutant
+// takes it from the collector walk. Either way `edges: none` here is not a silent drop:
+// `collected.unreadable_roots` carries the root, reference_derived_edge_fold_is_total answers
+// false, and the production Outcome refuses.
 // Executed evidence, both root shapes:
 // v2.test.claim.reference_derived_graph_witness unreadable_root_is_counted_not_a_silent_leaf
 // (bare Atom) and a_headerless_module_root_is_counted_unreadable_not_zero_edges (a Conj
 // with a body and no header) - review 66859 on gunbc#11461 read this arm as uncounted; it
-// is counted one call earlier, and counting it here again would double the roster.
+// is counted once by the predicate, and counting it here again would double the roster.
 fn reference_edges_for_located_root_sites(
   path: String,
   pool: ReferenceDerivedPool,
