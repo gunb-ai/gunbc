@@ -288,15 +288,12 @@ fn the_kernel_guard_compares_names_not_bytes() {
     }
 
     // The set is not declared at all: refuse as an unreadable KERNEL SET, never substitute.
-    let renamed = original.replacen("data kernel_type_set:", "data zz_kernel_type_set:", 1);
+    let renamed = original.replace("kernel_type_set", "zz_kernel_type_set");
     assert_ne!(
         original, renamed,
         "the probe could not find the kernel set declaration"
     );
-    let unreadable_rev = commit_variant(
-        "kernel set undeclared",
-        &renamed.replace("map_get(kernel_type_set,", "map_get(zz_kernel_type_set,"),
-    );
+    let unreadable_rev = commit_variant("kernel set undeclared", &renamed);
     match kernel_set_serves_both(&scratch, &unreadable_rev, &baseline) {
         Err(EnvironmentLoadRefusal::KernelSetNotReadable { revision, cause }) => {
             assert_eq!(
