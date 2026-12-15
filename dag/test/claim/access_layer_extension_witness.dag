@@ -10,9 +10,9 @@ fn role_has_privilege(policy: extdeps.access.rbac.RbacPolicy, role: std.types.No
   })
 }
 
-data root_user: extdeps.access.posix.PosixUser = { name: "root", uid: 0, gid: 0 }
+data root_user: extdeps.access.posix.PosixUser = { name: "root", uid: 0, gid: 0, shell: extdeps.access.posix.LoginShellUnobserved }
 
-data service_user: extdeps.access.posix.PosixUser = { name: "deploy", uid: 1000, gid: 1000 }
+data service_user: extdeps.access.posix.PosixUser = { name: "deploy", uid: 1000, gid: 1000, shell: extdeps.access.posix.LoginShellUnobserved }
 
 test fn posix_root_identification_holds() -> Bool {
   extdeps.access.posix.posix_user_is_root(user: root_user) && (extdeps.access.posix.posix_user_is_root(user: service_user) == false)
