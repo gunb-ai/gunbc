@@ -17,7 +17,7 @@ import std.annotation_reference {
 }
 import v2.cli.population_verbs { PopulationReport }
 import v2.cli.repository_layout { repository_storage_layout }
-import v2.compiler.live_resolution_context { LiveContextLoad, LiveContextRawEntry, RawEntryRetention, live_context_finish, live_context_hop_homes, live_context_hop_homes_over, live_context_load_demands, live_context_load_empty, live_context_load_modules, live_context_roots_after, DiscardRawEntries, RawEntryDeclared, RawEntryUnlexable, RawEntryUnparseable, RetainRawEntriesFor }
+import v2.compiler.live_resolution_context { LiveContextLoad, LiveContextRawEntry, RawEntryRetention, live_context_finish, live_context_hop_homes, live_context_hop_homes_over, live_context_load_demands, live_context_declared_fn_names, live_context_load_empty, live_context_load_modules, live_context_roots_after, DiscardRawEntries, RawEntryDeclared, RawEntryUnlexable, RawEntryUnparseable, RetainRawEntriesFor }
 import v2.compiler.normalized_tree { normalized_tree_roots_to_nodes }
 import v2.compiler.name_resolve { ResolutionContext }
 import v2.compiler.module_acquisition {
@@ -943,6 +943,21 @@ fn run_step_target_name_set(names: List<String>) -> Map<String, Bool> {
 // the whole verdict build is one uniform named-function shape rather than a mix of recursion and closures.
 // The two per-demand derivations are built over the site list FIRST, each once per key, and the loop below reads
 // them; the loop itself, its order and its push shape are exactly as they were.
+
+// PLANTED DEFECT (temporary, never committed): the entry question answered from the NORMALIZED population
+// instead of the projection the parse kept -- the exact regression this node closes, and the reason the
+// projection is kept at the parse. normalize_scoped drops a top-level fn whose `uses` capability is out of
+// scope, so a capability-bearing entry vanishes here while the tree still reports Accepted.
+fn run_step_target_normalized_projection(load: LiveContextLoad) -> Map<String, LiveContextRawEntry> {
+  fold_list(xs: normalized_tree_roots_to_nodes(load.roots), empty: empty_map(), cons: fn(acc, node) {
+    match qualified_name_from_module_node(root: node) {
+      Accepted { value: qn, diagnostics: _ } =>
+        map_insert(m: acc, key: qualified_name_to_dotted_string(qn: qn), value: RawEntryDeclared { names: live_context_declared_fn_names(tree: node) })
+      Rejected { diagnostics: _ } => acc
+    }
+  })
+}
+
 fn run_step_target_verdicts(context: ResolutionContext, raw: Map<String, LiveContextRawEntry>, standing: Map<String, CitedModule>, pending: List<RunStepTargetSite>, acc: ReferenceVerdicts) -> ReferenceVerdicts {
   let callees = run_step_target_callee_cache(sites: pending, context: context, acc: run_step_target_callee_cache_empty())
   let demanded = run_step_target_demanded_entry_modules(sites: pending, callees: callees, acc: run_step_target_demand_set_empty())
@@ -1039,7 +1054,7 @@ fn reference_verdicts(env: AcquisitionEnv, sites: List<ReferenceSite>, target_ca
             // nothing with which to re-run a front end. The per-site verdict still runs by named recursion
             // (run_step_target_verdicts) so the shape matches the marker read path; the maps are built once
             // here, in a named-function position.
-            fold_list(xs: supported, empty: run_step_target_verdicts(context: context, raw: loaded_final.raw_entries, standing: with_target_homes.standing, pending: target_sites, acc: target_seed), cons: fn(acc, s) {
+            fold_list(xs: supported, empty: run_step_target_verdicts(context: context, raw: run_step_target_normalized_projection(load: loaded_final), standing: with_target_homes.standing, pending: target_sites, acc: target_seed), cons: fn(acc, s) {
               reference_verdicts_push(acc: acc, line: reference_site_judged(site: s, targets: targets, resolution: resolve_declaration_ref(ref: s.site.reference, context: context)))
             })
         }
