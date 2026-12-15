@@ -1,0 +1,41 @@
+module gunbc.served_clock_members
+
+
+import std.types { String, Bool }
+import extdeps.clock { ClockUnixMillisRead }
+
+type ServedClockValueForm = DigitsOrNull | QuotedDigits
+
+type ServedClockSource = ClockUnixMillis { read: fn () -> ClockUnixMillisRead } | ReadsNoClock
+
+fn served_clock_source_is_key(source: ServedClockSource) -> Bool {
+  match source {
+    ClockUnixMillis { read: _ } => true
+    ReadsNoClock => false
+  }
+}
+
+type ServedClockDerivedMember {
+  route: String,
+  parent_members: List<String>,
+  member: String,
+  value_form: ServedClockValueForm,
+  source: ServedClockSource,
+  reading_word: String,
+  emitter_word: String,
+}
+
+fn served_clock_value_is_quoted(form: ServedClockValueForm) -> Bool {
+  match form {
+    QuotedDigits => true
+    DigitsOrNull => false
+  }
+}
+
+fn served_clock_derived_members_for_route(
+  route: String,
+  declarations: List<ServedClockDerivedMember>,
+) -> List<ServedClockDerivedMember> {
+  declarations |> filter(declaration =>
+    declaration.route == route && served_clock_source_is_key(source: declaration.source))
+}
