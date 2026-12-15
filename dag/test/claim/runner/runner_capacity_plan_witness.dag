@@ -59,12 +59,14 @@ import gunbc.runner.runner_slot_desired {
   RuledBuildPoolSize,
   RuledPoolNamed,
   RuledSeatsNamed,
+  RuledRestrictedSeatsNamed,
 }
 import gunbc.design_ruling {
   srv14_serving_memory_charge_retirement_operator_approved_2026_11_24,
   remote_build_capacity_ruling_default_approved_2026_11_27,
 }
-import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_serving_candidate, remote_build_serving_hosts, remote_build_host_is_restricted_compile }
+import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_serving_candidate, remote_build_serving_hosts, remote_build_host_is_restricted_compile, remote_build_host_is_restricted_compile_intended }
+import gunbc.compute.restricted_compile_capacity { restricted_compile_approved_limits, restricted_compile_request_footprint }
 import gunbc.runner.runner_capacity_plan {
   parse_positive_width,
   desired_github_identities,
@@ -275,9 +277,9 @@ test fn the_plan_holds_back_exactly_the_carve_the_fleet_already_grants() -> Bool
 // from the ruled table itself, so a renamed or duplicated row goes red here, not quietly.
 test fn a_ruled_zero_host_pool_comes_from_the_ruling_not_a_carved_slot() -> Bool {
   // THE TABLE NOW CARRIES FOUR RULED HOSTS, each row naming ITS OWN ruling and sizing itself in
-  // ONE of the two ruling voices (RuledBuildPoolSize): srv14's ruling named the pool -- 192 GiB,
-  // retired from serving (2026-11-24); the capacity ruling (2026-11-27, default-approved on
-  // operator escalation msg_0e98e799-02d9-4c24-91f1-88db8921f577) named ken's count (1); the
+  // ONE of the ruling voices (RuledBuildPoolSize): srv14's ruling named the pool -- 192 GiB,
+  // retired from serving (2026-11-24); ken's x86 ruling (2026-12-11) named two restricted
+  // compile requests (RuledRestrictedSeatsNamed); the
   // CI-cost correction card (same day, default-approved on escalation msg_3789e805) cut srv3 to
   // TWO seats, keeping its first card's -2 CI-cost bound (gunbc.design_ruling::
   // remote_build_capacity_ruling_ci_cost_option_a_default_approved_2026_11_27 -- the 4-seat reading
@@ -299,6 +301,7 @@ test fn a_ruled_zero_host_pool_comes_from_the_ruling_not_a_carved_slot() -> Bool
       && match r.size {
           RuledPoolNamed { bytes } => byte_size_count(b: bytes) == 206158430208
           RuledSeatsNamed { seats: _ } => false
+          RuledRestrictedSeatsNamed { seats: _ } => false
         })
     || ((r.host as String) == "srv3"
       && (r.ruling.module_path as String) == "gunbc.design_ruling"
@@ -306,6 +309,7 @@ test fn a_ruled_zero_host_pool_comes_from_the_ruling_not_a_carved_slot() -> Bool
       && match r.size {
           RuledPoolNamed { bytes: _ } => false
           RuledSeatsNamed { seats } => seats == 2
+          RuledRestrictedSeatsNamed { seats: _ } => false
         })
     || ((r.host as String) == "srv4"
       && (r.ruling.module_path as String) == "gunbc.design_ruling"
@@ -313,13 +317,20 @@ test fn a_ruled_zero_host_pool_comes_from_the_ruling_not_a_carved_slot() -> Bool
       && match r.size {
           RuledPoolNamed { bytes: _ } => false
           RuledSeatsNamed { seats } => seats == 1
+          RuledRestrictedSeatsNamed { seats: _ } => false
+        })
+    || ((r.host as String) == "host-e2d4b7"
+      && (r.ruling.module_path as String) == "gunbc.design_ruling"
+      && (r.ruling.decl_name as String) == "remote_build_ken_restricted_pool_two_seats_operator_approved_2026_12_11"
+      && match r.size {
+          RuledPoolNamed { bytes: _ } => false
+          RuledSeatsNamed { seats: _ } => false
+          RuledRestrictedSeatsNamed { seats } => seats == 2
         })
     )
-    && ruled_build_pool_reservations.length() == 3
+    && ruled_build_pool_reservations.length() == 4
     && filter(ruled_build_pool_reservations, r => (r.host as String) == "srv14").length() == 1
-    // ken's row was deleted with his retirement (gunbc.design_ruling
-    // remote_build_ken_retired_no_x86_remote_builds_2026_12_04): no pool outlives his roster rows.
-    && filter(ruled_build_pool_reservations, r => (r.host as String) == "host-e2d4b7").length() == 0
+    && filter(ruled_build_pool_reservations, r => (r.host as String) == "host-e2d4b7").length() == 1
     && filter(ruled_build_pool_reservations, r => (r.host as String) == "srv3").length() == 1
     && filter(ruled_build_pool_reservations, r => (r.host as String) == "srv4").length() == 1
     && byte_size_count(
@@ -376,31 +387,39 @@ test fn every_ruled_build_pool_host_is_ruled_out_of_ci_and_carries_no_ledger() -
         && !host_carries_own_ledger(host: r.host))
 }
 
-// KEN (host-e2d4b7) IS RETIRED FROM REMOTE-BUILD SERVING, AND NOTHING OF HIS POOL SURVIVES IT.
-// gunbc.design_ruling remote_build_ken_retired_no_x86_remote_builds_2026_12_04 took him off the dispatch row and
-// the candidate row and deleted his ruled pool row in one change. So every host-facing answer about his pool is
-// the no-pool answer -- no ruled row, no reservation, no seat count, no CI slot held back -- and none of them is
-// a dispatch-only half-state, where his slice would still be priced from a roster he no longer serves on. His
-// ruled-zero CI row is kept by the same ruling (keeping it changes nothing). RED: restoring either roster row
-// or the pool row alone reddens this claim.
-test fn ken_is_retired_from_remote_build_and_holds_no_pool() -> Bool {
-  !remote_build_host_is_serving(host: operator_host_e2d4b7)
-    && !remote_build_host_is_serving_candidate(host: operator_host_e2d4b7)
-    && match first_where(ruled_build_pool_reservations, r => (r.host as String) == "host-e2d4b7") {
-        Present { value: _ } => false
-        Absent => true
-      }
-    && match host_ruled_build_pool_reservation(host: operator_host_e2d4b7) {
-        Present { value: _ } => false
-        Absent => true
-      }
-    && match build_pool_ruled_seat_count_for_host(host: operator_host_e2d4b7) {
-        Present { value: _ } => false
-        Absent => true
-      }
-    && byte_size_count(b: host_build_pool_reservation(host: operator_host_e2d4b7)) == 0
-    && remote_build_pool_slot_reservation(host: operator_host_e2d4b7) == 0
-    && host_ci_width_is_ruled_zero(host: operator_host_e2d4b7)
+// KEN (host-e2d4b7) HOLDS HIS TWO-SEAT RESTRICTED POOL WHILE HE MEASURES (gunbc.design_ruling
+// remote_build_ken_restricted_pool_two_seats_operator_approved_2026_12_11). He is intended and a serving candidate,
+// and on neither the dispatch row nor the restricted row, yet his pool, seats, seat and slice derive from his ruled
+// row: exactly two restricted request footprints plus the census headroom, two slots, a seat of one footprint and a
+// serving slice under the pool. His CI width stays the ruled zero and no CI slot is held back. RED: keying the pool
+// back on the dispatch row makes his reservation zero; pricing his seats at the fleet unit ceiling makes his pool
+// more than twice the restricted footprints.
+test fn ken_holds_his_two_seat_restricted_pool_while_measuring() -> Bool {
+  match restricted_compile_approved_limits {
+    Absent => false
+    Present { value: limits } => {
+      let footprint = restricted_compile_request_footprint(limits: limits, serving_residency: serving_child_residency(host: operator_host_e2d4b7))
+      let expected = 2 * byte_size_count(b: footprint) + byte_size_count(b: user_work_serving_census_headroom)
+      !remote_build_host_is_serving(host: operator_host_e2d4b7)
+        && !remote_build_host_is_restricted_compile(host: operator_host_e2d4b7)
+        && remote_build_host_is_restricted_compile_intended(host: operator_host_e2d4b7)
+        && remote_build_host_is_serving_candidate(host: operator_host_e2d4b7)
+        && match host_ruled_build_pool_reservation(host: operator_host_e2d4b7) {
+            Present { value: pool } => byte_size_count(b: pool) == expected
+            Absent => false
+          }
+        && byte_size_count(b: host_build_pool_reservation(host: operator_host_e2d4b7)) == expected
+        && restricted_compile_slots_for_host(host: operator_host_e2d4b7) == 2
+        && match build_pool_ruled_seat_count_for_host(host: operator_host_e2d4b7) {
+            Present { value: s } => s == 2
+            Absent => false
+          }
+        && byte_size_count(b: host_capacity_build_seat(host: operator_host_e2d4b7)) == byte_size_count(b: footprint)
+        && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_e2d4b7)) < expected
+        && remote_build_pool_slot_reservation(host: operator_host_e2d4b7) == 0
+        && host_ci_width_is_ruled_zero(host: operator_host_e2d4b7)
+    }
+  }
 }
 
 // A ONE-SEAT RULED POOL HOLDS ONE FOOTPRINT AND NOT TWO. The seat-count arithmetic ken's row used to carry is a
@@ -426,6 +445,7 @@ test fn a_one_seat_ruled_pool_fits_one_footprint_and_not_two() -> Bool {
     && all(ruled_build_pool_reservations, r =>
       match r.size {
         RuledSeatsNamed { seats } => seats > 0
+        RuledRestrictedSeatsNamed { seats } => seats > 0
         RuledPoolNamed { bytes: _ } => true
       })
     && byte_size_count(b: ruled_pool_seat_of(reservation: pool, seats: 1)) == byte_size_count(b: pool)
@@ -511,7 +531,7 @@ test fn butch_ruled_pool_is_live_once_the_roster_admits_him() -> Bool {
 // PER-REQUEST IN-SLICE FOOTPRINT (floor((pool - census headroom) / footprint), min one) -- the
 // standing rule the capacity ruling itself declares, cited from
 // gunbc.design_ruling::remote_build_capacity_ruling_default_approved_2026_11_27 -- while a ruling
-// that names counts (ken 1, srv3 2 from the CI-cost card, srv4 1 from the srv4 card) keeps its own word untouched, and the pools behind
+// that names counts (srv3 2 from the CI-cost card, srv4 1 from the srv4 card, ken 2 restricted requests) keeps its own word untouched, and the pools behind
 // those counts are composed from the same authority, never written. Asserted purely: the rostered
 // conversions flip live only when an admission enrolls a host, through code witnessed here.
 test fn a_ruled_pool_of_many_footprint_sizes_admits_many_builds_not_two() -> Bool {

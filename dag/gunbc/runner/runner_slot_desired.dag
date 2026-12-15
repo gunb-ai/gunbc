@@ -7,9 +7,10 @@ import std.optional { Present, Absent }
 import std.list { first_where }
 import std.decl_ref { DeclarationRef }
 import product.host_identity { HostIdentity }
-import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_restricted_compile }
-import gunbc.fleet.fleet_host_identity { operator_host_srv14, operator_host_srv3, operator_host_srv4 }
-import gunbc.design_ruling { srv14_serving_memory_charge_retirement_operator_approved_2026_11_24, remote_build_capacity_ruling_ci_cost_option_a_default_approved_2026_11_27, remote_build_capacity_ruling_srv4_seat_card_default_approved_2026_11_27 }
+import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_restricted_compile, remote_build_host_is_restricted_compile_intended }
+import gunbc.compute.restricted_compile_capacity { restricted_compile_approved_limits, restricted_compile_request_footprint }
+import gunbc.fleet.fleet_host_identity { operator_host_srv14, operator_host_srv3, operator_host_srv4, operator_host_e2d4b7 }
+import gunbc.design_ruling { srv14_serving_memory_charge_retirement_operator_approved_2026_11_24, remote_build_capacity_ruling_ci_cost_option_a_default_approved_2026_11_27, remote_build_capacity_ruling_srv4_seat_card_default_approved_2026_11_27, remote_build_ken_restricted_pool_two_seats_operator_approved_2026_12_11 }
 import gunbc.roadmap.roadmap_dashboard_instance { dashboard_instance_for_host, DashboardInstanceForHost, DashboardInstanceHostUnknown, compute_build_memory_ceiling_default }
 import gunbc.live_deploy.serving_child_observations { serving_child_residency, serving_child_engine_bound, user_work_request_footprint_of, user_work_serving_census_headroom }
 
@@ -255,8 +256,11 @@ fn host_build_pool_is_carved(host: HostIdentity) -> Bool {
 // CI TO PAY FROM. Both forms fire ONLY for a rostered host (the carve follows admission, above); which form
 // answers is the ruled-table question below. For every host without a ruling this is byte-for-byte the old
 // carve: due -> exactly one CI runner slot, not due -> zero.
+// A host intended for the restricted compile route holds its ruled pool from setup on, before the roster
+// admits it: setup renders the slice and the socket from that pool, and a host in its measuring standing is
+// set up and checked without being offered to a client.
 fn host_build_pool_reservation(host: HostIdentity) -> ByteSize {
-  if remote_build_host_is_serving(host: host) {
+  if remote_build_host_is_serving(host: host) || remote_build_host_is_restricted_compile_intended(host: host) {
     build_pool_reservation_of_ruling(
       ruled: host_ruled_build_pool_reservation(host: host),
       carve_due: host_build_pool_is_carved(host: host),
@@ -338,9 +342,13 @@ fn host_carries_own_ledger(host: HostIdentity) -> Bool {
 // the bytes are the footprint's fact, not a second opinion. One field, two arms, no row that
 // could state both or neither (the nullable-pair shape invites exactly that; review 98983's
 // lesson applied to the pool side).
+// RuledRestrictedSeatsNamed: the ruling named a count of restricted compile requests, so the pool is seats x
+// that route's request footprint (gunbc.compute.restricted_compile_capacity restricted_compile_request_footprint)
+// + the census headroom, not seats x the fleet's unit ceiling.
 type RuledBuildPoolSize
   = RuledPoolNamed { bytes: ByteSize }
   | RuledSeatsNamed { seats: Nat }
+  | RuledRestrictedSeatsNamed { seats: Nat }
 
 type RuledBuildPoolReservation {
   host: HostIdentity
@@ -403,6 +411,11 @@ data ruled_build_pool_reservations: List<RuledBuildPoolReservation> = [
     ruling: remote_build_capacity_ruling_srv4_seat_card_default_approved_2026_11_27.reference,
     size: RuledSeatsNamed { seats: Succ { prev: Zero } },
   },
+  RuledBuildPoolReservation {
+    host: operator_host_e2d4b7,
+    ruling: remote_build_ken_restricted_pool_two_seats_operator_approved_2026_12_11.reference,
+    size: RuledRestrictedSeatsNamed { seats: Succ { prev: Succ { prev: Zero } } },
+  },
 ]
 
 // THE SEAT-DRIVEN POOL, computed at resolution -- no bytes written for these rows anywhere.
@@ -434,6 +447,17 @@ fn ruled_seats_driven_pool(host: HostIdentity, seats: Nat) -> ByteSize {
   measure_add(a: byte_size(count: product), b: user_work_serving_census_headroom)
 }
 
+// No approved limits is no request to price: a zero pool, which fits no seat.
+fn ruled_restricted_seats_pool(host: HostIdentity, seats: Nat) -> ByteSize {
+  match restricted_compile_approved_limits {
+    Absent => byte_size(0)
+    Present { value: limits } => {
+      let footprint = restricted_compile_request_footprint(limits: limits, serving_residency: serving_child_residency(host: host))
+      measure_add(a: byte_size(count: nat_mul(a: byte_size_count(b: footprint), b: seats)), b: user_work_serving_census_headroom)
+    }
+  }
+}
+
 // THE ONE LOOKUP: the ruled amount for a host, if a ruling rules one. Absent is NOT zero -- it says this
 // host's pool follows the carve, a different fact (fail_closed: absence and value do not collapse).
 fn host_ruled_build_pool_reservation(host: HostIdentity) -> ByteSize? {
@@ -441,6 +465,7 @@ fn host_ruled_build_pool_reservation(host: HostIdentity) -> ByteSize? {
     Present { value: r } => match r.size {
       RuledPoolNamed { bytes } => Present { value: bytes }
       RuledSeatsNamed { seats } => Present { value: ruled_seats_driven_pool(host: r.host, seats: seats) }
+      RuledRestrictedSeatsNamed { seats } => Present { value: ruled_restricted_seats_pool(host: r.host, seats: seats) }
     }
     Absent => Absent
   }
@@ -462,6 +487,7 @@ fn host_ruled_build_pool_seat_count(host: HostIdentity) -> Nat? {
     // ruling said nothing about seats, and the derivation, not a default, answers for it.
     Present { value: r } => match r.size {
       RuledSeatsNamed { seats } => Present { value: seats }
+      RuledRestrictedSeatsNamed { seats } => Present { value: seats }
       RuledPoolNamed { bytes: _ } => Absent
     }
     Absent => Absent

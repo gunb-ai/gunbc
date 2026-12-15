@@ -7,7 +7,7 @@ import gunbc.fleet.fleet_posix_accounts {
   fleet_posix_restricted_compile_user, fleet_posix_restricted_compile_supplementary_groups, fleet_posix_restricted_compile_home,
 }
 import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4, operator_host_srv14 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7 }
 
 // THE HOSTS THAT SERVE REMOTE BUILDS, AS THE ONE ROW BOTH SIDES OF THE SHARE READ. A serving host runs
 // the restricted compile account (gunbc.fleet.fleet_posix_accounts fleet_posix_restricted_compile_user) beside the
@@ -142,8 +142,10 @@ fn remote_build_serving_hosts() -> List<HostIdentity> {
 // leaves THIS row only when the serving route is withdrawn from it -- account removed, home dealt with, ledger
 // content settled.
 fn remote_build_serving_candidate_hosts() -> List<HostIdentity> {
-  // ken (operator_host_e2d4b7) left this row with the dispatch row above (KEN RETIRED): the serving route is
-  // withdrawn from him by ruling, and his account, home and ledger are dealt with by the host change that follows.
+  // ken (operator_host_e2d4b7) returns to this row, not to the dispatch row, as the x86_64 restricted compile host
+  // the route intends to set up (gunbc.design_ruling remote_build_ken_restricted_pool_two_seats_operator_approved_2026_12_11):
+  // root's setup provisions his account, home and ledger, and the dispatch row admits him only after his work is
+  // measured.
   //
   // srv1 and srv2 left this row on 2026-12-06 (gunbc.design_ruling
   // remote_build_srv1_srv2_leave_the_old_route_and_its_tailnet_grant_is_deleted_2026_12_06). Both were already off
@@ -163,7 +165,7 @@ fn remote_build_serving_candidate_hosts() -> List<HostIdentity> {
   // known_hosts anchor materialized + content-verified, 'enrolled host=srv14
   // endpoint=butch.tailecbe08.ts.net provenance=scanned-first-contact' -- proving it joined and is reachable;
   // the boot_states rows are the retirement read.
-  [operator_host_srv3, operator_host_srv4, operator_host_srv14]
+  [operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7]
 }
 
 // IS THE SERVING ROUTE PROVISIONED ON THIS HOST, whatever its dispatch standing? The question the ledger
@@ -203,8 +205,11 @@ fn remote_build_restricted_compile_hosts() -> List<HostIdentity> {
 // The row above is still the cutover: a host serves restricted compiles only once its own change adds it there,
 // and the row never names a host this list does not (test.claim.compute.restricted_compile_witness
 // the_restricted_route_names_its_intended_hosts_and_is_approved).
+// ken (operator_host_e2d4b7) is intended and not on the row above: he is set up and launch-checked in his measuring
+// standing (gunbc.compute.restricted_compile_time_rule RestrictedCompileHostMeasuring), and the row adds him only
+// after his architecture's work is read and committed.
 fn remote_build_restricted_compile_intended_hosts() -> List<HostIdentity> {
-  [operator_host_srv14, operator_host_srv4, operator_host_srv3]
+  [operator_host_srv14, operator_host_srv4, operator_host_srv3, operator_host_e2d4b7]
 }
 
 fn remote_build_host_is_restricted_compile_intended(host: HostIdentity) -> Bool {

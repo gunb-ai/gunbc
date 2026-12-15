@@ -28,7 +28,7 @@ import gunbc.compute.work_request {
   work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, AdmittedToolchain, WorkSubject, GitTreeProvenance, CompileEntry, WorkSucceeded,
 }
 import gunbc.compute.work_provider_local { compute_work_identity, compute_shared_os_isolation, ComputeExecOk, ComputeExecFailed }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv4, operator_host_srv14 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7 }
 import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_hosts, remote_build_host_is_restricted_compile, remote_build_restricted_compile_intended_hosts, remote_build_host_is_restricted_compile_intended }
 import gunbc.compute.restricted_compile_units {
   RestrictedCompileBundle, restricted_compile_limit_maximums, restricted_compile_limits_within_maximums, restricted_compile_cpu_ceiling_of,
@@ -46,7 +46,7 @@ import gunbc.compute.restricted_compile_capacity {
 }
 import gunbc.compute.restricted_compile_time_rule {
   RestrictedCompileSlowestClock, RestrictedCompileHostUnclocked, RestrictedCompileNoHost,
-  RestrictedCompileSecondsDerived, RestrictedCompileSecondsUnclocked, RestrictedCompileSecondsAboveLeaseMaximum,
+  RestrictedCompileSecondsDerived, RestrictedCompileSecondsUnclocked, RestrictedCompileSecondsAboveLeaseMaximum, RestrictedCompileSecondsUnmeasured,
   restricted_compile_build_work, restricted_compile_seconds_at, restricted_compile_slowest_clock, restricted_compile_slower,
   restricted_compile_host_clock, restricted_compile_build_seconds_for_host, restricted_compile_request_seconds,
   restricted_compile_times_for_host, restricted_compile_times_of, RestrictedCompileTimesDerived, RestrictedCompileTimesRefused, RestrictedCompileTimesMeasuring,
@@ -57,7 +57,7 @@ import gunbc.compute.restricted_compile_source {
   restricted_compile_archive_members,
   RestrictedCompileSourceFile,
 }
-import extdeps.toolchain.types { TargetTriple, Aarch64, UnknownVendor, Linux, Gnu }
+import extdeps.toolchain.types { TargetTriple, Aarch64, X86_64, UnknownVendor, Linux, Gnu }
 import gunbc.compute.restricted_compile_serve {
   restricted_compile_standing_for_host,
   restricted_compile_answer_reading, RestrictedCompileAnswered, RestrictedCompileStartRefused, RestrictedCompileNoResult, restricted_compile_answer_succeeded,
@@ -142,16 +142,19 @@ fn w_unit_text(units: List<RestrictedCompileUnitText>, name: NonEmptyStr) -> Str
 
 // ── THE ROUTE'S ROWS NAME ITS INTENDED HOSTS ────────────────────────────────────────────────────────
 //
-// The intended hosts are butch, srv4 and srv3, in cutover order; the row (the cutover) names only intended
-// hosts, and today all three; the bundle and limits rows make the route approved. RED: srv1 is neither.
+// The intended hosts are butch, srv4 and srv3, in cutover order, then ken in his measuring standing; the row (the
+// cutover) names only intended hosts, today all but ken; the bundle and limits rows make the route approved. RED:
+// srv1 is neither.
 test fn the_restricted_route_names_its_intended_hosts_and_is_approved() -> Bool {
-  (remote_build_restricted_compile_intended_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String]
+  (remote_build_restricted_compile_intended_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String, operator_host_e2d4b7 as String]
     && !(remote_build_restricted_compile_hosts() |> any(h => !remote_build_host_is_restricted_compile_intended(host: h)))
     && (remote_build_restricted_compile_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String]
     && remote_build_host_is_restricted_compile_intended(host: operator_host_srv3)
     && remote_build_host_is_restricted_compile(host: operator_host_srv3)
     && remote_build_host_is_restricted_compile_intended(host: operator_host_srv4)
     && remote_build_host_is_restricted_compile(host: operator_host_srv4)
+    && remote_build_host_is_restricted_compile_intended(host: operator_host_e2d4b7)
+    && !remote_build_host_is_restricted_compile(host: operator_host_e2d4b7)
     && !remote_build_host_is_restricted_compile_intended(host: operator_host_srv1)
     && !remote_build_host_is_restricted_compile(host: operator_host_srv1)
     && match restricted_compile_standing_for_host(host: operator_host_srv4) { RestrictedCompileApproved { bundle: _, limits: _ } => true  RestrictedCompileUnapproved { reason: _ } => false }
@@ -179,20 +182,24 @@ test fn the_cpu_ceiling_is_the_least_intended_hosts_budget() -> Bool {
     && hardware_thread_count_value(t: restricted_compile_limit_maximums().cpu) == 72
 }
 
-// ROOT'S SETUP AND CHECK ADMIT AN INTENDED HOST BEFORE ITS CUTOVER, but its plan stays unplannable until the
-// row names it, because the row is what makes the restricted account the host's serving account. Every intended
-// host is on the row now, so the unplannable arm is read on srv1, which is on neither, and srv3's plan -- the last
-// host the row added -- is planned. RED: a host that is not intended is not admitted.
+// ROOT'S SETUP AND CHECK ADMIT AN INTENDED HOST BEFORE ITS CUTOVER, and its plan is derivable there: ken, intended
+// and off the row, is admitted and planned, as is srv3 on the row; srv1, on neither, is neither. RED: a host that is
+// not intended is not admitted, and its plan is unplannable.
 test fn setup_admits_an_intended_host_before_its_row() -> Bool {
   restricted_compile_host_admitted(host: "srv14")
     && restricted_compile_host_admitted(host: "srv4")
     && restricted_compile_host_admitted(host: "srv3")
+    && restricted_compile_host_admitted(host: operator_host_e2d4b7 as String)
     && !restricted_compile_host_admitted(host: "srv1")
     && (match restricted_compile_setup_plan(host: operator_host_srv1, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times) {
       RestrictedCompileSetupUnplannable { reason: _ } => true
       RestrictedCompileSetupPlanned { steps: _ } => false
     })
     && match restricted_compile_setup_plan(host: operator_host_srv3, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times) {
+      RestrictedCompileSetupUnplannable { reason: _ } => false
+      RestrictedCompileSetupPlanned { steps: _ } => true
+    }
+    && match restricted_compile_setup_plan(host: operator_host_e2d4b7, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times) {
       RestrictedCompileSetupUnplannable { reason: _ } => false
       RestrictedCompileSetupPlanned { steps: _ } => true
     }
@@ -401,7 +408,8 @@ test fn the_time_rule_derives_todays_limits() -> Bool {
     RestrictedCompileSlowestClock { host, clock } => host as String == operator_host_srv4 as String && hertz_count(h: clock) == 1500000000
     _ => false
   }
-  let build = all(remote_build_restricted_compile_intended_hosts(), h => match restricted_compile_build_seconds_for_host(host: h) { RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds == 932  _ => false })
+  let build = all(remote_build_restricted_compile_hosts(), h => match restricted_compile_build_seconds_for_host(host: h) { RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds == 932  _ => false })
+    && match restricted_compile_build_seconds_for_host(host: operator_host_e2d4b7) { RestrictedCompileSecondsUnmeasured { host: _, architecture, read_obligation: _ } => architecture == X86_64  _ => false }
   let request = match restricted_compile_request_seconds() { RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds == 2135  _ => false }
   let rendered = match restricted_compile_times_for_host(host: operator_host_srv14) {
     RestrictedCompileTimesDerived { times } =>
@@ -1188,6 +1196,7 @@ fn w_setup_plan(shell_declared: Bool, keys: String?) -> List<String> {
     ledger: [],
     keys: keys,
     slice: user_work_slice_unit_file_for_host_ceiling(memory_max: byte_size(count: 8589934592)),
+    slice_memory_max: byte_size(count: 8589934592),
     bundle: w_bundle,
     units: w_units(limits: restricted_compile_limit_maximums()),
     resolved_program_runs: restricted_compile_resolved_program_runs(host: operator_host_srv14, instance: remote_build_serving_instance(host: operator_host_srv14), times: w_times),

@@ -36,7 +36,7 @@ import gunbc.managed_directory { DirectoryOwnerAllEveryoneTraverse, DirectoryOwn
 import extdeps.posix.identity { PosixOwnerNames }
 import product.host_identity { HostIdentity }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_compute_ledger_group_name }
-import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_serving_candidate, remote_build_host_is_restricted_compile }
+import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_serving_candidate, remote_build_host_is_restricted_compile, remote_build_host_is_restricted_compile_intended }
 import gunbc.compute.restricted_compile_capacity { RestrictedCompileConcurrency, restricted_compile_concurrency_of, restricted_compile_approved_limits, restricted_compile_cpu_budget_for, restricted_compile_request_footprint, restricted_compile_user_slice_memory }
 import gunbc.spool_queue { SpoolComputeExit, PartitionedSpoolKind, partitioned_spool_base_dir, partitioned_spool_done_dir }
 import std.types { FilePath }
@@ -559,12 +559,10 @@ fn host_capacity_build_seat_of_pool(host: HostIdentity) -> ByteSize {
   }
 }
 
-// THE SEAT COUNT A RULED POOL CONVERTS WITH, for a host the roster has ADMITTED. The ruling's pool
-// and its seat count travel together (gunbc.runner.runner_slot_desired::RuledBuildPoolReservation);
-// the fleet divisor (compute_pool_slots) is for pool shapes the FLEET sized. Gated on the roster so
-// a host carrying a ruled row it cannot yet receive -- ken before step 6 -- keeps answering with the
-// old facts everywhere (seat, slice, appropriation) until the change that admits him flips all three
-// at once. This is what keeps a ruling from re-pricing a machine that has not been enrolled.
+// THE SEAT COUNT A RULED POOL CONVERTS WITH, for a host the roster has ADMITTED or the restricted route
+// intends to set up. The ruling's pool and its seat count travel together
+// (gunbc.runner.runner_slot_desired::RuledBuildPoolReservation); the fleet divisor (compute_pool_slots) is for
+// pool shapes the FLEET sized.
 fn build_pool_ruled_seat_count_for_host(host: HostIdentity) -> Nat? {
   // A RESTRICTED COMPILE HOST'S REQUEST IS NOT THE FLEET'S REQUEST: its build unit is capped at the
   // route's approved limits, not the fleet's unit ceiling, and its CPU is capped too, so its count is the
@@ -630,10 +628,11 @@ fn restricted_compile_concurrency_for_host(host: HostIdentity) -> RestrictedComp
   }
 }
 
-// WHETHER A HOST'S BUILD POOL IS PRICED BY THE RESTRICTED ROUTE: a ruled pool, on the serving roster, on
-// the restricted compile row. The seat, the slots and the user-work slice all branch on this one test.
+// WHETHER A HOST'S BUILD POOL IS PRICED BY THE RESTRICTED ROUTE: a ruled pool on a host intended for the
+// restricted compile route, which is what admits the host to setup; the restricted row is a subset of the
+// intended row. The seat, the slots and the user-work slice all branch on this one test.
 fn host_capacity_pool_is_restricted_compile(host: HostIdentity) -> Bool {
-  host_build_pool_is_ruled(host: host) && remote_build_host_is_serving(host: host) && remote_build_host_is_restricted_compile(host: host)
+  host_build_pool_is_ruled(host: host) && remote_build_host_is_restricted_compile_intended(host: host)
 }
 
 // THE SEAT COUNT A RULED POOL GETS WHEN ITS RULING NAMED NO COUNT -- the standing rule of the
