@@ -13,6 +13,14 @@ import gunbc.roadmap.roadmap_serve { roadmap_serve_route_specs, RoadmapServeHand
 import gunbc.auth.approval_broker_serve { ApprovalBrokerHandler }
 import extdeps.http.server { ServedRouteSpec }
 import extdeps.ietf.http_semantics { HttpMethod, GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS, CONNECT, TRACE }
+import gunbc.served_clock_members {
+  ServedClockDerivedMember,
+  served_clock_derived_members_for_route,
+  served_clock_value_is_quoted,
+}
+import gunbc.live_deploy.role_singleton_convergence { role_singleton_clock_declaration }
+import gunbc.roadmap.roadmap_served_observation { served_observation_standing_clock_declaration }
+import gunbc.roadmap.roadmap_serve_readiness { served_readiness_clock_declaration }
 
 
 fn interpreted_serve_parity_roadmap_entry() -> String {
@@ -1240,65 +1248,115 @@ fn disagreement_locus(b1: String, b2: String) -> String {
   }
 }
 
-data observed_at_member: String = "observed_at_unix_millis"
-data observed_at_placeholder: String = "INSTRUMENT_NORMALISED"
 
-data instance_json_route: String = "/instance.json"
-data instance_report_parent_member: String = "role_singletons"
+data observed_at_placeholder: String = "INSTRUMENT_NORMALISED"
 
 type ValueSpan {
   from: Int
   to: Int
 }
 
-fn normalise_observed_at(path: String, body: String) -> Optional<String> {
-  if path != instance_json_route {
-    optional_absent()
-  } else {
-    match clock_value_span(body: body) {
+fn served_clock_declarations() -> List<ServedClockDerivedMember> {
+  [
+    role_singleton_clock_declaration(),
+    served_observation_standing_clock_declaration(),
+    served_readiness_clock_declaration(),
+  ]
+}
+
+fn normalise_clock_member(path: String, body: String) -> Optional<String> {
+  clock_member_normalisation(
+    entries: served_clock_derived_members_for_route(route: path, declarations: served_clock_declarations()),
+    body: body,
+  )
+}
+
+fn clock_member_normalisation(entries: List<ServedClockDerivedMember>, body: String) -> Optional<String> {
+  match entries {
+    Empty => optional_absent()
+    Cons { head: entry, tail: rest } => match clock_member_span(entry: entry, body: body) {
+      Absent => clock_member_normalisation(entries: rest, body: body)
+      Present { value: span } => replace_span(body: body, span: span)
+    }
+  }
+}
+
+fn replace_span(body: String, span: ValueSpan) -> Optional<String> {
+  match bounded_window(body: body, from: 0, to: span.from) {
+    Absent => optional_absent()
+    Present { value: head } => match bounded_window(body: body, from: span.to, to: scalar_count(text: body)) {
       Absent => optional_absent()
-      Present { value: span } => match bounded_window(body: body, from: 0, to: span.from) {
+      Present { value: tail } => optional_present(value: join([head, observed_at_placeholder, tail], ""))
+    }
+  }
+}
+
+fn clock_member_span(entry: ServedClockDerivedMember, body: String) -> Optional<ValueSpan> {
+  match document_object_interior(body: body) {
+    Absent => optional_absent()
+    Present { value: document } => match descend_parents(
+        body: body,
+        interior: document,
+        parents: entry.parent_members,
+      ) {
+      Absent => optional_absent()
+      Present { value: owner } => match member_value_span(body: body, interior: owner, key: entry.member) {
         Absent => optional_absent()
-        Present { value: head } => match bounded_window(body: body, from: span.to, to: scalar_count(text: body)) {
+        Present { value: written } => declared_value_span(
+          entry: entry,
+          body: body,
+          from: written.from,
+          to: written.to,
+        )
+      }
+    }
+  }
+}
+
+fn descend_parents(body: String, interior: ValueSpan, parents: List<String>) -> Optional<ValueSpan> {
+  match parents {
+    Empty => optional_present(value: interior)
+    Cons { head: parent, tail: rest } => match member_value_span(body: body, interior: interior, key: parent) {
+      Absent => optional_absent()
+      Present { value: reached } => match object_open_at(body: body, at: skip_blanks(body: body, at: reached.from)) {
+        Absent => optional_absent()
+        Present { value: opened } => match object_interior_from_open(body: body, open: opened) {
           Absent => optional_absent()
-          Present { value: tail } => optional_present(
-            value: join([head, observed_at_placeholder, tail], ""),
-          )
+          Present { value: inner } => descend_parents(body: body, interior: inner, parents: rest)
         }
       }
     }
   }
 }
 
-fn clock_value_span(body: String) -> Optional<ValueSpan> {
-  match document_object_interior(body: body) {
-    Absent => optional_absent()
-    Present { value: document } => match member_value_span(
-        body: body,
-        interior: document,
-        key: instance_report_parent_member,
-      ) {
+fn declared_value_span(
+  entry: ServedClockDerivedMember,
+  body: String,
+  from: Int,
+  to: Int,
+) -> Optional<ValueSpan> {
+  if served_clock_value_is_quoted(form: entry.value_form) {
+    quoted_digits_span(body: body, from: from, to: to)
+  } else {
+    clock_token_span(body: body, from: from, to: to)
+  }
+}
+
+fn quoted_digits_span(body: String, from: Int, to: Int) -> Optional<ValueSpan> {
+  let start = skip_blanks(body: body, at: from)
+  if scalar_at(body: body, at: start) != "\"" {
+    optional_absent()
+  } else {
+    match string_token_end(body: body, open: start) {
       Absent => optional_absent()
-      Present { value: parent_value } => match object_open_at(
-          body: body,
-          at: skip_blanks(body: body, at: parent_value.from),
-        ) {
+      Present { value: after } => match bounded_window(body: body, from: start + 1, to: after - 1) {
         Absent => optional_absent()
-        Present { value: opened } => match object_interior_from_open(body: body, open: opened) {
-          Absent => optional_absent()
-          Present { value: self_report } => match member_value_span(
-              body: body,
-              interior: self_report,
-              key: observed_at_member,
-            ) {
-            Absent => optional_absent()
-            Present { value: written } => clock_token_span(
-              body: body,
-              from: written.from,
-              to: written.to,
-            )
+        Present { value: inner } =>
+          if inner != "" && all_digits(text: inner) && blanks_between(body: body, at: after, stop: to) {
+            optional_present(value: ValueSpan { from: start, to: after })
+          } else {
+            optional_absent()
           }
-        }
       }
     }
   }
@@ -1622,25 +1680,52 @@ fn clock_normalisation(
 ) -> Optional<String> {
   if s1 != s2 {
     optional_absent()
+  } else if b1 == b2 {
+    optional_absent()
   } else {
-    match normalise_observed_at(path: path, body: b1) {
+    clock_exception_for(
+      entries: served_clock_derived_members_for_route(route: path, declarations: served_clock_declarations()),
+      at: at,
+      path: path,
+      b1: b1,
+      b2: b2,
+    )
+  }
+}
+
+fn clock_exception_for(
+  entries: List<ServedClockDerivedMember>,
+  at: Int,
+  path: String,
+  b1: String,
+  b2: String,
+) -> Optional<String> {
+  match entries {
+    Empty => optional_absent()
+    Cons { head: entry, tail: rest } => match normalise_declared_pair(entry: entry, b1: b1, b2: b2) {
+      Absent => clock_exception_for(entries: rest, at: at, path: path, b1: b1, b2: b2)
+      Present { value: _ } => optional_present(value: clock_note(at: at, path: path, entry: entry))
+    }
+  }
+}
+
+fn normalise_declared_pair(entry: ServedClockDerivedMember, b1: String, b2: String) -> Optional<String> {
+  match clock_member_span(entry: entry, body: b1) {
+    Absent => optional_absent()
+    Present { value: first } => match replace_span(body: b1, span: first) {
       Absent => optional_absent()
-      Present { value: n1 } => match normalise_observed_at(path: path, body: b2) {
+      Present { value: n1 } => match clock_member_span(entry: entry, body: b2) {
         Absent => optional_absent()
-        Present { value: n2 } =>
-          if b1 == b2 {
-            optional_absent()
-          } else if n1 != n2 {
-            optional_absent()
-          } else {
-            optional_present(value: clock_note(at: at, path: path))
-          }
+        Present { value: second } => match replace_span(body: b2, span: second) {
+          Absent => optional_absent()
+          Present { value: n2 } => if n1 != n2 { optional_absent() } else { optional_present(value: n1) }
+        }
       }
     }
   }
 }
 
-fn clock_note(at: Int, path: String) -> String {
+fn clock_note(at: Int, path: String, entry: ServedClockDerivedMember) -> String {
   join(
     [
       "request[",
@@ -1648,14 +1733,15 @@ fn clock_note(at: Int, path: String) -> String {
       "] ",
       path,
       ": the two bodies differ only in the member ",
-      observed_at_member,
-      " of the object this door serves under the serialized member ",
-      instance_report_parent_member,
+      entry.member,
+      declared_member_position(entry: entry),
       ", whose value was replaced by the fixed placeholder ",
       observed_at_placeholder,
-      " in both before comparing. That member is filled from clock_unix_millis_read once per request",
-      " (dag/gunbc/live_deploy/role_singleton_convergence.dag role_singleton_self_report_json, read at",
-      " this revision), so it is a reading of the host clock and not a fact about the stored program.",
+      " in both before comparing. That member is filled from ",
+      entry.reading_word,
+      " once per request (",
+      entry.emitter_word,
+      ", read at this revision), so it is a reading of the host clock and not a fact about the stored program.",
       " Nothing else is normalised -- not a member of another parent, not one whose name merely ends in",
       " this one, not any other route -- and the rest of the two bodies was compared byte for byte.",
       " The member was located by a walk over the two objects' own member lists -- whole key tokens followed",
@@ -1665,6 +1751,27 @@ fn clock_note(at: Int, path: String) -> String {
     ],
     "",
   )
+}
+
+fn declared_member_position(entry: ServedClockDerivedMember) -> String {
+  match entry.parent_members {
+    Empty => " of the document's own object"
+    Cons { head: parent, tail: rest } => join(
+      [
+        " of the object this door serves under the serialized member ",
+        parent,
+        deeper_parents(parents: rest),
+      ],
+      "",
+    )
+  }
+}
+
+fn deeper_parents(parents: List<String>) -> String {
+  match parents {
+    Empty => ""
+    Cons { head: parent, tail: rest } => join([" then under ", parent, deeper_parents(parents: rest)], "")
+  }
 }
 
 fn has_clock_normalisation(
@@ -1833,6 +1940,38 @@ fn interpreted_serve_probe_measurement_keys() -> List<String> {
   ]
 }
 
+fn interpreted_serve_probe_measurement_keys_for_case(case: String) -> List<String> {
+  if case == "resting-memory" {
+    [
+      "vm_rss_kib",
+      "sampling_method",
+      "idle_wait_ms",
+      "revision",
+      "door_binary_sha256",
+      "door_store",
+      "ready_route",
+      "ready_status",
+      "ready_ms",
+      "receipt_truncated",
+    ]
+  } else if case == "launch-to-ready" {
+    [
+      "ready_ms",
+      "revision",
+      "door_binary_sha256",
+      "door_store",
+      "ready_route",
+      "ready_status",
+      "idle_wait_ms",
+      "vm_rss_kib",
+      "sampling_method",
+      "receipt_truncated",
+    ]
+  } else {
+    interpreted_serve_probe_measurement_keys()
+  }
+}
+
 fn interpreted_serve_probe_measurement_count_keys() -> List<String> {
   ["ready_status", "ready_ms", "idle_wait_ms", "vm_rss_kib"]
 }
@@ -1882,8 +2021,8 @@ fn measurement_reason(arm: String, key: String, what: String) -> String {
   )
 }
 
-fn interpreted_serve_probe_measurement_reasons(rows: List<String>, arm: String) -> List<String> {
-  let keys = interpreted_serve_probe_measurement_keys()
+fn interpreted_serve_probe_measurement_reasons(rows: List<String>, arm: String, case: String) -> List<String> {
+  let keys = interpreted_serve_probe_measurement_keys_for_case(case: case)
   let once = keys |> filter(k => measurement_row_count(rows: rows, key: k) == 1)
   let absent = keys |> filter(k => measurement_row_count(rows: rows, key: k) != 1)
     |> map(k => measurement_reason(arm: arm, key: k, what: "is not printed exactly once"))
@@ -1937,8 +2076,12 @@ fn interpreted_serve_probe_measurement_reasons(rows: List<String>, arm: String) 
   )
 }
 
-fn interpreted_serve_probe_first_measurement_reason(rows: List<String>, arm: String) -> Optional<String> {
-  let reasons = interpreted_serve_probe_measurement_reasons(rows: rows, arm: arm)
+fn interpreted_serve_probe_first_measurement_reason(
+  rows: List<String>,
+  arm: String,
+  case: String,
+) -> Optional<String> {
+  let reasons = interpreted_serve_probe_measurement_reasons(rows: rows, arm: arm, case: case)
   reasons |> first
 }
 
