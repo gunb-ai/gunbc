@@ -438,11 +438,12 @@ fn producer_over_manifest() -> std.process.ProcessExit {
 // by the keyed-door closure leg, so the pool and the edge projection are computed by ONE code path and
 // a subject change cannot silently change the measurement.
 fn pool_and_fold(
-  roots: List<String>,
+  importer_roots: List<String>,
+  pool_roots: List<String>,
   facts: List<v2.lens.module_graph.ModuleDeclarationFact>,
   items: List<v2.lens.module_graph.LocatedModuleRoot>
 ) -> std.process.ProcessExit {
-  let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: items, pool_roots: roots)
+  let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: items, pool_roots: pool_roots)
   let _pool_peak = mark_peak(stage: "pool")
   let _lines = mark_pool(pool: pool, items: items)
   let fold = std.algebra.fold_list(
@@ -476,11 +477,12 @@ fn pool_and_fold(
 // what success means. Used by the named-provider-refusal control below, where an ACCEPTED fold is the
 // failure (an edge silently missing) and a REFUSED fold is the pass.
 fn fold_outcome(
-  roots: List<String>,
+  importer_roots: List<String>,
+  pool_roots: List<String>,
   facts: List<v2.lens.module_graph.ModuleDeclarationFact>,
   items: List<v2.lens.module_graph.LocatedModuleRoot>
 ) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.ModuleDependencyEdge>> {
-  let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: items, pool_roots: roots)
+  let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: items, pool_roots: pool_roots)
   let _lines = mark_pool(pool: pool, items: items)
   let fold = std.algebra.fold_list(
     xs: filter(
@@ -926,7 +928,7 @@ fn discovery_external_provider() -> std.process.ProcessExit {
               v2.std.diagnostic.Rejected { diagnostics: _ } =>
                 std.process.exit_failure(reason: "rdpr: the single-consumer subject refused to load")
               v2.std.diagnostic.Accepted { value: items, diagnostics: _ } =>
-                pool_and_fold(roots: manifest_importer_roots, facts: seeds, items: items)
+                pool_and_fold(importer_roots: manifest_importer_roots, pool_roots: closure_roots, facts: seeds, items: items)
             }
           }
         }
@@ -1030,7 +1032,7 @@ fn discovery_refusal_names_provider() -> std.process.ProcessExit {
                 std.process.exit_failure(reason: "rdpr: the reduced population refused to locate; control void")
               }
               v2.std.diagnostic.Accepted { value: items, diagnostics: _ } =>
-                match fold_outcome(roots: closure_roots, facts: seeds, items: items) {
+                match fold_outcome(importer_roots: closure_roots, pool_roots: closure_roots, facts: seeds, items: items) {
                   v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } => {
                     let _edges_line = mark(field: "edges_with_provider_missing", value: to_string(value: std.algebra.length(xs: edges)))
                     let _digest_line = mark(field: "edge_digest", value: edge_projection_digest(edges: edges))
@@ -1103,7 +1105,7 @@ fn producer_over_discovered(
         v2.std.diagnostic.Rejected { diagnostics: _ } =>
           std.process.exit_failure(reason: "rdpr: the discovered population refused to load")
         v2.std.diagnostic.Accepted { value: items, diagnostics: _ } =>
-          pool_and_fold(roots: importer_roots, facts: importers, items: items)
+          pool_and_fold(importer_roots: importer_roots, pool_roots: roots, facts: importers, items: items)
       }
     }
   }
@@ -1254,7 +1256,7 @@ fn producer_closure() -> std.process.ProcessExit {
             v2.std.diagnostic.Rejected { diagnostics: _ } =>
               std.process.exit_failure(reason: "rdpr: the closure subject refused to load")
             v2.std.diagnostic.Accepted { value: items, diagnostics: _ } =>
-              pool_and_fold(roots: closure_roots, facts: facts, items: items)
+              pool_and_fold(importer_roots: closure_roots, pool_roots: closure_roots, facts: facts, items: items)
           }
         }
       }
