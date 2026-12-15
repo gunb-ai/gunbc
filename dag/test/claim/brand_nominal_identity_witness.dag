@@ -147,18 +147,37 @@ fn arm_fixture(a: BrandArm) -> RunnerFixtureManifest {
   single_module_fixture(source: inline_fixture_module(content: a.source))
 }
 
+// FAIL-CLOSED BY-NAME LOOKUP (review P1, keen-otter-775). The seed fold seeded the lookup with -1
+// so a name matching no arm RED against every non-negative expectation; a plain empty list would
+// let rows_all hold vacuously and a renamed or misspelled arm name would pass on the sibling
+// conjunct alone. The port restores the sentinel inside each affected claim: an unmatched name
+// yields a row demanding one blocking diagnostic of a class NO fixture can emit, which reds.
+data no_arm_probe_source: String = "module bni_probe_unmatched_lookup\nfn bni_identity(x: String) -> String { x }\n"
+
+fn unmatched_lookup_rows() -> List<CompileFixtureRow> {
+  [row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: no_arm_probe_source)),
+    selector: selector_classes(classes: ["ClaimInvariantArmNameNotFound"], severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_occurrences(),
+  )]
+}
+
 fn refusing_rows(wanted: String) -> List<CompileFixtureRow> {
-  brand_arms
-    |> filter(a => a.name == wanted)
-    |> map(a =>
-      row_count(
-        fixture: arm_fixture(a),
-        selector: selector_classes(classes: [a.expect_class], severity: severity_blocking()),
-        cmp: cmp_at_least(),
-        k: 1,
-        measure: measure_occurrences(),
-      ),
-    )
+  let matched = brand_arms |> filter(a => a.name == wanted)
+  if (matched |> count) == 0 { unmatched_lookup_rows() } else {
+    matched
+      |> map(a =>
+        row_count(
+          fixture: arm_fixture(a),
+          selector: selector_classes(classes: [a.expect_class], severity: severity_blocking()),
+          cmp: cmp_at_least(),
+          k: 1,
+          measure: measure_occurrences(),
+        ),
+      )
+  }
 }
 
 fn targeted_equals_blocking(a: BrandArm) -> CompileFixtureRow {
@@ -171,10 +190,12 @@ fn targeted_equals_blocking(a: BrandArm) -> CompileFixtureRow {
 }
 
 fn accepting_rows(wanted: String) -> List<CompileFixtureRow> {
-  brand_arms
-    |> filter(a => a.name == wanted)
-    |> map(a =>
-      row_count(fixture: arm_fixture(a), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences()))
+  let matched = brand_arms |> filter(a => a.name == wanted)
+  if (matched |> count) == 0 { unmatched_lookup_rows() } else {
+    matched
+      |> map(a =>
+        row_count(fixture: arm_fixture(a), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences()))
+  }
 }
 
 fn arm_rows(a: BrandArm) -> List<CompileFixtureRow> {
