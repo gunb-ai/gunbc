@@ -99,16 +99,16 @@ pub fn contract_absent() -> Rc<InterfaceContract> {
 
 pub fn export_kind_tag(kind: ExportKind) -> String {
     match kind.clone() {
-        crate::std_interface_summary::ExportKind::ExportFn => "fn".to_string(),
-        crate::std_interface_summary::ExportKind::ExportType => "type".to_string(),
-        crate::std_interface_summary::ExportKind::ExportData => "data".to_string(),
-        crate::std_interface_summary::ExportKind::ExportService => "service".to_string(),
+        ExportKind::ExportFn => "fn".to_string(),
+        ExportKind::ExportType => "type".to_string(),
+        ExportKind::ExportData => "data".to_string(),
+        ExportKind::ExportService => "service".to_string(),
     }
 }
 
 pub fn export_entry_fingerprint(entry: Rc<ExportEntry>) -> Rc<Fnv1a64Structural> {
     match (*entry.contract.clone()).clone() {
-        crate::std_interface_summary::InterfaceContract::ContractAbsent => {
+        InterfaceContract::ContractAbsent => {
             crate::std_content_hash::content_hash_tagged_structural(
                 "export".to_string(),
                 crate::std_content_hash::content_hash_combine_structural(
@@ -117,7 +117,7 @@ pub fn export_entry_fingerprint(entry: Rc<ExportEntry>) -> Rc<Fnv1a64Structural>
                 ),
             )
         }
-        crate::std_interface_summary::InterfaceContract::SignatureContract {
+        InterfaceContract::SignatureContract {
             signature: signature,
             ..
         } => crate::std_content_hash::content_hash_tagged_structural(

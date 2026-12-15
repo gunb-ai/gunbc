@@ -70,7 +70,7 @@ use std::rc::Rc;
 
 pub fn is_type_variable(inferred: Rc<InferredNode>) -> bool {
     match (*inferred.clone()).clone() {
-        crate::v1_std_core::InferredNode::TypeVariable { id: _, .. } => true,
+        InferredNode::TypeVariable { id: _, .. } => true,
         _ => false,
     }
 }
@@ -220,12 +220,21 @@ pub fn type_summary_lookup(index: Rc<TypeSummaryIndex>, key: String) -> Rc<TypeS
                             std::option::Option::None => "".to_string(),
                         };
                         match (*type_summary_lookup(index.clone(), enum_part)).clone() {
-    crate::v1_compiler_infer_emit_info::TypeSummaryLookup::TypeSummaryFound { summary: owner, .. } => type_summary_at_key(index.clone(), variant_summary_key(owner.key.clone(), variant_part)),
-    crate::v1_compiler_infer_emit_info::TypeSummaryLookup::TypeSummaryLeafAmbiguous { leaf: l, .. } => Rc::new(TypeSummaryLookup::TypeSummaryLeafAmbiguous {
-    leaf: l.clone(),
-}),
-    crate::v1_compiler_infer_emit_info::TypeSummaryLookup::TypeSummaryNotDeclared => Rc::new(TypeSummaryLookup::TypeSummaryNotDeclared),
-}
+                            TypeSummaryLookup::TypeSummaryFound { summary: owner, .. } => {
+                                type_summary_at_key(
+                                    index.clone(),
+                                    variant_summary_key(owner.key.clone(), variant_part),
+                                )
+                            }
+                            TypeSummaryLookup::TypeSummaryLeafAmbiguous { leaf: l, .. } => {
+                                Rc::new(TypeSummaryLookup::TypeSummaryLeafAmbiguous {
+                                    leaf: l.clone(),
+                                })
+                            }
+                            TypeSummaryLookup::TypeSummaryNotDeclared => {
+                                Rc::new(TypeSummaryLookup::TypeSummaryNotDeclared)
+                            }
+                        }
                     }
                 } else {
                     if v1_rt::contains(key.clone(), ".".to_string()) {
@@ -246,30 +255,28 @@ pub fn type_summary_of_reference(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<TypeSummaryLookup> {
     match (*resolve_type_decl_reference(decls, type_expr, source_indices)).clone() {
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclResolved { identity, .. } => type_summary_at_key(index, identity.clone()),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: l, .. } => Rc::new(TypeSummaryLookup::TypeSummaryLeafAmbiguous {
-    leaf: l.clone(),
-}),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: l, .. } => Rc::new(TypeSummaryLookup::TypeSummaryLeafAmbiguous {
-    leaf: l.clone(),
-}),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclNotDeclared => Rc::new(TypeSummaryLookup::TypeSummaryNotDeclared),
-}
+        TypeDeclResolution::TypeDeclResolved { identity, .. } => {
+            type_summary_at_key(index, identity.clone())
+        }
+        TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: l, .. } => {
+            Rc::new(TypeSummaryLookup::TypeSummaryLeafAmbiguous { leaf: l.clone() })
+        }
+        TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: l, .. } => {
+            Rc::new(TypeSummaryLookup::TypeSummaryLeafAmbiguous { leaf: l.clone() })
+        }
+        TypeDeclResolution::TypeDeclNotDeclared => {
+            Rc::new(TypeSummaryLookup::TypeSummaryNotDeclared)
+        }
+    }
 }
 
 pub fn type_summary_decided(index: Rc<TypeSummaryIndex>, key: String) -> Option<Rc<TypeSummary>> {
     match (*type_summary_lookup(index, key)).clone() {
-        crate::v1_compiler_infer_emit_info::TypeSummaryLookup::TypeSummaryFound {
-            summary: summary,
-            ..
+        TypeSummaryLookup::TypeSummaryFound {
+            summary: summary, ..
         } => Some(summary.clone()),
-        crate::v1_compiler_infer_emit_info::TypeSummaryLookup::TypeSummaryLeafAmbiguous {
-            leaf: _,
-            ..
-        } => std::option::Option::None,
-        crate::v1_compiler_infer_emit_info::TypeSummaryLookup::TypeSummaryNotDeclared => {
-            std::option::Option::None
-        }
+        TypeSummaryLookup::TypeSummaryLeafAmbiguous { leaf: _, .. } => std::option::Option::None,
+        TypeSummaryLookup::TypeSummaryNotDeclared => std::option::Option::None,
     }
 }
 
@@ -377,7 +384,7 @@ pub fn collect_type_node_import_surface_occurrences(
             __result
         });
         let inferred_names = match peeled.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+            Some(InferredNode::Resolved { node: rt, .. }) => {
                 collect_type_node_import_surface_occurrences(
                     rt.clone(),
                     applied_argument.clone(),
@@ -492,14 +499,14 @@ pub fn type_decl_leaf_owner_after(
     owner_module: String,
 ) -> Rc<LeafOwner> {
     match prior.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::LeafOwner::SingleOwner { module: m, .. }) => {
+        Some(LeafOwner::SingleOwner { module: m, .. }) => {
             if (m.clone() == owner_module.clone()) {
                 Rc::new(LeafOwner::SingleOwner { module: m.clone() })
             } else {
                 Rc::new(LeafOwner::LeafAmbiguous)
             }
         }
-        Some(crate::v1_std_core::LeafOwner::LeafAmbiguous) => Rc::new(LeafOwner::LeafAmbiguous),
+        Some(LeafOwner::LeafAmbiguous) => Rc::new(LeafOwner::LeafAmbiguous),
         std::option::Option::None => Rc::new(LeafOwner::SingleOwner {
             module: owner_module.clone(),
         }),
@@ -616,13 +623,11 @@ pub fn resolve_type_decl_leaf(index: Rc<TypeDeclIndex>, leaf: String) -> Rc<Type
         .as_deref()
         .cloned()
     {
-        Some(crate::v1_std_core::LeafOwner::SingleOwner { module: m, .. }) => {
-            type_decl_resolution_at_identity(
-                index.clone(),
-                type_decl_identity(m.clone(), leaf.clone()),
-            )
-        }
-        Some(crate::v1_std_core::LeafOwner::LeafAmbiguous) => {
+        Some(LeafOwner::SingleOwner { module: m, .. }) => type_decl_resolution_at_identity(
+            index.clone(),
+            type_decl_identity(m.clone(), leaf.clone()),
+        ),
+        Some(LeafOwner::LeafAmbiguous) => {
             if crate::std_types::is_kernel_type(leaf.clone()) {
                 Rc::new(TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: leaf.clone() })
             } else {
@@ -670,25 +675,21 @@ pub fn resolve_type_decl_routed(
 ) -> Rc<TypeDeclRoutedResolution> {
     match type_expr.declaration.clone() {
         Some(d) => match (*d.field.clone()).clone() {
-            crate::std_decl_ref::DeclField::WholeDeclaration => Rc::new(TypeDeclRoutedResolution {
+            DeclField::WholeDeclaration => Rc::new(TypeDeclRoutedResolution {
                 route: TypeDeclReferenceRoute::RouteCarriedDeclaration,
                 resolution: type_decl_resolution_at_identity(
                     index.clone(),
                     type_decl_identity(d.module_path.clone(), d.decl_name.clone()),
                 ),
             }),
-            crate::std_decl_ref::DeclField::NamedField { field_name: _, .. } => {
-                Rc::new(TypeDeclRoutedResolution {
-                    route: TypeDeclReferenceRoute::RouteCarriedBinder,
-                    resolution: Rc::new(TypeDeclResolution::TypeDeclNotDeclared),
-                })
-            }
-            crate::std_decl_ref::DeclField::TypeParameter { name: _, .. } => {
-                Rc::new(TypeDeclRoutedResolution {
-                    route: TypeDeclReferenceRoute::RouteCarriedBinder,
-                    resolution: Rc::new(TypeDeclResolution::TypeDeclNotDeclared),
-                })
-            }
+            DeclField::NamedField { field_name: _, .. } => Rc::new(TypeDeclRoutedResolution {
+                route: TypeDeclReferenceRoute::RouteCarriedBinder,
+                resolution: Rc::new(TypeDeclResolution::TypeDeclNotDeclared),
+            }),
+            DeclField::TypeParameter { name: _, .. } => Rc::new(TypeDeclRoutedResolution {
+                route: TypeDeclReferenceRoute::RouteCarriedBinder,
+                resolution: Rc::new(TypeDeclResolution::TypeDeclNotDeclared),
+            }),
         },
         std::option::Option::None => {
             let by_span = match type_expr.ident_span.clone() {
@@ -709,15 +710,23 @@ pub fn resolve_type_decl_routed(
                     let leaf = crate::v1_std_core::qualified_last_segment(authored.clone());
                     let by_spelling = resolve_type_decl_leaf(index.clone(), leaf.clone());
                     let referencing_module_identity = match (*by_spelling.clone()).clone() {
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: l, .. } => if (authored.clone() == l.clone()) {
-                type_decl_occurrence_identity(index.clone(), l.clone(), type_expr.clone())
-            } else {
-                type_decl_qualifier_declarer(index.clone(), authored.clone())
-            },
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclResolved { .. } => std::option::Option::None,
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: _, .. } => std::option::Option::None,
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclNotDeclared => std::option::Option::None,
-};
+                        TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: l, .. } => {
+                            if (authored.clone() == l.clone()) {
+                                type_decl_occurrence_identity(
+                                    index.clone(),
+                                    l.clone(),
+                                    type_expr.clone(),
+                                )
+                            } else {
+                                type_decl_qualifier_declarer(index.clone(), authored.clone())
+                            }
+                        }
+                        TypeDeclResolution::TypeDeclResolved { .. } => std::option::Option::None,
+                        TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: _, .. } => {
+                            std::option::Option::None
+                        }
+                        TypeDeclResolution::TypeDeclNotDeclared => std::option::Option::None,
+                    };
                     match referencing_module_identity.clone() {
                         Some(identity) => Rc::new(TypeDeclRoutedResolution {
                             route: type_decl_spelling_route(
@@ -757,17 +766,24 @@ pub fn type_decl_qualifier_declarer(index: Rc<TypeDeclIndex>, authored: String) 
 }
 
 pub fn type_decl_kernel_mint_declarer(index: Rc<TypeDeclIndex>, leaf: String) -> Option<String> {
-    match (*crate::std_literal_elaboration::kernel_mint_declaration_for(kernel_mint_declaration_rows(), leaf)).clone() {
-    crate::std_literal_elaboration::KernelMintDeclarationLookup::KernelMintDeclarationFound { declaration: d, .. } => {
-        let identity = type_decl_identity(d.module_path.clone(), d.decl_name.clone());
-match v1_rt::map_get(&index.by_identity.clone(), identity.clone()) {
-    Some(_) => Some(identity.clone()),
-    std::option::Option::None => std::option::Option::None,
-}
-},
-    crate::std_literal_elaboration::KernelMintDeclarationLookup::KernelMintDeclarationAbsent => std::option::Option::None,
-    crate::std_literal_elaboration::KernelMintDeclarationLookup::KernelMintDeclarationAmbiguous { row_count: _, .. } => std::option::Option::None,
-}
+    match (*crate::std_literal_elaboration::kernel_mint_declaration_for(
+        kernel_mint_declaration_rows(),
+        leaf,
+    ))
+    .clone()
+    {
+        KernelMintDeclarationLookup::KernelMintDeclarationFound { declaration: d, .. } => {
+            let identity = type_decl_identity(d.module_path.clone(), d.decl_name.clone());
+            match v1_rt::map_get(&index.by_identity.clone(), identity.clone()) {
+                Some(_) => Some(identity.clone()),
+                std::option::Option::None => std::option::Option::None,
+            }
+        }
+        KernelMintDeclarationLookup::KernelMintDeclarationAbsent => std::option::Option::None,
+        KernelMintDeclarationLookup::KernelMintDeclarationAmbiguous { row_count: _, .. } => {
+            std::option::Option::None
+        }
+    }
 }
 
 pub fn type_decl_spelling_route(
@@ -780,12 +796,22 @@ pub fn type_decl_spelling_route(
         TypeDeclReferenceRoute::RouteQualifiedSpelling
     } else {
         match (*type_decl_occurrence_binding(index, leaf.clone(), reference)).clone() {
-    crate::v1_compiler_infer_emit_info::TypeDeclOccurrenceBinding::OccurrenceDeclaredHere { identity: _, .. } => TypeDeclReferenceRoute::RouteReferencingModuleDeclarer,
-    crate::v1_compiler_infer_emit_info::TypeDeclOccurrenceBinding::OccurrenceIsKernelName => TypeDeclReferenceRoute::RouteKernelMint,
-    crate::v1_compiler_infer_emit_info::TypeDeclOccurrenceBinding::OccurrenceImported { identity: _, .. } => TypeDeclReferenceRoute::RouteReferencingModuleImport,
-    crate::v1_compiler_infer_emit_info::TypeDeclOccurrenceBinding::OccurrenceUnbound => TypeDeclReferenceRoute::RouteLeafSpelling,
-    crate::v1_compiler_infer_emit_info::TypeDeclOccurrenceBinding::OccurrenceUndecided => TypeDeclReferenceRoute::RouteLeafSpelling,
-}
+            TypeDeclOccurrenceBinding::OccurrenceDeclaredHere { identity: _, .. } => {
+                TypeDeclReferenceRoute::RouteReferencingModuleDeclarer
+            }
+            TypeDeclOccurrenceBinding::OccurrenceIsKernelName => {
+                TypeDeclReferenceRoute::RouteKernelMint
+            }
+            TypeDeclOccurrenceBinding::OccurrenceImported { identity: _, .. } => {
+                TypeDeclReferenceRoute::RouteReferencingModuleImport
+            }
+            TypeDeclOccurrenceBinding::OccurrenceUnbound => {
+                TypeDeclReferenceRoute::RouteLeafSpelling
+            }
+            TypeDeclOccurrenceBinding::OccurrenceUndecided => {
+                TypeDeclReferenceRoute::RouteLeafSpelling
+            }
+        }
     }
 }
 
@@ -795,23 +821,17 @@ pub fn type_decl_occurrence_identity(
     reference: Rc<Node>,
 ) -> Option<String> {
     match (*type_decl_occurrence_binding(index.clone(), leaf.clone(), reference)).clone() {
-        crate::v1_compiler_infer_emit_info::TypeDeclOccurrenceBinding::OccurrenceDeclaredHere {
-            identity: identity,
-            ..
+        TypeDeclOccurrenceBinding::OccurrenceDeclaredHere {
+            identity: identity, ..
         } => Some(identity.clone()),
-        crate::v1_compiler_infer_emit_info::TypeDeclOccurrenceBinding::OccurrenceIsKernelName => {
+        TypeDeclOccurrenceBinding::OccurrenceIsKernelName => {
             type_decl_kernel_mint_declarer(index.clone(), leaf.clone())
         }
-        crate::v1_compiler_infer_emit_info::TypeDeclOccurrenceBinding::OccurrenceImported {
-            identity: identity,
-            ..
+        TypeDeclOccurrenceBinding::OccurrenceImported {
+            identity: identity, ..
         } => Some(identity.clone()),
-        crate::v1_compiler_infer_emit_info::TypeDeclOccurrenceBinding::OccurrenceUnbound => {
-            std::option::Option::None
-        }
-        crate::v1_compiler_infer_emit_info::TypeDeclOccurrenceBinding::OccurrenceUndecided => {
-            std::option::Option::None
-        }
+        TypeDeclOccurrenceBinding::OccurrenceUnbound => std::option::Option::None,
+        TypeDeclOccurrenceBinding::OccurrenceUndecided => std::option::Option::None,
     }
 }
 
@@ -827,16 +847,15 @@ pub fn type_decl_occurrence_binding(
     ))
     .clone()
     {
-        crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceDeclaredInItsFile {
-            declaration: decl,
-            ..
+        BareOccurrenceBinding::BareOccurrenceDeclaredInItsFile {
+            declaration: decl, ..
         } => match type_decl_identity_of_declaration(index.clone(), decl.clone()) {
             Some(identity) => Rc::new(TypeDeclOccurrenceBinding::OccurrenceDeclaredHere {
                 identity: identity.clone(),
             }),
             std::option::Option::None => Rc::new(TypeDeclOccurrenceBinding::OccurrenceUndecided),
         },
-        crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceImportedByName {
+        BareOccurrenceBinding::BareOccurrenceImportedByName {
             module_path: from_module,
             declaration: decl,
             ..
@@ -856,13 +875,13 @@ pub fn type_decl_occurrence_binding(
                 }
             }
         },
-        crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceIsKernelName => {
+        BareOccurrenceBinding::BareOccurrenceIsKernelName => {
             Rc::new(TypeDeclOccurrenceBinding::OccurrenceIsKernelName)
         }
-        crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceUnbound => {
+        BareOccurrenceBinding::BareOccurrenceUnbound => {
             Rc::new(TypeDeclOccurrenceBinding::OccurrenceUnbound)
         }
-        crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceUndecided => {
+        BareOccurrenceBinding::BareOccurrenceUndecided => {
             Rc::new(TypeDeclOccurrenceBinding::OccurrenceUndecided)
         }
     }
@@ -960,21 +979,38 @@ pub fn resolve_type_decl_reference(
 pub fn type_decl_routed_resolution_label(routed: Rc<TypeDeclRoutedResolution>) -> String {
     {
         let route = match routed.route.clone() {
-    crate::v1_compiler_infer_emit_info::TypeDeclReferenceRoute::RouteCarriedDeclaration => "carried_declaration".to_string(),
-    crate::v1_compiler_infer_emit_info::TypeDeclReferenceRoute::RouteCarriedBinder => "carried_binder".to_string(),
-    crate::v1_compiler_infer_emit_info::TypeDeclReferenceRoute::RouteDeclaringSpan => "declaring_span".to_string(),
-    crate::v1_compiler_infer_emit_info::TypeDeclReferenceRoute::RouteReferencingModuleDeclarer => "referencing_module_declarer".to_string(),
-    crate::v1_compiler_infer_emit_info::TypeDeclReferenceRoute::RouteQualifiedSpelling => "qualified_spelling".to_string(),
-    crate::v1_compiler_infer_emit_info::TypeDeclReferenceRoute::RouteReferencingModuleImport => "referencing_module_import".to_string(),
-    crate::v1_compiler_infer_emit_info::TypeDeclReferenceRoute::RouteKernelMint => "kernel_mint".to_string(),
-    crate::v1_compiler_infer_emit_info::TypeDeclReferenceRoute::RouteLeafSpelling => "leaf_spelling".to_string(),
-};
+            TypeDeclReferenceRoute::RouteCarriedDeclaration => "carried_declaration".to_string(),
+            TypeDeclReferenceRoute::RouteCarriedBinder => "carried_binder".to_string(),
+            TypeDeclReferenceRoute::RouteDeclaringSpan => "declaring_span".to_string(),
+            TypeDeclReferenceRoute::RouteReferencingModuleDeclarer => {
+                "referencing_module_declarer".to_string()
+            }
+            TypeDeclReferenceRoute::RouteQualifiedSpelling => "qualified_spelling".to_string(),
+            TypeDeclReferenceRoute::RouteReferencingModuleImport => {
+                "referencing_module_import".to_string()
+            }
+            TypeDeclReferenceRoute::RouteKernelMint => "kernel_mint".to_string(),
+            TypeDeclReferenceRoute::RouteLeafSpelling => "leaf_spelling".to_string(),
+        };
         match (*routed.resolution.clone()).clone() {
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclResolved { identity, .. } => v1_rt::concat(v1_rt::concat(route.clone(), ":Resolved:".to_string()), identity.clone()),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: leaf, .. } => v1_rt::concat(v1_rt::concat(route.clone(), ":LeafAmbiguous:".to_string()), leaf.clone()),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: leaf, .. } => v1_rt::concat(v1_rt::concat(route.clone(), ":KernelSpellingUndecided:".to_string()), leaf.clone()),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclNotDeclared => v1_rt::concat(route.clone(), ":NotDeclared".to_string()),
-}
+            TypeDeclResolution::TypeDeclResolved { identity, .. } => v1_rt::concat(
+                v1_rt::concat(route.clone(), ":Resolved:".to_string()),
+                identity.clone(),
+            ),
+            TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: leaf, .. } => v1_rt::concat(
+                v1_rt::concat(route.clone(), ":LeafAmbiguous:".to_string()),
+                leaf.clone(),
+            ),
+            TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: leaf, .. } => {
+                v1_rt::concat(
+                    v1_rt::concat(route.clone(), ":KernelSpellingUndecided:".to_string()),
+                    leaf.clone(),
+                )
+            }
+            TypeDeclResolution::TypeDeclNotDeclared => {
+                v1_rt::concat(route.clone(), ":NotDeclared".to_string())
+            }
+        }
     }
 }
 
@@ -1544,19 +1580,15 @@ pub fn type_summary_answer(
     question: impl Fn(Rc<TypeSummary>) -> bool + Clone,
 ) -> Rc<TypeSummaryQuestion> {
     match (*type_summary_lookup(index.clone(), key)).clone() {
-        crate::v1_compiler_infer_emit_info::TypeSummaryLookup::TypeSummaryFound {
-            summary: summary,
-            ..
+        TypeSummaryLookup::TypeSummaryFound {
+            summary: summary, ..
         } => Rc::new(TypeSummaryQuestion::QuestionDecided {
             value: question(summary.clone()),
         }),
-        crate::v1_compiler_infer_emit_info::TypeSummaryLookup::TypeSummaryNotDeclared => {
+        TypeSummaryLookup::TypeSummaryNotDeclared => {
             Rc::new(TypeSummaryQuestion::QuestionNotDeclared)
         }
-        crate::v1_compiler_infer_emit_info::TypeSummaryLookup::TypeSummaryLeafAmbiguous {
-            leaf: leaf,
-            ..
-        } => {
+        TypeSummaryLookup::TypeSummaryLeafAmbiguous { leaf: leaf, .. } => {
             let answers = type_summary_keys_of_leaf(index.clone(), leaf.clone())
                 .iter()
                 .cloned()
@@ -1632,7 +1664,7 @@ pub fn derive_variant_to_enum(type_summaries: Rc<TypeSummaryIndex>) -> Rc<HashMa
         |acc: Rc<HashMap<String, String>>, summary: Rc<TypeSummary>| match (*summary.repr.clone())
             .clone()
         {
-            crate::v1_compiler_infer_emit_info::TypeRepr::EnumRepr { unit_only: _, .. } => {
+            TypeRepr::EnumRepr { unit_only: _, .. } => {
                 Rc::new(v1_rt::map_keys(&summary.variant_name_set.clone()))
                     .iter()
                     .cloned()
@@ -1662,19 +1694,17 @@ pub fn is_known_variant(variant_to_enum: Rc<HashMap<String, String>>, name: Stri
 
 pub fn summary_is_enum_with_variant(summary: Rc<TypeSummary>, variant_name: String) -> bool {
     match (*summary.repr.clone()).clone() {
-        crate::v1_compiler_infer_emit_info::TypeRepr::EnumRepr { unit_only: _, .. } => {
-            crate::v1_compiler_infer_types::emit_map_has(
-                summary.variant_name_set.clone(),
-                variant_name,
-            )
-        }
+        TypeRepr::EnumRepr { unit_only: _, .. } => crate::v1_compiler_infer_types::emit_map_has(
+            summary.variant_name_set.clone(),
+            variant_name,
+        ),
         _ => false,
     }
 }
 
 pub fn summary_is_enum(summary: Rc<TypeSummary>) -> bool {
     match (*summary.repr.clone()).clone() {
-        crate::v1_compiler_infer_emit_info::TypeRepr::EnumRepr { unit_only: _, .. } => true,
+        TypeRepr::EnumRepr { unit_only: _, .. } => true,
         _ => false,
     }
 }
@@ -1706,10 +1736,19 @@ pub fn find_variant_parent(
     if {
         let mut __found = false;
         for en in scope_enums.iter().cloned() {
-            if match (*variant_belongs_to_enum(type_summaries.clone(), variant_name.clone(), en.clone())).clone() {
-    crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::QuestionNameAmbiguous { leaf: _, .. } => true,
-    _ => false,
-} { __found = true; break; }
+            if match (*variant_belongs_to_enum(
+                type_summaries.clone(),
+                variant_name.clone(),
+                en.clone(),
+            ))
+            .clone()
+            {
+                TypeSummaryQuestion::QuestionNameAmbiguous { leaf: _, .. } => true,
+                _ => false,
+            } {
+                __found = true;
+                break;
+            }
         }
         __found
     } {
@@ -1725,10 +1764,7 @@ pub fn find_variant_parent(
                 ))
                 .clone()
                 {
-                    crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::QuestionDecided {
-                        value: v,
-                        ..
-                    } => v.clone(),
+                    TypeSummaryQuestion::QuestionDecided { value: v, .. } => v.clone(),
                     _ => false,
                 } {
                     __result.push(en);
@@ -1955,7 +1991,7 @@ pub fn build_field_type_map(
             .as_deref()
             .cloned()
         {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: ft, .. }) => {
+            Some(InferredNode::Resolved { node: ft, .. }) => {
                 let resolved_name = crate::v1_std_core::authored_name_at(
                     source_indices.clone(),
                     crate::v1_compiler_infer_types::normalize_access_type_node(ft.clone()),
@@ -2020,7 +2056,7 @@ pub fn build_type_summary(
             let mut __found = false;
             for child in item.children.clone().iter().cloned() {
                 if match child.inferred.clone().as_deref().cloned() {
-                    Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+                    Some(InferredNode::Resolved { node: rt, .. }) => {
                         ((rt.connective.clone() == Connective::Arrow)
                             && !field_type_node_is_realized_container(
                                 rt.clone(),
@@ -2137,7 +2173,7 @@ pub fn enum_variant_payload_has_fn(variants: Rc<Vec<Rc<Node>>>) -> bool {
                 let mut __found = false;
                 for child in v.children.clone().iter().cloned() {
                     if match child.inferred.clone().as_deref().cloned() {
-                        Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+                        Some(InferredNode::Resolved { node: rt, .. }) => {
                             (rt.connective.clone() == Connective::Arrow)
                         }
                         _ => false,
@@ -2500,73 +2536,84 @@ pub fn add_emit_item_summary(
             Some(built) => {
                 let key = type_decl_identity(module_name.clone(), built.name.clone());
                 let summary = type_summary_with_key(built.clone(), key.clone());
-                let with_variants = match (*summary.repr.clone()).clone() {
-                    crate::v1_compiler_infer_emit_info::TypeRepr::EnumRepr {
-                        unit_only: _, ..
-                    } => item.children.clone().iter().cloned().fold(
-                        state.type_summaries.clone(),
-                        |acc: Rc<TypeSummaryIndex>, variant: Rc<Node>| {
-                            if ((variant.children.clone().len() as i64) > 0) {
-                                {
-                                    let v_has_fn = {
-                                        let mut __found = false;
-                                        for vc in variant.children.clone().iter().cloned() {
-                                            if match vc.inferred.clone().as_deref().cloned() {
-                                                Some(
-                                                    crate::v1_std_core::InferredNode::Resolved {
-                                                        node: rt,
-                                                        ..
-                                                    },
-                                                ) => (rt.connective.clone() == Connective::Arrow),
-                                                _ => false,
-                                            } {
-                                                __found = true;
-                                                break;
-                                            }
-                                        }
-                                        __found
-                                    };
-                                    let vname = crate::v1_std_core::authored_name_at(
-                                        source_indices.clone(),
-                                        variant.clone(),
-                                    );
-                                    let qualified_vname =
-                                        variant_summary_key(summary.name.clone(), vname.clone());
-                                    let variant_key =
-                                        variant_summary_key(key.clone(), vname.clone());
-                                    let variant_field_types = build_field_type_map(
-                                        variant.children.clone(),
-                                        source_indices.clone(),
-                                    );
-                                    type_summary_index_insert(
-                                        acc,
-                                        variant_key.clone(),
-                                        qualified_vname.clone(),
-                                        Rc::new(TypeSummary {
-                                            name: qualified_vname.clone(),
-                                            key: variant_key.clone(),
-                                            repr: Rc::new(TypeRepr::StructRepr),
-                                            field_summaries: build_struct_field_summaries(
-                                                variant.clone(),
+                let with_variants =
+                    match (*summary.repr.clone()).clone() {
+                        TypeRepr::EnumRepr { unit_only: _, .. } => {
+                            item.children.clone().iter().cloned().fold(
+                                state.type_summaries.clone(),
+                                |acc: Rc<TypeSummaryIndex>, variant: Rc<Node>| {
+                                    if ((variant.children.clone().len() as i64) > 0) {
+                                        {
+                                            let v_has_fn = {
+                                                let mut __found = false;
+                                                for vc in variant.children.clone().iter().cloned() {
+                                                    if match vc.inferred.clone().as_deref().cloned()
+                                                    {
+                                                        Some(InferredNode::Resolved {
+                                                            node: rt,
+                                                            ..
+                                                        }) => {
+                                                            (rt.connective.clone()
+                                                                == Connective::Arrow)
+                                                        }
+                                                        _ => false,
+                                                    } {
+                                                        __found = true;
+                                                        break;
+                                                    }
+                                                }
+                                                __found
+                                            };
+                                            let vname = crate::v1_std_core::authored_name_at(
                                                 source_indices.clone(),
-                                            ),
-                                            field_type_map: variant_field_types.field_types.clone(),
-                                            field_import_surface_names: variant_field_types
-                                                .import_surface_names
-                                                .clone(),
-                                            variant_name_set: v1_rt::rc_empty_map::<String, bool>(),
-                                            generic_param_names: Rc::new(vec![]),
-                                            has_fn_fields: v_has_fn.clone(),
-                                        }),
-                                    )
-                                }
-                            } else {
-                                acc
-                            }
-                        },
-                    ),
-                    _ => state.type_summaries.clone(),
-                };
+                                                variant.clone(),
+                                            );
+                                            let qualified_vname = variant_summary_key(
+                                                summary.name.clone(),
+                                                vname.clone(),
+                                            );
+                                            let variant_key =
+                                                variant_summary_key(key.clone(), vname.clone());
+                                            let variant_field_types = build_field_type_map(
+                                                variant.children.clone(),
+                                                source_indices.clone(),
+                                            );
+                                            type_summary_index_insert(
+                                                acc,
+                                                variant_key.clone(),
+                                                qualified_vname.clone(),
+                                                Rc::new(TypeSummary {
+                                                    name: qualified_vname.clone(),
+                                                    key: variant_key.clone(),
+                                                    repr: Rc::new(TypeRepr::StructRepr),
+                                                    field_summaries: build_struct_field_summaries(
+                                                        variant.clone(),
+                                                        source_indices.clone(),
+                                                    ),
+                                                    field_type_map: variant_field_types
+                                                        .field_types
+                                                        .clone(),
+                                                    field_import_surface_names: variant_field_types
+                                                        .import_surface_names
+                                                        .clone(),
+                                                    variant_name_set: v1_rt::rc_empty_map::<
+                                                        String,
+                                                        bool,
+                                                    >(
+                                                    ),
+                                                    generic_param_names: Rc::new(vec![]),
+                                                    has_fn_fields: v_has_fn.clone(),
+                                                }),
+                                            )
+                                        }
+                                    } else {
+                                        acc
+                                    }
+                                },
+                            )
+                        }
+                        _ => state.type_summaries.clone(),
+                    };
                 let next_summaries = type_summary_index_insert(
                     with_variants,
                     key.clone(),
@@ -2648,7 +2695,7 @@ pub fn type_reference_provenance_in_env(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<TypeDeclarationProvenance> {
     match n.inferred.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node: _, .. }) => {
+        Some(InferredNode::Resolved { node: _, .. }) => {
             crate::v1_std_core::type_reference_provenance(n.clone())
         }
         _ => {
@@ -2693,7 +2740,7 @@ pub fn type_reference_realization_in_env(
 ) -> Rc<TypeRealizationDecision> {
     {
         let resolved = match n.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => rt.clone(),
+            Some(InferredNode::Resolved { node: rt, .. }) => rt.clone(),
             _ => match crate::v1_compiler_infer_env::lookup_type_for(env.clone(), n.clone()) {
                 Some(d) => d.clone(),
                 std::option::Option::None => n.clone(),
@@ -2772,11 +2819,24 @@ pub fn rust_fn_sig_leaf_name(
 }
 
 pub fn reference_declaration_owns_host_option(identity: String) -> bool {
-    match (*crate::std_literal_elaboration::kernel_mint_declaration_for(kernel_mint_declaration_rows(), crate::gunbc_structural_realization_bindings::kernel_optional_mint_name())).clone() {
-    crate::std_literal_elaboration::KernelMintDeclarationLookup::KernelMintDeclarationFound { declaration: bound, .. } => (identity.clone() == v1_rt::concat(v1_rt::concat(bound.module_path.clone(), ".".to_string()), bound.decl_name.clone())),
-    crate::std_literal_elaboration::KernelMintDeclarationLookup::KernelMintDeclarationAbsent => false,
-    crate::std_literal_elaboration::KernelMintDeclarationLookup::KernelMintDeclarationAmbiguous { row_count: _, .. } => false,
-}
+    match (*crate::std_literal_elaboration::kernel_mint_declaration_for(
+        kernel_mint_declaration_rows(),
+        crate::gunbc_structural_realization_bindings::kernel_optional_mint_name(),
+    ))
+    .clone()
+    {
+        KernelMintDeclarationLookup::KernelMintDeclarationFound {
+            declaration: bound, ..
+        } => {
+            (identity.clone()
+                == v1_rt::concat(
+                    v1_rt::concat(bound.module_path.clone(), ".".to_string()),
+                    bound.decl_name.clone(),
+                ))
+        }
+        KernelMintDeclarationLookup::KernelMintDeclarationAbsent => false,
+        KernelMintDeclarationLookup::KernelMintDeclarationAmbiguous { row_count: _, .. } => false,
+    }
 }
 
 pub fn reference_is_shared_type(
@@ -2797,28 +2857,52 @@ pub fn reference_is_shared_type(
     {
         false
     } else {
-        match (*resolve_type_decl_routed(shared_types.type_decl_items.clone(), n.clone(), source_indices.clone()).resolution.clone()).clone() {
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclResolved { identity, decl, .. } => if declaration_realizes_as_machine_scalar(decl.clone(), leaf.clone()) {
-            false
-        } else {
-            if (crate::v1_std_core::qualified_last_segment(identity.clone()) != leaf.clone()) {
-                false
-            } else {
-                if reference_declaration_owns_host_option(identity.clone()) {
+        match (*resolve_type_decl_routed(
+            shared_types.type_decl_items.clone(),
+            n.clone(),
+            source_indices.clone(),
+        )
+        .resolution
+        .clone())
+        .clone()
+        {
+            TypeDeclResolution::TypeDeclResolved { identity, decl, .. } => {
+                if declaration_realizes_as_machine_scalar(decl.clone(), leaf.clone()) {
                     false
                 } else {
-                    if v1_rt::set_contains(&shared_types.representation_keys.clone(), identity.clone()) {
-                        v1_rt::set_contains(&shared_types.identity_shared.clone(), identity.clone())
-                    } else {
+                    if (crate::v1_std_core::qualified_last_segment(identity.clone())
+                        != leaf.clone())
+                    {
                         false
+                    } else {
+                        if reference_declaration_owns_host_option(identity.clone()) {
+                            false
+                        } else {
+                            if v1_rt::set_contains(
+                                &shared_types.representation_keys.clone(),
+                                identity.clone(),
+                            ) {
+                                v1_rt::set_contains(
+                                    &shared_types.identity_shared.clone(),
+                                    identity.clone(),
+                                )
+                            } else {
+                                false
+                            }
+                        }
                     }
                 }
             }
-        },
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: ambiguous, .. } => v1_rt::set_contains(&shared_types.leaf_shared.clone(), ambiguous.clone()),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: undecided, .. } => v1_rt::set_contains(&shared_types.leaf_shared.clone(), undecided.clone()),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclNotDeclared => v1_rt::set_contains(&shared_types.leaf_shared.clone(), leaf.clone()),
-}
+            TypeDeclResolution::TypeDeclLeafAmbiguous {
+                leaf: ambiguous, ..
+            } => v1_rt::set_contains(&shared_types.leaf_shared.clone(), ambiguous.clone()),
+            TypeDeclResolution::TypeDeclKernelSpellingUndecided {
+                leaf: undecided, ..
+            } => v1_rt::set_contains(&shared_types.leaf_shared.clone(), undecided.clone()),
+            TypeDeclResolution::TypeDeclNotDeclared => {
+                v1_rt::set_contains(&shared_types.leaf_shared.clone(), leaf.clone())
+            }
+        }
     }
 }
 
