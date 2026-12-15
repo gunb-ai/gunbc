@@ -81,42 +81,9 @@ import product.host_identity { HostIdentity }
 
 data build_cache_endpoint_observe_scope_disposition: ConstructionMechanism = SingleAuthority
 
-// THIS MODULE IS THE PRODUCER TWO PROVEN-BUT-UNWIRED AUTHORITIES WERE WAITING ON.
-// gunbc.build_cache.build_cache_ensure admit_ensure_build_cache_instance takes a BuildCacheServerPlacement, an
-// EndpointPathState and an ObservationCurrency; gunbc.build_cache.build_cache_endpoint_observation could
-// produce none of them and said so in its own body, returning ProcTableUnreadable with the detail
-// 'shell transport available but /proc endpoint-owner walk has no host_effect producer yet'. So the
-// admission was reachable only from tests, and gunbc.host.host_effect_realize
-// realize_provision_build_cache rendered and restarted the unit unconditionally instead. That is
-// the rung problem the shell-to-dag census C-note names: the refusal a live CI-capacity incident
-// was fixed by is computed by a function no production caller called.
-//
-// WHAT IS HERE AND WHAT IS NOT. Everything below is a PURE DECODE of read text into the modeled
-// states -- no transport, no effect, no host. The reads themselves are performed by
-// gunbc.host.host_effect_realize, which is where a transport already exists, and are handed back as
-// BuildCacheEndpointReads. Splitting it that way is not tidiness: it makes every arm of the decode
-// reachable from a fixture, so the discriminating REDs run against specimen text rather than
-// against a host, and it keeps this module free of the effect graph it would otherwise have to
-// import.
-//
-// EVERY READ IS NON-MUTATING, AND THAT IS A CORRECTNESS PROPERTY RATHER THAN A COURTESY. The one
-// probe that would be easiest to reach for -- sccache --show-stats -- is refused as evidence
-// anywhere in this lane, because extdeps.cache.sccache sccache_stats_query_does_not_spawn_note
-// records by measurement that it prints a full table whether or not any server exists. It therefore
-// cannot establish absence, which is precisely the question the path axis asks. A real compile
-// WOULD establish it and is a mutation. Neither is admissible.
-
 type HostRead
   = HostReadText { text: String }
   | HostReadFailed { detail: NonEmptyStr }
-
-// A FAILED READ IS NOT AN EMPTY READ, and conflating them is the empty-observation narrow DESIGN
-// names beside the absorbing fallback. find printing nothing means no process holds the socket;
-// find not running, or being denied, also prints nothing on stdout. If both arrive as the same
-// String the decoder answers 'nothing is listening' to a question it never got an answer to, and
-// the caller then unlinks a socket or starts a unit on that basis. So the runner classifies exit
-// status into these two arms before any text reaches a decoder, and every decode of HostReadFailed
-// lands on an Unavailable/Undecided arm rather than on an absence.
 
 type EndpointListenerRead
   = ListenerOwnerPid { pid: Nat }
@@ -130,14 +97,6 @@ type EndpointPathKind
   | PathKindAbsent
   | PathKindNoFilesystemPath
   | PathKindUnreadable { detail: NonEmptyStr }
-
-// A TCP ENDPOINT HAS NO PATH, AND THAT IS ITS OWN ARM RATHER THAN PathKindAbsent. Absent means we
-// looked at a path and found nothing there, which licenses a bind; no-path means the question does
-// not apply to this instance's endpoint shape at all. Collapsing them would make the two
-// indistinguishable to a reader deciding whether an unlink could ever be relevant -- and
-// gunbc.build_cache.build_cache_endpoint_path already refuses a stale-socket unlink over a TCP endpoint
-// positively for the same reason, so answering the path axis with a fabricated 'absent' here would
-// put the contradiction one layer earlier where nothing refuses it.
 
 type BuildCacheEndpointReads {
   boot_id: HostRead
@@ -157,34 +116,6 @@ type BuildCacheEndpointSurvey {
   currency: ObservationCurrency
 }
 
-// --- argv construction ------------------------------------------------------
-
-// THIS IS THE CHAIN THE STEP-1 PLACEMENT RECEIPT EXECUTED BY HAND, and it is here rather than a
-// tool that answers the same question in one call because the receipt and
-// gunbc.build_cache.build_cache_instance endpoint_ownership_note both specify it and both explicitly exclude
-// ss, pgrep, head -1 and lsof. An earlier revision of this module DID use ss, on the stated ground
-// that resolving a socket inode to its holder needs a glob over /proc and therefore a shell this
-// lane may not emit. THAT GROUND WAS FALSE and was refuted by execution 2026-08-21, twice
-// independently: find takes the whole walk as one argv with no shell (extdeps.shell shell.Find
-// SocketInodeHolders), so the receipt's chain was reachable the whole time and the substitution
-// bought nothing. The measurement that produced the error is worth as much as the one that
-// corrected it -- the first probe used the bracketed pattern socket:[N], find read the brackets as
-// a glob character class, it matched nothing, and 'found nothing' was accepted as confirmation that
-// the walk could not be done. A zero with no nonzero beside it in the same run is not a
-// measurement. It is recorded rather than quietly corrected because the false claim had already
-// been written into three carrier notes and a PR body as a capability boundary, and a fabricated
-// boundary is worse than a missing feature -- it tells the next person not to try.
-//
-// WHAT THE CORRECTION BUYS, concretely: the fd-holder step IS clause (3) of
-// gunbc.build_cache.build_cache_endpoint_path's stale-socket observer contract -- no open descriptor anywhere
-// in /proc still resolves to the socket's inode. Under ss that clause was unreadable, so
-// EndpointStaleSocket could never be produced and srv4's stranded socket refused forever. It is
-// readable now, so the arm is produced and the admitted unlink is reachable.
-
-// THE READS ARE COMMANDS, NOT WORD LISTS. Each of these was a bare argv literal whose first element
-// happened to be a tool name; they now derive from the cited coreutils authorities, and the two
-// transports that consume them take the same value -- the local one runs it, the ssh ones flatten it
-// with extdeps.exec.command argv_words. One construction, two addressings.
 fn proc_net_unix_read_command() -> ArgvCommand {
   cat_command(path: procfs_path_literal(p: ProcNetUnix) as String)
 }
@@ -199,11 +130,6 @@ fn endpoint_path_kind_command(path: NonEmptyStr) -> ArgvCommand {
   find_path_is_socket_command(path: path as String)
 }
 
-// THE /proc LEAF PATHS ARE THE HOME'S, NOT OURS (extdeps.linux.proc_pid): this module once carried a private
-// proc_pid_path(pid, leaf: String) that spelled the literal "/proc/", the decimal pid and a FREE leaf string, so
-// the next reader of a process fact had no admitted place to ask and a typo'd leaf ("exc") would have produced a
-// silent "unreadable process" verdict instead of a located defect. The leaf is typed now, and the roster in that
-// module is the whole set this repository reads.
 fn owner_cgroup_command(pid: Nat) -> ArgvCommand {
   cat_command(path: proc_pid_leaf_path(pid: pid, leaf: ProcPidCgroup))
 }
@@ -212,11 +138,6 @@ fn owner_proc_stat_command(pid: Nat) -> ArgvCommand {
   cat_command(path: proc_pid_leaf_path(pid: pid, leaf: ProcPidStat))
 }
 
-// THE OWNER IS READ FROM `ls -ld`, NOT `stat -c %U`: `%` cannot cross the fleet SSH edge
-// (gunbc.fleet.fleet_known_hosts_anchor portable_remote_word_char_allowed), so over FleetSsh and SshShell
-// the old read never executed and every remote owner read "unread". ls(1)'s long format puts the owner
-// name in the third field of the one line it prints for the path itself (extdeps.tools.gnu_coreutils
-// ls_long_directory_command); owner_principal_of_ls_read takes that field and nothing else.
 fn owner_principal_command(pid: Nat) -> ArgvCommand {
   ls_long_directory_command(path: proc_pid_dir_path(pid: pid))
 }
@@ -234,8 +155,6 @@ fn owner_principal_of_ls_read(read: HostRead) -> String {
 fn owner_executable_command(pid: Nat) -> ArgvCommand {
   readlink_command(path: proc_pid_leaf_path(pid: pid, leaf: ProcPidExe))
 }
-
-// --- decoders ---------------------------------------------------------------
 
 fn leading_digits_from(s: String, at: Int, acc: String) -> String {
   if at >= string_length(s: s) {
@@ -276,21 +195,6 @@ fn nat_from_digits(digits: String, whence: String) -> EndpointListenerRead {
     }
   }
 }
-
-// /proc/net/unix IS COLUMN-STRUCTURED AND proc(5) FIXES THE COLUMNS, so this decode reads fields by
-// their documented position rather than by scanning for a token: Num RefCount Protocol Flags Type
-// St Inode Path, eight fields, with St the connection state and 01 meaning LISTEN. Reading a
-// documented, versioned wire format positionally is not the positional citation gunbc.design_argument::single_authority
-// warns about -- that rule is about naming something the containment tree already names by where it
-// sits, and a kernel-fixed column has no name to use instead. The PATH is matched exactly, never by
-// prefix: /var/lib/ctrl/sccache-ci/server.sock and /var/lib/ctrl/sccache/server.sock are two
-// different instances on the same host (gunbc.build_cache.build_cache_instance ci_cache_instance and
-// session_cache_instance), so a prefix match would classify one instance's server as the other's.
-//
-// A LINE WITH FEWER THAN EIGHT FIELDS IS UNNAMED, NOT UNMATCHED. An abstract-namespace or unnamed
-// socket has no path column at all, which is ordinary and must not be read as a malformed table --
-// it simply is not our endpoint. What IS refused is a read that failed, because then the table was
-// never seen.
 
 data proc_net_unix_listen_state: String = "01"
 data proc_net_unix_path_field_index: Int = 7
@@ -364,17 +268,6 @@ fn listen_inode_at_path(read: HostRead, path: NonEmptyStr) -> EndpointInodeLooku
   }
 }
 
-// THE FD-HOLDER READ ANSWERS TWO QUESTIONS AT ONCE, AND THAT IS WHY IT IS ONE READ. Asked of a
-// LISTENING socket's inode it names the endpoint owner -- the pid whose cgroup bounds every
-// cache-miss compile on the host, which is the whole placement axis. Asked of a socket that has NO
-// listen entry it answers clause (3) of the stale-socket contract: whether any process still holds
-// the socket open without listening on it. An empty result is therefore load-bearing evidence in
-// one direction and a refusal in the other, which is exactly why the read's FAILURE must be
-// distinguishable from its EMPTINESS -- see host_read_carries_failure_not_emptiness_note. find
-// exits 0 with empty stdout when nothing matches, and the runner classifies a nonzero exit as
-// HostReadFailed, so the two states arrive here as different values rather than as one empty
-// string.
-
 fn fd_holder_of_find_output(read: HostRead) -> EndpointListenerRead {
   match read {
     HostReadFailed { detail: d } => ListenerUndecided { detail: d }
@@ -399,11 +292,6 @@ fn fd_holder_of_find_output(read: HostRead) -> EndpointListenerRead {
   }
 }
 
-// find prints the matching link's PATH -- /proc/<pid>/fd/<n> -- so the pid is the second segment,
-// read by splitting on / rather than by a character offset. Splitting is total: a line that does
-// not have the shape yields no digits and refuses, rather than producing a pid from whatever
-// happened to be there.
-
 fn pid_of_proc_fd_path(fd_path: String) -> EndpointListenerRead {
   match fd_path.split("/").skip(2).first() {
     Absent =>
@@ -415,26 +303,11 @@ fn pid_of_proc_fd_path(fd_path: String) -> EndpointListenerRead {
   }
 }
 
-// THE PATH AXIS IS ASKED AS ONE PORTABLE TEST, NOT A FORMAT. It was `stat -c %F`, whose `%` the fleet
-// SSH edge refuses (gunbc.fleet.fleet_known_hosts_anchor portable_remote_word_char_allowed), so over
-// FleetSsh and SshShell this read never executed and every remote endpoint read PathKindUnreadable.
-// `extdeps.tools.findutils` `find_path_is_socket_command` asks the same question in admitted words:
-// the operand printed is a socket; exit 0 with nothing printed is an object that is not a socket
-// (its kind is no longer named, a loss stated rather than hidden).
-//
-// A NONZERO EXIT IS NOT ABSENCE. find fails the same way on ENOENT, EACCES on an ancestor, ELOOP and
-// EIO, so reading every failure as "no object there" was fail-open: an unlink or a unit start would
-// proceed over a socket nobody could look at. Absence is established by the PARENT'S LISTING, read
-// only when find failed: the parent omitting the entry is absent; the parent listing it, or a parent
-// that could not be listed, is unreadable.
 type EndpointParentListing
   = ParentListsEntry
   | ParentOmitsEntry
   | ParentListingUnread { detail: NonEmptyStr }
 
-// An empty name (a path ending in `/`) names no entry, so the parent cannot say it is absent: it refuses
-// as unread (review 80635), and the listing includes dot-prefixed entries (ls -A) so a hidden socket
-// whose find failed is never read as absent.
 fn endpoint_parent_listing_of(exit_success: Bool, stdout: String, stderr: String, name: String) -> EndpointParentListing {
   if trim(name) == "" {
     ParentListingUnread { detail: "the endpoint path ends in `/`, so it names no entry its parent could list" as NonEmptyStr }
@@ -500,25 +373,6 @@ fn currency_of_boot_id_read(read: HostRead) -> ObservationCurrency {
   }
 }
 
-// CURRENCY IS THE BOOT ID, READ FROM THE HOST, AND THERE IS NO ObservationStale ARM PRODUCED HERE.
-// This observer performs one read pass, so every fact it returns is as current as that pass;
-// staleness is a property of a CACHED observation replayed later, and nothing in this producer
-// caches. The arm exists on the type for the consumer that will replay one, and producing it here
-// would be inventing an age this pass cannot have. What this producer CAN fail at is knowing the
-// boot id at all, and that is ObservationCurrencyUnknown -- which the unlink admission refuses
-// exactly as it refuses Stale, so an unreadable boot id costs a refusal rather than a race.
-
-// --- cgroup classification --------------------------------------------------
-
-// THE RUNNER UNIT PREFIX IS NOT SPELLED HERE ANY MORE. This module held the SEVENTH copy of it,
-// and the only one used to read the contract BACKWARDS -- given a cgroup path, which runner slot
-// owns it. A parser built on an independently spelled prefix fails silently when the renderer
-// moves: an unrecognised name does not refuse, it falls through to "some other systemd unit", so a
-// runner-owned build cache would have been reclassified as a managed one and the placement wall
-// this module exists to hold would have opened without a single diagnostic.
-//
-// The `.service` suffix stays as its own row because this module uses it for a different question
-// -- whether a cgroup's last segment is ANY systemd service -- which is not the runner contract.
 data systemd_unit_suffix: String = ".service"
 
 fn cgroup_last_segment_from(segments: List<String>) -> String {
@@ -533,15 +387,6 @@ fn unit_name_of_cgroup_path(cgroup_path: NonEmptyStr) -> String {
   if leaf.ends_with(systemd_unit_suffix) { leaf } else { "" }
 }
 
-// THE LIFECYCLE IS A QUESTION ABOUT TODAY'S FLEET, ASKED AT CLASSIFICATION TIME.
-// gunbc.build_cache.build_cache_instance runner_slot_lifecycle_note fixes the rule -- a slot is retired exactly
-// when it does not appear in the fleet's desired slots now, not when someone remembers it being
-// decommissioned -- so the index parsed out of the cgroup is compared against
-// gunbc_runner_committed_width for the host the instance names. That comparison is why the coproduct
-// can carry a slot and a lifecycle together and never half-filled: finding the slot and deciding
-// its lifecycle are the same act (review 46217). A cgroup whose unit looks like a runner slot but
-// whose index does not parse is OwnerContextUndecided, never a fabricated index.
-
 fn runner_slot_index_text(unit_name: String) -> String {
   match read_runner_unit_name(observed: unit_name as NonEmptyStr) {
     NotARunnerUnit { observed: _ } => ""
@@ -554,17 +399,6 @@ fn runner_slot_index_text(unit_name: String) -> String {
   }
 }
 
-// A HOST THAT CANNOT SAY HOW WIDE IT IS CANNOT CALL ANY OF ITS SLOTS RETIRED, AND THE OLD SHAPE
-// CALLED ALL OF THEM RETIRED. The comparison read an underivable width as zero, so every index fell
-// through to RetiredRunnerSlot -- a positive lifecycle claim about slots that may be running, made
-// out of a missing denominator. There is no third arm to add here because RunnerSlotLifecycle is
-// gunbc.build_cache.build_cache_instance's two-state fact; the honest answer is Absent, and the caller that
-// receives it already has an undecided arm for exactly this (OwnerContextUndecided).
-// THE CAUSE IS CARRIED, NOT DISCARDED AND RE-DESCRIBED. An Option here was already safe -- the
-// caller cannot call a live slot retired through an Absent -- but it threw away the reservation
-// policy's own sentence and left the caller to invent a generic one, which is the provenance half
-// of the same defect: a reader of the undecided context could not tell WHY the slot could not be
-// placed, and the one authority that knows had already said so.
 type RunnerSlotLifecycleResolution
   = LifecycleDerived { lifecycle: RunnerSlotLifecycle }
   | LifecycleWidthUnresolved { host: HostIdentity, cause: String }
@@ -686,13 +520,6 @@ fn owner_context_of_cgroup_read(
   }
 }
 
-// --- process identity -------------------------------------------------------
-
-// THE START TIME TOKEN IS DECODED BY extdeps.linux.proc_pid_stat. That module is the cited
-// proc_pid_stat(5) authority; this fold only maps its typed outcome onto ProcessIdentity. A
-// missing or unparseable field is a refusal, not an empty-string identity — a fabricated start
-// time would make two observations of DIFFERENT processes compare equal.
-
 type OwnerIdentityOutcome
   = OwnerIdentityObserved { identity: ProcessIdentity }
   | OwnerIdentityUnread { detail: NonEmptyStr }
@@ -754,8 +581,6 @@ fn read_text_or(read: HostRead, fallback: String) -> String {
   }
 }
 
-// --- the two axes -----------------------------------------------------------
-
 fn endpoint_owner_observation(
   instance: BuildCacheInstance,
   reads: BuildCacheEndpointReads,
@@ -791,28 +616,6 @@ fn endpoint_owner_observation(
   }
 }
 
-// THE PATH AXIS AND THE OWNER AXIS ARE DERIVED FROM ONE PAIR OF READS, AND THAT IS A JOIN RATHER
-// THAN A SECOND OPINION. gunbc.build_cache.build_cache_endpoint_path's authority note fixes why the axes are
-// separate: EndpointStaleSocket and EndpointPathAbsent both project to EndpointAbsent on the
-// ownership axis, so ownership cannot carry the distinction actuation needs. What they must never
-// do is disagree about whether a listener exists, which is what would happen if each ran its own
-// probe. So /proc/net/unix is read once and the fd-holder walk is run once, and both axes are
-// derived from those -- the owner axis asks who, the path axis asks what is at the path.
-//
-// ALL FOUR CLAUSES OF THE EndpointStaleSocket OBSERVER CONTRACT ARE READ. Clause (1), stat reports
-// a socket. Clause (2), no LISTEN entry for the exact path in /proc/net/unix. Clause (3), no
-// /proc/*/fd link resolves to the socket's inode -- the fd-holder walk returning empty, which is
-// why its empty result had to be distinguishable from its failure. Clause (4), one boot id across
-// the pass; an unreadable boot id degrades the survey to ObservationCurrencyUnknown, which the
-// unlink admission refuses. So this producer DOES return EndpointStaleSocket, and srv4's stranded
-// socket becomes an admitted unlink rather than a permanent refusal.
-//
-// An earlier revision of this note declared clause (3) unreadable and called that a bounded
-// residue. It was not bounded and it was not a residue -- it was a false capability claim, refuted
-// by executing the find walk (listener_chain_is_the_receipt_chain_note carries the measurement).
-// The correction is recorded here rather than the sentence quietly deleted, because that claim
-// shipped in a PR body and two other carriers as a reason not to try.
-
 data socket_held_open_without_listening_detail: NonEmptyStr = "the endpoint path holds a socket with no LISTEN entry, but a process still holds an open descriptor on its inode -- so it is NOT stale. This is exactly the state clause (3) of the stale-socket contract exists to catch: unlinking here severs a live process's socket and leaves it running and unreachable. Refusing, with the holder observable in the same walk"
 
 fn stale_or_held(reads: BuildCacheEndpointReads) -> EndpointPathState {
@@ -840,23 +643,6 @@ fn stale_or_held(reads: BuildCacheEndpointReads) -> EndpointPathState {
       }
   }
 }
-
-// AN OBSERVED HOLDER IS NOT A LISTENER, AND THIS ARM IS WHERE THAT WAS CONFLATED. The owner
-// observation is built from the fd-holder walk -- some process has an open descriptor on the
-// socket's inode -- while LISTENING is a separate read, the St==01 row for this exact path in
-// /proc/net/unix. An earlier revision of endpoint_path_state answered EndpointListening from the
-// owner observation alone, so a socket held open by a process that is NOT accepting connections was
-// reported as a healthy listening endpoint. Both states refuse, so nothing was destroyed by it, but
-// they refuse for DIFFERENT reasons and only one of them is true: EnsureEndpointOccupied says 'a
-// live server is serving here, leave it alone', which is the wrong sentence to put in front of an
-// operator whose cache is unreachable precisely because nothing is serving.
-//
-// It is the state-space conflation DESIGN names, on the two reads that must stay separate for the
-// whole stale-socket contract to mean anything -- clause (2) is 'no LISTEN entry' and clause (3) is
-// 'no fd holder', and a decoder that lets either one answer for the other has collapsed a
-// four-clause contract into a two-clause one. It was found by a witness whose fixture pairs a
-// no-listen /proc/net/unix text with a non-empty holder walk, which is exactly the combination
-// neither clause alone can distinguish.
 
 fn socket_owner_path_state(reads: BuildCacheEndpointReads, owner: ProcessIdentity) -> EndpointPathState {
   match reads.listen_inode {
@@ -953,14 +739,6 @@ fn survey_build_cache_endpoint(
     currency: currency,
   }
 }
-
-// A HOST THAT COULD NOT BE REACHED PRODUCES A FULL READS RECORD OF FAILURES RATHER THAN AN EARLY
-// RETURN. The temptation is to answer unreachability with one ServerPlacementUnknown at the top of
-// the producer, which is the right verdict and the wrong construction: it puts a second path
-// through the decode that no fixture exercises and that no future arm addition is forced to
-// consider. Feeding the ordinary decode a record whose every field is HostReadFailed reaches the
-// same verdict THROUGH the arms that a live refusal would take, so the unreachable case and the
-// denied-read case are one code path and stay one forever.
 
 fn unreachable_host_reads(detail: NonEmptyStr) -> BuildCacheEndpointReads {
   BuildCacheEndpointReads {

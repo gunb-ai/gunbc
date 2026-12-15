@@ -48,8 +48,6 @@ fn parsed_as_address(p: NetworkHostParse) -> Bool {
   }
 }
 
-// PARSING. Dotted decimal is an ADDRESS, a name is a NAME, and the arm each lands in is asserted, not
-// only the text, because a name parser would round-trip `221.181.169.114` to the same characters.
 test fn dotted_decimal_text_parses_as_an_address() -> Bool {
   let p = parse_network_host(raw: "221.181.169.114")
   parsed_as_address(p: p) && parsed_text(p: p) == "221.181.169.114"
@@ -60,8 +58,6 @@ test fn a_host_name_parses_as_a_name() -> Bool {
   parsed_as_name(p: p) && parsed_text(p: p) == "srv1.tail0e1f2a.ts.net"
 }
 
-// RED: an out-of-range dotted quad is an IPv4 refusal. RFC 1123 admits all-digit labels, so a reader
-// that fell through to the name parser would accept `10.0.0.256` as a host name.
 test fn an_out_of_range_dotted_quad_is_an_ipv4_refusal_not_a_name() -> Bool {
   match parse_network_host(raw: "10.0.0.256") {
     NetworkHostRefused { refusal: r } => match r {
@@ -82,7 +78,6 @@ test fn a_three_field_dotted_quad_is_an_ipv4_refusal() -> Bool {
   }
 }
 
-// v6 text parsing is unbuilt, and v6 literal text refuses on its own arm rather than as a bad name.
 test fn v6_literal_text_refuses_as_unparsed() -> Bool {
   match parse_network_host(raw: "fe80::1") {
     NetworkHostRefused { refusal: r } => match r { NetworkHostIpv6LiteralUnparsed { raw: t } => t == "fe80::1"  _ => false }
@@ -97,8 +92,6 @@ test fn a_name_with_a_bad_character_is_a_name_refusal() -> Bool {
   }
 }
 
-// KNOWN_HOSTS HOST FIELD (sshd(8)). At 22 the host is bare, which is every line the fleet registry
-// writes today; anywhere else it is `[host]:port`. RED: the card's 11055 without brackets.
 test fn known_hosts_field_is_bare_at_the_standard_port() -> Bool {
   known_hosts_host_field(address: socket_address(host: h_card(), port: 22)) as String == "221.181.169.114"
 }
@@ -113,8 +106,6 @@ test fn the_same_host_at_two_ports_is_two_known_hosts_fields() -> Bool {
     != (known_hosts_host_field(address: socket_address(host: h_card(), port: 11055)) as String)
 }
 
-// URI AND FORWARD HOST FORMS. A v6 host in a `host:port` authority is bracketed (RFC 3986 §3.2.2,
-// ssh(1) -L); a v4 host is not. The bare render stays bare.
 test fn a_v6_host_is_bracketed_in_a_uri_authority_only() -> Bool {
   (render_uri_host(host: h_v6_loopback()) as String) == "[::1]"
     && (render_network_host(host: h_v6_loopback()) as String) == "::1"
@@ -126,7 +117,6 @@ test fn an_ssh_forward_brackets_a_v6_listener() -> Bool {
   (render_forward_argument(spec: spec) as String) == "[::1]:18090:221.181.169.114:8000"
 }
 
-// THE PORT OPTION (ssh_config(5)). The arm is RemotePort; the keyword on the wire is Port.
 test fn the_port_option_serializes_as_the_port_keyword() -> Bool {
   let words = serialize_ssh_client_option(option: RemotePort { port: 11055 })
   join(words, " ") == "-o Port=11055"

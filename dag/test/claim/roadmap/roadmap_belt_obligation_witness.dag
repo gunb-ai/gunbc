@@ -44,11 +44,6 @@ import gunbc.host.host_layout { attempt_exit_stalled_dir }
 import extdeps.systemd.unit_file { systemd_unit_file_lines }
 import gunbc.systemd_unit_names { belt_attempt_obligation_unit_name }
 
-// THE OBLIGATION MODEL'S DECISIONS over supplied evidence (gunbc.design_argument::single_authority: a witness discriminates at
-// one interface, so the attempt's segments are supplied, not produced by running a worker). The
-// production route that consumes them -- gunbc.roadmap.roadmap_belt_actuate belt_attempt_obligations_run and
-// belt_discover_for_instance -- reads the same derivation; the wet witness beside this file runs the
-// exit drain over a real spool.
 import gunbc.spool_queue { SpoolAttemptExit, SpoolRole, RolePending, spool_open, spool_role_path, SpoolKind }
 
 fn seg(kind: WorkflowSegmentKind, state: WorkflowSegmentState) -> WorkflowSegment {
@@ -69,7 +64,6 @@ fn segments(submission: WorkflowSegmentState, verification: WorkflowSegmentState
   ]
 }
 
-// Each kind is owed exactly when its predecessor's evidence is complete and its own is unsettled.
 test fn each_obligation_is_owed_only_on_its_predecessors_evidence() -> Bool {
   let running = keys(kinds: belt_attempt_outstanding(provider: ProviderRunning { activity: "turn 3" }, run_gone_session_ended: false, segments: segments(submission: WorkflowSegmentPending, verification: WorkflowSegmentPending, review: WorkflowSegmentPending, audit: WorkflowSegmentPending, publication: WorkflowSegmentPending)))
   let exited = keys(kinds: belt_attempt_outstanding(provider: ProviderCompleted { activity: "done" }, run_gone_session_ended: false, segments: segments(submission: WorkflowSegmentPending, verification: WorkflowSegmentPending, review: WorkflowSegmentPending, audit: WorkflowSegmentPending, publication: WorkflowSegmentPending)))
@@ -80,16 +74,12 @@ test fn each_obligation_is_owed_only_on_its_predecessors_evidence() -> Bool {
   running == "" && exited == "capture" && captured == "verify" && verified == "review,audit" && reviewed == "publish" && settled == ""
 }
 
-// A FAILED STAGE STOPS THE LINE FOR ITS ATTEMPT: it is not owed again, so nothing retries it without
-// the operator (2026-10-03 manual-resume ruling). A failed worker still owes its capture.
 test fn a_failed_stage_is_not_owed_and_a_failed_worker_still_owes_capture() -> Bool {
   let failed_verify = keys(kinds: belt_attempt_outstanding(provider: ProviderCompleted { activity: "done" }, run_gone_session_ended: false, segments: segments(submission: WorkflowSegmentComplete, verification: WorkflowSegmentFailed, review: WorkflowSegmentPending, audit: WorkflowSegmentPending, publication: WorkflowSegmentPending)))
   let failed_worker = keys(kinds: belt_attempt_outstanding(provider: ProviderFailed { activity: "turn 2", detail: "exit 1" }, run_gone_session_ended: false, segments: segments(submission: WorkflowSegmentPending, verification: WorkflowSegmentPending, review: WorkflowSegmentPending, audit: WorkflowSegmentPending, publication: WorkflowSegmentPending)))
   failed_verify == "" && failed_worker == "capture"
 }
 
-// THE CHAIN NEVER LOOPS: after a kind runs, only what lies strictly downstream is next, so a capture
-// that left its submission unsettled is not run again by its own chain.
 test fn after_a_kind_runs_only_strictly_downstream_kinds_are_next() -> Bool {
   let all = [CaptureObligation, VerifyObligation, ReviewObligation, AuditObligation, PublishObligation]
   keys(kinds: belt_attempt_next_after(ran: CaptureObligation, outstanding: all)) == "verify,review,audit,publish"
@@ -98,14 +88,6 @@ test fn after_a_kind_runs_only_strictly_downstream_kinds_are_next() -> Bool {
     && keys(kinds: belt_attempt_next_after(ran: PublishObligation, outstanding: all)) == ""
 }
 
-// RED FIRST, DOGFOOD #6: A VERIFY THAT RUNS LONG DOES NOT DELAY PUBLISH OF AN UNRELATED ATTEMPT, NOR
-// THE SERVED OBSERVATION. Attempt A is mid-verify -- its unit is loaded and running for as long as the
-// verify takes. Attempt B is reviewed and owes its publish. The only thing the two could share is a
-// unit, so the claim is that they do not: B's unit and the observation's unit are different names from
-// A's, and the hold decision -- the one gate between an owed obligation and its unit starting -- holds
-// A and lets B and the observation start, reading nothing of A when it decides B. Before this change
-// the claim was false by construction: B's publish and the observation ran inside the same process as
-// A's verify, after it.
 test fn a_long_verify_does_not_delay_another_attempts_publish_or_the_observation() -> Bool {
   let a_unit = belt_attempt_obligation_unit_name(node_id: "node-a", attempt_key: "aaaa")
   let b_unit = belt_attempt_obligation_unit_name(node_id: "node-b", attempt_key: "bbbb")
@@ -121,11 +103,6 @@ test fn a_long_verify_does_not_delay_another_attempts_publish_or_the_observation
     && any(belt_record_moved_obligation_kinds, k => belt_instance_obligation_kind_key(kind: k) == "observe")
 }
 
-// RED FIRST, DOGFOOD #4 (the deployment half): WITH NO TIMER INSTALLED, a worker exit reaches its
-// capture. The deployment installs no belt timer -- none of its owned steps is a timer member -- and
-// what it installs instead watches the instance's exit inbox and starts the drain, which hands the exit
-// to its attempt (the wet witness runs that hand-off over a real spool; the confinement witness shows
-// the worker unit writes the record).
 test fn the_deployment_wakes_the_drain_on_an_exit_and_installs_no_belt_timer() -> Bool {
   let spec = deployment_spec_srv1()
   let lines = systemd_unit_file_lines(file: live_deploy_belt_exit_path_unit_file(spec: spec))
@@ -137,9 +114,6 @@ test fn the_deployment_wakes_the_drain_on_an_exit_and_installs_no_belt_timer() -
     && any(systemd_unit_file_lines(file: live_deploy_belt_exit_drain_service_unit_file(spec: spec)), l => string_contains(s: l, pattern: "--function belt_exit_drain_cli"))
 }
 
-// RED-L2: the line stop is in the unit files, not only in the drain. The exit service is skipped while
-// a stall record is held, and the path unit pins the trigger limit (systemd 255 default made explicit)
-// so a skipped-service re-fire loop ends in a failed .path rather than running unbounded.
 test fn the_exit_service_is_gated_on_the_stall_record_and_the_path_pins_its_trigger_limit() -> Bool {
   let spec = deployment_spec_srv1()
   let stalled = attempt_exit_stalled_dir(instance_root: spec.service.instance_root as String)
@@ -169,25 +143,10 @@ fn spool_witness_dir(kind: SpoolKind, instance_root: String, role: SpoolRole) ->
   }
 }
 
-// A RE-DELIVERED ROUND THAT COMPLETED OWES ITS CAPTURE, AND THE CONTINUATION AGREES.
-// srv1 lab, 2026-12-06: three workers took a 429 (turn.request_pending), were re-delivered, completed, and
-// deadlocked -- every attempt obligation recorded `steps: []` while CONTINUE refused with "its submission
-// capture is still owed". The workflow progress re-read the session standing out of the jq projection
-// (codex_provider_event_projection_filter keeps only a lifecycle line's type), so turn.request_pending read
-// malformed and capture was never owed, while the continuation read the raw stream and saw the round answered.
-// #17327's claims handed RAW text to the provider reader, which production never does, so they stayed green.
-//
-// These hermetic claims supply each reader the input production hands it: the provider reader gets the
-// projection's real output shape (members stripped), and the standing is the continuation's own reader
-// (belt_prior_attempt_recovery_from_exact) over the raw text. The pairing claims that run the real route --
-// the stream in an attempt store, the real jq projection and raw read through belt_attempt_provider_stream --
-// are test.claim.roadmap.session_standing_one_stream_wet_witness, which uses the fixtures below.
 data standing_node: String = "session-standing-node"
 
 data standing_key: String = "5e5510e5e5510e55"
 
-// The lab stream's shape and order (srv1, 2026-12-06): lines as the worker wrote them, the two lifecycle lines
-// from their real writers at the lab's round and instants.
 fn lab_stream(pending: String, completed: Bool) -> String {
   let opened = [
     "{\"type\": \"turn.started\"}",
@@ -208,11 +167,8 @@ fn lab_pending_line() -> String {
   session_event_request_pending(round: 50, cause: PendingUpstreamBusy, since: 1796432008, validation: SessionValidated)
 }
 
-// A lifecycle line no writer produces: the lab's pending line without its round. It must still refuse.
 data malformed_pending_line: String = "{\"type\": \"turn.request_pending\", \"cause_class\": \"upstream_busy\", \"since_epoch_seconds\": 1796432008, \"resumable\": true, \"interrupted_calls\": []}"
 
-// Everything but the provider stream is supplied: this interface is the provider's standing, and the fields
-// beside it (no head, the commit step not yet run for this attempt, no receipts) are the lab attempts' state.
 fn standing_evidence(stream: BeltAttemptProviderStream, exit_code: Int) -> WorkflowAttemptEvidence {
   standing_evidence_with_process(stream: stream, process: WorkerProcessExited { exit_code: exit_code, last_command: "" })
 }
@@ -258,8 +214,6 @@ fn recovery_word(r: SessionRecovery) -> String {
 }
 
 
-// What the projection emits for each lab line (jq --compact-output over codex_provider_event_projection_filter):
-// a lifecycle line keeps only its type. The wet witness asserts the real projection does exactly this.
 fn projected_lab_stream(completed: Bool) -> String {
   let opened = [
     "{\"type\":\"turn.started\"}",
@@ -291,8 +245,6 @@ fn supplied_outstanding(p: WorkflowAttemptProgress) -> String {
   keys(kinds: belt_attempt_outstanding(provider: p.provider, run_gone_session_ended: false, segments: p.segments))
 }
 
-// RED at main 56fec37b3fc (where the progress re-read the standing from provider_events): the projected
-// turn.request_pending read malformed, the provider refused, and capture was not owed.
 test fn a_redelivered_round_that_completed_owes_its_capture_over_the_projected_stream() -> Bool {
   let p = supplied_progress(completed: true, pending: lab_pending_line(), exit_code: 0)
   recovery_word(r: supplied_stream(completed: true, pending: lab_pending_line()).recovery) == "none"
@@ -303,9 +255,6 @@ test fn a_redelivered_round_that_completed_owes_its_capture_over_the_projected_s
     && supplied_outstanding(p: p) == "capture"
 }
 
-// THE CONTROL: without its completion the session still stands pending -- the provider reads the standing,
-// not a refusal (a refusal also owes nothing, which is how this control stayed green at main by the wrong
-// mechanism) -- and nothing is owed at the worker's refusal exit.
 test fn a_pending_round_without_a_completion_stands_open_over_the_projected_stream() -> Bool {
   let p = supplied_progress(completed: false, pending: lab_pending_line(), exit_code: 1)
   (match supplied_stream(completed: false, pending: lab_pending_line()).recovery {
@@ -319,8 +268,6 @@ test fn a_pending_round_without_a_completion_stands_open_over_the_projected_stre
     && supplied_outstanding(p: p) == ""
 }
 
-// A GENUINELY MALFORMED LIFECYCLE LINE IN THE RAW STREAM STILL REFUSES: reading the raw stream must not turn a
-// record the reader cannot read into "no recovery".
 test fn a_malformed_lifecycle_line_refuses_over_the_projected_stream() -> Bool {
   let p = supplied_progress(completed: true, pending: malformed_pending_line, exit_code: 0)
   recovery_word(r: supplied_stream(completed: true, pending: malformed_pending_line).recovery) == "malformed"
@@ -331,9 +278,6 @@ test fn a_malformed_lifecycle_line_refuses_over_the_projected_stream() -> Bool {
     && supplied_outstanding(p: p) == ""
 }
 
-// AN UNREADABLE RAW STREAM REFUSES; IT NEVER READS AS NO RECOVERY. Supplied at the progress interface: the
-// projection read a completed stream, but the continuation's raw read could not look, and the provider must
-// refuse rather than read the completion and owe capture.
 test fn an_unreadable_raw_stream_refuses_and_owes_nothing() -> Bool {
   let stream = BeltAttemptProviderStream {
     events: ProviderEventProjectionObserved { events: "{\"type\":\"turn.started\"}\n{\"type\":\"turn.completed\"}\n" },
@@ -346,13 +290,6 @@ test fn an_unreadable_raw_stream_refuses_and_owes_nothing() -> Bool {
   }) && keys(kinds: belt_attempt_outstanding(provider: progress.provider, run_gone_session_ended: false, segments: progress.segments)) == ""
 }
 
-// ── WHETHER ANY WORKER OF AN ATTEMPT EVER STARTED ────────────────────────────────────────────────────────────
-//
-// The belt's fold over the placement authority's per-slot start readings, supplied here as values (the real
-// reader, session_worker_start_standing over a real slot store, is session_placement_wet_witness's subject).
-// Only an attempt that holds slots, every one of them never started, reads true: a started base worker under a
-// never-ran resume is work that may exist, no slot is not "nothing ran" (a vendor pane has none), and an
-// unreadable slot set or start record establishes nothing.
 fn start_reading(o: Int, started: List<Int>, unread: List<Int>) -> AttemptUnitStartStanding {
   if any(started, s => s == o) { AttemptUnitStartRecorded } else if any(unread, u => u == o) { AttemptUnitStartUnread { reason: "the record could not be read" } } else { AttemptUnitNeverStarted }
 }

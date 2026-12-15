@@ -1,0 +1,15 @@
+module gunbc.planning.piece.seed_version_stamps_the_build_slice_identity
+
+import gunbc.planning.piece { Piece, pid, seed_tests }
+import gunbc.planning.piece.lab_source_artifact_and_acceptance_explicit { lab_source_artifact_and_acceptance_explicit }
+
+data seed_version_stamps_the_build_slice_identity: Piece = Piece {
+  id: pid(s: "seed-version-stamps-the-build-slice-identity"),
+  name: "The seed's version output prints its build slice identity, not a commit",
+  produces: [],
+  needs: [lab_source_artifact_and_acceptance_explicit.id],
+  checks: [
+    seed_tests(module_path: "test.claim.compiler_identity_from_sources_witness", anchor: "the_build_observes_both_causal_inputs"),
+    seed_tests(module_path: "test.claim.live_deploy.serve_binary_build_witness", anchor: "a_version_not_naming_the_revision_or_dirty_refuses"),
+  ],
+}

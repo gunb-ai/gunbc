@@ -1,12 +1,5 @@
 module gunbc.runner.runner_host_grants
 
-// THE HOST'S GRANT POPULATION, DERIVED FROM ITS OWN DEPLOY ROW. This is a separate module from
-// gunbc.executor_privileged_operation on purpose, and the reason is structural rather than tidy:
-// the operation authority is consumed by gunbc.runner.runner_slot_provision (which projects its scripts
-// from the same argv), so an operation module that also read the slot ROSTER would close an import
-// cycle -- and acyclicity is the one structural law the import graph has (gunbc.design_argument::single_authority). Operations
-// know nothing about hosts; this module joins the two.
-
 import gunbc.fleet.fleet_converge_state_path { fleet_converge_state_root }
 import gunbc.workspace_allocation_operations { workspace_launch_operations }
 import gunbc.runner.runner_slot_allocation { workspace_execution_slot_identities }
@@ -96,65 +89,14 @@ import extdeps.posix.identity { PosixOwnerNames }
 import gunbc.generated_artifact { RunnerHostSudoersArtifact, artifact_path }
 import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, ArtifactGenerationRefused, GeneratedArtifactProduction, artifact_generation_produced }
 
-// THE MANAGED STATE DIRECTORY, DECLARED ONCE. It is currently spelled THREE times in
-// gunbc.fleet.fleet_converge_plan and named nowhere: once as a bare literal in the lease guard's argv, and
-// twice more as the leading segment of fleet_converge_generation_store_path and
-// fleet_converge_generation_lock_path. The grant below has to name the same directory, which would
-// have made a fourth. gunbc.design_argument::single_authority RESIDUAL, with a trigger rather than only prose: this row is the authority,
-// and it dissolves when fleet_converge_plan derives all three of its spellings from it instead of
-// re-typing the path. Until then the drift is real -- moving the state directory today requires
-// finding three unrelated string sites, and missing one produces a lease that guards a directory
-// nothing else uses.
-// WHERE THE RENDERED gunbc-ghrunner.sudoers IS INSTALLED ON A HOST: one fact, read by the fci1 sha256
-// probe and by gunbc.fleet.fleet_host_grant_coverage (which reads the installed drop-in to tell a
-// rendered grant from one installed by hand).
 data runner_host_sudoers_install_path: NonEmptyStr = "/etc/sudoers.d/gunbc-ghrunner"
 
 data gunbc_fleet_converge_state_dir: NonEmptyStr = fleet_converge_state_root
 
-// THE ACTIVATION GRANTS ARE THE STEPS THE ACTIVATION PLAN CAN ISSUE: one row per step the plan can put on
-// the wire, per DESIRED slot, in plan order -- unmask, enable, start. The population used to be authored
-// beside the plan as `[SystemdEnableUnit, SystemdStartUnit]` per member, and that is the whole defect: the
-// plan of gunbc.runner.runner_slot_actuation answers a masked unit with THREE elevated commands, because
-// systemctl(1) will not enable or start a unit masked to /dev/null, so the first converge of a masked slot
-// stopped at its unmask leg with `sudo: a password is required`. srv3-06/07 and srv4-06/07 are masked live
-// (former fabric execution slots, all 18 committed slots on each host now serve GitHub Actions by
-// gunbc.design_ruling::srv3_srv4_fabric_slots_serve_ci), so on the two hosts the model most needs to reach,
-// the effect could never reach it.
-//
-// WHY DERIVING IT IS THE ROOT AND NOT THE PATCH (gunbc.design_argument::earliest_unjustified_boundary,
-// ::root_generalization): the two-verb list was the boundary no rule explained -- it inherited its shape
-// from the two transitions gunbc.runner.runner_service_activation admits, a different effect's question --
-// so the repair had to move the generalization, not the row. The steps a slot's plan can issue are now a
-// coproduct of that module with total projections onto the operation and onto the argv, so a step the plan
-// can issue and no grant names has no constructor, and "the plan gained a step" cannot land without the
-// row that authorizes it. The converse direction -- NO row for a step no plan issues, the consumption
-// property -- is what runner_slot_activation_grant_gaps below reports and the sudoers route stops on; the
-// witness test.claim.runner.runner_service_activation_witness drives both directions and the red case.
-//
-// THE TWO SERVICE TRANSITIONS STAY SEPARATE GRANTS, and that separation is what makes
-// gunbc.runner.runner_service_activation's separation enforceable rather than stylistic: sudoers matches
-// the whole command, so no derived line matches `systemctl enable --now <unit>`, and the fused form the
-// hand loop once ran has no grant on any executor host. Unmask is a THIRD grant and never a prefix of
-// enable: it neither enables nor starts, and `enable --now` neither unmasks nor is granted.
-//
-// THE ROSTER IS desired_runner_slot_members, so a slot that is not a desired member contributes no row:
-// the fabric cell's OWN grants -- its substrate directories and its slice boundary -- enter through
-// fabric_cell_privileged_operations below, derived from the fabric identity authority, and the slice start
-// granted there activates a cgroup boundary, not an actions-runner unit, so this carve stays exact.
 fn runner_slot_activation_operations(members: List<RunnerSlotMember>) -> List<ExecutorPrivilegedOperation> {
   flat_map(members, m => runner_slot_activation_plan_operations(unit: runner_unit_name_of_registration(registration_name: m.instance_name)))
 }
 
-// A STEP WITH NO ROW IS A BROKEN HOST, AND THE ARTIFACT SAYS SO RATHER THAN LEAVING SUDO TO DISCOVER IT.
-// The population above is derived, so it cannot omit a row on its own; what this guards is everything
-// BETWEEN it and the installed file -- a future filter, a dedup, a refusal carve that starts dropping
-// activation rows the way gunbc.runner.runner_host_grants runner_host_refused_privileged_operations drops
-// the install rows on a refused width. Each desired slot's three steps are looked for in the RENDERED text,
-// one exact line each: zero rows is missing, and more than one is a duplicate, which is the same defect
-// read from the other side (sudoers would then carry an authorization nothing asked for). The comparison is
-// against the rendered line rather than the operation because the rendered line is what ships, and
-// gunbc.executor_privileged_operation derives both from one argv.
 type RunnerSlotActivationGrantGap
   = ActivationGrantGapMissing { unit: String, step: String }
   | ActivationGrantGapDuplicated { unit: String, step: String }
@@ -185,10 +127,6 @@ fn runner_slot_activation_grant_gap_for(grantee: NonEmptyStr, unit: NonEmptyStr,
   }
 }
 
-// THE GAP'S TEXT, quoted by the stop below and checkable by a witness: the unit, the verb, and where to
-// look. The reason names the effect whose plan would run the ungranted command, because the fix is never to
-// add a line here by hand -- the row comes from the step, and a step that should not be issued comes out of
-// the plan.
 fn runner_slot_activation_grant_gap_text(g: RunnerSlotActivationGrantGap) -> String {
   match g {
     ActivationGrantGapMissing { unit: u, step: v } =>
@@ -198,11 +136,6 @@ fn runner_slot_activation_grant_gap_text(g: RunnerSlotActivationGrantGap) -> Str
   }
 }
 
-// THE ACTIVATION CHANNEL'S STOP, composed with the provisioning refusal gate at each width that renders
-// activation rows. A host whose file cannot authorize the command its own converge will run is not a host
-// whose sudoers should be installed: the previous bytes stay in place, the artifact gate reports the
-// refusal, and the census already carries it. No new stop mechanism -- this is the arm
-// gunbc.tier_o_artifact_emit already uses for a withheld artifact.
 fn runner_slot_activation_grant_gate(spec: RunnerHostSpec, members: List<RunnerSlotMember>, body: RunnerHostSudoersBody) -> RunnerHostSudoersBody {
   match body {
     RunnerHostSudoersBodyRefused { reason: why } => RunnerHostSudoersBodyRefused { reason: why }
@@ -214,16 +147,6 @@ fn runner_slot_activation_grant_gate(spec: RunnerHostSpec, members: List<RunnerS
   }
 }
 
-// THE HOST'S REQUIRED PRIVILEGED POPULATION, DERIVED FROM ITS OWN DEPLOY ROW. Nothing here is
-// srv-specific: a host's slot roster, job user and runner user decide its grants, so adding a slot
-// or retargeting an account changes the authorization with no second edit. This is the function the
-// emitted sudoers artifact is rendered from.
-// THE FABRIC CELL SUBSTRATE'S PRINCIPALS, RESOLVED IN EXACTLY ONE PLACE. The cell substrate --
-// base directory and cell root -- is ROOT-OWNED, and that is a parent ruling (warm-seal-35,
-// 2026-08-29) rather than an inheritance from the GitHub slot family: a job-user-owned cell root
-// would let any CI job mutate or delete the persistent cell, and FCI-1's
-// release-does-not-mutate-the-substrate control would become unfalsifiable. The job user is
-// delegated exactly one writable directory, the attempt root beneath the cell.
 data fabric_cell_substrate_root_principal: NonEmptyStr = "root" as NonEmptyStr
 
 fn fabric_cell_substrate_owner_principal(
@@ -236,10 +159,6 @@ fn fabric_cell_substrate_owner_principal(
   }
 }
 
-// ONE CONSTRUCTOR PER EFFECT SHAPE, CONSUMED BY BOTH RENDERINGS. The sudoers grant below and the
-// apply-shell command gunbc.fleet.fleet_converge_plan emits are DERIVED from the same operation values
-// these functions return, so the executed argv and its authorization cannot drift -- the same seam
-// runner_slot_provision established for the GitHub family, extended to the fabric one.
 fn fabric_cell_directory_operation(
   path: String,
   owner: FabricCellSubstrateOwner,
@@ -254,11 +173,6 @@ fn fabric_cell_directory_operation(
   }
 }
 
-// THE BOUNDARY CROSSES THE PRIVILEGE SEAM AS TYPED WORDS, NEVER AS FILE BYTES. Each directive
-// renders one `systemctl set-property <slice> <Property>=<value>` operation -- systemd persists
-// its own drop-in under root's authority -- followed by one start, which applies the directives to
-// the live cgroup (starting an already-active slice re-applies directives and kills nothing;
-// stopping or restarting a slice kills every process in it, so neither is granted).
 fn fabric_cell_slice_property_operations(
   unit: NonEmptyStr,
   directives: List<SystemdSliceDirective>,
@@ -275,9 +189,6 @@ fn fabric_cell_slice_property_operations(
   )
 }
 
-// THE SLICE PROPERTY GRANTS ARE `fabric_cell_slice_desired_directives`'S COMPLETE LIST, six lines
-// including the CPUQuota line -- a ceiling or the affirmative unset, never omitted. The fold has no
-// refusing arm since the quota's only refusing producer (a vendor survey) was deleted.
 fn fabric_cell_slice_operations(slot: RunnerSlotIdentity) -> List<ExecutorPrivilegedOperation> {
   fabric_cell_slice_property_operations(
     unit: fabric_cell_slice_name(slot: slot) as NonEmptyStr,
@@ -285,11 +196,6 @@ fn fabric_cell_slice_operations(slot: RunnerSlotIdentity) -> List<ExecutorPrivil
   )
 }
 
-// THE EFFECT-TO-OPERATION PROJECTION THE APPLY SHELL CONSUMES. gunbc.fleet.fleet_converge_plan renders
-// its executable fabric lines from THESE operations, and the sudoers roster above is derived from
-// the same constructors over the same authorities -- so the command apply runs and the grant that
-// authorizes it are one value rendered twice, never two authorings kept in step (the exact defect
-// executor_privileged_operation exists to close, measured on srv3 2026-08-24).
 fn fabric_cell_effect_operations(
   effect: FabricCellEffect,
   job_user: NonEmptyStr,
@@ -323,10 +229,6 @@ fn fabric_cell_slot_privileged_operations(
   )
 }
 
-// THE FABRIC CONTRIBUTION IS DERIVED FROM THE SAME EXACT-IDENTITY AUTHORITY THE DESIRED MEMBERSHIP
-// READS (gunbc.runner.runner_slot_allocation fabric_execution_slot_identities), so a second fabric cell
-// admitted there acquires its grants here with no second edit -- and a host with no fabric slot
-// contributes no fabric grants, including the base directory's.
 fn fabric_cell_host_slots(spec: RunnerHostSpec) -> List<RunnerSlotIdentity> {
   fold(
     fabric_execution_slot_identities(),
@@ -354,9 +256,6 @@ fn fabric_cell_privileged_operations(spec: RunnerHostSpec) -> List<ExecutorPrivi
   }
 }
 
-// The allocation store is host-scoped substrate, not a cell action. Its grant is present on a
-// host that carries a fabric slot even when every cell member is already converged, so the empty
-// cell-action case cannot erase the control-plane prerequisite.
 fn fabric_allocation_store_effect_operations(
   effect: AllocationStoreEffect,
   job_user: NonEmptyStr,
@@ -384,17 +283,6 @@ fn fabric_allocation_store_privileged_operations(spec: RunnerHostSpec) -> List<E
   }
 }
 
-// THE TEARDOWN GRANT ENROLLS THE SLOT GRAMMAR, NOT THE CURRENT WIDTH. Sudoers is derived from desired
-// state, but the trees a reconcile removes are RETIRED ones -- by definition outside the desired
-// width -- so a grant that named only desired dirs authorized exactly the removals that never
-// happen and refused every one that does (runner_slot_teardown_grant_note). The removal grant now
-// names every slot dir the host's grammar can render up to a declared index bound, still one exact
-// path per line with no wildcard (the `..` traversal argument in executor_privileged_operation
-// stands). The bound is a policy budget: the widest committed width in the fleet is 21 and the
-// retired incarnations reclaimed on srv2 on 2026-09-04 ran well past it, so 64 covers every tree
-// that exists with headroom for growth, at 64 sudoers lines per host. A retired tree above the bound refuses at apply exactly as
-// before, and the witness pins the bound above every committed width so a width change cannot
-// silently outgrow its own teardown.
 data runner_slot_teardown_grant_index_bound: Int = 64
 
 fn runner_slot_grammar_dirs_to_bound(host: HostIdentity, bound: Int) -> List<NonEmptyStr> {
@@ -406,25 +294,14 @@ fn runner_slot_teardown_grant_operations(spec: RunnerHostSpec) -> List<ExecutorP
   runner_slot_refused_teardown_operations(host_label: spec.host_label)
 }
 
-// The last rows are host-wide: the executor launches runner micro-VMs
-// (gunbc.runner.runner_microvm_host_ready), so it must be able to open /dev/kvm, and the
-// group that owns the device is udev's, not ours.
 fn runner_host_wide_privileged_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
   runner_host_wide_refused_operations(spec: spec)
 }
 
-// THE HOST-WIDE ROWS TAKE THE PRINCIPAL, NOT THE DEPLOY. They describe the executor's own operation on
-// the machine -- a converge state directory and /dev/kvm group membership -- and depend on no runner
-// population, so a refused host can render them from its spec alone. Splitting the parameter is what
-// lets one body serve both the admitted and refused projections instead of forking the rows.
 fn runner_host_wide_refused_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
   executor_privileged_plan_rows(plan: runner_host_wide_plan(spec: spec))
 }
 
-// THE HOST-WIDE PLAN: the three literal rows lifted, then the two store-site plans merged. This is the
-// one place the host-wide population is composed, so the refusals its declared targets can carry are
-// carried by every consumer -- the sudoers renderers through the rows, the census through
-// runner_host_wide_plan_refusals.
 fn runner_host_wide_plan(spec: RunnerHostSpec) -> ExecutorPrivilegedProvisioningPlan {
   let job = spec.job_user
   executor_privileged_plan_with_rows(
@@ -457,66 +334,16 @@ fn runner_host_wide_plan(spec: RunnerHostSpec) -> ExecutorPrivilegedProvisioning
   )
 }
 
-// THE CENSUS' STOP CHANNEL: the refusals the host's plan carries, TYPED (path + why its mode could
-// not be resolved). gunbc.fleet.fleet_host_grant_coverage turns each into a standing GrantBlocking row,
-// so a directory whose provisioning target was refused blocks the apply as ApplyAwaitingCapability
-// BEFORE any host mutation -- the same channel a missing or unobserved sudoers rule already uses. The
-// refusal is not a command, so it is never rendered as one and never becomes a `sudo -n` query.
-//
-// THE ONE REFUSAL POPULATION FOR A HOST: every declared provisioning target its plan demands, refusal-
-// bearing -- the host-wide targets (converge state, runner base/cache, unit holds, install media) PLUS
-// the printer-state directories. Spec-scoped rather than deploy-scoped so that BOTH channels reach it
-// through the same call: the sudoers gate has a RunnerHostDeploy (it derives the spec with
-// runner_host_spec_of) and the census resolves a RunnerHostSpec (it has no deploy row), and a population
-// that only one of them could name is the gunbc.design_argument::single_authority fork the lane lead's side-chat finding (jolly-hawk-60, msg_9915ec94) found -- the gate read
-// this combined population while the census read the host-wide one alone, so a refused printer-state
-// directory withheld the sudoers artifact but earned no blocking row and never stopped the apply.
-// Renderers consult it once; none of them re-derives rows from targets.
-//
-// THE HOST-WIDE-ONLY ACCESSOR IS DELETED WITH IT. Its only remaining caller was this function; the
-// census and the gate were its consumers and both now come here, so a second exported refusal population
-// -- one a consumer could pick by mistake -- no longer exists to pick.
-//
-// EVERY DECLARED OWNED-DIRECTORY TARGET THIS HOST RENDERS A PRIVILEGED INSTALL FOR -- the union of the
-// three store-site plans' targets (host-wide tree root + unit-holds + boot-attempts, install media, printer
-// state), built from the SAME target expressions the plans fold (they call these *_targets helpers), so the
-// parent ruling run over it covers exactly the rows that are rendered -- no second source to drift.
 fn runner_host_declared_directory_targets(spec: RunnerHostSpec) -> List<OwnedDirectoryTarget> {
   unit_hold_store_targets(spec: spec) + install_media_store_targets(spec: spec) + printer_state_store_targets(spec: spec)
 }
 
-// THE PARENT RULING RUNS AT EXACTLY ONE SITE (quick-newt-573 review, msg_eb68902c + review 91167). The two
-// plan arms below carry ONLY their install decision's own refusals (an unresolvable mode); the fold does NOT
-// apply the parent ruling. The ruling is applied ONCE here, host-wide, over runner_host_declared_directory_targets
-// -- the union of every target the host renders. Running it in the fold too (its earlier shape) refused a
-// within-plan offender twice -- once from the fold arm, once from this union term -- which breaks the
-// countability gunbc.design_argument::fail_closed demands. Host-wide is the natural single site because a host's sudoers is the UNION of
-// several plans' rows: a group-writable parent declared by one plan with a privileged install beneath it
-// declared by another is the same escalation, and only the union sees across plans. For the corrected model it
-// adds NOTHING (every privileged-install parent is root-owned) -- a shape check that makes the ruling host-
-// scoped, not a change in what a real host emits. One offender therefore yields exactly one refusal.
 fn runner_host_provisioning_plan_refusals(spec: RunnerHostSpec) -> List<OwnedDirectoryPlanRefusal> {
   runner_host_wide_plan(spec: spec).refusals
     + printer_state_store_plan(spec: spec).refusals
     + executor_privileged_writable_parent_refusals(targets: runner_host_declared_directory_targets(spec: spec))
 }
 
-// THE INSTALL MEDIA ARTIFACTS ROOT LIVES ONLY WHERE THE FETCH IT FILLS RUNS: the actuator host, and
-// only while the fleet derives that host as srv1 (gunbc.os_install_actuator_selection
-// srv3_os_install_actuator_host_is_derived_srv1 -- the same fact gunbc.srv3.srv3_install_media_fetch
-// gates its fetch plan on). Srv3InstallMediaFetch is an in-band typed reconcile
-// (gunbc.host.host_effect cell: Srv3InstallMediaFetch is HostOs-targeted, never BmcController), so the
-// fetch, the seeded publish and the resolve all run as this host's job user under the ONE tree's
-// `artifacts` member. The mint (gunbc.provisioning.install_media_store install_media_store) is a PURE
-// OBSERVER -- it lists the directory and refuses when it cannot be listed; it never creates (review
-// 86365: the mint also opens the read paths, and a read that mkdirs is a write in disguise; review
-// 86297: mkdir -p succeeds on unreadable directories, admitting them as Ready). So the directory is a
-// DEMANDED provisioning directory, exactly like its two sibling stores above -- created here, at
-// convergence, by the same EnsureOwnedDirectory verb the executor installs every owned directory with;
-// a host that has not converged it is refused, not silently built. The row is the store's own declared
-// target (install_media_store_directory), projected through the shared OwnedDirectoryTarget accessors
-// like the two sibling rows and printer_state_privileged_operations. ForeignOwnershipRefuses: a served
-// store's root left by another principal is a foreign subtree and is never adopted.
 fn install_media_store_targets(spec: RunnerHostSpec) -> List<OwnedDirectoryTarget> {
   if (spec.host_label as String) == (operator_host_srv1 as String) && srv3_os_install_actuator_host_is_derived_srv1() {
     let owner = PosixOwnerNames { user: spec.job_user, group: spec.job_user }
@@ -530,26 +357,6 @@ fn install_media_store_plan(spec: RunnerHostSpec) -> ExecutorPrivilegedProvision
   executor_privileged_owned_directory_plans(targets: install_media_store_targets(spec: spec))
 }
 
-// THE UNIT HOLD STORE LIVES ONLY WHERE A MANAGED HOST'S HOLD NAMES IT. gunbc.host.managed_host_unit_hold
-// unit_hold_store_hosts derives the store hosts from the managed rows' own hold decisions -- the host
-// a unit's boot job is pinned to and where the operator takes its maintenance holds; the boot refuses when the store root
-// is unreadable, so the root must exist before the first acquire and nothing else creates it. It is
-// the job user's (the boot and the operator's session both write slots as that account); the store
-// publishes DefaultAccessCreateOnly (gunbc.durable_exclusive_hold_file_store), so the directory
-// carries no confidentiality requirement beyond the executor's managed mode. Every other host
-// contributes nothing: a store root on a host no hold-owner runs on would be an unused authority.
-//
-// THE BOOT ATTEMPT ADMISSION STORE IS ITS NEIGHBOUR, NOT ITS CHILD (gunbc.host.host_boot_attempt_admission
-// boot_attempt_slot_path). Admission writes through the same store-host executor, so the root lives on
-// the same hosts with the same owner and mode; it is a separate directory because a hold's release or
-// recovery must never reach an attempt's create-once slot.
-// THE PATHS, OWNERS AND MODES ARE NEVER REPEATED HERE: each row is the store's own DECLARED directory
-// target (unit_hold_store_directory / boot_attempt_slot_directory), derived from the store's own
-// member+mode declaration under gunbc.host_state_root's ONE tree, projected through the shared
-// OwnedDirectoryTarget accessors -- the same idiom printer_state_privileged_operations below uses.
-// The owner is the job user, because the boot and the operator's session both write slots as that
-// account; the executor's managed mode is the very same DirectoryOwnerAllEveryoneTraverse both stores
-// declare, asserted equal by the provision witness.
 fn unit_hold_store_targets(spec: RunnerHostSpec) -> List<OwnedDirectoryTarget> {
   if any(unit_hold_store_hosts(), h => (h as String) == (spec.host_label as String)) {
     let owner = PosixOwnerNames { user: spec.job_user, group: spec.job_user }
@@ -563,16 +370,10 @@ fn unit_hold_store_plan(spec: RunnerHostSpec) -> ExecutorPrivilegedProvisioningP
   executor_privileged_owned_directory_plans(targets: unit_hold_store_targets(spec: spec))
 }
 
-// No designated workspace slot means no workspace launch or credential publication grant.
 fn workspace_host_launch_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
   flat_map(filter(workspace_execution_slot_identities(), slot => (slot.host as String) == (spec.host_label as String)), slot => workspace_launch_operations(slot: slot))
 }
 
-// THE SHAKEDOWN BROKER'S ONE GRANT: START ITS FIXED UNIT, ON THE HOST THAT CARRIES THE SHAKEDOWN SLOT
-// AND NOWHERE ELSE. The job user may ask systemd to start gunbc-microvm-slot-reserve.service and do
-// nothing else to it: the unit is root-owned, installed from the root-owned locus, and derives what it
-// reserves inside the root process (gunbc.runner.runner_microvm_slot_reserve), so this line authorizes a
-// request and carries no payload. It is one exact argv rendered from SystemdStartUnit, never a pattern.
 fn microvm_slot_reserve_start_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
   if (spec.host_label as String) == (srv1_microvm_shakedown_slot().host as String) {
     [SystemdStartUnit { unit: microvm_slot_reserve_unit_name }]
@@ -581,34 +382,16 @@ fn microvm_slot_reserve_start_operations(spec: RunnerHostSpec) -> List<ExecutorP
   }
 }
 
-// THE REVISION JOB'S ONE GRANT PER JOB UNIT: START IT, ON THE HOST THAT CARRIES ITS SLOT. Same shape
-// and the same reasoning as the shakedown broker's: the unit is root-owned, installed from the
-// root-owned locus, and re-derives and verifies everything it runs (the spec's commit tree, the pinned
-// image, the cell grant), so the line authorizes a request and carries no payload. One exact argv per
-// declared revision-job slot (gunbc.runner.runner_slot_allocation revision_job_slots), never a pattern.
 fn revision_job_start_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
   map(revision_job_host_instances(host: spec.host_label as String), instance =>
     SystemdStartUnit { unit: revision_job_runner_unit_instance_name(slot_instance: instance) })
 }
 
-// THE MASK GRANT IS THE STATIC "MAY BE MASKED" SET, AND THE APPLY DRAWS FROM THE SAME SET. The sudoers is
-// rendered before any observation and the apply's mask set depends on observed membership and standings,
-// so the grants cannot equal a runtime set; they render the superset every runtime set is drawn from,
-// gunbc.runner.runner_slot_retirement host_maskable_units (the units the operator's interruption
-// authorization names for this host), one exact `systemctl mask --now <unit>` line each and never a
-// pattern. gunbc.runner.runner_slot_provision retirement_actuation_units masks only a candidate inside that
-// same set and withholds every other candidate in a typed line, so sudo is never asked for a line it
-// refuses under set -e. Which pattern authorizes the effect is a section 3d selection, recorded at the
-// census row for retirement_mask_line.
 fn runner_slot_retirement_mask_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
   host_maskable_units(host: spec.host_label as HostIdentity)
     |> map(u => SystemdMaskNowUnit { unit: u })
 }
 
-// EACH SLOT DIRECTORY IS INSTALLED AS THE ACCOUNT ITS SLOT RUNS AS: the CI job user for a CI slot and
-// the deploy account for the deploy slot (gunbc.runner.runner_slot_job_role). The grant is the same
-// EnsureOwnedDirectory row the provisioner's install command renders, one line per directory, so
-// the owner a line names is the owner the unit's drop-in runs as.
 fn runner_slot_member_install_operations(spec: RunnerHostSpec, members: List<RunnerSlotMember>) -> List<ExecutorPrivilegedOperation> {
   flat_map(members, m => runner_slot_install_operations(
     slot_dirs: [m.slot_dir],
@@ -617,10 +400,6 @@ fn runner_slot_member_install_operations(spec: RunnerHostSpec, members: List<Run
   ))
 }
 
-// THE DEPLOY ACCOUNT'S GRANTS ARE PER-UNIT AND NOTHING ELSE (plan decision D5): the retirement mask
-// lines (#14390) and the fabric-cell slice set-property lines. No whole-binary entry of
-// fleet_posix_ci_runner_sudo_grants appears here, and the account is granted no install, visudo,
-// apt-get or systemctl as a binary. Empty on a host with no deploy slot.
 fn deploy_slot_privileged_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
   if runner_host_has_deploy_slot(host: spec.host_label as HostIdentity) {
     runner_slot_retirement_mask_operations(spec: spec)
@@ -630,18 +409,6 @@ fn deploy_slot_privileged_operations(spec: RunnerHostSpec) -> List<ExecutorPrivi
   }
 }
 
-// THE CAP BRACKET'S OWN LINES, one set per modelled member: the stop the drain issues over a slot whose
-// restart path it has proven inhibited, the mask it issues over a slot it has proven STOPPED, and the
-// restart override put on and taken back off. These are exact per-unit lines, never a pattern, and they
-// are granted per MEMBER of the modelled population -- the same set runner_slot_activation_operations
-// grants the start for, so a host that can bring a slot up is a host whose bracket can take it down.
-// The interrupt these lines make possible is the OPERATOR's, not the code's: the bracket stops a slot only
-// where gunbc.runner.runner_slot_retirement host_drain_interruption_authorization names that unit, and a
-// unit with no line here cannot be stopped or masked by sudo whatever the model decides. Two scopes, one
-// command: the model's row says the operator permitted it, this line says the host will. And it is scoped
-// twice over by the bracket's own rule -- a unit this attempt does not own is never acted on
-// (runner_host_cap_bracket drain_actions_apply_over), and the drain never stops a unit whose cgroup shows a
-// live Runner.Worker.
 fn runner_slot_cap_bracket_operations(members: List<RunnerSlotMember>) -> List<ExecutorPrivilegedOperation> {
   flat_map(members, m => {
     let unit = runner_unit_name_of_registration(registration_name: m.instance_name)
@@ -669,23 +436,10 @@ fn runner_host_privileged_operations_of(spec: RunnerHostSpec, members: List<Runn
     + printer_state_privileged_operations(spec: spec)
 }
 
-// The width of a deployed host is its admitted slot population; the spec-keyed fold above takes that
-// population as an argument, so a host at grounded width 0 passes the empty list and no deploy value
-// exists for it (gunbc.runner.runner_host_deploy RunnerHostDeployZeroWidth).
 fn runner_host_privileged_operations(deploy: RunnerHostDeploy) -> List<ExecutorPrivilegedOperation> {
   runner_host_privileged_operations_of(spec: runner_host_spec_of(deploy: deploy), members: desired_runner_slot_members(deploy: deploy))
 }
 
-// THE HEADER IS THE INSTALLED FILE'S ONLY POINTER BACK TO ITS AUTHORITY, so it names the module
-// that defines the renderer AND the repository path this host's bytes are rendered to. It has now
-// been wrong twice, in two different ways, which is why it is DERIVED rather than authored: it
-// named executor_privileged_operation.dag until the module split moved the function (review 55626),
-// and then named srv3's entry point for every host once srv1 and srv4 rendered through the same
-// function (review 55653) -- so srv1's installed file told a reader to reproduce it with srv3's
-// command. A hand-written entry-point string could be wrong for the host it described; the
-// artifact path cannot be, because the caller that supplies it IS the artifact whose bytes these
-// are (gunbc.generated_artifact RunnerHostSudoersArtifact, dispatched through
-// gunbc.generated_artifact_emit artifact_generate).
 fn runner_host_sudoers_header(artifact_path: String) -> String {
   join([
     "# GENERATED from dag/gunbc/runner/runner_host_grants.dag into ",
@@ -694,37 +448,6 @@ fn runner_host_sudoers_header(artifact_path: String) -> String {
   ], "")
 }
 
-// THE RENDERED ARTIFACT'S CONTENT, AND THE ONLY PRODUCER OF IT. Until this host's file was enrolled
-// as a gunbc.generated_artifact row it could be produced only by hand-writing an entry module per
-// host -- three near-identical wrappers whose whole content was a deploy row and a string naming
-// themselves -- so the one artifact an operator has to install had no path, no ignore rule and no
-// place in the artifact population that every other generated file is adjudicated through. The
-// enrollment is what deleted them: the registry maps this function over the deploy roster, so a
-// fifth executor host acquires its rendered sudoers file with no second edit here.
-// THE REFUSED HOST'S GRANTS, DERIVED FROM ITS SPEC AND NOT FROM A POPULATION IT DOES NOT HAVE.
-//
-// A host whose width refuses has no desired slot roster, so the two families that are FUNCTIONS OF
-// THAT ROSTER cannot be rendered and must not be:
-//
-//   runner_slot_install_operations     -- creates and chowns slot working trees: this is the widening
-//                                         authority, and granting it to a host nobody can size is the
-//                                         one thing a refusal must prevent.
-//   runner_slot_activation_operations  -- enables and starts slot units for the same population.
-//
-// WHAT IS RETAINED IS INDEPENDENTLY JUSTIFIED, and the distinction is the ruling's: "no new deployment
-// admitted" does not mean "delete every administrative grant". Teardown is retained precisely BECAUSE
-// srv2 still carries live runner trees from the width it ran before the refusal -- withdrawing the
-// authority to remove them would strand them with no sanctioned cleanup route, which is a worse state
-// than the one the refusal is protecting against. Teardown is bounded by the host's slot GRAMMAR
-// (index bound), not by a desired width, so it does not depend on a roster this host lacks.
-//
-// Host-wide rows (the converge state dir, /dev/kvm group membership) describe the executor's own
-// operation on the machine and are not derived from any runner population at all.
-//
-// THE FILE IS STILL GENERATED, NOT REFUSED. An `ArtifactGenerationRefused` here would leave the
-// previously committed bytes on disk -- the wide grants of the width that no longer exists -- which is
-// stale authority retained by silence. The refusal must produce a NARROWER artifact, not the absence
-// of one.
 fn runner_host_refused_privileged_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
   runner_slot_refused_teardown_operations(host_label: spec.host_label)
     + runner_host_wide_refused_operations(spec: spec)
@@ -754,9 +477,6 @@ fn runner_host_refused_sudoers_content(spec: RunnerHostSpec, cause: String, arti
   ], "")
 }
 
-// THE ONE DECISION between the found, refused-width and unmodeled renderings of a host's sudoers file.
-// It lived inline in gunbc.tier_o_artifact_emit, which cannot be imported by the converge route that
-// installs the file (it pulls the witness modules in, closing a cycle); both now consume this.
 type RunnerHostSudoersBody
   = RunnerHostSudoersBodyProduced { content: String }
   | RunnerHostSudoersBodyRefused { reason: String }
@@ -797,12 +517,6 @@ fn runner_host_sudoers_body_of(resolution: RunnerHostDeployResolution, artifact_
   }
 }
 
-// THE SUDOERS CHANNEL'S STOP, ONE GATE over a plan's refusals rather than an arm repeated at each
-// deployment width. THE FILE IS ONE AUTHORIZATION SET: installing it with a directory's rows quietly
-// absent would converge a host the plan cannot account for, so ANY refusal withholds the whole artifact.
-// This is the arm a missing deploy row already uses (gunbc.tier_o_artifact_emit refuses the artifact;
-// runner_host_file_converge reports the file withheld), so no new stop mechanism is invented -- and the
-// census carries the same refusal as a blocking row, so the apply refuses too.
 fn runner_host_sudoers_body_guard(refusals: List<OwnedDirectoryPlanRefusal>, content: String) -> RunnerHostSudoersBody {
   match refusals.first() {
     Present { value: r } => RunnerHostSudoersBodyRefused {
@@ -812,18 +526,9 @@ fn runner_host_sudoers_body_guard(refusals: List<OwnedDirectoryPlanRefusal>, con
   }
 }
 
-// THE REFUSAL'S ONE TEXT, spelled once here and by the census' blocking row: the directory, and why its
-// declared mode could not be resolved. Both stop channels name the same thing, so a witness can pin one
-// string and check it appears in both.
 fn runner_host_plan_refusal_text(r: OwnedDirectoryPlanRefusal) -> String {
   join([r.path as String, ": ", r.reason as String], "")
 }
-
-// THE OLD DEPLOY-SCOPED TWIN IS DELETED. It computed host-wide refusals + printer refusals from a
-// RunnerHostDeploy while the census computed host-wide refusals alone from a RunnerHostSpec: two
-// populations for one fact, so the census could miss a refused printer-state directory that the sudoers
-// gate had already stopped on (the lane lead's side-chat finding (jolly-hawk-60, msg_9915ec94); gunbc.design_argument::single_authority, "each fact lives in exactly one
-// place"). There is now ONE population, above, keyed by the spec both channels already have.
 
 fn runner_host_deploy_slot_sudoers_block(spec: RunnerHostSpec) -> String {
   if runner_host_has_deploy_slot(host: spec.host_label as HostIdentity) {
@@ -849,11 +554,6 @@ fn runner_host_sudoers_content(deploy: RunnerHostDeploy, artifact_path: String) 
   runner_host_sudoers_content_of(spec: runner_host_spec_of(deploy: deploy), members: desired_runner_slot_members(deploy: deploy), artifact_path: artifact_path)
 }
 
-// THE LAB APPLY'S OPERATOR-ACCOUNT GRANT (operator decision A, 2026-11-05): the account that runs the
-// apply (the bootstrap principal, never the job user) may run, passwordless, exactly the legacy
-// writer retirement's operations for the hosted lab instance's declared unit and fragment. Derived
-// from the same fence the apply reads; empty on every other host. A host-wide spec fact, so it is
-// keyed on the spec and a zero-width host keeps it.
 fn runner_host_lab_apply_operator_block(spec: RunnerHostSpec) -> String {
   let instance = srv1_lab_dashboard_instance()
   if (spec.host_label as String) != (instance.host_identity as String) {
@@ -867,15 +567,6 @@ fn runner_host_lab_apply_operator_block(spec: RunnerHostSpec) -> String {
 }
 
 
-// THE RUNNER GRANTEE IS NEVER THE BOOTSTRAP PRINCIPAL. This is the privilege law for the RUNNER
-// grants (the job user's and the deploy slot's), stated as a predicate so a future edit that points
-// both at one account fails a witness rather than silently creating an account that authorizes
-// itself. Its scope is the runner grants, not every sudoers line: the lab apply's operator block
-// above is the one declared exception (operator decision A, 2026-11-05), because that apply runs AS
-// the bootstrap principal. The exception is bounded to the five retirement and rollback operations
-// of one declared unit and fragment, and the witness
-// test.claim.runner.lab_apply_operator_grant_witness pins that no other bootstrap-principal line
-// is rendered.
 fn bootstrap_principal_is_not_the_grantee(
   bootstrap: ExecutorBootstrapPrincipal,
   deploy: RunnerHostDeploy,
@@ -883,11 +574,6 @@ fn bootstrap_principal_is_not_the_grantee(
   bootstrap_principal_is_not_the_job_user(bootstrap: bootstrap, job_user: deploy.job_user)
 }
 
-// THE SAME LAW OVER THE JOB USER ALONE. A deploy row is a spec plus an ADMITTED WIDTH, and the
-// privilege law does not depend on the width: whether the writer is the account CI jobs run as is a
-// fact about the two principals, not about how many slots a host admits. A custody converge that
-// resolves its host from runner_host_spec_for asks this directly rather than re-spelling the
-// comparison, so the law has one authority and the deploy arm above is one caller of it.
 fn bootstrap_principal_is_not_the_job_user(
   bootstrap: ExecutorBootstrapPrincipal,
   job_user: NonEmptyStr,
@@ -895,21 +581,10 @@ fn bootstrap_principal_is_not_the_job_user(
   bootstrap.login != job_user
 }
 
-// THE DASHBOARD DEPLOYMENT'S DIRECTORY OBSERVATIONS, AS PINNED READ-ONLY GRANTS. The live_deploy
-// transaction plans and reads back every directory its spec demands (gunbc.live_deploy.spec
-// deployment_directory_demands) under the job user, and a managed directory may admit only its owner,
-// so the job user is granted exactly two read-only metadata operations per bound directory: stat of each
-// demanded directory, and a listing of each directory whose listing establishes a demand's presence
-// (its parent and ancestors, gunbc.owned_directory owned_directory_listed_ancestors). Every path is named
-// in full; nothing here mutates. Empty on every host that does not run the dashboard deployment.
 fn dashboard_directory_observation_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
   dashboard_directory_observation_operations_for(host_spec: spec, selected: prod_role_desired_deployment())
 }
 
-// The grants FOLLOW THE PROD-ROLE HOLDER (gunbc.live_deploy.desired prod_role_desired_deployment), the
-// same selection every apply entry reads, so a moved holder moves the grants with the deploy. A refused
-// selection grants NOTHING: least privilege is the safe empty, and the deploy's own entries refuse
-// loudly on the same cause before they would need a grant.
 fn dashboard_directory_observation_operations_for(host_spec: RunnerHostSpec, selected: ProdRoleDeployment) -> List<ExecutorPrivilegedOperation> {
   match selected {
     ProdRoleDeploymentRefused { cause: _ } => []
@@ -933,11 +608,6 @@ fn dashboard_directory_observation_operations_of(host_spec: RunnerHostSpec, spec
   }
 }
 
-// THE PRINTER PASS'S STATE ROOTS, ON THE PRINTER LAN HOST ONLY (gunbc.fleet.printer_workflow_artifact
-// printer_state_directories). The job user ensures each root owned by the fleet account at its
-// declared mode, observes it and its parents, and holds the fleet account's group, which is how it
-// reads and writes the records inside; it gains no ownership and no other path. A root whose mode
-// cannot be resolved grants nothing for it, so the pass refuses on the same cause.
 fn printer_state_privileged_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
   if (spec.host_label as String) != (printer_lan_host_identity() as String) {
     []
@@ -952,9 +622,6 @@ fn printer_state_privileged_operations(spec: RunnerHostSpec) -> List<ExecutorPri
   }
 }
 
-// THE PRINTER-STATE DIRECTORIES AS THE ONE PROVISIONING PLAN, so a refused target stops the host's
-// sudoers artifact through the same gate as the unit-hold and install-media directories rather than
-// contributing no row (the arm this replaces).
 fn printer_state_store_targets(spec: RunnerHostSpec) -> List<OwnedDirectoryTarget> {
   if (spec.host_label as String) != (printer_lan_host_identity() as String) {
     []

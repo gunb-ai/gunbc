@@ -77,36 +77,8 @@ import gunbc.fabric.fabric_cell_converge {
   FabricCellObservationRefusal,
 }
 
-// ROUTED, BECAUSE AN UNROUTED WITNESS IS DISCOVERED AND NEVER RUN. A module that declares no
-// live-tree disposition defaults to ReadsLiveTree, and the required floor DECLINES those before
-// the fold sees them -- offered, counted, never executed. This file had no declaration, so every
-// row in it was green in a local run and gated nothing in CI.
-//
-// THE DEFAULT IS NOT SIMPLY WRONG, IT IS READ WITH OPPOSITE POLARITY BY TWO CONSUMERS. It was
-// authored for affected-set PREDICTION, where ReadsLiveTree means never predict-skip -- the safe
-// answer is RUN IT. The required floor reuses the same flag to mean DECLINE. So the undeclared
-// default is fail-closed under one consumer and fail-open under the other, which is why a file
-// could sit here unrouted without anyone being careless. That is a single-authority defect, routed
-// to the floor lane; this declaration is the local repair, not the fix for the class.
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THESE ROWS ARE READBACK-LEVEL LAWS, SO THEY ARE STATED OVER THE CLASSIFICATION KERNEL. There is
-// no longer any route from a hand-built readback to a plan-admissible observation -- the mint lives
-// in gunbc.fabric.fabric_cell_observation_admission and takes one probe -- and that is the point rather
-// than an obstacle: a fixture may still hand the kernel any roster and any readback it likes, and
-// what it cannot do is present the result as something the planner accepts. Every row below that
-// once asked "does this population refuse" now asks the kernel directly, which is where the fact it
-// was measuring always lived.
-//
-// THE EXPECTED ROSTER IS SUPPLIED AT THE KERNEL'S INTERFACE, NOT READ FROM THE LIVE FABRIC ROSTER
-// (gunbc.design_argument::witness_one_interface, a witness discriminates at one interface). These rows are about how the kernel treats
-// a readback against a roster; which slots the fleet declares is gunbc.runner.runner_slot_allocation's
-// fact. Reading it here made every row a claim about the live fleet as well: when #11625 gave srv3 a
-// second fabric slot (srv3-07), the unread srv3-07 made every srv3 readback refuse, so the one row
-// asserting a clean readback does NOT refuse went red, and every row asserting a refusal kept
-// passing by a route it was not written to exercise. The real roster reaches this kernel through
-// fabric_cell_expected_slots, whose inhabitance row is
-// witness_fabric_cell_desired_population_is_host_exact below.
 fn fixture_expected_slots() -> List<RunnerSlotIdentity> {
   [fixture_fabric_cell_slot()]
 }
@@ -139,16 +111,6 @@ fn standing_is_blocked(st: FabricCellAddressStanding) -> Bool {
   }
 }
 
-// THE FIXTURE IDENTITY, AND WHY IT IS NOT A DECLARED MEMBER. The rows that use it hand the kernel a
-// roster of its own (see the note above `fixture_expected_slots`), which is what keeps them claims about
-// how the kernel treats a readback rather than claims about which slots the fleet declares. It was
-// named `srv3_fabric_slot` because srv3-06 WAS a declared fabric execution member; on 2026-11-09
-// gunbc.design_ruling::srv3_srv4_fabric_slots_serve_ci handed srv3's and srv4's slots to GitHub Actions,
-// and a fixture that kept that name would have been asserting a fleet fact this file no longer holds --
-// and silently, because the kernel classifies whatever roster it is handed. The identity itself stays:
-// it is an index on a live host with the same shape the kernel has always been handed. Whether the
-// population is real is `witness_fabric_cell_desired_population_is_host_exact`'s job, over the live
-// roster, and its job alone.
 fn fixture_fabric_cell_slot() -> RunnerSlotIdentity {
   RunnerSlotIdentity { host: operator_host_srv3, slot_index: 6 }
 }
@@ -203,84 +165,45 @@ fn membership_refuses_uncommitted(m: FabricCellFamilyMembership) -> Bool {
   }
 }
 
-// THE DECLARED FABRIC MEMBERS ARE THE FAMILY, AND THEIR NEIGHBOURS ARE NOT -- BOTH DIRECTIONS,
-// because only one of them is the safety claim and only the other proves the gate is not vacuous.
-// The members are read from the authority rather than transcribed: this row used to name srv4-06 as
-// the non-member on the other host, and #11625 made srv4-06 a member, so the row went red with the
-// gate working exactly as declared. srv3-05 and srv4-05 are the index below the first fabric slot on
-// each fabric host, committed Actions slots on both; the row asserts they are outside the roster
-// before asserting the gate refuses them, so a roster that later admits one reddens here by name.
-// A gate that answered "family member" for everything would satisfy the first conjunct alone.
-//
-// THE CLAUSES ADDED 2026-11-09 ARE THE ONES THIS CHANGE WOULD OTHERWISE HAVE LEFT UNASSERTED. srv3-06/07
-// and srv4-06/07 are named on the refused side precisely because they were members until the operator
-// decided otherwise -- that is where a quiet re-add without a ruling shows its face, and it is asserted
-// against the family gate rather than the membership check, because those four ARE committed slots.
-// srv1-12 and srv1-15 sit beside the host that now carries the whole execution population; they were
-// first written as family-gate refusals and went red for a reason worth keeping: srv1 commits
-// {1,2,13,14}, so an index beside the members is not a slot at all, and the honest clause is the one
-// above it that says so. neighbour_is_refused remains for rows that only need "the gate said no".
 fn slot_on(host: HostIdentity, slot_index: Nat) -> RunnerSlotIdentity {
   RunnerSlotIdentity { host: host, slot_index: slot_index }
 }
 
-// Refused at all: the gate says no, whichever of its two checks said it.
 fn neighbour_is_refused(slot: RunnerSlotIdentity) -> Bool {
   !identity_is_fabric_execution_member(identity: slot)
     && !membership_is_family_member(m: fabric_cell_family_membership(host: slot.host, slot_index: slot.slot_index))
 }
 
-// Refused BY THE FAMILY GATE -- the clause that only a slot the host is admitted to carry can satisfy,
-// because the membership check underneath never sees an index the host does not commit.
 fn committed_neighbour_is_refused_by_the_family_gate(slot: RunnerSlotIdentity) -> Bool {
   !identity_is_fabric_execution_member(identity: slot)
     && membership_refuses_wrong_family(m: fabric_cell_family_membership(host: slot.host, slot_index: slot.slot_index))
 }
 
-// Refused BY THE MEMBERSHIP CHECK UNDERNEATH -- what an index outside the host's committed population
-// honestly earns. Kept as its own helper so a row cannot quietly count "not a slot at all" as evidence
-// about the family gate, which is the mistake this file made when it first reached for srv1-12.
 fn uncommitted_neighbour_is_refused_by_the_membership_check(slot: RunnerSlotIdentity) -> Bool {
   !identity_is_fabric_execution_member(identity: slot)
     && membership_refuses_uncommitted(m: fabric_cell_family_membership(host: slot.host, slot_index: slot.slot_index))
 }
 
-// THE TWO HALVES OF "EXACTLY" ARE SEPARATE ROWS, because they can die separately: the members being
-// in the family, and everything that is not a member being refused. Together they are the word exactly;
-// apart, each names which side of the boundary moved.
 test fn witness_fabric_cell_family_is_exactly_the_declared_member() -> Bool {
-  // Every member of the roster is a family member -- today srv1's two, and this clause is what breaks if
-  // a member stops being a member of its own family.
   fabric_execution_slot_identities()
     |> all(s => membership_is_family_member(m: fabric_cell_family_membership(host: s.host, slot_index: s.slot_index)))
 }
 
 test fn witness_fabric_cell_neighbours_outside_the_roster_are_refused() -> Bool {
-  // The identities this ruling returned to GitHub Actions, and the indices beside them on each managed
-  // host. srv3-06/07 and srv4-06/07 are the sharpest of these -- they WERE members, so a family check
-  // that had learned to wave them through would pass every other clause in this file -- and all four are
-  // committed CI slots on an 18-wide host, so the refusal they earn comes from the family gate itself.
   committed_neighbour_is_refused_by_the_family_gate(slot: slot_on(host: operator_host_srv3, slot_index: 5))
     && committed_neighbour_is_refused_by_the_family_gate(slot: slot_on(host: operator_host_srv4, slot_index: 5))
     && committed_neighbour_is_refused_by_the_family_gate(slot: slot_on(host: operator_host_srv3, slot_index: 6))
     && committed_neighbour_is_refused_by_the_family_gate(slot: slot_on(host: operator_host_srv3, slot_index: 7))
     && committed_neighbour_is_refused_by_the_family_gate(slot: slot_on(host: operator_host_srv4, slot_index: 6))
     && committed_neighbour_is_refused_by_the_family_gate(slot: slot_on(host: operator_host_srv4, slot_index: 7))
-    // The indices beside srv1's retained members are refused too, but by the check underneath: srv1
-    // commits {1,2,13,14} (pinned in runner_slot_allocation_witness), so 12 and 15 are not slots at all
-    // and the family gate never sees them. Asserting the family refusal there would have been a claim
-    // about a code path that does not run -- which is why they get their own clause and their own helper.
     && uncommitted_neighbour_is_refused_by_the_membership_check(slot: slot_on(host: operator_host_srv1, slot_index: 12))
     && uncommitted_neighbour_is_refused_by_the_membership_check(slot: slot_on(host: operator_host_srv1, slot_index: 15))
 }
 
-// MEMBERSHIP IS ASKED BEFORE PURPOSE: an index the host was never admitted to carry is refused as an
-// uncommitted member, not classified as a non-fabric slot.
 test fn witness_fabric_cell_refuses_uncommitted_index() -> Bool {
   membership_refuses_uncommitted(m: fabric_cell_family_membership(host: operator_host_srv3, slot_index: 99))
 }
 
-// THE CELL NAME IS THE SLOT NAME. If these ever disagree, a second naming authority was minted.
 test fn witness_fabric_cell_id_is_the_slot_instance_name() -> Bool {
   (fabric_cell_id_for_slot(slot: fixture_fabric_cell_slot()) as String) == "srv3-06"
     && (fabric_cell_id_for_slot(slot: fixture_fabric_cell_slot()) as String)
@@ -288,14 +211,6 @@ test fn witness_fabric_cell_id_is_the_slot_instance_name() -> Bool {
     && length(xs: fabric_cell_ids()) == length(xs: fabric_execution_slot_identities())
 }
 
-// THE DESIRED POPULATION IS ONE RESOURCE-ADDRESSED MEMBER PER ADDRESS PER DECLARED FABRIC SLOT ON
-// THE HOST, AND NONE ON A HOST THAT CARRIES NO FABRIC MEMBER. The last conjunct is what stops the
-// family proposing cells fleet wide the moment it is threaded into converge. This row used to say
-// "3 on srv3, 0 on srv4" -- one slot's worth on the one fabric host -- and #11625 gave srv3 a second
-// slot and srv4 two, so it was false from that landing. The per-host slot count is counted here from
-// the roster independently of the fold's own host filter, and srv2 is the host with none: its width
-// is a typed refusal (#11762), so it cannot carry a fabric slot by any route. This is also the
-// inhabitance row for the real roster reaching the classification kernel the readback rows supply.
 fn roster_slots_on(host: HostIdentity) -> Int {
   fold(fabric_execution_slot_identities(), init: 0, f: (n, s) => if (s.host as String) == (host as String) { n + 1 } else { n })
 }
@@ -307,15 +222,9 @@ fn desired_is_host_exact(host: HostIdentity) -> Bool {
 }
 
 test fn witness_fabric_cell_desired_population_is_host_exact() -> Bool {
-  // srv1 carries the roster, so it is the host on which "host-exact" means something: its desired
-  // population is its member count times the address count, and its expected slots are its members.
-  // Asserting this on a host with no members would be satisfied by the empty set.
   length(xs: fabric_cell_resource_addresses()) == 3
     && roster_slots_on(host: operator_host_srv1) == 2
     && desired_is_host_exact(host: operator_host_srv1)
-    // THE RULING, AT THE CELL LAYER: the managed hosts declare no fabric member and therefore desire no
-    // cell -- stated as zero rather than left to the host-exact identity below it, which is true of an
-    // empty host and of a fully-populated one alike.
     && roster_slots_on(host: operator_host_srv3) == 0
     && length(xs: fabric_cell_desired_members(host: operator_host_srv3)) == 0
     && roster_slots_on(host: operator_host_srv4) == 0
@@ -326,9 +235,6 @@ test fn witness_fabric_cell_desired_population_is_host_exact() -> Bool {
     && length(xs: fabric_cell_desired_members(host: operator_host_srv2)) == 0
 }
 
-// MEMBER KEYS ARE DISTINCT PER ADDRESS. If two addresses collided the reconcile would see a
-// duplicate key and refuse the whole roster -- correct behaviour for a real collision, and a
-// self-inflicted outage if the key function is wrong.
 test fn witness_fabric_cell_member_keys_are_address_distinct() -> Bool {
   fabric_cell_member_key(member: desired_member(address: FabricCellRootAddress))
     == "srv3|srv3-06|cell-root"
@@ -366,18 +272,6 @@ test fn witness_fabric_cell_converged_readback_is_provisioned() -> Bool {
   verdict_is_provisioned(v: fabric_cell_substrate_verdict(readback: converged_readback()))
 }
 
-// A READBACK WITH NO OBSERVATIONS IS REFUSED, NOT PROVISIONED AND NOT UNPROVISIONED.
-//
-// THIS ROW ASSERTED THE WRONG ANSWER UNTIL review 55284's follow-up. It required Unprovisioned, on
-// the reasoning that holding no observations is a statement about our own evidence rather than the
-// host refusing to be read. That distinction is real, and it survives in the DISPOSITION where
-// AddressUnobserved and AddressUnreadable are separate arms with different remedies -- but it does
-// not belong in the verdict, because both are the same answer to the question the verdict asks: the
-// host was not read, so its state is unknown. Unprovisioned is a claim about a host nobody looked at.
-//
-// The consequence is the load-bearing half: an unobserved address now BLOCKS, so an empty readback
-// can no longer reach reconcile as FabricCellObservationAdmitted with an empty member list, which
-// would have planned three ADDs against a host nobody read.
 test fn witness_fabric_cell_empty_readback_is_observation_refused() -> Bool {
   verdict_is_observation_refused(
     v: fabric_cell_substrate_verdict(
@@ -406,10 +300,6 @@ fn disposition_is_present(d: FabricCellAddressDisposition) -> Bool {
   }
 }
 
-// THE DISCRIMINATING RED FOR THE FAIL-OPEN CLASS. A readback carrying BOTH an observed member and an
-// absent observation for one address is contradictory, and a fold that took the first match would
-// call it present -- the observed member is authored FIRST in this fixture precisely so that a
-// first-match implementation would go green here. The verdict must not be a function of list order.
 test fn witness_fabric_cell_contradiction_does_not_resolve_by_order() -> Bool {
   let contradicted = readback_plus(
     extra: AddressAbsent { slot: fixture_fabric_cell_slot(), address: FabricCellRootAddress }
@@ -423,9 +313,6 @@ test fn witness_fabric_cell_contradiction_does_not_resolve_by_order() -> Bool {
     && verdict_is_observation_refused(v: fabric_cell_substrate_verdict(readback: contradicted))
 }
 
-// AN UNREADABLE RESOURCE NEVER ARRIVES AS AN ABSENT ONE. This is the empty-observation narrow in its
-// most dangerous form: a probe that cannot read the cgroup returning nothing, and the reconcile
-// planning a full provision over a cell it could not see.
 test fn witness_fabric_cell_unreadable_address_refuses_rather_than_reading_as_absent() -> Bool {
   let refused = readback_plus(
     extra: AddressObservationRefused {
@@ -437,8 +324,6 @@ test fn witness_fabric_cell_unreadable_address_refuses_rather_than_reading_as_ab
   verdict_is_observation_refused(v: fabric_cell_substrate_verdict(readback: refused))
 }
 
-// A MISSING ADDRESS IS UNPROVISIONED AND NOT REFUSED -- absent and unreadable have different
-// remedies, and the verdict keeps them apart.
 test fn witness_fabric_cell_absent_address_is_unprovisioned_not_refused() -> Bool {
   let partial = FabricCellReadback {
     slot: fixture_fabric_cell_slot(),
@@ -451,9 +336,6 @@ test fn witness_fabric_cell_absent_address_is_unprovisioned_not_refused() -> Boo
   verdict_is_unprovisioned(v: fabric_cell_substrate_verdict(readback: partial))
 }
 
-// DRIFT IS UNPROVISIONED, NOT PROVISIONED. A present resource carrying the wrong value is the case a
-// presence-only check reports as converged, which is how a cell keeps the previous slot authority's
-// memory ceiling after the fleet row moves.
 test fn witness_fabric_cell_drifted_digest_is_unprovisioned() -> Bool {
   let drifted = FabricCellReadback {
     slot: fixture_fabric_cell_slot(),
@@ -474,17 +356,6 @@ test fn witness_fabric_cell_drifted_digest_is_unprovisioned() -> Bool {
 }
 
 
-// TWO ATTESTERS THAT DISAGREE ABOUT A DIGEST ARE A CONTRADICTION, NOT A PRESENT ADDRESS.
-//
-// THIS ROW EXISTS BECAUSE ITS ABSENCE HID A REAL DEFECT (review 55284). The contradiction row above
-// pairs an observation with an ABSENCE, and that case was always caught. The conflicting-POSITIVE
-// case had no row, and the fold took the first observed member and answered AddressPresent with its
-// digest -- order-dependent and fail-open, underneath an annotation asserting the opposite. It is
-// also the likelier readback of the two: a stale reader and a fresh one both see the resource and
-// disagree about its value.
-//
-// THE DESIRED MEMBER IS AUTHORED FIRST so that a first-match implementation returns the FAVOURABLE
-// reading and goes green; only a fold that compares every observation can go red here.
 test fn witness_fabric_cell_conflicting_positive_observations_contradict() -> Bool {
   let conflicting = FabricCellReadback {
     slot: fixture_fabric_cell_slot(),
@@ -510,9 +381,6 @@ test fn witness_fabric_cell_conflicting_positive_observations_contradict() -> Bo
     && verdict_is_observation_refused(v: fabric_cell_substrate_verdict(readback: conflicting))
 }
 
-// AGREEING DUPLICATE OBSERVATIONS ARE NOT A CONTRADICTION. Without this control the fix above could
-// be "any second observation contradicts", which would refuse every readback taken by two attesters
-// that agree -- turning a redundant probe into an outage.
 test fn witness_fabric_cell_agreeing_duplicate_observations_are_present() -> Bool {
   let duplicated = FabricCellReadback {
     slot: fixture_fabric_cell_slot(),
@@ -528,21 +396,6 @@ test fn witness_fabric_cell_agreeing_duplicate_observations_are_present() -> Boo
 }
 
 
-// COMPLETENESS IS DECIDED AGAINST THE SLOT AUTHORITY, NOT AGAINST WHAT THE CALLER SUPPLIED, and
-// this row is what makes that a measured fact rather than a claim about the fold's shape. The host
-// readback below carries a COMPLETE, fully-converged readback -- for a slot that is not a declared
-// fabric member of this host. The expected subject srv3-06 therefore has no readback at all, folds
-// to AddressUnobserved, and the population must refuse.
-//
-// If the fold trusted the supplied list it would see one complete cell readback, find nothing
-// blocked, and answer PopulationObserved -- with the real cell silently missing from the member
-// list, which reconcile would then plan as three additions against a host nobody read. That is the
-// exact failure the host-grain cut exists to close, and it is authorable today precisely because
-// the supplied slot need not be a declared one.
-//
-// The two-declared-cells case, where one cell is read and the other is not, is the next row: the
-// expected roster is supplied at the kernel's interface, so it no longer waits on the live authority
-// declaring a second slot on one host.
 test fn witness_fabric_cell_unread_expected_cell_refuses_despite_a_complete_foreign_readback() -> Bool {
   let foreign_slot = RunnerSlotIdentity { host: operator_host_srv3, slot_index: 99 }
   let foreign_readback = FabricCellReadback {
@@ -564,8 +417,6 @@ test fn witness_fabric_cell_unread_expected_cell_refuses_despite_a_complete_fore
   })
 }
 
-// TWO EXPECTED CELLS, ONE READ: the unread one blocks, and the same readback against a one-cell
-// roster does not -- so the refusal is the unread expected cell and nothing else in the readback.
 test fn witness_fabric_cell_one_of_two_expected_cells_unread_refuses() -> Bool {
   let second = slot_on(host: operator_host_srv3, slot_index: 7)
   let expected = [fixture_fabric_cell_slot(), second]
@@ -592,46 +443,15 @@ fn decision_denial_reasons(p: FabricCellObservationDecision) -> List<String> {
 }
 
 
-// A HOST THAT EXPECTS NO FABRIC CELLS IS NOT APPLICABLE, AND ONE THAT DOES IS DENIED BY NAME. The
-// host with none is srv2 (its width is a typed refusal); this row named srv4 until #11625 gave srv4
-// two fabric slots, and the row asserts the roster fact before relying on it. The
-// constructor this replaces answered both with an OBSERVED population -- srv4 got observed-empty,
-// which reads downstream as "this host was read and holds nothing", a claim nobody made, and srv3
-// got a refusal assembled from placeholder dispositions, which reads as three specific resources
-// having been found unreadable when in fact nothing was read at all.
-//
-// Both halves are asserted because each is a different lie the old shape told. srv4 must not claim
-// an observation; srv3 must not claim three findings. The srv3 denial now carries exactly one
-// reason and it names itself -- observer-unavailable -- so a reader can tell "nobody looked" from
-// "we looked and three addresses would not read", which are different states with different
-// remedies and were previously the same value.
 test fn witness_fabric_cell_unobserved_names_not_applicable_and_unavailable_separately() -> Bool {
-  // A host with nothing to observe is not-applicable; a host that HAS members whose observer did not
-  // answer is denied. The unavailable arm has to be read on a host with members, or the two arms collapse
-  // into one and the row passes on an empty fleet.
   roster_slots_on(host: operator_host_srv2) == 0
     && decision_is_not_applicable(p: fabric_cell_observation_unobserved(host: operator_host_srv2))
     && decision_denial_reasons(p: fabric_cell_observation_unobserved(host: operator_host_srv1))
       == ["observer-unavailable|srv1"]
-    // srv3 and srv4 joined the not-applicable arm when the ruling returned their slots: they declare no
-    // member, so there is no cell of theirs an observer could fail to answer for.
     && decision_is_not_applicable(p: fabric_cell_observation_unobserved(host: operator_host_srv3))
     && decision_is_not_applicable(p: fabric_cell_observation_unobserved(host: operator_host_srv4))
 }
 
-// TWO READBACKS FOR ONE SLOT ARE BOTH EXAMINED, and before this row the LAST one silently won. That
-// is the favourable-reading-by-position hazard the address-level evidence fold exists to eliminate,
-// reintroduced one level above where that fold could see it -- it only ever received the surviving
-// readback, so every address-level contradiction row passed while the hazard sat upstream of them.
-//
-// The pair below is authored so that discarding EITHER entry yields a green answer, which is what
-// makes the row discriminating rather than decorative: the converged readback alone is Provisioned,
-// and the drifted readback alone is Unprovisioned. Only merging both puts two disagreeing positive
-// observations in front of the evidence fold, where the join answers Contradicted -- and refusal,
-// not a plan, is what a cell with two irreconcilable readings deserves.
-//
-// AND IT IS ASSERTED IN BOTH ORDERS, because a last-wins implementation is green in one of them by
-// construction. A single-order row would have passed against exactly the code this fixes.
 fn drifted_root_readback() -> FabricCellReadback {
   FabricCellReadback {
     slot: fixture_fabric_cell_slot(),
@@ -658,28 +478,6 @@ test fn witness_fabric_cell_duplicate_slot_readbacks_merge_rather_than_last_wins
 }
 
 
-// ---------------------------------------------------------------------------------------------
-// MEMBERS_OWNED CANNOT CURRENTLY REFUSE, AND THAT IS THE POINT OF THIS WITNESS.
-//
-// fabric_cell_member_ownership derives ownership by building FabricCellSlotScope from the member's
-// own slot, and fabric_cell_subject_ownership answers Owned for every slot scope. A member carries
-// only a slot, so the Ensured arm is unreachable from a member and the Absent arm is never
-// constructed. members_owned therefore returns true for every input -- including the empty list,
-// where its fold seeds true and nothing can lower it.
-//
-// This is recorded as executing evidence rather than prose because a consumer reads members_owned
-// as a SAFETY PREDICATE: gunbc.runner.runner_jit_mint refuses to mint a runner credential for a cell that
-// is not owned, and that refusal is real in the arm that receives the Bool while the Bool that
-// reaches it cannot presently be false. The guard that actually rejects a malformed cell today is
-// fabric_cell_shape's Incomplete arm, which runs BEFORE ownership is consulted -- a different
-// authority than the one the refusal names.
-//
-// So this is a decoration in gunbc.design_argument::guarantee_ladder's sense, and the honest rung for cell-ownership refusal is
-// therefore NOT structural: it is a wall whose RED is unauthorable on the production path. These
-// assertions pin the current behavior so the day ownership becomes variable -- a member scoped to a
-// host, a readback that can answer Absent -- this witness goes RED and the consumer's refusal has
-// to be re-examined rather than silently starting to fire.
-
 fn ownership_probe_member(address: FabricCellResourceAddress) -> FabricCellMember {
   FabricCellMember {
     slot: fixture_fabric_cell_slot(),
@@ -695,14 +493,10 @@ test fn a_member_ownership_readback_is_always_present_and_owned() -> Bool {
   }
 }
 
-// THE EMPTY LIST IS "OWNED". A fold seeded true over no members cannot answer false, so a caller
-// that reached members_owned with an empty cell would be told the cell is owned.
 test fn members_owned_answers_true_for_an_empty_cell() -> Bool {
   members_owned(members: [])
 }
 
-// AND IT ANSWERS TRUE FOR A POPULATED CELL, which together with the empty case is the whole range:
-// there is no input in the current model for which this predicate is false.
 test fn members_owned_answers_true_for_every_populated_cell() -> Bool {
   members_owned(members: [ownership_probe_member(address: FabricCellResourceBoundaryAddress)])
     && members_owned(members: [
@@ -773,14 +567,6 @@ test fn witness_drifted_quota_standing_is_not_converged() -> Bool {
   )
 }
 
-// A HOST THAT PRINTS `infinity` IS SATISFIED UNDER THE UNBOUNDED ROW, THROUGH THE PARSER. The
-// observed side never sees the desired row: it reads CPUQuotaPerSecUSec, parses it, and supplies
-// the identity, so this drives the observed value through parse_systemd_cpu_quota_per_sec_show
-// exactly as fabric_cell_boundary_address_probe does. RED: a desired digest that spelled unbounded
-// as a literal beside the parser's ("" or "unbounded") reads every live cell as drifted; the drift
-// test above is the other half -- a host that reports a one-thread quota against the same row is
-// reported as drift, which is the throttle the 2026-09-19 ruling forbids being made VISIBLE; its
-// repair on an existing cell is explicitly blocked (gunbc.fabric.fabric_cell_effect, review F-R1).
 test fn witness_an_unbounded_host_quota_is_satisfied_under_the_unbounded_row() -> Bool {
   match systemd_cpu_quota_per_sec_identity(q: parse_systemd_cpu_quota_per_sec_show(raw: "infinity")) {
     Absent => false

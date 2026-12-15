@@ -46,13 +46,6 @@ import test.claim.fabric.provider_use_fixture {
 }
 import extdeps.currency.currency { Usd, Eur, CurrencyCode, currency_code_eq }
 
-// ── A TURN IS PLACED AS ONE WORK AND ONE DEMAND ──
-//
-// The harness builds the turn's subject once at harness_bind_seat. These witnesses pin the subject,
-// the factored work and demand, and the placement duration. The rented-replica offer and its
-// provider-use admission are a declared frontier (gunbc.design_argument::consumption) owned by the warm-trace vertical: no
-// witness here claims an admitted candidate, because none can be produced until that offer exists.
-
 fn t_buy() -> BuyTerms {
   BuyTerms {
     budget_account: "witness",
@@ -81,8 +74,6 @@ fn t_subject(prompt: String, attempt: String) -> HarnessTurnSubject {
 
 
 
-// THE SUBJECT IS THE REQUEST'S. Its Work is serving_turn_work over the normalized request and the same
-// requirements select_supply ranks against, and its Demand is the caller's attempt.
 test fn the_turn_subject_is_the_offered_service_work_and_the_attempt_demand() -> Bool {
   let request = harness_turn_request(shape: OpenAiChatCompletionsShape, requirement: AnyAdmittedModel, inputs: ["witness", "p"])
   let subject = harness_turn_subject(request: request, attempt: "a-1" as NonEmptyStr, admission: t_admission(objective: debt_payoff_objective))
@@ -95,7 +86,6 @@ test fn the_turn_subject_is_the_offered_service_work_and_the_attempt_demand() ->
     })
 }
 
-// RED: TWO ATTEMPTS OF ONE REQUEST ARE ONE WORK AND TWO DEMANDS; A DIFFERENT PROMPT IS DIFFERENT WORK.
 test fn attempts_share_work_and_prompts_do_not() -> Bool {
   let a1 = t_subject(prompt: "p", attempt: "a-1")
   let a2 = t_subject(prompt: "p", attempt: "a-2")
@@ -105,9 +95,6 @@ test fn attempts_share_work_and_prompts_do_not() -> Bool {
     && (a1.work.id.key as String) != (other.work.id.key as String)
 }
 
-// RED: THE INPUT IDENTITY IS INJECTIVE IN THE LIST. A separator inside one input, an input split
-// in two, and an empty input each name a different turn; a delimited join would fold the first
-// two together.
 fn t_inputs_identity(inputs: List<String>) -> String {
   harness_turn_request(shape: OpenAiChatCompletionsShape, requirement: AnyAdmittedModel, inputs: inputs).inputs as String
 }
@@ -119,10 +106,6 @@ test fn the_inputs_identity_does_not_collapse_on_a_separator() -> Bool {
     && t_inputs_identity(inputs: ["a", "b"]) == t_inputs_identity(inputs: ["a", "b"])
 }
 
-// RED: THE NORMALIZED MODEL REQUEST IS THE WORK. A worker's rendered system prompt depends on the
-// worktree it names, so two turns on one brief with different worktrees are different Work; one
-// rendered request placed twice is one Work and two Demands; and the model requirement is request
-// identity, so an exact-unit turn on the same request is a third Work.
 fn t_worker_subject(worktree: String, attempt: String) -> HarnessTurnSubject {
   let prompt = harness_worker_system_prompt_at(worktree: worktree)
   harness_turn_subject(
@@ -153,18 +136,12 @@ test fn the_rendered_request_is_the_work_and_the_attempt_is_the_demand() -> Bool
     && (exact.work.requirements.capabilities as String) == (any.work.requirements.capabilities as String)
 }
 
-// RED: THE WIRE SHAPE IS THE INTERFACE, so one prompt spoken over two interfaces is two Works.
 test fn the_wire_shape_is_the_interface() -> Bool {
   let openai = harness_turn_subject(request: harness_turn_request(shape: OpenAiChatCompletionsShape, requirement: AnyAdmittedModel, inputs: ["witness", "p"]), attempt: "a-1" as NonEmptyStr, admission: t_admission(objective: debt_payoff_objective))
   let anthropic = harness_turn_subject(request: harness_turn_request(shape: AnthropicMessagesShape, requirement: AnyAdmittedModel, inputs: ["witness", "p"]), attempt: "a-1" as NonEmptyStr, admission: t_admission(objective: debt_payoff_objective))
   (openai.work.id.key as String) != (anthropic.work.id.key as String)
 }
 
-// THE PLACEMENT DURATION CARRIES THE POLICY SECONDS AS A Second. harness_placement_round once handed
-// EstimatedGrantDuration.seconds a bare Nat where a Second belongs; no claim had priced a bound
-// candidate, and the first live dispatch that did (2026-09-20) died in select_supply at second_count
-// ("cannot access field 'count' on Int"). The constructor is shared with the production fold, so this
-// row reads back exactly the duration that fold builds; under the old inline shape it errors.
 test fn the_placement_duration_carries_the_policy_seconds_as_a_second() -> Bool {
   match harness_placement_grant_duration(policy: harness_seat_policy) {
     EstimatedGrantDuration { seconds: sc } => second_count(s: sc) == harness_seat_policy.maximum_duration_seconds
@@ -177,8 +154,6 @@ fn delay_micros(admission: AdmissionTerms) -> Int {
   money_rate_micros(q: harness_priced_selection_inputs(admission: admission).delay_valuation) as Int
 }
 
-// RED: a selector that ignores the demand and always reads latency_sensitive_objective returns
-// the same delay for both profiles. The wall is harness_priced_selection_inputs.
 fn red_hardcoded_latency_delay(_admission: AdmissionTerms) -> Int {
   money_rate_micros(q: demand_delay_valuation(terms: t_admission(objective: latency_sensitive_objective))) as Int
 }

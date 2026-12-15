@@ -8,37 +8,6 @@ import std.realization_schedule { ScheduleWitnessEntry }
 import v2.compiler.self_host.wet_receipt_enrollment { falsifier_self_host_wet_template_entries }
 import std.dissolution { DissolutionCondition }
 
-// Kernel-D Stage 3 (session loyal-raven-94, 2026-07-24): a typed, counted roster over the
-// emit_host_*/rust_*_equals_eval witness families tracking NATIVE-EVAL CONSTRUCT COVERAGE — each
-// row is exactly one of SelfEmittedNative (a real ingest to emit to compile to run witness exists
-// and its body is decoded stdout, eval() never called) or InterpreterRetained (the family's
-// coverage witness is an equals_eval AGREEMENT test — it calls v1_interpreter eval() as one of its
-// two legs, so the construct is not yet proven native standalone). This is a DIFFERENT authority
-// from v2.compiler.self_host.native_routing_frontier (that frontier tracks CI EXECUTION ROUTING
-// COST for agreement legs that already run native in the floor — a family can be
-// InterpretedRetained there for cost reasons while its underlying construct is already
-// SelfEmittedNative here, or vice versa) and from v2.compiler.self_host.seed_retention_frontier
-// (that frontier tracks which .rs FILES OF THE SEED CRATE never enter the required-regen comparison
-// and why, a meta-level fact about the host pipeline's own source, not about witness bodies). The
-// third sibling was named here as v2.compiler.self_host.frontier until 2026-08-24; that module was
-// deleted and its roster with it, so the citation named nothing — corrected when the seed-retention
-// axis it was pointing at got a real carrier. Reused shape (gunbc.design_argument::minimize_redundancy, horizontal):
-// DeclarationRef subject + disposition enum with reason/dissolve_on + count-based census, the same
-// pattern as both siblings.
-
-// TWO AXES, do not conflate (parent-directed 2026-07-24): axis (a) witness-body-runs-native — does
-// the construct's OWN discriminating test execute compiled-native code and read a real
-// stdout/side-effect, never calling eval()? This frontier answers axis (a) only. Axis (b) — does
-// the .dag HOST/COMPILER PIPELINE itself (ingest, infer, emit, the tooling that produces the
-// witness) run as emitted-native code rather than the interpreted v1 seed? — is the Gate-1
-// self-host-frontier lane, never claimed by a row here. That lane's carrier was
-// v2.compiler.self_host.frontier, deleted 2026-08-17 (39859f15b7) with its 27-row roster; the axis
-// it named has no single carrier today, and the nearest live one is
-// v2.compiler.self_host.seed_retention_frontier, which answers the narrower file-grain question of
-// which seed sources the emitter never reaches at all. A SelfEmittedNative row here says only: this
-// CONSTRUCT's behavior has been proven native-executed at least once, by a real compile+run
-// witness; it says nothing about which engine compiled or ran the compiler itself.
-
 type EmitCoverageDisposition
   = SelfEmittedNative { backing_entry: String, backing_function: String }
   | InterpreterRetained { reason: String, dissolution: DissolutionCondition }
@@ -58,33 +27,6 @@ fn coverage_subject(module_path: String, decl_name: String) -> DeclarationRef {
   }
 }
 
-// ALL FIFTEEN roster rows are SelfEmittedNative as of 2026-09-08 — the InterpreterRetained
-// population is zero and the retained_via_eval_agreement row constructor was deleted with the last
-// flip (gunbc.design_argument::consumption: a constructor no row consumes is dead data; the InterpreterRetained
-// VARIANT stays as the disposition authority's other state, matched by coverage_row_is_native).
-// Each promotion landed on a native-only verdict arm (positive + wrong-octet broken control) in
-// the already file-grain-enrolled native-only verdict entry, so each backing citation is enrolled
-// by construction (coverage_row_backing_is_enrolled): the add family row (first element, backing
-// emit_host_native_only_add_holds), the complement family row (backing
-// emit_host_native_only_complement_holds, run through the logic family crate per the
-// witness_family_build_grain_ruling), the field_access family row (backing
-// emit_host_native_only_field_access_holds, octet 9 pinned against the family one-build cache),
-// the three match_loop_fold family rows (match, loop, fold_closure — backing
-// emit_host_native_only_{match,loop,fold_closure}_holds, run through the three-member family crate
-// per the witness_family_build_grain_ruling, octet lists pinned against the family one-build
-// cache), the meet_join family row (backing emit_host_native_only_meet_holds — the arm split
-// one-member-per-claim under the floor's 500ms claim ceiling, so emit_host_native_only_join_holds
-// carries the family's other half, run through the logic family crate it shares with complement,
-// octets meet=1 join=1 pinned against the family one-build cache), the variant_construct family row (backing
-// emit_host_native_only_variant_construct_holds, octet 9 pinned against the family one-build
-// cache), the two host-effect transport rows (filesystem_read, shell_exec_run — backing
-// emit_host_native_only_{filesystem_read,shell_exec_run}_holds, literal octets grounded by the
-// families' own enrolled fixture pins, run through the families' fixed witness workspaces), and
-// the four emit-path rows (module, produced_module, call, record_construct — backing
-// emit_host_native_only_{module,produced_module,call,record_construct}_holds, octets 5/5/7/9
-// pinned against the equals_eval pairs' own oracle legs, run under per-family fixed workspace
-// roots with realization-digest content-safety). Each family's equals_eval agreement pair stays
-// enrolled as its program-side discrimination leg.
 data emit_coverage_frontier_roster: List<EmitCoverageFrontierRow> = [
   EmitCoverageFrontierRow {
     subject: coverage_subject(
@@ -327,22 +269,11 @@ fn coverage_frontier_row_for_subject(subject: DeclarationRef) -> List<EmitCovera
   )
 }
 
-// U3 file-grain enrollment uses function: "" to mean every test decl in the entry — the same
-// sentinel admission expands. Exact-name match alone would refuse a backed SelfEmittedNative row
-// whose wet roster flipped to file-grain (#7273).
-
 fn schedule_entry_matches(entry: ScheduleWitnessEntry, backing_entry: String, backing_function: String) -> Bool {
   (entry.entry == backing_entry) && (
     (entry.function == backing_function) || (entry.function == "")
   )
 }
-
-// Construction, not a vibe check (gunbc.design_argument::fail_closed): a SelfEmittedNative claim is only as good as
-// its citation. coverage_row_backing_is_enrolled cross-references the row's
-// backing_entry/backing_function against falsifier_self_host_wet_template_entries — the SAME
-// enrolled-offline-witness roster wet_receipt_enrollment.dag already gates. A row claiming
-// SelfEmittedNative whose backing citation is not enrolled there is unbacked and the check returns
-// false; this is the discriminating oracle behind the RED probe in emit_coverage_frontier.dag.
 
 fn coverage_row_backing_is_enrolled(row: EmitCoverageFrontierRow) -> Bool {
   match row.disposition {

@@ -90,8 +90,6 @@ fn below(v: Nat?, lo: Nat) -> Bool {
   match v { Present { value: x } => x < lo, none => false }
 }
 
-// THE CATALOG AXIS: the H200 NVL has no FP4 tensor path (absence is the fact, not zero), the B200 and
-// Max-Q carry one, and every throughput figure is typed TranscribedUncited until a datasheet is read.
 test fn w_h200_has_no_fp4_row_and_b200_and_maxq_do() -> Bool {
   (match gpu_dense_tensor_throughput(row: nvidia_h200_nvl_catalog, datatype: TensorFp4) { Present { value: _ } => false, none => true })
     && (match gpu_dense_tensor_throughput(row: nvidia_h200_nvl_catalog, datatype: TensorBf16) { Present { value: _ } => true, none => false })
@@ -111,7 +109,6 @@ test fn w_b200_catalog_carries_no_bandwidth_so_the_card_needs_an_operator_figure
     && (match gpu_catalog_bandwidth_count(row: nvidia_h200_nvl_catalog) { Present { value: b } => b == 4800000000000, none => false })
 }
 
-// THE MODEL: derived figures follow from the config fields.
 test fn w_model_derivations_follow_the_config() -> Bool {
   let a = qwen3_8_flash_next_architecture
   a.gdn_layers + a.qsa_layers == a.layer_count
@@ -122,7 +119,6 @@ test fn w_model_derivations_follow_the_config() -> Bool {
     && flash_next_routed_expert_parameters(arch: a) < a.total_parameters
 }
 
-// THE RECEIPT: calibration derived from it, not typed beside it.
 test fn w_maxq_receipt_reproduces_the_registered_workload() -> Bool {
   let r = flash_next_maxq_run_2026_10_21
   between_bytes(maxq_kv_bytes_per_token(receipt: r), 19500, 20100)
@@ -132,8 +128,6 @@ test fn w_maxq_receipt_reproduces_the_registered_workload() -> Bool {
     && (token_count_value(t: r.prompt_local_compute_tokens) + token_count_value(t: r.prompt_gpu_prefix_hit_tokens) + token_count_value(t: r.prompt_lmcache_external_tokens)) > token_count_value(t: r.prompt_tokens)
 }
 
-// THE IMAGE: FP8 main KV is b12x-only, so the other two arches get BF16 width; B200's native FP4 is
-// conditional on a JIT compile; an arch with no row is absent, never NotBuilt.
 test fn w_image_observations_set_kv_width_per_arch() -> Bool {
   between_bytes(image_main_kv_element_bytes(rows: flash_next_image_observations, arch: Sm120), 1, 1)
     && between_bytes(image_main_kv_element_bytes(rows: flash_next_image_observations, arch: Sm90), 2, 2)
@@ -145,9 +139,6 @@ test fn w_image_observations_set_kv_width_per_arch() -> Bool {
     && (match image_capability_availability(rows: [], arch: Sm90, capability: Nvfp4PleTable) { Present { value: _ } => false, none => true })
 }
 
-// P1 ON THE REGISTERED ARITHMETIC lands inside the registered intervals; on the path the image can run
-// (BF16 main KV) it lands BELOW them. The second half is the finding the operator asked to see reported,
-// and it is asserted so that a change that silently re-calibrates the width goes red.
 test fn w_p1_registered_basis_inside_and_image_path_below() -> Bool {
   match flash_next_h200_card {
     Present { value: h } => match flash_next_b200_fp4_card {
@@ -169,9 +160,6 @@ test fn w_p1_registered_basis_inside_and_image_path_below() -> Bool {
   }
 }
 
-// P4 CEILING: with the transcribed specs the H200's BF16 compute roof is below the Max-Q's FP4 roof at a
-// 6k chunk, so the registered 1.3-2.5x needs the Max-Q far below its own roof -- a finding, asserted red
-// on a ceiling that rises. The B200 on FP4 is reachable; the B200 on the Marlin fallback is not.
 test fn w_p4_ceiling_discriminates_h200_and_b200_paths() -> Bool {
   match flash_next_maxq_card {
     Present { value: m } => match flash_next_h200_card {
@@ -197,11 +185,6 @@ test fn w_p4_ceiling_discriminates_h200_and_b200_paths() -> Bool {
   }
 }
 
-// P3 CEILING: both decode floors divide the same mandatory bytes, so the ceiling is the bandwidth ratio (2.68x H200,
-// 4.46x B200 on the operator figure), and both registered P3 intervals sit under it. The ceiling carries the standing
-// of the BANDWIDTH it divided by, not the tensor-throughput standing (review 5641830716): the H200's bandwidth is
-// CitedToAuthority where its BF16 rate is TranscribedUncited, which is what makes the first assertion discriminate,
-// and the B200's is the operator figure's own TranscribedUncited.
 fn standing_is_cited(s: CitedFigureStanding) -> Bool {
   match s { CitedToAuthority { authority: _ } => true, TranscribedUncited { read_obligation: _ } => false, ObservedByReceipt { observed: _ } => false }
 }
@@ -243,8 +226,6 @@ test fn w_p3_ceiling_is_the_bandwidth_ratio_and_carries_the_bandwidth_standing()
   }
 }
 
-// THE FLOOR'S WORK IS MANDATORY: ten routed experts and the shared expert per layer, at 9/16 byte per parameter, and two
-// operations per parameter of the same experts; neither moves with rows or context (they are not functions of them).
 test fn w_mandatory_step_work_follows_the_config() -> Bool {
   let a = qwen3_8_flash_next_architecture
   byte_size_count(b: expert_bytes(arch: a)) == 2764800
@@ -253,9 +234,6 @@ test fn w_mandatory_step_work_follows_the_config() -> Bool {
     && mandatory_operations_per_token(arch: a) < 2 * a.active_parameters_per_token
 }
 
-// A CATALOG BANDWIDTH IS READ WITH ITS CITATION. The Max-Q and H200 rows cite memory_bandwidth; the B200 row has none, so its
-// card reads the override and its standing. RED: a row that carries a bandwidth its citations do not ground is absent, and a
-// card on it does NOT fall back to an override (the uncited figure is neither read as cited nor silently replaced).
 fn uncited_bandwidth_row(r: GpuDeviceCatalogRow) -> GpuDeviceCatalogRow {
   GpuDeviceCatalogRow { vendor: r.vendor, model: r.model, microarchitecture: r.microarchitecture, execution_lane_count: r.execution_lane_count, memory: r.memory, memory_bandwidth: r.memory_bandwidth, boost_clock: r.boost_clock, compute_capability: r.compute_capability, supported_runtimes: r.supported_runtimes, sm_cache: r.sm_cache, sm_cache_citations: r.sm_cache_citations, figure_citations: [], dense_tensor_throughput: r.dense_tensor_throughput }
 }
@@ -280,8 +258,6 @@ test fn w_p5_composition_is_parity_at_parity_and_monotone() -> Bool {
     && (match p5_composed_permille(receipt: r, r3: permille(count: 0), r4: permille(count: 1000)) { Present { value: _ } => false, none => true })
 }
 
-// THE JOIN: empty readings are NotMeasured (never a pass); one reading is placed against the registered
-// interval; two for one (id, card) refuse.
 test fn w_prediction_join_scores_one_reading_and_refuses_none_and_two() -> Bool {
   match row_for(id: P3DecodeSpeedup, card: H200Nvl) {
     Present { value: row } =>
@@ -312,8 +288,6 @@ test fn w_declared_frontiers_are_open() -> Bool {
     && !dissolution_is_bound(condition: flash_next_measured_readings_frontier)
 }
 
-// The capacity math consumes the driver-reported memory, not the vendor figure: H200 NVL is 141 GB decimal in the
-// catalog and 143,771 MiB on the card.
 test fn w_observed_memory_is_consumed_not_vendor_figure() -> Bool {
   byte_size_count(b: nvidia_h200_nvl_catalog.memory.capacity) == 141000000000
     && byte_size_count(b: observed_memory_bytes(o: h200_nvl_observed_memory)) == 143771 * 1048576
@@ -329,7 +303,6 @@ fn card_memory_is(card: RooflineCard?, bytes: ByteSize) -> Bool {
   }
 }
 
-// Unsupported paths are Refused or Unobserved, never zero; variants never compare equal across stacks.
 test fn w_variants_are_distinct_and_unsupported_paths_are_not_zero() -> Bool {
   !serving_variant_eq(a: H200ObservedCurrentStack, b: B200ObservedCurrentStack)
     && !serving_variant_eq(a: B200ObservedCurrentStack, b: B200PredictedNativeStack)
@@ -366,10 +339,6 @@ fn status_is_hypothesis(s: VariantStatus?) -> Bool {
   match s { Present { value: VariantHypothesis { basis: _ } } => true, _ => false }
 }
 
-// A STATUS AGREES WITH THE READINGS IT INDEXES (review 5641830716): a variant with a CellMeasured matrix cell or an upstream
-// run observation is not Planned, Unobserved or Hypothesis, and a PartiallyObserved variant has at least one such reading.
-// Named members pin the arms the fold could otherwise ratify by classifier: both upstream 0.32.0 variants have readings and
-// are PartiallyObserved; the predicted native stack has none.
 fn variant_has_readings(v: ServingVariant) -> Bool {
   count(flash_next_quant_matrix |> filter(r => serving_variant_eq(a: r.variant, b: v) && (match r.outcome { CellMeasured { weights_bytes: _, kv_bytes: _, kv_tokens: _, gpu_memory_utilization: _, throughput: _ } => true, _ => false }))) > 0
     || count(upstream_v032_run_observations |> filter(o => serving_variant_eq(a: o.variant, b: v))) > 0
@@ -395,11 +364,6 @@ test fn w_variant_status_agrees_with_the_readings_it_indexes() -> Bool {
     && !status_agrees_with_readings(r: VariantRow { variant: B200PredictedNativeStack, status: VariantPartiallyObserved { observations_ref: "fixture" as NonEmptyStr, receipt_fields_unrecorded: [] } })
 }
 
-// ZERO WIDTHS AND ZERO DENOMINATORS REFUSE FOR THEIR OWN CAUSE, before any arithmetic (review 5641830716). A ServingTopology
-// width is a PositiveMeasureCount, so a zero TP or DP has no constructor; a width read as a natural enters only through
-// serving_topology_from_widths, which names the zero width. A measured cell with zero KV tokens refuses before the per-token
-// division; a budget whose per-token terms are all zero refuses before the per-rank division. Each red names a different
-// cause, and each sits beside a positive control on the same route.
 data zero_kv_token_cell: CellOutcome = CellMeasured { weights_bytes: Present { value: byte_size(count: 80000000000) }, kv_bytes: Present { value: byte_size(count: 80000000000) }, kv_tokens: Present { value: 0 }, gpu_memory_utilization: basis_point(count: 9000), throughput: [] }
 
 data zero_per_token_budget: CardBudget = CardBudget { memory_bytes: byte_size(count: 100000000000), utilization: basis_point(count: 9000), weights_bytes: byte_size(count: 40000000000), overhead_bytes: byte_size(count: 1000000000), full_attention_bytes_per_token: byte_size(count: 0), indexer_bytes_per_token: byte_size(count: 0), gdn_amortized_bytes_per_token: byte_size(count: 0) }
@@ -443,15 +407,12 @@ test fn w_zero_widths_and_zero_denominators_refuse_for_their_own_cause() -> Bool
   zero_tp && zero_dp && zero_both_names_tp && widths_positive && zero_kv_tokens && incomplete && unmeasured && measured_positive && zero_rank_bytes && weights_do_not_fit && sharded_fits
 }
 
-// KV arithmetic fills two of the six capacity quantities and leaves the SLO-bound ones absent, not zero.
 test fn w_kv_arithmetic_leaves_slo_bound_capacity_absent() -> Bool {
   let c = kv_arithmetic_capacity(retained_tokens: 1700000, max_context_tokens: 262144)
   match c.gpu_resident_warm_sessions_at_slo { none => true, Present { value: _ } => false }
     && match c.aggregate_retained_tokens { Present { value: v } => v == 1700000, none => false }
 }
 
-// Raw matrix: measured cells keep their numbers, BF16 weights are refused on every card with both byte counts, an
-// unrun cell is Unobserved, and the measured H200 cell keeps its token count.
 test fn w_quant_matrix_refuses_bf16_weights_and_never_zeroes_unrun_cells() -> Bool {
   let fp8 = QuantCell { weights: WeightNvfp4LilQad, kv: KvFp8 }
   let bf16w = QuantCell { weights: WeightBf16, kv: KvFp8 }
@@ -478,16 +439,12 @@ test fn w_quant_matrix_refuses_bf16_weights_and_never_zeroes_unrun_cells() -> Bo
     && byte_size_count(b: fp8_checkpoint_safetensors_bytes) == 17280 * 1073741824 / 100
 }
 
-// A throughput row without an admitted warm standing, or one over capacity, is not scoreable.
 test fn w_warm_throughput_scoreable_only_under_warm_valid() -> Bool {
   !throughput_scoreable(a: WarmNotYetAdmitted { trigger: bench_v2_records_trigger })
     && !throughput_scoreable(a: WarmAdmissionStanding { standing: WarmOverCapacity { working_set_tokens: token_count(count: 10), measured_kv_tokens: token_count(count: 5) } })
     && throughput_scoreable(a: WarmAdmissionStanding { standing: WarmValid { working_set_tokens: token_count(count: 5), measured_kv_tokens: token_count(count: 10) } })
 }
 
-// DP8 holds eight weight copies and TP8 one. Per-rank pool grows with TP (weights shard) while full-attention KV per
-// rank stops shrinking at TP2, so capacity still rises past TP2, less than proportionally; a larger indexer share
-// (replicated at every TP>1) lowers the gain.
 test fn w_topology_dp_replicates_weights_and_tp_capacity_rises_past_tp2() -> Bool {
   let cell = quant_matrix_outcome(rows: flash_next_quant_matrix, v: B200UpstreamV032, c: QuantCell { weights: WeightNvfp4LilQad, kv: KvFp8 })
   match cell {
@@ -524,8 +481,6 @@ test fn w_topology_dp_replicates_weights_and_tp_capacity_rises_past_tp2() -> Boo
   && topology_host_ngram_copies(t: ServingTopology { tensor_parallel: width_one, data_parallel: width_eight, expert_parallel: false }, shared_copy: true) == 1
 }
 
-// The recipe's ~900 tok/s @16 reading is not contradicted or confirmed by the production receipt: it ran at ~3.2 mean decode
-// concurrency and ~227 tok/s lifetime generation, so only a row at 16 can supersede the reading.
 test fn w_recipe_throughput_reading_is_not_superseded_by_a_rate_at_another_concurrency() -> Bool {
   match flash_next_recipe_throughput_verdict {
     ReceiptConcurrencyBelowReading { receipt_mean_decode_concurrency: m, reading_concurrency: c, receipt_tokens_per_second: d, reading_tokens_per_second: t } =>
@@ -535,13 +490,6 @@ test fn w_recipe_throughput_reading_is_not_superseded_by_a_rate_at_another_concu
   }
 }
 
-// Review 84973 (the milli/deci value audit, run on VALUES not just types): the MaxQ matrix cell
-// and the production run receipt are two records of the same physical run, so the cell's printed
-// centi-GiB figures — now ByteSize — must land inside the receipt's MiB print precision. The cell
-// says 7186 centi-GiB of weights; the receipt scrape logged 73585 MiB; 7186*GiB/100 = 77159087472
-// and 73585*MiB = 77159464960, differing by 0.00005% (the screenshot rounds to two GiB decimals).
-// The KV pool pins EXACTLY: both records say 773026 tokens, so a 100x scale error on either side
-// of this comparison fails the claim, which is what the milli-carrier audit asked for.
 test fn w_maxq_matrix_cell_pins_against_the_run_receipt() -> Bool {
   let r = flash_next_maxq_run_2026_10_21
   match quant_matrix_outcome(rows: flash_next_quant_matrix, v: Pro6000MaxQNative, c: QuantCell { weights: WeightNvfp4LilQad, kv: KvFp8 }) {
@@ -550,28 +498,20 @@ test fn w_maxq_matrix_cell_pins_against_the_run_receipt() -> Bool {
       let kv = byte_size_count(b: k)
       let receipt_weights = byte_size_count(b: r.weights_bytes)
       let receipt_kv = byte_size_count(b: r.kv_cache_bytes)
-      // weights agree within 1% (rounding of two independently printed figures)
       weights * 100 >= receipt_weights * 99 && weights * 100 <= receipt_weights * 101
-        // the KV pool is one fact recorded twice: exact, then 1% for the print scales involved
         && t == token_count_value(t: r.kv_cache_tokens)
         && kv * 100 >= receipt_kv * 99 && kv * 100 <= receipt_kv * 101
-        // the utilization the cell printed (96.00%) is the MaxQ operator's own figure
         && basis_point_count(bp: u) == 9600
     _ => false
   }
 }
 
-// s3c consumption: the current-stack KV capacity figure is a stated experiment fact, and this
-// claim is its executing route — a per-token figure carried on ByteSize with the operator's
-// utilization on BasisPoint, both read back through std.measure's own extractors.
 test fn w_current_stack_kv_figure_carries_its_units() -> Bool {
   let figure = current_stack_kv_figure(variant: Pro6000MaxQNative, tokens: 773026, utilization: basis_point(count: 9600))
   figure.value == 773026
     && basis_point_count(bp: figure.gpu_memory_utilization) == 9600
 }
 
-// Every relayed throughput level is unadmitted (none has passed gpu_bench_warm_run_admission), the preempting and collapsed
-// levels are flagged capacity-boundary evidence, and the B200 FP8-KV c1 rate is below BF16-KV (the FA2 fallback finding).
 data sweep_count_seed: Nat = 0
 
 fn matrix_level_count(rows: List<QuantMatrixRow>, boundary_only: Bool, scoreable_only: Bool) -> Nat {
@@ -648,5 +588,3 @@ test fn w_fork_rows_counts() -> Bool {
     && count(fork_prefill_readings) == 4
     && !dissolution_is_bound(condition: flash_next_maxq_fork_measurements_frontier)
 }
-
-

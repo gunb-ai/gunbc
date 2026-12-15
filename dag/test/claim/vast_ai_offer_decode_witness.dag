@@ -12,13 +12,6 @@ import test.fixture.rest_exchange_replay_probe
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A DECLARED ExactDecimal DECODES EXACTLY FROM THE WIRE NUMBER (gunbc.recurring_failure_mode
-// rest_response_declared_exact_decimal_decoded_as_float). The body is the shape of one offer a live
-// type=bid search answered from srv1 on 2026-10-18 (offer 44111199, an RTX PRO 6000 WS): money fields are
-// JSON numbers, storage_cost carries a float's full shortest spelling, and cuda_max_good (declared
-// ExactDecimal?) is 13.0. Served through the REST replay seam, so the interpreter's own response decode
-// produces the values judged. On the old decode every one of these arrived as a Float, and reading
-// `units` off it refused the whole pass on srv1 (fleet-converge run 39202648251).
 data live_offer_body: String = "{\"offers\":[{\"id\":44111199,\"machine_id\":7001,\"gpu_name\":\"RTX PRO 6000 WS\",\"num_gpus\":1,\"compute_cap\":1200,\"gpu_arch\":\"nvidia\",\"verification\":\"verified\",\"geolocation\":\"US\",\"rentable\":true,\"rented\":false,\"is_bid\":false,\"min_bid\":0.269,\"dph_total\":0.27122222222222225,\"storage_cost\":0.19999999999999998,\"inet_up_cost\":0.0020,\"inet_down_cost\":0.002,\"gpu_ram\":97887,\"driver_version\":\"580.159.03\",\"cuda_max_good\":13.0,\"inet_down\":1203.4}]}"
 
 type OfferReading
@@ -79,10 +72,6 @@ test fn an_optional_exact_decimal_decodes_through_its_optional_layer() -> Bool {
 }
 
 
-// THE WIRE'S SCALE IS KEPT AND A NUMBER BEYOND INT UNITS REFUSES. inet_up_cost arrives as 0.0020 and must
-// decode to (20, 4), not the shortest-f64 (2, 3); a decode routed through f64 loses that trailing zero. A
-// price spelled with 20 significant digits has no Int units, so the decode refuses the page rather than
-// rounding it to the nearest double.
 data overlong_offer_body: String = "{\"offers\":[{\"id\":1,\"machine_id\":1,\"gpu_name\":\"RTX PRO 6000 WS\",\"num_gpus\":1,\"compute_cap\":1200,\"verification\":\"verified\",\"geolocation\":\"US\",\"rentable\":true,\"rented\":false,\"min_bid\":0.12345678901234567891,\"dph_total\":0.3,\"storage_cost\":0.2,\"inet_up_cost\":0.002,\"inet_down_cost\":0.002,\"gpu_ram\":97887}]}"
 
 fn overlong_decoded() -> Bool {
@@ -112,9 +101,6 @@ test fn the_wire_scale_is_kept_and_an_overlong_number_refuses() -> Bool {
   }) && !overlong_decoded()
 }
 
-// A HOSTILE EXPONENT REFUSES, IT DOES NOT HANG OR WIDEN (review 82479). `0e9223372036854775807` has a zero
-// mantissa, which never overflows, so an unbounded scaling loop would not return; `1e-999999999` names a
-// billion fraction digits. Both must refuse the page in bounded time.
 fn offer_body_with_min_bid(min_bid: String) -> String {
   join(["{\"offers\":[{\"id\":1,\"machine_id\":1,\"gpu_name\":\"RTX PRO 6000 WS\",\"num_gpus\":1,\"compute_cap\":1200,\"verification\":\"verified\",\"geolocation\":\"US\",\"rentable\":true,\"rented\":false,\"min_bid\":", min_bid, ",\"dph_total\":0.3,\"storage_cost\":0.2,\"inet_up_cost\":0.002,\"inet_down_cost\":0.002,\"gpu_ram\":97887}]}"], "")
 }
@@ -145,11 +131,6 @@ test fn a_hostile_exponent_refuses_in_bounded_time() -> Bool {
     && body_decodes(body: offer_body_with_min_bid(min_bid: "2.69e-1"))
 }
 
-// A SMALL PRICE KEEPS ITS SCALE. A live offer answered inet_down_cost 0.00026041666666666666: 17 significant
-// digits that fit Int units, at 20 fraction digits. A decode that capped the scale at 19 refused it, and with
-// it the whole offer page (fleet-converge run 39222150650).
-// ...but leading zeros do not buy an unbounded scale (review 82586): `0.` then forty zeros then `1` has
-// exponent 0 and a mantissa of 1, so only the scale cap refuses it.
 test fn a_small_price_with_a_deep_scale_decodes_exactly() -> Bool {
   body_decodes(body: offer_body_with_min_bid(min_bid: "0.00026041666666666666"))
     && !body_decodes(body: offer_body_with_min_bid(min_bid: "0.00000000000000000000000000000000000000001"))

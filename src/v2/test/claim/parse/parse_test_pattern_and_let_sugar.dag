@@ -11,11 +11,6 @@ import v2.std.text { String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// v1's `pattern` IS A FN AND ITS `node x: e` / `x = e` ARE A LET (v2.extdeps.languages.dag
-// dag_grammar_fn_decl_head_expr, dag_grammar_let_sugar_expr). Each spelling must lower to the
-// IDENTICAL normalized tree as its plain form -- one lowering, not a second one that happens to agree
-// on a sample -- so each claim compares whole normalized trees by content hash, over sources that
-// differ only in the spelling. A pattern that declares a `uses` clause still refuses at the clause.
 fn normalized_hash(tag: String, text: String) -> Optional<Hash> {
   match conservation_subject_of_text(path: "probe_" + tag + ".dag", text: text).normalized {
     Accepted { value: tree, diagnostics: _ } => Present { value: content_hash(n: tree.root) }
@@ -43,8 +38,6 @@ data pattern_generic_source: String = "module probe.sugar\n\npattern pick<T>(n: 
 data pattern_eq_body_source: String = "module probe.sugar\n\npattern pick(n: Int) -> Int = n\n"
 data pattern_uses_source: String = "module probe.sugar\n\npattern fetch(n: Int) -> Int\n  uses net: Network\n{\n  n\n}\n"
 
-// Each outcome is computed ONCE as a nullary value, enrolled WARM in
-// v2.workflow.floor_pure_producer_share, and each claim reads it.
 fn fn_tree() -> Optional<Hash> { normalized_hash(tag: "fn", text: fn_source) }
 fn pattern_tree() -> Optional<Hash> { normalized_hash(tag: "pattern", text: pattern_source) }
 fn node_colon_tree() -> Optional<Hash> { normalized_hash(tag: "node_colon", text: node_colon_source) }
@@ -58,10 +51,6 @@ fn pattern_uses_refused_as_unmodeled() -> Bool {
   }
 }
 
-// v1 admits a pattern only WITHOUT generic params and WITH a block body (dag syntax dag_item_forms),
-// so a pattern written either other way refuses with body_lowering_reason_pattern_form_not_admitted
-// rather than lowering as the fn its production would otherwise make it; the generic form is
-// anchored at the generic_params it wrote.
 fn pattern_generic_refused_at_generics() -> Bool {
   match conservation_subject_of_text(path: "probe_pattern_generic.dag", text: pattern_generic_source).normalized {
     Accepted { value: _, diagnostics: _ } => false

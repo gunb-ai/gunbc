@@ -12,8 +12,6 @@ import gunbc.workspace_allocation_convergence { WorkspaceConvergenceBasis }
 import gunbc.workspace_reservation_record { WorkspaceReservationPlan }
 import gunbc.principal_projection { PrincipalRef, principal_ref_eq }
 
-// systemd LoadCredential copies this DATA document into the invocation's readonly credential
-// directory before ExecStart. It has no environment or command interpretation.
 type WorkspaceLaunchDirective sole_constructor {
   owner_generation: Int,
   allocation: WorkspaceAllocation,
@@ -78,8 +76,6 @@ fn workspace_launch_directive_load(path: String) -> WorkspaceLaunchDirectiveRead
   else { WorkspaceLaunchDirectiveRefused { reason: "workspace launch invocation credential is unreadable" } }
 }
 
-// The controller reads the live owner head again and supplies its actual kernel host, systemd
-// slot and installed release. The request cannot substitute any of these authorities.
 fn workspace_launch_directive_matches(
   directive: WorkspaceLaunchDirective, observed: WorkspaceOwnerSnapshot, authorized_owner: PrincipalRef,
   host: NonEmptyStr, slot_instance: NonEmptyStr, release_dir: NonEmptyStr, fabric_root: NonEmptyStr,

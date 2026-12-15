@@ -19,23 +19,10 @@ import gunbc.auth.oidc_claim_pins { workflow_dispatch_event_name }
 import gunbc.auth.branch_dispatch_federation { branch_run_key }
 import gunbc.auth.branch_run_grant_broker { branch_run_grant_dispatch_ref }
 
-// ── THE REQUESTING RUN'S SIDE OF A RUN-SCOPED GRANT ─────────────────────────────────────────────
-// A fleet-converge run whose mode needs a run-scoped account waits here, BEFORE its auth step, for
-// the grant run main's broker dispatched for it (gunbc.auth.branch_run_grant_broker). It asks for
-// nothing and holds no credential that could: its token reads runs and nothing else. It finds the
-// grant run by the run key in that run's title and waits for it to finish. A refused, denied or
-// expired grant fails this step and the auth step never runs; a forged "grant" -- any run whose title
-// merely matches -- grants nothing either, because the auth step is refused by IAM unless the cell
-// exists. This step only decides when to try.
-
 data branch_run_grant_wait: Second = second(count: 2400)
 
 data branch_run_grant_poll: Second = second(count: 15)
 
-// IAM POLICY CHANGES PROPAGATE, THEY DO NOT LAND ATOMICALLY: Google documents that a changed
-// allow policy usually takes effect within two minutes and can take up to seven
-// (cloud.google.com/iam/docs/access-change-propagation). The auth step after this one is the
-// loud failure if propagation outruns this wait; it is never retried silently.
 data branch_run_grant_propagation: Second = second(count: 120)
 
 type GrantRunWait
@@ -43,7 +30,6 @@ type GrantRunWait
   | GrantRunFailed { detail: String }
   | GrantRunTimedOut
 
-// THE GRANT RUN FOR THIS KEY: a dispatch of fleet-converge on main whose title ends with the key.
 fn is_grant_run_for(run: WorkflowRun, key: String) -> Bool {
   let title = match run.display_title { Present { value: t } => t  Absent => "" }
   run.event == workflow_dispatch_event_name
@@ -84,7 +70,6 @@ fn wait_for_grant_run(key: String, since: Timestamp, remaining: Int) -> GrantRun
   }
 }
 
-// `gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/auth/branch_run_grant_await.dag --function await_grant`
 fn await_grant() -> ProcessExit {
   let me = actions_variable_trimmed(name: github_run_id_variable_name as NonEmptyStr)
   match github_workflow_run_id_from_wire_text(text: me) {

@@ -81,36 +81,14 @@ import gunbc.machine_intake.pre_os_bringup_verdict {
 }
 import std.algebra { length }
 
-// MT. COLLINS UNIT 1 AFTER THE 16-TO-32 DIMM CHANGE, 2026-09-11: THE REGRESSION CORPUS FOR THE
-// PRE-OS BRING-UP MODEL. The unit went from 16 to 32 DIMMs and entered a ~5-minute restart loop
-// that never reached boot-device selection. Everything below was captured by hand from srv1
-// (`~/mtc1-32dimm`), committed under artifacts/bmc/mtcollins1-32dimm/, and is bound to those bytes
-// by digest. The machine was not touched by this change; it is under operator hands.
-//
-// EVIDENCE BINDS PER SECTION, NOT PER MODULE, the rule gunbc.machine_intake.mtcollins1_memory_census_observation
-// already states: each observation names the artifact it came from.
-//
-// THIS MODULE IS THE FIRST CONSUMER OF THE THREE MODEL MODULES, and its probe at the bottom runs
-// the folds over these bytes so the three laws have executed receipts rather than sentences.
-
 data mtcollins1_32dimm_artifact_dir: NonEmptyStr = "artifacts/bmc/mtcollins1-32dimm"
 
-// ── the four byte-identical console captures ───────────────────────────────────────────────────
-
-// THE CONTROLLER'S SESSION BANNER AS ipmitool CAPTURES IT WITH NO TTY AND STDERR MERGED: one
-// tcgetattr complaint and the "[SOL Session operational.  Use ~? for help]" line, 86 bytes. This is
-// what a capture contains when the client activated the session and then EXITED -- established
-// 2026-09-12 (mtcollins1_dram_training_capture): the same client, given a pty and a held stdin,
-// stayed connected and captured the firmware. An earlier revision read these bytes as "the host
-// sent nothing"; they are "the collector was not there".
 data mtcollins1_sol_session_banner_bytes: ByteSize = byte_size(count: 86)
 
 data mtcollins1_sol_session_banner_digest: ContentHash = Sha256Hash(Sha256Digest {
   hex: "3aea4368b8745ae7bdca3c7ec052a324032974f7b849bca460e7d0e14f5e0871",
 })
 
-// ONE CAPTURE UNDER ONE POWER CONDITION. `condition` is Absent for the idle capture and names the
-// actuation the capture was armed against otherwise.
 type SolCaptureUnderCondition {
   label: NonEmptyStr
   condition: PowerActuationKind?
@@ -119,9 +97,6 @@ type SolCaptureUnderCondition {
   digest: ContentHash
 }
 
-// FOUR CAPTURES, FOUR CONDITIONS, ONE DIGEST. Only the idle capture is committed as bytes; the
-// other three digests are transcribed from the operator's manifest 99-digests.txt, which IS
-// committed, so the equality is checkable against a committed artifact rather than this row.
 data mtcollins1_sol_idle_capture: SolCaptureUnderCondition = SolCaptureUnderCondition {
   label: "idle",
   condition: none,
@@ -147,19 +122,6 @@ fn mtcollins1_sol_reading(capture: SolCaptureUnderCondition) -> SolCaptureReadin
   )
 }
 
-// ── the held-session capture: the firmware's own training statement ────────────────────────────
-
-// THE FIRST CAPTURE FROM A CLIENT THAT HELD THE SESSION (eager-owl-205, 2026-09-12; the client
-// stayed connected about eleven minutes). Two DRAM-training passes, each printing the firmware's DRAM FW version, a
-// checkpoint progression, the populated-DIMM table in the firmware's own SK<socket> MC<mcu>
-// S<slot> addressing, and a refusal. The population at that capture was sixteen modules --
-// four Micron 2R in SK0 MC0..MC3 and twelve Hynix 1R elsewhere -- not the thirty-two of the
-// restart loop; what it establishes for THIS module is that the console emits, and that the
-// firmware states a cause and a locus when it refuses.
-//
-// ONLY THE `ERROR:` AND `ERR:` LINES OF THE FIRST PASS ARE TRANSCRIBED, because those are what
-// the statement fold reads; the population table is the post-boot half's subject and is left to
-// the artifact.
 type HeldSessionCapture {
   artifact_path: NonEmptyStr
   byte_count: ByteSize
@@ -193,11 +155,6 @@ fn mtcollins1_dram_training_reading() -> SolCaptureReading {
   )
 }
 
-// ── the SEL window ─────────────────────────────────────────────────────────────────────────────
-
-// THE WINDOW AND THE ARTIFACT IT WAS TRANSCRIBED FROM ARE ONE RECORD, so a consumer reading the
-// events reaches the digest through the same value and the binding is a consumed edge rather
-// than a row beside the rows.
 type SelWindowCapture {
   artifact_path: NonEmptyStr
   byte_count: ByteSize
@@ -205,11 +162,6 @@ type SelWindowCapture {
   events: List<SelWindowEvent>
 }
 
-// RECORDS 0x3ea THROUGH 0x44f OF 50-sel-final.txt, transcribed one row each, record ids in decimal.
-// The window opens at the LAST BOOT THAT COMPLETED before the DIMM change (0x3ea restart, 0x3eb
-// firmware progress, 0x3ec/0x3ed the OEM pair) so the corpus contains a positive control, and runs
-// to the last record in the capture. The BMC clock rendering is the controller's own and is carried
-// verbatim; it is not joined to the observer's clock anywhere in this change.
 data mtcollins1_sel_final: SelWindowCapture = SelWindowCapture {
   artifact_path: "artifacts/bmc/mtcollins1-32dimm/50-sel-final.txt",
   byte_count: byte_size(count: 99651),
@@ -324,36 +276,20 @@ fn mtcollins1_sel_window() -> List<SelWindowEvent> {
   mtcollins1_sel_final.events
 }
 
-// THE CURSOR A COLLECTOR WOULD HAVE RECORDED BEFORE THE FIRST POST-CHANGE BOOT: 0x3ee, the
-// "Power off/down" that ended the last 16-DIMM boot. Everything after it is the 32-DIMM
-// population.
 data mtcollins1_sel_cursor_before_32dimm: Int = 1006
 
-// THE CURSOR BEFORE THE LAST 16-DIMM BOOT, for the positive control: record 0x3e9.
 data mtcollins1_sel_cursor_before_last_16dimm_boot: Int = 1001
-
-// ── the OEM record, three facts kept apart ─────────────────────────────────────────────────────
 
 data mtcollins1_oem_payload_since_change: OemSelPayload = OemSelPayload {
   manufacturer_id_rendering: "00cd3a",
   oem_bytes_rendering: "0fde70330102",
 }
 
-// THE PAIR THAT SITS BESIDE EVERY BOOT THAT COMPLETED in the full SEL -- twenty-two boots between
-// 09/07 and 09/10 carry it, always immediately after a firmware-progress record -- and that has
-// not appeared once since the DIMM change. Also OEM, also undecoded; recorded as the co-occurrence
-// candidates the association fold checks, not as a decode of either.
 data mtcollins1_oem_pair_beside_completed_boots: List<OemSelPayload> = [
   OemSelPayload { manufacturer_id_rendering: "00cd3a", oem_bytes_rendering: "12c805000000" },
   OemSelPayload { manufacturer_id_rendering: "00cd3a", oem_bytes_rendering: "12c805004000" },
 ]
 
-// WHAT THE CONTROLLER'S WEB EVENT LOG SAID, read from 40-weblog.json. Every one of the 500 records
-// it serves renders advanced_event_description as "unknown" -- the standard ones too -- and every
-// OEM record's sel_data is EMPTY, so the web surface neither decodes the payload nor even carries
-// its bytes. That is a weaker fact than "the controller looked at 0fde70330102 and declined": the
-// surface offers no OEM decode at all. It is recorded at that weaker strength, and the capability
-// profile's OemDecodeControllerDeclaredUnknown is the arm it supports.
 data mtcollins1_web_event_log_decode: WebEventLogDecodeObservation = WebEventLogDecodeObservation {
   artifact_path: "artifacts/bmc/mtcollins1-32dimm/40-weblog.json",
   digest: Sha256Hash(Sha256Digest { hex: "f0b466275a9edd5d6736e940ed776a446a415893ce2278c26a045cdc584516a8" }),
@@ -363,13 +299,6 @@ data mtcollins1_web_event_log_decode: WebEventLogDecodeObservation = WebEventLog
   oem_sel_data_empty: true,
 }
 
-// ── the sensor data repository, for the memory-power axis ──────────────────────────────────────
-
-// THE SDR AS READ ON 2026-09-11 (06-sdr.txt, digest in the operator's 99-digests.txt as well).
-// The controller exposes a per-socket memory POWER sensor -- CPU0_MEM_Pwr at 46h and CPU1_MEM_Pwr
-// at 57h, in Watts -- beside the DIMM VRD temperatures and VDDQ rails, which are not power and
-// establish nothing about it. The readings at capture (0 W and 0.80 W) are what a host stuck
-// before memory training draws; they are the sensor's existence, not a qualification figure.
 type SdrCapture {
   artifact_path: NonEmptyStr
   byte_count: ByteSize
@@ -384,18 +313,6 @@ data mtcollins1_sdr_capture: SdrCapture = SdrCapture {
   memory_power_sensor_names: ["CPU0_MEM_Pwr", "CPU1_MEM_Pwr"],
 }
 
-// ── the capability profile, as measured today ──────────────────────────────────────────────────
-
-// SOL present and EMITTING under a held session (mtcollins1_dram_training_capture; the four
-// banner-only captures and the keystroke probe 22-sol-probe.log were the client exiting at stdin
-// EOF and are not measurements of the console); raw SEL and standard decode yes (50-sel-final.txt
-// renders every standard sensor event); OEM decode no (mtcollins1_web_event_log_decode, which also
-// records that the web event log answered 500 records); per-DIMM localization exposed BY THE FIRMWARE CONSOLE
-// -- the SEL carries no slot-addressed record and the census module established that EDAC under
-// firmware-first exposes no channel topology, but the training firmware prints SK/MC/S-addressed
-// rows and names a socket and controller when it refuses; aggregate memory power yes
-// (CPU0_MEM_Pwr / CPU1_MEM_Pwr in Watts, mtcollins1_sdr_capture); managed AC no (the AC cycle was performed
-// by hand, 10-ac-meta.txt); host callback intended, not demonstrated.
 data mtcollins1_pre_os_capabilities: PreOsObservationCapabilities = PreOsObservationCapabilities {
   baseboard: mt_collins_board_authority,
   controller_firmware: mtcollins1_firmware,
@@ -415,20 +332,6 @@ data mtcollins1_pre_os_capabilities: PreOsObservationCapabilities = PreOsObserva
   host_callback: HostCallbackIntendedNotDemonstrated,
 }
 
-// ── the collectors-before-actuation receipt, as a readiness fixture ────────────────────────────
-
-// WHAT THE OBSERVER'S OWN INSTRUMENTS LOOKED LIKE WHEN THE AC CYCLE WAS PERFORMED, reconstructed
-// from 10-ac-meta.txt and operator-scripts.txt. The liveness watcher was armed at 22:13:23.054Z
-// and its FIRST probe found the controller unreachable ("BMC down (ipmi no answer) after 1s",
-// logged twenty seconds later because that first `mc info` hung until timeout): it never observed
-// the controller reachable, so the down it reported was a state it was born into, not a
-// transition it witnessed. The console client printed its banner and exited at stdin EOF about
-// three seconds after activation, so the console collector was ARMED and never proven; and the
-// session had stale capture processes competing for it, which is why every later script begins
-// by killing every `sol activate` before attaching.
-//
-// Fed to collectors_ready, this fixture must REFUSE; the readiness a correct run would have
-// presented is beside it and must be admitted. Both are exercised by the probe below.
 data mtcollins1_ac_cycle_attempt: AttemptIdentity = "mtcollins1-32dimm-ac-cycle-2026-09-11T22:13Z" as AttemptIdentity
 
 data mtcollins1_console_lease_epoch: LeaseEpoch = LeaseEpoch {
@@ -470,8 +373,6 @@ fn mtcollins1_ac_cycle_readiness_as_required() -> CollectorsReadiness {
   )
 }
 
-// ── the folds over the corpus ──────────────────────────────────────────────────────────────────
-
 fn mtcollins1_32dimm_verdict() -> PreOsBringupVerdict {
   pre_os_bringup_verdict(
     window: sel_window_after_cursor(window: mtcollins1_sel_window(), cursor_record_id: mtcollins1_sel_cursor_before_32dimm),
@@ -500,12 +401,6 @@ fn mtcollins1_oem_association() -> OemSelEmpiricalAssociation {
   )
 }
 
-// ── the probe: the three laws, executed over these bytes ───────────────────────────────────────
-
-// EACH LAW IS ONE PURE CHECK RETURNING ITS OWN LOCATED FAILURE, and the probe is the fold that
-// reports the first. The checks are separate declarations so a witness can run one law without
-// the others and a red names the law rather than the probe.
-
 fn sol_readings_all_banner_only(captures: List<SolCaptureUnderCondition>) -> Bool {
   all(captures, c => match mtcollins1_sol_reading(capture: c) {
     SolBannerOnly { capture_path: _, bytes: _ } => true
@@ -515,9 +410,6 @@ fn sol_readings_all_banner_only(captures: List<SolCaptureUnderCondition>) -> Boo
   })
 }
 
-// LAW 1: the readiness as run refuses on the stale console lease; the readiness a correct run
-// would present admits, and an AC cycle minted from it is a human-attended barrier that keeps the
-// attempt identity.
 fn check_collectors_before_actuation() -> ProcessExit {
   let as_run = match mtcollins1_ac_cycle_readiness_as_run() {
     Ready { ready: _ } =>
@@ -548,10 +440,6 @@ fn check_collectors_before_actuation() -> ProcessExit {
   first_failure(checks: [as_run, as_required])
 }
 
-// LAW 2: four byte-identical captures across four conditions all read as banner-only, and the
-// verdict over an empty post-cursor window beside them is UNDETERMINED, never a failure -- while
-// the held-session capture, whose firmware STATED a refusal, is a terminal with the firmware's
-// own locus.
 fn check_console_silence_is_not_a_terminal() -> ProcessExit {
   let readings = if sol_readings_all_banner_only(captures: mtcollins1_sol_captures) {
     ExitSuccess
@@ -610,10 +498,6 @@ fn check_console_silence_is_not_a_terminal() -> ProcessExit {
   first_failure(checks: [readings, verdict, stated])
 }
 
-// THE BOUNDED TERMINAL: the 32-DIMM window is a stable restart-before-progress terminal, refused
-// with a localization POINTER to the firmware console (the loop was observed with a broken
-// collector, so no statement exists for it) and permitting no further actuation; the last 16-DIMM boot is the positive
-// control that shows the terminal arm discriminates.
 fn check_bounded_terminal() -> ProcessExit {
   let terminal = match mtcollins1_32dimm_verdict() {
     PhysicalRemediationRequired { restarts_without_progress: n, localization: l } =>
@@ -648,7 +532,6 @@ fn check_bounded_terminal() -> ProcessExit {
   first_failure(checks: [terminal, bounded, control])
 }
 
-// LAW 3: the OEM association counts, dates and co-occurs -- and does not decode.
 fn check_opaque_oem_stays_opaque() -> ProcessExit {
   let assoc = mtcollins1_oem_association()
   let seen = match assoc.observed {

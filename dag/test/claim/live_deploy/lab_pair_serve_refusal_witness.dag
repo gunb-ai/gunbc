@@ -61,10 +61,6 @@ fn unobserved_tree() -> DeployedTreeObservation {
   }
 }
 
-// RED CONTROL: A STALE PAIR SERVED WITH NO VISIBLE REFUSAL. On base (main) there is no
-// lab_pair_serve_verdict, no consumer at the lab asks the pairing question, and a mixed
-// pair is served anyway. On head, the fold exists and must refuse.
-
 test fn witness_mixed_pair_refuses_serve() -> Bool {
   match tree_at(hex: hex_a) {
     Absent => false
@@ -81,9 +77,6 @@ test fn witness_mixed_pair_refuses_serve() -> Bool {
   }
 }
 
-// RED CONTROL: AN UNOBSERVED IDENTITY MEANS NO PAIR DECIDABLE, SERVE MUST REFUSE.
-// The belt_observe_once_cli currently has no such gate; on head the fold refuses.
-
 test fn witness_unobserved_identity_refuses_serve() -> Bool {
   match tree_at(hex: hex_a) {
     Absent => false
@@ -99,8 +92,6 @@ test fn witness_unobserved_identity_refuses_serve() -> Bool {
   }
 }
 
-// A BOUND PAIR PERMITS SERVE: tree revision and process revision agree, surfaces agree.
-
 test fn witness_bound_pair_permits_serve() -> Bool {
   match tree_at(hex: hex_a) {
     Absent => false
@@ -115,9 +106,6 @@ test fn witness_bound_pair_permits_serve() -> Bool {
       }
   }
 }
-
-// THE REFUSAL REASON NAMES THE BINDING: it must carry the revision text of the disagreement
-// so an operator reading the log can identify which arm rejected and why.
 
 test fn witness_refusal_reason_names_the_binding() -> Bool {
   match tree_at(hex: hex_a) {
@@ -135,8 +123,6 @@ test fn witness_refusal_reason_names_the_binding() -> Bool {
       }
   }
 }
-
-// UNOBSERVED TREE ALSO REFUSES: the fail-closed path where the tree itself could not be read.
 
 test fn witness_unobserved_tree_refuses_serve() -> Bool {
   match lab_pair_serve_verdict(

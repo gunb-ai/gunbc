@@ -48,16 +48,6 @@ import extdeps.cloud.vast_ai {
   vast_ai_ingest_search_offer_driver,
 }
 
-// Market-level interruptible bid, ranking, cleanup pacing, and ownership. Ctrl reference
-// (read-only): gunb-ai/ctrl lib/vast_bidder.mjs, vast_rentals.mjs. No second decision algebra:
-// level choice and card ranking consume std.decision ValuedObjective / std.pareto.
-//
-// Objective relation: bid-level choice uses fabric DemandObjective CostPerAcceptedUnit
-// (debt_payoff): term_money is total rental cost, term_accepted_work is productive seconds.
-// Card ranking is a different decision: NetValue over flex_term_vram_hour (MoneyPerGibibyteHour
-// after the held switch premium). Those identities are not fabric demand terms.
-//
-// DECLARED FRONTIERS (gunbc.design_argument::consumption) for bright-moth-475 (wet loop, key custody, harness placement):
 data flex_wet_consumes_market_policy: DissolutionCondition = unbound_dissolution(description: "Wet create/destroy loop executes flex_quoted_bid, flex_choose_bid_level (via flex_select_scored_level / select_realization), flex_select_owned_cards, flex_cleanup_dead, flex_release_pass, and flex_ours_only over gunbc-flex. TRIGGER: that loop remains if test.claim.fabric.flex_market_witness is deleted. SUFFICIENT FOR deleting this row.")
 
 data flex_owner_label_on_create: DissolutionCondition = unbound_dissolution(description: "Wet create PUT sets label from flex_owner_label_gunbc_flex. TRIGGER: create request carries that required owner. SUFFICIENT FOR deleting this row.")
@@ -66,7 +56,6 @@ data flex_qwen_placement_consumes_rank: DissolutionCondition = unbound_dissoluti
 
 data flex_wet_consumes_vast_write_shapes: DissolutionCondition = unbound_dissolution(description: "Wet loop binds transport and executes vast_ai.Asks Create (label required), vast_ai.InstanceLifecycle Destroy, and ChangeBid. TRIGGER: that loop remains if test.claim.fabric.flex_market_witness is deleted. SUFFICIENT FOR deleting this row.")
 
-// Exact ratios 0.6 / 0.8 / 1.0 (vast_rentals.LEVELS).
 type FlexBidLevel
   = FlexBidLevelThreeFifths
   | FlexBidLevelFourFifths
@@ -94,21 +83,6 @@ fn flex_bid_level_eq(left: FlexBidLevel, right: FlexBidLevel) -> Bool {
 
 data flex_reconstruction: Second = second(count: 300)
 
-// A LOADING CARD IS DEAD once it has been loading past the first-boot envelope OBSERVED for the launch
-// shape, not past an arbitrary ten minutes. The envelope is set by the launch shape, and the only two shapes ever observed to
-// boot a rented card (live Vast tests, 2026-10-27/28) both take far longer than 600 s: an args-mode launch
-// (runtype args, onstart carried in the per-rent create args) served in about 25 minutes, and an ssh-mode
-// launch sat in a per-host image build for 56+ minutes TWICE, with a third card dead at 55 minutes. A 600 s
-// cut therefore destroyed cards that were booting normally, on a card whose rate we are already paying.
-// 120 minutes is the policy: it is the same number ctrl runs its live bidder with (its 120 min load
-// timeout), it clears both observed first boots with room, and it is a ceiling — a card still loading after
-// two hours is not booting, it is stuck, and it is being paid for while stuck.
-// A POLICY NUMBER, NOT A DERIVED ONE - and it would be false to write otherwise (gunbc.design_argument::epistemic_humility: do not assert
-// as deduced what is only inferred). Nothing in this tree computes it from the launch shape; no launch
-// record carries a boot-time budget to read. It is CHOSEN from the two observed first boots above, and it
-// equals the number ctrl runs its live bidder with, so the cutover does not change behaviour. The
-// obligation is a manual one with a named trigger: whoever changes the launch shape re-derives this number
-// in the same change. It is a ceiling on how long a paid-for stuck card is tolerated, not a tuning knob.
 data flex_stale_loading: Second = second(count: 7200)
 data flex_level_min_samples: Nat = 3
 data flex_explore_every: Nat = 5
@@ -144,10 +118,6 @@ fn flex_vram_class_eq(left: FlexVramClass, right: FlexVramClass) -> Bool {
 
 type FlexOwnerLabel = NonEmptyStr where brand("FlexOwnerLabel")
 
-// Policy data, not an account nickname: ctrl reserves ctrl-bidder and ctrl-pool on the
-// same Vast account (ctrl PR 2342). There is no separate Vast account, so this label is
-// the only isolation between the two bidders. Exact match only for cap, reconcile,
-// cleanup and release.
 data flex_owner_label_gunbc_flex: FlexOwnerLabel = "gunbc-flex"
 
 type FlexWireOwner
@@ -961,9 +931,6 @@ fn flex_cleanup_dead(cards: List<FlexOwnedCard>, ours: FlexOwnerLabel) -> List<F
   )
 }
 
-// Probe result is a catalog unit, not a second spelling of vLLM parser names.
-// Those names stay on harness_unit_tool_call_parser for vLLM units. A ninfer
-// Qwen3_8_27bOnNinfer card is placeable.
 type FlexCardProbe
   = FlexCardUnitEstablished { unit: HarnessServingUnit }
   | FlexCardUnitUnconfirmed
@@ -993,9 +960,6 @@ fn flex_ninfer_qwen_probe() -> FlexCardProbe {
   FlexCardUnitEstablished { unit: Qwen3_8_27bOnNinfer }
 }
 
-// The host driver floor is the RECIPE's fact (product.fabric.serving_recipe ServingDriverFloor), screened by
-// product.fabric.flex_vast_shadow flex_offer_screen_by_recipe with its standing; this module reads the offer's
-// driver only.
 fn flex_offer_driver_major(offer: VastAiOffer) -> Nat? {
   match vast_ai_ingest_search_offer_driver(offer: offer) {
     VastAiDriverVersionUnread => none
@@ -1003,4 +967,3 @@ fn flex_offer_driver_major(offer: VastAiOffer) -> Nat? {
     VastAiDriverVersionRead { version: v } => Present { value: v.major }
   }
 }
-

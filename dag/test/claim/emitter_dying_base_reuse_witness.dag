@@ -7,14 +7,6 @@ import gunbc.instruments.multi_module_compile_fixture {
   row_with_emitted_text,
   single_module_fixture
 }
-// The dying-base fact (v1.compiler.ownership analyze_dying_base_sites) licenses an emitted
-// record literal to try Rc::get_mut on the parameter it is built from. This file is the discriminating
-// pair for it, handed to the compiler as fixture source because the forbidden claim -- the fact true
-// where the parameter is still alive after the literal -- is unwritable in an accepted corpus.
-// POSITIVE: a parameter read only through field projections, a terminal literal of its own type.
-// REDS, each a state where claiming the fact would make a reader of the old value see a new one:
-// the parameter is used whole (returned, passed on, kept in a binding), is captured by a lambda, or
-// the literal is not terminal or is of another type. Each must emit no Rc::get_mut.
 
 fn w_projected_param_terminal_literal_reuses() -> RunnerFixtureManifest {
   single_module_fixture(inline_fixture_module("module dyb_pos\n\nimport std.types { Int, List }\n\ntype Box3 {\n  a: Int\n  b: Int\n  c: Int\n  xs: List<Int>\n}\n\nfn bump(x: Box3) -> Box3 {\n  Box3 { a: x.a + 1, b: x.b, c: x.c, xs: x.xs }\n}\n"))

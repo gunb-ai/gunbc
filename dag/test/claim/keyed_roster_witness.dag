@@ -21,15 +21,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// Lane 4 witnesses (generated-file conflict policy charter,
-// docs/plans/generated-file-conflict-policy.md (deleted 2026-11-08) on session/crisp-bat-830): construction refuses a
-// repeated path key with a typed KeyedRosterDuplicateKey / KeyedRosterBuildDuplicateKey carrying
-// key + both colliding rows (located, not a bare Bool). keyed_roster_union models the git
-// clean-merge failure mode: two branches each append disjoint rows admit; overlapping path keys
-// refuse. keyed_merge_row_lists is the deliberate contrast (silent first-wins, reconcile grain).
-// Per-PR admission: enrolled on commit_gate_roster (GithubActionsCiJob) plus affected-set discovery
-// when dag/std/ or enrolled roster carriers change.
-
 type FixtureGrant {
   path: String
   audience: String
@@ -296,12 +287,6 @@ test fn keyed_roster_insert_locates_preexisting_duplicate_roster() -> Bool {
   }
 }
 
-// K2 freeze (index-keyed-roster brief): on a roster that already duplicates BOTH its keys in the
-// authored order [a, b, b, a], the whole-roster locator and the ordered builder disagree on WHICH
-// duplicate they report -- the locator names the first key whose total count exceeds one (a, by
-// first occurrence), while the builder, folding row by row, refuses at the first ordered collision
-// it reaches (b). These tests pin that the two are DISTINCT and that each pins the exact rows.
-// Authored order is what they key on, so the fixture must be exactly a, b, b, a.
 fn fixture_rows_both_keys_duplicate() -> List<KeyedRow<String, FixtureGrant>> {
   [
     fixture_row(path: "dag/gunbc/a.dag", audience: "first"),
@@ -311,8 +296,6 @@ fn fixture_rows_both_keys_duplicate() -> List<KeyedRow<String, FixtureGrant>> {
   ]
 }
 
-// (1) On [a, b, b, a] the locator reports key a -- the first key whose count exceeds one, located
-// as its first-authored row (a:first) and its duplicate as the later-authored a row (a:second).
 test fn keyed_roster_locate_duplicate_on_both_keys_duplicate_reports_first_key_a() -> Bool {
   match keyed_roster_locate_duplicate(
     rows: fixture_rows_both_keys_duplicate(),
@@ -326,8 +309,6 @@ test fn keyed_roster_locate_duplicate_on_both_keys_duplicate_reports_first_key_a
   }
 }
 
-// (2) On the same [a, b, b, a] the builder refuses on key b -- the first collision the ordered fold
-// reaches (row b:second against already-had b:first) -- NOT a (a's second copy comes after b's).
 test fn keyed_roster_build_on_both_keys_duplicate_refuses_on_b() -> Bool {
   match keyed_roster_build(incomings: fixture_rows_both_keys_duplicate(), key_eq: fixture_key_eq) {
     KeyedRosterBuildDuplicateKey { key: k, first: f, duplicate: d } =>
@@ -338,15 +319,12 @@ test fn keyed_roster_build_on_both_keys_duplicate_refuses_on_b() -> Bool {
   }
 }
 
-// (3) Authored order is kept: a successful build emits its roster in the input (authored) order --
-// the output order equals the input order. Pinned on BOTH directions so a reorder (e.g. sorting, or
-// an order that reverses the input) cannot pass silently.
 test fn keyed_roster_build_keeps_authored_order_of_rows() -> Bool {
-  let forward = fixture_rows_unique() // [a, b]
+  let forward = fixture_rows_unique()
   let swapped = [
     fixture_row(path: "dag/gunbc/b.dag", audience: "repo"),
     fixture_row(path: "dag/gunbc/a.dag", audience: "repo"),
-  ] // [b, a]
+  ]
   match keyed_roster_build(incomings: forward, key_eq: fixture_key_eq) {
     KeyedRosterBuilt { rows: rows } =>
       map(rows, r => r.row_key) == ["dag/gunbc/a.dag", "dag/gunbc/b.dag"]
@@ -359,10 +337,6 @@ test fn keyed_roster_build_keeps_authored_order_of_rows() -> Bool {
   }
 }
 
-// (4) A duplicate key is refused even when the colliding VALUES are equal: the guard is keyed on
-// key equality alone and never inspects the value. The two b rows here are byte-for-byte identical
-// (same key AND same value) yet the builder still refuses on b; the a pair has DIFFERENT values and
-// is not the one reported, showing value identity plays no part in the refusal.
 test fn keyed_roster_build_refuses_duplicate_key_even_when_values_equal() -> Bool {
   let rows = [
     fixture_row(path: "dag/gunbc/a.dag", audience: "first"),
@@ -373,19 +347,12 @@ test fn keyed_roster_build_refuses_duplicate_key_even_when_values_equal() -> Boo
   match keyed_roster_build(incomings: rows, key_eq: fixture_key_eq) {
     KeyedRosterBuildDuplicateKey { key: k, first: f, duplicate: d } =>
       k == "dag/gunbc/b.dag"
-        // both b rows carry the identical value -- the refusal is on the key, not a value mismatch
         && f.value.audience == "same"
         && d.value.audience == "same"
     KeyedRosterBuilt { rows: _ } => false
   }
 }
 
-// (5) An already-invalid roster is refused BEFORE the incoming insert is handled: the
-// invalid-roster pre-check (keyed_roster_locate_duplicate) runs ahead of the incoming-key lookup.
-// Inserting a brand-new key into [a, b, b, a] is refused as InvalidRoster (not Inserted, and the
-// incoming is never appended); inserting a key that ALSO collides with an existing key is STILL
-// refused as InvalidRoster (not DuplicateKey), which is what proves the pre-check precedes the
-// incoming-dup check rather than the other way round.
 test fn keyed_roster_insert_into_already_invalid_roster_refused_before_insert() -> Bool {
   let new_key = fixture_row(path: "dag/gunbc/c.dag", audience: "repo")
   let colliding = fixture_row(path: "dag/gunbc/a.dag", audience: "incoming")

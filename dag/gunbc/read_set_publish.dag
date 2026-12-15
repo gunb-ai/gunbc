@@ -36,27 +36,6 @@ import gunbc.emitted_subject_build_gate {
   emitted_subject_v2_native_cli_step_id,
 }
 
-// THE FAST-LANE UNIT, PUBLISHED ON MAIN (step 1 of the planning fast lane,
-// #gunbc.design_ruling::seed_read_set_receipt_is_admitted, #gunbc.design_ruling::native_ci_checks_progress_by_plan).
-//
-// WHAT IS RECORDED. The required job's emit-and-build steps run with GUNBC_READ_SET_OUT naming one
-// workspace-relative file, so the seed's demand acquisition appends every file, probed path and enumerated
-// directory it consumes for BOTH compiler products. On a default-branch push that receipt is saved to the
-// Actions cache keyed by the commit, together with the native CLI those steps built and that binary's
-// compiler identity, as ONE unit (the parse-verdict unit's scope and key family).
-//
-// WHY THE UNIT MAY BE SAVED WHERE IT IS. A unit that exists for a sha is evidence that the steps which
-// BUILD AND VALIDATE ITS MEMBERS went green on that sha -- stated as a condition on the stage and save
-// steps themselves (fast_lane_publish_gate: both emit steps' outcomes), not carried implicitly by position.
-// A pull request whose diff misses the receipt and the fixed inputs can then reuse that verdict for the
-// closure-dependent steps, and run only the whole-tree checks with the restored binary. gunbc.read_set_restore
-// is that reader: it restores the unit for the nearest published first-parent ancestor of the base and
-// decides whether it covers the change. The file names and receipt kinds both sides read are
-// gunbc.read_set_schema.
-//
-// The binary is copied into the workspace before saving, because a cache entry's version hashes the
-// path string it was saved under (gunbc.parse_verdict_publish parse_verdict_cache_working_directory): a
-// path under the runner's absolute temp directory would restore only on a runner that spells it the same.
 data fast_lane_stage_step_name: String = "Stage the fast-lane unit"
 data fast_lane_stage_unemittable_marker: String = "__GUNBC_FAST_LANE_STAGE_UNEMITTABLE__"
 
@@ -64,9 +43,6 @@ fn read_set_emit_env() -> YamlKeyValue {
   kv(key: read_set_env_name, value: yaml_string(s: read_set_receipt_basename))
 }
 
-// THE UNIT'S KEY CARRIES THE RUNNER ARCHITECTURE: the unit holds a native executable, so a unit is reusable
-// only on the architecture that built it. Save (this module) and restore (gunbc.read_set_restore) both build
-// the key here, from the commit expression each side owns.
 fn fast_lane_unit_cache_key(commit: String) -> String {
   join(
     [
@@ -110,18 +86,6 @@ fn fast_lane_stage_script() -> String {
   }
 }
 
-// THE UNIT'S TRUST CLAIM, STATED AS A CONDITION. The unit's three members are all produced by the emit
-// boundary: the native CLI and its compiler identity are the native-CLI emit step's outputs, and both emit
-// steps append their product's read set into `gunbc-read-set.txt`; a full run's layout and reference checks
-// execute inside the native-CLI emit step's control run (the standalone check steps here carry only the
-// reuse-path conditions). So the unit may be saved as soon as BOTH emit steps are green: each member's own
-// producing step succeeded. Previously the save sat behind the parse-population walk and inherited its trust
-// from POSITION -- "everything earlier in the job was green" -- which bundled in the parse-verdict publisher,
-// whose greenness is about the OTHER unit. The walk keeps its place: a main run that fails it still reddens
-// the required check and still stops publishing fresh parse-verdict receipts (that save stays behind it),
-// and every pull request re-runs parse-population with the CLI it restored -- `--reuse-from .` reuses
-// receipts only for targets the restored set already covers, so a walk the unit's own CLI fails goes red on
-// the consumer, not only on main.
 fn fast_lane_publish_gate() -> String {
   serialize_expression(
     expression: LogicalAnd {
@@ -141,9 +105,6 @@ fn fast_lane_member_step_success(id: String) -> Expression {
   }
 }
 
-// THE STAGE READS THE FRESH PRODUCT (gunbc.parse_verdict_publish parse_verdict_generation_one_bin and
-// parse_verdict_fresh_compiler_expr), never the shared native-CLI expressions, so a unit saved for a commit
-// holds the binary that commit's own run built and a restored binary is never saved again under a new sha.
 fn fast_lane_stage_step() -> Step {
   RunStep {
     name: Present { value: fast_lane_stage_step_name },

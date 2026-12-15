@@ -92,15 +92,11 @@ fn is_coverage_receipt(r: ReadingReceiptRelation) -> Bool {
   }
 }
 
-// ─── THE COMPARER, on known answers ──────────────────────────────────────────────────────────────
-
-// Same glyphs, differently spaced and split: the ONE reduction makes them the same reading.
 test fn rel_1_identical_text_agrees() -> Bool {
   is_agrees(r: relate_spellings(model: "ABC / 123", receipt: "ABC/123"))
     && is_agrees(r: relate_spellings(model: "T275 / TI 41", receipt: "T275/TI41"))
 }
 
-// '?' is silence on either side, and names the line it was on.
 test fn rel_2_one_unread_glyph_is_silence_not_dissent() -> Bool {
   let model_side = unread_places(r: relate_spellings(model: "AB? / 123", receipt: "ABC / 123"))
   let receipt_side = unread_places(r: relate_spellings(model: "ABC / 1?3", receipt: "ABC / 123"))
@@ -113,15 +109,12 @@ test fn rel_2_one_unread_glyph_is_silence_not_dissent() -> Bool {
   }
 }
 
-// One real glyph changed is a conflict; a '?' elsewhere never hides it.
 test fn rel_3_a_changed_real_glyph_conflicts_and_unread_never_hides_it() -> Bool {
   is_conflict(r: relate_spellings(model: "ABD / 123", receipt: "ABC / 123"))
     && is_conflict(r: relate_spellings(model: "A?D / 123", receipt: "ABC / 123"))
     && is_conflict(r: relate_spellings(model: "ABC / 123", receipt: "ABC / 124"))
 }
 
-// One side longer with every common glyph equal is coverage, in either direction; a longer glyph run on one
-// line and a longer one on another side is NOT coverage.
 test fn rel_4_extra_on_one_side_is_coverage_extra_on_both_is_conflict() -> Bool {
   is_coverage_model(r: relate_spellings(model: "ABCD / 123", receipt: "ABC / 123"))
     && is_coverage_receipt(r: relate_spellings(model: "ABC / 123", receipt: "ABC / 1234"))
@@ -131,8 +124,6 @@ test fn rel_4_extra_on_one_side_is_coverage_extra_on_both_is_conflict() -> Bool 
     && is_conflict(r: relate_spellings(model: "ABCX / 123", receipt: "ABCD"))
 }
 
-// Direction is a ruling's and only a ruling's: the comparer alone never returns a correction arm, a ruling
-// turns a CONFLICT into one, and it changes nothing for a pair that already agrees.
 test fn rel_5_direction_comes_only_from_a_ruling() -> Bool {
   let basis = operator_ruling(stated_on: "2026-11-06", verbatim: "the label reads ABC")
   let rule = DirectionRuling { model: "ABC / 123", receipt: "ABD / 123", direction: ModelIsRight, basis: basis }
@@ -167,8 +158,6 @@ fn same_relation(a: ReadingReceiptRelation, b: ReadingReceiptRelation) -> Bool {
   }
 }
 
-// Two rulings on one pair with opposite directions are a conflict carrying both bases, in EITHER order
-// (list order never picks); two agreeing rulings still resolve.
 test fn rel_6_contradictory_rulings_refuse_in_both_orders() -> Bool {
   let a = DirectionRuling { model: "ABC / 123", receipt: "ABD / 123", direction: ModelIsRight, basis: operator_ruling(stated_on: "2026-11-06", verbatim: "the label reads ABC") }
   let b = DirectionRuling { model: "ABC / 123", receipt: "ABD / 123", direction: ReceiptIsRight, basis: operator_ruling(stated_on: "2026-11-07", verbatim: "it is ABD") }
@@ -223,10 +212,6 @@ fn refused_as(m: ReReadMint, want_not_in_store: Bool) -> Bool {
   }
 }
 
-// The SAME box with three digests of the REAL E1 store (inhabitance): a captured frame mints and corrects; a
-// digest the store does not hold is refused as DigestNotInStore; one of the board's own drawings is refused as
-// FrameIsOurOwnDrawing. Only the first can be a StoredFrameReRead. The shape-only RED (a literal digest, an
-// omitted box, the old citation shape, the witness built directly) is refused by the checker; see the PR body.
 test fn rel_7_a_stored_reread_mints_only_through_the_store() -> Bool {
   let invented = Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" as Sha256DigestHex }
   let minted = match first_frame_of(captured: true) {
@@ -239,8 +224,6 @@ test fn rel_7_a_stored_reread_mints_only_through_the_store() -> Bool {
   }
   minted && drawn && refused_as(m: reread_at(frame: invented), want_not_in_store: true)
 }
-
-// ─── THE JOIN, on a real receipt row ─────────────────────────────────────────────────────────────
 
 fn span_at(content: Sha256Digest, region: PixelRegion) -> GlyphGroup {
   GlyphGroup { text: "ABC", sighting: Present { value: InStore { content: content, region: Present { value: region } } } }
@@ -295,9 +278,6 @@ fn is_related(js: List<SpanJoin>) -> Bool {
   }
 }
 
-// The exact box finds the receipt's row (and relates it); one pixel off is BoxNotAmongPhotoItems; a digest the
-// receipts never mention is NoFrameReceipt; a digest the receipts list with no marked row is PhotoHasNoMarkedItem;
-// a span with no sighting is NoBoxedSighting. A missing join is a typed gap and is never a relation.
 test fn join_1_every_gap_is_typed_and_the_exact_box_relates() -> Bool {
   match first_row() {
     Absent => false
@@ -313,8 +293,6 @@ test fn join_1_every_gap_is_typed_and_the_exact_box_relates() -> Bool {
     }
   }
 }
-
-// ─── THE REAL E1 BOARD, joined ───────────────────────────────────────────────────────────────────
 
 fn flat_joins(js: List<JoinedSpan>) -> List<SpanJoin> {
   match js {
@@ -362,14 +340,6 @@ fn gap_is_other(j: SpanJoin) -> Bool {
   match j { Unjoinable { gap: NoFrameReceipt } => true, Unjoinable { gap: PhotoHasNoMarkedItem } => true, _ => false }
 }
 
-// The unit is a box-group of glyph spans; the conflict count is conflict (1) plus cannot-align (16) in the
-// measure. 2026-11-09: the four input-path readings now cite their boxed atlas frames, so they join receipts:
-// C10_P5 and C12_P5 agree (71 -> 73), and Q21_P5 and Q22_P5 cannot align (12 -> 16 cannot-align, each joining two
-// receipt rows) because the receipt records the Infineon logo between the two lines the model reading transcribes;
-// unboxed gaps 52 -> 48. Measured by the script at this tree, not adjusted by hand. The per-arm counts of the REAL fold, against the independent Python measure
-// (gunbc-private scripts/p4261_receipt_relation_measure.py, a separate implementation of the join and the
-// comparison over the e1_b.dag text and the receipts). The literals are that script's output at the tree this
-// file was committed with; a difference is a disagreement between two implementations, not a drifted number.
 test fn join_2a_agrees_count_agrees_with_the_independent_measure() -> Bool {
   count_where(xs: real_joins(), predicate: arm_is_agrees) == 73
 }
@@ -385,8 +355,6 @@ test fn join_2d_cov_model_count_agrees_with_the_independent_measure() -> Bool {
 test fn join_2e_cov_receipt_count_agrees_with_the_independent_measure() -> Bool {
   count_where(xs: real_joins(), predicate: arm_is_cov_receipt) == 4
 }
-// 48, counted per use: the shared e1_k38_candidate span is counted once per installed reading, ONE data value installed on
-// both Q300 and Q301 is two installed readings (the independent measure counts the second use explicitly).
 test fn join_2f_gap_unboxed_count_agrees_with_the_independent_measure() -> Bool {
   count_where(xs: real_joins(), predicate: gap_is_unboxed) == 48
 }
@@ -396,8 +364,6 @@ test fn join_2g_gap_box_count_agrees_with_the_independent_measure() -> Bool {
 test fn join_2h_gap_other_count_agrees_with_the_independent_measure() -> Bool {
   count_where(xs: real_joins(), predicate: gap_is_other) == 0
 }
-
-// ─── GLYPH CONTENT TO GLYPH CONTENT (the receipt text is projected into the marking contract) ────
 
 fn joins_of(designator: NonEmptyStr) -> List<SpanJoin> {
   let mine = p4261_e1_layout.components.filter(c => c.component.local_identity == designator)
@@ -409,14 +375,10 @@ fn some_agree_none_conflict(designator: NonEmptyStr) -> Bool {
   count_where(xs: js, predicate: arm_is_agrees) >= 1 && count_where(xs: js, predicate: arm_is_conflict) == 0
 }
 
-// A logo annotation in the receipt is not glyph content: U49 and U51 (the model has no logo in the glyph text)
-// agree with the receipt that states <TI logo>.
 test fn join_3_a_logo_annotation_in_the_receipt_does_not_make_a_conflict() -> Bool {
   some_agree_none_conflict(designator: "U49") && some_agree_none_conflict(designator: "U51")
 }
 
-// U451's model holds two glyph spans at one box ("ZL40294 / Z Z" and "22118RS", with e4 an annotation between);
-// the receipt states the whole text with (e4) inside it. The spans are grouped by box and compared in order.
 test fn join_4_two_model_spans_at_one_box_align_with_the_receipt_glyphs() -> Bool {
   some_agree_none_conflict(designator: "U451")
 }
@@ -450,8 +412,6 @@ fn related_is(j: SpanJoin, want_agrees: Bool) -> Bool {
   if want_agrees { arm_is_agrees(j: j) } else { arm_is_conflict(j: j) }
 }
 
-// The RED: the same supplied receipt with ONE glyph changed (G4 -> G5) conflicts; unchanged it agrees. A receipt
-// text the annotation syntax cannot classify refuses to align and names the token, never an Agrees.
 test fn join_5_a_changed_glyph_conflicts_and_an_unclassifiable_token_cannot_align() -> Bool {
   match u49_row() {
     Absent => false
@@ -469,9 +429,6 @@ test fn join_5_a_changed_glyph_conflicts_and_an_unclassifiable_token_cannot_alig
   }
 }
 
-// Prose that cannot be told from glyphs never gives a definite glyph disagreement: U48 and U86 have a receipt
-// "LV165A / TI logo 2BK G4 / AECQ" with the logo NOT bracketed, so it is unclassified and every conflict-arm
-// join of theirs is a "cannot align", at least one existing.
 fn only_cannot_align(designator: NonEmptyStr) -> Bool {
   let js = joins_of(designator: designator)
   count_where(xs: js, predicate: arm_is_cannot_align) >= 1 && count_where(xs: js, predicate: arm_is_conflict) == count_where(xs: js, predicate: arm_is_cannot_align)
@@ -481,9 +438,6 @@ test fn join_6_an_unbracketed_prose_run_cannot_align_and_never_conflicts() -> Bo
   only_cannot_align(designator: "U48") && only_cannot_align(designator: "U86")
 }
 
-// LAYOUT UNSTATED. A receipt that records no line separator at all does not state its layout, so a model reading that breaks
-// lines cannot disagree with it about layout: equal glyphs once separators are ignored is a "cannot align". A glyph change
-// with no separators stays a conflict, and a receipt that DOES record separators and puts them elsewhere stays one.
 fn plain_receipt(r: ReceiptMarking, text: NonEmptyStr) -> ReceiptMarking {
   ReceiptMarking {
     frame: r.frame,

@@ -38,19 +38,6 @@ import gunbc.self_host_behavioral_equivalence_receipt {
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// TAKING ONE RECEIPT OF gunbc.self_host_behavioral_equivalence_receipt, ON PURPOSE.
-// `gunbc test //gunbc/instruments:self-host-behavioral-equivalence` evaluates
-// take_self_host_behavioral_equivalence_receipt: it runs every behavioral roster row for real (emit,
-// assemble, cargo build, drive -- the wet path, which is why this is an instrument and never a
-// floor claim), then prints the receipt as the declaration to persist. It persists nothing itself:
-// the receipt enters the series as a reviewed commit, exactly as the compile-phase receipts do.
-//
-// REFUSES (exit 2) rather than measures when the receipt could not name its tree: HEAD unreadable,
-// the working tree dirty (the rows would describe bytes no revision holds), or the clock unreadable.
-// Otherwise exit 0 when the receipt would read Clear against the current roster, and 1 when it
-// would read Outstanding -- the printed receipt is the product on both, since a failing receipt is
-// as much a receipt as a passing one.
-
 fn no_verdict_cause(cause: CompilerModuleReceiptNoVerdict) -> String {
   match cause {
     BehavioralTransportConfigAbsent { module_path: _ } => "behavioral transport config absent"
@@ -58,8 +45,6 @@ fn no_verdict_cause(cause: CompilerModuleReceiptNoVerdict) -> String {
   }
 }
 
-// A drive that ran decides held or refuted; anything that kept it from running is NoVerdict with
-// its located cause -- a missing witness artifact is never a behavioral FAIL and never a pass.
 fn behavioral_row_of(cfg: ModuleBehavioralTransportConfig) -> BehavioralEquivalenceRow {
   let verdict = match compiler_module_behavioral_receipt_evidence(module_path: cfg.module_path) {
     EvidenceSubjectCompleted { outcome } => match outcome {
@@ -84,7 +69,6 @@ fn row_source(r: BehavioralEquivalenceRow) -> String {
   concat(concat(concat(concat("    BehavioralEquivalenceRow { module_path: \"", r.module_path), "\", verdict: "), verdict_source(v: r.verdict)), " },")
 }
 
-// The declaration to append to gunbc.self_host_behavioral_equivalence_receipt, and the series edit.
 fn receipt_source(r: BehavioralEquivalenceReceipt) -> String {
   let name = concat(concat(concat("behavioral_equivalence_receipt_", to_string(r.sequence)), "_"), substring(s: r.main_sha as String, start: 0, end: 8))
   let rows = r.rows |> map(x => row_source(r: x)) |> join(separator: "\n")

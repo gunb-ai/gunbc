@@ -19,25 +19,6 @@ import gunbc.serving.serving_benchmark_run_receipt {
 }
 import gunbc.gpu_market.catalog_boards { gpu_catalog_board_admissions }
 
-// A BENCHMARK RECEIPT JOINED TO THE HARDWARE IT RAN ON, AT THE GRAIN IT RAN AT. A serving-benchmark run
-// receipt (gunbc.serving.serving_benchmark_run_receipt) records each GPU as its driver reports it at the
-// start of the run (name, VBIOS, driver, memory, the power cap in force, the link the slot trains to) and
-// the host it sat in (CPU, RAM), and, per active level, the throughput, each GPU's mean power and the wall
-// power. This module ties each observed GPU to the catalogue BOARD the driver names it as, and checks the
-// observation against what that board states, so that a throughput figure is never quoted for "an RTX
-// 2000 Ada" in general but for that board, in that host, at that power cap.
-//
-// THE JOIN IS BY THE DRIVER'S NAME. nvidia-smi reports the product name NVIDIA's driver lists the device
-// under (extdeps.nvidia.linux_driver_supported_chips), and every catalogue board carries the name it is
-// listed under (extdeps.gpu.types GpuBoardCatalogFacts driver_listed_name), so the join is an exact match
-// through one authority, never a fuzzy match on a marketing string. A name the driver does not list, a
-// listed name no board carries, or a name two boards carry (the M60's passive and active boards share
-// one) is refused with its cause rather than resolved by a guess.
-//
-// THE OBSERVATION MUST FIT THE BOARD: memory no larger than the device's (nvidia-smi reports slightly less
-// than the marketed capacity, never more), a power cap no higher than the board's ceiling, and a link no
-// faster than the board's endpoint where it states one. A laptop GPU's cap is the realization's TGP point
-// inside the range the vendor states; the receipt is what records which point it was.
 type RealizationJoinRefusal
   = GpuNameNotDriverListed { name: NonEmptyStr }
   | NoCatalogBoardForName { name: NonEmptyStr }
@@ -105,8 +86,6 @@ fn realization_gpu_join(gpu: ObservedGpu) -> RealizationGpuJoin {
   }
 }
 
-// THE WHOLE REALIZATION: the host, its CPU and RAM, and every GPU joined or refused. It is complete only
-// when every GPU joined; a partly joined cell is still reported, with the refusals that keep it partial.
 type ServingRealization {
   host: HostIdentity
   cpu: ObservedCpu
@@ -122,9 +101,6 @@ fn serving_realization_complete(r: ServingRealization) -> Bool {
   count(r.gpus) > 0 && r.gpus |> all(j => match j { RealizationGpuJoined { gpu: _, board: _ } => true  RealizationGpuRefused { gpu: _, refusal: _ } => false })
 }
 
-// ONE ACTIVE LEVEL OF AN ADMITTED RUN, ON ITS REALIZATION: the level's throughput beside the power the GPUs
-// drew (the sum of their means over the level) and the wall power where it was metered. Throughput per
-// watt and per installed dollar are computed from these, by a consumer that holds the price.
 type RealizationLevelReading {
   active: Nat
   aggregate_end_to_end: MilliTokensPerSecond
@@ -147,7 +123,6 @@ fn realization_level(level: ServingLevelResult, telemetry: List<LevelTelemetry>)
   })
 }
 
-// A benchmark run joined to its hardware: only an admitted run has a receipt to join.
 fn serving_receipt_realization(admission: ServingBenchmarkRunAdmission) -> ServingReceiptRealization {
   match admission {
     ServingBenchmarkRunAdmitted { receipt: r, levels: ls } => ReceiptRealized {

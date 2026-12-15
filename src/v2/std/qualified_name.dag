@@ -76,10 +76,6 @@ fn qn_fold_init_otherwise(n: Node) -> QnFoldStatus {
   }}
 }
 
-// THE SPINE LABEL SET, SPELLED ONCE. qn_fold_step consumes the role to choose its arm and
-// qualified_name_spine_shape_present consumes it to gate; neither names ^fold_list_node_head
-// or ^fold_list_node_tail itself (review 67072 on gunbc#11461: the gate had re-spelled the
-// set the fold owns, so a renamed or added spine label would have narrowed acceptance silently).
 type QnSpineRole
   = QnSpineHead
   | QnSpineTail
@@ -299,9 +295,6 @@ fn qualified_name_from_string_segments(segments: List<String>) -> FreeMonoid<Sym
   )
 }
 
-// '.' as a unicode scalar (ASCII 46). Char = Int where unicode_scalar, brand("Char") (std.types).
-// The dotted-namespace segment delimiter for the v2 text string_split. The unfolded Char sequence
-// (FreeMonoid<Char>) is the index unit for the split, not bytes; the dotted input is kernel host text.
 data qualified_name_dotted_delimiter: std.types.Char = 46
 
 // A GENERATED REFERENCE TO A RESOLVED DECLARATION: the QualifiedName for the one producer
@@ -323,13 +316,6 @@ fn qualified_name_from_decl_ref(ref: std.decl_ref.DeclarationRef) -> FreeMonoid<
 }
 
 fn qualified_name_from_dotted_string(dotted: String) -> FreeMonoid<Symbol> {
-  // One crossing (gunbc.design_ruling::text_crossings_go_through_the_unfold). `String` here is the kernel
-  // host text: the dead `import v2.std.text { String }` is removed, so both the v1 seed reader
-  // (v1.compiler.infer_env overlay_skips_kernel_name) and the v2 source reader bind the bare spelling to
-  // the kernel with no structural-carrier ambiguity. The dotted text is unfolded to a FreeMonoid<Char>
-  // once; emptiness is the algebra's is_empty over that form; the '.' segment split is the v2 text
-  // authority; each scalar-list segment is folded back to kernel text only where symbol_intern_lexeme
-  // consumes it. The Char sequence is the index unit throughout; no host string builtin is called.
   let scalars = unicode_scalar_unfold(s: dotted)
   if std.algebra.is_empty(xs: scalars) {
     Empty
@@ -377,13 +363,6 @@ fn qualified_name_snoc(qn: QualifiedName, segment: Symbol) -> QualifiedName {
   list_snoc_item(xs: qn, item: segment)
 }
 
-// THE O(1) SHAPE GATE LIVES INSIDE THE FOLD'S OWN ENTRY, NOT BESIDE IT. fold_node is a
-// bottom-up catamorphism with no pruning, so a walker that folded every Conj re-folded every
-// subtree it then descended into. The gate is the fold's first step so that no second surface
-// re-spells which labels form the spine, and it is VERDICT-PRESERVING: the acceptance set of
-// qualified_name_from_node is exactly what qn_fold_init / qn_fold_step already accepted -
-// a zero-child Conj is the empty name, a two-child head/tail Conj is folded, and every other
-// root is refused - only the refusal now happens before any child is folded.
 fn qualified_name_spine_shape_present(root: Node) -> Bool {
   match root.kind {
     TypeNode { connective: Conj } =>
@@ -406,20 +385,6 @@ fn qualified_name_spine_shape_present(root: Node) -> Bool {
   }
 }
 
-// THE SPINE'S SEGMENTS AS THE NODES THAT CARRY THEM, beside the reader that returns their symbols.
-// qualified_name_from_node answers the NAME -- a FreeMonoid<Symbol> -- which is everything a consumer
-// deciding what a name denotes needs. A consumer REWRITING a spine into another construct needs the
-// segment NODES instead, because each segment was lowered from its own token and carries that token's
-// occurrence (v2.compiler.body_lowering_fold builds the spine from exactly those atoms). Rebuilding a
-// segment from its symbol would mint a synthetic node in its place and move the diagnostic locus of
-// every error about that segment onto the whole chain.
-//
-// IT LIVES HERE BECAUSE THE LABEL SET DOES. This module holds the spine's reader and its inverse
-// together so that no producer spells the spine with labels the reader does not accept; a segment-node
-// walker written anywhere else would be a third surface over fold_list_node's labels, read through
-// qn_spine_role or -- worse -- re-spelled. The shape gate is the same one qualified_name_from_node
-// uses, so the two readers accept exactly the same spines and a consumer cannot get segments for a
-// node the name reader would refuse.
 fn qn_spine_role_node_optional(root: Node, wanted_head: Bool) -> Optional<Node> {
   fold(root.children, init: optional_absent(), f: fn(acc, edge) {
     match qn_spine_role(label: edge.label) {
@@ -494,18 +459,6 @@ fn qualified_name_from_node_otherwise(root: Node) -> Outcome<QualifiedName> {
   })
 }
 
-// THE SPINE IS THE ONE NODE SHAPE A QUALIFIED NAME HAS, IN BOTH DIRECTIONS. qualified_name_from_node
-// reads it; this is its inverse, and the two are kept in one module so that no producer can spell
-// the spine with labels the reader does not accept (the label set is fold_list_node's, consumed
-// through qn_spine_role -- never re-spelled here). Body lowering produces the spine for an authored
-// dotted reference before resolution; resolution produces it AFTER, under the marker of
-// declaration_reference_node below, as the resolved carrier of a corpus declaration reference
-// (v2.compiler.resolve resolved_reference_node): the reference to a
-// declaration is the declaration's containment path, which is the one identity the index, the
-// candidate rows, DeclarationLocus and DeclarationRef already agree on (gunbc.design_argument::single_authority: name the
-// symbol the containment tree already names, never a second scheme beside it). A resolved body
-// therefore holds a corpus declaration reference as a marked spine and never as a bare Atom, and a bare
-// Atom after resolution is a kernel canonical symbol, a literal, or a frame-local binder.
 fn qualified_name_spine_node(qn: QualifiedName, occurrence_id: NodeOccurrenceIdentity) -> Node {
   qualified_name_spine_of_atoms(
     atoms: fold_list(xs: qn, empty: Empty, cons: fn(acc, sym) {
@@ -515,50 +468,23 @@ fn qualified_name_spine_node(qn: QualifiedName, occurrence_id: NodeOccurrenceIde
   )
 }
 
-// THE ONE SPINE SHAPE, over segment atoms the caller already built. A lowering that read each
-// segment from an authored token hands those atoms in, each lowered from its own token
-// (v2.std.node node_lowered_from), so every segment keeps its minted occurrence; the root keeps
-// the whole mention's. qualified_name_spine_node above is this same shape over synthetic atoms,
-// for a name that has no authored segments (a resolved declaration reference, a fixture).
 fn qualified_name_spine_of_atoms(atoms: FreeMonoid<Node>, occurrence_id: NodeOccurrenceIdentity) -> Node {
   let spine = fold_list_node(xs: atoms, item_node: fn(atom) { atom })
   node_with_occurrence_id(kind: spine.kind, children: spine.children, occurrence_id: occurrence_id)
 }
 
-// The marker is v2.std.node CoreEdgeLabel DeclarationReferenceEdge (ParameterReferenceEdge for a parameter), beside the node kinds it labels, so
-// v2.std.node well_formed can hold an arrow body to it (gunbc#12377).
-// THE ONE PRODUCER OF THE MARKED CARRIER (consumed by v2.compiler.resolve resolved_reference_node).
-// The occurrence stays on the marker node alone, which is the node that stands where the reference
-// stood; the spine under it is synthetic, so one source occurrence is carried by exactly one node.
 fn declaration_reference_node(qn: QualifiedName, occurrence_id: NodeOccurrenceIdentity) -> Node {
   resolved_reference_node_of_kind(kind: DeclarationReferenceKind, qn: qn, occurrence_id: occurrence_id)
 }
 
-// A canonical-introduction declaration reference: a reference the LANGUAGE introduces, never authored
-// by the subject. This constructor is the one home of the rule FOR ITS CURRENT POPULATION: inferred
-// coproduct/record heads, FreeMonoid type heads, optional occupancy heads (v2.std.optional_layers
-// wrap_type_node_occupancy), and the algebra witnesses/generators routed through here. What is routed
-// here is OccurrenceSynthetic by arm, so it can never be mistaken for an authored occurrence.
-// NOT YET ROUTED (later carriage; do not read this doc as claiming them): the list head at
-// v2.std.list_introduction lower_list_introduction_at:46 and the map heads at v2.std.map_introduction
-// :120/:134/:146 still take their identity from a source node's occurrence_id, and the copy head at
-// v2.compiler.resolve:3748 awaits the manager's ruling. Their heads are marked declaration references
-// with BORROWED identities today; the fold flips will move them - with the claim file's hinge leg
-// (test.claim.canonical_introduction_head_synthetic) moving in the same commit.
 fn canonical_introduction_reference(t: QualifiedName) -> Node {
   declaration_reference_node(qn: t, occurrence_id: OccurrenceSynthetic)
 }
 
-// THE ONE PRODUCER OF A PARAMETER REFERENCE (consumed by v2.compiler.resolve
-// resolve_frame_bound_reference, which verifies the path against the symbol index first).
 fn parameter_reference_node(qn: QualifiedName, occurrence_id: NodeOccurrenceIdentity) -> Node {
   resolved_reference_node_of_kind(kind: ParameterReferenceKind, qn: qn, occurrence_id: occurrence_id)
 }
 
-// THE ONE PRODUCER OF A LEXICAL REFERENCE (consumed by v2.compiler.resolve
-// resolve_lexical_reference_keyed, which records the binder that answered it in
-// ResolvedTree.lexical_bindings under this node's occurrence). Its one child is the local's label, a
-// synthetic atom, so the reference's occurrence stays on the marker node alone.
 fn lexical_reference_node(label: Symbol, occurrence_id: NodeOccurrenceIdentity) -> Node {
   node_with_occurrence_id(
     kind: TypeNode { connective: Conj },
@@ -573,8 +499,6 @@ fn lexical_reference_node(label: Symbol, occurrence_id: NodeOccurrenceIdentity) 
   )
 }
 
-// A LEXICAL REFERENCE READS AS ITS LOCAL'S LABEL OR AS NOTHING, keyed on the marker like its siblings;
-// a declaration or parameter reference answers Absent here.
 fn lexical_reference_label_optional(node: Node) -> Optional<Symbol> {
   match resolved_reference_spine_optional(node: node, kind: LexicalReferenceKind) {
     Present { value: label_atom } =>
@@ -601,10 +525,6 @@ fn resolved_reference_node_of_kind(kind: ResolvedReferenceKind, qn: QualifiedNam
   )
 }
 
-// A DECLARATION REFERENCE READS AS ITS PATH OR AS NOTHING, keyed on the marker and never on the
-// spine shape: a bare spine -- an authored dotted mention before resolution, an integer literal,
-// any other cons list -- answers Absent. Under the marker, a spine whose fold refuses is a malformed
-// node, not a reference, and also answers Absent so that the consumer's own arm decides it.
 fn resolved_reference_spine_optional(node: Node, kind: ResolvedReferenceKind) -> Optional<Node> {
   match resolved_reference_body_kind(target: node) {
     MarkedReference { kind: found } =>
@@ -621,23 +541,6 @@ fn declaration_reference_path_optional(node: Node) -> Optional<QualifiedName> {
   resolved_reference_path_optional(node: node, kind: DeclarationReferenceKind)
 }
 
-// THE ONE QUALIFIEDNAME AUTHORITY FOR THE OPTIONAL DECLARATION (ruling gunbc.design_ruling
-// optional_sugar_is_declaration_bound). Every v2 type reader that asks WHICH DECLARATION an optional
-// type denotes answers with this path: `std.optional.Optional`, the declaration `T?` and `Optional<T>`
-// are sugar for. A reader that needs more than the identity — the arguments the sugar carries — gets
-// them from the reading side, never from a second spelling of these three segments.
-// KEYED ON A QUALIFIEDNAME, NOT A BARE SPELLING: type readers already carry a QualifiedName, so a
-// String key would add a spelling-to-path conversion at each of them, and a conversion per consumer is
-// exactly where the two can disagree.
-// ONE AUTHORITY, SO NOTHING ELSE MAY SPELL IT. Any other place that must name this declaration — a
-// mint row, a realization binding, a consumer of the sugar — reads it from here rather than writing
-// the three segments again, because a copy can only be checked by hand and this path has to hold
-// across every module that touches optional-ness.
-// THE SUGAR HAS NO CONNECTIVE OF ITS OWN: `T?` lowers to the marked reference to this declaration applied to the
-// payload, so the link lives where consumers ask (declaration_denotation_of_type), not on a wrapper.
-// WHAT IS PINNED BY EXECUTION: v2.test.claim.optional_declaration_identity resolves this path in a tree
-// the production route assembled, and asks the route what an authored `T?` owes. An identity that named
-// no declaration, or not the coproduct, fails there.
 fn optional_declaration_identity() -> QualifiedName {
   [
     symbol_intern_lexeme(lexeme: "std"),
@@ -646,29 +549,15 @@ fn optional_declaration_identity() -> QualifiedName {
   ]
 }
 
-// THE ABSENT VARIANT OF THAT DECLARATION: what the authored `none` lowers to, as the marked reference
-// declaration_reference_node writes (ruling gunbc.design_ruling dag_absence_is_one_meaning). Derived from
-// optional_declaration_identity by the variant's declared path (v2.compiler.symbol_index_fill), never spelled
-// beside it.
 fn absent_declaration_identity() -> QualifiedName {
   qualified_name_snoc(qn: optional_declaration_identity(), segment: symbol_intern_lexeme(lexeme: "Absent"))
 }
 
-// WHAT DECLARATION A TYPE NODE DENOTES, with the arguments applied to it: the ONE reading every
-// declaration-keyed consumer of a TYPE node uses (ruling gunbc.design_ruling
-// optional_sugar_is_declaration_bound). A consumer asks WHAT a type is; it does not hand-read the node's
-// shape.
-//   bare or applied declaration reference   -> its path and its applied arguments, as written
-//   a type variable, a kernel atom, anything not declaration-keyed -> Absent
-// The reference reading is declaration_reference_path_optional's, unchanged: a reference denotes exactly
-// what it denoted before this reader existed.
 type DeclarationDenotation {
   declaration: QualifiedName
   type_arguments: List<Node>
 }
 
-// THE ONE RECOGNIZER of "this denotation is the std.optional declaration": optional_layers, inhabitance and
-// resolve all ask here, so no consumer compares the identity itself.
 fn declaration_denotation_is_optional(denotation: DeclarationDenotation) -> Bool {
   denotation.declaration == optional_declaration_identity()
 }
@@ -697,8 +586,6 @@ fn declaration_denotation_of_type(t: Node) -> Optional<DeclarationDenotation> {
   }
 }
 
-// A PARAMETER REFERENCE READS AS ITS DECLARING PATH <fn path>.<label> OR AS NOTHING, under the same
-// rules as a declaration reference; a declaration reference answers Absent here and vice versa.
 fn parameter_reference_path_optional(node: Node) -> Optional<QualifiedName> {
   resolved_reference_path_optional(node: node, kind: ParameterReferenceKind)
 }
@@ -718,10 +605,6 @@ fn resolved_reference_path_optional(node: Node, kind: ResolvedReferenceKind) -> 
   }
 }
 
-// THE MODULE THAT OWNS A DECLARATION PATH is the LONGEST rostered module path that prefixes it.
-// Longest rather than first because module paths nest (a.b and a.b.c both prefix a.b.c.T) and only
-// the innermost one declares; any shorter prefix would attribute the declaration to an ancestor that
-// declares nothing. Absent when no rostered module prefixes the target.
 fn qualified_name_owning_module(
   roster: FreeMonoid<QualifiedName>,
   target: QualifiedName

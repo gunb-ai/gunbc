@@ -14,46 +14,11 @@ import extdeps.systemd.systemd_run {
 }
 import std.algebra { Cons, Empty }
 
-// A WORK REQUEST RESERVES AN AMOUNT PER CLASS, AND THE AMOUNT IS A GRANT WITH ITS OBSERVATIONS
-// ATTACHED (operator ruling 2026-09-21: do not raise a global ceiling; size a job's reservation per
-// class from that class's measured peak, admitted against observed host memory).
-//
-// THE GRANT IS ALSO THE CAP. gunbc.compute.host_capacity makes the reserved amount and the unit's
-// MemoryMax one figure, so a grant sized at a measured peak would also KILL the first run that
-// exceeds it. A peak is a SAMPLE, not a bound. That is why a grant is peak plus headroom, why the
-// headroom is a named policy budget rather than a picked multiplier, and why exceeding a grant is a
-// typed, counted ending (gunbc.compute.work_provider_local compute_grant_exceeded_record) rather
-// than an OOM that renders as the work having failed.
-//
-// WHAT THIS CHANGE DOES AND DOES NOT DELIVER. It builds the producer (the unit's peak, read from
-// the launcher's own summary), the typed ending, the per-class counter and this resolution. It
-// ships NO grant rows: no class has a peak measured on the provider's own route yet, so every class
-// resolves to the ceiling and no reserved amount moves. The relief is the next change, the one that
-// adds rows from the samples this one starts recording.
-
-// THE CLASS GRAIN IS A CLAIM, STATED SO IT CAN BE WRONG. A class is the operation kind, split by
-// cargo profile for builds. A compile's peak depends heavily on WHICH entry it compiles (the
-// v2.compiler.compile closure is far above a single witness module), so two compiles of one class
-// can differ by an order of magnitude. A grant over that grain is sampled, not derived, which is
-// exactly the residual gunbc.recurring_failure_mode a_sampled_grant_is_discovered_below_worst_case
-// rosters -- and the counted GrantExceeded ending is what reports a class whose grain is too coarse.
-//
-// THE AGENT SESSION IS A CLASS AND NOT AN OPERATION. A dispatched worker session holds memory for its
-// whole lifetime and reserves it from its own pool (gunbc.compute.host_capacity AgentSessionPool), so
-// it is resolved by the same grant rule -- rows, sample floor, ceiling fallback -- without being a
-// WorkOperation: work_class_of never yields it, and gunbc.roadmap.roadmap_session_placement names it
-// directly. It has no rows today, so it reserves the ceiling, which is the amount the worker unit's
-// MemoryMax already carried.
 type WorkClass
   = WorkClassBuild { profile: CargoProfile }
   | WorkClassCompile
   | WorkClassClaims
   | WorkClassAgentSession
-  // THE GATE SUBJECT IS ITS OWN CLASS, not a build or a claims run. It builds the seed AND runs the
-  // required gate's subject step, so its peak is the seed build's plus the subject's, and the bound it
-  // is admitted under today is a published fact about the CI job rather than a number this module can
-  // sample from a build class. Putting it in the same class as a build would size a gate run from
-  // build samples it does not have.
   | WorkClassGateSubject
 
 fn work_class_of(op: WorkOperation) -> WorkClass {
@@ -65,41 +30,6 @@ fn work_class_of(op: WorkOperation) -> WorkClass {
   }
 }
 
-// THE GATE-SUBJECT WORKLOAD PROFILE: a typed carrier, and its standing travels with it.
-//
-// WHAT IT IS: the worst case this workload may be RESERVED at -- an upper bound that the ledger then
-// adjudicates against the host's live availability. It is not a grant sized from samples: no
-// gate-subject attempt has ever run under a provider unit, so work_class_grant_rows stays empty for
-// this class and the ceiling fallback is what answers, which is exactly the fail-closed arm of
-// work_class_grant.
-//
-// WHERE THE NUMBER COMES FROM: the same subject step, run today by the required CI gate, is admitted
-// in a runner slot whose MemoryMax is gunbc.runner.runner_slot_desired::gunbc_runner_slot_memory_max
-// (25 GiB). That is the bound the work is known to survive, stated by the fleet's own slot fact, and
-// it is the ONLY standing figure for this workload. It is carried as an upper bound and NOT as a
-// measurement: it can be too big (the peak may sit well under it), it cannot be too small, and a
-// request that does not fit a host's live availability is refused typed rather than queued.
-//
-// WHAT WOULD REPLACE IT: samples taken on the provider's own route (compute_run_and_settle writes the
-// per-attempt record; WorkClassPeakSample reads it back), which is the follow-up node
-// workload-profiles-replace-seats. Until then this profile, not the build seat, is the ceiling -- the
-// seat is what a BUILD is split into, and sizing a gate run by dividing a build pool by a slot count
-// would under-reserve a workload that has never been in that pool.
-// THE STANDING IS A TYPE, NOT PROSE. Which kind of warrant a bound carries is the one thing a consumer
-// must be able to branch on, and a String field whose only purpose is commentary is the shape
-// gunbc.design_argument::source_annotations forbids.
-//
-// WHY NOT extdeps.external_authority::CitedFigureStanding, the corpus's standing carrier for figures
-// (Conformance, stated because the shapes look adjacent and are not): its CitedToAuthority arm cites an
-// EXTERNAL upstream by URI, and extdeps.external_authority is scoped to independently governed
-// upstreams; its ObservedByReceipt arm is minted only through the admit-gated observed_receipt over a
-// downstream declaration. The warrant here is neither kind. This bound is QUOTED FROM A DECLARATION OF
-// THIS CORPUS -- the fleet's own runner-slot fact -- so the carrier names that declaration, and a reader
-// can ask "which fact?" of the type without reading a sentence.
-//
-// THE SECOND ARM IS THE FUTURE, NAMED. Once the class has run under a provider unit, its own samples
-// replace the quoted bound; the arm exists so that replacement is a change of value, not a change of
-// type, and so a quoted upper bound can never be silently consumed as if it were a measurement.
 type WorkloadProfileStanding
   = QuotedFromFleetFact { fact: DeclarationRef }
   | MeasuredFromSamples { samples: List<WorkClassPeakSample> }
@@ -113,15 +43,9 @@ type WorkloadProfile {
 data compute_gate_workload_profile: WorkloadProfile = WorkloadProfile {
   class: WorkClassGateSubject,
   worst_case: gunbc_runner_slot_memory_max,
-  // QUOTED, NOT MEASURED: the bound is the MemoryMax of the slot this subject step is admitted under in
-  // the required CI gate today. The arm says so, and the fact it is quoted from is named.
   standing: QuotedFromFleetFact { fact: decl_ref(module_path: "gunbc.runner.runner_slot_desired", decl_name: "gunbc_runner_slot_memory_max") },
 }
 
-// ONE PROFILE PER CLASS, searched by the class and not by position. A class with no profile answers
-// with none, and its ceiling stays the host's compute build ceiling -- the seat -- which is correct
-// for the classes that have always been priced that way. The match is exhaustive over the classes on
-// purpose: a new class has to say here whether it carries a profile.
 fn workload_profile_for(class: WorkClass) -> WorkloadProfile? {
   match class {
     WorkClassBuild { profile: _ } => Absent
@@ -132,12 +56,6 @@ fn workload_profile_for(class: WorkClass) -> WorkloadProfile? {
   }
 }
 
-// A PROFILE'S BOUND IN THE UNIT THE LEDGER AND THE CGROUP BOTH SPEAK -- kibibytes, the unit the
-// reservation and the cgroup's MemoryMax are both stated in. Rounding is UP: std.measure's only
-// conversion floors, and a bound floored to a smaller kibibyte count would reserve less than the
-// workload is known to need. Under-reserving is the direction that OOMs, so the arithmetic is done
-// here rather than borrowed from the flooring helper. (The bound as published, 25 GiB, divides exactly,
-// so this is not a correction to today's number -- it is the rule for the next one.)
 fn workload_profile_worst_case_kibibyte(p: WorkloadProfile) -> Kibibyte {
   kibibyte((byte_size_count(b: p.worst_case) + 1023) / 1024)
 }
@@ -152,10 +70,6 @@ fn work_class_wire(c: WorkClass) -> String {
   }
 }
 
-// ONE SAMPLE: one attempt of one work identity on one host, and the UPPER BOUND of the peak the
-// unit's manager reported (extdeps.systemd.systemd_run systemd_formatted_bytes_upper -- the printed
-// figure is truncated, so its lower reading would size a grant below the peak that produced it).
-// The operation's canonical text says what ran, so "over what" is carried, not remembered.
 type WorkClassPeakSample {
   work_identity: NonEmptyStr
   operation: NonEmptyStr
@@ -164,10 +78,6 @@ type WorkClassPeakSample {
   peak_upper: Kibibyte
 }
 
-// THE SAMPLE PRODUCER: the launcher's summary to a typed sample (review 69829 -- the upper bound was
-// computed and then written only as prose). The byte upper bound is rounded UP to kibibytes, the
-// direction a capacity reading may round. A summary with no peak, an unparseable peak or an
-// unreadable clock takes NO sample and says which; it never takes a zero.
 fn work_class_summary_peak_upper(summary: SystemdRunWaitSummary) -> Kibibyte? {
   match summary.memory_peak {
     MemoryPeakRead { peak: b } => Present { value: kibibyte(count: (byte_size_count(b: systemd_formatted_bytes_upper(b: b)) + 1023) / 1024) }
@@ -218,10 +128,6 @@ fn work_class_peak_sample_wire(r: WorkClassPeakSampleReading) -> String {
   }
 }
 
-// THE ROW: a policy budget grounded in observations. The headroom is the OPERATOR'S figure and is
-// cited as such; what makes it admissible (gunbc.design_argument::fail_closed) is that it is FALSIFIABLE -- a non-zero
-// GrantExceeded count for this class (compute_grant_exceeded_count) means the grant is wrong and
-// the row is re-derived. A budget nobody can prove wrong is a guess; this one carries its counter.
 type WorkClassGrantRow {
   class: WorkClass
   samples: List<WorkClassPeakSample>
@@ -229,15 +135,8 @@ type WorkClassGrantRow {
   headroom_authority: NonEmptyStr
 }
 
-// ONE OBSERVATION IS NOT A PEAK (operator ruling, 2026-09-21), so the smallest sample set a grant
-// may be sized from is two. Below that the class reserves the ceiling and says how many it has.
 data work_class_minimum_samples: Int = 2
 
-// THE ROWS. Empty in this change, deliberately and not as a placeholder: a row lands with samples
-// taken on the provider's route (the per-attempt record compute_run_and_settle writes), and none
-// exist yet. neat-boar-16's 9.7 GB peak for the v2.compiler.compile closure is a real observation
-// but was not taken under a provider unit, so it is cited in the next change's evidence and does
-// not size a row here.
 data work_class_grant_rows: List<WorkClassGrantRow> = []
 
 type WorkClassCeilingReason
@@ -247,9 +146,6 @@ type WorkClassCeilingReason
   | ClassRetryAfterGrantExceeded { exceeded: Kibibyte }
   | ClassSizedAtOrAboveCeiling { samples: Int, sized: Kibibyte }
 
-// EVERY ARM NAMES ITS CLASS AND ITS EVIDENCE COUNT. The ceiling arm is the fail-closed one and it
-// is the only arm this change's rows reach; it must stay reachable, so "no row" and "too few
-// samples" are both ceiling, never a default amount.
 type WorkClassGrant
   = GrantAtCeiling { class: WorkClass, amount: Kibibyte, reason: WorkClassCeilingReason }
   | GrantSized { class: WorkClass, amount: Kibibyte, samples: Int, peak_upper: Kibibyte, headroom: Kibibyte, headroom_authority: NonEmptyStr }
@@ -294,10 +190,6 @@ fn work_class_samples_peak(samples: List<WorkClassPeakSample>) -> Nat {
   fold(samples, init: kibibyte_count(k: kibibyte(count: 0)), f: (acc, s) => if kibibyte_count(k: s.peak_upper) > acc { kibibyte_count(k: s.peak_upper) } else { acc })
 }
 
-// THE RESOLUTION, taking the rows and the ceiling as values so every arm is exercisable with a
-// supplied row while production passes work_class_grant_rows. A class with more than one row is
-// refused to the ceiling rather than resolved by position: two rows for one class are two
-// authorities for one fact, and picking one would be the silent choice gunbc.design_argument::single_authority forbids.
 fn work_class_grant(class: WorkClass, rows: List<WorkClassGrantRow>, ceiling: Kibibyte) -> WorkClassGrant {
   match work_class_rows_for(rows: rows, class: class) {
     Empty {} => GrantAtCeiling { class: class, amount: ceiling, reason: ClassUnmeasured }

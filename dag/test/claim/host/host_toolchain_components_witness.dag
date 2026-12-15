@@ -26,14 +26,6 @@ import gunbc.host.host_toolchain_components {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE conjunct this module exists for, and it is the srv2 floor failure replayed on the toolchain
-// state read live from the host. The pinned toolchain 1.93.0 carried rustfmt the entire time, so
-// any check keyed on 'does this host have rustfmt' answered yes throughout. The toolchain the shim
-// actually resolved — ghrunner's default, stable — did not, and the gate failed every run. The
-// verdict on the resolving toolchain must be Absent, and the presence of rustfmt in the OTHER
-// toolchain must not soften it: under that state the gate fails every time, so it is not a partial
-// success.
-
 test fn witness_component_in_another_toolchain_does_not_satisfy() -> Bool {
   let resolved_missing = toolchain_completeness_verdict(
     reqs: floor_gate_component_requirements,
@@ -47,10 +39,6 @@ test fn witness_component_in_another_toolchain_does_not_satisfy() -> Bool {
     && other_toolchain_has_it
     && !resolved_toolchain_has(t: srv2_ghrunner_toolchain_before_fix, c: Rustfmt)
 }
-
-// The other direction, and the receipt for the operator-directed hand-install: the same principal
-// and the same toolchain, with rustfmt added, converges. Without this the module would satisfy
-// every other conjunct while being a verdict that never says yes.
 
 test fn witness_after_fix_converges() -> Bool {
   observation_verdict_eq(
@@ -66,23 +54,6 @@ test fn witness_after_fix_converges() -> Bool {
     )
 }
 
-// No probe, no verdict. srv1, srv3 and srv4 have no toolchain reading — srv1 refuses every
-// credential this session holds, and no component-listing producer runs anywhere in the tree — so
-// their verdict is UnknownRefused and the module does not invent one. The frontier is asserted as
-// the SET of hosts without a reading, joined against the enrolled population by identity, so
-// landing a probe or fabricating a fixture to make the matrix look greener both show up as a NAMED
-// host leaving that set rather than as a number moving.
-
-// THE FRONTIER IS THE SET OF HOSTS WITHOUT A READING, AND IT NAMES THE ONE THAT HAS ONE. The count
-// this replaces asserted enrolled-minus-one, which is true and says nothing about WHICH host is the
-// exception -- so the single most interesting fact on this axis, that srv2 alone has a resolved
-// toolchain because its components were brought into the desired state BY HAND on operator
-// instruction, was invisible to the assertion and survived only in prose (toolchain_ensure_frontier_note).
-// Naming it puts the hand-fixed host in the witness, so when the modeled ensure lands and a second
-// host acquires a reading, the diff says which.
-//
-// This is also gunbc.design_argument::fail_closed's rule applied: completeness is an identity join, not a count
-// equality. The universe joined against is the enrolled population, never a roster typed here.
 fn toolchain_unobserved_hosts() -> List<HostIdentity> {
   filter(
     fleet_subsumption_hosts,
@@ -101,10 +72,6 @@ test fn witness_unobserved_hosts_are_unknown_not_converged() -> Bool {
     && toolchain_unobserved_hosts()
       == filter(fleet_subsumption_hosts, h => h != operator_host_srv2)
 }
-
-// The refusal must be able to say WHICH component is missing and which gate wanted it, or the
-// remedy is a search. The missing set is computed against the requirement rows, so it carries the
-// DeclarationRef of the gate that required it rather than a bare label.
 
 test fn witness_missing_set_names_the_requiring_gate() -> Bool {
   let missing = resolved_toolchain_missing(
@@ -141,24 +108,12 @@ test fn witness_red_control_self_repairing_probe_cannot_certify() -> Bool {
     && observation_verdict_eq(a: inert, b: std.upsert_decision.Converged)
 }
 
-// The component vocabulary is cited to rustup and projects to the names rustup itself accepts, so a requirement row cannot drift from the string an ensure would pass to `rustup component add`.
 test fn witness_component_names_match_rustup() -> Bool {
   (rustup_component_name(c: Rustfmt) as String) == "rustfmt"
     && (rustup_component_name(c: Clippy) as String) == "clippy"
     && !rustup_component_eq(a: Rustfmt, b: Clippy)
     && rustup_component_eq(a: Rustfmt, b: Rustfmt)
 }
-
-// The correction, pinned so it cannot quietly regress into the fused reading. Installing the
-// component and the gate being able to FIND it are two conditions, and srv2 satisfies the first
-// while the second is unobserved — the runner unit inherits a PATH with no cargo bin directory, and
-// whether the gate's spawn sees that PATH or a login shell's is only answerable from inside a job.
-// So the component cell is Converged, the combined 'will the gate find it' verdict is
-// UnknownRefused, and they are DIFFERENT VALUES on the same host. A module that reported the first
-// as the answer would be committing the error its own opening paragraph describes. The third
-// conjunct is the RED direction: an observed-unreachable component is Absent even when the
-// toolchain is complete, so a complete toolchain can never by itself produce a green combined
-// verdict.
 
 test fn witness_completeness_does_not_imply_the_gate_finds_it() -> Bool {
   let completeness = host_toolchain_completeness_verdict(host: operator_host_srv2)
@@ -180,4 +135,3 @@ test fn witness_completeness_does_not_imply_the_gate_finds_it() -> Bool {
     && observation_verdict_eq(a: unreachable_but_complete, b: std.upsert_decision.Absent)
     && observation_verdict_eq(a: reachable_and_complete, b: std.upsert_decision.Converged)
 }
-

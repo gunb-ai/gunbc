@@ -1,11 +1,3 @@
-// test.claim.host.network_install_store_witness — the store's own readings, evaluated on supplied values.
-//
-// gunbc.host.network_install_store is the one place the install run's ports are filled with real effects, so
-// what is checkable without a filesystem or an SSH session is everything that decides whether a run boots,
-// completes, or refuses: which edge file results count as a staged user-data file, which install standings
-// count as the edge having admitted this client, and what a hold observation means. The filesystem and the
-// converge themselves are exercised by the CI wet entry and, later, by the live run the manager dispatches —
-// a claim here could only ever restate what those would report, so none pretends to run them.
 module test.claim.host.network_install_store_witness
 
 import std.types { FilePath, List, NonEmptyStr, String }
@@ -38,11 +30,6 @@ import gunbc.fleet.site_pxe_edge_converge {
   SitePxeEdgeInstallRefusal, SitePxeEdgeInstallStanding,
 }
 
-// ── Fixtures ────────────────────────────────────────────────────────────
-
-// srv15's real NIC, the one its 2026-10-29 in-band recovery capture saw come up (9c:6b:00:e7:ca:63), and a
-// second MAC that is not this unit's. Real figures, because a witness about matching must match on the
-// string the edge actually renders.
 data bobo_mac: Eui48Address = mac_address(
   octet1: 156,
   octet2: 107,
@@ -61,8 +48,6 @@ data other_mac: Eui48Address = mac_address(
   octet6: 3,
 )
 
-// THE PATH THE EDGE REPORTS for srv15's seed user-data, as a refined string: the file result carries the
-// path the edge wrote, and the standing must report that same path rather than one this module recomputed.
 data user_data_path: FilePath = "/srv/gunbc-site-pxe-edge/http/grub/seed/9c-6b-00-e7-ca-63/user-data"
 
 fn edge_file(subject: NonEmptyStr) -> SitePxeEdgeFile {
@@ -74,9 +59,6 @@ fn edge_file(subject: NonEmptyStr) -> SitePxeEdgeFile {
   }
 }
 
-// The result carries the standing the edge observed BEFORE it acted, and the store never reads that field
-// — so it is derived from the outcome rather than hand-typed per claim, which keeps the two honest with each
-// other: a file LEFT IN PLACE was identical before, and anything the run wrote or refused was not there.
 fn edge_before(outcome: SitePxeEdgeFileOutcome) -> SitePxeEdgeFileStanding {
   match outcome {
     EdgeFileLeftInPlace => EdgeFileIdentical
@@ -94,8 +76,6 @@ fn result(subject: NonEmptyStr, outcome: SitePxeEdgeFileOutcome) -> SitePxeEdgeF
   }
 }
 
-// ONE REFUSAL, named and minted from the edge's own arm — a withheld standing has to say why, and the
-// cheapest honest why is the roster, which is the arm that needs no other fixture behind it.
 fn withheld_refusals(mac: Eui48Address) -> FreeSemigroup<SitePxeEdgeInstallRefusal> {
   FreeSemigroup { head: InstallClientNotOnRoster { mac: mac }, tail: [] }
 }
@@ -104,10 +84,6 @@ fn our_subject() -> NonEmptyStr {
   network_install_edge_user_data_subject(mac: bobo_mac)
 }
 
-// ── Which file results count as a staged user-data file ─────────────────
-
-// THE POSITIVE CONTROL, on the real input: the edge reports the client's user-data written and read back,
-// and the standing names the path the edge itself says it wrote — not a path this module recomputed.
 test fn w_the_written_and_read_back_user_data_file_is_settled() -> Bool {
   match network_install_edge_file_standing(files: [result(subject: our_subject(), outcome: EdgeFileWrittenAndReadBack)], subject: our_subject()) {
     EdgeFileSettled { path: path } => network_install_edge_file_settled(standing: EdgeFileSettled { path: path })
@@ -117,9 +93,6 @@ test fn w_the_written_and_read_back_user_data_file_is_settled() -> Bool {
   }
 }
 
-// THE DISCRIMINATING RED FOR THAT CLAIM: the same file, written but NOT read back, must not count as
-// staged. Were "written" alone enough, the run would boot a unit toward bytes nobody verified, and this
-// claim would flip to true while the install silently relied on an unread file.
 test fn w_a_user_data_file_written_without_read_back_is_not_settled() -> Bool {
   match network_install_edge_file_standing(
     files: [result(subject: our_subject(), outcome: EdgeFileWriteRefused { step: "content", reason: "cmp reported a difference" })],
@@ -131,8 +104,6 @@ test fn w_a_user_data_file_written_without_read_back_is_not_settled() -> Bool {
   }
 }
 
-// A FILE THAT IS SIMPLY NOT IN THE RUN'S LIST IS NOT A STAGED BINDING EITHER — the no-binding-means-no-boot
-// obligation, seen from the store side. A fold that defaulted to "settled" would boot into nothing.
 test fn w_an_absent_user_data_file_is_not_among_the_run() -> Bool {
   match network_install_edge_file_standing(files: [], subject: our_subject()) {
     EdgeFileNotAmongTheRun { subject: subject } => (subject as String) == (our_subject() as String)
@@ -141,8 +112,6 @@ test fn w_an_absent_user_data_file_is_not_among_the_run() -> Bool {
   }
 }
 
-// LEFT IN PLACE IS SETTLED, because the converge read that file back and found it already correct; refusing
-// it would make a rerun of a half-finished converge unable to ever proceed.
 test fn w_a_left_in_place_user_data_file_counts_as_settled() -> Bool {
   network_install_edge_file_settled(standing: network_install_edge_file_standing(
     files: [result(subject: our_subject(), outcome: EdgeFileLeftInPlace)],
@@ -150,9 +119,6 @@ test fn w_a_left_in_place_user_data_file_counts_as_settled() -> Bool {
   ))
 }
 
-// THE FOLD LOCATES THE FILE BY THE EDGE'S OWN LABEL, so a run that wrote a different client's file does not
-// read as this client's staging. With the labels swapped the fold must answer "not among the run", never
-// "settled" with somebody else's path.
 test fn w_another_client_s_file_is_not_this_client_s_binding() -> Bool {
   let foreign = result(subject: network_install_edge_user_data_subject(mac: other_mac), outcome: EdgeFileWrittenAndReadBack)
   match network_install_edge_file_standing(files: [foreign], subject: our_subject()) {
@@ -162,8 +128,6 @@ test fn w_another_client_s_file_is_not_this_client_s_binding() -> Bool {
   }
 }
 
-// THE EARLIER VERDICT WINS: a list that names the same subject twice — once refused, once written — must
-// not let the later, kinder entry erase the earlier refusal.
 test fn w_a_refusal_listed_first_is_not_overwritten_by_a_later_success() -> Bool {
   !network_install_edge_file_settled(standing: network_install_edge_file_standing(
     files: [
@@ -174,10 +138,6 @@ test fn w_a_refusal_listed_first_is_not_overwritten_by_a_later_success() -> Bool
   ))
 }
 
-// ── Which install standings count as the edge admitting THIS client ─────
-
-// THE POSITIVE CONTROL: the client is admitted among several standings, matched by MAC rather than by
-// position, so a binding for another machine cannot authorize this one's boot.
 test fn w_the_admitted_standing_is_found_by_mac_among_many() -> Bool {
   network_install_edge_install_admitted(
     installs: [
@@ -188,9 +148,6 @@ test fn w_the_admitted_standing_is_found_by_mac_among_many() -> Bool {
   )
 }
 
-// THE DISCRIMINATING RED FOR THAT CLAIM: withheld for our MAC, admitted for another, must answer false. If
-// the fold answered on "any admitted entry", a staged binding for one host would boot a different host —
-// the exact confusion the serial-matched seed exists to prevent.
 test fn w_an_admission_for_another_mac_does_not_admit_this_one() -> Bool {
   !network_install_edge_install_admitted(
     installs: [
@@ -201,16 +158,10 @@ test fn w_an_admission_for_another_mac_does_not_admit_this_one() -> Bool {
   )
 }
 
-// NO STANDINGS AT ALL IS NOT ADMITTED: the empty converge (a withdrawal, or a run the edge refused to
-// consider) leaves nothing served, and no boot may follow it.
 test fn w_no_install_standings_admits_nobody() -> Bool {
   !network_install_edge_install_admitted(installs: [], mac: bobo_mac)
 }
 
-// ── What a hold observation means ───────────────────────────────────────
-
-// HELD BY ANOTHER DISPATCH IS NAMED, not swallowed: the receipt has to say who held the unit, and a run
-// that read a holder and reported Free would boot over someone else's BMC session.
 test fn w_a_held_slot_names_its_holder() -> Bool {
   match network_install_hold_reading(observed: HoldSlotHeld {
     generation: 3,
@@ -223,7 +174,6 @@ test fn w_a_held_slot_names_its_holder() -> Bool {
   }
 }
 
-// ABSENT AND RELEASED ARE BOTH FREE — the slot has no owner, which is the only state an acquire may win.
 test fn w_an_absent_or_released_slot_is_free() -> Bool {
   match network_install_hold_reading(observed: HoldSlotAbsent) {
     HoldFree => match network_install_hold_reading(observed: HoldSlotFree { generation: 4, released_by: "gunbc.host.network_install_store" as DurableHoldReleaseRef }) {
@@ -238,9 +188,6 @@ test fn w_an_absent_or_released_slot_is_free() -> Bool {
   }
 }
 
-// AN UNDECODABLE OR UNREADABLE SLOT IS NOT FREE. This is the arm that decides whether a crash can be
-// mistaken for an idle unit: the slot exists but nobody can say who owns it, so the run refuses instead of
-// assuming the previous run died.
 test fn w_a_slot_nobody_can_read_is_never_free() -> Bool {
   match network_install_hold_reading(observed: HoldSlotUndecodable { generation: 2, detail: "payload lacked the owner tag" }) {
     HoldUnreadable { detail: detail } =>
@@ -256,15 +203,6 @@ test fn w_a_slot_nobody_can_read_is_never_free() -> Bool {
   }
 }
 
-// REVIEW 96920 (REQUEST_CHANGES): the withdraw step used to mint its OWN bare [] at its run_site_pxe_edge call,
-// a second path deciding "serve nothing" beside the entry that had just been bound to the committed row. It now
-// reaches the same site_pxe_edge_ci_install_requests the wet entry calls, so one authority decides the list and
-// the comment's claim is true at every call site. This claim pins that authority's value: the served set is the
-// committed withdrawal row and nothing else. RED control: any standing install request returning through either
-// name -- the row or the accessor -- turns this red (length AND equality), which is precisely the repeat-wipe
-// path the row exists to close. Positive control on real input: the accessor's returned list is the same value
-// the standing-witness folds over in test.claim.fleet.site_pxe_edge_converge_witness, where the fold binds none
-// of the fleet's two real NICs.
 test fn the_withdraw_requests_come_from_the_one_committed_row() -> Bool {
   let served = site_pxe_edge_ci_install_requests()
   length(served) == 0 && served == site_pxe_edge_no_install_requests

@@ -16,23 +16,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// DEVBOOT'S TEXT OBJECTS ARE THE BYTES DEVBOOT HELD, by real execution through both of its
-// repository addresses -- but only ONE of the two tests below consumes a production caller, and the
-// difference is load-bearing rather than incidental. The worktree test calls gunbc.devboot.build
-// stage_text_blob and reads back the object that function bound, so it is a CONSUMPTION control for
-// that site. The bare-store test hashes its own bytes from stdin at devboot_store_address; it
-// establishes that the stdin route through that address stores exactly what it is handed, and it
-// does NOT enter gunbc.devboot.produce devboot_produce_build, so it is a control on the ROUTE and
-// carries no evidence about that producer's lease claim, subject record or artifact digest. Why the
-// producer is not driven here, and what capability would let it be, are stated on
-// gunbc.recurring_failure_mode.identity_hashed_from_a_shared_mutable_path; do not cite this witness
-// as coverage for those three sites. Neither of those two is the mechanism's RED: the path-routed
-// form no longer exists in devboot, so nothing is left to clobber there. The mechanism's RED is the
-// third test below, which asserts that a path-routed hash under a clobbered path yields git's empty
-// blob. It lived with the fabric event log's append witness until the log moved off git onto the
-// fabric DB (2026-09-19); devboot is the remaining caller of git's stdin route, so the control that
-// proves the route matters moved here rather than retiring with the log's git plumbing.
-
 data empty_blob_oid: String = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
 
 fn with_temp_dir(scenario: fn(FilePath) -> Bool) -> Bool {
@@ -42,10 +25,6 @@ fn with_temp_dir(scenario: fn(FilePath) -> Bool) -> Bool {
   dir.success && observed && cleaned.success
 }
 
-// The object at `oid` holds exactly `text`, judged by TWO facts because neither alone is exact: the
-// shell transport returns stdout TRIMMED, so the read-back content can only be compared with the
-// trimmed text, and git's own object size is what proves no trailing byte was lost on the way in.
-// The texts are ASCII, so their character length is their byte length.
 fn holds_exactly(address: GitRepositoryAddress, oid: String, text: String) -> Bool {
   let read = git.Plumbing.CatFileBlob(address: address, object: oid)
   let size = git.Plumbing.CatFileSize(address: address, object: oid)
@@ -75,12 +54,6 @@ test fn a_staged_entry_is_stored_as_exactly_its_bytes_in_the_worktree_repository
   })
 }
 
-// THE MECHANISM'S DISCRIMINATING RED CONTROL: a shared scratch path planted as a link to /dev/null --
-// the O_TRUNC interleaving of a concurrent writer, held open -- then the path-routed form: write the
-// text to the path, hash the path. Git hashes what the path holds when it reads it, which is nothing,
-// so the id is exactly git's empty blob and not the text. It asserts the defect, so it holds for as
-// long as the planted link really corrupts a path-routed writer; the stdin claims above could
-// otherwise pass on a setup that clobbers nothing.
 test fn a_path_routed_hash_under_a_clobbered_path_publishes_the_empty_blob_red_control_by_real_execution() -> Bool {
   with_temp_dir(scenario: dir => {
     let store = join([dir as String, "/store.git"], "") as FilePath

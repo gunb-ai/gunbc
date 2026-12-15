@@ -27,41 +27,10 @@ import gunbc.runner.runner_host_file_converge {
   AdministratorPrivilegeAvailable, AdministratorPrivilegeRefused, elevated_read_refused_elevation,
 }
 
-// ── THE BMC EXPORT HOST'S READER ROWS (srv2) ──────────────────────────────────────────────────────
-// The boot medium reader key (gunbc.host.boot_medium_reader_key) is forced to one sha256sum of the served
-// link. This converge puts it on the export host: a dedicated unprivileged account, the key in a root-owned
-// file sshd reads for that account, and the sshd setting that makes sshd read it. The export host has no
-// runner slot, so it is a fleet host with declared rows (gunbc.runner.runner_host_file_converge
-// FleetHostFileSubject), reached as its administrator from whichever runner executes the dispatch.
-//
-// AN sshd CHANGE CAN LOCK THE FLEET OUT OF THE EXPORT HOST, so the order is the safety:
-//   1. sshd -t -o '<the option>' against the live configuration, before anything is written;
-//   2. the account, created only when `id -u` does not find it (EnsureSystemAccount, shell /bin/sh: sshd runs
-//      a forced command through the account's login shell, and nologin would refuse it);
-//   3. the key file, root:root 0644, then the sshd_config.d drop-in, each by the converging write;
-//   4. sshd -t over the whole configuration; a refusal removes the drop-in and does NOT reload. Every
-//      removal is CLAIMED only on a readback that nothing is at the drop-in's path (test -e and test -L);
-//   5. sshd -T must report exactly our AuthorizedKeysFile, .ssh/authorized_keys first, so existing logins are
-//      unchanged (a drop-in sorting earlier than ours would win, sshd taking the first value); otherwise the
-//      drop-in is removed and nothing is reloaded;
-//   6. systemctl reload ssh (sshd re-reads its configuration on SIGHUP; a reload, never a restart). A
-//      reload exiting nonzero has an UNCERTAIN effect, never "unchanged": a fresh login reads the running
-//      server, the drop-in is removed under the readback, sshd -T reads what is on disk, nothing is reloaded
-//      again, and the run refuses loudly (ReaderRowsReloadUncertain);
-//   7. a FRESH login of the same administrator target every write used (the subject's, one source for
-//      every leg), on its own connection, never the run's multiplexed master
-//      (gunbc.typed_argv_exec typed_argv_exec_over_fleet_ssh_fresh_connection). If it fails, the typed rollback:
-//      the drop-in is removed, sshd is reloaded ONLY when that removal is confirmed (otherwise the rollback
-//      fails loudly with no reload), and a second fresh login must succeed before the rows are reported
-//      rolled back; the run refuses either way.
-// The reader probe (another command under the reader key yields only the forced line) is the next change.
-
 data boot_medium_reader_login: NonEmptyStr = "boot-medium-reader"
 
 data boot_medium_reader_login_shell: NonEmptyStr = "/bin/sh"
 
-// The root-owned per-account key file's prefix: the drop-in names it with %u and the converge writes it with
-// the login, so the file sshd reads and the file written are one name.
 data authorized_keys_per_account_prefix: NonEmptyStr = "/etc/ssh/authorized_keys."
 
 data export_host_reader_keys_path: NonEmptyStr = concat(authorized_keys_per_account_prefix as String, boot_medium_reader_login as String) as NonEmptyStr
@@ -70,16 +39,12 @@ data export_host_reader_drop_in_path: NonEmptyStr = "/etc/ssh/sshd_config.d/50-g
 
 data authorized_keys_file_keyword: NonEmptyStr = "authorizedkeysfile"
 
-// sshd's default is ".ssh/authorized_keys .ssh/authorized_keys2"; both stay, in order, before the reader's
-// root-owned file, and %u resolves only for the account whose file exists.
 data authorized_keys_file_value: NonEmptyStr = concat(".ssh/authorized_keys .ssh/authorized_keys2 ", concat(authorized_keys_per_account_prefix as String, "%u")) as NonEmptyStr
 
 fn authorized_keys_file_option() -> NonEmptyStr {
   join(["AuthorizedKeysFile ", authorized_keys_file_value as String], "") as NonEmptyStr
 }
 
-// Ubuntu's openssh-server unit. A reload of a unit that is not active refuses, which the fold reads as a
-// refusal, never as a reloaded server.
 data openssh_server_unit: NonEmptyStr = "ssh"
 
 fn export_host_reader_drop_in() -> FleetHostFileDesired {
@@ -103,8 +68,6 @@ fn export_host_reader_keys_file(line: String) -> FleetHostFileDesired {
     validation: NoValidation,
   }
 }
-
-// ── the fold, over the answers its legs give ───────────────────────────────────────────────────────
 
 type ExportHostReaderOutcome
   = ReaderRowsConverged
@@ -135,9 +98,6 @@ type ExportHostReaderLegs {
   effective_config_after_removal: fn() -> HostLeg
 }
 
-// A LEG IS A FIELD OF ExportHostReaderLegs; it runs where the fold passes it here. A command the fold runs at
-// two positions (the reload and fresh login of the rollback, sshd -T after a removal) is a leg per position,
-// bound by the producer to the same command, so each position's answer is its own.
 fn leg(f: fn() -> HostLeg) -> HostLeg {
   f()
 }
@@ -146,8 +106,6 @@ fn leg_holds(f: fn() -> Bool) -> Bool {
   f()
 }
 
-// An ANSWER RENDERED FOR A DIAGNOSTIC. A leg the transport never dispatched is named as never dispatched and
-// carries its cause; it is never given an invented exit code. Only a LegAnswered renders an "exit=".
 fn answer_text(a: HostLeg) -> String {
   match a {
     LegNotDispatched { reason: r } => concat("never dispatched: ", r)
@@ -160,15 +118,6 @@ fn refused_at(stages: List<NonEmptyStr>, stage: NonEmptyStr, cause: String) -> E
   ExportHostReaderRun { outcome: ReaderRowsRefused { stage: stage, cause: cause }, stages: stages }
 }
 
-// A REMOVAL IS CLAIMED ONLY ON A SUCCESSFUL, ELEVATED PARENT LISTING. rm -f exiting 0 is not the fact; the
-// fact is that the drop-in's PARENT directory was enumerated by an elevated `ls -1 -A` (exit 0) that does NOT
-// name the entry. That exit 0 is AFFIRMATIVE EVIDENCE THE ELEVATED READ COMPLETED: `sudo -n` exiting 1 for its
-// OWN policy refusal -- with or without its "sudo:" word -- never enumerates the parent, so it establishes
-// nothing and reads UNCONFIRMED, never absent. This is the fail_closed rule (gunbc.design_argument::fail_closed):
-// no plausible absence is fabricated for a read that did not run. A dangling symlink still counts as PRESENT,
-// because `ls -1 -A` names the link itself without following it. A leg never dispatched, or dispatched with no
-// answer, confirms nothing. The listing argv and the membership read are the SHARED AUTHORITY in
-// gunbc.live_deploy.member_observe (parent_listing_argv, listing_contains_entry) -- not a second copy.
 type DropInRemoval
   = DropInAbsentConfirmed
   | DropInRemovalUnconfirmed { detail: String }
@@ -178,9 +127,6 @@ type DropInRemovalRun {
   stages: List<NonEmptyStr>
 }
 
-// A listing leg confirms ABSENCE only when the elevated `ls` COMPLETED (exit 0) and did not name the entry.
-// Any other leg -- a never-dispatched transport, a dispatched-but-unanswered leg, or an `ls` that exited
-// nonzero (including `sudo -n`'s own policy refusal) -- confirms nothing and is never read as absent.
 fn readback_absent(a: HostLeg) -> Bool {
   match a {
     LegNotDispatched { reason: _ } => false
@@ -200,8 +146,6 @@ fn remove_drop_in_confirmed(legs: ExportHostReaderLegs, stages: List<NonEmptyStr
   DropInRemovalRun { removal: removal, stages: s2 }
 }
 
-// BEFORE ANY RELOAD the drop-in comes out on every refusal after it was written, so the configuration the
-// next load reads is the one that was running; nothing is reloaded on this path.
 fn withdrawn(legs: ExportHostReaderLegs, stages: List<NonEmptyStr>, stage: NonEmptyStr, cause: String) -> ExportHostReaderRun {
   let r = remove_drop_in_confirmed(legs: legs, stages: stages)
   match r.removal {
@@ -229,12 +173,6 @@ fn effective_value_text(effective: HostLeg) -> String {
   }
 }
 
-// A RELOAD THAT EXITED NONZERO HAS AN UNCERTAIN EFFECT: systemctl may have delivered the hangup, and sshd
-// may be running the new configuration, the old one, or not at all. Nothing here claims which. The
-// running server is read by a fresh administrator login; the drop-in comes out under the confirmed
-// removal; and sshd -T reads the configuration on DISK after that removal (what the next load would take
-// -- it does not and cannot read the running daemon). No second reload is attempted on an edge that just
-// refused one; the arm is loud whatever the readbacks say.
 fn reload_uncertain(legs: ExportHostReaderLegs, stages: List<NonEmptyStr>, reloaded: HostLeg) -> ExportHostReaderRun {
   let login = leg(f: legs.fresh_login)
   let s1 = concat(stages, ["fresh-login" as NonEmptyStr])
@@ -269,9 +207,6 @@ fn reload_uncertain(legs: ExportHostReaderLegs, stages: List<NonEmptyStr>, reloa
   }
 }
 
-// AFTER A FAILED FRESH LOGIN THE ROLLBACK RELOADS ONLY A CONFIRMED REMOVAL: reloading while the drop-in may
-// still be on disk would reload the very configuration that failed. A reload that succeeds is itself read
-// back by a second fresh login before the rows are reported rolled back.
 fn rolled_back(legs: ExportHostReaderLegs, stages: List<NonEmptyStr>, cause: String) -> ExportHostReaderRun {
   let r = remove_drop_in_confirmed(legs: legs, stages: stages)
   match r.removal {
@@ -367,8 +302,6 @@ fn export_host_reader_after_writes(legs: ExportHostReaderLegs, stages: List<NonE
   }
 }
 
-// The write sequence after the reader account is in place: keys, then the drop-in, then the after-writes
-// fold. Reached once the account is confirmed present (whether it already existed or was just ensured).
 fn account_written(legs: ExportHostReaderLegs, s2: List<NonEmptyStr>) -> ExportHostReaderRun {
   if !leg_holds(f: legs.write_keys) {
     refused_at(stages: concat(s2, ["write-keys" as NonEmptyStr]), stage: "key file", cause: "the reader's authorized_keys file did not converge")
@@ -406,9 +339,6 @@ fn export_host_reader_apply_with(legs: ExportHostReaderLegs) -> ExportHostReader
             LegNotDispatched { reason: r } =>
               refused_at(stages: s1e, stage: "account", cause: concat("the reader account could not be created: the ensure leg was NEVER DISPATCHED: ", r))
             LegUnanswered { cause: uc } =>
-              // The ensure command WAS sent; its reply was lost, so it may have created the account. Saying
-              // "could not be created" would assert a definite negative we cannot establish; the creation is
-              // simply UNCONFIRMED.
               refused_at(stages: s1e, stage: "account", cause: concat("whether the reader account exists is UNCONFIRMED: the ensure leg was DISPATCHED but got NO ANSWER (it may have run on the host): ", uc))
             LegAnswered { exit_code: enc, stdout: _, stderr: _ } => if enc == 0 {
               account_written(legs: legs, s2: s1e)
@@ -443,8 +373,6 @@ fn render_export_host_reader_run(r: ExportHostReaderRun) -> String {
   join([head, "stages=", join(map(r.stages, s => s as String), ","), "\n"], "")
 }
 
-// ── the producer: the legs, over the administrator edge ───────────────────────────────────────────
-
 fn elevated(subject: FleetHostFileSubject, context: FleetSshExecutionContext, argv: List<String>) -> HostLeg {
   host_leg_of_typed_argv(outcome: run_fleet_host_leg(subject: subject, context: context, leg: LegElevated { command: argv }))
 }
@@ -465,7 +393,6 @@ fn reload_answer(subject: FleetHostFileSubject, context: FleetSshExecutionContex
   elevated(subject: subject, context: context, argv: systemctl_reload_unit_argv(unit: openssh_server_unit))
 }
 
-// The subject's own target, on a connection of its own: one source of target for every leg.
 fn fresh_login_answer(subject: FleetHostFileSubject, context: FleetSshExecutionContext) -> HostLeg {
   host_leg_of_typed_argv(outcome: typed_argv_exec_over_fleet_ssh_fresh_connection(kind: ProbeLeg,target: subject.target, context: context, argv: ["true"]))
 }
@@ -493,10 +420,6 @@ data export_host_reader_receipt_path: String = "target/export-host-reader-conver
 
 data export_host_reader_attempt_raw: String = "export-host-reader-converge"
 
-// `gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/host/export_host_reader_converge.dag --function export_host_reader_converge_wet`
-// CONSUMPTION (gunbc.design_argument::consumption): invoked by the fleet-converge mode ExportHostReaderConverge
-// (gunbc.fleet.fleet_converge_workflow). The target is the export host, never a dispatch input; the
-// receipt is written whatever the outcome.
 fn export_host_reader_converge_wet() -> ProcessExit {
   let run = match boot_medium_reader_authorized_entry() {
     Absent => refused_at(stages: [], stage: "reader key", cause: "the boot medium reader key is not minted and pinned (gunbc.host.boot_medium_reader_key), so there is no entry to converge")

@@ -65,27 +65,6 @@ import std.nat { nat_to_decimal_string }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE INHABITANCE HALF OF test.claim.machine_intake.mtcollins1_census_image_witness (gunbc.design_argument::witness_one_interface: a supplied input owes one
-// claim that the real producer emits that shape). The hermetic file hands the parser designed
-// captures; these two claims run the real producers. The first reads the one capture a census host
-// has actually written. The second executes the PROGRAM THE RENDERER WRITES under a real shell and
-// hands its real output to the parser, so the route asserted is render -> run -> parse and not a
-// string built from the same tokens the parser reads.
-//
-// It is local-wet for the reason the precedent in test.claim.spark.spark_snapshot_verify_wrapper_local_wet
-// gives: shell.Exec.RunArgv and Filesystem.Read carry no mock_response, and their subject here is the
-// output of a real process and the bytes of a real file. Nothing leaves the host; there is no network.
-//
-// attempt=3 was written by the program this grammar reconstructs, so the grammar must read it on
-// every axis the census verdict uses. A reconstruction that drifted from the real framing fails here.
-// attempt=3's capture must BIND -- one begin, the matching end for the same machine and run -- and
-// every verdict axis must read that bound envelope.
-//
-// THE AXES ARE ONE LIST, AND THE EXCERPT IS DERIVED FROM IT. Each axis names the section it reads;
-// the floor claim binds the committed bytes with every section NO axis reads removed by a pure
-// transform inside the claim -- attempt=3's dmesg-full alone was 205 KB of 270 KB and 76% of the bind.
-// An axis added here pulls its section back in; nothing else decides what is kept. The unmodified
-// full-file bind is the_attempt_three_full_capture_binds_by_real_execution below (local-wet).
 type AttemptThreeAxis
   = AxisNprocExact { threads: String }
   | AxisEdacClean { name: String }
@@ -118,9 +97,6 @@ fn attempt_three_axis_holds(a: AttemptThreeAxis, e: BoundHostCaptureEnvelope) ->
   }
 }
 
-// One section chunk of the capture text is `<name>----\n<body>`, the text after its `----SECTION `
-// opener. A chunk no axis reads keeps only the envelope's closing marker if it carries one, so the
-// begin/end framing -- the bind's own subject -- is never excised.
 fn attempt_three_chunk_kept(chunk: String) -> String {
   let name = join(split(s: chunk, delimiter: host_capture_line_close).take(n: 1), "")
   if any(attempt_three_axes, a => attempt_three_axis_section(a: a) == name) {
@@ -146,8 +122,6 @@ fn attempt_three_axes_hold(capture: String) -> Bool {
   }
 }
 
-// THE RED IS ON A KEPT SECTION OF THE SAME BYTES: nproc's 160 edited to 159 must fail the excerpt,
-// so excising the unread sections cannot have excised what the claim asserts.
 test fn the_attempt_three_capture_binds_and_reads_by_real_execution() -> Bool {
   let read = Filesystem.Read(path: census_historical_capture.path as String)
   let nproc_line = concat(host_capture_argv_open, "nproc: nproc\n")
@@ -158,10 +132,6 @@ test fn the_attempt_three_capture_binds_and_reads_by_real_execution() -> Bool {
     && attempt_three_axes_hold(capture: attempt_three_axis_excerpt(capture: corrupted)) == false
 }
 
-// THE FULL COMMITTED FILE, UNEXCISED -- LOCAL-WET. It first confirms the bytes are the recorded
-// capture (sha256sum through a real process, which is also why it runs on the local-wet schedule and
-// not the hermetic floor), then binds all of them on every axis: the excerpt above is a transform of
-// exactly these bytes, and this is the claim that the whole file still binds.
 test fn the_attempt_three_full_capture_binds_by_real_execution() -> Bool {
   let path = census_historical_capture.path
   let identical = match sha256sum_file_digest_via_shell(path: path) {
@@ -176,13 +146,6 @@ test fn the_attempt_three_full_capture_binds_by_real_execution() -> Bool {
   identical && read.success && attempt_three_axes_hold(capture: read.content)
 }
 
-// THE HISTORICAL MAP IS CHECKED AGAINST THE BYTES, not by eye: every binding row's `original` must be
-// the ARGV line the committed capture actually carries, every Exact row's command must BE that line,
-// and the omitted section must be present in the file and absent from the roster.
-// The capture is READ, not re-bound: binding it is the_attempt_three_capture_binds_and_reads_by_real_execution's
-// subject, and this claim's is the ARGV lines (gunbc.machine_intake.host_capture_historical_binding
-// host_capture_text_section_argv). The RED is live on the same bytes: the roster with nproc's command
-// mutated fails against the file, so the claim still discriminates by execution.
 test fn the_historical_binding_holds_against_the_committed_capture_by_real_execution() -> Bool {
   let read = Filesystem.Read(path: census_historical_capture.path as String)
   read.success
@@ -190,12 +153,6 @@ test fn the_historical_binding_holds_against_the_committed_capture_by_real_execu
     && bindings_hold_against_capture_text(capture: read.content, stages: census_stages_with_mutated_command(name: "nproc", command: "nproc --all")) == false
 }
 
-// THE PRODUCER IS CONSTRAINED BY THE CAPTURE'S COMMITTED IDENTITY, not by its name. The bindings
-// above are statements about ONE artifact; read against a different file they would be statements
-// about nothing, and the file sits in the worktree where anything may rewrite it. So the digest and
-// the byte count the census observation committed are checked against the bytes on disk, and this
-// is the claim that goes red on the brief's digest-disagreement refusal. It also makes the identity
-// row load-bearing: before this, the row named a digest that nothing compared anything to.
 test fn the_committed_capture_matches_its_recorded_identity_by_real_execution() -> Bool {
   let path = census_historical_capture.path
   let digest_holds = match sha256sum_file_digest_via_shell(path: path) {
@@ -215,9 +172,6 @@ test fn the_committed_capture_matches_its_recorded_identity_by_real_execution() 
     && counted.stdout == (nat_to_decimal_string(value: byte_size_count(b: census_historical_capture.byte_count)))
 }
 
-// A roster whose stages print what the census stages print, cheaply: the nproc reading, mc0's counter
-// lines, the workload's two result tokens, and one stage that FAILS so the exit framing is exercised
-// on a nonzero status as well as zero. The halt returns, so running it halts nothing.
 data census_round_trip_stages: List<HostCaptureStage> = [
   HostCaptureStage { name: "nproc", command: "echo 160" },
   HostCaptureStage {
@@ -255,9 +209,6 @@ test fn the_rendered_program_runs_and_its_output_parses_by_real_execution() -> B
     && string_contains(s: out, pattern: "\nit's quoted\n")
 }
 
-// A SUPPLIED user-data body: these claims drive the real resolver over a real directory and need
-// an input's shape, not the renderer's output; the rendering route is exercised by
-// test.claim.machine_intake.mtcollins1_census_image_witness.
 data census_user_data_fixture: NonEmptyStr = "#cloud-config\nautoinstall:\n  version: 1\n  interactive-sections:\n    - \"*\"\n  early-commands:\n    - sh /cdrom/gunbc-census/capture.sh\n" as NonEmptyStr
 
 fn census_input_supplied() -> UbuntuSeededInstallMediaBuildInput {
@@ -279,11 +230,6 @@ fn census_image_path_in(dir: NonEmptyStr, digest: NonEmptyStr) -> NonEmptyStr {
   )
 }
 
-// THE RESOLVER'S THREE UNRESOLVED STATES KEEP THEIR REMEDIES APART, driven through the real resolver
-// against a real directory. A record whose image was REMOVED resolves as absent (publish may rebuild
-// into the free name), never as diverged; an image holding OTHER bytes under the recorded name is
-// diverged (nothing is replaced); and the positive control -- the record naming the file's own
-// measured digest -- resolves. The digest is read off the written file, not authored beside it.
 test fn a_removed_image_is_absent_not_diverged_by_real_execution() -> Bool {
   let dir = shell.Mktemp.Dir()
   let d = dir.path as NonEmptyStr
@@ -315,15 +261,6 @@ test fn a_removed_image_is_absent_not_diverged_by_real_execution() -> Bool {
     && absent && diverged && resolved
 }
 
-// THE WORKLOAD'S OWN FAILURE MODES, EXECUTED ON THE REAL RENDERED BODY. The token this stage emits is
-// what the census verdict reads, so the body must not be able to emit it over a workload that hashed
-// nothing. POSIX shell functions take precedence over PATH, so each case prefixes the UNMODIFIED body
-// with stubs for the two tools it calls -- no 64 GiB is written and no real hashing happens, while
-// every line of the body under test is the one the image carries.
-// ONE SPAWN PER CASE. The stdout and the exit status are two fields of ONE observation, so reading
-// them through two functions ran the program twice per case to learn what a single run already
-// reported -- eight executions where four suffice. It also made the disagreeing case incoherent:
-// that stub counts invocations, so a second spawn continued a sequence the first had started.
 fn workload_case_of(stubs: String, workload: HostCaptureWorkloadShape) -> ProcessObservation {
   run_shell_command_observe(
     command: posix_sh_program_command(script: concat(stubs, "\n", host_capture_workload_command(workload: workload) as String, "\n")),
@@ -331,9 +268,6 @@ fn workload_case_of(stubs: String, workload: HostCaptureWorkloadShape) -> Proces
   )
 }
 
-// The token must be a WHOLE LINE, not a substring -- a body emitting "workload-digest-stable=yesX",
-// or the token inside an argv echo, may not satisfy this. Captured stdout carries no trailing
-// newline, so the capture is padded on BOTH sides before the line-delimited match.
 fn workload_case(stubs: String) -> ProcessObservation {
   workload_case_of(stubs: stubs, workload: mtcollins1_one_socket_workload)
 }
@@ -342,31 +276,18 @@ fn workload_emitted_the_token(o: ProcessObservation) -> Bool {
   string_contains(s: concat("\n", o.stdout, "\n"), pattern: "\nworkload-digest-stable=yes\n")
 }
 
-// CAPACITY IS STUBBED TOO: 16 GiB free on /dev/shm and 16 GiB MemAvailable -- mtcollins1's one-socket
-// installed memory, so a fitting preflight here is the real machine's ceiling, not a generous one.
 data workload_stub_capacity_16gib: String = "df() { printf 'Avail\\n17179869184\\n'; }; awk() { printf 17179869184; };"
 
 data workload_stub_io: String = "dd() { :; }; rm() { :; }; mkdir() { :; };"
 
 data workload_stub_dd: String = concat(workload_stub_io, workload_stub_capacity_16gib)
 
-// Every named chunk hashes, both passes agree: the one case that may emit the token.
 data workload_stub_complete: String = "sha256sum() { for f in \"$@\"; do echo \"deadbeef  $f\"; done; };"
 
-// Both passes fail and print nothing. The two empty manifests AGREE -- this is the case a
-// compare-only body calls stable.
 data workload_stub_both_empty: String = "sha256sum() { return 1; };"
 
-// Both passes omit the same chunk and exit zero. The manifests agree again, over three files.
 data workload_stub_partial: String = "sha256sum() { for f in \"$@\"; do case \"$f\" in *chunk1) continue;; esac; echo \"deadbeef  $f\"; done; };"
 
-// Complete passes that DISAGREE: the genuine instability this stage exists to detect.
-//
-// THE COUNTER LIVES IN A DIRECTORY THIS CLAIM OWNS, never at a host-global path. It was
-// /tmp/gunbc-wl-counter: several runner instances share one host's /tmp (srv1), so a counter left by
-// another runner's user could be read but not rewritten, both passes then printed the same digest,
-// the "disagreeing" case agreed, and the stage emitted the token -- red by which runner ran it
-// (gunbc.recurring_failure_mode wet_witness_keyed_to_the_runner_not_its_subject, shared host path).
 fn workload_scratch() -> String {
   shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_wl.XXXXXX").path
 }
@@ -380,18 +301,6 @@ test fn the_workload_emits_its_token_only_on_a_complete_agreeing_pass_by_real_ex
   workload_emitted_the_token(o: complete) && complete.exit_code == 0
 }
 
-// (Hoisted to module grain from the body of the item below: a source annotation inside a
-// declaration body is not modeled and refuses to parse.)
-// ABSENCE IS ASSERTED AS A SUBSTRING, not as a whole line: substring-absence is the STRONGER
-// claim -- it also rules out the token appearing with anything appended -- and a RED may not be
-// weakened to share a helper with the positive case.
-//
-// THE THREE REDS. Each would be called STABLE by a body that only compares the two manifests: both
-// empty agree, both partial agree, and the disagreeing case is the ordinary instability. None may
-// emit the token, and each must leave the stage nonzero.
-// ABSENCE IS ASSERTED AS A SUBSTRING, not as a whole line: substring-absence is the STRONGER
-// claim -- it also rules out the token appearing with anything appended -- and a RED may not be
-// weakened to share a helper with the positive case.
 test fn a_failed_or_partial_or_disagreeing_workload_emits_no_token_by_real_execution() -> Bool {
   let dir = workload_scratch()
   let empty = workload_case(stubs: concat(workload_stub_dd, workload_stub_both_empty))
@@ -408,11 +317,6 @@ test fn a_failed_or_partial_or_disagreeing_workload_emits_no_token_by_real_execu
 }
 
 
-// THE PREFLIGHT REFUSES A WORKLOAD LARGER THAN CAPACITY, BEFORE ANY WRITE, BY REAL EXECUTION. The
-// SAME 16 GiB capacity stubs run both shapes: the one-socket profile's 4 GiB passes the preflight and
-// writes; the dual-socket profile's 64 GiB -- the shape run 35808203121 wrote into this machine --
-// prints the refused token, exits nonzero, and never reaches dd (its stub leaves a marker that must
-// stay absent). Only the declared shape varies, so the refusal is the preflight's and nothing else's.
 fn workload_stub_dd_marks(marker: String) -> String {
   concat("dd() { echo dd-ran > ", marker, "; }; rm() { :; }; mkdir() { :; };")
 }
@@ -438,7 +342,6 @@ test fn a_workload_larger_than_capacity_refuses_at_preflight_by_real_execution()
     && removed.success
 }
 
-// AN UNREADABLE CAPACITY REFUSES, it is not read as room: df printing no figure must not fit.
 test fn an_unreadable_capacity_refuses_at_preflight_by_real_execution() -> Bool {
   let o = workload_case(stubs: concat(workload_stub_io, "df() { :; }; awk() { printf 17179869184; };", workload_stub_complete))
   string_contains(s: o.stdout, pattern: "workload-preflight=refused") && o.exit_code != 0

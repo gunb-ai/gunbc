@@ -11,9 +11,6 @@ type WorkspaceBudgetRead
   = WorkspaceBudgetObserved { account: MoneyAccount }
   | WorkspaceBudgetUnreadable { reason: String }
 
-// One authorized owner has one outstanding allocation. The owner CAS history orders actual
-// settlements; cancelled requests without a reservation never consume monetary authority.
-// A missing release receipt is not permission to reset the configured initial appropriation.
 fn workspace_budget_for_request(store: FabricStorageBinding, request: WorkspaceRequest, initial: MoneyAccount) -> WorkspaceBudgetRead {
   match workspace_read_owner(store: workspace_allocation_store(binding: store), owner: request.owner) {
     WorkspaceStoreUnreadable { reason: detail } => WorkspaceBudgetUnreadable { reason: detail }

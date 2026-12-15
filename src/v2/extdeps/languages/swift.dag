@@ -650,14 +650,6 @@ fn swift_translation_rules_node() -> Node {
 }
 }
 
-// SWIFT'S VALUE FORMS, AS ROWS. Swift states these: a call `f(a, b)`, a memberwise initializer
-// `T(a: 1, b: 2)` (record construction prepends the type name and assigns with a colon), member
-// access `.`, and `true`/`false`. The forms Swift spells differently from the fold's shapes --
-// a closure `{ x in ... }`, a ternary, a statement `let`, `for`/`switch` -- are declared UNWIRED
-// (a token class with no lexeme), the same declared gap rust.dag and typescript.dag carry for
-// the forms they have not wired: serializing one refuses typed, located, never a guessed
-// spelling. An argument LABEL is not a column of TargetCallApplyShape, so a labelled Swift call
-// is a stated gap here, not a thing this row pretends to spell.
 fn swift_value_expression_projection() -> TargetValueExpressionProjection {
   TargetValueExpressionProjection {
     binding_ref_form: TargetBindingRefShape { ident_token: ^swift_token_ident },
@@ -732,10 +724,6 @@ fn swift_block_evaluation_mode() -> BlockEvaluationMode {
   swift_produced_decl_render_rows.block_evaluation_mode
 }
 
-// A cast between representations the infer pass already proved Identity or Exact is spelled as its
-// operand (the same row typescript.dag declares). DECLARED GAP: no infix `+` row -- the lexer's
-// `swift_token_operator` class carries its text through a binding, not a fixed token, so an
-// operator realization needs its own fixed token class first; until then an `add` refuses typed.
 fn swift_operator_realizations_catalog_node() -> Node {
   target_operator_realizations_catalog_node(
     rows: [
@@ -747,22 +735,6 @@ fn swift_operator_realizations_catalog_node() -> Node {
   )
 }
 
-// SWIFT'S TYPE-EXPRESSION FORMS, AS ROWS, cited to The Swift Programming Language 6.x, Language
-// Reference > Types. The edge inhabits the existing TargetTypeExpressionProjection; no fold edit.
-//   atom           `type-identifier`: one identifier lexeme.
-//   conj           `tuple-type`: `(` element, ... `)` with `name: Type` elements. A tuple type with a
-//                  single labeled element is not a Swift type (swiftc refuses the label), a gap the
-//                  fold cannot see; the claims use two fields.
-//   disj           UNWIRED: Swift has no anonymous sum type; a sum is a declared `enum` (swift_decl),
-//                  never a type-position expression, so serializing one refuses typed.
-//   arrow          `function-type`: `(` T, ... `)` `->` R. Swift admits an argument label in a
-//                  function type only as `_ name: Type`, which the row shape (name, separator, type)
-//                  cannot spell, so the label separator is UNWIRED and a labeled arrow refuses typed.
-//   occupancy      `generic-argument-clause` over `Optional`: `Optional<T>`. The sugar `T?`
-//                  (`optional-type`) is deliberately not used: `Optional<Optional<T>>` spells every
-//                  layer, so optional depth is never collapsed (gunbc.design_ruling
-//                  explicit_present_is_the_authoring_policy, optional_sugar_is_declaration_bound).
-//   instantiation  `generic-argument-clause`: `Head<A, B>`.
 fn swift_type_expression_projection() -> TargetTypeExpressionProjection {
   TargetTypeExpressionProjection {
     atom_form: TargetAtomTypeShape {
@@ -808,13 +780,6 @@ fn swift_type_expression_projection() -> TargetTypeExpressionProjection {
   }
 }
 
-// A CORPUS DECLARATION REFERENCE IS SPELLED `Gunbc.<segment>.<segment>...<name>`: Swift qualifies a
-// member by `.` member access (TSPL, Language Reference > Expressions, `explicit-member-expression`),
-// the root names the Swift module the emission lands in, and every .dag module segment is its own
-// nested namespace, so the joiner is the scope separator itself. THAT IS INJECTIVE: a .dag identifier
-// contains no `.`, so no two distinct qualified names spell alike (a `_` joiner would collide a.b_c
-// with a_b.c; the claims construct that collision). The closure-emit route (gunbc#12239) renders
-// each module as nested namespaces under `Gunbc`; the root is the one row to edit if that layout moves.
 fn swift_declaration_reference_form() -> DeclarationReferenceForm {
   ModuleScopedPath {
     root_text: "Gunbc",
@@ -864,8 +829,6 @@ fn swift_target_model_node() -> Node {
 }
 }
 
-// The kernel Int is realized as Swift's Int32, the width v2.extdeps.languages.rust rust_binding_spellings
-// gives it (`i32`); Swift's own `Int` is platform-width and would be a different realization.
 fn swift_binding_spellings() -> Map<Symbol, String> {
   map_insert(
   map_insert(
@@ -890,11 +853,6 @@ fn swift_binding_spellings() -> Map<Symbol, String> {
   )
 }
 
-// SWIFT OWNS SWIFT'S SIGNATURE ORDER, DECLARED AS ROWS (the same shared fold the Rust and TypeScript
-// rows feed): `func NAME(` parameters `NAME: TYPE` separated by commas `) -> TYPE {`, a brace close,
-// and a `return` statement. Swift admits an optional `;` terminator, which the row names because
-// StatementSequenced requires one. A declaration's type references resolve through the caller's
-// type_binding (swift_binding_spellings); a type that binding does not spell refuses typed.
 data swift_produced_decl_render_rows: ProducedDeclRenderRows = ProducedDeclRenderRows {
   signature: [
     ProducedSignatureFixed { token_class: ^swift_token_kw_func },
@@ -1083,11 +1041,6 @@ fn swift_lex() -> LexRules {
   ModeledLexRules { root: swift_lex_rules() }
 }
 
-// EMISSION SPELLS ITS OWN WHITESPACE, as rust.dag does (rust_fn_add_lex_rules `"fn "`, `" -> "`):
-// the serializer concatenates each token's lexeme, so a keyword that ends a token must carry the
-// space that separates it from the next. These spellings are PREPENDED to the ingest rules --
-// lookup by token class is first-match-wins -- and swift_lex() stays the ingest authority the
-// parse claims read, so ingest still reads `func(`, which a `func ` literal would refuse.
 fn swift_emit_lex_rules() -> LexRuleSet {
   LexRuleSet {
     rules: list_append(
@@ -1870,10 +1823,6 @@ fn swift_grammar() -> ParseGrammar {
   ModeledGrammar { root: swift_grammar_root() }
 }
 
-// The token-class membership map for swift_lex_rules(), built ONCE and read by key: the
-// membership of a class is a pure function of this module-literal rule set, so per-query
-// rebuilds of the set and linear scans of it were authored duplication (gunbc.design_argument::minimize_redundancy,
-// gunbc.recurring_failure_mode.nested_membership_scan_where_a_map_primitive_exists).
 data swift_lex_token_class_membership: Map<Symbol, Bool> = lex_rule_set_token_class_map(rules: swift_lex_rules())
 
 fn swift_lex_token_symbol(sym: Symbol) -> Bool {

@@ -22,32 +22,6 @@ import product.spatial_world {
 }
 import std.optional { Present, Absent }
 
-// SPATIAL-5B: EDITING, AND EVERY EDIT IS A DELTA BY CONSTRUCTION.
-//
-// SPATIAL-4A made a variant a base plus a KeyedPatch and gave it no constructor that takes a whole
-// room list. This band is the other half of that: the vocabulary a caller actually wants - move this
-// room, raise that ceiling, add one, remove one - compiled INTO such a patch. There is no function
-// here that returns a World, and that absence is the design: an editor that could hand back a world
-// would let a caller produce one whose relationship to the base is unrecorded, which is exactly what
-// 4A's carrier exists to prevent. What comes out is a patch; realization is 4A's, unchanged.
-//
-// THE EDIT IS RESOLVED AGAINST THE BASE, which is what makes the compare-and-swap real. A move needs
-// the room's CURRENT shape to fill the hunk's `from`, so an edit naming a room the base does not
-// have cannot produce a hunk at all - it refuses here rather than producing a hunk that 4A would
-// then refuse to apply. Both refusals exist and neither is redundant: this one catches an
-// ill-formed edit, 4A's catches a well-formed patch applied to the wrong base.
-//
-// TWO EDITS TO ONE ROOM IN ONE BATCH REFUSE. A keyed patch has one hunk per key, so a batch touching
-// one room twice has no faithful representation - and the two available fabrications are both wrong
-// in the silent way: last-writer-wins discards an edit the caller asked for, and composing them
-// invents an intermediate state the caller never described. Sequencing two edits is expressible, by
-// realizing the first patch and editing the result; it is simply not one patch.
-//
-// GEOMETRY IS RE-ADMITTED, NOT PATCHED. A moved room is built by running the loop and prism mints on
-// the translated coordinates, so a move that would produce a degenerate footprint refuses at the
-// geometry authority rather than sliding past it - this module never assembles an EnclosedSpace by
-// copying one and swapping fields.
-
 type EditRefusal
   = EditTargetMissing { identity: RoomIdentity }
   | EditTargetAlreadyPresent { identity: RoomIdentity }
@@ -60,11 +34,6 @@ type EditConstruction<T>
   = EditReady { value: T }
   | EditRefused { cause: EditRefusal }
 
-// A CEILING IS SET, NOT NUDGED, and a move is a displacement rather than a destination. The
-// asymmetry is deliberate and follows from what each operation means: "raise the ceiling to 2700" is
-// how a ceiling is described, and a relative nudge would need the current height to be meaningful to
-// the reader; "move the room 500 east" is how a move is described, and an absolute destination for a
-// polygon would need an anchor vertex nobody has named.
 type RoomEdit
   = AddRoom { identity: RoomIdentity, space: EnclosedSpace }
   | RemoveRoom { identity: RoomIdentity }
@@ -97,9 +66,6 @@ type VertexAcc {
   refusal: EditRefusal?
 }
 
-// Each vertex is translated through std.affine_space, which is where the overflow and frame
-// questions already have answers. Re-deriving the translation here with bare integer addition would
-// be a second arithmetic authority, and the one that skips the checks.
 fn move_vertex(acc: VertexAcc, by: Vector2, v: Point2) -> VertexAcc {
   match acc.refusal {
     Present { value: c } => VertexAcc { moved: acc.moved, refusal: Present { value: c } }
@@ -119,8 +85,6 @@ fn checked_offset(base: Int, delta: Int) -> EditConstruction<Int> {
   }
 }
 
-// The rebuilt space runs both mints, so the result is admissible geometry or a located refusal -
-// there is no path here that produces an EnclosedSpace the geometry layer would not have minted.
 fn space_from(vertices: List<Point2>, low: Int, high: Int) -> EditConstruction<EnclosedSpace> {
   match orthogonal_loop2(vertices: vertices) {
     OrthogonalRefused { cause: c } => EditRefused { cause: EditGeometryRefused { cause: c } }
@@ -163,8 +127,6 @@ fn raised_space(current: EnclosedSpace, high: Int) -> EditConstruction<EnclosedS
   space_from(vertices: loop2_vertices(l: space_footprint(s: current)), low: space_low(s: current), high: high)
 }
 
-// ONE EDIT, ONE HUNK, AND THE HUNK'S `from` COMES FROM THE BASE. An add is the only arm that does not
-// read the base for a value, and it is the only one that refuses when the room IS there.
 fn edit_to_hunk(base: World, e: RoomEdit) -> EditConstruction<KeyedDiffHunk<RoomIdentity, EnclosedSpace>> {
   let current = find_room(rooms: world_rooms(w: base), identity: edit_subject(e: e))
   match e {
@@ -248,12 +210,6 @@ fn edits_to_variant(base: World, edits: List<RoomEdit>) -> EditConstruction<Worl
   }
 }
 
-// THE TWO REFUSAL VOCABULARIES STAY SEPARATE. An edit that could not be COMPILED is this module's
-// refusal; a patch that could not be APPLIED - because the result is not a legal world - is 4A's,
-// and it arrives here unchanged inside its own carrier. Flattening them into one sum would lose the
-// distinction between "the instruction was wrong" and "the instruction was right and the result is
-// not a world", which have different remedies: rewrite the edit, or accept that the layout does not
-// admit it.
 type EditOutcome
   = EditNotCompiled { cause: EditRefusal }
   | EditRealized { result: WorldConstruction<World> }

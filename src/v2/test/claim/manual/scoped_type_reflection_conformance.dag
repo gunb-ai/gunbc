@@ -40,10 +40,6 @@ fn outcome_arm_keys_are(o: Outcome<List<Symbol>>, expected: List<Symbol>) -> Boo
   }
 }
 
-// THE ARM-KEY READ WITH ITS PREPARED FRONT END BOUND ONCE AT THE CLAIM FRAME, so the witness does
-// not re-derive the .dag grammar/lex rules per read (v2.std.node_reflection resolve_type_node_at
-// carries the prepared value in; no memo, no cache). These are exempt single-shot witnesses: the
-// read is bound once per claim frame here rather than threaded from a run entry that folds many reads.
 fn arm_keys_of(ref: DeclarationRef) -> Outcome<List<Symbol>> {
   bind_outcome(
     o: dag_prepared_grammar(),
@@ -64,9 +60,6 @@ fn type_node_of(ref: DeclarationRef) -> Outcome<Node> {
   )
 }
 
-// THE POSITIVE CONTROL: a cited closed coproduct resolves through its module's own file, and the
-// claim names the arm keys `Connective` declares, so a route that answered from some other
-// declaration, or with a node of the wrong shape, would still be Accepted and would fail here.
 test fn cited_unique_type_resolves_through_its_module() -> Bool {
   outcome_arm_keys_are(
     o: arm_keys_of(
@@ -80,9 +73,6 @@ test fn cited_unique_type_resolves_through_its_module() -> Bool {
   )
 }
 
-// THE DISCRIMINATING PAIR: ONE SPELLING READ THROUGH TWO MODULES. `Representation` is a closed
-// coproduct in both v2.lens.intent_linearity and v2.std.integer, with DISJOINT arm sets, and each
-// citation must resolve to exactly the arms of the module it names.
 test fn cited_forked_spelling_resolves_to_the_module_named() -> Bool {
   outcome_arm_keys_are(
     o: arm_keys_of(
@@ -122,8 +112,6 @@ test fn cited_bool_resolves_to_the_types_module_arms() -> Bool {
   )
 }
 
-// THE SHAPE ARM: DeclFact is one declaration, a RECORD, so it refuses at the acceptance law rather
-// than answering an empty or wrong arm set.
 test fn cited_unique_but_non_coproduct_spelling_refuses_rather_than_diverging() -> Bool {
   outcome_is_rejected_for(
     o: type_node_of(
@@ -137,7 +125,6 @@ test fn cited_unique_but_non_coproduct_spelling_refuses_rather_than_diverging() 
   )
 }
 
-// THE ABSENT ARM: a module that reads but binds no type of the name refuses as absent.
 test fn cited_type_the_module_does_not_declare_refuses_as_absent() -> Bool {
   outcome_is_rejected_for(
     o: type_node_of(
@@ -151,8 +138,6 @@ test fn cited_type_the_module_does_not_declare_refuses_as_absent() -> Bool {
   )
 }
 
-// THE UNREAD ARM, kept apart from the absent one: a module whose file does not read is NOT a module
-// that declares nothing, so it refuses for its own reason and never answers "absent".
 test fn cited_type_in_a_module_with_no_file_refuses_as_unread() -> Bool {
   outcome_is_rejected_for(
     o: type_node_of(
@@ -166,8 +151,6 @@ test fn cited_type_in_a_module_with_no_file_refuses_as_unread() -> Bool {
   )
 }
 
-// AND THE SAME CITATION RESOLVES once the module is one that exists, so the two refusals above are
-// about the module and the name and not about the route refusing everything.
 test fn the_cited_route_accepts_what_the_refusals_vary() -> Bool {
   outcome_is_accepted(
     o: type_node_of(

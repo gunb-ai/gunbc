@@ -37,15 +37,6 @@ import v2.std.compilers.target_model {
   FunctionTypeRealizationRow,
 }
 
-// THE RUST TARGET MODEL'S FUNCTION-TYPE ROWS ARE PINNED TO AN EXECUTED SELECTION. Each claim runs
-// std.decision select_realization for one position (gunbc.rust_function_type_selection) and
-// compares the WHOLE SelectionReceipt -- subject, candidate field and its standing, constraint
-// authority, funded axes, evidence snapshot, Pareto survivors, policy, selected identity -- to the
-// scope this position's decision is about, and then requires the row the emitter reads at that
-// position to name the selected candidate. A row edited to the other form, a selection whose
-// facts, axes, constraint or policy move, or a receipt minted for a different question, each reds
-// here; none of it is a copied winner.
-
 fn scope_for(position: RustFunctionTypePosition) -> DecisionScope {
   DecisionScope {
     decision_subject: rust_fn_type_subject_identity(position: position),
@@ -91,8 +82,6 @@ fn pinned(
   }
 }
 
-// At a function item's return both forms are admitted and neither dominates (impl: no allocation,
-// static dispatch; Box: nameable), so the front is BOTH and the stated policy chooses impl.
 test fn rust_item_return_row_is_the_selected_impl_trait() -> Bool {
   pinned(
     result: select_rust_function_type(position: RustFnItemReturn),
@@ -106,9 +95,6 @@ test fn rust_item_return_row_is_the_selected_impl_trait() -> Bool {
   )
 }
 
-// At an Fn bound's return E0562 excludes impl BEFORE Pareto: impl would dominate Box on allocation
-// and dispatch, yet the survivors are Box alone, so the exclusion is the hard constraint and not a
-// ranking. Box is selected by construction under a unique-survivor policy.
 test fn rust_fn_bound_return_row_is_box_because_e0562_excludes_impl() -> Bool {
   pinned(
     result: select_rust_function_type(position: RustFnBoundReturn),
@@ -122,8 +108,6 @@ test fn rust_fn_bound_return_row_is_box_because_e0562_excludes_impl() -> Bool {
   )
 }
 
-// A missing fact is answered as missing: with impl's nameability withheld the item-return decision
-// is SelectionNeedsEvidence, not a guess in either direction.
 test fn rust_fn_type_selection_with_a_withheld_fact_needs_evidence() -> Bool {
   match select_rust_function_type_with_withheld_nameability(position: RustFnItemReturn) {
     SelectionNeedsEvidence { needs: _ } => true

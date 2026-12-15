@@ -21,33 +21,14 @@ type FileTransportConfig {
   base_path: String
 }
 
-// A MOCK IS KEYED BY ITS TRANSPORT'S OWN RESPONSE DISCRIMINATOR (shell: exit status; rest: HTTP status).
-// The file transport observes no status, so its `mock_response` entry is the bare reading `=> payload
-// "doc"`, once; a status-keyed entry on a file operation refuses at the realization wall
-// (v2.compiler.service_realization realization_patternless_arm_step).
-//
-// WHAT THE FILE TRANSPORT OBSERVES, as a value: an operation that succeeded with its byte count and
-// any content it read or listed, or one that failed with the host's CLOSED failure kind and its
-// message. This is the observation a modeled operation realization (v2.std.operation_realization)
-// supplies in place of a real filesystem call; the interpreter feeds it to the same declared-output
-// projection a real file result reaches, so success, error, error_kind, content and byte_count are
-// derived exactly as from a real call. A listing's content follows the realization's own contract:
-// the entry names, sorted, one per line.
 type FileExchangeObservation
   = FileOperationSucceeded { byte_count: ByteSize, content: String }
   | FileOperationFailed { kind: FilesystemFailureKind, error: String }
 
-// The byte count as the host integer the file transport's `byte_count` output field carries; the
-// dispatcher reads a modeled observation's count through this rather than decoding the measure.
 fn file_observation_byte_count(bytes: ByteSize) -> Int {
   byte_size_count(b: bytes) as Int
 }
 
-// WHAT AN OPERATION'S `from "key"` NAMES ON THE FILE TRANSPORT (XL-2 PR3a): one channel of the file
-// result. The v2 home of the vocabulary the seed reads as v1.compiler.emit FileResultChannel and
-// file_result_channel_of_key, transcribed arm for arm and key for key (aliases included).
-// The same stated cross-generation divergence, recorded in
-// gunbc.recurring_failure_mode vocabulary_held_in_both_the_frozen_seed_and_v2.
 type FileOutputChannel
   = FileSuccess
   | FileByteCount
@@ -66,8 +47,6 @@ fn file_output_channel_of_key(key: String) -> FileOutputChannel? {
   else { optional_absent() }
 }
 
-// THE FIELDS A `transport file { .. }` BLOCK DECLARES: the operation's declared request, not
-// FileTransportConfig (the host's base path). Corpus at authoring time: path 8, verb 5.
 type FileBindingField
   = FileBindingPath
   | FileBindingVerb

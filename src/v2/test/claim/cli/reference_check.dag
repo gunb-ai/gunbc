@@ -24,11 +24,6 @@ import v2.compiler.module_acquisition { SourceRootBinding }
 import v2.std.cross_tree.import_model { DagTree }
 import v2.std.text { String, string_split }
 
-// THE CHECK OVER REAL DIRECTORIES, through the production fold: check_references reads each module
-// under the bound root, lexes it, extracts its markers and resolves them in the context built from
-// the cited modules. The two roots differ only in what their comments cite, so each refusal below is
-// attributable to one marker.
-
 fn reference_check_over(directory: String) -> PopulationReport {
   check_references(bindings: Cons { head: SourceRootBinding { tree: DagTree, host_directory: directory }, tail: Empty })
 }
@@ -46,9 +41,6 @@ fn refused_reports(fragment: String) -> Bool {
   !r.held && string_contains(s: r.text, pattern: fragment)
 }
 
-// POSITIVE CONTROL: a whole declaration, a field, a function, a name through a relay and a module's own
-// declaration all resolve; the escaped marker, the spec section and the bare qualified name are not
-// counted at all.
 test fn every_marked_reference_in_the_holding_root_resolves_holds() -> Bool {
   let r = holds_report()
   r.held
@@ -93,14 +85,6 @@ test fn an_empty_root_is_not_a_check_of_zero_holds() -> Bool {
   !reference_check_over(directory: "fixtures/annotation_reference_absent_root/dag").held
 }
 
-// ---- run-step target decl_name (gunbc.ci.ci_run_step_target) ---------------------------------------
-//
-// The same production fold, over fixture roots that build run-step targets through the one constructor. The
-// holding root contains a well-formed target called bare and one called by its qualified path, an inert comment
-// occurrence, and a same-named LOCAL fn whose call, bare or qualified, must NOT be treated as a site (identity,
-// not spelling). The refusing root misspells an entry (bare and qualified), passes a non-literal entry, and names
-// a module that was never declared.
-
 fn run_step_target_holds_report() -> PopulationReport {
   reference_check_over(directory: "fixtures/run_step_target_holds/dag")
 }
@@ -114,7 +98,6 @@ fn run_step_target_refused_fragment(fragment: String) -> Bool {
   !r.held && string_contains(s: r.text, pattern: fragment)
 }
 
-// POSITIVE CONTROL: the well-formed target resolves, and the run-step targets are counted and resolved.
 test fn a_wellformed_run_step_target_resolves_holds() -> Bool {
   let r = run_step_target_holds_report()
   r.held
@@ -123,34 +106,23 @@ test fn a_wellformed_run_step_target_resolves_holds() -> Bool {
     && string_contains(s: r.text, pattern: "resolved")
 }
 
-// IDENTITY CONTROL (closed_grounded_substrate): the same-named LOCAL fn module is NOT a site, so its deliberately
-// bogus entry (gunbc.no_such_module_at_all) does not refuse -- the holding root stays held. If the check keyed on
-// the call's SPELLING rather than the callee's resolved identity, this decoy would refuse and the root would not
-// hold. The inert comment occurrence is likewise not counted as a refusal.
 test fn a_same_named_local_fn_is_not_a_run_step_target_site_holds() -> Bool {
   let r = run_step_target_holds_report()
   r.held && !string_contains(s: r.text, pattern: "gunbc.no_such_module_at_all")
 }
 
-// THE RED: a misspelled entry refuses, located at the constructing row and naming the absent function.
 test fn a_misspelled_run_step_target_entry_refuses_located_holds() -> Bool {
   run_step_target_refused_fragment("gunbc/run_step_target_misspell_step.dag")
     && run_step_target_refused_fragment("RunStepTargetDeclarationAbsent")
     && run_step_target_refused_fragment("run_step_target_fixture_entry_TYPO")
 }
 
-// CONDITION 2: a non-literal entry argument refuses typed (never skipped).
-// THE RED FOR A QUALIFIED CALLEE. A call written by its full path `gunbc.ci.ci_run_step_target.gunbc_run_step_target(..)`
-// has a qualified-name spine for its head, which the head layer does not read as a callee; the site walk read only
-// atom heads, so this misspelled entry was never a site and the root held with it unchecked.
 test fn a_qualified_run_step_target_with_a_misspelled_entry_refuses_holds() -> Bool {
   run_step_target_refused_fragment("gunbc/run_step_target_qualified_step.dag")
     && run_step_target_refused_fragment("run_step_target_qualified_TYPO")
     && run_step_target_refused_fragment("RunStepTargetDeclarationAbsent")
 }
 
-// ITS CONTROL: the same qualified call with a real entry resolves, so the root holds, and a qualified call to the
-// same-named LOCAL fn is a different full path, so its bogus pair does not refuse.
 test fn a_qualified_run_step_target_resolves_and_a_qualified_local_fn_is_not_a_site_holds() -> Bool {
   let r = run_step_target_holds_report()
   r.held && !string_contains(s: r.text, pattern: "gunbc.no_such_qualified_module")
@@ -161,40 +133,27 @@ test fn a_nonliteral_run_step_target_entry_refuses_typed_holds() -> Bool {
     && run_step_target_refused_fragment("RunStepTargetArgumentNotLiteral")
 }
 
-// A target whose module half is never declared refuses as well.
 test fn a_run_step_target_naming_an_absent_module_refuses_holds() -> Bool {
   run_step_target_refused_fragment("gunbc/run_step_target_absent_module_step.dag")
     && run_step_target_refused_fragment("gunbc.run_step_target_never_declared")
 }
 
-// THE RED (function-first): the entry written before the module is still parsed (labeled children, order-free) and
-// its misspelled entry refuses located -- a fixed-order matcher would have skipped it and let the typo pass.
 test fn a_function_first_run_step_target_refuses_holds() -> Bool {
   run_step_target_refused_fragment("gunbc/run_step_target_function_first_step.dag")
     && run_step_target_refused_fragment("run_step_target_function_first_TYPO")
     && run_step_target_refused_fragment("RunStepTargetDeclarationAbsent")
 }
 
-// THE RED (space before the paren): a call written `gunbc_run_step_target (` is still walked (the prefilter keys on
-// the identifier, not the identifier plus `(`), and its misspelled entry refuses.
 test fn a_space_before_paren_run_step_target_refuses_holds() -> Bool {
   run_step_target_refused_fragment("gunbc/run_step_target_space_paren_step.dag")
     && run_step_target_refused_fragment("run_step_target_space_paren_TYPO")
 }
 
-// THE RED (through a wrapper): the real constructor call inside a wrapper -- its arguments are parameters, not
-// literals -- is found by recursing into the function body and refused closed as a non-literal argument.
 test fn a_wrapper_forwarded_run_step_target_refuses_holds() -> Bool {
   run_step_target_refused_fragment("gunbc/run_step_target_wrapper_step.dag")
     && run_step_target_refused_fragment("RunStepTargetArgumentNotLiteral")
 }
 
-// THE RED FOR THE EXTRACTION FAIL-OPEN (review 96357). A queued run-step caller whose module never normalized into
-// the load's roots must record a typed, located refusal -- NOT be silently dropped. The old extraction returned []
-// on a missing root (and on any ingest/context failure), so the required check went green -- "0 run-step target(s),
-// held" -- over a target nobody checked: the gunbc#8377 typo class the check exists to close. This is a
-// deterministic unit control over the extraction step itself (an empty load has no root for the caller), which no
-// fixture can reproduce without a module that lexes the constructor but breaks the whole tree's typecheck.
 test fn a_run_step_target_caller_without_a_root_refuses_and_is_not_dropped_holds() -> Bool {
   let ex = run_step_target_extract_from_load(
     load: live_context_load_empty(seed: occurrence_id_allocator_initial(), retention: DiscardRawEntries),
@@ -212,8 +171,6 @@ test fn a_run_step_target_caller_without_a_root_refuses_and_is_not_dropped_holds
   }
 }
 
-// POSITIVE CONTROL for the same extraction: a caller that DOES have a root yields no spurious refusal (the fail-
-// closed arm fires only on a genuinely missing root, not on every caller).
 test fn a_run_step_target_caller_with_a_root_is_not_falsely_refused_holds() -> Bool {
   let ex = run_step_target_extract_from_load(
     load: live_context_load_empty(seed: occurrence_id_allocator_initial(), retention: DiscardRawEntries),
@@ -222,18 +179,6 @@ test fn a_run_step_target_caller_with_a_root_is_not_falsely_refused_holds() -> B
   is_empty(xs: ex.sites) && is_empty(xs: ex.lines)
 }
 
-// THE RED FOR THE CALLEE-VERDICT FAIL-OPEN (review 96470). The inner match of run_step_target_callee_verdict used a
-// catch-all `_ => NotConstructor`, so a caller whose resolution FAILED (DeclarationRefModuleAbsent /
-// DeclarationRefDeclarationAbsent -- e.g. a module the bounded ImportScoped finish pruned from the active roots after
-// extraction already read it) was treated as "this call is not the constructor" and the site was DROPPED with no line
-// -- the gunbc#8377 escape hatch: the token scan saw the identifier, yet the run-step entry reported held unchecked.
-// Now NotConstructor is reached ONLY from a positively-resolved DIFFERENT identity (the local_fn holding fixture is
-// that positive control), and every cannot-confirm outcome refuses as RunStepTargetCalleeUnconfirmed. This control
-// pins the fail-closed DIRECTION at the verdict boundary: an unconfirmable callee is a located refusal, never a silent
-// skip. The precise "caller loaded but pruned by finish" state is not fixture-reproducible without a module that
-// breaks the whole tree's typecheck -- its extraction analog (review 96357) likewise required a unit control -- so it
-// is covered here by the direction plus the exhaustive four-way match, which has no path to NotConstructor except a
-// resolved-different identity.
 fn run_step_target_empty_context() -> Outcome<ResolutionContext> {
   resolution_context(
     lm: dag_language_model_surface_empty_prelude(),
@@ -263,20 +208,6 @@ test fn a_run_step_target_unconfirmable_callee_refuses_and_is_not_dropped_holds(
 
 
 
-// ---- THE DERIVATION BOUND: one derivation per DISTINCT demand ---------------------------------------
-//
-// The per-site loop used to derive BOTH of its inputs itself: the callee verdict (a function of the caller, the
-// constructor row and the callee -- so repeated only where those differ) and the target module's entry scan (a
-// function of the standing read, the lex rules and the grammar, and of NOTHING site-specific -- so repeated once
-// per site that named the same module, whether or not the sites differed). k sites naming one target module
-// therefore lexed + parsed + subtree-walked that module k times and asked the callee question k times. These
-// controls pin the bound the shared caches exist to enforce -- one derivation per distinct demand -- in the shape
-// the precedent witness for the namespace provider used (v2.test.claim.name_resolve.admission_fail_closed::
-// namespace_provider_builds_each_module_at_most_once_per_context): a repeated build made COUNTABLE, not merely
-// absent. The verdict arms the caches feed stay covered by the fixture controls above; the standing map and the
-// context are empty here on purpose, so this census is about how many derivations ran and not about what a read
-// or a symbol index said.
-
 fn census_site(caller: String, module_name: String, function_name: String, callee: RunStepTargetCallee, constructor: RunStepTargetConstructor) -> RunStepTargetSite {
   RunStepTargetSite {
     file: "gunbc/census_caller.dag",
@@ -289,8 +220,6 @@ fn census_site(caller: String, module_name: String, function_name: String, calle
   }
 }
 
-// Two sites in one caller, naming one target module and two entries of it: ONE entry scan for the module and ONE
-// callee question. Before this cut: two of each.
 test fn two_sites_naming_one_target_module_derive_one_entry_scan_and_one_callee_question_holds() -> Bool {
   match run_step_target_row_named(name: "gunbc_run_step_target") {
     Absent => false
@@ -310,8 +239,6 @@ test fn two_sites_naming_one_target_module_derive_one_entry_scan_and_one_callee_
   }
 }
 
-// The dedup is by module NAME, so two distinct demanded modules stay two derivations: the cache merges repeats,
-// it does not merge targets.
 test fn sites_naming_two_distinct_target_modules_derive_two_entry_scans_holds() -> Bool {
   match run_step_target_row_named(name: "gunbc_run_step_target") {
     Absent => false
@@ -326,9 +253,6 @@ test fn sites_naming_two_distinct_target_modules_derive_two_entry_scans_holds() 
   }
 }
 
-// A site whose callee is not the constructor answers at the callee arm and demands NO target-module read: the
-// roster is empty, so nothing is lexed or parsed for it. Same for a site whose target arguments are not literals
-// (those answer at the argument arm).
 test fn a_site_that_never_reaches_the_entry_arm_demands_no_entry_scan_holds() -> Bool {
   match run_step_target_row_named(name: "gunbc_run_step_target") {
     Absent => false
@@ -352,8 +276,6 @@ test fn a_site_that_never_reaches_the_entry_arm_demands_no_entry_scan_holds() ->
   }
 }
 
-// A site whose callee question is missing from the cache entirely -- a cache built for some other site -- refuses
-// rather than being treated as a non-site: the bound must not become a silent drop.
 test fn a_site_missing_from_the_callee_cache_refuses_and_is_not_dropped_holds() -> Bool {
   match run_step_target_row_named(name: "gunbc_run_step_target") {
     Absent => false
@@ -361,10 +283,6 @@ test fn a_site_missing_from_the_callee_cache_refuses_and_is_not_dropped_holds() 
       let site = census_site(caller: "gunbc.census_caller", module_name: "gunbc.census_target", function_name: "entry", callee: RunStepTargetBareCallee { name: constructor.constructor_name }, constructor: constructor)
       match run_step_target_site_line(site: site, callees: run_step_target_callee_cache_empty(), scans: run_step_target_scan_cache_empty()) {
         Absent => false
-        // PINNED TO THE PRODUCER'S OWN WORDS, read from the arm this control exercises
-        // (v2.cli.reference_check::run_step_target_site_line, the Absent arm of the callee-cache match): the
-        // diagnostic NAME says it refuses rather than skips, and the arm's phrase "was never derived for this
-        // site" says it is the missing-key arm and not a Present-but-unconfirmed verdict, whose text differs.
         Present { value: line } =>
           string_contains(s: line, pattern: "RunStepTargetCalleeUnconfirmed")
             && string_contains(s: line, pattern: "the callee verdict was never derived for this site")
@@ -373,24 +291,6 @@ test fn a_site_missing_from_the_callee_cache_refuses_and_is_not_dropped_holds() 
     }
   }
 }
-
-// ---- the entry check reads the projection the load kept (node ci-reference-target-parse) ----------
-//
-// WHAT THESE CONTROLS PIN, and what the fixture controls above cannot. The entry half of a run-step target used
-// to answer its question by taking the target module's STANDING READ and running the lexer and the parser over
-// it again -- the same read the live load had already tokenized, parsed and normalized
-// (gunbc.recurring_failure_mode::a_stage_discards_a_fact_its_consumer_must_recover, whose receipt asks to
-// "preserve raw function names and the lex or parse failure at the first parse, before normalization"). It now
-// reads what that first parse kept (v2.compiler.live_resolution_context::LiveContextRawEntry), and
-// run_step_target_entry_scan_of holds no lexer and no grammar at all -- so the second front-end run is not
-// merely avoided, it has no door to be written through. These controls execute the two halves of that claim
-// that a fixture cannot: (1) the load keeps ONE projection per module it read, including the two malformed
-// states the fixture's own text cannot reach without breaking the population walk, and (2) an entry answer
-// comes from the kept fact or the site refuses -- never from a re-derivation.
-//
-// THE READS ARE BUILT HERE, not read from disk, for the same reason the other claims build them: a fixture file
-// whose text does not tokenize is a population member the walk would have to explain, while a hand-built read
-// exercises the load's own parse of exactly that text.
 
 fn kept_read(source: String, id: Symbol, path: String) -> DagSourceReadWitness {
   DagSourceReadWitness {
@@ -401,20 +301,12 @@ fn kept_read(source: String, id: Symbol, path: String) -> DagSourceReadWitness {
   }
 }
 
-// A WELL-FORMED TARGET: one top-level fn, and a DATA of a name no fn declares -- so "declares" can be told apart
-// from "mentions".
 data kept_target_source: String = "module gunbc.kept_target\n\nimport std.types { Int }\n\nfn kept_entry() -> Int {\n  7\n}\n\ndata kept_data_named_entry: Int = 1\n"
 
-// A LEXICALLY INVALID TARGET: the string literal is never closed, so the lexer reaches end of input with the
-// string mode still pushed and refuses the text (v2.compiler.tokenize).
 data kept_unlexable_source: String = "module gunbc.kept_unlexable\n\nimport std.types { String }\n\ndata kept_text: String = \"an unclosed literal\n"
 
-// A SYNTACTICALLY INVALID TARGET: every token here is one the dag lexer admits (a module header and a bare `fn`
-// keyword), so the parse refuses what the lexer accepted.
 data kept_unparseable_source: String = "module gunbc.kept_unparseable\n\nfn\n"
 
-// A RETENTION POLICY for the rows below: the arm the carrier offers names the modules whose projection is
-// kept, so a test cannot ask for an unbounded retained set either (RawEntryRetention).
 fn kept_demanded(names: List<String>) -> RawEntryRetention {
   RetainRawEntriesFor { demanded: kept_name_set(names: names) }
 }
@@ -450,7 +342,6 @@ fn kept_reads() -> SourceRootIngest {
   ]
 }
 
-// THE ONE-MODULE SHAPE of the same corpus, for the load that must show ONE projection and ONE root.
 fn kept_target_only_by_name() -> Map<String, DagSourceReadWitness> {
   let no_reads: Map<String, DagSourceReadWitness> = empty_map()
   map_insert(m: no_reads, key: "gunbc.kept_target", value: kept_read(source: kept_target_source, id: ^kept_target_cu, path: "dag/gunbc/kept_target.dag"))
@@ -460,8 +351,6 @@ fn kept_target_reads() -> SourceRootIngest {
   [ kept_read(source: kept_target_source, id: ^kept_target_cu, path: "dag/gunbc/kept_target.dag") ]
 }
 
-// THE DECLARATION PROJECTION of the well-formed target as the load would keep it: the fn's name, and not the
-// data's. Written out here so the scan-level controls can be read without depending on the load's own result.
 fn kept_declares() -> Map<String, Bool> {
   let no_names: Map<String, Bool> = empty_map()
   map_insert(m: no_names, key: "kept_other_entry", value: true)
@@ -475,9 +364,6 @@ fn kept_standing() -> Map<String, CitedModule> {
   map_insert(m: with_unparseable, key: "gunbc.kept_never_read", value: CitedModuleUnread { cause: "no registered storage root" })
 }
 
-// THE LOAD KEEPS ONE PROJECTION PER MODULE IT READ, keyed by that module, and a module cited TWICE in one load
-// is read ONCE: one key and one root, not two. The roots count is the half a name-keyed map cannot show --
-// a second processing of the module would append a second root.
 test fn the_load_keeps_one_raw_projection_per_module_and_a_repeated_citation_adds_neither_holds() -> Bool {
   match kept_load(reads: kept_target_reads(), by_name: kept_target_only_by_name(), modules: ["gunbc.kept_target", "gunbc.kept_target"], retention: kept_demanded(names: ["gunbc.kept_target"])) {
     Absent => false
@@ -498,9 +384,6 @@ test fn the_load_keeps_one_raw_projection_per_module_and_a_repeated_citation_add
   }
 }
 
-// A DISCARDING LOAD KEEPS NOTHING AND STILL READS THE MODULE: the projection is what the policy discards, not
-// the parse. This is the fast lane's own shape (a marker-only check has no entry consumer to serve), pinned
-// COUNTABLE rather than merely absent -- zero keys beside one root.
 test fn a_discarding_load_keeps_no_projection_while_still_reading_the_module_holds() -> Bool {
   match kept_load(reads: kept_target_reads(), by_name: kept_target_only_by_name(), modules: ["gunbc.kept_target"], retention: DiscardRawEntries) {
     Absent => false
@@ -508,9 +391,6 @@ test fn a_discarding_load_keeps_no_projection_while_still_reading_the_module_hol
   }
 }
 
-// THE TWO MALFORMED STATES ARE DIFFERENT FACTS ABOUT DIFFERENT PHASES, kept as such by the load and read as
-// such by the scan: an empty projection map would collapse them into one, and a scan that could re-parse would
-// not need the load to say which phase refused.
 test fn a_module_that_does_not_tokenize_and_one_that_does_not_parse_are_kept_and_read_as_two_causes_holds() -> Bool {
   match kept_load(reads: kept_reads(), by_name: kept_by_name(), modules: ["gunbc.kept_unlexable", "gunbc.kept_unparseable"], retention: kept_demanded(names: ["gunbc.kept_unlexable", "gunbc.kept_unparseable"])) {
     Absent => false
@@ -527,18 +407,11 @@ test fn a_module_that_does_not_tokenize_and_one_that_does_not_parse_are_kept_and
   }
 }
 
-// THE SCAN ANSWERS FROM THE KEPT PROJECTION, NOT FROM THE READ IT SITS BESIDE: with the module's standing read
-// in hand and NO projection in the load, the scan refuses rather than certifying. There is no route from here
-// to a lexer, so "re-parse it" is not an option the function could take -- the absent key is a bookkeeping
-// slip and it reds the site (gunbc.design_argument::fail_closed).
 test fn a_read_with_no_kept_projection_refuses_rather_than_being_reparsed_holds() -> Bool {
   let kept_nothing: Map<String, LiveContextRawEntry> = empty_map()
   run_step_target_entry_scan_of(standing: kept_standing(), raw: kept_nothing, module_name: "gunbc.kept_target") == EntryScanUnretained
 }
 
-// THE ENTRY CAUSES ARE SIX, AND EACH SAYS ITS OWN CAUSE, located at the site. Built from the scans map the
-// per-site loop reads, so this is the producer's own words on the arms the fixtures cannot all reach (the
-// unread and never-parsed states need a standing map and a load this root cannot produce).
 fn kept_entry_site(constructor: RunStepTargetConstructor) -> RunStepTargetSite {
   census_site(caller: "gunbc.kept_caller", module_name: "gunbc.kept_target", function_name: "kept_entry", callee: RunStepTargetBareCallee { name: constructor.constructor_name }, constructor: constructor)
 }
@@ -578,11 +451,6 @@ test fn the_six_entry_scan_causes_each_refuse_with_their_own_cause_holds() -> Bo
   }
 }
 
-// THE CAPABILITY-BEARING ENTRY STILL RESOLVES, and its plain neighbour resolves beside it: the retained
-// projection is the PARSE's, upstream of the normalize that drops a capability fn and of the ImportScoped
-// finish that prunes a run-time entry (gunbc.integration_concern::normalize_drops_fn_with_out_of_scope_capability).
-// Read off a normalized root instead, the capability site refuses while the plain one holds -- which is why the
-// two live in one module and one caller.
 test fn a_capability_bearing_run_step_target_entry_still_resolves_holds() -> Bool {
   let r = run_step_target_holds_report()
   r.held
@@ -594,35 +462,23 @@ fn run_step_target_entry_refused_text() -> String {
   check_references(bindings: Cons { head: SourceRootBinding { tree: DagTree, host_directory: "fixtures/run_step_target_entry_refused/dag" }, tail: Empty }).text
 }
 
-// THE ROOT REFUSED, and the fragment is present: the refused-head test is stated rather than assumed, so a
-// fragment cannot be matched out of a report that in fact held.
 fn run_step_target_entry_refused_fragment(fragment: String) -> Bool {
   let t = run_step_target_entry_refused_text()
   string_contains(s: t, pattern: reference_check_refused_head) && string_contains(s: t, pattern: fragment)
 }
 
-// THE RED CONTROL THE NODE ASKS FOR, EXECUTED: the TARGET was renamed and the caller is unchanged, so the
-// refusal must name the target module and the name it no longer declares.
 test fn renaming_the_target_under_an_unchanged_caller_refuses_holds() -> Bool {
   run_step_target_entry_refused_fragment("the target module gunbc.run_step_target_renamed_home declares no function named run_step_target_entry_before_rename")
 }
 
-// SAME-NAMED DATA IS NOT AN ENTRY (the projection keys on the fn-declaration production).
 test fn a_same_named_data_declaration_does_not_satisfy_the_run_step_target_entry_holds() -> Bool {
   run_step_target_entry_refused_fragment("the target module gunbc.run_step_target_literal_home declares no function named run_step_target_data_named_entry")
 }
 
-// AN UNRELATED LITERAL IS NOT AN ENTRY either: the name exists in the target module only as the text of a
-// string literal, and a scan of rendered text would certify it.
 test fn an_unrelated_literal_spelling_an_entry_name_does_not_satisfy_it_holds() -> Bool {
   run_step_target_entry_refused_fragment("the target module gunbc.run_step_target_literal_home declares no function named run_step_target_string_spelled_entry")
 }
 
-// THE FOUR ENTRY FAILURE CAUSES STAY FOUR, each attached to the module that caused it: the lexically invalid
-// module says the lexer's cause and NOT the parser's, the syntactically invalid one says the parser's and NOT
-// the lexer's, and the absent one is acquisition's own cause rather than either. The negative conjuncts are
-// the distinctness -- a check that collapsed the two malformed states into one phrase, or folded a malformed
-// module into "no registered storage root", would satisfy every positive conjunct and fail these.
 test fn the_entry_failure_causes_stay_distinct_and_each_names_its_own_module_holds() -> Bool {
   let t = run_step_target_entry_refused_text()
   string_contains(s: t, pattern: "the target module gunbc.run_step_target_unlexable_home was read but its source did not tokenize")
@@ -635,15 +491,6 @@ test fn the_entry_failure_causes_stay_distinct_and_each_names_its_own_module_hol
     && !string_contains(s: t, pattern: ": not lexed")
 }
 
-// THE ORDERED DIAGNOSTICS OF THE CONTROLS. The node's handback asks to COMPARE the controls' diagnostics, so
-// this reads the refused root's report as the ordered LIST it is (one line per report line, the summary line
-// dropped) rather than as a bag of phrases, and pins three things a phrase-search cannot: the COUNT (exactly
-// one diagnostic per marked site -- six), that every line carries EXACTLY ONE of the four entry causes (a
-// diagnostic that merged two causes, or a site that was judged twice, reds it), and that each control's own
-// module-and-cause sentence appears EXACTLY ONCE. Position-by-position equality is deliberately not asserted:
-// the site order across files is the host directory listing's order, not the check's, while the one-cause and
-// once-only claims are the producer's own contract -- and within a file the two literal sites are covered by
-// the same once-each claim.
 data entry_diagnostic_line_break: Char = 10
 
 fn entry_refused_diagnostic_lines() -> List<String> {
@@ -653,8 +500,6 @@ fn entry_refused_diagnostic_lines() -> List<String> {
   }
 }
 
-// HOW MANY OF THE FOUR ENTRY CAUSES ONE DIAGNOSTIC CARRIES. Two on one line is one refusal swallowing another;
-// zero is a line the entry check did not judge.
 fn entry_line_cause_count(line: String) -> Int {
   fold_list(
     xs: [

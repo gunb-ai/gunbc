@@ -26,8 +26,6 @@ import test.claim.serving.rented_allocation_witness { a_allocation, a_tunnel }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// Charge rows in the shape docs.vast.ai show-charges documents (start, end, type, source, description,
-// amount rounded to 3 decimals, items); the ids are invented, no account data and no key.
 fn w_row(source: String, start: Int, end: Int, thousandths: Int) -> VastAiCharge {
   VastAiCharge {
     start: start,
@@ -50,8 +48,6 @@ fn w_walk(rows: List<VastAiCharge>) -> FlexChargesStanding {
   ])
 }
 
-// 450000 micro-dollars per hour, asked at 1792008000000 ms; the instance was last listed two hours later and
-// the gone readback came sixty seconds after that, so the expected interval is [900000, 907500] micro.
 fn w_acquired() -> RentedServingAllocation {
   let i = a_allocation(route: a_tunnel(target_port: 8000))
   RentedServingAllocation {
@@ -89,7 +85,6 @@ fn w_settle_rows(rows: List<VastAiCharge>) -> RentedSettlementReadings {
   w_readings(charges: RentedChargesWalked { standing: w_walk(rows: rows), window: w_window })
 }
 
-// An attributable set settles to its exact sum, inside the expected interval, with the interval beside it.
 test fn an_attributable_set_settles_to_its_exact_sum() -> Bool {
   match rented_settle(allocation: w_acquired(), readings: w_settle_rows(rows: w_ours())) {
     RentedSettled { allocation: _, amount: a, currency: _, period: p, rows: r, excluded: x, expectation: e } =>
@@ -114,9 +109,6 @@ test fn an_attributable_set_settles_to_its_exact_sum() -> Bool {
   }
 }
 
-// THE RED GUARD for attribution: ctrl's instance, a volume and an unrecognized source share the account. A
-// settlement that summed them would read 5901000+, so the exact 901000 beside three typed exclusions is what
-// goes red when the join stops excluding.
 test fn ctrl_and_unattributable_charges_are_excluded_with_typed_reasons() -> Bool {
   let mixed = [
     w_row(source: "instance-2002", start: 1792008010, end: 1792015230, thousandths: 5000),
@@ -145,7 +137,6 @@ test fn ctrl_and_unattributable_charges_are_excluded_with_typed_reasons() -> Boo
   }
 }
 
-// instance-100 is not instance-1001: the source is compared whole.
 test fn a_prefix_of_our_id_is_another_instance() -> Bool {
   let rows = [
     w_row(source: "instance-100", start: 1792008010, end: 1792015230, thousandths: 900),
@@ -245,8 +236,6 @@ test fn spend_far_below_the_expectation_is_reported() -> Bool {
   }
 }
 
-// Within the declared allowance of the interval's edge is still settled: 0.9005 is not representable at three
-// decimals, so 900 thousandths is at the low edge exactly and 907 below the high edge.
 test fn spend_at_the_edges_of_the_interval_settles() -> Bool {
   let lo = rented_settle(allocation: w_acquired(), readings: w_settle_rows(rows: [w_row(source: "instance-1001", start: 1792008010, end: 1792015230, thousandths: 900)]))
   let hi = rented_settle(allocation: w_acquired(), readings: w_settle_rows(rows: [w_row(source: "instance-1001", start: 1792008010, end: 1792015230, thousandths: 907)]))
@@ -254,7 +243,6 @@ test fn spend_at_the_edges_of_the_interval_settles() -> Bool {
     && (match hi { RentedSettled { allocation: _, amount: _, currency: _, period: _, rows: _, excluded: _, expectation: _ } => true, RentedSettlementPending { allocation: _, cause: RentedPendingNotGone { verdict: _ } } => false, RentedSettlementPending { allocation: _, cause: RentedPendingNoAttributableCharge } => false, RentedSettlementPending { allocation: _, cause: RentedPendingChargesNotPostedPastGone { latest_end: _, listed_through: _ } } => false, RentedSettlementChargesUnread { allocation: _, cause: RentedChargesNeverRead } => false, RentedSettlementChargesUnread { allocation: _, cause: RentedChargesWalkUnobserved } => false, RentedSettlementChargesUnread { allocation: _, cause: RentedChargesWalkIncomplete } => false, RentedSettlementChargesUnread { allocation: _, cause: RentedChargesWalkUnreadable } => false, RentedSettlementChargesUnread { allocation: _, cause: RentedChargesRefusedByVast { refusal: _ } } => false, RentedSettlementChargesUnread { allocation: _, cause: RentedChargesWindowDoesNotCover { window: _, needed_gte: _, needed_lte: _ } } => false, RentedSettlementDiverged { allocation: _, observed: _, currency: _, expected_low: _, expected_high: _, allowance: _, direction: _, rows: _, excluded: _ } => false, RentedSettlementRefused { allocation: _, refusal: _ } => false })
 }
 
-// A missing read is unread, never zero spend.
 test fn a_missing_charges_read_is_unread_not_zero() -> Bool {
   let r = RentedSettlementReadings { gone: RentedGone, rented_since: 1792008000000, listed_through: 1792015200000, gone_read_at: 1792015260000, charges: RentedChargesNotRead }
   match rented_settle(allocation: w_acquired(), readings: r) {
@@ -295,7 +283,6 @@ test fn a_missing_date_range_refusal_is_typed_unread() -> Bool {
   }
 }
 
-// A first page with a next_token is a partial walk: never settled on page one.
 test fn a_partial_walk_is_unread() -> Bool {
   let page_one = flex_fold_charge_pages(pages: [
     FlexChargesPageTurn {
@@ -338,7 +325,6 @@ test fn a_day_range_that_misses_the_lifetime_is_unread() -> Bool {
   }
 }
 
-// An imported card has no asked rate: its observed spend settles and says the expectation is unavailable.
 test fn an_imported_allocation_settles_without_an_expectation() -> Bool {
   match rented_settle(allocation: a_allocation(route: a_tunnel(target_port: 8000)), readings: w_settle_rows(rows: w_ours())) {
     RentedSettled { allocation: _, amount: a, currency: _, period: _, rows: _, excluded: _, expectation: e } =>

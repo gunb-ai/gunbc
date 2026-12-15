@@ -11,10 +11,6 @@ import std.annotation_reference {
   annotation_references_text,
 }
 
-// The extractor's discriminating cases, each run through the one production extractor over the raw
-// lexeme text a lexer hands it. The hashtag grammar's two load-bearing rules both have a RED here:
-// a span is a marker only if it reaches `::`, and a `#` glued to a word or path is never a marker.
-
 fn only_reference(x: AnnotationReferenceExtraction) -> DeclarationRef? {
   if length(xs: x.malformed) != 0 || length(xs: x.references) != 1 {
     Absent
@@ -55,8 +51,6 @@ test fn type_parameter_reference_extracts() -> Bool {
   extracts_exactly(text: "// #std.optional::Optional::<T>", expected: decl_type_parameter_ref(module_path: "std.optional", decl_name: "Optional", parameter: "T"))
 }
 
-// The operator's evidence list, one RED each.
-
 test fn issue_numbers_and_hashtags_are_prose() -> Bool {
   extracts_nothing(text: "// fixes #16630, see #define, colour #f4f1ec, #comment")
 }
@@ -77,8 +71,6 @@ test fn coordinate_ending_at_colons_is_malformed() -> Bool {
   malformed_only(text: "// see #a.b:: here", count: 1)
 }
 
-// The documented gap: with no `::` reached the span is prose and NO finding fires. Pinned as the
-// accepted trade-off (the module header states it), never as parity with the old paren grammar.
 test fn typo_without_double_colon_is_silent_prose() -> Bool {
   extracts_nothing(text: "// see #a.b:c and #a.b and bare # for free")
 }
@@ -103,8 +95,6 @@ test fn bare_colons_are_malformed() -> Bool {
   malformed_only(text: "// #::", count: 1)
 }
 
-// A parenthesis inside a span that reached `::` breaks it hard: a located finding, and the next
-// marker after it still fires (the breaking character is scanned again).
 test fn paren_breaks_the_span_and_does_not_swallow_the_next() -> Bool {
   let x = annotation_references_text(text: "// #a::b( #std.decl_ref::decl_ref", start: 0)
   length(xs: x.malformed) == 1 && length(xs: x.references) == 1
@@ -115,8 +105,6 @@ test fn space_separated_prose_then_reference() -> Bool {
   length(xs: x.malformed) == 0 && length(xs: x.references) == 1
 }
 
-// A `#` glued to the end of a broken span is still a predecessor-blocked character: `#a.b#c::d`
-// has no marker at all, because the second `#` sits right after `b`.
 test fn hashtag_glued_to_a_broken_span_stays_prose() -> Bool {
   let x = annotation_references_text(text: "// #a.b#c::d", start: 0)
   length(xs: x.malformed) == 0 && length(xs: x.references) == 0
@@ -132,8 +120,6 @@ test fn two_references_on_one_line_both_extract() -> Bool {
   length(xs: x.malformed) == 0 && length(xs: x.references) == 2
 }
 
-// Offsets are octets from the capture start: `// é ` is 2 + 1 + 2 + 1 = 6 octets, so the marker
-// starts at start + 6 and its 9-octet coordinate `a.b::Cdef` ends one after it.
 test fn offsets_are_octets_on_non_ascii_text() -> Bool {
   let x = annotation_references_text(text: "// é #a.b::Cdef", start: 100)
   match list_head(xs: x.references) {

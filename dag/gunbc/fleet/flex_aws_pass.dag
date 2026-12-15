@@ -80,20 +80,8 @@ import gunbc.serving.flex_aws_router_rows {
   flex_aws_row_name, flex_aws_row_instance_ids, flex_aws_row_prefix, flex_aws_routed_ids,
 }
 
-// ONE AWS PASS: observe the policy's region, read the queued notices, decide (product.fabric.flex_aws_apply),
-// perform AT MOST ONE write, and write a receipt. The pass is the effectful shell around a pure decision,
-// so every branch of the decision is witnessed without AWS and this module only sequences reads and the
-// write. Run once per tick (gunbc run --entry dag/gunbc/fleet/flex_aws_pass.dag --function pass
-// --arg mode=plan|apply --arg cards=N --arg router=on|off; with router=on, N is the ceiling and the
-// router's stranded demand decides how many; run_loop adds --arg ticks=T --arg interval_seconds=S); a pass that cannot read a fact it needs refuses and writes nothing.
-
-// Apply and Plan write different receipts (and Plan reads the router through its own header file), so a Plan pass run
-// beside the loop -- to look -- never overwrites the loop's receipt or the header its stats read is using.
 fn flex_aws_pass_receipt_path(apply: Bool) -> String { flex_aws_custody_path(name: if apply { "flex-aws-pass-receipt.txt" } else { "flex-aws-plan-receipt.txt" }) }
 
-// The base image: AWS's Deep Learning Base OSS Nvidia Driver GPU AMI for Ubuntu 24.04, read per region from
-// its public parameter. Its description (read 2026-11-25) lists G7e among the supported instance types; the
-// driver it carries is read on the card (the onstart refuses below 580).
 data flex_aws_ami_parameter: NonEmptyStr = "/aws/service/deeplearning/ami/x86_64/base-oss-nvidia-driver-gpu-ubuntu-24.04/latest/ami-id" as NonEmptyStr
 
 fn flex_aws_boot_policy() -> FlexEc2BootPolicy {
@@ -109,11 +97,6 @@ fn flex_aws_boot_policy() -> FlexEc2BootPolicy {
   }
 }
 
-// WHAT A REGION MUST HOLD BEFORE A CARD IS BOUGHT THERE (review of e50999ce: a region whose weights copy was still
-// incomplete could win on price and boot a card that fails verification). The region converge
-// (gunbc.fleet.flex_aws_regions) writes this parameter, valued with the weights revision, only after every step of
-// the region held and its copy matched the source in objects and bytes, and removes it when the region is not
-// ready; the pass admits a region's candidates only while it reads exactly this revision.
 fn flex_aws_region_ready_parameter() -> NonEmptyStr { join([flex_aws_parameter_prefix as String, "/region-ready"], "") as NonEmptyStr }
 
 fn flex_aws_weights_revision() -> NonEmptyStr { qwen3_8_flash_next_pinned_revision }
@@ -122,14 +105,6 @@ fn flex_aws_snapshot() -> FlexEc2PinnedSnapshot {
   FlexEc2PinnedSnapshot { repo: qwen3_8_flash_next_hub_repo, revision: qwen3_8_flash_next_pinned_revision, files: qwen3_8_flash_next_pin_roster() }
 }
 
-// The admitted policy of gunbc.design_ruling aws_spot_cheapest_single_gpu_blackwell_2026_11_25,
-// aws_spot_lowest_price_globally_2026_11_25, aws_spot_burn_ceiling_2026_11_25 and
-// aws_spot_idle_release_and_dead_man_2026_11_25: single-GPU g7e spot in whichever scanned region is cheapest,
-// at most 5 USD per hour across every card, a card released after 30 minutes unused. The write mode is the
-// caller's.
-// OUR OWN CEILING, independent of AWS's quota (operator ruling aws_spot_three_card_ceiling_2026_11_25): at most
-// this many cards run at once, across every region. A caller's `cards` argument can lower it, never raise it;
-// the effective maximum is the smaller of this and what the applied quotas allow.
 data flex_aws_card_ceiling: Int = 3
 
 fn flex_aws_ceiling(asked: Int) -> Int { if asked < flex_aws_card_ceiling { asked } else { flex_aws_card_ceiling } }
@@ -147,7 +122,6 @@ fn flex_aws_admitted_policy(mode: ApplyMode) -> FlexAwsApplyPolicy {
 
 fn flex_aws_credentials() -> FilePath { flex_aws_credentials_host_path as String as FilePath }
 
-// A write that succeeded may print nothing (delete-parameter, delete-message): exit 0 is the answer.
 fn flex_aws_done(outcome: ProcessOutcome) -> AwsCliRead<String> {
   match outcome {
     ProcessOutputPresent { text: t } => AwsCliReadOk { value: t }
@@ -167,22 +141,8 @@ type FlexAwsQueue
   = FlexAwsQueueRead { url: NonEmptyStr, messages: List<AwsCliQueuedMessage> }
   | FlexAwsQueueRefused { cause: String }
 
-// receive-message with nothing queued prints nothing; that is the empty answer (aws_cli_read_messages). Apply
-// takes the messages for a minute (it marks the cards, then deletes each message); Plan only looks, with a
-// zero visibility timeout, so a Plan pass never hides a notice from the loop.
-// Both LONG-poll for flex_aws_notice_wait_seconds. A short poll samples some of SQS's servers, so its empty
-// answer is not an observed absence: on 2026-11-28 a real interruption warning (sent by AWS FIS to a card this
-// loop owned) sat visible in the ap-south-1 queue while about six of the loop's short polls answered empty, and
-// was first received some 18 minutes later; on a scratch queue holding one message, 5 of 20 short polls
-// answered empty and 0 of 20 one-second long polls did. The cost is at most the wait per region per pass.
 data flex_aws_notice_wait_seconds: Int = 1
 
-// HOW LONG APPLY TAKES A MESSAGE: longer than a pass. Every receive of a message issues a new receipt handle, and
-// DeleteMessage deletes only with the most recent one -- an older handle "succeeds" and deletes nothing (SQS API
-// reference, DeleteMessage). Whoever acknowledges a message must therefore be its last reader: the notice step takes
-// what it reads and hands it to the pass (FlexAwsLoopState taken), and a message taken for longer than a pass is read
-// by nobody else before the pass that holds it acknowledges it. (Live test 2026-11-29: a step that only LOOKED read the
-// warning a hundred times between the pass's receive and its delete, and the warning was never deleted.)
 data flex_aws_notice_take_seconds: Int = 900
 
 fn flex_aws_receive_command(region: NonEmptyStr, queue_url: NonEmptyStr, apply: Bool) -> ArgvCommand {
@@ -239,9 +199,6 @@ fn flex_aws_terminate_wire(w: FlexAwsTerminateWhy) -> String {
   }
 }
 
-// ---- the writes -------------------------------------------------------------------------------------
-
-// A card and the region it was observed in: every write about a card is made in its own region.
 type FlexAwsOwnedIn {
   region: NonEmptyStr
   instance: AwsEc2Instance
@@ -254,9 +211,6 @@ fn flex_aws_region_of(owned: List<FlexAwsOwnedIn>, instance_id: NonEmptyStr) -> 
   }
 }
 
-// TERMINATE: terminate, then delete the card's key and certificate parameters, then the queued notices for
-// it. The key outliving the card would be a credential with no consumer; the notices outliving it would
-// be read again next pass. Reached only once a card is drained, or was never in the router.
 fn flex_aws_terminate(region: NonEmptyStr, instance_id: NonEmptyStr, queue: FlexAwsQueue) -> String {
   match flex_aws_outcome_text(outcome: run_shell_command_capture(command: aws_cli_terminate_instances(credentials_file: flex_aws_credentials(), region: region, instance_ids: [instance_id]), transport: LocalExec)) {
     AwsCliReadRefused { cause: c } => concat("write=terminate REFUSED: ", c)
@@ -282,9 +236,6 @@ fn flex_aws_terminate(region: NonEmptyStr, instance_id: NonEmptyStr, queue: Flex
   }
 }
 
-// DRAIN: set the card's drain mark. The router converge of the next pass withdraws its row (a draining card
-// is never enrolled), the turns already on it finish, and the decision terminates it once the router shows
-// none in flight (product.fabric.flex_aws_apply flex_aws_drain_settled).
 fn flex_aws_drain(region: NonEmptyStr, instance_id: NonEmptyStr, now_unix: Int) -> String {
   match flex_aws_done(outcome: run_shell_command_capture(command: aws_cli_create_tags(credentials_file: flex_aws_credentials(), region: region, resource_ids: [instance_id], tags: [AwsEc2Tag { key: flex_aws_mark_drain, value: to_string(now_unix) }]), transport: LocalExec)) {
     AwsCliReadRefused { cause: c } => concat("write=drain REFUSED: ", c)
@@ -292,9 +243,6 @@ fn flex_aws_drain(region: NonEmptyStr, instance_id: NonEmptyStr, now_unix: Int) 
   }
 }
 
-// THE MARKS OF ONE CARD ARE ONE CALL: every mark set on a card in one CreateTags, every mark cleared in one
-// DeleteTags, in the card's region (review of e50999ce: the notice's two marks were two calls, and one could land
-// without the other). A call's marks are written together or reported refused together.
 type FlexAwsMarkBatch {
   marks: List<FlexAwsMarkWrite>
   line: String
@@ -333,12 +281,6 @@ fn flex_aws_mark_batch(owned: List<FlexAwsOwnedIn>, instance_id: NonEmptyStr, ma
   }
 }
 
-// THE HEARTBEAT the cards' dead-man watches (product.fabric.flex_ec2_boot flex_ec2_deadman): this pass's
-// clock, written in every region where we hold a live card AND every region whose ownership this pass could
-// not read (the dead-man bounds a dead LOOP; a live loop that cannot see a region must not starve its cards).
-// A card whose region's heartbeat is older than the stale window terminates itself.
-// The heartbeat is renewed only by a pass that read its demand, so it decided: a pass that did not leaves every card
-// to its dead-man (see the pass's step 7).
 fn flex_aws_heartbeat_due(demand: AwsCliRead<FlexAwsDemand>) -> Bool {
   match demand { AwsCliReadOk { value: _ } => true  AwsCliReadRefused { cause: _ } => false }
 }
@@ -377,31 +319,12 @@ fn flex_aws_security_group(region: NonEmptyStr) -> AwsCliRead<NonEmptyStr> {
   }
 }
 
-// ---- what a bought card is given ----------------------------------------------------------------------
-
-// WHAT A BOUGHT CARD IS GIVEN, under its instance ARN: the placeholder of its certificate and its pool key, each
-// created once and tagged with that ARN so only that card's role can reach it (gunbc.flex_aws_iam CardReadOwnKey,
-// CardPublishOwnCertificate). The placeholder exists before the card publishes, so no other card can claim its name;
-// the card overwrites it with its certificate.
-//
-// THE TWO ARE CONVERGED, NOT DELIVERED ONCE (review of 7edc31fb). Every pass reads both parameters of every live card
-// and creates whichever is ABSENT, each on its own: a placed certificate never stands in for a missing key. Delivering
-// them once, in order, after the purchase left a card whose key write failed publishing its certificate and then
-// waiting for the key, while the probe saw the certificate, probed /health, and waited for the card -- and the
-// purchase record, closed once EC2 listed the card, no longer said anything was owed. The parameters are the record
-// of what was delivered, read where the card reads them.
-//
-// Create-once, both: a second key would replace the one the card may already hold while the router reads the new one
-// (review of fb2594de), and a second placeholder would overwrite a published certificate. ParameterAlreadyExists is
-// therefore an answer, not a failure: something else created it between the read and the write.
 data flex_aws_certificate_placeholder: NonEmptyStr = "pending" as NonEmptyStr
 
 fn flex_aws_cert_name(instance_id: NonEmptyStr) -> NonEmptyStr { join([flex_aws_boot_policy().cert_prefix as String, "/", instance_id as String], "") as NonEmptyStr }
 
 fn flex_aws_key_name(instance_id: NonEmptyStr) -> NonEmptyStr { join([flex_aws_boot_policy().ssm_key_prefix as String, "/", instance_id as String], "") as NonEmptyStr }
 
-// ONE PARAMETER AS READ: its value, its absence (ParameterNotFound, the one answer that says no such parameter), or
-// a read that established neither.
 type FlexAwsParam
   = FlexAwsParamPresent { value: String }
   | FlexAwsParamAbsent
@@ -416,7 +339,6 @@ fn flex_aws_param_of(read: AwsCliRead<NonEmptyStr>) -> FlexAwsParam {
 
 fn flex_aws_param_absent(p: FlexAwsParam) -> Bool { match p { FlexAwsParamAbsent => true  _ => false } }
 
-// A CARD'S CREDENTIALS AS THIS PASS READ THEM, and the region they live in.
 type FlexAwsCardCredentials {
   region: NonEmptyStr
   instance_id: NonEmptyStr
@@ -424,9 +346,6 @@ type FlexAwsCardCredentials {
   key: FlexAwsParam
 }
 
-// WHETHER A CARD CAN BE PROBED, from its two reads alone: its own certificate is published (not the placeholder) and
-// its key reads back. Pure, so the order that stranded a card is witnessed without AWS: a published certificate with
-// no key is NOT probeable, and the same card becomes probeable once the key reads back.
 type FlexAwsProbeable
   = FlexAwsProbeableNow { pem: String, key: String }
   | FlexAwsProbeableNot { why: String }
@@ -445,8 +364,6 @@ fn flex_aws_probeable(c: FlexAwsCardCredentials) -> FlexAwsProbeable {
   }
 }
 
-// The key is read decrypted only when it will be routed on (`decrypt`); otherwise its presence is all that is read, and
-// its value -- the encrypted form get-parameter answers without decryption -- is never used.
 fn flex_aws_read_credentials(region: NonEmptyStr, instance_id: NonEmptyStr, decrypt: Bool) -> FlexAwsCardCredentials {
   FlexAwsCardCredentials {
     region: region,
@@ -459,8 +376,6 @@ fn flex_aws_read_credentials(region: NonEmptyStr, instance_id: NonEmptyStr, decr
   }
 }
 
-// THE DELIVERY CONVERGE: whatever of the two is absent is created, in the card's region, under its ARN. The account in
-// that ARN is read from the loop's own credentials once per pass, and only when something is owed.
 fn flex_aws_deliveries(creds: List<FlexAwsCardCredentials>, apply: Bool) -> List<String> {
   let owed = creds |> filter(c => flex_aws_param_absent(p: c.cert) || flex_aws_param_absent(p: c.key))
   match owed.first() {
@@ -486,16 +401,12 @@ fn flex_aws_place_certificate(region: NonEmptyStr, instance_id: NonEmptyStr, arn
   match put { AwsCliReadOk { value: _ } => "cert=placed"  AwsCliReadRefused { cause: c } => if c.contains(aws_cli_parameter_exists) { "cert=present (created since it was read)" } else { concat("cert=REFUSED put ", c) } }
 }
 
-// THE POOL KEY: 32 random bytes, base64, written owner-only under the custody directory, created once as a
-// SecureString from that file, then the file is deleted. The value never enters argv or the receipt.
 fn flex_aws_deliver_pool_key(region: NonEmptyStr, instance_id: NonEmptyStr, arn: String) -> String {
   let key = trim(Urandom.ReadBytes(count: 32).octets_b64)
   if key == "" {
     "key=REFUSED no entropy"
   } else {
     let path = flex_aws_custody_path(name: concat("pool-key-", instance_id as String))
-    // A key file left by a pass killed between writing and deleting it is cleared first: the owner-only write
-    // creates, and would otherwise refuse this card's key on every later pass.
     let cleared = flex_aws_clear_file(path: path)
     if cleared != "" {
       concat("key=REFUSED the key file: ", cleared)
@@ -515,7 +426,6 @@ fn flex_aws_deliver_pool_key(region: NonEmptyStr, instance_id: NonEmptyStr, arn:
   }
 }
 
-// The account the cards' ARNs are in, read from the loop's own credentials, never written.
 fn flex_aws_account(region: NonEmptyStr) -> AwsCliRead<String> {
   match flex_aws_outcome_text(outcome: run_shell_command_capture(command: aws_cli_get_caller_identity(credentials_file: flex_aws_credentials(), region: region), transport: LocalExec)) {
     AwsCliReadRefused { cause: c } => AwsCliReadRefused { cause: c }
@@ -526,15 +436,6 @@ fn flex_aws_account(region: NonEmptyStr) -> AwsCliRead<String> {
   }
 }
 
-// ---- the purchase in flight ------------------------------------------------------------------------
-
-// A PURCHASE IS RECORDED BEFORE IT IS MADE, and forgotten only once EC2 lists the card (review of e50999ce: a launch
-// whose card DescribeInstances did not list yet -- the read is eventually consistent, EC2 API reference -- was
-// invisible to the next pass, and a fresh client token a minute later could buy a fourth card). The record is the
-// INTENT: the exact request and its client token, written in custody BEFORE RunInstances is called. While it is
-// open it is counted as a card (product.fabric.flex_aws_apply FlexAwsOutstanding) and no second purchase is made. A
-// purchase whose answer was never read -- a timeout, a server-side error, output that does not parse, a pass killed
-// mid-call -- is never asked again: it is READ BACK by its token (flex_aws_intent_step below).
 type FlexAwsIntent {
   token: NonEmptyStr
   region: NonEmptyStr
@@ -544,11 +445,7 @@ type FlexAwsIntent {
   ami: NonEmptyStr
   subnet: NonEmptyStr
   security_group: NonEmptyStr
-  // The second the purchase was dispatched: read when its record opens, the step immediately before RunInstances
-  // (flex_aws_dispatch_clock), never the tick's start. The one window over the purchase -- an unnamed purchase's -- is
-  // measured from here. Absent for a record that does not know it (flex_aws_intent_dispatch).
   dispatched_unix: Int?
-  // "" until RunInstances names the card.
   instance_id: String
 }
 
@@ -585,18 +482,11 @@ fn flex_aws_json_int_or_negative(v: JsonValue, key: String) -> Int {
   }
 }
 
-// WHEN THE PURCHASE WAS DISPATCHED, as its record knows it. A record written before the dispatch clock (review of
-// d066ee41) carries `created_unix`, the start of its tick -- EARLIER than its dispatch, so read as the dispatch it
-// would close an unnamed purchase early, which is the defect the clock removed. It reads as UNKNOWN, keeping its token
-// and its card for the reconcile; so does `null`, which is how such a record is written back once it names its card.
-// A record with neither field is unreadable.
 type FlexAwsIntentDispatch
   = FlexAwsDispatchAt { unix: Int }
   | FlexAwsDispatchUnknown
   | FlexAwsDispatchMissing
 
-// (json_member_presence, not json_field: json_field reads a null member as absent, which would make the written-back
-// record unreadable.)
 fn flex_aws_intent_dispatch(v: JsonValue) -> FlexAwsIntentDispatch {
   match json_member_presence(obj: v, key: "dispatched_unix") {
     JsonMemberNull => FlexAwsDispatchUnknown
@@ -609,8 +499,6 @@ fn flex_aws_intent_dispatch(v: JsonValue) -> FlexAwsIntentDispatch {
   }
 }
 
-// The intent as written. Every field but the card is required: an intent missing one is unreadable, and an
-// unreadable intent blocks every purchase rather than being read as none.
 fn flex_aws_intent_of(text: String) -> FlexAwsIntentRead {
   match parse_json_document(s: text) {
     JsonDocumentUnreadable { gap: _ } => FlexAwsIntentUnreadable { cause: "the launch intent is not one JSON document" }
@@ -652,12 +540,6 @@ fn flex_aws_read_intent() -> FlexAwsIntentRead {
   }
 }
 
-// TWO WRITES, TWO FACTS. Opening a purchase is CREATE-ONLY: an intent already on disk is a purchase still open,
-// and overwriting it would forget a card that may be billing. Naming the card the purchase bought REPLACES the
-// record this pass opened. (WriteOwnerOnly once did both; its O_EXCL is a realization detail, so the naming
-// write was refused on the file the opening write had made, and the card was only ever found again by asking.)
-// The record holds no secret -- token, zone, rate, image, subnet, group -- and its directory is the operator's
-// 0700 state directory. "" when written, else the cause.
 fn flex_aws_open_intent(i: FlexAwsIntent) -> String { flex_aws_open_intent_at(path: flex_aws_intent_path(), i: i) }
 
 fn flex_aws_name_intent(i: FlexAwsIntent) -> String { flex_aws_name_intent_at(path: flex_aws_intent_path(), i: i) }
@@ -691,37 +573,6 @@ fn flex_aws_intent_naming(i: FlexAwsIntent, instance_id: NonEmptyStr) -> FlexAws
 
 fn flex_aws_outstanding_of(i: FlexAwsIntent) -> FlexAwsOutstanding { FlexAwsOutstanding { token: i.token, region: i.region, zone: i.zone } }
 
-// WHERE AN OPEN PURCHASE STANDS IS READ, NEVER ASKED AGAIN (review of 7edc31fb). Asking again re-sent RunInstances from
-// the reconcile, before the pass had read demand, the inventory or the card ceiling: a pass killed between recording a
-// purchase and making it made that purchase on the next pass with cards=0 and then reported decision=hold. And the two
-// ways an asked-again purchase was closed -- a refusal of the retry, the owned roster omitting the card after a window
-// -- each answered a different question from the one that mattered: whether the ORIGINAL call created a card.
-//
-// The one read: describe-instances filtered on the purchase's client token (extdeps.cloud.aws_cli
-// aws_cli_describe_instances_by_client_token), the exact question, whatever the card is tagged. RunInstances answers
-// only after the instance exists, and EC2 then lists it under its token -- eventually consistent, within seconds to
-// minutes (EC2 API reference, eventual consistency) -- until about an hour after it terminates. So:
-//   - listed by its token and by the owned roster: the roster counts it from here, and the record is closed;
-//   - listed by its token as TERMINATED, not by the roster: EC2 reports the card's end, and the record is closed;
-//   - listed by its token otherwise, not yet by the roster: counted, and named in the record if the record did not name it;
-//   - the record NAMES a card (RunInstances, or an earlier read of its token, answered with it) and neither the token nor
-//     the roster lists it: COUNTED, AND NOT CLOSED BY ANY LENGTH OF TIME (review of d066ee41: a purchase over two hours old
-//     was closed on one empty read the pass after its token listed it running -- two hours since dispatch is not two
-//     hours of observed absence, and EC2's hour of listing a TERMINATED card is no evidence that this one terminated).
-//     Only the roster taking it, EC2 reporting it terminated, or an operator removing the record ends it;
-//   - UNNAMED (the answer never reached the record) and not listed, inside the window from dispatch: counted -- the call
-//     may have landed and not be listed yet;
-//   - unnamed and not listed once the window from dispatch has passed: the purchase made no card that runs, and the
-//     record is closed. The window is longer than the read can lag and than the CLI can still be sending the call from a
-//     process that was killed (its standard-mode retries over the connect and read timeouts), and shorter than the hour a
-//     card that ran stays listed, so an empty answer after it cannot be a card that ran and already left;
-//   - unnamed and not listed, its dispatch UNKNOWN (a record written before the dispatch clock): there is no window to
-//     measure, so it is counted, and not closed by time;
-//   - the read refused, more than one card under one token, or a card other than the one the record names: counted,
-//     never closed.
-// Nothing here can create a card. The only RunInstances is the decided launch (flex_aws_launch), made after demand, the
-// inventory gate, the card ceiling and this record are all read, and never while a purchase is open. Pure: witnessed
-// by supplying the token's answer and the roster.
 type FlexAwsIntentStep
   = FlexAwsIntentSettled { instance_id: NonEmptyStr }
   | FlexAwsIntentTerminated { instance_id: NonEmptyStr }
@@ -771,9 +622,6 @@ fn flex_aws_read_token(i: FlexAwsIntent) -> AwsCliRead<List<AwsEc2Instance>> {
   }
 }
 
-// What the purchase record left this pass: its receipt lines, the purchase still outstanding (counted as a card), the
-// card it names and that card's region (kept from the orphan sweep, and given its credentials while the roster does not
-// list it yet), and a cause that blocks every purchase (an unreadable record).
 type FlexAwsIntentPass {
   lines: List<String>
   outstanding: List<FlexAwsOutstanding>
@@ -828,10 +676,6 @@ fn flex_aws_intent_run(i: FlexAwsIntent, user_data: String) -> AwsCliRead<String
   flex_aws_outcome_text(outcome: run_shell_command_capture(command: aws_cli_run_instances(credentials_file: flex_aws_credentials(), region: i.region, request: request), transport: LocalExec))
 }
 
-// THE LAUNCH, over the ranked candidates: the user data is rendered once; each candidate is asked for at ITS OWN
-// rate as MaxPrice, in its zone's default subnet, as a recorded purchase. Only a capacity refusal -- a definite
-// answer that bought nothing -- moves to the next candidate; any other refusal ends the pass with its cause,
-// because it would refuse the next candidate for the same reason.
 data flex_aws_capacity_refusal: String = "InsufficientInstanceCapacity"
 
 fn flex_aws_launch(attempts: List<FlexAwsCandidate>) -> String {
@@ -855,15 +699,10 @@ type FlexAwsAttempts {
   settled: Bool
 }
 
-// A capacity refusal is the one outcome that moves to the next candidate; a launch, an unreadable answer,
-// or any other refusal settles the pass.
 type FlexAwsLaunchOne
   = FlexAwsCapacityRefused { line: String }
   | FlexAwsLaunchSettled { line: String }
 
-// One attempt, in the candidate's OWN region: its AMI id (a per-region public parameter), its security
-// group and its default subnet are read there. A region without the card's setup refuses settled -- it is
-// not a capacity answer, so the pass does not keep walking other regions past a setup gap.
 fn flex_aws_launch_one(candidate: FlexAwsCandidate, user_data: String) -> FlexAwsLaunchOne {
   let region = candidate.region
   match flex_aws_read_param(region: region, name: flex_aws_ami_parameter) {
@@ -883,7 +722,6 @@ fn flex_aws_launch_in(region: NonEmptyStr, candidate: FlexAwsCandidate, ami: Non
       AwsCliReadOk { value: subnet } => match flex_aws_dispatch_clock() {
         Absent => FlexAwsLaunchSettled { line: "write=launch REFUSED the clock could not be read at dispatch" }
         Present { value: dispatched } => {
-          // The token names this purchase -- its zone and the second it was dispatched -- and is reused for it alone.
           let intent = FlexAwsIntent {
             token: join(["gunbc-flex-", candidate.zone as String, "-", to_string(dispatched)], "") as NonEmptyStr,
             region: region, zone: candidate.zone, instance_type: candidate.instance_type, rate: rate,
@@ -898,10 +736,6 @@ fn flex_aws_launch_in(region: NonEmptyStr, candidate: FlexAwsCandidate, ami: Non
   }
 }
 
-// THE DISPATCH CLOCK (review of 4a2bfbe4). A purchase's windows were measured from the tick's start, and the regional
-// scans, credential reads and capacity fallbacks before RunInstances can take most of the window: a purchase dispatched
-// fifteen minutes into its pass was closed on the next pass's first empty read. The launch has no tick clock in scope;
-// the second recorded is read here, immediately before the record opens and RunInstances is sent.
 fn flex_aws_dispatch_clock() -> Int? {
   match observer_clock_read() {
     ObserverClockUnreadable { detail: _ } => none
@@ -932,11 +766,6 @@ fn flex_aws_purchase(i: FlexAwsIntent, user_data: String) -> FlexAwsLaunchOne {
   }
 }
 
-// ---- demand (on the router's host only) --------------------------------------------------------------
-
-// The router's own stats, read as the operator route reads the router: its origin, its pinned server
-// certificate and the client key from their custody (gunbc.harness.harness_operator_route). The header
-// carrying the key is written owner-only and deleted after the read.
 fn flex_aws_router_demand(max_cards: Int, instance_ids: List<NonEmptyStr>, apply: Bool) -> AwsCliRead<FlexAwsDemand> {
   match operator_credential_path(route: harness_router_operator_route) {
     Absent => AwsCliReadRefused { cause: "the router client key has no custody path" }
@@ -948,8 +777,6 @@ fn flex_aws_router_demand(max_cards: Int, instance_ids: List<NonEmptyStr>, apply
           Absent => AwsCliReadRefused { cause: concat("the router client key is unreadable or empty: ", key.error) }
           Present { value: header } => {
             let header_path = flex_aws_custody_path(name: if apply { "router-stats.header" } else { "router-stats-plan.header" })
-            // A header left by a pass killed mid-read is cleared first: the owner-only write creates, and would
-            // otherwise refuse every later pass on the file the dead one left (review of 96bcd207).
             let cleared = flex_aws_clear_file(path: header_path)
             if cleared != "" { AwsCliReadRefused { cause: concat("the stats header: ", cleared) } } else {
             let wrote = Filesystem.WriteOwnerOnly(path: header_path, content: concat(header as String, "\n"))
@@ -984,18 +811,12 @@ fn flex_aws_demand_line(d: FlexAwsDemand) -> String {
   }
 }
 
-// ---- router enrollment (on the router's host only) ---------------------------------------------------
-
-// The srv1 vLLM row's serving facts, which this card shares (gunbc.serving.flex_aws_router_rows
-// FlexAwsRowFacts says why). The model id is the one the image serves; the first enrolled card's
-// /v1/models answer is the reading that confirms it.
 data flex_aws_row_facts: FlexAwsRowFacts = FlexAwsRowFacts { model: "Qwen3.8-Flash-Next" as NonEmptyStr, max_model_len: 229376, port: 18000, sni: "pool-card" as NonEmptyStr, cap: 4, retain: 8, tier: 0 }
 
 type FlexAwsProbe
   = FlexAwsProbeReady { card: FlexAwsEnrollable }
   | FlexAwsProbeNotReady { instance_id: NonEmptyStr, why: String }
 
-// "" when the path is gone (deleted now or already absent), else why it is still there.
 fn flex_aws_clear_file(path: String) -> String {
   let d = Filesystem.Delete(path: path)
   match filesystem_delete(path: path, success: d.success, error: d.error, error_kind: d.error_kind) {
@@ -1008,9 +829,6 @@ fn flex_aws_clear_file(path: String) -> String {
 
 fn flex_aws_card_cert_path(instance_id: NonEmptyStr) -> String { flex_aws_custody_path(name: join(["card-", instance_id as String, ".pem"], "")) }
 
-// A card is ready to route when it has an address, its credentials are probeable (its own certificate published and
-// its key read back, flex_aws_probeable), and it answers /health over THAT certificate. Each missing fact is named;
-// none is assumed. What is owed is delivered by the delivery converge, never here.
 fn flex_aws_probe(i: AwsEc2Instance, creds: FlexAwsCardCredentials?) -> FlexAwsProbe {
   match i.public_ip_address {
     Absent => FlexAwsProbeNotReady { instance_id: i.instance_id, why: "no public address yet" }
@@ -1041,23 +859,16 @@ fn flex_aws_credentials_of(creds: List<FlexAwsCardCredentials>, instance_id: Non
   first_where(creds, c => (c.instance_id as String) == (instance_id as String))
 }
 
-// "" when the write succeeded, else its error.
 fn flex_aws_write_error(path: String, content: String) -> String {
   let w = Filesystem.Write(path: path, content: content)
   if w.success { "" } else { concat(concat(path, ": "), w.error) }
 }
 
-// WHAT THE RUNNING ROUTER MUST BE ROUTING once the files this pass leaves are loaded: the rows of ours in service, by
-// name, and the CA bundle's SHA-256 (std.content_hash sha256_hex_of_text over the bundle's bytes). The router reports
-// both from what it loaded (gunbc.serving.router_dev_policy: the rented rows it routes, and upstream_ca_sha256, the
-// digest of the bundle its reload read), so the comparison is a readback of the reload, not a memory of having sent it.
 type FlexAwsRouterRevision {
   routed: List<String>
   ca_sha256: String
 }
 
-// What the router converge did: its receipt lines, the revision the files now hold (none when they could not be read),
-// and whether it rewrote the files and signalled the router this pass.
 type FlexAwsRouterConverge {
   lines: List<String>
   revision: FlexAwsRouterRevision?
@@ -1069,13 +880,6 @@ fn flex_aws_hup() -> String {
   if hup.exit_code == 0 { "ok" } else { concat("FAILED ", hup.stderr) }
 }
 
-// THE ROUTER CONVERGE: the steady cards that answer over their pinned certificate are routed; a withdrawn card
-// (drain mark, set by our release or by a notice) is not, and its row stays out of service through the binding
-// lifetime (gunbc.serving.flex_aws_router_rows). Both files are backed up before either is written, the CA bundle is
-// written before the rows that need it, and one HUP reloads both. When some region's ownership was unreadable, the
-// rows (and certificates) of ours whose card was not seen pass through untouched -- decided from THIS read of the
-// files, the same snapshot that is rewritten -- EXCEPT a card under a notice (`withdrawn`, the instance ids of every
-// notice this pass holds): AWS is reclaiming it whether or not its region can be read, so its row leaves service.
 fn flex_aws_router_converge(owned: List<FlexAwsOwnedIn>, creds: List<FlexAwsCardCredentials>, blind: Bool, withdrawn: List<String>, now_unix: Int) -> FlexAwsRouterConverge {
   let steady = flex_aws_steady(owned: map(owned, o => o.instance))
   let probes = flat_map(owned |> filter(o => any(steady, i => (i.instance_id as String) == (o.instance.instance_id as String))), o => [flex_aws_probe(i: o.instance, creds: flex_aws_credentials_of(creds: creds, instance_id: o.instance.instance_id))])
@@ -1106,8 +910,6 @@ fn flex_aws_router_converge(owned: List<FlexAwsOwnedIn>, creds: List<FlexAwsCard
           if !b1.success || !b2.success {
             FlexAwsRouterConverge { lines: concat(probe_lines, [concat("router=REFUSED backup failed: ", concat(b1.error, b2.error))]), revision: none, reloaded: false }
           } else {
-            // Only a file whose meaning changed is written; the other is not touched. The CA bundle goes
-            // first, so a row never names a card whose certificate the router does not yet trust.
             let ca_error = if ca.changed { flex_aws_write_error(path: dir + "/upstream_ca.pem", content: ca.text) } else { "" }
             let rows_error = if (ca_error == "") && rows_changed { flex_aws_write_error(path: dir + "/upstreams.json", content: rows) } else { "" }
             if (ca_error != "") || (rows_error != "") {
@@ -1124,38 +926,18 @@ fn flex_aws_router_converge(owned: List<FlexAwsOwnedIn>, creds: List<FlexAwsCard
   }
 }
 
-// THE ROUTER'S ACKNOWLEDGEMENT (reviews of fb2594de, e50999ce and 7edc31fb). The running router reports every rented row
-// it routes and the digest of the CA bundle it loaded; when either differs from what the files now hold and the pass did
-// not just rewrite and signal, the reload is owed and is sent again. Rows are compared by name over every row with our
-// prefix, never filtered by which cards this pass sees: a row name is an instance id, and a running instance's address
-// cannot change under it (one-time spot, terminate on interruption). Its certificate CAN: a card that runs its boot
-// again publishes a new one over its own parameter, which the CA bundle then carries under the same row name -- so a
-// reload that took the rows and not that bundle (a failed HUP) is seen only through the digest.
 fn flex_aws_reload_owed(revision: FlexAwsRouterRevision, reading: FlexAwsRouterReading) -> Bool {
   let running = reading.rows |> filter(n => n.starts_with(flex_aws_row_prefix))
   any(revision.routed, r => !any(running, n => n == r)) || any(running, n => !any(revision.routed, r => r == n))
     || (reading.ca_sha256 != revision.ca_sha256)
 }
 
-// ---- the pass ---------------------------------------------------------------------------------------
-
-// THE REGIONS SCANNED: every region that offered g7e on 2026-11-25 (DescribeInstanceTypeOfferings at
-// region grain, all opted-in regions). A region that starts offering the family later is not scanned until
-// it is added here; the scan's own receipt names the regions it read.
 data flex_aws_scan_regions: List<NonEmptyStr> = [
   "us-east-1" as NonEmptyStr, "us-east-2" as NonEmptyStr, "us-west-2" as NonEmptyStr,
   "eu-north-1" as NonEmptyStr, "eu-west-2" as NonEmptyStr, "eu-central-1" as NonEmptyStr,
   "ap-south-1" as NonEmptyStr, "ap-northeast-1" as NonEmptyStr, "ap-northeast-2" as NonEmptyStr,
 ]
 
-// ONE REGION OF THE SCAN. OWNERSHIP IS READ IN EVERY REGION, independently of whether it can launch (review of
-// fb2594de: a region whose quota or observation failed used to contribute no cards, so a transient read
-// failure withdrew healthy cards and let a launch through against an understated count and burn). A region
-// with quota is also observed for candidates; its notice queue is part of its setup, and a region whose queue
-// cannot be read offers no candidates, because a card launched there would have no notice path.
-// The notice queue is read in EVERY region, whatever its quota (review of 4a2bfbe4): a region whose quota could not be
-// read, or reads zero, offers no candidates, but a card running there is warned through the same queue, and skipping the
-// read left that card in service through its interruption.
 type FlexAwsRegionScan {
   region: NonEmptyStr
   owned: AwsCliRead<List<AwsEc2Instance>>
@@ -1182,7 +964,6 @@ fn flex_aws_scan_region(region: NonEmptyStr, apply: Bool, now_unix: Int) -> Flex
       if q <= 0 { FlexAwsRegionScan { region: region, owned: flex_aws_read_owned(region: region), queue: queue, launchable: FlexAwsRegionSkipped { why: "no spot quota" } } }
       else {
         let o = flex_aws_observe_region(credentials: flex_aws_credentials(), region: region, now_epoch_seconds: now_unix)
-        // The observation reads the owned roster itself; it is reused when it succeeded, read alone otherwise.
         let owned = match o {
           FlexAwsRegionObserved { region: _, offerings: _, types: _, prices: _, spot_quota_vcpus: _, on_demand_quota_vcpus: _, owned: ow } => AwsCliReadOk { value: ow }
           _ => flex_aws_read_owned(region: region)
@@ -1197,8 +978,6 @@ fn flex_aws_scan_line(s: FlexAwsRegionScan) -> String {
   let notices = concat(" notices=", match s.queue { FlexAwsQueueRead { url: _, messages: ms } => to_string(count(ms))  FlexAwsQueueRefused { cause: c } => concat("REFUSED ", c) })
   match s.launchable {
     FlexAwsRegionSkipped { why: w } => join(["scan ", s.region as String, " skipped: ", w, owned, notices], "")
-    // The observation's own line already counts the cards it read; the independent read is shown only
-    // when the observation did not carry it.
     FlexAwsRegionScanned { quota: _, observation: o, provisioned: pv } => join([flex_aws_region_line(o: o), " provisioned=", match pv { AwsCliReadOk { value: v } => if (v as String) == (flex_aws_weights_revision() as String) { "yes" } else { concat("STALE ", v as String) }  AwsCliReadRefused { cause: c } => concat("NO ", c) }, notices, match o { FlexAwsRegionObserved { region: _, offerings: _, types: _, prices: _, spot_quota_vcpus: _, on_demand_quota_vcpus: _, owned: _ } => ""  _ => owned }], "")
   }
 }
@@ -1211,7 +990,6 @@ fn flex_aws_scan_blind(s: FlexAwsRegionScan) -> List<String> {
   match s.owned { AwsCliReadOk { value: _ } => []  AwsCliReadRefused { cause: _ } => [s.region as String] }
 }
 
-// A region offers candidates only with its notice queue read AND its ready marker naming the weights revision.
 fn flex_aws_region_provisioned(marker: AwsCliRead<NonEmptyStr>) -> Bool {
   match marker { AwsCliReadOk { value: v } => (v as String) == (flex_aws_weights_revision() as String)  AwsCliReadRefused { cause: _ } => false }
 }
@@ -1254,10 +1032,6 @@ fn flex_aws_scan_quota(s: FlexAwsRegionScan) -> List<FlexAwsRegionQuota> {
   }
 }
 
-// THE NOTICE ACKNOWLEDGEMENT: a notice is deleted from its queue only once it is SETTLED as read back from EC2
-// (product.fabric.flex_aws_apply flex_aws_notice_settled): its card carries both marks, or is not live, or is not
-// ours, no region is unreadable and it is not the open purchase's card. Marks this pass wrote are not yet read back, so
-// a notice is never acknowledged on the pass that first marks its card; it is held across passes until then.
 fn flex_aws_ack_notices(messages: List<FlexAwsRegionMessage>, owned: List<AwsEc2Instance>, blind: Bool, purchase: FlexAwsPurchaseCard) -> List<String> {
   flat_map(messages, rm => match flex_aws_read_notice(body: rm.message.body) {
     FlexAwsNoticeParsed { notice: n } => {
@@ -1273,7 +1047,6 @@ fn flex_aws_ack_notices(messages: List<FlexAwsRegionMessage>, owned: List<AwsEc2
   })
 }
 
-// THE MARK WRITES: one batch per card and direction, and which marks landed.
 type FlexAwsMarked {
   lines: List<String>
   written: List<FlexAwsMarkWrite>
@@ -1289,17 +1062,12 @@ fn flex_aws_write_marks(owned: List<FlexAwsOwnedIn>, marks: List<FlexAwsMarkWrit
   FlexAwsMarked { lines: map(batches, b => b.line), written: flat_map(batches |> filter(b => b.ok), b => b.marks) }
 }
 
-// CLEANUP AFTER AN EVICTION (review of fb2594de): a card AWS reclaimed never passes through our terminate, so
-// its key and certificate parameters are deleted here, from the terminated roster entry AWS keeps visible for
-// about an hour. A parameter already gone is the answer wanted, and is not reported.
 fn flex_aws_cleanup_terminated(owned: List<FlexAwsOwnedIn>) -> List<String> {
   flat_map(owned |> filter(o => match o.instance.state.name { AwsEc2Terminated => true  _ => false }), o => {
     let names = [
       join([flex_aws_boot_policy().ssm_key_prefix as String, "/", o.instance.instance_id as String], ""),
       join([flex_aws_boot_policy().cert_prefix as String, "/", o.instance.instance_id as String], ""),
     ]
-    // The probe's local copy of the card's certificate (flex_aws_card_cert_path) goes with it; it was left behind for
-    // every card before this, one file per card ever bought.
     let pem = flex_aws_clear_file(path: flex_aws_card_cert_path(instance_id: o.instance.instance_id))
     concat(flat_map(names, n => match flex_aws_done(outcome: run_shell_command_capture(command: aws_cli_delete_parameter(credentials_file: flex_aws_credentials(), region: o.region, name: n as NonEmptyStr), transport: LocalExec)) {
       AwsCliReadOk { value: _ } => [join(["cleanup ", o.instance.instance_id as String, " deleted ", n], "")]
@@ -1308,11 +1076,6 @@ fn flex_aws_cleanup_terminated(owned: List<FlexAwsOwnedIn>) -> List<String> {
   })
 }
 
-// THE ORPHAN SWEEP (review of e50999ce: the cleanup above reads the terminated roster entry, which EC2 keeps for
-// about an hour, so a loop down longer than that left a card's key and certificate with no card). At most every
-// ten minutes, each region whose ownership was read lists the parameter names under the two card prefixes and
-// deletes those naming an instance EC2 does not list there in any state -- never the card an open purchase names,
-// and never one written within the last hour, which covers a card EC2 has answered for but does not list yet.
 data flex_aws_sweep_interval_seconds: Int = 600
 data flex_aws_sweep_min_age_seconds: Int = 3600
 
@@ -1320,7 +1083,6 @@ fn flex_aws_card_prefixes() -> List<String> {
   [concat(flex_aws_boot_policy().ssm_key_prefix as String, "/"), concat(flex_aws_boot_policy().cert_prefix as String, "/")]
 }
 
-// The orphans in one listing under one prefix. Pure: witnessed by supplying the listing.
 fn flex_aws_orphans(listed: List<AwsSsmParameterListed>, prefix: String, listed_ids: List<String>, keep: String, now_unix: Int) -> List<NonEmptyStr> {
   map(listed |> filter(p => (p.name as String).starts_with(prefix)
     && !any(listed_ids, i => i == substring(s: p.name as String, start: length(prefix), end: length(p.name as String)))
@@ -1348,22 +1110,10 @@ fn flex_aws_sweep_orphans(scans: List<FlexAwsRegionScan>, keep: String, now_unix
   })
 }
 
-// WHAT ONE TICK HANDS THE NEXT (review of e50999ce): the notices not yet settled -- held, so a warned card stays
-// withdrawn when its tag write failed and the next receive comes back empty -- and when the orphan sweep last ran.
-//
-// THE HELD NOTICES OUTLIVE THE PROCESS (review of 7edc31fb). Apply takes a notice from its queue for a minute; a loop
-// that restarted inside that minute started with no notice, saw the card unmarked and healthy, and put it back in
-// service until the queue delivered the notice again. So every Apply tick writes the notices it holds to custody, in
-// the wire the queue delivers them in (product.fabric.flex_aws_apply flex_aws_notice_event, read back by the same
-// flex_aws_read_notice), and a starting loop reads them first. A file that does not read back refuses the start: a
-// notice the loop cannot account for is never read as none.
 type FlexAwsLoopState {
   held: List<FlexAwsNotice>
   swept_unix: Int
-  // The regions where the last pass saw a live card of ours: the queues the notice step reads.
   regions: List<NonEmptyStr>
-  // The messages the notice step took since the pass last read its queues: the pass acts on and acknowledges them as
-  // its own, because nobody else can read them until it has (flex_aws_notice_take_seconds).
   taken: List<FlexAwsRegionMessage>
 }
 
@@ -1400,8 +1150,6 @@ fn flex_aws_loop_start_at(path: String) -> FlexAwsLoopStart {
   }
 }
 
-// The card the open purchase may have made, as the reconcile left it: none once the record is closed; the card it names
-// or its token lists while it is held; unnamed while it is held with no card known, or while the record is unreadable.
 fn flex_aws_purchase_card(intent: FlexAwsIntentPass) -> FlexAwsPurchaseCard {
   if intent.blocked != "" { FlexAwsPurchaseUnnamed }
   else if count(intent.outstanding) == 0 { FlexAwsNoPurchaseCard }
@@ -1411,14 +1159,6 @@ fn flex_aws_purchase_card(intent: FlexAwsIntentPass) -> FlexAwsPurchaseCard {
 
 fn flex_aws_held_json(held: List<FlexAwsNotice>) -> String { serialize_json(v: json_array(elements: map(held, n => flex_aws_notice_event(n: n)))) }
 
-// THE NOTICES ARE KEPT BEFORE ANY CARD IS WITHDRAWN (review of 4a2bfbe4). Apply takes a notice from its queue for a
-// minute; the file was written only after the whole pass and its receipt, so a process that withdrew the card, failed
-// its tag write and stopped before that write left its successor the previous file and an empty receive -- and the
-// successor put the warned card back in service. Every notice a pass acts on is taken HERE, and is returned only once
-// the notices not yet read back settled are written to custody: the router's withdrawal and the notice marks read
-// `notices` only from this result, so neither can run before the write. (The acknowledgement deletes only notices
-// already read back settled, whose cards carry both marks, so it needs no custody copy.) A refused write is carried to the tick,
-// which stops the loop after the pass has still withdrawn the cards. Plan keeps nothing.
 type FlexAwsNoticeIntake {
   notices: List<FlexAwsNotice>
   held: List<FlexAwsNotice>
@@ -1434,25 +1174,12 @@ fn flex_aws_take_notices_at(path: String, received: List<FlexAwsNotice>, state: 
   }
 }
 
-// THE NOTICE STEP (live interruption test, 2026-11-28): AWS warns two minutes before it reclaims a spot card, and a
-// pass takes about four and a half -- it reads the notice queues inside a scan of nine regions' offerings, prices and
-// quotas -- so a warning read by the pass alone withdrew its card 40 s after AWS had taken it. The step reads only the
-// queues of the regions where the last pass saw a live card, TAKING what it reads and handing it to the pass, which
-// acts on and acknowledges it as its own (flex_aws_notice_take_seconds), and withdraws from the router every card it routes that a notice -- received now
-// or held -- names. It keeps the notices first, as the pass does (flex_aws_take_notices_at), then withdraws through the
-// pass's own router converge, read as a pass that saw no card (`owned` empty, `blind`): every row of ours not named by
-// a notice is an unseen row and passes through as it is, and the named one is retired and stamped noticed. It runs at
-// the start of the pass, after each region's scan, after the router converge and before the decision, so the longest
-// stretch without one is one region's scan or the tail of a pass and the wait before the next. With no live card it
-// reads nothing.
 type FlexAwsNoticeStep {
   state: FlexAwsLoopState
   lines: List<String>
-  // "" when every notice the step kept was written, else why not -- carried to the tick as the pass's own is.
   kept: String
 }
 
-// The notices -- one per card -- whose card the router routes now.
 fn flex_aws_notices_routed(notices: List<FlexAwsNotice>, routed: List<String>) -> List<FlexAwsNotice> {
   distinct_by_key(xs: notices |> filter(n => any(routed, i => i == (flex_aws_notice_instance(n: n) as String))), key: n => flex_aws_notice_instance(n: n) as String)
 }
@@ -1471,8 +1198,6 @@ fn flex_aws_step_messages(region: NonEmptyStr, q: FlexAwsQueue) -> List<FlexAwsR
   match q { FlexAwsQueueRead { url: u, messages: ms } => map(ms, m => FlexAwsRegionMessage { region: region, queue_url: u, message: m })  FlexAwsQueueRefused { cause: _ } => [] }
 }
 
-// A region's queue as the pass read it, with the messages the notice step took in that region: what the pass deletes a
-// terminated card's notices from. A queue the pass could not read still yields what the step took from it.
 fn flex_aws_queue_with(q: FlexAwsQueue, region: NonEmptyStr, taken: List<FlexAwsRegionMessage>) -> FlexAwsQueue {
   let here = taken |> filter(t => (t.region as String) == (region as String))
   match q {
@@ -1520,7 +1245,6 @@ type FlexAwsStepQueue {
   queue: FlexAwsQueue
 }
 
-// One more step after `prev`, when the pass applies with the router; its lines and any refused write accumulate.
 fn flex_aws_step_after(prev: FlexAwsNoticeStep, on: Bool) -> FlexAwsNoticeStep {
   if !on { prev } else {
     let s = flex_aws_notice_step(state: prev.state)
@@ -1538,7 +1262,6 @@ fn flex_aws_scan_then_step(acc: FlexAwsScanned, region: NonEmptyStr, apply: Bool
   FlexAwsScanned { scans: concat(acc.scans, [s]), step: flex_aws_step_after(prev: acc.step, on: on) }
 }
 
-// The regions holding a live card of ours, once each.
 fn flex_aws_live_regions(owned: List<FlexAwsOwnedIn>) -> List<NonEmptyStr> {
   distinct_by_key(xs: map(owned |> filter(o => flex_aws_live(i: o.instance)), o => o.region), key: r => r as String)
 }
@@ -1546,21 +1269,11 @@ fn flex_aws_live_regions(owned: List<FlexAwsOwnedIn>) -> List<NonEmptyStr> {
 type FlexAwsPassResult {
   text: String
   state: FlexAwsLoopState
-  // "" when the held notices were kept, else why not (flex_aws_take_notices_at).
   kept: String
 }
 
-// THE PASS, GLOBAL (operator ruling aws_spot_lowest_price_globally_2026_11_25): scan every region, decide once
-// over all of them, and make the one decision write in the region it is about. In order: the open purchase is
-// reconciled; notices -- received now or held -- are kept in custody, then withdraw their cards at once, their missing
-// marks are written, and they are acknowledged only once read back settled; the router is converged from the withdrawn roster; the
-// router's reading gives demand and each card's use; the clocks are marked; the reload is re-sent if the router
-// does not route what the files say; the heartbeat is renewed; then the decision, over the roster as every mark
-// left it and counting the purchase in flight. A region whose ownership could not be read keeps its cards' rows
-// and heartbeat, and blocks every launch.
 fn flex_aws_pass_text(policy: FlexAwsApplyPolicy, router: Bool, cards: Int, now_unix: Int, state: FlexAwsLoopState) -> FlexAwsPassResult {
   let apply = match policy.actuation { Apply => true  Plan => false }
-  // 0. The notice step at the start, and again after each region's scan.
   let on = router && apply
   let scanned = fold(flex_aws_scan_regions, init: FlexAwsScanned { scans: [], step: flex_aws_step_after(prev: FlexAwsNoticeStep { state: state, lines: [], kept: "" }, on: on) }, f: (acc, r) => flex_aws_scan_then_step(acc: acc, region: r, apply: apply, now_unix: now_unix, on: on))
   let scans = scanned.scans
@@ -1572,14 +1285,9 @@ fn flex_aws_pass_text(policy: FlexAwsApplyPolicy, router: Bool, cards: Int, now_
   let candidates = flat_map(scans, x => flex_aws_scan_candidates(s: x))
   let messages = concat(flat_map(scans, x => flex_aws_scan_messages(s: x)), stepped.state.taken)
   let quotas = flat_map(scans, x => flex_aws_scan_quota(s: x))
-  // 1. The purchase in flight, read back by its token -- first, because the card it may have made is one the roster
-  // may not list yet, and a notice for that card is not settled by its absence (product.fabric.flex_aws_apply
-  // flex_aws_notice_settled).
   let owned_ids = map(owned_read, i => i.instance_id as String)
   let intent = flex_aws_reconcile_intent(owned_ids: owned_ids, now_unix: now_unix, apply: apply)
   let purchase = flex_aws_purchase_card(intent: intent)
-  // 2. Notices: kept in custody first; then the card is withdrawn on this pass whatever the write does; acknowledged
-  // only once read back.
   let intake = flex_aws_take_notices_at(path: flex_aws_held_path(), received: flex_aws_notices(messages: map(messages, m => m.message)), state: stepped.state, owned: owned_read, blind: any_blind, purchase: purchase, apply: apply)
   let notices = intake.notices
   let held = intake.held
@@ -1590,24 +1298,18 @@ fn flex_aws_pass_text(policy: FlexAwsApplyPolicy, router: Bool, cards: Int, now_
     if count(held) == 0 { [] } else { [concat("notices held (not yet read back withdrawn): ", join(map(held, n => flex_aws_notice_instance(n: n) as String), ","))] },
     if intake.kept == "" { [] } else { [concat("notices NOT KEPT: ", intake.kept)] })
   let owned1 = map(owned_in, o => FlexAwsOwnedIn { region: o.region, instance: match flex_aws_with_marks(owned: [o.instance], written: notice_marks).first() { Present { value: i } => i  Absent => o.instance } })
-  // 2b. What each live card is owed, and what the open purchase's card is owed while the roster does not list it yet.
-  // The key is read decrypted only when the router converge will route on it.
   let decrypt = router && apply
   let creds = concat(
     map(owned_in |> filter(o => flex_aws_live(i: o.instance)), o => flex_aws_read_credentials(region: o.region, instance_id: o.instance.instance_id, decrypt: decrypt)),
     if (intent.card != "") && (intent.region != "") && !any(owned_ids, x => x == intent.card) { [flex_aws_read_credentials(region: intent.region as NonEmptyStr, instance_id: intent.card as NonEmptyStr, decrypt: decrypt)] } else { [] })
   let delivered = flex_aws_deliveries(creds: creds, apply: apply)
-  // 3. The router, from the withdrawn roster; rows of cards in unreadable regions are kept unless a notice names them.
   let withdrawn = map(notices, n => flex_aws_notice_instance(n: n) as String)
   let converged = if router && apply { flex_aws_router_converge(owned: owned1, creds: creds, blind: any_blind, withdrawn: withdrawn, now_unix: now_unix) } else { FlexAwsRouterConverge { lines: ["router=skipped"], revision: none, reloaded: false } }
-  // 3b. The notice step again, for a warning that arrived since the scans.
   let regions = flex_aws_live_regions(owned: owned1)
   let step_mid = flex_aws_step_after(prev: FlexAwsNoticeStep { state: FlexAwsLoopState { held: held, swept_unix: state.swept_unix, regions: regions, taken: [] }, lines: [], kept: "" }, on: on)
-  // 4. The router's reading.
   let live_ids = map(owned1 |> filter(o => flex_aws_live(i: o.instance)), o => o.instance.instance_id)
   let demand_read = if router { flex_aws_router_demand(max_cards: cards, instance_ids: live_ids, apply: apply) } else { AwsCliReadOk { value: FlexAwsDemandFixed { cards: cards } } }
   let demand_line = match demand_read { AwsCliReadOk { value: d } => flex_aws_demand_line(d: d)  AwsCliReadRefused { cause: c } => concat("demand=REFUSED ", c) }
-  // 5. The clocks.
   let clocked = if !apply { FlexAwsMarked { lines: [], written: [] } } else {
     match demand_read {
       AwsCliReadOk { value: d } => flex_aws_write_marks(owned: owned1, marks: flex_aws_marks(demand: d, owned: map(owned1, o => o.instance), now_unix: now_unix))
@@ -1615,7 +1317,6 @@ fn flex_aws_pass_text(policy: FlexAwsApplyPolicy, router: Bool, cards: Int, now_
     }
   }
   let owned2 = map(owned1, o => FlexAwsOwnedIn { region: o.region, instance: match flex_aws_with_marks(owned: [o.instance], written: clocked.written).first() { Present { value: i } => i  Absent => o.instance } })
-  // 6. A reload the router has not taken is sent again.
   let reload_line = if !(router && apply) || converged.reloaded { "" } else {
     match converged.revision {
       Absent => ""
@@ -1626,21 +1327,13 @@ fn flex_aws_pass_text(policy: FlexAwsApplyPolicy, router: Bool, cards: Int, now_
       }
     }
   }
-  // 7. The heartbeat, in every region holding a live card and every region whose ownership is unknown -- and only on
-  // a pass that read the router. A pass that cannot read it decides nothing (no idle release, no drain timeout, no
-  // never-ready termination), so renewing the heartbeat would let every card bill for as long as the router stays
-  // unreadable; withheld, each card's dead-man stops it once the heartbeat is stale (product.fabric.flex_ec2_boot,
-  // HEARTBEAT_STALE_S) -- the same bound as a dead loop (review of 96bcd207).
   let heartbeat_line = if !apply { "heartbeat=none (plan)" }
     else if flex_aws_heartbeat_due(demand: demand_read) { flex_aws_heartbeat(owned: owned2, blind: blind, now_unix: now_unix) }
     else { "heartbeat=WITHHELD (demand unreadable: cards stop themselves once it is stale)" }
   let cleanup_lines = if apply { flex_aws_cleanup_terminated(owned: owned2) } else { [] }
   let sweep_due = apply && ((now_unix - state.swept_unix) >= flex_aws_sweep_interval_seconds)
   let sweep_lines = if sweep_due { flex_aws_sweep_orphans(scans: scans, keep: intent.card, now_unix: now_unix) } else { [] }
-  // 7b. The notice step once more, before the decision and its write.
   let step_late = flex_aws_step_after(prev: step_mid, on: on)
-  // 8. The decision, over the roster as the marks left it and the purchase in flight. An incomplete inventory or an
-  // unreadable intent launches nothing.
   let owned = map(owned2, o => o.instance)
   let decided_raw = match demand_read {
     AwsCliReadOk { value: d } => flex_aws_decide(policy: policy, demand: d, candidates: candidates, owned: owned, outstanding: intent.outstanding, quotas: quotas, now_unix: now_unix)
@@ -1675,8 +1368,6 @@ fn flex_aws_pass_text(policy: FlexAwsApplyPolicy, router: Bool, cards: Int, now_
   FlexAwsPassResult { text: text, state: FlexAwsLoopState { held: step_late.state.held, swept_unix: if sweep_due { now_unix } else { state.swept_unix }, regions: regions, taken: step_late.state.taken }, kept: flex_aws_kept_join(a: flex_aws_kept_join(a: stepped.kept, b: intake.kept), b: step_late.kept) }
 }
 
-// AN INCOMPLETE INVENTORY LAUNCHES NOTHING: a card in a region whose ownership could not be read may exist, so
-// neither the card ceiling nor the burn can be counted; letting go of a card that WAS seen stays admitted.
 fn flex_aws_inventory_gate(decision: FlexAwsDecision, blind: List<String>) -> FlexAwsDecision {
   match decision {
     FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => if count(blind) > 0 { FlexAwsHold { why: concat("inventory incomplete, no launch: ownership unreadable in ", join(blind, ",")) } } else { decision }
@@ -1684,7 +1375,6 @@ fn flex_aws_inventory_gate(decision: FlexAwsDecision, blind: List<String>) -> Fl
   }
 }
 
-// AN UNREADABLE PURCHASE RECORD LAUNCHES NOTHING: a purchase may be in flight that the pass cannot count.
 fn flex_aws_intent_gate(decision: FlexAwsDecision, blocked: String) -> FlexAwsDecision {
   match decision {
     FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => if blocked != "" { FlexAwsHold { why: concat("no launch: ", blocked) } } else { decision }
@@ -1692,7 +1382,6 @@ fn flex_aws_intent_gate(decision: FlexAwsDecision, blocked: String) -> FlexAwsDe
   }
 }
 
-// The candidate lines, cheapest first, so the receipt reads as the global price ladder.
 fn flex_aws_ranked_lines(cs: List<FlexAwsCandidate>) -> List<String> {
   map(flex_aws_ranked(cs: cs), c => flex_aws_candidate_line(c: c))
 }
@@ -1714,22 +1403,6 @@ fn flex_aws_tick_args(mode: String, cards: String, router: String) -> FlexAwsTic
   }
 }
 
-// ---- one Apply at a time -----------------------------------------------------------------------------
-
-// THE APPLY HOLD (review of 7edc31fb). An Apply pass reads the inventory and the purchase record, decides, and writes
-// against what it read; two at once each decide on a roster the other is changing. Two passes that both read an old
-// record could have one close it and open the next purchase while the other, finishing its own close, deleted the path
-// that now held the new record, and then bought again on its stale two-card count: a fourth card. Create-only opening
-// protects the open, not a decision taken on a stale read nor a write to whatever record holds the path now. So an Apply
-// process holds the custody directory's apply hold (std.durable_exclusive_hold, realized by
-// gunbc.durable_exclusive_hold_file_store over the file compare-and-set store) from before its first read until after
-// its last write, across every tick of a loop. The holder is the process (gunbc.process_hold_identity: boot, pid, start
-// time, pid namespace), whichever manager started it -- the transient user unit, the deployed system unit
-// (gunbc.live_deploy.flex_aws_loop_unit), or an operator's shell -- so two loops started under two managers during a
-// cut-over contend for one hold. A second Apply refuses while the holder is observed live or cannot be observed; a
-// holder observed dead is recovered at the generation the refused acquire saw and the acquire tried once more, never by
-// age (gunbc.recurring_failure_mode hold_recovered_by_age_not_observed_holder_death). The slot is head-only (window
-// k = 2). Plan holds nothing: it writes only its own receipt and header (flex_aws_pass_receipt_path).
 data flex_aws_apply_hold_key: NonEmptyStr = "flex-aws-apply-hold" as NonEmptyStr
 
 data flex_aws_apply_hold_window_k: Int = 2
@@ -1779,8 +1452,6 @@ fn flex_aws_apply_hold_try(owner: DurableHoldOwnerRef, window: CasGenerationWind
   }
 }
 
-// AN OCCUPIED HOLD IS LOOKED AT ONCE (gunbc.durable_exclusive_hold_file_store file_hold_recover_dead_holder_windowed). A
-// holder this module cannot look at -- not an Apply process -- is not recovered.
 fn flex_aws_apply_hold_occupied(owner: DurableHoldOwnerRef, window: CasGenerationWindow, holder: DurableHoldOwnerRef, generation: CasGeneration) -> FlexAwsApplyHold {
   match process_hold_owner_read(owner: holder as String) {
     ProcessHoldOwnerNamesNoProcess => FlexAwsApplyHoldRefused { cause: join(["the apply hold is held by ", holder as String, ", which names no process"], "") }
@@ -1802,8 +1473,6 @@ fn flex_aws_apply_hold_occupied(owner: DurableHoldOwnerRef, window: CasGeneratio
   }
 }
 
-// "" when released, else why not. Only what this acquisition holds is released: the protocol refuses a generation or an
-// owner that is not the live head's.
 fn flex_aws_apply_hold_release(held: FlexAwsApplyHeld) -> String {
   match file_hold_release_assess_windowed_at(root: flex_aws_apply_hold_root(), slot_key: flex_aws_apply_hold_key, owner: held.owner, presented: held.acquisition_fence, released_by: flex_aws_apply_hold_release_ref, window: held.window) {
     FileHoldWindowedReleaseNotEligible { slot_key: _, refusal: _ } => "THE APPLY HOLD WAS NOT THIS PROCESS'S TO RELEASE"
@@ -1817,10 +1486,6 @@ fn flex_aws_apply_hold_release(held: FlexAwsApplyHeld) -> String {
   }
 }
 
-// ---- ticks ------------------------------------------------------------------------------------------
-
-// One tick: read the clock, run the pass (which keeps the notices it holds before it withdraws anything), and write its
-// receipt. `refused` is "" on success, else the refusal; the state is what the next tick starts from.
 type FlexAwsTicked {
   refused: String
   state: FlexAwsLoopState
@@ -1841,10 +1506,6 @@ fn flex_aws_tick(policy: FlexAwsApplyPolicy, router: Bool, cards: Int, state: Fl
   }
 }
 
-// THE TICKS OF ONE PROCESS, under the apply hold when it applies: Plan starts from no held notice and holds nothing; Apply
-// takes the hold, reads the held notices, ticks, and releases the hold however the ticks ended. A refused release is the
-// process's failure even after good ticks: the next Apply would find the hold held by a process that is gone, and recover
-// it only by observing that.
 fn flex_aws_ticks(policy: FlexAwsApplyPolicy, router: Bool, cards: Int, ticks: Int, wait: Int) -> String {
   match policy.actuation {
     Plan => flex_aws_ticks_from(policy: policy, router: router, cards: cards, ticks: ticks, wait: wait, state: FlexAwsLoopState { held: [], swept_unix: 0, regions: [], taken: [] })
@@ -1891,11 +1552,6 @@ fn pass(mode: String, cards: String, router: String) -> ProcessExit {
   }
 }
 
-// THE RESIDENT LOOP: resolve once, then run the pass every interval for a bounded number of ticks, carrying each
-// tick's state to the next, and exit so the unit restarts it with a fresh read of the source. A single pass resolves for minutes on
-// these hosts (measured 2026-11-25), which is longer than AWS's two-minute interruption warning; a tick of
-// a resolved loop reads the notices and acts in seconds. A tick that refuses stops the loop with its cause
-// rather than ticking on past it.
 fn run_loop(mode: String, cards: String, router: String, ticks: String, interval_seconds: String) -> ProcessExit {
   match flex_aws_tick_args(mode: mode, cards: cards, router: router) {
     FlexAwsTickArgsRefused { cause: c } => exit_failure(reason: c)

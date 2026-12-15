@@ -13,12 +13,6 @@ import extdeps.linux.tun_fdinfo {
   tun_interface_name_admissible
 }
 
-// SUPPLIED AT THE BOUNDARY (gunbc.design_argument::single_authority witness rule): every claim here constructs the
-// readings the census folds over, because the subject is the fold and a real tap cannot exist on the
-// floor. The real reader runs in
-// test.claim.workspace_network_real_reader_witness on the local-repo wet lane.
-
-// Positive control: no holder descriptor, no attached queue, two clean sweeps.
 test fn zero_holders_requires_every_observation_to_affirm_zero() -> Bool {
   match tun_census_join(before: TunQueuesAttached { count: 0 }, first: TunSweepComplete { holders: [], exited: 2 },
     second: TunSweepComplete { holders: [], exited: 1 }, after: TunQueuesAttached { count: 0 }) {
@@ -27,8 +21,6 @@ test fn zero_holders_requires_every_observation_to_affirm_zero() -> Bool {
   }
 }
 
-// A queue still attached through an SCM_RIGHTS or io_uring reference installs no process fd, so
-// the sweeps find nothing. The kernel queue count is what keeps that from reading as zero.
 test fn attached_queue_without_installed_descriptor_refutes_quiescence() -> Bool {
   (match tun_census_join(before: TunQueuesAttached { count: 0 }, first: TunSweepComplete { holders: [], exited: 0 },
     second: TunSweepComplete { holders: [], exited: 0 }, after: TunQueuesAttached { count: 1 }) {
@@ -41,7 +33,6 @@ test fn attached_queue_without_installed_descriptor_refutes_quiescence() -> Bool
   })
 }
 
-// Holders seen by either sweep are counted once each.
 test fn attached_descriptors_are_the_union_of_both_sweeps() -> Bool {
   match tun_census_join(before: TunQueuesAttached { count: 1 }, first: TunSweepComplete { holders: ["10/10/4", "11/11/5"], exited: 0 },
     second: TunSweepComplete { holders: ["11/11/5", "12/12/6"], exited: 0 }, after: TunQueuesAttached { count: 1 }) {
@@ -62,7 +53,6 @@ test fn any_refused_observation_refuses_the_census() -> Bool {
   })
 }
 
-// tun_flags is "0x%x"; IFF_TAP|IFF_NO_PI is 0x1002, adding IFF_MULTI_QUEUE gives 0x1102.
 test fn multi_queue_and_malformed_flags_refuse() -> Bool {
   (match tun_queue_mode(flags: "0x1002\n") { TunSingleQueue => true other => false })
     && (match tun_queue_mode(flags: "0x1102\n") { TunMultiQueue => true other => false })
@@ -95,7 +85,6 @@ test fn fdinfo_names_exactly_this_interface() -> Bool {
     && !tun_interface_name_admissible(name: "tap0/../x")
 }
 
-// A vanished pid is skipped; a denied or unrecognized failure refuses the whole observation.
 test fn only_a_vanished_entry_is_skipped() -> Bool {
   (match tun_listing(success: false, entries: "", error_kind: "not_found") { TunListingVanished => true other => false })
     && (match tun_listing(success: false, entries: "", error_kind: "permission_denied") { TunListingRefused => true other => false })

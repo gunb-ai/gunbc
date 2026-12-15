@@ -11,10 +11,6 @@ import gunbc.auth.approval_gate {
   approval_file_stored_request, ApprovalFiling,
 }
 
-// The app authorizes one exact intent/run. Workload federation supplies the GCP credential.
-// This join rechecks the app decision immediately before exposing the actuation credential;
-// it never falls back to a supplied bearer file or an interactive operator credential.
-// The reviewed workflow must bind token_variable to its approval-gated auth-step output.
 type ApprovedGcpAccess<Subject>
   = ApprovedGcpAccessReady { authorization: ScopedAuthorization<Subject>, token: Secret }
   | ApprovedGcpAccessRefused { reason: String }
@@ -28,13 +24,6 @@ fn approved_gcp_access_from_poll<Subject>(request: AuthorizationRequest<Subject>
   }
 }
 
-// THE ADMIT/REFUSE JUDGMENT, WITH NO CREDENTIAL ANYWHERE IN IT. This is the ONE place the approval is
-// re-admitted on the apply side (clock, standing read, integrity gate, and the gate itself); both entry
-// points above and every mint-at-use consumer go through it, so there is exactly one spelling of "is this
-// approval live for this run at this instant" (gunbc.design_argument::single_authority). The value it hands
-// back is the authorization, never a token: a consumer that reads a runner token attaches it above, and a
-// consumer that mints its own credential at use (gunbc.auth.federated_workload_credential) uses only this admission and
-// never touches an env token at all -- which is what lets the fleet's two 600 s runner auth steps go away.
 type ApprovedGcpAdmission<Subject>
   = ApprovedGcpAdmitted { authorization: ScopedAuthorization<Subject> }
   | ApprovedGcpDenied { reason: String }
@@ -47,11 +36,6 @@ fn approved_gcp_admission_from_poll<Subject>(request: AuthorizationRequest<Subje
   }
 }
 
-// THE ONE APPLY-SIDE RE-ADMISSION: clock, standing read, integrity gate. Reads no token and mints nothing;
-// it only answers whether the store holds a live, unbroken approval for THIS derived request at THIS
-// instant. The two `approved_gcp_access_*` entry points and every mint-at-use consumer share this, so the
-// freshness and integrity checks cannot be edited apart between the token-reading and the mint-reading paths
-// (gunbc.design_argument::single_authority).
 fn approved_gcp_admission_for_request<Subject>(request: AuthorizationRequest<Subject>) -> ApprovedGcpAdmission<Subject> {
   match approval_instant_now() {
     Absent => ApprovedGcpDenied { reason: "Approval clock unreadable; GCP access withheld" }
@@ -64,8 +48,6 @@ fn approved_gcp_admission_for_request<Subject>(request: AuthorizationRequest<Sub
   }
 }
 
-// The join after admission: the approval alone never exposes a token, and the credential alone
-// never authorizes. Split from the variable read so the decision is a function of its inputs.
 fn approved_gcp_access_with_credential<Subject>(authorization: ScopedAuthorization<Subject>, token_variable: NonEmptyStr,
   credential: String) -> ApprovedGcpAccess<Subject> {
   if credential == "" {
@@ -73,7 +55,6 @@ fn approved_gcp_access_with_credential<Subject>(authorization: ScopedAuthorizati
   } else { ApprovedGcpAccessReady { authorization: authorization, token: credential as Secret } }
 }
 
-// Call with the freshly re-derived concrete plan, not a cached approval bit or an arbitrary ID.
 fn approved_gcp_access_for_request<Subject>(request: AuthorizationRequest<Subject>, token_variable: NonEmptyStr) -> ApprovedGcpAccess<Subject> {
   match approved_gcp_admission_for_request(request: request) {
     ApprovedGcpDenied { reason } => ApprovedGcpAccessRefused { reason: reason }
@@ -82,8 +63,6 @@ fn approved_gcp_access_for_request<Subject>(request: AuthorizationRequest<Subjec
   }
 }
 
-// Filing uses the existing signed broker protocol and therefore reaches the existing approval app.
-// The caller persists its plan first and chooses its bounded filing window; this does not poll.
 fn approved_gcp_file_request<Subject>(request: AuthorizationRequest<Subject>, issued_at: Timestamp,
   expires_at: Timestamp, body_file_name: String) -> ApprovalFiling {
   approval_file_stored_request(stored: stored_request_from_authorization(request: request, issued_at: issued_at, expires_at: expires_at),

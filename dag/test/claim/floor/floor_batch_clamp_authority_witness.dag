@@ -12,16 +12,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// ONE POPULATION NOW FEEDS THE CLAMP LIST, and that is why this file shrank rather than being
-// deleted. The defect it was written for (gunbc#7869: a refusal reporting clamp_ms=360000 while
-// citing gunbc_ci_floor_batch_clamp_params[0], whose overhead is 240 seconds) needed TWO
-// independently owned populations aligned into one positional list; the second population was the
-// scoped witness batch's own clamp row, deleted 2026-08-15 with affected-set selection. A
-// misattributed citation is therefore no longer constructible, so the discriminating pair and the
-// scoped rate assertions that proved it are removed rather than left asserting against one side of
-// a comparison that has nothing to compare. What survives is the surviving population's own
-// citation, plus the formula control -- because runnable_batch_clamp_ms is still live and its
-// unit-rate arithmetic is still the thing a future clamp row will be read through.
 fn positional_clamp_row_zero() -> RunnableBatchClamp {
   match gunbc_ci_floor_batch_clamp_params {
     Empty => gunbc_ci_compile_clean_clamp
@@ -36,8 +26,6 @@ test fn positional_clamp_row_zero_cites_the_ci_floor_batch_list_it_lives_in() ->
     && (second_count(s: c.overhead) == 240)
 }
 
-// THE FORMULA CONTROL. A row whose rate is NONZERO must move with the unit count, or nothing in
-// this file distinguishes runnable_batch_clamp_ms from a constant.
 test fn a_nonzero_rate_clamp_does_move_with_the_unit_count() -> Bool {
   let priced = RunnableBatchClamp {
     overhead: second(count: 300),

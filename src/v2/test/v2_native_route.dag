@@ -86,14 +86,6 @@ import v2.std.node { Symbol }
 import std.integer { Int }
 import extdeps.rust.cargo { cargo_default_release_dir_rel }
 
-// ── synthetic receipt constructors ─────────────────────────────────────────────────────────
-//
-// The admission fold reads the REAL floor rosters (floor_expected_red_roster,
-// floor_route_gap_roster) from inside native_route_admission, so the synthetic identities here
-// are chosen OFF every roster: "v2.test.*" names no real module carries. The disposition,
-// reference and census functions take their rosters as arguments, so their tests are fully
-// synthetic.
-
 fn test_identity(module: String, declaration: String) -> NativeRouteTestIdentity {
   NativeRouteTestIdentity { module: module, declaration: declaration }
 }
@@ -114,11 +106,6 @@ fn false_row(module: String, declaration: String) -> NativeRouteMemberRow {
   }
 }
 
-// A SUPPLIED REFUSAL FOR THE AUTHORITY'S CLAUSES. These claims discriminate the admission
-// authority over supplied rows (gunbc.design_argument::single_authority: the boundary is the clause, its inputs are
-// values); the located diagnostics a real route carries are exercised by the inhabitance
-// claims in v2.test.claim.native_route.native_refusal_detail_test, so here the locus is the
-// supplied-input port and only the stage and the fatal reason are the claim's subject.
 fn refused_verdict(stage: NativeTestStage, reason: Symbol) -> NativeTestVerdict {
   native_test_refused_located(
     stage: stage,
@@ -140,7 +127,6 @@ fn refused_row(
   }
 }
 
-// A TYPED (not executed) row -- the verdict the route now mints for an identity it stopped at typing.
 fn typed_row(module: String, declaration: String) -> NativeRouteMemberRow {
   NativeRouteMemberRow {
     identity: test_identity(module: module, declaration: declaration),
@@ -149,9 +135,6 @@ fn typed_row(module: String, declaration: String) -> NativeRouteMemberRow {
   }
 }
 
-// A row the route REFUSED for execution-unavailable: a member that reached typing and was then asked
-// for its execution verdict, which the route refuses at the cut (fatal = the owner reason naming
-// native-test-verdict-realization, class tag in the chain).
 fn execution_unavailable_row(module: String, declaration: String) -> NativeRouteMemberRow {
   NativeRouteMemberRow {
     identity: test_identity(module: module, declaration: declaration),
@@ -165,7 +148,6 @@ fn execution_unavailable_row(module: String, declaration: String) -> NativeRoute
   }
 }
 
-// A refusal whose chain heads with `head` and ends at `fatal`; one link when they are the same.
 fn file_refusal_row(path: Symbol, head: Symbol, fatal: Symbol) -> NativeTestFileRefusal {
   NativeTestFileRefusal {
     path: path,
@@ -177,9 +159,6 @@ fn file_refusal_row(path: Symbol, head: Symbol, fatal: Symbol) -> NativeTestFile
   }
 }
 
-// The emitted build as the lane records it on a clean run: cargo's argv, the denial set by the
-// lane (read from the same row admission compares against, so the fixture cannot drift from the
-// authority), rustc's identity, status 0, no warning header.
 fn clean_emitted_build() -> NativeRouteEmittedBuild {
   NativeRouteEmittedBuild {
     cargo_argv: ["cargo", "build", "--release", "--manifest-path", "/emitted/Cargo.toml"],
@@ -202,9 +181,6 @@ fn emitted_build_with(rustflags: String, rustc_identity: String, exit_status: In
   }
 }
 
-// A receipt with every well-formedness field recorded and both live controls observed; the
-// universe, module-source index, population and file-refusal populations are the arguments
-// under test.
 fn receipt_over(
   universe: List<NativeRouteTestIdentity>,
   module_source_index: List<NativeRouteModuleSource>,
@@ -233,9 +209,6 @@ fn receipt_over(
   }
 }
 
-// THE RATCHET'S ONE ROSTERED IDENTITY, AS A SYNTHETIC ROW. The required-pass roster is real
-// authority data, so every synthetic receipt that aims at admission must carry the smoke
-// member passing — the clause reads the roster, not the test's intent.
 fn smoke_identity() -> NativeRouteTestIdentity {
   test_identity(
     module: "v2.test.native_lane_smoke",
@@ -250,8 +223,6 @@ fn smoke_source_row() -> NativeRouteModuleSource {
   }
 }
 
-// The smallest green receipt: one passing member beside the rostered smoke member, universe
-// and population equal, and the module-source index covering both universe modules.
 fn green_receipt() -> NativeRouteReceipt {
   receipt_over(
     universe: [
@@ -273,11 +244,6 @@ fn green_receipt() -> NativeRouteReceipt {
   )
 }
 
-// ── the route boundary is the default pattern ────────────────────────────────────────────
-
-// WHICH OPERANDS THE ROUTE OWNS is the default pattern's, decided by the one matcher at a segment edge.
-// It is not what makes a declaration a test: a marked declaration in any module of the boundary is
-// in, and the boundary says nothing about a module that holds no marker.
 test fn the_route_boundary_is_the_v2_tree_and_nothing_else() -> Bool {
   native_route_universe_member(module_qn: "v2.test.v2_native_route")
   && native_route_universe_member(module_qn: "v2.compiler.compile")
@@ -288,19 +254,11 @@ test fn the_route_boundary_is_the_v2_tree_and_nothing_else() -> Bool {
   && !native_route_universe_member(module_qn: "gunbc.witness.v2_native_route")
 }
 
-// A module name whose label cannot be formed is outside the boundary: the boundary is claimed of a
-// label or not at all, so an unformable name never reads as inside.
 test fn a_module_name_that_forms_no_label_is_outside_the_boundary() -> Bool {
   !native_route_universe_member(module_qn: "v2..x")
   && !native_route_identity_in_boundary(identity: test_identity(module: "v2.compiler", declaration: ""))
 }
 
-// ── a target pattern selects through the cited matcher ──
-
-// An identity's label, admitted by the one matcher, from the pattern's TEXT: the same parse an
-// operator's argument takes. A pattern that fails to parse or an identity whose label refuses is
-// `false` here, and each arm below also asserts the positive side, so neither refusal can hold one
-// of these arms green.
 fn pattern_admits(text: String, module_qn: String, declaration: String) -> Bool {
   match parse_target_pattern(text: text) {
     TargetPatternRefused { cause: _ } => false
@@ -312,10 +270,6 @@ fn pattern_admits(text: String, module_qn: String, declaration: String) -> Bool 
   }
 }
 
-// THE LAW THAT KEEPS THE DEFAULT HONEST: it narrows nothing. Every module the route owns -- under
-// `v2.test` or beside it -- has its label admitted by the default pattern, so the lane at its default
-// runs every marked declaration of the tree. A default that stopped at `v2.test` would be the
-// location predicate again, dropping marked tests that live elsewhere in `v2`.
 fn default_admits(module_qn: String) -> Bool {
   match native_route_identity_label(module_qn: module_qn, declaration: native_route_module_probe_declaration) {
     LabelRefused { cause: _ } => false
@@ -334,8 +288,6 @@ test fn the_default_pattern_admits_every_universe_member() -> Bool {
   && !default_admits(module_qn: "test.claim.y")
 }
 
-// THE CORRESPONDENCE IS THE ONE FACT THIS MODULE OWNS: namespace segments are package segments and
-// the declaration is the target name.
 test fn an_identity_label_is_its_namespace_as_a_package() -> Bool {
   match native_route_identity_label(module_qn: "v2.test.claim.parse", declaration: "a_parse_holds") {
     LabelRefused { cause: _ } => false
@@ -344,8 +296,6 @@ test fn an_identity_label_is_its_namespace_as_a_package() -> Bool {
   }
 }
 
-// `//v2/test/...` reaches a module nested below it and not `v2.testing.*`: the boundary is a
-// segment edge, never a character position.
 test fn a_subtree_pattern_stops_at_the_namespace_edge() -> Bool {
   pattern_admits(text: "//v2/test/...", module_qn: "v2.test.claim.parse.alias_decl_parse", declaration: "d")
   && !pattern_admits(text: "//v2/test/...", module_qn: "v2.testing.y", declaration: "d")
@@ -355,13 +305,11 @@ test fn the_root_subtree_pattern_selects_every_module() -> Bool {
   pattern_admits(text: "//...", module_qn: "anything.at.all", declaration: "d")
 }
 
-// `//v2/test/claim/parse:all` selects that module and not the ones nested beneath it.
 test fn a_package_pattern_selects_one_module_and_not_its_subtree() -> Bool {
   pattern_admits(text: "//v2/test/claim/parse:all", module_qn: "v2.test.claim.parse", declaration: "d")
   && !pattern_admits(text: "//v2/test/claim/parse:all", module_qn: "v2.test.claim.parse.alias_decl_parse", declaration: "d")
 }
 
-// The single-target form is the only one that reads the declaration.
 test fn a_single_target_pattern_selects_one_declaration() -> Bool {
   pattern_admits(text: "//v2/test/claim/parse:a_parse_holds", module_qn: "v2.test.claim.parse", declaration: "a_parse_holds")
   && !pattern_admits(
@@ -391,8 +339,6 @@ test fn duplicate_identities_are_detected_at_identity_grain() -> Bool {
   ])
 }
 
-// ── the reference is the floor's rosters joined at the identity ────────────────────────────
-
 test fn the_reference_is_the_floor_rosters_joined_at_the_identity() -> Bool {
   match native_route_reference_for(qualified: "v2.test.alpha.red", expected_red: ["v2.test.alpha.red"], route_gap: []) {
     FloorExpectedRed => true
@@ -420,8 +366,6 @@ test fn route_gap_membership_wins_over_expected_red() -> Bool {
     FloorExpectedRed => false
   }
 }
-
-// ── classification is stage- and provenance-keyed ──────────────────────────────────────────
 
 test fn an_entry_stage_refusal_is_a_driver_limit_only_at_a_known_reason() -> Bool {
   match classify_native_refusal(stage: NativeTestStageEntry, reason: ^native_test_entry_declaration_not_arrow) {
@@ -482,8 +426,6 @@ test fn a_prepare_stage_refusal_is_frontier_attributed_only_when_the_ledger_owns
     UnattributedRefusal { reason: r } => r == ^some_unowned_cause
   }
 }
-
-// ── the disposition matrix ─────────────────────────────────────────────────────────────────
 
 test fn a_pass_agrees_with_the_standing_expectation() -> Bool {
   match native_route_disposition(verdict: NativeTestPassed, reference: FloorExpectedPass) {
@@ -594,8 +536,6 @@ test fn a_route_gap_refusal_off_the_boundary_is_an_exclusion() -> Bool {
   }
 }
 
-// ── the census ─────────────────────────────────────────────────────────────────────────────
-
 test fn the_census_counts_every_disposition() -> Bool {
   let census = native_route_census(
     rows: [
@@ -621,21 +561,10 @@ test fn the_census_counts_every_disposition() -> Bool {
   && census.divergences == 1
 }
 
-// ── admission: the green shape ─────────────────────────────────────────────────────────────
-
 test fn a_green_receipt_is_admitted() -> Bool {
   native_route_admitted(admission: native_route_admission_with(live_pair: LivePairRequired, receipt: green_receipt()))
 }
 
-// ── the eval cut: typing's own success, execution's refusal, and the admission that must not green ──
-// Authority: gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12.
-// These four claims are the GREEN/RED and the required point-4 control on the CHANGED route at the
-// value grain; the PRODUCER-level run of the changed source_root_eval path (typing minted from a real
-// prepared module, the execution request refusing through the route's own entry walk) is
-// v2.test.native_decl_selection's the_requested_declaration_is_selected_and_typed / the_execution_request_refuses_at_the_cut.
-
-// (1) TYPING HAS ITS OWN SUCCESS RESULT. A typed member is judged typed, on EVERY floor reference --
-// never an agreement (a claimed pass), never a divergence.
 test fn a_typed_member_is_judged_typed_not_executed() -> Bool {
   match native_route_disposition(verdict: NativeTestTyped, reference: FloorExpectedPass) {
     NativeTypedNotExecuted => true
@@ -653,9 +582,6 @@ test fn a_typed_member_is_judged_typed_not_executed() -> Bool {
   && !native_test_verdict_is_execution_result(verdict: NativeTestTyped)
 }
 
-// (2) A REQUEST FOR EXECUTION REFUSES, LOCATED. The refusal carries the execution-unavailable stage, the
-// owner fatal reason, and the class tag in its chain; the route classifies it UNATTRIBUTED (never a
-// green-keeping classified exclusion).
 test fn an_execution_request_refuses_located_and_unattributed() -> Bool {
   let v = native_test_execution_unavailable_located(
     at: invariant_port_locus(port: ^v2_native_route_test_execution_unavailable, invariant: native_test_execution_owner_reason)
@@ -674,24 +600,17 @@ test fn an_execution_request_refuses_located_and_unattributed() -> Bool {
   }
 }
 
-// (4, REQUIRED) A member refused for execution-unavailable must NOT let native_route_admitted answer
-// true, must NOT count as advanced (no agreement, no typed-not-executed), and must NOT count as a
-// classified refusal that keeps qualification green (it lands in excluded_unattributed, so
-// exclusions_all_classified fails and the admission refuses by that cause's own name).
 test fn an_execution_unavailable_identity_is_neither_admitted_nor_advanced_nor_classified_green() -> Bool {
   let one = native_route_census(
     rows: [execution_unavailable_row("v2.test.alpha", "blocked")],
     expected_red: [],
     route_gap: []
   )
-  // the identity itself: not an agreement, not typed-not-executed, not a divergence -- an unattributed
-  // exclusion, which is exactly the count that reddens exclusions_all_classified.
   one.agreement_pass == 0
     && one.typed_not_executed == 0
     && one.divergences == 0
     && one.excluded_unattributed == 1
     && native_route_exclusions_all_classified(census: one) == false
-  // and the admission over a receipt whose ONLY defect is that identity: refused, by that clause.
   && !native_route_admitted(
        admission: native_route_admission_with(
          live_pair: LivePairRequired,
@@ -735,10 +654,6 @@ test fn an_execution_unavailable_identity_is_neither_admitted_nor_advanced_nor_c
      )
 }
 
-// (1, companion) TYPING IS NOT FORGED FROM A REFUSAL. An identity whose prepare refused is NOT
-// NativeTestTyped and is NOT judged typed-not-executed -- it is an exclusion carrying its refusal. The
-// producer mints NativeTestTyped only from an accepted prepare/infer for that identity (see
-// native_test_eval_one's arrow-body branch); a refusal, whatever stage, stays the refusal it was.
 test fn a_prepare_refused_identity_is_not_typed() -> Bool {
   let row = refused_row(module: "v2.test.alpha", declaration: "x", stage: NativeTestStagePrepare, reason: ^parse_g0_tokens_remain)
   (match row.verdict {
@@ -752,8 +667,6 @@ test fn a_prepare_refused_identity_is_not_typed() -> Bool {
     _ => false
   })
 }
-
-// ── admission: well-formedness clauses ─────────────────────────────────────────────────────
 
 test fn the_wrong_job_name_is_refused() -> Bool {
   let receipt = NativeRouteReceipt {
@@ -897,8 +810,6 @@ test fn an_unrecorded_route_identity_is_refused() -> Bool {
   )
 }
 
-// ── admission: the universe shape ──────────────────────────────────────────────────────────
-
 test fn an_empty_universe_is_refused() -> Bool {
   native_route_admission_refused_with(
     admission: native_route_admission_with(live_pair: LivePairRequired, receipt: receipt_over(universe: [], module_source_index: [], population: [], file_refusals: [])),
@@ -919,10 +830,6 @@ test fn a_duplicated_universe_is_refused() -> Bool {
   )
 }
 
-// ONE SHAPE, TWO MODULES: the same marked declaration, differing only in whether its module lies
-// inside the route boundary. The first is a selection that escaped the boundary operand routing
-// enforces and refuses by name; the second is a marked declaration in a `v2` module that is not under
-// `v2.test`, which the boundary admits because a test is identified by its marker.
 fn boundary_admission_over(module: String) -> NativeRouteAdmission {
   native_route_admission_with(live_pair: LivePairRequired, receipt: receipt_over(
     universe: [test_identity(module: module, declaration: "marked_probe")],
@@ -945,8 +852,6 @@ test fn a_marked_universe_member_outside_v2_test_but_inside_the_boundary_is_not_
     cause_name: "universe_boundary_violations_present"
   )
 }
-
-// ── admission: the exact join ──────────────────────────────────────────────────────────────
 
 test fn a_duplicated_population_is_refused() -> Bool {
   native_route_admission_refused_with(
@@ -993,8 +898,6 @@ test fn an_omitted_population_row_is_refused() -> Bool {
   )
 }
 
-// ── admission: the population must prove the route ─────────────────────────────────────────
-
 test fn an_all_refused_population_is_refused() -> Bool {
   native_route_admission_refused_with(
     admission: native_route_admission_with(live_pair: LivePairRequired, receipt: receipt_over(
@@ -1012,11 +915,6 @@ test fn an_all_refused_population_is_refused() -> Bool {
   )
 }
 
-// ── admission: the required-native ratchet ────────────────────────────────────────────────
-
-// The rostered smoke identity, observed as an ATTRIBUTED exclusion — the exact collapse the
-// ratchet exists to block: every clause about classification greens, and coverage still lost
-// the identity.
 test fn a_regressed_required_native_pass_is_refused() -> Bool {
   native_route_admission_refused_with(
     admission: native_route_admission_with(live_pair: LivePairRequired, receipt: receipt_over(
@@ -1034,9 +932,6 @@ test fn a_regressed_required_native_pass_is_refused() -> Bool {
   )
 }
 
-// The smoke identity is not in the universe at all — coverage shrank silently. The omission
-// clause cannot fire (the universe itself no longer names the member), so the ratchet is the
-// only wall, and it reads the roster against the OBSERVED population.
 test fn an_omitted_required_native_pass_is_refused() -> Bool {
   native_route_admission_refused_with(
     admission: native_route_admission_with(live_pair: LivePairRequired, receipt: receipt_over(
@@ -1089,8 +984,6 @@ test fn an_unattributed_exclusion_is_refused() -> Bool {
   )
 }
 
-// ── admission: file-refusal ownership at both grains ───────────────────────────────────────
-
 test fn an_unattributed_file_refusal_is_refused() -> Bool {
   native_route_admission_refused_with(
     admission: native_route_admission_with(live_pair: LivePairRequired, receipt: receipt_over(
@@ -1107,11 +1000,6 @@ test fn an_unattributed_file_refusal_is_refused() -> Bool {
   )
 }
 
-// THE BODY-LOWERING FATAL CAUSES OF THE BROAD RUN AT main bd2c586926b9 ARE OWNED. Supplied rows
-// in the receipt's shape (gunbc.design_argument::witness_one_interface, a witness discriminates at one interface): one file
-// refusal per cause the run measured unowned, and the file-refusal clause holds over them. The
-// paired control keeps the clause discriminating -- the same receipt plus one row whose fatal
-// cause has no ownership row still fails it, so the owned rows did not become a catch-all.
 fn body_lowering_frontier_refusals() -> List<NativeTestFileRefusal> {
   [
     file_refusal_row(path: ^bl_a, head: ^tokenize_lex_e1_unrecognized_char, fatal: ^body_lowering_reason_call_argument_unread),
@@ -1148,12 +1036,6 @@ test fn an_unknown_fatal_cause_beside_the_owned_ones_still_refuses_unowned() -> 
   ))
 }
 
-// THE PREPARE-STAGE INFER CAUSE OF THE RUN AT main 55e78f40e9a IS OWNED. That run refused its own
-// admission on unattributed_exclusions_present with exactly six exclusions, every one a PREPARE
-// refusal whose fatal cause was infer_match_scrutinee_not_bool (all in
-// v2.test.claim.determinism_contract). Supplied member rows in that shape: the owned cause
-// lands on the compiler-frontier count, and the paired unowned row beside it still lands on the
-// unattributed count, so the new row did not turn the census into a catch-all.
 test fn the_infer_match_scrutinee_cause_is_owned_and_an_unowned_one_still_counts() -> Bool {
   let census = native_route_census(
     rows: [
@@ -1165,8 +1047,6 @@ test fn the_infer_match_scrutinee_cause_is_owned_and_an_unowned_one_still_counts
   )
   census.excluded_compiler_frontier == 1 && census.excluded_unattributed == 1
 }
-
-// ── admission: context refusals are bound to their observation ─────────────────────────────
 
 test fn a_context_refusal_without_its_file_refusal_is_refused() -> Bool {
   native_route_admission_refused_with(
@@ -1193,9 +1073,6 @@ test fn a_context_refusal_without_its_file_refusal_is_refused() -> Bool {
   )
 }
 
-// THE REASON-ONLY JOIN IS THE HOLE THIS CLAUSE CLOSED. The file refusal below carries the
-// Context row's exact fatal reason, but at ANOTHER MODULE'S path — under the pre-repair clause
-// (any file anywhere with the reason) this receipt was admitted.
 test fn a_context_refusal_backed_by_another_modules_file_is_refused() -> Bool {
   native_route_admission_refused_with(
     admission: native_route_admission_with(live_pair: LivePairRequired, receipt: receipt_over(
@@ -1226,8 +1103,6 @@ test fn a_context_refusal_backed_by_another_modules_file_is_refused() -> Bool {
   )
 }
 
-// THE PATH WITHOUT THE REASON IS ALSO NOT THE OBSERVATION: the row's module resolves to the
-// refusal's path, but the file refused for a different cause than the row carries.
 test fn a_context_refusal_at_its_own_path_with_the_wrong_reason_is_refused() -> Bool {
   native_route_admission_refused_with(
     admission: native_route_admission_with(live_pair: LivePairRequired, receipt: receipt_over(
@@ -1291,8 +1166,6 @@ test fn a_context_refusal_backed_by_its_file_refusal_is_not_refused_on_that_clau
   !native_route_admission_refused_with(admission: admission, cause_name: "context_refusals_unbacked")
   && native_route_admitted(admission: admission)
 }
-
-// ── admission: the controls ────────────────────────────────────────────────────────────────
 
 test fn a_missing_false_control_is_refused() -> Bool {
   let base = green_receipt()
@@ -1444,8 +1317,6 @@ test fn an_absent_old_route_control_is_refused() -> Bool {
   )
 }
 
-// ── admission: the emitted build ───────────────────────────────────────────────────────────
-
 fn receipt_with_build(build: NativeRouteEmittedBuild) -> NativeRouteReceipt {
   let base = green_receipt()
   NativeRouteReceipt {
@@ -1497,9 +1368,6 @@ test fn an_unrecorded_rustc_identity_is_refused() -> Bool {
   )
 }
 
-// THE DENIAL IS COMPARED BY EQUALITY: an inherited empty RUSTFLAGS and a RUSTFLAGS carrying the
-// denial beside something else are both a different build environment from the one the receipt
-// claims, and both refuse by the same name.
 test fn rustflags_without_the_exact_denial_are_refused() -> Bool {
   let inherited_none = native_route_admission_with(live_pair: LivePairRequired, receipt: receipt_with_build(
     build: emitted_build_with(rustflags: "", rustc_identity: "rustc 1.93.0", exit_status: 0, warning_count: 0)
@@ -1525,8 +1393,6 @@ test fn a_warning_or_a_non_zero_status_on_the_emitted_build_is_refused() -> Bool
   native_route_admission_refused_with(admission: warned, cause_name: "emitted_build_not_clean")
   && native_route_admission_refused_with(admission: failed, cause_name: "emitted_build_not_clean")
 }
-
-// ── admission: the fold collects every violated clause ─────────────────────────────────────
 
 test fn one_red_run_names_every_violated_clause() -> Bool {
   let admission = native_route_admission_with(live_pair: LivePairRequired, receipt: NativeRouteReceipt {
@@ -1584,10 +1450,6 @@ test fn the_admission_summary_names_every_violated_clause() -> Bool {
   })) == "refused: job_name_mismatch, tested_tree_unrecorded, preparation_seed_unrecorded, emitted_closure_unrecorded, route_identity_unrecorded, universe_underived, positive_population_empty, required_native_pass_regressed, false_control_not_observed, true_control_not_observed, malformed_control_accepted_by_route, old_route_control_never_installed, emitted_build_rustc_unrecorded, emitted_build_compiler_unbound, emitted_build_warnings_not_denied, emitted_build_not_clean"
 }
 
-// THE MODULE A SOURCE DECLARES, JUDGED HERE BECAUSE THE ROUTE NOW OWNS THE FACT. It used to be the seed's
-// (its Rust module index) and moved into v2.compiler.compile with the derivation, so its discriminating
-// reds move with it. A universe member needs no such reading: its name is the name it was requested by,
-// confirmed against its `module` line by the acquirer, so no enrolled row can lack an owning module.
 test fn the_declared_module_is_read_off_the_header_and_nothing_else() -> Bool {
   match native_lane_declared_module_name(
     content: "// a leading annotation\n\nmodule v2.test.subject\n\nimport std.types { Bool }\nmodule not.the.header\n"
@@ -1597,12 +1459,6 @@ test fn the_declared_module_is_read_off_the_header_and_nothing_else() -> Bool {
   }
 }
 
-// ABSENCE IS AN ARM, NOT A VALUE (review 64499). This pair compared the result against a bare
-// String while native_lane_declared_module_name returns Optional<String>, so `Absent == ""` could
-// never hold and this witness had an UNAUTHORABLE GREEN -- the state gunbc.design_argument::guarantee_ladder names at
-// the top rung, where a check that cannot pass carries no information and is worse than absent
-// because it is counted as coverage. The sentinel it asserted was abolished by this same PR, two
-// declarations away from the annotation saying absence is Optional and not an empty string.
 test fn a_source_with_no_module_header_declares_no_module() -> Bool {
   match native_lane_declared_module_name(content: "// only prose\ntest fn t() -> Bool { true }\n") {
     Absent => true
@@ -1610,8 +1466,6 @@ test fn a_source_with_no_module_header_declares_no_module() -> Bool {
   }
 }
 
-// The green receipt with one control swapped: the old-route arm is the only field under test in
-// the two rows below, so every other field stays the admitted one rather than being re-authored.
 fn green_receipt_with_old_route_control(control: NativeRouteOldRouteControl) -> NativeRouteReceipt {
   NativeRouteReceipt {
     job: green_receipt().job,
@@ -1632,11 +1486,6 @@ fn green_receipt_with_old_route_control(control: NativeRouteOldRouteControl) -> 
   }
 }
 
-// A ROUTE THAT WAS NOT THERE IS A CLOSED FALLBACK, AND AN UNNAMED PATH IS STILL NOT AN OBSERVATION.
-// The harness no longer requires the old route to exist so that it can move it, so the receipt can
-// carry OldRouteNotPresentAtWindow; admission must hold it exactly as it holds a withdrawal, and
-// must still refuse the arm whose path names nothing, which is the same empty-identity refusal the
-// withdrawn arm gets.
 test fn an_old_route_absent_for_the_window_closes_the_fallback() -> Bool {
   let receipt = green_receipt_with_old_route_control(
     control: OldRouteNotPresentAtWindow { expected_executable: concat(cargo_default_release_dir_rel, "/gunbc") }
@@ -1654,19 +1503,6 @@ test fn an_absent_old_route_naming_nothing_is_refused() -> Bool {
   )
 }
 
-// ── what the lane acquires, decided by names ─────────────────────────────────────────────────────
-//
-// A MODULE OUTSIDE THE REQUESTED CLOSURE CHANGES NOTHING, AND THAT IS THE ACCEPTANCE (operator ruling
-// 2026-09-11: prove closure-scoping by POPULATION, not by a faster clock, because a hidden
-// whole-corpus prepass survives a timer improvement). Two decisions are this lane's and are claimed
-// here over supplied values: WHICH NAMES ARE ENTRIES (a module the pattern cannot admit is never
-// requested, so it is never read, never tokenized and cannot mint a refusal row or move a verdict), and
-// WHAT IS DERIVED FROM THE MODULES THAT CAME BACK (the universe from the front end's own test markers,
-// and an ingest that is exactly the acquired modules). Whether the read set IS the requested closure is
-// the acquirer's verdict, claimed beside it (v2.test.claim.module_acquisition); the native layout and
-// compile verbs run the same acquirer over the real repository, which is the one execution of the
-// integration.
-
 fn entries_text(entries: List<String>) -> String {
   fold_list(xs: entries, empty: "", cons: fn(acc, name) { concat(acc, "|", name) })
 }
@@ -1679,8 +1515,6 @@ fn entries_under(text: String, population: List<String>) -> String {
   }
 }
 
-// The bound population, as the bound trees' module NAMES: v2 modules of several namespaces, and names
-// of the `dag` tree the default pattern's boundary does not reach.
 fn bound_population() -> List<String> {
   ["v2.test.alpha", "v2.test.beta.deep", "v2.test.gamma", "v2.workflow.delta", "gunbc.elsewhere", "test.manual.recipe"]
 }
@@ -1700,19 +1534,12 @@ test fn a_single_target_requests_the_module_of_its_package_and_no_other() -> Boo
     == concat("|", native_route_live_control_module, "|v2.test.gamma")
 }
 
-// THE DEFAULT PATTERN IS THE ROUTE BOUNDARY, NOT A NAMESPACE OF TESTS: every `v2` module of the
-// population is an entry, whatever namespace it lives in, and the `dag`-tree names are not. A request
-// set that kept the retired `v2.test` predicate drops `v2.workflow.delta`; one that admitted the whole
-// population gains `gunbc.elsewhere` and `test.manual.recipe`.
 test fn the_default_pattern_requests_every_v2_module_of_the_population() -> Bool {
   entries_text(
     entries: native_lane_candidate_entries(pattern: native_route_default_pattern(), population: bound_population())
   ) == concat("|", native_route_live_control_module, "|v2.test.alpha|v2.test.beta.deep|v2.test.gamma|v2.workflow.delta")
 }
 
-// The live-control module is a `v2` module, so the default pattern admits it as a population member
-// too: it is requested once, as the head, never twice. A repeated entry would be read twice and its
-// markers captured twice.
 test fn the_control_module_is_requested_once_under_the_default_pattern() -> Bool {
   entries_text(
     entries: native_lane_candidate_entries(
@@ -1722,10 +1549,6 @@ test fn the_control_module_is_requested_once_under_the_default_pattern() -> Bool
   ) == concat("|", native_route_live_control_module, "|v2.test.alpha")
 }
 
-// A name whose dummy label cannot be formed is not an entry, so its bytes are not acquired.
-// That filter is not the counted refusal: native_lane_population_unformable_identity still
-// refuses `native_lane_identity_label_refused` naming the module and the LabelRefusal cause
-// (v2.test.claim.native_lane_universe_selection `an_unformable_population_name_refuses_typed`).
 test fn a_label_that_cannot_be_formed_is_not_an_entry() -> Bool {
   entries_text(
     entries: native_lane_candidate_entries(
@@ -1747,8 +1570,6 @@ fn an_acquired(name: String, path: String, markers: List<String>, content: Strin
   }
 }
 
-// The subject carries a marked declaration and, in its text, a `test fn` the front end did NOT mark:
-// the universe is what the markers say, so the unmarked one is not a member.
 fn subject_acquired() -> AcquiredModule {
   an_acquired(
     name: "v2.test.subject",
@@ -1758,8 +1579,6 @@ fn subject_acquired() -> AcquiredModule {
   )
 }
 
-// Marked, inside the route boundary and OUTSIDE `v2.test`: a test, because the marker is what makes
-// one.
 fn marked_elsewhere_acquired() -> AcquiredModule {
   an_acquired(
     name: "v2.workflow.delta",
@@ -1769,13 +1588,10 @@ fn marked_elsewhere_acquired() -> AcquiredModule {
   )
 }
 
-// A dependency the route acquires for its bytes: it carries no marker, so it enrols nothing.
 fn dependency_acquired() -> AcquiredModule {
   an_acquired(name: "v2.std.logic", path: "std/logic.dag", markers: [], content: "module v2.std.logic\n")
 }
 
-// Marked, and OUTSIDE the route boundary (a `dag`-tree module): a test the default pattern does not
-// select. Its absence from the universe is the boundary, and the lane still accepts the acquisition.
 fn marked_outside_boundary_acquired() -> AcquiredModule {
   an_acquired(
     name: "test.manual.recipe",
@@ -1785,7 +1601,6 @@ fn marked_outside_boundary_acquired() -> AcquiredModule {
   )
 }
 
-// The live-control module as the repository declares it: plain functions, no marker.
 fn control_acquired() -> AcquiredModule {
   an_acquired(
     name: native_route_live_control_module,
@@ -1828,12 +1643,6 @@ fn everything_acquired() -> List<AcquiredModule> {
   ]
 }
 
-// THE UNIVERSE IS THE MARKED DECLARATIONS OF THE ACQUIRED MODULES THE ROUTE BOUNDARY REACHES: the
-// marked declaration of `v2.test` and the marked one of `v2.workflow` are both members, and the unmarked
-// `test fn` in the subject's text, the unmarked control and dependency and the marked declaration
-// outside the boundary are not. Exactly two members, so a universe that kept the retired namespace
-// predicate loses the workflow member, and one that took the control or the dependency as members, or
-// ignored the boundary, gains one.
 test fn the_universe_is_the_marked_declarations_of_the_modules_acquired() -> Bool {
   match acquired_default(modules: everything_acquired(), population: ["v2.test.subject"]) {
     Rejected { diagnostics: _ } => false
@@ -1851,8 +1660,6 @@ test fn the_ingest_is_exactly_the_acquired_modules() -> Bool {
   }
 }
 
-// The population is counted from the names the bound trees listed, not from what was read: a population
-// of three modules acquired as two is still a population of three.
 test fn the_population_is_the_names_listed_and_not_the_modules_read() -> Bool {
   match acquired_default(
     modules: [control_acquired(), subject_acquired()],
@@ -1870,8 +1677,6 @@ fn refused_reason_is(outcome: Outcome<NativeLaneAcquired>, reason: Symbol) -> Bo
   }
 }
 
-// A MALFORMED DISPOSITION ROW IN AN ACQUIRED UNIVERSE MEMBER STOPS THE LINE: the facts cover the members
-// this run requested, and discovery's own finalize judges every one of them.
 test fn a_malformed_disposition_row_in_an_acquired_member_refuses_the_derivation() -> Bool {
   refused_reason_is(
     outcome: acquired_default(
@@ -1889,8 +1694,6 @@ test fn a_malformed_disposition_row_in_an_acquired_member_refuses_the_derivation
   )
 }
 
-// A SINGLE TARGET THAT SPELLS A MODULE IS A MISSPELLING, recognised from the listed NAMES: the module
-// was not requested (its package is not the pattern's), so nothing was read to find it out.
 test fn a_single_target_that_spells_a_module_refuses_naming_the_module_spelling() -> Bool {
   match parse_target_pattern(text: "//v2/test:subject") {
     TargetPatternRefused { cause: _ } => false
@@ -1902,16 +1705,6 @@ test fn a_single_target_that_spells_a_module_refuses_naming_the_module_spelling(
   }
 }
 
-// ── the reachability walk's budget ─────────────────────────────────────────────────────
-//
-// THE WALK THE CENSUS' CLOSURE FAN-OUT RUNS (native_lane_module_reachable) IS DISCRIMINATED AT THE
-// INTERFACE IT ANSWERS FOR: the index is a SUPPLIED value, so these claims never read a population.
-// The budget is rounds of breadth-first expansion and the closure below is two rounds deep: the seed
-// expands to `v2.std.logic` in round one, and round two finds nothing new. A budget of one round leaves
-// `v2.std.logic` on the frontier, and the walk must REFUSE by its typed reason rather than answer with
-// the seed it had seen: a walk that absorbed the exhaustion would still hold the seed, so only this
-// pair tells it apart. A budget of exactly two is the boundary: the frontier is empty when the fuel
-// runs out, and the closure is accepted.
 fn budget_probe_index() -> Map<String, List<String>> {
   let no_imports: List<String> = []
   map_insert(
@@ -1947,13 +1740,6 @@ test fn a_closure_finishing_on_its_last_round_is_accepted() -> Bool {
   }
 }
 
-// ── the file refusals' composition ─────────────────────────────────────────────────────────
-//
-// THE TALLY COUNTS AT FATAL GRAIN, ONCE. `resolve_reason_unbound_symbol` is owned at BOTH grains in
-// the cause table, so a tally that walked every row would count its refusal twice and the rows
-// would sum past the receipt's population; the sum row below is what discriminates that. The two
-// per-cause rows discriminate a tally that counted rows instead of refusals, or matched on the
-// head reason.
 fn native_route_tally_probe() -> List<NativeRouteCauseTally> {
   native_route_file_refusal_tally(receipt: receipt_over(
     universe: [],
@@ -1980,12 +1766,6 @@ test fn the_refusal_tally_counts_each_refusal_once_at_fatal_grain() -> Bool {
   && (fold_list(xs: rows, empty: 0, cons: fn(acc, row) { acc + row.file_refusals }) == 3)
 }
 
-// ── a frontier's retirement, joined to the route's population ──
-//
-// THE GROUNDING FRONTIER COUNTS BOTH POPULATIONS. One file refusal and one eval-stage member
-// refusal under two different grounding causes are both the frontier; a refusal under an
-// unrelated cause is not. So the standing is Open with exactly two remaining. A standing that
-// read only the file tally would say one, and one that matched any cause would say three.
 fn grounding_frontier_probe_receipt() -> NativeRouteReceipt {
   receipt_over(
     universe: [],
@@ -2021,7 +1801,6 @@ test fn the_grounding_frontier_is_open_over_both_populations() -> Bool {
   }
 }
 
-// POSITIVE CONTROL: a population none of whose refusals is a grounding cause retires the frontier.
 test fn the_grounding_frontier_retires_when_no_cause_is_observed() -> Bool {
   match native_route_frontier_retirement_standing(
     retirement: node_grounding_frontier_retirement,
@@ -2040,9 +1819,6 @@ test fn the_grounding_frontier_retires_when_no_cause_is_observed() -> Bool {
   }
 }
 
-// THE DISCRIMINATING RED: a retirement over a cause the ownership table does not count at fatal
-// grain would read zero, and so Retired, forever. It must stand Unowned, naming the cause, and
-// that must hold even when the observed population is empty.
 test fn a_retirement_over_an_unowned_cause_is_not_retired() -> Bool {
   match native_route_frontier_retirement_standing(
     retirement: FrontierRetirement {
@@ -2057,11 +1833,6 @@ test fn a_retirement_over_an_unowned_cause_is_not_retired() -> Bool {
   }
 }
 
-// ── the live pair, enrolled expecting-red (manager ruling 2026-09-21) ──
-
-// A REAL REFUSAL CHAIN: the lookup class first (advisory), the fatal reason last -- the carriage
-// order v2.compiler.resolve's ambiguous_symbol_diagnostics emits. A single-diagnostic probe makes
-// head == fatal and cannot tell a head read from a fatal read (review 69726).
 fn chain_diagnostic(reason: Symbol) -> Diagnostic {
   Diagnostic {
     reason: reason,
@@ -2113,11 +1884,6 @@ fn pinned() -> NativeRouteLivePairStanding {
   }
 }
 
-// Enrolled and holding: both controls refuse at the pinned stage with the pinned reason, and the
-// otherwise-green receipt is admitted under a supplied enrollment. The production standing (the
-// data row) is exercised by the same receipt through `native_route_admission`: since gunbc#12048
-// flipped it to LivePairRequired, the pinned refusals must NOT be admitted there, so a data row
-// set back to an enrollment reds here.
 test fn an_enrolled_live_pair_holds_only_at_its_pinned_refusal() -> Bool {
   let r = receipt_with_controls(false_control: pinned_chain(), true_control: pinned_chain())
   native_route_admitted(admission: native_route_admission_with(receipt: r, live_pair: pinned()))
@@ -2125,7 +1891,6 @@ test fn an_enrolled_live_pair_holds_only_at_its_pinned_refusal() -> Bool {
   && !native_route_admitted(admission: native_route_admission_with(receipt: r, live_pair: LivePairRequired))
 }
 
-// The flip signal: an observed control while enrolled refuses by its own name.
 test fn an_observed_live_pair_while_enrolled_demands_the_flip() -> Bool {
   native_route_admission_refused_with(
     admission: native_route_admission_with(receipt: green_receipt(), live_pair: pinned()),
@@ -2133,11 +1898,6 @@ test fn an_observed_live_pair_while_enrolled_demands_the_flip() -> Bool {
   )
 }
 
-// MOVED WALLS, one axis at a time, each refusing as not observed:
-// - the CLASS moved while the fatal stayed (global-bare -> lexical-chain, what package 12 does);
-// - the FATAL moved while the pinned class is still the pending HEAD advisory -- the case a head
-//   read accepts as still pinned (review 69726);
-// - the STAGE moved.
 test fn a_live_pair_refused_for_another_cause_is_not_the_enrollment() -> Bool {
   native_route_admission_refused_with(
     admission: native_route_admission_with(

@@ -75,8 +75,6 @@ import gunbc.host.host_effect_realize {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// SUPPLIED BOUNDARY VALUES: what `find ... -exec sha256sum {} +` prints for a source root and for the
-// installed release directory. No exec; the values are the interface's inputs (gunbc.design_argument::single_authority).
 data hex_a: String = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 data hex_b: String = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 data hex_c: String = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
@@ -103,7 +101,6 @@ test fn same_content_in_a_different_order_agrees() -> Bool {
   )
 }
 
-// THE DISCRIMINATING RED: one installed file's bytes differ, so the readback must refuse.
 test fn one_installed_file_differing_does_not_agree() -> Bool {
   !tree_entries_agree(
     source: source_entries(),
@@ -129,9 +126,6 @@ fn refused_at(v: ApprovalBrokerTreeInstallVerdict, at: TreeInstallStep) -> Bool 
   }
 }
 
-// INHABITANCE CLAIM ON THE REAL ROUTE: the real function runs the real LocalShell find|sha256sum
-// argv against a root that does not exist and must refuse AT the source observation, before any
-// sudo install is attempted. Deleting the observation leg makes this claim fail.
 test fn the_real_route_refuses_at_source_observe_for_a_missing_source_root() -> Bool {
   refused_at(v: approval_broker_tree_install(
     owner: "gunbc" as NonEmptyStr,
@@ -143,20 +137,6 @@ test fn the_real_route_refuses_at_source_observe_for_a_missing_source_root() -> 
   ), at: TreeStepSourceObserve)
 }
 
-// THE PLANT'S POSITIVE CONTROL — AT THE SAME INTERFACE the negative control above tests: the source
-// observe step. It calls observe_tree_hashes (the exact function tree_install_in_realm runs for the
-// source observation) through the same real LocalShell route, with a source root that is PRESENT. The
-// root is the RELATIVE ".", i.e. the repository checkout the claim run itself executes from, whose
-// `dag` and `src/v2` are the run's own --source-root inputs — so it observes a tree the run already
-// requires, with no hand-prepared directory and no dependence on host state (it assumes the claim run's
-// working directory is the repository checkout root, the dir from which `dag` and `src/v2` resolve).
-// There the real find|sha256sum succeeds over a populated tree, so the observe step answers TreeObserved
-// with a NONEMPTY entry list — observed, no refusal (an empty observation would not satisfy the
-// installer's next step either). This is the discriminating partner of the refusing control ONE
-// INTERFACE OVER: same route, same observe step, the only difference is whether the source root resolves
-// to a tree — missing refuses (TreeObservationFailed), present observes (TreeObserved). It runs the
-// OBSERVE leg only (no elevated install, no sudo), so it executes in this sandbox next to the refusing
-// control, and the wet run dispatches only the local find.
 test fn the_real_route_observes_the_present_source_root_at_the_source_observe_interface() -> Bool {
   match observe_tree_hashes(
     root: ".",
@@ -179,8 +159,6 @@ test fn an_unbound_revision_refuses_before_any_observation() -> Bool {
   ), at: TreeStepRevision)
 }
 
-// A binary that cannot be hashed on either side is a disagreement (the real LocalShell sha256sum fails),
-// and the disagreement names the unobserved side.
 test fn a_binary_with_no_readable_hash_does_not_agree() -> Bool {
   match tree_binary_agreement(source_path: "/nonexistent-w6-source/a", installed_path: "/nonexistent-w6-base/a", transport: one_transport_route(transport: LocalShell)) {
     Sha256SideUnobserved { side: SourceSide, cause: _ } => true
@@ -258,20 +236,6 @@ test fn an_unobserved_side_disagrees_with_its_cause_preserved() -> Bool {
   }
 }
 
-// ==================== THE METADATA READ (S2) ====================
-// A content hash cannot see entry KINDS: find -type f skips links and directories, so a payload link
-// was invisible to both sides of tree_entries_agree. These claims witness the metadata read that
-// closes that hole: the parser of find's seven-field lines, the canonical text the readback compares,
-// the expectation that fixes kinds/targets/modes/ownership as receipted facts, and the argv rows that
-// copy a link AS a link. Supplied boundary values throughout -- no exec.
-
-
-// One file, one link with a stored target, one directory, and the starting point's OWN row (the
-// `%P` field empty) that must be excluded from entries and from the count guard alike.
-// ── S2: OBSERVED TREE METADATA ───────────────────────────────────────────────
-// One fixture carries the cases the carrier must distinguish: a regular file (empty target), a
-// symlink (stored target kept verbatim, never resolved), a directory, and a line naming the search
-// root ITSELF, which the parse refuses.
 
 data deploy_owner: NonEmptyStr = "gunbc"
 
@@ -281,12 +245,6 @@ fn metadata_entries() -> List<TreeMetadataEntry> {
   tree_metadata_entries_of_stdout(stdout: metadata_stdout, sub: "dag", starting_point_expected: true)
 }
 
-// Fixture-side mode spelling, through the SAME posix authority production uses; the all-false
-// fallback is visible test scaffolding, never a production default -- an unparseable fixture mode
-// shows up as a claim failure, not a silent pass.
-// Unwrap the expectation like production does; the Absent arm carries a visibly impossible
-// sentinel, so an unreadable shared-mode constant makes every claim that reads it FAIL loudly
-// rather than pass vacuously.
 fn expectation_of(sources: List<TreeMetadataEntry>) -> List<TreeMetadataEntry> {
   match tree_installed_expectation(entries: sources, owner: deploy_owner) {
     Present { value: xs } => xs
@@ -308,8 +266,6 @@ test fn metadata_parse_keeps_kinds_targets_and_rebases_onto_the_subdirectory() -
     && tree_metadata_entry_line(entry: es_skip_none_head(es)) == "dag/link|l|0777|gunbc|gunbc|/usr/bin/python3"
 }
 
-// THE FIRST PARSED ENTRY: an empty path is not a name find can print (the root line is refused),
-// so the empty-path sentinel below cannot collide with a real entry.
 fn es_head(es: List<TreeMetadataEntry>) -> TreeMetadataEntry {
   fold(es, init: TreeMetadataEntry { path: "", kind: TreeRegular, mode: fm(""), owner: PosixOwnerNames { user: "x" as NonEmptyStr, group: "x" as NonEmptyStr } }, f: (acc, e) => if acc.path == "" { e } else { acc })
 }
@@ -450,38 +406,6 @@ test fn the_two_new_steps_have_names() -> Bool {
     && tree_install_step_name(step: TreeStepMetadataReadback) == "metadata-readback"
 }
 
-// ── BUG 6 READING ────────────────────────────────────────────────────────────────────────────────
-// node://adhoc-3e6e9bfb-d59 (roadmap deploy-intent-owns-artifact-closure), red_control 1: "Two installs
-// of the same revision produce the same receipt digest."
-//
-// A tree install's receipt is tree_receipt_body over two digests: the content digest of the regular-file
-// lines (sha256sum of tree_hash_lines) and the content digest of the certified entry-metadata lines
-// (sha256sum of tree_metadata_lines). sha256sum is a pure function of its input string, so the receipt
-// reproduces between two installs of ONE tree EXACTLY when those two canonical line-spellings reproduce.
-//
-// BEFORE the fix the tree install emitted each line set in the order `find` happened to walk the tree, so
-// two installs of one tree could print two receipts (srv1 lab bug 6, 2026-11-04). host_effect_realize now
-// sorts BOTH line sets bytewise on tree_path_total_order, so the two installs of one tree -- here the same
-// file set and the same metadata supplied in two OPPOSITE find orders -- yield ONE byte-identical
-// installed-digest input, ONE metadata-digest input, and ONE receipt body. This is the reading, and it is
-// the bug 6 red control: it turns RED the moment the bytewise sort is removed, because the assertions
-// below that the emitted order is the sorted order (not the input order) then fail.
-//
-// THE READING (the node's handback artifact, stated hermetically). The install command is the one the
-// tree already exercises as real data -- find_tree_entry_metadata_command (asserted in
-// the_entry_metadata_command_carries_the_target_and_size_fields): `find <root> -xdev -printf
-// %P|%y|%m|%u|%g|%l|%s\n`. The candidate revision is threaded as a CommitSha into the two receipts below.
-//
-// This control does NOT claim to have installed anything on a host (that would be an observation this
-// hermetic witness never makes -- gunbc.design_argument::epistemic_humility). What it asserts is the
-// invariant that MAKES two installs of one revision reproducible: the receipt is a function of the
-// CANONICAL (sorted) line set, not of find's walk order. Two opposite-order finds of one tree
-// canonicalise to the same installed and metadata text, so any digest taken of that text -- and so the
-// receipt carrying it -- is identical between the installs. That is red_control 1's "same receipt digest".
-
-// One tree -- three files, one directory-less set -- observed in two opposite find orders. The metadata is
-// the SAME three entries in the SAME opposite orders; each file is a regular file at mode 0755 owned by
-// gunbc, so the only thing that differs between the two installs is the order `find` returned them.
 data bug6_files_first: List<TreeFileHash> = [
   TreeFileHash { path: "dag/gunbc/x.dag", hex: hex_a },
   TreeFileHash { path: "bin/gunbc", hex: hex_b },
@@ -492,8 +416,6 @@ data bug6_files_second: List<TreeFileHash> = [
   TreeFileHash { path: "bin/gunbc", hex: hex_b },
   TreeFileHash { path: "dag/gunbc/x.dag", hex: hex_a },
 ]
-// The metadata is the SAME three regular files (mode 0755, owner gunbc) in the two opposite find orders, using
-// this file's own fm() helper and PosixOwnerNames constructor (the same idiom the metadata controls above use).
 test fn two_installs_of_one_tree_reproduce_one_receipt_digest() -> Bool {
   let a = TreeMetadataEntry { path: "dag/gunbc/x.dag", kind: TreeRegular, mode: fm("755"), owner: PosixOwnerNames { user: "gunbc" as NonEmptyStr, group: "gunbc" as NonEmptyStr } }
   let b = TreeMetadataEntry { path: "bin/gunbc", kind: TreeRegular, mode: fm("755"), owner: PosixOwnerNames { user: "gunbc" as NonEmptyStr, group: "gunbc" as NonEmptyStr } }
@@ -502,19 +424,13 @@ test fn two_installs_of_one_tree_reproduce_one_receipt_digest() -> Bool {
   let installed_second = tree_hash_lines(entries: bug6_files_second)
   let metadata_first = tree_metadata_lines(entries: [a, b, c])
   let metadata_second = tree_metadata_lines(entries: [c, b, a])
-  // One candidate revision, threaded into both receipts (the node's branch base). The receipt digest is a
-  // deterministic function of the canonical line text; here the canonical text stands in for that digest so
-  // that text equality ==> receipt equality is the exact thing under claim.
   let revision = RevisionBoundAtEmission { revision: "6f3cc6b38c2" as CommitSha }
   let receipt_first = tree_receipt_body(revision: revision, installed_digest: installed_first, metadata_digest: metadata_first)
   let receipt_second = tree_receipt_body(revision: revision, installed_digest: installed_second, metadata_digest: metadata_second)
-  // The canonical (sorted) line sets are equal across the two finds, so the receipts are one text.
   installed_first == installed_second
     && metadata_first == metadata_second
     && receipt_first == receipt_second
     && string_contains(s: receipt_first, pattern: "candidate_revision=6f3cc6b38c2")
-    // ...and the emitted order is the sorted order, NOT either observed order: bin/gunbc (hex_b) leads the
-    // hashed lines and "bin/gunbc|" leads the metadata, though neither install saw it first.
     && string_contains(s: installed_first, pattern: join([hex_b, "  bin/gunbc\n"], ""))
     && string_contains(s: metadata_first, pattern: "bin/gunbc|")
     && substring(s: installed_first, start: 0, end: 2) == "bb"
@@ -522,22 +438,6 @@ test fn two_installs_of_one_tree_reproduce_one_receipt_digest() -> Bool {
     && substring(s: metadata_first, start: 0, end: 3) == "bin"
     && substring(s: metadata_second, start: 0, end: 3) == "bin"
 }
-
-// ===========================================================================
-// LOCUS-ROOT READBACK EXTENSION: the gaps closed by the extended observation
-// ===========================================================================
-// Claims:
-//   1. A same-byte executable at the wrong mode (0644 instead of 0755) is caught
-//      as a disagreement in the merged expected/observed comparison, even though
-//      the content hash agrees (the gap was: executables were only hash-compared).
-//   2. A wrong-mode subtree root (e.g. "dag" at 0777 instead of 0755) is caught,
-//      which today's readback does not observe (the walk starts inside dag/, not at it).
-//   3. Extras at the locus root are tolerated. Decision: the tree install's readback
-//      establishes only what the tree install writes. Files placed by other deploy
-//      legs (firecracker, images/, .gunbc-vmm-receipt, device-crypto-deployed-digest.env)
-//      run AFTER the tree install and persist across reruns. Refusing them would brick
-//      a working redeploy. The containment check verifies expected entries exist with
-//      correct metadata while tolerating non-tree-install entries.
 
 fn gnbc() -> PosixOwnerNames {
   PosixOwnerNames { user: "gunbc" as NonEmptyStr, group: "gunbc" as NonEmptyStr }
@@ -551,8 +451,6 @@ fn is_regular(kind: TreeEntryKind) -> Bool {
   match kind { TreeRegular {} => true _ => false }
 }
 
-// THE EXPECTATION BUILDS executable entries at install_executable_shared_mode (0755)
-// and directory entries at install_d_shared_mode for the subtree roots.
 test fn locus_children_expectation_names_executables_at_exe_mode() -> Bool {
   let subs = ["dag", "src/v2"]
   let execs = ["gunbc", "gunbc-helper"]
@@ -568,23 +466,6 @@ test fn locus_children_expectation_names_executables_at_exe_mode() -> Bool {
 }
 
 
-// ===========================================================================
-// LOCUS-ROOT READBACK: the per-locus partition, exercised through the one
-// production agreement authority (tree_locus_agreement), never a copy.
-// ===========================================================================
-// The four METADATA-NEGATIVE controls (executable mode, executable owner, subtree-root mode, spine mode)
-// each (1) build their expectation from the PRODUCTION builders, (2) start from a COMPLETE fixture that
-// AGREES and assert that agreement FIRST, then (3) perturb exactly ONE property and require the
-// disagreement to name the intended PATH (the metadata line is `path|kind|mode|user|group`, so the path
-// pins the row). The partition/roster controls do NOT each carry their own baseline-first step: they assert
-// a named refusal (or a required-entry absence) directly, and their positive baseline is the separate
-// broker_complete_fixture_agrees / microvm_footprint_tolerates_its_members control that establishes the
-// un-perturbed agreement those refusals are a deviation from.
-// The broker roster is the production approval_broker_release_locus_executables
-// (gunbc + approval_device_crypto_serve); approval_device_crypto_serve is installer-owned
-// and REQUIRED, not an extra. The only broker sibling-writer exception is the device-crypto
-// env file; the helper locus gets only the receipt.
-
 fn root_owner() -> PosixOwnerNames {
   PosixOwnerNames { user: "root" as NonEmptyStr, group: "root" as NonEmptyStr }
 }
@@ -593,13 +474,10 @@ fn rentry(path: String, kind: TreeEntryKind, mode: String, owner: PosixOwnerName
   TreeMetadataEntry { path: path, kind: kind, mode: fm(mode), owner: owner }
 }
 
-// The broker spine + locus these controls reason about.
 data ctl_spine: List<String> = ["/opt/gunbc", "/opt/gunbc/releases"]
 data ctl_locus: String = "/opt/gunbc/releases/abc123"
 data broker_execs: List<String> = approval_broker_release_locus_executables
 
-// THE COMPLETE, AGREEING BROKER LOCUS-CHILDREN OBSERVATION: subtree roots dag + src, the src/v2 walk
-// root, both production executables at 0755, the receipt, and the sibling-writer env file.
 fn broker_complete_children(owner: PosixOwnerNames) -> List<TreeMetadataEntry> {
   [
     rentry("dag", TreeDirectory, "755", owner),
@@ -620,7 +498,6 @@ fn broker_complete_spine(owner: PosixOwnerNames) -> List<TreeMetadataEntry> {
   ]
 }
 
-// Run the one authority over a broker scenario; returns the agreement reason (Absent == agreed).
 fn broker_agree(
   children_observed: List<TreeMetadataEntry>,
   spine_observed: List<TreeMetadataEntry>,
@@ -650,8 +527,6 @@ fn broker_agree(
   }
 }
 
-// CONTROL: the complete broker locus AGREES (no false refusal of the receipt or the env file), so
-// every red control below is attributable to the single perturbation it makes.
 test fn broker_complete_fixture_agrees() -> Bool {
   match broker_agree(
     children_observed: broker_complete_children(owner: gnbc()),
@@ -664,7 +539,6 @@ test fn broker_complete_fixture_agrees() -> Bool {
   }
 }
 
-// RED CONTROL: same-byte executable at the WRONG MODE (gunbc 0755 -> 0644). Names the gunbc path row.
 test fn executable_at_wrong_mode_disagrees() -> Bool {
   let owner = gnbc()
   match broker_agree(children_observed: broker_complete_children(owner: owner), spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: approval_broker_sibling_writer_footprint()) {
@@ -686,7 +560,6 @@ test fn executable_at_wrong_mode_disagrees() -> Bool {
   }
 }
 
-// RED CONTROL: same-byte executable at the correct mode but WRONG OWNER (gunbc -> root). Names the row.
 test fn executable_at_wrong_owner_disagrees() -> Bool {
   let owner = gnbc()
   match broker_agree(children_observed: broker_complete_children(owner: owner), spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: approval_broker_sibling_writer_footprint()) {
@@ -708,7 +581,6 @@ test fn executable_at_wrong_owner_disagrees() -> Bool {
   }
 }
 
-// RED CONTROL: the subtree root `dag` at 0777. Names the dag directory row.
 test fn subtree_root_wrong_mode_disagrees() -> Bool {
   let owner = gnbc()
   match broker_agree(children_observed: broker_complete_children(owner: owner), spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: approval_broker_sibling_writer_footprint()) {
@@ -730,7 +602,6 @@ test fn subtree_root_wrong_mode_disagrees() -> Bool {
   }
 }
 
-// RED CONTROL: a spine directory (/opt/gunbc) at 0777. Names the spine directory row.
 test fn spine_wrong_mode_disagrees() -> Bool {
   let owner = gnbc()
   match broker_agree(children_observed: broker_complete_children(owner: owner), spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: approval_broker_sibling_writer_footprint()) {
@@ -748,8 +619,6 @@ test fn spine_wrong_mode_disagrees() -> Bool {
   }
 }
 
-// PARTITION: an arbitrary file at the locus root that no writer of this locus declared is REFUSED by
-// name -- not silently dropped. The complete fixture agreed, so this refusal is solely the rogue file.
 test fn unexpected_file_at_locus_root_is_refused() -> Bool {
   let owner = gnbc()
   let with_rogue = concat(broker_complete_children(owner: owner), [rentry("rogue", TreeRegular, "755", root_owner())])
@@ -759,8 +628,6 @@ test fn unexpected_file_at_locus_root_is_refused() -> Bool {
   }
 }
 
-// PARTITION: a stray sibling of the src/v2 walk root (src/extra) is REFUSED, not tolerated, even though
-// the walk parent's listing is folded into the same observation.
 test fn stray_file_under_walk_parent_is_refused() -> Bool {
   let owner = gnbc()
   let with_stray = concat(broker_complete_children(owner: owner), [rentry("src/extra", TreeRegular, "644", owner)])
@@ -770,7 +637,6 @@ test fn stray_file_under_walk_parent_is_refused() -> Bool {
   }
 }
 
-// PARTITION: the installer's own receipt is permitted and never required (absent on a first install).
 test fn receipt_absent_still_agrees_and_present_tolerated() -> Bool {
   let owner = gnbc()
   let without_receipt = [
@@ -787,10 +653,6 @@ test fn receipt_absent_still_agrees_and_present_tolerated() -> Bool {
   }
 }
 
-// PARTITION + PER-LOCUS AUTHORITY: the device-crypto env file is tolerated ONLY because the broker
-// footprint declares it. Feed the SAME observation to a locus given the EMPTY footprint (a helper
-// locus gets only the receipt) and the very same env file is refused by name -- broker exceptions do
-// not authorize a name in the helper locus.
 test fn sibling_footprint_authorizes_its_own_locus_only() -> Bool {
   let owner = gnbc()
   match broker_agree(children_observed: broker_complete_children(owner: owner), spine_observed: broker_complete_spine(owner: owner), owner: owner, permitted: approval_broker_sibling_writer_footprint()) {
@@ -803,9 +665,6 @@ test fn sibling_footprint_authorizes_its_own_locus_only() -> Bool {
   }
 }
 
-// THE MICROVM LOCUS: its declared sibling footprint (vmm receipt, images/, firecracker, jailer, the
-// two workspace-commissioning members) is tolerated, root-owned, and the agreement still holds. This is
-// the real srv1 microvm root listing, fed through the one authority.
 test fn microvm_footprint_tolerates_its_members() -> Bool {
   let owner = root_owner()
   let observed = [
@@ -847,8 +706,6 @@ test fn microvm_footprint_tolerates_its_members() -> Bool {
   }
 }
 
-// THE SAME microvm members are REFUSED at a locus that is not given the microvm footprint (a broker or
-// helper locus), proving the footprints are per-locus and never a shared basename list.
 test fn microvm_members_refused_where_not_declared() -> Bool {
   let owner = root_owner()
   let observed = [
@@ -884,8 +741,6 @@ test fn microvm_members_refused_where_not_declared() -> Bool {
   }
 }
 
-// THE PRODUCTION ROSTER: approval_device_crypto_serve is installer-owned and REQUIRED -- its absence is
-// a missing entry (refused), not a tolerated extra. This is the point the earlier witness got wrong.
 test fn roster_executable_absent_is_refused() -> Bool {
   let owner = gnbc()
   let without_serve = [
@@ -902,16 +757,12 @@ test fn roster_executable_absent_is_refused() -> Bool {
   }
 }
 
-// THE PRODUCTION ROSTER, positive: with both executables present the broker locus agrees (asserts the
-// roster is exactly [gunbc, approval_device_crypto_serve] and both are checked).
 test fn roster_has_two_executables() -> Bool {
   count(broker_execs) == 2
     && any(broker_execs, e => e == gunbc_release_bin_name)
     && any(broker_execs, e => e == approval_device_crypto_serve_release_bin_name)
 }
 
-// THE WIRE FORMAT: real `find -printf '%P|%y|%m|%u|%g|%l|%s'` output for the locus root, fed through the
-// production collector (tree_metadata_entries_of_stdout) into the one authority, agrees. No exec.
 test fn captured_find_wire_output_flows_through_the_authority() -> Bool {
   let owner = gnbc()
   let wire = "dag|d|755|gunbc|gunbc||4096\nsrc|d|755|gunbc|gunbc||4096\nsrc/v2|d|755|gunbc|gunbc||4096\ngunbc|f|755|gunbc|gunbc||2048\napproval_device_crypto_serve|f|755|gunbc|gunbc||2048\n.gunbc-tree-receipt|f|644|gunbc|gunbc||256\ndevice-crypto-deployed-digest.env|f|644|gunbc|gunbc||64\n"
@@ -942,8 +793,6 @@ test fn captured_find_wire_output_flows_through_the_authority() -> Bool {
   }
 }
 
-// THE PARTITION ITSELF, named and consumed: tree_locus_children_partition keeps expected + permitted and
-// refuses the unexpected, returning the kept set and the refusal in one decision.
 test fn partition_classifies_expected_permitted_and_unexpected() -> Bool {
   let owner = gnbc()
   match tree_locus_children_expectation_owned(subdirs: release_locus_tree_subdirs, executables: broker_execs, owner: owner) {
@@ -965,12 +814,10 @@ test fn partition_classifies_expected_permitted_and_unexpected() -> Bool {
   }
 }
 
-// THE WALK PARENTS for the fixed release_locus_tree_subdirs: "src" (parent of "src/v2"), nothing for "dag".
 test fn walk_parents_of_the_installed_subs_is_src() -> Bool {
   tree_walk_parents(subs: release_locus_tree_subdirs) == ["src"]
 }
 
-// THE SELF-METADATA PARSER reuses the one seven-field grammar; the queried path in %p must match.
 test fn self_metadata_parses_directory_and_rejects_mismatch() -> Bool {
   match tree_self_metadata_entry_of_stdout(stdout: "/opt/gunbc|d|755|gunbc|gunbc||4096\n", path: "/opt/gunbc") {
     Absent => false
@@ -980,12 +827,6 @@ test fn self_metadata_parses_directory_and_rejects_mismatch() -> Bool {
     && match tree_self_metadata_entry_of_stdout(stdout: "", path: "/x") { Absent => true _ => false }
 }
 
-// THE NEW FIND BUILDERS: the direct-children and self-metadata walks the readback runs are the real
-// `find` argv, one maxdepth-1 walk and one maxdepth-0 stat, both under the shared seven-field printf
-// the parser (tree_metadata_entries_of_stdout / tree_self_metadata_entry_of_stdout) consumes. These
-// are the read-only observation commands the production readback dispatches (extdeps/tools/findutils,
-// registered in extdeps/exec/command.dag); on a live locus they run over the read-only route -- no
-// sudo -- exactly as find_tree_entry_metadata_command already does in the claim above.
 test fn direct_children_and_self_find_builders_are_readonly_find_argv() -> Bool {
   let dc = find_direct_children_metadata_command(root: "/locus")
   let dcn = find_direct_children_count_command(root: "/locus")
@@ -1003,32 +844,14 @@ test fn direct_children_and_self_find_builders_are_readonly_find_argv() -> Bool 
     && find_self_metadata_printf == "%p|%y|%m|%u|%g|%l|%s\\n"
 }
 
-// THE SELF PRINTER REBASES ON %p (the queried path), the DIRECT-CHILDREN PRINTER ON %P (path under the
-// root): the two walks differ exactly in that field, and the self parser requires the %p line to carry
-// the queried path -- so a self walk cannot be answered by a %P-style line.
 test fn self_printer_carries_queried_path_and_rebases_on_percent_p() -> Bool {
   find_self_metadata_printf == "%p|%y|%m|%u|%g|%l|%s\\n"
     && match tree_self_metadata_entry_of_stdout(stdout: "/locus/sub|f|755|root|root||12\n", path: "/locus/sub") {
       Present { value: e } => e.path == "/locus/sub" && file_mode_octal(mode: e.mode) == "0755"
       Absent => false
     }
-    // a %P-style line (empty path) is refused by the self parser, not silently accepted
     && match tree_self_metadata_entry_of_stdout(stdout: "|f|755|root|root||12\n", path: "/locus/sub") { Absent => true _ => false }
 }
-
-// ===========================================================================
-// CAPTURED SRV1 LIVE-LOCUS LISTINGS (read-only capture on srv1 2026-11-23 ~13:2xZ, via sudo find, the
-// builders' printf formats verbatim -- the children listings AND the -maxdepth 0 self rows are real
-// captured output; the children listings are the -mindepth 1 form production now collects, paired with a
-// matching `-printf .` dot string). Each listing is fed through the PRODUCTION checked collector
-// (tree_metadata_entries_of_stdout_checked) and the PRODUCTION self-parser (tree_self_metadata_entry_of_stdout) into the ONE agreement authority
-// (tree_locus_agreement), with each locus's PRODUCTION roster, footprint and owner. These are the live loci
-// a redeploy at the same SHA would re-read -- so AGREE is the false-refuse guard (gap 3), and the executable
-// / spine / subtree-root rows are gap 1/2 on real data. The source-tree comparison (source_*) is left empty:
-// these captures cover the LOCUS-ROOT observation the readback was missing (gaps 1-3), not the recursive
-// content readback that already runs. The starting-point row find prints with an EMPTY %P ("|d|...") is
-// present verbatim in every children listing and is skipped by rule (see the claim at the end).
-// ===========================================================================
 
 data srv1_broker_base: String = "/opt/gunbc/approval-broker"
 data srv1_broker_releases: String = "/opt/gunbc/approval-broker/releases"
@@ -1039,12 +862,6 @@ data srv1_microvm_locus: String = "/opt/gunbc/microvm-controller/releases/e1f753
 data srv1_helper_base: String = "/opt/gunbc/approval-broker-helpers"
 data srv1_helper_locus: String = "/opt/gunbc/approval-broker-helpers/66474e06a94499cd062e10290826cccb5a18b70a"
 
-// children listings, as PRODUCTION collects them: a FRESH read-only srv1 capture (this review round)
-// taken with the exact `find <root> -mindepth 1 -maxdepth 1 -xdev -printf '%P|%y|%m|%u|%g|%l|%s\n'`
-// argv plus the matching `-printf .` dot count. Under -mindepth 1 find does NOT print the starting point,
-// so the child listing carries no empty-%P row to skip. The `_dots` fixtures are the captured dot strings
-// (one dot per entry); the collector refuses unless the dot count equals the number of printed rows. These
-// are real srv1 output verbatim; a listing whose dots and rows disagree is a framing attack and is refused.
 data srv1_broker_children: String = "approval_device_crypto_serve|f|755|briansrls|briansrls||3537656\ndag|d|755|briansrls|briansrls||4096\ndevice-crypto-deployed-digest.env|f|644|briansrls|briansrls||101\ngunbc|f|755|briansrls|briansrls||40996456\n.gunbc-tree-receipt|f|644|briansrls|briansrls||223\nsrc|d|755|briansrls|briansrls||4096\n"
 data srv1_broker_children_dots: String = "......"
 data srv1_broker_src_children: String = "v2|d|755|briansrls|briansrls||4096\n"
@@ -1058,7 +875,6 @@ data srv1_helper_children_dots: String = "...."
 data srv1_helper_src_children: String = "v2|d|755|root|root||4096\n"
 data srv1_helper_src_children_dots: String = "."
 
-// REAL captured find -maxdepth 0 self rows for the production spine [base_root, releases_dir] + locus.
 data srv1_broker_base_self: String = "/opt/gunbc/approval-broker|d|755|briansrls|briansrls||4096"
 data srv1_broker_releases_self: String = "/opt/gunbc/approval-broker/releases|d|755|briansrls|briansrls||4096"
 data srv1_broker_locus_self: String = "/opt/gunbc/approval-broker/releases/7711690f3f55ae40d41fbee3fc856e13b65c3c95|d|755|briansrls|briansrls||4096"
@@ -1075,17 +891,10 @@ fn srv1_briansrls_owner() -> PosixOwnerNames {
   PosixOwnerNames { user: "briansrls" as NonEmptyStr, group: "briansrls" as NonEmptyStr }
 }
 
-// Parse one REAL captured self row through the production self parser (which insists %p == the queried path).
 fn srv1_self(path: String, row: String) -> Optional<TreeMetadataEntry> {
   tree_self_metadata_entry_of_stdout(stdout: join([row, "\n"], ""), path: path)
 }
 
-// Drive one locus through the ONE authority. The direct-children and walk-parent (src) listings go
-// through the PRODUCTION checked collector (tree_metadata_entries_of_stdout_checked) with their
-// independent dot count and starting_point_expected=false (production children use -mindepth 1, so a
-// malformed or forged row there refuses, exactly as the live readback). spine = production ancestor dirs;
-// spine_observed = the parsed captured self rows for those dirs + the locus. Returns the agreement reason
-// (Absent == agreed); a collector refusal is surfaced as the reason.
 fn srv1_agree(
   children: String,
   children_dots: String,
@@ -1130,9 +939,6 @@ fn srv1_agree(
   }
 }
 
-// THE SRV1 BROKER LOCUS AGREES: same-byte executables at 0755/briansrls, spine [approval-broker,
-// approval-broker/releases] + locus + subtree roots all at the shared mode, and its declared sibling
-// (device-crypto env) plus the receipt tolerated. A redeploy at this SHA would re-read exactly this.
 test fn srv1_broker_locus_agrees() -> Bool {
   let owner = srv1_briansrls_owner()
   match srv1_self(path: srv1_broker_base, row: srv1_broker_base_self) {
@@ -1155,8 +961,6 @@ test fn srv1_broker_locus_agrees() -> Bool {
   }
 }
 
-// THE SRV1 MICROVM LOCUS AGREES: all root-owned, with its declared sibling footprint (vmm receipt, images/,
-// firecracker, jailer, the two commissioning members) and the receipt tolerated.
 test fn srv1_microvm_locus_agrees() -> Bool {
   let owner = srv1_root_owner()
   match srv1_self(path: srv1_microvm_base, row: srv1_microvm_base_self) {
@@ -1179,8 +983,6 @@ test fn srv1_microvm_locus_agrees() -> Bool {
   }
 }
 
-// THE SRV1 HELPER LOCUS AGREES: given ONLY the receipt (permitted_extras = []); its listing holds only
-// dag, src, gunbc and the receipt. Its production spine is [approval-broker-helpers] + the locus.
 test fn srv1_helper_locus_agrees() -> Bool {
   let owner = srv1_root_owner()
   match srv1_self(path: srv1_helper_base, row: srv1_helper_base_self) {
@@ -1199,8 +1001,6 @@ test fn srv1_helper_locus_agrees() -> Bool {
   }
 }
 
-// THE FALSE-REFUSE GUARD, inverted: the SAME broker listing with ONE extra bare file under src/ (a stray
-// sibling of src/v2) REFUSES, naming the path -- a broker/microvm exception never authorizes it.
 test fn srv1_broker_extra_under_src_refuses_by_name() -> Bool {
   let owner = srv1_briansrls_owner()
   match srv1_self(path: srv1_broker_base, row: srv1_broker_base_self) {
@@ -1226,10 +1026,6 @@ test fn srv1_broker_extra_under_src_refuses_by_name() -> Bool {
   }
 }
 
-// B1 REFUSAL (root): a rogue child at the locus root whose NAME starts with "|" -- a line the delimiter
-// grammar cannot name. It is NOT the starting-point record (which is empty %P over exactly 7 fields), so it
-// reaches the validated collector, the printed/parsed counts disagree, and the OBSERVATION is REFUSED -- not
-// dropped. This is the exact false-pass the reviewer reproduced with `sudo find ... |rogue`.
 test fn pipe_named_root_child_refuses_the_observation() -> Bool {
   match tree_metadata_entries_of_stdout_checked(
     root: srv1_broker_locus,
@@ -1243,7 +1039,6 @@ test fn pipe_named_root_child_refuses_the_observation() -> Bool {
   }
 }
 
-// B1 REFUSAL (walk parent): the same, under the src walk parent -- "src/|extra" must not vanish.
 test fn pipe_named_walk_parent_child_refuses_the_observation() -> Bool {
   match tree_metadata_entries_of_stdout_checked(
     root: join([srv1_broker_locus, "/src"], ""),
@@ -1257,8 +1052,6 @@ test fn pipe_named_walk_parent_child_refuses_the_observation() -> Bool {
   }
 }
 
-// THE CLEAN LISTINGS VALIDATE (the guard is not a blanket failure): the real broker children and src
-// listings pass the collector+guard and yield exactly the expected real entries (starting point skipped).
 test fn clean_srv1_listings_pass_the_validated_collector() -> Bool {
   match tree_metadata_entries_of_stdout_checked(root: srv1_broker_locus, stdout: srv1_broker_children, dot_stdout: srv1_broker_children_dots, sub: "", starting_point_expected: false) {
     TreeMetadataObservationFailed { reason: _ } => false
@@ -1271,12 +1064,6 @@ test fn clean_srv1_listings_pass_the_validated_collector() -> Bool {
   }
 }
 
-// THE STARTING-POINT ROW, handled deliberately, and ONLY where it legitimately occurs: the FULL-subtree
-// walk (`find <root>`, starting_point_expected=true) prints the walk root itself as a row with an EMPTY %P
-// ("|d|..."). It is the ONLY "|"-leading row that is skipped -- by the narrow predicate (empty path over
-// exactly seven fields), NOT a broad "starts with |" filter. Here the 6 real broker children are parsed
-// WITH a prepended starting-point row: the starting row is skipped (6 survive, none with an empty path) and
-// a "|rogue" child is NOT a starting point (it must reach the collector and be refused).
 test fn starting_point_empty_percent_p_row_is_skipped_by_rule() -> Bool {
   let with_start = join(["|d|755|root|root||4096\n", srv1_broker_children], "")
   let parsed = tree_metadata_entries_of_stdout(stdout: with_start, sub: "", starting_point_expected: true)
@@ -1292,8 +1079,6 @@ test fn starting_point_empty_percent_p_row_is_skipped_by_rule() -> Bool {
     && !tree_metadata_line_is_starting_point(line: "|rogue|f|755|root|root||4096")
 }
 
-// THE WALK PARENTS PER SUB (closes the reviewer's not-checked item): tree_walk_parents yields the parent
-// directory for a multicomponent sub and NOTHING for a single-component sub, never the sub itself.
 test fn walk_parents_are_the_parent_of_multicomponent_subs_only() -> Bool {
   tree_walk_parents(subs: ["src/v2"]) == ["src"]
     && tree_walk_parents(subs: ["dag"]) == []
@@ -1302,19 +1087,6 @@ test fn walk_parents_are_the_parent_of_multicomponent_subs_only() -> Bool {
     && tree_walk_parents(subs: ["src/v2", "src/v2"]) == ["src"]
 }
 
-// ============================================================================================
-// P2 NEWLINE FRAMING — hermetic controls feeding captured output from REAL local `find` runs
-// through the PRODUCTION checked collector (not live find invocations in the claim host). Fixtures
-// are authentic `find <dir> -mindepth 1 -maxdepth 1 -xdev -printf
-// '%P|%y|%m|%u|%g|%l|%s\n'` stdout captured locally, with the matching `-printf .` dot string
-// from the independent count command. Names were created byte-exact with python3 (a file/dir
-// literally named LF; a file named `x|f|755|u|g||0<LF>foo`). None is elevation, none is srv1/srv2.
-// ============================================================================================
-
-// A FILE NAMED WITH A NEWLINE at the locus root: its record's embedded LF makes find print an
-// empty line plus an EMPTY-REL row "|f|644|node|node||1". With the skip rule removed (child listing,
-// starting_point_expected=false) that row is unnameable -> the naming guard refuses it by text, and
-// the row does NOT vanish (dots 5 == rows 5, so the framing guard agrees and naming still fires).
 data fr_root_nl_file: String = "\n|f|644|node|node||1\n.gunbc-tree-receipt|f|644|node|node||1\ndag|d|755|node|node||4096\ngunbc|f|755|node|node||1\nsrc|d|755|node|node||4096\n"
 test fn newline_named_file_at_root_refuses() -> Bool {
   match tree_metadata_entries_of_stdout_checked(root: srv1_broker_locus, stdout: fr_root_nl_file, dot_stdout: ".....", sub: "", starting_point_expected: false) {
@@ -1323,7 +1095,6 @@ test fn newline_named_file_at_root_refuses() -> Bool {
   }
 }
 
-// A DIRECTORY NAMED WITH A NEWLINE at the locus root: same mechanism, the injected row is "|d|...".
 data fr_root_nl_dir: String = "\n|d|755|node|node||4096\n.gunbc-tree-receipt|f|644|node|node||1\ndag|d|755|node|node||4096\ngunbc|f|755|node|node||1\nsrc|d|755|node|node||4096\n"
 test fn newline_named_directory_at_root_refuses() -> Bool {
   match tree_metadata_entries_of_stdout_checked(root: srv1_broker_locus, stdout: fr_root_nl_dir, dot_stdout: ".....", sub: "", starting_point_expected: false) {
@@ -1332,7 +1103,6 @@ test fn newline_named_directory_at_root_refuses() -> Bool {
   }
 }
 
-// A FILE NAMED WITH A NEWLINE under the src walk parent: the injected empty-rel row must refuse there too.
 data fr_src_nl_file: String = "v2|d|755|node|node||4096\n\n|f|644|node|node||1\n"
 test fn newline_named_file_under_src_refuses() -> Bool {
   match tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/src"], ""), stdout: fr_src_nl_file, dot_stdout: "..", sub: "src", starting_point_expected: false) {
@@ -1341,7 +1111,6 @@ test fn newline_named_file_under_src_refuses() -> Bool {
   }
 }
 
-// A DIRECTORY NAMED WITH A NEWLINE under the src walk parent.
 data fr_src_nl_dir: String = "v2|d|755|node|node||4096\n\n|d|755|node|node||4096\n"
 test fn newline_named_directory_under_src_refuses() -> Bool {
   match tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/src"], ""), stdout: fr_src_nl_dir, dot_stdout: "..", sub: "src", starting_point_expected: false) {
@@ -1350,9 +1119,6 @@ test fn newline_named_directory_under_src_refuses() -> Bool {
   }
 }
 
-// A CRAFTED NAME CONTAINING "|" AND A NEWLINE (`x|f|755|u|g||0<LF>foo`): find prints ONE dot for the
-// one entry but the LF splits its record into TWO well-formed rows -- a forged mode-755 owner-u/g file
-// "x" plus "foo". Both parse, so only the INDEPENDENT dot count (5 dots vs 6 rows) reveals the forgery.
 data fr_root_crafted: String = "x|f|755|u|g||0\nfoo|f|644|node|node||1\n.gunbc-tree-receipt|f|644|node|node||1\ndag|d|755|node|node||4096\ngunbc|f|755|node|node||1\nsrc|d|755|node|node||4096\n"
 test fn crafted_pipe_and_newline_name_refuses_by_framing() -> Bool {
   match tree_metadata_entries_of_stdout_checked(root: srv1_broker_locus, stdout: fr_root_crafted, dot_stdout: ".....", sub: "", starting_point_expected: false) {
@@ -1361,17 +1127,6 @@ test fn crafted_pipe_and_newline_name_refuses_by_framing() -> Bool {
   }
 }
 
-// ============================================================================================
-// P2 NEWLINE FRAMING (round 2) — the reviewer's reproduced cases, on REAL local `find` output
-// through the PRODUCTION checked collector. Fixtures are authentic `-mindepth 1 -maxdepth 1`
-// (children) and `-xdev` (full walk) stdout captured locally with byte-exact names (python3) and
-// the matching `-printf .` dot string.
-// ============================================================================================
-
-// A FILE NAMED "<LF>.gunbc-tree-receipt" at the locus root. Its record's leading LF makes find print
-// an empty fragment then ".gunbc-tree-receipt|f|644|node|node||223" -- the EXACT identity of the
-// permitted installer receipt. Filtering empty fragments before counting (the old collector) would
-// accept this undeclared file AS the receipt (3 rows == 3 dots). The empty-fragment guard refuses it.
 data fr_root_nl_receipt: String = "\n.gunbc-tree-receipt|f|644|node|node||223\ndag|d|755|node|node||4096\nsrc|d|755|node|node||4096\n"
 test fn newline_named_receipt_masquerade_refuses() -> Bool {
   match tree_metadata_entries_of_stdout_checked(root: srv1_broker_locus, stdout: fr_root_nl_receipt, dot_stdout: "...", sub: "", starting_point_expected: false) {
@@ -1380,11 +1135,6 @@ test fn newline_named_receipt_masquerade_refuses() -> Bool {
   }
 }
 
-// A DIRECTORY NAMED "<LF>" under dag/ on the FULL-WALK route. find prints the walk root ("|d|...") then,
-// for the LF-named directory, an empty fragment plus a SECOND "|d|755|node|node||4096" empty-%P row. The
-// old collector (skip every empty-%P row when a starting point is expected) swallowed it as another
-// starting point (3 rows == 3 dots). Now the empty-fragment guard refuses it AND the starting-point
-// invariant allows exactly one empty-%P row -- only the walk root, first row.
 data fr_dag_nl_dir: String = "|d|755|node|node||4096\na|f|755|node|node||1\n\n|d|755|node|node||4096\n"
 test fn full_walk_newline_named_directory_refuses() -> Bool {
   match tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: fr_dag_nl_dir, dot_stdout: "...", sub: "dag", starting_point_expected: true) {
@@ -1393,8 +1143,6 @@ test fn full_walk_newline_named_directory_refuses() -> Bool {
   }
 }
 
-// The clean full-walk positive, so the starting_point_expected=true path is exercised on a GOOD listing
-// too (walk root row skipped, one entry survives) -- proving the invariant is not a blanket refusal.
 data fr_dag_clean: String = "|d|755|node|node||4096\na|f|755|node|node||1\n"
 test fn clean_full_walk_with_starting_point_observes() -> Bool {
   match tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: fr_dag_clean, dot_stdout: "..", sub: "dag", starting_point_expected: true) {
@@ -1403,31 +1151,10 @@ test fn clean_full_walk_with_starting_point_observes() -> Bool {
   }
 }
 
-// ============================================================================================
-// THE TRAILING-LF CONVENTION -- #16927's false refusal, fleet-converge dashboard_deploy run 45286132235
-// on srv1 at execution revision 0f036da7. The empty-fragment control of tree_metadata_entries_of_stdout_checked
-// demanded the single empty fragment a listing ending in a LF leaves behind, but the transport hands these
-// functions the captured bytes AFTER the seed's shell capture trimmed their trailing whitespace
-// (src/v1/stage0/src/bounded_shell_host_drain.rs, retained_utf8_lossy_trimmed), so the listing the deploy
-// actually had -- the 9217-record `dag` full walk carried by that run's live-deploy-srv1-live-receipt
-// artifact -- arrived with NO trailing LF and 0 empty fragments, and every real srv1 deploy refused at it.
-// The fixtures below are CUT FROM THAT REFUSED LISTING (its 9 leading records: walk-root row plus 8
-// records, with the owners, modes and byte sizes that run recorded), so the admitted case is the deploy's
-// own listing and not a synthetic look-alike. The dot string is the matching `-printf .` enumeration:
-// 9 entries -> 9 dots. Both conventions are then refused or admitted for the SAME reason they were before
-// -- control (2) counts the records the same flag names, control (3) and the entry grammar are untouched.
-// ============================================================================================
-
-// THE DEPLOY'S OWN LISTING as the transport delivered it: well-formed, no trailing LF, no empty fragment.
 data dag_walk_records_no_trailing_lf: String = "|d|755|ghrunner|ghrunner||4096\nproduct|d|755|ghrunner|ghrunner||4096\nproduct/breakout_leg_programming.dag|f|644|ghrunner|ghrunner||13086\nproduct/data_category.dag|f|644|ghrunner|ghrunner||6507\nproduct/host_health.dag|f|644|ghrunner|ghrunner||38009\nproduct/acoustic_ceiling.dag|f|644|ghrunner|ghrunner||9309\nproduct/fabric|d|755|ghrunner|ghrunner||4096\nproduct/fabric/flex_vast_template_control.dag|f|644|ghrunner|ghrunner||8766\nproduct/fabric/flex_vast_shadow.dag|f|644|ghrunner|ghrunner||45101"
 data dag_walk_record_dots: String = "........."
-// THE SAME BYTES as `find` writes them, with the record separator after the last record kept. Derived from
-// the fixture above so the two conventions cannot drift into two different listings.
 data dag_walk_records_trailing_lf: String = join([dag_walk_records_no_trailing_lf, "\n"], "")
 
-// RED ON MAIN, GREEN WITH THE FIX: the deploy's own listing is admitted. Main refused it for "0 empty line
-// fragments but only the single trailing one ... is legal" -- the LF it demanded had been trimmed off the
-// capture before this `.dag` ever saw it.
 test fn dag_walk_listing_without_final_lf_is_admitted() -> Bool {
   match tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_records_no_trailing_lf, dot_stdout: dag_walk_record_dots, sub: "dag", starting_point_expected: true) {
     TreeMetadataObservationFailed { reason: _ } => false
@@ -1435,8 +1162,6 @@ test fn dag_walk_listing_without_final_lf_is_admitted() -> Bool {
   }
 }
 
-// ADMITTED AT BOTH REVISIONS: the convention the collector assumed still works, so this is a convention
-// fix and not a swap of which well-formed listing gets refused.
 test fn dag_walk_listing_with_final_lf_is_admitted() -> Bool {
   match tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_records_trailing_lf, dot_stdout: dag_walk_record_dots, sub: "dag", starting_point_expected: true) {
     TreeMetadataObservationFailed { reason: _ } => false
@@ -1444,8 +1169,6 @@ test fn dag_walk_listing_with_final_lf_is_admitted() -> Bool {
   }
 }
 
-// THE CONVENTION CHOICE CANNOT CHANGE WHAT THE LISTING SAYS: the same 8 entries under either trailing
-// convention, which is exactly what deriving `trailing_lf` from the bytes -- and nothing else -- buys.
 test fn dag_walk_both_conventions_agree_on_the_entries() -> Bool {
   match tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_records_no_trailing_lf, dot_stdout: dag_walk_record_dots, sub: "dag", starting_point_expected: true) {
     TreeMetadataObservationFailed { reason: _ } => false
@@ -1457,16 +1180,8 @@ test fn dag_walk_both_conventions_agree_on_the_entries() -> Bool {
   }
 }
 
-// REFUSED AT BOTH -- the find-raw shape of a record whose NAME ENDS IN A LF: the name's own LF and then the
-// record separator put TWO LFs at the end, so the last fragment is a SECOND empty one. Control (1) is what
-// refuses it, at the head and on main alike (two empty fragments is neither convention's legal tail).
 data dag_walk_last_name_ends_in_lf: String = join([dag_walk_records_no_trailing_lf, "\n\n"], "")
 
-// REFUSED AT BOTH -- the SAME forgery in the shape the transport actually delivers: `trim_end` ate the record
-// separator, so the trailing LF of the name `evil<LF>` now sits MID-listing and the listing has no empty
-// fragment at all. Control (1) is satisfied, and the entry's own dot is the only thing that does not line up:
-// 11 records against 10 dots. At the head it is control (2), the independent dot enumeration, that refuses;
-// on main the empty-fragment control fires first, which is why the provenance claim is a head-side assertion.
 data dag_walk_last_name_ends_in_lf_trimmed: String = join([dag_walk_records_no_trailing_lf, "\nproduct/fabric/evil\n|f|644|ghrunner|ghrunner||42"], "")
 data dag_walk_last_name_ends_in_lf_trimmed_dots: String = ".........."
 test fn dag_walk_last_record_name_ending_in_lf_trimmed_refuses() -> Bool {
@@ -1496,11 +1211,6 @@ test fn dag_walk_last_record_name_ending_in_lf_refuses_on_the_empty_fragment_con
   }
 }
 
-// REFUSED AT BOTH, by CONTROL (3) at the head -- A SECOND EMPTY-%P ROW: a forged row claiming the walk root
-// a second time, which the collector before #16927 swallowed as "another starting point". The listing
-// arrives trimmed (no trailing LF), so control (1) is satisfied, the dots line up, and the starting-point
-// invariant is what refuses -- control (3), untouched by this PR. On main the empty-fragment control fires
-// first, so the provenance claim is a head-side assertion.
 data dag_walk_second_empty_rel_row: String = join([dag_walk_records_no_trailing_lf, "\n|d|755|ghrunner|ghrunner||4096"], "")
 data dag_walk_second_empty_rel_row_dots: String = ".........."
 test fn dag_walk_second_empty_relative_path_row_refuses() -> Bool {
@@ -1517,12 +1227,6 @@ test fn dag_walk_second_empty_relative_path_row_refuses_on_the_starting_point_co
   }
 }
 
-// REFUSED AT BOTH, by CONTROL (2) at the head -- A NAME EMBEDDING A NEWLINE
-// (`product/fabric/evil|f|644|ghrunner|ghrunner||42<LF>.gunbc-tree-receipt`): find prints ONE dot for the
-// ONE entry and the LF splits its record into TWO well-formed rows -- a forged file and a second
-// receipt-shaped row. Both parse, so only the INDEPENDENT dot count reveals it: 11 records, 10 dots.
-// Refused at both revisions; at the head the reason names the dot enumeration, since the empty-fragment
-// control no longer fires first.
 data dag_walk_crafted_pipe_and_newline_name: String = join([dag_walk_records_no_trailing_lf, "\nproduct/fabric/evil|f|644|ghrunner|ghrunner||42\n.gunbc-tree-receipt|f|644|ghrunner|ghrunner||142"], "")
 data dag_walk_crafted_dots: String = ".........."
 test fn dag_walk_crafted_pipe_and_newline_name_refuses() -> Bool {
@@ -1539,14 +1243,6 @@ test fn dag_walk_crafted_pipe_and_newline_name_refuses_on_the_dot_control() -> B
   }
 }
 
-// STRICTNESS PROOF -- MAIN ADMITS, HEAD REFUSES. A child named "<LF>.gunbc-tree-receipt" in a TRIMMED
-// listing: the entry really exists, so the enumeration counts it (10 dots), and its record's leading LF
-// leaves ONE empty fragment. Under the no-trailing-LF convention NO fragment is empty, so the head refuses
-// it. MAIN ADMITS IT: its unconditional `empty_frags == 1` took the FORGED fragment for the trailing LF it
-// assumed, and its unconditional `lf_bytes = count(fragments) - 1` handed control (2) a record count that
-// the injected LF had already offset -- the LF that was meant to be caught restored the count the dot
-// check expected. A guard that looked strict was not, and only in the one shape production produces. This
-// is the claim that answers a reviewer who reads "we stopped demanding a trailing LF" as a loosening.
 data dag_walk_leading_newline_named_child: String = join([dag_walk_records_no_trailing_lf, "\n\n.gunbc-tree-receipt|f|644|ghrunner|ghrunner||142"], "")
 test fn dag_walk_leading_newline_named_child_refuses() -> Bool {
   match tree_metadata_entries_of_stdout_checked(root: join([srv1_broker_locus, "/dag"], ""), stdout: dag_walk_leading_newline_named_child, dot_stdout: dag_walk_crafted_dots, sub: "dag", starting_point_expected: true) {

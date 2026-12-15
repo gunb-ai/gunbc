@@ -112,12 +112,6 @@ import std.dissolution { unbound_dissolution }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// First executable SelectedWitnessPlan slice: meet, join, and complement are emitted into one
-// content-addressed Rust artifact. Its generated main invokes all three functions and one
-// run_emit_host_cached call launches one process for the whole selected population. The
-// interpreter runs beside both the correct bundle and the deliberately all-wrong bundle; verdict
-// equality admits failure==failure as the family's live discriminating RED. A second host
-// invocation proves compile_skipped=true against the same content address.
 data selected_logic_bundle_cache_root: String = emit_on_demand_family_cache_root(
   family: "selected_witness_bundle_logic"
 )
@@ -670,8 +664,6 @@ test fn native_selected_witness_bundle_primary_native_verdicts_holds() -> Bool {
     && native.complement == SelectedWitnessPassed
 }
 
-// Shared evidence logic, deliberately an ordinary fn: the native transition receipt cites
-// this and must resolve it without a test-to-test reference.
 fn selected_logic_cutover_evidence_holds() -> Bool {
   let plan = selected_logic_primary_plan()
   family_has_discriminating_red(

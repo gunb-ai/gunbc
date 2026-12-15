@@ -18,48 +18,10 @@ import gunbc.fabric.fabric_witness_run { VerifiedGitCommitTree }
 import std.decimal { decimal_digits_only }
 import gunbc.target_invocation { ClaimRouteVerdict, ClaimHeld, ClaimDidNotHold, ClaimUnobserved, claim_route_verdict_exit, claim_route_verdict_of_exit }
 
-// THE CLAIM-SET RESULTS FRAME: WHAT A REVISION JOB'S GUEST HANDS BACK, AND HOW THE HOST READS IT.
-//
-// The guest is the job's executor and the host trusts nothing it writes. So the results drive is
-// NEVER a filesystem the host mounts (a guest-crafted filesystem image is kernel attack surface):
-// it is one fixed-size file the host staged zeroed for this attempt, attached to the guest as a raw
-// block device, and read back after the VMM exits as ONE framed text stream:
-//
-//   GUNBC-CLAIMSET-RESULTS 1\n                       magic and version
-//   claims <n>\n                                     the declared length, in records
-//   claim <label> <exit> <commit-hex> <tree-hex>\n   n records, one per claim
-//   digest <outputs digest>\n                        claim_set_outputs_digest over the n records
-//   NUL ... NUL                                      the untouched remainder of the zeroed drive
-//
-// Every framing fault refuses as a typed ClaimSetResultsUndecodable: the attempt stays unreceipted
-// and visible, never a synthesized receipt or an empty digest. The drive is zeroed by the host for
-// each attempt, so an earlier attempt's bytes cannot decode as this one's. A drive whose readback
-// is not exactly the staged size refuses before it is interpreted (oversize is refused, never
-// truncated), and so does text after the frame that is not the zeroed remainder.
-//
-// THE DIGEST IS RECOMPUTED, NOT TRUSTED. The guest's digest line is a framing check -- a frame whose
-// stated digest disagrees with its own records is torn or forged and refuses -- and the receipt's
-// outputs digest is the host's own fold over the records it read (claim_set_outputs_digest), in the
-// Work's declared claim order. Hash family: std.content_hash's structural FNV-1a-64, tagged and
-// folded with content_hash_combine_structural, the corpus's idiom for an ordered sequence.
-//
-// THE RESULTS NAME THEIR TREE. Each record carries the commit and tree the guest verified before it
-// ran anything, and admission refuses a record whose commit or tree is not the job's admitted
-// revision: a result about another tree is not a result about this job.
-//
-// CONSUMED, AND WHAT REMAINS (gunbc.design_argument::consumption). The writer-to-reader join is executed: the guest's frame
-// writer (gunbc.runner.runner_claim_set_guest write_claim_set_frame) writes a zeroed device and this
-// decoder admits it by real execution (test.claim.runner.runner_claim_set_guest_wet_witness). What
-// remains is the full guest run -- the unit installed in an image, launched, running the claims --
-// whose TRIGGER is S4b-3's stand-in inhabitance claim, in which the revision-job guest unit runs claim_set_guest_main over staged inputs and the controller settles the receipt.
-
 data claim_set_results_magic_line: String = "GUNBC-CLAIMSET-RESULTS 1"
 
 data claim_set_results_digest_tag: NonEmptyStr = "gunbc.claim-set-results.v1"
 
-// A RESULT RECORD, AS THE GUEST WROTE IT. The guest writes the claim's own `gunbc test` exit; the
-// record holds the claim's verdict (gunbc.target_invocation ClaimRouteVerdict), so only held, did not
-// hold and unobserved are constructible and a record cannot carry any other value.
 type ClaimSetResult {
   label: NonEmptyStr
   verdict: ClaimRouteVerdict
@@ -69,16 +31,12 @@ type ClaimSetResult {
 
 type ClaimSetResultsUndecodable
   = ResultsDriveSizeMismatch { staged: ByteSize, observed: ByteSize }
-  // The drive's size or text could not be read at all: not a size, so not a mismatch.
   | ResultsDriveUnobserved { detail: String }
   | ResultsDriveUnwritten
   | ResultsMagicMismatch
   | ResultsCountMissing
   | ResultsCountMalformed { line: String }
   | ResultsRecordMalformed { index: Int, line: String }
-  // A well-formed record whose exit is not a `gunbc test` standing (0 held, 1 did not hold, 2 no
-  // observation). The host trusts nothing the guest writes, so an exit outside that closed set is a
-  // refusal here and never reaches the standing, where it could be mistaken for a pass.
   | ResultsExitNotAStanding { index: Int, exit: Int }
   | ResultsTruncated { declared: Int, present: Int }
   | ResultsDigestMissing
@@ -93,16 +51,12 @@ fn claim_set_result_line(r: ClaimSetResult) -> String {
   join(["claim ", r.label as String, " ", to_string(claim_route_verdict_exit(v: r.verdict)), " ", r.commit as String, " ", r.tree as String], "")
 }
 
-// THE OUTPUTS DIGEST: a tagged structural fold over the records' canonical lines, in order.
 fn claim_set_outputs_digest(results: List<ClaimSetResult>) -> ContentHash {
   let folded = fold(results, init: content_hash_atom(value: claim_set_results_digest_tag), f: (acc, r) =>
     content_hash_combine_structural(left: acc, right: content_hash_atom(value: claim_set_result_line(r: r) as NonEmptyStr)))
   as_content_hash_structural(structural: content_hash_tagged_structural(tag: claim_set_results_digest_tag, payload: folded))
 }
 
-// THE FRAME, AS THE GUEST PROGRAM WRITES IT. One authority for the spelling: the guest's frame writer
-// (gunbc.runner.runner_claim_set_guest) renders the drive through this function, and the witnesses
-// frame their supplied bytes with it.
 fn claim_set_results_frame(results: List<ClaimSetResult>) -> String {
   join([
     claim_set_results_magic_line, "\n",
@@ -113,8 +67,6 @@ fn claim_set_results_frame(results: List<ClaimSetResult>) -> String {
 }
 
 
-// One record line, read three ways: a record, a line that is not a record, or a record whose exit is
-// not a `gunbc test` status -- kept apart because the refusals name different defects.
 type ClaimSetRecordRead
   = ClaimSetRecordDecoded { result: ClaimSetResult }
   | ClaimSetRecordMalformed
@@ -149,9 +101,6 @@ fn decode_claim_set_records(lines: List<String>) -> ClaimSetResultsDecode {
   })
 }
 
-// THE DECODE, OVER THE DRIVE'S TEXT AND ITS OBSERVED SIZE. The drive-level reading -- exact staged size, frame up to
-// the first NUL, NUL to the end -- is the one every VM result drive shares (gunbc.compute.vm result_drive_frame);
-// the frame's grammar below is the claim set's.
 fn decode_claim_set_results(text: String, staged_bytes: ByteSize, observed_bytes: ByteSize) -> ClaimSetResultsDecode {
   claim_set_results_of_drive(read: result_drive_frame(text: text, staged_bytes: staged_bytes, observed_bytes: observed_bytes))
 }
@@ -191,7 +140,6 @@ fn decode_claim_set_frame(frame: String) -> ClaimSetResultsDecode {
   }
 }
 
-// The body is `declared` records, the digest line, and the empty string after the final newline.
 fn decode_claim_set_body(declared: Int, body: List<String>) -> ClaimSetResultsDecode {
   if count(body) < declared + 2 {
     ClaimSetResultsRefused { cause: ResultsTruncated { declared: declared, present: if count(body) >= 2 { count(body) - 2 } else { 0 } } }
@@ -217,10 +165,6 @@ fn decode_claim_set_body(declared: Int, body: List<String>) -> ClaimSetResultsDe
   }
 }
 
-// ── admission: the decoded records against the job ─────────────────────────────────────────────
-
-// COMPLETENESS IS AN IDENTITY JOIN, IN ORDER (gunbc.design_argument::fail_closed): record i is claim i of the Work's declared
-// claims, each exactly once, and every record names the admitted commit and tree.
 type ClaimSetResultsAdmission
   = ClaimSetResultsAdmitted { results: List<ClaimSetResult>, outputs: ContentHash }
   | ClaimSetResultsNotDecoded { cause: ClaimSetResultsUndecodable }
@@ -268,18 +212,11 @@ type ClaimSetAdmissionFold {
   verdict: ClaimSetResultsAdmission
 }
 
-// ── the job's standing, read from its admitted results ─────────────────────────────────────────
-
-// THREE ANSWERS, AND ONLY ONE QUALIFIES. Every claim held; some claim did not hold with every claim
-// observed; or some claim was not observed (an unresolved label at this commit, or no observation) -- which never counts toward the held arm, whatever the others did, so
-// a typo in a label reads as an unresolved, non-qualifying job naming that label, never a pass.
 type RevisionJobStanding
   = RevisionJobAllHeld
   | RevisionJobSomeNotHeld { not_held: List<String> }
   | RevisionJobSomeUnobserved { unobserved: List<String>, not_held: List<String> }
 
-// Read from each claim's ClaimRouteVerdict: an unobserved claim never counts toward the held arm,
-// whatever the others did.
 fn revision_job_standing(results: List<ClaimSetResult>) -> RevisionJobStanding {
   let unobserved = map(filter(results, r => match r.verdict { ClaimUnobserved => true  ClaimHeld => false  ClaimDidNotHold => false }), r => r.label as String)
   let not_held = map(filter(results, r => match r.verdict { ClaimDidNotHold => true  ClaimHeld => false  ClaimUnobserved => false }), r => r.label as String)

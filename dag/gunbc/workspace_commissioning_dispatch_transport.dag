@@ -30,10 +30,6 @@ fn workspace_dispatch_apply_script(release_dir: NonEmptyStr, slot: NonEmptyStr) 
     unit: workspace_executor_unit_instance_name(slot: slot), slot: slot, lock: fleet_generation_lock, systemctl: systemctl_binary_path() as String)
 }
 
-// argv[1] is the hash already admitted by fleet apply. stdin is the captured canonical bundle.
-// The root stage receives both through a pipe, never by reopening job-writable artifact paths.
-// Stage returns after StartUnit/reattachment; it never waits for the lock-owning executor.
-// Cancellation of this caller leaves the host-owned executor and its CAS input intact.
 fn workspace_dispatch_transport(stage_command: String, complete_command: String, unit: NonEmptyStr,
   slot: NonEmptyStr, lock: String, systemctl: String) -> String {
   let script = join([
@@ -81,8 +77,6 @@ fn workspace_dispatch_observe(host: NonEmptyStr, revision: CommitSha) -> Workspa
   }
 }
 
-// Use the fleet lock's existing owner, including for an operator-local apply.
-// Captured script and input stay values; no mutable artifact path is reopened.
 fn workspace_dispatch_captured_command(effective_user: NonEmptyStr, shell: String, bundle: String, payload: String) -> String {
   let words = ["bash", "-c", shell, "workspace-commissioning", bundle]
   let command = if effective_user == fleet_generation_writer() {

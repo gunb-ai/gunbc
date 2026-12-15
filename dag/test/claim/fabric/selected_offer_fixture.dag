@@ -18,20 +18,6 @@ import product.fabric.selection {
   SupplySelection, OfferSelected, NoAdmissibleOffer, EqualCostTieUnresolved,
 }
 
-// THE ONLY WAY A WITNESS OBTAINS A SelectedOffer IS BY RUNNING SELECTION. SelectedOffer is
-// sole_constructor in product.fabric.selection and select_supply's winning arm is its one
-// constructor, so this fixture binds each offer into a CandidateOffer and ranks the population for
-// real. Every helper returns a LIST, empty when binding refuses or the ranking chooses nothing, so a
-// witness that expected a winner and got none goes red instead of inventing one.
-//
-// It lives apart from the grant-issuance witness because product.fabric.selection and
-// product.fabric.grant_issue both name refusal arms PermitNamesAnotherOffer and the rest; one
-// module importing both coproducts could not name either set.
-
-// Observations under which every bound offer prices on its quote alone: indefinitely available,
-// no commitment, no start or transition cost, operating cost borne by the supplier, and no
-// displaced alternative use. The ranking then orders a population by quote, which is what lets a
-// witness state in advance which offer must win.
 fn quote_only_inputs(offer: SupplierOffer<NonEmptyStr>) -> DispatchInputs<NonEmptyStr> {
   DispatchInputs {
     offer: offer.id,
@@ -50,9 +36,6 @@ fn quote_only_inputs(offer: SupplierOffer<NonEmptyStr>) -> DispatchInputs<NonEmp
   }
 }
 
-// The requirements an offer itself meets. Selection is run against THESE rather than against the
-// Work, so a witness can hand issuance a genuine winner of a ranking that was run for a different
-// requirement set - the case issuance's own fungibility check against the Work exists for.
 fn requirements_met_by(offer: SupplierOffer<NonEmptyStr>) -> ExecutionRequirements {
   ExecutionRequirements {
     capacity_class: ControlPlaneCapacity,
@@ -119,7 +102,6 @@ fn ranked(
   ))
 }
 
-// One offer, bound under the given admission for the given use, ranked as a population of one.
 fn selected_under(
   offer: SupplierOffer<NonEmptyStr>,
   admission: ProviderUseAdmission<NonEmptyStr>,
@@ -132,7 +114,6 @@ fn selected_under(
   )
 }
 
-// A population of already-bound candidates, ranked against the given requirements.
 fn selected_from_population(
   requirements: ExecutionRequirements,
   candidates: List<CandidateOffer<NonEmptyStr>>,

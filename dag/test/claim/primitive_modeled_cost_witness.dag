@@ -1,12 +1,5 @@
 module test.claim.primitive_modeled_cost_witness
 
-// WHAT THIS SUITE IS FOR. `PrimitiveCostFact.cost` moved from a coarse `CostShape` to the
-// structured `CostBound` that `std.realization_cost_fidelity` compares, and the whole risk of that
-// move is the parameter: `AtomicCost.param` is a bare `String`, so nothing in the type system stops
-// a row from naming an axis that does not exist. These witnesses execute the derivation rather than
-// inspecting it -- the agreement witness re-derives the coarse shape each row used to carry and
-// compares it to the shape itself, so a bound that drifts from the fact it replaced goes red here
-// and not in a reviewer's head.
 import std.algebra {
   CostShape,
   ShapeConstant,
@@ -111,11 +104,6 @@ fn row_is_structured(row: PrimitiveCostFact) -> Bool {
   }
 }
 
-// THE ONE-FUNCTION CONSTRAINT, EXECUTED. The operator's ruling was that the axis must come from a
-// single function reading the carrier, never a literal authored per row, so that two rows about one
-// carrier cannot spell it differently. This asserts the property that constraint exists to buy --
-// the two grounded rows scaling in the SAME axis -- rather than asserting that the function was
-// called, which a reader could not distinguish from two identical literals.
 fn row_axis_names(row: PrimitiveCostFact) -> List<String> {
   match modeled_cost_bound(cost: row.cost) {
     Present { value: b } => cost_bound_params(b: b)
@@ -137,10 +125,6 @@ test fn both_grounded_rows_scale_in_the_same_derived_axis() -> Bool {
   )
 }
 
-// THE AGREEMENT WITNESS, and it is the reason this migration is not a rewrite. Each grounded row
-// carried a coarse shape before the structured form existed; `cost_bound_to_shape` must re-derive
-// exactly that shape from the new bound. A bound that scaled in the wrong power -- a plausible
-// authoring slip, since nothing types the parameter -- would still typecheck and would fail here.
 test fn the_structured_bound_rederives_the_coarse_shape_it_replaced() -> Bool {
   match modeled_cost_coarse_shape(cost: primitive_map_keys_cost.cost) {
     Absent => false
@@ -155,11 +139,6 @@ test fn map_values_structured_bound_also_rederives_its_coarse_shape() -> Bool {
   }
 }
 
-// THE DISCRIMINATING RED, authored as a fixture rather than waited for. `PartialFunctionProfile`
-// declares `OpenSupport`, so it has no cardinality for a parameter to name. Passing it to the same
-// constructor the live rows use must produce the refusal arm -- if this ever returns a structured
-// bound, the derivation is inventing an axis for a carrier that has none, which is precisely the
-// fabricated fact `std.realization_cost_fidelity` exists to refuse.
 test fn an_open_support_carrier_refuses_instead_of_naming_an_axis() -> Bool {
   match linear_support_scan_cost(
     profile: PartialFunctionProfile,
@@ -172,9 +151,6 @@ test fn an_open_support_carrier_refuses_instead_of_naming_an_axis() -> Bool {
   }
 }
 
-// THE POSITIVE CONTROL FOR THAT RED, so a green above cannot come from the constructor refusing
-// everything. Same call, the carrier the live rows actually use, and it must reach the structured
-// arm.
 test fn a_finite_support_carrier_reaches_the_structured_arm() -> Bool {
   match linear_support_scan_cost(
     profile: FinitelySupportedFunctionProfile,
@@ -187,7 +163,6 @@ test fn a_finite_support_carrier_reaches_the_structured_arm() -> Bool {
   }
 }
 
-// THE PARAM PRODUCER ITSELF, both directions, because the two arms above route through it.
 test fn a_finite_support_profile_names_an_axis() -> Bool {
   match finite_support_cardinality_param(profile: FinitelySupportedFunctionProfile) {
     Present { value: _ } => true
@@ -202,8 +177,6 @@ test fn an_open_support_profile_names_no_axis() -> Bool {
   }
 }
 
-// THE THREE UNGROUNDED ROWS. Each must carry the cause and no bound -- and must still carry the
-// coarse fact it always had, which is the half a reader is most likely to assume was dropped.
 test fn sorted_map_keys_keeps_its_coarse_fact_and_carries_a_cause() -> Bool {
   !row_is_structured(row: primitive_sorted_map_keys_cost)
     && match modeled_cost_coarse_shape(cost: primitive_sorted_map_keys_cost.cost) {
@@ -228,10 +201,6 @@ test fn index_by_keeps_its_coarse_fact_and_carries_a_cause() -> Bool {
     }
 }
 
-// EVERY ROW ANSWERS THE COARSE QUESTION, whichever arm it took. This is what makes the refusal arm a
-// declared two-grain state rather than a hole: no row lost information in the migration. A
-// carrier-sensitive row has no single coarse shape, so it answers once per carrier: each reading's
-// worst case must project to a shape or be the log bound that CostShape has no arm for.
 fn reading_answers_the_coarse_question(r: CarrierCostReading) -> Bool {
   match cost_bound_to_shape(b: r.worst_case) {
     Present { value: _ } => true
@@ -260,10 +229,6 @@ test fn every_row_still_answers_the_coarse_question() -> Bool {
   primitive_d0_cost_facts |> all(row => row_answers_the_coarse_question(row: row))
 }
 
-// THE ROSTER JOINS THE ROWS BY IDENTITY, NOT BY COUNT. A length check would pass while a row was
-// swapped for a duplicate of another, and this module's own history is the argument: the frontier
-// note that scheduled this work said "six populated rows" because a grep counted the type
-// declaration beside the five. Membership is asserted per primitive, by name.
 fn roster_has(p: PrimitiveIdentity) -> Bool {
   primitive_d0_cost_facts |> any(row => primitive_identity_eq(left: row.primitive, right: p))
 }
@@ -279,7 +244,6 @@ test fn the_roster_joins_every_cost_row_by_identity() -> Bool {
     && roster_has(p: primitive_sha256_hex_of_text)
 }
 
-// THE OTHER DIRECTION OF THE JOIN, so a roster that grew a row nobody named would be caught too.
 test fn the_roster_carries_no_row_outside_the_eight() -> Bool {
   (primitive_d0_cost_facts |> count) == 8
     && (primitive_d0_cost_facts |> all(row =>
@@ -293,10 +257,6 @@ test fn the_roster_carries_no_row_outside_the_eight() -> Bool {
         || primitive_identity_eq(left: row.primitive, right: primitive_sha256_hex_of_text)))
 }
 
-// EXACTLY FOUR ROWS ARE STRUCTURED TODAY, and this is deliberately an identity statement rather
-// than a tally: the rows that are structured are named, so enrolling another without modelling its
-// parameter reds here instead of silently changing a count. list_push is not among them: it is
-// carrier-sensitive, which the witnesses below assert separately.
 test fn the_structured_rows_are_exactly_the_four_grounded_ones() -> Bool {
   row_is_structured(row: primitive_map_keys_cost)
     && row_is_structured(row: primitive_map_values_cost)
@@ -307,15 +267,6 @@ test fn the_structured_rows_are_exactly_the_four_grounded_ones() -> Bool {
     && !row_is_structured(row: primitive_fold_list_cost)
     && !row_is_structured(row: primitive_index_by_cost)
 }
-
-// ---------------------------------------------------------------------------------------------
-// THE DECLARATION-KEYED COST FACTS FOR list_push AND chars.
-//
-// Each operation's only cost record was a std.primitives *_contract row, and both rows were deleted
-// when the ambient admission retired. These witnesses execute the read a consumer makes: from the
-// DECLARATION, through std.primitive_projection, to the row. Each fact is checked by value against
-// a bound built over the same derived axis, so a row that is missing, duplicated, keyed by spelling
-// or carrying the wrong growth goes red here.
 
 data list_push_declaration: DeclarationRef = decl_ref(module_path: "std.algebra", decl_name: "list_push")
 data chars_declaration: DeclarationRef = decl_ref(module_path: "std.host_text", decl_name: "chars")
@@ -359,8 +310,6 @@ fn reading_has_no_amortized_bound(r: CarrierCostReading) -> Bool {
   }
 }
 
-// THE list_push FACT, by value. Ephemeral: linear worst case and no amortized claim. Persistent:
-// log worst case, amortized constant (im 15.1.0 Vector push_back, both running realizations).
 fn list_push_fact_holds(cost: PrimitiveModeledCost) -> Bool {
   match cost {
     CarrierSensitiveCost { ephemeral: e, persistent: p } =>
@@ -392,7 +341,6 @@ fn declared_cost_of(answer: DeclarationModeledCost, expected: PrimitiveIdentity)
   }
 }
 
-// THE POSITIVE CONTROLS: the live declarations reach the live rows and the facts hold by value.
 test fn list_push_declaration_reads_its_carrier_sensitive_cost() -> Bool {
   match declared_cost_of(answer: primitive_modeled_cost_for_declaration(declaration: list_push_declaration), expected: primitive_list_push) {
     Present { value: c } => list_push_fact_holds(cost: c)
@@ -407,8 +355,6 @@ test fn chars_declaration_reads_its_linear_cost() -> Bool {
   }
 }
 
-// sha256_hex_of_text's retired contract (work n) re-homed: std.content_hash's declaration reaches a
-// linear bound over the text's length through its projection row.
 data sha256_hex_of_text_declaration: DeclarationRef = decl_ref(module_path: "std.content_hash", decl_name: "sha256_hex_of_text")
 
 test fn sha256_hex_of_text_declaration_reads_its_linear_cost() -> Bool {
@@ -418,7 +364,6 @@ test fn sha256_hex_of_text_declaration_reads_its_linear_cost() -> Bool {
   }
 }
 
-// A homonym in another module is not priced by the primitive's row.
 test fn a_homonym_sha256_hex_of_text_declaration_is_not_priced() -> Bool {
   match primitive_modeled_cost_for_declaration(declaration: decl_ref(module_path: "test.claim.primitive_modeled_cost_witness", decl_name: "sha256_hex_of_text")) {
     DeclarationProjectsNoCostedPrimitive { declaration: _ } => true
@@ -429,10 +374,6 @@ test fn a_homonym_sha256_hex_of_text_declaration_is_not_priced() -> Bool {
   }
 }
 
-// THE RED FOR A WRONG FACT. The accumulator-copy lens's hand citation
-// (v2.lens.cost.copied_port_citations copied_port_citation_list_snoc_item) prices the append as
-// linear in xs on the carrier that runs. A row carrying that reading as its persistent cost must not
-// satisfy the fact, or the predicate above is too weak to tell the two claims apart.
 data list_push_cost_as_the_citation_prices_it: PrimitiveModeledCost = CarrierSensitiveCost {
   ephemeral: CarrierCostReading { worst_case: cost_linear(param: free_monoid_axis()), amortized: none },
   persistent: CarrierCostReading { worst_case: cost_linear(param: free_monoid_axis()), amortized: none },
@@ -442,7 +383,6 @@ test fn a_persistent_reading_linear_in_xs_is_not_the_list_push_fact() -> Bool {
   !list_push_fact_holds(cost: list_push_cost_as_the_citation_prices_it)
 }
 
-// A worst case without its amortized constant is a different, weaker fact, and must not pass either.
 data list_push_cost_without_its_amortized_bound: PrimitiveModeledCost = CarrierSensitiveCost {
   ephemeral: CarrierCostReading { worst_case: cost_linear(param: free_monoid_axis()), amortized: none },
   persistent: CarrierCostReading { worst_case: cost_log(param: free_monoid_axis()), amortized: none },
@@ -457,8 +397,6 @@ test fn a_quadratic_text_scan_is_not_the_chars_fact() -> Bool {
     && !chars_fact_holds(cost: StructuredCost { bound: cost_constant() })
 }
 
-// THE RED FOR A MISSING FACT. The same read over the roster with the row removed refuses with the
-// primitive named. If the row's deletion still answered, the lookup would be inventing a cost.
 fn roster_without(p: PrimitiveIdentity) -> List<PrimitiveCostFact> {
   primitive_d0_cost_facts |> filter(row => !primitive_identity_eq(left: row.primitive, right: p))
 }
@@ -483,7 +421,6 @@ test fn chars_without_its_row_refuses_as_unmodeled() -> Bool {
   }
 }
 
-// TWO ROWS FOR ONE PRIMITIVE ARE A CONTRADICTION, NOT A FIRST ANSWER.
 test fn a_duplicated_row_refuses_instead_of_answering_with_either() -> Bool {
   match primitive_modeled_cost_in(facts: [primitive_list_push_cost, primitive_list_push_cost], definitions: primitive_declared_definitions(), declaration: list_push_declaration) {
     DeclarationPrimitiveCostDuplicated { primitive: _, count: n } => n == 2
@@ -494,10 +431,6 @@ test fn a_duplicated_row_refuses_instead_of_answering_with_either() -> Bool {
   }
 }
 
-// THE RED FOR AN UNDECLARED PRIMITIVE, which is the state the projection roster was in before
-// list_push was declared. The same live row and the same live cost fact, read against a declared
-// population with list_push removed, must refuse with the projection's identity named. If it still
-// answered, the cost route would be keying through a row the projection validator refuses.
 fn declared_without(p: PrimitiveIdentity) -> List<PrimitiveDefinition> {
   primitive_declared_definitions() |> filter(d => !primitive_identity_eq(left: d.identity, right: p))
 }
@@ -512,15 +445,11 @@ test fn list_push_projected_onto_an_undeclared_primitive_refuses() -> Bool {
   }
 }
 
-// THE INHABITANCE CLAIM FOR THE LIVE POPULATION: both re-homed facts key on identities the declared
-// population carries, which is what the positive controls above rely on without asserting.
 test fn both_re_homed_primitives_are_declared() -> Bool {
   primitive_identity_is_declared(identity: primitive_list_push)
     && primitive_identity_is_declared(identity: primitive_chars)
 }
 
-// THE RED FOR A SPELLING KEY. A declaration named list_push in a module that is not its home is no
-// projection of the primitive, so the primitive's row must not price it.
 test fn a_homonym_declaration_is_not_priced_by_the_primitive_row() -> Bool {
   match primitive_modeled_cost_for_declaration(declaration: decl_ref(module_path: "test.claim.primitive_modeled_cost_witness", decl_name: "list_push")) {
     DeclarationProjectsNoCostedPrimitive { declaration: _ } => true
@@ -531,10 +460,6 @@ test fn a_homonym_declaration_is_not_priced_by_the_primitive_row() -> Bool {
   }
 }
 
-// THE JOIN READS THE LIVE ROWS. std.realization_cost_fidelity is the declared consumer of these
-// rows. Over the two re-homed rows it must place chars in the unmeasured population (structured,
-// no realized fact yet) and list_push in the carrier-unselected one. A list_push compared against
-// either carrier's reading would be the silent carrier choice that arm exists to refuse.
 test fn the_fidelity_join_refuses_to_pick_a_carrier_for_list_push() -> Bool {
   match realization_cost_fidelity_rows(modeled: [primitive_list_push_cost, primitive_chars_cost], target: EmitRust, facts: []) {
     FidelityInputRefused { cause: _ } => false

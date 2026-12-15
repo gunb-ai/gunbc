@@ -33,11 +33,6 @@ import gunbc.instruments.multi_module_compile_fixture {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// SEED PATH: compile_fixture is the v1 pipeline over an authored manifest (no corpus roots).
-// An import names a dependency; a missing module must refuse even when no listed name is used.
-// A real unused import still accepts (unused-import lint is out of scope). A used missing import
-// keeps UnresolvedImport.
-
 data umi_peer_source: String = "module umi.peer\nfn umi_unused() -> Int { 1 }\n"
 
 data umi_entry_unused_missing: String = "module umi.entry\nimport umi.ghost { GhostUnused }\nfn umi_ok() -> Int { 1 }\n"
@@ -95,9 +90,6 @@ test fn used_import_of_a_missing_module_still_refuses() -> Bool {
   umi_refuses_unresolved(umi_run(umi_entry_used_missing, false))
 }
 
-// Capture inhabitance: parse records the import decl's authored extent, and NamespaceOnlyY
-// projects resolve_module_not_found onto that locus (file + byte range), not a whole-file
-// name of the missing module.
 test fn unused_missing_import_refusal_is_located_at_the_import_line() -> Bool {
   match conserved_normalize_of_text(path: "umi/entry.dag", text: umi_entry_unused_missing_empty_block) {
     Rejected { diagnostics: _ } => false

@@ -106,61 +106,12 @@ import std.list { first_where }
 import extdeps.ssh.openssh_server_commands { SshdConnectionSpec, sshd_effective_config_for_connection_argv, sshd_effective_config_value, SshConnectionEnvironment, ssh_connection_environment_of }
 import extdeps.sudo.elevation { sudo_elevate }
 
-// READ-ONLY measurement (parent msg_e767a783): before anyone grants new access, measure
-// whether the fleet key is already enrolled for SOME pre-existing account on srv3/srv4.
-// gunbc-fleet@srv3/srv4 refusing proves only that the account we just invented is not
-// there — it says nothing about accounts that existed at OOBE (the Sparks carried the
-// fleet key for a pre-existing account). This probes the SAME in-run WIF-materialized
-// key against ALTERNATIVE principals. NO WRITES, no account creation: each leg is a
-// hostname read (command reach) and a `sudo -n -l` (grant listing without prompting).
-// Every leg's outcome is DATA, classified into a typed arm, never a step failure.
-// srv5/srv6 ADDED (2026-08-10). They belong here on the module's own rationale: the comment above
-// cites the Sparks as the REASON this probe exists -- "the Sparks carried the fleet key for a
-// pre-existing account" -- while the population it measured was srv3/srv4, so the two hosts the
-// argument is about were the two it never asked about. Their endpoints were already modeled
-// (fleet_reach_endpoint resolves srv5/srv6 by address because those names are not resolvable), and
-// fleet_reach_probe_targets already carries all six, so this row was the only place the Sparks
-// were missing.
-//
-// This is the observation that lets gunbc.fleet.fleet_converge_cli's spark_managed_access_standing stop
-// returning a hardcoded SparkManagedAccessAbsent whose cause claims it measured the host. It is
-// safe to widen because the probe is READ-ONLY by construction -- a hostname read and `sudo -n -l`
-// per leg, every outcome classified as data rather than a step failure -- so it manufactures none
-// of the runner obligations host_assimilation_program forbids crossing a Spark with.
-//
-// It also replaces work rather than adding any: the deleted spark-canary-probe.yml asked exactly
-// this question in hand-authored shell, against this same principal list, and a hand-written
-// workflow is hand-applying (operator ruling, 2026-08-10).
 data multi_principal_probe_hosts: List<String> = ["srv3", "srv4"]
 
 data multi_principal_probe_principals: List<String> = ["ubuntu", "briansrls", "ghrunner", "root", "gunbc-automation"]
 
 data fleet_multi_principal_probe_receipt_path: String = "target/fleet-multi-principal-probe-receipt.txt"
 
-// One leg's line: authentication accepted/refused, and if accepted whether a command
-// executed (shell present) — with the observed values carried, never a bare verdict.
-// ONE LEG, and every option it carries derived from the sealed context rather than assembled here.
-// The words go through portable_remote_words, so a command this probe cannot transport safely
-// refuses before the leg rather than being quoted into something the remote shell may re-split.
-//
-// THE ONE PLACE THAT NAMES THE KEY SHAPER ON PURPOSE, and it is a declared exemption from
-// gunbc.fleet.fleet_bootstrap_principal_session rather than an unmigrated caller. Every other consumer
-// derives its session from the principal, because every other consumer wants to REACH the principal.
-// This one wants to MEASURE whether the fleet key reaches it, per principal, including the bootstrap
-// account -- which is exactly the measurement that established briansrls holds no key on a host this
-// repository provisioned. Deriving the session here would silently swap the question: the briansrls
-// row would become a password-session probe and report reach that says nothing about the key. So the
-// key shaper is the subject of this probe, not its transport choice, and it stays named.
-//
-// A LEG THAT DID NOT RUN SAYS WHY. Two causes stop it before ssh: remote words the far-side shell
-// would re-parse, and an endpoint that is not a host. Each keeps its own cause in the receipt, so a
-// target refusal is never reported as a non-portable word.
-// WHAT ONE PROBE LEG CAN DO, and there are four answers, not two. The completed arm carries the
-// completed leg's fields; an overrun is its OWN arm, never an exit code. The wire record used to be
-// handed to every consumer here, which let a leg killed at its ceiling be read as "the host answered
-// N": the transport's own 255 after a kill is not a remote verdict (review 96994). The fleet exec
-// helper now returns only extdeps.ssh.session's model sum, and this type is that sum re-expressed for
-// a probe -- so a consumer literally cannot ask a killed leg what the host said.
 type ProbeLegOutcome
   = ProbeLegRan { exit_code: Int, success: Bool, stdout: String, stderr: String }
   | ProbeLegOverran { deadline: Second }
@@ -174,9 +125,6 @@ fn probe_leg(context: FleetSshExecutionContext, host: String, principal: String,
       match fleet_ssh_target_at_standard_port(endpoint: fleet_probe_endpoint_for(host: host), principal: principal as NonEmptyStr) {
         SshTargetRefused { endpoint: e, refusal: why } => ProbeLegRefused { cause: ssh_target_refusal_text(endpoint: e, refusal: why) }
         SshTargetResolved { target: target } => {
-          // THE LEG ARMS ITS OWN CEILING and comes back as the model sum. This file's legs are
-          // measurement probes (hostname, sudo -n -l), so the kind is DECLARED here, where the argv is
-          // fixed; the ceiling is read from the leg and the decode happens once, at the authority.
           match fleet_ssh_exec_key_leg(
             context: context, leg: FleetBareWordLeg { target: target, words: words, kind: ProbeLeg },
           ) {
@@ -194,8 +142,6 @@ fn probe_leg(context: FleetSshExecutionContext, host: String, principal: String,
 fn multi_principal_reach_line(context: FleetSshExecutionContext, host: String, principal: String) -> String {
   match probe_leg(context: context, host: host, principal: principal, raw_words: ["hostname"]) {
     ProbeLegRefused { cause: why } => join(["reach host=", host, " principal=", principal, " probe-refused cause=", why, "\n"], "")
-    // AN OVERRUN IS NOT A REFUSAL AND NOT AN ANSWER: the probe read nothing, so nothing is established
-    // about this principal, and the receipt says so with the ceiling that bound it.
     ProbeLegOverran { deadline: d } =>
       join(["reach host=", host, " principal=", principal, " ", typed_argv_exec_overran_reason(leg_hint: "reach", deadline: d), "\n"], "")
     ProbeLegWireInconsistent { cause: why } =>
@@ -232,8 +178,6 @@ fn multi_principal_host_block(context: FleetSshExecutionContext, host: String) -
     "")
 }
 
-// CI / in-run agent path: reuses SSH_AUTH_SOCK from gunbc_ci_fleet_key_agent_script — no Secret
-// Manager fetch and no GcloudPrintToken (those hosts do not carry gcloud).
 fn multi_principal_reach_line_agent_backed(host: String, principal: String) -> String {
   let target = join([principal, "@", fleet_probe_endpoint_for(host: host)], "")
   match typed_argv_probe_over_ssh(host: target as NonEmptyStr, argv: ["hostname"]) {
@@ -276,9 +220,6 @@ fn multi_principal_host_block_agent_backed(host: String) -> String {
     "")
 }
 
-// THE AGENT THIS RUN AUTHENTICATES THROUGH, named rather than inherited. `ssh-add -l` is asked
-// against this exact socket, so "the agent holds the fleet key" is a claim about a socket the receipt
-// can carry, not about whatever `SSH_AUTH_SOCK` happened to be when the process started.
 fn probe_agent_socket() -> NonEmptyStr? {
   match shell.Env.Get(name: "SSH_AUTH_SOCK" as NonEmptyStr).value {
     Present { value: raw } => if trim(s: raw) == "" { none } else { Present { value: trim(s: raw) as NonEmptyStr } }
@@ -286,16 +227,6 @@ fn probe_agent_socket() -> NonEmptyStr? {
   }
 }
 
-// The public key file that selects the fleet identity out of the agent. Not a secret, and not what
-// authenticates -- see `openssh_exact_agent_credential_options`. It is named here so the binding this
-// probe verifies is the same binding an exact transport would carry.
-
-// The verification, replacing `modeled_fleet_automation_credential_identity`. That function hashed
-// the DECLARED material and stamped it onto every `PrincipalReachObservation`, so the receipt's
-// `credential_identity` was an assertion about which key authenticated that nothing had observed --
-// the same defect `gunbc.fleet.fleet_ssh_credential_verify` closed on the identity-file route, present a
-// second time on this one. The identity now comes from a binding that exists only because the agent
-// was observed to hold the declared fingerprint.
 fn probe_agent_credential_verification(attempt: FleetSshAttemptIdentity) -> FleetSshCredentialVerification
 {
   match probe_agent_socket() {
@@ -362,9 +293,6 @@ fn compose_fleet_ssh_attempt_raw(run_id: String, run_attempt: String) -> String?
   }
 }
 
-// ENV OBSERVATION lives here because gunbc run --function cannot pass argv (belt_dispatch note).
-// GUNBC_FLEET_SSH_ATTEMPT_RAW overrides; otherwise GITHUB_RUN_ID + GITHUB_RUN_ATTEMPT compose
-// run-<id>-attempt-<n>, the same shape fleet_known_hosts_anchor witnesses pin.
 fn fleet_ssh_attempt_raw_from_env() -> String? {
   match env_var_nonempty(name: "GUNBC_FLEET_SSH_ATTEMPT_RAW" as NonEmptyStr) {
     Present { value: explicit } => Present { value: explicit }
@@ -385,14 +313,6 @@ data spark_converge_target_env_name: NonEmptyStr = "SPARK_CONVERGE_TARGET"
 
 data spark_converge_execute_env_name: NonEmptyStr = "SPARK_CONVERGE_EXECUTE"
 
-// TARGET SELECTION REFUSES; IT NEVER WIDENS. The earlier reader returned HostIdentity?
-// and its consumer read Absent as "every enrolled Spark", which fused three different
-// states onto one arm: no target requested, an unrecognized target, and an actuating run
-// with no target at all. On the observing path that is merely imprecise; on the actuating
-// path it is gunbc.design_argument::fail_closed's absorbing fallback with effects — SPARK_CONVERGE_EXECUTE is
-// set unconditionally by the emitted step and the workflow's target input is optional, so a
-// dispatch that omitted or misspelled the target would have run enable-linger against BOTH
-// Sparks while reporting a normal converge. Widening is never the answer to not knowing.
 type SparkConvergeTargetSelection =
     SparkConvergeTargetSingle { host: HostIdentity }
   | SparkConvergeTargetAllObserveOnly
@@ -405,13 +325,6 @@ fn spark_converge_target_selection(execute_apply: Bool) -> SparkConvergeTargetSe
   )
 }
 
-// The decision, separated from the environment read so it is witnessable at all. A rule
-// that can only be exercised by setting a process env var is a rule no hermetic witness
-// can hold, which is how the widening arm survived unnoticed in the first place.
-// THE TARGET IS RESOLVED AGAINST THE ROSTER, NOT AGAINST TWO SPELLED NAMES. The literal pair
-// refused the first spark_bootstrap run against srv7 on 2026-09-05 after the workflow input had
-// already been widened -- the same fact typed in a second place. The administrator credential
-// roster is an identity join with procurement, so it is the one place enrollment is decided.
 fn spark_converge_target_selection_of(
   raw: NonEmptyStr?,
   execute_apply: Bool,
@@ -464,9 +377,6 @@ fn fleet_multi_principal_probe_wet() -> ProcessExit {
   }
 }
 
-// Operator-workstation wet path: materializes fleet privkey from Secret Manager inside the workflow
-// boundary (trusted anchor + exact IdentityFile). NOT valid on GHA runner slots — use
-// fleet_multi_principal_probe_wet for CI.
 fn fleet_multi_principal_probe_with_attempt(attempt_raw: String) -> ProcessExit
 {
   let now = clock_now_probed_at()
@@ -507,18 +417,8 @@ fn fleet_multi_principal_probe_with_attempt(attempt_raw: String) -> ProcessExit
 }
 
 
-// THE EXACT GRANT, enumerated rather than reduced. holds_any_passwordless_grant answers "is there
-// ANY nopasswd entry", which is what `sudo -n -l` succeeding means -- and reading that as "this
-// account can act privileged" is the conflation this block exists to repair. A serving install must
-// join against the POPULATION of permitted commands, so the receipt reports sudo's stdout verbatim
-// and reduces nothing.
 data spark_grant_probe_receipt_path: String = "target/spark-exact-grant-probe-receipt.txt"
 
-// ONE TYPED OUTCOME PER HOST. An earlier revision of this probe decided its exit status with
-// string_contains(body, "REFUSED") -- the prose-decision defect this same PR removes from the apply
-// path, reintroduced here (review 51704). It was worse than the one it copied: the refused-leg arm
-// spells "probe-refused" in lower case, which does not contain "REFUSED", so a leg that never ran
-// exited 0. The receipt is now a PROJECTION of these variants rather than the thing decided upon.
 type SparkGrantRow {
   host: String
   principal: String
@@ -526,8 +426,6 @@ type SparkGrantRow {
   inspect_dropins: SparkInspectDropinShape
 }
 
-// Head-plus-tail: a grant probe that observed no host has no constructor, because "every host is
-// clean" and "nothing was asked" must not share a representation.
 type SparkGrantReport
   = GrantsObserved { first: SparkGrantRow, more: List<SparkGrantRow> }
   | GrantProbeNotAttempted { cause: String }
@@ -545,9 +443,6 @@ fn spark_exact_grant_row(context: FleetSshExecutionContext, host: String, princi
     },
     outcome: match probe_leg(context: context, host: host, principal: principal, raw_words: ["sudo", "-n", "-l"]) {
       ProbeLegRefused { cause: why } => GrantProbeRefused { cause: why }
-      // AN OVERRUN NEVER BECOMES GrantAbsent: "the probe ran out of wall clock" is not evidence that
-      // the principal holds no grant, and reading it that way would authorize a grant change on a host
-      // whose state was simply not observed.
       ProbeLegOverran { deadline: d } =>
         GrantProbeRefused { cause: typed_argv_exec_overran_reason(leg_hint: "grant-listing", deadline: d) }
       ProbeLegWireInconsistent { cause: why } => GrantProbeRefused { cause: why as String }
@@ -561,10 +456,6 @@ fn spark_exact_grant_row(context: FleetSshExecutionContext, host: String, princi
   }
 }
 
-// GrantAbsent is NOT a failure: "this account holds no passwordless grant" is a real, useful
-// observation and the one the Sparks are expected to report before a serving grant is widened. Only
-// GrantProbeRefused -- we could not ask -- fails the process, which is the distinction the substring
-// gate could not draw at all.
 fn spark_grant_report_refusal(report: SparkGrantReport) -> String? {
   match report {
     GrantProbeNotAttempted { cause: c } => Present { value: c }
@@ -582,10 +473,6 @@ fn spark_grant_report_refusal(report: SparkGrantReport) -> String? {
   }
 }
 
-// THE RECONCILE RIDES THE RECEIPT, because the enumeration alone never answered the question anyone
-// was asking. A reader had to eyeball a sudoers listing against a population held in their head, and
-// when the reboot leg failed on srv6 nobody had done that join -- the gap was visible in this very
-// receipt and unnamed by it.
 fn spark_grant_row_text(row: SparkGrantRow) -> String {
   join([
     spark_grant_row_listing_text(row: row),
@@ -652,12 +539,6 @@ fn spark_exact_grant_probe_wet(attempt_raw: String) -> ProcessExit
   )
 }
 
-// THE CONVERGENCE ROUTE (fleet-converge mode spark_grants_observe). The operator approved reading
-// every Spark's grant listing on condition that convergence reads it, so this is the entry the mode
-// runs: the in-run ssh-agent context every Spark mode uses, then the exact-grant report over
-// spark_standing_hosts -- all procured Sparks -- written to its receipt. It installs and removes
-// nothing. A host whose managed account cannot be reached is a row reporting the failure, never a
-// skipped host; only a probe that could not be asked at all fails the step.
 data spark_grant_probe_ci_attempt_raw: String = "spark-grant-probe-ci"
 
 fn spark_exact_grant_probe_ci_wet() -> ProcessExit
@@ -677,11 +558,6 @@ fn spark_exact_grant_probe_ci_wet() -> ProcessExit
   }
 }
 
-// ── The derived standing, from the same legs the receipt above reports ──────────────────────────
-
-// One typed observation per (host, principal), which is the grain the account model already uses.
-// The credential identity rides every row, so a reader can tell WHICH key produced the result rather
-// than inferring it from the run that happened to be executing.
 fn principal_observation(
   context: FleetSshExecutionContext,
   credential_identity: ContentHash,
@@ -720,9 +596,6 @@ fn spark_standing_line(standing: SparkManagedAccessStanding) -> String {
   }
 }
 
-// The authorization is DERIVED and printed, never asked. What reaches the operator is the exact
-// effect population requiring privilege -- not the question "does this need root", which nobody can
-// evaluate without the list.
 fn spark_authorization_lines(standing: SparkManagedAccessStanding, credential_identity: ContentHash) -> String {
   match derive_spark_bootstrap_plan(standing: standing, fleet_public_material_identity: credential_identity) {
     Absent => ""
@@ -745,17 +618,6 @@ fn spark_authorization_lines(standing: SparkManagedAccessStanding, credential_id
 
 data spark_standing_receipt_path: String = "target/spark-managed-access-standing-receipt.txt"
 
-// The Spark hosts only: this derivation is about the serving fleet, and running it over srv1..srv4
-// would produce bootstrap plans for hosts whose managed access is a different lane's question.
-//
-// DERIVED FROM THE PROCURED ROSTER, NOT LISTED. Until 2026-10-05 this was a hand list of srv5 and
-// srv6, so every other procured Spark's sudo state was ASSUMED by any run that reached it -- which is
-// how Group B kept the pre-#13040 shared inspect drop-in with no receipt saying so. The operator
-// approved (2026-10-05, relayed by valiant-crab-775) reading every Spark's grant listing by
-// convergence, so the roster is gunbc.spark.dgx_procurement dgx_spark_procurement_intent
-// reserved_identities itself: a procured Spark left out of the probe has no constructor. A host whose
-// managed account cannot be reached is not skipped -- its row reports the failure, its grant
-// standings read GrantStandingUnobserved with the ssh cause, and the managed-access standing types it.
 fn spark_standing_hosts_of(roster: List<HostIdentity>) -> List<String> {
   map(roster, h => h as String)
 }
@@ -773,12 +635,6 @@ fn spark_managed_access_standing_wet() -> ProcessExit
   }
 }
 
-// THE STANDING EXIT, folded over the derived standings rather than over the rendered receipt. The
-// substring gate this replaces asked whether the body contained "REFUSED" -- and no arm of
-// spark_standing_line or spark_authorization_lines ever emits that word, so the gate could not fire
-// at all and the func exited 0 whatever it observed (found while fixing the sibling defect in
-// review 51704). ManagedAccessBootstrapRequired is a real observation and stays a success; only
-// ManagedAccessUnobserved -- no reachable principal, so nothing was measured -- fails.
 fn spark_standing_unobserved_host(standings: List<SparkManagedAccessStanding>) -> String? {
   fold(standings, init: none, f: fn(acc, standing) {
     match acc {
@@ -792,8 +648,6 @@ fn spark_standing_unobserved_host(standings: List<SparkManagedAccessStanding>) -
   })
 }
 
-// ONE derivation, read twice: the receipt renders the standings and the exit folds the same values.
-// Deriving them a second time for the exit would let the two disagree (review 51710).
 fn spark_managed_access_standing_with_attempt(attempt_raw: String) -> ProcessExit {
   match probe_attempt_identity(raw: attempt_raw) {
     Absent =>
@@ -803,8 +657,6 @@ fn spark_managed_access_standing_with_attempt(attempt_raw: String) -> ProcessExi
   }
 }
 
-// The credential gate, split out so the attempt-identity match above has one expression per arm
-// rather than a nested match indented back to the outer column (review 52733).
 fn spark_managed_access_standing_for_attempt(
   attempt_raw: String,
   attempt: FleetSshAttemptIdentity,
@@ -837,7 +689,6 @@ fn spark_managed_access_standing_for_attempt(
   }
 }
 
-// The observing half, entered only with an identity that came from a verified binding.
 fn spark_managed_access_standing_with_verified_credential(
   attempt_raw: String,
   credential_identity: ContentHash,
@@ -884,32 +735,12 @@ fn spark_managed_access_standing_with_verified_credential(
 }
 
 
-// ==================================================================================================
-// THE ADMINISTRATOR ACCESS READ (operator decision D2a, 2026-12-11): the fleet-repeatable read of one
-// subject's host-administrator account, so a host's key-login admission can cite a receipt the fleet
-// produced rather than a hand probe. READ-ONLY: six legs over the subject's anchored administrator
-// target (gunbc.runner.runner_host_file_converge administrator_ssh_target) with the in-run fleet key --
-// the account's passwd row, the ssh directory listing, the authorized_keys file, the host's own
-// fingerprints of it, the connection this read arrived on (SSH_CONNECTION), and the effective sshd policy
-// for the administrator login IN THAT CONNECTION, `sudo -n sshd -T -C user=..,host=..,addr=..,laddr=..,
-// lport=..` (sshd(8): without -C, Match blocks are not applied; the sudo exit is the privileged probe).
-// The verdict is therefore scoped to that one connection context, and the receipt says so. The legs are folded into
-// a PosixAccessObservation and grounded by gunbc.host.host_authorized_keys_reconcile ground_host_access
-// against the host's administrator allocation; the reconcile plan is reported beside the verdict.
-// ==================================================================================================
-
 data administrator_access_read_receipt_path: String = "target/administrator-access-read-receipt.txt"
 
 data administrator_access_read_attempt_raw: String = "administrator-access-read-ci"
 
-// The default AuthorizedKeysFile (sshd_config(5)). A host that names another file, or an
-// AuthorizedKeysCommand, admits keys this read does not see, so the read refuses there.
 data administrator_access_default_authorized_keys_files: String = ".ssh/authorized_keys .ssh/authorized_keys2"
 
-// The leg outputs, the interface a witness supplies: everything the fold reads, nothing it computes. The
-// policy leg carries the argv it ran, so the fold can refuse a policy read that was not taken for the
-// connection context it reports (a plain `sshd -T` reads the configuration with every Match block
-// unapplied, and would ground a host whose exception is exactly for this login or this source).
 type AdministratorAccessLegs {
   passwd_line: String
   ssh_directory_listing: String
@@ -921,12 +752,6 @@ type AdministratorAccessLegs {
   sshd_effective_text: String
 }
 
-// The effective-policy read for one login on the connection this read arrived on (ssh(1) ENVIRONMENT,
-// SSH_CONNECTION), elevated through extdeps.sudo.elevation. sshd -C evaluates every Match criterion
-// sshd_config(5) documents for this build -- User, Group (from the user), Host, LocalAddress, LocalPort,
-// Address -- for exactly that context. host= is the client address because the fold also requires UseDNS
-// no, under which "only addresses and not host names may be used in ... sshd_config Match Host
-// directives" (sshd_config(5) UseDNS).
 fn administrator_sshd_policy_argv(login: String, context: SshConnectionEnvironment) -> List<String> {
   let inv = sudo_elevate(command: sshd_effective_config_for_connection_argv(spec: SshdConnectionSpec {
     user: login as NonEmptyStr,
@@ -938,17 +763,6 @@ fn administrator_sshd_policy_argv(login: String, context: SshConnectionEnvironme
   list_append(left: [inv.bin_path], right: inv.args)
 }
 
-// THE POLICY THE KEY POPULATION IS THE WHOLE OF. Each row is an sshd_config(5) keyword whose effective value
-// must be exactly `required`, or the population read from authorized_keys is not every way in. A missing
-// line is refused too: absence is not the default here, because sshd -T prints every keyword it knows.
-// Decided and NOT rows, with the reason: AuthorizedPrincipalsFile / AuthorizedPrincipalsCommand only scope
-// certificates, which this policy already refuses at their two sources (TrustedUserCAKeys below, and
-// `cert-authority` lines, which the authorized_keys parse refuses as option lines); KerberosAuthentication
-// validates the password of PasswordAuthentication, which grounding already requires off; PermitRootLogin
-// governs root, not this account; PubkeyAcceptedAlgorithms, RevokedKeys and AuthenticationMethods can only
-// narrow who logs in, never admit a key outside the population. PasswordAuthentication and
-// KbdInteractiveAuthentication stay the login-posture leg of ground_host_access, read from the same
-// contextual readout.
 type SshdRequiredSetting {
   keyword: String
   required: String
@@ -993,9 +807,6 @@ fn authorized_keys_content_lines(text: String) -> List<String> {
   filter(map(split(s: text, delimiter: "\n"), ln => trim(ln)), ln => ln != "" && !starts_with(s: ln, prefix: "#"))
 }
 
-// A PLAIN LINE ONLY: algorithm, material, comment. A line that leads with options (from=, command=, ...)
-// or with an algorithm this read does not model is refused at its position, never skipped: a skipped
-// line is a key that admits login and is missing from the population.
 fn authorized_key_of_line(line: String) -> SshPublicKey? {
   let words: List<String> = filter(split(s: line, delimiter: " "), w => w != "")
   match words.first() {
@@ -1013,9 +824,6 @@ fn authorized_key_of_line(line: String) -> SshPublicKey? {
   }
 }
 
-// A key as observed, with the fingerprint the subject's own `ssh-keygen -lf` printed for it. The fingerprint is
-// the host's reading, not one recomputed here: it is what an operator compares, and it lets the receipt
-// identify a key the roster does not carry without printing its material or its comment.
 type ObservedAuthorizedKey {
   key: SshPublicKey
   fingerprint: String
@@ -1027,9 +835,6 @@ type AuthorizedKeyFingerprintPairing {
   complete: Bool
 }
 
-// `ssh-keygen -lf <file>` prints one "bits SHA256:... comment (TYPE)" line per key, in file order. The read
-// pairs the i-th parsed key with the i-th printed fingerprint and refuses when the two populations differ in
-// size, so a key ssh-keygen counted and the parser did not (or the reverse) is never silently dropped.
 fn authorized_key_fingerprints_of_listing(listing: String) -> List<String> {
   map(
     filter(map(split(s: listing, delimiter: "\n"), ln => trim(ln)), ln => ln != ""),
@@ -1070,8 +875,6 @@ fn parse_authorized_keys_text(text: String) -> AuthorizedKeysParse {
   )
 }
 
-// `getent passwd <login>`: name:password:uid:gid:gecos:home:shell. An index past the row answers
-// absence, so a short row refuses rather than reading an empty field.
 fn posix_user_of_passwd_fields(name: String, uid_raw: String, gid_raw: String, shell: String) -> PosixUser? {
   if name == "" {
     none
@@ -1118,7 +921,6 @@ fn administrator_access_refused(host: HostIdentity, why: String) -> Administrato
   AdministratorAccessRefused { host: host, reason: concat("administrator_access_read: ", why) }
 }
 
-// THE FOLD, over supplied leg outputs. Every gap refuses with its cause; nothing defaults.
 fn administrator_access_read_from_legs(host: HostIdentity, legs: AdministratorAccessLegs, read_at: NonEmptyStr) -> AdministratorAccessRead {
   match posix_user_of_passwd_line(line: legs.passwd_line) {
     Absent => administrator_access_refused(host: host, why: "the passwd row of the administrator login did not parse")
@@ -1200,8 +1002,6 @@ fn host_access_outcome_is_grounded(outcome: HostAccessOutcome) -> Bool {
   host_access_outcome_wire(outcome: outcome) == "grounded"
 }
 
-// A ROSTERED key is named by its principal (its fingerprint is already the roster's fact); a key the
-// roster does not carry is named by its fingerprint alone, and its comment is never printed.
 fn administrator_access_key_principal(k: SshPublicKey) -> String? {
   match first_where(xs: fleet_access_principals, keep: p => p.public_key.material == k.material) {
     Present { value: p } => Present { value: p.principal as String }
@@ -1249,8 +1049,6 @@ fn administrator_access_receipt_text(read: AdministratorAccessRead) -> String {
   }
 }
 
-// One leg: its stdout when it ran and exited 0, else the cause. The privileged leg is read separately,
-// because its non-zero exit is an observation (privilege not proven), not a failed read.
 type AdministratorAccessLegRead
   = AdministratorAccessLegOutput { exit_code: Int, stdout: String }
   | AdministratorAccessLegNotRun { reason: String }
@@ -1328,8 +1126,6 @@ fn administrator_access_read_over_ssh(host: HostIdentity, target: SshTarget, con
   }
 }
 
-// Resolve the subject's anchored administrator target, prepare the fleet ssh context, and read. A
-// subject the anchor does not name refuses before any credential is prepared or any leg runs.
 fn administrator_access_read_for_subject(host: HostIdentity) -> AdministratorAccessRead {
   match administrator_ssh_target(host: host) {
     SshTargetRefused { endpoint: e, refusal: _ } =>
@@ -1343,9 +1139,6 @@ fn administrator_access_read_for_subject(host: HostIdentity) -> AdministratorAcc
   }
 }
 
-// THE DISPATCH ENTRY. The subject is FLEET_CONVERGE_SUBJECT_HOST and is required: this mode has no self
-// read. The receipt is written for every outcome; the exit is 0 only for a grounded verdict, 1 for a read
-// whose verdict did not hold or that refused, so a run's conclusion is the verdict and not only "it ran".
 fn administrator_access_read_ci_wet() -> ProcessExit {
   let read = match actions_variable_read(name: fleet_converge_subject_host_env_name) {
     ActionsVariablePresent { value: subject } =>

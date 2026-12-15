@@ -1,11 +1,4 @@
 module test.claim.fleet.srv1_root_mutation_approval_witness
-// SPLIT 2026-11-05 (gunbc#15901): this file also carried the six claims that read the EMITTED jobs, and
-// with them the import of gunbc.fleet.fleet_converge_workflow -- a 7.8k-line projecting module whose
-// typecheck alone outran the witness harness's 90-minute budget, so not ONE claim in this file ever
-// reached a verdict. The emitted-job claims now live in test.claim.fleet
-// .srv1_root_mutation_workflow_witness, the only witness that pays for the projection. What stays here is
-// the part that is cheap and load-bearing: the gate fold, the request, the inheritance, the window row and
-// the timing -- all read from the run module, at one interface each (gunbc.design_argument::witness_one_interface).
 
 import gunbc.fleet.srv1_root_mutation_approval_step { gunbc_ci_srv1_root_mutation_approval_invoke }
 import std.types { Bool, Int, NonEmptyStr, String, List }
@@ -22,11 +15,6 @@ import gunbc.auth.approval_gate {
 import std.measure { second_count, minute_count }
 import std.integer { nat_to_int }
 import extdeps.github.actions { max_job_timeout_minutes }
-// IMPORTS THAT THE SPLIT HAD TO RESTORE. These names were used here all along and never reached a
-// typechecker, because the file never got past the projection's typecheck; splitting the projection out
-// is what made the missing imports visible (stern's run at eab572a3). The family coproduct and its wire
-// live in gunbc.fleet.srv1_root_mutation_mode, which is where a mode's name, job id and authority are
-// declared -- not in the workflow that projects them.
 import gunbc.fleet.srv1_root_mutation_mode {
   Srv1RootMutationMode, Srv1RootMutationModeRead, DashboardDeploy, MicrovmControllerInstall,
   ApprovalNtfyRetire, ModeRead, ModeWireUnreadable, srv1_root_mutation_modes,
@@ -48,13 +36,6 @@ import gunbc.auth.privileged_effect_registry { srv1_root_mutation_approval_root,
 import gunbc.auth.authorization_pattern_selection { EntailedByApprovedConvergence }
 import std.decl_ref { declaration_ref_display_key }
 
-// THE srv1 ROOT-MUTATION GATE (gunbc.fleet.srv1_root_mutation_approval_run), witnessed at the gate
-// fold with SUPPLIED poll standings (gunbc.design_argument::witness_one_interface, a witness discriminates at one interface), and
-// at the emitted jobs for the inhabitance half: the real jobs carry the gate before their root step.
-
-// THE FIXTURE IS A MODE, NOT A STRING: the request builder takes the family coproduct, so a fixture
-// cannot name a mode the model does not have, and there is no unlisted arm left to invent a stand-in
-// authority for -- every claim below runs on a mode the product can actually dispatch.
 fn fixture_selected_request(mode: Srv1RootMutationMode, attempt: String, plan_hash: String) -> AuthorizationRequest<Srv1RootMutationApproval> {
   let job = srv1_root_mutation_mode_job_id(mode: mode)
   srv1_root_mutation_request(
@@ -73,13 +54,6 @@ fn fixture_request(mode: Srv1RootMutationMode, attempt: String) -> Authorization
   fixture_selected_request(mode: mode, attempt: attempt, plan_hash: "plan-a")
 }
 
-// THE RED THE RULING ASKED FOR: the retirement tells the operator it IS destructive and names what it
-// takes off the host -- the account, the group the account leaves behind, the config directory, the
-// state root and the binary. A sentence
-// that stops at "writes under /etc and /usr/local" over an uninstall is the defect this closes
-// (gunbc.design_argument::fail_closed: no plausible output is fabricated, and the flag is the one thing the approver
-// reads about risk). The group is named here because a deletion the approver was never told about is
-// the same defect in the other direction.
 test fn the_retirement_declares_itself_destructive_and_names_every_removal() -> Bool {
   let retire = fixture_selected_request(mode: ApprovalNtfyRetire, attempt: "1", plan_hash: "plan-a")
   retire.destructive
@@ -91,18 +65,10 @@ test fn the_retirement_declares_itself_destructive_and_names_every_removal() -> 
     && string_contains(s: retire.purpose as String, pattern: "not undone")
 }
 
-// THE CONTROL, so the flag keeps its meaning instead of becoming a constant nobody trusts: exactly one
-// mode in the family takes anything off the host, and it is the retirement. Enumerated over the
-// family's own list, so a flag flipped on an install -- or a new mode that quietly declares itself
-// destructive -- is red.
 test fn only_the_retirement_takes_anything_off_the_host() -> Bool {
   all(srv1_root_mutation_modes, m => srv1_root_mutation_mode_authority(mode: m).destructive == (m == ApprovalNtfyRetire))
 }
 
-// A WIRE THE FAMILY DOES NOT HAVE HAS NO DESCRIPTION TO BORROW: the run's `mode` string is parsed
-// through the family's own wire fn, and a wire outside the family is refused -- the gate files nothing
-// rather than dressing an unclassified run in another mode's purpose. The second half is the
-// round-trip: every member of the family parses back to itself.
 test fn a_wire_outside_the_family_is_refused_and_every_member_round_trips() -> Bool {
   (match srv1_root_mutation_mode_of_wire(wire: "some_new_root_mutation_mode") {
     ModeRead { mode: _ } => false
@@ -114,8 +80,6 @@ test fn a_wire_outside_the_family_is_refused_and_every_member_round_trips() -> B
     })
 }
 
-// WHAT THE OPERATOR IS ASKED FOR IS WHAT THE INHERITING WRITES ARE ADMITTED AGAINST: one value, and
-// the census root's site is this module's gate.
 test fn the_request_asks_for_exactly_the_scopes_the_census_root_grants() -> Bool {
   fixture_request(mode: DashboardDeploy, attempt: "1").scopes == srv1_root_mutation_approval_root.approved_scopes
     && srv1_root_mutation_approved_scopes == srv1_root_mutation_approval_root.approved_scopes
@@ -130,8 +94,6 @@ test fn each_job_attempt_files_its_own_escalation() -> Bool {
   a != b && a != c && b != c && string_contains(s: a as String, pattern: srv1_root_mutation_mode_job_id(mode: DashboardDeploy))
 }
 
-// THE POSITIVE CONTROL AND ITS RED: the operator's approval of this job's request admits it, and the
-// same decision does not admit another job's request -- an approval is never spent on another job.
 test fn an_approval_admits_its_own_job_and_not_another() -> Bool {
   let deploy = fixture_request(mode: DashboardDeploy, attempt: "1")
   let install = fixture_request(mode: MicrovmControllerInstall, attempt: "1")
@@ -146,7 +108,6 @@ test fn an_approval_admits_its_own_job_and_not_another() -> Bool {
     })
 }
 
-// A DENIAL OR AN EXPIRY ENDS THE JOB, and the reason says no root step runs.
 test fn a_refused_gate_fails_the_step_before_any_root_step() -> Bool {
   let deploy = fixture_request(mode: DashboardDeploy, attempt: "1")
   let denied = approval_gate_from_poll(
@@ -160,9 +121,6 @@ test fn a_refused_gate_fails_the_step_before_any_root_step() -> Bool {
   })
 }
 
-// THE STEP'S SHELL IS RENDERED FROM bash_build NODES: a refused emission is now a typed Rejected (no
-// in-band poison), so the claim binds the accepted bytes -- an Absent (a refusal) FAILS the claim, there
-// is no default text -- and reads the rendered bytes for the key export and the gate's entry.
 test fn the_gate_step_renders_from_nodes_and_exports_only_the_submission_key() -> Bool {
   match outcome_accepted_value(gunbc_ci_srv1_root_mutation_approval_invoke()) {
     Absent => false
@@ -176,17 +134,11 @@ test fn the_gate_step_renders_from_nodes_and_exports_only_the_submission_key() -
   }
 }
 
-// THE UPLOADED PATH AND THE WRITTEN PATH ARE ONE TEMPLATE, checked against spellings stated here
-// independently: GitHub's expression syntax for the upload, and a supplied RUNNER_TEMP for the write.
-// Both sit outside the checkout, which is what the deploy's clean-tree check needs.
 test fn the_receipt_is_uploaded_from_where_it_is_written_outside_the_checkout() -> Bool {
   srv1_root_mutation_approval_artifact_glob == "${{ runner.temp }}/srv1-root-mutation-approval-receipt.txt"
     && srv1_root_mutation_approval_receipt_path(runner_temp_dir: "/fixture/runner-temp") == Present { value: "/fixture/runner-temp/srv1-root-mutation-approval-receipt.txt" }
 }
 
-// THE APPROVAL BINDS THE SELECTION (review 5649820707): one job, one attempt, one commit, two plans.
-// The operator's decision on plan A does not admit plan B, and the purpose the operator reads names
-// the plan it is approving.
 test fn a_decision_for_one_plan_does_not_admit_another_at_the_same_commit() -> Bool {
   let plan_a = fixture_selected_request(mode: DashboardDeploy, attempt: "1", plan_hash: "plan-a")
   let plan_b = fixture_selected_request(mode: DashboardDeploy, attempt: "1", plan_hash: "plan-b")
@@ -202,11 +154,6 @@ test fn a_decision_for_one_plan_does_not_admit_another_at_the_same_commit() -> B
     })
 }
 
-// ── AN INHERITING STEP'S GRANT (srv1_root_mutation_inheritance), with supplied standings ────────────
-// The microVM controller install re-reads its job's decision and admits the install only when the
-// grant covers every scope the install exercises. Each claim supplies the poll standing and decides
-// with the same fold the install runs.
-
 fn inherit_with(poll_request: AuthorizationRequest<Srv1RootMutationApproval>, own: AuthorizationRequest<Srv1RootMutationApproval>, required: List<AuthorizationScope>) -> Bool {
   let approved = PollApproved { revision: request_revision_of(request: poll_request), decided_by: "fixture-operator", decided_at: "2026-10-26T12:00:00Z", execute_by: "2026-10-26T12:30:00Z" }
   match srv1_root_mutation_inheritance(
@@ -220,14 +167,11 @@ fn inherit_with(poll_request: AuthorizationRequest<Srv1RootMutationApproval>, ow
   }
 }
 
-// THE POSITIVE CONTROL: the job's own approval admits the controller install's scopes.
 test fn the_job_approval_admits_the_controller_install_scopes() -> Bool {
   let install = fixture_request(mode: MicrovmControllerInstall, attempt: "1")
   inherit_with(poll_request: install, own: install, required: microvm_controller_install_root_scopes)
 }
 
-// THE REDS: another job's approval does not admit it, a scope outside the approved trees does not, and
-// a write that states no scope is not covered vacuously.
 test fn another_job_approval_an_unapproved_scope_and_an_empty_scope_list_refuse() -> Bool {
   let install = fixture_request(mode: MicrovmControllerInstall, attempt: "1")
   let deploy = fixture_request(mode: DashboardDeploy, attempt: "1")
@@ -236,8 +180,6 @@ test fn another_job_approval_an_unapproved_scope_and_an_empty_scope_list_refuse(
     && !inherit_with(poll_request: install, own: install, required: [])
 }
 
-// THE CENSUS ROW AND THE INSTALL ASK FOR ONE VALUE: the controller install's row requires exactly the
-// scopes the install authorizes against.
 test fn the_census_row_requires_the_scopes_the_install_authorizes() -> Bool {
   any(privileged_effect_registry, row =>
     declaration_ref_display_key(ref: row.site) == "gunbc.host.host_effect_realize::microvm_controller_staged_write_steps"
@@ -247,43 +189,21 @@ test fn the_census_row_requires_the_scopes_the_install_authorizes() -> Bool {
       })
 }
 
-// ── The wait ends on the model's own verdict, not on the runner's clock ────────────────────────
-//
-// Run 41972155901 is the witness in the wild: the operator never tapped, the poll was still polling at
-// the runner's 32-minute step limit, and the step was KILLED two minutes before the approval's own
-// expires_at (09:14:12Z + 30 min = 09:44:12Z; killed 09:42:04Z). Nothing mutated -- the actuation step
-// was skipped -- but the run died with a runner timeout where the model had a typed thing to say, and
-// the receipt was never written. These claims are what makes that shape unwriteable again: the gate
-// must name the expiry itself, the polls must reach past the deadline, and the runner's patience must
-// be strictly longer than the model's worst case.
-
 test fn the_unanswered_window_refuses_with_the_expiry_the_model_knows() -> Bool {
   let deploy = fixture_request(mode: DashboardDeploy, attempt: "1")
   match approval_gate_from_poll(poll: PollExpired, request: deploy, observed_at: "2026-10-26T12:31:00Z") {
-    // THE CAUSE IS NAMED, not merely "some refusal": a run that ends on a spent tick budget reports
-    // ApprovalPending (approval_gate's PollBudgetExhausted arm), and an unreadable clock reports
-    // ApprovalStoreUnreadable. Reading an expiry as either would send an operator who never answered
-    // back through the wrong remedy.
     GateRefused { cause: ApprovalExpired } => true
     GateRefused { cause: _ } => false
     GateAdmitted { authorization: _ } => false
   }
 }
 
-// THE TICKETS OUTLIVE THE WINDOW THEY POLL. If the budget ran out first, the fold would report a spent
-// budget instead of the expiry it is holding, which is the confusion this module's own comments forbid
-// ("a run that stops on budget is not an expired window"). One full cadence strictly past expires_at is
-// the minimum: it is what guarantees a clock read at or after the deadline.
 test fn the_poll_budget_outlives_the_window_it_polls() -> Bool {
   nat_to_int(n: second_count(s: srv1_root_mutation_poll_cadence)) * srv1_root_mutation_poll_tick_budget()
     > nat_to_int(n: second_count(s: srv1_root_mutation_approval_window())) + nat_to_int(n: second_count(s: srv1_root_mutation_poll_cadence))
     && approval_poll_overrun_ticks > 0
 }
 
-// THE RUNNER IS PATIENT LONGER THAN THE MODEL IS. The step timeout must clear the model's own worst
-// case -- prelude, window, overrun -- and still leave the stated margin: a runner kill would mean the
-// model failed to end its own wait, and that is a defect to fix rather than a number to raise. The
-// 32-minute limit that killed 41972155901 is the counterexample these numbers are built against.
 test fn the_step_timeout_clears_the_models_worst_case_by_the_stated_margin() -> Bool {
   let timeout_secs = nat_to_int(n: minute_count(m: srv1_root_mutation_approval_step_timeout_minutes())) * 60
   let model_worst_case = nat_to_int(n: second_count(s: srv1_root_mutation_prelude_allowance))
@@ -293,20 +213,6 @@ test fn the_step_timeout_clears_the_models_worst_case_by_the_stated_margin() -> 
     && model_worst_case > 32 * 60
 }
 
-// ONE ROW, TWO READERS. The instant this run stamps into the filing as expires_at and the bound the
-// gate's own wait is measured against come off the SAME row in the approval model
-// (gunbc.auth.approval_gate approval_request_window). Before this, the window was a literal in the run
-// module and the broker's stamp was a separate read of it, which is exactly how run 41972155901 ended up
-// with a runner killing its step two minutes before the deadline it had itself declared: two readers,
-// two numbers. The claim fails the moment anyone gives one side its own value -- including by "temporarily"
-// hardening a literal here or in the run module.
-//
-// WHY NO STAMPED INSTANT IS ASKED FOR HERE. approval_expires_at folds through Clock.TimestampAdd, an
-// operation with no arm on the hermetic route, so a claim that called it would be UNOBSERVED rather than
-// red -- a witness that cannot run proves nothing. gunbc.design_argument::witness_one_interface: a witness discriminates at ONE interface and
-// takes the rest as supplied values, so this compares the two SECOND values the two readers hold, which is
-// where a divergence would actually be introduced. Stamping an instant onto a record is the filing path's
-// own work, and it is the same function every approval in the fleet passes through.
 test fn the_filing_and_the_gate_wait_read_one_window_row() -> Bool {
   srv1_root_mutation_approval_window() == approval_request_window
     && nat_to_int(n: second_count(s: srv1_root_mutation_approval_window())) > 0

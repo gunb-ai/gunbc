@@ -1,19 +1,5 @@
 module test.claim.fleet_naming_witness
 
-// WHAT IS CLAIMED, IN ONE LINE. The five rows the P2 lottery added to the production roster are what the
-// allocator itself yields (not hand-picked), the naming policy issues exactly the labels the roster
-// records, and the naming/endpoint model refuses what it is supposed to refuse. The claim exists because
-// the alternative is a comment in gunbc/hostname_allocation.dag asserting that the recorded names are
-// drawn -- an assertion nothing checks.
-//
-// WHY THE RE-DRAW IS AGAINST THE PRODUCTION ROSTER AND NOT A FIXTURE. A fixture proves the allocator works;
-// only the production roster proves THESE rows came from it. The prior list for a row is every row the
-// roster holds besides that one, because that is the state the draw was made against -- re-drawing against
-// a different prior set would be checking a different lottery.
-//
-// THE CLAIM RUNS AS A CLAIM: `gunbc test //test/claim/fleet_naming_witness:<test fn> ...`, one operand per
-// `test fn`, every one executed over one load of one closure.
-
 import std.types { Bool, Int, List, NonEmptyStr, Port, String }
 import std.algebra { list_append, string_contains }
 import v2.extdeps.file_system { Filesystem }
@@ -196,8 +182,6 @@ import v2.std.diagnostic { Accepted, Rejected }
 import v2.std.node { symbol_lexeme }
 import std.roster_frontier { DeclSubject, FrontierRow, PathSubject }
 
-// THE FIVE SLOTS THE PLAN NAMES, listed here rather than filtered out of the roster so a witness that
-// silently stops covering a slot goes red instead of quietly covering less.
 data p2_drawn_slots: List<HostIdentity> = [
   operator_host_mtjade1,
   operator_host_srv9,
@@ -206,9 +190,6 @@ data p2_drawn_slots: List<HostIdentity> = [
   operator_host_srv12,
 ]
 
-// THE CENTRAL CLAIM: each of the five rows is exactly what the allocator yields for its recorded ticket
-// against the rows allocated before it. A row whose name was typed by hand fails here, and so does a
-// ticket chosen after the fact to fit a name somebody wanted.
 test fn witness_every_p2_draw_reproduces_from_its_recorded_ticket() -> Bool {
   p2_drawn_slots.all(slot => match row_for(slot: slot) {
     Absent => false
@@ -226,8 +207,6 @@ test fn witness_every_p2_draw_reproduces_from_its_recorded_ticket() -> Bool {
   })
 }
 
-// THE DRAWN ROWS ARE DRAWN ROWS. The re-draw above skips a legacy row, so the shape is claimed separately:
-// all five carry a draw, and none of them is a legacy row wearing a draw-shaped costume.
 test fn witness_all_five_p2_rows_carry_a_draw() -> Bool {
   p2_drawn_slots.all(slot => match row_for(slot: slot) {
     Absent => false
@@ -238,33 +217,16 @@ test fn witness_all_five_p2_rows_carry_a_draw() -> Bool {
   })
 }
 
-// THE FIVE CLAIMED ROWS ARE IN THE ROSTER, AND EVERY ROW IS A NAMED HOST ONCE. A row for a slot the fleet
-// never named would let a name enter the fleet outside the plan. The two predicates on
-// the RIGHT are the roster's own, asked of the roster: the allocation reader answers for the five slots
-// the plan claims and for none of the members the plan did not touch, and the selector surface reads its
-// forms from the policy row rather than authoring them -- a selector list nobody can type, or one that a
-// row the fleet never allocated also has, is caught here.
 test fn witness_roster_holds_the_five_claimed_rows_and_each_named_host_once() -> Bool {
   p2_drawn_slots.all(slot => count_matching(rows: fleet_machine_registry, slot: slot) == 1)
-    // EVERY ROW IS ONE HANDLE, ONCE. The registry is now the roster (gunbc.hostname_allocation operator_hosts is
-    // derived from it, gunbc.plans.fleet_machine_authority P2), so the old identity join against an independently
-    // authored roster would compare the registry with itself and is deleted; the bijection holds by construction.
-    // What stays checkable is that no handle has two rows.
     && fleet_machine_registry.all(row => count_matching(rows: fleet_machine_registry, slot: row.fleet_slot) == 1)
-    // EVERY CLAIMED SLOT IS ALLOCATED, and asked of the roster itself rather than of a count.
     && p2_drawn_slots.all(slot => fleet_slot_is_allocated(slot: slot, roster: fleet_machine_registry))
-    // THE NEGATIVE ANSWER IS SAYABLE. A census that reports unmanaged members has to be able to ask "is
-    // this slot allocated?" of a roster and hear no, rather than matching on a refusal -- so the same
-    // identity the roster answers for answers AGAINST a roster that holds nothing.
     && (match row_for(slot: operator_host_183527) {
       Absent => false
       Present { value: unmanaged } =>
         fleet_slot_is_allocated(slot: unmanaged.fleet_slot, roster: fleet_machine_registry)
           && !fleet_slot_is_allocated(slot: unmanaged.fleet_slot, roster: [])
     })
-    // THE SELECTOR SURFACE IS READ FROM THE ROW, not authored here: srv9's forms begin with its own slot
-    // and are exactly the forms the allocation module issues for it -- a selector list this module invented
-    // itself, or one whose first entry is not the member's own name, fails here.
     && (match row_for(slot: operator_host_srv9) {
       Absent => false
       Present { value: row } => match fleet_member_selector_forms(allocation: row).first() {
@@ -277,16 +239,10 @@ test fn witness_roster_holds_the_five_claimed_rows_and_each_named_host_once() ->
     })
 }
 
-// NO TWO MEMBERS ANSWER TO THE SAME CANONICAL NAME, and no drawn name collides with a legacy spelling. The
-// plan's defect is "one string, three meanings"; this is the cheap half of the answer -- the meanings have
-// to be distinguishable before anything can be said about them.
 test fn witness_canonical_names_are_unique_across_the_roster() -> Bool {
   fleet_machine_registry.all(a => count_by_canonical(rows: fleet_machine_registry, row: a) == 1)
 }
 
-// THE NAMING POLICY ISSUES THE LABELS THE ROSTER RECORDS. A policy that selected a different spelling than
-// the roster stores would leave the fleet with two answers to "what is this machine called", so the policy
-// row and the roster are checked against EACH OTHER rather than each being trusted.
 test fn witness_policy_label_matches_recorded_canonical_name() -> Bool {
   fleet_machine_registry.all(a => match fleet_member_label(allocation: a) {
     Err { value: r } => legacy_row_under_a_staying_policy(allocation: a, refusal: r)
@@ -294,8 +250,6 @@ test fn witness_policy_label_matches_recorded_canonical_name() -> Bool {
   })
 }
 
-// THE MACHINE NAME IS THE MEMBER LABEL, because it is an alias rather than a second mint. Claimed
-// separately so the alias cannot quietly grow into a real second brand without a red claim.
 test fn witness_machine_name_is_the_member_label() -> Bool {
   fleet_machine_registry.all(a => match fleet_member_label(allocation: a) {
     Err { value: _ } => true
@@ -307,8 +261,6 @@ test fn witness_machine_name_is_the_member_label() -> Bool {
   })
 }
 
-// THE PROVIDER ENDPOINT RUNS THE LABEL WALL FIRST. A row the naming policy refuses yields no endpoint:
-// there is no path around the wall, which is the sentence "no consumer builds a name".
 test fn witness_no_provider_endpoint_without_a_member_label() -> Bool {
   fleet_machine_registry.all(a => match fleet_member_label(allocation: a) {
     Err { value: _ } => match provider_endpoint(allocation: a) {
@@ -322,8 +274,6 @@ test fn witness_no_provider_endpoint_without_a_member_label() -> Bool {
   })
 }
 
-// A DRAWN MEMBER'S PROVIDER ADDRESS CARRIES ITS OWN RECORDS: the endpoint text is a non-empty host built
-// from the member the roster holds, so an address cannot be attributed to a slot it was not built from.
 test fn witness_provider_endpoint_carries_the_member_it_was_built_from() -> Bool {
   p2_drawn_slots.all(slot => match member_endpoint_for(slot: slot) {
     Ok { value: e } => (provider_endpoint_text(endpoint: e) as String) != "" && e.source.fleet_slot == slot
@@ -331,7 +281,6 @@ test fn witness_provider_endpoint_carries_the_member_it_was_built_from() -> Bool
   })
 }
 
-// THE AMBIGUITY RULE: exactly one match is accepted, and zero or many are refused with no implicit winner.
 test fn witness_ambiguous_selector_forms_are_refused() -> Bool {
   selector_form_is_accepted(permission: ShortenedFormsPermitted, matches: 1)
     && !selector_form_is_accepted(permission: ShortenedFormsPermitted, matches: 0)
@@ -341,9 +290,6 @@ test fn witness_ambiguous_selector_forms_are_refused() -> Bool {
     && !fleet_member_selector_form_is_accepted(matches: 3)
 }
 
-// A LITERAL ADDRESS CANNOT BE A PUBLISHED SERVICE ENDPOINT. The authority that carries no proof is refused
-// at construction, so a raw string endpoint cannot be laundered into identity -- the gate sits where the
-// string enters.
 test fn witness_literal_address_is_not_a_service_endpoint() -> Bool {
   !service_endpoint_authority_is_supported(authority: LiteralAddress)
     && service_endpoint_authority_is_supported(authority: FleetDns)
@@ -362,9 +308,6 @@ test fn witness_literal_address_is_not_a_service_endpoint() -> Bool {
     }
 }
 
-// TWO ENDPOINTS ADDRESS THE SAME SERVICE ONLY WHEN THE HOST, PORT, SERVICE AND AUTHORITY ALL AGREE. The
-// comparison replaces endpoint-string equality, which says "different" for a trailing dot and "same" for
-// two hosts that merely look alike.
 test fn witness_endpoint_equality_asks_who_answers_as_well_as_where() -> Bool {
   match member_endpoint_for(slot: operator_host_srv9) {
     Err { value: _ } => false
@@ -406,20 +349,10 @@ test fn witness_endpoint_equality_asks_who_answers_as_well_as_where() -> Bool {
               ) {
                 Err { value: _ } => false
                 Ok { value: again } =>
-                  // THE SAME MINT TWICE IS ONE ENDPOINT, so a reconciliation pass collapses duplicates
-                  // instead of reporting a conflict.
                   service_endpoint_identity_eq(a: provider, b: again)
-                    // WHO ANSWERS IS PART OF THE IDENTITY. The host text and the port can be identical and
-                    // the two endpoints still be different endpoints: one asks the fleet's own DNS and the
-                    // other asks the provider's nameserver, and an incident that names the wrong one is
-                    // unrecoverable from the record.
                     && !service_endpoint_identity_eq(a: provider, b: fleet_dns)
                     && provider.authority != fleet_dns.authority
-                    // THE PORT IS PART OF IT: a second port is a second endpoint, not a variant.
                     && !service_endpoint_identity_eq(a: provider, b: other_port)
-                    // AND SO IS THE MEMBER. Two services that share a role and a port on different machines
-                    // are not the same service -- the case a string comparison over host text would get
-                    // right only by accident.
                     && !service_endpoint_identity_eq(a: provider, b: another_member)
               }
             }
@@ -430,13 +363,6 @@ test fn witness_endpoint_equality_asks_who_answers_as_well_as_where() -> Bool {
   }
 }
 
-// A REACH DEMAND REFUSES AN UNSTATED REASON AND AN EMPTY WINDOW, EACH UNDER ITS OWN NAME. Neither defaults,
-// because either default would silently create standing access (the plan's D8). The claims are discriminating
-// rather than "something failed": the blank-reason call must refuse with JustificationMissing, the zero-window
-// call must refuse with WindowNotPositive, and neither may arrive under the other's name -- one name covering
-// both causes would send a reader to the wrong field (gunbc.design_argument::single_authority, gunbc.design_argument::fail_closed). The fixture reports Absent
-// when the roster cannot supply a member, and an absent fixture makes the claim false: a precondition that
-// failed is not a pass.
 test fn witness_reach_demand_refuses_an_unstated_reason_and_an_empty_window() -> Bool {
   match reach_target_fixture() {
     Absent => false
@@ -461,7 +387,6 @@ test fn witness_reach_demand_refuses_an_unstated_reason_and_an_empty_window() ->
           justification: "the status census reads a member" as NonEmptyStr,
         ) {
           Ok { value: _ } => false
-          // THE CAUSE IS NAMED, not merely "an error": an empty window is not a missing reason.
           Err { value: WindowNotPositive { requester: r, target: t } } =>
             r == ExternalConsumer && t == target
           Err { value: _ } => false
@@ -475,7 +400,6 @@ test fn witness_reach_demand_refuses_an_unstated_reason_and_an_empty_window() ->
           justification: "   " as NonEmptyStr,
         ) {
           Ok { value: _ } => false
-          // Whitespace is a legal NonEmptyStr, so this is the branch the brand cannot serve.
           Err { value: JustificationMissing { requester: r, target: t, cause: _ } } =>
             r == CiConvergence && t == target
           Err { value: _ } => false
@@ -486,8 +410,6 @@ test fn witness_reach_demand_refuses_an_unstated_reason_and_an_empty_window() ->
   }
 }
 
-// A DEMAND WITH A REASON AND A REAL WINDOW IS ADMITTED, so the refusals above are discriminating rather
-// than a constructor that refuses everything.
 test fn witness_a_well_formed_reach_demand_is_admitted() -> Bool {
   match reach_target_fixture() {
     Absent => false
@@ -506,9 +428,6 @@ test fn witness_a_well_formed_reach_demand_is_admitted() -> Bool {
   }
 }
 
-// AN ADMINISTRATIVE INTENT IS DISTINGUISHABLE FROM AN OBSERVATIONAL ONE, and stays distinguishable through
-// the conferral arm -- so a policy can require more of "give someone reach" than of "look at status"
-// without naming a provider's mechanism.
 test fn witness_administrative_intents_are_distinguishable() -> Bool {
   !reach_intent_is_administrative(intent: ObserveStatus)
     && !reach_intent_is_administrative(intent: ReachService)
@@ -517,8 +436,6 @@ test fn witness_administrative_intents_are_distinguishable() -> Bool {
     && !reach_intent_is_administrative(intent: GrantToAnother { intent: ReachService })
 }
 
-// THE SAME DEMAND SHAPE CARRIES EITHER TRANSPORT WITHOUT A PROVIDER'S NAME APPEARING, which is what makes
-// the provider's projection ONE realization rather than the model itself.
 test fn witness_reach_demand_is_provider_neutral() -> Bool {
   match reach_target_fixture() {
     Absent => false
@@ -548,36 +465,18 @@ test fn witness_reach_demand_is_provider_neutral() -> Bool {
   }
 }
 
-// THE DEPLOYMENT-RISK SEAM IS DECLARED, NOT SIMULATED. What P2 owes the seam is the truth about it: no
-// gunbc.deployment_risk row carries an endpoint today (its declarations are DeploymentId, DeploymentRiskClass,
-// ProdRoleSelection and the binding table -- no risk row names a service), so a function that "projected" an
-// endpoint into one would have been an identity function wearing a projection's name. The claim is that the
-// seam is recorded as a frontier, that the frontier's shape is checked, and that this module does not fork a
-// deployment-risk type in the meantime.
 test fn witness_deployment_risk_seam_is_a_declared_frontier() -> Bool {
   fleet_endpoint_frontier_is_well_formed()
     && deployment_risk_seam_names_the_binding_table()
 }
 
-// THE AUTHORITY ARGUMENT IS AN ASSERTION, AND THE CORPUS SAYS SO WHERE IT CAN BE FOUND. The gate today
-// refuses only the authority that carries no proof by construction (LiteralAddress); FleetDns and
-// ProviderNameserver are accepted on the caller's word because no resolution or zone-ownership observation
-// exists in dag/ to consult. That is a gap, so it is declared as one and checked for shape: a frontier row
-// on service_endpoint_identity, with a dissolution naming the evidence that would close it. Minting an
-// "authority proof" type now would put a wall where nothing stands (gunbc.design_argument::guarantee_ladder).
 test fn witness_endpoint_authority_gap_is_a_declared_frontier() -> Bool {
   fleet_endpoint_authority_frontier_is_well_formed()
     && authority_gap_frontier_names_this_gate()
-    // The one cause the gate CAN decide still decides: an authority with no proof is refused outright.
     && !service_endpoint_authority_is_supported(authority: LiteralAddress)
     && service_endpoint_authority_is_supported(authority: FleetDns)
 }
 
-// THE OVERLAY RECORDS A DESIRED LABEL RATHER THAN A ROUTE. A binding is minted only when the member has
-// an attachable overlay and a policy-issued label; it carries no route, its desired label IS the policy's
-// label, and its roles are what the fleet enrolled for -- read from the enrollment record rather than
-// asserted. The companion claims below take the refusals: another member's slot, an unenrolled role, an
-// unnamed realization, another machine's life, an ended life.
 test fn witness_overlay_binding_records_a_desired_label_not_a_route() -> Bool {
   match row_for(slot: operator_host_srv1) {
     Absent => false
@@ -597,9 +496,6 @@ test fn witness_overlay_binding_records_a_desired_label_not_a_route() -> Bool {
   }
 }
 
-// A BINDING FOR ANOTHER MEMBER'S SLOT REFUSES. An attachment about srv1 handed srv14's allocation is the
-// plan's defect shape at the overlay layer -- one member's overlay fact recorded as evidence about another
-// -- and it refuses at its mint rather than being corrected downstream.
 test fn witness_binding_for_another_member_refuses() -> Bool {
   match row_for(slot: operator_host_srv1) {
     Absent => false
@@ -624,8 +520,6 @@ test fn witness_binding_for_another_member_refuses() -> Bool {
   }
 }
 
-// A ROLE THE MEMBER NEVER ENROLLED FOR REFUSES. A census cannot grant a part, so a binding that asks for
-// capacity nobody enrolled never becomes an enrolled fact any population can read.
 test fn witness_undeclared_role_refuses_a_binding() -> Bool {
   match row_for(slot: operator_host_srv1) {
     Absent => false
@@ -647,22 +541,16 @@ test fn witness_undeclared_role_refuses_a_binding() -> Bool {
   }
 }
 
-// THE FRONTIER IS NOT DECORATION. Its rows are checked by the frontier module's own well-formedness
-// reader, so a row that names nothing or dissolves on nothing turns this claim red.
 test fn witness_overlay_frontier_rows_are_well_formed() -> Bool {
   fleet_overlay_frontier_is_well_formed()
     && fleet_overlay_provider_identity_frontier.count() == 3
 }
 
-// AN ATTACHMENT WITH NO REALIZATION IS NOTHING TO HAVE JOINED TO, so it is refused where it is minted
-// rather than discovered when a census has already trusted it.
 test fn witness_unnamed_attachment_refuses() -> Bool {
   match row_for(slot: operator_host_srv1) {
     Absent => false
     Present { value: srv1 } => match fleet_overlay_attachment(
       subject: srv1.fleet_slot,
-      // A REALIZATION THAT NAMES NOTHING. Not "": a branded NonEmptyStr cannot be minted empty, so the
-      // shape a caller can really hand in is a name made of nothing but space.
       realization: Named { realization: ("   " as OverlayRealization) },
       kind: ManagedOverlay,
       selection: srv1_selection(),
@@ -676,36 +564,23 @@ test fn witness_unnamed_attachment_refuses() -> Bool {
   }
 }
 
-// THE INCARNATION EXTENDS THE BOUNDARY RATHER THAN MINTING BESIDE IT: an incarnation is readable through
-// this module's mint, its label is the label allocated to ITS OWN slot, and its prior life is the archive
-// the boundary module minted (same digest, asked of that module). Together these are the sentence
-// "extending prior_life_boundary rather than minting beside it" made checkable: there is no second archive
-// and no second label, and no way to hold an incarnation except through the mint that asks for both.
 test fn witness_incarnation_extends_the_boundary_it_is_handed() -> Bool {
   match incarnation_of_srv1() {
     Err { value: _ } => false
     Ok { value: i } => match i.boundary {
-      // A PRE-EXISTING MEMBER INHERITS A BOUNDARY IT NEVER ESTABLISHED, so it carries none -- and it is
-      // still an incarnation, which is the asymmetry the boundary module deliberately leaves open.
       Present { value: _ } => false
       Absent =>
         i.slot == (operator_host_srv1 as HostIdentity)
-          // THE LIFE THIS BINDING MAY CITE IS A LIFE THAT HAS NOT ENDED.
           && incarnation_is_ongoing(incarnation: i)
-          // THE REALIZATION IS CARRIED IN FROM THE BOUNDARY, as text, and this module does not compare it
-          // to a provider's name -- the most a provider-neutral model may say.
           && (incarnation_realization(incarnation: i) as String) == "fleet-record"
           && (match row_for(slot: operator_host_srv1) {
             Absent => false
             Present { value: row } =>
-              // THE NAME IS THE POLICY'S, not the caller's: asked of the naming module directly, so a
-              // second spelling of the same member cannot slip in through the incarnation.
               match fleet_member_label(allocation: row) {
                 Err { value: _ } => false
                 Ok { value: issued } =>
                   (i.label.label as String) == (issued.label as String)
                     && member_label_belongs_to(allocation: row, label: i.label)
-                    // THE ALLOCATION IT STORES IS THE ALLOCATION IT WAS GIVEN -- same row, by identity.
                     && row.fleet_slot == i.allocation.fleet_slot
               }
           })
@@ -713,9 +588,6 @@ test fn witness_incarnation_extends_the_boundary_it_is_handed() -> Bool {
   }
 }
 
-// INTAKE WITHOUT ITS RECEIPT REFUSES, with the reason that says why. This is the plan's rule that the
-// fleet refuses rather than proceeding "with a warning": a warning is how a machine whose prior life was
-// never archived joins the fleet and is later treated as continuous with itself.
 test fn witness_intake_without_a_boundary_refuses() -> Bool {
   match row_for(slot: operator_host_srv1) {
     Absent => false
@@ -740,9 +612,6 @@ test fn witness_intake_without_a_boundary_refuses() -> Bool {
   }
 }
 
-// A LABEL BORROWED FROM ANOTHER MEMBER REFUSES. The boundary's subject and the name's slot are checked
-// against each other, so the machine that returns cannot be handed the identity of the machine that left
-// by passing the label its operator prefers.
 test fn witness_incarnation_with_a_borrowed_label_refuses() -> Bool {
   match row_for(slot: operator_host_srv1) {
     Absent => false
@@ -770,9 +639,6 @@ test fn witness_incarnation_with_a_borrowed_label_refuses() -> Bool {
   }
 }
 
-// A BINDING CANNOT CITE ANOTHER MACHINE'S LIFE. The attachment says srv1 and the incarnation says srv14;
-// the model refuses at the binding's mint instead of letting the census record srv14's overlay facts as
-// evidence about srv1 -- the plan's defect, typed at the seam where it would actually be committed.
 test fn witness_binding_cannot_cite_another_machines_life() -> Bool {
   match row_for(slot: operator_host_srv1) {
     Absent => false
@@ -798,9 +664,6 @@ test fn witness_binding_cannot_cite_another_machines_life() -> Bool {
   }
 }
 
-// AN ENDED LIFE IS NOT EVIDENCE ABOUT THE MEMBER ATTACHED NOW. A decommissioned incarnation keeps its
-// slot and its label -- that is the whole hazard -- so only the termination the boundary gave it
-// separates it from a live one, and a binding that cites it is refused.
 test fn witness_binding_cannot_cite_an_ended_life() -> Bool {
   match row_for(slot: operator_host_srv1) {
     Absent => false
@@ -825,15 +688,6 @@ test fn witness_binding_cannot_cite_an_ended_life() -> Bool {
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// fixtures and helpers. No helper makes a claim: the claims are the `test fn`s above, and a helper that
-// returned true would only ever make one of them wrong.
-// ---------------------------------------------------------------------------------------------
-
-// ONE ATTACHMENT FOR srv1, minted through the module's only mint. Its realization is the P1 census's
-// managed tail, named as text at this phase: the provider-side halves of a real tailscale realization
-// (device id, node id) are NOT declared here -- see fleet_overlay_provider_identity_frontier, and the
-// P1 sibling's extdeps.tailscale/devices.dag, which is their one home.
 fn attachment_of(subject: HostIdentity) -> Optional<FleetOverlayAttachment> {
   match fleet_overlay_attachment(
     subject: subject,
@@ -879,7 +733,6 @@ fn binding_for_srv1() -> Result<OverlayMemberBinding, OverlayRefusal> {
           attachment: attachment,
           allocation: row,
           incarnation: Present { value: life },
-          // WHAT THE MEMBER DECLARED, read from the enrollment record rather than typed at this call site.
           desired_roles: declared_roles(subject: row.fleet_slot),
         )
       }
@@ -887,9 +740,6 @@ fn binding_for_srv1() -> Result<OverlayMemberBinding, OverlayRefusal> {
   }
 }
 
-// AN OWNERSHIP, MINTED THROUGH THE ONLY ROUTE: a fleet-owned asset with an asset tag. The tag is real
-// enough to be a fact about a machine the fleet holds; it is not provider output, and the model does not
-// pretend a rented box is a fleet asset (which would claim a history nobody read).
 fn fleet_owned_asset() -> IncarnationOwnership {
   FleetOwnedAsset { asset_tag: "fleet-srv1" as NonEmptyStr }
 }
@@ -898,16 +748,10 @@ fn preexisting_member() -> IncarnationOrigin {
   PreexistingFleetMember
 }
 
-// THE RECEIPT SHAPES, both declared rather than forged: the intake case has none (which is what makes it
-// the refusal case), and srv1's own lives are pre-existing members because P2 is model only -- no
-// producer feeds a live intake receipt into a fleet incarnation yet, and the frontier says so rather
-// than the code pretending the seam is wired.
 fn absent_receipt() -> Optional<PriorLifeBoundaryEstablished> {
   Absent
 }
 
-// AN INCARNATION FOR A NAMED SLOT, minted through own_host_incarnation. Ongoing, because a binding's
-// subject must be a life that has not ended.
 fn incarnation_of(slot_text: HostIdentity) -> Result<OwnedHostIncarnation, IncarnationRefusal> {
   match row_for(slot: slot_text) {
     Absent => Err { value: no_fixture_row() }
@@ -930,15 +774,10 @@ fn incarnation_of_srv1() -> Result<OwnedHostIncarnation, IncarnationRefusal> {
   incarnation_of(slot_text: operator_host_srv1)
 }
 
-// ONE ID PER SLOT, derived from the slot's own text rather than authored per call site: two incarnations
-// of the same machine are distinguished by their id, so a fixture that reused one id across slots would
-// be a weaker shape than the model allows.
 fn incarnation_id_of(slot_text: HostIdentity) -> OwnedHostIncarnationId {
   ("p2-witness-" + (slot_text as String)) as OwnedHostIncarnationId
 }
 
-// THE SAME SLOT, A LIFE THAT ENDED. Same slot, same label, different termination -- the pair the corpus
-// confuses, which is why the refusal has to exist.
 fn incarnation_of_ended() -> Result<OwnedHostIncarnation, IncarnationRefusal> {
   match row_for(slot: operator_host_srv1) {
     Absent => Err { value: no_fixture_row() }
@@ -957,11 +796,6 @@ fn incarnation_of_ended() -> Result<OwnedHostIncarnation, IncarnationRefusal> {
   }
 }
 
-// AN ARCHIVE DIGEST, spelled the way the corpus spells one: a lowercase 64-digit hex sha256 digest
-// inside the ContentHash coproduct. The bytes behind it are the witness's own; what matters to the
-// claim is that a termination CARRIES one -- a decommission that archives nothing is a deletion.
-// FIXTURE FAILURE IS REPORTED AS A REFUSAL, never as an Ok: if the roster or the policy does not yield
-// what a fixture needs, the claim that consumes it goes red rather than minting something from nothing.
 fn no_fixture_row() -> IncarnationRefusal {
   IntakeNeedsEstablishedBoundary {
     slot: operator_host_srv1,
@@ -984,18 +818,12 @@ fn prior_rows_excluding(slot: HostIdentity) -> List<HostnameAllocation> {
   filter(fleet_machine_registry, a => a.fleet_slot != slot)
 }
 
-// THE URL READER AND THE SOCKET READER AGREE, asked as one question so the two cannot drift into two
-// addresses for one service. The URL is rendered from the socket's own host by the network module, so a
-// URL that addressed a different host than the socket, or dropped the port, fails here rather than in a
-// browser -- and neither spelling is authored by this claim, which is the point of testing the pair.
 fn url_agrees_with_the_socket(
   endpoint: ServiceEndpointIdentity,
   host: NetworkHost,
   port: Port,
 ) -> Bool {
   match service_endpoint_https_url(endpoint: endpoint) {
-    // THE URL READER REFUSED A ROLE THAT PUBLISHES NO URL -- this fixture's role does publish one, so a
-    // refusal here is a defect in the reader, not an answer.
     Err { value: _ } => false
     Ok { value: text } => {
       let expected = render_uri_host(host: host) as String
@@ -1035,9 +863,6 @@ fn human_name_text(name: HumanName) -> String {
   }
 }
 
-// A legacy row with no label is the POLICY's decision only while the policy says legacy rows stay; under
-// a policy that would require a drawn name the same refusal is a defect. The claim distinguishes the two
-// rather than tolerating both.
 fn legacy_row_under_a_staying_policy(allocation: HostnameAllocation, refusal: FleetNamingRefusal) -> Bool {
   match allocation.name {
     LegacyHostname { label: _ } => match refusal {
@@ -1063,16 +888,10 @@ fn member_endpoint_for(
   }
 }
 
-// The port ntfy is published on. A literal lives in a witness because a fixture may be concrete where the
-// model is not; the Port brand is what makes an out-of-range value a compile refusal rather than a runtime
-// surprise.
 fn ntfy_port() -> Port {
-  // Port is Int where range(min: 1, max: 65535); a literal is minted directly.
   8443
 }
 
-// A SECOND PORT FOR THE SAME SERVICE, so a claim can ask whether the port is part of the identity rather
-// than asserting that it is.
 fn other_port() -> Port {
   8444
 }
@@ -1093,8 +912,6 @@ fn service_endpoint_fixture(
   }
 }
 
-// A fixture that says when it has nothing, rather than fabricating an endpoint: an absent fixture makes
-// the claims that need one report false, which is the honest reading of "the precondition failed".
 fn reach_target_fixture() -> Optional<ReachTarget> {
   match service_endpoint_fixture(authority: ProviderNameserver) {
     Ok { value: e } => Present { value: ServiceOnMember { endpoint: e } }
@@ -1102,48 +919,21 @@ fn reach_target_fixture() -> Optional<ReachTarget> {
   }
 }
 
-// ════════════════════════════════════════════════════════════════════════════
-// THE SEAMS A READER OF THE MODEL MUST NOT BE ABLE TO FUDGE.
-//
-// Each claim below asks the model's own reader the same question an OWNING module asks, so a local helper
-// is never graded against itself. These are the P2 declarations whose only consumer at this phase is this
-// claim; they are exercised here so a declaration cannot become a habit nobody checks -- the socket
-// reader (the form P5 hands a transport), the realization filter (a census selects managed attachments
-// through it), incarnation equality (P5 reconciles two views of one machine through it), and the two
-// receipt readers (the machine-intake seam itself).
-// ════════════════════════════════════════════════════════════════════════════
-
-// AN ENDPOINT'S SOCKET IS ITS MEMBER'S ADDRESS AND ITS OWN PORT. The host is read through the network
-// module's renderer and compared to the identity's host by the DNS module's own equality -- not by string
-// comparison, which is the thing ServiceEndpointIdentity exists to replace. And the URL the same endpoint
-// renders has to agree with the socket it renders: two renderings of one fact, so a display string cannot
-// drift into a second address for one service.
 test fn witness_endpoint_socket_is_the_members_address_and_the_endpoints_port() -> Bool {
   match service_endpoint_fixture(authority: ProviderNameserver) {
     Err { value: _ } => false
     Ok { value: endpoint } => {
       let address = service_endpoint_address(endpoint: endpoint)
-      // THE PORT IS THE IDENTITY'S PORT, unchanged on the way through the network module.
       address.port == endpoint.port
-        // THE ADDRESS IS THE MEMBER'S NAME, not a literal: this endpoint's authority is the provider's
-        // nameserver, so a socket spelled from an address here would be a second authority over where the
-        // member lives.
         && match address.host {
           HostByName { name: n } => host_name_eq(a: n, b: endpoint.host)
           HostByAddress { address: _ } => false
         }
-        // THE URL AND THE SOCKET AGREE. Rendered from the socket itself by the network module, the URL has
-        // to be that host under https and carry the same port. A URL addressing a different host than the
-        // socket fails here rather than in a browser.
         && url_agrees_with_the_socket(endpoint: endpoint, host: address.host, port: address.port)
     }
   }
 }
 
-// THE CENSUS FILTER SELECTS ON KIND ALONE. A fleet holds more than one realization -- the managed overlay,
-// the site LAN, a bootstrap tail -- so a census that read "the" overlay had better select by kind and
-// nothing else: a filter that also leaned on the realization's spelling, or on the member, would hand a
-// census an attachment that traverses the site LAN while reading like fabric.
 test fn witness_the_managed_overlay_filter_selects_on_kind_alone() -> Bool {
   match row_for(slot: operator_host_srv1) {
     Absent => false
@@ -1157,19 +947,13 @@ test fn witness_the_managed_overlay_filter_selects_on_kind_alone() -> Bool {
       ) {
         Err { value: _ } => false
         Ok { value: site } =>
-          // ONE OF TWO SURVIVES, and it is the managed one -- by its kind and its realization, read back
-          // off the survivor rather than off the input.
           match managed_overlay_attachments(attachments: [site, managed]).first() {
             Absent => false
             Present { value: kept } =>
               managed_overlay_attachments(attachments: [site, managed]).count() == 1
                 && kept.kind == ManagedOverlay
                 && (kept.realization as String) == "tailnet-fleet-managed"
-                // A SITE LAN IS NOT A MANAGED ATTACHMENT: alone, it selects nothing, so a census cannot
-                // read site-LAN facts as fabric facts.
                 && managed_overlay_attachments(attachments: [site]).count() == 0
-                // THE SITE LAN IS STILL AN ATTACHMENT OF THE SAME MEMBER. The filter's job is selection,
-                // not deletion -- nothing about the site LAN stops being a fact about this machine.
                 && site.subject == managed.subject
                 && site.kind == SiteLan
           }
@@ -1178,16 +962,10 @@ test fn witness_the_managed_overlay_filter_selects_on_kind_alone() -> Bool {
   }
 }
 
-// AN INCARNATION EQUALS ONLY ITS OWN LIFE. Equality is id, slot, AND boundary: two readings of one
-// machine's life that disagree about the archive are two lives, which is the plan's defect stated as an
-// equality function. P5 reconciles two views of one machine through this fn, so it has to say "two lives"
-// when the ids differ even though every other field matches.
 test fn witness_an_incarnation_equals_only_its_own_life() -> Bool {
   match incarnation_of(slot_text: operator_host_srv1) {
     Err { value: _ } => false
     Ok { value: first } => match incarnation_of(slot_text: operator_host_srv1) {
-      // TWO READINGS OF ONE MINT COLLAPSE, so a reconciliation pass does not report a conflict it cannot
-      // resolve.
       Err { value: _ } => false
       Ok { value: again } =>
         owned_host_incarnation_eq(a: first, b: again)
@@ -1202,10 +980,7 @@ test fn witness_an_incarnation_equals_only_its_own_life() -> Bool {
           ) {
             Err { value: _ } => false
             Ok { value: second } =>
-              // A DIFFERENT ID IS A DIFFERENT LIFE...
               !owned_host_incarnation_eq(a: first, b: second)
-                // ...EVEN THOUGH EVERYTHING ELSE LOOKS THE SAME. That is exactly why the id is part of the
-                // equality: same slot, same ownership, same label, same origin.
                 && first.slot == second.slot
                 && (first.label.label as String) == (second.label.label as String)
                 && owned_incarnation_boundary_agrees(a: first, b: second)
@@ -1214,22 +989,14 @@ test fn witness_an_incarnation_equals_only_its_own_life() -> Bool {
   }
 }
 
-// THE RECEIPT IS READ AS MACHINE INTAKE HOLDS IT. The fleet's two readers of the boundary receipt are
-// compared against an INDEPENDENT call to the boundary module's own accessors, so the seam cannot drift:
-// if this module could show a consumer a different archive than the one intake holds, this claim goes red.
-// Today the honest answer for every rostered member is "no prior life is archived yet" -- that is what
-// P2 being model-only means, and an incarnation cannot fabricate one.
 test fn witness_the_receipt_is_read_as_machine_intake_holds_it() -> Bool {
   match incarnation_of(slot_text: operator_host_srv1) {
     Err { value: _ } => false
     Ok { value: first } => match first.origin {
-      // A PRE-EXISTING MEMBER INHERITS A BOUNDARY IT NEVER ESTABLISHED, so it carries none, and the two
-      // readers say the same thing about it: no arm, no consumed step.
       PreexistingFleetMember =>
         match incarnation_boundary_arm(origin: first.origin) {
           Absent => match incarnation_receipt_key(origin: first.origin) {
             Absent => match first.boundary {
-              // NO PRIOR LIFE IS CLAIMED, and the fleet says so instead of minting one.
               Absent => match first.consumed {
                 Absent => true
                 Present { value: _ } => false
@@ -1240,21 +1007,12 @@ test fn witness_the_receipt_is_read_as_machine_intake_holds_it() -> Bool {
           }
           Present { value: _ } => false
         }
-      // THE OTHER ORIGINS ARE NOT CLAIMED BY THIS FIXTURE. An intake admission WITH a receipt must show the
-      // boundary module's own archive; that shape is unreachable at P2 (no producer feeds a live receipt
-      // into a fleet incarnation), so the frontier says so and this arm refuses to grade itself by
-      // returning false rather than true.
       FleetIntakeAdmitted { receipt: _ } => false
       RebuildInPlace { prior: _ } => false
     }
   }
 }
 
-// THE THREE CONFUSIONS ARE SAYABLE, AND ONLY THEY. The sum below is the reason this module exists; each arm
-// is CONSTRUCTED here from real model values, so an arm that was cut stops building rather than leaving
-// the sum as a comment about intent. And each arm carries exactly the evidence its confusion needs: an
-// attachment confused with a route needs no grant, and a route confused with a grant is the only arm that
-// carries a demand -- P5's authorization decisions branch on that difference.
 test fn witness_the_three_confusions_are_sayable_and_distinct() -> Bool {
   match binding_for_srv1() {
     Err { value: _ } => false
@@ -1270,15 +1028,9 @@ test fn witness_the_three_confusions_are_sayable_and_distinct() -> Bool {
       ) {
         Err { value: _ } => false
         Ok { value: demand } => {
-          // EACH ARM IS CONSTRUCTED FROM REAL MODEL VALUES, so an arm that was cut stops building rather
-          // than leaving the sum as a comment about intent.
           let stood_in_for_route: OverlayEvidenceConfusion = AttachmentStoodInForRoute { binding: binding }
           let route_as_grant: OverlayEvidenceConfusion = RouteStoodInForGrant { binding: binding, demand: demand }
           let key_as_principal: OverlayEvidenceConfusion = HostKeyStoodInForPrincipal { binding: binding }
-          // THE ARMS DO NOT BLEED INTO EACH OTHER: only the grant arm carries a demand, and only the
-          // principal arm carries neither a route nor a grant. P5's authorization decisions branch on
-          // exactly that difference -- which decision is available is decided by what went wrong, not by
-          // how the reporter felt about it.
           (match stood_in_for_route {
             AttachmentStoodInForRoute { binding: a } =>
               a.subject == binding.subject
@@ -1288,12 +1040,8 @@ test fn witness_the_three_confusions_are_sayable_and_distinct() -> Bool {
           && (match route_as_grant {
             RouteStoodInForGrant { binding: b, demand: d } =>
               b.subject == binding.subject
-                // THE DEMAND TRAVELS WITH THIS ARM AND ONLY THIS ARM, still naming the fabric: a route
-                // confused with a grant is a failure ABOUT a demand.
                 && d.transport == Fabric
                 && match stood_in_for_route {
-                  // THE ROUTE ARM CARRIES NO DEMAND AT ALL: it is a different confusion, and it is
-                  // reportable without ever having asked for a grant.
                   AttachmentStoodInForRoute { binding: _ } => match key_as_principal {
                     HostKeyStoodInForPrincipal { binding: c } => c.subject == binding.subject
                     _ => false
@@ -1308,64 +1056,8 @@ test fn witness_the_three_confusions_are_sayable_and_distinct() -> Bool {
   }
 }
 
-// ===================== THE FRONTIER READ AGAINST THE LIVE DECLARATION CENSUS =====================
-// The frontier claims above are shape claims: they read the row's own fields and compare them with
-// strings hand-typed beside them. That is exactly how review 87158 caught subjects pointing at
-// declarations that do not exist -- `gunbc.fleet` as a module_path (a directory, not a module) and
-// `OverlayMemberBinding.provider_device_identity` as a decl_name (the resolver reads a declaration's
-// field list, never a dotted path through one) -- both read green, because nothing in the claim ever
-// asked the tree. These claims ask it: one keyed census read over the population the rows name, then
-// the join every consumer uses. A ref that names no declaration makes them red whatever its string says.
-
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// ===================== THE FRONTIER READ AGAINST THE REAL HOMES, ON THE KEYED READ =====================
-//
-// Restored identities. Layer 0 (3839fd3e9b7 / gunbc#17517, node
-// layer-zero-bounded-checks-are-ported-to-the-keyed-read) deleted
-// `witness_frontier_subjects_are_declarations_the_live_tree_has`,
-// `witness_frontier_triggers_describe_gaps_the_tree_still_has` and
-// `witness_provider_device_identity_is_not_forked_into_the_fleet_namespace` because they reached the tree
-// through `v2.std.decl_index.decl_facts_at` plus `v2.std.decl_ref_resolution_host` over the roots
-// "dag/gunbc" and "dag/extdeps/tailscale". Two things about that are worth saying plainly. First, the
-// deleted host module (`v2.std.decl_ref_resolution_host`) does NOT come back: nothing here resolves a
-// reference through a host reader. Second, the population those claims judged was never the two roots: it
-// was the SIX ROWS' OWN SUBJECTS AND TRIGGERS, seven authored misspellings and three control declarations,
-// spread over a handful of NAMED homes (gunbc.fleet.fleet_overlay, gunbc.fleet.fleet_endpoint,
-// gunbc.deployment_risk, extdeps.tailscale.devices, extdeps.tailscale.identity, and -- as a misspelling
-// that must not resolve -- the directory "gunbc.fleet", which is not a module at all). A bounded population
-// over named files is a PORT, so it comes back on `v2.compiler.module_file_read.home_module_read` (which
-// since gunbc#17623 refuses a file whose own header names a DIFFERENT module, so a sibling file cannot
-// stand in for a promised home).
-//
-// THE DISCRIMINATING NEGATIVES ARE THE POINT OF THIS FILE, so they are kept exactly as review 87158 left
-// them: `gunbc.fleet` is a directory and the module key is a module; `OverlayMemberBinding.provider_device_identity`
-// is a field path and a field is not a declaration. The keyed read answers both the way the census did --
-// the first derives no file at all, the second names a home that reads and does not bind the name -- and
-// neither can resolve. What the read does NOT do is answer through a host resolver, so the port no longer
-// distinguishes "resolved" from "ambiguous" the way `declaration_ref_resolution_arm_key` could: a name bound
-// TWICE in one home is not distinguishable from one bound once by this instrument. That distinction is
-// recorded as withheld below rather than claimed.
-//
-// SHAPE (gunbc.design_argument::witness_one_interface). `witness_frontier_subjects_are_declarations_the_live_tree_has`
-// is this module's ONE inhabitance claim: the only claim that opens a real home, reading each derived home
-// EXACTLY ONCE under ONE prepared front end
-// (gunbc.design_ruling::keyed-module-reads-prepare-the-front-end-once-per-run). It carries the live
-// obligations of all three restored identities, because all three judge the same handful of homes and a
-// home is never read twice in one module. The other two identities are restored with their names carrying
-// (a) the production shape helpers that need no read, and (b) the FALSIFICATION controls of the same shared
-// decisions over supplied populations shaped exactly like the read's output, each with a planted defect that
-// must make the decision refuse. No cache, no memo, no module-scope data row of read output:
-// `naming_pool_observations` is called from the one claim alone.
-//
-// FAIL CLOSED. An absence is only established when the tree has really said nothing: a home that parsed and
-// does not bind the name, or a name that derives no file at all (a directory spelled as a module). A home
-// that EXISTS but refused -- unreadable, tokenize, parse, normalize, header naming somebody else --
-// WITHHOLDS: it is neither a resolution nor an absence, and an absence claim over it fails rather than
-// passing.
-// ─────────────────────────────────────────────────────────────────────────────────────────────
-
-// THE SIX ROWS, from the model's own data, never re-listed here.
 fn naming_rows() -> List<FrontierRow> {
   list_append(
     left: list_append(
@@ -1397,18 +1089,6 @@ fn naming_trigger_refs(rows: List<FrontierRow>) -> List<DeclarationRef> {
   })
 }
 
-// THE SPELLINGS THAT MUST NOT RESOLVE, carried verbatim from the deleted witness: each is a defect this
-// file's own author actually shipped, kept as the discriminating negative -- same name, wrong home, or a
-// field spelled as a declaration.
-// THE SPELLINGS THAT MUST NOT RESOLVE, the controls that must, the four names that may not be forked, and
-// the two fleet homes the fork wall guards. These are fns, not module-scope data rows: this port adds no
-// module-scope data row, and each is asked for once per acquisition.
-//
-// THE MISSPELLINGS ARE THE DEFECTS REVIEW 87158 FOUND, kept exactly: `gunbc.fleet` is a DIRECTORY and the
-// module key is a module (the layout authority itself says a namespace directory "has no file of its own",
-// so the keyed read refuses it with that cause and no file can stand in for it); and
-// `OverlayMemberBinding.provider_device_identity` is a FIELD PATH and a field is not a declaration -- its
-// home reads and does not bind the name.
 fn naming_misspellings() -> List<DeclarationRef> {
   [
     decl_ref(module_path: "gunbc.fleet", decl_name: "service_endpoint_identity"),
@@ -1420,8 +1100,6 @@ fn naming_misspellings() -> List<DeclarationRef> {
   ]
 }
 
-// THREE DECLARATIONS THE READ MUST FIND, in three different homes. Without them "absent" is just the sound
-// of a walk that read nothing: the same read that answers the absences has to answer these.
 fn naming_controls() -> List<DeclarationRef> {
   [
     decl_ref(module_path: "gunbc.fleet.fleet_endpoint", decl_name: "service_endpoint_https_url"),
@@ -1430,9 +1108,6 @@ fn naming_controls() -> List<DeclarationRef> {
   ]
 }
 
-// THE FOUR NAMES THAT MAY NOT BE FORKED INTO THE FLEET NAMESPACE. P1 owns provider device/node identity in
-// `extdeps.tailscale.devices`; no fleet module may mint a stand-in beside it. The OWNER's own home is not
-// part of the wall: owning the name is what the roster says P1 does.
 fn naming_fork_names() -> List<String> {
   ["DeviceId", "DeviceKey", "NodeId", "DeviceIdentity"]
 }
@@ -1455,8 +1130,6 @@ fn naming_all_refs() -> List<DeclarationRef> {
   )
 }
 
-// THE HOMES THE POPULATION NAMES, derived from the refs and deduplicated: six subjects and six triggers
-// into two fleet modules are TWO reads, not twelve.
 fn naming_homes() -> List<String> {
   fold(naming_all_refs(), init: [], f: fn(acc, reference) {
     if any(acc, known => (known as String) == (reference.module_path as String)) {
@@ -1467,9 +1140,6 @@ fn naming_homes() -> List<String> {
   })
 }
 
-// The trigger names the roster records for ONE home, read out of the rows themselves. The planted control
-// uses this rather than a literal, so a planted present-trigger is an ACTUAL trigger of the roster -- a
-// planted name that no row names would prove nothing about the wall.
 fn naming_trigger_names_for_home(home: String) -> List<String> {
   fold(naming_trigger_refs(rows: naming_rows()), init: [], f: fn(acc, trigger) {
     if (trigger.module_path as String) == (home as String) {
@@ -1484,29 +1154,16 @@ type NamingHomeObservation {
   home: String
   read: Bool
   cause: String
-  // THE TYPED CLASSIFICATION OF THE DERIVED PATH, decided once per home by the shared authorities (see
-  // `naming_home_has_no_file`). `true` means: the module name has no file to read at all, so the home
-  // declares nothing -- an ESTABLISHED absence. `false` on a refused read means the refusal is the host's
-  // or the front end's, and nothing may be concluded from it.
   no_file: Bool
   declarations: List<String>
 }
 
-// THE POPULATION IS WHAT THE HOME DECLARES, by provenance and not by spelling: the edges whose own
-// `declaration` field is DeclaresAt, through v2.compiler.lexical_scope module_root_declaration_bindings
-// (built on v2.std.node edge_declared). v2.compiler.module_root_bindings keeps every AUTHORED-labelled
-// root edge, which resolution needs and a bounded declaration claim does not: an edge the surface parse
-// stamped carries no declaring token, so it may not be credited as a declaration the file authors.
 fn naming_declaration_names(declarations: List<ModuleRootBinding>) -> List<String> {
   fold(declarations, init: [], f: fn(acc, binding) {
     Cons { head: symbol_lexeme(sym: binding.name), tail: acc }
   })
 }
 
-// THE DERIVED PATH OF ONE NAMED HOME, through the SAME layout authority the keyed read itself uses
-// (`v2.compiler.source_authority.module_file` over `v2.cli.repository_layout.repository_storage_layout`):
-// paths follow names, one way. No second path derivation exists here, and nothing is listed or walked --
-// this asks one question about one path the name itself determines.
 fn naming_derived_path(home: String) -> Optional<String> {
   match module_file(layout: repository_storage_layout(), name: home) {
     ModuleNameUnderivable { name: _, cause: _ } => Absent
@@ -1514,15 +1171,6 @@ fn naming_derived_path(home: String) -> Optional<String> {
   }
 }
 
-// DOES THIS HOME HAVE NO FILE AT ALL? Two ways, both decided by the authorities and neither by the shape
-// of an error string: the name derives no file (a malformed name, or a namespace that is a directory with
-// no file of its own), or the ONE path the name derives is classified ABSENT by the host's typed failure
-// kind (`FilesystemNotFound` through `v2.std`'s shared `filesystem_exact_read` classifier). Every other
-// refusal -- permission denied, an unrecognized kind, or a file that exists but the front end refused --
-// answers false: it is withheld, never an absence. That is the same fail-closed rule
-// test.claim.verification_evidence_addressing_witness
-// :listing_failure_with_not_found_text_is_unreadable_not_absent applies to the sibling instrument: a
-// refusal is classified by the host's KIND, not by matching its words.
 fn naming_home_has_no_file(home: String) -> Bool {
   match naming_derived_path(home: home) {
     Absent => true
@@ -1569,9 +1217,6 @@ fn naming_observe_home(home: String, prepared: PreparedGrammar, lex: PreparedLex
   naming_observe_read(home: home, read: home_module_read(home: home, prepared: prepared, lex: lex))
 }
 
-// THE MODULE'S SINGLE ACQUISITION: one pass over the deduplicated named homes, each read once
-// (gunbc.design_ruling::keyed-module-reads-prepare-the-front-end-once-per-run), and the derived-path
-// classification asked of a refused home ONCE, in the same pass.
 fn naming_pool_observations(
   homes: List<String>,
   prepared: PreparedGrammar,
@@ -1582,11 +1227,6 @@ fn naming_pool_observations(
   })
 }
 
-// THE SHARED DECISIONS, called by the live claim and by both controls alike. Three standings:
-//   OPEN        the home read; a name it does not bind is an ESTABLISHED absence
-//   NO FILE     the home has no file to read; every name in it is an ESTABLISHED absence
-//   WITHHELD    the file was there to be read and the read refused: neither a presence nor an absence,
-//               and it can never be the reason an absence is credited.
 fn naming_home_is_open(pool: List<NamingHomeObservation>, home: String) -> Bool {
   any(pool, observation => (observation.home as String) == (home as String) && observation.read)
 }
@@ -1607,8 +1247,6 @@ fn naming_home_is_withheld(pool: List<NamingHomeObservation>, home: String) -> B
   )
 }
 
-// A refusal that does not say why is a bug in the reader, not a verdict: every unread observation must
-// carry its cause.
 fn naming_cause_is_recorded(observation: NamingHomeObservation) -> Bool {
   observation.read || (observation.cause as String) != ""
 }
@@ -1621,8 +1259,6 @@ fn naming_resolves(pool: List<NamingHomeObservation>, reference: DeclarationRef)
   )
 }
 
-// THE ESTABLISHED ABSENCE, in the two shapes that really are one: the home was read and does not bind the
-// name, or the home has no file at all. A withheld read answers neither way, so it is never credited.
 fn naming_names_nothing(pool: List<NamingHomeObservation>, reference: DeclarationRef) -> Bool {
   let home = reference.module_path as String
   if naming_resolves(pool: pool, reference: reference) {
@@ -1636,8 +1272,6 @@ fn naming_names_nothing(pool: List<NamingHomeObservation>, reference: Declaratio
   }
 }
 
-// THE FORK WALL: none of the four provider-identity names may be declared in either fleet home. Both fleet
-// homes are read, so this is a wall of ESTABLISHED absences, not of non-answers.
 fn naming_fork_wall_holds(pool: List<NamingHomeObservation>) -> Bool {
   all(naming_fork_names(), name =>
     all(naming_fleet_homes(), home =>
@@ -1646,11 +1280,6 @@ fn naming_fork_wall_holds(pool: List<NamingHomeObservation>) -> Bool {
   )
 }
 
-// THE TRIGGER WALL. A frontier row's dissolution trigger is the declaration whose ARRIVAL retires the row,
-// so the guarantee is: no trigger resolves anywhere the read reached; and every trigger's home is either
-// read and does not bind it, or has no file (both ESTABLISHED), or refused and is carried as WITHHELD --
-// never counted as an absence. At least one trigger's absence must be ESTABLISHED, or the wall is the
-// sound of a walk that read nothing.
 fn naming_trigger_wall_holds(pool: List<NamingHomeObservation>) -> Bool {
   all(naming_trigger_refs(rows: naming_rows()), trigger =>
     (naming_resolves(pool: pool, reference: trigger) == false)
@@ -1667,23 +1296,6 @@ fn naming_trigger_wall_holds(pool: List<NamingHomeObservation>) -> Bool {
     && all(naming_controls(), control => naming_resolves(pool: pool, reference: control))
 }
 
-// ---------------------------------------------------------------------------
-// THE ONE INHABITANCE CLAIM
-// ---------------------------------------------------------------------------
-//
-// Restored identity. It also carries the live obligations of the other two restored identities, whose
-// populations are the same homes (one acquisition, never the same home twice). From ONE pass over the
-// derived homes it establishes:
-//
-//   * the roster really has six rows, each contributing one subject and one trigger -- a row dropped from
-//     the fold would take both out of the read together and each claim would lose a branch to silence;
-//   * every unread observation carries a cause (a reader that refuses silently is a bug, not a verdict);
-//   * EVERY SUBJECT RESOLVES: a subject naming no declaration -- wrong module, or a field spelled with a
-//     dot -- makes this red whatever its string says;
-//   * every misspelling ESTABLISHES its own absence, so the answer came from the tree and not from a
-//     matching pair of strings: the three field-path spellings because their home was read and does not
-//     bind them, the directory-spelled ones because the module name they pose has no file;
-//   * the trigger wall and the fork wall above.
 test fn witness_frontier_subjects_are_declarations_the_live_tree_has() -> Bool {
   naming_rows().count() == 6
     && naming_subject_refs(rows: naming_rows()).count() == 6
@@ -1704,13 +1316,6 @@ test fn witness_frontier_subjects_are_declarations_the_live_tree_has() -> Bool {
     }
 }
 
-// ---------------------------------------------------------------------------
-// THE MECHANISM CONTROLS: SUPPLIED POPULATIONS THROUGH THE SAME DECISIONS
-// ---------------------------------------------------------------------------
-//
-// Every pool below is authored in the shape `naming_pool_observations` answers with, and is judged by the
-// SAME shared decisions the live claim uses. Nothing here opens a home.
-
 fn naming_supplied_home(
   home: String,
   read: Bool,
@@ -1721,9 +1326,6 @@ fn naming_supplied_home(
   NamingHomeObservation { home: home, read: read, cause: cause, no_file: no_file, declarations: declarations }
 }
 
-// THE THREE REFUSION SHAPES THE INSTRUMENT ACTUALLY ANSWERS WITH, kept distinct because the verdicts
-// differ: a name that derives no file, a derived path the host classifies ABSENT by its typed failure kind
-// -- both ESTABLISH absence -- and a file that was there to be read and refused, which WITHHOLDS.
 fn naming_derives_no_file(home: String) -> NamingHomeObservation {
   naming_supplied_home(
     home: home,
@@ -1754,13 +1356,6 @@ fn naming_home_is_refused(home: String, file: String) -> NamingHomeObservation {
   )
 }
 
-// THE TRIGGER WALL, EXERCISED SIX WAYS. The honest population is what the tree answers today: the fleet
-// homes read, `gunbc.fleet` derives no file, and `extdeps.tailscale.devices` has no file -- so every
-// trigger establishes its absence and no trigger resolves. The planted populations are the failure modes:
-// a trigger the roster's own home DECLARES (the row would be fired at birth); a walk where every home was
-// refused (nothing is credited); and the discrimination that makes the typed classification load-bearing
-// rather than decorative -- the SAME not-found words with the typed probe disagreeing (no_file false) must
-// WITHHOLD, and the same home answered as permission-denied must withhold too.
 test fn witness_frontier_triggers_describe_gaps_the_tree_still_has() -> Bool {
   let overlay = "gunbc.fleet.fleet_overlay"
   let endpoint = "gunbc.fleet.fleet_endpoint"
@@ -1780,7 +1375,6 @@ test fn witness_frontier_triggers_describe_gaps_the_tree_still_has() -> Bool {
       naming_derives_no_file(home: "gunbc.fleet"),
     ],
   )
-  // the defect the wall exists to catch: the roster's OWN trigger names, declared in their own home
   let trigger_present_pool = list_append(
     left: honest_read_homes,
     right: [
@@ -1794,7 +1388,6 @@ test fn witness_frontier_triggers_describe_gaps_the_tree_still_has() -> Bool {
       naming_derives_no_file(home: "gunbc.fleet"),
     ],
   )
-  // the empty walk: every home refused with a refusal that is the host's. Nothing is credited.
   let refused_pool = [
     naming_home_is_refused(home: overlay, file: "dag/gunbc/fleet/fleet_overlay.dag"),
     naming_home_is_refused(home: endpoint, file: "dag/gunbc/fleet/fleet_endpoint.dag"),
@@ -1803,8 +1396,6 @@ test fn witness_frontier_triggers_describe_gaps_the_tree_still_has() -> Bool {
     naming_home_is_refused(home: devices, file: "dag/extdeps/tailscale/devices.dag"),
     naming_home_is_refused(home: "gunbc.fleet", file: "dag/gunbc/fleet.dag"),
   ]
-  // the discrimination that keeps the classification typed: the same not-found WORDS, with the typed
-  // probe answering that the path is not established absent, must WITHHOLD its triggers
   let words_without_the_kind_pool = list_append(
     left: honest_read_homes,
     right: [
@@ -1819,14 +1410,10 @@ test fn witness_frontier_triggers_describe_gaps_the_tree_still_has() -> Bool {
     ],
   )
   naming_trigger_wall_holds(pool: honest_pool)
-    // ...a trigger the roster's own home DECLARES is not a gap the tree still has...
     && (naming_trigger_wall_holds(pool: trigger_present_pool) == false)
-    // ...a walk that read nothing WITHHOLDS: no absence is credited and the controls are not found...
     && (naming_trigger_wall_holds(pool: refused_pool) == false)
     && (all(naming_controls(), control => naming_resolves(pool: refused_pool, reference: control)) == false)
     && (all(naming_misspellings(), bad => naming_names_nothing(pool: refused_pool, reference: bad)) == false)
-    // ...and an absence is credited by the typed classification, never by the words in the cause: the same
-    // trigger is withheld when the probe does not classify the path absent
     && all(naming_trigger_names_for_home(home: devices), name =>
       (naming_names_nothing(
         pool: [naming_file_is_absent(home: devices, file: "dag/extdeps/tailscale/devices.dag")],
@@ -1845,10 +1432,6 @@ test fn witness_frontier_triggers_describe_gaps_the_tree_still_has() -> Bool {
         reference: decl_ref(module_path: devices, decl_name: name),
       ) == false),
     )
-    // ...and a withheld classification is WITHHOLDING, never credit: the very triggers the honest
-    // population establishes as absent are not credited as absent once the typed probe stops answering
-    // that the path is absent. The wall itself tolerates a withheld home -- it draws no conclusion -- so
-    // the discrimination lives in the absence credit, which is the thing the wall is made of.
     && naming_home_is_withheld(pool: words_without_the_kind_pool, home: devices)
     && all(naming_trigger_names_for_home(home: devices), name =>
       (naming_names_nothing(
@@ -1856,16 +1439,11 @@ test fn witness_frontier_triggers_describe_gaps_the_tree_still_has() -> Bool {
         reference: decl_ref(module_path: devices, decl_name: name),
       ) == false),
     )
-    // NO ROW RETIRES ON THE DECLARATION IT IS ABOUT -- the three production shape decisions, which need no
-    // read and so run live in this identity.
     && overlay_frontier_rows_do_not_dissolve_on_their_own_subject()
     && deployment_risk_seam_does_not_dissolve_on_its_own_subject()
     && transport_gap_frontier_names_the_identity_it_gates()
 }
 
-// THE FORK WALL IS CHECKED, NOT ASSERTED: a planted provider-identity name in either fleet home must turn
-// the wall red without anybody re-reading a comment -- and the owner's own home declaring the names it
-// OWNS must not, which is the control that stops the wall from being a ban on the vocabulary.
 test fn witness_provider_device_identity_is_not_forked_into_the_fleet_namespace() -> Bool {
   let overlay = "gunbc.fleet.fleet_overlay"
   let endpoint = "gunbc.fleet.fleet_endpoint"
@@ -1885,15 +1463,11 @@ test fn witness_provider_device_identity_is_not_forked_into_the_fleet_namespace(
     naming_supplied_home(home: endpoint, read: true, cause: "", no_file: false, declarations: ["ServiceEndpointIdentity", "NodeId"]),
     naming_supplied_home(home: devices, read: true, cause: "", no_file: false, declarations: ["Device", "tailnet_device_of"]),
   ]
-  // the owner owns its vocabulary: P1's home declaring DeviceId and NodeId is the roster's plan, not a
-  // fork, and the wall must say so -- a wall that reds here forbids the very arrival that retires the rows
   let owner_owns_its_names_pool = [
     naming_supplied_home(home: overlay, read: true, cause: "", no_file: false, declarations: ["FleetOverlayAttachment", "OverlayMemberBinding"]),
     naming_supplied_home(home: endpoint, read: true, cause: "", no_file: false, declarations: ["ServiceEndpointIdentity"]),
     naming_supplied_home(home: devices, read: true, cause: "", no_file: false, declarations: ["Device", "tailnet_device_of", "DeviceId", "NodeId"]),
   ]
-  // a fleet home that was never read is not a clean fleet home either: the wall is decided by established
-  // absences, and a refusal withholds it
   let fleet_unread_pool = [
     naming_home_is_refused(home: overlay, file: "dag/gunbc/fleet/fleet_overlay.dag"),
     naming_supplied_home(home: endpoint, read: true, cause: "", no_file: false, declarations: ["ServiceEndpointIdentity"]),
@@ -1906,8 +1480,6 @@ test fn witness_provider_device_identity_is_not_forked_into_the_fleet_namespace(
     && (naming_fork_wall_holds(pool: fleet_unread_pool) == false)
     && naming_fork_names().count() == 4
     && naming_fleet_homes().count() == 2
-    // THE OVERLAY'S TRIGGERS POINT AT P1's HOME OR AT THE OVERLAY'S OWN FUTURE SELECTION ROW, never at a
-    // fleet-local stand-in name: tree-independent, so live here.
     && all(naming_trigger_refs(rows: fleet_overlay_provider_identity_frontier), trigger =>
       trigger.module_path == devices || trigger.module_path == overlay,
     )
@@ -1927,8 +1499,6 @@ fn endpoint_for_service(
   }
 }
 
-// THE SHARE IS STILL ADDRESSABLE, and by the member's own resolved name and the endpoint's own port: the
-// mount line names a server, and that server is typed here rather than written as a string.
 fn share_socket_is_the_members_own_address(share: ServiceEndpointIdentity) -> Bool {
   let socket = service_endpoint_address(endpoint: share)
   match socket.host {
@@ -1937,7 +1507,6 @@ fn share_socket_is_the_members_own_address(share: ServiceEndpointIdentity) -> Bo
   }
 }
 
-// THE READER REFUSES THE SHARE, with the reason that names the role rather than a generic failure.
 fn share_url_is_refused_because_a_share_publishes_none(share: ServiceEndpointIdentity) -> Bool {
   match service_endpoint_https_url(endpoint: share) {
     Ok { value: _ } => false
@@ -1946,8 +1515,6 @@ fn share_url_is_refused_because_a_share_publishes_none(share: ServiceEndpointIde
   }
 }
 
-// AND IT DOES NOT REFUSE EVERYTHING: the notifier, which does publish a URL, still gets one -- so the
-// refusal above is about the role and not about the reader failing.
 fn notifier_url_is_https(member: ProviderEndpoint) -> Bool {
   match endpoint_for_service(member: member, role: NtfyNotifier) {
     Absent => false
@@ -1966,8 +1533,6 @@ test fn witness_a_share_has_a_socket_and_is_refused_a_url() -> Bool {
       Present { value: share } => share_socket_is_the_members_own_address(share: share)
         && share_url_is_refused_because_a_share_publishes_none(share: share)
         && notifier_url_is_https(member: member)
-        // THE GATE IS THE PARTITION THE READER ALREADY USES, role by role over the whole role set: a caller
-        // consulting it and a caller calling the reader cannot get different verdicts.
         && !service_role_publishes_url(role: FabricStorageShare)
         && [
           ApprovalBroker,
@@ -1979,21 +1544,6 @@ test fn witness_a_share_has_a_socket_and_is_refused_a_url() -> Bool {
     }
   }
 }
-
-// ---------------------------------------------------------------------------------------------
-// THE PROVIDER'S SILENCE IS A VARIANT, NOT A STRING COMPARED AGAINST A LIST
-// ---------------------------------------------------------------------------------------------
-//
-// Review 87570's second finding: `overlay_realization_is_unnamed` decided "this names nothing" by matching
-// a hand-picked list of words ("unknown", "none", "TODO"). Any word the list did not contain -- "n/a",
-// "Unknown", "tbd" -- passed as a real realization name, and no list could be complete because the question
-// it was answering ("is this string a real overlay name?") has no closed answer at this rung. DESIGN section
-// 4: in a closed system a heuristic is never necessary -- the richer source always exists or can be written.
-// The richer source is the provider's own field, which P4's census reads; so the gap between asking and
-// being answered became `OverlayRealizationAnswer.ProviderHasNotAnswered`, and what remains in the mint is
-// the judgment it really holds: an attachment may only be minted from an answer, and a name made entirely of
-// whitespace names nothing. The four calls below assert the OTHER half -- that placeholder-looking words are
-// no longer refused here -- because the cheapest way to "fix" the finding again is to rebuild the word list.
 
 fn attachment_builds_from_a_named_realization(text: String) -> Bool {
   match row_for(slot: operator_host_srv1) {
@@ -2010,8 +1560,6 @@ fn attachment_builds_from_a_named_realization(text: String) -> Bool {
   }
 }
 
-// ASKED, NOT ANSWERED: the silence variant refuses, by the reason that says the realization names nothing,
-// and it names the subject the census would have to come back about.
 fn providers_silence_is_refused() -> Bool {
   match row_for(slot: operator_host_srv1) {
     Absent => false
@@ -2032,7 +1580,5 @@ fn providers_silence_is_refused() -> Bool {
 
 test fn witness_the_providers_silence_is_a_variant_and_a_word_is_not_the_gap() -> Bool {
   providers_silence_is_refused()
-    // AND NO WORD IS THE GAP EITHER. These four all build, which is the claim's other half: if a word list
-    // ever returns to the mint -- the cheapest way to "re-fix" the finding -- this goes red.
     && ["n/a", "Unknown", "tbd", "TODO"].all(fn(w) { attachment_builds_from_a_named_realization(text: w) })
 }
