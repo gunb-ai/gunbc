@@ -7,32 +7,10 @@ import gunbc.instruments.multi_module_compile_fixture {
   inline_fixture_module_at, manifest_fixture,
   row_count, row_completed_emission, rows_all,
   selector_all_rows, selector_classes, severity_blocking,
-  cmp_eq, cmp_at_least,
+  cmp_eq, cmp_at_least, measure_occurrences,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-// THE SUBJECT. v1.compiler.emit_core_support module_to_filename maps '.' to '_', so it is
-// MANY-TO-ONE: `mmfc.a_b` and `mmfc_a.b` both render `mmfc_a_b`. Every target emitter names one
-// emitted file per module by that mapping, so before this wall the two modules wrote the same path
-// and whichever was emitted second silently replaced the first -- a wrong artifact with no
-// diagnostic. The mapping cannot be made injective without changing every emitted path and every
-// cross-module reference derived from one, so the residue is REFUSED rather than absorbed, and this
-// file is its executing evidence.
-//
-// WHY THE MULTI-MODULE FIXTURE AND NOT THE SINGLE-MODULE CENSUS. The subject IS a relationship
-// between two modules: no one-module source can express it, and the single-module census resolves
-// its one synthetic module against the live checkout, so a second module cannot be authored there.
-// This claim therefore declares a runner MULTI-MODULE manifest: manifest_fixture compiles a
-// caller-authored manifest in isolation through the runner's multi-module census arm (the same
-// tested host realization the seed instrument folded), which is the boundary at which this RED is
-// authorable. ON THE RUNNER ROUTE (layer 2, family B): it no longer calls the
-// compile_dag_multi_module_fixture seed builtin; the runner takes the census with the compiler
-// under test and compares it to the pinned expectation. The blocking ModuleFilenameCollision
-// population is homed ONCE in collision_selector below.
-//
-// NOT-RUNNABLE IS NOT ZERO: a multi-module compile whose census could not be taken is the runner's
-// typed CensusNotRunnable, so neither RED is satisfied by a compile that never ran.
 
 data collide_peer_source: String = "module mmfc_a.b\nfn collide_peer_answer() -> Int { 7 }\n"
 data collide_entry_source: String = "module mmfc.a_b\nimport mmfc_a.b { collide_peer_answer }\nfn collide_entry_answer() -> Int { collide_peer_answer() }\n"
@@ -40,8 +18,6 @@ data collide_entry_source: String = "module mmfc.a_b\nimport mmfc_a.b { collide_
 data distinct_peer_source: String = "module mmfc.b\nfn distinct_peer_answer() -> Int { 7 }\n"
 data distinct_entry_source: String = "module mmfc.a_b\nimport mmfc.b { distinct_peer_answer }\nfn distinct_entry_answer() -> Int { distinct_peer_answer() }\n"
 
-// The two modules enter at their own paths; the module IDENTITY is the `module X` declaration
-// inside each source, and the entry names one of them.
 fn collision_manifest() -> RunnerFixtureManifest {
   manifest_fixture(
     modules: [
@@ -60,34 +36,21 @@ fn distinct_manifest() -> RunnerFixtureManifest {
     entry: "mmfc/entry.dag")
 }
 
-// THE MEASURED POPULATION, HOMED ONCE.
 fn collision_selector() -> CensusSelector {
   selector_classes(classes: ["ModuleFilenameCollision"], severity: severity_blocking())
 }
 
-// THE DISCRIMINATING RED. Two modules whose names differ only by a dot-versus-underscore refuse
-// with the class that names the defect -- not merely "something refused", which a typo in the
-// fixture source would also satisfy.
 test data dot_underscore_module_pair_refuses_rather_than_overwriting: CompileFixtureRow =
   row_count(
     fixture: collision_manifest(),
     selector: collision_selector(),
-    cmp: cmp_at_least(), k: 1)
+    cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 
-// THE POSITIVE CONTROL, ONE CLAIM IDENTITY WITH ITS FULL CONJUNCTION. The seed positive control
-// required, on ONE completed compile: the compile completed, zero diagnostics of ANY severity, a
-// nonempty emission, and a positive module count. row_completed_emission asserts completed + zero
-// BLOCKING + emitted_files > 0 + module_count > 0; it does NOT assert zero diagnostics of ANY
-// severity, so the AllRows census row keeps that arm. rows_all composes both into ONE identity over
-// the SAME manifest, so the runner interns the operand once and reads both verdicts from a single
-// compile (the runner's first execution of shared acquisition). Without this the RED above is
-// satisfied by a wall that refuses everything, and a control on a compile that emitted nothing is
-// not a control at all.
 test data distinct_filenames_still_compile: CompileFixtureRow =
   rows_all(rows: [
     row_completed_emission(fixture: distinct_manifest()),
     row_count(
       fixture: distinct_manifest(),
       selector: selector_all_rows(),
-      cmp: cmp_eq(), k: 0),
+      cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
   ])

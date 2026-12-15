@@ -7,28 +7,14 @@ import std.process { ProcessExit, ExitSuccess, exit_failure }
 import std.measure { byte_size, Nanosecond, nanosecond, nanosecond_count, ObservationInstant, ProcessMonotonic, WallClock }
 import std.content_hash { sha256_hex_digest }
 import std.fabric_blob { FabricBlobAddress }
-import std.checkpointed_workspace { WorkspaceWriterEpoch, WorkspaceEntry, WorkspaceRevision, workspace_head_entry_object, workspace_head_entry_decode, WorkspaceAgeOf, WorkspaceAgeUndefined, workspace_age_between }
+import std.checkpointed_workspace { WorkspaceEntry, WorkspaceRevision, workspace_head_entry_object, workspace_head_entry_decode, WorkspaceAgeOf, WorkspaceAgeUndefined, workspace_age_between }
+import std.attempt_workspace_identity { WorkspaceWriter, workspace_writer_of_spelling, WorkspaceWriterAdmitted }
 import extdeps.filesystem.filesystem_io { Filesystem }
-
-// THE COST CONTROL FOR std.checkpointed_workspace's HEAD-ENTRY DECODER, RE-RUN BY NAME:
-//   gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/instruments/workspace_entry_decode_scaling.dag --function decode_scaling
-// It decodes revisions of 250, 1,000 and 4,000 entries whose paths are non-ASCII (accented, CJK and
-// astral code points, with the body's own delimiters inside them) -- the input a host-text decoder
-// is quadratic on -- times each decode on this process's monotonic clock, and judges each 4x step.
-// A linear decode grows about 4x per step; a quadratic one about 16x. The receipt is written to
-// workspace_entry_decode_scaling_receipt_path and the run exits nonzero unless every step is within
-// the linear bound. The numbers live in the receipt, never in prose (gunbc.design_argument::how_to_work).
-//
-// It is an instrument, not a merge-path claim: a wall-clock ratio is a measurement of this process
-// on this machine, so it runs by name. Its judgement, decode_scaling_verdict, is pure and is
-// claimed hermetically (test.claim.workspace_checkpoint_instrument) with a quadratic red.
 
 data workspace_entry_decode_scaling_receipt_path: String = "target/workspace-entry-decode-scaling.txt"
 
 data decode_scaling_sizes: List<Int> = [250, 1000, 4000]
 
-// A 4x STEP IS LINEAR WHILE ITS TIME GROWS AT MOST 6x: the bound sits between linear (4x) and
-// quadratic (16x) with room for measurement noise on either side.
 data decode_scaling_step_bound_ratio: Int = 6
 
 type DecodeScalingStep {
@@ -76,30 +62,40 @@ fn decode_scaling_entries(n: Int, chunk: FabricBlobAddress, acc: List<WorkspaceE
   if n <= 0 { acc } else { decode_scaling_entries(n: n - 1, chunk: chunk, acc: Cons { head: WorkspaceEntry { path: join(["caf\u{e9}/\u{4e2d}\u{6587} ", to_string(n), ";\u{1f600}:x.txt"], "") as NonEmptyStr, chunk: chunk, size: byte_size(count: 3) }, tail: acc }) }
 }
 
-// ONE TIMED DECODE: the object is encoded before the clock starts, so only the decode is timed; a
-// decode that does not return every entry is recorded as incorrect rather than timed.
 type DecodeScalingRun
   = DecodeScalingTimed { step: DecodeScalingStep }
   | DecodeScalingWrong { entries: Int }
   | DecodeScalingUntimed { entries: Int }
 
+fn decode_scaling_writer() -> WorkspaceWriter? {
+  match workspace_writer_of_spelling(subject: "\u{e9}quipe", slot: "decode-scaling", generation: 1) {
+    WorkspaceWriterAdmitted { writer: w } => Present { value: w }
+    _ => none
+  }
+}
+
 fn decode_scaling_run(n: Int, chunk: FabricBlobAddress) -> DecodeScalingRun {
-  let object = workspace_head_entry_object(entry: WorkspaceRevision { writer: WorkspaceWriterEpoch { workspace: "\u{e9}quipe", epoch: 1 }, parent: none, entries: decode_scaling_entries(n: n, chunk: chunk, acc: []) })
-  let start = decode_scaling_instant(label: join(["decode-scaling-start-", to_string(n)], ""))
-  let decoded = workspace_head_entry_decode(object: object)
-  let age = workspace_age_between(from: start, to: decode_scaling_instant(label: join(["decode-scaling-end-", to_string(n)], "")))
-  match decoded {
-    Present { value: WorkspaceRevision { writer: _, parent: _, entries: es } } =>
-      if length(es) != n {
-        DecodeScalingWrong { entries: n }
-      } else {
-        match age {
-          WorkspaceAgeOf { age: a } => DecodeScalingTimed { step: DecodeScalingStep { entries: n, elapsed: a } }
-          WorkspaceAgeUndefined { order: _ } => DecodeScalingUntimed { entries: n }
-        }
-      }
-    Present { value: _ } => DecodeScalingWrong { entries: n }
+  match decode_scaling_writer() {
     Absent => DecodeScalingWrong { entries: n }
+    Present { value: w } => {
+      let object = workspace_head_entry_object(entry: WorkspaceRevision { writer: w, parent: none, entries: decode_scaling_entries(n: n, chunk: chunk, acc: []) })
+      let start = decode_scaling_instant(label: join(["decode-scaling-start-", to_string(n)], ""))
+      let decoded = workspace_head_entry_decode(object: object)
+      let age = workspace_age_between(from: start, to: decode_scaling_instant(label: join(["decode-scaling-end-", to_string(n)], "")))
+      match decoded {
+        Present { value: WorkspaceRevision { writer: _, parent: _, entries: es } } =>
+          if length(es) != n {
+            DecodeScalingWrong { entries: n }
+          } else {
+            match age {
+              WorkspaceAgeOf { age: a } => DecodeScalingTimed { step: DecodeScalingStep { entries: n, elapsed: a } }
+              WorkspaceAgeUndefined { order: _ } => DecodeScalingUntimed { entries: n }
+            }
+          }
+        Present { value: _ } => DecodeScalingWrong { entries: n }
+        Absent => DecodeScalingWrong { entries: n }
+      }
+    }
   }
 }
 

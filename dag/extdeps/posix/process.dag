@@ -13,10 +13,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// Reap's authority: wait and waitpid share one POSIX page -- pid-specific nonblocking reaping
-// (WNOHANG), exit-status decomposition (WIFEXITED / WIFSIGNALED), and ECHILD for a pid that is
-// not a child of the caller. StartDetached and Reap are ONE lifecycle, but the two halves have
-// different POSIX pages, so the scope cites both.
 data extdeps_external_authority_anchor_wait: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -36,70 +32,20 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: [extdeps_external_authority_anchor_wait]
 }
 
-// PROCESS LIFECYCLE, typed at the spawn boundary. `gunbc.instruments.emit_host_transport` (the node-http
-// serve smoke) ran a server through a retained_foreign bash heredoc whose `&` / `$!` / `trap`
-// plumbing was the LAST untyped process lifecycle in the gunbc substrate; this service replaces
-// that plumbing with modeled operations whose upstream is the POSIX spawn family:
-//
-//   StartDetached  -- posix_spawn(3) with POSIX_SPAWN_SETPGROUP (pgid 0) and stdio file actions;
-//                     the child is its own process group and is NOT waited: the caller holds a
-//                     pid, the same fact `&` / `$!` carried in shell, now a typed value.
-//   Reap           -- waitpid(3) (pubs.opengroup.org/onlinepubs/9699919799/functions/wait.html)
-//                     in its WNOHANG form, answerable only about a process the caller started.
-//   TerminateProcess lives in extdeps.posix.signal (kill(2) SIGTERM) and is the third arm of the
-//   lifecycle; liveness between start and kill is observed with http.Client.Probe, not with a
-//   second spawn-family call, because the smoke's readiness question is an application question.
-//
-// The child is detached into its own process group ON PURPOSE, for the same reason the heredoc's
-// trap could kill exactly one pid: a wall-deadline group-kill aimed at a later transport call
-// must never take the server down with it, and a kill must be able to name one process. A
-// detached child that outlives this process is reparented to init; every caller here starts,
-// probes, and reaps within one execution, so nothing is left behind by these operations.
-//
-// Refusals: StartDetached answers SpawnRefused as a VALUE (missing binary, permissions -- the
-// spawn refused, so there is no pid and no exit status to report); Reap answers ReapRefused as a
-// VALUE when the pid was never a child of this process (waitpid's ECHILD) or was already reaped
-// -- the caller asked about a pid it does not own, and "still running" would be a fabricated
-// plausible answer. Death by SIGNAL is reported as Signaled { signal }, distinct from Exited
-// { code }: SIGTERM is not an exit 143.
-//
-// TRANSPORT-LESS BY CONTRACT, not by omission: no argv can spawn a process that survives its own
-// transport call while the calling process holds the pid -- that edge is exactly what the retired
-// heredoc carried in `&` / `$!`, and it has no host-shell realization. The seed's native handler
-// realizes StartDetached the way it realizes shell.Env.Get: this model is the authority (POSIX
-// spawn with POSIX_SPAWN_SETPGROUP and stdio file actions), the seed only realizes it. Hermetic
-// floors refuse both operations (no mock_response: nothing started, nothing replayed).
-
 type ProcessSpawnOutcome
   = Spawned { pid: Int }
   | SpawnRefused { program: NonEmptyStr, cause: NonEmptyStr }
 
-// A process-group leader this lifecycle itself started. StartDetached spawns with POSIX_SPAWN_SETPGROUP
-// and pgid 0, so the child's pgid equals the Spawned pid (posix_spawnattr_setpgroup(3)). kill(2) reads a
-// pid of 1 as "every process the caller may signal" and 0 as the caller's own group, so a group signal
-// is only ever aimed at a pid above 1. The type is sole_constructor, so that refusal is not a check a
-// caller may skip: process_group_leader is the ONLY mint, and it refuses 0, 1 and negatives with Absent.
-// posix.Signal.TerminateProcessGroup takes THIS type as its input rather than a bare string, so no
-// caller can aim `kill -TERM -<pgid>` at a pid of its own choosing.
 type ProcessGroupLeader sole_constructor {
   pgid: NonEmptyStr
 }
 
-// THE ONE RANGE kill(2) READS AS A SINGLE PROCESS (pubs.opengroup.org/onlinepubs/9699919799/functions/kill.html).
-// 0 is the caller's own process group, -1 every process the caller may signal, any other negative a process
-// group; 1 is init. A decimal above pid_t's range (POSIX pid_t is a signed integer type; every Linux ABI makes
-// it 32-bit) is not a pid at all, and a realization that narrows it into pid_t can wrap it negative -- which is
-// the -1 case reached by the back door. So 2..=2147483647 is the whole admissible range, for a single-process
-// signal AND for a group signal's leader, and both mints below read it from here rather than restating it.
 data posix_pid_t_max: Int = 2147483647
 
 fn posix_pid_names_one_signalable_process(pid: Int) -> Bool {
   pid > 1 && pid <= posix_pid_t_max
 }
 
-// A pid posix.Signal.TerminateProcess may be aimed at: exactly one process, never a group, never "everyone".
-// sole_constructor, so signal_target_pid is the ONLY mint and the refusal is not a check a caller may skip --
-// the same construction ProcessGroupLeader gives the group signal, for the same reason.
 type SignalTargetPid sole_constructor {
   pid: NonEmptyStr
 }
@@ -112,9 +58,6 @@ fn signal_target_pid(pid: Int) -> SignalTargetPid? {
   }
 }
 
-// THE TEXT FORM, for a caller holding a pid as text read off a host file (cgroup.procs, a pid file). The text
-// must be exactly the decimal the pid renders back to -- a sign, padding, whitespace or a leading zero is not
-// silently normalized into some other process -- and it then passes the same range as signal_target_pid.
 fn signal_target_pid_of_text(text: String) -> SignalTargetPid? {
   match parse_int(s: text) {
     Absent => none
@@ -131,29 +74,12 @@ fn process_group_leader(spawned_pid: Int) -> ProcessGroupLeader? {
   }
 }
 
-// The closed lifecycle of one waitpid observation (POSIX waitpid(2) / wait(2)): WNOHANG returning
-// 0 is StillRunning; WIFEXITED is Exited with the raw exit code; WIFSIGNALED is Signaled with the
-// fatal signal number — a killed child is NOT an exit, and folding 15 into 143 would make SIGTERM
-// indistinguishable from a normal exit 143; ECHILD (or any waitpid error) is ReapRefused, a typed
-// answer, not a fabricated "still running".
 type ProcessReapOutcome
   = StillRunning
   | Exited { code: Int }
   | Signaled { signal: Int }
   | ReapRefused { cause: NonEmptyStr }
 
-// STDIO DESTINATIONS BESIDE AN ARGV, not inside it. ArgvCommand is execve (program + arguments).
-// LocalExec realizes these as spawn file actions; OpenSSH realizes them as XCU 2.7 text over the
-// login shell (gunbc.remote_shell_command). TWO OPENS OF ONE PATH ARE NOT DUP: ToOneFile is one
-// open file description with stderr duplicated onto stdout (`2>&1`), one offset, interleaved.
-// ToSeparateFiles is two descriptions; writing both to the same pathname still overwrites under
-// O_TRUNC. Never render the second as the first.
-//
-// Open mode is stated, not implied: Truncate is XCU 2.7.2 `>|` (overrides noclobber; run.sh's `>`
-// intent without depending on the login shell's `set -C`). Append is XCU 2.7.3 `>>`.
-// Paths are PosixRedirectPathname: empty and NUL refuse at the pathname wall. Newline is a legal
-// pathname and is admitted on every route; the remote render single-quotes it (XCU 2.2.2).
-//
 type PosixFileOpenMode
   = PosixFileTruncate
   | PosixFileAppend

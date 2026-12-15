@@ -1,5 +1,6 @@
 module test.claim.roadmap.roadmap_belt_actuate_witness
 
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import extdeps.shell
 import gunbc.host.host_layout { srv1_host_layout }
 import gunbc.deployment_risk { deployment_id }
@@ -22,7 +23,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
   belt_commit_gitfile_points_at, belt_commit_commondir_points_at,
   attempt_process_for_node, BeltAttemptPanesObserved, BeltAttemptPanesRefused, belt_prior_worker_unit_ended_by_seat_ledger,
     belt_tick_receipt_json_value, belt_tick_receipt_identity_text,
-    belt_validation_units, belt_claims_of_entry, belt_claim_passed, belt_claim_stdout,
+    belt_validation_units, belt_claims_of_entry, belt_claim_passed, belt_claim_stdout, belt_claim_executed_line_count,
     belt_covered_claims_all_passed,
 }
 import gunbc.roadmap.roadmap_execution_contract { GunbcClaimValidation, CargoFmtValidation }
@@ -36,6 +37,7 @@ import gunbc.roadmap.roadmap_review_function { review_report_absent }
 import gunbc.worker_lifecycle { WorkerProcessEvidence, WorkerProcessAbsent, WorkerProcessExited, WorkerProcessRunning, WorkerProcessSignaled, WorkerProcessUnobserved }
 import std.types { String, Int, List, Bool }
 import gunbc.roadmap.roadmap_model {
+  Pathless,
   RoadmapNodeId,
   RoadmapNode,
   RoadmapNodeIdentity,
@@ -313,7 +315,7 @@ import gunbc.roadmap.roadmap_dispatch_actuator {
   DispatchSpawnCommands, DispatchWorkerGitEntryGrant, dispatch_attempt_worker_git_entry_grant,
   dispatch_attempt_worker_git_entry_readback_command, dispatch_git_owned_host_step_argv,
 }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_lab_dashboard_instance }
+import test.claim.roadmap.dedicated_worker_probe { dedicated_worker_probe_instance }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_worker_shared_group_name }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -454,18 +456,7 @@ fn exec_refused_reason(o: BeltExecOutcome) -> String {
   }
 }
 
-// fail-closed control: a dispatch worktree root that cannot be listed is a NEVER-SPAWNED refusal
-// carrying its cause, never a fabricated git exit status. This is red on the fabricated `-1`: had
-// the listing-failure branch returned `ExecFailed { program: "git", exit_code: -1, stderr: ... }`
-// -- a plausible git status for a git process that never ran -- `is_exec_refused` would be false and
-// this claim would fail. It also asserts the route: the refusal names that no process was spawned
-// and carries the underlying listing cause.
 test fn a_worktree_listing_failure_refuses_never_spawning_rather_than_inventing_a_git_exit() -> Bool {
-  // Drive the REAL producer into its unlistable-root branch on an OWNED, freshly allocated fixture whose
-  // derived dispatch "attempts" root does not yet exist, so Filesystem.List cannot list it. Allocation is
-  // gated on shell.Mktemp.DirWithTemplate success: a failed mktemp yields an empty root, and building the
-  // fixture from that path would make the derived removal target unowned (rm -rf /attempts), so the control
-  // fails closed rather than touching a path it does not own.
   match belt_pub_allocated_fixture(tag: "listingrefuse") {
     Absent => false
     Present { value: f } =>
@@ -475,7 +466,6 @@ test fn a_worktree_listing_failure_refuses_never_spawning_rather_than_inventing_
         && !is_exec_failed(o: o)
         && string_contains(s: exec_refused_reason(o: o), pattern: "no git worktree process was spawned")
         && string_contains(s: exec_refused_reason(o: o), pattern: root)
-      // Clean up the successfully allocated OWNED fixture afterwards.
       let _cleanup = shell.Remove.RecursiveForce(path: f.temp_dir)
       refused_ok
   }
@@ -544,9 +534,6 @@ test fn witness_spawn_member_refuses_observed_shape() -> Bool {
   is_spawn_failed(o: belt_actuate_spawn_member(instance: srv1_live_dashboard_instance(), m: m, workdir: "/", launch: launch_identity_exemplar()))
 }
 
-// review 5059520727 finding 4: the admitted identity SURVIVES an actuation failure -- the failed
-// outcome carries the exact LaunchIdentity the admission produced, so the route JSON, the tick
-// receipt and the attempt state can all name the decision that led to the failed attempt.
 test fn witness_identity_survives_actuation_failure() -> Bool {
   let m = ObservedMember { node_id: "z", session: live_session(node_id: "z", verdict: Converged) }
   let id = launch_identity_exemplar()
@@ -697,10 +684,6 @@ test fn witness_find_node_misses() -> Bool {
   !is_node_found(l: belt_find_node_in(nodes: [ready_node(id: "a"), ready_node(id: "b")], node_id: "z"))
 }
 
-// Pairing claim for verify_without_observable_subject_defers_instead_of_rerunning: that witness SUPPLIES
-// NodeMissing at belt_verify_terminal_attempt. This asserts the real producer of the node answer, the
-// pure lookup belt_lookup_node folds the projection through, yields exactly NodeMissing (not the refusal arm,
-// not a found node) for an id absent from a bounded real node list, so the supplied value cannot drift unseen.
 test fn witness_find_node_absent_id_is_exactly_node_missing() -> Bool {
   match belt_find_node_in(nodes: [ready_node(id: "a"), ready_node(id: "b")], node_id: "belt-verify-probe-node") {
     NodeMissing => true
@@ -737,13 +720,6 @@ test fn witness_find_node_first_wins_on_duplicate() -> Bool {
   )) == "first"
 }
 
-// LIVENESS IS DERIVED FROM PROCESS EVIDENCE, NOT FROM A SESSION NAME. The prior pair of
-// witnesses asserted that a session row matching the node id IS live, over a helper whose worker
-// evidence is the placeholder whose own reason reads "tmux name presence does not observe pane
-// liveness or exit". They pinned the defect: a retained dead pane answered live, DispatchAlreadyLive
-// returned through the accepted band, and the operator got a positive acknowledgement with no
-// agent. RLM-1 re-homed the per-node verdict into the shared launch admission's no-live-attempt
-// gate (launch_gate_live); these witnesses follow it.
 fn live_gate(live: List<LaunchCensusRow>, node_id: String) -> LaunchGateVerdict {
   launch_gate_live(sessions: LaunchSessionsObserved { live: live }, node_id: node_id)
 }
@@ -774,8 +750,6 @@ test fn witness_node_session_absent_is_not_live() -> Bool {
   }
 }
 
-// THE DISCRIMINATING RED for the dead-pane defect: a present session whose pane exited is
-// NOT live, so it cannot answer AlreadyLive -- and it cannot pass either.
 test fn witness_retained_dead_pane_is_not_live() -> Bool {
   match live_gate(
     live: [live_session_with_process(
@@ -789,8 +763,6 @@ test fn witness_retained_dead_pane_is_not_live() -> Bool {
   }
 }
 
-// The honest third state refuses in BOTH directions: it is not live (so it never reports a
-// running agent) and it is not the absent path either.
 test fn witness_unobserved_liveness_is_not_live() -> Bool {
   match live_gate(
     live: [live_row_unobserved(node_id: "a")],
@@ -831,8 +803,6 @@ fn not_admitted(r: LaunchRefusal) -> BeltSpawnOutcome {
   SpawnNotAdmitted { node_id: "a", refusal: r }
 }
 
-// The stale and unobserved arms must never reach the ok band — an accepted no-op is the
-// failure this change exists to remove, and the band is the single ok-authority.
 test fn witness_stale_session_is_never_ok() -> Bool {
   !belt_dispatch_result_ok(r: not_admitted(r: LaunchStaleSession { session_name: "s", detail: "d" }))
     && !belt_dispatch_result_ok(r: not_admitted(r: LaunchLivenessUnobserved { session_name: "s", reason: "r" }))
@@ -903,28 +873,6 @@ fn band_key_for_label(label: String) -> String {
   }
 }
 
-// COVERAGE IS AN IDENTITY JOIN OVER THE ARMS, NOT A COUNT OF THE ROWS. This witness pinned
-// `belt_dispatch_label_band_rows().length() == 22` while the roster had grown to 25 -- a count says
-// a NUMBER moved and never says WHICH vocabulary went unpinned, so the repair is always to bump the
-// literal, which is the change detector gunbc.design_argument::fail_closed names. Joining the coproduct's own arm keys against
-// the exemplars instead means a new LaunchRefusal arm reds this by NAMING the arm that carries no
-// exemplar, and the fix is to exemplify it rather than to edit a number.
-//
-// The three LaunchNotAgentWork modes are pinned separately BELOW rather than by this join, because
-// one arm produces THREE wire labels through launch_non_agent_work_wire_label -- so arm coverage is
-// necessary and not sufficient for vocabulary coverage, and the mode labels need their own rows.
-//
-// WHAT WOULD NOT RED THIS, stated so nobody trusts the join further than it reaches: the witness is
-// closed under a new ARM and still OPEN under a new MODE. Adding a fourth NonAgentWorkMode leaves
-// the arm join satisfied -- LaunchNotAgentWork still has exemplars -- and leaves the three named
-// labels passing, while the fourth label goes unpinned and silent. The sentence that would close it
-// is a join over the PRODUCT rather than the arms: for every arm, and for every mode of an arm that
-// ranges over modes, a label row exists. coproduct_arm_keys_at applies to NonAgentWorkMode exactly as
-// it applies here, so that version is authorable; it is not built yet, and this paragraph is the
-// declared edge rather than an omission a reader has to infer from the arm join's shape.
-// THE ARM-KEY REFLECTION READS THE CITED DECLARATION from its module's own file, and a Rejected
-// reflection reds this witness instead of reading as an empty arm set.
-
 fn every_launch_refusal_arm_has_an_exemplar() -> Bool {
   match dag_prepared_grammar() {
     Accepted { value: prepared, diagnostics: _ } =>
@@ -963,8 +911,6 @@ test fn witness_band_fold_pins_operator_vocabulary() -> Bool {
     && band_key_for_label(label: "launch_pending") == "in-progress"
 }
 
-// BandInProgress MEANS "the start request is enqueued and its answer has not been read": exactly the
-// launch_pending result carries it, and no other result may (DispatchBand comment in roadmap_belt_actuate).
 test fn witness_only_launch_pending_maps_to_in_progress() -> Bool {
   all(belt_dispatch_label_band_rows(), row => (row.band_key == "in-progress") == (row.wire_label == "launch_pending"))
 }
@@ -980,16 +926,6 @@ test fn witness_label_band_cover_reds_on_missing_row() -> Bool {
   label_band_rows_cover(rows: rows, labels: labels)
     && !label_band_rows_cover(rows: truncated, labels: labels)
 }
-
-// D4: belt_dispatch_result_exemplars is a HAND roster (one exemplar per BeltDispatchResult arm),
-// enrolled DeclaredFrontier in gunbc.roster_registry. belt_dispatch_status_label's total match
-// walls a new VARIANT at compile time, but nothing ties the exemplar LIST to the variant set: a
-// missed exemplar silently narrows belt_dispatch_all_status_labels AND the component wire-total
-// reading it, while the live server emits the unmodeled label. This reconciles the exemplar-derived
-// label set against the independent wire-contract pin (the labels
-// witness_dispatch_status_labels_pin_wire_contract pins); the RED control proves a missing-variant
-// list reds. Dissolves when inhabitance enumeration or the serve-JSON total match replaces the
-// hand list.
 
 fn d4_wire_contract_labels() -> List<String> {
   [
@@ -1018,17 +954,6 @@ fn d4_wire_contract_labels() -> List<String> {
   ]
 }
 
-// RECONCILIATION IS COVERAGE BOTH WAYS, NOT SEQUENCE EQUALITY. This compared
-// map(exemplars, label) == d4_wire_contract_labels() with `==`, so it was order-sensitive and it
-// went stale the same way the row count next door did: #11014 added three wire labels through
-// LaunchNotAgentWork's modes and the authored list stayed at twenty-two, so the equality was false
-// and said only that two lists differed. Coverage in both directions reds on the label that is
-// actually missing or unexpected, and order stops being load-bearing for a set that is served as a
-// vocabulary rather than a sequence.
-//
-// DISTINCTNESS IS CHECKED TOO, because coverage alone would let a DUPLICATE hide a gap: two
-// exemplars rendering the same label would satisfy both directions while one contract member went
-// unexemplified. That is the same escape the payload join next door closes by preserving repeats.
 fn d4_exemplars_reconcile(exemplars: List<BeltSpawnOutcome>) -> Bool {
   let produced = map(exemplars, r => belt_dispatch_status_label(r: r))
   let expected = d4_wire_contract_labels()
@@ -1037,21 +962,6 @@ fn d4_exemplars_reconcile(exemplars: List<BeltSpawnOutcome>) -> Bool {
     && all(produced, l => any(expected, x => x == l))
 }
 
-// THE SECOND CONJUNCT WAS THE FIRST ONE AGAIN, WEARING A PRODUCTION NAME. It read
-// `belt_dispatch_all_status_labels() == d4_wire_contract_labels()`, and belt_dispatch_all_status_labels
-// is DEFINITIONALLY map(belt_dispatch_result_exemplars(), belt_dispatch_status_label) -- the same
-// expression d4_exemplars_reconcile computes as `produced`. So it compared the same two lists the
-// helper compares, using the order-sensitive `==` the helper deliberately replaced, and the name is
-// what hid that: it reads as "the served labels" and is in fact "the exemplar map".
-//
-// ORDER IS NOT PART OF THE SERVED CONTRACT, which is why dropping it loses nothing. Every consumer
-// of belt_dispatch_all_status_labels reads it as a SET: roadmap_component maps it to terminal states
-// and totals coverage both directions, roadmap_sandbox maps it to gallery rows, roadmap_serve joins
-// it into an error message, and the sandbox and page witnesses use all() and length(). Nothing
-// indexes it, no positional wire encoding reads it. So the sequence is an artifact of the order the
-// exemplar roster happens to be authored in, and pinning it would oblige every future variant to be
-// inserted at the roster's position rather than appended -- a maintenance cost buying an ordering
-// guarantee nothing consumes.
 test fn witness_exemplar_roster_reconciles_variant_set() -> Bool {
   d4_exemplars_reconcile(exemplars: belt_dispatch_result_exemplars())
 }
@@ -1235,8 +1145,6 @@ test fn witness_codex_preflight_refuses_wrong_executable_identity() -> Bool {
   }
 }
 
-data codex_preflight_ok_dissolution_note: String = "review 44110. The codex_preflight_ok helper was a Bool fold over the two-variant BeltCodexPreflight — a variant test, the is_hermetic shape the 2026-07-12 predicate dissolution removed, and every sibling witness here already matches the coproduct directly. Matching in place also recovers what the Bool discarded: the accepted arm CARRIES the auth_method it derived, and asserting that it survives unparsed is the actual claim this witness makes about wording-independence."
-
 test fn witness_codex_preflight_accepts_cli_auth_verdict_without_parsing_wording() -> Bool {
   match belt_codex_preflight_decision_observed_for_home(
     codex_home: "/state/codex",
@@ -1254,16 +1162,6 @@ test fn witness_codex_preflight_accepts_cli_auth_verdict_without_parsing_wording
     CodexPreflightRefused { step: _, detail: _ } => false
   }
 }
-
-// This witness exists because its subject SHIPPED BROKEN while a whole-tree compile reported 0
-// blocking errors. belt_oracle_refs_for_contract called filter_map, a primitive std.primitives
-// declares a contract for and the seed implements nothing for, so the call type-checked and died
-// as `not yet implemented` the first time a real dispatch reached it — a 500, found on the lab.
-// The lane's other witnesses covered the pure oracle carrier and never drove THIS function: a
-// projection only the effectful path calls needs a witness even when pure, because purity makes it
-// cheap to witness, not covered. The assertions RUN the fold and read its output rather than
-// checking a type: a version calling any unregistered primitive fails here at execution, the only
-// place that defect class is observable.
 
 test fn oracle_refs_projection_runs_and_selects_pinnable_scopes() -> Bool {
   let claim_contract = gunbc_claim_execution_contract(
@@ -1287,12 +1185,6 @@ test fn oracle_refs_projection_runs_and_selects_pinnable_scopes() -> Bool {
           && (oracle.function as String) == "probe_holds"
     }
 }
-
-// review 45271, updated for exact-head wiring. The belt now observes the worktree head before
-// reading a receipt, so an instance with no attempt filesystem cannot reach the unreadable-receipt
-// arm through a failed legacy read alone. This witness drives the real fn against srv2 preview,
-// where neither node nor worktree exist, and asserts verification defers with an exact-head or
-// missing-node reason rather than actuating against an unobserved subject.
 
 data fixture_verification_head: CommitSha = "cafecafecafecafecafecafecafecafecafecafe" as CommitSha
 
@@ -1357,15 +1249,6 @@ fn completed_attempt_progress(node_id: String) -> WorkflowAttemptProgress {
   })
 }
 
-// The A2 single-projection-authority receipt at the wire: each attempt object on /workflow.json
-// carries the DECIDED activity view beside the progress members, so the client paints without
-// composing. The fixture is a completed agent turn with process exited and four pending obligations
-// — the falsifier's own shape. The assertions pin the decided fields (arm, the consequence-first
-// summary composed by gunbc.roadmap.roadmap_presentation, the reconcile-derived remaining count, the
-// evidence rows) landing as JSON, plus the progress members surviving beside them. The decided
-// strings are the contract; a client rebuilding any of them from segments has nothing asserted
-// here to rebuild FROM.
-
 test fn attempt_wire_carries_decided_activity() -> Bool {
   let j = serialize_json(v: belt_workflow_attempt_presentation_json(
     progress: completed_attempt_progress(node_id: "belt-wire-activity-node")))
@@ -1400,7 +1283,6 @@ test fn verify_without_observable_subject_defers_instead_of_rerunning() -> Bool 
   }
 }
 
-// The admission is asked the way the belt's own pass asks it (G4); srv2's preview instance is not paused.
 fn verify_attempt_admitted(instance: HostDashboardInstance, progress: WorkflowAttemptProgress, mode: BeltVerifyMode) -> BeltVerifyOutcome {
   match work_gate_admit_automatic_step(instance: instance, node_id: progress.node_id, attempt_key: progress.attempt_key) {
     AttemptStepWithheld { withheld } => VerifyRefused { node_id: progress.node_id, cause: work_withheld_text(w: withheld) }
@@ -1473,17 +1355,6 @@ test fn unknown_spawn_workdir_refuses_instance_resolution() -> Bool {
   }
 }
 
-// NARROWED; the first attempt was wrong in a way worth recording. The claim used to assert that two
-// known spawn workdirs resolve to DIFFERENT instances, with the deleted green slot as the second.
-// Re-enrolled against srv1-lab it failed by execution: the lookup's population is the instances
-// this belt actuates, the lab was never in it, so the lab root resolves to
-// DashboardInstanceRootUnknown. The lookup knows exactly one workdir, so distinctness can no longer
-// be asked of it — a consequence of the single deployment, not a dropped guarantee.
-//
-// So this asserts the arm that still exists: the known workdir resolves, to the instance that owns
-// it. Retiring outright would have left only unknown_spawn_workdir_refuses_instance_resolution
-// enrolled, and a lookup refusing EVERY workdir would pass the file — the resolved arm needs its
-// own claim because the refusal arm cannot detect its absence.
 test fn the_known_spawn_workdir_resolves_to_its_own_instance() -> Bool {
   let live = srv1_live_dashboard_instance()
   match dashboard_instance_for_repo_root(repo_root: live.repo_root as String) {
@@ -1493,12 +1364,6 @@ test fn the_known_spawn_workdir_resolves_to_its_own_instance() -> Bool {
   }
 }
 
-// RED control (operator P1, 2026-08-02), carried onto the demoted tick: a tmux-list refusal must NOT
-// zero the tick's other pass. The defect class was an absorbing fallback that made the whole tick look
-// like nothing ran; verification has since left the tick (dogfood intervention #6), and the pass that
-// stands beside spawn now is discovery. A spawn refused on session observation leaves discovery
-// recorded on its own evidence, and a discovery whose ledger could not be read refuses ITSELF without
-// touching spawn.
 test fn observe_refused_spawn_does_not_zero_the_discovery_pass() -> Bool {
   let result = BeltTickResult {
     wholesale: TickPassesRun,
@@ -1552,13 +1417,6 @@ test fn an_unreadable_ledger_refuses_discovery_and_a_refused_handoff_fails_it() 
     && (match failed.discovery_pass { BeltPassFailed { reason } => string_contains(s: reason, pattern: "attempt-b-2") && !string_contains(s: reason, pattern: "attempt-a-1") _ => false })
 }
 
-// review 47210 spec-without-execution: decoupling was witnessed at the receipt layer but the
-// presentation join had no executing consumer. These rows execute
-// belt_verification_presentation_detail and the wire join against synthetic reads so the headline
-// strings cannot drift without going red. Since dogfood intervention #6 a pending verification reads
-// its OWN attempt's obligation receipt first and the tick's discovery pass only when the attempt has no
-// verify step on record.
-
 test fn verification_presentation_absent_receipts_are_queued() -> Bool {
   belt_verification_presentation_detail(
     progress: completed_attempt_progress(node_id: "pres-absent-node"),
@@ -1582,7 +1440,6 @@ test fn verification_presentation_unreadable_receipts_are_blocked() -> Bool {
     && string_contains(s: own, pattern: "Verification blocked · attempt obligation receipt unreadable: ")
 }
 
-// THE ATTEMPT'S OWN VERIFY STEP DECIDES, AND A REFUSED DISCOVERY ELSEWHERE DOES NOT OVERRIDE IT.
 test fn verification_presentation_reads_the_attempts_own_verify_step() -> Bool {
   let refused_tick = BeltTickReceipt {
     observed_at: "2026-08-02T02:00:00Z",
@@ -1613,8 +1470,6 @@ test fn verification_presentation_reads_the_attempts_own_verify_step() -> Bool {
     && no_step_falls_to_tick == "Verification blocked · the attempts ledger is unobservable"
 }
 
-// The receipt's verify step decodes from the bytes the run writes: a ran receipt whose verify step
-// failed reads back that pass, one with no verify step reads back none, and another schema refuses.
 test fn the_attempt_obligation_receipt_round_trips_its_verify_step() -> Bool {
   let run = BeltAttemptObligationsRan { node_id: "n", attempt_key: "k", steps: [
     BeltAttemptObligationStep { kind: CaptureObligation, pass: BeltPassRecorded, detail: json_string(s: "captured") },
@@ -1646,9 +1501,6 @@ fn receipt_with_steps(node: String, attempt: String, standing: String, steps: St
   join(["{\"schema\":\"roadmap-belt-attempt-obligations/v1\",\"observed_at\":\"2026-10-06T00:00:00Z\",\"claimed_exits\":[],\"node\":\"", node, "\",\"attempt\":\"", attempt, "\",\"standing\":\"", standing, "\",\"steps\":", steps, "}"], "")
 }
 
-// THE DECODER IS TOTAL AND SUBJECT-BOUND (bold-bee-114, 2026-10-09): a foreign node or attempt, a duplicated
-// verify, a malformed or unknown kind, a malformed non-verify step and an unknown standing are each
-// unreadable, and the well-formed receipt for the subject is the positive control.
 test fn the_attempt_obligation_receipt_decoder_is_total_and_subject_bound() -> Bool {
   let good_pass = belt_pass_outcome_json(o: BeltPassRecorded)
   let verify = join(["{\"kind\":\"verify\",\"pass\":", serialize_json(v: good_pass), "}"], "")
@@ -1694,9 +1546,6 @@ test fn malformed_pass_reason_makes_receipt_unreadable() -> Bool {
   }
 }
 
-// The absent fact is established through the owner's producers: a succeeded listing that omits
-// the receipt plus a refused read yield FilesystemFileAbsent inside filesystem_io (the absence
-// carrier is a sole_constructor and is never forged here).
 test fn belt_tick_receipt_missing_file_read_is_absent() -> Bool {
   let listing = filesystem_listing_observation(directory: "/var/lib/gunbc/belt", success: true, entries: "other-state.json", error: "unused on success")
   let observed = filesystem_file_observation(listing: listing, name: "belt-tick.json", path: "/var/lib/gunbc/belt/belt-tick.json", read: FilesystemReadRefused { error: "No such file or directory (os error 2)" })
@@ -1707,9 +1556,6 @@ test fn belt_tick_receipt_missing_file_read_is_absent() -> Bool {
   }
 }
 
-// Listed but refused: the listing NAMES the receipt, so absence is not established, and the read
-// refusal makes the fact indeterminate -- present, content unavailable. The host error rides in
-// the cause text, so the old "Permission denied" witness assertion still discriminates.
 test fn belt_tick_receipt_io_failure_read_is_unreadable() -> Bool {
   let listing = filesystem_listing_observation(directory: "/var/lib/gunbc/belt", success: true, entries: "belt-tick.json\nother-state.json", error: "unused on success")
   let observed = filesystem_file_observation(listing: listing, name: "belt-tick.json", path: "/var/lib/gunbc/belt/belt-tick.json", read: FilesystemReadRefused { error: "Permission denied (os error 13)" })
@@ -1721,26 +1567,12 @@ test fn belt_tick_receipt_io_failure_read_is_unreadable() -> Bool {
   }
 }
 
-// The attempt-grain claim (U1) is PURE — content hashes and string derivations, no host reach — so
-// it lives in dag/test/claim/dispatch_attempts_witness.dag, which discovery scans on every
-// affected PR. This file is BinWitnessWet-excluded because its witnesses execute real host
-// commands; a pure row parked here would be enrolled with zero executing consumers, which the
-// Phase 0(b) admission invariant refused (CI 30184138800). Deferral is a property of the EXECUTION
-// the row needs, never of the module it names.
-
-// review 44039/44043 predicate dissolution. dashboard_instance_can_actuate was a Bool nickname for
-// a two-variant coproduct test, so both belt entrypoints now match DashboardActuationPosture
-// directly. Deleting the predicate would have deleted its only assertions, which never proved the
-// wiring anyway — they restated the posture field. This proves the behaviour: an observe-only
-// instance REFUSES at both entrypoints, before any observation, provider preflight, or worktree
-// creation. Only the refusing arm is exercised because it short-circuits; the actuating arm would
-// reach live tmux.
-
 test fn observe_only_instance_refuses_dispatch_and_stop() -> Bool {
   let preview = srv2_preview_dashboard_instance()
   let dispatched = belt_dispatch_node_for_instance(
     instance: preview,
     node_id: "declaration-identity-switchover",
+    grain: Pathless,
   )
   let stopped = belt_stop_node_for_instance(
     instance: preview,
@@ -1762,16 +1594,6 @@ test fn observe_only_instance_refuses_dispatch_and_stop() -> Bool {
       _ => false
     }
 }
-
-// Every arm of belt_footprint_admission_decision is exercised on SYNTHETIC observations, as
-// belt_claude_preflight_decision and belt_observe_from_result already are: the decision is a pure
-// fn over facts, so its arms are witnessable without a host, and the live half
-// (belt_footprint_observe) only threads real probe results into it. The arms are not
-// interchangeable and the tests say why — absent, unwritable, and unsearchable name three different
-// remedies (converge the member, fix ownership drift, fix the mode), which is why they are not
-// collapsed into one `unusable` Bool. The short-circuit witness is the load-bearing one for
-// operator experience: with two bad roots the FIRST is reported, so the refusal names the member a
-// human should look at first rather than whichever sorted last.
 
 fn footprint_obs(
   member: String,
@@ -1846,23 +1668,6 @@ test fn witness_footprint_roots_cover_both_belt_write_targets() -> Bool {
   let has_attempt_state = string_contains(s: paths, pattern: "attempt-state")
   has_worktrees && has_attempt_state
 }
-
-// THE PRODUCER'S DECISION, EXERCISED WITHOUT A NETWORK OR A FILESYSTEM.
-// belt_publish_attempt_for_instance performs three effects - read the existing receipt, observe the
-// two remote surfaces, write the judgment - and every branch is decided by belt_publish_gate and
-// belt_publish_write_outcome, both pure. That split makes these claims possible: an arm that fires
-// when a receipt on disk is about another attempt would otherwise be reachable only by arranging
-// that state on a real host.
-//
-// THE GATE'S JOB IS TO DECIDE WHETHER TO OBSERVE. Three of the five outcomes are settled by what is
-// already on disk, and none should cost a GitHub read or risk overwriting evidence. The claims pin
-// each: a receipt for this exact subject halts as already-recorded, an undecodable one halts rather
-// than being replaced, one about another subject halts rather than being corrected, and only
-// genuine absence proceeds.
-//
-// THE SUBJECT IS BUILT FROM AN OBSERVED HEAD OR NOT AT ALL. An attempt whose worktree head cannot
-// be read has no subject, so the producer defers with the reason rather than adjudicating against
-// a branch name - the lookup this lane replaced.
 
 data belt_pub_head: CommitSha = "1111111111111111111111111111111111111111"
 data belt_pub_other_head: CommitSha = "2222222222222222222222222222222222222222"
@@ -1980,15 +1785,6 @@ test fn a_receipt_about_another_subject_is_not_overwritten() -> Bool {
   }
 }
 
-// THE DEFECT THIS REFUSES, from review 46148: an I/O failure reading an existing receipt reached
-// the gate as `readable=false`, which the evidence layer classified as EvidenceAbsent and the gate
-// turned into PublishProceed - so a transient read fault would have OVERWRITTEN a receipt the belt
-// could not read. Absent and unreadable have opposite correct actions, so they are now distinct
-// constructors and the conflation has no spelling.
-//
-// Only the pair discriminates: absent proceeds, unreadable halts. Either alone would pass under the
-// defect - the old code proceeded on both.
-
 test fn an_unreadable_receipt_halts_rather_than_being_overwritten() -> Bool {
   match belt_publish_gate(
     node_id: "belt-pub-node",
@@ -2050,12 +1846,6 @@ test fn an_undecodable_receipt_is_not_overwritten_either() -> Bool {
   }
 }
 
-// A JUDGMENT REACHED AND THEN LOST IS NOT A JUDGMENT RECORDED. Only the write makes the
-// adjudication durable, so a failed write must not report the outcome it computed - the next tick
-// finds nothing on disk, and a caller told the head was published would be reading a fact that
-// exists nowhere. The pair below asserts the same receipt produces different producer outcomes
-// purely on whether the write succeeded.
-
 test fn a_failed_write_reports_loss_rather_than_the_outcome_it_computed() -> Bool {
   let subject = belt_pub_subject(head: belt_pub_head, node_id: "belt-pub-node")
   let receipt = publication_receipt_of(
@@ -2110,6 +1900,7 @@ fn belt_pub_fresh_instance(tag: String) -> HostDashboardInstance {
   isolated_dashboard_instance(
     deployment: deployment_id(name: "belt-pub" as NonEmptyStr),
     instance_id: "belt-pub" as NonEmptyStr,
+    stage: Dev,
     layout: srv1_host_layout(),
     root: dir as FilePath,
     serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
@@ -2120,10 +1911,6 @@ fn belt_pub_fresh_instance(tag: String) -> HostDashboardInstance {
   )
 }
 
-// A belt-publish fixture paired with its OWNED temp dir. belt_pub_fresh_instance discards Mktemp success;
-// this allocator fails closed when the temp dir is not actually allocated (a failed mktemp yields an empty
-// root, whose derived removal path would be unowned), so a control built on it can never clean a path it
-// does not own. The instance's root is the allocated dir, so the caller can clean it up via temp_dir.
 type BeltPubFixture {
   instance: HostDashboardInstance,
   temp_dir: FilePath,
@@ -2138,6 +1925,7 @@ fn belt_pub_allocated_fixture(tag: String) -> BeltPubFixture? {
       instance: isolated_dashboard_instance(
         deployment: deployment_id(name: "belt-pub" as NonEmptyStr),
         instance_id: "belt-pub" as NonEmptyStr,
+    stage: Dev,
         layout: srv1_host_layout(),
         root: alloc.path,
         serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
@@ -2198,12 +1986,6 @@ test fn an_unreadable_worktree_head_yields_no_publication_subject() -> Bool {
     }
 }
 
-// THE DISCRIMINATING CONTROL FOR THE HEAD READ, and why the exit code alone is not the test. git
-// rev-parse HEAD exits zero and prints nothing on a worktree whose branch carries no commit yet,
-// which a freshly created dispatch worktree is until the worker commits. A reader trusting the exit
-// code would cast an empty string into a CommitSha: a subject matching no commit and equal to every
-// other empty head, so a receipt written for it would be evidence for any attempt in that state.
-
 test fn a_zero_exit_with_no_revision_is_unobserved_not_an_empty_head() -> Bool {
   match worktree_head_observation_of(outcome: ExecOk { stdout: "\n" }) {
     WorktreeHeadUnobserved { reason } =>
@@ -2211,16 +1993,6 @@ test fn a_zero_exit_with_no_revision_is_unobserved_not_an_empty_head() -> Bool {
     WorktreeHeadObserved { revision: _ } => false
   }
 }
-
-// THE CLAIM THAT PINS THE IDEMPOTENCE KEY, and the defect it would have caught. The obvious key is
-// `a receipt exists for this head`; under it the belt's FIRST observation of a head - normally
-// before the worker has pushed - records branch-not-published and then halts on its own record
-// forever: `not published` for the rest of the attempt's life, the halt caused by the very receipt
-// that observed the absence.
-//
-// So the pair drives the gate with two receipts for the SAME subject, differing only in what the
-// remote showed: a bound one halts, an unpublished one proceeds. A gate keyed on existence rather
-// than settlement returns already-recorded for both, and this goes red.
 
 fn belt_pub_unpublished_receipt(head: CommitSha, node_id: String) -> String {
   publication_receipt_json(
@@ -2256,14 +2028,6 @@ test fn an_unsettled_receipt_is_re_observed_rather_than_halting_the_row() -> Boo
   settled == "already-recorded" && unsettled == "proceed" && settled != unsettled
 }
 
-// ---------------------------------------------------------------------------
-// The deployed-revision gate, at the grain it is actually proven. These witness the PROJECTION of
-// the unobserved arm: it cannot reach the ok band, carries a loud band, and its receipt names its
-// cause. The drift arm this block once covered is DELETED (operator ruling 2026-09-05,
-// launch_revision_outcome): a readable-but-drifted tree is admitted, so there is no drift receipt
-// to assert. Whether the gate fires on a host with an unreadable HEAD is a wet fact owed a wet
-// receipt -- not established here.
-
 test fn witness_revision_refusal_is_never_ok() -> Bool {
   !belt_dispatch_result_ok(r: not_admitted(r: LaunchRevisionUnobserved { cause: "no git" }))
 }
@@ -2280,8 +2044,6 @@ test fn witness_unobserved_receipt_names_its_cause() -> Bool {
       o: not_admitted(r: LaunchRevisionUnobserved { cause: "HEAD undecodable" }))),
     pattern: "HEAD undecodable")
 }
-
-// Handback items 3 and 4 (review artifact 51237).
 
 fn dup_running() -> LaunchCensusRow {
   live_session_with_process(
@@ -2312,8 +2074,6 @@ test fn witness_two_sessions_for_one_node_refuse_and_name_both() -> Bool {
   }
 }
 
-// THE DISCRIMINATING ONE: under first() these two orders answered Running and
-// StaleTerminal respectively — same observation, different verdict, no signal.
 test fn witness_multiplicity_verdict_is_order_independent() -> Bool {
   let a = multiplicity_count(v: live_gate(live: [dup_running(), dup_stale()], node_id: "a"))
   let b = multiplicity_count(v: live_gate(live: [dup_stale(), dup_running()], node_id: "a"))
@@ -2325,10 +2085,6 @@ fn witness_oid_or_refuse(hex: String) -> GitObjectId? {
 }
 
 data witness_desired_hex: String = "1111111111111111111111111111111111111111"
-// The gate itself, not its output arms: deleting the local_tree_revision match would leave every
-// constructed-arm witness green, so drive the fold directly. DISCRIMINATING against the deleted
-// drift arm: an observed revision passes whatever the fleet ref says, because the fold never sees
-// the fleet ref at all.
 test fn witness_revision_admission_fold_drives_both_arms() -> Bool {
   let unobserved = launch_gate_revision(
     revision: LocalTreeRevisionUnobserved { cause: "HEAD undecodable" })
@@ -2345,11 +2101,6 @@ test fn witness_revision_admission_fold_drives_both_arms() -> Bool {
   }
 }
 
-// Gate polarity over supplied standing. The producer route
-// (ls-remote → classify → LandedOnAdmittedStanding) is inhabited in
-// test.claim.fleet.fleet_revision_relation_wet_matrix
-// `landed_standing_inhabits_an_ancestor_as_landed` /
-// `landed_standing_inhabits_a_sibling_as_not_landed`.
 test fn witness_landed_gate_refuses_a_tree_not_on_main_and_passes_a_landed_tree() -> Bool {
   match witness_oid_or_refuse(hex: witness_desired_hex) {
     Present { value: oid } => {
@@ -2369,12 +2120,6 @@ test fn witness_landed_gate_refuses_a_tree_not_on_main_and_passes_a_landed_tree(
   }
 }
 
-// THE BELT-GRAIN CONTROL (review artifact 51237, P0 #2). The previous dead-pane witness proved a
-// helper Boolean and said nothing about the continuously running reconciler, which received the
-// whole session list and counted every present row as an occupied member. This asserts the
-// partition the tick feeds to belt_reconcile: a stale pane is NOT running, so it neither occupies
-// capacity nor reads as Unchanged; an unobserved pane is in neither bucket — a counted refusal,
-// because tearing it down could kill live work and spawning beside it could double-run the node.
 test fn witness_tick_partition_is_lifecycle_aware_not_presence_aware() -> Bool {
   let part = belt_tick_classify_sessions(live: [
     live_session_fat_with_process(
@@ -2392,10 +2137,6 @@ test fn witness_tick_partition_is_lifecycle_aware_not_presence_aware() -> Bool {
     && all(part.refused, s => s.node_id == "unknown")
 }
 
-// Review artifact 51285, finding 1: `refused` was partitioned and never read, so an
-// unobserved-but-present session left its node looking ABSENT to belt_reconcile and
-// spawnable — beside a pane that might be running. Nothing running means nothing
-// occupies capacity; the point is that nothing is spawned either.
 test fn witness_tick_defers_every_non_running_class() -> Bool {
   let part = belt_tick_classify_sessions(live: [
     live_session(node_id: "unknown", verdict: Converged),
@@ -2406,9 +2147,6 @@ test fn witness_tick_defers_every_non_running_class() -> Bool {
     && part.conflicted.length() == 0
 }
 
-// Finding 2: multiplicity is a NODE fact. Two rows for one node landed in two buckets
-// because each row's process state was read in isolation, so the tick acted on an
-// ambiguity the click path refuses. Neither row may be classified running.
 test fn witness_tick_multiplicity_is_a_node_fact() -> Bool {
   let part = belt_tick_classify_sessions(live: [
     live_session_fat_with_process(
@@ -2421,17 +2159,6 @@ test fn witness_tick_multiplicity_is_a_node_fact() -> Bool {
     && part.stale.length() == 0
 }
 
-// ── The located spawn cause reaches the receipt ─────────────────────────────────────────────────
-//
-// THE DEFECT THIS CLOSES: SpawnFailed carries node_id, step, detail and provider, and the pass fold
-// discarded all four for the sentence "one or more spawn outcomes failed". The receipt is a tick's
-// only durable record, so the cause was computed and erased every time. On srv1 that turned a
-// missing provider binary into weeks of a dashboard saying "belt fault" with no way to ask why —
-// and the obvious host probes answer about a different object than the preflight tests, so the
-// available evidence pointed away from the cause.
-//
-// Each conjunct names one of the four facts, so a fold dropping any single field reds here rather
-// than passing on the other three.
 test fn a_failed_spawn_names_its_node_gate_and_detail_in_the_receipt() -> Bool {
   match belt_spawn_pass_outcome_from(
     host_refusal: none,
@@ -2456,10 +2183,6 @@ test fn a_failed_spawn_names_its_node_gate_and_detail_in_the_receipt() -> Bool {
   }
 }
 
-// THE CONTROL, and it is the one that makes the claim above mean something. A reason string is easy
-// to satisfy by concatenating every outcome unconditionally, which would also "name the detail" of
-// a successful spawn and report failure for a tick that had none. So: an all-Spawned list must
-// reach BeltPassRecorded, with no reason at all.
 test fn a_tick_with_no_failed_spawn_records_instead_of_reporting_a_cause() -> Bool {
   match belt_spawn_pass_outcome_from(
     host_refusal: none,
@@ -2475,8 +2198,6 @@ test fn a_tick_with_no_failed_spawn_records_instead_of_reporting_a_cause() -> Bo
   }
 }
 
-// Mixed list: the failed one is named and the succeeded one is not dragged into the cause. This is
-// what distinguishes "report the failures" from "report everything that happened".
 test fn a_mixed_tick_names_only_the_failed_spawn() -> Bool {
   match belt_spawn_pass_outcome_from(
     host_refusal: none,
@@ -2501,8 +2222,6 @@ test fn a_mixed_tick_names_only_the_failed_spawn() -> Bool {
   }
 }
 
-// An observation refusal still wins over the spawn summary — the pre-existing arm, asserted here so
-// the new reason-building cannot quietly displace it.
 test fn an_observation_refusal_still_outranks_the_spawn_summary() -> Bool {
   match belt_spawn_pass_outcome_from(
     host_refusal: Present { value: LaunchSessionsUnobservable { reason: "tmux list refused" } },
@@ -2516,14 +2235,6 @@ test fn an_observation_refusal_still_outranks_the_spawn_summary() -> Bool {
     BeltPassDeferred { reason: _ } => false
   }
 }
-
-// Controls for review 5059681676 on #9696. (1) A transition-halted tick writes a receipt whose FOUR
-// passes are Refused with the transition reason -- never Recorded for the verify/publish passes the
-// driver did not run; a non-transition host refusal (revision drift) withholds only the launch
-// passes and verification still records on its own evidence. (2) The route's decision path after
-// the staged observation refuses an unknown node and a contractless node WITHOUT listing tmux:
-// under the hermetic route a tmux effect is a route refusal, not a verdict, so the green verdict is
-// the effect-order receipt.
 
 fn pass_refused_with(o: BeltPassOutcome, pattern: String) -> Bool {
   match o {
@@ -2603,16 +2314,12 @@ fn staged_post_over_canary(graph: LaunchGraphStanding, standing: LaunchHostStand
     graph: graph,
     merged: [],
     node_id: node_id,
-    request: LaunchAutonomous,
+    request: LaunchAutonomous { grain: Pathless },
     executor: ExecutorDefault,
     cause: Operator,
   )
 }
 
-// The route's real decision path (belt_dispatch_node_staged_over, which belt_dispatch_node_staged
-// calls with the live projection) over the RLM-0 canary graph and a pending session set. Each
-// refuses at a model-only gate, so tmux is never listed: under claim_batch's hermetic route a tmux
-// effect would be a route refusal, not a verdict.
 test fn staged_post_refuses_unknown_node_without_listing_tmux() -> Bool {
   match staged_post_over_canary(graph: launch_fixture_canary_graph(), standing: launch_fixture_standing_pending(mode: ManualReady), node_id: "no-such-node-anywhere") {
     SpawnNotAdmitted { node_id, refusal: LaunchNodeUnknown } => node_id == "no-such-node-anywhere"
@@ -2660,30 +2367,12 @@ test fn staged_post_transition_halt_refuses_without_listing_tmux() -> Bool {
 }
 
 
-// A KEYLESS ATTEMPT IS UNADDRESSABLE, AND THAT MUST NOT FAIL THE PASS.
-//
-// Measured on srv1 2026-09-07: commit_pass failed on every tick for eighteen hours, verify deferred
-// for "no attempt is ready", and the roadmap moved nothing. The cause was seven legacy attempts
-// carrying an EMPTY attempt_key. dispatch_worktree_path_for_instance joins node_id, "-a" and the key
-// unconditionally, so an empty key addresses <root>/<node>-a, which cannot exist -- the keyless
-// worktrees on that host are <root>/<node>, with no suffix. `git status` in a directory that is not
-// there exits nonzero, that became CommitFailed, and ONE CommitFailed fails the whole pass.
-//
-// THE FAILURE WAS NEVER IN THE COMMIT. No git operation was refused and nothing was wrong with the
-// other worktrees; the pass computed an address for an attempt that has none. Reporting that as
-// CommitFailed is the not-applicable-rendered-as-malformed conflation -- one symbol over "this
-// commit was refused" and "this attempt cannot be addressed", which have different owners and
-// different repairs.
 test fn a_keyless_attempt_is_unaddressable_and_does_not_fail_the_commit_pass() -> Bool {
   let unaddressable = CommitSubjectUnaddressable { node_id: "legacy-node", reason: "no key" }
   !belt_commit_outcome_is_failure(o: unaddressable)
     && !belt_commit_outcome_is_recorded(o: unaddressable)
 }
 
-// THE DISCRIMINATOR, and without it the arm above would pass equally well if the pass had simply
-// stopped failing on everything. A real CommitFailed must still fail it, and a pass carrying both an
-// unaddressable legacy row and a genuine failure must report the failure rather than being softened
-// by its neighbour.
 test fn a_real_commit_failure_still_fails_the_pass_beside_an_unaddressable_one() -> Bool {
   let with_both = belt_commit_pass_outcome_from(outcomes: [
     CommitSubjectUnaddressable { node_id: "legacy-node", reason: "no key" },
@@ -2697,9 +2386,6 @@ test fn a_real_commit_failure_still_fails_the_pass_beside_an_unaddressable_one()
   failed && not_failed
 }
 
-// AN UNADDRESSABLE ATTEMPT IS COUNTED, NOT SILENTLY DROPPED. It is a real defect in whatever wrote a
-// keyless attempt, so the tick receipt names it; what changed is only that it stops halting its
-// siblings. A row that vanished from the receipt would zero the deficit's frequency by construction.
 test fn the_unaddressable_outcome_is_named_in_the_tick_receipt() -> Bool {
   let rendered = serialize_json(v: belt_commit_outcome_json_value(o: CommitSubjectUnaddressable {
     node_id: "legacy-node",
@@ -2709,17 +2395,12 @@ test fn the_unaddressable_outcome_is_named_in_the_tick_receipt() -> Bool {
     && string_contains(s: rendered, pattern: "legacy-node")
 }
 
-// The publish edge materializes recovered corpus paths; the parent-dir computation is the one pure
-// decision in it, and losing the first segment or keeping the basename would write outside or beside
-// the integration worktree's structure.
 test fn the_publish_edge_parent_dir_drops_exactly_the_basename() -> Bool {
   belt_path_parent_dir(path: "dag/gunbc/ci/ci_spec.dag") == "dag/gunbc/ci"
     && belt_path_parent_dir(path: "dag/a.dag") == "dag"
     && belt_path_parent_dir(path: "README.md") == ""
 }
 
-// The per-attempt commit outcome receipt is the durable record the tick receipt's collapse erases:
-// the failing attempt's arm and detail must survive the pass.
 test fn the_commit_outcome_receipt_carries_the_failing_attempts_arm_and_detail() -> Bool {
   let r = belt_commit_outcome_receipt(
     o: CommitFailed { node_id: "n1", detail: "status: git exited 128: fatal" },
@@ -2748,25 +2429,12 @@ test fn the_candidate_receipt_names_the_captured_head() -> Bool {
 }
 
 
-// A DURABLE CAPTURE REFUSAL IS A POISONED ATTEMPT, NOT A FAILED PASS. The 2026-09-21 incident:
-// commit_pass answered "one or more attempt worktrees could not be committed" on EVERY tick, and
-// verify deferred behind it forever, because one attempt's SCM capture kept refusing -- for a
-// while because the save was quadratic (a cost defect, fixed at its own layer), and by
-// construction because a durable refusal (no owning arc, a base that freezes nothing, store
-// damage) re-refuses on every retry and was typed CommitFailed, which fails the whole pass. The
-// classification is born at the refusal site (BeltScmCapture carries the durability split), so a
-// poisoned attempt is a typed, located, persisted skip -- the same absorbing-arm repair
-// CommitSubjectUnaddressable carries one seam up.
 test fn a_capture_poisoned_attempt_is_a_skip_not_a_failure() -> Bool {
   let poisoned = CommitCapturePoisoned { node_id: "n1", detail: "the recorded base names zero files" }
   !belt_commit_outcome_is_failure(o: poisoned)
     && !belt_commit_outcome_is_recorded(o: poisoned)
 }
 
-// THE DISCRIMINATOR, in both directions. Without it the arm above would pass equally well if the
-// pass had simply stopped failing on everything: a real transient CommitFailed beside any number
-// of poisoned siblings must still fail the pass (an infra arm that may clear by next tick stays
-// loud), while poison alone defers honestly and names the count.
 test fn a_real_commit_failure_still_fails_the_pass_beside_poisoned_ones() -> Bool {
   let with_both = belt_commit_pass_outcome_from(outcomes: [
     CommitCapturePoisoned { node_id: "n1", detail: "the recorded base names zero files" },
@@ -2791,9 +2459,6 @@ test fn a_real_commit_failure_still_fails_the_pass_beside_poisoned_ones() -> Boo
 }
 
 
-// THE POISON IS NAMED AT BOTH DURABLE RECORDS, the tick result's outcome row and the per-attempt
-// receipt that survives the pass receipt's collapse -- the operator repairs against the attempt's
-// own row, never against the pass sentence it no longer halts.
 test fn the_poisoned_outcome_is_named_in_the_tick_result_and_the_attempt_receipt() -> Bool {
   let rendered = serialize_json(v: belt_commit_outcome_json_value(o: CommitCapturePoisoned {
     node_id: "n1",
@@ -2812,20 +2477,10 @@ test fn the_poisoned_outcome_is_named_in_the_tick_result_and_the_attempt_receipt
     && string_contains(s: r.detail, pattern: "zero files")
 }
 
-// THE BINDING IS MINTED UNDER THE WORKER ATTEMPT IDENTITY the spawn argv carries — one mint for
-// the unit's --arg and the state's binding file, so the two cannot drift apart.
 test fn the_binding_identity_is_the_worker_attempt_identity() -> Bool {
   dispatch_worker_attempt_identity(node_id: "n1", attempt_key: "deadbeef") == "worker:n1-deadbeef"
 }
 
-// ------------------------------------------------------------------------------------------------
-// The per-item obligations: the gates and routes that make a wake-up a hint, never a fact.
-// ------------------------------------------------------------------------------------------------
-
-// THE VERIFY-ONE GATE RUNS ONLY WHEN NO RECEIPT BINDS THE HEAD. A recorded verdict is durable --
-// the same head and oracle can never answer differently -- so a repeat wake-up is a typed no-op
-// that re-runs nothing and rewrites nothing (conditional publish); only an absent receipt runs,
-// and an unreadable one refuses rather than guessing over it.
 test fn the_verify_one_gate_runs_only_when_no_receipt_binds_the_head() -> Bool {
   match belt_verify_one_gate(observation: VerifyOneReceiptAbsent) {
     VerifyOneRun => true
@@ -2841,9 +2496,6 @@ test fn the_verify_one_gate_runs_only_when_no_receipt_binds_the_head() -> Bool {
     })
 }
 
-// THE NO-OP IS ON THE WIRE AS ITSELF: the CLI receipt of an already-recorded verify says
-// already-recorded with the durable verdict, so a wake-up storm never re-runs the oracle and the
-// receipt says why nothing ran.
 test fn the_verify_one_no_op_receipt_names_the_durable_verdict() -> Bool {
   let doc = serialize_json(v: belt_verify_one_result_json(r: VerifyOneAlreadyRecorded { verdict_key: "pass", detail: "4 validations" }))
   doc.contains("\"status\": \"already-recorded\"")
@@ -2851,8 +2503,6 @@ test fn the_verify_one_no_op_receipt_names_the_durable_verdict() -> Bool {
     && doc.contains("roadmap-verify-one/v1")
 }
 
-// THE INTEGRATE RECEIPTS RENDER THEIR OWN STATUSES, so a wake-up reader distinguishes integrated,
-// blocked, deferred and unreadable without re-deriving.
 test fn the_per_item_receipts_render_their_own_statuses() -> Bool {
   serialize_json(v: belt_integrate_one_result_json(r: IntegrationCoreIntegrated { project_key: "shell-typed-invocation" }))
       .contains("\"status\": \"integrated\"")
@@ -2866,15 +2516,6 @@ test fn the_per_item_receipts_render_their_own_statuses() -> Bool {
       .contains("\"status\": \"unreadable\"")
 }
 
-// ------------------------------------------------------------------------------------------------
-// Blocker 2's load-bearing control, composed: an active systemd-held worker flows occurrence ->
-// census -> decision -> spawn route, and NO spawn command is reachable.
-// ------------------------------------------------------------------------------------------------
-
-// THE SPAWN ROUTE OF EVERY NON-SPAWN PLAN IS NONE. A joined lineage (AlreadyRunning -- worker live,
-// or a segment still owed), the complete lineage, and a refusal carry no spawn, so the spawn fold has
-// no spawn command to reach for; StartInitial reaches a worker off the base ref and NextAttempt
-// (CONTINUE) reaches a restore-from-branch spawn -- and nothing else does.
 test fn no_spawn_command_is_reachable_from_an_unresolved_lineage() -> Bool {
   let joined = belt_spawn_route_for_decision(decision: AlreadyRunning { reason: "the prior attempt is live", attempt_key: "a1" }, cause: Timer)
   let complete = belt_spawn_route_for_decision(decision: AlreadyComplete { reason: "the lineage is complete" }, cause: Operator)
@@ -2890,13 +2531,6 @@ test fn no_spawn_command_is_reachable_from_an_unresolved_lineage() -> Bool {
     })
 }
 
-// CONTINUE (NextAttempt) IS DISCRIMINATED BY WHO ASKED -- THE LAUNCH'S CAUSE. The operator's dispatch
-// starts the next attempt from the branch head; the timer's wake must NOT (DESIGN §5: a flapping engine is
-// bounded; the operator chooses, so a lineage is never continued against its evidence). Same decision, same
-// from_branch, opposite route. RED before the cause-keyed gate: the route read the AttemptLaunchRequest, and
-// every production dispatch -- the operator's included -- carries LaunchAutonomous, so the operator's arm was
-// the timer's continuation-await-operator refusal (srv1 lab, 2026-12-04). An order is admitted on the same
-// principal ground (its first-attempt scope is refused earlier, at belt_spawn_order_key).
 test fn the_operators_dispatch_continues_a_lineage_the_timer_may_not() -> Bool {
   let ended = NextAttempt { reason: "review requested changes", from_branch: "roadmap/n1/a1" }
   let by_operator = belt_spawn_route_for_decision(decision: ended, cause: Operator)
@@ -2910,20 +2544,13 @@ test fn the_operators_dispatch_continues_a_lineage_the_timer_may_not() -> Bool {
     })
 }
 
-// THE OPERATOR'S CLI DISPATCH REACHES THE CONTINUATION GATE AS THE OPERATOR (inhabitance: the route, not the
-// shape). belt_dispatch_node_cli -> belt_dispatch_node_for_instance -> belt_dispatch_node_staged is the real
-// path; here it runs over the canary graph with a clear host in Paused mode, so the shared admission's last
-// gate refuses and its refusal NAMES the cause the CLI path launched under -- no tmux, clock or worktree is
-// reached. That same cause is what the admitted LaunchIdentity carries into the spawn, and fed to the
-// continuation gate it must CONTINUE the ended lineage. RED: a CLI path launching under any cause the gate
-// routes to the timer's refusal fails the second conjunct; one whose cause is not the operator's fails the
-// first.
 test fn the_operator_cli_dispatch_continues_an_ended_lineage() -> Bool {
   match belt_dispatch_node_staged(
     instance: srv1_live_dashboard_instance(),
     standing: launch_fixture_standing_clear(mode: Paused),
     graph: launch_fixture_canary_graph(),
     node_id: roadmap_launch_canary_parent_node_id() as String,
+    grain: Pathless,
   ) {
     SpawnNotAdmitted { node_id: _, refusal: LaunchCauseNotPermitted { cause, mode: _ } } =>
       (match cause { Operator => true  _ => false })
@@ -2935,9 +2562,6 @@ test fn the_operator_cli_dispatch_continues_an_ended_lineage() -> Bool {
   }
 }
 
-// THE SPAWN FOLD READS THE GATE'S PRINCIPAL OFF THE LAUNCH IT CARRIES. belt_actuate_spawn_exec_modeled routes
-// on launch.cause, and a timer launch over an ended lineage stops at the gate with the typed step -- before any
-// worktree, state or unit effect, which is why this arm is witnessable over a fixture prepared launch.
 test fn the_spawn_fold_refuses_the_timers_continue_at_the_gate() -> Bool {
   let attempt = DispatchAttempt {
     instance: srv2_lab_dashboard_instance(),
@@ -2960,7 +2584,7 @@ test fn the_spawn_fold_refuses_the_timers_continue_at_the_gate() -> Bool {
         provider_wire_label: "codex",
         launch: LaunchIdentity { node_id: ex.node_id, cause: Timer, mode: ex.mode, instance_id: ex.instance_id, revision: ex.revision },
         prepared: prepared,
-        request: LaunchAutonomous,
+        request: LaunchAutonomous { grain: Pathless },
         decision: NextAttempt { reason: "review requested changes", from_branch: "roadmap/belt-continue-node/a1" },
       ) {
         SpawnFailed { node_id, step, detail: _, provider: _, launch } =>
@@ -2971,13 +2595,6 @@ test fn the_spawn_fold_refuses_the_timers_continue_at_the_gate() -> Bool {
   }
 }
 
-// RESTORE ALWAYS RECOVERS THE SAME ATTEMPT, WHOEVER ASKED. A still-resumable attempt whose worktree was
-// reaped from a live branch is recovered by BOTH the timer's wake and the operator's CONTINUE (unlike
-// NextAttempt, which the timer's wake suppresses): losing a live attempt's tree is a defect to repair, not
-// work the operator withheld (operator ruling D3). It carries the SAME key it restores and the branch it
-// restores from -- it is never a fresh-attempt route and never a no-spawn. RED controls: if Restore were
-// routed to NextAttempt the same-key claim fails; if routed to None on the timer's wake the timer arm
-// fails; if it minted a new key the attempt_key check fails.
 test fn restore_always_rebuilds_the_same_attempt_on_either_request() -> Bool {
   let by_operator = belt_spawn_route_for_decision(decision: Restore { reason: "live, reaped, resumable", attempt_key: "a1", from_branch: "roadmap/n1/a1" }, cause: Operator)
   let by_timer = belt_spawn_route_for_decision(decision: Restore { reason: "live, reaped, resumable", attempt_key: "a1", from_branch: "roadmap/n1/a1" }, cause: Timer)
@@ -2987,11 +2604,6 @@ test fn restore_always_rebuilds_the_same_attempt_on_either_request() -> Bool {
     && !(match by_operator { SpawnRouteNextAttempt { from_branch: _ } => true  _ => false })
 }
 
-// RED control for the branch-head check: a FAILED git command must never be reported as the fact that the
-// branch is gone. Only rev-parse --verify --quiet's genuine exit-1 miss is BranchHeadAbsent; a fatal git
-// fault (exit 128) and a refused capability are BranchHeadUndeterminable, and a present branch is read by
-// its object id. Every arm is discriminating: if a fault were misread as absence (the reported bug) the
-// fatal/refused arms fail; if the exit-1 miss were misread as unknown the absent arm fails.
 test fn branch_head_check_distinguishes_absent_from_a_failed_command() -> Bool {
   let present = belt_branch_head_of(outcome: ExecOk { stdout: "  95a59311871c66bd4bacb97f990417fa0bf670dd\n" })
   let absent = belt_branch_head_of(outcome: ExecFailed { program: "git", exit_code: 1, stderr: "" })
@@ -3005,10 +2617,6 @@ test fn branch_head_check_distinguishes_absent_from_a_failed_command() -> Bool {
     && (match empty_ok { BranchHeadUndeterminable { reason: _ } => true  _ => false })
 }
 
-// THE COMPOSITION, END TO END OVER THE REAL PRODUCER: an active systemd attempt unit for node-a
-// classifies through the occurrence population, occupies and refuses the node's launch at the
-// census (AlreadyLive), and the same lineage's continuation decision (worker not terminal) is a
-// Hold whose spawn route is None -- no worker spawn command is reachable anywhere in the chain.
 test fn an_active_systemd_worker_blocks_the_launch_and_the_spawn_alike() -> Bool {
   let population = occurrence_population(
     containers: [ObservedContainerRow {
@@ -3035,16 +2643,11 @@ test fn an_active_systemd_worker_blocks_the_launch_and_the_spawn_alike() -> Bool
     obs: Present { value: PriorExecutionObservation {
       attempt_key: "cd172fe81b806160",
       branch: "dispatch/node-a-acd172fe81b806160",
-      // A LIVE (non-terminal) attempt whose tree stands: the join is taken on worker_terminal BEFORE the
-      // standing's capture/recovery are consulted, so they are inert here -- the decision returns
-      // AlreadyRunning without reading them. They live in the WorktreeStands arm because that is where a
-      // present tree's facts belong.
       standing: WorktreeStands { path: "/wt/fixture", capture: CaptureAbsent, recovery: SessionRecoveryNone },
       worker_terminal: false,
-      // The host's own verdict is not exercised here (a live attempt stays JOINED regardless); fail-closed default.
       prior_run_host_liveness: HolderLivenessUnobservable { cause: "this witness does not exercise the host's own verdict" as NonEmptyStr },
       operator_worker_gone: OperatorNotConfirmed,
-      worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] }, // no resume is reachable on this witness path (live/joined, recovery-none): the fresh-ordinal slot reading is not consulted here, supplied as the honest observed-empty set
+      worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] },
       capture_obligation: CaptureObligationNotOutstanding,
       verification: none,
       review: none,
@@ -3065,10 +2668,6 @@ test fn an_active_systemd_worker_blocks_the_launch_and_the_spawn_alike() -> Bool
     })
 }
 
-// THE WORKER-PROCESS TERMINAL RECONCILIATION (2026-09-29, the continuation-hold gap): a provider
-// ledger that never wrote a terminal event leaves the lineage live forever unless the process
-// evidence settles it — the four arms pin the law: a recorded exit is terminal; running, absent,
-// and unobserved are not (fail-closed, never an invented terminal).
 test fn the_worker_process_terminal_read_settles_only_a_recorded_exit() -> Bool {
   belt_worker_process_terminal(evidence: WorkerProcessExited { exit_code: 1, last_command: "x" })
     && !belt_worker_process_terminal(evidence: WorkerProcessRunning { command: "x" as NonEmptyStr })
@@ -3080,17 +2679,11 @@ test fn the_worker_process_terminal_read_settles_only_a_recorded_exit() -> Bool 
     && !belt_attempt_worker_terminal(provider: ProviderRunning { activity: "x" }, evidence: WorkerProcessAbsent)
 }
 
-// A WORKER WAITING IN LINE FOR A SEAT HOLDS ITS LINEAGE. While its process runs the attempt is not
-// terminal, so the continuation decision holds rather than spawning a second attempt beside it;
-// once the bounded wait ends in an exit, the recorded exit settles it as any exit does.
 test fn a_worker_waiting_for_a_seat_is_not_terminal_until_it_exits() -> Bool {
   !belt_attempt_worker_terminal(provider: ProviderAwaitingSeat { detail: "group-b busy" }, evidence: WorkerProcessRunning { command: "gunbc" as NonEmptyStr })
     && belt_attempt_worker_terminal(provider: ProviderAwaitingSeat { detail: "group-b busy" }, evidence: WorkerProcessExited { exit_code: 1, last_command: "gunbc" })
 }
 
-// THE ISSUE PAGE'S WORK TAB OBSERVES ONE NODE through the same observation the daily page runs
-// over every node: the one-node scope admits exactly that node's attempt and nothing else, and the
-// all-nodes scope admits every attempt -- so narrowing never changes which attempt a node shows.
 test fn the_one_node_attempt_scope_admits_only_its_node() -> Bool {
   let mine = DispatchAttemptRef { node_id: "shell-dag-cron-entry-line-builder" as NonEmptyStr, branch: "dispatch/shell-dag-cron-entry-line-builder-a1" as NonEmptyStr, attempt_key: "a1" }
   let other = DispatchAttemptRef { node_id: "shell-dag-ci-fmt-gate-line" as NonEmptyStr, branch: "dispatch/shell-dag-ci-fmt-gate-line-a2" as NonEmptyStr, attempt_key: "a2" }
@@ -3102,13 +2695,6 @@ test fn the_one_node_attempt_scope_admits_only_its_node() -> Bool {
     && workflow_attempt_scope_admits(scope: WorkflowAttemptsAllNodes, attempt: mine)
     && workflow_attempt_scope_admits(scope: WorkflowAttemptsAllNodes, attempt: other)
 }
-
-// ------------------------------------------------------------------------------------------------
-// The publication-pass regression of 2026-09-29: an attempt whose captured submission declared
-// blocked reached the integrate step's verification read, found no selection (the verify pass never
-// selects a window for a non-candidate, by design), read the absence as unreadable, and failed the
-// publish pass on every tick with a sentence that named no attempt. Three facts, one claim each.
-// ------------------------------------------------------------------------------------------------
 
 fn candidacy_capture(readiness: SubmissionReadiness) -> SubmissionCaptureObservation {
   let submission = WorkerSubmission {
@@ -3151,8 +2737,6 @@ fn classifier_admits(readiness: SubmissionReadiness) -> Bool {
   }
 }
 
-// A BLOCKED CAPTURE INTEGRATES AS DEFERRED, NOT UNREADABLE -- and a ready one still advances, so the
-// claim cannot pass by the gate simply stopping everything.
 test fn a_blocked_capture_defers_the_integrate_step_rather_than_reading_as_unreadable() -> Bool {
   let blocked_defers = match belt_integration_capture_gate(capture: candidacy_capture(readiness: SubmissionBlocked)) {
     IntegrationCaptureStops { step: IntegrationCoreDeferred { reason } } =>
@@ -3175,8 +2759,6 @@ test fn a_blocked_capture_defers_the_integrate_step_rather_than_reading_as_unrea
     && integration_gate_advances(capture: candidacy_capture(readiness: SubmissionReady))
 }
 
-// THE TWO PASSES CANNOT DISAGREE: for every readiness arm the verify pass's gate and the integrate
-// step's gate give the classifier's verdict, and the classifier admits exactly `ready`.
 test fn the_verify_pass_and_the_integrate_step_agree_on_candidacy_for_every_readiness() -> Bool {
   all([SubmissionReady, SubmissionBlocked, SubmissionNeedsContext], r =>
     integration_gate_advances(capture: candidacy_capture(readiness: r)) == classifier_admits(readiness: r)
@@ -3201,9 +2783,6 @@ fn candidate_reading_key(selection: CurrentVerificationSelectionObservation) -> 
   }
 }
 
-// AN ABSENT SELECTION IS AN ABSENCE; A BROKEN ONE IS A FAULT. The discriminator runs both ways: the
-// absence reads not-passed, while every fault arm -- and a selection naming another head -- stays
-// unreadable, so the fix cannot be a blanket softening of the selection read.
 test fn an_absent_selection_is_not_passed_while_a_broken_selection_stays_unreadable() -> Bool {
   candidate_reading_key(selection: SelectionAbsent) == "not-passed"
     && candidate_reading_key(selection: SelectionUnreadable { cause: "io" }) == "unreadable"
@@ -3215,8 +2794,6 @@ test fn an_absent_selection_is_not_passed_while_a_broken_selection_stays_unreada
     }) == "unreadable"
 }
 
-// A FAILED PUBLISH PASS NAMES THE FAILING ATTEMPT, ITS ARM AND ITS DETAIL, and names no attempt that
-// did not fail.
 test fn the_publish_pass_failure_names_the_failing_attempt_and_its_detail() -> Bool {
   match belt_publish_pass_outcome_from(outcomes: [
     PublishDeferred { node_id: "quiet-node", reason: "nothing to publish yet" },
@@ -3244,11 +2821,6 @@ fn release_note_carried(o: BeltSpawnOutcome) -> Bool {
   }
 }
 
-// G5, review 74569: A SPAWN THAT DID NOT HAPPEN AFTER ITS PLACEMENT WAS GRANTED NEVER DROPS THE RELEASE
-// OUTCOME. Every non-spawned arm -- including a SpawnNotAdmitted, which LaunchRefusal cannot carry a
-// note on -- comes back as a SpawnFailed whose detail contains the release note, so a release whose
-// record failed to write is visible (DISCRIMINATING: the note is a failed-write rendering). The
-// positive control: a Spawned outcome is returned unchanged and carries no note.
 test fn a_failed_release_after_placement_is_carried_on_every_non_spawned_arm() -> Bool {
   let note = failed_release_note
   let spawned = Spawned { node_id: "a", session_name: "s", provider: "gunbc-harness", launch: launch_identity_exemplar() }
@@ -3262,9 +2834,6 @@ test fn a_failed_release_after_placement_is_carried_on_every_non_spawned_arm() -
     }
 }
 
-// The pointer standing decides the subordinate facts' standing (side chat review 5409834403, fix
-// (a)): an UNREADABLE pointer carries the non-absence variants -- the wrong state is unwritable --
-// while established ABSENCE keeps the absence-shaped facts the legacy arm means.
 test fn an_unreadable_pointer_carries_non_absence_subordinate_facts() -> Bool {
   let denied = WorkflowModeledStatePointerUnreadable { cause: "Permission denied (os error 13)" }
   let absent = WorkflowModeledStatePointerAbsent
@@ -3295,8 +2864,6 @@ test fn an_unreadable_pointer_carries_non_absence_subordinate_facts() -> Bool {
   }
 }
 
-// A REFUSED METERING WRITE FAILS THE TICK'S METERING PASS, named by its cause; an attempt not yet due
-// and a persisted record do not.
 test fn a_refused_metering_write_fails_the_metering_pass() -> Bool {
   (match belt_metering_pass_outcome_from(outcomes: [MeteringNotDue, MeteringPersistRefused { cause: "disk full" }]) {
     BeltPassFailed { reason: r } => string_contains(s: r, pattern: "disk full")
@@ -3308,9 +2875,6 @@ test fn a_refused_metering_write_fails_the_metering_pass() -> Bool {
     })
 }
 
-// THE KEY THE WRITER PERSISTS DECODES BACK TO ITS OWN KIND through the one table, so a kind left out of
-// the decode roster reds here whatever its disposition -- a refusing kind would otherwise refuse through
-// the unknown-outcome arm and hide the gap.
 fn commit_outcome_key_round_trips(o: BeltCommitOutcome) -> Bool {
   match belt_commit_outcome_kind_of_key(key: belt_commit_outcome_key(o: o)) {
     Present { value: k } => belt_commit_outcome_kind_key(k: k) == belt_commit_outcome_key(o: o)
@@ -3332,10 +2896,6 @@ fn commit_record_standing_key(o: BeltCommitOutcome) -> String {
   }
 }
 
-// THE COMMIT STEP'S OWN RECORD DECIDES WHETHER A MISSING CAPTURE IS A YIELD OR STILL OWED, read back from
-// what the writer actually writes, for every outcome it can write: a decided outcome settles the capture,
-// a failed or deferred one leaves it owed so it runs again, and a poisoned capture or unaddressable
-// subject refuses. A record this reader cannot decode is never read as settled.
 test fn the_commit_record_settles_owes_or_refuses_the_capture_for_every_outcome() -> Bool {
   commit_record_standing_key(o: CommitRecorded { node_id: "n", message: "dispatch checkpoint" }) == "settled"
     && commit_record_standing_key(o: CandidateCaptured { node_id: "n", head_sha: "abc", message: "candidate" }) == "settled"
@@ -3348,10 +2908,6 @@ test fn the_commit_record_settles_owes_or_refuses_the_capture_for_every_outcome(
     && (match belt_commit_record_standing_of_text(content: "\{\"schema\": \"roadmap-commit-outcome/v0\", \"outcome\": \"recorded\"}", node_id: "n", attempt_key: "feedfacefeedface", head_sha: "h1") { CommitStepRefused { reason } => reason.contains("v0")  _ => false })
 }
 
-// A SETTLEMENT IS A FACT ABOUT ONE HEAD AND ONE SUBJECT (review 78779): a commit recorded at h1 settles
-// h1's capture and nothing else, so a later head h2 with no capture is owed one; a record that names no
-// head, or predates the head binding, settles nothing; and a record at this attempt's address that names
-// another attempt is unexplained state, refused rather than read as this attempt's settlement.
 test fn a_commit_settlement_binds_only_its_own_head_and_subject() -> Bool {
   let recorded = CommitRecorded { node_id: "n", message: "dispatch checkpoint" }
   let at_h1 = commit_record_text(o: recorded, head: Present { value: "h1" })
@@ -3364,13 +2920,6 @@ test fn a_commit_settlement_binds_only_its_own_head_and_subject() -> Bool {
     && (match belt_commit_record_standing_of_text(content: at_h1, node_id: "other", attempt_key: "feedfacefeedface", head_sha: "h1") { CommitStepRefused { reason: _ } => true  _ => false })
 }
 
-// THE BELT'S STAGING ADDRESSES THE ATTEMPT ITS COMMANDS WERE BUILT FOR. The spawn plan builds the
-// worktree and attempt-state commands from the prepared launch (gunbc.roadmap.roadmap_dispatch_actuator
-// dispatch_spawn_commands_for_launch), and the belt's worktree observation, state initialization,
-// placement and persisted failure address the projection of that same launch
-// (gunbc.roadmap.roadmap_belt_actuate belt_spawn_addressing). Both name one worktree and one state directory,
-// shown with the codex spawn on its custody host, which needs no credential snapshot; a projection
-// that took its attempt from anywhere but the prepared launch would name another path here.
 test fn the_belt_addresses_the_attempt_its_spawn_commands_were_built_for() -> Bool {
   let attempt = DispatchAttempt {
     instance: srv2_lab_dashboard_instance(),
@@ -3408,8 +2957,6 @@ test fn the_belt_addresses_the_attempt_its_spawn_commands_were_built_for() -> Bo
   }
 }
 
-// THE SPAWN COMMANDS FOR A SERVICE-USER WORKER, through the production producer: the codex spawn on the srv2 lab
-// (WorkerIsServiceUser), which needs no credential snapshot. Absent only if the fixture could not prepare it.
 fn service_user_spawn_commands() -> DispatchSpawnCommands? {
   let attempt = DispatchAttempt {
     instance: srv2_lab_dashboard_instance(),
@@ -3447,10 +2994,6 @@ fn spawn_commands_with_entry_grant(cmds: DispatchSpawnCommands, grant: DispatchW
   }
 }
 
-// A SERVICE-USER SPAWN OWES NO ENTRY READBACK, BECAUSE IT MADE NO GRANT. The worker owns its private git entry, so
-// the production bundle carries no grant, the belt runs no grant step, and the readback step passes without
-// reading anything back. RED on the defect this closes: a readback carried beside an empty grant refused every
-// service-user spawn at worker-git-entry-readback (the srv1 lab, 2026-12-04, all five spawns).
 test fn a_service_user_spawn_carries_no_entry_grant_and_passes_the_readback_step() -> Bool {
   match service_user_spawn_commands() {
     none => false
@@ -3467,16 +3010,8 @@ test fn a_service_user_spawn_carries_no_entry_grant_and_passes_the_readback_step
   }
 }
 
-// A DEDICATED-ACCOUNT SPAWN OWES THE READBACK, BESIDE THE GRANT IT MAKES. The producer the spawn calls carries the
-// grant and its proof together for the lab row (WorkerDedicatedAccount): the readback is the production walk over
-// the attempt's private entry, and the belt turns the grant commands into worker-git-entry-grant steps. The bundle
-// is the production service-user bundle with only this grant set, so the one difference the belt sees is the
-// grant. The gate's EXECUTION over a present readback is not hermetic (it runs the walk) and is executed by
-// test.claim.roadmap.worker_git_subtree_apply_spawn_wet_witness
-// the_spawn_grants_the_attempt_entry_and_refuses_to_start_the_unit_without_it, which hands the gate this same
-// optional.
 test fn a_dedicated_spawn_owes_its_entry_readback_beside_its_grant() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
+  let lab = dedicated_worker_probe_instance()
   let worktree = "/wt/attempts/n-ak"
   match service_user_spawn_commands() {
     none => false
@@ -3498,8 +3033,6 @@ test fn a_dedicated_spawn_owes_its_entry_readback_beside_its_grant() -> Bool {
   }
 }
 
-// A worker-planted post-commit hook must not be the hooksPath belt_commit_git uses: command-line
-// `-c core.hooksPath=/dev/null` wins over repository and worktree config (git-config(1)).
 test fn belt_commit_git_does_not_use_a_worker_planted_hooks_path() -> Bool {
   let inst = srv1_live_dashboard_instance()
   let git_dir = join([inst.repo_root as String, "/.git/worktrees/probe"], "")
@@ -3563,10 +3096,6 @@ test fn an_overlong_node_id_is_an_unreadable_worker_process_observation() -> Boo
   }
 }
 
-// A TICK RECEIPT THAT DOES NOT NAME THE ATTEMPT-SLOT CUTOVER PASS IS UNREADABLE, NOT A RECEIPT WHERE THE
-// PASS DID NOT HAPPEN. The member is read first and a missing one is a refusal, so a writer cannot omit the
-// pass it did not run: the v9 schema and this decode are one authority over "this tick ran the cutover pass
-// and here is its outcome", and a v8 receipt (no such member) decodes as unreadable for the same reason.
 test fn a_belt_tick_receipt_without_the_cutover_member_is_unreadable() -> Bool {
   let raw = join([
     "{\"schema\":\"", belt_tick_receipt_schema, "\",",
@@ -3582,11 +3111,6 @@ test fn a_belt_tick_receipt_without_the_cutover_member_is_unreadable() -> Bool {
   }
 }
 
-// THE CUTOVER PASS MEMBER DISTINGUISHES THE OUTCOMES IT CAN HAVE, AND SURVIVES THE RECEIPT'S OWN JSON. A
-// pass that ran and wrote its record is Recorded; a pass whose instance has no capacity binding is Refused
-// with the reason the placement stores route gave, not Deferred and not silent; the member round-trips
-// through belt_tick_receipt_json_value and belt_tick_receipt_decode; and the identity text moves when the
-// member moves, so a receipt cannot claim a different cutover outcome than the one it was cut from.
 test fn the_cutover_pass_member_distinguishes_recorded_from_stores_unresolved() -> Bool {
   let old_root = "/home/briansrls/.local/share/gunbc-dashboard-instances/codex-provider-feedback-v0/attempt-state/session-attempts"
   let record = attempt_slots_cutover_record_mint(
@@ -3640,10 +3164,6 @@ test fn the_cutover_pass_member_distinguishes_recorded_from_stores_unresolved() 
     && (belt_tick_receipt_identity_text(receipt: ran) != belt_tick_receipt_identity_text(receipt: unresolved))
 }
 
-// ONE ENTRY IS ONE RUN, EACH CLAIM ITS OWN VERDICT. Three claims of entry e plus one of entry g and a non-claim
-// collapse to three units (first claim of e, g, the non-claim); the e unit covers all three e claims. In a
-// claim_batch document where `a` passes, `b` fails and `c` printed no line, only `a` passed: b's FAIL cannot
-// be read as a's, c's absence is not a pass, and the group as a whole is not passed.
 test fn claims_of_one_entry_are_one_unit_and_each_keeps_its_own_verdict() -> Bool {
   let e = "dag/test/claim/e.dag" as FilePath
   let g = "dag/test/claim/g.dag" as FilePath
@@ -3652,35 +3172,61 @@ test fn claims_of_one_entry_are_one_unit_and_each_keeps_its_own_verdict() -> Boo
   let c = GunbcClaimValidation { entry: e, function: "c" as NonEmptyStr }
   let other = GunbcClaimValidation { entry: g, function: "a" as NonEmptyStr }
   let all = [a, b, other, c, CargoFmtValidation]
-  let doc = "PASS a\nFAIL b (returned `false`)\nPASS other_fn"
+  let doc = join([
+    "//test/claim/e:a HELD outcome=Pass eval_steps=28 cpu_ms=0",
+    "//test/claim/e:b DID-NOT-HOLD outcome=Fail eval_steps=9 cpu_ms=0",
+    "//test/claim/g:a HELD outcome=Pass eval_steps=1 cpu_ms=0",
+  ], "\n")
+  let only_other_module = "//test/claim/g:a HELD outcome=Pass eval_steps=1 cpu_ms=0"
   count(belt_validation_units(validations: all)) == 3
     && count(belt_claims_of_entry(validations: all, entry: e)) == 3
-    && belt_claim_passed(document: doc, function: "a" as NonEmptyStr)
-    && !belt_claim_passed(document: doc, function: "b" as NonEmptyStr)
-    && !belt_claim_passed(document: doc, function: "c" as NonEmptyStr)
-    && string_contains(s: belt_claim_stdout(document: doc, function: "b" as NonEmptyStr), pattern: "FAIL b")
-    && !string_contains(s: belt_claim_stdout(document: doc, function: "b" as NonEmptyStr), pattern: "PASS a")
+    && belt_claim_passed(document: doc, entry: "dag/test/claim/e.dag", function: "a" as NonEmptyStr)
+    && !belt_claim_passed(document: doc, entry: "dag/test/claim/e.dag", function: "b" as NonEmptyStr)
+    && !belt_claim_passed(document: doc, entry: "dag/test/claim/e.dag", function: "c" as NonEmptyStr)
+    && belt_claim_passed(document: doc, entry: "dag/test/claim/g.dag", function: "a" as NonEmptyStr)
+    && !belt_claim_passed(document: only_other_module, entry: "dag/test/claim/e.dag", function: "a" as NonEmptyStr)
+    && belt_claim_passed(document: only_other_module, entry: "dag/test/claim/g.dag", function: "a" as NonEmptyStr)
+    && string_contains(s: belt_claim_stdout(document: doc, entry: "dag/test/claim/e.dag", function: "b" as NonEmptyStr), pattern: "//test/claim/e:b DID-NOT-HOLD")
+    && !string_contains(s: belt_claim_stdout(document: doc, entry: "dag/test/claim/e.dag", function: "b" as NonEmptyStr), pattern: "//test/claim/e:a HELD")
     && !belt_covered_claims_all_passed(covered: belt_claims_of_entry(validations: all, entry: e), document: doc)
     && belt_covered_claims_all_passed(covered: [a], document: doc)
     && belt_claim_passes_beside_a_longer_name_that_fails()
+    && !belt_claim_passed(document: "PASS a", entry: "dag/test/claim/e.dag", function: "a" as NonEmptyStr)
+    && !belt_claim_passed(
+      document: "//test/claim/e:c UNOBSERVED outcome=NotAttempted eval_steps=0 cpu_ms=0",
+      entry: "dag/test/claim/e.dag",
+      function: "c" as NonEmptyStr,
+    )
+    && !belt_claim_executed(
+      document: "//test/claim/e:c UNOBSERVED outcome=NotAttempted eval_steps=0 cpu_ms=0",
+      entry: "dag/test/claim/e.dag",
+      function: "c" as NonEmptyStr,
+    )
+    && belt_claim_executed(
+      document: "//test/claim/e:b DID-NOT-HOLD outcome=Fail eval_steps=9 cpu_ms=0",
+      entry: "dag/test/claim/e.dag",
+      function: "b" as NonEmptyStr,
+    )
 }
 
-// A claim whose name is the prefix of a sibling's keeps its own verdict: `holds` passed, `holds_after_merge`
-// failed, and neither line belongs to the other (the bare FAIL form included).
+fn belt_claim_executed(document: String, entry: String, function: NonEmptyStr) -> Bool {
+  belt_claim_executed_line_count(document: document, entry: entry, function: function) == 1
+}
+
 fn belt_claim_passes_beside_a_longer_name_that_fails() -> Bool {
-  let doc = "PASS holds\nFAIL holds_after_merge (returned `false`)\nFAIL bare\nPASS bare_two"
-  belt_claim_passed(document: doc, function: "holds" as NonEmptyStr)
-    && !belt_claim_passed(document: doc, function: "holds_after_merge" as NonEmptyStr)
-    && !belt_claim_passed(document: doc, function: "bare" as NonEmptyStr)
-    && belt_claim_passed(document: doc, function: "bare_two" as NonEmptyStr)
-    && !string_contains(s: belt_claim_stdout(document: doc, function: "holds" as NonEmptyStr), pattern: "FAIL")
+  let doc = join([
+    "//test/claim/e:holds HELD outcome=Pass eval_steps=3 cpu_ms=0",
+    "//test/claim/e:holds_after_merge DID-NOT-HOLD outcome=Fail eval_steps=4 cpu_ms=0",
+    "//test/claim/e:bare UNOBSERVED outcome=ClosureDiagnostics eval_steps=0 cpu_ms=0",
+    "//test/claim/e:bare_two HELD outcome=Pass eval_steps=2 cpu_ms=0",
+  ], "\n")
+  belt_claim_passed(document: doc, entry: "dag/test/claim/e.dag", function: "holds" as NonEmptyStr)
+    && !belt_claim_passed(document: doc, entry: "dag/test/claim/e.dag", function: "holds_after_merge" as NonEmptyStr)
+    && !belt_claim_passed(document: doc, entry: "dag/test/claim/e.dag", function: "bare" as NonEmptyStr)
+    && belt_claim_passed(document: doc, entry: "dag/test/claim/e.dag", function: "bare_two" as NonEmptyStr)
+    && !string_contains(s: belt_claim_stdout(document: doc, entry: "dag/test/claim/e.dag", function: "holds" as NonEmptyStr), pattern: "DID-NOT-HOLD")
 }
 
-// D1: A TIMER TICK PAST THE REFUSED-VERIFICATION RETRY BOUND SPAWNS NOTHING. UNEXECUTED (sf84-r9: shared
-// main closure refusals at host_effect:248 and fleet_physical_inventory:367). RED CONTROLS: the spent bound and
-// the unreadable ledger route to SpawnRouteNone "continuation" under BOTH the timer's wake and the operator's
-// dispatch (never a worker, resume, next-attempt or restore spawn); the control arm, a Resume under the same
-// timer cause, DOES reach a spawn route, so the witness is not green by routing everything to None.
 test fn a_tick_past_the_retry_bound_or_with_an_unreadable_ledger_spawns_nothing() -> Bool {
   let spent = Refuse { cause: RetryExhausted { attempts: 3 }, reason: "spent" }
   let torn = Refuse { cause: RetryLedgerUnreadable { reason: "torn" }, reason: "torn" }
@@ -3693,11 +3239,6 @@ test fn a_tick_past_the_retry_bound_or_with_an_unreadable_ledger_spawns_nothing(
     })
 }
 
-// CLAIM R-1 (#15822 row 4, disjoint populations; review 38602 / finding 1). A REFUSED pane listing
-// says NOTHING about the pane population, so it must yield WorkerProcessUnobserved -- never
-// WorkerProcessAbsent. Panes and units cover disjoint attempts; concluding absence from a refusal
-// would read a live vendor worker (whose pane the failed check simply could not see) as gone and
-// launch a duplicate beside it. This locks the refusal arm against the widen the review caught.
 test fn a_refused_pane_listing_reads_the_worker_unobserved_never_absent() -> Bool {
   match attempt_process_for_node(
     instance: srv1_live_dashboard_instance(),
@@ -3713,11 +3254,6 @@ test fn a_refused_pane_listing_reads_the_worker_unobserved_never_absent() -> Boo
   }
 }
 
-// CLAIM R-2 (the reboot reconciliation asks the unit channel ONLY about a unit-backed attempt;
-// review 38602 / finding 1). An attempt with no placement record was never committed to a unit -- it
-// is a vendor pane attempt (or unstarted). The seat-ledger reboot reconciliation must answer false
-// for it without ever consulting the unit, so a live vendor worker behind a transient pane refusal is
-// never read as ended and double-dispatched. A made-up node/attempt key has no placement record.
 test fn the_seat_ledger_reboot_reconciliation_never_judges_a_non_unit_backed_attempt() -> Bool {
   belt_prior_worker_unit_ended_by_seat_ledger(
     instance: srv1_live_dashboard_instance(),
@@ -3726,29 +3262,18 @@ test fn the_seat_ledger_reboot_reconciliation_never_judges_a_non_unit_backed_att
   ) == false
 }
 
-// FAIL-CLOSED REVIEW ROUND (review artifact 94367). A review-round ledger that cannot be read must NEVER
-// be read as "round 0" -- that would silently skip the retry bound and hand the operator a re-run that is
-// not owed, and an advance against an unreadable ledger must never report "advanced/resumed" when nothing
-// moved. Both are a hard reject under DESIGN fail_closed (gunbc.design_argument::fail_closed): no silent
-// widen / fabricated default, every path succeeds fully or fails with a typed, located diagnostic.
-// belt_pub_fresh_instance roots an attempt-state store at an empty /tmp dir, so the review-round listing
-// is genuinely unreadable -- the exact failure the fix must surface, not paper over.
 test fn belt_review_round_unreadable_store_never_reads_as_round_zero_and_never_fabricates_an_advance() -> Bool {
   let inst = belt_pub_fresh_instance(tag: "roundfailclosed")
   let nid = "belt-round-node" as NonEmptyStr as RoadmapNodeId
   match belt_review_round_of_head(instance: inst, node_id: nid, attempt_key: "round-missing", head: "deadbeef") {
-    // RED CONTROL: the absent ledger is the Unreadable case, never Read { round: 0 }.
     ReviewRoundUnreadable { detail: _ } => true
     ReviewRoundRead { round: _ } => false
   }
     && match belt_review_round_advance(instance: inst, node_id: nid, attempt_key: "round-missing", head: "deadbeef") {
-      // A failed read must be a refused advance, never an Advanced that a caller could report as resumed.
       ReviewRoundAdvanceRefused { reason: _ } => true
       ReviewRoundAdvanced { round: _ } => false
     }
 }
-
-// --- DP-M5b: could-not-look claims for the attempt-spool read family ---
 
 test fn an_unreadable_attempt_log_is_not_none() -> Bool {
   let recovery = belt_prior_attempt_recovery_from_exact(
@@ -3787,16 +3312,6 @@ test fn the_continuation_cause_for_an_unreadable_log_is_unreadable_not_malformed
   }
 }
 
-// ── A SPAWN THAT NEVER REACHED ITS UNIT IS NOT JOINED (srv1 lab, 2026-12-04, attempt a3b722c0019fd9e1) ──
-//
-// The spawn opened its session slot, failed in a host step before the placement record was written, and its own
-// abandonment closed the slot ("spawn did not complete") and returned the seat. The manager has no such unit and
-// no exit record exists. Until the start receipt was read from the RECORD rather than the held SLOT
-// (gunbc.roadmap.roadmap_session_placement session_worker_start_standing), that attempt read as a started unit
-// that left no exit record -- WorkerProcessUnobserved -- and every CONTINUE joined a worker that never existed.
-// The placement evidence is supplied as values at the reader's interface; the rest of the route is the
-// production fold (start standing -> worker unit observation -> process evidence -> worker terminal ->
-// continuation decision). The real reader over real files is test.claim.roadmap.session_placement_wet_witness.
 fn never_started_fixture_slot(state: AttemptState) -> AttemptRecord {
   attempt_record_with_state(
     r: session_attempt_record(node_id: "node-a", attempt_key: "cd172fe81b806160", unit: never_started_fixture_unit, granted: kibibyte(count: 1024), now: 1000),
@@ -3828,8 +3343,6 @@ fn never_started_fixture_continuation_joins(loaded: AttemptUnitObservation, plac
       prior_run_host_liveness: HolderLivenessUnobservable { cause: "this witness does not exercise the host's own verdict" as NonEmptyStr },
       operator_worker_gone: OperatorNotConfirmed,
       worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [0] },
-      // Inert on this route: the capture is CaptureAbsent, and the decision reads capture_obligation only on
-      // CaptureNotAttempted (gunbc.roadmap.roadmap_attempt_continuation).
       capture_obligation: CaptureObligationNotOutstanding,
       verification: none,
       review: none,
@@ -3847,8 +3360,6 @@ fn never_started_fixture_continuation_joins(loaded: AttemptUnitObservation, plac
 
 fn never_started_fixture_closed() -> AttemptState { AttemptTerminal { verdict: AttemptRecovered, detail: "spawn did not complete" } }
 
-// DISCRIMINATING RED (on main this joined): a closed slot whose spawn never wrote its placement record, with the
-// unit not loaded and no exit record, is not joined.
 test fn a_spawn_that_never_reached_its_unit_is_not_joined_by_the_continuation() -> Bool {
   !never_started_fixture_continuation_joins(
     loaded: AttemptUnitAbsent,
@@ -3856,10 +3367,6 @@ test fn a_spawn_that_never_reached_its_unit_is_not_joined_by_the_continuation() 
   )
 }
 
-// CONTROLS ON THE SAME ROUTE: a live unit is joined whatever the placement says (the manager is read first); a
-// spawn still between acquisition and its record (slot Reserved) is joined; and a closed slot whose placement
-// record exists but cannot be read is joined -- the record precedes the launch gate, so its spawn may have
-// enqueued a start, and a release reading "spawn did not complete" does not settle that.
 test fn a_live_unit_an_open_slot_or_a_recorded_placement_is_still_joined() -> Bool {
   never_started_fixture_continuation_joins(
     loaded: AttemptUnitActive,
@@ -3875,18 +3382,6 @@ test fn a_live_unit_an_open_slot_or_a_recorded_placement_is_still_joined() -> Bo
     )
 }
 
-// ── A RESUME THAT NEVER STARTED REPLACES NOTHING (srv1 lab, 2026-12-07, claim-all-operand-has-one-answer-closing-contract
-// attempt 85e26d85788e48f7) ──
-//
-// The base worker unit exited 1 after a round the front could not serve, and its exit record is on disk. A CONTINUE
-// chose to resume it; the resume's slot (ordinal 1) was opened and then closed when its reservation was refused
-// ("contended after 3 attempts"), before any placement record was written, so the resumed unit never existed. The
-// process channel observed the highest SPENT ordinal -- the never-started resume -- read WorkerProcessAbsent, which
-// is not terminal over a provider whose stream stands at a pending request, and every later CONTINUE answered
-// "the prior attempt is live ... JOINED" beside a worker that did not exist. Supplied here at the interfaces: each
-// ordinal's start standing, manager answer and exit record (the record of exactly the unit asked about). The rest is
-// the production fold -- current-worker selection -> unit observation -> process evidence -> worker terminal ->
-// continuation decision. The real reader over a real slot store is test.claim.roadmap.session_placement_wet_witness.
 data resume_never_started_unit_0: NonEmptyStr = "gunbc-attempt-node-a-cd172fe81b806160.service" as NonEmptyStr
 data resume_never_started_unit_1: NonEmptyStr = "gunbc-attempt-node-a-cd172fe81b806160-worker-resumed-1.service" as NonEmptyStr
 
@@ -3944,17 +3439,10 @@ fn resume_never_started_plan_joins(evidence: WorkerProcessEvidence) -> Bool {
   }
 }
 
-// DISCRIMINATING RED (on main this joined): the base unit is collected and its exit record says it exited 1, and the
-// resume's slot closed before its placement record -- no worker of this attempt is live, and the continuation does
-// not join one.
 test fn a_resume_that_never_started_does_not_hide_the_exited_base_worker_from_the_continuation() -> Bool {
   !resume_never_started_continuation_joins(base_loaded: AttemptUnitAbsent, resume_start: AttemptUnitNeverStarted)
 }
 
-// CONTROLS ON THE SAME ROUTE: a base unit the manager still reports active is joined under a never-started resume (the
-// base run is what is observed, and it is live); and a resume that may have started -- its placement recorded, or its
-// slot still open with no record -- stays the observed worker, so its absent unit with no exit record is unobserved
-// and joined rather than read through to the base worker's exit.
 test fn a_live_base_worker_or_a_resume_that_may_have_started_is_still_joined() -> Bool {
   resume_never_started_continuation_joins(base_loaded: AttemptUnitActive, resume_start: AttemptUnitNeverStarted)
     && resume_never_started_continuation_joins(base_loaded: AttemptUnitAbsent, resume_start: AttemptUnitStartRecorded)

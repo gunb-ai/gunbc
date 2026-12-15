@@ -11,25 +11,6 @@ import extdeps.ampere.nvparam {
 }
 import gunbc.machine_intake.ampere_dram_console_observation { ampere_dram_console_line }
 
-// THE NVPARAM DUMP A BOOT PRINTS, READ INTO NAMED SETTINGS. The firmware's PrintNVRAM
-// (edk2-platforms@2170c80c Silicon/Ampere/AmpereAltraPkg/Drivers/DebugInfoPei/DebugInfoPei.c) walks
-// each region and, for every key NVParamGet answers, prints a section header once --
-// "Pre-boot Configuration Setting:", "Manufacturer Configuration Setting:", "User Configuration
-// Setting:", "Board Configuration Setting:" -- then one row per key in the format
-// "    %04X: 0x%X (%d)\n": the key in hex, the value in hex, the value in decimal.
-//
-// The KEY's name comes from extdeps.ampere.nvparam (NVParamDef.h); a key the header does not define
-// stays its number. What a VALUE means is not stated by any public source and is not decoded.
-//
-// The loop steps Idx by NVPARAM_SIZE from each region's start, so a printed key is always on the
-// 8-byte stride; an off-stride key is malformed, while an on-stride key the header does not name
-// stays an explicit unknown.
-//
-// A ROW IS READ ONLY INSIDE A SECTION, and a section ends at any line that is not a row, so an
-// unrelated indented line elsewhere in a capture is never taken for a setting. A row whose hex and
-// decimal renderings disagree, or whose key lies outside the section's region, is MALFORMED and
-// kept as its text, never coerced.
-
 type NvParamSetting {
   region: NvParamRegion
   key: NvParamKeyReading
@@ -56,21 +37,16 @@ fn nvparam_section_of(line: String) -> NvParamRegion? {
   else { none }
 }
 
-// Hex through the corpus's one bounded base-16 word authority. Fifteen digits is that authority's
-// cap; the UINT32 bound on a value is checked separately, so 0x100000000 parses and is then refused.
 fn hex_of(text: String) -> Int? {
   base16_word_value(word: text, max_digits: 15)
 }
 
-// PrintNVRAM's Val is a UINT32 printed with %X and with %d: the hex is 0..0xFFFFFFFF and the decimal
-// is that same 32 bits read as signed, so a value at or above 2^31 prints negative.
 data nvparam_uint32_max: Int = 4294967295
 
 fn nvparam_signed32_rendering(value: Int) -> Int {
   if value >= 2147483648 { value - 4294967296 } else { value }
 }
 
-// "    KKKK: 0xV (D)" -> (key, value), or why it is not one.
 type NvParamRowRead
   = NvParamRowParsed { key: Int, value: Int }
   | NvParamRowRejected { reason: NonEmptyStr }
@@ -107,8 +83,6 @@ type NvParamReadState {
   observation: NvParamConsoleObservation
 }
 
-// The fold accumulates newest-first (one cons per row) and ampere_nvparam_console_observation
-// reverses once at the end: appending per row would copy the accumulator every row.
 fn with_setting(o: NvParamConsoleObservation, s: NvParamSetting) -> NvParamConsoleObservation {
   NvParamConsoleObservation { settings: Cons { head: s, tail: o.settings }, malformed: o.malformed }
 }
@@ -117,9 +91,6 @@ fn with_malformed(o: NvParamConsoleObservation, m: NvParamMalformedRow) -> NvPar
   NvParamConsoleObservation { settings: o.settings, malformed: Cons { head: m, tail: o.malformed } }
 }
 
-// Outside a section only a header can matter, and every header ends "Configuration Setting:", so a
-// line without that text is passed over before it is normalized: a whole boot capture costs one
-// substring test per line until the dump begins.
 fn nvparam_read_step(state: NvParamReadState, raw: String) -> NvParamReadState {
   match state.section {
     Absent => if !raw.contains("Configuration Setting:") { state } else { nvparam_read_line(state: state, raw: raw) }
@@ -166,8 +137,6 @@ fn nvparam_region_label(r: NvParamRegion) -> String {
   match r { NvPreboot => "pre-boot" NvManufacturing => "manufacturer" NvUser => "user" NvBoard => "board" }
 }
 
-// The dump as the boot bundle renders it: every setting by name, then every malformed row with its
-// reason. A capture that printed no NVPARAM section says so rather than rendering an empty list.
 fn ampere_nvparam_console_text(o: NvParamConsoleObservation) -> String {
   if count(o.settings) == 0 && count(o.malformed) == 0 { "NVPARAM: no Configuration Setting section in this capture" } else {
     join(concat(

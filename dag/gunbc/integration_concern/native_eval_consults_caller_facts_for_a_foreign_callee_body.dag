@@ -1,67 +1,10 @@
 module gunbc.integration_concern.native_eval_consults_caller_facts_for_a_foreign_callee_body
 
-// One row of the integration-concern register. The roster derives the row from this file
-// (module gunbc.integration_concern.roster); there is no list to append to.
-
-// Recorded by lane calm-eagle-895 (Link B, gunb-ai/gunbc#17726), per parent directive msg_25e4102b, as the FIRST STOP left
-// behind by clearing the `g_tokenize_parse` frontier: a facts lookup that misses natively on the call
-// `prepare_grammar(grammar: dag_grammar())`. It was filed there as `native_facts_publish_absent_for_a_minted_call_node` --
-// a suspected gap in what `infer` PUBLISHES for a minted call node. RECLASSIFIED by this revision, per parent directive
-// msg_379248d6, once the per-node read could be taken: the read says `infer` published nothing wrong and eval minted nothing.
-// The table eval consults is the CLAIM MODULE'S OWN prepared tree -- measured, not inferred: at the miss the handed tree's
-// root is a `TypeNode` Conj at `OccurrenceMinted` #3930 with 1,989 nodes (346 Minted spanning [548, 4019], 1,557 Synthetic,
-// 86 Projected) whose `Authored` edges name the claim's own namespace segments (`v2`, `test`, `claim`, `parse`,
-// `expression_bodied_fn_decl_parse`) and the claim's own declarations (`g_tokenize_parse`, `expression_bodied_fn_source`,
-// the `*_holds` tests). The node whose lookup misses is an authored node of ANOTHER module, from the ingested tree of
-// `v2.compiler.program_assembly.dag`: the call `prepare_grammar(grammar: dag_grammar())` and its spine. The walk left the
-// tree it was handed and keeps demanding facts from that tree's table. THE GAP IS IN THE FACTS AUTHORITY AT THAT CROSSING,
-// not in publication and not in occurrence minting.
-//
-// WHAT IS LOCATED. Measured twice over. (1) THE RAISER: the miss is raised by the ORDINARY child-edge descent arm
-// (`eval_fold_init` -> `eval_fold_child_edge_step` under a match node), and no key is present in the handed tree by id or by
-// pointer. (2) THE CROSSING: the ordinary callee-admission arm of `eval_transform_node`. The caller's table HAS a fact for
-// the callee reference there (`eval_callee_declaration_optional` returns `Present`, with a `denotation` pointing at
-// program_assembly's declaration), `find_arrow_body_child` yields that foreign declaration's body, and the arm binds the
-// formals and evaluates the body UNDER THE CALLER'S TREE. No other arm can put the walk inside another module's body: the
-// host-seam arms answer from the callee reference's identity and never walk a body, and the non-walkable arms either refuse
-// (`^eval_rejected_unsupported_callee`, `^eval_rejected_runtime_binding_lookup_miss`) or dispatch to
-// `transform.call_primitive`. That is why the refusals anchor inside program_assembly rather than at the crossing. A refusal
-// AT the crossing was the gate then PLANNED (`eval_rejected_foreign_callee_body_without_its_facts`, located at the callee
-// reference and naming both modules). Written as "NOT merged, not main's behavior" at #17757, it IS main's behavior since
-// b6b0ecc7cc3c9180d9b15d0cff0549a3468f1172 (gunb-ai/gunbc#17760, approved head 1a0c62fb48e4bc120701cf12de1d3d430867dacf);
-// the dated sighting at the end of `sightings` carries that correction and its measurement, and the header's earlier wording
-// is kept as the state of the record when it was written. The disposition STAYS OPEN because what merged is the GUARD and not
-// the integration: the walk no longer consumes a foreign body under the caller's table, but no node outside the handed tree
-// is answered from its own module's inferred tree either -- the refusal replaces a wrong answer with a correct stop. The
-// provider (option 1: eval takes a demanded facts provider from the EXISTING demand engine, demand-on-entry, bounded by the
-// closed ingest set) is what integrates, and this row's requirement is stated against THAT.
-//
-// WHY THE MINTING IS NOT THE BOUNDARY. Occurrence ids are allocated by parse and normalize under ONE allocator threaded
-// across the whole ingest (168 files this run, reaching 2,786,396), and each file's authored nodes sit inside that file's own
-// window: the claim file's window is [214, 4020) and program_assembly.dag's window is [1887702, 1899924). All four missing
-// keys are inside program_assembly's window, so they are the callee module's own authored occurrences -- the ids the lane's
-// own per-file loop gave them -- and eval allocates no ids at all (`v2.compiler.eval` constructs only OccurrenceSynthetic
-// nodes, and callee bodies are taken with `find_arrow_body_child`, never copied under fresh ids). A mint/keying mismatch
-// would need eval to mint; it does not.
-//
-// THE SEED/ROUTE DIVERGENCE CLAIM IS WITHDRAWN, AND WHY. An earlier revision of this row recorded a seed/native divergence in
-// what `infer` publishes for the call. That reading compared TWO DIFFERENT TABLES: the seed-route presence read consulted
-// `v2.compiler.program_assembly`'s OWN prepared tree (where the call and its facts are trivially present), while the native
-// per-node read consulted the claim module's tree (where they are absent by construction). Two tables answering differently
-// is not one expression answering differently on two routes, so route divergence is NOT established here and is no longer
-// claimed. Whether the seed route ever reaches this crossing under the caller's own table remains open, and the one-instance
-// story for why it might not is a HYPOTHESIS, not a measurement: nothing read here observes the seed route's table identity.
-//
-// 'B DROPPED IT' IS RESOLVED AS 'B EXPOSED IT'. The per-node read ran at three heads (main, main+data, Link A) and at every
-// one the consulted table held none of the four keys, by id and by pointer, while all four lie inside program_assembly's own
-// allocator window [1887702, 1899924) and none inside the claim file's [214, 4020). A table that never contained those nodes
-// cannot have lost them: Link B did not drop a fact, it cleared the earlier stop and let the walk reach a cross-module callee
-// body that the native route had always evaluated under the wrong table.
-
 import std.algebra { FreeSemigroup }
 import std.content_hash { Sha256Digest, Sha256DigestHex }
 import std.decl_ref { decl_ref }
-import gunbc.integration_concern { CitesArtifact, CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementEstablished, SuspectedCapabilityGap }
+import gunbc.integration_concern { CitesArtifact, CitesDeclaration, ConcernSighting, ExistingHome, IntegrationConcern, PreservedObligation, RequirementEstablished, SuspectedCapabilityGap, Triaged }
+import gunbc.guarantee_stall { climbs_when }
 
 data native_eval_consults_caller_facts_for_a_foreign_callee_body: IntegrationConcern = IntegrationConcern {
   identity: "native_eval_consults_caller_facts_for_a_foreign_callee_body",
@@ -154,5 +97,15 @@ data native_eval_consults_caller_facts_for_a_foreign_callee_body: IntegrationCon
       },
     ],
   },
-  disposition: Open,
+  disposition: Triaged {
+    home: ExistingHome { model: decl_ref(module_path: "v2.compiler.eval", decl_name: "inferred_facts_for_eval") },
+    preserve: [
+      PreservedObligation {
+        holder: decl_ref(module_path: "v2.compiler.eval", decl_name: "eval_callee_body_is_foreign_without_its_facts"),
+        control: decl_ref(module_path: "v2.test.claim.callexec.foreign_callee_body_refusal_controls", decl_name: "fc_a_foreign_callee_body_refuses_with_its_own_reason_holds"),
+        statement: "the #17760 guard stays: a foreign callee body whose facts the handed tree has no authority over refuses at the callee reference with its own reason, never walks under the caller's table",
+      },
+    ],
+    next: climbs_when(capability: "PARKED 2026-12-12 under gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12 (on main as 6f1c641d0fb via gunb-ai/gunbc#17880): the provider request (eval answering the demand from the callee module's own inferred tree; closed PR #17791) is not pursued while native test verdicts are not pursued through v2.compiler.eval. It resumes only if an operator ruling reopens an evaluator consumer. Emitted-route work does not cite this concern: it is justified from the emitted route's own recorded refusals, the 2026-12-11 stage-0 receipt on roadmap node native-test-verdict-realization."),
+  },
 }

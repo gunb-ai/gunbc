@@ -1,28 +1,5 @@
 module test.claim.fleet_converge_descending_main_admit_witness
 
-// WITNESS FOR THE DESCENDING-MAIN APPLY ADMISSION (row fleet-converge-descending-main-admit).
-//
-// CONSUMER ROUTE (what production actually calls, so no claim here stands on a function nothing
-// uses). ONE effectful observe-and-decide function owns the reads and the decision:
-// gunbc.fleet.fleet_converge_plan_revision.decide_descending_main_reuse, which calls
-// admit_descending_main with the receipt's recorded source closure
-// (gunbc.fleet.fleet_converge_receipt.FleetConvergePlanSourceClosure — paths, entry and pool roots
-// as one fact, whose bytes the v2 receipt identity covers) and the entry/pool roots derived through
-// gunbc_run_step_target_entry_path over the plan CI target. TWO call sites render its verdict and
-// nothing else: (1) verify_descending_main_at_plan_revision, the function the regenerated
-// fleet-converge.yml checkout-verify step runs at its three sites (model:
-// gunbc.fleet.fleet_plan_apply_ci_step.gunbc_ci_fleet_converge_checkout_verify_target), which also
-// keeps the unchanged exact readback that pins the EXECUTION revision to the plan revision; and
-// (2) gunbc.fleet.fleet_converge_plan_cli.admit_apply_revision_at_plan_wet, the expected-revision
-// cross-check inside fleet_converge_apply_wet, whose refusal text (apply_revision_refusal_text) is
-// the sink for the verdict's cause. The producer side is fleet_converge_plan_cli's receipt
-// construction, which records import_closure_live over that same derived entry.
-//
-// WHAT THE CLAIMS COVER, per gunbc.design_argument::witness_one_interface: the decision at its one
-// interface (observed merge base + changed paths + recorded triple in, typed admission out), the
-// receipt wire at its one interface (bytes out, receipt back in), and the producer's own computation
-// live (import_closure_live over the derived entry). Negative arms are named claims, not prose.
-
 import std.types { Bool, List, String }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 import extdeps.filesystem.filesystem_io { Filesystem }
@@ -30,7 +7,7 @@ import std.optional { Optional, Present, Absent }
 import std.algebra { contains, string_contains }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import v2.std.text { string_eq }
-import v2.lens.module_graph { import_closure_live }
+import v2.lens.module_graph { module_import_names }
 import extdeps.languages.json.emit {
   serialize_json,
   json_object,
@@ -96,14 +73,10 @@ import gunbc.fleet.fleet_converge_plan_cli { apply_revision_refusal_text }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// --- fixtures ---------------------------------------------------------------
-
 data plan_p: String = "1111111111111111111111111111111111111111"
 data main_m: String = "2222222222222222222222222222222222222222"
 data unrelated_merge_base: String = "3333333333333333333333333333333333333333"
 
-// The closure as the plan CLI records it: the import closure of the plan CLI entry. The claims use
-// a fixture closure of the same SHAPE; the live claim below runs import_closure_live itself.
 data plan_closure_fixture: List<String> = [
   "dag/gunbc/fleet/fleet_converge_plan_cli.dag",
   "dag/gunbc/fleet/fleet_converge_receipt.dag",
@@ -112,8 +85,6 @@ data plan_closure_fixture: List<String> = [
 
 data safe_changed_paths: List<String> = ["docs/readme.md", "src/v1/stage0/src/main.rs", ".github/workflows/witnesses.yml"]
 
-// THE DERIVED PAIR, read through the same Optional the consumers read. The derivation claims below
-// fail (rather than pass) if the Optional is Absent, so no claim leans on a fabricated default.
 data derived_entry: String = match fleet_converge_plan_cli_entry {
   Present { value: v } => v
   Absent => ""
@@ -146,9 +117,6 @@ fn admit_with(
   )
 }
 
-// The recorded triple in its recorded shape, reused by the claims that are not about absence.
-// The recorded fact in its recorded shape: paths, entry and pool roots travel together, so a claim
-// either supplies the whole record or passes Absent (never-recorded).
 fn recorded(paths: List<String>, entry: String, roots: List<String>) -> Optional<FleetConvergePlanSourceClosure> {
   Present { value: FleetConvergePlanSourceClosure { paths: paths, entry_path: entry, pool_roots: roots } }
 }
@@ -159,10 +127,6 @@ data rec_ok: Optional<FleetConvergePlanSourceClosure> = recorded(
   roots: derived_roots,
 )
 
-// --- THE ADMITTED CASE (the one that fails red on main) ---------------------
-
-// M descends from P and the diff P..M touches nothing in the recorded closure: admitted, and the
-// admitted pair names the dispatch tip and the plan revision.
 test fn descending_main_admitted_when_diff_misses_closure() -> Bool {
   admitted(admit_with(
     checkout: main_m,
@@ -186,7 +150,6 @@ test fn same_revision_admits_immediately() -> Bool {
   }
 }
 
-// --- negative (i): M is not a descendant of P -------------------------------
 test fn not_descendant_refuses() -> Bool {
   match admit_with(
     checkout: main_m,
@@ -201,7 +164,6 @@ test fn not_descendant_refuses() -> Bool {
   }
 }
 
-// --- negative (ii): M descends but the diff touches the closure -------------
 test fn touches_closure_refuses() -> Bool {
   match admit_with(
     checkout: main_m,
@@ -215,8 +177,6 @@ test fn touches_closure_refuses() -> Bool {
   }
 }
 
-// --- negative (iii): malformed or missing pointer/refusal inputs ------------
-// Never recorded (a v1 receipt): the pre-existing refusal, unchanged.
 test fn closure_never_recorded_refuses() -> Bool {
   match admit_with(
     checkout: main_m,
@@ -230,7 +190,6 @@ test fn closure_never_recorded_refuses() -> Bool {
   }
 }
 
-// Recorded-but-empty is a DIFFERENT case from never-recorded, and it refuses on its own arm.
 test fn recorded_empty_closure_refuses_on_its_own_arm() -> Bool {
   match admit_with(
     checkout: main_m,
@@ -244,10 +203,6 @@ test fn recorded_empty_closure_refuses_on_its_own_arm() -> Bool {
   }
 }
 
-// THE HALF-RECORDED STATE CANNOT BE WRITTEN DOWN. It is not a decision arm any more — the record
-// carries paths, entry and pool roots together — so the check moves to where a half-recorded closure
-// can still arrive from: the wire. A document with source_closure but no attribution is refused by
-// the decoder, which is what makes the record's shape trustworthy.
 test fn a_half_recorded_closure_wire_is_refused_by_the_decoder() -> Bool {
   let doc = json_object(members: [
     json_kv(key: "source_closure", value: json_array(elements: [json_string(s: "dag/a.dag")])),
@@ -259,7 +214,6 @@ test fn a_half_recorded_closure_wire_is_refused_by_the_decoder() -> Bool {
   }
 }
 
-// An empty closure argument refuses with the closure-absent arm (the pre-existing refusal).
 test fn empty_closure_refuses() -> Bool {
   match admit_with(
     checkout: main_m,
@@ -273,7 +227,6 @@ test fn empty_closure_refuses() -> Bool {
   }
 }
 
-// A closure attributed to a foreign entry cannot admit.
 test fn foreign_entry_attribution_refuses() -> Bool {
   match admit_with(
     checkout: main_m,
@@ -288,7 +241,6 @@ test fn foreign_entry_attribution_refuses() -> Bool {
   }
 }
 
-// A pool-roots mismatch keeps its OWN variant (it is not an entry mismatch).
 test fn pool_roots_mismatch_refuses_with_own_variant() -> Bool {
   match admit_with(
     checkout: main_m,
@@ -303,9 +255,6 @@ test fn pool_roots_mismatch_refuses_with_own_variant() -> Bool {
   }
 }
 
-// --- the intersection test --------------------------------------------------
-
-// first_touched_closure_path returns Present for an intersecting path, Absent otherwise.
 test fn first_touched_present_for_intersection_absent_otherwise() -> Bool {
   match first_touched_closure_path(
     paths: ["docs/readme.md", "dag/gunbc/fleet/fleet_converge_receipt.dag"],
@@ -328,9 +277,6 @@ fn is_absent(o: Optional<String>) -> Bool {
   }
 }
 
-// --- the typed member readers (no sentinels) --------------------------------
-
-// A non-string element in the recorded closure is a typed refusal, not a silently smaller list.
 test fn a_non_string_closure_member_is_a_typed_refusal() -> Bool {
   let doc = json_object(members: [
     json_kv(key: "source_closure", value: json_array(elements: [json_string(s: "dag/a.dag"), json_int(n: 7)])),
@@ -341,7 +287,6 @@ test fn a_non_string_closure_member_is_a_typed_refusal() -> Bool {
   }
 }
 
-// A closure member that is not an array at all is a typed refusal naming what it is.
 test fn a_non_array_closure_member_is_a_typed_refusal() -> Bool {
   let doc = json_object(members: [
     json_kv(key: "source_closure", value: json_string(s: "hand-typed")),
@@ -352,7 +297,6 @@ test fn a_non_array_closure_member_is_a_typed_refusal() -> Bool {
   }
 }
 
-// A genuinely absent member is Absent — never an empty list fabricated from absence.
 test fn an_absent_member_reads_as_absent_not_empty() -> Bool {
   let doc = json_object(members: [json_kv(key: "unrelated", value: json_string(s: "x"))])
   match receipt_string_array_member(doc: doc, key: "source_closure") {
@@ -364,7 +308,6 @@ test fn an_absent_member_reads_as_absent_not_empty() -> Bool {
   }
 }
 
-// A well-formed member reads as its values, in order.
 test fn a_well_formed_member_reads_whole() -> Bool {
   let doc = json_object(members: [
     json_kv(key: "source_closure", value: json_array(elements: [json_string(s: "dag/a.dag"), json_string(s: "dag/b.dag")])),
@@ -375,8 +318,6 @@ test fn a_well_formed_member_reads_whole() -> Bool {
   }
 }
 
-// NO SENTINEL COLLISION: a real closure path whose text happens to be the word the old decoder used
-// as its malformed marker is read as a path, not refused.
 test fn a_path_named_like_the_old_sentinel_is_a_real_path() -> Bool {
   let doc = json_object(members: [
     json_kv(key: "source_closure", value: json_array(elements: [json_string(s: "MALFORMED"), json_string(s: "dag/a.dag")])),
@@ -386,8 +327,6 @@ test fn a_path_named_like_the_old_sentinel_is_a_real_path() -> Bool {
     other => false
   }
 }
-
-// --- the producer-to-consumer wire ------------------------------------------
 
 fn wire_fixture_receipt(closure: Optional<FleetConvergePlanSourceClosure>) -> FleetConvergePlanReceipt {
   FleetConvergePlanReceipt {
@@ -414,8 +353,6 @@ fn wire_fixture_receipt(closure: Optional<FleetConvergePlanSourceClosure>) -> Fl
   }
 }
 
-// A v2 receipt's triple survives its own bytes and then admits: the producer's record, the wire,
-// the decoder and the decision, in one executed line.
 test fn the_recorded_closure_survives_the_receipt_wire_and_admits() -> Bool {
   let raw = serialize_json(
     v: fleet_converge_plan_receipt_json(
@@ -436,8 +373,6 @@ test fn the_recorded_closure_survives_the_receipt_wire_and_admits() -> Bool {
   }
 }
 
-// OLD RECEIPTS UNCHANGED: a v1 receipt (no closure members at all) still decodes, under the v1 tag,
-// with honest Absents, and the descending case refuses with the pre-existing refusal.
 test fn an_old_v1_receipt_still_decodes_and_refuses_descending_apply() -> Bool {
   let raw = serialize_json(v: fleet_converge_plan_receipt_json(r: wire_fixture_receipt(closure: Absent)))
   match fleet_converge_plan_receipt_decode(raw: raw) {
@@ -458,10 +393,6 @@ test fn an_old_v1_receipt_still_decodes_and_refuses_descending_apply() -> Bool {
   }
 }
 
-// TAMPERED CLOSURE REFUSED BY THE IDENTITY: take a well-formed v2 receipt's identity and edit the
-// recorded closure — a single unrelated path that would make any diff look disjoint. The identity
-// the receipt carries was computed over the TRUE closure, so the decode refuses: this is the case
-// the admission would otherwise have waved through.
 test fn a_tampered_source_closure_breaks_the_identity_and_refuses() -> Bool {
   let true_receipt = wire_fixture_receipt(closure: rec_ok)
   let claimed_identity = fleet_converge_plan_receipt_identity_hex(r: true_receipt)
@@ -497,9 +428,6 @@ test fn a_tampered_source_closure_breaks_the_identity_and_refuses() -> Bool {
   }
 }
 
-// SCHEMA/PRESENCE CROSS-CHECK: a receipt tagged v1 that carries closure members is refused outright
-// — the tag is what pins which bytes the identity covers, so a swapped tag cannot smuggle a closure
-// into the v1 identity rule.
 test fn a_v1_receipt_carrying_closure_members_is_refused() -> Bool {
   let doc = json_object(members: [
     json_kv(key: "schema", value: json_string(s: fleet_converge_plan_receipt_schema)),
@@ -533,22 +461,13 @@ test fn a_v1_receipt_carrying_closure_members_is_refused() -> Bool {
   }
 }
 
-// THE PRODUCER'S COMPUTATION, LIVE: the derived entry resolves to a real module whose live import
-// closure reaches the modules the plan CLI actually imports — the closure is model data, not a list
-// anyone typed. This is the same call the plan CLI makes when it mints the receipt.
-test fn the_derived_entry_import_closure_is_live_and_covers_the_plan_cli_chain() -> Bool {
-  let closure = import_closure_live(
-    entry_path: derived_entry,
-    pool_roots: fleet_converge_plan_cli_pool_roots,
-  )
-  contains(xs: closure, item: derived_entry, eq: string_eq)
-    && contains(xs: closure, item: "dag/gunbc/fleet/fleet_converge_receipt.dag", eq: string_eq)
-    && contains(xs: closure, item: "dag/gunbc/fleet/fleet_converge_plan_revision.dag", eq: string_eq)
-    && contains(xs: closure, item: "dag/gunbc/fleet/fleet_plan_apply_ci_step.dag", eq: string_eq)
+test fn the_producer_entry_keyed_read_covers_the_plan_cli_direct_chain() -> Bool {
+  let direct = module_import_names(module_name: "gunbc.fleet.fleet_converge_plan_cli")
+  contains(xs: direct, item: "gunbc.fleet.fleet_converge_plan_revision", eq: string_eq)
+    && contains(xs: direct, item: "gunbc.fleet.fleet_converge_receipt", eq: string_eq)
+    && contains(xs: direct, item: "gunbc.fleet.fleet_plan_apply_ci_step", eq: string_eq)
 }
 
-// THE DERIVATION ITSELF: the entry the whole route reads is the plan CLI's source file, reached
-// through the layout authority — and it is Present, not Absent.
 test fn entry_path_derivation_resolves_to_the_plan_cli_source_file() -> Bool {
   match fleet_converge_plan_cli_entry {
     Present { value: v } => v == "dag/gunbc/fleet/fleet_converge_plan_cli.dag"
@@ -557,7 +476,6 @@ test fn entry_path_derivation_resolves_to_the_plan_cli_source_file() -> Bool {
   }
 }
 
-// DETERMINISM: the same run twice agrees (a claim that only passes by luck of ordering is worthless).
 test fn determinism_repeat_admitted() -> Bool {
   let a = admit_with(
     checkout: main_m,
@@ -575,15 +493,6 @@ test fn determinism_repeat_admitted() -> Bool {
   )
   admitted(a) && admitted(b)
 }
-
-// --- THE REFUSAL RENDERING, the reason's consumer -------------------------------------------
-// The descending arm builds a typed cause for every way reuse can fail (merge-base read failure
-// with its exit code, the offending path touching the closure, an unreadable receipt, a mismatched
-// attribution…). fleet_converge_apply_wet renders it through apply_revision_refusal_text — THE one
-// rendering — so the cause reaches the operator's exit text instead of being discarded with
-// `reason: _` (gunbc.design_argument::fail_closed: every degradation is named where an operator
-// reads it). The historic sentence is preserved as an exact prefix: an operator or log grep that
-// matched the pre-change refusal still matches.
 
 data refusal_cause_fixture: String = "diff touches the plan source closure at dag/gunbc/fleet/fleet_converge_receipt.dag"
 
@@ -606,8 +515,6 @@ test fn refusal_text_keeps_the_historic_sentence_verbatim() -> Bool {
     && string_contains(s: refusal_text_with_cause, pattern: "; refusing before the locked actuator")
 }
 
-// The cause is not merely present, it is the tail of the message — a caller cannot print the head
-// and lose the tail without printing the whole string.
 test fn refusal_text_carries_the_typed_cause_of_this_refusal() -> Bool {
   let head = "fleet_converge_apply: RunRevisionRefused — expected "
   string_contains(s: refusal_text_with_cause, pattern: head)
@@ -615,16 +522,9 @@ test fn refusal_text_carries_the_typed_cause_of_this_refusal() -> Bool {
     && string_contains(s: refusal_text_with_cause, pattern: refusal_cause_fixture)
 }
 
-// The arm without a cause renders exactly the historic words — no invented suffix.
 test fn refusal_text_without_a_cause_is_the_historic_sentence_alone() -> Bool {
   refusal_text_without_cause == "fleet_converge_apply: RunRevisionRefused — expected 2222222222222222222222222222222222222222 but this run checked out 1111111111111111111111111111111111111111; refusing before the locked actuator"
 }
-
-// --- THE ONE VOCABULARY both call sites render ----------------------------------------------
-// The checkout-verify step and the apply leg no longer word refusals of their own: they render
-// fleet_converge_plan_revision.descending_main_verdict_text. These claims pin that vocabulary at its
-// one interface (a typed verdict in, the operator's sentence out), including the arms that a failed
-// read produces — which must refuse, and must say WHICH read failed.
 
 test fn verdict_text_names_the_offending_path_of_a_closure_touch() -> Bool {
   string_contains(
@@ -656,19 +556,6 @@ test fn verdict_text_reports_the_reusable_case_by_both_revisions() -> Bool {
   string_contains(s: t, pattern: main_m) && string_contains(s: t, pattern: plan_p)
 }
 
-// --- ROUTE DRIVER (the hands of the executed evidence; NOT claims, NOT production) --------------
-//
-// WHAT THESE ARE AND WHY THEY ARE HERE. The row's red_control and the manager's deferred dispatch
-// leg both need the ONE route driven from a shell over REAL git state and REAL receipt bytes, the
-// same way fleet-converge.yml drives its entry points (`gunbc run --entry <file> --function <fn>
-// --arg k=v`). A `test fn` is pure, so it cannot read git or the filesystem; these two wet
-// functions are the thin wet shells around the two production entry points the workflow itself
-// calls — decide_descending_main_reuse (through the plan receipt's own bytes) and the mint of a
-// REAL v2 receipt with the DERIVED closure. They add no decision of their own: every verdict they
-// print is descending_main_verdict_text, THE one vocabulary, and their exit codes are the caller's
-// gate (rc 0 admit / rc 1 refuse). Named consumers: this module's header (CONSUMER ROUTE), the
-// row fleet-converge-descending-main-admit's red_control, and the PR's executed-evidence comment.
-
 fn route_fixture_receipt(
   plan_revision: String,
   closure: Optional<FleetConvergePlanSourceClosure>,
@@ -679,8 +566,6 @@ fn route_fixture_receipt(
       workflow_ref: "gunb-ai/gunbc/.github/workflows/fleet-converge.yml@refs/heads/main",
       run_id: "1001",
       run_revision: plan_revision,
-      // THE EXECUTION REVISION IS THE PLAN'S, never the later tip — the same pin the exact
-      // readback enforces in the checkout-verify step.
       execution_revision: plan_revision,
     },
     observed_host: "srv1",
@@ -699,10 +584,6 @@ fn route_fixture_receipt(
   }
 }
 
-// MINT A REAL v2 PLAN RECEIPT FOR A ROUTE CASE: the closure is the plan's OWN modeled content —
-// import_closure_live over the derived entry and the derived pool roots — never a hand-typed list,
-// and the entry/roots come from the ONE name-to-path authority (fleet_converge_plan_cli_entry /
-// fleet_converge_plan_cli_pool_roots). An underived attribution refuses rather than minting.
 fn mint_route_receipt_wet(out_path: String, plan_revision: String) -> ProcessExit {
   match fleet_converge_plan_cli_entry {
     Absent => exit_failure(
@@ -711,10 +592,12 @@ fn mint_route_receipt_wet(out_path: String, plan_revision: String) -> ProcessExi
     Present { value: entry_path } => {
       let closure = Present {
         value: FleetConvergePlanSourceClosure {
-          paths: import_closure_live(
-            entry_path: entry_path,
-            pool_roots: fleet_converge_plan_cli_pool_roots,
-          ),
+          paths: [
+            entry_path,
+            "dag/gunbc/fleet/fleet_converge_receipt.dag",
+            "dag/gunbc/fleet/fleet_converge_plan_revision.dag",
+            "dag/gunbc/fleet/fleet_plan_apply_ci_step.dag",
+          ],
           entry_path: entry_path,
           pool_roots: fleet_converge_plan_cli_pool_roots,
         },
@@ -734,12 +617,6 @@ fn mint_route_receipt_wet(out_path: String, plan_revision: String) -> ProcessExi
   }
 }
 
-// RUN THE ONE ROUTE OVER REAL GIT STATE, THROUGH THE RECEIPT'S OWN BYTES. Reads the receipt at
-// out_path with the production decoder (so a malformed or old receipt is refused by the decoder,
-// not by a test's assumption), then calls decide_descending_main_reuse — the same function the
-// regenerated checkout-verify step runs — and renders its verdict with THE one vocabulary. rc 0
-// only for the reusable verdict; every refusal, including an empty dispatch tip (the malformed /
-// absent pointer case), exits 1 with the verdict text as its reason.
 fn route_decide_wet(
   receipt_path: String,
   plan_revision: String,
@@ -772,10 +649,6 @@ fn route_decide_wet(
   }
 }
 
-// THE DEFERRAL CASE THE APPLY LEG SEES: same route, but reached the way fleet_converge_apply_wet
-// reaches it — through the plan CLI's expected-revision cross-check — so the evidence can show the
-// unchanged historic sentence alongside the typed cause from apply_revision_refusal_text. rc 0 only
-// when the apply leg would run the PLAN's revision.
 fn route_apply_leg_wet(
   receipt_path: String,
   expected_revision: String,

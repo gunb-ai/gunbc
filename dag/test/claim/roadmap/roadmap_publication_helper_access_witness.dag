@@ -1,11 +1,7 @@
 module test.claim.roadmap.roadmap_publication_helper_access_witness
 
-// THE PUBLICATION HELPER STAGES FROM ITS INSTANCE'S DECLARED REPOSITORY, AND A PAUSED INSTANCE PUBLISHES ONLY
-// ITS ORDER'S ATTEMPT. Every claim runs the helper's real admission and staging over a temporary instance rooted
-// in a fresh directory, with a repository made there; nothing reads a live host, a credential or the network.
-// Each refusal is paired with the request that passes, so removing a check turns a refusal into a pass and the
-// claim red.
-
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev, InheritStageWorker, InheritStageAcceptanceSource
+}
 import std.types { String, NonEmptyStr, FilePath, List, CommitSha, GitRef }
 import std.optional { Present, Absent }
 import std.algebra { trim, string_contains }
@@ -18,9 +14,16 @@ import gunbc.deployment_risk { deployment_id }
 import gunbc.repository { gunbc_repository }
 import gunbc.host.host_layout { srv1_host_layout, publication_bare_mirror_path, publication_started_dir, publication_answer_dir }
 import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance, isolated_dashboard_instance_admitting, DashboardActuating, DashboardGitBundle,
-  dashboard_instance_child, dashboard_inbox_under, fleet_admitted_revision_source, WorkerIsServiceUser,
-  dashboard_home_provision_parent_root, belt_max_concurrent_default, dispatch_worker_memory_ceiling,
+  DeclaredStore,
+  HostDashboardInstance,
+  isolated_dashboard_instance_admitting,
+  DashboardActuating,
+  DashboardGitBundle,
+  dashboard_instance_child,
+  dashboard_inbox_under,
+  dashboard_home_provision_parent_root,
+  belt_max_concurrent_default,
+  dispatch_worker_memory_ceiling,
 }
 import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, Paused, ManualReady }
 import gunbc.roadmap.roadmap_operator_order { OperatorOrderRow, operator_order_attempt_key }
@@ -41,14 +44,13 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// ── The temporary instance ───────────────────────────────────────────────────────────────────
-
 fn helper_instance(tag: String, mode: SpawnMode) -> HostDashboardInstance {
   let root = shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc_publication_access_", tag, ".XXXXXX"], "")).path as FilePath
   let layout = srv1_host_layout()
   isolated_dashboard_instance_admitting(
     deployment: deployment_id(name: join(["publication-access-", tag], "") as NonEmptyStr),
     instance_id: join(["publication-access-", tag], "") as NonEmptyStr,
+    stage: Dev,
     layout: layout,
     root: root,
     serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
@@ -61,13 +63,14 @@ fn helper_instance(tag: String, mode: SpawnMode) -> HostDashboardInstance {
     },
     actuation: DashboardActuating,
     actuator_host: layout.host_identity,
-    admitted_revision: fleet_admitted_revision_source,
+    admitted_revision: InheritStageAcceptanceSource,
     dispatch_base_ref: "origin/main" as NonEmptyStr,
     publication_base_branch: "main" as NonEmptyStr,
-    worker: WorkerIsServiceUser,
+    worker: InheritStageWorker,
     provision_parent_root: dashboard_home_provision_parent_root,
     belt_max_concurrent: belt_max_concurrent_default,
-    belt_spawn_mode: mode,
+    belt_spawn_mode_override: Present { value: mode },
+    materialization_store_root: DeclaredStore { root: none },
     dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
   )
 }
@@ -81,8 +84,6 @@ fn role_dir(instance: HostDashboardInstance, refused: Bool) -> String {
   }
 }
 
-// The spool's pending, refused and answer directories and the mirror's directory, as the deploy installs them, and
-// -- when asked -- the started directory.
 fn spool_made(instance: HostDashboardInstance, started: Bool) -> Bool {
   let r = root_of(instance: instance)
   role_dir(instance: instance, refused: false) != ""
@@ -140,7 +141,6 @@ fn in_refused(instance: HostDashboardInstance, subject: RoadmapPublicationSubjec
     && !is_file(path: join([role_dir(instance: instance, refused: false), "/", entry_of(subject: subject)], ""))
 }
 
-// Staging initialises the mirror before it fetches, so a mirror directory with no HEAD has had nothing staged.
 fn nothing_staged(instance: HostDashboardInstance) -> Bool {
   is_dir(path: publication_bare_mirror_path(instance_root: root_of(instance: instance)) as String)
     && !is_file(path: join([publication_bare_mirror_path(instance_root: root_of(instance: instance)) as String, "/HEAD"], ""))
@@ -166,8 +166,6 @@ fn prepared_withheld_cause(prepared: PublicationHelperPrepared) -> PublicationHo
   }
 }
 
-// THE STAGING STEP'S INPUT. An admitted request reaches staging as exactly this value, so a claim about which
-// request reaches staging reads it here without running a fetch.
 fn reaches_staging_with(admitted: PublicationHelperAdmitted, subject: RoadmapPublicationSubject) -> Bool {
   match admitted {
     AdmittedToStage { entry: _, subject: s } =>
@@ -175,8 +173,6 @@ fn reaches_staging_with(admitted: PublicationHelperAdmitted, subject: RoadmapPub
     AdmittedOutcome { outcome: _ } => false
   }
 }
-
-// ── A repository with a commit on a linked worktree ─────────────────────────────────────────
 
 fn committed_in(repo: FilePath, file: String, content: String) -> Bool {
   Filesystem.Write(path: join([repo as String, "/", file], ""), content: content).success
@@ -196,9 +192,6 @@ fn head_of(repo: FilePath) -> String {
   trim(s: git.Core.RevParseInRepo(repo: repo, target: "HEAD" as GitRef).revision)
 }
 
-// A REQUEST DOCUMENT THAT ALSO NAMES A SOURCE. The v3 request carries no such member, and the decoder reads only
-// the schema and the subject, so a document that adds one decodes to the same subject; the helper must stage from
-// its instance's repository whatever the document says.
 fn request_naming_a_source(subject: RoadmapPublicationSubject, source: String) -> String {
   let doc = publication_request_json(subject: subject)
   replace(s: doc, from: "{\"schema\":", to: join(["{\"worktree\":\"", source, "\",\"schema\":"], ""))
@@ -211,12 +204,6 @@ fn prepared_admitted(p: PublicationHelperPrepared) -> Bool {
   }
 }
 
-// ── Staging reads the declared repository ───────────────────────────────────────────────────
-
-// A commit made on a linked worktree of the instance's repository stages; a commit that exists only in another
-// repository the request names does not, because the fetch is from the instance's own repository. RED if staging
-// reads the source a request names (the second request would stage), and if it reads no repository at all (the
-// first would not).
 test fn the_helper_stages_from_the_declared_repository_and_not_from_a_source_the_request_names() -> Bool {
   let instance = helper_instance(tag: "stage", mode: ManualReady)
   let repo = instance.repo_root
@@ -243,10 +230,6 @@ test fn the_helper_stages_from_the_declared_repository_and_not_from_a_source_the
   removed(instance: instance) && observed
 }
 
-// ── The retired request shape is refused ───────────────────────────────────────────────────
-
-// A document under the schema that carried a source location is refused by the schema wall; the same subject under
-// the current schema decodes. RED if the wall admits the retired schema.
 test fn a_request_under_the_retired_schema_is_refused_and_the_current_one_decodes() -> Bool {
   let subject = subject_at(node_id: "n1", attempt_key: "a1", head: "1111111111111111111111111111111111111111")
   let current = publication_request_json(subject: subject)
@@ -262,13 +245,6 @@ test fn a_request_under_the_retired_schema_is_refused_and_the_current_one_decode
   string_contains(s: retired_doc, pattern: "\"worktree\":\"/tmp/wt\"") && refused && decoded
 }
 
-// ── The pause's publication hold ───────────────────────────────────────────────────────────
-
-// A paused instance refuses a request for a node no order names, and a request for the order's node under another
-// attempt, before anything is staged: the mirror is never initialised, each request is moved to refused/ with the
-// hold's cause, and no start is recorded. The same node-without-an-order request on an unpaused instance reaches
-// staging. RED if the hold is removed (the paused requests would stage) or applied regardless of mode (the
-// unpaused control would be withheld).
 test fn a_paused_instance_refuses_a_request_outside_its_order_before_staging() -> Bool {
   let paused = helper_instance(tag: "hold", mode: Paused)
   let ordered = "n-ordered"
@@ -300,10 +276,6 @@ test fn a_paused_instance_refuses_a_request_outside_its_order_before_staging() -
   removed(instance: paused) && removed(instance: unpaused) && paused_observed && control
 }
 
-// The order's own request -- its node under the attempt the order mints -- reaches the staging step, and its start
-// is recorded create-only with the request it admitted. A second request under the same order is then refused as
-// already started and moved to refused/, without reaching staging. RED if the start is not recorded (the second
-// would pass), or if the hold refuses the order's own attempt (the first would not pass).
 test fn the_orders_own_request_reaches_staging_once_and_a_second_start_is_refused() -> Bool {
   let instance = helper_instance(tag: "order", mode: Paused)
   let node = "n-ordered"
@@ -329,8 +301,6 @@ test fn the_orders_own_request_reaches_staging_once_and_a_second_start_is_refuse
   removed(instance: instance) && observed
 }
 
-// A start that cannot be recorded is not started: with the started directory absent, the order's own request is
-// refused as unrecorded and moved to refused/, and nothing is staged. RED if an unrecordable start is passed on.
 test fn an_order_start_that_cannot_be_recorded_is_refused_before_staging() -> Bool {
   let instance = helper_instance(tag: "unrecorded", mode: Paused)
   let node = "n-ordered"
@@ -349,8 +319,6 @@ test fn an_order_start_that_cannot_be_recorded_is_refused_before_staging() -> Bo
   removed(instance: instance) && observed
 }
 
-// Two order rows naming one node leave the order undecided: the request is refused as ambiguous, never matched to
-// the first row. RED if the helper picks a row.
 test fn two_orders_for_one_node_refuse_rather_than_pick_one() -> Bool {
   let instance = helper_instance(tag: "ambiguous", mode: Paused)
   let node = "n-ordered"

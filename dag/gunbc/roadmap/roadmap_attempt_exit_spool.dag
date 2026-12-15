@@ -34,57 +34,12 @@ import extdeps.systemd {
   systemd_unit_name_refusal_detail,
 }
 
-// THE RECORD A WORKER UNIT LEAVES WHEN ITS PROCESS ENDS (dogfood interventions #4 and #6, gunbc#13124).
-// The unit's stop hook creates ONE directory in the
-// instance's exit inbox, and the directory's NAME is the record: the attempt it belongs to, the
-// manager's invocation id, and the three stop-time facts systemd hands the hook
-// (extdeps.systemd.service_exec ServiceStopVariable). There is no file to write -- the hook is
-// `install -d <name>` as a typed argv whose last operand a POSIX shell composes from the stop variables in
-// its own environment, because the manager's command-line substitution of them does not survive a
-// daemon-reload of a transient unit (extdeps.systemd.service_exec exec_stop_operand_command_line_full_privileges,
-// measured 2026-12-04). The invocation id in the name keeps every record distinct, so a repeated hook
-// for one invocation names one record and two invocations can never merge into one.
-//
-// THIS RECORD REPLACES UNIT-LOADED STATE AS THE EXIT EVIDENCE. The worker unit used to set
-// RemainAfterExit=yes so that a successful exit stayed readable as `active (exited)` with its
-// ExecMainStatus (2026-09-05). That state lives in the user manager's memory: it is gone on a
-// reboot, a manager restart or a reap, and while it stands the unit never STOPS, so no stop hook can
-// run at the moment the worker exits. The entry is on disk under the instance root and is written
-// at exit, which is the event the capture obligation waits on.
-//
-// THE SEPARATOR IS "+". The name's parts are a roadmap node id (kebab-case), an attempt key (hex), the
-// unit's ROLE within the attempt (AttemptUnitRole), an invocation id (32 hex), a $SERVICE_RESULT word
-// (lowercase, may contain "-"), an $EXIT_CODE word and an $EXIT_STATUS (decimal or a signal name).
-// None of those can contain "+", so the name splits into exactly seven parts or it is not a record;
-// nothing is guessed from a partial split.
-//
-// THE ROLE IS IN THE NAME BECAUSE ONE ATTEMPT RUNS SEVERAL UNITS: its worker, one reviewer per
-// criterion and an auditor, each of which now ends with an exit record (bold-bee-114 ruling,
-// 2026-10-06: a reviewer finishing is the event its attempt's next obligation waits on, exactly as a
-// worker finishing is). The role names one LAUNCH: the worker once per attempt, a reviewer once per
-// (criterion, head), the auditor once per head -- so (node, attempt, role) identifies one unit run.
-
 data attempt_exit_entry_separator: String = "+"
 
-// THE STOP HOOK RUNS OUTSIDE THE UNIT'S SANDBOX ("+", extdeps.systemd.service_exec
-// exec_stop_operand_command_line_full_privileges). A reviewer's or auditor's process may write only its own review
-// directory; were the inbox added to its ReadWritePaths, the process it confines could create an exit
-// record for any unit of any attempt. With the prefix, the hook writes the inbox and the confined
-// process still cannot -- the record is the manager's statement, not the worker's.
-//
-// THE STOP HOOK'S ARGV, as one ExecStopPost= value. Refuses rather than renders if any literal part
-// would be read as command-line syntax (extdeps.systemd.service_exec exec_literal_admissible); a refused hook
-// is a refused spawn, because a worker started without its exit record would leave its capture with
-// nothing to fire on.
 type AttemptExitHook
   = AttemptExitHookRendered { exec_line: NonEmptyStr }
   | AttemptExitHookRefused { reason: NonEmptyStr }
 
-// THE UNIT'S ROLE WITHIN ITS ATTEMPT, rendered as one '+'-free token.
-// A reviewer is launched per (criterion, head) and an auditor per head, so their roles carry the head:
-// a re-review of a new head is a new launch with its own record, not a second record for one launch.
-// THE TOKEN GRAMMAR, spelled ONCE. The renderer below and its inverse both read these constants, so a
-// prefix cannot be restated differently on the two sides, and no call site needs the length of a prefix.
 data attempt_worker_role_token: String = "worker"
 data attempt_obligation_role_token: String = "obligation"
 data attempt_reviewer_role_prefix: String = "review."
@@ -97,13 +52,8 @@ type AttemptUnitRole
   | AttemptAuditorRole { head_sha: String }
   | AttemptObligationRole
 
-// A RESUMED WORKER IS A SECOND INVOCATION OF ONE ATTEMPT'S UNIT (gunbc.plans.harness_session_lifecycle
-// S3): the same session continued after an unexplained engine refusal. Its record carries its own
-// role word so the first invocation's record is never overwritten or read as the second's end.
 data attempt_worker_resumed_token_prefix: String = "worker-resumed-"
 
-// WHICH WORKER INVOCATION A ROLE NAMES, answered from the role arm the decoder already produced: the
-// first invocation is 0, the Nth resume is N, and any other role is no worker's.
 fn attempt_worker_invocation_of(role: AttemptUnitRole) -> Int? {
   match role {
     AttemptWorkerRole => Present { value: 0 }
@@ -114,7 +64,6 @@ fn attempt_worker_invocation_of(role: AttemptUnitRole) -> Int? {
   }
 }
 
-// THE INVERSE: the role of one worker invocation. An ordinal below 0 names no invocation and is Absent.
 fn attempt_worker_role_of(invocation: Int) -> AttemptUnitRole? {
   if invocation < 0 {
     none
@@ -135,12 +84,6 @@ fn attempt_unit_role_token(role: AttemptUnitRole) -> String {
   }
 }
 
-// THE INVERSE OF attempt_unit_role_token, declared BESIDE it and checked against it by a round-trip claim in
-// test/claim/roadmap/roadmap_attempt_exit_spool_witness: rendering a role and decoding it back yields that
-// role again, for every arm. A token is therefore named by ONE grammar read in both directions (gunbc.design_argument::closed_grounded_substrate),
-// and a decoder that needs the role matches on its ARM instead of re-spelling prefixes and offsets (DESIGN
-// 6b: a new ordinary case is data, not control flow -- adding an arm edits the renderer, this function and
-// one witness row, and every match on the arm becomes non-exhaustive and points the author here).
 type AttemptUnitRoleDecode
   = AttemptUnitRoleDecoded { role: AttemptUnitRole }
   | AttemptUnitRoleUnknown { token: String }
@@ -190,14 +133,6 @@ fn attempt_unit_role_of(token: String) -> AttemptUnitRoleDecode {
   }
 }
 
-// THE UNIT A RECORD WAS WRITTEN FOR. The entry name never spells the unit: it carries the parts each
-// launcher used to NAME its unit. So the unit is DERIVED, by calling the same declared builder that
-// launcher calls -- one authority, never a second spelling (gunbc.design_argument::earliest_unjustified_boundary: a rule re-derived per boundary is
-// a per-site fork). A role token no builder claims is refused BY NAME; the decoder never invents a unit
-// name, and a name no launcher can produce is not evidence about any holder.
-//
-// The token grammar is attempt_unit_role_token's own: criterion keys and head shas carry no '.', because
-// that function joins them with '.'. If a token splits some other way it is refused rather than guessed.
 type AttemptExitUnitDerivation
   = AttemptExitUnitDerived { unit: NonEmptyStr, role: AttemptUnitRole }
   | AttemptExitUnitUnclaimed { role_token: String }
@@ -213,9 +148,6 @@ fn attempt_exit_unit_admission(derivation: SystemdUnitNameAdmission, role_token:
   }
 }
 
-// The unit a record was written for, derived by READING THE TOKEN with the declared inverse and then
-// dispatching on the ROLE ARM. There is no prefix matching and no offset here: an added AttemptUnitRole arm
-// makes this match non-exhaustive, which is how the grammar stays one piece (gunbc.design_argument::earliest_unjustified_boundary).
 fn attempt_exit_unit_of(node_id: String, attempt_key: String, role_token: String) -> AttemptExitUnitDerivation {
   match attempt_unit_role_of(token: role_token) {
     AttemptUnitRoleDecoded { role } => attempt_exit_unit_for_role(node_id: node_id, attempt_key: attempt_key, role: role, role_token: role_token)
@@ -224,9 +156,6 @@ fn attempt_exit_unit_of(node_id: String, attempt_key: String, role_token: String
   }
 }
 
-// Each arm's unit comes from the DECLARED BUILDER that launcher calls -- never from a name this module
-// assembles itself (gunbc.design_argument::earliest_unjustified_boundary, one authority per fact). The worker arm is the only one whose builder
-// returns an admission verdict, so only it can be refused by systemd's own name grammar.
 fn attempt_exit_unit_for_role(node_id: String, attempt_key: String, role: AttemptUnitRole, role_token: String) -> AttemptExitUnitDerivation {
   match role {
     AttemptWorkerRole => attempt_exit_unit_admission(derivation: dispatch_attempt_unit_name(node_id: node_id, attempt_key: attempt_key), role_token: role_token, role: role)
@@ -237,16 +166,8 @@ fn attempt_exit_unit_for_role(node_id: String, attempt_key: String, role: Attemp
   }
 }
 
-// THE ROLE A RECORD WAS WRITTEN FOR, answered from the arm the decoder already put in the subject. This
-// function parses nothing: reading the token a second time here would be a second grammar for one fact, and
-// (review 90511) it let a compute seat's record be handed a FABRICATED role token built from its entry name,
-// which is no token of this grammar at all. A roadmap record whose token this grammar does not name never
-// reaches a consumer: the decoder refused the whole entry and named the token it could not read.
 type AttemptExitRecordRole
   = AttemptExitRecordRoleOf { role: AttemptUnitRole }
-  // A compute seat's entry carries no role part: its identity names the unit. Saying so is the answer;
-  // answering some role, or answering Unknown with a string that was never a role token, would let a
-  // consumer compare a seat against a roadmap role it never had.
   | AttemptExitRecordRoleNone { reason: String }
 
 fn attempt_exit_record_role(record: AttemptExitRecord) -> AttemptExitRecordRole {
@@ -269,43 +190,22 @@ fn attempt_exit_entry_parts(inbox: String, node_id: String, attempt_key: String,
   ]
 }
 
-// THE SPELLING THE MANAGER SUBSTITUTES, rebuilt rather than written as a literal so this file's own
-// string interpolation cannot be mistaken for it. No hook spells it any more; a name carrying it is a record
-// written by the earlier hook form under a daemon-reload, and the readers below refuse it by this spelling.
 fn attempt_exit_stop_variable_spelling(variable: ServiceStopVariable) -> String {
   join(["$", "{", service_stop_variable_name(variable: variable) as String, "}"], "")
 }
 
-// WHICH STOP VARIABLES AN ENTRY NAME STILL CARRIES UNEXPANDED. A name that still spells one of them
-// was NOT written through the manager's substitution: the stop hook ran with the variables literal --
-// which is what a daemon-reload while a transient unit ran did to the hook's earlier "${NAME}" form
-// (extdeps.systemd.service_exec exec_stop_operand_command_line_full_privileges).
-// THAT IS A FACT ABOUT ITS WRITER, NOT ABOUT THE HOLDER: a malformed artifact cannot show that a
-// process is alive, and a settlement that reads it as "the holder's end is unknown" keeps a seat for
-// something that has already ended. srv1 2026-10-28, attempt 6ea61c671002a6d4: the worker unit's ONLY
-// exit artifact is such a name -- its audit, obligation and review units wrote expanded records in the
-// same minute -- and the seat has been held ever since.
 fn attempt_exit_entry_unexpanded_variables(entry_name: String) -> List<String> {
   [InvocationIdVariable, ServiceResultVariable, ExitCodeVariable, ExitStatusVariable]
     |> filter(v => string_contains(s: entry_name, pattern: attempt_exit_stop_variable_spelling(variable: v)))
     |> map(v => service_stop_variable_name(variable: v) as String)
 }
 
-// THE DISTINCT STOP VARIABLES ACROSS A SET OF SUCH NAMES, so the reader can name what the writer left
-// unsubstituted instead of the caller re-deriving it.
 fn attempt_exit_unexpanded_variables_of(entries: List<String>) -> List<String> {
   fold(entries |> flat_map(name => attempt_exit_entry_unexpanded_variables(entry_name: name)),
     init: [] as List<String>,
     f: fn(acc, name) { if any(acc, a => a == name) { acc } else { concat(acc, [name]) } })
 }
 
-// THE RECORD IS CREATED OWNED BY ITS CONSUMER. The hook runs as the system manager (root) for a unit with
-// a foreign User=, so a bare mkdir leaves a root:root record that the drain -- the service user -- cannot
-// rename from inbox to queued (renaming a directory needs write permission on the directory itself).
-// record_owner is the drain's principal (HostDashboardInstance directory_owner), never a literal, and
-// gunbc.roadmap.dispatch_unit_created_paths judges the same creation the hook is built from.
-// install -d is idempotent where mkdir was create-only; the invocation id in the name keeps each record
-// unique, so a repeated hook still names one record.
 data attempt_exit_record_mode: DeclaredDirectoryMode = DirectoryOwnerAllEveryoneTraverse
 
 fn attempt_exit_pending_dir(instance_root: String) -> Optional<String> {
@@ -320,8 +220,6 @@ fn attempt_exit_hook(instance_root: String, node_id: String, attempt_key: String
   }
 }
 
-// THE ONE RENDERING OF A RECORD-CREATING STOP HOOK, for the attempt route and the seat route alike: install -d
-// of the record name, owned by its reader, with the stop variables read when the hook runs.
 fn attempt_exit_hook_of_parts(parts: List<ExecWordPart>, record_owner: PosixOwnerNames) -> AttemptExitHook {
   match exec_stop_operand_command_line_full_privileges(
     command: install_directory_owned_words_before_operand(mode: declared_directory_mode(m: attempt_exit_record_mode), owner: record_owner.user, group: record_owner.group),
@@ -332,22 +230,6 @@ fn attempt_exit_hook_of_parts(parts: List<ExecWordPart>, record_owner: PosixOwne
   }
 }
 
-// A SEAT'S STOP HOOK, in the same machinery as an attempt's: the stop variables are the manager's words,
-// never literals this file interpolated, and the hook is refused rather than rendered if a part would be
-// read as command-line syntax. A seat runs one unit, so its record names its identity and the invocation --
-// there is no role part, and no attempt coordinate to forge. The done-directory path derives from the
-// PartitionedSpoolKind declaration through partitioned_spool_done_dir -- the caller passes the sealed
-// partitioned store, never a path.
-//
-// THE RECORD NAMES THE ATTEMPT, NOT ONLY THE WORK (srv4, 2026-11-29). The unit is named by the work's
-// execution identity (gunbc.systemd_unit_names compute_unit_name), and a memoized identity is produced
-// again by every new request after a stored failure (gunbc.compute.work_provider_local compute_provide_leaf),
-// each time under its own attempt slot and reference. So one identity's unit is started once PER ATTEMPT,
-// and a record keyed by the identity alone answers for every attempt of it at once: the census found two
-// ended records for 900ed7cf...#1 and could not say which was that attempt's. The attempt's reference is
-// therefore its own part, beside the identity the unit is derived from -- the two fields the attempt slot
-// itself records (gunbc.compute.attempt_lifecycle AttemptRecord identity, reference), so the reader joins a
-// record to an attempt field for field and never parses one out of the other.
 fn compute_attempt_exit_entry_parts(done_dir: String, identity: String, reference: String) -> List<ExecWordPart> {
   [
     ExecLiteral { text: join([done_dir, "/", identity, attempt_exit_entry_separator, reference, attempt_exit_entry_separator], "") },
@@ -361,22 +243,6 @@ fn compute_attempt_exit_entry_parts(done_dir: String, identity: String, referenc
   ]
 }
 
-// THE SEAT'S RECORD IS CREATED OWNED BY THE PROVIDER THAT READS IT, with install -d so a repeated hook is
-// idempotent, inside the uid directory the deploy route stood the root up over. The record's NAME is the
-// record, so a hook whose variables were never substituted would leave a directory literally named
-// "...+${INVOCATION_ID}+..." -- which attempt_exit_record_put_mkdir_name refuses to write and
-// attempt_exit_entry_decode refuses to read, at the two ends of the only routes that touch it. The hook no
-// longer asks the manager to substitute them (attempt_exit_hook_of_parts), which is what wrote such names.
-//
-// The store's TYPE is the sealed fact: a PartitionedSpoolStore's kind is a PartitionedSpoolKind, whose only
-// constructor is SpoolComputeExit, and it carries the uid it files under. So "renders only the compute-exit
-// spool, scoped to one uid" is carried by the TYPE -- an unpartitioned store cannot be passed (different type)
-// and a root (uid 0) store cannot exist (the mint refuses it). The former kind-guards and the wrong-variant
-// refusal arms are GONE (review 93215 finding 1 / gunbc.design_argument::fail_closed: making the wrong state
-// unwritable, not catching it at every call). The done-directory path derives through the one shared
-// partitioned_spool_done_dir -- the caller passes the sealed store, never a path.
-// A PART THAT CARRIES THE SEPARATOR IS REFUSED, not escaped: the name is split on "+" and a part holding
-// one would move every later part, so the reader would take a reference for an invocation.
 fn compute_attempt_exit_hook(store: PartitionedSpoolStore, identity: String, reference: String, record_owner: PosixOwnerNames) -> AttemptExitHook {
   if !path_segment_is_safe(raw: identity) {
     AttemptExitHookRefused { reason: "identity is not a safe path segment" as NonEmptyStr }
@@ -385,65 +251,26 @@ fn compute_attempt_exit_hook(store: PartitionedSpoolStore, identity: String, ref
   } else if string_contains(s: identity, pattern: attempt_exit_entry_separator) || string_contains(s: reference, pattern: attempt_exit_entry_separator) {
     AttemptExitHookRefused { reason: join(["the identity or the attempt reference carries the record separator '", attempt_exit_entry_separator, "', so the record could not be split back into its parts"], "") as NonEmptyStr }
   } else {
-    // THE RECORD IS CREATED OWNED BY THE PROVIDER THAT READS IT BACK -- the same owner the deploy route
-    // gave the spool root -- and the reader only ever reads its own uid's directory, so ownership and
-    // partition are one fact: no foreign uid can plant a record here, and no chown can drift.
     attempt_exit_hook_of_parts(parts: compute_attempt_exit_entry_parts(done_dir: attempt_exit_spool_done_dir(store: store), identity: identity, reference: reference), record_owner: record_owner)
   }
 }
 
-// WHAT THE SEAT'S DOOR CAN SEE: its own uid's done directory, listed once. An unreadable spool is
-// UNREADABLE, never empty -- "there is no record" is a claim about the seat's end that a failed listing
-// cannot support, and the door keeps the seat on it. The path derives through the one shared
-// partitioned_spool_done_dir; the caller passes the sealed store, never a path. The store's TYPE is the
-// sealed fact (a PartitionedSpoolKind is only SpoolComputeExit, and it carries its uid), so there is no
-// cross-kind or shared-root arm to write.
 fn compute_attempt_exit_record_listing(store: PartitionedSpoolStore) -> SpoolListing {
   spool_directory_listing(directory: attempt_exit_spool_done_dir(store: store))
 }
 
-// ONE DECODED RECORD. The process END is a closed pair: an exit with a status, or a signal. They are
-// different facts -- a process killed by SIGTERM did not exit 15 -- and the record keeps them apart.
 type AttemptProcessEnd
   = AttemptProcessExitedWith { status: Int }
   | AttemptProcessSignaled { signal: LinuxStandardSignal }
 
-// WHICH ROUTE WROTE THE RECORD, and the subject it names. The two routes name their subjects with
-// keys that are NOT interchangeable: a roadmap attempt is a (node, key) coordinate plus a role, while a
-// compute seat is the provider's opaque execution identity (minted by gunbc.compute.work_provider_local
-// compute_execution_identity, which can itself contain '.'). Keeping them in one field would let a
-// consumer read a seat identity as a node id or a node id as a unit -- so they are two arms, and every
-// consumer answers both.
-//
-// An arm names its SUBJECT and nothing else. The invocation is NOT repeated here: it is the unit's
-// systemd InvocationID, one fact, and it lives on AttemptExitRecord.invocation_id alone -- exactly as
-// the unit does. Carrying it on the compute arm as well would let a record be built whose two copies
-// disagree, and consumers would then choose which copy to trust (the door's match on one, the freeing
-// detail on the other). Both arms therefore stay in the same shape: keys that say WHOSE, never a second
-// copy of something the record already says.
-//
-// The roadmap arm carries the role as the CLOSED ARM that attempt_unit_role_token renders, not as the
-// token: the decoder read the token once, and a consumer that parsed the string again would be a second
-// grammar for one fact (gunbc.design_argument::earliest_unjustified_boundary). The raw token lives only on AttemptExitEntrySubject, which is what an
-// entry names BEFORE it has been decoded -- that is where an undecodable token stays reportable.
 type AttemptExitSubject
   = RoadmapAttemptExit { node_id: String, attempt_key: String, role: AttemptUnitRole }
   | ComputeAttemptExit { identity: String, attempt: ComputeExitAttempt }
 
-// WHICH ATTEMPT OF THE IDENTITY A COMPUTE RECORD ENDS. Named: the hook spelled the attempt's reference, so
-// the record is that one attempt's end. Unnamed: a record the hook wrote before it named its attempt (five
-// parts) -- it says that SOME launch of this identity's unit ended, and it cannot say which attempt's. The
-// two are kept apart because they establish different facts, and only the reader that knows which attempt
-// it asks about may decide what an unnamed record is worth (gunbc.compute.work_provider_local
-// compute_seat_stop_record_from_listing).
 type ComputeExitAttempt
   = ComputeExitAttemptNamed { reference: String }
   | ComputeExitAttemptUnnamed
 
-// WHAT AN ENTRY NAMES BEFORE IT CAN BE DECODED. A malformed entry yields no record, so deciding whether
-// a broken artifact is about THIS subject runs on the raw parts; the decoder, not this type, decides
-// what an entry means. The arms are the same shape as the record's, so a caller writes ONE predicate
-// that answers both the decoded and the broken case.
 type AttemptExitEntrySubject
   = RoadmapEntrySubject { node_id: String, attempt_key: String, role: String, invocation_id: String }
   | ComputeEntrySubject { identity: String, attempt: ComputeExitAttempt, invocation_id: String }
@@ -492,11 +319,6 @@ fn attempt_exit_record_names_attempt(record: AttemptExitRecord, node_id: String,
 
 type AttemptExitRecord {
   subject: AttemptExitSubject
-  // The unit this record was written for, DERIVED from the subject parts above by calling the declared
-  // builder for that role. It is a common field because every route's record names its unit, and it is
-  // derived rather than spelled because the entry name is built inside systemd's ExecStopPost
-  // substitution, which never sees a unit name. A consumer matches a record by this name plus the
-  // invocation below -- never by reinterpreting a route-specific field as a unit.
   unit: NonEmptyStr
   invocation_id: String
   result: ServiceResult
@@ -508,9 +330,6 @@ type AttemptExitEntryDecode
   = AttemptExitEntryDecoded { record: AttemptExitRecord }
   | AttemptExitEntryMalformed { entry_name: String, reason: String }
 
-// THE END THE TWO STOP VARIABLES DESCRIBE, or why they describe none. "Exited" must carry a number;
-// "killed" and "dumped" carry a signal name; a word systemd.exec(5) does not document is refused
-// rather than read as either.
 type AttemptProcessEndDecode
   = AttemptProcessEndOf { end: AttemptProcessEnd }
   | AttemptProcessEndRefused { reason: String }
@@ -535,11 +354,6 @@ fn attempt_process_end_of(code: ServiceExitCode, status: String) -> AttemptProce
   }
 }
 
-// A COMPUTE SEAT'S RECORD. The identity is the provider's own execution identity, so the unit is
-// derived by calling the SAME builder the launcher used (gunbc.systemd_unit_names compute_unit_name);
-// an identity that cannot name a unit refuses typed with the identity named, because a name no launcher
-// can produce is not evidence about any holder. There is no role part: an attempt runs one unit. The
-// attempt is the second part of a six-part record; a five-part record predates it and is Unnamed.
 fn attempt_exit_compute_entry_decode(entry_name: String, parts: List<String>) -> AttemptExitEntryDecode {
   let offset = if count(parts) == 6 { 1 } else { 0 }
   let identity = attempt_exit_entry_part(parts: parts, index: 0)
@@ -578,8 +392,6 @@ fn attempt_exit_compute_entry_decode(entry_name: String, parts: List<String>) ->
   }
 }
 
-// The decoder checks the part count before reading any part, so an absent index here is a count
-// already refused; the empty string it answers is then refused by the emptiness checks below.
 fn attempt_exit_entry_part(parts: List<String>, index: Int) -> String {
   match parts.get(index) {
     Present { value: v } => v
@@ -587,12 +399,6 @@ fn attempt_exit_entry_part(parts: List<String>, index: Int) -> String {
   }
 }
 
-// THE ONE DECODER. An entry's part count says which route wrote it: a roadmap attempt's record names
-// node, attempt, role, invocation, result, code, status (seven); a compute seat's names identity,
-// attempt reference, invocation, result, code, status (six), or -- written before the hook named its
-// attempt -- identity, invocation, result, code, status (five). Anything else is neither, and is refused
-// with the count it carried -- it is never guessed into a route. Both arms then share the stop-variable and end rules
-// below, because those are facts about the stop hook, not about the subject.
 fn attempt_exit_entry_decode(entry_name: String) -> AttemptExitEntryDecode {
   let parts = entry_name.split(delimiter: attempt_exit_entry_separator)
   if count(parts) == 7 {
@@ -661,31 +467,12 @@ fn attempt_exit_entry_decode_with(
       }
 }
 
-// WHERE IN THE SPOOL AN ENTRY STANDS, which is responsibility, not evidence: the record means the
-// same thing in every stage. Inbox: no obligation has taken it. Queued: recorded and handed off, no run has
-// claimed it. Running: a live run claimed it and has not settled it. Done: its obligation's receipt exists. Refused: the drain could not hand it off.
-// THE EXIT RECORD OF ONE ATTEMPT, as the process observer needs it. Three arms and only three:
-// a record was found; the spool was read in every stage and holds none for this attempt; or a
-// stage could not be read. The third is never the second -- "I could not look" is not "there is
-// none" -- and the second is never "the worker never ran": it is the absence of a RECORD, which the
-// observer reports as exactly that (bold-bee-114 ruling, condition 1).
 type AttemptExitRecordObservation
   = AttemptExitRecordFound { record: AttemptExitRecord }
   | AttemptExitRecordNone
-  // AN ENTRY FOR THIS SUBJECT WHOSE NAME STILL SPELLS THE STOP VARIABLES UNEXPANDED. The arm names
-  // its WRITER as defective -- whatever created the entry never went through the manager's
-  // substitution -- and it is NOT an answer about the holder: a broken artifact cannot show that a
-  // process is alive. A reader that treats it as "the end is unobserved" keeps a seat held for a
-  // holder that has already ended (srv1 2026-10-28, attempt 6ea61c671002a6d4: a 22 GiB seat held for
-  // twelve days on nothing but this artifact). Where this arm answers, the unit's standing in the
-  // manager that ran it is what decides.
   | AttemptExitRecordWriterUnsubstituted { entries: List<String>, variables: List<String> }
   | AttemptExitRecordUnreadable { reason: String }
 
-// PURE OVER THE THREE LISTINGS, so the decision is exercised on supplied listings and the wet read
-// below is only the listing. A launch runs once per (attempt, role), so a second record for one subject
-// is a second invocation of one unit, which the dispatch path does not do -- it is reported as
-// unreadable, never chosen between.
 fn attempt_exit_record_from_listings(
   node_id: String,
   attempt_key: String,
@@ -702,18 +489,10 @@ fn attempt_exit_record_from_listings(
   )
 }
 
-// DOES THIS ENTRY NAME IDENTIFY THE SUBJECT? An entry is for the subject when the parts it carries
-// before any decoding -- the subject parts every writer must put there, expanded or not -- are the
-// subject the caller is asking about. A malformed name answers through the same predicate a decoded
-// record answers, so "this broken artifact is mine" and "this record is mine" cannot drift apart.
 fn attempt_exit_entry_names_subject(matches: fn(AttemptExitEntrySubject) -> Bool, name: String) -> Bool {
   matches(attempt_exit_entry_subject(name: name))
 }
 
-// THE SAME DECISION OVER ANY SUBJECT PREDICATE: the placement settlement knows a worker by its unit
-// name, and the unit name is minted above this module (gunbc.roadmap.roadmap_dispatch_actuator
-// gunbc.systemd_unit_names dispatch_attempt_unit_name), so the caller supplies the predicate rather than this module
-// re-deriving the name.
 fn attempt_exit_record_matching(
   matches: fn(AttemptExitEntrySubject) -> Bool,
   listings: List<SpoolListing>,
@@ -725,11 +504,6 @@ fn attempt_exit_record_matching(
   )
 }
 
-// THE SAME DECISION, WITH THE CALLER NAMING WHAT A REPEAT MEANS. Two records for one subject are refused
-// in every route -- they are never chosen between -- but WHY a subject cannot have two is the subject's own
-// fact: a roadmap (node, attempt, role) is one launch, while a compute reader asking about a record that
-// does not name its attempt knows the identity was launched once per attempt. The refusal names that cause
-// rather than a generic one.
 fn attempt_exit_record_matching_worded(
   matches: fn(AttemptExitEntrySubject) -> Bool,
   listings: List<SpoolListing>,
@@ -751,9 +525,6 @@ fn attempt_exit_record_matching_worded(
         AttemptExitEntryMalformed { entry_name: _, reason: why } =>
           if attempt_exit_entry_names_subject(matches: matches, name: name) { [join([name, ": ", why], "")] } else { [] as List<String> }
       })
-      // NAMES WHOSE OWN STOP-VARIABLE PARTS ARE STILL SPELLINGS. They are malformed, but they are
-      // malformed in a way that says something specific: the writer ran the hook with the variables
-      // literal, so the manager never substituted them.
       let unsubstituted = names |> filter(name =>
         attempt_exit_entry_names_subject(matches: matches, name: name)
           && count(attempt_exit_entry_unexpanded_variables(entry_name: name)) > 0)
@@ -766,10 +537,6 @@ fn attempt_exit_record_matching_worded(
           AttemptExitEntryDecoded { record } => if matches(attempt_exit_subject_of_record(record: record)) { [record] } else { [] as List<AttemptExitRecord> }
           AttemptExitEntryMalformed { entry_name: _, reason: _ } => [] as List<AttemptExitRecord>
         })
-      // A DECODABLE RECORD ANSWERS THE END, and it outranks a broken sibling artifact: the end is
-      // known, and the broken name is still visible where it belongs -- the drain refuses it. With
-      // nothing decodable, a name that spells the stop variables unexpanded is its own answer about
-      // its WRITER, and only a malformed name that says nothing that specific is a plain "unobserved".
       if count(records) > 1 {
         AttemptExitRecordUnreadable { reason: repeated(records |> map(r => r.entry_name)) }
       } else if count(records) == 1 {
@@ -796,9 +563,6 @@ fn attempt_exit_record_observe(instance_root: String, node_id: String, attempt_k
   attempt_exit_record_from_listings(node_id: node_id, attempt_key: attempt_key, role: role, listings: attempt_exit_stage_listings(instance_root: instance_root))
 }
 
-// EVERY STAGE THE READERS LIST, from the one roster they list (spool_declared_roles). A hand list here drifted when
-// the deferred and withheld stages were added, so a prepared spool refused its own first read ("withheld could not
-// be listed").
 fn attempt_exit_spool_prepare(instance_root: String) -> Bool {
   fold(
     spool_declared_roles(kind: SpoolAttemptExit),
@@ -814,10 +578,6 @@ type AttemptExitRecordPut
   = AttemptExitRecordPutOk
   | AttemptExitRecordPutFailed { reason: String }
 
-// A vendor pane gives one number (`pane_dead_status`), not systemd's three stop variables. Zero is
-// the documented success exit; any other number is an exit-code. The record is still the seven-part
-// inbox name so the decoder can read `end`, but invocation `vendorpane` marks the belt as the
-// writer — this is not ExecStopPost and must not mint `success` for a killed pane.
 fn attempt_exit_vendor_pane_result_word(status: Int) -> String {
   if status == 0 {
     "success"
@@ -885,25 +645,7 @@ fn attempt_exit_vendor_pane_entry_name_of_death(node_id: String, attempt_key: St
   }
 }
 
-// Vendor tmux panes have no ExecStopPost. The belt writes an inbox mkdir-name when it first sees
-// the dead pane, before it may reap. Callers that will reap must CHECK the result and keep the
-// dead pane when the write fails. Create-only mkdir is `mkdir_create_only_command`: the spool must
-// already exist; a missing or read-only inbox is a failed write, not a parent-creating success.
 fn attempt_exit_record_put_mkdir_name(instance_root: String, entry_name: String) -> AttemptExitRecordPut {
-  // A NAME THE WRITER NEVER EXPANDED IS NOT AN ENTRY. This mkdir route takes the entry name as TEXT
-  // (the belt's vendor-pane route, a replay, a hand call), and a name still carrying the stop-hook
-  // variable spelling is the writer's defect, not an exit fact: only the service manager substitutes
-  // those variables, so no modeled writer may mint one and none may write one. srv1 2026-10-28
-  // 06:17:02Z is exactly that artifact -- attempt-exit-spool/refused/debt-exclusion-frontier-
-  // excludes-nothing+6ea61c671002a6d4+worker+${INVOCATION_ID}+${SERVICE_RESULT}+${EXIT_CODE}+
-  // ${EXIT_STATUS}, mode 0755 owned by the record owner the hook names. Its writer WAS the unit's
-  // ExecStopPost: the hook then spelled "${NAME}" for the manager to substitute, the manager serializes a
-  // transient unit with that "$" doubled, and a daemon-reload while the worker ran re-read the doubled
-  // form as a literal dollar (reproduced on srv1, systemd 255.4, 2026-12-04; extdeps.systemd.service_exec
-  // exec_stop_operand_command_line_full_privileges). The hook now reads the variables from its environment,
-  // so it no longer writes such a name. Refusing it here is what makes that entry unwritable through any
-  // modeled route; the reader arm (AttemptExitRecordWriterUnsubstituted) is what refuses to read one that
-  // already exists.
   let unexpanded = attempt_exit_entry_unexpanded_variables(entry_name: entry_name)
   if !unexpanded.is_empty() {
     AttemptExitRecordPutFailed {
@@ -938,9 +680,6 @@ fn attempt_exit_record_put_vendor_pane_death(instance_root: String, node_id: Str
   match attempt_exit_record_observe(instance_root: instance_root, node_id: node_id, attempt_key: attempt_key, role: AttemptWorkerRole) {
     AttemptExitRecordFound { record: _ } => AttemptExitRecordPutOk
     AttemptExitRecordWriterUnsubstituted { entries: _, variables: _ } =>
-      // The spool holds only names the writer never expanded. Writing the real record here IS the
-      // repair: a decodable record outranks a malformed sibling in attempt_exit_record_matching, so the
-      // subject becomes answerable and the broken name stops being read as anything about the attempt.
       match attempt_exit_vendor_pane_entry_name_of_death(node_id: node_id, attempt_key: attempt_key, death: death) {
         Absent =>
           AttemptExitRecordPutFailed {

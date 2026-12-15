@@ -1,0 +1,24 @@
+module test.claim.fold_record_empty_list_field_witness
+
+import std.types { Int, Bool, List }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+fn grow_untyped(items: List<Int>) -> Int {
+  let acc = fold(items, init: { total: 0, buf: [] }, f: (a, n) => { total: a.total + n, buf: concat(a.buf, [n]) })
+  acc.total + count(acc.buf)
+}
+
+fn grow_typed(items: List<Int>) -> Int {
+  let acc = fold(items, init: { total: 0, buf: [] as List<Int> }, f: (a, n) => { total: a.total + n, buf: concat(a.buf, [n]) })
+  acc.total + count(acc.buf)
+}
+
+test fn an_untyped_empty_list_record_field_survives_a_concat_fold_step() -> Bool {
+  grow_untyped(items: [1, 2, 3]) == 9
+}
+
+test fn a_typed_empty_list_record_field_survives_a_concat_fold_step() -> Bool {
+  grow_typed(items: [1, 2, 3]) == 9
+}

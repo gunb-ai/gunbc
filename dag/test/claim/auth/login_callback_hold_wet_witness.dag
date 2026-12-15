@@ -1,5 +1,6 @@
 module test.claim.auth.login_callback_hold_wet_witness
 
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import std.types { NonEmptyStr, Bool, FilePath, String, Int }
 import extdeps.auth.oidc { OidcLoginTransaction, OidcPkceCodeVerifier, RelativeReturnPath }
 import extdeps.shell
@@ -12,11 +13,6 @@ import gunbc.auth.login_browser_binding { auth_login_browser_binding }
 import gunbc.roadmap.roadmap_auth_routes { auth_google_callback_response, auth_callback_transaction }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 
-// Two independent browser cookie contexts and two already-read copies of one transaction.
-// No code is supplied, so even configured CI cannot contact Google's token endpoint.
-// The route answers 400 both for a refused browser and for a store it could not read, so each refusal is
-// checked by its body (the state names no live transaction), never by the status alone, and the witness's own
-// mint refusing fails the claim with its detail (stern-ram-763, 2026-10-25).
 fn names_no_live_transaction(status: Int, body: String) -> Bool {
   status == 400 && string_contains(s: body, pattern: "no live login transaction")
 }
@@ -24,7 +20,7 @@ fn names_no_live_transaction(status: Int, body: String) -> Bool {
 test fn foreign_browser_cannot_consume_and_cached_replay_cannot_exchange() -> ProcessExit {
   let directory = shell.Mktemp.Dir()
   if !directory.success { exit_failure(reason: "the fixture directory could not be created") } else {
-    let instance = isolated_dashboard_instance(deployment: deployment_id(name: "login-hold-fixture" as NonEmptyStr), instance_id: "login-hold-fixture", layout: srv1_host_layout(), root: directory.path as FilePath,
+    let instance = isolated_dashboard_instance(deployment: deployment_id(name: "login-hold-fixture" as NonEmptyStr), instance_id: "login-hold-fixture", stage: Dev, layout: srv1_host_layout(), root: directory.path as FilePath,
       serve_function: "unused", listen_port: 18744, source_anchor_ref: "refs/heads/fixture", actuation: DashboardObserveOnly, actuator_host: srv1_host_layout().host_identity)
     let made = shell.Mkdir.Parents(path: login_transaction_store_slots_path(instance: instance))
     let transaction = OidcLoginTransaction { state: "hold-browser-state", nonce: "hold-browser-nonce", created_at: "2026-09-28T00:00:00Z", expires_at: "2099-01-01T00:00:00Z",

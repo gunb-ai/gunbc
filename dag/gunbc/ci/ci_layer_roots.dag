@@ -41,238 +41,14 @@ import std.dissolution { DissolutionCondition, unbound_dissolution, dissolution_
 
 data witness_layer_roots: List<String> = ["dag", "src/v2"]
 
-// WITNESS NAMESPACES THE REQUIRED FOLD DOES NOT EXECUTE, DECLARED SO A MACHINE CAN JOIN ON IT.
-//
-// WHY THIS ROW EXISTS AND WHY IT IS NOT THE COMPLEMENT OF `witness_layer_roots`. The floor's
-// changed-witness projection blocks on any decline, which is right for a witness that COULD have
-// run and did not. A root the fold structurally cannot reach is a different subject: its
-// non-execution is already a declared gunbc.design_argument::guarantee_ladder (no untracked stall) tracked stall with a named trigger, so blocking it
-// surfaces no new silence and instead forbids touching debt the tree has already declared --
-// including by the very program whose trigger is supposed to retire it.
-//
-// The arm that reads this MUST be fail-closed against THIS ROSTER and never against the absence of
-// a match in `witness_layer_roots`. "Not declared executing" and "declared non-executing" are
-// different claims: only the second carries the stall, the trigger and the operator ruling. Keying
-// an exemption on the first grants it BY ABSENCE, so an unrostered tree, a typo'd path or a future
-// src/v3 would go silently non-blocking -- authority substitution that reads as correct at the arm.
-//
-// THIS ROW SUPERSEDES the prose `witness_fold_src_v1_coverage_gap_note` carried here until
-// 2026-09-02, which stated the same fact in a String no mechanism could read. Its irreducible
-// rationale -- WHY the one-token `--source-root src/v1` fix was refused -- is preserved below
-// because it is a judgement a reader cannot re-derive from the row: admitting src/v1 would also
-// admit the 52 non-test .dag modules under it into the ONE shared flat prepared subject the fold
-// depends on, and the v1 tree declares its own module population, so the fold's first census would
-// be taken against a colliding subject nobody has run. Chasing coverage that way costs more than
-// the gap it closes.
-//
-// IT EVAPORATES ON ITS OWN TRIGGER rather than needing deletion: when the namespace cut lands and
-// src/v1 witnesses resolve by containment, the root leaves this roster, the exemption it grants
-// disappears with it, and the arm goes dead by construction. It has no independent dissolution
-// condition because it has no independent existence.
-// THE GRAIN IS THE MODULE NAMESPACE, NOT THE FILESYSTEM ROOT, AND THAT IS FORCED RATHER THAN
-// CHOSEN. The population this roster exempts is undiscovered BY DEFINITION -- the fold never
-// enumerated the file -- so no file path exists at the arm to compare against a directory. The
-// authored module identity is the only fact available there, so declaring a directory would be
-// declaring something the consumer cannot read.
-//
-// It is faithful, measured rather than assumed (2026-09-02): every module named `v1.*` in the tree
-// lives under src/v1 (zero outside), so the namespace prefix and the directory pick out the same
-// modules. The correspondence is not exact in the other direction -- four fixture modules under
-// src/v1 carry other names -- and those are deliberately NOT exempted: a narrower exemption is the
-// fail-closed side of an inexact join.
 data non_executing_witness_module_prefixes: List<String> = ["v1"]
 
-// The gunbc.design_argument::guarantee_ladder (no untracked stall) standing the roster above carries, as a typed trigger rather than a sentence. Named as
-// the CAPABILITY: bare cross-module references binding by containment, whose vehicle is the
-// namespace cut -- explicitly NOT the floor getting faster and NOT widening the fold's roots.
 data non_executing_witness_module_prefixes_restoration: DissolutionCondition = unbound_dissolution(description: "dissolve-on: bare cross-module references bind BY CONTAINMENT rather than by pool-membership coincidence, so src/v1 and src/v2 can share a prepared subject without their twelve last-segment collisions (artifact, coercion, common, compile, complexity, emit, infer, normalize, ownership, parse, resolve, tokenize) silently rebinding. Current vehicle: the namespace cut, gunbc#8282. Satisfied by NEITHER a faster floor NOR adding --source-root src/v1 to the required fold: both leave the collisions standing, which is the condition this roster exists to survive. When it is satisfied, the `v1` prefix leaves non_executing_witness_module_prefixes and the changed-witness exemption keyed on it disappears with the row.")
 
-// The v2 entry roster a v2-emission phase compiles.
-//
-// THE COST DECISION THIS ROW RECORDS HAS BEEN RE-TAKEN AND CAME OUT THE OTHER WAY (operator
-// ruling, 2026-08-25: "basically i would put regen + v2 full compile in one job, and
-// witnesses into another one"). The paragraph this replaces chose `dag/std/abi.dag` -- the
-// SMALLEST entry in the tree, a four-module reference closure -- and its reasoning was
-// sound on the facts it had. An --entry compile is scoped in what it EMITS and whole-tree in
-// what it PARSES, so the census parse reaches all of dag and src/v2 whichever entry is named;
-// the 2026-08-23 break that motivated the phase (a trailing annotation block under
-// dag/test/manual) therefore refuses on the small entry too, and the large entry's extra time
-// bought emission coverage of the compiler's own closure rather than coverage of the class
-// that had escaped. Against a SERIAL required run, paying minutes for coverage of a different
-// class was the wrong trade.
-//
-// WHAT CHANGED IS NOT THE ARGUMENT BUT ITS DENOMINATOR. The required run is now two parallel
-// jobs (`gunbc.witness.witness_floor_workflow`), and this phase sits in the `build` lane beside regen,
-// opposite a witnesses lane that costs ~30-40 minutes. The build lane's cost is therefore free
-// up to the floor's duration, and the extra minutes buy exactly what the old paragraph said
-// they buy and declined: emission coverage of the v2 compiler's own closure -- the thing this
-// repository is FOR. A cost objection whose cost went to zero is not an objection any more.
-//
-// WHY 00_compile AND NOT 03_ingest. It is the root of the v2 pipeline, so its closure is the
-// widest one entry names.
-//
-// **THAT IS NOT THE SAME AS "ALL THE COMPILER FILES", AND THE DIFFERENCE IS MEASURED RATHER
-// THAN ESTIMATED.** Of the 42 modules under `src/v2/compiler/`, this entry's emitted closure
-// contains 24; eighteen are absent, including `ingest`, `emit_module`, `emit_host`,
-// `emit_produced`, `emit_semantic_decl`, `program_partition` and `self_host`. Counting the
-// `self_host/` subtree the compiler namespace is 69 modules, so the shortfall is larger still.
-// The instrument is the emission itself: emit this entry and join the emitted file names
-// against the module line of every `src/v2/compiler/**.dag`.
-//
-// It is named here because "full v2 compile" invites the reading that the phase covers the
-// compiler, and it does not -- it covers the pipeline root's reference-derived closure, which
-// is a strictly smaller thing. A STATIC IMPORT-CLOSURE ESTIMATE CANNOT SUBSTITUTE FOR THAT
-// MEASUREMENT and reports zero coverage for this entry, because this corpus resolves most
-// cross-module references without `import` lines; only the compiler's own reference-derived
-// closure is the truth.
-//
-// WIDENING THE SUBJECT TO EVERY COMPILER FILE IS AN OPERATOR ASK ON A SEPARATE CLOCK
-// (2026-08-25: "the intention is to v2 build ALL of the .dag compiler files, and then ratchet
-// THAT count in CI"). It is not taken in this row, because a covering entry set cannot be
-// derived from the import graph for the reason just given, and the alternative -- a whole-tree
-// emission -- has a cost that has to be measured before it is enrolled in a required lane.
-// This row records what the phase covers TODAY so that the widening is a change to a known
-// number rather than to an assumed one. The producer is unchanged
-// (`cli_run::compile_entry_emission`, primary-precedence, RenderTarget::Rust -- the phase has
-// always pinned those and the split does not touch them), so this is a change of SUBJECT and
-// of nothing else.
-//
-// WHAT THE OLD ENTRY COVERED THAT THIS ONE DOES NOT, measured rather than assumed, because
-// "the bigger entry obviously subsumes the smaller" is exactly the kind of claim that turns
-// out to be off by one. Emitting both closures and differencing the emitted file sets, the
-// v2 compiler root covers all but ONE of the small entry's files: `src/std_abi.rs`, the
-// emission of `dag/std/abi.dag` itself. That single file is the whole of the coverage this
-// row gives up, and it is given up deliberately -- the phase exists to catch v2 emission
-// breaks, `std/abi` is not v2, and carrying the old entry alongside would re-emit eight
-// already-covered files to keep the ninth (gunbc.design_argument::minimize_redundancy). Named here rather than left for a
-// reader to infer that the subsumption was total.
-//
-// THE INSTRUMENT, not its output (DESIGN, the 2026-08-24 measurement ruling): both the
-// duration and the file-set difference above are re-derived by
-// `gunbc compile --source-root dag --source-root src/v2 --target rust
-// --dependency-pool-index primary-precedence --entry <entry>` over the two entries, which is
-// the same producer the phase itself calls. No figure from that run is transcribed here.
-//
-// STILL A ROW. Widening or narrowing this list remains a cost decision, not a Rust edit.
 data required_v2_emission_entries: List<String> = ["src/v2/compiler/source_root_eval.dag"]
 
-// ENROLMENT AUTHORITY: this phase is required in --required-ci on an operator ruling
-// relayed through the requesting session on 2026-08-23, at a measured +135s. The row
-// below is a DISSOLUTION condition -- how the gate ends -- and is not, and may not be
-// read as, the admission that created it; those are two different questions and only the
-// second is an operator's to grant (DESIGN, scaffold-admission doctrine).
-//
-// The standalone emission gate is NOT the terminal construction and must not become a
-// permanent fourth implementation of one transaction. It exists because the authentic
-// self-host product receipt is not yet required on every admitted candidate; when that
-// receipt IS required and carries this exact emission boundary — the same producer,
-// stopping before cargo — the standalone gate dissolves into it and this row, its host
-// reader and its phase delete together. Without that trigger, emission preflight,
-// self-host probe, product receipt and cargo census become four answers to one question.
 data required_v2_emission_dissolution: DissolutionCondition = unbound_dissolution(description: "the authentic self-host product receipt is required on every admitted candidate and carries this emission boundary (same producer, stopping before cargo); then the standalone --required-v2-emission phase, required_v2_emission_entries and their host reader delete together")
 
-// THE ENTRIES WHOSE EMITTED CLOSURE A REQUIRED PHASE COMPILES.
-//
-// WHY THIS ROW IS SEPARATE FROM required_v2_emission_entries ABOVE, rather than the same list
-// read twice: the two phases answer different questions and have different cost shapes. The
-// emission phase asks whether the emitter produced a tree at all, and its subject is the widest
-// closure one entry names because emission is cheap. This phase asks whether the tree rustc
-// accepts it, and cargo over a closure is not cheap, so its subject is chosen for what it
-// compiles rather than for how wide it is. Sharing one row would have forced one answer to both
-// questions and, in practice, would have pinned the emission phase's subject to whatever the
-// compile phase could afford.
-//
-// THE SAME NARROW ARRIVES THROUGH THE BUDGET, AND IT IS THE ONE MORE LIKELY TO BE WRITTEN.
-// A cover computed as "the N entries that fit the window" looks like a cost decision rather
-// than an observation, so it does not read as a derived cover at all -- but it drops a member
-// exactly when that member becomes slow, and an entry becomes slow when it breaks. The verdict
-// is then a function of the budget rather than of the emitted bytes, which is the same
-// empty-observation narrow one level out. Membership is a row; cost decides whether a row is
-// ADDED, and never whether a declared row is MEASURED.
-//
-// MEMBERSHIP IS DECLARED HERE; IT IS NEVER DERIVED AT RUN TIME. A cover computed each run as
-// "whatever currently compiles" is SELF-DISARMING: it drops a member at precisely the moment
-// that member becomes the defect this phase exists to catch, and reports green over a quietly
-// smaller subject. That is DESIGN's empty-observation narrow -- an observation that could not
-// express what changed rendered as the verdict nothing is affected -- and it is strictly worse
-// than the absorbing fallback, because a widen is merely expensive and a narrow is silently
-// uncovered. Measured against today's corpus rather than argued: dag/std/interval.dag does not
-// compile right now, so a derived cover would exclude it and be green, while a declared cover
-// containing it is RED, which is the correct answer.
-//
-// SO THE MEASUREMENT SITS AT THE DECISION, NOT AT THE VERDICT, and the two must not be fused:
-//   MEMBERSHIP is DECLARED -- this row. Adding or removing an entry is a decision a reviewer sees.
-//   ADMISSION is MEASURED -- an entry may not be ADDED until its emitted closure has been
-//     measured clean, because a member that is red on main makes the phase permanently red
-//     rather than discriminating.
-//   DEGRADATION is RED -- once declared, a member that stops compiling FAILS THE PHASE. It is
-//     never dropped, never skipped, never reported as not-applicable.
-//   THE COUNT is REPORTED EVERY RUN -- declared members with their per-entry verdicts, never a
-//     count of survivors.
-//
-// DELETING A ROW TO GET GREEN IS NOT THE REMEDY, and this sentence is here because the first
-// person to hit a red member will be able to argue that it looks like maintenance. It is not:
-// the red IS the finding, and removing the member deletes the finding rather than resolving it.
-// The remedy is to repair the emission, or -- if the entry is genuinely no longer worth
-// covering -- to remove it as a declared COVERAGE decision argued on its own terms, never as a
-// way to turn a failing run green.
-//
-// THE ROSTER IS BOUNDED AND MUST STAY BOUNDED. gunbc.whole_corpus_compile_admission refuses a
-// whole-bundle compile on the default runner and records two EXIT=137 kills behind that
-// refusal, and the required path is already the fleet's dominant serialized cost. So widening
-// this list is a COST DECISION taken deliberately, exactly as the row above is, and never a
-// reflex -- but it is still a row, not a Rust edit.
-//
-// WHAT A READER MUST NOT CONCLUDE FROM IT. This is not corpus compile coverage and does not
-// claim to be. A blocking emit-stage diagnostic in a closure no entry here reaches still
-// escapes every required phase, which is the narrowed remainder DESIGN's emit-stage row carries.
-//
-// WHY THESE ENTRIES. Every one was MEASURED CLEAN before being written here -- emitted, and its
-// emitted closure compiled -- which is the admission rule this row states below. They are not a
-// cover in any principled sense: they are the entries whose closures were measured and found
-// admissible, ordered widest first, and the list exists to be grown.
-//
-// WHAT BOUNDS IT IS ADMISSIBILITY, NOT COST, and that is the opposite of what the cost figures
-// suggest. A warm entry costs seconds, so budget would permit hundreds. What it may not permit
-// is MEMBERSHIP: entries exist today whose emitted closure does not compile -- the v2 compiler
-// root, the emission phase's own subject one row up, is one of them -- and admissibility does
-// NOT fail entry by entry, because closures SHARE defects. One uncompilable site in a
-// widely-imported module disqualifies every entry whose closure reaches it, so the admissible
-// set is a property of where broken sites sit in the import graph rather than of how many
-// entries anyone can afford. This roster is therefore a BEACHHEAD on a live frontier, and it is
-// sized against a TEMPORARY CONDITION: emitter repairs that clear a widely-reached site return
-// many entries to admissibility at once.
-//
-// THE FAULT GOES INTO THE ENTRY'S OWN EMITTED MODULE, AND THAT IS A LOAD-BEARING CHOICE RATHER
-// THAN AN IMPLEMENTATION DETAIL. The selector first shipped preferring any declared member OTHER
-// than the entry, on the reasoning that a dependency is the stronger subject because it proves
-// the verdict reaches past the entry's own bytes. Measured over this whole roster, that rule
-// mutated a SHARED-CORE module for every single entry -- the emitted runtime in one case, which
-// is in every closure there is. Each verdict was honestly discriminating and each one established
-// `cargo refused when the shared core was broken`, never `THIS entry's closure is what was
-// compiled`: total at the level examined, blind one level down.
-//
-// The entry's own module is the one member NOTHING ELSE REFERENCES -- the others are its
-// dependencies, and a dependency does not import the root -- so it is exactly the file a faulty
-// emission can DROP while the crate still compiles. A drop that breaks a reference is already
-// caught by the baseline; the uncaught case is a REFERENCE-CLOSED drop, and the entry's own leaf
-// is the canonical one. Its ABSENCE is therefore a typed refusal naming the entry, never a
-// fallback to some other member: falling back would hand the phase a discriminating verdict
-// computed over precisely the tree that is broken.
-//
-// A FAILED RESTORE IS TERMINAL FOR THE RUN. If the mutation arm's byte-exact restore does not
-// hold, the phase stops at that entry and reports every later one as NotExecuted; it is not a
-// per-entry finding the siblings continue past, and it is not recoverable by re-running the
-// phase. The reason is mechanical rather than procedural -- the arms share one cargo target
-// directory, so after a failed restore no later baseline taken through it is attributable --
-// and the effect is that a head whose restore arm did not hold has no green from this phase at
-// all, rather than a green whose restore was never established (operator ruling relayed
-// 2026-08-26).
-//
-// THE INSTRUMENT, not its output (DESIGN, the 2026-08-24 measurement ruling): the phase prints
-// one `required-ci: emit-compile` line per entry carrying its own file count, baseline verdict
-// and mutation verdict, and `claim_executor --required-ci --required-lane build` re-derives
-// them. No figure from a run is transcribed here.
 data required_emit_compile_entries: List<String> = [
   "dag/gunbc/ci/ci_layer_roots.dag",
   "dag/gunbc/scm/load_standing.dag",
@@ -283,16 +59,6 @@ data required_emit_compile_entries: List<String> = [
   "dag/extdeps/abi.dag",
   "dag/std/logic.dag"
 ]
-
-// Measured durations cited on commit_gate SpanEnrolled cost_basis rows are WallClock: claim_batch
-// performance receipts use wall_nanos (performance_receipt_from_witness), not the thread-CPU nanos
-// that budget_completion_outcome gates on (operator msg_e24f4cab). Do not compare these figures to
-// the per-witness eval CPU budget without stating the clock. The arm is named in std.measure
-// ClockBasis, which is the single clock-basis authority; this sentence said WitnessCostWallEval
-// until 2026-08-05, naming a second carrier that std.realization_schedule declared for one day and
-// that witness_cost_clock_note records the dissolution of. The advice the sentence gives is exactly
-// what the surviving carrier now enforces rather than advises: witness_row_cost_verdict answers
-// BasisClockMismatch instead of comparing across clocks.
 
 data frontier_probe_witness_measure_receipt_read_failure: String = "target/frontier-probe-survey/matrix_readthrough_claim_batch_receipt.log"
 
@@ -348,12 +114,6 @@ data excl_claim_batch_exit_two_reason: String = "SUBSTANTIATED per-row: the thre
 data excl_claim_batch_unobserved_exit_dissolve: DissolutionCondition = unbound_dissolution(description: "the claim runner exit-status seam becomes observable without a subprocess (the terminal excl_bin_wet_dissolve names); then these rows move to the execution corpus and this row and the two schedule entries delete together.")
 data excl_shell_spawn_refused_reason: String = "SUBSTANTIATED per-row: the subject of test.claim.shell_spawn_refused_real_execution_witness is whether the host can spawn argv[0], and whether the seed's shell transport turns a failed spawn into ShellSpawnRefused rather than aborting the evaluation. Both are facts about the real spawn, so the file cannot be made hermetic: a mock_response for test.ShellSpawnProbe.Observed would be authored data, and the discriminating red (an absent binary yields ShellSpawnRefused) would pass against a fabricated refusal whether or not the transport realizes one. Its fns are scheduled in v2.workflow.local_repo_wet_terminal local_repo_wet_schedule, which the required floor executes: the only effect is spawning a local program (true, false, an absent name) -- no network, no cargo, no remote host, no writes."
 
-// THE SERVE-ROUTER WITNESS' OWN DISSOLUTION, named rather than reusing excl_local_repo_wet_dissolve
-// (review 99290): that text's trigger is mock coverage for GIT PLUMBING, and this module runs no git
-// operation -- its effects are throwaway-temp-directory writes, identity files the witness plants and
-// reads back inside its own temp tree, and one repo-file read for the roster's identity-join self-check
-// claim. Reusing a trigger that cannot describe this module's debt would leave a row that can never be
-// retired by the condition printed on it.
 data excl_remote_build_serve_witness_dissolve: DissolutionCondition = unbound_dissolution(description: "mock_response coverage lands for the FILESYSTEM WRITE into a throwaway temp directory and for the Filesystem.Read of files the witness itself planted under it, sufficient for every claim to re-check hermetically against the same bytes; then the fns re-enrol as ordinary hermetic discovery rows and drop off local_repo_wet_schedule, and this row deletes. (The aggregate door and its roster self-check were deleted already: every claim runs on its own through `gunbc test //test/claim/compute/remote_build_serve_witness:all`.) A mock that authors the identity-file contents from outside the witness's temp tree does NOT discharge it: the claims' subject is what the real filesystem does when a claim plants and reads back its own bytes, so an authored fixture re-checks the assertions against data, not against the boundary.")
 
 data excl_manager_unaskable_reason: String = "SUBSTANTIATED per-row, and it is its OWN row rather than a second use of excl_shell_spawn_refused_reason because that reason substantiates a DIFFERENT SUBJECT AND A DIFFERENT EFFECT SET (review 69970): it says in terms that the subject of test.claim.shell_spawn_refused_real_execution_witness is whether the host can spawn argv[0], and that its only effect is spawning a local program. The subject here is a SYSTEMD USER MANAGER -- whether gunbc.compute.work_provider_local read_user_unit_property folds a refused spawn of systemctl into a property that was NOT QUERIED, so the two unit readings reach their own unavailable arm instead of the whole evaluation ending as a shell-spawn-refused runtime error with the seat charged and the producer lease held. The effects are the manager probe, systemctl ShowUserProperty for four unit properties, and a cgroup events read: a superset of the neighbour row's one effect, over a different boundary. gunbc.design_argument::conformance: a home that resolves but owns only part of the scope a row claims is a scope/ownership mismatch on the row. The negative half that admits it to the same LANE is the one every member shares: no network, no cargo, no remote host, no install media, and nothing written outside what the witness creates."
@@ -372,16 +132,6 @@ data excl_observed_unhealthy_probe_dissolve: DissolutionCondition = unbound_diss
 data excl_harness_shell_job_wet_reason: String = "SUBSTANTIATED: test.claim.harness_shell_job_wet_witness starts a real shell under posix.Process.StartDetached, holds, reaps, waits, and kills the process group. StartDetached/Reap/TerminateProcessGroup have no mock_response; a hermetic replay of a pid is a fabricated job."
 
 data excl_harness_shell_job_wet_dissolve: DissolutionCondition = unbound_dissolution(description: "the shell-job spawn/wait/group-kill path becomes an ExecutionWitnessKind row under the execution-corpus prefix; then this exclusion and its wet schedule rows delete together. Mocking StartDetached does not discharge it.")
-
-// bin-execution witness class re-homed to the falsifier wet cadence (CI floor endgame D6): the
-// file's enrolled fn(s) exceed bin_witness_wet_per_row_wall_budget_seconds, so they are CLASSIFIED
-// as falsifier batch 5 via falsifier_rehomed_bin_wet_entries (typed frontier rows in
-// falsifier_rehomed_bin_wet_rows). CADENCE STANDING (2026-08-19, dashboard node
-// adhoc-1eb1a9f9-ad9): falsifier.yml, the workflow that scheduled every falsifier-family cadence
-// including this one, was deleted at 611fd02770/#8283 (2026-08-15); classification into
-// FalsifierRehomedBinWet still routes the row off per-PR discovery but no longer implies anything
-// executes it — witness_execution_standing_for_row now derives DeclaredCadenceUnrealized here, same
-// as FalsifierSubstrateLongLane (see falsifier_substrate_long_lane_note).
 
 data excl_rehomed_bin_wet_dissolve: DissolutionCondition = unbound_dissolution(description: "per falsifier_rehomed_bin_wet_rows dissolve_on: the row's realization lands under the per-row budget on a measured run and re-enrolls per-PR (or deletes as a duplicate); then this classification flips back to BinWitnessWet")
 
@@ -414,27 +164,6 @@ data excl_install_media_reason: String = "real host-effect execution witness (sh
 
 data excl_local_repo_wet_reason: String = "real host-effect execution witness over a THROWAWAY LOCAL REPOSITORY -- refused by the hermetic envelope, so excluded from the discovery corpus, and executed instead by the required floor's local-repo wet lane (v2.workflow.local_repo_wet_terminal local_repo_wet_schedule). This row is NOT the dark bin-wet class: every function in the named file is on that schedule, the floor decodes it, runs each member wet, and joins the observed terminals back to the roster at identity grain, so a member that stops executing refuses rather than reading as covered."
 
-// THE ADMITTED EFFECT OF WORKER-ROOT-EQUIVALENT-3'S BUILDER WITNESSES: ARGV EXECUTION OF PRODUCTION
-// COMMAND BUILDERS over a THROWAWAY LOCAL REPOSITORY, where the assertion is the EFFECT THE PROCESSES
-// LEAVE BEHIND -- the config key `git config --get core.sharedRepository` reports, the octal mode
-// `find -printf %m` reports, the packed-refs file `test -f` sees. Named rather than folded into
-// excl_local_repo_wet_reason because the substance differs: those witnesses drive shell operations,
-// these run the ArgvCommand values the roadmap hands to systemd and to the provision executor, through
-// argv_words and RunArgv, which is the same path the shipper takes. THE WALLS ARE HONOURED: no argv is
-// minted by the witness (the builders are extdeps/git and extdeps/tools/findutils, the admitted homes),
-// no re-shelling happens (argv_words' word list goes to RunArgv as program ++ arguments, so a
-// word-splitting defect cannot hide behind a shell's own splitting), and the raw-word helper is used
-// only for the claim's own instruments -- mkdir/touch/chmod to build the tree, git init/commit to seed
-// it, find/test to READ a mode at a path the builders refuse to walk. THE SHARED NEGATIVE HALF HOLDS:
-// no network, no cargo, no remote host, no srv1, no GPU card, no systemd unit, no sudo, and every
-// directory is one the fn created and removes. WHY IT CANNOT BE HERMETIC, stated for the dissolution:
-// a mocked RunArgv would replay authored bytes and re-check the DECODER, which is the supplied-input
-// claim again -- the whole point is that find and git, not the model's opinion of them, decide whether
-// the argv is executable and whether the modes land. At 2dc2b8de3f98 five git builders rendered
-// `git env GIT_CONFIG_GLOBAL=... git config` and exited 1 with "git: 'env' is not a git command", the
-// migration's chmod carried an unclosed `(` so find refused the expression and the grant never ran, and
-// every word-list claim over those argvs stayed green. That is the class this row exists to keep
-// executing.
 data excl_local_repo_wet_argv_execution_reason: String = "real host-effect execution witness over a THROWAWAY LOCAL REPOSITORY whose assertions are the effects EXECUTED ARGV leaves behind -- git's own config readback, find's own octal-mode readback, the packed-refs file test -f sees. Refused by the hermetic envelope, on the route the witness ACTUALLY TAKES: it spawns through the production route, gunbc.command_runner run_shell_command_capture over CommandTransport LocalExec (the same call the provision executor and the actuator make), which reaches the host effect at shell.Exec.RunArgv -- and neither that operation nor shell.Mktemp.Dir has a mock_response, so a hermetic run refuses rather than replaying authored bytes. THE ROUTE IS NAMED BECAUSE IT WAS MEASURED, NOT GUESSED: calling shell.Exec.RunArgv DIRECTLY, which an earlier cut of this witness did, fails on the wet runtime with 'unknown service operation: shell.Exec.RunArgv' (measured by srv1 job-wre3c, whose verdicts are not transcribed here per gunbc.design_argument::how_to_work -- the job is the instrument, its tally is not the fact), so RunArgv is the underlying host effect and NOT the admissible call site; command_runner is the module that turns an ArgvCommand into a local process, and going through it is also what makes the claim test the shipping path rather than a parallel one. Excluded from the discovery corpus accordingly and executed by the required floor's local-repo wet lane (v2.workflow.local_repo_wet_terminal local_repo_wet_schedule). Its builders are minted in their admitted homes (extdeps/git, extdeps/tools/findutils, extdeps/tools/chmod, extdeps/tools/chown) and run as built, never re-spelled by the witness. No network, no cargo, no remote host, no srv1, no GPU card, no systemd unit, no sudo, nothing outside a directory the fn created and removes."
 
 data excl_local_repo_wet_argv_execution_dissolve: DissolutionCondition = unbound_dissolution(description: "mock_response coverage lands for the CAPTURE ROUTE the witness uses -- run_shell_command_capture over LocalExec, and the shell.Exec.RunArgv host effect it reaches, plus shell.Mktemp.Dir -- at a strength SUFFICIENT FOR the observed-effect shape: stdout, stderr and exit code bound to the argv that produced them, so an argv the host could not exec refuses under the mock instead of replaying authored bytes. Then these fns re-enroll as ordinary hermetic discovery rows, drop off local_repo_wet_schedule, and this row deletes. Per-call canned responses do NOT discharge it: they decouple the effect from the argv, which is the exact defect this file was written to catch (this witness exists because argv-shape claims stayed green over commands that could not run -- the git env prefix, the -c gc.auto = 0 split, the unbalanced find group, the doubled {} +).")
@@ -445,18 +174,10 @@ data excl_local_repo_wet_browser_ready_label_dissolve: DissolutionCondition = un
 
 data excl_local_repo_wet_tempdir_write_reason: String = "real host-effect execution witness whose effect is a FILESYSTEM WRITE INTO A THROWAWAY TEMP DIRECTORY -- refused by the hermetic envelope (Filesystem.Write and shell.Mktemp.Dir have no mock_response), so excluded from the discovery corpus and executed by the required floor's local-repo wet lane. THIS IS A DISTINCT ADMITTED EFFECT FROM BOTH NEIGHBOURS AND IS NAMED RATHER THAN FOLDED INTO EITHER: it is not excl_local_repo_wet_reason's throwaway REPOSITORY property -- no repository is built and no git operation runs -- and it is not excl_local_repo_wet_host_probe_reason, which admits read-only probes that write NOTHING. What admits it to the same lane is the negative half those rows share: no network, no cargo, no remote host, no install media, and nothing outside a directory the witness created and removes. IT IS ENROLLED IN THE IDENTITY-GRAIN LANE DELIBERATELY rather than in the dark bin-wet class, because the whole purpose of the witness is that a wall which stops executing must REFUSE rather than read as covered -- enrolling a witness about silent absence somewhere it could be silently absent would reproduce its own subject."
 
-// Capture verification hashes the supplied bytes through stdin. The capture
-// reader may first read a committed file; neither route creates a directory.
 data excl_local_repo_wet_digest_stdin_reason: String = "real host-effect capture-verification witnesses reach extdeps.tools.sha256sum Sha256.DigestStdin through gunbc.host.memory_observation verify_memory_capture_content. DigestStdin has no mock_response, so hermetic execution refuses before a verdict. read_verified_memory_capture additionally reads committed artifact bytes through Filesystem.Read; neither route writes files or creates a temporary repository/directory. The required floor executes these identities through v2.workflow.local_repo_wet_terminal local_repo_wet_schedule and retains their DigestStdin route gaps in floor_route_gap_expectations."
 
 data excl_local_repo_wet_digest_stdin_dissolve: DissolutionCondition = unbound_dissolution(description: "hermetic response coverage for extdeps.tools.sha256sum Sha256.DigestStdin becomes sufficient to execute all enrolled capture-verification assertions through verify_memory_capture_content and read_verified_memory_capture, including known-answer, changed-content refusal, and committed-artifact replay controls. Verify those identities on the hermetic route, explicitly re-enroll them in discovery, and remove their LocalRepoWetLane exclusions, corresponding wet schedule entries and DigestStdin route gaps together; only then delete this reason/trigger. Mktemp.Dir, Filesystem.Write or git mock coverage alone cannot discharge this trigger.")
 
-// THE EFFECT THIS WITNESS ACTUALLY PERFORMS, named rather than borrowed. It is NOT
-// excl_local_repo_wet_tempdir_write_reason's effect: that reason says "no git operation runs", and
-// here the subject IS a git execution -- production's own capture route reaches git hash-object and
-// the staging install through compute_exec -> gunbc.WitnessBin.Run. Admitting this file under a
-// reason that denies the effect it exercises would make the roster's account of the lane false,
-// which is what the neighbour reasons insist on naming separately.
 data excl_output_capture_absence_wet_reason: String = "real host-effect execution witness: each row EXECUTES production's build-output capture route (gunbc.compute.work_provider_local compute_return_outputs) against a throwaway temp checkout on the runner's own host, so its effects are gunbc.WitnessBin.Run (git hash-object, and the staging install, both reached through production's own compute_exec -- not through a supplied pair or a mock), shell.Mktemp.DirWithTemplate, shell.Remove.RecursiveForce, and the Filesystem write/read/list verbs. None has a mock_response, so the hermetic envelope refuses before any verdict and the capture's absent-output refusal would go unexecuted; the local-repo wet lane executes it. EVERY WRITE ROOT THE ROUTE REACHES IS ENUMERATED IN THE WITNESS HEADER AND IS A CHILD OF THE DIRECTORY THE WITNESS CREATES AND REMOVES (the layout paths it derives are checked with starts_with against that root): the instance's own roots -- instance_root (hence layout.checkout/work_dir/target_dir through compute_root) and its materialization store, which is WitnessScratchRoot here rather than the fleet's /tmp/gunbc_compute_<frame> scratch -- are all children of the shell.Mktemp.Dir, and every row's Bool ANDs production_paths_stay_inside_root (each derived path is under that root, and the staging tree is not under materialization_store_frame_root_prefix) with root_lists_own_writes (a recursive listing of that root names the file the row wrote) and with the tree being removed and the host then answering not_found for it. The fleet frame-scratch population under /tmp/gunbc_compute_* is listed before and after the run and carried in the case record as REPORTED EVIDENCE for the PR body, per the manager's ruling; it is not an input to the Bool, because traffic in an unrelated /tmp path says nothing about where this run wrote. No network, no cargo, no remote host, no install media. It is ENROLLED AT IDENTITY GRAIN in the wet lane -- three rows: these claim rows, this exclusion row, and the v2.workflow.floor_route_gap expectations -- because a wet witness enrolled in only part of the triple is the incomplete-triple state chunk_21's header records as having blocked the merge queue, and because a control about silent absence must not itself be silently absent."
 
 data excl_output_capture_absence_wet_dissolve: DissolutionCondition = unbound_dissolution(description: "these identities re-enroll as ordinary hermetic discovery rows only when the hermetic route can execute production's capture path itself, which needs response coverage for gunbc.WitnessBin.Run (and for the staging install and the Filesystem write verbs) rather than for the step's inputs -- supplying readings at the step boundary is what the HERMETIC twin test.claim.compute.output_capture_absence_witness already does, and it is not a substitute: gunbc.design_argument::witness_one_interface's pairing obligation forbids supplied inputs removing the last execution of the real path. WHAT THE TRIGGER REQUIRES IS NOT A BETTER MOCK BUT THE SEED CAPABILITY THAT gunbc.hermetic_mock_fidelity NAMES IN A TYPED CARRIER: `fabricated_fact_next_trigger` says an arm may only answer as a function of the operation's declared inputs, and that capability does not exist yet -- `eval_mock_response` evaluates arms in an EMPTY environment, so an input-discriminating arm is unwritable in this seed. That is what keeps this trigger from firing on a witness's initiative: the only arm an author could add today is the unconditional kind the same module filed as a defect and had deleted on 2026-08-23 (`hermetic_mock_fidelity_rows`, `mock_arm_is_fabricating`), which fabricates the very success this witness exists to refuse. No operator ruling is needed to hold that, and none is claimed here: the module carries it. Until the capability lands, these rows stay in v2.workflow.local_repo_wet_terminal local_repo_wet_schedule, this exclusion row and the v2.workflow.floor_route_gap expectations land and leave TOGETHER, and removing one alone is the incomplete triple this row exists to prevent.")
@@ -1253,13 +974,6 @@ data witness_exclusion_frontier: List<WitnessExclusionRow> = [
     classification: LocalRepoWetLane,
     reason: excl_local_repo_wet_host_command_tree_pack_reason,
     dissolution: excl_local_repo_wet_host_command_tree_pack_dissolve},
-  // THE SIBLING: THE APPLY'S TWO GIT STEPS AND THE SPAWN'S ENTRY GRANT, RUN. Same route and the same
-  // reason -- but this one earns its exclusion on the operations it EXECUTES rather than the argv it
-  // builds: dashboard_apply_provision_op's posture and migration arms go through their production
-  // transport, belt_worker_git_entry_grant_readback is called as the spawn calls it, and the tree is
-  // graded afterwards by git and by find. It cannot join the hermetic corpus because those arms are real
-  // processes over a throwaway repository, and its row must not be deleted while the dry fold over the
-  // model's rows is the only other thing standing between a broken grant and a green build.
   WitnessExclusionRow {
     pattern: "worker_git_subtree_apply_spawn_wet_witness.dag",
     classification: LocalRepoWetLane,
@@ -1459,22 +1173,11 @@ data witness_exclusion_frontier: List<WitnessExclusionRow> = [
     reason: excl_local_repo_wet_reason,
     dissolution: excl_local_repo_wet_dissolve},
   WitnessExclusionRow {
-    // THE ATTEMPT REPORT'S OUTCOME WITNESSES (dispatched-claims-close-with-one-terminal-entry, stage 0 leaf 1).
-    // Each claim mktemp's a stage, writes an attempt's OWN records under a throwaway instance root through
-    // attempt_state_write_at, and asks the served attempt report what it reads -- so the verdict depends on
-    // Filesystem.Write and shell.Mktemp.Dir, neither of which has a mock_response: the hermetic route refuses
-    // before any verdict. Both members are on local_repo_wet_schedule, where a member that stops executing
-    // refuses at identity grain rather than reading as covered.
     pattern: "dispatch_attempt_report_outcome_witness.dag",
     classification: LocalRepoWetLane,
     reason: excl_local_repo_wet_tempdir_write_reason,
     dissolution: excl_local_repo_wet_tempdir_write_dissolve},
   WitnessExclusionRow {
-    // The same leaf at the route that serves the report: the claim lists the attempt branches with git in the
-    // instance's own repository and reads the attempt's OWN records under a throwaway instance root, so
-    // Filesystem.Write, shell.Mktemp.Dir and a real git run all decide the verdict -- the hermetic route
-    // refuses before any of them answers. On local_repo_wet_schedule, where a member that stops executing
-    // refuses at identity grain rather than reading as covered.
     pattern: "dispatch_attempt_report_surface_witness.dag",
     classification: LocalRepoWetLane,
     reason: excl_local_repo_wet_tempdir_write_reason,
@@ -1591,12 +1294,6 @@ fn witness_exclusion_row_is_substrate_long_lane(row: WitnessExclusionRow) -> Boo
   }
 }
 
-// ASKED OF THE CADENCE AUTHORITY, NOT RE-DECIDED HERE. The nine predicates around this one each
-// hand-match all ten arms, which is one comparison authored ten times over a coproduct whose own
-// module already answers it -- std.witness_admission.witness_consumer_cadence_eq. Adding an
-// eleventh instance of that shape would be the authored duplication gunbc.design_argument::minimize_redundancy names, so
-// this row asks the existing authority instead. Collapsing the other nine is the same edit and a
-// separate cut: they are consumed by filters this change does not touch.
 fn witness_exclusion_row_is_local_repo_wet_lane(row: WitnessExclusionRow) -> Bool {
   witness_consumer_cadence_eq(a: row.classification, b: LocalRepoWetLane)
 }
@@ -1750,41 +1447,6 @@ data witness_exclusion_single_authority_reconciliation_note: String = "Single-au
 
 data witness_admission_offline_note: String = "Phase 0(b) admission invariant (module-identity-storage-binding): operator-ruled OFFLINE exclusion substrings whose witness rows carry OfflineLocalRecipe consumers — documented local recipes in the paired exclusion notes (wet_integration_offline_note, enforcement_coverage_exclusion_note, accumulator_copy_roster_gate_exclusion_note, long_lane_exclusion_note). Dissolves when each row graduates to a scheduled CI consumer or deletes. STANDING, 2026-08-25: the recipes are now typed rows in gunbc.offline_local_recipe (four of the five policies; identity_captured_navigation deliberately owns none, its exclusion being deleted rather than repaired by gunbc#9206, and lever_a_local_receipt_witness's exclusion+recipe+note were deleted with their subject module in read-set convergence P0, gunbc.plans.read_set_convergence C3). The GRADUATION arm of the dissolution above currently names no destination -- no scheduled cadence has existed since the floor cut -- so the arm actioned per policy is either delete, or the typed carrier plus its declared defect roster, never a graduation nobody can perform."
 
-// THE 2026-07-11 FIXTURE-HOME RULING, KEPT AFTER ITS LAST POPULATION WENT AWAY: a control fixture
-// whose consumer is an explicit roster is excluded from tree-wide discovery at DIR grain, never at
-// file grain — a fixture that WANTS witness enrollment is mis-homed by definition, and a file-grain
-// exclusion invites the next control fixture to repeat the mistake. BOTH homes the ruling was
-// written for are now gone: floor_skip died with affected-set selection, and walk_plan_stage died
-// with the claim_executor plan/walk surface it was driven by (2026-08-26). This row therefore
-// carries a RULING and no rows, which is deliberate — the ruling is what the next control fixture
-// needs, and deleting it with its last specimen would make the next author rediscover it by
-// repeating the file-grain mistake. THE SUCCESSOR FIXTURE HOME IS GONE TOO:
-// src/v2/test/fixture/compile_clean_scope/ was deleted with its module
-// `gunbc.instruments.dag_compile_clean_scope` in read-set convergence P0
-// (gunbc.plans.read_set_convergence C3); while it existed it authored no test fn at all, so
-// discovery had nothing to admit and no exclusion row existed for it — which is the stronger
-// construction, since an exclusion
-// is a policy someone must maintain and an absent test fn is not writable into the corpus by
-// accident. Dissolves when a control fixture home authoring test fns exists again and needs a row,
-// or never.
-
-// Phase 0(b) quarantine probe cadence (module-identity-storage-binding): known-red frontier
-// witnesses that EXPECT RED on main — the falsifier probe batch's designed shape runs them
-// SelectionApplied; greening is a counted un-quarantine event (per-row dissolve_on on the
-// authority). Distinct from falsifier_self_host_wet (green-only SelfEmitted receipts). SINGLE
-// AUTHORITY (2026-08-03): the rows live at function grain in gunbc.explicit_witness_admission
-// explicit_witness_admissions and BOTH consumers derive from them — this roster is the falsifier
-// batch's projection, and v2.workflow.floor_discovery_producer drops exactly the same (entry,
-// function) pairs from per-PR discovery. The former shape was a dual representation: a
-// QuarantineProbeExpectRed WitnessExclusionRow removing the whole FILE plus a probe_red(entry, f)
-// row enrolling one FUNCTION, reconciled by a check instead of by construction. Those pattern rows
-// are deleted; a pattern row that re-states a quarantine is now refused by
-// witness_exclusion_row_well_formed. CADENCE STANDING (2026-08-19, dashboard node
-// adhoc-1eb1a9f9-ad9): 'runs them' describes the batch's designed ordering, not a currently running
-// schedule — falsifier.yml was deleted at 611fd02770/#8283 (2026-08-15), so nothing currently runs
-// this probe batch and witness_execution_standing_for_row derives DeclaredCadenceUnrealized for
-// QuarantineProbeExpectRed rows too (see falsifier_substrate_long_lane_note).
-
 fn known_red_probe_roster() -> List<ScheduleWitnessEntry> {
   concat(
     known_red_probe_corpus_roster(),
@@ -1804,21 +1466,6 @@ data bin_witness_wet_per_row_actions_log_observation_gap_note: String = "CLOSED 
 
 data falsifier_self_host_wet_note: String = "The nightly falsifier Wet follow-on batch (gunbc_falsifier_batches batch 2 in v2.workflow.ci_floor_plan): explicit ExecutionWitnessKind rows whose fns realize the emit->compile->run->equals-seed self-host behavioral receipt chain (cargo build, process execution, real gunbc emit) — too heavy and fidelity-sensitive for per-PR hermetic discovery. Gate-4 std/logic (self_host_logic_behavioral_witness.dag) is the inaugural template migrated out of bin_witness_wet_entries; compiler modules enroll via v2.compiler.self_host.wet_receipt_enrollment through a SelfHostWetReceiptBinding (green-only — never known-red); the frontier-row flip that formerly gated that enrollment is gone with the self-host frontier roster, and the term it fed was already empty when it was deleted (wet_enrollment_roster_term_deleted_note), so the lane ran on template entries alone before and after. This DESCRIBES the batch's designed shape and ordering (SelectionApplied after the hermetic affected-set falsifier sweep), not a currently running schedule: falsifier.yml, the workflow that invoked claim_executor's batch plan, was deleted at 611fd02770/#8283 (2026-08-15), so nothing currently runs this batch (CADENCE STANDING, 2026-08-19, dashboard node adhoc-1eb1a9f9-ad9 — see falsifier_substrate_long_lane_note). Local recipe: gunbc test //test/claim/<package>:<fn> ... --wet. Dissolve-on: per-module self-host receipts graduate to continuous CI only when the emit-on-demand / self-host cutover lane proves each module's receipt is cheap enough for per-PR admission — until then this lane has no scheduled consumer."
 
-// The R1 dark-lane status note JOINS two authorities — this module's waiting-pattern
-// projection and v2.compiler.self_host.wet_receipt_enrollment's cadence/enrollment facts —
-// so it belongs with the consumer that already reaches both, not here. Homing it here cost
-// this module an import of v2.compiler.self_host.wet_receipt_enrollment, and because
-// gunbc.ci.ci_spec imports this module and nearly every witness entry imports ci_spec, that
-// single edge pulled the self_host subtree (and v2.lens.module_graph through it) into the
-// import closure of ~63 additional witness entries. Two live-read carrier homes sit in that
-// subtree, and affected-set selection's axis (iv)
-// (runtime_data_dependency_touched_via_carrier_closure) treats "closure reaches a carrier
-// home, and any path is touched" as a hit — so those entries stopped being skippable on
-// EVERY diff. Measured: *_test.dag entries reaching a carrier home went 144/1200 to
-// 210/1219, and the selection control's cross-entry specimen
-// (affected_set_floor_runner_test.dag) became permanently unskippable, which is what took
-// the scheduled falsifier dark at its build gate.
-
 fn bin_wet(entry: String, f: String) -> ScheduleWitnessEntry {
   ScheduleWitnessEntry { entry: entry, function: f, kind: ExecutionWitnessKind }
 }
@@ -1826,19 +1473,6 @@ fn bin_wet(entry: String, f: String) -> ScheduleWitnessEntry {
 data spark_verify_wrapper_local_wet_enrolment_note: String = "A NOTE STOOD HERE CLAIMING THE WET VERIFY CONTRACT WAS UNWRITABLE, AND IT WAS FALSE. It read three constructors -- TransportScript, cli_surface_of_literal_words and ArgvCommand -- concluded that every route from rendered text to a running process is closed to a witness, and justified DELETING the file that tried. Two of those three readings were correct about their own wall. The conclusion drawn from them was not.\n\nTHE ADMITTED ROUTE EXISTS AND WAS SIMPLY NOT FOUND. extdeps.posix.sh_invocation.posix_sh_program_command appears in argv_command's own admit_callers list, and gunbc.command_runner.run_shell_command_observe appears in cli_surface_of_literal_words'. Composing those two is a witness driving PRODUCTION BUILDERS, which is precisely what the walls require: they forbid MINTING an argv, never running one that an admitted builder produced. The deleted file's actual defect was that it minted its own; the remedy was composition, not abandonment.\n\nAND THE SUBJECT IS THE BUILDER'S INTENDED CASE. posix_sh_program_command's annotation refuses a caller spelling one program's argv inside a string; what this contract tests is a genuine shell PROGRAM BODY -- `cmd; rc=$?; if [ $rc -eq 0 ]; then echo OK; else echo FAILED; fi; exit $rc`. The previous deletion was argued from the wall's purpose, and the purpose points the other way.\n\nWHY THIS MATTERS BEYOND ONE FILE: the false note recorded an IMPOSSIBILITY on a carrier. A wrong value is caught the first time it is used; a wrong impossibility is never used at all, and every later reader inherits it as settled. It sat beside a correct observation -- that bin_witness_wet_entries has had no executing consumer since 2026-08-15 -- which made the whole row read as established.\n\nCURRENT STANDING: the contract is locally executable through an admitted production bridge and is enrolled in the LocalRepoWetLane schedule, whose cadence executes and produces candidate-bound terminals. What was missing was enrolment and composition, never substrate capability."
 
 data v1_claim_scoped_witness_batch_deleted_note: String = "THE SCOPED WITNESS BATCH IS DELETED (2026-08-15), and with it the only ScopedWitnessBatch instance that ever existed. It ran five file-grain v1 claim entries under a dag plus src/v1 source-root envelope, in a sequential child worker, so the v1 compiler closure could be resolved without widening witness_layer_roots for everything else.\n\nWHY IT COULD NOT SURVIVE AFFECTED-SET SELECTION. It was the last SelectionApplied consumer on the required path, and its 720-second clamp was derived (PR #8259) from a measured 565-second wall on the assumption that unrelated PRs skip it. With selection deleted the two available readings were both wrong: run it every PR and the required floor grows by roughly nine minutes under a clamp basis that no longer describes it, or keep a selection mechanism alive for one batch. Its cost was also never really the witnesses — the same receipt measured about 390 seconds of closure materialization before the first witness line and about 30 seconds of witness evaluation, so it was paying a whole second subject preparation to check thirty rows.\n\nWHAT THIS NARROWS, stated rather than implied: the entries under src/v1/tests/claim have NO executing consumer. They are not covered by ordinary discovery, whose roots are dag plus src/v2. Their generated stage0 emissions still compile into the seed crate, which is not execution. This is a real loss of coverage over v1 parser and namespace-binding behavior, taken deliberately as part of deleting the floor rather than discovered later, and it is NOT backstopped by any cadence — the cadence lane those rows might have moved to was refused for the same reason the per-PR slot was: a second subject envelope is the defect, not the schedule it runs on.\n\nRESTORATION: one prepared subject spanning dag, src/v1 and src/v2, at which point a separate envelope, a separate worker, a separate clamp and a separate receipt family all stop existing and these rows are ordinary discovery."
-
-// `witness_fold_src_v1_coverage_gap_note` STOOD HERE UNTIL 2026-09-02 AND IS RETIRED, NOT LOST.
-// It was a String declaring that the required witness fold does not reach src/v1 -- the fact
-// `non_executing_witness_module_prefixes` above now owns as data. Leaving both would be one meaning with two
-// names, which gunbc.design_argument::single_authority forbids, and the String was the half no mechanism could read: a gate arm
-// needed this fact and had to be told to stop rather than infer it. The measurement it carried
-// (116 `test fn` declarations across 15 files under src/v1/tests/claim, at declaration) is a
-// dated observation rather than a live figure and is not re-asserted here; the roster names the
-// namespace, and the population is whatever the tree currently holds under it. Its irreducible
-// rationale -- why the one-token --source-root fix was refused -- is preserved at the roster.
-// The two notes that cite this name in their own prose, v1_dead_witness_tree_triage_receipt and
-// v1_claim_scoped_witness_batch_deleted_note, still read correctly: they cite what it SAID, and
-// what it said is now declared above.
 
 data v1_dead_witness_tree_triage_receipt: String = "DISCHARGES witness_fold_src_v1_coverage_gap_note's routed-elsewhere per-file disposition proposal (dashboard node adhoc-9b80ec49-d63, session zesty-newt-828, 2026-08-18/19). COUNT CORRECTION: that note measured 116 test fn declarations across 15 files at 2026-08-15 declaration time; by the time this triage read the tree the population was 17 files (12 disposed directly in this receipt, plus 5 files — checkpoint_identity_keying_witness.dag, occurrence_binding_parser_walk_witness_test.dag, occurrence_identity_debt_receipt_test.dag, pattern_binder_declaration_node_test.dag, v1_match_pattern_identity_test.dag — dispositioned by a concurrent batch and not re-narrated here; ATTRIBUTION, confirmed against git show --stat 11113ac9e9: all 17 files, including these 5, were deleted in that ONE commit, one author (Brian Searls), on this same branch session/zesty-newt-828 — there is no separate sibling dashboard session to attribute for PR purposes, 'concurrent' here means a parallel work stream inside this session, not a different session's contribution; checkpoint_identity_keying_witness.dag alone is carved out to stern-fox-619's own PR per the binding scope exclusion, unaffected by this attribution). The 15-vs-17 gap is branch drift between 2026-08-15 and the triage read, not a miscount of either measurement.\n\nDISPOSITION, MIGRATED (relocated to dag/test/claim, rewritten onto emit-check rows, running under ordinary discovery — source roots dag + src/v2, no v1 import): dag_parse_continuation_operator_witness.dag -> dag/test/claim/dag_parse_continuation_operator_witness.dag (8 of 9 tests migrated black-box; w_dual_role_exclusion_intersection_is_singleton_minus retired in-file, pure operator-table introspection with no compile-observable surface, its protected family covered black-box by the comparison-family test beside it). required_expr_newline_continuation_test.dag -> dag/test/claim/required_expr_newline_continuation_witness.dag (all 8 tests migrated 1:1, 5 parse-clean + 3 refuses-to-compile each paired against a proven-clean sibling). ordinary_frontend_observation_test.dag -> dag/test/claim/frontend_literal_and_compile_witness.dag (2 pure interpreter-literal tests moved unchanged, no v1 import ever needed; 2 compile-observation tests converted to emit-check clean/broken-subject pairs, now carried as fixture compile rows). caret_parse_smoke_test.dag -> dag/test/claim/caret_syntax_witness.dag (3 black-box compile/emit-substring tests migrated; 7 white-box tokenizer/parser-internals tests retired in-file, no compile-observable equivalent). v1_annotation_target_emission_test.dag -> dag/test/claim/annotation_erasure_emission_witness.dag (the D-C property 4 erasure claim plus a non-vacuity control, both via fixture compile row includes/excludes on emitted Rust text; not a byte-identical replay of the 2026-08-05 host-execution diff receipt, which stands as separate historical evidence).\n\nDISPOSITION, RETIRED (white-box, no compile-observable proxy for the same claim; deleted with this receipt as the record): v1_annotation_binding_test.dag, v1_annotation_capture_test.dag, v1_annotation_round_trip_test.dag, v1_annotation_erasure_test.dag — all four inspect v1-internal occurrence-identity/annotation-graph/span-provenance/node-fingerprint state directly (std.occurrence_identity, v1.compiler.annotation_bind, dag_node_surface_fingerprint) that has no representation in emitted Rust text; per gunbc.design_argument::source_annotations, annotation capture/erasure is disjoint from semantic occurrence identity by construction, so these are facts about the FRONTEND's internal bookkeeping, not about a compiled program, and cannot be reduced to a fixture-row compile assertion without inventing a second v1-internal-state-reading surface this triage was not chartered to build. v1_annotation_erasure_test.dag's own erasure claim (prose does not leak into emitted output) is separately and already covered black-box by the migrated annotation_erasure_emission_witness.dag above — that file migrates v1_annotation_target_emission_test.dag, a distinct source, not this one; naming this precisely to avoid the false impression that this exact file was migrated rather than retired. v1_complexity_eviction_hazard_test.dag — retired with a live-defect note, not a clean retirement, structured as an explicit gunbc.design_argument::guarantee_ladder (no silent regression) declared bounded rung-drop rather than left as prose implying it: it documents a real fail-open in v1.compiler.complexity's evict_summary/lookup_summary (a gunbc.design_argument::fail_closed absorbing-fallback shape) that is orthogonal to emitted-Rust text and therefore not compile-observable, and the defect itself remains live and unfixed by this retirement. PREVIOUS RUNG: mechanically preventable — before v1_claim_scoped_witness_batch was deleted (2026-08-15), this file's assertions executed and would have caught a regression in the eviction fail-open shape. TEMPORARY RUNG: mitigatable — the fail-open itself is unrepaired, so this class sits at the floor rung gunbc.design_argument::fail_closed names for an absorbing fallback (a typed, located, counted diagnostic is owed but not yet built); this retirement removes only the dead witness, it does not climb or lower the underlying defect's own rung. REASON: the witness's sole execution path (v1_claim_scoped_witness_batch) is gone and RESTORE (widening the required floor to admit src/v1) was measured and ruled out repo-wide in this same triage. RE-MEASURED 2026-08-19 (gunbc#8520, CI run 32219326621): the stall does NOT reproduce -- preparation completes in ~9 minutes and refuses with 532 typed located diagnostics, none of them in src/v1. The ruling stands on a different cause (twelve last-segment module collisions between src/v1 and src/v2 breaking bare cross-module references that resolve only by pool coincidence), and the trigger is namespace-only resolution rather than any floor speedup. The single corrected measurement lives in v1_dead_witness_tree_triage_receipt_remainder; this row cites it rather than restating it. RESTORATION TRIGGER: a v1-compiler-local cargo test (v1 is semantics-frozen with active maintenance per gunbc.v1.v1_maintenance_standing, and a local Rust-side regression test is an admitted maintenance-class change under that standing, unlike widening the required floor's source roots) — or, separately and preferably, root-causing the fail-open itself into a typed refusal per gunbc.design_argument::fail_closed, which would obsolete this witness's assertions rather than merely restore them. namespace_reference_derived_closure_production_admissions_witness_test.dag — retired: white-box, matched ReferenceBindingObservation variant shapes directly rather than compile outcomes; its own fixtures were already documented in-file as illustrative-only and not satisfying the namespace-structural-observations closing contract (see below).\n\nOUT OF SCOPE, NOT A WITNESS, LEFT IN PLACE: src/v1/gunbc/namespace_reference_derived_closure_production_observations.dag is a v1 PRODUCTION module (four ReferenceBindingObservation producers for the namespace-reference-derived-closure clauses a-d), not a test file, so it is outside this triage's 17-file population. Its only historical test consumer was the retired namespace_reference_derived_closure_production_admissions_witness_test.dag above, so it currently has zero executing consumers and zero test coverage — but it is not dead code: gunbc.roadmap.roadmap_authority's namespace_reference_derived_closure_execution_contract (an open WorkItemExecutionContract, enrolled QuarantineProbeExpectRed) names 'the gated node' supplying production observations for clauses a-d as the precondition for that contract to green, and this module's namespace_structural_binding_observations_a_through_d export is the designated future producer for exactly that seam. Retiring it would delete a still-claimed future authority, not dead scaffolding; it is left in place with this receipt recording its coverage gap rather than silently carrying it.\n\nRECEIPT COMPLETENESS: undispositioned files = 0 among the 12 handled directly here; retired files' evidence is deleted with them (no discriminating claim survives that a compile-observable check could re-prove); migrated files' evidence is the new dag/test/claim files enumerated above, executing under ordinary per-PR discovery. witness_fold_src_v1_coverage_gap_note's dissolve-on ('the boundary decision on these 15 files... RELOCATION into the dag test root rather than widening the root set') is satisfied by this receipt for the population it could reach; that note is retained rather than deleted because it is still the correct historical account of why the gap existed and how the fold's subject is bounded, and because the 5-file concurrent-batch population is disposed under a separate session-local record this row does not restate."
 
@@ -1916,7 +1550,6 @@ data bin_witness_wet_entries: List<ScheduleWitnessEntry> = [
   bin_wet(entry: "dag/test/claim/namespace_structural_root_exposure_generated_witness.dag", f: "namespace_structural_root_exposure_generated_witness_holds"),
   bin_wet(entry: "dag/test/claim/roadmap/roadmap_belt_actuate_witness.dag", f: ""),
   bin_wet(entry: "dag/test/claim/typed_witness_invocation.dag", f: "typed_gunbc_cli_run_claim_holds"),
-  bin_wet(entry: "dag/test/claim/typed_witness_invocation.dag", f: "typed_claim_batch_pooled_argv_shape_holds"),
   bin_wet(entry: "dag/test/claim/typed_witness_invocation.dag", f: "typed_claim_batch_pooled_run_red_control_holds"),
   bin_wet(entry: "dag/test/claim/typed_witness_invocation.dag", f: "typed_claim_executor_verify_build_artifacts_red_control_holds"),
   bin_wet(entry: "dag/test/claim/v1_dag_parse_witness.dag", f: "v1_dag_parse_witnesses"),
@@ -1968,21 +1601,6 @@ data bin_witness_wet_entries: List<ScheduleWitnessEntry> = [
 ]
 
 data bin_witness_wet_per_row_wall_budget_seconds: Int = 60
-
-// Short/quick-witness discipline for the per-PR wet batch (CI floor endgame D6, operator ruling
-// 2026-07-23): per-PR CI is short/quick witnesses, and a bin-execution row's subprocess wall is
-// invisible to the fast-lane 5-second EVAL deadline by construction (the deadline counts
-// interpreter CPU; child-process wall is host-effect time), so the bin lane carries its own per-row
-// wall budget — this datum. A row whose MEASURED wall exceeds it re-homes to the falsifier wet
-// cadence as a typed frontier row (falsifier_rehomed_bin_wet_rows below, reason + dissolve_on per
-// row), keeping the remaining rows as the per-PR smoke subset so plumbing-diff PRs retain a
-// discriminating signal. Classification basis: run 30009199696's per-row cost table (the 54-row
-// pool's 561s eval was 94 percent three rows: floor_skip_discovery 289s, cross_shard_seam live-tree
-// 183s, dag_compile_clean_perturb 53s — the third is under budget and stays). Enforcement layering:
-// this datum is the classification rule applied at review; the EXECUTABLE wall against silent
-// regrowth is the batch clamp (gunbc.ci.ci_floor_batch gunbc_ci_floor_batch_clamp_params — a new heavy row
-// grows the wet batch's unit count and can blow its derived clamp, reding with a typed refusal), so
-// an over-budget enrollment cannot ride silently even if review misses it.
 
 type RehomedBinWetRow {
   entry: String
@@ -2078,23 +1696,6 @@ data falsifier_rehomed_bin_wet_rows: List<RehomedBinWetRow> = [
   }
 ]
 
-// THE TYPED FRONTIER FOR COMMIT-ROSTER ROWS THAT RODE FalsifierCadenceJob, and it is a list beside
-// falsifier_rehomed_bin_wet_rows rather than additions to it because that list is specifically the
-// bin_witness_wet per-row-budget overflow (falsifier_cadence_surface_note, before its correction,
-// said exactly this) -- mixing the two would give one name two meanings (gunbc.design_argument::single_authority). The row shape is
-// shared on purpose: reason plus dissolution is what a re-home owes, whatever it was re-homed from.
-//
-// WHY THESE ROWS LEFT gunbc.commit_workflow commit_gate_roster (falsifier-surface leaf, node
-// adhoc-cea8e60d-505): FalsifierCadenceJob stopped being an executing surface, and a row enrolled
-// only on it is a bare de-enrollment. None of the five functions is returned to
-// GithubActionsCiJob here: that would re-open the batch-4 over-budget that re-homed them (batch-4 clamp
-// FLOOR-BATCH-OVER-BUDGET, run 30148859947), so they are carried here, typed, until an executor
-// exists. Walls: witness_row_cost_basis.tsv records 12481ms (wall, run 30550328673, srv_fleet_arm64)
-// for witness_parse_binding_fidelity_distinct_identifiers_holds, over the five-second per-PR
-// budget, which is the measured reason that row stays out of the floor; the bind/loop census rows
-// have no recorded reading there, so none is claimed for them.
-// The two frontier_probe rows that also rode the commit roster were the SAME identities already in
-// falsifier_rehomed_bin_wet_rows (a duplicate enrolment); they stay there and appear once.
 data falsifier_rehomed_roster_rows: List<RehomedBinWetRow> = [
   RehomedBinWetRow {
     entry: "src/v2/test/claim/execution/long/bind_eval_by_execution.dag",
@@ -2380,56 +1981,12 @@ fn falsifier_substrate_long_lane_entries() -> List<ScheduleWitnessEntry> {
   })
 }
 
-// Batch 6 roster derivation: legacy falsifier_substrate_long_lane_rows plus
-// explicit_witness_admission_substrate_long_lane_roster, identity-joined
-// (witness_long_eval_budget_union_in) — this is the exact-identity bounded population
-// falsifier_substrate_long_lane_note's CADENCE STANDING paragraph cites, not a currently-executing
-// schedule (falsifier.yml, batch 6's sole invoker, was deleted at 611fd02770/#8283).
-// Declared-long-budget admission rows join here without joining falsifier_substrate_long_lane_rows
-// — falsifier_substrate_long_lane_entries stays the legacy roster only so
-// declared_long_budget_reaches_the_ceiling_roster_without_the_batch_roster can refuse dual
-// enrollment.
-
 fn falsifier_substrate_long_lane_batch_schedule_entries() -> List<ScheduleWitnessEntry> {
   witness_long_eval_budget_union_in(
     batch: falsifier_substrate_long_lane_entries(),
     declared: explicit_witness_admission_substrate_long_lane_roster()
   )
 }
-
-// THE SCHEDULER'S CEILING CONDITION, and it is deliberately NOT the long-lane batch roster. Two
-// different questions were answered by one list until 2026-08-06: WHICH BATCH RUNS THIS
-// (falsifier_substrate_long_lane_rows above, batch 6) and HOW MUCH EVAL TIME THIS WITNESS NEEDS.
-// Because claim_executor armed the 180s ceiling only where a batch's explicit entries intersected
-// the batch roster, the second answer could only be obtained by joining the first — so an expensive
-// KNOWN-RED root had to occur twice in the schedule, once for its polarity and once for its budget,
-// and the second occurrence sat on a batch that expects green and paged the operator for a witness
-// that is red by design (gunbc#7737). This union is the separation: batch membership still routes
-// execution, gunbc.explicit_witness_admission witness_long_eval_budget_roster sizes the ceiling
-// from each row's OWN declared budget, and a witness needs no second batch to be given the time it
-// requires. The residual — declared by neither — keeps the fast lane, so an undeclared lane reds
-// loudly at 5s rather than running unbounded (gunbc.design_argument::fail_closed, the arm narrows). LANE GRANULARITY, AND WHY
-// THE KNOWN-RED LANE IS NO LONGER WIDENED BY IT (operator ruling, 2026-08-06): claim_executor
-// scopes a ceiling to a BATCH, so a mixed batch holding one declared-long row runs every sibling at
-// the long ceiling. The first shape of this change disclosed that widening and kept it; the
-// correction removes it where it was introduced, by partitioning the known-red probe lane into two
-// budget-homogeneous batches derived from the declared budget (gunbc.explicit_witness_admission
-// known_red_probe_budget_partition_note). Each batch therefore arms exactly the ceiling its own
-// rows declared. The residual widening is the pre-existing substrate long-lane batch, unchanged by
-// this lane and narrowing on the same trigger. IT IS AN IDENTITY SET, NOT A CONCATENATION (review,
-// 2026-08-06): a witness reaching the ceiling through BOTH inputs — on the long-lane batch roster
-// and also declaring SubstrateLongLaneEvalBudget on its admission row — is a legitimate and
-// expected state during the migration, and a bare concat would list it twice. Membership joins on
-// schedule_witness_entry_eq (entry, function, kind), the same identity grain the
-// schedule-multiplicity wall uses, never a bare name. The fold is exposed as
-// witness_long_eval_budget_union_in so a witness can plant the overlap the live inputs do not
-// currently exhibit; a control that can only observe today's disjoint population proves nothing
-// about the join. A duplicate here would not change which ceiling is armed, since the executor only
-// asks whether the batch INTERSECTS this roster, but it would corrupt every count taken over it —
-// including the witness that asserts a declared-budget row needs no second batch. Dissolve-on:
-// per-witness declared cost envelopes replace the blanket lane ceiling, the same trigger
-// long_lane_exclusion_note names; then this union collapses to the declared-budget roster alone and
-// each row is bounded by its own declaration.
 
 fn witness_long_eval_budget_union_in(
   batch: List<ScheduleWitnessEntry>,

@@ -49,8 +49,6 @@ fn with_scratch(scenario: fn(FilePath) -> Bool) -> Bool {
   dir.success && observed && cleaned.success
 }
 
-// THE SOURCE IS THE REPOSITORY'S OWN GIT DIRECTORY, and the candidate is a commit made on a linked worktree of
-// it -- the shape an attempt's commit has in the instance's declared repository.
 fn source_git_dir(source: FilePath) -> NonEmptyStr {
   concat(source as String, "/.git") as NonEmptyStr
 }
@@ -139,8 +137,6 @@ test fn refused_push_to_a_missing_remote_shreds_by_real_execution() -> Bool {
   })
 }
 
-// A declared source that is not a repository refuses at the fetch, and the mirror holds nothing. RED if staging
-// reports a candidate it could not fetch.
 test fn a_declared_source_that_is_not_a_repository_refuses_by_real_execution() -> Bool {
   with_scratch(scenario: fn(scratch) {
     let empty = scratch_child(root: scratch, name: "empty")

@@ -30,20 +30,15 @@ fn refuses(d: UpsertDecision<CadRuntimeSpec>) -> Bool {
   }
 }
 
-// POSITIVE CONTROL: an absent environment is built.
 test fn w_an_absent_environment_is_built() -> Bool {
   applies(d: decide(r: CadEnvironmentAbsent))
 }
 
-// RED: a wrong or unpublished environment is refused and never rebuilt in place; an unreadable
-// state refuses rather than being read as absent.
 test fn w_a_wrong_or_unreadable_environment_is_not_touched() -> Bool {
   refuses(d: decide(r: CadEnvironmentWrong { reason: "never published" }))
     && refuses(d: decide(r: CadEnvironmentUnreadable { reason: "cannot list" }))
 }
 
-// The solver is acquired by its pinned digest, staged beside its install path, from its one
-// published URL.
 test fn w_micromamba_is_acquired_by_its_pinned_digest() -> Bool {
   let s = micromamba_subject(tree: host_state_tree(), spec: cad_runtime_spec)
   let keyed = match s.key {

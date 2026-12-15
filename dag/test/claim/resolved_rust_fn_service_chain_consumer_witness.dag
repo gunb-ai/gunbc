@@ -13,36 +13,11 @@ import gunbc.instruments.multi_module_compile_fixture {
   row_resolved_rust_fn_lacking,
   selector_all_rows,
   cmp_eq,
-  rows_all
+  rows_all,
+  measure_occurrences
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-// REAL CONSUMER OF THE PROJECTION, ON THE RUNNER ROUTE (gunbc.design_argument::consumption third
-// leg). The instrument's own present/absent pair only self-tests the carrier. This file asserts a
-// fact a product lane actually needs at REGISTRY grain: after service-effect propagation, the TOP of
-// a call chain's ItemInfo carries the leaf service parameter name (service_var_name of setsw.Probe →
-// setsw_probe). It does NOT prove that emit_func_params wrote that name into the artifact — that
-// join is the instrument's declared next-rung trigger; #10688's deep-chain discriminator after
-// merge is the propagation-depth claim on top of this grain. Formerly this file drove the seed
-// `compile_fixture` / `resolved_rust_fn_lookup`; the projection is now the route's
-// `row_resolved_rust_fn_containing` / `row_resolved_rust_fn_lacking`, read from the SAME host outcome the positive control reads (ONE compile,
-// no second fold) — gunbc.plans.interpreter_back_doors layer 2.
-//
-// WHY DEPTH 3, NOT DEEPER. On main, expand_transitive_services runs under a FIXED FIVE-pass
-// budget and walks one hop per pass. A chain deeper than that budget stops mid-propagation and
-// callers above the cut lack the service name in the registry (and therefore in this projection).
-// Depth 3 is comfortably inside five, so this witness stays green on main and RED only if the
-// projection lies about the registry. Do NOT deepen this fixture to "test more hops": that
-// couples this instrument PR to the propagation repair and hands a reviewer a red that belongs
-// to #10688. Quiet-moth-632 takes the deep chain after this merges.
-//
-// DISCRIMINATING PAIR. Both fixtures compile clean. The service chain puts setsw_probe on f0's
-// registry row; the no-service sibling does not. A projection that always answers present fails
-// the sibling; one that always answers absent fails the chain. That is the consumer's own RED,
-// independent of the instrument self-test. Each projection uses the CONTAINMENT arm — membership of
-// the single named service parameter — so an incidental parameter change cannot flip the verdict;
-// the comparison prints the observed parameter list and whether it contained the named service param.
 
 data shallow_service_chain_source: String = "module setsw.chain\nservice setsw.Probe \{\n  operation Ping \{\n    input \{ tag: String \}\n    output \{ line: String from \"stdout\" \}\n    readonly\n    transport shell \{ argv: [\"echo\", \"\{tag\}\"] \}\n    exit \{\n      0 => Unit\n    \}\n  \}\n\}\nfn f0(tag: String) -> String \{ f1(tag: tag) \}\nfn f1(tag: String) -> String \{ f2(tag: tag) \}\nfn f2(tag: String) -> String \{ setsw.Probe.Ping(tag: tag).line \}\n"
 data no_service_sibling_source: String = "module setsw.chain\nfn f0(tag: String) -> String \{ f1(tag: tag) \}\nfn f1(tag: String) -> String \{ f2(tag: tag) \}\nfn f2(tag: String) -> String \{ tag \}\n"
@@ -50,11 +25,6 @@ data cross_module_top_source: String = "module setsw.top\nimport setsw.mid \{ f1
 data cross_module_mid_source: String = "module setsw.mid\nimport setsw.leaf \{ f2 \}\nfn f1(tag: String) -> String \{ f2(tag: tag) \}\n"
 data cross_module_leaf_source: String = "module setsw.leaf\nservice setsw.Probe \{\n  operation Ping \{\n    input \{ tag: String \}\n    output \{ line: String from \"stdout\" \}\n    readonly\n    transport shell \{ argv: [\"echo\", \"\{tag\}\"] \}\n    exit \{\n      0 => Unit\n    \}\n  \}\n\}\nfn f2(tag: String) -> String \{ setsw.Probe.Ping(tag: tag).line \}\n"
 data cross_module_no_service_leaf_source: String = "module setsw.leaf\nfn f2(tag: String) -> String \{ tag \}\n"
-// HERMETIC manifests: caller-authored, no corpus roots. Single-module fixtures (setsw.chain) use a
-// one-entry manifest; the cross-module discriminators use a three-module manifest. ALL go through
-// `manifest_fixture` (the hermetic host fold that renders every module and holds the emission facts
-// the positive control needs), declared — NOT routed by module count (a single-module hermetic
-// fixture must not take the measure-armed render-nothing live fold).
 fn shallow_chain_manifest() -> RunnerFixtureManifest {
   manifest_fixture([inline_fixture_module_at("setsw/chain.dag", shallow_service_chain_source)], "setsw/chain.dag")
 }
@@ -85,52 +55,34 @@ fn cross_module_no_service_manifest() -> RunnerFixtureManifest {
   )
 }
 
-// THE ORACLE IS PRESERVED EXACTLY in every claim below: the originals asserted
-// `resolved_rust_fn_has_parameter(sig, "setsw_probe")` / its negation — membership of ONE named
-// parameter — so each uses the CONTAINMENT projection row (`row_resolved_rust_fn_containing` /
-// `_lacking`), which pins only that membership, NOT the whole ordered list. Pinning the whole list
-// would make these change detectors that flip when an unrelated emitter change touches an incidental
-// parameter while the service-propagation property still holds. The positive control
-// (row_completed_emission + row_count over the whole census == 0) reproduces the original
-// `compiles_clean` (completed, count(rows)==0, count(files)>0, module_count>0) without adding a pin.
-
-// GREEN: depth-3 service chain compiles and f0 carries the propagated service parameter.
 test fn shallow_service_chain_f0_carries_leaf_service_parameter() -> CompileFixtureRow {
   rows_all(rows: [
     row_completed_emission(shallow_chain_manifest()),
-    row_count(shallow_chain_manifest(), selector_all_rows(), cmp_eq(), 0),
+    row_count(shallow_chain_manifest(), selector_all_rows(), cmp_eq(), 0, measure: measure_occurrences()),
     row_resolved_rust_fn_containing(shallow_chain_manifest(), "setsw.chain", "f0", "setsw_probe"),
   ])
 }
 
-// RED CONTROL: identical call shape with no service. f0 must NOT report setsw_probe. Fail-closed: a
-// missing f0 row is the typed ProjectionDeclarationAbsent, never a held "lacks" row. If this greens
-// while the chain arm is green, the projection has stopped discriminating service params.
 test fn no_service_sibling_f0_lacks_service_parameter() -> CompileFixtureRow {
   rows_all(rows: [
     row_completed_emission(no_service_sibling_manifest()),
-    row_count(no_service_sibling_manifest(), selector_all_rows(), cmp_eq(), 0),
+    row_count(no_service_sibling_manifest(), selector_all_rows(), cmp_eq(), 0, measure: measure_occurrences()),
     row_resolved_rust_fn_lacking(no_service_sibling_manifest(), "setsw.chain", "f0", "setsw_probe"),
   ])
 }
 
-// GREEN: the service parameter crosses two module boundaries and reaches the top row. This is the
-// cross-module discriminator (gunbc#10688): f0's service parameter can only arrive by transitive
-// expansion across two module boundaries, so a reader taking the LOCAL row answers ABSENT here.
 test fn cross_module_service_chain_top_carries_leaf_service_parameter() -> CompileFixtureRow {
   rows_all(rows: [
     row_completed_emission(cross_module_chain_manifest()),
-    row_count(cross_module_chain_manifest(), selector_all_rows(), cmp_eq(), 0),
+    row_count(cross_module_chain_manifest(), selector_all_rows(), cmp_eq(), 0, measure: measure_occurrences()),
     row_resolved_rust_fn_containing(cross_module_chain_manifest(), "setsw.top", "f0", "setsw_probe"),
   ])
 }
 
-// RED CONTROL: identical module shape and identical call graph, service removed at the leaf. f0 must
-// NOT report setsw_probe; fail-closed on a missing row.
 test fn cross_module_no_service_sibling_top_lacks_service_parameter() -> CompileFixtureRow {
   rows_all(rows: [
     row_completed_emission(cross_module_no_service_manifest()),
-    row_count(cross_module_no_service_manifest(), selector_all_rows(), cmp_eq(), 0),
+    row_count(cross_module_no_service_manifest(), selector_all_rows(), cmp_eq(), 0, measure: measure_occurrences()),
     row_resolved_rust_fn_lacking(cross_module_no_service_manifest(), "setsw.top", "f0", "setsw_probe"),
   ])
 }

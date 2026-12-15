@@ -32,19 +32,6 @@ import v2.compiler.occurrence_resolution_census {
 import v2.std.diagnostic { Accepted, None, Rejected }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-// THE KERNEL ARMS, HERMETIC (roadmap node names-bind-to-the-unique-declaration, red_control: "a
-// bare head no lexical binder answers refuses as unbound, never falls to a table"). Two small
-// modules, no heavier than std.types and std.algebra: ambient_binding_kernel_fixture spells only
-// kernel-admitted bare heads (Int, Bool, False, literals, an operator) -- names the deleted
-// AmbientKernelTypeSpelling / AmbientKernelCanonicalSymbol arms once answered; nothing imported
-// here can deliver a table row, so any table answer would have no delivery route. The companion
-// ambient_binding_kernel_red carries one fabricated head no binder answers and no kernel admits.
-// THE READER IS THE SAME PRODUCTION JUDGMENT as the native-seven reading (v2.compiler.source_root_eval
-// native_census_module_inference over the demand-acquired closure), just at hermetic scale: the
-// fixture must resolve, NO census row of it may carry an ambient label (with an arm standing it
-// does -- that is the RED of this control), and the red head must refuse as the typed unbound-symbol
-// refusal in both regimes.
-
 data fixture_module: String = "test.claim.ambient_binding_kernel_fixture"
 
 data red_module: String = "test.claim.ambient_binding_kernel_red"
@@ -62,7 +49,6 @@ fn reading_bindings() -> List<SourceRootBinding> {
   ]
 }
 
-// field 5 (index 4) of "binding\tmodule\tauthored\tordinal\tlabel\ttarget\tlocus" is the source label.
 fn label_of(row: OccurrenceResolutionCensusRow) -> FreeMonoid<Char> {
   match string_split(source: occurrence_resolution_census_line(row: row), delimiter: FreeSemigroup { head: census_field_delimiter, tail: Empty }) {
     Cons { head: _, tail: Cons { head: _, tail: Cons { head: _, tail: Cons { head: _, tail: Cons { head: label, tail: _ } } } } } => label
@@ -70,15 +56,10 @@ fn label_of(row: OccurrenceResolutionCensusRow) -> FreeMonoid<Char> {
   }
 }
 
-// The mint declaration's census label: the loop bound measure the language model mints rides the
-// same by-identity door as the lex classes and must show here, never unbound, never under a table.
 fn label_is_lm_minted(label: FreeMonoid<Char>) -> Bool {
   label == "lm_minted_atom"
 }
 
-// The grammar door's own census label: an atom accepted as a token class of the language model's
-// lex rules carries it, and it is the witness that the keyword constants bound as grammar and not as
-// names (nor through any table -- the ambient labels above must stay at zero).
 fn label_is_grammar_token_class(label: FreeMonoid<Char>) -> Bool {
   label == "grammar_token_class"
 }
@@ -101,9 +82,6 @@ type KernelFold {
   probe_refused_unbound: Bool
 }
 
-// THE CARRIED CONTEXT IS THE CLOSURE INDEX (review 74212 in native_module_resolve_verdict): each
-// module's step returns the context the NEXT module reads instead of re-resolving the closure, so
-// the fold threads it through the accumulator.
 type KernelStep {
   context: NativeTestContext
   fixture_inferred: Bool
@@ -122,9 +100,6 @@ fn kernel_reading(modules: List<AcquiredModule>) -> KernelFold {
     Rejected { diagnostics: _ } => KernelFold { fixture_inferred: false, fixture_rows: 0, ambient_rows: 0, grammar_rows: 0, mint_rows: 0, red_refused_unbound: false, probe_ambient_rows: 0, probe_refused_unbound: false }
     Accepted { value: context, diagnostics: _ } =>
       let refusal_index = native_lane_file_refusal_index(refusals: context.file_refusals)
-      // only the two fixture modules are read; std modules ride in the closure index the carried
-      // context holds, and reading their census would pay their inference without testing anything
-      // here (witness_one_interface: the fixture is the interface).
       let targets = fold_list(
         xs: native_census_modules(ingest: ingest),
         empty: Empty,
@@ -298,15 +273,6 @@ test fn kernel_fixture_binds_no_site_through_a_table() -> Bool {
   }
 }
 
-// THE EIGHTH SPELLING, SAME READER (operator msg_2a7a9e85 rework (1c)): flat_map is an AlgebraFieldTemplate
-// row of std.algebra and a std.primitives contract row (flat_map_contract, dag/std/primitives.dag:251), but
-// NOT one of the seven std.algebra collection roster rows. With an AmbientBindingTable arm standing (base,
-// main) the ambient primitive-authority arm answers the probe's bare flat_map -- census rows appear under an
-// ambient label and the module resolves -- so this test is the RED at base. With the arms deleted (head) the
-// head belongs to no seven-row rung row, no binder and no admitted kernel name, so the probe resolve-refuses
-// as unbound_symbol with zero ambient rows: GREEN at head. Together with kernel_fixture_binds_no_site_through_a_table
-// (the kernel arms and the grammar/mint doors, RED at base via ambient rows and missing grammar/mint labels)
-// this label is the executed red_at/green_at pair for the deletion, at hermetic scale.
 test fn eighth_roster_head_refuses_without_an_arm() -> Bool {
   match acquire_closure_of(
     layout: repository_storage_layout(),

@@ -10,6 +10,8 @@ import std.optional { Present, Absent }
 import product.fabric.flex_vast_shadow { flex_vast_offer_key_of_id }
 import product.fabric.identity { FabricIdentity }
 import product.fabric.supply { SupplierOffer }
+import product.fabric.provider_route { ProviderRoute, ProviderRegionRead, ProviderRouteObserved, ProviderRouteRegionUnobserved }
+import product.supplier.vast_ai { vast_ai_route }
 import std.decl_ref { DeclarationRef, decl_ref }
 import std.measure { byte_size_count, hardware_thread_count_value }
 import std.decimal { ExactDecimal }
@@ -43,6 +45,8 @@ import gunbc.serving.serving_key_grant {
 }
 import std.scoped_authorization { ScopedAuthorization, AuthorizationRequest, AuthorizationPending, AuthorizationGranted, OperatorGrant, Unclaimed, AttemptIdentity }
 import std.algebra { string_contains }
+import gunbc.fleet.fleet_reach_admission { reach_admission_for_enrollment }
+import gunbc.runner.runner_broker_progress_watchdog { HostReachAdmitted, HostReachRefused }
 import extdeps.ninfer.ninfer_serve { ninfer_serve_launch_argv }
 import gunbc.harness.operator_pod_launch { operator_pod_ninfer_launch, operator_pod_listen_port }
 import test.claim.serving.rented_allocation_witness { a_allocation, a_tunnel }
@@ -51,26 +55,31 @@ import test.claim.serving.rented_instance_offer_witness { i_instance }
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 fn s_offer() -> SupplierOffer<NonEmptyStr> {
+  s_offer_routed(route: i_instance(gpus: 1).route)
+}
+
+fn s_offer_routed(route: ProviderRoute) -> SupplierOffer<NonEmptyStr> {
   let o = i_instance(gpus: 1)
   SupplierOffer {
     id: FabricIdentity { principal: o.id.principal, key: flex_vast_offer_key_of_id(id: 4242) },
-    executor: o.executor, route: o.route, shape: o.shape, capabilities: o.capabilities, trust_domain: o.trust_domain,
+    executor: o.executor, route: route, shape: o.shape, capabilities: o.capabilities, trust_domain: o.trust_domain,
     isolation: o.isolation, quantity_bound: o.quantity_bound, ready_at: o.ready_at, quote: o.quote,
     billing_quantum: o.billing_quantum, evidence: o.evidence,
   }
 }
 
 fn s_read_allocation() -> RentedServingAllocation {
+  s_read_allocation_offering(offer: s_offer())
+}
+
+fn s_read_allocation_offering(offer: SupplierOffer<NonEmptyStr>) -> RentedServingAllocation {
   let base = a_allocation(route: a_tunnel(target_port: 8000))
   RentedServingAllocation {
-    identity: base.identity, origin: base.origin, contract: RentedContractRead { offer: s_offer() },
+    identity: base.identity, origin: base.origin, contract: RentedContractRead { offer: offer },
     card: base.card, end: base.end, engine: base.engine, artifact: base.artifact, host: base.host, route: base.route,
   }
 }
 
-// FIXTURES SHAPED FROM docs.vast.ai search-offers example values (cpu_arch amd64, cpu_cores 64, cpu_ram
-// 65536, disk_space 2048.5). No account data. THE DOCUMENTED STANDINGS BELOW ARE FIXTURE-ONLY: they witness
-// the derivation arm and are not Vast's statement of anything; the real path is s_real_standings.
 fn s_host(arch: String) -> VastAiOfferHostResources {
   VastAiOfferHostResources { id: 4242, cpu_arch: arch, cpu_cores: 64, cpu_ram: 65536, disk_space: ExactDecimal { units: 20485, fraction_digits: 1 } }
 }
@@ -123,7 +132,6 @@ fn s_has_phase(steps: List<HostStandupStep>, p: HostStandupAssimilationPhase) ->
   any(xs: steps, predicate: fn(s) { match s.phase { Assimilation { phase: q } => q == p  Prefix { phase: _ } => false } })
 }
 
-// THE DERIVED INTENT SELECTS EXACTLY THE INFERENCE PROGRAM: provision present, every runner phase absent.
 test fn the_derived_intent_selects_inference_provision_and_no_runner_phase() -> Bool {
   let steps = s_derived_phases(r: s_derive(standings: s_documented_standings(), acquisition: Absent))
   s_has_phase(steps: steps, p: InferenceServingProvision) && s_has_phase(steps: steps, p: ComputeFabricEnroll)
@@ -140,7 +148,40 @@ test fn the_derived_intent_is_inference_participation_over_a_provider_guest_with
   }
 }
 
-// THE REFUSALS ARE TYPED: an unread contract names no route; an unread entitlement is its own obligation.
+data observed_region: NonEmptyStr = "observed-region-for-this-witness"
+
+fn s_derive_routed(route: ProviderRoute) -> RentedHostEnrollmentDerivation {
+  rented_allocation_host_enrollment(a: s_read_allocation_offering(offer: s_offer_routed(route: route)), host: s_host(arch: "amd64"), host_decl: s_host_decl(), standings: s_documented_standings(), acquisition: Absent)
+}
+
+fn s_derived_intent_admitted(r: RentedHostEnrollmentDerivation) -> Bool {
+  match r {
+    RentedHostEnrollmentDerived { allocation: _, intent: i } =>
+      match reach_admission_for_enrollment(intent: i) {
+        HostReachAdmitted => true
+        HostReachRefused { host: _, reason: _ } => false
+      }
+    RentedHostEnrollmentRefused { allocation: _, obligation: _ } => false
+  }
+}
+
+fn s_derived(r: RentedHostEnrollmentDerivation) -> Bool {
+  match r {
+    RentedHostEnrollmentDerived { allocation: _, intent: _ } => true
+    RentedHostEnrollmentRefused { allocation: _, obligation: _ } => false
+  }
+}
+
+test fn the_derived_intent_is_admitted_as_the_rented_allocation_pre_receipt_row() -> Bool {
+  match vast_ai_route(region: ProviderRegionRead { region: decl_ref(module_path: "test.claim.serving.rented_allocation_enrollment_seat_witness", decl_name: "observed_region") }) {
+    ProviderRouteRegionUnobserved { obligation: _ } => false
+    ProviderRouteObserved { route: vast } =>
+      s_derived_intent_admitted(r: s_derive_routed(route: vast))
+        && s_derived(r: s_derive(standings: s_documented_standings(), acquisition: Absent))
+        && s_derived_intent_admitted(r: s_derive(standings: s_documented_standings(), acquisition: Absent)) == false
+  }
+}
+
 test fn an_unread_contract_refuses_with_its_obligation() -> Bool {
   match rented_allocation_host_enrollment(a: a_allocation(route: a_tunnel(target_port: 8000)), host: s_host(arch: "amd64"), host_decl: s_host_decl(), standings: s_documented_standings(), acquisition: Absent) {
     RentedHostEnrollmentRefused { allocation: _, obligation: o } => o == rented_contract_unread_no_route_obligation
@@ -148,9 +189,6 @@ test fn an_unread_contract_refuses_with_its_obligation() -> Bool {
   }
 }
 
-// THE REAL PATH (INHABITANCE): with Vast's actual Undocumented standings the same fixture allocation refuses,
-// and the refusal names the page that fails to document each fact. THIS CLAIM, not the derivation claims
-// above, is what says whether a real rented card enrolls: today it does not.
 test fn the_real_standings_refuse_a_fixture_allocation_on_the_byte_basis() -> Bool {
   s_refusal_text(r: s_derive(standings: vast_ai_guest_standings, acquisition: Absent)) == (vast_ai_guest_byte_basis_obligation as String)
 }
@@ -172,9 +210,6 @@ test fn a_non_amd64_offer_refuses_on_architecture() -> Bool {
     == (vast_ai_guest_architecture_obligation as String)
 }
 
-// THE HOST RESOURCES ARE BOUND BY OFFER IDENTITY: the contract offer's key is the decimal offer id the host row
-// carries (4242), and a host read from offer 4243 with identical figures refuses. s_offer is the pairing for the
-// route: its key is built by flex_vast_offer_key_of_id, the rule flex_vast_offer_key calls.
 test fn host_resources_of_another_machine_refuse() -> Bool {
   let other = VastAiOfferHostResources { id: 4243, cpu_arch: "amd64", cpu_cores: 64, cpu_ram: 65536, disk_space: ExactDecimal { units: 20485, fraction_digits: 1 } }
   s_refusal_text(r: rented_allocation_host_enrollment(a: s_read_allocation(), host: other, host_decl: s_host_decl(), standings: s_documented_standings(), acquisition: Absent))
@@ -189,7 +224,6 @@ test fn the_entitlement_cites_the_supplied_host_declaration_not_a_type() -> Bool
   }
 }
 
-// THE DERIVED ENTITLEMENT READS THE DOCUMENTED FIELDS: 64 vCPUs, 65536 MB, 2048.5 GB, decimal basis.
 test fn the_derived_entitlement_carries_the_documented_offer_figures() -> Bool {
   match s_derive(standings: s_documented_standings(), acquisition: Absent) {
     RentedHostEnrollmentDerived { allocation: _, intent: i } =>
@@ -203,7 +237,6 @@ test fn the_derived_entitlement_carries_the_documented_offer_figures() -> Bool {
   }
 }
 
-// THE RESOURCE IS THE ALLOCATION'S CONTRACT ID: an acquisition naming it binds; one naming another rental refuses.
 test fn an_acquisition_for_the_contract_id_binds_the_resource() -> Bool {
   match s_derive(standings: s_documented_standings(), acquisition: Present { value: s_acquisition(resource_id: s_read_allocation().identity.contract as String) }) {
     RentedHostEnrollmentDerived { allocation: _, intent: i } =>
@@ -219,7 +252,6 @@ test fn an_acquisition_for_another_resource_refuses() -> Bool {
   }
 }
 
-// THE SEAT BINDS TO THE ALLOCATION ID and keeps the existing replica-keyed partition law.
 test fn the_seat_carries_the_allocation_id_and_the_harness_partition() -> Bool {
   let a = s_read_allocation()
   match rented_allocation_seat(a: a, class: InteractiveQualitySensitive) {
@@ -228,7 +260,6 @@ test fn the_seat_carries_the_allocation_id_and_the_harness_partition() -> Bool {
   }
 }
 
-// THE KEY GRANT. Fixture key text is distinctive so any leak into the leg text is visible.
 fn s_subject() -> ServingKeySubject {
   ServingKeySubject { allocation: s_read_allocation().identity }
 }
@@ -269,7 +300,6 @@ fn s_argv() -> List<String> {
   ninfer_serve_launch_argv(launch: operator_pod_ninfer_launch, model_path: "/root/serve/model/model.ninfer" as NonEmptyStr, listen_port: operator_pod_listen_port)
 }
 
-// PAIRING: the real producer (the pattern selection) is what lets the grant bind.
 test fn the_real_pattern_selection_binds_the_grant() -> Bool {
   match s_key_binding() { ServingServeKeyBound { grant: _ } => true  ServingServeKeyUnbound { grant_name: _ } => false }
 }
@@ -282,8 +312,6 @@ fn s_word_leaks(words: List<String>) -> Bool {
   any(xs: words, predicate: fn(w) { string_contains(s: w, pattern: s_secret()) })
 }
 
-// THE KEY CANNOT REACH ARGV BY CONSTRUCTION (no key field on the launch or the bound arm); the fixture value is
-// asserted absent from every argv word and the leg text, and the detector is shown to see it when present.
 test fn a_bound_key_refuses_on_missing_delivery_and_the_key_text_is_nowhere() -> Bool {
   let leg = serving_launch_leg(roots: s_roots(), launch: operator_pod_ninfer_launch, launch_argv: s_argv(), reading: ServingServeNotListening, key: s_key_binding())
   (match leg { ServingLaunchRefusedKeyNotDelivered { key_grant: _, detach: _ } => true  ServingLaunchNoop => false  ServingLaunchRefusedReadback { cause: _ } => false  ServingLaunchRefusedUnmetCauses { key_grant: _, detach: _ } => false })

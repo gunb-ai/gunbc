@@ -5,12 +5,6 @@ import v2.workflow.compile_door_cause_ownership {
 }
 import std.algebra { length }
 
-// Fast pure receipt (no door, no live tree) for the flip-trigger table: every pinned frontier
-// cause is attributed to its owning lane, and an unknown cause is fail-closed
-// UNATTRIBUTED (not silently bucketed). This is the gunbc.design_argument::fail_closed tell that the burn-down table stays
-// honest — a new frontier cause appearing over an affected set surfaces as cause_is_attributed =
-// false, forcing an ownership decision rather than absorbing it.
-
 fn lane_ok_this_lane(cause: Symbol) -> Bool {
   match cause_ownership_lookup(cause: cause) {
     Present { value: row } =>
@@ -54,9 +48,6 @@ test fn every_pinned_cause_is_attributed_to_its_lane() -> Bool {
     && lane_ok_migration(cause: ^tokenize_lex_e1_unrecognized_char)
 }
 
-// ONE ROW PER CAUSE. The table is keyed by cause alone (advisories steps 3+4 deleted the grain), and
-// cause_ownership_lookup answers the FIRST matching row, so a second row for one cause would be
-// silently unreachable rather than refused. Every cause appears exactly once.
 test fn every_owned_cause_has_exactly_one_row() -> Bool {
   !any(xs: known_frontier_causes, predicate: fn(row) {
     length(xs: filter(xs: known_frontier_causes, predicate: fn(other) { other.cause == row.cause })) != 1

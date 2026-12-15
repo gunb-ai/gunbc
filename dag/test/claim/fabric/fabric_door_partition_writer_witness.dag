@@ -1,10 +1,5 @@
 module test.claim.fabric.fabric_door_partition_writer_witness
 
-// THE DOOR'S TWO ROSTERS: may connect and may write. Every existing local writer keeps writing every head; the
-// publication principal connects through a named grant and writes only the GitHub quota partition's head. These
-// claims supply the production roster as a value; test.claim.fabric.fabric_door_partition_served_wet_witness drives
-// the real handler with it, so the partition rule is shown on the route a request takes.
-
 import std.types { String, NonEmptyStr, List }
 import std.optional { Present, Absent }
 import std.fabric_storage { WriterPeerOutsidePartition, WriterPeerUnrostered }
@@ -43,9 +38,6 @@ fn writes_every_head(w: FabricDoorLocalWriter) -> Bool {
   }
 }
 
-// EXISTING MEMBERS ARE UNCHANGED. Every door dependent is a local writer of every head, the whole-door writers are
-// exactly the dependents, and the publication principal is a connector and a writer of one head only. RED if a
-// dependent loses a head, if the publication principal writes every head, or if it cannot connect.
 test fn the_door_dependents_keep_every_head_and_the_publication_principal_writes_one() -> Bool {
   let writers = fabric_storage_door_local_writers()
   let dependents = map(fabric_storage_door_dependents(), d => d.who.name as String)
@@ -60,9 +52,6 @@ test fn the_door_dependents_keep_every_head_and_the_publication_principal_writes
     && all(writers, w => any(fabric_storage_door_connectors(), c => (c as String) == (w.account as String)))
 }
 
-// CONNECT WITHOUT WRITE, AND THE PARTITION. The publication principal may append to the quota head; an advance of any other head refuses as outside its partition, naming the head. The operator and the
-// CI runner advance any head as before, and an account in neither roster is refused as unrostered. RED if the
-// partition is not enforced, or if it is enforced on a whole-door writer.
 test fn a_partition_writer_advances_only_its_head() -> Bool {
   let other = "attempt-identity"
   admitted(a: local_write(account: publication(), head: quota_head()))

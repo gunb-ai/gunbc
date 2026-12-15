@@ -21,12 +21,6 @@ import test.claim.serving.serving_benchmark_run_receipt_witness { fx_version, fx
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// THE SAMPLER READERS AGAINST WHAT srv3'S DRIVER PRINTS. Raw captures from srv3 (2x RTX 2000 Ada, driver
-// 595.91.07, 2026-10-25 06:29 UTC, the pool idle): gunbc-private tools/gpu-bench/captures/srv3-2026-10-25,
-// sections copied byte for byte. They pin the readers to the real format, including the case that cost a
-// round trip to find: in query mode `-c` is refused with an error that names the field list, so an error
-// line must refuse the read and never count as zero samples.
-
 data capture_dir: String = "fixtures/serving_benchmark/srv3_captures_2026_10_25/"
 
 fn capture(name: String) -> String {
@@ -60,7 +54,6 @@ test fn srv3_samples_read_with_utc_timestamps_and_the_idle_mask() -> Bool {
     NvidiaSmiSampleRowsParsed { rows: ss } =>
       count(ss) == 12 && match first(ss) {
         Absent => false
-        // 2026/10/25 06:29:44.531 UTC; 6.99 W; 210 MHz SM; mask 0x1, GPU idle; an idle link at gen 1 x8
         Present { value: s } =>
           microsecond_count(m: s.at_unix) == 1792909784531000
             && milliwatt_count(w: s.power_draw) == 6990
@@ -89,12 +82,6 @@ test fn srv3_dmon_reads_pcie_rows_and_skips_its_headers() -> Bool {
       }
   }
 }
-
-// ── THE FOLD ONTO LEVELS, OVER SUPPLIED SAMPLES ─────────────────────────────────────────────────
-//
-// The receipt witness's run (levels 1 and 2; level 1 runs 230.00-251.46 s, level 2 260.0-301.0 s on
-// the clock its lines carry) with two GPUs sampled under load. Each sample is placed by its instant: one
-// sample sits in the gap between the levels and must count for neither.
 
 fn gpu(index: Nat, uuid: String) -> NvidiaSmiGpuIdentity {
   NvidiaSmiGpuIdentity {
@@ -145,7 +132,6 @@ test fn level_one_folds_only_the_samples_inside_its_window() -> Bool {
     Absent => false
     Present { value: t } => count(t.gpus) == 2 && match gpu_of(t: t, uuid: "GPU-a") {
       Absent => false
-      // 60 W and 66 W inside 230-251.46 s; the 10 W idle sample at 255 s is between levels
       Present { value: g } =>
         milliwatt_count(w: g.power_mean) == 63000
           && milliwatt_count(w: g.power_peak) == 66000
@@ -158,16 +144,12 @@ test fn level_one_folds_only_the_samples_inside_its_window() -> Bool {
   }
 }
 
-// GPU-b's only level-two sample shows an idle gen-1 link: the reader admits only Gen3-Gen5, so that GPU has no
-// reading at level two rather than a generation the driver did not print, and admission will name it.
 test fn a_gpu_whose_link_never_trained_has_no_level_reading() -> Bool {
   match level(ts: fx_telemetry_levels, active: 2) {
     Absent => false
     Present { value: t } => count(t.gpus) == 1 && match gpu_of(t: t, uuid: "GPU-b") { Absent => true, Present { value: _ } => false }
   }
 }
-
-// ── THE JOB PRINCIPAL AND THE GPU MEMORY SNAPSHOT, over supplied text ───────────────────────────
 
 data fx_group_file: String = "root:x:0:\ndocker:x:998:ubuntu\nghrunner:x:999:\n"
 

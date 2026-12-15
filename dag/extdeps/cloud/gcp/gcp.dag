@@ -31,14 +31,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// THE ONLY PROPAGATION FACT GOOGLE PUBLISHES (cloud.google.com/iam/docs/access-change-propagation): an
-// access change usually takes effect within two minutes and "can take seven minutes or longer". It is a
-// documented figure for when a change is visible, NOT a per-refusal signal: a 403 PERMISSION_DENIED
-// google.rpc.ErrorInfo (AIP-193) names the permission and resource and carries no retry instant, no
-// Retry-After and no revision to wait on, and the grant's etag shows the policy was stored, not that
-// enforcement has caught up. So the only thing a retry may derive from Google is its STOP: a 403 that
-// outlives this figure is a typed refusal, not a reason to wait on. The seven minutes is documented
-// typical-worst, not a guarantee; "or longer" is exactly what the refusal at its end admits.
 data gcp_access_change_propagation_documented_max: Second = second(count: 420)
 
 type GcpProjectId = String where string_non_empty
@@ -58,13 +50,6 @@ type GcpServiceAccount {
   disabled: Bool
 }
 
-// THE LONG-RUNNING OPERATION a create answers with (google.longrunning.Operation,
-// cloud.google.com/iam/docs/reference/rest/v1/projects.locations.workloadIdentityPools.providers.operations/get
-// and cloud.google.com/iam/docs/reference/rest/v1/projects.locations.workloadIdentityPools.operations/get;
-// the Operation and google.rpc.Status resources, read 2026-10-16). proto3 JSON OMITS a false `done`
-// and a zero `code`, so absence on the wire is the proto3 default and never an unknown. `error` is
-// set only on a finished operation that failed; `metadata` and `response` are not modeled because
-// no consumer reads them (the created resource is read back by its own get).
 type GoogleRpcStatus {
   code: Int?
   message: String?
@@ -76,11 +61,6 @@ type GcpOperation {
   error: GoogleRpcStatus?
 }
 
-// THE STANDING OF AN OPERATION, decided once. Absent `done` is false (proto3), so it is Running.
-// A present `error` is a failure whatever `done` says: the upstream sets it only on a finished,
-// failed operation, and a status riding a not-done operation is not evidence of success. Absent
-// `code` is proto3 zero and absent `message` is empty, kept as such so a refusal always carries
-// what the upstream said.
 type GcpOperationStanding
   = OperationRunning
   | OperationDone
@@ -99,11 +79,6 @@ fn gcp_operation_standing(done: Bool?, error: GoogleRpcStatus?) -> GcpOperationS
   }
 }
 
-// WHICH SUBJECT AN OPERATION NAME IS ABOUT. The service answers a create with the operation's full
-// name, projects/{number}/locations/global/workloadIdentityPools/{pool}[/providers/{provider}]/operations/{id},
-// carrying the project NUMBER. Each segment is parsed out so a path hole receives one segment, never
-// a slash-bearing name (RFC 6570 simple expansion encodes "/"). A name that does not name the subject
-// just created is a typed mismatch, not something to poll.
 type WifOperationSubject
   = WifPoolOperation { pool_id: String }
   | WifProviderOperation { pool_id: String, provider_id: String }
@@ -154,17 +129,6 @@ type OAuth2Scope {
   description: String
 }
 
-// THE CLOUD-PLATFORM SCOPE, decided once. This row is its only definition: the `common_scopes` entry
-// below, the STS token-exchange default (`extdeps.cloud.gcp.sts`), the impersonation default
-// (`extdeps.cloud.gcp.iam` GenerateAccessToken) and the heal publisher's credential-binding check
-// (`gunbc.heal_publication`) all read it. Four hand-typed copies of the URI is not four agreements but
-// four independent decisions, and the failure mode of a copy drifting on its own is not a wrong scope
-// -- it is `gcp_impersonated_presentation` refusing every publish, because the binding judgment
-// compares the scope the publisher holds against the scope the credential was actually minted with.
-// Loud, but visible only from the diff that drifted, which is what
-// gunbc.design_argument::single_authority refuses: "a second place that independently decides it is a
-// fork." Typed NonEmptyStr because every leg that carries it requires it non-blank; the two String
-// positions say `as String` at the use, the way `extdeps.google.drive`'s scopes do.
 data cloud_platform_scope: NonEmptyStr = "https://www.googleapis.com/auth/cloud-platform"
 
 data common_scopes: List<OAuth2Scope> = [
@@ -190,15 +154,6 @@ type WifProvider {
   attribute_condition: String?
 }
 
-// THE WIRE SHAPES A READ OF A POOL AND ITS PROVIDERS RETURNS (cloud.google.com/iam/docs/reference/rest,
-// projects.locations.workloadIdentityPools get and .providers list, read 2026-09-23; resources
-// WorkloadIdentityPool and WorkloadIdentityPoolProvider, re-read 2026-09-24). A provisioning
-// run that finds a pool, provider or account already present must READ what is there before it
-// grants anything through it; these are what it reads. Names are the full resource names the service
-// answers in; state is ACTIVE or DELETED. The service answers in proto3 JSON, so every multi-word
-// field is lowerCamelCase on the wire (issuerUri, attributeMapping, attributeCondition,
-// displayName, workloadIdentityPoolProviders); each carries its real key as `from`, or it decodes
-// as absent.
 type WifOidcWire {
   issuer_uri: String from "issuerUri"
 }
@@ -237,13 +192,6 @@ fn wif_provider_resource(project_number: String, provider: WifProvider) -> Strin
   )
 }
 
-// THE TWO AUDIENCE SPELLINGS A WORKLOAD-IDENTITY FEDERATION SENDS, derived once from a provider resource.
-// The pinned google-github-actions/auth client puts `https://iam.googleapis.com/<provider>` on the OIDC
-// assertion and `//iam.googleapis.com/<provider>` on the Cloud STS exchange (src/client/annotations.ts
-// default, src/client/workload_identity_federation.ts). Every federation in this repo -- heal's publisher
-// and the fleet's iam-bootstrap / iam-converge identities -- uses the same spelling, so the format is
-// decided HERE, beside the provider resource it is built from, and nowhere else: a caller hands in its
-// provider resource and cannot misspell either axis (gunbc.design_argument::single_authority).
 fn wif_assertion_audience(provider_resource: String) -> NonEmptyStr {
   concat("https://iam.googleapis.com/", provider_resource) as NonEmptyStr
 }

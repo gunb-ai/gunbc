@@ -52,10 +52,10 @@ pub enum RustEdition {
 
 pub fn rust_edition_str(edition: RustEdition) -> String {
     match edition.clone() {
-        RustEdition::Edition2015 => "2015".to_string(),
-        RustEdition::Edition2018 => "2018".to_string(),
-        RustEdition::Edition2021 => "2021".to_string(),
-        RustEdition::Edition2024 => "2024".to_string(),
+        crate::extdeps_rust_cargo::RustEdition::Edition2015 => "2015".to_string(),
+        crate::extdeps_rust_cargo::RustEdition::Edition2018 => "2018".to_string(),
+        crate::extdeps_rust_cargo::RustEdition::Edition2021 => "2021".to_string(),
+        crate::extdeps_rust_cargo::RustEdition::Edition2024 => "2024".to_string(),
     }
 }
 
@@ -131,10 +131,10 @@ pub fn cargo_target_source_path(
     package_name: String,
 ) -> Rc<FilePathParts> {
     match (*target.clone()).clone() {
-        CargoTarget::Lib => Rc::new(FilePathParts {
+        crate::extdeps_rust_cargo::CargoTarget::Lib => Rc::new(FilePathParts {
             segments: Rc::new(vec!["src".to_string(), "lib.rs".to_string()]),
         }),
-        CargoTarget::Bin { name: name, .. } => {
+        crate::extdeps_rust_cargo::CargoTarget::Bin { name: name, .. } => {
             if (name.clone() == package_name.clone()) {
                 Rc::new(FilePathParts {
                     segments: Rc::new(vec!["src".to_string(), "main.rs".to_string()]),
@@ -149,24 +149,30 @@ pub fn cargo_target_source_path(
                 })
             }
         }
-        CargoTarget::CargoTest { name: name, .. } => Rc::new(FilePathParts {
-            segments: Rc::new(vec![
-                "tests".to_string(),
-                v1_rt::concat(name.clone(), ".rs".to_string()),
-            ]),
-        }),
-        CargoTarget::Example { name: name, .. } => Rc::new(FilePathParts {
-            segments: Rc::new(vec![
-                "examples".to_string(),
-                v1_rt::concat(name.clone(), ".rs".to_string()),
-            ]),
-        }),
-        CargoTarget::Bench { name: name, .. } => Rc::new(FilePathParts {
-            segments: Rc::new(vec![
-                "benches".to_string(),
-                v1_rt::concat(name.clone(), ".rs".to_string()),
-            ]),
-        }),
+        crate::extdeps_rust_cargo::CargoTarget::CargoTest { name: name, .. } => {
+            Rc::new(FilePathParts {
+                segments: Rc::new(vec![
+                    "tests".to_string(),
+                    v1_rt::concat(name.clone(), ".rs".to_string()),
+                ]),
+            })
+        }
+        crate::extdeps_rust_cargo::CargoTarget::Example { name: name, .. } => {
+            Rc::new(FilePathParts {
+                segments: Rc::new(vec![
+                    "examples".to_string(),
+                    v1_rt::concat(name.clone(), ".rs".to_string()),
+                ]),
+            })
+        }
+        crate::extdeps_rust_cargo::CargoTarget::Bench { name: name, .. } => {
+            Rc::new(FilePathParts {
+                segments: Rc::new(vec![
+                    "benches".to_string(),
+                    v1_rt::concat(name.clone(), ".rs".to_string()),
+                ]),
+            })
+        }
     }
 }
 
@@ -247,11 +253,21 @@ pub enum CargoEnvironmentVariable {
 
 pub fn cargo_environment_variable_name(variable: CargoEnvironmentVariable) -> String {
     match variable.clone() {
-        CargoEnvironmentVariable::CargoHomeEnv => "CARGO_HOME".to_string(),
-        CargoEnvironmentVariable::CargoTargetDirEnv => "CARGO_TARGET_DIR".to_string(),
-        CargoEnvironmentVariable::CargoBuildJobsEnv => "CARGO_BUILD_JOBS".to_string(),
-        CargoEnvironmentVariable::RustcWrapperEnv => "RUSTC_WRAPPER".to_string(),
-        CargoEnvironmentVariable::RustflagsEnv => "RUSTFLAGS".to_string(),
+        crate::extdeps_rust_cargo::CargoEnvironmentVariable::CargoHomeEnv => {
+            "CARGO_HOME".to_string()
+        }
+        crate::extdeps_rust_cargo::CargoEnvironmentVariable::CargoTargetDirEnv => {
+            "CARGO_TARGET_DIR".to_string()
+        }
+        crate::extdeps_rust_cargo::CargoEnvironmentVariable::CargoBuildJobsEnv => {
+            "CARGO_BUILD_JOBS".to_string()
+        }
+        crate::extdeps_rust_cargo::CargoEnvironmentVariable::RustcWrapperEnv => {
+            "RUSTC_WRAPPER".to_string()
+        }
+        crate::extdeps_rust_cargo::CargoEnvironmentVariable::RustflagsEnv => {
+            "RUSTFLAGS".to_string()
+        }
     }
 }
 

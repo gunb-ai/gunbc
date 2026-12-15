@@ -50,7 +50,7 @@ import gunbc.host.host_converge_slice1 {
   HostConvergeSlice1UnitTasksConverged,
   HostConvergeSlice1TasksConverged,
 }
-import gunbc.fleet.fleet_host_identity { operator_host_srv2, operator_host_srv3 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv2, operator_host_srv3, operator_host_e2d4b7 }
 import gunbc.runner.runner_slot_allocation {
   gunbc_runner_committed_width,
   RunnerWidthResolution, RunnerWidthDerived, RunnerWidthUnresolved,
@@ -174,18 +174,21 @@ fn slice1_declared_width(host: HostIdentity) -> Int {
   }
 }
 
-// THE THIRD ARM GETS ITS OWN ROW, AND THE SUBJECT IS THE HOST THAT CANNOT ANSWER. srv2's cross
-// check previously reported an enumeration MISMATCH naming declared_count 0 for any unit it was
-// handed -- a fabricated comparison. It must now refuse, and the refusal must carry the cause.
 test fn witness_cross_check_refuses_a_host_whose_width_is_unresolved() -> Bool {
-  let units: List<NonEmptyStr> = ["actions-runner@srv2-01.service" as NonEmptyStr]
-  match host_converge_slice1_cross_check_enumeration(host: operator_host_srv2, units: units) {
+  let ken_units: List<NonEmptyStr> = ["actions-runner@host-e2d4b7-01.service" as NonEmptyStr]
+  let srv2_units: List<NonEmptyStr> = ["actions-runner@srv2-01.service" as NonEmptyStr]
+  (match host_converge_slice1_cross_check_enumeration(host: operator_host_e2d4b7, units: ken_units) {
     CrossCheckWidthUnresolved { host: h, cause: c } =>
-      (h as String) == (operator_host_srv2 as String)
+      (h as String) == (operator_host_e2d4b7 as String)
         && string_contains(s: c, pattern: "is UNRESOLVED, not zero")
     CrossCheckWithinDeclared => false
     CrossCheckMismatch { mismatch: _ } => false
-  }
+  })
+    && (match host_converge_slice1_cross_check_enumeration(host: operator_host_srv2, units: srv2_units) {
+      CrossCheckMismatch { mismatch: m } => (m.host as String) == (operator_host_srv2 as String) && m.declared_count == 0
+      CrossCheckWithinDeclared => false
+      CrossCheckWidthUnresolved { host: _, cause: _ } => false
+    })
 }
 
 test fn witness_cross_check_refuses_observed_exceeds_declared() -> Bool {
@@ -203,14 +206,6 @@ test fn witness_cross_check_refuses_observed_exceeds_declared() -> Bool {
     CrossCheckWidthUnresolved { host: _, cause: _ } => false
   }
 }
-
-// witness_convergence_suppresses_memory_max_set_property_apply WAS HERE. It asserted a
-// `data ...: Bool = true` and nothing else, so it passed by reading its own subject's literal
-// while the converge apply arm stayed wired. Deleted with the flag; the hold is now the absence
-// of the arm (gunbc.host.host_effect_realize converge_in_process_apply_withdrawn_reason).
-
-// --- TasksMax knob (second knob on the slice1 circuit; desired = 16384, the incident
-// repair value — 512 is the diagnosed EAGAIN outage value and must read Drifted) ---
 
 test fn witness_tasks_knob_is_per_slot_tasks_max_on_srv1_and_srv3() -> Bool {
   match host_converge_slice1_tasks_knob(host: operator_host_srv1) {
@@ -230,10 +225,6 @@ test fn witness_tasks_knob_is_per_slot_tasks_max_on_srv1_and_srv3() -> Bool {
   }
 }
 
-// TasksMax=512 is the diagnosed EAGAIN/process-creation outage value (operator ruling on
-// PR 8045, restoring the 2026-06-21 repair 16384); the discriminating claim is that the
-// outage value reads Drifted against the repaired desired, never Converged — a converge
-// circuit that would re-apply 512 is the outage made reproducible by construction.
 test fn witness_tasks_verdict_outage_512_drifts() -> Bool {
   match host_converge_slice1_tasks_knob(host: operator_host_srv1) {
     Present { value: knob } =>
@@ -252,14 +243,6 @@ test fn witness_tasks_verdict_desired_count_converges_and_offbyone_drifts() -> B
   }
 }
 
-// THE VERDICT IS READ BY A MATCH OVER ITS OWN TYPE, NOT COMPARED TO A BARE `Absent`. `Absent` names
-// two constructors here -- the Optional arm this claim matches on one line up, and
-// gunbc.host.host_converge ConvergeVerdict's arm, which this module never imported -- and an `==` operand
-// carries no expected type to choose between them. Executed: the subject returns the verdict arm
-// for "" and the comparison was false, so the claim could not go green whatever the subject did.
-// A match on a ConvergeVerdict scrutinee is typed by the scrutinee, enumerates the other two arms,
-// and the "512" conjunct is the discriminating red: a verdict function that answered Absent for
-// everything satisfies the first two conjuncts and fails this one.
 fn tasks_verdict_is_absent(v: ConvergeVerdict) -> Bool {
   match v {
     VerdictConverged => false
@@ -304,9 +287,6 @@ test fn witness_tasks_outcome_routes_to_tasks_legacy_arm_preserving_applied() ->
   }
 }
 
-// RED control: a receipt whose live read still shows the outage value must fail the
-// validity gate even when the boolean flags claim success — the verdict is derived from
-// the read, never from the flags.
 test fn witness_tasks_receipt_invalid_when_read_still_drifted() -> Bool {
   match host_converge_slice1_tasks_knob(host: operator_host_srv1) {
     Present { value: knob } => {
@@ -326,7 +306,6 @@ test fn witness_tasks_receipt_invalid_when_read_still_drifted() -> Bool {
   }
 }
 
-// Guard boundary: equality is zero headroom and refuses; one below the cap admits.
 test fn witness_tasks_guard_boundary_equality_refuses() -> Bool {
   host_converge_slice1_tasks_headroom_refuses(current: 16384, target: 16384)
     && host_converge_slice1_tasks_headroom_refuses(current: 16385, target: 16384)
@@ -347,10 +326,6 @@ fn slice1_swap_read(swap_raw: String) -> RunnerUnitLiveReadRow {
   }
 }
 
-// THE SLOT THAT DIFFERS MUST NOT READ CONVERGED. srv1's real swap knob (authored from
-// runner_slot_desired: swap 0) judged against an effective read of 32 GiB -- what the fleet
-// actually carried -- is Drifted; the same knob against 0 is Converged. Max and high are held at
-// their desired values in both reads, so only the swap ceiling discriminates.
 test fn witness_swap_ceiling_32_gib_against_desired_zero_is_drifted() -> Bool {
   match host_converge_from_policy(policy: fleet_converge_policy(), host: operator_host_srv1) {
     Present { value: hc } =>

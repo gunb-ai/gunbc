@@ -33,13 +33,6 @@ import gunbc.fabric.fabric_storage_file_store { fabric_storage_slots, fabric_sto
   fabric_storage_file_put, fabric_storage_file_get, fabric_storage_file_head, fabric_storage_file_append, fabric_storage_file_closure, fabric_storage_object_path,
 }
 
-// Wet controls for the file-backed fabric DB: a throwaway temp directory, no network. This is the
-// real path every other fabric DB claim supplies values for -- the store publishing, reading and
-// walking actual files -- and each refusal arm the store owns has its discriminating red here.
-
-// EVERY STORE IN THIS FILE IS THE ONE MINT over the declared chain and an isolated instance of a temporary
-// directory (test.claim.fabric.fabric_storage_fixture): the file library is driven through a store nobody
-// chose, and a store that is not standing fails the claim.
 fn fresh_instance() -> HostDashboardInstance {
   fabric_fixture_instance(root: shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_fabric_storage.XXXXXX").path as String)
 }
@@ -58,10 +51,6 @@ fn event(body: NonEmptyStr, parent: FabricObject?) -> FabricObject {
   }
 }
 
-// THE INHABITANCE CLAIM: a three-event chain appended through the store's append is read back whole
-// by the closure walk, from files, newest first -- the route the P0-B hole broke. No object is put
-// beforehand: the append stores the object it publishes, so the walk reading every one is the
-// evidence that a head is never published over a hole.
 test fn a_chain_appended_through_the_store_is_read_back_whole_by_the_closure() -> Bool { fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
 
   let s = ops
@@ -82,8 +71,6 @@ test fn a_chain_appended_through_the_store_is_read_back_whole_by_the_closure() -
   } )
   }
 
-// LOST RACE: a writer expecting the head it built on, after another writer moved it, is answered
-// FabricHeadMoved carrying the head that beat it -- never a store refusal.
 test fn an_advance_against_a_moved_head_is_a_lost_race_naming_the_winner() -> Bool { fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
 
   let s = ops
@@ -99,13 +86,6 @@ test fn an_advance_against_a_moved_head_is_a_lost_race_naming_the_winner() -> Bo
   } )
   }
 
-// A WRITER THAT HAS ALREADY LOST LEAVES NOTHING BEHIND (gunbc.recurring_failure_mode
-// an_object_is_written_before_the_compare_and_set_that_commits_it). b2 is built over a, the head b has
-// already moved past, so no attempt can ever commit it; the store reads the head before it writes, so
-// the stale append stores no object. THE RED: an append that stores the object first and asks second --
-// the put-then-advance composition this replaced -- leaves b2's object in the store and fails
-// stale_left_nothing. THE CONTROL: the same store holds b, the winner's object, so an append that
-// stored nothing at all would fail too.
 test fn a_stale_append_stores_no_object_and_the_winning_append_stores_its_own() -> Bool { fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
 
   let s = ops
@@ -124,8 +104,6 @@ test fn a_stale_append_stores_no_object_and_the_winning_append_stores_its_own() 
   } )
   }
 
-// A HOLE IN A CHAIN: a head whose parent was never stored is refused by the closure with the
-// missing ref, never returned as a shorter chain.
 test fn a_closure_over_a_hole_refuses_with_the_missing_object() -> Bool { fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
 
   let s = ops
@@ -139,7 +117,6 @@ test fn a_closure_over_a_hole_refuses_with_the_missing_object() -> Bool { fabric
   } )
   }
 
-// CORRUPTION: bytes under an object's name that do not hash to it are refused, never served.
 test fn an_object_file_holding_other_bytes_is_refused_as_corrupt() -> Bool { fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
 
   let s = ops
@@ -152,7 +129,6 @@ test fn an_object_file_holding_other_bytes_is_refused_as_corrupt() -> Bool { fab
   } )
   }
 
-// THE BOUND REFUSES RATHER THAN TRUNCATING.
 test fn a_closure_longer_than_its_bound_refuses_rather_than_truncating() -> Bool { fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
 
   let s = ops
@@ -167,7 +143,6 @@ test fn a_closure_longer_than_its_bound_refuses_rather_than_truncating() -> Bool
   } )
   }
 
-// A NAME THAT WOULD NAVIGATE is the caller's defect, refused before the store is read.
 test fn a_head_name_with_a_separator_is_refused() -> Bool { fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
 
   let s = ops
@@ -178,7 +153,6 @@ test fn a_head_name_with_a_separator_is_refused() -> Bool { fabric_wet_run(membe
   } )
   }
 
-// PUT IS IDEMPOTENT: the same object twice is stored once and answered stored both times.
 test fn putting_the_same_object_twice_is_answered_stored_both_times() -> Bool { fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
 
   let s = ops
@@ -189,10 +163,6 @@ test fn putting_the_same_object_twice_is_answered_stored_both_times() -> Bool { 
   } )
   }
 
-// THE SERVED HANDLER'S STORE SIDE, BY REAL EXECUTION: a request body through fabric_storage_serve's
-// handler runs the file store on real files, and the reply -- with the status line the transport
-// appends -- decodes on the caller's side as the same arm the store decided. Only the HTTP carrier
-// itself is not in this claim; its receipt is the live endpoint probe.
 test fn a_lost_race_through_the_served_handler_decodes_as_the_same_lost_race_by_real_execution() -> ProcessExit {
   fabric_fixture_run(claim: "a_lost_race_through_the_served_handler_decodes_as_the_same_lost_race_by_real_execution", body: fn(f) {
     let s = f.store.ops
@@ -211,9 +181,6 @@ test fn a_lost_race_through_the_served_handler_decodes_as_the_same_lost_race_by_
   })
 }
 
-// THE IDENTITY ROUTE THROUGH THE REAL HANDLER: the login the proxy handed the handler is what the
-// caller's side decodes, and the request reads no head and writes no object (the store is empty
-// before and after). An empty header decodes as absent, never as a login.
 test fn the_identity_route_echoes_the_presented_login_and_touches_no_head_by_real_execution() -> ProcessExit {
   fabric_fixture_run(claim: "the_identity_route_echoes_the_presented_login_and_touches_no_head_by_real_execution", body: fn(f) {
     let s = f.store.ops
@@ -235,15 +202,6 @@ test fn the_identity_route_echoes_the_presented_login_and_touches_no_head_by_rea
   })
 }
 
-// THE DECLARED ENTRY MODE REACHES BOTH PUBLICATIONS. A store rooted with a declared mode publishes
-// its object (Filesystem.WriteCreateNewWithMode) and its head generation (the CAS's
-// DeclaredModeCreateOnly) at exactly that mode, read back with stat from the files themselves. 0444
-// is the placement's derived mode (a fixture mode; the placement's own is test.claim.live_deploy.emit the_placed_fabric_store_derives_entry_mode_0400)
-// and differs from what any umask can produce from create-new's 0666, so a realization that dropped
-// the declared bits and fell back to the umask is red here whatever umask the runner has. The
-// umask-077 case that failed on srv1 is exercised directly in the seed's
-// a_declared_mode_is_published_regardless_of_the_umask. The control inside the claim runs the SAME
-// operations on a store with no declared mode and requires that it does not publish 0444.
 fn read_only_by_all() -> FileMode {
   FileMode {
     owner: PermissionBits { read: true, write: false, execute: false },
@@ -261,8 +219,6 @@ fn observed_mode_octal(path: String) -> String {
 }
 
 test fn a_store_whose_area_rows_were_never_provisioned_is_unready_naming_the_area_and_creates_nothing() -> Bool {
-  // THE MINT OBSERVES, IT DOES NOT CREATE: the declared root is provisioned but the objects/heads rows are
-  // not, so the mint must answer Unready naming "objects" and leave no directory behind.
   let instance = fabric_fixture_instance(root: shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_fabric_storage_rows.XXXXXX").path as String)
   let root = fabric_store_declared_root(members: fabric_storage_slots, root: instance.instance_root)
   if !shell.Mkdir.Parents(path: root).success { false } else {
@@ -274,10 +230,6 @@ test fn a_store_whose_area_rows_were_never_provisioned_is_unready_naming_the_are
 }
 
 test fn a_declared_entry_mode_is_the_published_mode_of_objects_and_heads() -> Bool {
-  // THE ENTRY MODE IS THE MINT'S PUBLISHING POSTURE, carried on the sealed record. The deleted
-  // fabric_storage_file_root_with spelled it at a path; the ONE mint takes it beside the declared chain and
-  // the business key, and the store it yields publishes objects and heads AT that mode while an undeclared
-  // store over its own scenario instance posts at the process umask.
   let declared_instance = fabric_fixture_instance(root: shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_fabric_storage_mode.XXXXXX").path as String)
   let undeclared_instance = fabric_fixture_instance(root: shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_fabric_storage_undeclared.XXXXXX").path as String)
   let provisioned = fabric_wet_provision(instance: declared_instance) && fabric_wet_provision(instance: undeclared_instance)
@@ -301,12 +253,6 @@ test fn a_declared_entry_mode_is_the_published_mode_of_objects_and_heads() -> Bo
   } }
 }
 
-// ── THE WRITER WALL AT THE SERVED DOOR, BY REAL EXECUTION ────────────────────────────────────
-// An append through the real handler, over real files, from three presented identities against one
-// supplied roster: the rostered login writes (the positive control, same request); a login outside the
-// roster and an absent login are each refused with FabricWriterRefused, decoded on the caller's side as
-// that arm, and neither leaves an object file or moves the head. Deleting the admission from
-// fabric_storage_serve's append arm reds the refused cases here.
 fn served_append_absent(f: FabricFixture, peer: String, login: String, o: FabricObject) -> FabricHeadAdvance {
   let reply = fabric_fixture_served(f: f, rosters: fixture_rosters(), path: "/fabric-storage/append", body: join(["p absent\n", fabric_object_preimage(object: o) as String], ""), login: login, peer: peer)
   match served_reply_from(exit_code: 0, stdout: join([reply.body, "\n", to_string(reply.status)], ""), stderr: "") {
@@ -354,28 +300,6 @@ test fn a_rostered_login_appends_through_the_served_door_by_real_execution() -> 
   })
 }
 
-// ── THE WRITER WALL ON THE PLACED HOST'S LOCAL PATH, BY REAL EXECUTION ───────────────────────
-// A local writer on the placed host runs the file store in process, so its admission is the
-// kernel's: the store areas' ownership and mode, derived from the placement's writer dependents
-// (gunbc.fabric.fabric_storage_placement fabric_storage_directory, whose writer roster claim is
-// test.claim.fabric.fabric_writer_roster_witness). This claim is the file store's half: when the
-// areas grant this process's principal no write, the REAL file store's put and advance refuse with
-// a typed fault, create nothing and leave the head absent -- never a panic, never a partial write.
-// The control is the same operations on the same store before write is withdrawn.
-//
-// THE PRINCIPAL IS THE RUNNER'S, SO THE VERDICT IS A RELATION TO IT, NOT A FIXED ARM
-// (gunbc.recurring_failure_mode wet_witness_keyed_to_the_runner_not_its_subject). A read-only mode
-// does not bind uid 0, so under root the kernel admits the write and a fixed refusal arm was red by
-// runner assignment. The effective uid is read with shell.Id.UserId: an unprivileged principal must
-// be refused as above; root must be ADMITTED by the same real file store -- which is the other half
-// of "the admission is the kernel's", not a pass by default. An unreadable uid is red.
-//
-// THE REFUSAL ROUTE ITSELF DOES NOT WAIT FOR AN UNPRIVILEGED RUNNER. Whether a mode binds is the
-// kernel's decision and cannot be supplied, so the file store's half -- a refused write becomes a
-// typed fault, creates nothing, never panics -- is exercised on EVERY runner by
-// a_put_or_advance_into_store_areas_that_refuse_every_principal_is_a_typed_fault_by_real_execution,
-// which supplies a refusal no uid bypasses. This claim is the inhabitance claim for the arm the
-// runner's own principal selects.
 test fn a_put_or_advance_by_a_principal_the_store_areas_do_not_admit_is_refused_by_the_real_file_store() -> Bool { fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
 
   let s = ops
@@ -396,11 +320,6 @@ test fn a_put_or_advance_by_a_principal_the_store_areas_do_not_admit_is_refused_
   } )
   }
 
-// A REFUSED WRITE IS A TYPED FAULT WHATEVER THE RUNNER'S PRINCIPAL (gunbc.recurring_failure_mode
-// wet_witness_keyed_to_the_runner_not_its_subject). The store areas are replaced by plain files after
-// a control write, so every put and advance is refused by the kernel with ENOTDIR -- a refusal uid 0
-// does not bypass. The real file store must answer each with a typed refusal, and leave the planted
-// files as they were: no area recreated, no partial write.
 test fn a_put_or_advance_into_store_areas_that_refuse_every_principal_is_a_typed_fault_by_real_execution() -> Bool { fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
 
   let s = ops
@@ -422,11 +341,6 @@ test fn a_put_or_advance_into_store_areas_that_refuse_every_principal_is_a_typed
   } )
   }
 
-// ── THE DOOR'S LOCAL PEERS, BY REAL EXECUTION ────────────────────────────────────────────────
-// A writer on the placed host reaches the same door through its socket, where the kernel names its
-// account: a rostered account writes whatever header it sends, an unrostered account is refused even
-// when it presents a rostered login (the header is believed only from the proxy), and a connection
-// whose peer was never attested is refused. Same requests, same real handler over real files.
 test fn an_append_from_an_unrostered_local_account_is_refused_even_with_a_rostered_login_by_real_execution() -> ProcessExit {
   fabric_fixture_run(claim: "an_append_from_an_unrostered_local_account_is_refused_even_with_a_rostered_login_by_real_execution", body: fn(f) {
     let s = f.store.ops
@@ -454,14 +368,6 @@ test fn a_rostered_local_account_appends_through_the_door_by_real_execution() ->
   })
 }
 
-// THE RETIRED PUT AND ADVANCE STORE NOTHING AT THE DOOR, BY REAL EXECUTION. A client from before the append
-// sends a put (an object on its own) and then an advance naming it. Against this door both name no operation:
-// each is answered 404 -- which that client reads as FabricReplyUndecodable -- and neither leaves an object file
-// or a head, whoever sends it. The writers are the most-admitted ones the door has, a rostered login through the
-// proxy and a rostered local account, so a refusal here is the protocol's and not the writer wall's. The
-// positive control is the same object through the same route as an append from the same writer, which stores
-// it and moves the head. RED on a door that still serves put: the old put answers stored and leaves an object
-// no head names -- one orphan per old-client write.
 fn served_raw(f: FabricFixture, peer: String, login: String, operation: String, body: String) -> ServedReply {
   let reply = fabric_fixture_served(f: f, rosters: fixture_rosters(), path: concat("/fabric-storage/", operation), body: body, login: login, peer: peer)
   served_reply_from(exit_code: 0, stdout: join([reply.body, "\n", to_string(reply.status)], ""), stderr: "")

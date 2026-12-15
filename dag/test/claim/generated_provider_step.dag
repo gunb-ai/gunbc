@@ -16,10 +16,6 @@ import std.generated_provider {
   observe_provider_demand, generated_provider_unavailable_message, stalled_acquisition_step
 }
 
-// Supplied inputs at the std.generated_provider interface (gunbc.design_argument::witness_one_interface, a witness discriminates
-// at one interface): demands and builder observations are given, never produced by a crossing. The
-// inhabitance claim that a real producer emits this shape lands with the inference sidecar.
-
 fn site(start: Int) -> GeneratedProviderSite {
   GeneratedProviderSite { cause: GeneratedConversionRoute, at: SourceSpan { file: "fixture.dag", start: start, end: start + 1 }, occurrence: Absent }
 }
@@ -56,7 +52,6 @@ fn first_refusal_cause_is(step: ProviderAcquisitionStep, want: GeneratedProvider
   }
 }
 
-// Two sites demanding one declaration group into one demand that keeps both sites.
 test fn two_sites_one_declaration_group_and_keep_both_sites() -> Bool {
   let grouped = group_provider_demands(demands: [
     generated_provider_demand(declaration: unfold_ref(), site: site(start: 10)),
@@ -69,7 +64,6 @@ test fn two_sites_one_declaration_group_and_keep_both_sites() -> Bool {
     }
 }
 
-// The same declaration reached through a different cause is still one acquisition key.
 test fn distinct_declarations_stay_distinct_demands() -> Bool {
   let grouped = group_provider_demands(demands: [
     generated_provider_demand(declaration: unfold_ref(), site: site(start: 1)),
@@ -79,7 +73,6 @@ test fn distinct_declarations_stay_distinct_demands() -> Bool {
   (grouped |> count) == 3
 }
 
-// Two declarations in one module: one module acquisition.
 test fn two_declarations_one_module_acquire_the_module_once() -> Bool {
   let step = provider_acquisition_step(observed: [
     observed(d: generated_provider_demand(declaration: unfold_ref(), site: site(start: 1)), o: ProviderModuleAvailable),
@@ -106,14 +99,12 @@ test fn no_demand_is_the_fixed_point() -> Bool {
   }
 }
 
-// A builder reporting a module available that is already in the closure is not progress.
 test fn available_module_already_in_closure_refuses_as_no_progress() -> Bool {
   first_refusal_cause_is(step: provider_acquisition_step(observed: [
     observed(d: generated_provider_demand(declaration: unfold_ref(), site: site(start: 1)), o: ProviderModuleAvailable)
   ], closure_modules: ["std.coercion" as NonEmptyStr]), want: AcquisitionMadeNoProgress)
 }
 
-// Each terminal observation refuses with its own cause: declaration absent is not module absent.
 test fn each_unavailable_observation_keeps_its_own_cause() -> Bool {
   let d = generated_provider_demand(declaration: unfold_ref(), site: site(start: 1))
   first_refusal_cause_is(step: provider_acquisition_step(observed: [observed(d: d, o: ProviderModuleAbsent)], closure_modules: []), want: UnavailableModuleAbsent)
@@ -123,7 +114,6 @@ test fn each_unavailable_observation_keeps_its_own_cause() -> Bool {
     && first_refusal_cause_is(step: provider_acquisition_step(observed: [observed(d: d, o: ProviderDeclarationRefused)], closure_modules: []), want: UnavailableDeclarationRefused)
 }
 
-// Any unavailable demand refuses the step, naming every unavailable demand, and nothing is acquired.
 test fn refusal_names_every_unavailable_demand_and_acquires_nothing() -> Bool {
   let step = provider_acquisition_step(observed: [
     observed(d: generated_provider_demand(declaration: unfold_ref(), site: site(start: 1)), o: ProviderModuleAbsent),
@@ -133,7 +123,6 @@ test fn refusal_names_every_unavailable_demand_and_acquires_nothing() -> Bool {
   refusal_count(step: step) == 2 && (modules_of(step: step) |> count) == 0
 }
 
-// Order permutation: the same acquired module set and the same refusal count.
 test fn demand_order_does_not_change_the_step() -> Bool {
   let a = observed(d: generated_provider_demand(declaration: unfold_ref(), site: site(start: 1)), o: ProviderModuleAvailable)
   let b = observed(d: generated_provider_demand(declaration: list_head_ref(), site: site(start: 2)), o: ProviderModuleAvailable)
@@ -143,7 +132,6 @@ test fn demand_order_does_not_change_the_step() -> Bool {
     && (forward |> all(m => backward |> any(n => n == m)))
 }
 
-// The builder reports a fact; the decision of what a missing declaration means is the model's.
 test fn module_in_closure_without_the_declaration_is_declaration_absent_not_module_absent() -> Bool {
   let d = generated_provider_demand(declaration: unfold_ref(), site: site(start: 1))
   observe_provider_demand(demand: d, fact: ModuleInClosure { declarations: ["unicode_scalar_fold" as NonEmptyStr], refused: [] }).observation == ProviderDeclarationAbsent
@@ -158,8 +146,6 @@ test fn refusal_message_names_the_declaration_and_the_cause() -> Bool {
     == "generated provider unavailable: std.coercion.unicode_scalar_unfold -- its module does not declare it; a compiler-generated reference demands this declaration, and no authored import, fallback or inline copy stands in for it"
 }
 
-// A builder whose acquisition added nothing gets the model's AcquisitionMadeNoProgress, for exactly
-// the demands on the stalled modules.
 test fn a_stalled_acquisition_refuses_as_no_progress_for_its_own_demands() -> Bool {
   let step = stalled_acquisition_step(demands: [
     generated_provider_demand(declaration: unfold_ref(), site: site(start: 1)),

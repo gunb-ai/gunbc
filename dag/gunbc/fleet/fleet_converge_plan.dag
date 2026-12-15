@@ -1,7 +1,18 @@
 module gunbc.fleet.fleet_converge_plan
 
 import gunbc.fleet.fleet_converge_scope { FabricAllocationStoreOnly, FabricExecutionCellsOnly, FleetConvergeScope, FullHost, LaunchEnvironment, LiveDeploy, WorkspaceAllocationOnly, WorkspaceSlotCommissioningOnly }
-import gunbc.fleet.fleet_plan_artifact_location { fleet_converge_plan_artifact_dir }
+import gunbc.fleet.fleet_plan_artifact_location {
+  fleet_converge_plan_artifact_file_path,
+  fleet_converge_plan_body_file_name,
+  fleet_converge_plan_apply_shell_file_name,
+  fleet_converge_plan_baseline_hex_file_name,
+  fleet_converge_plan_content_hash_file_name,
+  fleet_converge_plan_subject_host_file_name,
+  fleet_converge_plan_generation_file_name,
+  fleet_converge_plan_prior_generation_file_name,
+  fleet_converge_plan_member_set_fp_file_name,
+  fleet_converge_plan_subject_scope_file_name,
+}
 
 import gunbc.host.host_kernel_dependency { HostKernelDependencyPlan, host_kernel_dependency_action_lines, host_kernel_maintenance_capability }
 import gunbc.host.host_kernel_dependency_wire { host_kernel_dependency_row }
@@ -11,7 +22,6 @@ import gunbc.workspace_commissioning_executor_plan { workspace_executor_scope_wi
 import gunbc.workspace_commissioning_dispatch_transport { workspace_dispatch_apply_script }
 import gunbc.build_cache.build_cache_instance { runner_slot_instance_name }
 
-import gunbc.fleet.fleet_plan_artifact_location { fleet_reviewed_plan_path, fleet_reviewed_apply_path }
 
 import gunbc.fleet.fleet_plan_bundle { fleet_plan_component_hash, fleet_plan_bundle_hash }
 
@@ -255,156 +265,6 @@ import std.integer { int_to_decimal_string }
 
 type TimerRetirementMemberAt = NonEmptyStr
 
-// On-demand fleet converge PLAN authority (operator directive 2026-08-13, sleek-heron-218):
-// membership_reconcile computes the typed hunks — MemberAdded, MemberChanged, MemberRemoved,
-// MemberRemovalRefused — that a human reviews BEFORE apply. Plan and apply are the same spine at
-// different poles; this module owns serialization, the content-addressed artifact, subject
-// identity, std.temporal_effect LeaseEpoch generation protection, and the observed baseline
-// fingerprint apply must CAS against. A plan names its subject (host + member-set fingerprint) and
-// mints a generation-scoped lease so two applies against the same observed baseline cannot both
-// act. Timer retirement: desired has NO fleet-converge timers; observed lists legacy units still on
-// the host. MemberRemovalRefused arms are rendered in plan output and never filtered — they are
-// precisely what a reviewer needs to see before approving.
-
-// SCOPE IS A PROPERTY OF THE REQUEST, NOT A FLAG BESIDE IT. A fleet converge answers for a set of
-// resource families, and the fabric-execution-cells cut needs to answer for exactly one of them.
-// The tempting spelling is a scope flag alongside the existing all-families signature, with the
-// unselected families passed empty -- and that is the empty-observation narrow at the plan layer:
-// an empty list says THIS FAMILY HAS NO MEMBERS, which is a positive claim about the host, while
-// the truth is that nobody was asked. The two have opposite consequences, because the first
-// licenses removals.
-//
-// OUT OF SCOPE IS NOT A REFUSAL EITHER, and this is the distinction that decides the shape. A
-// refusal means a SELECTED obligation could not be satisfied; out of scope means the obligation was
-// never selected. Rendering the unselected families as refusals would make every fabric-only plan
-// operationally red for reasons no operator can act on.
-//
-// SO NEITHER STATE IS DECLARED: the fabric-only arm carries NO AUTHORITATIVE POSITION for timers,
-// caps or slots. There is no declared field to pass empty and none to pass refused, so no
-// production constructor and no request-driven fold can supply or project one.
-//
-// AND THE COMPILER DOES NOT MAKE THAT UNWRITABLE, WHICH THIS ANNOTATION HAS NOW BEEN WRONG ABOUT
-// TWICE, IN TWO DIFFERENT WAYS.
-//
-// The first overclaim was about CODE: an earlier revision said "the fabric-only CLI branch cannot
-// invoke those observers and then cannot reach them at all", describing the construction this type
-// makes POSSIBLE rather than anything that existed.
-//
-// The second overclaim was about the COMPILER, and it is this sentence's own former ending -- "the
-// bad state has no spelling rather than being checked for". That is FALSE, and it is false for
-// every payload-carrying arm in this file, not only for this one. Measured through
-// compile_dag_diagnostic_census on the acceptance path: a payload-carrying coproduct arm literal
-// receives NO EXCESS-FIELD JUDGMENT AT ALL, so `FabricExecutionCellsConverge { host, ...,
-// observed_slots: [] }` compiles, and so does the same literal carrying a field name declared on no
-// type anywhere in the corpus. The arm is not projected to its arm record, the record-literal
-// construction roster comes back absent, and the unknown-field path declines to judge in silence.
-// The mechanism and its repair belong to the compiler-floor lane adhoc-0f99c6bc-193.
-//
-// SO STATE THE PROPERTY THAT IS TRUE. The arm declares no authoritative position for the excluded
-// axes, and the exact production constructors and request-driven folds do not supply or project
-// them; the current compiler does not prevent excess-field spelling. Both overclaims are corrected
-// in place rather than deleted, because the pattern is the lesson: a type that makes a wall possible
-// is not the wall, and neither is a declaration the compiler never checks. Reading a declaration
-// establishes intent, not acceptance.
-// THE LAUNCH-ENVIRONMENT SCOPE IS A NARROWER OBLIGATION, NOT A FILTERED FULL HOST. RLM-2 asks
-// whether the production instance can EXECUTE at an exact revision. CI runner capacity -- the
-// GitHub runner slot family and the runner service activation that follows it -- answers a
-// different question: how much work the host can accept, on which ladder its own plan
-// (docs/plans/runner-service-capacity-convergence.md) is the authority.
-//
-// THE ARM CARRIES TIMER RETIREMENT AND NOTHING ELSE, AND TWO AXES WERE REMOVED FROM AN EARLIER CUT
-// OF IT AFTER REVIEW MEASURED THEM AS FOREIGN. Recording both, because the mistake is instructive
-// and a reader will otherwise wonder why the narrowest scope is this narrow:
-//
-//   THE CAP AXIS IS CI CAPACITY WEARING A HOST-SHAPED NAME. fleet_converge_desired_caps builds
-//   CapMembers at gunbc_runner_per_slot_dropin_path, and gunbc.runner.runner_unit resolves that to
-//   /etc/systemd/system/actions-runner@.service.d/20-fleet-width.conf. Those are drop-ins ON THE
-//   ACTIONS-RUNNER UNIT TEMPLATE -- the same family the slot and activation axes act on, reached by
-//   a different name. Selecting caps here excluded runner capacity through the front door and
-//   readmitted it through the side.
-//
-//   AND THE CAP AXIS COULD NOT HAVE PERFORMED ANYWAY, which is the independent half. Cap
-//   MemberAdded/Changed/Removed arms are rendered into plan.txt for review and are deliberately NOT
-//   emitted into apply.sh (fleet_converge_cap_apply_shell_note: drop-in writes are live_deploy
-//   deploy-principal authority). So a launch terminal that COUNTED cap refusals was counting an
-//   axis whose work this script never performs: an actionable cap mutation would sit unapplied
-//   while the terminal reported FullyApplied. That is the fabricated plausible output at the
-//   actuation seam, admitted by an axis nobody could act on.
-//
-//   FABRIC EXECUTION CELLS ARE RULED OFF THIS PROOF'S PATH BY THE PLAN ITSELF.
-//   docs/plans/roadmap-launch-mvp-plan.md (deleted 2026-11-08): "Do not couple the first roadmap-launch proof to Fabric
-//   CI." An axis the governing plan excludes is not this scope's obligation to carry.
-//
-// WHY THE REMAINDER IS NOT A CEREMONIAL EMPTY SCOPE. Timer retirement is a real observed obligation
-// with a real membership reconcile, a real baseline the apply compare-and-swaps against, and real
-// emitted teardown work in apply.sh. The scope answers a question that can fail.
-//
-// THE TWO WERE FUSED IN ONE SCOPE AND THE FUSION WAS LOAD-BEARING IN THE WRONG DIRECTION. A
-// full-host plan for srv1 lands PartiallyApplied on runner-slot ownership and activation readiness
-// -- both declared, both owned elsewhere, neither an RLM obligation -- and the RLM deployment fold
-// accepts only FullyApplied, so the launch environment could not be proven converged for reasons
-// that say nothing about the launch environment. That is not a threshold to relax: the terminal was
-// answering over a resource set wider than the question, so the fix is to make the question's
-// resource set nameable.
-//
-// IT OMITS THE AXES RATHER THAN EXCUSING THEM. Selecting the slot family and then ignoring its
-// refusals would leave the invalid state writable and put a policy in front of it; passing empty
-// slot and readiness populations would be the empty-observation narrow this file already refuses one
-// layer down, since an empty list is a positive claim that the host HAS no slots and licenses
-// removals. So LaunchEnvironmentConverge DECLARES no runner-slot position and no activation
-// position, and its terminal folds over the single axis it selects -- timer retirement.
-//
-// WHAT THAT DOES AND DOES NOT BUY, STATED EXACTLY, BECAUSE THIS SENTENCE PREVIOUSLY CLAIMED THE TOP
-// RUNG AND WAS WRONG. It said a launch-environment plan carrying a foreign axis "has no
-// constructor". The compiler admits one: see the excess-field measurement in the annotation above
-// the scope type. What holds instead, separated by WHETHER THE GATE EXECUTES IT:
-//
-//   NOT COVERED AT ALL, AND THAT IS A LOSS THIS PR TOOK RATHER THAN A GAP IT INHERITED. The arm
-//   declares only host and observed_timers, and WHERE launch requests are constructed is covered by
-//   NOTHING EXECUTING and by nothing enrolled. A site census over the production corpus stood here
-//   and is REMOVED, not deferred and not re-homed. It answered on no run: on every required-floor
-//   run of every head that carried it, in either of the two fold shapes it was written in, its three
-//   rows stood planned-without-terminal-verdict and were budget-refused before verdict. An enrolled
-//   witness that can never answer is counted as coverage while carrying none.
-//   THE COST REDUCTION WAS ATTEMPTED BEFORE THE DELETION WAS MADE FINAL, and that attempt is why
-//   this paragraph no longer argues from the subject's size. The census had been reaching for the
-//   whole atom population of every declaration when it reads only construction spellings; it was
-//   rebuilt to carry one Int per node instead, subject untouched, and the floor refused it again.
-//   Its worst row also grew the run's resident set by two gigabytes, the largest of any claim in
-//   that run, so the walk is not only over the CPU line. What the floor's remedy sentence offers
-//   besides reducing the cost is a lane declaring its own ceiling, and no such lane exists that
-//   executes anything -- relocation into a non-executing home is the bare de-enrollment the
-//   admission ruling forbids, and it deletes coverage while retaining the source.
-//   Re-filed at node://adhoc-cfdf3366-bc3, and it cannot start until BOTH hold: a lane with a dated
-//   ceiling that actually executes the exact enrolled witness identity and returns a candidate-bound
-//   terminal verdict, AFFORDING THIS ROW'S MEASURED RESOURCE COST AND NOT MERELY A LOOSER CPU
-//   NUMBER; and a substrate-readable per-field record-literal label sufficient for a witness to
-//   assert the exact field-name set of a named construction site.
-//   THE FIRST CLAUSE CARRIES A MEMORY TERM ON PURPOSE, because a trigger has to be satisfiable in
-//   fact and not only in form. A lane could be stood up with a generous dated CPU ceiling and would
-//   then die exactly as the off-gate probe host did -- at which point the trigger would read as
-//   fired while the witness still reached no verdict. The measured facts a candidate lane must
-//   clear, both re-derivable by naming the producer rather than by trusting this line: the required
-//   floor's own run (the reduced-shape head's run, which its floor artifact and the
-//   [floor-claim-memory] lines identify) reports this identity's CPU as UNMEASURED and above the
-//   per-claim ceiling with no upper bound, and reports its worst row as the LARGEST single claim in
-//   that run by resident-set growth, in gigabytes rather than megabytes. Until both clauses hold the
-//   only thing standing over WHERE construction happens is review of the two named declarations;
-//   no authoritative projection consumes an excess field, and a smuggled one cannot alter the
-//   subject, baseline, member-set fingerprint, plan body, counters, terminal, lease, apply shell or
-//   bundle identity -- executed as difference over production-shaped payloads by
-//   test.claim.fleet.fleet_converge_launch_scope_non_interference, each pair carrying an owning-scope
-//   control so the equality cannot be a dead fixture;
-//
-//   excess-field initializers are semantically analysed and are not runtime-evaluated.
-//
-// That is mechanically excluded from the authoritative launch-environment projection on this exact
-// tree. It is NOT structural impossibility, and with the site census removed nothing sees a new
-// construction site either -- and even with it, a field added INSIDE one of the two reviewed
-// constructors was invisible to it, because the field-NAME set of a record literal is not readable
-// from the substrate today. NEXT-RUNG TRIGGER, named as the capability: either the variant-local
-// excess-field compiler wall lands, or reflection exposes substrate-readable per-field record-literal
-// labels SUFFICIENT FOR a witness to assert the exact field-name set of a named construction site.
 type FleetConvergeRequest
   = FullHostConverge {
       host: NonEmptyStr
@@ -467,10 +327,6 @@ fn fleet_converge_request_host(request: FleetConvergeRequest) -> NonEmptyStr {
   }
 }
 
-// THE SCOPE IS IN THE BASELINE TEXT, so two scopes over one host cannot collide on subject identity
-// -- a fabric-only plan and a full-host plan that happened to observe the same fabric population
-// would otherwise fingerprint identically, and an apply admitted against the wrong one would
-// actuate a plan nobody reviewed.
 fn fleet_converge_scope_wire(scope: FleetConvergeScope) -> String {
   match scope {
     FullHost => "scope:full-host"
@@ -483,16 +339,6 @@ fn fleet_converge_scope_wire(scope: FleetConvergeScope) -> String {
   }
 }
 
-// SCOPE IS CARRIED EXPLICITLY, NOT RECOVERED FROM THE FINGERPRINT. The baseline text includes the
-// scope row, so two scopes already hash differently and cannot be admitted against each other --
-// but that only DISTINGUISHES subjects, and apply needs to DECIDE which observers to run. A hash
-// cannot be inverted into FullHost versus FabricExecutionCellsOnly, so a subject carrying only the
-// fingerprint can refuse a scope crossing while being unable to route one. The two jobs are
-// different and only one of them a digest can do.
-//
-// It is a field rather than a parse of plan.txt for the same reason the bundle digest exists at
-// all: recovering a routing decision by reading back rendered human text would make the reviewed
-// artifact's PROSE load-bearing, and prose is the one part of a plan nobody hashes for meaning.
 type FleetConvergePlanSubject {
   host: NonEmptyStr
   scope: FleetConvergeScope
@@ -533,18 +379,6 @@ fn fleet_converge_apply_subject_host_matches(planned_host: NonEmptyStr, observed
   planned_host == observed_host
 }
 
-// APPLY RE-OBSERVES UNDER THE REQUEST, WHICH CARRIES THE SCOPE THE PLAN WAS BUILT FROM. Taking the
-// families as loose parameters would let an apply admit a fabric-only plan against a full-host
-// re-observation, or the reverse -- the fingerprints would be computed over different family sets
-// and the mismatch would read as ordinary drift rather than as a scope confusion.
-//
-// THIS PREDICATE IS A PROJECTION OF THE ARTIFACT-LEVEL ONE BELOW, NOT A SECOND AUTHORITY.
-// It takes a FleetConvergePlanSubject, which production does not have at apply time and cannot
-// build: the artifact holds a host, a scope wire and a fingerprint TEXT, and turning that text
-// back into a ContentHash would mean minting a content hash from untrusted file bytes -- the
-// forgeable-mint shape gunbc.design_argument::guarantee_ladder records for UriValidatedScalar. So the direction is fixed:
-// serialize the subject down to the wire the artifact holds and judge there. Nothing parses back.
-
 fn fleet_converge_apply_subject_admits(
   planned_subject: FleetConvergePlanSubject,
   observed: FleetConvergeRequest,
@@ -565,12 +399,6 @@ fn fleet_converge_apply_subject_admits(
   }
 }
 
-// WHY THE REFUSAL IS A COPRODUCT AND NOT A Bool. The three admission facts fail for reasons with
-// different operator remedies -- a host mismatch means the artifact belongs to another machine, a
-// scope mismatch means apply is about to actuate a family the plan never selected, and a member-set
-// mismatch means ordinary drift and a replan. Collapsing them to false makes one message answer for
-// three causes, which is the state-space conflation this repository keeps finding, and it is worse
-// here than usual because only one of the three is routine.
 type FleetConvergeApplyAdmission
   = ApplyAdmitted
   | ApplySubjectHostMismatch { planned: String, observed: String }
@@ -594,9 +422,6 @@ fn live_deploy_apply_standing(basis: LiveDeployMemberBasis) -> LiveDeployApplySt
   }
 }
 
-// THE CANONICAL APPLY ADMISSION, OVER EXACTLY WHAT THE ARTIFACT CARRIES. Host, scope and member
-// set are judged together in one place, so a caller cannot check two of three and still reach the
-// actuator -- which is what the wet path did while these were three separate helper calls.
 fn fleet_converge_apply_artifact_admits(
   planned_host_text: String,
   planned_scope_wire: String,
@@ -665,13 +490,6 @@ fn fleet_converge_apply_artifact_admits(
   }
 }
 
-// THE DECODE REFUSES AN UNRECOGNISED WIRE RATHER THAN CHOOSING A SCOPE. Defaulting to FullHost
-// would be the absorbing fallback in its most expensive form: a truncated or hand-edited scope
-// file would widen apply from one resource family to every family on the host, and the widening
-// would be invisible because the wider run is exactly what the old signature always did. An empty
-// file is called out separately from an unrecognised token because they have different causes --
-// a write that did not complete, versus an artifact minted by a vintage that spelled scope
-// differently -- and only the second is a version problem.
 type FleetConvergeScopeDecode
   = ScopeDecoded { scope: FleetConvergeScope }
   | ScopeUndecodable { cause: String }
@@ -723,24 +541,6 @@ fn fleet_converge_apply_admission_refusal_text(admission: FleetConvergeApplyAdmi
   }
 }
 
-// SCOPE EQUALITY IS ASKED OF THE WIRE FOLD, WHICH IS THIS TYPE'S CANONICAL TOTAL SURFACE.
-//
-// This was a nested match over both arguments -- one arm per ORDERED PAIR, so it grew
-// quadratically and a fourth scope would have taken it to sixteen arms. Its annotation defended the
-// shape on the ground that a derived `==` would let a new scope join the admitted set silently, and
-// that concern is correct and is PRESERVED here rather than traded away: fleet_converge_scope_wire
-// is itself an exhaustive match, so a new scope still fails to compile until it is given a wire,
-// and the comparison still cannot answer for a scope nobody spelled.
-//
-// WHAT THE WIRE FORM ADDS is a single authority. The wire already decides scope identity everywhere
-// that matters -- it is what the plan artifact persists, what apply decodes, and what
-// fleet_converge_scope_of_wire inverts -- so comparing two scopes by any OTHER rule would have been
-// a second answer to a question the wire already answers, and the two could disagree.
-//
-// THE ONE PROPERTY THE PAIRWISE FORM HAD FOR FREE AND THIS ONE MUST STATE: two scopes sharing a
-// wire spelling would compare equal. That is not left to inspection --
-// every_scope_wire_is_distinct pins the wires pairwise distinct, which is the same fact
-// fleet_converge_scope_of_wire's decode already depends on.
 fn fleet_converge_scope_matches(planned: FleetConvergeScope, observed: FleetConvergeScope) -> Bool {
   fleet_converge_scope_wire(scope: planned) == fleet_converge_scope_wire(scope: observed)
 }
@@ -769,34 +569,6 @@ fn fleet_converge_apply_generation_stale(planned_generation: Int, store_generati
   store_generation >= planned_generation
 }
 
-// THE APPLY-SIDE PREDICATES TAKE THE REQUEST, SO PRODUCTION CONSUMES THE CANONICAL DECISION
-// RATHER THAN A SECOND ONE SHAPED LIKE IT. These two rebuilt a FullHostConverge internally from
-// five loose family parameters, which meant the request coproduct was the authority everywhere
-// EXCEPT on the live apply path -- the canonical decision standing beside the predecessor seam
-// instead of replacing it, which is gunbc.design_argument::single_authority's two-authorities case arriving as a
-// leftover rather than as a fork.
-//
-// WHAT TAKING THE REQUEST DOES FOR SCOPE, AT THE STRENGTH IT ACTUALLY HAS. A scope crossing is
-// REFUSED HERE, NOT PREVENTED, and the difference is not pedantic: these take a request of either
-// arm beside a fingerprint STRING, and nothing binds the two, so a full-host observation can be
-// handed to a fabric-only plan's fingerprint perfectly well. What happens then is that the
-// comparison FAILS -- because scope is inside the baseline the fingerprint hashes -- so the
-// crossing is caught by a value comparison at runtime rather than made unwritable by a type.
-//
-// AN EARLIER REVISION OF THIS ANNOTATION SAID SUCH A CROSSING "cannot reach these at all", WHICH
-// WAS FALSE, and it is the SECOND time on this branch that a comment described a refusal as an
-// impossibility. Recorded rather than quietly rewritten because one instance is a slip and two is
-// a habit worth naming: a wall I have just built reads to me as stronger than it is, and the tell
-// both times was an absolute -- "cannot", "at all" -- attached to a mechanism that in fact
-// compares two values and says no. Making the crossing genuinely unwritable would mean the plan
-// artifact handing over its scope as a typed field rather than a hex string, which this commit
-// does not do.
-// THE PLAN BODY IS WHERE THE PLANNED ROWS LIVE, AND IT IS ALREADY AUTHENTICATED. The persisted
-// observed_baseline.hex and subject_member_set.txt are digests, so they cannot say WHICH row
-// drifted; plan.txt embeds the baseline text, and plan.txt is recomputed into plan_artifact_hash
-// before apply admits anything (fleet_converge_plan_manifest, DerivedFromBoundAuthority). So the
-// planned rows are read out of bytes apply has already verified, and NO hash is minted from them:
-// the located refusal is a presentation of two row lists, never a second identity.
 data fleet_converge_plan_baseline_section: String = "observed_baseline"
 data fleet_converge_plan_observed_only_section: String = "observed_only_rows"
 data fleet_converge_plan_monotone_section: String = "monotone_premise_rows"
@@ -825,10 +597,6 @@ fn plan_marker_count(text: String, marker: String) -> Int {
   length(split(s: text, delimiter: marker)) - 1
 }
 
-// FRAMING IS EXACT, NEVER CHOSEN. Free text (a cap's content) enters the plan body unescaped, so a
-// marker-looking line inside it is indistinguishable from a boundary. The producer emits each boundary
-// exactly once, so any other count (an injected copy, a missing one, or an end before its start) is
-// refused by name; no occurrence is ever selected. The verdict is a declared sum, never a sentinel.
 type PlanFramingVerdict
   = PlanFramed
   | PlanFramingFaulted { cause: String }
@@ -903,9 +671,6 @@ fn baseline_row_in(rows: List<String>, row: String) -> Bool {
   contains(xs: rows, item: row, eq: (a, b) => a == b)
 }
 
-// THE REFUSAL TEXT FOR A MEMBER-SET DRIFT: the row-level symmetric difference, planned side first.
-// "-" rows were in the plan and are gone; "+" rows were not planned and are now observed. Unavailable
-// planned rows degrade to printing the observed rows with the cause, never to a bare "drifted".
 fn fleet_converge_member_set_drift_text(plan_body: String, observed: FleetConvergeRequest) -> String {
   let observed_rows = split(s: observed_identity_text(request: observed), delimiter: "\n")
   match fleet_converge_planned_baseline_rows(plan_body: plan_body) {
@@ -925,12 +690,6 @@ fn fleet_converge_member_set_drift_text(plan_body: String, observed: FleetConver
   }
 }
 
-// THE RETIREMENT STANDINGS ARE A PREMISE THAT MAY MOVE IN ONE DIRECTION. Teardown is rendered from a
-// plan-time RetirementComplete and apply.sh re-checks nothing, so planned complete / observed anything
-// else would rm -rf against a unit that is no longer retired. Planned pending / observed complete only
-// under-actuates (the plan withheld that teardown and still does), so it admits. Everything else,
-// including a unit that appears or vanishes, refuses naming the unit and both standings. The empty
-// string is "admitted"; any text is the located refusal.
 fn retirement_row_unit(row: String) -> String {
   match list_head(xs: split(s: row, delimiter: "=")) { Absent => row  Present { value: u } => u }
 }
@@ -939,7 +698,6 @@ fn retirement_row_standing(row: String) -> String {
   match list_head(xs: skip(xs: split(s: row, delimiter: "="), n: 1)) { Absent => ""  Present { value: t } => t }
 }
 
-// A row is exactly <unit>=<wire>. Any further "=" field is undecodable, never silently dropped.
 fn retirement_row_field_count(row: String) -> Int {
   length(split(s: row, delimiter: "="))
 }
@@ -990,7 +748,6 @@ fn retirement_standing_drift_line(planned: String, observed: String?) -> String?
   }
 }
 
-// Admitted, or refused with at least one located line: an empty refusal is unwritable.
 type RetirementDriftVerdict
   = RetirementDriftAdmitted
   | RetirementDriftRefused { first: String, rest: List<String> }
@@ -1088,7 +845,6 @@ fn timer_retirement_desired() -> List<TimerRetirementMember> {
   []
 }
 
-// HOST FACT: retires the legacy timer units that existed on srv1 only; it names srv1 by design, not by prod placement.
 fn timer_retirement_observed_legacy_srv1() -> List<TimerRetirementMember> {
   let names = deployment_spec_srv1().names
   [
@@ -1122,32 +878,8 @@ fn timer_action_line(action: MemberAction<TimerRetirementMember, TimerRetirement
   }
 }
 
-// THE CAP AXIS RENDERS WHAT IT SEES, NEVER WHAT IT WILL DO. Converge does not write a runner-unit
-// drop-in: that write belongs to gunbc.runner.runner_host_file_converge under live_deploy's authority
-// #gunbc.host.host_axis_caps::host_axis_caps_note, the MemoryMax SINGLE AUTHORITY note; the live_deploy
-// instance apply carried a second copy of it until 2026-10-30 -- see the fleet-converge-receipt-counts-owed-work row, whose
-// boundary records the srv1 run that proved converge never emits these rows). So these rows say
-// PLAN-ONLY and name the authority that does own the write, instead of opening with a mutation verb
-// converge cannot honour.
-//
-// WHY THE ROWS STAY IN THE PLAN RATHER THAN VANISHING. Deleting them would make the plan and the receipt
-// disagree about the same two facts, and it would hide the one thing an operator needs: the 25 GiB
-// envelope srv1 has owed since the 2026-11-04 ruling is real outstanding work, just not converge's to
-// perform. A row that names its authority carries the same information as a row that is missing, and
-// cannot be mistaken for a promise. This is single_authority read on the plan side: one axis may state a
-// difference it is not allowed to close, as long as the line says who closes it.
-//
-// WHY THE VALUES ARE SPOKEN. The old line said "content drift", which named neither the directive nor
-// either value: an operator reading it could not tell a superseded ceiling from a typo, and the srv1
-// receipt made a real 22 GiB-vs-25 GiB gap look like noise. The wanted value comes from the same settings
-// list the desired members are built from, #gunbc.host.host_axis_caps::derived_runner_slot_cap_settings,
-// so a plan line can never name a number the writer would not write; the observed side is the bytes the
-// whole-file compare actually saw (#gunbc.host.host_axis_caps::cap_member_value_eq compares content),
-// flattened for one line -- a rendering transform, not a parse, which is the reading
-// #gunbc.host.host_axis_caps::desired_cap_member's note forbids.
 data fleet_converge_cap_plan_only_authority: String = "[plan-only: live_deploy authority]"
 
-// THE MODEL'S OWN WORD FOR A MANAGED DROP-IN, read from the settings list rather than from the file.
 fn cap_wanted_phrase(path: NonEmptyStr) -> String {
   match first(filter(derived_runner_slot_cap_settings(), s => (s.dropin_path as String) == (path as String))) {
     Absent => "the model's managed directive for this path"
@@ -1155,7 +887,6 @@ fn cap_wanted_phrase(path: NonEmptyStr) -> String {
   }
 }
 
-// THE OBSERVED BYTES, QUOTED AND FLATTENED. Newlines would break the one-row-per-line plan.
 fn cap_observed_phrase(content: String) -> String {
   join(["\"[", replace(replace(content, "\n", " "), "\"", "'"), "]\""], "")
 }
@@ -1207,10 +938,6 @@ fn cap_action_line(action: MemberAction<CapMember, CapMemberAt>) -> String {
   }
 }
 
-// THE CAP ROWS THE PLAN LISTS AND CONVERGE WILL NEVER EXECUTE -- an add, a change, or a removal the model
-// wants, as the members themselves. A REFUSAL is not owed work: the axis already counted it and its line
-// says so. A list rather than a 'which variant is this' predicate, because the count on the receipt and a
-// control that names the paths must read the SAME projection and cannot be allowed to drift apart.
 fn cap_plan_only_members(plan: MembershipPlan<CapMember, CapMemberAt>) -> List<CapMember> {
   flat_map(plan.actions, a =>
   match a {
@@ -1231,23 +958,6 @@ fn membership_plan_lines_cap(plan: MembershipPlan<CapMember, CapMemberAt>) -> Li
   map(plan.actions, a => cap_action_line(action: a))
 }
 
-// THE SLOT ROSTER IS RECONCILED HERE RATHER THAN STOOD UP BY A SEPARATE SCRIPT, which is the whole
-// point of the consolidation (operator directive 2026-08-22: this all belongs in fleet
-// convergence). Timers and caps already flowed through membership_reconcile and slot standup did
-// not, so the fleet had two ways to change a host: a reviewed plan artifact with a lease, a
-// member-set fingerprint and a CAS against the observed baseline, and a hand-run provisioning path
-// with none of those. A width change landing through the second one is unreviewed by construction.
-//
-// DESIRED COMES FROM THE DEPLOY ROW AND THE DEPLOY ROW DERIVES ITS WIDTH, so the roster this plan
-// proposes is the width the admission axes committed -- not a number authored beside them. An
-// unmodeled host emits a REFUSED line and no actions; it does not fall through to zero desired
-// members, because zero desired against a populated host reconciles to REMOVE EVERY SLOT, which is
-// the absorbing failure arm pointed the destructive direction.
-//
-// OBSERVATION REFUSAL IS UPSTREAM. gunbc.runner.runner_slot_provision RunnerSlotsUnobserved is resolved by
-// the caller before it reaches this module; a List<RunnerSlotMember> arriving here has already been
-// established to be a genuine reading of the host rather than an unread one rendered as empty.
-
 fn slot_action_line(action: MemberAction<RunnerSlotMember, RunnerSlotMemberAt>) -> String {
   match action {
     MemberAdded { at: _, to: m } => concat("ADD runner-slot ", runner_slot_member_key(m: m) as String)
@@ -1266,25 +976,6 @@ fn slot_action_line(action: MemberAction<RunnerSlotMember, RunnerSlotMemberAt>) 
   }
 }
 
-// A REFUSED HOST IS NOT A HOST THAT WANTS ZERO SLOTS, AND THE DIFFERENCE IS A REMOVE-ALL PLAN.
-//
-// `RunnerHostDeploy.runner_count` consumes `gunbc_runner_committed_width`, which REFUSES for a host
-// whose admission REFUSED -- srv2, whose session denominator is unestablished, is the live instance.
-// This family previously treated any found deploy row as an ordinary desired roster, so that refusal
-// arrived at `desired_runner_slot_members` as the empty list. Reconcile reads an empty desired set
-// against a populated host as "every one of these should go": syntactically a full teardown proposal
-// aimed at the one host we are least able to reason about.
-//
-// THAT THE CURRENT PROVENANCE CHECK WOULD REFUSE MOST OF THOSE REMOVALS IS NOT THE SAME PROPERTY.
-// `runner_slot_member_ownership` declines to admit a removal for an active slot, so today the plan
-// would mostly render `MemberRemovalRefused` rather than deletions. But that is a per-member accident
-// of what the host happens to be running at plan time, not a statement that an inadmissible host is
-// out of scope for convergence -- and it degrades silently the moment those slots are inactive, which
-// is exactly the state a masked retirement produces.
-//
-// SO THE REFUSAL IS CONSUMED AS A TYPED DISPOSITION BEFORE ANY RECONCILE HAPPENS. A refused host
-// reaches no membership plan at all: no adds, no masks, no removals, and no cap authorization derived
-// from a population nobody was entitled to compute.
 type FleetConvergeSlotFamily
   = SlotFamilyPlanned { plan: RunnerSlotProvisionPlan }
   | SlotFamilyUnmodeledHost { host: HostIdentity }
@@ -1292,19 +983,6 @@ type FleetConvergeSlotFamily
   | SlotFamilyHostRefused { host: HostIdentity, cause: String }
   | SlotFamilyZeroWidth { host: HostIdentity }
 
-// A GROUNDED ZERO IS NOT A REFUSAL AND NOT A WANTED-EMPTY ROSTER. `SlotFamilyZeroWidth` is the disposition of a
-// host whose committed width DERIVED to 0 (an admission axis admitted no slot, e.g. srv1 under the operator's
-// 71 GiB serving decision): the slot family plans nothing, so no ADD, no mask and -- the point of its being
-// typed -- no REMOVE derived from an empty desired set. It is NOT a teardown: units already running on the
-// host are neither planned for retirement nor protected by this pass; retiring them is a named obligation
-// (needs an operator-authorised width transition, `slot_retirement` evidence), not an effect of this arm. It
-// contributes no refusal and no `exit 1`, so the rest of the host's script runs: the fabric cells and the allocation store are spec facts and still converge. Activation plans nothing because it activates SLOT units and a zero-width host has none.
-// ONE RESOLUTION FEEDS BOTH THE REVIEW LINES AND THE APPLY SCRIPT, which is not tidiness -- it is
-// the property the whole plan/apply split rests on. If the renderer and the actuator each resolved
-// the host and reconciled the roster on their own, the reviewer could approve one membership and
-// apply could execute a different one, and the bundle hash would not catch it because both halves
-// would be internally consistent. Resolving once and deriving both projections makes that
-// disagreement unrepresentable rather than checked.
 fn fleet_converge_slot_family(
   host: NonEmptyStr,
   observed_slots: List<RunnerSlotMember>,
@@ -1318,8 +996,6 @@ fn fleet_converge_slot_family(
   )
 }
 
-// THE RESOLUTION IS A SUPPLIED VALUE AT THIS BOUNDARY: a witness establishes what the family does for each
-// disposition without re-running the memory derivation that produces it.
 fn fleet_converge_slot_family_of(
   resolution: RunnerHostDeployResolution,
   host: NonEmptyStr,
@@ -1348,55 +1024,6 @@ fn fleet_converge_slot_family_of(
   }
 }
 
-// THE FABRIC CELL FAMILY IS A SIBLING OF THE GitHub RUNNER SLOT FAMILY, NOT A FILTER OVER IT.
-//
-// Its desired population comes from gunbc.runner.runner_slot_allocation's exact fabric identities, and it
-// shares with the slot family exactly one thing: the RunnerSlotIdentity that names the physical
-// cell. It routes through none of runner_host_deploy_for, actions_runner_binary_artifact_for_arch
-// or runner_slot_provision_plan -- those are the GitHub family's facts, and a fabric cell that
-// resolved through them would be a fabric executor provisioned from an Actions runner release.
-//
-// THE OBSERVED SIDE IS A TYPED POPULATION RATHER THAN A BARE LIST, AND THAT IS THE WHOLE REASON
-// THIS ARM EXISTS. The sibling families take List<Member> and a caller with no observer passes the
-// empty list, which reconcile then reads as "the host has none of these" and plans a full install.
-// For a family whose resources are a cgroup and two directories that is the empty-observation
-// narrow: a probe that could not read the host is indistinguishable from a host that has nothing,
-// and the two have opposite remedies. FabricCellObservationDecision makes them different values, so an
-// unreadable cell stops the line here instead of arriving as work to do.
-// PLANNED WORK WITH NO REALIZER IS A REFUSAL, NOT A ZERO-REFUSAL PLAN.
-//
-// AN EARLIER REVISION OF THIS FAMILY HAD A LATENT FAIL-OPEN AT THE ACTUATION SEAM, and it was latent
-// only because the CLI has no observer yet. An observed-empty population produces an ordinary
-// MembershipPlan with three MemberAdded actions; those render as ADD lines; the apply shell emits
-// them as comments; and the refusal count -- being the MEMBERSHIP refusal count -- is zero. So the
-// modeled state was "three additions due, zero refusals, zero host effects, apply completes", which
-// is a plan reporting work as applied that nothing performs. Landing the observer alone would have
-// turned that live on its first honest empty read.
-//
-// So the family has a third arm, carrying the planned actions. Its meaning NARROWED when the
-// declared dissolve-on fired: this arm was REFUSED-REALIZATION back when the family had no
-// host-effect realizer at all, and its own trigger said it narrows "to whatever remains genuinely
-// unrealizable" when the realizer lands. The realizer has landed (gunbc.fabric.fabric_cell_effect emits
-// typed effects; the apply shell renders them through the exact-argv privileged-operation seam), so
-// the arm is now PLANNED: each consumer asks fabric_cell_realization, realizable actions render as
-// executable work, and what still refuses -- teardown, change realization, ownership walls -- is
-// rendered and counted as the typed refusal it is, never as an ADD a reader would take for work
-// that will happen.
-// A POPULATION OBSERVED ON ONE HOST IS NOT EVIDENCE ABOUT ANOTHER, AND UNTIL THIS ARM EXISTED IT
-// WAS SILENTLY TREATED AS SUCH. The observed arm's host was discarded (`host: _`) and the desired
-// side was derived from the SEPARATELY SUPPLIED plan host, so a perfectly valid srv4 population
-// paired with srv3 reconciled as srv3 evidence: srv3's three resources read as absent, srv4's three
-// read as extras, and the plan was a full install plus a full teardown, against a host nobody read.
-// Nothing refused, because nothing compared the two names (codex review 55419).
-//
-// It is a typed refusal rather than a silent correction because BOTH readings are wrong and the
-// caller must learn which: preferring the population's host would plan the right host from a
-// mis-supplied argument, and preferring the argument is what produced the hole. The mismatch is a
-// defect in whoever joined them, so the line stops and names both.
-// NOT-APPLICABLE IS NOT CONVERGED, and giving it its own arm is what keeps the plan from claiming an
-// observation nobody made. A host the product does not scan for fabric artifacts plans no actions --
-// same as a converged one -- but the REASON differs and so does what a later reader may conclude:
-// converged means read and correct, not-applicable means never looked at and not expected to be.
 type FleetConvergeFabricCellFamily
   = FabricCellFamilyNotApplicable
   | FabricCellFamilyConvergedNoActions
@@ -1439,11 +1066,6 @@ fn fleet_converge_fabric_cell_family(
   }
 }
 
-// THE REFUSAL IS RENDERED FOR THE REVIEWER RATHER THAN FILTERED, exactly as MemberRemovalRefused is.
-// A plan that silently omitted the fabric family when its observation failed would read as "no
-// fabric work to do", which is the same wrong answer the typed population exists to prevent, one
-// layer further out. And an action this family cannot realize is rendered as the refusal it is,
-// never as an ADD line a reader would take for work that will happen.
 fn fleet_converge_fabric_cell_lines(
   host: NonEmptyStr,
   observed_fabric_cells: FabricCellObservationDecision,
@@ -1464,16 +1086,6 @@ fn fleet_converge_fabric_cell_lines(
   }
 }
 
-// THE REALIZATION IS NOW ASKED RATHER THAN ASSUMED UNAVAILABLE, AND THAT IS THE WHOLE CHANGE.
-// This arm previously rendered every action as an undifferentiated "REFUSED-REALIZATION", which was
-// honest when the fabric family had no realization surface at all. It has one now
-// (gunbc.fabric.fabric_cell_effect), so the family asks it, and an operator reads WHICH address could not
-// be realized and WHY instead of learning that something somewhere is unrealizable.
-//
-// THE PLAN STILL REFUSES AS A WHOLE, and the lines say so rather than implying partial progress.
-// gunbc.fabric.fabric_cell_effect refuses a cell in which any address is unrealizable, because a cell root
-// created without its resource boundary is an UNBOUNDED cgroup slice -- worse than an absent cell,
-// since absent is honest and unbounded looks provisioned.
 fn fabric_cell_realization_lines(
   actions: List<MemberAction<FabricCellMember, String>>,
 ) -> List<String> {
@@ -1531,16 +1143,6 @@ fn fabric_cell_realization_refusal_line(refusal: FabricCellRealizationRefusal) -
   }
 }
 
-// THE COUNT STAYS TOTAL WHEN THE PLAN REFUSES, AND THAT IS DELIBERATE RATHER THAN LEFTOVER.
-// With a realization surface in place it is tempting to count only the TYPED refusals, which today
-// would report one deficit for a cell whose three addresses all went unapplied. That understates
-// the owed work by exactly the amount the all-or-nothing rule causes: when the plan refuses, no
-// address is applied, so every action is undone work whether or not its own address was realizable.
-// The annotation below was written for the blanket arm and survives the change unaltered because
-// its argument was never about the arm -- it is about the deficit being per unit of work owed.
-// EVERY UNREALIZABLE ACTION COUNTS AS A REFUSAL, not one refusal for the family. The count is what
-// makes the deficit's frequency visible, and the deficit is per unit of work owed: three resources
-// that cannot be provisioned is three pieces of undone work, not one inconvenience.
 fn fleet_converge_fabric_cell_refusal_count(
   host: NonEmptyStr,
   observed_fabric_cells: FabricCellObservationDecision,
@@ -1579,28 +1181,6 @@ fn slot_family_lines(family: FleetConvergeSlotFamily) -> List<String> {
   }
 }
 
-// SLOT ADD IS THE ONE MEMBER FAMILY THIS SCRIPT ACTUALLY EXECUTES BESIDE TIMER TEARDOWN, and the
-// reason is principal, not appetite. Cap drop-ins live under /etc/systemd and belong to the
-// deploy principal (fleet_converge_cap_apply_shell_note); slot directories live under the runner
-// user's own /opt/actions-runner, which is exactly the principal converge already runs as. So
-// emitting ADD here is converge acting within its own authority rather than reaching outside it.
-//
-// REMOVE AND CHANGE EMIT NOTHING, AND THAT IS THE FAIL-CLOSED ARM RATHER THAN AN OVERSIGHT.
-// gunbc.runner.runner_slot_provision runner_slot_member_ownership returns Absent for every observed slot
-// because no provenance signal exists yet to tell a gunbc-managed directory from one somebody put
-// there by hand. Reconcile therefore yields MemberRemovalRefused rather than MemberRemoved, those
-// refusals ARE rendered into plan.txt for the reviewer, and nothing deletes a directory whose
-// ownership was never established. Teardown becomes emittable when the provenance signal lands,
-// not before.
-//
-// AN UNMODELED HOST STOPS THE SCRIPT RATHER THAN CONTRIBUTING NO LINES. Silence here would be
-// indistinguishable from "this host had nothing to do", so apply would report success for a host it
-// could not identify -- the fabricated plausible output at the actuation seam. The emitted exit is
-// the line-stop.
-// AN UNMODELED HOST COUNTS AS A REFUSAL RATHER THAN AS ZERO REFUSALS. Zero is what a reviewer reads
-// as "nothing was refused on this axis", and a host nobody modeled is the largest refusal the slot
-// family can produce -- so reporting it as zero would make the most severe state look like the
-// cleanest one.
 fn fleet_converge_slot_refusal_count(
   host: NonEmptyStr,
   observed_slots: List<RunnerSlotMember>,
@@ -1619,8 +1199,6 @@ fn slot_family_refusal_count(family: FleetConvergeSlotFamily) -> Int {
   }
 }
 
-// THE PLAN, OR NOTHING. A family that was never stood up has no plan to count from -- its own refusal is
-// already counted, and inventing withheld rows for a host with no plan would count the same gate twice.
 fn slot_family_plan(family: FleetConvergeSlotFamily) -> RunnerSlotProvisionPlan? {
   match family {
     SlotFamilyPlanned { plan: p } => Present { value: p }
@@ -1628,10 +1206,6 @@ fn slot_family_plan(family: FleetConvergeSlotFamily) -> RunnerSlotProvisionPlan?
   }
 }
 
-// WHAT THE SLOT FAMILY OWES THAT A REFUSAL DOES NOT COVER, read off the one plan the apply script is
-// rendered from. That single source is what makes these numbers evidence rather than commentary: the 39
-// in the srv1 run were withheld lines with no plan row behind them, and only a count taken from the
-// script side could see them at all.
 fn slot_family_withheld_row_count(family: FleetConvergeSlotFamily) -> Int {
   match slot_family_plan(family: family) {
     Absent => 0
@@ -1639,7 +1213,6 @@ fn slot_family_withheld_row_count(family: FleetConvergeSlotFamily) -> Int {
   }
 }
 
-// THE WITHHELD LINES THE RENDERED SCRIPT ECHOES -- retirement inhibition and tree removal both.
 fn slot_family_withheld_line_count(family: FleetConvergeSlotFamily) -> Int {
   match slot_family_plan(family: family) {
     Absent => 0
@@ -1647,8 +1220,6 @@ fn slot_family_withheld_line_count(family: FleetConvergeSlotFamily) -> Int {
   }
 }
 
-// AND THE PART OF THEM THE PLAN NEVER LISTED. Reported beside the row count, never folded into it, so the
-// receipt still reconciles with plan.txt line for line while the extra lines stay named.
 fn slot_family_withheld_beyond_plan_rows_count(family: FleetConvergeSlotFamily) -> Int {
   match slot_family_plan(family: family) {
     Absent => 0
@@ -1656,7 +1227,6 @@ fn slot_family_withheld_beyond_plan_rows_count(family: FleetConvergeSlotFamily) 
   }
 }
 
-// WHICH UNITS THE PLAN WITHHELD, in plan order -- the names behind the terminal's withheld count.
 fn slot_family_withheld_units(family: FleetConvergeSlotFamily) -> List<String> {
   match slot_family_plan(family: family) {
     Absent => []
@@ -1664,35 +1234,6 @@ fn slot_family_withheld_units(family: FleetConvergeSlotFamily) -> List<String> {
   }
 }
 
-// THE ACTIVATION FAMILY, AND IT IS A SEPARATE FAMILY FROM THE SLOT FAMILY RATHER THAN TWO MORE
-// LINES INSIDE IT. Materializing a slot writes files under a directory the converging principal
-// already owns; activating one lets it accept work, and the first cache-miss compile of that work
-// spawns a build-cache server in whichever cgroup the slot sits in. The two have different
-// prerequisites and different refusal causes, so a reviewer reading plan.txt must be able to see
-// that materialization was planned and activation was refused -- which one merged family would
-// render as a single verdict over both.
-//
-// AN UNMODELED HOST YIELDS NO PLANS AT ALL, and that is not the silence this module elsewhere
-// forbids: the slot family ALREADY stops the script for an unmodeled host, one axis earlier and
-// with the louder diagnostic, so emitting a second refusal here would report one host's single
-// defect twice and inflate the refusal count that a reviewer reads as a magnitude.
-//
-// WHAT THE ACTIVATION FAMILY DOES NOT CONTRIBUTE, DECLARED RATHER THAN LEFT TO BE FOUND. The
-// readiness observation is NOT part of observed_baseline_text, so it is in neither the subject's
-// member-set fingerprint nor the compare-and-swap baseline. That is deliberate on the first count
-// and a residual on the second: readiness is not a MEMBER, and the two fingerprints are the same
-// text today, so folding it in would silently redefine subject identity to include an observation
-// that is not part of the subject.
-//
-// THE RESIDUAL IT LEAVES: the transitions are frozen into apply.sh at plan time, so if a readiness
-// that produced an ADMITTED enable stopped holding between plan and apply, the lease would still
-// admit and apply would activate against an observation that had lapsed. That is not closed here,
-// and the exposure is currently zero rather than small: every caller in the tree supplies
-// ActivationReadinessUnobserved, so no admitted transition exists to go stale. Saying "zero" is not
-// the same as saying "safe" -- the mechanism is real and the first observed readiness arms it.
-// DISSOLVE-ON: the host observation transaction lands (docs/plans/runner-service-capacity-
-// convergence.md, "the shared blocker"), at which point the readiness has a subject and a currency
-// of its own and belongs in the baseline as a bound row rather than as a verdict.
 fn fleet_converge_activation_plans(
   host: NonEmptyStr,
   readiness: RunnerActivationReadiness,
@@ -1733,70 +1274,6 @@ fn fleet_converge_activation_refusal_count(
   )
 }
 
-// THE TWO DECLARED ROWS ARE RENDERED INTO THE PLAN A HUMAN REVIEWS, WHICH IS WHAT MAKES THEM
-// EVIDENCE RATHER THAN PROSE WITH A TYPE. A GuaranteeStall nothing reads is exactly the inert-lens
-// tier gunbc.design_argument::how_to_work names -- the machinery exists and nothing consumes it -- and it decays in a
-// specific way: the row goes stale while the refusal printed beside it keeps naming a different
-// cause, so the two disagree and no mechanism notices. Rendering them into plan.txt puts the
-// declared blocker and the executed refusal in front of the same reader in the same artifact, and
-// test.claim.runner.runner_service_activation_witness asserts they agree.
-//
-// BOTH ROWS, NOT ONE. The reachability row says why the admission cannot say yes here; the safety
-// row says what it would guarantee if it did, and that the raw systemctl grants leave a door beside
-// the wall. A reviewer approving a converge plan needs the second as much as the first -- it is the
-// difference between "this refusal is temporary" and "and even when it lifts, the host boundary is
-// mitigated rather than structural".
-// APPLY COULD NOT SAY "PARTIALLY APPLIED", AND ITS TERMINAL WAS THE SHELL'S EXIT STATUS. Every axis
-// already counted its refusals and rendered them, but the CONCLUSION a consumer reads is whether the
-// script exited zero -- and a script that refused an axis and continued exits zero, so "converged"
-// and "converged except for the axis nobody could admit" were the same terminal. That is the
-// fabricated plausible output at the reporting seam: not a wrong number anywhere, a missing state.
-//
-// THE PROJECTION IS DERIVED FROM THE REFUSAL COUNTS, NEVER STORED. A stored terminal is a second
-// authority for what the counts already say, and the two would drift in the ordinary direction --
-// someone adds an axis, the counts include it and the terminal does not. So there is no field to
-// transcribe: the arms are a fold over the same numbers plan.txt prints.
-//
-// IT CHANGES NO EXIT CODE. The line stop stays where it is -- an unmodeled host still exits, a
-// refused sibling axis still continues -- because withdrawing an authorized effect over an unrelated
-// refusal is the trade this lane refused in the first place. What changes is that the terminal is
-// now SAYABLE, so a consumer that wants to gate on full convergence has a state to read instead of
-// an exit code that cannot express one.
-// THE TERMINAL FOLDS OVER THE REQUEST, SO ITS AXIS SET IS THE SCOPE'S AXIS SET AND NOT A WIDER ONE.
-// It used to take the families as loose parameters, which made the axis set a property of the CALL
-// rather than of the plan: every caller had to pass a slot population and an activation readiness,
-// so a narrower scope could only be expressed by passing something for axes it had not selected --
-// an empty list (a positive claim the host has none) or a stalled readiness (a refusal for an
-// obligation nobody took on). Both spellings put a value where the honest answer was that the
-// question was never asked, and the second is what made a launch-environment plan unable to reach
-// FullyApplied for CI-capacity reasons.
-//
-// Taking the request removes the choice rather than documenting it: each arm reads exactly the
-// populations that arm carries, and an axis the arm has no field for cannot be counted, excused, or
-// defaulted, because there is nothing to read. Adding a scope makes this match non-exhaustive.
-//
-// THE ALLOCATION-STORE ARM IS FullyApplied BY THE SHAPE OF ITS ARM AND NOT BY A COUNT. That
-// transaction plans two idempotent ensure-directory effects and models no refusal axis at all, so a
-// count there could only ever be zero and would read as a measurement nobody took. This is where
-// fleet_converge_allocation_store_plan_artifact used to write the literal; it now asks here, so
-// there is one authority for what a terminal means.
-//
-// THE LIVE-DEPLOY ARM ANSWERS TWO QUESTIONS, NOT ONE. An admitted LiveDeployMemberBasis cannot
-// carry a MemberRefused: derive_member_plan answers EffectsRefused on any refused decision, and
-// admit_live_deploy_member_basis refuses that as LiveDeployEffectsRefused before LiveDeployConverge
-// is minted. There is therefore no refusal axis this terminal could count. A count of zero would
-// read as a measurement nobody took.
-//
-// THAT PROOF IS ONLY ABOUT REFUSALS. An admitted basis may still carry Create/Replace, so a
-// nonempty ReleaseEffectPlan can coexist with an apply shell that emits no host effects. FullyApplied
-// over that pair is fabricated success: the plan says work is needed, nothing does it, the terminal
-// reports applied. Until C8 supplies the actuator, only an empty member plan may reach FullyApplied
-// (plan-only / no-op). A nonempty plan reaches AwaitingCapability, and apply admission reaches
-// ApplyAwaitingCapability — never ApplyAdmitted. plan_mutation_count > 0 with executed_effect_count
-// == 0 cannot construct FullyApplied: this arm does not have that constructor in that case. If a
-// later refusal axis is added to the basis that admission does not refuse on, or if C8 lands and
-// this arm still answers AwaitingCapability after effects execute, this arm is a silent lie until
-// it is revisited here.
 fn fleet_converge_apply_terminal(request: FleetConvergeRequest) -> FleetConvergeApplyTerminal {
   match request {
     FullHostConverge {
@@ -1821,17 +1298,6 @@ fn fleet_converge_apply_terminal(request: FleetConvergeRequest) -> FleetConverge
       let fabric_refused = fleet_converge_fabric_cell_refusal_count(host: host, observed_fabric_cells: observed_fabric_cells)
       let activation_refused = fleet_converge_activation_refusal_count(host: host, readiness: readiness, standings: standings)
       let total = slot_refused + cap_refused + timer_refused + fabric_refused + activation_refused
-      // THE OWED WORK, COUNTED BESIDE THE REFUSALS AND NOT INSIDE THEM. A refusal is the axis saying it
-      // will not act; these four are the plan saying work stands that this pass will not do -- teardowns
-      // withheld for want of retirement evidence, cap rows converge has no authority to write, and the
-      // withheld lines that never made it onto plan.txt at all. The srv1 receipt (plan 44423114994, apply
-      // 44428803079) was minted from the first three lines alone: seven refusals, and the six listed rows
-      // plus thirty-nine withheld lines belonged to no count, so a plan that did nothing at all read
-      // `partially_applied|7|...` with an exit of 0 and the word `applied`. Refusals alone could not see
-      // it, because nothing was refused -- everything was withheld or left to another authority.
-      //
-      // THE LIVE-DEPLOY ARM ALREADY GUARDED AGAINST THIS EXACT FAILURE (see the note above); this arm had
-      // no such guard, and FullHostConverge is the scope srv1 runs under.
       let owed = FleetConvergeOwedWork {
         withheld_row_count: slot_family_withheld_row_count(family: slot_family),
         plan_only_row_count: fleet_converge_cap_plan_only_row_count(host: host, observed_caps: observed_caps),
@@ -1863,10 +1329,6 @@ fn fleet_converge_apply_terminal(request: FleetConvergeRequest) -> FleetConverge
       } else {
         PartiallyApplied {
           refused_axis_count: timer_refused,
-          // NO OWED-WORK MEASUREMENT, BECAUSE THIS SCOPE HAS NO AXIS THAT CAN WITHHOLD OR DEFER. The
-          // timer axis emits no withheld line and there is no cap axis here, so there is nothing to
-          // count; zeros would be a claim that a measurement was taken. The wire says nothing, and a
-          // consumer has to notice that rather than inherit a reassuring number.
           owed: Absent,
           detail: join(["timer=", to_string(timer_refused)], ""),
         }
@@ -1896,10 +1358,6 @@ fn fleet_converge_apply_terminal(request: FleetConvergeRequest) -> FleetConverge
   }
 }
 
-// THE REVIEWED BODY AND THE EXECUTED SCRIPT READ THE SAME REQUEST, so a scope cannot render one
-// axis set for a human and actuate another. These two are the plan.txt halves that were inlined in
-// the full-host fold; lifting them out is what lets the launch-environment fold be a second SUBJECT
-// rather than a second authority for how a plan is written.
 fn fleet_converge_plan_axis_lines(request: FleetConvergeRequest) -> List<String> {
   match request {
     FullHostConverge {
@@ -1939,9 +1397,6 @@ fn fleet_converge_plan_axis_lines(request: FleetConvergeRequest) -> List<String>
       concat(["# timer-retirement"], membership_plan_lines_timer(plan: timer_retirement_plan(observed: observed_timers)))
     FabricExecutionCellsConverge { host: host, observed_fabric_cells: observed_fabric_cells } =>
       concat(["# fabric-cell"], fleet_converge_fabric_cell_lines(host: host, observed_fabric_cells: observed_fabric_cells))
-    // An observed basis row is a baseline fact: observed_identity_text renders it once, and that copy
-    // is what observed_baseline_hex authenticates and the executor reads (exactly one credential row).
-    // The axis section carries only what the basis implies, so it never repeats the row.
     WorkspaceSlotCommissioningConverge { basis: _ } => []
     WorkspaceCommissioningDependencyConverge { plan } => host_kernel_dependency_action_lines(plan: plan)
     WorkspaceAllocationConverge { basis: selected, release_dir: installed } => [
@@ -1964,10 +1419,6 @@ fn fleet_converge_plan_axis_lines(request: FleetConvergeRequest) -> List<String>
   }
 }
 
-// ONE COUNTER ROW PER SELECTED AXIS AND NO ROW FOR AN UNSELECTED ONE. A `# slot-refusals=0` line
-// under a scope that never observed slots is the empty-observation narrow in its reporting form:
-// zero reads as "nothing was refused on this axis", which is a claim about the host, where the
-// truth is that the axis was not this plan's obligation. The absent row says the second.
 fn fleet_converge_plan_refusal_counter_lines(request: FleetConvergeRequest) -> List<String> {
   match request {
     FullHostConverge {
@@ -2018,11 +1469,6 @@ fn fleet_converge_plan_refusal_counter_lines(request: FleetConvergeRequest) -> L
 fn fleet_converge_apply_terminal_line(terminal: FleetConvergeApplyTerminal) -> String {
   match terminal {
     FullyApplied => "# apply-terminal: FullyApplied"
-    // THE LINE AN OPERATOR READS, AND THE ONE THE RUNNER LOGS, NOW NAMES WHAT IS STILL OWED. The
-    // srv1 apply printed `# apply-terminal: PartiallyApplied refusals=7 slot=5 cap=0 timer=0
-    // fabric-cell=0 activation=0` -- every number on it a refusal -- while four teardowns stood
-    // withheld and two cap rows waited on another authority. A reader could not have asked a better
-    // question of it: there was nothing in it to ask about.
     PartiallyApplied { refused_axis_count: n, owed: o, detail: d } => match o {
       Absent =>
         concat(
@@ -2049,15 +1495,10 @@ fn fleet_converge_apply_terminal_line(terminal: FleetConvergeApplyTerminal) -> S
     }
     AwaitingCapability { capability: c } =>
       join(["# apply-terminal: AwaitingCapability ", c], "")
-    // A contradiction in the renderer's own report is the one state no operator can act on and no grant can
-    // lift, so it says so in its own words rather than borrowing the grant's.
     OwedReportContradiction { detail: d } =>
       join(["# apply-terminal: OwedReportContradiction ", d], "")
   }
 }
-
-// The terminal's wire spelling, carried by the plan artifact and both fleet receipts so the RLM-2
-// join can require FullyApplied without re-deriving refusal counts it cannot observe.
 
 fn fleet_converge_activation_declaration_lines() -> List<String> {
   [
@@ -2077,18 +1518,6 @@ fn activation_apply_lines(
   )
 }
 
-// THE HEADER AN OPERATOR READS BEFORE APPROVING A HOST MUTATION, and it said something the fold
-// below does not do. It read "ADD only", immediately above a family that can also emit
-// `systemctl mask --now` for an authorized surplus unit and remove a retired tree. The inner
-// headers in slot_apply_lines have always named both of those honestly; the OUTER one -- the first
-// line a reader meets, and the one that frames everything under it -- claimed a narrower blast
-// radius than the script carries. A reader who trusts it stops reading at the right moment to miss
-// the only two lines that stop anything.
-//
-// It names all three dispositions now, and each is bounded by what the fold actually admits: no
-// desired runner is restarted or reinstalled, inhibition is `mask --now` on units the retirement
-// admission authorized as surplus, and a tree is removed only for a unit whose RetirementComplete
-// was independently re-observed.
 data runner_slot_apply_family_header: String = "# runner-slot membership (gunbc.runner.runner_slot_provision): ADDITIONS, plus retirement inhibition (systemctl mask --now) for units the retirement admission authorized as surplus, plus tree removal ONLY for a unit with an independently reobserved RetirementComplete. No desired runner is stopped, restarted or reinstalled; see slot_apply_lines for the per-disposition lines"
 
 fn slot_apply_lines(
@@ -2148,17 +1577,6 @@ fn slot_family_apply_lines(family: FleetConvergeSlotFamily) -> List<String> {
   }
 }
 
-// THE CAP AXIS CONSUMES HOST ADMISSION, BECAUSE A REFUSED HOST MAY NOT RECEIVE A CAP EITHER.
-//
-// `fleet_converge_desired_caps` takes no host: it is the fleet-wide desired cap set. Reconciling it
-// against a REFUSED host's observed caps proposed cap writes for a machine whose runner width could
-// not be derived -- the same hazard the slot family already refuses, one axis over. Routing srv2 away
-// from membership reconciliation while leaving the cap axis open would have converged ceilings on the
-// one host nobody can size.
-//
-// THE DISPOSITION IS TYPED RATHER THAN AN EMPTY PLAN. An empty desired set is not "no change" to
-// `caps_reconcile` -- an owned observed member absent from desired is MemberRemoved -- so a refused
-// host handed `[]` would propose tearing its existing caps down. The refusal carries no plan at all.
 type FleetConvergeCapAxis
   = CapAxisPlanned { plan: MembershipPlan<CapMember, NonEmptyStr> }
   | CapAxisHostRefused { host: HostIdentity, cause: String }
@@ -2186,9 +1604,6 @@ fn fleet_converge_cap_refusal_count(host: NonEmptyStr, observed_caps: List<CapMe
   }
 }
 
-// THE PLAN-ONLY COUNT: cap rows the plan lists that converge will never execute. Counted from the same
-// reconciled plan the PLAN-ONLY lines are rendered from, so the receipt's number and plan.txt's rows
-// cannot disagree about how many there are.
 fn fleet_converge_cap_plan_only_members(
   host: NonEmptyStr,
   observed_caps: List<CapMember>,
@@ -2213,38 +1628,6 @@ fn fleet_converge_cap_lines(host: NonEmptyStr, observed_caps: List<CapMember>) -
   }
 }
 
-// AN UNREADABLE FABRIC POPULATION CONTRIBUTES A ROW, NOT AN ABSENCE OF ROWS, AND THAT IS THE POINT
-// OF CARRYING THE TYPED POPULATION THIS FAR IN. If the refused arm rendered nothing, the baseline of
-// a host whose cells could not be read would be byte-identical to the baseline of a host observed to
-// have no cells -- two states with opposite remedies hashing to one fingerprint, so a plan approved
-// under one would admit under the other. The cause is in the row because the cause is part of what
-// was observed: "we could not read it, for this reason" is the observation.
-// THE REFUSAL BASELINE NAMES EVERY BLOCKED ADDRESS AND ITS CAUSE, not just that a refusal happened.
-//
-// A single "observation refused" row makes two hosts blocked for different reasons at different
-// addresses hash identically, so a plan approved while the cgroup was unreadable would admit later
-// while the attempt root was unreadable instead. The baseline exists to make the approved state and
-// the applied state the same state; a refusal is part of that state, and its shape is part of the
-// refusal.
-// THE STABLE TYPED CLASS ENTERS THE FINGERPRINT; THE UPSTREAM WORDING DOES NOT. The unreadable row
-// used to concatenate the raw `cause` string, and that made the fingerprint ORDER-DEPENDENT through
-// a path no witness here could reach: `fabric_cell_address_evidence` keeps the FIRST refusal cause,
-// so two probes refusing one address with different messages produced `cause A` in one arrival order
-// and `cause B` in the other -- the same substrate state, two fingerprints. The disposition ARM was
-// order-free; the VALUE inside it was not, and only the value reached the hash.
-//
-// This is the fixture-cannot-express-the-failure pattern one more time, and this time inside the PR
-// whose subject is that pattern: witness_fabric_cell_fingerprint_is_stable_under_observation_order
-// reverses POSITIVE observations, so it could never author two refusals with different causes.
-// Found by side-chat review, which reached it by asking what the JOIN's algebra requires rather than
-// by reading the arms -- `join(Refused(A), Refused(B))` is a cell no scenario fixture had.
-//
-// A raw transport message is also the wrong thing to hash on its own terms: it is upstream text that
-// may vary between runs for one unchanged condition, so hashing it makes a plan refuse to admit
-// against a substrate that has not moved. The ref and the class still separate every distinct
-// refusal SUBJECT -- two different addresses refusing still differ -- which is the property the
-// baseline needs. The cause remains in the rendered plan line for the reader, where varying wording
-// is information rather than identity.
 fn fabric_cell_disposition_baseline_row(d: FabricCellAddressDisposition) -> String {
   match d {
     AddressUnreadable { ref: r, cause: _ } =>
@@ -2260,21 +1643,6 @@ fn fabric_cell_disposition_baseline_row(d: FabricCellAddressDisposition) -> Stri
   }
 }
 
-// EVERY REFUSAL IS LOCATED AND COUNTED SEPARATELY, WHICH THIS FAMILY CLAIMED BEFORE IT WAS TRUE.
-// The refused arm used to collapse the whole blocked list into ONE generic host-level sentence and
-// report a refusal count of 1 no matter how many addresses were blocked -- so three unprovisionable
-// resources and one unreadable directory rendered identically, and the deficit's frequency, which
-// is the entire reason gunbc.design_argument::fail_closed asks for counted degradations, was pinned at one by
-// construction. The population always carried the located list; only the plan surface threw it
-// away. It is the same total-at-the-level-examined shape as the drift collapse: the match over
-// FabricCellObservationDecision was exhaustive and the distinction that mattered was inside an arm.
-// THE REMEDY IS RENDERED PER DISPOSITION BECAUSE THE THREE BLOCKED STATES ARE NOT THE SAME EVENT.
-// One sentence -- "the address was not read" -- was appended to all of them, and it is FALSE of
-// AddressContradicted: that address WAS read, and the observations disagreed. A reader told the
-// probe never ran looks at the transport; a reader told two probes disagreed looks at the host.
-// Same typed class, opposite investigations, and the typed baseline row above was already correct
-// -- only the reviewer-facing half lied. It is the collapsed-remedy shape again, in prose rather
-// than in a match arm, which is why it survived the arm being split.
 fn fabric_cell_blocked_remedy(d: FabricCellAddressDisposition) -> String {
   match d {
     AddressUnobserved { ref: _ } =>
@@ -2290,18 +1658,6 @@ fn fabric_cell_blocked_remedy(d: FabricCellAddressDisposition) -> String {
   }
 }
 
-// THE RAW CAUSE IS NOT RENDERED, AND THIS IS THE SAME LESSON THE MULTIPLICITY COUNTERS TAUGHT
-// APPLIED BEFORE IT COST ANYTHING. `DiscoveryUnavailable` carries a free-text cause, and these
-// lines enter `plan_body`, which `fleet_converge_plan_artifact` content-hashes into the held-lease
-// owner fingerprint. Interpolating the cause would make the plan identity a function of how a
-// transport happened to word a failure -- two runs against one unchanged host producing two plan
-// artifacts because a timeout message carried a different duration. What is stable and host-derived
-// is that the host's discovery could not be completed, and that is what is rendered; the typed
-// cause survives on the refusal for a consumer that is not the plan.
-//
-// THE FOREIGN ARTIFACT RENDERS ITS NAME AND LOCATION BECAUSE THOSE ARE HOST STATE, not wording: a
-// different name is a different artifact, and the plan identity SHOULD move when the host's
-// contents do.
 fn fabric_cell_observation_refusal_line(refusal: FabricCellObservationRefusal) -> String {
   match refusal {
     ExpectedAddressBlocked { disposition: d } =>
@@ -2399,13 +1755,6 @@ fn fabric_cell_refusal_baseline_row(refusal: FabricCellObservationRefusal) -> St
   }
 }
 
-// THE OBSERVED ARM CARRIES ITS OWN HOST INTO THE BASELINE, and it did not until the host-mismatch
-// row was written. The arm discarded the population's host and serialized members only, so two
-// observed-empty populations on DIFFERENT hosts produced byte-identical rows and hashed identically
-// -- the same collision the refused arm was already fixed for, surviving one arm over. The family
-// now refuses a cross-host join outright, so this is the second wall rather than the only one; both
-// belong, because the fingerprint is what a LATER apply re-checks, and it must not admit against a
-// baseline that could have come from somewhere else.
 fn fabric_cell_baseline_rows(population: FabricCellObservationDecision) -> List<String> {
   match fabric_cell_observation_outcome(decision: population) {
     FabricCellObservationNotApplicable { host: h } =>
@@ -2425,12 +1774,6 @@ fn fabric_cell_baseline_rows(population: FabricCellObservationDecision) -> List<
   }
 }
 
-// EVERY BASELINE ROW FAMILY DECLARES WHETHER IT IS A PREMISE OF ACTUATION. The standing is a field
-// of the family, so a new family cannot be added without choosing, and the subject identity is the
-// fold over the PremiseOfActuation families only (observed_identity_text). A family that is
-// ObservedOnly is still observed and still printed in plan.txt; it just does not decide admission.
-// PremiseAdmittingMonotoneDrift is judged row by row at apply (fleet_converge_retirement_drift_text)
-// instead of hashed: a standing may move in the one direction that under-actuates.
 type BaselineStanding
   = PremiseOfActuation
   | ObservedOnly
@@ -2441,8 +1784,6 @@ type BaselineFamily {
   rows: List<String>
 }
 
-// One selector per standing, each matching every variant, so a fourth BaselineStanding fails to
-// compile here rather than being classed as "not equal" by a wildcard.
 fn premise_family_rows(f: BaselineFamily) -> List<String> {
   match f.standing {
     PremiseOfActuation => f.rows
@@ -2555,14 +1896,10 @@ fn monotone_premise_rows(request: FleetConvergeRequest) -> List<String> {
   flat_map(observed_baseline_families(request: request), f => monotone_family_rows(f: f))
 }
 
-// THE BASELINE IS DERIVED FROM THE REQUEST, so the rows that exist are exactly the families the
-// request named. The fabric-only arm emits the scope, the host and the fabric rows and nothing
-// else -- not empty timer rows, which would assert the host has no timers.
 fn observed_baseline_text(request: FleetConvergeRequest) -> String {
   join(flat_map(observed_baseline_families(request: request), f => f.rows), "\n")
 }
 
-// The non-FullHost scopes: each is one family of premise rows. FullHost is the family roster above.
 fn observed_scoped_baseline_text(request: FleetConvergeRequest) -> String {
   match request {
     FullHostConverge {
@@ -2757,11 +2094,6 @@ fn timer_apply_lines(plan: MembershipPlan<TimerRetirementMember, TimerRetirement
   )
 }
 
-// THE STORE IS KEYED BY SUBJECT, BECAUSE THE SUBJECT IS WHAT A LEASE EPOCH BELONGS TO. One bare
-// file lets two subjects share one counter, so one host's apply could consume another's generation
-// -- two leases with one epoch. The key is the subject host, the same value the lease key carries.
-// The pre-keyed file is left in place as residue: a plan minted against it refuses
-// LeaseGenerationStale on the keyed path, which is the fail-closed direction.
 data fleet_converge_generation_store_dir: String = fleet_generation_directory
 
 fn fleet_converge_generation_store_path(subject_host: NonEmptyStr) -> String {
@@ -2785,20 +2117,6 @@ fn fleet_converge_parse_nonneg_generation_text(content: String) -> Int? {
   }
 }
 
-// AN UNREADABLE STORE IS NOT A STORE THAT SAYS ZERO, AND A STORE THAT DOES NOT EXIST YET IS
-// NEITHER OF THOSE. fleet_converge_generation_from_store_content used to answer `Int?` over two
-// inputs and fold three states into two: it returned Present{0} whenever the read had not
-// succeeded, so "no store yet, this host has never applied" and "the store is there and I could
-// not read it" produced the same number, and only a corrupt-but-readable store refused. That is
-// the empty-observation narrow (DESIGN, recurring failure modes) pointed at a lease guard: ⊥-as-
-// answer conflated with ⊥-as-ignorance, on the value that decides whether a converge apply may
-// proceed.
-//
-// So the observation carries three variants and ONLY ONE OF THEM HAS A NUMBER. Neither
-// not-yet-existing nor could-not-read is given a numeric payload, because giving a state with no
-// number a number is the entire defect. What the absent store MEANS — that this host is at the
-// first generation — is a decision, and it lives in fleet_converge_generation_admission below
-// where it is one named arm rather than a coercion hidden inside a read.
 type GenerationStoreObservation
   = GenerationObserved { generation: Int }
   | GenerationStoreAbsent
@@ -2826,31 +2144,8 @@ fn fleet_converge_generation_observation(
   }
 }
 
-// THE ONE PLACE THE FIRST-GENERATION RULE LIVES. Both the modelled admission below and the
-// emitted apply guard read this row, so the shell cannot drift into a different idea of what a
-// host that has never applied is at.
 data fleet_converge_first_generation: Int = 0
 
-// WHAT THE ABSENT ARM DOES, AND THE GAP IT LEAVES — stated because a reader would otherwise
-// assume it is as safe as the other two. GenerationStoreAbsent PROCEEDS, at the first
-// generation. So removing the store on a host is a supported way to pass the staleness compare:
-// a deleted store and a host that has never applied are the same observation, and the guard
-// cannot tell them apart.
-//
-// This is NOT a case of evidence that exists and was not consulted. Nothing currently modelled
-// separates the two histories. Filesystem.Read yields success and content, so absence carries no
-// history. The store's directory is created out of band and must already exist for any commit to
-// have succeeded, so its presence is evidence about provisioning, not about a prior apply. The
-// lock file is created by the flock in the guard itself, so it exists on a first run too. Every
-// candidate the site offers is present in both worlds.
-//
-// The residual is therefore a REAL bypass with no detector, not a rung this code declined to
-// climb, and it is bounded to a principal who can already write /var/lib/gunbc — the same
-// principal the apply runs as. It closes by CONSTRUCTION rather than by detection: provision the
-// store WITH the first generation, so that a host which has applied and a host which has not both
-// have a readable store, absence stops being a legitimate state, and GenerationStoreAbsent
-// becomes a third refusal beside GenerationUnobserved. Until that lands, the arm below is the
-// honest reading of what the host can actually be asked.
 type GenerationAdmission
   = GenerationAdmitted { generation: Int }
   | GenerationAdmissionRefused { reason: String }
@@ -2866,32 +2161,10 @@ fn fleet_converge_generation_admission(observation: GenerationStoreObservation) 
   }
 }
 
-// THE LEASE IS HELD BY THE PRINCIPAL THAT RUNS THE APPLY, so it is grounded on that principal
-// rather than spelled here. Doing it the other way would put a second authoring of "who converges"
-// beside gunbc.fleet.fleet_posix_accounts, and the two would drift the moment either moved.
-//
-// WHY THIS ROW EXISTS AT ALL: the lease directory used to be created with `sudo -n mkdir -p`, and
-// the lock then taken with `sudo -n flock`. Neither mkdir nor flock is in this principal's NOPASSWD
-// roster, so the very first privileged command of every apply refused -- measured on srv3, where an
-// authorized add-only materialization died at `sudo -n mkdir` with zero slots touched. install IS
-// granted, and it can create the directory already owned by the converging principal, which then
-// makes the flock and the generation-store write ordinary unprivileged file operations. Privilege
-// is spent once, on the one thing that genuinely needs it.
-//
-// The generation store's own note already assumed this ownership ("bounded to a principal who can
-// already write /var/lib/gunbc -- the same principal the apply runs as"). That assumption was true
-// of the design and false of the emitted shell; this makes the shell agree with it.
 fn fleet_converge_lease_owner() -> NonEmptyStr {
   fleet_generation_writer()
 }
 
-// THE LEASE GUARD'S DIRECTORY IS THE GRANTED OPERATION, not its words re-typed: sudoers matches the
-// whole command, and gunbc.runner.runner_host_grants renders the grant from this same operation, so the
-// words the guard runs and the words the grant admits cannot drift (they did: this argv spelled the
-// mode `755` beside an authority that now spells it with its set-id digit).
-// THE GRANT PREMISES OF THIS APPLY: the host-wide grants (run inside the flock as the lease owner) and
-// the generation-store ensure (run by the invoker, before the flock). The rows and the queries the CLI
-// asks are both derived from these two lists' one source, so what is asked is what is judged.
 fn fleet_converge_host_grant_rows(host: NonEmptyStr, grants: HostGrantObservation) -> List<HostGrantRow> {
   host_grant_rows(host: host, observation: grants, lease_owner: fleet_converge_lease_owner(), invoker_ops: [fleet_converge_generation_store_ensure()])
 }
@@ -2913,32 +2186,6 @@ data fleet_converge_generation_lock_path: String = fleet_generation_lock
 
 data fleet_converge_locked_apply_emit_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: fleet_converge_locked_apply_script — flock-guarded generation compare, apply.sh, and store commit in one shell transport; DISSOLVES WHEN bash-emit or host_effect_apply provides typed lease acquisition without medium-as-string concat")
 
-// THE LEASE GUARD IS A PROGRAM, AND IT USED TO BE SPLICED INTO ANOTHER ONE BY HAND.
-// The previous form built the inner body by joining concatenated command text and then wrote
-// `sudo -n flock -x PATH bash -c '` ++ inner ++ `'` — hand-typed single quotes wrapped around a
-// multi-line body carrying a command substitution, a redirect to stderr and a redirect to a file.
-// Nothing structurally prevented an apostrophe reaching that body, and the failure mode of one
-// arriving is not a refusal: it closes the quoting early and the remainder reparses as different
-// shell, under flock, as root. The inner body is now a modelled bash statement list serialized
-// once, and it enters the outer command as a single WORD, so the quoting is the serializer's
-// (extdeps.posix.shell_command_language posix_single_quote) rather than an author's.
-//
-// THE READ ARM IS THE OTHER HALF, and it is the reason this function changed at all. The old
-// guard read the store as `CURRENT=$(cat PATH 2>/dev/null || echo 0)` — every failure, whether
-// the store was missing or present-and-unreadable, became the number zero. The modelled reader in
-// this same module refuses that coercion in as many words, so the two halves of one rule
-// disagreed and only the modelled half was ever read by a reviewer. The emitted guard now
-// discriminates the same three states the model does: the default is the named
-// fleet_converge_first_generation row (not a coerced read), the store is consulted only when it
-// exists, and a store that exists but cannot be read aborts the guard under `set -e` instead of
-// passing as generation zero.
-//
-// WHAT IS NOT CLAIMED: this is derivation of the emitted guard's CONSTANTS and arms from the
-// modelled rows, not execution of the modelled decision on the host. The comparison itself is
-// still spelled twice — once as fleet_converge_apply_generation_admits and once as the emitted
-// `[ "$_gunbc_current" != "<prior>" ]` — and the witness below pins the emitted operands against
-// the modelled ones so the two cannot drift silently. A single spelling needs the guard to call
-// back into the substrate on the host, which is what this row's dissolution trigger names.
 data fleet_converge_locked_apply_current_var: String = "_gunbc_current"
 
 fn fleet_converge_generation_store_default_stmt() -> Node {
@@ -2948,9 +2195,6 @@ fn fleet_converge_generation_store_default_stmt() -> Node {
   )
 }
 
-// Read the store ONLY where it exists. A present-but-unreadable store makes the command
-// substitution fail, and `set -euo pipefail` at the head of this body turns that into a nonzero
-// exit — a refusal, not a zero.
 fn fleet_converge_generation_store_read_stmt(subject_host: NonEmptyStr) -> Node {
   bash_build_if_from_stmts(
     cond: bash_build_test_bracket(words: [
@@ -3081,18 +2325,6 @@ fn fleet_converge_locked_apply_inner_script(
   )
 }
 
-// THE LEASE IS HELD BY ONE PRINCIPAL, AND THE SCRIPT SAYS WHO THE CALLER IS RELATIVE TO IT.
-//
-// The lease directory and store are owned by the CI runner account (fleet_converge_lease_owner),
-// and the flock'd transaction used to run as whoever invoked the binary. In the workflow the two
-// coincide, so nothing noticed; from an operator shell they do not, and the first local apply
-// refused at `flock: cannot open lock file: Permission denied` AFTER the plan gates had admitted
-// it -- a refusal about the executor's identity arriving as a shell error from inside the guard.
-// The identity is now a typed input to the script: an invoker that IS the owner runs the guard
-// directly, exactly as CI does; any other invoker runs it AS the owner through sudo, so the store
-// is always written by the same account and a later CI apply can still read and advance it. The
-// decision is taken in the CLI from an observed effective principal and passed here as a value,
-// so the emitted script never has to guess from `$(id -un)` at run time.
 type FleetConvergeApplyInvoker
   = InvokerIsLeaseOwner
   | InvokerImpersonatesLeaseOwner
@@ -3153,14 +2385,6 @@ fn fleet_converge_locked_apply_script(
   ])
 }
 
-// THE SCRIPT IS BUILT FROM THE REQUEST FOR THE SAME REASON THE TERMINAL IS. An apply script is the
-// executable projection of exactly the axes the plan selected, so taking loose families let a
-// narrower scope be spelled only by handing over populations it never observed -- and here the
-// consequence is not a misreported count but EXECUTED WORK: a launch-environment plan carrying an
-// empty slot list would emit a full slot install for a family its scope does not own.
-//
-// THE PREAMBLE LINE NAMES THE SCOPE'S OWN AXES rather than a fixed sentence about all of them,
-// because that line is what an operator reads before approving a script.
 fn fleet_converge_apply_shell(
   request: FleetConvergeRequest,
   terminal: FleetConvergeApplyTerminal,
@@ -3186,10 +2410,6 @@ fn fleet_converge_apply_shell(
   )
 }
 
-// A BLOCKING GRANT PRODUCES A REFUSAL-ONLY, NON-ACTUATING ARTIFACT. The CLI gate refuses first, but the
-// artifact is itself reviewed and carried, so it must not contain the effects its own terminal says
-// were never admitted: when a host-wide grant is missing or unobserved the body is the refusal and
-// nothing else -- no axis line of any family, so no `sudo` line anywhere in the executable body.
 fn fleet_converge_apply_shell_blocking_capability(request: FleetConvergeRequest) -> String? {
   match request {
     FullHostConverge { host: host, observed_timers: _, observed_caps: _, observed_slots: _, observed_fabric_cells: _, observed_activation_readiness: _, observed_unit_standings: _, observed_retirement: _, observed_host_grants: grants } =>
@@ -3282,26 +2502,6 @@ fn fleet_converge_apply_shell_axis_lines(request: FleetConvergeRequest) -> List<
   }
 }
 
-// THE FABRIC FAMILY NOW EMITS ITS HOST EFFECTS, AND EVERY EXECUTED WORD RIDES THE PRIVILEGED
-// OPERATION SEAM. Each line is executor_privileged_operation_shell_command over an operation that
-// gunbc.runner.runner_host_grants ALSO enrolls in the host's derived sudoers roster -- the executed argv
-// and its authorization are one value rendered twice, so a command with no grant has no spelling
-// here (the drift class measured on srv3 2026-08-24). What still refuses -- teardown, change
-// realization, an observation refusal -- reaches the script as a comment refusal line, counted in
-// the terminal, never as work claimed applied.
-//
-// THE BOUNDARY IS APPLIED BEFORE THE SUBSTRATE DIRECTORIES, AND THE ORDER IS THE SAFETY PROPERTY.
-// The all-or-nothing realization already refuses a cell any of whose addresses cannot be realized;
-// this ordering closes the RUNTIME half of the same hazard: under `set -euo pipefail` a failing
-// line stops the script, and with the slice ensured first a stop can strand a boundary with no
-// directories -- inert -- but never a cell root without its resource boundary, which is the
-// unbounded-slice state the fold exists to forbid. A half-applied cell reconciles forward: the next
-// plan reads the missing addresses as MemberAdded and completes, because every effect here is an
-// idempotent ensure.
-//
-// AN UNMODELED DEPLOY HOST CONTRIBUTES NO FABRIC LINES, mirroring the activation family: the slot
-// family already stops the whole script for an unmodeled host, one axis earlier and with the
-// louder diagnostic, so a second stop here would report one defect twice.
 fn fabric_cell_apply_lines(
   host: NonEmptyStr,
   observed_fabric_cells: FabricCellObservationDecision,
@@ -3325,33 +2525,6 @@ fn fabric_cell_apply_lines(
   }
 }
 
-// THE HOST-WIDE EXECUTOR GRANTS, APPLIED WHERE EVERY OTHER HOST MUTATION IS APPLIED. These are the
-// operations the executor owes the machine itself rather than any runner population: its converge
-// state directory, the runner tree's roots, membership of the group udev hands /dev/kvm to, and the
-// daemon reload. gunbc.runner.runner_host_grants has emitted them since it was written and
-// runner_host_sudoers_content rendered PERMISSION for each one, but nothing executed them -- so the
-// KVM grant arrived on srv2 by an operator typing the rendered argv by hand on 2026-09-05, which is
-// the rostered class gunbc.recurring_failure_mode capability_arrives_outside_the_converged_path.
-//
-// THEY BELONG HERE AND NOT BESIDE THE OBSERVER THAT NEEDS THEM, which is that row's explicit
-// ruling: an applier reached outside this spine inherits none of fleet_converge_plan_held_lease, so
-// two applies against one baseline could both proceed, and an applier bolted beside
-// gunbc.runner.runner_microvm_host_ready -- the module that DISCLAIMED the grant -- inherits the
-// disclaimer's blind spots. Emitted into apply.sh, each line is one plan-time-resolved argv that
-// the operator reads before approving, the whole script runs under the generation flock, and the
-// readback that decides whether the capability actually landed stays with the module that claims it
-// (runner_microvm_host_ready's kvm_group standing).
-//
-// THE SPEC, NOT THE DEPLOY, AND THE DIFFERENCE IS A HOST. Every other family here resolves through
-// runner_host_deploy_for and contributes nothing for a host whose width refuses. These rows depend
-// on no runner population -- that is exactly why runner_host_wide_refused_operations takes the spec
-// -- so resolving them through the deploy would silently deny srv2, a rostered host with a refused
-// width, the group membership its own installed sudoers already authorizes.
-//
-// EVERY ROW IS AN IDEMPOTENT ENSURE, so a script stopped part-way by `set -euo pipefail` reconciles
-// forward on the next apply: `usermod -aG` appending a group the login already holds exits 0
-// (measured on srv1, twice -- gunbc.executor_privileged_operation's precondition roster), and the
-// directory rows are ensures by construction.
 data host_wide_grant_apply_header: String = "# host-wide executor grants (gunbc.runner.runner_host_grants runner_host_wide_refused_operations) — resolved at plan time, authorized by this host's rendered sudoers"
 
 fn host_wide_grant_apply_lines(host: NonEmptyStr) -> List<String> {
@@ -3369,9 +2542,6 @@ fn host_wide_grant_apply_lines(host: NonEmptyStr) -> List<String> {
   }
 }
 
-// AN OBSERVATION REFUSAL REACHES THE SCRIPT AS A REFUSAL LINE rather than as no lines at all, for
-// the same reason it reaches the baseline as a row: a host that could not be read must not look
-// like a host with no fabric work.
 fn fabric_cell_apply_comment_lines(
   host: NonEmptyStr,
   observed_fabric_cells: FabricCellObservationDecision,
@@ -3401,15 +2571,6 @@ fn fabric_cell_effect_apply_command_lines(
 
 data fabric_cell_apply_effects_header: String = "# fabric-cell effects (gunbc.fabric.fabric_cell_effect) — boundary first, then root-owned substrate, then delegated attempt root"
 
-// THE JOB USER IS A RUNNER-SPEC FACT KEYED BY THE MACHINE, NOT A SLOT-POPULATION FACT. It used to be
-// read off the deploy resolution's width disposition (the zero-width arm reached into the spec, a refused
-// host had none), which conflated "this host's width cannot be derived" with "this host has no runner
-// principal" -- the same conflation review 92015 already rejected for zero-width. The job user is now read
-// from the host's RunnerHostSpec (the single storage the deploy itself reads), through runner_host_spec_for:
-// a host whose width derived to 0, or whose width is refused, still has its fabric cells, allocation store
-// and runner principal, and only a host the fleet never described (no spec row) has none. This is the
-// production consumer that keeps the spec the one authority for the job user on an executing converge route
-// (gunbc.design_argument::consumption; single_authority -- no second storage).
 fn fleet_converge_host_job_user(host: NonEmptyStr) -> NonEmptyStr? {
   match runner_host_spec_for(host: host as HostIdentity) {
     RunnerHostSpecFound { spec: s } => Present { value: s.job_user }
@@ -3431,10 +2592,6 @@ fn fabric_cell_apply_executable_lines(
   }
 }
 
-// THE FULL-HOST CONSTRUCTOR. It is a named entry point rather than a bare literal because the
-// converge actuator and its witnesses enter the plan through it; the assembly itself is the shared
-// request fold below, so a scope cannot grow a second answer for the subject, the lease or the
-// bundle digest.
 fn fleet_converge_plan_artifact(
   host: NonEmptyStr,
   prior_generation: Int,
@@ -3463,13 +2620,6 @@ fn fleet_converge_plan_artifact(
   )
 }
 
-// ONE ARTIFACT FOLD OVER THE REQUEST, AND EVERY SCOPED ENTRY POINT IS A CONSTRUCTOR INTO IT. A
-// second fold shaped like this one is how the two would drift on the ordinary axis -- somebody adds
-// a body row, one fold gets it -- and it would put a second answer beside the subject, the lease and
-// the bundle digest, which are the three things apply admits against.
-//
-// Hash classification stays total (content_hash_atom). Absent here is only a refused
-// lease-generation successor (negative prior or exhausted CasGeneration space).
 fn fleet_converge_plan_artifact_of_request(
   request: FleetConvergeRequest,
   prior_generation: Int,
@@ -3530,13 +2680,6 @@ fn fleet_converge_plan_artifact_of_request(
 }
 
 
-// THE RLM-2 LAUNCH-ENVIRONMENT PLAN. Its parameter list IS the scope: there is no slot population
-// to pass, no activation readiness, no cap population and no fabric observation, so a caller cannot
-// hand this fold a CI-capacity or fabric observation and cannot ask it to excuse one. What that
-// buys downstream is the honest terminal -- a launch environment whose timer retirement is
-// converged lands FullyApplied, which the RLM deployment receipt requires and which a full-host
-// plan for the same host cannot reach while runner-slot ownership and activation readiness stand
-// unresolved on their own plan.
 fn fleet_converge_launch_environment_plan_artifact(
   host: NonEmptyStr,
   prior_generation: Int,
@@ -3548,8 +2691,6 @@ fn fleet_converge_launch_environment_plan_artifact(
   )
 }
 
-// The allocation store has its own host-scoped transaction. It is not a cell member and therefore
-// cannot disappear when an already-converged cell family produces an empty action population.
 fn fleet_converge_allocation_store_plan_artifact(
   host: NonEmptyStr,
   prior_generation: Int,
@@ -3620,22 +2761,41 @@ fn fleet_converge_allocation_store_plan_artifact(
 }
 
 
-data fleet_converge_plan_body_path: String = fleet_reviewed_plan_path
+fn fleet_converge_plan_body_path(dir: String) -> String {
+  fleet_converge_plan_artifact_file_path(dir: dir, file_name: fleet_converge_plan_body_file_name)
+}
 
-data fleet_converge_plan_baseline_hex_path: String = "/tmp/fleet-converge-plan/observed_baseline.hex"
+fn fleet_converge_plan_baseline_hex_path(dir: String) -> String {
+  fleet_converge_plan_artifact_file_path(dir: dir, file_name: fleet_converge_plan_baseline_hex_file_name)
+}
 
-data fleet_converge_plan_apply_shell_path: String = fleet_reviewed_apply_path
+fn fleet_converge_plan_apply_shell_path(dir: String) -> String {
+  fleet_converge_plan_artifact_file_path(dir: dir, file_name: fleet_converge_plan_apply_shell_file_name)
+}
 
-data fleet_converge_plan_content_hash_path: String = "/tmp/fleet-converge-plan/plan_content.hex"
+fn fleet_converge_plan_content_hash_path(dir: String) -> String {
+  fleet_converge_plan_artifact_file_path(dir: dir, file_name: fleet_converge_plan_content_hash_file_name)
+}
 
-data fleet_converge_plan_subject_host_path: String = "/tmp/fleet-converge-plan/subject_host.txt"
+fn fleet_converge_plan_subject_host_path(dir: String) -> String {
+  fleet_converge_plan_artifact_file_path(dir: dir, file_name: fleet_converge_plan_subject_host_file_name)
+}
 
-data fleet_converge_plan_generation_path: String = "/tmp/fleet-converge-plan/plan_generation.txt"
+fn fleet_converge_plan_generation_path(dir: String) -> String {
+  fleet_converge_plan_artifact_file_path(dir: dir, file_name: fleet_converge_plan_generation_file_name)
+}
 
-data fleet_converge_plan_prior_generation_path: String = "/tmp/fleet-converge-plan/prior_generation.txt"
+fn fleet_converge_plan_prior_generation_path(dir: String) -> String {
+  fleet_converge_plan_artifact_file_path(dir: dir, file_name: fleet_converge_plan_prior_generation_file_name)
+}
 
-data fleet_converge_plan_member_set_fp_path: String = "/tmp/fleet-converge-plan/subject_member_set.txt"
-data fleet_converge_plan_subject_scope_path: String = "/tmp/fleet-converge-plan/subject_scope.txt"
+fn fleet_converge_plan_member_set_fp_path(dir: String) -> String {
+  fleet_converge_plan_artifact_file_path(dir: dir, file_name: fleet_converge_plan_member_set_fp_file_name)
+}
+
+fn fleet_converge_plan_subject_scope_path(dir: String) -> String {
+  fleet_converge_plan_artifact_file_path(dir: dir, file_name: fleet_converge_plan_subject_scope_file_name)
+}
 
 fn fleet_converge_observed_baseline_matches(
   observed_baseline_hex: Fnv1a64StructuralDigestHex,

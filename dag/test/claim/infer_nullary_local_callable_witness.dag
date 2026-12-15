@@ -13,26 +13,9 @@ import gunbc.instruments.multi_module_compile_fixture {
   selector_located,
   severity_blocking,
   severity_either,
-  single_module_fixture
+  single_module_fixture,
+  measure_occurrences
 }
-
-// THE EXECUTING EVIDENCE FOR gunbc.recurring_failure_mode
-// arity_proxy_for_callability_misroutes_a_found_local.
-//
-// Every cell is a source string compiled by the runner route (single_module_fixture), so a cell
-// whose subject refuses to resolve cannot take the controls down with it (the reasoning
-// test.claim.algebra_receiver_callable_witness states in full).
-//
-// THE REFUSAL BEING WITNESSED IS MISDIRECTED, NOT MERELY PRESENT. Before the repair each nullary cell
-// refused with `function 'pick' not found in scope`, keyed by the census as class InternalError,
-// subject function:pick -- about a binding that IS in scope. So the RED cells assert on exactly that
-// class and subject, and additionally on zero blocking rows overall, which a repair that swapped
-// the misdirected refusal for a different one would still fail.
-//
-// THE CONTROLS HOLD THE DISTINCTION THE ARITY TEST WAS PROXYING. A nullary GLOBAL and a unary LOCAL
-// both resolved before the repair and must still resolve; the surplus cell proves that a nullary
-// callable now binds in exact bijection rather than being admitted with any argument count, which
-// is what widening the seam without the arity-diagnostic guard would have done.
 
 data nullary_parameter_source: String = "module test.claim.tmp_nullary_local_probe\nimport std.types { Int }\nfn host(pick: fn() -> Int) -> Int { pick() }\n"
 
@@ -52,14 +35,14 @@ fn resolves_clean(source: String) -> CompileFixtureRow {
       fixture: single_module_fixture(inline_fixture_module(source)),
       selector: selector_located(diagnostic_class: "InternalError", subject_name: "function:pick", severity: severity_blocking()),
       cmp: cmp_eq(),
-      k: 0
-    ),
+      k: 0,
+    measure: measure_occurrences()),
     row_count(
       fixture: single_module_fixture(inline_fixture_module(source)),
       selector: selector_all_blocking(),
       cmp: cmp_eq(),
-      k: 0
-    ),
+      k: 0,
+    measure: measure_occurrences()),
   ])
 }
 
@@ -74,8 +57,8 @@ test data nullary_global_still_resolves: CompileFixtureRow =
     fixture: single_module_fixture(inline_fixture_module(nullary_global_source)),
     selector: selector_all_blocking(),
     cmp: cmp_eq(),
-    k: 0
-  )
+    k: 0,
+  measure: measure_occurrences())
 
 test data unary_local_still_resolves: CompileFixtureRow = resolves_clean(source: unary_parameter_source)
 
@@ -85,12 +68,12 @@ test data nullary_local_refuses_a_surplus_argument: CompileFixtureRow =
       fixture: single_module_fixture(inline_fixture_module(nullary_parameter_surplus_source)),
       selector: selector_classes(["CallPositionalSurplus"], severity_either()),
       cmp: cmp_at_least(),
-      k: 1
-    ),
+      k: 1,
+    measure: measure_occurrences()),
     row_count(
       fixture: single_module_fixture(inline_fixture_module(nullary_parameter_surplus_source)),
       selector: selector_located(diagnostic_class: "InternalError", subject_name: "function:pick", severity: severity_blocking()),
       cmp: cmp_eq(),
-      k: 0
-    ),
+      k: 0,
+    measure: measure_occurrences()),
   ])

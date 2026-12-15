@@ -1,0 +1,1800 @@
+module gunbc.instruments.interpreted_serve_parity_probe
+
+import std.types { String, Int, Bool, List, char_eq }
+import std.process { ProcessExit, ExitSuccess, ExitFailure }
+import std.optional { Optional, Present, Absent, optional_present, optional_absent }
+import std.algebra { Cons, Empty, string_contains, length, list_at_optional }
+import std.nat { Nat, nat_cata }
+import std.host_text { chars, replace, starts_with, string_split_on, substring }
+import std.bytes { bytes_octets, utf8_encode_bytes }
+import std.checked_arithmetic { checked_int_to_nat }
+import gunbc.live_deploy.spec { deployment_serve_source_roots }
+import gunbc.roadmap.roadmap_serve { roadmap_serve_route_specs, RoadmapServeHandler }
+import gunbc.auth.approval_broker_serve { ApprovalBrokerHandler }
+import extdeps.http.server { ServedRouteSpec }
+import extdeps.ietf.http_semantics { HttpMethod, GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS, CONNECT, TRACE }
+
+fn interpreted_serve_parity_roadmap_entry() -> String {
+  "dag/gunbc/roadmap/roadmap_ingress.dag"
+}
+
+fn interpreted_serve_parity_seam_entry() -> String {
+  "dag/test/fixture/serve_seam_ingress.dag"
+}
+
+fn interpreted_serve_probe_admit_fn_for_entry(entry: String) -> String {
+  if entry == interpreted_serve_parity_roadmap_entry() {
+    "roadmap_ingress"
+  } else {
+    "serve_seam_ingress"
+  }
+}
+
+fn interpreted_serve_probe_handler_for_entry(entry: String) -> String {
+  if entry == interpreted_serve_parity_roadmap_entry() {
+    "roadmap_serve_handle"
+  } else {
+    "serve_seam_probe"
+  }
+}
+
+fn interpreted_serve_probe_handler_module_for_entry(entry: String) -> String {
+  if entry == interpreted_serve_parity_roadmap_entry() {
+    "gunbc.roadmap.roadmap_serve"
+  } else {
+    "test.fixture.serve_seam_probe"
+  }
+}
+
+fn interpreted_serve_probe_source_roots_for_entry(entry: String) -> List<String> {
+  deployment_serve_source_roots
+}
+
+fn interpreted_serve_probe_cpu_limit_ms_for_entry(entry: String) -> Int {
+  if entry == interpreted_serve_parity_roadmap_entry() {
+    29999
+  } else {
+    60000
+  }
+}
+
+fn interpreted_serve_probe_wall_limit_ms_for_entry(entry: String) -> Int {
+  if entry == interpreted_serve_parity_roadmap_entry() {
+    120000
+  } else {
+    120000
+  }
+}
+
+fn interpreted_serve_probe_release_revision() -> String {
+  "0000000000000000000000000000000000000000"
+}
+
+fn interpreted_serve_probe_answers_without_server_error(entry: String) -> Bool {
+  entry == interpreted_serve_parity_roadmap_entry() || entry == interpreted_serve_parity_seam_entry()
+}
+
+fn interpreted_serve_probe_requests_for_entry(entry: String) -> List<String> {
+  if entry == interpreted_serve_parity_seam_entry() {
+    ["/seam-a", "/seam-b"]
+  } else {
+    case_plain_paths(cases: roadmap_entry_cases(specs: roadmap_serve_route_specs()))
+  }
+}
+
+fn interpreted_serve_probe_subject_templates_for_entry(entry: String) -> List<String> {
+  if entry == interpreted_serve_parity_seam_entry() {
+    []
+  } else {
+    case_subject_templates(cases: roadmap_entry_cases(specs: roadmap_serve_route_specs()))
+  }
+}
+
+type RoadmapEntryCase {
+  method: HttpMethod
+  raw: String
+  disposition: ServedCaseDisposition
+}
+
+type ServedCaseDisposition
+  = ComparedPlain
+  | ComparedWithSubject { slot: String, source_route: String, subject_key: String }
+  | NotRun { reason: String }
+
+fn roadmap_entry_cases(specs: List<ServedRouteSpec<RoadmapServeHandler>>) -> List<RoadmapEntryCase> {
+  specs |> map(spec =>
+    entry_case(
+      method: spec.method,
+      raw: spec.raw,
+      disposition: disposition_of(spec: spec),
+    )
+  )
+}
+
+fn entry_case(
+  method: HttpMethod,
+  raw: String,
+  disposition: ServedCaseDisposition,
+) -> RoadmapEntryCase {
+  RoadmapEntryCase { method: method, raw: raw, disposition: disposition }
+}
+
+fn disposition_of(spec: ServedRouteSpec<RoadmapServeHandler>) -> ServedCaseDisposition {
+  match spec.handler {
+    AllocationGetHandler =>
+      compared_or_missing_source(
+        slot: "allocation_id",
+        subject_key: "allocation_id",
+        document: AllocationLedger,
+        document_words: "the allocation ledger",
+      )
+    IssueDetailPageHandler =>
+      compared_or_missing_source(
+        slot: "node_id",
+        subject_key: "node_id",
+        document: DispatchProjection,
+        document_words: "the dispatch projection",
+      )
+    IssueAssignmentContextHandler =>
+      compared_or_missing_source(
+        slot: "node_id",
+        subject_key: "node_id",
+        document: DispatchProjection,
+        document_words: "the dispatch projection",
+      )
+    handler =>
+      match deferral_of(handler: handler) {
+        Present { value: reason } => NotRun { reason: reason }
+        Absent =>
+          if is_get(method: spec.method) {
+            ComparedPlain
+          } else {
+            NotRun { reason: concat(non_get_reason(method: spec.method), handler_words(handler: handler)) }
+          }
+      }
+  }
+}
+
+type SubjectDocument
+  = AllocationLedger
+  | DispatchProjection
+
+fn source_route_of(document: SubjectDocument) -> Optional<String> {
+  source_route_scan(specs: roadmap_serve_route_specs(), document: document)
+}
+
+fn source_route_scan(
+  specs: List<ServedRouteSpec<RoadmapServeHandler>>,
+  document: SubjectDocument,
+) -> Optional<String> {
+  match specs {
+    Cons { head: spec, tail: rest } =>
+      if answers_subject_document(document: document, handler: spec.handler) {
+        optional_present(value: spec.raw)
+      } else {
+        source_route_scan(specs: rest, document: document)
+      }
+    Empty => optional_absent()
+  }
+}
+
+fn compared_or_missing_source(
+  slot: String,
+  subject_key: String,
+  document: SubjectDocument,
+  document_words: String,
+) -> ServedCaseDisposition {
+  match source_route_of(document: document) {
+    Present { value: route } =>
+      ComparedWithSubject { slot: slot, source_route: route, subject_key: subject_key }
+    Absent =>
+      ComparedWithSubject {
+        slot: slot,
+        source_route: concat("no mounted GET answers ", document_words),
+        subject_key: subject_key,
+      }
+  }
+}
+
+fn answers_subject_document(document: SubjectDocument, handler: RoadmapServeHandler) -> Bool {
+  match document {
+    AllocationLedger => answers_allocation_list(handler: handler)
+    DispatchProjection => answers_dispatch_json(handler: handler)
+  }
+}
+
+fn answers_allocation_list(handler: RoadmapServeHandler) -> Bool {
+  match handler {
+    AllocationListHandler => True
+    other => False
+  }
+}
+
+fn answers_dispatch_json(handler: RoadmapServeHandler) -> Bool {
+  match handler {
+    DispatchJsonHandler => True
+    other => False
+  }
+}
+
+fn source_is_mounted(source_route: String) -> Bool {
+  mounted_row(specs: roadmap_serve_route_specs(), source_route: source_route)
+}
+
+fn mounted_row(
+  specs: List<ServedRouteSpec<RoadmapServeHandler>>,
+  source_route: String,
+) -> Bool {
+  match specs {
+    Cons { head: spec, tail: rest } =>
+      if spec.raw == source_route && is_get(method: spec.method) {
+        True
+      } else {
+        mounted_row(specs: rest, source_route: source_route)
+      }
+    Empty => False
+  }
+}
+
+fn unmounted_subject_source_reasons() -> String {
+  unmounted_subject_source_fold(
+    cases: roadmap_entry_cases(specs: roadmap_serve_route_specs()),
+    so_far: "",
+  )
+}
+
+fn unmounted_subject_source_fold(
+  cases: List<RoadmapEntryCase>,
+  so_far: String,
+) -> String {
+  match cases {
+    Cons { head: case, tail: rest } =>
+      match case.disposition {
+        ComparedWithSubject { slot: _, source_route: source_route, subject_key: _ } =>
+          unmounted_subject_source_fold(
+            cases: rest,
+            so_far: if source_is_mounted(source_route: source_route) {
+              so_far
+            } else {
+              with_reason(so_far: so_far, note: unmounted_note(source_route: source_route, raw: case.raw))
+            },
+          )
+        other => unmounted_subject_source_fold(cases: rest, so_far: so_far)
+      }
+    Empty => so_far
+  }
+}
+
+fn with_reason(so_far: String, note: String) -> String {
+  if so_far == "" {
+    note
+  } else {
+    join([so_far, "\n  ", note], "")
+  }
+}
+
+fn unmounted_note(source_route: String, raw: String) -> String {
+  join(
+    [
+      "the reader names ",
+      source_route,
+      " as the document the subject of ",
+      raw,
+      " is read from, and the mounted table carries no such GET: this is a defect in this",
+      " instrument, not a fact about the served state (owner: this leaf,",
+      " node://demand-serve-program-image; completion: the reader names the source the table mounts)",
+    ],
+    "",
+  )
+}
+
+fn deferral_of(handler: RoadmapServeHandler) -> Optional<String> {
+  match handler {
+    AuthSessionHandler =>
+      optional_present(
+        value: "GET /auth/session is the live-authentication boundary this arm was ruled to stand outside; its handler reads the profile roster and writes nothing, and the arm sends no cookie, so the case it would witness is a session the instrument does not have",
+      )
+    AuthLoginHandler =>
+      optional_present(
+        value: "GET /auth/login is not a read: the handler saves a login transaction (gunbc.roadmap.roadmap_auth_routes, the login route's own fold), and this instrument writes no state on the live instance",
+      )
+    AuthGoogleCallbackHandler =>
+      optional_present(
+        value: "GET /auth/google/callback consumes that transaction and purges and saves sessions (gunbc.roadmap.roadmap_auth_routes, the callback and its session fold), so it is a write behind a GET verb and outside what this arm may ask of the live instance",
+      )
+    ApprovalBrokerCutoverHandler { route: ApprovalStatusHandler } =>
+      optional_present(
+        value: "the served state this door reads carries no approval escalation to bind as a subject, and obtaining one would mean POSTing to create it -- a write on the live instance, which this arm never does",
+      )
+    ApprovalBrokerCutoverHandler { route: _ } =>
+      optional_present(
+        value: "the approval-broker row this door is still mounting mid-cutover writes the broker's state",
+      )
+    AllocationCreateHandler => optional_present(value: allocation_write_words)
+    AllocationReleaseHandler => optional_present(value: allocation_write_words)
+    BeltDispatchHandler => optional_present(value: belt_write_words)
+    BeltStopHandler => optional_present(value: belt_write_words)
+    BeltPublishHandler => optional_present(value: belt_write_words)
+    IssueAssignHandler => optional_present(value: issue_write_words)
+    IssueCommentHandler => optional_present(value: issue_write_words)
+    IssueCloseHandler => optional_present(value: issue_write_words)
+    IssueRetireHandler => optional_present(value: issue_write_words)
+    IssueQueryHandler => optional_present(value: issue_query_words)
+    IssueViewPreferencesSaveHandler => optional_present(value: preferences_write_words)
+    FabricNodeEventHandler => optional_present(value: fabric_write_words)
+    FabricAcceptanceHandler => optional_present(value: fabric_write_words)
+    AuthLogoutHandler => optional_present(value: auth_logout_words)
+    RoadmapDailyPageHandler => optional_absent()
+    AllocationListHandler => optional_absent()
+    AllocationPageHandler => optional_absent()
+    AllocationClientHandler => optional_absent()
+    SiteFaviconHandler => optional_absent()
+    SiteClientHandler => optional_absent()
+    WebFontStylesheetHandler => optional_absent()
+    FleetStandingPageHandler => optional_absent()
+    SpecimenPageHandler => optional_absent()
+    DispatchJsonHandler => optional_absent()
+    HealthzHandler => optional_absent()
+    DashboardInstanceHandler => optional_absent()
+    ProviderReadinessHandler => optional_absent()
+    DispatchAssetHandler => optional_absent()
+    SessionsJsonHandler => optional_absent()
+    AttemptsJsonHandler => optional_absent()
+    WorkflowJsonHandler => optional_absent()
+    ObservationJsonHandler => optional_absent()
+    StandingsJsonHandler => optional_absent()
+    ProjectionJsonHandler => optional_absent()
+    IssueViewPreferencesReadHandler => optional_absent()
+    _ =>
+      optional_present(
+        value: "no disposition is on record for this handler in this instrument: the mounted table carries a row whose handler this module has never been told about, and an undispositioned row is neither compared nor dropped -- it is reported here and heard as a finding",
+      )
+  }
+}
+
+fn non_get_reason(method: HttpMethod) -> String {
+  "the mounted table carries this route under a method other than GET, and this instrument compares only "
+}
+
+fn handler_words(handler: RoadmapServeHandler) -> String {
+  match handler {
+    AllocationCreateHandler => " (AllocationCreateHandler)"
+    AllocationReleaseHandler => " (AllocationReleaseHandler)"
+    BeltDispatchHandler => " (BeltDispatchHandler)"
+    BeltStopHandler => " (BeltStopHandler)"
+    BeltPublishHandler => " (BeltPublishHandler)"
+    IssueAssignHandler => " (IssueAssignHandler)"
+    IssueCommentHandler => " (IssueCommentHandler)"
+    IssueCloseHandler => " (IssueCloseHandler)"
+    IssueRetireHandler => " (IssueRetireHandler)"
+    IssueQueryHandler => " (IssueQueryHandler)"
+    IssueViewPreferencesSaveHandler => " (IssueViewPreferencesSaveHandler)"
+    FabricNodeEventHandler => " (FabricNodeEventHandler)"
+    FabricAcceptanceHandler => " (FabricAcceptanceHandler)"
+    AuthLogoutHandler => " (AuthLogoutHandler)"
+    other => " (a handler this instrument does not name)"
+  }
+}
+
+data allocation_write_words: String =
+  "the allocation ledger: an allocation would be created or released on the live instance"
+data belt_write_words: String =
+  "the belt's dispatch, stop and publish state: the request would move a node's work forward on the live instance"
+data issue_write_words: String =
+  "the issue ledger: the request would assign, comment, close or retire work on the live instance"
+data issue_query_words: String =
+  "the issues roster is read through a POST, and this instrument compares only the mounted table's non-mutating"
+data preferences_write_words: String =
+  "a viewer's issue view preferences: the request would save them on the live instance"
+data fabric_write_words: String =
+  "the fabric event and acceptance ledgers: the request would record an event or an acceptance on the live instance"
+data auth_logout_words: String =
+  "an authentication session: the request would end a session on the live instance"
+
+fn case_plain_paths(cases: List<RoadmapEntryCase>) -> List<String> {
+  cases
+    |> filter(c => match c.disposition {
+      ComparedPlain => True
+      _ => False
+    })
+    |> map(c => c.raw)
+}
+
+fn case_subject_templates(cases: List<RoadmapEntryCase>) -> List<String> {
+  cases
+    |> filter(c => match c.disposition {
+      ComparedWithSubject { slot: _, source_route: _, subject_key: _ } => True
+      _ => False
+    })
+    |> map(c => c.raw)
+}
+
+fn is_get(method: HttpMethod) -> Bool {
+  method == GET
+}
+
+fn interpreted_serve_probe_subject_of(
+  template: String,
+  body: String,
+) -> Optional<String> {
+  match subject_spec(template: template) {
+    Absent => optional_absent()
+    Present { value: spec } => match first_string_member(body: body, key: spec.subject_key) {
+      Absent => optional_absent()
+      Present { value: subject } => optional_present(value: bound_path(template: template, subject: subject))
+    }
+  }
+}
+
+type SubjectSpec {
+  slot: String
+  source_route: String
+  subject_key: String
+}
+
+fn subject_spec(template: String) -> Optional<SubjectSpec> {
+  match roadmap_entry_cases(specs: roadmap_serve_route_specs())
+    |> filter(c => c.raw == template)
+    |> first {
+    Present { value: case } => match case.disposition {
+      ComparedWithSubject { slot: slot, source_route: source_route, subject_key: subject_key } =>
+        optional_present(
+          value: SubjectSpec { slot: slot, source_route: source_route, subject_key: subject_key },
+        )
+      _ => optional_absent()
+    }
+    Absent => optional_absent()
+  }
+}
+
+fn interpreted_serve_probe_subject_refusal(template: String) -> String {
+  match subject_spec(template: template) {
+    Absent =>
+      concat(["no subject can be read for ", template, ": the template carries no slot this instrument knows"], "")
+    Present { value: spec } =>
+      join(
+        [
+          "NOT RUN ",
+          template,
+          " -- no ",
+          spec.subject_key,
+          " member was served on ",
+          spec.source_route,
+          " by either arm, so no existing ",
+          spec.slot,
+          " could be bound without inventing one (two 404s on an invented id are not evidence); owner: ",
+          deferred_case_owner,
+          "; completion: ",
+          deferred_case_trigger,
+        ],
+        "",
+      )
+  }
+}
+
+fn bound_path(template: String, subject: String) -> String {
+  replace(s: template, from: join(["\{", subject_slot_name(template: template), "}"], ""), to: subject)
+}
+
+fn subject_slot_name(template: String) -> String {
+  match subject_spec(template: template) {
+    Absent => ""
+    Present { value: spec } => spec.slot
+  }
+}
+
+fn first_string_member(body: String, key: String) -> Optional<String> {
+  let needle = join(["\"", key, "\": \""], "")
+  match string_split_on(s: body, delimiter: needle) {
+    Empty => optional_absent()
+    Cons { head: _, tail: rest } => match list_at_optional(xs: rest, index: 0) {
+      Absent => optional_absent()
+      Present { value: after } => first_field(text: after, delimiter: "\"")
+    }
+  }
+}
+
+fn interpreted_serve_probe_disposition_rows(
+  entry: String,
+  bound: List<String>,
+) -> List<String> {
+  if entry == interpreted_serve_parity_seam_entry() {
+    [
+      "GET /seam-a -- compared (the seam probe's echoing route, named by test.fixture.serve_seam_probe)",
+      "GET /seam-b -- compared (the seam probe's echoing route, named by test.fixture.serve_seam_probe)",
+    ]
+  } else {
+    roadmap_entry_cases(specs: roadmap_serve_route_specs())
+      |> map(c => disposition_row(case: c, bound: bound))
+  }
+}
+
+fn disposition_row(case: RoadmapEntryCase, bound: List<String>) -> String {
+  join(
+    [
+      method_word(method: case.method),
+      " ",
+      case.raw,
+      " -- ",
+      match case.disposition {
+        ComparedPlain => "compared"
+        ComparedWithSubject { slot: slot, source_route: source_route, subject_key: _ } =>
+          match bound_row_for(template: case.raw, bound: bound) {
+            Absent =>
+              join(
+                [
+                  "NOT RUN: the host never attempted this subject case, which is a defect in this instrument",
+                  " and not a fact about the served state (owner: this leaf, node://demand-serve-program-image)",
+                ],
+                "",
+              )
+            Present { value: value } =>
+              if value == "" {
+                interpreted_serve_probe_subject_refusal(template: case.raw)
+              } else {
+                if value == canned_binding_marker {
+                  join(
+                    [
+                      "NOT RUN on a canned arm: a subject is read from a document a live arm fetched, and a",
+                      " canned arm starts no door; the bound case belongs to the real arm, which sends the same",
+                      " bound path to both boots",
+                    ],
+                    "",
+                  )
+                } else {
+                  join(
+                    [
+                      "compared with one bound ",
+                      slot,
+                      ": the arm sent ",
+                      value,
+                      ", read from the served state on ",
+                      source_route,
+                      "; the same path went to both arms",
+                    ],
+                    "",
+                  )
+                }
+              }
+          }
+        NotRun { reason: reason } => join(["NOT RUN: ", reason, "; owner ", deferred_case_owner, ", completion ", deferred_case_trigger], "")
+      },
+    ],
+    "",
+  )
+}
+
+data canned_binding_marker: String = "canned"
+
+fn bound_row_for(template: String, bound: List<String>) -> Optional<String> {
+  bound_row_scan(rows: bound, needle: join([template, "|"], ""))
+}
+
+fn bound_row_scan(rows: List<String>, needle: String) -> Optional<String> {
+  match rows {
+    Cons { head: row, tail: rest } =>
+      if starts_with(text: row, prefix: needle) {
+        optional_present(value: replace(s: row, from: needle, to: ""))
+      } else {
+        bound_row_scan(rows: rest, needle: needle)
+      }
+    Empty => optional_absent()
+  }
+}
+
+fn method_word(method: HttpMethod) -> String {
+  match method {
+    GET => "GET"
+    POST => "POST"
+    PUT => "PUT"
+    PATCH => "PATCH"
+    DELETE => "DELETE"
+    HEAD => "HEAD"
+    OPTIONS => "OPTIONS"
+    CONNECT => "CONNECT"
+    TRACE => "TRACE"
+  }
+}
+
+fn interpreted_serve_probe_subject_source_for_template(template: String) -> String {
+  match subject_spec(template: template) {
+    Absent => ""
+    Present { value: spec } => spec.source_route
+  }
+}
+
+fn interpreted_serve_probe_receipt_attribution(
+  arm: String,
+  door: String,
+  store: String,
+) -> String {
+  join(
+    [
+      "receipt of ",
+      arm,
+      ": the stderr of the door ",
+      door,
+      " started with the resolved-program store ",
+      store,
+      " beside it; the [pre-entry] and [resolved-program] rows below are that door's own and no other arm's",
+    ],
+    "",
+  )
+}
+
+fn interpreted_serve_probe_case_row(request: String, status1: Int, status2: Int) -> String {
+  let head = join(
+    [
+      "case ",
+      request,
+      " -- compared; fresh start answered ",
+      to_string(value: status1),
+      ", stored product answered ",
+      to_string(value: status2),
+    ],
+    "",
+  )
+  if status1 == status2 && (status1 == 401 || status1 == 403) {
+    join(
+      [
+        head,
+        ": the same unauthenticated refusal on both arms, which is refusal-case coverage ONLY -- what this",
+        " route answers for a signed-in principal is not witnessed by an arm that presents no principal, and",
+        " the case is listed here rather than counted as the ledger's answer.",
+      ],
+      "",
+    )
+  } else {
+    head
+  }
+}
+
+fn interpreted_serve_probe_coverage_summary(entry: String) -> String {
+  if entry == interpreted_serve_parity_seam_entry() {
+    "Compared the seam door's two probe routes. The seam arm exercises the instrument's own transport and judgment over the smallest served program; the route coverage the node owes is the roadmap arm's."
+  } else {
+    "Compared every L4-selected non-mutating GET case derived from the mounted route table. Coverage remains partial; unexercised routes and cases are listed with their reasons and owners."
+  }
+}
+
+data deferred_case_owner: String =
+  "R3 (gunbc roadmap node://instances-deploy-only-through-the-release-pair-route)"
+data deferred_case_trigger: String =
+  "the instance parameterization and owned state root that lets a deferred request run from equivalent initial conditions on both arms, which is also when its parity must be executed"
+
+
+fn interpreted_serve_probe_fresh_receipt_lines() -> List<String> {
+  ["[resolved-program] committed entry key="]
+}
+
+fn interpreted_serve_probe_reuse_receipt_lines() -> List<String> {
+  ["[resolved-program] reuse key=", "resolve 0 modules, typing 0 functions"]
+}
+
+fn interpreted_serve_probe_reuse_forbidden_rows() -> List<String> {
+  ["[pre-entry] phase=resolve_entry_graph_inclusive", "[pre-entry] phase=closure_typecheck"]
+}
+
+fn interpreted_serve_probe_announcement_prefix() -> String {
+  "http-ingress listening on 127.0.0.1:"
+}
+
+fn interpreted_serve_probe_announcement_suffix(
+  handler_module: String,
+  handler: String,
+  release_revision: String,
+  cpu_limit_ms: Int,
+  wall_limit_ms: Int,
+) -> String {
+  concat(
+    " -> ",
+    handler_module,
+    ".",
+    handler,
+    "() release_revision=",
+    release_revision,
+    " head_limit_bytes=16384 body_limit_bytes=1048576 read_timeout_ms=10000 eval_budget_cpu_ms=",
+    to_string(value: cpu_limit_ms),
+    " eval_budget_wall_ms=",
+    to_string(value: wall_limit_ms),
+  )
+}
+
+fn interpreted_serve_probe_announces(line: String) -> Bool {
+  string_contains(s: line, pattern: "http-ingress listening on 127.0.0.1:")
+}
+
+fn interpreted_serve_parity_judge(
+  entry: String,
+  requests: List<String>,
+  boot1_statuses: List<Int>,
+  boot1_bodies: List<String>,
+  boot1_receipt: String,
+  boot2_statuses: List<Int>,
+  boot2_bodies: List<String>,
+  boot2_receipt: String,
+  fresh_lines: List<String>,
+  reuse_lines: List<String>,
+  arms: String,
+) -> ProcessExit {
+  match first_unmounted_subject_source() {
+    Present { value: cause } => ExitFailure {
+      code: 2,
+      reason: concat("interpreted-serve-parity: SUBJECT-UNREACHED ", cause),
+    }
+    Absent =>
+      parity_verdict(
+        entry: entry,
+        requests: requests,
+        boot1_statuses: boot1_statuses,
+        boot1_bodies: boot1_bodies,
+        boot1_receipt: boot1_receipt,
+        boot2_statuses: boot2_statuses,
+        boot2_bodies: boot2_bodies,
+        boot2_receipt: boot2_receipt,
+        fresh_lines: fresh_lines,
+        reuse_lines: reuse_lines,
+        arms: arms,
+      )
+  }
+}
+
+fn first_unmounted_subject_source() -> Optional<String> {
+  let reasons = unmounted_subject_source_reasons()
+  if reasons == "" {
+    optional_absent()
+  } else {
+    optional_present(value: reasons)
+  }
+}
+
+fn parity_verdict(
+  entry: String,
+  requests: List<String>,
+  boot1_statuses: List<Int>,
+  boot1_bodies: List<String>,
+  boot1_receipt: String,
+  boot2_statuses: List<Int>,
+  boot2_bodies: List<String>,
+  boot2_receipt: String,
+  fresh_lines: List<String>,
+  reuse_lines: List<String>,
+  arms: String,
+) -> ProcessExit {
+  let fresh_missing = fresh_lines |> filter(line => !string_contains(s: boot1_receipt, pattern: line))
+  let reuse_missing = reuse_lines |> filter(line => !string_contains(s: boot2_receipt, pattern: line))
+  let reuse_contradicted = interpreted_serve_probe_reuse_forbidden_rows()
+    |> filter(row => string_contains(s: boot2_receipt, pattern: row))
+  match first_missing(fresh_missing, " the fresh start's receipt lacks") {
+    Present { value: cause } => ExitFailure { code: 1, reason: cause }
+    Absent =>
+      match first_missing(reuse_missing, " the restart's receipt lacks") {
+        Present { value: cause } => ExitFailure { code: 1, reason: cause }
+        Absent =>
+          match first_row_present(reuse_contradicted) {
+            Present { value: row } => ExitFailure {
+              code: 1,
+              reason: join(
+                [
+                  "interpreted-serve-parity: DID-NOT-HOLD the restart's receipt carries ",
+                  row,
+                  " while also claiming the reuse route: a boot that printed the reuse line and walked the",
+                  " closure anyway is not a restart of the stored product. The reuse markers say the work was",
+                  " not done; the row says it was, and the row is the fact.",
+                ],
+                "",
+              ),
+            }
+            Absent =>
+          if boot1_statuses |> length != requests |> length
+            || boot2_statuses |> length != requests |> length
+            || boot1_bodies |> length != requests |> length
+            || boot2_bodies |> length != requests |> length {
+            ExitFailure {
+              code: 1,
+              reason: concat(
+                "an arm answered ",
+                to_string(value: boot1_statuses |> length),
+                "/",
+                to_string(value: boot2_statuses |> length),
+                " of ",
+                to_string(value: requests |> length),
+                " requests: a door that dies or stalls mid-exchange is not parity between answers",
+              ),
+            }
+          } else if ! boot_announced(entry: entry, receipt: boot1_receipt) {
+            ExitFailure {
+              code: 2,
+              reason: "interpreted-serve-parity: SUBJECT-UNREACHED the fresh start never announced the listener the probe armed it with",
+            }
+          } else if ! boot_announced(entry: entry, receipt: boot2_receipt) {
+            ExitFailure {
+              code: 2,
+              reason: "interpreted-serve-parity: SUBJECT-UNREACHED the restart never announced the listener the probe armed it with",
+            }
+          } else if ! answered_without_server_error(entry: entry, statuses: boot1_statuses, requests: requests) {
+            ExitFailure {
+              code: 1,
+              reason: concat(
+                "interpreted-serve-parity: DID-NOT-HOLD the fresh start refused a route this entry's program must answer (",
+                first_unanswered_path(statuses: boot1_statuses, requests: requests, at: 0),
+                ")",
+              ),
+            }
+          } else if ! answered_without_server_error(entry: entry, statuses: boot2_statuses, requests: requests) {
+            ExitFailure {
+              code: 1,
+              reason: concat(
+                "interpreted-serve-parity: DID-NOT-HOLD the stored product refused a route this entry's program must answer (",
+                first_unanswered_path(statuses: boot2_statuses, requests: requests, at: 0),
+                ")",
+              ),
+            }
+          } else {
+            interpreted_serve_parity_compare(
+              requests: requests,
+              boot1_statuses: boot1_statuses,
+              boot1_bodies: boot1_bodies,
+              boot2_statuses: boot2_statuses,
+              boot2_bodies: boot2_bodies,
+              arms: arms,
+              at: 0,
+            )
+          }
+            }
+          }
+      }
+  }
+
+fn first_row_present(rows: List<String>) -> Optional<String> {
+  match rows {
+    Cons { head: row, tail: _ } => optional_present(value: row)
+    Empty => optional_absent()
+  }
+}
+
+fn boot_announced(entry: String, receipt: String) -> Bool {
+  string_contains(s: receipt, pattern: interpreted_serve_probe_announcement_prefix())
+    && string_contains(
+      s: receipt,
+      pattern: interpreted_serve_probe_announcement_suffix(
+        handler_module: interpreted_serve_probe_handler_module_for_entry(entry: entry),
+        handler: interpreted_serve_probe_handler_for_entry(entry: entry),
+        release_revision: interpreted_serve_probe_release_revision(),
+        cpu_limit_ms: interpreted_serve_probe_cpu_limit_ms_for_entry(entry: entry),
+        wall_limit_ms: interpreted_serve_probe_wall_limit_ms_for_entry(entry: entry),
+      ),
+    )
+}
+
+fn is_server_error(status: Int) -> Bool {
+  status >= 500 && status < 600
+}
+
+fn answered_without_server_error(entry: String, statuses: List<Int>, requests: List<String>) -> Bool {
+  if ! interpreted_serve_probe_answers_without_server_error(entry: entry) {
+    true
+  } else {
+    statuses |> all(s => ! is_server_error(status: s))
+  }
+}
+
+fn first_unanswered_path(statuses: List<Int>, requests: List<String>, at: Int) -> String {
+  if at >= requests |> length {
+    "no request answered a server error"
+  } else {
+    match list_at_optional(xs: requests, index: at) {
+      Absent => "no request answered a server error"
+      Present { value: path } =>
+        if ! is_server_error(status: status_at(statuses: statuses, index: at)) {
+          first_unanswered_path(statuses: statuses, requests: requests, at: at + 1)
+        } else {
+          concat(path, " answered ", to_string(value: status_at(statuses: statuses, index: at)))
+        }
+    }
+  }
+}
+
+fn body_length_note(b1: String, b2: String) -> String {
+  if b1 |> length == b2 |> length {
+    ": the same length, different bytes -- a body the stored product did not earn"
+  } else {
+    ""
+  }
+}
+
+fn disagreement(
+  at: Int,
+  path: String,
+  verdict: String,
+  b1: String,
+  b2: String,
+  arms: String,
+) -> ProcessExit {
+  ExitFailure {
+    code: 1,
+    reason: join(
+      [
+        "interpreted-serve-parity: DID-NOT-HOLD request[",
+        to_string(value: at),
+        "] ",
+        path,
+        " ",
+        verdict,
+        "\n  ",
+        bodies_note(b1: b1, b2: b2),
+        "\n  ",
+        disagreement_locus(b1: b1, b2: b2),
+        "\n  first body: ",
+        quoted_body(body: b1),
+        "\n  second body: ",
+        quoted_body(body: b2),
+        "\n  ",
+        arms,
+      ],
+      "",
+    ),
+  }
+}
+
+fn interpreted_serve_probe_freshness_route() -> String {
+  "/projection.json"
+}
+
+fn freshness_exception(
+  at: Int,
+  path: String,
+  s1: Int,
+  b1: String,
+  s2: Int,
+  b2: String,
+) -> Optional<String> {
+  if path != interpreted_serve_probe_freshness_route() {
+    optional_absent()
+  } else if b1 != b2 {
+    optional_absent()
+  } else if s1 == s2 {
+    optional_absent()
+  } else if s1 == 200 && s2 == 409 {
+    optional_present(value: freshness_note(at: at, path: path, refused_arm: "the stored product"))
+  } else if s1 == 409 && s2 == 200 {
+    optional_present(value: freshness_note(at: at, path: path, refused_arm: "the fresh start"))
+  } else {
+    optional_absent()
+  }
+}
+
+fn freshness_note(at: Int, path: String, refused_arm: String) -> String {
+  join(
+    [
+      "request[",
+      to_string(value: at),
+      "] ",
+      path,
+      " answered 409 from ",
+      refused_arm,
+      " against 200 from the other arm with byte-identical bodies -- accepted as the freshness law of the",
+      " route, not as a difference in the answer. A 409 on this route has three producers only:",
+      " ObservationStale, ObservationStaleByAge and ObservationUnparseable of",
+      " served_observation_apply_freshness",
+      " (dag/gunbc/roadmap/roadmap_served_observation.dag, read at this revision); which one fired, and the",
+      " instants it compared, are not in the response and are not claimed here.",
+    ],
+    "",
+  )
+}
+
+fn interpreted_serve_parity_report(
+  requests: List<String>,
+  boot1_statuses: List<Int>,
+  boot1_bodies: List<String>,
+  boot2_statuses: List<Int>,
+  boot2_bodies: List<String>,
+) -> String {
+  let said = report_at(
+    requests: requests,
+    boot1_statuses: boot1_statuses,
+    boot1_bodies: boot1_bodies,
+    boot2_statuses: boot2_statuses,
+    boot2_bodies: boot2_bodies,
+    at: 0,
+    so_far: "",
+  )
+  if said == "" {
+    join(
+      [
+        "the reader walked every non-mutating route it selected and accepted no exception: no freshness exception ",
+        "and no normalised member fired on any of them.",
+      ],
+      "",
+    )
+  } else {
+    said
+  }
+}
+
+fn report_at(
+  requests: List<String>,
+  boot1_statuses: List<Int>,
+  boot1_bodies: List<String>,
+  boot2_statuses: List<Int>,
+  boot2_bodies: List<String>,
+  at: Int,
+  so_far: String,
+) -> String {
+  if at >= requests |> length {
+    so_far
+  } else {
+    match list_at_optional(xs: requests, index: at) {
+      Absent => so_far
+      Present { value: path } =>
+        match accepted_exception(
+          at: at,
+          path: path,
+          s1: status_at(statuses: boot1_statuses, index: at),
+          b1: body_at(bodies: boot1_bodies, index: at),
+          s2: status_at(statuses: boot2_statuses, index: at),
+          b2: body_at(bodies: boot2_bodies, index: at),
+        ) {
+          Absent => report_at(
+            requests: requests,
+            boot1_statuses: boot1_statuses,
+            boot1_bodies: boot1_bodies,
+            boot2_statuses: boot2_statuses,
+            boot2_bodies: boot2_bodies,
+            at: at + 1,
+            so_far: so_far,
+          )
+          Present { value: note } => report_at(
+            requests: requests,
+            boot1_statuses: boot1_statuses,
+            boot1_bodies: boot1_bodies,
+            boot2_statuses: boot2_statuses,
+            boot2_bodies: boot2_bodies,
+            at: at + 1,
+            so_far: if so_far == "" { note } else { join([so_far, "\n  ", note], "") },
+          )
+        }
+    }
+  }
+}
+
+fn body_at(bodies: List<String>, index: Int) -> String {
+  match list_at_optional(xs: bodies, index: index) {
+    Present { value: body } => body
+    Absent => ""
+  }
+}
+
+fn quoted_body(body: String) -> String {
+  if body |> length <= 1200 {
+    body
+  } else {
+    join(["<", to_string(value: body |> length), " bytes -- too long to quote here>"], "")
+  }
+}
+
+fn bodies_note(b1: String, b2: String) -> String {
+  if b1 == b2 {
+    join(["the two bodies are the SAME BYTES (", to_string(value: b1 |> length), " bytes each)"], "")
+  } else {
+    join(
+      [
+        "the two bodies DIFFER (",
+        to_string(value: b1 |> length),
+        " bytes against ",
+        to_string(value: b2 |> length),
+        ")",
+      ],
+      "",
+    )
+  }
+}
+
+fn status_at(statuses: List<Int>, index: Int) -> Int {
+  match list_at_optional(xs: statuses, index: index) {
+    Present { value: status } => status
+    Absent => -1
+  }
+}
+
+fn scalar_count(text: String) -> Int {
+  chars(text: text) |> length
+}
+
+type DiffScan {
+  index: Int
+  found: Bool
+  at: Int
+}
+
+fn first_difference(b1: String, b2: String) -> Int {
+  let left = chars(text: b1)
+  let right = chars(text: b2)
+  let n2 = scalar_count(text: b2)
+  let scan = fold(left, init: DiffScan { index: 0, found: False, at: 0 }, f: (acc, c) =>
+    if acc.found {
+      acc
+    } else if acc.index >= n2 {
+      acc
+    } else {
+      match list_at_optional(xs: right, index: acc.index) {
+        Absent => DiffScan { index: acc.index + 1, found: True, at: acc.index }
+        Present { value: d } =>
+          if char_eq(a: c, b: d) {
+            DiffScan { index: acc.index + 1, found: False, at: 0 }
+          } else {
+            DiffScan { index: acc.index + 1, found: True, at: acc.index }
+          }
+      }
+    }
+  )
+  if scan.found {
+    scan.at
+  } else if scalar_count(text: b1) != n2 {
+    let n1 = scalar_count(text: b1)
+    if n1 < n2 {
+      n1
+    } else {
+      n2
+    }
+  } else {
+    -1
+  }
+}
+
+fn first_differing_octet(b1: String, b2: String) -> Int {
+  let left = bytes_octets(b: utf8_encode_bytes(s: b1))
+  let right = bytes_octets(b: utf8_encode_bytes(s: b2))
+  let n1 = scalar_int(length(left))
+  let n2 = scalar_int(length(right))
+  let scan = fold(left, init: DiffScan { index: 0, found: False, at: 0 }, f: (acc, octet) =>
+    if acc.found {
+      acc
+    } else if acc.index >= n2 {
+      acc
+    } else {
+      match list_at_optional(xs: right, index: acc.index) {
+        Absent => DiffScan { index: acc.index + 1, found: True, at: acc.index }
+        Present { value: other } =>
+          if octet == other {
+            DiffScan { index: acc.index + 1, found: False, at: 0 }
+          } else {
+            DiffScan { index: acc.index + 1, found: True, at: acc.index }
+          }
+      }
+    }
+  )
+  if scan.found {
+    scan.at
+  } else if n1 != n2 {
+    if n1 < n2 {
+      n1
+    } else {
+      n2
+    }
+  } else {
+    -1
+  }
+}
+
+fn body_window(body: String, at: Int) -> String {
+  let from = if at > 40 { at - 40 } else { 0 }
+  match bounded_window(body: body, from: from, to: at + 40) {
+    Present { value: text } => text
+    Absent => "<no window: the position is not a scalar position>"
+  }
+}
+
+fn bounded_window(body: String, from: Int, to: Int) -> Optional<String> {
+  match checked_int_to_nat(n: from) {
+    Absent => optional_absent()
+    Present { value: lo } => match checked_int_to_nat(n: to) {
+      Absent => optional_absent()
+      Present { value: hi } => optional_present(value: substring(text: body, start: lo, end: hi))
+    }
+  }
+}
+
+fn disagreement_locus(b1: String, b2: String) -> String {
+  let at = first_difference(b1: b1, b2: b2)
+  if at < 0 {
+    "the two bodies are the same text, so there is no position to point at"
+  } else {
+    join(
+      [
+        "first difference at octet ",
+        to_string(value: first_differing_octet(b1: b1, b2: b2)),
+        " (character ",
+        to_string(value: at),
+        " of ",
+        to_string(value: scalar_count(text: b1)),
+        " against ",
+        to_string(value: scalar_count(text: b2)),
+        " characters): [",
+        body_window(body: b1, at: at),
+        "] against [",
+        body_window(body: b2, at: at),
+        "]",
+      ],
+      "",
+    )
+  }
+}
+
+data observed_at_member: String = "observed_at_unix_millis"
+data observed_at_placeholder: String = "INSTRUMENT_NORMALISED"
+
+data instance_json_route: String = "/instance.json"
+data instance_report_parent_member: String = "role_singletons"
+
+type ValueSpan {
+  from: Int
+  to: Int
+}
+
+fn normalise_observed_at(path: String, body: String) -> Optional<String> {
+  if path != instance_json_route {
+    optional_absent()
+  } else {
+    match clock_value_span(body: body) {
+      Absent => optional_absent()
+      Present { value: span } => match bounded_window(body: body, from: 0, to: span.from) {
+        Absent => optional_absent()
+        Present { value: head } => match bounded_window(body: body, from: span.to, to: scalar_count(text: body)) {
+          Absent => optional_absent()
+          Present { value: tail } => optional_present(
+            value: join([head, observed_at_placeholder, tail], ""),
+          )
+        }
+      }
+    }
+  }
+}
+
+fn clock_value_span(body: String) -> Optional<ValueSpan> {
+  match document_object_interior(body: body) {
+    Absent => optional_absent()
+    Present { value: document } => match member_value_span(
+        body: body,
+        interior: document,
+        key: instance_report_parent_member,
+      ) {
+      Absent => optional_absent()
+      Present { value: parent_value } => match object_open_at(
+          body: body,
+          at: skip_blanks(body: body, at: parent_value.from),
+        ) {
+        Absent => optional_absent()
+        Present { value: opened } => match object_interior_from_open(body: body, open: opened) {
+          Absent => optional_absent()
+          Present { value: self_report } => match member_value_span(
+              body: body,
+              interior: self_report,
+              key: observed_at_member,
+            ) {
+            Absent => optional_absent()
+            Present { value: written } => clock_token_span(
+              body: body,
+              from: written.from,
+              to: written.to,
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+fn document_object_interior(body: String) -> Optional<ValueSpan> {
+  match object_open_at(body: body, at: skip_blanks(body: body, at: 0)) {
+    Absent => optional_absent()
+    Present { value: opened } => object_interior_from_open(body: body, open: opened)
+  }
+}
+
+fn object_open_at(body: String, at: Int) -> Optional<Int> {
+  if scalar_at(body: body, at: at) == "{" {
+    optional_present(value: at)
+  } else {
+    optional_absent()
+  }
+}
+
+fn object_interior_from_open(body: String, open: Int) -> Optional<ValueSpan> {
+  match object_close_at(body: body, at: open + 1, depth: 0) {
+    Absent => optional_absent()
+    Present { value: closed } => optional_present(
+      value: ValueSpan { from: open + 1, to: closed },
+    )
+  }
+}
+
+fn object_close_at(body: String, at: Int, depth: Int) -> Optional<Int> {
+  let c = scalar_at(body: body, at: at)
+  if c == "" {
+    optional_absent()
+  } else {
+    if c == "\"" {
+      match string_token_end(body: body, open: at) {
+        Absent => optional_absent()
+        Present { value: after } => object_close_at(body: body, at: after, depth: depth)
+      }
+    } else if c == "{" || c == "[" {
+      object_close_at(body: body, at: at + 1, depth: depth + 1)
+    } else if c == "}" || c == "]" {
+      if depth == 0 {
+        optional_present(value: at)
+      } else {
+        object_close_at(body: body, at: at + 1, depth: depth - 1)
+      }
+    } else {
+      object_close_at(body: body, at: at + 1, depth: depth)
+    }
+  }
+}
+
+fn member_value_span(body: String, interior: ValueSpan, key: String) -> Optional<ValueSpan> {
+  member_walk(body: body, at: interior.from, stop: interior.to, key: key, seen: 0, found: optional_absent())
+}
+
+fn member_walk(
+  body: String,
+  at: Int,
+  stop: Int,
+  key: String,
+  seen: Int,
+  found: Optional<ValueSpan>,
+) -> Optional<ValueSpan> {
+  let start = skip_blanks(body: body, at: at)
+  if start >= stop {
+    if seen == 1 {
+      found
+    } else {
+      optional_absent()
+    }
+  } else {
+    let c = scalar_at(body: body, at: start)
+    if c == "" {
+      optional_absent()
+    } else {
+      if c == "," || c == ":" {
+        member_walk(body: body, at: start + 1, stop: stop, key: key, seen: seen, found: found)
+      } else if c == "}" {
+        member_walk(body: body, at: start + 1, stop: stop, key: key, seen: seen, found: found)
+      } else if c != "\"" {
+        optional_absent()
+      } else {
+        match string_token_end(body: body, open: start) {
+          Absent => optional_absent()
+          Present { value: name_end } => match bounded_window(
+              body: body,
+              from: start + 1,
+              to: name_end - 1,
+            ) {
+            Absent => optional_absent()
+            Present { value: name } => {
+              let after_name = skip_blanks(body: body, at: name_end)
+              if scalar_at(body: body, at: after_name) != ":" {
+                optional_absent()
+              } else {
+                match value_end(
+                  body: body,
+                  at: skip_blanks(body: body, at: after_name + 1),
+                  stop: stop,
+                  depth: 0,
+                ) {
+                  Absent => optional_absent()
+                  Present { value: value_to } => {
+                    let value_from = skip_blanks(body: body, at: after_name + 1)
+                    if value_to <= value_from {
+                      optional_absent()
+                    } else {
+                      if name == key {
+                        member_walk(
+                          body: body,
+                          at: value_to,
+                          stop: stop,
+                          key: key,
+                          seen: seen + 1,
+                          found: optional_present(
+                            value: ValueSpan { from: value_from, to: value_to },
+                          ),
+                        )
+                      } else {
+                        member_walk(
+                          body: body,
+                          at: value_to,
+                          stop: stop,
+                          key: key,
+                          seen: seen,
+                          found: found,
+                        )
+                      }
+                    }
+                }
+                    }
+              }
+            }
+            }
+          }
+        }
+      }
+    }
+  }
+
+fn value_end(body: String, at: Int, stop: Int, depth: Int) -> Optional<Int> {
+  if at >= stop {
+    optional_present(value: at)
+  } else {
+    let c = scalar_at(body: body, at: at)
+    if c == "" {
+      optional_absent()
+    } else if depth == 0 && (c == "," || c == "}") {
+      optional_present(value: at)
+    } else if c == "\"" {
+      match string_token_end(body: body, open: at) {
+        Absent => optional_absent()
+        Present { value: after } => value_end(body: body, at: after, stop: stop, depth: depth)
+      }
+    } else if c == "{" || c == "[" {
+      value_end(body: body, at: at + 1, stop: stop, depth: depth + 1)
+    } else if c == "}" || c == "]" {
+      value_end(body: body, at: at + 1, stop: stop, depth: depth - 1)
+    } else {
+      value_end(body: body, at: at + 1, stop: stop, depth: depth)
+    }
+  }
+}
+
+fn string_token_end(body: String, open: Int) -> Optional<Int> {
+  string_token_scan(body: body, at: open + 1, escaped: false)
+}
+
+fn string_token_scan(body: String, at: Int, escaped: Bool) -> Optional<Int> {
+  let c = scalar_at(body: body, at: at)
+  if c == "" {
+    optional_absent()
+  } else {
+    if escaped {
+      string_token_scan(body: body, at: at + 1, escaped: false)
+    } else if c == "\\" {
+      string_token_scan(body: body, at: at + 1, escaped: true)
+    } else if c == "\"" {
+      optional_present(value: at + 1)
+    } else {
+      string_token_scan(body: body, at: at + 1, escaped: false)
+    }
+  }
+}
+
+fn clock_token_span(body: String, from: Int, to: Int) -> Optional<ValueSpan> {
+  let start = skip_blanks(body: body, at: from)
+  let digits_end = run_digits(body: body, at: start)
+  if digits_end > start && blanks_between(body: body, at: digits_end, stop: to) {
+    optional_present(value: ValueSpan { from: start, to: digits_end })
+  } else {
+    if null_written(body: body, at: start, stop: to) {
+      optional_present(value: ValueSpan { from: start, to: start + 4 })
+    } else {
+      optional_absent()
+    }
+  }
+}
+
+fn null_written(body: String, at: Int, stop: Int) -> Bool {
+  match bounded_window(body: body, from: at, to: at + 4) {
+    Absent => false
+    Present { value: word } => word == "null" && blanks_between(body: body, at: at + 4, stop: stop)
+  }
+}
+
+fn run_digits(body: String, at: Int) -> Int {
+  let c = scalar_at(body: body, at: at)
+  if c == "" {
+    at
+  } else {
+    if all_digits(text: c) {
+      run_digits(body: body, at: at + 1)
+    } else {
+      at
+    }
+  }
+}
+
+fn blanks_between(body: String, at: Int, stop: Int) -> Bool {
+  if at >= stop {
+    True
+  } else {
+    let c = scalar_at(body: body, at: at)
+    if is_blank(c: c) {
+      blanks_between(body: body, at: at + 1, stop: stop)
+    } else {
+      false
+    }
+  }
+}
+
+fn skip_blanks(body: String, at: Int) -> Int {
+  let c = scalar_at(body: body, at: at)
+  if c == "" {
+    at
+  } else {
+    if is_blank(c: c) {
+      skip_blanks(body: body, at: at + 1)
+    } else {
+      at
+    }
+  }
+}
+
+fn is_blank(c: String) -> Bool {
+  c == " " || c == "\t" || c == "\n" || c == "\r"
+}
+
+fn scalar_at(body: String, at: Int) -> String {
+  match bounded_window(body: body, from: at, to: at + 1) {
+    Absent => ""
+    Present { value: one } => one
+  }
+}
+
+fn scalar_int(n: Nat) -> Int {
+  nat_cata(n: n, zero: 0, succ: fn(previous) { previous + 1 })
+}
+
+fn first_field(text: String, delimiter: String) -> Optional<String> {
+  match string_split_on(s: text, delimiter: delimiter) {
+    Empty => optional_absent()
+    Cons { head: field, tail: _rest } => optional_present(value: field)
+  }
+}
+
+fn all_digits(text: String) -> Bool {
+  if text == "" {
+    false
+  } else {
+    stripped_of_digits(text: text) == ""
+  }
+}
+
+fn stripped_of_digits(text: String) -> String {
+  replace(
+    s: replace(
+      s: replace(
+        s: replace(
+          s: replace(
+            s: replace(
+              s: replace(
+                s: replace(
+                  s: replace(s: replace(s: text, from: "0", to: ""), from: "1", to: ""),
+                  from: "2",
+                  to: "",
+                ),
+                from: "3",
+                to: "",
+              ),
+              from: "4",
+              to: "",
+            ),
+            from: "5",
+            to: "",
+          ),
+          from: "6",
+          to: "",
+        ),
+        from: "7",
+        to: "",
+      ),
+      from: "8",
+      to: "",
+    ),
+    from: "9",
+    to: "",
+  )
+}
+
+fn clock_normalisation(
+  at: Int,
+  path: String,
+  s1: Int,
+  b1: String,
+  s2: Int,
+  b2: String,
+) -> Optional<String> {
+  if s1 != s2 {
+    optional_absent()
+  } else {
+    match normalise_observed_at(path: path, body: b1) {
+      Absent => optional_absent()
+      Present { value: n1 } => match normalise_observed_at(path: path, body: b2) {
+        Absent => optional_absent()
+        Present { value: n2 } =>
+          if b1 == b2 {
+            optional_absent()
+          } else if n1 != n2 {
+            optional_absent()
+          } else {
+            optional_present(value: clock_note(at: at, path: path))
+          }
+      }
+    }
+  }
+}
+
+fn clock_note(at: Int, path: String) -> String {
+  join(
+    [
+      "request[",
+      to_string(value: at),
+      "] ",
+      path,
+      ": the two bodies differ only in the member ",
+      observed_at_member,
+      " of the object this door serves under the serialized member ",
+      instance_report_parent_member,
+      ", whose value was replaced by the fixed placeholder ",
+      observed_at_placeholder,
+      " in both before comparing. That member is filled from clock_unix_millis_read once per request",
+      " (dag/gunbc/live_deploy/role_singleton_convergence.dag role_singleton_self_report_json, read at",
+      " this revision), so it is a reading of the host clock and not a fact about the stored program.",
+      " Nothing else is normalised -- not a member of another parent, not one whose name merely ends in",
+      " this one, not any other route -- and the rest of the two bodies was compared byte for byte.",
+      " The member was located by a walk over the two objects' own member lists -- whole key tokens followed",
+      " by a colon, at the depth those members live at, with strings skipped and their escapes honoured -- so",
+      " a key that merely ends in the name, a clock of that name inside a NESTED object, and this document on",
+      " another route are all left exactly as the door wrote them, and only the value's own span was rewritten.",
+    ],
+    "",
+  )
+}
+
+fn has_clock_normalisation(
+  at: Int,
+  path: String,
+  s1: Int,
+  b1: String,
+  s2: Int,
+  b2: String,
+) -> Bool {
+  match clock_normalisation(at: at, path: path, s1: s1, b1: b1, s2: s2, b2: b2) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+fn accepted_exception(
+  at: Int,
+  path: String,
+  s1: Int,
+  b1: String,
+  s2: Int,
+  b2: String,
+) -> Optional<String> {
+  match freshness_exception(at: at, path: path, s1: s1, b1: b1, s2: s2, b2: b2) {
+    Present { value: note } => optional_present(value: note)
+    Absent => clock_normalisation(at: at, path: path, s1: s1, b1: b1, s2: s2, b2: b2)
+  }
+}
+
+fn has_freshness_exception(at: Int, path: String, s1: Int, b1: String, s2: Int, b2: String) -> Bool {
+  match freshness_exception(at: at, path: path, s1: s1, b1: b1, s2: s2, b2: b2) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+fn first_missing(lines: List<String>, what: String) -> Optional<String> {
+  match lines |> first {
+    Present { value: line } => optional_present(value: concat("interpreted-serve-parity: DID-NOT-HOLD", what, " ", line))
+    Absent => optional_absent()
+  }
+}
+
+fn interpreted_serve_parity_compare(
+  requests: List<String>,
+  boot1_statuses: List<Int>,
+  boot1_bodies: List<String>,
+  boot2_statuses: List<Int>,
+  boot2_bodies: List<String>,
+  arms: String,
+  at: Int,
+) -> ProcessExit {
+  if at >= requests |> length {
+    ExitSuccess
+  } else {
+    match list_at_optional(xs: requests, index: at) {
+      Absent => missing_position(at: at)
+      Present { value: path } =>
+        match list_at_optional(xs: boot1_statuses, index: at) {
+          Absent => missing_position(at: at)
+          Present { value: s1 } =>
+            match list_at_optional(xs: boot2_statuses, index: at) {
+              Absent => missing_position(at: at)
+              Present { value: s2 } =>
+                match list_at_optional(xs: boot1_bodies, index: at) {
+                  Absent => missing_position(at: at)
+                  Present { value: b1 } =>
+                    match list_at_optional(xs: boot2_bodies, index: at) {
+                      Absent => missing_position(at: at)
+                      Present { value: b2 } =>
+                        if s1 != s2 && ! has_freshness_exception(
+                          at: at,
+                          path: path,
+                          s1: s1,
+                          b1: b1,
+                          s2: s2,
+                          b2: b2,
+                        ) {
+                          disagreement(
+                            at: at,
+                            path: path,
+                            verdict: join(
+                              [
+                                "answered status ",
+                                to_string(value: s1),
+                                " from the fresh start and ",
+                                to_string(value: s2),
+                                " from the stored product",
+                              ],
+                              "",
+                            ),
+                            b1: b1,
+                            b2: b2,
+                            arms: arms,
+                          )
+                        } else if b1 != b2 && ! has_clock_normalisation(
+                          at: at,
+                          path: path,
+                          s1: s1,
+                          b1: b1,
+                          s2: s2,
+                          b2: b2,
+                        ) {
+                          disagreement(
+                            at: at,
+                            path: path,
+                            verdict: join(
+                              [
+                                "answered ",
+                                to_string(value: b1 |> length),
+                                " bytes from the fresh start and ",
+                                to_string(value: b2 |> length),
+                                " bytes from the stored product",
+                                body_length_note(b1: b1, b2: b2),
+                              ],
+                              "",
+                            ),
+                            b1: b1,
+                            b2: b2,
+                            arms: arms,
+                          )
+                        } else {
+                          interpreted_serve_parity_compare(
+                            requests: requests,
+                            boot1_statuses: boot1_statuses,
+                            boot1_bodies: boot1_bodies,
+                            boot2_statuses: boot2_statuses,
+                            boot2_bodies: boot2_bodies,
+                            arms: arms,
+                            at: at + 1,
+                          )
+                        }
+                    }
+                }
+            }
+        }
+    }
+  }
+}
+
+fn missing_position(at: Int) -> ProcessExit {
+  ExitFailure {
+    code: 1,
+    reason: concat(
+      "interpreted-serve-parity: DID-NOT-HOLD request[",
+      to_string(value: at),
+      "] has no positional answer in one of the arms' lists",
+    ),
+  }
+}

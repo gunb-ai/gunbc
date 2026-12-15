@@ -106,11 +106,6 @@ fn anchor() -> ForecastAnchorObservation {
   ForecastAnchorObservation { observed_at: 1000 }
 }
 
-// SIZE IS NO LONGER ON THE FIXTURE NODE. The forecast takes a sizing assignment list, so a fixture
-// declares the node and, separately, the cell it wants that node to be sized at; a node with no
-// assignment is the unsized case. That split is what keeps the positive controls below executable
-// while gunbc.roadmap.roadmap_sizing derive_task_sizing is still a stub -- the production assignment list
-// is empty, and these witnesses supply their own.
 fn fixture_node(id: String) -> RoadmapNode {
   RoadmapNode {
     identity: concat("fixture-", id) as RoadmapNodeIdentity,
@@ -156,27 +151,6 @@ fn fixture_observations() -> List<CycleTimeObservation> {
   ]
 }
 
-// THE LIVE HISTORY JOIN IS THE OTHER SIDE OF THE SAME LOSS, AND THIS WITNESS NOW ASSERTS WHAT IS
-// TRUE RATHER THAN WHAT USED TO BE. Before the unbundling, each accepted node carried a hand-
-// authored cell, so the ten cited acceptance/pull links produced four calibration observations and
-// two bundled-delivery exclusions with no refusals. Sizing is derived now and the deriver is a
-// stub, so observation_for_link reaches its sizing check with no assignment and refuses every
-// remaining link as HistoryNodeUnsized. Asserting that refusal is not bookkeeping: it is the
-// discriminating control that the loss is TOTAL and LOUD rather than partial and quiet, and it
-// goes red the day a link joins again. That is INVALIDATION of a stub-era expectation, which
-// obliges reassessing this witness; it is NOT the restoration trigger firing. One link joining
-// establishes neither derivation from the task nor end-to-end calibration, and the drop retires
-// only on its own stated trigger.
-//
-// TOTAL IS AN IDENTITY JOIN AND THE POPULATION IS READ, NOT TRANSCRIBED. An earlier form of this
-// witness asserted count(builds) == 10 and merely that SOME refusal existed and every refusal was
-// HistoryNodeUnsized, which a PARTIAL deriver would still satisfy: observation_for_link reaches
-// the bundled-delivery exclusion only AFTER a cell is present, so a deriver that sized exactly the
-// previously-bundled links would turn those into exclusions while the rest stayed unsized --
-// observations still zero, refusals still non-empty and still all-unsized, control still green,
-// which is the opposite of going red when a link joins. It now joins the refusals to
-// accepted_node_pull_links in both directions, requires the exclusion population to be EMPTY, and
-// takes its denominator from the live link roster instead of a literal copied out of the tree.
 test fn witness_cited_acceptance_pr_history_refuses_every_link_as_unsized() -> Bool {
   let links = accepted_node_pull_links()
   let builds = roadmap_cycle_time_observation_builds()
@@ -211,24 +185,6 @@ test fn witness_cited_acceptance_pr_history_refuses_every_link_as_unsized() -> B
       HistorySizingAssignmentRefused { refusals: _ } => false
     })
 }
-
-// FOUR LIVE-GRAPH CALIBRATION WITNESSES WERE RETIRED HERE, AND SAYING SO IS THE POINT.
-// witness_live_graph_refuses_with_located_counted_calibration_gaps,
-// witness_live_graph_gap_count_matches_refusal_rows, witness_live_graph_refusal_is_only_calibration
-// and witness_live_calibration_keeps_small_sample_intervals each asserted a property of the LIVE
-// calibration population -- that the roadmap's own graph refuses with located, counted, per-cell
-// calibration gaps and with nothing else, and that the three live cells calibrate to their exact
-// observed intervals without collapsing a small sample to a point. That population
-// was keyed on the hand-authored intricacy/volume cells this change deleted, so the subject of all
-// three no longer exists: there are no cells to gap, because nothing is sized. They were not
-// weakened to keep them green and they were not quietly dropped; they are named in the population
-// of gunbc.rung_drop.roadmap_sizing_authored_to_derived, and its trigger -- a deriver that answers
-// from the task, with the forecast calibrating from the derived cells end to end -- is exactly the
-// condition under which they can be written again against a real population.
-//
-// What stands in their place until then is the control below, which is the one assertion that
-// remains authorable and is the one that matters while the deriver is a stub: the live graph
-// REFUSES, naming its unsized nodes, rather than rendering a schedule it cannot support.
 
 test fn witness_fully_calibrated_graph_derives_three_point_critical_path() -> Bool {
   let a = fixture_node(id: "a")
@@ -379,10 +335,6 @@ test fn witness_empty_graph_refuses() -> Bool {
   }
 }
 
-// UNSIZED IS NOW "ABSENT FROM THE ASSIGNMENT LIST", which is what the empty list below says. The
-// authored form of this fixture carried NodeSizing.Unsized on the node itself; with sizing an input
-// to the fold, a node the deriver could not answer for simply has no assignment, and handing this
-// witness a cell would make the arm it matches on unreachable.
 test fn witness_unsized_node_refuses() -> Bool {
   let n = fixture_node(id: "unsized")
   match schedule_forecast(
@@ -412,10 +364,6 @@ test fn witness_unsized_node_refuses() -> Bool {
   }
 }
 
-// THE CELL HERE MUST BE ONE THE OBSERVATIONS DO NOT COVER, or the gap this witness exists to find
-// cannot exist. fixture_observations are all fixture_cell() (medium/medium), so the node is sized
-// high/small deliberately -- the shared fixture_sizings helper would hand it a calibrated cell and
-// the NoCalibrationSample assertion would become unsatisfiable.
 test fn witness_empty_calibration_cell_refuses() -> Bool {
   let n = fixture_node(id: "missing-cell")
   match schedule_forecast(
@@ -507,48 +455,6 @@ test fn witness_forecast_cannot_promote_into_observation_position() -> Bool {
   }
 }
 
-// WHAT THE LIVE FORECAST RENDERS NOW THAT SIZING IS DERIVED AND THE DERIVER IS A STUB, asserted on
-// the real authority rather than on a fixture. The answer must be a REFUSAL naming every node it
-// could not size -- not a forecast with empty cells, and not a shorter forecast over the nodes that
-// happened to survive. A declared drop admits losing the capability; it does not license rendering
-// something that reads like a schedule. This witness rejects ScheduleForecastKnown. Such a result
-// invalidates its stub-era expectation and requires reassessment; it does not by itself satisfy
-// roadmap_sizing_authored_to_derived's restoration trigger. The reassessment has to establish which
-// cause produced it: a deriver that has begun answering, or a later change letting an unsized node
-// through, which is a regression this control would otherwise hide.
-// THE COMPLETE LIVE POPULATION IS REFUSED, AND "COMPLETE" IS AN IDENTITY JOIN, NOT A COUNT AND NOT
-// A NON-EMPTY CHECK. The earlier form of this witness asserted only that SOME NodeUnsized refusal
-// carried a non-empty list, which a forecast that dropped every node but one would also satisfy --
-// so it proved "at least one node was reported unsized" while the claim built on it was "the whole
-// graph refused and nothing survived into a shortened schedule". Those are different sentences and
-// the weaker one was being quoted for the stronger.
-//
-// What is asserted now: the refusal names EVERY node of the live active graph and NO node outside
-// it, joined by identity in both directions, and the result is a refusal at all -- so there is no
-// forecast, hence no surviving population to shorten. It goes red once the deriver answers for any
-// active node -- INVALIDATION of a stub-era expectation, obliging a reassessment of this witness.
-// That is NOT the same event as gunbc.rung_drop.roadmap_sizing_authored_to_derived retiring: a
-// partial deriver can size one node while the forecast stays unavailable, and a constant answer can
-// red this witness while failing the trigger's discrimination requirement outright. The drop
-// retires on its trigger and on nothing else.
-// WHAT THE SINGLE FOLD ACTUALLY SHARES IS THE ACCEPTED SET, AND NOTHING MORE. Binding the
-// projection once and passing it to both sides removes a second derivation of the same value --
-// the authored duplication gunbc.design_argument::minimize_redundancy names, since both folds sat inside one claim body. It does NOT
-// make the two populations one value: active_node_ids_for_plan and roadmap_schedule_forecast_over
-// both match RoadmapAuthorityProjected { doc: _, accepted, withheld }, DISCARD the doc, and select from
-// declared_roadmap_nodes() -- the PUBLIC authority -- using that accepted set. Two projected plans
-// with identical accepted ids and different docs are indistinguishable to both. So the scope of
-// this witness is the public declared population selected by the captured accepted set, which is
-// what it should be read as asserting. Threading a caller-supplied population through the forecast
-// and the oracle together is a real rewire and belongs to whoever owns that seam, not here.
-// THE COMPLETE REPORTED UNSIZED POPULATION, GATHERED ACROSS EVERY ARM. An earlier form asked
-// `any(refusals, ...)` whether SOME NodeUnsized payload equalled the expected population, which is
-// a weaker sentence than the one the claim makes: refusals [NodeUnsized{A,B}, NodeUnsized{X}] with
-// expected [A,B] satisfies it while X is also reported unsized, and a duplicated correct payload
-// escapes the count check for the same reason -- the check never sees the other payload. Gathering
-// first makes the count and both memberships range over everything reported, so an extra payload
-// and a repeated one both red. Other refusal CLASSES may legitimately coexist; this says nothing
-// about them, only that the unsized population is complete.
 fn reported_unsized_ids(refusals: List<ForecastRefusal>) -> List<RoadmapNodeId> {
   fold(refusals, init: [], f: fn(acc, refusal) {
     match refusal {
@@ -567,18 +473,6 @@ fn reported_unsized_ids(refusals: List<ForecastRefusal>) -> List<RoadmapNodeId> 
   })
 }
 
-// THE MEMBERSHIP TESTS ARE MAP-BACKED; THE CONSTRUCTIONS ARE NOT FREE. Each lookup is a primitive
-// call rather than a scan, which is what removes the nested all/any pair. It does NOT make the join
-// costless: map_insert returns a NEW map, so folding p ids into one retains worst-case host work
-// proportional to p^2 inside that construction, and this witness builds two -- one per side, of the
-// reported and expected populations respectively. That copying is a cost-shape defect in the
-// PRIMITIVE, owned there and not repaired by this PR; a bulk constructor is the root fix. Nothing
-// here prices it against a population, because the figures available to this branch were measured
-// on other compositions. Both directions and the count are
-// unchanged -- this is the same proposition, not a weaker one: every expected id is reported, every
-// reported id was expected, and the counts agree, so a dropped node and an extra node both still
-// red. Each side's set is built ONCE here rather than inside a lambda, because rebuilding it per
-// element is the authored duplication that would reintroduce the quadratic one layer down.
 fn node_id_set(ids: List<RoadmapNodeId>) -> Map<String, Bool> {
   fold(ids, init: empty_map(), f: fn(m, id) { map_insert(m: m, key: id as String, value: true) })
 }
@@ -606,11 +500,6 @@ fn active_node_ids_for_plan(plan: RoadmapAuthorityProjection) -> List<RoadmapNod
   }
 }
 
-// THE CONTROL FOR THE GATHER ITSELF, because the repair above is only as good as its discriminator.
-// The positive half is the shape the live witness expects; the negative half is the exact escape the
-// old `any` form admitted -- a second NodeUnsized arm naming a node outside the expected population,
-// which the first arm used to hide. Both halves run on fixtures, so this reds on the logic rather
-// than on whatever the live graph happens to contain today.
 test fn witness_an_extra_unsized_payload_is_not_hidden_by_a_correct_one() -> Bool {
   let a = fixture_node(id: "gather-a").node
   let b = fixture_node(id: "gather-b").node
@@ -624,17 +513,6 @@ test fn witness_an_extra_unsized_payload_is_not_hidden_by_a_correct_one() -> Boo
     && !node_id_sets_agree(reported: reported_unsized_ids(refusals: duplicated), expected: expected)
 }
 
-// THE LIVE PROJECTION IS CALLED DIRECTLY, AND ROUTING AROUND IT WOULD COST MORE ON THE FLOOR.
-// This claim reads only `accepted` and `withheld`, so reaching the same two lists through
-// frontier_sets_from_live_history() and handing the forecast an empty RoadmapDocument looks
-// cheaper -- and is, when measured with claim_batch, which has no cross-claim share: 613,121 eval
-// steps against 240,465. That reading is over the wrong population.
-// v2.workflow.floor_pure_producer_share enrols gunbc.roadmap.roadmap_authority.roadmap_authority_projection
-// as a carried-input warm row over roadmap_acceptance_event_history_load, so on the floor the
-// projection is SERVED rather than derived -- which is why the required run measures this identity
-// at 211,628 where claim_batch measures 613,121. frontier_sets_from_live_history is not enrolled,
-// so the "cheaper" form would pay a fold the floor was giving this claim for free. The instrument
-// that decides this is the floor's own required_floor_claim_cost receipt, not claim_batch.
 test fn witness_live_graph_refuses_every_node_as_unsized_while_the_deriver_is_a_stub() -> Bool {
   let plan = roadmap_authority_projection(history: roadmap_acceptance_event_history_load(), retired: roadmap_retired_node_ids_load())
   let expected = active_node_ids_for_plan(plan: plan)
@@ -646,10 +524,6 @@ test fn witness_live_graph_refuses_every_node_as_unsized_while_the_deriver_is_a_
     }
 }
 
-// A CELL ANSWERED FOR ANOTHER SUBJECT REFUSES RATHER THAN BEING REBOUND. This is the control for
-// the seam that activates when the deriver starts answering: the adapter takes the derivation as a
-// parameter, so a fixture can hand node A a cell that names node B's subject and read what
-// happens. If node_sizing_adaptation ever rebinds positionally, this reds.
 test fn witness_a_cell_answered_for_another_subject_refuses() -> Bool {
   let a = fixture_node(id: "subject-a")
   let b = fixture_node(id: "subject-b")
@@ -681,9 +555,6 @@ test fn witness_a_cell_answered_for_its_own_subject_is_admitted() -> Bool {
         && assignment.value.volume == VolumeSmall)
 }
 
-// TWO CELLS FOR ONE SUBJECT REFUSE RATHER THAN LETTING LIST ORDER PICK A WINNER. assigned_sizing
-// takes the first match, which is only correct if a subject appears at most once; nothing in a
-// List enforces that, so the fold refuses on the population before reading it.
 test fn witness_two_cells_for_one_subject_refuse_rather_than_being_ordered() -> Bool {
   let n = fixture_node(id: "twice-sized")
   match schedule_forecast(

@@ -4,7 +4,7 @@
 pub use crate::extdeps_languages_dag_syntax::dag_parse_environment;
 pub use crate::std_types::{Bool, SourceSpan};
 pub use crate::v1_compiler_parse::{parse_with_table, ParseWithTableResult};
-pub use crate::v1_compiler_tokenize::tokenize;
+pub use crate::v1_compiler_tokenize::tokenize_module;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::v1_std_core::CompilerDiagnostic::ParseError;
@@ -116,7 +116,7 @@ pub fn missing_field_source() -> String {
 
 pub fn parse_source(source: String) -> Rc<ParseWithTableResult> {
     crate::v1_compiler_parse::parse_with_table(
-        crate::v1_compiler_tokenize::tokenize(
+        crate::v1_compiler_tokenize::tokenize_module(
             source.clone(),
             keyword_binder_file(),
             dag_parse_environment(),
@@ -140,7 +140,7 @@ pub fn parse_error_at_keyword(source: String, keyword: String) -> bool {
         match parsed.result.error.clone() {
             std::option::Option::None => false,
             Some(e) => match (*e.diagnostic.clone()).clone() {
-                CompilerDiagnostic::ParseError {
+                crate::v1_std_core::CompilerDiagnostic::ParseError {
                     message: m,
                     span: s,
                     ..

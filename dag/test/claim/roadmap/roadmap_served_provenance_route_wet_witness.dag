@@ -1,0 +1,125 @@
+module test.claim.roadmap.roadmap_served_provenance_route_wet_witness
+
+import extdeps.shell
+import std.types { String, NonEmptyStr, FilePath }
+import gunbc.deployment_risk { deployment_id }
+import gunbc.host.host_layout { srv1_host_layout, instance_receipts_dir }
+import gunbc.roadmap.roadmap_dashboard_instance {
+  HostDashboardInstance, isolated_dashboard_instance, DashboardActuating,
+}
+import gunbc.roadmap.roadmap_belt_actuate { BeltPassOutcome, BeltPassRecorded }
+import gunbc.roadmap.roadmap_authority {
+  RoadmapAuthorityProjection, RoadmapAuthorityProjected,
+}
+import gunbc.roadmap.roadmap_document { RoadmapDocument }
+import gunbc.roadmap.roadmap_serve { roadmap_serve_handle_over, DailyBodyRenderedUnderThisPlan }
+import gunbc.auth.request_authentication { IngressUnattested }
+import extdeps.http.server { ServeWireHeader }
+import test.claim.live_deploy.deploy_release_fixture { deploy_witness_release_revision }
+import gunbc.roadmap.roadmap_served_observation {
+  ServedObservationSnapshot, ServedObservationSurface, ServedObservationSource,
+  StandingsJson,
+  served_observation_write_for_instance, served_observation_kind_key, served_provenance_unrecorded_word,
+  served_provenance_surface_field, served_provenance_standing_field,
+  served_provenance_observed_at_field, served_provenance_age_field,
+  served_provenance_age_verdict_field, served_provenance_horizon_field,
+  served_provenance_verdict_field, served_provenance_verdict_cause_field,
+  served_provenance_source_head_field, served_provenance_release_identity_field,
+  served_provenance_acceptance_log_field, served_provenance_identity_field,
+}
+
+data wet_instance_id: String = "served-provenance-route-control"
+data fixture_observed_at: String = "2026-12-01T12:00:00Z"
+data fixture_source_head: String = "0123456789abcdef0123456789abcdef01234567"
+data fixture_release_identity: String = "7c2f1a0b9d8e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a"
+data fixture_acceptance_log_head: String = "9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f"
+
+fn fresh_root() -> String {
+  shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_served_provenance.XXXXXX").path
+}
+
+fn wet_instance(root: String) -> HostDashboardInstance {
+  isolated_dashboard_instance(
+    deployment: deployment_id(name: wet_instance_id as NonEmptyStr),
+    instance_id: wet_instance_id as NonEmptyStr,
+    layout: srv1_host_layout(),
+    root: root as FilePath,
+    serve_function: "roadmap_serve_handle_over" as NonEmptyStr,
+    listen_port: 18137,
+    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
+    actuation: DashboardActuating,
+    actuator_host: srv1_host_layout().host_identity,
+  )
+}
+
+fn wet_snapshot() -> ServedObservationSnapshot {
+  ServedObservationSnapshot {
+    observed_at: fixture_observed_at,
+    source: ServedObservationSource {
+      source_head: fixture_source_head,
+      release_identity: fixture_release_identity,
+      acceptance_log_head: fixture_acceptance_log_head,
+      acceptance_log_refusal: "",
+    },
+    surfaces: [
+      ServedObservationSurface { kind: StandingsJson, status: 200, body: "{\"schema\":\"roadmap-standings/v3\",\"rows\":[]}" },
+    ],
+  }
+}
+
+fn written(outcome: BeltPassOutcome) -> Bool {
+  match outcome {
+    BeltPassRecorded => true
+    _ => false
+  }
+}
+
+fn empty_plan() -> RoadmapAuthorityProjection {
+  RoadmapAuthorityProjected {
+    doc: RoadmapDocument { preamble: [], lead_lanes: [], sections: [] },
+    accepted: [], withheld: [], receipt_mismatched: [],
+  }
+}
+
+fn header_value(headers: List<ServeWireHeader>, name: String) -> String {
+  match filter(headers, h => h.name == name).first() {
+    Present { value } => value.value
+    Absent => ""
+  }
+}
+
+test fn the_served_stored_surface_route_carries_the_account_of_the_bytes_it_read() -> Bool {
+  let root = fresh_root()
+  let instance = wet_instance(root: root)
+  let placed = shell.Mkdir.Parents(path: instance_receipts_dir(instance_root: root) as FilePath)
+  let stored = served_observation_write_for_instance(instance: instance, snapshot: wet_snapshot())
+  let r = roadmap_serve_handle_over(
+    instance: instance,
+    plan: fn() { empty_plan() },
+    daily_body: DailyBodyRenderedUnderThisPlan,
+    method: "GET",
+    path: "/standings.json",
+    body: "",
+    tailscale_identity: "",
+    ingress: IngressUnattested,
+    request_headers: [],
+    release_revision: deploy_witness_release_revision,
+  )
+  let cleared = shell.Remove.RecursiveForce(path: root as FilePath)
+  written(stored)
+    && placed.success
+    && cleared.success
+    && (r.status == 200 || r.status == 503)
+    && header_value(headers: r.headers, name: served_provenance_surface_field) == served_observation_kind_key(kind: StandingsJson)
+    && header_value(headers: r.headers, name: served_provenance_source_head_field) == fixture_source_head
+    && header_value(headers: r.headers, name: served_provenance_release_identity_field) == fixture_release_identity
+    && string_contains(s: header_value(headers: r.headers, name: served_provenance_acceptance_log_field), pattern: fixture_acceptance_log_head)
+    && header_value(headers: r.headers, name: served_provenance_observed_at_field) == fixture_observed_at
+    && header_value(headers: r.headers, name: served_provenance_source_head_field) != served_provenance_unrecorded_word
+    && header_value(headers: r.headers, name: served_provenance_age_field) != ""
+    && header_value(headers: r.headers, name: served_provenance_age_verdict_field) != ""
+    && header_value(headers: r.headers, name: served_provenance_horizon_field) != ""
+    && header_value(headers: r.headers, name: served_provenance_verdict_field) != ""
+    && header_value(headers: r.headers, name: served_provenance_verdict_cause_field) != ""
+    && header_value(headers: r.headers, name: served_provenance_identity_field) != ""
+}

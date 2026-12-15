@@ -1,12 +1,10 @@
 module gunbc.integration_concern.existing_os_administrator_account_has_no_modeled_apply_route
 
-// One row of the integration-concern register. The roster derives the row from this file (module
-// gunbc.integration_concern.roster); there is no list to append to.
-
 import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
 import std.types { CommitSha }
-import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementEstablished, SuspectedCapabilityGap }
+import std.content_hash { Sha256Digest, Sha256DigestHex }
+import gunbc.integration_concern { CitesArtifact, CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementEstablished, SuspectedCapabilityGap }
 
 data existing_os_administrator_account_has_no_modeled_apply_route: IntegrationConcern = IntegrationConcern {
   identity: "existing_os_administrator_account_has_no_modeled_apply_route",
@@ -39,7 +37,23 @@ data existing_os_administrator_account_has_no_modeled_apply_route: IntegrationCo
       },
       account: "Sighted 2026-12-11 while enrolling dan (operator_host_6ce85c): dan's OS existed with no host-administrator account, and no route in the model could create one, so the operator approved a one-time hand bootstrap (the cited ruling). The same gap stands for any existing OS whose administrator key population drifts from the roster: the reconcile refuses to tear down a key it does not own and nothing applies its plan.",
     },
-    tail: [],
+    tail: [
+      ConcernSighting {
+        revision: "f963ff5369f5b3afaacace4f830eddbd91b60cb8" as CommitSha,
+        evidence: FreeSemigroup {
+          head: CitesArtifact {
+            label: "fleet-converge run 49154183938 (2026-12-13), mode administrator_access_observe, subject host-6ce85c: the administrator-access-read-receipt artifact, verdict grounded",
+            sha256: Sha256Digest { hex: "45b758b657a0da42ce3d21f52bf769b869e26fd3f753d276eb55a5bfcdf4987a" as Sha256DigestHex },
+          },
+          tail: [
+            CitesDeclaration {
+              declaration: decl_ref(module_path: "gunbc.fleet.fleet_enrollment", decl_name: "dan_administrator_access_read_receipt"),
+            },
+          ],
+        },
+        account: "Second sighting: the account the hand bootstrap created is now READ by the fleet. administrator_access_observe as the fleet-automation principal over dan's tailnet anchor, from main once dan's administrator allocation row had landed, found exactly the rostered principals, password login refused and privilege proven, and grounded; dan's enrollment row is admitted on that receipt. That grounds this one account. It does not answer this row's question: the account was created by hand, and the model still has no apply route that would create or converge it on the next existing OS, so the row stays Open.",
+      },
+    ],
   },
   disposition: Open,
 }

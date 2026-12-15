@@ -70,33 +70,19 @@ import gunbc.roadmap.roadmap_validation_oracle {
   validation_refusal_cause_key,
   validation_refusal_cause_detail,
   validation_refusal_cause_decode,
+  validation_refusal_cause_fields,
   validation_receipt_schema,
   validation_receipt_decode,
   validation_receipt_decode_document,
   ValidationReceiptDecoded,
   ValidationReceiptUndecodable,
+  LegacyAttemptReceiptRecord,
+  legacy_attempt_record_key,
+  legacy_attempt_record_detail,
+  legacy_attempt_refusal_cause,
   validation_oracle_parse_pinned_identity_wire,
 }
 import gunbc.git_diff_change_window { git_diff_window_absent_identity }
-
-// ONE VERIFICATION QUESTION HAS ONE SUBJECT. A verdict is about one durable roadmap node identity
-// under one criteria revision, in one attempt and branch, at one committed head, against one exact
-// change-window identity. None of those six fields is Optional: a receipt that cannot name any one
-// of them cannot state which question it answered and therefore cannot be constructed as
-// VerificationReceipt. The node's durable identity is RoadmapNodeIdentity rather than its editable
-// slug; criteria_digest is the Fnv1a64Structural value derived by gunbc.roadmap.roadmap_model
-// node_criteria_digest; head_sha is std.types CommitSha rather than an anonymous revision string;
-// change_window_identity is the Fnv1a64Structural content hash over target, target_generation,
-// base, head, and relation from gunbc.git_diff_change_window (git_diff_window_absent_identity when
-// the contract does not consume an affected-set window).
-//
-// THE HEAD IS OBSERVED, NOT INFERRED FROM THE BRANCH. A branch is a moving publication handle and
-// remains in the subject because it locates the attempt's line of work. The committed head is the
-// verification identity: head A and head B in the same attempt are different subjects, so findings
-// against A can coexist with a later green receipt for B without either overwriting or
-// impersonating the other. When the target branch advances but head stays fixed,
-// change_window_identity moves with target_generation and base, so an old receipt for (B1, H)
-// cannot answer (B2, H).
 
 type VerificationSubject {
   node_identity: RoadmapNodeIdentity
@@ -106,11 +92,6 @@ type VerificationSubject {
   head_sha: CommitSha
   change_window_identity: Fnv1a64Structural
 }
-
-// Recut A mutable pointer: after the belt derives the exact six-field verification question it
-// publishes which head and change_window_identity are current. The dashboard reads this before
-// addressing any immutable receipt. It is not verification evidence and may be replaced whenever
-// the belt selects a new window for the same head.
 
 data current_verification_selection_schema: NonEmptyStr = "roadmap-verification-current-selection/v1"
 
@@ -135,7 +116,6 @@ type VerificationSelectionPublishOutcome
 
 data verification_directory_segment: String = "verification"
 
-// Positive absence only: ExactVerificationReceiptAbsent means a successful listing of verification/ proved the exact basename is not present. A failed list or read never collapses to absent.
 type ExactVerificationReceiptSource
   = ExactVerificationReceiptAbsent
   | ExactVerificationReceiptPresent { text: String }
@@ -149,12 +129,19 @@ type LegacyExactHeadVerificationReceipt {
 }
 
 type VerificationReceiptText
-  = VerificationReceiptTextV2 { receipt: VerificationReceipt }
+  = VerificationReceiptTextExactHead { receipt: VerificationReceipt }
+  | VerificationReceiptTextExactHeadWithoutPopulation {
+      legacy: PopulationlessVerificationReceipt,
+    }
   | VerificationReceiptTextV1ExactHead {
       legacy: LegacyExactHeadVerificationReceipt,
     }
-  | VerificationReceiptTextLegacyAttempt { verdict_key: String }
+  | VerificationReceiptTextLegacyAttempt { record: LegacyAttemptReceiptRecord }
   | VerificationReceiptTextUndecodable { reason: String }
+
+type PopulationlessVerificationReceipt {
+  subject: VerificationSubject
+}
 
 type BeltVerificationDecision
   = BeltVerificationRun
@@ -226,16 +213,6 @@ fn verification_subject_decode_v1(doc: JsonValue) -> VerificationSubject? {
   }
 }
 
-// EIGHT DECODE STAGES BEHIND ONE `none`, AND THE CALLER WAS ALREADY PAYING FOR IT. Its consumer
-// rendered every one of them as the single sentence "the v1 exact-head body is not readable" -- a
-// fabricated summary standing where a located cause existed and was discarded one frame earlier. A
-// receipt whose bytes are not JSON and a receipt that decodes fully except for its verdict got the
-// same diagnostic, so a reader could not tell a corrupt file from schema drift in one member.
-//
-// THE GAP NAMES A STAGE, NOT A PARSE CAUSE. LegacyReceiptBytesUnreadable is the only arm about
-// bytes, and it says what THIS module could not do -- read the receipt -- rather than re-spelling
-// what a JSON tokenizer complained about. The other seven name members of a schema this module
-// owns, which is a vocabulary no codec can supply.
 type LegacyExactHeadDecodeGap
   = LegacyReceiptBytesUnreadable
   | LegacyReceiptSubjectMemberMissing
@@ -383,17 +360,6 @@ fn current_verification_selection_decode_document(
   }
 }
 
-// BOTH WALKS BELOW ESTABLISH ABSENCE POSITIVELY, AND THEY NO LONGER SPELL THAT LAW THEMSELVES.
-// They used to hold their own listing ladder and their own line-exact membership predicate, which
-// made the law a property of this file's care rather than of the types it consumes. Absence now
-// arrives as `FilesystemEstablishedAbsence`, whose only mint takes a listing that succeeded, so the
-// arms below are a translation into this module's vocabulary rather than a second statement of the
-// rule -- and a future edit here cannot reintroduce the conflation, because there is no way to
-// construct the absent arm from a read.
-// A REFUSED SUBJECT IS UNREADABLE, NEVER ABSENT. The verification root was not a directory
-// subject, so the outcomes handed to the fold establish no absence -- and reading an absence off
-// them anyway would be fail-open. This says nothing about whether the host was asked; the fold is
-// pure over outcomes its caller already obtained.
 fn verification_receipt_file_source_from_exact(
   source: ExactVerificationReceiptSource,
 ) -> VerificationReceiptFileSource {
@@ -427,7 +393,31 @@ fn verification_receipt_text_classify(receipt: String) -> VerificationReceiptTex
                 VerificationReceiptUndecodable { reason } =>
                   VerificationReceiptTextUndecodable { reason: reason }
                 VerificationReceiptDecoded { receipt: r } =>
-                  VerificationReceiptTextV2 { receipt: r }
+                  VerificationReceiptTextExactHead { receipt: r }
+              }
+            } else if schema == (verification_receipt_schema_v2 as String) {
+              match verification_receipt_object_member(doc: doc, key: "subject") {
+                Absent =>
+                  VerificationReceiptTextUndecodable {
+                    reason: join([
+                      "a ", verification_receipt_schema_v2 as String,
+                      " receipt carries no readable subject, so it cannot be checked against the question it would be replaced over",
+                    ], ""),
+                  }
+                Present { value: subject_doc } =>
+                  match verification_subject_decode(doc: subject_doc) {
+                    Absent =>
+                      VerificationReceiptTextUndecodable {
+                        reason: join([
+                          "a ", verification_receipt_schema_v2 as String,
+                          " receipt has a subject that is not readable, so it cannot be checked against the question it would be replaced over",
+                        ], ""),
+                      }
+                    Present { value: subject } =>
+                      VerificationReceiptTextExactHeadWithoutPopulation {
+                        legacy: PopulationlessVerificationReceipt { subject: subject },
+                      }
+                  }
               }
             } else if schema == (verification_receipt_schema_v1 as String) {
               match verification_receipt_v1_decode(receipt: receipt) {
@@ -447,14 +437,15 @@ fn verification_receipt_text_classify(receipt: String) -> VerificationReceiptTex
               match validation_receipt_decode_document(doc: doc) {
                 ValidationReceiptUndecodable { reason } =>
                   VerificationReceiptTextUndecodable { reason: reason }
-                ValidationReceiptDecoded { verdict_key } =>
-                  VerificationReceiptTextLegacyAttempt { verdict_key: verdict_key }
+                ValidationReceiptDecoded { record } =>
+                  VerificationReceiptTextLegacyAttempt { record: record }
               }
             } else {
               VerificationReceiptTextUndecodable {
                 reason: join([
                   "verification receipt schema is ", schema,
                   " and is neither ", verification_receipt_schema as String,
+                  ", nor ", verification_receipt_schema_v2 as String,
                   ", nor ", verification_receipt_schema_v1 as String,
                   ", nor ", validation_receipt_schema as String,
                 ], ""),
@@ -477,9 +468,27 @@ fn belt_verification_decision(
       match verification_receipt_text_classify(receipt: text) {
         VerificationReceiptTextUndecodable { reason } =>
           BeltVerificationRefuse { reason: reason }
-        VerificationReceiptTextLegacyAttempt { verdict_key: _ } =>
+        VerificationReceiptTextExactHeadWithoutPopulation { legacy } =>
+          match verification_subject_match(
+            expected: expected,
+            found: legacy.subject,
+          ) {
+            VerificationSubjectDiffers { field, expected: e, found: f } =>
+              BeltVerificationRefuse {
+                reason: join([
+                  "a population-less verification receipt at this path answers a different question and will not be overwritten: ",
+                  field as String, " expected ", e, " found ", f,
+                ], ""),
+              }
+            VerificationSubjectMatches =>
+              BeltVerificationRun
+          }
+        VerificationReceiptTextLegacyAttempt { record } =>
           BeltVerificationRefuse {
-            reason: "a legacy attempt-level receipt at the exact path cannot establish exact-head verification evidence",
+            reason: join([
+              "a legacy attempt-level receipt at the exact path cannot establish exact-head verification evidence",
+              legacy_attempt_refusal_reason_suffix(record: record),
+            ], ""),
           }
         VerificationReceiptTextV1ExactHead { legacy: _ } =>
           BeltVerificationRefuse {
@@ -490,7 +499,7 @@ fn belt_verification_decision(
               expected.change_window_identity.digest as String,
             ], ""),
           }
-        VerificationReceiptTextV2 { receipt } =>
+        VerificationReceiptTextExactHead { receipt } =>
           match verification_subject_match(
             expected: expected,
             found: receipt.subject,
@@ -522,13 +531,11 @@ fn belt_verification_decision(
   }
 }
 
-// THE CAUSE A RECORDED REFUSED VERDICT CARRIES, read from the exact receipt: the belt's bounded retry
-// classifies it (gunbc.roadmap.roadmap_refused_retry), and any other source or verdict carries none.
 fn belt_verification_refused_cause(source: ExactVerificationReceiptSource) -> ValidationRefusalCause? {
   match source {
     ExactVerificationReceiptPresent { text } =>
       match verification_receipt_text_classify(receipt: text) {
-        VerificationReceiptTextV2 { receipt } =>
+        VerificationReceiptTextExactHead { receipt } =>
           match receipt.verdict {
             ValidationRefused { cause } => Present { value: cause }
             ValidationNotRun => none
@@ -536,7 +543,8 @@ fn belt_verification_refused_cause(source: ExactVerificationReceiptSource) -> Va
             ValidationFailed { command: _, exit_code: _, detail: _ } => none
           }
         VerificationReceiptTextUndecodable { reason: _ } => none
-        VerificationReceiptTextLegacyAttempt { verdict_key: _ } => none
+        VerificationReceiptTextLegacyAttempt { record: _ } => none
+        VerificationReceiptTextExactHeadWithoutPopulation { legacy: _ } => none
         VerificationReceiptTextV1ExactHead { legacy: _ } => none
       }
     ExactVerificationReceiptAbsent => none
@@ -544,10 +552,6 @@ fn belt_verification_refused_cause(source: ExactVerificationReceiptSource) -> Va
   }
 }
 
-// THE OPERATOR'S RESUME OF A REFUSED VERIFICATION (2026-10-03 manual-resume ruling). A refusal is an
-// environment fact, not a verdict, and nothing re-owes it automatically, so the operator is the one
-// who runs it again. Only a recorded REFUSED verdict for the exact subject resumes; a passed or failed
-// verdict is a judgment of the candidate and stays recorded, and every other decision is unchanged.
 fn belt_verification_resume_decision(
   expected: VerificationSubject,
   source: ExactVerificationReceiptSource,
@@ -564,7 +568,6 @@ fn belt_verification_resume_decision(
   }
 }
 
-// AN EXECUTION RECORDS THE DECLARED OPERATION, THE REALIZED COMMAND, AND THE PROCESS EVIDENCE AS STRUCTURE. ValidationOperation is the existing semantic validation authority; ModeledValidationCommand keeps program and argv separate instead of persisting a shell sentence; exit_code, stdout and stderr preserve the three observations without rendering them into explanatory prose. A command that never ran contributes no ValidationExecution — its reason belongs to the existing ValidationRefused verdict. This is why executions is a list: a contract may declare several validations, and one summary command string cannot honestly describe all of them.
 type ValidationExecution {
   validation: ValidationOperation
   command: ModeledValidationCommand
@@ -574,12 +577,6 @@ type ValidationExecution {
   computation: SharedComputationCitation?
 }
 
-// THE SHARED COMPUTATION AN EXECUTION RAN AS, when it ran through the materialization provider
-// (gunbc.compute.work_provider_local). It joins the verified head to the compute subject: the exact
-// TREE the head names, the derived request key the work was filed under, the outcome's own identity,
-// and whether this execution attached to a committed record or produced it. Present exactly when the
-// validation ran as compute work; an execution that ran as a host command carries none, and a
-// receipt that claims one must decode it whole.
 type ComputationOrigin = ComputationAttached | ComputationComputed
 
 type SharedComputationCitation {
@@ -639,7 +636,6 @@ fn shared_computation_citation_decode(doc: JsonValue) -> SharedComputationCitati
   }
 }
 
-// AN ABSENT MEMBER IS NO CITATION; A PRESENT ONE MUST DECODE OR THE EXECUTION IS UNREADABLE.
 type ComputationMemberDecode
   = ComputationMemberAbsent
   | ComputationMemberDecoded { citation: SharedComputationCitation }
@@ -658,31 +654,260 @@ fn verification_computation_member_decode(doc: JsonValue) -> ComputationMemberDe
   }
 }
 
-// THE RECEIPT KEEPS THE QUESTION, THE PINNED ORACLE, EVERY EXECUTION, AND THE EXISTING TYPED
-// VERDICT. It does not store a rendered detail string as authority. Commands and process evidence
-// live only in ValidationExecution's fields; presentation may render them but no consumer parses
-// that rendering back. oracle_identity reuses std.content_hash ContentHash because the pin boundary
-// is subject-generic, while the criteria digest stays on its actual structural family rather than
-// widening to the union.
-//
-// ValidationVerdict remains owned by gunbc.roadmap.roadmap_validation_oracle. Its current
-// command/detail-bearing arms are the compatibility surface the live attempt-level belt producer
-// still constructs; they are not a second execution authority here. When the belt wiring migrates,
-// it constructs executions from the declared operation, realized argv and process result and
-// projects the verdict through the same ValidationVerdict authority.
+type ExecutedPopulation
+  = ExecutedRan { ran: List<ValidationExecution> }
+  | ExecutedNothingRan { established_by: String }
+  | ExecutedPopulationUnreadable { reason: String }
+
+type ExecutedPopulationDecode
+  = ExecutedPopulationDecoded { population: ExecutedPopulation }
+  | ExecutedPopulationNotReadable { reason: String }
+
+data executed_ran_word: String = "ran"
+data executed_nothing_ran_word: String = "nothing_ran"
+data executed_population_unreadable_word: String = "population_unreadable"
+data executed_population_member: String = "executed"
+data executed_population_state_member: String = "state"
+data executed_ran_member: String = "ran"
+data executed_established_by_member: String = "established_by"
+data executed_reason_member: String = "reason"
+
+fn executed_population_key(population: ExecutedPopulation) -> String {
+  match population {
+    ExecutedRan { ran: _ } => executed_ran_word
+    ExecutedNothingRan { established_by: _ } => executed_nothing_ran_word
+    ExecutedPopulationUnreadable { reason: _ } => executed_population_unreadable_word
+  }
+}
+
+fn executed_population_text(population: ExecutedPopulation) -> String {
+  match population {
+    ExecutedRan { ran } =>
+      join([
+        to_string(count(ran)),
+        " execution(s) ran (",
+        join(map(ran, e => e.command.label as String), ", "),
+        ")",
+      ], "")
+    ExecutedNothingRan { established_by } =>
+      join(["nothing executed: ", established_by], "")
+    ExecutedPopulationUnreadable { reason } =>
+      join(["the executed population could not be read: ", reason], "")
+  }
+}
+
+fn executed_population_establishes_ran(population: ExecutedPopulation) -> Bool {
+  executed_population_key(population: population) == executed_ran_word
+}
+
+fn executed_population_establishes_nothing_ran(population: ExecutedPopulation) -> Bool {
+  executed_population_key(population: population) == executed_nothing_ran_word
+}
+
+fn executed_population_was_unreadable(population: ExecutedPopulation) -> Bool {
+  executed_population_key(population: population) == executed_population_unreadable_word
+}
+
+fn executed_population_ran_one(
+  population: ExecutedPopulation,
+  execution: ValidationExecution,
+) -> ExecutedPopulation {
+  match population {
+    ExecutedRan { ran } => ExecutedRan { ran: ran |> append(execution) }
+    ExecutedNothingRan { established_by: _ } => ExecutedRan { ran: [execution] }
+    ExecutedPopulationUnreadable { reason } => ExecutedPopulationUnreadable { reason: reason }
+  }
+}
+
+fn executed_population_ran_all(
+  population: ExecutedPopulation,
+  executions: List<ValidationExecution>,
+) -> ExecutedPopulation {
+  fold(executions, init: population, f: fn(acc, execution) {
+    executed_population_ran_one(population: acc, execution: execution)
+  })
+}
+
+fn executed_ran_executions(population: ExecutedPopulation) -> List<ValidationExecution> {
+  match population {
+    ExecutedRan { ran } => ran
+    ExecutedNothingRan { established_by: _ } => []
+    ExecutedPopulationUnreadable { reason: _ } => []
+  }
+}
+
+fn executed_population_join(
+  earlier: ExecutedPopulation,
+  later: ExecutedPopulation,
+) -> ExecutedPopulation {
+  if executed_population_was_unreadable(population: earlier) || executed_population_was_unreadable(population: later) {
+    ExecutedPopulationUnreadable {
+      reason: join([
+        executed_population_text(population: earlier),
+        "; ",
+        executed_population_text(population: later),
+      ], ""),
+    }
+  } else {
+    match earlier {
+      ExecutedRan { ran: front } =>
+        match later {
+          ExecutedRan { ran: back } => ExecutedRan { ran: concat(front, back) }
+          _ => ExecutedRan { ran: front }
+        }
+      ExecutedNothingRan { established_by: front_by } =>
+        match later {
+          ExecutedRan { ran: back } => ExecutedRan { ran: back }
+          ExecutedNothingRan { established_by: back_by } =>
+            ExecutedNothingRan { established_by: join([front_by, "; ", back_by], "") }
+          _ => ExecutedNothingRan { established_by: front_by }
+        }
+      _ => later
+    }
+  }
+}
+
+fn executed_population_json(population: ExecutedPopulation) -> JsonValue {
+  match population {
+    ExecutedRan { ran } =>
+      json_object(members: [
+        json_kv(key: executed_population_state_member, value: json_string(s: executed_ran_word)),
+        json_kv(
+          key: executed_ran_member,
+          value: json_array(elements: map(ran, e => verification_validation_execution_json(execution: e))),
+        ),
+      ])
+    ExecutedNothingRan { established_by } =>
+      json_object(members: [
+        json_kv(key: executed_population_state_member, value: json_string(s: executed_nothing_ran_word)),
+        json_kv(key: executed_established_by_member, value: json_string(s: established_by)),
+      ])
+    ExecutedPopulationUnreadable { reason } =>
+      json_object(members: [
+        json_kv(key: executed_population_state_member, value: json_string(s: executed_population_unreadable_word)),
+        json_kv(key: executed_reason_member, value: json_string(s: reason)),
+      ])
+  }
+}
+
+fn verification_receipt_object_array_member(doc: JsonValue, key: String) -> List<JsonValue>? {
+  match json_object_unique_member(v: doc, key: key) {
+    JsonMemberFound { value: v } =>
+      match v {
+        JsonArray { elements } => Present { value: elements }
+        JsonNull => none
+        JsonBool { value: _ } => none
+        JsonNumber { lexeme: _ } => none
+        JsonString { value: _ } => none
+        JsonObject { members: _ } => none
+      }
+    JsonMemberAbsent => none
+    JsonMemberDuplicated { count: _ } => none
+    JsonMemberNotAnObject => none
+  }
+}
+
+fn verification_executions_of(elements: List<JsonValue>) -> List<ValidationExecution>? {
+  let readable = filter(
+    elements,
+    e => match verification_validation_execution_decode(doc: e) {
+      Present { value: _ } => true
+      Absent => false
+    },
+  )
+  if count(readable) == count(elements) && count(elements) > 0 {
+    Present {
+      value: fold(readable, init: [], f: (acc, e) => match verification_validation_execution_decode(doc: e) {
+        Present { value: v } => append(acc, items: [v])
+        Absent => acc
+      }),
+    }
+  } else {
+    none
+  }
+}
+
+fn executed_population_decode(doc: JsonValue) -> ExecutedPopulationDecode {
+  match verification_receipt_string_member(doc: doc, key: executed_population_state_member) {
+    VerificationReceiptMemberUnreadable { reason } =>
+      ExecutedPopulationNotReadable { reason: reason }
+    VerificationReceiptMemberRead { value: state } =>
+      if state == executed_ran_word {
+        match verification_receipt_object_array_member(doc: doc, key: executed_ran_member) {
+          Absent =>
+            ExecutedPopulationNotReadable {
+              reason: "the executed population claims executions ran but carries no readable ran array",
+            }
+          Present { value: elements } =>
+            if count(elements) == 0 {
+              ExecutedPopulationNotReadable {
+                reason: "the executed population claims executions ran with an empty ran array; a run that ran nothing states nothing_ran",
+              }
+            } else {
+              match verification_executions_of(elements: elements) {
+                Absent =>
+                  ExecutedPopulationNotReadable {
+                    reason: "the executed population's ran array is not fully readable",
+                  }
+                Present { value: ran } =>
+                  ExecutedPopulationDecoded { population: ExecutedRan { ran: ran } }
+              }
+            }
+        }
+      } else if state == executed_nothing_ran_word {
+        match verification_receipt_string_member(doc: doc, key: executed_established_by_member) {
+          VerificationReceiptMemberUnreadable { reason } =>
+            ExecutedPopulationNotReadable { reason: reason }
+          VerificationReceiptMemberRead { value: established_by } =>
+            if trim(established_by) == "" {
+              ExecutedPopulationNotReadable {
+                reason: "the executed population claims nothing ran without naming what established it; an unestablished nothing-ran is not a nothing-ran",
+              }
+            } else {
+              ExecutedPopulationDecoded { population: ExecutedNothingRan { established_by: established_by } }
+            }
+        }
+      } else if state == executed_population_unreadable_word {
+        match verification_receipt_string_member(doc: doc, key: executed_reason_member) {
+          VerificationReceiptMemberUnreadable { reason } =>
+            ExecutedPopulationNotReadable { reason: reason }
+          VerificationReceiptMemberRead { value: reason } =>
+            if trim(reason) == "" {
+              ExecutedPopulationNotReadable {
+                reason: "the executed population says it could not be read without saying why",
+              }
+            } else {
+              ExecutedPopulationDecoded { population: ExecutedPopulationUnreadable { reason: reason } }
+            }
+        }
+      } else {
+        ExecutedPopulationNotReadable {
+          reason: join([
+            "the executed population state ", state,
+            " is none of ", executed_ran_word, ", ", executed_nothing_ran_word,
+            " or ", executed_population_unreadable_word,
+          ], ""),
+        }
+      }
+  }
+}
+
+fn executed_population_member_decode(doc: JsonValue) -> ExecutedPopulationDecode {
+  match verification_receipt_object_member(doc: doc, key: executed_population_member) {
+    Absent =>
+      ExecutedPopulationNotReadable {
+        reason: join(["the verification receipt has no ", executed_population_member, " member; an executed population is a field, not an inference from a list"], ""),
+      }
+    Present { value: executed_doc } => executed_population_decode(doc: executed_doc)
+  }
+}
 
 type VerificationReceipt {
   subject: VerificationSubject
   oracle_identity: ContentHash
-  executions: List<ValidationExecution>
+  executed: ExecutedPopulation
   verdict: ValidationVerdict
 }
-
-// A READABLE RECEIPT ABOUT ANOTHER SUBJECT IS NOT EVIDENCE. The comparison is total over all six
-// required fields and returns the first differing field with both values, mirroring
-// gunbc.roadmap.roadmap_publish publication_receipt_subject_match. In particular, an old head's passed
-// receipt cannot move the lamp for a new head merely because node, criteria, attempt and branch
-// still agree; nor can an old window identity answer after the target branch advances.
 
 type VerificationSubjectMatch
   = VerificationSubjectMatches
@@ -743,42 +968,11 @@ fn verification_subject_match(
   }
 }
 
-// DECLARED LEGACY STATE — DISSOLVE-ON: belt verification writes and reads
-// gunbc.roadmap.roadmap_verification_receipt VerificationReceipt at
-// the verification-receipt member (roadmap_attempt_state_store AttemptVerificationReceipt). Before exact-head receipts,
-// gunbc.roadmap.roadmap_validation_oracle validation_receipt_decode recovered only an attempt-level verdict
-// key from validation-receipt.json. That document carries no node identity, criteria digest,
-// attempt key, branch or head, so it cannot be upgraded or guessed into a VerificationSubject. Such
-// files decode as LegacyAttemptValidationReceipt, classify as
-// VerificationEvidenceLegacyAttemptLevel, and refuse to move Verify; RetryVerification is the
-// machine-owned clear path once command handling lands. Pre-receipt attempts without modeled
-// admission are a separate axis: gunbc.roadmap.roadmap_workflow_command LegacyAttemptDisposition and
-// legacy_attempt_supersedable_label, cleared only through StartNewAttempt{supersedes}. The srv1
-// evidence-unreadable loop becomes this typed disposition rather than an endlessly retried parse
-// failure.
-
 data legacy_validation_receipt_detail: String = "legacy attempt-level validation receipt cannot establish exact-head verification evidence; RetryVerification is the machine-owned clear path"
-
-// P2 HANDOFF TO THE BELT WIRING LANE. gunbc.roadmap.roadmap_belt_actuate belt_verify_attempt_for_instance
-// derives the exact VerificationSubject, publishes verification/<head>.current-selection.json,
-// addresses the immutable receipt at verification/<head>.<window_identity>.json through
-// exact_verification_address_for, and persists roadmap-verification-receipt/v2 documents.
-// belt_workflow_progress_for_attempt_ref observes the current selection exactly once per poll and
-// passes that same observation to belt_verification_subject_from_selection and
-// belt_verification_receipt_source — never a second read and never substituting SelectionAbsent
-// when the selection was unreadable. belt_verification_decision separates
-// BeltVerificationEvidenceUnreadable from BeltVerificationRefuse; belt_verify maps the former to
-// VerifyEvidenceUnreadable and the latter to VerifyRefused, which belt_verify_pass_outcome_from
-// projects as BeltPassRefused rather than BeltPassFailed. gunbc.roadmap.roadmap_workflow_progress
-// verification_segment treats SelectionAbsent as pending and SelectionUnreadable or
-// SelectionMalformed as refused before subject or receipt adjudication. validation_receipt_json and
-// validation_receipt_decode remain the legacy attempt-level codec until that migration dissolves.
-// P3 (#7715) lands WorkflowCommand.RetryVerification as the eventual commanded seam for exact-head
-// re-run; attempt dispatch and clear remain for the command-driver slice.
 
 type VerificationReceiptSource
   = ExactHeadVerificationReceipt { receipt: VerificationReceipt }
-  | LegacyAttemptValidationReceipt { verdict_key: String }
+  | LegacyAttemptValidationReceipt { record: LegacyAttemptReceiptRecord }
   | VerificationReceiptSourceUnreadable { detail: String }
   | VerificationReceiptSourceUndecodable { reason: String }
 
@@ -789,7 +983,7 @@ type VerificationEvidence
       expected: String,
       found: String,
     }
-  | VerificationEvidenceLegacyAttemptLevel { verdict_key: String }
+  | VerificationEvidenceLegacyAttemptLevel { record: LegacyAttemptReceiptRecord }
   | VerificationEvidenceUnreadable { reason: String }
   | VerificationEvidenceV1LegacyExactHead {
       legacy: LegacyExactHeadVerificationReceipt,
@@ -800,8 +994,8 @@ fn verification_evidence_for(
   source: VerificationReceiptSource,
 ) -> VerificationEvidence {
   match source {
-    LegacyAttemptValidationReceipt { verdict_key } =>
-      VerificationEvidenceLegacyAttemptLevel { verdict_key: verdict_key }
+    LegacyAttemptValidationReceipt { record } =>
+      VerificationEvidenceLegacyAttemptLevel { record: record }
     VerificationReceiptSourceUnreadable { detail } =>
       VerificationEvidenceUnreadable { reason: detail }
     VerificationReceiptSourceUndecodable { reason } =>
@@ -823,6 +1017,20 @@ fn verification_evidence_for(
   }
 }
 
+fn legacy_attempt_refusal_reason_suffix(record: LegacyAttemptReceiptRecord) -> String {
+  match legacy_attempt_refusal_cause(record: record) {
+    Present { value: cause } =>
+      join([
+        "; the refusal it recorded was ",
+        validation_refusal_cause_key(cause: cause),
+        " (",
+        validation_refusal_cause_detail(cause: cause),
+        ")",
+      ], ""),
+    Absent => join(["; its verdict key was ", legacy_attempt_record_key(record: record)], ""),
+  }
+}
+
 fn verification_evidence_moves_lamp(evidence: VerificationEvidence) -> Bool {
   match evidence {
     VerificationEvidenceForSubject { receipt } =>
@@ -830,19 +1038,12 @@ fn verification_evidence_moves_lamp(evidence: VerificationEvidence) -> Bool {
     VerificationEvidenceForAnotherSubject {
       field: _, expected: _, found: _,
     } => false
-    VerificationEvidenceLegacyAttemptLevel { verdict_key: _ } => false
+    VerificationEvidenceLegacyAttemptLevel { record: _ } => false
     VerificationEvidenceUnreadable { reason: _ } => false
     VerificationEvidenceV1LegacyExactHead { legacy: _ } => false
   }
 }
 
-// THE SUBJECT IS READ THREE WAYS, NOT TWO. AwaitingSelection is an ABSENCE -- the belt has not yet
-// selected a verification window for this head, which is the ordinary state of every freshly
-// captured head, because only the verify step selects one -- so verification is OUTSTANDING, not
-// refused. Unobserved carries the faults (an unaddressable, unreadable or malformed selection, a
-// selection naming another head, a node with no criteria digest). Collapsing the absence into the
-// faults made the handoff read Refused, so the verify obligation was never outstanding and no
-// captured head could ever reach verification (srv1 lab, 2026-11-29).
 type VerificationSubjectObservation
   = VerificationSubjectObserved { subject: VerificationSubject }
   | VerificationSubjectAwaitingSelection
@@ -853,7 +1054,8 @@ type VerificationReceiptFileSource
   | VerificationReceiptPresent { text: String }
   | VerificationReceiptUnreadable { detail: String }
 
-data verification_receipt_schema: NonEmptyStr = "roadmap-verification-receipt/v2"
+data verification_receipt_schema: NonEmptyStr = "roadmap-verification-receipt/v3"
+data verification_receipt_schema_v2: NonEmptyStr = "roadmap-verification-receipt/v2"
 data verification_receipt_schema_v1: NonEmptyStr = "roadmap-verification-receipt/v1"
 
 type VerificationReceiptMember
@@ -1067,6 +1269,10 @@ fn verification_verdict_json(verdict: ValidationVerdict) -> JsonValue {
           key: "cause_detail",
           value: json_string(s: validation_refusal_cause_detail(cause: cause)),
         ),
+        json_kv(
+          key: "cause_fields",
+          value: validation_refusal_cause_fields(cause: cause),
+        ),
       ])
   }
 }
@@ -1082,11 +1288,8 @@ fn verification_receipt_json(receipt: VerificationReceipt) -> String {
       ),
     ),
     json_kv(
-      key: "executions",
-      value: json_array(elements: map(
-        receipt.executions,
-        e => verification_validation_execution_json(execution: e),
-      )),
+      key: executed_population_member,
+      value: executed_population_json(population: receipt.executed),
     ),
     json_kv(key: "verdict", value: verification_verdict_json(verdict: receipt.verdict)),
   ]))
@@ -1358,15 +1561,23 @@ fn verification_verdict_decode(doc: JsonValue) -> ValidationVerdict? {
             match verification_receipt_string_member(doc: doc, key: "cause_detail") {
               VerificationReceiptMemberUnreadable { reason: _ } => none
               VerificationReceiptMemberRead { value: cause_detail } =>
-                match validation_refusal_cause_decode(
-                  cause_kind: cause_kind,
-                  cause_detail: cause_detail,
-                ) {
-                  Absent => none
-                  Present { value: cause } =>
-                    Present {
-                      value: ValidationRefused { cause: cause },
-                    }
+                if trim(cause_detail) == "" {
+                  none
+                } else {
+                  match json_object_unique_member(v: doc, key: "cause_fields") {
+                    JsonMemberFound { value: cause_fields } =>
+                      match validation_refusal_cause_decode(
+                        cause_kind: cause_kind,
+                        cause_fields: cause_fields,
+                      ) {
+                        Absent => none
+                        Present { value: cause } =>
+                          Present {
+                            value: ValidationRefused { cause: cause },
+                          }
+                      }
+                    _ => none
+                  }
                 }
             }
         }
@@ -1432,86 +1643,17 @@ fn verification_receipt_decode_document(doc: JsonValue) -> VerificationReceiptDe
                                   reason: "verification receipt verdict is not readable",
                                 }
                               Present { value: verdict } =>
-                                match json_object_unique_member(v: doc, key: "executions") {
-                                  JsonMemberFound { value: executions_value } =>
-                                    match executions_value {
-                                      JsonArray { elements } => {
-                                        let parsed = map(
-                                          elements,
-                                          e => verification_validation_execution_decode(doc: e),
-                                        )
-                                        let readable = filter(parsed, x => match x {
-                                          Present { value: _ } => true
-                                          Absent => false
-                                        })
-                                        if count(readable) == count(elements) {
-                                          VerificationReceiptDecoded {
-                                            receipt: VerificationReceipt {
-                                              subject: subject,
-                                              oracle_identity: oracle_identity,
-                                              executions: map(
-                                                filter(readable, x => match x {
-                                                  Present { value: _ } => true
-                                                  Absent => false
-                                                }),
-                                                x => match x {
-                                                  Present { value: v } => v
-                                                  Absent =>
-                                                    ValidationExecution {
-                                                      validation: CargoFmtValidation,
-                                                      command: ModeledValidationCommand {
-                                                        label: "decode-placeholder" as NonEmptyStr,
-                                                        program: "/dev/null" as FilePath,
-                                                        args: [],
-                                                      },
-                                                      exit_code: 0,
-                                                      stdout: "",
-                                                      stderr: "",
-                                                      computation: none,
-                                                    }
-                                                },
-                                              ),
-                                              verdict: verdict,
-                                            },
-                                          }
-                                        } else {
-                                          VerificationReceiptUndecodable {
-                                            reason: "verification receipt executions are not all readable",
-                                          }
-                                        }
-                                      }
-                                      JsonNull =>
-                                        VerificationReceiptUndecodable {
-                                          reason: "verification receipt executions is not a JSON array",
-                                        }
-                                      JsonBool { value: _ } =>
-                                        VerificationReceiptUndecodable {
-                                          reason: "verification receipt executions is not a JSON array",
-                                        }
-                                      JsonNumber { lexeme: _ } =>
-                                        VerificationReceiptUndecodable {
-                                          reason: "verification receipt executions is not a JSON array",
-                                        }
-                                      JsonString { value: _ } =>
-                                        VerificationReceiptUndecodable {
-                                          reason: "verification receipt executions is not a JSON array",
-                                        }
-                                      JsonObject { members: _ } =>
-                                        VerificationReceiptUndecodable {
-                                          reason: "verification receipt executions is not a JSON array",
-                                        }
-                                    }
-                                  JsonMemberAbsent =>
-                                    VerificationReceiptUndecodable {
-                                      reason: "verification receipt has no executions member",
-                                    }
-                                  JsonMemberDuplicated { count: _ } =>
-                                    VerificationReceiptUndecodable {
-                                      reason: "verification receipt has no executions member",
-                                    }
-                                  JsonMemberNotAnObject =>
-                                    VerificationReceiptUndecodable {
-                                      reason: "verification receipt has no executions member",
+                                match executed_population_member_decode(doc: doc) {
+                                  ExecutedPopulationNotReadable { reason } =>
+                                    VerificationReceiptUndecodable { reason: reason }
+                                  ExecutedPopulationDecoded { population } =>
+                                    VerificationReceiptDecoded {
+                                      receipt: VerificationReceipt {
+                                        subject: subject,
+                                        oracle_identity: oracle_identity,
+                                        executed: population,
+                                        verdict: verdict,
+                                      },
                                     }
                                 }
                             }
@@ -1536,21 +1678,91 @@ fn verification_receipt_decode(receipt: String) -> VerificationReceiptDecode {
 
 type VerificationReceiptTextDecode
   = VerificationReceiptDecodeExactHead { receipt: VerificationReceipt }
-  | VerificationReceiptDecodeLegacy { verdict_key: String }
+  | VerificationReceiptDecodeLegacy { record: LegacyAttemptReceiptRecord }
   | VerificationReceiptDecodeUndecodable { reason: String }
 
 fn verification_receipt_text_decode(receipt: String) -> VerificationReceiptTextDecode {
   match verification_receipt_text_classify(receipt: receipt) {
-    VerificationReceiptTextV2 { receipt } =>
+    VerificationReceiptTextExactHead { receipt } =>
       VerificationReceiptDecodeExactHead { receipt: receipt }
+    VerificationReceiptTextExactHeadWithoutPopulation { legacy: _ } =>
+      VerificationReceiptDecodeUndecodable {
+        reason: "a population-less exact-head receipt carries no executed population to decode; use verification_receipt_text_classify",
+      }
     VerificationReceiptTextV1ExactHead { legacy: _ } =>
       VerificationReceiptDecodeUndecodable {
         reason: "v1 exact-head receipt cannot be decoded through the legacy text-decode alias; use verification_receipt_text_classify",
       }
-    VerificationReceiptTextLegacyAttempt { verdict_key } =>
-      VerificationReceiptDecodeLegacy { verdict_key: verdict_key }
+    VerificationReceiptTextLegacyAttempt { record } =>
+      VerificationReceiptDecodeLegacy { record: record }
     VerificationReceiptTextUndecodable { reason } =>
       VerificationReceiptDecodeUndecodable { reason: reason }
+  }
+}
+
+type HandInExecutedPopulation
+  = HandInPopulationRecorded { population: ExecutedPopulation }
+  | HandInPopulationAbsent { reason: String }
+  | HandInPopulationUnreadable { reason: String }
+
+fn belt_hand_in_executed_population(
+  source: ExactVerificationReceiptSource,
+) -> HandInExecutedPopulation {
+  match source {
+    ExactVerificationReceiptAbsent =>
+      HandInPopulationAbsent {
+        reason: "no verification receipt has been handed in at this subject's address",
+      }
+    ExactVerificationReceiptUnreadable { detail } =>
+      HandInPopulationUnreadable {
+        reason: join(["the receipt at this subject's address could not be read: ", detail], ""),
+      }
+    ExactVerificationReceiptPresent { text } =>
+      match verification_receipt_text_classify(receipt: text) {
+        VerificationReceiptTextExactHead { receipt } =>
+          HandInPopulationRecorded { population: receipt.executed }
+        VerificationReceiptTextExactHeadWithoutPopulation { legacy: _ } =>
+          HandInPopulationUnreadable {
+            reason: join([
+              "the receipt at this subject's address is of the ", verification_receipt_schema_v2 as String,
+              " shape, which states no executed population; what it lists is an executions member, and a list is not a population",
+            ], ""),
+          }
+        VerificationReceiptTextV1ExactHead { legacy: _ } =>
+          HandInPopulationUnreadable {
+            reason: "the receipt at this subject's address is a v1 exact-head receipt, which states no executed population",
+          }
+        VerificationReceiptTextLegacyAttempt { record: _ } =>
+          HandInPopulationUnreadable {
+            reason: "the receipt at this subject's address is an attempt-level receipt, which records no executions at all",
+          }
+        VerificationReceiptTextUndecodable { reason } =>
+          HandInPopulationUnreadable { reason: reason }
+      }
+  }
+}
+
+fn hand_in_population_establishes_nothing_ran(observation: HandInExecutedPopulation) -> Bool {
+  match observation {
+    HandInPopulationRecorded { population } => executed_population_establishes_nothing_ran(population: population)
+    _ => false
+  }
+}
+
+fn hand_in_population_was_unreadable(observation: HandInExecutedPopulation) -> Bool {
+  match observation {
+    HandInPopulationUnreadable { reason: _ } => true
+    HandInPopulationRecorded { population } => executed_population_was_unreadable(population: population)
+    HandInPopulationAbsent { reason: _ } => false
+  }
+}
+
+fn hand_in_executed_population_text(observation: HandInExecutedPopulation) -> String {
+  match observation {
+    HandInPopulationRecorded { population } => executed_population_text(population: population)
+    HandInPopulationAbsent { reason } => join(["nothing has been handed in: ", reason], "")
+    HandInPopulationUnreadable { reason } =>
+      join(["the hand-in states no readable executed population: ", reason], "")
   }
 }
 
@@ -1566,18 +1778,37 @@ fn verification_file_evidence_for(
       match verification_receipt_text_classify(receipt: text) {
         VerificationReceiptTextUndecodable { reason } =>
           VerificationFileUnreadable { reason: reason }
-        VerificationReceiptTextLegacyAttempt { verdict_key } =>
+        VerificationReceiptTextLegacyAttempt { record } =>
           VerificationFileDecoded {
             evidence: verification_evidence_for(
               expected: expected,
-              source: LegacyAttemptValidationReceipt { verdict_key: verdict_key },
+              source: LegacyAttemptValidationReceipt { record: record },
             ),
           }
         VerificationReceiptTextV1ExactHead { legacy } =>
           VerificationFileDecoded {
             evidence: VerificationEvidenceV1LegacyExactHead { legacy: legacy },
           }
-        VerificationReceiptTextV2 { receipt } =>
+        VerificationReceiptTextExactHeadWithoutPopulation { legacy } =>
+          match verification_subject_match(
+            expected: expected,
+            found: legacy.subject,
+          ) {
+            VerificationSubjectDiffers { field, expected: e, found: f } =>
+              VerificationFileDecoded {
+                evidence: VerificationEvidenceForAnotherSubject {
+                  field: field,
+                  expected: e,
+                  found: f,
+                },
+              }
+            VerificationSubjectMatches =>
+              VerificationFileLegacyShape {
+                shape_key: verification_file_legacy_shape_without_population_word as String,
+                reason: "the verification receipt at this path is of the population-less shape for THIS subject, so it establishes nothing about what executed; the belt re-runs the validation and writes the receipt afresh",
+              }
+          }
+        VerificationReceiptTextExactHead { receipt } =>
           VerificationFileDecoded {
             evidence: verification_evidence_for(
               expected: expected,
@@ -1591,7 +1822,10 @@ fn verification_file_evidence_for(
 type VerificationFileEvidence
   = VerificationFileAbsent
   | VerificationFileUnreadable { reason: String }
+  | VerificationFileLegacyShape { shape_key: String, reason: String }
   | VerificationFileDecoded { evidence: VerificationEvidence }
+
+data verification_file_legacy_shape_without_population_word: String = "exact_head_without_population"
 
 fn verification_receipt_source_from_file(
   source: VerificationReceiptFileSource,
@@ -1604,19 +1838,29 @@ fn verification_receipt_source_from_file(
       }
     VerificationReceiptPresent { text } =>
       match verification_receipt_text_classify(receipt: text) {
-        VerificationReceiptTextV2 { receipt } =>
+        VerificationReceiptTextExactHead { receipt } =>
           Present {
             value: ExactHeadVerificationReceipt { receipt: receipt },
+          }
+        VerificationReceiptTextExactHeadWithoutPopulation { legacy: _ } =>
+          Present {
+            value: VerificationReceiptSourceUndecodable {
+              reason: join([
+                "a ", verification_receipt_schema_v2 as String,
+                " exact-head receipt states no executed population and cannot satisfy the selected ",
+                verification_receipt_schema as String, " subject",
+              ], ""),
+            },
           }
         VerificationReceiptTextV1ExactHead { legacy: _ } =>
           Present {
             value: VerificationReceiptSourceUndecodable {
-              reason: "v1 exact-head receipt cannot satisfy the selected v2 subject",
+              reason: "v1 exact-head receipt cannot satisfy the selected exact-head subject",
             },
           }
-        VerificationReceiptTextLegacyAttempt { verdict_key } =>
+        VerificationReceiptTextLegacyAttempt { record } =>
           Present {
-            value: LegacyAttemptValidationReceipt { verdict_key: verdict_key },
+            value: LegacyAttemptValidationReceipt { record: record },
           }
         VerificationReceiptTextUndecodable { reason } =>
           Present {

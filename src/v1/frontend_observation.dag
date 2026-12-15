@@ -4,14 +4,6 @@ import v1.std.core { ErrorNode }
 import std.occurrence_identity { OccurrenceTransport }
 import v1.compiler.compile { SourceFile, FrontendResult, front_end_sources }
 
-// The receipt is DERIVED from the carrier the front end returns, never authored
-// beside it. Every field here is a byproduct of work that actually happened:
-// module_count counts the modules parse produced, occurrence_count counts the
-// occurrences the occurrence walk allocated, and graph_present says whether the
-// resolve arm returned a graph. A producer that ran nothing cannot report a
-// nonzero count, which is exactly the property a hand-written
-// stages_executed list does not have (gunbc.design_argument::guarantee_ladder: the reported rung must equal
-// the rung executed evidence establishes).
 type FrontendPhaseReceipt {
   module_count: Int
   occurrence_count: Int
@@ -40,10 +32,6 @@ fn frontend_phase_receipt(frontend: FrontendResult) -> FrontendPhaseReceipt {
   }
 }
 
-// The single producer. Which phases ran is a fact about THIS function's body —
-// it calls front_end_sources and nothing downstream of it — so the observation
-// never has to assert that resolve-and-beyond did not run (gunbc.design_argument::fail_closed: construction
-// over validation).
 fn observe_ordinary_frontend(sources: List<SourceFile>) -> OrdinaryFrontendObservation {
   let frontend = front_end_sources(sources: sources)
   OrdinaryFrontendObservation {

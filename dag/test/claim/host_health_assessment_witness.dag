@@ -86,14 +86,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// EVERY INPUT HERE IS SUPPLIED, and that is deliberate (gunbc.design_argument::single_authority, a witness discriminates at
-// one interface): these claims are about the ASSESSMENT, so they construct its inputs instead of
-// running a collector. The fan windows are the fleet's own dated 20-sample specimens, which is why
-// srv2 is the control host and srv1 the one that diverges. The real producer of these shapes is the
-// observer route, and its inhabitance is owed by that route's own claim.
-
-// The fan floor is this witness's policy, chosen in the 4..16 gap the specimens show, and passed as
-// a parameter so it cannot become the fleet's definition of healthy.
 data rotating_floor: Int = 12
 
 fn epoch(host: HostIdentity, boot: NonEmptyStr, endpoints: List<NonEmptyStr>) -> CounterEpoch {
@@ -148,7 +140,6 @@ fn present(c: Int) -> TemperatureSample {
   TemperatureReadingPresent { celsius: celsius(c) }
 }
 
-// srv2's goal with every signal satisfiable: its healthy fan specimen, one cited sensor.
 fn srv2_goal(baseline: HostHealthBaselineBasis) -> HostHealthGoal {
   host_health_goal(
     host: operator_host_srv2,
@@ -219,7 +210,6 @@ test fn a_regression_a_reboot_or_a_new_endpoint_set_cannot_construct_a_delta() -
   regressed && rebooted && widened
 }
 
-// Without a green for SOME input, every red below could come from an assessment that never agrees.
 test fn a_clean_host_with_every_signal_established_is_satisfied() -> Bool {
   match assess_host_health(goal: srv2_goal(baseline: no_baseline()), observed: srv2_observed(memory: window(host: operator_host_srv2, open_ce: 0, close_ce: 0), temperatures: srv2_soc_ok)) {
     GoalSatisfied { evidence } => evidence.temperature_sensors_judged == 1 && evidence.fan_headers_judged == 10
@@ -229,16 +219,11 @@ test fn a_clean_host_with_every_signal_established_is_satisfied() -> Bool {
   }
 }
 
-// srv1 read 255 corrected errors with no admitted baseline on 2026-09-18; this is that shape. The
-// window is stable and adds nothing, and the host still cannot be green.
 test fn a_positive_total_without_a_baseline_is_undispositioned_residue() -> Bool {
   let us = unknowns_of(goal: srv2_goal(baseline: no_baseline()), observed: srv2_observed(memory: window(host: operator_host_srv2, open_ce: 255, close_ce: 255), temperatures: srv2_soc_ok))
   count(us) == 1 && any(us, u => match u { HistoricalErrorResidueUndispositioned { residue } => residue.corrected == 255 _ => false })
 }
 
-// The same residue measured against an admitted baseline that already carried it is green, and one
-// more error since that baseline is a divergence -- so the baseline is what separates history from
-// news, not the in-run window.
 test fn an_admitted_baseline_turns_residue_into_history_and_new_errors_into_divergence() -> Bool {
   let baseline = PriorAdmittedBaseline { snapshot: snap(host: operator_host_srv2, boot: "b1", ce: 255, ue: 0) }
   let quiet = match assess_host_health(goal: srv2_goal(baseline: baseline), observed: srv2_observed(memory: window(host: operator_host_srv2, open_ce: 255, close_ce: 255), temperatures: srv2_soc_ok)) {
@@ -275,9 +260,6 @@ test fn a_cleared_or_replaced_event_log_is_not_an_empty_delta() -> Bool {
   }
 }
 
-// srv2's specimen reads zero 1-4 times in 20 on every chassis fan and is satisfied (the positive
-// control above); srv1's two degraded endpoints diverge. A lone zero is therefore not a failure,
-// and the host layer does not re-judge fans -- it carries fan_tach_health's deviations through.
 test fn the_host_layer_carries_the_fan_authoritys_two_srv1_degradations() -> Bool {
   let goal = host_health_goal(
     host: operator_host_srv1,
@@ -416,8 +398,6 @@ test fn an_empty_roster_refuses_rather_than_reading_as_a_green_fleet() -> Bool {
   }
 }
 
-// Corrected memory errors the BMC does not expose are a gap, never a pass and never an in-band read:
-// the goal does not shrink to what the surface happened to carry.
 test fn a_signal_the_bmc_does_not_expose_is_indeterminate_not_satisfied() -> Bool {
   let observed = host_health_observed(
     host: operator_host_srv2,
@@ -431,9 +411,6 @@ test fn a_signal_the_bmc_does_not_expose_is_indeterminate_not_satisfied() -> Boo
   count(us) == 1 && any(us, u => match u { RequiredSignalNotExposedOutOfBand { signal: _, observed_surface: _ } => true _ => false })
 }
 
-// srv3's log on 2026-09-18 had 1200 entries of history and was appending corrected ECC records and
-// fan-threshold records. History is residue, an appended ECC record is a deviation, and an appended
-// record nothing classifies is an unknown -- three different answers from one window.
 test fn event_history_is_residue_appended_ecc_diverges_and_the_rest_is_unknown() -> Bool {
   let observed = host_health_observed(
     host: operator_host_srv2,
@@ -455,8 +432,6 @@ test fn event_history_is_residue_appended_ecc_diverges_and_the_rest_is_unknown()
   }
 }
 
-// An assert diverges and its deassert is the recovery; a flapping sensor is one aggregated deviation
-// with a count; the ECC detail record adds nothing to the error it accompanies.
 test fn asserts_aggregate_per_subject_and_deasserts_and_details_add_nothing() -> Bool {
   let observed = host_health_observed(
     host: operator_host_srv2,

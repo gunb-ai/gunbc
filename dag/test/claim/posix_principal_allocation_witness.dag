@@ -1,18 +1,32 @@
 module test.claim.posix_principal_allocation_witness
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+import std.types { Bool, Int, NonEmptyStr }
+import std.optional { Present, Absent }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.content_hash { content_hash_atom }
+import product.host_identity { HostIdentity }
+import extdeps.access.posix { PosixUser, PosixLoginName, LoginShellUnobserved }
+import gunbc.fleet.fleet_lifecycle_observation { process_receipt }
+import gunbc.host.host_authorized_keys_reconcile { ground_host_access }
+import gunbc.fleet.fleet_posix_accounts {
+  FleetPosixAccountKey, FleetAccountAutomation, FleetAccountCiRunner, FleetAccountInferenceService,
+  FleetAccountOperator, FleetAccountPublicationHelper,
+  fleet_principal_intent, fleet_posix_principal, ground_posix_principal,
+  spark_automation_allocation_standing, spark_inference_realization_standing, publication_helper_realization_standing,
+  NameRequirements, NameSchemeIdentity, HostLocalIdentityDomain,
+  PosixAccountAllocation, PosixAccountObservation, PosixAccountOccurrence, PosixAccessObservation,
+  AccountAllocated, AccountUnallocated,
+  GroundedPosixPrincipalOutcome, PrincipalGrounded, PrincipalRequiresHostScope, PrincipalUnallocated,
+  PrincipalAllocationConflicted, PrincipalUnobserved, PrincipalDrifted,
+  HostAccessGrounded, HostAccessAccountNotGrounded, HostAccessKeyPopulationDrifted,
+  HostAccessPasswordLoginStillAdmitted, HostAccessPrivilegeNotProven,
+  HumanAccessOnly, KeyOnlyAutomation, LegacyHostAccount, NoLoginServiceIdentity,
+  EncodesAuthorityMeaning, EncodesNoDomainMeaning, EqualWithinScope, IndependentPerOccurrence,
+  Opaque, Compact, Pronounceable, OperatorMeaningful,
+  PersistentServiceAccount, DynamicServicePrincipal, ServicePrincipalRealizationUnselected,
+}
 
-// CONTROLS OVER THE NEW ARMS, authored because their absence is what made the previous attempt
-// unverifiable. That attempt reported 25/25 passing witnesses as validation of a new account model
-// while every one of those witnesses enumerated only the four legacy principals -- so the new rows
-// were never evaluated, and the probe spellings they carried would have FAILED the module's own
-// invariant had anything called it. A test population that cannot reach the code under test is not
-// weak evidence; it is no evidence, and it reads exactly like success.
-// Every control here names an arm the legacy witnesses cannot reach: the two new semantic
-// principals, the allocation standing, and the grounding outcome. The central claim under test is
-// that one fleet principal may wear different host-local labels and different numeric identities on
-// two hosts while remaining one principal with one policy -- and that nothing can present an
-// unallocated or unobserved account as grounded.
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data spark5: HostIdentity = "srv5" as HostIdentity
 data spark6: HostIdentity = "srv6" as HostIdentity
@@ -21,9 +35,6 @@ fn occurrence(host: HostIdentity, key: FleetPosixAccountKey) -> PosixAccountOccu
   PosixAccountOccurrence { host: host, principal: key }
 }
 
-// Two DELIBERATELY DIFFERENT arbitrary labels and two different numeric identities for the SAME
-// semantic principal. The words carry no role, host, product or location -- that is the property
-// under test, and any code that assumes a global static username fails against these immediately.
 fn alloc(host: HostIdentity, name: PosixLoginName, uid: Int) -> PosixAccountAllocation {
   PosixAccountAllocation {
     occurrence: occurrence(host: host, key: FleetAccountAutomation),
@@ -77,9 +88,6 @@ fn requirements_forbid_domain_meaning(r: NameRequirements) -> Bool {
   }
 }
 
-// The axis split made real: an automation label is BOTH pronounceable (a human factor) and free of
-// domain meaning (a semantic-content fact). The earlier fused coproduct could not express that pair
-// at all, which is how a false exclusion hides in a taxonomy that reads fine.
 fn requirements_are_pronounceable(r: NameRequirements) -> Bool {
   match r.intent.human_factors {
     Pronounceable => true
@@ -96,12 +104,6 @@ fn requirements_are_independent_per_occurrence(r: NameRequirements) -> Bool {
   }
 }
 
-// CONTROL 1 -- one principal, two hosts, different labels AND different numeric identities, and it
-// is still one principal with one policy. This is the whole decomposition in a single claim: the
-// label and the uid are host-local allocations, the policy is the principal.
-// Different labels, different numbers, same principal. Both sides must actually have GROUNDED --
-// asserted explicitly, because two Absent answers would also compare unequal to nothing and the
-// claim would pass while proving the opposite of what it says.
 test fn witness_one_principal_wears_different_local_names_and_uids() -> Bool {
   let a5 = alloc(host: spark5, name: "lumen" as PosixLoginName, uid: 1500)
   let a6 = alloc(host: spark6, name: "cobalt" as PosixLoginName, uid: 1732)
@@ -122,9 +124,6 @@ test fn witness_one_principal_wears_different_local_names_and_uids() -> Bool {
   both_grounded && n5 != n6 && a5.uid != a6.uid && same_principal
 }
 
-// CONTROL 2 -- an unallocated principal cannot be grounded. This is the wall replacing the reverted
-// commit, which presented a desired account as a GroundedPosixPrincipal by authoring a name and uid
-// for it. Nothing here can render useradd, User=, a home path, sudoers or authorized_keys.
 test fn witness_unallocated_principal_cannot_ground() -> Bool {
   let o = ground_posix_principal(
     intent: fleet_principal_intent(key: FleetAccountAutomation),
@@ -141,9 +140,6 @@ test fn witness_unallocated_principal_cannot_ground() -> Bool {
   }
 }
 
-// CONTROL 3 -- allocated but never observed is its OWN state, distinct from unallocated. An
-// Optional return would have collapsed these two, and they have different remedies: one needs an
-// allocation decision, the other needs the apply to actually run.
 test fn witness_allocated_but_unobserved_is_its_own_state() -> Bool {
   let a = alloc(host: spark5, name: "lumen" as PosixLoginName, uid: 1500)
   match ground_posix_principal(
@@ -160,9 +156,6 @@ test fn witness_allocated_but_unobserved_is_its_own_state() -> Bool {
   }
 }
 
-// CONTROL 4 -- an observation that contradicts the allocation is DRIFT carrying both sides, never a
-// silent acceptance and never rounded to absence. Two shapes: the label differs, and the number
-// differs. The uid case matters most, because an inode records the number.
 test fn witness_observation_contradicting_allocation_is_drift() -> Bool {
   let a = alloc(host: spark5, name: "lumen" as PosixLoginName, uid: 1500)
   let name_drift = ground_posix_principal(
@@ -178,9 +171,6 @@ test fn witness_observation_contradicting_allocation_is_drift() -> Bool {
   outcome_is_drift(o: name_drift) && outcome_is_drift(o: uid_drift)
 }
 
-// CONTROL 5 -- the same label text on two different hosts does NOT merge the accounts. Identity is
-// the occurrence, not the spelling; a name is a host-local handle and nothing more.
-// identical label AND identical number, still two distinct occurrences
 test fn witness_same_label_on_two_hosts_does_not_merge_identities() -> Bool {
   let a5 = alloc(host: spark5, name: "lumen" as PosixLoginName, uid: 1500)
   let a6 = alloc(host: spark6, name: "lumen" as PosixLoginName, uid: 1500)
@@ -189,9 +179,6 @@ test fn witness_same_label_on_two_hosts_does_not_merge_identities() -> Bool {
     && a5.occurrence.host != a6.occurrence.host
 }
 
-// CONTROL 6 -- the service identity holds NO privilege, and the human principal is structurally
-// marked human-only. The second half is the live fusion this split exists to end: automation had
-// been resolving through the human principal.
 test fn witness_service_has_no_privilege_and_human_is_marked_human_only() -> Bool {
   let svc = fleet_principal_intent(key: FleetAccountInferenceService)
   let human = fleet_principal_intent(key: FleetAccountOperator)
@@ -211,9 +198,6 @@ test fn witness_service_has_no_privilege_and_human_is_marked_human_only() -> Boo
   svc.sudo_grants.length() == 0 && is_human_only && is_key_only
 }
 
-// CONTROL 7 -- the automation and service labels are required to carry NO domain meaning, while the
-// human label is permitted a mnemonic. Asserted on the requirements rather than on any string, so
-// it stays true whatever words a later allocation picks.
 test fn witness_name_requirements_forbid_domain_meaning_for_machine_principals() -> Bool {
   requirements_forbid_domain_meaning(r: fleet_principal_intent(key: FleetAccountAutomation).name_requirements)
     && requirements_forbid_domain_meaning(r: fleet_principal_intent(key: FleetAccountInferenceService).name_requirements)
@@ -221,13 +205,6 @@ test fn witness_name_requirements_forbid_domain_meaning_for_machine_principals()
     && requirements_are_pronounceable(r: fleet_principal_intent(key: FleetAccountAutomation).name_requirements)
 }
 
-// CONTROL 8 -- the two host-scoped principals cannot be answered by the host-less legacy accessor.
-// This is the arm that replaced the fabricated UNALLOCATED-PRINCIPAL value: asking a host-less
-// question about a per-host account now REFUSES with a state a caller must match, rather than
-// returning an ordinary GroundedPosixPrincipal carrying a poison name and uid -1 that any consumer
-// could render into an effect, a path, or a log without ever acknowledging failure.
-// The legacy four must still ground through that same accessor, so the refusal is proven to be
-// scoped to host-scoped principals rather than a blanket failure of the accessor.
 test fn witness_host_scoped_principals_refuse_the_hostless_accessor() -> Bool {
   let a = match fleet_posix_principal(key: FleetAccountAutomation) {
     PrincipalRequiresHostScope { principal: _ } => true
@@ -256,9 +233,6 @@ test fn witness_host_scoped_principals_refuse_the_hostless_accessor() -> Bool {
   a && s && legacy
 }
 
-// CONTROL 9 -- an observation bound to a DIFFERENT host is drift, not a match. Without this the
-// srv5 observation could ground srv6's allocation, which is the copied-receipt failure at account
-// grain.
 test fn witness_observation_from_another_host_is_drift() -> Bool {
   let a5 = alloc(host: spark5, name: "lumen" as PosixLoginName, uid: 1500)
   let a6 = alloc(host: spark6, name: "lumen" as PosixLoginName, uid: 1500)
@@ -269,7 +243,6 @@ test fn witness_observation_from_another_host_is_drift() -> Bool {
   ))
 }
 
-// CONTROL 10 -- the service realization is UNSELECTED, not silently a persistent account.
 test fn witness_service_realization_is_unselected() -> Bool {
   match spark_inference_realization_standing(host: spark5) {
     ServicePrincipalRealizationUnselected => true
@@ -299,10 +272,6 @@ fn access_obs(a: PosixAccountAllocation, pw_refused: Bool, priv_ok: Bool) -> Pos
   }
 }
 
-// CONTROL 11 -- an account may be grounded while ACCESS is not. This is the separation the fused
-// fold could not express: it copied DESIRED sudo grants into a grounded result, so an account whose
-// sudoers was never installed still read as fully subsumed. Here the account grounds and the access
-// outcome still refuses, twice, for two different reasons.
 test fn witness_account_grounded_does_not_imply_access_grounded() -> Bool {
   let a = alloc(host: spark5, name: "lumen" as PosixLoginName, uid: 1500)
   let standing = AccountAllocated { allocation: a }
@@ -340,9 +309,6 @@ test fn witness_account_grounded_does_not_imply_access_grounded() -> Bool {
   is_password && is_privilege && is_grounded
 }
 
-// CONTROL 12 -- an unallocated occurrence cannot reach access grounding at all, whatever the access
-// observation claims. The account layer refuses first, so a fabricated key population or a claimed
-// privileged probe cannot manufacture subsumption for an account nobody allocated.
 test fn witness_unallocated_cannot_reach_access_grounding() -> Bool {
   let a = alloc(host: spark5, name: "lumen" as PosixLoginName, uid: 1500)
   match ground_host_access(
@@ -359,9 +325,6 @@ test fn witness_unallocated_cannot_reach_access_grounding() -> Bool {
 }
 
 
-// CONTROL 11 -- the PUBLICATION helper's realization IS selected, persistent, and unallocated
-// until the host's uid is observed; the Spark inference principal above stays Unselected, so the
-// two rows together pin that selection is per principal and never a default.
 test fn witness_publication_helper_realization_is_a_persistent_account() -> Bool {
   match publication_helper_realization_standing(host: spark5) {
     PersistentServiceAccount { allocation: AccountUnallocated { occurrence: o } } =>

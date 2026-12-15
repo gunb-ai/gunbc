@@ -44,10 +44,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// Monthly prices excl. VAT live-fetched 2026-07-21 from Hetzner price-adjustment doc GE-D9256
-// (anchor above, Limited offerings table). Hardware specs cross-checked against
-// robot.hetzner.com/order (same date). EUR only — no currency conversion.
-
 type HetznerDedicatedServerType
   = Ax41_1_Ltd
   | Ax42_1_Ltd
@@ -155,23 +151,6 @@ fn hetzner_dedicated_server_threads(row: HetznerDedicatedServerPriceRow) -> Hard
   cpu_facts_threads(cpu: row.cpu)
 }
 
-// ---------------------------------------------------------------------------------------------
-// THE PUBLIC DEDICATED-SERVER LISTING AS OBSERVED ON 2026-09-05, kept as its own row type and its
-// own roster rather than appended to the rows above. Those are LIMITED offerings read from price
-// doc GE-D9256 on 2026-07-21; these are the standard catalogue read from the order page on a
-// different date by a different route. Merging two observation events into one roster would make
-// the join between a price and the moment it was true unrecoverable, and the two disagree on the
-// same wire label - AX41 is 57.30 in the limited table and 59.00 here - which is exactly the
-// disagreement a merged roster would silently pick a winner for.
-//
-// WHY A SEPARATE CPU CARRIER. The rows above bind extdeps.cpu CpuFacts, which carries socket,
-// cache geometry and TDP with citations. The listing observed here states only what the order page
-// prints: a model name, a codename, a core and thread count, and a clock. Binding these rows to
-// CpuFacts would require authoring socket and cache rows for ten processors from no source, so the
-// vendor's own words are carried as vendor's own words and the absence is a typed arm rather than
-// a fabricated catalog. A row is promoted by replacing VendorStatedCpu with CpuFactsCited once the
-// processor genuinely lands in extdeps/cpu.
-
 type ListedCpuStanding
   = CpuFactsCited { facts: CpuFacts }
   | VendorStatedCpu {
@@ -197,20 +176,10 @@ fn listed_cpu_is_grounded(c: ListedCpuStanding) -> Bool {
   }
 }
 
-// WHAT THE PRICE ON THE LISTING ACTUALLY IS. The order page prints "starting from" beside a
-// monthly figure and a RAM RANGE, so the printed price belongs to the SMALLEST configuration in
-// that family and not to the largest. A per-gibibyte figure computed from the printed price and
-// the top of the memory range would divide the cheapest config's price by the dearest config's
-// memory and understate the rate, sometimes by a factor of four. The two fields below are
-// therefore both taken from the same end of the range - the base configuration - and the type
-// says so rather than leaving a reader to assume it.
 type ListedPriceBasis
   = StartingFromBaseConfiguration { variants_offered: Int, note: NonEmptyStr }
   | SingleConfiguration
 
-// A GPU IN THE BOX MAKES A PER-CORE PRICE MEANINGLESS, because most of what is being bought is not
-// the cores. GPU rows are recorded so the catalogue is complete and are excluded by construction
-// from every CPU-price derivation below, rather than being left in for a caller to remember.
 type ListedWorkloadClass
   = CpuOnly
   | CpuWithGpu { gpu_description: NonEmptyStr }
@@ -484,12 +453,6 @@ fn hetzner_listed_catalog() -> List<HetznerListedServerRow> {
   ]
 }
 
-// ---------------------------------------------------------------------------------------------
-// DERIVATIONS OVER THE LISTING. Every one of these is arithmetic on the rows above and none of
-// them introduces a figure. They live here, beside the rows, because the mapping from this
-// vendor's listing shape to a comparable rate is a fact about this vendor's surface.
-// ---------------------------------------------------------------------------------------------
-
 fn hetzner_listed_monthly_micros(row: HetznerListedServerRow) -> Int {
   money_per_month_micros(q: row.monthly)
 }
@@ -502,11 +465,6 @@ fn hetzner_listed_setup_micros(row: HetznerListedServerRow) -> Int {
   money_once_micros(q: row.setup_fee)
 }
 
-// A SETUP FEE IS NOT A MONTHLY COST AND BECOMES ONE ONLY OVER A DECLARED HOLDING PERIOD. The
-// period is a parameter rather than a constant because it is a fact about the BUYER's intent and
-// not about the vendor: a machine held for three months and a machine held for three years spread
-// the same fee very differently, and burying a choice of horizon inside a rate would make two
-// incomparable numbers look like one.
 fn hetzner_listed_effective_monthly(row: HetznerListedServerRow, holding: AmortizationMonths) -> ListedRateStanding {
   let months = amortization_months_count(m: holding)
   if months <= 0 {
@@ -525,19 +483,10 @@ fn hetzner_listed_effective_monthly(row: HetznerListedServerRow, holding: Amorti
   }
 }
 
-// PER PHYSICAL CORE, and physical rather than thread deliberately. A thread is not a core, the
-// listing states both, and every arm64 product this repository compares against sells whole cores
-// - so a per-thread figure would compare a half-core against a whole one. GPU rows refuse: the
-// price is mostly not buying cores, so dividing it by cores would manufacture a comparison.
-// A RATE THAT SURVIVES DIVISION KEEPS ITS CURRENCY. A bare micro Int would erase both the unit
-// and the currency, and a euro figure that has forgotten it is a euro is exactly the input that
-// manufactured this repository's retired currency-premium claim.
 type ListedRateStanding
   = ListedRate { rate: MoneyPerMonth }
   | RateNotMeaningful { reason: NonEmptyStr }
 
-// DIVIDING A REFUSAL IS STILL A REFUSAL. The cause propagates unchanged rather than being
-// absorbed into a number, so a caller cannot mistake an unpriceable row for a cheap one.
 fn listed_rate_divided(s: ListedRateStanding, divisor: Int) -> ListedRateStanding {
   match s {
     RateNotMeaningful { reason } => RateNotMeaningful { reason: reason },
@@ -563,8 +512,6 @@ fn hetzner_listed_per_physical_core(row: HetznerListedServerRow, holding: Amorti
   }
 }
 
-// PER DECIMAL GIGABYTE OF THE BASE CONFIGURATION. Both the numerator and the denominator are read
-// from the base end of the range, per the ListedPriceBasis note above.
 fn hetzner_listed_per_base_gb(row: HetznerListedServerRow, holding: AmortizationMonths) -> ListedRateStanding {
   let gb = gigabyte_count(g: row.base_memory_gb)
   if listing_is_cpu_only(w: row.workload) == false {
@@ -595,8 +542,6 @@ data listed_rate_none_meaningful: ListedRateStanding = RateNotMeaningful {
   reason: "no row on the listing carries a meaningful rate on this axis - every row either refused or the listing is empty",
 }
 
-// THE CHEAPEST CPU-ONLY CORE ON THE LISTING, folded rather than transcribed, so that adding a row
-// moves the answer instead of leaving a stale number in prose beside a fresh roster.
 fn hetzner_listed_cheapest_per_core(holding: AmortizationMonths) -> ListedRateStanding {
   fold(
     hetzner_listed_catalog(),
@@ -618,12 +563,6 @@ fn hetzner_listed_cheapest_per_base_gb(holding: AmortizationMonths) -> ListedRat
     ),
   )
 }
-
-// ---------------------------------------------------------------------------------------------
-// WHAT THE LISTING DID NOT CONTAIN. An absence observed on a complete listing is a fact about
-// supply, and it is the single most consequential thing in this module - so it is a typed row and
-// not a sentence in an annotation, because an annotation cannot be read by any accepted program.
-// ---------------------------------------------------------------------------------------------
 
 type ArchitectureOfferingStanding
   = ArchitectureOffered { labels: List<NonEmptyStr> }
@@ -651,9 +590,6 @@ fn architecture_is_offered(s: ArchitectureOfferingStanding) -> Bool {
   }
 }
 
-// THE CONSEQUENCE, STATED AS A PREDICATE RATHER THAN AS PROSE, so a consumer that wants to cite
-// this vendor as an arm64 floor has to confront the arm instead of reading a silent absence as
-// permission.
 fn hetzner_admissible_as_arm64_cost_floor() -> Bool {
   architecture_is_offered(s: hetzner_dedicated_arm_standing_2026_09_05)
 }

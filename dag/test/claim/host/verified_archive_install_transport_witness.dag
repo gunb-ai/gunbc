@@ -240,9 +240,6 @@ test fn fleet_ssh_argv_goes_through_the_host_effect_dispatcher() -> Bool {
   }
 }
 
-// THE STDIN RUNNER REACHES THE FLEET LEG. A word the far-side shell would re-split is refused by the
-// fleet leg's own portable-words admission, whose text the dispatcher's former blanket refusal never
-// carried, so the RED is the old dispatcher: it refused before reaching the leg and this text was absent.
 test fn fleet_ssh_stdin_refuses_a_non_portable_word_at_the_fleet_leg() -> Bool {
   match fleet_ssh_transport() {
     Absent => false
@@ -255,11 +252,6 @@ test fn fleet_ssh_stdin_refuses_a_non_portable_word_at_the_fleet_leg() -> Bool {
   }
 }
 
-// THE CONTROL: portable words pass that admission, so whatever the leg answers it is not the
-// non-portable refusal.
-// THE POSITIVE CONTROL ON THE PLANT, AT THE ADMISSION ITSELF: the leg's portable-words admission
-// accepts the same command with the space removed, so the refusal above is the planted word and not
-// the command. Dispatching the admitted words would be a live effect with no hermetic arm.
 test fn fleet_ssh_stdin_admission_accepts_the_portable_twin_of_the_plant() -> Bool {
   let admitted = match portable_remote_words(raws: argv_words(command: mkdir_parents_command(path: "/tmp/stdin-fleet-leg"))) {
     Absent => false
@@ -291,4 +283,3 @@ test fn a_non_portable_fetch_word_refuses_over_fleet_ssh_before_any_local_leg() 
       }
   }
 }
-

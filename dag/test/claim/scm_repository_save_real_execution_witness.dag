@@ -31,18 +31,6 @@ import test.claim.scm_repository_save_witness { scm_sv_v9_fixture_path, scm_sv_f
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE GUARDED SAVE'S ONE REAL WRITE, split out of test.claim.scm_repository_save_witness so that
-// file's hermetic claims stay on the hermetic floor. The hermetic route has no arm for
-// Filesystem.Write (no mock_response), so this claim ends in a route gap there; it runs on the
-// local-repo wet lane (v2.workflow.local_repo_wet_terminal local_repo_wet_schedule), whose terminal
-// joins the route gap (floor_route_gap chunk_31). The write rewrites the committed v9 fixture with
-// the bytes it already holds, so it is idempotent across reruns.
-//
-// THE FRESH ARM, END TO END AND IDEMPOTENT: expecting the generation of the bytes the writer will
-// persist, the save applies -- and because the expectation is derived from the checked-in
-// fixture's own re-encoding, the bytes it writes equal the bytes that were there, on every run.
-// The found-generation arm of the guard matches (the fixture exists), so this exercises the full
-// compare-and-set path, not the first-save path.
 test fn scm_sv_a_fresh_generation_save_applies_and_rewrites_identical_bytes() -> Bool {
   match scm_sv_fixture_envelope() {
     Absent => false
@@ -67,10 +55,6 @@ test fn scm_sv_a_fresh_generation_save_applies_and_rewrites_identical_bytes() ->
   }
 }
 
-// FIRST SAVE FROM ABSENCE, THEN THE CAPTURE PERSIST'S EXPECTATION. A throwaway path (not the
-// committed fixture): GenerationExpectedAbsent returns G on RepositorySaved; G equals the hash of
-// the index bytes read back; GenerationExpected(G) admits a later save; ExpectedAbsent then refuses
-// as stale. Recapture's wet inhabitance is the same two-write sequence through seed then candidate.
 test fn scm_sv_a_first_save_from_absence_returns_the_readback_generation_and_admits_the_next_persist() -> Bool {
   let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_scm_sv_first.XXXXXX").path
   let path = join([dir, "/empty.gunbc-repository.json"], "")

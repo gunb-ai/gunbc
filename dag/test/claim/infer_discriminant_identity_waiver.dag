@@ -1,0 +1,91 @@
+module test.claim.infer_discriminant_identity_waiver
+
+import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, rows_all, selector_classes, selector_all_blocking, severity_blocking, cmp_eq, cmp_at_least, measure_occurrences }
+
+
+data fullpath_seam_source: String = "module probe_dl_fullpath_seam\nimport v2.std.compilers.target_model { CanonicalOperation }\nfn f() -> String { std.reflection.discriminant(v: AlgebraPrimitive {}) }\n"
+
+data bare_ambient_source: String = "module probe_dl_bare\nimport v2.std.compilers.target_model { CanonicalOperation }\nfn f() -> String { discriminant(v: AlgebraPrimitive {}) }\n"
+
+data homonym_source: String = "module probe_dl_homonym\nimport v2.std.compilers.target_model { CanonicalOperation }\nfn discriminant<T>(v: T) -> String { \"\" }\nfn f() -> String { discriminant(v: AlgebraPrimitive {}) }\n"
+
+data local_binding_source: String = "module probe_dl_local\nimport v2.std.compilers.target_model { CanonicalOperation }\nfn f() -> String { let discriminant = fn(v) { \"\" }\n  discriminant(AlgebraPrimitive {}) }\n"
+
+fn accepted_by_identity(source: String) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: 0,
+    measure: measure_occurrences()
+  )
+}
+
+fn refuses_with_one_missing_field(source: String) -> CompileFixtureRow {
+  let fixture = single_module_fixture(source: inline_fixture_module(content: source))
+  rows_all(rows: [
+    row_count(
+      fixture: fixture,
+      selector: selector_classes(classes: ["MissingField"], severity: severity_blocking()),
+      cmp: cmp_eq(),
+      k: 1,
+      measure: measure_occurrences()
+    ),
+    row_count(
+      fixture: fixture,
+      selector: selector_all_blocking(),
+      cmp: cmp_eq(),
+      k: 1,
+      measure: measure_occurrences()
+    ),
+  ])
+}
+
+test fn fullpath_discriminant_tag_probe_is_accepted_by_identity() -> CompileFixtureRow {
+  accepted_by_identity(source: fullpath_seam_source)
+}
+
+test fn bare_ambient_discriminant_tag_probe_is_accepted_by_bounded_exception() -> CompileFixtureRow {
+  accepted_by_identity(source: bare_ambient_source)
+}
+
+test fn homonym_discriminant_tag_probe_still_refuses() -> CompileFixtureRow {
+  refuses_with_one_missing_field(source: homonym_source)
+}
+
+test fn local_binding_discriminant_tag_probe_still_refuses() -> CompileFixtureRow {
+  refuses_with_one_missing_field(source: local_binding_source)
+}
+
+type CaretProbe = TaggedAlpha { x: Int } | UntaggedBeta
+
+fn probe_tag(p: CaretProbe) -> String {
+  discriminant(v: p)
+}
+
+test fn caret_under_shadower_returns_the_real_tag_not_the_shadower() -> Bool {
+  let v = TaggedAlpha { x: 1 }
+  let discriminant = fn(z) { "SHADOWER_SENTINEL" }
+  let via_caret = ^(v)
+  let via_authored = discriminant(v)
+  via_caret == probe_tag(v) && via_authored == "SHADOWER_SENTINEL" && via_caret != "SHADOWER_SENTINEL"
+}
+
+test fn caret_unshadowed_returns_the_real_tag() -> Bool {
+  let v = UntaggedBeta
+  ^(v) == probe_tag(v)
+}
+
+test fn authored_call_under_shadower_binds_the_lexical_binding() -> Bool {
+  let v = TaggedAlpha { x: 2 }
+  let discriminant = fn(z) { "SHADOWER_SENTINEL" }
+  discriminant(v) == "SHADOWER_SENTINEL"
+}
+
+test fn caret_under_path_head_locals_still_dispatches_to_declaration() -> Bool {
+  let v = TaggedAlpha { x: 5 }
+  let std = 41
+  let reflection = 42
+  let via_caret = ^(v)
+  via_caret == probe_tag(v) && via_caret != "SHADOWER_SENTINEL"
+}

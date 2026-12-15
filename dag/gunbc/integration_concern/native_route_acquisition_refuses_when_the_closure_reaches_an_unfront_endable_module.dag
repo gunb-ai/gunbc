@@ -1,0 +1,39 @@
+module gunbc.integration_concern.native_route_acquisition_refuses_when_the_closure_reaches_an_unfront_endable_module
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementUnestablished, SuspectedCapabilityGap }
+
+data native_route_acquisition_refuses_when_the_closure_reaches_an_unfront_endable_module: IntegrationConcern = IntegrationConcern {
+  identity: "native_route_acquisition_refuses_when_the_closure_reaches_an_unfront_endable_module",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "v2.compiler.module_acquisition", decl_name: "acquire_verified"),
+    requirement: "the native test lane can adjudicate every identity whose module front-ends even when the selection's transitive import closure also contains a module that does NOT front-end. Today `v2.compiler.module_acquisition` `acquire_verified` -- reached on this route by `v2.compiler.source_root_eval` `native_lane_acquire_verified` -- front-ends the whole closure as one step and refuses the WHOLE selection if any member fails, so a single unfront-endable member (for example `extdeps.cloud.gcp.gcp` with reason `body_lowering_reason_interface_member_unmodeled`, or `std.resources` with reason `normalize_reason_minted_occurrence_duplicated`) zeroes every identity, including those the lane can front-end. The capability owed is per-member acquisition: refuse the unfront-endable member at acquisition and still admit and adjudicate the members that front-end -- WITHOUT importing the failed member's refusal into the identities that did front-end",
+    standing: RequirementUnestablished {
+      decided_by: "the owner of native-lane module acquisition (`v2.compiler.module_acquisition` `acquire_verified` and the `v2.compiler.source_root_eval` `native_lane_acquire_verified` caller); whether a per-member acquisition can be written without leaking the failed member's diagnostics into the admitted identities is not established here",
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v2.compiler.module_acquisition", decl_name: "acquire_verified"),
+    tail: [
+      decl_ref(module_path: "v2.compiler.source_root_eval", decl_name: "native_lane_acquire_verified"),
+      decl_ref(module_path: "v2.compiler.module_acquisition", decl_name: "acquisition_refusal_text"),
+    ],
+  },
+  question: "When the native test lane's import closure contains a module it cannot front-end, must it refuse the WHOLE selection at acquisition, or can it refuse that member and still adjudicate the members it can front-end? Today the whole selection dies at acquisition (zero identities), so a test that would have held -- or refused at a later stage -- never gets an identity to attach a verdict to. Where should the per-member refusal live, and does the surviving selection's verdict set get contaminated by the failed member's diagnostics?",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "5b341039f98248293eef2304601ac4f845690e98",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.module_acquisition", decl_name: "acquire_verified") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.source_root_eval", decl_name: "native_lane_acquire_verified") },
+          CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.module_acquisition", decl_name: "acquisition_refusal_text") },
+        ],
+      },
+      account: "WHOLE-SELECTION ACQUISITION-REFUSED on gcp, measured at this head. `gunbc test '//v2/test/claim/...'` against the host binary `9b30cb08e2b9ac1f5266f4948e4e630913775682f08b6298638a2352aeafa0d3` (emitted closure binary `ee7d7e5d92cf13b5bbd540c8e31e0e93625d413c539e6e6d6678cc6c80eecc7c`) completed in about 23 minutes producing ZERO driver rows and NO completion marker -- an acquisition refusal, not an adjudication. The lane refused before admitting any identity; the whole-tree selection transitively reaches `extdeps.cloud.gcp.gcp`, which does not front-end with reason `body_lowering_reason_interface_member_unmodeled`. The refusal text is printed by `acquisition_refusal_text` (src/v2/compiler/module_acquisition.dag:1928): 'module <name> at <file key> did not front-end: <reason>'. The same run for `//v2/test/claim/effect_demand/...` (a selection whose closure reaches `std.resources` and not gcp) likewise refused at acquisition with zero rows, reason `normalize_reason_minted_occurrence_duplicated`. BY CONTRAST, selections whose offline transitive-import closure reaches NEITHER poison module -- `//v2/test/claim/algebra/...` (15 test fns) and `//v2/test/claim/tokenize/...` (74 test fns) -- DID acquire and produced per-identity rows (all refused later at prepare, a separate concern). So the acquisition zeroing is the reachability of ONE unfront-endable member, not the content of the test bodies: the class is at acquisition, and it is what most of the population cannot be measured past in a single run",
+    },
+    tail: [],
+  },
+  disposition: Open,
+}

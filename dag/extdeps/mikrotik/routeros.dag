@@ -7,10 +7,6 @@ import extdeps.external_authority { ExternalAuthority, ExternalModelScope, Exter
 import extdeps.uri { Uri, Https }
 import extdeps.transports.rest { RestResult }
 
-// ROUTEROS, MIKROTIK'S OPERATING SYSTEM, AS ITS REST API PRESENTS IT. It is its own upstream, versioned
-// apart from any board it runs on (gunbc.design_argument::external_upstreams): the CRS812 switch and the
-// RB5009 router answer the same resource paths with the same encodings, so those facts live here once and
-// each board module keeps only what is the board's.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -30,15 +26,8 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// THE FACTORY USER. MikroTik's hardware manuals: "The username is "admin", and there is no password (or,
-// for some models, check user and wireless passwords on the sticker)" (the RB5009UG+S+IN manual,
-// manual.mikrotik.com/hardware/rb5009ug-plus-s-plus-in/). The name is RouterOS's default configuration's,
-// the same on every board; the password is per unit and lives in a secret, never here.
 data routeros_factory_admin_username: NonEmptyStr = "admin"
 
-// RouterOS renders booleans as the strings "true"/"false" in the REST JSON. A value that is neither
-// is not coerced: the caller that needs a Bool gets a typed refusal, so a wire the device never
-// sends (or a schema change) is caught rather than read as false.
 type RouterOsWireBool
   = WireBoolTrue
   | WireBoolFalse
@@ -50,8 +39,6 @@ fn routeros_wire_bool(w: String) -> RouterOsWireBool {
   else { WireBoolUnmodelled { wire: w } }
 }
 
-// THE RECORDS THE READ OPERATIONS RETURN, carrying only the members a consumer reads. RouterOS spells
-// its members in kebab case (board-name); an operation output maps one with `from "board-name"`.
 type RouterOsIdentityWire {
   name: String
 }
@@ -65,10 +52,6 @@ type RouterOsDeviceModeWire {
   container: String
 }
 
-// THE UPDATE CHANNEL (`/system/package/update`). RouterOS installs the newest release of its configured
-// channel; MikroTik publishes each channel's newest release as one line, "<version> <unix build time>",
-// at upgrade.mikrotik.com/routeros/NEWESTa7.<channel> -- the file the router itself reads when it checks.
-// A factory RB5009 answered channel "stable" (read 2026-12-15 over REST).
 data routeros_long_term_channel: NonEmptyStr = "long-term"
 
 type RouterOsPackageUpdateWire {
@@ -76,22 +59,15 @@ type RouterOsPackageUpdateWire {
   installed_version: String
 }
 
-// One section of a `check-for-updates` or `install` answer: RouterOS reports progress as a list of
-// sections, each with its status line ("finding out latest version...", "New version is available").
 type RouterOsUpdateProgressWire {
   status: String
 }
 
-// THE BOOT FIRMWARE (`/system/routerboard`): RouterBOOT, apart from RouterOS. An installed RouterOS
-// carries the firmware it can write (upgrade-firmware); `upgrade` stages it and the next boot writes it,
-// so current-firmware changes only after a reboot (read 2026-12-15: upgrade answered [], and
-// current-firmware stayed until reboot).
 type RouterOsRouterboardWire {
   current_firmware: String
   upgrade_firmware: String
 }
 
-// One installed package (`/system/package print`).
 type RouterOsPackageWire {
   name: String
   version: String
@@ -104,10 +80,6 @@ type RouterOsEthernetWire {
   running: String
 }
 
-// THE REST SERVICE, AT ONE DEVICE PER CALL. `base` is the device's scheme and authority
-// (http://<address>); the caller chooses it, because which address reaches a device and whether the
-// path is encrypted (a WireGuard tunnel carries plain HTTP encrypted) are the caller's facts, not
-// RouterOS's. The reads are GETs of a `print`; SetIdentity is the one write.
 service routeros.Rest {
   config {
     endpoint: base
@@ -175,8 +147,6 @@ service routeros.Rest {
     }
   }
 
-  // Device-mode gates features (containers among them) behind a change only someone at the device can
-  // confirm; reading it needs no confirmation.
   operation GetDeviceMode {
     requires Network
     input { base: String, username: String, password: Secret }
@@ -220,7 +190,6 @@ service routeros.Rest {
     }
   }
 
-  // `/system/package/update set channel=...`. Setting the channel it already has changes nothing.
   operation SetPackageUpdateChannel {
     requires Network
     input { base: String, username: String, password: Secret, channel: String }
@@ -242,8 +211,6 @@ service routeros.Rest {
     }
   }
 
-  // `/system/package/update check-for-updates`: asks MikroTik for the channel's newest release and
-  // records it as latest-version. It installs nothing.
   operation CheckForUpdates {
     requires Network
     input { base: String, username: String, password: Secret }
@@ -265,8 +232,6 @@ service routeros.Rest {
     }
   }
 
-  // `/system/package/update install`: downloads the channel's newest release and REBOOTS into it. The
-  // answer can be lost to the reboot, so its absence establishes nothing; the caller reads back.
   operation InstallPackageUpdate {
     requires Network
     input { base: String, username: String, password: Secret }
@@ -309,7 +274,6 @@ service routeros.Rest {
     }
   }
 
-  // `/system/routerboard upgrade`: stages the firmware the installed RouterOS carries for the next boot.
   operation UpgradeRouterboardFirmware {
     requires Network
     input { base: String, username: String, password: Secret }
@@ -331,7 +295,6 @@ service routeros.Rest {
     }
   }
 
-  // `/system reboot`. The answer can be lost to the reboot itself; the caller reads back.
   operation Reboot {
     requires Network
     input { base: String, username: String, password: Secret }
@@ -352,10 +315,6 @@ service routeros.Rest {
     }
   }
 
-  // `/system/device-mode update container=...`. RouterOS applies a device-mode change only once someone
-  // at the device confirms it -- the mode or reset button, or a cold reboot -- within five minutes, and
-  // admits a bounded number of unconfirmed requests; a regular reboot cancels it. The answer establishes
-  // nothing about the mode; the caller reads device-mode back.
   operation UpdateDeviceModeContainer {
     requires Network
     input { base: String, username: String, password: Secret, container: String }
@@ -376,8 +335,6 @@ service routeros.Rest {
     }
   }
 
-  // `/system/identity set name=...` as REST: RouterOS answers a successful `set` with an empty JSON
-  // array. Setting the name it already has changes nothing, so the operation is idempotent.
   operation SetIdentity {
     requires Network
     input { base: String, username: String, password: Secret, name: String }

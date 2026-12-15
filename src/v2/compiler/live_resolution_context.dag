@@ -1,46 +1,35 @@
 module v2.compiler.live_resolution_context
 
-import std.algebra { Empty, FreeMonoid, empty_map, fold_list, length, list_snoc_item, map_insert, map_lookup }
+import std.algebra { Empty, FreeMonoid, empty_map, fold_list, length, list_snoc_item, map_insert, map_lookup, map_support_keys }
 import std.content_hash { Fnv1a64Structural }
-import std.optional { Absent, Present }
+import std.optional { Absent, Optional, Present }
 import std.occurrence_identity { OccurrenceIdAllocator }
-import std.types { List, Map }
+import std.types { Int, List, Map }
 import v2.compiler.name_resolve { ResolutionContext, resolution_context }
 import v2.compiler.normalized_tree { NormalizedTree, normalized_tree_import_bindings, normalized_tree_imported_modules }
-import v2.compiler.parse { PreparedGrammar }
-import v2.compiler.program_assembly { program_assembly_read_to_normalized_root_seeded }
+import v2.compiler.parse { ParseArtifact, PreparedGrammar }
+import v2.compiler.program_assembly { program_assembly_parsed_alloc, program_assembly_phase_normalize_seeded, program_assembly_phase_parse_seeded, program_assembly_phase_tokenize }
 import v2.compiler.source_authority { DagSourceReadWitness }
 import v2.compiler.tokenize { PreparedLexRules }
-import v2.extdeps.languages.dag { qualified_name_from_module_node }
+import v2.std.compilers.lexing { TokenStream }
+import v2.extdeps.languages.dag { dag_node_is_fn_decl, dag_surface_kw_then_ident_from_captured, parse_production_captured_child_optional, qualified_name_from_module_node }
 import v2.std.cross_tree.import_model { SourceRootRef }
 import v2.std.cross_tree.resolution { SourceRootIndex, source_root_index_empty, source_root_index_insert }
 import v2.std.diagnostic { Accepted, Outcome, Rejected }
 import v2.std.language_model { LanguageModel }
-import v2.std.node { symbol_lexeme }
+import v2.std.node { Node, node_subtree_nodes, symbol_lexeme }
 import v2.std.namespace_alias { AliasBindingRow }
 import v2.std.qualified_name { QualifiedName, qualified_name_owning_module, qualified_name_to_dotted_string }
 import v2.std.resolution_policy { NameResolutionPolicy }
 
-// THE LIVE-TREE RESOLUTION CONTEXT: the one ResolutionContext a caller whose subject is the tree
-// itself (not a fixture population) resolves its citations in. It is built from exactly the modules
-// the caller names, each reached by one lookup in `by_name` (module name to the read that declares
-// it) and one normalize, never from a corpus-wide pass. `by_name` is a PARAMETER: where the reads
-// come from stays the caller's fact, so this module imports no layout and no reader, and every step
-// here is pure. A module absent from `by_name`, or whose read does not normalize, is simply not in
-// `roots`, which is what makes the resolver answer ModuleAbsent for it
-// (v2.std.decl_ref_resolution: the arm is decided by the ingest's own module roots).
-//
-// ONE RE-EXPORT HOP. A cited module that only imports a name (a relay) declares nothing: the resolver
-// answers for the name under its HOME, which is an import target of the relay. So after the named
-// targets, the home of each import that binds a name in `names` (the declaration names the caller cites)
-// is loaded too, once and not transitively: a chain
-// of relays longer than one hop is a module absent from the roots, which the resolver already
-// answers as ModuleAbsent rather than a wrong resolution.
-//
-// THE STEPS ARE EXPOSED because a caller that READS its modules (v2.cli.reference_check) learns the hop
-// homes only after the targets normalize: it loads the targets, asks live_context_hop_homes, reads
-// those modules itself, loads them and finishes. The reads stay in the caller, outside any closure
-// here; live_resolution_context is the same steps for a caller holding every read up front.
+type LiveContextRawEntry
+  = RawEntryUnlexable
+  | RawEntryUnparseable
+  | RawEntryDeclared { names: Map<String, Bool> }
+
+type RawEntryRetention
+  = RetainRawEntriesFor { demanded: Map<String, Bool> }
+  | DiscardRawEntries
 
 type LiveContextLoad {
   roots: FreeMonoid<NormalizedTree>
@@ -48,6 +37,8 @@ type LiveContextLoad {
   alloc: OccurrenceIdAllocator
   refused_files: List<String>
   attempted: Map<String, Bool>
+  raw_entries: Map<String, LiveContextRawEntry>
+  retention: RawEntryRetention
 }
 
 type LiveResolutionContext {
@@ -56,8 +47,36 @@ type LiveResolutionContext {
   refused_files: List<String>
 }
 
-fn live_context_load_empty(seed: OccurrenceIdAllocator) -> LiveContextLoad {
-  LiveContextLoad { roots: Empty, index: source_root_index_empty(), alloc: seed, refused_files: [], attempted: empty_map() }
+fn live_context_load_empty(seed: OccurrenceIdAllocator, retention: RawEntryRetention) -> LiveContextLoad {
+  LiveContextLoad {
+    roots: Empty,
+    index: source_root_index_empty(),
+    alloc: seed,
+    refused_files: [],
+    attempted: empty_map(),
+    raw_entries: empty_map(),
+    retention: retention
+  }
+}
+
+fn live_context_load_demands(load: LiveContextLoad, demanded: Map<String, Bool>) -> LiveContextLoad {
+  match load.retention {
+    DiscardRawEntries => load
+    RetainRawEntriesFor { demanded: kept } =>
+      LiveContextLoad {
+        roots: load.roots,
+        index: load.index,
+        alloc: load.alloc,
+        refused_files: load.refused_files,
+        attempted: load.attempted,
+        raw_entries: load.raw_entries,
+        retention: RetainRawEntriesFor { demanded: live_context_demanded_union(base: kept, added: demanded) }
+      }
+  }
+}
+
+fn live_context_demanded_union(base: Map<String, Bool>, added: Map<String, Bool>) -> Map<String, Bool> {
+  fold_list(xs: map_support_keys(m: added), empty: base, cons: fn(acc, name) { map_insert(m: acc, key: name, value: true) })
 }
 
 fn live_context_load_target(
@@ -70,7 +89,7 @@ fn live_context_load_target(
 ) -> LiveContextLoad {
   match map_lookup(m: load.attempted, key: module) {
     Present { value: _ } => load
-    Absent => live_context_load_unattempted(load: LiveContextLoad { roots: load.roots, index: load.index, alloc: load.alloc, refused_files: load.refused_files, attempted: map_insert(load.attempted, module, true) }, by_name: by_name, lex: lex, prepared: prepared, ingest_scope: ingest_scope, module: module)
+    Absent => live_context_load_unattempted(load: LiveContextLoad { roots: load.roots, index: load.index, alloc: load.alloc, refused_files: load.refused_files, attempted: map_insert(load.attempted, module, true), raw_entries: load.raw_entries, retention: load.retention }, by_name: by_name, lex: lex, prepared: prepared, ingest_scope: ingest_scope, module: module)
   }
 }
 
@@ -85,9 +104,12 @@ fn live_context_load_unattempted(
   match map_lookup(m: by_name, key: module) {
     Absent => load
     Present { value: read } =>
-      let result = program_assembly_read_to_normalized_root_seeded(read: read, lex: lex, prepared: prepared, seed: load.alloc, scope: ingest_scope)
-      let refused = LiveContextLoad { roots: load.roots, index: load.index, alloc: result.alloc, refused_files: list_snoc_item(xs: load.refused_files, item: symbol_lexeme(sym: read.compilation_unit)), attempted: load.attempted }
-      match result.produced {
+      let tokens = program_assembly_phase_tokenize(read: read, lex: lex)
+      let parsed = program_assembly_phase_parse_seeded(tokens: tokens, prepared: prepared, seed: load.alloc)
+      let normalized = program_assembly_phase_normalize_seeded(parsed: parsed, seed: program_assembly_parsed_alloc(parsed: parsed, seed: load.alloc), scope: ingest_scope)
+      let kept = live_context_raw_entries_kept(load: load, module: module, tokens: tokens, parsed: parsed)
+      let refused = LiveContextLoad { roots: load.roots, index: load.index, alloc: normalized.alloc, refused_files: list_snoc_item(xs: load.refused_files, item: symbol_lexeme(sym: read.compilation_unit)), attempted: load.attempted, raw_entries: kept, retention: load.retention }
+      match normalized.outcome {
         Rejected { diagnostics: _ } => refused
         Accepted { value: root, diagnostics: _ } =>
           match qualified_name_from_module_node(root: root.root) {
@@ -96,16 +118,61 @@ fn live_context_load_unattempted(
               LiveContextLoad {
                 roots: list_snoc_item(xs: load.roots, item: root),
                 index: source_root_index_insert(index: load.index, module: qn, root: read.source_root),
-                alloc: result.alloc,
+                alloc: normalized.alloc,
                 refused_files: load.refused_files,
-                attempted: load.attempted
+                attempted: load.attempted,
+                raw_entries: kept,
+                retention: load.retention
               }
           }
       }
   }
 }
 
-// Every module in `modules` loaded into `load` from `by_name`, in order.
+fn live_context_raw_entries_kept(load: LiveContextLoad, module: String, tokens: Outcome<TokenStream>, parsed: Outcome<ParseArtifact>) -> Map<String, LiveContextRawEntry> {
+  match load.retention {
+    DiscardRawEntries => load.raw_entries
+    RetainRawEntriesFor { demanded: demanded } =>
+      match map_lookup(m: demanded, key: module) {
+        Absent => load.raw_entries
+        Present { value: _ } =>
+          let entry = match parsed {
+            Accepted { value: artifact, diagnostics: _ } => RawEntryDeclared { names: live_context_declared_fn_names(tree: artifact.tree) }
+            Rejected { diagnostics: _ } => match tokens {
+              Rejected { diagnostics: _ } => RawEntryUnlexable
+              Accepted { value: _, diagnostics: _ } => RawEntryUnparseable
+            }
+          }
+          map_insert(m: load.raw_entries, key: module, value: entry)
+      }
+  }
+}
+
+fn live_context_declared_fn_names(tree: Node) -> Map<String, Bool> {
+  let no_names: Map<String, Bool> = empty_map()
+  fold_list(xs: node_subtree_nodes(root: tree), empty: no_names, cons: fn(acc, node) {
+    if dag_node_is_fn_decl(node: node) {
+      match live_context_fn_decl_name(node: node) {
+        Absent => acc
+        Present { value: name } => map_insert(m: acc, key: name, value: true)
+      }
+    } else {
+      acc
+    }
+  })
+}
+
+fn live_context_fn_decl_name(node: Node) -> Optional<String> {
+  match parse_production_captured_child_optional(node: node) {
+    Absent => Absent
+    Present { value: captured } => match dag_surface_kw_then_ident_from_captured(captured: captured) {
+      Absent => Absent
+      Present { value: sym } => Present { value: symbol_lexeme(sym: sym) }
+    }
+  }
+}
+
+
 fn live_context_load_modules(
   load: LiveContextLoad,
   by_name: Map<String, DagSourceReadWitness>,
@@ -132,11 +199,10 @@ fn live_context_hop_home(acc: List<String>, row: AliasBindingRow, homes: FreeMon
   }
 }
 
-// THE HOP HOMES of the loaded roots: the home module of each import that binds a cited name.
-fn live_context_hop_homes(load: LiveContextLoad, names: Map<String, Bool>) -> List<String> {
+fn live_context_hop_homes_over(roots: FreeMonoid<NormalizedTree>, names: Map<String, Bool>) -> List<String> {
   let no_homes: List<String> = []
   fold_list(
-    xs: load.roots,
+    xs: roots,
     empty: no_homes,
     cons: fn(acc, root) {
       let homes = fold_list(
@@ -151,6 +217,25 @@ fn live_context_hop_homes(load: LiveContextLoad, names: Map<String, Bool>) -> Li
       )
     }
   )
+}
+
+fn live_context_hop_homes(load: LiveContextLoad, names: Map<String, Bool>) -> List<String> {
+  live_context_hop_homes_over(roots: load.roots, names: names)
+}
+
+fn live_context_roots_after(load: LiveContextLoad, already: Int) -> FreeMonoid<NormalizedTree> {
+  roots_after(xs: load.roots, remaining: already)
+}
+
+fn roots_after(xs: FreeMonoid<NormalizedTree>, remaining: Int) -> FreeMonoid<NormalizedTree> {
+  if remaining <= 0 {
+    xs
+  } else {
+    match xs {
+      Empty => Empty
+      Cons { head: _, tail: rest } => roots_after(xs: rest, remaining: remaining - 1)
+    }
+  }
 }
 
 fn live_context_finish(load: LiveContextLoad, lm: LanguageModel, active_roots: FreeMonoid<SourceRootRef>, policy: NameResolutionPolicy) -> LiveResolutionContext {
@@ -173,7 +258,7 @@ fn live_resolution_context(
   active_roots: FreeMonoid<SourceRootRef>,
   policy: NameResolutionPolicy
 ) -> LiveResolutionContext {
-  let named = live_context_load_modules(load: live_context_load_empty(seed: seed), by_name: by_name, modules: targets, lex: lex, prepared: prepared, ingest_scope: ingest_scope)
+  let named = live_context_load_modules(load: live_context_load_empty(seed: seed, retention: DiscardRawEntries), by_name: by_name, modules: targets, lex: lex, prepared: prepared, ingest_scope: ingest_scope)
   let loaded = live_context_load_modules(load: named, by_name: by_name, modules: live_context_hop_homes(load: named, names: names), lex: lex, prepared: prepared, ingest_scope: ingest_scope)
   live_context_finish(load: loaded, lm: lm, active_roots: active_roots, policy: policy)
 }

@@ -20,10 +20,9 @@ import gunbc.build_cache.build_cache_instance {
 import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 import gunbc.fleet.fleet_enrollment {
   runner_executor_hosts,
-  HostKeyLoginAdmitted,
-  HostKeyLoginRefused,
-  reach_policy_for_host,
+  enrollment_for_host,
 }
+import gunbc.fleet.fleet_reach_admission { reach_admission_for_enrollment }
 import gunbc.runner.runner_broker_progress_watchdog {
   HostReachAdmission,
   HostReachAdmitted,
@@ -63,13 +62,6 @@ import gunbc.runner.runner_broker_progress_watchdog {
 }
 
 data runner_connectivity_recovery_scope_disposition: ConstructionMechanism = SingleAuthority
-
-// PORTS the incident ctrl watchdog into gunbc (operator ruling 2026-08-06). Replace eligibility is
-// the CONJUNCTION: remote registration offline/absent AND broker progress silent beyond the derived
-// ten-minute bound AND no Runner.Worker alive AND registration grace elapsed. Offline-alone and
-// quiet-locally-alone are both unsafe single-signal policies; only the conjunction is safe. Re-read
-// immediately before mutation; fanout is canary-first with per-host cooldown. systemctl restart
-// exit 0 is NOT success.
 
 type RunnerLocalIncarnation {
   slot: RunnerSlotIdentity
@@ -178,12 +170,6 @@ data runner_connectivity_control_plane_degraded_fraction_threshold: Int = 75
 
 data runner_connectivity_max_replacements_per_host_per_tick: Int = 2
 
-// LIMIT FANOUT (operator ruling 2026-08-06): every host independently restarting several slots on
-// the same two-minute timer boundary would amplify the next incident. Per-host replacement cap is
-// enforced in plan_fleet_connectivity_repair; schedule jitter is a realization concern on the
-// watchdog timer — offsets derive from slot_key hash modulo the tick interval, not a modeled random
-// draw.
-
 data runner_connectivity_rebind_healthy_note: Disposition = Scaffold {
   dissolves_to: SingleAuthority,
   bind: DeclarationRef {
@@ -193,16 +179,6 @@ data runner_connectivity_rebind_healthy_note: Disposition = Scaffold {
   }
 }
 
-// HONEST SCAFFOLD: Timestamp is String today and this module compares equality only until PR A
-// lands a parsed observation clock. Freshness and cooldown therefore use same-moment equality as
-// the zero-age case in witnesses and refuse when act_at differs from confirmed_at without a
-// parseable ordering — the wall is real, the parser is deferred to the observation carrier.
-
-// THIS WAS THE FORK THAT PROVED THE FORK WAS LIVE. It re-derived the two-digit slot suffix by hand
-// -- a rule gunbc.build_cache.build_cache_instance had ALREADY consolidated after three implementations
-// disagreed above index 8 -- and then re-spelled the unit prefix and suffix around it. So the
-// watchdog that restarts a wedged runner computed the unit to restart through a different
-// derivation than the one that named it, and nothing related the two.
 fn recovery_runner_slot_unit_name(slot: RunnerSlotIdentity) -> NonEmptyStr {
   runner_slot_unit_name(slot: slot)
 }
@@ -600,11 +576,6 @@ fn plan_slot_connectivity_action(
   )
 }
 
-// THE DESIRED SIDE IS THE SLOT'S OWN REGISTRATION LABELS (platform, class and the host it runs
-// on), compared as a SET: order is not a fact GitHub schedules on, and a successor that registered
-// under another host's label is not this slot's runner.
-// A slot whose registration labels do not resolve cannot verify ANY successor's labels, so it
-// fails the postcondition rather than accepting whatever the successor registered with.
 fn replace_successor_labels_conform(slot: RunnerSlotIdentity, observed: List<String>, receipt: RunnerUserSessionReceiptInput) -> Bool {
   match runner_slot_labels_conform(slot: slot, observed: observed, receipt: receipt) {
     RegistrationLabelsConform => true
@@ -673,19 +644,9 @@ fn verify_incarnation_replace_postcondition(
   }
 }
 
-// THE HOST'S REACH ADMISSION: its own row's `reach_policy` column (R4,
-// gunbc.plans.fleet_machine_authority), turned into a verdict that NAMES THE HOST ASKED ABOUT. The row
-// states only whether host-key login is permitted and why not -- it does not carry an identity, so a
-// refusal can never name a machine other than the one queried (gunbc.design_argument::single_authority).
-// This used to compare the host against srv3 and srv4 by name, which answered every machine outside
-// those two from an `else` nobody had asked about -- srv14 and the CAX guests included. A host the
-// roster does not carry is refused by name: the fleet reaches no host it has not enrolled, and that is
-// the answer, not a default.
 fn host_reach_admission_for_fleet_host(host: HostIdentity) -> HostReachAdmission {
-  match reach_policy_for_host(host: host) {
-    Present { value: HostKeyLoginAdmitted } => HostReachAdmitted
-    Present { value: HostKeyLoginRefused { reason: reason } } =>
-      HostReachRefused { host: host, reason: reason }
+  match enrollment_for_host(host: host) {
+    Present { value: e } => reach_admission_for_enrollment(intent: e)
     Absent =>
       HostReachRefused {
         host: host,

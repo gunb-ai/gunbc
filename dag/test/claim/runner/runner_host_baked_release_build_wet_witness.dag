@@ -23,25 +23,8 @@ import gunbc.runner.runner_host_medium_publish {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE BAKED RELEASE BUILD AT ITS REAL PRODUCER (gunbc.runner.runner_host_medium_publish baked_release_build_over): the
-// staged tree install, the reproducible pack, the archive readback, the local measurement and the export host's
-// readback all run for real here, over this host's own processes, against a small source tree this witness writes.
-// The one supplied value is the COPY: the wet path copies with scp over the fleet context
-// (gunbc.fleet.fleet_known_hosts_anchor fleet_scp_upload_command), which needs a fleet host; here the export host is
-// this host and the copy is cp, so the readback that follows the copy is still the export host's own sha256sum.
-//
-// WET: every claim makes a mktemp directory, writes a source tree into it and runs real processes there (install,
-// cp, tar, sha256sum) through gunbc.host_command_binding host_command over LocalCommandHost, the route the publish
-// itself stages through. That route reaches shell RunArgvOutcome, which has no mock_response, so the hermetic
-// envelope refuses these claims. They are excluded from discovery (gunbc.ci.ci_layer_roots) and scheduled in
-// v2.workflow.local_repo_wet_terminal local_repo_wet_schedule. No network, no remote host, no sudo, nothing outside
-// the directory each claim created and removes. The archive readback's REDs over supplied listings are hermetic and
-// live in test.claim.runner.runner_host_baked_release_build_witness.
-
 data revision: CommitSha = "0123456789abcdef0123456789abcdef01234567"
 
-// A FRESH DIRECTORY FOR ONE CLAIM (mktemp -d), or "" when none was made -- every claim below then fails on its first
-// read rather than writing somewhere shared.
 fn fresh_dir() -> String {
   match host_command(host: LocalCommandHost, command: mktemp_directory_command(template: "/tmp/gunbc-baked-release-witness.XXXXXXXX")) {
     HostCommandDone { stdout: out } => trim(s: out)
@@ -56,8 +39,6 @@ fn done(o: HostCommandOutcome) -> Bool {
   }
 }
 
-// THE SOURCE MANIFEST: two corpus files (one a directory down), a symbolic link among them, a src/v2 file, and the
-// release binary where cargo puts it. Written with the modes this host's umask gives, which the install normalizes.
 fn write_source(root: String) -> Bool {
   done(o: host_command(host: LocalCommandHost, command: mkdir_parents_command(path: concat(root, "/dag/sub"))))
     && done(o: host_command(host: LocalCommandHost, command: mkdir_parents_command(path: concat(root, "/src/v2"))))
@@ -94,10 +75,6 @@ fn cleanup(dir: String) -> Bool {
   dir == "" || done(o: host_command(host: LocalCommandHost, command: rm_recursive_force_command(path: dir)))
 }
 
-// POSITIVE CONTROL, THE WHOLE ROUTE: the staged install converges with no elevation, the archive declares the
-// elevated install's tree (else the pack refuses), the copy lands in the export directory under the release's
-// revision-derived name, and the export host's sha256 of it equals the packed digest -- so the build is
-// BakedReleaseBuilt, naming that copy as the staged path the image reads.
 test fn the_baked_release_is_staged_unelevated_packed_and_read_back_on_the_export_host() -> Bool {
   let dir = fresh_dir()
   let ok = match build_in(dir: dir, copy: cp_copy()) {
@@ -110,12 +87,6 @@ test fn the_baked_release_is_staged_unelevated_packed_and_read_back_on_the_expor
   ok && cleanup(dir: dir)
 }
 
-// CONDITION 2 (merry-fox-82, decision B): THE EXTRACTED TREE'S OWNER AND MODES EQUAL WHAT THE SUDO INSTALL WOULD HAVE
-// PRODUCED, FOR THE SAME MANIFEST. The source's own entries are read; the elevated install's expectation over them,
-// under root, is tree_installed_expectation (the function the sudo install's readback and receipt use). The archive
-// the build produced is listed -- what a root extract restores -- and its members under the tree subdirectories, read
-// as entries, carry exactly those lines: same kinds, link targets, modes, and owner, and every member is 0/0.
-// RED control: pack without --owner=0/--group=0 (or install with -m 0664) and the lines differ.
 test fn the_archive_carries_the_elevated_install_tree_for_the_same_manifest() -> Bool {
   let dir = fresh_dir()
   let built = build_in(dir: dir, copy: cp_copy())
@@ -155,10 +126,6 @@ fn archive_tree_members(listing: String) -> List<TreeMetadataEntry> {
     })
 }
 
-// CONDITION 3, RED: THE STAGED ROUTE REFUSES A TARGET OUTSIDE ITS STAGING ROOT. The real install is asked to stage
-// into a spine beside its root; it refuses at the first directory write, naming the path, and that directory was
-// never created (the refusal is before the write, not a failed write). The confinement itself: the root and paths
-// beneath it are admitted; a sibling sharing the root as a text prefix, a `..` climb, and an absolute elsewhere are not.
 test fn the_staged_route_refuses_a_target_outside_its_staging_root() -> Bool {
   let dir = fresh_dir()
   let wrote = dir != "" && write_source(root: concat(dir, "/src"))
@@ -188,9 +155,6 @@ test fn the_staged_route_refuses_a_target_outside_its_staging_root() -> Bool {
   ok && cleanup(dir: dir)
 }
 
-// CONDITION 5, RED: THE EXPORT HOST'S READBACK IS WHAT ADMITS THE COPY. A copy that reports success but lands other
-// bytes (here: the source binary instead of the archive) is read back on the export host, differs from the packed
-// digest, and nothing is built.
 test fn a_copy_whose_bytes_differ_on_the_export_host_builds_nothing() -> Bool {
   let dir = fresh_dir()
   let wrong = (local, remote) => host_command(host: LocalCommandHost, command: cp_command(source: concat(dir, "/src/target/release/gunbc"), destination: remote as String))
@@ -200,4 +164,3 @@ test fn a_copy_whose_bytes_differ_on_the_export_host_builds_nothing() -> Bool {
   }
   ok && cleanup(dir: dir)
 }
-

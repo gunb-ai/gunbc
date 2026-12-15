@@ -67,40 +67,6 @@ import gunbc.runner.runner_retirement_causes {
   ReplacementJobEvidence, FloorJobCollected, FloorJobRefused, collected_floor_job_reading,
 }
 
-// THE DISPATCH LEG OF THE QUALIFICATION ROUTE, AND THE COLLECT STAGE THAT READS ITS RUN BACK.
-//
-// The route registers one ephemeral JIT runner whose label set carries a per-boot attempt label
-// (gunbc.runner.runner_throughput_qualification_route ephemeral_slot_labels). Dispatching the floor to it is
-// a workflow_dispatch whose input IS that attempt label, read by the floor job's runs-on, so no other
-// registration can serve the job. This module is the production caller of extdeps.github.workflows
-// github.Workflows CreateDispatch.
-//
-// THE SUBJECT IS SEALED AND ITS SCOPE IS FIXED BY CONSTRUCTION. QualificationDispatchSubject is
-// minted only by qualification_dispatch_subject_over, and only from:
-//   - the sealed AuthorizedJitMintDispatch (gunbc.runner.runner_jit_perform), whose only mint is
-//     dispatch_jit_mint's authorized arm, its registration (jit_registration_of), and a credential
-//     delivered by THAT mint -- the delivery is a sealed BoundJitCredential carrying the dispatch that
-//     produced it, which must equal this dispatch over the complete request (App, installation,
-//     organization, name, runner group, labels, work folder); a rewrap is unconstructable -- so
-//     the attempt is the slot's own and the runner the collection joins on is that registration's;
-//   - the qualification workflow, which is not a parameter of the request: its path is the generated
-//     fleet-converge artifact (gunbc.generated_artifact FleetConvergeYamlArtifact) and production
-//     supplies its model as gunbc.fleet.fleet_converge_workflow fleet_converge_workflow, where the route's
-//     mode lands with the boot leg. A slot restricted to any other workflow refuses;
-//   - a floor job in that workflow whose runs-on is exactly the declared attempt input, so the job
-//     can be served by the attempt's runner and nothing else. A literal label, another input, or a
-//     composed expression refuses.
-// The repository is gunbc_repository; a caller cannot name another.
-//
-// AUTHORIZATION. The dispatch runs under the gunbai-ci installation token the registration was
-// minted with (gunbc.github_effect_perform ControllerInstallationToken, App key read over WIF); the
-// credential is checked against the DispatchWorkflow effect (actions: write) before any request, and
-// a token for another App or installation refuses. The operator's 2026-10-03 ruling, whose scope the
-// operator confirmed on 2026-10-05 to cover this dispatch (gunbc.auth.privileged_effect_registry
-// runner_lifecycle_scope_ruling), stands only beside its interlock:
-// dispatch_qualification_floor takes the host-generic unit hold proof
-// (gunbc.host.managed_host_unit_hold UnitHoldProof) and refuses unless it is the slot's own host's.
-
 fn qualification_workflow_file_name() -> NonEmptyStr {
   match last(split(qualification_workflow_path() as String, "/")) {
     Present { value: f } => f as NonEmptyStr
@@ -108,23 +74,8 @@ fn qualification_workflow_file_name() -> NonEmptyStr {
   }
 }
 
-// THE REVISION THE FLOOR RUNS IS AN INPUT TOO (decision: eager-gull-22, 2026-10-04 -- sha-checkout).
-// A dispatch names a branch, and a branch can move between the pin's readback and the run; a ruleset
-// could not stop a delete-then-recreate, and the App that would administer it could remove it. So the
-// floor job itself checks out exactly this revision as its FIRST step and refuses before any other
-// step on a mismatch (gunbc.runner.runner_qualification_floor_job qualification_floor_revision_guard_step),
-// and collection refuses a run whose head_sha is not the pinned revision (RunRevisionNotPinned). The residual
-// -- an edit to the workflow file on the qualification branch can drop the guard -- needs repository push, and is
-// declared as gunbc.recurring_failure_mode qualification_floor_guard_skippable_by_a_workflow_file_edit.
-// THE INPUT IS THE WORKFLOW'S expected_revision (gunbc.plans.mtcollins1_ci_service_legs (deleted 2026-11-08) G1): it already means the
-// revision a run must check out, refusing on a mismatch, so a qualification_revision input beside it was a second
-// name for one fact, and the workflow's dispatch-input budget had no room for it.
 data qualification_revision_dispatch_input: DispatchInput = fleet_converge_expected_revision_input
 
-// EVERY INPUT THE WORKFLOW REQUIRES IS SUPPLIED, BY ITS DECLARED NAME: the mode that selects the floor job, the
-// executor host (the slot's host, which is where the floor runs), the attempt label its runs-on reads and the revision
-// its guard checks out. A dispatch omitting a required input is refused by GitHub before any run exists, and the
-// admission below refuses a workflow requiring one this map does not carry (SubjectRequiredInputUnsupplied).
 data qualification_floor_supplied_inputs: List<DispatchInput> = [qualification_attempt_dispatch_input, qualification_revision_dispatch_input]
 
 fn qualification_floor_dispatch_spec(attempt: NonEmptyStr, revision: CommitSha, host: HostIdentity) -> FleetConvergeDispatchSpec {
@@ -150,8 +101,6 @@ fn step_runs_after_a_failure(step: Step) -> Bool {
       (match c { Present { value: _ } => true Absent => false }) || (match e { Present { value: v } => v Absent => false })
   }
 }
-
-// ── THE SUBJECT ───────────────────────────────────────────────────────────────────────────────
 
 type QualificationDispatchSubject sole_constructor {
   registration: JitRegistration
@@ -203,7 +152,6 @@ fn workflow_declares_dispatch_input(workflow: Workflow, input: DispatchInput) ->
     })
 }
 
-// EXACTLY `${{ inputs.<name> }}` and nothing else: one interpolation segment reading the input.
 fn runs_on_is_exactly_the_input(runner: RunnerSpec, input: DispatchInput) -> Bool {
   match runner {
     RunsOnExpression { expression: e } =>
@@ -257,12 +205,6 @@ fn job_display_name(job: Job) -> NonEmptyStr {
   }
 }
 
-// THE SCOPE CHECKS ARE PURE, SO A CLAIM SUPPLIES THEIR INPUTS AS VALUES (gunbc.design_argument::single_authority: a witness
-// discriminates at one interface). The subject mint below composes them and is their only
-// production consumer; the witness exercises each one directly, and keeps ONE claim that runs the
-// real mint end to end.
-
-// The slot must be registered for the qualification workflow at this branch.
 fn qualification_slot_refusal(slot_workflow: NonEmptyStr, branch: NonEmptyStr) -> QualificationSubjectRefusal? {
   if (slot_workflow as String) == (qualification_selected_workflow(branch: branch) as String) {
     none
@@ -291,7 +233,6 @@ fn required_inputs_unsupplied(workflow: Workflow) -> List<String> {
   fleet_converge_required_inputs_unsupplied(declared: workflow_dispatch_inputs_of(workflow: workflow), supplied: qualification_dispatch_input_names())
 }
 
-// The workflow must declare the attempt input, and its floor job's runs-on must be exactly it.
 fn qualification_floor_admission(workflow: Workflow, floor_job_id: NonEmptyStr) -> QualificationFloorAdmission {
   if !workflow_declares_dispatch_input(workflow: workflow, input: qualification_attempt_dispatch_input) {
     QualificationFloorRefused { refusal: SubjectAttemptInputUndeclared { input: qualification_attempt_dispatch_input.name } }
@@ -336,10 +277,6 @@ fn qualification_floor_admission(workflow: Workflow, floor_job_id: NonEmptyStr) 
   }
 }
 
-// THE PURE JOIN, OVER A SUPPLIED WORKFLOW MODEL. Production reaches it only through
-// qualification_dispatch_subject, which supplies fleet_converge_workflow; the witness claims supply a
-// model carrying the floor job the boot leg's mode will add. An admit list constrains the call edge,
-// not where the result goes, so every admitted witness entry is a `test fn` returning Bool.
 fn qualification_dispatch_subject_over(
   dispatch: AuthorizedJitMintDispatch,
   slot: HostUnitSlot,
@@ -405,17 +342,6 @@ fn qualification_dispatch_subject_over(
   }
 }
 
-// THE PRODUCTION MINT: the qualification workflow is the generated fleet-converge model.
-//
-// THE DECLARED INPUTS ARE READ BEFORE THE WORKFLOW IS BUILT. The model's workflow_dispatch inputs are
-// their own declaration (gunbc.fleet.fleet_converge_workflow fleet_converge_dispatch_inputs), and the jobs
-// are built by fleet_converge_jobs(); evaluating the whole fleet_converge_workflow builds every job of
-// every mode, ~600k eval steps measured by the required floor, and the first check the mint makes
-// reads only the inputs. So the wrapper asks that check of the inputs declaration directly and builds
-// the workflow only when the inputs declare the attempt input -- the refusal is the same
-// SubjectAttemptInputUndeclared the mint would reach, without the construction it would never read.
-// Until the boot leg lands the qualification mode there, this refuses -- the wiring the route leg
-// owes, refused rather than faked.
 fn qualification_dispatch_subject(
   dispatch: AuthorizedJitMintDispatch,
   slot: HostUnitSlot,
@@ -450,17 +376,6 @@ fn qualification_dispatch_effect(subject: QualificationDispatchSubject) -> GitHu
   }
 }
 
-// ── THE DISPATCH ──────────────────────────────────────────────────────────────────────────────
-//
-// A DISPATCH IS A MUTATION AND HAS THREE STANDINGS, NOT TWO. GitHub's 2026-03-10 answer (200 with
-// the run id) is the only one that mints a DispatchedQualificationRun. A decided 4xx is refused: no
-// run exists. A 5xx, a request that got no response, or a 200 this client could not decode is
-// commit-ambiguous (extdeps.transports.rest classify_rest_refusal over RestMutationExchange): a run
-// may exist with no receipt here, so the standing keeps the subject for reconciliation and is not a
-// refusal a caller may retry as if nothing were created.
-//
-// THE DISPATCHED RUN IS SEALED, AND THAT IS WHAT PUTS COLLECTION CAUSALLY AFTER DISPATCH: only
-// dispatch_qualification_floor writes one, from a succeeded exchange, carrying the sealed subject.
 type DispatchedQualificationRun sole_constructor {
   subject: QualificationDispatchSubject
   receipt: WorkflowDispatchReceipt
@@ -473,8 +388,6 @@ type QualificationDispatchRefusal
   | DispatchAuthorityNotAnInstallation
   | DispatchHoldForAnotherHost { held: HostIdentity, slot: HostIdentity }
   | DispatchStatusRefused { status: Int, body: String }
-  // the spec names one dispatch input twice (gunbc.fleet.fleet_converge_workflow fleet_converge_dispatch_values); no
-  // request is sent, since GitHub would receive only one of the two values.
   | DispatchInputRepeated { name: String, first_value: String, repeated_value: String }
 
 type QualificationDispatchStanding
@@ -487,9 +400,6 @@ type QualificationDispatch
   | QualificationDispatchRefused { subject: QualificationDispatchSubject, refusal: QualificationDispatchRefusal }
   | QualificationDispatchCommitAmbiguous { subject: QualificationDispatchSubject, detail: NonEmptyStr }
 
-// The standing of one dispatch exchange: GitHub's answer carries the receipt, and a refusal is
-// decided by the mutation classifier and nothing else. An Unreached or Undecodable refusal is not
-// produced for a mutation; were one ever passed here, it is the ambiguous side, never a refusal.
 fn qualification_dispatch_standing(dispatch: RestResult<WorkflowDispatchReceipt>) -> QualificationDispatchStanding {
   match dispatch {
     RestAnswered { answer: receipt } => DispatchStandingSucceeded { receipt: receipt }
@@ -503,11 +413,6 @@ fn qualification_dispatch_standing(dispatch: RestResult<WorkflowDispatchReceipt>
   }
 }
 
-// THE PERMISSION IS ASKED OF THE INSTALLATION THAT PERFORMS THE REQUEST. credential_authorizes answers
-// for whatever authority it is given; the request is made with the controller token. So the
-// authority must name the very App and installation the registration (and therefore the token) was
-// minted under, or the actions:write it proves is some other installation's. An Actions job
-// credential names no installation at all and cannot authorize an installation-token request.
 fn dispatch_authority_refusal(authority: GitHubCredentialAuthority, app: DeclaredGitHubApp, installation: GitHubAppInstallationId) -> QualificationDispatchRefusal? {
   match authority_installation(authority: authority) {
     Absent => Present { value: DispatchAuthorityNotAnInstallation }
@@ -520,7 +425,6 @@ fn dispatch_authority_refusal(authority: GitHubCredentialAuthority, app: Declare
   }
 }
 
-// THE INTERLOCK, as a pure comparison: the proof's admitted host against the slot's host.
 fn hold_covers_slot_host(held: HostIdentity, slot_host: HostIdentity) -> Bool {
   (held as String) == (slot_host as String)
 }
@@ -571,26 +475,6 @@ fn dispatch_qualification_floor(
   }
 }
 
-// ── COLLECT: THE RUN READ BACK, ENSURE-STYLE ──────────────────────────────────────────────────
-//
-// THE SUBJECT IS THE DISPATCHED RUN AT ITS FIRST ATTEMPT. A dispatch creates attempt 1; a re-run
-// reuses the run id and mints attempt 2 with new jobs and a new conclusion. So the run read must
-// carry the dispatched id, the workflow_dispatch event, the qualification workflow's path, the pinned
-// revision and run_attempt 1; the jobs are read through the attempt-scoped endpoint for attempt 1
-// and every one must carry that run id and attempt. A run that has advanced past attempt 1 refuses:
-// its conclusion is no longer the dispatch's.
-//
-// THE RUNNER IS JOINED BY IDENTITY, NOT BY LABEL. Two runners can carry the same labels, and a
-// helper job on the attempt's runner says nothing about where the floor ran. So the collection takes
-// the one job whose runner_name is the registration's minted name (job_ran_on), and requires it to
-// be the floor job the subject fixed, and to have started. An ephemeral JIT runner takes exactly one
-// job, so no job on it, several, or a different job are each a typed refusal carrying what was seen.
-//
-// THE CONCLUSION IS READ BACK AND CARRIED, NOT FILTERED: a failed floor on the attempt's runner is
-// still a run of this host. The collected payload keeps the sealed dispatch and the whole observed
-// WorkflowRun, so extraction and assessment read the revision, workflow, event and attempt from
-// here rather than re-reading GitHub.
-
 type QualificationRunRefusal
   = RunReadUnreadable { refusal: RestExchangeRefusal }
   | RunCollectedUnderAnotherInstallation { token_app: DeclaredGitHubApp, token_installation: GitHubAppInstallationId }
@@ -608,8 +492,6 @@ type QualificationRunRefusal
   | RunRegisteredRunnerRanAnotherJob { registered_runner: NonEmptyStr, job_name: String }
   | RunFloorJobNotStarted { job_id: Int }
 
-// A COLLECTED RUN SAYS WHICH JOB IS THE FLOOR AND NOTHING YET ABOUT WHAT IT MEASURED. The instruments
-// are read from it afterwards by collect_qualification_instruments, from floor_job alone.
 type CollectedQualificationRun sole_constructor {
   dispatched: DispatchedQualificationRun
   run: WorkflowRun
@@ -634,9 +516,6 @@ fn optional_text_is(o: String?, expected: String) -> Bool {
   match o { Present { value: v } => v == expected Absent => false }
 }
 
-// THE ONE JOIN FROM A JOB TO A JIT REGISTRATION: the runner GitHub reports took the job is the
-// name the authorized mint fixed (gunbc.runner.runner_jit_deregistration JitRegistration name).
-// Labels cannot make this join -- two runners can carry identical labels.
 fn job_ran_on(job: WorkflowJobRun, runner_id: Int) -> Bool {
   match job.runner_id { Present { value: v } => v == runner_id Absent => false }
 }
@@ -645,16 +524,10 @@ fn job_started(job: WorkflowJobRun) -> Bool {
   match job.started_at { Present { value: _ } => true Absent => false }
 }
 
-// THE DECISION, WITHOUT I/O, over what was read. Its verdict carries the evidence and no sealed
-// payload: minting CollectedQualificationRun is collect_qualification_run's alone, so this fold is
-// open to supplied readbacks and has no success constructor to proxy.
 type QualificationRunVerdict
   = RunVerdictCollected { run: WorkflowRun, floor_job: WorkflowJobRun, conclusion: WorkflowRunConclusion }
   | RunVerdictRefused { refusal: QualificationRunRefusal }
 
-// WHAT THE READBACK IS JUDGED AGAINST, as a plain value: the runner name the registration minted,
-// the floor job the subject fixed, and the pinned revision. collect_qualification_run derives it from
-// the sealed subject (qualification_run_expectation); a claim supplies it directly.
 type QualificationRunExpectation {
   registered_runner_id: Int
   registered_runner: NonEmptyStr
@@ -736,23 +609,6 @@ fn decide_qualification_run(
   }
 }
 
-// THE PROJECTION THE RETIREMENT GATE READS, AND ITS ONLY PRODUCER. The gate
-// (gunbc.runner.runner_replacement_readback) must judge the collected floor-job verdict, but it may not
-// import this module: this module reaches gunbc.fleet.fleet_converge_workflow ->
-// gunbc.host.host_primary_network_apply -> gunbc.runner.runner_host_file_converge, which is the route that
-// ASKS the gate whether a drain is authorized, so the import would close a cycle over its own consumer
-// ("circular dependency detected"). The owner of a fact translating it into the shape a downstream judge can
-// read is the direction that keeps the graph one-way: nothing outside this module can mint a
-// `CollectedFloorJobReading`, so the gate cannot be handed a job nobody collected. It is a projection of
-// `QualificationRunVerdict`, not a second model of the qualification readback -- the verdict stays the
-// authority, and gunbc.design_argument::minimize_redundancy is honoured by deriving the view rather than
-// copying the record.
-//
-// `slot` is the label the CALLER asked about, and it is carried by the refused arm only: a readback that was
-// refused names no runner, so the label is its only identity. A collected reading carries no label at all --
-// which slot it belongs to is `WorkflowJobRun.runner_name`, the field decide_floor_job checked the
-// registration against, and gunbc.runner.runner_retirement_causes::floor_job_ran_on is the one matcher. A
-// label stored beside it would be a second identity for one fact that nothing reads.
 fn replacement_job_evidence_of(slot: NonEmptyStr, verdict: QualificationRunVerdict) -> ReplacementJobEvidence {
   match verdict {
     RunVerdictCollected { run: run, floor_job: job, conclusion: conclusion } =>
@@ -762,17 +618,6 @@ fn replacement_job_evidence_of(slot: NonEmptyStr, verdict: QualificationRunVerdi
   }
 }
 
-// WHY THE PROJECTION CARRIES A CAUSE STRING AND NOT THE REFUSAL ITSELF -- and why this renderer lives with
-// the refusal it explains. The refusal carries the pinned revision and the observed one, the token's app and
-// installation -- material that belongs in a refusal report, not in a plan line a host converges against. The
-// arms are named so the operator can act on the cause alone, and the full refusal stays one `match` away,
-// here, in the module that owns it.
-// THE SAME PROJECTION FOR A COLLECTION THE CALLER ALREADY HOLDS, so the qualification attempt route can
-// attest the fact it already decided -- "the registered runner took this attempt's floor job and it concluded"
-// -- through the ONE carrier the retirement gate reads, instead of re-deriving the conclusion from the record
-// beside it. The slot is taken from the floor job's own `runner_name`, the same join `decide_floor_job` made
-// against the registration: the evidence says who it is about. A collected job that names no runner yields no
-// evidence at all, because a job that does not say who ran it attests nothing about who ran it.
 fn replacement_job_evidence_of_collected(collected: CollectedQualificationRun) -> ReplacementJobEvidence? {
   match collected.floor_job.runner_name {
     Absent => Absent
@@ -814,19 +659,10 @@ fn qualification_run_refusal_cause(refusal: QualificationRunRefusal) -> String {
     RunFloorJobNotStarted { job_id: _ } => "the floor job never started"
   }
 }
-// THE READBACK IS PERFORMED UNDER THE INSTALLATION THAT DISPATCHED. A sealed controller token for some
-// other App or installation could read a run and report it as installation A's; the token is joined
-// to the registration before either read, exactly as at dispatch.
 fn token_names_registration(token_app: DeclaredGitHubApp, token_installation: GitHubAppInstallationId, subject: QualificationDispatchSubject) -> Bool {
   token_app == subject.registration.app && token_installation == subject.registration.installation
 }
 
-// THE COLLECTION'S ADMISSION IS A PLAN, DECIDED WITHOUT I/O: the reads it will make, or the refusal
-// that makes none. collect_qualification_run performs exactly the planned reads and nothing else, so
-// "a token for another App or installation reads nothing" is a claim about this pure function a
-// witness executes over a really minted subject (test.claim.runner.runner_qualification_dispatch_witness
-// the_real_mint_admits_the_attempt_through_the_sealed_subject), not a property of an effectful path
-// no test can reach.
 type QualificationCollectionRead
   = ReadQualificationRun { run_id: GitHubWorkflowRunId }
   | ReadQualificationAttemptJobs { run_id: GitHubWorkflowRunId, attempt: Int }
@@ -853,10 +689,6 @@ fn planned_collection_reads(plan: QualificationCollectionPlan) -> List<Qualifica
   }
 }
 
-// ONE EFFECTFUL ENTRY, AND IT PERFORMS ONLY WHAT THE PLAN NAMES: the reads take their run id and
-// attempt from the CollectionReadsPlanned arm, and the refusal arm reaches no read. The reads and the
-// mint of CollectedQualificationRun live in that arm, so there is no second function that reads under
-// an unchecked token (a split helper was exactly that bypass).
 fn collect_qualification_run(dispatched: DispatchedQualificationRun, token: ControllerInstallationToken) -> QualificationRunCollection uses net: Network {
   match plan_qualification_collection(
     subject: dispatched.subject, run_id: github_workflow_run_id_of_wire(n: dispatched.receipt.workflow_run_id),
@@ -890,14 +722,6 @@ fn collect_qualification_run(dispatched: DispatchedQualificationRun, token: Cont
   }
 }
 
-// ── EXTRACT: THE INSTRUMENTS READ FROM THE COLLECTED RUN ──────────────────────────────────────
-//
-// WHERE EACH INSTRUMENT IS READ FROM IS A TOTAL MATCH, so adding an instrument to
-// gunbc.runner.runner_throughput_qualification_route QualificationInstrument refuses to compile here until it
-// says where its reading comes from. Today's floor (gunbc.plans.mtcollins1_ci_service_legs (deleted 2026-11-08) G3, operator decision A):
-// each subject step's memory receipt is on the designated floor job's log, and its wall is on that job's record (the
-// Jobs API steps, already read by collect_qualification_run); the guest's idle readings and a concurrent cohort are not
-// outputs of this run, and each carries a row below with the capability that would read it.
 type QualificationInstrumentSource
   = ReadFromAttemptJobLog
   | ReadFromAttemptJobRecord
@@ -913,7 +737,6 @@ fn qualification_instrument_source(i: QualificationInstrument) -> QualificationI
   }
 }
 
-// THE INSTRUMENTS THIS STAGE READS: the log's receipts and the job record's step walls, one read of the designated job.
 fn qualification_instrument_read_from_job_log(i: QualificationInstrument) -> Bool {
   match qualification_instrument_source(i: i) {
     ReadFromAttemptJobLog => true
@@ -923,20 +746,10 @@ fn qualification_instrument_read_from_job_log(i: QualificationInstrument) -> Boo
   }
 }
 
-// ── THE PURE DECODER ──────────────────────────────────────────────────────────────────────────
-//
-// It decides what one job's record and log say about the subject steps and nothing about whose job they are;
-// identity is the subject's and the receipt's. The reader is gunbc.runner.runner_qualification_subject_readings, over
-// the gate's own roster, with the receipts required to be bounded by the slot's unit: a step bounded by any other level
-// measured some other subject's memory.
 fn decode_job_instruments(job: WorkflowJobRun, log: String, slot_unit: NonEmptyStr) -> SubjectReadings {
   subject_readings_of(job: job, log: log, slot_unit: slot_unit, rows: emitted_subject_build_rows())
 }
 
-// ── THE READ, AND THE RECEIPT ONLY THE READ CAN MINT ──────────────────────────────────────────
-//
-// A log is admitted only if it is the designated job's: the read is addressed by the subject's job
-// id, and the join below is what a supplied log of any other job fails.
 type AttemptJobLog
   = AttemptJobLogRead { job_id: Int, log: String }
   | AttemptJobLogUnreadable { job_id: Int, refusal: RestExchangeRefusal }
@@ -970,20 +783,6 @@ fn designated_job_log(designated_job_id: Int, log: AttemptJobLog) -> DesignatedJ
   }
 }
 
-// THE SUCCESS RECEIPT IS SEALED AND CARRIES ITS EVIDENCE. Only collect_qualification_instruments
-// writes it, and only after reading the designated job's log over the network: the subject it
-// names (the collection, which carries the sealed dispatch and the joined floor job with its steps, and the slot whose
-// unit bounds every receipt), the length (in Unicode code points, as the transport hands the body over) and the content
-// digest of the complete log body the rows came from, and the rows. A later assessment does not
-// have to trust rows detached from the job and the bytes that produced them. The decoder above is
-// open; this record is not.
-//
-// THE SEAL IS ENROLLED AS EXECUTED REDS. test.claim.runner.qualification_job_log_receipt_forged_probe_witness
-// compiles test.probe.qualification_job_log_receipt_forged_probe -- a receipt written from invented
-// readings, and job_log_standing called from outside the collect stage -- and requires a
-// SoleConstructorViolation at QualificationJobLogReceipt and a ConstructorCallAdmissionRefused at
-// job_log_standing, beside a control that only names this module and refuses at neither. Removing
-// sole_constructor from this record or the admit list from job_log_standing turns that witness red.
 type QualificationJobLogReceipt sole_constructor {
   collected: CollectedQualificationRun
   slot: HostUnitSlot
@@ -992,9 +791,6 @@ type QualificationJobLogReceipt sole_constructor {
   readings: List<SubjectStepReading>
 }
 
-// A STANDING PER INSTRUMENT SOURCE, NOT ONE "INSTRUMENTS READ" ARM. The job-log instruments either
-// carry the sealed receipt or the typed reason they do not; the boot-leg and cohort instruments are not in this
-// stage's payload at all and are rows below. Nothing in this value says the collect stage is complete.
 type JobLogInstrumentStanding
   = QualificationJobLogInstrumentsRead { receipt: QualificationJobLogReceipt }
   | QualificationJobLogInstrumentsRefused { refusal: JobLogReadRefusal }
@@ -1034,25 +830,10 @@ fn attempt_job_log_of(read: WorkflowJobLogRead) -> AttemptJobLog {
   }
 }
 
-// THE PRODUCTION ENTRY. It takes the sealed collection and the controller token, and refuses before any
-// read unless that token is the registration's App and installation (token_names_registration, the
-// join collect_qualification_run makes), so it reads nothing under another installation. Nothing
-// else a caller could cross-wire: the repository is gunbc_repository, the run, revision and attempt are the
-// collection's, the floor job is the one collect_qualification_run joined to the minted runner, and
-// the slot is that registration's own host-unit slot. It reads the floor job's log, decodes it with the collected
-// job record, and returns a standing per instrument source. Its consumer is the route's collect stage
-// (gunbc.runner.runner_throughput_qualification_route CollectInstruments, standing mtcollins1_collect_leg),
-// which does not invoke it yet: that edge is the row below.
 type QualificationCollectOutcome
   = QualificationCollected { stage: QualificationCollectStage }
   | QualificationCollectUnderAnotherInstallation { token_app: DeclaredGitHubApp, token_installation: GitHubAppInstallationId }
 
-// THE READ PLAN, PURE: WHICH READS THE COLLECTOR MAY MAKE, DECIDED BEFORE ANY OF THEM. A token that
-// does not name the registration's App and installation (token_names_registration, the same join
-// collect_qualification_run makes) plans no reads at all; otherwise the plan is the designated floor
-// job's log and this run's artifacts, by id. The collector below performs exactly the reads its plan
-// names and takes the ids from the plan, so a claim on this function with supplied values is a claim
-// on what the collector reads.
 type CollectRead
   = ReadFloorJobLog { job_id: Int }
 
@@ -1092,10 +873,6 @@ fn collect_qualification_instruments(collected: CollectedQualificationRun, token
   }
 }
 
-// THE READS, CONFINED TO THE CHECKED ENTRY. Only collect_qualification_instruments may call this, and
-// only after its read plan admitted the token; the job id and run id are the sealed collection's own,
-// never arguments, so no caller can pair a collection with another run's id or read under a token the
-// plan did not admit.
 fn collect_qualification_instruments_under(collected: CollectedQualificationRun, token: ControllerInstallationToken) -> QualificationCollectOutcome
   uses net: Network
   admit_callers: [
@@ -1110,11 +887,6 @@ fn collect_qualification_instruments_under(collected: CollectedQualificationRun,
   QualificationCollected { stage: QualificationCollectStage { job_log: job_log_standing(collected: collected, slot: slot, log: log) } }
 }
 
-// ── THE INSTRUMENTS THIS RUN'S LOG DOES NOT CARRY, EACH WITH THE CAPABILITY THAT WOULD READ IT ──
-//
-// The extraction above reads every instrument qualification_instrument_source places on the designated job. The
-// remaining two are two facts, so two rows, each retired by its own trigger and by nothing else; the first row is the
-// extraction's own missing consumer.
 data qualification_instrument_extraction_frontier_rows: List<FrontierRow> = [
   frontier_row_decl(
     ref: decl_ref(module_path: "gunbc.runner.runner_qualification_dispatch", decl_name: "collect_qualification_instruments"),

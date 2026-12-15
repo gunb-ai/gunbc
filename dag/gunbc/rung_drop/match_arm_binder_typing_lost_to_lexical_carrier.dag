@@ -5,27 +5,6 @@ import std.algebra { FreeSemigroup }
 import gunbc.rung_drop { RungDrop, Retired, Enumerated, DeletedWithoutReplacement, RetiredTypedDeclaration }
 import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
 
-// THE DECLARED RUNG DROP for match-arm binder typing (gunbc.design_argument::guarantee_ladder (no silent regression)), landed in gunbc#12506 under
-// calm-boar-904's ruling of 2026-10-02.
-//
-// WHAT IS DROPPED. gunbc#12641 typed a match-arm binder as the matched variant field's type at the
-// scrutinee's instantiation, so `artifact.tree` inside `Accepted { value: artifact, ... } => ...` was a
-// typed projection: an undeclared field off the binder refused, and the match was typed by its arms. That
-// typing rode on v2.compiler.infer infer_parameter_scope_search's arm-binder variants. gunbc#12766
-// restricted that search to lambda parameters, and main's lexical-reference cut (gunbc#12947) deleted it,
-// recording each binder's use in ResolvedTree.lexical_bindings instead -- with no declared type for a
-// pattern binder. So today the binder's use is underived, the arm body that projects off it is accepted at
-// the frontier with infer_match_arm_body_type_underived at its own locus, and the match is untyped.
-//
-// WHY StructurallyGuaranteed -> Mitigatable. Before, a field read off a match-arm binder that its variant
-// does not declare was refused by the compiler from the modeled payload. Now it is not judged at all: the
-// arm body is reported underived, typed and located, and nothing is fabricated -- the loud side of the
-// ladder, below the rung it held.
-//
-// THE TRIGGER NAMES THE CAPABILITY, and the population rows below are its executing evidence: each asserts
-// today's state EXACTLY (the binder's use underived, and in the match_binder rows the reason symbol at the
-// binder projection's locus), so an unrelated refusal reds it rather than greening it, and each flips back to its
-// #12641 assertion when the capability lands.
 data match_arm_binder_typing_lost_to_lexical_carrier: RungDrop = RungDrop {
   identity: "match_arm_binder_typing_lost_to_lexical_carrier" as NonEmptyStr,
 

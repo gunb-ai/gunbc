@@ -33,7 +33,6 @@ fn fx_recording_text(base: String, status: Int) -> String {
   join([base, ".", tree_t, ".", to_string(value: status), ".", if status == 0 { "success" } else { "exit-code" }, ".captured"], "")
 }
 
-// A fixture id is built only through the decode, the one constructor that admits GitObjectId parts.
 fn fx_recording(base: String, status: Int) -> RecordingId? {
   match recording_id_decode(text: fx_recording_text(base: base, status: status)) {
     RecordingIdDecoded { id } => Present { value: id }
@@ -41,7 +40,6 @@ fn fx_recording(base: String, status: Int) -> RecordingId? {
   }
 }
 
-// The same end state under the other provenance: a five-part id whose last word is 'prepared'.
 fn fx_prepared_recording_text(base: String, status: Int) -> String {
   join([base, ".", tree_t, ".", to_string(value: status), ".", if status == 0 { "success" } else { "exit-code" }, ".", recording_provenance_word(provenance: PreparedByOperator)], "")
 }
@@ -69,9 +67,6 @@ fn fx_plan(provider: DispatchCliProvider, inner: List<String>) -> DispatchSessio
   )
 }
 
-// (a) ONE ROUTE: the replay arm's unit is the harness worker's unit, field for field, except the argv it runs.
-// Mutation: give the replay arm in dispatch_session_container_for_provider a different stdout_path (or the tmux
-// container) and this goes red.
 test fn the_replay_unit_equals_a_real_workers_except_the_argv() -> Bool {
   match fx_plan(provider: GunbcHarnessProvider, inner: ["real"]) {
     DispatchSessionContainerUnavailable { step: _, detail: _ } => false
@@ -96,8 +91,6 @@ test fn the_replay_unit_equals_a_real_workers_except_the_argv() -> Bool {
   }
 }
 
-// (b) REPLAY IS EXACT OR REFUSES. Mutation: make recording_replay_admission admit on a prefix match, or always,
-// and the mismatch assertion goes red; the equal-base control keeps the admit arm honest.
 test fn replay_refuses_a_base_mismatch_and_admits_an_equal_base() -> Bool {
   match fx_recording(base: base_a, status: 0) {
     Absent => false
@@ -107,16 +100,11 @@ test fn replay_refuses_a_base_mismatch_and_admits_an_equal_base() -> Bool {
   }
 }
 
-// (c) LAB ONLY. Mutation: admit on any instance, or compare against the live id, and the live refusal goes red.
 test fn selection_admits_replay_on_the_lab_and_refuses_it_on_live() -> Bool {
   (match dispatch_replay_instance_admission(instance: srv1_lab_dashboard_instance()) { ReplayAdmittedOnInstance => true  ReplayRefusedOffLab { instance_id: _ } => false })
     && (match dispatch_replay_instance_admission(instance: srv1_live_dashboard_instance()) { ReplayRefusedOffLab { instance_id: _ } => true  ReplayAdmittedOnInstance => false })
 }
 
-// (e) THE RECORDING'S ID IS ITS PREIMAGE: encode then decode returns the same base, tree, status and result, so
-// the tree the replay forces is the tree the capture read. Mutation: drop the result word or reorder two parts in
-// recording_id_text and the round trip goes red. The byte-for-byte TREE round trip over git objects is the
-// operational run recorded in the PR body.
 test fn a_recording_id_round_trips_its_preimage() -> Bool {
   match fx_recording(base: base_a, status: 3) {
     Absent => false
@@ -132,8 +120,6 @@ test fn a_recording_id_round_trips_its_preimage() -> Bool {
   }
 }
 
-// The replay word reaches the request only through a decodable recording id; the harness has no vendor kind and
-// neither has replay.
 test fn the_replay_request_word_and_kind_are_explicit() -> Bool {
   (match decode_dispatch_executor_request(word: join(["replay:", fx_recording_text(base: base_a, status: 0)], "")) { DispatchExecutorRequestDecoded { request } => match request { ExecutorReplay { recording_id: _ } => true  ExecutorDefault => false  ExecutorVendor { provider: _ } => false }  DispatchExecutorRequestUnknown { word: _, known: _ } => false })
     && (match decode_dispatch_executor_request(word: "replay:nonsense") { DispatchExecutorRequestUnknown { word: _, known: _ } => true  DispatchExecutorRequestDecoded { request: _ } => false })
@@ -143,8 +129,6 @@ test fn the_replay_request_word_and_kind_are_explicit() -> Bool {
     && (match recorded_end_of(status: 0, result: ServiceResultSuccess) { RecordedEndAdmitted { end } => match end { RecordedSuccess => true  RecordedExitCode { status: _ } => false }  RecordedEndRefused { cause: _ } => false })
 }
 
-// THE ONE ADMISSION: decode refuses what a unit that ended by exiting could not have produced. Mutation: drop any
-// of the three decode checks (range, refusal code, exit pair) and the matching assertion goes red.
 test fn decode_refuses_an_unreplayable_exit_status_or_pair() -> Bool {
   let b = base_a
   let t = tree_t
@@ -156,7 +140,6 @@ test fn decode_refuses_an_unreplayable_exit_status_or_pair() -> Bool {
     && (match recording_id_decode(text: join([b, ".", t, ".0.success.captured"], "")) { RecordingIdDecoded { id: _ } => true  RecordingIdMalformed { text: _, reason: _ } => false })
 }
 
-// The exit facts a refusal claim needs, read from the same two arms ProcessExit has.
 fn prepare_exit_code(exit: ProcessExit) -> Int {
   match exit {
     ExitSuccess => 0
@@ -171,12 +154,6 @@ fn prepare_exit_reason(exit: ProcessExit) -> String {
   }
 }
 
-// THE PREPARE ENTRY IS GATED THE WAY REPLAY IS, AND BY THE SAME AUTHORITY. The wet claim proves a prepared
-// recording mints and replays in a real repository; this proves the refusal an operator gets elsewhere: on the live
-// instance the entry refuses with the typed reason and no mint happens, and an unknown instance refuses too. There
-// is no arm on which a live request for a prepared recording produces a ref -- a refusal, never a fallback (gunbc.design_argument::fail_closed).
-// Mutation: route recording_prepare_cli through the lab regardless of instance (the live assertion goes red); fall
-// back to the vendor provider or to recording_capture when the gate refuses (both reason assertions go red).
 test fn the_prepare_entry_refuses_on_the_live_instance_and_never_mints_there() -> Bool {
   let live = recording_prepare_cli(
     instance_id: srv1_dashboard_live_id as String,
@@ -198,20 +175,11 @@ test fn the_prepare_entry_refuses_on_the_live_instance_and_never_mints_there() -
     && string_contains(s: prepare_exit_reason(exit: unknown), pattern: "no declared dashboard instance")
 }
 
-// PROVENANCE IS TYPED, NOT A PLACE IT IS FILED. Two arms, no default; the arm picks the namespace, so an id can
-// never name a ref in the other arm's namespace and `git for-each-ref refs/gunbc/recordings/` lists exactly the
-// receipts of real attempts. The fifth part is admitted only by its own word, so an id that does not say how it
-// came to exist is malformed rather than quietly captured -- and a manager result is never supplied to prepare, it
-// is derived from the status the unit ends with. Mutation: default the fifth part to CapturedFromAttempt in
-// recording_provenance_of_word (the unknown-word assertion goes red); render the provenance from a constant in
-// recording_ref_of, or point both arms at one prefix (both namespace assertions go red); accept a manager result as
-// a prepare argument and the derived-pair assertions go red.
 test fn the_provenance_arm_is_typed_and_picks_the_namespace() -> Bool {
   let captured = match fx_recording(base: base_a, status: 0) { Absent => false  Present { value: fx } => match fx.provenance { CapturedFromAttempt => true  PreparedByOperator => false } }
   let prepared = match fx_prepared_recording(base: base_a, status: 0) { Absent => false  Present { value: fx } => match fx.provenance { PreparedByOperator => true  CapturedFromAttempt => false } }
   captured
     && prepared
-    // The arm decides the namespace, and the two namespaces are disjoint.
     && (match fx_recording(base: base_a, status: 0) {
       Absent => false
       Present { value: fx } => recording_ref_of(id: fx) == concat(recording_ref_prefix, recording_id_text(id: fx))
@@ -224,14 +192,11 @@ test fn the_provenance_arm_is_typed_and_picks_the_namespace() -> Bool {
       Absent => false
       Present { value: fx } => !string_contains(s: recording_ref_of(id: fx), pattern: recording_ref_prefix)
     })
-    // A fourth part is malformed; a fifth part that is neither word is malformed; only the two words are admitted.
     && (match recording_id_decode(text: join([base_a, ".", tree_t, ".0.success"], "")) { RecordingIdMalformed { text: _, reason: _ } => true  RecordingIdDecoded { id: _ } => false })
     && (match recording_id_decode(text: join([base_a, ".", tree_t, ".0.success.captured"], "")) { RecordingIdDecoded { id } => match id.provenance { CapturedFromAttempt => true  PreparedByOperator => false }  RecordingIdMalformed { text: _, reason: _ } => false })
     && (match recording_id_decode(text: join([base_a, ".", tree_t, ".0.success.prepared"], "")) { RecordingIdDecoded { id } => match id.provenance { PreparedByOperator => true  CapturedFromAttempt => false }  RecordingIdMalformed { text: _, reason: _ } => false })
     && (match recording_id_decode(text: join([base_a, ".", tree_t, ".0.success.real"], "")) { RecordingIdMalformed { text: _, reason: _ } => true  RecordingIdDecoded { id: _ } => false })
     && (match recording_id_decode(text: join([base_a, ".", tree_t, ".0.success."], "")) { RecordingIdMalformed { text: _, reason: _ } => true  RecordingIdDecoded { id: _ } => false })
-    // The prepared end is DERIVED from the status: 0 can only be success and any other admitted status only
-    // exit-code, and the replay refusal code is not mintable at all.
     && (match recorded_end_of_status(status: 0) { RecordingPreparedEndAdmitted { end } => match end { RecordedSuccess => true  RecordedExitCode { status: _ } => false }  RecordingPreparedEndRefused { cause: _ } => false })
     && (match recorded_end_of_status(status: 3) { RecordingPreparedEndAdmitted { end } => match end { RecordedExitCode { status } => status == 3  RecordedSuccess => false }  RecordingPreparedEndRefused { cause: _ } => false })
     && (match recorded_end_of_status(status: 78) { RecordingPreparedEndRefused { cause: _ } => true  RecordingPreparedEndAdmitted { end: _ } => false })

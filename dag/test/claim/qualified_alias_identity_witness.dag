@@ -13,19 +13,9 @@ import gunbc.instruments.multi_module_compile_fixture {
   row_count,
   selector_located,
   severity_blocking,
-  cmp_at_least
+  cmp_at_least,
+  measure_occurrences
 }
-
-// THE SUBJECT: a qualified type reference `owner.Type` must resolve to the OWNERS' declaration, never
-// to a bare same-named homonym in the closure. The RED renders one bare leaf for TWO owners (ambiguous
-// reference); the GREENs give it one owner, or route it through an import/field/function-parameter so
-// the qualified identity wins. Each seed `compile_fixture` claim keeps its identity; the located
-// refusals read the runner's located census (class, subject, blocking) with an AT-LEAST predicate that
-// mirrors the original `any(row.blocking && subject == "BitWidth")` — membership, not an exact set, so
-// it is not a change detector. The positive controls use row_completed_emission, which matches the
-// original `completed_clean` (zero BLOCKING diagnostics, at least one emitted file). Acquisition is the
-// hermetic host fold the seed `compile_fixture` drove, declared by manifest_fixture (3-module manifests,
-// never routed by count).
 
 data homonym_params_source: String = "module qualified_alias_identity\n\nfn takes_both_bit_widths(bits: std.measure.BitWidth, other: test.fixture.qualified_alias_homonym.BitWidth<Int>) -> Bool { true }\n"
 data homonym_fields_source: String = "module qualified_alias_identity\n\ntype BothBitWidths {\n  bits: std.measure.BitWidth\n  other: test.fixture.qualified_alias_homonym.BitWidth<Int>\n}\n"
@@ -48,8 +38,6 @@ test data qualified_homonym_fields_render_by_their_declarations: CompileFixtureR
   row_with_emitted_text(single_module_fixture(inline_fixture_module(homonym_fields_source)), "src/qualified_alias_identity.rs", ["bits: crate::std_measure::BitWidth,", "other: crate::test_fixture_qualified_alias_homonym::BitWidth<i64>"], ["bits: BitWidth", "bits: crate::test_fixture_qualified_alias_homonym::", "other: BitWidth", "other: crate::std_measure::", "use crate::test_fixture_qualified_alias_homonym::BitWidth;", "use crate::std_measure::BitWidth;"])
 test data a_qualified_applied_homonym_parameter_renders_by_its_declaration: CompileFixtureRow =
   row_with_emitted_text(single_module_fixture(inline_fixture_module(applied_param_source)), "src/qualified_alias_identity.rs", ["other: crate::test_fixture_qualified_alias_homonym::BitWidth<i64>"], ["other: BitWidth", "other: crate::std_measure::", "use crate::test_fixture_qualified_alias_homonym::BitWidth;"])
-// HERMETIC manifests reproducing each seed compile_fixture's authored sources + entry (the same fold
-// the seed drove), one entry module plus its owner leaves. Never routed by module count.
 fn two_owner_manifest() -> RunnerFixtureManifest {
   manifest_fixture(
     [
@@ -105,35 +93,22 @@ fn callback_manifest() -> RunnerFixtureManifest {
   )
 }
 
-// RED: one bare leaf `BitWidth` for two owners is an AMBIGUOUS reference. The original predicate
-// `any(row.blocking && row.subject_name == "BitWidth")` over class AmbiguousReference is a located
-// membership — at least one BLOCKING row at (AmbiguousReference, "BitWidth") — expressed with the
-// located selector and AtLeast, NOT an exact blocking set, so it does not flip if the closure gains an
-// unrelated diagnostic.
 test fn a_leaf_rendered_bare_for_two_owners_refuses_as_ambiguous() -> CompileFixtureRow {
-  row_count(two_owner_manifest(), selector_located("AmbiguousReference", "BitWidth", severity_blocking()), cmp_at_least(), 1)
+  row_count(two_owner_manifest(), selector_located("AmbiguousReference", "BitWidth", severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
 }
 
-// GREEN: the same leaf with only ONE owner in the closure resolves and compiles clean (zero blocking,
-// at least one emitted file).
 test fn a_leaf_with_one_owner_in_the_closure_compiles() -> CompileFixtureRow {
   row_completed_emission(one_owner_manifest())
 }
 
-// RED: a qualified parameter beside an imported homonym is ambiguous (blocking AmbiguousReference
-// subject "BitWidth" present, at least one).
 test fn a_qualified_parameter_beside_an_imported_homonym_refuses_as_ambiguous() -> CompileFixtureRow {
-  row_count(imported_param_manifest(), selector_located("AmbiguousReference", "BitWidth", severity_blocking()), cmp_at_least(), 1)
+  row_count(imported_param_manifest(), selector_located("AmbiguousReference", "BitWidth", severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
 }
 
-// GREEN: a qualified FIELD beside an imported homonym resolves (the field path disambiguates) and
-// compiles clean.
 test fn a_qualified_field_beside_an_imported_homonym_compiles() -> CompileFixtureRow {
   row_completed_emission(imported_field_manifest())
 }
 
-// GREEN: a call through a function PARAMETER (`fn(Int) -> Int`) is not an ambiguous type reference and
-// compiles clean.
 test fn a_call_through_a_function_parameter_is_not_an_ambiguous_reference() -> CompileFixtureRow {
   row_completed_emission(callback_manifest())
 }

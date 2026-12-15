@@ -14,15 +14,6 @@ import gunbc.serving.rented_host_access { RentedHostAccessDeclaration }
 import gunbc.fleet.fleet_host_key_enrollment { known_host_row_field }
 import extdeps.ssh.known_hosts { known_hosts_host_field }
 
-// WHO MAY BE REACHED OVER SSH IS AN OPERATOR GRANT, NOT A CODE PATH. The qualification of a rented node
-// opens an operator-key SSH leg to a host the fleet has never seen, so reaching it is a privileged effect
-// (gunbc.auth.privileged_effect_registry rented_host_ssh_effect) whose pattern is SELECTED, not chosen at the
-// call site (gunbc.auth.authorization_pattern_selection select_authorization_pattern yields the operator
-// approval pattern for it). The operator's approval is a std.scoped_authorization ScopedAuthorization over
-// THIS subject, which is the whole public RentedHostAccessDeclaration (it holds no private key), host-key trust
-// anchor included: bound to one attempt, expiring, scoped to Execute on this node's position, and carrying
-// an intent hash over the exact subject. The private key is never a value in it; the key stays in the
-// operator's ssh-agent and the grant names only its public fingerprint.
 type RentedHostSubject {
   declaration: RentedHostAccessDeclaration
 }
@@ -67,10 +58,6 @@ fn rented_host_request(escalation_id: NonEmptyStr, subject: RentedHostSubject, a
   }
 }
 
-// THE HARNESS HOLDS NO RFC 3339 READING. A grant expires on a Timestamp and the harness clock is epoch
-// seconds; no crossing between them exists in the corpus, so the harness reads the clock as unread and
-// the gate refuses rather than comparing against an invented instant. Frontier: the first consumer that
-// holds a real RFC 3339 reading (the qualification procedure, C4b) supplies RentedHostClockRead.
 type RentedHostClock
   = RentedHostClockRead { at: Timestamp }
   | RentedHostClockUnread
@@ -106,9 +93,6 @@ fn rented_host_not_permitted(why: String) -> RentedHostPermit {
   RentedHostNotPermitted { cause: join(["rented host access not authorized: ", why], "") }
 }
 
-// A PERMIT IS PRODUCED ONLY BY authorize OVER A GRANT FOR THIS SUBJECT AND THIS ATTEMPT. authorize does
-// not read the subject, so the match is made here before it runs; an absent, ambiguous, pending, denied,
-// wrong-attempt, wrong-scope or expired authorization is a typed refusal and the SSH leg is never built.
 fn rented_host_permit(
   authorizations: List<ScopedAuthorization<RentedHostSubject>>,
   declaration: RentedHostAccessDeclaration,

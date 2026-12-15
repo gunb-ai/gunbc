@@ -7,30 +7,6 @@ import std.primitive_identity {
   primitive_identity_lookup, primitive_identity_eq,
 }
 
-// CANONICAL IDENTITY BEFORE CLASSIFICATION. Every spelling on every surface and every resolved
-// consumer edge joins ONE PrimitiveIdentity here, and only that identity is classified. The join
-// has three routes, asked in order, and the route is carried on the answer so a receipt can say
-// which one decided: the D0 surface-scoped alias table in std.primitive_identity (the authority
-// this module completes rather than forks -- its own note names the population-wide join as its
-// dissolution), then the population-wide alias rows below, then the spelling itself. The last
-// route is the identity relation on names, not a default classification: a spelling that no
-// alias row claims IS its own primitive, and the census still refuses to classify it unless a
-// disposition row names it.
-//
-// FILESYSTEM.READ AND FILESYSTEM.LIST ARE TWO IDENTITIES. The interpreter roster carries the
-// checkout carve-out as one row spelled "Filesystem.Read|List"; the census splits that spelling
-// at `|` into one surface fact per operation (the retired primitive-egress census),
-// because D13 chose operation-plus-logical-subject grain and Read and List differ in arguments,
-// result shape, ordering question and refusals. No alias row may collapse them.
-//
-// WHY ALIASES ARE NOT FORM-SCOPED. The interpreter dispatches free calls and method calls through
-// different arm families, and one spelling can name different arms in the two forms: `append` is
-// the `list_push` arm as a free call and the `concat` arm as a method. Aliasing it either way
-// would erase the conflict the census exists to surface, so `append` stays its own identity (the
-// derived-conflict rule marks it) and only spellings that mean one thing on every surface are
-// aliased. A form-scoped alias is therefore not a declared frontier: it would be the mechanism
-// for erasing exactly the class the census reports.
-
 type CallForm
   = FreeForm
   | MethodForm
@@ -54,10 +30,6 @@ fn form_label(form: CallForm) -> String {
   }
 }
 
-// The population-wide alias rows. Each row is a spelling that names an operation whose canonical
-// name is spelled differently on another surface; the reason names the evidence (an interpreter
-// arm shared by both spellings, a bridge name that differs from the semantic operation, a
-// delegate declaration that projects the primitive).
 fn egress_alias_rows() -> List<SpellingAliasRow> {
   [
     spelling_alias(spelling: "count", canonical: "length", reason: "gunbc.v1.v1_interpreter_primitive_surface method_call.length carries the spellings length, count and size on one arm; free_call.count and free_call.length both answer the element count of a free monoid (chars for String, items for List) -- one operation, three spellings"),
@@ -101,9 +73,6 @@ fn egress_alias_for(spelling: String) -> SpellingAliasRow? {
     })
 }
 
-// The one join every surface fact and every consumer edge goes through. `surface` is Absent for a
-// consumer edge (a call site inhabits no realization surface, so passing one would fabricate a
-// D0 join key -- the same argument std.primitive_identity makes for its canonical-name arm).
 fn canonical_join(surface: PrimitiveSurfaceAuthority?, spelling: String) -> CanonicalJoin {
   let d0 = match surface {
     Present { value: s } => primitive_identity_lookup(authority: s, authored_symbol: spelling)
@@ -129,9 +98,6 @@ fn identity_name(identity: PrimitiveIdentity) -> String {
   primitive_identity_runtime_name(identity: identity)
 }
 
-// Every alias row must name a canonical that is itself canonical (no chains) and must not name a
-// spelling that the D0 table binds to a DIFFERENT identity -- two alias tables disagreeing is the
-// fork this module exists to close, so it is checked rather than assumed.
 fn egress_alias_rows_are_acyclic() -> Bool {
   egress_alias_rows() |> all(fn(row) {
     match egress_alias_for(spelling: row.canonical) {

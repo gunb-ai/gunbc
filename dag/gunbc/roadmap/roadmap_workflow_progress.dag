@@ -103,6 +103,7 @@ import gunbc.roadmap.roadmap_verification_receipt {
   VerificationEvidenceUnreadable,
   VerificationEvidenceV1LegacyExactHead,
   VerificationFileEvidence,
+  VerificationFileLegacyShape,
   VerificationFileAbsent,
   VerificationFileUnreadable,
   VerificationFileDecoded,
@@ -115,6 +116,12 @@ import gunbc.roadmap.roadmap_verification_receipt {
   verification_file_evidence_for,
   verification_evidence_moves_lamp,
   legacy_validation_receipt_detail,
+  ExecutedPopulation,
+  executed_population_key,
+  executed_population_text,
+  executed_population_establishes_nothing_ran,
+  legacy_attempt_record_key,
+  legacy_attempt_record_detail,
 }
 import gunbc.roadmap.roadmap_publish {
   RoadmapPublicationSubject,
@@ -195,14 +202,7 @@ import gunbc.roadmap.roadmap_workflow_command {
   legacy_attempt_supersedable_detail,
   WorkflowModeledStateStanding, WorkflowModeledStateObserved, WorkflowModeledStateAbsent, WorkflowModeledStateUnreadable,
 }
-import std.roster_frontier { FrontierRow, PathSubject }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-// THE ATTEMPT'S WORKTREE, OBSERVED RATHER THAN INFERRED. The Workspace segment read complete from the
-// modeled state pointer alone, so an attempt whose worktree was gone still showed its workspace done
-// (srv2, 2026-10-02). Its presence is now its own observation: the attempt's directory listed under
-// the worktree root and holding a readable `.git`. Absent is established from a successful listing;
-// anything that could not be looked at is Unobserved, never Absent.
 type AttemptWorktreeObservation
   = AttemptWorktreePresent { path: String }
   | AttemptWorktreeAbsent { path: String }
@@ -218,9 +218,6 @@ fn attempt_worktree_observation_of(path: String, marker: FilesystemFileObservati
   }
 }
 
-// The modeled-state pointer's standing, carried as a typed fact: an attempt whose pointer is
-// established absent is a legacy attempt; an attempt whose pointer could not be read has
-// UNKNOWN standing, and no downstream route may mint legacy standing from that unknown.
 type WorkflowAttemptEvidence {
   node_id: String
   attempt_key: String
@@ -263,38 +260,6 @@ type WorkflowAttemptProgress {
   handoff: CandidateHandoffState
 }
 
-// The row progress bar is a pure projection over independent evidence, never a stored workflow
-// status. An attempt state pointer is published only after environment admission, worktree
-// creation, an immutable admission receipt, and an empty provider-events file all exist.
-// Readability alone is not admission: the projection requires the receipt to START with the
-// emitter's own admitted identity prefix (schema then status), so a corrupted or refused receipt
-// cannot paint Environment complete. Positional identity replaces a text scan that any value
-// position could satisfy. Complete Codex JSONL remains attempt evidence; the observer's modeled jq
-// capability validates it and emits bounded structural envelopes before this module derives agent
-// activity and provider terminal events. Large command output is therefore opaque to the
-// synchronous UI rather than a workflow refusal. The shared
-// gunbc.worker_lifecycle.WorkerProcessEvidence supplies process presence and exit to both the
-// Sessions surface and Agent reconciliation. Reconciliation is fail-closed, and Agent completes
-// ONLY on the design contract's compatible process exit: a failed event projection refuses, nonzero
-// exit before a terminal event is failure, zero exit without a terminal event is
-// refused/incomplete, malformed events remain refused, contradictory turn.completed plus nonzero
-// process exit is refused, turn.completed with the pane still running stays ACTIVE awaiting that
-// exit, and turn.completed with an absent or unobserved process REFUSES because no exit was
-// established. A terminal provider event alone never paints Agent complete — that would fabricate a
-// completed obligation from incomplete evidence. The ordered desired facts derive from
-// roadmap_attempt_workflow_segment_kinds; only non-pending evidence projections enter the observed
-// fact forest, so Pending in the row means an absent observation rather than a fabricated pending
-// receipt. The two forests reconcile through gunbc.workflow_reconcile, making observed count,
-// remaining work, and overall convergence fold results rather than another hand-authored status.
-// Verification, publication, review, and goal audit remain pending until their own authoritative
-// receipts exist; provider completion cannot fabricate them.
-
-// review 44094. This consumer used to ask a Bool of the receipt text and give ONE message to two
-// different states: a receipt that records a refusal, and a document this reader cannot decode at
-// all. They have different remedies — read the refusal's own reason versus find out who wrote a
-// foreign document at the attempt path — so each gets its own located arm, decoded through the
-// emitter's own rows rather than re-spelled here.
-
 fn receipt_records_admission(receipt: String) -> Bool {
   match dispatch_environment_receipt_decode(receipt: receipt) {
     ReceiptDecoded { status } =>
@@ -321,13 +286,6 @@ fn admission_receipt_refusal(receipt: String) -> ProviderExecutionState {
   }
 }
 
-// FORCED OUTCOME: what the process evidence forces when the row has not
-// completed — the exit/absent/unobserved refusals that do not depend on which
-// open state the row is in (NotStarted and Working are forced identically).
-// std's Optional carrier applied to this coproduct's inhabitance (A3/A6 house
-// shape): Running forces nothing (none); the other three evidence variants
-// force their refusal. The consumer folds over the carrier (Present/none)
-// instead of re-listing the evidence variants per state class.
 fn provider_execution_process_forced_outcome(process: WorkerProcessEvidence) -> ProviderExecutionState? {
   match process {
     WorkerProcessRunning { command: _ } => none
@@ -495,19 +453,6 @@ fn workflow_provider_from_observed(
   }
 }
 
-// A SESSION THAT STILL STANDS HAS NOT ENDED, so its worker's exit is not the provider's terminal evidence.
-// A round the front could not serve (turn.request_pending) or an unexplained engine refusal awaiting its
-// resume (turn.recovery_needed) makes the worker take its refusal exit, by design: the session stands and the
-// belt re-delivers or resumes it. Read through provider_execution_reconcile_process alone, that non-zero exit
-// over a non-terminal stream became ProviderFailed, which is terminal, so capture was owed on a session the
-// continuation was about to re-deliver (and while the reader refused turn.request_pending, the whole stream
-// refused instead, which hid it). Whether a session stands is the evidence's session_recovery: the
-// continuation's own read of the RAW event stream (gunbc.roadmap.roadmap_belt_actuate belt_prior_attempt_recovery),
-// never a re-reading of provider_events. provider_events is the bounded jq projection, which keeps only each
-// lifecycle line's type, so the recovery fold over it refused every turn.request_pending as malformed and a
-// re-delivered round that completed never owed its capture while the continuation waited for that capture.
-// Standing keeps the provider open, a completed round clears it and the exit reconciles as before, and a
-// malformed or unreadable record refuses rather than guessing either way.
 fn provider_execution_with_session_standing(
   parsed: ProviderExecutionState,
   recovery: SessionRecovery,
@@ -526,8 +471,6 @@ fn provider_execution_with_session_standing(
   }
 }
 
-// A standing session reads as still running unless its own stream already says something stronger: a
-// turn.failed or provider error stays failed, and a refused stream stays refused.
 fn provider_session_standing(parsed: ProviderExecutionState, activity: String) -> ProviderExecutionState {
   match provider_execution_terminality(state: parsed) {
     TerminalityNotStarted => ProviderRunning { activity: activity }
@@ -593,40 +536,6 @@ fn provider_workflow_segment(
   }
 }
 
-// Verify moves on ITS OWN receipt and on nothing else. The lamp used to be hardcoded pending, which
-// was honest while no producer existed but stopped being honest the moment one did. What it must
-// never become is a projection of the Agent obligation: a provider that completed has produced a
-// diff, not a verified one, and painting Verify from provider completion would fabricate the very
-// fact the receipt exists to establish. So the receipt's ABSENCE is still pending — the same answer
-// as before — and only a decodable receipt moves the lamp. The three verdicts land on three
-// different segment states because they mean three different things to whoever reads the row: a
-// pass satisfies the obligation, a failure is the subject's problem, and a refusal is the mechanism
-// declining to answer, which is not a red and must not be shown as one. An undecodable document is
-// refused rather than ignored, because a receipt this reader cannot decode at the attempt's own
-// path is a fact about that attempt, not an absence.
-
-// THIS ARM WAS A CONSTANT, AND THAT IS THE DEFECT IT REPLACES. It returned WorkflowSegmentPending
-// with a fixed sentence no matter what had happened, so a row whose branch was published at exactly
-// the head under judgment looked identical to one nobody had pushed. A constant cannot be wrong
-// about a particular attempt because it is not about any attempt - which also means it can never
-// become right.\n\nAND THE FIRST REPLACEMENT WAS STILL WRONG, IN A WAY WORTH RECORDING BECAUSE IT
-// IS THE HARDER DEFECT. It decoded the receipt found at the attempt's path and mapped a bound
-// outcome straight to Complete, comparing nothing. A receipt is a document about a subject; finding
-// one at a path establishes that somebody wrote it there, not that it answers THIS row's question.
-// So the projection had reintroduced the branch lookup this whole lane exists to remove, with a
-// file location standing in for the branch name.\n\nSO THE PROJECTION NOW HOLDS AN EXPECTED SUBJECT
-// AND publication_evidence_for DECIDES. Four cases, and only one of them is evidence: absent,
-// unreadable, about another subject, or about this one. A readable receipt about another subject is
-// the case that matters, because it is the one that looks entirely healthy.\n\nAND THE SUBJECT
-// ITSELF CAN BE MISSING, which is a fifth state and not a sixth phrasing of pending. The head is
-// read from the attempt's worktree and that read can fail; with no head there is no subject,
-// nothing to compare against, and the honest answer is a refusal that names what could not be read
-// - never a pending that a reader would take for `not published yet`.\n\nTHE EIGHT OUTCOMES LAND ON
-// FOUR STATES AND THE MAPPING IS EXHAUSTIVE OVER THE COPRODUCT, not over strings. An earlier cut
-// matched outcome keys with a trailing else, so a ninth outcome would have silently become Refused
-// and nothing would have failed to compile. Matching the variants means adding one forces this
-// function to decide what it means.
-
 fn publication_outcome_segment_state(
   outcome: PublicationReceiptOutcome,
 ) -> WorkflowSegmentState {
@@ -642,7 +551,6 @@ fn publication_outcome_segment_state(
   }
 }
 
-// THE HEAD IN THE BOUND SENTENCE COMES FROM THE SUBJECT, NOT FROM THE OUTCOME. ReceiptBound carries no head of its own - see roadmap_publish's receipt_bound_carries_no_head_note - because the head it offers is the subject's expected_head by the meaning of the variant. So this projection takes that head as a parameter and renders the one copy that exists, which is why the sentence cannot disagree with the judgment it describes.
 fn publication_outcome_segment_detail(
   outcome: PublicationReceiptOutcome,
   expected_head: CommitSha,
@@ -762,13 +670,6 @@ fn publication_segment(
   }
 }
 
-// THE SUBMISSION SEGMENT RENDERS THE HANDOFF LIFECYCLE (gunbc.roadmap.roadmap_submission), derived
-// fresh from the same receipts the belt's passes act on: the capture record (does a submission bind
-// this head), the verification receipt (did the captured candidate pass), and the publication
-// receipt (is the obligation discharged). Ready, verified, owed, blocked and published stay
-// distinct because the fold keeps them distinct; a restart changes nothing because nothing here is
-// remembered. The two standings below are projections of evidence this module already reads for its
-// own segments -- they decide over those judgments, never over the raw bytes a second time.
 fn handoff_verification_standing(
   verification_subject: VerificationSubjectObservation,
   verification_source: VerificationReceiptFileSource,
@@ -784,6 +685,7 @@ fn handoff_verification_standing(
         VerificationFileAbsent => VerificationOutstanding
         VerificationFileUnreadable { reason } =>
           VerificationStandingRefused { reason: reason }
+        VerificationFileLegacyShape { shape_key: _, reason: _ } => VerificationOutstanding
         VerificationFileDecoded { evidence } =>
           match evidence {
             VerificationEvidenceForSubject { receipt } =>
@@ -801,7 +703,7 @@ fn handoff_verification_standing(
                   field as String, " should be ", expected, " and the receipt records ", found,
                 ], ""),
               }
-            VerificationEvidenceLegacyAttemptLevel { verdict_key: _ } => VerificationOutstanding
+            VerificationEvidenceLegacyAttemptLevel { record: _ } => VerificationOutstanding
             VerificationEvidenceUnreadable { reason } =>
               VerificationStandingRefused { reason: reason }
             VerificationEvidenceV1LegacyExactHead { legacy: _ } =>
@@ -881,10 +783,6 @@ fn submission_segment(
   }
 }
 
-// THE ATTEMPT'S HANDOFF STATE, DERIVED ONCE from the evidence the progress fold already holds. The
-// submission segment paints it and the progress row carries it, so the consumer that returns an
-// attempt's result to its requester (gunbc.roadmap.roadmap_result_returned) reads the same state
-// the row shows and cannot classify an attempt the row classifies otherwise.
 fn workflow_attempt_handoff_state(
   provider: ProviderExecutionState,
   evidence: WorkflowAttemptEvidence,
@@ -912,8 +810,6 @@ fn workflow_attempt_handoff_state(
   )
 }
 
-// The submission standing once the integration receipt is readable (absent or for this head):
-// hoisted out of submission_segment so its integration match can name every arm.
 fn submission_segment_from_handoff(
   provider: ProviderExecutionState,
   evidence: WorkflowAttemptEvidence,
@@ -1034,6 +930,16 @@ fn verification_evidence_segment(
           reason,
         ], ""),
       }
+    VerificationFileLegacyShape { shape_key, reason: _ } =>
+      WorkflowSegment {
+        kind: VerificationWorkflowSegment,
+        state: WorkflowSegmentPending,
+        detail: join([
+          "a verification receipt exists for this attempt's head in a legacy shape (",
+          shape_key,
+          ") that carries no executed population, so it settles nothing: the belt re-establishes it by running the declared validation at this head",
+        ], ""),
+      }
     VerificationFileDecoded { evidence: decoded } =>
       match decoded {
         VerificationEvidenceForSubject { receipt } =>
@@ -1050,7 +956,9 @@ fn verification_evidence_segment(
             },
             detail: join([
               validation_verdict_detail(verdict: receipt.verdict),
-              " (",
+              " [",
+              executed_population_text(population: receipt.executed),
+              "] (",
               receipt.subject.branch as String,
               " at ",
               receipt.subject.head_sha as String,
@@ -1066,14 +974,16 @@ fn verification_evidence_segment(
               field as String, " should be ", expected, " and the receipt records ", found,
             ], ""),
           }
-        VerificationEvidenceLegacyAttemptLevel { verdict_key } =>
+        VerificationEvidenceLegacyAttemptLevel { record } =>
           WorkflowSegment {
             kind: VerificationWorkflowSegment,
             state: WorkflowSegmentPending,
             detail: join([
               legacy_validation_receipt_detail,
               " (verdict key: ",
-              verdict_key,
+              legacy_attempt_record_key(record: record),
+              "; ",
+              legacy_attempt_record_detail(record: record),
               ")",
             ], ""),
           }
@@ -1288,10 +1198,6 @@ fn workflow_segment_from_standing_evidence(
   }
 }
 
-// THE REVIEW SEGMENT IS THE REVIEW FUNCTION'S REPORT (gunbc.roadmap.roadmap_review_function
-// review_aggregate over the plan and the belt's observations); this module does not fold criteria
-// itself. Before the head is verified it says so: the review pass spawns no reviewer for an
-// unverified head.
 fn review_segment(
   verification: WorkflowSegment,
   review: ReviewReport,
@@ -1312,8 +1218,6 @@ fn review_segment(
   }
 }
 
-// THE GOAL AUDIT SEGMENT IS THE AUDITOR'S ONE VERDICT, read through the same reconciliation as the
-// review (a roster of one), and pending on verification before that, as the review is.
 fn goal_audit_segment(
   verification: WorkflowSegment,
   goal_audit: List<CriterionReviewEvidence>,
@@ -1469,11 +1373,6 @@ fn workflow_attempt_reconciliation(
   )
 }
 
-// THE ROUND LEDGER IS READ ONLY FROM A STREAM THAT CAPTURED ROUNDS. An attempt that predates
-// modeled admission predates round capture as well, an attempt whose standing could not be read
-// cannot say which it is, and a stream that could not be read records nothing: all three are rounds
-// this instrumentation did not observe, each said with its own reason, never a stream that holds no
-// round (which is what a new attempt's readable, empty stream is).
 fn workflow_attempt_round_ledger(evidence: WorkflowAttemptEvidence) -> HarnessRoundLedger {
   match evidence.modeled_state {
     WorkflowModeledStateAbsent =>
@@ -1523,11 +1422,6 @@ fn workflow_attempt_progress(
   }
 }
 
-// The wire carries the BOUNDED detail (operator ruling 2026-09-20): the client paints seg.detail
-// verbatim into the obligation ledger, and an enumerated payload — the verification oracle's
-// source dump, the per-criterion review clauses — belongs behind the receipt pointer, not inline
-// in a status row. workflow_segment_detail_bounded is the one bound the server ledger, this wire,
-// and the presentation seam's located reason all consume, so the realizations cannot drift.
 fn workflow_segment_json_value(segment: WorkflowSegment) -> JsonValue {
   json_object(members: [
     json_kv(
@@ -1550,7 +1444,6 @@ fn workflow_segment_json_value(segment: WorkflowSegment) -> JsonValue {
   ])
 }
 
-// Split so a composing consumer can EXTEND the attempt object without re-stating these members or pattern-matching the built JsonValue back open: the belt appends the decided presentation ('activity', from gunbc.roadmap.roadmap_presentation) to this same object, and progress cannot import presentation without a cycle — the member list is the composition seam.
 fn workflow_attempt_progress_json_members(
   progress: WorkflowAttemptProgress,
 ) -> List<JsonKeyValue> {
@@ -1629,15 +1522,3 @@ fn workflow_attempt_progress_json_value(
     progress: progress,
   ))
 }
-
-data nfr_reason_verification_producer_absent: String = "NOT terminal-state absorption, which is why this row carries its own reason rather than the shared provider one it first landed under: verification_segment has no terminal arm to absorb into, because Verify has no authoritative receipt producer yet. Every arm — including ProviderCompleted — answers WorkflowSegmentPending, so the match selects only the operator-facing detail string and decides no behaviour. Enumerating the remaining provider variants would clone a Pending arm per variant. The Pending-on-agent-success arm is the deliberate gunbc.design_argument::fail_closed refusal to fabricate a verification fact from provider evidence, and it is load-bearing until the producer exists."
-
-data nfr_dissolve_verification_producer_absent: DissolutionCondition = unbound_dissolution(description: "the Verify receipt producer lands: the WorkItemExecutionContract's ModeledValidationCommand runs in the attempt worktree against one immutable candidate revision and persists a receipt, at which point this function folds over that receipt instead of over provider state, its arms carry distinct WorkflowSegmentStates, and the row deletes. It does NOT dissolve on the derived-terminality projection that clears its four siblings — a terminality partition over ProviderExecutionState leaves every arm answering Pending.")
-
-data non_fold_residue_frontier: List<FrontierRow> = [
-  FrontierRow {
-      subject: PathSubject { path: "verification_segment" },
-      reason: nfr_reason_verification_producer_absent,
-      dissolution: nfr_dissolve_verification_producer_absent,
-    },
-]

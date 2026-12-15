@@ -26,7 +26,7 @@ use crate::v1_std_core::TokenShape::{
 };
 pub use crate::v1_std_core::{
     file_has_no_lexemes, make_file_span, render_span_location, render_span_location_of,
-    NewlineIndex, Token, TokenShape,
+    ModuleTokens, NewlineIndex, Token, TokenShape,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -87,6 +87,7 @@ pub enum ScanStep {
 pub struct V1LexArtifact {
     pub tokens: Rc<Vec<Rc<Token>>>,
     pub annotations: Rc<Vec<Rc<UnboundAnnotationCapture>>>,
+    pub source_chars: Rc<Vec<i64>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -254,8 +255,8 @@ pub fn source_scan_to_eol(mut __tco_loop_source: Rc<SourceRef>, mut __tco_loop_s
 
 pub fn is_trivia_shape(shape: TokenShape) -> bool {
     match shape.clone() {
-        TokenShape::ShNewline => true,
-        TokenShape::ShEof => true,
+        crate::v1_std_core::TokenShape::ShNewline => true,
+        crate::v1_std_core::TokenShape::ShEof => true,
         _ => false,
     }
 }
@@ -311,6 +312,7 @@ pub fn tokenize_artifact(
     env: Rc<ParseEnvironment>,
 ) -> Rc<V1LexArtifact> {
     {
+        let _ = v1_rt::record_host_text_chars_conversion();
         let c = Rc::new(source.clone().chars().map(|c| c as i64).collect::<Vec<_>>());
         let src = Rc::new(SourceRef {
             file: file.clone(),
@@ -342,8 +344,27 @@ pub fn tokenize_artifact(
                 make_token("".to_string(), eof_span, TokenShape::ShEof),
             ),
             annotations: final_state.annotations.clone(),
+            source_chars: src.source_chars.clone(),
         })
     }
+}
+
+pub fn module_tokens(artifact: Rc<V1LexArtifact>) -> Rc<ModuleTokens> {
+    Rc::new(ModuleTokens {
+        tokens: artifact.tokens.clone(),
+        first_comment_at: match artifact.annotations.clone().first().cloned() {
+            Some(capture) => Some(capture.origin.clone()),
+            std::option::Option::None => std::option::Option::None,
+        },
+    })
+}
+
+pub fn tokenize_module(
+    source: String,
+    file: String,
+    env: Rc<ParseEnvironment>,
+) -> Rc<ModuleTokens> {
+    module_tokens(tokenize_artifact(source, file, env))
 }
 
 pub fn tokenize(source: String, file: String, env: Rc<ParseEnvironment>) -> Rc<Vec<Rc<Token>>> {
@@ -619,7 +640,7 @@ pub fn tokenize_loop(
                     match (*scan_next_token(source.clone(), s.clone(), ch.clone(), env.clone()))
                         .clone()
                     {
-                        ScanStep::ScannedAnnotation {
+                        crate::v1_compiler_tokenize::ScanStep::ScannedAnnotation {
                             pos: next_pos,
                             capture,
                             interp_depth: depth,
@@ -642,7 +663,10 @@ pub fn tokenize_loop(
                             __tco_loop_env = __tco_5;
                             continue;
                         }
-                        ScanStep::ScannedToken { result: result, .. } => {
+                        crate::v1_compiler_tokenize::ScanStep::ScannedToken {
+                            result: result,
+                            ..
+                        } => {
                             let __tco_0 = source;
                             let __tco_1 = v1_rt::rc_list_push(tokens, result.token.clone());
                             let __tco_2 = annotations;
@@ -1069,10 +1093,11 @@ pub fn make_processed_string_token(
     accepted_shape: TokenShape,
 ) -> Rc<Token> {
     match (*process_escapes(content.clone())).clone() {
-        EscapeProcessResult::EscapesProcessed {
-            text: processed, ..
+        crate::v1_compiler_tokenize::EscapeProcessResult::EscapesProcessed {
+            text: processed,
+            ..
         } => make_token(processed.clone(), span.clone(), accepted_shape),
-        EscapeProcessResult::EscapeProcessingRefused => make_token(
+        crate::v1_compiler_tokenize::EscapeProcessResult::EscapeProcessingRefused => make_token(
             v1_rt::chars_to_string(&content, 0, (content.clone().len() as i64)),
             span.clone(),
             TokenShape::ShUnknown,
@@ -1086,8 +1111,10 @@ pub fn scan_string(source: Rc<SourceRef>, pos: Rc<TokPos>) -> Rc<ScanResult> {
         let body_start = v1_rt::int_add(pos.pos.clone(), 1);
         let result = scan_string_body(source.clone(), body_start, Rc::new(vec![]));
         match (*result.clone()).clone() {
-            StringScanResult::ClosedString {
-                content, end_pos, ..
+            crate::v1_compiler_tokenize::StringScanResult::ClosedString {
+                content,
+                end_pos,
+                ..
             } => {
                 let token = make_processed_string_token(
                     content.clone(),
@@ -1104,8 +1131,10 @@ pub fn scan_string(source: Rc<SourceRef>, pos: Rc<TokPos>) -> Rc<ScanResult> {
                     interp_depth: pos.interp_depth.clone(),
                 })
             }
-            StringScanResult::InterpolationStart {
-                content, end_pos, ..
+            crate::v1_compiler_tokenize::StringScanResult::InterpolationStart {
+                content,
+                end_pos,
+                ..
             } => {
                 let token = make_processed_string_token(
                     content.clone(),
@@ -1122,8 +1151,10 @@ pub fn scan_string(source: Rc<SourceRef>, pos: Rc<TokPos>) -> Rc<ScanResult> {
                     interp_depth: Rc::new(v1_rt::append(pos.interp_depth.clone(), 0)),
                 })
             }
-            StringScanResult::UnterminatedString {
-                content, end_pos, ..
+            crate::v1_compiler_tokenize::StringScanResult::UnterminatedString {
+                content,
+                end_pos,
+                ..
             } => {
                 let token = make_processed_string_token(
                     content.clone(),
@@ -1148,8 +1179,10 @@ pub fn scan_str_cont(source: Rc<SourceRef>, pos: Rc<TokPos>, span_start: i64) ->
     {
         let result = scan_string_body(source.clone(), pos.pos.clone(), Rc::new(vec![]));
         match (*result.clone()).clone() {
-            StringScanResult::ClosedString {
-                content, end_pos, ..
+            crate::v1_compiler_tokenize::StringScanResult::ClosedString {
+                content,
+                end_pos,
+                ..
             } => {
                 let token = make_processed_string_token(
                     content.clone(),
@@ -1166,8 +1199,10 @@ pub fn scan_str_cont(source: Rc<SourceRef>, pos: Rc<TokPos>, span_start: i64) ->
                     interp_depth: pos.interp_depth.clone(),
                 })
             }
-            StringScanResult::InterpolationStart {
-                content, end_pos, ..
+            crate::v1_compiler_tokenize::StringScanResult::InterpolationStart {
+                content,
+                end_pos,
+                ..
             } => {
                 let token = make_processed_string_token(
                     content.clone(),
@@ -1184,8 +1219,10 @@ pub fn scan_str_cont(source: Rc<SourceRef>, pos: Rc<TokPos>, span_start: i64) ->
                     interp_depth: Rc::new(v1_rt::append(pos.interp_depth.clone(), 0)),
                 })
             }
-            StringScanResult::UnterminatedString {
-                content, end_pos, ..
+            crate::v1_compiler_tokenize::StringScanResult::UnterminatedString {
+                content,
+                end_pos,
+                ..
             } => {
                 let token = make_processed_string_token(
                     content.clone(),

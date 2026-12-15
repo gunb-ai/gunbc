@@ -8,41 +8,6 @@ import std.list { first_duplicate_by_key }
 import std.observation { AttemptOccurrenceId }
 import std.algebra { empty_map, map_insert, map_lookup }
 
-// A CONCURRENT COHORT IS N SEATS SHOWN TO HAVE BEEN ACTIVE AT ONCE, NOT N RUNS THAT HAPPENED NEARBY.
-//
-// A capacity claim at population N -- N build seats on one host, N serving clients on one replica --
-// is a claim about N units of work contending for the same machine at the same time. Running the
-// work N times is REPEATABILITY sampling, a different question with a different carrier (the runner
-// qualification's SamplingPolicy); a cohort answers the contention question, and only a cohort does.
-// So this module seals a cohort from its readings or refuses, typed, naming the seat and the law:
-//
-//   ROSTER      the population is a declared roster, every roster seat read exactly once, no seat
-//               read that the roster does not name.
-//   BARRIER     every seat was ready before the barrier released, and none started before it, so no
-//               seat's work began while the others were still being prepared.
-//   OVERLAP     all N seats were active at one instant. On a line, N closed windows share a point
-//               exactly when the latest start is at or before the earliest end, so the overlap is
-//               read as that window in one pass, never as a pairwise count.
-//   WINDOWS     every seat's window is ordered, and lies inside the host's observation window, so
-//               host-level readings taken over that window cover every seat's work.
-//   SETTLED     every seat reached a settlement. A seat that failed is SETTLED -- its failure is data
-//               for whoever assesses the cohort; a seat whose outcome was never read is not.
-//
-// INSTANTS ARE std.measure ObservationInstant, which carries its clock domain, and every comparison
-// goes through compare_instants: two instants from different clocks are INCOMPARABLE, a typed refusal
-// here, never an order read off two numbers that do not share an origin.
-//
-// A SEALED COHORT IS NOT A std.observation RecordedObservation, deliberately. A recorded observation is
-// ONE producer's occurrence -- a sequence number, an occurrence id, a parent. A cohort is a verdict
-// JOINED across many occurrences, so each seat reading and the host window cite the AttemptOccurrenceId they
-// were read from, and the cohort carries those citations rather than claiming to be an occurrence of
-// its own.
-//
-// The seat identity is the caller's (K, keyed by seat_key), so a build-seat cohort and a
-// serving-client cohort share this module and nothing domain-specific lives in it.
-
-// A READING MAY BE UNSETTLED; A SEALED WINDOW MAY NOT. The settled outcome is its own type, so a sealed
-// cohort cannot carry an unsettled seat and no consumer re-checks for one.
 type SeatSettled
   = SeatSucceeded
   | SeatFailed { cause: NonEmptyStr }
@@ -106,8 +71,6 @@ type CohortSeal<K>
   = CohortSealed { cohort: SealedCohortObservation<K> }
   | CohortRefused { refusal: CohortRefusal<K> }
 
-// ── ordering ──────────────────────────────────────────────────────────────────────────────────
-
 fn instants_comparable(a: ObservationInstant, b: ObservationInstant) -> Bool {
   match compare_instants(a: a, b: b) {
     InstantIncomparable { left: _, right: _ } => false
@@ -125,8 +88,6 @@ fn instant_le(a: ObservationInstant, b: ObservationInstant) -> Bool {
     InstantIncomparable { left: _, right: _ } => false
   }
 }
-
-// ── the per-seat laws ─────────────────────────────────────────────────────────────────────────
 
 type SeatCheck<K>
   = SeatHolds { window: CohortSeatWindow<K> }
@@ -163,8 +124,6 @@ fn check_seat<K>(
   }
 }
 
-// ── the roster join ───────────────────────────────────────────────────────────────────────────
-
 type RosterJoin<K>
   = RosterJoined
   | RosterJoinRefused { refusal: CohortRefusal<K> }
@@ -177,8 +136,6 @@ fn keyed(keys: Map<String, Bool>, k: String) -> Bool {
   match map_lookup(m: keys, key: k) { Present { value: _ } => true Absent => false }
 }
 
-// ONE PASS OVER THE READINGS catches a seat read twice and a seat the roster does not name; one pass
-// over the roster then catches a roster seat nobody read. Each carries the first refusal forward.
 type SeatScan<K>
   = SeatScanning { seen: Map<String, Bool> }
   | SeatScanRefused { refusal: CohortRefusal<K> }
@@ -209,14 +166,10 @@ fn join_roster<K>(roster: List<K>, seats: List<CohortSeatReading<K>>, seat_key: 
   }
 }
 
-// ── sealing ───────────────────────────────────────────────────────────────────────────────────
-
 type WindowScan<K>
   = WindowsHold { windows_reversed: List<CohortSeatWindow<K>> }
   | WindowsRefused { refusal: CohortRefusal<K> }
 
-// The seat whose window starts last and the seat whose window ends first, found in the one pass. The
-// scan begins with no seat rather than with a first element picked out of the list.
 type OverlapScan<K>
   = NoSeatScanned
   | Overlapping { last_to_start: CohortSeatWindow<K>, first_to_end: CohortSeatWindow<K> }
@@ -288,8 +241,6 @@ fn seal_cohort<K>(reading: CohortReading<K>, seat_key: fn(K) -> String) -> Cohor
     }
   }
 }
-
-// ── wire ──────────────────────────────────────────────────────────────────────────────────────
 
 fn cohort_refusal_wire<K>(r: CohortRefusal<K>, seat_key: fn(K) -> String) -> String {
   match r {

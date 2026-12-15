@@ -1,0 +1,692 @@
+module v2.compiler.data_initializer_projection
+
+import std.algebra { Cons, Empty, fold_list, length, list_append, list_snoc_item, map_lookup }
+import std.occurrence_identity { OccurrenceId, OccurrenceMinted, OccurrenceProjected, OccurrencePending, OccurrenceSynthetic }
+import std.optional { Absent, Optional, Present, optional_absent, optional_present }
+import std.types { List }
+import v2.cli.repository_layout { repository_path_of_module_file, repository_storage_layout }
+import v2.compiler.infer {
+  infer_coproduct_path_of_variant_arm,
+  inferred_facts_grounding_derived
+}
+import v2.compiler.inferred_tree { ConstructTypeAbsentCause, InferredTree, NotDerivedSite }
+import v2.compiler.lexical_scope { ModuleRootBinding, module_root_declaration_bindings }
+import v2.compiler.resolve {
+  BoundAdmittedKernelName,
+  BoundByExpectedType,
+  BoundByGeneratedReference,
+  BoundByGrammarTokenClass,
+  BoundByLanguageModelMint,
+  BoundByLexicalBinder,
+  BoundCollectionRosterRung,
+  BoundToDeclaration,
+  BoundToParameter,
+  BoundToTypeParameter,
+  OccurrenceResolution,
+  ResolvedReferenceIdentity,
+  ResolvedToDeclaration,
+  ResolvedToKernelSymbol,
+  ResolvedTree
+}
+import v2.compiler.source_authority { ModuleFileDerived, ModuleNameUnderivable, module_file }
+import v2.std.data_initializer_identity {
+  DataInitializerProjectionRow,
+  ProjectionRowAdmitted,
+  ProjectionRowKindNotDataItem,
+  ProjectionRowKindUnrecognized,
+  data_initializer_projection_structural_admit
+}
+import v2.std.decl_index { DataItem, DeclFact, FnItem, ItemKind, OtherItem, ServiceItem, TypeItem }
+import v2.std.node {
+  ArrowBodyEdge,
+  Atom,
+  Authored,
+  ComputationNode,
+  ConstantMemberEdge,
+  Edge,
+  Node,
+  NotADeclaration,
+  OccurrenceSynthetic,
+  Symbol,
+  TypeNode,
+  edge_is_core,
+  node_equal_ignoring_provenance,
+  node_same_occurrence,
+  symbol_intern_lexeme
+}
+import v2.std.node_query {
+  ConstructTagAuthored,
+  ConstructTagElided,
+  NamedChildAmbiguous,
+  NamedChildFound,
+  NamedChildMissing,
+  NotAConstruct,
+  construct_field_edges,
+  construct_tag_reading,
+  core_child_lookup
+}
+import v2.std.qualified_name {
+  QualifiedName,
+  declaration_reference_path_optional,
+  qualified_name_last_segment,
+  qualified_name_snoc
+}
+import v2.std.symbol_index {
+  RecordTypePayload,
+  VariantArmPayload,
+  symbol_index_declared_payload_at,
+  symbol_index_lookup
+}
+import v2.std.text { String }
+
+type ResolvedInitializerProjections sole_constructor {
+  module: String
+  read_at: String
+  rows: List<DeclFact>
+}
+
+fn resolved_initializer_projection_rows(projections: ResolvedInitializerProjections) -> List<DeclFact> {
+  projections.rows
+}
+
+fn resolved_initializer_projection_module(projections: ResolvedInitializerProjections) -> String {
+  projections.module
+}
+
+fn resolved_initializer_projection_read_at(projections: ResolvedInitializerProjections) -> String {
+  projections.read_at
+}
+
+type DataInitializerProjectionProvenance
+  = ProjectionProvenanceAdmitted { fact: DeclFact }
+  | ProjectionProvenanceNotProduced { qualified_name: String, subject: String }
+  | ProjectionProvenanceStructurallyRefused { refusal: DataInitializerProjectionRow }
+
+fn resolved_initializer_projection_provenance_admit(
+  projections: ResolvedInitializerProjections,
+  candidate: DeclFact
+) -> DataInitializerProjectionProvenance {
+  match data_initializer_projection_structural_admit(fact: candidate) {
+    ProjectionRowKindNotDataItem { qualified_name: qualified_name, item: item } =>
+      ProjectionProvenanceStructurallyRefused {
+        refusal: ProjectionRowKindNotDataItem { qualified_name: qualified_name, item: item }
+      }
+    ProjectionRowKindUnrecognized { qualified_name: qualified_name, projection_kind: projection_kind } =>
+      ProjectionProvenanceStructurallyRefused {
+        refusal: ProjectionRowKindUnrecognized {
+          qualified_name: qualified_name,
+          projection_kind: projection_kind
+        }
+      }
+    ProjectionRowAdmitted { fact: fact } =>
+      if dip_rows_write(rows: projections.rows, candidate: fact) {
+        ProjectionProvenanceAdmitted { fact: fact }
+      } else {
+        ProjectionProvenanceNotProduced {
+          qualified_name: fact.qualified_name,
+          subject: projections.module
+        }
+      }
+  }
+}
+
+fn dip_rows_write(rows: List<DeclFact>, candidate: DeclFact) -> Bool {
+  fold_list(
+    xs: rows,
+    empty: false,
+    cons: fn(acc, row) {
+      if acc {
+        true
+      } else {
+        dip_row_is_the_written_one(row: row, candidate: candidate)
+      }
+    }
+  )
+}
+
+fn dip_row_is_the_written_one(row: DeclFact, candidate: DeclFact) -> Bool {
+  row.qualified_name == candidate.qualified_name
+    && row.name == candidate.name
+    && row.rel_path == candidate.rel_path
+    && dip_item_kinds_agree(left: row.kind, right: candidate.kind)
+    && node_equal_ignoring_provenance(a: row.node, b: candidate.node)
+}
+
+fn dip_item_kinds_agree(left: ItemKind, right: ItemKind) -> Bool {
+  match left {
+    DataItem => match right {
+      DataItem => true
+      FnItem => false
+      TypeItem => false
+      ServiceItem => false
+      OtherItem => false
+    }
+    FnItem => match right {
+      DataItem => false
+      FnItem => true
+      TypeItem => false
+      ServiceItem => false
+      OtherItem => false
+    }
+    TypeItem => match right {
+      DataItem => false
+      FnItem => false
+      TypeItem => true
+      ServiceItem => false
+      OtherItem => false
+    }
+    ServiceItem => match right {
+      DataItem => false
+      FnItem => false
+      TypeItem => false
+      ServiceItem => true
+      OtherItem => false
+    }
+    OtherItem => match right {
+      DataItem => false
+      FnItem => false
+      TypeItem => false
+      ServiceItem => false
+      OtherItem => true
+    }
+  }
+}
+
+type ResolvedInitializerProjectionRefusal
+  = ProjectionCheckedTreeNotOfThisResolution { subject: String }
+  | ProjectionSubjectCarriesNoDeclarations { subject: String }
+  | ProjectionMemberAbsentFromIndex { qualified_name: String }
+  | ProjectionMemberTypeUnresolved {
+      qualified_name: String,
+      site: Optional<NotDerivedSite>,
+      cause: Optional<ConstructTypeAbsentCause>
+    }
+  | ProjectionSubjectReadKeyUnderivable { subject: String, cause: String }
+
+type ResolvedInitializerProjectionOutcome
+  = ResolvedInitializerProjectionsProduced { projections: ResolvedInitializerProjections }
+  | ResolvedInitializerProjectionsRefused { refusal: ResolvedInitializerProjectionRefusal }
+
+fn resolved_initializer_projections_of(
+  resolved: ResolvedTree,
+  checked: InferredTree,
+  subject: QualifiedName
+) -> ResolvedInitializerProjectionOutcome {
+  let subject_text = dip_path_text(path: subject)
+  if !node_same_occurrence(a: checked.root, b: resolved.root) {
+    ResolvedInitializerProjectionsRefused {
+      refusal: ProjectionCheckedTreeNotOfThisResolution { subject: subject_text }
+    }
+  } else {
+    match dip_read_key_of(subject_text: subject_text) {
+      DipReadKeyRefused { cause: cause } =>
+        ResolvedInitializerProjectionsRefused {
+          refusal: ProjectionSubjectReadKeyUnderivable { subject: subject_text, cause: cause }
+        }
+      DipReadKeyDerived { read_at: read_at } =>
+        match dip_build_rows(
+          resolved: resolved,
+          checked: checked,
+          subject: subject,
+          subject_text: subject_text,
+          read_at: read_at,
+          bindings: module_root_declaration_bindings(root: resolved.root)
+        ) {
+          DipBuildRefused { refusal: refusal } =>
+            ResolvedInitializerProjectionsRefused { refusal: refusal }
+          DipBuiltRows { rows: rows } =>
+            if length(xs: rows) == 0 {
+              ResolvedInitializerProjectionsRefused {
+                refusal: ProjectionSubjectCarriesNoDeclarations { subject: subject_text }
+              }
+            } else {
+              ResolvedInitializerProjectionsProduced {
+                projections: ResolvedInitializerProjections {
+                  module: subject_text,
+                  read_at: read_at,
+                  rows: rows
+                }
+              }
+            }
+        }
+    }
+  }
+}
+
+type DipReadKey = DipReadKeyDerived { read_at: String } | DipReadKeyRefused { cause: String }
+
+fn dip_read_key_of(subject_text: String) -> DipReadKey {
+  match module_file(layout: repository_storage_layout(), name: subject_text) {
+    ModuleFileDerived { file: file } =>
+      DipReadKeyDerived { read_at: repository_path_of_module_file(file: file) }
+    ModuleNameUnderivable { name: _, cause: cause } => DipReadKeyRefused { cause: cause }
+  }
+}
+
+type DipRowBuild = DipBuiltRows { rows: List<DeclFact> } | DipBuildRefused { refusal: ResolvedInitializerProjectionRefusal }
+
+fn dip_build_rows(
+  resolved: ResolvedTree,
+  checked: InferredTree,
+  subject: QualifiedName,
+  subject_text: String,
+  read_at: String,
+  bindings: List<ModuleRootBinding>
+) -> DipRowBuild {
+  match bindings {
+    Empty => DipBuiltRows { rows: [] }
+    Cons { head: binding, tail: rest } =>
+      if dip_arrow_is_data_constant(arrow: binding.declaration) {
+        let member_path = qualified_name_snoc(qn: subject, segment: binding.name)
+        let qualified_name = concat(subject_text, ".", binding.name as String)
+        match symbol_index_lookup(index: resolved.symbol_index, qualified_path: member_path) {
+          Absent =>
+            DipBuildRefused {
+              refusal: ProjectionMemberAbsentFromIndex { qualified_name: qualified_name }
+            }
+          Present { value: _ } =>
+            match dip_member_grounding(checked: checked, arrow: binding.declaration) {
+              DipMemberGrounded =>
+                match dip_build_rows(
+                  resolved: resolved,
+                  checked: checked,
+                  subject: subject,
+                  subject_text: subject_text,
+                  read_at: read_at,
+                  bindings: rest
+                ) {
+                  DipBuildRefused { refusal: refusal } => DipBuildRefused { refusal: refusal }
+                  DipBuiltRows { rows: rows } =>
+                    DipBuiltRows {
+                      rows: list_snoc_item(
+                        xs: rows,
+                        item: DeclFact {
+                          qualified_name: qualified_name,
+                          name: binding.name as String,
+                          kind: DataItem,
+                          node: dip_projection_node(resolved: resolved, arrow: binding.declaration),
+                          rel_path: read_at
+                        }
+                      )
+                    }
+                }
+              DipMemberNotGrounded { site: site, cause: cause } =>
+                DipBuildRefused {
+                  refusal: ProjectionMemberTypeUnresolved {
+                    qualified_name: qualified_name,
+                    site: site,
+                    cause: cause
+                  }
+                }
+            }
+        }
+      } else {
+        dip_build_rows(
+          resolved: resolved,
+          checked: checked,
+          subject: subject,
+          subject_text: subject_text,
+          read_at: read_at,
+          bindings: rest
+        )
+      }
+  }
+}
+
+type DipMemberGrounding
+  = DipMemberGrounded
+  | DipMemberNotGrounded {
+      site: Optional<NotDerivedSite>,
+      cause: Optional<ConstructTypeAbsentCause>
+    }
+
+fn dip_member_grounding(checked: InferredTree, arrow: Node) -> DipMemberGrounding {
+  match core_child_lookup(root: arrow, marker: ArrowBodyEdge) {
+    NamedChildFound { target: body } =>
+      match checked.facts.lookup(body) {
+        Absent =>
+          DipMemberNotGrounded { site: optional_absent(), cause: optional_absent() }
+        Present { value: facts } =>
+          if inferred_facts_grounding_derived(facts: facts) {
+            DipMemberGrounded
+          } else {
+            match facts.grounding {
+              GroundingNotDerived { node: _, site: site, cause: cause } =>
+                DipMemberNotGrounded { site: optional_present(value: site), cause: cause }
+              GroundingNoValue { node: _ } =>
+                DipMemberNotGrounded { site: optional_absent(), cause: optional_absent() }
+              DerivedGrounding { grounding: _ } => DipMemberGrounded
+            }
+          }
+      }
+    NamedChildMissing => DipMemberGrounded
+    NamedChildAmbiguous => DipMemberGrounded
+  }
+}
+
+type DipInitializer
+  = DipConstruct { tag: Node, fields: List<Edge> }
+  | DipReference { reference: Node }
+  | DipNotAConstructor
+  | DipAbsent
+  | DipBodyAmbiguous
+
+fn dip_initializer(arrow: Node) -> DipInitializer {
+  match core_child_lookup(root: arrow, marker: ArrowBodyEdge) {
+    NamedChildFound { target: body } => dip_classify(node: body)
+    NamedChildMissing => DipAbsent
+    NamedChildAmbiguous => DipBodyAmbiguous
+  }
+}
+
+fn dip_classify(node: Node) -> DipInitializer {
+  match construct_tag_reading(n: node) {
+    ConstructTagAuthored { reference: tag } => DipConstruct { tag: tag, fields: construct_field_edges(n: node) }
+    ConstructTagElided => DipNotAConstructor
+    NotAConstruct =>
+      if dip_reference_is_present(node: node) {
+        DipReference { reference: node }
+      } else {
+        DipNotAConstructor
+      }
+  }
+}
+
+fn dip_reference_is_present(node: Node) -> Bool {
+  match declaration_reference_path_optional(node: node) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+type DipBoundIdentity
+  = DipBoundTo { path: QualifiedName }
+  | DipNotBound
+
+fn dip_bound_path(resolved: ResolvedTree, reference: Node) -> DipBoundIdentity {
+  match dip_minted_occurrence(node: reference) {
+    Absent => DipNotBound
+    Present { value: id } =>
+      match map_lookup(m: resolved.occurrence_resolutions, key: id) {
+        Present { value: record } => dip_binding_path(binding: record.binding)
+        Absent => DipNotBound
+      }
+  }
+}
+
+fn dip_binding_path(binding: OccurrenceResolution) -> DipBoundIdentity {
+  match binding {
+    BoundToDeclaration { identity: identity } => dip_identity_path(identity: identity)
+    BoundAdmittedKernelName { identity: _ } => DipNotBound
+    BoundByExpectedType { identity: _ } => DipNotBound
+    BoundByGeneratedReference { identity: _ } => DipNotBound
+    BoundByGrammarTokenClass { token_class: _ } => DipNotBound
+    BoundByLanguageModelMint { identity: _ } => DipNotBound
+    BoundByLexicalBinder { binding: _ } => DipNotBound
+    BoundCollectionRosterRung { identity: _ } => DipNotBound
+    BoundToParameter { path: _ } => DipNotBound
+    BoundToTypeParameter { canonical: _ } => DipNotBound
+  }
+}
+
+fn dip_identity_path(identity: ResolvedReferenceIdentity) -> DipBoundIdentity {
+  match identity {
+    ResolvedToDeclaration { path: path } => DipBoundTo { path: path }
+    ResolvedToKernelSymbol { symbol: _ } => DipNotBound
+  }
+}
+
+fn dip_minted_occurrence(node: Node) -> Optional<OccurrenceId> {
+  match node.occurrence_id {
+    OccurrenceMinted { id: id } => optional_present(value: id)
+    OccurrenceProjected { id: id, caused_by: _ } => optional_present(value: id)
+    OccurrenceSynthetic => optional_absent()
+    OccurrencePending { caused_by: _ } => optional_absent()
+  }
+}
+
+fn dip_projection_node(resolved: ResolvedTree, arrow: Node) -> Node {
+  match dip_initializer(arrow: arrow) {
+    DipAbsent => dip_projection(kind: ^DataInitializerTypecheckedSubjectAbsentProjection, edges: [])
+    DipBodyAmbiguous => dip_projection(kind: ^DataInitializerConstructorResolutionRefusedProjection, edges: [])
+    DipNotAConstructor => dip_not_variant_value()
+    DipConstruct { tag: tag, fields: fields } =>
+      dip_construct_projection(resolved: resolved, tag: tag, fields: fields)
+    DipReference { reference: reference } => dip_nullary_projection(resolved: resolved, reference: reference)
+  }
+}
+
+fn dip_construct_projection(resolved: ResolvedTree, tag: Node, fields: List<Edge>) -> Node {
+  match dip_bound_path(resolved: resolved, reference: tag) {
+    DipNotBound => dip_projection(kind: ^DataInitializerConstructorResolutionRefusedProjection, edges: [])
+    DipBoundTo { path: path } =>
+      match symbol_index_declared_payload_at(index: resolved.symbol_index, qualified_path: path) {
+        Present { value: VariantArmPayload } =>
+          match infer_coproduct_path_of_variant_arm(index: resolved.symbol_index, arm_path: path) {
+            Absent => dip_projection(kind: ^DataInitializerConstructorResolutionRefusedProjection, edges: [])
+            Present { value: coproduct } =>
+              dip_projection(
+                kind: ^DataInitializerRecordProjection,
+                edges: list_append(
+                  left: [dip_named_edge(label: "constructor_identity", target: dip_constructor_identity(coproduct: coproduct, arm: path))],
+                  right: dip_field_edges(resolved: resolved, fields: fields)
+                )
+              )
+          }
+        Present { value: RecordTypePayload } =>
+          dip_projection(
+            kind: ^DataInitializerPlainRecordProjection,
+            edges: list_append(
+              left: [dip_named_edge(label: "parent_type", target: dip_declaration_identity(path: path))],
+              right: dip_field_edges(resolved: resolved, fields: fields)
+            )
+          )
+        Absent => dip_projection(kind: ^DataInitializerConstructorResolutionRefusedProjection, edges: [])
+      }
+  }
+}
+
+fn dip_nullary_projection(resolved: ResolvedTree, reference: Node) -> Node {
+  match dip_bound_path(resolved: resolved, reference: reference) {
+    DipNotBound => dip_projection(kind: ^DataInitializerConstructorResolutionRefusedProjection, edges: [])
+    DipBoundTo { path: path } =>
+      match symbol_index_declared_payload_at(index: resolved.symbol_index, qualified_path: path) {
+        Present { value: VariantArmPayload } =>
+          match infer_coproduct_path_of_variant_arm(index: resolved.symbol_index, arm_path: path) {
+            Absent => dip_projection(kind: ^DataInitializerConstructorResolutionRefusedProjection, edges: [])
+            Present { value: coproduct } =>
+              dip_projection(
+                kind: ^DataInitializerNullaryProjection,
+                edges: [
+                  dip_named_edge(label: "value_identity", target: dip_resolved_variant_value(coproduct: coproduct, arm: path)),
+                  dip_named_edge(label: "constructor_identity", target: dip_constructor_identity(coproduct: coproduct, arm: path))
+                ]
+              )
+          }
+        Present { value: RecordTypePayload } =>
+          dip_projection(
+            kind: ^DataInitializerPlainRecordProjection,
+            edges: [dip_named_edge(label: "parent_type", target: dip_declaration_identity(path: path))]
+          )
+        Absent => dip_not_variant_value()
+      }
+  }
+}
+
+fn dip_field_edges(resolved: ResolvedTree, fields: List<Edge>) -> List<Edge> {
+  fold_list(
+    xs: fields,
+    empty: [],
+    cons: fn(acc, e) {
+      list_snoc_item(
+        xs: acc,
+        item: Edge {
+          label: e.label,
+          target: dip_value_projection(resolved: resolved, node: e.target),
+          declaration: NotADeclaration
+        }
+      )
+    }
+  )
+}
+
+fn dip_value_projection(resolved: ResolvedTree, node: Node) -> Node {
+  match dip_classify(node: node) {
+    DipConstruct { tag: tag, fields: fields } =>
+      match dip_bound_path(resolved: resolved, reference: tag) {
+        DipNotBound => dip_projection(kind: ^VariantValueResolutionMissingProjection, edges: [])
+        DipBoundTo { path: path } =>
+          match symbol_index_declared_payload_at(index: resolved.symbol_index, qualified_path: path) {
+            Present { value: VariantArmPayload } =>
+              match infer_coproduct_path_of_variant_arm(index: resolved.symbol_index, arm_path: path) {
+                Absent => dip_projection(kind: ^VariantValueResolutionMissingProjection, edges: [])
+                Present { value: coproduct } =>
+                  dip_projection(
+                    kind: ^DataInitializerRecordProjection,
+                    edges: list_append(
+                      left: [dip_named_edge(label: "constructor_identity", target: dip_constructor_identity(coproduct: coproduct, arm: path))],
+                      right: dip_field_edges(resolved: resolved, fields: fields)
+                    )
+                  )
+              }
+            Present { value: RecordTypePayload } =>
+              dip_projection(
+                kind: ^DataInitializerPlainRecordProjection,
+                edges: list_append(
+                  left: [dip_named_edge(label: "parent_type", target: dip_declaration_identity(path: path))],
+                  right: dip_field_edges(resolved: resolved, fields: fields)
+                )
+              )
+            Absent => dip_not_variant_value()
+          }
+      }
+    DipReference { reference: reference } => dip_field_value_reference_projection(resolved: resolved, reference: reference)
+    DipNotAConstructor => dip_not_variant_value()
+    DipAbsent => dip_projection(kind: ^VariantValueResolutionMissingProjection, edges: [])
+    DipBodyAmbiguous => dip_projection(kind: ^VariantValueResolutionMissingProjection, edges: [])
+  }
+}
+
+fn dip_field_value_reference_projection(resolved: ResolvedTree, reference: Node) -> Node {
+  match dip_bound_path(resolved: resolved, reference: reference) {
+    DipNotBound => dip_projection(kind: ^VariantValueResolutionMissingProjection, edges: [])
+    DipBoundTo { path: path } =>
+      match symbol_index_declared_payload_at(index: resolved.symbol_index, qualified_path: path) {
+        Present { value: VariantArmPayload } =>
+          match infer_coproduct_path_of_variant_arm(index: resolved.symbol_index, arm_path: path) {
+            Absent => dip_projection(kind: ^VariantValueResolutionMissingProjection, edges: [])
+            Present { value: coproduct } => dip_resolved_variant_value(coproduct: coproduct, arm: path)
+          }
+        Present { value: RecordTypePayload } =>
+          dip_projection(
+            kind: ^DataInitializerPlainRecordProjection,
+            edges: [dip_named_edge(label: "parent_type", target: dip_declaration_identity(path: path))]
+          )
+        Absent => dip_not_variant_value()
+      }
+  }
+}
+
+fn dip_declaration_identity(path: QualifiedName) -> Node {
+  dip_projection(
+    kind: ^DeclarationIdentityProjection,
+    edges: [dip_atom_edge(label: "qualified_name", text: dip_path_text(path: path))]
+  )
+}
+
+fn dip_variant_identity(coproduct: QualifiedName, arm: QualifiedName) -> Node {
+  dip_projection(
+    kind: ^VariantDeclarationIdentityProjection,
+    edges: [
+      dip_atom_edge(label: "parent_qualified_name", text: dip_path_text(path: coproduct)),
+      dip_atom_edge(label: "variant_name", text: dip_arm_name(arm: arm)),
+      dip_named_edge(label: "parent_type", target: dip_declaration_identity(path: coproduct)),
+      dip_named_edge(label: "arm", target: dip_declaration_identity(path: arm))
+    ]
+  )
+}
+
+fn dip_constructor_identity(coproduct: QualifiedName, arm: QualifiedName) -> Node {
+  dip_projection(
+    kind: ^DataInitializerConstructorIdentityProjection,
+    edges: [
+      dip_named_edge(label: "parent_type", target: dip_declaration_identity(path: coproduct)),
+      dip_named_edge(label: "constructor", target: dip_variant_identity(coproduct: coproduct, arm: arm))
+    ]
+  )
+}
+
+fn dip_resolved_variant_value(coproduct: QualifiedName, arm: QualifiedName) -> Node {
+  dip_projection(
+    kind: ^ResolvedVariantValueProjection,
+    edges: [
+      dip_atom_edge(label: "parent_qualified_name", text: dip_path_text(path: coproduct)),
+      dip_atom_edge(label: "variant_name", text: dip_arm_name(arm: arm)),
+      dip_named_edge(label: "parent_type", target: dip_declaration_identity(path: coproduct)),
+      dip_named_edge(label: "arm", target: dip_declaration_identity(path: arm))
+    ]
+  )
+}
+
+fn dip_not_variant_value() -> Node {
+  dip_projection(kind: ^NotVariantValueProjection, edges: [])
+}
+
+fn dip_projection(kind: Symbol, edges: List<Edge>) -> Node {
+  Node {
+    kind: TypeNode { connective: Atom { identity: kind } },
+    children: edges,
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+fn dip_named_edge(label: String, target: Node) -> Edge {
+  Edge {
+    label: Authored { name: dip_symbol(text: label) },
+    target: target,
+    declaration: NotADeclaration
+  }
+}
+
+fn dip_atom_edge(label: String, text: String) -> Edge {
+  dip_named_edge(label: label, target: dip_atom(text: text))
+}
+
+fn dip_atom(text: String) -> Node {
+  Node {
+    kind: TypeNode { connective: Atom { identity: dip_symbol(text: text) } },
+    children: [],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+fn dip_symbol(text: String) -> Symbol {
+  symbol_intern_lexeme(lexeme: text)
+}
+
+fn dip_path_text(path: QualifiedName) -> String {
+  fold_list(
+    xs: path,
+    empty: "",
+    cons: fn(acc, s) { if acc == "" { s as String } else { concat(acc, ".", s as String) } }
+  )
+}
+
+fn dip_arm_name(arm: QualifiedName) -> String {
+  match qualified_name_last_segment(qn: arm) {
+    Present { value: leaf } => leaf as String
+    Absent => ""
+  }
+}
+
+fn dip_arrow_is_data_constant(arrow: Node) -> Bool {
+  match arrow.kind {
+    TypeNode { connective: Arrow } =>
+      fold(arrow.children, init: false, f: fn(acc, e) { acc || edge_is_core(e: e, marker: ConstantMemberEdge) })
+    TypeNode { connective: Atom { identity: _ } } => false
+    TypeNode { connective: Conj } => false
+    TypeNode { connective: Disj } => false
+    TypeNode { connective: Instantiation } => false
+    ComputationNode { behavior: _ } => false
+  }
+}

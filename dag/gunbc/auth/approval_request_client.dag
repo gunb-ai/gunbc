@@ -36,24 +36,8 @@ import gunbc.auth.approval_broker_endpoint {
   approval_broker_loopback_base_url, approval_broker_listen_port, approval_broker_submit_path,
 }
 
-// THE CLIENT DIALS THE WRITER, AND WHICH PROCESS THAT IS IS NOT THIS MODULE'S FACT. It used to read
-// the roadmap instance's listen bind, which was right while the roadmap held the store and silently
-// wrong from the stage-4 posture flip onward: run 37265259209 (gcp_iam_converge, srv1) POSTed to the
-// roadmap's port and was refused with a 503 naming the broker as writer. The origin is now derived
-// from gunbc.auth.approval_writer_authority -- the same row both serving processes consult before a
-// store effect -- so the address a client dials and the process that admits the write cannot
-// disagree; the broker's address and paths come from gunbc.auth.approval_broker_endpoint.
 data approval_request_submit_path: NonEmptyStr = approval_broker_submit_path
 
-// AND THE WRITER LIVES ON THE PROD-ROLE HOLDER'S DEPLOYMENT (gunbc.deployment_risk
-// prod_role_selection). Whichever process the authority row names, it is served by the holder's
-// instance -- the roadmap at that instance's listen bind, the broker on that host's loopback -- so both
-// arms resolve through gunbc.roadmap.roadmap_dashboard_instance prod_role_realization. Under NoProdRole neither
-// is installed anywhere and the origin REFUSES with the realization's typed cause; it never falls back
-// to srv1.
-// THE ORIGIN CARRIES ITS HOST. A loopback origin means something only on the host it is loopback ON,
-// so the resolved arm names the holder instance's host beside the endpoint; dropping it would let an
-// executor on another host dial a stale writer there instead of refusing.
 type ApprovalLoopbackOrigin
   = ApprovalLoopbackOriginResolved { host: NonEmptyStr, origin: NonEmptyStr }
   | ApprovalLoopbackOriginRefused { cause: ProdRoleRealizationRefusal }
@@ -88,14 +72,6 @@ fn approval_loopback_origin_refusal_detail(cause: ProdRoleRealizationRefusal) ->
   join(["approval broker origin unresolved: ", prod_role_realization_refusal_detail(cause: cause)], "") as NonEmptyStr
 }
 
-// ── THE EXECUTOR MUST BE THE ORIGIN'S HOST, BEFORE ANY LOCAL HTTP ─────────────────────────────
-// CLASSIFIER VERSUS CAPABILITY, the split gunbc.live_deploy.role_singleton_convergence uses for its
-// admission. classify_approval_origin is pure and fixture-callable and returns a STANDING, never a
-// token. The token -- DialableApprovalOrigin, the only thing a URL can be built from -- is minted by
-// one sealed function, reachable only from approval_origin_admission_here, which reads this
-// executor's own short hostname itself (gunbc.hostname_read, the established local-host read) and
-// is in turn sealed to the two effectful approval_gate compositions. So no caller can hand in a
-// hostname, and no URL exists for an executor that is not the prod-role holder's host.
 type DialableApprovalOrigin sole_constructor {
   host: NonEmptyStr
   origin: NonEmptyStr
@@ -108,18 +84,6 @@ type ApprovalOriginStanding
   | ApprovalExecutorHostUnobserved { reason: String }
   | ApprovalOriginHostUnresolved { origin_host: NonEmptyStr, reason: String }
 
-// THE LOOPBACK ORIGIN IS ACTUATED AS A NAME AND THE EXECUTOR ANSWERS AS A NAME, AND NEITHER IS AN
-// IDENTITY UNTIL THE ALLOCATION'S SELECTOR SAYS IT IS -- and the join that decides whether the two are
-// one machine is the ONE the fleet shares (gunbc.hostname_allocation::observed_host_selector_join), not
-// a second copy written here: a generalization beside a surviving leaf is a second path
-// (gunbc.design_argument::root_generalization). The old form compared the two strings, so an approval
-// request raised on the host that answers "butch" was refused as "not the origin host" forever -- and a
-// rename moved the refusal to whichever host inherited the name. The join's refusals are mapped onto this
-// file's standings by WHICH SIDE failed: the caller's word about the origin host (JoinSideRefused with
-// the expected side) is an origin the roster cannot name, and the kernel's answer (the observed side) is
-// an executor nobody observed; the caller's side is judged first, as it is at every other site, because a
-// dispatch that names no host has no business asking whether this machine is it. WHY either side failed is
-// the one-side rule's refusal and is matched nowhere in this file.
 fn classify_approval_origin(origin: ApprovalLoopbackOrigin, executor: HostnameShortCapture) -> ApprovalOriginStanding {
   match origin {
     ApprovalLoopbackOriginRefused { cause } => ApprovalOriginUnresolved { cause: cause }
@@ -135,10 +99,6 @@ fn classify_approval_origin(origin: ApprovalLoopbackOrigin, executor: HostnameSh
   }
 }
 
-// WHICH SIDE OF THE JOIN FAILED decides which standing an operator is told about: the two refusals send
-// them to different places -- the dispatch that named no such host, or the machine whose answer no roster
-// can place. WHY that side's spelling failed is the one-side rule's own answer and is never re-enumerated
-// here; only the side is asked about.
 fn approval_origin_refusal_of_join(host: NonEmptyStr, cause: ObservedHostJoinRefusal) -> ApprovalOriginStanding {
   match cause {
     JoinSideRefused { side: JoinSideObserved {}, refusal: _ } =>
@@ -160,7 +120,6 @@ fn mint_dialable_approval_origin(host: NonEmptyStr, origin: NonEmptyStr) -> Dial
   DialableApprovalOrigin { host: host, origin: origin }
 }
 
-// The live admission: the actuated origin against this process's own host, read here and nowhere else.
 fn approval_origin_admission_here() -> ApprovalOriginAdmission admit_callers: [
   decl_ref(module_path: "gunbc.auth.approval_gate", decl_name: "approval_standing_read"),
   decl_ref(module_path: "gunbc.auth.approval_gate", decl_name: "approval_file_stored_request"),
@@ -252,15 +211,6 @@ type ApprovalPollStanding
   | PollNotFiled
   | PollUnreadable { detail: NonEmptyStr }
 
-// THE BOUNDARY IS THE CAPABILITY'S: expires_at is the instant a request STOPS being decidable
-// (gunbc.auth.approval_capability admits only observed_at < expires_at), so equality is expired
-// here too -- a client that still called the operator's request pending at the very second the
-// broker can no longer redeem the capability would wait for a decision that cannot land.
-// THE FILED REQUEST'S OWN WINDOW GOVERNS A PENDING STANDING. A pending status carries the
-// expires_at the broker filed (the one the operator was shown); the caller's expires_at is the
-// window it would file under and governs only a request that is NOT filed. A rerun that computes
-// a fresh window may therefore not extend a pending filing past what was filed, and a decision is
-// a decision whenever it is read.
 fn approval_poll_standing(
   status: FiledApprovalStatus,
   observed_at: Timestamp,

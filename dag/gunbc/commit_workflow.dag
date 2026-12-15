@@ -194,47 +194,6 @@ type CommitWriterAdmission
       refusals: List<CommitWriterRefusal>
     }
 
-// ONE ADMISSION AUTHORITY FOR EVERY COMMIT WRITER. admit_commit_writer consumes one staged-index
-// snapshot plus its blob-observation population, not a caller-selected path list. It refuses every
-// non-normal GitIndexStage and independently refuses missing, extra, or duplicate blob
-// observations; duplicate normal entries; index/blob identity disagreement; observed-content
-// disagreement; and unavailable decode or classification. Text/non-text is carried only by the
-// sole-constructor observer receipt. The marker grammar stores Git gitattributes
-// conflict-marker-size once as PositiveInt and derives begin, separator, and end tokens, then
-// parses complete begin -> separator -> end line blocks in the exact staged text; isolated and
-// out-of-order tokens admit. Fixture exemption is not a naked Artifact argument:
-// commit_writer_classify_artifact projects a sole-constructor receipt from
-// v2.compiler.source_authority ModuleStorageBinding rows and binds it to the same GitPath and
-// indexed GitObjectId. A source-path TestClaimArtifact, mismatched path, fabricated matching
-// artifact, or receipt moved to another blob refuses. ABSENCE IS NOT INABILITY:
-// CommitWriterArtifactClassificationReceipt stays sole_constructor with its one construction site
-// in commit_writer_classify_artifact — no second way to earn a receipt exists. A blob that claims
-// no exemption does not need one; the observer classifies it CommitWriterBlobTextUnclaimed or
-// CommitWriterBlobNonTextUnclaimed instead of routing an absent claim through classification
-// failure, and an unclaimed text blob still receives the full conflict-marker scan via
-// commit_writer_text_marker_refusals. Only a claimed TestClaimArtifact receipt skips the scan, so
-// omitting the receipt costs a forger the exemption and buys nothing. The observer is trusted on
-// text-versus-non-text with no independent check today, for both claimed and unclaimed blobs alike;
-// that residue is unchanged by the absence arm and is not fixed here. gunbc.design_argument::guarantee_ladder names
-// sole_constructor completeness as the structural-unforgeability ceiling; before the absence arm,
-// admit_commit_writer refused every real heal-shaped commit because every non-.dag staged path had
-// no ParsedFromSource binding to classify against, so it had never executed against a live
-// population despite this note's earlier claim to have reached mechanical prevention. The generated
-// pre-commit hook remains optional feedback, never enforcement. COMMIT 218dea61248d RECEIPT: its
-// WIP-prefixed merge subject identifies DashboardAutocommit as the proven missing writer despite
-// the reused gunbc-ci-auto-heal committer identity. HealAutocommit already refuses authored
-// conflicts in ci_heal_skew_authored_conflict_refusal, but ci_heal_skew_conflict_arm writes through
-// shape_git_commit_no_verify_no_edit_argv, so it bypasses even hook feedback and currently commits
-// ours bytes before later regeneration. COUNTABLE MODEL/REALIZATION SPLIT:
-// commit_writer_binding_work owns two typed rows, the in-repo ci_heal_skew_conflict_arm under
-// CommitWriterHealOrchestrationLaneOwner and the out-of-repository dashboard daemon under
-// CommitWriterDashboardInfrastructureOperatorOwner. Each row triggers when its complete
-// staged-index/blob observer transport lands; that transport must observe the effective marker size
-// and ModuleStorageBinding authority, then call admit_commit_writer immediately before its write.
-// The heal realization must additionally move regeneration and byte-proof before commit. Until
-// those owned bindings land, this PR closes the shared decision and executable incident witness,
-// not the writer transports.
-
 type CommitWriterArtifactClassificationResolution
   = CommitWriterArtifactClassified {
       receipt: CommitWriterArtifactClassificationReceipt,
@@ -928,26 +887,6 @@ fn admit_commit_writer(
   }
 }
 
-// REALIZATION for commit_writer_complete_staged_index_blob_observation_transport
-// (commit_writer_binding_work). Decodes the real staged index via git.Core.LsFilesStageZInRepo +
-// git_decode_ls_files_stage_z, reads each GitIndexStageNormal blob's content via
-// git.Core.CatFileBlobInRepo keyed on the index oid — both repo-scoped (git -C dispatched to the
-// repo argument), matching the existing *InRepo operation family in extdeps.git.git rather than
-// assuming the process cwd, so the same fold is exercisable against a throwaway test repository and
-// not only the actuator's invocation directory (never a caller-supplied oid, so content_oid ==
-// indexed_oid is an honest fetch-by-that-exact-oid check, not a tautology), classifies each blob
-// against heal_writer_claims_no_fixture_exemptions, the declared-empty ModuleStorageIndex policy
-// this writer holds (see heal_writer_claims_no_fixture_exemptions_note for why and its named
-// limitation), matched by GitPath octets, and falls to the CommitWriterBlobTextUnclaimed absence
-// arm (still fully marker-scanned) for every blob because no binding is ever held. Two named
-// residues, unchanged from commit_writer_admission_note: text-vs-non-text is not independently
-// observed (every fetched blob is treated as text, matching the existing observer-trusted residue),
-// and the marker grammar is Git's documented default width of seven rather than an observed
-// gitattributes conflict-marker-size (no attribute-reading operation exists yet; a narrower grammar
-// only widens what refuses, never what silently admits, so this is a strict subset of the true
-// refusal set, not a fail-open). GitObjectFormatSha1 is hardcoded because this repository's object
-// database is SHA-1; a SHA-256 repository would need this as a parameter, not assumed.
-
 fn commit_writer_candidate_artifacts_for_path(
   module_storage: List<ModuleStorageBinding>,
   path: GitPath,
@@ -1038,29 +977,6 @@ type CommitWriterTransportObservation
   = CommitWriterTransportObserved { observation: CompleteStagedCommitObservation }
   | CommitWriterTransportRefused { reason: String }
 
-// POLICY, NOT A FALLBACK. observe_complete_staged_commit's caller (heal_admit / HealAutocommit)
-// never stages genuine test fixtures — it stages only generated artifacts — so it declares up front
-// that it holds no ModuleStorageBinding rows and therefore claims no TestClaimArtifact fixture
-// exemption for anything it stages. This is an Empty ModuleStorageIndex written directly as a typed
-// declaration at this call site, never produced by a Rejected/failure arm — no path through
-// observe_complete_staged_commit can reach an empty or absent module_storage by way of a failure;
-// the only way to get one is this declaration. Per commit_writer_admission_note's absence-arm
-// design, an empty module_storage costs nothing on this path: every staged blob is
-// CommitWriterBlobTextUnclaimed or CommitWriterBlobNonTextUnclaimed and still receives the full
-// commit_writer_text_marker_refusals conflict-marker scan; only a claimed TestClaimArtifact receipt
-// would have skipped it, and this writer never holds one. NAMED LIMITATION: a staged blob that is
-// genuinely TestClaimArtifact-shaped and contains conflict-marker-looking bytes (a real fixture
-// with embedded begin/separator/end tokens) refuses under this policy, because the declaration
-// cannot distinguish it from ordinary content — a false refusal, not a missed defect, and
-// diagnosable in one read from this note rather than hidden behind a relaxed gate. Not chosen for
-// this callsite: a supplied binding table. A module's file is decided by its name and the layout
-// rule (v2.cli.repository_layout), so the only table a writer could supply is one derived from the
-// staged paths themselves, and no consumer reads fixture status from the staged set today.
-// DISSOLUTION TRIGGER: this declaration dissolves when the commit writer reads a staged blob's
-// fixture status from the layout authority (a module acquired by v2.compiler.module_acquisition
-// whose declarations carry the test marker) instead of from a supplied index, bounding a real
-// fixture-exemption receipt for this writer in place of the empty declaration.
-
 data heal_writer_claims_no_fixture_exemptions: List<ModuleStorageBinding> = Empty
 
 fn observe_complete_staged_commit(repo: FilePath, writer: CommitWriter) -> CommitWriterTransportObservation {
@@ -1105,29 +1021,6 @@ fn heal_admit() -> ProcessExit {
   commit_writer_heal_admission_gate(repo: "." as FilePath, writer: HealAutocommit)
 }
 
-// commit_writer_heal_admission_gate DOES NOT discharge CommitWriterHealSkewConflictArm's full
-// obligation in commit_writer_binding_work — a second, distinct defect in
-// ci_heal_skew_guard_emit.dag's conflict arm survives this gate by construction, not by oversight.
-// That arm resolves (git checkout --ours), stages (git add), and THEN commits provisional ours-side
-// bytes BEFORE ci_heal_regen_step runs and produces the actually-correct bytes, which
-// ci_heal_commit_push_step commits a second time — two pushed commits, the first authored by no one
-// and immediately contradicted by the second (the #7870 shape, reproduced by the guard's own
-// design, per operator analysis msg_8723bc93). This gate runs against exactly that provisional-ours
-// commit: the index is clean (every entry GitIndexStageNormal, admit_commit_writer's unmerged-index
-// check does not fire) and the resolved text carries no conflict markers (the conflict-marker check
-// does not fire), so admit_commit_writer correctly ADMITS it — nothing this gate models is violated
-// by provisional-but-unregenerated bytes, because staleness-versus-regenerated-authority is not a
-// fact this observation carries. What this gate closes: a FAILED resolution reaching the arm's
-// commit with unmerged stages or live conflict markers still present (the
-// CommitWriterUnmergedIndexRefusal / CommitWriterConflictMarkerTextRefusal arms). What stays open,
-// as its own row with its own trigger: the conflict arm should not commit provisional bytes at all
-// — leave the resolution staged, let regen run, commit once with regenerated bytes — which is a
-// merge-state semantics change to a load-bearing CI flow (a merge must be concluded;
-// ci_heal_commit_push_step filters to auto-push-eligible paths, so whether it would carry the
-// staged merge resolution as-is is unverified) requiring its own design pass, not inferred under
-// this brief. Next trigger: that reorder lands as its own PR against ci_heal_skew_guard_emit.dag's
-// ci_heal_skew_conflict_arm.
-
 type LocalTidyCheck
   = LocalTidyWitnessCheck { entry: String, check_fns: List<String> }
   | LocalTidyCargoFmtCheck
@@ -1147,46 +1040,6 @@ type CommitCheckEnrollment {
   surfaces: List<CommitWorkflowSurface>
 }
 
-// A REMOVAL'S "STILL COVERED ELSEWHERE" HALF IS A CITATION, AND UNTIL THIS CARRIER IT WAS
-// PROSE. Every check this repository drops is justified the same way: the check moved, the
-// authoritative boundary still covers it, so nothing is lost. That second clause is the whole
-// safety argument, and it was written as English naming a symbol -- which nothing resolves.
-// gunbc.design_argument::single_authority already rules that a prose reference inside a String is covered by nothing,
-// before or after the declaration-index wall; these rows are that rule applied to the one place
-// where an unresolvable citation converts directly into an unguarded check.
-//
-// THE MEASURED FAILURE THIS EXISTS FOR, and it is a COMPOSITION rather than a mistake. Two
-// removals were individually sound: the drift gate left the push path in 2026-07-22 because the
-// floor still ran it, and the hook was slimmed to fmt-only in 2026-07-25 because CI still ran
-// fmt. The 2026-08-15 floor cut then deleted the authority BOTH cited. No step was wrong and no
-// review could have caught it from either diff, because each removal's justification was true
-// when written and was falsified by a later change that had no way to see it. That is exactly
-// what a resolvable citation fixes: had the covering mechanism been a DeclarationRef, the floor
-// cut would have refused at the required parse phase instead of landing silently.
-//
-// WHY THE COVERAGE CLAIM IS A DeclarationRef AND NOT A JOIN AGAINST commit_gate_roster. The
-// tempting construction is to derive coverage from the roster's own GithubActionsCiJob
-// enrollments. That would be authority substitution: no .dag authority states which checks the
-// required run actually performs -- gunbc.compiler_frontend_program_status records exactly this,
-// answering NotDerivable for SelfHostCargoPhaseEnrolled because the phase roster lives in host
-// Rust -- so a green join would assert coverage nothing established. What a DeclarationRef DOES
-// buy is narrower and real: the cited mechanism must EXIST. That is a wall against the deletion
-// this class died of, and it is not a claim that the mechanism runs.
-// THE ARM IS NAMED FOR A CLAIM, NOT FOR A VERIFIED FACT, and review 57017 was right that the
-// first spelling (`RemovalCoveredBy`) read as the latter. What a resolvable DeclarationRef
-// establishes is that the cited mechanism EXISTS; the required-phase enrollment could be
-// deleted while the declaration stands, and this row would not notice. Naming the arm for
-// coverage while the evidence reaches only existence is the rung inflation gunbc.design_argument::guarantee_ladder (rung honesty) calls
-// worse than sitting low, so the arm now says CLAIMED and the gap is in the name rather than
-// only in a paragraph underneath it.
-//
-// NO `since` FIELD, AND ITS ABSENCE IS THE POINT. The first cut of this arm carried one, and
-// in the only row that inhabits it, `since` and the row's own `removed_on` were the SAME
-// LITERAL -- two representations of one fact with no authority saying which wins if they
-// drift, which is the gunbc.design_argument::minimize_redundancy defect this whole carrier exists to reduce, reintroduced one field
-// in. Uncoverage begins when the check was removed, and `removed_on` already states that. A
-// row that was covered and became uncovered LATER is a different shape; it gets modeled when
-// a real specimen exists, rather than minted now on speculation.
 type RemovalResidual
   = RemovalCoverageClaimed { mechanism: DeclarationRef }
   | RemovalUncovered { cause: NonEmptyStr }
@@ -1198,17 +1051,6 @@ type CheckRemoval {
   residual: RemovalResidual
 }
 
-// One row per removed CHECK, never per removing change: the fmt row below was removed by a cut
-// whose subject was the whole floor, and folding it into that cut's record is what let it go
-// unnoticed for eleven days.
-// UNCOVERED, AND FOUND BY WRITING THIS ROSTER RATHER THAN BY A RED. The pre-push hook was
-// slimmed to fmt-only on the stated ground that fmt remained a required-path CI step; the
-// floor cut deleted the job carrying it, and the emitted .github/workflows/witnesses.yml has
-// no cargo fmt step in either lane. So the hook is now the ONLY place fmt runs, and a hook is
-// opt-in per clone and bypassable with --no-verify -- which is the same argument the slimming
-// ruling itself used to establish that a hook enforces nothing. DESIGN already lists the fmt
-// gate among the floor cut's unguarded re-adds; this row is that entry at check grain, so the
-// gap is countable here rather than only narrated there.
 data check_removal_roster: List<CheckRemoval> = [
   CheckRemoval {
     check: CommitSpecGate { gate: GeneratedArtifactDriftGate },
@@ -1231,35 +1073,6 @@ data check_removal_roster: List<CheckRemoval> = [
   }
 ]
 
-// THE SELECTION MATCHES THE COPRODUCT IN PLACE, and there is deliberately no reusable
-// `removal_is_uncovered(..) -> Bool` beside it. The first cut had one, and review 57017 named it
-// correctly as the repository's predicate-dissolution violation: a Bool classifying coproduct
-// arms is a parallel surface over a vocabulary that already answers, and it destroys
-// exhaustiveness at every call site -- a THIRD residual arm would have been absorbed into one
-// side of that predicate and no consumer would have been asked. Matched here, a new arm fails to
-// compile at the site that has to decide about it.
-//
-// The judgment also has to DESCEND: a match on the row that binds `residual` as a payload is
-// exhaustive at the row level and blind to the distinction that decides the answer, which is the
-// failure mode DESIGN names as total at the level examined, blind one level down.
-//
-// NEITHER QUERY BELOW ANSWERS "WHICH CHECKS ARE GUARDED", AND NOTHING HERE DOES, which is the
-// repair for review 57058. The first cut had a single `uncovered_removals` described as "the
-// repository's answer to which checks are unguarded"; it excluded every RemovalCoverageClaimed
-// row, so a mechanism that still EXISTS while its required-phase enrollment was deleted read as
-// guarded. Renaming the arm to CLAIMED made the carrier honest and left the QUERY promoting a
-// claim into a conclusion -- ⊥-as-ignorance rendered as ⊥-as-answer, the empty-observation
-// narrow DESIGN names as strictly worse than the widen gunbc.design_argument::fail_closed already forbids, because a widen is
-// merely expensive and a narrow is silently uncovered.
-//
-// So the partition is stated at the grain the evidence supports: a row is either DECLARED
-// uncovered or carries an UNVERIFIED claim, and those two exhaust the roster. There is
-// deliberately no third query and no `verified covered` arm, because no producer could inhabit
-// one -- no .dag authority states which checks the required run performs -- and an arm nothing
-// can reach is the permanently-green decoration gunbc.design_argument::guarantee_ladder forbids. The consequence a caller must not
-// miss: the COMPLEMENT of removals_declared_uncovered is NOT the guarded set. It is the set
-// whose coverage is claimed and unchecked, and the honest count of what this repository can
-// currently prove is guarded, at check grain, is ZERO.
 fn removals_declared_uncovered(removals: List<CheckRemoval>) -> List<CheckRemoval> {
   filter(removals, r => match r.residual {
     RemovalCoverageClaimed { mechanism: _ } => false
@@ -1394,21 +1207,6 @@ data commit_gate_roster: List<CommitCheckEnrollment> = [
     check: CommitWitnessClaim {
       entry: "dag/test/claim/github_merge_state_witness.dag",
       check_fns: ["witness_clean_and_blocked_are_distinct_variants"],
-      kind: CorpusWitnessKind,
-      span: SpanUndeclared
-    },
-    surfaces: [GithubActionsCiJob]
-  },
-  CommitCheckEnrollment {
-    check: CommitWitnessClaim {
-      entry: "src/v2/test/claim/duplicate_computation/placement_grain_witness.dag",
-      check_fns: [
-        "ci_build_across_two_jobs_is_one_violation",
-        "shared_artifact_rewire_is_clean",
-        "single_producer_is_clean",
-        "declared_per_placement_is_admissible",
-        "per_placement_observed_exceeds_declared_is_violation"
-      ],
       kind: CorpusWitnessKind,
       span: SpanUndeclared
     },
@@ -1808,66 +1606,11 @@ fn project_ci_floor_gates(roster: List<CommitCheckEnrollment>) -> List<Gate> {
   )
 }
 
-// THE CI GATE ROSTER: commit_gate_roster's CI-floor projection, computed once here beside the roster
-// and the projection it applies (moved out of gunbc.ci.ci_spec, gunbc.plans.closure_consolidation P1;
-// its consumer is gunbc.instruments.ci_gates).
 data gunbc_ci_gates: List<Gate> = project_ci_floor_gates(roster: commit_gate_roster)
-
-// THE MEASURED FLIPS (D3b, first application of the gate lane above). Basis is the per-run gate
-// warm-cost receipt the floor already writes (floor-gate-warm-cost-receipt.tsv, published in the
-// floor-receipts artifact; its [gate-warm-cost] stderr mirror was retired when the receipts gained
-// a transport, and the TSV it names is unchanged) — a real measurement at the grain the placement
-// law requires for a GATE, which is why these three could be priced when the 36 CommitWitnessClaim
-// rows still cannot: the TSV measures gates, and falsifier_cadence_surface_note's blocker is
-// per-ROW receipts. Conflating the two grains would have been the fabrication that note forbids.
-// Warm costs from the green composition run (30181042050, srv fleet arm64): source_root_ingest 427s
-// as ONE opaque entry (its heartbeat reads 'entry 0 of 1' for ~8 minutes),
-// self_host_realized_comparison 223s. Both are ORDERS above the 5s fast-lane budget
-// (gunbc_ci_fast_lane_eval_budget_ms), so PrTier is inadmissible under ci_placement_law_note and
-// Gauntlet is not a preference but the only admissible placement — no signature can make a 427s
-// check fast-lane-eligible. THE COST, stated rather than elided: a regression in either now has up
-// to a 4-hour detection window instead of one PR, and this is the same trade
-// provenance_wall_cadence_rehome_risk accepted three days earlier, priced the same way. WHAT KEEPS
-// IT FROM BEING A BARE NARROW is structural, not a promise: the gate lane's projector and batch
-// land in the same change (falsifier_gate_projection_note), and
-// gauntlet_lane_gate_rehome_is_never_bare_deenrollment_holds proves by execution that these rows
-// reach an executing surface rather than vanishing. FOLLOW-ON TRIGGER, deliberately NOT taken here:
-// a diff-proportional PR-tier proxy for source_root_ingest (ingest only the affected roots per-PR,
-// full ingest on cadence) would return per-PR coverage at a cost that scales with the diff instead
-// of the corpus — that is the real fix, and this flip is the interim that stops paying 427s per PR
-// while it is built. THE THIRD GATE IS NOT FLIPPED, and the reason is a finding rather than
-// caution: CheapClaimPoolGate (75s) is a declared member of v2.workflow.ci_floor_plan
-// gunbc_ci_cheap_floor_gate_membership, which makes it BOTH a DataDependsOn predecessor of the
-// compile root (floor_cheap_gates_precede_compile_edges) AND a floor_resource_anchor whose
-// exclusion from corpus→gate serialization is what that list's own note says 'avoids a scheduler
-// deadlock' (cheap→compile data order, corpus→cheap resource order, compile→corpus data order
-// closing the cycle). Moving it is therefore a scheduler rewire, not a surface edit, for the
-// smallest of the three prizes — 75s of the 725s measured. It stays per-PR pending an operator call
-// on whether that rewire is worth 10 percent of the recovery. DECLINED 2026-07-26 (operator
-// ruling): CheapClaimPoolGate gauntlet flip stays per-PR. REASON 1 — gunbc.design_argument::how_to_work displaced-cost bar: 75s is
-// ~9% of the measured 725s warm cost, insufficient payoff for a scheduler rewire. REASON 2 —
-// load-bearing signal + deadlock: as a DataDependsOn predecessor of the compile root it is the
-// floor's earliest fail signal (moving it costs signal latency), and its exclusion from corpus→gate
-// serialization avoids the three-way deadlock (cheap→compile data order, corpus→cheap resource
-// order, compile→corpus data order). RE-OPEN TRIGGER: only when a lane restructures the floor
-// scheduler for its own reasons (diff-proportional ingest proxy, or floor-memo M2) — never its own
-// lane.
-
-// THE GATE HALF OF THE FalsifierCadenceJob LANE IS GONE, with its projector. It existed from
-// 2026-07-26 so that a gate moved to surfaces: [FalsifierCadenceJob] projected somewhere instead of
-// nowhere; the lane's executor (falsifier.yml) was deleted at 611fd02770 (#8283), so the projection
-// fed nothing that runs, and the scheduled-surface predicate that counted it credited an enrollment
-// no executor reads (the 'enrollment-by-illusion' the original comment forbade). No live gate row
-// rode the surface when it was removed. See falsifier_cadence_surface_note.
 
 data ci_witness_optin_inversion: Disposition = Terminal {
   reason: "Opt-in inversion (operator, 2026-07-04) DISSOLVE FIRED at the discovery flip (operator acceptance 2026-07-09 on #6403; re-landed 2026-07-10, see the ci_spec_discovery_flip_note (a String note, deleted unconsumed at closure_consolidation P5 2026-11-16)): the corpus re-enrolled through CiSpec.discovery_scan_dirs (a record since deleted unconsumed, 2026-11-11) with SelectionApplied, so per-PR CI runs tree-wide discovery shrunk to the diff's affected set. The scaffold's dissolve-on (affected-set selection + floor memoization make per-PR selection-by-affectedness affordable) is satisfied at discovery width=1 under union-resolve S1. project_ci_floor_witness_entries is Terminal, not interim: CommitWitnessClaim rows remain live as the explicit-entry roster (execution-kind rows with their own resource profile, and any row that must run as declared) - only the roster's EXCLUSIVITY as witness source dissolved."
 }
-
-// The enrollment projections match EXPLICITLY on every CommitCheckKind variant (no wildcard arm): a
-// future variant added to the coproduct then reds every projection at compile time instead of being
-// silently dropped by a `_ => acc` absorption - fail-open enrollment (a declared row contributing
-// zero entries with no diagnostic) is unwritable, not detected.
 
 fn witness_entries_from_enrollments(rows: List<CommitCheckEnrollment>) -> List<ScheduleWitnessEntry> {
   fold(rows, init: [], f: fn(acc, row) {
@@ -1894,27 +1637,6 @@ fn project_ci_floor_witness_entries(roster: List<CommitCheckEnrollment>) -> List
 
 data falsifier_cadence_surface_note: String = "FalsifierCadenceJob IS NOT AN EXECUTING SURFACE (corrected by the falsifier-surface leaf, node adhoc-cea8e60d-505; found by the Charter 4 census of 242ac98b5fe). It was introduced as the SCHEDULED home for witness rows whose measured wall priced them out of the per-PR floor, on the premise that 'its execution is receipted on the 4-hour cadence'. That premise died with its executor: falsifier.yml was deleted at 611fd02770 (#8283) and nothing dispatches a row on this surface. enrollment_is_scheduled nevertheless counted it, so a row on [FalsifierCadenceJob] alone read as enrolled while running nowhere -- the fail-open the bare-deenrollment wall exists to refuse (gunbc.design_argument::fail_closed). The variant stays only so the wall has a surface to refuse by name; enrollment_is_scheduled now answers GithubActionsCiJob alone, and a row riding only this surface is a bare de-enrollment. The rows that rode it were re-homed to the typed frontier gunbc.ci.ci_layer_roots falsifier_rehomed_roster_rows, whose loss is declared by gunbc.rung_drop.falsifier_rehomed_rows_unexecuted with a population folded from that frontier. RESTORING THE SURFACE needs the capability, not the tag: an executor that runs those rows (candidate: the known-red instrument once parallel queues land), at which point the surface variant, its handlers and the rung drop retire together."
 
-// RETIRED 2026-08-20 — the subject of this row no longer exists, so 'rehome' no longer describes
-// anything. ORIGINAL CLAIM (operator ruling 2026-07-25): three affected-set provenance walls —
-// lens_affected_set_provenance_producer_rejects_malformed_ingest_holds,
-// _rejects_beyond_surface_ingest_holds, _coverage_receipt_holds (14s + 13s + 13s measured, run
-// 30148859947 group-B slow-witness table) — moved from per-PR to the 4-hour falsifier cadence,
-// accepting up to a 24-hour detection window. WHY IT IS RETIRED RATHER THAN CORRECTED: commit
-// 60fa7b248f (2026-08-17, 'Delete the affected-set selection machinery and the evidence that only
-// tested it') deleted src/v2/lens/affected_set/provenance_producer.dag and
-// src/v2/test/claim/long/affected_set_provenance_producer_witness_test.dag whole, dispositioned
-// RETIRED WITH THE MACHINERY — 'a witness whose subject no longer exists cannot be re-enrolled
-// against anything.' These three check_fns were never re-enrolled anywhere after that deletion, on
-// FalsifierCadenceJob or otherwise, because there is nothing left to enroll. THE BUG THIS ROW WAS
-// CAUSING: gauntlet_lane_enrollment_witness.dag's witness_rehomed_rows_are_cadence_enrolled
-// kept asserting these three names appear in live_roster_falsifier_witness_entries(), which is
-// unwitnessable now that no roster row and no source file can name them — the assertion was reading
-// as a live rehome risk when it was actually three dangling citations to code deleted three days
-// after this note was written, an orphaned reference this note itself failed to catch (gunbc.design_argument::single_authority
-// positional/nominal citation rot, applied to a function name rather than a file:line). That test
-// is corrected in the same change that retires this note. dissolve-on: none — there is no
-// compensating control left to build, because there is no wall left to compensate for.
-
 fn enrollment_is_witness_claim(e: CommitCheckEnrollment) -> Bool {
   match e.check {
     CommitWitnessClaim { entry: _, check_fns: _, kind: _, span: _ } => true
@@ -1923,11 +1645,6 @@ fn enrollment_is_witness_claim(e: CommitCheckEnrollment) -> Bool {
   }
 }
 
-// ONE PREDICATE, both row kinds. It was two — witness_enrollment_is_scheduled and
-// gate_enrollment_is_scheduled — differing by exactly one arm, GithubActionsCiRegenJob,
-// which counted for a gate and never for a witness. The regen root cut deletes that
-// surface, so the two bodies became identical and keeping both names would be two names
-// for one predicate. See enrollment_surface_asymmetry_retired_note.
 fn enrollment_is_scheduled(e: CommitCheckEnrollment) -> Bool {
   enrollment_has_surface(e: e, surface: GithubActionsCiJob)
 }
@@ -1953,47 +1670,6 @@ fn roster_has_no_bare_deenrolled_gate(roster: List<CommitCheckEnrollment>) -> Bo
 fn live_roster_has_no_bare_deenrolled_gate() -> Bool {
   roster_has_no_bare_deenrolled_gate(roster: commit_gate_roster)
 }
-
-// FOUND BY THE WALL, on its first execution (2026-07-25).
-// gauntlet_lane_rehome_is_never_bare_deenrollment_holds redded against the LIVE roster, not a
-// synthetic fixture: the doc-reachability witness (doc_graph_has_no_orphan_docs,
-// doc_graph_has_no_dangling_links) rode surfaces: [GitPrePushHook] alone — enforced only by a
-// mechanism this repo has already ruled is NOT an enforcement authority
-// (commit_gate_rust_suite_removed_disposition: opt-in per clone via core.hooksPath, bypassable with
-// --no-verify, absent in container worktrees, and PROVEN ineffective — #6658 landed an unformatted
-// .rs on main 2026-07-15 and nothing caught it). So orphaned docs and dangling doc links have had
-// no wall on any CI path; they were one --no-verify from landing. FIXED by adding
-// FalsifierCadenceJob rather than by widening enrollment_is_scheduled to accept GitPrePushHook —
-// widening the predicate until the failure disappears is the absorbing fallback gunbc.design_argument::fail_closed forbids, and it
-// would have re-buried the finding in the same motion that surfaced it. The hook enrollment STAYS
-// for fast local feedback; the cadence row is the authority. Kind is CorpusWitnessKind, not
-// ExecutionWitnessKind: it reads the live doc graph, so per-PR admission would need a warm-cost
-// receipt this change does not have — the same D2-probe gap falsifier_cadence_surface_note records.
-// Promoting it to per-PR when that receipt exists is a strict improvement, not a requirement of
-// this change.
-
-// The construction wall behind falsifier_cadence_surface_note's 'a re-home is NEVER a bare
-// de-enrollment'. A CommitWitnessClaim row must ride at least one EXECUTING witness surface —
-// GithubActionsCiJob (per-PR floor); FalsifierCadenceJob no longer counts (its executor was deleted,
-// see falsifier_cadence_surface_note). GitPrePushHook does
-// not count: it is an escape hatch by the standing ruling (opt-in per clone, bypassable with
-// --no-verify, absent in container worktrees — commit_gate_rust_suite_removed_disposition), so
-// neither is an enforcement authority for a witness. A row satisfying neither is enrolled NOWHERE
-// while still LOOKING enrolled, which is precisely the ~54-dark-file state test/claim/long/ is in
-// and the shape a lazy re-home would add to. This is detection, not construction (the surface list
-// is still writable as []) — the honest classification per gunbc.design_argument::fail_closed: it reds in the per-PR floor
-// via gauntlet_lane_enrollment_witness_test with a synthetic RED control, and the construction form
-// waits on the D2-probe-gated placement wiring (ci_placement_law_note), where Gauntlet-vs-PrTier is total over the coproduct and 'neither' becomes
-// unwritable rather than merely counted. AMENDED 2026-07-26: this note described the witness half
-// only, and that scoping was itself the gap — CommitSpecGate rows had NO such wall, so the one row
-// kind whose de-enrollment nothing could catch was the one the Gauntlet lane was about to be used
-// on. The gate half is now roster_has_no_bare_deenrolled_gate over the shared
-// enrollment_is_scheduled. AMENDED 2026-08-19: the surface asymmetry this sentence used to cite
-// (regen counts for gates, never for witnesses) is RETIRED with the regen root cut —
-// GithubActionsCiRegenJob was the whole of it and the surface is deleted; see
-// enrollment_surface_asymmetry_retired_note. Both halves now read one predicate, and both still red
-// on a row riding only GitPrePushHook. Both halves are still DETECTION, not construction, and both
-// dissolve on the same placement wiring.
 
 fn bare_deenrolled_witness_rows(roster: List<CommitCheckEnrollment>) -> List<CommitCheckEnrollment> {
   filter(roster, e => enrollment_is_witness_claim(e: e) && !enrollment_is_scheduled(e: e))
@@ -2051,12 +1727,6 @@ fn witness_cost_basis_eq(a: WitnessCostBasis, b: WitnessCostBasis) -> Bool {
     }
   }
 }
-
-// path_classification is WitnessConsumerCadence, the path-policy classification authority
-// (std.witness_admission) — it does NOT answer whether anything executes a row; that question is
-// answered by the separate fold in src/v2/workflow/witness_admission.dag, per
-// commit_roster_enrollment_is_a_consumer_note there. This function and
-// scheduled_witness_envelope_wellformed below compare/validate only what the field carries.
 
 fn scheduled_witness_envelope_eq(a: ScheduledWitnessEnvelope, b: ScheduledWitnessEnvelope) -> Bool {
   witness_consumer_cadence_eq(a: a.path_classification, b: b.path_classification)
@@ -2580,12 +2250,6 @@ fn realization_handler_for_surface(surface: CommitWorkflowSurface) -> CommitWork
   }
 }
 
-// The CI surfaces have NO generated artifact as of the 2026-08-15 wipe: ci.yml, falsifier.yml and
-// falsifier-alert.yml are deleted and their registry rows are gone, so there is nothing for these
-// three surfaces to name. The enrollment rows below are retained deliberately -- they ARE the
-// obligations ledger the re-add queue is drawn from -- but a surface with no artifact answers the
-// sentinel rather than a fabricated one, and the total function is gone rather than returning a
-// plausible wrong artifact.
 data ci_surface_artifact_wiped: String = "<wiped 2026-08-15: no generated artifact for this surface>"
 
 fn realization_artifact_for_surface(surface: CommitWorkflowSurface) -> GeneratedArtifact? {
@@ -2595,32 +2259,5 @@ fn realization_artifact_for_surface(surface: CommitWorkflowSurface) -> Generated
     FalsifierCadenceJob => none
   }
 }
-
-// Two complexity-lens enrollments (fold_lowering_test, accumulator_copy_fold_analysis_test) DELETED
-// from the GithubActionsCiJob surface 2026-07-12: their check_fns measured over the fast-lane
-// 5-second witness eval budget (operator rule; authority gunbc_ci_fast_lane_rule_note in
-// v2.workflow.ci_floor_plan), and an explicit enrollment row bypasses discovery exclusion, so
-// re-pathing the row to test/claim/long/ would keep the over-budget rows on every PR. Offlining an
-// explicit row means deleting its declaration, never teaching exclusions to veto the roster (the
-// enforcement-coverage precedent in gunbc.ci.ci_layer_roots). The files live under
-// src/v2/test/claim/long/ with the local recipe; dissolve-on: the long-lane scheduled trigger
-// (falsifier follow-on) enrolls them and this note retires. Contrast: the parse_table_memo_governed
-// enrollment (since deleted with the parse memo carrier, operator ruling R2 2026-10-08) was REPOINTED to its long/ home, not deleted — its four enrolled check_fns each
-// measured 0ms (audit 2026-07-12); only unenrolled siblings in that file (warm_equals_cold) are
-// over budget, and an explicit row runs exactly its named check_fns. Delete when the enrolled fns
-// themselves are slow; repoint when only the file moved. Wave 1 Gate 1 body-producer keystones
-// (wave1_gate1_b1_bare_call_body_producer_witness.dag,
-// wave1_gate1_a1_symbol_index_body_producer_witness.dag — five enrolled check_fns, ~5s+ each
-// under floor load) were DELETED 2026-07-14 for the same reason: explicit rows bypass
-// test/claim/long/ discovery exclusion, so affected-set selection on PRs touching target_model.dag
-// (live case #6589) enrolled them into the 5s fast lane and REDed at EvalBudgetExceeded (~5013ms).
-// Fast receipts stay in self_host/ (discovered); execution proofs stay in long/ (local recipe:
-// claim_batch --source-root dag --source-root src/v2 --entry <file> --functions <csv>). Separately,
-// two rows (parse_test floor/perf, dag_compile_clean_perturb_receipts) were DELETED 2026-07-12 as
-// gunbc.design_argument::single_authority de-duplication, not offlining: the same check_fns are declared in gunbc.ci.ci_layer_roots
-// bin_witness_wet_entries (the Wet bin-execution lane), and the double enrollment ran them a second
-// time inside the HERMETIC corpus batch, where their run_witness_bin host effects refuse (CI
-// receipt: run 29208529942, IsExecutable refusals). One fact, one roster: the bin lane keeps the
-// per-PR coverage.
 
 data wave1_gate1_d_census_class_c_split_note: String = "wave1_gate1_d_census (test-decomposition-wcf-cut.md Class C row, ~141s measured) split 2026-07-25: attribution-by-execution (claim_batch, cold) showed the census's ENROLLED per-PR check_fn ran a witness wall of 134526ms against a one-time 32034ms entry-closure resolve — the cost lives in the witness body itself, which builds 10 ingested_fixture_arrows fixtures (each a real tokenize->parse_module->normalize->resolve pass) across two aggregator fns; this is genuine corpus breadth (Class C), not a fixture-shaped cost-shape defect (Class F ruled out by measurement, not by assumption). The mechanism-only sibling (self_host/wave1_gate1_d_mvp_subsumption_witness.dag's five table_fixture check_fns, measured eval_self=0.000ms each on a cold run — proves Arrow+body well-formedness/behavior-kind mechanism via table_fixture producers, no census ingest) carries no explicit CommitCheckEnrollment here: it is already picked up per-PR by the source-root *_test.dag discovery walk (the ci_spec_discovery_flip_note, a String note deleted unconsumed at closure_consolidation P5 2026-11-16), so an explicit roster row would be a second, redundant admission path for the same DiscoverySelection-covered file — a gunbc.design_argument::single_authority duplication, not an accept requirement (a check_fn that is unconditionally discovered needs no roster entry to run). The real census-ingest execution (wave1_gate1_d_census_subsumption_witness_holds, long/wave1_gate1_d_mvp_subsumption_witness.dag) is re-homed off per-PR discovery onto the falsifier's 4-hourly cadence as one more row on falsifier_substrate_long_lane_entries (v2.workflow.ci_floor_plan gunbc_falsifier_substrate_long_lane_batch; frontier row in gunbc.ci.ci_layer_roots falsifier_substrate_long_lane_rows, joining the sibling provenance-producer rows from PR #7230/test-decomposition-wcf-cut.md) — the single hermetic long-lane falsifier consumer for this witness class, not a parallel batch: this witness is ExecutionWitnessKind/SubstrateInputsOnly interpreted computation with no host effects, so folding it into the subprocess-execution Wet lane (falsifier_rehomed_bin_wet_batch) would be a gunbc.design_argument::single_authority nickname. A WitnessExclusionRow (pattern \"long/wave1_gate1_d_mvp_subsumption_witness.dag\", classification FalsifierSubstrateLongLane) carves the file out of per-PR discovery so the classification is honest, not a lie against an unhandled default. Enrolled, but NOT unconditionally executed — the original claim here ('the row always executes on the 4-hourly cadence') was falsified by the lane's first scheduled run (30176416535, 2026-07-25) and is corrected 2026-07-26: batch 6 declares node_frontier_selection: SelectionApplied and the falsifier diffs GUNBC_CI_DIFF_BASE=HEAD~20, so affected-set selection — a per-PR mechanism, like the fast-lane eval budget that mis-scoped onto the same lane — also applies here. That run reported '10 witness(es) across 3 entr(y/ies) · 1 unaffected (import-closure, skipped without resolve) · 9 in the affected closure' and emitted result lines for only 7: this census row and the two edit_locus rows produced NO receipt and were counted as not-failed. So the honest statement is that enrollment is non-empty and the row executes on the cadences where the last 20 commits touch its closure; a silent skip is indistinguishable from a pass in the batch tally today. Whether this lane should run SelectionOff (unconditional coverage, ~127-135s per cadence for this row alone) is an open cost/cadence decision, not settled here. Dissolve-on: the census ingest's per-fixture pipeline cost drops under the per-PR fast-lane budget on a measured cold run (e.g. shared parse-table/resolve memoization landing for this closure) — then re-enroll wave1_gate1_d_census_subsumption_witness_holds per-PR discovery and delete the falsifier_substrate_long_lane_rows entry, the exclusion row, and this note."

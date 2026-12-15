@@ -153,8 +153,6 @@ import extdeps.network.ipv4 { render_ipv4_address }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE TWO NAMES OF THE 2026-09-27 REFUSAL (boot run 36328950865), derived from the naming
-// authority rather than typed: the image the controller still presented and the one it did not offer.
 data stale_census: NonEmptyStr = ubuntu_seeded_install_media_image_name(image_stem: mtcollins1_census_image_stem, output_digest: "6455b3b9ae11214d00")
 data desired_census: NonEmptyStr = ubuntu_seeded_install_media_image_name(image_stem: mtcollins1_census_image_stem, output_digest: "30ca88d43f891399ff")
 
@@ -186,8 +184,6 @@ fn step_with_cd(configurations: String, detach: MegaRacDetachAdmission, cd_befor
   )
 }
 
-// THE RECOGNIZER IS THE NAME AUTHORITY RUN BACKWARDS: both census names are of the stem, and a
-// name that merely starts with the stem is not.
 test fn census_names_are_recognised_by_the_naming_inverse() -> Bool {
   ubuntu_seeded_install_media_name_digest_prefix(image_stem: mtcollins1_census_image_stem, image_name: stale_census as String) == Present { value: "6455b3b9ae11214d" }
     && ubuntu_seeded_install_media_name_digest_prefix(image_stem: mtcollins1_census_image_stem, image_name: desired_census as String) == Present { value: "30ca88d43f891399" }
@@ -200,7 +196,6 @@ test fn a_stem_prefixed_name_that_no_build_produces_is_not_recognised() -> Bool 
   }
 }
 
-// CONTROL 1: the refused run's own state — stale census presented, host off — detaches that row.
 test fn stale_census_presented_with_the_host_off_detaches_it() -> Bool {
   match step(configurations: presenting(name: stale_census as String, status: "1"), detach: host_off) {
     ConvergeStepDetachStale { row: r } => r.image_name == (stale_census as String)
@@ -213,7 +208,6 @@ test fn the_stop_body_names_the_stale_image_and_its_device() -> Bool {
     == concat("{\"image_name\":\"", concat(stale_census as String, "\",\"image_type\":1,\"image_index\":0,\"image_redirection\":1}"))
 }
 
-// CONTROL 2: a presented image outside the stem refuses, host off or not.
 test fn a_foreign_image_presented_refuses() -> Bool {
   match step(configurations: presenting(name: "memtest86-5.31b.iso", status: "1"), detach: host_off) {
     ConvergeStepRefuse { outcome: MegaRacForeignImagePresented { image_name: n, configurations: c } } => n == "memtest86-5.31b.iso" && string_contains(s: c, pattern: "memtest86")
@@ -221,7 +215,6 @@ test fn a_foreign_image_presented_refuses() -> Bool {
   }
 }
 
-// CONTROL 3: the host on refuses the detach.
 test fn stale_census_presented_with_the_host_on_refuses() -> Bool {
   match step(configurations: presenting(name: stale_census as String, status: "100"), detach: host_on) {
     ConvergeStepRefuse { outcome: MegaRacStaleDetachNotAdmitted { stale_image: n, reason: _ } } => n == (stale_census as String)
@@ -229,8 +222,6 @@ test fn stale_census_presented_with_the_host_on_refuses() -> Bool {
   }
 }
 
-// CONTROL 5: the desired image presented makes no write and consults no admission; it goes to the
-// same readiness fold every other route does (the filename match is not readiness).
 test fn the_desired_image_presented_writes_nothing_and_awaits_readiness() -> Bool {
   match step(configurations: presenting(name: desired_census as String, status: "1"), detach: host_on) {
     ConvergeStepAwaitReadiness => true
@@ -252,12 +243,10 @@ test fn an_uncatalogued_status_on_a_named_row_refuses_keeping_the_wire() -> Bool
   }
 }
 
-// ─── READINESS ───────────────────────────────────────────────────────────────────────────────
 fn look(at: EpochMs, status: String, session: String) -> ReadinessLook {
   ReadinessLook { observed_at: at, reading: attach_readiness(answered: true, body: presenting_in(name: desired_census as String, status: status, session: session), image_name: desired_census, firmware: megarac_firmware_0_32) }
 }
 
-// Boot run 36330382023's own after-state: status 16, session 255. Refuses with the wire.
 test fn status_16_refuses_keeping_the_wire() -> Bool {
   match readiness_verdict(opened_at: 1000, budget: 30000, previous: none, look: look(at: 2000, status: "16", session: "255"), phase: ReadinessAfterStart, looks: 1) {
     ReadinessRefusedVerdict { look: l, looks: _ } =>
@@ -273,7 +262,6 @@ test fn started_with_a_bound_session_is_ready() -> Bool {
   }
 }
 
-// CONNECTING IS PENDING, not ready — a policy, not a claim about the firmware state.
 test fn connecting_is_pending_inside_the_window() -> Bool {
   match readiness_verdict(opened_at: 1000, budget: 30000, previous: none, look: look(at: 7000, status: "100", session: "0"), phase: ReadinessAfterStart, looks: 1) {
     ReadinessLookAgain => true
@@ -281,7 +269,6 @@ test fn connecting_is_pending_inside_the_window() -> Bool {
   }
 }
 
-// CONNECTING-ONLY TIMEOUT: still connecting at the deadline closes the window and keeps the last look.
 test fn connecting_only_times_out_keeping_the_last_look() -> Bool {
   match readiness_verdict(opened_at: 1000, budget: 30000, previous: none, look: look(at: 31000, status: "100", session: "0"), phase: ReadinessAfterStart, looks: 15) {
     ReadinessWindowClosed { last: l, deadline: d, looks: n } =>
@@ -290,7 +277,6 @@ test fn connecting_only_times_out_keeping_the_last_look() -> Bool {
   }
 }
 
-// UNKNOWN AFTER CONNECTING: a pending look, then an uncatalogued one, refuses at the second.
 test fn unknown_after_connecting_refuses() -> Bool {
   (match readiness_verdict(opened_at: 1000, budget: 30000, previous: none, look: look(at: 5000, status: "100", session: "0"), phase: ReadinessAfterStart, looks: 1) { ReadinessLookAgain => true _ => false })
     && (match readiness_verdict(opened_at: 1000, budget: 30000, previous: none, look: look(at: 7000, status: "16", session: "255"), phase: ReadinessAfterStart, looks: 2) {
@@ -332,15 +318,12 @@ test fn a_second_image_presented_beside_it_refuses_naming_it() -> Bool {
   }
 }
 
-// NOT PRESENTED is pending only after this attempt's own start; on the already-presented route it
-// is a withdrawal and refuses.
 test fn not_presented_is_pending_after_start_and_refused_when_it_was_presented() -> Bool {
   let gone = ReadinessLook { observed_at: 2000, reading: attach_readiness(answered: true, body: "[]", image_name: desired_census, firmware: megarac_firmware_0_32) }
   (match readiness_verdict(opened_at: 1000, budget: 30000, previous: none, look: gone, phase: ReadinessAfterStart, looks: 1) { ReadinessLookAgain => true _ => false })
     && (match readiness_verdict(opened_at: 1000, budget: 30000, previous: none, look: gone, phase: ReadinessOfPresented, looks: 1) { ReadinessRefusedVerdict { look: _, looks: _ } => true _ => false })
 }
 
-// ALREADY STARTED: no detach, no start, and the evidence carries the Started row's own indices.
 test fn already_started_is_ready_with_its_evidence_and_no_list_index() -> Bool {
   match readiness_wait_outcome(
     wait: ReadinessWaitReady { look: look(at: 1500, status: "1", session: "0"), looks: 1, in_interval: look(at: 1500, status: "1", session: "0") },
@@ -356,7 +339,6 @@ test fn already_started_is_ready_with_its_evidence_and_no_list_index() -> Bool {
   }
 }
 
-// ─── DETACH: the command's answer and the read-back are two facts ───────────────────────────────
 fn detach(success: Bool, body: String, readback_read: Bool, readback: String) -> MegaRacDetachEvidence {
   MegaRacDetachEvidence { stale_image: stale_census as String, media_index: "0", share_cycle_start: none, command: megarac_write_answer(exit_code: if success { 0 } else { 22 }, body: body, stderr: ""), readback_read: readback_read, readback: readback, cd_after_stop: cd_clean, general_after_stop: raw_at(body: mtcollins1_media_general_2026_09_27_morning_as_reported) }
 }
@@ -384,7 +366,6 @@ test fn a_success_with_an_unread_readback_is_not_established() -> Bool {
   }
 }
 
-// ─── THE GATE THE HANDOFF IS BEHIND ─────────────────────────────────────────────────────────────
 fn attempted(result: MegaRacAttachResult) -> MegaRacMediaAttach {
   MegaRacMediaAttachAttempted { attempt: "36330382023", medium_image_name: desired_census, medium_image_sha256: "30ca88d43f891399", power: ChassisPowerRead { power_on: false }, stale_power_off: MegaRacStalePowerOffNotNeeded { reason: "the host was read off" }, result: result }
 }
@@ -433,9 +414,6 @@ test fn a_ready_presentation_with_a_leaked_session_withholds() -> Bool {
   }
 }
 
-// THE RESIDUE IS READ AT THE GATE. Ready, session released, and the CSRF header file LEFT on the runner is NOT
-// admitted, and says why; the identical record with the file removed IS (positive control). And the attach line
-// the bundle prints carries the file's standing either way, so a residue is never omitted from the receipt.
 fn ready_with(secret_file: MegaRacSecretFileStanding) -> MegaRacAttachResult {
   MegaRacAttachResult { outcome: ready_outcome().outcome, session_release: SessionReleased, baseline: none, secret_file: secret_file }
 }
@@ -453,11 +431,6 @@ test fn a_ready_released_attach_that_left_its_csrf_file_withholds_and_the_remove
     && string_contains(s: megarac_media_attach_text(record: attempted(result: ready_with(secret_file: SecretFileRemoved))), pattern: "CSRF header file removed")
 }
 
-// A WITHHELD STALE POWER-OFF IS ITS OWN RECORD, AND THE GATE REFUSES IT. The attempt stopped before the attach
-// (the route claim is mtcollins1_boot_acceptance_matrix
-// a_pre_power_look_whose_session_leaked_stops_before_any_attach_session_or_media_write), so there is no attach
-// result to read: the gate withholds on the record arm for either cause, while the clean attempted record
-// beside it opens, and the record's line says the attempt was withheld and why.
 fn withheld(cause: StalePowerOffWithheldCause) -> MegaRacMediaAttach {
   MegaRacMediaAttachWithheld { attempt: "36330382023", medium_image_name: desired_census, medium_image_sha256: "30ca88d43f891399", power: ChassisPowerRead { power_on: true }, cause: cause, look: ready_with(secret_file: SecretFileResidueRemains) }
 }
@@ -476,8 +449,6 @@ test fn a_withheld_stale_power_off_is_its_own_record_and_the_gate_refuses_it() -
     && string_contains(s: megarac_media_attach_text(record: withheld(cause: LookSecretFileLeft)), pattern: "the look's CSRF header file LEFT ON THE RUNNER")
 }
 
-// AND AT THE PRE-HANDOFF RECHECK: the same served look, differing only in its bearer file, is admitted when the
-// file came off and withheld when it did not, and the withheld recheck's diagnostic line names the file.
 test fn the_recheck_withholds_when_its_own_csrf_file_was_left() -> Bool {
   let left = MegaRacAttachResult { outcome: served_look.outcome, session_release: SessionReleased, baseline: none, secret_file: SecretFileResidueRemains }
   (match presentation_still_served(result: left) { PresentationReadyButSecretFileLeft => true _ => false })
@@ -485,8 +456,6 @@ test fn the_recheck_withholds_when_its_own_csrf_file_was_left() -> Bool {
     && string_contains(s: megarac_handoff_media_text(h: MegaRacHandoffWithheldAtRecheck { before: left }), pattern: "CSRF header file LEFT ON THE RUNNER")
 }
 
-// THE RESIDUE IS A STANDING FINDING: the harness names the session that left it and maps it to the same
-// CredentialMayRemain the per-attempt netrc does.
 test fn a_left_csrf_file_is_a_credential_may_remain_finding() -> Bool {
   let f = MegaRacCsrfHeaderFileLeft { sessions: non_empty_singleton(item: "the media attach" as NonEmptyStr) }
   string_contains(s: harness_finding_text(f: f), pattern: "left on the runner by: the media attach")
@@ -494,9 +463,6 @@ test fn a_left_csrf_file_is_a_credential_may_remain_finding() -> Bool {
     && any(megarac_standing_findings(raw: [f]), m => match m { CredentialMayRemain => true  EveryReadFailed { channels: _ } => false })
 }
 
-// CONTROL 4: still absent after the refresh. The listing lacked the name at a look that reached
-// the declared deadline, so the establishment fold closes TimedOut and the answer is
-// NotEnumeratedAfterRefresh — not another look.
 data refresh_window: RemoteMediaMountWindow = RemoteMediaMountWindow { requested_at: 1000, budget: 90000 }
 data lacks_bytes: ContentHash = content_hash_of_value(value: "images-listing-without-desired")
 
@@ -528,46 +494,30 @@ test fn absent_inside_the_window_looks_again() -> Bool {
   }
 }
 
-// ─── THE SHARE BINDING AND THE CD ERROR CODE ────────────────────────────────────────────────────
-//
-// RECEIPT, VERBATIM: read-only GET /api/settings/media/general on mtcollins1 (192.168.1.228,
-// firmware 0.32) at 2026-09-27T18:37:18Z, supplied by eager-owl-205, after boot run 36330382023.
 data mtcollins1_media_general_2026_09_27: String = "{ \"id\": 1, \"local_media_support\": 0, \"remote_media_support\": 1, \"same_settings\": 0, \"cd_remote_server_address\": \"192.168.1.188\", \"cd_remote_source_path\": \"\\/srv\\/bmc\", \"cd_remote_share_type\": \"nfs\", \"cd_remote_domain_name\": \"\", \"cd_remote_user_name\": \"\", \"mount_cd\": 1, \"cd_image_name\": \"\", \"cd_error_code\": 16, \"mount_hd\": 0, \"hd_remote_server_address\": \"\", \"hd_remote_source_path\": \"\", \"hd_remote_share_type\": \"\", \"hd_remote_domain_name\": \"\", \"hd_remote_user_name\": \"\", \"hd_image_name\": \"\", \"hd_error_code\": 0, \"rmedia_retry_count\": 3, \"rmedia_retry_interval\": 15 }"
 
-// RECEIPT, AS REPORTED, NOT VERBATIM: the ~15:40Z read the same day was reported identical except
-// cd_error_code 0. The body below is that report applied to the 18:37Z bytes; the 15:40Z bytes
-// themselves were not supplied.
 data mtcollins1_media_general_2026_09_27_morning_as_reported: String = "{ \"id\": 1, \"local_media_support\": 0, \"remote_media_support\": 1, \"same_settings\": 0, \"cd_remote_server_address\": \"192.168.1.188\", \"cd_remote_source_path\": \"\\/srv\\/bmc\", \"cd_remote_share_type\": \"nfs\", \"cd_remote_domain_name\": \"\", \"cd_remote_user_name\": \"\", \"mount_cd\": 1, \"cd_image_name\": \"\", \"cd_error_code\": 0, \"mount_hd\": 0, \"hd_remote_server_address\": \"\", \"hd_remote_source_path\": \"\", \"hd_remote_share_type\": \"\", \"hd_remote_domain_name\": \"\", \"hd_remote_user_name\": \"\", \"hd_image_name\": \"\", \"hd_error_code\": 0, \"rmedia_retry_count\": 3, \"rmedia_retry_interval\": 15 }"
 
 fn general_with(server: String, path: String, kind: String, mount: String, error: String) -> String {
   join(["{ \"cd_remote_server_address\": \"", server, "\", \"cd_remote_source_path\": \"", path, "\", \"cd_remote_share_type\": \"", kind, "\", \"remote_media_support\": 0, \"mount_cd\": ", mount, ", \"cd_error_code\": ", error, " }"], "")
 }
 
-// THE RECEIPTS BELOW ARE DATED, AND SO IS THE BINDING THEY ARE JUDGED AGAINST. On 2026-09-27 srv2
-// served the export at 192.168.1.188; on 2026-10-24 the operator moved srv2 to its 1G NIC (now .201).
-// The captures stay verbatim, so they are judged against the binding of their own day, not the live
-// one -- otherwise every mismatch test below would mismatch on the server first and stop
-// discriminating the path, type and mount member it names.
 data share_as_of_2026_09_27: MegaRacShareBinding = MegaRacShareBinding {
   server_address: "192.168.1.188" as NonEmptyStr,
   source_path: "/srv/bmc" as NonEmptyStr,
   share_type: MegaRacShareNfs,
 }
 
-// The binding the production caller passes is DERIVED from srv2's address row and the export row:
-// it renders gunbc.fleet.fleet_reach srv2_lan_ipv4, never a literal copied here.
 test fn the_production_share_is_derived_from_srv2s_address_row() -> Bool {
   (mtcollins1_media_share.server_address as String) == (render_ipv4_address(addr: srv2_lan_ipv4) as String)
     && (mtcollins1_media_share.source_path as String) == "/srv/bmc"
 }
 
-// The controller's own answer of that day binds to that day's binding: the morning read (error 0) is bound.
 test fn the_derived_share_binds_the_controllers_own_answer() -> Bool {
   (share_as_of_2026_09_27.source_path as String) == "/srv/bmc"
     && (match share_binding_standing(body: mtcollins1_media_general_2026_09_27_morning_as_reported, expected: share_as_of_2026_09_27) { ShareBound => true _ => false })
 }
 
-// The code is judged at readiness, not in the share binding: the evening read, cd_error_code 16, still binds.
 test fn a_nonzero_cd_error_is_not_a_share_mismatch() -> Bool {
   match share_binding_standing(body: mtcollins1_media_general_2026_09_27, expected: share_as_of_2026_09_27) {
     ShareBound => true
@@ -601,12 +551,9 @@ test fn a_general_document_missing_a_member_is_unreadable_not_bound() -> Bool {
   }
 }
 
-// THE CODE IS A RAW OBSERVATION; no meaning is established for it. 18:37Z (boot run 36721915217): code 16
-// while the re-attached image read Started, session 0.
 data cd_clean: CdErrorReading = CdErrorRead { code: CdErrorNone }
 data cd_16: CdErrorReading = cd_error_reading(body: mtcollins1_media_general_2026_09_27, firmware: megarac_firmware_0_32)
 
-// The 18:37Z receipt with only cd_error_code changed, so every other member stays the controller's.
 fn general_coded(code: String) -> String {
   join(split(s: mtcollins1_media_general_2026_09_27, delimiter: "\"cd_error_code\": 16"), concat("\"cd_error_code\": ", code))
 }
@@ -626,9 +573,6 @@ fn gate_of(outcome: MegaRacAttachOutcome) -> String {
   }
 }
 
-// ─── EVERY NONZERO CODE IS THE RAW NUMBER ────────────────────────────────────────────────────────
-// No value is given a meaning: a nonzero code reads as itself with the firmware it came from, and the
-// attach policy admits only 16 on 0.32 (the boot run's reading), by policy rather than by decoding.
 fn nonzero_is(r: CdErrorReading, expected: Int) -> Bool {
   match r { CdErrorRead { code: CdErrorNonzero { wire: w, firmware: _ } } => w == expected  _ => false }
 }
@@ -646,7 +590,6 @@ test fn a_nonzero_code_reads_as_the_raw_number_and_only_16_on_0_32_is_admitted_b
     && !cd_attach_policy_admits(r: cd_error_reading(body: mtcollins1_media_general_2026_09_27, firmware: bmc_firmware_release_identity_of_wire(family: AmiMegaRac, wire: "0.33")))
 }
 
-// ─── STARTED: THE CODE IS RECORDED, NEVER WITHHELD ON ───────────────────────────────────────────
 test fn a_named_code_beside_a_started_presentation_is_ready_and_recorded() -> Bool {
   (match ready_after(cd_before: cd_16, general: general_coded(code: "11")) {
     MegaRacPresentationReady { route: _, evidence: e } =>
@@ -657,8 +600,6 @@ test fn a_named_code_beside_a_started_presentation_is_ready_and_recorded() -> Bo
     && gate_of(outcome: ready_after(cd_before: cd_16, general: mtcollins1_media_general_2026_09_27)) == "READY"
 }
 
-// AN UNCATALOGUED CODE BESIDE STARTED IS ALSO ONLY RECORDED: the code is never withheld on while
-// started, whatever it reads. The red for this arm is the unread code below.
 test fn a_code_outside_the_table_beside_a_started_presentation_is_ready_and_recorded() -> Bool {
   (match ready_after(cd_before: cd_clean, general: general_coded(code: "42")) {
     MegaRacPresentationReady { route: _, evidence: e } => (match e.cd_at_ready { CdErrorRead { code: CdErrorNonzero { wire: w, firmware: _ } } => w == 42  _ => false })
@@ -674,9 +615,6 @@ test fn an_unread_code_at_readiness_withholds_as_unestablished() -> Bool {
   }
 }
 
-// A CODE THAT APPEARS DURING THE WAIT: on an already-presented row it refuses (the wait writes nothing, so the
-// row is refused rather than stopped), carrying the code; on an attach it stays a recorded observation beside the
-// Started row, the existing disposition that boot 11 does not reach.
 test fn a_code_appearing_at_readiness_refuses_an_already_presented_row_and_is_recorded_on_an_attach() -> Bool {
   (match readiness_wait_outcome(wait: ReadinessWaitReady { look: look(at: 13000, status: "1", session: "0"), looks: 4, in_interval: look(at: 1100, status: "1", session: "0") }, image_name: desired_census, firmware: megarac_firmware_0_32, route: RouteAlreadyPresented, cd_before: cd_clean, general_at_end: raw_at(body: general_coded(code: "16"))) {
     MegaRacPresentedRowNotServing { image_name: n, configurations: _, cd_error: e, not_replaced: _ } => (n as String) == (desired_census as String) && nonzero_is(r: e, expected: 16)
@@ -695,11 +633,6 @@ test fn a_clean_code_at_readiness_is_ready() -> Bool {
   }
 }
 
-// ─── BOOT RUN 36721915217, ITS OWN READINGS ─────────────────────────────────────────────────────
-// RECEIPT, VERBATIM (run 36721915217, artifact mtcollins1-boot-receipts, mtcollins1-boot-diagnostics.txt):
-// general settings at readiness (answered at 1790776024628) and the configurations row of the Started
-// look (session_index 0). cd_error_code read 16 before any write, after the stop and at readiness; the
-// run refused as "cannot establish the media state". Under the grounded reading it is ready.
 data run_36721915217_general_at_ready: String = "{ \"id\": 1, \"local_media_support\": 0, \"remote_media_support\": 1, \"same_settings\": 0, \"cd_remote_server_address\": \"192.168.1.188\", \"cd_remote_source_path\": \"\\/srv\\/bmc\", \"cd_remote_share_type\": \"nfs\", \"cd_remote_domain_name\": \"\", \"cd_remote_user_name\": \"\", \"mount_cd\": 1, \"cd_image_name\": \"\", \"cd_error_code\": 16, \"mount_hd\": 0, \"hd_remote_server_address\": \"\", \"hd_remote_source_path\": \"\", \"hd_remote_share_type\": \"\", \"hd_remote_domain_name\": \"\", \"hd_remote_user_name\": \"\", \"hd_image_name\": \"\", \"hd_error_code\": 0, \"rmedia_retry_count\": 3, \"rmedia_retry_interval\": 15 }"
 
 data run_36721915217_configurations_at_ready: String = "[ { \"id\": 1, \"media_type\": 1, \"media_index\": 0, \"session_index\": 0, \"image_name\": \"gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-161b98b9bb389a80.iso\", \"redirection_status\": 1 } ]"
@@ -722,9 +655,6 @@ test fn boot_run_36721915217_readings_now_admit() -> Bool {
     })
 }
 
-// ─── STOPPED: A TIMEOUT CARRYING THE RAW CODE ───────────────────────────────────────────────────
-// The wait closes on a look that finds nothing presented (the row stopped, status 0). Whatever the code
-// reads, that is a timeout that carries the code as observed; no code turns it into a named stop.
 fn closed_stopped(general: String) -> MegaRacAttachOutcome {
   readiness_wait_outcome(wait: ReadinessWaitClosed { last: look(at: 43000, status: "0", session: "255"), deadline: 43000, looks: 16 }, image_name: desired_census, firmware: megarac_firmware_0_32, route: RouteAttached { image_list_index: "5", start: WriteAccepted { body: "{}" } }, cd_before: cd_clean, general_at_end: raw_at(body: general))
 }
@@ -742,12 +672,6 @@ test fn a_stopped_presentation_is_a_timeout_whatever_the_code_reads() -> Bool {
     && (match closed_stopped(general: mtcollins1_media_general_2026_09_27_morning_as_reported) { MegaRacReadinessTimedOut { image_name: _, route: _, last: _, deadline: _, looks: _, cd_before_any_write: _, cd_at_refusal: CdErrorRead { code: CdErrorNone } } => true  _ => false })
 }
 
-// ─── BEFORE ANY WRITE ───────────────────────────────────────────────────────────────────────────
-// THE DESIRED IMAGE PRESENTED IS PRESENTATION EVIDENCE ONLY ON A CLEAN CODE (megarac_media_attach
-// presented_row_serving, grounded by boot run 43040335415). Clean: the no-write readiness fold, host on or off.
-// Nonzero with the host off: the stale-row path stops that very row. Nonzero with the host on: a typed refusal
-// carrying both readings and why no stop was made; nothing is written. Nothing presented is attached under the
-// policy that admits 16 on 0.32, as before.
 test fn a_desired_presentation_is_readiness_only_on_a_clean_code() -> Bool {
   let desired = presenting(name: desired_census as String, status: "1")
   (match step_with_cd(configurations: desired, detach: host_off, cd_before: cd_clean) { ConvergeStepAwaitReadiness => true  _ => false })
@@ -761,12 +685,6 @@ test fn a_desired_presentation_is_readiness_only_on_a_clean_code() -> Bool {
     })
 }
 
-// BOOT 11'S OWN READINGS, through the pure step: the row it admitted (boot_run_43040335415_presented_row, rendered
-// back into the configurations document it was read from) beside the code general settings read
-// (boot_run_43040335415_general_before_handoff), on the release that run's hpm check reported. With the host off,
-// as it was, the row is stopped and re-attached rather than handed to the readiness fold; with the host on it is
-// refused. The RED is presented_row_serving removed: both arms then read ConvergeStepAwaitReadiness, the route that
-// powered boot 11 on over a CD that served nothing.
 fn boot_11_row_document(r: MegaRacMediaRowReceipt) -> String {
   join(["[ { \"id\": 1, \"media_type\": ", to_string(r.media_type), ", \"media_index\": ", to_string(r.media_index), ", \"session_index\": ", to_string(r.session_index), ", \"image_name\": \"", match r.image_name { Present { value: n } => n as String  Absent => "" }, "\", \"redirection_status\": ", to_string(r.redirection_status), " } ]"], "")
 }
@@ -801,8 +719,6 @@ test fn a_named_code_with_nothing_presented_attaches() -> Bool {
   (match step_with_cd(configurations: "[]", detach: host_off, cd_before: cd_16) { ConvergeStepAttachFromListing => true  _ => false })
 }
 
-// A CODE OUTSIDE THE ATTACH POLICY WITH NOTHING PRESENTED is the one pre-write knowledge refusal left: the
-// fresh-presentation admission decides, and not admitted, nothing is written.
 data cd_42: CdErrorReading = cd_error_reading(body: general_coded(code: "42"), firmware: megarac_firmware_0_32)
 
 
@@ -817,7 +733,6 @@ fn observed(general: String, configurations: String) -> MegaRacAttachResult {
   observed_under(general: general, configurations: configurations, admitted_route: none)
 }
 
-// A LOOK RE-READING A PRESENTATION ADMITTED ON admitted_route, the provenance the recheck is judged under.
 fn observed_under(general: String, configurations: String, admitted_route: MegaRacAttachRoute?) -> MegaRacAttachResult {
   MegaRacAttachResult {
     outcome: MegaRacPresentationObserved {
@@ -834,7 +749,6 @@ fn observed_under(general: String, configurations: String, admitted_route: MegaR
    secret_file: SecretFileRemoved }
 }
 
-// The handoff's typed harness findings, rendered once each by the bundle's own renderer.
 fn handoff_media_findings(h: MegaRacHandoff) -> List<String> {
   map(handoff_media_harness(h: h), f => harness_finding_text(f: f))
 }
@@ -849,8 +763,6 @@ test fn a_started_bound_presentation_is_still_served() -> Bool {
   match presentation_still_served(result: served_look) { PresentationStillReady => true _ => false }
 }
 
-// The after-state of boot run 36330382023 as a post-handoff look: the row reads status 16, which is
-// uncatalogued, so the look cannot say whether the medium is served -- INDETERMINATE, not LOST.
 test fn the_36330382023_after_state_is_indeterminate_not_an_affirmed_loss() -> Bool {
   let after = observed(general: mtcollins1_media_general_2026_09_27, configurations: presenting_in(name: desired_census as String, status: "16", session: "255"))
   (match presentation_still_served(result: after) { PresentationUnobserved { reason: _ } => true _ => false })
@@ -858,16 +770,10 @@ test fn the_36330382023_after_state_is_indeterminate_not_an_affirmed_loss() -> B
     && (count(handoff_media_findings(h: MegaRacHandoffAttempted { before: served_look, handoff: MegaRacHandoffConfirmed, after: served_look })) == 0)
 }
 
-// An affirmed loss: the look was taken and the row is gone.
 test fn a_withdrawn_row_after_the_handoff_is_an_affirmed_loss() -> Bool {
   only_finding_contains(findings: handoff_media_findings(h: MegaRacHandoffAttempted { before: served_look, handoff: MegaRacHandoffConfirmed, after: observed(general: mtcollins1_media_general_2026_09_27_morning_as_reported, configurations: "[]") }), pattern: "LOST at or after")
 }
 
-// A LOSS AFFIRMED AFTER A CONFIRMED HANDOFF IS THE ATTEMPT'S CAUSE (gunbc#12533 finding 4): the
-// deadline failure is re-attributed to "media presentation lost at <phase>", the earliest affirming
-// look is the phase, and the downstream reason is kept. Controls, each on the same failure: a
-// served look, an UNOBSERVED look, and an unconfirmed handoff leave the reason as it was; a success
-// stands over an affirmed loss.
 data withdrawn_look: MegaRacAttachResult = observed(general: mtcollins1_media_general_2026_09_27_morning_as_reported, configurations: "[]")
 data deadline_failure: ProcessExit = ExitFailure { code: 1, reason: "mtcollins1 boot: deadline reached without a host-capture terminal" }
 
@@ -895,25 +801,18 @@ test fn an_unaffirmed_look_or_an_unconfirmed_handoff_leaves_the_cause_alone() ->
     && (match outcome_attributing_media_loss(row: mtcollins1_boot_row_value, outcome: ExitSuccess, loss: media_loss_after_handoff(handoff: MegaRacHandoffAttempted { before: served_look, handoff: MegaRacHandoffConfirmed, after: withdrawn_look }, end: MegaRacEndMediaNotTaken { reason: "x" })) { ExitSuccess => true _ => false })
 }
 
-// THE DISCRIMINATING CONTROL: a failed session with the prior good presentation unchanged is
-// UNOBSERVED, never LOST.
 test fn a_failed_look_is_indeterminate_not_lost() -> Bool {
   let failed = MegaRacAttachResult { outcome: MegaRacSessionRefused { detail: "curl: (7)" }, session_release: SessionReleaseNotAttempted, baseline: none , secret_file: SecretFileRemoved }
   (match presentation_still_served(result: failed) { PresentationUnobserved { reason: _ } => true _ => false })
     && only_finding_contains(findings: handoff_media_findings(h: MegaRacHandoffAttempted { before: served_look, handoff: MegaRacHandoffConfirmed, after: failed }), pattern: "INDETERMINATE")
 }
 
-// THE RECHECK OWES ITS OWN CLEANUP: identical bodies, differing release -> only the released one admits.
 test fn the_recheck_withholds_when_its_own_session_was_not_released() -> Bool {
   let held = MegaRacAttachResult { outcome: served_look.outcome, session_release: SessionReleaseRefused { detail: "probe still succeeded" }, baseline: none , secret_file: SecretFileRemoved }
   (match presentation_still_served(result: held) { PresentationReadyButSessionHeld { held: _ } => true _ => false })
     && (match presentation_still_served(result: served_look) { PresentationStillReady => true _ => false })
 }
 
-// AT THE RECHECK: on a freshly attached route (or with no admitted route) Started with any read code is
-// still served; an unread look is unobserved; a stopped row with code 16 is an affirmed loss that does not
-// name the code as a cause. On the already-presented route the recheck applies the serving law of the
-// admission: code 0 is served, a nonzero code is the serving condition no longer satisfied.
 fn a_fresh_route() -> MegaRacAttachRoute {
   RouteAttached { image_list_index: "5", start: WriteAccepted { body: "{}" } }
 }
@@ -933,9 +832,6 @@ test fn a_started_look_with_code_16_is_still_served_at_the_recheck() -> Bool {
     })
 }
 
-// merry-fox-82's review of #16339 at f5885ada: the same admitted presentation, changing only the recheck
-// code. 0 proceeds; 16 is the serving condition unsatisfied, carrying the code and never wording it as a
-// withdrawal or a loss; unread stays indeterminate.
 test fn the_recheck_holds_an_already_presented_admission_to_a_clean_code() -> Bool {
   let admitted = Present { value: RouteAlreadyPresented }
   let clean = presentation_still_served(result: observed_under(general: general_coded(code: "0"), configurations: started_census(), admitted_route: admitted))
@@ -981,13 +877,6 @@ test fn a_withdrawn_row_or_an_unobserved_look_is_not_served() -> Bool {
     && only_finding_contains(findings: handoff_media_findings(h: MegaRacHandoffWithheldAtRecheck { before: observed(general: mtcollins1_media_general_2026_09_27_morning_as_reported, configurations: "[]") }), pattern: "no boot-device or power write")
 }
 
-// ─── RECEIPTS FOR THE TWO BETS ──────────────────────────────────────────────────────────────────
-//
-// Manual stops on 2026-09-27, host off, supplied verbatim by eager-owl-205. Both bodies carried
-// image_index 0 and both rows read media_index 0, so they are CONSISTENT with stop_media_body's
-// media_index bet and do NOT discriminate it from the image-list reading (the two indices coincided).
-// The second read-back cleared image and status while session_index read 255 -- the observation the
-// unbound-session reading of 255 rests on.
 data manual_stop_readback_1545z: String = "[ { \"id\": 1, \"media_type\": 1, \"media_index\": 0, \"session_index\": 0, \"image_name\": \"\", \"redirection_status\": 0 } ]"
 data manual_stop_readback_1630z: String = "[ { \"id\": 1, \"media_type\": 1, \"media_index\": 0, \"session_index\": 255, \"image_name\": \"\", \"redirection_status\": 0 } ]"
 
@@ -1001,7 +890,6 @@ test fn the_stop_body_this_module_sends_is_byte_equal_to_the_manual_stop_that_wo
     == "{\"image_name\":\"gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-6455b3b9ae11214d.iso\",\"image_type\":1,\"image_index\":0,\"image_redirection\":1}"
 }
 
-// ─── ROWS: ONLY A WELL-FORMED ROW IS IDLE (side-chat review 5331738657) ───────────────────────────
 data empty_row_doc: String = "[{}]"
 data started_then_empty: String = concat("[{\"media_type\":1,\"image_name\":\"", concat(desired_census as String, "\",\"redirection_status\":1,\"media_index\":0,\"session_index\":0},{}]"))
 data empty_then_started: String = concat("[{},{\"media_type\":1,\"image_name\":\"", concat(desired_census as String, "\",\"redirection_status\":1,\"media_index\":0,\"session_index\":0}]"))
@@ -1032,7 +920,6 @@ test fn an_unnamed_row_with_an_uncatalogued_status_keeps_its_wire() -> Bool {
   }
 }
 
-// ─── THE CLOCK CONTRACT (side-chat review 5331738657) ────────────────────────────────────────────
 test fn a_started_look_before_the_window_opened_is_clock_incoherent() -> Bool {
   match readiness_verdict(opened_at: 1000, budget: 30000, previous: none, look: look(at: 500, status: "1", session: "0"), phase: ReadinessAfterStart, looks: 1) {
     ReadinessClockIncoherent { opened_at: o, previous: _, look: l, looks: _ } => o == 1000 && l.observed_at == 500
@@ -1059,7 +946,6 @@ test fn the_look_count_closes_the_window_even_when_the_clock_stays_inside_it() -
   }
 }
 
-// ─── AN EXECUTED DETACH SURVIVES A LATER ERROR ───────────────────────────────────────────────────
 test fn a_listing_error_after_the_stop_keeps_the_stop_and_its_1411() -> Bool {
   match media_attach_outcome_reason(outcome: MegaRacListingUnparseableAfterDetach { detail: "<html>", detach: detach(success: false, body: stop_1411, readback_read: true, readback: manual_stop_readback_1630z) }) {
     Present { value: r } => string_contains(s: r, pattern: "1411") && string_contains(s: r, pattern: "<html>")
@@ -1067,7 +953,6 @@ test fn a_listing_error_after_the_stop_keeps_the_stop_and_its_1411() -> Bool {
   }
 }
 
-// ─── THE POPULATION IS UNIQUE BEFORE ANY WRITE (side-chat review 5331991982) ──────────────────────
 fn two_rows(a: String, a_status: String, b: String, b_status: String) -> String {
   join(["[{\"media_type\":1,\"image_name\":\"", a, "\",\"redirection_status\":", a_status, ",\"media_index\":0,\"session_index\":0},",
     "{\"media_type\":1,\"image_name\":\"", b, "\",\"redirection_status\":", b_status, ",\"media_index\":1,\"session_index\":1}]"], "")
@@ -1097,16 +982,12 @@ test fn a_listing_naming_the_image_twice_is_ambiguous_not_first_match() -> Bool 
     && (match images_listing_reading(body: join(["[{\"image_name\":\"", desired_census as String, "\",\"image_index\":5}]"], ""), image_name: desired_census) { ImagesListingOffers { image_index: i } => i == "5" _ => false })
 }
 
-// A VALID LISTING THAT NAMES THE IMAGE TWICE IS NOT AN UNREADABLE DOCUMENT (gunbc#12533 finding 5).
-// Its cause names both offered identities and never says "not valid JSON"; the red is the old label.
-// A duplicated row whose image_index is not numeric stays an unread member, as on the unique arm.
 test fn a_duplicate_listing_reports_both_identities_not_invalid_json() -> Bool {
   let reason = media_attach_outcome_reason(outcome: MegaRacImageOfferedAmbiguously { image_name: desired_census, image_indices: ["2", "5"] })
   (match reason { Present { value: r } => string_contains(s: r, pattern: "(image_index 2, 5)") && string_contains(s: r, pattern: desired_census as String) && string_contains(s: r, pattern: "JSON") == false  Absent => false })
     && (match images_listing_reading(body: join(["[{\"image_name\":\"", desired_census as String, "\",\"image_index\":2},{\"image_name\":\"", desired_census as String, "\"}]"], ""), image_name: desired_census) { ImagesListingUnparseable { detail: _ } => true _ => false })
 }
 
-// ─── THE CODE'S DISPOSITION ON EVERY ROUTE ───────────────────────────────────────────────────────
 data cd_unread: CdErrorReading = CdErrorUnread { detail: "cd_error_code missing" }
 
 test fn an_unread_code_never_withdraws_a_presentation() -> Bool {
@@ -1121,14 +1002,11 @@ test fn nothing_presented_with_a_code_outside_the_table_attaches_only_under_admi
     && (match step_with_cd(configurations: "[]", detach: host_on, cd_before: cd_clean) { ConvergeStepAttachFromListing => true _ => false })
 }
 
-// ─── WRITE ANSWERS AND THE RENDERED ARTIFACT ─────────────────────────────────────────────────────
 test fn a_write_without_an_http_answer_is_effect_uncertain() -> Bool {
   (match megarac_write_answer(exit_code: 28, body: "", stderr: "curl: (28) Operation timed out after 10001 milliseconds") { WriteEffectUncertain { exit_code: x, partial_body: _, stderr: _ } => x == 28 _ => false })
     && (match megarac_write_answer(exit_code: 22, body: stop_1411, stderr: "") { WriteAnsweredHttpError { body: b, stderr: _ } => b == stop_1411 _ => false })
 }
 
-// The published artifact keeps the executed stop (and its 1411) and the StartMedia answer when the
-// readiness clock refused afterwards.
 test fn the_rendered_artifact_keeps_the_detach_and_start_answers_on_a_clock_refusal() -> Bool {
   let route = RouteReplaced { image_list_index: "5", detach: detach(success: false, body: stop_1411, readback_read: true, readback: manual_stop_readback_1630z), start: WriteEffectUncertain { exit_code: 28, partial_body: "", stderr: "curl: (28) Operation timed out" } }
   let rendered = megarac_media_attach_text(record: attempted(result: MegaRacAttachResult {
@@ -1139,9 +1017,6 @@ test fn the_rendered_artifact_keeps_the_detach_and_start_answers_on_a_clock_refu
   string_contains(s: rendered, pattern: "1411") && string_contains(s: rendered, pattern: "EFFECT UNCERTAIN") && string_contains(s: rendered, pattern: "(28)")
 }
 
-// ─── REVIEW 5332343434 ────────────────────────────────────────────────────────────────────────────
-// An offered row whose identity cannot be read is admitted as unread before candidates are counted,
-// on either side of the valid desired row.
 fn listing_with(first: String, second: String) -> String {
   join(["[", first, ",", second, "]"], "")
 }
@@ -1167,7 +1042,6 @@ test fn a_readable_listing_ignores_unrelated_optional_members() -> Bool {
   }
 }
 
-// Partial bytes then a timeout: uncertain, with every byte kept; never a complete controller answer.
 test fn partial_bytes_then_a_timeout_are_uncertain_and_kept() -> Bool {
   match megarac_write_answer(exit_code: 28, body: "<partial-json-bytes", stderr: "curl: (28) Operation timed out") {
     WriteEffectUncertain { exit_code: x, partial_body: b, stderr: _ } => b == "<partial-json-bytes" && x == 28
@@ -1182,8 +1056,6 @@ test fn a_stop_never_sent_is_not_issued() -> Bool {
   }
 }
 
-// The end look is owed by an attempted media attach, handed off or not; an unconfirmed handoff is
-// reported as attempted, not as a handoff that happened.
 test fn the_end_look_is_owed_by_any_attempted_attach() -> Bool {
   end_media_is_owed(media: attempted(result: MegaRacAttachResult { outcome: MegaRacMediaStateUnestablished { image_name: desired_census, route: RouteAttached { image_list_index: "5", start: WriteAccepted { body: "{}" } }, look: look(at: 13000, status: "1", session: "0"), looks: 4, cd_before_any_write: cd_16, cd_at_ready: cd_16, general_at_ready: raw_at(body: mtcollins1_media_general_2026_09_27) }, session_release: SessionReleased, baseline: none , secret_file: SecretFileRemoved }))
     && !end_media_is_owed(media: MegaRacMediaAttachNotAttempted { reason: "BMC is not BmcSecured" })
@@ -1194,9 +1066,6 @@ test fn an_unconfirmed_handoff_is_reported_as_attempted() -> Bool {
   count(findings) == 1 && (match findings.first() { Present { value: f } => string_contains(s: f, pattern: "attempted and not confirmed")  Absent => false })
 }
 
-// The raw, timed settings read reaches the rendered artifact, bound to readiness: the code before any
-// write differs (16), so a render that swapped the two fields or dropped the timestamp reds. A nonzero
-// code renders as observed with no meaning, the standing MegaRacCdErrorCode gives every nonzero value.
 test fn the_rendered_artifact_keeps_the_raw_timed_settings_at_readiness() -> Bool {
   let rendered = megarac_media_attach_text(record: attempted(result: MegaRacAttachResult {
     outcome: MegaRacMediaStateUnestablished { image_name: desired_census, route: RouteAttached { image_list_index: "5", start: WriteAccepted { body: "{}" } }, look: look(at: 13000, status: "1", session: "0"), looks: 4, cd_before_any_write: cd_16, cd_at_ready: cd_42, general_at_ready: raw_at(body: mtcollins1_media_general_2026_09_27) },
@@ -1206,9 +1075,6 @@ test fn the_rendered_artifact_keeps_the_raw_timed_settings_at_readiness() -> Boo
   string_contains(s: rendered, pattern: "and at readiness 42 (observed; no meaning established) (general settings answered at 13100: ")
 }
 
-// THE VERDICT IS THE TYPED EXIT CODE, NOT STDERR WORDING (review 71971): a complete HTTP error with
-// reworded or empty stderr is still an answer, and a timeout whose stderr mentions "(22)" is still
-// uncertain.
 test fn the_write_verdict_follows_the_exit_code_not_the_stderr_wording() -> Bool {
   (match megarac_write_answer(exit_code: 22, body: stop_1411, stderr: "") { WriteAnsweredHttpError { body: _, stderr: _ } => true _ => false })
     && (match megarac_write_answer(exit_code: 28, body: "", stderr: "curl: (22) misleading text") { WriteEffectUncertain { exit_code: x, partial_body: _, stderr: _ } => x == 28 _ => false })
@@ -1216,21 +1082,6 @@ test fn the_write_verdict_follows_the_exit_code_not_the_stderr_wording() -> Bool
     && (match megarac_write_answer(exit_code: 0, body: "{}", stderr: "") { WriteAccepted { body: _ } => true _ => false })
 }
 
-// ─── THE IN-INTERVAL READ SURVIVES THE WAIT ────────────────────────────────────────────
-// The interval between the StartMedia write and the started reading is what gunbc.megarac_media_model's
-// megarac_start_media_interval is a hypothesis about, and its read_obligation names this look ("Read
-// configurations 0 INSIDE the interval between a successful StartMedia and the started reading"). Two things
-// lost it: the loop overwrote its look on every pending pass, so only the ready look survived the wait, and the
-// ready path printed no look at all -- the bundle renders a look only where the attempt refuses. The wait now
-// carries its first look and presentation_evidence_text prints it. The fixture's in-interval look is the row
-// reading 0 beside the no-session marker, which decodes into ReadinessConnecting -- one of the three arms that
-// used to drop the document they were decoded from -- so these claims exercise all three layers at once.
-
-// The SAME fixture as ready_outcome(), with the in-interval look as its only variable -- including the
-// general-settings body, which is what makes cd_error_of_raw ANSWER rather than come back unread. An unread
-// code there sends the ready arm to MegaRacMediaStateUnestablished, which renders no evidence at all: these
-// three claims were red for that reason and no other, so the fixture that never reached the arm it claims to
-// exercise was the defect, not the claims.
 fn ready_outcome_with_interval(interval: ReadinessLook) -> MegaRacAttachOutcome {
   readiness_wait_outcome(
     wait: ReadinessWaitReady { look: look(at: 13000, status: "1", session: "0"), looks: 4, in_interval: interval },
@@ -1249,44 +1100,23 @@ fn evidence_text_of(outcome: MegaRacAttachOutcome) -> String {
   }
 }
 
-// END TO END, THE WAY BOOT 8 RUNS IT: a wait of four looks that came up started still prints the FIRST look's
-// configurations -- the status the row read beside the no-session marker, which the ready look's own fields
-// never say.
 test fn the_ready_outcome_prints_the_in_interval_configurations() -> Bool {
   let text = evidence_text_of(outcome: ready_outcome_with_interval(interval: look(at: 1100, status: "0", session: "255")))
   string_contains(s: text, pattern: "\"redirection_status\":0")
     && string_contains(s: text, pattern: "\"session_index\":255")
 }
 
-// THE FIRST LOOK, NOT THE READY ONE REPRINTED. The ready path types its own reading (redirection_status=,
-// session_index=) and prints a configurations DOCUMENT only for the in-interval look, so the two readings are
-// told apart by their JSON markers: the interval reads 0 beside the no-session marker 255, the ready look reads
-// 1 beside a bound 0. If the wait ever filled the interval from the ready look, the interval's marker would be
-// gone and the ready document's "session_index":0 would appear -- this claim goes red on either half alone.
 test fn the_in_interval_look_is_not_the_ready_look_reprinted() -> Bool {
   let text = evidence_text_of(outcome: ready_outcome_with_interval(interval: look(at: 1100, status: "0", session: "255")))
   string_contains(s: text, pattern: "\"redirection_status\":0")
     && !string_contains(s: text, pattern: "\"session_index\":0")
 }
 
-// RED: IF THE IN-INTERVAL LOOK IS EVER DROPPED, THE TEXT COLLAPSES. Same wait, same ready look, two in-interval
-// documents differing only in the session the row carried. Should the receipt stop carrying the interval, the
-// two renders become one string and this goes red.
 test fn a_dropped_in_interval_look_would_collapse_the_receipt_text() -> Bool {
   let left = evidence_text_of(outcome: ready_outcome_with_interval(interval: look(at: 1100, status: "0", session: "255")))
   let right = evidence_text_of(outcome: ready_outcome_with_interval(interval: look(at: 1100, status: "0", session: "7")))
   left != right
 }
-
-// ─── SHARE RE-ENUMERATION (gunbc.machine_intake.megarac_media_attach megarac_reenumerate_share) ──────────────
-//
-// Boot run 43578670059 refused at media attach: nothing presented, and the listing offered other images but not
-// the newly published one. The route now presents one offered image of this lane and stops it, the only
-// re-enumeration this controller performs. The controller answers are SUPPLIED here at the pure decisions the
-// route composes: the cycle's candidate (the listing), its presentation (configurations after its start), its
-// stop (the 2026-09-27 stop-media answer 1411 and its verbatim read-back, manual_stop_readback_1630z), and the
-// target's enumeration after it (the establishment fold). The lane is the census stem; the target is
-// desired_census and the predecessor stale_census, the two names of the 2026-09-27 refusal.
 
 fn lane_stems() -> FreeSemigroup<NonEmptyStr> { non_empty_singleton(item: mtcollins1_census_image_stem) }
 
@@ -1309,10 +1139,6 @@ fn cycled_of(listing: String) -> String {
   }
 }
 
-// THE CYCLED IMAGE IS THIS LANE'S, CHOSEN BY NAME, NOT BY LISTING ORDER: the least lane name wins whichever order
-// the controller lists them in; a foreign image is never chosen even when its name sorts before every lane name
-// (gunbc-... sorts after debian-..., so only the stem filter keeps it out) and it is listed first; with one lane
-// image offered, that one is cycled at its own index. RED: the stem filter removed (the debian image is cycled).
 test fn a_lacking_listing_cycles_this_lanes_least_named_image_and_never_a_foreign_one() -> Bool {
   let forward = listing_of(offers: [offer(name: "debian-12.7.0-arm64-netinst.iso", index: "0"), offer(name: stale_census as String, index: "3"), offer(name: lane_zero as String, index: "1")])
   let reversed = listing_of(offers: [offer(name: lane_zero as String, index: "1"), offer(name: stale_census as String, index: "3"), offer(name: "debian-12.7.0-arm64-netinst.iso", index: "0")])
@@ -1323,7 +1149,6 @@ test fn a_lacking_listing_cycles_this_lanes_least_named_image_and_never_a_foreig
     && cycled_of(listing: "<html>") == "unreadable"
 }
 
-// A LISTING WITH NOTHING OF THIS LANE REFUSES BEFORE ANY WRITE, NAMING EVERY OFFER. RED: the stem filter removed.
 test fn a_listing_with_no_image_of_this_lane_refuses_naming_every_offer() -> Bool {
   let foreign_only = listing_of(offers: [offer(name: "memtest.iso", index: "0"), offer(name: "other.iso", index: "2")])
   match share_cycle_candidate(listing: foreign_only, image_name: desired_census, replaceable_seeded_stems: lane_stems()) {
@@ -1339,10 +1164,6 @@ test fn a_listing_with_no_image_of_this_lane_refuses_naming_every_offer() -> Boo
   }
 }
 
-// THE CYCLED ROW IS STOPPED ONLY ONCE IT PRESENTS, AND ONLY IF IT IS THE ONE PRESENTING: nothing presented (or an
-// unanswered read) is not yet; exactly the cycled image presenting names the device to stop; another lane image
-// or a foreign one presenting refuses, because the row a stop would name is then not the cycle's own.
-// RED: a row presenting another image read as the cycled one.
 test fn the_cycled_image_is_stopped_only_once_it_alone_presents() -> Bool {
   let p = fn(answered, body) { share_cycle_presentation(answered: answered, body: body, cycled: stale_census, firmware: megarac_firmware_0_32, replaceable_seeded_stems: lane_stems()) }
   (match p(true, "[]") { ShareCycleNotYetPresented => true  _ => false })
@@ -1365,19 +1186,12 @@ fn cycle_stop(readback: String) -> MegaRacDetachEvidence {
   }
 }
 
-// THE CYCLE'S STOP IS ESTABLISHED BY ITS READ-BACK, NOT ITS ANSWER: the 2026-09-27 stop answered 1411 and read back
-// cleared, and that establishes it; the same answer with the row still presenting does not. The evidence names
-// the start that presented the row, so the receipt shows both writes the cycle made.
 test fn the_cycles_stop_is_established_by_the_read_back_whatever_it_answered() -> Bool {
   (match detach_verdict(evidence: cycle_stop(readback: manual_stop_readback_1630z), image_name: desired_census, firmware: megarac_firmware_0_32, replaceable_seeded_stems: lane_stems()) { DetachEstablished => true  _ => false })
     && (match detach_verdict(evidence: cycle_stop(readback: presenting(name: stale_census as String, status: "1")), image_name: desired_census, firmware: megarac_firmware_0_32, replaceable_seeded_stems: lane_stems()) { DetachEstablished => false  _ => true })
     && string_contains(s: detach_evidence_text(detach: cycle_stop(readback: manual_stop_readback_1630z)), pattern: concat("presented '", concat(stale_census as String, "' to re-enumerate the share (start-media")))
 }
 
-// THE TARGET STILL ABSENT AFTER THE RE-ENUMERATION REFUSES, NAMING WHAT WAS OFFERED: the listing lacked the target
-// at a look that reached the declared deadline, so the fold closes and the miss carries the names that look
-// offered; the reason says the row stopped was the cycled one, and shows both its writes.
-// RED: the miss dropping the offered names.
 test fn the_target_still_absent_after_reenumeration_refuses_naming_what_was_offered() -> Bool {
   let standing = mount_standing_as_of(
     window: refresh_window,
@@ -1398,9 +1212,6 @@ test fn the_target_still_absent_after_reenumeration_refuses_naming_what_was_offe
   }
 }
 
-// NO RE-ENUMERATION OUTCOME OTHER THAN THE TARGET'S READINESS OPENS THE HANDOFF: a cycle whose start never
-// presented, and a target still absent after the cycle, both withhold the boot-device and power writes, so the
-// cycled image is never presented across a boot.
 test fn a_reenumeration_that_does_not_ready_the_target_withholds_the_handoff() -> Bool {
   let not_presented = MegaRacShareCycleNotPresented { image_name: desired_census, cycled: stale_census as String, start: WriteAccepted { body: "{}" }, reason: "no look presented it", configurations: "[]" }
   let closed = mount_standing_as_of(
@@ -1413,13 +1224,6 @@ test fn a_reenumeration_that_does_not_ready_the_target_withholds_the_handoff() -
   (match gate(not_presented) { MediaGateWithheld { reason: r } => string_contains(s: r as String, pattern: "to re-enumerate the share")  MediaGateReady { evidence: _ } => false })
     && (match gate(still_absent) { MediaGateWithheld { reason: r } => string_contains(s: r as String, pattern: "last offered")  MediaGateReady { evidence: _ } => false })
 }
-
-// ─── THE CYCLE UNDER THE CALLER'S ADMISSION, AND ITS INDEX BY THE ONE LOOKUP (side chat on gunbc#16475) ─────
-//
-// These call the effectful megarac_reenumerate_share itself. The claim run is hermetic and publishes no mock
-// for any megarac.Media operation, so a StartMedia or StopMedia reached here refuses the run
-// (HostEffectRefused NoMockResponse) instead of answering: a claim that PASSES is an execution in which
-// neither was sent. The controller strings name nothing reachable.
 
 fn reenumerate(listing: String, detach: MegaRacDetachAdmission) -> MegaRacAttachOutcome {
   megarac_reenumerate_share(
@@ -1437,10 +1241,6 @@ fn reenumerate(listing: String, detach: MegaRacDetachAdmission) -> MegaRacAttach
 
 data host_on_not_admitted: MegaRacDetachAdmission = MegaRacDetachNotAdmitted { reason: "the host is powered on; stopping the medium would withdraw what it may be running from" }
 
-// DENIED ADMISSION WITH A USABLE CANDIDATE: neither start nor stop, and the refusal names the image it would
-// have cycled and every offer. The ADMITTED PAIR over the same listing reaches the cycle: the candidate is
-// the lane image at its own index and the admission gate opens. RED: the admission check removed (the
-// executed call then sends StartMedia and the run refuses).
 test fn a_denied_admission_with_a_usable_candidate_sends_neither_start_nor_stop() -> Bool {
   let listing = listing_of(offers: [offer(name: "debian-12.7.0-arm64-netinst.iso", index: "0"), offer(name: stale_census as String, index: "3")])
   let denied = match reenumerate(listing: listing, detach: host_on_not_admitted) {
@@ -1461,9 +1261,6 @@ test fn a_denied_admission_with_a_usable_candidate_sends_neither_start_nor_stop(
     && (match share_cycle_admission(detach: host_on_not_admitted) { Absent => false  Present { value: _ } => true })
 }
 
-// A POWER-OFF TO CYCLE WHOSE READ-BACK NEVER SAW OFF, OR WHOSE COMMAND WAS REFUSED, NEVER STARTS THE CYCLE,
-// even beside an off reading: the admission the boot hands the attach is not admitted, and the attach sends
-// nothing. RED: the admission check removed.
 test fn a_power_off_to_cycle_whose_read_back_fails_never_starts_the_cycle() -> Bool {
   let listing = listing_of(offers: [offer(name: stale_census as String, index: "3")])
   let off_reading = ChassisPowerRead { power_on: false }
@@ -1481,8 +1278,6 @@ test fn a_power_off_to_cycle_whose_read_back_fails_never_starts_the_cycle() -> B
     })
 }
 
-// ONE NAME UNDER TWO INDICES IS AMBIGUOUS IN EITHER ORDER, and refuses under an ADMITTED detach before any
-// write, naming the name and both indices; no index tie-breaker. RED: the index taken from the first row.
 test fn an_image_to_cycle_offered_under_two_indices_refuses_in_either_order() -> Bool {
   let forward = listing_of(offers: [offer(name: stale_census as String, index: "3"), offer(name: stale_census as String, index: "5")])
   let reversed = listing_of(offers: [offer(name: stale_census as String, index: "5"), offer(name: stale_census as String, index: "3")])
@@ -1499,9 +1294,6 @@ test fn an_image_to_cycle_offered_under_two_indices_refuses_in_either_order() ->
     })
 }
 
-// A READABLE ROW BESIDE AN UNREADABLE DUPLICATE (the same name with no image_index) is an unreadable listing in
-// either order, never the readable row's index; under an admitted detach nothing is written. RED: rows
-// with an unreadable index dropped before the lookup, which made the readable one look unique.
 test fn a_readable_row_beside_an_unreadable_duplicate_refuses_as_unreadable() -> Bool {
   let indexless = join(["{\"image_name\":\"", stale_census as String, "\"}"], "")
   let forward = listing_of(offers: [offer(name: stale_census as String, index: "3"), indexless])

@@ -16,32 +16,12 @@ import gunbc.instruments.multi_module_compile_fixture {
   selector_located,
   severity_blocking,
   cmp_at_least,
-  rows_all
+  rows_all,
+  measure_occurrences
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE KERNEL OPTIONAL'S DECLARATION, MUTATED AND HANDED TO THE COMPILER. Each control compiles a
-// fixture that takes the bound declaration's own module path and declares it differently, so the
-// shape judgment (v1.compiler.infer kernel_mint_shape_diagnostics) runs on the fixture's
-// declaration. THE NAMING IS PART OF THE WITNESS: the judgment selects the binding row by the
-// module the fixture DECLARES and returns nothing for any other name -- so each fixture spells the
-// bound name exactly, `module std.optional` at the mirroring path "std/optional.dag", the spelling
-// dag/test/claim/infer_kernel_import_collision_witness already proves the harness can carry. A
-// fixture under any other module name selects no row, refuses nothing, and matches nothing: every
-// control below would pass on the guard never having run. Each red is read by its diagnostic CLASS
-// and SUBJECT and BLOCKING severity, never by a count of all diagnostics, so a fixture refusing for
-// an unrelated reason does not satisfy a red. Acquisition is the runner route's hermetic host fold
-// (manifest_fixture) -- the same isolated fold the deleted seed `compile_fixture` drove -- declared
-// for one module entered at its own path; NOT routed by module count. The judgment is exercised on
-// every fixture compile, so the mint-side drift is caught by the positive control below.
-
-// THE POSITIVE CONTROL. The declaration as the corpus writes it COMPLETES the fixture compile and
-// raises no shape mismatch. Completing is part of the assertion, not an assumption: a compile
-// REFUSED for any reason carries zero matching rows, and reading only that zero is the vacuity this
-// control had. So it asserts COMPLETION (row_completed_emission) AND zero blocking shape rows on the
-// named (class, subject), while the reds below stay red only on their named class and subject: a
-// check that refuses everything turns this control red instead of green.
 test fn the_conforming_declaration_is_admitted() -> CompileFixtureRow {
   rows_all(rows: [
     row_completed_emission(optional_manifest(conforming_optional_source)),
@@ -49,35 +29,26 @@ test fn the_conforming_declaration_is_admitted() -> CompileFixtureRow {
   ])
 }
 
-// Same arm names, same field name, different type. A name-level comparison admits this.
 test fn a_concrete_payload_type_is_refused() -> CompileFixtureRow {
-  row_count(optional_manifest(payload_is_a_concrete_type_source), selector_located("KernelMintShapeMismatch", "Optional", severity_blocking()), cmp_at_least(), 1)
+  row_count(optional_manifest(payload_is_a_concrete_type_source), selector_located("KernelMintShapeMismatch", "Optional", severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
 }
 
-// The payload is a type variable, but the declaration has two parameters: it is not the optional
-// of ONE type.
 test fn a_second_type_parameter_is_refused() -> CompileFixtureRow {
-  row_count(optional_manifest(payload_is_a_second_parameter_source), selector_located("KernelMintShapeMismatch", "Optional", severity_blocking()), cmp_at_least(), 1)
+  row_count(optional_manifest(payload_is_a_second_parameter_source), selector_located("KernelMintShapeMismatch", "Optional", severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
 }
 
 test fn a_renamed_payload_field_is_refused() -> CompileFixtureRow {
-  row_count(optional_manifest(payload_field_is_renamed_source), selector_located("KernelMintShapeMismatch", "Optional", severity_blocking()), cmp_at_least(), 1)
+  row_count(optional_manifest(payload_field_is_renamed_source), selector_located("KernelMintShapeMismatch", "Optional", severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
 }
 
 test fn a_third_arm_is_refused() -> CompileFixtureRow {
-  row_count(optional_manifest(third_arm_source), selector_located("KernelMintShapeMismatch", "Optional", severity_blocking()), cmp_at_least(), 1)
+  row_count(optional_manifest(third_arm_source), selector_located("KernelMintShapeMismatch", "Optional", severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
 }
 
-// THE MINT'S OWN DRIFT, EXERCISED THROUGH THE SAME JUDGMENT. A coproduct spelled WITHOUT its type
-// parameter -- the exact shape the mint drifted to before review 95641 (params [] and an unbound
-// payload) -- refuses on the first fact; the positive control above turns red if the mint itself
-// ever carries it.
 test fn a_declaration_spelled_without_a_type_parameter_is_refused() -> CompileFixtureRow {
-  row_count(optional_manifest(missing_type_parameter_source), selector_located("KernelMintShapeMismatch", "Optional", severity_blocking()), cmp_at_least(), 1)
+  row_count(optional_manifest(missing_type_parameter_source), selector_located("KernelMintShapeMismatch", "Optional", severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
 }
 
-// Each fixture declares `module std.optional` at the mirroring path "std/optional.dag", so the
-// shape judgment selects the binding row; the entry names that one module.
 fn optional_manifest(source: String) -> RunnerFixtureManifest {
   manifest_fixture([inline_fixture_module_at("std/optional.dag", source)], "std/optional.dag")
 }

@@ -1,0 +1,64 @@
+module test.claim.infer_cycle_membership_execution_witness
+
+import std.types { Bool, Int, List, NonEmptyStr, String }
+
+type Receipt {
+  run: Int
+}
+
+type Row = R1 | R2
+
+type Evidence
+  = ByRead { receipt: Receipt }
+  | Before { row: Row }
+
+type Policy
+  = Admitted { evidence: Evidence }
+  | Refused { reason: NonEmptyStr }
+
+type Intent {
+  host: String
+  policy: Policy
+}
+
+fn first_host(intents: List<Intent>) -> String {
+  match intents {
+    Empty => ""
+    Cons { head: head, tail: _ } => head.host
+  }
+}
+
+fn hosts_in_order(intents: List<Intent>, seen: List<String>) -> List<String> {
+  match intents {
+    Empty => seen
+    Cons { head: head, tail: tail } => hosts_in_order(intents: tail, seen: concat(seen, [head.host]))
+  }
+}
+
+fn host_of(i: Intent) -> String {
+  i.host
+}
+
+fn admitted_by_read(host: String, run: Int) -> Intent {
+  Intent { host: host, policy: Admitted { evidence: ByRead { receipt: Receipt { run: run } } } }
+}
+
+fn admitted_before(host: String) -> Intent {
+  Intent { host: host, policy: Admitted { evidence: Before { row: R2 } } }
+}
+
+test fn the_cons_binding_reads_the_first_elements_host() -> Bool {
+  first_host(intents: [admitted_by_read(host: "ken", run: 7), admitted_before(host: "dan")]) == "ken"
+}
+
+test fn the_cons_recursion_reads_every_elements_host_in_order() -> Bool {
+  hosts_in_order(intents: [admitted_by_read(host: "ken", run: 7), admitted_before(host: "dan"), Intent { host: "srv2", policy: Refused { reason: "unenrolled" } }], seen: []) == ["ken", "dan", "srv2"]
+}
+
+test fn the_empty_population_reads_no_host() -> Bool {
+  first_host(intents: []) == ""
+}
+
+test fn the_plain_parameter_reads_the_host() -> Bool {
+  host_of(i: admitted_before(host: "dan")) == "dan"
+}

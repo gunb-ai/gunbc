@@ -1,0 +1,1026 @@
+module gunbc.host.host_held_state_collector
+
+import std.types { String, Bool, List, NonEmptyStr, Int, FilePath, EpochSecs, checked_int_to_epoch_secs }
+import std.process { ProcessExit, ExitSuccess, exit_failure }
+import std.algebra { trim }
+import std.integer { nat_to_int }
+import std.measure { second_count }
+import std.optional { Present, Absent }
+import gunbc.persistent_instance_roots {
+  HostHeldStateClass, ExitSpoolDoneStage, FailedAttemptUnit, HostHeldStateRetention, host_held_state_retention,
+  host_held_state_exit_spool_done_retention_days, host_held_state_failed_attempt_unit_retention_days,
+  host_held_state_roadmap_event_snapshot_retention_days, host_held_state_collection_max_entries_per_run,
+}
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, public_builtin_dashboard_instances }
+import extdeps.posix.identity { posix_owner_names_text, PosixOwnerNames }
+import extdeps.systemd.systemctl {
+  systemctl_path_resolved_program, systemctl_list_all_user_service_units_argv, systemctl_reset_failed_user_argv,
+}
+import extdeps.tools.gnu_coreutils { whoami_command }
+import gunbc.systemctl_list_units { systemctl_list_units_line_as_unit, systemctl_list_units_line_nonempty }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.access.posix { FileMode, PermissionBits, file_mode_bits }
+import std.filesystem { path_parent_directory }
+import gunbc.roadmap.roadmap_event_carrier { roadmap_event_snapshot_stem, roadmap_event_snapshot_path_is_private }
+import gunbc.spool_queue {
+  SpoolAttemptExit, SpoolRole, RoleDone, SpoolStore, spool_open, spool_role_path, spool_queue_list,
+  SpoolListing, SpoolListed, SpoolListingUnreadable, spool_directory_listing,
+  SpoolKeyMint, SpoolKeyMinted, SpoolKeyRefused, spool_entry_key_of_name,
+}
+import gunbc.roadmap.roadmap_attempt_exit_spool {
+  AttemptExitEntryDecode, AttemptExitEntryDecoded, AttemptExitEntryMalformed, AttemptExitRecord, attempt_exit_entry_decode,
+}
+import extdeps.systemd.service_exec { service_result_is_success, service_result_wire_label }
+import gunbc.roadmap.roadmap_dispatch_actuator {
+  AttemptUnitObservation, AttemptUnitAbsent, AttemptUnitActive, AttemptUnitFinished, AttemptUnitUnreadable,
+  attempt_unit_observation,
+}
+import gunbc.roadmap.roadmap_session_activation_ensure { activation_reset_failed }
+import gunbc.roadmap.roadmap_attempt_occurrence {
+  UnitLaunchManagerRoute, UnitRunOnSystemManager, UnitRunOnUserManager, occurrence_unit_launch_manager_route,
+}
+import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
+import extdeps.tools.stat { stat_mtime_epoch_command }
+import extdeps.tools.gnu_coreutils { rm_recursive_force_one_file_system_command }
+import extdeps.shell
+import extdeps.transports.shell { ShellExited, ShellSpawnRefused }
+
+type HostStateCollectionMode
+  = HostStateDryRun
+  | HostStateApply
+
+fn host_state_collection_mode_wire(mode: HostStateCollectionMode) -> String {
+  match mode {
+    HostStateDryRun => "dry-run"
+    HostStateApply => "apply"
+  }
+}
+
+type HostHeldStateEntryReading
+  = HostHeldStateEntryReadable { name: String, mtime_epoch: EpochSecs }
+  | HostHeldStateEntryUnreadable { name: String, reason: String }
+
+type HostHeldStateEntryDecision
+  = HostHeldStateKeepInsideRetention { name: String, age_seconds: Int }
+  | HostHeldStateKeepClockBehind { name: String, age_seconds: Int }
+  | HostHeldStateReleasePastRetention { name: String, age_seconds: Int }
+  | HostHeldStateReportUnreadable { name: String, reason: String }
+
+fn host_held_state_retention_seconds(policy: HostHeldStateRetention) -> Int {
+  second_count(s: policy.retention)
+}
+
+fn host_held_state_age_seconds(mtime_epoch: EpochSecs, now: EpochSecs) -> Int {
+  (now as Int) - (mtime_epoch as Int)
+}
+
+fn host_held_state_decide(
+  reading: HostHeldStateEntryReading,
+  now: EpochSecs,
+  policy: HostHeldStateRetention,
+) -> HostHeldStateEntryDecision {
+  match reading {
+    HostHeldStateEntryUnreadable { name, reason } =>
+      HostHeldStateReportUnreadable { name: name, reason: reason }
+    HostHeldStateEntryReadable { name, mtime_epoch } => {
+      let age = host_held_state_age_seconds(mtime_epoch: mtime_epoch, now: now)
+      let released_after = host_held_state_retention_seconds(policy: policy)
+      if age < 0 {
+        HostHeldStateKeepClockBehind { name: name, age_seconds: age }
+      } else if age >= released_after {
+        HostHeldStateReleasePastRetention { name: name, age_seconds: age }
+      } else {
+        HostHeldStateKeepInsideRetention { name: name, age_seconds: age }
+      }
+    }
+  }
+}
+
+type HostStateEffect
+  = HostStateEffectRan
+  | HostStateEffectRefused { cause: String }
+  | HostStateEffectNotAttempted { because: String }
+
+fn host_state_effect_wire(effect: HostStateEffect) -> String {
+  match effect {
+    HostStateEffectRan => "removed"
+    HostStateEffectRefused { cause } => join(["the effect was refused: ", cause], "")
+    HostStateEffectNotAttempted { because } => join(["would remove; not attempted (", because, ")"], "")
+  }
+}
+
+type HostHeldStateAction
+  = HostStateReleaseAction { entry: String, age_seconds: Int, effect: HostStateEffect }
+  | HostStateCapAction { entry: String, age_seconds: Int, reason: String }
+  | HostStateKeepAction { entry: String, reason: String }
+  | HostStateUnreadableAction { entry: String, reason: String }
+
+fn host_held_state_action_name(action: HostHeldStateAction) -> String {
+  match action {
+    HostStateReleaseAction { entry, age_seconds: _, effect: _ } => entry
+    HostStateCapAction { entry, age_seconds: _, reason: _ } => entry
+    HostStateKeepAction { entry, reason: _ } => entry
+    HostStateUnreadableAction { entry, reason: _ } => entry
+  }
+}
+
+fn host_held_state_action_wire(action: HostHeldStateAction) -> String {
+  match action {
+    HostStateReleaseAction { entry, age_seconds, effect } =>
+      join([entry, " (age ", to_string(value: age_seconds), "s): ", host_state_effect_wire(effect: effect)], "")
+    HostStateCapAction { entry, age_seconds, reason } =>
+      join([entry, " (age ", to_string(value: age_seconds), "s): held back -- ", reason], "")
+    HostStateKeepAction { entry, reason } => join([entry, ": kept -- ", reason], "")
+    HostStateUnreadableAction { entry, reason } => join([entry, ": REPORTED, NOT REMOVED -- ", reason], "")
+  }
+}
+
+type HostHeldStatePass
+  = HostHeldStatePassRan {
+      class: HostHeldStateClass,
+      mode: HostStateCollectionMode,
+      actions: List<HostHeldStateAction>,
+    }
+  | HostHeldStatePassRefused { class: HostHeldStateClass, detail: String }
+
+fn host_held_state_class_wire(class: HostHeldStateClass) -> String {
+  match class {
+    ExitSpoolDoneStage => "exit-spool-done-stage"
+    FailedAttemptUnit => "failed-attempt-unit"
+    RoadmapEventSnapshotWorktree => "roadmap-event-snapshot-worktree"
+  }
+}
+
+fn host_held_state_pass_wire(pass: HostHeldStatePass) -> String {
+  match pass {
+    HostHeldStatePassRan { class, mode, actions } =>
+      join(
+        [
+          host_held_state_class_wire(class: class),
+          " [",
+          host_state_collection_mode_wire(mode: mode),
+          "] ",
+          to_string(value: count(actions)),
+          " entries touched: ",
+          join(map(actions, a => host_held_state_action_wire(action: a)), "; "),
+        ],
+        "",
+      )
+    HostHeldStatePassRefused { class, detail } =>
+      join([host_held_state_class_wire(class: class), " REFUSED: ", detail], "")
+  }
+}
+
+fn host_held_state_run_wire(run: HostHeldStateRun) -> String {
+  match run {
+    HostHeldStateRunRan { now, passes } =>
+      join(["host-held-state collection at epoch ", to_string(value: now as Int), "\n", join(map(passes, p => host_held_state_pass_wire(pass: p)), "\n")], "")
+    HostHeldStateRunRefused { detail } => join(["host-held-state collection REFUSED: ", detail], "")
+  }
+}
+
+type HostHeldStateScreenKind
+  = ScreenCandidate
+  | ScreenReportedUnreadable
+  | ScreenKept
+
+type HostHeldStateScreen
+  = HostHeldStateScreened { name: String, kind: HostHeldStateScreenKind, reason: String }
+  | HostHeldStateCandidate { name: String, path: String }
+
+fn host_held_state_entry_path(root_dir: String, name: String) -> String {
+  join([root_dir, "/", name], "")
+}
+
+fn host_held_state_compute_seat_reason(identity: String) -> String {
+  join(["the record names compute seat identity ", identity, ", whose records live in that uid's own partitioned store; this instance's collector neither owns nor drains it"], "")
+}
+
+fn host_held_state_screen(class: HostHeldStateClass, root_dir: String, name: String) -> HostHeldStateScreen {
+  if class == RoadmapEventSnapshotWorktree {
+    if roadmap_event_snapshot_path_is_private(path: join([root_dir, "/", name], "")) {
+      HostHeldStateCandidate { name: name, path: host_held_state_entry_path(root_dir: root_dir, name: name) }
+    } else {
+      HostHeldStateScreened {
+        name: name,
+        kind: ScreenReportedUnreadable,
+        reason: "the name is not the private event-snapshot shape the carrier declares (16-hex digest, ten-character suffix), so it is not this instance's serve-path leak to collect",
+      }
+    }
+  } else {
+  match spool_entry_key_of_name(kind: SpoolAttemptExit, name: name) {
+    SpoolKeyRefused { detail } =>
+      match attempt_exit_entry_decode(entry_name: name) {
+        AttemptExitEntryDecoded { record } =>
+          match record.subject {
+            ComputeAttemptExit { identity, attempt: _ } =>
+              HostHeldStateScreened { name: name, kind: ScreenReportedUnreadable, reason: host_held_state_compute_seat_reason(identity: identity) }
+            RoadmapAttemptExit { node_id: _, attempt_key: _, role: _ } =>
+              HostHeldStateScreened {
+                name: name,
+                kind: ScreenReportedUnreadable,
+                reason: join(["the name is not an admissible exit-spool entry name: ", detail], ""),
+              }
+          }
+        AttemptExitEntryMalformed { reason: _ } =>
+          HostHeldStateScreened {
+            name: name,
+            kind: ScreenReportedUnreadable,
+            reason: join(["the name is not an admissible exit-spool entry name: ", detail], ""),
+          }
+      }
+    SpoolKeyMinted { key: _ } =>
+      match attempt_exit_entry_decode(entry_name: name) {
+        AttemptExitEntryMalformed { reason } =>
+          HostHeldStateScreened {
+            name: name,
+            kind: ScreenReportedUnreadable,
+            reason: join(["the name is not an exit record this build can decode, so what it records is not known: ", reason], ""),
+          }
+        AttemptExitEntryDecoded { record } =>
+          match record.subject {
+            ComputeAttemptExit { identity, attempt: _ } =>
+              HostHeldStateScreened {
+                name: name,
+                kind: ScreenReportedUnreadable,
+                reason: host_held_state_compute_seat_reason(identity: identity),
+              }
+            RoadmapAttemptExit { node_id: _, attempt_key: _, role: _ } =>
+              if class == FailedAttemptUnit && service_result_is_success(result: record.result) {
+                HostHeldStateScreened {
+                  name: name,
+                  kind: ScreenKept,
+                  reason: join(["its exit record reads the clean result ", service_result_wire_label(result: record.result), "; no failed standing of ", record.unit as String, " is collected by this class"], ""),
+                }
+              } else {
+                HostHeldStateCandidate {
+                  name: name,
+                  path: host_held_state_entry_path(root_dir: root_dir, name: name),
+                }
+              }
+          }
+      }
+  }
+  }
+}
+
+type HostStatePlanWalk {
+  released_seen: Int
+  actions: List<HostHeldStateAction>
+}
+
+fn host_held_state_release_plan(
+  readings: List<HostHeldStateEntryReading>,
+  now: EpochSecs,
+  policy: HostHeldStateRetention,
+) -> List<HostHeldStateAction> {
+  host_held_state_release_plan_within(readings: readings, now: now, policy: policy, allowance: policy.max_entries_per_run)
+}
+
+fn host_held_state_release_plan_within(
+  readings: List<HostHeldStateEntryReading>,
+  now: EpochSecs,
+  policy: HostHeldStateRetention,
+  allowance: Int,
+) -> List<HostHeldStateAction> {
+  let bound = if allowance < policy.max_entries_per_run { allowance } else { policy.max_entries_per_run }
+  let decisions = map(readings, r => host_held_state_decide(reading: r, now: now, policy: policy))
+  let walked = fold(
+    decisions,
+    init: HostStatePlanWalk { released_seen: 0, actions: [] },
+    f: (acc, d) => match d {
+      HostHeldStateReleasePastRetention { name, age_seconds } =>
+        if acc.released_seen >= bound {
+          HostStatePlanWalk {
+            released_seen: acc.released_seen,
+            actions: concat(acc.actions, [HostStateCapAction {
+              entry: name,
+              age_seconds: age_seconds,
+              reason: join(["the per-run bound of ", to_string(value: bound), " released entries is already reached; this entry is released by its retention and left for the next run"], ""),
+            }]),
+          }
+        } else {
+          HostStatePlanWalk {
+            released_seen: acc.released_seen + 1,
+            actions: concat(acc.actions, [HostStateReleaseAction {
+              entry: name,
+              age_seconds: age_seconds,
+              effect: HostStateEffectNotAttempted { because: "a plan performs no effect" },
+            }]),
+          }
+        }
+      HostHeldStateKeepInsideRetention { name, age_seconds } =>
+        HostStatePlanWalk {
+          released_seen: acc.released_seen,
+          actions: concat(acc.actions, [HostStateKeepAction {
+            entry: name,
+            reason: join(["inside its retention: age ", to_string(value: age_seconds), "s of the ", to_string(value: host_held_state_retention_seconds(policy: policy)), "s it is allowed"], ""),
+          }]),
+        }
+      HostHeldStateKeepClockBehind { name, age_seconds } =>
+        HostStatePlanWalk {
+          released_seen: acc.released_seen,
+          actions: concat(acc.actions, [HostStateKeepAction {
+            entry: name,
+            reason: join(["its recorded instant is ahead of the instant this run read (age ", to_string(value: age_seconds), "s); its retention has not elapsed on any reading of this clock"], ""),
+          }]),
+        }
+      HostHeldStateReportUnreadable { name, reason } =>
+        HostStatePlanWalk {
+          released_seen: acc.released_seen,
+          actions: concat(acc.actions, [HostStateUnreadableAction { entry: name, reason: reason }]),
+        }
+    },
+  )
+  walked.actions
+}
+
+fn host_held_state_merge(screened: List<HostHeldStateScreen>, plan: List<HostHeldStateAction>) -> List<HostHeldStateAction> {
+  map(screened, s => match s {
+    HostHeldStateScreened { name, kind, reason } =>
+      if kind == ScreenKept {
+        HostStateKeepAction { entry: name, reason: reason }
+      } else {
+        HostStateUnreadableAction { entry: name, reason: reason }
+      }
+    HostHeldStateCandidate { name, path: _ } =>
+      match plan |> filter(a => host_held_state_action_name(action: a) == name) |> first() {
+        Present { value: a } => a
+        Absent => HostStateUnreadableAction {
+          entry: name,
+          reason: "no decision was reached for it; an entry with no decision is never removed",
+        }
+      }
+  })
+}
+
+fn host_held_state_unit_review(class: HostHeldStateClass, actions: List<HostHeldStateAction>) -> List<HostHeldStateAction> {
+  match class {
+    ExitSpoolDoneStage => actions
+    RoadmapEventSnapshotWorktree => actions
+    FailedAttemptUnit => map(actions, a => match a {
+      HostStateReleaseAction { entry, age_seconds, effect } =>
+        match attempt_exit_entry_decode(entry_name: entry) {
+          AttemptExitEntryMalformed { reason } => HostStateUnreadableAction {
+            entry: entry,
+            reason: join(["its name does not decode to an exit record, so no unit's standing can be admitted: ", reason], ""),
+          }
+          AttemptExitEntryDecoded { record } => match host_held_state_unit_admission_for(record: record) {
+            HostHeldStateUnitCollectable { unit: _, detail: _ } =>
+              HostStateReleaseAction { entry: entry, age_seconds: age_seconds, effect: effect }
+            HostHeldStateUnitKeep { unit: _, reason } => HostStateKeepAction { entry: entry, reason: reason }
+            HostHeldStateUnitReportUnreadable { unit: _, reason } => HostStateUnreadableAction { entry: entry, reason: reason }
+          }
+        }
+      HostStateCapAction { entry, age_seconds, reason } =>
+        HostStateCapAction { entry: entry, age_seconds: age_seconds, reason: reason }
+      HostStateKeepAction { entry, reason } => HostStateKeepAction { entry: entry, reason: reason }
+      HostStateUnreadableAction { entry, reason } => HostStateUnreadableAction { entry: entry, reason: reason }
+    })
+  }
+}
+
+fn host_held_state_done_store(instance_root: String) -> SpoolStore {
+  spool_open(kind: SpoolAttemptExit, instance_root: instance_root)
+}
+
+fn host_held_state_entry_time(entry_path: String, name: String, label: String) -> HostHeldStateEntryReading {
+  let cmd = stat_mtime_epoch_command(path: entry_path)
+  let run = shell.Exec.RunArgvOutcome(program: cmd.program.invocation, arguments: cmd.arguments)
+  match run.outcome {
+    ShellSpawnRefused { program, cause } =>
+      HostHeldStateEntryUnreadable {
+        name: name,
+        reason: join(["the modification time of ", label, " ", name, " could not be read: ", program as String, " could not be spawned (", cause as String, ")"], ""),
+      }
+    ShellExited =>
+      if run.exit_code != 0 {
+        HostHeldStateEntryUnreadable {
+          name: name,
+          reason: join(["the modification time of ", label, " ", name, " could not be read: stat exited ", to_string(value: run.exit_code), ": ", trim(s: run.stderr)], ""),
+        }
+      } else {
+        match parse_int(text: trim(s: run.stdout)) {
+          Absent =>
+            HostHeldStateEntryUnreadable {
+              name: name,
+              reason: join(["the modification time of ", label, " ", name, " did not parse as an epoch second: ", trim(s: run.stdout)], ""),
+            }
+          Present { value: n } =>
+            match checked_int_to_epoch_secs(n: n) {
+              Absent =>
+                HostHeldStateEntryUnreadable {
+                  name: name,
+                  reason: join(["the modification time of ", label, " ", name, " is negative: ", to_string(value: n)], ""),
+                }
+              Present { value: mtime } => HostHeldStateEntryReadable { name: name, mtime_epoch: mtime }
+            }
+        }
+      }
+  }
+}
+
+fn host_held_state_remove_entry(entry_path: String) -> HostStateEffect {
+  let cmd = rm_recursive_force_one_file_system_command(path: entry_path)
+  let run = shell.Exec.RunArgvOutcome(program: cmd.program.invocation, arguments: cmd.arguments)
+  match run.outcome {
+    ShellSpawnRefused { program, cause } =>
+      HostStateEffectRefused { cause: join([program as String, " could not be spawned: ", cause as String], "") }
+    ShellExited =>
+      if run.exit_code == 0 {
+        HostStateEffectRan
+      } else {
+        HostStateEffectRefused { cause: join(["exit ", to_string(value: run.exit_code), ": ", trim(s: run.stderr)], "") }
+      }
+  }
+}
+
+fn host_held_state_reset_failed(unit: NonEmptyStr) -> HostStateEffect {
+  if activation_reset_failed(unit: unit) {
+    HostStateEffectRan
+  } else {
+    HostStateEffectRefused { cause: join(["systemctl --user reset-failed refused for ", unit as String], "") }
+  }
+}
+
+type HostHeldStateRouteGate
+  = HostHeldStateRouteMayAskUserManager
+  | HostHeldStateRouteRefused { reason: String }
+
+fn host_held_state_unit_route_gate(unit: NonEmptyStr) -> HostHeldStateRouteGate {
+  match occurrence_unit_launch_manager_route(unit: unit as String) {
+    Absent => HostHeldStateRouteRefused {
+      reason: join(["no launcher prefix claims ", unit as String, "; the manager whose standing would be reset is not known, so none is reset"], ""),
+    }
+    Present { value: UnitRunOnSystemManager } => HostHeldStateRouteRefused {
+      reason: join([unit as String, " is launched on the SYSTEM manager; this collector's only unit effect is a user-manager reset-failed, and system scope is out of its bounds"], ""),
+    }
+    Present { value: UnitRunOnUserManager } => HostHeldStateRouteMayAskUserManager
+  }
+}
+
+fn host_held_state_unit_admission_for(record: AttemptExitRecord) -> HostHeldStateUnitAdmission {
+  match host_held_state_unit_route_gate(unit: record.unit) {
+    HostHeldStateRouteRefused { reason } => HostHeldStateUnitKeep { unit: record.unit as String, reason: reason }
+    HostHeldStateRouteMayAskUserManager =>
+      host_held_state_unit_admission(record: record, loaded: attempt_unit_observation(unit: record.unit))
+  }
+}
+
+type HostHeldStateUnitAdmission
+  = HostHeldStateUnitCollectable { unit: NonEmptyStr, detail: String }
+  | HostHeldStateUnitKeep { unit: String, reason: String }
+  | HostHeldStateUnitReportUnreadable { unit: String, reason: String }
+
+fn host_held_state_unit_admission(record: AttemptExitRecord, loaded: AttemptUnitObservation) -> HostHeldStateUnitAdmission {
+  if service_result_is_success(result: record.result) {
+    HostHeldStateUnitKeep {
+      unit: record.unit as String,
+      reason: join(["its exit record reads the clean result ", service_result_wire_label(result: record.result), "; this class collects no standing for a unit that did not fail"], ""),
+    }
+  } else {
+    match loaded {
+      AttemptUnitAbsent =>
+        HostHeldStateUnitKeep {
+          unit: record.unit as String,
+          reason: join(["the user manager holds no state for ", record.unit as String, "; there is no failed standing left to clear"], ""),
+        }
+      AttemptUnitActive =>
+        HostHeldStateUnitKeep {
+          unit: record.unit as String,
+          reason: join([record.unit as String, " reads ACTIVE in its user manager; a live unit is never collected"], ""),
+        }
+      AttemptUnitUnreadable { reason } =>
+        HostHeldStateUnitReportUnreadable {
+          unit: record.unit as String,
+          reason: join(["the user manager will not state the standing of ", record.unit as String, ": ", reason, "; nothing is reset on a unit whose state cannot be read"], ""),
+        }
+      AttemptUnitFinished { exit_status } =>
+        HostHeldStateUnitCollectable {
+          unit: record.unit,
+          detail: join(["its exit record reads the failed result ", service_result_wire_label(result: record.result), " and the manager states it ended (", exit_status, ")"], ""),
+        }
+    }
+  }
+}
+
+fn host_held_state_snapshot_root() -> String {
+  path_parent_directory(path: roadmap_event_snapshot_stem)
+}
+
+fn host_held_state_snapshot_drain(root_dir: String, now: EpochSecs, mode: HostStateCollectionMode, allowance: Int) -> HostHeldStatePass {
+  let policy = host_held_state_retention(class: RoadmapEventSnapshotWorktree)
+  match spool_directory_listing(directory: root_dir) {
+    SpoolListingUnreadable { reason } => HostHeldStatePassRefused {
+      class: RoadmapEventSnapshotWorktree,
+      detail: reason,
+    }
+    SpoolListed { names } => {
+      let screened = map(names, n => host_held_state_screen(class: RoadmapEventSnapshotWorktree, root_dir: root_dir, name: n))
+      let candidates = screened |> filter(s => match s {
+        HostHeldStateCandidate { name: _ } => true
+        HostHeldStateScreened { name: _, kind: _, reason: _ } => false
+      })
+      let readings = map(candidates, c => match c {
+        HostHeldStateCandidate { name, path } =>
+          host_held_state_entry_time(entry_path: path, name: name, label: label_of(class: RoadmapEventSnapshotWorktree))
+        HostHeldStateScreened { name: _, kind: _, reason: _ } =>
+          HostHeldStateEntryUnreadable { name: "", reason: "unreachable: only candidates are read" }
+      })
+      HostHeldStatePassRan {
+        class: RoadmapEventSnapshotWorktree,
+        mode: mode,
+        actions: host_held_state_effect_run(
+          class: RoadmapEventSnapshotWorktree,
+          root_dir: root_dir,
+          mode: mode,
+          now: now,
+          actions: host_held_state_merge(screened: screened, plan: host_held_state_release_plan_within(readings: readings, now: now, policy: policy, allowance: allowance)),
+        ),
+      }
+    }
+  }
+}
+
+fn collect_roadmap_event_snapshot_worktrees(mode: HostStateCollectionMode) -> HostHeldStatePass {
+  match now_epoch_seconds() {
+    Absent => HostHeldStatePassRefused {
+      class: RoadmapEventSnapshotWorktree,
+      detail: "the host clock could not be read as epoch seconds, and every disposition in this pass is an age read against it",
+    }
+    Present { value: now } => host_held_state_snapshot_drain(
+      root_dir: host_held_state_snapshot_root(),
+      now: now,
+      mode: mode,
+      allowance: host_held_state_retention(class: RoadmapEventSnapshotWorktree).max_entries_per_run,
+    )
+  }
+}
+
+fn host_held_state_drain(
+  class: HostHeldStateClass,
+  instance_root: String,
+  now: EpochSecs,
+  mode: HostStateCollectionMode,
+  allowance: Int,
+) -> HostHeldStatePass {
+  let policy = host_held_state_retention(class: class)
+  match spool_role_path(store: host_held_state_done_store(instance_root: instance_root), role: RoleDone) {
+    Absent => HostHeldStatePassRefused {
+      class: class,
+      detail: "the exit spool declares no done directory, so there is no entry whose age this pass could decide on",
+    }
+    Present { value: dir } => {
+      let root_dir = dir as String
+      match spool_queue_list(store: host_held_state_done_store(instance_root: instance_root), role: RoleDone) {
+        SpoolListingUnreadable { reason } =>
+          HostHeldStatePassRefused { class: class, detail: reason }
+        SpoolListed { names } => {
+          let screened = map(names, n => host_held_state_screen(class: class, root_dir: root_dir, name: n))
+          let candidates = screened |> filter(s => match s {
+            HostHeldStateCandidate { name: _ } => true
+            HostHeldStateScreened { name: _, kind: _, reason: _ } => false
+          })
+          let readings = map(candidates, c => match c {
+            HostHeldStateCandidate { name, path } =>
+              host_held_state_entry_time(entry_path: path, name: name, label: label_of(class))
+            HostHeldStateScreened { name: _, kind: _, reason: _ } =>
+              HostHeldStateEntryUnreadable { name: "", reason: "unreachable: only candidates are read" }
+          })
+          HostHeldStatePassRan {
+            class: class,
+            mode: mode,
+            actions: host_held_state_effect_run(
+              class: class,
+              root_dir: root_dir,
+              mode: mode,
+              now: now,
+              actions: host_held_state_unit_review(
+                class: class,
+                actions: host_held_state_merge(screened: screened, plan: host_held_state_release_plan_within(readings: readings, now: now, policy: policy, allowance: allowance)),
+              ),
+            ),
+          }
+        }
+      }
+    }
+  }
+}
+
+fn label_of(class: HostHeldStateClass) -> String {
+  match class {
+    ExitSpoolDoneStage => "done entry"
+    FailedAttemptUnit => "exit record"
+    RoadmapEventSnapshotWorktree => "event-snapshot worktree"
+  }
+}
+
+fn host_held_state_effect_run(
+  class: HostHeldStateClass,
+  root_dir: String,
+  mode: HostStateCollectionMode,
+  now: EpochSecs,
+  actions: List<HostHeldStateAction>,
+) -> List<HostHeldStateAction> {
+  map(actions, a => match a {
+    HostStateReleaseAction { entry, age_seconds, effect: _ } =>
+      HostStateReleaseAction {
+        entry: entry,
+        age_seconds: age_seconds,
+        effect: match mode {
+          HostStateDryRun =>
+            HostStateEffectNotAttempted { because: join(["this run is a dry run; its retention released it at age ", to_string(value: age_seconds), "s"], "") }
+          HostStateApply => host_held_state_effect(class: class, root_dir: root_dir, entry: entry, age_seconds: age_seconds, now: now)
+        },
+      }
+    HostStateCapAction { entry, age_seconds, reason } =>
+      HostStateCapAction { entry: entry, age_seconds: age_seconds, reason: reason }
+    HostStateKeepAction { entry, reason } => HostStateKeepAction { entry: entry, reason: reason }
+    HostStateUnreadableAction { entry, reason } => HostStateUnreadableAction { entry: entry, reason: reason }
+  })
+}
+
+fn host_held_state_effect(
+  class: HostHeldStateClass,
+  root_dir: String,
+  entry: String,
+  age_seconds: Int,
+  now: EpochSecs,
+) -> HostStateEffect {
+  let entry_path = host_held_state_entry_path(root_dir: root_dir, name: entry)
+  match host_held_state_screen(class: class, root_dir: root_dir, name: entry) {
+    HostHeldStateScreened { name: _, kind: _, reason } => HostStateEffectRefused { cause: reason }
+    HostHeldStateCandidate { name: _, path: _ } =>
+      match host_held_state_entry_time(entry_path: entry_path, name: entry, label: label_of(class)) {
+        HostHeldStateEntryUnreadable { reason } => HostStateEffectRefused { cause: reason }
+        HostHeldStateEntryReadable { mtime_epoch } =>
+          if host_held_state_age_seconds(mtime_epoch: mtime_epoch, now: now) != age_seconds {
+            HostStateEffectRefused {
+              cause: join(["its modification time moved while this run was deciding: the decision saw age ", to_string(value: age_seconds), "s and the entry now states otherwise; it is left in place"], ""),
+            }
+          } else {
+            match class {
+              ExitSpoolDoneStage => host_held_state_remove_entry(entry_path: entry_path)
+              RoadmapEventSnapshotWorktree => host_held_state_remove_entry(entry_path: entry_path)
+              FailedAttemptUnit =>
+                match attempt_exit_entry_decode(entry_name: entry) {
+                  AttemptExitEntryMalformed { reason } => HostStateEffectRefused {
+                    cause: join(["its name does not decode to an exit record, so the unit whose failed standing would be reset is not known: ", reason], ""),
+                  }
+                  AttemptExitEntryDecoded { record } =>
+                    match host_held_state_unit_admission_for(record: record) {
+                      HostHeldStateUnitKeep { unit: _, reason } => HostStateEffectRefused { cause: reason }
+                      HostHeldStateUnitReportUnreadable { unit: _, reason } => HostStateEffectRefused { cause: reason }
+                      HostHeldStateUnitCollectable { unit, detail: _ } => host_held_state_reset_failed(unit: unit)
+                    }
+                }
+            }
+          }
+      }
+  }
+}
+
+type HostHeldStateRun
+  = HostHeldStateRunRan { now: EpochSecs, passes: List<HostHeldStatePass> }
+  | HostHeldStateRunRefused { detail: String }
+
+fn host_held_state_released_count(pass: HostHeldStatePass) -> Int {
+  match pass {
+    HostHeldStatePassRefused { class: _, detail: _ } => 0
+    HostHeldStatePassRan { class: _, mode: _, actions } => count(filter(actions, a => match a {
+      HostStateReleaseAction { entry: _, age_seconds: _, effect: _ } => true
+      HostStateKeepAction { entry: _, reason: _ } => false
+      HostStateCapAction { entry: _, age_seconds: _, reason: _ } => false
+      HostStateUnreadableAction { entry: _, reason: _ } => false
+    }))
+  }
+}
+
+fn host_held_state_allowance_left(used: Int, bound: Int) -> Int {
+  if used >= bound { 0 } else { bound - used }
+}
+
+fn collect_host_held_state(instance_root: String, mode: HostStateCollectionMode) -> HostHeldStateRun {
+  let run_bound = host_held_state_collection_max_entries_per_run
+  match now_epoch_seconds() {
+    Absent => HostHeldStateRunRefused {
+      detail: "the host clock could not be read as epoch seconds, and every disposition in this run is an age read against it",
+    }
+    Present { value: now } => {
+      let unit_pass = host_held_state_drain(class: FailedAttemptUnit, instance_root: instance_root, now: now, mode: mode, allowance: run_bound)
+      let after_units = host_held_state_allowance_left(used: host_held_state_released_count(pass: unit_pass), bound: run_bound)
+      let done_pass = host_held_state_drain(class: ExitSpoolDoneStage, instance_root: instance_root, now: now, mode: mode, allowance: after_units)
+      let after_done = host_held_state_allowance_left(
+        used: host_held_state_released_count(pass: unit_pass) + host_held_state_released_count(pass: done_pass),
+        bound: run_bound,
+      )
+      let snapshot_pass = host_held_state_snapshot_drain(
+        root_dir: host_held_state_snapshot_root(),
+        now: now,
+        mode: mode,
+        allowance: after_done,
+      )
+      HostHeldStateRunRan { now: now, passes: [unit_pass, done_pass, snapshot_pass] }
+    }
+  }
+}
+
+data host_held_state_dry_run_heading: String =
+  "host-held-state DRY RUN: no entry was removed and no unit's failed standing was reset by this run"
+
+data host_held_state_figures_are_ruled: String =
+  "retention figures applied (RULED by gunbc.design_ruling::host_held_state_retention_figures_and_scratch_enrolment_2026_12_13 -- operator decision msg_b86d6a46 of 2026-12-13):"
+
+data host_held_state_dry_run_report_mode: FileMode = FileMode {
+  owner: PermissionBits { read: true, write: true, execute: false },
+  group: PermissionBits { read: false, write: false, execute: false },
+  other: PermissionBits { read: false, write: false, execute: false },
+  setuid: false, setgid: false, sticky: false,
+}
+
+data host_held_state_dry_run_report_prefix: String = "/tmp/gunbc-host-held-state-dry-run-"
+
+type HostHeldStateDryRunOutcome
+  = HostHeldStateDryRunWritten { report_path: String, ran: Bool }
+  | HostHeldStateDryRunRefused { reason: String }
+
+fn host_held_state_declared_instance(name: String) -> HostDashboardInstance? {
+  filter(public_builtin_dashboard_instances(), instance => (instance.instance_id as String) == name).first()
+}
+
+type HostHeldStateUnitListing
+  = HostHeldStateUnitsRead { rows: List<String> }
+  | HostHeldStateUnitsUnreadable { reason: String }
+
+fn host_held_state_user_unit_listing() -> HostHeldStateUnitListing {
+  let read = shell.Exec.RunArgvOutcome(
+    program: systemctl_path_resolved_program().invocation as String,
+    arguments: systemctl_list_all_user_service_units_argv(),
+  )
+  match read.outcome {
+    ShellSpawnRefused { program, cause } => HostHeldStateUnitsUnreadable {
+      reason: join([program as String, " could not be spawned (", cause as String, "), so the user manager was not read"], ""),
+    }
+    ShellExited =>
+      if read.exit_code != 0 {
+        HostHeldStateUnitsUnreadable {
+          reason: join(["the user manager's listing exited ", to_string(value: read.exit_code), "; its text is not trusted as state"], ""),
+        }
+      } else {
+        HostHeldStateUnitsRead {
+          rows: filter(split(s: trim(s: read.stdout), delimiter: "\n"), line => systemctl_list_units_line_nonempty(line: line)),
+        }
+      }
+  }
+}
+
+fn host_held_state_failed_unit_pass(run: HostHeldStateRun) -> HostHeldStatePass? {
+  match run {
+    HostHeldStateRunRefused { detail: _ } => none
+    HostHeldStateRunRan { now: _, passes } => filter(passes, p => match p {
+      HostHeldStatePassRan { class: FailedAttemptUnit, mode: _, actions: _ } => true
+      HostHeldStatePassRan { class: ExitSpoolDoneStage, mode: _, actions: _ } => false
+      HostHeldStatePassRan { class: RoadmapEventSnapshotWorktree, mode: _, actions: _ } => false
+      HostHeldStatePassRefused { class: FailedAttemptUnit, detail: _ } => true
+      HostHeldStatePassRefused { class: _, detail: _ } => false
+    }).first()
+  }
+}
+
+fn host_held_state_released_unit_names(pass: HostHeldStatePass?) -> List<String> {
+  match pass {
+    Absent => []
+    Present { value: p } => match p {
+      HostHeldStatePassRefused { class: _, detail: _ } => []
+      HostHeldStatePassRan { class: _, mode: _, actions } => filter(
+        map(actions, a => match a {
+          HostStateReleaseAction { entry, age_seconds: _, effect: _ } =>
+            match attempt_exit_entry_decode(entry_name: entry) {
+              AttemptExitEntryDecoded { record } => record.unit as String
+              AttemptExitEntryMalformed { reason: _ } => ""
+            }
+          HostStateCapAction { entry: _, age_seconds: _, reason: _ } => ""
+          HostStateKeepAction { entry: _, reason: _ } => ""
+          HostStateUnreadableAction { entry: _, reason: _ } => ""
+        }),
+        name => name != "",
+      )
+    }
+  }
+}
+
+fn host_held_state_listed_unit_line(row: String, admitted: List<String>) -> String {
+  let unit = systemctl_list_units_line_as_unit(line: row)
+  join(
+    ["  ", trim(s: row), "  -> ",
+     if any(admitted, name => name == (unit as String)) {
+       join(["WOULD run ", systemctl_path_resolved_program().invocation as String, " ",
+             join(systemctl_reset_failed_user_argv(unit: unit), " "), " -- admitted by the collector"], "")
+     } else {
+       "would NOT be touched by this collector (no released exit record in this instance's done stage names it,"
+         + " or its manager's answer or its launch manager kept it)"
+     }],
+    "",
+  )
+}
+
+type HostHeldStatePrincipal
+  = HostHeldStatePrincipalRead { name: NonEmptyStr }
+  | HostHeldStatePrincipalUnreadable { reason: String }
+
+fn host_held_state_running_principal() -> HostHeldStatePrincipal {
+  let cmd = whoami_command()
+  let run = shell.Exec.RunArgvOutcome(program: cmd.program.invocation, arguments: cmd.arguments)
+  match run.outcome {
+    ShellSpawnRefused { program, cause } => HostHeldStatePrincipalUnreadable {
+      reason: join([program as String, " could not be spawned (", cause as String, ")"], ""),
+    }
+    ShellExited =>
+      if run.exit_code != 0 {
+        HostHeldStatePrincipalUnreadable {
+          reason: join(["the principal could not be stated: ", cmd.program.invocation as String, " exited ", to_string(value: run.exit_code)], ""),
+        }
+      } else {
+        let name = trim(s: run.stdout)
+        if name == "" {
+          HostHeldStatePrincipalUnreadable { reason: join([cmd.program.invocation as String, " stated an empty principal"], "") }
+        } else {
+          HostHeldStatePrincipalRead { name: name as NonEmptyStr }
+        }
+      }
+  }
+}
+
+type HostHeldStateAccountAttribution
+  = HostHeldStateAccountMatched { principal: NonEmptyStr }
+  | HostHeldStateAccountMismatched { principal: NonEmptyStr, declared: String }
+  | HostHeldStateAccountUnreadable { reason: String }
+
+fn host_held_state_account_attribution(
+  principal: HostHeldStatePrincipal,
+  declared_owner: PosixOwnerNames,
+) -> HostHeldStateAccountAttribution {
+  match principal {
+    HostHeldStatePrincipalUnreadable { reason } =>
+      HostHeldStateAccountUnreadable {
+        reason: join(["the running principal is not readable (", reason, "), so the manager this entry read cannot be attributed to any account"], ""),
+      }
+    HostHeldStatePrincipalRead { name } => {
+      let running = name as String
+      let owner = declared_owner.user as String
+      if running == owner {
+        HostHeldStateAccountMatched { principal: name }
+      } else {
+        HostHeldStateAccountMismatched {
+          principal: name,
+          declared: posix_owner_names_text(names: declared_owner),
+        }
+      }
+    }
+  }
+}
+
+fn host_held_state_attributed_unit_section(
+  attribution: HostHeldStateAccountAttribution,
+  listing: HostHeldStateUnitListing,
+  admitted: List<String>,
+) -> String {
+  match attribution {
+    HostHeldStateAccountUnreadable { reason } =>
+      join(["failed-unit class: UNOBSERVED -- ", reason, "; the listing this entry read is not attributed to the declared instance, and no reset-failed is named for any unit"], "")
+    HostHeldStateAccountMismatched { principal, declared } => join(
+      [
+        "failed-unit class: UNOBSERVED for this instance -- this entry runs as ", principal as String,
+        ", which is not the declared owner ", declared, "; `systemctl --user` reads the manager of the RUNNING account, so the listing below",
+        " belongs to ", principal as String, " and is not the instance's census; no reset-failed is named for any unit of this instance",
+      ],
+      "",
+    )
+    HostHeldStateAccountMatched { principal: _ } => host_held_state_listed_unit_section(listing: listing, admitted: admitted)
+  }
+}
+
+fn host_held_state_listed_unit_section(listing: HostHeldStateUnitListing, admitted: List<String>) -> String {
+  match listing {
+    HostHeldStateUnitsUnreadable { reason } =>
+      join(["failed-unit class: UNOBSERVED -- ", reason, "; no reset-failed is named for any unit"], "")
+    HostHeldStateUnitsRead { rows } => join(
+      [
+        "failed-unit class: listed through ", systemctl_path_resolved_program().invocation as String, " ",
+        join(systemctl_list_all_user_service_units_argv(), " "), "; ", to_string(value: count(rows)), " row(s)",
+        if count(rows) == 0 {
+          " (this account's user manager holds none)"
+        } else {
+          join(["\n", join(map(rows, row => host_held_state_listed_unit_line(row: row, admitted: admitted)), "\n")], "")
+        },
+      ],
+      "",
+    )
+  }
+}
+
+fn host_held_state_figures_line() -> String {
+  join(
+    [host_held_state_figures_are_ruled,
+     " exit-spool done stage ", to_string(value: nat_to_int(n: host_held_state_exit_spool_done_retention_days)), " days;",
+     " failed attempt units ", to_string(value: nat_to_int(n: host_held_state_failed_attempt_unit_retention_days)), " days;",
+     " roadmap event-snapshot worktrees ", to_string(value: nat_to_int(n: host_held_state_roadmap_event_snapshot_retention_days)), " day;",
+     " at most ", to_string(value: host_held_state_collection_max_entries_per_run),
+     " removals in the WHOLE run, shared across the three classes rather than allowed once each"],
+    "",
+  )
+}
+
+fn host_held_state_snapshot_figure_qualification() -> String {
+  join(
+    [
+      "  -- the snapshot class's ", to_string(value: nat_to_int(n: host_held_state_roadmap_event_snapshot_retention_days)),
+      "-day figure is NOT bounded by the dashboard's serve deadline: the same root also holds snapshots opened by",
+      " CLI event appends, which call the snapshot-owning append route (gunbc.roadmap.roadmap_event_carrier::roadmap_event_append",
+      " at gunbc/roadmap/roadmap_event_carrier.dag:543-553, called from gunbc/roadmap/roadmap_event_cli.dag:271) on a host transport",
+      " that carries no fleet-leg deadline of its own (gunbc.fleet.fleet_known_hosts_anchor:1333-1341: non-fleet dispatches pass no",
+      " deadline at all). So the serve-path bound (dashboard_serve_wall_limit) says nothing about how long a CLI-opened snapshot",
+      " stays in use, and nothing here OBSERVES a snapshot being read: the figure rests on the retention premise alone -- that a",
+      " snapshot older than the figure is no longer in use. The operator adopted the figure WITH this qualification on",
+      " the record (gunbc.design_ruling::host_held_state_retention_figures_and_scratch_enrolment_2026_12_13); it was",
+      " never adopted as a bound on a snapshot still being read, because nothing here could state such a bound.",
+    ],
+    "",
+  )
+}
+
+fn host_held_state_done_stage_text(instance_root: String) -> String {
+  match spool_role_path(store: host_held_state_done_store(instance_root: instance_root), role: RoleDone) {
+    Present { value: dir } => dir as String
+    Absent => "UNDECLARED (the done stage has no path, so the pass refuses without touching anything)"
+  }
+}
+
+fn host_held_state_dry_run_outcome(instance: String) -> HostHeldStateDryRunOutcome {
+  match host_held_state_declared_instance(name: instance) {
+    Absent => HostHeldStateDryRunRefused {
+      reason: join(["no declared instance is named ", instance,
+        "; this route reads only the roots a declared instance declares for itself and takes no path argument"], ""),
+    }
+    Present { value: declared } => {
+      let run = collect_host_held_state(instance_root: declared.instance_root as String, mode: HostStateDryRun)
+      let listing = host_held_state_user_unit_listing()
+      let admitted = host_held_state_released_unit_names(pass: host_held_state_failed_unit_pass(run: run))
+      let owner = declared.directory_owner
+      let attribution = host_held_state_account_attribution(principal: host_held_state_running_principal(), declared_owner: owner)
+      let stamp = match run {
+        HostHeldStateRunRan { now, passes: _ } => to_string(value: now as Int)
+        HostHeldStateRunRefused { detail: _ } => "clock-unreadable"
+      }
+      let report_path = join([host_held_state_dry_run_report_prefix, declared.instance_id as String, "-", stamp, ".report"], "")
+      let text = join(
+        [
+          host_held_state_dry_run_heading,
+          join(["instance: ", declared.instance_id as String, "  host: ", declared.host_identity as String], ""),
+          join(["expected account: ", posix_owner_names_text(names: owner),
+            " -- instance_root and attempt-exit-spool/done belong to it, and the snapshot root's entries belong to whichever"
+              + " instance or CLI invocation opened them. The failed-unit census below is attributed to this instance only because"
+              + " the running principal was read and compared with that owner BEFORE it was presented; see that section."], ""),
+          join(["roots read, all declared and never caller-supplied: instance_root=", declared.instance_root as String,
+            "  done_stage=", host_held_state_done_stage_text(instance_root: declared.instance_root as String),
+            "  snapshot_root=", host_held_state_snapshot_root()], ""),
+          host_held_state_figures_line(),
+          host_held_state_snapshot_figure_qualification(),
+          host_held_state_attributed_unit_section(attribution: attribution, listing: listing, admitted: admitted),
+          host_held_state_run_wire(run: run),
+        ],
+        "\n",
+      )
+      if Filesystem.WriteCreateNewWithMode(
+        path: report_path as FilePath,
+        content: text,
+        mode: file_mode_bits(mode: host_held_state_dry_run_report_mode),
+      ).success {
+        HostHeldStateDryRunWritten {
+          report_path: report_path,
+          ran: match run { HostHeldStateRunRan { now: _, passes: _ } => true HostHeldStateRunRefused { detail: _ } => false },
+        }
+      } else {
+        HostHeldStateDryRunRefused {
+          reason: join(["the report could not be created new at ", report_path,
+            "; this route never writes its approval document over an existing file"], ""),
+        }
+      }
+    }
+  }
+}
+
+fn host_held_state_dry_run_exit(outcome: HostHeldStateDryRunOutcome) -> ProcessExit {
+  match outcome {
+    HostHeldStateDryRunWritten { report_path: _, ran: true } => ExitSuccess
+    HostHeldStateDryRunWritten { report_path: path, ran: false } => exit_failure(reason: join(
+      ["the report was written at ", path,
+        " but the run itself was refused: it names a class UNOBSERVED, so it is not a document to approve a",
+        " removal against until the refusal is resolved"], ""))
+    HostHeldStateDryRunRefused { reason: why } => exit_failure(reason: why)
+  }
+}
+
+fn host_held_state_dry_run_report(instance: String) -> ProcessExit {
+  host_held_state_dry_run_exit(outcome: host_held_state_dry_run_outcome(instance: instance))
+}

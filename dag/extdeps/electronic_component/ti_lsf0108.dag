@@ -20,34 +20,6 @@ import extdeps.electronic_component.types { MarkStructured, ListedOnly, MarkLine
   TranslatorGround,
 }
 
-// TI's LSF0108 data sheet, SDLS966M (December 2013, revised May 2023), fetched from
-// www.ti.com/lit/ds/symlink/lsf0108.pdf and read 2026-11-03. What this row takes from it:
-//   - §8.1 Overview, in the document's words: "an auto bidirectional voltage level translator that is
-//     operational from 0.95 to 5.5 V on Vref_A and 1.8 to 5.5 V on V_ref_B" -- those two ranges are
-//     this row's supply_a and supply_b, so they are the rails the part is operational on, not the
-//     absolute-maximum 7 V of §6.1.
-//   - §6.3 Recommended Operating Conditions: I/O 0 to 5.5 V, VREF 0 to 5.5 V, EN enabled at not less
-//     than 1.5 V, pass-switch current 64 mA, ambient -40 to 125 C. The EN figure is why
-//     three_state_when_high is false: the enable is active-high, so it is the LOW level that stops
-//     translation.
-//   - Table 5-1 Pin Functions with Figure 5-1 (the PW/DGS 20-pin top view): GND 1, Vref_A 2,
-//     A1..A8 = 3..10, B8..B1 = 11..18, Vref_B 19, EN 20. The pinout figure and the pin table agree,
-//     which is why the table is transcribed; a table read from a drawing alone would not be.
-//   - §10.1/§10.2 (Marking, Orderable Information): the PW (TSSOP, 20 pins) carries the customer top
-//     mark "LSF0108", while the DGS (VSSOP, 20 pins) is marked "LSF08". The two packages are
-//     therefore distinguishable by the marking alone.
-//
-// WHY OUR BOARD'S U50 IS A CANDIDATE HERE AND NOT YET AN IDENTIFICATION. The E1's U50 was read as
-// "LSF0108 / TI 2CH" (product.p4261.e1_b cites the frame and the box). Under TI's own marking column
-// that string is the PW part, so the datasheet does discriminate -- but what remains open is the
-// physical package on this board, which is what the operator's ruling of 2026-11-03 asks for
-// ("candidate for the level translator until maker/package evidence settles it"). The observation
-// side keeps it at MarkingCandidate until a frame settles the outline; promoting it here would put
-// on the design layer a fact the board has not yet confirmed.
-//
-// WHAT THIS ROW DOES NOT CARRY. The electrical characteristics (switch resistance, leakage, the
-// bias-resistor network) and the §9 biasing arithmetic stay in the document: no consumer reads them
-// yet. The RKS (VQFN) variant is a different orderable and is not this row.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https

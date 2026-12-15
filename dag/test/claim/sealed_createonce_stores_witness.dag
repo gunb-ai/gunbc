@@ -1,5 +1,6 @@
 module test.claim.sealed_createonce_stores_witness
 
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import extdeps.shell
 import std.types { Bool, String, NonEmptyStr, FilePath }
 import std.optional { Present, Absent }
@@ -19,9 +20,6 @@ import gunbc.host_state_root { HostStateTree, isolated_host_state_tree }
 import gunbc.fleet.printer_workflow_artifact { printer_starts_path }
 import gunbc.fleet.printer_start_evidence_store { start_evidence_path, start_evidence_store, StartEvidenceStoreReady, StartEvidenceStoreUnready, start_evidence_record }
 import gunbc.runner.runner_microvm_slot_unit { microvm_receipt_store_path, microvm_receipt_store, MicrovmReceiptStoreReady, MicrovmReceiptStoreUnready, microvm_receipt_record, microvm_receipt_read, MicrovmReceiptRead, MicrovmReceiptUnreadable, ControllerReceipts, ReserveReceipts }
-
-// THE CREATE-ONCE RECORD STORES (cohort C-createonce) over throwaway host-state trees: a record is written once, a
-// second write for the same key refuses without touching the first, and bytes planted in the old layout read back.
 
 fn fresh_tree() -> HostStateTree? {
   let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_createonce.XXXXXX").path
@@ -119,6 +117,7 @@ fn grant_instance(dir: String) -> HostDashboardInstance {
   isolated_dashboard_instance(
     deployment: deployment_id(name: "createonce-wet" as NonEmptyStr),
     instance_id: "createonce-wet" as NonEmptyStr,
+    stage: Dev,
     layout: srv1_host_layout(),
     root: dir as FilePath,
     serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
@@ -129,9 +128,6 @@ fn grant_instance(dir: String) -> HostDashboardInstance {
   )
 }
 
-// A grant-exceeded record written by the OLD code (a bare create-new file under grant-exceeded/<class>/<reference>) reads
-// back through the sealed store: it counts as one, bytes unchanged, a second record for that reference is AlreadyRecorded
-// and leaves the old bytes alone, and a new reference records.
 test fn an_old_grant_exceeded_record_reads_through_the_sealed_store() -> Bool {
   let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_grantexceeded.XXXXXX").path
   let instance = grant_instance(dir: dir)
@@ -150,9 +146,6 @@ test fn an_old_grant_exceeded_record_reads_through_the_sealed_store() -> Bool {
   }
 }
 
-// A RECORD AT THE SAME PATH IS NOT AUTOMATICALLY THIS ATTEMPT'S. The retry counts AlreadyRecorded only when the existing
-// record's sample line names this class and this work identity; a foreign record (other identity, other class, empty,
-// undecodable) is refused. The effect itself (compute_ensure_dir is privileged) is not driven here; this is the decision.
 test fn a_foreign_grant_exceeded_record_at_the_same_reference_is_not_this_attempts() -> Bool {
   let mine = "class: compile\ngrant: g\nsample: class=compile identity=abc host=h observed_at=1 peak_upper_kib=2 operation=o\n"
   grant_exceeded_record_is_this_attempts(existing: mine, class: WorkClassCompile, identity: "abc")
@@ -161,10 +154,6 @@ test fn a_foreign_grant_exceeded_record_at_the_same_reference_is_not_this_attemp
     && !grant_exceeded_record_is_this_attempts(existing: "garbage", class: WorkClassCompile, identity: "abc")
 }
 
-// THE EFFECT PATH, DRIVEN. compute_grant_exceeded_record runs compute_ensure_dir (which execs /usr/bin/install -d from the
-// instance's repo_root, so the witness creates that workdir and the compute root; no privilege is involved) and then the create-once write. Under an isolated instance over a witness-made
-// root: a first record is Recorded, the same reference with the same identity is AlreadyRecorded, and the same reference
-// carrying ANOTHER identity (a foreign record at the path) is refused and the file is untouched.
 test fn a_grant_exceeded_retry_is_counted_only_over_its_own_record_through_the_store() -> Bool {
   let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_grantexceeded.XXXXXX").path
   let instance = grant_instance(dir: dir)

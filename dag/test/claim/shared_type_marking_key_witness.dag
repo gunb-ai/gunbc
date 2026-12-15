@@ -1,0 +1,190 @@
+module test.claim.shared_type_marking_key_witness
+
+import v1.compiler.infer_emit_info {
+  TypeSummary,
+  TypeSummaryIndex,
+  StructRepr,
+  EnumRepr,
+  SharedTypes,
+  TypeDeclIndex,
+  empty_type_summary_index,
+  type_summary_index_insert,
+  type_decl_identity,
+  empty_type_decl_index
+}
+import v1.compiler.emit_rust { build_shared_types }
+import v1.compiler.artifact { RenderTarget, Rust }
+import v1.std.core { FieldSummary, StoredField, PlainValue }
+import std.algebra { empty_map, map_insert }
+
+fn placement_identity(module: String) -> String {
+  type_decl_identity(owner_module: module, decl_name: "Placement")
+}
+
+fn unmarked_placement_summary(key: String) -> TypeSummary {
+  TypeSummary {
+    name: "Placement",
+    key: key,
+    repr: EnumRepr { unit_only: true },
+    field_summaries: empty_map(),
+    field_type_map: empty_map(),
+    field_import_surface_names: [],
+    variant_name_set: map_insert(m: empty_map(), key: "Placed", value: true),
+    generic_param_names: [],
+    has_fn_fields: false
+  }
+}
+
+fn marked_placement_summary(key: String) -> TypeSummary {
+  TypeSummary {
+    name: "Placement",
+    key: key,
+    repr: StructRepr,
+    field_summaries: map_insert(m: empty_map(), key: "lane", value: FieldSummary { access_style: StoredField, value_shape: PlainValue }),
+    field_type_map: map_insert(m: empty_map(), key: "lane", value: "RoadmapLane"),
+    field_import_surface_names: [],
+    variant_name_set: empty_map(),
+    generic_param_names: [],
+    has_fn_fields: false
+  }
+}
+
+fn cross_declaration_type_summaries() -> TypeSummaryIndex {
+  type_summary_index_insert(
+    index: type_summary_index_insert(
+      index: empty_type_summary_index(),
+      key: placement_identity("std.realization"),
+      leaf: "Placement",
+      summary: unmarked_placement_summary(placement_identity("std.realization"))
+    ),
+    key: placement_identity("gunbc.roadmap.roadmap_placement"),
+    leaf: "Placement",
+    summary: marked_placement_summary(placement_identity("gunbc.roadmap.roadmap_placement"))
+  )
+}
+
+fn cross_declaration_carrier() -> SharedTypes {
+  build_shared_types(
+    type_summaries: cross_declaration_type_summaries(),
+    recursive_type_set: empty_set(),
+    target: Rust,
+    type_decl_items: empty_type_decl_index()
+  )
+}
+
+test fn w_two_declarations_of_one_leaf_are_marked_by_declaration_not_by_name() -> Bool {
+  let built = cross_declaration_carrier()
+  built.inconsistent_leaves == []
+    && set_contains(built.identity_shared, placement_identity("gunbc.roadmap.roadmap_placement"))
+    && !set_contains(built.identity_shared, placement_identity("std.realization"))
+    && !set_contains(built.leaf_shared, "Placement")
+}
+
+fn constant_set_identity() -> String {
+  type_decl_identity(owner_module: "fx.guard_red", decl_name: "Set")
+}
+
+fn constant_set_type_summaries() -> TypeSummaryIndex {
+  type_summary_index_insert(
+    index: empty_type_summary_index(),
+    key: constant_set_identity(),
+    leaf: "Set",
+    summary: TypeSummary {
+      name: "Set",
+      key: constant_set_identity(),
+      repr: StructRepr,
+      field_summaries: map_insert(m: empty_map(), key: "card", value: FieldSummary { access_style: StoredField, value_shape: PlainValue }),
+      field_type_map: map_insert(m: empty_map(), key: "card", value: "Int"),
+      field_import_surface_names: [],
+      variant_name_set: empty_map(),
+      generic_param_names: [],
+      has_fn_fields: false
+    }
+  )
+}
+
+fn constant_set_decl_index() -> TypeDeclIndex {
+  let base = empty_type_decl_index()
+  TypeDeclIndex {
+    by_identity: base.by_identity,
+    identity_by_declaring_span: base.identity_by_declaring_span,
+    leaf_owners: base.leaf_owners,
+    identities_by_leaf: map_insert(m: base.identities_by_leaf, key: "Set", value: [constant_set_identity()]),
+    qualified_names: base.qualified_names
+  }
+}
+
+test fn w_shared_type_guard_still_refuses_one_declaration_two_answers() -> Bool {
+  build_shared_types(
+    type_summaries: constant_set_type_summaries(),
+    recursive_type_set: empty_set(),
+    target: Rust,
+    type_decl_items: constant_set_decl_index()
+  ).inconsistent_leaves == ["Set"]
+}
+
+fn no_declarers() -> List<String> { [] }
+
+fn no_representation_owners() -> Set<String> { empty_set() }
+
+fn unsummaried_forced_leaf_index() -> TypeSummaryIndex {
+  TypeSummaryIndex {
+    by_key: empty_map(),
+    keys_by_leaf: map_insert(m: empty_map(), key: "Set", value: no_declarers())
+  }
+}
+
+fn unsummaried_forced_leaf_carrier() -> SharedTypes {
+  build_shared_types(
+    type_summaries: unsummaried_forced_leaf_index(),
+    recursive_type_set: empty_set(),
+    target: Rust,
+    type_decl_items: empty_type_decl_index()
+  )
+}
+
+test fn w_kernel_forced_spelling_with_no_declaration_is_served_shared_and_not_refused() -> Bool {
+  let built = unsummaried_forced_leaf_carrier()
+  set_contains(built.leaf_shared, "Set")
+    && built.inconsistent_leaves == []
+}
+
+test fn w_an_unsummaried_declaration_owns_no_representation() -> Bool {
+  let built = unsummaried_forced_leaf_carrier()
+  built.representation_keys == no_representation_owners()
+    && !set_contains(built.identity_shared, type_decl_identity(owner_module: "fx.unsummaried", decl_name: "Set"))
+}
+
+fn marked_only_placement_summaries() -> TypeSummaryIndex {
+  type_summary_index_insert(
+    index: empty_type_summary_index(),
+    key: placement_identity("gunbc.roadmap.roadmap_placement"),
+    leaf: "Placement",
+    summary: marked_placement_summary(placement_identity("gunbc.roadmap.roadmap_placement"))
+  )
+}
+
+test fn w_split_leaf_is_carried_for_the_pattern_route() -> Bool {
+  let built = cross_declaration_carrier()
+  set_contains(built.disagreeing_leaves, "Placement")
+    && built.inconsistent_leaves == []
+    && !set_contains(built.leaf_shared, "Placement")
+    && set_contains(built.identity_shared, placement_identity("gunbc.roadmap.roadmap_placement"))
+}
+
+test fn w_unanimous_leaf_keeps_its_legitimate_residual_answer() -> Bool {
+  let built = build_shared_types(
+    type_summaries: marked_only_placement_summaries(),
+    recursive_type_set: empty_set(),
+    target: Rust,
+    type_decl_items: empty_type_decl_index()
+  )
+  set_contains(built.leaf_shared, "Placement")
+    && !set_contains(built.disagreeing_leaves, "Placement")
+}
+
+test fn w_no_declarer_forced_spelling_is_not_a_split() -> Bool {
+  let built = unsummaried_forced_leaf_carrier()
+  set_contains(built.leaf_shared, "Set")
+    && !set_contains(built.disagreeing_leaves, "Set")
+}

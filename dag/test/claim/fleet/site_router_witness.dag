@@ -23,9 +23,6 @@ import gunbc.fleet.site_router {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// The supplied reads stand in for routeros.Rest; the inhabitance claim that the live route returns
-// this shape is gunbc.fleet.site_router inspect_router_01, run against router-01 once its read
-// credential exists.
 fn port(name: String) -> RouterOsEthernetWire {
   RouterOsEthernetWire { name: name, disabled: "false", running: "false" }
 }
@@ -66,7 +63,6 @@ fn satisfied(r: SiteRouterRead) -> Bool {
   }
 }
 
-// The one deviation of a diverged inspection, Absent when it did not diverge or diverged twice.
 fn only_deviation(r: SiteRouterRead) -> Optional<SiteRouterDeviation> {
   match inspect_site_router(router: router_01, read: r) {
     GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalDiverged { deviations: ds } } =>
@@ -78,21 +74,16 @@ fn only_deviation(r: SiteRouterRead) -> Optional<SiteRouterDeviation> {
   }
 }
 
-// CONTROL 1. The goal is derived from the asset and the board: identity router-01, RouterOS 7, and
-// nine ethernet interfaces (seven gigabit, one 2.5G, one SFP+).
 test fn witness_the_goal_derives_from_the_asset_and_the_board() -> Bool {
   let g = site_router_intent(router: router_01)
   (g.identity as String) == "router-01" && g.routeros_major_version == 7 && g.ethernet_interfaces == 9
     && (g.routeros_release as String) == "7.24.8" && (g.update_channel as String) == "long-term"
 }
 
-// CONTROL 2. A router answering with that goal is converged, and the receipt carries the board name
-// it reported.
 test fn witness_a_matching_router_converges() -> Bool {
   satisfied(r: read(identity: "router-01", version: "7.24.8 (long-term)", ethernet: ports(n: "nine")))
 }
 
-// RED for control 2, the factory case: the router's own name is the only difference.
 test fn witness_a_factory_identity_diverges_on_identity_alone() -> Bool {
   match only_deviation(r: read(identity: "MikroTik", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"))) {
     Present { value: IdentityDiffers { desired: d, reported: rep } } => (d as String) == "router-01" && rep == "MikroTik"
@@ -100,7 +91,6 @@ test fn witness_a_factory_identity_diverges_on_identity_alone() -> Bool {
   }
 }
 
-// RED: RouterOS 6, and a version that only contains a 7, both diverge on the major version.
 test fn witness_another_routeros_major_diverges() -> Bool {
   let six = match only_deviation(r: read(identity: "router-01", version: "6.49.10 (long-term)", ethernet: ports(n: "nine"))) {
     Present { value: RouterOsMajorDiffers { desired: d, reported_version: v } } => d == 7 && v == "6.49.10 (long-term)"
@@ -113,7 +103,6 @@ test fn witness_another_routeros_major_diverges() -> Bool {
   six && seventeen
 }
 
-// RED: a missing interface diverges on the population.
 test fn witness_a_missing_interface_diverges() -> Bool {
   match only_deviation(r: read(identity: "router-01", version: "7.24.8 (long-term)", ethernet: ports(n: "eight"))) {
     Present { value: EthernetCountDiffers { desired: d, reported: n } } => d == 9 && n == 8
@@ -121,8 +110,6 @@ test fn witness_a_missing_interface_diverges() -> Bool {
   }
 }
 
-// A wire boolean RouterOS does not send refuses the observation at the interface and field; it is
-// never read as false.
 test fn witness_an_unmodelled_wire_boolean_refuses_the_observation() -> Bool {
   let odd = [RouterOsEthernetWire { name: "ether3", disabled: "false", running: "maybe" }]
   match inspect_site_router(router: router_01, read: read(identity: "router-01", version: "7.24.8 (long-term)", ethernet: odd)) {
@@ -132,7 +119,6 @@ test fn witness_an_unmodelled_wire_boolean_refuses_the_observation() -> Bool {
   }
 }
 
-// A refused read is an observation refusal naming the operation, never an assessment.
 test fn witness_a_refused_read_is_not_assessed() -> Bool {
   let refused = SiteRouterReadRefused {
     operation: "routeros.Rest.GetIdentity",
@@ -145,7 +131,6 @@ test fn witness_a_refused_read_is_not_assessed() -> Bool {
   }
 }
 
-// THE DECISION. A factory router's only deviation, its name, is applied as one change to router-01.
 test fn witness_a_factory_router_is_renamed_then_upgraded() -> Bool {
   match decide_site_router(i: inspect_site_router(router: router_01, read: read(identity: "MikroTik", version: "7.20.8 (long-term)", ethernet: ports(n: "nine")))) {
     Apply { plan: Cons { head: SetRouterIdentity { name: n }, tail: Cons { head: UpgradeRouterOs { channel: c, target_release: r }, tail: Empty } } } =>
@@ -154,7 +139,6 @@ test fn witness_a_factory_router_is_renamed_then_upgraded() -> Bool {
   }
 }
 
-// A converged router is left alone.
 test fn witness_a_converged_router_is_a_noop() -> Bool {
   match decide_site_router(i: inspect_site_router(router: router_01, read: read(identity: "router-01", version: "7.24.8 (long-term)", ethernet: ports(n: "nine")))) {
     Noop => true
@@ -162,8 +146,6 @@ test fn witness_a_converged_router_is_a_noop() -> Bool {
   }
 }
 
-// RED for the rename: a deviation with no modelled change refuses the whole plan, even beside a name
-// the plan could set, so the router is never changed part of the way.
 test fn witness_an_unremedied_deviation_refuses_the_whole_plan() -> Bool {
   match decide_site_router(i: inspect_site_router(router: router_01, read: read(identity: "MikroTik", version: "6.49.10 (long-term)", ethernet: ports(n: "nine")))) {
     Refuse { reason: r } => contains(r as String, "RouterOsMajorDiffers")
@@ -171,7 +153,6 @@ test fn witness_an_unremedied_deviation_refuses_the_whole_plan() -> Bool {
   }
 }
 
-// A router that could not be observed is never written to.
 test fn witness_an_unobserved_router_is_not_changed() -> Bool {
   let refused = SiteRouterReadRefused {
     operation: "routeros.Rest.GetIdentity",
@@ -183,7 +164,6 @@ test fn witness_an_unobserved_router_is_not_changed() -> Bool {
   }
 }
 
-// The platform read is decoded: container mode, storage and the package list reach the observation.
 test fn witness_the_platform_is_observed() -> Bool {
   match inspect_site_router(router: router_01, read: read(identity: "router-01", version: "7.20.8 (long-term)", ethernet: ports(n: "nine"))) {
     GoalInspected { subject: _, goal: _, request: _, observed: o, assessment: _ } =>
@@ -192,7 +172,6 @@ test fn witness_the_platform_is_observed() -> Bool {
   }
 }
 
-// RED: a device-mode value RouterOS does not send refuses the observation; it is never read as off.
 test fn witness_an_unmodelled_device_mode_refuses_the_observation() -> Bool {
   let odd = SiteRouterReadTaken {
     identity: "router-01", board_name: "probe-board", version: "7.20.8 (long-term)", ethernet: ports(n: "nine"),
@@ -209,8 +188,6 @@ test fn witness_an_unmodelled_device_mode_refuses_the_observation() -> Bool {
   }
 }
 
-// RED for the pin: an older release of the same major diverges on the release alone, and the plan is the
-// one upgrade to the pinned release on the long-term channel.
 test fn witness_an_older_release_is_upgraded_to_the_pin() -> Bool {
   let r = read(identity: "router-01", version: "7.20.8 (long-term)", ethernet: ports(n: "nine"))
   let deviation = match only_deviation(r: r) {
@@ -224,7 +201,6 @@ test fn witness_an_older_release_is_upgraded_to_the_pin() -> Bool {
   deviation && plan
 }
 
-// A release that only begins with the pin's digits is another target_release: 7.24.80 is not 7.24.8.
 test fn witness_a_release_prefix_is_not_the_pin() -> Bool {
   match only_deviation(r: read(identity: "router-01", version: "7.24.80 (testing)", ethernet: ports(n: "nine"))) {
     Present { value: RouterOsReleaseDiffers { desired: _, reported_version: v } } => v == "7.24.80 (testing)"
@@ -232,8 +208,6 @@ test fn witness_a_release_prefix_is_not_the_pin() -> Bool {
   }
 }
 
-// THE BOOT FIRMWARE. On the pinned release, firmware behind what the release carries is the one deviation,
-// and the plan is the firmware upgrade (stage, then reboot).
 test fn witness_firmware_behind_on_the_pin_is_upgraded() -> Bool {
   let r = SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"), platform: platform_with_firmware(current: "7.20.8", available: "7.24.8") }
   let deviation = match only_deviation(r: r) {
@@ -247,7 +221,6 @@ test fn witness_firmware_behind_on_the_pin_is_upgraded() -> Bool {
   deviation && plan
 }
 
-// RED for one plan rebooting twice: off the pin, the firmware is not judged, so the plan is the OS upgrade alone.
 test fn witness_firmware_waits_for_the_pinned_release() -> Bool {
   let r = SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.20.8 (long-term)", ethernet: ports(n: "nine"), platform: platform_with_firmware(current: "7.20.8", available: "7.20.9") }
   match decide_site_router(i: inspect_site_router(router: router_01, read: r)) {
@@ -256,8 +229,6 @@ test fn witness_firmware_waits_for_the_pinned_release() -> Bool {
   }
 }
 
-// CONTAINER MODE. On the pinned release and firmware, container mode off is the one deviation, and the
-// automatic plan REFUSES it: only someone at the router can confirm it (the attended entry asks).
 test fn witness_container_mode_off_is_refused_by_the_automatic_plan() -> Bool {
   let r = SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"), platform: platform_with(current: "7.24.8", available: "7.24.8", container: "false") }
   let deviation = match only_deviation(r: r) {
@@ -271,7 +242,6 @@ test fn witness_container_mode_off_is_refused_by_the_automatic_plan() -> Bool {
   deviation && refused
 }
 
-// Container mode waits for the release: off the pin it is not judged, so an upgrade is never blocked by it.
 test fn witness_container_mode_waits_for_the_pinned_release() -> Bool {
   let r = SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.20.8 (long-term)", ethernet: ports(n: "nine"), platform: platform_with(current: "7.20.8", available: "7.20.8", container: "false") }
   match decide_site_router(i: inspect_site_router(router: router_01, read: r)) {

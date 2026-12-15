@@ -17,24 +17,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// CARGO'S CONFIGURATION FILE IS CARGO'S INTERFACE, and what this module owns is the RELATION
-// between a key and the value that may stand under it -- not the key spellings and the value
-// constructors side by side for a consumer to pair up. An earlier revision exported
-// `cargo_config_jobs_key` and `cargo_config_rustflags_value` independently and let the repository
-// join them with generic TOML entry constructors; `jobs` paired with the rustflags array, and an
-// `[env]` row placed in the build table, were both still well-typed. Cargo owning the names while
-// the consumer owns the schema leaves the wrong construction writable, which is validation
-// standing where construction was available (gunbc.design_argument::fail_closed).
-//
-// So the entry points below take TYPED CARGO FACTS -- a job count as an Int, rustflags as a list
-// of rustc arguments, env rows as records -- and produce whole tables. A caller cannot spell a
-// key, cannot choose which value stands under one, and cannot put an env row in `[build]`: those
-// states have no constructor here.
-//
-// SCOPE, stated so absence is not read as a claim: `[build]` jobs/rustflags and `[env]` are what
-// this repository's committed configuration uses. Cargo's config schema is far larger, and the
-// rest is added as rows when a consumer needs one.
-
 data cargo_config_build_table: String = "build"
 data cargo_config_env_table: String = "env"
 data cargo_config_jobs_key: String = "jobs"
@@ -42,25 +24,18 @@ data cargo_config_rustflags_key: String = "rustflags"
 data cargo_config_env_value_key: String = "value"
 data cargo_config_env_force_key: String = "force"
 
-// `[env]` rows carry the FORCE flag because the distinction is cargo's, not the caller's: an
-// unforced row is a default the surrounding environment overrides, a forced one wins over it.
 type CargoConfigEnvVar {
   name: String
   value: String
   force: Bool
 }
 
-// The annotation travels WITH the row it describes rather than being matched to it by name at
-// render time, which would be a second, positional way to say which note belongs to which row.
 type CargoAnnotatedEnvVar {
   var: CargoConfigEnvVar
   leading_comments: List<String>
   trailing_comment: String?
 }
 
-// `[build]` as cargo defines it, at the grain this repository writes: a parallelism bound and the
-// rustc arguments every invocation carries. `jobs: Absent` means cargo's own default rather than a
-// zero, so the key is omitted instead of written with a fabricated value.
 type CargoBuildConfig {
   jobs: Int?
   rustflags: List<String>
@@ -99,9 +74,6 @@ fn cargo_config_jobs_entries(jobs: Int?, comment: String?) -> List<TomlEntry> {
   }
 }
 
-// Cargo reads `rustflags` as a LIST of rustc arguments -- the space-joined RUSTFLAGS environment
-// variable is the other channel, same meaning, different spelling -- so the list shape is bound to
-// the key here and never chosen by a caller.
 fn cargo_config_rustflags_entries(flags: List<String>, comments: List<String>) -> List<TomlEntry> {
   if (flags |> count) == 0 {
     []
@@ -133,9 +105,6 @@ fn cargo_config_env_section(rows: List<CargoAnnotatedEnvVar>) -> TomlTable {
   }
 }
 
-// THE WHOLE FILE, assembled from cargo's own sections. A consumer hands over facts and prose and
-// receives a document; the section order, the key spellings and the key-to-value relation are all
-// cargo's, in this module, and none of them is reachable from the call site.
 fn cargo_config_document(
   preamble_comments: List<String>,
   build: CargoBuildConfig,
@@ -151,11 +120,10 @@ fn cargo_config_document(
   }
 }
 
-// THE ENVIRONMENT FORM OF `target.<triple>.linker`. The same reference's target.<triple>.linker entry gives its
-// environment spelling as CARGO_TARGET_<triple>_LINKER, and its "Environment variables" section states the
-// conversion: the key is upper-cased and its dots and dashes become underscores. The caller supplies Rust's own
-// spelling of the triple (extdeps.rust.target_triple render_rust_target_triple); this renders only the name, and
-// the assignment's operand form stays with whatever launcher spells it.
 fn cargo_config_target_linker_env_name(rust_target: NonEmptyStr) -> NonEmptyStr {
   join(["CARGO_TARGET_", ascii_uppercase(s: (rust_target as String).replace(from: "-", to: "_").replace(from: ".", to: "_")), "_LINKER"], "") as NonEmptyStr
+}
+
+fn cargo_config_vendored_source_replacement_text(directory: NonEmptyStr) -> NonEmptyStr {
+  join(["[source.crates-io]\nreplace-with = \"vendored\"\n\n[source.vendored]\ndirectory = \"", directory as String, "\"\n"], "") as NonEmptyStr
 }

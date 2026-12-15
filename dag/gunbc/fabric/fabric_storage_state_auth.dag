@@ -8,9 +8,6 @@ import extdeps.languages.json.emit { JsonValue, JsonString, json_object, json_kv
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject }
 import gunbc.auth.approval_capability { utc_instant_is_canonical, utc_instant_seconds_after }
 
-// This key is a distinct service authority: it cannot mint approval capabilities. Custody must
-// provision it to the admitted website/controller processes before state migration is activated.
-// No fallback to approval keys, a tailnet login, or unauthenticated state access is admitted.
 data fabric_state_key_path: NonEmptyStr = fabric_state_key_host_path
 data fabric_state_key_id: MacKeyId = "fabric-state-writer/1" as MacKeyId
 
@@ -54,8 +51,6 @@ fn fabric_state_string(value: JsonValue, key: String) -> String? {
   }
 }
 
-// Verify exact bytes first, then interpret. Replays cannot bypass the existing head CAS;
-// the short proof lifetime also prevents indefinite reuse of captured read requests.
 fn fabric_state_verify(key: MacKey, body: String, now: Timestamp) -> FabricStateRequestReading {
   if key.id != fabric_state_key_id || !utc_instant_is_canonical(t: now) { FabricStateRequestRefused }
   else { match parse_json_document(s: body) {

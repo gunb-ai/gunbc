@@ -48,14 +48,13 @@ import gunbc.fleet.fleet_converge_receipt {
   fleet_converge_plan_receipt_path,
   fleet_converge_plan_run_id_env_name,
 }
+import gunbc.fleet.fleet_plan_artifact_location {
+  resolve_fleet_converge_plan_artifact_dir,
+  Resolved,
+  EnvAbsent,
+  EnvEmpty,
+}
 
-// THE REVISION AN APPLY OR DASHBOARD DEPLOY EXECUTES AT IS THE REVISION THE PLAN RAN AT. Plan and
-// apply are separate dispatches that main may outlive, so apply is dispatched from main (sign-in
-// passes) but checks out and builds at R, the plan run's revision. R is established by GitHub, not
-// by the artifact: the plan receipt's run.run_revision is a file a swapped artifact could rewrite,
-// so it is admitted only where it equals the head_sha GitHub reports for the plan run the dispatch
-// input names, that run is on the default branch, and it is this repository. The checkout ref is
-// the API's head_sha; the receipt is the cross-check, never the source.
 type PlanRevisionAdmission
   = PlanRevisionAdmitted { revision: String }
   | PlanRevisionMalformed { source: String, value: String }
@@ -104,9 +103,6 @@ fn plan_revision_admission_text(a: PlanRevisionAdmission) -> String {
   }
 }
 
-// THE CHECKOUT MUST BE WHAT WAS ADMITTED. HEAD is read from git, an origin independent of the
-// resolver, so a checkout that landed elsewhere (a moved ref, a wrong fetch) refuses rather than
-// building a revision nobody admitted.
 type CheckoutHeadAdmission
   = CheckoutHeadAdmitted { revision: String }
   | CheckoutHeadMismatch { expected: String, observed: String }
@@ -146,7 +142,11 @@ fn admit_checkout_at(expected: String) -> CheckoutHeadAdmission {
 }
 
 fn resolve_plan_revision_admission() -> PlanRevisionAdmission {
-  match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path) {
+  match resolve_fleet_converge_plan_artifact_dir() {
+    EnvAbsent { env_name } => PlanRunUnreadable { cause: join(["ArtifactDirEnvAbsent: ", env_name], "") }
+    EnvEmpty { env_name } => PlanRunUnreadable { cause: join(["ArtifactDirEnvEmpty: ", env_name], "") }
+    Resolved { dir } =>
+  match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path(dir: dir)) {
     FleetConvergePlanReceiptUnreadable { reason: r } => PlanRunUnreadable { cause: r }
     FleetConvergePlanReceiptDecoded { receipt: receipt } => {
       let run_id = actions_variable_trimmed(name: fleet_converge_plan_run_id_env_name as NonEmptyStr)
@@ -163,12 +163,9 @@ fn resolve_plan_revision_admission() -> PlanRevisionAdmission {
       }
     }
   }
+  }
 }
 
-// THE CONSUMER: the `plan-revision` job of fleet-converge, in apply and dashboard_deploy modes. It
-// writes `revision=<sha>` to GITHUB_OUTPUT, which the build, apply and dashboard jobs pass to
-// actions/checkout as `ref`. Run as
-// `gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/fleet/fleet_converge_plan_revision.dag --function resolve_plan_revision`
 fn resolve_plan_revision() -> ProcessExit {
   match resolve_plan_revision_admission() {
     PlanRevisionAdmitted { revision: r } => {
@@ -184,13 +181,6 @@ fn resolve_plan_revision() -> ProcessExit {
   }
 }
 
-// THE RUN BINDING OF A JOB THAT EXECUTES AT THE PLAN'S REVISION. GITHUB_SHA is the dispatched
-// commit, which is main's head and not the tree these jobs check out, so a binding that carried it
-// would record a revision nobody built. The binding carries the checked-out HEAD instead, read from
-// git; every downstream comparison (admit_apply_plan_binding against the plan receipt, the typed
-// expected_revision cross-check) is then a check of the plan's revision against the tree that runs.
-// Consumers: fleet_converge_plan_cli fleet_converge_apply_wet and live_deploy.apply's dashboard
-// transaction.
 fn observe_actions_run_binding_at_checkout() -> ActionsRunBindingObservation {
   match observe_actions_run_binding() {
     ActionsRunUnbound { variable: v, detail: d } => ActionsRunUnbound { variable: v, detail: d }
@@ -208,48 +198,21 @@ fn observe_actions_run_binding_at_checkout() -> ActionsRunBindingObservation {
   }
 }
 
-// THE SECOND CONSUMER: apply and dashboard_deploy run this before executing, so the tree they run
-// is the tree the plan receipt names. The receipt was tied to GitHub by the plan-revision job that
-// chose this checkout; this step is the independent readback of what the checkout actually is.
 fn verify_checkout_at_plan_revision() -> ProcessExit {
-  match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path) {
+  match resolve_fleet_converge_plan_artifact_dir() {
+    EnvAbsent { env_name } => exit_failure(reason: join(["fleet_converge_plan_revision: ArtifactDirEnvAbsent — ", env_name], ""))
+    EnvEmpty { env_name } => exit_failure(reason: join(["fleet_converge_plan_revision: ArtifactDirEnvEmpty — ", env_name], ""))
+    Resolved { dir } =>
+  match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path(dir: dir)) {
     FleetConvergePlanReceiptUnreadable { reason: r } => exit_failure(reason: join(["fleet_converge_plan_revision: ", plan_revision_admission_text(a: PlanRunUnreadable { cause: r })], ""))
     FleetConvergePlanReceiptDecoded { receipt: receipt } => match admit_checkout_at(expected: receipt.run.run_revision) {
       CheckoutHeadAdmitted { revision: _ } => ExitSuccess
       refused => exit_failure(reason: join(["fleet_converge_plan_revision: ", checkout_head_admission_text(a: refused)], ""))
     }
   }
+  }
 }
 
-// THE THIRD CONSUMER: the descending-main admission, WIRED INTO THE CHECKOUT-VERIFY STEP of
-// fleet-converge.yml (model: gunbc.fleet.fleet_plan_apply_ci_step
-// gunbc_ci_fleet_converge_checkout_verify_target.function). WHY THIS IS THE POINT IT LIVES AT: this
-// job holds BOTH revisions — the dispatch tip M, which is GITHUB_SHA (the run binding's
-// run_revision: the sha the operator dispatched at), and the plan revision P (the receipt's
-// run.run_revision, which is also the ref actions/checkout was given). The exact verifier above
-// stays in charge of the tree that EXECUTES: the checkout HEAD must be EXACTLY P, so the execution
-// revision carried into the apply is the plan's revision, never the later tip. What the descending
-// admission decides is narrower and prior: whether a DISPATCH that named M may reuse the plan made
-// at P at all — only when M descends from P (git merge-base proves it) and the diff P..M touches
-// nothing in the closure the plan recorded and whose bytes its identity covers
-// (fleet-converge-plan-receipt/v2). Every other case refuses with the words it refuses with today.
-// THE ONE OBSERVE-AND-DECIDE ROUTE FOR DESCENDING-MAIN PLAN REUSE. Every effectful read the
-// decision needs — the merge base that proves descent, the name-only diff that proves the diff
-// misses the closure, and the entry/pool-root attribution — happens HERE, once, and is decided by
-// the pure admit_descending_main. A call site renders the verdict; it does not read git, map
-// variants, or word a refusal of its own (gunbc.design_argument::root_generalization: the trigger
-// is the second local implementation of one rule; gunbc.design_argument::minimize_redundancy: a
-// concept is modeled once and every use derived from it).
-//
-// WHY TWO CALL SITES OF ONE ROUTE, AND WHY NEITHER IS REDUNDANT. The checkout-verify step of
-// fleet-converge.yml and the apply leg's expected-revision cross-check ask the SAME question at two
-// different authorities of the same dispatch: the step asks it of the JOB, before any actuator is
-// built, over the revisions the job itself holds (GITHUB_SHA as the dispatch tip M, the plan
-// receipt's own run revision as P); the apply asks it of the PROCESS about to run, from its own run
-// binding, immediately before it binds its execution revision. The step can be skipped by a caller
-// that runs the apply binary directly; the apply cannot be skipped by a workflow that forgot the
-// step. Each is the only check on the other's route, so both call this one function rather than
-// carrying copies that could drift.
 fn decide_descending_main_reuse(
   dispatch_tip: String,
   plan_revision: String,
@@ -290,8 +253,6 @@ fn decide_descending_main_reuse(
   }
 }
 
-// WHAT THE ROUTE OBSERVED, kept typed: a failed read is its own cause and never collapses into an
-// admission arm, so a git failure can only ever refuse (gunbc.design_argument::fail_closed).
 type DescendingMainObservationFailure
   = DispatchTipAbsent
   | ReceiptUnreadable { reason: String }
@@ -304,9 +265,6 @@ type DescendingMainVerdict
   | DescendingMainAdmissionRefused { admission: DescendingMainAdmission }
   | DescendingMainUnobservable { failure: DescendingMainObservationFailure }
 
-// THE ONE VOCABULARY for that verdict. Each call site prepends its own authority tag
-// ("fleet_converge_plan_revision:", the apply leg's historic sentence) and renders everything else
-// from here, so the cause of a refusal is worded once for both routes.
 fn descending_main_verdict_text(v: DescendingMainVerdict) -> String {
   match v {
     DescendingMainReusable { checkout: c, plan_revision: p } =>
@@ -343,12 +301,15 @@ fn descending_main_verdict_text(v: DescendingMainVerdict) -> String {
 }
 
 fn verify_descending_main_at_plan_revision() -> ProcessExit {
-  match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path) {
+  match resolve_fleet_converge_plan_artifact_dir() {
+    EnvAbsent { env_name } => exit_failure(reason: join(["fleet_converge_plan_revision: ArtifactDirEnvAbsent — ", env_name], ""))
+    EnvEmpty { env_name } => exit_failure(reason: join(["fleet_converge_plan_revision: ArtifactDirEnvEmpty — ", env_name], ""))
+    Resolved { dir } =>
+  match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path(dir: dir)) {
     FleetConvergePlanReceiptUnreadable { reason: r } =>
       exit_failure(reason: join(["fleet_converge_plan_revision: ", plan_revision_admission_text(a: PlanRunUnreadable { cause: r })], ""))
     FleetConvergePlanReceiptDecoded { receipt: receipt } => {
       let plan_rev = receipt.run.run_revision
-      // THE TREE THAT RUNS IS THE PLAN'S — the unchanged exact readback, unchanged refusal words.
       match admit_checkout_at(expected: plan_rev) {
         CheckoutHeadUnreadable { cause: c } =>
           exit_failure(reason: join(["fleet_converge_plan_revision: checkout HEAD unreadable: ", c], ""))
@@ -356,7 +317,6 @@ fn verify_descending_main_at_plan_revision() -> ProcessExit {
           Absent => exit_failure(reason: join(["fleet_converge_plan_revision: ", descending_main_verdict_text(v: DescendingMainUnobservable { failure: DispatchTipAbsent })], ""))
           Present { value: dispatch_tip } =>
             if dispatch_tip == plan_rev {
-              // The dispatch named the plan's own revision: today's behavior, admitted.
               ExitSuccess
             } else {
               match decide_descending_main_reuse(
@@ -375,11 +335,9 @@ fn verify_descending_main_at_plan_revision() -> ProcessExit {
       }
     }
   }
+  }
 }
 
-// THE DISPATCH TIP THIS JOB WAS NAMED AT. GITHUB_SHA is the dispatched commit; validated as a
-// revision, and Absent when it is missing or malformed so the caller refuses rather than assuming
-// it equals the plan revision.
 fn dispatch_tip_revision() -> Optional<String> {
   let raw = actions_variable_trimmed(name: github_sha_variable_name as NonEmptyStr)
   if raw == "" {
@@ -390,36 +348,6 @@ fn dispatch_tip_revision() -> Optional<String> {
     Absent
   }
 }
-
-// ============================================================================
-// THE RUN POINTER ADMISSION -- WHAT THE TYPED-IN RUN ID IS ADMITTED TO BE, BEFORE ANYTHING DOWNLOADS
-// FROM IT.
-//
-// WHY THIS EXISTS. The dispatch names its predecessor runs by hand-typed workflow run ids. Until
-// 2026-11-04 NOTHING checked what those ids named: the first thing to touch them was
-// actions/download-artifact, so a pointer to a run that does not exist, is not a fleet-converge
-// run, is still in progress, or never published the plan artifact surfaced as the download action's
-// "Unable to download artifact(s): Not Found" ten minutes into the run (run 39172318149: the named
-// plan run 39172181613 does not exist at all -- the pointer was never a run). The receipt join
-// downstream is faithful, but a download that 404s is not an admission: it cannot tell a stale
-// pointer from a real plan that never published, and it runs before any typed text exists. This is
-// the same boundary a449d3215 admitted for the checkout ("an unverified checkout that passed"); the
-// pointer was the same boundary still unadmitted.
-//
-// WHAT IS ADMITTED, AND WHAT DELIBERATELY IS NOT. The named run must: be well-formed; exist; BE A
-// RUN OF THIS WORKFLOW FILE (path, not name -- names are cosmetic); be a workflow_dispatch (a push
-// run of fleet-converge is not a plan somebody dispatched); have COMPLETED with conclusion success
-// (a run that died before its upload step has no artifact to cite -- and a failed plan run is not a
-// plan, gunbc.design_argument::fail_closed, so a red plan is refused here rather than argued with later); sit on the default branch;
-// and carry the expected artifact, unexpired. What is NOT admitted here: the CONTENT of the receipt
-// inside that artifact -- resolve_plan_revision and the transaction admissions read the receipt
-// itself and refuse by its own fields, and this step cannot open the artifact it is only about to
-// authorize a download of. WHAT IS NOT INVENTED: the run inputs (mode, host, expected_revision) are
-// deliberately not checked here -- the REST run record does not expose dispatch inputs (verified
-// against the live API 2026-11-04: run.inputs is absent for workflow_dispatch runs), so the mode is
-// certified by what the run actually carries (the artifact only a plan-mode run uploads) plus the
-// receipt's own typed fields downstream, not by a string scraped off display_title.
-// ============================================================================
 
 data fleet_converge_plan_pointer_env_name: String = "FLEET_CONVERGE_PLAN_RUN_POINTER"
 
@@ -464,12 +392,6 @@ fn run_pointer_admission_text(a: RunPointerAdmission) -> String {
   }
 }
 
-// PURE: takes what the GitHub API said, returns the verdict. The entry does the two reads; the
-// witness drives every arm without the network. Order is the cheapest subject first: a malformed
-// pointer needs no read at all (the entry refuses before calling), and within the record the
-// identity checks (which workflow, which event) precede the liveness checks (completed, artifact),
-// because 'that run is not the thing you meant' is a different answer than 'the thing you meant is
-// not ready'.
 fn run_pointer_text_ok(text: String) -> Bool {
   match github_workflow_run_id_from_wire_text(text: text) {
     Absent => false
@@ -477,8 +399,6 @@ fn run_pointer_text_ok(text: String) -> Bool {
   }
 }
 
-// The wire carries path and head_branch as Optional (GitHub may omit them); the admission compares
-// and reports LABELS, so a missing field reads as the named absence rather than a silent inequality.
 fn run_pointer_wire_label(value: Optional<String>) -> String {
   match value {
     Present { value: v } => v
@@ -531,13 +451,6 @@ fn admit_run_pointer(
   }
 }
 
-// THE ENTRY BOTH JOB STEPS RUN. Reads the pointer from its env (bound to the same
-// github.event.inputs expression the download step consumes -- one input, one reading), refuses by
-// name before either API read when the pointer is malformed, and otherwise lets the pure admission
-// answer. On success it prints what was admitted, so the artifact the download is about to fetch has
-// a named owner in the log.
-// THE TWO READS AND THE PURE ADMISSION, ONCE. A malformed pointer refuses before either read. Every step that admits a pointer reads it through here,
-// so the plan, apply and edge pointers cannot drift onto different reads.
 fn read_run_pointer_admission(pointer: String, artifact_name: String) -> RunPointerAdmission {
   if !run_pointer_text_ok(text: pointer) {
     RunPointerMalformed { value: pointer }
@@ -576,23 +489,6 @@ fn admit_apply_run_pointer() -> ProcessExit {
   admit_run_pointer_step(pointer_env: fleet_converge_apply_pointer_env_name, artifact_name: gunbc_fleet_converge_apply_receipt_artifact_name)
 }
 
-// ============================================================================
-// THE DISPATCH-INPUT FAIL-FAST -- REFUSE A DISPATCH THAT CANNOT DEPLOY IN SECONDS, NOT IN TEN MINUTES.
-//
-// WHY THIS EXISTS. Run 39177393512 dispatched dashboard_deploy with plan_artifact_hash empty. The
-// workflow built the compiler pair, paid a full-closure resolve of the transaction fold
-// (resolve_entry_graph_inclusive ms=614964, max_rss 9.7 GiB), and only THEN the fold read its env
-// and refused: FleetProvenanceAbsent -- RLM_PLAN_ARTIFACT_HASH not set. Ten minutes bought a
-// ten-word refusal, and the job's visible failure became the receipt upload's "No files were found"
-// (repaired separately: every refusal arm now writes a transaction receipt). The fold's refusal is
-// correct and stays; what was missing is that nothing checked at the top of the job what the fold
-// would check after being paid for. This step asserts NO new truth -- every check here is the same
-// admission the fold makes, moved to where it is cheap -- and so it cannot pass a dispatch the fold
-// would refuse. (Naming gunbc.design_argument::earliest_unjustified_boundary's tell: a budget or timeout bolted onto the resolve would have
-// been the wrong repair; the missing admission was one link earlier, at the step that starts the
-// ten-minute process.)
-// ============================================================================
-
 fn dashboard_deploy_dispatch_input_admission_text(failure: String) -> String {
   join(["dashboard_deploy dispatch input refused: ", failure, " -- fix the dispatch inputs and re-dispatch"], "")
 }
@@ -615,9 +511,6 @@ fn admit_dashboard_deploy_dispatch_inputs() -> ProcessExit {
   }
 }
 
-// THE TWO RUN ARTIFACTS THE POINTER ADMISSIONS ABOVE NAME, declared beside them (moved out of
-// gunbc.ci.ci_spec, gunbc.plans.closure_consolidation P1); gunbc.fleet.fleet_converge_workflow uploads
-// and downloads them under these names.
 data gunbc_fleet_converge_plan_artifact_name: String = "fleet-converge-plan"
 data gunbc_fleet_converge_apply_receipt_artifact_name: String = "fleet-converge-apply-receipt"
 data gunbc_fleet_converge_apply_receipt_artifact_dir: String = "/tmp/fleet-converge-apply"

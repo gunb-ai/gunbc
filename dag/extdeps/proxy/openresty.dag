@@ -49,16 +49,9 @@ type OpenRestyVersion = NonEmptyStr where brand("OpenRestyVersion")
 
 data openresty_1_27_1_1: OpenRestyVersion = "1.27.1.1" as OpenRestyVersion
 
-// The project's published container image of that release (hub.docker.com/r/openresty/openresty, tag
-// 1.27.1.1-bookworm), pinned by its multi-architecture index digest, read with `docker pull` on 2026-10-25.
-// The image's default command runs the server in the foreground over the configuration at
-// openresty_image_config_path; `openresty -t` tests that same file.
 data openresty_1_27_1_1_image: NonEmptyStr = "openresty/openresty@sha256:bbba7e0973dab3117e84aedf01622c34ef44bb8211bfcd987c9529f3083da545" as NonEmptyStr
 data openresty_image_config_path: NonEmptyStr = "/usr/local/openresty/nginx/conf/nginx.conf" as NonEmptyStr
 
-// The directives below are the ones that decide whether a response is relayed as it arrives and whether
-// the proxy may pick a second upstream. The log phase's outcome variables are not modeled: they were
-// observed unreliable on client abort in an uncommitted local run (no committed instrument yet), so release must not depend on them.
 type ProxyNextUpstream
   = | ProxyNextUpstreamOff
 
@@ -68,28 +61,17 @@ type ProxyBuffering
 type ProxyRequestBuffering
   = | ProxyRequestBufferingOff
 
-// Where a variable-target proxy_pass sends a request. There is no upstream block (balancing, health state) in
-// this model. A fixed-host proxy_pass is the separate ProxyPassToHost directive; which locations may use it is
-// the consumer's policy, not OpenResty's.
 type ProxyTarget
   = | ProxyTargetFromUpstreamVariable
 
-// A name, path or header token interpolated into emitted text. nginx_token and nginx_variable ADMIT BY
-// CONSTRUCTION: a value is refused unless every character is in the class named below. This is a validator at
-// the two constructors, not a guarantee: the brand is not enforced, so a cast elsewhere bypasses it (the
-// witness shows what such a cast then renders), and the standing of that gap is a stall row in
-// gunbc.guarantee_stall.roster, not an unrecorded wall.
 type NginxToken = NonEmptyStr where brand("NginxToken")
 
-// An nginx variable name, written $name in the conf and ngx.var.name in Lua.
 type NginxVariable = NonEmptyStr where brand("NginxVariable")
 
 type HeaderSource
   = HeaderFromVariable { variable: NginxVariable }
   | HeaderPrefixedVariable { prefix: NginxToken, variable: NginxVariable }
 
-// OpenResty's interface is the phase block (access_by_lua_block, log_by_lua_block); the Lua inside it is the
-// consumer's code, passed in as lines.
 type LuaPhase
   = | InitPhase
   | AccessPhase
@@ -136,19 +118,8 @@ type NginxDirective
   | ProxyPassSchemeAndHostVariables { scheme: NginxVariable, host: NginxVariable }
   | ClientMaxBodySize { size: ByteSize }
   | ClientBodyBufferSize { size: ByteSize }
-  // `resolver address;` (ngx_http_core_module): the DNS server nginx asks at REQUEST time for a host name it
-  // did not resolve at startup -- which is every name a `proxy_pass` built from variables carries ("the server
-  // name is searched among the described server groups, and, if not found, is determined using a resolver",
-  // ngx_http_proxy_module, proxy_pass). Without one such a request fails "no resolver defined".
   | Resolver { address: NginxToken }
 
-// The admitted token class, as code points (the std primitive char_at + code_point, per-character, like
-// extdeps.auth.jwt's scheme check): alphanumeric plus the five punctuation code points - (45) . (46) / (47)
-// : (58) _ (95). That is exactly what the vocabulary's tokens need (host, header names, the /v1/ and /_authz
-// paths, the host:port answer shape) and excludes every character that could end a quoted argument, start a
-// comment, open a block, interpolate a variable, or introduce whitespace in emitted nginx text. Admission is
-// per character and single-sourced: a value is admitted ONLY IF each of its characters is listed here, and
-// nothing else decides safety.
 fn nginx_token_code_point_allowed(cp: Int) -> Bool {
   (cp >= 48 && cp <= 57)
     || (cp >= 65 && cp <= 90)
@@ -170,9 +141,6 @@ fn nginx_token_chars_allowed(s: String, i: Int, len: Int) -> Bool {
   }
 }
 
-// Safety is ONE rule: the per-character admitted class. Every delimiter a blacklist would name (quote,
-// backslash, CR/LF, space, tab, semicolon, braces, dollar, hash, double quote) is already outside that class,
-// so restating them here would be a second representation of a constraint the model already carries (gunbc.design_argument::minimize_redundancy, gunbc.design_argument::single_authority).
 fn nginx_text_is_safe(t: String) -> Bool {
   let len = string_length(s: t)
   len > 0 && nginx_token_chars_allowed(s: t, i: 0, len: len)
@@ -182,8 +150,6 @@ fn nginx_token(text: String) -> Optional<NginxToken> {
   if nginx_text_is_safe(t: text) { Present { value: text as NginxToken } } else { Absent }
 }
 
-// A variable name is read as ngx.var.name in Lua, so it admits only alphanumerics and _, and its first
-// character must be a letter (a Lua name). Anything else, including '-', '.' and '/', is refused.
 fn nginx_variable_code_point_allowed(cp: Int) -> Bool {
   (cp >= 48 && cp <= 57)
     || (cp >= 65 && cp <= 90)
@@ -277,45 +243,22 @@ fn render_nginx_directives(rows: List<NginxDirective>) -> String {
   join_with(map(rows, x => render_nginx_directive(d: x, indent: "")), "")
 }
 
-// ─── OBSERVING a hand-managed front door (the read-side counterpart to the LocationBlock the model renders) ───
-// What a real proxy ACTUALLY forwards is stated the way nginx states it: a list of location blocks, each a match and
-// an action -- it either forwards to the upstream (Serves) or refuses (Rejects, a `return 404`). This is modeled in
-// openresty, not in gunbc.serving, because it is the proxy's OWN matching semantics: a reconciliation compares an
-// observed front's location roster against the route roster a consumer list requires, and the matching rule (longest
-// prefix wins; a 404 location serves nothing) belongs here. That rule is DECIDED only when every location uses a
-// matcher this model ranks (prefix or exact). A regex (~ / ~*), a `^~` bound prefix, or a named @ location is NOT
-// ranked here; observing one makes the roster unreadable (see UnmodeledMatcher) rather than coercing it to a prefix,
-// which would falsely report a route served.
 type FrontLocationAction = Serves | Rejects
 
 type ObservedFrontLocation = ObservedFrontLocation {
-  // How the location matches a request -- reusing the same prefix/exact match the renderer emits.
   match: LocationMatch,
-  // Whether the location forwards to the upstream engine, or refuses the request.
   action: FrontLocationAction,
 }
 
-// A matcher the model does NOT give selection semantics to. nginx ranks a regex location (~ and ~*, which beat a
-// plain prefix) and a `^~` prefix (which suppresses regex checking) and a named `@location` differently from the
-// prefix/exact pair this module models. Rather than silently coerce one to a prefix -- which would read as served
-// when the regex would have refused (the same silent widen as a dropped malformed block) -- an observation naming one
-// of these makes the whole roster unreadable, located at that location.
 type MatcherKind = Regex | RegexIgnoreCase | BoundPrefix | NamedLocation
 
-// Why an observed roster cannot be read. Located, typed, countable (fail_closed): the fold refuses, it never drops.
 type UnreadableReason = PathDidNotTokenise | MatcherNotModelled
 
-// A observation of one location block read off a hand-managed proxy. A path that fails to tokenise is a MALFORMED
-// observation, and a location whose matcher is not modelled (regex, ^~, @) is an UNMODELED one -- both are failed
-// reads that are KEPT and located, not absent. Dropping either would let an unreadable `return 404` block vanish and
-// its route be wrongly reported as served (DESIGN fail_closed: a failure arm refuses, never widens).
 type ObservedLocation =
     WellFormedLocation { location: ObservedFrontLocation }
   | MalformedLocation { path: String }
   | UnmodeledMatcher { pattern: String, matcher: MatcherKind }
 
-// A observed prefix location, from the path text as the host wrote it. A path that fails to tokenise is reported as
-// malformed, naming the text that failed -- never silently dropped.
 fn observed_prefix(path: String, action: FrontLocationAction) -> ObservedLocation {
   match nginx_token(text: path) {
     Absent => MalformedLocation { path: path }
@@ -323,7 +266,6 @@ fn observed_prefix(path: String, action: FrontLocationAction) -> ObservedLocatio
   }
 }
 
-// A observed exact-match location, from the path text as the host wrote it.
 fn observed_exact(path: String, action: FrontLocationAction) -> ObservedLocation {
   match nginx_token(text: path) {
     Absent => MalformedLocation { path: path }
@@ -331,28 +273,18 @@ fn observed_exact(path: String, action: FrontLocationAction) -> ObservedLocation
   }
 }
 
-// A observed location whose matcher this model does not rank (a regex ~ / ~*, a `^~` bound prefix, or a named @
-// location). Observing one makes the roster unreadable rather than guessing its precedence: the caller cannot know
-// whether it would have served or refused, so no route may be called served on the strength of the other locations.
 fn observed_unmodeled(pattern: String, matcher: MatcherKind) -> ObservedLocation {
   UnmodeledMatcher { pattern: pattern, matcher: matcher }
 }
 
-// The collected roster of a hand-managed front -- or a refusal. A single unreadable observation (a malformed path,
-// or a matcher this model does not rank) refuses the WHOLE roster, located at that location with a typed reason: a
-// served/blocked verdict cannot be built from a partial read, because the location that failed to read may have been
-// the one refusing (or serving) the very route in question.
 type ObservedFrontRoster =
     ObservedRoster { locations: List<ObservedFrontLocation> }
   | ObservedRosterUnreadable { location: String, reason: UnreadableReason }
 
-// An empty roster, given its type at the boundary so the fold below can start from "no location read yet."
 fn empty_observed_roster() -> ObservedFrontRoster {
   ObservedRoster { locations: [] as List<ObservedFrontLocation> }
 }
 
-// Collect the roster from observations. The first unreadable observation -- a malformed path or an unmodelled
-// matcher -- refuses the roster and stays refused; the fold widens nothing and drops nothing (fail_closed).
 fn observed_front_locations(observations: List<ObservedLocation>) -> ObservedFrontRoster {
   fold(observations, init: empty_observed_roster(), f: (acc, o) => match acc {
     ObservedRosterUnreadable { location: l, reason: r } => ObservedRosterUnreadable { location: l, reason: r }
@@ -364,7 +296,6 @@ fn observed_front_locations(observations: List<ObservedLocation>) -> ObservedFro
   })
 }
 
-// Does a location's pattern match this route path? An exact match must equal it; a prefix must begin it.
 fn location_matches_route(m: LocationMatch, route: String) -> Bool {
   match m {
     ExactMatch { path: p } => (p as String) == route
@@ -372,8 +303,6 @@ fn location_matches_route(m: LocationMatch, route: String) -> Bool {
   }
 }
 
-// nginx ordering between two matching locations: an exact match beats any prefix; among prefixes, or among
-// exacts, the longer pattern wins.
 fn location_beats(a: LocationMatch, b: LocationMatch) -> Bool {
   match a {
     ExactMatch { path: pa } => match b {
@@ -387,13 +316,10 @@ fn location_beats(a: LocationMatch, b: LocationMatch) -> Bool {
   }
 }
 
-// Absent, given its type at the boundary so the fold below can start from "no location chosen yet" (a cast will
-// not type Absent, so the absence is supplied through a typed return position).
 fn no_matching_location() -> Optional<ObservedFrontLocation> {
   Absent
 }
 
-// The location that handles a route: the highest-ranked one whose pattern matches, or Absent if none matches.
 fn best_matching_location(locations: List<ObservedFrontLocation>, route: String) -> Optional<ObservedFrontLocation> {
   fold(
     filter(locations, l => location_matches_route(m: l.match, route: route)),
@@ -405,8 +331,6 @@ fn best_matching_location(locations: List<ObservedFrontLocation>, route: String)
   )
 }
 
-// Whether the observed front forwards a route path: the winning location must Serves. A Rejects location (a
-// `return 404`) serves nothing, and a route no location matches is served by nothing.
 fn observed_front_serves(locations: List<ObservedFrontLocation>, route: String) -> Bool {
   match best_matching_location(locations: locations, route: route) {
     Absent => false

@@ -61,10 +61,6 @@ fn hash(h: String) -> Fnv1a64Structural {
   Fnv1a64Structural { digest: h as Fnv1a64StructuralDigestHex }
 }
 
-// A TOTAL FIXTURE: an invalid hex answers `UnpublishedWorkingTree`, which
-// `the_fixture_binding_is_candidate_bound` catches, rather than being cast out of an Optional.
-// A cast on the absent arm type-checks and renders the WRAPPER into the binding -- I wrote exactly
-// that in the sibling module's fixture before catching it, so this one has no arm that can.
 fn fixture_snapshot(hex: String) -> RepositorySnapshot {
   match git_object_id_from_untagged_hex(hex: hex) {
     Present { value: oid } => PublishedCommit { commit: oid }
@@ -83,8 +79,6 @@ fn ledger_with(publication: LedgerPublication) -> TerminalLedger {
   }
 }
 
-// A ONE-ROW FINALIZED LEDGER over the same fixture binding, so the admission tests below differ
-// in the ROW and in nothing else.
 fn ledger_of(row: ClaimTerminalRow) -> TerminalLedger {
   TerminalLedger {
     binding: ledger_with(publication: LedgerPartial { reason: "unused" }).binding,
@@ -101,10 +95,6 @@ fn empty_reconciliation() -> LedgerReconciliation {
   }
 }
 
-// THE PROJECTION IS TOTAL OVER (expectation x observation), and each of the four cells is asserted
-// to a DISTINCT disposition rather than to a Bool. A Boolean assertion here would pass for three
-// different wrong mappings; naming the constructor each cell must produce is what makes the test
-// able to fail for the right reason.
 test fn the_four_verdict_cells_project_to_four_distinct_dispositions() -> Bool {
   claim_disposition(row: row(f: "a", expectation: ExpectedToHold, holds: 0 == 0)) == Passed
     && claim_disposition(row: row(f: "b", expectation: ExpectedToHold, holds: 0 == 1)) == Failed
@@ -112,10 +102,6 @@ test fn the_four_verdict_cells_project_to_four_distinct_dispositions() -> Bool {
     && claim_disposition(row: row(f: "d", expectation: ExpectedRed, holds: 0 == 0)) == KnownRedNowPassing
 }
 
-// AN ATTEMPT THAT RETURNED WITHOUT A READABLE VERDICT IS NOT A FAILING WITNESS. Collapsing
-// `ObservationUnrepresentable` into `Failed` is the fabricated plausible output -- it reports a
-// witness that answered wrongly where the truth is a witness whose answer was never in a shape the
-// floor could read, and the two have different remedies.
 test fn an_unreadable_observation_is_refused_not_failed() -> Bool {
   claim_disposition(row: ClaimTerminalRow {
     identity: ident(f: "e"),
@@ -124,12 +110,6 @@ test fn an_unreadable_observation_is_refused_not_failed() -> Bool {
   }) == ObservationUnreadableBeforeVerdict
 }
 
-// A CLAIM WHOSE FILE DID NOT RESOLVE NEVER RAN, SO IT IS NEITHER A FAILING NOR AN UNREADABLE ONE.
-// `ObservationUnreadableBeforeVerdict` means the claim RAN and returned an unreadable value;
-// reusing it here would fork its meaning (gunbc.design_argument::single_authority). The control is the claim above that
-// a false assertion still projects to `Failed`. THE CAUSE IS A MISSING ENTRY OR ROUTE ONLY: a name
-// or type error inside the claim's closure is a finding (claim_batch prints FAIL, exit 1), so it is
-// never a `SubjectUnresolved` specimen; the ledger join must map it to a failing terminal.
 test fn a_claim_whose_subject_did_not_resolve_is_unresolved_not_failed_nor_unreadable() -> Bool {
   let d = claim_disposition(row: ClaimTerminalRow {
     identity: ident(f: "u"),
@@ -139,11 +119,6 @@ test fn a_claim_whose_subject_did_not_resolve_is_unresolved_not_failed_nor_unrea
   d == SubjectUnresolvedBeforeVerdict && d != Failed && d != ObservationUnreadableBeforeVerdict
 }
 
-// A CLAIM REFUSED BEFORE ANY VERDICT EXISTED IS NOT A FAILING CLAIM EITHER, and this arm is
-// separate from the unreadable-observation one above because their remedies differ: an
-// unreadable observation is a witness to repair, a budget refusal is a cost to pay or a limit to
-// raise. Collapsing them would leave `budget_refused` underivable from the rows, which is the
-// counter dual-authority this whole change exists to remove.
 test fn a_budget_refusal_is_a_pre_verdict_disposition_not_a_failure() -> Bool {
   claim_disposition(row: ClaimTerminalRow {
     identity: ident(f: "f"),
@@ -158,14 +133,6 @@ test fn a_budget_refusal_is_a_pre_verdict_disposition_not_a_failure() -> Bool {
   }) == BudgetRefusedBeforeVerdict
 }
 
-// THE LOAD-BEARING TEST: A DUPLICATE REPLACING AN OMISSION, WITH EVERY COUNT UNCHANGED.
-//
-// One planned identity never reached the ledger and another was written twice. Row count equals
-// planned count. Every aggregate in the run summary is identical to a correct run. A count-based
-// completeness check is GREEN over this, and the missing witness is reported as covered.
-//
-// This is the discriminating RED for the whole reconciliation: replace the identity join with
-// `terminal_rows.length() == planned.length()` and this test goes green while the ledger is wrong.
 test fn a_duplicate_replacing_an_omission_is_caught_though_no_count_moves() -> Bool {
   let swapped = LedgerReconciliation {
     planned_without_terminal: [ident(f: "lost")],
@@ -181,8 +148,6 @@ test fn a_duplicate_replacing_an_omission_is_caught_though_no_count_moves() -> B
        ) == EvidenceReconciliationFailed { reconciliation: swapped }
 }
 
-// A FAILED PUBLICATION IS NOT GREEN EVEN WHEN EVERY WITNESS PASSED. Otherwise the instrumentation
-// is optional exactly when it fails, which is the failure arm that widens instead of refusing.
 test fn a_partial_ledger_is_not_green_over_a_perfect_reconciliation() -> Bool {
   ledger_green_admission(
     ledger: ledger_with(publication: LedgerPartial { reason: "killed-before-finalize" }),
@@ -191,9 +156,6 @@ test fn a_partial_ledger_is_not_green_over_a_perfect_reconciliation() -> Bool {
   ) == EvidenceUnfinalized { reason: "killed-before-finalize" }
 }
 
-// THE FOOTER COUNT IS CHECKED AGAINST THE PLANNED POPULATION, not against itself. A truncation
-// that dropped rows and rewrote the footer to match would agree with itself; it cannot agree with
-// the planned population the caller independently holds.
 test fn a_footer_count_below_the_planned_population_is_not_green() -> Bool {
   ledger_green_admission(
     ledger: ledger_with(publication: LedgerFinalized { row_count: 1, digest: hash(h: "aaaabbbbccccdddd") }),
@@ -207,18 +169,6 @@ test fn a_footer_count_below_the_planned_population_is_not_green() -> Bool {
        ) == EvidenceComplete
 }
 
-// A ROW THAT CONTRADICTS ITSELF REFUSES THE LEDGER, AND THE CONTROL BESIDE IT IS THE POINT.
-//
-// `BudgetRefused { safety: CompletedWithinSafetyLimits }` says a claim reached a budget terminal
-// while staying inside its limits. Nothing observed either a refusal or a completed overrun, so
-// the disposition names the contradiction instead of picking one -- and naming it is only half a
-// repair: an arm that is published and green describes a contradiction and permits it, which is
-// how a deficit's frequency becomes unobservable by construction.
-//
-// THE DISCRIMINATING RED: delete the incoherent-row arm from `ledger_green_admission` and the
-// first half returns `EvidenceComplete`. The second half is the positive control -- the identical
-// ledger with a coherent row IS complete -- without which an admission that refused everything
-// would also pass.
 test fn a_row_carrying_a_contradictory_budget_terminal_refuses_the_ledger() -> Bool {
   let incoherent = ClaimTerminalRow {
     identity: ident(f: "contradictory"),
@@ -249,16 +199,10 @@ test fn a_row_carrying_a_contradictory_budget_terminal_refuses_the_ledger() -> B
        ) == EvidenceComplete
 }
 
-// THE FIXTURE ITSELF IS ASSERTED BOUND, so a bad commit hex above fails a test instead of quietly
-// producing an unbound ledger that every other test then happily exercises.
 test fn the_fixture_binding_is_candidate_bound() -> Bool {
   ledger_is_candidate_bound(binding: ledger_with(publication: LedgerPartial { reason: "probe" }).binding)
 }
 
-// A CENSUS PROBE'S COULD-NOT-MEASURE CAUSE ENTERS THE LEDGER UNTRANSLATED. `ProbeNotRunnable.cause` and
-// `ObservationUnrepresentable.reason` are the same `NonEmptyStr`, so the carrier is the cause itself
-// and no mapping function stands between them. The control is the verdict arm: a held observation
-// still projects to `Passed`, so the unreadable projection is not satisfied by every row.
 test fn a_probe_not_runnable_cause_is_carried_into_the_ledger_unchanged() -> Bool {
   let p = ProbeNotRunnable { cause: "census-unrunnable" as NonEmptyStr }
   match p {

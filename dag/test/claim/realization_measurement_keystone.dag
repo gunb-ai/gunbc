@@ -117,12 +117,6 @@ test fn realization_measurement_keystone_witnesses() -> Bool {
     && witness_concurrent_memory_peak_per_share_divides()
 }
 
-// DISCRIMINATING RED CONTROL for the absence-rendered-as-a-value defect this lane closed. Before
-// the repair, cost_account_measured filled space and power with byte_size(0) / watt(0) and stamped
-// the WHOLE account Measured, so an account that measured only a time reported a measured zero for
-// two axes nobody looked at, indistinguishable from a genuinely zero-space run (gunbc.design_argument::fail_closed,
-// fabricated plausible output). The value now lives inside the constructor that says how it was
-// come by, so the fabricated zero has no constructor at all.
 test fn measuring_only_time_leaves_space_and_power_unestablished() -> Bool {
   let account = cost_account_measured(time: nanosecond(count: 7))
   let space_unestablished = match account.space {
@@ -138,8 +132,6 @@ test fn measuring_only_time_leaves_space_and_power_unestablished() -> Bool {
   space_unestablished && power_unestablished
 }
 
-// POSITIVE CONTROL: the axis that WAS measured still reads back, so the witness above discriminates
-// the unmeasured axes rather than reporting a universally unestablished account.
 test fn the_measured_axis_still_carries_its_value() -> Bool {
   match cost_account_time_count(account: cost_account_measured(time: nanosecond(count: 7))) {
     Present { value: n } => n == 7
@@ -147,10 +139,6 @@ test fn the_measured_axis_still_carries_its_value() -> Bool {
   }
 }
 
-// An unestablished time has no substitute to reach for, so the shard slot refuses rather than
-// inventing a balance from an axis nobody measured. The fixture is authored directly because no
-// constructor in std can produce an unestablished time -- which is the wall, and is exactly why
-// the refusal has to be exercised from a fixture or it would be unreachable and decorative.
 test fn unestablished_time_refuses_a_shard_balance_slot() -> Bool {
   let unestablished = CostAccount {
     time: CostTimeUnestablished,
@@ -163,10 +151,6 @@ test fn unestablished_time_refuses_a_shard_balance_slot() -> Bool {
   }
 }
 
-// review 61676: the rollup's own absence cases. An EMPTY roster is not a measurement of zero, and
-// a total containing a predicted term is not a measurement -- the first revision of the rollup
-// answered both with a measured number, which is the same fabricated-plausible-output class this
-// change closes for cost_account_measured.
 test fn an_empty_receipt_roster_totals_to_nothing_established() -> Bool {
   let account = cost_account_from_performance_receipts(receipts: [])
   let time_unestablished = match account.time {
@@ -182,8 +166,6 @@ test fn an_empty_receipt_roster_totals_to_nothing_established() -> Bool {
   time_unestablished && space_unestablished
 }
 
-// POSITIVE CONTROL for the witness above: a NON-empty roster of measured receipts still totals to a
-// measured account, so the empty case is discriminated rather than the rollup refusing universally.
 test fn a_measured_receipt_roster_still_totals_to_a_measured_account() -> Bool {
   let receipt = performance_receipt_host_single_sample(
     work_shape: sample_work_shape,
@@ -197,8 +179,6 @@ test fn a_measured_receipt_roster_still_totals_to_a_measured_account() -> Bool {
   }
 }
 
-// A total is only as established as its softest term: one predicted term makes the whole sum
-// predicted rather than measured.
 test fn one_predicted_term_makes_the_total_predicted() -> Bool {
   let measured = CostTimeMeasured { value: nanosecond(count: 10) }
   let predicted = CostTimePredicted { value: nanosecond(count: 5) }
@@ -217,7 +197,6 @@ test fn one_predicted_term_makes_the_total_predicted() -> Bool {
   mixed_is_predicted && control_is_measured
 }
 
-// And an unestablished term poisons the total rather than contributing zero.
 test fn one_unestablished_term_makes_the_total_unestablished() -> Bool {
   match cost_axis_add_time(
     acc: CostTimeMeasured { value: nanosecond(count: 10) },

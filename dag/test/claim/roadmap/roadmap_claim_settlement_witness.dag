@@ -1,0 +1,717 @@
+module test.claim.roadmap.roadmap_claim_settlement_witness
+
+import std.types { Bool, String, List, NonEmptyStr }
+import std.optional { Present, Absent }
+import gunbc.principal_projection { PrincipalRef, fabric_workflow_principal }
+import std.content_hash { content_hash_atom }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapAcceptanceReceipt, ClaimGrain, Pathless }
+import gunbc.roadmap.roadmap_submission {
+  CandidateHandoffState, HandoffAwaitingWorker, HandoffYielded, HandoffEvidenceRefused, HandoffDeclaredBlocked,
+  HandoffSubmitted, HandoffVerificationFailed, HandoffAwaitingIntegration, HandoffBlockedOnIntegration,
+  HandoffPublicationOwed, HandoffBlockedOnPublication, HandoffPublished,
+  SubmissionBlocked,
+}
+import gunbc.roadmap.roadmap_event_log {
+  RoadmapEvent, RoadmapEventKind, RoadmapEventEnvelope, RoadmapEventId, EventPrincipal, EventPrincipalAuthenticated,
+  Claimed, Released, Progress, Blocked, HandedBack, Retired,
+  ResultReturned, AttemptResultOutcome, ResultPublished, ResultVerificationFailed, ResultHandedBack,
+  AcceptanceRecordedEvent, AcceptanceRevokedEvent,
+  RoadmapResultBinding, roadmap_result_returned_event, roadmap_result_kind_for,
+  ClaimSettlement, ClaimSettledByResult, ClaimClosedByRelease, ClaimClosedByRetirement, ClaimClosedByAcceptance,
+  ClaimNotSettled, ClaimHistoryUnestablished,
+  ClaimHistoryUnestablishedReason, ClaimHistoryForked, ClaimHistoryMissingAncestors, ClaimHistoryNoSuchEntry,
+  ClaimHistoryEntryNotClaimed, ClaimHistoryUnorderable,
+  claim_settlement, claim_is_settled, claim_is_open,
+  roadmap_event_envelope, roadmap_event_decode, RoadmapEventDecoded, RoadmapEventUndecodable,
+  AcceptancePrEvidence, NoPullRequest,
+}
+import gunbc.roadmap.roadmap_status { RedControlExecuted, RedObservedOnMain, HandbackDelivered }
+import gunbc.roadmap.roadmap_result_returned {
+  AttemptResultStanding, AttemptResultTerminal, AttemptResultPending, AttemptResultUnstatable,
+  attempt_result_standing,
+  ResultReturnDecision, ResultReturnAppend, ResultAlreadyReturned, ResultReturnRefused,
+  result_return_decision,
+  ResultReturnPrecheck, ResultPrecheckSettled, ResultPrecheckOwed, result_return_precheck,
+  ResultReturnOutcome, ResultReturnRecorded, ResultReturnAlreadyRecorded, ResultReturnNotTerminal, ResultReturnNoRequest, ResultReturnFailed,
+}
+import gunbc.roadmap.roadmap_attempt_request_record {
+  AttemptRequestBindingRead, RequestBindingRead, RequestBindingAbsent, RequestBindingUnreadable,
+  RequestClaimBound, RequestAutonomous,
+}
+
+fn cs_node() -> RoadmapNodeId { "settlement-leaf-node" as RoadmapNodeId }
+
+fn cs_principal(subject: String) -> EventPrincipal {
+  EventPrincipalAuthenticated { ref: PrincipalRef { authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr, subject: subject as NonEmptyStr } }
+}
+
+fn cs_alice() -> EventPrincipal { cs_principal(subject: "sub-alice") }
+
+fn cs_fabric() -> EventPrincipal {
+  EventPrincipalAuthenticated { ref: fabric_workflow_principal }
+}
+
+fn cs_ev(node: RoadmapNodeId, kind: RoadmapEventKind, parent: RoadmapEventId?, author: EventPrincipal, at: String) -> RoadmapEventEnvelope {
+  roadmap_event_envelope(e: RoadmapEvent { node: node, author: author, parent: parent, kind: kind, recorded_at: at })
+}
+
+fn cs_claim(node: RoadmapNodeId, parent: RoadmapEventId?, at: String) -> RoadmapEventEnvelope {
+  cs_ev(node: node, kind: Claimed { assignee: cs_fabric(), return_to: cs_alice(), grain: Pathless }, parent: parent, author: cs_fabric(), at: at)
+}
+
+fn cs_published_outcome() -> AttemptResultOutcome {
+  ResultPublished { pr: "https://github.com/gunb-ai/gunbc/pull/17810" as NonEmptyStr, head: "a1b2c3d4" as NonEmptyStr }
+}
+
+fn cs_failed_outcome() -> AttemptResultOutcome {
+  ResultVerificationFailed { head: "a1b2c3d4" as NonEmptyStr, cause: "verdict validation-failed" as NonEmptyStr }
+}
+
+fn cs_binding(claim: RoadmapEventId, attempt: String) -> RoadmapResultBinding {
+  RoadmapResultBinding { node: cs_node(), attempt: attempt as NonEmptyStr, claim: claim }
+}
+
+fn cs_receipt() -> RoadmapAcceptanceReceipt {
+  RoadmapAcceptanceReceipt {
+    node: cs_node(),
+    criteria_digest: content_hash_atom(value: "3502539e920d9e40" as NonEmptyStr),
+    red_control: RedControlExecuted {
+      witness_module: "test.claim.roadmap.roadmap_claim_settlement_witness" as NonEmptyStr,
+      witness_fn: "cs_receipt_fixture" as NonEmptyStr,
+      executed_on: "2026-12-10" as NonEmptyStr, observation: RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
+    },
+    handback: HandbackDelivered {
+      first_artifact: "settlement-fixture-artifact" as NonEmptyStr,
+      further_artifacts: [],
+    },
+    accepted_by: "briansrls" as NonEmptyStr,
+    accepted_on: "2026-12-10" as NonEmptyStr,
+  }
+}
+
+fn cs_acceptance_ev(parent: RoadmapEventId?, at: String) -> RoadmapEventEnvelope {
+  cs_ev(node: cs_node(), kind: AcceptanceRecordedEvent { receipt: cs_receipt(), evidence: NoPullRequest }, parent: parent, author: cs_alice(), at: at)
+}
+
+fn settled_by(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId, expected: RoadmapEventId) -> Bool {
+  match claim_settlement(envs: envs, claim: claim) {
+    ClaimSettledByResult { by } => (by as String) == (expected as String)
+    ClaimClosedByRelease { by: _ } => false
+    ClaimClosedByRetirement { by: _ } => false
+    ClaimClosedByAcceptance { by: _ } => false
+    ClaimNotSettled => false
+    ClaimHistoryUnestablished { reason: _ } => false
+  }
+}
+
+fn closed_by(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId, expected: RoadmapEventId) -> Bool {
+  match claim_settlement(envs: envs, claim: claim) {
+    ClaimClosedByRelease { by } => (by as String) == (expected as String)
+    ClaimClosedByRetirement { by } => (by as String) == (expected as String)
+    ClaimClosedByAcceptance { by } => (by as String) == (expected as String)
+    ClaimSettledByResult { by: _ } => false
+    ClaimNotSettled => false
+    ClaimHistoryUnestablished { reason: _ } => false
+  }
+}
+
+fn unestablished(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> Bool {
+  match claim_settlement(envs: envs, claim: claim) {
+    ClaimHistoryUnestablished { reason: _ } => true
+    ClaimSettledByResult { by: _ } => false
+    ClaimClosedByRelease { by: _ } => false
+    ClaimClosedByRetirement { by: _ } => false
+    ClaimClosedByAcceptance { by: _ } => false
+    ClaimNotSettled => false
+  }
+}
+
+fn unestablished_forked(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> Bool {
+  match claim_settlement(envs: envs, claim: claim) {
+    ClaimHistoryUnestablished { reason } => match reason {
+      ClaimHistoryForked { heads: _ } => true
+      ClaimHistoryMissingAncestors { missing_parents: _ } => false
+      ClaimHistoryNoSuchEntry { entry: _ } => false
+      ClaimHistoryEntryNotClaimed { entry: _ } => false
+      ClaimHistoryUnorderable {} => false
+    }
+    ClaimSettledByResult { by: _ } => false
+    ClaimClosedByRelease { by: _ } => false
+    ClaimClosedByRetirement { by: _ } => false
+    ClaimClosedByAcceptance { by: _ } => false
+    ClaimNotSettled => false
+  }
+}
+
+fn unestablished_missing_ancestors(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> Bool {
+  match claim_settlement(envs: envs, claim: claim) {
+    ClaimHistoryUnestablished { reason } => match reason {
+      ClaimHistoryForked { heads: _ } => false
+      ClaimHistoryMissingAncestors { missing_parents: _ } => true
+      ClaimHistoryNoSuchEntry { entry: _ } => false
+      ClaimHistoryEntryNotClaimed { entry: _ } => false
+      ClaimHistoryUnorderable {} => false
+    }
+    ClaimSettledByResult { by: _ } => false
+    ClaimClosedByRelease { by: _ } => false
+    ClaimClosedByRetirement { by: _ } => false
+    ClaimClosedByAcceptance { by: _ } => false
+    ClaimNotSettled => false
+  }
+}
+
+fn is_true(answer: Bool?) -> Bool { match answer { Present { value: v } => v  Absent => false } }
+fn is_false(answer: Bool?) -> Bool { match answer { Present { value: v } => v == false  Absent => false } }
+
+fn pinned_claim_bytes() -> String { "{\"id\": \"ceecbdd885ce6c27\", \"event\": {\"schema\": \"roadmap-event/v3\", \"node\": \"shell-dag-codex-app-server-trip-script\", \"author\": \"principal:google-oidc/accounts/116084671989231734979\", \"parent\": \"\", \"kind\": \"claimed\", \"recorded_at\": \"2026-11-04T20:14:56Z\", \"assignee\": \"principal:gunbc/workflows/fabric\", \"return_to\": \"principal:google-oidc/accounts/116084671989231734979\"}}" }
+fn pinned_acceptance_bytes() -> String { "{\"id\": \"084a64b7bfdae746\", \"event\": {\"schema\": \"roadmap-event/v3\", \"node\": \"shell-dag-codex-app-server-trip-script\", \"author\": \"principal:google-oidc/accounts/116084671989231734979\", \"parent\": \"ceecbdd885ce6c27\", \"kind\": \"acceptance_recorded\", \"recorded_at\": \"2026-12-06T06:12:48Z\", \"receipt\": {\"node\": \"shell-dag-codex-app-server-trip-script\", \"criteria_digest\": \"5e2763a5a1498909\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.claim.shell.shell_dag_codex_app_server_trip_script_witness\", \"witness_fn\": \"trip_surface_carries_no_stdio_sentinel\", \"executed_on\": \"2026-12-06\", \"red_kind\": \"probe\", \"red_at\": \"373b3310c3f5cb665ab296b5a661844e81845b14\", \"red_base\": \"7142365ff90729ac488c21b7b49e09c3f5b58a90\", \"green_at\": \"7142365ff90729ac488c21b7b49e09c3f5b58a90\", \"probe_ref\": \"red-control/shell-dag-codex-app-server-trip-script\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"https://github.com/gunb-ai/gunbc/pull/12973#issuecomment-7452177741\", \"further_artifacts\": [\"https://github.com/gunb-ai/gunbc/pull/12973#issuecomment-7452560447\", \"dag/gunbc/codex_app_server_press.dag\", \"dag/test/claim/shell/shell_dag_codex_app_server_trip_script_witness.dag\"]}, \"accepted_by\": \"principal:google-oidc/accounts/116084671989231734979\", \"accepted_on\": \"2026-12-06\"}, \"pr_url\": \"https://github.com/gunb-ai/gunbc/pull/12973\", \"head_sha\": \"1862911dac14c9c5d4f8a46dec99079c9cdeab2d\"}}" }
+
+test fn a_claim_bound_terminal_attempt_appends_its_result_under_the_claim() -> Bool {
+  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let binding = cs_binding(claim: c1.id, attempt: "attempt-aaa-001")
+  let outcome = cs_published_outcome()
+  let history = [c1]
+  match result_return_decision(binding: binding, outcome: outcome, envelopes: history) {
+    ResultReturnAppend { binding: b, outcome: o } =>
+      b == binding
+        && o == outcome
+        && (b.claim as String) == (c1.id as String)
+        && (b.attempt as String) == "attempt-aaa-001"
+    ResultAlreadyReturned { id: _ } => false
+    ResultReturnRefused { step: _, reason: _ } => false
+  }
+}
+
+test fn the_result_returned_event_carries_the_claim_the_attempt_was_bound_to() -> Bool {
+  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let binding = cs_binding(claim: c1.id, attempt: "attempt-aaa-001")
+  let outcome = cs_published_outcome()
+  let event = roadmap_result_returned_event(binding: binding, outcome: outcome, author: cs_fabric(), parent: Present { value: c1.id }, recorded_at: "2026-12-10T10:00:00Z")
+  match event.kind {
+    ResultReturned { attempt, claim, outcome: o } =>
+      (attempt as String) == "attempt-aaa-001"
+        && (claim as String) == (c1.id as String)
+        && o == outcome
+    Claimed { assignee: _, return_to: _, grain: _ } => false
+    Released => false
+    Progress { note: _ } => false
+    Blocked { reason: _ } => false
+    HandedBack { reason: _ } => false
+    Retired { reason: _ } => false
+    AcceptanceRecordedEvent { receipt: _, evidence: _ } => false
+    AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => false
+    ReceiptReferenced { obligation: _, address: _, verdict: _ } => false
+    RedTreeRecorded { observation: _ } => false
+    PullRequestMergedEvent { merge: _ } => false
+    CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => false
+    CommentEdited { comment: _, body: _ } => false
+    CommentDeleted { comment: _ } => false
+  }
+}
+
+test fn two_attempts_under_one_claim_settle_it_once() -> Bool {
+  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let first_attempt = "attempt-bbb-001"
+  let second_attempt = "attempt-ccc-002"
+  let first_result = cs_ev(
+    node: cs_node(),
+    kind: ResultReturned { attempt: first_attempt as NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
+    parent: Present { value: c1.id },
+    author: cs_fabric(),
+    at: "2026-12-10T10:00:00Z",
+  )
+  let second_result = cs_ev(
+    node: cs_node(),
+    kind: ResultReturned { attempt: second_attempt as NonEmptyStr, claim: c1.id, outcome: cs_failed_outcome() },
+    parent: Present { value: first_result.id },
+    author: cs_fabric(),
+    at: "2026-12-10T11:00:00Z",
+  )
+  let history = [c1, first_result, second_result]
+  let both_present = match result_return_decision(binding: cs_binding(claim: c1.id, attempt: first_attempt), outcome: cs_published_outcome(), envelopes: history) {
+    ResultAlreadyReturned { id } => (id as String) == (first_result.id as String)
+    ResultReturnAppend { binding: _, outcome: _ } => false
+    ResultReturnRefused { step: _, reason: _ } => false
+  }
+  let second_present = match result_return_decision(binding: cs_binding(claim: c1.id, attempt: second_attempt), outcome: cs_failed_outcome(), envelopes: history) {
+    ResultAlreadyReturned { id } => (id as String) == (second_result.id as String)
+    ResultReturnAppend { binding: _, outcome: _ } => false
+    ResultReturnRefused { step: _, reason: _ } => false
+  }
+  let settled_once = match claim_settlement(envs: history, claim: c1.id) {
+    ClaimSettledByResult { by } => (by as String) == (first_result.id as String)
+    ClaimClosedByRelease { by: _ } => false
+    ClaimClosedByRetirement { by: _ } => false
+    ClaimClosedByAcceptance { by: _ } => false
+    ClaimNotSettled => false
+    ClaimHistoryUnestablished { reason: _ } => false
+  }
+  let is_settled = is_true(claim_is_settled(envs: history, claim: c1.id))
+  both_present && second_present && settled_once && is_settled
+}
+
+test fn a_claim_without_a_result_is_not_settled() -> Bool {
+  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let progress = cs_ev(
+    node: cs_node(),
+    kind: Progress { note: "the worker is in its first turn" as NonEmptyStr },
+    parent: Present { value: c1.id },
+    author: cs_fabric(),
+    at: "2026-12-10T09:30:00Z",
+  )
+  let history = [c1, progress]
+  let not_settled = match claim_settlement(envs: history, claim: c1.id) {
+    ClaimNotSettled => true
+    ClaimSettledByResult { by: _ } => false
+    ClaimClosedByRelease { by: _ } => false
+    ClaimClosedByRetirement { by: _ } => false
+    ClaimClosedByAcceptance { by: _ } => false
+    ClaimHistoryUnestablished { reason: _ } => false
+  }
+  let not_is_settled = is_false(claim_is_settled(envs: history, claim: c1.id))
+  not_settled && not_is_settled
+}
+
+test fn an_acceptance_recorded_event_closes_the_open_claim_it_follows() -> Bool {
+  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let acc = cs_acceptance_ev(parent: Present { value: c1.id }, at: "2026-12-10T10:00:00Z")
+  let history = [c1, acc]
+  closed_by(envs: history, claim: c1.id, expected: acc.id)
+    && is_true(claim_is_settled(envs: history, claim: c1.id))
+    && is_false(claim_is_open(envs: history, claim: c1.id))
+}
+
+test fn an_acceptance_after_a_result_leaves_the_result_as_settler() -> Bool {
+  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let r1 = cs_ev(
+    node: cs_node(),
+    kind: ResultReturned { attempt: "attempt-jjj-001" as NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
+    parent: Present { value: c1.id },
+    author: cs_fabric(),
+    at: "2026-12-10T10:00:00Z",
+  )
+  let acc = cs_acceptance_ev(parent: Present { value: r1.id }, at: "2026-12-10T11:00:00Z")
+  settled_by(envs: [c1, r1, acc], claim: c1.id, expected: r1.id)
+}
+
+fn closed_by_acceptance_only(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId, expected: RoadmapEventId) -> Bool {
+  match claim_settlement(envs: envs, claim: claim) {
+    ClaimClosedByAcceptance { by } => (by as String) == (expected as String)
+    ClaimSettledByResult { by: _ } => false
+    ClaimClosedByRelease { by: _ } => false
+    ClaimClosedByRetirement { by: _ } => false
+    ClaimNotSettled => false
+    ClaimHistoryUnestablished { reason: _ } => false
+  }
+}
+
+fn closed_by_release_only(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId, expected: RoadmapEventId) -> Bool {
+  match claim_settlement(envs: envs, claim: claim) {
+    ClaimClosedByRelease { by } => (by as String) == (expected as String)
+    ClaimSettledByResult { by: _ } => false
+    ClaimClosedByRetirement { by: _ } => false
+    ClaimClosedByAcceptance { by: _ } => false
+    ClaimNotSettled => false
+    ClaimHistoryUnestablished { reason: _ } => false
+  }
+}
+
+fn closed_by_retirement_only(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId, expected: RoadmapEventId) -> Bool {
+  match claim_settlement(envs: envs, claim: claim) {
+    ClaimClosedByRetirement { by } => (by as String) == (expected as String)
+    ClaimSettledByResult { by: _ } => false
+    ClaimClosedByRelease { by: _ } => false
+    ClaimClosedByAcceptance { by: _ } => false
+    ClaimNotSettled => false
+    ClaimHistoryUnestablished { reason: _ } => false
+  }
+}
+
+test fn an_acceptance_closes_the_claim_and_a_late_result_does_not_move_it() -> Bool {
+  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let acc = cs_acceptance_ev(parent: Present { value: c1.id }, at: "2026-12-10T10:00:00Z")
+  let late_result = cs_ev(
+    node: cs_node(),
+    kind: ResultReturned { attempt: "attempt-kkk-001" as NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
+    parent: Present { value: acc.id },
+    author: cs_fabric(),
+    at: "2026-12-10T11:00:00Z",
+  )
+  closed_by_acceptance_only(envs: [c1, acc, late_result], claim: c1.id, expected: acc.id)
+    && closed_by_acceptance_only(envs: [late_result, acc, c1], claim: c1.id, expected: acc.id)
+    && is_true(claim_is_settled(envs: [c1, acc, late_result], claim: c1.id))
+    && is_false(claim_is_open(envs: [c1, acc, late_result], claim: c1.id))
+}
+
+test fn a_release_closes_the_claim_and_a_late_result_does_not_move_it() -> Bool {
+  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let rel = cs_ev(node: cs_node(), kind: Released, parent: Present { value: c1.id }, author: cs_alice(), at: "2026-12-10T10:00:00Z")
+  let late_result = cs_ev(
+    node: cs_node(),
+    kind: ResultReturned { attempt: "attempt-lll-001" as NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
+    parent: Present { value: rel.id },
+    author: cs_fabric(),
+    at: "2026-12-10T11:00:00Z",
+  )
+  closed_by_release_only(envs: [c1, rel, late_result], claim: c1.id, expected: rel.id)
+    && closed_by_release_only(envs: [late_result, rel, c1], claim: c1.id, expected: rel.id)
+}
+
+test fn a_retirement_closes_the_claim_and_a_late_result_does_not_move_it() -> Bool {
+  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let ret = cs_ev(
+    node: cs_node(),
+    kind: Retired { reason: "the product area was retired" as NonEmptyStr },
+    parent: Present { value: c1.id },
+    author: cs_alice(),
+    at: "2026-12-10T10:00:00Z",
+  )
+  let late_result = cs_ev(
+    node: cs_node(),
+    kind: ResultReturned { attempt: "attempt-mmm-001" as NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
+    parent: Present { value: ret.id },
+    author: cs_fabric(),
+    at: "2026-12-10T11:00:00Z",
+  )
+  closed_by_retirement_only(envs: [c1, ret, late_result], claim: c1.id, expected: ret.id)
+    && closed_by_retirement_only(envs: [late_result, ret, c1], claim: c1.id, expected: ret.id)
+}
+
+test fn a_result_naming_a_superseded_claim_still_settles_it() -> Bool {
+  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let c2 = cs_claim(node: cs_node(), parent: Present { value: c1.id }, at: "2026-12-10T10:00:00Z")
+  let late_result = cs_ev(
+    node: cs_node(),
+    kind: ResultReturned { attempt: "attempt-nnn-001" as NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
+    parent: Present { value: c2.id },
+    author: cs_fabric(),
+    at: "2026-12-10T11:00:00Z",
+  )
+  settled_by(envs: [c1, c2, late_result], claim: c1.id, expected: late_result.id)
+    && is_true(claim_is_settled(envs: [c1, c2, late_result], claim: c1.id))
+}
+
+test fn the_pinned_accepted_only_history_closes_the_claim_by_acceptance() -> Bool {
+  match roadmap_event_decode(text: pinned_claim_bytes()) {
+    RoadmapEventUndecodable { reason: _ } => false
+    RoadmapEventDecoded { envelope: claim_env } =>
+      match roadmap_event_decode(text: pinned_acceptance_bytes()) {
+        RoadmapEventUndecodable { reason: _ } => false
+        RoadmapEventDecoded { envelope: acceptance_env } =>
+          (claim_env.id as String) == "ceecbdd885ce6c27"
+            && (acceptance_env.id as String) == "084a64b7bfdae746"
+            && closed_by(envs: [claim_env, acceptance_env], claim: claim_env.id, expected: acceptance_env.id)
+            && closed_by(envs: [acceptance_env, claim_env], claim: claim_env.id, expected: acceptance_env.id)
+      }
+  }
+}
+
+test fn a_pending_attempt_is_never_appended_as_a_terminal() -> Bool {
+  let awaiting = match attempt_result_standing(handoff: HandoffAwaitingWorker) {
+    AttemptResultPending { handoff } => handoff == "awaiting-worker"
+    AttemptResultTerminal { outcome: _ } => false
+    AttemptResultUnstatable { reason: _ } => false
+  }
+  let submitted = match attempt_result_standing(handoff: HandoffSubmitted { head_sha: "a1b2c3d4" }) {
+    AttemptResultPending { handoff } => handoff == "submitted"
+    AttemptResultTerminal { outcome: _ } => false
+    AttemptResultUnstatable { reason: _ } => false
+  }
+  let publication_owed = match attempt_result_standing(handoff: HandoffPublicationOwed { head_sha: "a1b2c3d4" }) {
+    AttemptResultPending { handoff } => handoff == "publication-owed"
+    AttemptResultTerminal { outcome: _ } => false
+    AttemptResultUnstatable { reason: _ } => false
+  }
+  let evidence_refused = match attempt_result_standing(handoff: HandoffEvidenceRefused { reason: "receipt unreadable" }) {
+    AttemptResultPending { handoff } => handoff == "evidence-refused"
+    AttemptResultTerminal { outcome: _ } => false
+    AttemptResultUnstatable { reason: _ } => false
+  }
+  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let still_owed = match result_return_precheck(
+    node_id: cs_node() as String,
+    attempt_key: "attempt-pending-001",
+    binding: RequestBindingRead { binding: RequestClaimBound { claim: c1.id } },
+    envelopes: [c1],
+  ) {
+    ResultPrecheckOwed { binding } => (binding.claim as String) == (c1.id as String)
+    ResultPrecheckSettled { outcome } => false
+  }
+  awaiting && submitted && publication_owed && evidence_refused && still_owed
+}
+
+test fn a_yielded_attempt_is_pending_not_a_fabricated_handback() -> Bool {
+  match attempt_result_standing(handoff: HandoffYielded { reason: "terminal without a captured submission" }) {
+    AttemptResultPending { handoff } => handoff == "yielded"
+    AttemptResultTerminal { outcome: _ } => false
+    AttemptResultUnstatable { reason: _ } => false
+  }
+}
+
+test fn the_law_says_not_settled_before_the_decision_and_settled_after() -> Bool {
+  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let attempt_key = "attempt-ddd-001"
+  let outcome = cs_published_outcome()
+  let before = is_false(claim_is_settled(envs: [c1], claim: c1.id))
+  let decision = result_return_decision(binding: cs_binding(claim: c1.id, attempt: attempt_key), outcome: outcome, envelopes: [c1])
+  let is_append = match decision {
+    ResultReturnAppend { binding: _, outcome: _ } => true
+    ResultAlreadyReturned { id: _ } => false
+    ResultReturnRefused { step: _, reason: _ } => false
+  }
+  let result_event = cs_ev(
+    node: cs_node(),
+    kind: roadmap_result_kind_for(binding: cs_binding(claim: c1.id, attempt: attempt_key), outcome: outcome),
+    parent: Present { value: c1.id },
+    author: cs_fabric(),
+    at: "2026-12-10T10:00:00Z",
+  )
+  let after = is_true(claim_is_settled(envs: [c1, result_event], claim: c1.id))
+  let settled_by = match claim_settlement(envs: [c1, result_event], claim: c1.id) {
+    ClaimSettledByResult { by } => (by as String) == (result_event.id as String)
+    ClaimClosedByRelease { by: _ } => false
+    ClaimClosedByRetirement { by: _ } => false
+    ClaimClosedByAcceptance { by: _ } => false
+    ClaimNotSettled => false
+    ClaimHistoryUnestablished { reason: _ } => false
+  }
+  before && is_append && after && settled_by
+}
+
+test fn a_verification_failed_result_also_settles_the_claim() -> Bool {
+  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let result_event = cs_ev(
+    node: cs_node(),
+    kind: ResultReturned { attempt: "attempt-eee-001" as NonEmptyStr, claim: c1.id, outcome: cs_failed_outcome() },
+    parent: Present { value: c1.id },
+    author: cs_fabric(),
+    at: "2026-12-10T10:00:00Z",
+  )
+  match claim_settlement(envs: [c1, result_event], claim: c1.id) {
+    ClaimSettledByResult { by } => (by as String) == (result_event.id as String)
+    ClaimClosedByRelease { by: _ } => false
+    ClaimClosedByRetirement { by: _ } => false
+    ClaimClosedByAcceptance { by: _ } => false
+    ClaimNotSettled => false
+    ClaimHistoryUnestablished { reason: _ } => false
+  }
+}
+
+test fn a_handed_back_result_settles_the_claim() -> Bool {
+  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let result_event = cs_ev(
+    node: cs_node(),
+    kind: ResultReturned {
+      attempt: "attempt-fff-001" as NonEmptyStr,
+      claim: c1.id,
+      outcome: ResultHandedBack { reason: "blocked on a dependency outside the node's boundary" as NonEmptyStr },
+    },
+    parent: Present { value: c1.id },
+    author: cs_fabric(),
+    at: "2026-12-10T10:00:00Z",
+  )
+  match claim_settlement(envs: [c1, result_event], claim: c1.id) {
+    ClaimSettledByResult { by } => (by as String) == (result_event.id as String)
+    ClaimClosedByRelease { by: _ } => false
+    ClaimClosedByRetirement { by: _ } => false
+    ClaimClosedByAcceptance { by: _ } => false
+    ClaimNotSettled => false
+    ClaimHistoryUnestablished { reason: _ } => false
+  }
+}
+
+test fn a_released_claim_is_closed_not_open() -> Bool {
+  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let r = cs_ev(
+    node: cs_node(),
+    kind: Released,
+    parent: Present { value: c1.id },
+    author: cs_alice(),
+    at: "2026-12-10T10:00:00Z",
+  )
+  let history = [c1, r]
+  let closed = match claim_settlement(envs: history, claim: c1.id) {
+    ClaimClosedByRelease { by } => (by as String) == (r.id as String)
+    ClaimSettledByResult { by: _ } => false
+    ClaimClosedByRetirement { by: _ } => false
+    ClaimClosedByAcceptance { by: _ } => false
+    ClaimNotSettled => false
+    ClaimHistoryUnestablished { reason: _ } => false
+  }
+  let is_settled = is_true(claim_is_settled(envs: history, claim: c1.id))
+  let is_open = is_false(claim_is_open(envs: history, claim: c1.id))
+  closed && is_settled && is_open
+}
+
+test fn a_retired_claim_is_closed_not_open() -> Bool {
+  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let r = cs_ev(
+    node: cs_node(),
+    kind: Retired { reason: "operator retired the work item" as NonEmptyStr },
+    parent: Present { value: c1.id },
+    author: cs_alice(),
+    at: "2026-12-10T10:00:00Z",
+  )
+  let history = [c1, r]
+  let closed = match claim_settlement(envs: history, claim: c1.id) {
+    ClaimClosedByRetirement { by } => (by as String) == (r.id as String)
+    ClaimSettledByResult { by: _ } => false
+    ClaimClosedByRelease { by: _ } => false
+    ClaimClosedByAcceptance { by: _ } => false
+    ClaimNotSettled => false
+    ClaimHistoryUnestablished { reason: _ } => false
+  }
+  let is_settled = is_true(claim_is_settled(envs: history, claim: c1.id))
+  let is_open = is_false(claim_is_open(envs: history, claim: c1.id))
+  closed && is_settled && is_open
+}
+
+test fn a_handed_back_event_kind_does_not_close_a_claim() -> Bool {
+  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let h = cs_ev(
+    node: cs_node(),
+    kind: HandedBack { reason: "worker declared blocked" as NonEmptyStr },
+    parent: Present { value: c1.id },
+    author: cs_fabric(),
+    at: "2026-12-10T10:00:00Z",
+  )
+  let history = [c1, h]
+  let still_open = is_true(claim_is_open(envs: history, claim: c1.id))
+  still_open
+}
+
+test fn a_reclaim_before_a_release_leaves_the_original_open() -> Bool {
+  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let c2 = cs_claim(node: cs_node(), parent: Present { value: c1.id }, at: "2026-12-10T09:30:00Z")
+  let r = cs_ev(
+    node: cs_node(),
+    kind: Released,
+    parent: Present { value: c2.id },
+    author: cs_alice(),
+    at: "2026-12-10T10:00:00Z",
+  )
+  let history = [c1, c2, r]
+  let c1_open = is_true(claim_is_open(envs: history, claim: c1.id))
+  c1_open
+}
+
+test fn the_release_after_a_reclaim_closes_the_reclaimed_claim() -> Bool {
+  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let c2 = cs_claim(node: cs_node(), parent: Present { value: c1.id }, at: "2026-12-10T09:30:00Z")
+  let r = cs_ev(
+    node: cs_node(),
+    kind: Released,
+    parent: Present { value: c2.id },
+    author: cs_alice(),
+    at: "2026-12-10T10:00:00Z",
+  )
+  let history = [c1, c2, r]
+  let c2_closed = is_true(claim_is_settled(envs: history, claim: c2.id))
+  c2_closed
+}
+
+test fn the_settler_is_the_causal_first_under_every_listing_order() -> Bool {
+  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let r1 = cs_ev(
+    node: cs_node(),
+    kind: ResultReturned { attempt: "attempt-ggg-001" as NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
+    parent: Present { value: c1.id },
+    author: cs_fabric(),
+    at: "2026-12-10T10:00:00Z",
+  )
+  let r2 = cs_ev(
+    node: cs_node(),
+    kind: ResultReturned { attempt: "attempt-hhh-002" as NonEmptyStr, claim: c1.id, outcome: cs_failed_outcome() },
+    parent: Present { value: r1.id },
+    author: cs_fabric(),
+    at: "2026-12-10T11:00:00Z",
+  )
+  settled_by(envs: [c1, r1, r2], claim: c1.id, expected: r1.id)
+    && settled_by(envs: [r2, c1, r1], claim: c1.id, expected: r1.id)
+    && settled_by(envs: [r1, r2, c1], claim: c1.id, expected: r1.id)
+    && settled_by(envs: [r2, r1, c1], claim: c1.id, expected: r1.id)
+}
+
+test fn a_forked_history_is_unestablished_whichever_way_it_is_listed() -> Bool {
+  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let rel = cs_ev(
+    node: cs_node(),
+    kind: Released,
+    parent: Present { value: c1.id },
+    author: cs_alice(),
+    at: "2026-12-10T10:00:00Z",
+  )
+  let prog = cs_ev(
+    node: cs_node(),
+    kind: Progress { note: "a second branch of the same claim" as NonEmptyStr },
+    parent: Present { value: c1.id },
+    author: cs_fabric(),
+    at: "2026-12-10T10:05:00Z",
+  )
+  unestablished_forked(envs: [c1, rel, prog], claim: c1.id)
+    && unestablished_forked(envs: [c1, prog, rel], claim: c1.id)
+}
+
+test fn a_surviving_suffix_with_a_missing_ancestor_is_unestablished() -> Bool {
+  let orphan = cs_claim(node: cs_node(), parent: Present { value: "0000000000000000" as RoadmapEventId }, at: "2026-12-10T09:00:00Z")
+  let rel = cs_ev(
+    node: cs_node(),
+    kind: Released,
+    parent: Present { value: orphan.id },
+    author: cs_alice(),
+    at: "2026-12-10T10:00:00Z",
+  )
+  unestablished_missing_ancestors(envs: [orphan, rel], claim: orphan.id)
+}
+
+test fn a_result_naming_an_absent_claim_settles_nothing() -> Bool {
+  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let ghost = "ffffffffffffffff" as RoadmapEventId
+  let r = cs_ev(
+    node: cs_node(),
+    kind: ResultReturned { attempt: "attempt-iii-001" as NonEmptyStr, claim: ghost, outcome: cs_published_outcome() },
+    parent: Present { value: c1.id },
+    author: cs_fabric(),
+    at: "2026-12-10T10:00:00Z",
+  )
+  unestablished(envs: [c1, r], claim: ghost)
+    && is_false(claim_is_settled(envs: [c1, r], claim: c1.id))
+}
+
+test fn a_progress_id_followed_by_a_release_closes_nothing() -> Bool {
+  let prog = cs_ev(
+    node: cs_node(),
+    kind: Progress { note: "no claim at all here" as NonEmptyStr },
+    parent: none,
+    author: cs_fabric(),
+    at: "2026-12-10T09:00:00Z",
+  )
+  let rel = cs_ev(
+    node: cs_node(),
+    kind: Released,
+    parent: Present { value: prog.id },
+    author: cs_alice(),
+    at: "2026-12-10T10:00:00Z",
+  )
+  unestablished(envs: [prog, rel], claim: prog.id)
+}
+
+test fn an_autonomous_attempt_has_no_claim_to_settle() -> Bool {
+  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  match result_return_precheck(
+    node_id: cs_node() as String,
+    attempt_key: "attempt-autonomous-001",
+    binding: RequestBindingRead { binding: RequestAutonomous },
+    envelopes: [c1],
+  ) {
+    ResultPrecheckSettled { outcome } =>
+      match outcome {
+        ResultReturnNoRequest { node_id: _, attempt_key: _, reason: _ } => true
+        ResultReturnNotTerminal { node_id: _, attempt_key: _, handoff: _ } => false
+        ResultReturnRecorded { node_id: _, attempt_key: _, event: _, outcome_word: _ } => false
+        ResultReturnAlreadyRecorded { node_id: _, attempt_key: _, event: _ } => false
+        ResultReturnFailed { node_id: _, attempt_key: _, step: _, reason: _ } => false
+      }
+    ResultPrecheckOwed { binding: _ } => false
+  }
+}

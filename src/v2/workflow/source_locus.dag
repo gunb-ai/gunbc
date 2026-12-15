@@ -5,14 +5,11 @@ import std.algebra { fold_list, list_snoc_item }
 import std.bytes { bytes_octets, utf8_encode_bytes }
 import std.integer { int_to_decimal_string }
 
-// The census locus rendering, `<line>:<byte column>`, 1-based, over the byte-split line starts of a text. The sweep's occurrence
-// keys read it here; the join that once carried its own copy was retired with the binding diff.
 type LineScan {
   next: Int
   starts: List<Int>
 }
 
-// The byte offsets at which each line starts (line 1 at 0), counting UTF-8 bytes and splitting on \n.
 fn line_starts(text: String) -> List<Int> {
   fold_list(xs: bytes_octets(b: utf8_encode_bytes(s: text)), empty: LineScan { next: 0, starts: [0] }, cons: fn(acc, o) {
     if o == 10 {
@@ -28,8 +25,6 @@ type LocusScan {
   last_start: Int
 }
 
-// `<line>:<byte column>` of a byte offset: the line is how many line starts are <= the offset, the column its distance past
-// the last such start; "-" when no line start precedes the offset.
 fn locus_at(starts: List<Int>, offset: Int) -> String {
   match fold_list(xs: starts, empty: LocusScan { lines: 0, last_start: 0 - 1 }, cons: fn(acc, st) {
     if st <= offset { LocusScan { lines: acc.lines + 1, last_start: st } } else { acc }

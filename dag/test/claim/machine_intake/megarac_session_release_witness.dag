@@ -17,9 +17,6 @@ import gunbc.machine_intake.megarac_media_attach {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE PRESENCE READER, on the real wire pairs: curl --fail-with-body keeps the body and the
-// write-out trailer on stdout and exits nonzero, so success=false with a trailing code is the
-// shape the controller actually produces (boot 20, run 35437393331).
 test fn a_succeeding_get_is_present() -> Bool {
   match megarac_session_presence(get_succeeded: true, get_body: "{\"ok\":true}\n200") {
     SessionPresent => true
@@ -27,8 +24,6 @@ test fn a_succeeding_get_is_present() -> Bool {
   }
 }
 
-// THE ROUTE-MISSING CONTROL: 404 is what GET /api/session answered with a LIVE cookie on this
-// firmware (boots 20 and 21), so 404 is unreadable here, never absence.
 test fn http_404_after_the_trailer_is_unreadable_not_absent() -> Bool {
   match megarac_session_presence(get_succeeded: false, get_body: "{ \"error\": \"Session not found\" }\n404") {
     SessionPresenceUnreadable { detail: _ } => true
@@ -64,7 +59,6 @@ test fn a_mid_body_401_with_a_non_401_trailer_is_unreadable() -> Bool {
   }
 }
 
-// THE TRANSITION. Released is exactly present -> absent under a parsed token.
 test fn present_then_403_is_released() -> Bool {
   match megarac_session_release_by_reobservation(before: SessionPresent, after: SessionAbsent { code: "403" }, csrf: SessionCsrfParsed) {
     SessionReleased => true
@@ -93,8 +87,6 @@ test fn an_unreadable_get_after_close_is_not_released() -> Bool {
   }
 }
 
-// THE ABSORBING-FALLBACK CONTROL: a route or cookie that answers 4xx BEFORE the close as well
-// proves nothing about release, so absent -> absent must refuse, not mint.
 test fn absent_before_the_close_is_not_released_even_if_absent_after() -> Bool {
   match megarac_session_release_by_reobservation(before: SessionAbsent { code: "404" }, after: SessionAbsent { code: "404" }, csrf: SessionCsrfParsed) {
     SessionReleaseRefused { detail: d } => string_contains(s: d, pattern: "BEFORE CloseSession")
@@ -116,11 +108,6 @@ test fn a_release_with_a_sentinel_csrf_is_not_released() -> Bool {
   }
 }
 
-// THE SESSION DECODER, with the body supplied at its interface. The token-bearing body decodes; a
-// body with no CSRFToken member, a non-string member and a non-JSON body each read absent, which
-// megarac_attach_remote_image refuses as MegaRacSessionTokenUnreadable. The paired real-path claim
-// is the mtcollins1 boot acceptance matrix, which decodes the dry OpenSession reply end to end; that
-// the refusal then issues CloseSession is observable only on the route and is not claimed here.
 test fn a_session_body_with_a_token_decodes() -> Bool {
   match megarac_session_csrf(session_body: "{ \"CSRFToken\": \"t-1\" }") {
     Present { value: v } => v == "t-1"

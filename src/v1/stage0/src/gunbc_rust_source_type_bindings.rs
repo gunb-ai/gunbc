@@ -92,12 +92,16 @@ pub fn rust_bool_variant_rows(
 pub fn rust_bool_kernel_variant_rows() -> Rc<Vec<Rc<SourceVariantTargetValue<RustRepresentation>>>>
 {
     match (*crate::std_kernel_type_name::kernel_type_name("Bool".to_string())).clone() {
-        KernelTypeNameAdmission::KernelTypeNameAdmitted { kernel_name: k, .. } => {
-            rust_bool_variant_rows(Rc::new(VariantParentKey::VariantParentKernelType {
-                kernel_name: k.clone(),
-            }))
-        }
-        KernelTypeNameAdmission::NotAKernelTypeName { name: _, .. } => Rc::new(vec![]),
+        crate::std_kernel_type_name::KernelTypeNameAdmission::KernelTypeNameAdmitted {
+            kernel_name: k,
+            ..
+        } => rust_bool_variant_rows(Rc::new(VariantParentKey::VariantParentKernelType {
+            kernel_name: k.clone(),
+        })),
+        crate::std_kernel_type_name::KernelTypeNameAdmission::NotAKernelTypeName {
+            name: _,
+            ..
+        } => Rc::new(vec![]),
     }
 }
 
@@ -317,6 +321,15 @@ pub fn rust_host_option_carrier_declarations() -> Rc<Vec<Rc<DeclarationRef>>> {
     thread_local! {
         static CACHED: Rc<Vec<Rc<DeclarationRef>>> = {
             Rc::new(vec![crate::std_decl_ref::decl_ref("v2.std.diagnostic".to_string(), "Diagnostics".to_string())])
+        };
+    }
+    CACHED.with(|c: &Rc<Vec<Rc<DeclarationRef>>>| c.clone())
+}
+
+pub fn forced_algebra_carrier_declarations() -> Rc<Vec<Rc<DeclarationRef>>> {
+    thread_local! {
+        static CACHED: Rc<Vec<Rc<DeclarationRef>>> = {
+            Rc::new(vec![crate::std_decl_ref::decl_ref("std.algebra".to_string(), "FreeMonoid".to_string()), crate::std_decl_ref::decl_ref("std.algebra".to_string(), "FinitelySupportedFunction".to_string()), crate::std_decl_ref::decl_ref("std.algebra".to_string(), "FinitePowerSet".to_string()), crate::std_decl_ref::decl_ref("std.algebra".to_string(), "PointwisePower".to_string())])
         };
     }
     CACHED.with(|c: &Rc<Vec<Rc<DeclarationRef>>>| c.clone())

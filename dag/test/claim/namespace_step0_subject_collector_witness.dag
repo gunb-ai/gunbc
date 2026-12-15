@@ -16,7 +16,7 @@ import gunbc.instruments.multi_module_compile_fixture {
   cmp_at_least,
   cmp_eq,
   row_completed_emission,
-  row_refused,
+  row_refused, measure_occurrences,
 }
 import gunbc.namespace_cut.namespace_step0_subject_collector {
   Step0SubjectVector,
@@ -48,11 +48,6 @@ import gunbc.namespace_cut.namespace_step0_subject_collector {
   step0_subject_vector_size
 }
 
-// NO WITNESS HERE CALLS THE COLLECTOR'S LIVE FOLD. The disposition is ReadsLiveTree because two
-// probes below compile a virtual module through the diagnostic census, which resolves imports
-// against the real corpus on disk -- a live read, declared rather than hidden behind the fact that
-// nothing here reads git. The live fold itself has no witness at all, and the collector module says
-// so in its own words, with the capability that would close it.
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 fn well_formed_commit_hex() -> String {
@@ -73,8 +68,6 @@ fn member_at(path: String, hex: String) -> List<Step0SubjectMember> {
 
 fn blob_hex() -> String { "1111111111111111111111111111111111111111" }
 
-// ONE MEMBER UNDER EVERY DECLARED ROOT, because a population that leaves a declared root empty is a
-// refusal in its own right and would otherwise mask the arm each probe is about.
 fn one_member_per_root() -> List<Step0SubjectMember> {
   concat(
     member_at(path: "dag/std/types.dag", hex: blob_hex()),
@@ -149,10 +142,6 @@ fn paths_contain(xs: List<String>, want: String) -> Bool {
   fold(xs, init: false, f: fn(acc, x) { acc || x == want })
 }
 
-// THE SUBJECT FILTER SELECTS THE MANIFEST'S POPULATION AND NOTHING ELSE: a tree path outside the
-// contract's roots, and a non-.dag file inside them, are both absent -- so a collector that handed
-// the strip producer the repository's Rust, Markdown or workflow files would red here rather than
-// producing a wider "subject" under the manifest's name.
 test fn the_subject_filter_takes_dag_sources_under_the_contract_roots_only() -> Bool {
   let blob = concat(
     concat("dag/std/types.dag", "\u{0}"),
@@ -177,8 +166,6 @@ test fn the_subject_filter_takes_dag_sources_under_the_contract_roots_only() -> 
     && paths_contain(xs: selected, want: "src/v1/02_parse.dag")
 }
 
-// AN EMPTY POPULATION IS AN UNOBSERVED SUBJECT, NOT A SUBJECT OF SIZE ZERO -- the same rule the
-// frozen canary applies to a planted empty observation.
 test fn an_empty_read_refuses_instead_of_reporting_an_empty_subject() -> Bool {
   refusal_is_empty_subject(c: classify_step0_subject_observation(
     head_commit_hex: well_formed_commit_hex(),
@@ -203,9 +190,6 @@ test fn an_unreadable_tree_refuses_before_any_vector_is_built() -> Bool {
   ))
 }
 
-// THE POSITIVE CONTROL FOR THE PURE HALF: a well-formed observation is ADMISSIBLE, so the refusals
-// above discriminate rather than being the classifier's only behaviour. It deliberately cannot
-// assert anything about a vector: this function does not produce one, which is the point.
 test fn a_well_formed_observation_is_admissible() -> Bool {
   match classify_step0_subject_observation(
     head_commit_hex: well_formed_commit_hex(),
@@ -217,9 +201,6 @@ test fn a_well_formed_observation_is_admissible() -> Bool {
   }
 }
 
-// A DECLARED ROOT THAT THE REVISION DOES NOT POPULATE IS A REFUSAL, not a smaller subject. This is
-// the arm that stops a moved or deleted root from shrinking the population while every other field
-// still agrees with the contract.
 test fn a_declared_root_with_no_members_refuses_rather_than_narrowing_the_subject() -> Bool {
   match classify_step0_subject_observation(
     head_commit_hex: well_formed_commit_hex(),
@@ -244,9 +225,6 @@ test fn a_declared_root_with_no_members_refuses_rather_than_narrowing_the_subjec
   }
 }
 
-// THE TREE RECORD IS DECODED AS GIT WRITES IT, and a record this decoder cannot read refuses rather
-// than being skipped -- a skipped record is an entry the collector never enumerated, which is the
-// empty-observation narrow one layer below the vector.
 test fn a_tree_record_decodes_into_mode_kind_object_and_path() -> Bool {
   match step0_decode_tree_entry(record: concat("100644 blob 1111111111111111111111111111111111111111", concat("\u{9}", "dag/std/types.dag"))) {
     Step0TreeEntryUndecodable { record: _ } => false
@@ -265,9 +243,6 @@ test fn a_record_with_no_path_separator_is_undecodable_rather_than_a_pathless_en
   }
 }
 
-// A SYMLINK AND A SUBMODULE GITLINK ARE NOT SOURCES. The symlink is the sharp case: same object
-// kind as a file, so kind alone admits it and only the mode tells them apart -- reading one would
-// hand the strip a target path where a module was expected.
 test fn only_a_regular_file_blob_is_a_source_a_symlink_and_a_gitlink_are_not() -> Bool {
   step0_entry_is_regular_blob(entry: Step0TreeEntry { mode: "100644", kind: "blob", object_hex: blob_hex(), path: "dag/std/types.dag" })
     && step0_entry_is_regular_blob(entry: Step0TreeEntry { mode: "100755", kind: "blob", object_hex: blob_hex(), path: "dag/std/types.dag" })
@@ -275,21 +250,6 @@ test fn only_a_regular_file_blob_is_a_source_a_symlink_and_a_gitlink_are_not() -
     && !step0_entry_is_regular_blob(entry: Step0TreeEntry { mode: "160000", kind: "commit", object_hex: blob_hex(), path: "dag/std/types.dag" })
 }
 
-// THE DESTRUCTION CONTROL, ON THE SOURCE-POPULATION AXIS RATHER THAN THE IMPORT-EDGE AXIS. Proving
-// a collector "complete" by showing that removing an IMPORT reds is now known to prove nothing:
-// bare-name resolution across the supplied pool recovers the callee, so the import-edge axis is
-// fail-open by measurement (the since-deleted step-0 strip producer's own kernel-typed subject
-// compiles with every import removed). What global resolution CANNOT recover is a declaration whose
-// SOURCE was never supplied. So the falsifier for a dropped member is: compile the pair, then
-// compile it with one whole module omitted, and require the second to refuse.
-//
-// This is what makes the collector's halt-on-first-unreadable-entry load-bearing rather than
-// fastidious: a vector missing one file does not merely under-report, it changes what the
-// containment compile can decide, and it does so in a direction that reads as a Step 0 result.
-// THE FIXTURE CARRIES NO IMPORTS AT ALL, which isolates the axis and doubles as its own evidence:
-// dc.entry reaches dc_provided with no import statement, so the positive half of this control IS
-// the bare-name recovery that makes the import-edge axis fail-open -- and the negative half shows
-// the one thing that recovery cannot do, which is invent a declaration whose source was withheld.
 fn dc_provider_path() -> NonEmptyStr { "dc/provider.dag" as NonEmptyStr }
 
 fn dc_entry_path() -> NonEmptyStr { "dc/entry.dag" as NonEmptyStr }
@@ -310,45 +270,21 @@ test fn dc_probe_complete_population_compiles() -> CompileFixtureRow {
 }
 
 test fn dc_probe_omitting_one_whole_module_refuses() -> CompileFixtureRow {
-  row_count(manifest_fixture([inline_fixture_module_at("dc/entry.dag", dc_entry_source())], "dc/entry.dag"), selector_all_blocking(), cmp_at_least(), 1)
+  row_count(manifest_fixture([inline_fixture_module_at("dc/entry.dag", dc_entry_source())], "dc/entry.dag"), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences())
 }
-
-// THE MINT IS UNREACHABLE FROM OUTSIDE THE LIVE FOLD, AND THIS ASKS CALL REACHABILITY RATHER THAN
-// EQUALITY. The defect this replaces was not a missing check: the pure half USED to mint a
-// tree-bound vector from three independently authored arguments, so a caller could pair a real
-// tree identity with fabricated members and be handed a vector. No comparison could have caught
-// that -- every field agreed with itself. What closes it is that no module outside the collector
-// has an admitted call path to a Step0SubjectVector at all, so the attempt is a program that does
-// not compile.
-//
-// The probe is a virtual module compiled by the real compiler against the real corpus (the census
-// builtin assembles its source set by following imports), so it imports the collector and calls
-// the sealed mint the way an outside author would. Its expected result is the admission refusal,
-// not a false Bool.
 
 data outside_caller_of_the_mint_source: String = "module probe_step0_mint_outside_caller\nimport gunbc.namespace_cut.namespace_step0_subject_collector { Step0SubjectVector, Step0SubjectMember, step0_mint_subject_vector }\nimport extdeps.git.object_store { GitObjectId }\nfn probe_forge(commit: GitObjectId, tree: GitObjectId, members: List<Step0SubjectMember>) -> Step0SubjectVector {\n  step0_mint_subject_vector(source_commit: commit, source_tree: tree, members: members)\n}\n"
 
-// THE GREEN CONTROL FOR THE SAME PROBE SHAPE, and it is what makes the red above attributable. An
-// outside module that imports this collector and calls a PUBLIC function of it compiles with no
-// admission refusal -- so the red arm is the SEAL firing, not the import failing, the module being
-// unreachable, or the census refusing to run.
 data outside_caller_of_a_public_fn_source: String = "module probe_step0_public_outside_caller\nimport gunbc.namespace_cut.namespace_step0_subject_collector { step0_subject_paths_at }\nimport std.types { List, String }\nfn probe_paths(blob: String) -> List<String> {\n  step0_subject_paths_at(paths_nul: blob)\n}\n"
 
 test fn an_outside_module_has_no_admitted_call_path_to_the_vector_mint() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(outside_caller_of_the_mint_source)), selector_classes(["ConstructorCallAdmissionRefused"], severity_either()), cmp_at_least(), 1)
+  row_count(single_module_fixture(inline_fixture_module(outside_caller_of_the_mint_source)), selector_classes(["ConstructorCallAdmissionRefused"], severity_either()), cmp_at_least(), 1, measure: measure_occurrences())
 }
 
 test fn an_outside_module_calling_a_public_collector_fn_is_not_refused() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(outside_caller_of_a_public_fn_source)), selector_classes(["ConstructorCallAdmissionRefused"], severity_either()), cmp_eq(), 0)
+  row_count(single_module_fixture(inline_fixture_module(outside_caller_of_a_public_fn_source)), selector_classes(["ConstructorCallAdmissionRefused"], severity_either()), cmp_eq(), 0, measure: measure_occurrences())
 }
 
-// A PATHNAME CONTAINING A TAB SURVIVES DECODING AND STAYS IN THE SUBJECT. `git ls-tree -z` leaves
-// pathnames unquoted, so such a record carries three tab-separated fields; a decoder that reads
-// field 1 as the path yields a truncated name that does not end in `.dag`, the selector drops it,
-// and the entry disappears with NO refusal -- the whole tree's identity paired with a smaller
-// SUCCESSFUL vector, which is the one state the refusal coproduct exists to make impossible. The
-// corpus has no such file today and that is not the boundary that decides: the RED is authorable
-// as a fixture, so the wall is owed.
 fn tabbed_path() -> String {
   concat("dag/a", concat("\u{9}", "b.dag"))
 }

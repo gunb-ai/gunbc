@@ -1,5 +1,6 @@
 module test.claim.auth.auth_record_store_wet_witness
 
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import std.types { Bool, String, NonEmptyStr, FilePath, List, Email }
 import std.optional { Present, Absent }
 import extdeps.shell
@@ -29,19 +30,6 @@ import gunbc.auth.profile_projection {
   profile_store_upsert_from_session, profile_store_read_all,
 }
 import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-
-// THE SEALED AUTH RECORD STORES OVER REAL FILES (gunbc.auth.session_store_root, gunbc.auth.login_transaction_store_root,
-// gunbc.auth.profile_store_root). Each store is minted the production way, from an instance whose root is a
-// throwaway directory, its directory created the way the instance directory row would create it.
-//
-// SEALED IN PLACE MEANS THE BYTES DID NOT MOVE. The three *_bytes_before_the_seal rows are the exact files the
-// stores wrote BEFORE they were sealed: each was written by the pre-seal code (head c24fbe2, the layout-taking
-// session_store_save / login_transaction_store_save / profile_store_upsert_from_session) for the fixture
-// records below, and copied here byte for byte (receipt in the change). Each claim plants that file, reads it
-// back through the sealed store, then writes the same record through a second sealed store over a fresh tree
-// (the stores write create-new, owner-only, so a write never replaces a file) and requires that file to be
-// byte-identical to the planted one. RED if the format moved, if the sealed read does not find what the old
-// code wrote, or if the store reads somewhere other than the declared directory.
 
 data session_bytes_before_the_seal: String = "{\"schema\": \"gunbc-auth-session/v1\", \"session_id\": \"sealreadback-session\", \"principal\": \"principal:google-oidc/accounts/seal-readback-subject\", \"authenticated_at\": \"2026-10-24T00:00:00Z\", \"expires_at\": \"2099-01-01T00:00:00Z\", \"auth_method\": \"google-oidc\", \"client\": \"tracker-web\", \"csrf\": \"sealreadback-csrf\", \"picture\": \"https://example.com/a.png\", \"name\": \"Ada Readback\", \"email\": \"ada@example.com\"}"
 
@@ -74,7 +62,7 @@ fn fixture_transaction() -> OidcLoginTransaction {
 }
 
 fn fixture_instance(directory: String) -> HostDashboardInstance {
-  isolated_dashboard_instance(deployment: deployment_id(name: "auth-record-store-fixture" as NonEmptyStr), instance_id: "auth-record-store-fixture", layout: srv1_host_layout(), root: directory as FilePath,
+  isolated_dashboard_instance(deployment: deployment_id(name: "auth-record-store-fixture" as NonEmptyStr), instance_id: "auth-record-store-fixture", stage: Dev, layout: srv1_host_layout(), root: directory as FilePath,
     serve_function: "unused", listen_port: 18747, source_anchor_ref: "refs/heads/fixture", actuation: DashboardObserveOnly, actuator_host: srv1_host_layout().host_identity)
 }
 
@@ -90,8 +78,6 @@ fn with_temp_dir(scenario: fn(String) -> ProcessExit) -> ProcessExit {
   }
 }
 
-// A claim's verdict carries the reason it failed. A store mint that refuses is its own failure, never folded
-// into the business answer under test (stern-ram-763, 2026-10-25).
 fn holds(ok: Bool, failing: String) -> ProcessExit {
   if ok { ExitSuccess } else { exit_failure(reason: failing) }
 }
@@ -111,8 +97,6 @@ fn file_is(path: String, bytes: String) -> Bool {
   let read = Filesystem.Read(path: path)
   read.success && read.content == bytes
 }
-
-// ── 1. records written before the seal read back, and are written again byte for byte ──────────
 
 fn session_rewritten_identically(dir: String) -> ProcessExit {
   let instance = fixture_instance(directory: dir)
@@ -240,12 +224,6 @@ test fn a_profile_written_before_the_seal_reads_back_and_rewrites_identically() 
   })
 }
 
-// ── 2. a request-supplied id that is not a store key never consults the store ───────────────────
-// The store is minted, then its directory is removed, so a store that WERE consulted would answer Unread (its
-// listing refused). Each traversal shape must still answer Unknown / not-a-store-key; the control is a lawful key
-// over the same store, which does answer Unread. RED if a traversal shape reaches the store. The mint itself
-// refusing is a separate failure: it never stands in for the Unread the control expects.
-
 data traversal_ids: List<String> = ["../x", "a/b", "/etc/passwd"]
 
 test fn a_traversal_session_id_is_unknown_and_its_delete_refuses_without_consulting_the_store() -> ProcessExit {
@@ -298,10 +276,6 @@ test fn a_traversal_state_is_unknown_and_its_consume_refuses_without_consulting_
   })
 }
 
-// ── 3. no directory, no store ─────────────────────────────────────────────────────────────────
-// The mint is the only route to a store and it lists the declared directory first: over an instance whose
-// directories were never created, each of the three refuses. This claim's subject IS the refusal, so it matches
-// the Unready arm itself. RED if a mint answers Ready over a directory that does not list.
 test fn every_auth_record_store_mint_refuses_a_directory_that_does_not_list() -> ProcessExit {
   with_temp_dir(scenario: fn(dir) {
     let instance = fixture_instance(directory: dir)

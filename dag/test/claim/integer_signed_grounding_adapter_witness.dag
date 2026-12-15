@@ -6,30 +6,11 @@ import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow, RunnerFixtureManifest, CensusSelector,
   inline_fixture_module_at, manifest_fixture,
   row_count, selector_all_blocking, selector_classes, severity_blocking,
-  cmp_eq, cmp_at_least,
+  cmp_eq, cmp_at_least, measure_occurrences,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE SIGNED GROUNDING ADAPTER, DRIVEN THROUGH COMPILATION (review of #14490). The production row in
-// gunbc.structural_realization_bindings declares a SIGNED view for std.integer Int. The seed's adapter
-// (v1.compiler.infer signed_grounded_carrier_state) reads the carrier declaration into its form and
-// asks std.literal_elaboration signed_view_reading. A declaration that is not a coproduct must REFUSE
-// there: "no constructors to fold" is not an answer to "does this implement the two constructors the
-// view names". The instrument is hermetic (gunbc.instruments.multi_module_compile_fixture: the supplied
-// manifest is the whole source vector), so a fixture std.integer stands in for the corpus one while the
-// compiled-in signed row still applies to it -- the real adapter, on the real compile seam.
-//
-// ON THE RUNNER ROUTE (layer 2, family B). The seed instrument path (compile_fixture over
-// compile_dag_multi_module_fixture) and the hand folds (fixture_blocking_rows / fixture_has_class) are
-// replaced by runner rows on the SAME hermetic host fold (manifest_fixture, every module rendered, the
-// caller's OWNED entry path) -- not single_module_fixture. The oracle read only the BLOCKING diagnostic
-// rows and their classes, so the port keeps exactly that: the clean arms are a zero AllBlocking census,
-// the refusal arms name the population ONCE via a Classes[InternalError] blocking selector. Restoring a
-// no-constructors bypass in the adapter turns the two refusal arms green-to-red.
-//
-// THE MEASURED REFUSAL POPULATION, HOMED ONCE. The grounding refusal is the seed's `kernel grounding:`
-// diagnostic, an InternalError blocking row. Both refusal arms assert against this one selector.
 fn grounding_selector() -> CensusSelector {
   selector_classes(classes: ["InternalError"], severity: severity_blocking())
 }
@@ -49,24 +30,22 @@ test data the_canonical_signed_coproduct_compiles_clean: CompileFixtureRow =
   row_count(
     fixture: compile_integer(integer_source: "module std.integer\n\nimport std.nat { Nat }\n\ntype Int = NonNegative { n: Nat } | Negative { pred: Nat }\n"),
     selector: selector_all_blocking(),
-    cmp: cmp_eq(), k: 0)
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 
 test data a_product_carrier_under_the_signed_row_refuses: CompileFixtureRow =
   row_count(
     fixture: compile_integer(integer_source: "module std.integer\n\nimport std.nat { Nat }\n\ntype Int {\n  n: Nat\n}\n"),
     selector: grounding_selector(),
-    cmp: cmp_at_least(), k: 1)
+    cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 
 test data an_opaque_carrier_under_the_signed_row_refuses: CompileFixtureRow =
   row_count(
     fixture: compile_integer(integer_source: "module std.integer\n\ntype Int\n"),
     selector: grounding_selector(),
-    cmp: cmp_at_least(), k: 1)
+    cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 
-// Arms named by the row but declared in the other order still compile clean: the adapter finds each
-// arm by the constructor the row names.
 test data the_coproduct_declared_in_the_other_order_compiles_clean: CompileFixtureRow =
   row_count(
     fixture: compile_integer(integer_source: "module std.integer\n\nimport std.nat { Nat }\n\ntype Int = Negative { pred: Nat } | NonNegative { n: Nat }\n"),
     selector: selector_all_blocking(),
-    cmp: cmp_eq(), k: 0)
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())

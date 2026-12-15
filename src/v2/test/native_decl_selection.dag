@@ -10,6 +10,7 @@ import v2.compiler.source_root_eval {
   native_infer_advisory_count_for,
   native_test_context_from_ingest,
   native_test_eval_one,
+  native_test_exec_one,
   native_test_infer_resolved,
   native_test_resolve_module,
   NativeTestPreparedModule,
@@ -20,8 +21,10 @@ import v2.compiler.native_test_vocabulary {
   NativeTestObservation,
   NativeTestPassed,
   NativeTestRefused,
+  NativeTestTyped,
   NativeTestStageEntry,
-  NativeTestStagePrepare
+  NativeTestStagePrepare,
+  NativeTestStageExecutionUnavailable
 }
 import v2.compiler.resolve { ResolvedTree }
 import v2.compiler.name_resolve { resolution_context }
@@ -31,29 +34,13 @@ import v2.test.claim.name_resolve.admission_fail_closed { fc_duplicate_roots }
 import v2.compiler.source_authority { DagSourceReadWitness }
 import v2.std.artifact { Artifact, SourceFile }
 import v2.std.cross_tree.import_model { DagTree }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_fatal_reason }
+import v2.std.diagnostic { Accepted, Outcome, Rejected, Some, diagnostics_fatal_reason }
 import std.algebra { fold_list, length }
 import v2.std.node { Symbol }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
 import v2.std.qualified_name { QualifiedName }
 import extdeps.communication.medium { Lossless, Medium }
 
-// Selection controls for the native driver's exact scope walk: a test identity names a top-level
-// declaration of the prepared module, so a same-named NESTED edge — the graft spine segment
-// v2.test.collision itself — must never be selected and evaluated under the requested identity.
-// The synthetic module declares no top-level collision; its only collision-named edge is the
-// spine segment. (An earlier revision also carried `type Probe { collision: Int }` and relied on
-// the graft silently dropping the record; since gunbc#11574 a record survives as a residual
-// shell and refuses in a closure without a parse-phase declaration index -- the standing
-// gunbc.recurring_failure_mode.type_decl_field_decl_block_not_named_at_graft -- so the
-// incidental field is gone rather than the fixture standing on a silent drop.)
-
-// The module also carries `data default_shade: Shade = Light`, which lowers to a nullary Arrow whose
-// body is a resolved declaration reference. Eval admits a module only if its whole tree is well
-// formed, so this row is the real-route control for v2.std.node DeclarationReferenceBody: with that
-// arm deleted the reference reads as a record construct, the module fails well_formed, and
-// real_test is refused eval_rejected_invalid_node instead of passing (the native lane canary,
-// 2026-09-26).
 data collision_module_source: String = "module v2.test.collision\n\nimport std.types { Bool }\n\ntype Shade = Light | Dark\n\ndata default_shade: Shade = Light\n\ntest fn real_test() -> Bool { true }\n"
 
 data collision_sibling_source: String = "module v2.test.collision_sibling\n\nimport std.types { Bool }\n\ntest fn shared_name() -> Bool { true }\n"
@@ -141,17 +128,6 @@ fn gnd_prepared() -> Optional<NativeTestPreparedModule> {
   }
 }
 
-// THE SHARE POINT. Every witness below needs the same prepared module, and the required floor
-// evaluates each witness in its own frame, so the ingest fold (tokenize/parse/normalize of both
-// sources) plus resolve was re-derived once per claim — the run's own cross-claim demand census
-// (required_floor_cross_claim_demand.tsv, main run 34542819448) ranked collision_prepared /
-// native_test_context_from_ingest as its top cross-claim producer, and every one of the four
-// claims was interrupted at the 500ms CPU ceiling before reaching a verdict. This nullary
-// producer is enrolled warm in v2.workflow.floor_pure_producer_share: the floor forces it once
-// during strict preparation, outside every per-claim budget, and each claim is handed the
-// resolved tree. The seam is the resolved stage because it is the deepest closure-free stage
-// (the InferredTree carries a PartialFunction), exactly as
-// v2.compiler.self_host.direct_rust_door_fixture shares; infer stays per claim.
 fn collision_resolved() -> Outcome<ResolvedTree> {
   match native_test_context_from_ingest(ingest: [collision_read(), collision_sibling_read()]) {
     Rejected { diagnostics: d } => Rejected { diagnostics: d }
@@ -164,12 +140,6 @@ fn collision_prepared() -> Optional<NativeTestPreparedModule> {
   match collision_resolved() {
     Rejected { diagnostics: _ } => optional_absent()
     Accepted { value: resolved, diagnostics: _ } =>
-      // The empty table is the TRUTHFUL argument here, not a placeholder: this fixture's resolved tree arrives
-      // through the shared warm seam `collision_resolved`, which is deliberately the deepest closure-free stage
-      // and does not carry the position table (v2.workflow.floor_pure_producer_share enrolls it that way). The
-      // witnesses below ask nothing of authored spans, so every detail's `authored` is Absent -- the census
-      // recorded no file for these occurrences, which is an answer and never a fabricated span
-      // (gunbc.design_ruling::dag_absence_is_one_meaning).
       match native_test_infer_resolved(
         module: collision_module(),
         resolved: resolved,
@@ -189,18 +159,6 @@ fn observation_is_entry_not_found(observation: NativeTestObservation) -> Bool {
         _ => false
       }
     _ => false
-  }
-}
-
-test fn the_requested_declaration_is_selected_and_evaluated() -> Bool {
-  match collision_prepared() {
-    Absent => false
-    Present { value: prepared } =>
-      let observation = native_test_eval_one(prepared: prepared, declaration: ^real_test)
-      match observation.verdict {
-        NativeTestPassed => true
-        _ => false
-      }
   }
 }
 
@@ -224,10 +182,33 @@ test fn an_absent_declaration_is_not_found() -> Bool {
   }
 }
 
-// Native `gunbc test` of this module is blocked at acquisition: gunbc.witness.v2_native_route
-// sits in dag/ and imports v2 (fail-fast first edge is now v2.std.node Symbol). These three
-// claims execute on the interpreted route (claim_batch --hermetic); the seed does not enforce
-// cross-tree.
+test fn the_requested_declaration_is_selected_and_typed() -> Bool {
+  match collision_prepared() {
+    Absent => false
+    Present { value: prepared } =>
+      match native_test_eval_one(prepared: prepared, declaration: ^real_test).verdict {
+        NativeTestTyped => true
+        _ => false
+      }
+  }
+}
+
+test fn the_execution_request_refuses_at_the_cut() -> Bool {
+  match collision_prepared() {
+    Absent => false
+    Present { value: prepared } =>
+      match native_test_exec_one(prepared: prepared, declaration: ^real_test).verdict {
+        NativeTestRefused { stage: stage, diagnostics: d } =>
+          match stage {
+            NativeTestStageExecutionUnavailable =>
+              diagnostics_fatal_reason(d: d) == ^native_test_verdict_owned_by_native_test_verdict_realization
+            _ => false
+          }
+        _ => false
+      }
+  }
+}
+
 test fn a_fully_derived_prepared_module_reports_zero_grounding_not_derived() -> Bool {
   match derived_prepared() {
     Absent => false
@@ -261,8 +242,6 @@ test fn a_sibling_modules_declaration_is_not_selected() -> Bool {
 }
 
 
-// This witness prices refusal routing, so begin at the normalized-root boundary.
-// Re-tokenizing and parsing source with the full language model is unrelated work here.
 test fn shared_root_validation_refusal_stays_at_prepare_for_each_identity() -> Bool {
   match fc_duplicate_roots() {
     Rejected { diagnostics: _ } => false

@@ -1,29 +1,5 @@
 module test.claim.live_deploy.deploy_pair_delivery_activates_delivered_pair_witness
 
-// CLAIM WITNESS for deploy-pair-delivery-activates-delivered-pair (A2), the second half of pair delivery: a
-// DELIVERED pair becomes the LIVE service. The pure model lives in gunbc.live_deploy.release_pair_activation and
-// the one selection authority in gunbc.live_deploy.release_pair_delivery; this witness executes claims against
-// those folds only. Every observation the decisions consume (selector reading, staging reading, receipt read,
-// member read, executable verification, invocation readings) is MINTED THROUGH THE PRODUCTION FOLDS over raw
-// observations (FilesystemEntryLookup, ProcessOutcome, MergeBaseOutcome) — the witness never hand-mints a
-// decision's input type, because a hand-minted input is a second authority over what the decision saw.
-//
-// Group 1 — the selector and its staging sibling are OBSERVED, typed: an observed target, an established absence
-//   (only from a lookup that positively reports no entry), and a refused observation are three different facts, and
-//   a refusal authorizes nothing that absence would (side chat P1, first pass).
-// Group 2 — publication precedence consumes the Git ANCESTRY judgment as supplied typed evidence, and the
-//   reconcile decision about a forward move carries the INCOMING release (side chat P1-a, second pass).
-// Group 3 — the composed chain: reconcile -> admitted publication decision -> switch (A -> B publication composes
-//   through the actual decisions), and a recovery table that distinguishes every interruption state on its own
-//   observations, publishes nothing it has not verified, and consumes the expected digest (side chat P1-a/P1-c).
-// Group 4 — the invocation: candidate selection admits the ORIGINAL receipt observation at the strict boundary
-//   under BASE-ROOT-RELATIVE locus admission (side chat P1-b/P2-a); startup admission verifies the executable;
-//   the activation mint correlates every reading to ONE invocation identity (side chat P2-b) and the verdict
-//   credits exe, cwd, digest AND the reported revision of that same invocation.
-// Group 5 — homing: placement and invocation derive member paths through the SAME authority, the launch plan is
-//   one projection of the selection, the read commands name the delivery-owned paths, and receipt admission is
-//   stronger than presence.
-
 import std.types { String, NonEmptyStr, Bool, CommitSha }
 import std.optional { Present, Absent }
 import gunbc.live_deploy.release_locus {
@@ -145,8 +121,6 @@ import gunbc.live_deploy.release_pair_activation {
   release_pair_executable_unverified,
 }
 
-// ---------------------------------------------------------------- the cast of characters
-
 fn lab_base_root() -> String { "/srv/gunbc-lab" }
 
 fn head_a_hex() -> String { "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
@@ -190,8 +164,6 @@ fn receipt_path_b() -> String {
   )
 }
 
-// ---------------------------------------------------------------- raw observation minting (shared authorities)
-
 fn present(path: String) -> FilesystemEntryLookup { FilesystemEntryPresentByLookup { path: path } }
 fn absent(path: String) -> FilesystemEntryLookup {
   FilesystemEntryAbsentByLookup { path: path, cause: "the listing positively reported no entry" as NonEmptyStr }
@@ -207,8 +179,6 @@ fn link_missing() -> ProcessOutcome { ProcessOutputAbsent }
 fn digest_printed(hex: String) -> ProcessOutcome { ProcessOutputPresent { text: concat(hex, "  gunbc\n") } }
 fn digest_refused() -> ProcessOutcome { ProcessRefused { exit_code: 1, stderr: "sha256sum: refused" as NonEmptyStr } }
 
-// ---------------------------------------------------------------- the selector, observed
-
 fn sel_names(target: String) -> PairSelectorObservation {
   release_pair_selector_observation(presence: present(selector_path()), link_read: link_printed(target))
 }
@@ -216,7 +186,6 @@ fn sel_established_absent() -> PairSelectorObservation {
   release_pair_selector_observation(presence: absent(selector_path()), link_read: link_missing())
 }
 fn sel_hard_link() -> PairSelectorObservation {
-  // The regular-file specimen: the lookup says the entry IS there, and readlink REFUSES — a refusal, never an absence.
   release_pair_selector_observation(presence: present(selector_path()), link_read: link_refused())
 }
 fn sel_unobservable_entry() -> PairSelectorObservation {
@@ -236,8 +205,6 @@ fn staging_unobservable() -> PairStagingLinkObservation {
   release_pair_staging_link_observation(presence: unobservable(staging_path()), link_read: link_missing())
 }
 
-// ---------------------------------------------------------------- the receipt, read RAW and admitted STRICTLY
-
 fn receipt_text(revision: String, digest: String) -> String {
   concat("candidate_revision=", concat(revision, concat("\ninstalled_digest=", digest)))
 }
@@ -249,7 +216,6 @@ fn receipt_with_digest_c() -> ProcessOutcome {
   ProcessOutputPresent { text: receipt_text(head_b_hex(), digest_c_hex()) }
 }
 fn receipt_foreign_b_in_a() -> ProcessOutcome {
-  // B's valid receipt, planted inside A's locus: the fold must catch the contradiction against the locus name.
   ProcessOutputPresent { text: receipt_text(head_b_hex(), digest_b_hex()) }
 }
 fn receipt_duplicate_revision() -> ProcessOutcome {
@@ -328,8 +294,6 @@ fn receipt_duplicate_obs() -> PairReceiptObservation {
     expected_digest: digest_b_hex() as NonEmptyStr
   )
 }
-// Matching on the pair's OWN revision but a foreign digest, observed under that foreign digest's own expectation:
-// the resume fold must still refuse it, because resume consumes expected_digest itself.
 fn receipt_matching_under_wrong_expectation() -> PairReceiptObservation {
   release_pair_receipt_observation(
     presence: present(receipt_path_b()),
@@ -338,8 +302,6 @@ fn receipt_matching_under_wrong_expectation() -> PairReceiptObservation {
     expected_digest: digest_c_hex() as NonEmptyStr
   )
 }
-
-// ---------------------------------------------------------------- the stable member, observed
 
 fn member_verified_obs() -> PairStableMemberObservation {
   release_pair_stable_member_observation(
@@ -382,9 +344,6 @@ fn member_foreign_path_obs() -> PairStableMemberObservation {
   )
 }
 
-// A member VERIFIED UNDER ANOTHER SELECTION: the observation fold was pointed at that other selection's own
-// expected path, so it legitimately mints MemberVerified — right digest, another selection's executable path.
-// The recovery consumer must still refuse to reuse it for THIS release's stable member.
 fn member_verified_foreign_selection_obs() -> PairStableMemberObservation {
   release_pair_stable_member_observation(
     presence: present(concat(locus_a(), "/gunbc")),
@@ -393,8 +352,6 @@ fn member_verified_foreign_selection_obs() -> PairStableMemberObservation {
     expected: digest_b_hex() as NonEmptyStr
   )
 }
-
-// ---------------------------------------------------------------- the composed chain: reconcile -> decision -> switch
 
 fn merge_base_a() -> MergeBaseOutcome { MergeBaseReported { base_hex: head_a_hex() } }
 
@@ -452,8 +409,6 @@ fn decision_stale() -> PairPublicationDecision {
   )
 }
 
-// ---------------------------------------------------------------- candidate, admission, invocation
-
 fn candidate_b() -> PairCandidateSelection {
   release_pair_candidate_selection(
     base_root: lab_base_root(),
@@ -489,7 +444,6 @@ fn opt_revision_reading(invocation: String, reported: Optional<String>) -> Optio
   }
 }
 
-// All readings below are taken under ONE invocation identity; the mint is where that correlation is established.
 fn observing(
   invocation: String,
   pid: Nat,
@@ -556,9 +510,6 @@ fn is_switch_refused_containing(switch: PairSelectorSwitch, needle: String) -> B
   }
 }
 
-// ================================================================ group 1 — the selector and its staging sibling
-
-// An observed target is observed as a target, with the target retained verbatim.
 test fn witness_selector_target_is_observed_as_a_named_locus() -> Bool {
   match sel_names(selection_b().locus) {
     SelectorNamesTarget { target: target } => target == selection_b().locus
@@ -567,7 +518,6 @@ test fn witness_selector_target_is_observed_as_a_named_locus() -> Bool {
   }
 }
 
-// Established absence comes from a lookup that positively reports no entry — and is typed apart from a refusal.
 test fn witness_established_absence_is_observed_as_absence() -> Bool {
   match sel_established_absent() {
     SelectorEstablishedAbsent { path: path } => path == selector_path()
@@ -576,8 +526,6 @@ test fn witness_established_absence_is_observed_as_absence() -> Bool {
   }
 }
 
-// THE P1 SPECIMEN. A selector that is a regular file (lookup present, readlink refused) is UNREADABLE, never
-// "absent": the verdict must not credit the absence case for the specimen its name promises.
 test fn witness_hard_link_selector_target_is_unreadable_never_absent() -> Bool {
   match sel_hard_link() {
     SelectorUnreadable { cause: _ } => true
@@ -586,7 +534,6 @@ test fn witness_hard_link_selector_target_is_unreadable_never_absent() -> Bool {
   }
 }
 
-// An entry the host will not let us look at is a refusal, not an absence.
 test fn witness_unobservable_entry_is_refusal_not_absence() -> Bool {
   match sel_unobservable_entry() {
     SelectorUnreadable { cause: cause } => (cause as String).contains(needle: "could not be observed")
@@ -595,7 +542,6 @@ test fn witness_unobservable_entry_is_refusal_not_absence() -> Bool {
   }
 }
 
-// An empty link output names no locus: unreadable, not a targetless success.
 test fn witness_empty_link_output_is_unreadable() -> Bool {
   match sel_empty_output() {
     SelectorUnreadable { cause: _ } => true
@@ -603,7 +549,6 @@ test fn witness_empty_link_output_is_unreadable() -> Bool {
   }
 }
 
-// The staging sibling keeps the same three-way honesty, and the three outcomes are pairwise distinct.
 test fn witness_staging_absence_foreignness_and_refusal_are_distinguished() -> Bool {
   let a = staging_established_absent()
   let n = staging_names(selection_b().locus)
@@ -622,7 +567,6 @@ test fn witness_staging_absence_foreignness_and_refusal_are_distinguished() -> B
   }
 }
 
-// The read command names the delivery-owned selector path — one path authority, not a re-derived string.
 test fn witness_selector_read_command_names_the_owned_selector_path() -> Bool {
   let cmd = release_pair_selector_read_command(base_root: lab_base_root())
   cmd.program == readlink_program()
@@ -631,8 +575,6 @@ test fn witness_selector_read_command_names_the_owned_selector_path() -> Bool {
          Absent => false
        }
 }
-
-// ================================================================ group 2 — precedence over Git ancestry, reconcile
 
 test fn witness_precedence_same_revision_is_repetition() -> Bool {
   match release_pair_selection_precedence(
@@ -645,7 +587,6 @@ test fn witness_precedence_same_revision_is_repetition() -> Bool {
   }
 }
 
-// The current revision IS the merge base: the incoming pair descends from it. Forward publication.
 test fn witness_proven_descendant_publishes_forward() -> Bool {
   match release_pair_selection_precedence(
     incoming: head_c(),
@@ -657,7 +598,6 @@ test fn witness_proven_descendant_publishes_forward() -> Bool {
   }
 }
 
-// The incoming revision is the merge base: the delivered pair is an ancestor of what is selected. Stale.
 test fn witness_proven_ancestor_is_stale() -> Bool {
   match release_pair_selection_precedence(
     incoming: head_a(),
@@ -669,7 +609,6 @@ test fn witness_proven_ancestor_is_stale() -> Bool {
   }
 }
 
-// TWO SIBLINGS UNDER A COMMON MERGE are neither ancestors: a shared merge base that is neither side is divergence.
 test fn witness_siblings_under_a_merge_are_unrelated() -> Bool {
   match release_pair_selection_precedence(
     incoming: head_c(),
@@ -692,7 +631,6 @@ test fn witness_no_common_ancestor_is_unrelated() -> Bool {
   }
 }
 
-// A refused merge-base is UNOBSERVED ordering — never defaulted to forward or to stale.
 test fn witness_refused_merge_base_is_unobserved_never_defaulted() -> Bool {
   match release_pair_selection_precedence(
     incoming: head_c(),
@@ -704,7 +642,6 @@ test fn witness_refused_merge_base_is_unobserved_never_defaulted() -> Bool {
   }
 }
 
-// Reconcile with the selector established absent: first publication of the INCOMING locus, no ordering required.
 test fn witness_reconcile_absent_selector_publishes_first() -> Bool {
   match reconcile_first_publication() {
     ReconcilePublishThenRestart { locus: l, base_root: b, judged_against: j } =>
@@ -717,8 +654,6 @@ test fn witness_reconcile_absent_selector_publishes_first() -> Bool {
   }
 }
 
-// THE P1-A FIX AT THE RECONCILE ITSELF: the forward decision publishes the INCOMING release, not the observed
-// current. Returning A's locus here would make A -> B publication uncomposable ("publish A to stay on A").
 test fn witness_reconcile_forward_publishes_the_incoming_locus() -> Bool {
   match reconcile_a_to_b() {
     ReconcilePublishThenRestart { locus: l, base_root: b, judged_against: j } =>
@@ -731,8 +666,6 @@ test fn witness_reconcile_forward_publishes_the_incoming_locus() -> Bool {
   }
 }
 
-// Reconcile with a REFUSED selector observation refuses outright: an unobservable selector authorizes neither
-// publication nor restart.
 test fn witness_reconcile_refused_selector_refuses() -> Bool {
   match release_pair_reconcile_before_restart(
     base_root: lab_base_root(),
@@ -746,7 +679,6 @@ test fn witness_reconcile_refused_selector_refuses() -> Bool {
   }
 }
 
-// Reconcile when the selector names the delivered pair itself: restart only — no new filesystem effect.
 test fn witness_reconcile_selected_pair_restarts_only() -> Bool {
   match release_pair_reconcile_before_restart(
     base_root: lab_base_root(),
@@ -760,8 +692,6 @@ test fn witness_reconcile_selected_pair_restarts_only() -> Bool {
   }
 }
 
-// Reconcile over a selector naming an UNRELATED locus: no launch is authorized (retraction or re-delivery is the
-// operator's authority, not this fold's).
 test fn witness_reconcile_unrelated_selection_refuses_launch() -> Bool {
   match release_pair_reconcile_before_restart(
     base_root: lab_base_root(),
@@ -775,12 +705,6 @@ test fn witness_reconcile_unrelated_selection_refuses_launch() -> Bool {
   }
 }
 
-// ================================================================ group 3 — composed publication and recovery
-
-// THE COMPOSITION CONTROL (side chat P1-a). The ordinary successful A -> B publication runs through the ACTUAL
-// composed decisions: reconcile decides the forward move (carrying the incoming locus and the observed current),
-// the publication decision is minted from it, and the switch — consuming that decision instead of re-deriving its
-// own verdict — renames the staged current.next into current.
 test fn witness_forward_publication_composes_A_to_B() -> Bool {
   let decision = decision_a_to_b()
   match decision {
@@ -804,7 +728,6 @@ test fn witness_forward_publication_composes_A_to_B() -> Bool {
   }
 }
 
-// First publication composes too: no current, staged sibling names the incoming release, the rename is authorized.
 test fn witness_first_publication_composes() -> Bool {
   let decision = decision_first_publication()
   match decision {
@@ -828,8 +751,6 @@ test fn witness_first_publication_composes() -> Bool {
   }
 }
 
-// THE SWITCH CONSUMES THE DECISION IT CARRIES (side chat P1-a): a switch under a repetition or stale decision
-// refuses — there is no path from a restart-only or refused reconcile to an authorized rename.
 test fn witness_switch_requires_an_authorized_publication() -> Bool {
   match release_pair_selector_switch(
     base_root: lab_base_root(),
@@ -849,8 +770,6 @@ test fn witness_switch_requires_an_authorized_publication() -> Bool {
   }
 }
 
-// THE SWITCH IS THE RENAME: with nothing staged, even an authorized publication refuses — placement must stage
-// current.next first; the switch never invents the staged copy it renames.
 test fn witness_switch_refuses_unstaged_selection() -> Bool {
   match release_pair_selector_switch(
     base_root: lab_base_root(),
@@ -863,7 +782,6 @@ test fn witness_switch_refuses_unstaged_selection() -> Bool {
   }
 }
 
-// The staging slot names ANOTHER release's staged copy: refuse before anything is overwritten.
 test fn witness_switch_refuses_foreign_staging() -> Bool {
   is_switch_refused(release_pair_selector_switch(
     base_root: lab_base_root(),
@@ -873,7 +791,6 @@ test fn witness_switch_refuses_foreign_staging() -> Bool {
   ))
 }
 
-// The staging slot could not be observed at all: refuse — nothing is overwritten "over an unknown".
 test fn witness_switch_refuses_an_unobservable_staging_sibling() -> Bool {
   is_switch_refused(release_pair_selector_switch(
     base_root: lab_base_root(),
@@ -883,7 +800,6 @@ test fn witness_switch_refuses_an_unobservable_staging_sibling() -> Bool {
   ))
 }
 
-// A REFUSED selector observation authorizes no publication even under an authorized decision.
 test fn witness_refused_selector_authorizes_no_publication() -> Bool {
   is_switch_refused(release_pair_selector_switch(
     base_root: lab_base_root(),
@@ -893,8 +809,6 @@ test fn witness_refused_selector_authorizes_no_publication() -> Bool {
   ))
 }
 
-// A switch replaces ONLY its own selection: when the live selector already names this release there is nothing
-// to replace, and the fold refuses rather than crediting a publication that did not happen.
 test fn witness_switch_refuses_to_republish_an_already_published_selector() -> Bool {
   match release_pair_selector_switch(
     base_root: lab_base_root(),
@@ -907,8 +821,6 @@ test fn witness_switch_refuses_to_republish_an_already_published_selector() -> B
   }
 }
 
-// The selector MOVED between the judgment and the rename: the decision was made about a different world, and the
-// switch refuses rather than displacing a pointer nobody authorized it to touch.
 test fn witness_switch_refuses_a_foreign_target() -> Bool {
   match release_pair_selector_switch(
     base_root: lab_base_root(),
@@ -921,9 +833,6 @@ test fn witness_switch_refuses_a_foreign_target() -> Bool {
   }
 }
 
-// THE AUTHORIZATION FOLLOWS ITS SUBJECT (side chat P1-a): a publication judged against a NAMED CURRENT may only
-// be spent while the selector still names that current. Consumed with the selector now ESTABLISHED ABSENT, it
-// refuses — absence matches only absence; the world the decision was made about no longer exists.
 test fn witness_authorization_premised_on_a_current_refuses_an_absent_selector() -> Bool {
   is_switch_refused_containing(
     release_pair_selector_switch(
@@ -936,9 +845,6 @@ test fn witness_authorization_premised_on_a_current_refuses_an_absent_selector()
   )
 }
 
-// The dual: a FIRST PUBLICATION judged against an ESTABLISHED ABSENCE may only be spent against a selector still
-// established absent. Consumed with a selector now naming some pointer, it refuses — the adapter cannot supply a
-// different selector state than the one the judgment observed.
 test fn witness_authorization_premised_on_absence_refuses_a_named_selector() -> Bool {
   is_switch_refused_containing(
     release_pair_selector_switch(
@@ -951,8 +857,6 @@ test fn witness_authorization_premised_on_absence_refuses_a_named_selector() -> 
   )
 }
 
-// THE DECISION TRAVELS WITH ITS BASE ROOT: an authorization minted against one deployment's paths refuses when
-// consumed under another deployment's base root, even with every observation otherwise fitting the composition.
 test fn witness_decision_bound_to_another_base_root_refuses() -> Bool {
   is_switch_refused_containing(
     release_pair_selector_switch(
@@ -965,8 +869,6 @@ test fn witness_decision_bound_to_another_base_root_refuses() -> Bool {
   )
 }
 
-// Resume, fully published AND already selected: restart only — no redundant publication. The restart-only arm
-// now CONSUMES the receipt and member observations (both must be complete for the incoming pair).
 test fn witness_resume_published_restarts_only() -> Bool {
   match release_pair_publication_resume(
     base_root: lab_base_root(),
@@ -982,7 +884,6 @@ test fn witness_resume_published_restarts_only() -> Bool {
   }
 }
 
-// Resume interrupted after the receipt but before the stable member: complete placement (materialize the member).
 test fn witness_resume_missing_member_materializes() -> Bool {
   match release_pair_publication_resume(
     base_root: lab_base_root(),
@@ -998,8 +899,6 @@ test fn witness_resume_missing_member_materializes() -> Bool {
   }
 }
 
-// THE P1-c FIX, FIRST ARM: an interrupted placement (receipt established absent) is COMPLETED, and completion
-// precedes any publication — the old fold published without ever consulting receipt or member.
 test fn witness_resume_receipt_absent_completes_placement() -> Bool {
   match release_pair_publication_resume(
     base_root: lab_base_root(),
@@ -1015,9 +914,6 @@ test fn witness_resume_receipt_absent_completes_placement() -> Bool {
   }
 }
 
-// THE P1-c FIX, PUBLISH ARM: a COMPLETE pair (receipt matching AND member verified) with the selector not yet
-// published is exactly what may be published — and the ordinary crash between the staged link and the rename
-// (own staging sibling prepared, selector not yet moved) RESUMES THE RENAME instead of refusing.
 test fn witness_resume_publishes_complete_pair_and_resumes_own_staging_rename() -> Bool {
   match release_pair_publication_resume(
     base_root: lab_base_root(),
@@ -1045,9 +941,6 @@ test fn witness_resume_publishes_complete_pair_and_resumes_own_staging_rename() 
        }
 }
 
-// THE P1-c MEMBER-PATH OBLIGATION (side chat): recovery admission requires the verified member to BE THIS
-// SELECTION'S EXECUTABLE. A member verified under another selection's paths, digest agreeing, is refused — it may
-// not be reused to credit this release's placement, not even for the restart-only arm.
 test fn witness_resume_refuses_a_member_verified_under_another_selection() -> Bool {
   is_refused_containing(
     release_pair_publication_resume(
@@ -1063,8 +956,6 @@ test fn witness_resume_refuses_a_member_verified_under_another_selection() -> Bo
   )
 }
 
-// Absent receipt and a member verified under ANOTHER selection: not a repairable absence — the placed member
-// disagrees with this selection's expected executable, so recovery refuses instead of completing over it.
 test fn witness_resume_absent_receipt_refuses_a_member_from_another_selection() -> Bool {
   is_refused_containing(
     release_pair_publication_resume(
@@ -1080,8 +971,6 @@ test fn witness_resume_absent_receipt_refuses_a_member_from_another_selection() 
   )
 }
 
-// Completion repairs ESTABLISHED ABSENCE, never a DISAGREEMENT: with the receipt established absent but the
-// stable member present and disagreeing, resume refuses instead of "completing placement" over a foreign member.
 test fn witness_resume_absent_receipt_refuses_a_disagreeing_member() -> Bool {
   is_refused_containing(
     release_pair_publication_resume(
@@ -1097,8 +986,6 @@ test fn witness_resume_absent_receipt_refuses_a_disagreeing_member() -> Bool {
   )
 }
 
-// The ordinary interrupted placement: receipt AND member both established absent — completion is authorized,
-// because completion repairs established absence and nothing disagrees.
 test fn witness_resume_absent_receipt_with_absent_member_completes_placement() -> Bool {
   match release_pair_publication_resume(
     base_root: lab_base_root(),
@@ -1114,8 +1001,6 @@ test fn witness_resume_absent_receipt_with_absent_member_completes_placement() -
   }
 }
 
-// Foreign staged sibling and unreadable staging refuse even for a complete pair: nothing of another release's is
-// overwritten, nothing is switched over an unknown.
 test fn witness_resume_refuses_foreign_and_unreadable_staging() -> Bool {
   is_refused_containing(
     release_pair_publication_resume(
@@ -1143,9 +1028,6 @@ test fn witness_resume_refuses_foreign_and_unreadable_staging() -> Bool {
     )
 }
 
-// The receipt interruption states are distinguished on their own evidence: absent completes placement;
-// UNREADABLE, DISAGREEING and MALFORMED each refuse with their own cause — one Boolean could not tell these
-// apart, and the recovery actions differ.
 test fn witness_resume_receipt_states_are_distinguished() -> Bool {
   let unreadable_case = release_pair_publication_resume(
     base_root: lab_base_root(),
@@ -1189,9 +1071,6 @@ test fn witness_resume_receipt_states_are_distinguished() -> Bool {
     && is_refused_containing(malformed_case, "malformed")
 }
 
-// A duplicate contradicting receipt is DISAGREEMENT at the strict boundary even for recovery: the observation
-// consumes the ORIGINAL read, so the first-matching-line reader cannot launder the contradiction (side chat P2-a,
-// on the recovery path too).
 test fn witness_resume_duplicate_receipt_refuses_via_original_observation() -> Bool {
   match receipt_duplicate_obs() {
     ReceiptDisagrees { cause: cause } => (cause as String).contains(needle: "malformed")
@@ -1211,8 +1090,6 @@ test fn witness_resume_duplicate_receipt_refuses_via_original_observation() -> B
   }
 }
 
-// A member that exists but disagrees (digest OR path), or cannot be verified, blocks the restart: nothing
-// unverified is skipped because it "would probably have been written last".
 test fn witness_resume_unverified_member_blocks_restart() -> Bool {
   is_refused_containing(
     release_pair_publication_resume(
@@ -1252,9 +1129,6 @@ test fn witness_resume_unverified_member_blocks_restart() -> Bool {
     )
 }
 
-// THE RESUME CONSUMES expected_digest ITSELF: a receipt that MATCHED under a different expectation (its own
-// foreign digest) is refused when it is not the digest this resume expects — matching is relative to the caller's
-// admitted digest, not an absolute blessing.
 test fn witness_resume_consumes_the_expected_digest() -> Bool {
   is_refused_containing(
     release_pair_publication_resume(
@@ -1270,14 +1144,6 @@ test fn witness_resume_consumes_the_expected_digest() -> Bool {
   )
 }
 
-// A resume must not switch the selector when it names a DIFFERENT locus: that is the reconcile decision, gated by
-// the ancestry judgment — the resume itself refuses.
-// THE VERIFIED-COMPLETE / FOREIGN-SELECTOR STATE IS DISCLAIMED, NOT PUBLISHED (round-5 P1-a ruling): the
-// resume table neither refuses nor publishes when the pair is complete and the selector names another locus —
-// moving the selector is the RECONCILE's decision, minted only from the ancestry judgment. The refusal of a
-// publication without an authorized carrier is pinned where the carrier is consumed (the switch controls
-// witness_exec_authorized_A_B_refuses_when_selector_names_C and witness_exec_unauthorized_decision_buys_no_switch
-// in the activation-exec witness); this claim pins the table's DISCLAIMER, so it can never silently publish C away.
 test fn witness_resume_over_another_selection_hands_off_to_reconcile() -> Bool {
   match release_pair_publication_resume(
     base_root: lab_base_root(),
@@ -1294,16 +1160,11 @@ test fn witness_resume_over_another_selection_hands_off_to_reconcile() -> Bool {
   }
 }
 
-// ================================================================ group 4 — candidate, admission, invocation
-
-// No selector, no candidate: both the established absence and the refusal refuse candidate selection.
 test fn witness_candidate_requires_an_observed_selector() -> Bool {
   is_candidate_refused(release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_established_absent(), receipt_read: receipt_matching()))
     && is_candidate_refused(release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_hard_link(), receipt_read: receipt_matching()))
 }
 
-// THE DECISIVE SPECIMEN: A's executable with B's receipt and sources. The receipt the candidate reads lives AT THE
-// CAPTURED LOCUS; a receipt whose revision contradicts the locus directory it sits in admits nothing.
 test fn witness_a_locus_with_bs_receipt_refuses() -> Bool {
   match release_pair_candidate_selection(
     base_root: lab_base_root(),
@@ -1315,10 +1176,6 @@ test fn witness_a_locus_with_bs_receipt_refuses() -> Bool {
   }
 }
 
-// THE P1-b CONTROL: a selector written by ANOTHER deployment — /srv/another-deployment/releases/<B> naming a head
-// this deployment was delivered — admits NOTHING. Locus admission is base-root-relative: it recomputes the locus
-// from the base root and refuses any target that is not it, and the candidate never reconstructs a local
-// selection from a foreign selector's revision.
 test fn witness_foreign_root_selector_admits_nothing() -> Bool {
   let foreign = concat("/srv/another-deployment/releases/", head_b_hex())
   match release_pair_locus_admission(base_root: lab_base_root(), path: foreign as NonEmptyStr) {
@@ -1333,8 +1190,6 @@ test fn witness_foreign_root_selector_admits_nothing() -> Bool {
   }
 }
 
-// THE P2-a CONTROL, ON THE CANDIDATE PATH: the candidate admits the ORIGINAL receipt observation, so duplicate
-// contradicting keys reach the strict parser and refuse — on both keys — while the clean receipt selects.
 test fn witness_duplicate_conflicting_receipt_refuses_at_the_candidate() -> Bool {
   is_candidate_refused(release_pair_candidate_selection(
     base_root: lab_base_root(),
@@ -1356,15 +1211,12 @@ test fn witness_duplicate_conflicting_receipt_refuses_at_the_candidate() -> Bool
        }
 }
 
-// A malformed or unreadable receipt at the captured locus admits no candidate (and, below, no launch revision —
-// never a frozen fallback).
 test fn witness_malformed_or_unreadable_receipt_admits_no_candidate() -> Bool {
   is_candidate_refused(release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_malformed()))
     && is_candidate_refused(release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_unreadable()))
     && is_candidate_refused(release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_no_output()))
 }
 
-// Startup admission binds exe, roots and revision from ONE selection — and only against a verified executable.
 test fn witness_startup_binds_exe_roots_and_revision_from_one_selection() -> Bool {
   match admitted_b() {
     StartupAdmissionBound { plan: plan, revision: revision } =>
@@ -1376,7 +1228,6 @@ test fn witness_startup_binds_exe_roots_and_revision_from_one_selection() -> Boo
   }
 }
 
-// An UNVERIFIED executable never earns a bound start: the bound state is minted only by verification.
 test fn witness_unverified_executable_never_bounds_a_start() -> Bool {
   match release_pair_startup_admission(
     candidate: candidate_b(),
@@ -1387,8 +1238,6 @@ test fn witness_unverified_executable_never_bounds_a_start() -> Bool {
   }
 }
 
-// A digest MISMATCH (whether against the expected or against the admitted receipt) refuses: the executable that
-// starts is the executable the receipt admitted, established before launch.
 test fn witness_executable_must_be_the_admitted_member() -> Bool {
   is_admission_refused(release_pair_startup_admission(
       candidate: candidate_b(),
@@ -1400,8 +1249,6 @@ test fn witness_executable_must_be_the_admitted_member() -> Bool {
     ))
 }
 
-// A fully B invocation — exe, cwd, digest and reported revision all B, all read under ONE invocation — is
-// credited with B's revision.
 test fn witness_coherent_b_invocation_is_credited() -> Bool {
   match observing("service-start-4321", 4321, selection_b().executable, selection_b().source_root,
                   Present { value: digest_b_hex() as NonEmptyStr }, Present { value: head_b_hex() }) {
@@ -1414,7 +1261,6 @@ test fn witness_coherent_b_invocation_is_credited() -> Bool {
   }
 }
 
-// A's executable under B's everything else: refused — a mixed invocation is not activation.
 test fn witness_running_a_is_refused_while_the_selection_is_b() -> Bool {
   match observing("service-start-4321", 4321, concat(locus_a(), "/gunbc"), selection_b().source_root,
                   Present { value: digest_b_hex() as NonEmptyStr }, Present { value: head_b_hex() }) {
@@ -1427,8 +1273,6 @@ test fn witness_running_a_is_refused_while_the_selection_is_b() -> Bool {
   }
 }
 
-// THE CORRELATION SPECIMEN: exe, cwd and digest ALL agree with B, but the invocation REPORTS A. The revision the
-// process actually answers is part of the one invocation; agreement on paths alone credits nothing.
 test fn witness_paths_agree_but_reports_a_credits_nothing() -> Bool {
   match observing("service-start-4321", 4321, selection_b().executable, selection_b().source_root,
                   Present { value: digest_b_hex() as NonEmptyStr }, Present { value: head_a_hex() }) {
@@ -1442,9 +1286,6 @@ test fn witness_paths_agree_but_reports_a_credits_nothing() -> Bool {
   }
 }
 
-// No reported revision observed at all, with EVERY SUBJECT READING AGREEING: awaiting readiness — never
-// credited by default, and (round-6 P1-3) never a restart either: the same admitted invocation is still
-// starting; the fold separates it from a genuinely undetermined subject reading.
 test fn witness_unreported_revision_awaits_readiness_not_credited() -> Bool {
   match observing("service-start-4321", 4321, selection_b().executable, selection_b().source_root,
                   Present { value: digest_b_hex() as NonEmptyStr }, Absent) {
@@ -1459,15 +1300,11 @@ test fn witness_unreported_revision_awaits_readiness_not_credited() -> Bool {
   }
 }
 
-// THE P2-b CONTROL, FIRST ARM: an invocation identity that was never established (empty) mints NOTHING — the
-// reading itself refuses to carry a blank identity, so no label, not even an empty one, reaches the verdict.
 test fn witness_observations_need_one_invocation_identity() -> Bool {
   is_mint_refused(observing("", 4321, selection_b().executable, selection_b().source_root,
                             Present { value: digest_b_hex() as NonEmptyStr }, Present { value: head_b_hex() }))
 }
 
-// THE P2-b CONTROL, DECISIVE ARM: readings assembled ACROSS DIFFERENT SERVICE STARTS refuse the mint — the
-// correlation is established from the identity each reading carries, not asserted by one beside field.
 test fn witness_cross_invocation_readings_refuse_the_mint() -> Bool {
   match release_pair_process_observation(
     pid: 4321,
@@ -1489,7 +1326,6 @@ test fn witness_cross_invocation_readings_refuse_the_mint() -> Bool {
   }
 }
 
-// The digest read back disagrees with the admitted digest: refused (identity of the executing image is checked).
 test fn witness_disagreeing_executing_image_is_refused() -> Bool {
   match observing("service-start-4321", 4321, selection_b().executable, selection_b().source_root,
                   Present { value: digest_c_hex() as NonEmptyStr }, Present { value: head_b_hex() }) {
@@ -1502,10 +1338,6 @@ test fn witness_disagreeing_executing_image_is_refused() -> Bool {
   }
 }
 
-// ================================================================ group 5 — homing: one authority per fact
-
-// CONSOLIDATION: the placement legs' member paths and the invocation's member paths are the SAME derivation —
-// release_pair_member_binding consumes pair_invocation_selection, it does not derive beside it.
 test fn witness_placement_and_invocation_share_one_member_authority() -> Bool {
   let binding = release_pair_member_binding(base_root: lab_base_root(), pair: pair_b())
   binding.placed_member == selection_b().member
@@ -1514,7 +1346,6 @@ test fn witness_placement_and_invocation_share_one_member_authority() -> Bool {
     && binding.locus == selection_b().locus
 }
 
-// The launch plan is ONE PROJECTION of the admitted selection — not a second path derivation to keep in agreement.
 test fn witness_launch_plan_is_one_projection_of_the_selection() -> Bool {
   let plan = release_pair_launch_plan(selection: selection_b())
   plan.executable == selection_b().executable
@@ -1523,7 +1354,6 @@ test fn witness_launch_plan_is_one_projection_of_the_selection() -> Bool {
     && plan.head == selection_b().head
 }
 
-// The process read commands are /proc observations of the given pid, through the shared process-link reading home.
 test fn witness_process_read_commands_are_proc_observations() -> Bool {
   let exe_cmd = release_pair_process_exe_command(pid: 4321)
   let cwd_cmd = release_pair_process_cwd_command(pid: 4321)
@@ -1539,7 +1369,6 @@ test fn witness_process_read_commands_are_proc_observations() -> Bool {
        }
 }
 
-// The pid grammar admits kernel digits only.
 test fn witness_process_pid_admits_only_kernel_digits() -> Bool {
   match release_pair_process_pid(pid_text: "4321") {
     Present { value: p } =>
@@ -1552,8 +1381,6 @@ test fn witness_process_pid_admits_only_kernel_digits() -> Bool {
   }
 }
 
-// Receipt admission is stronger than presence: exactly one well-formed key/value line each, or refusal — the
-// parser the candidate and the recovery observation both run over the ORIGINAL text.
 test fn witness_receipt_admission_is_stronger_than_presence() -> Bool {
   let good = release_pair_receipt_admission(body: receipt_text(head_b_hex(), digest_b_hex()))
   let duplicate = release_pair_receipt_admission(
@@ -1571,9 +1398,6 @@ test fn witness_receipt_admission_is_stronger_than_presence() -> Bool {
   }
 }
 
-// The whole pair, end to end in the pure model: candidate selected from ONE captured selector reading under
-// base-root-relative locus admission, admitted on a verified executable, then credited from ONE correlated
-// invocation whose every reading carries the same identity — every fact a projection of the same admitted release.
 test fn witness_one_admitted_invocation_end_to_end() -> Bool {
   match admitted_b() {
     StartupAdmissionBound { plan: plan, revision: revision } =>

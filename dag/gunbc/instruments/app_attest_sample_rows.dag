@@ -23,20 +23,6 @@ import extdeps.apple.app_attest_sample_ios_14_4 {
   sample_team_identifier, sample_bundle_identifier, sample_assertion_counter,
 }
 
-// THE APPLE SAMPLE ROWS, HOMED APART FROM THE ENTRY THAT JUDGES THEM: an emitted crate has one
-// compiler pipeline entry, so a module that declares one cannot be imported by a second program that
-// needs the same rows. gunbc.instruments.native_app_attest (correctness) and
-// gunbc.instruments.native_crypto_cost (timing) both read these; neither owns them.
-
-// ONE ROW PER APPLE OBJECT PAIR, so a second capture is another row and not another program. The
-// row carries the object's bytes (from its own extdeps module, never transcribed here), the
-// caller's expectation for it, and THE VERDICT THE FOLD OWES that object -- a refusal arm for the
-// 2021 sample, a success for a capture carrying the extension steps. Every case identity is
-// prefixed with the row's name, so the roster join names which object a failure is about.
-//
-// THE OPERATOR'S PHONE IS ROW TWO: a real iPhone attestation (gunbc.instruments.app_attest_operator_device_ios_26_6_2)
-// carries no extensions map, and so does Apple's 2021 sample, so BOTH rows owe the success arm. A row with
-// no assertion capture owes none: `assertion` is Absent and its assertion cases are not rostered.
 type AppAttestSample {
   name: String
   attestation: List<Int>
@@ -47,10 +33,6 @@ type AppAttestSample {
   published_assertion_counter: Int
 }
 
-// WHAT A SAMPLE ROW OWES, AS A CLOSED SUM OVER THE FOLD'S OWN RESULT TYPES (review 71337): a row owes
-// either the success arm or one named refusal arm of extdeps.apple.app_attest AttestationRefusal /
-// AssertionRefusal. The owed refusal is carried AS that refusal type and compared by constructor
-// in the matches below -- never as text -- so a reworded detail string cannot move a verdict.
 type OwedAttestationVerdict
   = OwesAttestationVerified
   | OwesAttestationRefusedWith { refusal: AttestationRefusal }
@@ -79,8 +61,6 @@ fn no_assertion() -> List<Int>? {
   Absent
 }
 
-// The operator's iPhone (iOS 26.6.2): one attestation, no assertion capture. Its expectation is what the
-// broker sent the verifier for it, so the positive control is the request that was refused in production.
 fn operator_device_ios_26_6_2_sample() -> AppAttestSample {
   AppAttestSample {
     name: "operator_device_ios_26_6_2",
@@ -131,8 +111,6 @@ fn assertion_expectation(s: AppAttestSample, d: AttestationDecoded) -> Assertion
   }
 }
 
-// Optional built through typed helpers, not Present/Absent literals in arms (the emit path does
-// not unify those; the same shape gunbc.instruments.native_crypto_vectors verified_as uses).
 fn assertion_expectation_of(e: AssertionExpectation) -> AssertionExpectation? {
   Present { value: e }
 }
@@ -141,10 +119,6 @@ fn no_assertion_expectation() -> AssertionExpectation? {
   Absent
 }
 
-// THE OWED-VERDICT MATCHERS, homed with the row that carries the owed verdict: the correctness
-// entry (gunbc.instruments.native_app_attest) and the timing entry (gunbc.instruments.native_crypto_cost)
-// both judge a result against AppAttestSample owed_attestation / owed_assertion by these, so a timed
-// call that refused for the WRONG reason is not_held rather than a small number.
 fn attestation_refusal_of(v: AttestationVerification) -> AttestationRefusal? {
   match v {
     AttestationVerified { verified: _ } => no_attestation_refusal()

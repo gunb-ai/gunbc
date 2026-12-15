@@ -1,22 +1,5 @@
 module test.claim.compute.user_work_slice_seat_authority_witness
 
-// THE ONE SEAT AUTHORITY FOR THE USER-WORK SLICE (node adhoc-c0a6f401-440).
-//
-// WHY THIS EXISTS. A remote build sent to srv3/srv4 was refused with UserWorkSliceUncapped because no
-// fleet-converge mode ever wrote gunbc-user-work.slice with a finite cap on those hosts. The serve-
-// converge leg installs the slice, and the cap it installs -- MemoryMax -- must come from the SAME
-// rows the srv3/srv4 build-pool carve reads, so there is ONE seat authority and not a second number
-// that can drift. This file pins that: the ceiling is read from the reservation row
-// (gunbc.compute.host_capacity user_work_slice_memory_max_for_host -> gunbc.runner.runner_slot_desired
-// host_build_pool_reservation), and it is count- and carve-agnostic -- no 6, no 7, no srv1 width.
-//
-// WHAT IS *NOT* CLAIMED HERE. The high/swap relation (MemoryHigh = max - gap, MemorySwapMax = 0) is
-// the slice authority's own (gunbc.live_deploy.slice_bounds), asserted by the live_deploy emission
-// oracle; this file only re-reads it through the per-host render so a carved host is shown to inherit
-// the SAME relation srv1 carries. The CI_width * slot + reservation == envelope conservation wall is
-// sleek-koi-601's carve PR (gunbc.runner capacity_plan); this file pins the seat-count side of the
-// anti-double-count (seat x count == reservation) so a seat-count drift reds here, locally.
-
 import std.types { Bool, String }
 import std.measure { ByteSize, byte_size, byte_size_count }
 import std.nat { nat_mul }
@@ -36,21 +19,6 @@ import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3,
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// NO ROSTERED HOST IS ON THE SHARED POSTURE ANY MORE. srv3, srv4 and butch are all on the restricted compile row
-// (gunbc.compute.remote_build_hosts remote_build_restricted_compile_hosts), where the serving slice holds only the
-// count's serving sides and root's build slice holds the units (gunbc.compute.host_capacity
-// user_work_slice_memory_max_for_host, restricted arm), so no host's ceiling is its whole reservation and no host's
-// seat is the fleet footprint. The two claims that pinned that equality and that closure on srv3 went with srv3's
-// cutover; each host's split is pinned in test.claim.compute.restricted_compile_witness (srv4s_rows_reach_one_build_at_once_in_its_kept_pool,
-// srv3s_rows_reach_three_builds_at_once_in_its_kept_pool), and srv1's standing pool below keeps its own closure.
-
-// SRV1'S DERIVED SEAT COUNT IS PINNED BY THIS CLOSURE. srv1 has no ruled row -- its pool is the
-// standing user-work pool at user_work_charged_slots, the count the CI-cost fold derived (largest
-// footprint seat count whose committed CI width stays within the ruled -2). The closure reads, per
-// seat, exactly what ruled_seats_driven_pool reads: footprint(unit ceiling, srv1 residency) x the
-// pinned count + census headroom == the standing pool the slice installs. If a re-rule moves the
-// count without moving user_work_charged_slots -- or moves the width fold out of step with the
-// count -- this reds here, on srv1, where the srv3/srv4 closures above cannot see it.
 test fn srv1s_pinned_seat_count_closes_the_standing_pool() -> Bool {
   let seat = user_work_request_footprint_of(
     unit_memory_max: compute_build_memory_ceiling_default,
@@ -61,31 +29,15 @@ test fn srv1s_pinned_seat_count_closes_the_standing_pool() -> Bool {
          == byte_size_count(b: standing) - byte_size_count(b: user_work_serving_census_headroom)
 }
 
-// SRV1 IS NEVER SIZED AT THE CARVE, AND THE CARVE IS NEVER SIZED AT SRV1. srv1 carries its own ledger,
-// so its reservation row is 0 and its ceiling comes from the STANDING pool -- user_work_charged_slots
-// footprint-priced seats, byte-equal to the slice authority user_work_slice_memory_max_of at the same
-// count (no srv1 fork; the CI-cost card ruled srv1 its largest footprint seat count within the -2 CI
-// bound, and both sides read the SAME standing-pool name). srv3/srv4 take their OWN reservation
-// instead. The two arms are structurally disjoint, so "size srv3/srv4 at srv1's value" cannot happen:
-// srv1's ceiling is read from the standing-pool arm, srv3/srv4's from the reservation row, and they
-// are not the same source.
 test fn srv1_keeps_the_standing_pool_and_is_not_the_carve() -> Bool {
   byte_size_count(b: host_build_pool_reservation(host: operator_host_srv1)) == 0
     && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv1))
          == byte_size_count(b: user_work_slice_memory_max_of(slots: user_work_charged_slots))
     && byte_size_count(b: user_work_slice_memory_max_of(slots: user_work_charged_slots)) > 0
-    // The standing pool is MULTI-seat: it must hold strictly more than one footprint seat, so a
-    // regression to a single-seat slice (which would sell srv1's CI out twice over) reds here.
     && byte_size_count(b: user_work_slice_memory_max_of(slots: user_work_charged_slots))
       > 2 * byte_size_count(b: user_work_slice_memory_max_of(slots: 1))
 }
 
-// INHABITANCE THROUGH THE REAL RENDER ROUTE. The per-host ceiling, fed to the real render entry
-// (user_work_slice_unit_file_for_host_ceiling -> the shared render_user_work_slice_from_max the srv1
-// route uses), produces an installable slice whose MemoryMax is the ceiling and whose MemorySwapMax is 0.
-// This is not a re-derivation of the directives -- it serializes the emitted unit and reads the rendered
-// line, so a change to the render that drops the cap or the swap-zero reds here for a carved host, and
-// for srv1 through the same shared body.
 fn rendered_ceiling_and_swap_zero(host: HostIdentity) -> Bool {
   let ceiling = user_work_slice_memory_max_for_host(host: host)
   match user_work_slice_unit_file_for_host_ceiling(memory_max: ceiling) {

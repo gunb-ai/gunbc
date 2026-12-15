@@ -74,16 +74,6 @@ fn render_cron_schedule(s: CronSchedule) -> String {
   "{m} {h} {dom} {mon} {dow}"
 }
 
-// PARSE, DON'T CHECK. The crontab schedule is cron's own five time fields, not a bash statement, so
-// the schedule earns its place on the line by PARSE into the CronSchedule grammar above -- the exact
-// inverse of render_cron_field, refusing on any token the grammar cannot spell. A schedule carrying a
-// control word (`0 3 * * *; shutdown -h now`) or a zero step (`*/0 * * * *`) has no CronSchedule and
-// the whole entry refuses; the bytes are decided by render_cron_schedule, never by interpolation at
-// the call site. This is the schedule's own domain authority -- deliberately the cron medium's, not a
-// blocklist and not the bash rows (a schedule is not bash, so it is never folded into a Run.command).
-
-// parse_int reads the digits; checked_int_to_nat is the nonnegative crossing (a negative field is
-// Absent, refusing the schedule).
 fn parse_cron_nat(token: String) -> Nat? {
   match parse_int(s: token) {
     Absent => Absent
@@ -91,13 +81,6 @@ fn parse_cron_nat(token: String) -> Nat? {
   }
 }
 
-// A cron step must be positive. The PositiveInt refinement (std.integer `Nat where gt_zero`, consumed
-// not re-minted) is a PARTIAL wall, not the guard: std.page_fold (dag/std/page_fold.dag ~44-52) measures
-// that a literal 0 refuses but a non-literal Nat reference is admitted UNCHECKED, and that an
-// `as PositiveInt` cast REFUSES at evaluation (no Int/Nat->PositiveInt conversion route) -- which is the
-// regression this replaces. So the guard is the explicit `0 => Absent` arm below (the executing refusal),
-// mirroring std.measure positive_measure_count_from_int's `if count <= 0 { Refused } else { Built }`, and
-// the already-verified nonzero Nat `n` is admitted into the field by the documented reference route.
 fn parse_cron_step_value(n: Nat) -> PositiveInt? {
   match n {
     0 => Absent
@@ -105,10 +88,6 @@ fn parse_cron_step_value(n: Nat) -> PositiveInt? {
   }
 }
 
-// Exactly two slash-separated parts, [start, step], where start is '*' (0) or a nat and step is a
-// nonzero nat. Mirrors render_cron_field's Step arm ("*/step" for start 0, "start/step" otherwise).
-// End-detection uses list_head == Absent: list_tail of a singleton returns Present{Empty}, not
-// Absent (list_tail is Absent only for Empty), so the "exactly two" test must read the head.
 fn parse_cron_two_parts(
   token: String,
   delimiter: String
@@ -164,7 +143,6 @@ fn parse_cron_range_field(token: String) -> CronField? {
   }
 }
 
-// A listed field is one-or-more comma-separated nats; the empty list has no CronField and refuses.
 fn parse_cron_nat_list(
   tokens: List<String>
 ) -> List<NonNegativeInt>? {
@@ -211,8 +189,6 @@ fn parse_cron_field(token: String) -> CronField? {
   }
 }
 
-// The five time fields, positional and EXACTLY five (a sixth token, or a space that hides a command,
-// leaves a non-empty tail and refuses). Each field parses by the grammar above or the schedule refuses.
 fn parse_cron_schedule(s: String) -> CronSchedule? {
   let t = split(s: s, delimiter: " ")
   match list_head(xs: t) {
@@ -274,11 +250,6 @@ fn parse_cron_schedule(s: String) -> CronSchedule? {
   }
 }
 
-// THE CRON MEDIUM OWNS THE COMPOSITION. The line is '<render_cron_schedule> <bash statement> <marker>':
-// the schedule's bytes come from render_cron_schedule (the cron grammar) and the command's from the
-// single bash statement the caller realized through v2.workflow.orchestration_bash_emit_support; the
-// marker is the caller's cron_tag_marker (the format upsert_tagged_entries keys on). The composition
-// lives here, in the cron medium -- the tool module holds no crontab format string.
 fn render_cron_entry_line(
   schedule: CronSchedule,
   command_statement: String,
@@ -287,4 +258,3 @@ fn render_cron_entry_line(
   let sched = render_cron_schedule(s: schedule)
   "{sched} {command_statement} {marker}"
 }
-

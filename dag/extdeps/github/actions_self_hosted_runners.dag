@@ -24,15 +24,6 @@ data delete_organization_runner_citation: ExternalAuthority = ExternalAuthority 
   }
 }
 
-// THE ORGANIZATION'S RUNNER LISTING, FILTERED BY NAME, IS THE READBACK FOR WHETHER A REGISTRATION
-// EXISTS. Upstream's list operation takes a `name` query parameter and answers `total_count` beside
-// the `runners` page (REST API version 2022-11-28). A name is the identity this fleet minted the
-// registration under (extdeps.github.actions_jit_runner JitRunnerConfigRequest name), so a lookup by
-// name answers for a registration whose runner id was never received -- a mint whose answer was
-// lost still left a runner under that name, and a readback keyed by id could not see it.
-//
-// Only the two fields a consumer reads are modeled; the rest of upstream's runner schema (os,
-// status, busy, labels) has no reader here and would be a declaration nothing consumes.
 type OrganizationRunnerWire {
   id: Int
   name: String
@@ -43,14 +34,6 @@ type OrganizationRunnerListWire {
   runners: List<OrganizationRunnerWire>
 }
 
-// THE WHOLE ROSTER, PAGE BY PAGE, IS THE SAME UPSTREAM LISTING WITH EVERY RUNNER FIELD A ROSTER
-// CONSUMER READS. The by-name readback above needs only id and name; the roster read
-// (gunbc.fleet.organization_runner_roster_read) decodes status, busy, os, ephemeral, version and the
-// label names too, so its page is a wider projection of the SAME response schema (REST API version
-// 2022-11-28), not a second upstream. `page` and `per_page` are upstream's documented offset
-// parameters (docs.github.com/en/rest/using-the-rest-api/using-pagination-in-the-rest-api); a typed
-// rest answer carries the decoded body and no response headers, so the Link header is not visible
-// through this operation and the walk terminates on total_count instead.
 type OrganizationRunnerLabelWire {
   name: String
 }
@@ -71,8 +54,6 @@ type OrganizationRunnerRosterPageWire {
   runners: List<OrganizationRunnerRosterEntryWire>
 }
 
-// THE DELETE ANSWERS 204 WITH NO BODY. It is the same organization self-hosted-runners write
-// permission as the JIT mint (extdeps.github.effect DeleteOrganizationRunner).
 type OrganizationRunnerDeletedBody {}
 
 data extdeps_model_scope: ExternalModelScope = ExternalModelScope {

@@ -20,33 +20,6 @@ import extdeps.communication.medium { Lossless, Medium }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A MATCH'S PARTS ARE READ FROM THEIR GRAMMAR POSITIONS, AND THESE CLAIMS READ THE SHAPE.
-//
-// The conservation controls (v2.test.claim.namespace_xl0.reference_conservation_accepted_drops
-// *_is_conserved_holds) establish that every authored atom reaches the lowered tree. They stay
-// green under a lowering that keeps every atom in the wrong place: a scrutinee lowered into an arm,
-// or a let whose bound value and continuation are swapped. These claims read the LOWERED TREE the
-// production route hands the resolver (program_assembly module_roots_from_source_root_ingest,
-// projected through normalized_tree_roots_to_nodes) and assert where each part sits.
-//
-// THE PAIRING. The same match, with the same scrutinee call, is the initializer of a data
-// declaration in one module and the body of a fn in the other. The two routes reach the match
-// differently: a data initializer is folded bottom-up before its declaration is dispatched, so the
-// scrutinee's own shell is already reduced when the match reads it; a fn body is read from its
-// unfolded parse. The data route read its scrutinee from the first arm
-// (gunbc.recurring_failure_mode data_initializer_match_reads_its_scrutinee_from_an_arm_at_v2_body_lowering),
-// the fn route kept it. Each route's claim names its own callee, so neither can be satisfied by the
-// other module.
-//
-// THE ARM STATEMENT BODY. `MpsA => let mps_local = mps_bound` followed by `mps_id(mps_after)` is a
-// statement sequence, and it lowers to the Bind the statement authority builds for a fn body: key
-// mps_local, value mps_bound, continuation the call. It lowered to `mps_bound` alone
-// (gunbc.recurring_failure_mode match_arm_statement_body_lowers_to_its_first_expression_at_v2_body_lowering).
-// The claim asserts the Bind's three positions, so a swapped value and continuation reds it.
-//
-// module_roots_from_source_root_ingest refuses the whole ingest when one module refuses, so a module
-// that stops lowering reds every claim here, not only its own.
-
 data mps_data_source: String = "module v2.test.mps_data\n\ntype MpsT = MpsA | MpsB\n\ndata mps_arg_d: Int = 1\n\nfn mps_pick_d(a: Int) -> MpsT { MpsA }\n\ndata mps_matched: Bool = match mps_pick_d(mps_arg_d) {\n  MpsA => true\n  MpsB => false\n}\n"
 
 data mps_fn_source: String = "module v2.test.mps_fn\n\ntype MpsT = MpsA | MpsB\n\ndata mps_arg_f: Int = 1\n\nfn mps_pick_f(a: Int) -> MpsT { MpsA }\n\nfn mps_matched() -> Bool {\n  match mps_pick_f(mps_arg_f) {\n    MpsA => true\n    MpsB => false\n  }\n}\n"
@@ -91,8 +64,6 @@ fn mps_is_atom(n: Node, id: Symbol) -> Bool {
   }
 }
 
-// A one-argument call to `callee` whose argument is the atom `arg`, read through
-// v2.std.compilers.body_lowering application_read, the authority for what a lowered call is.
 fn mps_is_unary_call(n: Node, callee: Symbol, arg: Symbol) -> Bool {
   match application_read(site: n) {
     Application { view: v } =>
@@ -109,8 +80,6 @@ fn mps_positional(n: Node, i: Int) -> Optional<Node> {
   list_at_optional(xs: positional_child_target_nodes(node: n), index: i)
 }
 
-// A Match whose scrutinee (its first positional child, v2.std.compilers.body_lowering lower_match)
-// is the call callee(arg).
 fn mps_is_match_on_call(n: Node, callee: Symbol, arg: Symbol) -> Bool {
   match n.kind {
     ComputationNode { behavior: Match } =>
@@ -122,8 +91,6 @@ fn mps_is_match_on_call(n: Node, callee: Symbol, arg: Symbol) -> Bool {
   }
 }
 
-// A Bind (v2.std.compilers.body_lowering lower_bind: key, value, continuation, in that order) whose
-// key is `key`, whose value is the atom `value`, and whose continuation is callee(arg).
 fn mps_is_bind(n: Node, key: Symbol, value: Symbol, callee: Symbol, arg: Symbol) -> Bool {
   match n.kind {
     ComputationNode { behavior: Bind } =>
@@ -134,8 +101,6 @@ fn mps_is_bind(n: Node, key: Symbol, value: Symbol, callee: Symbol, arg: Symbol)
   }
 }
 
-// An arm (body_lowering_fold body_lower_match_arm_wire: a Conj with a Named match_arm_body edge)
-// whose body is that Bind.
 fn mps_is_arm_binding(n: Node, key: Symbol, value: Symbol, callee: Symbol, arg: Symbol) -> Bool {
   match core_edge_target_lookup(children: n.children, marker: MatchArmBodyEdge) {
     Found { target: body } => mps_is_bind(n: body, key: key, value: value, callee: callee, arg: arg)

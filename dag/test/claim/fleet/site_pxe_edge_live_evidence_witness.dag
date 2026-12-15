@@ -53,7 +53,6 @@ fn served(answer: HostLeg) -> SitePxeEdgeLiveServedReading {
   site_pxe_edge_live_served_reading(tftp_path: asked_rel, absolute: asked_abs, answer: answer)
 }
 
-// The reading is the digest sha256sum printed, bound to the path asked. The function takes no receipt, so there is no digest to rebuild it from.
 test fn a_served_file_is_measured_at_the_path_asked_and_the_digest_printed() -> Bool {
   match served(answer: answered(exit_code: 0, stdout: line_for(hex: hex_one, path: asked_abs as String))) {
     ServedBootFileMeasured { path: p, digest: d } => (p as String) == (asked_rel as String) && content_hash_equal(left: d, right: hash_of(hex: hex_one))
@@ -61,7 +60,6 @@ test fn a_served_file_is_measured_at_the_path_asked_and_the_digest_printed() -> 
   }
 }
 
-// RED: each way the answer is not the asked file's is unread, never a measurement: another path printed, a failed sha256sum, no output, a non-digest field.
 test fn a_served_answer_that_is_not_the_asked_files_is_unread() -> Bool {
   let unread = r => match r { ServedBootFileUnread { reason: _ } => true ServedBootFileMeasured { path: _, digest: _ } => false }
   unread(served(answer: answered(exit_code: 0, stdout: line_for(hex: hex_one, path: "/srv/gunbc-site-pxe-edge/tftp/casper/initrd"))))
@@ -80,7 +78,6 @@ fn extraction(iso: IsoReading, kernel: MemberReading, initrd: MemberReading) -> 
   site_pxe_edge_live_extraction_of(iso: iso, kernel: kernel, initrd: initrd)
 }
 
-// The receipt carries the image digest and each member's digest as read, under the tftp paths asked; any unread reading is an unread extraction.
 test fn an_extraction_is_a_receipt_only_when_all_three_readings_were_read() -> Bool {
   let ok = extraction(iso: IsoMeasured { digest: hex_one as NonEmptyStr }, kernel: MemberRead { digest: hex_two as NonEmptyStr }, initrd: MemberRead { digest: hex_three as NonEmptyStr })
   (match ok {
@@ -93,7 +90,6 @@ test fn an_extraction_is_a_receipt_only_when_all_three_readings_were_read() -> B
     && (match extraction(iso: IsoMeasured { digest: hex_one as NonEmptyStr }, kernel: MemberRead { digest: "zz" as NonEmptyStr }, initrd: MemberRead { digest: hex_three as NonEmptyStr }) { LiveExtractionUnread { reason: _ } => true LiveExtractionRead { extraction: _ } => false })
 }
 
-// RED: a TFTP path that leaves the root, is absolute, or has an empty or "." segment is refused before any command is dispatched; the reason is the pre-dispatch one.
 test fn a_tftp_path_outside_the_root_is_refused_before_dispatch() -> Bool {
   let refused = p => match site_pxe_edge_live_served_file_on(host: LocalCommandHost, tftp_root: "/srv/gunbc-site-pxe-edge/tftp" as NonEmptyStr, tftp_path: p as NonEmptyStr) {
     ServedBootFileUnread { reason: r } => contains(r, "nothing was dispatched")
@@ -102,8 +98,6 @@ test fn a_tftp_path_outside_the_root_is_refused_before_dispatch() -> Bool {
   refused("../other/image") && refused("/etc/passwd") && refused("casper//vmlinuz") && refused("casper/./vmlinuz") && refused("casper/../../x")
 }
 
-// RED: a served file whose CANONICAL path (symlinks resolved) is outside the root's canonical path, or whose resolution failed or printed a
-// non-absolute or dotted path, is not contained; the root itself is not a file under it. Positive control: a canonical path strictly under the root.
 test fn a_served_file_resolving_outside_the_root_is_not_contained() -> Bool {
   let ok = answered(exit_code: 0, stdout: "/srv/gunbc-site-pxe-edge/tftp\n")
   let under = answered(exit_code: 0, stdout: "/srv/gunbc-site-pxe-edge/tftp/casper/vmlinuz\n")
@@ -120,8 +114,6 @@ test fn a_served_file_resolving_outside_the_root_is_not_contained() -> Bool {
     && !site_pxe_edge_live_realpath_contained(root: failed, file: under)
 }
 
-// RED: realpath prints exactly ONE absolute canonical line. Several lines, a relative path, an empty or malformed root, and a doubled newline are
-// not paths, whatever the other answer is; the positive control (one line, one trailing newline or none) and the sibling-prefix case stay.
 test fn realpath_output_must_be_one_absolute_line_for_root_and_file() -> Bool {
   let root = answered(exit_code: 0, stdout: "/srv/e/tftp\n")
   let file = answered(exit_code: 0, stdout: "/srv/e/tftp/casper/vmlinuz")
@@ -142,10 +134,6 @@ test fn realpath_output_must_be_one_absolute_line_for_root_and_file() -> Bool {
     && !site_pxe_edge_live_realpath_contained(root: root, file: sibling)
 }
 
-// RED: a realpath leg that was dispatched but got no answer (or was never dispatched) makes containment
-// UNVERIFIABLE, never a "does not resolve" claim. Red on pre-fix production, which reported NotContained
-// ("does not resolve under the TFTP root") for a realpath nobody could observe. Positive controls: both legs
-// answered and contained -> Contained; both answered but escaping -> NotContained (the real mismatch stands).
 test fn an_unanswered_realpath_read_is_unverifiable_not_a_does_not_resolve_claim() -> Bool {
   let ok = answered(exit_code: 0, stdout: "/srv/gunbc-site-pxe-edge/tftp\n")
   let under = answered(exit_code: 0, stdout: "/srv/gunbc-site-pxe-edge/tftp/casper/vmlinuz\n")
@@ -170,10 +158,6 @@ test fn an_unanswered_realpath_read_is_unverifiable_not_a_does_not_resolve_claim
   file_lost && root_never && contained && escaping
 }
 
-// RED: a served reading that was never measured (dispatched-no-answer / never-dispatched / failed sha256sum)
-// classifies as PublishedDigestUnverified carrying the cause, never PublishedDigestMismatch. Red on pre-fix
-// production, which read an unread digest as "is not that digest". Positive controls: a measured digest equal
-// to expected -> Match; a different measured digest -> Mismatch.
 test fn an_unanswered_digest_read_is_unverified_not_a_mismatch() -> Bool {
   let unread = match site_pxe_edge_live_classify_published_digest(reading: ServedBootFileUnread { reason: "the readback was dispatched but got no answer: deadline" }, expected: hash_of(hex: hex_one)) {
     PublishedDigestUnverified { reason: r } => contains(r, "dispatched but got no answer")

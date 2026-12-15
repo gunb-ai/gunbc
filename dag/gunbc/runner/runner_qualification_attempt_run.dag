@@ -65,39 +65,15 @@ import gunbc.runner.runner_qualification_attempt_pass {
   AttemptNothingRegistered, AttemptDeregistered, AttemptRegistrationRemains,
 }
 
-// THE PRODUCTION BINDING OF THE QUALIFICATION PASS (gunbc.plans.mtcollins1_ci_service_legs (deleted 2026-11-08) G1b): the qualification_attempt
-// fleet-converge mode runs qualification_attempt_wet, which binds every real effect to
-// gunbc.runner.runner_qualification_attempt_pass qualification_attempt_pass_over and nothing else decides an order.
-//
-// WHAT IT TAKES BEFORE ANY EFFECT, EACH A TYPED REFUSAL: the subject host as a managed host under control; the run's
-// attempt label (one per run and attempt, so a re-run is another attempt and never reuses a registration); the
-// host's declared runner user (the attempt unit never runs as root); the gunbai-ci App key staged over WIF and one
-// installation token; the run's revision ADMITTED as an accepted fleet revision (required CI succeeded on the merge
-// queue for it and the default branch contains it, gunbc.runner.runner_qualification_revision_admission), read with
-// that token; the unit hold for the subject host, which takes the accepted revision and without which
-// dispatch_qualification_floor refuses; and under the hold the runner initialization
-// (gunbc.runner.runner_initialization runner_initialization_live): the subject's running-OS receipt from its boot
-// run, the host authenticated by the per-boot pin that receipt carries over a live anchored transport GATED on the
-// operator's go (gunbc.host.anchored_host_transport anchored_host_transport_live_per_boot) with its boot id re-read over it, its account
-// and the accepted revision. The key is removed and the hold released on every arm after they were taken.
-
 data qualification_attempt_wif_env_name: NonEmptyStr = "WIF_ACCESS_TOKEN"
 data qualification_attempt_runner_temp_env_name: NonEmptyStr = "RUNNER_TEMP"
 data qualification_attempt_key_file_name: String = "qualification-attempt-app-key"
 data qualification_attempt_receipt_path: String = "artifacts/qualification-attempt-receipt.txt"
 
-// ONE ATTEMPT LABEL PER RUN AND RUN ATTEMPT, a single ref segment (gunbc.runner.runner_qualification_ref_pin
-// qualification_branch_name refuses anything else).
 fn qualification_attempt_label(run_id: String, run_attempt: String) -> NonEmptyStr? {
   actions_run_attempt_label(prefix: "q", run_id: run_id, run_attempt: run_attempt)
 }
 
-// ── THE LAUNCH, AND THE EXIT IT MAY CLAIM ───────────────────────────────────────────────────────
-
-// THE EXIT IS THE UNIT'S OWN RESULT, READ FROM THE SUMMARY THE REMOTE MANAGER PRINTS, never the transport's status:
-// over FleetSsh a nonzero status may be ssh's own (gunbc.systemd_run_transient systemd_run_transient_wait_read). Success
-// is a clean end; any other result is an unclean end naming that result; a summary that is absent, unrecognized or
-// not grounded against the manager's version is an unobserved end. A pure fold over supplied readings.
 fn attempt_listener_run_of(launcher: SystemdSummaryPrintingWait, version_line: String, stderr: String) -> ListenerRun {
   match systemd_run_wait_summary(launcher: launcher, standing: summary_format_standing(version_line: version_line), stderr: stderr).result {
     ServiceResultRead { result: r } =>
@@ -133,9 +109,6 @@ fn attempt_launch_over(transport: HostEffectTransport, user: NonEmptyStr, slot: 
   }
 }
 
-// ── THE RECEIPT ─────────────────────────────────────────────────────────────────────────────────
-
-// Every line is built from typed, non-Secret fields: no token, key or JIT configuration reaches the receipt.
 fn qualification_attempt_receipt_lines(attempt: NonEmptyStr, host: HostIdentity, pass: QualificationAttemptPass) -> List<String> {
   let head = join(["qualification attempt=", attempt as String, " host=", host as String], "")
   match pass {
@@ -160,10 +133,6 @@ fn qualification_attempt_receipt_lines(attempt: NonEmptyStr, host: HostIdentity,
   }
 }
 
-// THE STEP'S VERDICT IS THE ATTEMPT'S, NOT ITS CLEANUP'S (review 86968; gunbc.design_argument::fail_closed). It succeeds only when the
-// floor ran on the attempt's runner, the listener ended clean, the run was collected with a successful conclusion,
-// AND the registration and the branch were both observed removed. Every other arm fails the step with its own cause,
-// so a refused, never-launched, unclean or unobserved attempt can never read green with the outcome left to a receipt.
 type QualificationAttemptVerdict
   = AttemptQualified
   | AttemptNotQualified { cause: NonEmptyStr }
@@ -190,15 +159,6 @@ fn qualification_attempt_run_verdict(run: QualificationAttemptRun) -> Qualificat
             match c {
               QualificationRunRefused { run_id: _, refusal: _ } => not_qualified(cause: "the dispatched run could not be collected as this attempt's floor")
               QualificationRunCollected { collected: run } =>
-                // THE ATTEMPT IS QUALIFIED THROUGH THE ONE CARRIER THAT ATTESTS THIS FACT. Whether a slot's floor
-                // job ran and concluded is asked in exactly one place on the tree -- the collected reading
-                // gunbc.runner.runner_retirement_causes::CollectedFloorJobReading, whose mint only
-                // gunbc.runner.runner_qualification_dispatch::replacement_job_evidence_of may call -- and the converge
-                // retirement gate withholds a drain on exactly that carrier. Deciding the attempt on `run.conclusion`
-                // beside it would put a second reading of the same fact on the tree, and the two could drift: the
-                // attempt route would call a slot qualified while the gate, reading the other copy, kept waiting for a
-                // proof nobody was producing. The slot the evidence is about comes from the floor job's own runner, so
-                // a collection whose job names no runner attests nothing and qualifies nothing.
                 match replacement_job_evidence_of_collected(collected: run) {
                   Absent => not_qualified(cause: "the collected floor job does not name the runner that took it")
                   Present { value: evidence } =>
@@ -235,11 +195,6 @@ fn write_qualification_attempt_receipt(lines: List<String>) -> ProcessExit {
   if kept.success { ExitSuccess } else { exit_failure(reason: concat("qualification attempt: receipt write refused: ", kept.error)) }
 }
 
-// ── THE BINDING ─────────────────────────────────────────────────────────────────────────────────
-
-// THE BINDING TAKES THE RUNNER INITIALIZATION (gunbc.runner.runner_initialization), so the host, the account, the
-// revision and the transport the effects run over are the record's, never a host name, a user and a transport
-// looked up by name beside it.
 fn qualification_attempt_bound(
   init: RunnerInitialization,
   slot: HostUnitSlot,
@@ -279,8 +234,6 @@ fn qualification_attempt_bound(
   }
 }
 
-// THE KEY AND THE TOKEN COME FIRST, because the revision's admission reads GitHub with that token; the hold is taken
-// only for an accepted revision. The staged key is removed on every arm after it was staged.
 fn qualification_attempt_keyed(
   host: HostIdentity, control: HostControlStanding, attempt: NonEmptyStr, revision_text: String, wif: Secret, key_path: NonEmptyStr,
 ) -> ProcessExit
@@ -308,8 +261,6 @@ fn qualification_attempt_keyed(
   }
 }
 
-// THE HOLD IS TAKEN ONLY FOR AN ACCEPTED REVISION AND RELEASED ON EVERY ARM; the runner is initialized and the slot
-// bound under it.
 fn qualification_attempt_under_hold(
   host: HostIdentity, control: HostControlStanding, attempt: NonEmptyStr, accepted: AcceptedFleetRevision<NonEmptyStr, NonEmptyStr>,
   key: JwsSigningKeyRef, token: ControllerInstallationToken,
@@ -323,10 +274,6 @@ fn qualification_attempt_under_hold(
   }
 }
 
-// THE RUNNER IS INITIALIZED FIRST, under the hold (gunbc.runner.runner_initialization runner_initialization_live):
-// the subject's running-OS reading from its boot run's receipt, the host authenticated against its pin with the boot
-// id re-read live over that transport, its account and the accepted revision. No record, no slot and no effect
-// beyond those reads.
 fn qualification_attempt_held(
   host: HostIdentity, control: HostControlStanding, attempt: NonEmptyStr, accepted: AcceptedFleetRevision<NonEmptyStr, NonEmptyStr>,
   hold: UnitHoldProof, key: JwsSigningKeyRef, token: ControllerInstallationToken,
@@ -385,7 +332,6 @@ fn qualification_attempt_wet() -> ProcessExit
   }
 }
 
-// WHAT REMAINS BEFORE THE ROUTE IS EXECUTABLE, carried as this module's frontier (gunbc.design_argument::consumption).
 data qualification_attempt_run_frontier: DissolutionCondition = unbound_dissolution(
   description: "NAMED CONSUMER: the qualification_attempt fleet-converge mode, whose step runs qualification_attempt_wet. NOT ESTABLISHED, deferred: (3) the anchored transport refuses until the host-key anchor is read back on a live boot under the operator's go; (4) the collect leg's instruments are G3's; (5) the host-side teardown observation. TRIGGER: the first wet run, on merry-fox-82's go after mtcollins1 boots the runner image with network and sshd."
 )

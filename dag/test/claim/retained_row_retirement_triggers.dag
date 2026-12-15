@@ -1,0 +1,151 @@
+module test.claim.retained_row_retirement_triggers
+
+import extdeps.filesystem.filesystem_io { Filesystem }
+
+fn retained_rows() -> List<test.retirement.model.RetainedLegacyRustTestModule> {
+  test.retirement.model.retained_legacy_rust_test_modules()
+}
+
+fn bound_trigger_ref(row: test.retirement.model.RetainedLegacyRustTestModule) -> std.optional.Optional<std.decl_ref.DeclarationRef> {
+  match row.dissolution {
+    std.dissolution.BoundDissolution { trigger: t } =>
+      std.optional.optional_present(value: std.dissolution.dissolution_trigger_ref(trigger: t))
+    std.dissolution.UnboundDissolution { description: _ } =>
+      std.optional.optional_absent()
+  }
+}
+
+fn ref_or_unnamed(ref: std.optional.Optional<std.decl_ref.DeclarationRef>) -> std.decl_ref.DeclarationRef {
+  match ref {
+    std.optional.Present { value: v } => v
+    std.optional.Absent => std.decl_ref.decl_ref(module_path: "", decl_name: "")
+  }
+}
+
+fn cited_population() -> List<std.decl_ref.DeclarationRef> {
+  retained_rows()
+    |> map(row => bound_trigger_ref(row: row))
+    |> map(o => ref_or_unnamed(ref: o))
+}
+
+fn seed_pool() -> List<v2.lens.module_graph.ModuleDeclarationFact> {
+  v2.lens.module_graph.module_declaration_facts_live(pool_roots: ["src/v1"])
+}
+
+fn module_declared_live(facts: List<v2.lens.module_graph.ModuleDeclarationFact>, module_path: String) -> Bool {
+  facts |> any(f => f.module == module_path)
+}
+
+fn declared_path_of(facts: List<v2.lens.module_graph.ModuleDeclarationFact>, module_path: String) -> String {
+  std.algebra.fold_list(
+    xs: facts |> filter(f => f.module == module_path) |> map(f => f.path),
+    empty: "",
+    cons: fn(acc, p) { p })
+}
+
+fn declares_the_name(file_text: String, decl_name: String) -> Bool {
+  std.algebra.string_contains(s: file_text, pattern: "fn " + decl_name + "(")
+}
+
+fn cited_file_carries_declaration(path: String, decl_name: String) -> Bool {
+  let read = Filesystem.Read(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(
+    content: read.content,
+    success: read.success,
+    error: read.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } =>
+      declares_the_name(file_text: text, decl_name: decl_name)
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => false
+  }
+}
+
+test fn every_retained_row_carries_a_bound_dissolution() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(
+    std.algebra.list_append(
+      left: [gunbc.compile_census_probe.census_premise(name: "the retained kernel is not empty", holds: (retained_rows() |> count) > 0)],
+      right: retained_rows() |> map(row => gunbc.compile_census_probe.census_premise(
+        name: row.source_file + " carries a bound dissolution",
+        holds: std.dissolution.dissolution_is_bound(condition: row.dissolution))),
+    ))
+}
+
+test fn every_retained_trigger_reads_pending_over_the_population_it_names() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(
+    retained_rows() |> map(row => gunbc.compile_census_probe.census_premise(
+      name: row.source_file + " is pending over its own population",
+      holds: std.dissolution.dissolution_status(condition: row.dissolution, present_decls: cited_population()) == std.dissolution.DissolutionPending)))
+}
+
+test fn every_retained_trigger_fires_when_its_subject_is_gone() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(
+    retained_rows() |> map(row => gunbc.compile_census_probe.census_premise(
+      name: row.source_file + " fires when its subject is gone",
+      holds: std.dissolution.dissolution_status(condition: row.dissolution, present_decls: []) == std.dissolution.DissolutionFired)))
+}
+
+data planted_unbound_row: test.retirement.model.RetainedLegacyRustTestModule = test.retirement.model.RetainedLegacyRustTestModule {
+  source_file: "planted_unbound_dissolution.rs",
+  purpose: "PLANTED, NOT RETAINED: a row whose dissolution is a description rather than a trigger — the arm every row of dag/test/retirement/model.dag carried before this witness existed. It exists so that every_retained_row_carries_a_bound_dissolution cannot be satisfied by a judgment that never says false." as std.types.NonEmptyStr,
+  dissolution: std.dissolution.unbound_dissolution(description: "planted unbound arm: never read by dissolution_status" as std.types.NonEmptyStr),
+}
+
+test fn the_bound_judgment_discriminates_a_planted_unbound_row() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all([
+    gunbc.compile_census_probe.census_premise(
+      name: "the real roster is bound (the control the planted arm is pointed against)",
+      holds: retained_rows() |> all(row => std.dissolution.dissolution_is_bound(condition: row.dissolution))),
+    gunbc.compile_census_probe.census_premise(
+      name: "adding a planted unbound row makes the same judgment false",
+      holds: !(std.algebra.list_append(left: retained_rows(), right: [planted_unbound_row])
+        |> all(row => std.dissolution.dissolution_is_bound(condition: row.dissolution)))),
+    gunbc.compile_census_probe.census_premise(
+      name: "the planted row reads unbound through the fold, not through a spelling",
+      holds: std.dissolution.dissolution_status(condition: planted_unbound_row.dissolution, present_decls: []) == std.dissolution.DissolutionUnbound),
+  ])
+}
+
+test fn the_two_trigger_shapes_answer_differently_over_one_evidence_list() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(
+    cited_population() |> map(ref => gunbc.compile_census_probe.census_premise(
+      name: "appears and retires differ at " + std.decl_ref.declaration_ref_display_key(ref: ref),
+      holds: (std.dissolution.dissolution_status(condition: std.dissolution.bound_dissolution(ref: ref), present_decls: cited_population()) == std.dissolution.DissolutionFired)
+        && (std.dissolution.dissolution_status(condition: std.dissolution.retires_dissolution(ref: ref), present_decls: cited_population()) == std.dissolution.DissolutionPending))))
+}
+
+test fn every_retained_row_states_its_trigger_in_its_purpose() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(
+    retained_rows() |> map(row => gunbc.compile_census_probe.census_premise(
+      name: row.source_file + " states its retirement trigger",
+      holds: std.algebra.string_contains(s: row.purpose as String, pattern: "RETIREMENT TRIGGER (bound, testable):"))))
+}
+
+test fn no_two_retained_rows_share_a_source_file() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(
+    retained_rows() |> map(row => gunbc.compile_census_probe.census_premise(
+      name: row.source_file + " appears once",
+      holds: (retained_rows() |> filter(other => other.source_file == row.source_file) |> count) == 1)))
+}
+
+test fn every_trigger_ref_cites_a_declaration_the_live_seed_tree_carries() -> std.process.ProcessExit {
+  let facts = seed_pool()
+  gunbc.compile_census_probe.census_verdict_all(
+    std.algebra.list_append(
+      left: [gunbc.compile_census_probe.census_premise(
+        name: "the live seed read returned a corpus, not a projection of the cited refs",
+        holds: (facts |> count) > (cited_population() |> map(ref => ref.module_path as String) |> filter(m => (facts |> any(f => f.module == m)) == false) |> count))],
+      right: retained_rows() |> map(row => gunbc.compile_census_probe.census_premise(
+        name: row.source_file + " cites a live seed declaration",
+        holds: match bound_trigger_ref(row: row) {
+          std.optional.Present { value: ref } =>
+            let module_path = ref.module_path as String
+            let decl_name = ref.decl_name as String
+            if module_declared_live(facts: facts, module_path: module_path) {
+              let path = declared_path_of(facts: facts, module_path: module_path)
+              cited_file_carries_declaration(path: path, decl_name: decl_name)
+            } else {
+              false
+            }
+          std.optional.Absent => false
+        })))
+  )
+}

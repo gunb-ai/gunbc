@@ -14,7 +14,14 @@ import gunbc.live_deploy.release_locus { release_locus_dir, RevisionBoundAtEmiss
 import gunbc.runner.runner_microvm_slot_unit { microvm_controller_root }
 
 import gunbc.fleet.fleet_converge_scope { WorkspaceAllocationOnly, WorkspaceSlotCommissioningOnly, FleetConvergeScope, FullHost, FabricExecutionCellsOnly, FabricAllocationStoreOnly, LiveDeploy, LaunchEnvironment }
-import gunbc.fleet.fleet_plan_artifact_location { fleet_converge_plan_artifact_dir }
+import gunbc.fleet.fleet_plan_artifact_location {
+  fleet_converge_plan_artifact_dir_env,
+  FleetConvergePlanArtifactDirResolution,
+  Resolved,
+  EnvAbsent,
+  EnvEmpty,
+  resolve_fleet_converge_plan_artifact_dir,
+}
 
 import gunbc.host.host_kernel_dependency { host_kernel_maintenance_capability }
 import gunbc.host.host_kernel_dependency_wire { host_kernel_dependency_in_plan_body }
@@ -39,6 +46,7 @@ import extdeps.sudo.nopasswd_decision { SudoDecisionQuery, SudoVersionRead, sudo
 import extdeps.sudo.elevation { sudo_version_command }
 import gunbc.runner.runner_host_grants { runner_host_sudoers_install_path }
 import std.types { CommitSha }
+import v2.lens.module_graph { import_closure_live, KeyedImportFoldComplete, KeyedImportFoldRefused }
 
 
 import gunbc.fabric.fabric_storage_binding { fabric_state_storage_binding }
@@ -59,7 +67,7 @@ import std.types { String, List, Bool, NonEmptyStr, Int, GitRef }
 import std.integer { int_to_decimal_string }
 import std.durable_compare_and_set { cas_generation_count }
 import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import std.algebra { trim, length }
+import std.algebra { trim, length, fold_list }
 import std.content_hash { serialize_content_hash }
 import extdeps.filesystem.filesystem_io {
   Filesystem,
@@ -254,35 +262,20 @@ import gunbc.fleet.fleet_converge_receipt {
   ReceiptWritten, ReceiptWriteRefused,
   read_fleet_converge_plan_receipt_at, FleetConvergePlanReceiptDecoded, FleetConvergePlanReceiptUnreadable,
   fleet_converge_plan_receipt_identity_hex,
+  fleet_converge_plan_receipt_closure_identity_suffix,
   admit_apply_plan_binding, PlanBindingAdmitted, plan_binding_admission_text,
   PlanBindingRunIdMismatch, PlanBindingHashMismatch, PlanBindingRevisionMismatch, PlanBindingRepositoryMismatch,
 }
-import v2.lens.module_graph { import_closure_live }
+import v2.lens.module_graph { running_program_source_closure }
 import gunbc.fleet.fleet_plan_apply_ci_step {
   fleet_converge_plan_cli_entry,
   fleet_converge_plan_cli_pool_roots,
 }
 import std.optional { Present, Absent }
-// The apply script is written by this CLI and then executed, so its mode is a decision this module
-// makes rather than a fact about a host: 0755 is owner-write, everyone-read-and-execute.
 data fleet_converge_plan_apply_shell_mode: NonEmptyStr = "0755"
 
 data fleet_converge_plan_cli_note: String = "Wet CLI for on-demand fleet converge plan/apply (sleek-heron-218). Plan observes the host, runs membership_reconcile once, names the subject (host + member-set fingerprint), mints a std.temporal_effect LeaseEpoch generation in the artifact, and writes the human-readable plan plus apply.sh. plan_content.hex is the Fnv1a64Structural bundle digest of plan.txt + apply.sh; on success plan_wet prints plan.txt then that digest for workflow_dispatch plan_artifact_hash. Apply re-observes subject identity and observed-baseline fingerprint in .dag, refuses unless on-disk plan.txt + apply.sh match plan_content.hex, then runs fleet_converge_locked_apply_script under flock. Generation store reads refuse corrupt or negative values; a missing store file is generation 0. Subject host is a typed observation (observe_host_short_wet returns NonEmptyStr?, Absent when the hostname probe did not succeed or returned empty output): both plan and apply refuse outright on Absent rather than folding a failed probe into an empty String, and subject admission itself routes through the single canonical predicate fleet_converge_apply_artifact_admits (gunbc.fleet.fleet_converge_plan), which judges host AND scope AND member-set fingerprint together over exactly what the artifact carries, returning a typed FleetConvergeApplyAdmission rather than a Bool so the three causes keep their distinct operator remedies. The planned scope is persisted as subject_scope.txt and decoded fail-closed: an empty or unrecognised wire refuses rather than defaulting to full-host, because defaulting would widen apply from one resource family to every family on the host and the widening would be invisible."
 
-// MAIN CLOSED THIS ONE AND THIS BRANCH DOES NOT RE-OPEN IT. The optional return IS the next-rung
-// repair this lane named -- an unreadable hostname is now Absent rather than a String that looks
-// like a hostname, both plan and apply refuse on Absent, and the subject comparison routes through
-// a typed authority over two NonEmptyStr values instead of a bare String equality that two
-// coincident non-observations could satisfy. The defeated-guard defect is fixed, not surfaced.
-//
-// WHAT CHANGED HERE IS ONLY THE PROBE'S INPUT SHAPE. main derived Absent from `!run.success ||
-// trimmed == ""`, reading a record this branch deletes; the same judgment now reads the arms of
-// ProcessOutcome. The three arms map to exactly the two states main distinguished, so the behaviour
-// is preserved rather than re-decided: Refused and Absent are both non-observations, and a Present
-// arm whose text trims empty is still Absent, because ProcessOutputPresent means the process wrote
-// bytes -- not that those bytes name a host.
-// The effective principal, read the same way the hostname is: a typed observation that is Absent
-// when the probe did not succeed, never an empty name.
 fn observe_effective_user_wet() -> NonEmptyStr?
 {
   match run_shell_command_capture(command: whoami_command(), transport: LocalExec) {
@@ -310,9 +303,6 @@ fn observe_host_short_wet() -> NonEmptyStr?
   }
 }
 
-// The read reports what it saw; what an absent or unreadable store MEANS is decided one layer up
-// (gunbc.fleet.fleet_converge_plan fleet_converge_generation_admission), so this function has no arm
-// that invents a number.
 fn observe_generation_store_wet(subject_host: NonEmptyStr) -> GenerationAdmission
 {
   let read = Filesystem.Read(path: fleet_converge_generation_store_path(subject_host: subject_host))
@@ -408,17 +398,6 @@ type FleetConvergeRequestObservation
   = FleetConvergeRequestObserved { request: FleetConvergeRequest }
   | FleetConvergeRequestUnobserved { reason: String }
 
-// THE LAUNCH-ENVIRONMENT ARM CALLS ONLY THE TIMER OBSERVER. That is the production fact this
-// annotation is entitled to state: this branch invokes observe_timer_members_wet and nothing else,
-// and constructs exactly the two reviewed fields. The refusals an unreadable slot roster or a
-// blocked fabric observation raise for their own scopes are therefore not SUPPRESSED here -- they
-// are never produced, because this scope never took those obligations on.
-//
-// AN EARLIER CUT SAID THE ARM "HAS NO FIELD TO PUT AN ANSWER IN", which reads as a claim about what
-// the compiler permits. It does not: a payload-carrying variant literal accepts any excess field
-// (see the excess-field measurement in gunbc.fleet.fleet_converge_plan above FleetConvergeRequest, and the
-// compiler-floor lane adhoc-0f99c6bc-193). What holds is the narrower production fact above, and it
-// is what the site census and the non-interference matrix actually execute.
 fn observe_fleet_converge_request_wet(scope_wire: String, host: NonEmptyStr) -> FleetConvergeRequestObservation
 {
   match fleet_converge_scope_of_wire(wire: scope_wire) {
@@ -507,27 +486,6 @@ fn observe_fleet_converge_request_wet(scope_wire: String, host: NonEmptyStr) -> 
   }
 }
 
-// THE RETIREMENT HALF OF THE HOST OBSERVATION TRANSACTION, TAKEN WHERE EVERY OTHER HOST FACT IS.
-//
-// This is the seam the branch was missing, and its absence is why a correct remover, a correct
-// realization and a correct obligation still could not retire anything: the request carried no
-// retirement evidence, so `runner_slot_provision_plan` was always handed
-// `SlotRetirementEvidenceAbsent` and rendered withheld lines forever.
-//
-// IT OBSERVES AND DOES NOT ACTUATE. The `mask --now` for a slot that is required, permitted and not
-// yet retired is RENDERED by `runner_slot_provision_plan` into `retirement_scripts` and executed only
-// by fleet apply, after apply has reobserved this same subject and compared it with the reviewed
-// artifact. An effectful retirement performed HERE would mutate the host while the plan describing it
-// was still being built, which is why the actuator drafted in `gunbc.runner.runner_slot_retirement` was
-// deleted rather than called from this function.
-//
-// COVERAGE IS DECIDED OVER THIS RUN'S READBACK. observe_transition_retirement_evidence reads
-// standings for the durable required set, then admits only if every unit that is not already
-// RetirementComplete is inside the grant. A completed standing discharges interruption demand for
-// this plan; it does not edit the obligation. A stored run id is not that standing.
-//
-// AN UNMODELED HOST OBSERVES AS EVIDENCE-ABSENT RATHER THAN AS A PERMITTED EMPTY TRANSITION, because
-// a host with no deploy row has no transition and nothing here may speak for it.
 fn observe_slot_retirement_evidence_wet(host: NonEmptyStr) -> SlotRetirementEvidence
 {
   match runner_host_deploy_for(host: host as HostIdentity) {
@@ -557,11 +515,6 @@ fn observe_slot_retirement_evidence_wet(host: NonEmptyStr) -> SlotRetirementEvid
   }
 }
 
-// THE UNIT-STATE HALF OF THE HOST OBSERVATION TRANSACTION. Two property reads per desired unit,
-// through the same reader live_deploy uses; any unreadable property refuses the WHOLE standing
-// rather than reporting the units it did read, because a partial roster would plan the unread units
-// as converged by omission. A host the fleet model does not know has no desired units and no
-// standing.
 type RunnerUnitStandingRead
   = UnitStandingRead { standing: RunnerUnitStanding }
   | UnitStandingRefused { reason: NonEmptyStr }
@@ -587,14 +540,6 @@ fn observe_runner_unit_standing_wet(unit: NonEmptyStr) -> RunnerUnitStandingRead
   }
 }
 
-// THE HOST-GRANT HALF OF THE OBSERVATION TRANSACTION. Each rule is asked of sudo itself
-// (`sudo -n -ll -u RUNAS ARGV`, extdeps.sudo.nopasswd_decision), which lists and never runs the
-// command, as the account running this CLI, whose name is recorded beside the decisions. An
-// unreadable principal, a missing binary, a sudo that did not spawn or any status other than the
-// documented 0/1 is typed Unobserved, never covered. The installed drop-in is read separately: it is
-// normally root:root 0440, so an unreadable file is its own typed outcome.
-// THE ONE WET EXEC here (sudo's real exit codes and text) is the unpaired gap; the witnesses
-// run the pure mapping over recorded outputs.
 fn observe_host_grant_decision_wet(query: SudoDecisionQuery, version: SudoVersionRead) -> HostGrantDecisionRead
 {
   let program = match query.argv.first() {
@@ -677,48 +622,53 @@ fn write_fleet_converge_plan_artifact_wet(artifact: FleetConvergePlanArtifact) -
     apply_shell: artifact.apply_shell,
   ) {
     Absent => exit_failure(reason: "fleet_converge_plan: plan bundle hash is not Fnv1a64Structural — plan refused")
-    Present { value: content_hash } => {
+    Present { value: content_hash } =>
+      match resolve_fleet_converge_plan_artifact_dir() {
+        EnvAbsent { env_name } => exit_failure(reason: join(["fleet_converge_plan: ", env_name, " is not set — the artifact directory must come from the per-run environment (fail_closed)"], ""))
+        EnvEmpty { env_name } => exit_failure(reason: join(["fleet_converge_plan: ", env_name, " is empty — the artifact directory must come from the per-run environment (fail_closed)"], ""))
+        Resolved { dir: artifact_dir } => {
       match run_shell_commands(
-        commands: [mkdir_parents_command(path: fleet_converge_plan_artifact_dir)],
+        commands: [mkdir_parents_command(path: artifact_dir)],
         transport: LocalExec,
       ) {
         ExitFailure { code: _, reason: why } => exit_failure(reason: concat("fleet_converge_plan: mkdir refused: ", why))
         ExitSuccess => {
-          let w_plan = Filesystem.Write(path: fleet_converge_plan_body_path, content: artifact.plan_body)
-          let w_base = Filesystem.Write(path: fleet_converge_plan_baseline_hex_path, content: artifact.observed_baseline_hex)
-          let w_hash = Filesystem.Write(path: fleet_converge_plan_content_hash_path, content: content_hash)
-          let w_apply = Filesystem.Write(path: fleet_converge_plan_apply_shell_path, content: artifact.apply_shell)
-          let w_host = Filesystem.Write(path: fleet_converge_plan_subject_host_path, content: artifact.subject.host as String)
-          let w_gen = Filesystem.Write(path: fleet_converge_plan_generation_path, content: to_string(cas_generation_count(g: artifact.plan_lease.epoch.generation)))
-          let w_prior = Filesystem.Write(path: fleet_converge_plan_prior_generation_path, content: to_string(artifact.prior_generation))
-          let w_member_fp = Filesystem.Write(path: fleet_converge_plan_member_set_fp_path, content: serialize_content_hash(hash: artifact.subject.member_set_fingerprint) as String)
-          let w_scope = Filesystem.Write(path: fleet_converge_plan_subject_scope_path, content: fleet_converge_scope_wire(scope: artifact.subject.scope))
+          let w_plan = Filesystem.Write(path: fleet_converge_plan_body_path(dir: artifact_dir), content: artifact.plan_body)
+          let w_base = Filesystem.Write(path: fleet_converge_plan_baseline_hex_path(dir: artifact_dir), content: artifact.observed_baseline_hex)
+          let w_hash = Filesystem.Write(path: fleet_converge_plan_content_hash_path(dir: artifact_dir), content: content_hash)
+          let w_apply = Filesystem.Write(path: fleet_converge_plan_apply_shell_path(dir: artifact_dir), content: artifact.apply_shell)
+          let w_host = Filesystem.Write(path: fleet_converge_plan_subject_host_path(dir: artifact_dir), content: artifact.subject.host as String)
+          let w_gen = Filesystem.Write(path: fleet_converge_plan_generation_path(dir: artifact_dir), content: to_string(cas_generation_count(g: artifact.plan_lease.epoch.generation)))
+          let w_prior = Filesystem.Write(path: fleet_converge_plan_prior_generation_path(dir: artifact_dir), content: to_string(artifact.prior_generation))
+          let w_member_fp = Filesystem.Write(path: fleet_converge_plan_member_set_fp_path(dir: artifact_dir), content: serialize_content_hash(hash: artifact.subject.member_set_fingerprint) as String)
+          let w_scope = Filesystem.Write(path: fleet_converge_plan_subject_scope_path(dir: artifact_dir), content: fleet_converge_scope_wire(scope: artifact.subject.scope))
           if w_plan.success && w_base.success && w_hash.success && w_apply.success && w_host.success
             && w_gen.success && w_prior.success && w_member_fp.success && w_scope.success {
             run_shell_commands(
               commands: [
-                chmod_set_mode_command(chmod_program: chmod_path_resolved_program, mode: fleet_converge_plan_apply_shell_mode, path: fleet_converge_plan_apply_shell_path),
-                cat_command(path: fleet_converge_plan_body_path),
-                cat_command(path: fleet_converge_plan_content_hash_path),
+                chmod_set_mode_command(chmod_program: chmod_path_resolved_program, mode: fleet_converge_plan_apply_shell_mode, path: fleet_converge_plan_apply_shell_path(dir: artifact_dir)),
+                cat_command(path: fleet_converge_plan_body_path(dir: artifact_dir)),
+                cat_command(path: fleet_converge_plan_content_hash_path(dir: artifact_dir)),
               ],
               transport: LocalExec,
             )
           } else {
             exit_failure(reason: fleet_converge_plan_artifact_write_refusal(rows: [
-              fleet_converge_write_refusal_row(path: fleet_converge_plan_body_path, success: w_plan.success, error: w_plan.error),
-              fleet_converge_write_refusal_row(path: fleet_converge_plan_baseline_hex_path, success: w_base.success, error: w_base.error),
-              fleet_converge_write_refusal_row(path: fleet_converge_plan_content_hash_path, success: w_hash.success, error: w_hash.error),
-              fleet_converge_write_refusal_row(path: fleet_converge_plan_apply_shell_path, success: w_apply.success, error: w_apply.error),
-              fleet_converge_write_refusal_row(path: fleet_converge_plan_subject_host_path, success: w_host.success, error: w_host.error),
-              fleet_converge_write_refusal_row(path: fleet_converge_plan_generation_path, success: w_gen.success, error: w_gen.error),
-              fleet_converge_write_refusal_row(path: fleet_converge_plan_prior_generation_path, success: w_prior.success, error: w_prior.error),
-              fleet_converge_write_refusal_row(path: fleet_converge_plan_member_set_fp_path, success: w_member_fp.success, error: w_member_fp.error),
-              fleet_converge_write_refusal_row(path: fleet_converge_plan_subject_scope_path, success: w_scope.success, error: w_scope.error),
+              fleet_converge_write_refusal_row(path: fleet_converge_plan_body_path(dir: artifact_dir), success: w_plan.success, error: w_plan.error),
+              fleet_converge_write_refusal_row(path: fleet_converge_plan_baseline_hex_path(dir: artifact_dir), success: w_base.success, error: w_base.error),
+              fleet_converge_write_refusal_row(path: fleet_converge_plan_content_hash_path(dir: artifact_dir), success: w_hash.success, error: w_hash.error),
+              fleet_converge_write_refusal_row(path: fleet_converge_plan_apply_shell_path(dir: artifact_dir), success: w_apply.success, error: w_apply.error),
+              fleet_converge_write_refusal_row(path: fleet_converge_plan_subject_host_path(dir: artifact_dir), success: w_host.success, error: w_host.error),
+              fleet_converge_write_refusal_row(path: fleet_converge_plan_generation_path(dir: artifact_dir), success: w_gen.success, error: w_gen.error),
+              fleet_converge_write_refusal_row(path: fleet_converge_plan_prior_generation_path(dir: artifact_dir), success: w_prior.success, error: w_prior.error),
+              fleet_converge_write_refusal_row(path: fleet_converge_plan_member_set_fp_path(dir: artifact_dir), success: w_member_fp.success, error: w_member_fp.error),
+              fleet_converge_write_refusal_row(path: fleet_converge_plan_subject_scope_path(dir: artifact_dir), success: w_scope.success, error: w_scope.error),
             ]))
           }
         }
       }
-    }
+        }
+      }
   }
 }
 
@@ -880,21 +830,11 @@ fn observe_allocation_store_under_namespace_wet(
 }
 
 
-// THE PLAN BINDS ITS RUN AND ADMITS ITS HOST BEFORE OBSERVING ANYTHING ELSE (RLM-2 ruling sections
-// 2 and 8). The run binding is what the plan receipt carries; the expected host is the workflow's
-// `host` input, delivered through FLEET_CONVERGE_EXPECTED_HOST, and a plan whose kernel hostname is
-// not that input refuses -- the runner label aims the dispatch, the hostname is the evidence.
-// THE TWO PLAN MODES ARE ONE ENTRY POINT UNDER TWO SCOPES. The run binding, the expected-revision
-// admission, the expected-host admission, the generation lease and the receipt mint are obligations
-// of PLANNING, not of any one resource family, so a second copy of them beside this one would be a
-// parallel authority for whether a plan run is admissible at all.
 fn fleet_converge_plan_wet() -> ProcessExit
 {
   fleet_converge_scoped_plan_wet(scope: FullHost)
 }
 
-// RLM-2's launch-environment plan. Same admission spine, narrower scope: see the scope annotation
-// in gunbc.fleet.fleet_converge_plan for why runner-slot and activation are omitted rather than excused.
 fn fleet_converge_launch_environment_plan_wet() -> ProcessExit
 {
   fleet_converge_scoped_plan_wet(scope: LaunchEnvironment)
@@ -924,16 +864,6 @@ fn fleet_converge_scoped_plan_wet(scope: FleetConvergeScope) -> ProcessExit
   }
 }
 
-// ONE OBSERVER, SELECTED BY THE SCOPE. This branch used to inline the timer, cap and slot probes
-// beside observe_fleet_converge_request_wet, which apply already used -- two readings of one host
-// that a scope could only widen. Routing plan through the same observer means the population the
-// plan hashes and the population apply re-observes come from one authority.
-// THE LINE STOPS BEFORE THE HOST IS READ when the canonical host-convergence protocol does
-// not bind (gunbc.host_convergence_protocol canonical_protocol_gate). A declared frontier
-// openly awaiting its consumer does not stop it; a self-naming or fired frontier does.
-// RUNG: test.claim.host_convergence_protocol_witness exercises canonical_protocol_gate
-// directly, refusals and admission both. This wet arm, which only matches the gate's
-// result, is proven by typecheck alone; no witness executes it.
 fn fleet_converge_plan_scoped_bound_wet(
   run: ActionsRunBinding,
   expected_host: String,
@@ -988,38 +918,42 @@ fn fleet_converge_plan_scoped_bound_wet(
       ) {
         Absent =>
           exit_failure(reason: "fleet_converge_plan: plan bundle hash is not Fnv1a64Structural — plan refused")
-        Present { value: content_hash } => {
+        Present { value: content_hash } =>
+          match resolve_fleet_converge_plan_artifact_dir() {
+            EnvAbsent { env_name } => exit_failure(reason: join(["fleet_converge_plan: ", env_name, " is not set — the artifact directory must come from the per-run environment (fail_closed)"], ""))
+            EnvEmpty { env_name } => exit_failure(reason: join(["fleet_converge_plan: ", env_name, " is empty — the artifact directory must come from the per-run environment (fail_closed)"], ""))
+            Resolved { dir: artifact_dir } => {
           let planned_generation = cas_generation_count(g: artifact.plan_lease.epoch.generation)
           let mkdir = run_shell_commands(
-            commands: [mkdir_parents_command(path: fleet_converge_plan_artifact_dir)],
+            commands: [mkdir_parents_command(path: artifact_dir)],
             transport: LocalExec,
           )
           match mkdir {
             ExitFailure { code: _, reason: why } =>
               exit_failure(reason: concat("fleet_converge_plan: mkdir refused: ", why))
             ExitSuccess => {
-              let w_plan = Filesystem.Write(path: fleet_converge_plan_body_path, content: artifact.plan_body)
+              let w_plan = Filesystem.Write(path: fleet_converge_plan_body_path(dir: artifact_dir), content: artifact.plan_body)
               let w_base = Filesystem.Write(
-                path: fleet_converge_plan_baseline_hex_path,
+                path: fleet_converge_plan_baseline_hex_path(dir: artifact_dir),
                 content: artifact.observed_baseline_hex,
               )
-              let w_hash = Filesystem.Write(path: fleet_converge_plan_content_hash_path, content: content_hash)
-              let w_apply = Filesystem.Write(path: fleet_converge_plan_apply_shell_path, content: artifact.apply_shell)
-              let w_host = Filesystem.Write(path: fleet_converge_plan_subject_host_path, content: host_short)
+              let w_hash = Filesystem.Write(path: fleet_converge_plan_content_hash_path(dir: artifact_dir), content: content_hash)
+              let w_apply = Filesystem.Write(path: fleet_converge_plan_apply_shell_path(dir: artifact_dir), content: artifact.apply_shell)
+              let w_host = Filesystem.Write(path: fleet_converge_plan_subject_host_path(dir: artifact_dir), content: host_short)
               let w_gen = Filesystem.Write(
-                path: fleet_converge_plan_generation_path,
+                path: fleet_converge_plan_generation_path(dir: artifact_dir),
                 content: to_string(planned_generation),
               )
               let w_prior = Filesystem.Write(
-                path: fleet_converge_plan_prior_generation_path,
+                path: fleet_converge_plan_prior_generation_path(dir: artifact_dir),
                 content: to_string(prior_generation),
               )
               let w_member_fp = Filesystem.Write(
-                path: fleet_converge_plan_member_set_fp_path,
+                path: fleet_converge_plan_member_set_fp_path(dir: artifact_dir),
                 content: serialize_content_hash(hash: artifact.subject.member_set_fingerprint) as String,
               )
               let w_scope = Filesystem.Write(
-                path: fleet_converge_plan_subject_scope_path,
+                path: fleet_converge_plan_subject_scope_path(dir: artifact_dir),
                 content: fleet_converge_scope_wire(scope: artifact.subject.scope),
               )
               if w_plan.success
@@ -1034,10 +968,7 @@ fn fleet_converge_plan_scoped_bound_wet(
                 match fleet_converge_plan_cli_entry {
                   Absent => exit_failure(reason: "fleet_converge_plan: the plan CLI entry module has no storage path under the registered layout roots; refusing to mint a receipt without a source closure (fail_closed, never fabricate)")
                   Present { value: entry_path } => {
-                let closure_paths = import_closure_live(
-                  entry_path: entry_path,
-                  pool_roots: fleet_converge_plan_cli_pool_roots,
-                )
+                let closure_paths = running_program_source_closure()
                 let receipt = FleetConvergePlanReceipt {
                   run: run,
                   observed_host: host_short,
@@ -1058,16 +989,16 @@ fn fleet_converge_plan_scoped_bound_wet(
                     pool_roots: fleet_converge_plan_cli_pool_roots,
                   } },
                 }
-                match write_fleet_converge_plan_receipt(r: receipt) {
+                match write_fleet_converge_plan_receipt(dir: artifact_dir, r: receipt) {
                   ReceiptWriteRefused { path: p, error: e } =>
                     exit_failure(reason: join(["fleet_converge_plan: PlanReceiptWriteRefused at ", p, ": ", e], ""))
                   ReceiptWritten { path: _ } =>
                     run_shell_commands(
                       commands: [
-                        chmod_set_mode_command(chmod_program: chmod_path_resolved_program, mode: fleet_converge_plan_apply_shell_mode, path: fleet_converge_plan_apply_shell_path),
-                        cat_command(path: fleet_converge_plan_body_path),
-                        cat_command(path: fleet_converge_plan_content_hash_path),
-                        cat_command(path: fleet_converge_plan_receipt_path),
+                        chmod_set_mode_command(chmod_program: chmod_path_resolved_program, mode: fleet_converge_plan_apply_shell_mode, path: fleet_converge_plan_apply_shell_path(dir: artifact_dir)),
+                        cat_command(path: fleet_converge_plan_body_path(dir: artifact_dir)),
+                        cat_command(path: fleet_converge_plan_content_hash_path(dir: artifact_dir)),
+                        cat_command(path: fleet_converge_plan_receipt_path(dir: artifact_dir)),
                       ],
                       transport: LocalExec,
                     )
@@ -1076,19 +1007,20 @@ fn fleet_converge_plan_scoped_bound_wet(
                 }
               } else {
                 exit_failure(reason: fleet_converge_plan_artifact_write_refusal(rows: [
-              fleet_converge_write_refusal_row(path: fleet_converge_plan_body_path, success: w_plan.success, error: w_plan.error),
-              fleet_converge_write_refusal_row(path: fleet_converge_plan_baseline_hex_path, success: w_base.success, error: w_base.error),
-              fleet_converge_write_refusal_row(path: fleet_converge_plan_content_hash_path, success: w_hash.success, error: w_hash.error),
-              fleet_converge_write_refusal_row(path: fleet_converge_plan_apply_shell_path, success: w_apply.success, error: w_apply.error),
-              fleet_converge_write_refusal_row(path: fleet_converge_plan_subject_host_path, success: w_host.success, error: w_host.error),
-              fleet_converge_write_refusal_row(path: fleet_converge_plan_generation_path, success: w_gen.success, error: w_gen.error),
-              fleet_converge_write_refusal_row(path: fleet_converge_plan_prior_generation_path, success: w_prior.success, error: w_prior.error),
-              fleet_converge_write_refusal_row(path: fleet_converge_plan_member_set_fp_path, success: w_member_fp.success, error: w_member_fp.error),
-              fleet_converge_write_refusal_row(path: fleet_converge_plan_subject_scope_path, success: w_scope.success, error: w_scope.error),
+              fleet_converge_write_refusal_row(path: fleet_converge_plan_body_path(dir: artifact_dir), success: w_plan.success, error: w_plan.error),
+              fleet_converge_write_refusal_row(path: fleet_converge_plan_baseline_hex_path(dir: artifact_dir), success: w_base.success, error: w_base.error),
+              fleet_converge_write_refusal_row(path: fleet_converge_plan_content_hash_path(dir: artifact_dir), success: w_hash.success, error: w_hash.error),
+              fleet_converge_write_refusal_row(path: fleet_converge_plan_apply_shell_path(dir: artifact_dir), success: w_apply.success, error: w_apply.error),
+              fleet_converge_write_refusal_row(path: fleet_converge_plan_subject_host_path(dir: artifact_dir), success: w_host.success, error: w_host.error),
+              fleet_converge_write_refusal_row(path: fleet_converge_plan_generation_path(dir: artifact_dir), success: w_gen.success, error: w_gen.error),
+              fleet_converge_write_refusal_row(path: fleet_converge_plan_prior_generation_path(dir: artifact_dir), success: w_prior.success, error: w_prior.error),
+              fleet_converge_write_refusal_row(path: fleet_converge_plan_member_set_fp_path(dir: artifact_dir), success: w_member_fp.success, error: w_member_fp.error),
+              fleet_converge_write_refusal_row(path: fleet_converge_plan_subject_scope_path(dir: artifact_dir), success: w_scope.success, error: w_scope.error),
             ]))
               }
             }
           }
+        }
         }
       }
       }
@@ -1101,10 +1033,6 @@ fn fleet_converge_plan_scoped_bound_wet(
   }
 }
 
-// APPLY BINDS ITSELF TO THE PLAN RECEIPT IT WAS HANDED (RLM-2 ruling section 2): the plan run id
-// the operator typed, the bundle hash on disk, the revision and the repository must all agree with
-// what the plan receipt says, and the apply receipt carries the plan receipt's identity so the
-// final join can pair them without re-deriving anything.
 fn fleet_converge_apply_wet() -> ProcessExit
 {
   match observe_actions_run_binding_at_checkout() {
@@ -1119,11 +1047,18 @@ fn fleet_converge_apply_wet() -> ProcessExit
         ActionsVariableAbsent { variable: v, detail: d } =>
           exit_failure(reason: join(["fleet_converge_apply: PlanRunIdAbsent — ", v, " ", d], ""))
         ActionsVariablePresent { value: plan_run_id } =>
-          match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path) {
+          match resolve_fleet_converge_plan_artifact_dir() {
+            EnvAbsent { env_name } =>
+              exit_failure(reason: join(["fleet_converge_apply: ArtifactDirEnvAbsent — ", env_name, "; the plan artifact directory env var is not set"], ""))
+            EnvEmpty { env_name } =>
+              exit_failure(reason: join(["fleet_converge_apply: ArtifactDirEnvEmpty — ", env_name, "; the plan artifact directory env var is empty"], ""))
+            Resolved { dir: artifact_dir } =>
+          match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path(dir: artifact_dir)) {
             FleetConvergePlanReceiptUnreadable { reason: why } =>
               exit_failure(reason: join(["fleet_converge_apply: PlanReceiptUnreadable — ", why, " (a plan artifact minted before the typed plan receipt joined the bundle will not carry one)"], ""))
             FleetConvergePlanReceiptDecoded { receipt: plan_receipt } =>
-              fleet_converge_apply_bound_wet(run: run, plan_run_id: plan_run_id, plan_receipt: plan_receipt, expected_revision_admitted: admitted_r)
+              fleet_converge_apply_bound_wet(run: run, plan_run_id: plan_run_id, plan_receipt: plan_receipt, expected_revision_admitted: admitted_r, dir: artifact_dir)
+          }
           }
       }
       }
@@ -1135,17 +1070,18 @@ fn fleet_converge_apply_ordinary_bound_wet(
   plan_run_id: String,
   plan_receipt: FleetConvergePlanReceipt,
   expected_revision_admitted: String,
+  dir: String,
 ) -> ProcessExit
 {
-  let read_plan = Filesystem.Read(path: fleet_converge_plan_body_path)
-  let read_base = Filesystem.Read(path: fleet_converge_plan_baseline_hex_path)
-  let read_host = Filesystem.Read(path: fleet_converge_plan_subject_host_path)
-  let read_prior = Filesystem.Read(path: fleet_converge_plan_prior_generation_path)
-  let read_gen = Filesystem.Read(path: fleet_converge_plan_generation_path)
-  let read_member_fp = Filesystem.Read(path: fleet_converge_plan_member_set_fp_path)
-  let read_apply = Filesystem.Read(path: fleet_converge_plan_apply_shell_path)
-  let read_hash = Filesystem.Read(path: fleet_converge_plan_content_hash_path)
-  let read_scope = Filesystem.Read(path: fleet_converge_plan_subject_scope_path)
+  let read_plan = Filesystem.Read(path: fleet_converge_plan_body_path(dir: dir))
+  let read_base = Filesystem.Read(path: fleet_converge_plan_baseline_hex_path(dir: dir))
+  let read_host = Filesystem.Read(path: fleet_converge_plan_subject_host_path(dir: dir))
+  let read_prior = Filesystem.Read(path: fleet_converge_plan_prior_generation_path(dir: dir))
+  let read_gen = Filesystem.Read(path: fleet_converge_plan_generation_path(dir: dir))
+  let read_member_fp = Filesystem.Read(path: fleet_converge_plan_member_set_fp_path(dir: dir))
+  let read_apply = Filesystem.Read(path: fleet_converge_plan_apply_shell_path(dir: dir))
+  let read_hash = Filesystem.Read(path: fleet_converge_plan_content_hash_path(dir: dir))
+  let read_scope = Filesystem.Read(path: fleet_converge_plan_subject_scope_path(dir: dir))
   if !read_plan.success
     || !read_base.success
     || !read_host.success
@@ -1279,7 +1215,7 @@ fn fleet_converge_apply_ordinary_bound_wet(
                                 subject_host: planned_host,
                                 prior_generation: prior_generation,
                                 planned_generation: planned_generation,
-                                apply_shell_path: fleet_converge_plan_apply_shell_path,
+                                apply_shell_path: fleet_converge_plan_apply_shell_path(dir: dir),
                                 plan_hash: trim(s: read_hash.content) as NonEmptyStr,
                                 invoker: fleet_converge_apply_invoker(effective_user: effective_user),
                               ),
@@ -1333,37 +1269,6 @@ fn fleet_converge_apply_ordinary_bound_wet(
   }
 
 
-// ── The operator-local route ─────────────────────────────────────────────────────────────────────
-//
-// WHY `gunbc converge` REFUSED, AND WHAT THIS IS INSTEAD. PR #8286 deleted the cli_run driver's verb
-// handlers; converge's handler was resolve-a-.dag-entry plus an interpreter context, and the ruling
-// was that the frozen v1 engine must not become load-bearing for a capability by being re-homed.
-// The verb was left refusing with `successor: gunbc.fleet.fleet_converge_apply`, the knob-grain spine
-// behind the per-host timer -- and that timer was retired 2026-08-13, so the named successor is a
-// route nothing invokes. Meanwhile the spine that IS live -- plan, hashed bundle, lease, apply,
-// receipts -- was reachable only from inside a GitHub Actions run, because its entries admit
-// themselves through observe_actions_run_binding and refuse ActionsRunUnbound.
-//
-// The two entries below are the same spine with a different RUN BINDING, not a second spine. A
-// binding is four facts -- repository, workflow ref, run id, revision -- and an operator at a shell
-// on the host can supply all four honestly: the repository from gunbc.repository, the revision from
-// HEAD of the checkout being executed, a workflow ref that names THIS route rather than a workflow
-// file, and a clock-derived run id. Nothing here spells GITHUB_* into the environment; a local run
-// is distinguishable from an Actions run by its workflow_ref forever, and
-// run_bindings_share_transaction never admits one into an RLM launch transaction, because that
-// predicate requires the ref to name the workflow file.
-//
-// EVERYTHING DOWNSTREAM IS SHARED: fleet_converge_plan_scoped_bound_wet and
-// fleet_converge_apply_bound_wet take the binding as a value, so the hostname gate, the scope
-// observers, the lease, the bundle digest, the subject compare-and-swap, the plan/apply binding
-// admission and the receipts are the same code the workflow runs. What the operator loses is only
-// what the workflow added around the binary: the artifact upload, and the bash EXPECTED_HASH
-// compare -- which fleet_converge_local_apply_wet performs itself before reading the receipt.
-//
-// INVOCATION (the run seam, which is how every other operation is invoked):
-//   gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/fleet/fleet_converge_plan_cli.dag \
-//     --function fleet_converge_local_plan_wet --arg scope=scope:full-host
-//   gunbc run ... --function fleet_converge_local_apply_wet --arg plan_run_id=<id> --arg plan_hash=<hex>
 data fleet_converge_operator_local_workflow_ref: String = "operator-local:gunbc.fleet.fleet_converge_plan_cli"
 
 type OperatorLocalRunBinding
@@ -1418,31 +1323,10 @@ fn fleet_converge_local_plan_wet(scope: String) -> ProcessExit
   }
 }
 
-// ── The converge verb ────────────────────────────────────────────────────────────────────────────
-//
-// `gunbc converge` reaches this declaration through the generated dispatch as a bootstrap .dag
-// operation (gunbc.cli_dispatch_surface gunbc_fleet_converge_operation_binding): every option is
-// handed over by name as a String, and receipt_path is the channel the launcher prints back. The
-// verb is a thin router over the two local entries above; it adds exactly two things -- the
-// operator's declared host, refused on mismatch before any observer runs, and the receipt copy --
-// and nothing else, so the CLI and the workflow keep one spine.
-//
-// THE RECEIPT IS WRITTEN ON EVERY ARM. The launcher reads receipt_path after the operation returns
-// and refuses if it is unreadable, BEFORE it renders the terminal, so an operation that wrote no
-// receipt on its failure arm would have its typed refusal masked by an unreadable-receipt refusal.
-// A failure therefore writes its reason to the channel; a success writes the plan or apply receipt.
 data fleet_converge_operator_mode_plan: String = "plan"
 data fleet_converge_operator_mode_apply: String = "apply"
 data fleet_converge_operator_mode_deploy: String = "deploy"
 
-// THE OPERATOR-LOCAL DEPLOY MODE IS RETIRED (operator decision 2026-12-10, escalation msg_1d9d597d;
-// prod gap 1 F1): the CI dashboard_deploy transaction
-// (gunbc.live_deploy.apply live_deploy_apply_prod_role_transaction_wet) is the ONE deploy path. The mode
-// word still parses — it REFUSES with the typed cause and mutates nothing. The route's own admission
-// boundary (gunbc.live_deploy.local_deploy live_deploy_local_apply) carries the same named refusal, so
-// neither end is callable unfenced. NAMED FOR WITNESSING: the claim mutates THIS row's reason and the
-// typed cause disappears; a probe that deleted the arm's call would flip the dispatch's deploy answer to
-// the unknown-mode refusal, which is the same discrimination at the dispatch level.
 fn fleet_converge_deploy_retired() -> ProcessExit {
   exit_failure(
     reason: "gunbc converge: OperatorLocalDeployDissolved — --mode deploy is retired (operator decision 2026-12-10, escalation msg_1d9d597d); the CI dashboard_deploy transaction is the one deploy path; nothing was planned, applied or mutated",
@@ -1468,7 +1352,11 @@ fn fleet_converge_operator_cli_entry(
   let receipt_source = if mode == fleet_converge_operator_mode_apply {
     fleet_converge_apply_receipt_path
   } else {
-    fleet_converge_plan_receipt_path
+    match resolve_fleet_converge_plan_artifact_dir() {
+      Resolved { dir } => fleet_converge_plan_receipt_path(dir: dir)
+      EnvAbsent { env_name } => join(["ArtifactDirEnvAbsent:", env_name], "")
+      EnvEmpty { env_name } => join(["ArtifactDirEnvEmpty:", env_name], "")
+    }
   }
   let receipt_text = match outcome {
     ExitSuccess =>
@@ -1532,7 +1420,13 @@ fn fleet_converge_local_apply_wet(plan_run_id: String, plan_hash: String) -> Pro
     OperatorLocalRunUnbound { reason: why } =>
       exit_failure(reason: concat("fleet_converge_local_apply: RunUnbound — ", why))
     OperatorLocalRunBound { binding: run } => {
-      let on_disk = Filesystem.Read(path: fleet_converge_plan_content_hash_path)
+      match resolve_fleet_converge_plan_artifact_dir() {
+        EnvAbsent { env_name } =>
+          exit_failure(reason: join(["fleet_converge_local_apply: ArtifactDirEnvAbsent — ", env_name, "; the plan artifact directory env var is not set"], ""))
+        EnvEmpty { env_name } =>
+          exit_failure(reason: join(["fleet_converge_local_apply: ArtifactDirEnvEmpty — ", env_name, "; the plan artifact directory env var is empty"], ""))
+        Resolved { dir: artifact_dir } => {
+      let on_disk = Filesystem.Read(path: fleet_converge_plan_content_hash_path(dir: artifact_dir))
       if !on_disk.success {
         exit_failure(reason: "fleet_converge_local_apply: plan artifact missing — run fleet_converge_local_plan_wet first")
       } else if trim(s: plan_hash) == "" || trim(s: on_disk.content) != trim(s: plan_hash) {
@@ -1543,7 +1437,7 @@ fn fleet_converge_local_apply_wet(plan_run_id: String, plan_hash: String) -> Pro
           ], ""),
         )
       } else {
-        match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path) {
+        match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path(dir: artifact_dir)) {
           FleetConvergePlanReceiptUnreadable { reason: why } =>
             exit_failure(reason: concat("fleet_converge_local_apply: PlanReceiptUnreadable — ", why))
           FleetConvergePlanReceiptDecoded { receipt: plan_receipt } =>
@@ -1552,7 +1446,10 @@ fn fleet_converge_local_apply_wet(plan_run_id: String, plan_hash: String) -> Pro
               plan_run_id: plan_run_id,
               plan_receipt: plan_receipt,
               expected_revision_admitted: run.execution_revision,
+              dir: artifact_dir,
             )
+        }
+      }
         }
       }
     }
@@ -1560,14 +1457,6 @@ fn fleet_converge_local_apply_wet(plan_run_id: String, plan_hash: String) -> Pro
 }
 
 
-// THE SLOT OBSERVATION WITH PROVENANCE. Names come from the base-dir listing exactly as before;
-// each name in this host's slot grammar then gets three more reads -- the registration file, the
-// unit's ActiveState and its UnitFileState -- and a name outside the grammar gets none, because no
-// unit or registration is defined for it. Any unreadable unit property refuses the WHOLE
-// observation: a roster in which one tree's liveness was guessed could remove a live runner.
-// The registration KIND comes from the file's own bytes, read only when the file is present; an
-// unreadable or undecodable file is carried as its own arm so ownership refuses on it rather than
-// defaulting either way.
 fn observe_runner_slot_registration_wet(present: Bool, path: String) -> RunnerSlotRegistration {
   if !present {
     SlotUnregistered
@@ -1585,10 +1474,6 @@ fn observe_runner_slot_registration_wet(present: Bool, path: String) -> RunnerSl
   }
 }
 
-// A refused artifact write names WHICH path refused and why. The srv2 plan run of 2026-09-04 22:42
-// refused with the bare sentence and the cause -- /tmp/fleet-converge-plan owned by another
-// principal from a local plan run -- had to be found by hand on the host. The shared literal dir
-// is the underlying defect and is declared, not solved, here.
 fn fleet_converge_write_refusal_row(path: String, success: Bool, error: String) -> List<String> {
   if success { [] } else { [join([path, ": ", error], "")] }
 }
@@ -1667,8 +1552,6 @@ fn observe_runner_slot_members_with_provenance_wet(host: NonEmptyStr) -> RunnerS
   }
 }
 
-// Allocation apply recovers its locator only from the already hash-admitted plan body. Host and
-// scope alone never select whichever request happens to be latest at execution time.
 fn observe_fleet_converge_request_from_plan_wet(scope_wire: String, host: NonEmptyStr, plan_body: String) -> FleetConvergeRequestObservation {
   match fleet_converge_scope_of_wire(wire: scope_wire) {
     ScopeDecoded { scope: WorkspaceSlotCommissioningOnly } => match workspace_executor_plan_credential(plan_body: plan_body) {
@@ -1706,7 +1589,6 @@ fn observe_fleet_converge_request_from_plan_wet(scope_wire: String, host: NonEmp
   }
 }
 
-// State access uses the exact root-owned installed helper. The runner never receives the MAC key.
 fn observe_workspace_allocation_plan_request_wet(host: NonEmptyStr, release_dir: NonEmptyStr) -> FleetConvergeRequestObservation {
   match workspace_allocation_dispatch_prepare(host: host, release_dir: release_dir) {
     WorkspaceConvergenceUnobserved { reason } => FleetConvergeRequestUnobserved { reason: reason }
@@ -1718,33 +1600,30 @@ fn allocation_demo_plan_wet() -> ProcessExit {
   fleet_converge_local_plan_wet(scope: fleet_converge_scope_wire(scope: WorkspaceAllocationOnly))
 }
 
-// Commissioning recovery enters before generic baseline re-observation: the protected journal
-// deliberately changes that baseline. Its installed executor rechecks the initial prestate or
-// recovers the exact already-recorded bundle. Generic host scopes retain their existing gates.
 fn fleet_converge_apply_bound_wet(run: ActionsRunBinding, plan_run_id: String,
-  plan_receipt: FleetConvergePlanReceipt, expected_revision_admitted: String) -> ProcessExit {
-  let body = Filesystem.Read(path: fleet_converge_plan_body_path)
+  plan_receipt: FleetConvergePlanReceipt, expected_revision_admitted: String, dir: String) -> ProcessExit {
+  let body = Filesystem.Read(path: fleet_converge_plan_body_path(dir: dir))
   let noop = body.success && count(filter(split(s: body.content, delimiter: "\n"), row => row == "commissioning-already-committed:true")) == 1
   if plan_receipt.scope_wire == workspace_executor_scope_wire && body.success && host_kernel_dependency_in_plan_body(body: body.content) {
     exit_failure(reason: concat("fleet_converge_apply: AwaitingCapability — ", host_kernel_maintenance_capability))
   } else if plan_receipt.scope_wire != workspace_executor_scope_wire || noop {
     fleet_converge_apply_ordinary_bound_wet(run: run, plan_run_id: plan_run_id,
-      plan_receipt: plan_receipt, expected_revision_admitted: expected_revision_admitted)
+      plan_receipt: plan_receipt, expected_revision_admitted: expected_revision_admitted, dir: dir)
   } else { fleet_converge_apply_commissioning_bound_wet(run: run, plan_run_id: plan_run_id,
-    plan_receipt: plan_receipt, expected_revision_admitted: expected_revision_admitted) }
+    plan_receipt: plan_receipt, expected_revision_admitted: expected_revision_admitted, dir: dir) }
 }
 
 fn fleet_converge_apply_commissioning_bound_wet(run: ActionsRunBinding, plan_run_id: String,
-  plan_receipt: FleetConvergePlanReceipt, expected_revision_admitted: String) -> ProcessExit {
-  let body = Filesystem.Read(path: fleet_converge_plan_body_path)
-  let shell = Filesystem.Read(path: fleet_converge_plan_apply_shell_path)
-  let base = Filesystem.Read(path: fleet_converge_plan_baseline_hex_path)
-  let host = Filesystem.Read(path: fleet_converge_plan_subject_host_path)
-  let prior = Filesystem.Read(path: fleet_converge_plan_prior_generation_path)
-  let generation = Filesystem.Read(path: fleet_converge_plan_generation_path)
-  let members = Filesystem.Read(path: fleet_converge_plan_member_set_fp_path)
-  let hash = Filesystem.Read(path: fleet_converge_plan_content_hash_path)
-  let scope = Filesystem.Read(path: fleet_converge_plan_subject_scope_path)
+  plan_receipt: FleetConvergePlanReceipt, expected_revision_admitted: String, dir: String) -> ProcessExit {
+  let body = Filesystem.Read(path: fleet_converge_plan_body_path(dir: dir))
+  let shell = Filesystem.Read(path: fleet_converge_plan_apply_shell_path(dir: dir))
+  let base = Filesystem.Read(path: fleet_converge_plan_baseline_hex_path(dir: dir))
+  let host = Filesystem.Read(path: fleet_converge_plan_subject_host_path(dir: dir))
+  let prior = Filesystem.Read(path: fleet_converge_plan_prior_generation_path(dir: dir))
+  let generation = Filesystem.Read(path: fleet_converge_plan_generation_path(dir: dir))
+  let members = Filesystem.Read(path: fleet_converge_plan_member_set_fp_path(dir: dir))
+  let hash = Filesystem.Read(path: fleet_converge_plan_content_hash_path(dir: dir))
+  let scope = Filesystem.Read(path: fleet_converge_plan_subject_scope_path(dir: dir))
   if !body.success || !shell.success || !base.success || !host.success || !prior.success
     || !generation.success || !members.success || !hash.success || !scope.success {
     exit_failure(reason: "commissioning reviewed artifact is missing")
@@ -1816,20 +1695,6 @@ fn fleet_converge_workspace_allocation_plan_wet() -> ProcessExit {
   fleet_converge_scoped_plan_wet(scope: WorkspaceAllocationOnly)
 }
 
-// THE APPLY LEG'S EXPECTED-REVISION CROSS-CHECK, DESCENDING-MAIN AWARE. The plain cross-check runs
-// FIRST and its verdict is returned untouched whenever it admits; only when it refuses — the
-// operator named a main tip M (= expected) while the checkout is the plan's revision P (= observed) —
-// is the descending path considered, and it can only ever TURN A REFUSAL INTO AN ADMISSION OF THE
-// PLAN REVISION: the admitted revision returned is o = P, never the later tip, so what the apply
-// executes is exactly the tree the plan was made for. Any other outcome returns the ORIGINAL
-// RunRevisionRefused, same variant, same fields, same words — every other case keeps refusing
-// exactly as it does today (the measured stall: 3 cutover attempts lost to this refusal after a
-// merge to main, each costing a ~35-minute plan run).
-//
-// The observations are git reads over the checked-out tree (which is P); a failed read refuses, it
-// never widens. The closure is the one the plan recorded under fleet-converge-plan-receipt/v2, whose
-// identity covers those bytes; the attribution is re-verified against the entry derived from the
-// plan CI target through gunbc.source_layout, so a receipt attributed elsewhere cannot admit.
 fn admit_apply_revision_at_plan_wet(binding: ActionsRunBinding) -> ApplyRevisionDecision {
   match admit_optional_expected_revision(binding: binding) {
     RunRevisionAdmitted { revision: r } => ApplyRevisionAdmitted { revision: r }
@@ -1846,19 +1711,10 @@ fn admit_apply_revision_at_plan_wet(binding: ActionsRunBinding) -> ApplyRevision
   }
 }
 
-// THE VERDICT OF THAT CROSS-CHECK, one level richer than the shared RunRevisionAdmission so the
-// descending arm's CAUSE survives to an operator-visible sink. Admitting still names only the plan
-// revision; every refusal is the same refusal — the shared cross-check's own variant and words —
-// and descending_cause is diagnostic detail carried alongside it, never a widening.
 type ApplyRevisionDecision
   = ApplyRevisionAdmitted { revision: String }
   | ApplyRevisionRefused { expected: String, observed: String, descending_cause: Optional<String> }
 
-// THE ONE RENDERING of that refusal, consumed by the apply wet entry's exit text and pinned by the
-// witness. The historic sentence — exactly what the plain cross-check printed before this change —
-// is the prefix and is unchanged; the descending cause is APPENDED after it, so an operator or a
-// log grep matching the old words still matches, and the cause of THIS refusal (which of the typed
-// DescendingMain* arms fired, with its observed values) is no longer thrown away.
 fn apply_revision_refusal_text(
   expected: String,
   observed: String,
@@ -1878,12 +1734,14 @@ fn apply_revision_refusal_text(
   ], "")
 }
 
-// THE APPLY LEG'S VIEW OF THE SHARED ROUTE. It reads the plan receipt (the one authority for the
-// recorded closure) and hands everything else to fleet_converge_plan_revision's single
-// observe-and-decide function; an unreadable receipt is its own typed observation failure, never an
-// empty closure, so no failure arm widens (gunbc.design_argument::fail_closed).
 fn descending_plan_reuse_verdict(dispatch_tip: String, plan_revision: String) -> DescendingMainVerdict {
-  match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path) {
+  match resolve_fleet_converge_plan_artifact_dir() {
+    EnvAbsent { env_name } =>
+      DescendingMainUnobservable { failure: ReceiptUnreadable { reason: join(["ArtifactDirEnvAbsent: ", env_name], "") } }
+    EnvEmpty { env_name } =>
+      DescendingMainUnobservable { failure: ReceiptUnreadable { reason: join(["ArtifactDirEnvEmpty: ", env_name], "") } }
+    Resolved { dir } =>
+  match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path(dir: dir)) {
     FleetConvergePlanReceiptUnreadable { reason: r } =>
       DescendingMainUnobservable { failure: ReceiptUnreadable { reason: r } }
     FleetConvergePlanReceiptDecoded { receipt: plan_receipt } =>
@@ -1892,5 +1750,98 @@ fn descending_plan_reuse_verdict(dispatch_tip: String, plan_revision: String) ->
         plan_revision: plan_revision,
         plan_receipt: plan_receipt,
       )
+  }
+  }
+}
+
+fn p2_parity_contains(xs: List<String>, item: String) -> Bool {
+  fold_list(
+    xs: xs,
+    empty: false,
+    cons: fn(acc, x) { acc || x == item }
+  )
+}
+
+fn p2_receipt_parity_binding() -> ActionsRunBinding {
+  ActionsRunBinding {
+    repository: "gunb-ai/gunbc",
+    workflow_ref: "parity-probe",
+    run_id: "running-program-closure-parity",
+    run_revision: "parity-probe",
+    execution_revision: "parity-probe"
+  }
+}
+
+fn p2_receipt_parity_closure(paths: List<String>, entry_path: String) -> FleetConvergePlanReceipt {
+  FleetConvergePlanReceipt {
+    run: p2_receipt_parity_binding(),
+    observed_host: "parity-probe",
+    scope_wire: "parity-probe",
+    member_set_fingerprint_hex: "parity-probe",
+    plan_artifact_hash: "parity-probe",
+    observed_baseline_hex: "parity-probe",
+    prior_generation: 0,
+    planned_generation: 1,
+    lease_key: "parity-probe",
+    lease_resource_fingerprint: "parity-probe",
+    lease_owner_fingerprint: "parity-probe",
+    lease_generation: 0,
+    apply_terminal: FullyApplied,
+    source_closure: Present { value: FleetConvergePlanSourceClosure {
+      paths: paths,
+      entry_path: entry_path,
+      pool_roots: fleet_converge_plan_cli_pool_roots,
+    } },
+  }
+}
+
+fn p2_receipt_parity_probe_text() -> String {
+  let paths = running_program_source_closure()
+  let entry_path = match fleet_converge_plan_cli_entry {
+    Absent => "ABSENT-ENTRY"
+    Present { value: p } => p
+  }
+  let r = p2_receipt_parity_closure(paths: paths, entry_path: entry_path)
+  join([
+    "CLOSURE|", join(paths, ","), "\n",
+    "SUFFIX|", fleet_converge_plan_receipt_closure_identity_suffix(r: r), "\n",
+    "IDENTITY|", fleet_converge_plan_receipt_identity_hex(r: r), "\n"
+  ], "")
+}
+
+fn p2_receipt_parity_probe_old_text() -> String {
+  let entry_path = match fleet_converge_plan_cli_entry {
+    Absent => "ABSENT-ENTRY"
+    Present { value: p } => p
+  }
+  let fold = import_closure_live(entry_path: entry_path, pool_roots: fleet_converge_plan_cli_pool_roots)
+  let paths = match fold {
+    KeyedImportFoldComplete { paths: ps } => ps
+    KeyedImportFoldRefused { module: m, cause: c } => ["FOLD-REFUSED:" + m + ":" + c]
+  }
+  let r = p2_receipt_parity_closure(paths: paths, entry_path: entry_path)
+  join([
+    "CLOSURE|", join(paths, ","), "\n",
+    "SUFFIX|", fleet_converge_plan_receipt_closure_identity_suffix(r: r), "\n",
+    "IDENTITY|", fleet_converge_plan_receipt_identity_hex(r: r), "\n"
+  ], "")
+}
+
+
+test fn fleet_converge_plan_cli_p2_receipt_parity_probe() -> Bool {
+  let paths = running_program_source_closure()
+  let entry_path = match fleet_converge_plan_cli_entry {
+    Absent => ""
+    Present { value: p } => p
+  }
+  if length(xs: paths) == 0 || entry_path == "" {
+    false
+  } else {
+    let r = p2_receipt_parity_closure(paths: paths, entry_path: entry_path)
+    fleet_converge_plan_receipt_closure_identity_suffix(r: r)
+      == join(["|closure_entry=", entry_path,
+               "|closure_roots=", join(fleet_converge_plan_cli_pool_roots, ","),
+               "|closure=", join(paths, ",")], "")
+      && p2_parity_contains(xs: paths, item: entry_path)
   }
 }

@@ -1,0 +1,126 @@
+module test.claim.namespace_reference_derived_closure_type_position_slice
+
+type TpFold
+  = FoldAccepted { edges: List<String> }
+  | FoldRefused
+
+data tp_subject_path: String = "dag/std/machine_width_range.dag"
+
+data tp_subject_module: String = "std.machine_width_range"
+
+data tp_pool_roots: List<String> = ["dag"]
+
+data tp_decoy_path: String = "dag/test/fixture/reference_derived_graph/nrdfc_zero_import_decoy.dag"
+
+data tp_decoy_module: String = "test.fixture.reference_derived_graph.nrdfc_zero_import_decoy"
+
+data tp_call_owner: String = "std.integer_interval"
+
+data tp_type_owner_integer: String = "std.integer"
+
+data tp_type_owner_measure: String = "std.measure"
+
+data tp_type_owner_types: String = "std.types"
+
+fn tp_any(xs: List<String>, keep: fn(String) -> Bool) -> Bool {
+  match std.list.first_where(xs: xs, keep: keep) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+fn tp_distinct(xs: List<String>) -> List<String> {
+  std.list.distinct_by_key(xs: xs, key: fn(x) { x })
+}
+
+fn tp_reference_targets_from_roots(
+  pool_roots: List<String>,
+  importer_roots: List<String>,
+  excludes: List<String>
+) -> List<String> {
+  tp_distinct(
+    xs: std.algebra.fold_list_right(
+      xs: v2.lens.module_graph.reference_resolution_facts(
+        pool_roots: pool_roots,
+        importer_roots: importer_roots,
+        exclude_substrings: excludes
+      ),
+      empty: [],
+      snoc: fn(acc, f) {
+        if f.path == tp_subject_path { std.algebra.list_snoc_item(xs: acc, item: f.import_module) } else { acc }
+      }
+    )
+  )
+}
+
+fn tp_reference_targets() -> List<String> {
+  tp_reference_targets_from_roots(pool_roots: tp_pool_roots, importer_roots: ["dag/std"], excludes: [])
+}
+
+fn tp_join(xs: List<String>) -> String {
+  std.algebra.concat_separated(
+    fields: xs,
+    separator: ",",
+    combine: fn(x, y) { x + "," + y },
+    empty: ""
+  )
+}
+
+test fn tp_type_position_owner_edges_recorded() -> Bool {
+  let a = tp_reference_targets()
+  tp_any(xs: a, keep: fn(x) { x == tp_call_owner })
+    && tp_any(xs: a, keep: fn(x) { x == tp_type_owner_integer })
+    && tp_any(xs: a, keep: fn(x) { x == tp_type_owner_measure })
+    && tp_any(xs: a, keep: fn(x) { x == tp_type_owner_types })
+}
+
+test fn tp_pool_independence_type_arm() -> Bool {
+  let base = tp_reference_targets()
+  let perturbed =
+    tp_reference_targets_from_roots(
+      pool_roots: tp_pool_roots,
+      importer_roots: ["dag/std", "dag/test/fixture/reference_derived_graph"],
+      excludes: []
+    )
+  tp_any(xs: base, keep: fn(x) { x == tp_type_owner_measure })
+    && test.claim.namespace_reference_derived_closure_acceptance.acceptance_same_string_set(a: base, b: perturbed)
+    && !tp_any(xs: base, keep: fn(x) { x == tp_decoy_module })
+    && !tp_any(xs: perturbed, keep: fn(x) { x == tp_decoy_module })
+}
+
+test fn tp_provenance_type_arm() -> Bool {
+  let full = tp_reference_targets()
+  let shrunk =
+    tp_reference_targets_from_roots(pool_roots: ["dag/std/unicode"], importer_roots: ["dag/std"], excludes: [])
+  tp_any(xs: full, keep: fn(x) { x == tp_type_owner_measure })
+    && std.algebra.is_empty(xs: shrunk)
+}
+
+test fn tp_call_edge_still_minted() -> Bool {
+  let a = tp_reference_targets()
+  let perturbed =
+    tp_reference_targets_from_roots(
+      pool_roots: tp_pool_roots,
+      importer_roots: ["dag/std", "dag/test/fixture/reference_derived_graph"],
+      excludes: []
+    )
+  tp_any(xs: a, keep: fn(x) { x == tp_call_owner })
+    && tp_any(xs: perturbed, keep: fn(x) { x == tp_call_owner })
+}
+
+fn tp_probe_set_a() -> String {
+  "A=" + tp_join(xs: tp_reference_targets())
+}
+
+fn tp_probe_shrunk() -> String {
+  "A_shrunk=" + tp_join(xs: tp_reference_targets_from_roots(pool_roots: ["dag/std/unicode"], importer_roots: ["dag/std"], excludes: []))
+}
+
+fn tp_probe_selection_size() -> String {
+  let rows = v2.lens.module_graph.dependency_resolution_facts(
+    pool_roots: ["src/v2"],
+    importer_roots: ["src/v2"],
+    exclude_substrings: []
+  )
+  "SEL=" + std.integer.int_to_decimal_string(value: count(std.list.distinct_by_key(xs: std.algebra.list_map(xs: rows, f: fn(r) { r.path + "\u{1f}" + r.target_module }), key: fn(k) { k })))
+}

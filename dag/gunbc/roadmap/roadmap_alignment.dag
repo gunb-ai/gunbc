@@ -28,9 +28,8 @@ import extdeps.languages.json.parse {
   JsonMemberDuplicated,
   JsonMemberNotAnObject,
 }
-import gunbc.roadmap.roadmap_nesting { roadmap_roots }
 import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, MemberOf, AdmittedRoot, Closes }
-import gunbc.roadmap.roadmap_status { TicketLine, DerivableLine, AuthoredLine, PlainLine }
+import gunbc.roadmap.roadmap_status { ticket_needs, ticket_checks, ticket_scope, TicketLine, DerivableLine, AuthoredLine, PlainLine }
 import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes, closing_contract_task_for }
 import gunbc.roadmap.roadmap_lineage {
   LineageWalk,
@@ -49,14 +48,6 @@ import gunbc.roadmap.roadmap_alignment_verdict {
 }
 import std.algebra { empty_map, map_insert, map_lookup }
 
-// The recursive alignment ladder follows the parent each row declares, never reverse blocking. Each
-// level carries the node's declared ticket structure and the edge's contribution argument.
-//
-// THE CARRIER PRESERVES THE TICKET, it does not reduce it (review 5354823380): purpose and
-// boundary alone forced every level to answer from two fields, while TicketFields already
-// declares the current approach, the red control, the handback and the displaced cost a
-// checkpoint must be read against. contribution_to_parent is the edge's argument -- why THIS
-// child's work advances THIS parent -- carried on the level it explains.
 type AlignmentChainLink {
   node_id: String
   purpose: String
@@ -68,16 +59,6 @@ type AlignmentChainLink {
   contribution_to_parent: String
 }
 
-// THE TERMINAL LEVEL IS A POINTER, not text: the root principles are gunbc.design_document, and
-// carrying the ref rather than an excerpt is what keeps the chain answerable to the live authority
-// instead of to a copy of it.
-//
-// ONE PARENT PER ROW (operator ruling, 2026-09-30) retires the refusals the keyed membership roster
-// needed: a node claimed by two projects, and an edge whose contribution was missing, empty or
-// disagreeing, have no constructor now that the parent and its contribution live on the row
-// (gunbc.roadmap.roadmap_model NodeParent carries a NonEmptyStr contribution). The walk itself is
-// gunbc.roadmap.roadmap_lineage lineage_walk, shared with readiness and minting, so the chain and
-// the dispatcher cannot disagree about where a node sits.
 type AlignmentChain
   = AlignmentChained {
       task: AlignmentChainLink,
@@ -95,19 +76,10 @@ fn alignment_root_pointer() -> DeclarationRef {
   decl_ref(module_path: "gunbc.design_document", decl_name: "design_document")
 }
 
-// THE ROW PROJECTION, fail-closed. Exactly one declared row must carry the node: zero is an
-// undeclared halt, and more than one is an authority defect this module refuses to arbitrate by
-// first() -- both refuse rather than guess. Only a ticket row carries the purpose/boundary
-// contribution; any other line kind is an undeclared halt, because a chain link without the carried
-// contribution is a level no check can read against.
 type AlignmentLinkProjection
   = LinkProjected { link: AlignmentChainLink }
   | LinkRowUndeclared { node_id: String }
 
-// ONE INDEX PER CHAIN, built once from the rows the chain is resolved over: the first row per id
-// (the lineage walk's own first-match rule, gunbc.roadmap.roadmap_lineage lineage_index) beside how
-// many rows declare that id, so a link still refuses a duplicated or missing id exactly as the
-// per-link filter did, without re-scanning every row for every link.
 type AlignmentIndex {
   first: Map<String, RoadmapNode>
   counts: Map<String, Int>
@@ -141,11 +113,11 @@ fn alignment_link_project(node_id: String, index: AlignmentIndex, contribution_t
               link: AlignmentChainLink {
                 node_id: node_id,
                 purpose: ticket.headline,
-                boundary: ticket.brief,
-                current_approach: ticket.current_state,
-                red_control: ticket.red_control,
-                handback: ticket.handback,
-                displaced_cost: ticket.displaced_cost,
+                boundary: ticket_scope(t: ticket),
+                current_approach: ticket_needs(t: ticket),
+                red_control: ticket_checks(t: ticket),
+                handback: ticket_checks(t: ticket),
+                displaced_cost: ticket_needs(t: ticket),
                 contribution_to_parent: contribution_to_parent,
               },
             }
@@ -157,8 +129,6 @@ fn alignment_link_project(node_id: String, index: AlignmentIndex, contribution_t
   }
 }
 
-// THE EDGE'S ARGUMENT a row states for its own parent. A derived closing-contract task stands in
-// its target's place, so it carries the target's argument.
 fn alignment_contribution_of(index: AlignmentIndex, id: String) -> String {
   match lineage_lookup(index: index.first, id: id) {
     Absent => ""
@@ -228,17 +198,10 @@ fn alignment_list_string_at(items: List<String>, index: Int) -> String? {
   }
 }
 
-// THE CHAIN. Task level first, then the motivating project chain nearest-first, then the root
-// principles pointer. The walk must end at an admitted root (review 5354823380): a walk that stops
-// at a node declaring no parent refuses as Unrooted with the prefix it walked, rather than crowning
-// an arbitrary node. A Closes task's chain is its target's chain with the task standing at the task
-// level (the walk already substitutes it), which is what lets a derived closing-contract task
-// resolve alignment instead of refusing as undeclared.
 fn alignment_chain(node_id: String, nodes: List<RoadmapNode>) -> AlignmentChain {
   alignment_chain_in(node_id: node_id, index: alignment_index(nodes: nodes), fuel: count(nodes) + 1)
 }
 
-// The chain over an index the caller built once; alignment_chain is this at a fresh index.
 fn alignment_chain_in(node_id: String, index: AlignmentIndex, fuel: Int) -> AlignmentChain {
   match lineage_walk_in(node_id: node_id, index: index.first, fuel: fuel) {
     LineageCyclic { node_id: at } => AlignmentChainCyclic { node_id: at }
@@ -266,10 +229,6 @@ fn alignment_chain_in(node_id: String, index: AlignmentIndex, fuel: Int) -> Alig
   }
 }
 
-// THE AUTHORITY-BOUND DERIVATION. Every production consumer names the node; the rows are the
-// declared authority's own, so the chain renders what the authority says NOW, not what a copy said
-// when it was written. A derived closing-contract task has no declared row, so its minted row joins
-// the universe here (the AlignmentRowUndeclared defect the derived tasks used to hit).
 fn alignment_nodes_for(node_id: String) -> List<RoadmapNode> {
   let declared = declared_roadmap_nodes()
   concat(
@@ -285,30 +244,14 @@ fn alignment_chain_for(node_id: String) -> AlignmentChain {
 }
 
 
-// THE CADENCE STEP'S ANSWER, typed because "stop the line" is not an interval. CATASTROPHICALLY
-// MISALIGNED convenes the supervisor immediately and no candidate work continues -- mapping that to
-// a number (0, -1, a floor) would be a verdict masquerading as tuning. Every other verdict answers
-// with the interval to use next.
 type AlignmentCadenceStep
   = CadenceStepInterval { turns: Int }
   | CadenceStepStopTheLine
-
-// ------------------------------------------------------------------------------------------------
-// The magnitudinal cadence, derived. A budget is not a failure measure -- it is the alignment
-// cadence: the task aligns most often, and each level up aligns an order of magnitude less often.
-// Base 20 turns is half the leaf attempt's 40-round budget, so a budget-exhausted attempt has
-// always faced at least one task-level check; each level up multiplies by the magnitude. Cadence
-// values are computed from the LEVEL INDEX ONLY -- no per-node overrides, because an override is
-// exactly where a quiet exemption would live.
-// ------------------------------------------------------------------------------------------------
 
 data alignment_cadence_base_turns: Int = 20
 
 data alignment_cadence_magnitude: Int = 10
 
-// THE DECLARED STEP. ALIGNED widens by this many turns; MISALIGNED shortens by the same step
-// (sooner re-check). One step value serves every level: the verdict's magnitude moves the interval,
-// never the interval's scale.
 data alignment_cadence_step_turns: Int = 2
 
 fn alignment_magnitude_pow(exp: Int) -> Int {
@@ -319,23 +262,14 @@ fn alignment_magnitude_pow(exp: Int) -> Int {
   }
 }
 
-// THE MAGNITUDINAL INTERVAL for a level index: task contract at 0 -> 20, first project at 1 -> 200,
-// next at 2 -> 2000, matching the 40-round leaf budget. Levels below 0 refuse the index by reading
-// it as 0 rather than by inventing a rarer tier.
 fn alignment_interval(level_index: Int) -> Int {
   alignment_cadence_base_turns * alignment_magnitude_pow(exp: level_index)
 }
 
-// THE PER-LEVEL FLOOR: one magnitude more frequent than the base, the most often a level may be
-// probed. Probe cost stays subordinate to work: even a level under an EXTREMELY MISALIGNED streak
-// re-checks no more often than base/magnitude.
 fn alignment_interval_floor(level_index: Int) -> Int {
   alignment_interval(level_index: level_index) / alignment_cadence_magnitude
 }
 
-// THE PER-LEVEL CEILING IS THE MAGNITUDINAL EPOCH: the level's own base interval. Widen a level
-// past its epoch and it would no longer re-check at its epoch regardless of streaks -- the ceiling
-// is what keeps ALIGNED from spacing a level off the ladder altogether.
 fn alignment_interval_ceiling(level_index: Int) -> Int {
   alignment_interval(level_index: level_index)
 }
@@ -348,11 +282,6 @@ fn alignment_int_max(a: Int, b: Int) -> Int {
   if a > b { a } else { b }
 }
 
-// THE CLAMP IS THE BOUND, never the verdict: a step result is clamped into [floor, ceiling] so no
-// verdict sequence can fabricate an interval outside the ladder's declared bounds. The clamp is
-// monotone in the level: clamp(k, t) <= clamp(k+1, t), because ceiling(k) == floor(k+1) == the
-// magnitudinal base -- which is exactly the witness's monotonicity claim, a level never aligns more
-// often than any level below it.
 fn alignment_clamp_turns(level_index: Int, turns: Int) -> Int {
   alignment_int_max(
     a: alignment_interval_floor(level_index: level_index),
@@ -360,13 +289,6 @@ fn alignment_clamp_turns(level_index: Int, turns: Int) -> Int {
   )
 }
 
-// THE STEP FUNCTION OVER VERDICTS, the cadence's adaptive half (owner direction 2026-09-21). Each
-// level's interval starts at its magnitudinal base, then steps with the verdict's magnitude:
-// ALIGNED widens (+step), MISALIGNED shortens (-step), EXTREMELY drops to the floor outright,
-// CATASTROPHICALLY stops the line rather than tuning anything, and a RoutedConflict leaves the
-// interval unchanged. The step reads only typed verdicts -- never vibes -- and
-// verification/publication/review gates are untouched by it: cadence tunes HOW OFTEN we look, never
-// what advancing requires.
 fn alignment_next_interval(level_index: Int, current: Int, verdict: AlignmentVerdict) -> AlignmentCadenceStep {
   match verdict {
     Aligned =>
@@ -382,22 +304,11 @@ fn alignment_next_interval(level_index: Int, current: Int, verdict: AlignmentVer
   }
 }
 
-// ------------------------------------------------------------------------------------------------
-// The per-lineage cadence state, recorded on the alignment receipt so a later reader can replay why
-// the checks came when they did (docs/plans/harness-work-lifecycle.md: "the interval used and the
-// verdict that moved it"). level_intervals[i] is the CURRENT interval for chain level i (task level
-// at 0); last_verdicts[i] is the verdict that moved it there. The two lists are parallel by
-// construction and the codec refuses a state whose lengths disagree.
-// ------------------------------------------------------------------------------------------------
-
 type AlignmentCadenceState {
   level_intervals: List<Int>
   last_verdicts: List<AlignmentVerdict>
 }
 
-// THE STATE'S READ OF ONE LEVEL: the recorded interval when the state reaches that level, else the
-// magnitudinal base -- a state authored before a level existed starts that level at its declared
-// base, never at a fabricated or zero interval.
 fn alignment_list_int_at(items: List<Int>, index: Int) -> Int? {
   if index < 0 {
     none
@@ -430,23 +341,11 @@ fn alignment_state_interval(state: AlignmentCadenceState, level_index: Int) -> I
   }
 }
 
-// ------------------------------------------------------------------------------------------------
-// The levels of a chain, indexed: task contract at 0, each motivating project in turn, root
-// principles last. The harness asks which levels are due at turn N of an attempt.
-// ------------------------------------------------------------------------------------------------
-
 type AlignmentLevel
   = TaskContractLevel { link: AlignmentChainLink }
   | ProjectIntentLevel { link: AlignmentChainLink }
   | RootPrinciplesLevel
 
-// THE LEVEL MATH'S DOMAIN IS THE RESOLVED CHAIN, and only it. This record IS the AlignmentChained
-// variant's payload under a type the refusal arms cannot inhabit: a chain that refused (ambiguous,
-// undeclared row) can no longer be passed where levels are computed, so "the chain cannot be
-// derived" can never again read downstream as "no levels are due" (review finding 2026-09-26;
-// conservation law 2 in docs/plans/harness-work-lifecycle.md — no refusal-to-neutral conversion).
-// The ONLY way across is alignment_resolve_chain, which matches the refusal arms FIRST and hands
-// them to AlignmentUnresolved, so a levels answer exists exclusively on the Ready arm.
 type AlignmentResolvedChain {
   task: AlignmentChainLink
   projects: List<AlignmentChainLink>
@@ -457,10 +356,6 @@ fn alignment_link_list_reverse(items: List<AlignmentChainLink>) -> List<Alignmen
   fold(items, init: [] as List<AlignmentChainLink>, f: fn(acc, item) { concat([item], acc) })
 }
 
-// THE LEVELS OF A CHAIN, ROOT TO LEAF (review 5354823380): the principles pointer first, then the
-// root project, each intermediate project in turn, and the task contract last. The cadence still
-// counts FROM THE LEAF -- the task aligns most often, each level up an order of magnitude less --
-// so a level's cadence index is its distance from the end of this list, never its position in it.
 fn alignment_levels(chain: AlignmentResolvedChain) -> List<AlignmentLevel> {
   concat(
     concat(
@@ -471,14 +366,6 @@ fn alignment_levels(chain: AlignmentResolvedChain) -> List<AlignmentLevel> {
   )
 }
 
-// DUE EVALUATION. A level is due when the elapsed turns land exactly on its interval -- so with the
-// initial (base) intervals, at turn 20 only the task is due, at turn 200 the task and the first
-// project, at turn 2000 the next level joins -- and the adaptive state replaces the base with the
-// per-lineage interval, so a level under a MISALIGNED streak comes due sooner without any level
-// ever aligning more often than one below it. The answer is ordered task level first. Turn 0 is
-// dispatch, not a checkpoint: orientation and the load phase own initial alignment, so nothing is
-// due at zero elapsed turns. A chain that refused never reaches this function: its question was
-// already answered AlignmentUnresolved, above.
 fn alignment_levels_due(chain: AlignmentResolvedChain, turns_elapsed: Int, state: AlignmentCadenceState) -> List<AlignmentLevel> {
   if turns_elapsed <= 0 {
     []
@@ -503,20 +390,6 @@ fn alignment_levels_due(chain: AlignmentResolvedChain, turns_elapsed: Int, state
   }
 }
 
-// ------------------------------------------------------------------------------------------------
-// The ONE AUTHORITY over alignment-consumers (review finding 2026-09-26: the typed chain used to be
-// PARALLEL to execution — the brief rendered its own prose answer while the chain's refusal arms
-// mapped to [], and execution proceeded on either). Everything a consumer needs is ONE resolution:
-// the derived chain, the levels due at this turn, and the rendered prompt — or a typed refusal
-// cause. No consumer may project a second answer from the raw rows: dispatch and the belt consume
-// this result whole, so the safe answer and the executed answer are the same value by construction.
-// ------------------------------------------------------------------------------------------------
-
-// WHY THE CHAIN COULD NOT BE READ, as data. AlignmentRowUndeclared names the exact node whose row
-// could not be projected; AlignmentWalkUnrooted keeps the walked prefix and names where the walk
-// stopped. Both carry the derivation's facts, so the escalation route reads causes, never prose.
-// The fork and edge-contribution refusals of the keyed membership roster are gone with the roster:
-// one parent per row has no second owner and no missing argument to refuse.
 type AlignmentRefusal
   = AlignmentWalkUnrooted { at: String, walked: List<AlignmentChainLink> }
   | AlignmentRowUndeclared { node_id: String }
@@ -540,11 +413,6 @@ fn alignment_refusal_reason(cause: AlignmentRefusal) -> String {
   }
 }
 
-// THE RESOLUTION. Ready carries the whole answer — the resolved chain (every level, node to root),
-// the levels due at the asked turn under the asked cadence state, and the rendered prompt the
-// brief splices verbatim. Unresolved carries the typed cause and NOTHING else: there is no empty
-// chain, no empty due list, no rendered guess. A consumer that needs alignment matches this
-// coproduct; the refusal arm reaches no worker-start effect.
 type AlignmentResolution
   = AlignmentReady {
       chain: AlignmentResolvedChain,
@@ -553,28 +421,13 @@ type AlignmentResolution
     }
   | AlignmentUnresolved { cause: AlignmentRefusal }
 
-// THE RENDER, one per level, node to root. L0 stays a pointer (the load phase carries the
-// principles' text; the prompt names their home and no more) and the ask stays bounded — both are
-// the continuation lane's authored cadence rows, imported, so this module owns the DERIVATION's
-// rendering and the continuation lane owns its standing text. Every level between the node and the
-// root renders with the row's carried contribution (headline and boundary brief), never a fresh
-// interpretation and never only the immediate L1: the whole derived chain is the brief's alignment
-// answer. Project levels render nearest-first (the walk's order); the task contract level closes
-// the ladder; a projectless node names its own row as the intent, the honest standalone shape.
-// THE RENDER, ROOT TO LEAF, one per level (review 5354823380). L0 stays a pointer (the load phase
-// carries the principles' text; the prompt names their home and no more) and the ask stays bounded
-// -- both are the continuation lane's authored cadence rows, imported, so this module owns the
-// DERIVATION's rendering and the continuation lane owns its standing text. Every project level
-// renders with its carried ticket contribution (approach, boundary, red control) and the edge's
-// contribution argument, never a fresh interpretation; the task contract closes the ladder. The
-// root project's line names it as the admitted end of the walk.
-fn alignment_link_line(prefix: String, link: AlignmentChainLink) -> String {
+fn alignment_link_line(prefix: String, link: AlignmentChainLink, is_root: Bool) -> String {
   join([
     prefix, link.node_id, ": ", link.purpose,
     "\n  approach: ", link.current_approach,
     "\n  boundary: ", link.boundary,
     "\n  contribution to parent: ",
-    if any(roadmap_roots(), r => r == link.node_id) {
+    if is_root {
       "none -- this level is the admitted root project"
     } else {
       link.contribution_to_parent
@@ -594,6 +447,7 @@ fn alignment_project_lines(projects: List<AlignmentChainLink>) -> String {
         alignment_link_line(
           prefix: join(["L", to_string(value: acc.index), " project intent: "], ""),
           link: link,
+          is_root: acc.index == 1,
         ),
         "\n",
       ], ""),
@@ -603,10 +457,6 @@ fn alignment_project_lines(projects: List<AlignmentChainLink>) -> String {
   numbered.out
 }
 
-// THE CHAIN'S L0 FRAME, authored once here because the render is its one consumer. L0 stays a
-// POINTER: the load phase carries the principles' text; the render names their home and no more.
-// The render is read by the alignment check and the supervisor a check convenes, never by the
-// worker (gunbc.plans.harness_session_lifecycle, slice S1), so it carries no ask addressed to one.
 data alignment_l0_pointer: String = "L0 root principles: the root principles in DESIGN.md govern; in particular single authority, fail-closed, displaced cost."
 
 fn alignment_chain_render(chain: AlignmentResolvedChain) -> String {
@@ -617,19 +467,12 @@ fn alignment_chain_render(chain: AlignmentResolvedChain) -> String {
     alignment_link_line(
       prefix: join(["L", to_string(value: count(chain.projects) + 1), " task contract: "], ""),
       link: chain.task,
+      is_root: count(chain.projects) == 0,
     ),
     "\n",
   ], "")
 }
 
-// THE CHAIN FINGERPRINT binds the chain to whatever identity carries it: a structural digest over
-// the canonical preimage of EVERY link (node id, carried purpose, boundary, approach, red control,
-// and the edge's contribution argument) and the root pointer, so any authority edit that moves the
-// chain — a rewired edge, a retitled row, a reworded boundary, a changed contribution — moves the
-// fingerprint with it. Drift detection, not a security boundary: the
-// Fnv1a64Structural family is the corpus's structural-fingerprint family (std.content_hash), the
-// preimage is label-prefixed by construction (it begins with a constant), so the atom's NonEmptyStr
-// input is grounded, never asserted, and the unit separator cannot collide with a field's content.
 fn alignment_chain_canonical_text(chain: AlignmentResolvedChain) -> String {
   join([
       "alignment-chain/v2",
@@ -648,14 +491,6 @@ fn alignment_chain_canonical_text(chain: AlignmentResolvedChain) -> String {
 fn alignment_chain_fingerprint(chain: AlignmentResolvedChain) -> String {
   content_hash_atom(value: alignment_chain_canonical_text(chain: chain) as NonEmptyStr).digest as String
 }
-
-// ------------------------------------------------------------------------------------------------
-// The checkpoint identity (review 5358022153). A chain fingerprint alone is not a checkpoint: one
-// lineage crosses many checkpoints under the same chain. This record is the idempotency key the
-// belt's adjudication lane consumes -- probe obligation creation, verdict publication, roundup
-// publication and worker resumption all key on it, so a crash after the roundup publishes but
-// before the next epoch starts recovers exactly one resume.
-// ------------------------------------------------------------------------------------------------
 
 type AlignmentCheckpointIdentity {
   attempt_lineage: String
@@ -678,10 +513,6 @@ fn alignment_checkpoint_identity_digest(id: AlignmentCheckpointIdentity) -> Stri
   ], "") as NonEmptyStr).digest as String
 }
 
-// THE RESOLUTION FOLD, over one derived chain. This is the only crossing from AlignmentChain to a
-// consumer answer: the Chained arm builds Ready (levels and render computed from the resolved
-// record), the refusal arms freeze into Unresolved with their typed causes. Fuel, membership and
-// row projection are unchanged — this fold adds no second derivation.
 fn alignment_resolve_chain(chain: AlignmentChain, turns_elapsed: Int, state: AlignmentCadenceState) -> AlignmentResolution {
   match chain {
     AlignmentChained { task, projects, root } => {
@@ -700,10 +531,6 @@ fn alignment_resolve_chain(chain: AlignmentChain, turns_elapsed: Int, state: Ali
   }
 }
 
-// THE AUTHORITY-BOUND RESOLUTION, the entry production consumers name. The edges and rows are the
-// declared authority's own, so the chain renders what the authority says NOW, not what a copy said
-// when it was written; the cadence state is the caller's per-lineage record (an empty state reads
-// every level at its declared magnitudinal base).
 fn alignment_resolve(node_id: String, turns_elapsed: Int, state: AlignmentCadenceState) -> AlignmentResolution {
   alignment_resolve_chain(
     chain: alignment_chain_for(node_id: node_id),
@@ -712,21 +539,9 @@ fn alignment_resolve(node_id: String, turns_elapsed: Int, state: AlignmentCadenc
   )
 }
 
-// THE EMPTY CADENCE STATE: no per-lineage intervals recorded, so every level reads its declared
-// magnitudinal base. Dispatch owns no lineage state at spawn; the cadence record lands on the
-// alignment receipt as checks produce verdicts.
 fn alignment_base_cadence_state() -> AlignmentCadenceState {
   AlignmentCadenceState { level_intervals: [], last_verdicts: [] }
 }
-
-// ------------------------------------------------------------------------------------------------
-// The attempt binding: the resolved chain's fingerprint bound to the attempt identity that spawned
-// with it (review finding 2026-09-26, attempt binding). Written at attempt-state initialization
-// and read back before a continuation spawns, so a lineage whose authority rows moved mid-flight
-// refuses instead of silently re-briefing against a changed chain. The codec is the submission/
-// receipt idiom: a schema wall (a document whose schema is not exactly this string is refused), a
-// typed decode envelope, and a text round-trip.
-// ------------------------------------------------------------------------------------------------
 
 data alignment_binding_schema: NonEmptyStr = "roadmap-alignment-binding/v1"
 
@@ -799,12 +614,6 @@ fn alignment_binding_decode(text: String) -> AlignmentBindingDecode {
   }
 }
 
-// ------------------------------------------------------------------------------------------------
-// The state codec, on the submission/integration receipt idiom: a schema wall (a document whose
-// schema is not exactly this string is refused, so a future shape cannot be silently read as this
-// one with members missing), a typed decode envelope, and a text round-trip.
-// ------------------------------------------------------------------------------------------------
-
 data alignment_cadence_state_schema: NonEmptyStr = "roadmap-alignment-cadence-state/v1"
 
 
@@ -838,9 +647,6 @@ fn alignment_member_string(doc: JsonValue, key: String) -> String? {
   }
 }
 
-// AN INTERVAL LIST IS ALL-OR-NOTHING: one malformed element refuses the whole member rather than
-// reading a partially-populated interval list, and a non-positive interval is refused here so the
-// due-evaluation modulo can never meet a fabricated zero.
 fn alignment_member_int_array(doc: JsonValue, key: String) -> List<Int>? {
   match json_object_unique_member(v: doc, key: key) {
     JsonMemberFound { value: JsonArray { elements } } =>

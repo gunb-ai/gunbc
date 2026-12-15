@@ -58,26 +58,8 @@ import gunbc.instruments.fabric_control_plane_live_probe {
   fci1_assert_checkpoint_token, cp_probe_subject, cp_probe_subject_refusal,
   CpProbeSubjectSelected, CpProbeSubjectNoFabricExecutionSlot, CpProbeSubjectHostMachineryUnavailable,
 }
-// The canonical store's coordinates are the allocation store's own declarations, never a second spelling.
 import gunbc.fabric.fabric_allocation_store { fabric_allocation_namespace_path, fabric_allocation_store_path, fabric_allocation_store_slots }
 import gunbc.host_state_root { host_state_tree }
-
-// THE FCI-1 BOUNDED-DRIVER ONE-AXIS CONTROLS, AS A TYPED ACTUATOR. It starts no Work command and
-// takes no reservation. Every row is its own `systemd-run --wait --collect` transient unit whose
-// child is its own `gunbc run`, and the row is graded on that child's exit status (and, for the two
-// refusal rows, on the cause its diagnostics name): the cgroup envelope, the wrong WorkingDirectory,
-// the unbounded MemoryMax and the exact inner status each stay a separate observed process. The
-// positive row reads the bound the unit was actually given from the child's own cgroup
-// (fci1_bounded_envelope_child), so it is the kernel's envelope that is observed, not the request.
-//
-// Operator contract (run by hand as root on srv3, from the checkout root):
-//   FCI1_GUNBC_BIN=<exact-tree gunbc>  FCI1_CHECKOUT_ROOT=<checkout root>
-//   gunbc run --source-root dag --source-root src/v2 \
-//     --entry dag/gunbc/instruments/fabric_ci_fci1_bounded_controls_actuator.dag \
-//     --function fci1_bounded_controls_run
-//
-// The memory envelope and the driver unit come from the typed gunbc.fabric.fci1_bounded_execution_context,
-// the one authority the generated .env projected; the program words come from the extdeps rows.
 
 data fci1_bounded_controls_entry: String = "dag/gunbc/instruments/fabric_ci_fci1_bounded_controls_actuator.dag"
 data fci1_runtime_root: String = "/run"
@@ -92,7 +74,6 @@ type Fci1Observed {
   stderr: String
 }
 
-// One process, from the words of an extdeps command (program first). The argv crosses as a list.
 fn fci1_run_words(words: List<String>) -> Fci1Observed {
   match words.first() {
     Absent => Fci1Observed { exit_code: 127, stdout: "", stderr: "empty argv" }
@@ -112,11 +93,6 @@ fn fci1_run_command(command: ArgvCommand) -> Fci1Observed {
 fn fci1_diagnostics(observed: Fci1Observed) -> String {
   concat(observed.stdout, observed.stderr)
 }
-
-// The controls slice is installed, verified and removed by the caller (the emitted fci1_install_controls_slice /
-// fci1_remove_controls_slice, self-rolling-back): this process is itself a gunbc run and needs the slice's
-// standing before it can start, so it cannot be the one to install it. Bounded rows join that slice.
-// ── THE BOUNDED UNIT'S COMMAND ──────────────────────────────────────────────────────────────────
 
 type Fci1UnitBound
   = Fci1UnitBounded { max: FiniteByteSize, high: FiniteByteSize }
@@ -140,8 +116,6 @@ fn fci1_unit_properties(working_directory: String, bound: Fci1UnitBound) -> List
   )
 }
 
-// systemd-run --quiet --wait --pipe --collect --unit=<unit> --property=... -- <child>
-// --pipe: without it a --wait unit writes to the journal and the RED rows read an empty capture.
 fn fci1_unit_command(unit: NonEmptyStr, working_directory: String, bound: Fci1UnitBound, child_words: List<String>) -> Fci1UnitCommand {
   let options = concat(
     [Quiet, Wait, Pipe, Collect, RunUnit { unit: unit }],
@@ -153,9 +127,6 @@ fn fci1_unit_command(unit: NonEmptyStr, working_directory: String, bound: Fci1Un
   }
 }
 
-// `gunbc run` with the relative source roots the control depends on: the WorkingDirectory the unit
-// is given decides whether the workspace root resolves, which is the axis the wrong-cwd row moves.
-// The argv shape is gunbc.cli_invoke's one `gunbc run` builder; only the binary word is added here.
 fn fci1_child_words(gunbc_bin: String, function: String, arguments: List<NamedArgument>) -> List<String> {
   concat([gunbc_bin], invocation_words_bare(words: gunbc_run_invocation_words_with_arguments(
     source_roots: ["dag", "src/v2"],
@@ -165,8 +136,6 @@ fn fci1_child_words(gunbc_bin: String, function: String, arguments: List<NamedAr
   )))
 }
 
-// A row's named arguments stay (name, value) pairs until launch, where the sealed NamedArgument
-// admission decides them; a name the transport could not round-trip refuses rather than rebinding.
 type Fci1Arg {
   name: String
   value: String
@@ -189,11 +158,6 @@ fn fci1_admit_args(args: List<Fci1Arg>) -> Fci1ArgsAdmission {
     })
 }
 
-// ── THE CHILD ENTRIES (each its own gunbc process, inside the unit) ─────────────────────────────
-
-// Reads the bound the kernel gave THIS process's cgroup and compares it with the request, then runs
-// the pure entry the original control ran. Exits 85 on a mismatch, so an unbounded or differently
-// bounded unit cannot pass as the positive row.
 fn fci1_cgroup_path(cgroup_file: String) -> String? {
   match first(filter(split(s: cgroup_file, delimiter: "\n"), l => starts_with(s: l, prefix: "0::"))) {
     Present { value: l } => Present { value: substring(s: l, start: 3, end: string_length(s: l)) }
@@ -239,12 +203,9 @@ fn fci1_bounded_envelope_child(max: String, high: String) -> ProcessExit {
   }
 }
 
-// A child that exits with the exact status the row wants to see emerge through `--wait`.
 fn fci1_bounded_exact_status_child() -> ProcessExit {
   ExitFailure { code: fci1_exact_status_code, reason: "FCI-1 bounded control: exact inner status" }
 }
-
-// ── THE ROWS ────────────────────────────────────────────────────────────────────────────────────
 
 type Fci1ControlExpectation
   = ExpectSuccess
@@ -261,13 +222,9 @@ type Fci1ControlRow {
   expectation: Fci1ControlExpectation
 }
 
-// The refusal cause a negative row must name, not merely a nonzero status: a row that fails for an
-// unrelated reason (host, binary, corpus) is a red for the wrong cause and must not pass.
 data fci1_wrong_cwd_needles: List<String> = ["workspace root", "process_workspace_root"]
 data fci1_unbounded_needles: List<String> = ["UncappedSystemSlice"]
 
-// The quantity stays a FiniteByteSize through the row model; it is lowered to text only where a
-// systemd property value or a child argv word is built.
 fn fci1_bytes_text(size: FiniteByteSize) -> String {
   to_string(finite_byte_size_count(size: size))
 }
@@ -306,7 +263,6 @@ fn fci1_names_cause(diagnostics: String, needles: List<String>) -> Bool {
   count(filter(needles, n => string_contains(s: diagnostics, pattern: n))) > 0
 }
 
-// Grade one observed child against its expectation. `None` is a pass; a Some is the refusal.
 fn fci1_grade(row: Fci1ControlRow, observed: Fci1Observed) -> String? {
   match row.expectation {
     ExpectSuccess =>
@@ -328,8 +284,6 @@ fn fci1_grade(row: Fci1ControlRow, observed: Fci1Observed) -> String? {
   }
 }
 
-// ── THE MANAGER'S OBSERVATION OF A COLLECTED UNIT ───────────────────────────────────────────────
-
 fn fci1_unit_collected(unit: NonEmptyStr) -> String? {
   let observed = fci1_run_command(command: systemctl_show_properties_command(unit: unit, properties: [LoadState, ActiveState]))
   let text = fci1_diagnostics(observed: observed)
@@ -345,8 +299,6 @@ fn fci1_unit_collected(unit: NonEmptyStr) -> String? {
   }
 }
 
-// ── THE STORE, THE RUNTIME ROOT, AND THE WORK PROCESSES (must not move) ─────────────────────────
-
 type Fci1StoreState
   = Fci1StoreAbsent
   | Fci1StoreObserved { metadata: String, hashes: String }
@@ -356,9 +308,6 @@ fn fci1_sorted_text(text: String) -> String {
   join(sort_by(filter(split(s: text, delimiter: "\n"), l => l != ""), l => l), "\n")
 }
 
-// Both walks of a present root, classified. A walk that failed for ANY reason, ENOENT of a descendant
-// that vanished mid-walk included, is unobservable: the root's absence is never read from a walk's
-// stderr, because a recursive find reports a missing descendant with the same text as a missing root.
 fn fci1_store_of_walks(metadata: Fci1Observed, hashes: Fci1Observed) -> Fci1StoreState {
   if metadata.exit_code != 0 { Fci1StoreUnobservable { cause: metadata.stderr } } else {
     if hashes.exit_code != 0 { Fci1StoreUnobservable { cause: hashes.stderr } } else {
@@ -367,8 +316,6 @@ fn fci1_store_of_walks(metadata: Fci1Observed, hashes: Fci1Observed) -> Fci1Stor
   }
 }
 
-// Root absence is established the one way the filesystem authority allows: by listing the parent and
-// finding no entry (FilesystemEstablishedAbsence). Anything the listing cannot establish is unobservable.
 fn fci1_store_state_at(parent: String, name: String, root: String) -> Fci1StoreState {
   let listed = Filesystem.List(path: parent)
   match filesystem_entry_presence(
@@ -430,8 +377,6 @@ fn fci1_runtime_state_equal(a: Fci1RuntimeState, b: Fci1RuntimeState) -> Bool {
   }
 }
 
-// ── THE RUN ─────────────────────────────────────────────────────────────────────────────────────
-
 type Fci1RowsOutcome
   = Fci1RowsPassed
   | Fci1RowsRefused { reason: String }
@@ -468,9 +413,6 @@ fn fci1_refused(reason: String) -> ProcessExit {
   ExitFailure { code: 2, reason: reason }
 }
 
-// THE TYPED VERDICT. Acceptance is a value, not an exit status: it is written (create-new, so a stale
-// file refuses) to FCI1_VERDICT_PATH only after every row passed and the store, runtime population and
-// Work-process scan are unchanged. A failed row leaves no verdict file, so absence is the red.
 type Fci1BoundedControlsVerdict
   = Fci1BoundedControlsAccepted { systemd: String, memory_max: FiniteByteSize, memory_high: FiniteByteSize }
 
@@ -545,15 +487,6 @@ fn fci1_bounded_controls_on_srv3(gunbc_bin: String, checkout_root: String, verdi
   }
 }
 
-// NO LEG RUNS UNTIL THE ROSTER HAS ANSWERED. These legs run `id -u`, then `hostname`, then systemd units
-// on the host -- so the subject question is asked first, in the model, against
-// gunbc.runner.runner_slot_allocation::fabric_execution_slot_identities through
-// gunbc.instruments.fabric_control_plane_live_probe::cp_probe_subject. The hostname check below is
-// DERIVED from the selected member rather than compared to a host literal, so it cannot keep passing for
-// a slot the fleet has returned to GitHub Actions: under
-// gunbc.design_ruling::srv3_srv4_fabric_slots_serve_ci (2026-11-09) srv3 carries no fabric execution
-// member, and the instrument now refuses with that cause rather than running the legs and failing on a
-// cell that does not exist.
 fn fci1_bounded_controls_on_host(gunbc_bin: String, checkout_root: String, verdict_path: String) -> ProcessExit {
   let subject = cp_probe_subject()
   match subject {

@@ -15,6 +15,7 @@ pub enum EvalBuiltinArm {
     FreeCallGet,
     FreeCallParseInt,
     FreeCallRecordSourceCharsIndexLookup,
+    FreeCallRecordHostTextCharsConversion,
     FreeCallTraceMark,
     FreeCallConcat,
     FreeCallCount,
@@ -69,12 +70,7 @@ pub enum EvalBuiltinArm {
     FreeCallEmitHostNativeCacheEvict,
     FreeCallContiguousLoopElementwiseKernel,
     FreeCallContiguousLoopElementwiseFloatKernel,
-    FreeCallImportResolutionFacts,
-    FreeCallReferenceResolutionFacts,
-    FreeCallDependencyResolutionFacts,
-    FreeCallDependencyResolutionFactsAt,
-    FreeCallModuleDeclarationFacts,
-    FreeCallModuleDeclarationFactsAt,
+    FreeCallDependencyResolutionFactsAccounted,
     FreeCallShellMaterializeOperationArgv,
     FreeCallShellTransportOperationRows,
     FreeCallParsedImportStatements,
@@ -98,6 +94,7 @@ pub fn lookup_eval_builtin_inner(spelling: &str) -> Option<EvalBuiltinArm> {
         "get" => Some(EvalBuiltinArm::FreeCallGet),
         "parse_int" => Some(EvalBuiltinArm::FreeCallParseInt),
         "record_source_chars_index_lookup" => Some(EvalBuiltinArm::FreeCallRecordSourceCharsIndexLookup),
+        "record_host_text_chars_conversion" => Some(EvalBuiltinArm::FreeCallRecordHostTextCharsConversion),
         "trace_mark" => Some(EvalBuiltinArm::FreeCallTraceMark),
         "concat" => Some(EvalBuiltinArm::FreeCallConcat),
         "count" => Some(EvalBuiltinArm::FreeCallCount),
@@ -155,12 +152,7 @@ pub fn lookup_eval_builtin_inner(spelling: &str) -> Option<EvalBuiltinArm> {
         "emit_host_native_cache_evict" => Some(EvalBuiltinArm::FreeCallEmitHostNativeCacheEvict),
         "contiguous_loop_elementwise_kernel" => Some(EvalBuiltinArm::FreeCallContiguousLoopElementwiseKernel),
         "contiguous_loop_elementwise_float_kernel" => Some(EvalBuiltinArm::FreeCallContiguousLoopElementwiseFloatKernel),
-        "import_resolution_facts" => Some(EvalBuiltinArm::FreeCallImportResolutionFacts),
-        "reference_resolution_facts" => Some(EvalBuiltinArm::FreeCallReferenceResolutionFacts),
-        "dependency_resolution_facts" => Some(EvalBuiltinArm::FreeCallDependencyResolutionFacts),
-        "dependency_resolution_facts_at" => Some(EvalBuiltinArm::FreeCallDependencyResolutionFactsAt),
-        "module_declaration_facts" => Some(EvalBuiltinArm::FreeCallModuleDeclarationFacts),
-        "module_declaration_facts_at" => Some(EvalBuiltinArm::FreeCallModuleDeclarationFactsAt),
+        "dependency_resolution_facts_accounted" => Some(EvalBuiltinArm::FreeCallDependencyResolutionFactsAccounted),
         "shell_materialize_operation_argv" => Some(EvalBuiltinArm::FreeCallShellMaterializeOperationArgv),
         "shell_transport_operation_rows" => Some(EvalBuiltinArm::FreeCallShellTransportOperationRows),
         "parsed_import_statements" => Some(EvalBuiltinArm::FreeCallParsedImportStatements),
@@ -185,6 +177,7 @@ macro_rules! eval_builtin_inner_arm {
     ("free_call.get") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallGet };
     ("free_call.parse_int") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallParseInt };
     ("free_call.record_source_chars_index_lookup") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallRecordSourceCharsIndexLookup };
+    ("free_call.record_host_text_chars_conversion") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallRecordHostTextCharsConversion };
     ("free_call.trace_mark") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallTraceMark };
     ("free_call.concat") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallConcat };
     ("free_call.count") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallCount };
@@ -239,12 +232,7 @@ macro_rules! eval_builtin_inner_arm {
     ("free_call.emit_host_native_cache_evict") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallEmitHostNativeCacheEvict };
     ("free_call.contiguous_loop_elementwise_kernel") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallContiguousLoopElementwiseKernel };
     ("free_call.contiguous_loop_elementwise_float_kernel") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallContiguousLoopElementwiseFloatKernel };
-    ("free_call.import_resolution_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallImportResolutionFacts };
-    ("free_call.reference_resolution_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallReferenceResolutionFacts };
-    ("free_call.dependency_resolution_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallDependencyResolutionFacts };
-    ("free_call.dependency_resolution_facts_at") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallDependencyResolutionFactsAt };
-    ("free_call.module_declaration_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallModuleDeclarationFacts };
-    ("free_call.module_declaration_facts_at") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallModuleDeclarationFactsAt };
+    ("free_call.dependency_resolution_facts_accounted") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallDependencyResolutionFactsAccounted };
     ("free_call.shell_materialize_operation_argv") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallShellMaterializeOperationArgv };
     ("free_call.shell_transport_operation_rows") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallShellTransportOperationRows };
     ("free_call.parsed_import_statements") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallParsedImportStatements };

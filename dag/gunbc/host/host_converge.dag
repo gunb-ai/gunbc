@@ -16,13 +16,13 @@ import gunbc.runner.runner_unit {
 }
 import gunbc.package_delivery { codex_runtime_version_identity_marker }
 import gunbc.ci.ci_runner_placement {
+  host_sessions_cpu_standing_for, HostSessionsCpuDerived, HostSessionsCpuRefused,
   RunnerDeploymentPlan,
   HostRunnerDeploymentDerived, HostRunnerDeploymentRefused,
   RunnerHostDeployment,
   RunnerCpuBoundary, CapacityQuota, NoCpuCeiling,
   runner_deployment_plan,
   runner_image_baked_deployment_plan,
-  runner_host_deployment_for,
   host_deployment_refusal_text,
   workload_class_cpu_weight,
   WorkloadClass,
@@ -70,16 +70,6 @@ import extdeps.systemd.oomd {
 data gunbc_cgroup_v2_root: String = "/sys/fs/cgroup"
 data gunbc_sessions_legacy_parent_slice: String = "system.slice"
 
-// THE UNIT NAME AND ITS DROP-IN DIRECTORY COME FROM gunbc.runner.runner_unit AND ARE NO LONGER SPELLED
-// HERE. Each of these six rows carried the template name as a literal -- four by embedding it in a
-// path -- so the drop-in directory agreed with its unit by convention across six independent
-// strings. Renaming the unit would have left four drop-ins writing into a directory systemd no
-// longer reads, with nothing to refuse it: a drop-in in the wrong directory is not an error, it is
-// simply never applied, so the caps would silently stop being enforced while every row here still
-// read correctly.
-//
-// The ROW NAMES stay, because the drop-in FILE names -- which knob is 20, which is 30 -- are this
-// module's own fact and not the unit contract's.
 data gunbc_runner_unit_template: String = runner_unit_template_name as String
 data gunbc_runner_all_slots_unit_glob: String = runner_all_slots_unit_glob as String
 data gunbc_runner_per_slot_dropin_path: String = runner_unit_dropin_path(file_name: "20-fleet-width.conf" as NonEmptyStr) as String
@@ -88,9 +78,6 @@ data gunbc_runner_per_slot_cpu_dropin_path: String = runner_unit_dropin_path(fil
 data gunbc_runner_per_slot_high_dropin_path: String = runner_unit_dropin_path(file_name: "40-fleet-high.conf" as NonEmptyStr) as String
 data gunbc_runner_per_slot_tasks_dropin_path: String = runner_unit_dropin_path(file_name: "50-fleet-tasks.conf" as NonEmptyStr) as String
 data gunbc_runner_control_dropin_dir_prefix: String = "/etc/systemd/system.control/"
-// `systemctl set-property --runtime` writes here (systemd 255); it shadows the persistent
-// /etc/systemd/system.control drop-in until reboot or `systemctl revert`. Live 18/20 GiB on
-// gunbc-approval-broker.slice (2026-09-30) is that runtime residue: no row produces it.
 data gunbc_runtime_system_control_dropin_dir_prefix: String = "/run/systemd/system.control/"
 data gunbc_runner_slot_unit_placeholder: NonEmptyStr = "system-actions-runner.slice"
 
@@ -170,13 +157,6 @@ fn converge_verdict_label(v: ConvergeVerdict) -> String {
   }
 }
 
-// The convergence verdict lattice, meet: VerdictAbsent < Drifted < VerdictConverged. A host's
-// verdict cannot outrank the WEAKEST evidence that grounds it — so a knob verdict is met
-// with the revision standing before it is reported, and any not-converged evidence pulls
-// the joint below converged. This is the construction that makes an empty-observation
-// narrow unwritable: verdict=converged is only reachable when BOTH inputs are converged
-// (fleet_converge_cli converge_cli_receipt_join_revision), never from applied=0/drifted=0
-// alone when the desired revision was never observed.
 fn converge_verdict_meet(a: ConvergeVerdict, b: ConvergeVerdict) -> ConvergeVerdict {
   match a {
     VerdictAbsent => VerdictAbsent
@@ -237,15 +217,6 @@ type GunbcBinaryProvenancePolicy {
   bootstrap_fallback: GunbcBinaryProvenance
 }
 
-// PerSlotMemoryCap is the per-slot systemd drop-in/property mechanism (dropin_path x
-// instance_glob x property x value), and the per_slot_tasks_max knob (a pids-controller
-// count; desired value owned by gunbc.runner.runner_slot_allocation) rides it because the mechanism is property-generic — forking a
-// parallel variant per property class would be the gunbc.design_argument::minimize_redundancy duplication the shape exists to
-// avoid. The variant name and its bytes_value field over-narrow to the memory axis that
-// landed first: a gunbc.design_argument::single_authority mislabel carried knowingly rather than a ~96-site mechanical rename
-// inside this change. dissolve-on: the HostAxisBundle axis framework
-// (gunbc.plans.host_convergence_circuit_residue (deleted 2026-11-08) P3), whose landing renames the variant to
-// the mechanism it names (PerSlotUnitProperty, value_raw) in one motion.
 type ConvergeTarget
   = SliceProperty { unit: String, property: String, apply_value: String, expected_effective: String }
   | PerSlotMemoryCap { dropin_path: String, instance_glob: String, property: String, bytes_value: String }
@@ -262,18 +233,6 @@ type ConvergeTarget
       live_apply: ConvergeLiveApplyPolicy
     }
   | CodexRuntimeBundle { host_identity: HostIdentity }
-
-// Frontier classification (fleet-state-frontier node deliverable): the
-// converge route's machine artifacts are written down ONCE, in
-// frontier_machine_artifacts below, keyed by each artifact's own identity as
-// it appears in the knob target's typed fields (a systemd unit name, a
-// drop-in file path, the pinned tree root, the codex runtime bundle). The
-// gate reads the classification there -- no class or kind is stored on the
-// knob (one representation, gunbc.design_argument::single_authority; review
-// 98094), and an artifact no agreed classification covers refuses before any
-// change is attempted (the row's red_control, gunbc.design_argument::
-// fail_closed). Scoped to this one machine-touching workflow; it does NOT
-// assert whole-host state truth (gunbc.design_argument::epistemic_humility).
 
 type FrontierArtifactClass = DerivedByUs | OwnedByUs | ContractedExternally
 
@@ -332,28 +291,11 @@ fn find_by_identity<T>(items: List<T>, identity: HostIdentity, key: fn(T) -> Hos
   )
 }
 
-// THE MONOMORPHIC LOOKUP EVERY HostConverge CONSUMER GOES THROUGH, and it exists because of a
-// compiler deficit, not a taste one: a generic `-> T?` loses its Optional through inference, so a
-// `match` directly over find_by_identity's result sees bare HostConverge and reports Present as a
-// missing variant of it -- at the type declaration, nowhere near the call. Naming the return type
-// once here restores it for every consumer.
-//
-// DISSOLVE-ON, NAMED AS A CAPABILITY RATHER THAN AN EVENT: inference carrying the Optional through
-// a generic return position, so that a `match` directly over `find_by_identity`'s result sees
-// `Optional<HostConverge>` rather than bare `HostConverge`. That capability must be SUFFICIENT FOR
-// every consumer to match on such a call with no monomorphic wrapper standing in front of it,
-// because the loss this fn pays for is corpus-wide -- three call sites had each privately authored
-// the same workaround -- and a trigger at a smaller grain would retire the row while the deficit
-// still bites. Nothing smaller retires it: not a clearer diagnostic pointing at the real call site,
-// not a fix holding only where the caller annotates the type, and not this wrapper acquiring more
-// consumers, which is growth of the workaround and not its dissolution.
 fn host_converge_for_identity(hosts: List<HostConverge>, identity: HostIdentity) -> HostConverge? {
   find_by_identity(hosts, identity: identity, key: fn(h) { h.identity })
 }
 
 type ConvergePolicy
-  // `hosts` are converged in place; `image_baked` are the knobs of hosts that boot a RAM image, owed to the
-  // image build input and never applied by a converge (gunbc.fleet.fleet_host_backing ConvergeRealization).
   = ConvergePolicyDerived { hosts: List<HostConverge>, image_baked: List<HostConverge> }
   | ConvergePolicyUnsound { reason: String }
 
@@ -524,24 +466,12 @@ fn gunbc_pinned_tree_knob(host: HostIdentity, apply_mode: ConvergeApplyMode) -> 
   }
 }
 
-// THE PINNED-TREE KNOB, with its apply mode read from the host's own enrollment row (R4,
-// gunbc.plans.fleet_machine_authority). This used to compare the host against srv3 by name, so every host
-// past srv3 was reloaded quiescently because an `else` said so. A host the roster does not carry gets
-// NO pinned-tree knob: there is no mode to claim for a machine the fleet has not enrolled, and
-// inventing one would converge a tree onto a host nobody admitted.
 fn gunbc_pinned_tree_knobs(host: HostIdentity) -> List<ConvergeKnob> {
   match apply_mode_for_host(host: host) {
     Present { value: mode } => [gunbc_pinned_tree_knob(host: host, apply_mode: mode)]
     Absent => []
   }
 }
-
-// RECURRING reconcile for the pinned Codex provider-runtime bundle — absent materialize, wrong
-// identity replace, present noop. Registered on every fleet compute host in fleet_converge_policy;
-// EXECUTION AUTHORITY is gunbc.fleet.fleet_converge_cli converge_provider_runtime_codex_receipt
-// (ProvisionCodexRuntime via realize_provision_codex_runtime), not host_converge_realize
-// interpret_converge_knob — slice1/knob-frontier routes bypass converge_apply today. host_standup
-// P1c remains assimilation-time ensure.
 
 fn codex_runtime_bundle_knob(host: HostIdentity) -> ConvergeKnob {
   legacy_converge_knob(
@@ -556,28 +486,6 @@ fn codex_runtime_bundle_knobs(host: HostIdentity) -> List<ConvergeKnob> {
   [codex_runtime_bundle_knob(host: host)]
 }
 
-// THE CPU KNOB RIDES THE PER-SLOT MECHANISM RATHER THAN FORKING A VARIANT FOR IT. ConvergeTarget's
-// PerSlotMemoryCap is (dropin_path x instance_glob x property x value) and is property-generic --
-// per_slot_tasks_max already rides it with a pids-controller count -- so a CPU rider needs no new
-// target. Its own declaration says forking a parallel variant per property class would be the
-// gunbc.design_argument::minimize_redundancy duplication the shape exists to avoid, and declines the ~96-site rename to
-// PerSlotUnitProperty/value_raw in favour of the HostAxisBundle P3 lane that owns it. This rider
-// does not pre-empt that rename; it is the third value to arrive at a field still named
-// bytes_value, which strengthens the case that lane already carries rather than adding a new one.
-//
-// EVERY REPRESENTABLE BOUNDARY EMITS A KNOB, INCLUDING THE ONE THAT MEANS NO CEILING. An arm that
-// converges successfully while realizing nothing is the fail-open review 57675 found; NoCpuCeiling
-// is not that arm, because "no ceiling" is a state a unit can fail to be in (one that was once
-// given a quota keeps it), so it is represented as the affirmative empty assignment `CPUQuota=`
-// that systemd reads as unset, through the same drop-in the ceiling would use.
-//
-// A KNOB IS THE DESIRED REPRESENTATION, NOT ITS APPLICATION OR READBACK (review F-R2, 2026-09-19).
-// The write and the readback of this drop-in belong to gunbc.runner.runner_host_file_converge, the
-// one writer of root-evaluated runner files (the fleet-converge workflow's runner_host_file_converge
-// mode, as the administrator principal): it renders 60-fleet-cpu.conf from the same
-// per_runner_cpu_boundary this knob reads, and judges every slot's CPUQuotaPerSecUSec against it.
-// The deploy apply authority here does not also write it -- two writers of one root file is the
-// fork the operator privilege hold (2026-08-13) already rules out for this principal.
 fn runner_cpu_boundary_knobs(h: RunnerHostDeployment, glob: String) -> List<ConvergeKnob> {
   let value = runner_cpu_boundary_directive_value(b: h.per_runner_cpu_boundary)
   [
@@ -672,10 +580,6 @@ fn runner_host_knobs(h: RunnerHostDeployment) -> List<ConvergeKnob> {
   ])
 }
 
-// pressure_value was named kill_value: it renders whatever the POLICY says,
-// which is no longer necessarily kill. The old name read as a constant, and
-// that is how the stale `desired: "true"` label survived the policy flip to
-// ManagedOomAuto -- apply_value was already derived, the label was not.
 fn session_host_knobs(slice_max: ByteSize, slice_high: ByteSize, per_session: ByteSize) -> List<ConvergeKnob> {
   let pressure_value = managed_oom_action_value(a: gunbc_oomd_sessions_policy.managed_oom_memory_pressure)
   let pressure_kill_desired = if pressure_is_kill(a: gunbc_oomd_sessions_policy.managed_oom_memory_pressure) { "true" } else { "false" }
@@ -736,28 +640,6 @@ fn session_host_knobs(slice_max: ByteSize, slice_high: ByteSize, per_session: By
   ]
 }
 
-// ONE KNOB LIST WAS BEING WRITTEN TO EVERY HOST, AND THAT IS THE SHARP END OF THE AUTHORITY FORK.
-// The fleet-wide Regime-2 row carried a single 21474836480-byte aggregate, and this function handed
-// it to map(hosts, ...) below -- so a converge would have set sessions.slice MemoryMax to 20 GiB on
-// every host in the plan. srv1's live sessions.slice cap is 137438953472 and its slice has already
-// peaked at 55216033792, so the projection would have driven the cap to roughly 40% of an
-// already-observed peak on a host running 18 sessions. It was never applied, so this was latent
-// rather than an incident.
-//
-// The knobs are now derived per host from the reservation that host actually owes.
-//
-// THE THREE EMPTY ANSWERS WERE ONE EMPTY LIST, AND THEY ARE NOT THE SAME FACT. This function
-// returned [] for a host that legitimately owes no session knobs, for a host whose reservation is
-// UNKNOWN, and for a fleet with no admission ceiling -- three states with three remedies, rendered
-// identically. On the current plan path that was quiet: an unestablished host refuses upstream in
-// host_deployment_standing and never reaches a converge target. But the function is total and
-// public, so the next direct caller receives an empty knob list and cannot tell "nothing to write
-// here" from "I could not work out what to write" -- the empty-observation narrow DESIGN names,
-// the absorbing fallback's mirror, strictly worse than a widen because a narrow is silently
-// uncovered rather than merely expensive.
-//
-// The standing is returned instead, so a new caller must decide. The plan path is unchanged: it
-// converts the standing back to knobs and a non-derived standing contributes none.
 type SessionKnobStanding
   = SessionKnobsDerived { knobs: List<ConvergeKnob> }
   | SessionKnobsNotOwed { cause: String }
@@ -841,9 +723,6 @@ type UserManagerBackstop
   | UserManagerBackstopDerived { knobs: List<ConvergeKnob> }
   | UserManagerBackstopRefused { cause: String }
 
-// THE BACKSTOP IS OWED WHERE THE --user WORK IS PLACED, not on every runner host.
-// NotPlaced is not owed. Unmeasured and a non-natural belt concurrent are refusals: the
-// fleet converge policy goes unsound rather than writing no knobs (review 79929).
 fn user_manager_backstop_for(host: HostIdentity) -> UserManagerBackstop {
   match host_served_deployment_claim(host: host) {
     ServedDeploymentNotPlaced => UserManagerBackstopNotOwed
@@ -880,9 +759,6 @@ type ApprovalBrokerRuntimeCaps
   | ApprovalBrokerRuntimeCapsDerived { knobs: List<ConvergeKnob> }
   | ApprovalBrokerRuntimeCapsRefused { cause: String }
 
-// SAME PLACEMENT GATE AS THE USER-MANAGER BACKSTOP: the broker slice is a prod-role singleton,
-// so a runner-only host owes no MemoryMax/High converge for it. The live 18/20 GiB figures are
-// a /run/systemd/system.control set-property drop-in; desired is the model 16/14 GiB.
 fn approval_broker_runtime_caps_for(host: HostIdentity) -> ApprovalBrokerRuntimeCaps {
   match host_served_deployment_claim(host: host) {
     ServedDeploymentNotPlaced => ApprovalBrokerRuntimeCapsNotOwed
@@ -898,12 +774,6 @@ type SliceControlCaps {
   memory_high: ByteSize
 }
 
-// ONE STANDING FOR THE LIVE_DEPLOY SLICE-CONTROL MEMBER. Mapping Ungrounded / Unestablished /
-// missing High / ApprovalBrokerRuntimeCapsRefused to [] made "cannot derive" look like "not
-// owed", so apply_slice_control_converge_steps emitted no steps and live_deploy kept mutating
-// other members (review 80054 side-chat / clever-crane-830). Only a genuine absent placement
-// is NotOwed. A refused half refuses the whole member: converging one slice while leaving the
-// other hand drop-in would be a second authority.
 type SliceControl
   = SliceControlNotOwed
   | SliceControlDerived { caps: FreeSemigroup<SliceControlCaps> }
@@ -978,25 +848,10 @@ fn slice_control_caps_for(host: HostIdentity) -> SliceControl {
   )
 }
 
-// THE SESSIONS SLICE'S CPU CAP RIDES ITS CONTROL SEQUENCE AND IS OWED, NOT OPTIONAL. The sessions'
-// CPU share is their memory share, derived with the runner slots' quota in one fold
-// (gunbc.ci.ci_runner_placement host_cpu_allocation; operator ruling 2026-10-14, "slots need a CPU
-// cap"). The control sequence REVERTS the unit before setting it, so a sessions slice converged
-// without its CPU cap would silently drop whatever cap it held: a sessions derivation that cannot
-// produce the cap refuses the whole member, before any mutate, exactly as a memory half that cannot
-// be derived does (slice_control_caps_for). The approval-broker slice has no CPU allocation in the
-// model; that is a different fact, carried by a different arm, not an absent field.
 type SliceControlUnit
   = SessionsSliceControl { caps: SliceControlCaps, cpu_quota: HardwareThreadCount }
   | UncappedSliceControl { caps: SliceControlCaps }
 
-// THE ROSTER IS A FREE SEMIGROUP, NOT A LIST: nonemptiness is CONSTRUCTED, not validated
-// (gunbc.design_argument::fail_closed "correctness by construction, not validation"; gunbc.design_argument::conformance Cardinality/absence, which names
-// std.algebra::FreeSemigroup as the canonical non-empty carrier under ruling
-// nonemptiness_is_constructed_or_proved). A Derived plan that carried zero units was the whole
-// fail-open: downstream, units: [] became an empty script, and an empty script applies cleanly and
-// reports nothing -- the quietest possible way to not converge a host. `head: T` is the wall: this
-// arm cannot be built empty, so no consumer needs an emptiness guard and no guard can be dropped.
 type SliceControlPlan
   = SliceControlPlanNotOwed
   | SliceControlPlanDerived { units: FreeSemigroup<SliceControlUnit> }
@@ -1007,22 +862,20 @@ type SessionsSliceCpuQuota
   | SessionsSliceCpuQuotaRefused { cause: String }
 
 fn sessions_slice_cpu_quota_for(host: HostIdentity) -> SessionsSliceCpuQuota {
-  match runner_host_deployment_for(p: runner_deployment_plan(), host: host) {
-    HostRunnerDeploymentRefused { refusal: r } =>
+  match host_sessions_cpu_standing_for(host: host) {
+    HostSessionsCpuRefused { refusal: r } =>
       SessionsSliceCpuQuotaRefused {
         cause: concat("the sessions slice is owed a CPU cap and the host CPU allocation that derives it refuses: ", host_deployment_refusal_text(c: r.cause)),
       }
-    HostRunnerDeploymentDerived { deployment: d } =>
-      if hardware_thread_count_value(t: d.sessions_cpu_cap) == 0 {
+    HostSessionsCpuDerived { threads: t } =>
+      if hardware_thread_count_value(t: t) == 0 {
         SessionsSliceCpuQuotaRefused { cause: "the sessions slice is owed a CPU cap and its derived share is zero threads, which systemd would read as no CPU at all" }
       } else {
-        SessionsSliceCpuQuotaDerived { threads: d.sessions_cpu_cap }
+        SessionsSliceCpuQuotaDerived { threads: t }
       }
   }
 }
 
-// One unit, given the host's sessions CPU standing; the sessions unit is the one whose name is
-// gunbc.oomd_install gunbc_oomd_sessions_slice, the same authority slice_control_caps_for builds it from.
 fn slice_control_unit_of(caps: SliceControlCaps, cpu: SessionsSliceCpuQuota) -> SliceControlPlan {
   if (caps.unit as String) == (gunbc_oomd_sessions_slice as String) {
     match cpu {
@@ -1035,11 +888,6 @@ fn slice_control_unit_of(caps: SliceControlCaps, cpu: SessionsSliceCpuQuota) -> 
   }
 }
 
-// THE FOLD STARTS FROM THE HEAD, NOT FROM AN EMPTY ROSTER. `init: SliceControlPlanDerived { units: [] }`
-// was the hole in another dress: it made the empty plan the fold's identity, so a caps list that
-// folded zero times -- or a fold that was skipped -- reported a well-formed plan with nothing in it.
-// fold_list over cs.tail seeds the accumulator from cs.head, so every reachable accumulator is a
-// plan whose roster already has a member.
 fn slice_control_plan_of(control: SliceControl, cpu: SessionsSliceCpuQuota) -> SliceControlPlan {
   match control {
     SliceControlNotOwed => SliceControlPlanNotOwed
@@ -1086,9 +934,6 @@ fn host_converge_of(h: RunnerHostDeployment, session_knobs: List<ConvergeKnob>, 
   }
 }
 
-// Production route: assembles the host converge and gates every knob through
-// the frontier classification before admitting the host. An undeclared knob
-// refuses the host with FleetConvergeUnsound before any change is attempted.
 fn frontier_gate_host(h: RunnerHostDeployment, session_knobs: List<ConvergeKnob>, backstop_knobs: List<ConvergeKnob>, hosts: List<HostConverge>) -> FleetConvergeAcc {
   let assembled = host_converge_of(h: h, session_knobs: session_knobs, backstop_knobs: backstop_knobs)
   match frontier_validate_knobs(knobs: assembled.knobs) {
@@ -1099,14 +944,6 @@ fn frontier_gate_host(h: RunnerHostDeployment, session_knobs: List<ConvergeKnob>
   }
 }
 
-// CONVERGENCE IS A HOST-TARGETED TRANSACTION, so it selects the hosts that derived rather than
-// refusing the fleet because one host did not. The shape this replaces widened a fleet-level
-// PlanUnsound into ConvergePolicyUnsound before any host was chosen -- so srv2's unestablished
-// reservation would have blocked converging srv1, srv3 and srv4, none of which depend on it.
-//
-// A refused host contributes NO converge target: it is not converged, and not silently converged
-// with a guessed size either. The refused roster stays readable through
-// fleet_deployment_completion for a consumer that needs to know the fleet is incomplete.
 type FleetConvergeAcc
   = FleetConvergeHosts { hosts: List<HostConverge> }
   | FleetConvergeUnsound { reason: String }
@@ -1150,85 +987,35 @@ fn fleet_converge_policy() -> ConvergePolicy {
   fleet_converge_policy_from(plan: runner_deployment_plan(), image_baked: runner_image_baked_deployment_plan())
 }
 
-// Frontier classification (fleet-state-frontier node deliverable): the
-// written-down frontier of this machine-touching workflow. Each machine
-// artifact the converge route changes is named ONCE here by the kind and
-// identity it carries in the knob target's own typed fields (the systemd unit
-// name, the drop-in file path, the pinned tree root path, the codex runtime
-// bundle family) with its class -- derived-by-us, owned-by-us, or contracted
-// externally (the row's boundary). This data plus the identity read below is
-// the ONLY place a classification exists (the single authority,
-// gunbc.design_argument::single_authority; review 98094: no class is stored
-// on the knob and no agreement check restates it). An artifact the route is
-// asked to change that no row covers under its own kind has no agreed
-// classification: the gate refuses it before any change is attempted,
-// carrying the artifact's identity and kind (the row's red_control,
-// gunbc.design_argument::fail_closed -- the refusal is typed, located and
-// countable).
-//
-// The row's boundary quantifies over files, services, credentials and
-// devices. This workflow's route changes services (systemd units and slices)
-// and files (drop-ins, the pinned tree, the contracted codex runtime bundle);
-// it changes no credential and no device artifact, so no credential or device
-// row or arm is fabricated (gunbc.design_argument::epistemic_humility: the
-// claim is exactly as wide as the arms that execute). The refusal is by
-// identity and does not branch on kind: anything unclassified refuses, of
-// any kind.
-
 type FrontierArtifactKind = FileArtifact | ServiceArtifact
 
-// One classified machine artifact: the artifact's own identity (as the knob
-// target carries it), the kind the artifact actually is, and the class agreed
-// for it. The classifier below keys on the PAIR (kind, identity): an identity
-// classifies only the kind it is, so a same-name target of a different kind
-// cannot inherit a class (review 98127 follow-up: no name-keyed inheritance).
-// Rows reference the SAME carrier symbols the route's producers use, so a
-// rename that changes the artifact breaks the build instead of silently
-// drifting (review 98034).
 type FrontierMachineArtifact {
   identity: String
   kind: FrontierArtifactKind
   class: FrontierArtifactClass
 }
 
-// The codex runtime bundle is one artifact family materialized per host under
-// the agreed package contract (gunbc.package_delivery,
-// gunbc.host.host_codex_runtime_provision); the family label is the identity
-// the classifier below and this row share, and host_identity parameterizes
-// the family without classifying it per host.
 data frontier_codex_runtime_bundle_artifact: NonEmptyStr = "codex-runtime-bundle"
 
 data frontier_machine_artifacts: List<FrontierMachineArtifact> = [
-  // Services: the systemd units and slices whose properties the route sets.
   FrontierMachineArtifact { identity: gunbc_runner_slot_unit_placeholder as String, kind: ServiceArtifact, class: DerivedByUs },
   FrontierMachineArtifact { identity: gunbc_oomd_sessions_slice as String, kind: ServiceArtifact, class: DerivedByUs },
   FrontierMachineArtifact { identity: user_manager_instance_unit(), kind: ServiceArtifact, class: DerivedByUs },
   FrontierMachineArtifact { identity: gunbc_approval_broker_slice_unit_name as String, kind: ServiceArtifact, class: DerivedByUs },
-  // Files: the per-slot drop-ins the route renders and writes.
   FrontierMachineArtifact { identity: gunbc_runner_per_slot_cpu_dropin_path, kind: FileArtifact, class: DerivedByUs },
   FrontierMachineArtifact { identity: gunbc_runner_per_slot_dropin_path, kind: FileArtifact, class: DerivedByUs },
   FrontierMachineArtifact { identity: gunbc_runner_per_slot_swap_dropin_path, kind: FileArtifact, class: DerivedByUs },
   FrontierMachineArtifact { identity: gunbc_runner_per_slot_tasks_dropin_path, kind: FileArtifact, class: DerivedByUs },
   FrontierMachineArtifact { identity: gunbc_runner_per_slot_high_dropin_path, kind: FileArtifact, class: DerivedByUs },
-  // Services: the per-slot template whose instance width the route realizes.
   FrontierMachineArtifact { identity: runner_unit_template_name as String, kind: ServiceArtifact, class: DerivedByUs },
-  // Files: the pinned gunbc tree checkout the route places and reads.
   FrontierMachineArtifact { identity: gunbc_host_gunbc_root_path, kind: FileArtifact, class: OwnedByUs },
-  // Files: the contracted codex runtime bundle (someone else's runtime under
-  // an agreed package contract). The family label classifies the FILE only;
-  // a same-name target of any other kind has no row and refuses.
   FrontierMachineArtifact { identity: frontier_codex_runtime_bundle_artifact as String, kind: FileArtifact, class: ContractedExternally },
 ]
 
-// The artifact a knob target actually changes, read from the target's own
-// typed fields. Exhaustive over ConvergeTarget: a new target variant forces
-// a new identity read here or the build fails (gunbc.design_argument::fail_closed).
 fn frontier_artifact_identity(target: ConvergeTarget) -> String {
   match target {
     SliceProperty { unit: u, property: _, apply_value: _, expected_effective: _ } => u
     PerSlotMemoryCap { dropin_path: p, instance_glob: _, property: _, bytes_value: _ } => p
-    // The width realizes instances of the per-slot template unit; the glob is
-    // a host projection of that template, the artifact is the template.
     RunnerWidth { instance_glob: _ } => runner_unit_template_name as String
     GunbcPinnedTree { gunbc_root_env_key: _, gunbc_root_path: r, dag_root: _, ctrl_checkout_path: _, binary: _, pin_read_script: _, green_place_marker: _, live_apply: _ } => r
     CodexRuntimeBundle { host_identity: _ } => frontier_codex_runtime_bundle_artifact as String
@@ -1236,9 +1023,6 @@ fn frontier_artifact_identity(target: ConvergeTarget) -> String {
   }
 }
 
-// Which kind of machine artifact a target variant touches. Structural to the
-// variant, so it has exactly one source; exhaustive so a new variant fails
-// the build until declared.
 fn frontier_target_kind(target: ConvergeTarget) -> FrontierArtifactKind {
   match target {
     SliceProperty { unit: _, property: _, apply_value: _, expected_effective: _ } => ServiceArtifact
@@ -1257,10 +1041,6 @@ fn frontier_kind_text(k: FrontierArtifactKind) -> String {
   }
 }
 
-// THE classification read: asks the written-down frontier what class, if any,
-// the artifact a target changes has. Classified carries the class from the
-// row; UnclassifiedArtifact carries the artifact's identity and kind for the
-// refusal. Nothing else decides a class (gunbc.design_argument::single_authority).
 type FrontierClassification
   = Classified { artifact: String, kind: FrontierArtifactKind, class: FrontierArtifactClass }
   | UnclassifiedArtifact { artifact: String, kind: FrontierArtifactKind }
@@ -1285,35 +1065,16 @@ fn frontier_classify_target(target: ConvergeTarget) -> FrontierClassification {
   )
 }
 
-// One machine artifact of a host as the gate reads it: the identity the
-// target carries, the kind the variant says it is, and the class the
-// written-down frontier agrees to. The admitting verdict below carries these
-// so the three-way classification is consumed, not decorative
-// (gunbc.design_argument::consumption); the closing witness asserts the
-// production route admits hosts whose artifacts span all three classes.
 type FrontierClassifiedHostArtifact {
   identity: String
   kind: FrontierArtifactKind
   class: FrontierArtifactClass
 }
 
-// The verdict over a host's knob LIST, separate from the per-artifact
-// classification above. The refusing arm carries the offending artifact's
-// identity and why, read from the artifact itself; the admitting arm carries
-// what was classified and fabricates nothing
-// (gunbc.design_argument::fail_closed: no fabricated default, every
-// degradation typed and countable).
 type HostFrontierVerdict
   = HostFrontierAdmitted { classified: List<FrontierClassifiedHostArtifact> }
   | HostFrontierRefused { artifact: String, cause: String }
 
-// Production gate: the converge route calls this on every assembled host's
-// knobs before admitting the host into the converge plan. A fold over the
-// knobs that returns the verdict directly, holding the first refusal (no
-// predicate, no partial match -- the compiler checks every arm,
-// gunbc.design_argument::guarantee_ladder; review 98127). Each knob is
-// classified ONCE; the refusal carries the artifact's identity and kind and
-// refuses, never widens (gunbc.design_argument::fail_closed).
 fn frontier_validate_knobs(knobs: List<ConvergeKnob>) -> HostFrontierVerdict {
   fold_list(
     xs: knobs,

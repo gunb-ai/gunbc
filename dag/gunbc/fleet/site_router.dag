@@ -34,17 +34,6 @@ import gunbc.ensure {
   ensure_decide, EnsureMayApply, EnsureObserved, EnsureInaccessible, EnsurePlan, EnsurePlanAvailable, EnsurePlanUnavailable,
 }
 
-// A SITE ROUTER AS A CONVERGENCE SUBJECT (gunbc.design_argument::selection_precedes_convergence):
-// observe and assess bound to std.goal_assessment, the decision to gunbc.ensure's ensure_decide, then
-// the actuation and an independent readback. The changes modelled are the router's name and its
-// RouterOS release (to the fleet's pin); any other deviation refuses the apply.
-
-// ================= THE GOAL =================
-//
-// The identity is the router's asset name, and the RouterOS major version and the ethernet population
-// are the board's published facts. The release is the fleet's policy pin (below). RouterOS lists an SFP cage under
-// /interface/ethernet as it does a copper port (the CRS812's sfp56 cages, read back over REST,
-// extdeps.mikrotik.crs812), so the population is the sum of the three port counts.
 type SiteRouterIntent sole_constructor {
   identity: NonEmptyStr
   routeros_major_version: Nat
@@ -54,10 +43,6 @@ type SiteRouterIntent sole_constructor {
   container_mode: Bool
 }
 
-// THE PINNED RELEASE: the operator chose the current long-term release before the container steps
-// (2026-12-14, "yes please" to upgrading first). MikroTik's channel file
-// upgrade.mikrotik.com/routeros/NEWESTa7.long-term read "7.24.8 1796642033" on 2026-12-15. A pin, not a
-// follower: when the channel moves on, the upgrade refuses until this row is moved.
 data site_router_routeros_release: NonEmptyStr = "7.24.8"
 
 fn site_router_intent(router: PhysicalAssetIdentity) -> SiteRouterIntent {
@@ -66,8 +51,6 @@ fn site_router_intent(router: PhysicalAssetIdentity) -> SiteRouterIntent {
     routeros_major_version: rb5009_facts.routeros_major_version,
     routeros_release: site_router_routeros_release,
     update_channel: routeros_long_term_channel,
-    // A site router runs Tailscale as a RouterOS container (gunbc-private site_tunnel_and_uplink_ruling,
-    // operator 2026-12-12), so container mode is part of every site router's goal.
     container_mode: true,
     ethernet_interfaces: rb5009_facts.gigabit_ethernet_ports
       + rb5009_facts.multigigabit_ethernet_ports
@@ -75,10 +58,6 @@ fn site_router_intent(router: PhysicalAssetIdentity) -> SiteRouterIntent {
   }
 }
 
-// ================= THE READ =================
-//
-// Five GETs, all or nothing: a refusal names the operation that refused and carries the transport's
-// typed refusal, so a 401, an unreachable address and an undecodable body stay distinct.
 type SiteRouterRead
   = SiteRouterReadTaken {
       identity: String,
@@ -89,7 +68,6 @@ type SiteRouterRead
     }
   | SiteRouterReadRefused { operation: NonEmptyStr, refusal: RestRefusal }
 
-// What the container steps read: storage, installed packages and device-mode, as RouterOS sent them.
 type SiteRouterPlatformWire {
   free_hdd_space: String
   total_hdd_space: String
@@ -137,7 +115,6 @@ fn read_site_router(base: String, username: String, password: Secret) -> SiteRou
   }
 }
 
-// ================= THE OBSERVATION =================
 type ObservedEthernet {
   name: String
   enabled: Bool
@@ -254,7 +231,6 @@ fn platform_of(w: SiteRouterPlatformWire, packages: List<ObservedPackage>, conta
   }
 }
 
-// The observer is goal-blind: it decodes what the read returned and nothing else.
 fn observe_site_router(router: PhysicalAssetIdentity, read: SiteRouterRead) -> ObservationAttempt<SiteRouterObserved, SiteRouterObserveRefusal> {
   match read {
     SiteRouterReadRefused { operation: o, refusal: r } => ObservationRefused { cause: SiteRouterUnread { operation: o, refusal: r } }
@@ -273,18 +249,14 @@ fn observe_site_router(router: PhysicalAssetIdentity, read: SiteRouterRead) -> O
   }
 }
 
-// ================= THE ASSESSMENT =================
 type SiteRouterDeviation
   = IdentityDiffers { desired: NonEmptyStr, reported: String }
   | RouterOsMajorDiffers { desired: Nat, reported_version: String }
   | RouterOsReleaseDiffers { desired: NonEmptyStr, reported_version: String }
   | RouterBootFirmwareBehind { current: String, available: String }
-  // Container mode is off. Only someone at the router can turn it on, so no automatic plan remedies it.
   | ContainerModeOff
   | EthernetCountDiffers { desired: Nat, reported: Nat }
 
-// The board name is carried, not judged: what RouterOS reports for this board is read on first
-// contact, and no published page states it.
 type SiteRouterReceipt sole_constructor {
   board_name: String
   version: String
@@ -294,20 +266,14 @@ type SiteRouterReceipt sole_constructor {
 fn site_router_deviations(goal: SiteRouterIntent, observed: SiteRouterObserved) -> List<SiteRouterDeviation> {
   let identity = if observed.identity == (goal.identity as String) { [] }
     else { [IdentityDiffers { desired: goal.identity, reported: observed.identity }] }
-  // RouterOS reports "<release> (<channel>)". Another major is a board this fleet cannot run, so it is
-  // the only version deviation reported; within the major, any other release is the pin's to remedy.
   let on_major = starts_with(s: observed.version, prefix: concat(to_string(goal.routeros_major_version), "."))
   let on_pin = observed.version == (goal.routeros_release as String) || starts_with(s: observed.version, prefix: concat(goal.routeros_release as String, " "))
   let major = if !on_major { [RouterOsMajorDiffers { desired: goal.routeros_major_version, reported_version: observed.version }] }
     else if on_pin { [] }
     else { [RouterOsReleaseDiffers { desired: goal.routeros_release, reported_version: observed.version }] }
-  // The boot firmware is judged only on the pinned release: before it, the firmware the router offers
-  // is the old release's, and the OS upgrade's reboot would interrupt a firmware write in the same plan.
   let firmware = if !(on_major && on_pin) { [] }
     else if observed.platform.current_firmware == observed.platform.upgrade_firmware { [] }
     else { [RouterBootFirmwareBehind { current: observed.platform.current_firmware, available: observed.platform.upgrade_firmware }] }
-  // Container mode is judged once the release and firmware are settled, so the reboot of an upgrade never
-  // lands inside the five-minute window someone at the router has to confirm it.
   let container = if !(on_major && on_pin) || observed.platform.current_firmware != observed.platform.upgrade_firmware { [] }
     else if observed.platform.container_mode == goal.container_mode { [] }
     else { [ContainerModeOff] }
@@ -335,11 +301,6 @@ fn inspect_site_router(router: PhysicalAssetIdentity, read: SiteRouterRead) -> S
   )
 }
 
-// ================= THE DECISION =================
-//
-// Each deviation either has a modelled change or refuses the whole plan: a router is never changed
-// part of the way towards a goal the plan cannot reach.
-// The upgrade comes after every other change in a plan, because it reboots the router.
 type SiteRouterChange
   = SetRouterIdentity { name: NonEmptyStr }
   | UpgradeRouterOs { channel: NonEmptyStr, target_release: NonEmptyStr }
@@ -414,14 +375,9 @@ fn decide_site_router(i: SiteRouterInspection) -> UpsertDecision<List<SiteRouter
   }
 }
 
-// ================= THE ACTUATION =================
-//
-// A refused write is not evidence the router is unchanged: a 5xx, a lost answer or an undecodable
-// body may follow a write that landed. Whatever the apply answers, convergence is the readback's.
 type SiteRouterApplyOutcome
   = SiteRouterApplied
   | SiteRouterApplyRefused { change: SiteRouterChange, refusal: RestRefusal }
-  // The channel offered another release than the pin: nothing is installed, and the pin is the operator's to move.
   | SiteRouterUpgradeNotOffered { change: SiteRouterChange, offered: String }
 
 fn apply_site_router_change(base: String, username: String, password: Secret, change: SiteRouterChange) -> SiteRouterApplyOutcome uses net: Network {
@@ -444,7 +400,6 @@ fn apply_site_router_change(base: String, username: String, password: Secret, ch
   }
 }
 
-// Set the channel, ask MikroTik for its newest release, and install only when that release is the pin.
 fn apply_routeros_upgrade(base: String, username: String, password: Secret, change: SiteRouterChange, channel: NonEmptyStr, target_release: NonEmptyStr) -> SiteRouterApplyOutcome uses net: Network {
   match routeros.Rest.SetPackageUpdateChannel(base: base, username: username, password: password, channel: channel as String) {
     RestRefused { refusal: r } => SiteRouterApplyRefused { change: change, refusal: r }
@@ -472,9 +427,6 @@ fn apply_routeros_upgrade(base: String, username: String, password: Secret, chan
   }
 }
 
-// THE READBACK WAITS OUT A REBOOT, BOUNDED: read, and while the router is not converged, pace and read
-// again, at most site_router_readback_reads times. The last reading is the answer either way; a router
-// still rebooting at the bound is reported as unobserved, never as converged.
 data site_router_readback_pace: Second = second(count: 20)
 data site_router_readback_reads: Int = 30
 
@@ -499,13 +451,6 @@ fn apply_site_router_plan(base: String, username: String, password: Secret, chan
   })
 }
 
-// ================= ROUTER-01, READ FROM ITS LAN SIDE =================
-//
-// srv3's 10G port 1 (enP3p3s0f1) is cabled to router-01's port 2 (2026-12-12), the port the site map
-// gives to box 1's data, so srv3 stands where a site's box stands; the router's internet port stays
-// on the operator LAN. The factory configuration answers on its LAN side at its setup address and
-// blocks its internet port, so the read needs no change to the router. Plain HTTP: the router has no
-// certificate the interpreter can verify, so the password crosses this one cable in the clear.
 fn router_01_lan_rest_base() -> String {
   concat("http://", rb5009_factory_setup_address as String)
 }
@@ -524,8 +469,6 @@ fn site_router_inspection_line(i: SiteRouterInspection) -> String {
   }
 }
 
-// THE RECEIPT. Both entries write what they observed, on every outcome, so a converged run says what it
-// saw (the platform the container steps read) and not only its exit status. It names no credential.
 data site_router_receipt_path: String = "target/site-router-router-01-receipt.txt"
 
 fn site_router_exit(line: String, ok: Bool) -> ProcessExit {
@@ -539,9 +482,6 @@ fn site_router_exit(line: String, ok: Bool) -> ProcessExit {
   }
 }
 
-// THE ENTRY: gunbc run --source-root dag --entry dag/gunbc/fleet/site_router.dag --function inspect_router_01.
-// It reads and judges; exit 0 only when the router is converged. A first read of a factory router
-// diverges on its identity, which is the first thing an apply would set.
 fn inspect_router_01() -> ProcessExit uses net: Network {
   match read_site_router_credential(router: router_01) {
     SiteRouterCredentialRefused { cause: c } => exit_failure(reason: c as String)
@@ -561,8 +501,6 @@ fn inspect_router_01() -> ProcessExit uses net: Network {
   }
 }
 
-// THE CONVERGENCE ENTRY: gunbc run --source-root dag --entry dag/gunbc/fleet/site_router.dag --function converge_router_01.
-// Observe, decide, apply, then read the router again; exit 0 only when that readback is converged.
 fn converge_router_01() -> ProcessExit uses net: Network {
   match read_site_router_credential(router: router_01) {
     SiteRouterCredentialRefused { cause: c } => exit_failure(reason: c as String)
@@ -589,11 +527,6 @@ fn converge_router_01() -> ProcessExit uses net: Network {
   }
 }
 
-// THE ATTENDED ENTRY: gunbc run --source-root dag --entry dag/gunbc/fleet/site_router.dag --function enable_container_mode_router_01.
-// Run only while someone is at router-01, because the request waits on them: it sends ONE device-mode
-// request, and only when container mode is the router's sole deviation, then reads back for the
-// confirmation (the bounded readback above, ten minutes). It never sends a second request, because
-// RouterOS admits only a few unconfirmed ones.
 fn enable_container_mode_router_01() -> ProcessExit uses net: Network {
   match read_site_router_credential(router: router_01) {
     SiteRouterCredentialRefused { cause: c } => exit_failure(reason: c as String)
@@ -627,8 +560,6 @@ fn container_mode_is_the_only_deviation(i: SiteRouterInspection) -> Bool {
   }
 }
 
-// What a router on its factory configuration needs before this read can reach it, from the board's
-// manual: the internet port admits nothing by default.
 fn site_router_access_hint() -> String {
   join([
     " (a factory RB5009 blocks all access on its internet port, ", rb5009_factory_internet_port as String,

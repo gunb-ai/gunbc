@@ -19,11 +19,6 @@ import gunbc.commit_workflow { gunbc_ci_gates }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 
-// THE DISPOSITION CHANGED WITH THE CUTOVER, and it is a fact about this module rather than a
-// formality. These claims used to reach reflection through a seam that took only a bare spelling,
-// so nothing they called named a source population and SubstrateInputsOnly was true. The reads are
-// now scope-carrying: they name pool roots and consult the live declaration index through
-// v2.std.decl_index, so the claims read the live tree and say so.
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 fn symbol_eq(a: Symbol, b: Symbol) -> Bool {
@@ -43,9 +38,6 @@ fn identity_in(ps: List<RepoProcess>, sym: Symbol) -> Bool {
 }
 
 
-// A REFUSED READ IS NOT AN EMPTY ONE. These claims previously consumed bare lists; the reads can now
-// refuse, so each unwraps explicitly and a refusal fails the claim rather than degrading to an empty
-// process set that would satisfy several of the assertions below by vacuity.
 fn processes_or_empty(o: Outcome<List<RepoProcess>>) -> List<RepoProcess> {
   match o {
     Accepted { value: ps, diagnostics: _ } => ps
@@ -93,11 +85,6 @@ test fn affected_set_universe_includes_meta_self() -> Bool {
   }
 }
 
-// THE READS MUST ACTUALLY RESOLVE, asserted separately because processes_or_empty deliberately
-// degrades a refusal to an empty list for the assertions above. Without this claim a corpus in
-// which every reflection read refused would still satisfy the negative half of the claim above --
-// !identity_in over an empty list is true -- so the refusal would be invisible exactly where it
-// matters most. This is the claim that makes the others mean what they say.
 test fn affected_set_universe_reflection_reads_resolve() -> Bool {
   match dag_prepared_grammar() {
     Accepted { value: prepared, diagnostics: _ } => {

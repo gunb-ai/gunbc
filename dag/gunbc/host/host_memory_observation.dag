@@ -2,12 +2,12 @@ module gunbc.host.host_memory_observation
 
 import gunbc.host.host_memory_carrier { HostUsableRam, HostUsableRamMeasured, HostUsableRamConservativeLowerBound, HostUsableRamUnmeasured, HostFixedOverhead, HostFixedOverheadMeasured, HostFixedOverheadAllowance, HostFixedOverheadUnmeasured }
 import std.measure {
-  ByteSize, byte_size, measure_scale_fraction_floor, measure_add, kibibyte, kibibyte_to_byte_size, kibibyte_count,
+  ByteSize, byte_size, byte_size_count, measure_scale_fraction_floor, measure_add, kibibyte, kibibyte_to_byte_size, kibibyte_count,
 }
 import std.realization_width { byte_size_saturating_sub }
-import std.types { String, NonEmptyStr }
+import std.types { String, NonEmptyStr, Bool, List }
 import std.disposition { Disposition, Scaffold, SingleAuthority, Terminal }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
+import std.decl_ref { DeclarationRef, WholeDeclaration, declaration_ref_display_key }
 import std.goal_assessment { ObservationAttempt, ObservationEstablished, ObservationRefused }
 import std.optional { Present, Absent }
 import product.host_identity { HostIdentity }
@@ -24,68 +24,9 @@ import gunbc.machine_intake.host_capture_envelope {
 import gunbc.machine_intake.host_resource_observation {
   HostMemoryReading, ResourceUnread, observe_memory,
 }
+import gunbc.oomd_install { gunbc_oomd_sessions_slice }
+import gunbc.design_ruling { DesignRuling, srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13 }
 
-// WHAT A HOST HAS, READ FROM THE HOST -- SEPARATED FROM WHAT CI DOES WITH IT. Every declaration
-// here came from gunbc.ci.ci_floor_measurement and the extraction is the whole
-// change: these are per-host kernel observations and operator allowances that depend on nothing
-// about a runner slot, while the rows they sat beside (the cgroup caps, the floor peak receipts)
-// derive from gunbc.runner.runner_slot_desired gunbc_runner_slot_desired. Co-locating the two made
-// gunbc.ci.ci_floor_measurement import the slot authority, which in turn made these facts unreachable
-// FROM that authority -- the cycle named in gunbc.runner.runner_slot_allocation
-// runner_memory_envelope_bytes_of as its dissolve-on: "the usable-RAM and fixed-overhead facts
-// become reachable from this module without a cycle -- today they sit in gunbc.ci.ci_floor_measurement
-// and gunbc.ci.ci_runner_placement, both of which import this one".
-//
-// THE CONSEQUENCE THE CYCLE PAID FOR, which is why this is a correctness repair rather than tidying:
-// host_runner_memory_envelope_bytes could not derive, so it carried one authored literal per host
-// and an else arm of zero. Three hosts got hand-maintained numbers that no observation could
-// contradict, and any host not named got a width of zero that is indistinguishable, at every
-// consumer, from a host measured to have no capacity.
-//
-// THE NAMES ARE CARRIED UNCHANGED, DELIBERATELY. The gunbc_ci_ prefix no longer describes where
-// these live and is kept anyway: the corpus cites several of these rows BY NAME in prose that
-// argues about them, and a rename would turn every such citation stale in the same commit that
-// moved them. Renaming is its own change, with its own sweep.
-//
-// ONE STRING CHANGED IN THE MOVE, AND TWO MORE CHANGED AND WERE PUT BACK -- recorded because an
-// earlier revision of this note claimed the extraction was verbatim, and then a later one ratified
-// a change nobody had decided. The `provenance` string on gunbc_ci_managed_host_fixed_overhead cited
-// this row's own module by name and follows the row, which is self-citation and correct.
-//
-// THE TWO DeclarationRef BIND TARGETS ARE BACK AT gunbc.ci.ci_floor_measurement. A proximity rewrite
-// over citations had moved them here with everything else, and the reasoning offered afterwards --
-// that a quiescent /proc/meminfo read belongs beside the rows it grounds -- was the author's
-// judgement rather than a decision the corpus had taken. The corpus had already taken one: the
-// citation debt rows that exempt those successors from refusing (declaration_index.rs
-// PRE_EXISTING_CITATION_DEBT, FIXTURE_CARRIER_CITATION_EXEMPTIONS) name gunbc.ci.ci_floor_measurement
-// as their home, and the required floor reported six declaration findings the moment the bind
-// targets disagreed with them -- three citations that no longer resolved, three debt rows gone
-// stale. Where a successor lands is those rows' question. A bind target is not a citation and a
-// regex aimed at citations should never have reached it.
-
-
-// THREE ARMS BECAUSE THERE ARE THREE FACTS, and the row that stood here fused two of them under the
-// name of the third. gunbc_ci_host_fixed_overhead was a single fleet-wide HostFixedOverheadMeasured
-// carrying exactly 17179869184 bytes — 2^34, a round power of two — and its Scaffold bound to
-// gunbc_ci_per_service_overhead, a declaration that HAS NEVER EXISTED anywhere in the corpus. So
-// the constructor asserted a measurement, the provenance pointed at a row nobody wrote, and no
-// reader could tell the difference between the two. That is rung inflation (gunbc.design_argument::guarantee_ladder) in the
-// budget's own input: a carrier named for the top rung while occupying the bottom, and an inflated
-// class never ranks for climbing.
-//
-// MEASURED means an observation produced it and the row says which one — the provenance field is
-// required, not optional, for exactly the reason the SEC citation rule is: for a measured fact the
-// provenance IS the grounding, so an arm that could omit it is a fail-open invitation. ALLOWANCE
-// means an operator granted headroom for a deployment the model does not describe, which is a
-// DIFFERENT KIND OF FACT, not a weaker measurement — it is honest, it is load-bearing, and it must
-// never be reported as measured. UNMEASURED stays the fail-closed floor.
-//
-// Why per-host rather than one fleet number: srv1 and srv2 carry hand-built deployments this corpus
-// never modeled (the session dashboard instances of gunbc.build_cache.build_cache_instance among them), so
-// their allowance is a real operator judgement about unmodeled residents. srv3 and srv4 were stood
-// up through the modeled path and have an observation. One number could only have been the maximum
-// of the two, which silently taxes the managed hosts for the legacy ones' mess — 10.4 GiB per host
-// of memory the budget refused to spend because two other machines are untidy.
 
 data gunbc_ci_host_memavailable_observation_note: String = "THE OBSERVATION THAT BOUNDS THE MANAGED-HOST OVERHEAD, and it is a found receipt rather than a fresh probe — worth saying plainly because it changes what the bound is allowed to claim. Before the srv3 cap converge (gunbc.runner.runner_slot_allocation, 2026-07-21) srv3's slots were uncapped, so v1_compiler::memory_governor had no cgroup memory.high to arm against and fell back to /proc/meminfo MemAvailable, printing the host-level figure into every floor job's log. Seventeen such arm-time lines survive from 2026-07-16 across srv3-02/05/08, spanning 104.8 to 119.4 GiB; srv1 and srv2 on the same day printed only their 15 GiB cgroup budget, so the series is srv3 and nothing else.\n\nTHE DIRECTION OF THE BOUND IS THE WHOLE POINT. MemAvailable counts free memory plus reclaimable page cache and slab, so what it EXCLUDES is non-reclaimable anonymous RSS — services, daemons, and whatever runner work was resident at that instant. The MAXIMUM observation therefore corresponds to the QUIETEST moment seen, and host_total - max(MemAvailable) is an UPPER bound on fixed service overhead: at that instant everything non-reclaimable on the box, including any concurrent job, fit inside it. A smaller true overhead is consistent with this receipt; a larger one is not.\n\nWHAT IT IS NOT: a dedicated measurement. Nobody read /proc/meminfo on a quiescent srv3, and this row must not be cited as though someone had. It is admissible because it is an upper bound and the budget spends against it conservatively — the bound refuses to justify more slots than it can carry, which is the direction a fail-closed budget wants. The dissolution trigger is an ordinary quiescent read, which is also a prerequisite of the systemd-oomd verification that gunbc.oomd_install still lacks, so one reach closes both."
 
@@ -114,21 +55,6 @@ data gunbc_ci_managed_host_fixed_overhead: HostFixedOverhead = HostFixedOverhead
   provenance: "gunbc.host.host_memory_observation gunbc_ci_srv3_memavailable_high_water: MemTotal-shaped host_total minus the 2026-07-16 arm-time MemAvailable high-water on srv3-08 (run 29537878075), an upper bound on non-reclaimable host residency — see gunbc_ci_host_memavailable_observation_note for why the maximum observation is the conservative end",
 }
 
-// BUTCH (srv14), READ 2026-11-11 BY THE B3b BRING-UP (tidy-swift-586), IS A DIFFERENT READ SHAPE:
-// it is quiescent (taken over SSH by the administrator, no CI job resident -- butch has no runners
-// yet), and it SUBTRACTS THE HOST'S SERVING ENGINES. WHY THE SUBTRACTION, IN ONE PARAGRAPH: butch
-// carries two Strata engines (strata-pool@a, strata-pool@b), and the operator ruled (2026-11-11,
-// B3b brief) that they are CHARGED AGAINST RUNNER CAPACITY -- B4a (#16266) charges each engine its
-// cgroup MemoryMax through gunbc.serving.serving_reservation host_memory_reserved, and until B4b
-// reads that ceiling from the box the ceiling is MemoryUnmeasured and butch's width FAILS CLOSED
-// ("the runner width cannot be certified until the per-engine reservation is measured"). An overhead
-// row that left the engines' resident anon+shmem inside (total - MemAvailable) would charge those
-// bytes a SECOND time once B4b lands -- the exact double count gunbc.integration_concern
-// serving_width_uses_pre_engine_fixed_overhead files against srv3/srv4, whose 2026-07-16 bound is
-// pre-engine only by TIME. Butch's bound is pre-engine BY CONSTRUCTION, so the ceiling charge and the
-// overhead term stay disjoint. Swap: butch has an 8 GiB swap partition, 0 B used (whole-host SwapFree
-// equals SwapTotal, both engine cgroups memory.swap.current = 0), so no engine page is parked where
-// MemAvailable would count it available -- the subtraction is not hiding swapped anon.
 type HostMemAvailableQuiescentRead {
   host: HostIdentity
   account: NonEmptyStr
@@ -137,21 +63,12 @@ type HostMemAvailableQuiescentRead {
   mem_available: ByteSize
 }
 
-// A SERVING ENGINE'S NON-RECLAIMABLE CHARGE TO ITS CGROUP at the instant of a quiescent read: the
-// memory.stat anon and shmem lines (the two cgroup lines that hold pages MemAvailable does not count
-// as reclaimable; the file line is reclaimable page cache and is deliberately NOT here).
 type ServingEngineCgroupResidency {
   unit: NonEmptyStr
   anon: ByteSize
   shmem: ByteSize
 }
 
-// The two Strata engines (strata-pool@a/b) that this read once subtracted are RETIRED by the operator's
-// hand (gunbc.design_ruling::butch_serving_retirement_is_operator_handled_2026_11_21, executed 2026-11-24,
-// boot states gunbc.serving.serving_reservation::srv14_serving_unit_boot_states), so at the post-retirement
-// quiescent read below no engine is resident and the sum is empty -- the fixed-overhead term now measures
-// the whole non-reclaimable residency, which is the base overhead. The row stays (not deleted) so the
-// fixed-overhead function still names what it excluded: here, nothing.
 data srv14_strata_engine_residency_at_read: List<ServingEngineCgroupResidency> = []
 
 data srv14_memavailable_quiescent_read: HostMemAvailableQuiescentRead = HostMemAvailableQuiescentRead {
@@ -170,11 +87,6 @@ fn serving_engine_residency_total(rows: List<ServingEngineCgroupResidency>) -> B
   )
 }
 
-// (total - max MemAvailable) is an upper bound on non-reclaimable residency (the observation note);
-// minus the engines' cgroup charge it is an upper bound on the BASE residency, which is what the
-// fixed-overhead term owes while the serving reservation charges the engines their ceiling.
-// Saturating: an engine sum exceeding the resident bound is a read that contradicted itself, not a
-// business case -- it yields 0, and the witness pins that the non-contradicted reading is 3468107776.
 fn host_overhead_upper_bound_excluding_serving(
   read: HostMemAvailableQuiescentRead,
   engines: List<ServingEngineCgroupResidency>,
@@ -190,41 +102,151 @@ data gunbc_ci_srv14_host_fixed_overhead: HostFixedOverhead = HostFixedOverheadMe
 
 data gunbc_ci_legacy_host_fixed_overhead: HostFixedOverhead = HostFixedOverheadAllowance {
   bytes: byte_size(17179869184),
-  reason: "srv1 and srv2 carry hand-built deployments the corpus does not model — the session dashboard instance (gunbc.build_cache.build_cache_instance session_cache_instance, srv1 and srv2 only), its sccache server, and the residue of the pre-subsumption install path. 16 GiB is the operator's standing allowance for those unmodeled residents (ruling 2026-08-05), carried forward unchanged from the fleet-wide row it replaces so this change moves no number on these two hosts. It is an ALLOWANCE and not a measurement: no observation produced it, and the same MemAvailable receipt that bounds srv3 does not exist for srv1/srv2 because their slots were already capped when the governor stopped reading meminfo. Dissolves when those deployments are modeled — at which point their residents become budget rows and the allowance becomes whatever is left over, if anything.",
+  reason: "srv1 carries hand-built deployments the corpus does not model — the session dashboard instance (gunbc.build_cache.build_cache_instance session_cache_instance), its sccache server, and the residue of the pre-subsumption install path. 16 GiB is the operator's standing allowance for those unmodeled residents (ruling 2026-08-05), carried forward unchanged from the fleet-wide row it replaces so this change moves no number on srv1. srv2 carried the same allowance until 2026-12-13, when its residents became authored reservations instead (srv2_resident_reservations, gunbc_ci_srv2_host_fixed_overhead). It is an ALLOWANCE and not a measurement: no observation produced it, and the same MemAvailable receipt that bounds srv3 does not exist for srv1/srv2 because their slots were already capped when the governor stopped reading meminfo. Dissolves when those deployments are modeled — at which point their residents become budget rows and the allowance becomes whatever is left over, if anything.",
 }
 
-// THE UNKNOWN ARM REFUSES, and the first draft of this function did not — it ended in a bare else
-// returning the managed measurement, so a host nobody had classified would silently inherit srv3's
-// 5.6 GiB bound and the budget would hand it two extra slots on the strength of another machine's
-// receipt. That is the absorbing fallback (gunbc.design_argument::fail_closed) sitting in the input to a conservation wall,
-// which is the worst place for one: the wall's arithmetic would be correct and its premise
-// fabricated, exactly the shape gunbc.plans.fleet_subsumption_manual_gaps section C prices — srv4
-// took fleet work as a member of GitHub's fleet and a ghost of the model, and OOM-killed live CI
-// the next day.
-//
-// So an unclassified host derives HostFixedOverheadUnmeasured, which host_fixed_overhead_bytes
-// cannot turn into a number and gunbc.ci.ci_runner_placement refuses on. Adding srv5 therefore fails
-// closed with a located reason rather than quietly succeeding with a borrowed one — the enrollment
-// wall's own shape, applied to the budget's inputs instead of its installer.
+type CgroupMemoryPeakRead {
+  cgroup: NonEmptyStr
+  peak: ByteSize
+  epoch: NonEmptyStr
+  read_at: NonEmptyStr
+  account: NonEmptyStr
+}
 
-// A host whose memory numbers come from its boot capture (a census host) rather than a standing
-// measurement. Keyed by handle so the census POPULATION is explicit and a host joins by joining the
-// rows; the capture itself is read only for a host in this population, never speculatively.
+type HostResidentReservation {
+  resident: NonEmptyStr
+  cgroup: NonEmptyStr
+  bytes: ByteSize
+  ruling: DesignRuling
+  peak: CgroupMemoryPeakRead
+  members: List<CgroupMemoryPeakRead>
+}
+
+fn cgroup_is_within(inner: NonEmptyStr, outer: NonEmptyStr) -> Bool {
+  (inner as String) == (outer as String) || starts_with(s: inner as String, prefix: concat(outer as String, "/"))
+}
+
+fn cgroups_overlap(a: NonEmptyStr, b: NonEmptyStr) -> Bool {
+  cgroup_is_within(inner: a, outer: b) || cgroup_is_within(inner: b, outer: a)
+}
+
+fn sessions_slice_cgroup() -> NonEmptyStr {
+  concat("/", gunbc_oomd_sessions_slice as String) as NonEmptyStr
+}
+
+fn resident_reservation_set_violations(rows: List<HostResidentReservation>) -> List<String> {
+  let pairs = fold(rows, init: ResidentReservationScan { seen: [], violations: [] }, f: (acc, r) => ResidentReservationScan {
+    seen: concat(acc.seen, [r]),
+    violations: concat(acc.violations, map(filter(acc.seen, e => cgroups_overlap(a: e.cgroup, b: r.cgroup)), e =>
+      join(["reservations ", e.cgroup as String, " and ", r.cgroup as String, " overlap, so a process in both would be charged twice"], ""))),
+  })
+  let sessions = map(filter(rows, r => cgroups_overlap(a: r.cgroup, b: sessions_slice_cgroup())), r =>
+    join(["reservation ", r.cgroup as String, " overlaps the sessions slice, which the session reservation charges"], ""))
+  let reads = map(filter(rows, r => (r.peak.cgroup as String) != (r.cgroup as String)), r =>
+    join(["the peak beside reservation ", r.cgroup as String, " is a read of ", r.peak.cgroup as String, ", not of the reserved cgroup"], ""))
+  let members = flat_map(rows, r => concat(
+    map(filter(r.members, m => !cgroup_is_within(inner: m.cgroup, outer: r.cgroup) || (m.cgroup as String) == (r.cgroup as String)), m =>
+      join(["member ", m.cgroup as String, " is not strictly inside its reservation ", r.cgroup as String], "")),
+    map(filter(r.members, m => byte_size_count(b: m.peak) > byte_size_count(b: r.peak.peak)), m =>
+      join(["member ", m.cgroup as String, " peaks above its reserved cgroup ", r.cgroup as String, ", so the reads are not of one hierarchy"], ""))))
+  concat(concat(concat(pairs.violations, sessions), reads), members)
+}
+
+type ResidentReservationScan {
+  seen: List<HostResidentReservation>
+  violations: List<String>
+}
+
+fn host_fixed_overhead_of_resident_reservations(rows: List<HostResidentReservation>) -> HostFixedOverhead {
+  let violations = resident_reservation_set_violations(rows: rows)
+  if rows.length() == 0 {
+    HostFixedOverheadUnmeasured { reason: "the resident reservation set is empty, which reserves nothing rather than a host with no residents" as NonEmptyStr }
+  } else if violations.length() > 0 {
+    HostFixedOverheadUnmeasured { reason: join(["the resident reservations do not partition the host's cgroups: ", join(violations, "; ")], "") as NonEmptyStr }
+  } else {
+    HostFixedOverheadAllowance {
+      bytes: fold(rows, init: byte_size(0), f: (acc, r) => measure_add(a: acc, b: r.bytes)),
+      reason: join(["the sum of the host's authored resident reservations, each enforced as its cgroup's limit: ", join(map(rows, r => join([r.cgroup as String, " under ", declaration_ref_display_key(ref: r.ruling.reference)], "")), "; ")], "") as NonEmptyStr,
+    }
+  }
+}
+
+data srv2_resident_read_account: NonEmptyStr = "local read on srv2 by session briansrls (cat /sys/fs/cgroup/<cgroup>/memory.peak; epochs from systemctl show -p ActiveEnterTimestamp), evidence /home/briansrls/rbp-design/work/srv2-sessions-slice/srv2-peaks-read.txt"
+
+data srv2_resident_read_at: NonEmptyStr = "2026-12-13T02:20:23Z"
+
+data srv2_resident_reservations: List<HostResidentReservation> = [
+  HostResidentReservation {
+    resident: "user workloads: the agent sessions' tmux scopes, claim and build runs, and the session dashboard" as NonEmptyStr,
+    cgroup: "/user.slice" as NonEmptyStr,
+    bytes: byte_size(42949672960),
+    ruling: srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13,
+    peak: CgroupMemoryPeakRead {
+      cgroup: "/user.slice" as NonEmptyStr,
+      peak: byte_size(118112129024),
+      epoch: "created 2026-12-02T21:25:04Z, boot 2026-12-02T21:24:47Z; user-1000.slice carries MemoryMax 118111600640 and this peak sits at it, so it is censored at that cap" as NonEmptyStr,
+      read_at: srv2_resident_read_at,
+      account: srv2_resident_read_account,
+    },
+    members: [
+      CgroupMemoryPeakRead {
+        cgroup: "/user.slice/user-1000.slice/user@1000.service/app.slice/session-dashboard.service" as NonEmptyStr,
+        peak: byte_size(13826019328),
+        epoch: "service active since 2026-12-11T12:58:18Z" as NonEmptyStr,
+        read_at: srv2_resident_read_at,
+        account: srv2_resident_read_account,
+      },
+      CgroupMemoryPeakRead {
+        cgroup: "/user.slice/user-1000.slice/user@1000.service/gunbc.slice" as NonEmptyStr,
+        peak: byte_size(96083652608),
+        epoch: "created with user@1000.service, 2026-12-02T21:25:48Z" as NonEmptyStr,
+        read_at: "2026-12-13T01:48:53Z" as NonEmptyStr,
+        account: srv2_resident_read_account,
+      },
+    ],
+  },
+  HostResidentReservation {
+    resident: "system services: the containerd and docker daemons, cron's jobs, journald, tailscaled and the rest of system.slice" as NonEmptyStr,
+    cgroup: "/system.slice" as NonEmptyStr,
+    bytes: byte_size(25769803776),
+    ruling: srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13,
+    peak: CgroupMemoryPeakRead {
+      cgroup: "/system.slice" as NonEmptyStr,
+      peak: byte_size(24853299200),
+      epoch: "created 2026-12-02T21:25:04Z, boot 2026-12-02T21:24:47Z" as NonEmptyStr,
+      read_at: srv2_resident_read_at,
+      account: srv2_resident_read_account,
+    },
+    members: [
+      CgroupMemoryPeakRead {
+        cgroup: "/system.slice/containerd.service" as NonEmptyStr,
+        peak: byte_size(15984771072),
+        epoch: "service active since 2026-12-10T06:01:56Z" as NonEmptyStr,
+        read_at: srv2_resident_read_at,
+        account: srv2_resident_read_account,
+      },
+      CgroupMemoryPeakRead {
+        cgroup: "/system.slice/docker.service" as NonEmptyStr,
+        peak: byte_size(3543412736),
+        epoch: "service active since 2026-12-02T21:25:54Z" as NonEmptyStr,
+        read_at: srv2_resident_read_at,
+        account: srv2_resident_read_account,
+      },
+    ],
+  },
+]
+
+data gunbc_ci_srv2_host_fixed_overhead: HostFixedOverhead = host_fixed_overhead_of_resident_reservations(rows: srv2_resident_reservations)
+
 type CensusEnvelopeHostRow {
   host: HostIdentity
   capture_path: String
 }
 
-// The census population keyed by handle. Each row carries its OWN committed boot-capture path, so the
-// capture a census host reads is decided BY ITS ROW, not chosen elsewhere: adding a census host is a
-// row naming that host's own capture, and it can never be handed another machine's figure.
 fn census_envelope_host_rows() -> List<CensusEnvelopeHostRow> {
   [ CensusEnvelopeHostRow { host: operator_host_mtcollins1, capture_path: mtcollins1_census_boot_capture_path() } ]
 }
 
-// Read exactly the given host's own capture: the path comes from the caller's matched row and the
-// transcript binds to that host. The single place a census capture is read, so the machine tag and the
-// path both travel with the host and no census host can borrow another's capture.
 fn census_envelope_attempt_from_capture(host: HostIdentity, capture_path: String) -> ObservationAttempt<BoundHostCaptureEnvelope, CensusMeminfoUnread> {
   let read = Filesystem.Read(path: capture_path)
   census_envelope_from_read(
@@ -235,9 +257,6 @@ fn census_envelope_attempt_from_capture(host: HostIdentity, capture_path: String
   )
 }
 
-// One lookup decides census membership AND which capture to read for that host: the matched row's own
-// path. A host in no row is none and no capture is read for it; the attempt is built only for the
-// matched row, so querying a non-census host triggers no Filesystem.Read.
 fn census_capture_for_host(host: HostIdentity) -> ObservationAttempt<BoundHostCaptureEnvelope, CensusMeminfoUnread>? {
   match filter(census_envelope_host_rows(), r => (r.host as String) == (host as String)).first() {
     Present { value: r } =>
@@ -246,12 +265,6 @@ fn census_capture_for_host(host: HostIdentity) -> ObservationAttempt<BoundHostCa
   }
 }
 
-// The CI runner fixed-overhead concern keyed by the host's stable handle (R3,
-// gunbc.plans.fleet_machine_authority): one row per measured executor host carrying its own observed
-// overhead, folded by lookup, instead of an arm per machine. srv1/srv2 share the legacy-class overhead
-// and srv3/srv4 the managed-class overhead as individually justified facts about those machines. A host
-// that is neither measured nor in the census population fails closed with a typed unmeasured -- never
-// another machine's overhead. The census capture is read only when the host is in the census population.
 type MeasuredFixedOverheadRow {
   host: HostIdentity
   overhead: HostFixedOverhead
@@ -260,7 +273,7 @@ type MeasuredFixedOverheadRow {
 fn measured_fixed_overhead_rows() -> List<MeasuredFixedOverheadRow> {
   [
     MeasuredFixedOverheadRow { host: operator_host_srv1, overhead: gunbc_ci_legacy_host_fixed_overhead },
-    MeasuredFixedOverheadRow { host: operator_host_srv2, overhead: gunbc_ci_legacy_host_fixed_overhead },
+    MeasuredFixedOverheadRow { host: operator_host_srv2, overhead: gunbc_ci_srv2_host_fixed_overhead },
     MeasuredFixedOverheadRow { host: operator_host_srv3, overhead: gunbc_ci_managed_host_fixed_overhead },
     MeasuredFixedOverheadRow { host: operator_host_srv4, overhead: gunbc_ci_managed_host_fixed_overhead },
     MeasuredFixedOverheadRow { host: operator_host_srv14, overhead: gunbc_ci_srv14_host_fixed_overhead },
@@ -279,50 +292,6 @@ fn gunbc_ci_host_fixed_overhead_for(host: HostIdentity) -> HostFixedOverhead {
       }
   }
 }
-
-// ONE SCAFFOLD BECOMES TWO BECAUSE THE TWO OVERHEADS DISSOLVE ON DIFFERENT EVENTS, and each still
-// binds a successor that DOES NOT YET EXIST — which is what a Scaffold bind is for.
-// v2.lens.disposition_redundancy reads these marks and counts a violation when a bind target is
-// PRESENT: a scaffold whose successor has been written is redundant and must be dissolved. So an
-// absent target is the normal, correct state of outstanding debt, and the lens is the thing that
-// notices when the debt is actually payable.
-//
-// CORRECTION, recorded because an earlier revision of this change got it backwards and would have
-// shipped the inversion. The row this replaces bound to gunbc_ci_per_service_overhead, and that
-// bind was read here as a defect — 'a dissolve-on pointing at nothing' — on the reasoning that a
-// marker naming a nonexistent declaration can never fire. The reasoning inverts the mechanism. It
-// fires precisely BY that declaration coming into existence, and the first draft's repair
-// (re-binding both scaffolds to rows this module already declares) would have made both of them
-// immediate violations of the redundancy lens, converting two pieces of honest outstanding debt
-// into two false claims that the debt was already paid. The original bind was right; only its
-// single-row grain was wrong.
-//
-// What legitimately changed is the grain. gunbc_ci_per_service_overhead was one successor for one
-// fleet-wide number, and there are now two facts with two different closure conditions: the managed
-// hosts need an observation, the legacy pair need their deployments modeled. Neither successor
-// exists, both name what would replace them, and writing either one fires the lens for that arm
-// alone.
-//
-// WHERE THE DEBT ROWS LIVE FOLLOWED THESE DECLARATIONS; WHAT THEY CITE DID NOT (2026-09-21). Both
-// scaffolds were extracted from gunbc.ci.ci_floor_measurement into this module, and the two
-// PRE_EXISTING_CITATION_DEBT rows that excuse their citations were left keyed to the old home. A
-// debt row's identity is the citation SITE -- who cites, and what is cited -- so moving the citing
-// declaration without moving the key left the rows matching nothing (stale) and these two citations
-// unexcused (absent): four findings, one move.
-//
-// ONLY THE CITING HALF OF THAT KEY MOVED, DELIBERATELY. The cited module stays
-// gunbc.ci.ci_floor_measurement because where the successor lands is still undecided --
-// v2.test.lens_disposition_redundancy.disposition_redundancy
-// redundancy_region_budget_per_service_overhead_locator records an earlier attempt to repoint the
-// cited half here on proximity grounds, which broke six declaration findings and was withdrawn as
-// the author's aesthetic judgement rather than a decision the corpus had taken. It is still not
-// taken. A reader who repoints these to this module is repeating that attempt, not completing it.
-//
-// THE ROWS WERE RE-KEYED RATHER THAN DELETED, and the check's own advice says delete. That advice
-// is right for a SPENT row -- one whose citation stopped refusing -- and these still refuse, at a
-// new address. Deleting them would not retire two obligations; it would leave two live citations
-// with nothing excusing them. The debt population is unchanged: same two scaffolds, same two
-// unauthored successors, same two dissolution conditions.
 
 data gunbc_ci_managed_host_fixed_overhead_disposition: Disposition = Scaffold {
   dissolves_to: SingleAuthority,
@@ -353,23 +322,6 @@ data gunbc_ci_host_usable_ram_disposition: Disposition = Terminal {
   reason: "DISCHARGED 2026-08-23: every enrolled host now carries its own measured /proc/meminfo MemTotal, which is precisely what this scaffold named as its dissolution condition. srv3 and srv4 were read on 2026-08-22 and srv1 and srv2 on 2026-08-23; the borrowed fleet-wide lower bound they were all standing on is deleted (gunbc_ci_conservative_lower_bound_retired_note). This is a real climb and not a re-labelling: the carrier no longer has any arm in which one host's measurement answers for another's, so the state this scaffold was registered against is unreachable rather than merely unoccupied. The sibling overhead obligation gunbc_ci_managed_host_fixed_overhead_disposition is NOT discharged by this and is deliberately left standing -- it binds a QUIESCENT MemAvailable read, which is a different observation with a different provenance requirement, and gunbc_ci_host_usable_ram_disposition_note exists to say why the two were never one obligation."
 }
 
-// THE FIRST MemTotal READS THIS FLEET HAS EVER CARRIED. srv3 and srv4 were read on 2026-08-22 and
-// srv1 and srv2 on 2026-08-23, at which point the borrowed fleet-wide lower bound had no host left
-// to lend to and was deleted -- gunbc_ci_conservative_lower_bound_retired_note above records that,
-// and gunbc_ci_host_usable_ram_disposition is Terminal on the strength of it. The paragraphs below
-// describe the 2026-08-22 pair, which is why they speak of "both hosts".
-//
-// Taken over SSH on the hosts themselves -- /proc/meminfo MemTotal, the figure the kernel
-// reports after firmware and kernel reservations -- which is exactly the read
-// gunbc_ci_host_usable_ram_kind_note names as sufficient: MemTotal does not move with load, so
-// an ordinary read while the host serves work is a complete answer and no quiescence is needed.
-//
-// THE NOMINAL-VERSUS-USABLE GAP IS NOW MEASURED RATHER THAN ASSERTED, and it is larger than the
-// old population's. Both hosts carry 512 GiB of nominal DIMM capacity and the kernel reports
-// 502.25 GiB usable -- a 9.75 GiB firmware and kernel reservation. Writing the Redfish 512 GiB
-// figure into this carrier would therefore have overstated the budget's ceiling by nearly ten
-// gibibytes on each host, which is the error this carrier's whole existence is meant to prevent
-// and which was one edit away the moment the BMC reported a bigger number.
 data gunbc_ci_srv1_memtotal_measured: HostUsableRam = HostUsableRamMeasured {
   bytes: byte_size(539281129472),
   provenance: "srv1 /proc/meminfo MemTotal = 526641728 kB, read over SSH 2026-08-23 while the host was serving. THIS RETIRES srv1's CONSERVATIVE LOWER BOUND, which was the 125 GiB figure captured on srv3 in 2026-07-16 and was still being applied to a host carrying four times that much -- sound, and uselessly so, exactly as that bound's own text predicted it would become -- see gunbc_ci_conservative_lower_bound_retired_note, which records its deletion now that the last host has a read of its own. It is a kernel read of THIS host and not a promotion of srv1's operator-relayed 512 GiB nominal figure: the 10 GiB gap between the two is the firmware-and-kernel reservation, and the nominal number remains inadmissible here for the reason fleet_host_memory_nominal_vs_usable_note gives.\n\nA MEMTOTAL READ TAKEN UNDER LOAD IS STILL A MEMTOTAL READ. The host was serving runners at the time and that does not weaken this the way it would weaken a MemAvailable observation: MemTotal is what the kernel found after its own reservations and does not move with load, which is precisely the distinction gunbc_ci_host_usable_ram_disposition_note draws between this obligation and the overhead one beside it.",
@@ -390,32 +342,16 @@ data gunbc_ci_srv4_memtotal_measured: HostUsableRam = HostUsableRamMeasured {
   provenance: "srv4 /proc/meminfo MemTotal = 526643092 kB, read over SSH 2026-08-22 while the host was serving (5 actions-runner units active, uptime 2h52m, kernel 6.8.0-138-generic), against the 8 x 64 GiB Samsung population installed the same day",
 }
 
-// BUTCH'S OWN MemTotal READ. B1's srv14_host.memory (256 GiB nominal, fleet_intent.dag) is the
-// INVENTORY figure -- what the DIMM stickers and machine_intake say the box has. The kernel's answer
-// is what the envelope spends, and it is never the nominal figure: the kernel reserves memory before
-// MemTotal is reported.
 data gunbc_ci_srv14_memtotal_measured: HostUsableRam = HostUsableRamMeasured {
   bytes: byte_size(269248028672),
   provenance: "srv14/butch /proc/meminfo MemTotal = 262937528 kB, read over SSH by the B3b bring-up (tidy-swift-586) 2026-11-11T10:35Z and re-read stable in five same-instant samples at 10:42Z; against the 8 x 32 GiB population B1 recorded in machine_intake (operator_host_srv14 256 GiB nominal)",
 }
 
-// HOST-E2D4B7'S OWN KERNEL ANSWER ON USABLE RAM. This is the read that prices the host's build seats against the
-// serving charge (gunbc.serving.serving_reservation::host_memory_reserved, witnessed in
-// test.claim.fleet.ken_build_host_gate_witness); it is the kernel's MemTotal, not
-// the DIMM-population inventory figure, because the kernel reserves before it reports and the envelope spends
-// what the kernel reports. Read over the read-only bootstrap ssh while the box still answered on its unreserved
-// LAN lease; the lease is a bootstrap path only, not this host's pinned address (the tailnet node is).
 data gunbc_ci_ken_memtotal_measured: HostUsableRam = HostUsableRamMeasured {
   bytes: byte_size(134878527488),
   provenance: "host-e2d4b7 (ken) /proc/meminfo MemTotal = 131717312 kB, read over read-only bootstrap ssh (ubuntu@192.168.1.236, its unreserved DHCP lease) 2026-11-18T21:21Z; this hand-installed unit has never given a DIMM census (gunbc.fleet.fleet_intent::supermicro_h11ssl_unit3_host carries an empty memory census), so this kernel figure is the box's only usable-RAM standing on record and is not cross-checked against a DIMM inventory that was never read. RE-READ AT THE SAME ADDRESS 2026-11-19T22:18:37Z, /proc/meminfo MemTotal = 131717312 kB again, byte-identical: taken after the operator's serving trim (gunbc.design_ruling::ken_strata_memory_trim_buys_two_build_seats_2026_11_19), and MemTotal is the kernel's figure after its own reservations, so it does not move with load -- this fresh read CONFIRMS the priced envelope rather than replacing it. A quiescent MemAvailable, which does move with load, has still never been read on this unit.",
 }
 
-// THE UNKNOWN-HOST ARM REFUSES RATHER THAN BORROWING, WHICH IS THE ONLY THING THIS DISPATCH
-// DECIDES THAT ITS ROWS DO NOT SAY FOR THEMSELVES. Every enrolled host answers from its own
-// /proc/meminfo read, and each row's provenance carries why that read is admissible; a host with
-// no row gets HostUsableRamUnmeasured, never another machine's figure. That is the whole rationale
-// -- lending one host's MemTotal to a second is what the retired fleet-wide bound did, and
-// gunbc_ci_conservative_lower_bound_retired_note records why it was deleted rather than loosened.
 type MeasuredUsableRamRow {
   host: HostIdentity
   usable_ram: HostUsableRam
@@ -445,18 +381,6 @@ fn gunbc_ci_host_usable_ram_for(host: HostIdentity) -> HostUsableRam {
   }
 }
 
-// THE CEILING PROJECTION LIVES ONCE, BESIDE THE CARRIER. gunbc.ci.ci_budget_tree and
-// gunbc.fleet.fleet_host_budget each grew a byte-identical fold over HostUsableRam when they migrated off
-// nominal DIMM capacity, which is the duplication gunbc.design_argument::minimize_redundancy forbids and exactly the shape that lets
-// two budget models drift apart again — the defect the migration existed to close.
-//
-// It does NOT absorb gunbc.ci.ci_runner_placement host_usable_ram_or_refusal, which folds the same
-// coproduct to a different answer on purpose. That one is LOUD: an unmeasured host yields a typed,
-// located refusal that becomes PlanUnsound. This one is a total ceiling for budget arithmetic,
-// where zero is the fail-closed reading because an unknown ceiling admits nothing. Same input, two
-// honest consumers, two results — collapsing them would force one caller to accept the other's
-// failure semantics.
-
 fn host_usable_ram_ceiling_bytes(host: HostIdentity) -> ByteSize {
   match gunbc_ci_host_usable_ram_for(host: host) {
     HostUsableRamMeasured { bytes: b, provenance: _ } => b
@@ -466,36 +390,12 @@ fn host_usable_ram_ceiling_bytes(host: HostIdentity) -> ByteSize {
 }
 
 
-// THE OOMD ACTUATION FLOOR IS A HOST-MEMORY FACT AND WAS LIVING IN THE BUDGET THAT SPENDS IT.
-// Extracted from gunbc.fleet.fleet_host_budget for the same reason as the rows above: it is a pure
-// fraction of a host's own RAM, it depends on nothing about a runner slot or a budget tree, and
-// leaving it there kept it unreachable from gunbc.runner.runner_slot_allocation -- which needs it,
-// because a runner-memory envelope that does not subtract it is an envelope that has silently
-// spent the headroom systemd-oomd requires in order to act at all.
 data gunbc_fleet_oomd_floor_basis: String = "oomd_actuation_floor is a DERIVED lower bound on free host memory: systemd-oomd needs free headroom to evict a runaway cgroup BEFORE the kernel OOM-killer/livelock fires (the srv2-reboot vector). Basis: a fixed fraction of host RAM (1/16 = ~6.25%) as the minimum free-memory swing oomd needs to actuate; on a 125GiB host this is ~7.8GiB. This is the floor BELOW which a HeadroomSet policy is unsound (it leaves oomd no room to act). Derived, not a literal: scales with host. dissolve-on a measured oomd MemoryPressureLimit + swap-free actuation window once systemd-oomd is live (operator fix-manifest item 8)."
 
 fn oomd_actuation_floor(host: ByteSize) -> ByteSize {
   measure_scale_fraction_floor(m: host, num: 1, den: 16)
 }
 
-// ── the census route: a host capture's meminfo section becomes this host's measured usable RAM ──
-
-// THE READ IS A CAPTURED RECEIPT, NOT A NUMBER COPIED OUT OF ONE. A boot that runs the capture
-// envelope (gunbc.machine_intake.host_capture_envelope, whose stage list carries a meminfo section)
-// prints MemTotal and MemAvailable between that section's ARGV and EXIT lines. This reader is the
-// only route from those bytes to HostUsableRamMeasured, so a host enrolled from a census boot
-// (mtcollins1 first) gets its row by naming its receipt, with no figure hand-copied beside it, and
-// the provenance names the machine and run the receipt came from.
-//
-// WHAT IT REFUSES, EACH FOR ITS OWN REASON. A section that is absent, still pending or malformed
-// is not a read; a section that exited nonzero printed something other than the kernel's answer;
-// a complete, zero-exit section that does not parse as MemTotal/MemAvailable is the meminfo parse's
-// own refusal (gunbc.machine_intake.host_resource_observation observe_memory), carried unchanged.
-// A firmware-trained DIMM total is not an input this function accepts at all: it is nominal
-// capacity, which fleet_host_memory_nominal_vs_usable_note keeps out of HostUsableRam.
-//
-// ResourceUnread.ResourceSectionAbsent is named apart from HostCaptureSectionReading.SectionAbsent
-// because the resolver refuses duplicate variant names in one closure (measured on gunbc#13252).
 type CensusMeminfoUnread
   = CensusMeminfoSectionAbsent
   | CensusMeminfoSectionPending
@@ -521,8 +421,6 @@ fn census_meminfo_unread_text(c: CensusMeminfoUnread) -> String {
   }
 }
 
-// ONE PARSE OF THE RECEIPT, TWO ROWS FROM IT. The usable-RAM row and the fixed-overhead row
-// below both project this one reading, so a census boot is a single enrolment trigger for both.
 fn census_meminfo_reading(envelope: BoundHostCaptureEnvelope) -> ObservationAttempt<HostMemoryReading, CensusMeminfoUnread> {
   match host_capture_section_reading(envelope: envelope, name: "meminfo") {
     SectionAbsent => ObservationRefused { cause: CensusMeminfoSectionAbsent }
@@ -560,12 +458,6 @@ fn host_usable_ram_from_capture(envelope: BoundHostCaptureEnvelope) -> Observati
   }
 }
 
-// THE OVERHEAD ROW FROM THE SAME RECEIPT, THROUGH THE SAME UPPER BOUND srv3's row uses.
-// host_overhead_upper_bound is MemTotal minus MemAvailable. gunbc_ci_host_memavailable_observation_note
-// says its weakness is the instant it was read: a busy host's MemAvailable excludes resident job
-// memory, which pushes the bound up, so its dissolution trigger is a quiescent read. A census boot
-// is that read. The capture runs on a freshly netbooted image with no runner or session resident,
-// so the bound is as tight as a single reading gets, and it stays an upper bound.
 fn host_fixed_overhead_from_capture(envelope: BoundHostCaptureEnvelope) -> ObservationAttempt<HostFixedOverhead, CensusMeminfoUnread> {
   match census_meminfo_reading(envelope: envelope) {
     ObservationRefused { cause: c } => ObservationRefused { cause: c }
@@ -588,12 +480,6 @@ fn host_fixed_overhead_from_capture(envelope: BoundHostCaptureEnvelope) -> Obser
   }
 }
 
-// THE ONE POINTER TO THE LATEST COMMITTED CENSUS BOOT. It changes ONLY in the PR that commits that
-// run's artifacts under artifacts/bmc/mtcollins1-boot-run-<id>/, so evidence and pointer land as one
-// transition and the pointer never names an uncommitted directory (claim
-// mtcollins1_census_capture_file_is_the_committed_receipt reads the derived path). The RAM reading and
-// the CPU model reading both fold over it. Named frontier, not this change: the boot job emitting an
-// evidence record the corpus can fold over, which removes this row edit.
 data mtcollins1_census_boot_run: NonEmptyStr = "39010930690"
 
 fn mtcollins1_census_boot_capture_path_of(run: NonEmptyStr) -> String {
@@ -604,10 +490,6 @@ fn mtcollins1_census_boot_capture_path() -> String {
   mtcollins1_census_boot_capture_path_of(run: mtcollins1_census_boot_run)
 }
 
-// WHY THE lscpu READ HAS ITS OWN REFUSAL TYPE: a missing or unparsable lscpu section is a fact about
-// the CPU-model reading, and reporting it under a meminfo-named cause would mislocate it (gunbc.design_argument::fail_closed).
-// A failure of the capture itself (file unreadable, envelope open or unbound) is not an lscpu fact and
-// rides CensusLscpuCaptureUnread unchanged, so the two readings still agree on why the capture failed.
 type CensusLscpuUnread
   = CensusLscpuSectionAbsent
   | CensusLscpuSectionPending
@@ -617,9 +499,6 @@ type CensusLscpuUnread
   | CensusLscpuAmbiguousBiosModelLines
   | CensusLscpuCaptureUnread { cause: CensusMeminfoUnread }
 
-// THE MODEL NAME FIRMWARE REPORTS, FROM THE lscpu SECTION OF THE SAME ENVELOPE. lscpu prints the core
-// ("Model name: Neoverse-N1") and, indented beneath it, the SMBIOS processor string ("BIOS Model name:
-// Ampere(R) Altra(R) Processor Q80-30 CPU @ 3.0GHz"); the latter names the part and its frequency.
 fn census_cpu_bios_model_reading(envelope: BoundHostCaptureEnvelope) -> ObservationAttempt<String, CensusLscpuUnread> {
   match host_capture_section_reading(envelope: envelope, name: "lscpu") {
     SectionAbsent => ObservationRefused { cause: CensusLscpuSectionAbsent }
@@ -643,7 +522,6 @@ fn census_cpu_bios_model_reading(envelope: BoundHostCaptureEnvelope) -> Observat
   }
 }
 
-// THE RECEIPT ObservedByReceipt POINTS AT: the BIOS model line read from the committed census capture.
 fn mtcollins1_census_cpu_bios_model() -> ObservationAttempt<String, CensusLscpuUnread> {
   match mtcollins1_census_envelope_attempt() {
     ObservationRefused { cause: c } => ObservationRefused { cause: CensusLscpuCaptureUnread { cause: c } }

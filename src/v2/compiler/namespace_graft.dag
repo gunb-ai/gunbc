@@ -61,6 +61,7 @@ import v2.extdeps.languages.dag {
   namespace_graft_namespace_body_members_onto,
   namespace_graft_namespace_body_node,
   namespace_graft_node_is_module_body,
+  service_payload_node_is_marked,
   namespace_graft_spine_body_optional,
   namespace_graft_unwrap_module_working_root,
   parse_production_captured_child_optional,
@@ -70,27 +71,10 @@ import v2.extdeps.languages.dag {
   qualified_name_from_module_node
 }
 
-// The QN readers (qualified_name_from_module_node — graft-aware, single authority — plus the
-// graft-spine walk cluster) live in v2.extdeps.languages.dag: the grafted module shape is a fact of
-// the dag language surface, and homing the spine walk beside the header readers keeps one collapsed
-// reader with no compiler-layer import (the former qualified_name_from_module_node_graft_aware
-// Scaffold and its extdeps-coupling sibling dissolved to that SingleAuthority). This module keeps
-// only the graft TRANSFORM (pre-graft tree -> containment spine) and its edge dispositions.
-
 type ModuleRootEdgeDisposition
   = ModuleRootEdgeDissolve
   | ModuleRootEdgeGraftBody
   | ModuleRootEdgeRehomeProvenance
-
-// Module-root edge census (pre-graft working tree; none silently dropped):
-// dag_surface_module_header + dag_surface_module_header_qualified_name → DISSOLVE (metadata; QN
-// read once for graft). grammar_production_identity_node_projection → RE-HOME on output ModuleShell
-// (^dag_surface_module provenance only). grammar_production_captured_node_projection → DISSOLVE
-// (unwrap before graft). grammar_sequence/repeat *_node_projection, ^dag_surface_top_level_item
-// shells, fn/data/type decl Named edges, Positional repeat spines, and every other
-// non-metadata child → GRAFT_BODY (entire declaration forest under innermost Conj; extent is never
-// an export subset). import_decl units DISSOLVE at the unit partition
-// (NamespaceGraftUnitDisposition UnitDissolved): admitted upstream as Admission.imports.
 
 fn namespace_graft_module_root_edge_disposition(e: Edge) -> ModuleRootEdgeDisposition {
   if dag_surface_module_header_metadata_edge(e: e) {
@@ -294,12 +278,6 @@ fn namespace_graft_reconstruct_declaration_forest(units: List<Node>) -> List<Edg
 }
 
 
-// Machinery is decided by PROVENANCE, not spelling (review 68542): a flattened Named
-// edge whose target is a parse production shell (it carries an identity projection) is
-// structure the parse left at module level; a member's target is lowered content.
-// Deciding by the label's lexeme dropped any user declaration that happened to spell a
-// production name or emitted identity -- a silent narrow in the one path this module
-// exists to keep loud.
 fn namespace_graft_target_is_production_shell(edge: Edge) -> Bool {
   match parse_production_emitted_identity_optional(node: edge.target) {
     Present { value: _ } => true
@@ -340,23 +318,6 @@ type NamespaceGraftDeclPartition {
   residual_units: List<Node>
 }
 
-// One disposition per collected top-level unit. UnitDissolved is the import_decl
-// arm: its members are admitted upstream as Admission.imports
-// (v2.compiler.name_resolve admit_imports), so the graft body owes it nothing --
-// the same disposition ModuleRootEdgeDissolve gives the module header. Carried
-// as a residual it is a raw shell resolve walks as bare mentions, which refuses
-// every ingest whose closure does not contain the imported module's spine.
-// EVERY CONSUMER OF THE GRAFTED BODY WAS CHECKED FOR AN IMPORT READ, AND NONE HAS
-// ONE: the self-host emitter feeds emit_imports from v1.compiler.core module_imports
-// (the v1 module node's own params, the seed parse -- not this tree); the v2 closure
-// route (v2.compiler.self_host.closure_emission, which replaced the frozen
-// compiler_closure_emit and its dependency_lens edge fold) reads a member's imports from
-// the NormalizedTree.import_bindings carrier captured at normalize, never from this body; and
-// v2.compiler.translate's import shortcut fires only on an import_decl node it is
-// handed directly (the TypeScript import witnesses construct one), never on a node
-// found in a module body. Measured on origin/main with the same binary: the graft
-// body of a module with an import and a fn already carried no import_decl shell,
-// so this arm types a drop the flatten was already making.
 type NamespaceGraftUnitDisposition
   = UnitNamed { edge: Edge }
   | UnitResidual
@@ -389,24 +350,6 @@ fn namespace_graft_disposition_from_named_opt(named: Edge?) -> NamespaceGraftUni
   }
 }
 
-// NO type_decl UNIT REACHES THIS PARTITION. Body lowering runs before the graft and turns every
-// type_decl into its lowered declaration or a typed refusal (v2.compiler.body_lowering_fold
-// body_lower_type_decl, body_lower_eq_type_decl), so the arm that named a type_decl unit by reading its
-// parse shell -- locating dag_surface_type_alias_rhs, else the captured child -- had no remaining input
-// and is DELETED with its helpers (gunbc.recurring_failure_mode plain_type_alias_left_as_a_parse_shell_in_v2:
-// the shell representation's readers go with its producer). Measured before deletion: with the arm
-// answering UnitResidual, every claim in v2.test.claim.declaration_graft_assemble,
-// v2.test.claim.type_param_binder_frame and v2.test.claim.body_lowering.plain_type_decl_lowering held.
-// A type_decl shell that did arrive would fall to UnitResidual and be refused by normalize's retention
-// admission, never named from a shell.
-// AN `alias` DECLARATION DISSOLVES, AS AN IMPORT DOES. Its meaning is a binding row (binding name ->
-// target path), captured from the parse tree at normalize (v2.compiler.normalize
-// import_binding_capture) and bound by the symbol index fill at the declaring module's position,
-// so references resolve THROUGH it by unique-on-chain lookup (docs/plans/namespace-resolution-design.md
-// section 13). Grafting it as a member named by its binding made the name resolve to its own grafted
-// node instead of its target -- a silent wrong answer (gunbc.recurring_failure_mode
-// alias_declaration_binding_row_not_carried), refused as an interim by gunbc#13375 and carried by this arm; the discriminating control is v2.test.claim.parse.alias_decl_parse
-// alias_decl_fill_lexical_lookup_holds.
 fn namespace_graft_unit_disposition(unit: Node, id: Symbol) -> NamespaceGraftUnitDisposition {
   match id == ^dag_surface_import_decl {
     true => UnitDissolved
@@ -449,11 +392,6 @@ fn namespace_graft_partition_decl_units(units: List<Node>) -> NamespaceGraftDecl
   )
 }
 
-// Flatten keeps Named members that are not parse machinery: a lowered record
-// (`Conj { R: payload }`), a where-alias, an Atom -- the graft-shape fixture is
-// two Named atoms -- and a service prefix's marked NAMESPACE BODY, which carries the module-body
-// identity and so must be kept before the production-shell test, which reads any identity as parse
-// machinery and would drop it.
 fn namespace_graft_keep_flattened_member_edge(edge: Edge) -> Bool {
   match edge.label {
     StructuralLabel { label: _ } => false
@@ -461,6 +399,8 @@ fn namespace_graft_keep_flattened_member_edge(edge: Edge) -> Bool {
       if parse_tree_projection_edge(name: sym) {
         false
       } else if namespace_graft_node_is_module_body(node: edge.target) {
+        true
+      } else if service_payload_node_is_marked(node: edge.target) {
         true
       } else if namespace_graft_target_is_production_shell(edge: edge) {
         false
@@ -510,15 +450,6 @@ fn namespace_graft_flatten_minus_decl_names(from_decls: List<Edge>, flattened: L
   })
 }
 
-// The graft body and its loss verdict come out of ONE partition, and the loss is a
-// CONSERVATION check, never a shape predicate. Every dag_surface_top_level_item shell in
-// the working root reaches the body one of three ways: as a collected UNIT (then Named,
-// residual, or dissolved -- imports are Admission.imports' fact), or, when lowering has
-// already rehomed its content (a fn_decl becomes an Arrow, a where-alias a Named host),
-// as a FLATTENED member. So the only thing that can be lost is an item that became
-// neither: items_seen > units + flattened_kept. Emptiness is never the question: an
-// import-only module has one item, one unit, one dissolution and an empty body that
-// is its true body.
 type NamespaceGraftBody {
   edges: List<Edge>
   loss: Bool
@@ -562,27 +493,6 @@ fn namespace_graft_body_for_graft(root: Node) -> NamespaceGraftBody {
   }
 }
 
-// ===== THE LOST ITEM IS NAMED, NOT COUNTED =====
-// The conservation check above answers a BOOLEAN: items_seen > units + flattened. It refuses, and it
-// refuses LOUDLY (this module's whole reason for existing), but it refuses with a NUMBER. Two native
-// readings -- dag/gunbc/guarantee_stall
-// .native_route_graft_loss_refuses_the_resource_module_its_acquisitions_demand_stall, and the 2026-12-11
-// reading at c2e8084e1db that put declaration-provider-outcomes' stage 1 behind it -- both had to write
-// "UNATTRIBUTED": the driver can say WHICH MODULE died and that the graft body dissolved, and cannot say
-// WHICH TOP-LEVEL ITEM of that module became neither a unit nor a flattened member. Every repair
-// attempt so far therefore had to start by re-deriving that fact by hand, in seed, under the freeze.
-//
-// THIS IS ATTRIBUTION, NOT REPAIR. `loss` above is the same expression on the same operands as before:
-// no module is refused that was accepted, none accepted that was refused, and nothing is carried that
-// was not carried. What changes is only WHERE the refusal points when it fires: at the item it can name,
-// or -- when it cannot -- at exactly the module-level locus it has always used.
-//
-// FAIL CLOSED, AND SAY SO: naming the wrong item would be worse than naming none, because the next
-// reader would repair that item. A shell is named only when NO accounting reaches it. Accounting is the
-// two sums the loss compares, replayed per shell by the collectors' OWN stop rules (below), never by a
-// fresh guess about shape; the one surplus this cannot attribute -- an arithmetic surplus with every
-// shell accounted -- yields Absent and keeps the old locus. v2.test.claim.namespace_graft
-// .uncarried_item_attribution commits both directions of that pair.
 fn namespace_graft_is_top_level_item_shell(node: Node) -> Bool {
   match parse_production_emitted_identity_optional(node: node) {
     Present { value: id } => id == ^dag_surface_top_level_item
@@ -590,10 +500,6 @@ fn namespace_graft_is_top_level_item_shell(node: Node) -> Bool {
   }
 }
 
-// DISCOVERY MIRRORS THE COUNT EXACTLY -- same test, same descent into every child -- so the shells
-// enumerated here are the very nodes the count counted, and a surplus always has a shell standing behind
-// it. Discovery descends everywhere, INCLUDING below a collected unit: the count does, and a shell
-// buried inside a unit is precisely what the collectors never reach.
 fn namespace_graft_collect_top_level_item_shells(node: Node) -> List<Node> {
   let here = if namespace_graft_is_top_level_item_shell(node: node) {
     [node]
@@ -611,12 +517,6 @@ fn namespace_graft_node_list_has(candidates: List<Node>, candidate: Node) -> Boo
   })
 }
 
-// An edge is CONTRIBUTED only where the body collector actually ADDS it: metadata StructuralLabels are
-// dropped, projection labels and transparent spines are descended THROUGH (their content is accounted
-// by what they contain), and a preserved metadata subtree is dropped whole. Re-spelled from
-// namespace_graft_collect_body_edge rather than called, because this pass must also walk the edges the
-// body collector does not descend, to find shells below them. Kept-ness then reuses the producer's own
-// predicate and its own name dedup, so "the flatten kept it" means the flatten KEPT it.
 fn namespace_graft_edge_added_by_body_collector(edge: Edge) -> Bool {
   if namespace_graft_is_metadata_edge(e: edge) {
     false
@@ -669,13 +569,6 @@ fn namespace_graft_mark_carried(carried: List<Node>, ancestors: List<Node>) -> L
   })
 }
 
-// ACCOUNTING REPLAYS THE TWO SUMS, not the count. Where the count descends everywhere, this stops at a
-// collected unit exactly where namespace_graft_collect_unit_nodes_against and
-// namespace_graft_collect_body_edge_from_node stop -- which is the whole point: a shell that only ever
-// sat below a unit was never reached by either sum, and no amount of "it is in the tree" carries it.
-// A unit or a contributed edge carries EVERY enclosing shell, not just the innermost: when lowering
-// nests an item shell inside an item shell, one carried declaration stands for both, and naming the
-// outer one would be naming a thing whose content arrived.
 fn namespace_graft_account_descent(
   node: Node,
   unit_ids: List<Symbol>,
@@ -708,8 +601,6 @@ fn namespace_graft_account_descent(
   }
 }
 
-// The first shell nothing accounted for, in discovery order. `from_decls` is passed, not recomputed, so
-// the dedup this applies is the dedup the body was built with.
 fn namespace_graft_uncarried_item_witness(
   working: Node,
   unit_ids: List<Symbol>,
@@ -747,22 +638,6 @@ fn namespace_graft_is_graft_candidate(root: Node) -> Bool {
   }
 }
 
-// The empty-observation narrow made unwritable (operator ruling msg_d18a55de): a
-// collector that cannot express a module's declarations must not report "this module
-// has none". Flattening parse-projection / transparent-sequence spines into a
-// declaration's CHILDREN dropped type/data/import/fn shells (every child is itself
-// a projection), so a module whose declarations contribute no function body looked
-// identical to a LOST forest. Conj body edges must be uniquely Named (well_formed). Flattening
-// already produces that shape for a nonempty forest, so a nonempty flatten is kept as-is.
-// An empty flatten with surviving top-level-item alternatives reconstructs one Named forest
-// (the declared list introduction of those units, interiors kept). Empty flatten, no units,
-// and a leftover dag_surface_top_level_item is a genuine loss and still refuses.
-// A MARKER IS COUNTED BY ITS EMISSION, NEVER BY A BARE ATOM IDENTITY. A top-level item is a
-// production whose emitted identity (the atom under ^grammar_production_identity_node_projection,
-// read by v2.extdeps.languages.dag parse_production_emitted_identity_optional) is the marker. A bare
-// atom spelled the same way is authored text -- an identifier, or a caret symbol's name -- and
-// counting it inflated `loss` and refused a module whose declarations were all carried
-// (gunbc.recurring_failure_mode authored_lexeme_read_as_a_grammar_marker).
 fn namespace_graft_subtree_count_emitted(n: Node, sym: Symbol) -> Int {
   let here = match parse_production_emitted_identity_optional(node: n) {
     Present { value: id } => if id == sym { 1 } else { 0 }
@@ -773,22 +648,6 @@ fn namespace_graft_subtree_count_emitted(n: Node, sym: Symbol) -> Int {
   })
 }
 
-// The body carries its identity projection first (namespace_graft_module_body_identity):
-// the producer marks where the spine ends. See the reader note beside
-// namespace_graft_node_is_module_body in v2.extdeps.languages.dag.
-// THE SPINE IS THE AUTHORED MODULE HEADER RE-SHAPED, NOT NEW MATERIAL. The graft rewrites
-// `module a.b.c` plus the file's declarations into a containment spine, so every node it builds --
-// the body conj and each segment wrapper -- stands for text the author wrote at a real byte range
-// in a real file. Built with no occurrence, the whole module-level spine was unattributable, which
-// is what made a fatal anchored anywhere above a leaf report no file at all; every one of those
-// nodes now carries the occurrence of the module node it was grafted FROM. It is a carry, not an
-// invention: the source is the graft's own input, so nothing is searched for and nothing is guessed.
-//
-// THE TWO MARKER ATOMS DELIBERATELY STAY SYNTHETIC (namespace_graft_module_body_marker_node and
-// the dag_surface_module atom below). They are the producer's own marks saying where the spine ends
-// and what shape it is -- they stand for no authored text, so giving them the module's occurrence
-// would attribute a compiler-internal node to a span the author wrote, which is the plausible guess
-// gunbc.design_argument::fail_closed forbids rather than a preserved fact.
 fn namespace_graft_build_body_conj(edges: List<Edge>, source: Node) -> Node {
   namespace_graft_namespace_body_node(edges: edges, source: source)
 }
@@ -825,8 +684,6 @@ fn namespace_graft_atom_node(id: Symbol) -> Node {
   }
 }
 
-// Closes the image namespace_graft_wrap_module_shell_image builds: its returned node is the named root (v2.std.node
-// close_lowered_image).
 fn namespace_graft_wrap_module_shell(captured: Node, source: Node) -> Node {
   close_lowered_image(root: namespace_graft_wrap_module_shell_image(captured: captured, source: source))
 }
@@ -895,29 +752,6 @@ fn namespace_graft_dual_position_refused(root: Node) -> Bool {
   }
 }
 
-// TWO DECLARATIONS OF ONE NAME IN ONE MODULE ARE REFUSED HERE, AT THE SECOND ONE. The body is a Conj
-// keyed by declaration name, so a repeated name has no well-formed body: before this arm the graft
-// built the Conj anyway and normalize's recursive well_formed gate refused the whole module at its
-// root with no locus (gen-two census: two `data fixture_v3_tick_wire` in
-// test.claim.roadmap.roadmap_launch_deployment_observe_witness). A repeated name is also a gunbc.design_argument::single_authority fork --
-// the seed answers it last-write-wins, so the first declaration was dead. The repeat is found by the
-// keyed grouping below (namespace_graft_merge_namespace_bodies), and a group that does not merge refuses
-// at its second edge (namespace_graft_repeated_name_refusal), located at that member node, which carries
-// its declaration's occurrence.
-// SAME-NAMED NAMESPACE BODIES MERGE; ANY OTHER REPEATED NAME REFUSES (XL-2 service spine; ruling
-// 2026-10-01). Two services under one prefix (`shell.Find`, `shell.Env`) each lower to
-// `shell -> <namespace body>` (v2.extdeps.languages.dag namespace_graft_namespace_body_node); those two
-// bodies are one namespace, so their members are merged into one body -- recursively, so a deeper shared
-// prefix merges too. Only MARKED bodies merge: two same-named declarations, or a marked body and an
-// unmarked declaration, are a repeated name and refuse at the second, exactly as before; and a member
-// repeated inside a merged body (two `shell.Find`) refuses the same way. Merging grants no scope: a body
-// is a path segment, not a lexical frame (v2.compiler.resolve never opens one).
-// ONE KEYED PASS (gunbc.design_argument::how_to_work, bare minimum cost; review on #12949): edges are grouped by name in a Map
-// with their first-seen order, both accumulated by prepending and reversed once, so the pass is linear
-// in the body's edges and nothing re-scans or rebuilds an accumulator per edge. Each group is then
-// resolved once: a single edge is kept; a group whose edges are all marked namespace bodies merges into
-// one body over their members (recursively, for a deeper shared prefix); any other repeat refuses at its
-// second edge.
 type NamespaceGraftGroups {
   order: List<Symbol>,
   groups: Map<Symbol, List<Edge>>,
@@ -956,7 +790,6 @@ fn namespace_graft_group_step(acc: NamespaceGraftGroups, e: Edge) -> NamespaceGr
   }
 }
 
-// A group's edges in authored order.
 fn namespace_graft_group_of(groups: Map<Symbol, List<Edge>>, name: Symbol) -> List<Edge> {
   match map_lookup(groups, name) {
     Present { value: reversed } => list_reverse(xs: reversed)
@@ -981,8 +814,6 @@ fn namespace_graft_resolve_group(name: Symbol, first: Edge, rest: List<Edge>) ->
   }
 }
 
-// A repeated name that does not merge refuses at its second occurrence. Taking the edge as a declared
-// Edge keeps its field read typed wherever it was bound from (a list pattern binds its element generic).
 fn namespace_graft_repeated_name_refusal(second: Edge) -> Outcome<Edge> {
   outcome_rejected(Diagnostic {
     reason: ^namespace_graft_declaration_name_repeated,
@@ -995,9 +826,6 @@ fn namespace_graft_all_namespace_bodies(group: List<Edge>) -> Bool {
   fold(group, init: true, f: fn(acc, e) { acc && namespace_graft_node_is_module_body(node: e.target) })
 }
 
-// Every group member's body members, in order: each body's members prepended onto one accumulator
-// (namespace_graft_namespace_body_members_onto) and the whole reversed once, so building it is linear in
-// the total member count rather than copying the growing result per body.
 fn namespace_graft_group_members(group: List<Edge>) -> List<Edge> {
   list_reverse(xs: fold(group, init: Empty, f: fn(acc, e) {
     namespace_graft_namespace_body_members_onto(body: e.target, acc: acc)
@@ -1029,15 +857,6 @@ fn module_header_containment_graft(root: Node) -> Outcome<Node> {
           Cons { head: _, tail: _ } => {
             let graft_body = namespace_graft_body_for_graft(root: root)
             if graft_body.loss {
-              // A REFUSAL STANDS WHERE ITS SUBJECT LIVES. When the conservation surplus has a shell
-              // behind it, that shell -- not the module -- is the thing that was lost, so the refusal is
-              // located there and the carried chain (module_acquisition has preserved the member's own
-              // chain since gunbc#17385) prints the dropped item's identity projection and authored
-              // extent instead of a bare count. The module does not leave view: the acquisition carrier
-              // that lifts this refusal prints it ("module <qn> at <file key> did not front-end: ..."),
-              // and the reason symbol is unchanged, so every reader that greps for
-              // namespace_graft_body_dissolved_refused still finds it. When no shell can be named, the
-              // refusal keeps the module-level locus it has always carried.
               let refused_at = match graft_body.uncarried {
                 Present { value: item } => node_locus(node: item)
                 Absent => node_locus(node: root)
@@ -1064,14 +883,6 @@ fn namespace_graft_strip_provenance_marker(root: Node) -> Node {
   namespace_graft_unwrap_module_working_root(root: root)
 }
 
-// WHERE A GRAFTED MODULE'S BODY IS, read from the producer's own marks rather than from names. The
-// graft builds a spine of single-Named Conj wrappers and stamps the body Conj
-// (v2.extdeps.languages.dag namespace_graft_node_is_module_body). The spine is descended until a
-// step is not a spine segment, and descent never restarts. The admission reader
-// (v2.compiler.name_resolve admit_named_exports) takes wherever descent stops. The typed selection
-// (namespace_graft_module_body_optional) answers only when that stop IS the marked body, so a record
-// declaration that happens to share a path segment's name is never read as a module body. A header
-// or flat representation has no grafted body: Absent.
 fn namespace_graft_module_body_root(root: Node) -> Node {
   if namespace_graft_already_grafted(root: root) {
     namespace_graft_descend_spine(node: namespace_graft_strip_provenance_marker(root: root))
