@@ -4,11 +4,12 @@ import std.optional {Present,Absent}
 import std.measure {Micrometer,micrometer,micrometer_count}
 import std.euclidean_geometry {Axis3Y}
 import product.printed_chassis.assembly_geometry {Primitive,AssemblyPart,MechanicalInterface,Printed,Cassette,LayOnXZ,block,round,prism,rounded_rectangle,part,mechanical_interface,PrintedPuzzleTab,Proposed,fastener_adds_hardware}
-import product.printed_chassis.board_seat {SeatWindow,seat_posts,seat_windows,seat_post_height,seat_post_diameter,seat_nub_height,seat_nub_diameter}
+import product.printed_chassis.board_seat {SeatPost,SeatWindow,seat_posts,seat_windows,seat_post_height,seat_post_diameter,seat_post_pilot_depth}
+import product.printed_chassis.printed_screw_fit {m3_pilot_diameter,m3_screw_part}
 import product.printed_chassis.tray_panel_features {panel_seam_um,rail_foot_width_um,rail_foot_inset_um,rail_foot_height_um,rail_wall_width_um,rail_wall_offset_um,handle_center_from_edge_um,handle_depth_um,handle_support_center_from_edge_um,handle_support_depth_um,rear_socket_inset_um}
 import product.printed_chassis.cassette_layout {CassetteLayout,current_layout,TrayPrintProcess,a1_mini_tray_process,TrayPolicyReading,TrayPolicyKnown,TrayPolicyRecipeWithoutBrim,process_print_policy,TrayPrintPolicy,partition_layout,TrayPartition,TrayCell,TrayEdge,AcrossColumns,AcrossRows,TrayPartitionKnown,TrayPartitionInvalid,TrayPartitionNeedsOutline}
 import product.printed_chassis.bed_partition {single_piece_capacity}
-import product.printed_chassis.puzzle_join {JoinSize,JoinSmall,JoinMedium,JoinLarge,smaller_sizes,step_down,JoinCode,JoinLock,PlainSeat,SplitSnap,SteppedUndercut,join_dimensions,join_size_name,join_lock_name,DonorPressedDown,ReceiverLoweredOver,lock_insertion,join_protrusion,join_clearance,socket_radius,min_gap_pitches,SeamRun,RunAlongZ,RunAlongX,Connection,TabSpan,TabPlacement,TabsPlaced,TabsDoNotFit,TabsOnlyBesideAnOpening,place_pair,span_without,longest,tab_adds,socket_cuts,connections_exclude}
+import product.printed_chassis.puzzle_join {JoinSize,JoinSmall,JoinMedium,JoinLarge,smaller_sizes,step_down,JoinCode,JoinLock,PlainSeat,SteppedUndercut,join_dimensions,join_size_name,join_lock_name,DonorPressedDown,ReceiverLoweredOver,lock_insertion,join_protrusion,join_clearance,socket_radius,min_gap_pitches,SeamRun,RunAlongZ,RunAlongX,Connection,TabSpan,TabPlacement,TabsPlaced,TabsDoNotFit,TabsOnlyBesideAnOpening,place_pair,span_without,longest,tab_adds,socket_cuts,connections_exclude}
 
 // THE CASSETTE TRAY, REALIZED FROM THE DERIVED PARTITION (roadmap printed-tray-realized-from-derived-partition;
 // gunbc-private docs/plans/2026-11-21-join-standard-brief.md). r08 listed four panels P1-P4 by hand and held each
@@ -18,12 +19,14 @@ import product.printed_chassis.puzzle_join {JoinSize,JoinSmall,JoinMedium,JoinLa
 // printer large enough for the whole tray yields one body and no connection; a smaller one yields the derived
 // split. Nothing here names a printer: the process is an argument.
 
-// The tray's connections use this size, except a seam the generator steps down (place_connections below). Its lock is a trial, one per connection in partition-edge order and
-// cycling past the end (operator, 2026-12-12: "one of each on different seams so i can try them"); swapping a
-// trial is editing this row. On the A1 mini the Altra's tray has four connections, in edge order P1-P2 (rear),
-// P1-P3 (left), P2-P4 (right), P3-P4 (front).
+// The tray's connections use this size, except a seam the generator steps down (place_connections below). The
+// locks are one per connection in partition-edge order, cycling past the end. r09 put one of each style on the
+// Altra's four seams as a trial (operator, 2026-12-12); the split snap would not seat and the stepped undercut
+// did (product.printed_chassis.fit_observations cassette_r09_print), so r10 locks every seam with the stepped
+// undercut (operator, 2026-12-15, #gunbc.design_ruling::the_board_is_screwed_to_its_posts_2026_12_15). On the
+// A1 mini the connections are, in edge order, P1-P2 (rear), P1-P3 (left), P2-P4 (right), P3-P4 (front).
 data tray_join_size:JoinSize = JoinMedium
-data tray_lock_trial:List<JoinLock> = [PlainSeat,SplitSnap,SteppedUndercut,PlainSeat]
+data tray_lock_trial:List<JoinLock> = [SteppedUndercut]
 
 fn um(m:Micrometer) -> Int {micrometer_count(m: m) as Int}
 fn larger(a:Int,b:Int) -> Int {if a>b {a} else {b}}
@@ -175,13 +178,26 @@ fn rail_features(pc:TrayPiece,p:TrayPartition) -> List<Primitive> {
  let sides=concat(if pc.column==0 {[0-1]} else {[]},if pc.column+1==p.columns {[1]} else {[]})
  flat_map(sides,sx=>[block(w:um(m: rail_foot_width_um),h:foot,d:d,x:sx*(w/2-um(m: rail_foot_inset_um)),y:0-foot/2,z:0),block(w:um(m: rail_wall_width_um),h:12000,d:d,x:sx*(w/2+um(m: rail_wall_offset_um)),y:4000,z:0)])
 }
-fn post_features(pc:TrayPiece,cx:Int,cz:Int) -> List<Primitive> {
- let n=um(m: seat_nub_height)
+fn piece_posts(pc:TrayPiece,posts:List<SeatPost>) -> List<SeatPost> {filter(posts,q=>q.x>pc.x_lo && q.x<pc.x_hi && q.z>pc.z_lo && q.z<pc.z_hi)}
+fn post_features(posts:List<SeatPost>,cx:Int,cz:Int) -> List<Primitive> {
  let base=plate_top_y()
  let top=seat_plane_y()
- flat_map(filter(seat_posts(),q=>q.x>pc.x_lo && q.x<pc.x_hi && q.z>pc.z_lo && q.z<pc.z_hi),q=>[
-  round(diameter:um(m: seat_post_diameter),length:top-base,axis:Axis3Y,x:q.x-cx,y:(base+top)/2,z:q.z-cz),
-  round(diameter:um(m: seat_nub_diameter),length:n,axis:Axis3Y,x:q.x-cx,y:top+n/2,z:q.z-cz)])
+ map(posts,q=>round(diameter:um(m: seat_post_diameter),length:top-base,axis:Axis3Y,x:q.x-cx,y:(base+top)/2,z:q.z-cz))
+}
+// The pilot an M3 screw through the board's hole cuts its thread into, down the post's axis from its top.
+fn post_pilots(posts:List<SeatPost>,cx:Int,cz:Int) -> List<Primitive> {
+ let top=seat_plane_y()
+ let depth=um(m: seat_post_pilot_depth)
+ map(posts,q=>round(diameter:m3_pilot_diameter(),length:depth+1000,axis:Axis3Y,x:q.x-cx,y:top-depth/2+500,z:q.z-cz))
+}
+// THE BOARD'S SCREWS: one M3 x 8 down through each of the board's holes into its post's pilot. The board's
+// thickness is unmeasured (asrock_altrad8ud_open_mounting_unknowns); the screw is drawn through the nominal
+// 1.6 mm of a PCB, and the pilot's depth leaves room for a thicker board or a longer screw.
+data board_screw_length:Micrometer = micrometer(count: 8000)
+data board_nominal_thickness:Micrometer = micrometer(count: 1600)
+fn board_screws(posts:List<SeatPost>) -> List<AssemblyPart> {
+ let t=um(m: board_nominal_thickness)
+ map(enumerate(posts),e=>m3_screw_part(id:concat("BOARD-M3-",to_string(e.first+1)),x:e.second.x,z:e.second.z,head_y:seat_plane_y()+t,dir:0-1,through:t,engage:um(m: board_screw_length)-t,note:"Holds the board to its post: down through the board's hole into the post's pilot, cutting its own thread."))
 }
 // A vent slot is a stadium along Z: its centreline runs lo..hi at tray x `x`, radius r, split around each post
 // and the socket window's keep-out (unchanged from r08, per piece: four columns, 28 mm in from the piece's sides).
@@ -225,7 +241,8 @@ fn dock_features(pc:TrayPiece,l:CassetteLayout,cx:Int,cz:Int) -> List<Primitive>
 fn window_features(pc:TrayPiece,cx:Int,cz:Int) -> List<Primitive> {
  map(filter(seat_windows(),w=>w.x0<pc.x_hi && w.x1>pc.x_lo && w.z0<pc.z_hi && w.z1>pc.z_lo),w=>prism(outline:rounded_rectangle(u_lo:w.x0-cx,u_hi:w.x1-cx,v_lo:w.z0-cz,v_hi:w.z1-cz,r_bottom_left:0,r_bottom_right:5000,r_top_right:5000,r_top_left:0),axis:Axis3Y,length:50000,x:0,y:0,z:0))
 }
-fn piece_part(pc:TrayPiece,p:TrayPartition,l:CassetteLayout,cs:List<Connection>) -> AssemblyPart {
+fn piece_part(pc:TrayPiece,p:TrayPartition,l:CassetteLayout,cs:List<Connection>,seat:List<SeatPost>) -> AssemblyPart {
+ let posts=piece_posts(pc:pc,posts:seat)
  let cx=(pc.x_lo+pc.x_hi)/2
  let cz=(pc.z_lo+pc.z_hi)/2
  let donated=filter(cs,c=>c.donor==pc.id)
@@ -235,17 +252,36 @@ fn piece_part(pc:TrayPiece,p:TrayPartition,l:CassetteLayout,cs:List<Connection>)
  let sockets=flat_map(received,c=>socket_cuts(c:c,y_lo:plate_bottom_y(),y_hi:plate_top_y(),cx:cx,cz:cz))
  let joins=join(map(concat(donated,received),c=>join([c.id," (",join_size_name(size:c.size),", ",join_lock_name(lock:c.lock),")"],"")),", ")
  part(id:pc.id,name:concat("Tray piece ",pc.id),kind:Printed,scope:Cassette,
-  adds:concat([plate],concat(rail_features(pc:pc,p:p),concat(handle_features(pc:pc,p:p,l:l,cx:cx,cz:cz),concat(post_features(pc:pc,cx:cx,cz:cz),tabs)))),
-  cuts:concat(sockets,concat(vent_features(pc:pc,cx:cx,cz:cz),concat(dock_features(pc:pc,l:l,cx:cx,cz:cz),window_features(pc:pc,cx:cx,cz:cz)))),
+  adds:concat([plate],concat(rail_features(pc:pc,p:p),concat(handle_features(pc:pc,p:p,l:l,cx:cx,cz:cz),concat(post_features(posts:posts,cx:cx,cz:cz),tabs)))),
+  cuts:concat(sockets,concat(post_pilots(posts:posts,cx:cx,cz:cz),concat(vent_features(pc:pc,cx:cx,cz:cz),concat(dock_features(pc:pc,l:l,cx:cx,cz:cz),window_features(pc:pc,cx:cx,cz:cz))))),
   x:cx,y:0,z:cz,ex:sign(v:cx)*65000,ey:12000,ez:sign(v:cz)*55000,plane:LayOnXZ,
-  notes:concat("Generated from the derived partition: one body per bed cell, printed flat without support. Board posts with locating nubs at the confirmed holes; the CPU socket backplate stands over an open window. Joins, printed puzzle tabs with no hardware: ",if joins=="" {"none, the whole tray is one body."} else {concat(joins,". The lock styles are a trial; tab size and clearance are proposals for the coupon to settle.")}))
+  notes:concat("Generated from the derived partition: one body per bed cell, printed flat without support. Board posts at the confirmed holes, each with a pilot an M3 screw cuts its thread into; the CPU socket backplate stands over an open window. Joins, printed puzzle tabs with no hardware: ",if joins=="" {"none, the whole tray is one body."} else {concat(joins,". Tab size and clearance are proposals.")}))
 }
-// THE ASSEMBLY STEP FOR ONE CONNECTION, from its lock's supported insertion motion (puzzle_join lock_insertion).
-fn connection_step(c:Connection) -> String {
+// HOW ONE CONNECTION IS MADE, from its lock's supported insertion motion (puzzle_join lock_insertion): the
+// piece that moves and what it does to the piece already in place.
+fn connection_mover(c:Connection) -> String {match lock_insertion(lock:c.lock) {DonorPressedDown=>c.donor ReceiverLoweredOver=>c.receiver}}
+fn connection_motion(c:Connection) -> String {
  match lock_insertion(lock:c.lock) {
-  DonorPressedDown=>join(["Join ",c.donor," and ",c.receiver," (",join_lock_name(lock:c.lock),"): press the ",to_string(count(c.tabs))," tabs on ",c.donor," straight down into the sockets in ",c.receiver,"."],"")
-  ReceiverLoweredOver=>join(["Join ",c.donor," and ",c.receiver," (",join_lock_name(lock:c.lock),"): place ",c.donor," first, then lower ",c.receiver," over its ",to_string(count(c.tabs))," tabs. The heads are wider below, so they cannot be pressed down into ",c.receiver,"'s sockets."],"")
+  DonorPressedDown=>join(["press its ",to_string(count(c.tabs))," tabs straight down into the sockets in ",c.receiver," (",c.id,", ",join_lock_name(lock:c.lock),")"],"")
+  ReceiverLoweredOver=>join(["lower it over the ",to_string(count(c.tabs))," tabs on ",c.donor," (",c.id,", ",join_lock_name(lock:c.lock),"; the heads are wider below, so they cannot be pressed down into its sockets)"],"")
  }
+}
+fn connection_step(c:Connection) -> String {join(["Join ",c.donor," and ",c.receiver,": with ",if connection_mover(c:c)==c.donor {c.receiver} else {c.donor}," in place, ",connection_motion(c:c),"."],"")}
+// THE TRAY'S PLACEMENT STEPS: one per piece that moves, making every connection that piece closes in the one
+// motion that seats it. A piece lowered over two placed pieces is lowered once over both (review of
+// gunbc#18089: r10's P4 closes P2-P4 and P3-P4 together and cannot be lowered twice). A piece no connection
+// moves is laid down first. Pieces are taken in the order their first connection appears in partition-edge
+// order, which places every piece before the pieces that move onto it on the A1 mini's 2 x 2 split; this is
+// not a general assembly-order search.
+fn first_appearances(ids:List<String>) -> List<String> {fold(ids,init:[],f:fn(acc,x){if any(acc,y=>y==x) {acc} else {concat(acc,[x])}})}
+fn tray_placement_steps(cs:List<Connection>) -> List<String> {
+ let movers=first_appearances(ids:map(cs,c=>connection_mover(c:c)))
+ let bases=filter(first_appearances(ids:flat_map(cs,c=>[c.donor,c.receiver])),x=>!any(movers,m=>m==x))
+ concat(map(bases,b=>join(["Lay ",b," flat; the pieces below are placed onto it."],"")),
+  map(movers,m=>{
+   let mine=filter(cs,c=>connection_mover(c:c)==m)
+   join(["Place ",m,": ",if count(mine)>1 {"in one motion, "} else {""},join(map(mine,c=>connection_motion(c:c)),", and "),"."],"")
+  }))
 }
 fn connection_interface(c:Connection) -> MechanicalInterface {
  mechanical_interface(id:c.id,members:[c.donor,c.receiver],fastener:PrintedPuzzleTab,quantity:count(c.tabs),status:Proposed,
@@ -262,12 +298,13 @@ type SeamSeparation {connection:String,tray_span:Int,single_piece_capacity:Int}
 // wider search. No search here yet produces the other three.
 type MinimumScope = FeasibleOnly | BestFound | MinimumWithinAxisAlignedFamily | MinimumAgainstProvedLowerBound
 type TrayReport {printer:NonEmptyStr,pieces:Int,connections:Int,tabs:Int,loose_pieces:Int,distinct_designs:Int,added_hardware:Int,separations:List<SeamSeparation>,scope:MinimumScope}
-// Pieces counts every body; a loose piece is one that is not a cell of the tray (a key or a pin), so supplying
+// Pieces counts every printed body (the board's screws are purchased hardware); a loose piece is one that is not a cell of the tray (a key or a pin), so supplying
 // one raises both. Each cell's piece carries tabs and sockets at its own connections' codes, which exclude each
 // other, so no two cells are one design.
 fn tray_report(printer:NonEmptyStr,cells:Int,parts:List<AssemblyPart>,interfaces:List<MechanicalInterface>,separations:List<SeamSeparation>) -> TrayReport {
- TrayReport {printer:printer,pieces:count(parts),connections:count(interfaces),tabs:fold(interfaces,init:0,f:fn(acc,i){acc+(if fastener_adds_hardware(f:i.fastener) {0} else {i.quantity})}),
-  loose_pieces:count(parts)-cells,distinct_designs:count(parts),
+ let printed=filter(parts,q=>match q.kind {Printed=>true _=>false})
+ TrayReport {printer:printer,pieces:count(printed),connections:count(interfaces),tabs:fold(interfaces,init:0,f:fn(acc,i){acc+(if fastener_adds_hardware(f:i.fastener) {0} else {i.quantity})}),
+  loose_pieces:count(printed)-cells,distinct_designs:count(printed),
   added_hardware:fold(interfaces,init:0,f:fn(acc,i){acc+(if fastener_adds_hardware(f:i.fastener) {i.quantity} else {0})}),separations:separations,scope:MinimumWithinAxisAlignedFamily}
 }
 fn separation(c:Connection,l:CassetteLayout,policy:TrayPrintPolicy) -> SeamSeparation {
@@ -292,7 +329,8 @@ fn tray_realization_for(process:TrayPrintProcess,layout:CassetteLayout,size:Join
     if count(unfit)>0 {return TrayRefused {reason:concat("A tray connection cannot hold its code: ",join(unfit,"; "))}}
     if !connections_exclude(cs:cs) {return TrayRefused {reason:"A tray connection's tabs engage another connection's sockets or openings"}}
     let pieces=map(p.cells,c=>tray_piece(p:p,c:c,l:layout))
-    let parts=map(pieces,pc=>piece_part(pc:pc,p:p,l:layout,cs:cs))
+    let seat=seat_posts()
+    let parts=concat(map(pieces,pc=>piece_part(pc:pc,p:p,l:layout,cs:cs,seat:seat)),board_screws(posts:seat))
     let interfaces=map(cs,c=>connection_interface(c:c))
     TrayRealized {parts:parts,connections:cs,interfaces:interfaces,dock_holders:map(filter(pieces,pc=>count(dock_xs(pc:pc,l:layout))>0),pc=>pc.id),report:tray_report(printer:process.printer,cells:count(p.cells),parts:parts,interfaces:interfaces,separations:map(cs,c=>separation(c:c,l:layout,policy:policy)))}
    }
@@ -303,5 +341,5 @@ fn tray_realization_for(process:TrayPrintProcess,layout:CassetteLayout,size:Join
 fn tray_realization() -> TrayRealization {tray_realization_for(process:a1_mini_tray_process,layout:current_layout(),size:tray_join_size,trial:tray_lock_trial)}
 fn tray_parts() -> List<AssemblyPart> {match tray_realization() {TrayRealized {parts:p,connections:_,interfaces:_,dock_holders:_,report:_}=>p TrayRefused {reason:_}=>[]}}
 fn tray_interfaces() -> List<MechanicalInterface> {match tray_realization() {TrayRealized {parts:_,connections:_,interfaces:i,dock_holders:_,report:_}=>i TrayRefused {reason:_}=>[]}}
-fn tray_piece_ids() -> List<String> {map(tray_parts(),p=>p.id)}
+fn tray_piece_ids() -> List<String> {map(filter(tray_parts(),p=>match p.kind {Printed=>true _=>false}),p=>p.id)}
 fn tray_dock_holders() -> List<String> {match tray_realization() {TrayRealized {parts:_,connections:_,interfaces:_,dock_holders:d,report:_}=>d TrayRefused {reason:_}=>[]}}

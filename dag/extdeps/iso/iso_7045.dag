@@ -1,0 +1,56 @@
+module extdeps.iso.iso_7045
+
+import std.types { NonEmptyStr, Bool }
+import std.measure { Micrometer, micrometer, micrometer_count }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
+import extdeps.uri { Uri, Https }
+import extdeps.climbing_holds.types { FastenerThread }
+import extdeps.iso.iso_273 { StandardTextProvenance, RelayedFromStandardText, m3_thread }
+
+// ISO 7045 -- PAN HEAD SCREWS WITH TYPE H OR TYPE Z CROSS RECESS. The head's largest diameter and height are
+// what a printed counterbore must clear for the head to sit at or below a face.
+data iso_7045_authority: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "www.iso.org/standard/57372.html"
+  }
+}
+
+data iso_7045_model_scope: ExternalModelScope = ExternalModelScope {
+  subject: ExternalSubjectRef {
+    declaration: DeclarationRef {
+      module_path: "extdeps.iso.iso_7045",
+      decl_name: "IsoPanHeadRow",
+      field: WholeDeclaration
+    }
+  },
+  first_citation: iso_7045_authority,
+  further_citations: []
+}
+
+data iso_7045_edition: NonEmptyStr = "ISO 7045:2011"
+
+// The head's maximum diameter (dk max), its height (k max and k min), and how deep a Type H cross recess may
+// go into it (m penetration max). The recess is cut into the head, so it is shallower than the head is tall.
+type IsoPanHeadRow {
+  thread: FastenerThread
+  head_diameter_max: Micrometer
+  head_height_max: Micrometer
+  head_height_min: Micrometer
+  recess_h_penetration_max: Micrometer
+  provenance: StandardTextProvenance
+}
+// A row is consistent with the head it describes when its minimum height does not exceed its maximum and the
+// recess's deepest penetration stays inside the shortest head. A recess depth read as the head height fails it.
+fn iso_7045_row_closes(r: IsoPanHeadRow) -> Bool {
+  micrometer_count(m: r.head_height_min) <= micrometer_count(m: r.head_height_max)
+  && micrometer_count(m: r.recess_h_penetration_max) < micrometer_count(m: r.head_height_min)
+}
+
+data iso_7045_relay: StandardTextProvenance = RelayedFromStandardText {
+  relay: "relayed from ISO 7045:2011 Table 1 as read by the reviewing session of gunbc#18089 (M3: dk max 5.6 mm, k max 2.4 mm, k min 2.26 mm, Type H recess penetration m max 1.8 mm); no archived copy of the standard is held in this repository, so this row is not a transcription",
+}
+
+data iso_7045_m3: IsoPanHeadRow = IsoPanHeadRow { thread: m3_thread, head_diameter_max: micrometer(count: 5600), head_height_max: micrometer(count: 2400), head_height_min: micrometer(count: 2260), recess_h_penetration_max: micrometer(count: 1800), provenance: iso_7045_relay }
+

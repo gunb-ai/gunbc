@@ -80,8 +80,8 @@ fn cassette_root_selection(root: PrintedAssemblyRoot, seat: BoardSeat) -> Printa
     BoardSeatRefused { cause: c } => PrintableAssemblyRefused { reason: concat("The board seat refused, so the cassette panels would carry no posts and no socket window: ", c as String) }
     BoardSeatReady { posts: _, window: _ } => match root {
       ResidentialCassette => match residential_assembly() {
-        ResidentialAssemblyReady { parts: parts, joints: joints, pitch: _, cooling: _ } =>
-          PrintableAssemblyReady { assembly: cassette_printable(root: root, parts: parts, joints: joints, keepouts: map(rear_socket_bolt_clearances(), p => p.id)) }
+        ResidentialAssemblyReady { parts: parts, joints: joints, connections: cs, pitch: _, cooling: _ } =>
+          PrintableAssemblyReady { assembly: cassette_printable(root: root, parts: parts, joints: joints, connections: cs, keepouts: map(rear_socket_bolt_clearances(), p => p.id)) }
         ResidentialAssemblyRefused { reason: r } => PrintableAssemblyRefused { reason: r }
       }
       CassetteRackReview => rack_review_selection_for(seat: seat)
