@@ -119,7 +119,7 @@ fn callable_candidate_labels(candidates: List<CallableCandidate>) -> List<String
 }
 
 type FuncSigLookup
-  = FuncSigResolved { sig: ResolvedFuncSig, declared: DeclaredCallableIdentity }
+  = FuncSigResolved { sig: ResolvedFuncSig, declared: DeclaredCallableIdentity, selected_declaration: Node? }
   | FuncSigUnresolved
   | FuncSigAmbiguous { candidates: List<CallableCandidate> }
 
@@ -178,7 +178,7 @@ type DerivedCalleeSig
 
 fn func_sig_for_derivation(lookup: FuncSigLookup) -> DerivedCalleeSig {
   match lookup {
-    FuncSigResolved { sig: sig, declared: _ } => DerivedFromSig { sig: sig }
+    FuncSigResolved { sig: sig, declared: _, selected_declaration: _ } => DerivedFromSig { sig: sig }
     FuncSigUnresolved => NoDerivableSig { reason: DerivationSigUnresolved }
     FuncSigAmbiguous { candidates: cands } =>
       NoDerivableSig { reason: DerivationSigAmbiguous { candidates: cands } }
@@ -212,7 +212,7 @@ fn decide_callable_candidates(candidates: List<CallableCandidate>) -> FuncSigLoo
       match candidates |> first {
         Present { value: only } =>
           match only.identity {
-            DeclaredCallable { identity: identity } => FuncSigResolved { sig: only.sig, declared: identity }
+            DeclaredCallable { identity: identity } => FuncSigResolved { sig: only.sig, declared: identity, selected_declaration: none }
             BuiltinCallable { primitive_name: _ } => FuncSigUnresolved
           }
         Absent => FuncSigUnresolved
@@ -264,7 +264,7 @@ fn lookup_resolved_sig_with_telemetry(env: ResolvedFuncEnv, name: String) -> Res
 fn lookup_resolved_sig(env: ResolvedFuncEnv, name: String) -> FuncSigLookup {
   match map_get(env.local, name) {
     Present { value: sig } =>
-      FuncSigResolved { sig: sig, declared: DeclaredCallableIdentity { owner_module_path: env.name, decl_name: name } }
+      FuncSigResolved { sig: sig, declared: DeclaredCallableIdentity { owner_module_path: env.name, decl_name: name }, selected_declaration: none }
     Absent =>
       if name_resolution_policy_is_namespace_only() {
         lookup_resolved_sig_unique_across_parents(env: env, name: name)
@@ -287,7 +287,8 @@ fn lookup_resolved_sig(env: ResolvedFuncEnv, name: String) -> FuncSigLookup {
           Present { value: found } =>
             FuncSigResolved {
               sig: found.sig,
-              declared: DeclaredCallableIdentity { owner_module_path: found.owner_module_path, decl_name: name }
+              declared: DeclaredCallableIdentity { owner_module_path: found.owner_module_path, decl_name: name },
+              selected_declaration: none
             }
           Absent => FuncSigUnresolved
         }

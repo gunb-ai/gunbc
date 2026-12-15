@@ -290,7 +290,7 @@ fn callable_lookup_over_candidates(
 ) -> FuncSigLookup {
   match map_get(func_env.local, name) {
     Present { value: sig } =>
-      FuncSigResolved { sig: sig, declared: DeclaredCallableIdentity { owner_module_path: func_env.name, decl_name: qualified_last_segment(name: name) } }
+      FuncSigResolved { sig: sig, declared: DeclaredCallableIdentity { owner_module_path: func_env.name, decl_name: qualified_last_segment(name: name) }, selected_declaration: none }
     Absent =>
       let declared = parent_closure_callable_candidates(env: func_env, name: name)
       let builtin_admissible = match author_named_visibility(type_env: type_env, name: name) {
@@ -305,7 +305,7 @@ fn callable_lookup_over_candidates(
       }
       let admissible = concat(declared, builtin_admissible)
       match decide_callable_candidates(candidates: admissible) {
-        FuncSigResolved { sig: sig, declared: declared } => FuncSigResolved { sig: sig, declared: declared }
+        FuncSigResolved { sig: sig, declared: declared, selected_declaration: sel } => FuncSigResolved { sig: sig, declared: declared, selected_declaration: sel }
         FuncSigAmbiguous { candidates: cands } => FuncSigAmbiguous { candidates: cands }
         FuncSigUnresolved =>
           if census_fallback_skips_non_declaration_binding(name: name) {
@@ -329,7 +329,7 @@ fn lookup_func_sig(func_env: ResolvedFuncEnv, type_env: TypeEnv, name: String) -
       callable_lookup_over_candidates(func_env: func_env, type_env: type_env, name: name)
     } else {
       match lookup_resolved_sig(env: func_env, name: name) {
-        FuncSigResolved { sig: sig, declared: declared } => FuncSigResolved { sig: sig, declared: declared }
+        FuncSigResolved { sig: sig, declared: declared, selected_declaration: sel } => FuncSigResolved { sig: sig, declared: declared, selected_declaration: sel }
         FuncSigAmbiguous { candidates: cands } => FuncSigAmbiguous { candidates: cands }
         FuncSigUnresolved =>
           if census_fallback_skips_non_declaration_binding(name: name) {
@@ -394,18 +394,19 @@ fn func_env_declared_func_sig(func_env: ResolvedFuncEnv, type_env: TypeEnv, name
             declared: DeclaredCallableIdentity {
               owner_module_path: func_env.name,
               decl_name: qualified_last_segment(name: name)
-            }
+            },
+            selected_declaration: none
           }
         Absent =>
           match decide_callable_candidates(candidates: parent_closure_callable_candidates(env: func_env, name: name)) {
-            FuncSigResolved { sig: sig, declared: declared } => FuncSigResolved { sig: sig, declared: declared }
+            FuncSigResolved { sig: sig, declared: declared, selected_declaration: sel } => FuncSigResolved { sig: sig, declared: declared, selected_declaration: sel }
             FuncSigAmbiguous { candidates: cands } => FuncSigAmbiguous { candidates: cands }
             FuncSigUnresolved => FuncSigUnresolved
           }
       }
     } else {
       match lookup_resolved_sig(env: func_env, name: name) {
-        FuncSigResolved { sig: sig, declared: declared } => FuncSigResolved { sig: sig, declared: declared }
+        FuncSigResolved { sig: sig, declared: declared, selected_declaration: sel } => FuncSigResolved { sig: sig, declared: declared, selected_declaration: sel }
         FuncSigAmbiguous { candidates: cands } => FuncSigAmbiguous { candidates: cands }
         FuncSigUnresolved => FuncSigUnresolved
       }
@@ -641,7 +642,7 @@ fn func_sig_from_global_bare(type_env: TypeEnv, name: String) -> FuncSigLookup {
             inferred: raw_return,
             output_provenance: [],
             variant_provenance: empty_map()
-          }, declared: DeclaredCallableIdentity { owner_module_path: bd.owner_module_path, decl_name: qualified_last_segment(name: name) } }
+          }, declared: DeclaredCallableIdentity { owner_module_path: bd.owner_module_path, decl_name: qualified_last_segment(name: name) }, selected_declaration: Present { value: node } }
         } else {
           let qualified_return = qualify_borrowed_type_names(n: raw_return, owner_module_path: bd.owner_module_path, env: type_env, excluded: excluded, keep_existing_occurrence: false)
           FuncSigResolved { sig: ResolvedFuncSig {
@@ -651,7 +652,7 @@ fn func_sig_from_global_bare(type_env: TypeEnv, name: String) -> FuncSigLookup {
             inferred: qualified_return,
             output_provenance: [],
             variant_provenance: empty_map()
-          }, declared: DeclaredCallableIdentity { owner_module_path: bd.owner_module_path, decl_name: qualified_last_segment(name: name) } }
+          }, declared: DeclaredCallableIdentity { owner_module_path: bd.owner_module_path, decl_name: qualified_last_segment(name: name) }, selected_declaration: Present { value: node } }
         }
       }
     BorrowedCensusDeclAmbiguous { candidates: cands } =>

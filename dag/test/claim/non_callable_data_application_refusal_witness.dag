@@ -16,6 +16,10 @@ data subject_home: String = "module ncfx_home\n\ndata data_name: List<String> = 
 
 data reader_bare: String = "module ncfx_bare\n\nimport ncfx_home { data_name }\n\nfn bare_list_data() -> List<String> {\n  data_name()\n}\n"
 
+data reader_local_shadow_noncallable: String = "module ncfx_lsnc\n\nfn shadowed_list_data(data_name: List<String>) -> Bool {\n  data_name()\n}\n"
+
+data reader_local_shadow_callable: String = "module ncfx_lsc\n\nfn shadowed_fn_data(data_name: fn(String) -> Bool) -> Bool {\n  data_name(\"row\")\n}\n"
+
 data reader_nested: String = "module ncfx_nested\n\nimport ncfx_home { data_name }\n\nfn nested_any() -> Bool {\n  any(data_name(), p => p == \"row\")\n}\n"
 
 data reader_method_form: String = "module ncfx_method\n\nimport ncfx_home { data_list }\n\nfn method_selection() -> Bool {\n  data_list.any(x => x > 0)\n}\n"
@@ -125,11 +129,11 @@ test data a_nested_application_refuses_at_the_inner_application: CompileFixtureR
     selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_name", severity: severity_blocking()),
     cmp: cmp_eq(), k: 1, measure: measure_occurrences())
 
-test data the_enclosing_call_stays_out_of_the_blocking_census: CompileFixtureRow =
+test data the_enclosing_call_row_is_the_internal_error_function_not_found_row: CompileFixtureRow =
   row_count(
     fixture: run_reader(reader_path: "ncfx_nested.dag", reader: reader_nested),
-    selector: selector_located(diagnostic_class: "TypeMismatch", subject_name: "any", severity: severity_blocking()),
-    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+    selector: selector_located(diagnostic_class: "InternalError", subject_name: "function:any", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
 
 test data the_nested_blocking_census_is_the_inner_refusal_plus_main_enclosing_rows: CompileFixtureRow =
   row_count(
@@ -220,7 +224,19 @@ test data an_alias_typed_data_value_application_is_not_named_by_this_class: Comp
 test data a_caller_local_alias_application_is_not_named_by_this_class: CompileFixtureRow =
   row_count(
     fixture: run_reader(reader_path: "ncfx_aliasl.dag", reader: reader_alias_local),
-    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "h", severity: severity_blocking()),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "g", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+test data a_non_callable_local_shadowing_non_callable_module_data_refuses_at_the_local: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_lsnc.dag", reader: reader_local_shadow_noncallable),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_name", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+
+test data a_callable_local_shadowing_non_callable_module_data_is_not_named_by_this_class: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_lsc.dag", reader: reader_local_shadow_callable),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_name", severity: severity_blocking()),
     cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 
 test data a_genuine_nullary_under_a_shadowing_spelling_with_a_local_marker_is_admitted: CompileFixtureRow =
