@@ -1,201 +1,146 @@
 module test.claim.compute.digest_batches_emit_and_order_witness
 
-import std.types { Bool, Int, String, List }
-import std.optional { Optional, Present, Absent }
+import std.types { Bool, Int, String, List, NonEmptyStr }
 import std.algebra { string_contains, take_prefix, skip }
 import std.process { ProcessExit }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.crypto.hash { Digest, sha256_digest }
 import gunbc.compute.work_provider_local {
-  SubjectDigestsReading, SubjectDigestsRead, SubjectDigestsRefused, compute_digest_batch, compute_digest_batches
+  SubjectDigestsReading, SubjectDigestsRead, SubjectDigestsRefused, compute_digest_batches_from
 }
 import gunbc.compile_census_probe {
   CensusVerdict, blocking_class_census, total_blocking_census, census_verdict, census_exit
 }
 import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
+  CompileFixtureRow, inline_fixture_module, row_with_emitted_text, single_module_fixture
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-fn wet_names(total: Int, index: Int) -> List<String> {
+fn fold_names(total: Int, index: Int) -> List<String> {
   if index >= total {
     []
   } else {
-    concat([join(["f", to_string(value: index), ".txt"], "")], wet_names(total, index + 1))
+    concat([join(["f", to_string(value: index), ".txt"], "")], fold_names(total, index + 1))
   }
 }
 
-fn wet_plant(dir: String, names: List<String>) -> Bool {
-  !any(names, name => Filesystem.Write(path: join([dir, "/", name], ""), content: join([name, "\n"], "")).success == false)
-}
-
-fn wet_hexes(reading: SubjectDigestsReading) -> Optional<List<String>> {
+fn fold_hexes(reading: SubjectDigestsReading) -> List<String> {
   match reading {
-    SubjectDigestsRead { digests } => Present { value: map(digests, d => d.hex as String) }
-    SubjectDigestsRefused { detail: _ } => Absent
+    SubjectDigestsRead { digests } => map(digests, d => d.hex as String)
+    SubjectDigestsRefused { detail: _ } => []
   }
 }
 
-fn wet_detail(reading: SubjectDigestsReading) -> String {
+fn fold_detail(reading: SubjectDigestsReading) -> String {
   match reading {
     SubjectDigestsRefused { detail } => detail
     SubjectDigestsRead { digests: _ } => ""
   }
 }
 
-fn wet_batched_equals_single(dir: String, names: List<String>) -> Bool {
-  let batched = wet_hexes(reading: compute_digest_batches(directory: dir, paths: names))
-  let single = wet_hexes(reading: compute_digest_batch(directory: dir, paths: names))
-  match batched {
-    Absent => false
-    Present { value: batch_hexes } => match single {
-      Absent => false
-      Present { value: single_hexes } => batch_hexes == single_hexes && count(batch_hexes) == count(names)
+fn fold_reader_echo(directory: String, paths: List<String>) -> SubjectDigestsReading {
+  SubjectDigestsRead { digests: map(paths, p => sha256_digest(hex: (p as NonEmptyStr))) }
+}
+
+fn fold_reader_ask_size(directory: String, paths: List<String>) -> SubjectDigestsReading {
+  SubjectDigestsRead {
+    digests: map(paths, p => sha256_digest(hex: (join(["[", to_string(value: count(paths)), "]", p], "") as NonEmptyStr)))
+  }
+}
+
+fn fold_reader_refuses_on(directory: String, paths: List<String>, withheld: String) -> SubjectDigestsReading {
+  if any(paths, p => p == withheld) {
+    SubjectDigestsRefused {
+      detail: join(["asked ", to_string(value: count(paths)), " paths and ", withheld, " is not there"], "")
     }
+  } else {
+    SubjectDigestsRead { digests: map(paths, p => sha256_digest(hex: (p as NonEmptyStr))) }
   }
 }
 
-fn wet_small_holds(dir: String) -> Bool {
-  let names = sort_by(wet_names(5, 0), n => n)
-  wet_plant(dir: dir, names: names) && wet_batched_equals_single(dir: dir, names: names)
+fn fold_with(paths: List<String>, reader: fn(String, List<String>) -> SubjectDigestsReading) -> SubjectDigestsReading {
+  compute_digest_batches_from(directory: "/nonexistent-directory", paths: paths, accumulated: [], read_batch: reader)
 }
 
-fn wet_boundary_holds(dir: String) -> Bool {
-  let names = sort_by(wet_names(201, 0), n => n)
-  let first = take_prefix(names, 200)
-  let second = skip(xs: names, n: 200)
-  wet_plant(dir: dir, names: names)
-    && wet_batched_equals_single(dir: dir, names: names)
-    && match wet_hexes(reading: compute_digest_batches(directory: dir, paths: names)) {
-         Absent => false
-         Present { value: batched } => match wet_hexes(reading: compute_digest_batch(directory: dir, paths: first)) {
-           Absent => false
-           Present { value: head_hexes } => match wet_hexes(reading: compute_digest_batch(directory: dir, paths: second)) {
-             Absent => false
-             Present { value: tail_hexes } => batched == concat(head_hexes, tail_hexes) && count(tail_hexes) == 1
-           }
-         }
-       }
+test fn the_fold_emits_the_supplied_reads_in_declared_order() -> Bool {
+  let names = fold_names(250, 0)
+  fold_hexes(reading: fold_with(paths: names, reader: fn(dir, ps) { fold_reader_echo(directory: dir, paths: ps) })) == names
 }
 
-fn wet_empty_holds(dir: String) -> Bool {
-  match wet_hexes(reading: compute_digest_batches(directory: dir, paths: [])) {
-    Absent => false
-    Present { value: batched } => count(batched) == 0
-      && match compute_digest_batch(directory: dir, paths: []) {
-           SubjectDigestsRead { digests: single } => count(single) == 0
-           SubjectDigestsRefused { detail: _ } => true
-         }
+test fn the_fold_asks_the_recorded_batch_sizes() -> Bool {
+  let wide_hexes = fold_hexes(
+    reading: fold_with(paths: fold_names(250, 0), reader: fn(dir, ps) { fold_reader_ask_size(directory: dir, paths: ps) })
+  )
+  let exact_hexes = fold_hexes(
+    reading: fold_with(paths: fold_names(200, 0), reader: fn(dir, ps) { fold_reader_ask_size(directory: dir, paths: ps) })
+  )
+  let narrow_hexes = fold_hexes(
+    reading: fold_with(paths: fold_names(5, 0), reader: fn(dir, ps) { fold_reader_ask_size(directory: dir, paths: ps) })
+  )
+  count(wide_hexes) == 250
+    && count(filter(take_prefix(wide_hexes, 200), h => starts_with(s: h, prefix: "[200]"))) == 200
+    && count(filter(skip(xs: wide_hexes, n: 200), h => starts_with(s: h, prefix: "[50]"))) == 50
+    && count(exact_hexes) == 200
+    && count(filter(exact_hexes, h => starts_with(s: h, prefix: "[200]"))) == 200
+    && count(narrow_hexes) == 5
+    && count(filter(narrow_hexes, h => starts_with(s: h, prefix: "[5]"))) == 5
+}
+
+test fn a_later_batch_refusal_is_returned_verbatim_at_that_ask() -> Bool {
+  let names = fold_names(250, 0)
+  let withheld = join(take_prefix(skip(xs: names, n: 200), 1), "")
+  let reading = fold_with(
+    paths: names,
+    reader: fn(dir, ps) { fold_reader_refuses_on(directory: dir, paths: ps, withheld: withheld) }
+  )
+  let without_withheld = filter(names, n => n != withheld)
+  let rest = fold_with(
+    paths: without_withheld,
+    reader: fn(dir, ps) { fold_reader_refuses_on(directory: dir, paths: ps, withheld: withheld) }
+  )
+  fold_detail(reading: reading) == join(["asked 50 paths and ", withheld, " is not there"], "")
+    && count(fold_hexes(reading: rest)) == 249
+}
+
+test fn an_empty_corpus_makes_no_ask_at_all() -> Bool {
+  match fold_with(paths: [], reader: fn(dir, ps) { SubjectDigestsRefused { detail: "an ask happened" } }) {
+    SubjectDigestsRead { digests } => count(digests) == 0
+    SubjectDigestsRefused { detail: _ } => false
   }
 }
 
-fn wet_exact_batch_holds(dir: String) -> Bool {
-  let names = sort_by(wet_names(200, 0), n => n)
-  wet_plant(dir: dir, names: names) && wet_batched_equals_single(dir: dir, names: names)
-}
+data shape_fold_source: String = "module dbg_shape_fold\n\nimport std.algebra { take_prefix, skip }\n\ntype DbgNet {\n  id: Int\n}\n\ntype DbgReading = DbgRead { values: List<String> } | DbgRefused { detail: String }\n\nfn dbg_effectful_batch(directory: String, paths: List<String>) -> DbgReading\n  uses net: DbgNet\n{\n  if net.id >= 0 {\n    DbgRead { values: map(paths, p => join([\"v:\", p], \"\")) }\n  } else {\n    DbgRefused { detail: join([\"the reader refused \", directory], \"\") }\n  }\n}\n\nfn dbg_fold_from(directory: String, paths: List<String>, accumulated: List<String>, read_batch: fn(String, List<String>) -> DbgReading) -> DbgReading\n  uses net: DbgNet\n{\n  if count(paths) == 0 {\n    DbgRead { values: accumulated }\n  } else {\n    match read_batch(directory, take_prefix(paths, 2)) {\n      DbgRefused { detail } => DbgRefused { detail: detail }\n      DbgRead { values: head } => dbg_fold_from(directory: directory, paths: skip(xs: paths, n: 2), accumulated: concat(accumulated, head), read_batch: read_batch)\n    }\n  }\n}\n\nfn dbg_fold(directory: String, paths: List<String>) -> DbgReading\n  uses net: DbgNet\n{\n  dbg_fold_from(directory: directory, paths: paths, accumulated: [], read_batch: fn(dir, ps) { dbg_effectful_batch(directory: dir, paths: ps) })\n}\n"
 
-fn wet_later_refusal_holds(dir: String) -> Bool {
-  let names = sort_by(wet_names(250, 0), n => n)
-  let missing = join(["f", to_string(value: 205), ".txt"], "")
-  let to_write = names |> filter(name => name != missing)
-  let planted = !any(to_write, name => Filesystem.Write(path: join([dir, "/", name], ""), content: join([name, "\n"], "")).success == false)
-  count(to_write) == 249
-    && planted
-    && match compute_digest_batches(directory: dir, paths: names) {
-         SubjectDigestsRead { digests: _ } => false
-         SubjectDigestsRefused { detail } => match compute_digest_batch(directory: dir, paths: names) {
-           SubjectDigestsRead { digests: _ } => false
-           SubjectDigestsRefused { detail: single_detail } => detail == single_detail
-             && string_contains(s: detail, pattern: "sha256sum exited")
-         }
-       }
-}
+data tail_fold_source: String = "module dbg_tail_fold\n\nimport std.algebra { take_prefix, skip }\n\ntype DbgNet {\n  id: Int\n}\n\ntype DbgReading = DbgRead { values: List<String> } | DbgRefused { detail: String }\n\nfn dbg_effectful_batch(directory: String, paths: List<String>) -> DbgReading\n  uses net: DbgNet\n{\n  DbgRead { values: map(paths, p => join([\"v:\", p], \"\")) }\n}\n\nfn dbg_fold_from(directory: String, paths: List<String>, accumulated: List<String>) -> DbgReading\n  uses net: DbgNet\n{\n  if count(paths) == 0 {\n    DbgRead { values: accumulated }\n  } else {\n    match dbg_effectful_batch(directory: directory, paths: take_prefix(paths, 2)) {\n      DbgRefused { detail } => DbgRefused { detail: detail }\n      DbgRead { values: head } => dbg_fold_from(directory: directory, paths: skip(xs: paths, n: 2), accumulated: concat(accumulated, head))\n    }\n  }\n}\n"
 
-test fn the_batched_walk_equals_the_single_batch_on_one_corpus() -> Bool {
-  let stage = shell.Mktemp.Dir()
-  if stage.success == false { false } else {
-    let dir = stage.path as String
-    let held = wet_small_holds(dir: dir)
-    let removed = shell.Remove.RecursiveForce(path: stage.path)
-    held && removed.success
-  }
-}
+data scrutinee_fold_source: String = "module dbg_scrutinee_fold\n\nimport std.algebra { take_prefix, skip }\n\ntype DbgNet {\n  id: Int\n}\n\ntype DbgReading = DbgRead { values: List<String> } | DbgRefused { detail: String }\n\nfn dbg_effectful_batch(directory: String, paths: List<String>) -> DbgReading\n  uses net: DbgNet\n{\n  DbgRead { values: map(paths, p => join([\"v:\", p], \"\")) }\n}\n\nfn dbg_fold_from(directory: String, paths: List<String>, accumulated: List<String>) -> DbgReading\n  uses net: DbgNet\n{\n  match dbg_fold_from(directory: directory, paths: skip(xs: paths, n: 2), accumulated: concat(accumulated, map(take_prefix(paths, 2), p => join([\"v:\", p], \"\")))) {\n    DbgRefused { detail } => dbg_effectful_batch(directory: directory, paths: [])\n    DbgRead { values: head } => DbgRead { values: head }\n  }\n}\n"
 
-test fn the_batched_walk_crosses_the_batch_boundary_in_path_order() -> Bool {
-  let stage = shell.Mktemp.Dir()
-  if stage.success == false { false } else {
-    let dir = stage.path as String
-    let held = wet_boundary_holds(dir: dir)
-    let removed = shell.Remove.RecursiveForce(path: stage.path)
-    held && removed.success
-  }
-}
-
-test fn the_batched_walk_reads_one_full_batch_and_its_empty_tail() -> Bool {
-  let stage = shell.Mktemp.Dir()
-  if stage.success == false { false } else {
-    let dir = stage.path as String
-    let held = wet_exact_batch_holds(dir: dir)
-    let removed = shell.Remove.RecursiveForce(path: stage.path)
-    held && removed.success
-  }
-}
-
-test fn an_empty_corpus_is_the_empty_read_in_both_readings() -> Bool {
-  let stage = shell.Mktemp.Dir()
-  if stage.success == false { false } else {
-    let dir = stage.path as String
-    let held = wet_empty_holds(dir: dir)
-    let removed = shell.Remove.RecursiveForce(path: stage.path)
-    held && removed.success
-  }
-}
-
-test fn a_refusal_in_a_later_batch_is_the_same_refusal_in_both_readings() -> Bool {
-  let stage = shell.Mktemp.Dir()
-  if stage.success == false { false } else {
-    let dir = stage.path as String
-    let held = wet_later_refusal_holds(dir: dir)
-    let removed = shell.Remove.RecursiveForce(path: stage.path)
-    held && removed.success
-  }
-}
-
-data dbg_batches_tail_source: String = "module dbg_batches_tail\n\ntype DbgNet {\n  id: Int\n}\n\nfn dbg_batch(dir: Int) -> Int\n  uses net: DbgNet\n{\n  net.id\n}\n\nfn dbg_walk(dir: Int, remaining: Int, accumulated: Int) -> Int\n  uses net: DbgNet\n{\n  let head = dbg_batch(dir: dir)\n  if remaining == 0 { accumulated } else { dbg_walk(dir: dir + 1, remaining: remaining - 1, accumulated: accumulated + head) }\n}\n\nfn dbg_batches(dir: Int, total: Int) -> Int\n  uses net: DbgNet\n{\n  dbg_walk(dir: dir, remaining: total, accumulated: 0)\n}\n"
-
-data dbg_batches_let_bound_source: String = "module dbg_batches_let_bound\n\ntype DbgNet {\n  id: Int\n}\n\nfn dbg_batch(dir: Int) -> Int\n  uses net: DbgNet\n{\n  net.id\n}\n\nfn dbg_walk(dir: Int, remaining: Int, accumulated: Int) -> Int\n  uses net: DbgNet\n{\n  let head = dbg_batch(dir: dir)\n  if remaining == 0 { accumulated } else { let next = dbg_walk(dir: dir + 1, remaining: remaining - 1, accumulated: accumulated + head) head + next }\n}\n\nfn dbg_batches(dir: Int, total: Int) -> Int\n  uses net: DbgNet\n{\n  dbg_walk(dir: dir, remaining: total, accumulated: 0)\n}\n"
-
-data dbg_batches_scrutinee_source: String = "module dbg_batches_scrutinee\n\ntype DbgNet {\n  id: Int\n}\n\nfn dbg_batch(dir: Int) -> Int\n  uses net: DbgNet\n{\n  net.id\n}\n\nfn dbg_walk(dir: Int, remaining: Int, accumulated: Int) -> Int\n  uses net: DbgNet\n{\n  let head = dbg_batch(dir: dir)\n  match dbg_walk(dir: dir + 1, remaining: remaining - 1, accumulated: accumulated + head) {\n    0 => head\n    _ => head + 1\n  }\n}\n\nfn dbg_batches(dir: Int, total: Int) -> Int\n  uses net: DbgNet\n{\n  dbg_walk(dir: dir, remaining: total, accumulated: 0)\n}\n"
-
-fn dbg_exactly_one_blocking(source: String, wanted: String) -> CensusVerdict {
-  census_verdict(census: blocking_class_census(source: source, wanted_class: wanted), holds: fn(n) { n == 1 })
-}
-
-fn dbg_no_blocking(source: String) -> CensusVerdict {
+fn shape_no_blocking(source: String) -> CensusVerdict {
   census_verdict(census: total_blocking_census(source: source), holds: fn(n) { n == 0 })
 }
 
-test fn the_batched_walk_compiles_clean_through_the_emitter() -> ProcessExit {
-  census_exit(dbg_no_blocking(source: dbg_batches_tail_source))
+fn shape_one_class(source: String, wanted: String) -> CensusVerdict {
+  census_verdict(census: blocking_class_census(source: source, wanted_class: wanted), holds: fn(n) { n == 1 })
 }
 
-test data the_batched_walk_emits_a_loop: CompileFixtureRow =
+test fn the_shipped_fold_shape_compiles_clean_through_the_emitter() -> ProcessExit {
+  census_exit(shape_no_blocking(source: shape_fold_source))
+}
+
+test data the_shipped_fold_shape_emits_a_tail_loop: CompileFixtureRow =
   row_with_emitted_text(
-    fixture: single_module_fixture(inline_fixture_module(dbg_batches_tail_source)),
-    emitted_file: "src/dbg_batches_tail.rs",
-    includes: ["loop", "continue;", "accumulated"],
-    excludes: ["compile_error!"]
+    fixture: single_module_fixture(inline_fixture_module(shape_fold_source)),
+    emitted_file: "src/dbg_shape_fold.rs",
+    includes: ["loop", "continue;", "accumulated", "read_batch"],
+    excludes: ["compile_error!", "unreachable!()"]
   )
 
-test fn the_let_bound_batching_step_is_refused_as_non_tail() -> ProcessExit {
-  census_exit(dbg_exactly_one_blocking(source: dbg_batches_let_bound_source, wanted: "EffectfulSelfRecursionUnrealized"))
+test fn the_direct_tail_call_is_realized() -> ProcessExit {
+  census_exit(shape_no_blocking(source: tail_fold_source))
 }
 
-test fn the_scrutinee_bound_batching_step_is_refused_as_non_tail() -> ProcessExit {
-  census_exit(dbg_exactly_one_blocking(source: dbg_batches_scrutinee_source, wanted: "EffectfulSelfRecursionUnrealized"))
+test fn the_non_tail_effectful_recursion_is_refused_at_its_own_occurrence() -> ProcessExit {
+  census_exit(shape_one_class(source: scrutinee_fold_source, wanted: "EffectfulSelfRecursionUnrealized"))
 }

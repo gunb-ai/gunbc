@@ -366,20 +366,30 @@ fn compute_digest_batch(directory: String, paths: List<String>) -> SubjectDigest
   }
 }
 
-fn compute_digest_batches_from(directory: String, paths: List<String>, accumulated: List<Digest>) -> SubjectDigestsReading {
+fn compute_digest_batches_from(
+  directory: String,
+  paths: List<String>,
+  accumulated: List<Digest>,
+  read_batch: fn(String, List<String>) -> SubjectDigestsReading
+) -> SubjectDigestsReading {
   if count(paths) == 0 {
     SubjectDigestsRead { digests: accumulated }
   } else {
-    match compute_digest_batch(directory: directory, paths: take_prefix(paths, 200)) {
+    match read_batch(directory, take_prefix(paths, 200)) {
       SubjectDigestsRefused { detail } => SubjectDigestsRefused { detail: detail }
       SubjectDigestsRead { digests: head } =>
-        compute_digest_batches_from(directory: directory, paths: skip(xs: paths, n: 200), accumulated: concat(accumulated, head))
+        compute_digest_batches_from(
+          directory: directory,
+          paths: skip(xs: paths, n: 200),
+          accumulated: concat(accumulated, head),
+          read_batch: read_batch
+        )
     }
   }
 }
 
 fn compute_digest_batches(directory: String, paths: List<String>) -> SubjectDigestsReading {
-  compute_digest_batches_from(directory: directory, paths: paths, accumulated: [])
+  compute_digest_batches_from(directory: directory, paths: paths, accumulated: [], read_batch: compute_digest_batch)
 }
 
 fn compute_source_file(path: String, digest: Digest) -> SnapshotSourceFile {
