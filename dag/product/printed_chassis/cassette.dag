@@ -8,7 +8,7 @@ import product.printed_chassis.board_seat {BoardSeat,altra_seat,BoardSeatReady,B
 import product.printed_chassis.tray {tray_parts,tray_interfaces,tray_dock_holders}
 import product.printed_chassis.assembly_geometry {
   Primitive, Block, RoundPrism, ProfilePrism, AssemblyPart, MechanicalInterface, Printed, Purchased, Metal, Clearance,
-  Cassette, FixedFrame, LayOnXZ, LayOnXY, LayOnYZ, block, round, part, mechanical_interface, PrintedRetainingPin,M4FanThroughBolt,M4SocketThroughBolt,BoardSupportPending,GravitySeatOnLocatingNubs,ProtectedDcBranch,BondingHardwarePending,Proposed,OriginalPlateFitOnly,Unresolved,
+  Cassette, FixedFrame, LayOnXZ, LayOnXY, LayOnYZ, block, round, part, mechanical_interface, PrintedRetainingPin,M4FanThroughBolt,M4SocketThroughBolt,BoardSupportPending,ScrewIntoPrintedPilotHole,ProtectedDcBranch,BondingHardwarePending,Proposed,OriginalPlateFitOnly,Unresolved,
 }
 import product.printed_chassis.tray_panel_features {rear_socket_width_um,rear_socket_inset_um,rear_socket_wall_width_um}
 import product.printed_chassis.cassette_layout {CassetteLayout,current_layout}
@@ -26,11 +26,13 @@ fn um(m:Micrometer) -> Int { micrometer_count(m: m) as Int }
 // locating nubs) and the socket-backplate window; r08 lays each tray panel's plate in its rail foot's bearing
 // plane and replaces the flat half-laps with 45-degree ridges, so a panel prints flat without support. r09
 // generates the tray from the derived partition for the selected printer (product.printed_chassis.tray), joined
-// by printed puzzle tabs with no hardware in place of r08's ridged laps and four M3 clamps. The
-// review package's revision field and readme both read this, so the package cannot name one revision in one
+// by printed puzzle tabs with no hardware in place of r08's ridged laps and four M3 clamps. r10 screws the board
+// to its posts and locks every seam with the stepped undercut (operator, 2026-12-15,
+// #gunbc.design_ruling::the_board_is_screwed_to_its_posts_2026_12_15). The review package's revision field and
+// readme both read this, so the package cannot name one revision in one
 // field and another in the next (review 5789347012). r06's result stays the historical print record
 // (fit_observations cassette_r06_print).
-data cassette_revision: String = "09"
+data cassette_revision: String = "10"
 data printed_configuration_layout:CassetteLayout=current_layout()
 data board_w: Micrometer = printed_configuration_layout.board_width
 data board_d: Micrometer = printed_configuration_layout.board_depth
@@ -112,7 +114,7 @@ fn printed_parts_with(tray:List<AssemblyPart>) -> List<AssemblyPart> {
 fn board_support_interface_for(seat:BoardSeat) -> MechanicalInterface {board_support_interface_with(seat:seat,tray_ids:map(tray_parts(),p=>p.id))}
 fn board_support_interface_with(seat:BoardSeat,tray_ids:List<String>) -> MechanicalInterface {
  match seat {
-  BoardSeatReady {posts:ps,window:_}=>mechanical_interface(id:"board-support",members:concat(["BOARD"],tray_ids),fastener:GravitySeatOnLocatingNubs,quantity:count(ps),status:Proposed,requirement:"r07: the board rests on a printed post at each hole the Altra fit gauges confirmed (product.printed_chassis.fit_observations altra_fit_gauge_set_fit), each with a nub that drops loosely into the hole; gravity holds it (operator, 2026-11-05). The CPU socket backplate stands over an open window. Hold the board when unplugging the front power and SlimSAS connectors. Underside clearance and the backplate outline remain estimates (product.printed_chassis.board_seat)")
+  BoardSeatReady {posts:ps,window:_}=>mechanical_interface(id:"board-support",members:concat(["BOARD"],tray_ids),fastener:ScrewIntoPrintedPilotHole,quantity:count(ps),status:Proposed,requirement:"Screw the board down: one M3 x 8 pan-head screw through each hole the Altra fit gauges confirmed (product.printed_chassis.fit_observations altra_fit_gauge_set_fit) into the pilot in the printed post below it, which it cuts its own thread into (operator, 2026-12-15). The CPU socket backplate stands over an open window. Underside clearance and the backplate outline remain estimates (product.printed_chassis.board_seat)")
   BoardSeatRefused {cause:c}=>mechanical_interface(id:"board-support",members:concat(["BOARD"],tray_ids),fastener:BoardSupportPending,quantity:0,status:Unresolved,requirement:concat("The board seat refused: ",c as String))
  }
 }

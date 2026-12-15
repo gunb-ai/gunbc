@@ -1,0 +1,47 @@
+module extdeps.iso.iso_7045
+
+import std.types { NonEmptyStr }
+import std.measure { Micrometer, micrometer }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
+import extdeps.uri { Uri, Https }
+import extdeps.climbing_holds.types { FastenerThread }
+import extdeps.iso.iso_273 { StandardTextProvenance, RelayedFromStandardText, m3_thread }
+
+// ISO 7045 -- PAN HEAD SCREWS WITH TYPE H OR TYPE Z CROSS RECESS. The head's largest diameter and height are
+// what a printed counterbore must clear for the head to sit at or below a face.
+data iso_7045_authority: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "www.iso.org/standard/50121.html"
+  }
+}
+
+data iso_7045_model_scope: ExternalModelScope = ExternalModelScope {
+  subject: ExternalSubjectRef {
+    declaration: DeclarationRef {
+      module_path: "extdeps.iso.iso_7045",
+      decl_name: "IsoPanHeadRow",
+      field: WholeDeclaration
+    }
+  },
+  first_citation: iso_7045_authority,
+  further_citations: []
+}
+
+data iso_7045_edition: NonEmptyStr = "ISO 7045:2011"
+
+// The head's maximum diameter (dk max) and maximum height (k max).
+type IsoPanHeadRow {
+  thread: FastenerThread
+  head_diameter_max: Micrometer
+  head_height_max: Micrometer
+  provenance: StandardTextProvenance
+}
+
+data iso_7045_relay: StandardTextProvenance = RelayedFromStandardText {
+  relay: "relayed from secondary knowledge of ISO 7045:2011 (M3: dk max 5.6 mm, k max 1.8 mm); no archived copy of the standard is held in this repository, so this row is not a transcription",
+}
+
+data iso_7045_m3: IsoPanHeadRow = IsoPanHeadRow { thread: m3_thread, head_diameter_max: micrometer(count: 5600), head_height_max: micrometer(count: 1800), provenance: iso_7045_relay }
+

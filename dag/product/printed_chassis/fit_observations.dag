@@ -198,3 +198,25 @@ fn cassette_r06_print_display() -> String {
   if v.carries_board_standoffs {""} else {" It carries no board standoffs, so the board cannot be fastened to it."},
   if v.clears_socket_backplate {""} else {" It has no opening under the CPU socket's retention backplate, which runs hot; the next revision owes one."}],"")
 }
+
+// THE r09 TRAY, PRINTED AND JOINED (operator, 2026-12-14 and 2026-12-15). Its four puzzle-tab seams carried one of
+// each lock style as a trial (plain seat on P1-P2 and P3-P4, split snap on P1-P3, stepped undercut on P2-P4).
+// Three seams went together; the split snap would not ("the one with a little slice inside of it"), and the joined
+// seams bend ("the joints are a bit bendy"), which the operator accepts ("don't worry about the wobble"). The posts
+// were judged good. No board was mounted on it. Read against the model by nimble-stag-233, not observed: the split
+// head's catch ridge stands 0.35 mm proud of its socket's bore all round, including the arcs behind the slit's
+// root that cannot flex. r10 locks every seam with the stepped undercut (product.printed_chassis.tray).
+type CassetteR09PrintProposition { plain_seats_join: Bool, stepped_undercut_joins: Bool, split_snap_joins: Bool, joints_stiff: Bool, posts_good: Bool }
+data cassette_r09_print: RecordedFact<CassetteR09PrintProposition> = RecordedFact {
+ id:"cassette-r09-print-2026-12-15",value:CassetteR09PrintProposition {plain_seats_join:true,stepped_undercut_joins:true,split_snap_joins:false,joints_stiff:false,posts_good:true},
+}
+data cassette_r09_print_provenance: EvidenceProvenance = EvidenceProvenance {
+ entity:"operator-conversation/cassette-r09-print-2026-12-15",activity:"manual-print-assembly-and-inspection",agent:"operator",
+}
+fn cassette_r09_print_display() -> String {
+ let v=cassette_r09_print.value
+ join([if v.plain_seats_join && v.stepped_undercut_joins {"Operator joined the r09 tray's plain-seat and stepped-undercut seams (15 December 2026)."} else {"Not every r09 tab lock joined."},
+  if v.split_snap_joins {""} else {" The split-snap seam would not go together."},
+  if v.joints_stiff {""} else {" The joined seams bend a little, which the operator accepts; r10 locks every seam with the stepped undercut."},
+  if v.posts_good {" The board posts were judged good."} else {""}],"")
+}
