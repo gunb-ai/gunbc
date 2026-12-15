@@ -32,35 +32,11 @@ import extdeps.electronic_component.diodes_pi3ch480 { pi3ch480_qex }
 import extdeps.electronic_component.ti_tca9546a { tca9546a_pw }
 import extdeps.electronic_component.ti_tusb8042a { tusb8042a_rgc }
 
-// WHICH PART NVIDIA'S P4261 CARRIES AT EACH DESIGN POSITION, PER ASSEMBLY REVISION. A design position
-// is NVIDIA's: the silkscreen designator a revision's layout gives a footprint. Which part the position
-// is populated with is NVIDIA's design fact too, whoever reads it. No NVIDIA bill of materials or
-// assembly drawing for the P4261 has been found, so every claim here is RECONSTRUCTED from the parts
-// this repository read on the boards it holds, and its standing is TranscribedUncited, naming what
-// would ground it. Whether a held board's own readings support a claim -- and on which board -- is the
-// observing layer's assessment (product.p4261.evidence), never a property authored here.
-//
-// A POSITION IS LISTED WHETHER OR NOT ITS POPULATION IS KNOWN. Not knowing which part sits at a
-// position is our coverage gap, so it is the ABSENCE of a claim, never a claim of its own. Nor does an
-// empty footprint read on one board become a claim that the revision leaves the position unpopulated:
-// a footprint emptied by us, or one this unit happens to lack, says nothing about NVIDIA's design
-// intent, so there is no unpopulated arm.
-//
-// A position names its revision and its designator and nothing else: its revision is the only source
-// of the revision a claim is about, so a claim cannot name one revision and sit in another's list.
-//
-// The extdeps -> product import (PrintedRating) reuses the generic electrical vocabulary in place
-// (approved for Stage B): acyclicity is the import graph's only law (gunbc.design_argument::single_authority).
-// A position IS its revision plus its designator's exact spelling: the field carries the `Designator`
-// authority, so a position cannot be built from text that was tidied on the way in.
 type P4261Position {
   revision: P4261AssemblyRevision
   designator: Designator
 }
 
-// What a reconstructed claim says the position is populated with. PartConstrainedToRows says the part
-// is ONE of these rows -- the reconstruction cannot yet tell which -- not that NVIDIA permits them as
-// interchangeable production alternatives.
 type PopulatedPart
   = PartRow { row: ElectronicComponentRow }
   | PartConstrainedToRows { rows: List<ElectronicComponentRow> }
@@ -76,15 +52,10 @@ type P4261DesignPosition {
   population: PopulationClaim?
 }
 
-// The only way a position is minted: from the text as read, lifted into the identity type unchanged.
 fn p4261_position(revision: P4261AssemblyRevision, designator: NonEmptyStr) -> P4261Position {
   P4261Position { revision: revision, designator: designator_of(verbatim: designator) }
 }
 
-// What our reconstruction says about one designator, looked up by EXACT spelling. Consumers ask this
-// instead of casting a designator to text and comparing: a search by a tidied key (underscores gone,
-// case folded) would answer for a position NVIDIA may not have, and an invented position is a
-// fabricated design fact. A miss is Absent, and the caller says so rather than guessing.
 fn p4261_position_at(
   positions: List<P4261DesignPosition>,
   verbatim: NonEmptyStr
@@ -114,11 +85,6 @@ fn e1_part(designator: NonEmptyStr, row: ElectronicComponentRow) -> P4261DesignP
   reconstructed(revision: p4261_e1, designator: designator, part: PartRow { row: row })
 }
 
-// A claim can owe more than NVIDIA's bill of materials. Where the vendor's own document left a table
-// unread, the gap is carried HERE -- on the reconstruction that uses the row -- and not as a placeholder
-// inside the upstream row (gunbc.design_argument::single_authority: an unread source is a downstream coverage obligation). The four
-// PI3CH480 positions are the case today: the row now publishes the vendor's Q-package mark (gunbc#15915),
-// and what each claim still owes is its own marking reading compared with that published mark.
 fn e1_part_owing(designator: NonEmptyStr, row: ElectronicComponentRow, owes: NonEmptyStr) -> P4261DesignPosition {
   P4261DesignPosition {
     position: p4261_position(revision: p4261_e1, designator: designator),
@@ -141,13 +107,8 @@ fn fuse(amperes: Nat, volts: Nat?) -> PopulatedPart {
   PrintedRatedPart { rating: PrintedFuseRating { current: ampere(count: amperes), interrupt_voltage: match volts { Absent => Absent, Present { value: v } => Present { value: volt(count: v) } } } }
 }
 
-// The E1's designator-named positions, each read off the silkscreen on the E1 this repository holds.
 data p4261_e1_positions: List<P4261DesignPosition> = [
 
-  // The 2026-11-03b atlas pass: every fully read E1 designator above the passive level, added
-  // by exact spelling. Rows whose reading was uncertain are NOT here (they are held on
-  // the observation side with the photo that would settle them), and rows whose designator
-  // carried a '?' are not here either.
   e1_unclaimed(designator: "J20"),
   reconstructed(revision: p4261_e1, designator: "F1", part: fuse(amperes: 12, volts: Absent)),
   reconstructed(revision: p4261_e1, designator: "F300", part: fuse(amperes: 100, volts: Present { value: 75 })),
@@ -156,14 +117,6 @@ data p4261_e1_positions: List<P4261DesignPosition> = [
   reconstructed(revision: p4261_e1, designator: "D5", part: PartConstrainedToRows { rows: [tvs_5_0smdj60a, aos_tvs_5_0smdj60a] }),
   e1_part(designator: "C10_P5", row: eeh_zu1j151),
   e1_part(designator: "C12_P5", row: eeh_zu1j151),
-  // OPEN QUESTION on Q21_P5 and Q22_P5 (the note on the two rows in product.p4261.e1_b holds both
-  // records; it is not restated here). The bench read "017N10LF / HAD228" on both bodies of the stacked
-  // pair from one 2026-10-19 photograph, whose bytes are not in the photograph store; the 2026-11-03
-  // atlas pass did not contradict that, it simply did not repeat it. Until the operator settles it, both
-  // positions keep their claim and both board rows keep their identification, because two findings the
-  // operator measured are derived from those rows -- if the print turns out to sit on only one body, the
-  // input-switch BLOCKING reading and the protected-bus downstream-terminal read become unestablished.
-  // What settles it is in the e1_b note.
   e1_part(designator: "Q21_P5", row: ipb017n10n5lf),
   e1_part(designator: "Q22_P5", row: ipb017n10n5lf),
   e1_part(designator: "U1_P5", row: lm5066i_pwp),
@@ -172,14 +125,6 @@ data p4261_e1_positions: List<P4261DesignPosition> = [
   e1_unclaimed(designator: "D4_P5"),
   e1_unclaimed(designator: "U2_P5"),
   e1_unclaimed(designator: "U3_P5"),
-  // Q300 AND Q301 CARRY NO CLAIM. Both were once claimed as Diodes Incorporated's BSS138 on the mark
-  // "K38", which was a stronger statement than the evidence supports: "K38" is a marking several makers
-  // use, and the model holds exactly one BSS138 row, so there is no second candidate row to constrain
-  // the pair to and PartConstrainedToRows would have been a claim dressed up as a bet. The positions
-  // stay listed -- NVIDIA's design has them -- with no population claim. What would settle it is on the
-  // observation that raised it, where observations live: product.p4261.e1_b's e1_k38_candidate carries
-  // the discriminator, "the maker's date-code line, or another maker's marking table, read against
-  // Diodes Incorporated's BSS138 table". A second maker's cited row is what would let a claim return.
   e1_unclaimed(designator: "Q301"),
   e1_unclaimed(designator: "Q300"),
   e1_unclaimed(designator: "U2_P1"),
@@ -430,7 +375,6 @@ data p4261_e1_positions: List<P4261DesignPosition> = [
   e1_unclaimed(designator: "Q3_5"),
 ]
 
-// The K1's designator-named positions, read off the silkscreen on the K1 this repository holds.
 data p4261_k1_positions: List<P4261DesignPosition> = [
   reconstructed(revision: p4261_k1, designator: "F1", part: fuse(amperes: 12, volts: Absent)),
   reconstructed(revision: p4261_k1, designator: "F300", part: fuse(amperes: 100, volts: Present { value: 75 })),
@@ -447,7 +391,6 @@ data p4261_k1_positions: List<P4261DesignPosition> = [
   unclaimed(revision: p4261_k1, designator: "U2_P2"),
 ]
 
-// A revision's design positions: the catalogue whose positions name that revision.
 fn p4261_positions_of(revision: P4261AssemblyRevision) -> List<P4261DesignPosition> {
   filter(concat(p4261_e1_positions, p4261_k1_positions), d => p4261_revision_eq(a: d.position.revision, b: revision))
 }

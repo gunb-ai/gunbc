@@ -21,16 +21,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// ── WHICH PROCESSES HOLD A GPU CONTEXT, AS nvidia-smi REPORTS THEM ─────────────────────────────
-//
-// `--query-compute-apps` lists one row per process holding a compute context on any device, and
-// `--format=csv,noheader,nounits` makes each row `pid, process_name, used_memory` with used_memory in
-// MiB. No compute process is EMPTY OUTPUT with exit 0 -- not an error and not a header. A device that
-// cannot attribute memory to a process prints a bracketed marker (`[N/A]`, `[Not Supported]`) in that
-// column instead of a number; extdeps.nvidia.management_library records that NVML refuses the
-// device-wide memory query on the unified-memory GB10, so the per-process column is modelled as able
-// to refuse the same way. A refusal is its own arm and carries no number: it is not zero, and a
-// consumer must not read the presence of a process as weightless because its figure was withheld.
 service nvidia_smi.Smi {
   operation QueryComputeApps {
     requires none
@@ -50,11 +40,6 @@ service nvidia_smi.Smi {
     }
   }
 
-  // ── POWER, CLOCK, P-STATE AND PERSISTENCE, ONE ROW PER GPU. The field list is fixed here, so the
-  // column order the parser reads is this operation's argv and nothing else. `nounits` drops the W,
-  // MHz and C suffixes; power keeps two decimals ("45.62"). The field names were read accepted on
-  // driver 595.91.07; which fields a driver accepts is a fact of its release, and an unknown field
-  // is a nonzero exit, not a row.
   operation QueryGpuPowerState {
     requires none
     input {}
@@ -70,10 +55,6 @@ service nvidia_smi.Smi {
     }
   }
 
-  // THE SAME FIELDS AND THE SAME ROW SHAPE, FOR ONE DEVICE NAMED BY `-i`, which takes an index, a PCI bus id
-  // or a GPU UUID. Addressed by UUID, the one row is that device's and no other's, so a readback of an
-  // applied setting cannot be paired with a different card after an index reorder. parse_gpu_power_state
-  // reads this output unchanged.
   operation QueryGpuPowerStateOf {
     requires none
     input { index: NonEmptyStr }
@@ -89,7 +70,6 @@ service nvidia_smi.Smi {
     }
   }
 
-  // One row per supported (memory, graphics) clock pair, in MHz, for one GPU.
   operation QuerySupportedClocks {
     requires none
     input { index: NonEmptyStr }
@@ -105,10 +85,6 @@ service nvidia_smi.Smi {
     }
   }
 
-  // ── EFFECTS. Each changes one GPU's state until reset or reboot; none persists across a reboot on
-  // its own. They need root on the host; which elevation realizes that is the caller's transport,
-  // not this interface. A refusal prints to stdout and exits nonzero, so stdout is carried for the
-  // refusal parse below. `limit` is in watts as nvidia-smi spells it ("48.75").
   operation SetPowerLimit {
     requires none
     input { index: NonEmptyStr, limit: NonEmptyStr }
@@ -139,7 +115,6 @@ service nvidia_smi.Smi {
     }
   }
 
-  // `range` is "MIN,MAX" in MHz, one argv token, as nvidia-smi takes it.
   operation LockMemoryClocks {
     requires none
     input { index: NonEmptyStr, range: NonEmptyStr }
@@ -211,14 +186,10 @@ type NvidiaComputeApp {
   used: ComputeAppUsedMemory
 }
 
-// A ROW THAT DOES NOT HAVE THE SHAPE IS NOT SKIPPED. Skipping it would read an unparsed GPU user as
-// absent, which is the one direction an occupancy reader must never err in.
 type NvidiaComputeAppsRead
   = ComputeAppsParsed { apps: List<NvidiaComputeApp> }
   | ComputeAppsUnparsed { line: String }
 
-// A NEGATIVE OR NON-NUMERIC FIELD IS NOT A ROW. The crossing from Int is the checked one: a runtime Int
-// cast `as Nat` typechecks and then fails at execution.
 fn parse_nat(raw: String) -> Nat? {
   match parse_int(s: trim(s: raw)) {
     Absent => none
@@ -272,7 +243,6 @@ fn compute_app_row(line: String) -> NvidiaComputeApp? {
   }
 }
 
-// ONE PASS PER LINE AND ONE FLATTEN, not an accumulator re-copied per row (gunbc.design_argument::how_to_work).
 fn parse_compute_apps(text: String) -> NvidiaComputeAppsRead {
   let lines = flat_map(split(s: text, delimiter: "\n"), l => if trim(s: l) == "" { [] as List<String> } else { [l] })
   let rows = map(lines, l =>
@@ -293,25 +263,9 @@ fn parse_compute_apps(text: String) -> NvidiaComputeAppsRead {
   }
 }
 
-// ── GPU IDENTITY AND SAMPLES, AS `--query-gpu` PRINTS THEM ─────────────────────────────────────
-//
-// `nvidia-smi --query-gpu=<fields> --format=csv,noheader,nounits` prints one comma-separated row per
-// device, fields in the order asked (nvidia-smi --help-query-gpu). Units are dropped: memory in MiB,
-// power in W with two decimals, clocks in MHz, temperature in degrees C. The clocks event mask prints
-// as 0x-prefixed hex (extdeps.nvidia.management_library NvmlClocksEventReason). A field the device cannot
-// report prints a bracketed marker; a row holding one is not a row of numbers and is refused whole.
-// The field lists below are the queries a serving benchmark asks, kept beside their parsers so the
-// order the parser reads is the order the query asked.
-
 data nvidia_smi_gpu_identity_fields: String = "index,uuid,name,vbios_version,driver_version,memory.total,power.limit,pcie.link.gen.max,pcie.link.width.max"
 
 data nvidia_smi_gpu_sample_fields: String = "timestamp,uuid,power.draw,clocks.sm,clocks.mem,temperature.gpu,clocks_event_reasons.active,pcie.link.gen.gpucurrent,pcie.link.width.current"
-
-// THE TWO SAMPLER COMMANDS, RENDERED WHERE THEIR FLAGS ARE DOCUMENTED. A sampler's cadence is a
-// duration on the std.measure axis; `nvidia-smi`'s own words (`-lms` takes milliseconds, dmon's `-d`
-// takes whole seconds) are rendered here, never spelled as string literals inside a gunbc instrument.
-// The version pins the cadence (gunbc.serving.serving_benchmark), so a run's rows carry the rate they
-// were sampled at.
 
 fn nvidia_smi_gpu_sample_command(fields: String, interval: Millisecond, out_path: String) -> List<String> {
   ["nvidia-smi", concat("--query-gpu=", fields), "--format=csv,noheader,nounits", "-lms", to_string(millisecond_count(m: interval)), "-f", out_path]
@@ -333,9 +287,6 @@ type NvidiaSmiGpuIdentity {
   link_width_max: Nat
 }
 
-// A sample's timestamp is `YYYY/MM/DD HH:MM:SS.mmm` in the sampling process's local time zone; a
-// caller that pins TZ=UTC for the sampler reads it as UTC, and this reader states that reading by
-// returning Unix microseconds only under that premise (nvidia_smi_utc_timestamp_micros).
 type NvidiaSmiGpuSample {
   at_unix: Microsecond
   uuid: NonEmptyStr
@@ -367,8 +318,6 @@ fn nat_cell(cells: List<String>, i: Nat) -> Nat? {
   match cell_at(cells: cells, i: i) { Absent => none, Present { value: c } => parse_nat(raw: c) }
 }
 
-// Watts with up to three decimals, as milliwatts: "52.31" is 52,310 mW. A fourth decimal or a
-// non-numeral refuses rather than rounding.
 fn milliwatts_of_watts(raw: String) -> Milliwatt? {
   let parts = split(s: raw, delimiter: ".")
   match first(parts) {
@@ -406,8 +355,6 @@ fn megahertz_cell(cells: List<String>, i: Nat) -> Hertz? {
   match nat_cell(cells: cells, i: i) { Absent => none, Present { value: n } => Present { value: hertz(count: n * mega_factor()) } }
 }
 
-// "0x0000000000000004": leading zeros are not significant, and the remaining digits must fit the
-// fifteen-digit hex word reader.
 fn hex_mask_cell(cells: List<String>, i: Nat) -> Nat? {
   match cell_at(cells: cells, i: i) {
     Absent => none
@@ -442,7 +389,6 @@ fn nvidia_smi_gpu_identity_row(line: String) -> NvidiaSmiGpuIdentity? {
   }
 }
 
-// `YYYY/MM/DD HH:MM:SS.mmm` read as UTC, to Unix microseconds.
 fn nvidia_smi_utc_timestamp_micros(raw: String) -> Microsecond? {
   let halves = split(s: raw, delimiter: " ")
   let date = split(s: match first(halves) { Present { value: d } => d, Absent => "" }, delimiter: "/")
@@ -482,10 +428,6 @@ fn nvidia_smi_gpu_sample_row(line: String) -> NvidiaSmiGpuSample? {
   }
 }
 
-// EVERY CSV QUERY IS READ THE SAME WAY: blank lines skip, and any other line that is not a row refuses the
-// whole read with that line, so a sample the parser cannot read is never a missing sample. Each query has
-// its own entry below over the shared line split, so the row type is stated, not inferred, and each
-// has its own read type.
 type NvidiaSmiIdentityRead
   = NvidiaSmiIdentityRowsParsed { rows: List<NvidiaSmiGpuIdentity> }
   | NvidiaSmiIdentityRowUnparsed { line: String }
@@ -522,14 +464,6 @@ fn nvidia_smi_sample_rows(text: String) -> NvidiaSmiSampleRead {
   }
 }
 
-// ── PCIE THROUGHPUT, AS `nvidia-smi dmon -s t -o DT` PRINTS IT ─────────────────────────────────
-//
-// Two `#` header lines, then one row per device per interval: date YYYYMMDD, time HH:MM:SS, the
-// device index, rxpci and txpci in "MB/s" (the dmon page's unit word). WHICH MEGABYTE is not stated
-// by the page this repository read, so the reading below takes the decimal one (10^6 bytes) as a
-// TranscribedUncited premise; read obligation: NVML nvmlDeviceGetPcieThroughput reports KB/s, and the
-// dmon source's KB-to-MB divisor decides the basis. A binary reading would raise every figure by 4.9%.
-
 type NvidiaSmiPcieSample {
   at_unix: Microsecond
   index: Nat
@@ -559,7 +493,6 @@ fn nvidia_smi_dmon_pcie_row(line: String) -> NvidiaSmiPcieSample? {
   }
 }
 
-// dmon's header lines are part of its output, not rows, so they are dropped before the rows are read.
 fn nvidia_smi_dmon_pcie_rows(text: String) -> NvidiaSmiPcieRead {
   let lines = nvidia_smi_data_lines(text: text) |> filter(l => !starts_with(s: trim(s: l), prefix: "#"))
   match first(lines |> filter(l => match nvidia_smi_dmon_pcie_row(line: l) { Absent => true, Present { value: _ } => false })) {
@@ -568,10 +501,6 @@ fn nvidia_smi_dmon_pcie_rows(text: String) -> NvidiaSmiPcieRead {
   }
 }
 
-// ── DEVICE MEMORY IN USE, per GPU: `--query-gpu=uuid,memory.used` ─────────────────────────────
-//
-// Read beside the process list because a container's nvidia-smi sees the device but not necessarily
-// the processes of other PID namespaces: memory in use is what any holder leaves on the device.
 data nvidia_smi_gpu_memory_used_fields: String = "uuid,memory.used"
 
 type NvidiaSmiGpuMemoryUsed {
@@ -597,9 +526,6 @@ fn nvidia_smi_memory_used_rows(text: String) -> NvidiaSmiMemoryUsedRead {
   }
 }
 
-// ── THE POWER-STATE ROW, AS nvidia-smi REPORTS IT. A field the device withholds ("[N/A]",
-// "[Not Supported]") is its own arm and carries no figure, for the reason `ComputeAppUsedMemory`
-// gives: a withheld power is not zero watts.
 type SmiReading<T>
   = SmiReported { value: T }
   | SmiWithheld { marker: NonEmptyStr }
@@ -608,8 +534,6 @@ type NvidiaPerformanceState { level: Nat }
 
 type NvidiaPersistenceMode = PersistenceEnabled | PersistenceDisabled
 
-// The clock-event-reasons bitmask, kept as the device's hex text. Which bit means what is NVML's
-// documentation to cite, and decoding it is a later row; a mask kept whole cannot be decoded wrongly.
 type NvidiaClockEventReasons { mask: NonEmptyStr }
 
 type NvidiaGpuPowerState {
@@ -640,8 +564,6 @@ fn smi_withheld_marker(raw: String) -> NonEmptyStr? {
   }
 }
 
-// A field that is neither withheld nor parseable makes the whole row unparsed: a malformed figure
-// is not a withheld one.
 fn smi_reading<T>(raw: String, parse: fn(String) -> T?) -> SmiReading<T>? {
   match smi_withheld_marker(raw: raw) {
     Present { value: m } => Present { value: SmiWithheld { marker: m } }
@@ -652,8 +574,6 @@ fn smi_reading<T>(raw: String, parse: fn(String) -> T?) -> SmiReading<T>? {
   }
 }
 
-// "45.62" -> 45620 mW, exactly. More than three decimals cannot be held in milliwatts without
-// rounding, so it is no reading rather than a rounded one.
 fn parse_watts_as_milliwatt(raw: String) -> Milliwatt? {
   let parts: List<String> = split(s: raw, delimiter: ".")
   match parts {
@@ -708,9 +628,6 @@ fn parse_celsius(raw: String) -> Celsius? {
   }
 }
 
-// The mask is kept as the device's hex text, because nothing decodes it yet. Its alphabet is still
-// checked against the shared base-16 rows, so "0xzz" is no reading rather than a reported mask.
-// base16_word_value is not the check: it caps at fifteen digits, and this mask prints sixteen.
 fn parse_clock_event_reasons(raw: String) -> NvidiaClockEventReasons? {
   let digits = raw |> chars |> skip(n: 2)
   if starts_with(s: raw, prefix: "0x") && length(digits) >= 1 && all(digits, cp => base16_is_digit_code_point(cp: cp)) {
@@ -763,7 +680,6 @@ fn power_state_row(line: String) -> NvidiaGpuPowerState? {
   }
 }
 
-// One pass per line and one flatten, as `parse_compute_apps` does; an unparsed row is never skipped.
 fn parse_gpu_power_state(text: String) -> NvidiaGpuPowerStateRead {
   let lines = flat_map(split(s: text, delimiter: "\n"), l => if trim(s: l) == "" { [] as List<String> } else { [l] })
   let rows = map(lines, l => match power_state_row(line: l) {
@@ -783,7 +699,6 @@ fn parse_gpu_power_state(text: String) -> NvidiaGpuPowerStateRead {
   }
 }
 
-// ── SUPPORTED CLOCKS. Each line is "MEM, GR" in MHz.
 type NvidiaSupportedClockPair { memory: Hertz, graphics: Hertz }
 
 type NvidiaSupportedClocksRead
@@ -828,8 +743,6 @@ fn parse_supported_clocks(text: String) -> NvidiaSupportedClocksRead {
   }
 }
 
-// The lowest supported memory clock, which is what a park locks to. Absent on an empty list: no
-// pair is not a zero clock.
 fn minimum_memory_clock(pairs: List<NvidiaSupportedClockPair>) -> Hertz? {
   let unread: Hertz? = none
   fold(pairs, init: unread, f: (acc, p) => match acc {
@@ -838,9 +751,6 @@ fn minimum_memory_clock(pairs: List<NvidiaSupportedClockPair>) -> Hertz? {
   })
 }
 
-// ── WHAT AN EFFECT'S REFUSAL SAYS. The out-of-range power limit carries the device's own bounds,
-// which is the reading the cap policy needs; an unrecognized option says the installed driver's
-// surface lacks it (595.91.07 rejects -lmi with exit 255). Anything else is kept as the text.
 type SmiEffectOutcome
   = SmiEffectApplied
   | SmiPowerLimitOutOfRange { minimum: Milliwatt, maximum: Milliwatt }
@@ -848,7 +758,6 @@ type SmiEffectOutcome
   | SmiEffectRefused { exit_code: Int, text: String }
 
 fn between_watts(text: String) -> SmiEffectOutcome? {
-  // "... should be between 48.75 W and 62.50 W for GPU ..."
   let after: List<String> = split(s: text, delimiter: "between ")
   match first(after |> skip(n: 1)) {
     Absent => none
@@ -872,7 +781,6 @@ fn between_watts(text: String) -> SmiEffectOutcome? {
 }
 
 fn unrecognized_option(text: String) -> SmiEffectOutcome? {
-  // "ERROR: Option -lmi is not recognized. ..."
   let after: List<String> = split(s: text, delimiter: "Option ")
   match first(after |> skip(n: 1)) {
     Absent => none
@@ -901,7 +809,6 @@ fn smi_effect_outcome(exit_code: Int, text: String) -> SmiEffectOutcome {
   }
 }
 
-// gunbc.design_argument::consumption declared frontier, for the power-state query, supported clocks and effects above.
 data smi_power_state_consumer_frontier: DissolutionCondition = unbound_dissolution(
   description: "TRIGGER: a host converge leg imports parse_gpu_power_state and the effect operations to apply a selected power cap and clock park per GPU and read them back, refusing through smi_effect_outcome when the device refuses. SUFFICIENT FOR: the power-state model has a production consumer. THE POWER-CAP LEG IS THIS TRIGGER'S FIRST CONSUMER (gunbc.fleet.gpu_power_cap_converge applies the effect operations and reads back through QueryGpuPowerStateOf and parse_gpu_power_state); THE CLOCK PARK AND SUPPORTED-CLOCKS CONSUMERS REMAIN. THE INHABITANCE CLAIM IS PART OF THIS TRIGGER AND IS NOT MET: the witness parses captures produced by running exactly these argv on the H11 (driver 595.91.07), but no enrolled claim executes the queries on a real GPU host; the cap converge's run on srv1 at boot is that claim and its receipt is owed." as NonEmptyStr
 )

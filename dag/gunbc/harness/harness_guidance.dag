@@ -12,24 +12,6 @@ import gunbc.harness.harness_prompt_context {
 }
 import std.algebra { length }
 
-// THE PROMPT IS A SYLLOGISM: GROUNDED PREMISES IN, DERIVED CONCLUSIONS OUT.
-//
-// Two rules make it one, and both are enforced by the carrier rather than by care. FIRST, a premise
-// cannot be authored without naming the declaration it comes from: HarnessGroundedPremise requires a
-// DeclarationRef, so a sentence with no downstream referent is unwritable. That is what stops the
-// prompt drifting into assertions about a system that has changed underneath it -- the failure this
-// corpus calls a stale citation, in the one medium where nothing would ever grep it.
-//
-// SECOND, the imperatives are NOT authored at all. "Use the tool to change files" is a CONCLUSION
-// that follows from two premises -- a write form exists, and completion requires the files to
-// differ -- so harness_conclusions derives it from the premise set instead of a human writing it
-// beside them. Delete the write-form premise and the imperative disappears on its own, which is the
-// property a paragraph can never have: prose keeps telling the model to do things the system no
-// longer supports.
-//
-// THE TOOL'S NAME IS NEVER SPELLED HERE. ToolIs carries a HarnessTool and the projection reads
-// harness_tool_wire_name, so the prompt cannot disagree with the wire about what the tool is called.
-
 type HarnessAgentRole = CodingWorkerInWorktree | RepositoryObserver
 
 type HarnessToolLocus = TheAttemptWorktree | TheRepositoryRoot
@@ -42,7 +24,6 @@ type HarnessCapability = ReadTheTree | ChangeTheTree | CommitTheChange | Publish
 
 type HarnessCompletionTerm = FilesOnDiskDiffer | AcceptanceCheckPasses | SubmissionDeclared { artifact: String }
 
-// One premise is one clause. The test for whether it is atomic: its projection needs no conjunction.
 type HarnessPremise
   = ActingAs { role: HarnessAgentRole }
   | ToolIs { tool: HarnessTool }
@@ -61,14 +42,11 @@ type HarnessPremise
   | RunRebuildsOnTreeChange
   | AcceptanceIsTheContractValidation
 
-// A premise the harness cannot point at is not a premise. The ref names the declaration the fact is
-// read from, so the roster below is auditable the same way any other citation in this corpus is.
 type HarnessGroundedPremise {
   premise: HarnessPremise
   grounds: DeclarationRef
 }
 
-// Derived. Never authored beside the premises that entail them.
 type HarnessConclusion
   = ChangeTheTreeWithTheTool
   | VerifyWithTheTool
@@ -115,14 +93,6 @@ fn harness_capability_text(capability: HarnessCapability) -> String {
   }
 }
 
-// THE SKELETON IS THE EMITTER'S OWN SERIALIZATION, so the text the worker copies is byte-for-byte
-// what submission_decode_document accepts -- the schema member with its exact value, the exact key
-// names, and the readiness vocabulary all projected, never re-spelled. Production receipt
-// (2026-09-21, attempts of shell-dag-cron-entry-line-builder and shell-dag-ci-fmt-gate-line):
-// workers wrote a plausible artifact with no schema member and a "known_limitations" key; every one
-// read SubmissionUndecodable, the belt swept preservation-only checkpoints, and no candidate ever
-// advanced. The placeholder values are instructions, not data -- only readiness carries a
-// vocabulary.
 fn submission_declaration_skeleton() -> String {
   submission_text(submission: WorkerSubmission {
     readiness: SubmissionReady,
@@ -183,23 +153,6 @@ fn harness_premise_text(p: HarnessPremise) -> String {
   }
 }
 
-// THE WORKTREE IS NAMED, NOT ONLY DESCRIBED. The second belt-dispatched attempt (2026-09-04) was told
-// its tool runs in the attempt worktree and still edited the deploy tree, having inferred a repository
-// from the one absolute path it had seen (the gunbc binary's). A worker that knows its own path has
-// nothing to infer.
-// THE TEST PROCESS IS NAMED, NOT DESCRIBED, for the same reason the worktree is: a worker told "run
-// the acceptance check" reached for cargo and its own gunbc compile, once per worker, into its own
-// target directory. ITERATION AND ACCEPTANCE ARE TWO FACTS (operator ruling, 2026-09-30): the
-// pattern a worker iterates with is its choice and selects modules; the acceptance check is the
-// node's contract validation. The former conclusion fused them ("the acceptance command is X and
-// nothing else"), so workers iterated with the widest pattern and paid a compiler build per edit.
-// The scoped-iteration conclusion is derived from the three premises that make it true -- the
-// pattern selects modules, a changed tree rebuilds, and acceptance is the contract validation --
-// so deleting any of them removes the imperative. This is still guidance (mitigation, gunbc.design_argument::guarantee_ladder
-// rung 1); its climb is the harness refusing a whole-tree pattern and deriving the narrow pattern
-// from the diff's import closure. The exact call is spelled by gunbc.harness.harness_tool harness_validate_worktree_call, from the
-// tool's own wire members, so the prompt and the tool cannot drift apart, and the withheld capability
-// makes any other route a stated violation rather than an inference.
 fn harness_worker_guidance_at(worktree: String, test_command: String, test_receipt_path: String, compile_command: String, compile_receipt_path: String) -> List<HarnessGroundedPremise> {
   concat(harness_worker_guidance(), [
     grounded(premise: WorktreeAt { path: worktree },
@@ -448,13 +401,6 @@ fn first_rounds(rows: List<HarnessGroundedPremise>, f: fn(HarnessPremise) -> Int
   })).first()
 }
 
-// THE INFERENCE. Each conclusion names the premises that entail it, so removing a premise removes
-// the imperative rather than leaving a sentence telling the model to do something unsupported.
-// THE CONCLUSION'S EXACT GROUNDS (review 5358022153): a conclusion derived from two premise kinds
-// does not depend on the whole population, and recording every premise as grounds would make a
-// moved test-process premise invalidate the write-form conclusion it never fed. The node carries
-// the population it was actually derived from; the conclusion's text is a projection of the node,
-// never a second spelling.
 type HarnessConclusionNode {
   conclusion: HarnessConclusion
   grounds: List<DeclarationRef>
@@ -541,13 +487,6 @@ fn harness_guidance_prose(rows: List<HarnessGroundedPremise>) -> String {
   )
 }
 
-// THE MODELED SEGMENTS (harness-prompt-context-model's first consumer). Every grounded premise
-// renders as a segment whose source names the declaration it is grounded on at the caller's source
-// revision; every conclusion renders as a segment whose source names the conclusion and its
-// grounds, so a retracted premise moves the conclusion's input digest with it. The prose above is
-// the render projection of exactly this population -- the parity witness
-// (test.claim.harness_guidance_test) pins that they cannot fork -- and the digests are what let a
-// later PromptPlan say precisely which guidance a worker was told.
 fn harness_guidance_segments(rows: List<HarnessGroundedPremise>, source_revision: String) -> List<PromptSegment> {
   concat(
     map(rows, r => prompt_segment_render(

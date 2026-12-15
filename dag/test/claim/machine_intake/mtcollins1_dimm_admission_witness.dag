@@ -20,7 +20,6 @@ import gunbc.machine_intake.mtcollins1_dimm_admission {
   mtcollins1_dimm_population_admission, mtcollins1_run_39005709187_population, mtcollins1_run_39010930690_population,
 }
 
-// An observation is the run, its committed capture, that capture's recorded digest and a read-back standing.
 fn observation_is(o: DramTableObservation, run: String, path: String, sha: String) -> Bool {
   o.run == run && o.capture_path == path && o.capture_sha256.hex == sha && match o.standing {
     ReadBackByWitness { claim: _ } => true
@@ -28,7 +27,6 @@ fn observation_is(o: DramTableObservation, run: String, path: String, sha: Strin
   }
 }
 
-// The runs are spelled independently of the module's own run rows, so a swapped basis reds.
 fn refused_exact(r: DimmAdmissionReading) -> Bool {
   match r.platform {
     PlatformRefusesObserved { observation: o } => observation_is(o: o, run: "39005709187", path: "artifacts/bmc/mtcollins1-boot-run-39005709187/mtcollins1-boot-sol.capture", sha: "8de445625f62298a5d18d29531fb80ce50c32ac0a6d6f9775a2208fc8ba131e4")
@@ -72,7 +70,6 @@ fn row(memory_controller: Int, rendering: String, stacking: DramDieStacking?) ->
   ObservedDimm { read: AmpereDramTrainedDimm { socket: 0, memory_controller: memory_controller, slot: 0, rendering: rendering }, stacking: stacking }
 }
 
-// One-axis mutations of a committed row (hynix MC5, RCD b3:80). Each changes exactly one field of the row.
 fn base_hynix_mc5() -> ObservedDimm {
   hynix_rdimm_1r_2666(memory_controller: 5, controller: "b3:80")
 }
@@ -93,7 +90,6 @@ fn two_rank(m: ObservedDimm) -> ObservedDimm {
   with_rendering(m: m, rendering: "RDIMM[ad:80] 16GB 2666 ECC 2R x4 RCD[b3:80] HMA82GR7AFR4N-VK")
 }
 
-// The capture join must also refuse each one-axis mutation of a committed row.
 fn mutated_rosters_refused(text: String, pop: List<ObservedDimm>) -> Bool {
   let base = base_hynix_mc5()
   !capture_roster_is_exactly(text: text, pop: replace_at(pop: pop, memory_controller: 5, with: slot_one(m: base)))
@@ -105,8 +101,6 @@ fn block_has(block: AmpereDramBlock, m: ObservedDimm) -> Bool {
   any(block.dimms, d => d.socket == m.read.socket && d.memory_controller == m.read.memory_controller && d.slot == m.read.slot && d.rendering == m.read.rendering)
 }
 
-// The typed reader's closed roster holds exactly this population: same count, every module's controller
-// and rendering present, no malformed row.
 fn capture_roster_is_exactly(text: String, pop: List<ObservedDimm>) -> Bool {
   match ampere_dram_console_observation(lines: host_capture_lines(capture: HostCaptureLiveStream { text: text })) {
     AmpereDramBlockNotPrinted => false
@@ -145,7 +139,6 @@ test fn mtcollins1_empty_population_is_refused_by_policy_and_unestablished() -> 
   }
 }
 
-// Independent referent: the decode of committed renderings against figures spelled here, from the captures.
 fn decodes_as(m: ObservedDimm, nv: Bool, spd: String, capacity_gib: Int, rate: Int, rank: Int, controller: String, part: String) -> Bool {
   match observed_dimm_facts(m: m) {
     DimmUndecodable { field: _ } => false
@@ -185,7 +178,6 @@ test fn mtcollins1_other_mixed_type_populations_are_neither_admitted_nor_refused
 test fn mtcollins1_RED_any_change_to_an_observed_population_loses_its_verdict() -> Bool {
   let acc = mtcollins1_run_39010930690_population
   let refd = mtcollins1_run_39005709187_population
-  // slot, buffering, rank-only, rate, controller, part, multiplicity (4+4 to 3+5) and a dropped module each unestablish
   not_covered_and_unestablished(modules: replace_at(pop: acc, memory_controller: 0, with: micron_rdimm_2r_2133(memory_controller: 0)))
     && not_covered_and_unestablished(modules: replace_at(pop: acc, memory_controller: 5, with: slot_one(m: base_hynix_mc5())))
     && not_covered_and_unestablished(modules: replace_at(pop: acc, memory_controller: 5, with: load_reduced(m: base_hynix_mc5())))

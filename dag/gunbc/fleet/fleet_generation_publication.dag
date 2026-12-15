@@ -4,9 +4,6 @@ import std.types { String, NonEmptyStr, Int, Bool }
 import std.algebra { trim }
 import std.content_hash { ContentHash, parse_content_hash, serialize_content_hash }
 
-// A number alone cannot attribute a lost commit response to an apply. Existing numeric records
-// remain readable for migration, but are explicitly weaker evidence than a plan-bound publication.
-// New writers retain the existing generation path and flock; there is no second counter or lock.
 type FleetGenerationPublication
   = FleetGenerationLegacy { generation: Int }
   | FleetGenerationPublished { generation: Int, plan_hash: ContentHash }
@@ -43,10 +40,6 @@ fn fleet_generation_publication_text(generation: Int, plan_hash: ContentHash) ->
   join([to_string(generation), serialize_content_hash(hash: plan_hash) as String], " ") as NonEmptyStr
 }
 
-// Native parser used inside the existing flock, not another interpreter invocation. It returns
-// only the counter for stale-plan comparison after validating the WHOLE record. Malformed suffixes
-// cannot be ignored. Legacy spelling is retained, so an old noncanonical counter still refuses
-// the existing exact comparison rather than being silently normalized at apply time.
 data fleet_generation_native_read_script: String = join([
   "set -euo pipefail",
   "[[ $# == 1 ]] || exit 64",
@@ -68,13 +61,6 @@ fn fleet_generation_publication_owned(observed: FleetGenerationPublication, gene
 }
 
 
-// Shared publication protocol, invoked only while the existing fleet lock is held, as the
-// existing lease owner. An immutable receipt is linked AFTER apply succeeds and BEFORE the
-// head is atomically replaced. A retry with that receipt resumes publication without effects.
-// A foreign pending receipt refuses before apply. Historical receipts attribute completion
-// after another apply advances the head. This is one generation authority, not a second counter.
-// argv: admit|publish|observe, generation path, prior, planned, reviewed bundle digest.
-// The root executor must use the existing lease-owner impersonation edge for this writer.
 data fleet_generation_native_publication_script: String = join([
   "set -euo pipefail",
   "umask 077",

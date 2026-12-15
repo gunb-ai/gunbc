@@ -79,12 +79,6 @@ import gunbc.provisioning.network_install_receipt {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// ── Supplied values at the receipt's boundary ──────────────────────────────────────────────────
-// The chain is the PRODUCTION amd64 row (gunbc.fleet.site_pxe_edge_converge site_pxe_edge_chain_pins, its second
-// row), so the paths and verifiers the receipt checks are the ones the edge would serve. The client, the clock and
-// the readings are fixtures: no unit's MAC is used, because which host NIC belongs to which unit is not yet
-// confirmed by the operator.
-
 data client: Eui48Address = mac_address(octet1: 0, octet2: 37, octet3: 144, octet4: 0, octet5: 0, octet6: 1)
 
 data other_client: Eui48Address = mac_address(octet1: 0, octet2: 37, octet3: 144, octet4: 0, octet5: 0, octet6: 2)
@@ -136,9 +130,6 @@ fn subject() -> NetworkInstallSubject? {
   }
 }
 
-// The paths an independent reader expects: the amd64 chain's members by their served names, the client's own
-// configuration (grub/install/ plus its colon-separated lowercase MAC, the file the entry grub.cfg loads) in place of
-// the entry configuration, and the seed.
 data per_mac_cfg: NonEmptyStr = "grub/install/00:25:90:00:00:01.cfg"
 
 data seed_path: NonEmptyStr = "seed/00-25-90-00-00-01/user-data"
@@ -154,7 +145,6 @@ fn all_fetches() -> List<InstallFetchReading> {
   ]
 }
 
-// The installed root as lsblk --inverse reads it: the direct layout's root partition, then the whole disk.
 data root_partition: InstalledRootDevice = InstalledRootDevice { name: "nvme0n1p2", kind: LsblkPart }
 
 data root_disk: InstalledRootDevice = InstalledRootDevice { name: "nvme0n1", kind: LsblkDisk }
@@ -196,12 +186,6 @@ fn gaps_of(r: NetworkInstallReadings) -> List<NetworkInstallGap> {
   }
 }
 
-// ── The receipt is minted ────────────────────────────────────────────────────────────────────────
-
-// POSITIVE CONTROL. Option 93 = 7 (x64 UEFI under the IANA registry), every member delivered at the path this
-// client reads, its seed served, and an installed host carrying its MAC on a disk formatted during the attempt.
-// Under a measured Secure Boot, shim, GRUB and the kernel are authenticated by their upstream verifiers, and the
-// configuration, the initrd and the seed rest on the controlled onboarding network.
 test fn a_complete_install_under_secure_boot_is_installed_to_disk_with_typed_trust() -> Bool {
   match receipt_of(r: good(secure_boot: SecureBootEnabled)) {
     Present { value: InstalledToDisk { subject: _, client_class: c, root_chain: ch, root_disk_serial: serial, root_created_at: t, installer_record_at: r, secure_boot: sb, trust: tr, observed_at: o } } =>
@@ -224,8 +208,6 @@ test fn a_complete_install_under_secure_boot_is_installed_to_disk_with_typed_tru
   }
 }
 
-// Secure Boot measured OFF: the receipt still records the install, and states that no signature was enforced:
-// every file rests on the controlled network.
 test fn secure_boot_off_puts_every_file_on_the_controlled_network() -> Bool {
   match receipt_of(r: good(secure_boot: SecureBootDisabled)) {
     Present { value: InstalledToDisk { subject: _, client_class: _, root_chain: _, root_disk_serial: _, root_created_at: _, installer_record_at: _, secure_boot: sb, trust: tr, observed_at: _ } } =>
@@ -239,8 +221,6 @@ test fn secure_boot_off_puts_every_file_on_the_controlled_network() -> Bool {
   }
 }
 
-// ── REDs: each discriminating reading withholds the receipt with its own located gap ─────────────
-
 test fn an_unmeasured_secure_boot_state_withholds_the_receipt() -> Bool {
   gaps_of(r: good(secure_boot: SecureBootUnobserved { reason: "efivar not read" }))
     == [SecureBootNotMeasured { observation: SecureBootUnobserved { reason: "efivar not read" } }]
@@ -251,7 +231,6 @@ test fn an_unmeasured_client_class_withholds_the_receipt() -> Bool {
     == [ClientClassNotMeasured { why: "no dnsmasq log line" }]
 }
 
-// 9 is EBC under the registry (RFC 4578's printed table calls it x86-64): no admitted class, never guessed.
 test fn option_93_code_9_is_unrecognized_not_x86() -> Bool {
   gaps_of(r: readings(class: ClientClassRead { client: client, code: 9 }, fetches: all_fetches(), host: installed_host(secure_boot: SecureBootEnabled)))
     == [ClientClassCodeUnrecognized { code: 9 }]
@@ -267,8 +246,6 @@ test fn a_class_read_for_another_client_is_not_this_clients() -> Bool {
     == [ClientClassReadForOtherClient { read: other_client }]
 }
 
-// GRUB read the fallback configuration (which only returns to the next boot device), not this client's: the
-// per-MAC configuration is undelivered, whatever else was fetched.
 test fn the_fallback_configuration_is_not_this_clients_configuration() -> Bool {
   let fetches = filter(all_fetches(), f => match f {
     TftpDelivered { client: _, served_path: p } => p != per_mac_cfg
@@ -302,10 +279,6 @@ test fn a_host_without_the_clients_mac_is_not_this_install() -> Bool {
     == [HostDoesNotCarryClientMac { client: client }]
 }
 
-// A link leg that was never dispatched asked the host nothing, so it cannot support "the host does not carry the
-// client's MAC" (that is a claim about the host, gunbc.design_argument::fail_closed). The gap is the mac-unread
-// carrying the cause, and it is NEVER HostDoesNotCarryClientMac. Red if the fold maps an unread mac set to the
-// "does not carry" claim.
 test fn a_never_dispatched_link_leg_is_never_not_carrying_the_mac() -> Bool {
   let host = InstalledHostReading { interface_macs: InterfaceMacsUnread { reason: "ip link leg not dispatched" }, root: disk_root(created_at: formatted), installer_record: InstallerRecordRead { written_at: installed }, secure_boot: SecureBootEnabled, observed_at: read_at }
   let gaps = gaps_of(r: readings(class: ClientClassRead { client: client, code: 7 }, fetches: all_fetches(), host: host))
@@ -313,14 +286,12 @@ test fn a_never_dispatched_link_leg_is_never_not_carrying_the_mac() -> Bool {
     && !any(gaps, g => g == HostDoesNotCarryClientMac { client: client })
 }
 
-// The live installer still running: casper's root is an overlay, with no block device under it.
 test fn the_live_installers_overlay_root_is_not_installed_to_disk() -> Bool {
   let host = InstalledHostReading { interface_macs: InterfaceMacsObserved { macs: [client] }, root: InstalledRootUnbacked { source: "overlay" }, installer_record: InstallerRecordRead { written_at: installed }, secure_boot: SecureBootEnabled, observed_at: read_at }
   gaps_of(r: readings(class: ClientClassRead { client: client, code: 7 }, fetches: all_fetches(), host: host))
     == [InstalledRootNotOnBlockDevice { source: "overlay" }]
 }
 
-// An OS already on the disk before the attempt started is not this attempt's install.
 test fn a_root_filesystem_older_than_the_attempt_is_not_this_install() -> Bool {
   let host = InstalledHostReading { interface_macs: InterfaceMacsObserved { macs: [client] }, root: disk_root(created_at: 1780000000000), installer_record: InstallerRecordRead { written_at: installed }, secure_boot: SecureBootEnabled, observed_at: read_at }
   gaps_of(r: readings(class: ClientClassRead { client: client, code: 7 }, fetches: all_fetches(), host: host))
@@ -333,7 +304,6 @@ test fn a_root_filesystem_newer_than_its_reading_is_refused() -> Bool {
     == [InstalledRootPostdatesReading { created_at: 1790009999999, observed_at: read_at }]
 }
 
-// Every gap is reported, in the fold's fixed order, never only the first.
 test fn every_gap_is_reported_in_order() -> Bool {
   let host = InstalledHostReading { interface_macs: InterfaceMacsUnread { reason: "ssh refused" }, root: InstalledRootUnread { why: "ssh refused" }, installer_record: InstallerRecordUnread { why: "ssh refused" }, secure_boot: SecureBootUnobserved { reason: "ssh refused" }, observed_at: read_at }
   gaps_of(r: readings(class: ClientClassUnread { why: "no log" }, fetches: [], host: host)) == [
@@ -351,8 +321,6 @@ test fn every_gap_is_reported_in_order() -> Bool {
   ]
 }
 
-// The live installer's squashfs is a /dev node too (a loop device) and is mounted during the attempt: the device
-// kind, not the path, refuses it, and the chain never reaches a disk (review 86916).
 test fn a_loop_backed_root_is_not_installed_to_disk() -> Bool {
   let loop0 = InstalledRootDevice { name: "loop0", kind: LsblkLoop }
   let host = InstalledHostReading { interface_macs: InterfaceMacsObserved { macs: [client] }, root: InstalledRootRead { source: "/dev/loop0", chain: FreeSemigroup { head: loop0, tail: [] }, disk_serial: Absent, created_at: formatted }, installer_record: InstallerRecordRead { written_at: installed }, secure_boot: SecureBootEnabled, observed_at: read_at }
@@ -360,7 +328,6 @@ test fn a_loop_backed_root_is_not_installed_to_disk() -> Bool {
     == [InstalledRootOnNonDiskDevice { device: loop0 }, InstalledRootChainEndsBeforeDisk { last: loop0 }]
 }
 
-// A root over a partition whose disk the reading did not reach is not established on a disk.
 test fn a_chain_that_stops_before_the_disk_is_refused() -> Bool {
   let host = InstalledHostReading { interface_macs: InterfaceMacsObserved { macs: [client] }, root: InstalledRootRead { source: "/dev/nvme0n1p2", chain: FreeSemigroup { head: root_partition, tail: [] }, disk_serial: Absent, created_at: formatted }, installer_record: InstallerRecordRead { written_at: installed }, secure_boot: SecureBootEnabled, observed_at: read_at }
   gaps_of(r: readings(class: ClientClassRead { client: client, code: 7 }, fetches: all_fetches(), host: host))
@@ -371,14 +338,11 @@ fn host_with_record(record: InstallerRecordReading) -> InstalledHostReading {
   InstalledHostReading { interface_macs: InterfaceMacsObserved { macs: [client] }, root: disk_root(created_at: formatted), installer_record: record, secure_boot: SecureBootEnabled, observed_at: read_at }
 }
 
-// A disk formatted during the attempt, booted, carrying the MAC, but with no installer record on its root: the
-// installer did not finish, and a formatted disk is not an install (merry-fox-82's side-chat review).
 test fn a_formatted_disk_without_the_installers_record_is_not_installed() -> Bool {
   gaps_of(r: readings(class: ClientClassRead { client: client, code: 7 }, fetches: all_fetches(), host: host_with_record(record: InstallerRecordAbsent)))
     == [InstallerRecordNotOnInstalledRoot { path: "/var/log/installer/autoinstall-user-data" }]
 }
 
-// A record left by an earlier install whose root this attempt reformatted is not this attempt's completion.
 test fn an_installer_record_older_than_the_attempt_is_not_this_attempts() -> Bool {
   gaps_of(r: readings(class: ClientClassRead { client: client, code: 7 }, fetches: all_fetches(), host: host_with_record(record: InstallerRecordRead { written_at: 1780000000000 })))
     == [InstallerRecordPredatesAttempt { written_at: 1780000000000, started_at: started }]

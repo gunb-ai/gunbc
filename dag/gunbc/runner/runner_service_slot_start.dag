@@ -43,34 +43,6 @@ import gunbc.runner.runner_service_slot_controller {
   service_slot_controller_execstart, service_slot_controller_execstop, service_slot_unit_env_name, service_slot_accepted_revision_env_name,
 }
 
-// THE SERVICE-SLOT START (gunbc.plans.mtcollins1_ci_service_legs (deleted 2026-11-08) F1; fleet-converge mode service_slot_start). Generic over
-// managed hosts: the host is the subject_host input and enters only through its managed row. Over the one live anchored
-// transport (gunbc.host.anchored_host_transport anchored_host_transport_for_run) it reads the host's current boot,
-// derives that boot's service population (gunbc.runner.runner_host_unit_slot current_service_population), and starts
-// one transient controller unit per member, then reads every unit back. It pushes nothing: the release is baked into
-// the image (gunbc.runner.runner_host_medium RunnerHostBakedRelease) and each unit runs from its release locus.
-//
-// EACH UNIT IS THE CONTROLLER'S, NOT THE JOB'S. Its ExecStart and ExecStop are the controller's two entries
-// (service_slot_controller_execstart / _execstop) over the baked release locus, which is its WorkingDirectory; its
-// environment names the unit and the revision this run accepted, which the controller compares with the baked one
-// before it mints; Restart=always is the re-mint (one pass per start); TimeoutStopSec bounds one deregistration with
-// readback (gunbc.runner.runner_lost_boot_sweep_run lost_boot_sweep_per_registration_allowance, the same per-registration
-// budget the sweep holds). The slot shape (gunbc.runner.runner_slot_desired) is NOT on this unit: the job runs in the
-// listener's own transient unit, which carries the shape (runner_host_unit_slot host_unit_listener_properties), so the
-// shape bounds the job's cgroup and not the controller's -- a stated divergence from the plan's "shape on the service
-// units" wording (DESIGN section 3b), because the listener unit IS the job's unit.
-//
-// THE ACCEPTED REVISION IS AN ADMITTED FLEET REVISION, never the run's raw GITHUB_SHA. Before any unit starts, the run's
-// revision is admitted through the qualification attempt's own admission (gunbc.runner.runner_qualification_revision_admission
-// observe_qualification_revision: required CI succeeded on the merge queue for it, and the default branch contains it,
-// joined into gunbc.fleet.fleet_revision_acceptance AcceptedFleetRevision), read with a gunbai-ci installation token
-// minted from the App key this run stages over its federated identity; the key is removed on every arm before a unit
-// starts. Only the admitted revision reaches a unit's environment (service_slot_accepted_revision_env_name), so the
-// controller's comparison of the baked release with that value is an EXTRA check on an admitted revision, not the only
-// one: a dispatch whose SHA equals the baked revision but was never admitted starts nothing (service_slot_start_admitted).
-// The admission module's name is the qualification attempt's because that route consumed it first; it decides fleet
-// revision admission for any run, and this is its second consumer, not a copy.
-
 data service_slot_start_attempt_prefix: String = "service-slot-start"
 data service_slot_start_receipt_path: String = "artifacts/service-slot-start-receipt.txt"
 data service_slot_start_artifact_glob: String = "artifacts/service-slot-start-*"
@@ -91,8 +63,6 @@ fn service_slot_unit_properties(unit: NonEmptyStr, revision: CommitSha) -> List<
   ]
 }
 
-// THE CONTROLLER'S EXECSTART IS THE ONE `gunbc run` LINE (gunbc.runner.runner_microvm_slot_unit microvm_locus_execstart),
-// split into its words for systemd-run's command tail; none of its words carries a space.
 fn service_slot_unit_start_command(unit: NonEmptyStr, revision: CommitSha) -> SystemdRunCommandReading {
   systemd_run_transient_retained_unit_command(
     unit: unit,
@@ -100,8 +70,6 @@ fn service_slot_unit_start_command(unit: NonEmptyStr, revision: CommitSha) -> Sy
     command_argv: split(s: service_slot_controller_execstart(release_dir: service_slot_release_locus(revision: revision)) as String, delimiter: " "),
   )
 }
-
-// ── one unit: start, then read back ─────────────────────────────────────────────────────────
 
 type ServiceSlotUnitStart
   = ServiceSlotUnitActive { unit: NonEmptyStr }
@@ -124,9 +92,6 @@ fn service_slot_unit_started(s: ServiceSlotUnitStart) -> Bool {
   }
 }
 
-// THE READBACK IS THE MANAGER'S OWN ActiveState, read over the same transport; a start whose unit is not active, or
-// whose state is unreadable, is not a started slot. A pure fold over the two supplied answers, so a witness can supply
-// them.
 fn service_slot_unit_start_of(unit: NonEmptyStr, started: Bool, start_detail: String, show_stdout: String?) -> ServiceSlotUnitStart {
   if !started {
     ServiceSlotUnitNotStarted { unit: unit, cause: start_detail }
@@ -146,12 +111,6 @@ fn service_slot_unit_start_of(unit: NonEmptyStr, started: Bool, start_detail: St
   }
 }
 
-// THE START CROSSES THE QUOTED ROUTE (merry-fox-82 side chat at a7bf4f79, P1). Two property words necessarily carry
-// spaces -- ExecStop= is the whole controller stop command and Environment= holds two assignments -- and the bare fleet
-// admission (gunbc.fleet.fleet_known_hosts_anchor portable_remote_words) refuses whitespace, so the bare dispatcher
-// could never start a unit. The start goes through gunbc.host.host_effect_realize
-// run_argv_posix_quoted_over_host_effect_transport, which quotes only under a login-shell proof and covered OpenSSH
-// releases read in the same call. The ActiveState readback stays on the bare route: every word of it is portable.
 fn service_slot_start_unit(unit: NonEmptyStr, revision: CommitSha, transport: HostEffectTransport) -> ServiceSlotUnitStart
   uses net: Network
   admit_callers: [decl_ref(module_path: "gunbc.runner.runner_service_slot_start", decl_name: "service_slot_start_over")]
@@ -175,10 +134,6 @@ fn service_slot_start_unit(unit: NonEmptyStr, revision: CommitSha, transport: Ho
   }
 }
 
-// ── the mode ─────────────────────────────────────────────────────────────────────────────────
-
-// WHAT A START RUN DID, typed: refused before any unit (no host row, no transport, the boot unobserved, no population),
-// or ran over a population with one outcome per unit. The receipt renders this; the exit is decided from it.
 type ServiceSlotStartRun
   = ServiceSlotStartRefused { cause: String }
   | ServiceSlotStartRan { host: String, boot: HostBootId, revision: CommitSha, units: List<ServiceSlotUnitStart> }
@@ -198,9 +153,6 @@ fn service_slot_start_lines(run: ServiceSlotStartRun) -> List<String> {
   }
 }
 
-// THE REVISION GATE, PURE: a run's revision either was admitted (and the admitted revision is what every unit is
-// started at) or it was not, and then `start` is never called, so no unit exists. The witness drives this with a
-// supplied admission and a start that would start units.
 type ServiceSlotRevision
   = ServiceSlotRevisionAccepted { accepted: AcceptedFleetRevision<NonEmptyStr, NonEmptyStr> }
   | ServiceSlotRevisionRefused { cause: String }
@@ -219,9 +171,6 @@ fn service_slot_start_admitted(revision: ServiceSlotRevision, start: fn(CommitSh
   }
 }
 
-// THE ADMISSION READ: stage the App key over the run's federated identity, mint the installation token, admit the
-// revision with it, and remove the key on every arm after staging -- before any unit is started, since starting
-// needs no token.
 fn service_slot_revision_observed(revision_text: String, wif: Secret, key_path: NonEmptyStr) -> ServiceSlotRevision
   uses net: Network
   admit_callers: [decl_ref(module_path: "gunbc.runner.runner_service_slot_start", decl_name: "service_slot_start_wet")]
@@ -241,7 +190,6 @@ fn service_slot_revision_observed(revision_text: String, wif: Secret, key_path: 
   }
 }
 
-// EVERY MEMBER OF THE CURRENT POPULATION IS STARTED AND READ BACK. A refusal before the population exists starts nothing.
 fn service_slot_start_over(host: String, revision: CommitSha, token: Secret) -> ServiceSlotStartRun
   uses net: Network
   admit_callers: [decl_ref(module_path: "gunbc.runner.runner_service_slot_start", decl_name: "service_slot_start_wet")]
@@ -267,8 +215,6 @@ fn service_slot_start_over(host: String, revision: CommitSha, token: Secret) -> 
 
 data service_slot_start_wif_env_name: NonEmptyStr = "WIF_ACCESS_TOKEN"
 data service_slot_start_runner_temp_env_name: NonEmptyStr = "RUNNER_TEMP"
-// the run's GITHUB_TOKEN reads the host's running-OS receipt, which carries its per-boot pin
-// (gunbc.runner.runner_initialization runner_host_pinned_binding).
 data service_slot_start_github_token_env_name: NonEmptyStr = "GITHUB_TOKEN"
 data service_slot_start_key_file_name: String = "service-slot-start-app-key"
 

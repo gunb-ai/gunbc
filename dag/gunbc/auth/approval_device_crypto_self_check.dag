@@ -34,22 +34,6 @@ import gunbc.auth.approval_device_crypto_realization {
 import gunbc.auth.approval_device_crypto_receipt { device_crypto_receipt_startup }
 import gunbc.auth.approval_device_crypto_wire { SignatureCheck, P256Multiple, OrderItself, OrderMinusOne }
 
-// THE DEVICE-CRYPTO SERVICE'S STARTUP SELF-CHECK (the startup fold its program descriptor names, gunbc.auth.approval_device_crypto_realization device_crypto_native_ingress).
-// Before the verifier binds a port it executes every obligation of
-// gunbc.auth.approval_device_crypto_realization device_crypto_obligations on the real folds, mints a
-// DeviceCryptoHandlerReceipt over the ones that held, and asks device_crypto_receipt_admission whether that receipt
-// covers the whole population. The receipt's exact_revision is the SHA-256 of the running executable's own
-// octets (the host only reads those bytes; extdeps.crypto.sha2 computes the digest here), so a receipt names the
-// binary that produced it and is re-minted at every start. A refusal is a refused start: the process never
-// listens, never serves. The realization row itself stays NativeDeviceCryptoUnavailable; binding it is a later
-// change that consumes this receipt.
-//
-// EACH OBLIGATION IS DISCHARGED BY A POSITIVE AND A RED, over the same carriers the probe
-// gunbc.instruments.native_serve_device_crypto_probe sends over the wire (which imports them from here, so the
-// supplied values have one home): a fold that answered the owed verdict for every input passes the first and
-// fails the second.
-
-// ── The carriers ─────────────────────────────────────────────────────────────────────────────
 fn octets_text(octets: List<Int>, url_safe: Bool) -> String {
   match base64_of(octets: octets, url_safe: url_safe) {
     Present { value: t } => t
@@ -92,7 +76,6 @@ fn sample_attestation_expectation(client_data: NonEmptyStr) -> AttestationExpect
   }
 }
 
-// The assertion's key is the attestation's credential key, as gunbc.instruments.native_app_attest joins them.
 fn sample_assertion_expectation() -> AssertionExpectation {
   AssertionExpectation {
     key_id: sample_key_id_b64 as AttestKeyId,
@@ -111,8 +94,6 @@ fn sample_credential_point() -> NonEmptyStr {
   }
 }
 
-// ── The obligations ──────────────────────────────────────────────────────────────────────────
-// n times the base point is infinity; (n - 1) times it is not. The scalar is the curve's own order (p256_n).
 fn p256_multiple_scalar(m: P256Multiple) -> BigNat? {
   match m {
     OrderItself => Present { value: p256_n }
@@ -125,7 +106,6 @@ fn p256_scalar_is_infinity(scalar: BigNat) -> Bool {
   jacobian_is_infinity(p: p256_double_scalar(u1: scalar, g: g, u2: bignat_zero_limbs(), q: g))
 }
 
-// An unformable scalar proves nothing: the obligation does not hold.
 fn p256_multiple_holds(m: P256Multiple, infinity: Bool) -> Bool {
   match p256_multiple_scalar(m: m) {
     Absent => false
@@ -165,8 +145,6 @@ fn signature_obligation_holds() -> Bool {
   signature_verified(v: verifies) && signature_invalid(v: mutated) && signature_invalid(v: other)
 }
 
-// Apple's published iOS 14.4 sample carries no authData extensions map (Apple describes it as optional), so the owed
-// verdicts are the success arms (gunbc.instruments.native_app_attest states the same standing).
 fn attestation_is_verified(v: AttestationVerification) -> Bool {
   match v {
     AttestationVerified { verified: _ } => true
@@ -208,9 +186,6 @@ fn assertion_refused_with_app_id_mismatch(v: AssertionVerification) -> Bool {
   }
 }
 
-// gunbc.instruments.native_app_attest's control shape: altered client data must fail the signature (checked through
-// assertion_signature_verifies_for, which isolates the signature from the structural steps) and
-// a wrong app id must be refused as such, so a constant-answer verify_assertion does not earn the obligation.
 fn assertion_expectation_with(e: AssertionExpectation, client_data: NonEmptyStr, app_id: NonEmptyStr) -> AssertionExpectation {
   AssertionExpectation { key_id: e.key_id, public_key_point_b64url: e.public_key_point_b64url, client_data: client_data, app_id: app_id, admitted_validation_categories: e.admitted_validation_categories, expected_bundle_version: e.expected_bundle_version }
 }
@@ -243,10 +218,6 @@ fn device_crypto_obligation_holds(o: DeviceCryptoObligation) -> Bool {
   }
 }
 
-// ── The receipt ──────────────────────────────────────────────────────────────────────────────
-// Runs `obligations` (the whole population in production), refuses naming the evidence of any that did not hold, and
-// otherwise hands the receipt to gunbc.auth.approval_device_crypto_receipt device_crypto_receipt_startup, whose exact
-// revision is the executable's SHA-256. An empty executable has no revision and refuses.
 fn device_crypto_startup(obligations: List<DeviceCryptoObligation>, executable_octets: List<Int>) -> NativeServeStartup<DeviceCryptoHandlerReceipt> {
   if count(executable_octets) == 0 {
     NativeServeStartupRefused { reason: "the running executable's octets are empty, so the receipt has no exact revision" }

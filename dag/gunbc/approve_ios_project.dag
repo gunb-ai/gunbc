@@ -29,32 +29,6 @@ import extdeps.languages.yaml.emit { emit_yaml, EmittedYaml, YamlEmitRefused, ya
 import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, ArtifactGenerationRefused, GeneratedArtifactProduction, artifact_always_valid }
 import gunbc.generated_artifact { ApproveIosProjectYmlArtifact }
 
-// THE APPROVE APP'S XCODE PROJECT, as the authority apps/approve-ios/project.yml is projected from
-// (gunbc.generated_artifact ApproveIosProjectYmlArtifact; the drift gate holds the committed file
-// equal to expected_approve_ios_project_yml). XcodeGen reads that file on the operator's Mac and
-// writes Approve.xcodeproj and Approve/Info.plist from it; neither is committed.
-//
-// WHY THE INFO.PLIST KEYS ARE FIELDS OF A RECORD RATHER THAN A LIST OF ENTRIES. XcodeGen writes the
-// target's Info.plist itself from `info.properties`, so Xcode does not generate it and every
-// INFOPLIST_KEY_* build setting is IGNORED (extdeps.apple.build_settings carries no such arm). That
-// is how the app shipped letterboxed and with no Face ID purpose string while the spec appeared to
-// declare both. Each key the app cannot run correctly without is therefore a required field here:
-// omitting one is not a missing row a check might notice, it is a record that does not construct.
-//   launch_screen      UILaunchScreen -- without it iOS runs the app letterboxed.
-//   face_id_purpose    NSFaceIDUsageDescription -- without it the first Face ID prompt (the enclave
-//                      key's access control, extdeps.apple.secure_enclave) terminates the app.
-//   display_name       CFBundleDisplayName -- the home-screen name.
-//   orientations       UISupportedInterfaceOrientations -- without it Xcode warns "All interface
-//                      orientations must be supported", which warnings-as-errors makes fatal.
-//   background_modes   UIBackgroundModes -- remote-notification, so an approval push wakes the app.
-//   server_host        ApproveServerHost -- read by ServerConfig at launch.
-//   apns_environment   ApproveApnsEnvironment -- read by ServerConfig at launch.
-//   short_version      CFBundleShortVersionString -- approval_app_bundle_version, the verifier's row.
-//   build_number       CFBundleVersion -- approve_build_number.
-// apns_environment is xcconfig-substituted from Config/Team.xcconfig. server_host is NOT: it is the
-// broker's public host (gunbc.auth.approval_broker_placement approval_broker_public_host_from), the
-// same composition the approval links are issued against, written into the spec as a value. It was
-// an operator-typed APPROVE_SERVER_HOST, a second authority for where the broker answers.
 type ApproveAppInfo {
   launch_screen: LaunchScreen
   face_id_purpose: String
@@ -98,24 +72,12 @@ fn approve_info_properties(i: ApproveAppInfo) -> List<PlistEntry> {
   ]
 }
 
-// aps-environment follows how the build was signed (extdeps.apple.apns ApnsEnvironment); the App
-// Attest environment is extdeps.apple.app_attest AppAttestEnvironment -- "development" for an Xcode
-// build, "production" for TestFlight/App Store (the AAGUID the server checks follows it). The
-// time-sensitive key grants the level gunbc.auth.approval_apns_publish sends approval requests at, so
-// they reach the phone through Focus; it needs no Apple review, and automatic signing adds the
-// capability to the App ID.
 data approve_entitlements: List<PlistEntry> = [
   plist_entry(key: "aps-environment", value: plist_string(s: "$(APNS_ENVIRONMENT)")),
   plist_entry(key: "com.apple.developer.devicecheck.appattest-environment", value: plist_string(s: "$(APP_ATTEST_ENVIRONMENT)")),
   plist_entry(key: apns_time_sensitive_entitlement_key as String, value: PlistBoolean { value: true })
 ]
 
-// XCODE RELEASE: the one the operator builds with (extdeps.apple.xcode xcode_26_6), so XcodeGen
-// stamps LastUpgradeCheck 2660 and Xcode 26.6 finds nothing newer to offer. Stamped 16.0, then
-// 26.0 (2600), Xcode offered "Update to recommended settings" on every regeneration. The settings
-// that check proposes are set explicitly at the project level below.
-// DEPLOYMENT TARGET iOS 17.0: kept, the operator's ruling for this app (gunbc.approve_ios_app:
-// SwiftUI, iOS 17+). Raising the toolchain does not raise it; nothing in the app needs a newer OS.
 data approve_project_options: ProjectOptions = ProjectOptions {
   bundle_id_prefix: "ai.gunb",
   deployment_targets: [PlatformDeploymentTarget { platform: IosPlatform, version: DottedVersion { major: 17, minor: 0 } }],
@@ -123,12 +85,6 @@ data approve_project_options: ProjectOptions = ProjectOptions {
   create_intermediate_groups: true,
 }
 
-// DEVELOPMENT_TEAM, APNS_ENVIRONMENT and APP_ATTEST_ENVIRONMENT come from Config/Team.xcconfig
-// (operator-local, not generated).
-// LANGUAGE MODE: Swift 5 (SWIFT_VERSION 5.10) with SWIFT_STRICT_CONCURRENCY complete, i.e. the Swift 6
-// mode's data-race checking reported as diagnostics; with warnings as errors (operator ruling,
-// 2026-09-24: -D warnings) each of those diagnostics fails the build, which is the Swift 6 bar
-// without the mode switch.
 data approve_project_settings: List<BuildSetting> = [
   BuildSetting { name: SwiftVersion, value: "5.10" },
   BuildSetting { name: SwiftStrictConcurrency, value: "complete" },
@@ -139,14 +95,6 @@ data approve_project_settings: List<BuildSetting> = [
   build_setting_bool(name: GccTreatWarningsAsErrors, on: true)
 ]
 
-// The generated Info.plist carries CFBundleShortVersionString and CFBundleVersion as these same rows
-// (approve_info_properties): XcodeGen writes the plist from its properties and does not substitute
-// the build settings into it, so a plist that omitted them shipped XcodeGen's default 1.0.
-// THE BUNDLE IDENTIFIER AND MARKETING VERSION ARE THE APP ATTEST VERIFIER'S ROWS
-// (gunbc.auth.approval_app_attest_config), read here rather than restated: the server admits an
-// attestation only for that App ID and CFBundleShortVersionString, so the build and the verifier
-// cannot disagree. CURRENT_PROJECT_VERSION (CFBundleVersion) is the build number, which nothing on
-// the server checks; it is 1 for the bring-up build.
 data approve_build_number: String = "1"
 
 fn approve_app_target(server_host: NonEmptyStr, google_redirect_scheme: String) -> XcodeGenTarget {
@@ -168,10 +116,6 @@ fn approve_app_target(server_host: NonEmptyStr, google_redirect_scheme: String) 
   }
 }
 
-// The test bundle carries the fixture vectors EMITTED by gunbc.auth.approval_device_redemption_fixtures
-// (gunbc.generated_artifact ApprovalDeviceVectorsArtifact) as a resource, never a hand copy. A test
-// bundle needs an Info.plist and declares no key of its own, so Xcode synthesizes it
-// (GENERATE_INFOPLIST_FILE); without it the target has none and does not build.
 data approve_tests_target: XcodeGenTarget = XcodeGenTarget {
   name: "ApproveTests",
   product_type: UnitTestBundleProduct,
@@ -184,18 +128,12 @@ data approve_tests_target: XcodeGenTarget = XcodeGenTarget {
   package_dependencies: [],
 }
 
-// GoogleSignIn-iOS 9.0.0 is the first release that takes a custom nonce, which the enrolment binds
-// to the device keys (gunbc.auth.approval_google_enrolment google_enrolment_nonce). `from` admits
-// later 9.x releases and never an earlier one.
 data google_sign_in_package: SwiftPackage = SwiftPackage {
   name: "GoogleSignIn",
   url: "https://github.com/google/GoogleSignIn-iOS",
   from: "9.0.0",
 }
 
-// THE REDIRECT URL SCHEME IS THE REVERSED CLIENT ID (Google's iOS registration): the client id
-// "<n>-<h>.apps.googleusercontent.com" redirects to "com.googleusercontent.apps.<n>-<h>". A client id
-// that does not end in the Google suffix has no scheme to derive and the projection refuses.
 data google_client_id_suffix: String = ".apps.googleusercontent.com"
 data google_redirect_scheme_prefix: String = "com.googleusercontent.apps."
 
@@ -227,17 +165,6 @@ data approve_ios_project_header: String = join([
   ""
 ], "\n")
 
-// THE PROJECTION OVER THE PUBLIC PORT, so the dependence on that row is a function a claim can exercise
-// rather than a sentence. The broker's tailnet host is NOT a caller-chosen parameter: it comes from the
-// single placement + tailnet-zone authority (gunbc.auth.approval_broker_placement / the one
-// tailnet_host_labels composition), so this projection can never be fed a domain that drifts from known_hosts
-// (review 94196 F2).
-//
-// A NON-DEFAULT PORT REFUSES RATHER THAN BEING DROPPED. ServerConfig builds https://<host><path>
-// and carries no port, so a broker published on another listener would be projected as a host the
-// app then dials on 443 -- a plausible address that answers as something else. Carrying the port is
-// an Info.plist key plus a ServerConfig field; until a port row exists to need them, the honest arm
-// is a refusal naming that.
 fn approve_ios_project_yml_from(port: Port?) -> ApproveIosProjectGeneration {
   match port {
     Present { value: p } => ApproveIosProjectRefused { reason: join([

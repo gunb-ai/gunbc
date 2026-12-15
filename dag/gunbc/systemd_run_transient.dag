@@ -27,11 +27,6 @@ type SystemdRunTransientWaitOutcome
   = SystemdRunTransientWaitCompleted { exit_code: Int, stdout: String, stderr: String }
   | SystemdRunTransientWaitTransportRefused { reason: String }
 
-// THE BRIDGE CARRIES THE TYPED COMMAND, NOT ITS INGREDIENTS. The unit name and the properties used
-// to arrive here as separate parameters and were re-rendered through systemd_run_property_argv —
-// a second spelling of the same words, one projection downstream of the authority. They now arrive
-// inside an ArgvCommand minted by the typed builders (systemd_run_transient_unit_command and
-// siblings), and the bridge only turns that one projection into the words each transport runs.
 fn systemd_run_transient_operation_argv(command: ArgvCommand) -> ArgvMaterialization {
   shell_materialize_operation_argv(
     systemd_run_transient_path,
@@ -58,9 +53,6 @@ fn systemd_run_transient_outcome_from_result(success: Bool, stdout: String, stde
   }
 }
 
-// The transport owns the program head (argv: ["systemd-run", command_argv]); the words handed
-// to it are the argument tail, not the full argv — passing argv_words here would run
-// 'systemd-run systemd-run --unit=...'.
 fn systemd_run_transient_local(command: ArgvCommand) -> SystemdRunTransientOutcome {
   let result = systemd.SystemdRun.RunTransient(command_argv: systemd_run_command_argument_words(command: command))
   systemd_run_transient_outcome_from_result(success: result.success, stdout: result.stdout, stderr: result.stderr)
@@ -122,7 +114,6 @@ fn systemd_run_transient_read(
   }
 }
 
-// The transport owns the program head; hand it the argument tail (see systemd_run_transient_local).
 fn systemd_run_transient_wait_local(command: ArgvCommand) -> SystemdRunTransientWaitOutcome {
   let result = systemd.SystemdRun.RunTransientAndWait(command_argv: systemd_run_command_argument_words(command: command))
   systemd_run_transient_wait_outcome_from_result(
@@ -184,11 +175,6 @@ fn systemd_run_transient_wait_ssh(
   }
 }
 
-// This boundary preserves normal exit codes such as FCI-1's 0 and 86. It does not claim that a
-// signal death is an exact ProcessSignaled observation: systemd-run --wait has reported success for
-// signal-killed default transient services (systemd/systemd issue 22812, systemd 245). A consumer
-// needing that distinction must join a richer manager/process observation; it may not fabricate an
-// integer from this result.
 fn systemd_run_transient_wait_read(
   transport: HostEffectTransport,
   command: ArgvCommand,
@@ -206,12 +192,6 @@ fn systemd_run_transient_wait_read(
   }
 }
 
-// Token comparison over words: exact and order-sensitive, and REFUSING any word that carries the
-// Token comparison over words: exact and order-sensitive, and REFUSING any word that carries the
-// token separator -- the comparison is injective only while no word contains it, and a word that
-// does must refuse rather than compare (the split-words control pins that). Length first: two
-// lists that join to the same text with different cardinalities are NOT the same argv, and the
-// join alone would hide it whenever a word carries an embedded separator.
 fn argv_exact_token_equal(left: List<String>, right: List<String>) -> Bool {
   if any(left, w => string_contains(s: w, pattern: "\n")) || any(right, w => string_contains(s: w, pattern: "\n")) {
     false
@@ -220,15 +200,6 @@ fn argv_exact_token_equal(left: List<String>, right: List<String>) -> Bool {
   }
 }
 
-// The transport template carries no words of its own beyond the program head, so this predicate
-// is narrow by construction: the materialized words are ["systemd-run"] ++ the caller's
-// command_argv, and the authority is the same command's own words — tail order and property
-// population CANNOT disagree, both sides come from the one projection. What the check still
-// catches: a changed or misspelled program head (the one word the projection does not own), any
-// word carrying an embedded newline (argv_exact_token_equal refuses those instead of letting a
-// join hide a separator), and any materialization refusal. The old two-folds-agree check
-// dissolved into construction; this predicate survives as that narrowed witness mount (the nbd
-// witnesses call it to prove the words materialize at all), not as an order guard.
 fn systemd_run_transient_operation_argv_matches_authority(command: ArgvCommand) -> Bool {
   let authority = argv_words(command: command)
   match systemd_run_transient_operation_argv(command: command) {

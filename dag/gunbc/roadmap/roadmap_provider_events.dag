@@ -38,15 +38,6 @@ import extdeps.llm.claude_code_stream_json {
   claude_code_stream_line,
 }
 
-// THE HARNESS ARMS ARE THE READ SIDE OF gunbc.harness.harness_tool_kind. A harness tool use is
-// written with an item type derived from its HarnessTool, and provider_item_activity inverts that same
-// declaration, so a file read, a file write, a single-match edit and a command arrive as four
-// different activities. Write and edit are NOT folded onto EditingFiles: that arm is the Codex
-// provider's file_change, a patch item that does not say which of the two happened, and folding
-// them would make the read lossy where the write was exact. A consumer that wants "anything that
-// changed a file" takes the three arms together; one that wants them apart still can.
-// HarnessRefusingUnrecognizedTool is a tool use whose name the harness does not declare -- the
-// dispatcher refused it, and it is reported as that rather than as a command or an unknown item.
 type ProviderItemActivity
   = RunningCommand
   | EditingFiles
@@ -64,21 +55,6 @@ type ProviderItemActivity
   | HarnessRefusingUnrecognizedTool
   | UnclassifiedItem
 
-// ONE SHARED EVENT VOCABULARY. Codex, Claude Code, and the gunbc harness write one JSONL
-// stream the belt reads; the kind is not a Codex type that other providers nickname into.
-// CodexProviderEventKind is deleted (gunbc.design_argument::replacement_migration replacement migration at the root).
-// THE GUNBC HARNESS INTERLEAVES EVENTS OF ITS OWN in that stream: round.usage, the
-// per-round token and clock accounting the dashboard's round strip reads (gunbc.harness.harness_throughput);
-// turn.alignment_checkpoint_due, the epoch-boundary announcement a chain-carrying turn ends on;
-// and turn.wire_log_unwritable, the non-terminal notice that a round's durable wire-log write
-// refused (gunbc.harness.harness_turn). The phase fold leaves the provider state unchanged on the
-// non-terminal pair; turn.placement_waiting, the worker announcing that it is waiting in line for a
-// serving seat before any provider call (gunbc.harness.harness_cli harness_bind_seat_waiting); and the session-lifecycle
-// events (gunbc.harness.harness_session_recovery SessionLifecycleEventType), non-terminal notices the provider
-// phase leaves unchanged -- the continuation reads them from the same stream through session_recovery_of_events, so
-// refusing them here refused the whole stream (an unknown line refuses the parse) while the recovery reader needed them. Before these arms the whole stream was refused at such a line as an unknown
-// event type, so a live harness attempt rendered as "Agent evidence refused" with no strip
-// (first belt-dispatched attempt, 2026-09-04).
 type ProviderEventKind
   = ThreadStarted
   | TurnStarted
@@ -96,8 +72,6 @@ type ProviderEventKind
   | HarnessSessionRecoveryNotice
   | HarnessPlacementWaiting
 
-// Skip is not refuse: a line the classifier names as noise is dropped and the stream continues.
-// Refuse is a located stream failure. The classifier decides which; jq does not.
 type ProviderEventSkipReason
   = SkipRateLimitEvent
   | SkipClaudeUserWithoutToolResult
@@ -132,14 +106,6 @@ type ProviderParseFold {
   refused_reason: String
 }
 
-// BUDGET SPENT IS TERMINAL AND IS NOT FAILED. The harness ends a turn when its step budget is spent
-// (gunbc.harness.harness_turn turn.budget_exhausted) or when a chain-carrying epoch announces its
-// alignment checkpoint (turn.alignment_checkpoint_due -- adjudication is the workflow's, and it is
-// not a pronouncement on the work); the work those rounds produced is in the
-// worktree and the belt commits and verifies it exactly as it does a completed turn. Folding it into
-// ProviderFailed put "Agent failed" beside "Verification passed" on one row (attempt 7f08b76ceb8f4424,
-// 2026-09-04), a pair the reader cannot reconcile because it is false: nothing failed. The verdict is
-// the judge of the work; this state says only that the worker was stopped, and how far it got.
 type ProviderExecutionState
   = ProviderNotStarted
   | ProviderStarting { activity: String }
@@ -150,50 +116,13 @@ type ProviderExecutionState
   | ProviderBudgetSpent { activity: String, detail: String }
   | ProviderEventsRefused { activity: String, detail: String }
 
-// review 44089. These are budgets measured in CHARACTERS — a count of a unit, not a bare scalar —
-// so they consume std.measure's CharacterCount on the same Measure<Count, One, Nat> axis
-// HardwareThreadCount instantiates, and the oversize test is measure_le rather than a raw >. The
-// wire spellings (the jq slice bounds and the refusal text) project the count at the boundary; the
-// budgets themselves never travel as Int.
-
 data codex_provider_event_line_observation_budget: CharacterCount = character_count(count: 65536)
 
 data codex_provider_projection_type_budget: CharacterCount = character_count(count: 128)
 data codex_provider_projection_detail_budget: CharacterCount = character_count(count: 4096)
 
-// The agent's REPORT gets its own budget rather than reusing the detail budget beside it, because
-// the two bound different things for different readers. A detail is a diagnostic — a terminal
-// error's message, read to find out what broke, and short by nature. A report is what the provider
-// says it DID, and it is the text an operator reads to judge whether the work is any good; it is
-// the closest thing the dashboard has to the agent's answer. Sharing one number would mean a future
-// tuning of either bound silently retunes the other, which is the coincidence-not-concept trap
-// gunbc.design_argument::minimize_redundancy warns about — they are the same TYPE (CharacterCount, the same Measure axis) and
-// genuinely different FACTS.
-//
-// 8192 is chosen against the incident this whole projection exists to prevent: a single
-// item.completed carrying ~154KB of aggregated command output, which killed the old 64KB line
-// reader. A report is bounded an order of magnitude under the 65536 line budget, so it cannot be
-// the payload that reproduces that failure, while still being generous enough that a substantial
-// multi-paragraph summary arrives whole and truncation stays the exception rather than the norm. It
-// is deliberately larger than the 4096 detail budget: an error message that needs 4KB is
-// pathological, a work summary that needs 6KB is ordinary.
-
 data codex_provider_projection_message_budget: CharacterCount = character_count(count: 8192)
 
-// TRUNCATION IS REPORTED, NEVER SILENT — the one place this projection could otherwise fabricate a plausible output (gunbc.design_argument::fail_closed). Everywhere else the bounds guard a machine-read classification, where a cut string simply fails to match and refuses; here the bounded value is PROSE AN OPERATOR READS AND ACTS ON, so a report severed mid-sentence and presented as if complete is a wrong answer delivered confidently — the operator would judge the work on a fragment while the screen gave no sign anything was missing. The projected envelope therefore carries the boundedness as its own member — a `message` object pairing the bounded text with a `truncated` flag — where truncated is computed from the ORIGINAL length before slicing, so it is a statement about the provider's actual output rather than about the slice. A consumer that renders text without consulting truncated is re-opening the arm this row closes, which is why the flag is a sibling of the text and not a derived guess about whether the slice happens to sit on the budget.
-// DECLARED SCAFFOLD (review 44058, gunbc.design_argument::how_to_work). This is a jq PROGRAM assembled by join — a foreign
-// language built as a string. It exists ONLY to BOUND a provider JSONL line (Codex, and since
-// gunbc#13670 Claude stream-json) before the substrate reads it; every semantic decision — which
-// lines count, how a line classifies, skip versus observe versus refuse — lives in the typed
-// readers (claude_code_stream_line, parse_codex_jsonl) and in classify_*, never here. The Claude
-// arms are the growth review 78437 named; dropping them is not the repair (review 78439: the belt
-// reads Claude's attempt JSONL through this same filter, so without them every Claude line reaches
-// the classifier with only its type and tool activity is misread or dropped). They retire with
-// the filter: DISSOLVES ON observation reading the attempt JSONL under a substrate-side line bound
-// instead of shelling to a projector, at which point BOTH this filter and
-// ProviderEventProjectionCapability delete together, or earlier under a provider-neutral bound
-// (a generic string walk with reported truncation) that carries no provider field names.
-// Interpolated values are the CharacterCount budgets above, never caller input.
 data codex_provider_event_projection_filter: NonEmptyStr = join([
   "fromjson | def event_type: if (.type | type) == \"string\" then .type[0:",
   to_string(character_count_value(c: codex_provider_projection_type_budget)),
@@ -256,47 +185,6 @@ fn classify_claude_code_stream_line(line: ClaudeCodeStreamLine) -> ProviderEvent
   }
 }
 
-// The attempt-owned provider-events.jsonl remains the complete Codex protocol authority. Workflow
-// observation first runs a separately modeled jq capability over that file. `--raw-input` plus
-// `fromjson` proves exactly one JSON value per physical JSONL line before emitting only a bounded
-// envelope (top-level event type, bounded item type, and a bounded terminal error detail); two
-// values on one line, a multiline value, and malformed JSON all refuse. Large command
-// aggregated_output therefore becomes opaque to the synchronous dashboard without becoming lost
-// evidence or an invented success. The exact jq executable and identity probe are part of
-// dispatch-platform Ensure and dashboard provisioning; absence refuses before dispatch and is also
-// visible as an observation refusal for retained attempts. A malformed raw event makes jq nonzero,
-// so no parsed prefix is accepted as a complete observation.
-
-// Codex --json is the provider protocol authority: one JSON object per line with thread.started,
-// turn.started, item.*, turn.completed, turn.budget_exhausted, turn.failed, and error event types,
-// plus the harness's own round.usage, turn.alignment_checkpoint_due and turn.wire_log_unwritable
-// (gunbc.harness.harness_turn). The raw stream is
-// structurally reduced by codex_provider_event_projection_filter before this bounded total envelope
-// classifier runs. The shared RFC 8259 grammar proves each projected line parseable, then the
-// classifier requires the emitted top-level `type` member to be the first object member before
-// selecting a closed event variant. That fail-closed envelope rule prevents a nested item or
-// user-authored string containing `type: turn.completed` from fabricating terminal success.
-// Projected lines are mechanically bounded; the remaining line budget is a red control against
-// projector drift and refuses before grammar descent with the payload elided. Unknown, reordered,
-// malformed, or truncated projected lines still refuse with their located evidence and parsed
-// prefix. A refusal is a workflow fact, never dropped as console noise. Item activity is only a
-// presentation projection from the bounded item type; terminal success/failure comes only from the
-// anchored top-level turn.completed, turn.failed, or error envelope, never from tmux Spawned.
-
-// review 44058. Both reads below are ANCHORED walks over the projector's own envelope shape, not
-// scans. codex_line_contains_type_token, which this replaces, searched the whole line for a
-// `"type":"…"` fragment in either spacing — so an agent_message whose text quoted
-// `"type":"file_change"` reclassified the pane's activity, the same fragment-scan class the
-// top-level classifier already refused to use for terminal events and the same one the dashboard
-// health readback was repaired for. The projector emits exactly {"type":…} for plain events and
-// {"type":…,"item":{"type":…}} for item events — plus, on an agent_message item only, a "message"
-// member SIBLING to and AFTER item.type carrying the bounded report and its truncation flag. The
-// anchor is unaffected by that addition and that is why it was placed there: item.type remains
-// item's FIRST member, so the walk's landing position is unchanged, and a report whose own text
-// quotes an item-type fragment still cannot reclassify the pane because the walk never reaches it.
-// Both anchored members have a known position and the walk either lands on it or answers false.
-// codex_envelope_member_value_start is the single step both readings share (gunbc.design_argument::minimize_redundancy, one concept).
-
 fn codex_envelope_object_first_member(raw: String, at: Int) -> Int? {
   let start = json_text_skip_ws(s: raw, i: at)
   if json_text_starts_with_at(s: raw, i: start, lit: "\{") {
@@ -350,11 +238,6 @@ fn codex_line_has_top_level_type(raw: String, event_type: String) -> Bool {
   }
 }
 
-// THE ITEM TYPE IS READ ONCE, AS A VALUE, and classified afterwards. The walk is the anchored one
-// described above; what it returns is the text between the quotes of item's first member, and only
-// when that member is a well-formed string followed by `,` or `}`. An item type carrying an escape
-// comes back in its escaped spelling, which equals no declared kind and so classifies as
-// unclassified -- the same answer the per-candidate token comparison this replaces gave.
 fn codex_line_item_type(raw: String) -> String? {
   match codex_envelope_object_first_member(raw: raw, at: 0) {
     Absent => none
@@ -426,9 +309,6 @@ fn harness_tool_item_activity(tool: HarnessTool) -> ProviderItemActivity {
   }
 }
 
-// The item types below are the Codex provider's own and the harness's agent_message. The kinds a
-// harness tool use is written as are not spelled here: they are read through
-// gunbc.harness.harness_tool_kind, which is also what wrote them.
 fn codex_provider_item_activity(item_type: String) -> ProviderItemActivity {
   if item_type == "file_change" {
     EditingFiles
@@ -479,11 +359,6 @@ fn provider_item_activity_label(activity: ProviderItemActivity) -> String {
   }
 }
 
-// EVERY SESSION-LIFECYCLE EVENT IS A NON-TERMINAL NOTICE, and which types those are is the harness's one
-// decoder (gunbc.harness.harness_session_recovery session_lifecycle_event_type_spelled), never a list spelled
-// here: the two arms this replaced named turn.recovery_needed and turn.resumed, so when the harness gained
-// turn.request_pending and turn.request_redelivered this reader refused the whole stream at the first one,
-// and a re-delivered round that completed never read terminal, so no capture was owed.
 fn provider_line_is_session_lifecycle_event(raw: String) -> Bool {
   match session_lifecycle_event_type_spelled(spelled: w => codex_line_has_top_level_type(raw: raw, event_type: w)) {
     Present { value: _ } => true
@@ -683,8 +558,6 @@ fn parse_codex_jsonl(text: String) -> ProviderEventParse {
   )
 }
 
-// THE WAIT'S REASON, READ FROM ITS OWN LINE. The line is the harness's own construction, so a
-// line that does not decode is shown as itself rather than guessed at.
 fn harness_placement_waiting_detail(raw: String) -> String {
   match parse_json_document(s: raw) {
     JsonDocumentUnreadable { gap: _ } => join(["undecodable wait announcement: ", raw], "")
@@ -722,9 +595,6 @@ fn provider_execution_fold_event(
   }
 }
 
-// THE EVENT STEP: what a still-open row absorbs from one provider event.
-// Written once and called by both unlocked terminality classes (NotStarted
-// and Working absorb identically) so the event arms are not cloned.
 fn provider_execution_event_step(
   state: ProviderExecutionState,
   event: ProviderEvent,
@@ -847,26 +717,6 @@ fn provider_execution_detail(state: ProviderExecutionState) -> String {
   }
 }
 
-// TERMINALITY PARTITION: the ONE classifier over ProviderExecutionState that
-// every terminality reader folds over, instead of each matching the variant
-// list with its own arm set. The five classes are the least common refinement
-// of the three consumers' partitions:
-//   belt (belt_provider_is_terminal):        TerminalCompleted, TerminalRefused  => true
-//                                            EventsRefused, NotStarted, Working => false
-//   event fold (provider_execution_fold_event): the two Terminal* classes and EventsRefused are the
-//                                            locked arm (the event is over); NotStarted and Working
-//                                            are the unlocked arm (the event still folds)
-//   reconcile (provider_execution_reconcile_process): TerminalCompleted reconciles against the
-//                                            process evidence; the other four classes keep
-//                                            themselves (Working except for its not-started arm)
-// The EventsRefused difference that used to live in a comment (the belt keeps it
-// open, the event fold locks it) is a SEPARATE VARIANT here, so it lives in the
-// type: belt folds one way over TerminalRefused and another over
-// TerminalityEventsRefused, and the event fold folds them identically.
-// dag/std/algebra has no projection combinator, so this is hand-authored: a
-// total match over the closed coproduct's inhabitance onto a small typed
-// partition (the A3/A6 house shape — one total named classifier as the single
-// authority, every consumer folding over it).
 type ProviderExecutionTerminality
   = TerminalityCompleted { activity: String }
   | TerminalityRefused
@@ -887,12 +737,6 @@ fn provider_execution_terminality(state: ProviderExecutionState) -> ProviderExec
   }
 }
 
-// REPORTING/WORKING ACTIVITY: the one split the ItemCompleted label makes —
-// Reporting finishes the item, the other eleven activities keep working. Same
-// house shape as the terminality partition above: a total match over the
-// closed coproduct's inhabitance onto a small typed partition, so the fold
-// names the Reporting case instead of defaulting the other eleven activities
-// behind a wildcard (and a new activity variant forces a decision here, once).
 type ProviderItemActivityKind
   = ItemKindReporting
   | ItemKindWorking
@@ -917,11 +761,6 @@ fn provider_item_activity_kind(activity: ProviderItemActivity) -> ProviderItemAc
   }
 }
 
-// CARRIED DETAIL: the states that inhabit a detail string — the three refusals
-// and the awaiting-seat wait — and the value is that detail. std's Optional
-// carrier applied to this coproduct's inhabitance (A3/A6 house shape); the
-// reader matches the partition (Present/none) instead of re-listing the four
-// detail-carrying variants with a wildcard default.
 fn provider_execution_carried_detail(state: ProviderExecutionState) -> String? {
   match state {
     ProviderNotStarted => none

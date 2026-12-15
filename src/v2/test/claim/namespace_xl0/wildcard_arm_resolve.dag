@@ -25,20 +25,6 @@ import extdeps.communication.medium { Lossless, Medium }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A WILDCARD MATCH ARM BINDS NOTHING AND NAMES NOTHING, SO RESOLVE KEEPS IT AS IT IS.
-//
-// THE SUBJECT IS v2.compiler.resolve resolve_pattern_node_walk on the native lane's route
-// (native_test_context_from_ingest, then native_census_module_resolution). It recognized `_` only as
-// a constructor field's target, so a bare `_` arm pattern fell to resolve_node_walk and was looked up
-// as a reference to a symbol spelled `_`: the whole module refused at `_` (the recurring failure mode
-// gunbc.recurring_failure_mode.a_wildcard_match_arm_resolves_as_an_unbound_name). The wildcard is now
-// recognized at every pattern depth.
-//
-// FOUR MODULES, ONE VARIABLE EACH. `arm` is the specimen: exhaustive only through its `_` arm; on main
-// it refused unbound at `_`. `field` puts `_` in a constructor field, the position main already
-// accepted. `binder` is exhaustive through named arms only and binds `r` in one of them, so a binder
-// still binds. `body` puts an undeclared name in the `_` arm's body: it must still refuse unbound at
-// that name's atom, and as the ONLY refusal chain -- on main the first chain was the spurious `_`.
 data wc_arm_source: String = "module v2.test.wc_arm\n\nimport std.types { Bool }\n\ntype WcS = WcA | WcB { r: Bool } | WcC\n\nfn wc_probe(c: Bool, s: WcS) -> Bool { match s {\n  WcA => c\n  _ => c\n} }\n"
 
 data wc_field_source: String = "module v2.test.wc_field\n\nimport std.types { Bool }\n\ntype WcS = WcA | WcB { r: Bool } | WcC\n\nfn wc_probe(c: Bool, s: WcS) -> Bool { match s {\n  WcA => c\n  WcB { r: _ } => c\n  WcC => c\n} }\n"
@@ -70,8 +56,6 @@ data wc_ingest: SourceRootIngest = Cons {
   }
   }
 
-// ONE FRONT END FOR EVERY CLAIM, enrolled WARM in v2.workflow.floor_pure_producer_share for the
-// reason cav_outcomes is: the stored value is a verdict per module with no context, Node or closure.
 type WcVerdict
   = WcResolved
   | WcRefused { reason: Symbol, at_atom: Optional<Symbol>, sole_chain: Bool }

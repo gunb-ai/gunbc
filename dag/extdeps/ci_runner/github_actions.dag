@@ -53,15 +53,6 @@ data github_actions_provider_identity: DeclarationRef = decl_ref(
   decl_name: "github_actions_catalog_authority",
 )
 
-// Live-fetched 2026-08-18 from the larger-runners machine-sizes reference.
-// THE RATIO IS NOT CONSTANT WITHIN THIS PROVIDER, which is why the rows are
-// modelled per SIZE rather than collapsed to one memory-per-vCPU figure: most
-// sizes are four GB per vCPU, but the arm64 5-vCPU size is 14 GB (2.8) and
-// the arm64 64-vCPU size is 208 GB (3.25), and on x64 the 12-vCPU size is
-// 30 GB (2.5). A provider-level constant would have had to pick one of these
-// and silently discard the rest.
-//
-// The page states no basis for "GB" and states no per-vCPU core entitlement.
 fn github_actions_shape(
   label: NonEmptyStr,
   architecture: Architecture,
@@ -98,15 +89,6 @@ data github_actions_runner_catalog: RunnerCatalogAvailability = RunnerShapesCite
   ],
 }
 
-// THE LABEL ROSTER FOR THIS MODULE'S OWN PAGE, AND NOTHING BEYOND IT.
-//
-// This module's authority is the larger-runners reference, so its label catalog is exactly the
-// projection of the sized rows above. THE STANDARD GitHub-hosted LABELS ARE NOT RE-AUTHORED HERE:
-// extdeps.github.hosted_runners already owns them, keyed by extdeps.github.actions RunnerLabel
-// with the visibility axis this module's RunnerShapeRow lacks, and it says in its own words that
-// the label vocabulary is spelled once and "never a free string beside it". Enrolling that
-// catalog is gunbc.runner.runner_provider_survey's job, because joining two upstream authorities is
-// consumer-layer work and not something either upstream module may do to the other.
 data github_actions_catalog_snapshot: CatalogSnapshot = CatalogSnapshot {
   fetched_at: "2026-08-18T00:00:00Z",
   declared_scope: "The sized ubuntu-latest-Ncore larger-runner families only, from the larger-runners reference cited above. The STANDARD GitHub-hosted labels are not in this catalog and are not missing from it: they are owned by extdeps.github.hosted_runners and enrolled separately. Self-hosted labels are in no vendor catalog and never will be - a self-hosted label is named by the repository that registered it, so a miss on one is not a coverage gap.",
@@ -120,12 +102,6 @@ data github_actions_label_catalog: RunnerLabelCatalog = label_catalog_of_shapes(
   availability: github_actions_runner_catalog,
 )
 
-// Linux 2-core arm64 list price is github_actions_linux_arm_2core_price.per_minute
-// (extdeps.pricing.github_actions); this module does not restate the micros.
-// Silicon: the 2025-01-16 changelog names Cobalt 100-based processors for the 4 vCPU
-// public ubuntu-*-arm runners; that sentence is not a SKU for the larger-runner table.
-// Capacity: GitHub names Microsoft Azure's Arm VMs in that changelog.
-// Offer standing is unread in the census (hosted-label docs are not a signup surface).
 data github_actions_arm_silicon: ArmSiliconStanding = ArmSiliconCitedWords {
   quoted_family: "Cobalt 100-based processors",
   cited_surface: "GitHub changelog 2025-01-16: Cobalt 100-based processors for public ubuntu-*-arm 4 vCPU (read 2026-09-13).",

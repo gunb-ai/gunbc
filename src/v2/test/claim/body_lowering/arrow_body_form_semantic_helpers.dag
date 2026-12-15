@@ -55,10 +55,6 @@ import v2.test.lens_common.infer_fixture { claim_inferred_facts_from_nodes }
 import std.roster_frontier { FrontierRow, PathSubject }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-// Semantic eval helpers for ArrowBodyForm acceptance witnesses: ingested arrows
-// cross normalize through ingested_fixture_arrows, then execute through
-// v2.compiler.eval with v2_evaluator_interpretation.
-
 type ArrowBodyFormAdmissionMirror
   = ArrowBodyFormAdmissionProduction
   | ArrowBodyFormAdmissionRedNoDirectAtom
@@ -66,8 +62,6 @@ type ArrowBodyFormAdmissionMirror
   | ArrowBodyFormAdmissionRedNoDeclarationReference
   | ArrowBodyFormAdmissionRedNoFunctionValueBody
 
-// Each mirror deletes exactly ONE production arm of v2.std.node classify_arrow_body_form and keeps
-// every other one, so a claim reds only for the arm it names.
 fn classify_arrow_body_form_red_no_direct_atom(target: Node) -> ArrowBodyForm {
   match target.kind {
     TypeNode { connective: Atom { identity: _ } } => UnsupportedArrowBody
@@ -100,8 +94,6 @@ fn classify_arrow_body_form_red_no_computation_body(target: Node) -> ArrowBodyFo
   }
 }
 
-// THE CANARY MUTATION (gunbc native lane, 2026-09-26): the classifier as it stood before
-// DeclarationReferenceBody, reading every Conj body as a record construct.
 fn classify_arrow_body_form_red_no_declaration_reference(target: Node) -> ArrowBodyForm {
   match target.kind {
     TypeNode { connective: Atom { identity: _ } } => DirectAtomBody
@@ -116,7 +108,6 @@ fn classify_arrow_body_form_red_no_declaration_reference(target: Node) -> ArrowB
   }
 }
 
-// The FunctionValueBody arm deleted: an Arrow body falls to UnsupportedArrowBody, as before the arm.
 fn classify_arrow_body_form_red_no_function_value_body(target: Node) -> ArrowBodyForm {
   match target.kind {
     TypeNode { connective: Atom { identity: _ } } => DirectAtomBody

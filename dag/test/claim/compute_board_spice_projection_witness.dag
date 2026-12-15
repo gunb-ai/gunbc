@@ -49,9 +49,6 @@ data fixture_design: ElectricalDesignIdentity = "test.compute_board_spice_projec
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// SYNTHETIC FIXTURES, sized to the boundaries they cross and no larger. Nothing here is a
-// realistic-looking circuit chosen for verisimilitude: each fixture is the smallest one that
-// crosses exactly one modelled boundary, per the witness-cost rule.
 data fixture_identity: BoardArticleIdentity = BoardArticleIdentity { name: "synthetic fixture", revision: "0" }
 
 data rail_net: NetIdentity = net_identity(design: fixture_design, local_identity: "rail")
@@ -137,16 +134,6 @@ fn project(
   )
 }
 
-// POSITIVE CONTROL ON EMITTED BYTES, as full equality. A contains-check passes on a deck with an
-// extra element, a missing element, a reordered netlist or a wrong reference node — four
-// different circuits — so the whole deck is pinned as one contiguous string. The reference net
-// renders as node 0 because the CALLER named it, not because it is spelled "rtn".
-//
-// The three-attempt diagnosis behind this emission is kept because each wrong answer was more
-// confident than the last. (1) "spice_emit returns an unwrapped Optional." (2) "a native list
-// was passed where the module folds a Cons/Empty free monoid" — a real bug, fixed, not the
-// cause. (3) "the seam is cross-module." Also wrong. The actual cause was two lines:
-// spice_text_concat was defined as list_append, the FREE MONOID append, applied to String.
 test fn w_modelled_circuit_emits_expected_deck_bytes() -> Bool {
   match project(
     components: [rail_supply, sense_resistor, decoupling_capacitor],
@@ -159,8 +146,6 @@ test fn w_modelled_circuit_emits_expected_deck_bytes() -> Bool {
   }
 }
 
-// PERTURB EXACTLY ONE TYPED VALUE and the deck must change. This is what makes the byte equality
-// above an oracle rather than a pinned constant: the emission is a function of the model.
 data perturbed_resistor: ElectricalComponentInstance = ResistorInstance {
   identity: component_instance_identity(design: fixture_design, local_identity: "sense"),
   part: "series sense resistor",
@@ -178,9 +163,6 @@ test fn w_one_perturbed_value_changes_the_deck() -> Bool {
   }
 }
 
-// THE WALL. One element loses its model and the whole projection refuses, naming the part. The
-// forbidden behaviour is not a missing error message — it is a deck that still emits, with an
-// ideal part quietly standing in for the one we could not model.
 test fn w_unmodelled_element_refuses_and_emits_nothing() -> Bool {
   match project(
     components: [sense_resistor, decoupling_capacitor],
@@ -201,8 +183,6 @@ test fn w_unmodelled_element_refuses_and_emits_nothing() -> Bool {
   }
 }
 
-// The discriminating pair: the SAME circuit differing only in model standing lands on opposite
-// arms. Without this, the refusal above is satisfied by a projection that refuses everything.
 test fn w_model_standing_alone_decides_the_arm() -> Bool {
   match project(components: [decoupling_capacitor], bindings: [ideal_binding(c: decoupling_capacitor)]) {
     SpiceSliceProjected { receipt: _ } =>
@@ -214,11 +194,6 @@ test fn w_model_standing_alone_decides_the_arm() -> Bool {
   }
 }
 
-// A cited VENDOR SUBCIRCUIT cannot be emitted by this profile — it emits no .SUBCKT or .MODEL
-// binding — so it refuses rather than emitting an ideal line while the type claims a vendor
-// model stands behind it. That silent downgrade is the same substitution the absent-model wall
-// forbids, and an earlier revision performed it: admission checked only that a model card was
-// PRESENT, and every admitted element emitted as an ideal lumped part regardless.
 test fn w_vendor_subcircuit_refuses_rather_than_emitting_an_ideal_part() -> Bool {
   match project(components: [decoupling_capacitor], bindings: [subcircuit_binding(c: decoupling_capacitor)]) {
     SpiceSliceRefused { cause: c } =>
@@ -237,9 +212,6 @@ test fn w_vendor_subcircuit_refuses_rather_than_emitting_an_ideal_part() -> Bool
   }
 }
 
-// NO BINDING AT ALL is its own arm, distinct from a binding that says the model is absent. The
-// first means nobody asked; the second means someone looked and there is none. Collapsing them
-// would make an omitted row read as a recorded negative result.
 test fn w_missing_binding_is_not_an_absent_model() -> Bool {
   match project(components: [decoupling_capacitor], bindings: []) {
     SpiceSliceRefused { cause: c } =>
@@ -257,10 +229,6 @@ test fn w_missing_binding_is_not_an_absent_model() -> Bool {
   }
 }
 
-// A FLOATING TERMINAL AND A GROUNDED ONE ARE DIFFERENT CIRCUITS. The fixture nets only the
-// positive terminals, so the negative terminals sit on no net; the projection refuses rather
-// than defaulting them to the reference node and emitting a deck that simulates cleanly and
-// describes a different board.
 data floating_circuit: AnalogCircuitIntent = AnalogCircuitIntent {
   title: "standby rail slice",
   components: [sense_resistor],
@@ -294,11 +262,6 @@ test fn w_terminal_on_no_net_refuses_rather_than_defaulting_to_reference() -> Bo
   }
 }
 
-// AMBIGUITY IS NOT A MODEL STANDING. Two bindings for one component were resolved by list order:
-// binding_for takes the first match, so an ideal row and a vendor-subcircuit row for the same
-// part emitted or refused depending on which was authored first. Both orders are asserted,
-// because a check that only tried one would pass on a lookup that still silently prefers a
-// position — the wall has to hold regardless of which row an editor happened to type first.
 test fn w_duplicate_model_binding_refuses_in_either_order() -> Bool {
   match project(
     components: [sense_resistor],
@@ -322,12 +285,6 @@ test fn w_duplicate_model_binding_refuses_in_either_order() -> Bool {
   }
 }
 
-// A TERMINAL ON TWO NETS IS A SHORT, and it is a different circuit from the one this deck would
-// otherwise describe. The earlier check asked only whether net_of_terminal answered, so this
-// case took the first net and emitted a clean-simulating deck for a board that is not the
-// modelled one — the exact failure the module's note claims to prevent for floating terminals,
-// left open for shorted ones. The positive control below shares every fixture except the extra
-// net, so the refusal is attributable to the short and nothing else.
 fn shorted_circuit() -> AnalogCircuitIntent {
   AnalogCircuitIntent {
     title: "standby rail slice",
@@ -357,9 +314,6 @@ test fn w_terminal_on_two_nets_refuses_as_a_short() -> Bool {
   }
 }
 
-// THE POSITIVE CONTROL the short refusal needs. Same component, same binding, same reference —
-// only the extra net removed. Without this, a refusal arm that fired on every one-resistor
-// circuit would satisfy the test above and prove nothing about shorts.
 test fn w_same_circuit_without_the_extra_net_emits() -> Bool {
   match project(components: [sense_resistor], bindings: [ideal_binding(c: sense_resistor)]) {
     SpiceSliceProjected { receipt: r } => r.source == "standby rail slice\nRsense rail 0 10k"

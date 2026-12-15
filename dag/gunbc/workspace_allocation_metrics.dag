@@ -20,8 +20,6 @@ import gunbc.clock_read { clock_now_probed_at }
 import extdeps.systemd { SystemdUnitProperty, MemoryPeak, MemoryMax, MemorySwapMax, InvocationIDProperty, systemd_unit_property_wire }
 import extdeps.languages.json.emit { JsonValue, json_null, json_object, json_kv, json_string, json_int, serialize_json }
 
-// Preserve an unreadable property as null. Infinity remains the manager's explicit reading;
-// the separately observed ancestor slice prevents mistaking it for an unlimited controller.
 fn workspace_metric_property(unit: NonEmptyStr, property: SystemdUnitProperty) -> JsonValue {
   let shown = systemd.Systemctl.ShowProperty(unit: unit, property: systemd_unit_property_wire(property: property))
   if !shown.success || trim(s: shown.value) == "" || trim(s: shown.value) == "[not set]" { json_null() }
@@ -37,18 +35,14 @@ fn workspace_metric_unit(unit: NonEmptyStr) -> JsonValue {
   ])
 }
 
-// THE ONE DECLARATION OF THE RUNTIME-METRICS SLOT FAMILY (see FabricStorageSlotMember for the shape).
 data workspace_metrics_slots: FabricStorageSlotMember = FabricStorageSlotMember { member: "workspace-metrics" as NonEmptyStr }
 
-// THE METRICS STORE, SEALED: workspace_metrics_store is the one mint (binding in, member from the declaration, no path).
 type WorkspaceMetricsStore sole_constructor { binding: FabricStorageBinding, member: NonEmptyStr }
 
 fn workspace_metrics_store(binding: FabricStorageBinding) -> WorkspaceMetricsStore {
   WorkspaceMetricsStore { binding: binding, member: workspace_metrics_slots.member }
 }
 
-// Called before shared teardown removes the attempt unit. The two invocation reads fence a
-// unit-name reuse during measurement. This is a before-teardown sample, not a final exit peak.
 fn workspace_capture_runtime_metrics(store: WorkspaceMetricsStore, reservation: WorkspaceReservation, identity: AttemptIdentity, launch: AttemptLaunch) -> Bool {
   if identity.allocation_generation != reservation.generation || identity.attempt.slot != reservation.slot { false }
   else { match bind_attempt_console(identity: identity, launch: launch) {

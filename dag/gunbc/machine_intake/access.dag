@@ -29,32 +29,6 @@ import gunbc.board_authority_binding { board_authority_bindings }
 import gunbc.machine_intake.subject { MachineIntakeSubject }
 import gunbc.machine_intake.receipt { EvidenceRef, same_intake_subject }
 
-// THE ACCESS CONTEXT IS BOUND ONCE, BEFORE THE DELIVERY SOLVER RUNS (machine-intake ruling 3
-// gunbc.design_argument::goal_safe_efficient_predictable and its layer-placement ruling; ruling 4 §1, §4, §5). extdeps.bmc.access_profile owns the
-// external shapes — profile, observation, the catalog lookup. This module owns the WORKFLOW
-// standings around them: whether the lookup ran, whether this controller was observed at all,
-// whether the observation belongs to THIS attempt, whether every raw blob the observation and
-// its nested probe were read from is named in the receipt's evidence manifest, whether a
-// promoted profile's provenance has been verified by a producer that can resolve its receipts,
-// and the one record — BoundBmcAccessContext — that exists only when every one of those joins
-// has held. The solver consumes that record and never the loose inputs, so a capability row
-// for release A can no longer be handed beside a profile and observation for release B: the
-// capability row is read off the profile, and the profile was admitted against the
-// observation's identity. It also owns BootDeliveryTarget — the (subject, controller) pair
-// every transport-local standing must be bound to — because the same join that binds an access
-// context binds every other piece of evidence a delivery may rest on.
-// WHO and WHERE. The intake subject (unit key, manifests, attempt) plus the
-// protocol-neutral controller the plan will drive. The delivery solver, the
-// configfs qualification, the UEFI HTTP standing and the network-boot
-// establishment all carry this pair, and the solver refuses any of them whose
-// pair is not the request's (ruling 4 §1).
-//
-// A target is addressed by exactly one of two things. A controller-addressed unit is
-// reached through a BMC and gets BMC-gated transports and a BMC boot-control route. A
-// network-addressed unit has no controller to name (a BMC-less host): it is reached only
-// by the MAC its firmware DHCPs from, so only the network transports can be eligible for
-// it and the controller-gated candidates are ineligible-with-cause rather than the whole
-// solve refusing.
 type BootDeliveryTarget
   = ControllerAddressedTarget { subject: MachineIntakeSubject, endpoint: BmcControllerEndpoint }
   | NetworkAddressedTarget { subject: MachineIntakeSubject, mac: Eui48Address }
@@ -81,27 +55,12 @@ fn same_boot_delivery_target(left: BootDeliveryTarget, right: BootDeliveryTarget
   }
 }
 
-// A live observation as a receipt of THIS attempt: the subject it was taken
-// for, the standing (observed or not), and the evidence MANIFEST — every raw
-// blob captured during the observation, by digest. The observation's own
-// raw_response and the nested Redfish probe's raw_response must both be named
-// in it; a blob the plan derives a locator or protocol from that no receipt
-// names is not evidence (ruling 4 §5).
 type AccessObservationReceipt {
   subject: MachineIntakeSubject
   standing: BmcAccessObservationStanding
   evidence_manifest: List<EvidenceRef>
 }
 
-// WHETHER A PROMOTED PROFILE'S RECEIPTS WERE RESOLVED (ruling 4 §4). A catalog
-// row promoted from an observation names two receipts by digest; two
-// hash-shaped values can be authored on any row, and nothing here can resolve
-// them, because the evidence store that would is INTAKE-AGENT-0A's producer.
-// Until that producer exists every promoted profile is Unverified and the
-// binder refuses it: the fail-closed control exists today without pretending
-// receipt lookup does. ProfilePromotionVerified carries the resolved evidence
-// and has no producer in this module — the store-backed producer constructs
-// it and is the only thing that may.
 type ProfilePromotionVerificationStanding
   = ProfilePromotionVerified { observation: EvidenceRef, promotion: EvidenceRef }
   | ProfilePromotionUnverified { observation_receipt: ContentHash, promotion_receipt: ContentHash }
@@ -110,9 +69,6 @@ fn verify_profile_promotion(observation_receipt: ContentHash, promotion_receipt:
   ProfilePromotionUnverified { observation_receipt: observation_receipt, promotion_receipt: promotion_receipt }
 }
 
-// What the delivery solver is allowed to read. Every field is a consequence of
-// a join that bind_bmc_access_context executed; there is no constructor path
-// that fills it from loose parts.
 type BoundBmcAccessContext {
   subject: MachineIntakeSubject
   endpoint: BmcControllerEndpoint
@@ -124,10 +80,6 @@ type BoundBmcAccessContext {
   evidence_manifest: List<EvidenceRef>
 }
 
-// Workflow progress and refusal, distinct from the external lookup's answer.
-// AccessContextProfileLookupNotRun is the honest standing of a path that never
-// observed the controller or ran a lookup at all (gunbc.fleet.fleet_boot_delivery_solution's
-// install-path rows); it is not an external fact about any BMC.
 type BoundBmcAccessContextStanding
   = AccessContextBound { context: BoundBmcAccessContext }
   | AccessContextProfileLookupNotRun { endpoint: BmcControllerEndpoint }
@@ -163,8 +115,6 @@ fn bound_access_context(
   }
 }
 
-// A profile grounded in an external authority binds; a promoted profile binds
-// only beside a ProfilePromotionVerified, which no producer here can make.
 fn bind_known_profile(
   subject: MachineIntakeSubject,
   receipt: AccessObservationReceipt,
@@ -185,10 +135,6 @@ fn bind_known_profile(
   }
 }
 
-// The probe's bytes when the manifest does not name them, if there is a probe
-// at all: Present is the unnamed digest itself, so the refusal carries the
-// digest that failed and never a stand-in. An absent probe has no bytes to
-// name and is Absent here, as it is for the control routes below.
 fn probe_evidence_unnamed(receipt: AccessObservationReceipt, observation: BmcAccessObservation) -> ContentHash? {
   match observation.redfish_virtual_media_probe {
     Absent => none
@@ -201,8 +147,6 @@ fn probe_evidence_unnamed(receipt: AccessObservationReceipt, observation: BmcAcc
   }
 }
 
-// The first boot-control route observation whose bytes the manifest does not
-// name, if any: a route the plan would carry must be evidenced like the probe.
 fn control_route_evidence_unnamed(receipt: AccessObservationReceipt, observation: BmcAccessObservation) -> ContentHash? {
   fold(
     observation.boot_control_routes,
@@ -252,11 +196,6 @@ fn bind_observed_access_context(
   }
 }
 
-// THE PRODUCER. Attempt binding first (a reading from another attempt is not
-// evidence about this one, however well its identity fits), then the
-// observation's existence, then its evidence manifest (the observation's own
-// bytes and the nested probe's), then the catalog lookup, then the profile's
-// provenance.
 fn bind_bmc_access_context(
   subject: MachineIntakeSubject,
   receipt: AccessObservationReceipt,

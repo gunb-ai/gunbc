@@ -41,26 +41,6 @@ import std.types { String, NonEmptyStr, List, Bool }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// WHAT THIS FILE MAKES FALSIFIABLE, and why it is worth a witness at all. Until
-// gunbc.offline_local_recipe the local recipe an OfflineLocalRecipe exclusion stands on
-// was a sentence inside a String, and a sentence cannot fail: an entry could move, a
-// policy could lose its recipe, and the only thing that would ever notice was a person
-// typing the command. The claims here are the ones a typed carrier makes decidable
-// WITHOUT executing anything -- shape, and the join to the exclusion frontier that makes
-// a local recipe the consumer of record. They deliberately do NOT claim that a recipe
-// runs; that needs an executor, which offline_recipe_graduation_arm_note names as the
-// next-rung trigger. Reporting shape as coverage would be the inflation gunbc.design_argument::guarantee_ladder (rung honesty)
-// forbids, so every claim below is named for what it actually decides.
-//
-// Every RED control plants its own two-row fixtures and moves exactly ONE fact between
-// the refusing and admitting halves, so a green half can never be an accident of the
-// live population's size.
-// Shape-and-join walls over gunbc.offline_local_recipe. Live claims fold the real rosters (cheap:
-// two substrate lists, no corpus acquisition, no host read). Discriminating REDs are fixture pairs
-// holding the recipe fixed and moving one fact: the exclusion frontier that covers the subject, the
-// function list a RecipeFunctions selection names, and whether a defect row's entry is a subject
-// some recipe carries.
-
 fn probe_recipe(path: NonEmptyStr) -> OfflineLocalRecipeRow {
   OfflineLocalRecipeRow {
     policy: "probe_policy",
@@ -83,9 +63,6 @@ fn probe_subject_path() -> NonEmptyStr {
   "src/v2/test/claim/probe/offline_probe_test.dag"
 }
 
-// RED: a recipe whose subject NO OfflineLocalRecipe row covers. A local recipe is the
-// consumer an exclusion points at, so a recipe for a subject nothing excludes is a
-// recipe for a witness per-PR discovery already runs.
 test fn recipe_subject_outside_the_offline_frontier_refuses() -> Bool {
   !recipes_all_offline_classified_in(
     recipes: [probe_recipe(path: probe_subject_path())],
@@ -93,7 +70,6 @@ test fn recipe_subject_outside_the_offline_frontier_refuses() -> Bool {
   )
 }
 
-// GREEN control for the same pair: only the frontier moves.
 test fn recipe_subject_inside_the_offline_frontier_admits() -> Bool {
   recipes_all_offline_classified_in(
     recipes: [probe_recipe(path: probe_subject_path())],
@@ -101,8 +77,6 @@ test fn recipe_subject_inside_the_offline_frontier_admits() -> Bool {
   )
 }
 
-// RED: the CLASSIFICATION is the discriminator, not the pattern. A row that matches the
-// path but is not OfflineLocalRecipe does not make a local recipe the consumer.
 test fn a_matching_row_of_another_cadence_does_not_cover_the_recipe() -> Bool {
   !recipes_all_offline_classified_in(
     recipes: [probe_recipe(path: probe_subject_path())],
@@ -117,9 +91,6 @@ test fn a_matching_row_of_another_cadence_does_not_cover_the_recipe() -> Bool {
   )
 }
 
-// RED: a RecipeFunctions selection that names nothing. The third selection state exists
-// precisely so "the recipe lets the caller choose" is spelled RecipeCallerChosen and can
-// never be confused with an empty name list.
 test fn recipe_functions_selection_naming_nothing_refuses() -> Bool {
   !recipe_row_well_formed(
     row: OfflineLocalRecipeRow {
@@ -152,8 +123,6 @@ fn probe_defect_row(entry: NonEmptyStr) -> OfflineRecipeDefectRow {
   }
 }
 
-// RED: a measured defect about a subject no recipe carries. Such a row would outlive the
-// recipe it is about and keep asserting a defect against nothing.
 test fn defect_row_about_a_subject_no_recipe_carries_refuses() -> Bool {
   !defects_all_have_recipes_in(
     defects: [probe_defect_row(entry: probe_subject_path())],
@@ -168,9 +137,6 @@ test fn defect_row_about_a_carried_subject_admits() -> Bool {
   )
 }
 
-// A defect row may name a resident of a HOME rather than a fixed entry: the long lane's
-// recipe has no entry of its own, so a defect measured on one resident joins through the
-// home prefix. Without this arm the long lane could carry no defect row at all.
 test fn defect_row_joins_through_a_home_prefix() -> Bool {
   defects_all_have_recipes_in(
     defects: [probe_defect_row(entry: "dag/test/claim/long/some_resident_test.dag")],
@@ -185,7 +151,6 @@ test fn defect_row_joins_through_a_home_prefix() -> Bool {
   )
 }
 
-// LIVE claims over the real rosters. Each says only what it decides.
 test fn every_live_recipe_row_is_well_formed() -> Bool {
   offline_local_recipes_well_formed()
 }
@@ -202,16 +167,6 @@ test fn every_measured_defect_row_is_well_formed_and_joined() -> Bool {
   offline_recipe_consumer_defects_well_formed() && every_defect_row_has_a_recipe()
 }
 
-// THE RENDERED ARGV IS THE RECIPE, AND IT IS NOW THE ONE ROUTE'S WORDS. An entry subject renders
-// `gunbc test --source-root <root> ... <label> <mode words>`: it names its own entry as a LABEL admitted
-// by the route's identity rule, and it carries the mode the row asked for. A HOME subject renders no
-// command and SAYS WHY, which is a different state from refusing -- the legacy binary exited 2 on an
-// `--entry` with no `--function`, so a template with no chosen resident never had a runnable command,
-// and collapsing "nothing chosen" into "empty list" was how that stayed invisible. The RED half of the
-// pairing is unchanged and is still the mode: a hermetic recipe that rendered `--wet` would run live
-// effects nobody declared. Note the two kinds of check are now two functions:
-// `argv_names_the_entry` asks the identity question its name states, and `has_word` asks the word
-// question -- one helper doing both was how "names the entry" quietly stopped meaning that.
 fn has_word(argv: List<String>, word: String) -> Bool {
   fold(argv, init: false, f: fn(found, w) { found || (w == word) })
 }
@@ -241,8 +196,6 @@ test fn entry_recipe_argv_names_its_entry_and_its_mode() -> Bool {
       mode: Hermetic
     }
   )
-  // A refusal is a RED here, not a pass: these rows name a claim module and a resident function, so a
-  // builder that cannot spell them has broken, and the claim must say so rather than compare empty lists.
   match wet {
     RecipeArgvRefused { subject: _, operand: _, reason: _ } => false
     RecipeArgvNothingChosen { subject: _, reason: _ } => false
@@ -267,8 +220,6 @@ test fn home_recipe_renders_no_argv_until_a_resident_is_chosen() -> Bool {
     selection: RecipeCallerChosen,
     mode: Hermetic
   }
-  // The two states are told apart, not both read off a length: HOME with no resident is NothingChosen,
-  // and the same row with a resident named renders an argv that names THAT entry.
   match recipe_argv(row: home) {
     RecipeArgvBuilt { argv: _ } => false
     RecipeArgvRefused { subject: _, operand: _, reason: _ } => false
@@ -279,9 +230,6 @@ test fn home_recipe_renders_no_argv_until_a_resident_is_chosen() -> Bool {
   }
 }
 
-// The one defect-row rule a refinement cannot decide, and its RED is still authorable
-// precisely because it is about a JOIN rather than a shape: a measurement filed against a
-// policy this carrier does not declare would sit here asserting a defect nobody owns.
 test fn defect_row_naming_an_undeclared_policy_refuses() -> Bool {
   !offline_recipe_defect_rows_well_formed_in(
     rows: [

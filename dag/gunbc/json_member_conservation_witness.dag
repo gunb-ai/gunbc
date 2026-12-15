@@ -24,9 +24,6 @@ import extdeps.languages.json.member_conservation {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A FAN PID ENTRY WITH A VENDOR EXTENSION THE DECODER DOES NOT MODEL, and a duplicated identity
-// field. Both shapes occur in real OpenBMC configurations and both are legal JSON, which is why the
-// partition has to carry them rather than the parser rejecting them.
 data subject_text: String = "\{\"name\": \"CHASSIS\", \"type\": \"fan\", \"type\": \"stepwise\", \"vendorExtension\": 7\}"
 
 data subject: JsonValue = match parse_json_document(s: subject_text) {
@@ -56,9 +53,6 @@ fn key_at(occurrences: List<JsonMemberOccurrence>, ordinal: Int) -> List<String>
   map(nth(occurrences: occurrences, ordinal: ordinal), occurrence => occurrence.member.key)
 }
 
-// FOUR MEMBERS, FOUR DISPOSITIONS: name consumed, both "type" occurrences carried separately -- one
-// consumed and one defective, because a duplicated identity field is not a harmless unknown -- and
-// the vendor extension retained as unmodelled.
 data honest_partition: ObjectMemberPartition = ObjectMemberPartition {
   object_path: "zones[0].pids[1]",
   source: subject_occurrences,
@@ -80,10 +74,6 @@ fn the_honest_partition_conserves() -> Bool {
   }
 }
 
-// THE SUBSTITUTION A COUNT-BASED CHECK PASSES, WHICH IS WHY THIS MODULE EXISTS. The unmodelled
-// vendor extension at ordinal 3 is dropped, and the member at ordinal 1 is classified twice. Four
-// dispositions for four source members -- every count agrees, one member is unaccounted for, and
-// another is claimed by two branches at once.
 data substituted_partition: ObjectMemberPartition = ObjectMemberPartition {
   object_path: "zones[0].pids[1]",
   source: subject_occurrences,
@@ -108,8 +98,6 @@ fn the_substitution_is_caught_and_named() -> Bool {
   counts_agree && caught
 }
 
-// A MEMBER NOBODY ACCOUNTED FOR. The vendor extension is simply absent from the partition, which is
-// the ordinary silent-drop this wall exists to stop.
 data lossy_partition: ObjectMemberPartition = ObjectMemberPartition {
   object_path: "zones[0].pids[1]",
   source: subject_occurrences,
@@ -130,8 +118,6 @@ fn a_dropped_member_is_named() -> Bool {
   }
 }
 
-// AN OCCURRENCE FROM A DIFFERENT OBJECT, which is how a partition could otherwise be padded to
-// cover a source member it never read.
 data foreign_partition: ObjectMemberPartition = ObjectMemberPartition {
   object_path: "zones[0].pids[1]",
   source: nth(occurrences: subject_occurrences, ordinal: 0),
@@ -151,33 +137,18 @@ fn a_foreign_occurrence_is_named() -> Bool {
   }
 }
 
-// DUPLICATE KEYS SURVIVE ENUMERATION AS SEPARATE OCCURRENCES. If they collapsed, the partition
-// would have three source members for a four-member object and the duplicated identity field would
-// be invisible.
 fn duplicate_keys_are_separate_occurrences() -> Bool {
   subject_occurrences.length() == 4
     && key_at(occurrences: subject_occurrences, ordinal: 1) == ["type"]
     && key_at(occurrences: subject_occurrences, ordinal: 2) == ["type"]
 }
 
-// THE CASE THE FIRST VERSION OF THIS WITNESS MISSED, AND IT IS THE COMMON ONE. The foreign
-// disposition above is a foreign ORDINAL from the same object; every real document instead has
-// many SIBLING objects that each carry an ordinal 0, an ordinal 1, and so on. Joining on the
-// ordinal alone accepts a member of one PID entry as the corresponding member of its sibling --
-// which is the silent substitution this module exists to stop, committed one level down inside the
-// module that stops it.
 data sibling_occurrences: List<JsonMemberOccurrence> = occurrences_of_object(object_path: "zones[0].pids[2]", value: subject)
 
 fn sibling_nth(ordinal: Int) -> List<JsonMemberOccurrence> {
   filter(sibling_occurrences, occurrence => occurrence.identity.ordinal == ordinal)
 }
 
-// THIS OBJECT'S OWN MEMBERS ARE ALL ACCOUNTED FOR EXACTLY ONCE, and one extra disposition names an
-// occurrence of the SIBLING object at an ordinal this object also has. Under a full-identity join
-// that extra is foreign and is named as such. Under an ordinal-only join it is indistinguishable
-// from a second claim on this object's ordinal 1 -- so the ordinal-only reading reports the wrong
-// defect about the wrong object, which is how a decoder's cross-object substitution would have
-// been described.
 data sibling_substituted_partition: ObjectMemberPartition = ObjectMemberPartition {
   object_path: "zones[0].pids[1]",
   source: subject_occurrences,
@@ -204,9 +175,6 @@ fn a_sibling_object_cannot_satisfy_this_objects_obligation() -> Bool {
   ordinals_all_present && caught
 }
 
-// THE PARTITION'S OWN PATH IS CHECKED AGAINST ITS SOURCE TOO, because it is a third authored copy
-// of the same fact: without this a partition can name one object while every occurrence in it
-// describes another, and the identity join then holds perfectly -- about something else.
 data mislabelled_partition: ObjectMemberPartition = ObjectMemberPartition {
   object_path: "zones[0].pids[9]",
   source: subject_occurrences,

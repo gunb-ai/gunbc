@@ -31,44 +31,6 @@ import product.fabric.route_readiness {
   RouteReady, RouteAdmittedForItsOwnExercise, RouteNeverExercised, RouteExerciseExpired,
 }
 
-// ONE AUTHORITY FOR "THIS OFFER MAY SERVE THIS WORK", BECAUSE THERE WERE TWO AND THEY DISAGREED.
-//
-// product.fabric.candidate_field screened an offer for DISPATCH: route correspondence, route
-// readiness, provider-use admission, binding. product.fabric.failure_scenario_admission screened the
-// same offers for PLANNING: fungibility, route readiness, supply evidence. Each omitted what the
-// other checked, so one offer could be admitted supply in one decision and refused in the other, in
-// both directions - an offer carrying UnobservedSupply could enter the candidate field, and an offer
-// whose provider-use admission DENIES it could still be counted as a reserve. gunbc.design_argument::single_authority calls
-// that a fork of one authority, and it is exactly the shape that gets consolidated later at interest.
-//
-// The repair is NOT to copy each fold's missing checks into the other - that keeps two implementations
-// of one judgement and makes them drift more slowly. It is this carrier: the screens run ONCE, in one
-// order, and both consumers receive the result. Selection adds price and dispatch observations to it;
-// failure-scenario admission removes instances of it under each scenario. Neither re-screens.
-//
-// WHAT IS SEALED AND WHY. sole_constructor confines construction to admit_capacity below, so an
-// AdmittedCapacity cannot be assembled from parts by a caller that skipped a screen. The permit comes
-// out of the admission decision itself rather than being passed in, so there is nowhere to invent one.
-// The ceiling is unchanged and stated: this establishes that the screens RAN and agreed, never that
-// the observations handed to them were honestly taken - that stays a boundary obligation on whoever
-// produced them.
-//
-// AND ONE THING IT DELIBERATELY DOES NOT ESTABLISH, named because the sealed value is counted as
-// failover reserve downstream: the evidence screen proves the supply is OBSERVED OR QUOTED, not that
-// it is available AT THE DECISION INSTANT. ObservedSupply.observed_at may be arbitrarily stale and
-// QuotedSupply.valid_until may have passed, and neither is compared here - Timestamp is a string and
-// the decision instant is EpochSecs, so the comparison is not expressible until they share a time
-// representation. route_readiness says the same thing from its side: an exercise proves the path, not
-// capacity now. So a reserve computed from these values is a reserve of supply someone once saw.
-// TRIGGER: a comparable time representation on OfferEvidence, at which point this screen refuses a
-// stale observation and an expired quote by name, and a quote, an observed quota and committed
-// capacity become three states rather than one.
-// THE CARRIER KEEPS THE SUBJECT IT PROVED AGAINST, not only the answer. Fungibility is established
-// against a particular ExecutionRequirements and the permit is minted for a particular demand and
-// work; a carrier that dropped the requirements would let a consumer join it to a demand whose shape
-// it was never checked against - eight threads admitted, sixteen counted - and one that dropped the
-// demand would let capacity permitted for customer A be counted for customer B on the strength of a
-// shared work identity (side review of this chain).
 type AdmittedCapacity<P> sole_constructor {
   offer: SupplierOffer<P>
   demand: FabricIdentity<P, DemandKey>
@@ -78,9 +40,6 @@ type AdmittedCapacity<P> sole_constructor {
   exercise: RouteExercise
 }
 
-// ONE ARM PER SCREEN THAT CAN REFUSE, each naming a different thing to go and do: model the route,
-// settle which row governs it, fix a row carried onto the wrong offer, observe the supply, exercise
-// the route, clear whatever the use admission names, or repair a permit on the wrong subject.
 type CapacityRefusal<P>
   = CapacityRouteNotModeled { offer: FabricIdentity<P, OfferKey> }
   | CapacityRouteAmbiguous { offer: FabricIdentity<P, OfferKey>, claimed: List<ProviderRoute> }
@@ -102,16 +61,6 @@ type CapacityRefusal<P>
   | CapacityPermitNamesAnotherWork { permit_work: FabricIdentity<P, WorkKey>, subject_work: FabricIdentity<P, WorkKey> }
   | CapacityPermitNamesAnotherDemand { permit_demand: FabricIdentity<P, DemandKey>, subject_demand: FabricIdentity<P, DemandKey> }
 
-// A PLACEMENT ADMITTED ONLY TO PERFORM A ROUTE'S FIRST EXERCISE IS NOT RESERVE CAPACITY.
-//
-// route_readiness admits an unexercised route for exactly one thing: the work that IS its exercise.
-// An earlier revision sealed that arm into the same AdmittedCapacity as ordinary work, and since the
-// scenario fold deliberately screens nothing and sums every capacity it is handed, capacity that
-// exists only to bootstrap a route could be counted as surviving reserve (side review of this
-// chain). The repair is NOT a readiness check inside the scenario fold - that would rebuild the fork
-// this module removed - but a different carrier out of the same authority: the exercise placement can
-// be dispatched (the candidate field takes either) and can never be summed as a reserve, because the
-// fold's parameter type does not admit it.
 type RouteExercisePlacement<P> sole_constructor {
   offer: SupplierOffer<P>
   demand: FabricIdentity<P, DemandKey>
@@ -125,11 +74,6 @@ type CapacityAdmission<P>
   | RouteExercisePlacementAdmitted { placement: RouteExercisePlacement<P> }
   | CapacityRefused { refusal: CapacityRefusal<P> }
 
-// THE ORDER IS THE ONE THE INPUTS FORCE, and the cheapest refusals sit earliest so an operator is
-// told the earliest unmet fact rather than the last one: a route nobody modeled is a different
-// errand from a permit on the wrong subject, and reporting the second when the first is true sends
-// someone to the wrong place. admit_provider_use cannot be called without the facts the
-// correspondence produces, so the screens before it are not merely conventionally ordered.
 fn admit_capacity<P>(
   routes: List<OfferRouteRow<P>>,
   sanctions: List<RouteScopeSanction>,
@@ -167,9 +111,6 @@ fn admit_capacity<P>(
   }
 }
 
-// THE READINESS COPRODUCT IS MATCHED ONCE AND ITS PAYLOAD IS CARRIED, rather than read twice through
-// a Bool: the admitted arms put the readiness they decided on the sealed carrier, and the refused
-// arms hand back the route and instants they already hold.
 fn admit_ready_offer<P>(
   sanctions: List<RouteScopeSanction>,
   active: CompliancePostureRevision,
@@ -205,18 +146,6 @@ fn admit_ready_offer<P>(
   }
 }
 
-// NODE DELIVERY IS A SUPPLY FACT, SO IT IS SCREENED HERE WITH THE OTHERS (gunbc#11568 wrote this
-// screen into product.fabric.candidate_field; it moved here when that module stopped owning the
-// screens). An offer that CLAIMS a node group's delivery is qualified on MEASURED delivery rather than
-// its advertisement, and the claim must name the offer it rides on. Decided after readiness - a route
-// nobody has exercised is reported as that, not masked behind a qualification verdict - and before
-// fungibility and admission. Screening it only on the dispatch path would let the planning fold count
-// an unqualified group as reserve, which is the fork this module exists to prevent.
-//
-// CARRIED OVER FROM gunbc#11568 WITH THE SCREEN: Group B is a historical demonstration bound to
-// gunbc.spark.group_b_node_qualification group_b_claimed_offer. TRIGGER: a Spark rail SupplierOffer
-// carries OfferClaimsNodeDelivery of its own FabricIdentity. SUFFICIENT FOR: an unqualified group is
-// refused by name, and a claim cannot ride a different offer.
 fn admit_delivered_offer<P>(
   sanctions: List<RouteScopeSanction>,
   active: CompliancePostureRevision,
@@ -246,9 +175,6 @@ fn admit_delivered_offer<P>(
   }
 }
 
-// A RUNNER DELIVERY CLAIM WALKS THE SAME SCREENS AS A GROUP CLAIM: the claim must name this offer,
-// the assessment must name the same offer, and its refusals refuse the node by name. One screen
-// for both arms, so the runner claim cannot drift from the group claim's admission order.
 fn admit_named_delivery<P>(
   sanctions: List<RouteScopeSanction>,
   active: CompliancePostureRevision,

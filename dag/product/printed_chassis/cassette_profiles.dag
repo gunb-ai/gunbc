@@ -15,12 +15,6 @@ import product.printed_chassis.fit_observations {altra_fit_gauge_set_fit,FittedG
 import extdeps.standards.micro_atx {micro_atx_mounting_locations,micro_atx_standard_hole_diameter}
 import std.types {NonEmptyStr}
 import extdeps.boards.supermicro_h11ssl {supermicro_h11ssl_family_mechanical,supermicro_h11ssl_standard_location_roster}
-// Configuration rows for one generator. Each profile carries its mounting
-// evidence directly; changing an id cannot detach it from that evidence.
-// THE ALTRA'S GAUGES AS DECLARED NOW, in the shape the fit record names them: the F-C gauge and each
-// follow-on pair, every end resolved against the microATX coordinates the gauges are cut from, with the
-// standard hole diameter. A location that does not resolve once yields no gauge, which the comparison
-// with the record then refuses.
 fn declared_gauge(name:NonEmptyStr,a:MountingLocationId,b:MountingLocationId) -> List<FittedGauge> {
  flat_map(filter(micro_atx_mounting_locations,m=>m.id==a),ma=>map(filter(micro_atx_mounting_locations,m=>m.id==b),mb=>FittedGauge {name:name,a:a,a_along:ma.along_rear_edge,a_depth:ma.depth_from_rear_edge,b:b,b_along:mb.along_rear_edge,b_depth:mb.depth_from_rear_edge,hole_diameter:micro_atx_standard_hole_diameter}))
 }
@@ -33,9 +27,6 @@ data altra_profile:CassetteProfile = CassetteProfile {
  mounting:fit_confirmed_location_reference(confirmation:fit_confirmation_for(roster:asrock_altrad8ud_standard_location_roster,record:altra_fit_gauge_set_fit.value,current:declared_altra_gauges())),
  power:IndependentPowerCassette,retain:[],open:transplant_obligations
 }
-// The H11SSL-i (operator, 2026-11-04: one of the three boards the operator's own residence receives
-// on cassettes). Outline and holes are the vendor's ATX claim read through ATX 2.2; the fit print
-// discharges the hole correspondence. It keeps a complete PSU of its own in the power cassette.
 data h11ssl_i_profile:CassetteProfile = CassetteProfile {
  id:"h11ssl-i",requested_hardware:"Supermicro H11SSL-i rev 2.x (single SP3; EPYC 7002 requires board revision 2.x)",
  outline:BoardOutlineKnown {width:supermicro_h11ssl_family_mechanical.extent_along_rear_io,depth:supermicro_h11ssl_family_mechanical.extent_depth,standing:supermicro_h11ssl_family_mechanical.extents_standing},
@@ -53,9 +44,6 @@ data mt_jade_profile:CassetteProfile = CassetteProfile {
  mounting:ImageLocationReference {reading:jade_image_mount_reading},
  power:RetainPlatformPowerAssembly,retain:retained_platform_subsystems,open:transplant_obligations
 }
-// Axis assignment is this product's inference from Portwell's two dimensions and
-// chassis width. Only the short side fits across the chassis. A changed source
-// that no longer discriminates the axes refuses instead of silently rotating.
 fn collins_outline() -> BoardOutline {
  let r=collins_datasheet_mechanicals
  if micrometer_count(m:r.first_board_dimension)>micrometer_count(m:r.chassis_width) && micrometer_count(m:r.second_board_dimension)<micrometer_count(m:r.chassis_width) {

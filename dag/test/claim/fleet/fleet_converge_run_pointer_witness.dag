@@ -1,12 +1,5 @@
 module test.claim.fleet.fleet_converge_run_pointer_witness
 
-// THE RUN POINTER ADMISSION (gunbc.fleet.fleet_converge_plan_revision). A dashboard_deploy dispatch
-// names its predecessor runs by hand-typed run ids, and until 2026-11-04 actions/download-artifact
-// was the first thing to touch them -- a pointer to a run that was never dispatched surfaced as a
-// generic "Not Found" minutes into the job (run 39172318149). These witnesses pin what the pointer
-// must be admitted to be BEFORE anything downloads from it, and that every other case refuses by
-// name. They drive the pure admission directly; the entry adds only the two API reads.
-
 import std.types { String, Bool, CommitSha, NonEmptyStr }
 import std.optional { Present, Absent }
 import extdeps.transports.rest { RestAnswered, RestRefused, RestResult, RestStatusRefused }
@@ -92,7 +85,6 @@ fn admit(pointer: String, run_result: RestResult<WorkflowRun>, artifacts_result:
   admit_run_pointer(pointer: pointer, run_result: run_result, artifacts_result: artifacts_result, default_branch: "main", artifact_name: pointer_plan_artifact)
 }
 
-// THE ONE GREEN CASE, AND THE SHAPE OF THE POINTER ITSELF.
 test fn a_completed_successful_dispatch_carrying_the_plan_artifact_is_admitted() -> Bool {
   verdict_tag(a: admit("39172181613", answered(the_run()), artifacts_with(["fleet-converge-plan", "fleet-converge-apply-receipt"], false))) == "admitted"
     && run_pointer_text_ok(text: "39172181613")
@@ -101,8 +93,6 @@ test fn a_completed_successful_dispatch_carrying_the_plan_artifact_is_admitted()
     && !run_pointer_text_ok(text: "-7")
 }
 
-// THE 39172318149 CASE: the named run does not exist. It must NOT reach the download step as a
-// generic "Not Found"; it refuses here, naming the pointer.
 test fn a_pointer_to_a_run_that_was_never_dispatched_refuses_naming_it() -> Bool {
   match admit("39172181613", refused_run(), artifacts_with(["fleet-converge-plan"], false)) {
     RunPointerRunRefused { run_id: r, cause: _ } => r == "39172181613"
@@ -110,8 +100,6 @@ test fn a_pointer_to_a_run_that_was_never_dispatched_refuses_naming_it() -> Bool
   }
 }
 
-// THE POINTER IS NOT A NAME MATCH, IT IS A WORKFLOW-FILE MATCH: a run of another workflow, or a run
-// of this one that was never dispatched (a push run), is not a plan somebody reviewed.
 test fn a_run_of_another_workflow_or_a_push_run_refuses() -> Bool {
   verdict_tag(a: admit("7", answered(a_fleet_converge_run(branch: "main", status_in_progress: false, conclusion_success: true)), artifacts_with(["fleet-converge-plan"], false))) == "admitted"
     && verdict_tag(a: admit_run_pointer(pointer: "7", run_result: answered(a_run_with_path("some other path", the_run())), artifacts_result: artifacts_with(["fleet-converge-plan"], false), default_branch: "main", artifact_name: pointer_plan_artifact)) == "wrong-workflow"
@@ -138,29 +126,20 @@ fn a_run_with_event(event: String, r: WorkflowRun) -> WorkflowRun {
   }
 }
 
-// LIVENESS: 'still running' and 'finished red' are different answers than 'wrong thing', and both
-// refuse -- a red plan run is not a plan (a download could still find its partial upload; the
-// admission refuses so nobody argues about it downstream).
 test fn an_unfinished_or_failed_run_refuses_as_incomplete() -> Bool {
   verdict_tag(a: admit("7", answered(a_fleet_converge_run(branch: "main", status_in_progress: true, conclusion_success: false)), artifacts_with(["fleet-converge-plan"], false))) == "incomplete"
     && verdict_tag(a: admit("7", answered(a_fleet_converge_run(branch: "main", status_in_progress: false, conclusion_success: false)), artifacts_with(["fleet-converge-plan"], false))) == "incomplete"
 }
 
-// THE ARTIFACT IS THE PLAN'S OWN CLAIM: whatever the run record says, the artifact the download is
-// about to fetch must be there, unexpired. A run that died before its upload step is refused with
-// the re-dispatch instruction, not a 404.
 test fn a_missing_or_expired_artifact_refuses() -> Bool {
   verdict_tag(a: admit("7", answered(the_run()), artifacts_with(["fleet-converge-apply-receipt"], false))) == "artifact-absent"
     && verdict_tag(a: admit("7", answered(the_run()), artifacts_with(["fleet-converge-plan"], true))) == "artifact-expired"
     && verdict_tag(a: admit("7", answered(the_run()), not_answered())) == "artifacts-refused"
 }
 
-// A BRANCH RUN IS NOT A PRODUCTION PLAN.
 test fn a_run_off_the_default_branch_refuses() -> Bool {
   verdict_tag(a: admit("7", answered(a_fleet_converge_run(branch: "session/someone", status_in_progress: false, conclusion_success: true)), artifacts_with(["fleet-converge-plan"], false))) == "off-default-branch"
 }
-
-// ── MISSING WIRE FIELDS READ AS NAMED ABSENCES (path/head_branch are Optional on the wire).
 
 fn a_run_without_path(r: WorkflowRun) -> WorkflowRun {
   WorkflowRun {

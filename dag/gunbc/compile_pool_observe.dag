@@ -39,24 +39,6 @@ import gunbc.host.host_compile_pool {
 
 data compile_pool_observe_scope_disposition: ConstructionMechanism = SingleAuthority
 
-// THE MISSING PRODUCER. gunbc.host.host_compile_pool declares CompilePoolObservation and gunbc.compile_pool_ensure
-// consumes it, and until this module existed every value of that type in the tree was hand-authored inside a
-// test -- so the admission that decides whether a host may have its compile-pool slice written was proven over
-// fixtures and computed over nothing. That is the same shape gunbc.build_cache.build_cache_endpoint_observe closed for the
-// endpoint observation, and this is the slice half of it.
-//
-// WHAT IT READS AND IN WHICH ORDER. LoadState first, because it is the only reading that separates an absent
-// slice from a present one (extdeps.systemd.systemctl ShowLoadState carries the citation: `systemctl show`
-// answers `infinity` for MemoryMax on a unit the manager never heard of, identically to a loaded unit with no
-// ceiling). Only under a loaded unit are the three cgroup magnitudes read. A slice that is loaded but reports
-// no numeric ceiling is NOT folded into absent and NOT folded into a zero: `infinity` and an unparseable value
-// are both refusals carrying what was read, because a pool with no ceiling is precisely the unbounded charge
-// the managed slice exists to replace and reporting it as a size would fabricate the thing being checked.
-//
-// WHAT IT DOES NOT DO: it decides nothing. Whether the observed slice is large enough, correctly named, or
-// permitted to be written is gunbc.compile_pool_ensure's and gunbc.host.host_compile_pool's judgement over this
-// value; this module only reports what the host said.
-
 fn compile_pool_reach_refusal(slice_unit: NonEmptyStr, what: String, why: String) -> CompilePoolObservation {
   CompilePoolObservationUnavailable {
     reason: ReachRefused {
@@ -84,17 +66,6 @@ fn compile_pool_limit_label(lim: SystemdCgroupMemoryLimit) -> String {
   }
 }
 
-// MemoryCurrent IS READ EVEN THOUGH NO JUDGEMENT USES IT, AND AN UNREADABLE ONE REFUSES. CgroupMemoryLimits
-// carries three magnitudes and the two judgements over this observation read only two -- the ensure admission
-// compares memory.max and memory.high against the derived size, the readiness check compares memory.max. The
-// third is required to CONSTRUCT the record, so this module cannot report an observation without it, and it
-// does not invent one: a zero would be a fabricated live charge that reads as an idle pool, which is exactly
-// the state an operator would act on. So a slice that is loaded but never started -- systemd answers
-// `[not set]` for MemoryCurrent until the cgroup exists -- is reported unavailable with that reading quoted,
-// and the next pass observes it after the start. RUNG: mitigatable, and the deficit is a carrier shape rather
-// than a read -- a limit PAIR and a live magnitude fused into one record. NEXT-RUNG TRIGGER: CgroupMemoryLimits
-// split so observed ceilings can be reported without a current charge, at which point this arm is
-// unrepresentable rather than refused.
 type CompilePoolLimitRead
   = CompilePoolLimitBytes { bytes: ByteSize }
   | CompilePoolLimitRefused { observation: CompilePoolObservation }

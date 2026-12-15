@@ -43,25 +43,10 @@ import v2.extdeps.languages.bash_orch_tier2 {
 
 data bash_path_operand_unquoted_alphabet: String = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./-@"
 
-// The POSIX name rule (XBD 3.235) is read from extdeps.posix.shell_command_language posix_name_ok
-// at every site that needs it; this module carries no second name for it.
 fn bash_dirname_ascent_target_ok(target: String) -> Bool {
   posix_name_ok(name: target)
 }
 
-// THE ALPHABET THIS READS IS STILL A FORK and this change does not close it:
-// bash_path_operand_unquoted_alphabet is byte-identical to
-// v2.compiler.emit_orchestration orch_shell_unquoted_path_alphabet, and both spell OUR conservative
-// choice of characters an emitter will write without quoting, not a set IEEE 1003.1 specifies. That
-// is why it did not move to extdeps.posix.shell_command_language beside the POSIX name rule this
-// module already reads from there -- an emitter policy modelled inside an upstream-specification
-// module is the layer inversion gunbc.design_argument::single_authority names, so the home is a decision this cut does not
-// take. The residue is derived, not listed:
-//   grep -rn 'unquoted_alphabet' --include=*.dag dag/ src/v2
-// TRIGGER: the next cut in this operation family, which owes that home before it adds a third site.
-//
-// What DOES change is the scan: membership over the carrier's own characters, with the empty word
-// refused by the Empty arm rather than by a computed length.
 fn bash_path_unquoted_ok(path: String) -> Bool {
   match path {
     Empty => false
@@ -410,13 +395,6 @@ fn bash_stmt_if_else_target_model(cond: String, then_body: String, else_body: St
     }
   )
 }
-
-// Same If/else semantics as bash_stmt_if_else_tokens, spelled with real newlines around each body
-// instead of the single-line "; then "/"; else "/"; fi" join. Selected by orch_emit_if_step
-// (05_emit_orchestration.dag) when either arm's Pipeline carries more than one step — see
-// bash_stmt_if_block_note (bash.dag) for why this is a formatting realization, not a correctness
-// fix. Reuses bash_stmt_if_cond/bash_stmt_if_body/bash_stmt_if_else_body as binding keys, same
-// fields as the inline row.
 
 fn bash_stmt_if_else_block_tokens() -> List<ConcreteSyntaxToken> {
   [

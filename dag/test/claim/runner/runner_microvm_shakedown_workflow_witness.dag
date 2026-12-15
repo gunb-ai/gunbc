@@ -11,11 +11,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE JOB ASKS FOR EXACTLY THE SHAPE THE MINT REGISTERS: the provenance label and one attempt label,
-// in that order and nothing else. gunbc.runner.jit_registration_subject microvm_attempt_registration_labels mints
-// [self-hosted, <attempt name>]; a runs-on carrying any further label (linux, arm64, a host) would
-// ask for a label the guest does not carry and queue forever, and one carrying fewer would let any
-// self-hosted runner take the job.
 test fn the_shakedown_job_asks_for_the_provenance_label_and_the_attempt_alone() -> Bool {
   match microvm_shakedown_job(script: "").runner {
     SelfHosted { labels: ls } =>
@@ -32,15 +27,6 @@ test fn the_shakedown_job_asks_for_the_provenance_label_and_the_attempt_alone() 
   }
 }
 
-// THE ATTEMPT REACHES THE SCRIPT THROUGH THE STEP'S ENVIRONMENT, and this claim asserts that ROUTE at
-// the step, not the rendered script's bytes. An expression inside `run:` is evaluated before the shell
-// parses it, so a crafted input would become script text; the step instead binds
-// MICROVM_SHAKEDOWN_ATTEMPT to the attempt input and the script reads the variable. The script is
-// supplied empty here because rendering it is v2.workflow.bash_emit's subject, not this claim's (
-// gunbc.design_argument::witness_one_interface, a witness discriminates at one interface): the first writing of this claim rendered the
-// whole script to search its bytes and cost 247,268 eval steps against a 72,300 budget, every one of
-// them spent re-running the emitter. The real render is executed by the generated-artifact gate, which
-// holds the committed microvm-shakedown.yml to exactly what the emitter produces.
 fn env_value_is_attempt(v: YamlValue) -> Bool {
   match v {
     YamlString { value: t } => t == microvm_shakedown_attempt_expression()

@@ -16,8 +16,6 @@ fn str_expr(s: String) -> Node {
   make_expr_node(occurrence_identity: OccurrenceSynthetic, expr_data: ExprLiteral { value: LitStr { value: s } }, children: [], inferred: none, span: no_span())
 }
 
-// Compared as a name rather than by structural equality on the coproduct, so the rows assert the
-// CLASSIFICATION and never accidentally assert that TransportKind derives ==.
 fn kind_name(t: Node) -> String {
   match classify_transport(t: t, source_indices: empty_map()) {
     Present { value: RestTransport } => "rest"
@@ -27,10 +25,6 @@ fn kind_name(t: Node) -> String {
     Absent => "no-roster-member"
   }
 }
-
-// ---------------------------------------------------------------------------
-// Each roster member is claimed by its own constructor's node.
-// ---------------------------------------------------------------------------
 
 test fn rest_transport_classifies_as_rest() -> Bool {
   kind_name(t: rest_transport_node(occurrence_identity: OccurrenceSynthetic, base_url: str_expr(s: "https://example.invalid"), auth_props: [], headers: [], method: none, path: none, query: none, request_body: none, response_format: none, span: no_span()))
@@ -51,10 +45,6 @@ test fn bare_transport_classifies_as_undeclared() -> Bool {
   kind_name(t: undeclared_transport_node(occurrence_identity: OccurrenceSynthetic, span: no_span())) == "undeclared"
 }
 
-// ---------------------------------------------------------------------------
-// The arm that could not be reached before.
-// ---------------------------------------------------------------------------
-
 fn keyless_transport() -> Node {
   make_transport_node(occurrence_identity: OccurrenceSynthetic,
     properties: [make_field_init_node(occurrence_identity: OccurrenceSynthetic, name: "unrecognized_key", value: str_expr(s: "v"), span: no_span(), name_span: no_span())],
@@ -65,20 +55,13 @@ test fn unrecognized_transport_matches_no_roster_member() -> Bool {
   kind_name(t: keyless_transport()) == "no-roster-member"
 }
 
-// THE discriminating row: true under the old definition-by-exclusion, false now.
 test fn unrecognized_transport_is_not_undeclared() -> Bool {
   is_undeclared_transport(t: keyless_transport(), source_indices: empty_map()) == false
 }
 
-// Positive control. Without it every refusal row above is satisfiable by a
-// classify_transport that answers none unconditionally.
 test fn the_bare_node_is_still_undeclared_positive_control() -> Bool {
   is_undeclared_transport(t: undeclared_transport_node(occurrence_identity: OccurrenceSynthetic, span: no_span()), source_indices: empty_map()) == true
 }
-
-// ---------------------------------------------------------------------------
-// One authority for the ordering, pinned to an answer.
-// ---------------------------------------------------------------------------
 
 test fn rest_wins_over_a_file_key_on_the_same_transport() -> Bool {
   kind_name(t: make_transport_node(occurrence_identity: OccurrenceSynthetic,

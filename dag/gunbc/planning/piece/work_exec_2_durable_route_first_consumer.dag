@@ -1,0 +1,15 @@
+module gunbc.planning.piece.work_exec_2_durable_route_first_consumer
+
+import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece.venue_contract { venue_contract }
+import gunbc.planning.piece.matching_engine_on_std_decision { matching_engine_on_std_decision }
+import gunbc.planning.piece.work_exec_0_identity_estimate_split { work_exec_0_identity_estimate_split }
+import gunbc.planning.piece.work_exec_1_placement_backend_selection { work_exec_1_placement_backend_selection }
+
+data work_exec_2_durable_route_first_consumer: Piece = Piece {
+  id: pid(s: "work-exec-2-durable-route-first-consumer"),
+  name: "One gunbc build runs as durably accepted work with an attempt-bound receipt",
+  produces: [creates(module_path: "test.claim.compute.durable_work_route_witness")],
+  needs: [venue_contract.id, matching_engine_on_std_decision.id, work_exec_0_identity_estimate_split.id, work_exec_1_placement_backend_selection.id],
+  checks: [owed_tests(module_path: "test.claim.compute.durable_work_route_witness")],
+}

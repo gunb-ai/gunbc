@@ -18,10 +18,6 @@ import gunbc.systemd_unit_invocation_liveness {
   unit_invocation_observation, unit_boot_observation,
 }
 
-// The worker unit's observation now that the unit is collected when its process ends (the
-// 2026-09-05 RemainAfterExit is reversed). Each claim supplies the manager's answer and the spool's
-// listings and runs the production decision and the production WorkerProcessEvidence projection; the
-// wet witness beside this file runs the real spool read.
 import gunbc.spool_queue { SpoolListed, SpoolListingUnreadable }
 
 data unit: NonEmptyStr = "gunbc-attempt-n-1-k1.service" as NonEmptyStr
@@ -50,32 +46,22 @@ fn absent(e: WorkerProcessEvidence) -> Bool {
   match e { WorkerProcessAbsent => true _ => false }
 }
 
-// The collected worker is read from its record: a success exits 0, a failure carries its status, and
-// a SIGTERM reads 15 -- the number ExecMainStatus reported before, so no consumer's decision moves.
 test fn a_collected_worker_is_read_from_its_exit_record() -> Bool {
   exited_with(e: evidence(loaded: AttemptUnitAbsent, names: ["n-1+k1+worker+inv+success+exited+0"], start_recorded: true), code: 0)
     && exited_with(e: evidence(loaded: AttemptUnitAbsent, names: ["n-1+k1+worker+inv+exit-code+exited+3"], start_recorded: true), code: 3)
     && exited_with(e: evidence(loaded: AttemptUnitAbsent, names: ["n-1+k1+worker+inv+signal+killed+TERM"], start_recorded: true), code: 15)
 }
 
-// Condition 1: a started worker whose unit is gone with NO record is indeterminate, never "never ran";
-// only an attempt with no start receipt (no placement record) answers absent.
 test fn a_gone_unit_without_a_record_is_unobserved_unless_it_never_started() -> Bool {
   unobserved(e: evidence(loaded: AttemptUnitAbsent, names: ["other+k9+worker+inv+success+exited+0"], start_recorded: true))
     && absent(e: evidence(loaded: AttemptUnitAbsent, names: [], start_recorded: false))
 }
 
-// A loaded unit is the manager's answer and the record is not consulted: a retained failed unit reads
-// its own ExecMainStatus, and a running one is running even if a stale record names it.
 test fn a_loaded_unit_is_read_from_the_manager() -> Bool {
   exited_with(e: evidence(loaded: AttemptUnitFinished { exit_status: "1" }, names: ["n-1+k1+worker+inv+success+exited+0"], start_recorded: true), code: 1)
     && (match evidence(loaded: AttemptUnitActive, names: ["n-1+k1+worker+inv+success+exited+0"], start_recorded: true) { WorkerProcessRunning { command: _ } => true _ => false })
 }
 
-// THE HOLDER'S IDENTITY, SEEDED. The two facts a not-found reading must be bound to are the host's boot
-// and the instant the ledger acquired the hold. A hermetic witness supplies the same TEXTS the
-// production reader feeds the authority -- the boot id, the /proc/stat line, the InvocationID the
-// manager reports -- and never reaches the host for them.
 data witness_boot_id_text: String = "11111111-1111-1111-1111-111111111111"
 data witness_acquired_at: EpochSecs = 1000
 
@@ -87,24 +73,14 @@ fn holder_evidence(proc_stat_text: String, invocation_text: String) -> SessionHo
   } }
 }
 
-// The boot began after the hold was acquired, and the manager that ran the unit has no such unit: the
-// holder is observed dead.
 fn holder_observed_dead() -> SessionHolderEvidenceReading { holder_evidence(proc_stat_text: "cpu 1 2 3\nbtime 2000\n", invocation_text: "") }
 
-// The boot is the one the hold was acquired in: the process can still be running.
 fn boot_predates_the_hold() -> SessionHolderEvidenceReading { holder_evidence(proc_stat_text: "cpu 1 2 3\nbtime 500\n", invocation_text: "") }
 
-// The unit still reports an InvocationID: it is the same run, whatever the spool holds.
 fn the_unit_still_reports_its_run() -> SessionHolderEvidenceReading { holder_evidence(proc_stat_text: "cpu 1 2 3\nbtime 2000\n", invocation_text: "22222222222222222222222222222222") }
 
-// The boot and the acquisition are too close to order at all.
 fn the_boot_cannot_be_ordered() -> SessionHolderEvidenceReading { holder_evidence(proc_stat_text: "cpu 1 2 3\nbtime 1030\n", invocation_text: "") }
 
-// The settlement's read: a collected worker that exited 0 settles as SUCCESS (it read cause-unknown
-// before the record existed); a gone unit with no record frees the seat only when the holder's identity
-// binds the reading -- the boot that began after the acquisition -- and even then only as cause-unknown,
-// the arm that frees only after the launch deadline (session_settle_decide); an unreadable spool frees
-// nothing.
 test fn settlement_reads_the_record_and_keeps_cause_unknown_without_one() -> Bool {
   let success = match session_worker_unit_lifecycle(unit: unit, loaded: AttemptUnitAbsent, record: attempt_exit_record_from_listings(node_id: "n-1", attempt_key: "k1", role: AttemptWorkerRole, listings: [SpoolListed { names: ["n-1+k1+worker+inv+success+exited+0"] }]), evidence: holder_observed_dead()) {
     UnitTerminatedSuccess { detail: _ } => true
@@ -121,10 +97,6 @@ test fn settlement_reads_the_record_and_keeps_cause_unknown_without_one() -> Boo
   success && unknown && unreadable
 }
 
-// A not-found unit is NOT a verdict on its own. With the boot predating the acquisition, with the unit
-// still reporting an InvocationID, with the boot too close to the acquisition to order, or with the
-// evidence unreadable, the seat is kept: the settlement does not recover a hold because the evidence is
-// old (gunbc.recurring_failure_mode hold_recovered_by_age_not_observed_holder_death).
 fn seat_kept_under(record: AttemptExitRecordObservation, reading: SessionHolderEvidenceReading) -> Bool {
   match session_worker_unit_lifecycle(unit: unit, loaded: AttemptUnitAbsent, record: record, evidence: reading) {
     UnitStillRunning { detail: _ } => true

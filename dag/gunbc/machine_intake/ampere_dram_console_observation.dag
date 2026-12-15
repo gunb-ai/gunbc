@@ -4,37 +4,6 @@ import std.types { Bool, Int, List, NonEmptyStr, String }
 import std.algebra { trim }
 import std.optional { Present }
 
-// WHAT THE AMPERE DRAM FIRMWARE PRINTED ON THE SERIAL CONSOLE DURING ONE BOOT, as an observation
-// receipt of this repository. It is not an upstream fact: Ampere publishes no specification of these
-// lines that this corpus has read. The grammar is TRANSCRIBED FROM TWO CAPTURES, the mtcollins1 SOL
-// captures of fleet-converge runs 35801475989 and 35793279839 (artifact mtcollins1-boot-receipts),
-// whose bytes the witness carries verbatim. The block has this shape:
-//
-//   NOTICE:  DRAM FW version 210525          starts a block
-//   CP: 0ff00900                             unindented lines between subsections belong to no subsection
-//   MEMC param:                              a param subsection, scope MEMC
-//     mcu_enable_mask = 00000011 [default: 000000ff]
-//   MCU param:                               a param subsection, scope MCU
-//     ecc_en = 00000002 [default: 00000001]
-//   DRAM populated DIMMs:                    the trained-DIMM roster
-//     SK0 MC0 S0: RDIMM[ad:80] 16GB 2666 ECC 1R x4 RCD[b3:80] HMA82GR7AFR4N-VK
-//   CP: 3ff00100                             an unindented line closes the subsection
-//
-// Lines end in CR (the SOL transport is a serial line) and one capture carries a NUL before the
-// first NOTICE; both are removed before a line is read. Indentation (a leading two spaces) is
-// what places a line inside a subsection, so it is read before trimming.
-//
-// WHAT IS NOT CLAIMED (gunbc.design_argument::epistemic_humility). No param value has a meaning here, mcu_enable_mask
-// included: a param is its name, value and printed default, recorded as an observation. That a
-// value differs from its default is not an adverse fact (earlier successful sparse boots printed
-// mcu_enable_mask 00000001 against default ff), so it is never a finding. "SK", "MC" and "S" are
-// read as the socket, memory controller and slot indices their spelling names, which is
-// transcribed from the captures, not cited. The text after the slot address is kept verbatim.
-//
-// AN INDENTED LINE INSIDE A RECOGNISED SUBSECTION THAT DOES NOT PARSE IS KEPT AS MALFORMED, never
-// dropped, so a firmware release that changes the row format shows up in the receipt rather than
-// as a shorter roster (gunbc.design_argument::fail_closed).
-
 data ampere_dram_fw_version_marker: String = "DRAM FW version "
 
 data ampere_dram_populated_header: String = "DRAM populated DIMMs:"
@@ -62,12 +31,6 @@ type AmpereDramMalformedLine {
   line: String
 }
 
-// WHETHER THE ROSTER WAS SEEN WHOLE. In both captures the roster's rows are followed by an
-// unindented `CP:` checkpoint line, and a new `DRAM FW version` header also ends it; either closes
-// the roster. The end of the capture does NOT: a SOL session lost or cut at a deadline stops
-// mid-roster, and reading the rows seen so far as the whole roster would name every socket not yet
-// printed as untrained. So only RosterClosed may establish that a socket trained nothing; the rows
-// of an open roster are still rendered, as a partial observation.
 type AmpereDramRosterStanding
   = RosterNotObserved
   | RosterOpen
@@ -81,10 +44,6 @@ type AmpereDramBlock {
   malformed: List<AmpereDramMalformedLine>
 }
 
-// BlockNotPrinted is its own arm because an absent roster is not an empty one: a capture that never
-// reached the DRAM firmware says nothing about which sockets trained. blocks_printed counts the
-// blocks, and the block read is the LAST one, because a reset loop prints the block once per boot
-// and the last is the one that led to whatever followed.
 type AmpereDramConsoleObservation
   = AmpereDramBlockNotPrinted
   | AmpereDramBlockObserved { block: AmpereDramBlock, blocks_printed: Int }
@@ -100,7 +59,6 @@ type AmpereDramReadState {
   subsection: AmpereDramSubsection
 }
 
-// A SOL LINE AS THE FIRMWARE WROTE IT: CR and NUL removed, leading spaces kept.
 fn ampere_dram_console_line(raw: String) -> String {
   join(split(s: join(split(s: raw, delimiter: "\r"), ""), delimiter: "\0"), "")
 }
@@ -122,7 +80,6 @@ fn nth_token(tokens: List<String>, n: Int) -> String {
   match tokens.skip(n: n).first() { Absent => "" Present { value: t } => t }
 }
 
-// "SK<n> MC<n> S<n>: <rendering>"
 fn ampere_dram_dimm_of(row: String) -> AmpereDramTrainedDimm? {
   let tokens = filter(split(s: trim(row), delimiter: " "), t => t != "")
   let sl = nth_token(tokens: tokens, n: 2)
@@ -143,7 +100,6 @@ fn ampere_dram_dimm_of(row: String) -> AmpereDramTrainedDimm? {
   }
 }
 
-// "<name> = <value> [default: <default>]" under a "<SCOPE> param:" header.
 fn ampere_dram_param_of(scope: NonEmptyStr, row: String) -> AmpereDramParam? {
   let eq = split(s: trim(row), delimiter: " = ")
   let name = trim(match eq.first() { Absent => "" Present { value: n } => n })
@@ -174,7 +130,6 @@ fn block_with_roster(b: AmpereDramBlock, r: AmpereDramRosterStanding) -> AmpereD
   AmpereDramBlock { firmware_version: b.firmware_version, params: b.params, dimms: b.dimms, roster: r, malformed: b.malformed }
 }
 
-// A LINE THAT ENDS A SUBSECTION closes an open roster; anything else leaves the standing alone.
 fn close_roster_if_open(state: AmpereDramReadState, block: AmpereDramBlock) -> AmpereDramBlock {
   match state.subsection {
     InRoster => block_with_roster(b: block, r: RosterClosed)
@@ -191,8 +146,6 @@ fn subsection_label(s: AmpereDramSubsection) -> NonEmptyStr {
   }
 }
 
-// THE BLOCKS SEEN, with the current one as the capture left it: a roster still open at the end of
-// the capture stays RosterOpen. A new block header, by contrast, does close it.
 fn blocks_seen(state: AmpereDramReadState) -> List<AmpereDramBlock> {
   match state.current { Absent => state.blocks Present { value: b } => concat(state.blocks, [b]) }
 }
@@ -273,9 +226,6 @@ fn ampere_dram_socket_untrained(block: AmpereDramBlock, socket: Int) -> Bool {
   ampere_dram_dimms_on_socket(block: block, socket: socket) == 0
 }
 
-// THE EXPECTED SOCKETS THIS RECEIPT ESTABLISHES AS UNTRAINED: no trained DIMM row in a CLOSED
-// roster. An open roster (the capture ended mid-roster) and an absent one establish nothing, so they
-// name no socket (see AmpereDramRosterStanding).
 fn ampere_dram_untrained_sockets(observation: AmpereDramConsoleObservation, expected_sockets: List<Int>) -> List<Int> {
   match observation {
     AmpereDramBlockNotPrinted => []

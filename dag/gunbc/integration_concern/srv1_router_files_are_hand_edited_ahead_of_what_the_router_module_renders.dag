@@ -1,8 +1,5 @@
 module gunbc.integration_concern.srv1_router_files_are_hand_edited_ahead_of_what_the_router_module_renders
 
-// One row of the integration-concern register. The roster derives the row from this file (module gunbc.integration_concern.roster);
-// there is no list to append to.
-
 import std.algebra { FreeSemigroup }
 import std.content_hash { Sha256Digest, Sha256DigestHex }
 import std.decl_ref { decl_ref }
@@ -12,44 +9,6 @@ import gunbc.integration_concern {
   fleet_host_state_pass_2026_11_24_revision,
 }
 
-// ONE QUESTION, TWO ANSWERS: what does the srv1 pool router do with a request, and which upstreams may it
-// put it on? gunbc.serving.router_dev_policy renders the proxy's configuration
-// (router_dev_config, staged by router_dev_srv1_write_candidate and written by
-// router_dev_srv1_write_config) and its row set (router_dev_first_party, whose keyless bytes
-// router_dev_srv1_write_first_party_upstreams writes for the deploy to join keys into). The host runs
-// something else: the operator's hand-managed ~/router/nginx.conf and ~/router/upstreams.json, edited
-// eleven times across 2026-11-24 and 2026-11-25 with a timestamped backup kept beside the file for each
-// edit. Both answer the question. Neither reads the other. That is the fork.
-//
-// The observation rows in gunbc.serving.router_dev_policy record the live state faithfully and change
-// nothing: they key each file to the declaration that renders it, carry the digest the host's own sha256sum
-// printed, the instrument that produced it, and the reason each difference exists. They are a witness, not
-// a second renderer -- which is why this is filed as a fork rather than as a capability gap: the model CAN
-// express everything the host holds. It is the host that is not running the model.
-//
-// WHAT THE LIVE FILES HOLD THAT THE RENDER DOES NOT PRODUCE, in one list, each keyed in the observation
-// rows to the symbol it departs from:
-//
-//   nginx.conf -- an oldest-live-waiter-first fair queue, a long-wait escape, sideways moves restricted to
-//     measured imbalance, a rule that a long wait no longer overrides retain (2026-11-25 04:31 UTC), and a
-//     rule that a waiter bound 600 s or more may take a free rented overflow slot (05:36 UTC); each itemised
-//     in srv1_router_nginx_hand_edits_2026_11_24_25 with the backup it replaced. These are the decisions
-//     gunbc.serving.router_realization forbids in the proxy and gunbc.serving.router_dev_scaffold names as
-//     debt item by item; the operator's 2026-11-25 direction is a real fabric scheduler in their place.
-//   upstreams.json -- retain on every first-party row is the card's cache capacity in conversations, not
-//     the anchor's derivation; four live rows come from no render at all (ken, h11-03, h11-83, and the
-//     rented aws-i-03948dff6672bba2e, which the rental loop owns and added); the h11-t10 row was removed
-//     when its engine was stopped; and four rows the render DOES produce (h11-05, h11-07, h11-08, h11-88)
-//     are not live at all, so the h11 naming rows and the h11 engines have drifted apart on buses.
-//   /etc/systemd/system/gunbc-router.service -- the boot start of the container itself, created on the host
-//     2026-11-23 and in no repo, because extdeps.systemd.unit_file has no Documentation= directive and no
-//     comment carrier for the lines this unit carries inside its sections.
-//
-// WHY THIS IS NOT THE ROUTER SEMANTICS CONCERN. The queue and relocation rules above may be right -- they
-// were written under live traffic, and they fixed measured failures today -- and this row takes no position
-// on them. The concern is that the answer to one question is being held twice, with no receipt either way:
-// a deploy that runs router_dev_srv1_write_config today would overwrite the operator's admission rules with
-// the render, and nothing in the model would notice or refuse. That is the failure this register exists for.
 data srv1_router_files_are_hand_edited_ahead_of_what_the_router_module_renders: IntegrationConcern = IntegrationConcern {
   identity: "srv1_router_files_are_hand_edited_ahead_of_what_the_router_module_renders",
   affected: FreeSemigroup {

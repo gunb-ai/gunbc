@@ -13,29 +13,6 @@ import extdeps.cloud.vast_ai { VastAiOfferHostResources }
 import gunbc.fleet.vast_ai_guest { VastGuestStandings, VastGuestEntitlementRead, VastGuestEntitlementUnread, vast_ai_guest_entitlement }
 import gunbc.serving.rented_allocation { RentedServingAllocation, RentedAllocationIdentity, RentedContractRead, RentedContractUnread }
 
-// A RENTED CARD IS ENROLLED THROUGH HOST CONVERGENCE, AS EVERY HOST IS, AND THIS IS THE ONE DERIVATION OF
-// THE ENROLLMENT INTENT ITS ALLOCATION IMPLIES. The intent is never authored: the host is the allocation's
-// access node, the participation is inference serving (so gunbc.host.host_assimilation_program
-// assimilation_program_for selects the inference program, InferenceServingProvision included, and no runner
-// phase), and the backing is ProviderGuest with the route read from the accepted offer.
-//
-// STATED DIVERGENCE FROM gunbc.serving.rented_allocation rented_allocation_enrollment: that function derives
-// a SERVING-ROUTE row (endpoint, ceiling, host access), a different question from the host's fleet enrollment
-// (what supplies the host and what it is for). They share the allocation and nothing else, so they are two
-// derivations of two facts and not a fork of one; there is NO rented-only enroll path, because this intent
-// is walked by the same standup spine as every host.
-//
-// WHAT THE ALLOCATION CANNOT SUPPLY REFUSES TYPED:
-//  - the route exists only when the contract was read (RentedContractRead); an unread contract names no
-//    provider route, and none is invented;
-//  - the guest entitlement is a provider fact the allocation does not carry, so it is a SUPPLIED reading of the
-//    offer's host resources (extdeps.cloud.vast_ai VastAiOfferHostResources) through gunbc.fleet.vast_ai_guest,
-//    which refuses on every fact Vast does not document (byte basis, nested virtualization, identity URL);
-//  - the provider resource is the allocation's contract id (RentedAllocationIdentity.contract, the instance
-//    id the provider names the rental by, never a label). The API account credential is not a field of the
-//    allocation, so the resource is ProviderResourceAwaited unless the caller supplies the acquisition, which
-//    must name that same contract id or the derivation refuses.
-
 type RentedHostEnrollmentDerivation
   = RentedHostEnrollmentDerived { allocation: RentedAllocationIdentity, intent: HostEnrollmentIntent }
   | RentedHostEnrollmentRefused { allocation: RentedAllocationIdentity, obligation: NonEmptyStr }
@@ -50,9 +27,6 @@ data rented_acquisition_names_another_resource_obligation: NonEmptyStr = "the su
 
 data rented_host_resources_mismatch_obligation: NonEmptyStr = "the supplied Vast host resources are read from another offer than the allocation's accepted contract offer (offer id differs, or the contract offer's key is not a Vast offer id), so they describe another machine" as NonEmptyStr
 
-// THE BINDING IS OFFER IDENTITY. A Vast offer is keyed by its decimal id, the rule
-// product.fabric.flex_vast_shadow flex_vast_offer_key_of_id holds once, so the contract offer's key must equal the
-// host row's id keyed that way; a key that is not that rendering is not a Vast offer id and refuses.
 fn rented_host_matches_contract(offer: SupplierOffer<NonEmptyStr>, host: VastAiOfferHostResources) -> Bool {
   flex_vast_offer_key_of_id(id: host.id) == offer.id.key
 }
@@ -92,4 +66,3 @@ fn rented_allocation_host_enrollment(a: RentedServingAllocation, host: VastAiOff
       }
   }
 }
-

@@ -42,8 +42,6 @@ fn two_owner_policy() -> WorkspaceAuthorizationPolicy? {
   }
 }
 
-// One enrolled owner with the shared witness reference, admitted through the production join.
-// Consumers of this helper match Absent as a failed claim, never as a permissive default.
 fn witness_single_owner_policy(owner: PrincipalRef) -> WorkspaceAuthorizationPolicy? {
   match workspace_policy_admit(roster: WorkspaceEnrollmentRoster { enrollments: [WorkspaceOwnerEnrollment { principal: owner, public_key_ref: "witness-key", ssh_access: WorkspaceSshThroughGateway }] },
     catalog: [key_row(reference: "witness-key", material: alice_material, comment: "witness")]) {
@@ -59,7 +57,6 @@ fn witness_empty_policy() -> WorkspaceAuthorizationPolicy? {
   }
 }
 
-// REDs at the policy join: no list order may decide which enrollment or key line wins.
 test fn an_ambiguous_enrollment_roster_is_refused_at_admission() -> Bool {
   let shared_ref = !admits(roster: [
     WorkspaceOwnerEnrollment { principal: alice(), public_key_ref: "alice-key", ssh_access: WorkspaceSshThroughGateway },
@@ -91,11 +88,6 @@ fn alice_and_bob_with(bob_key: WorkspacePublicKeyCatalogRow) -> Bool {
   ], catalog: [alice_row(), bob_key])
 }
 
-// Key identity is algorithm plus canonical material; the comment is presentation only. The same
-// material under a different comment refuses, and so do key text that is not one well-formed
-// ssh-ed25519 blob, an unsupported algorithm, and a comment that would open a second record.
-// Blobs of 51 octets with the ed25519 prefix but a declared key length of 33, 34 or 35, or an
-// algorithm-name length of 10, refuse: only the exact RFC 8709 layout has an identity.
 test fn key_identity_ignores_presentation_and_refuses_malformed_material() -> Bool {
   let same_material_other_comment = !alice_and_bob_with(bob_key: key_row(reference: "bob-key", material: alice_material, comment: "bob"))
   let same_material_empty_comment = !alice_and_bob_with(bob_key: key_row(reference: "bob-key", material: alice_material, comment: ""))
@@ -114,7 +106,6 @@ test fn key_identity_ignores_presentation_and_refuses_malformed_material() -> Bo
     && key_length_33 && key_length_34 && key_length_35 && name_length_10
 }
 
-// Positive control: two owners with distinct keys admit, and each guest receives its own line.
 test fn each_owner_guest_receives_its_own_enrolled_key() -> Bool {
   match two_owner_policy() {
     Absent => false
@@ -129,10 +120,6 @@ test fn each_owner_guest_receives_its_own_enrolled_key() -> Bool {
   }
 }
 
-// Discriminating RED: a slot whose incarnation N belonged to alice is reused as N+1 for bob.
-// A launch carrying alice's reference for bob's reservation is refused, so the key that reached
-// N cannot be installed into N+1; an unenrolled owner refuses too. An options prefix has no field
-// in the catalog key model, so it cannot be authored at all.
 test fn a_stale_or_foreign_key_reference_cannot_reach_another_owners_guest() -> Bool {
   match two_owner_policy() {
     Absent => false
@@ -150,8 +137,6 @@ test fn a_stale_or_foreign_key_reference_cannot_reach_another_owners_guest() -> 
   }
 }
 
-// Inhabitance of the installed route: the shipped roster and catalog admit, and the controller's
-// resolver gives the operator exactly the dedicated guest key line written into authorized_keys.
 test fn installed_policy_resolves_the_operator_enrollment() -> Bool {
   match workspace_installed_policy() {
     WorkspacePolicyRefused { reason: _ } => false

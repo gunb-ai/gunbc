@@ -33,13 +33,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// ── UPSTREAM'S LOAD DRIVER, NOT OURS ──────────────────────────────────────────────────────────
-//
-// vLLM ships `vllm bench serve` with Poisson arrivals (`--request-rate` finite and
-// `--burstiness` 1), request-rate control, max-concurrency, random prefixes, and trace replay.
-// A second load generator in this repository would be a fork of that driver. This module names
-// the request the CLI actually takes and renders the argv; it does not invent a client.
-
 data vllm_bench_serve_source_standing: CitedFigureStanding = TranscribedUncited {
   read_obligation: "bind this argv model to the serve.py file digest inside the running image; citing github.com/vllm-project/vllm/blob/main/vllm/benchmarks/serve.py is not the installed revision" as NonEmptyStr
 }
@@ -62,10 +55,6 @@ fn vllm_bench_backend_route(b: VllmBenchBackend) -> VllmRoute {
   }
 }
 
-// FINITE RATE IS POISSON WHEN BURSTINESS IS 1; INF SENDS EVERY REQUEST AT TIME ZERO.
-// That last arm is the all-at-once launch whose wall clock the bash-loop instrument confused
-// with engine time. It remains representable because the upstream CLI offers it; a holistic
-// session simulation must not select it.
 type BenchArrival
   = SendAllImmediately
   | PoissonProcess { request_rate: MilliRequestsPerSecond, burstiness: Measure<Dimensionless, Milli, Nat> }
@@ -142,11 +131,6 @@ fn vllm_bench_eos_words(ignore: Bool) -> List<String> {
   if ignore { ["--ignore-eos"] } else { [] }
 }
 
-// THE ARGV IS DERIVED FROM THE REQUEST, so a protocol that asked for Poisson arrivals cannot
-// silently render `inf`, and a protocol that named a shared prefix cannot drop `--random-prefix-len`.
-// SERVED NAME AND TOKENIZER IDENTITY ARE DIFFERENT FACTS. --model is what the OpenAI route answers;
-// --tokenizer is the tree the client actually loads. A protocol that carries only the served alias
-// tries HuggingFace and cannot be replayed against this engine.
 fn vllm_bench_serve_arguments(req: VllmBenchServeRequest) -> List<String> {
   concat(
     [
@@ -170,4 +154,3 @@ fn vllm_bench_serve_arguments(req: VllmBenchServeRequest) -> List<String> {
     ),
   )
 }
-

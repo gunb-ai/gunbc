@@ -29,34 +29,10 @@ import gunbc.fabric.fabric_blob_placement { fabric_cache_blob_prefix, fabric_cac
 import std.measure { measure_count, second_count }
 import gunbc.auth.bearer_header_file { gunbc_ci_auth_header_file_write_statement, gunbc_ci_auth_header_file_args }
 
-// THE FABRIC BLOB PLANE FOR A RUN THAT HAS NOT BUILT gunbc YET. std.fabric_blob's two operations --
-// an exact-key GET into a directory this script minted, and a create-only PUT -- rendered as workflow
-// shell through the bash grammar fold, because the job that needs a cached gunbc is the job that has
-// none. It realizes the same plans gunbc.fabric.fabric_blob_r2 realizes in process and respells none
-// of their facts: the object key is gunbc.fabric.fabric_blob_placement's prefix over the address hex;
-// the bucket, endpoint and credential come from gunbc.cloudflare.r2_origin's FabricCacheBlobs standing;
-// the curl invocations are extdeps.tools.curl's SigV4 builders, rendered word for word; the verdict
-// partition is gunbc.cloudflare.r2_staged_transfer's (2xx stored, 412 occupied, other 4xx refused,
-// 5xx or no status unknown; 200 staged, 404 absent, anything else refused).
-//
-// THE CREDENTIAL NEVER REACHES ARGV OR A LOG. The token value is read from Secret Manager with the
-// run's workload-identity access token into a 0600 file in a 0700 directory this script minted; the
-// SigV4 secret is the SHA-256 of that value (extdeps.cloudflare.r2 R2S3AccessPair), the value file is
-// removed before the netrc is written, and the whole directory is removed on every way out through an
-// EXIT trap. A credential that is not PINNED (an exact Secret Manager version) emits no transfer at
-// all: fabric_blob_shell_target refuses at generation, and the workflow then emits no cache steps.
-//
-// ADDRESS. The shell reads the address as the lower hex of the key from FABRIC_BLOB_KEY_HEX (the
-// producing step's own derived key), refuses anything that is not 64 lower-hex characters, and names
-// the object fabric_cache_blob_prefix + hex -- the key gunbc.fabric.fabric_blob_placement
-// fabric_cache_blob_key derives for the same address.
-
 data fabric_blob_key_env: String = "FABRIC_BLOB_KEY_HEX"
 data fabric_blob_access_token_env: String = "WIF_ACCESS_TOKEN"
 data fabric_blob_work_dir: String = "fabric-blob"
 
-// WHAT GENERATION KNOWS BEFORE ANY RUN: the endpoint, the bucket and the two credentials, or why the
-// cache cannot be reached. A cache that cannot be reached is not emitted; the consumer builds.
 type FabricBlobShellTarget
   = FabricBlobShellReady {
       endpoint: R2S3Endpoint
@@ -106,8 +82,6 @@ fn fabric_blob_shell_target() -> FabricBlobShellTarget {
   }
 }
 
-// ── SHELL VOCABULARY ────────────────────────────────────────────────────────────────────────────
-
 fn lit(t: String) -> Node { bash_build_word_lit(text: t) }
 fn var(n: String) -> Node { bash_build_word_var(name: n) }
 fn words(ws: List<Node>) -> Node { bash_build_word_concat_from_nodes(parts: ws) }
@@ -127,13 +101,10 @@ fn or_refuse(check: Node, name: String, message: String) -> Node {
 
 fn test_words(ws: List<Node>) -> Node { bash_build_test_bracket(words: ws, spelling: BracketQuoted) }
 
-// A command substitution is always ASSIGNED and read back as "$var" (the fold renders a substitution
-// argument unquoted), as gunbc.fleet.fleet_release_bins_key does.
 fn assign_sub(name: String, body: Node) -> Node {
   bash_build_assign(name: name, value: bash_build_word_cmdsubst(body: body))
 }
 
-// A value matches an extended regex: printf the value into grep, a real pipe.
 fn value_matches(value: Node, pattern: String) -> Node {
   bash_build_pipe(
     left: cmd(ws: [lit(t: "printf"), lit(t: "%s"), value]),
@@ -141,8 +112,6 @@ fn value_matches(value: Node, pattern: String) -> Node {
   )
 }
 
-// The argv words of an extdeps.tools.curl builder, rendered as literal words except the ones that
-// stand for run-time values, which the builder was given as placeholders and are swapped back here.
 fn argv_node(argv: List<String>, holes: List<FabricBlobHole>) -> Node {
   cmd(ws: map(argv, w => hole_or_lit(word: w, holes: holes)))
 }
@@ -171,14 +140,10 @@ fn object_url_node(target: FabricBlobShellTarget) -> Node {
   }
 }
 
-// ── THE CREDENTIAL BRACKET ──────────────────────────────────────────────────────────────────────
-
 fn secret_access_url(ref: SecretRef) -> String {
   join(["https://secretmanager.googleapis.com/v1/projects/", ref.project as String, "/secrets/", ref.secret as String, "/versions/", ref.version as String, ":access"], "")
 }
 
-// Reads one pinned token into the netrc at netrc_file. Every failure refuses by name; the value file
-// is removed before the netrc exists, and the EXIT trap removes the directory on every way out.
 fn credential_statements(netrc_file: String, host: String, key_id: NonEmptyStr, token: SecretRef) -> List<Node> {
   [
     gunbc_ci_auth_header_file_write_statement(header_path: work(file: "auth-header"), token_env: fabric_blob_access_token_env),
@@ -215,11 +180,6 @@ fn bracket_open() -> List<Node> {
   ]
 }
 
-// ── GET ─────────────────────────────────────────────────────────────────────────────────────────
-
-// Fetches the object at the address into $FABRIC_BLOB_OUT (a path the caller names OUTSIDE the
-// bracket directory) and writes `standing=present` or `standing=absent` to $GITHUB_OUTPUT. Any other
-// answer refuses: an unreachable or refusing store is never a miss.
 fn fabric_blob_get_statements(target: FabricBlobShellTarget) -> List<Node> {
   match target {
     FabricBlobShellUnreachable { cause: c } => [refuse(name: "CacheUnreachable", message: c as String)]
@@ -255,7 +215,6 @@ fn fabric_blob_get_statements(target: FabricBlobShellTarget) -> List<Node> {
   }
 }
 
-// The fold has no append redirect, so an output line reaches $GITHUB_OUTPUT through tee -a.
 fn append_output(line: String) -> Node {
   bash_build_with_redir_to_file(
     inner: bash_build_pipe(
@@ -266,13 +225,6 @@ fn append_output(line: String) -> Node {
   )
 }
 
-// ── PUT ─────────────────────────────────────────────────────────────────────────────────────────
-
-// Publishes $FABRIC_BLOB_IN (the verified pack object) create-only at the address. A 2xx is stored.
-// A 412 means an object already holds the address: it is fetched and must equal the offered bytes
-// (converged on a prior publication), or the run refuses -- two productions of one key disagreeing is
-// a determinism defect, never overwritten. 5xx or no status is reconciled the same way, by reading,
-// never by putting again. Other 4xx refuse. Too large refuses before any byte moves.
 fn fabric_blob_put_statements(target: FabricBlobShellTarget) -> List<Node> {
   match target {
     FabricBlobShellUnreachable { cause: c } => [refuse(name: "CacheUnreachable", message: c as String)]

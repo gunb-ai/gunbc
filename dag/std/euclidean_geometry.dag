@@ -41,28 +41,6 @@ import std.affine_space {
 import std.spatial_frame { SpatialFrameRegistry, frame_length_scale, scales_agree }
 import std.coordinate_frame { CoordinateFrameIdentity, coordinate_frame_identity_eq }
 
-// SPATIAL-2, metric half. This is where integer millimetres stop being sufficient, so it is where
-// the numeric policy has to become structural.
-//
-// The split that makes the slice honest: the SQUARED magnitude of an integer vector is always an
-// exact integer, while the magnitude itself is a square root and generally irrational. So
-// norm_squared is TOTAL and exact, and norm is PARTIAL - and its refusal carries the exact squared
-// value, so a consumer holding an approximate realization can finish the computation without
-// re-deriving anything. A refusal that discarded the squared magnitude would force the caller to
-// recompute what this module already knew exactly.
-//
-// What is deliberately NOT here: a norm that floors, a normalize that divides, and any trigonometry.
-// Rotating (1000, 0) by 30 degrees gives (866.025..., 500). A total integer answer would be an
-// invented precision at the very bottom of the spatial stack, where every later claim inherits it.
-
-// THE UNRESOLVED ARM NAMES THE KERNEL, NOT THE MATHEMATICS, and it took two corrections to get
-// there. It was first LengthRequiresApproximateRealization, false for (3,4,0) whose magnitude is
-// exactly 5. Renaming it to LengthExactRootNotRecognised fixed that population and broke the
-// mirror one: for (1,1,0) there IS no exact integer root to fail to recognise, so the arm then
-// overclaimed in the other direction. Both spellings asserted something about the ROOT. This one
-// asserts only what is true across the whole arm: this exact kernel did not resolve the magnitude.
-// Which of the two reasons applies is a fact about the vector, and a later kernel with an integer
-// square root splits them.
 type ExactLength
   = LengthExact { value: Millimeter }
   | LengthRootUnresolvedInExactKernel {
@@ -71,23 +49,6 @@ type ExactLength
     }
 
 
-// THE METRIC OPERATIONS REFUSE A FRAME THEY CANNOT LABEL. Components became unit-neutral when the
-// frame took ownership of the quantum, and these three operations are the ones that put a unit
-// BACK on their result: a dot product is an area, a norm is a length, and both are spelled in
-// millimetres here. That spelling is only true when the frame's quantum is the millimetre. On a
-// micrometre-registered board frame the same arithmetic would return millimeter(1000) for a
-// thousand-micrometre vector - a number that is right and a label that is a lie, which travels
-// further than an error because nothing about it looks wrong.
-//
-// The remedy is a refusal rather than a conversion, and rather than a silently rescaled answer.
-// A frame that is not registered at all also refuses: an unregistered frame has no quantum, so
-// there is no unit to check the label against, and assuming the default is how the convention
-// this whole layer removed would come back.
-//
-// NEXT RUNG: derive the result's unit from the frame the way std.orthogonal_geometry now derives
-// its extents. The length half is reachable today through FrameExtent; the area half needs a
-// frame-relative area carrier, which nothing in the corpus consumes yet - so it is named here
-// rather than invented ahead of a consumer.
 fn frame_is_millimetre(registry: SpatialFrameRegistry, identity: CoordinateFrameIdentity) -> Bool {
   match frame_length_scale(r: registry, identity: identity) {
     Absent => false
@@ -99,10 +60,6 @@ fn metric_frame_refusal(op: SpatialOperationIdentity, frame: CoordinateFrameIden
   SpatialFrameRefusal { operation: op, left_frame: frame, right_frame: frame, relation: MillimetreFrameRequired }
 }
 
-// Dot product of two DISPLACEMENTS is an AREA with a meaningful sign - millimetre times millimetre
-// is millimetre squared. Returning a bare Int erased that dimension at the first operation, and an
-// erased dimension is how a plausible-looking wrong quantity travels. Sign is retained because a
-// negative dot product means the displacements point away from each other.
 fn dot3(registry: SpatialFrameRegistry, a: Vector3, b: Vector3) -> SpatialResult<SignedSquareMillimeter> {
   if !coordinate_frame_identity_eq(a: a.frame, b: b.frame) {
     SpatialFrameRefused { refusal: SpatialFrameRefusal { operation: OpDot3, left_frame: a.frame, right_frame: b.frame, relation: SameFrameOperandsRequired } }
@@ -122,12 +79,6 @@ fn dot3(registry: SpatialFrameRegistry, a: Vector3, b: Vector3) -> SpatialResult
   }
 }
 
-// An AREA vector, NOT a displacement vector. Its components are millimetre squared, and an earlier
-// revision returned Vector3 - whose components are millimetre displacements - so the numbers
-// were areas wearing a length type. That made translate_point3(point, by: cross3(a, b)) writable:
-// a cross-product area consumed as a physical translation. A separate carrier makes it unwritable
-// rather than merely wrong, and it is deliberately NOT an alias of Vector3: sharing three numeric
-// components is not sharing a dimension.
 type AreaVector3 {
   frame: CoordinateFrameIdentity
   x: SignedSquareMillimeter
@@ -135,10 +86,6 @@ type AreaVector3 {
   z: SignedSquareMillimeter
 }
 
-// THREE LABELS RATHER THAN ONE, which is why leaving this unguarded was worse than the scalar
-// case it was grouped with rather than merely equal to it: every component of the returned
-// AreaVector3 is spelled in square millimetres, so an unguarded micrometre frame mislabels a
-// whole vector at once and each component then travels independently.
 fn cross3(registry: SpatialFrameRegistry, a: Vector3, b: Vector3) -> SpatialResult<AreaVector3> {
   if !coordinate_frame_identity_eq(a: a.frame, b: b.frame) {
     SpatialFrameRefused { refusal: SpatialFrameRefusal { operation: OpCross3, left_frame: a.frame, right_frame: b.frame, relation: SameFrameOperandsRequired } }
@@ -160,18 +107,6 @@ fn cross3(registry: SpatialFrameRegistry, a: Vector3, b: Vector3) -> SpatialResu
   }
 }
 
-// NOT GUARDED, AND THAT IS THE CORRECT SCOPE RATHER THAN AN OVERSIGHT. This labels components in
-// square millimetres and takes no registry, so read alone it is the same defect as the unguarded
-// cross3 - the difference is reachability. It has exactly one caller, cross3 above, which checks
-// the frame before reaching here, and no module imports it. A census over this file flags it as
-// the sole remaining labeller without a guard, so this note is what tells the next reader of that
-// census that the answer is a call-graph fact rather than a miss. If it ever gains a second
-// caller or leaves the module, it takes the guard with it.
-//
-// The same first-crossing-wins fold std.affine_space applies to displacement components, over the
-// area carrier. It is not shared with that one: these components are millimetre SQUARED, and the
-// whole reason AreaVector3 is a separate type from Vector3 is that three numbers of a different
-// dimension are a different thing (this module's own cross3 comment, one dimension up).
 fn area_vector3_from_checked(frame: CoordinateFrameIdentity, x: CheckedInt, y: CheckedInt, z: CheckedInt) -> SpatialResult<AreaVector3> {
   match x {
     CheckedIntOverflow { cause: c } => SpatialArithmeticRefused { cause: c }
@@ -193,15 +128,6 @@ fn area_vector3_from_checked(frame: CoordinateFrameIdentity, x: CheckedInt, y: C
   }
 }
 
-// EXACT IN THE MATHEMATICS, BOUNDED IN THE REALIZATION. The squared magnitude of an integer vector
-// is an integer, with no root and no rounding - that part was always true, and it is why every
-// consumer that only needs to COMPARE magnitudes should use this and never touch norm. What the
-// earlier revision added to it was the word TOTAL, on a function whose three squares and two sums
-// run on i64: the squared magnitude of a vector a few million millimetres long crosses the bound,
-// and the answer was whatever the realization did about it.
-//
-// Nonnegativity is still by construction - a sum of squares - which is why the crossing into the
-// Nat-backed area carrier is a magnitude read rather than a clamp.
 fn norm_squared3(registry: SpatialFrameRegistry, v: Vector3) -> SpatialResult<SquareMillimeter> {
   if !frame_is_millimetre(registry: registry, identity: v.frame) {
     SpatialFrameRefused { refusal: metric_frame_refusal(op: OpNormSquared3, frame: v.frame) }
@@ -223,14 +149,6 @@ fn norm_squared3(registry: SpatialFrameRegistry, v: Vector3) -> SpatialResult<Sq
   }
 }
 
-// PARTIAL, deliberately. Exact when the displacement lies along a single axis, where the magnitude
-// is that component's absolute value and no root is taken. Widening the exact set is a later
-// increment; answering approximately is not.
-// TWO INDEPENDENT REASONS THIS CANNOT ANSWER A LENGTH, kept apart because their remedies differ.
-// The outer SpatialArithmeticResult is the finite machine: the squared magnitude the unresolved arm
-// carries can itself cross the bound. The inner ExactLength is the kernel: even with unbounded
-// integers, a diagonal has no magnitude this axis kernel resolves. Collapsing them would tell a
-// caller holding a rational realization to go get a bigger integer, or the reverse.
 fn norm3(registry: SpatialFrameRegistry, v: Vector3) -> SpatialResult<ExactLength> {
   if !frame_is_millimetre(registry: registry, identity: v.frame) {
     SpatialFrameRefused { refusal: metric_frame_refusal(op: OpNorm3, frame: v.frame) }
@@ -263,9 +181,6 @@ fn axis_count(value: Int) -> Nat {
   if value == 0 { 0 } else { 1 }
 }
 
-// Distance is the norm of the displacement, and inherits both partialities exactly. It is NOT a
-// separate approximation: one operation, asked of the vector between two points - and the point
-// subtraction is itself bounded, which is the third place this composite can refuse.
 fn distance3(registry: SpatialFrameRegistry, from: Point3, to: Point3) -> SpatialResult<ExactLength> {
   match displacement_between3(from: from, to: to) {
     SpatialArithmeticRefused { cause: c } => SpatialArithmeticRefused { cause: c }
@@ -274,7 +189,6 @@ fn distance3(registry: SpatialFrameRegistry, from: Point3, to: Point3) -> Spatia
   }
 }
 
-// Squared distance takes no root, and is what a comparison should use.
 fn distance_squared3(registry: SpatialFrameRegistry, from: Point3, to: Point3) -> SpatialResult<SquareMillimeter> {
   match displacement_between3(from: from, to: to) {
     SpatialArithmeticRefused { cause: c } => SpatialArithmeticRefused { cause: c }
@@ -283,10 +197,6 @@ fn distance_squared3(registry: SpatialFrameRegistry, from: Point3, to: Point3) -
   }
 }
 
-// Comparing magnitudes needs no square root: the ordering of squares agrees with the ordering of
-// nonnegative magnitudes. This is the operation most callers of "distance" actually want, and it
-// stays exact wherever both squared distances are representable - a comparison whose operands
-// cannot be computed has no answer, and returning false would be a verdict rather than a refusal.
 fn closer_than3(registry: SpatialFrameRegistry, a_from: Point3, a_to: Point3, b_from: Point3, b_to: Point3) -> SpatialResult<Bool> {
   match distance_squared3(registry: registry, from: a_from, to: a_to) {
     SpatialArithmeticRefused { cause: c } => SpatialArithmeticRefused { cause: c }
@@ -303,15 +213,6 @@ fn closer_than3(registry: SpatialFrameRegistry, a_from: Point3, a_to: Point3, b_
   }
 }
 
-// A DIRECTION IS DIMENSIONLESS. An earlier revision returned Vector3 with components of -1, 0
-// or 1 MILLIMETRES, which is not a direction at all - it is a one-millimetre displacement, and it
-// made translate_point3(point, by: normalized.direction) writable, moving the point by 1 mm. For
-// the exact integer-only slice the honest carrier is the axis enum: it names the six directions
-// integer arithmetic can represent exactly and carries no magnitude to be mistaken for one. A
-// general normalized direction needs division and arrives with the approximate realization.
-// THE UNSIGNED AXIS, HOMED WITH ITS SIGNED COMPANION. AxisDirection3 IS Axis3 crossed with a sign,
-// so the two are one authority and splitting them across modules put the decomposition helpers in a
-// module that could not import the type they decompose.
 type Axis3
   = Axis3X
   | Axis3Y
@@ -336,11 +237,6 @@ type AxisDirection3
   | PositiveZ
   | NegativeZ
 
-// PREDICATE AND PROJECTION OVER AxisDirection3, HOMED WITH THE TYPE. These lived in
-// std.orthogonal_geometry, which forked the single authority for this carrier (gunbc.design_argument::single_authority):
-// a consumer asking which axis a direction lies on had two places to look, and a second projection
-// could have been minted in a third module without contradicting either. The type owns its own
-// axis/sign decomposition and its own reconstruction from that pair.
 fn axis_direction_axis(d: AxisDirection3) -> Axis3 {
   match d {
     PositiveX => Axis3X
@@ -379,21 +275,6 @@ type Direction3Result
       reason: NonEmptyStr
     }
 
-// Normalization refuses the zero vector because zero has magnitude but no direction - that is a
-// genuine mathematical absence, not a kernel limitation, and it is a DIFFERENT arm from the
-// unresolved one. Collapsing the two would conflate "this has no direction" with "this kernel did
-// not resolve the direction", which have different remedies.
-//
-// A unit direction is representable in this axis kernel only when the displacement is axis-aligned.
-// The unresolved arm does NOT say approximation is the remedy: (3,4,0) has the exact rational
-// direction (3/5, 4/5, 0), so a rational realization resolves it with no error bound at all.
-//
-// THE AXIS CASE ANALYSIS IS INLINE ON PURPOSE, and that is the whole reason the helper is gone. It
-// was a callable axis_direction_of(x, y, z) whose precondition - exactly one component nonzero -
-// lived only in a comment above it, so axis_direction_of(0, 0, 0) answered PositiveZ and
-// axis_direction_of(1, 1, 0) answered PositiveX. Both are fabricated answers reachable by any
-// caller, safe today only because the single call site happened to be guarded. Inlined, the guard
-// is the enclosing branch and the case analysis cannot be reached without it.
 fn normalize3(registry: SpatialFrameRegistry, v: Vector3) -> SpatialResult<Direction3Result> {
   let x = signed_frame_component_count(c: v.x)
   let y = signed_frame_component_count(c: v.y)

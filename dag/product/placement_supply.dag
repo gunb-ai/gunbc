@@ -13,43 +13,14 @@ type RackIdentity = NonEmptyStr where brand("RackIdentity")
 type RackShelfIdentity = NonEmptyStr where brand("RackShelfIdentity")
 type ProcurementReceiptIdentity = NonEmptyStr where brand("ProcurementReceiptIdentity")
 
-// The same comparison for physical assets, and it lives here for the same reason product.host_identity
-// host_identity_eq lives beside HostIdentity:
-// product.placement_supply owns PhysicalAssetIdentity, so consumers that need to ask whether two
-// asset identities are the same asset should not each re-derive it. It was re-derived once already
-// -- product.printed_chassis.manufacturing_manifest defined a private copy -- which was tolerable
-// only while that module was the sole consumer, and stopped being tolerable as soon as
-// product.inventory needed the same question answered, because inventory is a generic authority and
-// importing a specific product's helper to get it would invert the layering.
 fn physical_asset_identity_eq(a: PhysicalAssetIdentity, b: PhysicalAssetIdentity) -> Bool {
   a as String == b as String
 }
 
-// The same comparison for sites, beside SiteIdentity for the reason product.host_identity
-// host_identity_eq is beside HostIdentity: gunbc.network_boot_delivery compares an observed edge or client site against the
-// expected one, and re-spelling it inline as `as String` would accept any NonEmptyStr in either slot.
 fn site_identity_eq(a: SiteIdentity, b: SiteIdentity) -> Bool {
   a as String == b as String
 }
 
-// SPATIAL-0: physical placement and RF reachability — the product-layer authority for WHERE assets
-// sit, whether they share a rack, and whether a wireless bootstrap step is admissible. Logical
-// packet reach (extdeps.network.reach) and logical topology zones
-// (product.network_topology.network_reachability) are separate facts. Rack identity is allocated —
-// hostname, MAC, serial, and IP must never construct it. same_rack compares only exact
-// RackIdentity on RackResidence rows; unobserved residence is unknown (Absent), not false. Same
-// rack makes a Wi-Fi probe a sensible candidate only — only WirelessReachStanding with
-// TargetAssociationObserved establishes reach. Physical colocation does not propagate beyond the
-// rack unless another model supplies a broader relation. Unknown reach refuses bootstrap rather
-// than widening (gunbc.design_argument::fail_closed). Vendor/product facts live in extdeps; owned inventory and
-// placement live here. DISSOLVE-ON: RackIdentity becomes OpaqueIdentity<RackSubject> when that
-// carrier lands; observed RF survey receipts may add broader colocation arms when a cited
-// propagation model lands in extdeps/, never by loosening the rack ceiling.
-// A rack POSITION and a rack HEIGHT are different quantities, the affine split DESIGN cites
-// for Temperature vs TemperatureDifference: first_u is an ordinal 1-based slot index (which U
-// the asset starts at), height is a cardinal magnitude (how many U it occupies). Only the
-// second is a length, so only the second takes the std.measure RackUnit carrier. Adding two
-// positions is meaningless; adding two heights is not, and measure_add admits only the latter.
 type RackUnitPosition = Int
 
 type RackPositionStanding
@@ -89,21 +60,12 @@ type WirelessAdapterStanding
   | WirelessAdapterAbsent
   | WirelessAdapterUnobserved
 
-// Wi-Fi signal strength is dBm: 10*log10(P / 1mW), a LOGARITHMIC ratio rather than a scaled
-// power. std.measure Scale admits only decimal multipliers (Atto..Tera, plus Sixty), so
-// Measure<Power, Milli, Int> would read -60 dBm as -60 milliwatts — a fabricated value wearing
-// a unit, not a conversion. The field name carries the unit until the carrier can.
-// feature:logarithmic-measure-scale
-// dissolve-on: std.measure grows a logarithmic scale family; SignalStrength becomes its alias.
 type SignalStrength { dbm: Int }
 
 type WirelessReachStanding
   = TargetSsidObserved {
       controller: HostIdentity,
       target: HostIdentity,
-      // The BSSID is a MAC address, so it is the MAC carrier: extdeps.dhcp.v4 MacAddress was a
-      // branded string whose dissolution this plan closed, and a string BSSID can only be compared
-      // verbatim against `iw` output.
       interface: NonEmptyStr,
       bssid: Eui48Address,
       signal: SignalStrength?,
@@ -173,9 +135,6 @@ fn same_rack(a: RackResidence, b: RackResidence) -> Bool? {
   }
 }
 
-// Unobserved is Absent, not false: "we have not looked at the adapter" and "there is no adapter"
-// have different remedies (observe vs install), and collapsing them let an unobserved host read as
-// definitively incapable. Mirrors same_rack / rack_residence_rack in this module (review 50310).
 fn wireless_adapter_can_associate(standing: WirelessAdapterStanding) -> Bool? {
   match standing {
     WirelessAdapterPresent { interface: _, station_mode: _ } => Present { value: true }
@@ -192,9 +151,6 @@ fn wifi_relay_can_bootstrap(relay: WifiRelayProvision, wireless: WirelessAdapter
   }
 }
 
-// Unobserved is Absent, not false — the same split as wireless_adapter_can_associate above.
-// Collapsing it made an unlooked-at target report "does not need bootstrap", which is the
-// empty-observation narrow: the remedy for unknown is to observe, for not-needed is to skip.
 fn wifi_target_needs_bootstrap(need: WifiBootstrapNeed) -> Bool? {
   match need {
     BootstrapNeeded => Present { value: true }

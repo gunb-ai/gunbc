@@ -17,11 +17,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// named_child_lookup is the total primitive and find_named_child its projection. These witnesses pin
-// the three states on a conjunction that holds one unique name, one repeated name and a positional
-// child, a node that is not a conjunction, and the exact projection: Accepted carries the unique
-// target, and the two refusals carry the reasons consumers match on (named_child_missing,
-// named_child_ambiguous).
 fn ncl_atom(s: Symbol) -> Node {
   Node { kind: TypeNode { connective: Atom { identity: s } }, children: [], occurrence_id: OccurrenceSynthetic }
 }
@@ -88,10 +83,6 @@ test fn named_child_lookup_decides_all_three_states_in_one_pass() -> Bool {
     && ncl_is_missing(lookup: named_child_lookup(root: ncl_atom(s: ^ncl_not_a_conj), name: ^ncl_unique))
 }
 
-// A lowered call is a ComputationNode whose authored edges carry its named arguments
-// (body-lowering mints comp:transform[ *=atom:callee[] @arg=atom:... ]). The lookup must read
-// them: this arm goes red against the pre-fix behavior, which answered NamedChildMissing for
-// every ComputationNode regardless of its children.
 fn ncl_transform() -> Node {
   Node {
     kind: ComputationNode { behavior: Transform },
@@ -116,12 +107,6 @@ test fn find_named_child_projects_the_lookup_with_its_refusal_reasons() -> Bool 
     && ncl_rejected_with(o: find_named_child(root: ncl_atom(s: ^ncl_not_a_conj), name: ^ncl_unique), reason: ^named_child_missing)
 }
 
-// AN EDGE IS FOUND ON A NODE OF ANY KIND. Whether a node bears a named child is a fact of its children,
-// not of its connective: v2.std.compilers.target_model target_value_expression_resolved_primitive_call
-// hangs an authored edge on an Atom-kind callable-apply wire. The lookup used to gate on the connective
-// and answered NamedChildMissing for that edge although it was there; these REDs go red against that
-// gate, and each control one term away (the same root, a name it does not carry) stays Missing, so
-// Missing keeps meaning "absent". The atom with no children above stays Missing for the same reason.
 fn ncl_atom_wire() -> Node {
   Node {
     kind: TypeNode { connective: Atom { identity: ^ncl_wire_callee } },
@@ -153,8 +138,6 @@ test fn named_child_lookup_reads_a_disjunction_s_authored_edges_holds() -> Bool 
     && ncl_is_missing(lookup: named_child_lookup(root: ncl_disj_with(name: ^ncl_unique), name: ^ncl_absent))
 }
 
-// The same for the two sibling lookups: a core marker on a ComputationNode, and a whole label on an
-// Atom, were answered Missing by the same gate.
 fn ncl_transform_with_core_marker() -> Node {
   Node {
     kind: ComputationNode { behavior: Transform },

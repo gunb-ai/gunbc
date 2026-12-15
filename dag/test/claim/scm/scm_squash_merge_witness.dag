@@ -1,18 +1,5 @@
 module test.claim.scm.scm_squash_merge_witness
 
-// CONTROLS FOR THE MERGE VERB, WRITTEN TO WHAT A COMPOSITION GETS WRONG.
-//
-// THE TWO HALVES ARE ALREADY CONTROLLED ELSEWHERE and are not re-asserted here: merge_base's
-// resurrection refusal has its own witness, and manifest_merge's four-line law has its own. What is
-// unproven until this file exists is that the JOIN preserves them -- that the verb actually consults
-// the base derivation rather than merging against a convenient commit, that a conflict stops the
-// commit rather than being counted and passed over, and that the squash records the source as
-// consumed so the SECOND merge is refused by the first one's receipt.
-//
-// THE FAILURE THIS SURFACE PRODUCES IS A SUCCESSFUL MERGE. Every wrong composition below returns a
-// well-formed repository with a well-formed new commit; none of them throws. So no claim here
-// asserts "a merge happened" -- each states the mutation it refutes.
-
 import std.types { Bool, String, List, Int, NonEmptyStr }
 import std.minted_identity { MintedId, MintedIdAllocator }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
@@ -63,18 +50,6 @@ import test.fixture.scm_repository_builder {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE SCENE IS A DIVERGENCE, NOT A FAST-FORWARD, and the distinction is load-bearing. If the target
-// had not moved since the base, taking the source's manifest wholesale would be correct, and every
-// claim below would pass against an implementation that ignores the base entirely. Both sides
-// therefore move, and they move on DIFFERENT paths so the merge is mergeable:
-//
-//   C0   a = A0                        the shared base
-//   T1   a = A0, t = T0    parent C0   the target adds its own path
-//   S1   a = A0, s = S0    parent C0   the source adds a different path
-//
-// The correct merge of T1 and S1 holds all three paths. An implementation that took the source's
-// manifest as the answer loses `t`; one that took the target's loses `s`; one that merged against
-// the wrong base can lose either.
 type Scene
   = Scene { build: MbBuild, base: RepositoryCommitRef, target: RepositoryCommitRef, source: RepositoryCommitRef }
   | SceneUnavailable
@@ -118,9 +93,6 @@ fn scene_repository(s: Scene) -> RepositoryEnvelope? {
   }
 }
 
-// READING THE COMMITTED CORPUS BACK OUT THROUGH THE ORDINARY STAGING READER rather than through the
-// outcome value. A claim that inspected the entries it had just handed to the merge would assert
-// that the merge returned its own argument; this asserts what the REPOSITORY now contains.
 fn paths_after(repository: RepositoryEnvelope, at: RepositoryCommitRef) -> List<String> {
   match commit_at_reference(commits: repository.commits, reference: at) {
     Absent => []
@@ -140,9 +112,6 @@ fn paths_after(repository: RepositoryEnvelope, at: RepositoryCommitRef) -> List<
   }
 }
 
-// A CONFLICT WHOSE THREE SIDES ARE ALL PRESENT is what a modify-versus-modify looks like, and the
-// claim states it rather than asserting a count, because a conflict reported with a fabricated
-// absence would still be one conflict on one path.
 fn state_is_present(state: PathState) -> Bool {
   match state {
     PathAbsent => false
@@ -161,9 +130,6 @@ fn holds(paths: List<String>, path: String) -> Bool {
   fold(paths, init: false, f: fn(found, p) { found || p == path })
 }
 
-// THE MERGE TAKES BOTH SIDES' WORK, WHICH IS THE ONE THING A WRONG COMPOSITION CANNOT FAKE. Taking
-// either side's manifest wholesale produces a valid repository and a valid commit; it just silently
-// drops the other side's file.
 test fn scm_sm_a_merge_carries_both_sides_paths() -> Bool {
   match scene() {
     SceneUnavailable => false
@@ -196,11 +162,6 @@ test fn scm_sm_a_merge_carries_both_sides_paths() -> Bool {
   }
 }
 
-// THE RESULT'S PARENT IS THE TARGET AND ITS INTEGRATION NAMES THE SOURCE. This is the operator's
-// squash workflow as a structural fact rather than a convention: ONE lineage edge, and the source
-// recorded as consumed rather than as a second parent. An implementation that parented the merge on
-// the SOURCE also produces a valid repository holding all three paths, so the previous claim does
-// not separate it from this one.
 test fn scm_sm_the_result_parents_the_target_and_records_the_source_consumed() -> Bool {
   match scene() {
     SceneUnavailable => false
@@ -243,10 +204,6 @@ test fn scm_sm_the_result_parents_the_target_and_records_the_source_consumed() -
   }
 }
 
-// MERGING THE SAME SOURCE TWICE IS REFUSED BY THE FIRST MERGE'S OWN RECEIPT, and it is refused
-// THROUGH THE BASE DERIVATION rather than by a check this module added. That is what makes the
-// composition load-bearing: a verb that derived its base by any other route would merge again
-// happily, and the resurrection merge_base exists to prevent would arrive through the verb.
 test fn scm_sm_merging_the_same_source_twice_is_refused_by_the_first_merges_receipt() -> Bool {
   match scene() {
     SceneUnavailable => false
@@ -298,11 +255,6 @@ test fn scm_sm_merging_the_same_source_twice_is_refused_by_the_first_merges_rece
   }
 }
 
-// A CONFLICT STOPS THE LINE. The scene is re-cut so both sides modify the SAME path to different
-// content, which the four-line law refuses. What this claim adds over manifest_merge's own controls
-// is that the refusal REACHES THE REPOSITORY: no commit is minted, the conflict population arrives
-// intact, and the commit list is unchanged -- a verb that counted the conflicts and committed the
-// mergeable remainder would produce a corpus neither author wrote.
 test fn scm_sm_a_conflicting_path_mints_no_commit() -> Bool {
   let c0 = mb_commit(
     build: mb_stage(build: mb_start(), path: "a", text: "A0"),
@@ -356,26 +308,6 @@ test fn scm_sm_a_conflicting_path_mints_no_commit() -> Bool {
   }
 }
 
-// THE MERGE-SIDE COMPLETENESS CONTROL, AND WHY THE EXISTING BATTERY DID NOT COVER IT.
-//
-// `admit_merge_subject` refuses a conflict-free merge whose result retains an entry this store cannot
-// produce bytes for. Every claim above builds its sources through the repository builder, which always
-// stores the bytes it names -- so all four passed against a merge with NO completeness observation at
-// all. External review found this: acknowledging `SquashMergeSourceUnrecoverable` in an exhaustive
-// match is not evidence, because an arm no scene reaches is a decoration (gunbc.design_argument::guarantee_ladder).
-//
-// The scene keeps the divergence shape of `scene()` above and changes exactly one fact: the path the
-// BASE contributes -- inherited unchanged by both sides, so it survives any correct merge -- names an
-// authored source that was written into a store which was then discarded. The merge is therefore
-// conflict-free and its result is unrecoverable, which is precisely the state that would otherwise
-// mint a commit and spend the source with a `SquashIntegrated` receipt.
-//
-//   C0   ghost = <absent>                       the base contributes the unrecoverable path
-//   T1   ghost = <absent>, t = T0   parent C0
-//   S1   ghost = <absent>, s = S0   parent C0
-//
-// `present: true` writes those same bytes into the store the repository actually keeps. Nothing else
-// differs, so the pair isolates source presence and nothing else.
 type SmPartial
   = SmPartialReady {
       repository: RepositoryEnvelope,
@@ -523,9 +455,6 @@ fn sm_names_the_ghost(cause: CorpusEntrySourceRefusal) -> Bool {
   }
 }
 
-// THE DISCRIMINATING RED. Deleting the completeness observation from `admit_merge_subject` turns this
-// into a `SquashMerged`, which is the defect: a commit published over bytes that cannot be recovered,
-// with the source spent.
 test fn scm_sm_a_conflict_free_merge_over_an_absent_source_refuses_naming_the_path() -> Bool {
   match sm_partial_scene(present: false) {
     SmPartialUnavailable => false
@@ -544,8 +473,6 @@ test fn scm_sm_a_conflict_free_merge_over_an_absent_source_refuses_naming_the_pa
   }
 }
 
-// THE POSITIVE CONTROL. Identical scene, ghost bytes present. Without it, a merge that refused
-// everything would satisfy the claim above, and a merge that never merges is not a safer merge.
 test fn scm_sm_the_same_merge_succeeds_once_the_source_is_present() -> Bool {
   match sm_partial_scene(present: true) {
     SmPartialUnavailable => false

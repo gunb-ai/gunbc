@@ -1,63 +1,5 @@
 module gunbc.fleet.cpu_freq_cap_boot_state
 
-// A CPU FREQUENCY CEILING HELD ON A HOST BY A MECHANISM SOMEONE INSTALLED: the ceiling, the unit and script
-// that hold it, what that pair read back when it finished, and -- the part that carries weight -- whether the
-// ceiling still stands, and what stands in its place if it does not.
-//
-// WHY THIS MODULE EXISTS BEFORE ANY ACTUATOR. The fleet already has a CPU frequency ceiling on two hosts and no
-// type that could say so: gunbc.plans.host_thermal_operating_point lists `ReadCpuOperatingLimits` ("governor
-// and per-core limits, any power cap") as a read it PLANS to model, and nothing until now held the fact a read
-// would fill. So this module declares the shape first and the rows second, and the rows that exist say what was
-// read on 2026-11-24 and nothing more. No actuator, unit template or converge lives here: a ceiling the operator
-// applied by hand is recorded, not reproduced. Adding the mechanism would mean a unit file, sudoers grants and a
-// fleet-converge mode, and each gets modelled when there is a decision to act on, not before.
-//
-// WHAT THIS MODULE DOES NOT OWN.
-//   - the part's own numbers -- core count, nominal sustained per-thread clock, TDP -- are the catalog row in
-//     extdeps.cpu.ampere, joined here rather than restated; a ceiling is only meaningful against them, which is
-//     why `ceiling_sits_below_the_parts_nominal_clock` asks the catalog rather than a typed-in number;
-//   - the watts a host draws is gunbc.fleet.fleet_host_power's, and the readings taken while this cap went in
-//     are named there as confounded (load moved between them), so none of them priced anything;
-//   - the decision to apply a ceiling, or to raise one, is the operator's and is recorded in
-//     gunbc.design_ruling; this module reports the standing a ruling leaves behind, it cannot create one;
-//   - the boot mechanism's file CONTENTS, once unread, are now the operator's quoted bytes carried with their
-//     instrument: the unit is rendered through the systemd grammar at the foot of this module and the script
-//     transcribed, and the digest folds tie both to what each host's own sha256sum printed. What remains unread
-//     is the MODELLED read -- a fleet-converge observe leg hashing a declared path, which
-//     gunbc.fleet.gpu_power_cap_boot_state::declared_path_host_hash_read spells -- and any host beyond these
-//     five.
-//
-// 2026-12-07: THE FIRST CEILINGS CHOSEN BY A MODEL. The operator ("please proceed with everything") applied the
-// clock caps gunbc.fleet.fleet_fan_tier_policy host_selected_clock_cap selects, by hand: srv3 and srv4 lowered from
-// 2.0 to 1.5 GHz (the script rewritten in place, the old copy kept beside it as cpu-freq-cap.sh.bak-2000000, the
-// unit untouched), and butch given its first cap, 1.6 GHz, with a new unit and script. srv1 and srv2 stay at the
-// operator's 2.0 GHz (their NH-D9 is unrated, so the policy selects nothing for them). These rows record what was
-// applied and what a read found holding -- they are still not the desired state, which stays the policy's, and
-// the frontier the policy names (a convergence leg that writes and reads back a ceiling) is still unbuilt: this
-// was a hand application of the policy's figure, recorded here like the 2026-11-24 one.
-//
-// THE STANDING IS THE LOAD-BEARING FIELD. A ceiling standing on a host today, a ceiling the model wants on that
-// host, a ceiling that was applied and has since been CHANGED, and a ceiling that was applied and whose standing
-// nobody can currently answer are four facts. When this module was written the two recorded hosts sat in the
-// fourth: the operator had applied 2.0 GHz on 2026-11-24, and what became of it that day was reported twice over
-// in opposite directions -- a relay that they were raising it, after heal's build lane ran out at its limit with
-// the cores held there, and their own words the same day, "we slowed the cores on all computers". The operator's
-// final-state pass of 22:03-22:05 UTC then read every recorded host directly (is-enabled, is-active, and
-// scaling_max_freq on each of 128 policies), which is precisely the read that arm named as its discharge: all four
-// rows now sit in `CeilingStands`, the two relays are kept as history by `cpu_freq_cap_relay_history`, and the
-// unsaid arm stands ready for the next ceiling nobody has read. `ceiling` names the figure that was APPLIED and
-// `standing` the figure a read found holding -- and a future consumer that pushes desired state must push what
-// `standing` answers, never what was merely applied. A consumer that pushes desired state at a host must not push the
-// applied figure or invent the current one, and no such consumer exists yet: there is no CPU-scaling convergence
-// leg in the fleet, and writing one before the standing is readable would push a clock nobody can name. That leg
-// -- and the read that must precede it -- is named as an unstarted row in
-// gunbc.plans.fleet_hardware_fact_consumption's own roster, which is where this module's frontier is classified
-// rather than left implied. What IS read today is consumed: gunbc.fleet.fleet_work_energy_cost
-// host_draw_power_state_attribution asks `cpu_freq_cap_mechanisms_on` and
-// `cpu_freq_cap_standing_discharge_read` of a host before it lets a power figure price that host's work, so the
-// unsaid standing has a consequence -- the marginal cost of work on srv3 and srv4 carries the gap and the one
-// read that would close it.
-
 import std.types { Bool, Int, List, NonEmptyStr, String }
 import std.optional { Absent, Present }
 import product.host_identity { HostIdentity, host_identity_eq }
@@ -71,112 +13,53 @@ import extdeps.systemd.unit_file {
   SystemdUnitFile, ServiceUnitFile, Description, After, ServiceType, OneshotMode, RemainAfterExit, ExecStart,
   Installable, WantedBy, serialize_systemd_unit_file,
 }
-// The cap-unit digest standing is the same question gunbc.fleet.gpu_power_cap_boot_state first modelled for the
-// GPU cap units, so it is spelled once there and imported here -- the type and the discharge read -- rather than
-// minted a second time beside it.
 import gunbc.fleet.gpu_power_cap_boot_state {
   CapUnitContentDigest, CapUnitDigestMarkedOnly, CapUnitDigestRead, declared_path_host_hash_read,
 }
 
-// What the mechanism's own script reported when it finished. The script writes the ceiling to every core and
-// reads each one back, and it FAILS if any core misses -- so the count it reports is the mechanism grading its
-// own work, and it is a different reading from an outside observer ticking cores over ssh. The outside read is
-// its own arm, not a discount on the script's: srv1's and srv2's figures come from the operator's pass catting
-// scaling_max_freq across the policies, which says what the hosts are under but not that the script graded its
-// own work and passed.
 type CpuCoreFrequencyReadBack
   = EveryCoreSeenAtCeiling { cores_read_back: Int }
   | EveryPolicySeenAtCeilingByOutsideRead { policies_read: Int, instrument: NonEmptyStr }
   | SomeCoresMissedAtCeiling { cores_read_back: Int, cores_expected: Int }
   | ReadBackNotReported { why: NonEmptyStr }
 
-// WHETHER THE CEILING STILL STANDS. The arms are not a workflow status and not a to-do: they are what the host
-// is under. `CeilingStands` is a ceiling read holding today; `CeilingSuperseded` is a ceiling that was applied
-// and has since been CHANGED -- a claim, so it carries the change's authorship and date on it; and
-// `CeilingStandingUnsaid` is the third thing, which is what the two recorded hosts are: the applied figure is
-// known, and whether anything replaced it is NOT known, because the reports about it conflict and no read has
-// landed. It is not a hedge standing in for one of the other two: a row in this arm refuses both directions,
-// answering no figure and pushing no ceiling, and it carries the competing reports rather than picking one.
-// Collapsing it into `CeilingSuperseded` would write an operator act that no read has shown, and collapsing it
-// into `CeilingStands` would keep pushing a clock the operator may have changed.
 type CpuFreqCapStanding
   = CeilingStands { applied_on: NonEmptyStr }
   | CeilingSuperseded {
       applied_on: NonEmptyStr
       superseded_on: NonEmptyStr
-      // Whose act replaced it, in their terms rather than this module's inference.
       superseded_by: NonEmptyStr
       figure_standing_today: CeilingFigureStanding
-      // Why it went. Held on the row because a ceiling lifted for a build lane and a ceiling lifted for power
-      // are different history, and the second reads as a policy about the hardware otherwise.
       why: NonEmptyStr
     }
   | CeilingStandingUnsaid {
       applied_on: NonEmptyStr
-      // Why this model declines to say. Not "we forgot to look": what was reported, and why it does not settle
-      // the question.
       unsaid_because: NonEmptyStr
-      // The reports, each in its own words, kept beside each other rather than merged. A row in this arm with
-      // one report is a row that has already chosen a side.
       competing_reports: List<NonEmptyStr>
       figure_standing_today: CeilingFigureStanding
     }
 
-// WHAT FIGURE THE HOST IS UNDER NOW, as it stands for this model. Named for the question it answers rather than
-// for an act: `CeilingSuperseded` already states the act, and an arm that presupposed a replacement would say
-// too much for `CeilingStandingUnsaid` to carry. `FigureUnread` is the frontier: the row says what would close
-// it and supplies no digits. `FigureStated` is what a host read or an operator statement lands as -- and once
-// one exists, it, not the applied figure, is what the host is under.
 type CeilingFigureStanding
   = FigureStated { ceiling: Hertz }
   | FigureUnread { what_would_discharge_it: NonEmptyStr }
 
-// A frequency ceiling held on a host by an installed mechanism. The unit runs the script; both paths are the
-// operator's, and both digests are as-reported markings until a host hash read lands.
 type CpuFreqCapMechanism {
   host: HostIdentity
   unit_path: NonEmptyStr
   unit_digest: CapUnitContentDigest
   script_path: NonEmptyStr
   script_digest: CapUnitContentDigest
-  // WHAT DIFFERS BETWEEN ONE HOST'S FILES AND ANOTHER'S, and nothing else: the unit's Description line and the
-  // script's comment header. The rest of both files is one shape (cpu_freq_cap_unit_for, cpu_freq_cap_script_for),
-  // and the script's CAP_KHZ is not a field at all -- it is rendered from `ceiling`, so the digest tie below is
-  // also the proof that the figure this row says was applied is the figure the host's file writes.
   unit_description: NonEmptyStr
   script_header: List<NonEmptyStr>
-  // The ceiling the mechanism writes to each core. cpufreq's scaling_max_freq counts kilohertz; this carries
-  // hertz, the unit the catalog's nominal clock uses, so the two compare without a scale silently changing.
-  // This is the figure that was APPLIED -- what stands today is `standing`'s to answer.
   ceiling: Hertz
   read_back: CpuCoreFrequencyReadBack
-  // Reboot-persistence as the operator stated it -- an enabled boot unit. NOT a `systemctl is-enabled` read;
-  // nothing here reports what systemd says about the unit.
   persists_across_boot: Bool
   standing: CpuFreqCapStanding
   read_on: NonEmptyStr
 }
 
-// THE READ THAT WOULD TELL THIS MODEL WHAT THE HOSTS ARE UNDER NOW. Spelled once here and carried by both rows,
-// because the two rows are blocked on the same missing read: no observe mode this repository models reads a CPU
-// frequency limit on a host, and the only figure ever reported -- 128 of 128 cores at 2000000 kHz -- came from
-// the mechanism's own script read by the operator by hand. It is the same read that would settle either
-// direction, which is why the two questions -- was it raised, or does it stand -- share one discharge.
 data cpu_freq_ceiling_standing_read: NonEmptyStr = "a read of what ceiling each host is under now -- either a fleet-converge observe leg that reads the CPU scaling limit on the subject host (no such mode exists today, and the first read of this mechanism was the operator's hand read rather than a modeled one), or the operator stating the figure. Until one of those lands the figure standing today is unread, and writing a number here would be inventing a host's clock in whichever direction it was written." as NonEmptyStr
 
-// THE TWO REPORTS ABOUT WHAT HAPPENED TO THAT CEILING, kept beside each other and not merged. Both are relays
-// of the operator on the same day, 2026-11-24; they do not agree, and no read of a host has landed since either.
-// Held once at module level because both hosts carry exactly the same pair of reports -- a per-host copy would
-// be a second place to keep the same two sentences, and the day one of them is corrected the other would stay.
-// THE RELAYS AS HISTORY, since 2026-11-24 22:03-22:05 UTC. While the two hosts sat unread these two sentences
-// were the whole record of what might have happened to the ceiling, and the rows carried them in
-// CeilingStandingUnsaid. The operator's final-state pass then read each host directly -- is-enabled, is-active,
-// and scaling_max_freq on every policy -- and found 2000000 kHz under an enabled, active unit on all four Altres,
-// which is the read cpu_freq_ceiling_standing_read named as the discharge; the rows are now CeilingStands. The
-// relays stay spelled here, and `cpu_freq_cap_relay_history` keeps them reachable, because the raising episode
-// (~19:00, after heal's build lane timed out at its limit; srv3's unit disabled then, re-enabled ~22:02) is
-// history the record should not lose even though it no longer decides the standing -- and gunbc.design_ruling
-// ::operator_cpu_freq_cap_standing_unsaid_2026_11_24 cites this same pair.
 fn cpu_freq_cap_relay_history() -> List<NonEmptyStr> {
   cpu_freq_cap_standing_reports
 }
@@ -186,23 +69,6 @@ data cpu_freq_cap_standing_reports: List<NonEmptyStr> = [
   "2026-11-24, the operator's own words through that same relay: \"we slowed the cores on all computers\" -- a cap spoken of as in force, and reaching further than srv3 and srv4.",
 ]
 
-// SRV3 AND SRV4: HELD AT 2.0 GHZ ON 2026-11-24, LOWERED TO 1.5 GHZ ON 2026-12-07. The paragraph below is the
-// 2026-11-24 history these rows grew out of, kept because the relays it discusses are still cited; the rows now
-// carry the 2026-12-07 application and read (see each row's read_on), and their scripts are a different file from
-// srv1's and srv2's -- the comment header and CAP_KHZ changed, nothing else did.
-//
-// (2026-11-24) THE TWO HOSTS THE OPERATOR HELD AT 2.0 GHZ, and what figure stood under them was at first UNSAID.
-// The operator installed one unit and one script on each host that day; the applied ceiling is half the
-// M128-30's nominal sustained per-thread clock, and the script's own read-back reported every core of 128 at
-// it. What happened to it the same day is reported two ways that do not agree -- a relay that the operator was
-// raising the srv3/srv4 ceiling, and their own words on the same day, "we slowed the cores on all computers",
-// which is a cap still in force and wider than these two hosts -- and no read of a host has landed here since.
-// So both rows carry `CeilingStandingUnsaid`: the applied figure and its read-back stay on the record at the
-// standing the operator's own act supports, no replacement figure is written, and neither "lifted" nor "kept" is
-// asserted. Both rows carry the same digest markings because the operator quoted one head-and-tail per file for
-// both hosts -- whether the two hosts' copies are byte-identical is itself unread, and a hash read run on each
-// host separately is what would settle that too. The reported reach, "all computers", is also wider than this
-// module: no rows are written for any other host, because nothing has been read there either.
 data srv3_cpu_freq_cap: CpuFreqCapMechanism = CpuFreqCapMechanism {
   host: operator_host_srv3,
   unit_path: "/etc/systemd/system/cpu-freq-cap.service" as NonEmptyStr,
@@ -247,15 +113,6 @@ data srv4_cpu_freq_cap: CpuFreqCapMechanism = CpuFreqCapMechanism {
   read_on: "2026-12-07: lowered from the operator's 2026-11-24 2.0 GHz to the fan tier policy's selected 1.5 GHz by hand (operator: \"please proceed with everything\", gunbc.design_ruling::operator_applied_fan_tier_clock_caps_2026_12_07); script rewritten in place (old copy at /usr/local/sbin/cpu-freq-cap.sh.bak-2000000), unit unchanged; then read over ssh: sha256sum on both paths (identical on srv3 and srv4), systemctl is-enabled/is-active (enabled, active) and scaling_max_freq 1500000 on all 128 policies. Re-read the same way when this row was written. The unit's Description still says 2.0 GHz: the unit was not edited, and these are its bytes." as NonEmptyStr,
 }
 
-// THE OTHER TWO ALTRES, read in the same 22:03-22:05 UTC pass. srv1 and srv2 were never in the contest that put
-// srv3 and srv4 under CeilingStandingUnsaid -- the two competing relays both speak of the srv3/srv4 ceiling -- so
-// their rows carry the arm the read supports: CeilingStands, with the figure the pass found on every policy. The
-// two files were byte-identical to srv3's and srv4's until 2026-12-07 lowered those; srv1 and srv2 still share
-// one script, and all four still share one unit (cpu_freq_cap_files_shared_as_read checks it); the digests here
-// are each host's OWN sha256sum read, not one quotation spread over four
-// rows -- which is exactly the distinction this module's earlier draft could not make, having only the quoted
-// head and tail. srv2's key refuses ssh for most modes yet the operator's admin route reached it, so its CPU
-// figures got their first host read too, even while gunbc.fleet.fleet_host_power still carries that host inferred.
 data srv1_cpu_freq_cap: CpuFreqCapMechanism = CpuFreqCapMechanism {
   host: operator_host_srv1,
   unit_path: "/etc/systemd/system/cpu-freq-cap.service" as NonEmptyStr,
@@ -300,10 +157,6 @@ data srv2_cpu_freq_cap: CpuFreqCapMechanism = CpuFreqCapMechanism {
   read_on: "installed 2026-11-24 (~22:00 UTC) and read in the operator's final-state ssh pass of 22:03-22:05 UTC: sha256sum on both paths, systemctl is-enabled/is-active (enabled, active), scaling_max_freq 2000000 on all 128 policies" as NonEmptyStr,
 }
 
-// BUTCH (srv14, Altra Q80-30, 80 cores), ITS FIRST CAP, 2026-12-07. There was no cap unit on the host before.
-// The operator installed a new unit and a new script carrying the fan tier policy's selected 1.6 GHz, enabled
-// it with --now, and read 1600000 on all 80 policies. Same paths and same script body as the Altres above; its
-// own Description and comment header.
 data srv14_cpu_freq_cap: CpuFreqCapMechanism = CpuFreqCapMechanism {
   host: operator_host_srv14,
   unit_path: "/etc/systemd/system/cpu-freq-cap.service" as NonEmptyStr,
@@ -330,9 +183,6 @@ data cpu_freq_cap_mechanisms: List<CpuFreqCapMechanism> = [
   srv1_cpu_freq_cap, srv2_cpu_freq_cap, srv3_cpu_freq_cap, srv4_cpu_freq_cap, srv14_cpu_freq_cap,
 ]
 
-// WHEN THE FIGURE WAS PUT ON THE CORES. Held inside the standing -- every arm carries its own date -- so the
-// answer comes off the value the row already has rather than a fourth field restating it. A consumer that names
-// the gap a ceiling leaves needs the date it was applied to say when the figure stopped being evidence.
 fn cpu_freq_cap_applied_on(m: CpuFreqCapMechanism) -> NonEmptyStr {
   match m.standing {
     CeilingStands { applied_on } => applied_on
@@ -345,11 +195,6 @@ fn cpu_freq_cap_mechanisms_on(host: HostIdentity) -> List<CpuFreqCapMechanism> {
   filter(cpu_freq_cap_mechanisms, m => host_identity_eq(a: m.host, b: host))
 }
 
-// THE OPEN READ A CEILING'S RECORD CARRIES: what would tell this model what the host is under now. Absent when
-// the ceiling was read holding today, or when a figure has already landed. This is the frontier, and it lives in
-// the standing rather than beside it, so a figure cannot be stated in one place while another row still calls
-// the ceiling unread -- and the same read answers whichever way it turns out, which is why one discharge serves
-// both the superseded and the unsaid arm.
 fn cpu_freq_cap_standing_discharge_read(m: CpuFreqCapMechanism) -> NonEmptyStr? {
   match m.standing {
     CeilingStands { applied_on: _ } => Absent
@@ -370,16 +215,12 @@ fn cpu_freq_cap_standing_discharge_read(m: CpuFreqCapMechanism) -> NonEmptyStr? 
   }
 }
 
-// A ceiling that STANDS must have been READ holding: its row carries a reading -- the script's own graded
-// read-back or an outside pass that saw every policy -- rather than an assertion wearing the stands arm.
-// Ceilings in the other arms are not asked this question; their debt is `cpu_freq_cap_standing_discharge_read`.
 fn ceiling_backed_by_a_reading(m: CpuFreqCapMechanism) -> Bool {
   match m.standing {
     CeilingStands { applied_on: _ } =>
       match m.read_back {
         EveryCoreSeenAtCeiling { cores_read_back: _ } => true
         EveryPolicySeenAtCeilingByOutsideRead { policies_read: _, instrument: _ } => true
-        // A missed core says the ceiling is NOT holding, which is a different claim than standing.
         SomeCoresMissedAtCeiling { cores_read_back: _, cores_expected: _ } => false
         ReadBackNotReported { why: _ } => false
       }
@@ -388,34 +229,10 @@ fn ceiling_backed_by_a_reading(m: CpuFreqCapMechanism) -> Bool {
   }
 }
 
-// Is the APPLIED figure below the clock the installed part is rated to sustain? Asked of the catalog row rather
-// than of a number typed into a row, so a ceiling that quietly rose to the part's nominal clock would stop being
-// called a cap. This compares what was applied on 2026-11-24; it says nothing about what stands today, which is
-// `cpu_freq_ceiling_standing_on`'s to answer.
 fn ceiling_sits_below_the_parts_nominal_clock(m: CpuFreqCapMechanism, nominal: Hertz) -> Bool {
   hertz_count(h: m.ceiling) < hertz_count(h: nominal)
 }
 
-// --------------------------------------------------------------------------------
-// THE TWO FILES AS BYTES THIS MODEL EMITS, 2026-11-24. The operator's final-state pass quoted the
-// exact contents of both, so the record no longer stops at quoted heads and tails. The unit is
-// RENDERED -- built through the systemd unit-file authority (extdeps.systemd.unit_file: its
-// directives, its section machinery, its serializer), so the bytes on the hosts and the bytes this
-// row emits have ONE producer, and the digest folds below make the directive order a checked fact
-// rather than a guess. The script is TRANSCRIBED, line for line: extdeps.languages.bash carries a
-// bash grammar, but this file is /bin/sh over a glob with a bracket test, an arithmetic assignment
-// and a braced group -- none of which that grammar has been shown to express -- so the honest claim
-// is "transcribed, and the digest tie is what a dropped line, space or quote would break". The
-// modeled read that would replace the operator's hand run -- a fleet-converge observe leg hashing a
-// declared path -- is still unbuilt, and stays the frontier
-// gunbc.fleet.gpu_power_cap_boot_state::declared_path_host_hash_read spells; what landed is the
-// operator's read of those bytes, carried with its instrument.
-// --------------------------------------------------------------------------------
-
-// WHAT EACH HOST'S FILES SAY ABOUT THEMSELVES: the two parts that differ between hosts. The rest of each file is
-// one shape, rendered below -- so three scripts and two units on five hosts are five rows over one renderer, not
-// five copies. The 2026-11-24 Description is still on srv3's and srv4's unit, which was not edited when their
-// ceiling was lowered; it is the unit's bytes, and a row records bytes.
 data cpu_freq_cap_unit_description_2026_11_24: NonEmptyStr = "Cap CPU frequency at 2.0 GHz (operator 2026-11-24, power after a surge-strip trip). Hand edit, to be recorded in the repo." as NonEmptyStr
 
 data cpu_freq_cap_unit_description_butch_2026_12_07: NonEmptyStr = "Cap CPU frequency at 1.6 GHz (2026-12-07, fan tier policy quiet-tier clock cap). Hand edit, to be recorded in the repo." as NonEmptyStr
@@ -459,7 +276,6 @@ fn cpu_freq_cap_unit_sha256(m: CpuFreqCapMechanism) -> String {
   sha256_hex_of_text(text: cpu_freq_cap_unit_bytes(m: m))
 }
 
-// The script body every host carries, after its comment header and its CAP_KHZ line.
 data cpu_freq_cap_script_body: List<NonEmptyStr> = [
   "n=0" as NonEmptyStr,
   "for p in /sys/devices/system/cpu/cpufreq/policy*; do" as NonEmptyStr,
@@ -473,8 +289,6 @@ data cpu_freq_cap_script_body: List<NonEmptyStr> = [
   "echo \"capped $n cpufreq policies at $CAP_KHZ kHz\"" as NonEmptyStr,
 ]
 
-// THE CEILING IN THE SCRIPT'S UNIT. cpufreq counts kilohertz; a ceiling that is not a whole number of kilohertz
-// has no CAP_KHZ line, so it renders no script rather than a rounded one.
 fn cpu_freq_cap_khz(m: CpuFreqCapMechanism) -> String? {
   let q = nat_div_rem_by_succ(a: hertz_count(h: m.ceiling), divisor_prev: 999)
   if q.remainder == 0 { Present { value: nat_to_decimal_string(value: q.quotient) } } else { Absent }
@@ -512,9 +326,6 @@ fn cpu_freq_cap_script_digest_of(m: CpuFreqCapMechanism) -> String? {
   }
 }
 
-// THE RENDER IS THE HOST'S FILE. Every row's unit digest is the digest its own Description rendered through this
-// grammar emits, byte for byte: an edit to a shared directive, or a drift between a row and what its host hashed,
-// goes red.
 fn cpu_freq_cap_unit_render_matches_every_host_read() -> Bool {
   cpu_freq_cap_mechanisms.all(m =>
     match cpu_freq_cap_unit_digest_of(m: m) {
@@ -523,9 +334,6 @@ fn cpu_freq_cap_unit_render_matches_every_host_read() -> Bool {
     })
 }
 
-// THE TRANSCRIPTION IS THE HOST'S FILE, to the same standard, and the CAP_KHZ line in it is the row's own
-// `ceiling`: a line dropped, a space lost, a quote mistyped, or a ceiling on the row that is not the figure the
-// host's script writes -- any of them moves the digest and reds this.
 fn cpu_freq_cap_script_transcription_matches_every_host_read() -> Bool {
   cpu_freq_cap_mechanisms.all(m =>
     match cpu_freq_cap_script_digest_of(m: m) {
@@ -560,12 +368,6 @@ fn same_unit(a: CpuFreqCapMechanism, b: CpuFreqCapMechanism) -> Bool {
   }
 }
 
-// WHICH HOSTS SHARE WHICH FILE, AS READ on 2026-12-07. Each row carries its own host's sha256sum, so this is a
-// statement about five reads, not one quotation: srv1 and srv2 share one script (2.0 GHz); srv3 and srv4 share
-// another (1.5 GHz), which is not srv1's; one unit serves srv1 through srv4; butch's unit and script are its own.
-// Until 2026-12-07 this said "one file, four hosts", which the lowering ended -- the claim is restated rather than
-// kept true by copying. What this does NOT say: that no OTHER host carries the files -- the operator's 2026-11-24
-// words ("we slowed the cores on all computers") reach past these hosts, and no read of any other has landed.
 fn cpu_freq_cap_files_shared_as_read() -> Bool {
   cpu_freq_cap_unit_render_matches_every_host_read()
     && cpu_freq_cap_script_transcription_matches_every_host_read()
@@ -580,12 +382,6 @@ fn cpu_freq_cap_files_shared_as_read() -> Bool {
     && cpu_freq_cap_mechanisms.length() == 5
 }
 
-// WHAT STILL OWES A READ. The digests are read values now, so the cap-unit marking machinery has
-// nothing left to carry here; the frontier that remains is the modeled observe leg itself -- a
-// fleet-converge hashing these declared paths rather than a human quoting them -- and the reach of
-// the ceiling beyond these five hosts. Both are named, not implied: this fn answers "what is still
-// owed on this row" for the consumer that classifies frontiers, and Absent on every row says only
-// that the DIGEST question is closed.
 fn cpu_freq_cap_row_frontier(m: CpuFreqCapMechanism) -> NonEmptyStr? {
   match cpu_freq_cap_unit_digest_of(m: m) {
     Absent => Present { value: declared_path_host_hash_read }

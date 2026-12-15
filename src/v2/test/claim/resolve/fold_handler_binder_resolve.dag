@@ -26,23 +26,6 @@ import extdeps.communication.medium { Lossless, Medium }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A FOLD HANDLER'S PARAMETERS BIND AT NATIVE RESOLVE, THE SAME WAY AN ORDINARY LAMBDA'S DO.
-//
-// THE SUBJECT IS v2.compiler.resolve on the native ingest route (native_test_context_from_ingest,
-// then native_census_module_resolution). gunbc.recurring_failure_mode
-// fold_cons_handler_binder_unbound_on_the_native_resolver recorded a 2026-10-02 native prepare
-// refusal at `candidate.path` in a cons handler; the exact prepare-refusal cause is unestablished.
-// These claims are today's inhabitance at that boundary, not a replay of that revision.
-//
-// THREE MODULES, ONE VARIABLE EACH. `fold` is the specimen: the item binder is used in the handler
-// body. `lambda` is the already-binding control: the same two-parameter fn literal as a call
-// argument, not a fold step. `undeclared` keeps an unbound name in a fold handler as the sole
-// refusal at its atom, so the repair did not start accepting names the handler does not bind.
-//
-// The census walk over those three modules is unrolled, not a fold_list: a fold in THIS file would
-// make the claim module itself the class's subject (the vfb_specimen residual). The subject is the
-// ingest strings.
-
 data fhb_fold_source: String = "module v2.test.fhb_fold\n\ntype Item { path: Bool }\n\nfn fhb_probe(xs: Item) -> Bool {\n  fold(xs, false, fn(acc, candidate) { acc || candidate.path })\n}\n"
 
 data fhb_lambda_source: String = "module v2.test.fhb_lambda\n\ntype Item { path: Bool }\n\nfn fhb_apply(f: Bool, v: Bool) -> Bool { v }\n\nfn fhb_probe(p: Item) -> Bool { fhb_apply(f: fn(acc, candidate) { acc || candidate.path }, v: true) }\n"
@@ -146,12 +129,6 @@ fn fhb_undeclared_is_sole_unbound_at_its_atom(v: FhbVerdict) -> Bool {
   }
 }
 
-// ONE FRONT END FOR EVERY CLAIM. Native ingest of even three tiny modules is ~1.1M eval steps,
-// over the new-witness enrolment margin (~72k). A single `test fn` therefore blocks the floor
-// (enrolment_measured_over_margin on fold_handler_binders_resolve_on_native_ingest, required-ci
-// run 37776210394). Three planned claims reaching this nullary producer admit it to
-// v2.workflow.floor_pure_producer_share: the fill is netted from the first claim and later claims
-// are served. Local `--function` of one name still pays ingest in that process.
 test fn a_fold_handler_item_binder_resolves() -> Bool {
   match fhb_outcomes() {
     FhbOutcomesDecided { fold: v, lambda: _, undeclared: _ } => fhb_is_resolved(v: v)

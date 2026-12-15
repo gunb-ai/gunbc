@@ -13,12 +13,6 @@ import gunbc.fleet.site_pxe_edge_receipt_download {
   EdgeReceiptCited, EdgeReceiptNotCited, cite_downloaded_edge_receipt, edge_receipt_citation_text,
 }
 
-// THE DOWNLOADED IDENTITY IS MINTED FROM THE DOWNLOAD'S OWN REPORT, AND THE CITATION REFUSES ANY BYTES WHOSE IDENTITY IS NOT THE ADMITTED ONE. The interface
-// is gunbc.fleet.site_pxe_edge_receipt_download's pure pair: the admission, the download report and the bytes are SUPPLIED, so no claim reaches the network
-// or the workflow. The emitted steps that produce the report (artifact-ids from the admit step, run-id from the dispatch field, download-path from the
-// download itself) are read off the boot job in test.claim.machine_intake.mtcollins1_boot_run_witness
-// the_boot_job_downloads_the_edge_record_by_id_after_admission_and_before_any_credential.
-
 fn report(run_id: String, artifact_id: String, path: String) -> EdgeArtifactDownloadReport {
   EdgeArtifactDownloadReport { run_id: run_id, artifact_id: artifact_id, download_path: path }
 }
@@ -41,8 +35,6 @@ fn not_minted_saying(r: EdgeArtifactDownloadReport, pattern: String) -> Bool {
   }
 }
 
-// THE MINT. A completed download (a download-path) names the run and artifact it was asked for; no path, no identity, whatever ids it was given. RED: an
-// empty path minted, or an id that is not a positive decimal accepted.
 test fn the_identity_is_minted_only_from_a_completed_download_of_a_decimal_id() -> Bool {
   minted_as(r: report(run_id: "424242", artifact_id: "77", path: "/w/target/dl"), run_id: "424242", artifact_id: 77)
     && not_minted_saying(r: report(run_id: "424242", artifact_id: "77", path: ""), pattern: "did not complete")
@@ -78,10 +70,6 @@ fn refused_with(r: EdgeArtifactDownloadReport, bytes: String?, pattern: String) 
   }
 }
 
-// THE CITATION. The admitted record, fetched by its own id from its own run, is cited with the digest of the bytes read. The same canonical bytes are refused
-// when the download names another artifact id or another run (what a by-name fetch of a re-run's same-named artifact would be), when the download did not
-// complete, when the file could not be read, and when the pointer was not admitted. RED: cite_edge_live_receipt's identity check removed, or the mint
-// ignoring the download path.
 test fn only_the_admitted_artifact_fetched_by_id_is_cited() -> Bool {
   match a_record() {
     Absent => false
@@ -101,7 +89,6 @@ test fn only_the_admitted_artifact_fetched_by_id_is_cited() -> Bool {
   }
 }
 
-// THE RECEIPT LINE names the cited run, the downloaded artifact id and the record digest, or says why nothing was cited.
 test fn the_cite_receipt_names_the_run_the_artifact_id_and_the_record_digest() -> Bool {
   match a_record() {
     Absent => false

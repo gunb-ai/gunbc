@@ -15,35 +15,8 @@ import v2.std.node_query { find_core_child }
 import v2.std.qualified_name { QualifiedName, qualified_name_to_dotted_string }
 
 
-// UNDECIDABLE-VERDICT ROUTING WALL (gunbc.design_argument::fail_closed typed-and-located diagnostic; recurring failure mode
-// `state_space_conflation`). A verdict coproduct may carry a variant that denotes NOT a decided
-// answer but the model's inability to decide -- v2.std.runtime's RuntimeValueEqualityUnavailable is
-// the first. Its declaration states the routing rule in prose: the variant is "a typed third state
-// that is NEVER collapsed to 'false' here", and "no Bool adapter is provided, deliberately, because
-// the adapter would be the universal comparator this type exists to make unwritable."
-//
-// Prose is not enforcement. No Accepted program can read that annotation (gunbc.design_argument::source_annotations), which is
-// exactly why four call sites open-coded the refused adapter arm-by-arm while the annotation sat
-// beside the declaration being true. This lens is that rule as a wall: a match arm whose pattern
-// names a rostered undecidable-verdict variant and whose body is a DECIDABLE LITERAL refuses
-// compilation with a typed, located diagnostic. The reason the variant computed is then forced to
-// survive its own arm.
-//
-// WHAT THIS IS NOT: it is not the absorbing-fallback census (v2.lens.fallback_arm_census, retired 2026-11-10), whose
-// subject is a WILDCARD arm answering over an OPEN space. These arms are NAMED, over a CLOSED
-// coproduct, and -- measured, not assumed -- they narrow rather than widen: every site found sits
-// in a positive position inside a *_holds predicate, so the collapse turns a witness RED. The
-// defect is that the located reason dies, not that the line fails to stop.
-//
-// SCOPE: the declaring authority module may materialize and decide these variants; test/claim
-// witness modules may open-code the collapse to exercise this wall's RED arm -- a fixture building
-// the escape hatch to TEST it is not smuggling one (the v2.lens.machine_shape carve-out precedent).
-
 data undecidable_verdict_collapse_law: String = "A match arm naming a rostered undecidable-verdict variant may not answer with a decidable literal: the variant denotes ⊤-as-ignorance and a literal body destroys the reason it carries. Roster: v2.std.runtime RuntimeValueEqualityUnavailable. Sanctioned homes: the declaring authority (v2.std.runtime) and test/claim witnesses. Grain: rooted whole-tree walk (module-context fold_node_topdown) -- registers at CompileLensRoot grain in required_compile_lens_roster, not at CompileLensSubtree, so enforcement is a compile refusal and never a post-hoc corpus scan. Residual, declared: a Bool witness cannot carry the reason to the report, so a repaired arm threads it only as far as the harness boundary; RETIRED BY the capability of a diagnostic-carrying witness modality beside BoolWitnessClaim in v2.std.verification, not by any single artifact."
 
-// The roster is the single authority for which variants denote model-ignorance. A variant earns a
-// row here at its DECLARATION's discretion, never by spelling: a name-shaped test (`*Unavailable`)
-// would be the heuristic gunbc.design_argument::closed_grounded_substrate says is never necessary in a closed system.
 data undecidable_verdict_variants: List<Symbol> = [^RuntimeValueEqualityUnavailable]
 
 data undecidable_verdict_authority_module: String = "v2.std.runtime"
@@ -56,10 +29,6 @@ fn symbol_in_roster(sym: Symbol, roster: List<Symbol>) -> Bool {
   )
 }
 
-// A pattern reaches its constructor identity by one of two shapes: a bare variant pattern is an
-// Atom node, and a payload-carrying variant pattern (`V { field: _ }`) carries that Atom as its
-// head positional child. Both are read here so the wall does not turn on whether the author
-// happened to bind a field.
 fn pattern_head_identity_optional(pattern: Node) -> Optional<Symbol> {
   match node_atom_identity_optional(node: pattern) {
     Present { value: id } => optional_present(value: id)
@@ -83,8 +52,6 @@ fn pattern_names_undecidable_verdict(pattern: Node) -> Bool {
   }
 }
 
-// A decidable literal is the collapse this wall refuses: the arm answers the scrutinee's question
-// outright, discarding the reason. A body that constructs, calls, or refuses is not this shape.
 fn body_is_decidable_literal(body: Node) -> Bool {
   match dag_canonical_literal_from_node(node: body) {
     Accepted { value: DagCanonicalBoolLiteral { value: _ }, diagnostics: _ } => true
@@ -100,14 +67,6 @@ fn qualified_name_is_verdict_authority(qn: QualifiedName) -> Bool {
   qualified_name_to_dotted_string(qn: qn) == undecidable_verdict_authority_module
 }
 
-// THE CARVE-OUT IS THE CLAIM-FIXTURE NAMESPACE, NOT THE TEST TREE. A fixture that open-codes the
-// collapse in order to exercise this wall's RED arm is building the escape hatch to TEST it; an
-// ORDINARY test module has no such licence, and exempting one would leave a real acceptance path
-// unenforced. `v2.test.` was the first spelling here and it was too wide: it exempted
-// v2.test.runtimes.effect_io_handler_claims -- a module this same change repaired -- so a
-// regression there would have re-collapsed the verdict with no compile refusal, which is the wall
-// claiming a rung it did not hold (gunbc.design_argument::guarantee_ladder rung honesty). Narrowed to the claim namespaces, and
-// module_scope_* controls in the wall test hold it there.
 fn qualified_name_is_witness_module(qn: QualifiedName) -> Bool {
   let dotted = qualified_name_to_dotted_string(qn: qn)
   dotted.starts_with(prefix: "test.claim.")

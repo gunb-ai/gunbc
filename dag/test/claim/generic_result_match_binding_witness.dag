@@ -2,18 +2,6 @@ module test.claim.generic_result_match_binding_witness
 
 import gunbc.instruments.multi_module_compile_fixture { measure_occurrences, CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_all_blocking, cmp_eq, cmp_at_least }
 
-// A MATCH BINDING OVER A GENERIC CALL'S RESULT BINDS THE INSTANTIATED TYPE. `match list_head(xs: xs)
-// { Present { value: c } => ... }` bound c to the callee's declared type PARAMETER `T`, which every
-// consumer then treated as permissive: c at a formal of the wrong type, c.zzz and c |> zzzq() all
-// compiled. MECHANISM: pattern_binding_type answered from the declaration reached through the
-// scrutinee's `inferred` link; resolve_pattern_subject now expands a generic coproduct use from its
-// declaration with the use-site type arguments bound (instantiate_scrutinee_expansion). Each RED
-// source below is accepted by the binary without that call and refused (at least one blocking row)
-// with it; each control is accepted by both. The census reports the causal judgment as typed rows,
-// so a probe refusing for a typo reads as a different row count than the one expected. A
-// census the runner cannot produce is reported UNOBSERVED, not held. dissolve-on: never -- permanent regression
-// control for instantiation of a bound payload.
-
 data gmb_red_call_source: String = "module gmb_probe_mod\n\nimport std.algebra \{ FreeMonoid, list_head \}\nimport std.optional \{ Optional \}\n\ntype GmbBox<T> = GmbFull \{ value: T \} | GmbHollow\n\ntype GmbRec \{ kind: Int \}\n\nfn gmb_mk<T>(x: T) -> GmbBox<T> \{ GmbFull \{ value: x \} \}\nfn gmb_int(x: Int) -> Int \{ x \}\nfn gmb_str(x: String) -> String \{ x \}\n\nfn gmb_f(xs: List<String>) -> Int \{\n  match list_head(xs: xs) \{ Present \{ value: c \} => gmb_int(x: c) Absent => 0 \}\n\}\n"
 
 data gmb_red_let_source: String = "module gmb_probe_mod\n\nimport std.algebra \{ FreeMonoid, list_head \}\nimport std.optional \{ Optional \}\n\ntype GmbBox<T> = GmbFull \{ value: T \} | GmbHollow\n\ntype GmbRec \{ kind: Int \}\n\nfn gmb_mk<T>(x: T) -> GmbBox<T> \{ GmbFull \{ value: x \} \}\nfn gmb_int(x: Int) -> Int \{ x \}\nfn gmb_str(x: String) -> String \{ x \}\n\nfn gmb_f(xs: List<String>) -> Int \{\n  let r = list_head(xs: xs)\n  match r \{ Present \{ value: c \} => gmb_int(x: c) Absent => 0 \}\n\}\n"
